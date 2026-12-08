@@ -219,6 +219,7 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 							myui.Text(it.Title).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(components.DefaultTypography.SizeSM.Size),
+								style.LineHeight(components.DefaultTypography.SizeSM.LineHeight),
 								style.FontWeight(components.FontWeightMedium),
 								style.TextColor(p.Ink),
 							)
@@ -226,6 +227,7 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 								myui.Text(it.Body).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(components.DefaultTypography.SizeXS.Size),
+									style.LineHeight(components.DefaultTypography.SizeXS.LineHeight),
 									style.TextColor(p.Muted),
 								)
 							}
@@ -234,7 +236,11 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 							ts.Dismiss(it.ID)
 						})
 					})
-				})
+				}).Style(components.DefaultMotion.Transition(components.MotionNormal, components.DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+					tr.Pose = true
+					tr.Position = true
+				}))
 			}
 		})
 	})
@@ -301,6 +307,9 @@ func ModalDialog(p components.Palette, stack *components.LayerStack, open *myui.
 				style.Background(p.Scrim),
 				style.Align(style.Center),
 				style.Justify(style.Center),
+				components.DefaultMotion.Transition(components.MotionFast, components.DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+				}),
 			).OnPointer(func(ev myui.PointerEvent) {
 				if ev.Kind != myui.PointerPress || !opts.CloseOnOutside {
 					return
@@ -334,6 +343,7 @@ func ModalDialog(p components.Palette, stack *components.LayerStack, open *myui.
 						myui.Text(opts.Title).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(components.DefaultTypography.SizeLG.Size),
+							style.LineHeight(components.DefaultTypography.SizeLG.LineHeight),
 							style.FontWeight(components.FontWeightSemibold),
 							style.TextColor(p.Ink),
 						)
@@ -357,7 +367,13 @@ func ModalDialog(p components.Palette, stack *components.LayerStack, open *myui.
 							opts.Footer()
 						})
 					}
-				}).Role(myui.RoleDialog).Style(style.Width(opts.Width)).Modal()
+				}).Role(myui.RoleDialog).Style(
+					style.Width(opts.Width),
+					components.DefaultMotion.Transition(components.MotionNormal, components.DefaultMotion.Out, func(tr *myui.Transition) {
+						tr.Opacity = true
+						tr.Pose = true
+					}),
+				).Modal()
 				if stack != nil {
 					stack.UpdateBounds(opts.ID, panel.Bounds())
 				}
@@ -647,6 +663,9 @@ func CommandPaletteWithLabels(p components.Palette, stack *components.LayerStack
 				style.Background(p.Scrim),
 				style.PaddingTop(72),
 				style.Align(style.Center),
+				components.DefaultMotion.Transition(components.MotionFast, components.DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+				}),
 			).OnPointer(func(ev myui.PointerEvent) {
 				if ev.Kind != myui.PointerPress {
 					return
@@ -684,6 +703,7 @@ func CommandPaletteWithLabels(p components.Palette, stack *components.LayerStack
 								myui.Text(emptyText).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(components.DefaultTypography.SizeSM.Size),
+									style.LineHeight(components.DefaultTypography.SizeSM.LineHeight),
 									style.TextColor(p.Faint),
 								)
 							})
@@ -706,7 +726,13 @@ func CommandPaletteWithLabels(p components.Palette, stack *components.LayerStack
 							})
 						}
 					})
-				}).Role(myui.RoleDialog).Style(style.Width(520)).Modal()
+				}).Role(myui.RoleDialog).Style(
+					style.Width(520),
+					components.DefaultMotion.Transition(components.MotionFast, components.DefaultMotion.Out, func(tr *myui.Transition) {
+						tr.Opacity = true
+						tr.Pose = true
+					}),
+				).Modal()
 				if stack != nil {
 					stack.UpdateBounds(layerID, panel.Bounds())
 				}

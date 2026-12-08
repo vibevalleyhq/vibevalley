@@ -12,12 +12,15 @@ func option(_ name: String) -> String? {
 }
 let font = option("--font")
 let snapshot = option("--snapshot")
+let screenPolicyArg = option("--screen")
 
 let app = NSApplication.shared
 // Before the app finishes launching: set later, AppKit may already have given it a Dock icon.
 app.setActivationPolicy(.accessory)
 
-let controller = MainActor.assumeIsolated { IslandController(fontPath: font) }
+let controller = MainActor.assumeIsolated {
+  IslandController(fontPath: font, screenPolicyOverride: screenPolicyArg)
+}
 
 Thread.detachNewThread {
   while let line = readLine() {

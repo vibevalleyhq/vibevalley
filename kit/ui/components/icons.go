@@ -7,12 +7,39 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
+// IconSize represents one of VibeValley's 7 canonical icon sizes in DIPs.
+type IconSize = float32
+
 const (
 	// IconViewBox is the canonical coordinate space (24x24) of all 114 workbench icons.
 	IconViewBox float32 = 24.0
 	// DefaultIconSize is the default icon edge length in DIPs.
-	DefaultIconSize float32 = 16.0
+	DefaultIconSize IconSize = 16.0
+
+	IconSize2XS IconSize = 10
+	IconSizeXS  IconSize = 12
+	IconSizeSM  IconSize = 14
+	IconSizeMD  IconSize = 16
+	IconSizeLG  IconSize = 20
+	IconSizeXL  IconSize = 24
+	IconSize2XL IconSize = 48
+
+	// minIconScreenStroke is the minimum rendered screen stroke width in DIPs so small
+	// stroked icons (10-16px) never collapse into sub-pixel hairlines.
+	minIconScreenStroke float32 = 1.25
 )
+
+// effectiveIconStroke returns the viewBox-space stroke width that guarantees at least
+// minIconScreenStroke DIPs on screen at the given viewBox-to-screen scale factor.
+func effectiveIconStroke(baseStroke, scale float32) float32 {
+	if baseStroke <= 0 || scale <= 0 {
+		return baseStroke
+	}
+	if baseStroke*scale < minIconScreenStroke {
+		return minIconScreenStroke / scale
+	}
+	return baseStroke
+}
 
 // IconLineCap selects how stroked icon subpaths end.
 type IconLineCap uint8
@@ -199,7 +226,7 @@ func DrawIcon(p *myui.Painter, name string, r myui.Rect, color style.Color) bool
 				p.FillPath(sh.Path, c)
 			}
 			if sh.Stroke > 0 {
-				p.StrokePath(sh.Path, sh.Stroke, c)
+				p.StrokePath(sh.Path, effectiveIconStroke(sh.Stroke, scale), c)
 			}
 		}
 	})

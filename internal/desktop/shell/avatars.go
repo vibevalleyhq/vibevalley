@@ -40,13 +40,16 @@ func RegisterEmbeddedAvatars() {
 }
 
 // ResolveEmbeddedAvatarPNG maps a user/agent (name, role) pair to its embedded Papertrails
-// portrait PNG bytes (preferring crisp 2x rail portraits from assets/avatars/rail/).
+// portrait PNG bytes (high-res single-set assets/avatars/*.png so Retina surfaces never upscale).
 func ResolveEmbeddedAvatarPNG(name, role string) []byte {
 	// 1. Direct stem match if caller passed an explicit avatar id (e.g. "avatar-backend", "manager-auntie").
 	for _, candidate := range []string{role, name} {
 		stem := strings.TrimSpace(candidate)
 		if stem == "" {
 			continue
+		}
+		if b, err := assets.ReadAvatar(stem); err == nil && len(b) > 0 {
+			return b
 		}
 		if b, err := assets.ReadRailAvatar(stem, true); err == nil && len(b) > 0 {
 			return b
@@ -55,9 +58,6 @@ func ResolveEmbeddedAvatarPNG(name, role string) []byte {
 
 	// 2. Semantic role / canonical VibeValley cast lookup.
 	stem := avatarStemFor(name, role)
-	if b, err := assets.ReadRailAvatar(stem, true); err == nil && len(b) > 0 {
-		return b
-	}
 	if b, err := assets.ReadAvatar(stem); err == nil && len(b) > 0 {
 		return b
 	}

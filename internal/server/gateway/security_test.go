@@ -231,3 +231,42 @@ func TestRemoteEnableDisableSerialized(t *testing.T) {
 		t.Fatalf("expected disabled status after concurrent lifecycle ops, got %s", string(raw))
 	}
 }
+
+func TestGatewaySchemaEndpoint(t *testing.T) {
+	ln, err := Serve(&mockServer{}, GatewayPorts{}, "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("Serve: %v", err)
+	}
+	defer func() { _ = ln.Shutdown(context.Background()) }()
+
+	client := &http.Client{}
+	for _, format := range []string{"", "openapi", "jsonschema", "mcp"} {
+		u := ln.URL() + "/api/v1/schema"
+		if format != "" {
+			u += "?format=" + format
+		}
+		resp, err := client.Get(u)
+		if err != nil {
+			t.Fatalf("GET %s: %v", u, err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s: got status %d, want 200 (%s)", u, resp.StatusCode, string(body))
+		}
+		if !json.Valid(body) {
+			t.Fatalf("GET %s: invalid JSON body", u)
+		}
+	}
+
+	// Unsupported format returns 400.
+	resp, err := client.Get(ln.URL() + "/api/v1/schema?format=xml")
+	if err != nil {
+		t.Fatalf("GET invalid format: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unsupported schema format, got %d", resp.StatusCode)
+	}
+}

@@ -1,0 +1,120 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os/exec"
+	"slices"
+	"strings"
+)
+
+// RuleSpec describes one enforced ward rule for agent introspection (`ward rules --json`).
+type RuleSpec struct {
+	ID          string `json:"id"`
+	Scope       string `json:"scope"`
+	Description string `json:"description"`
+}
+
+// RulesReport is emitted by `ward rules --json`.
+type RulesReport struct {
+	Config GuardConfig `json:"config"`
+	Rules  []RuleSpec  `json:"rules"`
+}
+
+// BuildRulesReport constructs the declarative rules catalog from cfg.
+func BuildRulesReport(cfg GuardConfig) RulesReport {
+	return RulesReport{
+		Config: cfg,
+		Rules: []RuleSpec{
+			{ID: "zero-cgo", Scope: "all packages + transitive deps", Description: `Forbids import "C" and CgoFiles across direct and transitive dependencies.`},
+			{ID: "banned-dep", Scope: "all packages", Description: "Forbids banned third-party dependencies listed in ward.toml."},
+			{ID: "layer-dag", Scope: "kit/, internal/", Description: "Enforces acyclic layer boundaries across kit, L0 pure, L1 domains/support (env/rich/workspace), L2 storesql, and L3 server/clients."},
+			{ID: "core-purity", Scope: "internal/protocol, internal/core", Description: "Forbids network/SQL/exec/file I/O, goroutines, and time.Now() in pure deterministic L0 packages."},
+			{ID: "no-map-any", Scope: "internal/, kit/", Description: "Forbids map[string]any / map[string]interface{} unless explicitly justified with //ward:allow map-any."},
+			{ID: "no-bare-go", Scope: "internal/, kit/", Description: "Requires kit/core.TaskGroup.Go instead of bare go statements."},
+			{ID: "no-bare-print", Scope: "internal/, kit/ (non-CLI)", Description: "Requires structured slog via kit/telemetry instead of fmt.Print*/log.Print*."},
+			{ID: "unknown-allow-tag", Scope: "all packages", Description: "Rejects unrecognized //ward:allow <tag> directives."},
+			{ID: "doctor-ratchet", Scope: "ward doctor --strict", Description: "Enforces ward.lock high-water marks: existing hotspots cannot grow and new files cannot exceed max_file_lines."},
+			{ID: "docs", Scope: "ward docs", Description: "Checks local Markdown links, #anchors, AGENTS.md directory accuracy, skill byte budgets, and legacy stack tokens."},
+		},
+	}
+}
+
+// GraphEdge represents a directed local package dependency.
+type GraphEdge struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+}
+
+// GraphReport is emitted by `ward graph --json`.
+type GraphReport struct {
+	Module string      `json:"module"`
+	Nodes  []string    `json:"nodes"`
+	Edges  []GraphEdge `json:"edges"`
+}
+
+// BuildGraphReport builds the local Go package import graph under root using `go list -json`.
+func BuildGraphReport(root string, patterns []string, cfg GuardConfig) (GraphReport, error) {
+	if len(patterns) == 0 {
+		patterns = []string{"./kit/...", "./internal/...", "./cmd/..."}
+	}
+	args := append([]string{"list", "-json"}, patterns...)
+	cmd := exec.Command("go", args...)
+	cmd.Dir = root
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return GraphReport{}, fmt.Errorf("go list -json: %w (%s)", err, strings.TrimSpace(stderr.String()))
+	}
+
+	type goListPkg struct {
+		ImportPath string   `json:"ImportPath"`
+		Imports    []string `json:"Imports"`
+	}
+	prefix := cfg.ModulePrefix
+	nodeSet := make(map[string]struct{})
+	var edges []GraphEdge
+
+	dec := json.NewDecoder(&stdout)
+	for {
+		var p goListPkg
+		if err := dec.Decode(&p); err != nil {
+			if err == io.EOF {
+				break
+			}
+			return GraphReport{}, fmt.Errorf("decode go list output: %w", err)
+		}
+		from := relPkg(p.ImportPath, prefix)
+		if from == "" {
+			continue
+		}
+		nodeSet[from] = struct{}{}
+		for _, imp := range p.Imports {
+			if prefix != "" && strings.HasPrefix(imp, prefix+"/") {
+				to := relPkg(imp, prefix)
+				nodeSet[to] = struct{}{}
+				edges = append(edges, GraphEdge{From: from, To: to})
+			}
+		}
+	}
+
+	nodes := make([]string, 0, len(nodeSet))
+	for n := range nodeSet {
+		nodes = append(nodes, n)
+	}
+	slices.Sort(nodes)
+	slices.SortFunc(edges, func(a, b GraphEdge) int {
+		if a.From != b.From {
+			return strings.Compare(a.From, b.From)
+		}
+		return strings.Compare(a.To, b.To)
+	})
+	return GraphReport{
+		Module: prefix,
+		Nodes:  nodes,
+		Edges:  edges,
+	}, nil
+}

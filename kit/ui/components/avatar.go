@@ -504,6 +504,8 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 				style.PaddingY(1),
 				style.Radius(DefaultRadii.XS),
 				style.Background(p.TagNeutralBg),
+				style.BorderWidth(1),
+				style.BorderColor(p.TagNeutralBorder),
 			).Children(func() {
 				myui.Text(code).Style(
 					style.Font(DefaultTypography.Mono),

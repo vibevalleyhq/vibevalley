@@ -2,10 +2,6 @@
 .DS_Store
 __pycache__/
 
-# Image pipeline scratch: codex run logs, rejected drafts
-design/mockups/*/logs/
-design/mockups/v2/rejected/
-
 # Secrets: local environment files, Agora credentials, and the Agora CLI's project binding for this machine.
 .agora/
 .env
@@ -13,14 +9,11 @@ design/mockups/v2/rejected/
 !.env.example
 design/sounds/*.wav
 
-# Local mockup drafts
-design/mockups/v1
-design/mockups/v2
-
 # Claude Code session state
 .claude/scheduled_tasks.lock
 
-# Go build outputs
+# MyGo & Go build outputs
+/build/
 /vibevalley
 /vibevalley-server
 /vibevalley-cli

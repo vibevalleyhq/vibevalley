@@ -301,3 +301,49 @@ func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 		t.Fatalf("unexpected Papertrails render image: %v", img)
 	}
 }
+
+func TestLazyLayoutCacheAndMotionAndIconSizes(t *testing.T) {
+	// VV-018: NewLayoutCache and NewFrameArena stay zero-allocated until first use.
+	lc := components.NewLayoutCache(64, 1024*1024)
+	stats := lc.Stats()
+	if stats.Entries != 0 || stats.MaxEntries != 64 || stats.MaxBytes != 1024*1024 {
+		t.Fatalf("unexpected idle LayoutCache stats: %+v", stats)
+	}
+	lc.Clear() // no-op on uninitialized cache
+
+	// VV-052: Link token is neutral Ink, not blue Water.
+	if components.LightPalette.Link != components.LightPalette.Ink {
+		t.Fatalf("LightPalette.Link = %v, want Ink %v", components.LightPalette.Link, components.LightPalette.Ink)
+	}
+	if components.DarkPalette.Link != components.DarkPalette.Ink {
+		t.Fatalf("DarkPalette.Link = %v, want Ink %v", components.DarkPalette.Link, components.DarkPalette.Ink)
+	}
+
+	// VV-059: DefaultMotion respects MotionDisabled().
+	t.Cleanup(components.ResetMotionOverride)
+	components.SetMotionDisabled(false)
+	if anim := components.DefaultMotion.Animation(components.MotionFast, components.DefaultMotion.Out); anim.Duration != components.DefaultMotion.Fast {
+		t.Fatalf("expected MotionFast duration %v, got %v", components.DefaultMotion.Fast, anim.Duration)
+	}
+	components.SetMotionDisabled(true)
+	if anim := components.DefaultMotion.Animation(components.MotionFast, components.DefaultMotion.Out); anim.Duration != 0 {
+		t.Fatalf("expected 0 duration when motion disabled, got %v", anim.Duration)
+	}
+
+	// VV-060: 7 standard IconSize constants.
+	sizes := []components.IconSize{
+		components.IconSize2XS,
+		components.IconSizeXS,
+		components.IconSizeSM,
+		components.IconSizeMD,
+		components.IconSizeLG,
+		components.IconSizeXL,
+		components.IconSize2XL,
+	}
+	want := []float32{10, 12, 14, 16, 20, 24, 48}
+	for i, got := range sizes {
+		if got != want[i] {
+			t.Fatalf("IconSize[%d] = %v, want %v", i, got, want[i])
+		}
+	}
+}

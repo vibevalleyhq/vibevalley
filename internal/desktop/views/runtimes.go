@@ -823,7 +823,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 			},
 		)
 
-		// Row 4: 最多同时干活
+		// Row 4: 最大并发会话数
 		renderSettingLineRow(
 			locales.RuntimesMaxConcurrentSessions(),
 			locales.RuntimesConcurrencyCapForActive(),
@@ -1628,7 +1628,7 @@ func defaultLocalRuntimes() []protocol.RuntimeInfo {
 			},
 			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 				Via:     protocol.ViaExecutable,
-				Command: "/Users/lucasay/.bun/bin/claude",
+				Command: "claude",
 				Version: new("2.1.322"),
 			}),
 			Models:   &claudeModels,

@@ -1858,7 +1858,7 @@ func defaultSeededAgents() []protocol.Agent {
 			Name:    "全能主助手",
 			Role:    protocol.AgentRoleOrchestrator,
 			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    "理解目标、拆解任务、统筹派活并汇总验收结果",
+			Duty:    locales.AgentsUnderstandsGoalsPlansWork(),
 			Enabled: true,
 			Runtime: "claude",
 			Look:    protocol.Look{Avatar: new("avatar-orchestrator")},

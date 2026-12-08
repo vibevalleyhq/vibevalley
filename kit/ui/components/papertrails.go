@@ -105,7 +105,8 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 				myui.Text(o.Label).Style(
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeSM.Size),
-					style.FontWeight(FontWeightRegular),
+					style.LineHeight(DefaultTypography.SizeSM.LineHeight),
+					style.FontWeight(FontWeightMedium),
 					style.TextColor(fg),
 					style.NoWrap(true),
 				)
@@ -117,7 +118,9 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 					myui.Textf("%d", o.Count).Style(
 						style.Font(DefaultTypography.Sans),
 						style.FontSize(DefaultTypography.Size2XS.Size),
-						style.FontWeight(FontWeightRegular),
+						style.LineHeight(DefaultTypography.Size2XS.LineHeight),
+						style.FontWeight(FontWeightMedium),
+						style.FontFeatures("tnum"),
 						style.TextColor(countColor),
 						style.NoWrap(true),
 					)
@@ -280,7 +283,9 @@ func ProgressRing(done, total int, p Palette) myui.Element {
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.Size2XS.Size),
+			style.LineHeight(DefaultTypography.Size2XS.LineHeight),
 			style.FontWeight(400),
+			style.FontFeatures("tnum"),
 			style.TextColor(p.Muted),
 			style.NoWrap(true),
 		)
@@ -328,6 +333,7 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 		myui.Text(title).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
+			style.LineHeight(DefaultTypography.SizeSM.LineHeight),
 			style.FontWeight(500),
 			style.TextColor(p.Ink),
 			style.TextAlign(style.Center),
@@ -336,6 +342,7 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 			myui.Text(subtitle).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
+				style.LineHeight(DefaultTypography.SizeXS.LineHeight),
 				style.FontWeight(400),
 				style.TextColor(p.Muted),
 				style.TextAlign(style.Center),
@@ -446,6 +453,7 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 			myui.Text(message).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
+				style.LineHeight(DefaultTypography.SizeXS.LineHeight),
 				style.FontWeight(FontWeightRegular),
 				style.TextColor(fg),
 			)
@@ -514,6 +522,9 @@ func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Elemen
 			style.Hover(style.Opacity(0.92)),
 			style.FocusVisible(style.BorderColor(p.Focus)),
 			style.Pressed(style.Opacity(0.86)),
+			DefaultMotion.Transition(MotionFast, DefaultMotion.Out, func(tr *myui.Transition) {
+				tr.Colors = true
+			}),
 		)
 	if onToggle != nil {
 		btn.OnClick(onToggle)
@@ -528,6 +539,9 @@ func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Elemen
 			style.Radius(DefaultRadii.Full),
 			style.Background(thumbBg),
 			style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
+			DefaultMotion.Transition(MotionFast, DefaultMotion.Spring, func(tr *myui.Transition) {
+				tr.Position = true
+			}),
 		)
 	})
 }

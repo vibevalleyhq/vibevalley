@@ -1,0 +1,49 @@
+# Declarative governance configuration for cmd/ward (VV-098 / VV-099).
+
+[go_guard]
+module_prefix = "vibevalley.dev/vibevalley"
+max_file_lines = 800
+banned_imports = [
+  "gorm.io/gorm",
+  "entgo.io/ent",
+  "github.com/mattn/go-sqlite3",
+  "github.com/gin-gonic/gin",
+  "github.com/gofiber/fiber",
+  "github.com/spf13/cobra",
+  "github.com/spf13/viper",
+  "go.uber.org/zap",
+  "github.com/rs/zerolog",
+  "github.com/aws/aws-sdk-go-v2",
+]
+team_allowed_dirs = [
+  "kit/db",
+  "internal/storesql",
+  "internal/server",
+  "cmd/vibevalley-server",
+]
+
+[budgets]
+agents_md_max_bytes = 5120
+skill_md_max_bytes = 5120
+skills_total_max_bytes = 25600
+
+[layers]
+ring0_kit = ["kit/"]
+l0_pure = ["internal/protocol", "internal/core"]
+l1_domains = ["internal/note", "internal/media", "internal/agent"]
+l1_support = ["internal/env", "internal/rich", "internal/workspace"]
+l2_storage = ["internal/storesql"]
+l3_server = ["internal/server"]
+l3_clients = ["internal/desktop", "internal/cli"]
+
+[package_docs]
+"internal/core" = "docs/subsystems/core.md"
+"internal/server" = "docs/subsystems/core.md"
+"internal/storesql" = "docs/subsystems/foundation.md"
+"internal/desktop" = "docs/subsystems/app.md"
+"internal/note" = "docs/subsystems/note.md"
+"internal/media" = "docs/subsystems/media.md"
+"internal/agent" = "docs/subsystems/agent.md"
+"kit/pixel" = "docs/subsystems/farm.md"
+"kit/agent" = "docs/subsystems/brain.md"
+"cmd/ward" = "docs/subsystems/process.md"

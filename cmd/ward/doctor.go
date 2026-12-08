@@ -2,6 +2,8 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -15,11 +17,30 @@ type FileLedger struct {
 	Lines int    `json:"lines"`
 }
 
+// DoctorViolation records a high-water mark ratchet breach under ward doctor --strict.
+type DoctorViolation struct {
+	Path    string `json:"path"`
+	Lines   int    `json:"lines"`
+	Allowed int    `json:"allowed"`
+	Message string `json:"message"`
+}
+
+func (v DoctorViolation) String() string {
+	return fmt.Sprintf("[doctor-ratchet] %s: %s (lines=%d, allowed=%d)", v.Path, v.Message, v.Lines, v.Allowed)
+}
+
 // DoctorReport summarizes Go codebase size metrics and file hotspots.
 type DoctorReport struct {
-	TotalFiles int          `json:"totalFiles"`
-	TotalLines int          `json:"totalLines"`
-	Hotspots   []FileLedger `json:"hotspots,omitempty"`
+	TotalFiles int               `json:"totalFiles"`
+	TotalLines int               `json:"totalLines"`
+	Hotspots   []FileLedger      `json:"hotspots,omitempty"`
+	Violations []DoctorViolation `json:"violations,omitempty"`
+}
+
+// WardLock stores the per-file hotspot high-water mark ratchet in ward.lock.
+type WardLock struct {
+	MaxFileLines int            `json:"maxFileLines"`
+	Hotspots     map[string]int `json:"hotspots"`
 }
 
 // RunDoctor scans Go files under root and reports line counts and oversized hotspots.
@@ -81,6 +102,76 @@ func RunDoctor(root string, patterns []string, cfg GuardConfig) (DoctorReport, e
 		return strings.Compare(a.Path, b.Path)
 	})
 	return report, nil
+}
+
+// LoadWardLock reads <root>/ward.lock.
+func LoadWardLock(root string) (WardLock, error) {
+	path := filepath.Join(root, "ward.lock")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return WardLock{}, fmt.Errorf("read %s: %w", path, err)
+	}
+	var lock WardLock
+	if err := json.Unmarshal(raw, &lock); err != nil {
+		return WardLock{}, fmt.Errorf("parse %s: %w", path, err)
+	}
+	if lock.Hotspots == nil {
+		lock.Hotspots = make(map[string]int)
+	}
+	return lock, nil
+}
+
+// WriteWardLock writes <root>/ward.lock atomically from the current DoctorReport.
+func WriteWardLock(root string, cfg GuardConfig, report DoctorReport) error {
+	lock := WardLock{
+		MaxFileLines: cfg.MaxFileLines,
+		Hotspots:     make(map[string]int, len(report.Hotspots)),
+	}
+	for _, h := range report.Hotspots {
+		lock.Hotspots[h.Path] = h.Lines
+	}
+	data, err := json.MarshalIndent(lock, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+	dst := filepath.Join(root, "ward.lock")
+	tmp := dst + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, dst)
+}
+
+// CheckDoctorStrict evaluates report.Hotspots against lock's high-water marks.
+func CheckDoctorStrict(report *DoctorReport, cfg GuardConfig, lock WardLock) []DoctorViolation {
+	limit := cfg.MaxFileLines
+	if limit <= 0 {
+		limit = 800
+	}
+	var violations []DoctorViolation
+	for _, h := range report.Hotspots {
+		allowed, locked := lock.Hotspots[h.Path]
+		if !locked {
+			violations = append(violations, DoctorViolation{
+				Path:    h.Path,
+				Lines:   h.Lines,
+				Allowed: limit,
+				Message: fmt.Sprintf("new file exceeds %d-line cap (not in ward.lock)", limit),
+			})
+			continue
+		}
+		if h.Lines > allowed {
+			violations = append(violations, DoctorViolation{
+				Path:    h.Path,
+				Lines:   h.Lines,
+				Allowed: allowed,
+				Message: fmt.Sprintf("hotspot grew beyond ward.lock high-water mark (%d -> %d)", allowed, h.Lines),
+			})
+		}
+	}
+	report.Violations = violations
+	return violations
 }
 
 func countLines(path string) (int, error) {

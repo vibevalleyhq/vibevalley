@@ -1175,7 +1175,7 @@ func TestChatAntigravityRuntimePrioritizationAndRealModels(t *testing.T) {
 		{
 			Id:           "antigravity",
 			Preset:       protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity"},
-			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/Users/lucasay/.local/bin/agy"}),
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/usr/local/bin/agy"}),
 			Models:       &agyModels,
 			Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
 		},
@@ -1301,7 +1301,7 @@ func TestRuntimesViewLiveAntigravitySSEProbe(t *testing.T) {
 			Preset: protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity"},
 			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 				Via:     protocol.ViaExecutable,
-				Command: "/Users/lucasay/.local/bin/agy",
+				Command: "/usr/local/bin/agy",
 				Version: new("1.9.0"),
 			}),
 			Models:   &agyModels,

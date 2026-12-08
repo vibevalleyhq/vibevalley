@@ -305,4 +305,15 @@ import Testing
     #expect(m.closeGracePending == true)
     #expect(lostScreen == [.animateStripHovered(false), .scheduleTimer(.closeGrace, delay: IslandLayout.closeGraceDelay)])
   }
+
+  @Test func clickingOverflowFooterEmitsOpenInboxAndCollapses() {
+    var m = visibleMachine()
+    _ = m.toggleFromStripTap()
+    #expect(m.open == true)
+
+    let effects = m.selectRow(issue: "inbox")
+    #expect(m.open == false)
+    #expect(effects.contains(.emitOpenIssue("inbox")))
+    #expect(openLine(issue: "inbox") == #"{"open":"inbox"}"#)
+  }
 }

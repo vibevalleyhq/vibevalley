@@ -12,10 +12,72 @@ public struct ScreenShape: Equatable, Sendable {
   public var notch: CGRect?
   public var menuBarHeight: CGFloat
 
+  /** True on non-notched screens where the macOS menu bar is auto-hidden (`menuBarHeight == 0`). */
+  public var hasAutoHiddenMenuBar: Bool {
+    notch == nil && menuBarHeight <= 0
+  }
+
   public init(frame: CGRect, notch: CGRect?, menuBarHeight: CGFloat) {
     self.frame = frame
     self.notch = notch
     self.menuBarHeight = menuBarHeight
+  }
+}
+
+/** Pure screen descriptor used to pick the target display for a given `ScreenPolicy`. */
+public struct ScreenCandidate: Equatable, Sendable {
+  public var id: String
+  public var isBuiltin: Bool
+  public var isMain: Bool
+  public var isPrimary: Bool
+  public var hasNotch: Bool
+
+  public init(id: String, isBuiltin: Bool, isMain: Bool, isPrimary: Bool, hasNotch: Bool = false) {
+    self.id = id
+    self.isBuiltin = isBuiltin
+    self.isMain = isMain
+    self.isPrimary = isPrimary
+    self.hasNotch = hasNotch
+  }
+}
+
+/** Pure display-selection logic honoring `ScreenPolicy` (glance > CLI > env > default `.active`). */
+public enum ScreenSelector {
+  public static func resolvePolicy(
+    glancePolicy: ScreenPolicy?,
+    cliPolicy: String? = nil,
+    envPolicy: String? = nil
+  ) -> ScreenPolicy {
+    if let glancePolicy { return glancePolicy }
+    for raw in [cliPolicy, envPolicy] {
+      if let raw {
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let parsed = ScreenPolicy(rawValue: normalized) {
+          return parsed
+        }
+      }
+    }
+    return .active
+  }
+
+  public static func selectIndex(from candidates: [ScreenCandidate], policy: ScreenPolicy) -> Int? {
+    guard !candidates.isEmpty else { return nil }
+    switch policy {
+    case .builtin:
+      return candidates.firstIndex(where: \.isBuiltin)
+        ?? candidates.firstIndex(where: \.isMain)
+        ?? candidates.firstIndex(where: \.isPrimary)
+        ?? 0
+    case .active:
+      return candidates.firstIndex(where: \.isMain)
+        ?? candidates.firstIndex(where: \.isPrimary)
+        ?? candidates.firstIndex(where: \.isBuiltin)
+        ?? 0
+    case .primary:
+      return candidates.firstIndex(where: \.isPrimary)
+        ?? candidates.firstIndex(where: \.isMain)
+        ?? 0
+    }
   }
 }
 
@@ -56,9 +118,27 @@ public enum IslandLayout {
     return CGRect(x: frame.minX + leftWidth, y: frame.maxY - topInset, width: width, height: topInset)
   }
 
-  /** The strip at the top: the notch's height, or the menu bar's (24–32pt). */
+  /** Compact non-intrusive strip height when the menu bar is auto-hidden on a non-notched display. */
+  public static let autoHideStripHeight: CGFloat = 18
+
+  /** The strip at the top: the notch's height, a compact 18pt sliver when menu bar auto-hides, or the menu bar's (24–32pt). */
   public static func stripHeight(_ s: ScreenShape) -> CGFloat {
-    s.notch?.height ?? max(s.menuBarHeight, 24)
+    if let notch = s.notch {
+      return notch.height
+    }
+    if s.hasAutoHiddenMenuBar {
+      return autoHideStripHeight
+    }
+    return min(max(s.menuBarHeight, 24), 32)
+  }
+
+  /**
+   * Returns true when the panel should use a lower, non-intrusive window level (`.floating` instead of
+   * `mainMenuWindow + 3`) so a collapsed strip never covers browser tabs or window titlebars on displays
+   * with an auto-hidden menu bar.
+   */
+  public static func usesNonIntrusiveWindowLevel(for s: ScreenShape, open: Bool) -> Bool {
+    s.hasAutoHiddenMenuBar && !open
   }
 
   /** How many tracked items remain hidden beyond the expanded row cap. */

@@ -27,6 +27,8 @@ func runCLI(args []string) int {
 	root := fs.String("root", ".", "repository root directory")
 	asJSON := fs.Bool("json", false, "output JSON report")
 	pkgFlag := fs.String("pkg", "", "comma-separated Go package patterns (default: ./kit/...,./internal/...,./cmd/...)")
+	strictFlag := fs.Bool("strict", false, "doctor: enforce ward.lock high-water mark ratchet")
+	writeLockFlag := fs.Bool("write-lock", false, "doctor: write current hotspot high-water marks to ward.lock")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -42,7 +44,11 @@ func runCLI(args []string) int {
 	patterns = append(patterns, fs.Args()...)
 
 	normalizeGoToolchainEnv(*root)
-	cfg := LoadGuardConfig(*root)
+	cfg, cfgErr := LoadGuardConfigStrict(*root)
+	if cfgErr != nil {
+		fmt.Fprintf(os.Stderr, "ward %s config error: %v\n", cmd, cfgErr)
+		return 2
+	}
 
 	switch cmd {
 	case "guard", "check":
@@ -74,17 +80,42 @@ func runCLI(args []string) int {
 			fmt.Fprintf(os.Stderr, "ward doctor error: %v\n", err)
 			return 2
 		}
+		if *writeLockFlag {
+			if err := WriteWardLock(*root, cfg, report); err != nil {
+				fmt.Fprintf(os.Stderr, "ward doctor --write-lock error: %v\n", err)
+				return 2
+			}
+			fmt.Printf("ward doctor: wrote ward.lock (%d hotspots, max %d lines)\n", len(report.Hotspots), cfg.MaxFileLines)
+			return 0
+		}
+		var violations []DoctorViolation
+		if *strictFlag {
+			lock, err := LoadWardLock(*root)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "ward doctor --strict error: %v\n", err)
+				return 2
+			}
+			violations = CheckDoctorStrict(&report, cfg, lock)
+		}
 		if *asJSON {
 			enc := json.NewEncoder(os.Stdout)
 			enc.SetIndent("", "  ")
 			_ = enc.Encode(report)
 		} else {
-			fmt.Printf("ward doctor: %d Go files, %d total lines, %d hotspots (>%d lines)\n",
-				report.TotalFiles, report.TotalLines, len(report.Hotspots), cfg.MaxFileLines,
-			)
-			for _, h := range report.Hotspots {
-				fmt.Printf("  hotspot: %s (%d lines)\n", h.Path, h.Lines)
+			for _, v := range violations {
+				fmt.Fprintln(os.Stderr, v.String())
 			}
+			fmt.Printf("ward doctor: %d Go files, %d total lines, %d hotspots (>%d lines), %d ratchet violations\n",
+				report.TotalFiles, report.TotalLines, len(report.Hotspots), cfg.MaxFileLines, len(violations),
+			)
+			if !*strictFlag {
+				for _, h := range report.Hotspots {
+					fmt.Printf("  hotspot: %s (%d lines)\n", h.Path, h.Lines)
+				}
+			}
+		}
+		if *strictFlag && len(violations) > 0 {
+			return 1
 		}
 		return 0
 
@@ -134,8 +165,39 @@ func runCLI(args []string) int {
 		}
 		return 0
 
+	case "rules":
+		report := BuildRulesReport(cfg)
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(report)
+		} else {
+			for _, r := range report.Rules {
+				fmt.Printf("%-18s %-30s %s\n", r.ID, r.Scope, r.Description)
+			}
+		}
+		return 0
+
+	case "graph":
+		report, err := BuildGraphReport(*root, patterns, cfg)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ward graph error: %v\n", err)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(report)
+		} else {
+			fmt.Printf("ward graph: %d packages, %d local edges\n", len(report.Nodes), len(report.Edges))
+			for _, e := range report.Edges {
+				fmt.Printf("  %s -> %s\n", e.From, e.To)
+			}
+		}
+		return 0
+
 	default:
-		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, doctor, modernize, docs, or pkg)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, doctor, modernize, docs, rules, graph, or pkg)\n", cmd)
 		return 2
 	}
 }

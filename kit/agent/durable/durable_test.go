@@ -1,11 +1,13 @@
 package durable
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1525,7 +1527,7 @@ func TestSchedulerMemoCheckpointStepRunUntilIdleCancelAndPanic(t *testing.T) {
 	if err != nil {
 		t.Fatalf("wait panicker: %v", err)
 	}
-	if pDone.TerminalReason != "failed" || pDone.ErrorText != "phase panicked" {
+	if pDone.TerminalReason != "failed" || !strings.HasPrefix(pDone.ErrorText, "phase panicked:") || !strings.Contains(pDone.ErrorText, "handler exploded") {
 		t.Fatalf("panicker = %+v", pDone)
 	}
 
@@ -1890,5 +1892,42 @@ func execRawSQLiteFile(t *testing.T, path, script string) {
 	defer func() { _ = raw.Close() }()
 	if _, err := raw.Exec(script); err != nil {
 		t.Fatalf("exec raw sqlite script: %v", err)
+	}
+}
+
+func TestInvokeHandlerSafeCapturesPanicAndStack(t *testing.T) {
+	var logBuf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelError})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	tc := &TaskContext{
+		Task: Task{
+			ID:        "task-panic-1",
+			PhaseName: "explode",
+		},
+	}
+	_, err, panicked := invokeHandlerSafe(context.Background(), tc, func(context.Context, *TaskContext) (Transition, error) {
+		panic("unexpected nil dereference in phase")
+	})
+	if !panicked {
+		t.Fatal("expected panicked=true")
+	}
+	if err == nil {
+		t.Fatal("expected non-nil error containing panic details")
+	}
+	errMsg := err.Error()
+	if !strings.Contains(errMsg, "unexpected nil dereference in phase") {
+		t.Fatalf("error missing panic message: %q", errMsg)
+	}
+	if !strings.Contains(errMsg, "TestInvokeHandlerSafeCapturesPanicAndStack") {
+		t.Fatalf("error missing stack frame: %q", errMsg)
+	}
+	logged := logBuf.String()
+	if !strings.Contains(logged, "durable phase panicked") ||
+		!strings.Contains(logged, "task-panic-1") ||
+		!strings.Contains(logged, "unexpected nil dereference in phase") ||
+		!strings.Contains(logged, "TestInvokeHandlerSafeCapturesPanicAndStack") {
+		t.Fatalf("slog output missing panic details or stack: %q", logged)
 	}
 }

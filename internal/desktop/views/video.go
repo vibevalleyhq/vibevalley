@@ -1600,7 +1600,7 @@ func renderDollyTimelineBar(
 									st.bump(s)
 								}).
 								Children(func() {
-									myui.Text("◆").Style(style.FontSize(10), style.TextColor(p.WarnInk))
+									components.Icon("spark", 10, p.WarnInk)
 									myui.Textf("%s %.2f @%.1fs", shortTrack, cur.Value, cur.TimeSecs).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),

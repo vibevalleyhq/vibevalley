@@ -399,6 +399,7 @@ func renderDashboardKpiCard(
 		myui.Text(value).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(22),
+			style.FontFeatures("tnum"),
 			style.FontWeight(600),
 			style.TextColor(valColor),
 			style.NoWrap(true),
@@ -1659,14 +1660,14 @@ func relativeAgoText(s *shell.Shell, tsMs, nowMs int64) string {
 	}
 	mins := diff / 60_000
 	if mins < 60 {
-		return fmt.Sprintf(locales.DashboardDmAgo(), mins)
+		return locales.DashboardDmAgo(int(mins))
 	}
 	hours := mins / 60
 	if hours < 24 {
-		return fmt.Sprintf(locales.DashboardDhAgo(), hours)
+		return locales.DashboardDhAgo(int(hours))
 	}
 	days := hours / 24
-	return fmt.Sprintf(locales.DashboardDdAgo(), days)
+	return locales.DashboardDdAgo(int(days))
 }
 
 func formatCompactTokens(tokens int64) string {
@@ -1681,14 +1682,14 @@ func formatCompactTokens(tokens int64) string {
 
 func formatDurationCompact(ms int64, s *shell.Shell) string {
 	if ms < 60_000 {
-		return fmt.Sprintf(locales.DashboardDs(), max(1, ms/1000))
+		return locales.DashboardDs(int(max(1, ms/1000)))
 	}
 	mins := ms / 60_000
 	if mins < 60 {
-		return fmt.Sprintf(locales.DashboardDm(), mins)
+		return locales.DashboardDm(int(mins))
 	}
 	hours := float64(ms) / 3_600_000.0
-	return fmt.Sprintf(locales.Dashboard1fh(), hours)
+	return locales.Dashboard1fh(fmt.Sprintf("%.1f", hours))
 }
 
 func truncateRunes(text string, limit int) string {

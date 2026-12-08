@@ -1,0 +1,36 @@
+# VibeValley Code Ownership
+# Default fallback owner
+* @vibevalleyhq/core
+
+# Desktop UI, Shell, VDP & Swift Island
+/cmd/vibevalley/ @vibevalleyhq/desktop
+/internal/desktop/ @vibevalleyhq/desktop
+/internal/rich/ @vibevalleyhq/desktop
+/kit/ui/ @vibevalleyhq/desktop
+/kit/pixel/ @vibevalleyhq/desktop
+/kit/dolly/ @vibevalleyhq/desktop
+/kit/whiteboard/ @vibevalleyhq/desktop
+/apps/island/ @vibevalleyhq/desktop
+
+# Server, Persistence, Protocol & Security Boundaries
+/cmd/vibevalley-server/ @vibevalleyhq/backend
+/internal/server/ @vibevalleyhq/backend
+/internal/storesql/ @vibevalleyhq/backend
+/internal/protocol/ @vibevalleyhq/backend
+/internal/core/ @vibevalleyhq/backend
+/internal/note/ @vibevalleyhq/backend
+/internal/media/ @vibevalleyhq/backend
+/kit/db/ @vibevalleyhq/backend
+/kit/oar/ @vibevalleyhq/backend
+/kit/agent/ @vibevalleyhq/backend
+
+# CLI, Governance, CI & Docs
+/cmd/vibevalley-cli/ @vibevalleyhq/infra
+/internal/cli/ @vibevalleyhq/infra
+/cmd/ward/ @vibevalleyhq/infra
+/ward.toml @vibevalleyhq/infra
+/ward.lock @vibevalleyhq/infra
+/justfile @vibevalleyhq/infra
+/.github/ @vibevalleyhq/infra
+/docs/ @vibevalleyhq/infra
+/.agents/skills/ @vibevalleyhq/infra

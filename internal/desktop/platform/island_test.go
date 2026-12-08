@@ -415,3 +415,73 @@ func TestBuildGlanceFromSlicesSortingAndPolicies(t *testing.T) {
 		t.Fatalf("unexpected redacted rows: %+v", redacted.Rows)
 	}
 }
+
+func TestIslandLocalizedCTAOverflowAndInboxClick(t *testing.T) {
+	board := &protocol.BoardSlice{
+		Seq: 7,
+		Issues: []protocol.Issue{
+			{Id: "i-1", Number: 1, Title: "Ask", Stage: protocol.IssueStage{State: protocol.IssueStageKindAsking}},
+			{Id: "i-2", Number: 2, Title: "Stuck", Stage: protocol.IssueStage{State: protocol.IssueStageKindStuck}},
+			{Id: "i-3", Number: 3, Title: "Work 3", Stage: protocol.IssueStage{State: protocol.IssueStageKindWorking}},
+			{Id: "i-4", Number: 4, Title: "Work 4", Stage: protocol.IssueStage{State: protocol.IssueStageKindWorking}},
+			{Id: "i-5", Number: 5, Title: "Work 5", Stage: protocol.IssueStage{State: protocol.IssueStageKindWorking}},
+			{Id: "i-6", Number: 6, Title: "Work 6", Stage: protocol.IssueStage{State: protocol.IssueStageKindWorking}},
+			{Id: "i-7", Number: 7, Title: "Work 7", Stage: protocol.IssueStage{State: protocol.IssueStageKindWorking}},
+			{Id: "i-8", Number: 8, Title: "Work 8", Stage: protocol.IssueStage{State: protocol.IssueStageKindWorking}},
+		},
+	}
+
+	// English glance
+	en := platform.BuildGlanceFromSlices(board, nil, nil, false, platform.DefaultIslandSettings(), true)
+	if platform.IslandGlancePrefersChinese(en) {
+		t.Fatalf("expected English glance to not prefer Chinese")
+	}
+	if got := platform.IslandRowCTALabel(en.Rows[0], en); got != "Decide" {
+		t.Fatalf("expected English waiting CTA Decide, got %q", got)
+	}
+	if got := platform.IslandRowCTALabel(en.Rows[1], en); got != "Handle" {
+		t.Fatalf("expected English stuck CTA Handle, got %q", got)
+	}
+	if got := platform.IslandOverflowLabel(platform.IslandOverflowCount(en), en); got != "+2 more" {
+		t.Fatalf("expected English overflow '+2 more', got %q", got)
+	}
+
+	// Chinese glance
+	zh := platform.BuildGlanceFromSlices(board, nil, nil, false, platform.DefaultIslandSettings(), false)
+	if !platform.IslandGlancePrefersChinese(zh) {
+		t.Fatalf("expected Chinese glance to prefer Chinese")
+	}
+	if got := platform.IslandRowCTALabel(zh.Rows[0], zh); got != "去拍板" {
+		t.Fatalf("expected Chinese waiting CTA 去拍板, got %q", got)
+	}
+	if got := platform.IslandRowCTALabel(zh.Rows[1], zh); got != "去处理" {
+		t.Fatalf("expected Chinese stuck CTA 去处理, got %q", got)
+	}
+	if got := platform.IslandOverflowLabel(platform.IslandOverflowCount(zh), zh); got != "还有 +2 项" {
+		t.Fatalf("expected Chinese overflow '还有 +2 项', got %q", got)
+	}
+
+	// Protocol accepts {"open":"inbox"}
+	if id, ok := platform.ParseIslandOpenLine(`{"open":"inbox"}`); !ok || id != "inbox" {
+		t.Fatalf("expected inbox to parse, got %q %v", id, ok)
+	}
+
+	// Clicking the overflow footer emits "inbox"
+	var opened string
+	ctrl := platform.NewIslandController(platform.NewHost(), func(id string) {
+		opened = id
+	}, nil)
+	ctrl.ApplyGlance(en)
+	ctrl.ToggleOpen()
+
+	tester := myui.NewTester(func() {
+		ctrl.RenderMyGoFlyout(1700000060000, 1.0)
+	}, 460, 420)
+	tester.Frame()
+	if err := tester.Click("island-overflow-footer"); err != nil {
+		t.Fatalf("click island-overflow-footer: %v", err)
+	}
+	if opened != "inbox" {
+		t.Fatalf("expected overflow footer click to open 'inbox', got %q", opened)
+	}
+}

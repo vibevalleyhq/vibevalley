@@ -17,6 +17,15 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+func runSchema(client *Client, cmd SchemaCmd) *Failure {
+	raw, err := protocol.ExportSchemaJSON(cmd.Format)
+	if err != nil {
+		return UsageFailure("InvalidSchemaFormat", err.Error())
+	}
+	client.Output.Show(raw, func() string { return string(raw) })
+	return nil
+}
+
 func callRawPrint(ctx context.Context, client *Client, op string, input any) *Failure {
 	raw, fail := client.AskRaw(ctx, op, input)
 	if fail != nil {
@@ -63,6 +72,8 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return runState(ctx, client, root.State)
 	case "doctor":
 		return runDoctor(ctx, client, root.Doctor)
+	case "schema":
+		return runSchema(client, root.Schema)
 	case "setting get":
 		return runSetting(ctx, client, cmdPath, SettingFields{})
 	case "setting update":

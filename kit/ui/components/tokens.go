@@ -140,6 +140,34 @@ func (m MotionTokens) Duration(tier MotionTier) time.Duration {
 	}
 }
 
+// Animation builds a mygo/ui Animation from the given motion tier and cubic-bezier curve.
+// When MotionDisabled() is true, Duration is 0 so transitions settle immediately.
+func (m MotionTokens) Animation(tier MotionTier, curve MotionCurve) myui.Animation {
+	d := m.Duration(tier)
+	if d <= 0 {
+		return myui.Animation{}
+	}
+	return myui.Animation{
+		Duration: d,
+		Ease:     myui.CubicBezier(curve[0], curve[1], curve[2], curve[3]),
+	}
+}
+
+// Transition builds a mygo/ui style transition attribute honoring MotionDisabled().
+// When motion is disabled, it returns myui.Animate(nil) for instant 0ms state changes.
+func (m MotionTokens) Transition(tier MotionTier, curve MotionCurve, configure func(*myui.Transition)) style.Attr {
+	if MotionDisabled() {
+		return myui.Animate(nil)
+	}
+	tr := &myui.Transition{
+		Animation: m.Animation(tier, curve),
+	}
+	if configure != nil {
+		configure(tr)
+	}
+	return myui.Animate(tr)
+}
+
 // RadiusTokens holds corner radii in DIPs aligned with design/tokens.json.
 type RadiusTokens struct {
 	XS   float32
@@ -228,21 +256,28 @@ func TextStyle(scale TextScale, weight int, color style.Color) []style.Attr {
 	if weight <= 0 {
 		weight = FontWeightRegular
 	}
-	return []style.Attr{
+	attrs := []style.Attr{
 		style.Font(DefaultTypography.Sans),
 		style.FontSize(scale.Size),
 		style.FontWeight(style.Weight(weight)),
 		style.TextColor(color),
 	}
-}
-
-// TextScaleAttrs builds a sans typography style slice including line height from scale.
-func TextScaleAttrs(scale TextScale, weight int, color style.Color) []style.Attr {
-	attrs := TextStyle(scale, weight, color)
 	if scale.LineHeight > 0 {
 		attrs = append(attrs, style.LineHeight(scale.LineHeight))
 	}
 	return attrs
+}
+
+// TabularTextStyle builds a sans typography style attribute slice with tabular numerals ("tnum")
+// for aligned KPIs, counts, progress readouts, and timestamps.
+func TabularTextStyle(scale TextScale, weight int, color style.Color) []style.Attr {
+	attrs := TextStyle(scale, weight, color)
+	return append(attrs, style.FontFeatures("tnum"))
+}
+
+// TextScaleAttrs builds a sans typography style slice including line height from scale.
+func TextScaleAttrs(scale TextScale, weight int, color style.Color) []style.Attr {
+	return TextStyle(scale, weight, color)
 }
 
 // TerminalPalette holds foreground, background, cursor, selection, and 16 ANSI colors.

@@ -241,10 +241,7 @@ func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palet
 		style.FocusVisible(style.BorderColor(p.Focus)),
 		style.Pressed(style.Opacity(0.86)),
 	}
-	weight := style.Weight(FontWeightRegular)
-	if variant == ButtonPrimary || variant == ButtonDanger {
-		weight = style.Weight(FontWeightMedium)
-	}
+	weight := style.Weight(FontWeightMedium)
 	return myui.ButtonBase().Label(label).Style(attrs...).Children(func() {
 		if iconName != "" {
 			Icon(iconName, 14, fg)
@@ -460,7 +457,9 @@ func CountPill(count string, active bool, p Palette) myui.Element {
 		myui.Text(count).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.Size2XS.Size),
+			style.LineHeight(DefaultTypography.Size2XS.LineHeight),
 			style.FontWeight(FontWeightMedium),
+			style.FontFeatures("tnum"),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)

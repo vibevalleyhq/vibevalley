@@ -189,6 +189,36 @@ func checkZeroCGO(pkg *packages.Package, root string, report *GuardReport) {
 			Fix:     "Replace CGo bindings with pure Go or github.com/ebitengine/purego.",
 		})
 	}
+	// Check transitive dependencies for CGO (import "C" or _cgo_gotypes.go) in non-stdlib deps.
+	visited := make(map[string]bool)
+	var walkDeps func(p *packages.Package)
+	walkDeps = func(p *packages.Package) {
+		if p == nil || visited[p.PkgPath] {
+			return
+		}
+		visited[p.PkgPath] = true
+		for impPath, dep := range p.Imports {
+			if impPath == "C" && isThirdPartyPkg(p.PkgPath) {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "zero-cgo",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("transitively depends on CGO package %q", p.PkgPath),
+					Fix:     "Replace the CGO third-party dependency with a pure-Go alternative.",
+				})
+				return
+			}
+			walkDeps(dep)
+		}
+	}
+	walkDeps(pkg)
+}
+
+func isThirdPartyPkg(pkgPath string) bool {
+	if pkgPath == "" || pkgPath == "C" {
+		return false
+	}
+	first, _, _ := strings.Cut(pkgPath, "/")
+	return strings.Contains(first, ".")
 }
 
 func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfig, report *GuardReport) {
@@ -318,6 +348,33 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 				Fix:     "Desktop and CLI talk to server via protocol/transport, never directly to storesql.",
 			})
 		}
+
+		// L1 support packages: internal/{env,rich,workspace} must not import higher server/client/storage layers.
+		if isPkgOrSub(rp, "internal/env") && isLocal {
+			if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
+				isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/cli") ||
+				isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
+				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/rich") ||
+				isPkgOrSub(impRel, "internal/workspace") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("L1 support package %q must not import %q", rp, impRel),
+					Fix:     "Keep internal/env as a low-level home/channel leaf below domains, storesql, server, and clients.",
+				})
+			}
+		}
+		if (isPkgOrSub(rp, "internal/rich") || isPkgOrSub(rp, "internal/workspace")) && isLocal {
+			if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
+				isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/cli") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("L1 support package %q must not import %q", rp, impRel),
+					Fix:     "Keep internal/rich and internal/workspace isolated from storesql, server, desktop, and cli.",
+				})
+			}
+		}
 	}
 }
 
@@ -327,7 +384,7 @@ func isPkgOrSub(pkg, prefix string) bool {
 
 func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
-	isDomain := strings.HasPrefix(rp, "internal/")
+	isDomainOrKit := strings.HasPrefix(rp, "internal/") || strings.HasPrefix(rp, "kit/")
 	isL0Pure := isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/core")
 	isCLI := isPkgOrSub(rp, "cmd") || isPkgOrSub(rp, "internal/cli")
 
@@ -340,6 +397,20 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 		report.FilesScanned++
 		rel := relPath(root, filePath)
 		allowLines := parseAllowComments(pkg.Fset, file)
+		for line, tags := range allowLines.byLine {
+			for tag := range tags {
+				if !isKnownAllowTag(tag) {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "unknown-allow-tag",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: fmt.Sprintf("unrecognized //ward:allow tag %q", tag),
+						Fix:     "Use a valid ward allow tag (map-any, bare-go, fmt-print, time-now, font-weight, sync-io, off-thread-signal) or remove the stale comment.",
+					})
+				}
+			}
+		}
 
 		// Map local import aliases to full import paths for fmt/log detection.
 		importAliases := make(map[string]string, len(file.Imports))
@@ -371,7 +442,7 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 			}
 			switch node := n.(type) {
 			case *ast.MapType:
-				if isDomain && isMapStringAny(node) {
+				if isDomainOrKit && isMapStringAny(node) {
 					line := pkg.Fset.Position(node.Pos()).Line
 					if !allowLines.allows(line, "map-any") {
 						report.Violations = append(report.Violations, Violation{
@@ -379,7 +450,7 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 							Package: pkg.PkgPath,
 							File:    rel,
 							Line:    line,
-							Message: "map[string]any / map[string]interface{} is forbidden inside domain packages",
+							Message: "map[string]any / map[string]interface{} is forbidden inside internal/ and kit/ packages",
 							Fix:     "Decode once at the boundary into a strongly typed struct.",
 						})
 					}
@@ -420,6 +491,29 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 					break
 				}
 				impPath := importAliases[ident.Name]
+				if isL0Pure {
+					line := pkg.Fset.Position(node.Pos()).Line
+					if impPath == "time" && sel.Sel.Name == "Now" && !allowLines.allows(line, "time-now") {
+						report.Violations = append(report.Violations, Violation{
+							Rule:    "core-purity",
+							Package: pkg.PkgPath,
+							File:    rel,
+							Line:    line,
+							Message: "time.Now() is forbidden in pure L0 packages (pass explicit clock/timestamp)",
+							Fix:     "Accept now int64 or time.Time as an explicit parameter.",
+						})
+					}
+					if impPath == "os" && isOSFileIO(sel.Sel.Name) {
+						report.Violations = append(report.Violations, Violation{
+							Rule:    "core-purity",
+							Package: pkg.PkgPath,
+							File:    rel,
+							Line:    line,
+							Message: fmt.Sprintf("os.%s is forbidden in pure L0 packages", sel.Sel.Name),
+							Fix:     "Keep internal/protocol and internal/core free of filesystem I/O.",
+						})
+					}
+				}
 				if (impPath == "fmt" && isFmtPrint(sel.Sel.Name)) || (impPath == "log" && isLogPrint(sel.Sel.Name)) {
 					line := pkg.Fset.Position(node.Pos()).Line
 					if !allowLines.allows(line, "fmt-print") {
@@ -458,6 +552,24 @@ func isFmtPrint(name string) bool {
 	return name == "Print" || name == "Println" || name == "Printf"
 }
 
+func isOSFileIO(name string) bool {
+	switch name {
+	case "ReadFile", "WriteFile", "Open", "Create", "OpenFile", "Remove", "RemoveAll", "Mkdir", "MkdirAll":
+		return true
+	default:
+		return false
+	}
+}
+
+func isKnownAllowTag(tag string) bool {
+	switch tag {
+	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size":
+		return true
+	default:
+		return false
+	}
+}
+
 func isLogPrint(name string) bool {
 	return name == "Print" || name == "Println" || name == "Printf" ||
 		name == "Fatal" || name == "Fatalln" || name == "Fatalf" ||
@@ -482,6 +594,20 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 		}
 		rel := filepath.ToSlash(relPath(root, filePath))
 		allowLines := parseAllowComments(pkg.Fset, file)
+		for line, tags := range allowLines.byLine {
+			for tag := range tags {
+				if !isKnownAllowTag(tag) {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "unknown-allow-tag",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: fmt.Sprintf("unrecognized //ward:allow tag %q", tag),
+						Fix:     "Use a valid ward allow tag (map-any, bare-go, fmt-print, time-now, font-weight, sync-io, off-thread-signal) or remove the stale comment.",
+					})
+				}
+			}
+		}
 		importAliases := make(map[string]string, len(file.Imports))
 		for _, impSpec := range file.Imports {
 			impPath, err := strconv.Unquote(impSpec.Path.Value)
@@ -960,13 +1086,15 @@ func parseAllowComments(fset *token.FileSet, file *ast.File) allowSet {
 				}
 				continue
 			}
-			if _, after, ok := strings.Cut(text, "ward:allow "); ok {
+			if after, ok := strings.CutPrefix(text, "ward:allow "); ok {
 				line := fset.Position(c.Pos()).Line
 				if out.byLine[line] == nil {
 					out.byLine[line] = make(map[string]bool)
 				}
-				for tag := range strings.FieldsSeq(after) {
-					out.byLine[line][tag] = true
+				// Only the first whitespace-delimited token after the directive is the rule tag;
+				// any trailing words are human-readable justification prose.
+				if fields := strings.Fields(after); len(fields) > 0 {
+					out.byLine[line][fields[0]] = true
 				}
 			}
 		}

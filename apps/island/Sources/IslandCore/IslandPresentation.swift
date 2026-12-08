@@ -77,10 +77,15 @@ public struct IslandPresentation: Equatable, Sendable {
   public var rimBaseOpacity: Double
   public var rimPulseBoost: Double
   public var expandedContent: ExpandedContent
+  public var overflowLabel: String?
   public var avatarCluster: AvatarCluster
   public var rightWing: RightWing
   public var countDots: CountDots
   public var minimalBar: MinimalBar
+  public var stripAccessibilityLabel: String
+  public var stripAccessibilityValue: String
+  public var stripAccessibilityHint: String
+  public var overflowAccessibilityHint: String
 
   public init(
     glance: Glance,
@@ -121,13 +126,17 @@ public struct IslandPresentation: Equatable, Sendable {
 
     if !expanded {
       self.expandedContent = .collapsed
+      self.overflowLabel = nil
     } else if glance.rows.isEmpty {
       self.expandedContent = .idle(message: glance.strip.idle)
+      self.overflowLabel = nil
     } else {
+      let overflow = IslandLayout.overflowCount(for: glance)
       self.expandedContent = .rows(
         visible: Array(glance.rows.prefix(IslandLayout.maxRows)),
-        overflow: IslandLayout.overflowCount(for: glance)
+        overflow: overflow
       )
+      self.overflowLabel = overflow > 0 ? Self.overflowLabel(count: overflow, in: glance) : nil
     }
 
     if glance.rows.isEmpty {
@@ -174,6 +183,113 @@ public struct IslandPresentation: Equatable, Sendable {
       totalCount: glance.working + glance.waiting,
       trailing: trailing
     )
+
+    let zh = Self.prefersChinese(for: glance)
+    self.stripAccessibilityLabel = zh ? "VibeValley 灵动岛" : "VibeValley Dynamic Island"
+    var valueParts: [String] = []
+    if !glance.strip.waiting.isEmpty {
+      valueParts.append(glance.strip.waiting)
+    } else if glance.waiting > 0 {
+      valueParts.append(zh ? "\(glance.waiting) 项等待处理" : "\(glance.waiting) waiting")
+    }
+    if !glance.strip.working.isEmpty {
+      valueParts.append(glance.strip.working)
+    } else if glance.working > 0 {
+      valueParts.append(zh ? "\(glance.working) 项进行中" : "\(glance.working) working")
+    }
+    if valueParts.isEmpty {
+      valueParts.append(glance.strip.idle.isEmpty ? (zh ? "当前空闲" : "Idle") : glance.strip.idle)
+    }
+    self.stripAccessibilityValue = valueParts.joined(separator: zh ? "，" : ", ")
+    if glance.openLines > 0 {
+      if expanded {
+        self.stripAccessibilityHint = zh ? "轻点收起详情" : "Activate to collapse details"
+      } else {
+        self.stripAccessibilityHint = zh ? "轻点展开详情" : "Activate to expand details"
+      }
+    } else {
+      self.stripAccessibilityHint = ""
+    }
+    self.overflowAccessibilityHint = zh ? "在 VibeValley 收件箱中查看全部" : "Opens inbox in VibeValley"
+  }
+
+  /** Infers whether the host glance copy is in Chinese by inspecting strip/row text for CJK characters. */
+  public static func prefersChinese(for glance: Glance) -> Bool {
+    let samples: [String] = [
+      glance.strip.working,
+      glance.strip.waiting,
+      glance.strip.idle,
+      glance.strip.ctaWaiting ?? "",
+      glance.strip.ctaStuck ?? "",
+      glance.strip.overflow ?? "",
+      glance.rows.first?.doing ?? "",
+      glance.rows.first?.activityDetail ?? "",
+    ]
+    for s in samples where !s.isEmpty {
+      for scalar in s.unicodeScalars {
+        if (0x4E00...0x9FFF).contains(scalar.value) || (0x3400...0x4DBF).contains(scalar.value) {
+          return true
+        }
+      }
+    }
+    return false
+  }
+
+  /** Resolves the localized CTA label for a waiting/stuck row, preferring host-supplied strings. */
+  public static func ctaLabel(for row: IslandRow, in glance: Glance) -> String {
+    if let explicit = row.ctaLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !explicit.isEmpty {
+      return explicit
+    }
+    if row.tone == .stuck {
+      if let host = glance.strip.ctaStuck?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
+        return host
+      }
+      return prefersChinese(for: glance) ? "去处理" : "Handle"
+    }
+    if let host = glance.strip.ctaWaiting?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
+      return host
+    }
+    return prefersChinese(for: glance) ? "去拍板" : "Decide"
+  }
+
+  /** Resolves the localized overflow footer label, preferring host-supplied string or `{n}` template. */
+  public static func overflowLabel(count: Int, in glance: Glance) -> String {
+    if let host = glance.strip.overflow?.trimmingCharacters(in: .whitespacesAndNewlines), !host.isEmpty {
+      if host.contains("{n}") {
+        return host.replacingOccurrences(of: "{n}", with: "\(count)")
+      }
+      return host
+    }
+    return prefersChinese(for: glance) ? "还有 +\(count) 项" : "+\(count) more"
+  }
+
+  /** VoiceOver label for an expanded island row. */
+  public static func rowAccessibilityLabel(for row: IslandRow, in glance: Glance) -> String {
+    var parts: [String] = []
+    if let name = row.agentName, !name.isEmpty {
+      parts.append(name)
+    }
+    if row.number > 0 {
+      parts.append("#\(row.number)")
+    }
+    if !row.title.isEmpty {
+      parts.append(row.title)
+    }
+    if row.needsHuman {
+      parts.append(ctaLabel(for: row, in: glance))
+    }
+    return parts.joined(separator: ", ")
+  }
+
+  /** VoiceOver value for an expanded island row. */
+  public static func rowAccessibilityValue(for row: IslandRow) -> String {
+    let detail = row.activityDetail.isEmpty ? row.doing : row.activityDetail
+    return detail.isEmpty ? row.tone.rawValue : detail
+  }
+
+  /** VoiceOver hint for activating an expanded island row. */
+  public static func rowAccessibilityHint(for glance: Glance) -> String {
+    prefersChinese(for: glance) ? "在 VibeValley 中打开此项" : "Opens item in VibeValley"
   }
 
   /** Resolves the highest-priority alert tone when items are waiting (stuck beats waiting). */

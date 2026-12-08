@@ -397,6 +397,44 @@ type IslandGlanceActions struct {
 	OnOpenIssue func(issueID string)
 }
 
+// IslandGlancePrefersChinese reports whether the host-supplied strip/row text is in Chinese.
+func IslandGlancePrefersChinese(g protocol.HostIslandGlance) bool {
+	samples := []string{g.Strip.Working, g.Strip.Waiting, g.Strip.Idle}
+	if len(g.Rows) > 0 {
+		samples = append(samples, g.Rows[0].Doing, g.Rows[0].ActivityDetail)
+	}
+	for _, s := range samples {
+		for _, r := range s {
+			if (r >= 0x4E00 && r <= 0x9FFF) || (r >= 0x3400 && r <= 0x4DBF) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// IslandRowCTALabel returns the localized action pill label for a waiting/stuck island row.
+func IslandRowCTALabel(row protocol.HostIslandGlanceRow, g protocol.HostIslandGlance) string {
+	if IslandGlancePrefersChinese(g) {
+		if row.Tone == "stuck" {
+			return "去处理"
+		}
+		return "去拍板"
+	}
+	if row.Tone == "stuck" {
+		return "Handle"
+	}
+	return "Decide"
+}
+
+// IslandOverflowLabel returns the localized overflow footer label for items beyond IslandMaxRows.
+func IslandOverflowLabel(overflow int, g protocol.HostIslandGlance) string {
+	if IslandGlancePrefersChinese(g) {
+		return fmt.Sprintf("还有 +%d 项", overflow)
+	}
+	return fmt.Sprintf("+%d more", overflow)
+}
+
 func islandLeadAlertColor(g protocol.HostIslandGlance) style.Color {
 	for _, r := range g.Rows {
 		if r.Tone == "stuck" {
@@ -784,17 +822,26 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 			}
 
 			if overflow := IslandOverflowCount(vm.Glance); overflow > 0 {
-				myui.Row().
+				myui.ButtonBase().
 					Label("island-overflow-footer").
 					Style(
+						style.Direction(style.Horizontal),
 						style.Height(float32(IslandOverflowFooterHeight)),
 						style.Gap(8),
 						style.Align(style.Center),
 						style.Justify(style.Center),
+						style.Radius(8),
+						style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(IslandCream.Alpha(0.08))),
 					).
+					OnClick(func() {
+						if actions.OnOpenIssue != nil {
+							actions.OnOpenIssue("inbox")
+						}
+					}).
 					Children(func() {
 						myui.Box().Style(style.Width(20), style.Height(1), style.Background(IslandDim.Alpha(0.30)))
-						myui.Textf("+%d more", overflow).Style(
+						myui.Text(IslandOverflowLabel(overflow, vm.Glance)).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(IslandDim),
@@ -939,9 +986,9 @@ func renderIslandExpandedRow(row protocol.HostIslandGlanceRow, vm IslandViewMode
 				})
 			})
 
-			// Right indicator: bold amber "去拍板 ↗" CTA pill on waiting rows, subtle chevron on working rows
+			// Right indicator: localized amber/berry CTA pill on waiting/stuck rows, subtle chevron on working rows
 			if row.NeedsHuman || row.Tone != "working" {
-				ctaText := "去拍板 ↗"
+				ctaText := IslandRowCTALabel(row, vm.Glance) + " ↗"
 				myui.Box().
 					Style(
 						style.Height(24),

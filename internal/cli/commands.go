@@ -40,6 +40,12 @@ type RootCLI struct {
 	Machine MachineCmd `cmd:"" help:"List execution machines and run the outbound machine daemon."`
 	Doctor  DoctorCmd  `cmd:"" help:"Verify home, server, SSE slice stream, runtimes, and model key."`
 	Debug   DebugCmd   `cmd:"" help:"Discover and live-debug running VibeValley instances over VDP."`
+	Schema  SchemaCmd  `cmd:"" help:"Export machine-readable protocol schema (openapi, jsonschema, mcp)."`
+}
+
+// SchemaCmd exports machine-readable API schemas from internal/protocol.
+type SchemaCmd struct {
+	Format string `name:"format" default:"openapi" help:"Schema format: openapi, jsonschema, or mcp."`
 }
 
 // ── Infra commands ───────────────────────────────────────────────────────────

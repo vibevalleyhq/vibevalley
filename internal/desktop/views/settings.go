@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/desktop/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
@@ -147,6 +148,33 @@ func providerAdapterForID(id string) protocol.ProviderConnectionAdapter {
 	default:
 		return protocol.ProviderConnectionAdapterCustomOpenAi
 	}
+}
+
+var (
+	providerIconMu    sync.Mutex
+	providerIconCache = make(map[string]myui.ImageSource)
+)
+
+func providerBrandIcon(providerID string) myui.ImageSource {
+	providerIconMu.Lock()
+	if img, ok := providerIconCache[providerID]; ok {
+		providerIconMu.Unlock()
+		return img
+	}
+	providerIconMu.Unlock()
+
+	raw, ok := assets.ProviderIconPNG(providerID)
+	if !ok || len(raw) == 0 {
+		return nil
+	}
+	img, err := myui.DecodeImage(raw)
+	if err != nil {
+		return nil
+	}
+	providerIconMu.Lock()
+	providerIconCache[providerID] = img
+	providerIconMu.Unlock()
+	return img
 }
 
 // UpdateProviderConfig dispatches provider.update with API key/base URL for a provider connection.
@@ -1258,7 +1286,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 									components.AgentAvatar("沈括", "backend", 18, p)
 									components.AgentAvatar("林徽", "frontend", 18, p)
 								})
-								myui.Text("改文件 · island.rs").Style(
+								myui.Text(locales.SettingsIslandPreviewEdit()).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(11),
 									style.FontWeight(400),
@@ -1410,6 +1438,13 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, p
 							Children(func() {
 								myui.Column().Style(style.Gap(2)).Children(func() {
 									myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+										if iconImg := providerBrandIcon(prov.ID); iconImg != nil {
+											imgSrc := iconImg
+											myui.Image(func() myui.ImageSource { return imgSrc }).
+												Fit(myui.Contain).
+												Label("provider-icon-" + prov.ID).
+												Style(style.Width(18), style.Height(18), style.Radius(4), style.NoShrink(true))
+										}
 										myui.Text(prov.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 										components.Tag(prov.Family, providerFamilyTone(prov.Family), p)
 										if prov.Configured {

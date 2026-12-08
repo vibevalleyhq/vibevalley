@@ -17,7 +17,19 @@ check:
     {{ mygo_cli }} vet .
     go run ./cmd/ward guard
     go run ./cmd/ward modernize
+    go run ./cmd/ward docs
+    go run ./cmd/ward doctor --strict
     go test ./...
+
+[group('check')]
+setup:
+    go mod download
+    go version
+    @command -v swift >/dev/null && swift --version | head -n 1 || echo "swift: not installed (macOS island skipped)"
+
+[group('check')]
+doctor *args:
+    go run ./cmd/ward doctor {{ args }}
 
 [group('check')]
 i18n-gen:

@@ -36,6 +36,13 @@ public enum TriggerMode: String, Codable, Sendable {
   case alertsOnly
 }
 
+/** Which display the Dynamic Island attaches to on multi-monitor setups. */
+public enum ScreenPolicy: String, Codable, Equatable, Sendable {
+  case builtin
+  case active
+  case primary
+}
+
 /** One issue or active session in flight: who works it, its Papertrails avatar, and live activity verb. */
 public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
   public var issue: String
@@ -54,6 +61,8 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
   public var needsHuman: Bool
   public var ringTone: String?
   public var showRuntimeBadge: Bool
+  /** Optional host-localized action button label for waiting/stuck rows (e.g. "Decide", "Handle"). */
+  public var ctaLabel: String?
 
   public var id: String { issue }
 
@@ -73,7 +82,8 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
     sinceMs: Int64? = nil,
     needsHuman: Bool? = nil,
     ringTone: String? = nil,
-    showRuntimeBadge: Bool = true
+    showRuntimeBadge: Bool = true,
+    ctaLabel: String? = nil
   ) {
     self.issue = issue
     self.number = number
@@ -91,12 +101,13 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
     self.needsHuman = needsHuman ?? (tone != .working)
     self.ringTone = ringTone
     self.showRuntimeBadge = showRuntimeBadge
+    self.ctaLabel = ctaLabel
   }
 
   private enum CodingKeys: String, CodingKey {
     case issue, number, title, doing, tone
     case agentId, agentName, agentCode, avatarPath, runtimeIconPath
-    case activityKind, activityDetail, sinceMs, needsHuman, ringTone, showRuntimeBadge
+    case activityKind, activityDetail, sinceMs, needsHuman, ringTone, showRuntimeBadge, ctaLabel
   }
 
   public init(from decoder: Decoder) throws {
@@ -117,6 +128,7 @@ public struct IslandRow: Codable, Equatable, Sendable, Identifiable {
     needsHuman = try c.decodeIfPresent(Bool.self, forKey: .needsHuman) ?? (tone != .working)
     ringTone = try c.decodeIfPresent(String.self, forKey: .ringTone)
     showRuntimeBadge = try c.decodeIfPresent(Bool.self, forKey: .showRuntimeBadge) ?? true
+    ctaLabel = try c.decodeIfPresent(String.self, forKey: .ctaLabel)
   }
 
   private static func defaultActivityKind(for tone: Tone) -> ActivityKind {
@@ -134,15 +146,31 @@ public struct Strip: Codable, Equatable, Sendable {
   public var waiting: String
   /** The one line shown when the pointer opens an island with nothing in flight; empty keeps it closed. */
   public var idle: String
+  /** Optional host-localized CTA label for waiting rows. */
+  public var ctaWaiting: String?
+  /** Optional host-localized CTA label for stuck rows. */
+  public var ctaStuck: String?
+  /** Optional host-localized overflow label or template (e.g. "+3 more" or "还有 +{n} 项"). */
+  public var overflow: String?
 
-  public init(working: String, waiting: String, idle: String = "") {
+  public init(
+    working: String,
+    waiting: String,
+    idle: String = "",
+    ctaWaiting: String? = nil,
+    ctaStuck: String? = nil,
+    overflow: String? = nil
+  ) {
     self.working = working
     self.waiting = waiting
     self.idle = idle
+    self.ctaWaiting = ctaWaiting
+    self.ctaStuck = ctaStuck
+    self.overflow = overflow
   }
 
   private enum CodingKeys: String, CodingKey {
-    case working, waiting, idle
+    case working, waiting, idle, ctaWaiting, ctaStuck, overflow
   }
 
   public init(from decoder: Decoder) throws {
@@ -150,6 +178,9 @@ public struct Strip: Codable, Equatable, Sendable {
     working = try c.decode(String.self, forKey: .working)
     waiting = try c.decode(String.self, forKey: .waiting)
     idle = try c.decodeIfPresent(String.self, forKey: .idle) ?? ""
+    ctaWaiting = try c.decodeIfPresent(String.self, forKey: .ctaWaiting)
+    ctaStuck = try c.decodeIfPresent(String.self, forKey: .ctaStuck)
+    overflow = try c.decodeIfPresent(String.self, forKey: .overflow)
   }
 }
 
@@ -161,6 +192,8 @@ public struct Glance: Codable, Equatable, Sendable {
   public var rows: [IslandRow]
   public var compactStyle: CompactStyle
   public var triggerMode: TriggerMode
+  /** Optional display placement preference ("builtin", "active", "primary"). */
+  public var screenPolicy: ScreenPolicy?
 
   public init(
     working: Int,
@@ -168,7 +201,8 @@ public struct Glance: Codable, Equatable, Sendable {
     strip: Strip,
     rows: [IslandRow],
     compactStyle: CompactStyle = .avatarsAndAction,
-    triggerMode: TriggerMode = .activeOrWaiting
+    triggerMode: TriggerMode = .activeOrWaiting,
+    screenPolicy: ScreenPolicy? = nil
   ) {
     self.working = working
     self.waiting = waiting
@@ -176,10 +210,11 @@ public struct Glance: Codable, Equatable, Sendable {
     self.rows = rows
     self.compactStyle = compactStyle
     self.triggerMode = triggerMode
+    self.screenPolicy = screenPolicy
   }
 
   private enum CodingKeys: String, CodingKey {
-    case working, waiting, strip, rows, compactStyle, triggerMode
+    case working, waiting, strip, rows, compactStyle, triggerMode, screenPolicy
   }
 
   public init(from decoder: Decoder) throws {
@@ -190,6 +225,7 @@ public struct Glance: Codable, Equatable, Sendable {
     rows = try c.decode([IslandRow].self, forKey: .rows)
     compactStyle = try c.decodeIfPresent(CompactStyle.self, forKey: .compactStyle) ?? .avatarsAndAction
     triggerMode = try c.decodeIfPresent(TriggerMode.self, forKey: .triggerMode) ?? .activeOrWaiting
+    screenPolicy = try c.decodeIfPresent(ScreenPolicy.self, forKey: .screenPolicy)
   }
 
   /** The lines the island shows open: its rows, or the idle line when nothing is in flight. */

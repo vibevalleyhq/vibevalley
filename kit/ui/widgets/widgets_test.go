@@ -220,3 +220,84 @@ func TestToastModalAndCommandPalette(t *testing.T) {
 		t.Fatalf("expected modal dismissed on second Escape")
 	}
 }
+
+func TestBlockEditorPointerSelectionNavigationAndClipboard(t *testing.T) {
+	state := widgets.NewBlockEditorState([]widgets.EditorBlock{
+		{ID: "b0", Kind: widgets.BlockParagraph, Text: "Hello world"},
+		{ID: "b1", Kind: widgets.BlockParagraph, Text: "Second line"},
+	}, nil)
+
+	var clip string
+	state.ClipboardRead = func() string { return clip }
+	state.ClipboardWrite = func(s string) { clip = s }
+
+	// Render once to ensure layouts are shaped.
+	p := components.LightPalette
+	tester := myui.NewTester(func() {
+		components.ApplyTheme(p)
+		widgets.BlockEditor(p, state, 480)
+	}, 520, 240)
+	tester.Frame()
+
+	// Pointer press & drag on block 1 selects a range via IndexForPoint.
+	state.HandleBlockPointer(1, myui.Point{X: 0, Y: 4}, myui.PointerEvent{Kind: myui.PointerPress, Button: 0})
+	if state.ActiveBlock != 1 || state.SelStart != 0 || state.SelEnd != 0 {
+		t.Fatalf("after click block 1: active=%d sel=%d..%d", state.ActiveBlock, state.SelStart, state.SelEnd)
+	}
+	state.HandleBlockPointer(1, myui.Point{X: 400, Y: 4}, myui.PointerEvent{Kind: myui.PointerMove, Button: 0})
+	state.HandleBlockPointer(1, myui.Point{X: 400, Y: 4}, myui.PointerEvent{Kind: myui.PointerRelease, Button: 0})
+	if state.SelectedText() != "Second line" {
+		t.Fatalf("drag selected %q, want %q", state.SelectedText(), "Second line")
+	}
+
+	// Home / End + Shift+Arrow selection.
+	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyHome}) {
+		t.Fatal("KeyHome not handled")
+	}
+	if state.SelStart != 0 || state.SelEnd != 0 {
+		t.Fatalf("after Home: sel=%d..%d", state.SelStart, state.SelEnd)
+	}
+	for range 6 {
+		state.HandleKey(myui.KeyEvent{Key: myui.KeyRight, Mods: myui.Shift})
+	}
+	if got := state.SelectedText(); got != "Second" {
+		t.Fatalf("Shift+Right x6 selected %q, want %q", got, "Second")
+	}
+
+	// Cmd+C / Cmd+X / Cmd+V / Cmd+A.
+	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyC, Mods: myui.Cmd}) || clip != "Second" {
+		t.Fatalf("Cmd+C clip=%q, want %q", clip, "Second")
+	}
+	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyX, Mods: myui.Cmd}) {
+		t.Fatal("Cmd+X not handled")
+	}
+	if state.Active().Text != " line" {
+		t.Fatalf("after Cmd+X text=%q, want %q", state.Active().Text, " line")
+	}
+	// DeleteForward removes leading space.
+	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyDelete}) {
+		t.Fatal("KeyDelete not handled")
+	}
+	if state.Active().Text != "line" {
+		t.Fatalf("after Delete text=%q, want %q", state.Active().Text, "line")
+	}
+	// KeyUp moves to block 0; KeyEnd jumps to end; Cmd+V pastes "Second".
+	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyUp}) || state.ActiveBlock != 0 {
+		t.Fatalf("KeyUp active=%d, want 0", state.ActiveBlock)
+	}
+	state.HandleKey(myui.KeyEvent{Key: myui.KeyEnd})
+	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyV, Mods: myui.Cmd}) {
+		t.Fatal("Cmd+V not handled")
+	}
+	if state.Blocks[0].Text != "Hello worldSecond" {
+		t.Fatalf("after Cmd+V block 0 = %q, want %q", state.Blocks[0].Text, "Hello worldSecond")
+	}
+	// Cmd+A selects whole block 0; KeyDown moves back to block 1.
+	state.HandleKey(myui.KeyEvent{Key: myui.KeyA, Mods: myui.Cmd})
+	if state.SelectedText() != "Hello worldSecond" {
+		t.Fatalf("Cmd+A selected %q", state.SelectedText())
+	}
+	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyDown}) || state.ActiveBlock != 1 {
+		t.Fatalf("KeyDown active=%d, want 1", state.ActiveBlock)
+	}
+}

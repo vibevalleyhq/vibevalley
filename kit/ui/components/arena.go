@@ -2,6 +2,8 @@ package components
 
 import (
 	"math"
+	"sync"
+	"sync/atomic"
 	"unicode/utf16"
 
 	"github.com/egoist/mygo/style"
@@ -21,15 +23,9 @@ type FrameArena struct {
 	bytesBuf []byte
 }
 
-// NewFrameArena allocates a FrameArena with sensible initial backing capacities.
+// NewFrameArena creates a lightweight FrameArena whose backing slices allocate lazily on first use.
 func NewFrameArena() *FrameArena {
-	return &FrameArena{
-		rects:    make([]myui.Rect, 0, 256),
-		spans:    make([]myui.Span, 0, 256),
-		points:   make([][2]float32, 0, 256),
-		floats:   make([]float32, 0, 512),
-		bytesBuf: make([]byte, 0, 4096),
-	}
+	return &FrameArena{}
 }
 
 // Reset reclaims all arena slices for the next frame without releasing backing arrays.
@@ -183,12 +179,17 @@ type ShapedEntry struct {
 }
 
 // LayoutCache is a bounded byte-weighted retained text layout cache backed by kit/cache.
+// Backing LRU storage is allocated lazily on the first Shape call so startup allocation is zero.
 type LayoutCache struct {
-	lru    *cache.SyncByteWeightedLRU[LayoutKey, ShapedEntry]
-	nextID uint64
+	maxEntries int
+	maxBytes   int
+	initOnce   sync.Once
+	lru        atomic.Pointer[cache.SyncByteWeightedLRU[LayoutKey, ShapedEntry]]
+	nextID     atomic.Uint64
 }
 
 // NewLayoutCache creates a retained layout cache with maxEntries and byte budget maxBytes.
+// Backing storage is lazily allocated on first use.
 func NewLayoutCache(maxEntries, maxBytes int) *LayoutCache {
 	if maxEntries <= 0 {
 		maxEntries = 1024
@@ -197,8 +198,19 @@ func NewLayoutCache(maxEntries, maxBytes int) *LayoutCache {
 		maxBytes = 16 * 1024 * 1024
 	}
 	return &LayoutCache{
-		lru: cache.NewSyncByteWeightedLRU[LayoutKey, ShapedEntry](maxEntries, maxBytes),
+		maxEntries: maxEntries,
+		maxBytes:   maxBytes,
 	}
+}
+
+func (lc *LayoutCache) ensureLRU() *cache.SyncByteWeightedLRU[LayoutKey, ShapedEntry] {
+	if lru := lc.lru.Load(); lru != nil {
+		return lru
+	}
+	lc.initOnce.Do(func() {
+		lc.lru.Store(cache.NewSyncByteWeightedLRU[LayoutKey, ShapedEntry](lc.maxEntries, lc.maxBytes))
+	})
+	return lc.lru.Load()
 }
 
 // QuantizeWidth buckets a layout wrap width into 4 DIP increments to avoid cache thrashing during live resize.
@@ -238,13 +250,14 @@ func (lc *LayoutCache) ShapeText(nodeID string, revision uint64, text string, fo
 		FontHash:    fontFingerprint(font),
 		ThemeEpoch:  themeEpoch,
 	}
-	if entry, ok := lc.lru.Get(key); ok {
+	lru := lc.ensureLRU()
+	if entry, ok := lru.Get(key); ok {
 		return entry
 	}
 	l := myui.ShapeText(text, font.StyleAttr(), float32(wb))
-	lc.nextID++
+	id := lc.nextID.Add(1)
 	entry := ShapedEntry{
-		ID:        lc.nextID,
+		ID:        id,
 		Width:     l.Width,
 		Height:    l.Height,
 		LineCount: len(l.Lines),
@@ -270,7 +283,7 @@ func (lc *LayoutCache) ShapeText(nodeID string, revision uint64, text string, fo
 			return out
 		},
 	}
-	lc.lru.Insert(key, entry, estimateLayoutBytes(len(text), entry.LineCount))
+	lru.Insert(key, entry, estimateLayoutBytes(len(text), entry.LineCount))
 	return entry
 }
 
@@ -285,15 +298,16 @@ func (lc *LayoutCache) ShapeRichText(nodeID string, revision uint64, digestSourc
 		FontHash:    fontFingerprint(font),
 		ThemeEpoch:  themeEpoch,
 	}
-	if entry, ok := lc.lru.Get(key); ok {
+	lru := lc.ensureLRU()
+	if entry, ok := lru.Get(key); ok {
 		return entry
 	}
 	l := myui.ShapeRichText(spans, font.StyleAttr(), float32(wb))
-	lc.nextID++
+	id := lc.nextID.Add(1)
 	copiedSpans := make([]myui.Span, len(spans))
 	copy(copiedSpans, spans)
 	entry := ShapedEntry{
-		ID:        lc.nextID,
+		ID:        id,
 		Width:     l.Width,
 		Height:    l.Height,
 		LineCount: len(l.Lines),
@@ -319,18 +333,29 @@ func (lc *LayoutCache) ShapeRichText(nodeID string, revision uint64, digestSourc
 			return out
 		},
 	}
-	lc.lru.Insert(key, entry, estimateLayoutBytes(len(digestSource)+len(spans)*24, entry.LineCount))
+	lru.Insert(key, entry, estimateLayoutBytes(len(digestSource)+len(spans)*24, entry.LineCount))
 	return entry
 }
 
-// Stats returns byte-weighted cache diagnostics.
+// Stats returns byte-weighted cache diagnostics without allocating backing storage on an unused cache.
 func (lc *LayoutCache) Stats() cache.ByteCacheStats {
-	return lc.lru.ByteStats()
+	if lc == nil {
+		return cache.ByteCacheStats{}
+	}
+	if lru := lc.lru.Load(); lru != nil {
+		return lru.ByteStats()
+	}
+	return cache.ByteCacheStats{MaxEntries: lc.maxEntries, MaxBytes: lc.maxBytes}
 }
 
 // Clear evicts all cached text layouts.
 func (lc *LayoutCache) Clear() {
-	lc.lru.Clear()
+	if lc == nil {
+		return
+	}
+	if lru := lc.lru.Load(); lru != nil {
+		lru.Clear()
+	}
 }
 
 // GraphemeCount returns the number of UAX #29 grapheme clusters in s.

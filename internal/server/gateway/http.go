@@ -254,6 +254,16 @@ func (h *gatewayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// GET /api/v1/schema?format=openapi|jsonschema|mcp
+	if trimmedRest == "schema" {
+		if r.Method == http.MethodGet {
+			h.handleSchema(w, r)
+			return
+		}
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeMethodNotAllowed, "method not allowed"))
+		return
+	}
+
 	// GET /api/v1/machine/ws
 	if trimmedRest == "machine/ws" {
 		if r.Method == http.MethodGet {
@@ -564,6 +574,23 @@ func writeEnvelope(w http.ResponseWriter, env protocol.Envelope) {
 	}
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
+}
+
+func (h *gatewayHandler) handleSchema(w http.ResponseWriter, r *http.Request) {
+	if _, apiErr := h.authenticate(r, authOptions{allowLocalHealth: true}); apiErr != nil {
+		h.writeAPIError(w, r, apiErr)
+		return
+	}
+	format := strings.TrimSpace(r.URL.Query().Get("format"))
+	raw, err := protocol.ExportSchemaJSON(format)
+	if err != nil {
+		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error()))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(raw)
 }
 
 func (h *gatewayHandler) handleHealth(w http.ResponseWriter, r *http.Request) {

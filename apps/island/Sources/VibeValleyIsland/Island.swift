@@ -117,10 +117,12 @@ final class IslandController {
   private var localMouseMonitor: Any?
 
   private let font: String?
+  private let screenPolicyOverride: String?
 
-  init(fontPath: String?) {
+  init(fontPath: String?, screenPolicyOverride: String? = nil) {
     let font = fontPath.flatMap(registerFont)
     self.font = font
+    self.screenPolicyOverride = screenPolicyOverride
     let host = IslandHostingView(
       rootView: IslandView(
         model: model,
@@ -132,17 +134,6 @@ final class IslandController {
     )
     host.hovered = { [weak self] _ in self?.syncPointerHover() }
     panel.contentView = host
-    // Accessory panels over the menu bar / notch can miss NSTrackingArea while another app is frontmost
-    // or while `ignoresMouseEvents` is true; mirror global + local mouse motion against the live pill hit rect.
-    globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated { self?.syncPointerHover() }
-      }
-    }
-    localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] event in
-      MainActor.assumeIsolated { self?.syncPointerHover() }
-      return event
-    }
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.syncLayout(animated: false) }
     }
@@ -157,6 +148,44 @@ final class IslandController {
     }
   }
 
+  private var activeScreenPolicy: ScreenPolicy {
+    ScreenSelector.resolvePolicy(
+      glancePolicy: machine.glance.screenPolicy,
+      cliPolicy: screenPolicyOverride,
+      envPolicy: ProcessInfo.processInfo.environment["VIBEVALLEY_ISLAND_SCREEN"]
+    )
+  }
+
+  private func installMouseMonitorsIfNeeded() {
+    guard panel.isVisible else { return }
+    // Accessory panels over the menu bar / notch can miss NSTrackingArea while another app is frontmost
+    // or while `ignoresMouseEvents` is true; mirror global + local mouse motion ONLY while visible.
+    if globalMouseMonitor == nil {
+      globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated { self?.syncPointerHover() }
+        }
+      }
+    }
+    if localMouseMonitor == nil {
+      localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] event in
+        MainActor.assumeIsolated { self?.syncPointerHover() }
+        return event
+      }
+    }
+  }
+
+  private func removeMouseMonitors() {
+    if let globalMouseMonitor {
+      NSEvent.removeMonitor(globalMouseMonitor)
+      self.globalMouseMonitor = nil
+    }
+    if let localMouseMonitor {
+      NSEvent.removeMonitor(localMouseMonitor)
+      self.localMouseMonitor = nil
+    }
+  }
+
   func show(_ g: Glance) {
     let effects = machine.receiveGlance(g)
     apply(effects)
@@ -167,7 +196,7 @@ final class IslandController {
    * it would use, into closed.png and open.png in dir, and writes where the panel would go to frames.txt.
    */
   func snapshot(into dir: String) {
-    guard let screen = islandScreen() else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else { return }
     let shape = shapeOf(screen)
     var lines: [String] = []
     model.appeared = true
@@ -215,8 +244,10 @@ final class IslandController {
       switch effect {
       case .orderFrontPanel:
         panel.orderFrontRegardless()
+        installMouseMonitorsIfNeeded()
       case .orderOutPanel:
         panel.orderOut(nil)
+        removeMouseMonitors()
       case .syncLayout(let animated):
         syncLayout(animated: animated)
       case .animateGlanceUpdate:
@@ -375,7 +406,8 @@ final class IslandController {
   }
 
   private func syncPointerHover() {
-    guard let screen = islandScreen() else {
+    guard panel.isVisible else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else {
       apply(machine.pointerChanged(inside: false, dragging: false, screenAvailable: false))
       return
     }
@@ -394,9 +426,19 @@ final class IslandController {
     apply(machine.selectRow(issue: issue))
   }
 
+  private func syncPanelLevel(for shape: ScreenShape) {
+    let targetLevel: NSWindow.Level = IslandLayout.usesNonIntrusiveWindowLevel(for: shape, open: model.open)
+      ? .floating
+      : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+    if panel.level != targetLevel {
+      panel.level = targetLevel
+    }
+  }
+
   private func syncPillMetrics() {
-    guard let screen = islandScreen() else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else { return }
     let shape = shapeOf(screen)
+    syncPanelLevel(for: shape)
     let metrics = IslandLayout.pillMetrics(on: shape, glance: model.glance, open: model.open)
     if model.notchWidth != metrics.notchWidth {
       model.notchWidth = metrics.notchWidth
@@ -413,8 +455,9 @@ final class IslandController {
   }
 
   private func syncLayout(animated: Bool) {
-    guard let screen = islandScreen() else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else { return }
     let shape = shapeOf(screen)
+    syncPanelLevel(for: shape)
     let canvas = IslandLayout.canvasFrame(on: shape)
     if panel.frame != canvas {
       panel.setFrame(canvas, display: true)
@@ -430,14 +473,30 @@ final class IslandController {
   }
 }
 
-/** The built-in display when there is one (it has the notch), else the one with the menu bar. */
+/** Picks the target display honoring `ScreenPolicy` (`.builtin`, `.active`, or `.primary`). */
 @MainActor
-private func islandScreen() -> NSScreen? {
-  let builtIn = NSScreen.screens.first { screen in
-    guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return false }
-    return CGDisplayIsBuiltin(id) != 0
+private func islandScreen(policy: ScreenPolicy) -> NSScreen? {
+  let screens = NSScreen.screens
+  guard !screens.isEmpty else { return nil }
+  let mainScreen = NSScreen.main
+  let candidates: [ScreenCandidate] = screens.enumerated().map { idx, screen in
+    let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    let isBuiltin = displayID.map { CGDisplayIsBuiltin($0) != 0 } ?? false
+    let isMain = (screen == mainScreen)
+    let isPrimary = (idx == 0)
+    let hasNotch = screen.safeAreaInsets.top > 0
+    return ScreenCandidate(
+      id: displayID.map(String.init) ?? "screen-\(idx)",
+      isBuiltin: isBuiltin,
+      isMain: isMain,
+      isPrimary: isPrimary,
+      hasNotch: hasNotch
+    )
   }
-  return builtIn ?? NSScreen.screens.first
+  guard let chosen = ScreenSelector.selectIndex(from: candidates, policy: policy), screens.indices.contains(chosen) else {
+    return screens.first
+  }
+  return screens[chosen]
 }
 
 @MainActor
@@ -522,12 +581,16 @@ struct IslandView: View {
 
         // Foreground content safely inset inside the concave ears
         VStack(spacing: 0) {
-          strip(for: p)
-            .frame(height: model.stripHeight)
-            .contentShape(Rectangle())
-            .onTapGesture {
-              onStripTap()
-            }
+          Button(action: onStripTap) {
+            strip(for: p)
+              .frame(height: model.stripHeight)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel(p.stripAccessibilityLabel)
+          .accessibilityValue(p.stripAccessibilityValue)
+          .accessibilityHint(p.stripAccessibilityHint)
 
           if p.isExpanded {
             Rectangle()
@@ -569,20 +632,31 @@ struct IslandView: View {
                     titleFont: text(11.5, weight: .medium),
                     detailFont: text(10.5),
                     badgeFont: text(9.5, weight: .semibold),
+                    ctaLabel: IslandPresentation.ctaLabel(for: row, in: model.glance),
+                    accessibilityLabelText: IslandPresentation.rowAccessibilityLabel(for: row, in: model.glance),
+                    accessibilityValueText: IslandPresentation.rowAccessibilityValue(for: row),
+                    accessibilityHintText: IslandPresentation.rowAccessibilityHint(for: model.glance),
                     onOpen: onOpen
                   )
                 }
                 if overflow > 0 {
-                  HStack(spacing: 6) {
-                    Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
-                    Text("+\(overflow) more")
-                      .font(text(10, weight: .medium).monospacedDigit())
-                      .foregroundStyle(islandDim.opacity(0.85))
-                      .contentTransition(.numericText())
-                    Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                  let overflowText = p.overflowLabel ?? IslandPresentation.overflowLabel(count: overflow, in: model.glance)
+                  Button(action: { onOpen("inbox") }) {
+                    HStack(spacing: 6) {
+                      Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                      Text(overflowText)
+                        .font(text(10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(islandDim.opacity(0.85))
+                        .contentTransition(.numericText())
+                      Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(height: IslandLayout.overflowFooterHeight)
+                    .contentShape(Rectangle())
                   }
-                  .frame(maxWidth: .infinity, alignment: .center)
-                  .frame(height: IslandLayout.overflowFooterHeight)
+                  .buttonStyle(IslandPressButtonStyle(reduceMotion: model.reduceMotion))
+                  .accessibilityLabel(overflowText)
+                  .accessibilityHint(p.overflowAccessibilityHint)
                 }
               }
             }

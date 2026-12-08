@@ -194,4 +194,70 @@ import Testing
     #expect(openRender.width == metrics.pillFrame.width + (IslandLayout.openEarRadius + 14) * 2)
     #expect(openRender.height == metrics.pillFrame.height + 22)
   }
+
+  @Test func localizesCTAAndOverflowLabelsForChineseEnglishAndHostOverrides() {
+    let waitingRow = makeRow(id: "w1", tone: .waiting, kind: .asking, detail: "Waiting on you")
+    let stuckRow = makeRow(id: "s1", tone: .stuck, kind: .error, detail: "Needs attention")
+
+    // English glance (no CJK in strip)
+    let enGlance = Glance(
+      working: 1,
+      waiting: 2,
+      strip: Strip(working: "1 working", waiting: "2 waiting", idle: "Quiet courtyard"),
+      rows: [waitingRow, stuckRow]
+    )
+    #expect(IslandPresentation.prefersChinese(for: enGlance) == false)
+    #expect(IslandPresentation.ctaLabel(for: waitingRow, in: enGlance) == "Decide")
+    #expect(IslandPresentation.ctaLabel(for: stuckRow, in: enGlance) == "Handle")
+    #expect(IslandPresentation.overflowLabel(count: 3, in: enGlance) == "+3 more")
+
+    // Chinese glance
+    let zhGlance = Glance(
+      working: 1,
+      waiting: 2,
+      strip: Strip(working: "1 在忙", waiting: "2 待定", idle: "小院静悄悄"),
+      rows: [waitingRow, stuckRow]
+    )
+    #expect(IslandPresentation.prefersChinese(for: zhGlance) == true)
+    #expect(IslandPresentation.ctaLabel(for: waitingRow, in: zhGlance) == "去拍板")
+    #expect(IslandPresentation.ctaLabel(for: stuckRow, in: zhGlance) == "去处理")
+    #expect(IslandPresentation.overflowLabel(count: 3, in: zhGlance) == "还有 +3 项")
+
+    // Explicit host overrides take precedence over fallback
+    var customRow = waitingRow
+    customRow.ctaLabel = "Approve"
+    let hostGlance = Glance(
+      working: 1,
+      waiting: 2,
+      strip: Strip(working: "1 working", waiting: "2 waiting", ctaWaiting: "Confirm", ctaStuck: "Fix now", overflow: "{n} more in inbox"),
+      rows: [customRow, stuckRow]
+    )
+    #expect(IslandPresentation.ctaLabel(for: customRow, in: hostGlance) == "Approve")
+    #expect(IslandPresentation.ctaLabel(for: waitingRow, in: hostGlance) == "Confirm")
+    #expect(IslandPresentation.ctaLabel(for: stuckRow, in: hostGlance) == "Fix now")
+    #expect(IslandPresentation.overflowLabel(count: 4, in: hostGlance) == "4 more in inbox")
+  }
+
+  @Test func derivesVoiceOverAccessibilityStringsForStripRowsAndOverflow() {
+    let rows = (1...8).map { makeRow(id: "i\($0)", tone: $0 == 1 ? .waiting : .working, detail: $0 == 1 ? "Waiting on you" : "Working") }
+    let enGlance = Glance(
+      working: 7,
+      waiting: 1,
+      strip: Strip(working: "7 working", waiting: "1 waiting"),
+      rows: rows
+    )
+    let closed = IslandPresentation(glance: enGlance, open: false, stripHovered: false, stripHeight: 32, pillWidth: 300)
+    #expect(closed.stripAccessibilityLabel == "VibeValley Dynamic Island")
+    #expect(closed.stripAccessibilityValue == "1 waiting, 7 working")
+    #expect(closed.stripAccessibilityHint == "Activate to expand details")
+    #expect(closed.overflowLabel == nil)
+
+    let open = IslandPresentation(glance: enGlance, open: true, stripHovered: false, stripHeight: 32, pillWidth: 440)
+    #expect(open.stripAccessibilityHint == "Activate to collapse details")
+    #expect(open.overflowLabel == "+2 more")
+    #expect(open.overflowAccessibilityHint == "Opens inbox in VibeValley")
+    #expect(IslandPresentation.rowAccessibilityLabel(for: rows[0], in: enGlance).contains("Decide"))
+    #expect(IslandPresentation.rowAccessibilityValue(for: rows[0]) == "Waiting on you")
+    #expect(IslandPresentation.rowAccessibilityHint(for: enGlance) == "Opens item in VibeValley")
+  }
 }

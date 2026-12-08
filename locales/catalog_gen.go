@@ -4678,16 +4678,16 @@ func (msgs Messages) Dashboard1OvernightProgressPending() string {
 	return Catalog.Format(msgs.locale, "dashboard1OvernightProgressPending", nil)
 }
 
-// Dashboard1fh says "%.1fh"
+// Dashboard1fh says "{hours}h"
 // in the language the app shows.
-func Dashboard1fh() string {
-	return i18n.Say(func(l string) string { return In(l).Dashboard1fh() })
+func Dashboard1fh(hours string) string {
+	return i18n.Say(func(l string) string { return In(l).Dashboard1fh(hours) })
 }
 
-// Dashboard1fh says "%.1fh"
+// Dashboard1fh says "{hours}h"
 // in the language of msgs.
-func (msgs Messages) Dashboard1fh() string {
-	return Catalog.Format(msgs.locale, "dashboard1fh", nil)
+func (msgs Messages) Dashboard1fh(hours string) string {
+	return Catalog.Format(msgs.locale, "dashboard1fh", map[string]any{"hours": hours})
 }
 
 // Dashboard2RepositoryHealth says "2. Repository health"
@@ -4894,16 +4894,16 @@ func (msgs Messages) DashboardDRunsTotalD() string {
 	return Catalog.Format(msgs.locale, "dashboardDRunsTotalD", nil)
 }
 
-// DashboardDdAgo says "%dd ago"
+// DashboardDdAgo says "{days}d ago"
 // in the language the app shows.
-func DashboardDdAgo() string {
-	return i18n.Say(func(l string) string { return In(l).DashboardDdAgo() })
+func DashboardDdAgo(days int) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardDdAgo(days) })
 }
 
-// DashboardDdAgo says "%dd ago"
+// DashboardDdAgo says "{days}d ago"
 // in the language of msgs.
-func (msgs Messages) DashboardDdAgo() string {
-	return Catalog.Format(msgs.locale, "dashboardDdAgo", nil)
+func (msgs Messages) DashboardDdAgo(days int) string {
+	return Catalog.Format(msgs.locale, "dashboardDdAgo", map[string]any{"days": days})
 }
 
 // DashboardDeliveryRetrospectiveCycleMetrics says "Delivery retrospective & cycle metrics"
@@ -4918,16 +4918,16 @@ func (msgs Messages) DashboardDeliveryRetrospectiveCycleMetrics() string {
 	return Catalog.Format(msgs.locale, "dashboardDeliveryRetrospectiveCycleMetrics", nil)
 }
 
-// DashboardDhAgo says "%dh ago"
+// DashboardDhAgo says "{hours}h ago"
 // in the language the app shows.
-func DashboardDhAgo() string {
-	return i18n.Say(func(l string) string { return In(l).DashboardDhAgo() })
+func DashboardDhAgo(hours int) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardDhAgo(hours) })
 }
 
-// DashboardDhAgo says "%dh ago"
+// DashboardDhAgo says "{hours}h ago"
 // in the language of msgs.
-func (msgs Messages) DashboardDhAgo() string {
-	return Catalog.Format(msgs.locale, "dashboardDhAgo", nil)
+func (msgs Messages) DashboardDhAgo(hours int) string {
+	return Catalog.Format(msgs.locale, "dashboardDhAgo", map[string]any{"hours": hours})
 }
 
 // DashboardDismiss says "Dismiss"
@@ -4942,40 +4942,40 @@ func (msgs Messages) DashboardDismiss() string {
 	return Catalog.Format(msgs.locale, "dashboardDismiss", nil)
 }
 
-// DashboardDm says "%dm"
+// DashboardDm says "{mins}m"
 // in the language the app shows.
-func DashboardDm() string {
-	return i18n.Say(func(l string) string { return In(l).DashboardDm() })
+func DashboardDm(mins int) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardDm(mins) })
 }
 
-// DashboardDm says "%dm"
+// DashboardDm says "{mins}m"
 // in the language of msgs.
-func (msgs Messages) DashboardDm() string {
-	return Catalog.Format(msgs.locale, "dashboardDm", nil)
+func (msgs Messages) DashboardDm(mins int) string {
+	return Catalog.Format(msgs.locale, "dashboardDm", map[string]any{"mins": mins})
 }
 
-// DashboardDmAgo says "%dm ago"
+// DashboardDmAgo says "{mins}m ago"
 // in the language the app shows.
-func DashboardDmAgo() string {
-	return i18n.Say(func(l string) string { return In(l).DashboardDmAgo() })
+func DashboardDmAgo(mins int) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardDmAgo(mins) })
 }
 
-// DashboardDmAgo says "%dm ago"
+// DashboardDmAgo says "{mins}m ago"
 // in the language of msgs.
-func (msgs Messages) DashboardDmAgo() string {
-	return Catalog.Format(msgs.locale, "dashboardDmAgo", nil)
+func (msgs Messages) DashboardDmAgo(mins int) string {
+	return Catalog.Format(msgs.locale, "dashboardDmAgo", map[string]any{"mins": mins})
 }
 
-// DashboardDs says "%ds"
+// DashboardDs says "{secs}s"
 // in the language the app shows.
-func DashboardDs() string {
-	return i18n.Say(func(l string) string { return In(l).DashboardDs() })
+func DashboardDs(secs int) string {
+	return i18n.Say(func(l string) string { return In(l).DashboardDs(secs) })
 }
 
-// DashboardDs says "%ds"
+// DashboardDs says "{secs}s"
 // in the language of msgs.
-func (msgs Messages) DashboardDs() string {
-	return Catalog.Format(msgs.locale, "dashboardDs", nil)
+func (msgs Messages) DashboardDs(secs int) string {
+	return Catalog.Format(msgs.locale, "dashboardDs", map[string]any{"secs": secs})
 }
 
 // DashboardEnded says "Ended"
@@ -19208,4 +19208,16 @@ func ChatLoadEarlierMessages() string {
 // in the language of msgs.
 func (msgs Messages) ChatLoadEarlierMessages() string {
 	return Catalog.Format(msgs.locale, "chatLoadEarlierMessages", nil)
+}
+
+// SettingsIslandPreviewEdit says "Editing · shell.go"
+// in the language the app shows.
+func SettingsIslandPreviewEdit() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsIslandPreviewEdit() })
+}
+
+// SettingsIslandPreviewEdit says "Editing · shell.go"
+// in the language of msgs.
+func (msgs Messages) SettingsIslandPreviewEdit() string {
+	return Catalog.Format(msgs.locale, "settingsIslandPreviewEdit", nil)
 }

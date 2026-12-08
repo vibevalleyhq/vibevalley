@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"runtime/debug"
 	"slices"
 	"sync"
 	"time"
@@ -945,7 +946,11 @@ func (s *Scheduler) runTaskWorker(tc *TaskContext, handler Handler, taskCancel c
 		tr, handlerErr, panicked := invokeHandlerSafe(tc.cancelCtx, tc, handler)
 		switch {
 		case panicked:
-			outcome = Fail("phase panicked")
+			msg := "phase panicked"
+			if handlerErr != nil {
+				msg = handlerErr.Error()
+			}
+			outcome = Fail(msg)
 			outcomeLabel = "fail"
 			ek := "phase_panicked"
 			errorKind = &ek
@@ -1028,6 +1033,20 @@ func invokeHandlerSafe(ctx context.Context, tc *TaskContext, handler Handler) (t
 	defer func() {
 		if r := recover(); r != nil {
 			panicked = true
+			stack := string(debug.Stack())
+			taskID := ""
+			phase := ""
+			if tc != nil {
+				taskID = tc.Task.ID
+				phase = tc.Task.PhaseName
+			}
+			slog.Error("durable phase panicked",
+				slog.String("taskId", taskID),
+				slog.String("phase", phase),
+				slog.Any("panic", r),
+				slog.String("stack", stack),
+			)
+			err = fmt.Errorf("phase panicked: %v\n%s", r, stack)
 		}
 	}()
 	tr, err = handler(ctx, tc)

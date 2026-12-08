@@ -24,4 +24,5 @@
 ## 写法与检查
 
 - **只写现状**：不写历史日期或过程流水账；改代码同步改文档；本地 Markdown 链接一律使用相对当前文件的有效相对路径，避免断链与失效锚点。
+- **Agent 入口约定**：根目录 `CLAUDE.md` 仅作指向 `AGENTS.md` 的薄入口，`.claude/skills` 软链至 `.agents/skills`，所有操作型 Skill 统一维护在 `.agents/skills/`。
 - **检查命令**：改完文档或 Skills 后运行 `go run ./cmd/ward docs` 与 `just check`。

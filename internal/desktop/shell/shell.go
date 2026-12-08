@@ -1397,14 +1397,11 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 				)
 			}
 			components.Icon(it.Icon, 24, iconColor)
-			navWeight := style.Weight(components.FontWeightRegular)
-			if active {
-				navWeight = style.Weight(components.FontWeightMedium)
-			}
+			// VV-058: Lock rail nav label to constant Medium weight to prevent layout shift on active switch.
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(components.DefaultTypography.Size2XS.Size),
-				style.FontWeight(navWeight),
+				style.FontWeight(style.Weight(components.FontWeightMedium)),
 				style.TextColor(textColor),
 				style.NoWrap(true),
 			)
@@ -1431,6 +1428,7 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(components.DefaultTypography.Size2XS.Size),
 						style.FontWeight(500),
+						style.FontFeatures("tnum"),
 						style.TextColor(p.BarkDark),
 						style.NoWrap(true),
 					)

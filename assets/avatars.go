@@ -8,11 +8,11 @@ import (
 	"strings"
 )
 
-//go:embed avatars/*.png avatars/rail/*.png
+//go:embed avatars/*.png
 var avatarFS embed.FS
 
 // AvatarFS returns the embedded filesystem rooted at `assets/avatars/`
-// (paths like "owner.png", "avatar-backend.png", "rail/owner-2x.png").
+// (paths like "owner.png", "avatar-backend.png").
 func AvatarFS() fs.FS {
 	sub, err := fs.Sub(avatarFS, "avatars")
 	if err != nil {
@@ -23,7 +23,7 @@ func AvatarFS() fs.FS {
 
 // ReadAvatar reads raw PNG bytes for an embedded Papertrails character avatar.
 // Accepts names with or without ".png" and optional "avatars/" prefix
-// (e.g. "owner", "owner.png", "avatar-backend", "rail/owner-2x.png").
+// (e.g. "owner", "owner.png", "avatar-backend").
 func ReadAvatar(name string) ([]byte, error) {
 	clean := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(name)), "/")
 	clean = strings.TrimPrefix(clean, "avatars/")
@@ -33,24 +33,17 @@ func ReadAvatar(name string) ([]byte, error) {
 	return fs.ReadFile(AvatarFS(), clean)
 }
 
-// ReadRailAvatar reads a compact 1x/2x rail portrait PNG from `avatars/rail/`
-// (e.g. "owner" -> "rail/owner-2x.png" when retina is true), falling back to
-// ReadAvatar(name) if no rail variant exists.
-func ReadRailAvatar(name string, retina bool) ([]byte, error) {
+// ReadRailAvatar normalizes legacy rail avatar names (stripping optional "rail/",
+// "-1x", and "-2x" suffixes) and returns the single crisp high-resolution embedded
+// avatar PNG from `avatars/` so Retina surfaces never upscale low-res bitmaps.
+func ReadRailAvatar(name string, _ bool) ([]byte, error) {
 	stem := strings.TrimPrefix(path.Clean("/"+strings.TrimSpace(name)), "/")
 	stem = strings.TrimPrefix(stem, "avatars/")
 	stem = strings.TrimPrefix(stem, "rail/")
 	stem = strings.TrimSuffix(stem, ".png")
 	stem = strings.TrimSuffix(stem, "-2x")
 	stem = strings.TrimSuffix(stem, "-1x")
-	suffix := "-1x.png"
-	if retina {
-		suffix = "-2x.png"
-	}
-	if b, err := fs.ReadFile(AvatarFS(), "rail/"+stem+suffix); err == nil {
-		return b, nil
-	}
-	return ReadAvatar(name)
+	return ReadAvatar(stem)
 }
 
 // ListAvatars returns all embedded relative PNG paths under `assets/avatars/` in sorted order.

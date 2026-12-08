@@ -453,7 +453,14 @@
   "commonYou": "You",
   "dashboard14d": "14d",
   "dashboard1OvernightProgressPending": "1. Overnight progress & pending",
-  "dashboard1fh": "%.1fh",
+  "dashboard1fh": "{hours}h",
+  "@dashboard1fh": {
+    "placeholders": {
+      "hours": {
+        "type": "String"
+      }
+    }
+  },
   "dashboard2RepositoryHealth": "2. Repository health",
   "dashboard30d": "30d",
   "dashboard3BacklogTriageSuggestions": "3. Backlog triage suggestions",
@@ -471,13 +478,48 @@
   "dashboardDDoneD": "%d done / %d",
   "dashboardDRunsS": "%d runs · %s",
   "dashboardDRunsTotalD": "%d runs total (%d completed · %d failed · %d interrupted)",
-  "dashboardDdAgo": "%dd ago",
+  "dashboardDdAgo": "{days}d ago",
+  "@dashboardDdAgo": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
   "dashboardDeliveryRetrospectiveCycleMetrics": "Delivery retrospective & cycle metrics",
-  "dashboardDhAgo": "%dh ago",
+  "dashboardDhAgo": "{hours}h ago",
+  "@dashboardDhAgo": {
+    "placeholders": {
+      "hours": {
+        "type": "int"
+      }
+    }
+  },
   "dashboardDismiss": "Dismiss",
-  "dashboardDm": "%dm",
-  "dashboardDmAgo": "%dm ago",
-  "dashboardDs": "%ds",
+  "dashboardDm": "{mins}m",
+  "@dashboardDm": {
+    "placeholders": {
+      "mins": {
+        "type": "int"
+      }
+    }
+  },
+  "dashboardDmAgo": "{mins}m ago",
+  "@dashboardDmAgo": {
+    "placeholders": {
+      "mins": {
+        "type": "int"
+      }
+    }
+  },
+  "dashboardDs": "{secs}s",
+  "@dashboardDs": {
+    "placeholders": {
+      "secs": {
+        "type": "int"
+      }
+    }
+  },
   "dashboardEnded": "Ended",
   "dashboardFailed": "Failed",
   "dashboardHasBlockedIssues": "Has blocked issues",
@@ -1663,5 +1705,6 @@
   "channelsEmojiGroupHands": "Hands",
   "channelsEmojiGroupWork": "Work",
   "channelsEmojiGroupCelebrate": "Celebrate",
-  "chatLoadEarlierMessages": "Load earlier messages"
+  "chatLoadEarlierMessages": "Load earlier messages",
+  "settingsIslandPreviewEdit": "Editing · shell.go"
 }

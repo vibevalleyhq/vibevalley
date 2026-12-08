@@ -227,8 +227,8 @@ func decodeWebPDimensions(b []byte) (int, int, error) {
 		if len(b) < 30 {
 			return 0, 0, errors.New("truncated VP8X chunk")
 		}
-		w := 1 + int(b[24]) | (int(b[25]) << 8) | (int(b[26]) << 16)
-		h := 1 + int(b[27]) | (int(b[28]) << 8) | (int(b[29]) << 16)
+		w := 1 + (int(b[24]) | (int(b[25]) << 8) | (int(b[26]) << 16))
+		h := 1 + (int(b[27]) | (int(b[28]) << 8) | (int(b[29]) << 16))
 		return w, h, nil
 	case "VP8 ":
 		if len(b) < 30 || b[23] != 0x9d || b[24] != 0x01 || b[25] != 0x2a {
