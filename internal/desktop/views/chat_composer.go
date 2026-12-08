@@ -1394,10 +1394,15 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 									).
 									OnClick(func() {
 										st.mu.Lock()
-										st.ModelMenuOpen = !st.ModelMenuOpen
+										opening := !st.ModelMenuOpen
+										st.ModelMenuOpen = opening
 										st.ModeMenuOpen = false
 										st.TelemetryOpen = false
+										needRefresh := opening && !st.RuntimesProbed
 										st.mu.Unlock()
+										if needRefresh {
+											st.scheduleRuntimesSync(s, true)
+										}
 										st.bump(s)
 									}).
 									Children(func() {

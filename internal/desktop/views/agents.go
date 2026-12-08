@@ -25,6 +25,8 @@ func init() {
 type agentsViewState struct {
 	loaded           bool
 	loading          bool
+	hasProbedModels  bool
+	lastSessionsSeq  int64
 	tasks            *kitcore.TaskGroup
 	agents           []protocol.Agent
 	templates        []protocol.AgentTemplate
@@ -1375,11 +1377,17 @@ func toggleSelectAgent(st *agentsViewState, ag protocol.Agent) {
 }
 
 func ensureAgentsLoaded(s *shell.Shell, st *agentsViewState, force bool) {
+	var sessSeq int64
+	if s != nil && s.Bridge != nil {
+		sessSeq = s.Bridge.Sessions().Seq
+	}
 	agentsStateMu.Lock()
-	if (st.loaded && !force) || st.loading {
+	shouldRefreshForProbe := platform.IsAppRunning() && st.loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
+	if (st.loaded && !force && !shouldRefreshForProbe) || st.loading {
 		agentsStateMu.Unlock()
 		return
 	}
+	st.lastSessionsSeq = sessSeq
 	if !platform.IsAppRunning() {
 		agentsStateMu.Unlock()
 		fetchAgentsSync(s, st)
@@ -1446,6 +1454,7 @@ func fetchAgentsSync(s *shell.Shell, st *agentsViewState) {
 	st.templates = loadedTemplates
 	st.runtimes = loadedRuntimes
 	st.loaded = true
+	st.hasProbedModels = RuntimesHaveLiveModels(loadedRuntimes)
 	agentsStateMu.Unlock()
 }
 

@@ -1529,3 +1529,34 @@ func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userP
 	}
 	return "claude", ""
 }
+
+// RuntimesHaveLiveModels reports whether at least one available runtime has probed models.
+func RuntimesHaveLiveModels(runtimes []protocol.RuntimeInfo) bool {
+	for _, rt := range runtimes {
+		if rt.Models != nil && len(*rt.Models) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// RuntimeHasModel reports whether modelID exists in the probed model list for runtimeID.
+func RuntimeHasModel(runtimes []protocol.RuntimeInfo, runtimeID, modelID string) bool {
+	if strings.TrimSpace(modelID) == "" {
+		return false
+	}
+	for _, rt := range runtimes {
+		if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+			if rt.Models == nil {
+				return false
+			}
+			for _, m := range *rt.Models {
+				if m.Id == modelID {
+					return true
+				}
+			}
+			return false
+		}
+	}
+	return false
+}

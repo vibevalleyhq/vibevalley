@@ -14,10 +14,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/chart"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/crdt"
 	"vibevalley.dev/vibevalley/kit/dolly"
 	"vibevalley.dev/vibevalley/kit/pixel"
@@ -340,6 +342,10 @@ type notesViewState struct {
 	CoverCustom    string
 
 	// Server-synced metadata, version & real editable doc blocks
+	tasks              *kitcore.TaskGroup
+	bootstrapped       bool
+	loading            bool
+	lastSubRoute       string
 	ServerSynced       bool
 	ActiveNote         *protocol.Note
 	ActiveVersion      int64
@@ -806,6 +812,120 @@ func (st *notesViewState) callNoteRPC(s *shell.Shell, op string, req any) ([]byt
 	return reply.Payload, nil
 }
 
+func (st *notesViewState) ensureTasksLocked() *kitcore.TaskGroup {
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.tasks
+}
+
+func (st *notesViewState) wakeFromBackground(s *shell.Shell) {
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			st.bump(s)
+		})
+	}
+}
+
+func (st *notesViewState) scheduleNotesBootstrap(s *shell.Shell) {
+	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+		return
+	}
+	sub := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/")
+	st.mu.Lock()
+	if st.loading {
+		st.mu.Unlock()
+		return
+	}
+	if st.bootstrapped && (sub == "" || sub == st.lastSubRoute) {
+		st.mu.Unlock()
+		return
+	}
+	st.bootstrapped = true
+	st.loading = true
+	st.lastSubRoute = sub
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	tg.Go("notes-bootstrap", func(_ context.Context) {
+		defer func() {
+			st.mu.Lock()
+			st.loading = false
+			st.mu.Unlock()
+		}()
+		selected, ok := st.refreshNoteTreeFromServer(s, sub)
+		if ok {
+			st.fetchNoteDetailAndContent(s, selected)
+			if s.Host != nil && s.Host.MainWindow() != nil {
+				selID := selected.ID
+				s.Host.Update(func() {
+					st.SelectedNoteID.Set(selID)
+					st.bump(s)
+				})
+				return
+			}
+		}
+		st.wakeFromBackground(s)
+	})
+}
+
+func (st *notesViewState) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (noteEntry, bool) {
+	raw, err := st.callNoteRPC(s, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
+	if err != nil || len(raw) == 0 {
+		return noteEntry{}, false
+	}
+	var notes []protocol.Note
+	if json.Unmarshal(raw, &notes) != nil || len(notes) == 0 {
+		return noteEntry{}, false
+	}
+	st.mu.Lock()
+	favs := make(map[string]bool, len(st.Entries))
+	for _, e := range st.Entries {
+		if e.Favorite {
+			favs[e.ID] = true
+		}
+	}
+	entries := make([]noteEntry, 0, len(notes))
+	for _, n := range notes {
+		ent := noteEntryFromProtocol(n)
+		ent.Favorite = favs[ent.ID]
+		entries = append(entries, ent)
+	}
+	st.Entries = entries
+	st.ServerSynced = true
+	var chosen noteEntry
+	found := false
+	if subRouteID != "" {
+		for _, e := range entries {
+			if e.ID == subRouteID {
+				chosen = e
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		for _, e := range entries {
+			if e.ParentID == "" {
+				chosen = e
+				found = true
+				break
+			}
+		}
+	}
+	if !found && len(entries) > 0 {
+		chosen = entries[0]
+		found = true
+	}
+	if found {
+		st.ActiveTab = chosen.Default
+		st.LoadedCustomDoc = chosen.NoteType == protocol.NoteTypeDoc
+		st.DocBlocks = nil
+	}
+	st.mu.Unlock()
+	return chosen, found
+}
+
 func (st *notesViewState) refreshNoteTreeRPC(s *shell.Shell) {
 	raw, err := st.callNoteRPC(s, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
 	if err != nil || len(raw) == 0 {
@@ -944,9 +1064,29 @@ func (st *notesViewState) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) 
 	st.LastStatusMsg = "已打开 " + entry.Title
 	if entry.ID == "note-arch" {
 		st.LoadedCustomDoc = false
+	} else if st.ServerSynced && entry.NoteType == protocol.NoteTypeDoc {
+		st.LoadedCustomDoc = true
+		st.DocBlocks = nil
 	}
+	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 
+	if platform.IsAppRunning() {
+		st.bump(s)
+		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
+			st.fetchNoteDetailAndContent(s, entry)
+			st.emitPresenceRPC(s, entry.ID, "b0", "viewing")
+			st.wakeFromBackground(s)
+		})
+		return
+	}
+
+	st.fetchNoteDetailAndContent(s, entry)
+	st.emitPresenceRPC(s, entry.ID, "b0", "viewing")
+	st.bump(s)
+}
+
+func (st *notesViewState) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
 	noteID := protocol.NoteId(entry.ID)
 	// 1. note.get
 	if raw, err := st.callNoteRPC(s, protocol.EndpointNoteGet.Op(), protocol.NoteGetInput{ID: noteID}); err == nil && len(raw) > 0 {
@@ -987,11 +1127,13 @@ func (st *notesViewState) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) 
 					st.WBCtrl = wb.NewWhiteboardController(board)
 				}
 			default:
-				if parsed, perr := note.ParseDocDocument(content.Content); perr == nil && len(parsed.Blocks) > 0 {
+				if parsed, perr := note.ParseDocDocument(content.Content); perr == nil {
 					st.DocBlocks = parsed.Blocks
 					st.LoadedCustomDoc = true
-					if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
-						_ = st.CRDT.TextUpdateDiff("b0", first)
+					if len(parsed.Blocks) > 0 {
+						if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
+							_ = st.CRDT.TextUpdateDiff("b0", first)
+						}
 					}
 					st.syncEditorFromCRDTLocked()
 				}
@@ -999,9 +1141,6 @@ func (st *notesViewState) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) 
 			st.mu.Unlock()
 		}
 	}
-
-	st.emitPresenceRPC(s, entry.ID, "b0", "viewing")
-	st.bump(s)
 }
 
 func (st *notesViewState) applyDocOpsRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string) error {
@@ -1855,6 +1994,8 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 	st := notesStateFor(w)
 	_ = st.rev.Get()
 
+	st.scheduleNotesBootstrap(s)
+
 	st.mu.Lock()
 	activeEntry := st.selectedEntryLocked()
 	activeTab := st.ActiveTab
@@ -2572,11 +2713,29 @@ func renderNotesDocWithOutline(
 	st.mu.Lock()
 	editingBlockID := st.EditingBlockID
 	loadedCustomDoc := st.LoadedCustomDoc
+	serverSynced := st.ServerSynced
 	docBlocks := append([]protocol.DocBlock(nil), st.DocBlocks...)
 	coverPreset := st.CoverPreset
 	coverCleared := st.CoverCleared
 	coverCustom := st.CoverCustom
 	st.mu.Unlock()
+
+	if loadedCustomDoc || serverSynced {
+		outline = nil
+		for _, blk := range docBlocks {
+			if blk.Kind.Type == protocol.BlockKindTypeHeading && blk.Kind.Heading != nil && strings.TrimSpace(blk.Kind.Heading.Text) != "" {
+				lvl := max(int(blk.Kind.Heading.Level)-1, 0)
+				outline = append(outline, noteOutlineItem{
+					ID:    blk.ID,
+					Title: blk.Kind.Heading.Text,
+					Level: lvl,
+				})
+			}
+		}
+		if len(outline) == 0 && strings.TrimSpace(activeEntry.Title) != "" {
+			outline = []noteOutlineItem{{ID: "top", Title: activeEntry.Title, Level: 0}}
+		}
+	}
 
 	beginEditBlock := func(blockID, initialText string) {
 		st.EditDraft.Set(initialText)
@@ -2651,9 +2810,24 @@ func renderNotesDocWithOutline(
 								}
 							}
 
-							if loadedCustomDoc && len(docBlocks) > 0 {
-								for _, blk := range docBlocks {
-									renderNotesExtraDocBlock(p, c, s, st, activeEntry.ID, blk, editingBlockID, beginEditBlock)
+							if loadedCustomDoc || serverSynced {
+								if len(docBlocks) > 0 {
+									for _, blk := range docBlocks {
+										renderNotesExtraDocBlock(p, c, s, st, activeEntry.ID, blk, editingBlockID, beginEditBlock)
+									}
+								} else {
+									myui.Text(activeEntry.Title).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(28),
+										style.FontWeight(600),
+										style.LineHeight(1.2),
+										style.TextColor(c.ink),
+									)
+									myui.Text(nfTr(s, "空白文档 — 点击工具栏「/ 插入块」开始写作。", "Empty document — use '/ Insert Block' to start writing.")).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+										style.TextColor(c.muted),
+									)
 								}
 							} else {
 								// Document Title (TSX BlockDocHeader.tsx:72: text-3xl = 30px font-bold leading-tight)
@@ -3495,8 +3669,11 @@ func renderNotesExtraDocBlock(
 		fsize := float32(20)
 		fw := 600
 		if lvl == 1 {
-			fsize = 30
-			fw = 700
+			fsize = 28
+			fw = 600
+		} else if lvl >= 3 {
+			fsize = 16
+			fw = 500
 		}
 		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
@@ -3570,19 +3747,82 @@ func renderNotesExtraDocBlock(
 			})
 	case protocol.BlockKindTypeCode:
 		code := ""
-		lang := "code"
+		lang := "text"
 		if cur.Kind.Code != nil {
 			code = cur.Kind.Code.Code
 			if cur.Kind.Code.Language != nil && *cur.Kind.Code.Language != "" {
 				lang = *cur.Kind.Code.Language
 			}
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(4), style.Radius(8), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border), style.Cursor(style.CursorPointer)).
+		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
 			OnClick(func() { beginEdit(cur.ID, code) }).
 			Children(func() {
-				myui.Text(lang).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(c.faint))
-				myui.Text(code).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
+				widgets.CodeBlock(p, widgets.CodeBlockOptions{
+					Language:        lang,
+					Code:            code,
+					ShowLineNumbers: true,
+				})
 			})
+	case protocol.BlockKindTypeBulleted:
+		txt := ""
+		if cur.Kind.Bulleted != nil {
+			txt = cur.Kind.Bulleted.Text
+		}
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingLeft(6), style.Align(style.Start), style.Cursor(style.CursorPointer)).
+			OnClick(func() { beginEdit(cur.ID, txt) }).
+			Children(func() {
+				myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(c.muted), style.NoShrink(true))
+				myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					renderNotesRichInlineText(p, c, txt)
+				})
+			})
+	case protocol.BlockKindTypeNumbered:
+		txt := ""
+		if cur.Kind.Numbered != nil {
+			txt = cur.Kind.Numbered.Text
+		}
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingLeft(6), style.Align(style.Start), style.Cursor(style.CursorPointer)).
+			OnClick(func() { beginEdit(cur.ID, txt) }).
+			Children(func() {
+				myui.Text("1.").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted), style.NoShrink(true))
+				myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+					renderNotesRichInlineText(p, c, txt)
+				})
+			})
+	case protocol.BlockKindTypeDivider:
+		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.PaddingY(6)).Children(func() {
+			components.Divider(p)
+		})
+	case protocol.BlockKindTypeTable:
+		if cur.Kind.Table != nil {
+			tbl := cur.Kind.Table
+			myui.Column().Label("notes-block-"+cur.ID).Style(
+				style.Width(style.Percent(100)),
+				style.Radius(8),
+				style.BorderWidth(1),
+				style.BorderColor(c.border),
+				style.Overflow(style.Clip),
+			).Children(func() {
+				if len(tbl.Headers) > 0 {
+					myui.Row().Style(style.Width(style.Percent(100)), style.Background(c.sidebarBg), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
+						for _, h := range tbl.Headers {
+							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10)).Children(func() {
+								myui.Text(h).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+							})
+						}
+					})
+				}
+				for _, row := range tbl.Rows {
+					myui.Row().Style(style.Width(style.Percent(100)), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
+						for _, cell := range row {
+							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10)).Children(func() {
+								myui.Text(cell).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
+							})
+						}
+					})
+				}
+			})
+		}
 	case protocol.BlockKindTypeToggle:
 		title := ""
 		if cur.Kind.Toggle != nil {
@@ -3767,9 +4007,19 @@ func renderNotesExtraDocBlock(
 		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.54), style.TextColor(c.ink))
+				renderNotesRichInlineText(p, c, txt)
 			})
 	}
+}
+
+func renderNotesRichInlineText(p components.Palette, c nfPalette, txt string) {
+	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
+		widgets.MarkdownView(p, widgets.MarkdownViewOptions{
+			Source: txt,
+		})
+		return
+	}
+	myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.LineHeight(1.6), style.TextColor(c.ink))
 }
 
 func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {

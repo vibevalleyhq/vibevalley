@@ -230,14 +230,16 @@ func scanVersionRows(rows *sql.Rows) ([]struct {
 	}
 	for rows.Next() {
 		var (
-			noteID string
-			v      VersionRow
+			noteID   string
+			v        VersionRow
+			noteText sql.NullString
 		)
 		if err := rows.Scan(
-			&noteID, &v.Version, &v.StorageID, &v.Size, &v.Note, &v.ByID, &v.ByName, &v.CreatedAt,
+			&noteID, &v.Version, &v.StorageID, &v.Size, &noteText, &v.ByID, &v.ByName, &v.CreatedAt,
 		); err != nil {
 			return nil, wrapErr("note_version.scan", err)
 		}
+		v.Note = noteText.String
 		out = append(out, struct {
 			noteID string
 			row    VersionRow

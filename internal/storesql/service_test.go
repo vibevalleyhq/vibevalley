@@ -721,6 +721,7 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 	// Normalize synthetic SQL-fixture JSON placeholders to canonical Rust serde wire JSON.
 	normalizations := []string{
 		`UPDATE "note" SET "preview_json" = '{"_tag":"doc","excerpt":"Spec for issue 1","blockCount":1,"slideCount":0,"outline":[]}' WHERE "id" = 'note_body_1'`,
+		`UPDATE "note_version" SET "note" = NULL WHERE "note_id" = 'note_body_1'`,
 		`UPDATE "note" SET "preview_json" = '{"_tag":"base","columns":["a"],"rows":[["1"]],"totalRows":1,"totalCols":1}' WHERE "id" = 'note_acc_1'`,
 		`UPDATE "cron" SET "spec" = '{"kind":"cron","expr":"0 9 * * *"}' WHERE "id" = 'cron_1'`,
 		`UPDATE "session" SET "policy" = '{"kind":"sandboxDir"}', "phase" = '{"_tag":"resting"}', "last_run" = '{"at":1765065610000,"outcome":"completed"}', "spent" = '{"tokens":1550}' WHERE "id" = 'sess_1'`,
@@ -768,6 +769,10 @@ func TestServiceReadsFrozenRustSeededDatabase(t *testing.T) {
 		t.Fatalf("Note.List on Rust seed: err=%v", err)
 	} else if len(notes) == 0 {
 		t.Fatalf("Note.List on Rust seed returned 0 rows")
+	} else if vers, err := svc.Note.VersionsByNoteIDs(ctx, []string{"note_body_1"}); err != nil {
+		t.Fatalf("Note.VersionsByNoteIDs with NULL note: %v", err)
+	} else if len(vers["note_body_1"]) == 0 {
+		t.Fatalf("expected versions for note_body_1")
 	}
 	if conv, err := svc.Durable.GetConversation(ctx, "dconv_1"); err != nil || conv == nil {
 		t.Fatalf("Durable.GetConversation on Rust seed: (%+v, %v)", conv, err)

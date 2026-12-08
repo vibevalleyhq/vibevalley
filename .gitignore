@@ -29,3 +29,4 @@ design/mockups/v2
 
 # SwiftPM (apps/island)
 apps/island/.build/
+dist/

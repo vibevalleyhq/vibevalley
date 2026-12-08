@@ -29,6 +29,8 @@ func init() {
 type runtimesViewState struct {
 	loaded           bool
 	loading          bool
+	hasProbedModels  bool
+	lastSessionsSeq  int64
 	tasks            *kitcore.TaskGroup
 	runtimes         []protocol.RuntimeInfo
 	selectedID       string
@@ -1455,11 +1457,17 @@ func selectRuntimeItem(st *runtimesViewState, rt protocol.RuntimeInfo) {
 }
 
 func ensureRuntimesLoaded(s *shell.Shell, st *runtimesViewState, force bool) {
+	var sessSeq int64
+	if s != nil && s.Bridge != nil {
+		sessSeq = s.Bridge.Sessions().Seq
+	}
 	runtimesStateMu.Lock()
-	if (st.loaded && !force) || st.loading {
+	shouldRefreshForProbe := platform.IsAppRunning() && st.loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
+	if (st.loaded && !force && !shouldRefreshForProbe) || st.loading {
 		runtimesStateMu.Unlock()
 		return
 	}
+	st.lastSessionsSeq = sessSeq
 	if !platform.IsAppRunning() {
 		runtimesStateMu.Unlock()
 		fetchRuntimesSync(s, st, force)
@@ -1505,6 +1513,7 @@ func fetchRuntimesSync(s *shell.Shell, st *runtimesViewState, force bool) {
 	runtimesStateMu.Lock()
 	st.runtimes = loaded
 	st.loaded = true
+	st.hasProbedModels = RuntimesHaveLiveModels(loaded)
 	if force {
 		st.refreshCount++
 	}

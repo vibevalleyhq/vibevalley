@@ -79,6 +79,43 @@ func (a *AgentService) SetLiveRuntime(port LiveRuntimePort) {
 	a.probingAll = false
 	a.probeCache = make(map[string]protocol.RuntimeInfo)
 	a.mu.Unlock()
+	if port != nil {
+		a.triggerRuntimeProbe()
+	}
+}
+
+func (a *AgentService) triggerRuntimeProbe() {
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	startProbe := live != nil && fake == nil && !a.probedAll && !a.probingAll
+	var settingsCopy map[string]protocol.RuntimeSettings
+	if startProbe {
+		a.probingAll = true
+		settingsCopy = a.snapshotRuntimeSettingsLocked()
+	}
+	a.mu.Unlock()
+
+	if !startProbe {
+		return
+	}
+	if a.store == nil || a.store.Tasks == nil {
+		a.mu.Lock()
+		a.probingAll = false
+		a.mu.Unlock()
+		return
+	}
+	a.store.Tasks.Go("runtime-probe-all", func(bgCtx context.Context) {
+		probeCtx, cancel := context.WithTimeout(bgCtx, 35*time.Second)
+		defer cancel()
+		probed := live.ProbeAllRuntimes(probeCtx, settingsCopy)
+		a.mu.Lock()
+		maps.Copy(a.probeCache, probed)
+		a.probedAll = true
+		a.probingAll = false
+		a.mu.Unlock()
+		a.PublishSessions(bgCtx)
+	})
 }
 
 // OpenAgent initializes AgentService, loads embedded presets/templates/skills, and publishes SessionsSlice.
@@ -911,34 +948,7 @@ func (a *AgentService) snapshotRuntimeSettingsLocked() map[string]protocol.Runti
 // On first call with a live runtime bridge, external CLI probing runs asynchronously in
 // store.Tasks so callers (e.g. desktop UI bootstrap) never block on slow subprocess probes.
 func (a *AgentService) RuntimeList(ctx context.Context) []protocol.RuntimeInfo {
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	startProbe := live != nil && fake == nil && !a.probedAll && !a.probingAll
-	var settingsCopy map[string]protocol.RuntimeSettings
-	if startProbe {
-		a.probingAll = true
-		settingsCopy = a.snapshotRuntimeSettingsLocked()
-	}
-	a.mu.Unlock()
-
-	if startProbe && a.store != nil && a.store.Tasks != nil {
-		a.store.Tasks.Go("runtime-probe-all", func(bgCtx context.Context) {
-			probeCtx, cancel := context.WithTimeout(bgCtx, 35*time.Second)
-			defer cancel()
-			probed := live.ProbeAllRuntimes(probeCtx, settingsCopy)
-			a.mu.Lock()
-			maps.Copy(a.probeCache, probed)
-			a.probedAll = true
-			a.probingAll = false
-			a.mu.Unlock()
-			a.PublishSessions(bgCtx)
-		})
-	} else if startProbe {
-		a.mu.Lock()
-		a.probingAll = false
-		a.mu.Unlock()
-	}
+	a.triggerRuntimeProbe()
 
 	a.mu.Lock()
 	defer a.mu.Unlock()

@@ -146,6 +146,9 @@ type projectsViewState struct {
 	RPCBootstrapped        bool
 	Agents                 []protocol.Agent
 	Runtimes               []protocol.RuntimeInfo
+	RuntimesProbed         bool
+	RuntimesRefreshing     bool
+	LastRuntimeSyncSeq     int64
 	ActiveRuntime          string
 	UserPickedRuntime      bool
 	ActiveAgentID          string
@@ -378,14 +381,7 @@ func (st *projectsViewState) fetchCatalogMetadataRPCs(s *shell.Shell) {
 			var runtimes []protocol.RuntimeInfo
 			if json.Unmarshal(reply.Payload, &runtimes) == nil && len(runtimes) > 0 {
 				st.mu.Lock()
-				st.Runtimes = runtimes
-				rtID, defModel := PickPreferredRuntime(runtimes, st.ActiveRuntime, st.UserPickedRuntime)
-				if rtID != "" {
-					st.ActiveRuntime = rtID
-				}
-				if defModel != "" && !st.UserPickedRuntime {
-					st.ActiveModel = defModel
-				}
+				st.applyRuntimesLocked(runtimes)
 				st.mu.Unlock()
 			}
 		}
@@ -418,6 +414,62 @@ func (st *projectsViewState) fetchCatalogMetadataRPCs(s *shell.Shell) {
 			}
 		}
 	}
+}
+
+func (st *projectsViewState) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
+	st.Runtimes = runtimes
+	st.RuntimesProbed = RuntimesHaveLiveModels(runtimes)
+	rtID, defModel := PickPreferredRuntime(runtimes, st.ActiveRuntime, st.UserPickedRuntime)
+	if rtID != "" {
+		st.ActiveRuntime = rtID
+	}
+	if defModel != "" && (st.ActiveModel == "" || (!st.UserPickedRuntime && !RuntimeHasModel(runtimes, st.ActiveRuntime, st.ActiveModel))) {
+		st.ActiveModel = defModel
+	}
+}
+
+// scheduleRuntimesSync asynchronously refreshes runtime.list when server background probing
+// completes (signaled by SessionsSlice.Seq advancing) or when the model picker opens before models arrive.
+func (st *projectsViewState) scheduleRuntimesSync(s *shell.Shell, force bool) {
+	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+		return
+	}
+	sessSeq := s.Bridge.Sessions().Seq
+	st.mu.Lock()
+	if st.RuntimesRefreshing {
+		st.mu.Unlock()
+		return
+	}
+	if !force && (st.RuntimesProbed || sessSeq == st.LastRuntimeSyncSeq) {
+		st.mu.Unlock()
+		return
+	}
+	st.RuntimesRefreshing = true
+	st.LastRuntimeSyncSeq = sessSeq
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	tg.Go("projects-runtimes-sync", func(_ context.Context) {
+		defer func() {
+			st.mu.Lock()
+			st.RuntimesRefreshing = false
+			st.mu.Unlock()
+		}()
+		ctx, cancel := rpcTimeoutCtx()
+		reply, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeList.Op(), nil)
+		cancel()
+		if err != nil || len(reply.Payload) == 0 {
+			return
+		}
+		var runtimes []protocol.RuntimeInfo
+		if json.Unmarshal(reply.Payload, &runtimes) != nil || len(runtimes) == 0 {
+			return
+		}
+		st.mu.Lock()
+		st.applyRuntimesLocked(runtimes)
+		st.mu.Unlock()
+		st.wakeFromBackground(s)
+	})
 }
 
 func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
@@ -1452,6 +1504,7 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 	_ = st.rev.Get()
 
 	st.scheduleBootstrap(s)
+	st.scheduleRuntimesSync(s, false)
 
 	st.mu.Lock()
 	st.syncReposFromBridgeLocked(s)
