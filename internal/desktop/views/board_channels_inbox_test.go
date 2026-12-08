@@ -193,13 +193,28 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1280, 800)
 	tester.Frame()
 
-	// Select issue card -> opens detail drawer.
+	// Select issue card -> opens centered detail modal without squeezing board.
 	if err := tester.Click("#101 Implement native Kanban"); err != nil {
 		t.Fatalf("click issue card: %v", err)
 	}
 	tester.Frame()
 	if wb.SelectedIssueID != "iss-1" {
 		t.Fatalf("expected SelectedIssueID=iss-1, got %q", wb.SelectedIssueID)
+	}
+	// Close modal via Close button, then re-open to verify drag dismissal.
+	if err := tester.Click("关闭详情"); err != nil {
+		t.Fatalf("close issue detail modal: %v", err)
+	}
+	tester.Frame()
+	if wb.SelectedIssueID != "" {
+		t.Fatalf("expected SelectedIssueID empty after closing modal, got %q", wb.SelectedIssueID)
+	}
+	if err := tester.Click("#101 Implement native Kanban"); err != nil {
+		t.Fatalf("re-open issue card: %v", err)
+	}
+	tester.Frame()
+	if wb.SelectedIssueID != "iss-1" {
+		t.Fatalf("expected SelectedIssueID=iss-1 on reopen, got %q", wb.SelectedIssueID)
 	}
 
 	// Explicit Kanban Drag FSM: DragIdle -> DragDragging -> DragDropTarget -> Drop (optimistic RPC).

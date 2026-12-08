@@ -198,6 +198,9 @@ func (h *projectPTYHandle) SurfaceState() *surfaces.TerminalSurfaceState {
 
 // Resize posts a non-blocking PTY/VT resize event.
 func (h *projectPTYHandle) Resize(cols, rows int) error {
+	if h == nil {
+		return nil
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -208,6 +211,9 @@ func (h *projectPTYHandle) Resize(cols, rows int) error {
 }
 
 func (h *projectPTYHandle) SendKey(key termvt.KeyInput) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -217,6 +223,9 @@ func (h *projectPTYHandle) SendKey(key termvt.KeyInput) {
 }
 
 func (h *projectPTYHandle) Paste(text string) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -226,6 +235,9 @@ func (h *projectPTYHandle) Paste(text string) {
 }
 
 func (h *projectPTYHandle) SendMouse(mouse termvt.MouseInput) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -235,6 +247,9 @@ func (h *projectPTYHandle) SendMouse(mouse termvt.MouseInput) {
 }
 
 func (h *projectPTYHandle) ScrollLines(delta int) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -244,6 +259,9 @@ func (h *projectPTYHandle) ScrollLines(delta int) {
 }
 
 func (h *projectPTYHandle) ScrollToBottom() {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -253,6 +271,9 @@ func (h *projectPTYHandle) ScrollToBottom() {
 }
 
 func (h *projectPTYHandle) SelectionStart(at termvt.Point, mode termvt.SelectionMode) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -262,6 +283,9 @@ func (h *projectPTYHandle) SelectionStart(at termvt.Point, mode termvt.Selection
 }
 
 func (h *projectPTYHandle) SelectionExtend(at termvt.Point) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -271,6 +295,9 @@ func (h *projectPTYHandle) SelectionExtend(at termvt.Point) {
 }
 
 func (h *projectPTYHandle) SelectionClear() {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -280,6 +307,9 @@ func (h *projectPTYHandle) SelectionClear() {
 }
 
 func (h *projectPTYHandle) SelectionText() (string, bool) {
+	if h == nil {
+		return "", false
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -290,6 +320,9 @@ func (h *projectPTYHandle) SelectionText() (string, bool) {
 }
 
 func (h *projectPTYHandle) LinkAt(at termvt.Point, projectRoot string) *termvt.LinkMatch {
+	if h == nil {
+		return nil
+	}
 	h.mu.Lock()
 	adapter := h.adapter
 	h.mu.Unlock()
@@ -301,6 +334,9 @@ func (h *projectPTYHandle) LinkAt(at termvt.Point, projectRoot string) *termvt.L
 
 // SetTheme updates the live VT palette on theme switches.
 func (h *projectPTYHandle) SetTheme(pal components.TerminalPalette) {
+	if h == nil {
+		return
+	}
 	h.mu.Lock()
 	sess := h.session
 	h.mu.Unlock()

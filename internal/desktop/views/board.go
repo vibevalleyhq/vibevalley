@@ -48,8 +48,10 @@ func issueStatusLabel(s *shell.Shell, st protocol.IssueStatus) string {
 }
 
 // BeginIssueDrag enters DragDragging for issueID from its current status column.
+// Dismisses any open issue detail modal so the full Kanban lanes are unobstructed for dropping.
 func (w *Workbench) BeginIssueDrag(s *shell.Shell, issueID protocol.IssueId, from protocol.IssueStatus) {
 	w.mu.Lock()
+	w.SelectedIssueID = ""
 	w.Drag = BoardDragState{
 		Phase:       DragDragging,
 		IssueID:     issueID,
@@ -198,6 +200,12 @@ func (w *Workbench) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResu
 		ex.createOpen = true
 	} else if ex.kb.Overlay.Kind == OverlayNone && strings.EqualFold(strings.TrimSpace(key), "escape") {
 		ex.createOpen = false
+		w.mu.Lock()
+		if w.SelectedIssueID != "" {
+			w.SelectedIssueID = ""
+			res.Handled = true
+		}
+		w.mu.Unlock()
 	}
 	boardExtraMu.Unlock()
 
@@ -748,19 +756,21 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 					default:
 						w.renderBoardKanban(s, p, board, filtered, issueByID, selectedID, drag, showClosed)
 					}
-					if selectedID != "" {
-						if iss := findIssueByID(board.Issues, selectedID); iss != nil {
-							w.renderIssueDetailDrawer(s, p, board, iss)
-						}
-					}
 				})
+
+			// Centered Issue Detail Modal overlay (matches legacy IssuePeekModal: never squeezes the board).
+			if selectedID != "" && drag.Phase == DragIdle {
+				if iss := findIssueByID(board.Issues, selectedID); iss != nil {
+					w.renderIssueDetailModal(s, p, board, filtered, iss)
+				}
+			}
 
 			// Quick-Peek modal (Space/Enter) & Keyboard Shortcuts help (?) — hidden at rest so board.png stays 1:1.
 			boardExtraMu.Lock()
 			overlay := EffectiveIssueOverlay(ex.kb.Overlay, s.SubRoute, repoFilter, selectedID)
 			helpOpen := ex.kb.HelpOpen
 			boardExtraMu.Unlock()
-			if overlay.Kind == OverlayPeeking {
+			if overlay.Kind == OverlayPeeking && selectedID == "" {
 				if peekIss := findIssueByID(board.Issues, overlay.IssueID); peekIss != nil {
 					w.renderIssuePeekModal(s, p, peekIss)
 				}
@@ -1696,573 +1706,710 @@ func (w *Workbench) renderBoardCalendar(
 		})
 }
 
-func (w *Workbench) renderIssueDetailDrawer(
+func (w *Workbench) renderIssueDetailModal(
 	s *shell.Shell,
 	p components.Palette,
 	board *protocol.BoardSlice,
+	filtered []protocol.Issue,
 	iss *protocol.Issue,
 ) {
-	myui.Column().
-		Label("issue-detail-drawer").
+	closeModal := func() {
+		w.mu.Lock()
+		w.SelectedIssueID = ""
+		w.mu.Unlock()
+		s.Bump()
+	}
+
+	// Compute prev/next issue position within the current filtered board list.
+	posIdx := -1
+	for i := range filtered {
+		if filtered[i].Id == iss.Id {
+			posIdx = i
+			break
+		}
+	}
+
+	ex := getBoardExtra(w)
+	boardExtraMu.Lock()
+	if ex.editIssueID != iss.Id {
+		ex.editIssueID = iss.Id
+		ex.editPriority = iss.Priority
+		ex.confirmDeleteID = ""
+	}
+	editPrio := ex.editPriority
+	confirmDel := ex.confirmDeleteID == iss.Id
+	notice := ex.statusNotice
+	statusMenuOpen := ex.kb.StatusMenuOpen
+	bodyPreview := ex.bodyPreviewMode
+	localComments := append([]boardCommentItem(nil), ex.localComments[iss.Id]...)
+	localAtts := append([]boardAttachmentItem(nil), ex.localAttachments[iss.Id]...)
+	boardExtraMu.Unlock()
+
+	// Collect sub-issues & reverse blockers for the properties sidebar.
+	var subIssues []protocol.Issue
+	var blocksIssues []protocol.Issue
+	if board != nil {
+		for _, other := range board.Issues {
+			if other.Parent != nil && *other.Parent == iss.Id {
+				subIssues = append(subIssues, other)
+			}
+			if slices.Contains(other.BlockedBy, iss.Id) {
+				blocksIssues = append(blocksIssues, other)
+			}
+		}
+	}
+
+	myui.Box().
+		Label("issue-detail-modal-backdrop").
 		Style(
-			style.Width(372),
-			style.NoShrink(true),
-			style.Height(style.Percent(100)),
-			style.Background(p.Page),
-			style.BorderWidth(0, 0, 0, 1),
-			style.BorderColor(p.Line),
-			style.Padding(16),
-			style.Gap(12),
+			style.Position(style.Absolute),
+			style.Top(0),
+			style.Left(0),
+			style.Right(0),
+			style.Bottom(0),
+			style.ZIndex(900),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Padding(28),
 		).
 		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					statusMark(normalizeBoardStatus(iss.Status), 14, p)
-					myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(12),
-						style.FontWeight(500),
-						style.TextColor(p.Muted),
-					)
-					components.Tag(issueStatusLabel(s, iss.Status), statusTone(iss.Status), p)
-				})
-				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					issID := iss.Id
-					issStatus := iss.Status
-					components.IconButton("moveUp", "Drag "+iss.Id, false, p).OnClick(func() {
-						w.BeginIssueDrag(s, issID, issStatus)
-					})
-					components.IconButton("close", s.L("关闭详情", "Close Issue Detail"), false, p).OnClick(func() {
-						w.mu.Lock()
-						w.SelectedIssueID = ""
-						w.mu.Unlock()
-						s.Bump()
-					})
-				})
-			})
+			// Full-bleed translucent scrim: clicking outside the modal card closes it.
+			myui.ButtonBase().
+				Label("issue-detail-backdrop").
+				Style(
+					style.Position(style.Absolute),
+					style.Top(0),
+					style.Left(0),
+					style.Right(0),
+					style.Bottom(0),
+					style.Background(p.Scrim),
+				).
+				OnClick(closeModal)
 
-			myui.Text(iss.Title).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(15),
-				style.FontWeight(600),
-				style.LineHeight(1.4),
-				style.TextColor(p.Ink),
-			)
-
-			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				components.PriorityBars(string(iss.Priority), p)
-				if iss.Repo != nil && *iss.Repo != "" {
-					softChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
-				}
-				if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-					myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-						components.AgentAvatar(*iss.AssignedAgent, "worker", 18, p)
-						myui.Text(*iss.AssignedAgent).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
-					})
-				}
-			})
-
-			if len(iss.Tags) > 0 {
-				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					for _, tg := range iss.Tags {
-						softChip(tg, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
-					}
-				})
-			}
-
-			components.Divider(p)
-
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
-					desc := strings.TrimSpace(iss.Description)
-					if desc != "" {
-						myui.Text(desc).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.LineHeight(1.5),
-							style.TextColor(p.Ink),
-						)
-					}
-
-					// Status Moves
-					moves := iss.Moves
-					if len(moves) == 0 {
-						for _, col := range boardColumns[:4] {
-							if col.Status != iss.Status {
-								moves = append(moves, protocol.IssueMoveOption{To: col.Status, Does: protocol.IssueMoveTrack})
-							}
-						}
-					}
-					myui.Column().Style(style.Gap(6)).Children(func() {
-						myui.Text(s.L("流转状态", "Move Status")).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.FontWeight(500),
-							style.TextColor(p.Muted),
-						)
-						myui.Row().Style(style.Gap(6)).Children(func() {
-							limit := min(len(moves), 3)
-							for i := range limit {
-								mv := moves[i]
-								target := mv.To
-								issID := iss.Id
-								components.ActionButton(issueStatusLabel(s, target), components.ButtonSecondary, p).OnClick(func() {
-									w.MoveIssueStatus(s, issID, target)
-								})
-							}
-						})
-					})
-
-					// Acceptance progress bar
-					if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
-						acc := iss.Acceptance
-						pct := float32(acc.Passed) / float32(acc.Total) * 100.0
-						myui.Column().Label("issue-acceptance-progress").Style(
-							style.Gap(6),
-							style.Padding(10),
-							style.Radius(8),
-							style.Background(p.Well),
-						).Children(func() {
-							myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-								myui.Text(s.L("验收进度", "Acceptance")).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11.5),
-									style.FontWeight(500),
-									style.TextColor(p.Ink),
-								)
-								myui.Text(fmt.Sprintf("%d/%d", acc.Passed, acc.Total)).Style(
+			// Centered Papertrails Modal Surface (matches legacy IssuePeekModal.tsx).
+			myui.Column().
+				Label("issue-detail-modal").
+				Style(
+					style.Width(style.Percent(88)),
+					style.MaxWidth(980),
+					style.MinWidth(600),
+					style.Height(style.Percent(88)),
+					style.MaxHeight(780),
+					style.MinHeight(420),
+					style.Radius(12),
+					style.Background(p.Page),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.Shadow(style.BoxShadow{X: 0, Y: 14, Blur: 36, Color: p.Float}),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					// 44px Modal Top Bar: #Number + Status pill on left; Prev/Next + Drag + Close on right.
+					myui.Row().
+						Style(
+							style.Height(44),
+							style.Width(style.Percent(100)),
+							style.NoShrink(true),
+							style.PaddingX(16),
+							style.Gap(8),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+							style.Background(p.Side),
+							style.BorderWidth(0, 0, 1, 0),
+							style.BorderColor(p.Line),
+						).
+						Children(func() {
+							myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+								statusMark(normalizeBoardStatus(iss.Status), 14, p)
+								myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
 									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(11),
+									style.FontSize(12),
+									style.FontWeight(500),
 									style.TextColor(p.Muted),
 								)
-							})
-							myui.Box().Style(style.Width(style.Percent(100)), style.Height(6), style.Radius(3), style.Background(p.Line)).Children(func() {
-								myui.Box().Style(style.Width(style.Percent(pct)), style.Height(6), style.Radius(3), style.Background(p.Accent))
-							})
-						})
-					}
-
-					// Open Findings
-					if len(iss.Findings) > 0 {
-						myui.Column().Label("issue-findings").Style(style.Gap(6)).Children(func() {
-							myui.Text(fmt.Sprintf("%s (%d)", s.L("审阅发现", "Findings"), len(iss.Findings))).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(500),
-								style.TextColor(p.Muted),
-							)
-							for _, f := range iss.Findings {
-								tone := components.TagToneBad
-								if f.Resolved {
-									tone = components.TagToneOk
+								components.Tag(issueStatusLabel(s, iss.Status), statusTone(iss.Status), p)
+								if iss.Repo != nil && *iss.Repo != "" {
+									softChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
 								}
-								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									components.Tag(boolLabel(f.Resolved, s.L("已解决", "resolved"), s.L("待处理", "open")), tone, p)
-									myui.Text(f.Text).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.TextColor(p.Ink),
+							})
+
+							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+								if posIdx >= 0 && len(filtered) > 1 {
+									prevIdx := posIdx - 1
+									nextIdx := posIdx + 1
+									components.IconButton("back", s.L("上一条工单", "Previous Issue"), false, p).
+										Label("issue-modal-prev").
+										OnClick(func() {
+											if prevIdx >= 0 {
+												w.selectBoardIssue(s, filtered[prevIdx].Id)
+											}
+										})
+									myui.Text(fmt.Sprintf("%d/%d", posIdx+1, len(filtered))).Style(
+										style.Font(components.DefaultTypography.Mono),
+										style.FontSize(11),
+										style.TextColor(p.Faint),
+										style.PaddingX(4),
 									)
-								})
-							}
-						})
-					}
-
-					// Open Questions
-					if len(iss.Questions) > 0 {
-						myui.Column().Label("issue-questions").Style(style.Gap(6)).Children(func() {
-							myui.Text(fmt.Sprintf("%s (%d)", s.L("待确认问题", "Questions"), len(iss.Questions))).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(500),
-								style.TextColor(p.Muted),
-							)
-							for _, q := range iss.Questions {
-								myui.Text("• "+q.Question).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.TextColor(p.Ink),
-								)
-							}
-						})
-					}
-
-					// Delivery Evidence & Pull Request
-					if iss.DeliveryEvidence != nil || iss.PullRequest != nil {
-						myui.Column().Label("issue-delivery-evidence").Style(style.Gap(6)).Children(func() {
-							myui.Text(s.L("交付证据", "Delivery Evidence")).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(500),
-								style.TextColor(p.Muted),
-							)
-							if iss.PullRequest != nil {
-								components.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
-							}
-							if iss.DeliveryEvidence != nil {
-								if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
-									components.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
-								}
-								if iss.DeliveryEvidence.Check != nil {
-									components.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
-								}
-							}
-						})
-					}
-
-					if iss.BodyNoteId != "" {
-						noteID := iss.BodyNoteId
-						components.ActionButtonWithIcon("notes", s.L("打开关联笔记", "Open Body Note"), components.ButtonSecondary, p).OnClick(func() {
-							s.Navigate("/notes/" + noteID)
-						})
-					}
-
-					// Inline edit, AI refine, attachment upload, comment composer & delete controls.
-					ex := getBoardExtra(w)
-					boardExtraMu.Lock()
-					if ex.editIssueID != iss.Id {
-						ex.editIssueID = iss.Id
-						ex.editPriority = iss.Priority
-						ex.confirmDeleteID = ""
-					}
-					editPrio := ex.editPriority
-					confirmDel := ex.confirmDeleteID == iss.Id
-					notice := ex.statusNotice
-					boardExtraMu.Unlock()
-
-					components.Divider(p)
-					if notice != "" {
-						myui.Text(notice).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.TextColor(p.Accent),
-						)
-					}
-
-					// Action bar: Accept / Request Changes (in_review) or Dispatch to Agent (backlog/todo)
-					normStatus := normalizeBoardStatus(iss.Status)
-					myui.Row().Label("issue-review-dispatch-bar").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-						issCopy := *iss
-						if normStatus == protocol.IssueStatusInReview {
-							components.ActionButton(s.L("验收通过", "Accept"), components.ButtonPrimary, p).Label("issue-accept").OnClick(func() {
-								w.AcceptReviewIssue(s, issCopy)
-							})
-							components.ActionButton(s.L("打回修改", "Request Changes"), components.ButtonSecondary, p).Label("issue-request-changes").OnClick(func() {
-								w.RequestChangesOnIssue(s, issCopy, ex.commentDraft.Get())
-							})
-						} else if normStatus == protocol.IssueStatusTodo || normStatus == protocol.IssueStatusBacklog {
-							components.ActionButton(s.L("派发给角色", "Dispatch to Agent"), components.ButtonPrimary, p).Label("issue-dispatch-agent").OnClick(func() {
-								w.DispatchIssueToAgent(s, issCopy)
-							})
-						}
-						components.ActionButton(s.L("状态菜单 (S)", "Status (S)"), components.ButtonGhost, p).Label("todo-status").OnClick(func() {
-							boardExtraMu.Lock()
-							ex.kb.FocusedID = issCopy.Id
-							ex.kb.StatusMenuOpen = !ex.kb.StatusMenuOpen
-							boardExtraMu.Unlock()
-							s.Bump()
-						})
-					})
-
-					// Searchable / numbered status menu (toggled by S key or button)
-					boardExtraMu.Lock()
-					statusMenuOpen := ex.kb.StatusMenuOpen
-					bodyPreview := ex.bodyPreviewMode
-					localComments := append([]boardCommentItem(nil), ex.localComments[iss.Id]...)
-					localAtts := append([]boardAttachmentItem(nil), ex.localAttachments[iss.Id]...)
-					boardExtraMu.Unlock()
-					if statusMenuOpen {
-						offered := OfferedStatusMoves(*iss)
-						myui.Column().Label("todo-status-search").Style(
-							style.Padding(8),
-							style.Gap(4),
-							style.Radius(8),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-						).Children(func() {
-							myui.Text(s.L("选择目标状态 (1-6 / Esc)", "Pick target status (1-6 / Esc)")).Style(
-								style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-							myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
-								for idx, stOpt := range offered {
-									target := stOpt
-									issID := iss.Id
-									components.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), components.ButtonSecondary, p).
-										Label(fmt.Sprintf("status-opt-%d", idx+1)).
+									components.IconButton("next", s.L("下一条工单", "Next Issue"), false, p).
+										Label("issue-modal-next").
 										OnClick(func() {
-											boardExtraMu.Lock()
-											ex.kb.StatusMenuOpen = false
-											boardExtraMu.Unlock()
-											w.MoveIssueStatus(s, issID, target)
+											if nextIdx < len(filtered) {
+												w.selectBoardIssue(s, filtered[nextIdx].Id)
+											}
 										})
 								}
-							})
-						})
-					}
-
-					// Sub-issues & Dependency Links (blocked by / blocks / sub-issues)
-					var subIssues []protocol.Issue
-					var blocksIssues []protocol.Issue
-					if board != nil {
-						for _, other := range board.Issues {
-							if other.Parent != nil && *other.Parent == iss.Id {
-								subIssues = append(subIssues, other)
-							}
-							if slices.Contains(other.BlockedBy, iss.Id) {
-								blocksIssues = append(blocksIssues, other)
-							}
-						}
-					}
-					if len(iss.BlockedBy) > 0 || len(blocksIssues) > 0 || len(subIssues) > 0 {
-						myui.Column().Label("issue-dependencies").Style(style.Gap(6)).Children(func() {
-							myui.Text(s.L("依赖与子工单", "Sub-issues & Dependencies")).Style(
-								style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
-							if len(iss.BlockedBy) > 0 {
-								myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-									myui.Text(s.L("受阻于:", "Blocked by:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
-									for _, bid := range iss.BlockedBy {
-										targetID := bid
-										lbl := string(bid)
-										if bIss := findIssueByID(board.Issues, bid); bIss != nil {
-											lbl = fmt.Sprintf("#%d %s", bIss.Number, truncateDisplayCols(bIss.Title, 18))
-										}
-										components.ActionButton(lbl, components.ButtonGhost, p).Label("dep-blockedby-"+string(targetID)).OnClick(func() {
-											w.selectBoardIssue(s, targetID)
-										})
-									}
+								issID := iss.Id
+								issStatus := iss.Status
+								components.IconButton("moveUp", "Drag "+iss.Id, false, p).OnClick(func() {
+									w.BeginIssueDrag(s, issID, issStatus)
 								})
-							}
-							if len(blocksIssues) > 0 {
-								myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-									myui.Text(s.L("阻塞:", "Blocks:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
-									for _, blk := range blocksIssues {
-										targetID := blk.Id
-										components.ActionButton(fmt.Sprintf("#%d", blk.Number), components.ButtonGhost, p).Label("dep-blocks-"+string(targetID)).OnClick(func() {
-											w.selectBoardIssue(s, targetID)
-										})
-									}
-								})
-							}
-							if len(subIssues) > 0 {
-								myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-									myui.Text(s.L("子工单:", "Sub-issues:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-									for _, sub := range subIssues {
-										targetID := sub.Id
-										components.ActionButton(fmt.Sprintf("#%d", sub.Number), components.ButtonGhost, p).Label("dep-sub-"+string(targetID)).OnClick(func() {
-											w.selectBoardIssue(s, targetID)
-										})
-									}
-								})
-							}
-						})
-					}
-
-					// Inline CRDT/Markdown Body Editor (View/Edit toggle + interactive checklist items -> issue.update)
-					myui.Column().Label("issue-edit-form").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text(s.L("正文与检查清单 (Markdown)", "Body & Checklist (Markdown)")).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(500),
-								style.TextColor(p.Muted),
-							)
-							modeLbl := s.L("预览", "Preview")
-							if bodyPreview {
-								modeLbl = s.L("编辑", "Edit")
-							}
-							components.ActionButton(modeLbl, components.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
-								boardExtraMu.Lock()
-								ex.bodyPreviewMode = !ex.bodyPreviewMode
-								boardExtraMu.Unlock()
-								s.Bump()
+								components.IconButton("close", s.L("关闭详情", "Close Issue Detail"), false, p).OnClick(closeModal)
 							})
 						})
 
-						if bodyPreview {
-							previewBody := ex.editDesc.Get()
-							if strings.TrimSpace(previewBody) == "" {
-								previewBody = s.L("（暂无正文）", "(No description)")
-							}
-							myui.Box().Label("issue-body-preview").Style(
-								style.Width(style.Percent(100)),
-								style.Padding(10),
-								style.Radius(8),
-								style.Background(p.Side),
-								style.BorderWidth(1),
-								style.BorderColor(p.Line),
-							).Children(func() {
-								myui.Text(previewBody).Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.5), style.TextColor(p.Ink))
-							})
-						} else {
-							titleIn := myui.TextInput(ex.editTitle)
-							titleIn.Placeholder(s.L("工单标题...", "Issue title..."))
-							titleIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
-							descIn := myui.TextInput(ex.editDesc)
-							descIn.Placeholder(s.L("支持 - [ ] 检查项...", "Markdown body (supports - [ ] checklists)..."))
-							descIn.Style(style.Width(style.Percent(100)), style.Height(48), style.FontSize(12))
-						}
+					// Two-column Papertrails Modal Body: Left main content + Right 268px properties/actions rail.
+					myui.Row().
+						Style(
+							style.Grow(1),
+							style.MinHeight(0),
+							style.Width(style.Percent(100)),
+						).
+						Children(func() {
+							// Left Main Content Column (scrollable)
+							myui.Column().
+								Style(
+									style.Grow(1),
+									style.MinWidth(0),
+									style.Height(style.Percent(100)),
+									style.Padding(20, 24),
+								).
+								Children(func() {
+									components.ScrollContainer(p, func() {
+										myui.Column().Style(style.Gap(16), style.Width(style.Percent(100))).Children(func() {
+											myui.Text(iss.Title).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(17),
+												style.FontWeight(600),
+												style.LineHeight(1.35),
+												style.TextColor(p.Ink),
+											)
 
-						// Interactive markdown checklist items persisted via issue.update
-						checklist := ParseMarkdownChecklist(ex.editDesc.Get())
-						if len(checklist) > 0 {
-							myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
-								issCopy := *iss
-								for _, item := range checklist {
-									cur := item
-									mark := "[ ]"
-									if cur.Checked {
-										mark = "[x]"
-									}
-									components.ActionButton(mark+" "+cur.Text, components.ButtonGhost, p).
-										Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
-										OnClick(func() {
-											w.ToggleIssueChecklistItem(s, issCopy, cur.Index)
+											if notice != "" {
+												myui.Text(notice).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(11.5),
+													style.TextColor(p.Accent),
+												)
+											}
+
+											desc := strings.TrimSpace(iss.Description)
+											if desc != "" {
+												myui.Text(desc).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(13),
+													style.LineHeight(1.55),
+													style.TextColor(p.Ink),
+												)
+											}
+
+											// Acceptance progress bar
+											if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
+												acc := iss.Acceptance
+												pct := float32(acc.Passed) / float32(acc.Total) * 100.0
+												myui.Column().Label("issue-acceptance-progress").Style(
+													style.Gap(6),
+													style.Padding(12),
+													style.Radius(8),
+													style.Background(p.Well),
+												).Children(func() {
+													myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+														myui.Text(s.L("验收进度", "Acceptance")).Style(
+															style.Font(components.DefaultTypography.Sans),
+															style.FontSize(11.5),
+															style.FontWeight(500),
+															style.TextColor(p.Ink),
+														)
+														myui.Text(fmt.Sprintf("%d/%d", acc.Passed, acc.Total)).Style(
+															style.Font(components.DefaultTypography.Mono),
+															style.FontSize(11),
+															style.TextColor(p.Muted),
+														)
+													})
+													myui.Box().Style(style.Width(style.Percent(100)), style.Height(6), style.Radius(3), style.Background(p.Line)).Children(func() {
+														myui.Box().Style(style.Width(style.Percent(pct)), style.Height(6), style.Radius(3), style.Background(p.Accent))
+													})
+												})
+											}
+
+											// Open Findings
+											if len(iss.Findings) > 0 {
+												myui.Column().Label("issue-findings").Style(style.Gap(6)).Children(func() {
+													myui.Text(fmt.Sprintf("%s (%d)", s.L("审阅发现", "Findings"), len(iss.Findings))).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(11.5),
+														style.FontWeight(500),
+														style.TextColor(p.Muted),
+													)
+													for _, f := range iss.Findings {
+														tone := components.TagToneBad
+														if f.Resolved {
+															tone = components.TagToneOk
+														}
+														myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+															components.Tag(boolLabel(f.Resolved, s.L("已解决", "resolved"), s.L("待处理", "open")), tone, p)
+															myui.Text(f.Text).Style(
+																style.Font(components.DefaultTypography.Sans),
+																style.FontSize(12),
+																style.TextColor(p.Ink),
+															)
+														})
+													}
+												})
+											}
+
+											// Open Questions
+											if len(iss.Questions) > 0 {
+												myui.Column().Label("issue-questions").Style(style.Gap(6)).Children(func() {
+													myui.Text(fmt.Sprintf("%s (%d)", s.L("待确认问题", "Questions"), len(iss.Questions))).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(11.5),
+														style.FontWeight(500),
+														style.TextColor(p.Muted),
+													)
+													for _, q := range iss.Questions {
+														myui.Text("• "+q.Question).Style(
+															style.Font(components.DefaultTypography.Sans),
+															style.FontSize(12),
+															style.TextColor(p.Ink),
+														)
+													}
+												})
+											}
+
+											// Delivery Evidence & Pull Request
+											if iss.DeliveryEvidence != nil || iss.PullRequest != nil {
+												myui.Column().Label("issue-delivery-evidence").Style(style.Gap(6)).Children(func() {
+													myui.Text(s.L("交付证据", "Delivery Evidence")).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(11.5),
+														style.FontWeight(500),
+														style.TextColor(p.Muted),
+													)
+													myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+														if iss.PullRequest != nil {
+															components.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
+														}
+														if iss.DeliveryEvidence != nil {
+															if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
+																components.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
+															}
+															if iss.DeliveryEvidence.Check != nil {
+																components.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
+															}
+														}
+													})
+												})
+											}
+
+											components.Divider(p)
+
+											// Inline CRDT/Markdown Body Editor (View/Edit toggle + interactive checklist items -> issue.update)
+											myui.Column().Label("issue-edit-form").Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+												myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+													myui.Text(s.L("正文与检查清单 (Markdown)", "Body & Checklist (Markdown)")).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(11.5),
+														style.FontWeight(500),
+														style.TextColor(p.Muted),
+													)
+													modeLbl := s.L("预览", "Preview")
+													if bodyPreview {
+														modeLbl = s.L("编辑", "Edit")
+													}
+													components.ActionButton(modeLbl, components.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
+														boardExtraMu.Lock()
+														ex.bodyPreviewMode = !ex.bodyPreviewMode
+														boardExtraMu.Unlock()
+														s.Bump()
+													})
+												})
+
+												if bodyPreview {
+													previewBody := ex.editDesc.Get()
+													if strings.TrimSpace(previewBody) == "" {
+														previewBody = s.L("（暂无正文）", "(No description)")
+													}
+													myui.Box().Label("issue-body-preview").Style(
+														style.Width(style.Percent(100)),
+														style.Padding(10),
+														style.Radius(8),
+														style.Background(p.Side),
+														style.BorderWidth(1),
+														style.BorderColor(p.Line),
+													).Children(func() {
+														myui.Text(previewBody).Style(
+															style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.5), style.TextColor(p.Ink))
+													})
+												} else {
+													titleIn := myui.TextInput(ex.editTitle)
+													titleIn.Placeholder(s.L("工单标题...", "Issue title..."))
+													titleIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12.5))
+													descIn := myui.TextInput(ex.editDesc)
+													descIn.Placeholder(s.L("支持 - [ ] 检查项...", "Markdown body (supports - [ ] checklists)..."))
+													descIn.Style(style.Width(style.Percent(100)), style.Height(64), style.FontSize(12.5))
+												}
+
+												// Interactive markdown checklist items persisted via issue.update
+												checklist := ParseMarkdownChecklist(ex.editDesc.Get())
+												if len(checklist) > 0 {
+													myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
+														issCopy := *iss
+														for _, item := range checklist {
+															cur := item
+															mark := "[ ]"
+															if cur.Checked {
+																mark = "[x]"
+															}
+															components.ActionButton(mark+" "+cur.Text, components.ButtonGhost, p).
+																Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
+																OnClick(func() {
+																	w.ToggleIssueChecklistItem(s, issCopy, cur.Index)
+																})
+														}
+													})
+												}
+
+												myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+													issID := iss.Id
+													issNum := iss.Number
+													components.ActionButton(s.L("保存修改", "Save"), components.ButtonPrimary, p).Label("issue-save-update").OnClick(func() {
+														_ = w.UpdateBoardIssue(s, issID, ex.editTitle.Get(), ex.editDesc.Get(), editPrio)
+													})
+													components.ActionButton(s.L("AI 精修", "Refine"), components.ButtonSecondary, p).Label("issue-refine").OnClick(func() {
+														_ = w.RefineBoardIssue(s, issID, ex.editDesc.Get())
+													})
+													components.ActionButtonWithIcon("attach", s.L("上传附件", "Attach"), components.ButtonSecondary, p).Label("issue-attach").OnClick(func() {
+														if s.PickFilesAsync(s.L("选择工单附件", "Attach Files"), true, func(paths []string) {
+															w.attachPickedIssueFiles(s, issID, paths)
+														}) {
+															return
+														}
+														noteBody := fmt.Sprintf("# Issue #%d\n%s\n", issNum, ex.editTitle.Get())
+														_ = w.AttachIssueFile(s, issID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
+													})
+												})
+											})
+
+											// Attachments Strip
+											if len(localAtts) > 0 {
+												myui.Row().Label("issue-attachments-strip").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+													for _, att := range localAtts {
+														softChip(att.Name, p.Side, p.Line, p.Ink, "attach", p.Muted)
+													}
+												})
+											}
+
+											components.Divider(p)
+
+											// Unified Activity + Comment + Execution Trajectory Timeline
+											myui.Column().Label("issue-activity-timeline").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+												myui.Text(s.L("执行轨迹与评论时间线", "Activity, Trajectory & Comments")).Style(
+													style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+												if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
+													for _, sess := range sessSlice.Sessions {
+														if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == iss.Id {
+															myui.Row().Style(
+																style.Width(style.Percent(100)),
+																style.Padding(6, 8, 6, 8),
+																style.Gap(6),
+																style.Align(style.Center),
+																style.Radius(6),
+																style.Background(p.Side),
+															).Children(func() {
+																components.StatusDot(6, p.Water)
+																myui.Text(fmt.Sprintf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag)).Style(
+																	style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+															})
+														}
+													}
+												}
+												for _, cm := range localComments {
+													myui.Column().Style(
+														style.Width(style.Percent(100)),
+														style.Padding(8, 10, 8, 10),
+														style.Gap(2),
+														style.Radius(6),
+														style.Background(p.Side),
+													).Children(func() {
+														myui.Text(cm.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+														myui.Text(cm.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink))
+													})
+												}
+											})
+
+											// Comment composer + Voice Dictate hook -> issue.comment.create
+											myui.Column().Label("issue-comment-form").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+												myui.Row().Style(style.Gap(6), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
+													issID := iss.Id
+													cIn := myui.TextInput(ex.commentDraft)
+													cIn.Placeholder(s.L("写下评审意见或进展...", "Write a comment..."))
+													cIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
+													voiceActive := s.Voice != nil && s.Voice.Snapshot().Active
+													components.IconButton("record", s.L("语音听写", "Voice Dictate"), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
+														if s.Voice != nil {
+															if s.Voice.Snapshot().Active {
+																s.Voice.StopCall()
+															} else {
+																s.Voice.StartCall("issue-dictate-" + string(issID))
+															}
+														}
+														s.Bump()
+													})
+													components.ActionButton(s.L("发送", "Post"), components.ButtonSecondary, p).Label("issue-comment-send").OnClick(func() {
+														_ = w.CommentOnBoardIssue(s, issID, ex.commentDraft.Get())
+													})
+												})
+											})
 										})
-								}
-							})
-						}
-
-						myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-							myui.Text(s.L("优先级", "Priority")).Style(
-								style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-							for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
-								prVal := prOpt
-								variant := components.ButtonGhost
-								if editPrio == prVal {
-									variant = components.ButtonSecondary
-								}
-								components.ActionButton(strings.ToUpper(string(prVal)), variant, p).
-									Label("issue-edit-prio-" + string(prVal)).
-									OnClick(func() {
-										boardExtraMu.Lock()
-										ex.editPriority = prVal
-										boardExtraMu.Unlock()
-										s.Bump()
 									})
-							}
-						})
+								})
 
-						myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-							issID := iss.Id
-							issNum := iss.Number
-							components.ActionButton(s.L("保存修改", "Save"), components.ButtonPrimary, p).Label("issue-save-update").OnClick(func() {
-								_ = w.UpdateBoardIssue(s, issID, ex.editTitle.Get(), ex.editDesc.Get(), editPrio)
-							})
-							components.ActionButton(s.L("AI 精修", "Refine"), components.ButtonSecondary, p).Label("issue-refine").OnClick(func() {
-								_ = w.RefineBoardIssue(s, issID, ex.editDesc.Get())
-							})
-							components.ActionButtonWithIcon("attach", s.L("上传附件", "Attach"), components.ButtonSecondary, p).Label("issue-attach").OnClick(func() {
-								if s.PickFilesAsync(s.L("选择工单附件", "Attach Files"), true, func(paths []string) {
-									w.attachPickedIssueFiles(s, issID, paths)
-								}) {
-									return
-								}
-								noteBody := fmt.Sprintf("# Issue #%d\n%s\n", issNum, ex.editTitle.Get())
-								_ = w.AttachIssueFile(s, issID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
-							})
-						})
-					})
+							// Right Properties & Actions Rail (268px, bg-side, border-l)
+							myui.Column().
+								Style(
+									style.Width(268),
+									style.NoShrink(true),
+									style.Height(style.Percent(100)),
+									style.Background(p.Side),
+									style.BorderWidth(0, 0, 0, 1),
+									style.BorderColor(p.Line),
+									style.Padding(16),
+								).
+								Children(func() {
+									components.ScrollContainer(p, func() {
+										myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
+											// Action bar: Accept / Request Changes (in_review) or Dispatch to Agent (backlog/todo)
+											normStatus := normalizeBoardStatus(iss.Status)
+											myui.Row().Label("issue-review-dispatch-bar").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+												issCopy := *iss
+												if normStatus == protocol.IssueStatusInReview {
+													components.ActionButton(s.L("验收通过", "Accept"), components.ButtonPrimary, p).Label("issue-accept").OnClick(func() {
+														w.AcceptReviewIssue(s, issCopy)
+													})
+													components.ActionButton(s.L("打回修改", "Request Changes"), components.ButtonSecondary, p).Label("issue-request-changes").OnClick(func() {
+														w.RequestChangesOnIssue(s, issCopy, ex.commentDraft.Get())
+													})
+												} else if normStatus == protocol.IssueStatusTodo || normStatus == protocol.IssueStatusBacklog {
+													components.ActionButton(s.L("派发给角色", "Dispatch to Agent"), components.ButtonPrimary, p).Label("issue-dispatch-agent").OnClick(func() {
+														w.DispatchIssueToAgent(s, issCopy)
+													})
+												}
+												components.ActionButton(s.L("状态菜单 (S)", "Status (S)"), components.ButtonGhost, p).Label("todo-status").OnClick(func() {
+													boardExtraMu.Lock()
+													ex.kb.FocusedID = issCopy.Id
+													ex.kb.StatusMenuOpen = !ex.kb.StatusMenuOpen
+													boardExtraMu.Unlock()
+													s.Bump()
+												})
+											})
 
-					// Attachments Strip
-					if len(localAtts) > 0 {
-						myui.Row().Label("issue-attachments-strip").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-							for _, att := range localAtts {
-								softChip(att.Name, p.Side, p.Line, p.Ink, "attach", p.Muted)
-							}
-						})
-					}
+											// Searchable / numbered status menu (toggled by S key or button)
+											if statusMenuOpen {
+												offered := OfferedStatusMoves(*iss)
+												myui.Column().Label("todo-status-search").Style(
+													style.Padding(8),
+													style.Gap(4),
+													style.Radius(8),
+													style.Background(p.Page),
+													style.BorderWidth(1),
+													style.BorderColor(p.Line),
+												).Children(func() {
+													myui.Text(s.L("选择目标状态 (1-6 / Esc)", "Pick target status (1-6 / Esc)")).Style(
+														style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+													myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
+														for idx, stOpt := range offered {
+															target := stOpt
+															issID := iss.Id
+															components.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), components.ButtonSecondary, p).
+																Label(fmt.Sprintf("status-opt-%d", idx+1)).
+																OnClick(func() {
+																	boardExtraMu.Lock()
+																	ex.kb.StatusMenuOpen = false
+																	boardExtraMu.Unlock()
+																	w.MoveIssueStatus(s, issID, target)
+																})
+														}
+													})
+												})
+											}
 
-					// Unified Activity + Comment + Execution Trajectory Timeline (IssueThread + IssueActivity)
-					myui.Column().Label("issue-activity-timeline").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-						myui.Text(s.L("执行轨迹与评论时间线", "Activity, Trajectory & Comments")).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
-						if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
-							for _, sess := range sessSlice.Sessions {
-								if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == iss.Id {
-									myui.Row().Style(
-										style.Width(style.Percent(100)),
-										style.Padding(6, 8, 6, 8),
-										style.Gap(6),
-										style.Align(style.Center),
-										style.Radius(6),
-										style.Background(p.Side),
-									).Children(func() {
-										components.StatusDot(6, p.Water)
-										myui.Text(fmt.Sprintf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag)).Style(
-											style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+											// Status Moves
+											moves := iss.Moves
+											if len(moves) == 0 {
+												for _, col := range boardColumns[:4] {
+													if col.Status != iss.Status {
+														moves = append(moves, protocol.IssueMoveOption{To: col.Status, Does: protocol.IssueMoveTrack})
+													}
+												}
+											}
+											myui.Column().Style(style.Gap(6)).Children(func() {
+												myui.Text(s.L("流转状态", "Move Status")).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(11.5),
+													style.FontWeight(500),
+													style.TextColor(p.Muted),
+												)
+												myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+													limit := min(len(moves), 3)
+													for i := range limit {
+														mv := moves[i]
+														target := mv.To
+														issID := iss.Id
+														components.ActionButton(issueStatusLabel(s, target), components.ButtonSecondary, p).OnClick(func() {
+															w.MoveIssueStatus(s, issID, target)
+														})
+													}
+												})
+											})
+
+											// Priority selector
+											myui.Column().Style(style.Gap(6)).Children(func() {
+												myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+													components.PriorityBars(string(editPrio), p)
+													myui.Text(s.L("优先级", "Priority")).Style(
+														style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+												})
+												myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
+													for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
+														prVal := prOpt
+														variant := components.ButtonGhost
+														if editPrio == prVal {
+															variant = components.ButtonSecondary
+														}
+														components.ActionButton(strings.ToUpper(string(prVal)), variant, p).
+															Label("issue-edit-prio-" + string(prVal)).
+															OnClick(func() {
+																boardExtraMu.Lock()
+																ex.editPriority = prVal
+																boardExtraMu.Unlock()
+																s.Bump()
+															})
+													}
+												})
+											})
+
+											// Owner / Tags
+											if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
+												myui.Column().Style(style.Gap(4)).Children(func() {
+													myui.Text(s.L("负责人", "Assignee")).Style(
+														style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+													myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+														components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
+														myui.Text(*iss.AssignedAgent).Style(
+															style.Font(components.DefaultTypography.Sans),
+															style.FontSize(12),
+															style.FontWeight(400),
+															style.TextColor(p.Ink),
+														)
+													})
+												})
+											}
+
+											if len(iss.Tags) > 0 {
+												myui.Column().Style(style.Gap(4)).Children(func() {
+													myui.Text(s.L("标签", "Tags")).Style(
+														style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+													myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
+														for _, tg := range iss.Tags {
+															softChip(tg, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
+														}
+													})
+												})
+											}
+
+											if iss.BodyNoteId != "" {
+												noteID := iss.BodyNoteId
+												components.ActionButtonWithIcon("notes", s.L("打开关联笔记", "Open Body Note"), components.ButtonSecondary, p).OnClick(func() {
+													closeModal()
+													s.Navigate("/notes/" + noteID)
+												})
+											}
+
+											// Sub-issues & Dependency Links
+											if len(iss.BlockedBy) > 0 || len(blocksIssues) > 0 || len(subIssues) > 0 {
+												components.Divider(p)
+												myui.Column().Label("issue-dependencies").Style(style.Gap(6)).Children(func() {
+													myui.Text(s.L("依赖与子工单", "Sub-issues & Dependencies")).Style(
+														style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+													if len(iss.BlockedBy) > 0 {
+														myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
+															myui.Text(s.L("受阻于:", "Blocked by:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
+															for _, bid := range iss.BlockedBy {
+																targetID := bid
+																lbl := string(bid)
+																if bIss := findIssueByID(board.Issues, bid); bIss != nil {
+																	lbl = fmt.Sprintf("#%d %s", bIss.Number, truncateDisplayCols(bIss.Title, 18))
+																}
+																components.ActionButton(lbl, components.ButtonGhost, p).Label("dep-blockedby-"+string(targetID)).OnClick(func() {
+																	w.selectBoardIssue(s, targetID)
+																})
+															}
+														})
+													}
+													if len(blocksIssues) > 0 {
+														myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
+															myui.Text(s.L("阻塞:", "Blocks:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
+															for _, blk := range blocksIssues {
+																targetID := blk.Id
+																components.ActionButton(fmt.Sprintf("#%d", blk.Number), components.ButtonGhost, p).Label("dep-blocks-"+string(targetID)).OnClick(func() {
+																	w.selectBoardIssue(s, targetID)
+																})
+															}
+														})
+													}
+													if len(subIssues) > 0 {
+														myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
+															myui.Text(s.L("子工单:", "Sub-issues:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+															for _, sub := range subIssues {
+																targetID := sub.Id
+																components.ActionButton(fmt.Sprintf("#%d", sub.Number), components.ButtonGhost, p).Label("dep-sub-"+string(targetID)).OnClick(func() {
+																	w.selectBoardIssue(s, targetID)
+																})
+															}
+														})
+													}
+												})
+											}
+
+											components.Divider(p)
+
+											// Delete issue with two-step confirm -> issue.delete
+											myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+												issID := iss.Id
+												if confirmDel {
+													components.ActionButton(s.L("确认删除", "Confirm Delete"), components.ButtonDanger, p).Label("issue-delete-confirm").OnClick(func() {
+														_ = w.DeleteBoardIssue(s, issID)
+													})
+													components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).OnClick(func() {
+														boardExtraMu.Lock()
+														ex.confirmDeleteID = ""
+														boardExtraMu.Unlock()
+														s.Bump()
+													})
+												} else {
+													components.ActionButton(s.L("删除工单", "Delete Issue"), components.ButtonGhost, p).Label("issue-delete").OnClick(func() {
+														boardExtraMu.Lock()
+														ex.confirmDeleteID = issID
+														boardExtraMu.Unlock()
+														s.Bump()
+													})
+												}
+											})
+										})
 									})
-								}
-							}
-						}
-						for _, cm := range localComments {
-							myui.Column().Style(
-								style.Width(style.Percent(100)),
-								style.Padding(6, 8, 6, 8),
-								style.Gap(2),
-								style.Radius(6),
-								style.Background(p.Side),
-							).Children(func() {
-								myui.Text(cm.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-								myui.Text(cm.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-							})
-						}
-					})
-
-					// Real comment composer + Voice Dictate hook -> issue.comment.create
-					myui.Column().Label("issue-comment-form").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-						myui.Row().Style(style.Gap(6), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
-							issID := iss.Id
-							cIn := myui.TextInput(ex.commentDraft)
-							cIn.Placeholder(s.L("写下评审意见或进展...", "Write a comment..."))
-							cIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
-							voiceActive := s.Voice != nil && s.Voice.Snapshot().Active
-							components.IconButton("record", s.L("语音听写", "Voice Dictate"), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
-								if s.Voice != nil {
-									if s.Voice.Snapshot().Active {
-										s.Voice.StopCall()
-									} else {
-										s.Voice.StartCall("issue-dictate-" + string(issID))
-									}
-								}
-								s.Bump()
-							})
-							components.ActionButton(s.L("发送", "Post"), components.ButtonSecondary, p).Label("issue-comment-send").OnClick(func() {
-								_ = w.CommentOnBoardIssue(s, issID, ex.commentDraft.Get())
-							})
+								})
 						})
-					})
-
-					// Delete issue with two-step confirm -> issue.delete
-					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						issID := iss.Id
-						if confirmDel {
-							components.ActionButton(s.L("确认删除", "Confirm Delete"), components.ButtonDanger, p).Label("issue-delete-confirm").OnClick(func() {
-								_ = w.DeleteBoardIssue(s, issID)
-							})
-							components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).OnClick(func() {
-								boardExtraMu.Lock()
-								ex.confirmDeleteID = ""
-								boardExtraMu.Unlock()
-								s.Bump()
-							})
-						} else {
-							components.ActionButton(s.L("删除工单", "Delete Issue"), components.ButtonGhost, p).Label("issue-delete").OnClick(func() {
-								boardExtraMu.Lock()
-								ex.confirmDeleteID = issID
-								boardExtraMu.Unlock()
-								s.Bump()
-							})
-						}
-					})
-					_ = board
 				})
-			})
 		})
 }
 
