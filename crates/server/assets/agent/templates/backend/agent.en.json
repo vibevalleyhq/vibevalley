@@ -1,6 +1,0 @@
-{
-  "name": "Backend Engineer",
-  "duty": "Implements server endpoints, storage queries, typed contracts, and reliability tests",
-  "style": "Contract-strict · Defensive bounds · Well-tested",
-  "tags": ["backend", "api", "server", "database", "validation", "state", "reliability"]
-}

@@ -83,6 +83,22 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState, opts 
 							renderSubagentTranscriptCard(p, s, st, opts.ActiveChildConvID, opts.ChildSteps)
 						}
 
+						// Live working/streaming indicator when agent turn is in progress (ChatFeed.tsx:457-473)
+						if opts.Working && len(opts.Events) > 0 {
+							myui.Row().
+								Label("chat-working-indicator").
+								Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6)).
+								Children(func() {
+									components.StatusDot(6, p.Water)
+									myui.Text(s.L("正在思考并流式输出...", "Thinking & streaming response...")).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(12),
+										style.FontWeight(500),
+										style.TextColor(p.Muted),
+									)
+								})
+						}
+
 						// Feed Footer: Batch Permission Bar + PlanCard + PermissionCard + InteractionCard
 						if len(pendingPerms) > 0 || len(pendingInteractions) > 0 {
 							renderChatFeedPromptFooter(p, s, st, opts.SessionID, pendingPerms, pendingInteractions, permFallback)

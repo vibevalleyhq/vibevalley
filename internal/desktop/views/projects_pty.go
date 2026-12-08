@@ -268,3 +268,60 @@ func TerminalSnapshotText(snap surfaces.TerminalSnapshot) string {
 	}
 	return out.String()
 }
+
+// ActiveTerminalGrid returns the live PTY grid dimensions and text for the workbench's active
+// `/projects` companion terminal (for VDP `shell.getTerminalGrid` inspection).
+func (w *Workbench) ActiveTerminalGrid() (cols, rows int, text string, ok bool) {
+	if w == nil {
+		return 0, 0, "", false
+	}
+	handle := activeProjectPTYHandle(projectsStateFor(w))
+	if handle == nil {
+		return 0, 0, "", false
+	}
+	snap := handle.Snapshot()
+	return snap.Cols, snap.Rows, TerminalSnapshotText(snap), true
+}
+
+// SendActiveTerminalInput writes raw bytes to the workbench's active `/projects` companion PTY
+// (for VDP `shell.sendTerminalInput` automation).
+func (w *Workbench) SendActiveTerminalInput(data []byte) error {
+	if w == nil || len(data) == 0 {
+		return nil
+	}
+	handle := activeProjectPTYHandle(projectsStateFor(w))
+	if handle == nil {
+		return os.ErrNotExist
+	}
+	return handle.WriteInput(data)
+}
+
+func activeProjectPTYHandle(st *projectsViewState) *projectPTYHandle {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.ActiveRightTermID != "" {
+		if h := st.PTYs[st.ActiveRightTermID]; h != nil {
+			return h
+		}
+	}
+	for _, rt := range st.RightTerminals {
+		if h := st.PTYs[rt.TermID]; h != nil && h.IsAlive() {
+			return h
+		}
+	}
+	if repo := st.activeRepoLocked(); repo != nil {
+		if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
+			if tab := sess.ActiveCompanionTab(); tab != nil && tab.Kind.TerminalID != "" {
+				if h := st.PTYs[tab.Kind.TerminalID]; h != nil {
+					return h
+				}
+			}
+		}
+	}
+	for _, h := range st.PTYs {
+		if h != nil && h.IsAlive() {
+			return h
+		}
+	}
+	return nil
+}

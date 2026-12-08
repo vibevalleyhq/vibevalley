@@ -1,1 +1,0 @@
-验收表（用户照这张表验收。做完逐行用 issue_report.checks 回写：row 填行 id，result 填 pass、fail 或 na，proof 写验证命令与结果或文件依据；改了界面的，compare 附上同一组的 before/after 截图。你只能写结果、证据和对比，不能改标准）：

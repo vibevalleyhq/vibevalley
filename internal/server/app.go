@@ -115,6 +115,7 @@ func CreateApp(ctx context.Context, cfg Config) (*App, error) {
 // CreateAppWithOverrides boots the full server with explicit dependency overrides.
 func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverrides) (*App, error) {
 	bootStarted := time.Now()
+	runtimebridge.EnsureUserToolPath()
 	if err := ensureHomeDirs(cfg.Home); err != nil {
 		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
 	}
@@ -202,6 +203,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		releaseLock()
 		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
 	}
+	agentSvc.SetLiveRuntime(rtBridge)
 	mcpSvc := domains.NewMcpService(issueSvc, channelSvc, noteSvc, agentSvc)
 
 	orch := StartOrchestration(

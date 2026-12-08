@@ -14,15 +14,32 @@ import (
 
 const gitCmdTimeout = 3 * time.Second
 
+type projectGitBranch struct {
+	Name     string
+	Current  bool
+	Upstream string
+	Remote   bool
+}
+
+type projectGitCommit struct {
+	Hash      string
+	ShortHash string
+	Subject   string
+	Author    string
+	RelTime   string
+}
+
 type projectGitSnapshot struct {
-	IsRepo    bool
-	Branch    string
-	Commits   int64
-	Ahead     int
-	Behind    int
-	Worktrees []projectWorktreeItem
-	Changes   []projectGitChange
-	Error     string
+	IsRepo      bool
+	Branch      string
+	Commits     int64
+	Ahead       int
+	Behind      int
+	Worktrees   []projectWorktreeItem
+	Changes     []projectGitChange
+	Branches    []projectGitBranch
+	CommitsList []projectGitCommit
+	Error       string
 }
 
 func runGitCommand(repoPath string, args ...string) (string, error) {
@@ -89,6 +106,8 @@ func inspectRealGitRepo(repoPath string) projectGitSnapshot {
 
 	snap.Changes = parseRealGitStatus(repoPath)
 	snap.Worktrees = parseRealGitWorktrees(repoPath, snap.Branch, len(snap.Changes), snap.Ahead, snap.Behind)
+	snap.Branches = parseRealGitBranches(repoPath, snap.Branch)
+	snap.CommitsList = parseRealGitCommits(repoPath, 40)
 	return snap
 }
 
@@ -152,12 +171,22 @@ func parseRealGitWorktrees(repoPath, fallbackBranch string, changed, ahead, behi
 	}
 
 	cleanRepo := filepath.Clean(repoPath)
+	resolvedRepo, _ := filepath.EvalSymlinks(cleanRepo)
+	matched := false
 	for i := range items {
-		if filepath.Clean(items[i].Path) == cleanRepo {
+		cleanItem := filepath.Clean(items[i].Path)
+		resolvedItem, _ := filepath.EvalSymlinks(cleanItem)
+		if cleanItem == cleanRepo || (resolvedRepo != "" && resolvedItem == resolvedRepo) {
 			items[i].Changed = changed
 			items[i].Ahead = ahead
 			items[i].Behind = behind
+			matched = true
 		}
+	}
+	if !matched && len(items) > 0 {
+		items[0].Changed = changed
+		items[0].Ahead = ahead
+		items[0].Behind = behind
 	}
 	return items
 }
@@ -341,4 +370,133 @@ func readRealRepoFile(repoRoot, relPath string) (string, error) {
 		return string(data[:64*1024]) + "\n// ... truncated at 64 KiB ...", nil
 	}
 	return string(data), nil
+}
+
+func parseRealGitBranches(repoPath, currentBranch string) []projectGitBranch {
+	out, err := runGitCommand(repoPath, "branch", "-a", "--format=%(HEAD)\t%(refname:short)\t%(upstream:short)\t%(refname)")
+	if err != nil || strings.TrimSpace(out) == "" {
+		if currentBranch == "" {
+			return nil
+		}
+		return []projectGitBranch{{Name: currentBranch, Current: true}}
+	}
+	var outList []projectGitBranch
+	seen := make(map[string]bool)
+	for raw := range strings.SplitSeq(strings.TrimRight(out, "\n"), "\n") {
+		parts := strings.Split(raw, "\t")
+		if len(parts) < 2 {
+			continue
+		}
+		head := strings.TrimSpace(parts[0])
+		name := strings.TrimSpace(parts[1])
+		upstream := ""
+		if len(parts) >= 3 {
+			upstream = strings.TrimSpace(parts[2])
+		}
+		fullRef := ""
+		if len(parts) >= 4 {
+			fullRef = strings.TrimSpace(parts[3])
+		}
+		if name == "" || strings.HasSuffix(name, "/HEAD") || seen[name] {
+			continue
+		}
+		seen[name] = true
+		outList = append(outList, projectGitBranch{
+			Name:     name,
+			Current:  head == "*",
+			Upstream: upstream,
+			Remote:   strings.HasPrefix(fullRef, "refs/remotes/"),
+		})
+	}
+	return outList
+}
+
+func parseRealGitCommits(repoPath string, limit int) []projectGitCommit {
+	if limit <= 0 {
+		limit = 30
+	}
+	out, err := runGitCommand(repoPath, "log", "-n", strconv.Itoa(limit), "--format=%H\x1f%h\x1f%s\x1f%an\x1f%cr")
+	if err != nil || strings.TrimSpace(out) == "" {
+		return nil
+	}
+	var commits []projectGitCommit
+	for raw := range strings.SplitSeq(strings.TrimRight(out, "\n"), "\n") {
+		parts := strings.Split(raw, "\x1f")
+		if len(parts) < 5 {
+			continue
+		}
+		commits = append(commits, projectGitCommit{
+			Hash:      strings.TrimSpace(parts[0]),
+			ShortHash: strings.TrimSpace(parts[1]),
+			Subject:   strings.TrimSpace(parts[2]),
+			Author:    strings.TrimSpace(parts[3]),
+			RelTime:   strings.TrimSpace(parts[4]),
+		})
+	}
+	return commits
+}
+
+func loadRealGitCommitDiff(repoPath, hash string) string {
+	if repoPath == "" || hash == "" {
+		return ""
+	}
+	out, err := runGitCommand(repoPath, "show", "--stat", "--patch", "--no-color", hash)
+	if err != nil {
+		return err.Error()
+	}
+	const maxBytes = 48 * 1024
+	if len(out) > maxBytes {
+		return out[:maxBytes] + "\n// ... truncated ..."
+	}
+	return out
+}
+
+func gitCheckoutBranch(repoPath, branch string) error {
+	_, err := runGitCommand(repoPath, "checkout", branch)
+	return err
+}
+
+func gitCreateBranch(repoPath, name string) error {
+	_, err := runGitCommand(repoPath, "checkout", "-b", name)
+	return err
+}
+
+// computeGitTreeStatus maps each changed file path and every ancestor directory
+// to "M" (modified/deleted — warm amber) or "A" (untracked/added — leaf green).
+func computeGitTreeStatus(changes []projectGitChange) map[string]string {
+	if len(changes) == 0 {
+		return nil
+	}
+	status := make(map[string]string, len(changes)*3)
+	mark := func(key, st string) {
+		if key == "" || key == "." {
+			return
+		}
+		// Modified/deleted ("M") takes precedence over added ("A") on ancestor folders.
+		if prev, ok := status[key]; ok && prev == "M" {
+			return
+		}
+		status[key] = st
+	}
+	for _, ch := range changes {
+		rel := filepath.ToSlash(filepath.Clean(ch.Path))
+		if rel == "" || rel == "." {
+			continue
+		}
+		code := "M"
+		if ch.Status == "A" {
+			code = "A"
+		}
+		mark(rel, code)
+		dir := filepath.ToSlash(filepath.Dir(rel))
+		for dir != "" && dir != "." && dir != "/" {
+			mark(dir, code)
+			next := filepath.ToSlash(filepath.Dir(dir))
+			if next == dir {
+				break
+			}
+			dir = next
+		}
+	}
+	return status
 }

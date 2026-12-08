@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"vibevalley.dev/vibevalley/internal/desktop/views"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -562,12 +563,16 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Open 2-column chat-model-popover, capture chat-model-popover.png, select model & thought level!
+	// Open 2-column chat-model-popover, capture chat-model-popover.png, switch to Claude, select model & thought level!
 	if err := tester.Click("chat-model-select"); err != nil {
 		t.Fatalf("open chat-model-popover: %v", err)
 	}
 	tester.Frame()
 	saveTestPNG(t, tester, "chat-model-popover.png")
+	if err := tester.Click("chat-agent-option-claude"); err != nil {
+		t.Fatalf("select claude runtime in popover: %v", err)
+	}
+	tester.Frame()
 	if err := tester.Click("chat-model-option-claude-opus-4-6"); err != nil {
 		t.Fatalf("select claude-opus-4-6: %v", err)
 	}
@@ -846,4 +851,161 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 	if stopCalls == 0 || askCalls == 0 {
 		t.Fatalf("expected session.stop (%d) and session.respondInteraction (%d) calls", stopCalls, askCalls)
 	}
+}
+
+func TestChatAntigravityRuntimePrioritizationAndRealModels(t *testing.T) {
+	agyModels := []protocol.ModelEntry{
+		{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", EffortLevels: []string{"low", "medium", "high"}, IsDefault: true},
+		{Id: "gemini-3-pro", Name: "Gemini 3 Pro", EffortLevels: []string{"low", "medium", "high"}},
+	}
+	claudeModels := []protocol.ModelEntry{
+		{Id: "claude-sonnet-4-6", Name: "Claude Sonnet 4.6", IsDefault: true},
+	}
+	runtimes := []protocol.RuntimeInfo{
+		{
+			Id:           "claude",
+			Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude Code"},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/usr/local/bin/claude"}),
+			Models:       &claudeModels,
+			Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+		},
+		{
+			Id:           "antigravity",
+			Preset:       protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity"},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/Users/lucasay/.local/bin/agy"}),
+			Models:       &agyModels,
+			Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+		},
+	}
+
+	// Automatically prioritizes available antigravity (agy) first.
+	rt, model := views.PickPreferredRuntime(runtimes, "claude", false)
+	if rt != "antigravity" || model != "gemini-2.5-pro" {
+		t.Fatalf("expected antigravity/gemini-2.5-pro, got %q/%q", rt, model)
+	}
+	// Honors explicit user choice when userPicked is true.
+	rt2, model2 := views.PickPreferredRuntime(runtimes, "claude", true)
+	if rt2 != "claude" || model2 != "claude-sonnet-4-6" {
+		t.Fatalf("expected user-picked claude/claude-sonnet-4-6, got %q/%q", rt2, model2)
+	}
+
+	// Verify live runtime.list probed Antigravity + models populate /projects ChatComposer model popover.
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	tr.mu.Lock()
+	tr.runtimes = runtimes
+	tr.mu.Unlock()
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	if err := tester.Click("chat-model-select"); err != nil {
+		t.Fatalf("open model popover: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-agent-option-antigravity"); err != nil {
+		t.Fatalf("click chat-agent-option-antigravity: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("chat-model-option-gemini-3-pro"); err != nil {
+		t.Fatalf("select probed gemini-3-pro model: %v", err)
+	}
+	tester.Frame()
+
+	snap := views.SnapshotProjectsChatUI(wb)
+	if snap.ActiveRuntime != "antigravity" || snap.ActiveModel != "gemini-3-pro" {
+		t.Fatalf("expected antigravity + gemini-3-pro, got runtime=%q model=%q", snap.ActiveRuntime, snap.ActiveModel)
+	}
+}
+
+func TestChatLiveStreamingPollAndAutoStop(t *testing.T) {
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	// Send a prompt to trigger live session streaming poller.
+	if err := tester.Click("chat-composer-input"); err != nil {
+		t.Fatalf("focus composer: %v", err)
+	}
+	tester.Type("Reply AGY_LIVE_OK")
+	tester.Frame()
+	if err := tester.Click("chat-send"); err != nil {
+		t.Fatalf("click chat-send: %v", err)
+	}
+	tester.Frame()
+
+	// Simulate live agy streaming events arriving asynchronously in the transport.
+	tr.mu.Lock()
+	tr.events = append(tr.events,
+		protocol.NewSessionEvent(int64(len(tr.events)+1), 1, time.Now().UnixMilli(), protocol.SessionEventTypeAssistantThinking, "Planning reply..."),
+		protocol.NewSessionEvent(int64(len(tr.events)+2), 1, time.Now().UnixMilli(), protocol.SessionEventTypeAssistantMessage, "AGY_LIVE_OK"),
+		protocol.NewSessionEvent(int64(len(tr.events)+3), 1, time.Now().UnixMilli(), protocol.SessionEventTypeRunEnd, "done"),
+	)
+	tr.mu.Unlock()
+
+	// Wait for the 200ms streaming poller to ingest all streamed events and auto-stop on run/end.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		if views.SnapshotProjectsChatUI(wb).EventCount >= 4 {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	tester.Frame()
+
+	if got := views.SnapshotProjectsChatUI(wb).EventCount; got < 4 {
+		t.Fatalf("expected live streaming poller to ingest >= 4 events, got %d", got)
+	}
+}
+
+func TestWorkbenchActiveTerminalGridAndInputVDP(t *testing.T) {
+	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	if err := tester.Click("right-tab-terminal"); err != nil {
+		t.Fatalf("open right terminal tab: %v", err)
+	}
+	tester.Frame()
+	t.Cleanup(func() {
+		_ = tester.Click("close-right-term-term-1")
+	})
+
+	if err := wb.SendActiveTerminalInput([]byte("echo VDP_TERM_OK\r")); err != nil {
+		t.Fatalf("SendActiveTerminalInput failed: %v", err)
+	}
+
+	deadline := time.Now().Add(4 * time.Second)
+	var lastText string
+	for time.Now().Before(deadline) {
+		cols, rows, text, ok := wb.ActiveTerminalGrid()
+		lastText = text
+		if ok && cols > 0 && rows > 0 && strings.Contains(text, "VDP_TERM_OK") {
+			return
+		}
+		time.Sleep(40 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for VDP_TERM_OK in ActiveTerminalGrid(); got:\n%s", lastText)
+}
+
+func TestRuntimesViewLiveAntigravitySSEProbe(t *testing.T) {
+	sh, _, tester, tr := newProjectsVideoWorkbench(t, false)
+	agyModels := []protocol.ModelEntry{
+		{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true},
+	}
+	tr.mu.Lock()
+	tr.runtimes = []protocol.RuntimeInfo{
+		{
+			Id:     "antigravity",
+			Preset: protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity"},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
+				Via:     protocol.ViaExecutable,
+				Command: "/Users/lucasay/.local/bin/agy",
+				Version: new("1.9.0"),
+			}),
+			Models:   &agyModels,
+			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+		},
+	}
+	tr.mu.Unlock()
+	sh.Navigate("/runtimes")
+	tester.Frame()
 }

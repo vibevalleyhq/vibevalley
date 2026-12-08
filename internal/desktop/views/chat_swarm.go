@@ -713,6 +713,15 @@ func (st *projectsViewState) selectChatAgent(s *shell.Shell, agentID, runtimeID 
 	st.ActiveAgentID = agentID
 	if runtimeID != "" {
 		st.ActiveRuntime = runtimeID
+		st.UserPickedRuntime = true
+		for _, rt := range st.Runtimes {
+			if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+				if dm := defaultModelForRuntimeInfo(rt); dm != "" {
+					st.ActiveModel = dm
+				}
+				break
+			}
+		}
 	}
 	st.mu.Unlock()
 	st.bump(s)

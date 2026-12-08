@@ -1439,3 +1439,93 @@ func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
 	flush()
 	return out
 }
+
+// IsAntigravityRuntime returns true for any Antigravity runtime alias ("antigravity", "agy", "acp:antigravity").
+func IsAntigravityRuntime(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "antigravity", "agy", "acp:antigravity":
+		return true
+	default:
+		return false
+	}
+}
+
+// RuntimeDisplayName returns the human-friendly label for a runtime ID.
+func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
+	for _, rt := range runtimes {
+		if strings.EqualFold(rt.Id, id) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(id)) {
+			if strings.TrimSpace(rt.Preset.Label) != "" {
+				return rt.Preset.Label
+			}
+			return rt.Id
+		}
+	}
+	if IsAntigravityRuntime(id) {
+		return "Antigravity"
+	}
+	if strings.EqualFold(id, "claude") {
+		return "Claude"
+	}
+	if id == "" {
+		return "Antigravity"
+	}
+	return id
+}
+
+func defaultModelForRuntimeInfo(rt protocol.RuntimeInfo) string {
+	if strings.TrimSpace(rt.Settings.DefaultModel) != "" {
+		return strings.TrimSpace(rt.Settings.DefaultModel)
+	}
+	if rt.Models != nil && len(*rt.Models) > 0 {
+		for _, m := range *rt.Models {
+			if m.IsDefault && m.Id != "" {
+				return m.Id
+			}
+		}
+		if (*rt.Models)[0].Id != "" {
+			return (*rt.Models)[0].Id
+		}
+	}
+	return ""
+}
+
+// PickPreferredRuntime selects the active runtime for /projects ChatPane:
+// 1. Honors explicit user selection when userPicked is true.
+// 2. Prioritizes an installed & enabled Antigravity (`antigravity` / `agy`) runtime first.
+// 3. Otherwise selects the first installed & enabled runtime.
+// 4. Falls back cleanly to current or "claude".
+func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userPicked bool) (runtimeID, defaultModel string) {
+	if userPicked && strings.TrimSpace(current) != "" {
+		for _, rt := range runtimes {
+			if strings.EqualFold(rt.Id, current) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(current)) {
+				return rt.Id, defaultModelForRuntimeInfo(rt)
+			}
+		}
+		return current, ""
+	}
+	// Pass 1: available + enabled Antigravity (agy) first.
+	for _, rt := range runtimes {
+		if IsAntigravityRuntime(rt.Id) && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
+			return rt.Id, defaultModelForRuntimeInfo(rt)
+		}
+	}
+	// Pass 2: first available + enabled runtime.
+	for _, rt := range runtimes {
+		if rt.Id != "" && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
+			return rt.Id, defaultModelForRuntimeInfo(rt)
+		}
+	}
+	// Pass 3: first non-empty runtime if none marked available (e.g. offline test stubs).
+	for _, rt := range runtimes {
+		if IsAntigravityRuntime(rt.Id) {
+			return rt.Id, defaultModelForRuntimeInfo(rt)
+		}
+	}
+	if strings.TrimSpace(current) != "" {
+		return current, ""
+	}
+	if len(runtimes) > 0 && runtimes[0].Id != "" {
+		return runtimes[0].Id, defaultModelForRuntimeInfo(runtimes[0])
+	}
+	return "claude", ""
+}

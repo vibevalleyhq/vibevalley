@@ -1,39 +1,34 @@
+//go:build darwin
+
 package platform
 
 import (
 	"testing"
 
-	"vibevalley.dev/vibevalley/assets"
+	"github.com/ebitengine/purego/objc"
 )
 
-func TestChannelWindowTitleAndBrandMenu(t *testing.T) {
-	cases := []struct {
-		channel string
-		want    string
-	}{
-		{"dev", "VibeValley (dev)"},
-		{"alpha", "VibeValley (alpha)"},
-		{"beta", "VibeValley (beta)"},
-		{"release", "VibeValley"},
-		{"", "VibeValley"},
-	}
-	for _, tc := range cases {
-		if got := ChannelWindowTitle(tc.channel); got != tc.want {
-			t.Fatalf("ChannelWindowTitle(%q) = %q, want %q", tc.channel, got, tc.want)
-		}
-		if len(assets.BrandAppIconPNG(tc.channel)) == 0 {
-			t.Fatalf("empty app icon for channel %q", tc.channel)
-		}
-		if len(assets.BrandTrayPNG(tc.channel)) == 0 {
-			t.Fatalf("empty tray icon for channel %q", tc.channel)
-		}
-	}
-
-	// Ensure DisableDefaultFontSmoothing is safe and idempotent in headless unit tests.
-	DisableDefaultFontSmoothing()
+func TestDisableDefaultFontSmoothingRegistersNSUserDefaults(t *testing.T) {
 	DisableDefaultFontSmoothing()
 
-	if m := BuildTrayMenu("dev", nil, nil, nil); m == nil {
-		t.Fatalf("BuildTrayMenu returned nil")
+	clsDefaults := objc.GetClass("NSUserDefaults")
+	if clsDefaults == 0 {
+		t.Fatal("NSUserDefaults class unavailable")
+	}
+	defaults := objc.Send[objc.ID](objc.ID(clsDefaults), objc.RegisterName("standardUserDefaults"))
+	if defaults == 0 {
+		t.Fatal("standardUserDefaults returned nil")
+	}
+	nsKey := nsStringUTF8(appleFontSmoothingKey)
+	if nsKey == 0 {
+		t.Fatal("nsStringUTF8 returned nil")
+	}
+	obj := objc.Send[objc.ID](defaults, objc.RegisterName("objectForKey:"), nsKey)
+	if obj == 0 {
+		t.Fatal("AppleFontSmoothing not registered in NSUserDefaults after DisableDefaultFontSmoothing()")
+	}
+	got := objc.Send[int](defaults, objc.RegisterName("integerForKey:"), nsKey)
+	if got != 0 {
+		t.Fatalf("NSUserDefaults integerForKey(AppleFontSmoothing) = %d, want 0", got)
 	}
 }

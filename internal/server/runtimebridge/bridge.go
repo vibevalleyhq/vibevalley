@@ -135,6 +135,12 @@ type Bridge struct {
 	fakeMode  bool
 	locale    string
 	closeOnce sync.Once
+
+	liveMu       sync.Mutex
+	liveSessions map[string]*managedLiveSession
+	probeMu      sync.RWMutex
+	probeCache   map[string]protocol.RuntimeInfo
+	modelsCache  map[string][]protocol.ModelEntry
 }
 
 // OpenBridge constructs and wires a live runtime Bridge backed by storesql.Service.
@@ -198,6 +204,9 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 	durStore := durable.NewStore(durSQL)
 	exec := harness.NewSharedExecution(harness.WorkersOnlyHarness(durStore))
 
+	// Ensure standard user tool directories (~/.local/bin, /opt/homebrew/bin, etc.) are on PATH.
+	EnsureUserToolPath()
+
 	// Build OAR Registry: external runtimes + built-in Vivian + optional scripted fake runtimes.
 	reg := oar.DefaultRuntimes()
 	keySrc := opts.KeySource
@@ -240,6 +249,9 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		ownsStore:       ownsStore,
 		fakeMode:        opts.FakeMode,
 		locale:          locale,
+		liveSessions:    make(map[string]*managedLiveSession),
+		probeCache:      make(map[string]protocol.RuntimeInfo),
+		modelsCache:     make(map[string][]protocol.ModelEntry),
 	}, nil
 }
 
@@ -566,6 +578,7 @@ func (b *Bridge) MachineWSHandler(auth gateway.RemoteAuth) http.Handler {
 func (b *Bridge) Close(ctx context.Context) error {
 	var firstErr error
 	b.closeOnce.Do(func() {
+		b.closeAllLiveSessions(ctx)
 		if b.Machines != nil {
 			b.Machines.Close()
 		}

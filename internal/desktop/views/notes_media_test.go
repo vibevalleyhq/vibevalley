@@ -209,7 +209,9 @@ func (r *recordingNotesTransport) Call(_ context.Context, op string, body json.R
 	}
 }
 
-func (r *recordingNotesTransport) SnapshotBundle() protocol.SliceBundle { return protocol.SliceBundle{} }
+func (r *recordingNotesTransport) SnapshotBundle() protocol.SliceBundle {
+	return protocol.SliceBundle{}
+}
 func (r *recordingNotesTransport) SubscribeSlices(func(protocol.SliceMask, protocol.SliceBundle)) func() {
 	return func() {}
 }
@@ -825,6 +827,10 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 	}, 1440, 900)
 	tester.Frame()
 
+	st.mu.Lock()
+	initialCount := len(st.WBCtrl.Doc.Elements)
+	st.mu.Unlock()
+
 	// Add shape & sticky & connect & move
 	if err := tester.Click("wb-add-shape"); err != nil {
 		t.Fatalf("click wb-add-shape: %v", err)
@@ -849,8 +855,8 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 		}
 	}
 	st.mu.Unlock()
-	if countAfterConnect != 6 || !hasArrow {
-		t.Fatalf("expected 6 elements with bound arrow after add+sticky+connect, got count=%d hasArrow=%v", countAfterConnect, hasArrow)
+	if countAfterConnect != initialCount+3 || !hasArrow {
+		t.Fatalf("expected %d elements with bound arrow after add+sticky+connect, got count=%d hasArrow=%v", initialCount+3, countAfterConnect, hasArrow)
 	}
 
 	// Undo removes the arrow, Redo restores it
@@ -861,8 +867,8 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 	st.mu.Lock()
 	countAfterUndo := len(st.WBCtrl.Doc.Elements)
 	st.mu.Unlock()
-	if countAfterUndo != 5 {
-		t.Fatalf("expected 5 elements after undo, got %d", countAfterUndo)
+	if countAfterUndo != initialCount+2 {
+		t.Fatalf("expected %d elements after undo, got %d", initialCount+2, countAfterUndo)
 	}
 
 	if err := tester.Click("wb-redo"); err != nil {
@@ -872,8 +878,8 @@ func TestNotesWhiteboardInteractiveShapesConnectMoveTemplatesUndoRedo(t *testing
 	st.mu.Lock()
 	countAfterRedo := len(st.WBCtrl.Doc.Elements)
 	st.mu.Unlock()
-	if countAfterRedo != 6 {
-		t.Fatalf("expected 6 elements after redo, got %d", countAfterRedo)
+	if countAfterRedo != initialCount+3 {
+		t.Fatalf("expected %d elements after redo, got %d", initialCount+3, countAfterRedo)
 	}
 
 	// Move selected node

@@ -1,8 +1,0 @@
-{
-  "name": "@vibevalley/shim",
-  "private": true,
-  "scripts": {
-    "build": "swift build -c release",
-    "test": "swift test"
-  }
-}

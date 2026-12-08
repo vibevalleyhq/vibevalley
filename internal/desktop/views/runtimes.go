@@ -1453,7 +1453,7 @@ func ensureRuntimesLoaded(s *shell.Shell, st *runtimesViewState, force bool) {
 	runtimesStateMu.Unlock()
 
 	var loaded []protocol.RuntimeInfo
-	if s.Bridge != nil {
+	if s != nil && s.Bridge != nil {
 		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeList.Op(), nil); err == nil && len(reply.Payload) > 0 {
 			_ = json.Unmarshal(reply.Payload, &loaded)
 		}
@@ -1692,14 +1692,14 @@ func defaultLocalRuntimes() []protocol.RuntimeInfo {
 		},
 		{
 			Id:     "antigravity",
-			Preset: protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity", Blurb: "Google 的 Antigravity agent，走 ACP。"},
+			Preset: protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity", Blurb: "Google 的 Antigravity agent (agy)，走 ACP。"},
 			Support: protocol.RuntimeSupport{
 				Steer:        true,
-				Capabilities: []protocol.RuntimeCapability{protocol.RuntimeCapabilityListModels, protocol.RuntimeCapabilitySkills},
+				Capabilities: []protocol.RuntimeCapability{protocol.RuntimeCapabilityListModels, protocol.RuntimeCapabilityAccountUsage, protocol.RuntimeCapabilitySkills},
 			},
 			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 				Via:     protocol.ViaExecutable,
-				Command: "/usr/local/bin/antigravity",
+				Command: "agy",
 				Version: new("1.5.25"),
 			}),
 			Models:   &agyModels,

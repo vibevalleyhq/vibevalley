@@ -45,8 +45,7 @@ type ChatComposerOptions struct {
 	HudIssues         []HudIssueItem
 	EditedFiles       []HudEditedFileItem
 	HudSummary        TaskHudSummary
-	PrimaryTabs       []projectPrimaryTab
-	ActiveTabID       string
+	OpenFileTabs      []MentionTabHint
 }
 
 type chatModelOption struct {
@@ -63,7 +62,57 @@ var defaultChatModels = []chatModelOption{
 	{ID: "claude-opus-4-6-orch", Label: "Claude Opus 4.6 · Swarm", Orchestrator: true},
 }
 
-func chatModelDisplayLabel(modelID, runtimeName string) string {
+func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chatModelOption, []string) {
+	for _, rt := range runtimes {
+		if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+			if rt.Models != nil && len(*rt.Models) > 0 {
+				opts := make([]chatModelOption, 0, len(*rt.Models))
+				var efforts []string
+				for _, m := range *rt.Models {
+					label := strings.TrimSpace(m.Name)
+					if label == "" {
+						label = m.Id
+					}
+					opts = append(opts, chatModelOption{
+						ID:           m.Id,
+						Label:        label,
+						Orchestrator: strings.Contains(strings.ToLower(m.Id), "orch") || strings.Contains(strings.ToLower(label), "swarm"),
+					})
+					if len(efforts) == 0 && len(m.EffortLevels) > 0 {
+						efforts = append([]string(nil), m.EffortLevels...)
+					}
+				}
+				if len(efforts) == 0 {
+					efforts = []string{"low", "medium", "high"}
+				}
+				return opts, efforts
+			}
+		}
+	}
+	if IsAntigravityRuntime(runtimeID) {
+		return []chatModelOption{
+			{ID: "gemini-2.5-pro", Label: "Gemini 2.5 Pro"},
+			{ID: "gemini-3-pro", Label: "Gemini 3 Pro"},
+			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
+			{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
+		}, []string{"low", "medium", "high"}
+	}
+	return defaultChatModels, []string{"low", "medium", "high"}
+}
+
+func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeName string) string {
+	for _, rt := range runtimes {
+		if rt.Models != nil {
+			for _, m := range *rt.Models {
+				if m.Id == modelID {
+					if strings.TrimSpace(m.Name) != "" {
+						return m.Name
+					}
+					return m.Id
+				}
+			}
+		}
+	}
 	for _, m := range defaultChatModels {
 		if m.ID == modelID {
 			return m.Label
@@ -72,10 +121,7 @@ func chatModelDisplayLabel(modelID, runtimeName string) string {
 	if modelID != "" {
 		return modelID
 	}
-	if runtimeName != "" {
-		return runtimeName
-	}
-	return "Claude"
+	return RuntimeDisplayName(runtimes, runtimeName)
 }
 
 func chatThoughtDisplayLabel(effort string, zh bool) string {
@@ -482,15 +528,7 @@ func MentionMenu(p components.Palette, s *shell.Shell, st *projectsViewState, op
 			gitFiles = append(gitFiles, ch.Path)
 		}
 	}
-	var tabHints []MentionTabHint
-	for _, tab := range opts.PrimaryTabs {
-		tabHints = append(tabHints, MentionTabHint{
-			Title:  tab.Title,
-			Active: tab.ID == opts.ActiveTabID,
-			Kind:   string(tab.Kind),
-		})
-	}
-	ranked := PrioritizeMentionFiles(treeFiles, tabHints, gitFiles)
+	ranked := PrioritizeMentionFiles(treeFiles, opts.OpenFileTabs, gitFiles)
 	for _, ag := range opts.Agents {
 		name := strings.TrimSpace(ag.Name)
 		if name == "" {
@@ -842,7 +880,18 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 		Runtime string
 	}
 	var agentRows []agentRow
-	if len(opts.Agents) > 0 {
+	if len(opts.Runtimes) > 0 {
+		for _, rt := range opts.Runtimes {
+			name := strings.TrimSpace(rt.Preset.Label)
+			if name == "" {
+				name = rt.Id
+			}
+			if IsAntigravityRuntime(rt.Id) {
+				name = "Antigravity (agy)"
+			}
+			agentRows = append(agentRows, agentRow{ID: rt.Id, Name: name, Runtime: rt.Id})
+		}
+	} else if len(opts.Agents) > 0 {
 		for _, a := range opts.Agents {
 			name := strings.TrimSpace(a.Name)
 			if name == "" {
@@ -850,21 +899,18 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 			}
 			agentRows = append(agentRows, agentRow{ID: a.Id, Name: name, Runtime: a.Runtime})
 		}
-	} else if len(opts.Runtimes) > 0 {
-		for _, rt := range opts.Runtimes {
-			name := rt.Id
-			agentRows = append(agentRows, agentRow{ID: "runtime-" + rt.Id, Name: name, Runtime: rt.Id})
-		}
 	} else {
 		agentRows = []agentRow{
-			{ID: "runtime-claude", Name: "Claude Code", Runtime: "claude"},
-			{ID: "runtime-codex", Name: "Codex", Runtime: "codex"},
-			{ID: "runtime-opencode", Name: "OpenCode", Runtime: "opencode"},
+			{ID: "antigravity", Name: "Antigravity (agy)", Runtime: "antigravity"},
+			{ID: "claude", Name: "Claude Code", Runtime: "claude"},
+			{ID: "codex", Name: "Codex", Runtime: "codex"},
+			{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},
 		}
 	}
 
+	modelOptions, effortLevels := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime)
 	var directModels, orchModels []chatModelOption
-	for _, m := range defaultChatModels {
+	for _, m := range modelOptions {
 		if q != "" && !strings.Contains(strings.ToLower(m.Label+" "+m.ID), q) {
 			continue
 		}
@@ -1096,7 +1142,7 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 								style.TextColor(p.Faint),
 							)
 							myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
-								for _, lvl := range []string{"low", "medium", "high"} {
+								for _, lvl := range effortLevels {
 									cur := lvl
 									active := opts.ActiveEffort == cur || (opts.ActiveEffort == "" && cur == "medium")
 									bg := p.Side
@@ -1207,17 +1253,14 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 	showStop := opts.Working && !canSend && opts.SessionID != ""
 	zh := s != nil && s.Locale == protocol.LocaleZh
 
-	rtName := opts.ActiveRuntime
-	if rtName == "" {
-		rtName = "Claude"
-	}
+	rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
 	placeholder := fmt.Sprintf(s.L("发消息给 %s，输入 / 调命令，@ 引文件", "Message %s, / for commands, @ for files"), rtName)
 	if opts.Working {
 		placeholder = s.L("输入消息以实时引导当前轮次...", "Steer the current run...")
 	}
 
 	modeIcon, modeLabel, _ := chatPermissionModeDisplay(opts.PermissionMode, zh)
-	modelTriggerLabel := chatModelDisplayLabel(opts.ActiveModel, rtName)
+	modelTriggerLabel := chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, rtName)
 	thoughtLabel := chatThoughtDisplayLabel(opts.ActiveEffort, zh)
 
 	cardBorder := p.Line

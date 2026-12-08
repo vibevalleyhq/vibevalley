@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -55,13 +56,26 @@ type AgentService struct {
 	store       *Store
 	setting     *SettingService
 	fakeRuntime *FakeRuntime
+	liveRuntime LiveRuntimePort
 	startedAt   int64
 
 	presets         runtimePresetsAsset
 	runtimeSettings map[string]protocol.RuntimeSettings
+	probeCache      map[string]protocol.RuntimeInfo
+	probedAll       bool
 	mcpState        persistedMcpHostState
 	approvals       []protocol.SessionApproval
 	addedTemplates  map[string]protocol.AgentTemplate
+}
+
+// SetLiveRuntime attaches the live OAR runtime bridge (antigravity/agy, claude, codex, etc.)
+// for real non-fake runtime probing and persistent interactive session streaming.
+func (a *AgentService) SetLiveRuntime(port LiveRuntimePort) {
+	a.mu.Lock()
+	a.liveRuntime = port
+	a.probedAll = false
+	a.probeCache = make(map[string]protocol.RuntimeInfo)
+	a.mu.Unlock()
 }
 
 // OpenAgent initializes AgentService, loads embedded presets/templates/skills, and publishes SessionsSlice.
@@ -72,6 +86,7 @@ func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeR
 		fakeRuntime:     fakeRuntime,
 		startedAt:       store.NowMS(),
 		runtimeSettings: make(map[string]protocol.RuntimeSettings),
+		probeCache:      make(map[string]protocol.RuntimeInfo),
 		mcpState: persistedMcpHostState{
 			Installed: make(map[protocol.McpHostId]bool),
 			Servers:   make(map[protocol.McpHostId][]protocol.McpServerEntry),
@@ -826,6 +841,7 @@ func (a *AgentService) SkillDelete(ctx context.Context, id string) *protocol.Api
 // --- Runtimes & Host MCP Inventory ---
 
 func (a *AgentService) runtimeInfoLocked(id string) protocol.RuntimeInfo {
+	id = NormalizeRuntimeAlias(id)
 	preset := a.presets.FallbackPreset
 	preset.Id = id
 	preset.Label = id
@@ -850,7 +866,17 @@ func (a *AgentService) runtimeInfoLocked(id string) protocol.RuntimeInfo {
 		settings.Env = map[string]string{}
 	}
 	inst := protocol.NewInstallationNotFound()
-	if id == "vivian" || a.fakeRuntime != nil {
+	var models *[]protocol.ModelEntry
+	var usage *protocol.AccountUsage
+	checkedAt := a.store.NowMS()
+	if probed, ok := a.probeCache[id]; ok && a.fakeRuntime == nil {
+		inst = probed.Installation
+		models = probed.Models
+		usage = probed.Usage
+		if probed.CheckedAt > 0 {
+			checkedAt = probed.CheckedAt
+		}
+	} else if id == "vivian" || a.fakeRuntime != nil {
 		ver := a.store.Version
 		inst = protocol.NewInstallationAvailable(protocol.InstallationAvailable{
 			Via:     protocol.ViaBundled,
@@ -865,14 +891,36 @@ func (a *AgentService) runtimeInfoLocked(id string) protocol.RuntimeInfo {
 		Preset:       preset,
 		Support:      sup,
 		Installation: inst,
+		Models:       models,
+		Usage:        usage,
 		Settings:     settings,
-		CheckedAt:    a.store.NowMS(),
+		CheckedAt:    checkedAt,
 	}
+}
+
+func (a *AgentService) snapshotRuntimeSettingsLocked() map[string]protocol.RuntimeSettings {
+	out := make(map[string]protocol.RuntimeSettings, len(a.runtimeSettings))
+	maps.Copy(out, a.runtimeSettings)
+	return out
 }
 
 // RuntimeList returns status and settings for all known agent runtimes.
 func (a *AgentService) RuntimeList(ctx context.Context) []protocol.RuntimeInfo {
-	_ = ctx
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	needProbe := live != nil && fake == nil && !a.probedAll
+	settingsCopy := a.snapshotRuntimeSettingsLocked()
+	a.mu.Unlock()
+
+	if needProbe {
+		probed := live.ProbeAllRuntimes(ctx, settingsCopy)
+		a.mu.Lock()
+		maps.Copy(a.probeCache, probed)
+		a.probedAll = true
+		a.mu.Unlock()
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	out := make([]protocol.RuntimeInfo, 0, len(a.presets.RuntimeIDs))
@@ -884,28 +932,44 @@ func (a *AgentService) RuntimeList(ctx context.Context) []protocol.RuntimeInfo {
 
 // RuntimeRefresh refreshes and returns runtime info for a single runtime id.
 func (a *AgentService) RuntimeRefresh(ctx context.Context, id string) (protocol.RuntimeInfo, *protocol.ApiError) {
-	_ = ctx
 	if strings.TrimSpace(id) == "" {
 		return protocol.RuntimeInfo{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "runtime id is required")
 	}
+	normID := NormalizeRuntimeAlias(id)
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	settings := a.presets.DefaultSettings
+	if saved, ok := a.runtimeSettings[normID]; ok {
+		settings = saved
+	}
+	a.mu.Unlock()
+
+	if live != nil && fake == nil {
+		if info, ok := live.ProbeRuntime(ctx, normID, settings, true); ok {
+			a.mu.Lock()
+			a.probeCache[normID] = info
+			a.mu.Unlock()
+		}
+	}
+
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.runtimeInfoLocked(id), nil
+	return a.runtimeInfoLocked(normID), nil
 }
 
 // RuntimeSettingUpdate persists settings for a runtime and returns its updated RuntimeInfo.
 func (a *AgentService) RuntimeSettingUpdate(ctx context.Context, req protocol.RuntimeSettingUpdateInput) (protocol.RuntimeInfo, *protocol.ApiError) {
-	_ = ctx
 	if strings.TrimSpace(req.Id) == "" {
 		return protocol.RuntimeInfo{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "runtime id is required")
 	}
+	normID := NormalizeRuntimeAlias(req.Id)
 	a.mu.Lock()
-	defer a.mu.Unlock()
 	envMap := req.Env
 	if envMap == nil {
 		envMap = map[string]string{}
 	}
-	a.runtimeSettings[req.Id] = protocol.RuntimeSettings{
+	nextSettings := protocol.RuntimeSettings{
 		Enabled:       req.Enabled,
 		BinPath:       req.BinPath,
 		DefaultModel:  req.DefaultModel,
@@ -914,10 +978,27 @@ func (a *AgentService) RuntimeSettingUpdate(ctx context.Context, req protocol.Ru
 		DailyBudget:   req.DailyBudget,
 		MaxWorking:    req.MaxWorking,
 	}
+	a.runtimeSettings[normID] = nextSettings
 	if err := a.saveRuntimeSettingsLocked(); err != nil {
+		a.mu.Unlock()
 		return protocol.RuntimeInfo{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	return a.runtimeInfoLocked(req.Id), nil
+	delete(a.probeCache, normID)
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+
+	if live != nil && fake == nil {
+		if info, ok := live.ProbeRuntime(ctx, normID, nextSettings, false); ok {
+			a.mu.Lock()
+			a.probeCache[normID] = info
+			a.mu.Unlock()
+		}
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.runtimeInfoLocked(normID), nil
 }
 
 func mcpHostLabel(h protocol.McpHostId) string {
@@ -1345,6 +1426,13 @@ func (a *AgentService) SessionStop(ctx context.Context, id string) *protocol.Api
 	if s == nil {
 		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		_ = live.StopSession(ctx, id)
+	}
 	s.Phase = protocol.NewPhaseResting()
 	if err := a.store.SQL.Session.Put(ctx, s, false); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -1405,9 +1493,9 @@ func (a *AgentService) SessionEventList(ctx context.Context, req protocol.Sessio
 
 // SessionOpenWorkspace opens or resumes a user workspace session persisted in storesql.SessionService.
 func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.SessionOpenWorkspaceInput) (protocol.SessionWorkspace, *protocol.ApiError) {
-	rt := strings.TrimSpace(req.Runtime)
+	rt := NormalizeRuntimeAlias(req.Runtime)
 	if rt == "" {
-		rt = "claude"
+		rt = "antigravity"
 	}
 	permMode := protocol.SessionPermissionModeAsk
 	if req.PermissionMode != nil && *req.PermissionMode != "" {
@@ -1497,6 +1585,13 @@ func (a *AgentService) SessionCloseWorkspace(ctx context.Context, id string) *pr
 	if s == nil {
 		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		_ = live.CloseSession(ctx, id)
+	}
 	s.Phase = protocol.NewPhaseClosed(a.store.NowMS(), protocol.SessionCloseCompleted)
 	if err := a.store.SQL.Session.Put(ctx, s, true); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -1562,6 +1657,58 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	a.PublishSessions(ctx)
+
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	rtID := NormalizeRuntimeAlias(s.Runtime)
+	rtSettings := a.runtimeSettings[rtID]
+	a.mu.Unlock()
+
+	if live != nil && fake == nil {
+		cfg, _ := a.store.SQL.Session.Config(ctx, req.Id)
+		cwd := ""
+		if s.Cwd != nil {
+			cwd = *s.Cwd
+		}
+		var binPath *string
+		if strings.TrimSpace(rtSettings.BinPath) != "" {
+			bp := strings.TrimSpace(rtSettings.BinPath)
+			binPath = &bp
+		}
+		openReq := LiveSessionOpen{
+			SessionID:      req.Id,
+			RuntimeID:      rtID,
+			Cwd:            cwd,
+			PermissionMode: protocol.SessionPermissionModeAsk,
+			BinPath:        binPath,
+			Env:            rtSettings.Env,
+		}
+		if cfg != nil {
+			openReq.Model = cfg.Model
+			openReq.Effort = cfg.Effort
+			if cfg.PermissionMode != nil && *cfg.PermissionMode != "" {
+				openReq.PermissionMode = *cfg.PermissionMode
+			}
+		}
+		if openReq.Model == nil && strings.TrimSpace(rtSettings.DefaultModel) != "" {
+			dm := strings.TrimSpace(rtSettings.DefaultModel)
+			openReq.Model = &dm
+		}
+		if openReq.Effort == nil && strings.TrimSpace(rtSettings.DefaultEffort) != "" {
+			de := strings.TrimSpace(rtSettings.DefaultEffort)
+			openReq.Effort = &de
+		}
+		writer := newSessionStreamWriter(a, req.Id, runID, nextSeq)
+		turnReq := LiveTurnRequest{
+			Open:   openReq,
+			RunID:  runID,
+			Prompt: req.Text,
+		}
+		a.store.Tasks.Go("session-turn-"+req.Id+"-"+runID, func(taskCtx context.Context) {
+			_ = live.SendTurn(taskCtx, turnReq, writer.sink())
+		})
+	}
 	return nil
 }
 
@@ -1585,6 +1732,14 @@ func (a *AgentService) SessionRespondPermission(ctx context.Context, req protoco
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		_ = live.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message)
+	}
+	a.PublishSessions(ctx)
 	return nil
 }
 
@@ -1614,6 +1769,14 @@ func (a *AgentService) SessionRespondInteraction(ctx context.Context, req protoc
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		_ = live.RespondInteraction(ctx, req.Id, req.RequestId, req.OptionId, req.Text, !accepted)
+	}
+	a.PublishSessions(ctx)
 	return nil
 }
 
@@ -1642,6 +1805,13 @@ func (a *AgentService) SessionSetConfig(ctx context.Context, req protocol.Sessio
 	if err := a.store.SQL.Session.PutConfig(ctx, req.Id, next); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		_ = live.SetConfig(ctx, req.Id, req.Model, req.Effort, req.PermissionMode)
+	}
 	return nil
 }
 
@@ -1650,9 +1820,23 @@ func (a *AgentService) SessionChildTranscript(ctx context.Context, req protocol.
 	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
 		return protocol.SessionChildTranscript{}, apiErr
 	}
+	steps := []protocol.SessionChildStep{}
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		limit := 50
+		if req.Limit != nil && *req.Limit > 0 {
+			limit = int(*req.Limit)
+		}
+		if liveSteps := live.ReadChildTranscript(req.Id, req.ConversationId, limit); len(liveSteps) > 0 {
+			steps = liveSteps
+		}
+	}
 	return protocol.SessionChildTranscript{
 		ConversationId: req.ConversationId,
-		Steps:          []protocol.SessionChildStep{},
+		Steps:          steps,
 	}, nil
 }
 
@@ -1666,6 +1850,15 @@ func (a *AgentService) SessionCompact(ctx context.Context, id string) (protocol.
 		return protocol.SessionCompactResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	summary := "compacted session history"
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	a.mu.Unlock()
+	if live != nil && fake == nil {
+		if liveSummary, cerr := live.CompactSession(ctx, id); cerr == nil && strings.TrimSpace(liveSummary) != "" {
+			summary = liveSummary
+		}
+	}
 	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.store.NowMS(), protocol.SessionEventTypeContextCompacted, summary)
 	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
 		SessionID: id,
@@ -1673,6 +1866,7 @@ func (a *AgentService) SessionCompact(ctx context.Context, id string) (protocol.
 	}}); err != nil {
 		return protocol.SessionCompactResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	a.PublishSessions(ctx)
 	return protocol.SessionCompactResult{
 		Id:        id,
 		Compacted: true,

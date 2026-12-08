@@ -1,5 +1,4 @@
 .opencode/references/
-node_modules/
 .DS_Store
 __pycache__/
 
@@ -18,23 +17,15 @@ design/sounds/*.wav
 design/mockups/v1
 design/mockups/v2
 
-
 # Claude Code session state
 .claude/scheduled_tasks.lock
-.vitest/
-/.test/
 
-# What a workspace package builds for the others (its vite.config.ts pack block).
-packages/*/dist/
+# Go build outputs
+/vibevalley
+/vibevalley-server
+/vibevalley-cli
+/ward
+*.out
 
-# Rust
-target/
-target-*/
-.tools/
-
-# Local quality-gate snapshots, Ward fact index, and UML workbench cache
-.ward/
-.metrics/
-.uml/
-
-apps/mac/dist/
+# SwiftPM (apps/island)
+apps/island/.build/

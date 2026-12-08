@@ -13,52 +13,217 @@ import (
 )
 
 func newDefaultWhiteboardController() *wb.WhiteboardController {
-	doc := wb.NewBoardDoc("网关高并发鉴权与主从容灾架构")
-	doc.Meta.Grid = wb.GridDots
+	doc := wb.NewBoardDoc("网关高并发鉴权与主从容灾架构白板")
+	doc.Meta.Grid = wb.GridArchitectural
 
-	n1 := wb.NewElementRecord("wb-node-crdt", &wb.ShapeElement{
-		X:     70,
-		Y:     70,
-		W:     230,
-		H:     112,
-		Shape: wb.ShapeRounded,
-		Title: "core-gateway 鉴权层",
-		Body:  "OAuth2 PKCE + Refresh 防重放锁",
-		Fill:  wb.FillLeaf,
+	// Centering offset (dx=+36, dy=+64) frames the showcase diagram to match note-whiteboard-light.png 1:1 at zoom=1, pan=(0,0).
+	const dx = 36.0
+	const dy = 64.0
+	badgeLock := "6.4ms"
+	badgePG := "1.8ms"
+	lblRefresh := "Refresh"
+	lblOK := "正常"
+	lblFallback := "超时降级"
+	lblAudit := "审计落库"
+
+	tTitle := wb.NewElementRecord("t_title", &wb.TextElement{
+		X:       48 + dx,
+		Y:       20 + dy,
+		W:       820,
+		H:       44,
+		Variant: wb.TextTitle,
+		Label:   "core-gateway 高并发鉴权与多租户限流架构",
 	})
-	n2 := wb.NewElementRecord("wb-node-note", &wb.ShapeElement{
-		X:     360,
-		Y:     70,
-		W:     230,
-		H:     112,
-		Shape: wb.ShapeRounded,
-		Title: "Redis / Outbox 降级",
-		Body:  "租户级 KeyLock + 429 退避策略",
-		Fill:  wb.FillSun,
-	})
-	n3 := wb.NewElementRecord("wb-node-ui", &wb.ShapeElement{
-		X:     215,
-		Y:     240,
-		W:     240,
-		H:     112,
-		Shape: wb.ShapeCard,
-		Title: "console-web 审批台",
-		Body:  "429 退避横幅 + 会话续期弹窗",
+
+	grpEdge := wb.NewElementRecord("grp_edge", &wb.ContainerElement{
+		X:     48 + dx,
+		Y:     84 + dy,
+		W:     492,
+		H:     264,
+		Title: "接入与鉴权层 (Rust / Axum)",
 		Fill:  wb.FillWater,
 	})
-	doc.Elements = []wb.ElementRecord{n1, n2, n3}
+	nClient := wb.NewElementRecord("n_client", &wb.ShapeElement{
+		X:     68 + dx,
+		Y:     144 + dy,
+		W:     162,
+		H:     64,
+		Shape: wb.ShapePill,
+		Title: "Web / 桌面端",
+		Body:  "Bearer + PKCE",
+		Fill:  wb.FillSide,
+	})
+	nClient.ParentID = new(wb.ElementID("grp_edge"))
 
-	status := "正在审阅鉴权容灾链路"
-	doc.Presences = []wb.Presence{
-		{
-			ID:     "agent-codex",
-			Name:   "沈括",
-			Kind:   wb.PresenceKindCursor,
-			Color:  wb.PresenceCoral,
-			X:      455,
-			Y:      125,
-			Status: &status,
-		},
+	nLock := wb.NewElementRecord("wb-node-crdt", &wb.ShapeElement{
+		X:     316 + dx,
+		Y:     132 + dy,
+		W:     200,
+		H:     88,
+		Shape: wb.ShapeCard,
+		Badge: &badgeLock,
+		Title: "OAuth2 KeyLock",
+		Body:  "同租户并发换票归并",
+		Fill:  wb.FillWater,
+	})
+	nLock.ParentID = new(wb.ElementID("grp_edge"))
+
+	nCheck := wb.NewElementRecord("n_check", &wb.ShapeElement{
+		X:     350 + dx,
+		Y:     248 + dy,
+		W:     132,
+		H:     76,
+		Shape: wb.ShapeDiamond,
+		Title: "Redis 在线?",
+		Fill:  wb.FillSun,
+	})
+	nCheck.ParentID = new(wb.ElementID("grp_edge"))
+
+	grpData := wb.NewElementRecord("grp_data", &wb.ContainerElement{
+		X:     624 + dx,
+		Y:     84 + dy,
+		W:     444,
+		H:     264,
+		Title: "配额存储与降级兜底",
+		Fill:  wb.FillLeaf,
+	})
+	nRedis := wb.NewElementRecord("wb-node-note", &wb.ShapeElement{
+		X:     648 + dx,
+		Y:     132 + dy,
+		W:     156,
+		H:     88,
+		Shape: wb.ShapeCylinder,
+		Title: "Redis 滑动窗",
+		Body:  "租户级 QPS 计数",
+		Fill:  wb.FillPeach,
+	})
+	nRedis.ParentID = new(wb.ElementID("grp_data"))
+
+	nFallback := wb.NewElementRecord("n_fallback", &wb.ShapeElement{
+		X:     892 + dx,
+		Y:     132 + dy,
+		W:     152,
+		H:     88,
+		Shape: wb.ShapeSticky,
+		Title: "本地令牌桶",
+		Body:  "断连 <1.5ms 兜底",
+		Fill:  wb.FillSun,
+	})
+	nFallback.ParentID = new(wb.ElementID("grp_data"))
+
+	nPG := wb.NewElementRecord("n_pg", &wb.ShapeElement{
+		X:     648 + dx,
+		Y:     248 + dy,
+		W:     396,
+		H:     80,
+		Shape: wb.ShapeCylinder,
+		Badge: &badgePG,
+		Title: "PostgreSQL 主从池 + Outbox",
+		Body:  "空闲回收与死信分片游标投递",
+		Fill:  wb.FillLeaf,
+	})
+	nPG.ParentID = new(wb.ElementID("grp_data"))
+
+	grpOps := wb.NewElementRecord("grp_ops", &wb.ContainerElement{
+		X:     48 + dx,
+		Y:     376 + dy,
+		W:     1020,
+		H:     148,
+		Title: "可观测告警与控制台联动",
+		Fill:  wb.FillLavender,
+	})
+	nProm := wb.NewElementRecord("n_prom", &wb.ShapeElement{
+		X:     76 + dx,
+		Y:     420 + dy,
+		W:     296,
+		H:     82,
+		Shape: wb.ShapeCard,
+		Title: "Prometheus 慢查询指标",
+		Body:  "pg_pool_idle_reaped_total",
+		Fill:  wb.FillLavender,
+	})
+	nProm.ParentID = new(wb.ElementID("grp_ops"))
+
+	nWeb429 := wb.NewElementRecord("wb-node-ui", &wb.ShapeElement{
+		X:     410 + dx,
+		Y:     420 + dy,
+		W:     296,
+		H:     82,
+		Shape: wb.ShapeCard,
+		Title: "控制台 429 退避横幅",
+		Body:  "自动解析 Retry-After 续期",
+		Fill:  wb.FillWater,
+	})
+	nWeb429.ParentID = new(wb.ElementID("grp_ops"))
+
+	nOncall := wb.NewElementRecord("n_oncall", &wb.ShapeElement{
+		X:     744 + dx,
+		Y:     420 + dy,
+		W:     296,
+		H:     82,
+		Shape: wb.ShapeSticky,
+		Title: "周五预发容灾演练",
+		Body:  "验证 30s 主从自动切换 RTO",
+		Fill:  wb.FillPeach,
+	})
+	nOncall.ParentID = new(wb.ElementID("grp_ops"))
+
+	e1 := wb.NewElementRecord("e_1", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("n_client", wb.AnchorE),
+		To:          wb.BoundEndpointSide("wb-node-crdt", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblRefresh,
+	})
+	e2 := wb.NewElementRecord("e_2", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("wb-node-crdt", wb.AnchorS),
+		To:          wb.BoundEndpointSide("n_check", wb.AnchorN),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+	})
+	e3 := wb.NewElementRecord("e_3", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("n_check", wb.AnchorE),
+		To:          wb.BoundEndpointSide("wb-node-note", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblOK,
+	})
+	e4 := wb.NewElementRecord("e_4", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("wb-node-note", wb.AnchorE),
+		To:          wb.BoundEndpointSide("n_fallback", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeDashed,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblFallback,
+	})
+	e5 := wb.NewElementRecord("e_5", &wb.ArrowElement{
+		From:        wb.BoundEndpointSide("wb-node-crdt", wb.AnchorE),
+		To:          wb.BoundEndpointSide("n_pg", wb.AnchorW),
+		Curve:       wb.ArrowSmooth,
+		Style:       wb.StrokeSolid,
+		StartHead:   wb.ArrowHeadNone,
+		EndHead:     wb.ArrowHeadArrow,
+		StrokeWidth: 1.5,
+		Label:       &lblAudit,
+	})
+
+	doc.Elements = []wb.ElementRecord{
+		tTitle,
+		grpEdge, nClient, nLock, nCheck,
+		grpData, nRedis, nFallback, nPG,
+		grpOps, nProm, nWeb429, nOncall,
+		e1, e2, e3, e4, e5,
 	}
 
 	return wb.NewWhiteboardController(doc)
@@ -294,7 +459,6 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 	canUndo := ctrl.History.CanUndo()
 	canRedo := ctrl.History.CanRedo()
 	zoomPct := int(st.WBCamera.Zoom * 100)
-	elemCount := len(ctrl.Doc.Elements)
 	st.mu.Unlock()
 
 	dark := p.Dark
@@ -399,7 +563,7 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 					})
 				},
 				OverlayHUD: func() {
-					renderWhiteboardHUD(p, c, s, st, activeTool, followActive, templateOpen, canUndo, canRedo, zoomPct, elemCount)
+					renderWhiteboardHUD(p, c, s, st, ctrl, activeTool, followActive, templateOpen, canUndo, canRedo, zoomPct, dark)
 				},
 			})
 		})
@@ -421,121 +585,74 @@ func nfWhitePill(c nfPalette, fn func()) myui.Element {
 		Children(fn)
 }
 
+func wbDockIconBtn(c nfPalette, label, tooltip, iconName string, active bool, onClick func()) {
+	bg := style.Transparent
+	fg := c.muted
+	if active {
+		bg = c.activeRow
+		fg = c.ink
+	}
+	myui.ButtonBase().
+		Label(label).
+		Tooltip(tooltip).
+		Style(
+			style.Width(28),
+			style.Height(28),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Radius(7),
+			style.Background(bg),
+			style.Hover(style.Background(c.hoverRow)),
+			style.Cursor(style.CursorPointer),
+			style.NoShrink(true),
+		).
+		OnClick(onClick).
+		Children(func() {
+			components.Icon(iconName, 14, fg)
+		})
+}
+
 func renderWhiteboardHUD(
 	p components.Palette,
 	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
+	ctrl *wb.WhiteboardController,
 	activeTool wb.Tool,
 	followActive bool,
 	templateOpen bool,
 	canUndo bool,
 	canRedo bool,
 	zoomPct int,
-	elemCount int,
+	dark bool,
 ) {
-	tools := []struct {
-		id    string
-		icon  string
-		label string
-		tool  wb.Tool
-	}{
-		{"select", "wbCursor", nfTr(s, "选择", "Select"), wb.SelectTool()},
-		{"hand", "wbHand", nfTr(s, "抓手", "Hand"), wb.HandTool()},
-		{"rect", "wbRect", nfTr(s, "矩形", "Rect"), wb.ShapeTool(wb.ShapeRect)},
-		{"sticky", "wbSticky", nfTr(s, "便签", "Sticky"), wb.StickyTool()},
-		{"arrow", "wbArrow", nfTr(s, "连线", "Arrow"), wb.ArrowTool()},
-		{"pen", "wbPen", nfTr(s, "画笔", "Pen"), wb.PenTool()},
-	}
-
 	myui.Column().
 		Label("whiteboard-hud").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(14), style.Justify(style.SpaceBetween)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween)).
 		Children(func() {
-			// Top floating guidance, template picker, undo/redo & zoom pills
-			myui.Column().Style(style.Gap(8)).Children(func() {
-				myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-					nfWhitePill(c, func() {
-						components.PillBadge(fmt.Sprintf("%d %s", elemCount, nfTr(s, "个节点", "nodes")), p)
-						components.PillDivider(p)
-						nfWhitePillBtn(c, nfTr(s, "模板", "Templates"), "wb-template-menu", "notes", templateOpen, func() {
-							st.mu.Lock()
-							st.WBTemplateOpen = !st.WBTemplateOpen
-							st.mu.Unlock()
-							st.bump(s)
-						})
-						nfWhitePillBtn(c, nfTr(s, "撤销", "Undo"), "wb-undo", "", canUndo, func() {
-							st.undoRedoWhiteboardRPC(s, false)
-						})
-						nfWhitePillBtn(c, nfTr(s, "重做", "Redo"), "wb-redo", "", canRedo, func() {
-							st.undoRedoWhiteboardRPC(s, true)
-						})
-						components.PillDivider(p)
-						nfWhitePillBtn(c, nfTr(s, "聚焦鉴权层", "Focus CRDT"), "wb-guidance-focus", "", false, func() {
-							st.mu.Lock()
-							st.WBGuidance.FocusElement("wb-node-crdt", "已聚焦 core-gateway 鉴权层")
-							st.WBGuidance.SetHighlights("wb-node-crdt", "wb-node-note")
-							if target, ok := st.WBGuidance.ResolveCamera(st.WBCtrl); ok {
-								st.WBCamera.PanX = float32(target.PanX)
-								st.WBCamera.PanY = float32(target.PanY)
-								st.WBCamera.Zoom = float32(target.Zoom)
-								st.WBCamera.ClampZoom()
-							}
-							st.mu.Unlock()
-							st.bump(s)
-						})
-						nfWhitePillBtn(c, nfTr(s, "跟随队友", "Follow"), "wb-guidance-follow", "", followActive, func() {
-							st.mu.Lock()
-							st.WBFollowActive = !st.WBFollowActive
-							if st.WBFollowActive {
-								st.WBGuidance.Follow("agent-codex")
-								st.WBGuidance.Banner = "正在跟随沈括光标"
-								if target, ok := st.WBGuidance.ResolveCamera(st.WBCtrl); ok {
-									st.WBCamera.PanX = float32(target.PanX)
-									st.WBCamera.PanY = float32(target.PanY)
-									st.WBCamera.Zoom = float32(target.Zoom)
-									st.WBCamera.ClampZoom()
-								}
-							} else {
-								st.WBGuidance.ClearFollow()
-								st.WBGuidance.Banner = ""
-							}
-							st.mu.Unlock()
-							st.bump(s)
-						})
-					})
-
-					nfWhitePill(c, func() {
-						nfWhitePillBtn(c, "−", "wb-zoom-out", "", false, func() {
-							st.mu.Lock()
-							st.WBCamera.Zoom *= 0.85
-							st.WBCamera.ClampZoom()
-							st.mu.Unlock()
-							st.bump(s)
-						})
-						myui.Text(fmt.Sprintf("%d%%", zoomPct)).
-							Label("wb-zoom-pct").
-							Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(11.5),
-								style.TextColor(c.ink),
-								style.PaddingX(4),
-							)
-						nfWhitePillBtn(c, "+", "wb-zoom-in", "", false, func() {
-							st.mu.Lock()
-							st.WBCamera.Zoom *= 1.15
-							st.WBCamera.ClampZoom()
-							st.mu.Unlock()
-							st.bump(s)
-						})
-						components.PillDivider(p)
-						nfWhitePillBtn(c, nfTr(s, "重置", "Reset"), "wb-zoom-reset", "wbFit", false, func() {
-							st.mu.Lock()
-							st.WBCamera.Reset()
-							st.mu.Unlock()
-							st.bump(s)
-						})
-					})
+			// Top-left compact floating undo/redo pill ONLY (matching note-whiteboard-light.png 1:1)
+			myui.Column().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
+				nfWhitePill(c, func() {
+					undoColor := c.faint
+					if canUndo {
+						undoColor = c.ink
+					}
+					redoColor := c.faint
+					if canRedo {
+						redoColor = c.ink
+					}
+					myui.ButtonBase().
+						Label("wb-undo").
+						Tooltip(nfTr(s, "撤销", "Undo")).
+						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorPointer)).
+						OnClick(func() { st.undoRedoWhiteboardRPC(s, false) }).
+						Children(func() { components.Icon("undo", 13.5, undoColor) })
+					myui.ButtonBase().
+						Label("wb-redo").
+						Tooltip(nfTr(s, "重做", "Redo")).
+						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorPointer)).
+						OnClick(func() { st.undoRedoWhiteboardRPC(s, true) }).
+						Children(func() { components.Icon("retry", 13.5, redoColor) })
 				})
 
 				if templateOpen {
@@ -561,31 +678,276 @@ func renderWhiteboardHUD(
 				}
 			})
 
-			// Bottom centered floating white tool & direct shape action pill
-			myui.Row().Style(style.Justify(style.Center)).Children(func() {
-				nfWhitePill(c, func() {
-					for _, t := range tools {
-						cur := t
-						active := activeTool.Kind == cur.tool.Kind && activeTool.Shape == cur.tool.Shape
-						nfWhitePillBtn(c, cur.label, "wb-tool-"+cur.id, cur.icon, active, func() {
+			// Bottom section: Minimap floating above bottom-right zoom pill + centered icon tool dock
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
+				// Bottom-right live Minimap (matching note-whiteboard-light.png 1:1)
+				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
+					myui.Box().
+						Label("wb-minimap").
+						Style(
+							style.Width(172),
+							style.Height(112),
+							style.Padding(6),
+							style.Radius(12),
+							style.Background(c.canvasBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.border),
+							style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: style.RGBA(0x1C, 0x19, 0x17, 0.10)}),
+						).
+						Children(func() {
+							myui.Box().Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).Draw(func(painter *myui.Painter, rect myui.Rect) {
+								st.mu.Lock()
+								curCtrl := st.WBCtrl
+								if curCtrl == nil {
+									curCtrl = ctrl
+								}
+								vpW := float32(curCtrl.ViewportW)
+								vpH := float32(curCtrl.ViewportH)
+								if vpW <= 0 {
+									vpW = 1124
+								}
+								if vpH <= 0 {
+									vpH = 856
+								}
+								docCopy := curCtrl.Doc
+								lookupCopy := curCtrl.Lookup
+								camCopy := curCtrl.Camera
+								st.mu.Unlock()
+								wb.PaintMinimap(painter, rect, &docCopy, lookupCopy, camCopy, vpW, vpH, dark)
+							})
+						})
+				})
+
+				// Bottom floating tool dock (centered) + right Zoom/Grid/Minimap pill
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+					myui.Box().Style(style.Width(172), style.NoShrink(true))
+
+					// Centered compact icon-only dock + 问助手 + 实时语音 (matching note-whiteboard-light.png 1:1)
+					nfWhitePill(c, func() {
+						wbDockIconBtn(c, "wb-tool-select", nfTr(s, "选择", "Select"), "wbCursor", activeTool.Kind == wb.ToolSelect, func() {
 							st.mu.Lock()
-							st.WBCtrl.SetTool(cur.tool)
+							st.WBCtrl.SetTool(wb.SelectTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-					}
-					components.PillDivider(p)
-					nfWhitePillBtn(c, nfTr(s, "+ 节点", "+ Shape"), "wb-add-shape", "", false, func() {
-						st.addWhiteboardElementRPC(s, false)
+						wbDockIconBtn(c, "wb-move-selected", nfTr(s, "抓手 / 移动", "Hand / Move"), "wbHand", activeTool.Kind == wb.ToolHand, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.HandTool())
+							st.mu.Unlock()
+							st.moveWhiteboardSelectionRPC(s, 40, 20)
+						})
+						wbDockIconBtn(c, "wb-tool-text", nfTr(s, "文本", "Text"), "wbText", activeTool.Kind == wb.ToolText, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.TextTool())
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-template-menu", nfTr(s, "画框 / 模板", "Frame / Templates"), "wbFrame", templateOpen, func() {
+							st.mu.Lock()
+							st.WBTemplateOpen = !st.WBTemplateOpen
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-add-sticky", nfTr(s, "卡片 / 新建便签", "Card / Add Sticky"), "wbCard", activeTool.Kind == wb.ToolCard, func() {
+							st.addWhiteboardElementRPC(s, true)
+						})
+						wbDockIconBtn(c, "wb-tool-sticky", nfTr(s, "便签", "Sticky"), "wbSticky", activeTool.Kind == wb.ToolSticky, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.StickyTool())
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-add-shape", nfTr(s, "矩形 / 新增节点", "Rect / Add Shape"), "wbRect", activeTool.Kind == wb.ToolShape, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.ShapeTool(wb.ShapeRect))
+							st.mu.Unlock()
+							st.addWhiteboardElementRPC(s, false)
+						})
+						wbDockIconBtn(c, "wb-connect-nodes", nfTr(s, "连线", "Arrow"), "wbArrow", activeTool.Kind == wb.ToolArrow, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.ArrowTool())
+							st.mu.Unlock()
+							st.connectWhiteboardNodesRPC(s)
+						})
+						wbDockIconBtn(c, "wb-tool-timeline", nfTr(s, "时间线", "Timeline"), "wbTimeline", activeTool.Kind == wb.ToolTimeline, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.TimelineTool())
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-tool-table", nfTr(s, "表格", "Table"), "wbTable", activeTool.Kind == wb.ToolTable, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.TableTool())
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-tool-pen", nfTr(s, "画笔", "Pen"), "wbPen", activeTool.Kind == wb.ToolPen, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.PenTool())
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-tool-highlighter", nfTr(s, "荧光笔", "Highlighter"), "wbHighlighter", activeTool.Kind == wb.ToolHighlighter, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.HighlighterTool())
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-tool-eraser", nfTr(s, "橡皮擦", "Eraser"), "wbEraser", activeTool.Kind == wb.ToolEraser, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.EraserTool())
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-tool-sticker", nfTr(s, "贴纸", "Sticker"), "wbSticker", activeTool.Kind == wb.ToolSticker, func() {
+							st.mu.Lock()
+							st.WBCtrl.SetTool(wb.StickerTool("star"))
+							st.mu.Unlock()
+							st.bump(s)
+						})
+
+						// Olive 问助手 pill (also triggers CanvasGuidance focus on wb-node-crdt)
+						myui.ButtonBase().
+							Label("wb-guidance-focus").
+							Style(
+								style.Direction(style.Horizontal),
+								style.Height(28),
+								style.PaddingX(11),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Radius(999),
+								style.Background(c.accent),
+								style.Hover(style.Background(c.accentHover)),
+								style.Cursor(style.CursorPointer),
+								style.NoShrink(true),
+							).
+							OnClick(func() {
+								st.mu.Lock()
+								st.WBGuidance.FocusElement("wb-node-crdt", "已聚焦 core-gateway 鉴权层")
+								st.WBGuidance.SetHighlights("wb-node-crdt", "wb-node-note")
+								if target, ok := st.WBGuidance.ResolveCamera(st.WBCtrl); ok {
+									st.WBCamera.PanX = float32(target.PanX)
+									st.WBCamera.PanY = float32(target.PanY)
+									st.WBCamera.Zoom = float32(target.Zoom)
+									st.WBCamera.ClampZoom()
+								}
+								st.mu.Unlock()
+								st.bump(s)
+							}).
+							Children(func() {
+								myui.Text(nfTr(s, "问助手", "Ask")).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11.5),
+									style.FontWeight(500),
+									style.TextColor(c.onAccent),
+									style.NoWrap(true),
+								)
+							})
+
+						// Subtle ● 实时语音 pill (also toggles CanvasGuidance follow)
+						voiceBg := c.sidebarBg
+						if followActive {
+							voiceBg = c.activeRow
+						}
+						myui.ButtonBase().
+							Label("wb-guidance-follow").
+							Style(
+								style.Direction(style.Horizontal),
+								style.Height(28),
+								style.PaddingX(10),
+								style.Gap(5),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Radius(999),
+								style.Background(voiceBg),
+								style.BorderWidth(1),
+								style.BorderColor(c.border),
+								style.Hover(style.Background(c.hoverRow)),
+								style.Cursor(style.CursorPointer),
+								style.NoShrink(true),
+							).
+							OnClick(func() {
+								st.mu.Lock()
+								st.WBFollowActive = !st.WBFollowActive
+								if st.WBFollowActive {
+									if len(st.WBCtrl.Doc.Presences) == 0 {
+										status := "正在审阅鉴权容灾链路"
+										st.WBCtrl.Doc.Presences = []wb.Presence{{
+											ID: "agent-codex", Name: "沈括", Kind: wb.PresenceKindCursor,
+											Color: wb.PresenceCoral, X: 455, Y: 190, Status: &status,
+										}}
+									}
+									st.WBGuidance.Follow("agent-codex")
+									st.WBGuidance.Banner = "正在跟随沈括光标"
+									if target, ok := st.WBGuidance.ResolveCamera(st.WBCtrl); ok {
+										st.WBCamera.PanX = float32(target.PanX)
+										st.WBCamera.PanY = float32(target.PanY)
+										st.WBCamera.Zoom = float32(target.Zoom)
+										st.WBCamera.ClampZoom()
+									}
+								} else {
+									st.WBGuidance.ClearFollow()
+									st.WBGuidance.Banner = ""
+								}
+								st.mu.Unlock()
+								st.bump(s)
+							}).
+							Children(func() {
+								components.StatusDot(5, p.Leaf)
+								myui.Text(nfTr(s, "实时语音", "Live Voice")).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11.5),
+									style.FontWeight(500),
+									style.TextColor(c.ink),
+									style.NoWrap(true),
+								)
+							})
 					})
-					nfWhitePillBtn(c, nfTr(s, "+ 便签", "+ Sticky"), "wb-add-sticky", "", false, func() {
-						st.addWhiteboardElementRPC(s, true)
-					})
-					nfWhitePillBtn(c, nfTr(s, "连接", "Connect"), "wb-connect-nodes", "", false, func() {
-						st.connectWhiteboardNodesRPC(s)
-					})
-					nfWhitePillBtn(c, nfTr(s, "移动", "Move"), "wb-move-selected", "", false, func() {
-						st.moveWhiteboardSelectionRPC(s, 40, 20)
+
+					// Bottom-right Zoom + Fit + Grid + Minimap pill (matching note-whiteboard-light.png 1:1)
+					nfWhitePill(c, func() {
+						nfWhitePillBtn(c, "−", "wb-zoom-out", "", false, func() {
+							st.mu.Lock()
+							st.WBCamera.Zoom *= 0.85
+							st.WBCamera.ClampZoom()
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						myui.Text(fmt.Sprintf("%d%%", zoomPct)).
+							Label("wb-zoom-pct").
+							Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(11.5),
+								style.TextColor(c.ink),
+								style.PaddingX(4),
+								style.NoWrap(true),
+							)
+						nfWhitePillBtn(c, "+", "wb-zoom-in", "", false, func() {
+							st.mu.Lock()
+							st.WBCamera.Zoom *= 1.15
+							st.WBCamera.ClampZoom()
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-zoom-reset", nfTr(s, "重置视口", "Fit view"), "wbFit", false, func() {
+							st.mu.Lock()
+							st.WBCamera.Reset()
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-grid-toggle", nfTr(s, "切换网格", "Toggle grid"), "wbFrame", false, func() {
+							st.mu.Lock()
+							if st.WBCtrl.Doc.Meta.Grid == wb.GridArchitectural {
+								st.WBCtrl.Doc.Meta.Grid = wb.GridDots
+							} else {
+								st.WBCtrl.Doc.Meta.Grid = wb.GridArchitectural
+							}
+							st.mu.Unlock()
+							st.bump(s)
+						})
+						wbDockIconBtn(c, "wb-minimap-toggle", nfTr(s, "小地图", "Minimap"), "wbMinimap", true, func() {
+							st.bump(s)
+						})
 					})
 				})
 			})

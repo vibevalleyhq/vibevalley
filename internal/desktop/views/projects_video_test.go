@@ -44,27 +44,48 @@ func initRealTestGitRepo(t *testing.T, name string) string {
 		}
 	}
 	runGit("init", "-b", "main")
+	for _, sub := range []string{"cmd/server", "internal/api", "docs"} {
+		if err := os.MkdirAll(filepath.Join(root, sub), 0o755); err != nil {
+			t.Fatalf("mkdir %s: %v", sub, err)
+		}
+	}
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {\n\tprintln(\"v1\")\n}\n"), 0o600); err != nil {
 		t.Fatalf("write main.go: %v", err)
 	}
-	runGit("add", "main.go")
-	runGit("commit", "-m", "initial commit")
+	if err := os.WriteFile(filepath.Join(root, "internal/api/http.go"), []byte("package api\n\nfunc Serve() string { return \"ok\" }\n"), 0o600); err != nil {
+		t.Fatalf("write http.go: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "docs/README.md"), []byte("# Core Gateway\n\nService architecture notes.\n"), 0o600); err != nil {
+		t.Fatalf("write README.md: %v", err)
+	}
+	runGit("add", ".")
+	runGit("commit", "-m", "feat(core): initial gateway scaffold")
 
-	// Create real unstaged modification and real untracked file for Git Diff verification.
+	if err := os.WriteFile(filepath.Join(root, "cmd/server/app.go"), []byte("package server\n\nfunc Boot() error { return nil }\n"), 0o600); err != nil {
+		t.Fatalf("write app.go: %v", err)
+	}
+	runGit("add", "cmd/server/app.go")
+	runGit("commit", "-m", "chore(server): add boot entrypoint")
+
+	// Create real unstaged modifications and real untracked file for Git Status + Tree coloring + Diff verification.
 	if err := os.WriteFile(filepath.Join(root, "main.go"), []byte("package main\n\nfunc main() {\n\tprintln(\"v2-real-git\")\n}\n"), 0o600); err != nil {
 		t.Fatalf("modify main.go: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(root, "helper.go"), []byte("package main\n\nfunc Helper() string { return \"real\" }\n"), 0o600); err != nil {
-		t.Fatalf("write helper.go: %v", err)
+	if err := os.WriteFile(filepath.Join(root, "internal/api/http.go"), []byte("package api\n\nfunc Serve() string { return \"v2-streaming\" }\n"), 0o600); err != nil {
+		t.Fatalf("modify http.go: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "cmd/server/worker.go"), []byte("package server\n\nfunc Worker() string { return \"real\" }\n"), 0o600); err != nil {
+		t.Fatalf("write worker.go: %v", err)
 	}
 	return root
 }
 
 type recordingProjectsTransport struct {
-	mu      sync.Mutex
-	repoDir string
-	ops     map[string]int
-	events  []protocol.SessionEvent
+	mu       sync.Mutex
+	repoDir  string
+	ops      map[string]int
+	events   []protocol.SessionEvent
+	runtimes []protocol.RuntimeInfo
 }
 
 func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayload json.RawMessage) (bridge.CallReply, error) {
@@ -92,9 +113,32 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 			},
 		})
 	case protocol.EndpointRuntimeList.Op(), protocol.EndpointRuntimeRefresh.Op():
+		if len(rt.runtimes) > 0 {
+			return encode(rt.runtimes)
+		}
+		agyModels := []protocol.ModelEntry{
+			{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true},
+		}
 		return encode([]protocol.RuntimeInfo{
-			{Id: "claude"},
-			{Id: "codex"},
+			{
+				Id:           "antigravity",
+				Preset:       protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity"},
+				Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/usr/local/bin/agy"}),
+				Models:       &agyModels,
+				Settings:     protocol.RuntimeSettings{Enabled: true, DefaultModel: "gemini-2.5-pro", Env: map[string]string{}},
+			},
+			{
+				Id:           "claude",
+				Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude"},
+				Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "claude"}),
+				Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+			},
+			{
+				Id:           "codex",
+				Preset:       protocol.RuntimePreset{Id: "codex", Label: "Codex"},
+				Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "codex"}),
+				Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+			},
 		})
 	case protocol.EndpointAgentList.Op():
 		return encode([]protocol.Agent{})
@@ -164,12 +208,12 @@ func newProjectsVideoWorkbench(t *testing.T, dark bool) (*shell.Shell, *views.Wo
 				{
 					Id:        "sess-real-1",
 					Name:      "Antigravity",
-					Runtime:   "claude",
+					Runtime:   "antigravity",
 					Brief:     "Real workspace session",
 					Cwd:       &repoDir,
-					Runs:      1,
-					Phase:     protocol.PhaseView{Tag: protocol.PhaseKindWorking},
-					PhaseText: "Active",
+					Runs:      0,
+					Phase:     protocol.PhaseView{Tag: protocol.PhaseKindResting},
+					PhaseText: "就绪",
 				},
 			},
 		},
@@ -261,7 +305,24 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	sh, _, tester, tr := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
+
+	// Expand `internal` folder in the Right Hub File Tree to verify git-status amber coloring + dots.
+	if err := tester.Click("tree-node-internal"); err != nil {
+		t.Fatalf("expand internal folder in right file tree: %v", err)
+	}
+	tester.Frame()
+	saveTestPNG(t, tester, "projects-3col-files.png")
 	saveTestPNG(t, tester, "projects-light.png")
+
+	// Verify clicking a file opens the kit/shiki Code Viewer inside Right Hub, and back-to-tree works.
+	if err := tester.Click("tree-node-main-go"); err != nil {
+		t.Fatalf("open main.go in right code viewer: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("right-files-back-tree"); err != nil {
+		t.Fatalf("return to file tree from code viewer: %v", err)
+	}
+	tester.Frame()
 
 	// Verify real repo.list RPC ran on bootstrap.
 	tr.mu.Lock()
@@ -271,12 +332,12 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 		t.Fatalf("expected %s RPC to be called on projects bootstrap", protocol.EndpointRepoList.Op())
 	}
 
-	// Open real Git Diff companion pane and verify real git changes + stage + split diff + PR RPC.
-	if err := tester.Click("projects-toggle-diff"); err != nil {
-		t.Fatalf("open Git Diff companion: %v", err)
+	// Switch Right Hub to `变更 N` tab and verify real git changes + stage + split diff + PR RPC.
+	if err := tester.Click("right-tab-changes"); err != nil {
+		t.Fatalf("open right-tab-changes: %v", err)
 	}
 	tester.Frame()
-	saveTestPNG(t, tester, "projects-diff-split-light.png")
+	saveTestPNG(t, tester, "projects-3col-changes.png")
 
 	if err := tester.Click("Split Diff"); err != nil {
 		t.Fatalf("switch to Split Diff: %v", err)
@@ -291,21 +352,23 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Verify real File Tree (kit/vfs.Walk) & History (session.event.list) companion toggles.
-	if err := tester.Click("projects-toggle-files"); err != nil {
-		t.Fatalf("open File Tree companion: %v", err)
+	// Verify `分支`, `提交`, and `轨迹` Right Hub tabs.
+	if err := tester.Click("right-tab-branches"); err != nil {
+		t.Fatalf("open right-tab-branches: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("projects-toggle-history"); err != nil {
-		t.Fatalf("open History companion: %v", err)
+	if err := tester.Click("right-tab-commits"); err != nil {
+		t.Fatalf("open right-tab-commits: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("projects-close-companion"); err != nil {
-		t.Fatalf("collapse companion pane: %v", err)
+	saveTestPNG(t, tester, "projects-3col-commits.png")
+
+	if err := tester.Click("right-tab-trajectory"); err != nil {
+		t.Fatalf("open right-tab-trajectory: %v", err)
 	}
 	tester.Frame()
 
-	// Exercise real session RPC controls inside 1:1 ChatComposer: permission mode menu, model popover runtime refresh, telemetry compact, attach, new session.
+	// Exercise real session RPC controls inside 1:1 ChatComposer + left sidebar `+` new session.
 	for _, label := range []string{
 		"chat-permission-mode",
 		"chat-permission-mode-plan",
@@ -314,7 +377,7 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 		"chat-telemetry-toggle",
 		"chat-telemetry-compact",
 		"chat-attach-file",
-		"projects-new-session",
+		"sidebar-new-chat-repo-core-gateway",
 	} {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click projects session control %q: %v", label, err)
@@ -322,17 +385,23 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 		tester.Frame()
 	}
 
-	// Open real OS PTY primary terminal tab and close it cleanly so no PTY lingers.
-	if err := tester.Click("primary-tab-terminal-ptab-2"); err != nil {
-		t.Fatalf("click primary terminal tab: %v", err)
+	// Open real OS PTY in Right Hub `终端` tab, capture 3col terminal screenshot, and close cleanly so no PTY lingers.
+	if err := tester.Click("right-tab-terminal"); err != nil {
+		t.Fatalf("open right-tab-terminal: %v", err)
 	}
 	tester.Frame()
+	saveTestPNG(t, tester, "projects-3col-terminal.png")
+
 	sh.SetTheme("dark")
 	tester.Frame()
 	saveTestPNG(t, tester, "projects-dark.png")
 
-	if err := tester.Click("close-primary-tab-ptab-2"); err != nil {
-		t.Fatalf("close primary terminal tab: %v", err)
+	if err := tester.Click("close-right-term-term-1"); err != nil {
+		t.Fatalf("close right terminal tab: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("collapse-right-pane"); err != nil {
+		t.Fatalf("collapse right pane: %v", err)
 	}
 	tester.Frame()
 

@@ -33,6 +33,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 )
 
 // DesktopOptions configures a desktop workbench session.
@@ -130,6 +131,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 	// Disable CoreGraphics font-smoothing stroke dilation (10–22% heavier ink)
 	// before MyGo/CoreText initializes, preserving any explicit user preference.
 	platform.DisableDefaultFontSmoothing()
+	runtimebridge.EnsureUserToolPath()
 
 	ch := opts.Channel
 	if ch == "" {
@@ -167,6 +169,9 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 		}
 		win := app.Host.OpenMainWindow(cfg)
 		app.MainWindow.Store(win)
+		if app.VDPGate != nil && win != nil {
+			app.VDPGate.SetWindow(win)
+		}
 		if win != nil && app.Menu != nil {
 			win.SetMenu(app.Menu)
 		}
@@ -328,6 +333,31 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	sh = shell.NewShell(b, host, opts.Dark)
 	wb := views.NewWorkbench()
 	wb.Bind(sh)
+	sh.SetTerminalHooks(
+		func(terminalID string) shell.TerminalGridSnapshot {
+			cols, rows, text, ok := wb.ActiveTerminalGrid()
+			if !ok {
+				return shell.TerminalGridSnapshot{TerminalID: terminalID}
+			}
+			var lines []string
+			if text != "" {
+				lines = strings.Split(text, "\n")
+			}
+			return shell.TerminalGridSnapshot{
+				TerminalID: terminalID,
+				Cols:       cols,
+				Rows:       rows,
+				Text:       lines,
+			}
+		},
+		func(text string, enter bool) error {
+			payload := text
+			if enter {
+				payload += "\r"
+			}
+			return wb.SendActiveTerminalInput([]byte(payload))
+		},
+	)
 
 	if opts.InitialRoute != "" {
 		sh.Navigate(opts.InitialRoute)

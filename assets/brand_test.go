@@ -16,12 +16,19 @@ func TestBrandChannelIconsEmbedded(t *testing.T) {
 		if len(appPNG) == 0 {
 			t.Fatalf("BrandAppIconPNG(%q) returned empty bytes", ch)
 		}
-		cfg, err := png.DecodeConfig(bytes.NewReader(appPNG))
+		img, err := png.Decode(bytes.NewReader(appPNG))
 		if err != nil {
 			t.Fatalf("BrandAppIconPNG(%q) invalid PNG: %v", ch, err)
 		}
-		if cfg.Width != 256 || cfg.Height != 256 {
-			t.Fatalf("BrandAppIconPNG(%q) expected 256x256, got %dx%d", ch, cfg.Width, cfg.Height)
+		b := img.Bounds()
+		if b.Dx() != 256 || b.Dy() != 256 {
+			t.Fatalf("BrandAppIconPNG(%q) expected 256x256, got %dx%d", ch, b.Dx(), b.Dy())
+		}
+		if _, _, _, a := img.At(0, 0).RGBA(); a != 0 {
+			t.Fatalf("BrandAppIconPNG(%q) expected transparent squircle corner (0,0) alpha=0, got %d", ch, a)
+		}
+		if _, _, _, a := img.At(128, 128).RGBA(); a == 0 {
+			t.Fatalf("BrandAppIconPNG(%q) expected opaque center (128,128), got alpha=0", ch)
 		}
 		seenAppIcons[string(appPNG)] = true
 
