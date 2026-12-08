@@ -289,8 +289,12 @@ type TerminalPalette struct {
 	ANSI       [16]style.Color
 }
 
+// ThemePaper is VibeValley's canonical warm-paper design system theme identifier.
+const ThemePaper = "paper"
+
 // Palette holds all resolved semantic colors for a single appearance mode (light or dark).
 type Palette struct {
+	Name             string
 	Dark             bool
 	Epoch            uint64
 	Rail             style.Color
@@ -362,8 +366,9 @@ func hexRGB(hex uint32) style.Color {
 	return style.RGB(uint8((hex>>16)&0xff), uint8((hex>>8)&0xff), uint8(hex&0xff))
 }
 
-// LightPalette is VibeValley's Papertrails warm paper light palette synchronized verbatim with design/tokens.json & theme.json.
+// LightPalette is VibeValley's canonical `paper` warm-paper light palette synchronized with design/tokens.json & theme.json.
 var LightPalette = Palette{
+	Name:             ThemePaper,
 	Dark:             false,
 	Epoch:            1,
 	Rail:             hexRGB(0xefeeeb),
@@ -442,8 +447,9 @@ var LightPalette = Palette{
 	},
 }
 
-// DarkPalette is VibeValley's warm charcoal dark palette synchronized verbatim with design/tokens.json & theme.json.
+// DarkPalette is VibeValley's canonical `paper` warm-charcoal dark palette synchronized with design/tokens.json & theme.json.
 var DarkPalette = Palette{
+	Name:             ThemePaper,
 	Dark:             true,
 	Epoch:            2,
 	Rail:             hexRGB(0x11100f),
@@ -522,12 +528,23 @@ var DarkPalette = Palette{
 	},
 }
 
-// PaletteForMode returns LightPalette or DarkPalette.
-func PaletteForMode(dark bool) Palette {
+// PaperLight and PaperDark are canonical aliases for the `paper` theme light and dark palettes.
+var (
+	PaperLight = LightPalette
+	PaperDark  = DarkPalette
+)
+
+// PaperPalette returns the `paper` theme palette for light or dark mode.
+func PaperPalette(dark bool) Palette {
 	if dark {
-		return DarkPalette
+		return PaperDark
 	}
-	return LightPalette
+	return PaperLight
+}
+
+// PaletteForMode returns LightPalette or DarkPalette for the canonical `paper` theme.
+func PaletteForMode(dark bool) Palette {
+	return PaperPalette(dark)
 }
 
 // Tone resolves a SemanticTone to its concrete color in p.

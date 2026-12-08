@@ -335,3 +335,68 @@ func TestWave5ProjectsRightHubDividerDragResizesTerminalPane(t *testing.T) {
 			resetPane.W, st.RightPaneWidth.Peek())
 	}
 }
+
+func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	st := projectsStateFor(wb)
+	longPath := "/Users/developer/workspace/organization/monorepo/services/payments/internal/ledger/v2/reconciler"
+	st.mu.Lock()
+	st.Repos = []*projectRepoEntry{
+		{
+			ID:             "repo-paper",
+			Name:           "payments-reconciler-service",
+			Path:           longPath,
+			ActiveWorktree: longPath,
+			Branch:         "main",
+		},
+	}
+	st.ActiveRepoID = "repo-paper"
+	st.SidebarVisible = true
+	st.RightPaneOpen = true
+	st.ActiveRightTab = rightTabFiles
+	st.mu.Unlock()
+	sh.Navigate(string(shell.RouteProjects))
+
+	tester := myui.NewTester(sh.View, 1440, 800)
+	defer tester.Close()
+	tester.Frame()
+
+	// 1. MiddlePathText preserves full path string for native middle-truncation + hover tooltip
+	// instead of pre-chopping with compactMiddlePath(..., 20).
+	if !tester.HasText(longPath) {
+		t.Fatalf("expected MiddlePathText to render full path for native truncation, texts=%v", tester.Texts())
+	}
+
+	// 2. components.Tabs in projects-companion-tabbar switches tabs cleanly.
+	if err := tester.Click("right-tab-commits"); err != nil {
+		t.Fatalf("click right-tab-commits: %v", err)
+	}
+	tester.Frame()
+	st.mu.Lock()
+	gotTab := st.ActiveRightTab
+	st.mu.Unlock()
+	if gotTab != rightTabCommits {
+		t.Fatalf("expected ActiveRightTab=%q after clicking paper Tabs item, got %q", rightTabCommits, gotTab)
+	}
+
+	// 3. components.EllipsisText keeps 120-char channel titles bounded inside channel-sidebar.
+	longChTitle := strings.Repeat("LongEngineeringChannelName", 5) // 130 chars
+	if col := sh.Bridge.Collab(); col != nil && col.Chat != nil && len(col.Chat.Channels) > 0 {
+		col.Chat.Channels[0].Title = longChTitle
+	}
+	sh.Navigate(string(shell.RouteChannels))
+	tester.Frame()
+
+	sbRect, ok := tester.Find("channel-sidebar")
+	if !ok {
+		t.Fatalf("expected channel-sidebar")
+	}
+	itemRect, ok := tester.Find("channel-item-general")
+	if !ok {
+		t.Fatalf("expected channel-item-general")
+	}
+	if itemRect.X+itemRect.W > sbRect.X+sbRect.W+1 {
+		t.Fatalf("130-char channel row overflowed channel-sidebar: item=[%.1f..%.1f] sidebar=[%.1f..%.1f]",
+			itemRect.X, itemRect.X+itemRect.W, sbRect.X, sbRect.X+sbRect.W)
+	}
+}

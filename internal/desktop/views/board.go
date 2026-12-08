@@ -1436,12 +1436,11 @@ func (w *Workbench) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Pal
 	).Children(func() {
 		myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
 			statusMark(colStatus, 14, p)
-			myui.Text(boardColumnTitle(s, col)).Style(
+			components.EllipsisText(boardColumnTitle(s, col),
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
-				style.SingleLine(true),
 			)
 			countPill(count, p)
 		})
@@ -1640,13 +1639,12 @@ func (w *Workbench) renderBoardIssueCard(
 							style.TextColor(p.Faint),
 							style.SingleLine(true),
 						)
-						myui.Text(*iss.Repo).Style(
+						components.EllipsisText(*iss.Repo,
 							style.MinWidth(0),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Faint),
-							style.SingleLine(true),
 						)
 					}
 				})

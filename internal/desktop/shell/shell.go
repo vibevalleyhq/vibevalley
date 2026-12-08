@@ -1006,7 +1006,7 @@ func (s *Shell) View() {
 												s.RenderSplitPane(s)
 											} else {
 												myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
-													myui.Text(locales.ShellSplitPane()).Style(style.TextColor(p.Muted), style.SingleLine(true))
+													components.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
 												})
 											}
 										})
@@ -1023,16 +1023,10 @@ func (s *Shell) View() {
 								renderMainPane()
 								return
 							}
-							myui.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
+							components.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
 								Limits(myui.SplitLimits{FirstMin: 260, SecondMin: 240}).
 								Reset(defaultSplitRatio * 100).
-								Label("shell-split-pane").
-								Style(
-									style.Grow(1),
-									style.MinWidth(0), style.MinHeight(0),
-									style.Width(style.Percent(100)),
-									style.Height(style.Percent(100)),
-								)
+								Label("shell-split-pane")
 						})
 					})
 				})
@@ -1050,10 +1044,7 @@ func (s *Shell) View() {
 					}
 				}
 				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, s.Commands(), paletteLabels)
-				myui.Dynamic(func() {
-					_ = s.ChromeRev.Get()
-					s.renderShortcutsModal(p)
-				})
+				s.renderShortcutsModal(p)
 				myui.Dynamic(func() {
 					_ = s.ChromeRev.Get()
 					if s.Toasts != nil {
@@ -1313,12 +1304,13 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 					style.BorderColor(p.Rail),
 				)
 			})
-			myui.Text(title).Style(
+			components.EllipsisText(
+				title,
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(components.DefaultTypography.Size2XS.Size),
 				style.FontWeight(400),
 				style.TextColor(textColor),
-				style.SingleLine(true), style.MaxWidth(60),
+				style.MaxWidth(60),
 			)
 		})
 }
@@ -1372,12 +1364,13 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 			}
 			components.Icon(it.Icon, 24, iconColor)
 			// VV-058: Lock rail nav label to constant Medium weight to prevent layout shift on active switch.
-			myui.Text(title).Style(
+			components.EllipsisText(
+				title,
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(components.DefaultTypography.Size2XS.Size),
 				style.FontWeight(style.Weight(components.FontWeightMedium)),
 				style.TextColor(textColor),
-				style.SingleLine(true), style.MaxWidth(60),
+				style.MaxWidth(60),
 			)
 			if badge > 0 {
 				badgeText := fmt.Sprintf("%d", badge)

@@ -967,12 +967,11 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 				renderMainStage()
 				return
 			}
-			myui.Split(st.RightPaneWidth, renderMainStage, func() { renderRightHubPane(p, s, st) }).
+			components.Split(st.RightPaneWidth, renderMainStage, func() { renderRightHubPane(p, s, st) }).
 				Second().
 				Limits(myui.SplitLimits{FirstMin: 320, SecondMin: 260, SecondMax: 960}).
 				Reset(376).
-				Label("projects-right-split").
-				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
+				Label("projects-right-split")
 		})
 	}
 	myui.Row().
@@ -990,11 +989,10 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 					renderStageAndRight()
 					return
 				}
-				myui.Split(st.SidebarWidth, func() { renderProjectsSidebar(p, s, st, syncAndHydrate) }, renderStageAndRight).
+				components.Split(st.SidebarWidth, func() { renderProjectsSidebar(p, s, st, syncAndHydrate) }, renderStageAndRight).
 					Limits(myui.SplitLimits{FirstMin: 180, FirstMax: 420, SecondMin: 360}).
 					Reset(256).
-					Label("projects-sidebar-split").
-					Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100)))
+					Label("projects-sidebar-split")
 			})
 		})
 }
@@ -1263,26 +1261,24 @@ func renderSidebarRepoGroup(
 						})
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(5)).Children(func() {
-								myui.Text(repo.Name).Style(
+								components.EllipsisText(repo.Name,
 									style.MinWidth(0),
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(13),
 									style.FontWeight(600),
 									style.TextColor(p.Ink),
-									style.SingleLine(true),
 								)
 								if parentHint != "" {
-									myui.Text(projectsTruncateRunes(parentHint, 10)).Style(
+									components.EllipsisText(parentHint,
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.FontWeight(400),
 										style.TextColor(p.Faint),
-										style.SingleLine(true),
 									)
 								}
 							})
-							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-								myui.Text(compactMiddlePath(repo.Path, 20)).Style(
+							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
+								components.MiddlePathText(repo.Path,
 									style.Grow(1),
 									style.MinWidth(0),
 									style.Font(components.DefaultTypography.Mono),

@@ -1127,15 +1127,14 @@ func (w *Workbench) renderChannelListItem(
 			}
 
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-					myui.Text(display).Style(
+				myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
+					components.EllipsisText(display,
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(nameWeight),
 						style.TextColor(p.Ink),
-						style.SingleLine(true),
 					)
 					if timeLabel != "" {
 						myui.Text(timeLabel).Style(
@@ -1147,12 +1146,8 @@ func (w *Workbench) renderChannelListItem(
 						)
 					}
 				})
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.Overflow(style.Clip)).Children(func() {
-					maxCols := 26
-					if unread > 0 {
-						maxCols = 20
-					}
-					myui.Text(truncateDisplayCols(preview, maxCols)).Style(
+				myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.Overflow(style.Clip)).Children(func() {
+					components.EllipsisText(preview,
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Font(components.DefaultTypography.Sans),

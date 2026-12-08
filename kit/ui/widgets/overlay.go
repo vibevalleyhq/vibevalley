@@ -270,7 +270,8 @@ type ModalOptions struct {
 	Footer         func()
 }
 
-// ModalDialog renders an accessible modal dialog coordinated with components.LayerStack.
+// ModalDialog renders an accessible `paper` modal dialog backed by MyGo's headless myui.DialogBase
+// and coordinated with components.LayerStack.
 func ModalDialog(p components.Palette, stack *components.LayerStack, open *myui.Signal[bool], opts ModalOptions) myui.Element {
 	if opts.ID == "" {
 		opts.ID = "modal-dialog"
@@ -283,118 +284,38 @@ func ModalDialog(p components.Palette, stack *components.LayerStack, open *myui.
 		closeLabel = "Close"
 	}
 	return myui.Box().Children(func() {
-		myui.Dynamic(func() {
-			if open == nil || !open.Get() {
-				if stack != nil && opts.ID != "" {
+		if open == nil {
+			return
+		}
+		if stack != nil {
+			myui.Watch(func() bool { return open.Get() }, func(isOpen, _ bool) {
+				if isOpen {
+					if !stack.Contains(opts.ID) {
+						stack.Push(components.LayerEntry{
+							ID:             opts.ID,
+							Kind:           components.LayerModal,
+							CloseOnEscape:  opts.CloseOnEscape,
+							CloseOnOutside: opts.CloseOnOutside,
+							TrapFocus:      true,
+							OnDismiss: func() {
+								open.Set(false)
+							},
+						})
+					}
+				} else {
 					stack.Remove(opts.ID)
 				}
-				return
-			}
-			dismiss := func() {
-				open.Set(false)
-				if opts.OnClose != nil {
-					opts.OnClose()
-				}
-			}
-			z := 1100
-			if stack != nil {
-				if !stack.Contains(opts.ID) {
-					stack.Push(components.LayerEntry{
-						ID:             opts.ID,
-						Kind:           components.LayerModal,
-						CloseOnEscape:  opts.CloseOnEscape,
-						CloseOnOutside: opts.CloseOnOutside,
-						TrapFocus:      true,
-						OnDismiss:      dismiss,
-					})
-				}
-				z = stack.ZIndexFor(opts.ID)
-			}
-
-			myui.Box().Label(opts.ID + "-scrim").Style(
-				style.Position(style.Absolute),
-				style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-				style.ZIndex(z),
-				style.Background(p.Scrim),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				components.DefaultMotion.Transition(components.MotionFast, components.DefaultMotion.Out, func(tr *myui.Transition) {
-					tr.Opacity = true
-				}),
-			).OnPointer(func(ev myui.PointerEvent) {
-				if ev.Kind != myui.PointerPress || !opts.CloseOnOutside {
-					return
-				}
-				if stack != nil {
-					if !stack.HandleOutsideClick(ev.Window.X, ev.Window.Y) {
-						stack.DismissByID(opts.ID)
-					}
-					return
-				}
-				dismiss()
-			}).OnKey(func(ev myui.KeyEvent) bool {
-				if ev.Key == myui.KeyEscape {
-					if stack != nil {
-						return stack.HandleEscape()
-					}
-					if opts.CloseOnEscape {
-						dismiss()
-						return true
-					}
-				}
-				return false
-			}).Children(func() {
-				panel := components.FloatingCard(p, func() {
-					myui.Row().Style(
-						style.PaddingX(16),
-						style.PaddingY(12),
-						style.Gap(8),
-						style.MinWidth(0),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-					).Children(func() {
-						myui.Text(opts.Title).Style(
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(components.DefaultTypography.SizeLG.Size),
-							style.LineHeight(components.DefaultTypography.SizeLG.LineHeight),
-							style.FontWeight(components.FontWeightSemibold),
-							style.SingleLine(true),
-							style.TextColor(p.Ink),
-						)
-						components.IconButton("close", closeLabel, false, p).OnClick(func() {
-							if stack != nil {
-								stack.DismissByID(opts.ID)
-							} else {
-								dismiss()
-							}
-						})
-					})
-					components.Divider(p)
-					myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-						if opts.Body != nil {
-							opts.Body()
-						}
-					})
-					if opts.Footer != nil {
-						components.Divider(p)
-						myui.Row().Style(style.PaddingX(16), style.PaddingY(10), style.Gap(8), style.Justify(style.End)).Children(func() {
-							opts.Footer()
-						})
-					}
-				}).Role(myui.RoleDialog).Style(
-					style.Width(opts.Width),
-					components.DefaultMotion.Transition(components.MotionNormal, components.DefaultMotion.Out, func(tr *myui.Transition) {
-						tr.Opacity = true
-						tr.Pose = true
-					}),
-				).Modal()
-				if stack != nil {
-					stack.UpdateBounds(opts.ID, panel.Bounds())
-				}
 			})
-		})
+		}
+		components.Dialog(open, components.DialogOptions{
+			ID:         opts.ID,
+			Title:      opts.Title,
+			CloseLabel: closeLabel,
+			Width:      opts.Width,
+			OnClose:    opts.OnClose,
+			Body:       opts.Body,
+			Footer:     opts.Footer,
+		}, p)
 	})
 }
 

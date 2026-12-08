@@ -927,13 +927,12 @@ func renderProjectTerminalPane(
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.NoShrink(true)).Children(func() {
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(5), style.Overflow(style.Clip)).Children(func() {
 						components.StatusDot(6, dotCol)
-						myui.Text(compactMiddlePath(cwd, 22)).Style(
+						components.MiddlePathText(cwd,
 							style.Grow(1),
 							style.MinWidth(0),
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
-							style.SingleLine(true),
 							style.Overflow(style.Clip),
 						)
 					})
@@ -1321,22 +1320,57 @@ func renderRightHubTabBar(
 	changedCount int,
 	termCount int,
 ) {
-	type tabDef struct {
-		id    rightHubTab
-		label string
-		text  string
-		count int
+	tabIDs := []rightHubTab{
+		rightTabFiles, rightTabChanges, rightTabBranches,
+		rightTabCommits, rightTabTerminal, rightTabTrajectory,
 	}
-	tabs := []tabDef{
-		{id: rightTabFiles, label: "right-tab-files", text: locales.CommonFiles()},
-		{id: rightTabChanges, label: "right-tab-changes", text: locales.ProjectsChanges(), count: changedCount},
-		{id: rightTabBranches, label: "right-tab-branches", text: locales.ProjectsBranches()},
-		{id: rightTabCommits, label: "right-tab-commits", text: locales.ProjectsCommits()},
-		{id: rightTabTerminal, label: "right-tab-terminal", text: locales.CommonTerminal(), count: termCount},
-		{id: rightTabTrajectory, label: "right-tab-trajectory", text: locales.ProjectsTrace()},
+	items := []components.TabItem{
+		{ID: string(rightTabFiles), TestLabel: "right-tab-files", Label: locales.CommonFiles()},
+		{ID: string(rightTabChanges), TestLabel: "right-tab-changes", Label: locales.ProjectsChanges(), Count: changedCount},
+		{ID: string(rightTabBranches), TestLabel: "right-tab-branches", Label: locales.ProjectsBranches()},
+		{ID: string(rightTabCommits), TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
+		{ID: string(rightTabTerminal), TestLabel: "right-tab-terminal", Label: locales.CommonTerminal(), Count: termCount},
+		{ID: string(rightTabTrajectory), TestLabel: "right-tab-trajectory", Label: locales.ProjectsTrace()},
 	}
+	activeIdx := 0
+	for i, id := range tabIDs {
+		if id == activeTab {
+			activeIdx = i
+			break
+		}
+	}
+	tabSig := myui.NewSignal(activeIdx)
+	first := true
+	myui.Watch(tabSig.Get, func(idx, _ int) {
+		if first {
+			first = false
+			return
+		}
+		if idx < 0 || idx >= len(tabIDs) {
+			return
+		}
+		picked := tabIDs[idx]
+		switch picked {
+		case rightTabChanges, rightTabBranches, rightTabCommits, rightTabFiles:
+			st.switchRightHubTab(s, picked, false)
+			st.scheduleRepoDiskRefresh(s, repo)
+		case rightTabTerminal:
+			st.openOrFocusRightTerminal(p, s, repo)
+		case rightTabTrajectory:
+			st.switchRightHubTab(s, picked, false)
+			st.mu.Lock()
+			var sid string
+			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+				sid = sw.SessionID()
+			}
+			st.mu.Unlock()
+			if sid != "" {
+				st.loadSessionEventsRPC(s, sid)
+			}
+			st.bump(s)
+		}
+	})
 
-	// 44px Right Hub Tab Bar matching uploaded_media_1796701917455.jpg top-right 1:1
 	myui.Row().
 		Label("projects-companion-tabbar").
 		DragWindow().
@@ -1352,71 +1386,7 @@ func renderRightHubTabBar(
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			for _, td := range tabs {
-				cur := td
-				active := cur.id == activeTab
-				bg := style.Transparent
-				fg := p.Muted
-				weight := style.Weight(400)
-				if active {
-					bg = p.Selected
-					fg = p.Ink
-					weight = style.Weight(500)
-				}
-				myui.ButtonBase().
-					Label(cur.label).
-					Style(
-						style.Direction(style.Horizontal),
-						style.Height(26),
-						style.PaddingX(7),
-						style.Gap(4),
-						style.Align(style.Center),
-						style.Radius(6),
-						style.Background(bg),
-						style.Cursor(style.CursorPointer),
-						style.NoShrink(true),
-						style.Hover(style.Background(p.Hover)),
-					).
-					OnClick(func() {
-						switch cur.id {
-						case rightTabChanges, rightTabBranches, rightTabCommits, rightTabFiles:
-							st.switchRightHubTab(s, cur.id, false)
-							st.scheduleRepoDiskRefresh(s, repo)
-						case rightTabTerminal:
-							st.openOrFocusRightTerminal(p, s, repo)
-						case rightTabTrajectory:
-							st.switchRightHubTab(s, cur.id, false)
-							st.mu.Lock()
-							var sid string
-							if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-								sid = sw.SessionID()
-							}
-							st.mu.Unlock()
-							if sid != "" {
-								st.loadSessionEventsRPC(s, sid)
-							}
-							st.bump(s)
-						}
-					}).
-					Children(func() {
-						myui.Text(cur.text).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(weight),
-							style.TextColor(fg),
-							style.SingleLine(true),
-						)
-						if cur.count > 0 {
-							myui.Textf("%d", cur.count).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
-						}
-					})
-			}
+			components.Tabs(tabSig, items, components.TabVariantPill, p)
 
 			myui.Box().Style(style.Grow(1))
 
