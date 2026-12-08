@@ -5,6 +5,9 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1622,7 +1625,20 @@ func (w *Workbench) renderChannelTimelinePane(
 										)
 									}
 									myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 6, 12)).Children(func() {
+										targetCh := activeID
+										if targetCh == "" {
+											targetCh = "general"
+										}
 										inp := myui.TextInputBase(w.ChannelDraft)
+										inp.OnSubmit(func() {
+											if inp.Composing() || w.ChannelDraft == nil {
+												return
+											}
+											channelExtraMu.Lock()
+											noteCard := ex.pendingNoteCardID
+											channelExtraMu.Unlock()
+											w.SendChannelMessage(s, targetCh, w.ChannelDraft.Get(), noteCard)
+										})
 										inp.Style(
 											style.Width(style.Percent(100)),
 											style.Height(34),
@@ -1677,6 +1693,17 @@ func (w *Workbench) renderChannelTimelinePane(
 											})
 											components.IconButton("attach", s.L("添加附件", "Attach File"), pendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
 												if pendingAttach == "" {
+													if s.PickFilesAsync(s.L("选择频道附件", "Attach File"), false, func(paths []string) {
+														if len(paths) == 0 {
+															return
+														}
+														if raw, err := os.ReadFile(paths[0]); err == nil {
+															mimeType := http.DetectContentType(raw)
+															_ = w.UploadChannelAttachment(s, filepath.Base(paths[0]), mimeType, raw)
+														}
+													}) {
+														return
+													}
 													_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
 												} else {
 													channelExtraMu.Lock()

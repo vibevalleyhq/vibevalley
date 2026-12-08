@@ -1310,6 +1310,27 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 					// Borderless multi-line input directly on bg-page (min-h=48, px=12, pt=10, pb=4, 14px)
 					inp := myui.TextInputBase(st.ChatDraft)
 					inp.Placeholder(placeholder)
+					inp.OnSubmit(func() {
+						if inp.Composing() {
+							return
+						}
+						st.submitChatComposer(s, opts.Repo, opts.SessionID)
+					})
+					inp.OnKey(func(ev myui.KeyEvent) bool {
+						if ev.Key == myui.KeyEscape {
+							st.mu.Lock()
+							closed := st.ModelMenuOpen || st.ModeMenuOpen || st.TelemetryOpen
+							st.ModelMenuOpen = false
+							st.ModeMenuOpen = false
+							st.TelemetryOpen = false
+							st.mu.Unlock()
+							if closed {
+								st.bump(s)
+								return true
+							}
+						}
+						return false
+					})
 					inp.Label("chat-composer-input").Style(
 						style.Width(style.Percent(100)),
 						style.MinHeight(48),

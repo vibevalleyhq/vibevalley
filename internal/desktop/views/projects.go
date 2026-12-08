@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -1151,8 +1152,56 @@ func (st *projectsViewState) refreshRuntimesRPC(s *shell.Shell) {
 	st.bump(s)
 }
 
+func (st *projectsViewState) attachPickedFilesRPC(s *shell.Shell, paths []string) {
+	if s == nil || s.Bridge == nil || len(paths) == 0 {
+		return
+	}
+	for _, fp := range paths {
+		raw, err := os.ReadFile(fp)
+		if err != nil {
+			st.mu.Lock()
+			st.SessionStatusNotice = err.Error()
+			st.mu.Unlock()
+			st.bump(s)
+			continue
+		}
+		name := filepath.Base(fp)
+		mimeType := http.DetectContentType(raw)
+		if mimeType == "" {
+			mimeType = "application/octet-stream"
+		}
+		ctx, cancel := rpcTimeoutCtx()
+		reply, callErr := s.Bridge.Call(ctx, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+			Name: name,
+			Type: mimeType,
+			Data: base64.StdEncoding.EncodeToString(raw),
+		})
+		cancel()
+		st.mu.Lock()
+		if callErr != nil {
+			st.SessionStatusNotice = callErr.Error()
+		} else {
+			var att struct {
+				ID string `json:"id"`
+			}
+			if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
+				st.PendingAttachments = append(st.PendingAttachments, att.ID)
+				st.PendingAttachNames = append(st.PendingAttachNames, name)
+			}
+			st.SessionStatusNotice = fmt.Sprintf("%s: %s", s.L("已附加文件", "Attached"), name)
+		}
+		st.mu.Unlock()
+		st.bump(s)
+	}
+}
+
 func (st *projectsViewState) attachCurrentFileRPC(s *shell.Shell, repo *projectRepoEntry) {
 	if s == nil || s.Bridge == nil {
+		return
+	}
+	if s.PickFilesAsync(s.L("选择要附加的文件", "Attach Files"), true, func(paths []string) {
+		st.attachPickedFilesRPC(s, paths)
+	}) {
 		return
 	}
 	st.mu.Lock()

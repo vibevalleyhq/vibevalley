@@ -150,6 +150,15 @@ func NewDefaultShell(b *bridge.Bridge, host *platform.Host) *Shell {
 	return NewShell(b, host, false)
 }
 
+// PickFilesAsync opens a native OS file picker when running in a live desktop window.
+// Returns false in headless/unit-test mode.
+func (s *Shell) PickFilesAsync(title string, multiple bool, onPicked func(paths []string)) bool {
+	if s == nil || s.Host == nil {
+		return false
+	}
+	return s.Host.PickFilesAsync(title, multiple, onPicked)
+}
+
 // LocaleCode returns the active locale code ("zh" or "en"), defaulting to "zh".
 func (s *Shell) LocaleCode() string {
 	if s == nil {
@@ -393,6 +402,20 @@ func (s *Shell) View() {
 			).
 			OnShortcut(myui.Cmd, myui.KeyK, func() { s.ToggleCommandPalette() }).
 			OnShortcut(myui.Cmd, myui.KeyB, func() { s.SidebarOpen = !s.SidebarOpen; s.Bump() }).
+			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.SplitPaneOpen = !s.SplitPaneOpen; s.Bump() }).
+			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
+			OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(RouteDashboard)) }).
+			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteBoard)) }).
+			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteProjects)) }).
+			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteChannels)) }).
+			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteInbox)) }).
+			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
+			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteVideo)) }).
+			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
+			OnShortcut(myui.Cmd, myui.KeyJ, func() {
+				s.Navigate(string(RouteChannels))
+				s.Bump()
+			}).
 			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.Bump() }).
 			Children(func() {
 				if s.OpeningVisible && connStatus == bridge.ConnBooting {
