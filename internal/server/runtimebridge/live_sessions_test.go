@@ -3,7 +3,10 @@ package runtimebridge_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -156,4 +159,223 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 	_ = waitResting("SECOND_TURN_OK")
 
 	_ = invokeRPC[any](t, ctx, inproc, protocol.EndpointSessionCloseWorkspace.Op(), idReq{ID: ws.Id})
+}
+
+type gatedSession struct {
+	oarcore.Session
+	events      chan oarcore.Event
+	promptGate  chan struct{}
+	promptEnter chan struct{}
+	failPrompt  atomic.Bool
+	abortCount  atomic.Int32
+	closed      atomic.Bool
+	closeOnce   sync.Once
+}
+
+func newGatedSession() *gatedSession {
+	return &gatedSession{
+		events:      make(chan oarcore.Event, 32),
+		promptEnter: make(chan struct{}, 8),
+	}
+}
+
+func (s *gatedSession) ID() string                     { return "gated-sess" }
+func (s *gatedSession) RuntimeID() string              { return "gated-rt" }
+func (s *gatedSession) Status() oarcore.SessionStatus  { return oarcore.StatusIdle }
+func (s *gatedSession) Events() <-chan oarcore.Event   { return s.events }
+func (s *gatedSession) Dispose(_ context.Context)      { s.closeOnce.Do(func() { s.closed.Store(true); close(s.events) }) }
+func (s *gatedSession) Abort(_ context.Context) error  { s.abortCount.Add(1); return nil }
+func (s *gatedSession) Prompt(_ context.Context, _ []oarcore.ContentBlock) error {
+	if s.failPrompt.Load() {
+		return errors.New("prompt boom")
+	}
+	s.promptEnter <- struct{}{}
+	return nil
+}
+
+type gatedRuntime struct {
+	oarcore.Runtime
+	sess *gatedSession
+}
+
+func (r *gatedRuntime) ID() string          { return "gated-rt" }
+func (r *gatedRuntime) DisplayName() string { return "Gated" }
+func (r *gatedRuntime) Open(_ context.Context, _ oarcore.SessionOptions) (oarcore.Session, error) {
+	return r.sess, nil
+}
+
+func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	cfg := server.Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  false,
+		TickCrons: false,
+	}
+	app, err := server.CreateAppWithOverrides(ctx, cfg, server.TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	gs := newGatedSession()
+	bridge := app.RuntimeBridge()
+	bridge.Registry.Register(&gatedRuntime{sess: gs})
+
+	openReq := domains.LiveSessionOpen{
+		SessionID: "sess-concurrent",
+		RuntimeID: "gated-rt",
+		Cwd:       home,
+	}
+
+	// 1. Start turn 1 and wait until Prompt has been invoked.
+	var turn1Text strings.Builder
+	var turn1Mu sync.Mutex
+	var turn1Finishes atomic.Int32
+	turn1ErrCh := make(chan error, 1)
+	go func() {
+		turn1ErrCh <- bridge.SendTurn(ctx, domains.LiveTurnRequest{
+			Open:   openReq,
+			RunID:  "run-1",
+			Prompt: "first",
+		}, domains.LiveTurnSink{
+			OnTextDelta: func(d string) {
+				turn1Mu.Lock()
+				turn1Text.WriteString(d)
+				turn1Mu.Unlock()
+			},
+			OnTurnFinished: func(_ protocol.Outcome, _ string) {
+				turn1Finishes.Add(1)
+			},
+		})
+	}()
+
+	select {
+	case <-gs.promptEnter:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for turn 1 Prompt")
+	}
+
+	// Emit a delta for turn 1.
+	gs.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTextDelta, Text: "HELLO_"}}
+
+	// 2. Concurrent turn 2 must be rejected immediately without disturbing turn 1.
+	var turn2Text strings.Builder
+	var turn2ErrMsg string
+	var turn2Finishes atomic.Int32
+	err2 := bridge.SendTurn(ctx, domains.LiveTurnRequest{
+		Open:   openReq,
+		RunID:  "run-2",
+		Prompt: "second",
+	}, domains.LiveTurnSink{
+		OnTextDelta: func(d string) { turn2Text.WriteString(d) },
+		OnError:     func(msg string) { turn2ErrMsg = msg },
+		OnTurnFinished: func(_ protocol.Outcome, _ string) {
+			turn2Finishes.Add(1)
+		},
+	})
+	if err2 == nil || !strings.Contains(err2.Error(), "already has active turn") {
+		t.Fatalf("expected concurrent SendTurn rejection, got %v", err2)
+	}
+	if turn2ErrMsg == "" || turn2Finishes.Load() != 1 {
+		t.Fatalf("expected turn 2 error+finish callbacks once, got err=%q finishes=%d", turn2ErrMsg, turn2Finishes.Load())
+	}
+
+	// Complete turn 1 and verify no delta cross-talk.
+	gs.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTextDelta, Text: "TURN1"}}
+	gs.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTurnFinished, Reason: oarcore.StopCompleted}}
+
+	select {
+	case err1 := <-turn1ErrCh:
+		if err1 != nil {
+			t.Fatalf("turn 1 failed: %v", err1)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for turn 1 completion")
+	}
+	turn1Mu.Lock()
+	got1 := turn1Text.String()
+	turn1Mu.Unlock()
+	if got1 != "HELLO_TURN1" {
+		t.Fatalf("turn 1 text = %q, want HELLO_TURN1", got1)
+	}
+	if turn2Text.String() != "" {
+		t.Fatalf("turn 2 received leaked delta %q", turn2Text.String())
+	}
+	if turn1Finishes.Load() != 1 {
+		t.Fatalf("turn 1 finish count = %d, want 1", turn1Finishes.Load())
+	}
+
+	// 3. Cancel turn 3 mid-flight; ms.active must be cleared so turn 4 can run.
+	cancelCtx, cancel := context.WithCancel(ctx)
+	var turn3Finishes atomic.Int32
+	turn3ErrCh := make(chan error, 1)
+	go func() {
+		turn3ErrCh <- bridge.SendTurn(cancelCtx, domains.LiveTurnRequest{
+			Open:   openReq,
+			RunID:  "run-3",
+			Prompt: "third",
+		}, domains.LiveTurnSink{
+			OnTurnFinished: func(_ protocol.Outcome, _ string) {
+				turn3Finishes.Add(1)
+			},
+		})
+	}()
+	select {
+	case <-gs.promptEnter:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for turn 3 Prompt")
+	}
+	cancel()
+	select {
+	case err3 := <-turn3ErrCh:
+		if !errors.Is(err3, context.Canceled) {
+			t.Fatalf("turn 3 err = %v, want context.Canceled", err3)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for cancelled turn 3")
+	}
+	if turn3Finishes.Load() != 1 {
+		t.Fatalf("turn 3 finish count = %d, want 1", turn3Finishes.Load())
+	}
+
+	// 4. Prompt error must also clear ms.active.
+	gs.failPrompt.Store(true)
+	err4 := bridge.SendTurn(ctx, domains.LiveTurnRequest{
+		Open:   openReq,
+		RunID:  "run-4",
+		Prompt: "fourth",
+	}, domains.LiveTurnSink{})
+	if err4 == nil || !strings.Contains(err4.Error(), "prompt boom") {
+		t.Fatalf("turn 4 err = %v, want prompt boom", err4)
+	}
+	gs.failPrompt.Store(false)
+
+	// 5. Subsequent turn 5 succeeds cleanly on the same session.
+	turn5ErrCh := make(chan error, 1)
+	go func() {
+		turn5ErrCh <- bridge.SendTurn(ctx, domains.LiveTurnRequest{
+			Open:   openReq,
+			RunID:  "run-5",
+			Prompt: "fifth",
+		}, domains.LiveTurnSink{})
+	}()
+	select {
+	case <-gs.promptEnter:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for turn 5 Prompt")
+	}
+	gs.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTurnFinished, Reason: oarcore.StopCompleted}}
+	select {
+	case err5 := <-turn5ErrCh:
+		if err5 != nil {
+			t.Fatalf("turn 5 failed: %v", err5)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for turn 5 completion")
+	}
+
+	_ = bridge.CloseSession(ctx, openReq.SessionID)
 }

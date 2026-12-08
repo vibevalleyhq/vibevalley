@@ -751,6 +751,14 @@ func (st *projectsViewState) removePendingAttachment(s *shell.Shell, idx int) {
 	if idx >= 0 && idx < len(st.PendingAttachNames) {
 		st.PendingAttachNames = append(st.PendingAttachNames[:idx], st.PendingAttachNames[idx+1:]...)
 	}
+	activeKey := st.ActiveSessionUIKey
+	if activeKey == "" {
+		activeKey = st.activeSessionKeyLocked()
+	}
+	if ui := st.SessionUI[activeKey]; ui != nil {
+		ui.PendingAttachments = append([]string(nil), st.PendingAttachments...)
+		ui.PendingAttachNames = append([]string(nil), st.PendingAttachNames...)
+	}
 	st.mu.Unlock()
 	st.bump(s)
 }
@@ -768,6 +776,18 @@ func (st *projectsViewState) executeSlashItem(s *shell.Shell, repo *projectRepoE
 		st.EditingSeq = 0
 		st.EditingPreview = ""
 		st.QueuedPrompts = nil
+		activeKey := st.ActiveSessionUIKey
+		if activeKey == "" {
+			activeKey = st.activeSessionKeyLocked()
+		}
+		if ui := st.SessionUI[activeKey]; ui != nil {
+			ui.Draft = ""
+			ui.PendingAttachments = nil
+			ui.PendingAttachNames = nil
+			ui.EditingSeq = 0
+			ui.EditingPreview = ""
+			ui.QueuedPrompts = nil
+		}
 		st.SessionStatusNotice = locales.ChatClearedDraft()
 		st.mu.Unlock()
 		if repo != nil {
@@ -792,6 +812,13 @@ func (st *projectsViewState) executeSlashItem(s *shell.Shell, repo *projectRepoE
 			st.ActivePermissionMode = protocol.SessionPermissionModePlan
 		}
 		mode := st.ActivePermissionMode
+		activeKey := st.ActiveSessionUIKey
+		if activeKey == "" {
+			activeKey = st.activeSessionKeyLocked()
+		}
+		if ui := st.SessionUI[activeKey]; ui != nil {
+			ui.ActivePermissionMode = mode
+		}
 		st.mu.Unlock()
 		if s != nil && s.Bridge != nil && sessionID != "" {
 			ctx, cancel := rpcTimeoutCtx()
@@ -826,10 +853,33 @@ func (st *projectsViewState) submitChatComposer(s *shell.Shell, repo *projectRep
 	st.mu.Lock()
 	st.HistoryIdx = 0
 	st.HistorySavedDraft = ""
+	targetKey := st.sessionKeyForRepoSessionLocked(repo, sessionID)
+	activeKey := st.ActiveSessionUIKey
+	if activeKey == "" {
+		activeKey = st.activeSessionKeyLocked()
+	}
 	working := st.SessionWorking[sessionID]
 	hasAttach := len(st.PendingAttachments) > 0
+	if targetKey != "" && activeKey != "" && targetKey != activeKey {
+		if ui := st.SessionUI[targetKey]; ui != nil {
+			hasAttach = len(ui.PendingAttachments) > 0
+		} else {
+			hasAttach = false
+		}
+	}
 	if working && draft != "" && !hasAttach {
-		st.QueuedPrompts = append(st.QueuedPrompts, draft)
+		st.ensureSessionUIMapLocked()
+		if targetKey == "" || targetKey == activeKey {
+			st.QueuedPrompts = append(st.QueuedPrompts, draft)
+		}
+		if targetKey != "" {
+			ui := st.SessionUI[targetKey]
+			if ui == nil {
+				ui = st.defaultSessionUILocked("")
+				st.SessionUI[targetKey] = ui
+			}
+			ui.QueuedPrompts = append(ui.QueuedPrompts, draft)
+		}
 		st.mu.Unlock()
 		st.ChatDraft.Set("")
 		st.bump(s)
@@ -837,7 +887,7 @@ func (st *projectsViewState) submitChatComposer(s *shell.Shell, repo *projectRep
 	}
 	st.mu.Unlock()
 	st.jumpChatFeedToLatest()
-	st.sendSessionPromptRPC(s, repo, draft)
+	st.sendSessionPromptToSessionRPC(s, repo, sessionID, draft, nil, true)
 }
 
 func (st *projectsViewState) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
@@ -854,6 +904,29 @@ func (st *projectsViewState) selectChatAgent(s *shell.Shell, agentID, runtimeID 
 				break
 			}
 		}
+		if repo := st.activeRepoLocked(); repo != nil {
+			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+				sw.Chat.Kind.Runtime = runtimeID
+			}
+		}
+	}
+	activeKey := st.ActiveSessionUIKey
+	if activeKey == "" {
+		activeKey = st.activeSessionKeyLocked()
+	}
+	if activeKey != "" {
+		st.ensureSessionUIMapLocked()
+		ui := st.SessionUI[activeKey]
+		if ui == nil {
+			ui = st.defaultSessionUILocked(runtimeID)
+			st.SessionUI[activeKey] = ui
+		}
+		ui.ActiveAgentID = st.ActiveAgentID
+		if runtimeID != "" {
+			ui.ActiveRuntime = st.ActiveRuntime
+			ui.UserPickedRuntime = true
+			ui.ActiveModel = st.ActiveModel
+		}
 	}
 	st.mu.Unlock()
 	st.bump(s)
@@ -863,6 +936,19 @@ func (st *projectsViewState) selectChatModelRPC(s *shell.Shell, sessionID, model
 	st.mu.Lock()
 	st.ActiveModel = modelID
 	st.ModelMenuOpen = false
+	targetKey := "sess:" + sessionID
+	if sessionID == "" {
+		targetKey = st.ActiveSessionUIKey
+		if targetKey == "" {
+			targetKey = st.activeSessionKeyLocked()
+		}
+	}
+	if targetKey != "" {
+		st.ensureSessionUIMapLocked()
+		if ui := st.SessionUI[targetKey]; ui != nil {
+			ui.ActiveModel = modelID
+		}
+	}
 	st.mu.Unlock()
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
@@ -880,6 +966,19 @@ func (st *projectsViewState) selectChatEffortRPC(s *shell.Shell, sessionID, effo
 	st.mu.Lock()
 	st.ActiveEffort = effort
 	st.ModelMenuOpen = false
+	targetKey := "sess:" + sessionID
+	if sessionID == "" {
+		targetKey = st.ActiveSessionUIKey
+		if targetKey == "" {
+			targetKey = st.activeSessionKeyLocked()
+		}
+	}
+	if targetKey != "" {
+		st.ensureSessionUIMapLocked()
+		if ui := st.SessionUI[targetKey]; ui != nil {
+			ui.ActiveEffort = effort
+		}
+	}
 	st.mu.Unlock()
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
@@ -897,6 +996,19 @@ func (st *projectsViewState) selectPermissionModeRPC(s *shell.Shell, sessionID s
 	st.mu.Lock()
 	st.ActivePermissionMode = mode
 	st.ModeMenuOpen = false
+	targetKey := "sess:" + sessionID
+	if sessionID == "" {
+		targetKey = st.ActiveSessionUIKey
+		if targetKey == "" {
+			targetKey = st.activeSessionKeyLocked()
+		}
+	}
+	if targetKey != "" {
+		st.ensureSessionUIMapLocked()
+		if ui := st.SessionUI[targetKey]; ui != nil {
+			ui.ActivePermissionMode = mode
+		}
+	}
 	st.mu.Unlock()
 
 	if s != nil && s.Bridge != nil && sessionID != "" {

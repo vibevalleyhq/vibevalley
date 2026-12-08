@@ -3,22 +3,12 @@ set -eu
 
 toplevel=$(git rev-parse --show-toplevel)
 cd "$toplevel"
-if [ "$(git rev-parse --git-dir)" != "$(git rev-parse --git-common-dir)" ] && command -v sccache >/dev/null 2>&1; then
-    export RUSTC_WRAPPER="${RUSTC_WRAPPER:-sccache}"
-    export CARGO_INCREMENTAL=0
-    export SCCACHE_CACHE_SIZE="${SCCACHE_CACHE_SIZE:-40G}"
-    export SCCACHE_BASEDIRS="${SCCACHE_BASEDIRS:-$(dirname "$toplevel")}"
-fi
-main=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || printf '%s\n' main)
-main=${main#origin/}
-base=$(git merge-base "$main" HEAD)
-# Tests must not inherit the running farm's configuration or smith nesting depth.
+
+# Tests must not inherit the running workbench's configuration or agent nesting depth.
 for key in $(env | cut -d= -f1); do
     case "$key" in
         VIBEVALLEY_*|OAR_SUBAGENT_DEPTH|DEEPSEEK_API_KEY|AGORA_APP_ID|AGORA_APP_CERTIFICATE) unset "$key" ;;
     esac
 done
 
-# A fresh worktree may not have installed yet. The flow picks the steps this branch's change reaches.
-vp install --frozen-lockfile
-exec just check --base "$base"
+just check && just island-test

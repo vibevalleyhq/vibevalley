@@ -216,6 +216,9 @@ type gatewayHandler struct {
 }
 
 func (h *gatewayHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if peerIP := remoteIPFromRequest(r); peerIP != "" {
+		r = r.WithContext(WithRemoteIP(r.Context(), peerIP))
+	}
 	path := r.URL.Path
 	if path == "/mcp" {
 		if r.Method == http.MethodPost {
@@ -372,7 +375,29 @@ func parseBearerHeader(r *http.Request) (string, bool) {
 	return token, true
 }
 
+func isLoopbackHost(rawHost string) bool {
+	h := strings.TrimSpace(rawHost)
+	if h == "" {
+		return false
+	}
+	host := h
+	if parsedHost, _, err := net.SplitHostPort(h); err == nil {
+		host = parsedHost
+	} else if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
+		host = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
+	}
+	host = strings.TrimSuffix(host, ".")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
 func isLoopbackOriginAllowed(r *http.Request) bool {
+	if !isLoopbackHost(r.Host) {
+		return false
+	}
 	if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" {
 		if !strings.EqualFold(sfs, "same-origin") && !strings.EqualFold(sfs, "same-site") && !strings.EqualFold(sfs, "none") {
 			return false
@@ -386,12 +411,7 @@ func isLoopbackOriginAllowed(r *http.Request) bool {
 	if err != nil {
 		return false
 	}
-	host := u.Hostname()
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
+	return isLoopbackHost(u.Hostname())
 }
 
 func (h *gatewayHandler) matchesLocalToken(token string) bool {
@@ -1028,20 +1048,16 @@ func (h *gatewayHandler) handleMCP(w http.ResponseWriter, r *http.Request) {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeForbidden, "forbidden"))
 		return
 	}
-	rawToken, _ := parseBearerHeader(r)
+	rawToken, hasBearer := parseBearerHeader(r)
 	if strings.HasPrefix(rawToken, DeviceTokenPrefix) {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeForbidden, "forbidden"))
 		return
 	}
-	var bearerToken string
-	if h.matchesLocalToken(rawToken) {
-		bearerToken = ""
-	} else if strings.HasPrefix(rawToken, LocalTokenPrefix) {
+	if !hasBearer || !h.matchesLocalToken(rawToken) {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized"))
 		return
-	} else {
-		bearerToken = rawToken
 	}
+	bearerToken := ""
 
 	if h.ports.MCP == nil {
 		h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no MCP here"))

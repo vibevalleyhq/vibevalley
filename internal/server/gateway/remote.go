@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"slices"
@@ -199,6 +200,53 @@ type pairCodeEntry struct {
 	boundScope  *RemoteScope
 }
 
+const maxTrackedPairRateLimitIPs = 1024
+
+type remoteIPContextKey struct{}
+
+// WithRemoteIP attaches the normalized peer IP address to ctx for per-IP pairing rate limiting.
+func WithRemoteIP(ctx context.Context, ip string) context.Context {
+	norm := normalizeRemoteIP(ip)
+	if norm == "" {
+		return ctx
+	}
+	return context.WithValue(ctx, remoteIPContextKey{}, norm)
+}
+
+func remoteIPFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if ip, ok := ctx.Value(remoteIPContextKey{}).(string); ok {
+		return ip
+	}
+	return ""
+}
+
+func remoteIPFromRequest(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	return normalizeRemoteIP(r.RemoteAddr)
+}
+
+func normalizeRemoteIP(raw string) string {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(s); err == nil {
+		s = host
+	}
+	if ip := net.ParseIP(s); ip != nil {
+		if v4 := ip.To4(); v4 != nil {
+			return v4.String()
+		}
+		return ip.String()
+	}
+	return s
+}
+
 // RemoteManager manages the optional remote HTTP listener (default OFF), one-time pairing codes,
 // paired device bearer authentication, token rotation/revocation, and short-lived signed media URLs.
 type RemoteManager struct {
@@ -206,6 +254,7 @@ type RemoteManager struct {
 	store   RemoteStore
 	version string
 
+	lifecycleMu    sync.Mutex
 	mu             sync.Mutex
 	server         Server
 	ports          GatewayPorts
@@ -213,7 +262,7 @@ type RemoteManager struct {
 	listener       *Listener
 	signingKey     []byte
 	pairCodes      []pairCodeEntry
-	failedAttempts []int64
+	failedAttempts map[string][]int64
 	lastUsedAt     map[string]int64
 }
 
@@ -236,14 +285,15 @@ func NewRemoteManager(clock core.Clock, store RemoteStore, server Server, ports 
 		_, _ = rand.Read(signingKey)
 	}
 	return &RemoteManager{
-		clock:      clock,
-		store:      store,
-		version:    version,
-		server:     server,
-		ports:      ports,
-		enabled:    false,
-		signingKey: signingKey,
-		lastUsedAt: make(map[string]int64),
+		clock:          clock,
+		store:          store,
+		version:        version,
+		server:         server,
+		ports:          ports,
+		enabled:        false,
+		signingKey:     signingKey,
+		failedAttempts: make(map[string][]int64),
+		lastUsedAt:     make(map[string]int64),
 	}
 }
 
@@ -319,6 +369,9 @@ func (m *RemoteManager) Enable(ctx context.Context, caller CallerContext, req pr
 	if err := AuthorizeAPI(caller, GatewayAction{Kind: ActionManageRemote}); err != nil {
 		return m.Status(ctx), err
 	}
+
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
 
 	stored, _ := m.store.GetConfig(ctx)
 	allowLAN := (req.AllowLan != nil && *req.AllowLan) || isEnvFlag("VIBEVALLEY_REMOTE_ALLOW_LAN")
@@ -435,6 +488,9 @@ func (m *RemoteManager) Disable(ctx context.Context, caller CallerContext) (prot
 		return m.Status(ctx), err
 	}
 
+	m.lifecycleMu.Lock()
+	defer m.lifecycleMu.Unlock()
+
 	m.mu.Lock()
 	old := m.listener
 	m.listener = nil
@@ -529,25 +585,18 @@ func (m *RemoteManager) ExchangePairCode(ctx context.Context, caller CallerConte
 	}
 
 	now := m.clock.NowMS()
+	peerIP := remoteIPFromContext(ctx)
 
 	m.mu.Lock()
 	if !m.enabled {
 		m.mu.Unlock()
 		return protocol.RemotePairExchangeResult{}, protocol.NewApiError(protocol.BizCodeRefused, "remote access is disabled")
 	}
-	boundScope, redeemErr := m.redeemPairCodeLocked(now, req.Code)
+	boundScope, redeemErr := m.redeemPairCodeLocked(now, peerIP, caller, requestedScope, req.Code)
 	m.mu.Unlock()
 
 	if redeemErr != nil {
 		return protocol.RemotePairExchangeResult{}, redeemErr
-	}
-
-	if err := AuthorizeAPI(caller, GatewayAction{
-		Kind:      ActionPairDevice,
-		Bound:     boundScope,
-		Requested: requestedScope,
-	}); err != nil {
-		return protocol.RemotePairExchangeResult{}, err
 	}
 
 	effectiveScope := RemoteScopeForPlatform(req.Platform)
@@ -829,36 +878,89 @@ func (m *RemoteManager) uniquePairCodeLocked() string {
 	}
 }
 
-func (m *RemoteManager) redeemPairCodeLocked(now int64, rawCode string) (*RemoteScope, *protocol.ApiError) {
-	// Prune old failed attempt timestamps outside sliding 60s window.
-	cutoff := now - rateLimitWindowMS
-	kept := m.failedAttempts[:0]
-	for _, ts := range m.failedAttempts {
-		if ts > cutoff {
-			kept = append(kept, ts)
+func (m *RemoteManager) recordFailedPairAttemptLocked(peerKey string, now int64) {
+	if m.failedAttempts == nil {
+		m.failedAttempts = make(map[string][]int64)
+	}
+	if _, exists := m.failedAttempts[peerKey]; !exists && len(m.failedAttempts) >= maxTrackedPairRateLimitIPs {
+		cutoff := now - rateLimitWindowMS
+		for k, list := range m.failedAttempts {
+			kept := list[:0]
+			for _, ts := range list {
+				if ts > cutoff {
+					kept = append(kept, ts)
+				}
+			}
+			if len(kept) == 0 {
+				delete(m.failedAttempts, k)
+			} else {
+				m.failedAttempts[k] = kept
+			}
+		}
+		if len(m.failedAttempts) >= maxTrackedPairRateLimitIPs {
+			for k := range m.failedAttempts {
+				delete(m.failedAttempts, k)
+				break
+			}
 		}
 	}
-	m.failedAttempts = kept
+	m.failedAttempts[peerKey] = append(m.failedAttempts[peerKey], now)
+}
 
-	if len(m.failedAttempts) >= maxFailedPairAttempts {
+func (m *RemoteManager) redeemPairCodeLocked(now int64, peerIP string, caller CallerContext, requestedScope *RemoteScope, rawCode string) (*RemoteScope, *protocol.ApiError) {
+	peerKey := peerIP
+	if peerKey == "" {
+		peerKey = "local"
+	}
+
+	// Prune old failed attempt timestamps outside sliding 60s window for this peer IP.
+	cutoff := now - rateLimitWindowMS
+	if existing := m.failedAttempts[peerKey]; len(existing) > 0 {
+		kept := existing[:0]
+		for _, ts := range existing {
+			if ts > cutoff {
+				kept = append(kept, ts)
+			}
+		}
+		if len(kept) == 0 {
+			delete(m.failedAttempts, peerKey)
+		} else {
+			m.failedAttempts[peerKey] = kept
+		}
+	}
+
+	if len(m.failedAttempts[peerKey]) >= maxFailedPairAttempts {
 		return nil, protocol.NewApiError(protocol.BizCodeRefused, "too many failed pairing attempts; try again later")
 	}
 
 	m.prunePairCodesLocked(now)
-	normalized := strings.ToUpper(strings.TrimSpace(rawCode))
+	normalized := []byte(strings.ToUpper(strings.TrimSpace(rawCode)))
+	matchIdx := -1
 	for i, entry := range m.pairCodes {
-		if entry.code == normalized {
-			if entry.expiresAtMS <= now {
-				m.failedAttempts = append(m.failedAttempts, now)
-				return nil, protocol.NewApiError(protocol.BizCodeAuthRefused, "pairing code has expired")
-			}
-			// Single-use: remove upon redemption.
-			m.pairCodes = slices.Delete(m.pairCodes, i, i+1)
-			return entry.boundScope, nil
+		if core.ConstantTimeEqual([]byte(entry.code), normalized) {
+			matchIdx = i
 		}
 	}
+	if matchIdx >= 0 {
+		entry := m.pairCodes[matchIdx]
+		if entry.expiresAtMS <= now {
+			m.recordFailedPairAttemptLocked(peerKey, now)
+			return nil, protocol.NewApiError(protocol.BizCodeAuthRefused, "pairing code has expired")
+		}
+		// Authorize caller/scope BEFORE burning the single-use pairing code.
+		if err := AuthorizeAPI(caller, GatewayAction{
+			Kind:      ActionPairDevice,
+			Bound:     entry.boundScope,
+			Requested: requestedScope,
+		}); err != nil {
+			return nil, err
+		}
+		// Single-use: remove upon authorized redemption.
+		m.pairCodes = slices.Delete(m.pairCodes, matchIdx, matchIdx+1)
+		return entry.boundScope, nil
+	}
 
-	m.failedAttempts = append(m.failedAttempts, now)
+	m.recordFailedPairAttemptLocked(peerKey, now)
 	return nil, protocol.NewApiError(protocol.BizCodeAuthRefused, "invalid pairing code")
 }
 

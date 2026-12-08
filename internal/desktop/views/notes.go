@@ -8,9 +8,11 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
@@ -310,8 +312,12 @@ type noteAttachmentItem struct {
 
 // notesViewState holds per-Workbench Notes state privately so registry.go stays untouched.
 type notesViewState struct {
-	mu  sync.Mutex
-	rev *myui.Signal[uint64]
+	mu         sync.Mutex
+	rev        *myui.Signal[uint64]
+	chromeRev  *myui.Signal[uint64]
+	docRev     *myui.Signal[uint64]
+	overlayRev *myui.Signal[uint64]
+	docScroll  *myui.ScrollState
 
 	// PageTree hierarchy & filtering
 	Entries        []noteEntry
@@ -340,14 +346,23 @@ type notesViewState struct {
 	ServerSynced       bool
 	ActiveNote         *protocol.Note
 	ActiveVersion      int64
-	DocBlocks          []protocol.DocBlock
-	LoadedCustomDoc    bool
-	EditingBlockID     string
-	EditDraft          *myui.Signal[string]
-	NextBlockSeq       int
-	MentionMenuOpen    bool
-	BaseEmbedFilter    *myui.Signal[string]
-	MotionBlockPlaying map[string]bool
+	DocBlocks           []protocol.DocBlock
+	lastPersistedBlocks []protocol.DocBlock
+	LoadedCustomDoc     bool
+	EditingBlockID      string
+	EditDraft           *myui.Signal[string]
+	pendingCaret        int
+	saveSeq             uint64
+	lastSavedSeq        uint64
+	savingInFlight      bool
+	editDirty           bool
+	lastEditError       string
+	editingTableCell    string
+	tableCellDraft      *myui.Signal[string]
+	NextBlockSeq        int
+	MentionMenuOpen     bool
+	BaseEmbedFilter     *myui.Signal[string]
+	MotionBlockPlaying  map[string]bool
 
 	// Popovers & Drawers (all false by default to preserve 1440x900 visual parity)
 	NewMenuOpen       bool
@@ -367,10 +382,12 @@ type notesViewState struct {
 	AssetPathInput    *myui.Signal[string]
 	AssetSetAsCover   bool
 	Attachments       []noteAttachmentItem
-	FilesDrawerOpen   bool
-	NoteFiles         []protocol.NoteFileMeta
-	SelectedFilePath  string
-	FileEditorDraft   *myui.Signal[string]
+	FilesDrawerOpen       bool
+	NoteFiles             []protocol.NoteFileMeta
+	SelectedFilePath      string
+	ConfirmDeleteFilePath string
+	FileOpError           string
+	FileEditorDraft       *myui.Signal[string]
 	NewFilePathInput  *myui.Signal[string]
 	ExportResult      *protocol.NoteExportHtmlResult
 	LastPresenceBlock string
@@ -503,7 +520,11 @@ func newDefaultNotesViewState() *notesViewState {
 	}
 
 	st := &notesViewState{
-		rev: myui.NewSignal(uint64(0)),
+		rev:        myui.NewSignal(uint64(0)),
+		chromeRev:  myui.NewSignal(uint64(0)),
+		docRev:     myui.NewSignal(uint64(0)),
+		overlayRev: myui.NewSignal(uint64(0)),
+		docScroll:  myui.NewScrollState(),
 		Entries: []noteEntry{
 			{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
 			{ID: "note-oauth", ParentID: "note-arch", Title: "OAuth2 令牌轮换与接口限流设计规范", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
@@ -532,6 +553,8 @@ func newDefaultNotesViewState() *notesViewState {
 		CoverPreset:        "preset:morning",
 		ActiveVersion:      1,
 		EditDraft:          myui.NewSignal(""),
+		pendingCaret:       -1,
+		tableCellDraft:     myui.NewSignal(""),
 		BaseEmbedFilter:    myui.NewSignal(""),
 		MotionBlockPlaying: make(map[string]bool),
 		CoverCustomInput:   myui.NewSignal(""),
@@ -591,11 +614,65 @@ func newDefaultNotesViewState() *notesViewState {
 	return st
 }
 
-func (st *notesViewState) bump(s *shell.Shell) {
-	if st.rev != nil {
-		st.rev.Set(st.rev.Get() + 1)
+func (st *notesViewState) ensureSignalsInitialized() {
+	st.mu.Lock()
+	if st.rev == nil {
+		st.rev = myui.NewSignal(uint64(0))
 	}
+	if st.chromeRev == nil {
+		st.chromeRev = myui.NewSignal(uint64(0))
+	}
+	if st.docRev == nil {
+		st.docRev = myui.NewSignal(uint64(0))
+	}
+	if st.overlayRev == nil {
+		st.overlayRev = myui.NewSignal(uint64(0))
+	}
+	if st.docScroll == nil {
+		st.docScroll = myui.NewScrollState()
+	}
+	if st.tableCellDraft == nil {
+		st.tableCellDraft = myui.NewSignal("")
+	}
+	st.mu.Unlock()
+}
+
+func bumpSignal(sig *myui.Signal[uint64]) {
+	if sig != nil {
+		sig.Set(sig.Get() + 1)
+	}
+}
+
+func (st *notesViewState) bump(s *shell.Shell) {
+	bumpSignal(st.rev)
+	bumpSignal(st.chromeRev)
+	bumpSignal(st.docRev)
+	bumpSignal(st.overlayRev)
 	if s != nil {
+		s.Bump()
+	}
+}
+
+func (st *notesViewState) bumpChrome(s *shell.Shell) {
+	bumpSignal(st.chromeRev)
+	bumpSignal(st.rev)
+	if !platform.IsAppRunning() && s != nil {
+		s.Bump()
+	}
+}
+
+func (st *notesViewState) bumpDoc(s *shell.Shell) {
+	bumpSignal(st.docRev)
+	bumpSignal(st.chromeRev)
+	bumpSignal(st.rev)
+	if !platform.IsAppRunning() && s != nil {
+		s.Bump()
+	}
+}
+
+func (st *notesViewState) bumpOverlay(s *shell.Shell) {
+	bumpSignal(st.overlayRev)
+	if !platform.IsAppRunning() && s != nil {
 		s.Bump()
 	}
 }
@@ -866,7 +943,7 @@ func (st *notesViewState) refreshNoteTreeFromServer(s *shell.Shell, subRouteID s
 		return noteEntry{}, false
 	}
 	var notes []protocol.Note
-	if json.Unmarshal(raw, &notes) != nil || len(notes) == 0 {
+	if json.Unmarshal(raw, &notes) != nil {
 		return noteEntry{}, false
 	}
 	st.mu.Lock()
@@ -884,6 +961,13 @@ func (st *notesViewState) refreshNoteTreeFromServer(s *shell.Shell, subRouteID s
 	}
 	st.Entries = entries
 	st.ServerSynced = true
+	if len(entries) == 0 {
+		st.DocBlocks = nil
+		st.lastPersistedBlocks = nil
+		st.LoadedCustomDoc = true
+		st.mu.Unlock()
+		return noteEntry{}, false
+	}
 	var chosen noteEntry
 	found := false
 	if subRouteID != "" {
@@ -912,6 +996,7 @@ func (st *notesViewState) refreshNoteTreeFromServer(s *shell.Shell, subRouteID s
 		st.ActiveTab = chosen.Default
 		st.LoadedCustomDoc = chosen.NoteType == protocol.NoteTypeDoc
 		st.DocBlocks = nil
+		st.lastPersistedBlocks = nil
 	}
 	st.mu.Unlock()
 	return chosen, found
@@ -944,6 +1029,61 @@ func (st *notesViewState) refreshNoteTreeRPC(s *shell.Shell) {
 	st.mu.Unlock()
 }
 
+func cloneDocBlocksSlice(blocks []protocol.DocBlock) []protocol.DocBlock {
+	if len(blocks) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(blocks)
+	if err != nil {
+		cp := make([]protocol.DocBlock, len(blocks))
+		copy(cp, blocks)
+		return cp
+	}
+	var out []protocol.DocBlock
+	if err := json.Unmarshal(raw, &out); err != nil {
+		cp := make([]protocol.DocBlock, len(blocks))
+		copy(cp, blocks)
+		return cp
+	}
+	return out
+}
+
+func syncNextBlockSeqRec(seq *int, blocks []protocol.DocBlock) {
+	for _, b := range blocks {
+		for _, pfx := range []string{"blk_", "b"} {
+			if rest, ok := strings.CutPrefix(b.ID, pfx); ok {
+				if n, err := strconv.Atoi(rest); err == nil && n >= *seq {
+					*seq = n + 1
+				}
+			}
+		}
+		if b.Children != nil && len(*b.Children) > 0 {
+			syncNextBlockSeqRec(seq, *b.Children)
+		}
+	}
+}
+
+func (st *notesViewState) syncNextBlockSeqLocked(blocks []protocol.DocBlock) {
+	syncNextBlockSeqRec(&st.NextBlockSeq, blocks)
+}
+
+func starterDocBlocksForCreatedNote(title string) []protocol.DocBlock {
+	clean := strings.TrimSpace(title)
+	if clean == "" {
+		clean = locales.NotesEmptyTitlePlaceholder()
+	}
+	return []protocol.DocBlock{
+		{
+			ID:   "b1",
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: clean}},
+		},
+		{
+			ID:   "b2",
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: ""}},
+		},
+	}
+}
+
 func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType, parentID string) noteEntry {
 	st.mu.Lock()
 	if strings.TrimSpace(title) == "" {
@@ -961,6 +1101,7 @@ func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protoco
 		}
 	}
 	st.NewMenuOpen = false
+	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 
 	req := protocol.NoteRequest{
@@ -979,6 +1120,26 @@ func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protoco
 		var created protocol.Note
 		if json.Unmarshal(raw, &created) == nil && created.ID != "" {
 			createdEntry = noteEntryFromProtocol(created)
+			starterBlocks := starterDocBlocksForCreatedNote(created.Title)
+			if ty == protocol.NoteTypeDoc {
+				if dvRaw, dvErr := st.callNoteRPC(s, protocol.EndpointNoteDocView.Op(), protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dvRaw) > 0 {
+					var dv protocol.DocView
+					if json.Unmarshal(dvRaw, &dv) == nil && len(dv.Blocks) > 0 {
+						starterBlocks = dv.Blocks
+					}
+				}
+			}
+
+			editID := "b2"
+			editText := ""
+			if len(starterBlocks) > 1 {
+				editID = starterBlocks[1].ID
+				editText = docBlockPlainText(starterBlocks[1])
+			} else if len(starterBlocks) == 1 {
+				editID = starterBlocks[0].ID
+				editText = docBlockPlainText(starterBlocks[0])
+			}
+
 			st.mu.Lock()
 			found := false
 			for i := range st.Entries {
@@ -996,23 +1157,41 @@ func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protoco
 			st.ActiveVersion = max(created.Version, 1)
 			st.ActiveTab = createdEntry.Default
 			st.LoadedCustomDoc = ty == protocol.NoteTypeDoc
-			st.DocBlocks = []protocol.DocBlock{
-				{
-					ID:   "blk_title",
-					Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: created.Title}},
-				},
-				{
-					ID:   "blk_intro",
-					Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "点击编辑内容，或输入 / 插入标题、待办、提示框、代码块等结构块。"}},
-				},
+			st.ServerSynced = true
+			if ty == protocol.NoteTypeDoc {
+				st.DocBlocks = starterBlocks
+				st.lastPersistedBlocks = cloneDocBlocksSlice(starterBlocks)
+				st.syncNextBlockSeqLocked(starterBlocks)
+				st.EditingBlockID = editID
+				st.pendingCaret = 0
+				st.editDirty = false
+			} else {
+				st.DocBlocks = nil
+				st.lastPersistedBlocks = nil
+				st.EditingBlockID = ""
 			}
+			st.lastEditError = ""
 			st.LastStatusMsg = "已创建 " + createdEntry.Title
 			st.mu.Unlock()
 
+			if ty == protocol.NoteTypeDoc {
+				st.EditDraft.Set(editText)
+			} else if ty == protocol.NoteTypeBase || ty == protocol.NoteTypeCanvas {
+				st.fetchNoteDetailAndContent(s, createdEntry)
+			}
 			st.SelectedNoteID.Set(createdEntry.ID)
-			st.refreshNoteTreeRPC(s)
-			st.emitPresenceRPC(s, createdEntry.ID, "blk_title", "creating")
-			st.bump(s)
+			if platform.IsAppRunning() {
+				tg.Go("notes-post-create-"+createdEntry.ID, func(_ context.Context) {
+					st.refreshNoteTreeRPC(s)
+					st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
+					st.wakeFromBackground(s)
+				})
+				st.bumpDoc(s)
+			} else {
+				st.refreshNoteTreeRPC(s)
+				st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
+				st.bump(s)
+			}
 			return createdEntry
 		}
 	}
@@ -1026,38 +1205,42 @@ func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protoco
 	}
 	st.ActiveVersion = 1
 	st.LoadedCustomDoc = ty == protocol.NoteTypeDoc
-	st.DocBlocks = []protocol.DocBlock{
-		{
-			ID:   "blk_title",
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: createdEntry.Title}},
-		},
-		{
-			ID:   "blk_intro",
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "点击编辑内容，或使用 / 斜杠菜单插入块。"}},
-		},
-	}
+	st.DocBlocks = starterDocBlocksForCreatedNote(createdEntry.Title)
+	st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
+	st.EditingBlockID = "b2"
+	st.pendingCaret = 0
+	st.editDirty = false
 	st.mu.Unlock()
+	st.EditDraft.Set("")
 	st.SelectedNoteID.Set(createdEntry.ID)
-	st.emitPresenceRPC(s, createdEntry.ID, "blk_title", "editing")
+	st.emitPresenceRPC(s, createdEntry.ID, "b2", "editing")
 	st.bump(s)
 	return createdEntry
 }
 
 func (st *notesViewState) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
+	prevNoteID := st.SelectedNoteID.Get()
+	st.commitEditDraftIfDirty(s, prevNoteID, true)
 	st.SelectedNoteID.Set(entry.ID)
 	st.mu.Lock()
 	st.ActiveTab = entry.Default
 	st.EditingBlockID = ""
+	st.editingTableCell = ""
+	st.pendingCaret = -1
+	st.editDirty = false
+	st.lastEditError = ""
 	st.SlashMenuOpen = false
+	st.MentionMenuOpen = false
 	st.NewMenuOpen = false
 	st.MoreMenuOpen = false
 	st.HistoryPreview = nil
 	st.LastStatusMsg = "已打开 " + entry.Title
-	if entry.ID == "note-arch" {
+	if entry.ID == "note-arch" && !st.ServerSynced {
 		st.LoadedCustomDoc = false
 	} else if st.ServerSynced && entry.NoteType == protocol.NoteTypeDoc {
 		st.LoadedCustomDoc = true
 		st.DocBlocks = nil
+		st.lastPersistedBlocks = nil
 	}
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
@@ -1066,14 +1249,14 @@ func (st *notesViewState) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) 
 		st.bump(s)
 		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
 			st.fetchNoteDetailAndContent(s, entry)
-			st.emitPresenceRPC(s, entry.ID, "b0", "viewing")
+			st.emitPresenceRPC(s, entry.ID, "b1", "viewing")
 			st.wakeFromBackground(s)
 		})
 		return
 	}
 
 	st.fetchNoteDetailAndContent(s, entry)
-	st.emitPresenceRPC(s, entry.ID, "b0", "viewing")
+	st.emitPresenceRPC(s, entry.ID, "b1", "viewing")
 	st.bump(s)
 }
 
@@ -1118,16 +1301,20 @@ func (st *notesViewState) fetchNoteDetailAndContent(s *shell.Shell, entry noteEn
 					st.WBCtrl = wb.NewWhiteboardController(board)
 				}
 			default:
-				if parsed, perr := note.ParseDocDocument(content.Content); perr == nil {
-					st.DocBlocks = parsed.Blocks
-					st.LoadedCustomDoc = true
-					if len(parsed.Blocks) > 0 {
-						if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
-							_ = st.CRDT.TextUpdateDiff("b0", first)
-						}
-					}
-					st.syncEditorFromCRDTLocked()
+				parsed, perr := note.ParseDocDocument(content.Content)
+				if perr != nil {
+					parsed = note.DocFromMarkdown(content.Content)
 				}
+				st.DocBlocks = parsed.Blocks
+				st.lastPersistedBlocks = cloneDocBlocksSlice(parsed.Blocks)
+				st.syncNextBlockSeqLocked(parsed.Blocks)
+				st.LoadedCustomDoc = true
+				if len(parsed.Blocks) > 0 {
+					if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
+						_ = st.CRDT.TextUpdateDiff("b0", first)
+					}
+				}
+				st.syncEditorFromCRDTLocked()
 			}
 			st.mu.Unlock()
 		}
@@ -1135,6 +1322,10 @@ func (st *notesViewState) fetchNoteDetailAndContent(s *shell.Shell, entry noteEn
 }
 
 func (st *notesViewState) applyDocOpsRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string) error {
+	return st.applyDocOpsSeqRPC(s, noteID, ops, summary, 0)
+}
+
+func (st *notesViewState) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64) error {
 	if len(ops) == 0 {
 		return nil
 	}
@@ -1146,23 +1337,472 @@ func (st *notesViewState) applyDocOpsRPC(s *shell.Shell, noteID string, ops []pr
 		Summary: &summary,
 	}
 	raw, err := st.callNoteRPC(s, protocol.EndpointNoteDocApplyOps.Op(), req)
-	if err == nil && len(raw) > 0 {
+	st.mu.Lock()
+	if err != nil {
+		st.lastEditError = locales.NotesSaveSyncFailed() + err.Error()
+		st.mu.Unlock()
+		return err
+	}
+	st.lastEditError = ""
+	if seq == 0 || st.saveSeq == seq {
+		st.editDirty = false
+		st.lastSavedSeq = st.saveSeq
+		st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
+	}
+	if len(raw) > 0 {
 		var dv protocol.DocView
 		if json.Unmarshal(raw, &dv) == nil && len(dv.Blocks) > 0 {
-			st.mu.Lock()
-			st.DocBlocks = dv.Blocks
+			if seq == 0 || st.saveSeq == seq {
+				st.DocBlocks = dv.Blocks
+				st.lastPersistedBlocks = cloneDocBlocksSlice(dv.Blocks)
+				st.syncNextBlockSeqLocked(dv.Blocks)
+			}
 			st.LastStatusMsg = "已保存变更"
-			st.mu.Unlock()
 		}
 	}
-	return err
+	st.mu.Unlock()
+	return nil
+}
+
+func setDocBlockEditableText(blk *protocol.DocBlock, text string) {
+	if blk == nil {
+		return
+	}
+	switch blk.Kind.Type {
+	case protocol.BlockKindTypeHeading:
+		lvl := uint8(2)
+		if blk.Kind.Heading != nil && blk.Kind.Heading.Level > 0 {
+			lvl = blk.Kind.Heading.Level
+		}
+		blk.Kind = protocol.BlockKind{
+			Type:    protocol.BlockKindTypeHeading,
+			Heading: &protocol.BlockHeading{Level: lvl, Text: text},
+		}
+	case protocol.BlockKindTypeBulleted:
+		blk.Kind = protocol.BlockKind{
+			Type:     protocol.BlockKindTypeBulleted,
+			Bulleted: &protocol.BlockText{Text: text},
+		}
+	case protocol.BlockKindTypeNumbered:
+		blk.Kind = protocol.BlockKind{
+			Type:     protocol.BlockKindTypeNumbered,
+			Numbered: &protocol.BlockText{Text: text},
+		}
+	case protocol.BlockKindTypeTodo:
+		checked := blk.Kind.Todo != nil && blk.Kind.Todo.Checked
+		blk.Kind = protocol.BlockKind{
+			Type: protocol.BlockKindTypeTodo,
+			Todo: &protocol.BlockTodo{Checked: checked, Text: text},
+		}
+	case protocol.BlockKindTypeCallout:
+		tone := protocol.CalloutToneTip
+		var title *string
+		if blk.Kind.Callout != nil {
+			if blk.Kind.Callout.Tone != "" {
+				tone = blk.Kind.Callout.Tone
+			}
+			title = blk.Kind.Callout.Title
+		}
+		blk.Kind = protocol.BlockKind{
+			Type:    protocol.BlockKindTypeCallout,
+			Callout: &protocol.BlockCallout{Tone: tone, Title: title, Text: text},
+		}
+	case protocol.BlockKindTypeQuote:
+		var attr *string
+		if blk.Kind.Quote != nil {
+			attr = blk.Kind.Quote.Attribution
+		}
+		blk.Kind = protocol.BlockKind{
+			Type:  protocol.BlockKindTypeQuote,
+			Quote: &protocol.BlockQuote{Text: text, Attribution: attr},
+		}
+	case protocol.BlockKindTypeCode:
+		var lang *string
+		if blk.Kind.Code != nil {
+			lang = blk.Kind.Code.Language
+		}
+		blk.Kind = protocol.BlockKind{
+			Type: protocol.BlockKindTypeCode,
+			Code: &protocol.BlockCode{Language: lang, Code: text},
+		}
+	case protocol.BlockKindTypeToggle:
+		blk.Kind = protocol.BlockKind{
+			Type:   protocol.BlockKindTypeToggle,
+			Toggle: &protocol.BlockToggle{Title: text},
+		}
+	case protocol.BlockKindTypeMath:
+		var disp *bool
+		if blk.Kind.Math != nil {
+			disp = blk.Kind.Math.Display
+		}
+		blk.Kind = protocol.BlockKind{
+			Type: protocol.BlockKindTypeMath,
+			Math: &protocol.BlockMath{Expression: text, Display: disp},
+		}
+	case protocol.BlockKindTypeDiagram:
+		blk.Kind = protocol.BlockKind{
+			Type:    protocol.BlockKindTypeDiagram,
+			Diagram: &protocol.BlockDiagram{Source: text},
+		}
+	case protocol.BlockKindTypeEmbed:
+		var meta *protocol.EmbedMeta
+		if blk.Kind.Embed != nil {
+			meta = blk.Kind.Embed.Meta
+		}
+		blk.Kind = protocol.BlockKind{
+			Type:  protocol.BlockKindTypeEmbed,
+			Embed: &protocol.BlockEmbed{Url: strings.TrimSpace(text), Meta: meta},
+		}
+	case protocol.BlockKindTypeMedia:
+		mk := protocol.MediaKindImage
+		src := ""
+		var anns *[]protocol.MediaAnnotation
+		if blk.Kind.Media != nil {
+			mk = blk.Kind.Media.MediaKind
+			src = blk.Kind.Media.Src
+			anns = blk.Kind.Media.Annotations
+		}
+		capCopy := text
+		blk.Kind = protocol.BlockKind{
+			Type: protocol.BlockKindTypeMedia,
+			Media: &protocol.BlockMedia{
+				MediaKind:   mk,
+				Src:         src,
+				Caption:     &capCopy,
+				Annotations: anns,
+			},
+		}
+	default:
+		blk.Kind = protocol.BlockKind{
+			Type:  protocol.BlockKindTypeProse,
+			Prose: &protocol.BlockText{Text: text},
+		}
+	}
+}
+
+func isDocBlockEditableKind(kind protocol.BlockKindType) bool {
+	switch kind {
+	case protocol.BlockKindTypeProse,
+		protocol.BlockKindTypeHeading,
+		protocol.BlockKindTypeBulleted,
+		protocol.BlockKindTypeNumbered,
+		protocol.BlockKindTypeTodo,
+		protocol.BlockKindTypeCallout,
+		protocol.BlockKindTypeQuote,
+		protocol.BlockKindTypeCode,
+		protocol.BlockKindTypeToggle,
+		protocol.BlockKindTypeMath,
+		protocol.BlockKindTypeDiagram,
+		protocol.BlockKindTypeEmbed,
+		protocol.BlockKindTypeMedia:
+		return true
+	default:
+		return false
+	}
+}
+
+func findEditableNeighborBlock(blocks []protocol.DocBlock, currentID string, prev bool) (string, string, bool) {
+	candID := currentID
+	for range len(blocks) + 2 {
+		nextID, ok := note.NeighborBlockID(blocks, candID, prev)
+		if !ok || nextID == "" || nextID == candID {
+			return "", "", false
+		}
+		blk := note.FindBlock(blocks, nextID)
+		if blk != nil && isDocBlockEditableKind(blk.Kind.Type) {
+			return blk.ID, docBlockPlainText(*blk), true
+		}
+		candID = nextID
+	}
+	return "", "", false
+}
+
+func runesToUTF16Offset(text string, runePos int) int {
+	if runePos <= 0 {
+		return 0
+	}
+	byteIdx := 0
+	count := 0
+	for byteIdx < len(text) && count < runePos {
+		_, size := utf8.DecodeRuneInString(text[byteIdx:])
+		byteIdx += size
+		count++
+	}
+	return note.ByteToUTF16(text, byteIdx)
+}
+
+func utf16ToRuneOffset(text string, u16Offset int) int {
+	byteIdx := note.UTF16ToByte(text, u16Offset)
+	if byteIdx <= 0 {
+		return 0
+	}
+	if byteIdx > len(text) {
+		byteIdx = len(text)
+	}
+	return utf8.RuneCountInString(text[:byteIdx])
+}
+
+func (st *notesViewState) applyEditToDocBlocksLocked(blockID, text string) (protocol.DocBlock, bool) {
+	var updated protocol.DocBlock
+	changed := false
+	st.DocBlocks = note.ReplaceBlockByID(st.DocBlocks, blockID, func(b *protocol.DocBlock) protocol.DocBlock {
+		cp := *b
+		setDocBlockEditableText(&cp, text)
+		updated = cp
+		changed = true
+		return cp
+	})
+	return updated, changed
+}
+
+func (st *notesViewState) syncPrimaryHeadingTitleLocked(noteID string, blocks []protocol.DocBlock) *string {
+	if len(blocks) == 0 || blocks[0].Kind.Type != protocol.BlockKindTypeHeading || blocks[0].Kind.Heading == nil || blocks[0].Kind.Heading.Level != 1 {
+		return nil
+	}
+	trimmed := strings.TrimSpace(blocks[0].Kind.Heading.Text)
+	if trimmed == "" {
+		return nil
+	}
+	for i := range st.Entries {
+		if st.Entries[i].ID == noteID {
+			if st.Entries[i].Title == trimmed {
+				return nil
+			}
+			st.Entries[i].Title = trimmed
+			if st.ActiveNote != nil && string(st.ActiveNote.ID) == noteID {
+				st.ActiveNote.Title = trimmed
+			}
+			return &trimmed
+		}
+	}
+	return nil
+}
+
+func (st *notesViewState) dispatchTitleUpdateRPC(s *shell.Shell, noteID, newTitle string) {
+	if s == nil || s.Bridge == nil || strings.TrimSpace(newTitle) == "" || noteID == "" {
+		return
+	}
+	_, _ = st.callNoteRPC(s, protocol.EndpointNoteUpdate.Op(), protocol.NoteUpdateRequest{
+		ID:    protocol.NoteId(noteID),
+		Title: &newTitle,
+	})
+}
+
+func (st *notesViewState) commitDocBlocksMutationRPC(s *shell.Shell, noteID string, prevBlocks, nextBlocks []protocol.DocBlock, summary string, async bool) {
+	ops := note.ComputeDocMutationOps(prevBlocks, nextBlocks)
+	st.mu.Lock()
+	st.DocBlocks = nextBlocks
+	st.syncNextBlockSeqLocked(nextBlocks)
+	st.saveSeq++
+	mySeq := st.saveSeq
+	newTitle := st.syncPrimaryHeadingTitleLocked(noteID, nextBlocks)
+	if len(ops) == 0 {
+		st.editDirty = false
+		st.lastSavedSeq = mySeq
+		st.lastPersistedBlocks = cloneDocBlocksSlice(nextBlocks)
+		st.mu.Unlock()
+		return
+	}
+	st.savingInFlight = true
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	if async && platform.IsAppRunning() {
+		opsCopy := ops
+		tg.Go("notes-save-"+noteID, func(_ context.Context) {
+			if newTitle != nil {
+				st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
+			}
+			_ = st.applyDocOpsSeqRPC(s, noteID, opsCopy, summary, mySeq)
+			st.mu.Lock()
+			if st.saveSeq == mySeq {
+				st.savingInFlight = false
+			}
+			st.mu.Unlock()
+			if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+				s.Host.Update(func() {
+					st.bumpChrome(s)
+				})
+			}
+		})
+		return
+	}
+
+	if newTitle != nil {
+		st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
+	}
+	_ = st.applyDocOpsSeqRPC(s, noteID, ops, summary, mySeq)
+	st.mu.Lock()
+	if st.saveSeq == mySeq {
+		st.savingInFlight = false
+	}
+	st.mu.Unlock()
+}
+
+func (st *notesViewState) updateLocalBlockDraftAndScheduleSave(s *shell.Shell, noteID, blockID, text string) {
+	st.mu.Lock()
+	if st.lastPersistedBlocks == nil && len(st.DocBlocks) > 0 {
+		st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
+	}
+	inDoc := note.FindBlock(st.DocBlocks, blockID) != nil
+	if inDoc {
+		_, _ = st.applyEditToDocBlocksLocked(blockID, text)
+		st.syncPrimaryHeadingTitleLocked(noteID, st.DocBlocks)
+	} else {
+		_ = st.CRDT.TextUpdateDiff(blockID, text)
+	}
+	st.saveSeq++
+	mySeq := st.saveSeq
+	st.editDirty = true
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	if !platform.IsAppRunning() || s == nil || s.Bridge == nil || !inDoc {
+		return
+	}
+
+	tg.Go("notes-autosave-"+noteID, func(bgCtx context.Context) {
+		timer := time.NewTimer(450 * time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-bgCtx.Done():
+			return
+		case <-timer.C:
+		}
+		st.mu.Lock()
+		if st.saveSeq != mySeq || !st.editDirty {
+			st.mu.Unlock()
+			return
+		}
+		prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
+		curr := cloneDocBlocksSlice(st.DocBlocks)
+		newTitle := st.syncPrimaryHeadingTitleLocked(noteID, curr)
+		st.savingInFlight = true
+		st.mu.Unlock()
+
+		ops := note.ComputeDocMutationOps(prev, curr)
+		if len(ops) == 0 {
+			st.mu.Lock()
+			if st.saveSeq == mySeq {
+				st.savingInFlight = false
+				st.editDirty = false
+				st.lastSavedSeq = mySeq
+			}
+			st.mu.Unlock()
+			return
+		}
+		if newTitle != nil {
+			st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
+		}
+		_ = st.applyDocOpsSeqRPC(s, noteID, ops, "autosave "+blockID, mySeq)
+		st.mu.Lock()
+		if st.saveSeq == mySeq {
+			st.savingInFlight = false
+		}
+		st.mu.Unlock()
+		if s.Host != nil && s.Host.MainWindow() != nil {
+			s.Host.Update(func() {
+				st.bumpChrome(s)
+			})
+		}
+	})
+}
+
+func (st *notesViewState) commitEditDraftIfDirty(s *shell.Shell, noteID string, exitEdit bool) {
+	st.mu.Lock()
+	activeID := st.EditingBlockID
+	dirty := st.editDirty
+	st.mu.Unlock()
+	if activeID == "" || noteID == "" {
+		return
+	}
+	if !dirty {
+		if exitEdit {
+			st.mu.Lock()
+			if st.EditingBlockID == activeID {
+				st.EditingBlockID = ""
+			}
+			st.mu.Unlock()
+		}
+		return
+	}
+	text := st.EditDraft.Get()
+	st.commitInlineBlockEditWithExitRPC(s, noteID, activeID, text, exitEdit)
 }
 
 func (st *notesViewState) commitInlineBlockEditRPC(s *shell.Shell, noteID, blockID, text string) {
-	trimmed := strings.TrimSpace(text)
-	var op protocol.DocMutationOp
+	st.commitInlineBlockEditWithExitRPC(s, noteID, blockID, text, true)
+}
 
+func (st *notesViewState) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID, text string, exitEdit bool) {
+	trimmed := strings.TrimSpace(text)
 	st.mu.Lock()
+	inCustom := st.LoadedCustomDoc || st.ServerSynced || note.FindBlock(st.DocBlocks, blockID) != nil
+	if inCustom {
+		prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
+		if prev == nil {
+			prev = cloneDocBlocksSlice(st.DocBlocks)
+		}
+		if updatedBlk, ok := st.applyEditToDocBlocksLocked(blockID, text); ok {
+			curr := cloneDocBlocksSlice(st.DocBlocks)
+			if exitEdit && st.EditingBlockID == blockID {
+				st.EditingBlockID = ""
+				st.pendingCaret = -1
+			}
+			st.SlashMenuOpen = false
+			st.MentionMenuOpen = false
+			st.LastStatusMsg = "已更新块 " + blockID
+			st.mu.Unlock()
+
+			// Check direct UpdateBlock op as well as diff so mock transports always receive the op even if draft was updated in OnChange.
+			ops := note.ComputeDocMutationOps(prev, curr)
+			if len(ops) == 0 && note.FindBlock(curr, blockID) != nil {
+				ops = []protocol.DocMutationOp{{
+					Op:          protocol.DocMutationOpUpdateBlock,
+					UpdateBlock: &protocol.DocMutationUpdateBlock{Block: updatedBlk},
+				}}
+			}
+			st.mu.Lock()
+			st.saveSeq++
+			mySeq := st.saveSeq
+			newTitle := st.syncPrimaryHeadingTitleLocked(noteID, curr)
+			tg := st.ensureTasksLocked()
+			st.mu.Unlock()
+
+			if platform.IsAppRunning() {
+				tg.Go("notes-commit-"+noteID, func(_ context.Context) {
+					if newTitle != nil {
+						st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
+					}
+					if len(ops) > 0 {
+						_ = st.applyDocOpsSeqRPC(s, noteID, ops, "update block "+blockID, mySeq)
+					}
+					st.emitPresenceRPC(s, noteID, blockID, "edited")
+					if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+						s.Host.Update(func() { st.bumpChrome(s) })
+					}
+				})
+				if exitEdit {
+					st.bumpDoc(s)
+				} else {
+					st.bumpChrome(s)
+				}
+				return
+			}
+
+			if newTitle != nil {
+				st.dispatchTitleUpdateRPC(s, noteID, *newTitle)
+			}
+			if len(ops) > 0 {
+				_ = st.applyDocOpsSeqRPC(s, noteID, ops, "update block "+blockID, mySeq)
+			}
+			st.emitPresenceRPC(s, noteID, blockID, "edited")
+			st.bump(s)
+			return
+		}
+	}
+
+	var op protocol.DocMutationOp
 	switch blockID {
 	case "b0":
 		if trimmed != "" {
@@ -1206,46 +1846,6 @@ func (st *notesViewState) commitInlineBlockEditRPC(s *shell.Shell, noteID, block
 				},
 			},
 		}
-	default:
-		for i := range st.DocBlocks {
-			if st.DocBlocks[i].ID != blockID {
-				continue
-			}
-			blk := &st.DocBlocks[i]
-			switch blk.Kind.Type {
-			case protocol.BlockKindTypeHeading:
-				if blk.Kind.Heading != nil {
-					blk.Kind.Heading.Text = text
-				}
-			case protocol.BlockKindTypeTodo:
-				if blk.Kind.Todo != nil {
-					blk.Kind.Todo.Text = text
-				}
-			case protocol.BlockKindTypeCallout:
-				if blk.Kind.Callout != nil {
-					blk.Kind.Callout.Text = text
-				}
-			case protocol.BlockKindTypeQuote:
-				if blk.Kind.Quote != nil {
-					blk.Kind.Quote.Text = text
-				}
-			case protocol.BlockKindTypeCode:
-				if blk.Kind.Code != nil {
-					blk.Kind.Code.Code = text
-				}
-			case protocol.BlockKindTypeToggle:
-				if blk.Kind.Toggle != nil {
-					blk.Kind.Toggle.Title = text
-				}
-			default:
-				blk.Kind = protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: text}}
-			}
-			op = protocol.DocMutationOp{
-				Op:          protocol.DocMutationOpUpdateBlock,
-				UpdateBlock: &protocol.DocMutationUpdateBlock{Block: *blk},
-			}
-			break
-		}
 	}
 	if op.Op != "" {
 		_, _ = st.CRDT.Commit(crdt.CommitMeta{
@@ -1255,7 +1855,13 @@ func (st *notesViewState) commitInlineBlockEditRPC(s *shell.Shell, noteID, block
 		})
 		st.syncEditorFromCRDTLocked()
 	}
-	st.EditingBlockID = ""
+	if exitEdit && st.EditingBlockID == blockID {
+		st.EditingBlockID = ""
+		st.pendingCaret = -1
+	}
+	st.editDirty = false
+	st.SlashMenuOpen = false
+	st.MentionMenuOpen = false
 	st.LastStatusMsg = "已更新块 " + blockID
 	st.mu.Unlock()
 
@@ -1271,35 +1877,87 @@ func (st *notesViewState) insertSlashBlockRPC(s *shell.Shell, noteID string, kin
 	st.NextBlockSeq++
 	blockID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
 	afterID := st.SlashAfterBlockID
+	activeEditID := st.EditingBlockID
+	replaceSlashTrigger := false
+	if activeEditID != "" && afterID == activeEditID && note.FindBlock(st.DocBlocks, activeEditID) != nil {
+		if strings.HasPrefix(strings.TrimSpace(st.EditDraft.Get()), "/") && len(strings.TrimSpace(st.EditDraft.Get())) <= 24 {
+			replaceSlashTrigger = true
+		}
+	}
 	var blk protocol.DocBlock
 	switch kind {
 	case protocol.BlockKindTypeHeading:
 		blk = protocol.DocBlock{
 			ID:   blockID,
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 2, Text: "新章节标题"}},
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 2, Text: ""}},
 		}
-	case protocol.BlockKindTypeTodo:
+		if !replaceSlashTrigger {
+			blk.Kind.Heading.Text = "新章节标题"
+		}
+	case protocol.BlockKindTypeBulleted:
 		blk = protocol.DocBlock{
 			ID:   blockID,
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: false, Text: "新增待办事项"}},
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: ""}},
+		}
+	case protocol.BlockKindTypeNumbered:
+		blk = protocol.DocBlock{
+			ID:   blockID,
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeNumbered, Numbered: &protocol.BlockText{Text: ""}},
+		}
+	case protocol.BlockKindTypeTodo:
+		txt := "新增待办事项"
+		if replaceSlashTrigger {
+			txt = ""
+		}
+		blk = protocol.DocBlock{
+			ID:   blockID,
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: false, Text: txt}},
 		}
 	case protocol.BlockKindTypeCallout:
 		title := "重点提示"
+		txt := "在这里记录关键风险与协同约定。"
+		if replaceSlashTrigger {
+			txt = ""
+		}
 		blk = protocol.DocBlock{
 			ID:   blockID,
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneTip, Title: &title, Text: "在这里记录关键风险与协同约定。"}},
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Tone: protocol.CalloutToneTip, Title: &title, Text: txt}},
 		}
 	case protocol.BlockKindTypeQuote:
 		attr := "团队摘录"
+		txt := "先定义清晰接口，再推进并发实现。"
+		if replaceSlashTrigger {
+			txt = ""
+		}
 		blk = protocol.DocBlock{
 			ID:   blockID,
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: "先定义清晰接口，再推进并发实现。", Attribution: &attr}},
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: txt, Attribution: &attr}},
 		}
 	case protocol.BlockKindTypeCode:
 		lang := "go"
+		codeTxt := "func main() {\n\tfmt.Println(\"VibeValley\")\n}"
+		if replaceSlashTrigger {
+			codeTxt = ""
+		}
 		blk = protocol.DocBlock{
 			ID:   blockID,
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: &lang, Code: "func main() {\n\tfmt.Println(\"VibeValley\")\n}"}},
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCode, Code: &protocol.BlockCode{Language: &lang, Code: codeTxt}},
+		}
+	case protocol.BlockKindTypeDivider:
+		blk = protocol.DocBlock{
+			ID:   blockID,
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeDivider},
+		}
+	case protocol.BlockKindTypeTable:
+		blk = protocol.DocBlock{
+			ID: blockID,
+			Kind: protocol.BlockKind{
+				Type: protocol.BlockKindTypeTable,
+				Table: &protocol.BlockTable{
+					Headers: []string{"项目", "状态", "备注"},
+					Rows:    [][]string{{"事项 1", "进行中", ""}},
+				},
+			},
 		}
 	case protocol.BlockKindTypeToggle:
 		blk = protocol.DocBlock{
@@ -1329,45 +1987,84 @@ func (st *notesViewState) insertSlashBlockRPC(s *shell.Shell, noteID string, kin
 			},
 		}
 	default:
+		txt := "新段落内容"
+		if replaceSlashTrigger {
+			txt = ""
+		}
 		blk = protocol.DocBlock{
 			ID:   blockID,
-			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "新段落内容"}},
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: txt}},
 		}
 	}
-	st.DocBlocks = append(st.DocBlocks, blk)
+
+	var ops []protocol.DocMutationOp
+	var focusID string
+	var focusDraft string
+	if replaceSlashTrigger {
+		// Replace the trigger block's kind in place while keeping its block ID.
+		blk.ID = activeEditID
+		st.DocBlocks = note.ReplaceBlockByID(st.DocBlocks, activeEditID, func(_ *protocol.DocBlock) protocol.DocBlock {
+			return blk
+		})
+		ops = []protocol.DocMutationOp{{
+			Op:          protocol.DocMutationOpUpdateBlock,
+			UpdateBlock: &protocol.DocMutationUpdateBlock{Block: blk},
+		}}
+		if isDocBlockEditableKind(kind) {
+			focusID = blk.ID
+			focusDraft = docBlockPlainText(blk)
+			st.EditingBlockID = focusID
+			st.pendingCaret = -1
+			st.editDirty = false
+		} else {
+			st.EditingBlockID = ""
+		}
+	} else {
+		var afterPtr *string
+		if afterID != "" && note.FindBlock(st.DocBlocks, afterID) != nil {
+			afterPtr = &afterID
+		}
+		st.DocBlocks = note.InsertBlockAfter(st.DocBlocks, afterPtr, blk)
+		ops = []protocol.DocMutationOp{{
+			Op: protocol.DocMutationOpInsertBlock,
+			InsertBlock: &protocol.DocMutationInsertBlock{
+				Block:        blk,
+				AfterBlockId: afterPtr,
+			},
+		}}
+		if st.EditingBlockID != "" && isDocBlockEditableKind(kind) {
+			focusID = blk.ID
+			focusDraft = docBlockPlainText(blk)
+			st.EditingBlockID = focusID
+			st.pendingCaret = -1
+			st.editDirty = false
+		}
+	}
 	st.SlashMenuOpen = false
+	st.MentionMenuOpen = false
 	st.SlashAfterBlockID = ""
 	st.LastStatusMsg = fmt.Sprintf("已插入 %s 块", kind)
 	st.mu.Unlock()
 
-	var afterPtr *string
-	if afterID != "" {
-		afterPtr = &afterID
+	if focusID != "" {
+		st.EditDraft.Set(focusDraft)
 	}
-	op := protocol.DocMutationOp{
-		Op: protocol.DocMutationOpInsertBlock,
-		InsertBlock: &protocol.DocMutationInsertBlock{
-			Block:        blk,
-			AfterBlockId: afterPtr,
-		},
-	}
-	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{op}, "insert "+string(kind))
-	st.emitPresenceRPC(s, noteID, blockID, "inserting")
-	st.bump(s)
+	_ = st.applyDocOpsRPC(s, noteID, ops, "insert "+string(kind))
+	st.emitPresenceAsync(s, noteID, blk.ID, "inserting")
+	st.bumpDoc(s)
 	return blk
 }
 
 func (st *notesViewState) deleteDocBlockRPC(s *shell.Shell, noteID, blockID string) {
 	st.mu.Lock()
-	next := make([]protocol.DocBlock, 0, len(st.DocBlocks))
-	for _, b := range st.DocBlocks {
-		if b.ID != blockID {
-			next = append(next, b)
-		}
-	}
-	st.DocBlocks = next
+	st.DocBlocks = note.DeleteBlockByID(st.DocBlocks, blockID)
 	if st.EditingBlockID == blockID {
 		st.EditingBlockID = ""
+		st.pendingCaret = -1
+		st.editDirty = false
+	}
+	if strings.HasPrefix(st.editingTableCell, blockID+":") {
+		st.editingTableCell = ""
 	}
 	st.LastStatusMsg = "已删除块 " + blockID
 	st.mu.Unlock()
@@ -1377,8 +2074,8 @@ func (st *notesViewState) deleteDocBlockRPC(s *shell.Shell, noteID, blockID stri
 		DeleteBlock: &protocol.DocMutationDeleteBlock{BlockId: blockID},
 	}
 	_ = st.applyDocOpsRPC(s, noteID, []protocol.DocMutationOp{op}, "delete block "+blockID)
-	st.emitPresenceRPC(s, noteID, blockID, "deleted")
-	st.bump(s)
+	st.emitPresenceAsync(s, noteID, blockID, "deleted")
+	st.bumpDoc(s)
 }
 
 func (st *notesViewState) applyCoverPresetLocked(assetOrPreset string) {
@@ -1546,6 +2243,19 @@ func (st *notesViewState) exportHTMLRPC(s *shell.Shell, noteID string) {
 	st.LastStatusMsg = fmt.Sprintf("已导出 HTML: %s (%d B)", res.Filename, res.Bytes)
 	st.mu.Unlock()
 	st.bump(s)
+}
+
+func (st *notesViewState) emitPresenceAsync(s *shell.Shell, noteID, blockID, status string) {
+	if !platform.IsAppRunning() {
+		st.emitPresenceRPC(s, noteID, blockID, status)
+		return
+	}
+	st.mu.Lock()
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+	tg.Go("notes-presence-"+noteID, func(_ context.Context) {
+		st.emitPresenceRPC(s, noteID, blockID, status)
+	})
 }
 
 func (st *notesViewState) emitPresenceRPC(s *shell.Shell, noteID, blockID, status string) {
@@ -1796,7 +2506,15 @@ func (st *notesViewState) writeNoteFileRPC(s *shell.Shell, noteID, path, content
 	}
 	raw, err := st.callNoteRPC(s, protocol.EndpointNoteFileWrite.Op(), req)
 	st.mu.Lock()
-	if err == nil && len(raw) > 0 {
+	if err != nil {
+		st.FileOpError = locales.NotesSaveSyncFailed() + ": " + err.Error()
+		st.LastStatusMsg = st.FileOpError
+		st.mu.Unlock()
+		st.bump(s)
+		return
+	}
+	st.FileOpError = ""
+	if len(raw) > 0 {
 		var wr protocol.NoteFileWriteResult
 		if json.Unmarshal(raw, &wr) == nil && len(wr.Files) > 0 {
 			st.NoteFiles = wr.Files
@@ -1815,7 +2533,7 @@ func (st *notesViewState) writeNoteFileRPC(s *shell.Shell, noteID, path, content
 		}
 	}
 	st.SelectedFilePath = p
-	st.LastStatusMsg = "已写入文件 " + p
+	st.LastStatusMsg = locales.NotesSaveFile() + " " + p
 	st.mu.Unlock()
 	st.bump(s)
 }
@@ -1823,13 +2541,22 @@ func (st *notesViewState) writeNoteFileRPC(s *shell.Shell, noteID, path, content
 func (st *notesViewState) deleteNoteFileRPC(s *shell.Shell, noteID, path string) {
 	origin := "human:desktop"
 	summary := "delete " + path
-	_, _ = st.callNoteRPC(s, protocol.EndpointNoteFileDelete.Op(), protocol.NoteFileDeleteRequest{
+	_, err := st.callNoteRPC(s, protocol.EndpointNoteFileDelete.Op(), protocol.NoteFileDeleteRequest{
 		ID:      protocol.NoteId(noteID),
 		Path:    path,
 		Origin:  &origin,
 		Summary: &summary,
 	})
 	st.mu.Lock()
+	st.ConfirmDeleteFilePath = ""
+	if err != nil {
+		st.FileOpError = locales.BoardDeleteFailed() + err.Error()
+		st.LastStatusMsg = st.FileOpError
+		st.mu.Unlock()
+		st.bump(s)
+		return
+	}
+	st.FileOpError = ""
 	next := make([]protocol.NoteFileMeta, 0, len(st.NoteFiles))
 	for _, f := range st.NoteFiles {
 		if f.Path != path {
@@ -1841,7 +2568,7 @@ func (st *notesViewState) deleteNoteFileRPC(s *shell.Shell, noteID, path string)
 		st.SelectedFilePath = ""
 		st.FileEditorDraft.Set("")
 	}
-	st.LastStatusMsg = "已删除文件 " + path
+	st.LastStatusMsg = locales.CommonDelete() + " " + path
 	st.mu.Unlock()
 	st.bump(s)
 }
@@ -1978,128 +2705,228 @@ func defaultNotesDollySpec() dolly.DollySceneSpec {
 	}
 }
 
+type notesChromeSnap struct {
+	activeEntry     noteEntry
+	activeTab       notesTab
+	activeVersion   int64
+	favOnly         bool
+	searchOpen      bool
+	newMenuOpen     bool
+	moreMenuOpen    bool
+	coverPickerOpen bool
+	slashMenuOpen   bool
+	historyOpen     bool
+	unfurlOpen      bool
+	assetPanelOpen  bool
+	filesDrawerOpen bool
+	entries         []noteEntry
+	collapsed       map[string]bool
+	pendingSugs     []noteSuggestionItem
+	savingInFlight  bool
+	editDirty       bool
+	lastSavedSeq    uint64
+	lastEditError   string
+}
+
+type notesDocSnap struct {
+	activeEntry    noteEntry
+	activeTab      notesTab
+	entries        []noteEntry
+	tasks          []noteTaskItem
+	activeOutline  string
+	tocExpanded    bool
+	toggleExpanded bool
+	b0Text         string
+	b1Text         string
+	b2Text         string
+	mdSource       string
+	chartSpec      chart.ChartSpec
+	dollySpec      dolly.DollySceneSpec
+	dollyTime      float64
+	dollyPlaying   bool
+	pendingSugs    []noteSuggestionItem
+}
+
+func (st *notesViewState) snapshotNotesChrome() notesChromeSnap {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	collapsed := make(map[string]bool, len(st.TreeCollapsed))
+	maps.Copy(collapsed, st.TreeCollapsed)
+	var pending []noteSuggestionItem
+	for _, sug := range st.Suggestions {
+		if sug.Status == "pending" {
+			pending = append(pending, sug)
+		}
+	}
+	return notesChromeSnap{
+		activeEntry:     st.selectedEntryLocked(),
+		activeTab:       st.ActiveTab,
+		activeVersion:   max(st.ActiveVersion, 1),
+		favOnly:         st.FavoritesOnly,
+		searchOpen:      st.SearchOpen,
+		newMenuOpen:     st.NewMenuOpen,
+		moreMenuOpen:    st.MoreMenuOpen,
+		coverPickerOpen: st.CoverPickerOpen,
+		slashMenuOpen:   st.SlashMenuOpen,
+		historyOpen:     st.HistoryOpen,
+		unfurlOpen:      st.UnfurlOpen,
+		assetPanelOpen:  st.AssetPanelOpen,
+		filesDrawerOpen: st.FilesDrawerOpen,
+		entries:         append([]noteEntry(nil), st.Entries...),
+		collapsed:       collapsed,
+		pendingSugs:     pending,
+		savingInFlight:  st.savingInFlight,
+		editDirty:       st.editDirty,
+		lastSavedSeq:    st.lastSavedSeq,
+		lastEditError:   st.lastEditError,
+	}
+}
+
+func (st *notesViewState) snapshotNotesDoc() notesDocSnap {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	b0Text, _ := st.CRDT.TextGet("b0")
+	b1Text, _ := st.CRDT.TextGet("b1")
+	b2Text, _ := st.CRDT.TextGet("b2")
+	var pending []noteSuggestionItem
+	for _, sug := range st.Suggestions {
+		if sug.Status == "pending" {
+			pending = append(pending, sug)
+		}
+	}
+	return notesDocSnap{
+		activeEntry:    st.selectedEntryLocked(),
+		activeTab:      st.ActiveTab,
+		entries:        append([]noteEntry(nil), st.Entries...),
+		tasks:          append([]noteTaskItem(nil), st.Tasks...),
+		activeOutline:  st.ActiveOutline,
+		tocExpanded:    st.TocExpanded,
+		toggleExpanded: st.ToggleExpanded,
+		b0Text:         b0Text,
+		b1Text:         b1Text,
+		b2Text:         b2Text,
+		mdSource:       st.currentMarkdownLocked(),
+		chartSpec:      st.ChartSpec,
+		dollySpec:      st.DollySpec,
+		dollyTime:      st.DollyTimeSecs,
+		dollyPlaying:   st.DollyPlaying,
+		pendingSugs:    pending,
+	}
+}
+
 // renderNotesView renders the 3-column Papertrails /notes workbench matching docs/images/native-notes.png.
 func renderNotesView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
 	c := nfColors(p)
 	st := notesStateFor(w)
-	_ = st.rev.Get()
+	st.ensureSignalsInitialized()
 
 	st.scheduleNotesBootstrap(s)
-
-	st.mu.Lock()
-	activeEntry := st.selectedEntryLocked()
-	activeTab := st.ActiveTab
-	activeVersion := max(st.ActiveVersion, 1)
-	favOnly := st.FavoritesOnly
-	searchOpen := st.SearchOpen
-	newMenuOpen := st.NewMenuOpen
-	moreMenuOpen := st.MoreMenuOpen
-	coverPickerOpen := st.CoverPickerOpen
-	slashMenuOpen := st.SlashMenuOpen
-	historyOpen := st.HistoryOpen
-	unfurlOpen := st.UnfurlOpen
-	assetPanelOpen := st.AssetPanelOpen
-	filesDrawerOpen := st.FilesDrawerOpen
-	entries := append([]noteEntry(nil), st.Entries...)
-	collapsed := make(map[string]bool, len(st.TreeCollapsed))
-	maps.Copy(collapsed, st.TreeCollapsed)
-	suggestions := append([]noteSuggestionItem(nil), st.Suggestions...)
-	tasks := append([]noteTaskItem(nil), st.Tasks...)
-	activeOutline := st.ActiveOutline
-	tocExpanded := st.TocExpanded
-	toggleExpanded := st.ToggleExpanded
-	b0Text, _ := st.CRDT.TextGet("b0")
-	b1Text, _ := st.CRDT.TextGet("b1")
-	b2Text, _ := st.CRDT.TextGet("b2")
-	mdSource := st.currentMarkdownLocked()
-	chartSpec := st.ChartSpec
-	dollySpec := st.DollySpec
-	dollyTime := st.DollyTimeSecs
-	dollyPlaying := st.DollyPlaying
-	st.mu.Unlock()
-
-	var pendingSugs []noteSuggestionItem
-	for _, sug := range suggestions {
-		if sug.Status == "pending" {
-			pendingSugs = append(pendingSugs, sug)
-		}
-	}
 
 	myui.Row().
 		Label("notes-workbench").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
 		Children(func() {
-			// Column 1: Left 240px warm Papertrails sidebar (#F7F5EF, 1px #E6E3DA right border)
-			renderNotesSidebar(p, c, s, st, entries, activeEntry.ID, activeTab, favOnly, searchOpen, newMenuOpen, collapsed)
+			// Column 1: Left 240px warm Papertrails sidebar (tracks chromeRev + shell.Rev; never remounts active block editor!)
+			myui.Dynamic(func() {
+				if st.chromeRev != nil {
+					_ = st.chromeRev.Get()
+				}
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				st.scheduleNotesBootstrap(s)
+				snap := st.snapshotNotesChrome()
+				renderNotesSidebar(p, c, s, st, snap.entries, snap.activeEntry.ID, snap.activeTab, snap.favOnly, snap.searchOpen, snap.newMenuOpen, snap.collapsed)
+			})
 
 			// Columns 2 + 3: Top 44px document bar + content canvas & optional drawers/popovers
 			myui.Column().
 				Label("notes-main-pane").
 				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
 				Children(func() {
-					// Top 44px bar adapts cleanly to Library / Media-Note / Doc
-					switch activeTab {
-					case notesTabLibrary:
-						renderNotesLibraryTopBar(p, c, s, st)
-					case notesTabMedia:
-						renderNotesMediaTopBar(p, c, s, st, activeEntry, activeVersion)
-					default:
-						renderNotesTopBar(p, c, s, st, activeEntry, activeTab, activeVersion, len(pendingSugs))
-					}
-
-					// Interactive popovers / panels (all closed by default -> zero impact on 1440x900 parity)
-					if moreMenuOpen {
-						renderNotesMorePopover(p, c, s, st, activeEntry)
-					}
-					if coverPickerOpen {
-						renderNotesCoverPicker(p, c, s, st, activeEntry)
-					}
-					if slashMenuOpen {
-						renderNotesSlashMenu(p, c, s, st, activeEntry)
-					}
-					if unfurlOpen {
-						renderNotesUnfurlBar(p, c, s, st, activeEntry)
-					}
-					if assetPanelOpen {
-						renderNotesAssetDrawer(p, c, s, st, activeEntry)
-					}
+					// Top bar + popovers subscribe to chromeRev only.
+					myui.Dynamic(func() {
+						if st.chromeRev != nil {
+							_ = st.chromeRev.Get()
+						}
+						if s != nil && s.Rev != nil {
+							_ = s.Rev.Get()
+						}
+						snap := st.snapshotNotesChrome()
+						switch snap.activeTab {
+						case notesTabLibrary:
+							renderNotesLibraryTopBar(p, c, s, st)
+						case notesTabMedia:
+							renderNotesMediaTopBar(p, c, s, st, snap.activeEntry, snap.activeVersion)
+						default:
+							renderNotesTopBar(p, c, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs))
+						}
+						if snap.moreMenuOpen {
+							renderNotesMorePopover(p, c, s, st, snap.activeEntry)
+						}
+						if snap.coverPickerOpen {
+							renderNotesCoverPicker(p, c, s, st, snap.activeEntry)
+						}
+						if snap.slashMenuOpen {
+							renderNotesSlashMenu(p, c, s, st, snap.activeEntry)
+						}
+						if snap.unfurlOpen {
+							renderNotesUnfurlBar(p, c, s, st, snap.activeEntry)
+						}
+						if snap.assetPanelOpen {
+							renderNotesAssetDrawer(p, c, s, st, snap.activeEntry)
+						}
+					})
 
 					// Main body + optional right drawer (Revisions History / Directory Files)
 					myui.Row().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
 						myui.Column().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
-							switch activeTab {
-							case notesTabEditor:
-								renderNotesDocWithOutline(p, c, s, st, activeEntry, b0Text, b1Text, b2Text, tasks, activeOutline, tocExpanded, toggleExpanded, pendingSugs)
-							case notesTabMarkdown:
-								renderNotesMarkdownPane(p, c, s, mdSource)
-							case notesTabBase:
-								myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(c.warmPageBg)).Children(func() {
-									renderNotesBaseView(p, s, st, activeEntry.ID)
-								})
-							case notesTabWhiteboard:
-								myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).Children(func() {
-									renderNotesWhiteboardView(p, s, st)
-								})
-							case notesTabChart:
-								renderNotesChartPane(p, c, s, chartSpec)
-							case notesTabDolly:
-								renderNotesDollyPane(p, c, s, st, dollySpec, dollyTime, dollyPlaying)
-							case notesTabLibrary:
-								renderNotesLibraryGallery(p, c, s, st, entries)
-							case notesTabMedia:
-								renderNotesMediaView(p, c, s, st, activeEntry)
-							default:
-								renderNotesDocWithOutline(p, c, s, st, activeEntry, b0Text, b1Text, b2Text, tasks, activeOutline, tocExpanded, toggleExpanded, pendingSugs)
-							}
+							// Document / Tab Canvas subscribes to docRev only so typing & overlay menus preserve focus.
+							myui.Dynamic(func() {
+								if st.docRev != nil {
+									_ = st.docRev.Get()
+								}
+								snap := st.snapshotNotesDoc()
+								switch snap.activeTab {
+								case notesTabEditor:
+									renderNotesDocWithOutline(p, c, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
+								case notesTabMarkdown:
+									renderNotesMarkdownPane(p, c, s, snap.mdSource)
+								case notesTabBase:
+									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(c.warmPageBg)).Children(func() {
+										renderNotesBaseView(p, s, st, snap.activeEntry.ID)
+									})
+								case notesTabWhiteboard:
+									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).Children(func() {
+										renderNotesWhiteboardView(p, s, st)
+									})
+								case notesTabChart:
+									renderNotesChartPane(p, c, s, snap.chartSpec)
+								case notesTabDolly:
+									renderNotesDollyPane(p, c, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
+								case notesTabLibrary:
+									renderNotesLibraryGallery(p, c, s, st, snap.entries)
+								case notesTabMedia:
+									renderNotesMediaView(p, c, s, st, snap.activeEntry)
+								default:
+									renderNotesDocWithOutline(p, c, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
+								}
+							})
 						})
 
-						if historyOpen {
-							renderNotesHistoryDrawer(p, c, s, st, activeEntry)
-						}
-						if filesDrawerOpen {
-							renderNotesFilesDrawer(p, c, s, st, activeEntry)
-						}
+						myui.Dynamic(func() {
+							if st.chromeRev != nil {
+								_ = st.chromeRev.Get()
+							}
+							snap := st.snapshotNotesChrome()
+							if snap.historyOpen {
+								renderNotesHistoryDrawer(p, c, s, st, snap.activeEntry)
+							}
+							if snap.filesDrawerOpen {
+								renderNotesFilesDrawer(p, c, s, st, snap.activeEntry)
+							}
+						})
 					})
 				})
 		})
@@ -2493,6 +3320,26 @@ func renderNotesTopBar(
 						)
 					})
 				}
+				st.mu.Lock()
+				saveErr := st.lastEditError
+				savedSeq := st.lastSavedSeq
+				isDirty := st.editDirty
+				st.mu.Unlock()
+				if saveErr != "" {
+					myui.Text(nfTruncateRunes(saveErr, 36)).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11),
+						style.TextColor(p.Berry),
+						style.NoWrap(true),
+					)
+				} else if savedSeq > 0 && !isDirty && activeTab == notesTabEditor {
+					myui.Text(locales.NotesSaved()).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11),
+						style.TextColor(c.faint),
+						style.NoWrap(true),
+					)
+				}
 			})
 
 			// Right: 第 1 稿 + optional 建议 (1) pill + quiet action icons (matching note-doc-light.png & note-whiteboard-light.png 1:1)
@@ -2732,12 +3579,82 @@ func renderNotesDocWithOutline(
 	}
 
 	beginEditBlock := func(blockID, initialText string) {
+		st.mu.Lock()
+		prevEdit := st.EditingBlockID
+		st.mu.Unlock()
+		if prevEdit != "" && prevEdit != blockID {
+			st.commitEditDraftIfDirty(s, activeEntry.ID, false)
+		}
 		st.EditDraft.Set(initialText)
 		st.mu.Lock()
 		st.EditingBlockID = blockID
+		st.editingTableCell = ""
+		st.pendingCaret = -1
+		st.editDirty = false
 		st.mu.Unlock()
-		st.emitPresenceRPC(s, activeEntry.ID, blockID, "editing")
-		st.bump(s)
+		st.emitPresenceAsync(s, activeEntry.ID, blockID, "editing")
+		st.bumpDoc(s)
+	}
+
+	focusOrAppendTailBlock := func() {
+		st.mu.Lock()
+		inCustom := st.LoadedCustomDoc || st.ServerSynced
+		blocksCopy := cloneDocBlocksSlice(st.DocBlocks)
+		st.mu.Unlock()
+
+		if len(blocksCopy) == 0 && inCustom {
+			starter := starterDocBlocksForCreatedNote(activeEntry.Title)
+			ops := make([]protocol.DocMutationOp, 0, len(starter))
+			for _, b := range starter {
+				curB := b
+				ops = append(ops, protocol.DocMutationOp{
+					Op:          protocol.DocMutationOpInsertBlock,
+					InsertBlock: &protocol.DocMutationInsertBlock{Block: curB},
+				})
+			}
+			st.mu.Lock()
+			st.DocBlocks = starter
+			st.lastPersistedBlocks = cloneDocBlocksSlice(starter)
+			st.EditingBlockID = starter[1].ID
+			st.pendingCaret = 0
+			st.editDirty = false
+			st.mu.Unlock()
+			st.EditDraft.Set("")
+			if activeEntry.ID != "" {
+				_ = st.applyDocOpsRPC(s, activeEntry.ID, ops, "initialize starter blocks")
+			}
+			st.bumpDoc(s)
+			return
+		}
+		if len(blocksCopy) > 0 {
+			last := blocksCopy[len(blocksCopy)-1]
+			if last.Kind.Type == protocol.BlockKindTypeProse && strings.TrimSpace(docBlockPlainText(last)) == "" {
+				beginEditBlock(last.ID, "")
+				return
+			}
+		}
+		st.mu.Lock()
+		st.NextBlockSeq++
+		newID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
+		var afterPtr *string
+		if len(blocksCopy) > 0 {
+			lastID := blocksCopy[len(blocksCopy)-1].ID
+			afterPtr = &lastID
+		}
+		newBlk := protocol.DocBlock{
+			ID:   newID,
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: ""}},
+		}
+		prev := cloneDocBlocksSlice(st.DocBlocks)
+		next := append(cloneDocBlocksSlice(st.DocBlocks), newBlk)
+		st.EditingBlockID = newID
+		st.pendingCaret = 0
+		st.editDirty = false
+		st.mu.Unlock()
+		st.EditDraft.Set("")
+		_ = afterPtr
+		st.commitDocBlocksMutationRPC(s, activeEntry.ID, prev, next, "append prose block", platform.IsAppRunning())
+		st.bumpDoc(s)
 	}
 
 	myui.Box().
@@ -2745,15 +3662,18 @@ func renderNotesDocWithOutline(
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
 		Children(func() {
 			// Center scrollable document body symmetrically centered inside workspace (x=542..1210, w=668, y=84 cover)
-			myui.Column().
+			scrollCol := myui.Column().
 				Style(
 					style.Width(style.Percent(100)),
 					style.Height(style.Percent(100)),
 					style.Overflow(style.Scroll),
 					style.Align(style.Center),
 					style.Padding(40, 44, 110, 44),
-				).
-				Children(func() {
+				)
+			if st.docScroll != nil {
+				scrollCol = scrollCol.TrackScroll(st.docScroll)
+			}
+			scrollCol.Children(func() {
 					myui.Column().
 						Style(style.Width(style.Percent(100)), style.MaxWidth(668), style.Gap(15)).
 						Children(func() {
@@ -2806,22 +3726,56 @@ func renderNotesDocWithOutline(
 
 							if loadedCustomDoc || serverSynced {
 								if len(docBlocks) > 0 {
+									numOrd := 0
 									for _, blk := range docBlocks {
-										renderNotesExtraDocBlock(p, c, s, st, activeEntry.ID, blk, editingBlockID, beginEditBlock)
+										if blk.Kind.Type == protocol.BlockKindTypeNumbered {
+											numOrd++
+										} else {
+											numOrd = 0
+										}
+										renderNotesExtraDocBlockWithOrd(p, c, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
 									}
+									// Trailing click-to-type area below the last block so the document always feels alive & editable.
+									myui.Box().
+										Label("notes-doc-append-tail").
+										Style(
+											style.Width(style.Percent(100)),
+											style.MinHeight(120),
+											style.Padding(8, 6),
+											style.Cursor(style.CursorText),
+										).
+										OnClick(focusOrAppendTailBlock)
 								} else {
-									myui.Text(activeEntry.Title).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(28),
-										style.FontWeight(600),
-										style.LineHeight(1.2),
-										style.TextColor(c.ink),
-									)
-									myui.Text(locales.NotesEmptyDocumentUseInsert()).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.TextColor(c.muted),
-									)
+									titleText := strings.TrimSpace(activeEntry.Title)
+									if titleText == "" {
+										titleText = locales.NotesEmptyTitlePlaceholder()
+									}
+									myui.Box().
+										Label("notes-empty-doc-title").
+										Style(style.Width(style.Percent(100)), style.Padding(4, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
+										OnClick(func() {
+											focusOrAppendTailBlock()
+										}).
+										Children(func() {
+											myui.Text(titleText).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(28),
+												style.FontWeight(600),
+												style.LineHeight(1.2),
+												style.TextColor(c.ink),
+											)
+										})
+									myui.Box().
+										Label("notes-empty-doc-start").
+										Style(style.Width(style.Percent(100)), style.MinHeight(120), style.Padding(8, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
+										OnClick(focusOrAppendTailBlock).
+										Children(func() {
+											myui.Text(locales.NotesClickToWritePrompt()).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(13.5),
+												style.TextColor(c.faint),
+											)
+										})
 								}
 							} else {
 								// Document Title (TSX BlockDocHeader.tsx:72: text-3xl = 30px font-bold leading-tight)
@@ -3168,9 +4122,24 @@ func renderNotesDocWithOutline(
 								})
 
 								// User-inserted slash/embed/media blocks appear seamlessly below
+								numOrd := 0
 								for _, blk := range docBlocks {
-									renderNotesExtraDocBlock(p, c, s, st, activeEntry.ID, blk, editingBlockID, beginEditBlock)
+									if blk.Kind.Type == protocol.BlockKindTypeNumbered {
+										numOrd++
+									} else {
+										numOrd = 0
+									}
+									renderNotesExtraDocBlockWithOrd(p, c, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
 								}
+								myui.Box().
+									Label("notes-doc-append-tail").
+									Style(
+										style.Width(style.Percent(100)),
+										style.MinHeight(96),
+										style.Padding(6, 6),
+										style.Cursor(style.CursorText),
+									).
+									OnClick(focusOrAppendTailBlock)
 							}
 						})
 				})
@@ -3337,6 +4306,14 @@ func docBlockPlainText(blk protocol.DocBlock) string {
 		if blk.Kind.Heading != nil {
 			return blk.Kind.Heading.Text
 		}
+	case protocol.BlockKindTypeBulleted:
+		if blk.Kind.Bulleted != nil {
+			return blk.Kind.Bulleted.Text
+		}
+	case protocol.BlockKindTypeNumbered:
+		if blk.Kind.Numbered != nil {
+			return blk.Kind.Numbered.Text
+		}
 	case protocol.BlockKindTypeTodo:
 		if blk.Kind.Todo != nil {
 			return blk.Kind.Todo.Text
@@ -3356,6 +4333,22 @@ func docBlockPlainText(blk protocol.DocBlock) string {
 	case protocol.BlockKindTypeToggle:
 		if blk.Kind.Toggle != nil {
 			return blk.Kind.Toggle.Title
+		}
+	case protocol.BlockKindTypeMath:
+		if blk.Kind.Math != nil {
+			return blk.Kind.Math.Expression
+		}
+	case protocol.BlockKindTypeDiagram:
+		if blk.Kind.Diagram != nil {
+			return blk.Kind.Diagram.Source
+		}
+	case protocol.BlockKindTypeEmbed:
+		if blk.Kind.Embed != nil {
+			return blk.Kind.Embed.Url
+		}
+	case protocol.BlockKindTypeMedia:
+		if blk.Kind.Media != nil && blk.Kind.Media.Caption != nil {
+			return *blk.Kind.Media.Caption
 		}
 	case protocol.BlockKindTypeProse:
 		if blk.Kind.Prose != nil {
@@ -3379,6 +4372,12 @@ func (st *notesViewState) convertDocBlockTypeRPC(s *shell.Shell, noteID, blockID
 		return false
 	}
 	txt := docBlockPlainText(st.DocBlocks[idx])
+	if st.EditingBlockID == blockID {
+		draftTxt := st.EditDraft.Get()
+		if draftTxt != "" {
+			txt = draftTxt
+		}
+	}
 	if strings.TrimSpace(txt) == "" {
 		txt = "新建内容块"
 	}
@@ -3386,6 +4385,10 @@ func (st *notesViewState) convertDocBlockTypeRPC(s *shell.Shell, noteID, blockID
 	switch target {
 	case protocol.BlockKindTypeHeading:
 		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 2, Text: txt}}
+	case protocol.BlockKindTypeBulleted:
+		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: txt}}
+	case protocol.BlockKindTypeNumbered:
+		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeNumbered, Numbered: &protocol.BlockText{Text: txt}}
 	case protocol.BlockKindTypeTodo:
 		nextKind = protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: false, Text: txt}}
 	case protocol.BlockKindTypeCallout:
@@ -3417,7 +4420,7 @@ func (st *notesViewState) convertDocBlockTypeRPC(s *shell.Shell, noteID, blockID
 		Op:          protocol.DocMutationOpUpdateBlock,
 		UpdateBlock: &protocol.DocMutationUpdateBlock{Block: updatedBlk},
 	}}, "convert block "+blockID)
-	st.bump(s)
+	st.bumpDoc(s)
 	return true
 }
 
@@ -3452,21 +4455,35 @@ func (st *notesViewState) applyInlineFormat(s *shell.Shell, blockID, format stri
 		}}, st.Suggestions...)
 		st.LastStatusMsg = "已提交内联建议 " + sugID
 		st.mu.Unlock()
+		st.bumpChrome(s)
+		return
 	}
-	st.bump(s)
+	noteID := st.SelectedNoteID.Get()
+	st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, st.EditDraft.Get())
+	if !platform.IsAppRunning() && s != nil {
+		s.Bump()
+	}
 }
 
 func (st *notesViewState) insertInlineMention(s *shell.Shell, token string) {
 	cur := st.EditDraft.Get()
+	if stripped, ok := strings.CutSuffix(cur, "@"); ok {
+		cur = stripped
+	}
 	if cur != "" && !strings.HasSuffix(cur, " ") {
 		cur += " "
 	}
-	st.EditDraft.Set(cur + token + " ")
+	nextVal := cur + token + " "
+	st.EditDraft.Set(nextVal)
 	st.mu.Lock()
 	st.MentionMenuOpen = false
+	blockID := st.EditingBlockID
 	st.LastStatusMsg = "已插入引用 " + token
 	st.mu.Unlock()
-	st.bump(s)
+	if blockID != "" {
+		st.updateLocalBlockDraftAndScheduleSave(s, st.SelectedNoteID.Get(), blockID, nextVal)
+	}
+	st.bumpOverlay(s)
 }
 
 func renderNotesInlineBlockEditor(
@@ -3478,102 +4495,556 @@ func renderNotesInlineBlockEditor(
 	allowDelete bool,
 ) {
 	st.mu.Lock()
-	mentionOpen := st.MentionMenuOpen
+	var activeBlk *protocol.DocBlock
+	ordinal := 1
+	for i := range st.DocBlocks {
+		if st.DocBlocks[i].Kind.Type == protocol.BlockKindTypeNumbered {
+			if st.DocBlocks[i].ID == blockID {
+				cp := st.DocBlocks[i]
+				activeBlk = &cp
+				break
+			}
+			ordinal++
+		} else {
+			ordinal = 1
+		}
+		if st.DocBlocks[i].ID == blockID {
+			cp := st.DocBlocks[i]
+			activeBlk = &cp
+			break
+		}
+	}
+	caretPending := st.pendingCaret
+	st.pendingCaret = -1
 	st.mu.Unlock()
 
-	myui.Column().
-		Label("notes-inline-editor-"+blockID).
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(8),
-			style.Gap(6),
-			style.Radius(components.DefaultRadii.MD),
-			style.Background(c.sidebarBg),
-			style.BorderWidth(1),
-			style.BorderColor(c.accent),
-		).
-		Children(func() {
-			// Floating inline formatting toolbar: Bold / Italic / Code / Link / Suggest / @mention
-			myui.Row().Label("notes-inline-format-bar").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				for _, fmtOpt := range []struct {
-					id   string
-					text string
-				}{
-					{"bold", "B"},
-					{"italic", "I"},
-					{"code", "</>"},
-					{"link", locales.NotesLink()},
-					{"suggest", locales.NotesSuggest()},
-				} {
-					cur := fmtOpt
-					components.ActionButton(cur.text, components.ButtonGhost, p).
-						Label("notes-fmt-" + cur.id).
-						OnClick(func() {
-							st.applyInlineFormat(s, blockID, cur.id)
-						})
-				}
-				components.ActionButton(locales.NotesMention(), components.ButtonGhost, p).
-					Label("notes-mention-toggle").
-					OnClick(func() {
-						st.mu.Lock()
-						st.MentionMenuOpen = !st.MentionMenuOpen
-						st.mu.Unlock()
-						st.bump(s)
-					})
-			})
+	curText := st.EditDraft.Peek()
+	runeTotal := utf8.RuneCountInString(curText)
+	caretPos := runeTotal
+	if caretPending >= 0 && caretPending <= runeTotal {
+		caretPos = caretPending
+	}
 
-			if mentionOpen {
-				myui.Row().Label("notes-mention-menu").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					for _, ref := range []struct {
-						id    string
-						token string
+	// Match block typography faithfully inside the live in-place editor.
+	fontFam := components.DefaultTypography.Sans
+	fontSize := float32(13.5)
+	fontWeight := 400
+	italic := false
+	textColor := c.ink
+	lineH := float32(1.55)
+	minLines, maxLines := 1, 14
+	bgCol := c.sidebarBg
+	var borderAttr []style.Attr
+	borderAttr = append(borderAttr, style.BorderWidth(1), style.BorderColor(c.accent))
+
+	kind := protocol.BlockKindTypeProse
+	if activeBlk != nil {
+		kind = activeBlk.Kind.Type
+	} else if blockID == "b0" {
+		kind = protocol.BlockKindTypeHeading
+	} else if blockID == "b2" {
+		kind = protocol.BlockKindTypeCallout
+	}
+
+	switch kind {
+	case protocol.BlockKindTypeHeading:
+		lvl := uint8(2)
+		if blockID == "b0" {
+			lvl = 1
+		} else if activeBlk != nil && activeBlk.Kind.Heading != nil {
+			lvl = activeBlk.Kind.Heading.Level
+		}
+		if lvl == 1 {
+			fontSize = 28
+			fontWeight = 600
+			lineH = 1.25
+		} else if lvl >= 3 {
+			fontSize = 16
+			fontWeight = 500
+			lineH = 1.4
+		} else {
+			fontSize = 20
+			fontWeight = 600
+			lineH = 1.35
+		}
+		placeholder = locales.NotesDocumentTitle()
+	case protocol.BlockKindTypeCode, protocol.BlockKindTypeMath, protocol.BlockKindTypeDiagram:
+		fontFam = components.DefaultTypography.Mono
+		fontSize = 12.5
+		lineH = 1.5
+		minLines, maxLines = 3, 24
+		placeholder = locales.NotesCodePlaceholder()
+	case protocol.BlockKindTypeQuote:
+		italic = true
+		textColor = c.muted
+		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 2), style.BorderColor(c.accent)}
+	case protocol.BlockKindTypeCallout:
+		bgCol = c.calloutBg
+		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 3), style.BorderColor(c.calloutEdge)}
+	case protocol.BlockKindTypeBulleted:
+		placeholder = locales.NotesBulletedItemPlaceholder()
+	case protocol.BlockKindTypeNumbered:
+		placeholder = locales.NotesNumberedItemPlaceholder()
+	case protocol.BlockKindTypeTodo:
+		placeholder = locales.NotesTodoItemPlaceholder()
+	}
+
+	cardAttrs := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.Padding(8),
+		style.Gap(6),
+		style.Radius(components.DefaultRadii.MD),
+		style.Background(bgCol),
+	}
+	cardAttrs = append(cardAttrs, borderAttr...)
+
+	myui.Column().
+		Label("notes-inline-editor-" + blockID).
+		Style(cardAttrs...).
+		Children(func() {
+			// Floating inline formatting toolbar: KeepFocus() so clicking formatting does NOT blur the TextArea.
+			myui.Row().
+				Label("notes-inline-format-bar").
+				KeepFocus().
+				Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).
+				Children(func() {
+					for _, fmtOpt := range []struct {
+						id   string
+						text string
 					}{
-						{"issue-5", "@issue #5"},
-						{"issue-14", "@issue #14"},
-						{"agent-shenkuo", "@agent 沈括"},
-						{"agent-linhui", "@agent 林徽"},
+						{"bold", "B"},
+						{"italic", "I"},
+						{"code", "</>"},
+						{"link", locales.NotesLink()},
+						{"suggest", locales.NotesSuggest()},
 					} {
-						cur := ref
-						components.ActionButton(cur.token, components.ButtonSecondary, p).
-							Label("notes-mention-" + cur.id).
+						cur := fmtOpt
+						components.ActionButton(cur.text, components.ButtonGhost, p).
+							Label("notes-fmt-" + cur.id).
 							OnClick(func() {
-								st.insertInlineMention(s, cur.token)
+								st.applyInlineFormat(s, blockID, cur.id)
 							})
 					}
+					components.ActionButton(locales.NotesMention(), components.ButtonGhost, p).
+						Label("notes-mention-toggle").
+						OnClick(func() {
+							st.mu.Lock()
+							st.MentionMenuOpen = !st.MentionMenuOpen
+							st.mu.Unlock()
+							st.bumpOverlay(s)
+						})
 				})
-			}
 
-			inp := myui.TextInput(st.EditDraft)
-			inp.Placeholder(placeholder)
-			inp.Style(
-				style.Width(style.Percent(100)),
-				style.Height(30),
-				style.PaddingX(8),
-				style.Radius(6),
-				style.Background(c.canvasBg),
-				style.BorderWidth(1),
-				style.BorderColor(c.border),
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.TextColor(c.ink),
-			)
-			inp.OnChange(func() {
-				val := strings.TrimSpace(st.EditDraft.Get())
-				if strings.HasPrefix(val, "/") {
+			// Dynamic overlay (@mention & /slash triggers) inside KeepFocus wrapper so active TextArea stays mounted & focused!
+			myui.Box().KeepFocus().Children(func() {
+				myui.Dynamic(func() {
+					if st.overlayRev != nil {
+						_ = st.overlayRev.Get()
+					}
 					st.mu.Lock()
-					st.SlashMenuOpen = true
-					st.SlashAfterBlockID = blockID
+					mentionOpen := st.MentionMenuOpen
+					slashOpen := st.SlashMenuOpen && st.SlashAfterBlockID == blockID
 					st.mu.Unlock()
-					st.bump(s)
-				} else if strings.HasSuffix(val, "@") {
-					st.mu.Lock()
-					st.MentionMenuOpen = true
-					st.mu.Unlock()
-					st.bump(s)
-				}
+					if mentionOpen {
+						myui.Row().Label("notes-mention-menu").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.PaddingY(2)).Children(func() {
+							for _, ref := range []struct {
+								id    string
+								token string
+							}{
+								{"issue-5", "@issue #5"},
+								{"issue-14", "@issue #14"},
+								{"agent-shenkuo", "@agent 沈括"},
+								{"agent-linhui", "@agent 林徽"},
+							} {
+								cur := ref
+								components.ActionButton(cur.token, components.ButtonSecondary, p).
+									Label("notes-mention-" + cur.id).
+									OnClick(func() {
+										st.insertInlineMention(s, cur.token)
+									})
+							}
+						})
+					}
+					if slashOpen {
+						myui.Row().Label("notes-inline-slash-bar").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.PaddingY(2)).Children(func() {
+							for _, sit := range []struct {
+								id    string
+								label string
+								kind  protocol.BlockKindType
+							}{
+								{"h2", "H2", protocol.BlockKindTypeHeading},
+								{"bulleted", "• " + locales.NotesBulletedItemPlaceholder(), protocol.BlockKindTypeBulleted},
+								{"numbered", "1. " + locales.NotesNumberedItemPlaceholder(), protocol.BlockKindTypeNumbered},
+								{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo},
+								{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout},
+								{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote},
+								{"code", locales.NotesCode(), protocol.BlockKindTypeCode},
+								{"table", locales.NotesTable(), protocol.BlockKindTypeTable},
+								{"divider", "---", protocol.BlockKindTypeDivider},
+							} {
+								cur := sit
+								components.ActionButton(cur.label, components.ButtonSecondary, p).
+									Label("notes-inline-slash-" + cur.id).
+									OnClick(func() {
+										st.insertSlashBlockRPC(s, noteID, cur.kind)
+									})
+							}
+						})
+					}
+				})
 			})
-			inp.Label("notes-inline-input-" + blockID)
-			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+
+			// Live block gutter + TextAreaBase input (supports multiline wrapping, IME, Enter split, Backspace merge, Arrow nav).
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Start)).Children(func() {
+				switch kind {
+				case protocol.BlockKindTypeBulleted:
+					myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(14), style.TextColor(c.muted), style.PaddingTop(4), style.NoShrink(true))
+				case protocol.BlockKindTypeNumbered:
+					myui.Text(fmt.Sprintf("%d.", ordinal)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted), style.PaddingTop(5), style.NoShrink(true))
+				case protocol.BlockKindTypeTodo:
+					checked := activeBlk != nil && activeBlk.Kind.Todo != nil && activeBlk.Kind.Todo.Checked
+					myui.Box().KeepFocus().Style(style.PaddingTop(4)).Children(func() {
+						myui.ButtonBase().
+							Style(style.Width(16), style.Height(16), style.Radius(4), style.Background(c.canvasBg), style.BorderWidth(1.2), style.BorderColor(c.borderStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+							OnClick(func() {
+								next := !checked
+								curTxt := st.EditDraft.Get()
+								st.mu.Lock()
+								st.DocBlocks = note.ReplaceBlockByID(st.DocBlocks, blockID, func(b *protocol.DocBlock) protocol.DocBlock {
+									cp := *b
+									cp.Kind = protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: next, Text: curTxt}}
+									return cp
+								})
+								curr := cloneDocBlocksSlice(st.DocBlocks)
+								prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
+								if prev == nil {
+									prev = curr
+								}
+								st.mu.Unlock()
+								st.commitDocBlocksMutationRPC(s, noteID, prev, curr, "toggle todo "+blockID, platform.IsAppRunning())
+								st.bumpDoc(s)
+							}).
+							Children(func() {
+								if checked {
+									components.Icon("check", 11, c.accent)
+								}
+							})
+					})
+				}
+
+				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+					if kind == protocol.BlockKindTypeCode {
+						lang := "text"
+						if activeBlk != nil && activeBlk.Kind.Code != nil && activeBlk.Kind.Code.Language != nil && *activeBlk.Kind.Code.Language != "" {
+							lang = *activeBlk.Kind.Code.Language
+						}
+						myui.Text(lang).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(c.faint))
+					} else if kind == protocol.BlockKindTypeCallout {
+						cTitle := locales.NotesCallout()
+						if blockID == "b2" {
+							cTitle = "本周封板与财务截单提醒"
+						} else if activeBlk != nil && activeBlk.Kind.Callout != nil && activeBlk.Kind.Callout.Title != nil && *activeBlk.Kind.Callout.Title != "" {
+							cTitle = *activeBlk.Kind.Callout.Title
+						}
+						myui.Text(cTitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(c.ink))
+					}
+
+					ta := myui.TextAreaBase(st.EditDraft)
+					ta.Placeholder(placeholder)
+					ta.Lines(minLines, maxLines)
+					ta.SetTextSelection(caretPos, caretPos)
+					ta.OnChange(func() {
+						val := st.EditDraft.Get()
+						// Live Markdown input rule when editing a Prose block (guard against CJK IME composition!).
+						if !ta.Composing() {
+							st.mu.Lock()
+							curBlk := note.FindBlock(st.DocBlocks, blockID)
+							isProse := curBlk != nil && curBlk.Kind.Type == protocol.BlockKindTypeProse
+							st.mu.Unlock()
+							if isProse {
+								if ruleRes, ok := note.MatchMarkdownInputRule(val, blockID, false); ok && ruleRes.Block != nil {
+									newBlk := *ruleRes.Block
+									newTxt := docBlockPlainText(newBlk)
+									st.mu.Lock()
+									prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
+									if prev == nil {
+										prev = cloneDocBlocksSlice(st.DocBlocks)
+									}
+									next := note.ReplaceBlockByID(st.DocBlocks, blockID, func(_ *protocol.DocBlock) protocol.DocBlock {
+										return newBlk
+									})
+									st.pendingCaret = utf8.RuneCountInString(newTxt)
+									st.mu.Unlock()
+									st.EditDraft.Set(newTxt)
+									st.commitDocBlocksMutationRPC(s, noteID, prev, next, "input rule convert "+string(newBlk.Kind.Type), platform.IsAppRunning())
+									st.bumpDoc(s)
+									return
+								}
+							}
+						}
+
+						st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, val)
+
+						// Slash & @mention trigger updates ONLY overlayRev -> active TextArea NEVER blurs!
+						_, slashHit := note.DetectSlashTrigger(val, nil)
+						slashOpen := slashHit || strings.HasPrefix(strings.TrimSpace(val), "/")
+						mentionOpenNext := strings.HasSuffix(val, "@")
+						st.mu.Lock()
+						changedOverlay := st.SlashMenuOpen != slashOpen || (mentionOpenNext && !st.MentionMenuOpen)
+						st.SlashMenuOpen = slashOpen
+						if slashOpen {
+							st.SlashAfterBlockID = blockID
+						}
+						if mentionOpenNext {
+							st.MentionMenuOpen = true
+						}
+						st.mu.Unlock()
+						if changedOverlay {
+							st.bumpOverlay(s)
+						}
+					})
+					ta.OnTextKey(func(tk myui.TextKey) bool {
+						if ta.Composing() {
+							return false
+						}
+						switch tk.Key {
+						case myui.KeyEscape:
+							st.mu.Lock()
+							overlayOpen := st.SlashMenuOpen || st.MentionMenuOpen
+							if overlayOpen {
+								st.SlashMenuOpen = false
+								st.MentionMenuOpen = false
+							}
+							st.mu.Unlock()
+							if overlayOpen {
+								st.bumpOverlay(s)
+								return true
+							}
+							st.commitInlineBlockEditRPC(s, noteID, blockID, tk.Text())
+							return true
+
+						case myui.KeyTab:
+							if kind == protocol.BlockKindTypeBulleted || kind == protocol.BlockKindTypeNumbered || kind == protocol.BlockKindTypeTodo {
+								st.mu.Lock()
+								prev := cloneDocBlocksSlice(st.DocBlocks)
+								st.mu.Unlock()
+								var next []protocol.DocBlock
+								var ok bool
+								if (tk.Mods & myui.Shift) != 0 {
+									next, ok = note.OutdentBlock(prev, blockID)
+								} else {
+									next, ok = note.IndentBlock(prev, blockID)
+								}
+								if ok {
+									st.commitDocBlocksMutationRPC(s, noteID, prev, next, "indent block "+blockID, platform.IsAppRunning())
+									st.bumpDoc(s)
+									return true
+								}
+							}
+
+						case myui.KeyEnter:
+							if (tk.Mods & myui.Shift) != 0 {
+								return false // Shift+Enter inserts newline inside block
+							}
+							multilineCode := kind == protocol.BlockKindTypeCode || kind == protocol.BlockKindTypeMath || kind == protocol.BlockKindTypeDiagram
+							cmdOrCtrl := (tk.Mods & (myui.Super | myui.Ctrl)) != 0
+							if multilineCode && !cmdOrCtrl {
+								return false // Enter inserts newline inside Code/Math/Diagram
+							}
+							curVal := tk.Text()
+							selStart, selEnd := ta.TextSelection()
+							st.mu.Lock()
+							inDoc := note.FindBlock(st.DocBlocks, blockID) != nil
+							prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
+							if prev == nil {
+								prev = cloneDocBlocksSlice(st.DocBlocks)
+							}
+							// Ensure latest text is captured in working slice before split
+							working := note.ReplaceBlockByID(st.DocBlocks, blockID, func(b *protocol.DocBlock) protocol.DocBlock {
+								cp := *b
+								setDocBlockEditableText(&cp, curVal)
+								return cp
+							})
+							st.mu.Unlock()
+
+							if !inDoc {
+								st.commitInlineBlockEditRPC(s, noteID, blockID, curVal)
+								return true
+							}
+
+							u16Start := runesToUTF16Offset(curVal, selStart)
+							u16End := runesToUTF16Offset(curVal, selEnd)
+							splitRes, ok := note.SplitBlockAtSelection(working, blockID, u16Start, u16End, nil)
+							if !ok {
+								// Non-splittable container (Quote/Callout/Toggle/Code+Cmd): keep current block & insert a Prose block below
+								st.mu.Lock()
+								st.NextBlockSeq++
+								nextID := fmt.Sprintf("blk_%d", st.NextBlockSeq)
+								st.mu.Unlock()
+								newBlk := protocol.DocBlock{
+									ID:   nextID,
+									Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: ""}},
+								}
+								afterPtr := blockID
+								nextBlocks := note.InsertBlockAfter(working, &afterPtr, newBlk)
+								st.commitDocBlocksMutationRPC(s, noteID, prev, nextBlocks, "insert block after "+blockID, platform.IsAppRunning())
+								st.mu.Lock()
+								st.EditingBlockID = nextID
+								st.pendingCaret = 0
+								st.SlashMenuOpen = false
+								st.MentionMenuOpen = false
+								st.mu.Unlock()
+								st.EditDraft.Set("")
+								st.bumpDoc(s)
+								return true
+							}
+
+							var focusTxt string
+							if fBlk := note.FindBlock(splitRes.Blocks, splitRes.Focus.BlockID); fBlk != nil {
+								focusTxt = docBlockPlainText(*fBlk)
+							}
+							caretRune := 0
+							if splitRes.Focus.Caret != nil && splitRes.Focus.Caret.Kind == note.FocusCaretOffset {
+								caretRune = utf16ToRuneOffset(focusTxt, int(splitRes.Focus.Caret.Offset))
+							}
+							st.commitDocBlocksMutationRPC(s, noteID, prev, splitRes.Blocks, "split block "+blockID, platform.IsAppRunning())
+							st.mu.Lock()
+							st.EditingBlockID = splitRes.Focus.BlockID
+							st.pendingCaret = caretRune
+							st.SlashMenuOpen = false
+							st.MentionMenuOpen = false
+							st.mu.Unlock()
+							st.EditDraft.Set(focusTxt)
+							st.bumpDoc(s)
+							return true
+
+						case myui.KeyBackspace:
+							if tk.Mods != 0 {
+								return false
+							}
+							selStart, selEnd := ta.TextSelection()
+							if selStart != 0 || selEnd != 0 {
+								return false
+							}
+							curVal := tk.Text()
+							st.mu.Lock()
+							inDoc := note.FindBlock(st.DocBlocks, blockID) != nil
+							if !inDoc {
+								st.mu.Unlock()
+								return false
+							}
+							prev := cloneDocBlocksSlice(st.lastPersistedBlocks)
+							if prev == nil {
+								prev = cloneDocBlocksSlice(st.DocBlocks)
+							}
+							working := note.ReplaceBlockByID(st.DocBlocks, blockID, func(b *protocol.DocBlock) protocol.DocBlock {
+								cp := *b
+								setDocBlockEditableText(&cp, curVal)
+								return cp
+							})
+							st.mu.Unlock()
+
+							mergeRes, ok := note.MergeBlockBackward(working, blockID)
+							if !ok || len(mergeRes.Blocks) == 0 {
+								return false
+							}
+							var focusTxt string
+							if fBlk := note.FindBlock(mergeRes.Blocks, mergeRes.Focus.BlockID); fBlk != nil {
+								focusTxt = docBlockPlainText(*fBlk)
+							}
+							caretRune := utf8.RuneCountInString(focusTxt)
+							if mergeRes.Focus.Caret != nil {
+								switch mergeRes.Focus.Caret.Kind {
+								case note.FocusCaretStart:
+									caretRune = 0
+								case note.FocusCaretOffset:
+									caretRune = utf16ToRuneOffset(focusTxt, int(mergeRes.Focus.Caret.Offset))
+								}
+							}
+							st.commitDocBlocksMutationRPC(s, noteID, prev, mergeRes.Blocks, "merge block "+blockID, platform.IsAppRunning())
+							st.mu.Lock()
+							st.EditingBlockID = mergeRes.Focus.BlockID
+							st.pendingCaret = caretRune
+							st.SlashMenuOpen = false
+							st.MentionMenuOpen = false
+							st.mu.Unlock()
+							st.EditDraft.Set(focusTxt)
+							st.bumpDoc(s)
+							return true
+
+						case myui.KeyUp, myui.KeyDown:
+							if tk.Mods != 0 {
+								return false
+							}
+							curVal := tk.Text()
+							selStart, selEnd := ta.TextSelection()
+							if selStart != selEnd {
+								return false
+							}
+							prev := tk.Key == myui.KeyUp
+							runeTotal := utf8.RuneCountInString(curVal)
+							atBoundary := (prev && selStart == 0) || (!prev && selStart == runeTotal)
+							if strings.Contains(curVal, "\n") && !atBoundary {
+								return false
+							}
+							if !atBoundary && len([]rune(curVal)) > 0 {
+								// Let cursor move within the single line unless already at start (Up) / end (Down)
+								return false
+							}
+							st.mu.Lock()
+							blocksCopy := cloneDocBlocksSlice(st.DocBlocks)
+							st.mu.Unlock()
+							nextID, nextTxt, ok := findEditableNeighborBlock(blocksCopy, blockID, prev)
+							if !ok {
+								return false
+							}
+							st.commitInlineBlockEditWithExitRPC(s, noteID, blockID, curVal, false)
+							st.mu.Lock()
+							st.EditingBlockID = nextID
+							if prev {
+								st.pendingCaret = -1
+							} else {
+								st.pendingCaret = 0
+							}
+							st.editDirty = false
+							st.mu.Unlock()
+							st.EditDraft.Set(nextTxt)
+							st.bumpDoc(s)
+							return true
+						}
+						return false
+					})
+
+					editorAttrs := []style.Attr{
+						style.Width(style.Percent(100)),
+						style.Padding(4, 6),
+						style.Radius(6),
+						style.Background(c.canvasBg),
+						style.BorderWidth(1),
+						style.BorderColor(c.border),
+						style.Font(fontFam),
+						style.FontSize(fontSize),
+						style.FontWeight(fontWeight),
+						style.LineHeight(lineH),
+						style.Italic(italic),
+						style.TextColor(textColor),
+					}
+					ta.Key("notes-editor-input-" + noteID + "-" + blockID).
+						Label("notes-inline-input-" + blockID).
+						Style(editorAttrs...).
+						AutoFocus(myui.FocusOptions{PreventScroll: true}).
+						OnFocusLeave(func() {
+							st.mu.Lock()
+							stillEditing := st.EditingBlockID == blockID
+							st.mu.Unlock()
+							if stillEditing {
+								st.commitEditDraftIfDirty(s, noteID, false)
+							}
+						})
+				})
+			})
+
+			myui.Row().KeepFocus().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					nfOliveButton(c, locales.CommonSave(), "notes-block-save", "", func() {
 						st.commitInlineBlockEditRPC(s, noteID, blockID, st.EditDraft.Get())
@@ -3585,7 +5056,7 @@ func renderNotesInlineBlockEditor(
 							st.SlashMenuOpen = !st.SlashMenuOpen
 							st.SlashAfterBlockID = blockID
 							st.mu.Unlock()
-							st.bump(s)
+							st.bumpOverlay(s)
 						})
 					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
 						Label("notes-block-cancel").
@@ -3593,8 +5064,10 @@ func renderNotesInlineBlockEditor(
 							st.mu.Lock()
 							st.EditingBlockID = ""
 							st.MentionMenuOpen = false
+							st.SlashMenuOpen = false
+							st.editDirty = false
 							st.mu.Unlock()
-							st.bump(s)
+							st.bumpDoc(s)
 						})
 				})
 				if allowDelete {
@@ -3634,6 +5107,12 @@ func renderNotesInlineBlockEditor(
 					})
 				}
 			})
+
+			myui.Text(locales.NotesEnterToNewBlockHint()).Style(
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(10.5),
+				style.TextColor(c.faint),
+			)
 		})
 }
 
@@ -3647,11 +5126,33 @@ func renderNotesExtraDocBlock(
 	editingBlockID string,
 	beginEdit func(blockID, initialText string),
 ) {
+	renderNotesExtraDocBlockWithOrd(p, c, s, st, noteID, blk, editingBlockID, 1, beginEdit)
+}
+
+func renderNotesExtraDocBlockWithOrd(
+	p components.Palette,
+	c nfPalette,
+	s *shell.Shell,
+	st *notesViewState,
+	noteID string,
+	blk protocol.DocBlock,
+	editingBlockID string,
+	numberedOrdinal int,
+	beginEdit func(blockID, initialText string),
+) {
 	if editingBlockID == blk.ID {
 		renderNotesInlineBlockEditor(p, c, s, st, noteID, blk.ID, locales.NotesEditBlock(), true)
 		return
 	}
 	cur := blk
+	hoverBlockStyle := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.MinHeight(26),
+		style.Padding(3, 6),
+		style.Radius(components.DefaultRadii.SM),
+		style.Hover(style.Background(c.hoverRow)),
+		style.Cursor(style.CursorText),
+	}
 	switch cur.Kind.Type {
 	case protocol.BlockKindTypeHeading:
 		txt := ""
@@ -3669,10 +5170,16 @@ func renderNotesExtraDocBlock(
 			fsize = 16
 			fw = 500
 		}
-		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
+		display := txt
+		fg := c.ink
+		if strings.TrimSpace(display) == "" {
+			display = locales.NotesEmptyTitlePlaceholder()
+			fg = c.faint
+		}
+		myui.Box().Label("notes-block-"+cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(fsize), style.FontWeight(fw), style.TextColor(c.ink))
+				myui.Text(display).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(fsize), style.FontWeight(fw), style.TextColor(fg))
 			})
 	case protocol.BlockKindTypeTodo:
 		checked := cur.Kind.Todo != nil && cur.Kind.Todo.Checked
@@ -3680,10 +5187,10 @@ func renderNotesExtraDocBlock(
 		if cur.Kind.Todo != nil {
 			txt = cur.Kind.Todo.Text
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Padding(3, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			myui.ButtonBase().
 				Label("notes-todo-toggle-"+cur.ID).
-				Style(style.Width(16), style.Height(16), style.Radius(4), style.Background(c.canvasBg), style.BorderWidth(1.2), style.BorderColor(c.borderStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+				Style(style.Width(16), style.Height(16), style.Radius(4), style.Background(c.canvasBg), style.BorderWidth(1.2), style.BorderColor(c.borderStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
 				OnClick(func() {
 					next := !checked
 					st.mu.Lock()
@@ -3703,15 +5210,23 @@ func renderNotesExtraDocBlock(
 							},
 						},
 					}}, "toggle todo "+cur.ID)
-					st.bump(s)
+					st.bumpDoc(s)
 				}).
 				Children(func() {
 					if checked {
 						components.Icon("check", 11, c.accent)
 					}
 				})
-			myui.Box().Style(style.Grow(1), style.Cursor(style.CursorPointer)).OnClick(func() { beginEdit(cur.ID, txt) }).Children(func() {
-				myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(c.ink))
+			myui.Box().Style(style.Grow(1), style.MinHeight(20), style.Cursor(style.CursorText)).OnClick(func() { beginEdit(cur.ID, txt) }).Children(func() {
+				disp := txt
+				fg := c.ink
+				if strings.TrimSpace(disp) == "" {
+					disp = locales.NotesTodoItemPlaceholder()
+					fg = c.faint
+				} else if checked {
+					fg = c.faint
+				}
+				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(fg))
 			})
 		})
 	case protocol.BlockKindTypeCallout:
@@ -3723,21 +5238,33 @@ func renderNotesExtraDocBlock(
 				title = *cur.Kind.Callout.Title
 			}
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(8, 12, 8, 9), style.Gap(4), style.Radius(components.DefaultRadii.SM), style.Background(c.calloutBg), style.BorderWidth(0, 0, 0, 3), style.BorderColor(c.calloutEdge), style.Cursor(style.CursorPointer)).
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(8, 12, 8, 9), style.Gap(4), style.Radius(components.DefaultRadii.SM), style.Background(c.calloutBg), style.BorderWidth(0, 0, 0, 3), style.BorderColor(c.calloutEdge), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
-				myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(c.ink))
+				disp := txt
+				fg := c.ink
+				if strings.TrimSpace(disp) == "" {
+					disp = locales.NotesEditCallout()
+					fg = c.faint
+				}
+				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(fg))
 			})
 	case protocol.BlockKindTypeQuote:
 		txt := ""
 		if cur.Kind.Quote != nil {
 			txt = cur.Kind.Quote.Text
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.PaddingLeft(12), style.PaddingY(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(c.quoteBar), style.Cursor(style.CursorPointer)).
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.PaddingY(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(c.quoteBar), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.Italic(true), style.TextColor(c.muted))
+				disp := txt
+				fg := c.muted
+				if strings.TrimSpace(disp) == "" {
+					disp = locales.NotesQuote()
+					fg = c.faint
+				}
+				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.Italic(true), style.TextColor(fg))
 			})
 	case protocol.BlockKindTypeCode:
 		code := ""
@@ -3748,13 +5275,15 @@ func renderNotesExtraDocBlock(
 				lang = *cur.Kind.Code.Language
 			}
 		}
-		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
+		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Radius(components.DefaultRadii.SM), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, code) }).
 			Children(func() {
-				widgets.CodeBlock(p, widgets.CodeBlockOptions{
-					Language:        lang,
-					Code:            code,
-					ShowLineNumbers: true,
+				myui.Box().IgnoreInput(true).Style(style.Width(style.Percent(100))).Children(func() {
+					widgets.CodeBlock(p, widgets.CodeBlockOptions{
+						Language:        lang,
+						Code:            code,
+						ShowLineNumbers: true,
+					})
 				})
 			})
 	case protocol.BlockKindTypeBulleted:
@@ -3762,12 +5291,12 @@ func renderNotesExtraDocBlock(
 		if cur.Kind.Bulleted != nil {
 			txt = cur.Kind.Bulleted.Text
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingLeft(6), style.Align(style.Start), style.Cursor(style.CursorPointer)).
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Align(style.Start), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(c.muted), style.NoShrink(true))
 				myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					renderNotesRichInlineText(p, c, txt)
+					renderNotesRichInlineTextPlaceholder(p, c, txt, locales.NotesBulletedItemPlaceholder())
 				})
 			})
 	case protocol.BlockKindTypeNumbered:
@@ -3775,46 +5304,164 @@ func renderNotesExtraDocBlock(
 		if cur.Kind.Numbered != nil {
 			txt = cur.Kind.Numbered.Text
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingLeft(6), style.Align(style.Start), style.Cursor(style.CursorPointer)).
+		ord := max(numberedOrdinal, 1)
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Align(style.Start), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text("1.").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted), style.NoShrink(true))
+				myui.Text(fmt.Sprintf("%d.", ord)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted), style.NoShrink(true))
 				myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					renderNotesRichInlineText(p, c, txt)
+					renderNotesRichInlineTextPlaceholder(p, c, txt, locales.NotesNumberedItemPlaceholder())
 				})
 			})
 	case protocol.BlockKindTypeDivider:
-		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.PaddingY(6)).Children(func() {
-			components.Divider(p)
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.PaddingY(6)).Children(func() {
+			myui.Box().Style(style.Grow(1)).Children(func() {
+				components.Divider(p)
+			})
+			components.ActionButton("×", components.ButtonGhost, p).
+				Label("notes-block-delete-" + cur.ID).
+				OnClick(func() { st.deleteDocBlockRPC(s, noteID, cur.ID) })
 		})
 	case protocol.BlockKindTypeTable:
 		if cur.Kind.Table != nil {
 			tbl := cur.Kind.Table
-			myui.Column().Label("notes-block-"+cur.ID).Style(
-				style.Width(style.Percent(100)),
-				style.Radius(8),
-				style.BorderWidth(1),
-				style.BorderColor(c.border),
-				style.Overflow(style.Clip),
-			).Children(func() {
-				if len(tbl.Headers) > 0 {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Background(c.sidebarBg), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
-						for _, h := range tbl.Headers {
-							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10)).Children(func() {
-								myui.Text(h).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
-							})
-						}
-					})
+			st.mu.Lock()
+			activeCell := st.editingTableCell
+			st.mu.Unlock()
+			commitTableCell := func(rowIdx, colIdx int, val string) {
+				st.mu.Lock()
+				prev := cloneDocBlocksSlice(st.DocBlocks)
+				nextTbl := *tbl
+				nextTbl.Headers = append([]string(nil), tbl.Headers...)
+				nextTbl.Rows = make([][]string, len(tbl.Rows))
+				for ri, rr := range tbl.Rows {
+					nextTbl.Rows[ri] = append([]string(nil), rr...)
 				}
-				for _, row := range tbl.Rows {
-					myui.Row().Style(style.Width(style.Percent(100)), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
-						for _, cell := range row {
-							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10)).Children(func() {
-								myui.Text(cell).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
-							})
-						}
-					})
+				if rowIdx < 0 && colIdx >= 0 && colIdx < len(nextTbl.Headers) {
+					nextTbl.Headers[colIdx] = val
+				} else if rowIdx >= 0 && rowIdx < len(nextTbl.Rows) && colIdx >= 0 && colIdx < len(nextTbl.Rows[rowIdx]) {
+					nextTbl.Rows[rowIdx][colIdx] = val
 				}
+				nextBlocks := note.ReplaceBlockByID(st.DocBlocks, cur.ID, func(b *protocol.DocBlock) protocol.DocBlock {
+					cp := *b
+					cp.Kind = protocol.BlockKind{Type: protocol.BlockKindTypeTable, Table: &nextTbl}
+					return cp
+				})
+				st.editingTableCell = ""
+				st.mu.Unlock()
+				st.commitDocBlocksMutationRPC(s, noteID, prev, nextBlocks, "edit table cell", platform.IsAppRunning())
+				st.bumpDoc(s)
+			}
+			myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+				myui.Column().Style(
+					style.Width(style.Percent(100)),
+					style.Radius(8),
+					style.BorderWidth(1),
+					style.BorderColor(c.border),
+					style.Overflow(style.Clip),
+				).Children(func() {
+					if len(tbl.Headers) > 0 {
+						myui.Row().Style(style.Width(style.Percent(100)), style.Background(c.sidebarBg), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
+							for ci, h := range tbl.Headers {
+								colIdx := ci
+								hdr := h
+								cellKey := fmt.Sprintf("%s:h:%d", cur.ID, colIdx)
+								if activeCell == cellKey {
+									in := myui.TextInput(st.tableCellDraft)
+									in.OnSubmit(func() { commitTableCell(-1, colIdx, st.tableCellDraft.Get()) })
+									in.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(8), style.FontSize(12), style.TextColor(c.ink)).
+										AutoFocus(myui.FocusOptions{PreventScroll: true})
+								} else {
+									myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10), style.Cursor(style.CursorText)).
+										OnClick(func() {
+											st.tableCellDraft.Set(hdr)
+											st.mu.Lock()
+											st.editingTableCell = cellKey
+											st.mu.Unlock()
+											st.bumpDoc(s)
+										}).
+										Children(func() {
+											myui.Text(hdr).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+										})
+								}
+							}
+						})
+					}
+					for ri, row := range tbl.Rows {
+						rowIdx := ri
+						myui.Row().Style(style.Width(style.Percent(100)), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
+							for ci, cell := range row {
+								colIdx := ci
+								val := cell
+								cellKey := fmt.Sprintf("%s:%d:%d", cur.ID, rowIdx, colIdx)
+								if activeCell == cellKey {
+									in := myui.TextInput(st.tableCellDraft)
+									in.OnSubmit(func() { commitTableCell(rowIdx, colIdx, st.tableCellDraft.Get()) })
+									in.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(8), style.FontSize(12), style.TextColor(c.ink)).
+										AutoFocus(myui.FocusOptions{PreventScroll: true})
+								} else {
+									myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
+										OnClick(func() {
+											st.tableCellDraft.Set(val)
+											st.mu.Lock()
+											st.editingTableCell = cellKey
+											st.mu.Unlock()
+											st.bumpDoc(s)
+										}).
+										Children(func() {
+											disp := val
+											if disp == "" {
+												disp = " "
+											}
+											myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
+										})
+								}
+							}
+						})
+					}
+				})
+				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					components.ActionButton(locales.NotesRow(), components.ButtonGhost, p).
+						Label("notes-table-add-row-"+cur.ID).
+						OnClick(func() {
+							st.mu.Lock()
+							prev := cloneDocBlocksSlice(st.DocBlocks)
+							nextTbl := *tbl
+							cols := max(len(nextTbl.Headers), 1)
+							nextTbl.Rows = append(append([][]string(nil), tbl.Rows...), make([]string, cols))
+							nextBlocks := note.ReplaceBlockByID(st.DocBlocks, cur.ID, func(b *protocol.DocBlock) protocol.DocBlock {
+								cp := *b
+								cp.Kind = protocol.BlockKind{Type: protocol.BlockKindTypeTable, Table: &nextTbl}
+								return cp
+							})
+							st.mu.Unlock()
+							st.commitDocBlocksMutationRPC(s, noteID, prev, nextBlocks, "add table row", platform.IsAppRunning())
+							st.bumpDoc(s)
+						})
+					components.ActionButton(locales.NotesAddTableColumn(), components.ButtonGhost, p).
+						Label("notes-table-add-col-"+cur.ID).
+						OnClick(func() {
+							st.mu.Lock()
+							prev := cloneDocBlocksSlice(st.DocBlocks)
+							nextTbl := *tbl
+							nextTbl.Headers = append(append([]string(nil), tbl.Headers...), fmt.Sprintf("Col %d", len(tbl.Headers)+1))
+							nextTbl.Rows = make([][]string, len(tbl.Rows))
+							for ri, rr := range tbl.Rows {
+								nextTbl.Rows[ri] = append(append([]string(nil), rr...), "")
+							}
+							nextBlocks := note.ReplaceBlockByID(st.DocBlocks, cur.ID, func(b *protocol.DocBlock) protocol.DocBlock {
+								cp := *b
+								cp.Kind = protocol.BlockKind{Type: protocol.BlockKindTypeTable, Table: &nextTbl}
+								return cp
+							})
+							st.mu.Unlock()
+							st.commitDocBlocksMutationRPC(s, noteID, prev, nextBlocks, "add table col", platform.IsAppRunning())
+							st.bumpDoc(s)
+						})
+					components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).
+						Label("notes-block-delete-" + cur.ID).
+						OnClick(func() { st.deleteDocBlockRPC(s, noteID, cur.ID) })
+				})
 			})
 		}
 	case protocol.BlockKindTypeToggle:
@@ -3827,7 +5474,7 @@ func renderNotesExtraDocBlock(
 		if collapsed {
 			chev = "›"
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Gap(6), style.Align(style.Center), style.Cursor(style.CursorPointer)).
+		myui.Row().Label("notes-block-"+cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, title) }).
 			Children(func() {
 				myui.Text(chev+" "+title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
@@ -3978,13 +5625,15 @@ func renderNotesExtraDocBlock(
 		if title == "" {
 			title = urlStr
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(4), style.Radius(8), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
-			myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
-			if desc != "" {
-				myui.Text(desc).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
-			}
-			myui.Text(urlStr).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.accent))
-		})
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(4), style.Radius(8), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border), style.Cursor(style.CursorPointer)).
+			OnClick(func() { beginEdit(cur.ID, urlStr) }).
+			Children(func() {
+				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+				if desc != "" {
+					myui.Text(desc).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+				}
+				myui.Text(urlStr).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.accent))
+			})
 	case protocol.BlockKindTypeMedia:
 		src := ""
 		capTxt := ""
@@ -3994,23 +5643,35 @@ func renderNotesExtraDocBlock(
 				capTxt = *cur.Kind.Media.Caption
 			}
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(8), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
-			components.Icon("media", 14, c.accent)
-			myui.Text(src+" "+capTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.ink))
-		})
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(8), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border), style.Cursor(style.CursorPointer)).
+			OnClick(func() { beginEdit(cur.ID, capTxt) }).
+			Children(func() {
+				components.Icon("media", 14, c.accent)
+				myui.Text(src+" "+capTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.ink))
+			})
 	default:
 		txt, _ := cur.Kind.PrimaryText()
-		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
+		myui.Box().Label("notes-block-"+cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				renderNotesRichInlineText(p, c, txt)
+				renderNotesRichInlineTextPlaceholder(p, c, txt, locales.NotesClickToWritePrompt())
 			})
 	}
 }
 
 func renderNotesRichInlineText(p components.Palette, c nfPalette, txt string) {
+	renderNotesRichInlineTextPlaceholder(p, c, txt, "")
+}
+
+func renderNotesRichInlineTextPlaceholder(p components.Palette, c nfPalette, txt, placeholder string) {
+	if strings.TrimSpace(txt) == "" && placeholder != "" {
+		myui.Text(placeholder).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.LineHeight(1.6), style.TextColor(c.faint))
+		return
+	}
 	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
-		mymd.View(txt, surfaces.PapertrailsMarkdownOptions(p)).Style(style.Width(style.Percent(100)))
+		mymd.View(txt, surfaces.PapertrailsMarkdownOptions(p)).
+			IgnoreInput(true).
+			Style(style.Width(style.Percent(100)))
 		return
 	}
 	myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.LineHeight(1.6), style.TextColor(c.ink))
@@ -4165,6 +5826,7 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	myui.Row().
 		Label("notes-slash-menu").
+		KeepFocus().
 		Style(
 			style.PaddingX(16),
 			style.PaddingY(8),
@@ -4184,11 +5846,15 @@ func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st 
 				kind  protocol.BlockKindType
 			}{
 				{"h2", "H2 " + locales.NotesHeading(), protocol.BlockKindTypeHeading},
+				{"bulleted", "• " + locales.NotesBulletedItemPlaceholder(), protocol.BlockKindTypeBulleted},
+				{"numbered", "1. " + locales.NotesNumberedItemPlaceholder(), protocol.BlockKindTypeNumbered},
 				{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo},
 				{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout},
 				{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote},
 				{"code", locales.NotesCode(), protocol.BlockKindTypeCode},
+				{"table", locales.NotesTable(), protocol.BlockKindTypeTable},
 				{"toggle", locales.NotesToggle(), protocol.BlockKindTypeToggle},
+				{"divider", "---", protocol.BlockKindTypeDivider},
 				{"base", locales.NotesBaseembed(), protocol.BlockKindTypeBaseEmbed},
 				{"dolly", locales.NotesDollymotion(), protocol.BlockKindTypeMotionScene},
 				{"prose", locales.NotesParagraph(), protocol.BlockKindTypeProse},
@@ -4207,7 +5873,7 @@ func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st 
 					st.mu.Lock()
 					st.SlashMenuOpen = false
 					st.mu.Unlock()
-					st.bump(s)
+					st.bumpChrome(s)
 				})
 		})
 }
@@ -4417,6 +6083,8 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 	st.mu.Lock()
 	files := append([]protocol.NoteFileMeta(nil), st.NoteFiles...)
 	selectedPath := st.SelectedFilePath
+	confirmDelPath := st.ConfirmDeleteFilePath
+	fileOpErr := st.FileOpError
 	st.mu.Unlock()
 
 	myui.Column().
@@ -4445,11 +6113,28 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 						OnClick(func() {
 							st.mu.Lock()
 							st.FilesDrawerOpen = false
+							st.ConfirmDeleteFilePath = ""
+							st.FileOpError = ""
 							st.mu.Unlock()
 							st.bump(s)
 						})
 				})
 			})
+			if fileOpErr != "" {
+				myui.Row().
+					Label("notes-file-error").
+					Style(
+						style.Width(style.Percent(100)),
+						style.Padding(6, 8, 6, 8),
+						style.Radius(6),
+						style.Background(p.BadSoft),
+						style.BorderWidth(1),
+						style.BorderColor(p.Berry),
+					).
+					Children(func() {
+						myui.Text(fileOpErr).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+					})
+			}
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				inp := myui.TextInput(st.NewFilePathInput)
 				inp.Placeholder("structure/notes.md")
@@ -4482,11 +6167,33 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 							Children(func() {
 								myui.Text(cur.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.ink))
 							})
-						components.ActionButton(locales.NotesDel(), components.ButtonGhost, p).
-							Label(fmt.Sprintf("notes-file-delete-%d", i)).
-							OnClick(func() {
-								st.deleteNoteFileRPC(s, activeEntry.ID, cur.Path)
+						if confirmDelPath == cur.Path {
+							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+								components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).
+									Label(fmt.Sprintf("notes-file-delete-confirm-%d", i)).
+									OnClick(func() {
+										st.deleteNoteFileRPC(s, activeEntry.ID, cur.Path)
+									})
+								components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
+									Label(fmt.Sprintf("notes-file-delete-cancel-%d", i)).
+									OnClick(func() {
+										st.mu.Lock()
+										st.ConfirmDeleteFilePath = ""
+										st.mu.Unlock()
+										st.bump(s)
+									})
 							})
+						} else {
+							components.ActionButton(locales.NotesDel(), components.ButtonGhost, p).
+								Label(fmt.Sprintf("notes-file-delete-%d", i)).
+								OnClick(func() {
+									st.mu.Lock()
+									st.ConfirmDeleteFilePath = cur.Path
+									st.FileOpError = ""
+									st.mu.Unlock()
+									st.bump(s)
+								})
+						}
 					})
 				}
 			})

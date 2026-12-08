@@ -52,12 +52,12 @@ func NewUnfurler(clock core.Clock, fetcher UnfurlFetcher, enabled bool) *Unfurle
 		clock = core.DefaultClock()
 	}
 	if fetcher == nil {
-		fetcher = &http.Client{
-			Timeout: unfurlFetchTimeout,
-			CheckRedirect: func(*http.Request, []*http.Request) error {
-				return http.ErrUseLastResponse
-			},
+		client := kitnet.NewSSRFSafeClient(unfurlFetchTimeout, 0)
+		// Unfurler validates every redirect hop explicitly in fetchPublicBytes.
+		client.CheckRedirect = func(*http.Request, []*http.Request) error {
+			return http.ErrUseLastResponse
 		}
+		fetcher = client
 	}
 	return &Unfurler{
 		clock:   clock,

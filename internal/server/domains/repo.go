@@ -3,6 +3,7 @@ package domains
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/core"
+)
+
+const (
+	maxLanguageFileBytes int64 = 1 * 1024 * 1024 // 1 MiB per source file
+	maxLanguageFiles     int   = 10_000          // max scanned files per repo
 )
 
 type mountedRepo struct {
@@ -126,13 +132,69 @@ func (r *RepoService) List(_ context.Context) []protocol.RepoSummary {
 	return out
 }
 
+func isValidRepoName(name string) bool {
+	if name == "" || name == "." || name == ".." {
+		return false
+	}
+	return !strings.ContainsAny(name, `/\`)
+}
+
+func validateMountPath(rawPath string) (string, *protocol.ApiError) {
+	trimmed := strings.TrimSpace(rawPath)
+	if trimmed == "" || trimmed == "." {
+		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "path is required")
+	}
+	if !filepath.IsAbs(trimmed) {
+		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "mount path must be absolute")
+	}
+	cleanPath := filepath.Clean(trimmed)
+	info, err := os.Stat(cleanPath)
+	if err != nil || !info.IsDir() {
+		return "", protocol.NewApiError(protocol.BizCodeRepoNotFound, "directory not found")
+	}
+	resolved, err := filepath.EvalSymlinks(cleanPath)
+	if err != nil {
+		resolved = cleanPath
+	}
+	resolved = filepath.Clean(resolved)
+
+	for _, candidate := range []string{cleanPath, resolved} {
+		// Reject filesystem root (e.g. "/" or "C:\").
+		if candidate == filepath.VolumeName(candidate)+string(filepath.Separator) || filepath.Dir(candidate) == candidate {
+			return "", protocol.NewApiError(protocol.BizCodeRepoRefused, "mounting filesystem root is not allowed")
+		}
+		// Reject sensitive OS directories (exact or subtree).
+		for _, blocked := range []string{"/etc", "/private/etc", "/usr", "/bin", "/sbin", "/System", "/Library", "/proc", "/sys", "/dev"} {
+			if candidate == blocked || strings.HasPrefix(candidate, blocked+string(filepath.Separator)) {
+				return "", protocol.NewApiError(protocol.BizCodeRepoRefused, "mounting sensitive system directory is not allowed")
+			}
+		}
+		if candidate == "/var" || candidate == "/private/var" || candidate == "/private" {
+			return "", protocol.NewApiError(protocol.BizCodeRepoRefused, "mounting sensitive system directory is not allowed")
+		}
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			cleanHome := filepath.Clean(home)
+			if candidate == cleanHome {
+				return "", protocol.NewApiError(protocol.BizCodeRepoRefused, "mounting home root directory is not allowed")
+			}
+			for _, secretDir := range []string{".ssh", ".gnupg", ".aws", ".kube", ".config"} {
+				secretPath := filepath.Join(cleanHome, secretDir)
+				if candidate == secretPath || strings.HasPrefix(candidate, secretPath+string(filepath.Separator)) {
+					return "", protocol.NewApiError(protocol.BizCodeRepoRefused, "mounting sensitive user directory is not allowed")
+				}
+			}
+		}
+	}
+	return cleanPath, nil
+}
+
 // Validate checks a NewRepo request before creation.
 func (r *RepoService) Validate(req protocol.NewRepo) protocol.Validation {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return protocol.Validation{Problem: "repository name is required"}
 	}
-	if strings.ContainsAny(name, `/\`) || name == "." || name == ".." {
+	if !isValidRepoName(name) {
 		return protocol.Validation{Problem: "invalid repository name"}
 	}
 	return protocol.Validation{}
@@ -157,17 +219,16 @@ func (r *RepoService) Create(ctx context.Context, req protocol.NewRepo) (protoco
 
 // Mount attaches an existing local directory as an external repository.
 func (r *RepoService) Mount(ctx context.Context, req protocol.MountRepo) (protocol.RepoSummary, *protocol.ApiError) {
-	cleanPath := filepath.Clean(strings.TrimSpace(req.Path))
-	if cleanPath == "" || cleanPath == "." {
-		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "path is required")
-	}
-	info, err := os.Stat(cleanPath)
-	if err != nil || !info.IsDir() {
-		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "directory not found")
+	cleanPath, apiErr := validateMountPath(req.Path)
+	if apiErr != nil {
+		return protocol.RepoSummary{}, apiErr
 	}
 	name := filepath.Base(cleanPath)
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		name = strings.TrimSpace(*req.Name)
+	}
+	if !isValidRepoName(name) {
+		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid repository name")
 	}
 	if req.InitGit != nil && *req.InitGit {
 		if _, err := os.Stat(filepath.Join(cleanPath, ".git")); err != nil {
@@ -199,13 +260,17 @@ func (r *RepoService) Unmount(_ context.Context, id string) *protocol.ApiError {
 
 // Languages computes simple file extension language counts for a repo.
 func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLanguages, *protocol.ApiError) {
-	path, ok := r.resolvePath(id)
-	if !ok {
-		return protocol.RepoLanguages{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
+	path, apiErr := r.resolvePath(id)
+	if apiErr != nil {
+		return protocol.RepoLanguages{}, apiErr
 	}
 	counts := map[string]*protocol.LanguageCount{}
+	scannedFiles := 0
 	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
 		if err != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if d.IsDir() {
@@ -214,8 +279,16 @@ func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLang
 			}
 			return nil
 		}
+		scannedFiles++
+		if scannedFiles > maxLanguageFiles {
+			return filepath.SkipAll
+		}
 		lang := langForExt(filepath.Ext(d.Name()))
 		if lang == "" {
+			return nil
+		}
+		info, infoErr := d.Info()
+		if infoErr != nil || !info.Mode().IsRegular() || info.Size() > maxLanguageFileBytes {
 			return nil
 		}
 		lc := counts[lang]
@@ -224,8 +297,13 @@ func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLang
 			counts[lang] = lc
 		}
 		lc.Files++
-		if raw, err := os.ReadFile(p); err == nil {
-			lc.Code += int64(strings.Count(string(raw), "\n") + 1)
+		f, openErr := os.Open(p)
+		if openErr == nil {
+			raw, readErr := io.ReadAll(io.LimitReader(f, maxLanguageFileBytes))
+			_ = f.Close()
+			if readErr == nil && len(raw) > 0 {
+				lc.Code += int64(strings.Count(string(raw), "\n") + 1)
+			}
 		}
 		return nil
 	})
@@ -238,9 +316,9 @@ func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLang
 
 // Templates returns detected stack & issue templates for a repo.
 func (r *RepoService) Templates(_ context.Context, id string) (protocol.RepoTemplates, *protocol.ApiError) {
-	path, ok := r.resolvePath(id)
-	if !ok {
-		return protocol.RepoTemplates{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
+	path, apiErr := r.resolvePath(id)
+	if apiErr != nil {
+		return protocol.RepoTemplates{}, apiErr
 	}
 	stack := detectStack(path)
 	return protocol.RepoTemplates{
@@ -269,8 +347,8 @@ func (r *RepoService) Templates(_ context.Context, id string) (protocol.RepoTemp
 
 // Activity returns commit activity statistics for a repository.
 func (r *RepoService) Activity(_ context.Context, id string) (protocol.RepoActivity, *protocol.ApiError) {
-	if _, ok := r.resolvePath(id); !ok {
-		return protocol.RepoActivity{}, protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
+	if _, apiErr := r.resolvePath(id); apiErr != nil {
+		return protocol.RepoActivity{}, apiErr
 	}
 	return protocol.RepoActivity{Repo: id, At: r.store.NowMS()}, nil
 }
@@ -298,18 +376,29 @@ func (r *RepoService) SubmitPR(_ context.Context, req protocol.SubmitBranch) (pr
 	}, nil
 }
 
-func (r *RepoService) resolvePath(id string) (string, bool) {
+func (r *RepoService) resolvePath(id string) (string, *protocol.ApiError) {
+	trimmed := strings.TrimSpace(id)
+	if !isValidRepoName(trimmed) {
+		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid repository id")
+	}
 	r.mu.RLock()
-	m, ok := r.mounted[id]
+	m, ok := r.mounted[trimmed]
 	r.mu.RUnlock()
 	if ok {
-		return m.Path, true
+		return m.Path, nil
 	}
-	p := filepath.Join(r.reposDir(), id)
+	rooted, err := core.NewRootedPath(r.reposDir())
+	if err != nil {
+		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	p, err := rooted.Join(trimmed)
+	if err != nil || p == rooted.Root() {
+		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid repository id")
+	}
 	if info, err := os.Stat(p); err == nil && info.IsDir() {
-		return p, true
+		return p, nil
 	}
-	return "", false
+	return "", protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
 }
 
 func (r *RepoService) summarize(name, path string, external bool, maxSessions int64) protocol.RepoSummary {

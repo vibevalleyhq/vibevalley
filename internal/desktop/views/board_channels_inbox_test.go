@@ -17,18 +17,34 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
+type stubCall struct {
+	Op      string
+	Payload json.RawMessage
+}
+
 type stubInProc struct {
 	mu     sync.Mutex
 	bundle protocol.SliceBundle
 	calls  []string
+	log    []stubCall
+	callFn func(op string, payload json.RawMessage) (bridge.CallReply, error)
 }
 
-func (st *stubInProc) Call(_ context.Context, op string, _ json.RawMessage) (bridge.CallReply, error) {
+func (st *stubInProc) Call(_ context.Context, op string, payload json.RawMessage) (bridge.CallReply, error) {
 	st.mu.Lock()
 	st.calls = append(st.calls, op)
+	st.log = append(st.log, stubCall{Op: op, Payload: append(json.RawMessage(nil), payload...)})
 	st.bundle.Seq++
 	seq := st.bundle.Seq
+	fn := st.callFn
 	st.mu.Unlock()
+	if fn != nil {
+		reply, err := fn(op, payload)
+		if reply.Seq == 0 {
+			reply.Seq = seq
+		}
+		return reply, err
+	}
 	return bridge.CallReply{Seq: seq}, nil
 }
 

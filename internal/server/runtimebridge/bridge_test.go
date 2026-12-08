@@ -250,3 +250,73 @@ func TestMachineWSHandlerAuthAndHandshake(t *testing.T) {
 		t.Fatal("expected ephemeral runner-linux-01 to be removed after WS close")
 	}
 }
+
+func TestMachineWSHandlerRejectsQueryTokenAndCrossOrigin(t *testing.T) {
+	ctx := context.Background()
+	bridge, err := OpenBridge(ctx, Options{
+		Home:          t.TempDir(),
+		ServerVersion: "0.2.0-test",
+		FakeMode:      true,
+	})
+	if err != nil {
+		t.Fatalf("OpenBridge: %v", err)
+	}
+	defer func() { _ = bridge.Close(ctx) }()
+
+	auth := &stubRemoteAuth{
+		tokens: map[string]gateway.RemoteDeviceIdentity{
+			"vv_dev_machine": {
+				DeviceID: "dev-linux",
+				Scope:    string(gateway.RemoteScopeMachine),
+				Name:     "Linux Runner",
+			},
+		},
+	}
+
+	srv := httptest.NewServer(bridge.MachineWSHandler(auth))
+	defer srv.Close()
+
+	// 1. Query string ?token= without Authorization header must return 401.
+	resp, err := http.Get(srv.URL + "?token=vv_dev_machine")
+	if err != nil {
+		t.Fatalf("GET ?token=: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for ?token= query param, got %d", resp.StatusCode)
+	}
+
+	// 2. Query string ?token= even with valid Authorization header must return 401.
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"?token=vv_dev_machine", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer vv_dev_machine")
+	resp, err = http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET ?token= with Authorization: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("expected 401 when ?token= query param is present, got %d", resp.StatusCode)
+	}
+
+	// 3. Cross-origin WebSocket upgrade must be rejected (InsecureSkipVerify is false).
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http")
+	headers := http.Header{}
+	headers.Set("Authorization", "Bearer vv_dev_machine")
+	headers.Set("Origin", "https://evil.example")
+	dialCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+
+	ws, dialResp, err := kitnet.DialWS(dialCtx, wsURL, &kitnet.WSDialOptions{Headers: headers})
+	if ws != nil {
+		_ = ws.CloseNormal("unexpected")
+	}
+	if err == nil {
+		t.Fatal("expected cross-origin WS upgrade to be rejected")
+	}
+	if dialResp != nil && dialResp.StatusCode != http.StatusForbidden {
+		t.Fatalf("expected 403 for cross-origin WS upgrade, got %d", dialResp.StatusCode)
+	}
+}

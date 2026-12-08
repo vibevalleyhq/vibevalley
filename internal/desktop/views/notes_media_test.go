@@ -672,6 +672,10 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 		t.Fatalf("click notes-file-delete-0: %v", err)
 	}
 	tester.Frame()
+	if err := tester.Click("notes-file-delete-confirm-0"); err != nil {
+		t.Fatalf("click notes-file-delete-confirm-0: %v", err)
+	}
+	tester.Frame()
 	if err := tester.Click("notes-files-close"); err != nil {
 		t.Fatalf("click notes-files-close: %v", err)
 	}

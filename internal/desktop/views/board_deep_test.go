@@ -386,3 +386,62 @@ func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 		}
 	}
 }
+
+func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	wb.selectBoardIssue(sh, "iss-1")
+	wb.LoadIssueDetails(sh, "iss-1")
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	// Verify multiline TextAreaBase body editor & body-note create button render cleanly and keep focus on sh.Bump().
+	if _, ok := tester.Find("issue-edit-desc"); !ok {
+		t.Fatalf("expected multiline issue-edit-desc TextAreaBase inside modal")
+	}
+	if _, ok := tester.Find("issue-body-note-create"); !ok {
+		t.Fatalf("expected issue-body-note-create button when BodyNoteId is empty")
+	}
+	if err := tester.Focus("issue-edit-desc"); err != nil {
+		t.Fatalf("focus issue-edit-desc: %v", err)
+	}
+	tester.Frame()
+	sh.Bump()
+	tester.Frame()
+	if !tester.Focused("issue-edit-desc") {
+		t.Fatalf("expected sh.Bump() to preserve focus inside issue-edit-desc")
+	}
+
+	// Toggle split sub-issues composer and submit child issue split.
+	if err := tester.Click("issue-split-toggle"); err != nil {
+		t.Fatalf("click issue-split-toggle: %v", err)
+	}
+	tester.Frame()
+	getBoardExtra(wb).splitDraft.Set("Write unit tests\nWire UI modal")
+	if err := tester.Click("issue-split-submit"); err != nil {
+		t.Fatalf("click issue-split-submit: %v", err)
+	}
+	tester.Frame()
+
+	// Exercise review accept / request-changes + triage confirm/dismiss + body note creation RPCs.
+	inReview := protocol.NewIssue("iss-rev", 77, "Review target", 1_700_000_000_000)
+	inReview.Status = protocol.IssueStatusInReview
+	wb.AcceptReviewIssue(sh, inReview)
+	wb.RequestChangesOnIssue(sh, inReview, "Add edge case tests")
+	_ = wb.OpenOrCreateIssueBodyNote(sh, inReview)
+	wb.LoadBoardTriage(sh)
+	wb.ConfirmBoardTriage(sh, "trg-1")
+	wb.DismissBoardTriage(sh, "trg-2")
+
+	assertOpsContain(t, stub.CallOps(),
+		protocol.EndpointIssueTimelineGet,
+		protocol.EndpointIssueDiffGet,
+		protocol.EndpointIssueSplit,
+		protocol.EndpointIssueReview,
+		protocol.EndpointNoteCreate,
+		protocol.EndpointIssueTriageList,
+		protocol.EndpointIssueTriageConfirm,
+		protocol.EndpointIssueTriageDismiss,
+	)
+}

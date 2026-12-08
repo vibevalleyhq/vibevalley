@@ -14,7 +14,7 @@ env:
 
 jobs:
   go:
-    name: Go (vet + ward + test)
+    name: Go (vet + mygo + ward + build + test + vulncheck)
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -27,13 +27,44 @@ jobs:
       - name: go vet
         run: go vet ./...
 
+      - name: mygo i18n check & vet
+        run: |
+          MYGO_VER="$(go list -m -f '{{.Version}}' github.com/egoist/mygo)"
+          go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VER}" i18n check -generated .
+          go run "github.com/egoist/mygo/cmd/mygo@${MYGO_VER}" vet .
+
       - name: ward guard & modernize
         run: |
           go run ./cmd/ward guard
           go run ./cmd/ward modernize
 
+      - name: go build (cmd, team, linux)
+        run: |
+          go build ./cmd/...
+          go build -tags team ./...
+          GOOS=linux go build ./...
+
       - name: go test
         run: go test ./...
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  go-race:
+    name: Go (race detector)
+    runs-on: macos-latest
+    env:
+      CGO_ENABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: go test -race
+        run: CGO_ENABLED=1 go test -race ./...
 
   island:
     name: macOS Island (Swift)
@@ -43,3 +74,6 @@ jobs:
 
       - name: swift test
         run: swift test --package-path apps/island
+
+      - name: swift build (release)
+        run: swift build -c release --package-path apps/island

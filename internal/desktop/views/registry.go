@@ -134,12 +134,13 @@ type Workbench struct {
 	Drag            BoardDragState
 
 	// Sessions, Trajectory & Code Review
-	SelectedSessionID string
-	SessionTab        string // "trajectory" | "terminal" | "files" | "diff"
-	SessionScope      string // "all" | "active"
-	SessionSearch     *myui.Signal[string]
-	SplitTermCWD      string
-	SplitTerm         *projectPTYHandle
+	SelectedSessionID  string
+	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
+	SessionScope       string // "all" | "active"
+	SessionSearch      *myui.Signal[string]
+	SplitTermCWD       string
+	SplitTermSessionID string
+	SplitTerm          *projectPTYHandle
 	ViewerState       *surfaces.ViewerSurfaceState
 	ViewerFilePath    string
 	ViewerContent     string
@@ -239,12 +240,14 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	s.OnOpenTerminal = func(cwd string) {
 		w.mu.Lock()
 		w.SplitMode = "terminal"
-		if cwd != "" && cwd != w.SplitTermCWD {
+		needReset := (cwd != "" && cwd != w.SplitTermCWD) || (w.SelectedSessionID != "" && w.SplitTermSessionID != w.SelectedSessionID)
+		if cwd != "" {
 			w.SplitTermCWD = cwd
-			if w.SplitTerm != nil {
-				w.SplitTerm.Close()
-				w.SplitTerm = nil
-			}
+		}
+		if needReset && w.SplitTerm != nil {
+			w.SplitTerm.Close()
+			w.SplitTerm = nil
+			w.SplitTermSessionID = ""
 		}
 		w.mu.Unlock()
 		s.SplitPaneOpen = true
@@ -263,8 +266,8 @@ func (w *Workbench) Bind(s *shell.Shell) {
 }
 
 // RenderRoute dispatches the active shell.RouteID to its pure-Go mygo/ui view.
-// RouteProjects and RouteChannels manage their own fine-grained reactive subtrees
-// so their composers and live Ghostty terminals stay mounted across s.Bump() ticks.
+// RouteProjects, RouteChannels, RouteNotes, and RouteBoard manage their own fine-grained reactive
+// subtrees so composers, editors, search fields, and live Ghostty terminals stay mounted across s.Bump() ticks.
 func (w *Workbench) RenderRoute(s *shell.Shell) {
 	switch s.Route {
 	case shell.RouteProjects:
@@ -273,14 +276,18 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	case shell.RouteChannels:
 		w.renderChannelsView(s)
 		return
+	case shell.RouteNotes:
+		w.dispatchNotes(s)
+		return
+	case shell.RouteBoard:
+		w.renderBoardView(s)
+		return
 	}
 	myui.Dynamic(func() {
 		_ = s.Rev.Get()
 		switch s.Route {
 		case shell.RouteDashboard:
 			w.dispatchDashboard(s)
-		case shell.RouteBoard:
-			w.renderBoardView(s)
 		case shell.RouteSessions:
 			w.renderSessionsView(s)
 		case shell.RouteInbox:

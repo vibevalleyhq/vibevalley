@@ -29,6 +29,7 @@ type Config struct {
 	DebugEnabled        bool
 	FakeMode            bool
 	DatabaseURL         string
+	WeixinBaseURL       string
 }
 
 // ConfigUnder returns a default server Config rooted under a single directory.
@@ -84,6 +85,9 @@ func ConfigFromEnv(home, version string) (Config, error) {
 	}
 	if ch, ok := env.VarTrimmed("VIBEVALLEY_CHANNEL"); ok {
 		cfg.Channel = ch
+	}
+	if wxURL, ok := env.VarTrimmed("VIBEVALLEY_WEIXIN_BASE_URL"); ok {
+		cfg.WeixinBaseURL = wxURL
 	}
 	return cfg, nil
 }

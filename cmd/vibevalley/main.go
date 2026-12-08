@@ -19,7 +19,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -53,6 +52,7 @@ type DesktopOptions struct {
 	EmbeddedConfig *server.Config
 	InProc         *gateway.InProcBridge
 	CaptureFrame   vdp.CaptureFunc
+	NativeApp      bool
 }
 
 // DesktopApp holds the wired native desktop workbench and embedded server lifecycle components.
@@ -258,7 +258,7 @@ func shouldRouteToCLI(args []string) bool {
 
 func parseDesktopFlags(args []string) (DesktopOptions, error) {
 	fs := flag.NewFlagSet("vibevalley", flag.ContinueOnError)
-	var opts DesktopOptions
+	opts := DesktopOptions{NativeApp: true}
 	var desktopDummy bool
 	var vdpPortStr string
 	var serverPortStr string
@@ -335,9 +335,9 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 			sh.WakeFromBackground()
 		}
 	})
-	sh = shell.NewShell(b, host, opts.Dark)
+	sh = shell.NewShellWithOptions(b, host, opts.Dark, shell.Options{NativeLocale: opts.NativeApp})
 	sh.SetUpdater(platform.NewUpdaterFromEnv(opts.HomeDir))
-	if !testing.Testing() {
+	if opts.NativeApp {
 		mygo.App.OnLocaleChanged(func(lang string) {
 			sh.SyncFromAppLocale(lang)
 		})

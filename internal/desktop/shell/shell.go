@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -96,6 +95,7 @@ type Shell struct {
 	SubRoute       string
 	ThemeChoice    string // "light" | "dark" | "system"
 	Locale         protocol.Locale
+	nativeLocale   bool
 	SidebarOpen    bool
 	SplitPaneOpen  bool
 	SplitRatio     float32
@@ -114,8 +114,22 @@ type Shell struct {
 	OnQuit           func()
 }
 
-// NewShell constructs a Shell with sensible defaults.
+// Options configures Shell construction for native GUI vs. headless/test runs.
+type Options struct {
+	// NativeLocale reads initial locale from mygo.App.Locale() and forwards SetLocale
+	// to mygo.App.SetLocale when the native app event loop is running. When false
+	// (default for headless/tests), Shell uses an in-process myi18n locale bridge
+	// initialized to "zh-Hans".
+	NativeLocale bool
+}
+
+// NewShell constructs a Shell with sensible defaults for headless/test use.
 func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
+	return NewShellWithOptions(b, host, dark, Options{})
+}
+
+// NewShellWithOptions constructs a Shell with explicit runtime integration options.
+func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts Options) *Shell {
 	if b == nil {
 		b = bridge.NewBridge(nil)
 	}
@@ -139,6 +153,7 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 		Route:          RouteBoard,
 		ThemeChoice:    themeChoice,
 		Locale:         protocol.LocaleZh,
+		nativeLocale:   opts.NativeLocale,
 		SidebarOpen:    true,
 		SplitRatio:     0.65,
 		OpeningVisible: true,
@@ -152,10 +167,7 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 	}, func() {
 		sh.WakeFromBackground()
 	})
-	if testing.Testing() {
-		initTestLocaleBridge("zh-Hans")
-		core.SetLocale("zh-Hans")
-	} else {
+	if opts.NativeLocale {
 		initialTag := mygo.App.Locale()
 		if strings.HasPrefix(strings.ToLower(initialTag), "en") {
 			sh.Locale = protocol.LocaleEn
@@ -164,21 +176,24 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 			sh.Locale = protocol.LocaleZh
 			core.SetLocale("zh-Hans")
 		}
+	} else {
+		initLocaleBridge("zh-Hans")
+		core.SetLocale("zh-Hans")
 	}
 	return sh
 }
 
 var (
-	testLocaleOnce sync.Once
-	testLocaleTag  atomic.Pointer[string]
+	localeBridgeOnce sync.Once
+	localeBridgeTag  atomic.Pointer[string]
 )
 
-func initTestLocaleBridge(tag string) {
+func initLocaleBridge(tag string) {
 	t := tag
-	testLocaleTag.Store(&t)
-	testLocaleOnce.Do(func() {
+	localeBridgeTag.Store(&t)
+	localeBridgeOnce.Do(func() {
 		myi18n.SetLocaleFunc(func() string {
-			if p := testLocaleTag.Load(); p != nil {
+			if p := localeBridgeTag.Load(); p != nil {
 				return *p
 			}
 			return "zh-Hans"
@@ -247,8 +262,8 @@ func (s *Shell) SetLocale(loc protocol.Locale) {
 	s.Locale = loc
 	s.mu.Unlock()
 	core.SetLocale(tag)
-	if testing.Testing() {
-		initTestLocaleBridge(tag)
+	if !s.nativeLocale {
+		initLocaleBridge(tag)
 	} else if platform.IsAppRunning() {
 		mygo.App.SetLocale(tag)
 	}

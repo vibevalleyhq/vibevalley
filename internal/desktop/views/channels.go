@@ -47,7 +47,10 @@ type channelComposerExtra struct {
 	previewDeleteInfo string
 	issueTitleDraft   *myui.Signal[string]
 	crons             []protocol.Cron
-	statusNotice      string
+	statusNotice        string
+	statusNoticeIsErr   bool
+	confirmDeleteMsgID  protocol.MessageId
+	confirmDeleteCronID string
 
 	// Deep Channel ChatUI state (ChannelPanels, EmojiPicker, QuickSwitcher, Thread, Mentions, Shiki wrap)
 	rightPanel        ChannelPanelKind
@@ -74,6 +77,7 @@ type channelComposerExtra struct {
 	scrollState        *myui.ScrollState
 	lastScrollChannel  string
 	lastScrollSig      string
+	draftByChannel     map[string]string
 }
 
 var (
@@ -213,9 +217,11 @@ func (w *Workbench) setChannelNotice(s *shell.Shell, err error, okMsg string) {
 	ex := getChannelExtra(w)
 	channelExtraMu.Lock()
 	if err != nil {
-		ex.statusNotice = "操作失败: " + err.Error()
+		ex.statusNotice = locales.ChannelsError() + ": " + err.Error()
+		ex.statusNoticeIsErr = true
 	} else {
 		ex.statusNotice = okMsg
+		ex.statusNoticeIsErr = false
 	}
 	channelExtraMu.Unlock()
 	if s != nil {
@@ -308,6 +314,58 @@ func (w *Workbench) SetChannelArchived(s *shell.Shell, channelID string, archive
 	return err
 }
 
+func (w *Workbench) switchSelectedChannel(s *shell.Shell, nextID string) {
+	w.mu.Lock()
+	prevID := w.SelectedChannelID
+	w.SelectedChannelID = nextID
+	w.mu.Unlock()
+	if prevID == nextID {
+		if s != nil {
+			s.Bump()
+		}
+		return
+	}
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if ex.draftByChannel == nil {
+		ex.draftByChannel = make(map[string]string)
+	}
+	if w.ChannelDraft != nil && prevID != "" {
+		ex.draftByChannel[prevID] = w.ChannelDraft.Peek()
+	}
+	nextDraft := ex.draftByChannel[nextID]
+	ex.pendingNoteCardID = ""
+	ex.pendingAttachment = ""
+	ex.pendingAttachID = ""
+	ex.pendingAttachImg = nil
+	ex.pickedNames = nil
+	ex.replyingMsg = nil
+	ex.editingMsgID = ""
+	ex.previewDeleteInfo = ""
+	ex.threadRootMsg = nil
+	ex.statusNotice = ""
+	ex.statusNoticeIsErr = false
+	ex.confirmDeleteMsgID = ""
+	ex.confirmDeleteCronID = ""
+	ex.optionsOpen = false
+	ex.searchOpen = false
+	ex.pinsOpen = false
+	ex.emojiPickerOpen = false
+	ex.emojiPickerMsgID = ""
+	ex.moreMenuMsgID = ""
+	ex.quickReactMsgID = ""
+	ex.editChName.Set("")
+	ex.editChDesc.Set("")
+	ex.editMsgDraft.Set("")
+	channelExtraMu.Unlock()
+	if w.ChannelDraft != nil {
+		w.ChannelDraft.Set(nextDraft)
+	}
+	if s != nil {
+		s.Bump()
+	}
+}
+
 // OpenDirectChannel dispatches channel.direct.create for an agent or teammate.
 func (w *Workbench) OpenDirectChannel(s *shell.Shell, agentID string) error {
 	if s == nil || s.Bridge == nil || strings.TrimSpace(agentID) == "" {
@@ -315,11 +373,14 @@ func (w *Workbench) OpenDirectChannel(s *shell.Shell, agentID string) error {
 	}
 	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelDirectCreate.Op(), protocol.ChannelDirectCreateInput{Agent: strings.TrimSpace(agentID)})
 	if err == nil && len(raw.Payload) > 0 {
-		var ch protocol.Channel
-		if json.Unmarshal(raw.Payload, &ch) == nil && ch.Id != "" {
-			w.mu.Lock()
-			w.SelectedChannelID = ch.Id
-			w.mu.Unlock()
+		var directID string
+		if json.Unmarshal(raw.Payload, &directID) == nil && directID != "" {
+			w.switchSelectedChannel(s, directID)
+		} else {
+			var ch protocol.Channel
+			if json.Unmarshal(raw.Payload, &ch) == nil && ch.Id != "" {
+				w.switchSelectedChannel(s, ch.Id)
+			}
 		}
 	}
 	w.setChannelNotice(s, err, "已打开与 "+agentID+" 的私聊")
@@ -1019,10 +1080,7 @@ func (w *Workbench) renderChannelListItem(
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			w.mu.Lock()
-			w.SelectedChannelID = chID
-			w.mu.Unlock()
-			s.Bump()
+			w.switchSelectedChannel(s, chID)
 		}).
 		Children(func() {
 			// Active 2x14px olive left accent bar (TSX ActiveBar)
@@ -1101,10 +1159,7 @@ func (w *Workbench) renderOrchestratorSidebarRow(s *shell.Shell, p components.Pa
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			w.mu.Lock()
-			w.SelectedChannelID = "orchestrator"
-			w.mu.Unlock()
-			s.Bump()
+			w.switchSelectedChannel(s, "orchestrator")
 		}).
 		Children(func() {
 			components.AgentAvatar(locales.ChannelsOrchestrator(), "orchestrator", 32, p)
@@ -1541,9 +1596,21 @@ func (w *Workbench) renderChannelTimelinePane(
 							_ = w.OpenDirectChannel(s, "orchestrator")
 						})
 						components.ActionButton(locales.ChannelsStopSession(), components.ButtonSecondary, p).Label("channel-session-stop").OnClick(func() {
-							sessID := "sess-" + activeID
-							if sess := s.Bridge.Sessions(); sess != nil && len(sess.Sessions) > 0 {
-								sessID = string(sess.Sessions[0].Id)
+							sessID := ""
+							if sess := s.Bridge.Sessions(); sess != nil {
+								chSessions := FilterSessionsForChannel(sess.Sessions, activeID)
+								for _, sv := range chSessions {
+									if sv.Phase.Tag == protocol.PhaseKindWorking {
+										sessID = string(sv.Id)
+										break
+									}
+								}
+								if sessID == "" && len(chSessions) > 0 {
+									sessID = string(chSessions[0].Id)
+								}
+							}
+							if sessID == "" {
+								return
 							}
 							_ = w.StopChannelSession(s, sessID)
 						})
@@ -1807,8 +1874,11 @@ func (w *Workbench) renderChannelTimelinePane(
 									if s != nil && s.Rev != nil {
 										_ = s.Rev.Get()
 									}
+									w.mu.RLock()
+									curChID := w.SelectedChannelID
+									w.mu.RUnlock()
 									if ss := s.Bridge.Sessions(); ss != nil {
-										RenderChannelPresenceStrip(p, ss.Sessions)
+										RenderChannelPresenceStrip(p, FilterSessionsForChannel(ss.Sessions, curChID))
 									}
 									w.RenderChannelReplyingBanner(s, p)
 								})
@@ -2131,9 +2201,9 @@ func (w *Workbench) renderChannelTimelinePane(
 													tl := w.snapshotChannelTimeline(s)
 													canSend := (w.ChannelDraft != nil && strings.TrimSpace(w.ChannelDraft.Get()) != "") || tl.PendingNote != "" || tl.PendingAttach != ""
 													workingSessID := ""
-													if !tl.Unavailable && !canSend {
+													if !tl.Unavailable && tl.ActiveCh != nil && !canSend {
 														if ss := s.Bridge.Sessions(); ss != nil {
-															for _, sess := range ss.Sessions {
+															for _, sess := range FilterSessionsForChannel(ss.Sessions, tl.ActiveCh.Id) {
 																if sess.Phase.Tag == protocol.PhaseKindWorking {
 																	workingSessID = string(sess.Id)
 																	break
@@ -2246,7 +2316,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 	channelExtraMu.Lock()
 	selected := msg.ID != "" && ex.activeMsgID == msg.ID
 	editing := msg.ID != "" && ex.editingMsgID == msg.ID
-	menuOpen := msg.ID != "" && (ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID)
+	menuOpen := msg.ID != "" && (ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID || ex.confirmDeleteMsgID == msg.ID)
 	channelExtraMu.Unlock()
 
 	rowBg := style.Transparent
@@ -2269,7 +2339,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 				return
 			}
 			channelExtraMu.Lock()
-			pinnedOpen := ex.activeMsgID == msg.ID || ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID
+			pinnedOpen := ex.activeMsgID == msg.ID || ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID || ex.confirmDeleteMsgID == msg.ID
 			wasHovered := ex.hoveredMsgID == msg.ID
 			if in {
 				ex.hoveredMsgID = msg.ID
@@ -2302,6 +2372,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 									ex.activeMsgID = ""
 									ex.quickReactMsgID = ""
 									ex.moreMenuMsgID = ""
+									ex.confirmDeleteMsgID = ""
 								} else {
 									ex.activeMsgID = msg.ID
 									ex.editMsgDraft.Set(msg.Text)
@@ -2643,6 +2714,9 @@ func (w *Workbench) renderChannelCronsTab(s *shell.Shell, p components.Palette, 
 	ex := getChannelExtra(w)
 	channelExtraMu.Lock()
 	crons := append([]protocol.Cron(nil), ex.crons...)
+	confirmCronID := ex.confirmDeleteCronID
+	notice := ex.statusNotice
+	noticeIsErr := ex.statusNoticeIsErr
 	channelExtraMu.Unlock()
 	if len(crons) == 0 {
 		crons = []protocol.Cron{
@@ -2650,6 +2724,21 @@ func (w *Workbench) renderChannelCronsTab(s *shell.Shell, p components.Palette, 
 		}
 	}
 	myui.Column().Label("channel-crons-tab").Style(style.Grow(1), style.Padding(20), style.Gap(10)).Children(func() {
+		if notice != "" && noticeIsErr {
+			myui.Row().
+				Label("channel-cron-error").
+				Style(
+					style.Width(style.Percent(100)),
+					style.Padding(6, 10, 6, 10),
+					style.Radius(6),
+					style.Background(p.BadSoft),
+					style.BorderWidth(1),
+					style.BorderColor(p.Berry),
+				).
+				Children(func() {
+					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+				})
+		}
 		for _, cr := range crons {
 			cur := cr
 			myui.Row().Style(
@@ -2670,9 +2759,37 @@ func (w *Workbench) renderChannelCronsTab(s *shell.Shell, p components.Palette, 
 				components.ActionButton(toggleLbl, components.ButtonSecondary, p).Label("cron-toggle-" + cur.Id).OnClick(func() {
 					_ = w.UpdateChannelCron(s, cur.Id, !cur.Enabled)
 				})
-				components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).Label("cron-delete-" + cur.Id).OnClick(func() {
-					_ = w.DeleteChannelCron(s, cur.Id)
-				})
+				if confirmCronID == cur.Id {
+					components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).Label("cron-delete-confirm-" + cur.Id).OnClick(func() {
+						err := w.DeleteChannelCron(s, cur.Id)
+						channelExtraMu.Lock()
+						ex.confirmDeleteCronID = ""
+						if err == nil && len(ex.crons) > 0 {
+							next := make([]protocol.Cron, 0, len(ex.crons))
+							for _, item := range ex.crons {
+								if item.Id != cur.Id {
+									next = append(next, item)
+								}
+							}
+							ex.crons = next
+						}
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("cron-delete-cancel-" + cur.Id).OnClick(func() {
+						channelExtraMu.Lock()
+						ex.confirmDeleteCronID = ""
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+				} else {
+					components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).Label("cron-delete-" + cur.Id).OnClick(func() {
+						channelExtraMu.Lock()
+						ex.confirmDeleteCronID = cur.Id
+						channelExtraMu.Unlock()
+						s.Bump()
+					})
+				}
 			})
 		}
 	})

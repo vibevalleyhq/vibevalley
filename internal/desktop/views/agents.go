@@ -43,8 +43,10 @@ type agentsViewState struct {
 	editDuty         *myui.Signal[string]
 	evalWantInput    *myui.Signal[string]
 	issueCommentInp  *myui.Signal[string]
-	activeSessionID  string
-	lastActionNotice string
+	activeSessionByAgent map[string]string
+	confirmDeleteAgentID string
+	lastActionNotice     string
+	lastActionIsErr      bool
 	createRole       string // "" | "orchestrator" | "worker"
 	createName       *myui.Signal[string]
 	createDuty       *myui.Signal[string]
@@ -70,9 +72,10 @@ func getAgentsState(w *Workbench) *agentsViewState {
 			editDuty:         myui.NewSignal(""),
 			evalWantInput:    myui.NewSignal(""),
 			issueCommentInp:  myui.NewSignal(""),
-			createName:       myui.NewSignal(""),
-			createDuty:       myui.NewSignal(""),
-			createRuntime:    "claude",
+			createName:           myui.NewSignal(""),
+			createDuty:           myui.NewSignal(""),
+			createRuntime:        "claude",
+			activeSessionByAgent: make(map[string]string),
 		}
 		agentsStates[w] = st
 	}
@@ -699,6 +702,9 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 		rtName = ag.Runtime
 	}
 	isDefaultOrch := ag.Id == "orchestrator" || ag.Code == "O-01"
+	agentsStateMu.Lock()
+	confirmDel := st.confirmDeleteAgentID == ag.Id
+	agentsStateMu.Unlock()
 	myui.Column().
 		Label("agent-detail-card").
 		Style(
@@ -728,23 +734,46 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 						openAgentDirectChannel(w, s, ag.Id)
 					})
 					components.ActionButtonWithIcon("refresh", locales.AgentsRefreshRuntime(), components.ButtonSecondary, p).OnClick(func() {
+						var callErr error
 						if s.Bridge != nil && ag.Runtime != "" {
-							_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: ag.Runtime})
+							_, callErr = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: ag.Runtime})
 						}
 						agentsStateMu.Lock()
-						st.lastActionNotice = locales.AgentsRuntimeRefreshTriggered()
+						if callErr != nil {
+							st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
+							st.lastActionIsErr = true
+						} else {
+							st.lastActionNotice = locales.AgentsRuntimeRefreshTriggered()
+							st.lastActionIsErr = false
+						}
 						agentsStateMu.Unlock()
 						s.Bump()
 					})
 					if !isDefaultOrch {
-						components.ActionButton(locales.CommonDelete(), components.ButtonDanger, p).OnClick(func() {
-							deleteAgentByID(s, st, ag.Id)
-							s.Bump()
-						})
+						if confirmDel {
+							components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).Label("agent-delete-confirm").OnClick(func() {
+								deleteAgentByID(s, st, ag.Id)
+								s.Bump()
+							})
+							components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
+								agentsStateMu.Lock()
+								st.confirmDeleteAgentID = ""
+								agentsStateMu.Unlock()
+								s.Bump()
+							})
+						} else {
+							components.ActionButton(locales.CommonDelete(), components.ButtonDanger, p).Label("agent-delete").OnClick(func() {
+								agentsStateMu.Lock()
+								st.confirmDeleteAgentID = ag.Id
+								agentsStateMu.Unlock()
+								s.Bump()
+							})
+						}
 					}
 					components.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
 						agentsStateMu.Lock()
 						st.selectedAgentID = ""
+						st.confirmDeleteAgentID = ""
 						agentsStateMu.Unlock()
 						s.Bump()
 					})
@@ -800,13 +829,14 @@ func openAgentDirectChannel(w *Workbench, s *shell.Shell, agentID string) {
 
 func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Palette, st *agentsViewState, ag protocol.Agent) {
 	agentsStateMu.Lock()
-	sessID := st.activeSessionID
+	sessID := st.activeSessionByAgent[ag.Id]
 	notice := st.lastActionNotice
+	noticeIsErr := st.lastActionIsErr
 	agentsStateMu.Unlock()
 
 	if sessID == "" && s.Bridge != nil && s.Bridge.Sessions() != nil {
 		for _, sv := range s.Bridge.Sessions().Sessions {
-			if (sv.Profile != nil && *sv.Profile == ag.Id) || sv.Runtime == ag.Runtime {
+			if sv.Profile != nil && *sv.Profile == ag.Id {
 				sessID = sv.Id
 				break
 			}
@@ -836,12 +866,22 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 						Profile: &prof,
 						Title:   &title,
 					}
-					if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionOpenWorkspace.Op(), req); err == nil && len(reply.Payload) > 0 {
+					reply, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionOpenWorkspace.Op(), req)
+					if err != nil {
+						agentsStateMu.Lock()
+						st.lastActionNotice = locales.ChannelsError() + ": " + err.Error()
+						st.lastActionIsErr = true
+						agentsStateMu.Unlock()
+					} else if len(reply.Payload) > 0 {
 						var ws protocol.SessionWorkspace
 						if json.Unmarshal(reply.Payload, &ws) == nil && ws.Id != "" {
 							agentsStateMu.Lock()
-							st.activeSessionID = ws.Id
+							if st.activeSessionByAgent == nil {
+								st.activeSessionByAgent = make(map[string]string)
+							}
+							st.activeSessionByAgent[ag.Id] = ws.Id
 							st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
+							st.lastActionIsErr = false
 							agentsStateMu.Unlock()
 						}
 					}
@@ -850,49 +890,87 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 			})
 
 			components.ActionButtonWithIcon("stop", locales.AgentsStopSession(), components.ButtonSecondary, p).OnClick(func() {
-				id := sessID
-				if id == "" {
-					id = ag.Id
+				if sessID == "" {
+					return
 				}
+				var callErr error
 				if s.Bridge != nil {
-					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: id})
+					_, callErr = s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessID})
 				}
 				agentsStateMu.Lock()
-				st.lastActionNotice = locales.AgentsStopSignalSent()
+				if callErr != nil {
+					st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
+					st.lastActionIsErr = true
+				} else {
+					st.lastActionNotice = locales.AgentsStopSignalSent()
+					st.lastActionIsErr = false
+				}
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
 
 			components.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), components.ButtonGhost, p).OnClick(func() {
-				id := sessID
-				if id == "" {
-					id = ag.Id
+				if sessID == "" {
+					return
 				}
+				var callErr error
 				if s.Bridge != nil {
-					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: id})
+					_, callErr = s.Bridge.Call(context.Background(), protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessID})
 				}
 				agentsStateMu.Lock()
-				st.activeSessionID = ""
-				st.lastActionNotice = locales.AgentsWorkspaceClosed()
+				if callErr != nil {
+					st.lastActionNotice = locales.ChannelsError() + ": " + callErr.Error()
+					st.lastActionIsErr = true
+				} else {
+					delete(st.activeSessionByAgent, ag.Id)
+					st.lastActionNotice = locales.AgentsWorkspaceClosed()
+					st.lastActionIsErr = false
+				}
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
 
 			components.ActionButtonWithIcon("check", locales.AgentsApproveTool(), components.ButtonSecondary, p).OnClick(func() {
-				id := sessID
-				if id == "" {
-					id = ag.Id
+				if sessID == "" || s.Bridge == nil {
+					return
 				}
-				if s.Bridge != nil {
-					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
-						Id:         id,
-						TaskId:     "latest",
-						ToolCallId: "pending",
-						Approved:   true,
-					})
+				listReply, listErr := s.Bridge.Call(context.Background(), protocol.EndpointSessionApprovalList.Op(), protocol.SessionApprovalListInput{Id: &sessID})
+				if listErr != nil {
+					agentsStateMu.Lock()
+					st.lastActionNotice = locales.ChannelsError() + ": " + listErr.Error()
+					st.lastActionIsErr = true
+					agentsStateMu.Unlock()
+					s.Bump()
+					return
 				}
+				var approvals []protocol.SessionApproval
+				if err := json.Unmarshal(listReply.Payload, &approvals); err != nil || len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
+					agentsStateMu.Lock()
+					st.lastActionNotice = locales.ChannelsError()
+					st.lastActionIsErr = true
+					agentsStateMu.Unlock()
+					s.Bump()
+					return
+				}
+				ap := approvals[0]
+				targetSessID := sessID
+				if ap.Id != "" {
+					targetSessID = ap.Id
+				}
+				_, resolveErr := s.Bridge.Call(context.Background(), protocol.EndpointSessionApprovalResolve.Op(), protocol.SessionApprovalResolveInput{
+					Id:         targetSessID,
+					TaskId:     ap.TaskId,
+					ToolCallId: ap.ToolCallId,
+					Approved:   true,
+				})
 				agentsStateMu.Lock()
-				st.lastActionNotice = locales.AgentsApprovalResolved()
+				if resolveErr != nil {
+					st.lastActionNotice = locales.ChannelsError() + ": " + resolveErr.Error()
+					st.lastActionIsErr = true
+				} else {
+					st.lastActionNotice = locales.AgentsApprovalResolved()
+					st.lastActionIsErr = false
+				}
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
@@ -903,24 +981,33 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 			eInp := components.TextField(st.evalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
 			eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
 			components.ActionButton(locales.AgentsCreateEval(), components.ButtonSecondary, p).OnClick(func() {
+				if sessID == "" {
+					return
+				}
 				want := strings.TrimSpace(st.evalWantInput.Get())
 				if want == "" {
 					want = ag.Name + " check"
 				}
-				id := sessID
-				if id == "" {
-					id = ag.Id
-				}
+				var callErr error
 				if s.Bridge != nil {
-					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
-						Id:   &id,
+					_, callErr = s.Bridge.Call(context.Background(), protocol.EndpointSessionEvalCreate.Op(), protocol.SessionEvalRequest{
+						Id:   &sessID,
 						On:   protocol.JsNumber(1),
 						Want: want,
 					})
 				}
+				if callErr != nil {
+					agentsStateMu.Lock()
+					st.lastActionNotice = locales.BoardCreateFailed() + callErr.Error()
+					st.lastActionIsErr = true
+					agentsStateMu.Unlock()
+					s.Bump()
+					return
+				}
 				st.evalWantInput.Set("")
 				agentsStateMu.Lock()
 				st.lastActionNotice = locales.AgentsEvalCaseCreated()
+				st.lastActionIsErr = false
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
@@ -936,32 +1023,52 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 					if txt == "" {
 						return
 					}
+					var callErr error
 					if s.Bridge != nil {
-						_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
+						_, callErr = s.Bridge.Call(context.Background(), protocol.EndpointIssueCommentCreate.Op(), protocol.IssueCommentCreateInput{
 							Id:   targetIssueID,
 							Text: txt,
 						})
 					}
+					if callErr != nil {
+						agentsStateMu.Lock()
+						st.lastActionNotice = locales.BoardCommentFailed() + callErr.Error()
+						st.lastActionIsErr = true
+						agentsStateMu.Unlock()
+						s.Bump()
+						return
+					}
 					st.issueCommentInp.Set("")
 					agentsStateMu.Lock()
 					st.lastActionNotice = locales.AgentsIssueCommentPosted()
+					st.lastActionIsErr = false
 					agentsStateMu.Unlock()
 					s.Bump()
 				})
 				components.ActionButton(locales.AgentsMoveToReview(), components.ButtonSecondary, p).OnClick(func() {
+					var callErr error
 					if s.Bridge != nil {
 						agID := ag.Id
-						_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
+						_, callErr = s.Bridge.Call(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
 							Id:     targetIssueID,
 							Status: protocol.IssueStatusInReview,
 							Agent:  &agID,
 						})
+					}
+					if callErr != nil {
+						agentsStateMu.Lock()
+						st.lastActionNotice = locales.BoardUpdateFailed() + callErr.Error()
+						st.lastActionIsErr = true
+						agentsStateMu.Unlock()
+						s.Bump()
+						return
 					}
 					w.mu.Lock()
 					w.SelectedIssueID = targetIssueID
 					w.mu.Unlock()
 					agentsStateMu.Lock()
 					st.lastActionNotice = locales.AgentsIssueStatusUpdated()
+					st.lastActionIsErr = false
 					agentsStateMu.Unlock()
 					s.Bump()
 				})
@@ -969,14 +1076,38 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 		}
 
 		if notice != "" {
-			myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.OkInk))
+			if noticeIsErr {
+				myui.Row().
+					Label("agents-action-error").
+					Style(
+						style.Width(style.Percent(100)),
+						style.Padding(6, 10, 6, 10),
+						style.Radius(6),
+						style.Background(p.BadSoft),
+						style.BorderWidth(1),
+						style.BorderColor(p.Berry),
+					).
+					Children(func() {
+						myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+					})
+			} else {
+				myui.Text(notice).Label("agents-action-notice").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.OkInk))
+			}
 		}
 	})
 }
 
 func updateAgentProfile(s *shell.Shell, st *agentsViewState, updated protocol.Agent) {
 	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointAgentUpdate.Op(), updated); err == nil && len(reply.Payload) > 0 {
+		reply, err := s.Bridge.Call(context.Background(), protocol.EndpointAgentUpdate.Op(), updated)
+		if err != nil {
+			agentsStateMu.Lock()
+			st.lastActionNotice = locales.BoardUpdateFailed() + err.Error()
+			st.lastActionIsErr = true
+			agentsStateMu.Unlock()
+			return
+		}
+		if len(reply.Payload) > 0 {
 			var got protocol.Agent
 			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
 				updated = got
@@ -990,12 +1121,20 @@ func updateAgentProfile(s *shell.Shell, st *agentsViewState, updated protocol.Ag
 			break
 		}
 	}
+	st.lastActionIsErr = false
 	agentsStateMu.Unlock()
 }
 
 func deleteAgentByID(s *shell.Shell, st *agentsViewState, id string) {
 	if s.Bridge != nil {
-		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointAgentDelete.Op(), protocol.AgentDeleteInput{Id: id})
+		if _, err := s.Bridge.Call(context.Background(), protocol.EndpointAgentDelete.Op(), protocol.AgentDeleteInput{Id: id}); err != nil {
+			agentsStateMu.Lock()
+			st.confirmDeleteAgentID = ""
+			st.lastActionNotice = locales.BoardDeleteFailed() + err.Error()
+			st.lastActionIsErr = true
+			agentsStateMu.Unlock()
+			return
+		}
 	}
 	agentsStateMu.Lock()
 	out := make([]protocol.Agent, 0, len(st.agents))
@@ -1005,9 +1144,11 @@ func deleteAgentByID(s *shell.Shell, st *agentsViewState, id string) {
 		}
 	}
 	st.agents = out
+	st.confirmDeleteAgentID = ""
 	if st.selectedAgentID == id {
 		st.selectedAgentID = ""
 	}
+	st.lastActionIsErr = false
 	agentsStateMu.Unlock()
 }
 
@@ -1353,6 +1494,9 @@ func agentAvatarHint(ag protocol.Agent) string {
 
 func selectAgentItem(st *agentsViewState, ag protocol.Agent) {
 	agentsStateMu.Lock()
+	if st.selectedAgentID != ag.Id {
+		st.confirmDeleteAgentID = ""
+	}
 	st.selectedAgentID = ag.Id
 	if st.editSyncedID != ag.Id {
 		st.editSyncedID = ag.Id

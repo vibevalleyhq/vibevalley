@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
@@ -14,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -27,6 +29,25 @@ type settingsExtraState struct {
 	statusNotice        string
 	githubSummary       string
 	remoteStatusText    string
+	tasks               *kitcore.TaskGroup
+	busyConnector       map[string]bool
+	qrCacheText         string
+	qrCacheBmp          *myui.Bitmap
+
+	mcpLoaded          bool
+	mcpLoading         bool
+	mcpList            *protocol.McpListResult
+	mcpSelectedHost    protocol.McpHostId
+	mcpRepoPath        *myui.Signal[string]
+	mcpServers         map[protocol.McpHostId][]protocol.McpServerEntry
+	mcpConfigPath      map[protocol.McpHostId]string
+	mcpSnippetHost     protocol.McpHostId
+	mcpFormOpen        bool
+	mcpServerName      *myui.Signal[string]
+	mcpServerTransport protocol.McpServerTransportKind
+	mcpServerCommand   *myui.Signal[string]
+	mcpServerArgs      *myui.Signal[string]
+	mcpServerURL       *myui.Signal[string]
 }
 
 var (
@@ -47,9 +68,57 @@ func getSettingsExtra(w *Workbench) *settingsExtraState {
 		connectorVerifyCode: myui.NewSignal(""),
 		connectorChannelID:  myui.NewSignal("general"),
 		remoteDeviceID:      myui.NewSignal("dev-mobile-1"),
+		busyConnector:       make(map[string]bool),
+		mcpSelectedHost:     protocol.McpHostIdClaude,
+		mcpRepoPath:         myui.NewSignal(""),
+		mcpServers:          make(map[protocol.McpHostId][]protocol.McpServerEntry),
+		mcpConfigPath:       make(map[protocol.McpHostId]string),
+		mcpServerName:       myui.NewSignal(""),
+		mcpServerTransport:  protocol.McpServerTransportKindStdio,
+		mcpServerCommand:    myui.NewSignal(""),
+		mcpServerArgs:       myui.NewSignal(""),
+		mcpServerURL:        myui.NewSignal(""),
 	}
 	settingsExtras[w] = ex
 	return ex
+}
+
+func (ex *settingsExtraState) ensureTasks() *kitcore.TaskGroup {
+	settingsExtraMu.Lock()
+	defer settingsExtraMu.Unlock()
+	if ex.tasks == nil {
+		ex.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return ex.tasks
+}
+
+func (ex *settingsExtraState) isConnectorBusy(id string) bool {
+	settingsExtraMu.Lock()
+	defer settingsExtraMu.Unlock()
+	return ex.busyConnector[id]
+}
+
+func cachedQRBitmap(ex *settingsExtraState, text string) *myui.Bitmap {
+	if text == "" {
+		return nil
+	}
+	settingsExtraMu.Lock()
+	if ex.qrCacheText == text && ex.qrCacheBmp != nil {
+		bmp := ex.qrCacheBmp
+		settingsExtraMu.Unlock()
+		return bmp
+	}
+	settingsExtraMu.Unlock()
+
+	bmp, err := components.EncodeQRBitmap(text, 2, 6)
+	if err != nil {
+		return nil
+	}
+	settingsExtraMu.Lock()
+	ex.qrCacheText = text
+	ex.qrCacheBmp = bmp
+	settingsExtraMu.Unlock()
+	return bmp
 }
 
 func providerAdapterForID(id string) protocol.ProviderConnectionAdapter {
@@ -143,21 +212,75 @@ func (w *Workbench) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) er
 	return err
 }
 
-// ConnectorLogin dispatches connector.login for a chat connector (e.g. wechat/feishu/slack).
+func (w *Workbench) callConnectorRPC(s *shell.Shell, connectorID, op string, req any, okMsg string) error {
+	if s == nil || s.Bridge == nil || connectorID == "" {
+		return nil
+	}
+	ex := getSettingsExtra(w)
+	if !platform.IsAppRunning() {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_, err := s.Bridge.Call(ctx, op, req)
+		w.setSettingsNotice(s, err, okMsg)
+		return err
+	}
+
+	settingsExtraMu.Lock()
+	if ex.busyConnector == nil {
+		ex.busyConnector = make(map[string]bool)
+	}
+	ex.busyConnector[connectorID] = true
+	settingsExtraMu.Unlock()
+	s.Bump()
+
+	ex.ensureTasks().Go("settings-connector-"+connectorID, func(_ context.Context) {
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		_, err := s.Bridge.Call(ctx, op, req)
+		if s.Host != nil && s.Host.MainWindow() != nil {
+			s.Host.Update(func() {
+				settingsExtraMu.Lock()
+				delete(ex.busyConnector, connectorID)
+				settingsExtraMu.Unlock()
+				w.setSettingsNotice(s, err, okMsg)
+			})
+			return
+		}
+		settingsExtraMu.Lock()
+		delete(ex.busyConnector, connectorID)
+		if err != nil {
+			ex.statusNotice = "操作失败: " + err.Error()
+		} else {
+			ex.statusNotice = okMsg
+		}
+		settingsExtraMu.Unlock()
+		s.WakeFromBackground()
+	})
+	return nil
+}
+
+// ConnectorLogin dispatches connector.login for a chat connector (e.g. weixin/feishu/qq).
 func (w *Workbench) ConnectorLogin(s *shell.Shell, connectorID, appID, secret string) error {
+	return w.ConnectorLoginWithForce(s, connectorID, appID, secret, false)
+}
+
+// ConnectorLoginWithForce dispatches connector.login with an optional force-refresh flag.
+func (w *Workbench) ConnectorLoginWithForce(s *shell.Shell, connectorID, appID, secret string, force bool) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
 	req := protocol.ConnectorLoginInput{Id: connectorID}
+	if force {
+		f := true
+		req.Force = &f
+	}
 	if a := strings.TrimSpace(appID); a != "" {
 		req.AppId = &a
 	}
 	if sec := strings.TrimSpace(secret); sec != "" {
 		req.Secret = &sec
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorLogin.Op(), req)
-	w.setSettingsNotice(s, err, "已发起连接器登录 "+connectorID)
-	return err
+	return w.callConnectorRPC(s, connectorID, protocol.EndpointConnectorLogin.Op(), req, "已发起连接器登录 "+connectorID)
 }
 
 // ConnectorVerify dispatches connector.verify with a verification code.
@@ -165,12 +288,10 @@ func (w *Workbench) ConnectorVerify(s *shell.Shell, connectorID, code string) er
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorVerify.Op(), protocol.ConnectorVerifyInput{
+	return w.callConnectorRPC(s, connectorID, protocol.EndpointConnectorVerify.Op(), protocol.ConnectorVerifyInput{
 		Id:   connectorID,
 		Code: strings.TrimSpace(code),
-	})
-	w.setSettingsNotice(s, err, "连接器校验完成 "+connectorID)
-	return err
+	}, "连接器校验完成 "+connectorID)
 }
 
 // ConnectorLogout dispatches connector.logout for a chat connector.
@@ -178,9 +299,9 @@ func (w *Workbench) ConnectorLogout(s *shell.Shell, connectorID string) error {
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorLogout.Op(), protocol.ConnectorLogoutInput{Id: connectorID})
-	w.setSettingsNotice(s, err, "已登出连接器 "+connectorID)
-	return err
+	return w.callConnectorRPC(s, connectorID, protocol.EndpointConnectorLogout.Op(), protocol.ConnectorLogoutInput{
+		Id: connectorID,
+	}, "已登出连接器 "+connectorID)
 }
 
 // ConnectorSetChannel dispatches connector.channel.set to bind a connector to a VibeValley channel.
@@ -188,12 +309,11 @@ func (w *Workbench) ConnectorSetChannel(s *shell.Shell, connectorID, channelID s
 	if s == nil || s.Bridge == nil || connectorID == "" {
 		return nil
 	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointConnectorChannelSet.Op(), protocol.ConnectorChannelSetInput{
+	ch := strings.TrimSpace(channelID)
+	return w.callConnectorRPC(s, connectorID, protocol.EndpointConnectorChannelSet.Op(), protocol.ConnectorChannelSetInput{
 		Id:      connectorID,
-		Channel: strings.TrimSpace(channelID),
-	})
-	w.setSettingsNotice(s, err, "已绑定频道 #"+strings.TrimSpace(channelID))
-	return err
+		Channel: ch,
+	}, "已绑定频道 #"+ch)
 }
 
 // RefreshGitHubStatus dispatches github.refresh to sync GitHub CLI/token state.
@@ -297,17 +417,289 @@ func (w *Workbench) RevokeRemoteDevice(s *shell.Shell, deviceID string) error {
 	return err
 }
 
+func (w *Workbench) scheduleMcpSettingsLoad(s *shell.Shell) {
+	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+		return
+	}
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	if ex.mcpLoaded || ex.mcpLoading {
+		settingsExtraMu.Unlock()
+		return
+	}
+	ex.mcpLoading = true
+	repo := strings.TrimSpace(ex.mcpRepoPath.Peek())
+	selHost := ex.mcpSelectedHost
+	tg := ex.ensureTasks()
+	settingsExtraMu.Unlock()
+
+	tg.Go("settings-mcp-load", func(_ context.Context) {
+		listRes, listErr := w.fetchMcpList(s, repo)
+		srvRes, srvErr := w.fetchMcpServers(s, selHost)
+		settingsExtraMu.Lock()
+		ex.mcpLoading = false
+		ex.mcpLoaded = true
+		if listErr == nil && listRes != nil {
+			ex.mcpList = listRes
+		}
+		if srvErr == nil && srvRes != nil {
+			ex.mcpServers[selHost] = srvRes.Servers
+			if srvRes.ConfigPath != nil {
+				ex.mcpConfigPath[selHost] = *srvRes.ConfigPath
+			}
+		}
+		settingsExtraMu.Unlock()
+		if s.Host != nil && s.Host.MainWindow() != nil {
+			s.Host.Update(func() { s.Bump() })
+		} else {
+			s.WakeFromBackground()
+		}
+	})
+}
+
+func (w *Workbench) fetchMcpList(s *shell.Shell, repoPath string) (*protocol.McpListResult, error) {
+	in := protocol.McpListInput{}
+	if strings.TrimSpace(repoPath) != "" {
+		r := strings.TrimSpace(repoPath)
+		in.RepoPath = &r
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpList.Op(), in)
+	if err != nil {
+		return nil, err
+	}
+	if len(raw.Payload) > 0 {
+		var res protocol.McpListResult
+		if err := json.Unmarshal(raw.Payload, &res); err == nil {
+			return &res, nil
+		}
+	}
+	return nil, nil
+}
+
+func (w *Workbench) fetchMcpServers(s *shell.Shell, host protocol.McpHostId) (*protocol.McpServerListResult, error) {
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerList.Op(), protocol.McpServerListInput{Host: host})
+	if err != nil {
+		return nil, err
+	}
+	if len(raw.Payload) > 0 {
+		var res protocol.McpServerListResult
+		if err := json.Unmarshal(raw.Payload, &res); err == nil {
+			return &res, nil
+		}
+	}
+	return nil, nil
+}
+
+// RefreshMcpSettings loads MCP host installation state and configured servers for the selected host.
+func (w *Workbench) RefreshMcpSettings(s *shell.Shell, repoPath string) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	selHost := ex.mcpSelectedHost
+	if selHost == "" {
+		selHost = protocol.McpHostIdClaude
+		ex.mcpSelectedHost = selHost
+	}
+	settingsExtraMu.Unlock()
+	if r := strings.TrimSpace(repoPath); r != "" {
+		ex.mcpRepoPath.Set(r)
+	}
+	listRes, err := w.fetchMcpList(s, strings.TrimSpace(ex.mcpRepoPath.Peek()))
+	srvRes, _ := w.fetchMcpServers(s, selHost)
+	settingsExtraMu.Lock()
+	ex.mcpLoaded = true
+	if listRes != nil {
+		ex.mcpList = listRes
+	}
+	if srvRes != nil {
+		ex.mcpServers[selHost] = srvRes.Servers
+		if srvRes.ConfigPath != nil {
+			ex.mcpConfigPath[selHost] = *srvRes.ConfigPath
+		}
+	}
+	settingsExtraMu.Unlock()
+	w.setSettingsNotice(s, err, locales.SettingsMcpRefreshedMsg())
+	return err
+}
+
+// InstallMcpHost dispatches runtime.mcp.install for an external editor/CLI host.
+func (w *Workbench) InstallMcpHost(s *shell.Shell, host protocol.McpHostId, repoPath string) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	ex := getSettingsExtra(w)
+	in := protocol.McpInstallInput{Host: host}
+	rp := strings.TrimSpace(repoPath)
+	if rp == "" {
+		rp = strings.TrimSpace(ex.mcpRepoPath.Peek())
+	}
+	if rp != "" {
+		in.RepoPath = &rp
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpInstall.Op(), in)
+	if err == nil {
+		if listRes, lErr := w.fetchMcpList(s, rp); lErr == nil && listRes != nil {
+			settingsExtraMu.Lock()
+			ex.mcpList = listRes
+			ex.mcpLoaded = true
+			settingsExtraMu.Unlock()
+		}
+	}
+	w.setSettingsNotice(s, err, locales.SettingsMcpInstalledMsg())
+	return err
+}
+
 // UninstallMcpHost dispatches runtime.mcp.uninstall for an external editor/CLI host.
 func (w *Workbench) UninstallMcpHost(s *shell.Shell, host protocol.McpHostId) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
+	ex := getSettingsExtra(w)
 	cleanup := true
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpUninstall.Op(), protocol.McpUninstallInput{
+	in := protocol.McpUninstallInput{
 		Host:                host,
 		CleanupLegacyGlobal: &cleanup,
-	})
+	}
+	rp := strings.TrimSpace(ex.mcpRepoPath.Peek())
+	if rp != "" {
+		in.RepoPath = &rp
+	}
+	_, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpUninstall.Op(), in)
+	if err == nil && ex.mcpLoaded {
+		if listRes, lErr := w.fetchMcpList(s, rp); lErr == nil && listRes != nil {
+			settingsExtraMu.Lock()
+			ex.mcpList = listRes
+			settingsExtraMu.Unlock()
+		}
+	}
 	w.setSettingsNotice(s, err, "已卸载 MCP 宿主 "+string(host))
+	return err
+}
+
+// SelectMcpHost switches the active host inspected in the custom MCP server section and loads its servers.
+func (w *Workbench) SelectMcpHost(s *shell.Shell, host protocol.McpHostId) error {
+	if s == nil {
+		return nil
+	}
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	ex.mcpSelectedHost = host
+	settingsExtraMu.Unlock()
+	if s.Bridge == nil {
+		s.Bump()
+		return nil
+	}
+	srvRes, err := w.fetchMcpServers(s, host)
+	if err == nil && srvRes != nil {
+		settingsExtraMu.Lock()
+		ex.mcpServers[host] = srvRes.Servers
+		if srvRes.ConfigPath != nil {
+			ex.mcpConfigPath[host] = *srvRes.ConfigPath
+		}
+		settingsExtraMu.Unlock()
+	}
+	s.Bump()
+	return err
+}
+
+// SaveHostMcpServer saves a stdio or streamable HTTP third-party MCP server on the selected host.
+func (w *Workbench) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	transport := ex.mcpServerTransport
+	settingsExtraMu.Unlock()
+	if transport == "" {
+		transport = protocol.McpServerTransportKindStdio
+	}
+	name := strings.TrimSpace(ex.mcpServerName.Peek())
+	in := protocol.McpServerSaveInput{
+		Host:      host,
+		Name:      name,
+		Transport: transport,
+		Enabled:   true,
+	}
+	if transport == protocol.McpServerTransportKindStdio {
+		cmdStr := strings.TrimSpace(ex.mcpServerCommand.Peek())
+		if cmdStr != "" {
+			in.Command = &cmdStr
+		}
+		if argsStr := strings.TrimSpace(ex.mcpServerArgs.Peek()); argsStr != "" {
+			in.Args = strings.Fields(argsStr)
+		}
+	} else {
+		urlStr := strings.TrimSpace(ex.mcpServerURL.Peek())
+		if urlStr != "" {
+			in.Url = &urlStr
+		}
+	}
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerSave.Op(), in)
+	if err == nil {
+		var res protocol.McpServerListResult
+		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &res) == nil {
+			settingsExtraMu.Lock()
+			ex.mcpServers[host] = res.Servers
+			if res.ConfigPath != nil {
+				ex.mcpConfigPath[host] = *res.ConfigPath
+			}
+			ex.mcpFormOpen = false
+			settingsExtraMu.Unlock()
+		}
+		ex.mcpServerName.Set("")
+		ex.mcpServerCommand.Set("")
+		ex.mcpServerArgs.Set("")
+		ex.mcpServerURL.Set("")
+	}
+	w.setSettingsNotice(s, err, locales.SettingsMcpSavedServerMsg())
+	return err
+}
+
+// ToggleHostMcpServer enables or disables a third-party MCP server entry on a host.
+func (w *Workbench) ToggleHostMcpServer(s *shell.Shell, host protocol.McpHostId, name string, enabled bool) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	ex := getSettingsExtra(w)
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
+		Host:    host,
+		Name:    name,
+		Enabled: enabled,
+	})
+	if err == nil && len(raw.Payload) > 0 {
+		var res protocol.McpServerListResult
+		if json.Unmarshal(raw.Payload, &res) == nil {
+			settingsExtraMu.Lock()
+			ex.mcpServers[host] = res.Servers
+			settingsExtraMu.Unlock()
+		}
+	}
+	w.setSettingsNotice(s, err, locales.SettingsMcpToggledServerMsg())
+	return err
+}
+
+// RemoveHostMcpServer removes a third-party MCP server entry from a host config.
+func (w *Workbench) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, name string) error {
+	if s == nil || s.Bridge == nil {
+		return nil
+	}
+	ex := getSettingsExtra(w)
+	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
+		Host: host,
+		Name: name,
+	})
+	if err == nil && len(raw.Payload) > 0 {
+		var res protocol.McpServerListResult
+		if json.Unmarshal(raw.Payload, &res) == nil {
+			settingsExtraMu.Lock()
+			ex.mcpServers[host] = res.Servers
+			settingsExtraMu.Unlock()
+		}
+	}
+	w.setSettingsNotice(s, err, locales.SettingsMcpRemovedServerMsg())
 	return err
 }
 
@@ -354,6 +746,12 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 		tab = "remote"
 	} else if strings.HasPrefix(s.SubRoute, "/providers") {
 		tab = "providers"
+	} else if strings.HasPrefix(s.SubRoute, "/mcp") {
+		tab = "mcp"
+	} else if strings.HasPrefix(s.SubRoute, "/github") {
+		tab = "github"
+	} else if strings.HasPrefix(s.SubRoute, "/connectors") {
+		tab = "connectors"
 	} else if strings.HasPrefix(s.SubRoute, "/updates") {
 		tab = "updates"
 	}
@@ -372,6 +770,15 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 	case "providers":
 		pageTitle = locales.SettingsProviders()
 		pageDesc = locales.SettingsConfigureApiKeysAcross()
+	case "mcp":
+		pageTitle = locales.SettingsMcp()
+		pageDesc = locales.SettingsManageClaudeCodexCursor()
+	case "github":
+		pageTitle = "GitHub"
+		pageDesc = locales.SettingsRefreshLocalGhAuthentication()
+	case "connectors":
+		pageTitle = locales.SettingsChatChannels()
+		pageDesc = locales.SettingsExternalChatConnectors()
 	case "remote":
 		pageTitle = locales.SettingsRemoteAccess()
 		pageDesc = locales.SettingsPairLanTailscaleClients()
@@ -1303,20 +1710,245 @@ func formatUpdateBytes(n int64) string {
 	}
 }
 
+func connectorStateTag(st protocol.ConnectorState) (string, components.TagTone) {
+	switch st {
+	case protocol.ConnectorStateConnected:
+		return locales.SettingsConnectorStateConnected(), components.TagToneOk
+	case protocol.ConnectorStatePaused:
+		return locales.SettingsConnectorStatePaused(), components.TagToneBad
+	case protocol.ConnectorStateWaiting:
+		return locales.SettingsConnectorStateWaiting(), components.TagToneWait
+	case protocol.ConnectorStateScanned:
+		return locales.SettingsConnectorStateScanned(), components.TagToneWait
+	case protocol.ConnectorStateVerify:
+		return locales.SettingsConnectorStateVerify(), components.TagToneWait
+	case protocol.ConnectorStatePairing:
+		return locales.SettingsConnectorStatePairing(), components.TagToneWait
+	default:
+		return locales.SettingsConnectorStateOff(), components.TagToneNeutral
+	}
+}
+
 func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
 	ex := getSettingsExtra(w)
 	settingsExtraMu.Lock()
 	notice := ex.statusNotice
 	settingsExtraMu.Unlock()
-	connectors := []struct {
-		id   string
-		name string
-	}{
-		{"feishu", locales.SettingsFeishuBot()},
-		{"wechat", locales.SettingsWechat()},
-		{"slack", "Slack"},
+
+	statusByID := make(map[protocol.ConnectorID]protocol.ConnectorStatus, len(protocol.AllConnectorIDs))
+	if s != nil && s.Bridge != nil {
+		if collab := s.Bridge.Collab(); collab != nil {
+			for _, cs := range collab.Connectors {
+				statusByID[cs.Id] = cs
+			}
+		}
 	}
+
+	wxStatus := statusByID[protocol.ConnectorIDWeixin]
+	if wxStatus.Id == "" {
+		wxStatus = protocol.ConnectorStatus{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStateOff}
+	}
+	wxID := string(protocol.ConnectorIDWeixin)
+	wxBusy := ex.isConnectorBusy(wxID)
+	wxTagLabel, wxTagTone := connectorStateTag(wxStatus.State)
+
 	myui.Column().Label("settings-connectors").Style(style.Gap(14)).Children(func() {
+		// Dedicated WeChat (weixin) iLink QR card
+		settingsCard(c, func() {
+			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+					myui.Text(locales.SettingsWechat()).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13.5),
+						style.FontWeight(600),
+						style.TextColor(c.ink),
+					)
+					components.Tag(wxTagLabel, wxTagTone, p)
+				})
+
+				if wxStatus.Error != "" {
+					myui.Text(wxStatus.Error).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(12),
+						style.TextColor(p.Berry),
+					)
+				}
+
+				switch wxStatus.State {
+				case protocol.ConnectorStateWaiting, protocol.ConnectorStateScanned, protocol.ConnectorStateVerify:
+					qrBmp := cachedQRBitmap(ex, wxStatus.Qr)
+					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
+						myui.Box().
+							Style(
+								style.Width(196),
+								style.Height(196),
+								style.Padding(10),
+								style.Radius(10),
+								style.Background(style.RGB(255, 255, 255)),
+								style.BorderWidth(1),
+								style.BorderColor(c.border),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.NoShrink(true),
+							).
+							Children(func() {
+								if qrBmp != nil {
+									myui.Image(func() myui.ImageSource { return qrBmp }).
+										Fit(myui.Contain).
+										Style(style.Width(176), style.Height(176)).
+										Label("connector-qr-weixin")
+								} else {
+									myui.Text(locales.SettingsWeixinGettingQr()).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(12),
+										style.TextColor(c.muted),
+									)
+								}
+							})
+
+						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(10)).Children(func() {
+							prompt := locales.SettingsWeixinScanPrompt()
+							switch wxStatus.State {
+							case protocol.ConnectorStateScanned:
+								prompt = locales.SettingsWeixinScannedPrompt()
+							case protocol.ConnectorStateVerify:
+								prompt = locales.SettingsWeixinVerifyPrompt()
+							}
+							myui.Text(prompt).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12.5),
+								style.TextColor(c.ink),
+							)
+
+							if wxStatus.State == protocol.ConnectorStateVerify {
+								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+									codeIn := myui.TextInput(ex.connectorVerifyCode)
+									codeIn.Placeholder(locales.SettingsCode())
+									codeIn.Style(style.Width(120), style.Height(28), style.FontSize(12))
+									components.ActionButton(locales.SettingsVerify(), components.ButtonPrimary, p).
+										Label("connector-verify-weixin").
+										Disabled(wxBusy).
+										OnClick(func() {
+											_ = w.ConnectorVerify(s, wxID, ex.connectorVerifyCode.Get())
+										})
+								})
+							}
+
+							myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
+								if wxStatus.Qr != "" {
+									qrText := wxStatus.Qr
+									components.ActionButton(locales.SettingsWeixinCopyLink(), components.ButtonSecondary, p).
+										Label("connector-copy-qr-weixin").
+										OnClick(func() {
+											platform.ClipboardWrite(qrText)
+											w.setSettingsNotice(s, nil, locales.SettingsWeixinCopyLink())
+										})
+								}
+								components.ActionButtonWithIcon("refresh", locales.SettingsWeixinRefreshQr(), components.ButtonSecondary, p).
+									Label("connector-refresh-weixin").
+									Disabled(wxBusy).
+									OnClick(func() {
+										_ = w.ConnectorLoginWithForce(s, wxID, "", "", true)
+									})
+								components.ActionButton(locales.SettingsWeixinCancel(), components.ButtonGhost, p).
+									Label("connector-logout-weixin").
+									Disabled(wxBusy).
+									OnClick(func() {
+										_ = w.ConnectorLogout(s, wxID)
+									})
+							})
+						})
+					})
+
+				case protocol.ConnectorStateConnected, protocol.ConnectorStatePaused:
+					userText := "-"
+					if wxStatus.User != nil && *wxStatus.User != "" {
+						userText = *wxStatus.User
+					}
+					chName := "general"
+					if wxStatus.Channel != nil && *wxStatus.Channel != "" {
+						chName = *wxStatus.Channel
+					}
+					myui.Column().
+						Style(
+							style.Width(style.Percent(100)),
+							style.Padding(12),
+							style.Gap(6),
+							style.Radius(8),
+							style.Background(c.tocBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.border),
+						).
+						Children(func() {
+							myui.Text(locales.SettingsWeixinAccount()+": "+userText).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(12),
+								style.TextColor(c.ink),
+							)
+							myui.Text(locales.SettingsWeixinBoundChannel()+": #"+chName).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(12),
+								style.TextColor(c.muted),
+							)
+							myui.Textf("%s: %d", locales.SettingsWeixinPending(), wxStatus.Pending).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(12),
+								style.TextColor(c.muted),
+							)
+						})
+
+					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						chIn := myui.TextInput(ex.connectorChannelID)
+						chIn.Placeholder("general")
+						chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
+						components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).
+							Label("connector-channel-weixin").
+							Disabled(wxBusy).
+							OnClick(func() {
+								_ = w.ConnectorSetChannel(s, wxID, ex.connectorChannelID.Get())
+							})
+						if wxStatus.State == protocol.ConnectorStatePaused {
+							components.ActionButton(locales.SettingsWeixinReconnect(), components.ButtonPrimary, p).
+								Label("connector-login-weixin").
+								Disabled(wxBusy).
+								OnClick(func() {
+									_ = w.ConnectorLoginWithForce(s, wxID, "", "", true)
+								})
+						}
+						components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
+							Label("connector-logout-weixin").
+							Disabled(wxBusy).
+							OnClick(func() {
+								_ = w.ConnectorLogout(s, wxID)
+							})
+					})
+
+				default:
+					myui.Text(locales.SettingsWeixinIntro()).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(12.5),
+						style.TextColor(c.muted),
+					)
+					myui.Row().Style(style.Gap(8)).Children(func() {
+						components.ActionButton(locales.SettingsWeixinScanLogin(), components.ButtonPrimary, p).
+							Label("connector-login-weixin").
+							Disabled(wxBusy).
+							OnClick(func() {
+								_ = w.ConnectorLogin(s, wxID, "", "")
+							})
+					})
+				}
+			})
+		})
+
+		// Feishu & QQ bot connector card
+		otherConnectors := []struct {
+			id   protocol.ConnectorID
+			name string
+		}{
+			{protocol.ConnectorIDFeishu, locales.SettingsFeishuBot()},
+			{protocol.ConnectorIDQq, "QQ"},
+		}
 		settingsCard(c, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 				settingsSectionTitle(c, locales.SettingsExternalChatConnectors(), locales.SettingsLoginVerifyCodeBind())
@@ -1334,23 +1966,45 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 					chIn.Placeholder("general")
 					chIn.Style(style.Width(110), style.Height(28), style.FontSize(12))
 				})
-				for _, cn := range connectors {
+				for _, cn := range otherConnectors {
 					cur := cn
+					cid := string(cur.id)
+					busy := ex.isConnectorBusy(cid)
+					st := statusByID[cur.id]
+					if st.Id == "" {
+						st = protocol.ConnectorStatus{Id: cur.id, State: protocol.ConnectorStateOff}
+					}
+					tagLabel, tagTone := connectorStateTag(st.State)
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(6)).Children(func() {
-						myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+							components.Tag(tagLabel, tagTone, p)
+						})
 						myui.Row().Style(style.Gap(6)).Children(func() {
-							components.ActionButton(locales.SettingsLogin(), components.ButtonSecondary, p).Label("connector-login-" + cur.id).OnClick(func() {
-								_ = w.ConnectorLogin(s, cur.id, ex.connectorAppID.Get(), ex.connectorSecret.Get())
-							})
-							components.ActionButton(locales.SettingsVerify(), components.ButtonSecondary, p).Label("connector-verify-" + cur.id).OnClick(func() {
-								_ = w.ConnectorVerify(s, cur.id, ex.connectorVerifyCode.Get())
-							})
-							components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).Label("connector-channel-" + cur.id).OnClick(func() {
-								_ = w.ConnectorSetChannel(s, cur.id, ex.connectorChannelID.Get())
-							})
-							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).Label("connector-logout-" + cur.id).OnClick(func() {
-								_ = w.ConnectorLogout(s, cur.id)
-							})
+							components.ActionButton(locales.SettingsLogin(), components.ButtonSecondary, p).
+								Label("connector-login-" + cid).
+								Disabled(busy).
+								OnClick(func() {
+									_ = w.ConnectorLogin(s, cid, ex.connectorAppID.Get(), ex.connectorSecret.Get())
+								})
+							components.ActionButton(locales.SettingsVerify(), components.ButtonSecondary, p).
+								Label("connector-verify-" + cid).
+								Disabled(busy).
+								OnClick(func() {
+									_ = w.ConnectorVerify(s, cid, ex.connectorVerifyCode.Get())
+								})
+							components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).
+								Label("connector-channel-" + cid).
+								Disabled(busy).
+								OnClick(func() {
+									_ = w.ConnectorSetChannel(s, cid, ex.connectorChannelID.Get())
+								})
+							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
+								Label("connector-logout-" + cid).
+								Disabled(busy).
+								OnClick(func() {
+									_ = w.ConnectorLogout(s, cid)
+								})
 						})
 					})
 				}
@@ -1383,29 +2037,336 @@ func (w *Workbench) renderGitHubSettingsPanel(s *shell.Shell, p components.Palet
 }
 
 func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+	w.scheduleMcpSettingsLoad(s)
 	ex := getSettingsExtra(w)
 	settingsExtraMu.Lock()
 	notice := ex.statusNotice
+	mcpList := ex.mcpList
+	selHost := ex.mcpSelectedHost
+	if selHost == "" {
+		selHost = protocol.McpHostIdClaude
+	}
+	snippetHost := ex.mcpSnippetHost
+	servers := append([]protocol.McpServerEntry(nil), ex.mcpServers[selHost]...)
+	cfgPath := ex.mcpConfigPath[selHost]
+	formOpen := ex.mcpFormOpen
+	transport := ex.mcpServerTransport
+	if transport == "" {
+		transport = protocol.McpServerTransportKindStdio
+	}
 	settingsExtraMu.Unlock()
-	myui.Column().Label("settings-mcp-panel").Style(style.Gap(14)).Children(func() {
+
+	myui.Column().Label("settings-mcp-panel").Style(style.Gap(16)).Children(func() {
+		// Card 1: Streamable HTTP Endpoint & Repository Scope
 		settingsCard(c, func() {
-			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
+			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
+					settingsSectionTitle(c, locales.SettingsMcpEndpointTitle(), locales.SettingsMcpEndpointDesc())
+					components.ActionButtonWithIcon("refresh", locales.SettingsMcpRefresh(), components.ButtonSecondary, p).
+						Label("settings-mcp-refresh").
+						OnClick(func() {
+							_ = w.RefreshMcpSettings(s, ex.mcpRepoPath.Peek())
+						})
+				})
+
+				if mcpList != nil && mcpList.HttpUrl != nil && *mcpList.HttpUrl != "" {
+					myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+						myui.Text(locales.SettingsMcpHttpUrl()).Style(
+							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.muted))
+						myui.Text(*mcpList.HttpUrl).Style(
+							style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
+					})
+				}
+
+				myui.Row().Style(style.Gap(8), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
+					myui.Text(locales.SettingsMcpRepoScope()).Style(
+						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.muted))
+					repoIn := myui.TextInput(ex.mcpRepoPath)
+					repoIn.Label("settings-mcp-repo-input")
+					repoIn.Placeholder("/path/to/repo")
+					repoIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
+				})
+
+				if mcpList != nil && mcpList.LegacyGlobalHosts != nil && len(*mcpList.LegacyGlobalHosts) > 0 {
+					var legacyNames []string
+					for _, lh := range *mcpList.LegacyGlobalHosts {
+						legacyNames = append(legacyNames, string(lh))
+					}
+					myui.Text(locales.SettingsMcpLegacyWarning()+": "+strings.Join(legacyNames, ", ")).Style(
+						style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.WarnInk))
+				}
+			})
+		})
+
+		// Card 2: External Editor / CLI MCP Host Integrations
+		settingsCard(c, func() {
+			myui.Column().Style(style.Padding(16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 				settingsSectionTitle(c, locales.SettingsExternalEditorMcpHosts(), locales.SettingsManageClaudeCodexCursor())
-				for _, hostID := range protocol.AllMcpHostIds {
-					h := hostID
-					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(4)).Children(func() {
-						myui.Text(string(h)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
-						components.ActionButton(locales.SettingsUninstallMcp(), components.ButtonGhost, p).Label("settings-mcp-uninstall-" + string(h)).OnClick(func() {
-							_ = w.UninstallMcpHost(s, h)
+
+				hosts := make([]protocol.McpHostInfo, 0, len(protocol.AllMcpHostIds))
+				if mcpList != nil && len(mcpList.Hosts) > 0 {
+					hosts = mcpList.Hosts
+				} else {
+					for _, hid := range protocol.AllMcpHostIds {
+						hosts = append(hosts, protocol.McpHostInfo{
+							Id:     hid,
+							Label:  string(hid),
+							Status: protocol.McpInstallStatusNotInstalled(),
+						})
+					}
+				}
+
+				for idx, hostInfo := range hosts {
+					h := hostInfo
+					lastRow := idx == len(hosts)-1
+					statusLbl, statusTone := mcpHostStatusTag(h.Status)
+					installLbl := locales.SettingsMcpInstall()
+					if h.Status.Kind == protocol.McpInstallStatusKindOutdated || h.Status.Kind == protocol.McpInstallStatusKindInstalled {
+						installLbl = locales.SettingsMcpUpdateInstall()
+					}
+					myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+						settingsCardRow(c, lastRow && snippetHost != h.Id, func() {
+							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
+								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+									myui.Text(h.Label).Style(
+										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+									components.Tag(statusLbl, statusTone, p)
+								})
+								if h.ConfigPath != nil && strings.TrimSpace(*h.ConfigPath) != "" {
+									myui.Text(*h.ConfigPath).Style(
+										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.faint))
+								}
+							})
+							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+								if h.HttpSnippet != nil && *h.HttpSnippet != "" {
+									snipBtnLbl := locales.SettingsMcpViewSnippet()
+									if snippetHost == h.Id {
+										snipBtnLbl = locales.SettingsMcpHideSnippet()
+									}
+									components.ActionButton(snipBtnLbl, components.ButtonGhost, p).
+										Label("settings-mcp-snippet-" + string(h.Id)).
+										OnClick(func() {
+											settingsExtraMu.Lock()
+											if ex.mcpSnippetHost == h.Id {
+												ex.mcpSnippetHost = ""
+											} else {
+												ex.mcpSnippetHost = h.Id
+											}
+											settingsExtraMu.Unlock()
+											s.Bump()
+										})
+								}
+								components.ActionButton(installLbl, components.ButtonSecondary, p).
+									Label("settings-mcp-install-" + string(h.Id)).
+									OnClick(func() {
+										_ = w.InstallMcpHost(s, h.Id, ex.mcpRepoPath.Peek())
+									})
+								components.ActionButton(locales.SettingsUninstallMcp(), components.ButtonGhost, p).
+									Label("settings-mcp-uninstall-" + string(h.Id)).
+									OnClick(func() {
+										_ = w.UninstallMcpHost(s, h.Id)
+									})
+							})
+						})
+						if snippetHost == h.Id && h.HttpSnippet != nil && *h.HttpSnippet != "" {
+							myui.Box().Style(
+								style.Width(style.Percent(100)),
+								style.Padding(10),
+								style.MarginBottom(8),
+								style.Radius(8),
+								style.Background(p.Side),
+								style.BorderWidth(1),
+								style.BorderColor(c.border),
+							).Children(func() {
+								myui.Text(*h.HttpSnippet).Style(
+									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.ink))
+							})
+						}
+					})
+				}
+			})
+		})
+
+		// Card 3: Third-Party MCP Servers per Host
+		settingsCard(c, func() {
+			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
+					settingsSectionTitle(c, locales.SettingsMcpServersTitle(), locales.SettingsMcpServersDesc())
+					components.ActionButtonWithIcon("add", locales.SettingsMcpAddServer(), components.ButtonSecondary, p).
+						Label("settings-mcp-server-add").
+						OnClick(func() {
+							settingsExtraMu.Lock()
+							ex.mcpFormOpen = !ex.mcpFormOpen
+							settingsExtraMu.Unlock()
+							s.Bump()
+						})
+				})
+
+				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+					for _, hid := range protocol.AllMcpHostIds {
+						h := hid
+						variant := components.ButtonGhost
+						if selHost == h {
+							variant = components.ButtonSecondary
+						}
+						components.ActionButton(string(h), variant, p).
+							Label("settings-mcp-host-" + string(h)).
+							OnClick(func() {
+								_ = w.SelectMcpHost(s, h)
+							})
+					}
+				})
+
+				if cfgPath != "" {
+					myui.Text(cfgPath).Style(
+						style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.faint))
+				}
+
+				if formOpen {
+					myui.Column().Label("settings-mcp-server-form").Style(
+						style.Padding(12),
+						style.Gap(8),
+						style.Radius(8),
+						style.Background(p.Side),
+						style.BorderWidth(1),
+						style.BorderColor(c.border),
+						style.Width(style.Percent(100)),
+					).Children(func() {
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							stdioVar := components.ButtonGhost
+							httpVar := components.ButtonGhost
+							if transport == protocol.McpServerTransportKindStdio {
+								stdioVar = components.ButtonSecondary
+							} else {
+								httpVar = components.ButtonSecondary
+							}
+							components.ActionButton(locales.SettingsMcpTransportStdio(), stdioVar, p).
+								Label("settings-mcp-transport-stdio").
+								OnClick(func() {
+									settingsExtraMu.Lock()
+									ex.mcpServerTransport = protocol.McpServerTransportKindStdio
+									settingsExtraMu.Unlock()
+									s.Bump()
+								})
+							components.ActionButton(locales.SettingsMcpTransportHttp(), httpVar, p).
+								Label("settings-mcp-transport-http").
+								OnClick(func() {
+									settingsExtraMu.Lock()
+									ex.mcpServerTransport = protocol.McpServerTransportKindStreamableHttp
+									settingsExtraMu.Unlock()
+									s.Bump()
+								})
+						})
+
+						nameIn := myui.TextInput(ex.mcpServerName)
+						nameIn.Label("settings-mcp-server-name")
+						nameIn.Placeholder(locales.SettingsMcpServerNamePlaceholder())
+						nameIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
+
+						if transport == protocol.McpServerTransportKindStdio {
+							cmdIn := myui.TextInput(ex.mcpServerCommand)
+							cmdIn.Label("settings-mcp-server-cmd")
+							cmdIn.Placeholder(locales.SettingsMcpServerCmdPlaceholder())
+							cmdIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
+
+							argsIn := myui.TextInput(ex.mcpServerArgs)
+							argsIn.Label("settings-mcp-server-args")
+							argsIn.Placeholder(locales.SettingsMcpServerArgsPlaceholder())
+							argsIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
+						} else {
+							urlIn := myui.TextInput(ex.mcpServerURL)
+							urlIn.Label("settings-mcp-server-url")
+							urlIn.Placeholder(locales.SettingsMcpServerUrlPlaceholder())
+							urlIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
+						}
+
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							components.ActionButton(locales.SettingsMcpSaveServer(), components.ButtonPrimary, p).
+								Label("settings-mcp-server-save").
+								OnClick(func() {
+									_ = w.SaveHostMcpServer(s, selHost)
+								})
+							components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
+								settingsExtraMu.Lock()
+								ex.mcpFormOpen = false
+								settingsExtraMu.Unlock()
+								s.Bump()
+							})
 						})
 					})
 				}
+
+				if len(servers) == 0 {
+					myui.Text(locales.SettingsMcpNoServers()).Style(
+						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+				} else {
+					for i, srv := range servers {
+						item := srv
+						settingsCardRow(c, i == len(servers)-1, func() {
+							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+									myui.Text(item.Name).Style(
+										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+									stateLbl := locales.SettingsMcpDisabled()
+									stateTone := components.TagToneNeutral
+									if item.Enabled {
+										stateLbl = locales.SettingsMcpEnabled()
+										stateTone = components.TagToneOk
+									}
+									components.Tag(stateLbl, stateTone, p)
+								})
+								detail := string(item.Transport)
+								if item.Url != nil && *item.Url != "" {
+									detail += " · " + *item.Url
+								} else if item.Command != nil && *item.Command != "" {
+									detail += " · " + *item.Command
+									if len(item.Args) > 0 {
+										detail += " " + strings.Join(item.Args, " ")
+									}
+								}
+								myui.Text(detail).Style(
+									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.faint))
+							})
+							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+								nextEnabled := !item.Enabled
+								toggleLbl := locales.SettingsMcpEnabled()
+								if item.Enabled {
+									toggleLbl = locales.SettingsMcpDisabled()
+								}
+								components.ActionButton(toggleLbl, components.ButtonGhost, p).
+									Label("settings-mcp-server-toggle-" + item.Name).
+									OnClick(func() {
+										_ = w.ToggleHostMcpServer(s, selHost, item.Name, nextEnabled)
+									})
+								components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).
+									Label("settings-mcp-server-remove-" + item.Name).
+									OnClick(func() {
+										_ = w.RemoveHostMcpServer(s, selHost, item.Name)
+									})
+							})
+						})
+					}
+				}
+
 				if notice != "" {
 					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.accent))
 				}
 			})
 		})
 	})
+}
+
+func mcpHostStatusTag(st protocol.McpInstallStatus) (string, components.TagTone) {
+	switch st.Kind {
+	case protocol.McpInstallStatusKindInstalled:
+		return locales.SettingsMcpStatusInstalled(), components.TagToneOk
+	case protocol.McpInstallStatusKindOutdated:
+		return locales.SettingsMcpStatusOutdated(), components.TagToneWait
+	case protocol.McpInstallStatusKindUnsupported:
+		return locales.SettingsMcpStatusUnsupported(), components.TagToneBad
+	default:
+		return locales.SettingsMcpStatusNotInstalled(), components.TagToneNeutral
+	}
 }
 
 func providerFamilyTone(family string) components.TagTone {

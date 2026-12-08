@@ -74,6 +74,13 @@ func TestVirtualListTableAndTree(t *testing.T) {
 	if clickedTree != "root" {
 		t.Fatalf("expected clickedTree='root', got %q", clickedTree)
 	}
+	tester.Frame()
+	if err := tester.Click("ui"); err != nil {
+		t.Fatalf("click expanded child node 'ui': %v", err)
+	}
+	if clickedTree != "ui" {
+		t.Fatalf("expected clickedTree='ui', got %q", clickedTree)
+	}
 }
 
 func TestBlockEditorIME_Split_UndoRedo(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"math"
 	"net/http"
@@ -92,6 +93,7 @@ type projectRepoEntry struct {
 	Branches       []projectGitBranch
 	CommitsList    []projectGitCommit
 	Tree           []widgets.TreeItemNode
+	TreeLoadedDirs map[string]bool
 	TreeLoaded     bool
 	GitLoaded      bool
 	DiskLoading    bool
@@ -104,8 +106,39 @@ type cachedAttachmentImage struct {
 	Source myui.ImageSource
 }
 
+type projectSessionUIState struct {
+	Draft                string
+	QueuedPrompts        []string
+	PendingAttachments   []string
+	PendingAttachNames   []string
+	ActiveRuntime        string
+	ActiveAgentID        string
+	ActiveModel          string
+	ActiveEffort         string
+	ActivePermissionMode protocol.SessionPermissionMode
+	UserPickedRuntime    bool
+	ActiveChildConvID    string
+	CopiedKeys           map[string]bool
+	ChatExpandedKeys     map[string]bool
+	EditingSeq           int64
+	EditingPreview       string
+	HistoryIdx           int
+	HistorySavedDraft    string
+	RightTerminals       []rightTerminalTab
+	ActiveRightTermID    string
+	OpenFiles            []rightOpenFile
+	ActiveOpenFile       string
+	SelectedFilePath     string
+	SelectedFileLang     string
+	SelectedFileContent  string
+	SelectedFileError    string
+	SelectedDiffPath     string
+	SelectedDiffStaged   bool
+}
+
 type projectsViewState struct {
 	mu                    sync.Mutex
+	workbench             *Workbench
 	rev                   *myui.Signal[uint64]
 	MountPathInput        *myui.Signal[string]
 	CommitMsg             *myui.Signal[string]
@@ -163,6 +196,15 @@ type projectsViewState struct {
 	ActiveModel           string
 	ActiveEffort          string
 	ActivePermissionMode  protocol.SessionPermissionMode
+	ActiveSessionUIKey    string
+	SessionUI             map[string]*projectSessionUIState
+	knownBridgeSessions   map[string]bool
+	cachedPaneHas         bool
+	cachedPaneRev         uint64
+	cachedShellRev        uint64
+	cachedPaneSessionID   string
+	cachedPaneKey         string
+	cachedPaneSnap        projectSessionPaneSnapshot
 	LastSessionsSeq       int64
 	StreamTasks           *kitcore.TaskGroup
 	StreamSessionID       string
@@ -227,6 +269,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		return st
 	}
 	st := &projectsViewState{
+		workbench:             w,
 		rev:                   myui.NewSignal(uint64(0)),
 		MountPathInput:        myui.NewSignal(""),
 		CommitMsg:             myui.NewSignal(""),
@@ -252,6 +295,8 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		ActiveModel:           "",
 		ActiveEffort:          "medium",
 		ActivePermissionMode:  protocol.SessionPermissionModeAsk,
+		SessionUI:             make(map[string]*projectSessionUIState),
+		knownBridgeSessions:   make(map[string]bool),
 		StreamTasks:           kitcore.NewTaskGroup(context.Background()),
 		StreamPollInterval:    200 * time.Millisecond,
 		SessionWorking:        make(map[string]bool),
@@ -296,6 +341,208 @@ func (st *projectsViewState) activeSessionTarget() (*projectRepoEntry, string) {
 		}
 	}
 	return repo, sid
+}
+
+func (st *projectsViewState) ensureSessionUIMapLocked() {
+	if st.SessionUI == nil {
+		st.SessionUI = make(map[string]*projectSessionUIState)
+	}
+}
+
+func (st *projectsViewState) setWorkbenchSelectedSessionID(sid string) {
+	if st == nil || st.workbench == nil {
+		return
+	}
+	st.workbench.mu.Lock()
+	st.workbench.SelectedSessionID = sid
+	st.workbench.mu.Unlock()
+}
+
+func (st *projectsViewState) sessionKeyForRepoSessionLocked(repo *projectRepoEntry, sid string) string {
+	if sid != "" {
+		return "sess:" + sid
+	}
+	if repo == nil {
+		return ""
+	}
+	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Chat.ID != 0 {
+		return "repo:" + repo.ID + ":tab:" + fmt.Sprintf("%d", sw.Chat.ID)
+	}
+	return "repo:" + repo.ID
+}
+
+func (st *projectsViewState) activeSessionKeyLocked() string {
+	repo := st.activeRepoLocked()
+	var sid string
+	if repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			sid = sw.SessionID()
+		}
+	}
+	return st.sessionKeyForRepoSessionLocked(repo, sid)
+}
+
+func (st *projectsViewState) repoForSessionLocked(sessionID string) *projectRepoEntry {
+	if sessionID != "" {
+		for _, r := range st.Repos {
+			if _, ok := r.Layout.FindChatBySessionID(sessionID); ok {
+				return r
+			}
+		}
+	}
+	return st.activeRepoLocked()
+}
+
+func cloneBoolMap(src map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(src))
+	maps.Copy(out, src)
+	return out
+}
+
+func (st *projectsViewState) defaultSessionUILocked(fallbackRuntime string) *projectSessionUIState {
+	rt := strings.TrimSpace(fallbackRuntime)
+	var defModel string
+	if rt == "" {
+		rt, defModel = PickPreferredRuntime(st.Runtimes, "", false)
+	} else {
+		for _, r := range st.Runtimes {
+			if strings.EqualFold(r.Id, rt) || (IsAntigravityRuntime(r.Id) && IsAntigravityRuntime(rt)) {
+				defModel = defaultModelForRuntimeInfo(r)
+				break
+			}
+		}
+	}
+	return &projectSessionUIState{
+		ActiveRuntime:        rt,
+		ActiveModel:          defModel,
+		ActiveEffort:         "medium",
+		ActivePermissionMode: protocol.SessionPermissionModeAsk,
+		CopiedKeys:           make(map[string]bool),
+		ChatExpandedKeys:     make(map[string]bool),
+	}
+}
+
+func (st *projectsViewState) saveActiveSessionUILocked(draft string) {
+	key := st.ActiveSessionUIKey
+	if key == "" {
+		key = st.activeSessionKeyLocked()
+	}
+	if key == "" {
+		return
+	}
+	st.ensureSessionUIMapLocked()
+	st.SessionUI[key] = &projectSessionUIState{
+		Draft:                draft,
+		QueuedPrompts:        append([]string(nil), st.QueuedPrompts...),
+		PendingAttachments:   append([]string(nil), st.PendingAttachments...),
+		PendingAttachNames:   append([]string(nil), st.PendingAttachNames...),
+		ActiveRuntime:        st.ActiveRuntime,
+		ActiveAgentID:        st.ActiveAgentID,
+		ActiveModel:          st.ActiveModel,
+		ActiveEffort:         st.ActiveEffort,
+		ActivePermissionMode: st.ActivePermissionMode,
+		UserPickedRuntime:    st.UserPickedRuntime,
+		ActiveChildConvID:    st.ActiveChildConvID,
+		CopiedKeys:           cloneBoolMap(st.CopiedKeys),
+		ChatExpandedKeys:     cloneBoolMap(st.ChatExpandedKeys),
+		EditingSeq:           st.EditingSeq,
+		EditingPreview:       st.EditingPreview,
+		HistoryIdx:           st.HistoryIdx,
+		HistorySavedDraft:    st.HistorySavedDraft,
+		RightTerminals:       append([]rightTerminalTab(nil), st.RightTerminals...),
+		ActiveRightTermID:    st.ActiveRightTermID,
+		OpenFiles:            append([]rightOpenFile(nil), st.OpenFiles...),
+		ActiveOpenFile:       st.ActiveOpenFile,
+		SelectedFilePath:     st.SelectedFilePath,
+		SelectedFileLang:     st.SelectedFileLang,
+		SelectedFileContent:  st.SelectedFileContent,
+		SelectedFileError:    st.SelectedFileError,
+		SelectedDiffPath:     st.SelectedDiffPath,
+		SelectedDiffStaged:   st.SelectedDiffStaged,
+	}
+}
+
+func (st *projectsViewState) restoreSessionUILocked(key, fallbackRuntime string) (string, string) {
+	st.ensureSessionUIMapLocked()
+	ui, ok := st.SessionUI[key]
+	if !ok || ui == nil {
+		ui = st.defaultSessionUILocked(fallbackRuntime)
+		if key != "" {
+			st.SessionUI[key] = ui
+		}
+	}
+	if fallbackRuntime != "" && ui.ActiveRuntime == "" && !ui.UserPickedRuntime {
+		ui.ActiveRuntime = fallbackRuntime
+	}
+	st.ActiveSessionUIKey = key
+	st.QueuedPrompts = append([]string(nil), ui.QueuedPrompts...)
+	st.PendingAttachments = append([]string(nil), ui.PendingAttachments...)
+	st.PendingAttachNames = append([]string(nil), ui.PendingAttachNames...)
+	st.ActiveRuntime = ui.ActiveRuntime
+	st.ActiveAgentID = ui.ActiveAgentID
+	st.ActiveModel = ui.ActiveModel
+	st.ActiveEffort = ui.ActiveEffort
+	if ui.ActivePermissionMode != "" {
+		st.ActivePermissionMode = ui.ActivePermissionMode
+	} else {
+		st.ActivePermissionMode = protocol.SessionPermissionModeAsk
+	}
+	st.UserPickedRuntime = ui.UserPickedRuntime
+	st.ActiveChildConvID = ui.ActiveChildConvID
+	st.CopiedKeys = cloneBoolMap(ui.CopiedKeys)
+	st.ChatExpandedKeys = cloneBoolMap(ui.ChatExpandedKeys)
+	st.EditingSeq = ui.EditingSeq
+	st.EditingPreview = ui.EditingPreview
+	st.HistoryIdx = ui.HistoryIdx
+	st.HistorySavedDraft = ui.HistorySavedDraft
+	st.RightTerminals = append([]rightTerminalTab(nil), ui.RightTerminals...)
+	st.ActiveRightTermID = ui.ActiveRightTermID
+	st.OpenFiles = append([]rightOpenFile(nil), ui.OpenFiles...)
+	st.ActiveOpenFile = ui.ActiveOpenFile
+	st.SelectedFilePath = ui.SelectedFilePath
+	st.SelectedFileLang = ui.SelectedFileLang
+	st.SelectedFileContent = ui.SelectedFileContent
+	st.SelectedFileError = ui.SelectedFileError
+	st.SelectedDiffPath = ui.SelectedDiffPath
+	st.SelectedDiffStaged = ui.SelectedDiffStaged
+	return ui.Draft, ui.SelectedFilePath
+}
+
+func (st *projectsViewState) migratePendingSessionUILocked(oldKey, newSessionID string) {
+	if oldKey == "" || newSessionID == "" || strings.HasPrefix(oldKey, "sess:") {
+		return
+	}
+	st.ensureSessionUIMapLocked()
+	newKey := "sess:" + newSessionID
+	if ui, ok := st.SessionUI[oldKey]; ok && ui != nil {
+		if _, exists := st.SessionUI[newKey]; !exists {
+			st.SessionUI[newKey] = ui
+		}
+		delete(st.SessionUI, oldKey)
+	}
+	if st.ActiveSessionUIKey == oldKey {
+		st.ActiveSessionUIKey = newKey
+	}
+}
+
+func (st *projectsViewState) switchActiveSessionWithDraft(s *shell.Shell, repo *projectRepoEntry, sid, fallbackRuntime string) {
+	curDraft := ""
+	if st.ChatDraft != nil {
+		curDraft = st.ChatDraft.Peek()
+	}
+	st.mu.Lock()
+	st.saveActiveSessionUILocked(curDraft)
+	targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
+	nextDraft, nextFile := st.restoreSessionUILocked(targetKey, fallbackRuntime)
+	st.mu.Unlock()
+
+	st.setWorkbenchSelectedSessionID(sid)
+	if st.ChatDraft != nil {
+		st.ChatDraft.Set(nextDraft)
+	}
+	if st.SelectedFileID != nil {
+		st.SelectedFileID.Set(nextFile)
+	}
 }
 
 func (st *projectsViewState) jumpChatFeedToLatest() {
@@ -552,12 +799,53 @@ func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
 
 	existingByPath := make(map[string]*projectRepoEntry, len(st.Repos))
 	for _, r := range st.Repos {
-		existingByPath[r.Path] = r
-		existingByPath[r.Name] = r
+		existingByPath[filepath.Clean(r.Path)] = r
+	}
+
+	if st.knownBridgeSessions == nil {
+		st.knownBridgeSessions = make(map[string]bool)
+	}
+	liveIDs := make(map[string]bool, len(sessions))
+	for _, sess := range sessions {
+		sid := string(sess.Id)
+		if sid == "" {
+			continue
+		}
+		st.knownBridgeSessions[sid] = true
+		if sess.Phase.Tag != protocol.PhaseKindClosed {
+			liveIDs[sid] = true
+		}
+	}
+
+	// Prune sessions closed on the backend so they do not linger in workspace tabs or SessionUI.
+	for _, r := range st.Repos {
+		for i := len(r.Layout.Sessions) - 1; i >= 0; i-- {
+			sw := r.Layout.Sessions[i]
+			sid := sw.SessionID()
+			if sid != "" && st.knownBridgeSessions[sid] && !liveIDs[sid] {
+				closed := r.Layout.CloseTab(sw.Chat.ID)
+				for _, ct := range closed {
+					if ct.Kind.Kind == workspace.PaneTerminal && ct.Kind.TerminalID != "" {
+						st.closePTYLocked(ct.Kind.TerminalID)
+					}
+				}
+				if st.SessionUI != nil {
+					if ui := st.SessionUI["sess:"+sid]; ui != nil {
+						for _, rt := range ui.RightTerminals {
+							st.closePTYLocked(rt.TermID)
+						}
+					}
+					delete(st.SessionUI, "sess:"+sid)
+				}
+			}
+		}
 	}
 
 	// Merge any real disk CWDs reported by live Bridge sessions.
 	for _, sess := range sessions {
+		if sess.Phase.Tag == protocol.PhaseKindClosed {
+			continue
+		}
 		if sess.Cwd == nil || strings.TrimSpace(*sess.Cwd) == "" {
 			continue
 		}
@@ -574,7 +862,6 @@ func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
 		entry := buildRealProjectRepoEntry(filepath.Base(cwd), cwd, nil, sessions)
 		st.Repos = append(st.Repos, entry)
 		existingByPath[cwd] = entry
-		existingByPath[entry.Name] = entry
 		st.ExpandedRepos[entry.ID] = len(st.Repos) == 1
 	}
 
@@ -589,12 +876,21 @@ func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
 }
 
 func attachSessionToRepoLayout(entry *projectRepoEntry, sess protocol.SessionView) {
+	if sess.Phase.Tag == protocol.PhaseKindClosed {
+		return
+	}
 	sid := string(sess.Id)
 	if sid == "" {
 		return
 	}
 	if _, ok := entry.Layout.FindChatBySessionID(sid); ok {
 		return
+	}
+	var prevTabID workspace.TabID
+	var prevHasReal bool
+	if cur := entry.Layout.ActiveSessionPtr(); cur != nil && cur.SessionID() != "" {
+		prevTabID = cur.Chat.ID
+		prevHasReal = true
 	}
 	title := sess.Name
 	if title == "" {
@@ -604,8 +900,20 @@ func attachSessionToRepoLayout(entry *projectRepoEntry, sess protocol.SessionVie
 	if rt == "" {
 		rt = "claude"
 	}
+	cwd := entry.Path
+	if sess.Cwd != nil && strings.TrimSpace(*sess.Cwd) != "" {
+		cwd = filepath.Clean(strings.TrimSpace(*sess.Cwd))
+	}
 	tCopy := title
-	entry.Layout.OpenChatSession(sid, rt, entry.Path, &tCopy)
+	entry.Layout.OpenChatSession(sid, rt, cwd, &tCopy)
+	for i := len(entry.Layout.Sessions) - 1; i >= 0; i-- {
+		if entry.Layout.Sessions[i].SessionID() == "" {
+			entry.Layout.CloseTab(entry.Layout.Sessions[i].Chat.ID)
+		}
+	}
+	if prevHasReal {
+		entry.Layout.Activate(prevTabID)
+	}
 }
 
 func buildRealProjectRepoEntry(name, repoPath string, branchHint *string, sessions []protocol.SessionView) *projectRepoEntry {
@@ -616,10 +924,15 @@ func buildRealProjectRepoEntry(name, repoPath string, branchHint *string, sessio
 	if name == "" || name == "." || name == "/" {
 		name = "workspace"
 	}
-	id := "repo-" + sanitizeProjectSlug(name) + "-" + fmt.Sprintf("%d", len(clean))
+	h := fnv.New64a()
+	_, _ = h.Write([]byte(clean))
+	id := fmt.Sprintf("repo-%s-%x", sanitizeProjectSlug(name), h.Sum64())
 
 	layout := workspace.NewLayout()
 	for _, sess := range sessions {
+		if sess.Phase.Tag == protocol.PhaseKindClosed {
+			continue
+		}
 		if sess.Cwd != nil && filepath.Clean(strings.TrimSpace(*sess.Cwd)) == clean {
 			title := sess.Name
 			if title == "" {
@@ -687,7 +1000,7 @@ func buildRealProjectRepoEntry(name, repoPath string, branchHint *string, sessio
 		CommitsList:    gitSnap.CommitsList,
 		GitLoaded:      true,
 	}
-	entry.Tree = scanRealRepoFileTree(clean)
+	entry.Tree, entry.TreeLoadedDirs = scanRealRepoFileTree(clean, nil)
 	entry.TreeLoaded = true
 	return entry
 }
@@ -731,26 +1044,54 @@ func (st *projectsViewState) refreshRepoDiskState(repo *projectRepoEntry) {
 	}
 	st.mu.Unlock()
 	gitSnap := inspectRealGitRepo(targetDir)
-	tree := scanRealRepoFileTree(targetDir)
 
 	st.mu.Lock()
-	repo.IsGit = gitSnap.IsRepo
-	if gitSnap.Branch != "" {
-		repo.Branch = gitSnap.Branch
+	var expanded map[string]bool
+	if st.ActiveRepoID == repo.ID && len(st.ExpandedTreeDirs) > 0 {
+		expanded = make(map[string]bool, len(st.ExpandedTreeDirs))
+		maps.Copy(expanded, st.ExpandedTreeDirs)
 	}
-	repo.Ahead = gitSnap.Ahead
-	repo.Behind = gitSnap.Behind
-	repo.Commits = gitSnap.Commits
-	repo.GitError = gitSnap.Error
-	repo.Worktrees = gitSnap.Worktrees
-	repo.Changes = gitSnap.Changes
-	repo.Branches = gitSnap.Branches
-	repo.CommitsList = gitSnap.CommitsList
-	repo.Tree = tree
-	repo.TreeLoaded = true
-	repo.GitLoaded = true
-	st.syncActiveRepoSelectionLocked(repo)
 	st.mu.Unlock()
+
+	tree, loadedDirs := scanRealRepoFileTree(targetDir, expanded)
+
+	// If the user expanded additional folders while the scan was in flight,
+	// hydrate those too before swapping repo.Tree so open folders never go blank.
+	for {
+		st.mu.Lock()
+		var missing []string
+		if st.ActiveRepoID == repo.ID {
+			for dir, isExp := range st.ExpandedTreeDirs {
+				if isExp && !loadedDirs[dir] {
+					missing = append(missing, dir)
+				}
+			}
+		}
+		if len(missing) == 0 {
+			repo.IsGit = gitSnap.IsRepo
+			if gitSnap.Branch != "" {
+				repo.Branch = gitSnap.Branch
+			}
+			repo.Ahead = gitSnap.Ahead
+			repo.Behind = gitSnap.Behind
+			repo.Commits = gitSnap.Commits
+			repo.GitError = gitSnap.Error
+			repo.Worktrees = gitSnap.Worktrees
+			repo.Changes = gitSnap.Changes
+			repo.Branches = gitSnap.Branches
+			repo.CommitsList = gitSnap.CommitsList
+			repo.Tree = tree
+			repo.TreeLoadedDirs = loadedDirs
+			repo.TreeLoaded = true
+			repo.GitLoaded = true
+			st.syncActiveRepoSelectionLocked(repo)
+			st.mu.Unlock()
+			return
+		}
+		st.mu.Unlock()
+
+		tree, loadedDirs = hydrateTreeDirs(targetDir, tree, loadedDirs, missing)
+	}
 }
 
 func (st *projectsViewState) syncActiveRepoSelectionLocked(repo *projectRepoEntry) {
@@ -801,88 +1142,163 @@ func sanitizeProjectSlug(s string) string {
 	return out
 }
 
-func scanRealRepoFileTree(rootPath string) []widgets.TreeItemNode {
+func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]widgets.TreeItemNode, map[string]bool) {
 	if rootPath == "" {
-		return nil
+		return nil, nil
 	}
 	info, err := os.Stat(rootPath)
 	if err != nil || !info.IsDir() {
-		return nil
+		return nil, nil
 	}
-	return scanDirToTree(rootPath, 4, 240)
+	tree := scanRepoDirChildren(rootPath, "")
+	loadedDirs := map[string]bool{"": true}
+	if len(expandedDirs) == 0 {
+		return tree, loadedDirs
+	}
+	dirs := make([]string, 0, len(expandedDirs))
+	for dir, isExp := range expandedDirs {
+		if isExp && dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	return hydrateTreeDirs(rootPath, tree, loadedDirs, dirs)
 }
 
-func scanDirToTree(root string, maxDepth, maxEntries int) []widgets.TreeItemNode {
-	var entries []vfs.WalkEntry
-	var mu sync.Mutex
-	_ = vfs.Walk(root, vfs.WalkOptions{
-		MaxDepth:    maxDepth,
-		IncludeDirs: true,
-		ExcludeDirs: []string{".git", "node_modules", "target", "dist", ".next"},
-		Concurrency: 2,
-	}, func(e vfs.WalkEntry) bool {
-		mu.Lock()
-		defer mu.Unlock()
-		if len(entries) >= maxEntries {
-			return false
-		}
-		entries = append(entries, e)
-		return true
-	})
-	if len(entries) == 0 {
+// scanRepoDirChildren lists the direct, gitignore-filtered children of relDir
+// inside repoRoot without capping total repo size or nesting depth.
+func scanRepoDirChildren(repoRoot, relDir string) []widgets.TreeItemNode {
+	entries, err := vfs.ListDir(repoRoot, relDir, false)
+	if err != nil || len(entries) == 0 {
 		return nil
 	}
-
-	slices.SortFunc(entries, func(a, b vfs.WalkEntry) int {
-		if a.Depth != b.Depth {
-			return a.Depth - b.Depth
-		}
-		if a.Kind != b.Kind {
-			if a.Kind == vfs.EntryDir {
-				return -1
-			}
-			return 1
-		}
-		return strings.Compare(a.RelPath, b.RelPath)
-	})
-
-	byPath := make(map[string]*widgets.TreeItemNode, len(entries))
-	var rootOrder []string
-	childOrder := make(map[string][]string)
-
+	out := make([]widgets.TreeItemNode, 0, len(entries))
 	for _, e := range entries {
-		icon := "file"
-		if e.Kind == vfs.EntryDir {
-			icon = "folder"
+		relPath := e.Name
+		if relDir != "" {
+			relPath = relDir + "/" + e.Name
 		}
-		node := &widgets.TreeItemNode{
-			ID:    e.RelPath,
+		icon := "file"
+		switch e.Kind {
+		case vfs.EntryDir:
+			icon = "folder"
+		case vfs.EntrySymlink:
+			if info, statErr := os.Stat(e.Path); statErr == nil && info.IsDir() {
+				icon = "folder"
+			}
+		}
+		out = append(out, widgets.TreeItemNode{
+			ID:    relPath,
 			Label: e.Name,
 			Icon:  icon,
-		}
-		byPath[e.RelPath] = node
-		parent := filepath.ToSlash(filepath.Dir(e.RelPath))
-		if parent == "." || parent == "" {
-			rootOrder = append(rootOrder, e.RelPath)
-		} else {
-			childOrder[parent] = append(childOrder[parent], e.RelPath)
-		}
-	}
-
-	var build func(rel string) widgets.TreeItemNode
-	build = func(rel string) widgets.TreeItemNode {
-		n := *byPath[rel]
-		for _, c := range childOrder[rel] {
-			n.Children = append(n.Children, build(c))
-		}
-		return n
-	}
-
-	out := make([]widgets.TreeItemNode, 0, len(rootOrder))
-	for _, r := range rootOrder {
-		out = append(out, build(r))
+		})
 	}
 	return out
+}
+
+// hydrateTreeDirs loads every directory in dirs (along with any unloaded ancestor
+// directories) top-down into tree using copy-on-write updates.
+func hydrateTreeDirs(
+	repoRoot string,
+	tree []widgets.TreeItemNode,
+	loadedDirs map[string]bool,
+	dirs []string,
+) ([]widgets.TreeItemNode, map[string]bool) {
+	if loadedDirs == nil {
+		loadedDirs = make(map[string]bool)
+	}
+	needed := make(map[string]struct{}, len(dirs))
+	for _, d := range dirs {
+		cur := strings.Trim(filepath.ToSlash(d), "/")
+		for cur != "" && cur != "." {
+			if !loadedDirs[cur] {
+				needed[cur] = struct{}{}
+			}
+			parent := filepath.ToSlash(filepath.Dir(cur))
+			if parent == "." || parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	if len(needed) == 0 {
+		return tree, loadedDirs
+	}
+	ordered := make([]string, 0, len(needed))
+	for d := range needed {
+		ordered = append(ordered, d)
+	}
+	slices.SortFunc(ordered, func(a, b string) int {
+		da := strings.Count(a, "/")
+		db := strings.Count(b, "/")
+		if da != db {
+			return da - db
+		}
+		return strings.Compare(a, b)
+	})
+	for _, dir := range ordered {
+		children := scanRepoDirChildren(repoRoot, dir)
+		tree, _ = setTreeNodeChildren(tree, dir, children)
+		loadedDirs[dir] = true
+	}
+	return tree, loadedDirs
+}
+
+// setTreeNodeChildren returns a copy-on-write slice with targetID's Children replaced.
+func setTreeNodeChildren(nodes []widgets.TreeItemNode, targetID string, children []widgets.TreeItemNode) ([]widgets.TreeItemNode, bool) {
+	for i := range nodes {
+		if nodes[i].ID == targetID {
+			next := slices.Clone(nodes)
+			next[i].Children = children
+			return next, true
+		}
+		if strings.HasPrefix(targetID, nodes[i].ID+"/") && len(nodes[i].Children) > 0 {
+			updated, ok := setTreeNodeChildren(nodes[i].Children, targetID, children)
+			if ok {
+				next := slices.Clone(nodes)
+				next[i].Children = updated
+				return next, true
+			}
+		}
+	}
+	return nodes, false
+}
+
+func (st *projectsViewState) toggleTreeDir(s *shell.Shell, repo *projectRepoEntry, dirID string) {
+	if repo == nil || dirID == "" {
+		return
+	}
+	st.mu.Lock()
+	if st.ExpandedTreeDirs[dirID] {
+		delete(st.ExpandedTreeDirs, dirID)
+		st.mu.Unlock()
+		st.bump(s)
+		return
+	}
+	st.ExpandedTreeDirs[dirID] = true
+	needLoad := !repo.TreeLoadedDirs[dirID]
+	wt := repo.ActiveWorktree
+	if wt == "" {
+		wt = repo.Path
+	}
+	st.mu.Unlock()
+
+	if needLoad && wt != "" {
+		children := scanRepoDirChildren(wt, dirID)
+		st.mu.Lock()
+		curWT := repo.ActiveWorktree
+		if curWT == "" {
+			curWT = repo.Path
+		}
+		if curWT == wt {
+			repo.Tree, _ = setTreeNodeChildren(repo.Tree, dirID, children)
+			if repo.TreeLoadedDirs == nil {
+				repo.TreeLoadedDirs = make(map[string]bool)
+			}
+			repo.TreeLoadedDirs[dirID] = true
+		}
+		st.mu.Unlock()
+	}
+	st.bump(s)
 }
 
 func (st *projectsViewState) activeRepoLocked() *projectRepoEntry {
@@ -1037,14 +1453,41 @@ func (st *projectsViewState) openWorkspaceSessionRPC(s *shell.Shell, repo *proje
 	if repo == nil {
 		return ""
 	}
-	st.mu.Lock()
-	rt := st.ActiveRuntime
-	if rt == "" {
-		rt, _ = PickPreferredRuntime(st.Runtimes, "", false)
+	curDraft := ""
+	if st.ChatDraft != nil {
+		curDraft = st.ChatDraft.Peek()
 	}
+	st.mu.Lock()
+	st.saveActiveSessionUILocked(curDraft)
+	pendingKey := ""
+	if st.ActiveRepoID == repo.ID {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() == "" {
+			pendingKey = st.sessionKeyForRepoSessionLocked(repo, "")
+		}
+	}
+	rt := st.ActiveRuntime
 	model := st.ActiveModel
 	effort := st.ActiveEffort
 	permMode := st.ActivePermissionMode
+	if pendingKey != "" {
+		if pui := st.SessionUI[pendingKey]; pui != nil {
+			if pui.ActiveRuntime != "" {
+				rt = pui.ActiveRuntime
+			}
+			if pui.ActiveModel != "" {
+				model = pui.ActiveModel
+			}
+			if pui.ActiveEffort != "" {
+				effort = pui.ActiveEffort
+			}
+			if pui.ActivePermissionMode != "" {
+				permMode = pui.ActivePermissionMode
+			}
+		}
+	}
+	if rt == "" {
+		rt, model = PickPreferredRuntime(st.Runtimes, "", false)
+	}
 	if permMode == "" {
 		permMode = protocol.SessionPermissionModeAsk
 	}
@@ -1072,6 +1515,7 @@ func (st *projectsViewState) openWorkspaceSessionRPC(s *shell.Shell, repo *proje
 
 	var openedID string
 	var openedTitle string
+	var openedSW *protocol.SessionWorkspace
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
@@ -1079,6 +1523,7 @@ func (st *projectsViewState) openWorkspaceSessionRPC(s *shell.Shell, repo *proje
 		if err == nil && len(reply.Payload) > 0 {
 			var sw protocol.SessionWorkspace
 			if json.Unmarshal(reply.Payload, &sw) == nil && string(sw.Id) != "" {
+				openedSW = &sw
 				openedID = string(sw.Id)
 				if sw.Title != nil && *sw.Title != "" {
 					openedTitle = *sw.Title
@@ -1104,10 +1549,60 @@ func (st *projectsViewState) openWorkspaceSessionRPC(s *shell.Shell, repo *proje
 			openedTitle = fmt.Sprintf("%s · %s", rt, repo.Name)
 		}
 	}
+	if openedSW != nil && openedSW.Session.Runtime != "" {
+		rt = openedSW.Session.Runtime
+	}
+	if pendingKey != "" {
+		st.migratePendingSessionUILocked(pendingKey, openedID)
+		for i := len(repo.Layout.Sessions) - 1; i >= 0; i-- {
+			if repo.Layout.Sessions[i].SessionID() == "" {
+				repo.Layout.CloseTab(repo.Layout.Sessions[i].Chat.ID)
+			}
+		}
+	}
 	tCopy := openedTitle
 	repo.Layout.OpenChatSession(openedID, rt, wt, &tCopy)
+	st.ensureSessionUIMapLocked()
+	sessKey := "sess:" + openedID
+	ui := st.SessionUI[sessKey]
+	if ui == nil {
+		ui = st.defaultSessionUILocked(rt)
+		st.SessionUI[sessKey] = ui
+	}
+	if rt != "" {
+		ui.ActiveRuntime = rt
+	}
+	if openedSW != nil {
+		if openedSW.Model != nil && *openedSW.Model != "" {
+			ui.ActiveModel = *openedSW.Model
+		}
+		if openedSW.Effort != nil && *openedSW.Effort != "" {
+			ui.ActiveEffort = *openedSW.Effort
+		}
+		if openedSW.PermissionMode != "" {
+			ui.ActivePermissionMode = openedSW.PermissionMode
+		}
+	} else {
+		if model != "" {
+			ui.ActiveModel = model
+		}
+		if effort != "" {
+			ui.ActiveEffort = effort
+		}
+		ui.ActivePermissionMode = permMode
+	}
+	st.ActiveRepoID = repo.ID
 	st.SessionStatusNotice = ""
+	nextDraft, nextFile := st.restoreSessionUILocked(sessKey, rt)
 	st.mu.Unlock()
+
+	st.setWorkbenchSelectedSessionID(openedID)
+	if st.ChatDraft != nil {
+		st.ChatDraft.Set(nextDraft)
+	}
+	if st.SelectedFileID != nil {
+		st.SelectedFileID.Set(nextFile)
+	}
 
 	st.loadSessionEventsRPC(s, openedID)
 	st.bump(s)
@@ -1120,15 +1615,51 @@ func (st *projectsViewState) closeWorkspaceSessionRPC(s *shell.Shell, repo *proj
 		defer cancel()
 		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
 	}
+	var nextSID, nextRT, nextDraft, nextFile string
+	switched := false
+	st.mu.Lock()
+	if sessionID != "" && st.SessionUI != nil {
+		if closedUI := st.SessionUI["sess:"+sessionID]; closedUI != nil {
+			for _, rt := range closedUI.RightTerminals {
+				st.closePTYLocked(rt.TermID)
+			}
+		}
+		delete(st.SessionUI, "sess:"+sessionID)
+	}
+	if st.StreamSessionID == sessionID && st.StreamCancel != nil {
+		st.StreamCancel()
+		st.StreamCancel = nil
+		st.StreamSessionID = ""
+	}
 	if repo != nil {
-		st.mu.Lock()
 		closed := repo.Layout.CloseTab(tabID)
 		for _, ct := range closed {
 			if ct.Kind.Kind == workspace.PaneTerminal && ct.Kind.TerminalID != "" {
 				st.closePTYLocked(ct.Kind.TerminalID)
 			}
 		}
-		st.mu.Unlock()
+		if len(repo.Layout.Sessions) == 0 {
+			repo.Layout.OpenChatSession("", st.defaultSessionUILocked("").ActiveRuntime, repo.Path, new("Antigravity"))
+		}
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			nextSID = sw.SessionID()
+			nextRT = sw.Chat.Kind.Runtime
+		}
+		targetKey := st.sessionKeyForRepoSessionLocked(repo, nextSID)
+		if st.ActiveSessionUIKey == "sess:"+sessionID || st.ActiveRepoID == repo.ID {
+			nextDraft, nextFile = st.restoreSessionUILocked(targetKey, nextRT)
+			switched = true
+		}
+	}
+	st.mu.Unlock()
+	if switched {
+		st.setWorkbenchSelectedSessionID(nextSID)
+		if st.ChatDraft != nil {
+			st.ChatDraft.Set(nextDraft)
+		}
+		if st.SelectedFileID != nil {
+			st.SelectedFileID.Set(nextFile)
+		}
 	}
 	st.bump(s)
 }
@@ -1138,22 +1669,36 @@ func (st *projectsViewState) sendSessionPromptRPC(s *shell.Shell, repo *projectR
 }
 
 func (st *projectsViewState) sendSessionPromptWithAttachmentsRPC(s *shell.Shell, repo *projectRepoEntry, text string, extraAttachments []string, consumeComposer bool) {
+	st.sendSessionPromptToSessionRPC(s, repo, "", text, extraAttachments, consumeComposer)
+}
+
+func (st *projectsViewState) sendSessionPromptToSessionRPC(s *shell.Shell, repo *projectRepoEntry, targetSID string, text string, extraAttachments []string, consumeComposer bool) {
 	clean := strings.TrimSpace(text)
 	if repo == nil {
 		return
 	}
 	st.mu.Lock()
-	var sid string
-	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-		sid = sw.SessionID()
+	sid := strings.TrimSpace(targetSID)
+	if sid == "" {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			sid = sw.SessionID()
+		}
 	}
+	targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
 	var attachments []string
 	var attachNames []string
 	if consumeComposer {
-		attachments = make([]string, len(st.PendingAttachments))
-		copy(attachments, st.PendingAttachments)
-		attachNames = make([]string, len(st.PendingAttachNames))
-		copy(attachNames, st.PendingAttachNames)
+		if st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey {
+			attachments = make([]string, len(st.PendingAttachments))
+			copy(attachments, st.PendingAttachments)
+			attachNames = make([]string, len(st.PendingAttachNames))
+			copy(attachNames, st.PendingAttachNames)
+		} else if ui := st.SessionUI[targetKey]; ui != nil {
+			attachments = make([]string, len(ui.PendingAttachments))
+			copy(attachments, ui.PendingAttachments)
+			attachNames = make([]string, len(ui.PendingAttachNames))
+			copy(attachNames, ui.PendingAttachNames)
+		}
 	}
 	if len(extraAttachments) > 0 {
 		attachments = append(attachments, extraAttachments...)
@@ -1166,6 +1711,9 @@ func (st *projectsViewState) sendSessionPromptWithAttachmentsRPC(s *shell.Shell,
 
 	if sid == "" {
 		sid = st.openWorkspaceSessionRPC(s, repo, "")
+		st.mu.Lock()
+		targetKey = st.sessionKeyForRepoSessionLocked(repo, sid)
+		st.mu.Unlock()
 	}
 
 	req := protocol.SessionSendInput{
@@ -1185,7 +1733,23 @@ func (st *projectsViewState) sendSessionPromptWithAttachmentsRPC(s *shell.Shell,
 	if len(ctxFiles) > 0 {
 		req.ContextFiles = &ctxFiles
 	}
+	clearComposerForTargetLocked := func() {
+		if ui := st.SessionUI[targetKey]; ui != nil {
+			ui.PendingAttachments = nil
+			ui.PendingAttachNames = nil
+			ui.EditingSeq = 0
+			ui.EditingPreview = ""
+			ui.Draft = ""
+		}
+		if st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey {
+			st.PendingAttachments = nil
+			st.PendingAttachNames = nil
+			st.EditingSeq = 0
+			st.EditingPreview = ""
+		}
+	}
 	sendOK := true
+	stillActiveTarget := false
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
@@ -1199,25 +1763,21 @@ func (st *projectsViewState) sendSessionPromptWithAttachmentsRPC(s *shell.Shell,
 			st.mu.Lock()
 			st.SessionWorking[sid] = true
 			if consumeComposer {
-				st.PendingAttachments = nil
-				st.PendingAttachNames = nil
-				st.EditingSeq = 0
-				st.EditingPreview = ""
+				clearComposerForTargetLocked()
 			}
+			stillActiveTarget = st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey
 			st.mu.Unlock()
 			st.loadSessionEventsRPC(s, sid)
 			st.ensureStreamPoller(s, sid)
 		}
 	} else if consumeComposer {
 		st.mu.Lock()
-		st.PendingAttachments = nil
-		st.PendingAttachNames = nil
-		st.EditingSeq = 0
-		st.EditingPreview = ""
+		clearComposerForTargetLocked()
+		stillActiveTarget = st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey
 		st.mu.Unlock()
 	}
 	_ = attachNames
-	if sendOK && consumeComposer {
+	if sendOK && consumeComposer && stillActiveTarget {
 		st.ChatDraft.Set("")
 	}
 	st.bump(s)
@@ -1237,8 +1797,11 @@ func (st *projectsViewState) stopSessionRPC(s *shell.Shell, sessionID string) {
 	} else {
 		st.SessionStatusNotice = locales.ProjectsStopRequested()
 	}
+	sameStream := st.StreamSessionID == sessionID
 	st.mu.Unlock()
-	st.stopStreamPoller()
+	if sameStream {
+		st.stopStreamPoller()
+	}
 	st.bump(s)
 }
 
@@ -1329,19 +1892,31 @@ func (st *projectsViewState) fetchSessionEventsAndWake(s *shell.Shell, sessionID
 		}
 	}
 	var nextQueued string
-	var activeRepo *projectRepoEntry
+	var targetRepo *projectRepoEntry
 	if ended {
 		st.SessionWorking[sessionID] = false
-		if len(st.QueuedPrompts) > 0 {
+		sessKey := "sess:" + sessionID
+		activeKey := st.ActiveSessionUIKey
+		if activeKey == "" {
+			activeKey = st.activeSessionKeyLocked()
+		}
+		if activeKey == sessKey && len(st.QueuedPrompts) > 0 {
 			nextQueued = st.QueuedPrompts[0]
 			st.QueuedPrompts = st.QueuedPrompts[1:]
-			activeRepo = st.activeRepoLocked()
+			if ui := st.SessionUI[sessKey]; ui != nil {
+				ui.QueuedPrompts = append([]string(nil), st.QueuedPrompts...)
+			}
+			targetRepo = st.repoForSessionLocked(sessionID)
+		} else if ui := st.SessionUI[sessKey]; ui != nil && len(ui.QueuedPrompts) > 0 {
+			nextQueued = ui.QueuedPrompts[0]
+			ui.QueuedPrompts = ui.QueuedPrompts[1:]
+			targetRepo = st.repoForSessionLocked(sessionID)
 		}
 	}
 	st.mu.Unlock()
-	if nextQueued != "" && activeRepo != nil {
+	if nextQueued != "" && targetRepo != nil {
 		st.runBackgroundTask("chat-queue-drain-"+sessionID, func(context.Context) {
-			st.sendSessionPromptWithAttachmentsRPC(s, activeRepo, nextQueued, nil, false)
+			st.sendSessionPromptToSessionRPC(s, targetRepo, sessionID, nextQueued, nil, false)
 		})
 	}
 	if changed || ended {
@@ -1584,6 +2159,12 @@ func (st *projectsViewState) attachBytesRPC(s *shell.Shell, name, mimeType strin
 			mimeType = "application/octet-stream"
 		}
 	}
+	st.mu.Lock()
+	targetKey := st.ActiveSessionUIKey
+	if targetKey == "" {
+		targetKey = st.activeSessionKeyLocked()
+	}
+	st.mu.Unlock()
 	ctx, cancel := rpcTimeoutCtx()
 	reply, callErr := s.Bridge.Call(ctx, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
 		Name: name,
@@ -1599,8 +2180,20 @@ func (st *projectsViewState) attachBytesRPC(s *shell.Shell, name, mimeType strin
 			ID string `json:"id"`
 		}
 		if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
-			st.PendingAttachments = append(st.PendingAttachments, att.ID)
-			st.PendingAttachNames = append(st.PendingAttachNames, name)
+			st.ensureSessionUIMapLocked()
+			if st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey {
+				st.PendingAttachments = append(st.PendingAttachments, att.ID)
+				st.PendingAttachNames = append(st.PendingAttachNames, name)
+			}
+			if targetKey != "" {
+				ui := st.SessionUI[targetKey]
+				if ui == nil {
+					ui = st.defaultSessionUILocked("")
+					st.SessionUI[targetKey] = ui
+				}
+				ui.PendingAttachments = append(ui.PendingAttachments, att.ID)
+				ui.PendingAttachNames = append(ui.PendingAttachNames, name)
+			}
 			st.cacheAttachmentImageLocked(att.ID, name, mimeType, raw)
 		}
 		st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
@@ -1641,6 +2234,10 @@ func (st *projectsViewState) attachCurrentFileRPC(s *shell.Shell, repo *projectR
 		return
 	}
 	st.mu.Lock()
+	targetKey := st.ActiveSessionUIKey
+	if targetKey == "" {
+		targetKey = st.activeSessionKeyLocked()
+	}
 	fp := st.SelectedFilePath
 	content := st.SelectedFileContent
 	st.mu.Unlock()
@@ -1667,8 +2264,20 @@ func (st *projectsViewState) attachCurrentFileRPC(s *shell.Shell, repo *projectR
 			ID string `json:"id"`
 		}
 		if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
-			st.PendingAttachments = append(st.PendingAttachments, att.ID)
-			st.PendingAttachNames = append(st.PendingAttachNames, name)
+			st.ensureSessionUIMapLocked()
+			if st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey {
+				st.PendingAttachments = append(st.PendingAttachments, att.ID)
+				st.PendingAttachNames = append(st.PendingAttachNames, name)
+			}
+			if targetKey != "" {
+				ui := st.SessionUI[targetKey]
+				if ui == nil {
+					ui = st.defaultSessionUILocked("")
+					st.SessionUI[targetKey] = ui
+				}
+				ui.PendingAttachments = append(ui.PendingAttachments, att.ID)
+				ui.PendingAttachNames = append(ui.PendingAttachNames, name)
+			}
 		}
 		st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 	}
@@ -1695,7 +2304,18 @@ func (st *projectsViewState) loadChildTranscriptRPC(s *shell.Shell, sessionID, c
 	if json.Unmarshal(reply.Payload, &tr) == nil {
 		st.mu.Lock()
 		st.SessionChildSteps[convID] = tr.Steps
-		st.ActiveChildConvID = convID
+		st.ensureSessionUIMapLocked()
+		sessKey := "sess:" + sessionID
+		if ui := st.SessionUI[sessKey]; ui != nil {
+			ui.ActiveChildConvID = convID
+		}
+		activeKey := st.ActiveSessionUIKey
+		if activeKey == "" {
+			activeKey = st.activeSessionKeyLocked()
+		}
+		if activeKey == sessKey {
+			st.ActiveChildConvID = convID
+		}
 		st.mu.Unlock()
 		st.bump(s)
 	}
@@ -2316,7 +2936,9 @@ func renderSidebarRepoGroup(
 						style.Hover(style.Background(p.Selected)),
 					).
 					OnClick(func() {
+						curDraft := st.ChatDraft.Peek()
 						st.mu.Lock()
+						st.saveActiveSessionUILocked(curDraft)
 						st.ActiveRepoID = repo.ID
 						st.ExpandedRepos[repo.ID] = true
 						st.mu.Unlock()
@@ -2422,13 +3044,51 @@ func renderSidebarSessionsList(
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
+							curDraft := st.ChatDraft.Peek()
 							st.mu.Lock()
+							st.saveActiveSessionUILocked(curDraft)
 							st.ActiveRepoID = repo.ID
 							st.SessionMenuOpenID = ""
 							repo.Layout.Activate(chatTab.ID)
+							wtChanged := false
+							if sessCwd := strings.TrimSpace(sw.CWD()); sessCwd != "" {
+								cleanCwd := filepath.Clean(sessCwd)
+								if info, err := os.Stat(cleanCwd); err == nil && info.IsDir() {
+									if filepath.Clean(repo.ActiveWorktree) != cleanCwd {
+										repo.ActiveWorktree = cleanCwd
+										st.SelectedCommitHash = ""
+										st.SelectedCommitDiff = ""
+										st.DiffOldText = ""
+										st.DiffNewText = ""
+										clear(st.ExpandedTreeDirs)
+										wtChanged = true
+									}
+								}
+							}
+							targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
+							nextDraft, nextFile := st.restoreSessionUILocked(targetKey, sw.Chat.Kind.Runtime)
 							st.mu.Unlock()
+							st.setWorkbenchSelectedSessionID(sid)
+							if st.ChatDraft != nil {
+								st.ChatDraft.Set(nextDraft)
+							}
+							if st.SelectedFileID != nil {
+								st.SelectedFileID.Set(nextFile)
+							}
+							if wtChanged {
+								st.scheduleRepoDiskRefresh(s, repo)
+							}
 							if sid != "" {
-								st.loadSessionEventsRPC(s, sid)
+								if platform.IsAppRunning() {
+									st.mu.Lock()
+									tg := st.ensureTasksLocked()
+									st.mu.Unlock()
+									tg.Go("projects-session-events-"+sid, func(_ context.Context) {
+										_, _ = st.fetchSessionEventsAndWake(s, sid)
+									})
+								} else {
+									st.loadSessionEventsRPC(s, sid)
+								}
 							}
 							st.bump(s)
 						}).
@@ -2763,23 +3423,111 @@ type projectSessionPaneSnapshot struct {
 }
 
 func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
+	curRev := uint64(0)
+	if st.rev != nil {
+		curRev = st.rev.Peek()
+	}
+	shellRev := uint64(0)
+	if s != nil && s.Rev != nil {
+		shellRev = s.Rev.Peek()
+	}
 	st.mu.Lock()
 	repo := st.activeRepoLocked()
 	var activeSessionID string
-	var activeRuntime string
+	var tabRuntime string
 	if repo != nil {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 			activeSessionID = sw.SessionID()
-			activeRuntime = sw.Chat.Kind.Runtime
+			tabRuntime = sw.Chat.Kind.Runtime
 		}
 	}
-	if activeRuntime == "" || (st.UserPickedRuntime && st.ActiveRuntime != "") {
-		activeRuntime = st.ActiveRuntime
+	paneKey := st.sessionKeyForRepoSessionLocked(repo, activeSessionID)
+	if st.cachedPaneHas && st.cachedPaneRev == curRev && st.cachedShellRev == shellRev && st.cachedPaneSessionID == activeSessionID && st.cachedPaneKey == paneKey {
+		cached := st.cachedPaneSnap
+		st.mu.Unlock()
+		return cached
 	}
+
+	var ui *projectSessionUIState
+	useAltUI := paneKey != "" && st.ActiveSessionUIKey != "" && paneKey != st.ActiveSessionUIKey
+	if useAltUI {
+		ui = st.SessionUI[paneKey]
+	}
+	activeRuntime := tabRuntime
+	uiRuntime := st.ActiveRuntime
+	uiUserPicked := st.UserPickedRuntime
 	activeAgentID := st.ActiveAgentID
 	activeModel := st.ActiveModel
 	activeEffort := st.ActiveEffort
 	permMode := st.ActivePermissionMode
+	pendingAttIDs := append([]string(nil), st.PendingAttachments...)
+	pendingAttNames := append([]string(nil), st.PendingAttachNames...)
+	expanded := cloneBoolMap(st.ChatExpandedKeys)
+	activeChildID := st.ActiveChildConvID
+	editingSeq := st.EditingSeq
+	editingPreview := st.EditingPreview
+	queuedPrompts := append([]string(nil), st.QueuedPrompts...)
+	copiedKeys := cloneBoolMap(st.CopiedKeys)
+	openFileHints := make([]MentionTabHint, 0, len(st.OpenFiles))
+	if useAltUI {
+		if ui != nil {
+			uiRuntime = ui.ActiveRuntime
+			uiUserPicked = ui.UserPickedRuntime
+			activeAgentID = ui.ActiveAgentID
+			activeModel = ui.ActiveModel
+			activeEffort = ui.ActiveEffort
+			permMode = ui.ActivePermissionMode
+			pendingAttIDs = append([]string(nil), ui.PendingAttachments...)
+			pendingAttNames = append([]string(nil), ui.PendingAttachNames...)
+			expanded = cloneBoolMap(ui.ChatExpandedKeys)
+			activeChildID = ui.ActiveChildConvID
+			editingSeq = ui.EditingSeq
+			editingPreview = ui.EditingPreview
+			queuedPrompts = append([]string(nil), ui.QueuedPrompts...)
+			copiedKeys = cloneBoolMap(ui.CopiedKeys)
+			openFileHints = make([]MentionTabHint, 0, len(ui.OpenFiles))
+			for _, f := range ui.OpenFiles {
+				openFileHints = append(openFileHints, MentionTabHint{
+					Title:  f.Path,
+					Active: f.Path == ui.ActiveOpenFile,
+					Kind:   "file",
+				})
+			}
+		} else {
+			def := st.defaultSessionUILocked(tabRuntime)
+			uiRuntime = def.ActiveRuntime
+			uiUserPicked = false
+			activeAgentID = ""
+			activeModel = def.ActiveModel
+			activeEffort = def.ActiveEffort
+			permMode = def.ActivePermissionMode
+			pendingAttIDs = nil
+			pendingAttNames = nil
+			expanded = map[string]bool{}
+			activeChildID = ""
+			editingSeq = 0
+			editingPreview = ""
+			queuedPrompts = nil
+			copiedKeys = map[string]bool{}
+		}
+	} else {
+		for _, f := range st.OpenFiles {
+			openFileHints = append(openFileHints, MentionTabHint{
+				Title:  f.Path,
+				Active: f.Path == st.ActiveOpenFile,
+				Kind:   "file",
+			})
+		}
+	}
+	if activeRuntime == "" {
+		if uiUserPicked && uiRuntime != "" {
+			activeRuntime = uiRuntime
+		} else {
+			activeRuntime, _ = PickPreferredRuntime(st.Runtimes, uiRuntime, uiUserPicked)
+		}
+	} else if uiUserPicked && uiRuntime != "" && !useAltUI {
+		activeRuntime = uiRuntime
+	}
 	events := append([]protocol.SessionEvent(nil), st.SessionEvents[activeSessionID]...)
 	notice := st.SessionStatusNotice
 	runtimes := append([]protocol.RuntimeInfo(nil), st.Runtimes...)
@@ -2790,14 +3538,9 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		issues = append(issues, s.Bridge.Board().Issues...)
 	}
 	notes := append([]protocol.Note(nil), st.RepoNotes...)
-	pendingAttIDs := append([]string(nil), st.PendingAttachments...)
-	pendingAttNames := append([]string(nil), st.PendingAttachNames...)
 	resolved := make(map[string]bool, len(st.ResolvedRequests))
 	maps.Copy(resolved, st.ResolvedRequests)
-	expanded := make(map[string]bool, len(st.ChatExpandedKeys))
-	maps.Copy(expanded, st.ChatExpandedKeys)
-	childSteps := append([]protocol.SessionChildStep(nil), st.SessionChildSteps[st.ActiveChildConvID]...)
-	activeChildID := st.ActiveChildConvID
+	childSteps := append([]protocol.SessionChildStep(nil), st.SessionChildSteps[activeChildID]...)
 	swarm := st.SessionSwarms[activeSessionID]
 	swarmOpen := st.SwarmOpen
 	telemetryOpen := st.TelemetryOpen
@@ -2808,23 +3551,10 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 	taskHudPinned := st.TaskHudPinned
 	followTail := st.ChatFollowTail
 	voiceRec := st.VoiceRecording
-	editingSeq := st.EditingSeq
-	editingPreview := st.EditingPreview
 	verboseProcess := st.VerboseProcess
 	autocompleteIdx := st.AutocompleteIdx
 	autocompleteDismissed := st.AutocompleteDismissed
-	queuedPrompts := append([]string(nil), st.QueuedPrompts...)
 	hasMore := st.SessionHasMore[activeSessionID]
-	copiedKeys := make(map[string]bool, len(st.CopiedKeys))
-	maps.Copy(copiedKeys, st.CopiedKeys)
-	openFileHints := make([]MentionTabHint, 0, len(st.OpenFiles))
-	for _, f := range st.OpenFiles {
-		openFileHints = append(openFileHints, MentionTabHint{
-			Title:  f.Path,
-			Active: f.Path == st.ActiveOpenFile,
-			Kind:   "file",
-		})
-	}
 	localSendWorking := st.SessionWorking[activeSessionID]
 	st.mu.Unlock()
 
@@ -2920,7 +3650,7 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		HasMore:           hasMore,
 	}
 
-	return projectSessionPaneSnapshot{
+	out := projectSessionPaneSnapshot{
 		Notice:          notice,
 		SwarmOpen:       swarmOpen,
 		ActiveSessionID: activeSessionID,
@@ -2928,6 +3658,15 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		FeedOpts:        feedOpts,
 		ComposerOpts:    composerOpts,
 	}
+	st.mu.Lock()
+	st.cachedPaneHas = true
+	st.cachedPaneRev = curRev
+	st.cachedShellRev = shellRev
+	st.cachedPaneSessionID = activeSessionID
+	st.cachedPaneKey = paneKey
+	st.cachedPaneSnap = out
+	st.mu.Unlock()
+	return out
 }
 
 func (st *projectsViewState) snapshotChatFeedOptions(s *shell.Shell) ChatFeedOptions {
@@ -3878,6 +4617,7 @@ func renderGitFileTreeNodes(
 				style.Direction(style.Horizontal),
 				style.Width(style.Percent(100)),
 				style.Height(26),
+				style.NoShrink(true),
 				style.Padding(0, 8, 0, 6+indent),
 				style.Gap(6),
 				style.Align(style.Center),
@@ -3887,10 +4627,7 @@ func renderGitFileTreeNodes(
 			).
 			OnClick(func() {
 				if isDir {
-					st.mu.Lock()
-					st.ExpandedTreeDirs[node.ID] = !st.ExpandedTreeDirs[node.ID]
-					st.mu.Unlock()
-					st.bump(s)
+					st.toggleTreeDir(s, repo, node.ID)
 				} else {
 					st.openFileInPrimarySource(s, repo, node.ID)
 				}
@@ -5270,20 +6007,48 @@ func (st *projectsViewState) closeOpenRightFile(s *shell.Shell, path string) {
 }
 
 func (st *projectsViewState) selectRepo(s *shell.Shell, repo *projectRepoEntry) {
+	if repo == nil {
+		return
+	}
+	curDraft := ""
+	if st.ChatDraft != nil {
+		curDraft = st.ChatDraft.Peek()
+	}
 	st.mu.Lock()
+	st.saveActiveSessionUILocked(curDraft)
 	st.ActiveRepoID = repo.ID
 	st.ExpandedRepos[repo.ID] = true
 	st.SessionMenuOpenID = ""
-	st.ActiveOpenFile = ""
-	st.OpenFiles = nil
 	st.SelectedCommitHash = ""
 	st.SelectedCommitDiff = ""
+	st.DiffOldText = ""
+	st.DiffNewText = ""
+	st.CommitNotice = ""
+	st.PRNotice = ""
+	st.BranchNotice = ""
 	clear(st.ExpandedTreeDirs)
 	var sid string
+	var rt string
 	if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
 		sid = sess.SessionID()
+		rt = sess.Chat.Kind.Runtime
+		if sessCwd := strings.TrimSpace(sess.CWD()); sessCwd != "" {
+			cleanCwd := filepath.Clean(sessCwd)
+			if info, err := os.Stat(cleanCwd); err == nil && info.IsDir() {
+				repo.ActiveWorktree = cleanCwd
+			}
+		}
 	}
+	targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
+	nextDraft, nextFile := st.restoreSessionUILocked(targetKey, rt)
 	st.mu.Unlock()
+	st.setWorkbenchSelectedSessionID(sid)
+	if st.ChatDraft != nil {
+		st.ChatDraft.Set(nextDraft)
+	}
+	if st.SelectedFileID != nil {
+		st.SelectedFileID.Set(nextFile)
+	}
 	st.scheduleRepoDiskRefresh(s, repo)
 	if sid != "" {
 		if platform.IsAppRunning() {

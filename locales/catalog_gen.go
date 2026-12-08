@@ -898,6 +898,54 @@ func (msgs Messages) BoardBacklog() string {
 	return Catalog.Format(msgs.locale, "boardBacklog", nil)
 }
 
+// BoardBlockEditorBlocksMode says "Blocks"
+// in the language the app shows.
+func BoardBlockEditorBlocksMode() string {
+	return i18n.Say(func(l string) string { return In(l).BoardBlockEditorBlocksMode() })
+}
+
+// BoardBlockEditorBlocksMode says "Blocks"
+// in the language of msgs.
+func (msgs Messages) BoardBlockEditorBlocksMode() string {
+	return Catalog.Format(msgs.locale, "boardBlockEditorBlocksMode", nil)
+}
+
+// BoardBlockEditorEmptyPrompt says "Click to write content, or type / for blocks..."
+// in the language the app shows.
+func BoardBlockEditorEmptyPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).BoardBlockEditorEmptyPrompt() })
+}
+
+// BoardBlockEditorEmptyPrompt says "Click to write content, or type / for blocks..."
+// in the language of msgs.
+func (msgs Messages) BoardBlockEditorEmptyPrompt() string {
+	return Catalog.Format(msgs.locale, "boardBlockEditorEmptyPrompt", nil)
+}
+
+// BoardBlockEditorRawMarkdown says "Markdown"
+// in the language the app shows.
+func BoardBlockEditorRawMarkdown() string {
+	return i18n.Say(func(l string) string { return In(l).BoardBlockEditorRawMarkdown() })
+}
+
+// BoardBlockEditorRawMarkdown says "Markdown"
+// in the language of msgs.
+func (msgs Messages) BoardBlockEditorRawMarkdown() string {
+	return Catalog.Format(msgs.locale, "boardBlockEditorRawMarkdown", nil)
+}
+
+// BoardBlockEditorTailHint says "Click to append block · Enter splits · / inserts block"
+// in the language the app shows.
+func BoardBlockEditorTailHint() string {
+	return i18n.Say(func(l string) string { return In(l).BoardBlockEditorTailHint() })
+}
+
+// BoardBlockEditorTailHint says "Click to append block · Enter splits · / inserts block"
+// in the language of msgs.
+func (msgs Messages) BoardBlockEditorTailHint() string {
+	return Catalog.Format(msgs.locale, "boardBlockEditorTailHint", nil)
+}
+
 // BoardBlockedBy says "Blocked by:"
 // in the language the app shows.
 func BoardBlockedBy() string {
@@ -1042,6 +1090,18 @@ func (msgs Messages) BoardComparePreview() string {
 	return Catalog.Format(msgs.locale, "boardComparePreview", nil)
 }
 
+// BoardConfirmTriage says "Apply"
+// in the language the app shows.
+func BoardConfirmTriage() string {
+	return i18n.Say(func(l string) string { return In(l).BoardConfirmTriage() })
+}
+
+// BoardConfirmTriage says "Apply"
+// in the language of msgs.
+func (msgs Messages) BoardConfirmTriage() string {
+	return Catalog.Format(msgs.locale, "boardConfirmTriage", nil)
+}
+
 // BoardCreate says "Create"
 // in the language the app shows.
 func BoardCreate() string {
@@ -1052,6 +1112,18 @@ func BoardCreate() string {
 // in the language of msgs.
 func (msgs Messages) BoardCreate() string {
 	return Catalog.Format(msgs.locale, "boardCreate", nil)
+}
+
+// BoardCreateBodyNote says "Create Spec Note"
+// in the language the app shows.
+func BoardCreateBodyNote() string {
+	return i18n.Say(func(l string) string { return In(l).BoardCreateBodyNote() })
+}
+
+// BoardCreateBodyNote says "Create Spec Note"
+// in the language of msgs.
+func (msgs Messages) BoardCreateBodyNote() string {
+	return Catalog.Format(msgs.locale, "boardCreateBodyNote", nil)
 }
 
 // BoardCreateEditClose says "Create / Edit / Close"
@@ -1112,6 +1184,30 @@ func BoardDeliveryEvidence() string {
 // in the language of msgs.
 func (msgs Messages) BoardDeliveryEvidence() string {
 	return Catalog.Format(msgs.locale, "boardDeliveryEvidence", nil)
+}
+
+// BoardDiffFiles says "Changed Files"
+// in the language the app shows.
+func BoardDiffFiles() string {
+	return i18n.Say(func(l string) string { return In(l).BoardDiffFiles() })
+}
+
+// BoardDiffFiles says "Changed Files"
+// in the language of msgs.
+func (msgs Messages) BoardDiffFiles() string {
+	return Catalog.Format(msgs.locale, "boardDiffFiles", nil)
+}
+
+// BoardDismissTriage says "Dismiss"
+// in the language the app shows.
+func BoardDismissTriage() string {
+	return i18n.Say(func(l string) string { return In(l).BoardDismissTriage() })
+}
+
+// BoardDismissTriage says "Dismiss"
+// in the language of msgs.
+func (msgs Messages) BoardDismissTriage() string {
+	return Catalog.Format(msgs.locale, "boardDismissTriage", nil)
 }
 
 // BoardDispatchToAgent says "Dispatch to Agent"
@@ -1438,6 +1534,18 @@ func (msgs Messages) BoardNoDescription() string {
 	return Catalog.Format(msgs.locale, "boardNoDescription", nil)
 }
 
+// BoardNoDiffChanges says "No workspace diff changes yet."
+// in the language the app shows.
+func BoardNoDiffChanges() string {
+	return i18n.Say(func(l string) string { return In(l).BoardNoDiffChanges() })
+}
+
+// BoardNoDiffChanges says "No workspace diff changes yet."
+// in the language of msgs.
+func (msgs Messages) BoardNoDiffChanges() string {
+	return Catalog.Format(msgs.locale, "boardNoDiffChanges", nil)
+}
+
 // BoardNoMatchingIssues says "No matching issues"
 // in the language the app shows.
 func BoardNoMatchingIssues() string {
@@ -1738,6 +1846,42 @@ func (msgs Messages) BoardScheduledDays() string {
 	return Catalog.Format(msgs.locale, "boardScheduledDays", nil)
 }
 
+// BoardSplitCreatedNotice says "Sub-issues created"
+// in the language the app shows.
+func BoardSplitCreatedNotice() string {
+	return i18n.Say(func(l string) string { return In(l).BoardSplitCreatedNotice() })
+}
+
+// BoardSplitCreatedNotice says "Sub-issues created"
+// in the language of msgs.
+func (msgs Messages) BoardSplitCreatedNotice() string {
+	return Catalog.Format(msgs.locale, "boardSplitCreatedNotice", nil)
+}
+
+// BoardSplitSubIssues says "Split Sub-issues"
+// in the language the app shows.
+func BoardSplitSubIssues() string {
+	return i18n.Say(func(l string) string { return In(l).BoardSplitSubIssues() })
+}
+
+// BoardSplitSubIssues says "Split Sub-issues"
+// in the language of msgs.
+func (msgs Messages) BoardSplitSubIssues() string {
+	return Catalog.Format(msgs.locale, "boardSplitSubIssues", nil)
+}
+
+// BoardSplitTasksPlaceholder says "One sub-issue title per line..."
+// in the language the app shows.
+func BoardSplitTasksPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).BoardSplitTasksPlaceholder() })
+}
+
+// BoardSplitTasksPlaceholder says "One sub-issue title per line..."
+// in the language of msgs.
+func (msgs Messages) BoardSplitTasksPlaceholder() string {
+	return Catalog.Format(msgs.locale, "boardSplitTasksPlaceholder", nil)
+}
+
 // BoardStatusS says "Status (S)"
 // in the language the app shows.
 func BoardStatusS() string {
@@ -1798,6 +1942,18 @@ func (msgs Messages) BoardTags() string {
 	return Catalog.Format(msgs.locale, "boardTags", nil)
 }
 
+// BoardTimeline says "Timeline"
+// in the language the app shows.
+func BoardTimeline() string {
+	return i18n.Say(func(l string) string { return In(l).BoardTimeline() })
+}
+
+// BoardTimeline says "Timeline"
+// in the language of msgs.
+func (msgs Messages) BoardTimeline() string {
+	return Catalog.Format(msgs.locale, "boardTimeline", nil)
+}
+
 // BoardToday says "Today "
 // in the language the app shows.
 func BoardToday() string {
@@ -1820,6 +1976,18 @@ func BoardToggleSplitPane() string {
 // in the language of msgs.
 func (msgs Messages) BoardToggleSplitPane() string {
 	return Catalog.Format(msgs.locale, "boardToggleSplitPane", nil)
+}
+
+// BoardTriageSuggestions says "Triage Suggestions"
+// in the language the app shows.
+func BoardTriageSuggestions() string {
+	return i18n.Say(func(l string) string { return In(l).BoardTriageSuggestions() })
+}
+
+// BoardTriageSuggestions says "Triage Suggestions"
+// in the language of msgs.
+func (msgs Messages) BoardTriageSuggestions() string {
+	return Catalog.Format(msgs.locale, "boardTriageSuggestions", nil)
 }
 
 // BoardUnscheduled says "Unscheduled"
@@ -6946,6 +7114,18 @@ func (msgs Messages) NotesAddColumn() string {
 	return Catalog.Format(msgs.locale, "notesAddColumn", nil)
 }
 
+// NotesAddTableColumn says "+ Col"
+// in the language the app shows.
+func NotesAddTableColumn() string {
+	return i18n.Say(func(l string) string { return In(l).NotesAddTableColumn() })
+}
+
+// NotesAddTableColumn says "+ Col"
+// in the language of msgs.
+func (msgs Messages) NotesAddTableColumn() string {
+	return Catalog.Format(msgs.locale, "notesAddTableColumn", nil)
+}
+
 // NotesAll says "All ▾"
 // in the language the app shows.
 func NotesAll() string {
@@ -7150,6 +7330,18 @@ func (msgs Messages) NotesBrainstorm() string {
 	return Catalog.Format(msgs.locale, "notesBrainstorm", nil)
 }
 
+// NotesBulletedItemPlaceholder says "List item"
+// in the language the app shows.
+func NotesBulletedItemPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).NotesBulletedItemPlaceholder() })
+}
+
+// NotesBulletedItemPlaceholder says "List item"
+// in the language of msgs.
+func (msgs Messages) NotesBulletedItemPlaceholder() string {
+	return Catalog.Format(msgs.locale, "notesBulletedItemPlaceholder", nil)
+}
+
 // NotesCallout says "Callout"
 // in the language the app shows.
 func NotesCallout() string {
@@ -7246,6 +7438,18 @@ func (msgs Messages) NotesClear2() string {
 	return Catalog.Format(msgs.locale, "notesClear2", nil)
 }
 
+// NotesClickToWritePrompt says "Click to start writing, or type / for blocks..."
+// in the language the app shows.
+func NotesClickToWritePrompt() string {
+	return i18n.Say(func(l string) string { return In(l).NotesClickToWritePrompt() })
+}
+
+// NotesClickToWritePrompt says "Click to start writing, or type / for blocks..."
+// in the language of msgs.
+func (msgs Messages) NotesClickToWritePrompt() string {
+	return Catalog.Format(msgs.locale, "notesClickToWritePrompt", nil)
+}
+
 // NotesCode says "Code"
 // in the language the app shows.
 func NotesCode() string {
@@ -7256,6 +7460,18 @@ func NotesCode() string {
 // in the language of msgs.
 func (msgs Messages) NotesCode() string {
 	return Catalog.Format(msgs.locale, "notesCode", nil)
+}
+
+// NotesCodePlaceholder says "Write code..."
+// in the language the app shows.
+func NotesCodePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCodePlaceholder() })
+}
+
+// NotesCodePlaceholder says "Write code..."
+// in the language of msgs.
+func (msgs Messages) NotesCodePlaceholder() string {
+	return Catalog.Format(msgs.locale, "notesCodePlaceholder", nil)
 }
 
 // NotesCol says "+ Col"
@@ -7544,6 +7760,30 @@ func NotesEmptyDocumentUseInsert() string {
 // in the language of msgs.
 func (msgs Messages) NotesEmptyDocumentUseInsert() string {
 	return Catalog.Format(msgs.locale, "notesEmptyDocumentUseInsert", nil)
+}
+
+// NotesEmptyTitlePlaceholder says "Untitled"
+// in the language the app shows.
+func NotesEmptyTitlePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).NotesEmptyTitlePlaceholder() })
+}
+
+// NotesEmptyTitlePlaceholder says "Untitled"
+// in the language of msgs.
+func (msgs Messages) NotesEmptyTitlePlaceholder() string {
+	return Catalog.Format(msgs.locale, "notesEmptyTitlePlaceholder", nil)
+}
+
+// NotesEnterToNewBlockHint says "Enter new block · Shift+Enter newline · / commands · Esc done"
+// in the language the app shows.
+func NotesEnterToNewBlockHint() string {
+	return i18n.Say(func(l string) string { return In(l).NotesEnterToNewBlockHint() })
+}
+
+// NotesEnterToNewBlockHint says "Enter new block · Shift+Enter newline · / commands · Esc done"
+// in the language of msgs.
+func (msgs Messages) NotesEnterToNewBlockHint() string {
+	return Catalog.Format(msgs.locale, "notesEnterToNewBlockHint", nil)
 }
 
 // NotesEraser says "Eraser"
@@ -8146,6 +8386,18 @@ func (msgs Messages) NotesNumber() string {
 	return Catalog.Format(msgs.locale, "notesNumber", nil)
 }
 
+// NotesNumberedItemPlaceholder says "Numbered item"
+// in the language the app shows.
+func NotesNumberedItemPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).NotesNumberedItemPlaceholder() })
+}
+
+// NotesNumberedItemPlaceholder says "Numbered item"
+// in the language of msgs.
+func (msgs Messages) NotesNumberedItemPlaceholder() string {
+	return Catalog.Format(msgs.locale, "notesNumberedItemPlaceholder", nil)
+}
+
 // NotesOpen says "Open"
 // in the language the app shows.
 func NotesOpen() string {
@@ -8458,6 +8710,30 @@ func (msgs Messages) NotesSaveFile() string {
 	return Catalog.Format(msgs.locale, "notesSaveFile", nil)
 }
 
+// NotesSaveSyncFailed says "Save failed: "
+// in the language the app shows.
+func NotesSaveSyncFailed() string {
+	return i18n.Say(func(l string) string { return In(l).NotesSaveSyncFailed() })
+}
+
+// NotesSaveSyncFailed says "Save failed: "
+// in the language of msgs.
+func (msgs Messages) NotesSaveSyncFailed() string {
+	return Catalog.Format(msgs.locale, "notesSaveSyncFailed", nil)
+}
+
+// NotesSaved says "Saved"
+// in the language the app shows.
+func NotesSaved() string {
+	return i18n.Say(func(l string) string { return In(l).NotesSaved() })
+}
+
+// NotesSaved says "Saved"
+// in the language of msgs.
+func (msgs Messages) NotesSaved() string {
+	return Catalog.Format(msgs.locale, "notesSaved", nil)
+}
+
 // NotesSearchNotes says "Search notes"
 // in the language the app shows.
 func NotesSearchNotes() string {
@@ -8708,6 +8984,18 @@ func NotesTodo() string {
 // in the language of msgs.
 func (msgs Messages) NotesTodo() string {
 	return Catalog.Format(msgs.locale, "notesTodo", nil)
+}
+
+// NotesTodoItemPlaceholder says "To-do item"
+// in the language the app shows.
+func NotesTodoItemPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).NotesTodoItemPlaceholder() })
+}
+
+// NotesTodoItemPlaceholder says "To-do item"
+// in the language of msgs.
+func (msgs Messages) NotesTodoItemPlaceholder() string {
+	return Catalog.Format(msgs.locale, "notesTodoItemPlaceholder", nil)
 }
 
 // NotesToggle says "Toggle"
@@ -14146,6 +14434,330 @@ func (msgs Messages) SettingsConnected() string {
 	return Catalog.Format(msgs.locale, "settingsConnected", nil)
 }
 
+// SettingsConnectorAccount says "Linked account"
+// in the language the app shows.
+func SettingsConnectorAccount() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorAccount() })
+}
+
+// SettingsConnectorAccount says "Linked account"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorAccount() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorAccount", nil)
+}
+
+// SettingsConnectorAppIdPlaceholder says "App ID"
+// in the language the app shows.
+func SettingsConnectorAppIdPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorAppIdPlaceholder() })
+}
+
+// SettingsConnectorAppIdPlaceholder says "App ID"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorAppIdPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorAppIdPlaceholder", nil)
+}
+
+// SettingsConnectorBindChannelPicker says "Channel to bind"
+// in the language the app shows.
+func SettingsConnectorBindChannelPicker() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorBindChannelPicker() })
+}
+
+// SettingsConnectorBindChannelPicker says "Channel to bind"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorBindChannelPicker() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorBindChannelPicker", nil)
+}
+
+// SettingsConnectorBoundChannel says "Bound channel"
+// in the language the app shows.
+func SettingsConnectorBoundChannel() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorBoundChannel() })
+}
+
+// SettingsConnectorBoundChannel says "Bound channel"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorBoundChannel() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorBoundChannel", nil)
+}
+
+// SettingsConnectorCancelLogin says "Cancel pairing"
+// in the language the app shows.
+func SettingsConnectorCancelLogin() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorCancelLogin() })
+}
+
+// SettingsConnectorCancelLogin says "Cancel pairing"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorCancelLogin() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorCancelLogin", nil)
+}
+
+// SettingsConnectorChannelBoundNotice says "Bound channel #"
+// in the language the app shows.
+func SettingsConnectorChannelBoundNotice() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorChannelBoundNotice() })
+}
+
+// SettingsConnectorChannelBoundNotice says "Bound channel #"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorChannelBoundNotice() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorChannelBoundNotice", nil)
+}
+
+// SettingsConnectorLastInbound says "Last inbound"
+// in the language the app shows.
+func SettingsConnectorLastInbound() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorLastInbound() })
+}
+
+// SettingsConnectorLastInbound says "Last inbound"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorLastInbound() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorLastInbound", nil)
+}
+
+// SettingsConnectorLoginNotice says "Started connector sign-in "
+// in the language the app shows.
+func SettingsConnectorLoginNotice() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorLoginNotice() })
+}
+
+// SettingsConnectorLoginNotice says "Started connector sign-in "
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorLoginNotice() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorLoginNotice", nil)
+}
+
+// SettingsConnectorLogoutNotice says "Signed out connector "
+// in the language the app shows.
+func SettingsConnectorLogoutNotice() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorLogoutNotice() })
+}
+
+// SettingsConnectorLogoutNotice says "Signed out connector "
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorLogoutNotice() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorLogoutNotice", nil)
+}
+
+// SettingsConnectorOpFailed says "Operation failed: "
+// in the language the app shows.
+func SettingsConnectorOpFailed() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorOpFailed() })
+}
+
+// SettingsConnectorOpFailed says "Operation failed: "
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorOpFailed() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorOpFailed", nil)
+}
+
+// SettingsConnectorPairCode says "Pairing code"
+// in the language the app shows.
+func SettingsConnectorPairCode() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorPairCode() })
+}
+
+// SettingsConnectorPairCode says "Pairing code"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorPairCode() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorPairCode", nil)
+}
+
+// SettingsConnectorPausedUntil says "Paused until"
+// in the language the app shows.
+func SettingsConnectorPausedUntil() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorPausedUntil() })
+}
+
+// SettingsConnectorPausedUntil says "Paused until"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorPausedUntil() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorPausedUntil", nil)
+}
+
+// SettingsConnectorPending says "Queued messages"
+// in the language the app shows.
+func SettingsConnectorPending() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorPending() })
+}
+
+// SettingsConnectorPending says "Queued messages"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorPending() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorPending", nil)
+}
+
+// SettingsConnectorQq says "QQ Bot"
+// in the language the app shows.
+func SettingsConnectorQq() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorQq() })
+}
+
+// SettingsConnectorQq says "QQ Bot"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorQq() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorQq", nil)
+}
+
+// SettingsConnectorQrCopied says "QR link copied to clipboard"
+// in the language the app shows.
+func SettingsConnectorQrCopied() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorQrCopied() })
+}
+
+// SettingsConnectorQrCopied says "QR link copied to clipboard"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorQrCopied() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorQrCopied", nil)
+}
+
+// SettingsConnectorQrFailed says "Failed to render QR code"
+// in the language the app shows.
+func SettingsConnectorQrFailed() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorQrFailed() })
+}
+
+// SettingsConnectorQrFailed says "Failed to render QR code"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorQrFailed() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorQrFailed", nil)
+}
+
+// SettingsConnectorReconnect says "Reconnect"
+// in the language the app shows.
+func SettingsConnectorReconnect() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorReconnect() })
+}
+
+// SettingsConnectorReconnect says "Reconnect"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorReconnect() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorReconnect", nil)
+}
+
+// SettingsConnectorSecretPlaceholder says "App Secret"
+// in the language the app shows.
+func SettingsConnectorSecretPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorSecretPlaceholder() })
+}
+
+// SettingsConnectorSecretPlaceholder says "App Secret"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorSecretPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorSecretPlaceholder", nil)
+}
+
+// SettingsConnectorSince says "Connected since"
+// in the language the app shows.
+func SettingsConnectorSince() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorSince() })
+}
+
+// SettingsConnectorSince says "Connected since"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorSince() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorSince", nil)
+}
+
+// SettingsConnectorStateConnected says "Connected"
+// in the language the app shows.
+func SettingsConnectorStateConnected() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorStateConnected() })
+}
+
+// SettingsConnectorStateConnected says "Connected"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorStateConnected() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorStateConnected", nil)
+}
+
+// SettingsConnectorStateOff says "Not connected"
+// in the language the app shows.
+func SettingsConnectorStateOff() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorStateOff() })
+}
+
+// SettingsConnectorStateOff says "Not connected"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorStateOff() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorStateOff", nil)
+}
+
+// SettingsConnectorStatePairing says "Pairing"
+// in the language the app shows.
+func SettingsConnectorStatePairing() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorStatePairing() })
+}
+
+// SettingsConnectorStatePairing says "Pairing"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorStatePairing() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorStatePairing", nil)
+}
+
+// SettingsConnectorStatePaused says "Paused"
+// in the language the app shows.
+func SettingsConnectorStatePaused() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorStatePaused() })
+}
+
+// SettingsConnectorStatePaused says "Paused"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorStatePaused() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorStatePaused", nil)
+}
+
+// SettingsConnectorStateScanned says "Scanned"
+// in the language the app shows.
+func SettingsConnectorStateScanned() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorStateScanned() })
+}
+
+// SettingsConnectorStateScanned says "Scanned"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorStateScanned() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorStateScanned", nil)
+}
+
+// SettingsConnectorStateVerify says "Verify code"
+// in the language the app shows.
+func SettingsConnectorStateVerify() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorStateVerify() })
+}
+
+// SettingsConnectorStateVerify says "Verify code"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorStateVerify() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorStateVerify", nil)
+}
+
+// SettingsConnectorStateWaiting says "Scan QR"
+// in the language the app shows.
+func SettingsConnectorStateWaiting() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorStateWaiting() })
+}
+
+// SettingsConnectorStateWaiting says "Scan QR"
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorStateWaiting() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorStateWaiting", nil)
+}
+
+// SettingsConnectorVerifyNotice says "Connector verification submitted "
+// in the language the app shows.
+func SettingsConnectorVerifyNotice() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsConnectorVerifyNotice() })
+}
+
+// SettingsConnectorVerifyNotice says "Connector verification submitted "
+// in the language of msgs.
+func (msgs Messages) SettingsConnectorVerifyNotice() string {
+	return Catalog.Format(msgs.locale, "settingsConnectorVerifyNotice", nil)
+}
+
 // SettingsCurrentVersion says "Current Version: "
 // in the language the app shows.
 func SettingsCurrentVersion() string {
@@ -14456,6 +15068,390 @@ func SettingsMcp() string {
 // in the language of msgs.
 func (msgs Messages) SettingsMcp() string {
 	return Catalog.Format(msgs.locale, "settingsMcp", nil)
+}
+
+// SettingsMcpAddServer says "Add MCP Server"
+// in the language the app shows.
+func SettingsMcpAddServer() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpAddServer() })
+}
+
+// SettingsMcpAddServer says "Add MCP Server"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpAddServer() string {
+	return Catalog.Format(msgs.locale, "settingsMcpAddServer", nil)
+}
+
+// SettingsMcpDisabled says "Disabled"
+// in the language the app shows.
+func SettingsMcpDisabled() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpDisabled() })
+}
+
+// SettingsMcpDisabled says "Disabled"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpDisabled() string {
+	return Catalog.Format(msgs.locale, "settingsMcpDisabled", nil)
+}
+
+// SettingsMcpEnabled says "Enabled"
+// in the language the app shows.
+func SettingsMcpEnabled() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpEnabled() })
+}
+
+// SettingsMcpEnabled says "Enabled"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpEnabled() string {
+	return Catalog.Format(msgs.locale, "settingsMcpEnabled", nil)
+}
+
+// SettingsMcpEndpointDesc says "Connect external AI editors and CLIs over Streamable HTTP (JSON-RPC 2.0)."
+// in the language the app shows.
+func SettingsMcpEndpointDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpEndpointDesc() })
+}
+
+// SettingsMcpEndpointDesc says "Connect external AI editors and CLIs over Streamable HTTP (JSON-RPC 2.0)."
+// in the language of msgs.
+func (msgs Messages) SettingsMcpEndpointDesc() string {
+	return Catalog.Format(msgs.locale, "settingsMcpEndpointDesc", nil)
+}
+
+// SettingsMcpEndpointTitle says "Local MCP Server Endpoint"
+// in the language the app shows.
+func SettingsMcpEndpointTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpEndpointTitle() })
+}
+
+// SettingsMcpEndpointTitle says "Local MCP Server Endpoint"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpEndpointTitle() string {
+	return Catalog.Format(msgs.locale, "settingsMcpEndpointTitle", nil)
+}
+
+// SettingsMcpHideSnippet says "Hide Snippet"
+// in the language the app shows.
+func SettingsMcpHideSnippet() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpHideSnippet() })
+}
+
+// SettingsMcpHideSnippet says "Hide Snippet"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpHideSnippet() string {
+	return Catalog.Format(msgs.locale, "settingsMcpHideSnippet", nil)
+}
+
+// SettingsMcpHttpUrl says "Endpoint URL"
+// in the language the app shows.
+func SettingsMcpHttpUrl() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpHttpUrl() })
+}
+
+// SettingsMcpHttpUrl says "Endpoint URL"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpHttpUrl() string {
+	return Catalog.Format(msgs.locale, "settingsMcpHttpUrl", nil)
+}
+
+// SettingsMcpInstall says "Install MCP"
+// in the language the app shows.
+func SettingsMcpInstall() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpInstall() })
+}
+
+// SettingsMcpInstall says "Install MCP"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpInstall() string {
+	return Catalog.Format(msgs.locale, "settingsMcpInstall", nil)
+}
+
+// SettingsMcpInstalledMsg says "Installed MCP for host "
+// in the language the app shows.
+func SettingsMcpInstalledMsg() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpInstalledMsg() })
+}
+
+// SettingsMcpInstalledMsg says "Installed MCP for host "
+// in the language of msgs.
+func (msgs Messages) SettingsMcpInstalledMsg() string {
+	return Catalog.Format(msgs.locale, "settingsMcpInstalledMsg", nil)
+}
+
+// SettingsMcpLegacyWarning says "Legacy global MCP entries detected: "
+// in the language the app shows.
+func SettingsMcpLegacyWarning() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpLegacyWarning() })
+}
+
+// SettingsMcpLegacyWarning says "Legacy global MCP entries detected: "
+// in the language of msgs.
+func (msgs Messages) SettingsMcpLegacyWarning() string {
+	return Catalog.Format(msgs.locale, "settingsMcpLegacyWarning", nil)
+}
+
+// SettingsMcpNoServers says "No MCP servers configured in this host yet."
+// in the language the app shows.
+func SettingsMcpNoServers() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpNoServers() })
+}
+
+// SettingsMcpNoServers says "No MCP servers configured in this host yet."
+// in the language of msgs.
+func (msgs Messages) SettingsMcpNoServers() string {
+	return Catalog.Format(msgs.locale, "settingsMcpNoServers", nil)
+}
+
+// SettingsMcpRefresh says "Refresh MCP"
+// in the language the app shows.
+func SettingsMcpRefresh() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpRefresh() })
+}
+
+// SettingsMcpRefresh says "Refresh MCP"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpRefresh() string {
+	return Catalog.Format(msgs.locale, "settingsMcpRefresh", nil)
+}
+
+// SettingsMcpRefreshedMsg says "Refreshed MCP status"
+// in the language the app shows.
+func SettingsMcpRefreshedMsg() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpRefreshedMsg() })
+}
+
+// SettingsMcpRefreshedMsg says "Refreshed MCP status"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpRefreshedMsg() string {
+	return Catalog.Format(msgs.locale, "settingsMcpRefreshedMsg", nil)
+}
+
+// SettingsMcpRemovedServerMsg says "Removed MCP server "
+// in the language the app shows.
+func SettingsMcpRemovedServerMsg() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpRemovedServerMsg() })
+}
+
+// SettingsMcpRemovedServerMsg says "Removed MCP server "
+// in the language of msgs.
+func (msgs Messages) SettingsMcpRemovedServerMsg() string {
+	return Catalog.Format(msgs.locale, "settingsMcpRemovedServerMsg", nil)
+}
+
+// SettingsMcpRepoScope says "Workspace Scope"
+// in the language the app shows.
+func SettingsMcpRepoScope() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpRepoScope() })
+}
+
+// SettingsMcpRepoScope says "Workspace Scope"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpRepoScope() string {
+	return Catalog.Format(msgs.locale, "settingsMcpRepoScope", nil)
+}
+
+// SettingsMcpSaveServer says "Save Server"
+// in the language the app shows.
+func SettingsMcpSaveServer() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpSaveServer() })
+}
+
+// SettingsMcpSaveServer says "Save Server"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpSaveServer() string {
+	return Catalog.Format(msgs.locale, "settingsMcpSaveServer", nil)
+}
+
+// SettingsMcpSavedServerMsg says "Saved MCP server "
+// in the language the app shows.
+func SettingsMcpSavedServerMsg() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpSavedServerMsg() })
+}
+
+// SettingsMcpSavedServerMsg says "Saved MCP server "
+// in the language of msgs.
+func (msgs Messages) SettingsMcpSavedServerMsg() string {
+	return Catalog.Format(msgs.locale, "settingsMcpSavedServerMsg", nil)
+}
+
+// SettingsMcpServerArgsPlaceholder says "Args (space-separated)"
+// in the language the app shows.
+func SettingsMcpServerArgsPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpServerArgsPlaceholder() })
+}
+
+// SettingsMcpServerArgsPlaceholder says "Args (space-separated)"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpServerArgsPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsMcpServerArgsPlaceholder", nil)
+}
+
+// SettingsMcpServerCmdPlaceholder says "Command (e.g. npx)"
+// in the language the app shows.
+func SettingsMcpServerCmdPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpServerCmdPlaceholder() })
+}
+
+// SettingsMcpServerCmdPlaceholder says "Command (e.g. npx)"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpServerCmdPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsMcpServerCmdPlaceholder", nil)
+}
+
+// SettingsMcpServerNamePlaceholder says "Server name (e.g. context7)"
+// in the language the app shows.
+func SettingsMcpServerNamePlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpServerNamePlaceholder() })
+}
+
+// SettingsMcpServerNamePlaceholder says "Server name (e.g. context7)"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpServerNamePlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsMcpServerNamePlaceholder", nil)
+}
+
+// SettingsMcpServerUrlPlaceholder says "http://127.0.0.1:8787/mcp"
+// in the language the app shows.
+func SettingsMcpServerUrlPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpServerUrlPlaceholder() })
+}
+
+// SettingsMcpServerUrlPlaceholder says "http://127.0.0.1:8787/mcp"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpServerUrlPlaceholder() string {
+	return Catalog.Format(msgs.locale, "settingsMcpServerUrlPlaceholder", nil)
+}
+
+// SettingsMcpServersDesc says "Inspect, toggle, add, or remove third-party MCP servers in the selected host config."
+// in the language the app shows.
+func SettingsMcpServersDesc() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpServersDesc() })
+}
+
+// SettingsMcpServersDesc says "Inspect, toggle, add, or remove third-party MCP servers in the selected host config."
+// in the language of msgs.
+func (msgs Messages) SettingsMcpServersDesc() string {
+	return Catalog.Format(msgs.locale, "settingsMcpServersDesc", nil)
+}
+
+// SettingsMcpServersTitle says "Host MCP Servers"
+// in the language the app shows.
+func SettingsMcpServersTitle() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpServersTitle() })
+}
+
+// SettingsMcpServersTitle says "Host MCP Servers"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpServersTitle() string {
+	return Catalog.Format(msgs.locale, "settingsMcpServersTitle", nil)
+}
+
+// SettingsMcpStatusInstalled says "Installed"
+// in the language the app shows.
+func SettingsMcpStatusInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpStatusInstalled() })
+}
+
+// SettingsMcpStatusInstalled says "Installed"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpStatusInstalled() string {
+	return Catalog.Format(msgs.locale, "settingsMcpStatusInstalled", nil)
+}
+
+// SettingsMcpStatusNotInstalled says "Not installed"
+// in the language the app shows.
+func SettingsMcpStatusNotInstalled() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpStatusNotInstalled() })
+}
+
+// SettingsMcpStatusNotInstalled says "Not installed"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpStatusNotInstalled() string {
+	return Catalog.Format(msgs.locale, "settingsMcpStatusNotInstalled", nil)
+}
+
+// SettingsMcpStatusOutdated says "Outdated"
+// in the language the app shows.
+func SettingsMcpStatusOutdated() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpStatusOutdated() })
+}
+
+// SettingsMcpStatusOutdated says "Outdated"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpStatusOutdated() string {
+	return Catalog.Format(msgs.locale, "settingsMcpStatusOutdated", nil)
+}
+
+// SettingsMcpStatusUnsupported says "Unsupported"
+// in the language the app shows.
+func SettingsMcpStatusUnsupported() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpStatusUnsupported() })
+}
+
+// SettingsMcpStatusUnsupported says "Unsupported"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpStatusUnsupported() string {
+	return Catalog.Format(msgs.locale, "settingsMcpStatusUnsupported", nil)
+}
+
+// SettingsMcpToggledServerMsg says "Updated MCP server state "
+// in the language the app shows.
+func SettingsMcpToggledServerMsg() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpToggledServerMsg() })
+}
+
+// SettingsMcpToggledServerMsg says "Updated MCP server state "
+// in the language of msgs.
+func (msgs Messages) SettingsMcpToggledServerMsg() string {
+	return Catalog.Format(msgs.locale, "settingsMcpToggledServerMsg", nil)
+}
+
+// SettingsMcpTransportHttp says "HTTP"
+// in the language the app shows.
+func SettingsMcpTransportHttp() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpTransportHttp() })
+}
+
+// SettingsMcpTransportHttp says "HTTP"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpTransportHttp() string {
+	return Catalog.Format(msgs.locale, "settingsMcpTransportHttp", nil)
+}
+
+// SettingsMcpTransportStdio says "Stdio"
+// in the language the app shows.
+func SettingsMcpTransportStdio() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpTransportStdio() })
+}
+
+// SettingsMcpTransportStdio says "Stdio"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpTransportStdio() string {
+	return Catalog.Format(msgs.locale, "settingsMcpTransportStdio", nil)
+}
+
+// SettingsMcpUpdateInstall says "Update Config"
+// in the language the app shows.
+func SettingsMcpUpdateInstall() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpUpdateInstall() })
+}
+
+// SettingsMcpUpdateInstall says "Update Config"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpUpdateInstall() string {
+	return Catalog.Format(msgs.locale, "settingsMcpUpdateInstall", nil)
+}
+
+// SettingsMcpViewSnippet says "Snippet"
+// in the language the app shows.
+func SettingsMcpViewSnippet() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsMcpViewSnippet() })
+}
+
+// SettingsMcpViewSnippet says "Snippet"
+// in the language of msgs.
+func (msgs Messages) SettingsMcpViewSnippet() string {
+	return Catalog.Format(msgs.locale, "settingsMcpViewSnippet", nil)
 }
 
 // SettingsMemory says "Memory"
@@ -15128,6 +16124,162 @@ func SettingsWechat() string {
 // in the language of msgs.
 func (msgs Messages) SettingsWechat() string {
 	return Catalog.Format(msgs.locale, "settingsWechat", nil)
+}
+
+// SettingsWeixinAccount says "Linked account"
+// in the language the app shows.
+func SettingsWeixinAccount() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinAccount() })
+}
+
+// SettingsWeixinAccount says "Linked account"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinAccount() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinAccount", nil)
+}
+
+// SettingsWeixinBoundChannel says "Bound channel"
+// in the language the app shows.
+func SettingsWeixinBoundChannel() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinBoundChannel() })
+}
+
+// SettingsWeixinBoundChannel says "Bound channel"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinBoundChannel() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinBoundChannel", nil)
+}
+
+// SettingsWeixinCancel says "Cancel"
+// in the language the app shows.
+func SettingsWeixinCancel() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinCancel() })
+}
+
+// SettingsWeixinCancel says "Cancel"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinCancel() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinCancel", nil)
+}
+
+// SettingsWeixinCopyLink says "Copy QR Link"
+// in the language the app shows.
+func SettingsWeixinCopyLink() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinCopyLink() })
+}
+
+// SettingsWeixinCopyLink says "Copy QR Link"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinCopyLink() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinCopyLink", nil)
+}
+
+// SettingsWeixinGettingQr says "Fetching QR code…"
+// in the language the app shows.
+func SettingsWeixinGettingQr() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinGettingQr() })
+}
+
+// SettingsWeixinGettingQr says "Fetching QR code…"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinGettingQr() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinGettingQr", nil)
+}
+
+// SettingsWeixinIntro says "Connect your personal WeChat via iLink QR scan to sync messages bidirectionally with a VibeValley channel."
+// in the language the app shows.
+func SettingsWeixinIntro() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinIntro() })
+}
+
+// SettingsWeixinIntro says "Connect your personal WeChat via iLink QR scan to sync messages bidirectionally with a VibeValley channel."
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinIntro() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinIntro", nil)
+}
+
+// SettingsWeixinPending says "Queued messages"
+// in the language the app shows.
+func SettingsWeixinPending() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinPending() })
+}
+
+// SettingsWeixinPending says "Queued messages"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinPending() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinPending", nil)
+}
+
+// SettingsWeixinReconnect says "Reconnect"
+// in the language the app shows.
+func SettingsWeixinReconnect() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinReconnect() })
+}
+
+// SettingsWeixinReconnect says "Reconnect"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinReconnect() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinReconnect", nil)
+}
+
+// SettingsWeixinRefreshQr says "Refresh QR"
+// in the language the app shows.
+func SettingsWeixinRefreshQr() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinRefreshQr() })
+}
+
+// SettingsWeixinRefreshQr says "Refresh QR"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinRefreshQr() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinRefreshQr", nil)
+}
+
+// SettingsWeixinScanLogin says "Scan QR to Connect WeChat"
+// in the language the app shows.
+func SettingsWeixinScanLogin() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinScanLogin() })
+}
+
+// SettingsWeixinScanLogin says "Scan QR to Connect WeChat"
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinScanLogin() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinScanLogin", nil)
+}
+
+// SettingsWeixinScanPrompt says "Open WeChat on your phone and scan this QR code to connect."
+// in the language the app shows.
+func SettingsWeixinScanPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinScanPrompt() })
+}
+
+// SettingsWeixinScanPrompt says "Open WeChat on your phone and scan this QR code to connect."
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinScanPrompt() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinScanPrompt", nil)
+}
+
+// SettingsWeixinScannedPrompt says "QR code scanned. Confirm login on your phone."
+// in the language the app shows.
+func SettingsWeixinScannedPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinScannedPrompt() })
+}
+
+// SettingsWeixinScannedPrompt says "QR code scanned. Confirm login on your phone."
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinScannedPrompt() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinScannedPrompt", nil)
+}
+
+// SettingsWeixinVerifyPrompt says "Enter the verification code shown on your phone."
+// in the language the app shows.
+func SettingsWeixinVerifyPrompt() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsWeixinVerifyPrompt() })
+}
+
+// SettingsWeixinVerifyPrompt says "Enter the verification code shown on your phone."
+// in the language of msgs.
+func (msgs Messages) SettingsWeixinVerifyPrompt() string {
+	return Catalog.Format(msgs.locale, "settingsWeixinVerifyPrompt", nil)
 }
 
 // SettingsWhereToLandWhen says "Where to land when opening the app"

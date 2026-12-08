@@ -2,6 +2,7 @@ package views
 
 import (
 	"bytes"
+	"encoding/json"
 	"image/png"
 	"os"
 	"path/filepath"
@@ -237,6 +238,31 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 
 func TestAgentsMediaDevToolsRPCWiring(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		switch op {
+		case protocol.EndpointSessionOpenWorkspace.Op():
+			raw, _ := json.Marshal(protocol.SessionWorkspace{
+				Id: "sess-worker-1",
+				Session: protocol.Session{
+					Id:         "sess-worker-1",
+					Controller: protocol.SessionControllerUser,
+					Policy:     protocol.ExecutionPolicySandboxDir(),
+					Phase:      protocol.NewPhaseResting(),
+				},
+				PermissionMode: protocol.SessionPermissionModeAsk,
+			})
+			return bridge.CallReply{Payload: raw}, nil
+		case protocol.EndpointSessionApprovalList.Op():
+			raw, _ := json.Marshal([]protocol.SessionApproval{{
+				Id:         "sess-worker-1",
+				TaskId:     "task-real-42",
+				ToolCallId: "call-real-99",
+				ToolName:   "shell.exec",
+			}})
+			return bridge.CallReply{Payload: raw}, nil
+		}
+		return bridge.CallReply{}, nil
+	}
 	tester := myui.NewTester(sh.View, 1440, 900)
 
 	// 1. Agents detail panel RPCs: runtime.refresh, session.openWorkspace, session.stop, session.approval.resolve, session.eval.create

@@ -155,6 +155,14 @@ func (c *ChannelService) findChannel(ctx context.Context, id string) (*storesql.
 	return nil, nil
 }
 
+// DefaultChannelID returns the canonical default channel id ("general" fallback).
+func (c *ChannelService) DefaultChannelID(ctx context.Context) string {
+	if id, err := c.store.SQL.Channel.DefaultID(ctx); err == nil && id != nil && *id != "" {
+		return *id
+	}
+	return "general"
+}
+
 // List returns all channels with the default channel first.
 func (c *ChannelService) List(ctx context.Context) []protocol.Channel {
 	rows, err := c.store.SQL.Channel.AllChannels(ctx)
@@ -271,6 +279,15 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
+	var sendKeyPtr *string
+	if req.SendKey != nil {
+		if sk := strings.TrimSpace(*req.SendKey); sk != "" {
+			sendKeyPtr = &sk
+			if existingMsg, err := c.store.SQL.Channel.MessageBySendKeyInTx(ctx, tx, sender, sk); err == nil && existingMsg != nil {
+				return msgRowToChatMessage(*existingMsg), nil
+			}
+		}
+	}
 	_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, storesql.ParticipantRow{
 		ID: sender, Kind: senderKind, Name: senderName, JoinedAt: now,
 	})
@@ -287,7 +304,7 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 		SenderAgent: req.Agent,
 		Kind:        protocol.MessageKindChat,
 		Body:        text,
-		SendKey:     req.SendKey,
+		SendKey:     sendKeyPtr,
 		At:          now,
 		Revision:    rev,
 		ReplyNumber: req.ReplyTo,

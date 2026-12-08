@@ -2,6 +2,9 @@ package domains
 
 import (
 	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -200,6 +203,91 @@ func TestIssueTimelineAndDiffQueries(t *testing.T) {
 	}
 	if _, err := env.issue.Timeline(env.ctx, "iss_missing"); err == nil {
 		t.Fatalf("Timeline for missing issue should fail")
+	}
+}
+
+func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
+	env := newTestEnv(t)
+
+	// Prepare real git repo with an initial commit, one modified tracked file, and one untracked file.
+	rep, apiErr := env.repo.Create(env.ctx, protocol.NewRepo{Name: "git-diff-demo"})
+	if apiErr != nil {
+		t.Fatalf("repo create: %v", apiErr)
+	}
+	runGit := func(args ...string) {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", rep.Path}, args...)...)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v failed: %v\n%s", args, err, string(out))
+		}
+	}
+	runGit("config", "user.name", "Tester")
+	runGit("config", "user.email", "tester@example.com")
+	trackedPath := filepath.Join(rep.Path, "main.go")
+	if err := os.WriteFile(trackedPath, []byte("package main\n\nfunc main() {}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runGit("add", "main.go")
+	runGit("commit", "-m", "initial commit")
+	if err := os.WriteFile(trackedPath, []byte("package main\n\nfunc main() { println(1) }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rep.Path, "notes.txt"), []byte("untracked\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repoName := rep.Name
+	created, err := env.issue.Create(env.ctx, protocol.IssueRequest{
+		Title: "Review and diff check",
+		Repo:  &repoName,
+	})
+	if err != nil {
+		t.Fatalf("issue create: %v", err)
+	}
+
+	// BodyNote creation automatically links Issue.BodyNoteId
+	docNote, nErr := env.note.Create(env.ctx, protocol.NoteRequest{
+		Title:    "Spec Doc",
+		NoteType: protocol.NoteTypeDoc,
+		Issue:    &created.Issue.Id,
+	})
+	if nErr != nil {
+		t.Fatalf("note create: %v", nErr)
+	}
+	reloaded, err := env.issue.Get(env.ctx, created.Issue.Id)
+	if err != nil || reloaded.BodyNoteId != docNote.ID {
+		t.Fatalf("expected BodyNoteId=%q linked on issue, got %q err=%v", docNote.ID, reloaded.BodyNoteId, err)
+	}
+
+	// Diff returns real branch, commit, changed file, and uncommitted entries.
+	ch, err := env.issue.Diff(env.ctx, created.Issue.Id)
+	if err != nil {
+		t.Fatalf("Diff failed: %v", err)
+	}
+	if len(ch.Commits) == 0 || len(ch.Files) == 0 || len(ch.Uncommitted) == 0 {
+		t.Fatalf("expected populated commits/files/uncommitted in git Diff, got %+v", ch)
+	}
+
+	// Review pass=true transitions to Done, sets ClosedAt, invokes onDone, and records Timeline activity.
+	doneNotified := false
+	env.issue.SetOnDone(func(_ context.Context, iss protocol.Issue) {
+		if iss.Id == created.Issue.Id {
+			doneNotified = true
+		}
+	})
+	reviewed, err := env.issue.Review(env.ctx, protocol.IssueReviewInput{
+		Id:   created.Issue.Id,
+		Pass: true,
+	})
+	if err != nil {
+		t.Fatalf("Review(pass=true) failed: %v", err)
+	}
+	if reviewed.Status != protocol.IssueStatusDone || reviewed.ClosedAt == nil || !doneNotified {
+		t.Fatalf("expected Status=done, ClosedAt!=nil, and onDone invoked; got %+v notified=%v", reviewed, doneNotified)
+	}
+	tl, err := env.issue.Timeline(env.ctx, created.Issue.Id)
+	if err != nil || len(tl.Milestones) < 2 {
+		t.Fatalf("expected >= 2 milestones after Review transition, got %+v err=%v", tl, err)
 	}
 }
 

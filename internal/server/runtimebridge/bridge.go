@@ -491,7 +491,7 @@ func extractBearerToken(r *http.Request) string {
 	if len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
 		return strings.TrimSpace(auth[7:])
 	}
-	return strings.TrimSpace(r.URL.Query().Get("token"))
+	return ""
 }
 
 // MachineWSHandler returns an http.Handler for `/api/v1/machine/ws` that
@@ -502,6 +502,10 @@ func (b *Bridge) MachineWSHandler(auth gateway.RemoteAuth) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if auth == nil {
 			http.Error(w, "remote machine authentication unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		if strings.TrimSpace(r.URL.Query().Get("token")) != "" {
+			http.Error(w, "query string tokens are not permitted; use Authorization: Bearer", http.StatusUnauthorized)
 			return
 		}
 		token := extractBearerToken(r)
@@ -521,8 +525,7 @@ func (b *Bridge) MachineWSHandler(auth gateway.RemoteAuth) http.Handler {
 		}
 
 		ws, err := kitnet.AcceptWS(w, r, &kitnet.WSAcceptOptions{
-			InsecureSkipVerify: true,
-			ReadLimit:          wsMaxFrameBytes,
+			ReadLimit: wsMaxFrameBytes,
 		})
 		if err != nil {
 			return

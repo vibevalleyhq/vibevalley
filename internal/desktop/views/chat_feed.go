@@ -587,7 +587,7 @@ func renderChatFeedStep(
 		renderMemoryRecalledRow(p, s, ev.Text)
 
 	case protocol.SessionEventTypeRunError:
-		renderChatErrorBanner(p, s, st, opts.Repo, ev, lastUserEv)
+		renderChatErrorBanner(p, s, st, opts.Repo, opts.SessionID, ev, lastUserEv)
 
 	case protocol.SessionEventTypeHookNotice:
 		renderMemoryRecalledRow(p, s, firstNonEmpty(ev.Text, locales.ChatHookNotice()))
@@ -603,7 +603,7 @@ func renderChatFeedStep(
 
 	case protocol.SessionEventTypeRunEnd:
 		if ev.IsFailure() {
-			renderChatErrorBanner(p, s, st, opts.Repo, ev, lastUserEv)
+			renderChatErrorBanner(p, s, st, opts.Repo, opts.SessionID, ev, lastUserEv)
 		}
 	}
 }
@@ -782,7 +782,7 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 							if ev.Attachments != nil {
 								atts = append(atts, (*ev.Attachments)...)
 							}
-							st.sendSessionPromptWithAttachmentsRPC(s, repo, ev.Text, atts, false)
+							st.sendSessionPromptToSessionRPC(s, repo, opts.SessionID, ev.Text, atts, false)
 						})
 					components.CompactIconButton("edit", locales.CommonEdit(), components.CompactToneDefault, p).
 						Label(fmt.Sprintf("chat-edit-%d", ev.Seq)).
@@ -898,7 +898,7 @@ func renderChatAssistantMessage(
 									if retryEv.Attachments != nil {
 										atts = append(atts, (*retryEv.Attachments)...)
 									}
-									st.sendSessionPromptWithAttachmentsRPC(s, repo, retryEv.Text, atts, false)
+									st.sendSessionPromptToSessionRPC(s, repo, opts.SessionID, retryEv.Text, atts, false)
 								})
 						}
 						if dur := FormatChatDurationLocale(turnDurationMs, zh); dur != "" {
@@ -2853,6 +2853,11 @@ func renderSubagentTranscriptCard(
 					OnClick(func() {
 						st.mu.Lock()
 						st.ActiveChildConvID = ""
+						if activeKey := st.ActiveSessionUIKey; activeKey != "" {
+							if ui := st.SessionUI[activeKey]; ui != nil {
+								ui.ActiveChildConvID = ""
+							}
+						}
 						st.mu.Unlock()
 						st.bump(s)
 					})
@@ -2864,7 +2869,7 @@ func renderSubagentTranscriptCard(
 		})
 }
 
-func renderChatErrorBanner(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
+func renderChatErrorBanner(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	kind := ClassifyChatError(ev.Text)
 	badge := string(kind)
@@ -2914,7 +2919,7 @@ func renderChatErrorBanner(p components.Palette, s *shell.Shell, st *projectsVie
 							if retryEv.Attachments != nil {
 								atts = append(atts, (*retryEv.Attachments)...)
 							}
-							st.sendSessionPromptWithAttachmentsRPC(s, repo, retryEv.Text, atts, false)
+							st.sendSessionPromptToSessionRPC(s, repo, sessionID, retryEv.Text, atts, false)
 						})
 				}
 			})

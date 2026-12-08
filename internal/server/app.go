@@ -20,11 +20,12 @@ import (
 // TestOverrides allows tests and CLI flag overrides to inject storage, clock,
 // offline voice port, or scripted runtime without mutating process globals.
 type TestOverrides struct {
-	Storage      *storage.Config
-	Clock        core.Clock
-	VoicePort    domains.LiveVoicePort
-	FakeRuntime  *domains.FakeRuntime
-	SkipHomeLock bool
+	Storage          *storage.Config
+	Clock            core.Clock
+	VoicePort        domains.LiveVoicePort
+	FakeRuntime      *domains.FakeRuntime
+	ConnectorOptions *domains.ConnectorOptions
+	SkipHomeLock     bool
 }
 
 // App is the immutable composition root returned by CreateApp / CreateAppWithOverrides.
@@ -64,7 +65,14 @@ func (a *App) RuntimeBridge() *runtimebridge.Bridge { return a.runtimeBridge }
 
 // ServeLoopback starts the authenticated 127.0.0.1 HTTP/SSE/MCP listener.
 func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
-	return gateway.Serve(a.router, a.ports, addr)
+	ln, err := gateway.Serve(a.router, a.ports, addr)
+	if err != nil {
+		return nil, err
+	}
+	if a.router != nil && a.router.d.agent != nil {
+		a.router.d.agent.SetMCPHTTPURL(ln.URL() + "/mcp")
+	}
+	return ln, nil
 }
 
 // Handler builds an http.Handler for in-memory / httptest integration tests.
@@ -83,6 +91,9 @@ func (a *App) Close(ctx context.Context) error {
 		}
 		if a.router != nil && a.router.d.note != nil {
 			a.router.d.note.FlushCollab(ctx)
+		}
+		if a.router != nil && a.router.d.connector != nil {
+			a.router.d.connector.Close()
 		}
 		if a.runtimeBridge != nil {
 			_ = a.runtimeBridge.Close(ctx)
@@ -169,7 +180,19 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	repoSvc := domains.OpenRepo(store, settingSvc)
 	issueSvc := domains.OpenIssue(ctx, store)
 	channelSvc := domains.OpenChannel(ctx, store)
-	connectorSvc := domains.OpenConnector(ctx, store)
+	issueSvc.SetRepoService(repoSvc)
+	issueSvc.SetChannelService(channelSvc)
+	connOpts := domains.DefaultConnectorOptions()
+	if cfg.WeixinBaseURL != "" {
+		connOpts.WeixinBaseURL = cfg.WeixinBaseURL
+	}
+	if overrides.ConnectorOptions != nil {
+		connOpts = *overrides.ConnectorOptions
+		if connOpts.WeixinBaseURL == "" && cfg.WeixinBaseURL != "" {
+			connOpts.WeixinBaseURL = cfg.WeixinBaseURL
+		}
+	}
+	connectorSvc := domains.OpenConnectorWithOptions(ctx, store, connOpts)
 	cronSvc := domains.OpenCron(ctx, store)
 	gameSvc := domains.OpenGame(ctx, store)
 
@@ -186,6 +209,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	agentSvc := domains.OpenAgent(ctx, store, settingSvc, fakeRT)
 	noteSvc := domains.OpenNote(ctx, store)
 	noteSvc.SetIssueService(issueSvc)
+	issueSvc.SetNoteService(noteSvc)
 	mediaSvc := domains.OpenMedia(ctx, store, cronSvc)
 	mediaSvc.SetNoteService(noteSvc)
 	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
@@ -205,6 +229,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 	agentSvc.SetLiveRuntime(rtBridge)
 	mcpSvc := domains.NewMcpService(issueSvc, channelSvc, noteSvc, agentSvc)
+	mcpSvc.SetSettingService(settingSvc)
 
 	orch := StartOrchestration(
 		store,

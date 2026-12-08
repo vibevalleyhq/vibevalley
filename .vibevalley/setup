@@ -1,6 +1,5 @@
 #!/bin/sh
-# A new worktree has no node_modules or package declarations: install both, so the helper's first check runs.
+# Prepare a fresh worktree by prefetching Go module dependencies so checks can run immediately.
 set -eu
 cd "$(git rev-parse --show-toplevel)"
-vp install --frozen-lockfile
-vp run packages:build
+go mod download

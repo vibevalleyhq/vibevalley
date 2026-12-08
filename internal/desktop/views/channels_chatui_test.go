@@ -1,6 +1,7 @@
 package views
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -410,9 +411,16 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 	tester.Frame()
 
-	// 6. Delete -> dispatches channel.message.delete.
+	// 6. Delete -> first click arms confirmation without deleting; second click dispatches channel.message.delete.
 	if err := tester.Click("msg-delete-" + string(msgID)); err != nil {
 		t.Fatalf("click msg-delete: %v", err)
+	}
+	tester.Frame()
+	if slices.Contains(stub.CallOps(), protocol.EndpointChannelMessageDelete.Op()) {
+		t.Fatalf("expected first msg-delete click to only show confirmation, got ops %v", stub.CallOps())
+	}
+	if err := tester.Click("msg-delete-confirm-" + string(msgID)); err != nil {
+		t.Fatalf("click msg-delete-confirm: %v", err)
 	}
 	tester.Frame()
 

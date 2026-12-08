@@ -1,459 +1,773 @@
 package domains
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
 
-const mcpProtocolVersion = "2025-03-26"
+var (
+	_ gateway.McpDoor   = (*McpService)(nil)
+	_ oarmcp.McpHandler = (*McpService)(nil)
+)
 
-var _ gateway.McpDoor = (*McpService)(nil)
-
-// McpService implements the stateless Streamable HTTP JSON-RPC 2.0 MCP server (POST /mcp).
+// McpService implements the stateless Streamable HTTP JSON-RPC 2.0 MCP server (POST /mcp)
+// on top of kit/oar/mcp (SEP-2575, SEP-2640 skills, SEP-2243 protocol header validation,
+// typed tools, live vv:// + vibevalley:// resources, and secret scrubbing).
 type McpService struct {
+	oarmcp.BaseMcpHandler
+	mu       sync.RWMutex
 	issues   *IssueService
 	channels *ChannelService
 	notes    *NoteService
 	agents   *AgentService
+	setting  *SettingService
 }
 
-// NewMcpService creates an McpService wired to the live domain services.
+// NewMcpService creates an McpService wired to the live domain services and embedded skill catalog.
 func NewMcpService(issues *IssueService, channels *ChannelService, notes *NoteService, agents *AgentService) *McpService {
-	return &McpService{
+	ver := "1.0.0"
+	if issues != nil && issues.store != nil && strings.TrimSpace(issues.store.Version) != "" {
+		ver = issues.store.Version
+	}
+	svc := &McpService{
 		issues:   issues,
 		channels: channels,
 		notes:    notes,
 		agents:   agents,
 	}
+	svc.Info = oarmcp.NewServerInfo("vibevalley", ver)
+	svc.SkillCatalog = buildEmbeddedMcpSkillCatalog()
+	return svc
 }
 
-type jsonRPCRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
+// SetSettingService attaches SettingService so tool and resource responses scrub configured secrets.
+func (m *McpService) SetSettingService(setting *SettingService) {
+	m.mu.Lock()
+	m.setting = setting
+	m.mu.Unlock()
 }
 
-type jsonRPCError struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
-}
-
-type jsonRPCResponse struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      json.RawMessage `json:"id"`
-	Result  json.RawMessage `json:"result,omitempty"`
-	Error   *jsonRPCError   `json:"error,omitempty"`
-}
-
-type mcpCapabilities struct {
-	Tools     struct{} `json:"tools"`
-	Resources struct{} `json:"resources"`
-	Prompts   struct{} `json:"prompts"`
-}
-
-type mcpServerInfo struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
-}
-
-type mcpInitializeResult struct {
-	ProtocolVersion string          `json:"protocolVersion"`
-	Capabilities    mcpCapabilities `json:"capabilities"`
-	ServerInfo      mcpServerInfo   `json:"serverInfo"`
-}
-
-type mcpToolDef struct {
-	Name        string          `json:"name"`
-	Description string          `json:"description"`
-	InputSchema json.RawMessage `json:"inputSchema"`
-}
-
-type mcpToolsListResult struct {
-	Tools []mcpToolDef `json:"tools"`
-}
-
-type mcpToolCallParams struct {
-	Name      string          `json:"name"`
-	Arguments json.RawMessage `json:"arguments,omitempty"`
-}
-
-type mcpContentBlock struct {
-	Type string `json:"type"`
-	Text string `json:"text"`
-}
-
-type mcpToolCallResult struct {
-	Content []mcpContentBlock `json:"content"`
-	IsError bool              `json:"isError,omitempty"`
-}
-
-type mcpResourceEntry struct {
-	URI      string `json:"uri"`
-	Name     string `json:"name"`
-	MimeType string `json:"mimeType,omitempty"`
-}
-
-type mcpResourcesListResult struct {
-	Resources []mcpResourceEntry `json:"resources"`
-}
-
-type mcpPromptEntry struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-}
-
-type mcpPromptsListResult struct {
-	Prompts []mcpPromptEntry `json:"prompts"`
-}
-
-func (m *McpService) serverVersion() string {
-	if m.agents != nil && m.agents.store != nil && m.agents.store.Version != "" {
-		return m.agents.store.Version
+func buildEmbeddedMcpSkillCatalog() *oarmcp.SkillCatalog {
+	catalog := oarmcp.NewSkillCatalog()
+	type catalogSource struct {
+		prefix    string
+		namespace string
 	}
-	if m.issues != nil && m.issues.store != nil && m.issues.store.Version != "" {
-		return m.issues.store.Version
+	for _, src := range []catalogSource{
+		{prefix: "note/types", namespace: "note"},
+		{prefix: "agent/skills", namespace: "agent"},
+		{prefix: "orchestrator/skills", namespace: "orchestrator"},
+	} {
+		raw, err := assets.ListSkills(src.prefix)
+		if err != nil || len(raw) == 0 {
+			continue
+		}
+		entries := make([]oarmcp.EmbeddedSkillEntry, 0, len(raw))
+		trimHead := src.prefix + "/"
+		for _, item := range raw {
+			rel := strings.TrimPrefix(item.Path, trimHead)
+			if rel == "" || rel == item.Path {
+				continue
+			}
+			entries = append(entries, oarmcp.EmbeddedSkillEntry{
+				Path:    rel,
+				Content: item.Content,
+			})
+		}
+		if len(entries) > 0 {
+			catalog.Merge(oarmcp.FromEmbeddedEntries(src.namespace, entries))
+		}
 	}
-	return "0.1.0"
+	return catalog
 }
 
-// HandleHTTP implements gateway.McpDoor for stateless JSON-RPC 2.0 Streamable HTTP requests and batches.
+// Capabilities declares tools, resources, and SEP-2640 skills support.
+func (m *McpService) Capabilities() oarmcp.ServerCapabilities {
+	caps := oarmcp.ServerCapabilities{}.WithTools().WithResources()
+	if m.SkillCatalog != nil && !m.SkillCatalog.IsEmpty() {
+		caps = caps.WithSkillsExtension(true)
+	}
+	return caps
+}
+
+const maxMCPBatchSize = 32
+
+// HandleHTTP implements gateway.McpDoor via oarmcp.DispatchHTTP.
 func (m *McpService) HandleHTTP(ctx context.Context, headers map[string]string, bearerToken string, body string) gateway.McpReply {
-	_ = headers
-	_ = bearerToken
-	trimmed := bytes.TrimSpace([]byte(body))
-	if len(trimmed) == 0 {
-		return m.replyJSON(http.StatusOK, makeRPCError(json.RawMessage("null"), -32700, "parse error: empty body"))
-	}
-
-	// JSON-RPC 2.0 batch array
-	if trimmed[0] == '[' {
-		var rawItems []json.RawMessage
-		if err := json.Unmarshal(trimmed, &rawItems); err != nil {
-			return m.replyJSON(http.StatusOK, makeRPCError(json.RawMessage("null"), -32700, "parse error: "+err.Error()))
-		}
-		if len(rawItems) == 0 {
-			return m.replyJSON(http.StatusOK, makeRPCError(json.RawMessage("null"), -32600, "invalid request: empty batch"))
-		}
-		responses := make([]jsonRPCResponse, 0, len(rawItems))
-		for _, item := range rawItems {
-			resp, hasResp := m.handleOne(ctx, item)
-			if hasResp {
-				responses = append(responses, resp)
-			}
-		}
-		if len(responses) == 0 {
+	if trimmed := strings.TrimSpace(body); strings.HasPrefix(trimmed, "[") {
+		var batch []json.RawMessage
+		if err := json.Unmarshal([]byte(trimmed), &batch); err == nil && len(batch) > maxMCPBatchSize {
+			resp := oarmcp.ErrResponse(oarmcp.RpcId{}, oarmcp.InvalidRequest(
+				fmt.Sprintf("JSON-RPC batch size %d exceeds maximum of %d", len(batch), maxMCPBatchSize),
+			))
+			raw, _ := json.Marshal(resp)
 			return gateway.McpReply{
-				Status:          http.StatusAccepted,
-				ProtocolVersion: mcpProtocolVersion,
-				CacheControl:    "no-store",
-				Body:            "",
+				Status:       http.StatusBadRequest,
+				CacheControl: "no-store",
+				Body:         string(raw),
 			}
 		}
-		encoded, _ := json.Marshal(responses)
-		return gateway.McpReply{
-			Status:          http.StatusOK,
-			ProtocolVersion: mcpProtocolVersion,
-			CacheControl:    "no-store",
-			Body:            string(encoded),
-		}
 	}
-
-	resp, hasResp := m.handleOne(ctx, trimmed)
-	if !hasResp {
-		return gateway.McpReply{
-			Status:          http.StatusAccepted,
-			ProtocolVersion: mcpProtocolVersion,
-			CacheControl:    "no-store",
-			Body:            "",
-		}
+	pairs := make([][2]string, 0, len(headers))
+	for k, v := range headers {
+		pairs = append(pairs, [2]string{k, v})
 	}
-	return m.replyJSON(http.StatusOK, resp)
-}
-
-func (m *McpService) replyJSON(status int, resp jsonRPCResponse) gateway.McpReply {
-	encoded, _ := json.Marshal(resp)
+	reply := oarmcp.DispatchHTTP(ctx, m, oarmcp.ParseHttpHeaderPairs(pairs), bearerToken, body)
 	return gateway.McpReply{
-		Status:          status,
-		ProtocolVersion: mcpProtocolVersion,
-		CacheControl:    "no-store",
-		Body:            string(encoded),
+		Status:          reply.Status,
+		ProtocolVersion: reply.Headers.ProtocolVersion,
+		CacheControl:    reply.Headers.CacheControl,
+		Body:            reply.Body,
 	}
 }
 
-func makeRPCError(id json.RawMessage, code int, msg string) jsonRPCResponse {
-	if len(id) == 0 {
-		id = json.RawMessage("null")
+func (m *McpService) secretValues(reqCtx *oarmcp.RequestContext) []string {
+	var out []string
+	if reqCtx != nil && strings.TrimSpace(reqCtx.BearerToken) != "" {
+		out = append(out, strings.TrimSpace(reqCtx.BearerToken))
 	}
-	return jsonRPCResponse{
-		JSONRPC: "2.0",
-		ID:      id,
-		Error:   &jsonRPCError{Code: code, Message: msg},
+	m.mu.RLock()
+	st := m.setting
+	m.mu.RUnlock()
+	if st != nil {
+		if k := strings.TrimSpace(st.EffectiveDeepSeekKey()); k != "" {
+			out = append(out, k)
+		}
+		if gh := strings.TrimSpace(st.EffectiveGitHubToken()); gh != "" {
+			out = append(out, gh)
+		}
+	}
+	return out
+}
+
+// ListTools returns the typed VibeValley MCP tool catalog.
+func (m *McpService) ListTools(_ context.Context, _ *oarmcp.RequestContext) ([]oarmcp.ToolDef, *oarmcp.RpcError) {
+	return mcpToolDefs, nil
+}
+
+// CallTool executes one VibeValley MCP tool and scrubs secrets from its output.
+func (m *McpService) CallTool(ctx context.Context, reqCtx *oarmcp.RequestContext, name string, arguments json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+	if len(arguments) == 0 {
+		arguments = json.RawMessage(`{}`)
+	}
+	res, rpcErr := m.dispatchTool(ctx, reqCtx, name, arguments)
+	if rpcErr != nil {
+		return oarmcp.ToolCallResult{}, rpcErr
+	}
+	oarmcp.ScrubToolResult(&res, m.secretValues(reqCtx))
+	return res, nil
+}
+
+func (m *McpService) dispatchTool(ctx context.Context, reqCtx *oarmcp.RequestContext, name string, arguments json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+	switch name {
+	case "issue_list":
+		return callTypedTool[protocol.IssueFilter](arguments, func(in protocol.IssueFilter) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			if m.issues == nil {
+				return oarmcp.ErrorToolResult("issue service unavailable"), nil
+			}
+			return oarmcp.JSONToolResult(m.issues.List(ctx, in)), nil
+		})
+	case "issue_get":
+		return callTypedTool[protocol.IssueGetInput](arguments, func(in protocol.IssueGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.Get(ctx, in.Id))
+		})
+	case "issue_create":
+		return callTypedTool[protocol.IssueRequest](arguments, func(in protocol.IssueRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.Create(ctx, in))
+		})
+	case "issue_update":
+		return callTypedTool[protocol.IssueUpdateInput](arguments, func(in protocol.IssueUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.Update(ctx, in))
+		})
+	case "issue_status":
+		return callTypedTool[protocol.IssueStatusUpdateInput](arguments, func(in protocol.IssueStatusUpdateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.UpdateStatus(ctx, in))
+		})
+	case "issue_delete":
+		return callTypedTool[protocol.IssueDeleteInput](arguments, func(in protocol.IssueDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			if apiErr := m.issues.Delete(ctx, in.Id); apiErr != nil {
+				return oarmcp.ErrorToolResult(apiErr.Message), nil
+			}
+			return oarmcp.TextToolResult("deleted " + in.Id), nil
+		})
+	case "issue_comment":
+		return callTypedTool[protocol.IssueCommentCreateInput](arguments, func(in protocol.IssueCommentCreateInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.CommentCreate(ctx, in))
+		})
+	case "issue_comments_list":
+		return callTypedTool[protocol.IssueCommentListInput](arguments, func(in protocol.IssueCommentListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.CommentList(ctx, in.Id))
+		})
+	case "issue_review":
+		return callTypedTool[protocol.IssueReviewInput](arguments, func(in protocol.IssueReviewInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.Review(ctx, in))
+		})
+	case "issue_split":
+		return callTypedTool[protocol.IssueSplitInput](arguments, func(in protocol.IssueSplitInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.Split(ctx, in))
+		})
+	case "issue_timeline":
+		return callTypedTool[protocol.IssueTimelineGetInput](arguments, func(in protocol.IssueTimelineGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.Timeline(ctx, in.Id))
+		})
+	case "issue_diff":
+		return callTypedTool[protocol.IssueDiffGetInput](arguments, func(in protocol.IssueDiffGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.Diff(ctx, in.Id))
+		})
+	case "issue_digest":
+		return oarmcp.JSONToolResult(m.issues.Digest(ctx)), nil
+	case "issue_triage_list":
+		return oarmcp.JSONToolResult(m.issues.TriageList(ctx)), nil
+	case "issue_triage_suggest":
+		return callTypedTool[protocol.BacklogTriageSuggestInput](arguments, func(in protocol.BacklogTriageSuggestInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.TriageSuggest(ctx, in))
+		})
+	case "issue_triage_confirm":
+		return callTypedTool[protocol.BacklogTriageConfirmInput](arguments, func(in protocol.BacklogTriageConfirmInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.issues.TriageConfirm(ctx, in.Id))
+		})
+	case "issue_triage_dismiss":
+		return callTypedTool[protocol.BacklogTriageDismissInput](arguments, func(in protocol.BacklogTriageDismissInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			if apiErr := m.issues.TriageDismiss(ctx, in.Id); apiErr != nil {
+				return oarmcp.ErrorToolResult(apiErr.Message), nil
+			}
+			return oarmcp.TextToolResult("dismissed " + in.Id), nil
+		})
+	case "note_list":
+		return callTypedTool[protocol.NoteListRequest](arguments, func(in protocol.NoteListRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.notes.List(ctx, in))
+		})
+	case "note_get":
+		return callTypedTool[protocol.NoteGetInput](arguments, func(in protocol.NoteGetInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.notes.Get(ctx, in.ID))
+		})
+	case "note_create":
+		return callTypedTool[protocol.NoteRequest](arguments, func(in protocol.NoteRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			if in.NoteType == "" {
+				in.NoteType = protocol.NoteTypeDoc
+			}
+			return issueResult(m.notes.Create(ctx, in))
+		})
+	case "note_update":
+		return callTypedTool[protocol.NoteUpdateRequest](arguments, func(in protocol.NoteUpdateRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.notes.Update(ctx, in))
+		})
+	case "note_delete":
+		return callTypedTool[protocol.NoteDeleteInput](arguments, func(in protocol.NoteDeleteInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			if apiErr := m.notes.Delete(ctx, in.ID); apiErr != nil {
+				return oarmcp.ErrorToolResult(apiErr.Message), nil
+			}
+			return oarmcp.TextToolResult("deleted " + string(in.ID)), nil
+		})
+	case "note_read":
+		return callTypedTool[protocol.NoteReadRequest](arguments, func(in protocol.NoteReadRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.notes.ContentGet(ctx, in))
+		})
+	case "note_doc_view":
+		return callTypedTool[protocol.NoteDocViewRequest](arguments, func(in protocol.NoteDocViewRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.notes.DocView(ctx, in))
+		})
+	case "note_doc_append_block":
+		return callTypedTool[mcpNoteAppendBlockArgs](arguments, func(in mcpNoteAppendBlockArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			blk, err := buildMcpDocBlock(in)
+			if err != nil {
+				return oarmcp.ErrorToolResult(err.Error()), nil
+			}
+			return issueResult(m.notes.DocAppendBlock(ctx, protocol.NoteDocAppendBlockRequest{
+				ID:           in.ID,
+				Block:        blk,
+				AfterBlockId: in.AfterBlockId,
+			}))
+		})
+	case "note_file_list":
+		return callTypedTool[protocol.NoteFileListRequest](arguments, func(in protocol.NoteFileListRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.notes.FileList(ctx, in))
+		})
+	case "note_file_read":
+		return callTypedTool[protocol.NoteFileGetRequest](arguments, func(in protocol.NoteFileGetRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.notes.FileGet(ctx, in))
+		})
+	case "note_file_write":
+		return callTypedTool[mcpNoteFileWriteArgs](arguments, func(in mcpNoteFileWriteArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			if strings.TrimSpace(string(in.ID)) == "" || strings.TrimSpace(in.Path) == "" {
+				return oarmcp.ErrorToolResult("id and path are required"), nil
+			}
+			return issueResult(m.notes.FileWrite(ctx, protocol.NoteFileWriteRequest{
+				ID: in.ID,
+				Files: []protocol.NoteFileWriteItem{{
+					Path:    in.Path,
+					Content: in.Content,
+				}},
+			}))
+		})
+	case "channel_list":
+		return oarmcp.JSONToolResult(m.channels.List(ctx)), nil
+	case "channel_messages":
+		return callTypedTool[protocol.ChannelMessageListInput](arguments, func(in protocol.ChannelMessageListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.channels.MessageList(ctx, in))
+		})
+	case "channel_send":
+		return callTypedTool[protocol.SayRequest](arguments, func(in protocol.SayRequest) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return issueResult(m.channels.Send(ctx, in))
+		})
+	case "agent_list":
+		return oarmcp.JSONToolResult(m.agents.List(ctx)), nil
+	case "session_list":
+		return callTypedTool[protocol.SessionListInput](arguments, func(in protocol.SessionListInput) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			return oarmcp.JSONToolResult(m.agents.SessionList(ctx, in)), nil
+		})
+	case "resource_read":
+		return callTypedTool[mcpResourceReadArgs](arguments, func(in mcpResourceReadArgs) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+			uri := strings.TrimSpace(in.URI)
+			if uri == "" {
+				return oarmcp.ToolCallResult{}, oarmcp.InvalidParams("uri is required")
+			}
+			content, rpcErr := m.ReadResource(ctx, reqCtx, uri)
+			if rpcErr != nil {
+				return oarmcp.ToolCallResult{}, rpcErr
+			}
+			return oarmcp.JSONToolResult(content), nil
+		})
+	default:
+		return oarmcp.ToolCallResult{}, oarmcp.MethodNotFound("unknown tool: " + name)
 	}
 }
 
-func makeRPCResult(id json.RawMessage, v any) jsonRPCResponse {
-	raw, err := json.Marshal(v)
-	if err != nil {
-		return makeRPCError(id, -32603, err.Error())
-	}
-	return jsonRPCResponse{
-		JSONRPC: "2.0",
-		ID:      id,
-		Result:  raw,
-	}
+type mcpNoteAppendBlockArgs struct {
+	ID           protocol.NoteId `json:"id"`
+	Kind         string          `json:"kind"`
+	Text         string          `json:"text"`
+	Level        uint8           `json:"level,omitempty"`
+	Checked      bool            `json:"checked,omitempty"`
+	Language     string          `json:"language,omitempty"`
+	AfterBlockId *string         `json:"afterBlockId,omitempty"`
 }
 
-func (m *McpService) handleOne(ctx context.Context, raw []byte) (jsonRPCResponse, bool) {
-	var req jsonRPCRequest
-	if err := json.Unmarshal(raw, &req); err != nil {
-		return makeRPCError(json.RawMessage("null"), -32700, "parse error: "+err.Error()), true
+type mcpNoteFileWriteArgs struct {
+	ID      protocol.NoteId `json:"id"`
+	Path    string          `json:"path"`
+	Content string          `json:"content"`
+}
+
+type mcpResourceReadArgs struct {
+	URI string `json:"uri"`
+}
+
+func buildMcpDocBlock(in mcpNoteAppendBlockArgs) (protocol.DocBlock, error) {
+	if strings.TrimSpace(string(in.ID)) == "" {
+		return protocol.DocBlock{}, fmt.Errorf("note id is required")
 	}
-	isNotification := len(bytes.TrimSpace(req.ID)) == 0
-	if req.JSONRPC != "2.0" || strings.TrimSpace(req.Method) == "" {
-		if isNotification {
-			return jsonRPCResponse{}, false
+	blk := protocol.DocBlock{ID: NewID("blk")}
+	switch strings.TrimSpace(in.Kind) {
+	case "", "prose", "paragraph":
+		blk.Kind = protocol.BlockKind{
+			Type:  protocol.BlockKindTypeProse,
+			Prose: &protocol.BlockText{Text: in.Text},
 		}
-		return makeRPCError(req.ID, -32600, "invalid request"), true
+	case "heading":
+		lvl := in.Level
+		if lvl == 0 {
+			lvl = 2
+		}
+		blk.Kind = protocol.BlockKind{
+			Type:    protocol.BlockKindTypeHeading,
+			Heading: &protocol.BlockHeading{Level: lvl, Text: in.Text},
+		}
+	case "bulleted":
+		blk.Kind = protocol.BlockKind{
+			Type:     protocol.BlockKindTypeBulleted,
+			Bulleted: &protocol.BlockText{Text: in.Text},
+		}
+	case "numbered":
+		blk.Kind = protocol.BlockKind{
+			Type:     protocol.BlockKindTypeNumbered,
+			Numbered: &protocol.BlockText{Text: in.Text},
+		}
+	case "todo":
+		blk.Kind = protocol.BlockKind{
+			Type: protocol.BlockKindTypeTodo,
+			Todo: &protocol.BlockTodo{Checked: in.Checked, Text: in.Text},
+		}
+	case "quote":
+		blk.Kind = protocol.BlockKind{
+			Type:  protocol.BlockKindTypeQuote,
+			Quote: &protocol.BlockQuote{Text: in.Text},
+		}
+	case "code":
+		var langPtr *string
+		if l := strings.TrimSpace(in.Language); l != "" {
+			langPtr = &l
+		}
+		blk.Kind = protocol.BlockKind{
+			Type: protocol.BlockKindTypeCode,
+			Code: &protocol.BlockCode{Language: langPtr, Code: in.Text},
+		}
+	default:
+		return protocol.DocBlock{}, fmt.Errorf("unsupported block kind: %s", in.Kind)
 	}
-	if isNotification || strings.HasPrefix(req.Method, "notifications/") {
-		return jsonRPCResponse{}, false
+	return blk, nil
+}
+
+func callTypedTool[T any](arguments json.RawMessage, fn func(T) (oarmcp.ToolCallResult, *oarmcp.RpcError)) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+	var in T
+	if err := json.Unmarshal(arguments, &in); err != nil {
+		return oarmcp.ToolCallResult{}, oarmcp.InvalidParams("invalid arguments: " + err.Error())
 	}
+	return fn(in)
+}
 
-	switch req.Method {
-	case "initialize":
-		return makeRPCResult(req.ID, mcpInitializeResult{
-			ProtocolVersion: mcpProtocolVersion,
-			Capabilities:    mcpCapabilities{},
-			ServerInfo: mcpServerInfo{
-				Name:    "vibevalley",
-				Version: m.serverVersion(),
-			},
-		}), true
+func issueResult[T any](val T, apiErr *protocol.ApiError) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
+	if apiErr != nil {
+		return oarmcp.ErrorToolResult(apiErr.Message), nil
+	}
+	return oarmcp.JSONToolResult(val), nil
+}
 
-	case "ping":
-		return makeRPCResult(req.ID, struct{}{}), true
-
-	case "tools/list":
-		return makeRPCResult(req.ID, mcpToolsListResult{
-			Tools: builtinMcpTools(),
-		}), true
-
-	case "tools/call":
-		var params mcpToolCallParams
-		if len(bytes.TrimSpace(req.Params)) == 0 || json.Unmarshal(req.Params, &params) != nil || strings.TrimSpace(params.Name) == "" {
-			return makeRPCError(req.ID, -32602, "invalid params: tool name is required"), true
+// ListResources returns static collections, live issues/notes, and SEP-2640 skill resources.
+func (m *McpService) ListResources(ctx context.Context, _ *oarmcp.RequestContext) ([]oarmcp.ResourceDef, *oarmcp.RpcError) {
+	resources := []oarmcp.ResourceDef{
+		{URI: "vv://issues", Name: "Board Issues", Description: "All tracked VibeValley board issues", MimeType: "application/json"},
+		{URI: "vv://notes", Name: "Notes", Description: "All VibeValley notes", MimeType: "application/json"},
+		{URI: "vv://channels", Name: "Channels", Description: "Collaboration channels", MimeType: "application/json"},
+		{URI: "vv://agents", Name: "Agents", Description: "Configured AI agents", MimeType: "application/json"},
+		{URI: "vv://digest", Name: "Morning Digest", Description: "Issue progress, repo health, and triage suggestions", MimeType: "application/json"},
+	}
+	if m.issues != nil {
+		for _, iss := range m.issues.List(ctx, protocol.IssueFilter{Closed: new(true)}) {
+			resources = append(resources, oarmcp.ResourceDef{
+				URI:         "vv://issue/" + iss.Id,
+				Name:        fmt.Sprintf("#%d %s", iss.Number, iss.Title),
+				Description: string(iss.Status),
+				MimeType:    "application/json",
+			})
 		}
-		res, rpcErr := m.dispatchTool(ctx, params)
-		if rpcErr != nil {
-			return makeRPCError(req.ID, rpcErr.Code, rpcErr.Message), true
-		}
-		return makeRPCResult(req.ID, res), true
-
-	case "resources/list":
-		entries := make([]mcpResourceEntry, 0)
-		if m.notes != nil {
-			if notes, apiErr := m.notes.List(ctx, protocol.NoteListRequest{}); apiErr == nil {
-				for _, n := range notes {
-					entries = append(entries, mcpResourceEntry{
-						URI:      "vibevalley://note/" + n.ID,
-						Name:     n.Title,
-						MimeType: "application/json",
-					})
-				}
+	}
+	if m.notes != nil {
+		if notes, apiErr := m.notes.List(ctx, protocol.NoteListRequest{}); apiErr == nil {
+			for _, n := range notes {
+				resources = append(resources, oarmcp.ResourceDef{
+					URI:         "vv://note/" + string(n.ID),
+					Name:        n.Title,
+					Description: string(n.NoteType),
+					MimeType:    "application/json",
+				})
 			}
 		}
-		return makeRPCResult(req.ID, mcpResourcesListResult{Resources: entries}), true
-
-	case "prompts/list":
-		return makeRPCResult(req.ID, mcpPromptsListResult{Prompts: []mcpPromptEntry{}}), true
-
-	default:
-		return makeRPCError(req.ID, -32601, "method not found: "+req.Method), true
 	}
+	if m.SkillCatalog != nil {
+		resources = append(resources, m.SkillCatalog.AsResources()...)
+	}
+	return resources, nil
 }
 
-func builtinMcpTools() []mcpToolDef {
-	return []mcpToolDef{
-		{
-			Name:        "issue_list",
-			Description: "List VibeValley board issues with optional status/repo/text filters.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"status":{"type":"string"},"repo":{"type":"string"},"text":{"type":"string"},"closed":{"type":"boolean"},"limit":{"type":"integer"}}}`),
-		},
-		{
-			Name:        "issue_create",
-			Description: "Create a new VibeValley board issue.",
-			InputSchema: json.RawMessage(`{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"description":{"type":"string"},"repo":{"type":"string"},"priority":{"type":"string"}}}`),
-		},
-		{
-			Name:        "note_list",
-			Description: "List VibeValley notes with optional noteType/channel/issue filters.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"noteType":{"type":"string"},"channel":{"type":"string"},"issue":{"type":"string"}}}`),
-		},
-		{
-			Name:        "note_create",
-			Description: "Create a new VibeValley note (doc, base, canvas, or media).",
-			InputSchema: json.RawMessage(`{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"noteType":{"type":"string"},"markdown":{"type":"string"},"content":{"type":"string"}}}`),
-		},
-		{
-			Name:        "note_read",
-			Description: "Read a note's metadata and primary entry content by id.",
-			InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"version":{"type":"integer"}}}`),
-		},
-		{
-			Name:        "channel_send",
-			Description: "Send a chat message to a VibeValley collaboration channel.",
-			InputSchema: json.RawMessage(`{"type":"object","required":["text"],"properties":{"id":{"type":"string"},"channel":{"type":"string"},"text":{"type":"string"}}}`),
-		},
-		{
-			Name:        "agent_list",
-			Description: "List configured VibeValley agent profiles.",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
-		},
+// ListResourceTemplates returns parameterized URI templates for issues, notes, channels, and skills.
+func (m *McpService) ListResourceTemplates(_ context.Context, _ *oarmcp.RequestContext) ([]oarmcp.ResourceTemplateDef, *oarmcp.RpcError) {
+	templates := []oarmcp.ResourceTemplateDef{
+		{URITemplate: "vv://issue/{id}", Name: "Issue", Description: "Single issue JSON snapshot", MimeType: "application/json"},
+		{URITemplate: "vv://issue/{id}/timeline", Name: "Issue Timeline", Description: "Issue milestones and token spend", MimeType: "application/json"},
+		{URITemplate: "vv://issue/{id}/diff", Name: "Issue Git Diff", Description: "Issue repository commits and file diffs", MimeType: "application/json"},
+		{URITemplate: "vv://note/{id}", Name: "Note", Description: "Note document blocks or primary content", MimeType: "application/json"},
+		{URITemplate: "vibevalley://note/{id}", Name: "Note (VibeValley URI)", Description: "Note document blocks or primary content", MimeType: "application/json"},
+		{URITemplate: "vv://channel/{id}/messages", Name: "Channel Messages", Description: "Messages in a channel", MimeType: "application/json"},
 	}
+	if m.SkillCatalog != nil {
+		templates = append(templates, m.SkillCatalog.AsResourceTemplates()...)
+	}
+	return templates, nil
 }
 
-func mcpTextResult(v any) mcpToolCallResult {
-	b, _ := json.Marshal(v)
-	return mcpToolCallResult{
-		Content: []mcpContentBlock{{Type: "text", Text: string(b)}},
+// ReadResource resolves vv://, vibevalley://, and skill:// URIs and scrubs secrets before returning.
+func (m *McpService) ReadResource(ctx context.Context, reqCtx *oarmcp.RequestContext, uri string) (oarmcp.ResourceContent, *oarmcp.RpcError) {
+	content, rpcErr := m.readResourceRaw(ctx, reqCtx, uri)
+	if rpcErr != nil {
+		return oarmcp.ResourceContent{}, rpcErr
 	}
+	oarmcp.ScrubResourceContent(&content, m.secretValues(reqCtx))
+	return content, nil
 }
 
-func mcpErrorResult(msg string) mcpToolCallResult {
-	return mcpToolCallResult{
-		Content: []mcpContentBlock{{Type: "text", Text: msg}},
-		IsError: true,
+func (m *McpService) readResourceRaw(ctx context.Context, reqCtx *oarmcp.RequestContext, uri string) (oarmcp.ResourceContent, *oarmcp.RpcError) {
+	if strings.HasPrefix(uri, "skill://") {
+		if rpcErr := m.AuthorizeRead(ctx, reqCtx); rpcErr != nil {
+			return oarmcp.ResourceContent{}, rpcErr
+		}
+		if m.SkillCatalog != nil {
+			if content, ok := m.SkillCatalog.ReadResource(uri); ok {
+				return content, nil
+			}
+		}
+		return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound("skill not found: " + uri)
 	}
+
+	switch uri {
+	case "vv://issues":
+		return jsonResource(uri, m.issues.List(ctx, protocol.IssueFilter{}))
+	case "vv://notes":
+		items, apiErr := m.notes.List(ctx, protocol.NoteListRequest{})
+		if apiErr != nil {
+			return oarmcp.ResourceContent{}, oarmcp.InternalError(apiErr.Message)
+		}
+		return jsonResource(uri, items)
+	case "vv://channels":
+		return jsonResource(uri, m.channels.List(ctx))
+	case "vv://agents":
+		return jsonResource(uri, m.agents.List(ctx))
+	case "vv://digest":
+		return jsonResource(uri, m.issues.Digest(ctx))
+	}
+
+	if rest, ok := strings.CutPrefix(uri, "vv://issue/"); ok {
+		if id, ok := strings.CutSuffix(rest, "/timeline"); ok {
+			tl, apiErr := m.issues.Timeline(ctx, id)
+			if apiErr != nil {
+				return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+			}
+			return jsonResource(uri, tl)
+		}
+		if id, ok := strings.CutSuffix(rest, "/diff"); ok {
+			ch, apiErr := m.issues.Diff(ctx, id)
+			if apiErr != nil {
+				return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+			}
+			return jsonResource(uri, ch)
+		}
+		iss, apiErr := m.issues.Get(ctx, rest)
+		if apiErr != nil {
+			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+		}
+		return jsonResource(uri, iss)
+	}
+
+	var noteIDRaw string
+	if id, ok := strings.CutPrefix(uri, "vv://note/"); ok {
+		noteIDRaw = id
+	} else if id, ok := strings.CutPrefix(uri, "vibevalley://note/"); ok {
+		noteIDRaw = id
+	}
+	if noteIDRaw != "" {
+		nid := protocol.NoteId(noteIDRaw)
+		meta, apiErr := m.notes.Get(ctx, nid)
+		if apiErr != nil {
+			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+		}
+		if meta.NoteType == protocol.NoteTypeDoc {
+			if dv, dErr := m.notes.DocView(ctx, protocol.NoteDocViewRequest{ID: nid}); dErr == nil {
+				return jsonResource(uri, dv)
+			}
+		}
+		cnt, cErr := m.notes.ContentGet(ctx, protocol.NoteReadRequest{ID: nid})
+		if cErr != nil {
+			return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(cErr.Message)
+		}
+		return jsonResource(uri, cnt)
+	}
+
+	if rest, ok := strings.CutPrefix(uri, "vv://channel/"); ok {
+		if chID, ok := strings.CutSuffix(rest, "/messages"); ok {
+			msgs, apiErr := m.channels.MessageList(ctx, protocol.ChannelMessageListInput{Id: chID})
+			if apiErr != nil {
+				return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound(apiErr.Message)
+			}
+			return jsonResource(uri, msgs)
+		}
+	}
+
+	return oarmcp.ResourceContent{}, oarmcp.ResourceNotFound("unknown resource URI: " + uri)
 }
 
-func decodeToolArgs[T any](raw json.RawMessage) (T, error) {
-	var out T
-	trimmed := bytes.TrimSpace(raw)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
-		return out, nil
+func jsonResource(uri string, val any) (oarmcp.ResourceContent, *oarmcp.RpcError) {
+	b, err := json.MarshalIndent(val, "", "  ")
+	if err != nil {
+		return oarmcp.ResourceContent{}, oarmcp.InternalError(err.Error())
 	}
-	err := json.Unmarshal(trimmed, &out)
-	return out, err
+	return oarmcp.TextResourceContent(uri, "application/json", string(b)), nil
 }
 
-func (m *McpService) dispatchTool(ctx context.Context, params mcpToolCallParams) (mcpToolCallResult, *jsonRPCError) {
-	switch params.Name {
-	case "issue_list":
-		if m.issues == nil {
-			return mcpErrorResult("issue service unavailable"), nil
-		}
-		filter, err := decodeToolArgs[protocol.IssueFilter](params.Arguments)
-		if err != nil {
-			return mcpToolCallResult{}, &jsonRPCError{Code: -32602, Message: "invalid issue_list arguments: " + err.Error()}
-		}
-		return mcpTextResult(m.issues.List(ctx, filter)), nil
+type mcpNoteDocSnapshot struct {
+	Note protocol.Note    `json:"note"`
+	View protocol.DocView `json:"view"`
+}
 
-	case "issue_create":
-		if m.issues == nil {
-			return mcpErrorResult("issue service unavailable"), nil
-		}
-		req, err := decodeToolArgs[protocol.IssueRequest](params.Arguments)
-		if err != nil {
-			return mcpToolCallResult{}, &jsonRPCError{Code: -32602, Message: "invalid issue_create arguments: " + err.Error()}
-		}
-		applied, apiErr := m.issues.Create(ctx, req)
-		if apiErr != nil {
-			return mcpErrorResult(apiErr.Message), nil
-		}
-		return mcpTextResult(applied.Issue), nil
+var _ = mcpNoteDocSnapshot{}
 
-	case "note_list":
-		if m.notes == nil {
-			return mcpErrorResult("note service unavailable"), nil
-		}
-		req, err := decodeToolArgs[protocol.NoteListRequest](params.Arguments)
-		if err != nil {
-			return mcpToolCallResult{}, &jsonRPCError{Code: -32602, Message: "invalid note_list arguments: " + err.Error()}
-		}
-		list, apiErr := m.notes.List(ctx, req)
-		if apiErr != nil {
-			return mcpErrorResult(apiErr.Message), nil
-		}
-		return mcpTextResult(list), nil
-
-	case "note_create":
-		if m.notes == nil {
-			return mcpErrorResult("note service unavailable"), nil
-		}
-		req, err := decodeToolArgs[protocol.NoteRequest](params.Arguments)
-		if err != nil {
-			return mcpToolCallResult{}, &jsonRPCError{Code: -32602, Message: "invalid note_create arguments: " + err.Error()}
-		}
-		if req.NoteType == "" {
-			req.NoteType = protocol.NoteTypeDoc
-		}
-		created, apiErr := m.notes.Create(ctx, req)
-		if apiErr != nil {
-			return mcpErrorResult(apiErr.Message), nil
-		}
-		return mcpTextResult(created), nil
-
-	case "note_read":
-		if m.notes == nil {
-			return mcpErrorResult("note service unavailable"), nil
-		}
-		req, err := decodeToolArgs[protocol.NoteReadRequest](params.Arguments)
-		if err != nil || strings.TrimSpace(req.ID) == "" {
-			return mcpToolCallResult{}, &jsonRPCError{Code: -32602, Message: "invalid note_read arguments: id is required"}
-		}
-		content, apiErr := m.notes.ContentGet(ctx, req)
-		if apiErr != nil {
-			return mcpErrorResult(apiErr.Message), nil
-		}
-		return mcpTextResult(content), nil
-
-	case "channel_send":
-		if m.channels == nil {
-			return mcpErrorResult("channel service unavailable"), nil
-		}
-		var args struct {
-			ID      string `json:"id"`
-			Channel string `json:"channel"`
-			Text    string `json:"text"`
-		}
-		args, err := decodeToolArgs[struct {
-			ID      string `json:"id"`
-			Channel string `json:"channel"`
-			Text    string `json:"text"`
-		}](params.Arguments)
-		if err != nil {
-			return mcpToolCallResult{}, &jsonRPCError{Code: -32602, Message: "invalid channel_send arguments: " + err.Error()}
-		}
-		chID := strings.TrimSpace(args.ID)
-		if chID == "" {
-			chID = strings.TrimSpace(args.Channel)
-		}
-		if chID == "" {
-			chID = "general"
-		}
-		msg, apiErr := m.channels.Send(ctx, protocol.SayRequest{
-			Id:   chID,
-			Text: args.Text,
-		})
-		if apiErr != nil {
-			return mcpErrorResult(apiErr.Message), nil
-		}
-		return mcpTextResult(msg), nil
-
-	case "agent_list":
-		if m.agents == nil {
-			return mcpErrorResult("agent service unavailable"), nil
-		}
-		return mcpTextResult(m.agents.List(ctx)), nil
-
-	default:
-		return mcpToolCallResult{}, &jsonRPCError{Code: -32602, Message: "unknown tool: " + params.Name}
-	}
+var mcpToolDefs = []oarmcp.ToolDef{
+	{
+		Name:        "issue_list",
+		Description: "List board issues matching optional filters (status, assignee, repo, closed).",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"status":{"type":"string"},"assignee":{"type":"string"},"repo":{"type":"string"},"closed":{"type":"boolean"}}}`),
+	},
+	{
+		Name:        "issue_get",
+		Description: "Fetch a single board issue by ID.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_create",
+		Description: "Create a new VibeValley board issue.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"description":{"type":"string"},"repo":{"type":"string"},"priority":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_update",
+		Description: "Update title, description, priority, repo, agent, or tags on an existing issue.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"description":{"type":"string"},"priority":{"type":"string"},"repo":{"type":"string"},"agent":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}}}}`),
+	},
+	{
+		Name:        "issue_status",
+		Description: "Transition an issue between board lanes (backlog, todo, in_progress, in_review, done, canceled).",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id","status"],"properties":{"id":{"type":"string"},"status":{"type":"string"},"agent":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_delete",
+		Description: "Delete an issue by ID.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_comment",
+		Description: "Add a comment to an open board issue.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id","text"],"properties":{"id":{"type":"string"},"text":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_comments_list",
+		Description: "List comments attached to an issue.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_review",
+		Description: "Record a review decision (pass=true moves to done, pass=false returns to in_progress with findings).",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"pass":{"type":"boolean"},"findings":{"type":"array","items":{"type":"string"}}}}`),
+	},
+	{
+		Name:        "issue_split",
+		Description: "Split a parent issue into linked child issues.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id","tasks"],"properties":{"id":{"type":"string"},"tasks":{"type":"array","items":{"type":"object","properties":{"id":{"type":"string"},"title":{"type":"string"},"brief":{"type":"string"}}}}}}`),
+	},
+	{
+		Name:        "issue_timeline",
+		Description: "Get chronological timeline milestones and token spend for an issue.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_diff",
+		Description: "Inspect local git commits, changed files, and uncommitted edits for an issue's repo.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_digest",
+		Description: "Get the morning digest covering active progress, repo health, and pending backlog triage.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+	},
+	{
+		Name:        "issue_triage_list",
+		Description: "List pending backlog triage suggestions.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+	},
+	{
+		Name:        "issue_triage_suggest",
+		Description: "Create a non-destructive triage suggestion patch for a backlog issue.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["issueId","reason","patch"],"properties":{"issueId":{"type":"string"},"reason":{"type":"string"},"summary":{"type":"string"},"patch":{"type":"object"}}}`),
+	},
+	{
+		Name:        "issue_triage_confirm",
+		Description: "Apply a pending backlog triage suggestion by ID.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "issue_triage_dismiss",
+		Description: "Dismiss a pending backlog triage suggestion by ID.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_list",
+		Description: "List notes by optional channel, issue, or noteType.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"channel":{"type":"string"},"issue":{"type":"string"},"noteType":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_get",
+		Description: "Fetch metadata for a single note.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_create",
+		Description: "Create a new VibeValley note (default type: doc).",
+		InputSchema: json.RawMessage(`{"type":"object","required":["title"],"properties":{"title":{"type":"string"},"noteType":{"type":"string"},"markdown":{"type":"string"},"content":{"type":"string"},"issue":{"type":"string"},"channel":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_update",
+		Description: "Update note metadata (title, parentId, sortOrder, inTree, linked issue).",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"title":{"type":"string"},"parentId":{"type":"string"},"sortOrder":{"type":"integer"},"inTree":{"type":"boolean"},"issue":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_delete",
+		Description: "Delete a note by ID.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_read",
+		Description: "Read primary entry content of a note by ID.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"version":{"type":"integer"}}}`),
+	},
+	{
+		Name:        "note_doc_view",
+		Description: "Read structured block tree of a doc note.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_doc_append_block",
+		Description: "Append a block (prose, heading, bulleted, numbered, todo, quote, code) to a doc note.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id","kind","text"],"properties":{"id":{"type":"string"},"kind":{"type":"string"},"text":{"type":"string"},"level":{"type":"integer"},"checked":{"type":"boolean"},"language":{"type":"string"},"afterBlockId":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_file_list",
+		Description: "List files inside a note directory.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_file_read",
+		Description: "Read a file inside a note directory.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id","path"],"properties":{"id":{"type":"string"},"path":{"type":"string"}}}`),
+	},
+	{
+		Name:        "note_file_write",
+		Description: "Write or update a file inside a note directory.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id","path","content"],"properties":{"id":{"type":"string"},"path":{"type":"string"},"content":{"type":"string"}}}`),
+	},
+	{
+		Name:        "channel_list",
+		Description: "List VibeValley channels.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+	},
+	{
+		Name:        "channel_messages",
+		Description: "List messages in a collaboration channel.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"before":{"type":"integer"},"limit":{"type":"integer"}}}`),
+	},
+	{
+		Name:        "channel_send",
+		Description: "Post a message to a collaboration channel.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["id","text"],"properties":{"id":{"type":"string"},"text":{"type":"string"},"replyTo":{"type":"integer"}}}`),
+	},
+	{
+		Name:        "agent_list",
+		Description: "List configured VibeValley AI agents.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{}}`),
+	},
+	{
+		Name:        "session_list",
+		Description: "List active and recent agent execution sessions.",
+		InputSchema: json.RawMessage(`{"type":"object","properties":{"profile":{"type":"string"},"controller":{"type":"string"},"limit":{"type":"integer"}}}`),
+	},
+	{
+		Name:        "resource_read",
+		Description: "Read any vv://, vibevalley://, or skill:// MCP resource URI.",
+		InputSchema: json.RawMessage(`{"type":"object","required":["uri"],"properties":{"uri":{"type":"string"}}}`),
+	},
 }

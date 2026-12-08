@@ -24,6 +24,9 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 
 	w.mu.RLock()
 	selID := w.SelectedSessionID
+	if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
+		selID = subID
+	}
 	activeTab := w.SessionTab
 	scope := w.SessionScope
 	files := w.WorkspaceFiles
@@ -176,10 +179,20 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 											OnClick(func() {
 												w.mu.Lock()
 												w.SelectedSessionID = string(sess.Id)
-												if sess.Cwd != nil && *sess.Cwd != "" {
-													w.SplitTermCWD = *sess.Cwd
+												newCWD := ""
+												if sess.Cwd != nil {
+													newCWD = strings.TrimSpace(*sess.Cwd)
+												}
+												if w.SplitTerm != nil && (w.SplitTermSessionID != string(sess.Id) || (newCWD != "" && newCWD != w.SplitTermCWD)) {
+													w.SplitTerm.Close()
+													w.SplitTerm = nil
+													w.SplitTermSessionID = ""
+												}
+												if newCWD != "" {
+													w.SplitTermCWD = newCWD
 												}
 												w.mu.Unlock()
+												s.SubRoute = "/" + string(sess.Id)
 												s.Bump()
 											}).
 											Children(func() {
@@ -514,12 +527,27 @@ func (w *Workbench) ensureSplitTerminal(s *shell.Shell, pal components.TerminalP
 	w.mu.Lock()
 	h := w.SplitTerm
 	cwd := w.SplitTermCWD
-	if h != nil {
+	selID := w.SelectedSessionID
+	if selID == "" && s != nil {
+		if subID := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/"); subID != "" {
+			selID = subID
+		}
+	}
+	if h != nil && (selID == "" || w.SplitTermSessionID == "" || w.SplitTermSessionID == selID) {
 		w.mu.Unlock()
 		h.SetTheme(pal)
 		return h
 	}
+	var old *projectPTYHandle
+	if h != nil {
+		old = h
+		w.SplitTerm = nil
+		w.SplitTermSessionID = ""
+	}
 	w.mu.Unlock()
+	if old != nil {
+		old.Close()
+	}
 
 	spawned, _ := SpawnProjectTerminal(cwd, pal, func() {
 		if s != nil {
@@ -529,6 +557,7 @@ func (w *Workbench) ensureSplitTerminal(s *shell.Shell, pal components.TerminalP
 	w.mu.Lock()
 	if w.SplitTerm == nil {
 		w.SplitTerm = spawned
+		w.SplitTermSessionID = selID
 		h = spawned
 	} else {
 		h = w.SplitTerm

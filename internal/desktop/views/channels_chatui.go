@@ -298,6 +298,20 @@ type ChannelPresenceEntry struct {
 	Active bool
 }
 
+// FilterSessionsForChannel returns only sessions bound to channelID.
+func FilterSessionsForChannel(sessions []protocol.SessionView, channelID string) []protocol.SessionView {
+	if channelID == "" {
+		return nil
+	}
+	var out []protocol.SessionView
+	for _, sess := range sessions {
+		if cid, ok := sess.ChannelId(); ok && cid == channelID {
+			out = append(out, sess)
+		}
+	}
+	return out
+}
+
 // ActiveChannelPresences derives live typing/working indicators from active sessions (matching presence.tsx).
 func ActiveChannelPresences(sessions []protocol.SessionView) []ChannelPresenceEntry {
 	var out []ChannelPresenceEntry
@@ -1301,6 +1315,7 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 	channelExtraMu.Lock()
 	quickReactOpen := ex.quickReactMsgID == msg.ID
 	moreOpen := ex.moreMenuMsgID == msg.ID
+	confirmDelMsg := ex.confirmDeleteMsgID == msg.ID
 	channelExtraMu.Unlock()
 
 	myui.Column().
@@ -1445,16 +1460,36 @@ func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Pa
 						s.Bump()
 					})
 
-					// 7. Delete 🗑
-					floatingToolbarIconBtn("msg-delete-"+string(msg.ID), locales.ChannelsDeleteMessage(), "delete", 15, p.Ink, p.BadSoft, func() {
-						_ = w.DeleteChannelMessage(s, msg.ID)
-						channelExtraMu.Lock()
-						ex.activeMsgID = ""
-						ex.hoveredMsgID = ""
-						ex.moreMenuMsgID = ""
-						channelExtraMu.Unlock()
-						s.Bump()
-					})
+					// 7. Delete 🗑 (two-step confirmation)
+					if confirmDelMsg {
+						components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).Label("msg-delete-confirm-" + string(msg.ID)).OnClick(func() {
+							err := w.DeleteChannelMessage(s, msg.ID)
+							channelExtraMu.Lock()
+							ex.confirmDeleteMsgID = ""
+							if err == nil {
+								ex.activeMsgID = ""
+								ex.hoveredMsgID = ""
+								ex.moreMenuMsgID = ""
+							}
+							channelExtraMu.Unlock()
+							s.Bump()
+						})
+						components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("msg-delete-cancel-" + string(msg.ID)).OnClick(func() {
+							channelExtraMu.Lock()
+							ex.confirmDeleteMsgID = ""
+							channelExtraMu.Unlock()
+							s.Bump()
+						})
+					} else {
+						floatingToolbarIconBtn("msg-delete-"+string(msg.ID), locales.ChannelsDeleteMessage(), "delete", 15, p.Ink, p.BadSoft, func() {
+							channelExtraMu.Lock()
+							ex.confirmDeleteMsgID = msg.ID
+							ex.moreMenuMsgID = ""
+							ex.quickReactMsgID = ""
+							channelExtraMu.Unlock()
+							s.Bump()
+						})
+					}
 				})
 
 			// Compact floating MoreMenu dropdown matching MessageParts.tsx:678-702

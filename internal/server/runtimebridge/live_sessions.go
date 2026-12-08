@@ -92,6 +92,18 @@ func (t *activeTurnState) finish() {
 	})
 }
 
+func (t *activeTurnState) finishWith(outcome protocol.Outcome, detail string) {
+	if t == nil {
+		return
+	}
+	t.once.Do(func() {
+		if t.sink.OnTurnFinished != nil {
+			t.sink.OnTurnFinished(outcome, detail)
+		}
+		close(t.done)
+	})
+}
+
 // NormalizeRuntimeID canonicalizes runtime aliases such as "agy" and "acp:antigravity"
 // to VibeValley's wire runtime ID ("antigravity").
 func (b *Bridge) NormalizeRuntimeID(id string) string {
@@ -380,25 +392,19 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			case oarcore.StopError:
 				outcome = protocol.OutcomeFailed
 			}
-			if sink.OnTurnFinished != nil {
-				sink.OnTurnFinished(outcome, string(k.Reason))
-			}
 			ms.mu.Lock()
 			if ms.active == turn {
 				ms.active = nil
 			}
 			ms.mu.Unlock()
-			turn.finish()
+			turn.finishWith(outcome, string(k.Reason))
 		case oarcore.EventSessionEnded:
-			if sink.OnTurnFinished != nil {
-				sink.OnTurnFinished(protocol.OutcomeCompleted, "session_ended")
-			}
 			ms.mu.Lock()
 			if ms.active == turn {
 				ms.active = nil
 			}
 			ms.mu.Unlock()
-			turn.finish()
+			turn.finishWith(protocol.OutcomeCompleted, "session_ended")
 		}
 	}
 
@@ -409,10 +415,7 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 	ms.active = nil
 	ms.mu.Unlock()
 	if turn != nil {
-		if turn.sink.OnTurnFinished != nil {
-			turn.sink.OnTurnFinished(protocol.OutcomeFailed, "session_closed")
-		}
-		turn.finish()
+		turn.finishWith(protocol.OutcomeFailed, "session_closed")
 	}
 
 	b.liveMu.Lock()
@@ -479,8 +482,39 @@ func (b *Bridge) SendTurn(ctx context.Context, req domains.LiveTurnRequest, sink
 		done:  make(chan struct{}),
 	}
 	ms.mu.Lock()
+	if ms.disposed {
+		ms.mu.Unlock()
+		err := fmt.Errorf("runtimebridge: session %q is closed", req.Open.SessionID)
+		if sink.OnError != nil {
+			sink.OnError(err.Error())
+		}
+		turn.finishWith(protocol.OutcomeFailed, err.Error())
+		return err
+	}
+	if ms.active != nil {
+		activeRunID := ms.active.runID
+		ms.mu.Unlock()
+		err := fmt.Errorf("runtimebridge: session %q already has active turn %q", req.Open.SessionID, activeRunID)
+		if sink.OnError != nil {
+			sink.OnError(err.Error())
+		}
+		turn.finishWith(protocol.OutcomeFailed, err.Error())
+		return err
+	}
 	ms.active = turn
 	ms.mu.Unlock()
+
+	clearActive := func() {
+		ms.mu.Lock()
+		if ms.active == turn {
+			ms.active = nil
+		}
+		ms.mu.Unlock()
+	}
+	defer func() {
+		clearActive()
+		turn.finish()
+	}()
 
 	blocks := make([]oarcore.ContentBlock, 0, 1+len(req.Attachments))
 	if req.Prompt != "" || len(req.Attachments) == 0 {
@@ -498,14 +532,12 @@ func (b *Bridge) SendTurn(ctx context.Context, req domains.LiveTurnRequest, sink
 	}
 
 	if err := ms.sess.Prompt(ctx, blocks); err != nil {
+		clearActive()
 		slog.Warn("runtimebridge.send_turn.prompt_failed", "session_id", req.Open.SessionID, "runtime", ms.runtimeID, "err", err)
 		if sink.OnError != nil {
 			sink.OnError(err.Error())
 		}
-		if sink.OnTurnFinished != nil {
-			sink.OnTurnFinished(protocol.OutcomeFailed, err.Error())
-		}
-		turn.finish()
+		turn.finishWith(protocol.OutcomeFailed, err.Error())
 		return err
 	}
 
@@ -513,11 +545,9 @@ func (b *Bridge) SendTurn(ctx context.Context, req domains.LiveTurnRequest, sink
 	case <-turn.done:
 		return nil
 	case <-ctx.Done():
+		clearActive()
 		_ = ms.sess.Abort(context.Background())
-		if sink.OnTurnFinished != nil {
-			sink.OnTurnFinished(protocol.OutcomeInterrupted, "cancelled")
-		}
-		turn.finish()
+		turn.finishWith(protocol.OutcomeInterrupted, "cancelled")
 		return ctx.Err()
 	}
 }

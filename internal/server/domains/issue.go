@@ -3,7 +3,12 @@ package domains
 import (
 	"context"
 	"fmt"
+	"maps"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -11,23 +16,29 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/storesql"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
 // IssueService manages board issues, comments, reviews, splits, triage, and BoardSlice projections
 // persisted directly through storesql.IssueService (the real `issue`, `issue_comment`, `issue_activity` tables).
 type IssueService struct {
-	mu      sync.Mutex
-	store   *Store
-	nextNum atomic.Int64
-	triage  map[string]protocol.BacklogTriageSuggestion
-	onDone  func(ctx context.Context, iss protocol.Issue)
+	mu              sync.Mutex
+	store           *Store
+	repos           *RepoService
+	channels        *ChannelService
+	notes           *NoteService
+	nextNum         atomic.Int64
+	triage          map[string]protocol.BacklogTriageSuggestion
+	dismissedTriage map[string]bool
+	onDone          func(ctx context.Context, iss protocol.Issue)
 }
 
 // OpenIssue initializes IssueService from storesql.IssueService and publishes BoardSlice.
 func OpenIssue(ctx context.Context, store *Store) *IssueService {
 	svc := &IssueService{
-		store:  store,
-		triage: make(map[string]protocol.BacklogTriageSuggestion),
+		store:           store,
+		triage:          make(map[string]protocol.BacklogTriageSuggestion),
+		dismissedTriage: make(map[string]bool),
 	}
 	issues, _ := store.SQL.Issue.All(ctx)
 	var maxN int64
@@ -39,6 +50,27 @@ func OpenIssue(ctx context.Context, store *Store) *IssueService {
 	svc.nextNum.Store(maxN)
 	svc.PublishBoard(ctx)
 	return svc
+}
+
+// SetRepoService injects RepoService for repo health projections and git diff inspection.
+func (s *IssueService) SetRepoService(r *RepoService) {
+	s.mu.Lock()
+	s.repos = r
+	s.mu.Unlock()
+}
+
+// SetChannelService injects ChannelService for BoardSummary channel attention counts.
+func (s *IssueService) SetChannelService(c *ChannelService) {
+	s.mu.Lock()
+	s.channels = c
+	s.mu.Unlock()
+}
+
+// SetNoteService injects NoteService for linking body notes with issues.
+func (s *IssueService) SetNoteService(n *NoteService) {
+	s.mu.Lock()
+	s.notes = n
+	s.mu.Unlock()
 }
 
 // SetOnDone registers a callback when an issue moves to Done (e.g. for game coin rewards).
@@ -167,6 +199,7 @@ func (s *IssueService) Update(ctx context.Context, req protocol.IssueUpdateInput
 	if apiErr != nil {
 		return protocol.AppliedIssue{}, apiErr
 	}
+	was := iss
 	if req.Title != nil {
 		t := strings.TrimSpace(*req.Title)
 		if t == "" {
@@ -224,6 +257,7 @@ func (s *IssueService) Update(ctx context.Context, req protocol.IssueUpdateInput
 	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	s.recordActivities(ctx, was, iss)
 	seq := s.store.NextSeq(ctx)
 	s.PublishBoard(ctx)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
@@ -235,6 +269,7 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 	if apiErr != nil {
 		return protocol.AppliedIssue{}, apiErr
 	}
+	was := iss
 	if _, ok := protocol.ParseIssueStatus(string(req.Status)); !ok {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid issue status")
 	}
@@ -300,10 +335,25 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 	if req.Status == protocol.IssueStatusTodo && iss.QueuedAt == nil {
 		iss.QueuedAt = &now
 	}
-	if req.Status == protocol.IssueStatusDone || req.Status == protocol.IssueStatusCanceled {
+	switch req.Status {
+	case protocol.IssueStatusDone:
 		iss.ClosedAt = &now
-	} else {
+		if iss.Delivered == nil {
+			dlv := protocol.LandingNone
+			iss.Delivered = &dlv
+		}
+		iss.Canceled = nil
+	case protocol.IssueStatusCanceled:
+		iss.ClosedAt = &now
+		iss.Delivered = nil
+		if iss.Canceled == nil {
+			cnc := protocol.IssueCanceledDismissed
+			iss.Canceled = &cnc
+		}
+	default:
 		iss.ClosedAt = nil
+		iss.Delivered = nil
+		iss.Canceled = nil
 	}
 	if req.Edit != nil && req.Edit.Before != nil {
 		if err := s.placeIssueInLane(ctx, &iss, strings.TrimSpace(*req.Edit.Before)); err != nil {
@@ -317,6 +367,7 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	s.recordActivities(ctx, was, iss)
 	seq := s.store.NextSeq(ctx)
 	if prev != protocol.IssueStatusDone && iss.Status == protocol.IssueStatusDone {
 		s.mu.Lock()
@@ -456,24 +507,60 @@ func (s *IssueService) Review(ctx context.Context, req protocol.IssueReviewInput
 	if apiErr != nil {
 		return protocol.Issue{}, apiErr
 	}
+	was := iss
 	now := s.store.NowMS()
 	iss.ReviewedAt = &now
+	var cleanFindings []string
 	if req.Findings != nil {
 		for _, text := range *req.Findings {
+			trimmed := strings.TrimSpace(text)
+			if trimmed == "" {
+				continue
+			}
+			cleanFindings = append(cleanFindings, trimmed)
 			iss.Findings = append(iss.Findings, protocol.Finding{
 				Id:   NewID("fnd"),
-				Text: text,
+				Text: trimmed,
 				At:   now,
 			})
 		}
 	}
 	if req.Pass {
-		iss.Status = protocol.IssueStatusInReview
+		iss.Status = protocol.IssueStatusDone
+		iss.ClosedAt = &now
+		if iss.Delivered == nil {
+			dlv := protocol.LandingNone
+			iss.Delivered = &dlv
+		}
+		iss.Canceled = nil
+		iss.Stage = protocol.IssueStage{State: protocol.IssueStageKindDone, Since: &now}
 	} else {
 		iss.Status = protocol.IssueStatusInProgress
+		iss.ClosedAt = nil
+		iss.Delivered = nil
+		iss.Canceled = nil
+		iss.Stage = protocol.IssueStage{State: protocol.IssueStageKindWorking, Since: &now}
 	}
 	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if len(cleanFindings) > 0 && iss.Status != protocol.IssueStatusDone && iss.Status != protocol.IssueStatusCanceled {
+		_, _, _ = s.store.SQL.Issue.CreateComment(ctx, storesql.NewIssueComment{
+			ID:        NewID("icm"),
+			IssueID:   iss.Id,
+			Author:    protocol.ActorRefSelfUser(),
+			Body:      "Review findings:\n- " + strings.Join(cleanFindings, "\n- "),
+			CreatedAt: now,
+		})
+	}
+	s.recordActivities(ctx, was, iss)
+	if was.Status != protocol.IssueStatusDone && iss.Status == protocol.IssueStatusDone {
+		s.mu.Lock()
+		cb := s.onDone
+		s.mu.Unlock()
+		if cb != nil {
+			cb(ctx, iss)
+		}
 	}
 	s.PublishBoard(ctx)
 	return iss, nil
@@ -487,19 +574,41 @@ func (s *IssueService) Split(ctx context.Context, req protocol.IssueSplitInput) 
 	}
 	for _, task := range req.Tasks {
 		pid := parent.Id
-		title := task.Id
+		title := strings.TrimSpace(task.Id)
 		if task.Title != nil && strings.TrimSpace(*task.Title) != "" {
 			title = strings.TrimSpace(*task.Title)
 		}
-		brief := task.Brief
-		_, _ = s.Create(ctx, protocol.IssueRequest{
+		if title == "" {
+			title = strings.TrimSpace(task.Brief)
+		}
+		if title == "" {
+			return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "split task title is required")
+		}
+		brief := strings.TrimSpace(task.Brief)
+		if _, err := s.Create(ctx, protocol.IssueRequest{
 			Title:       title,
 			Description: &brief,
 			Repo:        parent.Repo,
 			Parent:      &pid,
-		})
+		}); err != nil {
+			return "", err
+		}
 	}
 	return parent.Id, nil
+}
+
+// SetBodyNote links a documentation note ID to an issue as its BodyNoteId.
+func (s *IssueService) SetBodyNote(ctx context.Context, id, noteID string) (protocol.Issue, *protocol.ApiError) {
+	iss, apiErr := s.Get(ctx, id)
+	if apiErr != nil {
+		return protocol.Issue{}, apiErr
+	}
+	iss.BodyNoteId = strings.TrimSpace(noteID)
+	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
+		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	s.PublishBoard(ctx)
+	return iss, nil
 }
 
 // Refine updates a backlog issue's refined fields.
@@ -580,15 +689,59 @@ func (s *IssueService) HistoryList(ctx context.Context) []protocol.IssueHistory 
 	return out
 }
 
-// Timeline returns milestones for an issue.
+// Timeline returns milestones and token spend for an issue built via core.MilestonesOf.
 func (s *IssueService) Timeline(ctx context.Context, id string) (protocol.IssueTimeline, *protocol.ApiError) {
-	if _, apiErr := s.Get(ctx, id); apiErr != nil {
+	iss, apiErr := s.Get(ctx, id)
+	if apiErr != nil {
 		return protocol.IssueTimeline{}, apiErr
 	}
-	return protocol.IssueTimeline{}, nil
+	acts, _ := s.store.SQL.Issue.ListActivities(ctx, iss.Id)
+	runs, sessions := s.runsAndSessionsForIssue(ctx, iss)
+	sessNames := make(map[string]string, len(sessions))
+	for _, sess := range sessions {
+		if strings.TrimSpace(sess.Name) != "" {
+			sessNames[sess.Id] = sess.Name
+		} else {
+			sessNames[sess.Id] = sess.Runtime
+		}
+	}
+	allIssues, _ := s.store.SQL.Issue.All(ctx)
+	issueLabels := make(map[string]string, len(allIssues))
+	for _, other := range allIssues {
+		issueLabels[other.Id] = fmt.Sprintf("#%d %s", other.Number, other.Title)
+	}
+	tl := core.MilestonesOf(
+		iss,
+		runs,
+		acts,
+		func(sid string) *string {
+			if name, ok := sessNames[sid]; ok && name != "" {
+				cp := name
+				return &cp
+			}
+			return nil
+		},
+		nil,
+		func(refID string) string {
+			if lbl, ok := issueLabels[refID]; ok {
+				return lbl
+			}
+			return refID
+		},
+	)
+	var totalTokens int64
+	for _, r := range runs {
+		if r.Spent != nil {
+			totalTokens += r.Spent.Tokens
+		}
+	}
+	if totalTokens > 0 {
+		tl.Spent = &protocol.Spent{Tokens: totalTokens}
+	}
+	return tl, nil
 }
 
-// Diff returns change summary for an issue.
+// Diff returns local git commit, changed-file, and working-tree diff summary for an issue's repo.
 func (s *IssueService) Diff(ctx context.Context, id string) (protocol.Changes, *protocol.ApiError) {
 	iss, apiErr := s.Get(ctx, id)
 	if apiErr != nil {
@@ -598,7 +751,23 @@ func (s *IssueService) Diff(ctx context.Context, id string) (protocol.Changes, *
 	if iss.Repo != nil {
 		repo = *iss.Repo
 	}
-	return protocol.Changes{Repo: repo, Base: "main"}, nil
+	out := protocol.Changes{
+		Repo:        repo,
+		Base:        "main",
+		Commits:     []protocol.Commit{},
+		Files:       []protocol.ChangedFile{},
+		Uncommitted: []protocol.UncommittedItem{},
+		Conflicts:   []string{},
+	}
+	repoDir := s.resolveRepoDir(ctx, repo)
+	if repoDir == "" {
+		return out, nil
+	}
+	if _, err := os.Stat(filepath.Join(repoDir, ".git")); err != nil {
+		return out, nil
+	}
+	s.populateGitChanges(ctx, repoDir, &out)
+	return out, nil
 }
 
 // Retro computes deterministic issue analytics via internal/core.IssueRetro.
@@ -610,15 +779,30 @@ func (s *IssueService) Retro(ctx context.Context, window protocol.RetroWindow) p
 	return core.IssueRetro(issues, window, s.store.NowMS())
 }
 
-// Digest builds the morning digest across open issues and triage items.
+// Digest builds the morning digest across open issues, repo health, and triage items via core.BuildMorningDigest.
 func (s *IssueService) Digest(ctx context.Context) protocol.MorningDigest {
 	now := s.store.NowMS()
-	return protocol.MorningDigest{
-		GeneratedAt: now,
-		WindowStart: now - 24*3600*1000,
-		WindowEnd:   now,
-		Triage:      s.TriageList(ctx),
+	issues, _ := s.store.SQL.Issue.All(ctx)
+	sessions, _ := s.store.SQL.Session.All(ctx)
+	sessIDs := make([]string, 0, len(sessions))
+	for _, sess := range sessions {
+		sessIDs = append(sessIDs, sess.Id)
 	}
+	runs, _ := s.store.SQL.Session.RunsForSessions(ctx, sessIDs)
+	s.mu.Lock()
+	dismissed := make(map[string]bool, len(s.dismissedTriage))
+	maps.Copy(dismissed, s.dismissedTriage)
+	s.mu.Unlock()
+	return core.BuildMorningDigest(core.MorningDigestInput{
+		Repos:        s.repoHealthInputs(ctx),
+		Issues:       issues,
+		Sessions:     sessions,
+		Runs:         runs,
+		WindowStart:  protocol.Millis(now - 24*3600*1000),
+		WindowEnd:    protocol.Millis(now),
+		CustomTriage: s.TriageList(ctx),
+		DismissedIds: dismissed,
+	})
 }
 
 // TriageList returns pending backlog triage suggestions.
@@ -688,6 +872,7 @@ func (s *IssueService) TriageDismiss(_ context.Context, id string) *protocol.Api
 	if ok {
 		delete(s.triage, id)
 	}
+	s.dismissedTriage[id] = true
 	s.mu.Unlock()
 	if !ok {
 		return protocol.NewApiError(protocol.BizCodeNotFound, "triage suggestion not found")
@@ -695,44 +880,261 @@ func (s *IssueService) TriageDismiss(_ context.Context, id string) *protocol.Api
 	return nil
 }
 
-// PublishBoard computes BoardSummary from storesql.IssueService and publishes BoardSlice to StateFeed.
+// PublishBoard computes BoardSlice via core.ProjectBoard and publishes it to StateFeed.
 func (s *IssueService) PublishBoard(ctx context.Context) {
 	issues, _ := s.store.SQL.Issue.All(ctx)
-	var counts protocol.BoardLaneCounts
-	tagSet := map[string]bool{}
-	for _, iss := range issues {
-		switch iss.Status {
-		case protocol.IssueStatusBacklog:
-			counts.Backlog++
-		case protocol.IssueStatusTodo:
-			counts.Todo++
-		case protocol.IssueStatusInProgress:
-			counts.InProgress++
-		case protocol.IssueStatusInReview:
-			counts.InReview++
-		case protocol.IssueStatusDone:
-			counts.Done++
-		case protocol.IssueStatusCanceled:
-			counts.Canceled++
-		}
-		for _, t := range iss.Tags {
-			tagSet[t] = true
-		}
+	sessions, _ := s.store.SQL.Session.All(ctx)
+	var channels []protocol.Channel
+	s.mu.Lock()
+	chSvc := s.channels
+	s.mu.Unlock()
+	if chSvc != nil {
+		channels = chSvc.List(ctx)
 	}
-	tags := make([]string, 0, len(tagSet))
-	for t := range tagSet {
-		tags = append(tags, t)
-	}
-	s.store.Feed.PublishBoard(protocol.BoardSlice{
-		Seq:    s.store.NextSeq(ctx),
-		Issues: issues,
-		BoardSummary: protocol.BoardSummary{
-			LaneCounts: counts,
-			MaxRunning: 4,
-			ByIssue:    map[string]protocol.BoardIssueSummary{},
-			Tags:       tags,
-		},
+	now := s.store.NowMS()
+	slice := core.ProjectBoard(&core.BoardInput{
+		Issues:      issues,
+		Sessions:    sessions,
+		Channels:    channels,
+		Repos:       s.repoHealthInputs(ctx),
+		EvaluatedAt: &now,
+	}, nil, s.store.NextSeq(ctx))
+	s.store.Feed.PublishBoard(slice)
+}
+
+func (s *IssueService) recordActivities(ctx context.Context, was, now protocol.Issue) {
+	acts := core.DiffIssueActivities(was, now, protocol.ActorRefSelfUser(), s.store.NowMS(), func() string {
+		return NewID("act")
 	})
+	if len(acts) == 0 {
+		return
+	}
+	_ = s.store.SQL.Issue.AppendActivities(ctx, acts)
+}
+
+func (s *IssueService) runsAndSessionsForIssue(ctx context.Context, iss protocol.Issue) ([]protocol.Run, []protocol.Session) {
+	hint := make([]string, 0, len(iss.Sessions))
+	for _, sid := range iss.Sessions {
+		if trimmed := strings.TrimSpace(string(sid)); trimmed != "" {
+			hint = append(hint, trimmed)
+		}
+	}
+	sessions, err := s.store.SQL.SessionsForIssues(ctx, hint, []string{iss.Id})
+	if err != nil || len(sessions) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, 0, len(sessions))
+	for _, sess := range sessions {
+		ids = append(ids, sess.Id)
+	}
+	runs, _ := s.store.SQL.Session.RunsForSessions(ctx, ids)
+	return runs, sessions
+}
+
+func (s *IssueService) repoHealthInputs(ctx context.Context) []core.RepoHealthInput {
+	s.mu.Lock()
+	r := s.repos
+	s.mu.Unlock()
+	if r == nil {
+		return nil
+	}
+	list := r.List(ctx)
+	out := make([]core.RepoHealthInput, 0, len(list))
+	for _, item := range list {
+		out = append(out, core.RepoHealthInput{Name: item.Name, LastCommitAt: item.Last})
+	}
+	return out
+}
+
+func (s *IssueService) resolveRepoDir(ctx context.Context, repoName string) string {
+	name := strings.TrimSpace(repoName)
+	if name == "" {
+		return ""
+	}
+	s.mu.Lock()
+	r := s.repos
+	s.mu.Unlock()
+	if r != nil {
+		for _, item := range r.List(ctx) {
+			if item.Name == name || item.Path == name {
+				return item.Path
+			}
+		}
+	}
+	if !isValidRepoName(name) {
+		return ""
+	}
+	rooted, err := kitcore.NewRootedPath(filepath.Join(s.store.WorkRoot, "repos"))
+	if err != nil {
+		return ""
+	}
+	candidate, err := rooted.Join(name)
+	if err != nil || candidate == rooted.Root() {
+		return ""
+	}
+	if info, err := os.Stat(candidate); err == nil && info.IsDir() {
+		return candidate
+	}
+	return ""
+}
+
+func (s *IssueService) populateGitChanges(ctx context.Context, repoDir string, out *protocol.Changes) {
+	if br := gitOutputLine(ctx, repoDir, "rev-parse", "--abbrev-ref", "HEAD"); br != "" && br != "HEAD" {
+		out.Branch = &br
+	}
+	if base := resolveGitBaseBranch(ctx, repoDir); base != "" {
+		out.Base = base
+	}
+	logOut := gitOutput(ctx, repoDir, "log", "-n", "20", "--format=%H\t%s\t%ct")
+	for line := range strings.SplitSeq(strings.TrimSpace(logOut), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		sec, _ := strconv.ParseInt(strings.TrimSpace(parts[2]), 10, 64)
+		out.Commits = append(out.Commits, protocol.Commit{
+			Hash:    strings.TrimSpace(parts[0]),
+			Subject: parts[1],
+			At:      sec * 1000,
+		})
+	}
+	var diffNumstat string
+	diffRef := "HEAD"
+	if out.Branch != nil && *out.Branch != out.Base {
+		if _, err := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--verify", out.Base).CombinedOutput(); err == nil {
+			diffRef = out.Base + "...HEAD"
+			diffNumstat = gitOutput(ctx, repoDir, "diff", "--numstat", diffRef)
+		}
+	}
+	if diffNumstat == "" {
+		diffRef = "HEAD"
+		diffNumstat = gitOutput(ctx, repoDir, "diff", "--numstat", "HEAD")
+	}
+	var patchesByPath map[string]string
+	if strings.TrimSpace(diffNumstat) != "" {
+		patchesByPath = splitGitDiffByFile(gitOutput(ctx, repoDir, "diff", "-U3", diffRef), 8192)
+	}
+	for line := range strings.SplitSeq(strings.TrimSpace(diffNumstat), "\n") {
+		if line == "" {
+			continue
+		}
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) < 3 {
+			continue
+		}
+		added, _ := strconv.ParseInt(strings.TrimSpace(parts[0]), 10, 64)
+		removed, _ := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		path := strings.TrimSpace(parts[2])
+		var patchPtr *string
+		if p := patchesByPath[path]; p != "" {
+			patchPtr = &p
+		}
+		out.Files = append(out.Files, protocol.ChangedFile{
+			Path:    path,
+			Status:  "modified",
+			Added:   added,
+			Removed: removed,
+			Patch:   patchPtr,
+		})
+	}
+	porcelain := gitOutput(ctx, repoDir, "status", "--porcelain")
+	for line := range strings.SplitSeq(strings.TrimRight(porcelain, "\r\n"), "\n") {
+		if len(line) < 4 {
+			continue
+		}
+		code := strings.TrimSpace(line[:2])
+		path := strings.TrimSpace(line[3:])
+		if code == "" || path == "" {
+			continue
+		}
+		out.Uncommitted = append(out.Uncommitted, protocol.UncommittedItem{Path: path, Status: code})
+	}
+}
+
+func splitGitDiffByFile(rawDiff string, maxPatchBytes int) map[string]string {
+	out := make(map[string]string)
+	if rawDiff == "" {
+		return out
+	}
+	const prefix = "diff --git "
+	flush := func(section string) {
+		if section == "" {
+			return
+		}
+		path := parseGitDiffSectionPath(section)
+		if path == "" {
+			return
+		}
+		if maxPatchBytes > 0 && len(section) > maxPatchBytes {
+			section = section[:maxPatchBytes] + "\n..."
+		}
+		out[path] = section
+	}
+	start := -1
+	offset := 0
+	for line := range strings.SplitSeq(rawDiff, "\n") {
+		if strings.HasPrefix(line, prefix) {
+			if start >= 0 {
+				flush(rawDiff[start:offset])
+			}
+			start = offset
+		}
+		offset += len(line) + 1
+	}
+	if start >= 0 && start < len(rawDiff) {
+		flush(rawDiff[start:])
+	}
+	return out
+}
+
+func parseGitDiffSectionPath(section string) string {
+	var fallback string
+	for line := range strings.SplitSeq(section, "\n") {
+		if after, ok := strings.CutPrefix(line, "+++ b/"); ok {
+			return strings.TrimSpace(after)
+		}
+		if after, ok := strings.CutPrefix(line, "--- a/"); ok && fallback == "" {
+			fallback = strings.TrimSpace(after)
+		}
+		if strings.HasPrefix(line, "@@") {
+			break
+		}
+	}
+	if fallback != "" {
+		return fallback
+	}
+	firstLine, _, _ := strings.Cut(section, "\n")
+	if rest, ok := strings.CutPrefix(firstLine, "diff --git "); ok {
+		if _, bPart, found := strings.Cut(rest, " b/"); found {
+			return strings.TrimSpace(bPart)
+		}
+	}
+	return ""
+}
+
+func resolveGitBaseBranch(ctx context.Context, repoDir string) string {
+	for _, candidate := range []string{"main", "master"} {
+		if err := exec.CommandContext(ctx, "git", "-C", repoDir, "rev-parse", "--verify", candidate).Run(); err == nil {
+			return candidate
+		}
+	}
+	return ""
+}
+
+func gitOutputLine(ctx context.Context, repoDir string, args ...string) string {
+	return strings.TrimSpace(gitOutput(ctx, repoDir, args...))
+}
+
+func gitOutput(ctx context.Context, repoDir string, args ...string) string {
+	full := append([]string{"-C", repoDir}, args...)
+	out, err := exec.CommandContext(ctx, "git", full...).Output()
+	if err != nil {
+		return ""
+	}
+	return string(out)
 }
 
 func stageForStatus(st protocol.IssueStatus) protocol.IssueStageKind {

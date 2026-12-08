@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
@@ -653,8 +654,9 @@ type doctorCheck struct {
 	Latest    string     `json:"latest,omitempty"`
 	Version   string     `json:"version,omitempty"`
 	Seq       *int64     `json:"seq,omitempty"`
-	Installed []string   `json:"installed,omitempty"`
-	Why       string     `json:"why,omitempty"`
+	Installed []string        `json:"installed,omitempty"`
+	Metrics   json.RawMessage `json:"metrics,omitempty"`
+	Why       string          `json:"why,omitempty"`
 	Next      []NextHint `json:"next,omitempty"`
 }
 
@@ -685,6 +687,11 @@ func (d doctorCheck) textLine() string {
 			return Line("runtimes", status, strings.Join(d.Installed, ", "))
 		}
 		return Line("runtimes", status, d.Why)
+	case "metrics":
+		if d.OK {
+			return Line("metrics", status, "snapshot collected")
+		}
+		return Line("metrics", status, d.Why)
 	default:
 		return Line(d.Check, status, d.Why)
 	}
@@ -750,7 +757,7 @@ func runDoctor(ctx context.Context, client *Client, cmd DoctorCmd) *Failure {
 	if rtFail := client.Ask(ctx, "runtime.list", nil, &runtimes); rtFail == nil {
 		var installed []string
 		for _, rt := range runtimes {
-			if strings.Contains(string(rt.Installation), "available") || strings.Contains(string(rt.Installation), "Available") {
+			if isRuntimeInstallationAvailable(rt.Installation) {
 				installed = append(installed, rt.ID)
 			}
 		}
@@ -758,6 +765,15 @@ func runDoctor(ctx context.Context, client *Client, cmd DoctorCmd) *Failure {
 			checks = append(checks, doctorCheck{Check: "runtimes", OK: false, Why: "no coding runtimes available"})
 		} else {
 			checks = append(checks, doctorCheck{Check: "runtimes", OK: true, Installed: installed})
+		}
+	}
+
+	if cmd.Metrics {
+		raw, mFail := client.AskRaw(ctx, "debug.snapshot", nil)
+		if mFail != nil {
+			checks = append(checks, doctorCheck{Check: "metrics", OK: false, Why: mFail.Message})
+		} else {
+			checks = append(checks, doctorCheck{Check: "metrics", OK: true, Metrics: raw})
 		}
 	}
 
@@ -778,6 +794,27 @@ func renderDoctor(client *Client, checks []doctorCheck) {
 	client.Output.Show(checks, func() string {
 		return FormatList(checks, "", func(c doctorCheck) string { return c.textLine() })
 	})
+}
+
+func isRuntimeInstallationAvailable(raw json.RawMessage) bool {
+	if len(raw) == 0 {
+		return false
+	}
+	var inst protocol.Installation
+	if err := json.Unmarshal(raw, &inst); err == nil {
+		return inst.Status == protocol.InstallationStatusAvailable
+	}
+	var statusObj struct {
+		Status string `json:"status"`
+	}
+	if err := json.Unmarshal(raw, &statusObj); err == nil && statusObj.Status != "" {
+		return statusObj.Status == string(protocol.InstallationStatusAvailable)
+	}
+	var statusStr string
+	if err := json.Unmarshal(raw, &statusStr); err == nil {
+		return statusStr == string(protocol.InstallationStatusAvailable)
+	}
+	return false
 }
 
 func doctorLogsCheck(home string) doctorCheck {

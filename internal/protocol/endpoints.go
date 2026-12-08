@@ -518,7 +518,7 @@ var Endpoints = []Endpoint{
 	{Op: "repo.list", Module: "repo", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Result: "Vec<RepoSummary>"},
 	{Op: "repo.validate", Doc: " The first thing Create would refuse in this repo, without making it.", Module: "repo", Can: []Caller{CallerUser, CallerRemote}, Input: "NewRepo", Result: "Validation"},
 	{Op: "repo.create", Module: "repo", Can: []Caller{CallerUser, CallerRemote}, Input: "NewRepo", Result: "RepoSummary"},
-	{Op: "repo.mount", Module: "repo", Can: []Caller{CallerUser, CallerRemote}, Input: "MountRepo", Result: "RepoSummary"},
+	{Op: "repo.mount", Module: "repo", Can: []Caller{CallerUser}, Input: "MountRepo", Result: "RepoSummary"},
 	{Op: "repo.unmount", Module: "repo", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RepoUnmountInput"},
 	{Op: "repo.language.list", Module: "repo", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RepoLanguageListInput", Result: "RepoLanguages"},
 	{Op: "repo.template.list", Module: "repo", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "RepoTemplateListInput", Result: "RepoTemplates"},

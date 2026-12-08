@@ -61,11 +61,17 @@ func StartOrchestration(
 		game.AwardCoins(ctx, 25, 30, "issues_done")
 	})
 
-	// 2. Connector & Voice state -> CollabSlice & InboxSlice.
+	// 2. Connector & Voice state -> CollabSlice & InboxSlice + bidirectional channel bridge.
 	channels.SetProviders(connector.Statuses, voice.State)
+	connector.SetHost(o)
 	connector.SetOnChange(func(ctx context.Context) {
 		channels.PublishCollab(ctx)
 	})
+	channels.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
+		connector.OfferChannelMessage(msgCtx, msg, channels.DefaultChannelID(msgCtx))
+	})
+	connector.Start(context.Background())
+	channels.PublishCollab(context.Background())
 	voice.SetOnChange(func(ctx context.Context, _ protocol.CallState, _ string) {
 		channels.PublishInbox(ctx)
 	})
@@ -101,6 +107,54 @@ func (o *Orchestration) tickOnce(ctx context.Context) {
 	if o.store.SQL != nil && o.store.SQL.Outbox != nil {
 		_, _ = o.store.SQL.Outbox.ReclaimExpiredLeases(ctx, o.store.NowMS())
 	}
+	if o.connector != nil {
+		o.connector.PruneHistory(ctx)
+	}
+}
+
+// ChannelName implements domains.ConnectorHost, resolving a bound channel id to its display title.
+func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) string {
+	target := ""
+	if channelID != nil {
+		target = strings.TrimSpace(*channelID)
+	}
+	if target == "" {
+		target = o.channels.DefaultChannelID(ctx)
+	}
+	for _, ch := range o.channels.List(ctx) {
+		if ch.Id == target {
+			return ch.Title
+		}
+	}
+	return target
+}
+
+// HandleInbound implements domains.ConnectorHost, posting inbound IM text idempotently to the bound channel.
+func (o *Orchestration) HandleInbound(ctx context.Context, req domains.ConnectorInboundDispatch) (string, string, error) {
+	targetCh := o.channels.DefaultChannelID(ctx)
+	if req.BoundChannelID != nil && strings.TrimSpace(*req.BoundChannelID) != "" {
+		targetCh = strings.TrimSpace(*req.BoundChannelID)
+	}
+	sendKey := req.SendKey
+	msg, apiErr := o.channels.Send(ctx, protocol.SayRequest{
+		Id:      targetCh,
+		Text:    req.Text,
+		SendKey: &sendKey,
+	})
+	if apiErr != nil && apiErr.BizCode == protocol.BizCodeChannelNotFound && req.BoundChannelID != nil {
+		fallback := o.channels.DefaultChannelID(ctx)
+		if fallback != "" && fallback != targetCh {
+			msg, apiErr = o.channels.Send(ctx, protocol.SayRequest{
+				Id:      fallback,
+				Text:    req.Text,
+				SendKey: &sendKey,
+			})
+		}
+	}
+	if apiErr != nil {
+		return "", "", apiErr
+	}
+	return msg.Id, "", nil
 }
 
 // ExecuteTool implements domains.VoiceDelegationRunner for the 7 live voice fast tools.

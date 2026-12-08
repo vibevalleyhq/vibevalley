@@ -3,6 +3,7 @@ package views
 import (
 	"encoding/json"
 	"fmt"
+	"hash/fnv"
 	"math"
 	"net/url"
 	"path/filepath"
@@ -252,7 +253,7 @@ func FlattenTreeFiles(nodes []widgets.TreeItemNode) []MentionFileItem {
 		for _, item := range items {
 			if len(item.Children) > 0 {
 				walk(item.Children)
-			} else if item.ID != "" {
+			} else if item.ID != "" && item.Icon != "folder" {
 				out = append(out, MentionFileItem{
 					Path: item.ID,
 					Name: item.Label,
@@ -1498,14 +1499,34 @@ func BuildToolCallChildren(events []protocol.SessionEvent) map[int64][]protocol.
 }
 
 type toolPreviewCacheKey struct {
-	seq      int64
-	rev      int64
-	tool     string
-	inLen    int
-	outLen   int
-	okState  int8
-	textLen  int
-	hasAct   bool
+	seq         int64
+	rev         int64
+	tool        string
+	inLen       int
+	outLen      int
+	okState     int8
+	textLen     int
+	hasAct      bool
+	fingerprint uint64
+}
+
+func hashToolPreviewPayload(toolName, rawInput, outText, text string, act *protocol.ToolAction, actText *string) uint64 {
+	h := fnv.New64a()
+	writePart := func(s string) {
+		_, _ = h.Write([]byte(s))
+		_, _ = h.Write([]byte{0})
+	}
+	writePart(toolName)
+	writePart(rawInput)
+	writePart(outText)
+	writePart(text)
+	if act != nil {
+		writePart(string(*act))
+	}
+	if actText != nil {
+		writePart(*actText)
+	}
+	return h.Sum64()
 }
 
 var (
@@ -1536,14 +1557,15 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 		}
 	}
 	cacheKey := toolPreviewCacheKey{
-		seq:     ev.Seq,
-		rev:     ev.Revision,
-		tool:    toolName,
-		inLen:   len(rawInput),
-		outLen:  len(outText),
-		okState: okState,
-		textLen: len(ev.Text),
-		hasAct:  ev.Action != nil,
+		seq:         ev.Seq,
+		rev:         ev.Revision,
+		tool:        toolName,
+		inLen:       len(rawInput),
+		outLen:      len(outText),
+		okState:     okState,
+		textLen:     len(ev.Text),
+		hasAct:      ev.Action != nil,
+		fingerprint: hashToolPreviewPayload(toolName, rawInput, outText, ev.Text, ev.Action, ev.ActionText),
 	}
 	if ev.Seq > 0 {
 		toolPreviewCacheMu.Lock()

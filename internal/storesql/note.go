@@ -827,7 +827,49 @@ func (s *NoteService) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, 
 }
 
 func (s *NoteService) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNote, limit int64) (int64, error) {
-	return pruneExcessPerParentBatch(ctx, s.db.writer(), "note_change", "id", "note_id", "seq", keepPerNote, limit)
+	if keepPerNote < 0 || limit <= 0 {
+		return 0, nil
+	}
+	deleted, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
+		rq := db.NewRawQuery(tx.Backend())
+		rq.SQL(`SELECT "note_id", "seq" FROM (SELECT "note_id", "seq", ROW_NUMBER() OVER (PARTITION BY "note_id" ORDER BY "seq" DESC) AS rn FROM "note_change") AS ranked WHERE rn > `).
+			Bind(db.IntVal(keepPerNote)).SQL(` LIMIT `).Bind(db.IntVal(limit))
+		rows, err := rq.QueryRows(ctx, tx)
+		if err != nil {
+			return 0, wrapErr("note.prune_excess_changes.select", err)
+		}
+		byNote := make(map[string][]int64)
+		for rows.Next() {
+			var noteID string
+			var seq int64
+			if err := rows.Scan(&noteID, &seq); err != nil {
+				rows.Close()
+				return 0, wrapErr("note.prune_excess_changes.scan", err)
+			}
+			byNote[noteID] = append(byNote[noteID], seq)
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return 0, wrapErr("note.prune_excess_changes.rows", err)
+		}
+		rows.Close()
+		var total int64
+		for noteID, seqs := range byNote {
+			for start := 0; start < len(seqs); start += defaultInChunkSize {
+				end := min(start+defaultInChunkSize, len(seqs))
+				n, err := db.From(tblNoteChange).
+					WhereEq("note_id", db.TextVal(noteID)).
+					WhereInInts("seq", seqs[start:end]).
+					Delete(ctx, tx)
+				if err != nil {
+					return 0, wrapErr("note.prune_excess_changes.delete", err)
+				}
+				total += n
+			}
+		}
+		return total, nil
+	})
+	return deleted, err
 }
 
 func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, parentID *string, sortOrder, at int64) error {

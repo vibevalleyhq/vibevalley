@@ -67,6 +67,7 @@ type AgentService struct {
 	probedAll       bool
 	probingAll      bool
 	mcpState        persistedMcpHostState
+	mcpURLOverride  string
 	approvals       []protocol.SessionApproval
 	addedTemplates  map[string]protocol.AgentTemplate
 }

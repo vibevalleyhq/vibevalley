@@ -388,7 +388,7 @@
       "variant": "RepoMount",
       "op": "repo.mount",
       "module": "repo",
-      "can": ["User", "Remote"],
+      "can": ["User"],
       "about": [],
       "dry_run": null,
       "input": "MountRepo",

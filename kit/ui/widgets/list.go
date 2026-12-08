@@ -115,7 +115,7 @@ func TreeView(p components.Palette, roots []TreeItemNode, selected *myui.Signal[
 		roots,
 		func(n TreeItemNode) string { return n.ID },
 		func(n TreeItemNode) []TreeItemNode { return n.Children },
-		func(n TreeItemNode, _ myui.TreeRow) {
+		func(n TreeItemNode, r myui.TreeRow) {
 			row := myui.Row().Label(n.Label).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				if n.Icon != "" {
 					components.Icon(n.Icon, 14, p.Muted)
@@ -129,15 +129,18 @@ func TreeView(p components.Palette, roots []TreeItemNode, selected *myui.Signal[
 					components.PillBadge(n.Badge, p)
 				}
 			})
-			if onSelect != nil {
-				id := n.ID
-				row.OnClick(func() {
+			id := n.ID
+			row.OnClick(func() {
+				if r.HasChildren() {
+					r.Toggle()
+				}
+				if onSelect != nil {
 					if selected != nil {
 						selected.Set(id)
 					}
 					onSelect(id)
-				})
-			}
+				}
+			})
 		},
 	)
 	if selected != nil {

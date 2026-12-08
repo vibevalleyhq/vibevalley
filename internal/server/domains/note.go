@@ -102,6 +102,13 @@ func (n *NoteService) Create(ctx context.Context, req protocol.NoteRequest) (pro
 	if err != nil {
 		return protocol.Note{}, note.AsApiError(err)
 	}
+	if req.Issue != nil && strings.TrimSpace(*req.Issue) != "" && res.NoteType == protocol.NoteTypeDoc && n.issues != nil {
+		if iss, ierr := n.issues.Get(ctx, strings.TrimSpace(*req.Issue)); ierr == nil {
+			if iss.BodyNoteId == "" || iss.BodyNoteId == "issue-"+iss.Id || iss.BodyNoteId == "note_iss_"+iss.Id {
+				_, _ = n.issues.SetBodyNote(ctx, iss.Id, string(res.ID))
+			}
+		}
+	}
 	return res, nil
 }
 

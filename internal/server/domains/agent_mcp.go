@@ -166,7 +166,21 @@ func (a *AgentService) resolveMcpRepoRoot(requested *string) (*string, *protocol
 	return nil, nil
 }
 
+// SetMCPHTTPURL records the actual bound loopback HTTP URL (e.g. http://127.0.0.1:43123/mcp)
+// so host installation configs and discovery endpoints reflect the active listener port.
+func (a *AgentService) SetMCPHTTPURL(url string) {
+	a.mu.Lock()
+	a.mcpURLOverride = strings.TrimSpace(url)
+	a.mu.Unlock()
+}
+
 func (a *AgentService) mcpHTTPURL() string {
+	a.mu.Lock()
+	override := a.mcpURLOverride
+	a.mu.Unlock()
+	if override != "" {
+		return override
+	}
 	return fmt.Sprintf("http://127.0.0.1:%d/mcp", defaultServerMCPPort())
 }
 

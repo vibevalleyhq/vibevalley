@@ -11,6 +11,7 @@ import (
 	"image/png"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/storesql"
 	"vibevalley.dev/vibevalley/kit/core"
+	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
 
 type testEnv struct {
@@ -134,7 +136,30 @@ func newTestEnv(t *testing.T) *testEnv {
 	repo := OpenRepo(st, setting)
 	issue := OpenIssue(ctx, st)
 	channel := OpenChannel(ctx, st)
-	connector := OpenConnector(ctx, st)
+	wxMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/ilink/bot/get_bot_qrcode":
+			_, _ = w.Write([]byte(`{"qrcode":"test-qr-code","qrcode_img_content":"https://liteapp.weixin.qq.com/q/test"}`))
+		case "/ilink/bot/get_qrcode_status":
+			select {
+			case <-r.Context().Done():
+			case <-time.After(100 * time.Millisecond):
+				_, _ = w.Write([]byte(`{"status":"wait"}`))
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	connector := OpenConnectorWithOptions(ctx, st, ConnectorOptions{
+		WeixinBaseURL: wxMock.URL,
+		Moment:        50 * time.Millisecond,
+		Reconnect:     50 * time.Millisecond,
+	})
+	t.Cleanup(func() {
+		connector.Close()
+		wxMock.Close()
+	})
 	cron := OpenCron(ctx, st)
 	voice := OpenVoice(st, setting, NewFakeVoicePort())
 	game := OpenGame(ctx, st)
@@ -142,8 +167,12 @@ func newTestEnv(t *testing.T) *testEnv {
 	media := OpenMedia(ctx, st, cron)
 	noteSvc := OpenNote(ctx, st)
 	noteSvc.SetIssueService(issue)
+	issue.SetRepoService(repo)
+	issue.SetChannelService(channel)
+	issue.SetNoteService(noteSvc)
 	media.SetNoteService(noteSvc)
 	mcp := NewMcpService(issue, channel, noteSvc, agent)
+	mcp.SetSettingService(setting)
 	debug := NewDebugService(st, true, "dev", sqlSvc.Path(), st.NowMS())
 
 	return &testEnv{
@@ -283,8 +312,19 @@ func TestIssueAndGameServices(t *testing.T) {
 		t.Fatalf("issue done: %v", apiErr)
 	}
 	board := env.store.Feed.Board()
-	if board == nil {
+	if board == nil || board.Load() == nil {
 		t.Fatalf("expected BoardSlice published")
+	}
+	boardData := board.Load().Data
+	if boardData.BoardSummary.LaneCounts.Done < 1 {
+		t.Fatalf("expected BoardSummary.LaneCounts.Done >= 1 via core.ProjectBoard, got %+v", boardData.BoardSummary.LaneCounts)
+	}
+	if _, ok := boardData.BoardSummary.ByIssue[created.Issue.Id]; !ok {
+		t.Fatalf("expected BoardSummary.ByIssue entry for %s", created.Issue.Id)
+	}
+	tl, apiErr := env.issue.Timeline(env.ctx, created.Issue.Id)
+	if apiErr != nil || len(tl.Milestones) < 2 {
+		t.Fatalf("expected >= 2 timeline milestones (opened + status_changed), got len=%d err=%v", len(tl.Milestones), apiErr)
 	}
 	farm := env.store.Feed.Farm()
 	if farm == nil {
@@ -804,10 +844,18 @@ func TestNoteService(t *testing.T) {
 func TestMcpService(t *testing.T) {
 	env := newTestEnv(t)
 
-	// 1. initialize
+	// 1. initialize (default legacy 2025-06-18, explicit stateless 2026-07-28, and 2025-03-26 negotiation)
 	r := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
-	if r.Status != http.StatusOK || r.ProtocolVersion != "2025-03-26" || !strings.Contains(r.Body, `"vibevalley"`) {
+	if r.Status != http.StatusOK || r.ProtocolVersion != oarmcp.ProtocolLegacy || !strings.Contains(r.Body, `"vibevalley"`) {
 		t.Fatalf("initialize reply unexpected: %+v", r)
+	}
+	rStateless := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":14,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}`)
+	if rStateless.Status != http.StatusOK || rStateless.ProtocolVersion != oarmcp.ProtocolStateless {
+		t.Fatalf("stateless initialize negotiation unexpected: %+v", rStateless)
+	}
+	rLegacy := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
+	if rLegacy.Status != http.StatusOK || rLegacy.ProtocolVersion != "2025-03-26" {
+		t.Fatalf("legacy initialize negotiation unexpected: %+v", rLegacy)
 	}
 
 	// 2. notification -> 202 Accepted
@@ -816,31 +864,110 @@ func TestMcpService(t *testing.T) {
 		t.Fatalf("notification reply unexpected: %+v", notif)
 	}
 
-	// 3. tools/list -> all 7 tools
+	// 3. SEP-2575 server/discover + SEP-2640 skills/list & skills/get
+	disc := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":11,"method":"server/discover","params":{}}`)
+	if disc.Status != http.StatusOK || !strings.Contains(disc.Body, `"supportedProtocolVersions"`) {
+		t.Fatalf("server/discover unexpected: %+v", disc)
+	}
+	skList := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":12,"method":"skills/list","params":{}}`)
+	if skList.Status != http.StatusOK || !strings.Contains(skList.Body, `"skill://note/doc"`) {
+		t.Fatalf("skills/list missing skill://note/doc: %+v", skList)
+	}
+	skGet := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":13,"method":"skills/get","params":{"uri":"skill://note/doc"}}`)
+	if skGet.Status != http.StatusOK || !strings.Contains(skGet.Body, `"SKILL.md"`) && !strings.Contains(skGet.Body, `"content"`) {
+		t.Fatalf("skills/get unexpected: %+v", skGet)
+	}
+
+	// 4. tools/list -> all 7 original tools + expanded issue/note/channel/resource tools
 	tl := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	for _, tool := range []string{"issue_list", "issue_create", "note_list", "note_create", "note_read", "channel_send", "agent_list"} {
+	for _, tool := range []string{
+		"issue_list", "issue_create", "issue_review", "issue_timeline", "issue_diff", "issue_digest",
+		"note_list", "note_create", "note_read", "note_doc_view", "note_doc_append_block",
+		"channel_list", "channel_send", "agent_list", "session_list", "resource_read",
+	} {
 		if !strings.Contains(tl.Body, `"`+tool+`"`) {
 			t.Fatalf("tools/list missing %q: %s", tool, tl.Body)
 		}
 	}
 
-	// 4. tools/call: issue_create, note_create, channel_send, agent_list
+	// 5. tools/call: issue_create, issue_review, issue_timeline, issue_digest, note_create, note_doc_view, channel_send
 	callIssue := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_create","arguments":{"title":"Created via MCP"}}}`)
 	if callIssue.Status != http.StatusOK || !strings.Contains(callIssue.Body, "Created via MCP") {
 		t.Fatalf("issue_create via MCP failed: %+v", callIssue)
 	}
+	issuesAfter := env.issue.List(env.ctx, protocol.IssueFilter{})
+	var createdIssueID string
+	for _, it := range issuesAfter {
+		if it.Title == "Created via MCP" {
+			createdIssueID = it.Id
+			break
+		}
+	}
+	if createdIssueID == "" {
+		t.Fatalf("expected Created via MCP issue persisted")
+	}
+
+	revCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"issue_review","arguments":{"id":"`+createdIssueID+`","pass":true}}}`)
+	if revCall.Status != http.StatusOK || !strings.Contains(revCall.Body, `\"done\"`) {
+		t.Fatalf("issue_review via MCP failed: %+v", revCall)
+	}
+	tlCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"issue_timeline","arguments":{"id":"`+createdIssueID+`"}}}`)
+	if tlCall.Status != http.StatusOK || !strings.Contains(tlCall.Body, `\"milestones\"`) {
+		t.Fatalf("issue_timeline via MCP failed: %+v", tlCall)
+	}
+	digCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"issue_digest","arguments":{}}}`)
+	if digCall.Status != http.StatusOK || !strings.Contains(digCall.Body, `\"progress\"`) {
+		t.Fatalf("issue_digest via MCP failed: %+v", digCall)
+	}
+
 	callNote := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"note_create","arguments":{"title":"MCP Note","markdown":"# Hi"}}}`)
 	if callNote.Status != http.StatusOK || !strings.Contains(callNote.Body, "MCP Note") {
 		t.Fatalf("note_create via MCP failed: %+v", callNote)
 	}
+	notesList, _ := env.note.List(env.ctx, protocol.NoteListRequest{})
+	if len(notesList) == 0 {
+		t.Fatalf("expected created MCP Note")
+	}
+	noteID := string(notesList[0].ID)
+	docViewCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"note_doc_view","arguments":{"id":"`+noteID+`"}}}`)
+	if docViewCall.Status != http.StatusOK || !strings.Contains(docViewCall.Body, `\"blocks\"`) {
+		t.Fatalf("note_doc_view via MCP failed: %+v", docViewCall)
+	}
+
 	callChat := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"channel_send","arguments":{"id":"general","text":"Hello from MCP"}}}`)
 	if callChat.Status != http.StatusOK || !strings.Contains(callChat.Body, "Hello from MCP") {
 		t.Fatalf("channel_send via MCP failed: %+v", callChat)
 	}
 
-	// 5. Batch request + parse error -32700 + unknown method -32601
+	// 6. resources/list, resources/templates/list, resources/read (vv://, vibevalley://, skill://)
+	tmplList := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":60,"method":"resources/templates/list","params":{}}`)
+	if tmplList.Status != http.StatusOK || !strings.Contains(tmplList.Body, `vibevalley://note/{id}`) {
+		t.Fatalf("resources/templates/list unexpected: %+v", tmplList)
+	}
+	for _, resURI := range []string{
+		"vv://issues",
+		"vv://issue/" + createdIssueID,
+		"vv://note/" + noteID,
+		"vibevalley://note/" + noteID,
+		"skill://note/doc",
+	} {
+		rr := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":61,"method":"resources/read","params":{"uri":"`+resURI+`"}}`)
+		if rr.Status != http.StatusOK || strings.Contains(rr.Body, `"error"`) {
+			t.Fatalf("resources/read %s failed: %+v", resURI, rr)
+		}
+	}
+
+	// 7. Secret scrubbing across tool & resource results
+	secretKey := "sk-mcp-scrub-secret-token-xyz"
+	_, _ = env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Secret holder " + secretKey})
+	scrubIssue := env.mcp.HandleHTTP(env.ctx, nil, secretKey, `{"jsonrpc":"2.0","id":70,"method":"tools/call","params":{"name":"issue_list","arguments":{"closed":true}}}`)
+	if strings.Contains(scrubIssue.Body, secretKey) || !strings.Contains(scrubIssue.Body, "[REDACTED]") {
+		t.Fatalf("expected bearer token scrubbed from MCP tool output: %s", scrubIssue.Body)
+	}
+
+	// 8. Batch request + parse error -32700 + unknown method -32601
 	batch := env.mcp.HandleHTTP(env.ctx, nil, "", `[{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"issue_list","arguments":{}}},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":"b","method":"resources/list"}]`)
-	var batchResp []jsonRPCResponse
+	var batchResp []oarmcp.RpcResponse
 	if err := json.Unmarshal([]byte(batch.Body), &batchResp); err != nil || len(batchResp) != 2 {
 		t.Fatalf("batch response invalid: len=%d err=%v body=%s", len(batchResp), err, batch.Body)
 	}

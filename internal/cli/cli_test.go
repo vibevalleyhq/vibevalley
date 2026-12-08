@@ -211,7 +211,7 @@ func TestEndToEndCLICommandsAndSSE(t *testing.T) {
 		case "/api/v1/remote/status":
 			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":{"enabled":true,"listening":true,"url":"http://127.0.0.1:8890","bindAddr":"127.0.0.1","port":8890,"tailscaleOnline":false,"devices":[]}}`))
 		case "/api/v1/runtime/list":
-			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":[{"id":"claude","installation":{"available":{"path":"/usr/bin/claude"}}}]}`))
+			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":[{"id":"claude","installation":{"status":"available","path":"/usr/bin/claude"}}]}`))
 		case "/api/v1/issue/list":
 			_, _ = w.Write([]byte(`{"bizCode":0,"message":"ok","data":[{"id":"iss_1","title":"Migrate CLI"}]}`))
 		case "/api/v1/issue/delete/preview":

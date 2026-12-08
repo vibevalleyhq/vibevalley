@@ -489,6 +489,20 @@ func TestIntegrationMCPToolsCallCreateAndListEndToEnd(t *testing.T) {
 	if st != http.StatusOK || !strings.Contains(body, "From HTTP MCP") {
 		t.Fatalf("MCP issue_list missing created issue: %d %s", st, body)
 	}
+
+	// Verify runtime.mcp.list reflects the actual bound loopback listener URL.
+	env := app.InProc().Call(ctx, protocol.EndpointRuntimeMcpList.Op(), json.RawMessage("{}"))
+	if env.BizCode != 0 {
+		t.Fatalf("runtime.mcp.list failed: %+v", env)
+	}
+	var mcpList protocol.McpListResult
+	if err := json.Unmarshal(env.Data, &mcpList); err != nil {
+		t.Fatalf("decode runtime.mcp.list: %v", err)
+	}
+	wantURL := ln.URL() + "/mcp"
+	if mcpList.HttpUrl == nil || *mcpList.HttpUrl != wantURL {
+		t.Fatalf("expected runtime.mcp.list HttpUrl=%q, got %+v", wantURL, mcpList.HttpUrl)
+	}
 }
 
 func TestIntegrationMCPBatchAndMalformedJSONErrors(t *testing.T) {

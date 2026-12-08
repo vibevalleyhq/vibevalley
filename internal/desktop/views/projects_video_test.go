@@ -3,6 +3,7 @@ package views_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"image/png"
 	"math"
 	"os"
@@ -326,6 +327,20 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	tester.Frame()
 	if err := tester.Click("right-files-back-tree"); err != nil {
 		t.Fatalf("return to file tree from code viewer: %v", err)
+	}
+	tester.Frame()
+
+	// Verify expanding `internal` actually revealed its child `api` folder and `http.go` file.
+	if err := tester.Click("tree-node-internal-api"); err != nil {
+		t.Fatalf("expand internal/api subfolder: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("tree-node-internal-api-http-go"); err != nil {
+		t.Fatalf("open internal/api/http.go from expanded file tree: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("right-files-back-tree"); err != nil {
+		t.Fatalf("return to file tree after opening nested file: %v", err)
 	}
 	tester.Frame()
 
@@ -1036,5 +1051,83 @@ func TestVideoExportRealMP4NativePipeline(t *testing.T) {
 	}
 	if len(snap.ExportDigest) != 64 {
 		t.Fatalf("expected 64-char SHA-256 export receipt, got %q (status=%q)", snap.ExportDigest, snap.StatusMessage)
+	}
+}
+
+func TestProjectsFileTreeExpandsLargeAndDeepRepo(t *testing.T) {
+	sh, _, tester, tr := newProjectsVideoWorkbench(t, false)
+
+	// Populate >300 files in zzz-bulk plus a 6-level deep folder in aaa-first
+	// to ensure lazy directory loading never truncates folders or nesting depth.
+	bulkDir := filepath.Join(tr.repoDir, "zzz-bulk")
+	if err := os.MkdirAll(bulkDir, 0o755); err != nil {
+		t.Fatalf("mkdir zzz-bulk: %v", err)
+	}
+	for i := range 320 {
+		p := filepath.Join(bulkDir, fmt.Sprintf("item-%03d.txt", i))
+		if err := os.WriteFile(p, []byte("bulk\n"), 0o600); err != nil {
+			t.Fatalf("write bulk file %d: %v", i, err)
+		}
+	}
+	deepDir := filepath.Join(tr.repoDir, "aaa-first", "d2", "d3", "d4", "d5")
+	if err := os.MkdirAll(deepDir, 0o755); err != nil {
+		t.Fatalf("mkdir deep dir: %v", err)
+	}
+	deepFile := filepath.Join(deepDir, "deep.go")
+	if err := os.WriteFile(deepFile, []byte("package d5\n\nfunc Deep() int { return 42 }\n"), 0o600); err != nil {
+		t.Fatalf("write deep.go: %v", err)
+	}
+
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	for _, label := range []string{
+		"tree-node-aaa-first",
+		"tree-node-aaa-first-d2",
+		"tree-node-aaa-first-d2-d3",
+		"tree-node-aaa-first-d2-d3-d4",
+		"tree-node-aaa-first-d2-d3-d4-d5",
+	} {
+		if err := tester.Click(label); err != nil {
+			t.Fatalf("expand %s: %v", label, err)
+		}
+		tester.Frame()
+	}
+
+	// Clicking the 6-level-deep file opens the code viewer.
+	if err := tester.Click("tree-node-aaa-first-d2-d3-d4-d5-deep-go"); err != nil {
+		t.Fatalf("open deep.go in file viewer: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("right-files-back-tree"); err != nil {
+		t.Fatalf("return to file tree from deep.go: %v", err)
+	}
+	tester.Frame()
+
+	// Switching away and back triggers a disk refresh; expanded dirs must stay hydrated.
+	if err := tester.Click("right-tab-changes"); err != nil {
+		t.Fatalf("switch to changes tab: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("right-tab-files"); err != nil {
+		t.Fatalf("switch back to files tab: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("tree-node-aaa-first-d2-d3-d4-d5-deep-go"); err != nil {
+		t.Fatalf("re-open deep.go after disk refresh: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("right-files-back-tree"); err != nil {
+		t.Fatalf("return to file tree before collapse-all: %v", err)
+	}
+	tester.Frame()
+
+	// Collapse-all hides nested nodes.
+	if err := tester.Click("right-files-collapse-all"); err != nil {
+		t.Fatalf("click collapse-all: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("tree-node-aaa-first-d2"); err == nil {
+		t.Fatalf("expected aaa-first/d2 to be hidden after collapse-all")
 	}
 }
