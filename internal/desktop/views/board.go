@@ -14,6 +14,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -121,21 +122,28 @@ type boardAttachmentItem struct {
 }
 
 type boardExtraState struct {
-	createOpen       bool
-	createTitle      *myui.Signal[string]
-	createDesc       *myui.Signal[string]
-	editIssueID      protocol.IssueId
-	editTitle        *myui.Signal[string]
-	editDesc         *myui.Signal[string]
-	editPriority     protocol.Priority
-	bodyPreviewMode  bool
-	commentDraft     *myui.Signal[string]
-	confirmDeleteID  protocol.IssueId
-	statusNotice     string
-	kb               BoardKeyboardState
-	dragFSM          BoardDragFSMState
-	localComments    map[protocol.IssueId][]boardCommentItem
-	localAttachments map[protocol.IssueId][]boardAttachmentItem
+	createOpen        bool
+	createTitle       *myui.Signal[string]
+	createDesc        *myui.Signal[string]
+	editIssueID       protocol.IssueId
+	editTitle         *myui.Signal[string]
+	editDesc          *myui.Signal[string]
+	editPriority      protocol.Priority
+	bodyPreviewMode   bool
+	commentDraft      *myui.Signal[string]
+	confirmDeleteID   protocol.IssueId
+	statusNotice      string
+	kb                BoardKeyboardState
+	dragFSM           BoardDragFSMState
+	pointerDragActive bool
+	pointerDragID     protocol.IssueId
+	hoverLane         protocol.IssueStatus
+	hoverBeforeID     protocol.IssueId
+	tasks             *kitcore.TaskGroup
+	commentsLoaded    map[protocol.IssueId]bool
+	commentsLoading   map[protocol.IssueId]bool
+	localComments     map[protocol.IssueId][]boardCommentItem
+	localAttachments  map[protocol.IssueId][]boardAttachmentItem
 }
 
 var (
@@ -158,6 +166,9 @@ func getBoardExtra(w *Workbench) *boardExtraState {
 		commentDraft:     myui.NewSignal(""),
 		kb:               BoardKeyboardState{Overlay: InitialIssueOverlay()},
 		dragFSM:          InitialBoardDragFSM(),
+		tasks:            kitcore.NewTaskGroup(context.Background()),
+		commentsLoaded:   make(map[protocol.IssueId]bool),
+		commentsLoading:  make(map[protocol.IssueId]bool),
 		localComments:    make(map[protocol.IssueId][]boardCommentItem),
 		localAttachments: make(map[protocol.IssueId][]boardAttachmentItem),
 	}
@@ -471,7 +482,18 @@ func (w *Workbench) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, m
 		_ = json.Unmarshal(raw.Payload, &uploaded)
 	}
 	if uploaded.Id != "" {
-		atts := []string{uploaded.Id}
+		var existing []string
+		if board := s.Bridge.Board(); board != nil {
+			for _, iss := range board.Issues {
+				if iss.Id == id {
+					for _, att := range iss.Attachments {
+						existing = append(existing, att.Id)
+					}
+					break
+				}
+			}
+		}
+		atts := append(existing, uploaded.Id)
 		_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), protocol.IssueUpdateInput{
 			Id:          string(id),
 			Attachments: &atts,
@@ -544,7 +566,19 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 
 	myui.Column().
 		Label("board-view").
+		Focusable().
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		OnKey(func(ev myui.KeyEvent) bool {
+			if c := myui.Current(); c != nil && c.FocusTakesText() {
+				return false
+			}
+			key := mapBoardKeyEvent(ev)
+			if key == "" {
+				return false
+			}
+			res := w.HandleBoardKeyInput(s, key)
+			return res.Handled
+		}).
 		Children(func() {
 			// Single clean 44px Papertrails toolbar matching live VDP issues-board-light.png.
 			components.Toolbar(p, func() {
@@ -833,10 +867,18 @@ func (w *Workbench) renderBoardKanban(
 		grouped[col] = append(grouped[col], iss)
 	}
 
+	ex := getBoardExtra(w)
+	boardExtraMu.Lock()
+	pointerDragActive := ex.pointerDragActive
+	pointerDragID := ex.pointerDragID
+	hoverLane := ex.hoverLane
+	hoverBeforeID := ex.hoverBeforeID
+	boardExtraMu.Unlock()
+
 	// Match live VDP issues-board-light.png: show the 4 active working columns at full width
 	// by default, expanding to all 6 lanes when Display->Closed is enabled or dragging.
 	visibleCols := boardColumns[:4]
-	if showClosed || drag.Phase != DragIdle {
+	if showClosed || drag.Phase != DragIdle || pointerDragActive {
 		visibleCols = boardColumns
 	}
 
@@ -863,7 +905,8 @@ func (w *Workbench) renderBoardKanban(
 					for _, col := range visibleCols {
 						colStatus := col.Status
 						colIssues := grouped[colStatus]
-						isDropHover := drag.Phase == DragDropTarget && drag.HoverStatus == colStatus
+						isDropHover := (drag.Phase == DragDropTarget && drag.HoverStatus == colStatus) ||
+							(pointerDragActive && hoverLane == colStatus)
 						colAttrs := []style.Attr{
 							style.Grow(1),
 							style.MinWidth(180),
@@ -884,6 +927,13 @@ func (w *Workbench) renderBoardKanban(
 						myui.Column().
 							Label("board-col-" + string(colStatus)).
 							Style(colAttrs...).
+							OnDragOver(func(_ boardCardDrag, over bool) {
+								w.setBoardPointerHoverLane(s, colStatus, over)
+							}).
+							OnDrop(func(d boardCardDrag, _ myui.Point) {
+								w.clearBoardPointerDrag(s)
+								w.MoveOrPlaceIssue(s, d.ID, d.From, colStatus, "")
+							}).
 							Children(func() {
 								// Column header: status ring + title + muted count pill (TSX LaneHeader: h-[22px] gap-1.5 px-1)
 								myui.Row().Style(
@@ -937,10 +987,20 @@ func (w *Workbench) renderBoardKanban(
 										}
 										for i := range colIssues {
 											iss := colIssues[i]
+											if pointerDragActive && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
+												myui.Box().
+													Label("board-drop-indicator").
+													Style(
+														style.Width(style.Percent(100)),
+														style.Height(2),
+														style.Radius(999),
+														style.Background(p.Accent),
+													)
+											}
 											w.renderBoardIssueCard(
 												s, p, board, iss, issueByID,
 												iss.Id == selectedID,
-												drag.Phase != DragIdle && drag.IssueID == iss.Id,
+												(drag.Phase != DragIdle && drag.IssueID == iss.Id) || (pointerDragActive && pointerDragID == iss.Id),
 											)
 										}
 									})
@@ -1013,13 +1073,26 @@ func (w *Workbench) renderBoardIssueCard(
 	// TSX CardView.tsx:134-135: only show loud PriorityMark for urgent/high.
 	showPriority := iss.Priority == protocol.PriorityUrgent || iss.Priority == protocol.PriorityHigh
 
+	cardLane := normalizeBoardStatus(iss.Status)
 	myui.ButtonBase().
 		Label(fmt.Sprintf("#%d %s", iss.Number, iss.Title)).
 		Style(attrs...).
+		Drag(boardCardDrag{ID: issID, From: cardLane}).
+		OnDragging(func(active bool) {
+			w.setBoardPointerDragging(s, issID, active)
+		}).
+		OnDragOver(func(_ boardCardDrag, over bool) {
+			w.setBoardPointerHoverCard(s, cardLane, issID, over)
+		}).
+		OnDrop(func(d boardCardDrag, _ myui.Point) {
+			w.clearBoardPointerDrag(s)
+			w.MoveOrPlaceIssue(s, d.ID, d.From, cardLane, issID)
+		}).
 		OnClick(func() {
 			w.mu.Lock()
 			w.SelectedIssueID = issID
 			w.mu.Unlock()
+			w.ensureBoardCommentsLoaded(s, issID)
 			s.Bump()
 		}).
 		Children(func() {
@@ -1299,6 +1372,23 @@ func (w *Workbench) renderBoardSchedule(
 	}
 	sched := board.BoardSummary.Schedule
 
+	const dayMs int64 = 86_400_000
+	nowMs := time.Now().UnixMilli()
+	winStart := nowMs - 3*dayMs
+	winEnd := nowMs + 11*dayMs
+	for _, iss := range issues {
+		if iss.StartAt != nil && int64(*iss.StartAt) < winStart {
+			winStart = int64(*iss.StartAt) - dayMs
+		}
+		if iss.DueAt != nil && int64(*iss.DueAt) > winEnd {
+			winEnd = int64(*iss.DueAt) + dayMs
+		}
+	}
+	if winEnd-winStart < 14*dayMs {
+		winEnd = winStart + 14*dayMs
+	}
+	midMs := winStart + (winEnd-winStart)/2
+
 	myui.Column().
 		Label("board-schedule").
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).
@@ -1315,6 +1405,18 @@ func (w *Workbench) renderBoardSchedule(
 				components.PillBadge(fmt.Sprintf("%d %s", len(sched.UnscheduledIds), s.L("未排期", "unscheduled")), p)
 			})
 
+			// Date scale header
+			myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(12), style.Align(style.Center), style.Gap(12)).Children(func() {
+				myui.Box().Style(style.Width(240 + 80))
+				myui.Row().Style(style.Grow(1), style.Justify(style.SpaceBetween)).Children(func() {
+					myui.Text(formatShortDay(winStart)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+					myui.Text(formatShortDay(midMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+					myui.Text(s.L("今天 ", "Today ") + formatShortDay(nowMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Accent))
+					myui.Text(formatShortDay(winEnd)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+				})
+				myui.Box().Style(style.Width(170))
+			})
+
 			components.ScrollContainer(p, func() {
 				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 					if len(sched.Scheduled) > 0 {
@@ -1323,7 +1425,7 @@ func (w *Workbench) renderBoardSchedule(
 							if !ok {
 								continue
 							}
-							w.renderScheduleRow(s, p, iss, &entry.Span, iss.Id == selectedID)
+							w.renderScheduleRow(s, p, iss, &entry.Span, iss.Id == selectedID, winStart, winEnd)
 						}
 					} else {
 						for _, iss := range issues {
@@ -1331,7 +1433,7 @@ func (w *Workbench) renderBoardSchedule(
 							if bi, ok := board.BoardSummary.ByIssue[iss.Id]; ok {
 								span = bi.Schedule
 							}
-							w.renderScheduleRow(s, p, iss, span, iss.Id == selectedID)
+							w.renderScheduleRow(s, p, iss, span, iss.Id == selectedID, winStart, winEnd)
 						}
 					}
 					if len(issues) == 0 {
@@ -1352,7 +1454,10 @@ func (w *Workbench) renderScheduleRow(
 	iss protocol.Issue,
 	span *protocol.IssueScheduleSpan,
 	selected bool,
+	winStart int64,
+	winEnd int64,
 ) {
+	const dayMs int64 = 86_400_000
 	issID := iss.Id
 	bg := p.Card
 	border := p.ShellBorder
@@ -1362,7 +1467,14 @@ func (w *Workbench) renderScheduleRow(
 	}
 	dateText := s.L("未排期", "Unscheduled")
 	barColor := p.Accent
+	itemStart := iss.CreatedAt
+	if itemStart <= 0 {
+		itemStart = winStart + 3*dayMs
+	}
+	itemEnd := itemStart + 2*dayMs
 	if span != nil {
+		itemStart = span.StartMs
+		itemEnd = span.EndMs
 		dateText = fmt.Sprintf("%s → %s (%dd)", formatShortDay(span.StartMs), formatShortDay(span.EndMs), span.DurationDays)
 		if span.Overdue {
 			barColor = p.Berry
@@ -1373,13 +1485,33 @@ func (w *Workbench) renderScheduleRow(
 		startStr := "—"
 		dueStr := "—"
 		if iss.StartAt != nil {
-			startStr = formatShortDay(int64(*iss.StartAt))
+			itemStart = int64(*iss.StartAt)
+			startStr = formatShortDay(itemStart)
 		}
 		if iss.DueAt != nil {
-			dueStr = formatShortDay(int64(*iss.DueAt))
+			itemEnd = int64(*iss.DueAt)
+			dueStr = formatShortDay(itemEnd)
+		} else {
+			itemEnd = itemStart + 2*dayMs
 		}
 		dateText = startStr + " → " + dueStr
 	}
+	totalSpan := float32(max(dayMs, winEnd-winStart))
+	leftPct := float32(itemStart-winStart) / totalSpan * 100.0
+	if leftPct < 0 {
+		leftPct = 0
+	}
+	if leftPct > 92 {
+		leftPct = 92
+	}
+	widthPct := float32(max(dayMs, itemEnd-itemStart)) / totalSpan * 100.0
+	if widthPct < 6 {
+		widthPct = 6
+	}
+	if leftPct+widthPct > 100 {
+		widthPct = 100 - leftPct
+	}
+	issCopy := iss
 
 	myui.ButtonBase().
 		Label("schedule-row-"+iss.Id).
@@ -1413,8 +1545,11 @@ func (w *Workbench) renderScheduleRow(
 				style.NoWrap(true),
 			)
 			components.Tag(issueStatusLabel(s, iss.Status), statusTone(iss.Status), p)
-			myui.Box().Style(style.Grow(1), style.Height(8), style.Radius(4), style.Background(p.Well)).Children(func() {
-				myui.Box().Style(style.Width(style.Percent(58)), style.Height(8), style.Radius(4), style.Background(barColor))
+			myui.Row().Style(style.Grow(1), style.Height(10), style.Radius(5), style.Background(p.Well), style.Align(style.Center)).Children(func() {
+				if leftPct > 0 {
+					myui.Box().Style(style.Width(style.Percent(leftPct)), style.Height(10))
+				}
+				myui.Box().Style(style.Width(style.Percent(widthPct)), style.Height(8), style.Radius(4), style.Background(barColor))
 			})
 			myui.Text(dateText).Style(
 				style.Font(components.DefaultTypography.Mono),
@@ -1422,6 +1557,14 @@ func (w *Workbench) renderScheduleRow(
 				style.TextColor(p.Muted),
 				style.NoWrap(true),
 			)
+			myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
+				components.ActionButton("-1d", components.ButtonGhost, p).OnClick(func() {
+					w.shiftIssueScheduleDays(s, issCopy, -1)
+				})
+				components.ActionButton("+1d", components.ButtonGhost, p).OnClick(func() {
+					w.shiftIssueScheduleDays(s, issCopy, 1)
+				})
+			})
 		})
 }
 
@@ -1982,6 +2125,26 @@ func (w *Workbench) renderIssueDetailDrawer(
 							})
 						}
 
+						myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
+							myui.Text(s.L("优先级", "Priority")).Style(
+								style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+							for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
+								prVal := prOpt
+								variant := components.ButtonGhost
+								if editPrio == prVal {
+									variant = components.ButtonSecondary
+								}
+								components.ActionButton(strings.ToUpper(string(prVal)), variant, p).
+									Label("issue-edit-prio-" + string(prVal)).
+									OnClick(func() {
+										boardExtraMu.Lock()
+										ex.editPriority = prVal
+										boardExtraMu.Unlock()
+										s.Bump()
+									})
+							}
+						})
+
 						myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 							issID := iss.Id
 							issNum := iss.Number
@@ -1992,6 +2155,11 @@ func (w *Workbench) renderIssueDetailDrawer(
 								_ = w.RefineBoardIssue(s, issID, ex.editDesc.Get())
 							})
 							components.ActionButtonWithIcon("attach", s.L("上传附件", "Attach"), components.ButtonSecondary, p).Label("issue-attach").OnClick(func() {
+								if s.PickFilesAsync(s.L("选择工单附件", "Attach Files"), true, func(paths []string) {
+									w.attachPickedIssueFiles(s, issID, paths)
+								}) {
+									return
+								}
 								noteBody := fmt.Sprintf("# Issue #%d\n%s\n", issNum, ex.editTitle.Get())
 								_ = w.AttachIssueFile(s, issID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
 							})

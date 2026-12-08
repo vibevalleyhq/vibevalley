@@ -49,6 +49,64 @@ type testEnv struct {
 	debug     *DebugService
 }
 
+func TestIssueBoardRankPlacementAndCrossLaneBefore(t *testing.T) {
+	env := newTestEnv(t)
+	a, apiErr := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "First"})
+	if apiErr != nil {
+		t.Fatalf("create A: %v", apiErr)
+	}
+	b, apiErr := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Second"})
+	if apiErr != nil {
+		t.Fatalf("create B: %v", apiErr)
+	}
+	c, apiErr := env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Third"})
+	if apiErr != nil {
+		t.Fatalf("create C: %v", apiErr)
+	}
+
+	// Intra-lane reorder: place C before A in Backlog.
+	beforeA := a.Issue.Id
+	if _, apiErr := env.issue.Update(env.ctx, protocol.IssueUpdateInput{
+		Id:     c.Issue.Id,
+		Before: &beforeA,
+	}); apiErr != nil {
+		t.Fatalf("intra-lane reorder C before A: %v", apiErr)
+	}
+
+	list := env.issue.List(env.ctx, protocol.IssueFilter{})
+	// Expect C before A before B in core.IssueOrder.
+	byID := map[string]protocol.Issue{}
+	for _, iss := range list {
+		byID[iss.Id] = iss
+	}
+	if byID[c.Issue.Id].Rank == nil || byID[a.Issue.Id].Rank == nil || !(*byID[c.Issue.Id].Rank < *byID[a.Issue.Id].Rank) {
+		t.Fatalf("expected C.Rank < A.Rank, got C=%v A=%v", byID[c.Issue.Id].Rank, byID[a.Issue.Id].Rank)
+	}
+
+	// Cross-lane move: move A to Todo, then move B to Todo before A.
+	if _, apiErr := env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{
+		Id:     a.Issue.Id,
+		Status: protocol.IssueStatusTodo,
+	}); apiErr != nil {
+		t.Fatalf("move A to todo: %v", apiErr)
+	}
+	if _, apiErr := env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{
+		Id:     b.Issue.Id,
+		Status: protocol.IssueStatusTodo,
+		Edit:   &protocol.IssueUpdate{Before: &beforeA},
+	}); apiErr != nil {
+		t.Fatalf("move B to todo before A: %v", apiErr)
+	}
+	list2 := env.issue.List(env.ctx, protocol.IssueFilter{})
+	byID2 := map[string]protocol.Issue{}
+	for _, iss := range list2 {
+		byID2[iss.Id] = iss
+	}
+	if byID2[b.Issue.Id].Rank == nil || byID2[a.Issue.Id].Rank == nil || !(*byID2[b.Issue.Id].Rank < *byID2[a.Issue.Id].Rank) {
+		t.Fatalf("expected cross-lane B.Rank < A.Rank, got B=%v A=%v", byID2[b.Issue.Id].Rank, byID2[a.Issue.Id].Rank)
+	}
+}
+
 func newTestEnv(t *testing.T) *testEnv {
 	t.Helper()
 	ctx := context.Background()

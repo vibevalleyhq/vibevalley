@@ -216,6 +216,11 @@ func (s *IssueService) Update(ctx context.Context, req protocol.IssueUpdateInput
 	if req.DeliveryReceipt != nil {
 		iss.DeliveryReceipt = req.DeliveryReceipt
 	}
+	if req.Before != nil {
+		if err := s.placeIssueInLane(ctx, &iss, strings.TrimSpace(*req.Before)); err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+	}
 	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -242,6 +247,55 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 	if req.DeliveryReceipt != nil {
 		iss.DeliveryReceipt = req.DeliveryReceipt
 	}
+	if req.Edit != nil {
+		if req.Edit.Title != nil {
+			if t := strings.TrimSpace(*req.Edit.Title); t != "" {
+				iss.Title = t
+			}
+		}
+		if req.Edit.Description != nil {
+			iss.Description = *req.Edit.Description
+		}
+		if req.Edit.Repo != nil {
+			iss.Repo = req.Edit.Repo
+		}
+		if req.Edit.Agent != nil {
+			iss.AssignedAgent = req.Edit.Agent
+		}
+		if req.Edit.MachineId != nil {
+			iss.MachineId = req.Edit.MachineId
+		}
+		if req.Edit.Priority != nil {
+			iss.Priority = *req.Edit.Priority
+		}
+		if req.Edit.Deliver != nil {
+			iss.Deliver = *req.Edit.Deliver
+		}
+		if req.Edit.Parent != nil {
+			iss.Parent = req.Edit.Parent
+		}
+		if req.Edit.BlockedBy != nil {
+			iss.BlockedBy = *req.Edit.BlockedBy
+		}
+		if req.Edit.Tags != nil {
+			iss.Tags = *req.Edit.Tags
+		}
+		if req.Edit.StartAt != nil {
+			iss.StartAt = req.Edit.StartAt
+		}
+		if req.Edit.DueAt != nil {
+			iss.DueAt = req.Edit.DueAt
+		}
+		if req.Edit.Owner != nil {
+			iss.Owner = req.Edit.Owner
+		}
+		if req.Edit.Relations != nil {
+			iss.Relations = *req.Edit.Relations
+		}
+		if req.Edit.DeliveryReceipt != nil {
+			iss.DeliveryReceipt = req.Edit.DeliveryReceipt
+		}
+	}
 	iss.Stage = protocol.IssueStage{State: stageForStatus(req.Status), Since: &now}
 	if req.Status == protocol.IssueStatusTodo && iss.QueuedAt == nil {
 		iss.QueuedAt = &now
@@ -250,6 +304,15 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 		iss.ClosedAt = &now
 	} else {
 		iss.ClosedAt = nil
+	}
+	if req.Edit != nil && req.Edit.Before != nil {
+		if err := s.placeIssueInLane(ctx, &iss, strings.TrimSpace(*req.Edit.Before)); err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
+	} else if prev != req.Status && iss.Rank == nil {
+		if err := s.placeIssueInLane(ctx, &iss, ""); err != nil {
+			return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		}
 	}
 	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -265,6 +328,93 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 	}
 	s.PublishBoard(ctx)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
+}
+
+// placeIssueInLane assigns target.Rank so core.IssueOrder places target immediately
+// before beforeID within target.Status (or at the end of the lane if beforeID is empty).
+func (s *IssueService) placeIssueInLane(ctx context.Context, target *protocol.Issue, beforeID string) error {
+	all, err := s.store.SQL.Issue.All(ctx)
+	if err != nil {
+		return err
+	}
+	siblings := make([]protocol.Issue, 0, len(all))
+	for _, iss := range all {
+		if iss.Status == target.Status && iss.Id != target.Id {
+			siblings = append(siblings, iss)
+		}
+	}
+	slices.SortFunc(siblings, core.IssueOrder)
+
+	const step int64 = 1000
+	if len(siblings) == 0 {
+		r := step
+		target.Rank = &r
+		return nil
+	}
+
+	// Normalize any missing or non-monotonic sibling ranks so midpoint math is always valid.
+	var prev int64
+	for i := range siblings {
+		if siblings[i].Rank == nil || (i > 0 && *siblings[i].Rank <= prev) {
+			r := int64(i+1) * step
+			if i > 0 && r <= prev {
+				r = prev + step
+			}
+			siblings[i].Rank = &r
+			if err := s.store.SQL.Issue.Put(ctx, &siblings[i]); err != nil {
+				return err
+			}
+		}
+		prev = *siblings[i].Rank
+	}
+
+	if beforeID == "" {
+		r := *siblings[len(siblings)-1].Rank + step
+		target.Rank = &r
+		return nil
+	}
+
+	idx := -1
+	for i := range siblings {
+		if siblings[i].Id == beforeID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		r := *siblings[len(siblings)-1].Rank + step
+		target.Rank = &r
+		return nil
+	}
+	if idx == 0 {
+		r := *siblings[0].Rank - step
+		target.Rank = &r
+		return nil
+	}
+	lo := *siblings[idx-1].Rank
+	hi := *siblings[idx].Rank
+	if hi-lo > 1 {
+		r := lo + (hi-lo)/2
+		target.Rank = &r
+		return nil
+	}
+
+	// Dense collision: renumber lane cleanly leaving a full step slot before idx.
+	var slot int64 = 1
+	for i := range siblings {
+		if i == idx {
+			r := slot * step
+			target.Rank = &r
+			slot++
+		}
+		r := slot * step
+		siblings[i].Rank = &r
+		if err := s.store.SQL.Issue.Put(ctx, &siblings[i]); err != nil {
+			return err
+		}
+		slot++
+	}
+	return nil
 }
 
 // PreviewStatusUpdate returns a dry-run preview of a status transition.
