@@ -419,6 +419,10 @@ struct IslandRowView: View {
   let titleFont: Font
   let detailFont: Font
   let badgeFont: Font
+  let ctaLabel: String
+  let accessibilityLabelText: String
+  let accessibilityValueText: String
+  let accessibilityHintText: String
   let onOpen: (String) -> Void
 
   @State private var hovered = false
@@ -529,9 +533,8 @@ struct IslandRowView: View {
 
         if row.needsHuman {
           let badgeColor = row.tone == .stuck ? islandBerry : islandWheat
-          let label = row.tone == .stuck ? "去处理" : "去拍板"
           HStack(spacing: 3) {
-            Text(label)
+            Text(ctaLabel)
               .font(badgeFont)
             Image(systemName: "arrow.up.right")
               .font(.system(size: 8, weight: .bold))
@@ -592,6 +595,10 @@ struct IslandRowView: View {
       .contentShape(Rectangle())
     }
     .buttonStyle(IslandPressButtonStyle(reduceMotion: reduceMotion))
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(accessibilityLabelText)
+    .accessibilityValue(accessibilityValueText)
+    .accessibilityHint(accessibilityHintText)
     .onHover { isOver in
       withAnimation(.easeOut(duration: 0.14)) {
         hovered = isOver
@@ -651,6 +658,8 @@ struct ZenIdleView: View {
     }
     .padding(.horizontal, 14)
     .frame(height: IslandLayout.rowHeight)
+    .accessibilityElement(children: .combine)
+    .accessibilityLabel(message)
     .onAppear {
       guard !reduceMotion else { return }
       withAnimation(.easeInOut(duration: 2.2).repeatForever(autoreverses: true)) {

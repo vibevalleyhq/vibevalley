@@ -1,0 +1,377 @@
+package runtime
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+
+	"vibevalley.dev/vibevalley/kit/agent/ai"
+	"vibevalley.dev/vibevalley/kit/agent/core"
+	"vibevalley.dev/vibevalley/kit/agent/durable"
+	"vibevalley.dev/vibevalley/kit/agent/extensions"
+	"vibevalley.dev/vibevalley/kit/agent/harness"
+	"vibevalley.dev/vibevalley/kit/agent/prompts"
+	"vibevalley.dev/vibevalley/kit/agent/resources"
+	"vibevalley.dev/vibevalley/kit/agent/tools"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/kit/oar"
+)
+
+// ID is the canonical OAR runtime identifier for VibeValley's built-in agent runtime.
+const ID = "vivian"
+
+const defaultSystemPrompt = "You are a careful software engineer working in the user's repository through tools. Read before you change; keep changes small and focused; run the project's tests when they exist; say plainly what you did and what you could not do."
+
+// KeySource resolves the API key used by the built-in DeepSeek model client.
+type KeySource func() string
+
+// DefaultRegistry returns an OAR Registry containing every external runtime plus `vivian`.
+func DefaultRegistry() *oar.Registry {
+	reg := oar.DefaultRuntimes()
+	reg.Register(NewUnconfiguredRuntime())
+	return reg
+}
+
+// VibeValleyRuntime implements oar.Runtime for the built-in durable `vivian` agent.
+type VibeValleyRuntime struct {
+	key    KeySource
+	dir    string
+	client ai.ModelClient
+	search tools.SearchResolver
+
+	execMu    sync.Mutex
+	execution *harness.SharedExecution
+}
+
+// NewUnconfiguredRuntime constructs a standalone runtime storing conversations under
+// `<os.TempDir()>/v-agent-conversations` with no configured API key.
+func NewUnconfiguredRuntime() *VibeValleyRuntime {
+	return NewVibeValleyRuntime(func() string { return "" }, filepath.Join(os.TempDir(), "v-agent-conversations"))
+}
+
+// NewVibeValleyRuntime constructs a `vivian` OAR runtime backed by SQLite storage under dir.
+func NewVibeValleyRuntime(key KeySource, dir string) *VibeValleyRuntime {
+	if key == nil {
+		key = func() string { return "" }
+	}
+	return &VibeValleyRuntime{
+		key:    key,
+		dir:    dir,
+		search: tools.SearchSettingsFromEnv,
+	}
+}
+
+// WithSearch overrides the web search settings resolver and returns r.
+func (r *VibeValleyRuntime) WithSearch(resolver tools.SearchResolver) *VibeValleyRuntime {
+	if resolver != nil {
+		r.search = resolver
+	}
+	return r
+}
+
+// WithExecution binds a pre-initialized SharedExecution harness and returns r.
+func (r *VibeValleyRuntime) WithExecution(exec *harness.SharedExecution) *VibeValleyRuntime {
+	r.execMu.Lock()
+	r.execution = exec
+	r.execMu.Unlock()
+	return r
+}
+
+// WithClient overrides the underlying ModelClient (primarily for deterministic tests).
+func (r *VibeValleyRuntime) WithClient(client ai.ModelClient) *VibeValleyRuntime {
+	r.client = client
+	return r
+}
+
+func (r *VibeValleyRuntime) resolveClient() ai.ModelClient {
+	if r.client != nil {
+		return r.client
+	}
+	key := r.key
+	return ai.NewDeepSeekClient(func() string { return key() })
+}
+
+func (r *VibeValleyRuntime) ensureExecution(ctx context.Context) (*harness.SharedExecution, error) {
+	r.execMu.Lock()
+	defer r.execMu.Unlock()
+	if r.execution != nil {
+		return r.execution, nil
+	}
+	if err := os.MkdirAll(r.dir, 0o755); err != nil {
+		return nil, oar.IoError(err.Error())
+	}
+	store, err := durable.OpenSQLiteFileStore(ctx, filepath.Join(r.dir, "execution.db"))
+	if err != nil {
+		return nil, oar.IoError(err.Error())
+	}
+	h := harness.FromStore(store, harness.WorkersOnly{})
+	h.RegisterExtension(extensions.DefaultGovernanceExtension())
+	h.RegisterExtension(extensions.NewBudgetExtension())
+	h.RegisterExtension(extensions.DefaultGraderExtension())
+	h.RegisterExtension(extensions.DefaultTodoExtension().WithoutGlobalTools())
+	h.RegisterExtension(extensions.NewSubagentExtension("VibeValley").WithoutGlobalTools())
+	h.RegisterExtension(extensions.NewCodeModeExtension())
+	if err := h.Recover(ctx); err != nil {
+		h.Close(ctx)
+		_ = store.Close(ctx)
+		return nil, oar.IoError(err.Error())
+	}
+	r.execution = harness.NewSharedExecution(h)
+	return r.execution, nil
+}
+
+// Close shuts down the lazily initialized harness and durable store, if opened.
+func (r *VibeValleyRuntime) Close(ctx context.Context) {
+	r.execMu.Lock()
+	exec := r.execution
+	r.execution = nil
+	r.execMu.Unlock()
+	if exec != nil {
+		exec.Harness.Close(ctx)
+		_ = exec.Store().Close(ctx)
+	}
+}
+
+func (r *VibeValleyRuntime) ID() string          { return ID }
+func (r *VibeValleyRuntime) DisplayName() string { return "Vivian" }
+
+func (r *VibeValleyRuntime) Capabilities() oar.Capabilities {
+	if spec, ok := oar.LookupRuntimeSpec(ID); ok && spec != nil {
+		return spec.Capabilities
+	}
+	return oar.Capabilities{
+		Resume:             true,
+		Steer:              true,
+		Queue:              true,
+		PermissionRequests: true,
+		ModelSelection:     true,
+		Subagents:          true,
+		Usage:              true,
+	}
+}
+
+func (r *VibeValleyRuntime) RefusedOptions() []oar.RefusableOption {
+	return oar.RuntimeRefusedOptions(ID)
+}
+
+func (r *VibeValleyRuntime) ProbesStartAgent() bool { return false }
+
+func (r *VibeValleyRuntime) Installation(_ context.Context) oar.Installation {
+	if r.client != nil || strings.TrimSpace(r.key()) != "" {
+		ver := "0.1.0"
+		return oar.Installation{
+			Kind:    oar.InstallAvailable,
+			Version: &ver,
+			Path:    "(built in)",
+		}
+	}
+	return oar.Installation{Kind: oar.InstallMissingApiKey}
+}
+
+func (r *VibeValleyRuntime) ListModels(_ context.Context) ([]oar.ModelInfo, error) {
+	cat := ai.Catalog()
+	models := make([]oar.ModelInfo, 0, len(cat))
+	for _, spec := range cat {
+		info := oar.NewModelInfo(spec.ID, spec.DisplayName)
+		if len(spec.EffortLevels) > 0 {
+			info.EffortLevels = append([]string(nil), spec.EffortLevels...)
+		}
+		info.IsDefault = spec.IsDefault
+		models = append(models, info)
+	}
+	return models, nil
+}
+
+func (r *VibeValleyRuntime) AccountUsage(ctx context.Context) (oar.AccountUsage, error) {
+	if r.client != nil {
+		return oar.AccountUsage{
+			Kind:   oar.AccountUsageUnsupported,
+			Reason: "capability_unavailable",
+		}, nil
+	}
+	key := strings.TrimSpace(r.key())
+	if key == "" {
+		return oar.AccountUsage{
+			Kind:   oar.AccountUsageReauthRequired,
+			Reason: "credentials_missing",
+		}, nil
+	}
+	client := ai.NewDeepSeekClient(func() string { return key })
+	balance, err := client.FetchBalance(ctx)
+	if err != nil {
+		return oar.AccountUsage{
+			Kind:   oar.AccountUsageUnsupported,
+			Reason: err.Error(),
+		}, nil
+	}
+	parts := make([]string, 0, len(balance.BalanceInfos))
+	for _, b := range balance.BalanceInfos {
+		parts = append(parts, fmt.Sprintf("%.2f %s", b.TotalBalance, b.Currency))
+	}
+	plan := "DeepSeek API"
+	if len(parts) > 0 {
+		plan = fmt.Sprintf("DeepSeek API (%s)", strings.Join(parts, ", "))
+	}
+	return oar.AccountUsage{
+		Kind:        oar.AccountUsageAvailable,
+		Plan:        &plan,
+		RateLimited: !balance.IsAvailable,
+		Windows:     []oar.UsageWindow{},
+	}, nil
+}
+
+func isValidSessionID(id string) bool {
+	if !strings.HasPrefix(id, "vv-") {
+		return false
+	}
+	for i := 0; i < len(id); i++ {
+		b := id[i]
+		isAlnum := (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9')
+		if !isAlnum && b != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *VibeValleyRuntime) Open(ctx context.Context, opts oar.SessionOptions) (oar.Session, error) {
+	if err := oar.CheckCwd(opts.Cwd); err != nil {
+		return nil, err
+	}
+
+	var requestedRaw string
+	if opts.Model != nil {
+		requestedRaw = strings.TrimSpace(*opts.Model)
+	}
+	var model string
+	switch {
+	case requestedRaw == "":
+		if spec, ok := ai.FindModel(ai.DefaultModel); ok {
+			model = spec.ID
+		} else {
+			model = ai.DefaultModel
+		}
+	case strings.HasPrefix(requestedRaw, "deepseek-official/"):
+		stripped := strings.TrimPrefix(requestedRaw, "deepseek-official/")
+		if spec, ok := ai.FindModel(stripped); ok {
+			model = spec.ID
+		} else if strings.TrimSpace(ai.StripProviderPrefix(requestedRaw)) == "" {
+			return nil, oar.UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", ID, requestedRaw))
+		} else {
+			model = requestedRaw
+		}
+	case strings.TrimSpace(ai.StripProviderPrefix(requestedRaw)) == "":
+		return nil, oar.UnsupportedError("model", fmt.Sprintf("%s has no model `%s`", ID, requestedRaw))
+	default:
+		model = requestedRaw
+	}
+
+	shared, err := r.ensureExecution(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	if opts.Resume != nil {
+		id := *opts.Resume
+		if !isValidSessionID(id) {
+			return nil, oar.RejectedError("session_not_found: " + id)
+		}
+		conv := harness.WorkerConversation(id)
+		if err := shared.Store().Read(ctx, func(rd *durable.Read) error {
+			_, err := rd.Conversation(conv)
+			return err
+		}); err != nil {
+			if durable.IsKind(err, durable.ErrMissing) {
+				return nil, oar.RejectedError("session_not_found: " + id)
+			}
+			return nil, oar.IoError(err.Error())
+		}
+	}
+
+	sessionID := "vv-" + kitcore.NewToken()
+	if opts.Resume != nil {
+		sessionID = *opts.Resume
+	}
+
+	system := defaultSystemPrompt
+	if opts.SystemPrompt != nil {
+		system = *opts.SystemPrompt
+	}
+	if opts.AppendSystemPrompt != nil {
+		system += "\n\n" + *opts.AppendSystemPrompt
+	}
+
+	dirs := resources.DefaultSkillDirs(opts.Cwd)
+	skills := resources.ScanSkills(dirs)
+	if len(skills) > 0 {
+		system += prompts.Get().Skills.SectionHeading
+		system += resources.SkillIndex(skills, 160)
+	}
+
+	ws := tools.NewWorkspace(opts.Cwd)
+	if len(opts.Env) > 0 {
+		ws.Env = make(map[string]string, len(opts.Env))
+		for _, kv := range opts.Env {
+			ws.Env[kv.Key] = kv.Value
+		}
+	}
+
+	permMode := opts.PermissionMode.Effective()
+	brain := core.NewBrain(r.resolveClient(), model, system)
+	brain.Effort = opts.Effort
+	brain.Cwd = opts.Cwd
+	if permMode == oar.PermissionPlan {
+		brain.Tools = tools.ReadOnlyTools(ws)
+	} else {
+		brain.Tools = tools.CodingTools(ws)
+	}
+	brain.Tools = append(brain.Tools, resources.NewLoadSkill(func() []resources.SkillInfo {
+		return resources.ScanSkills(dirs)
+	}))
+	brain.Tools = append(brain.Tools, extensions.TodoTools(extensions.NewTodoGraph())...)
+	brain.Tools = append(brain.Tools, tools.WebTools(r.search)...)
+	if permMode != oar.PermissionPlan {
+		brain.Tools = append(brain.Tools, core.AdaptTypedTool(&extensions.SpawnAgent{Parent: "VibeValley"}))
+	}
+
+	if len(opts.McpServers) > 0 {
+		var cfg resources.McpConfig
+		if err := json.Unmarshal(oar.McpConfig(opts.McpServers), &cfg); err != nil {
+			return nil, oar.UnsupportedError("mcp_servers", err.Error())
+		}
+		hub := resources.ConnectMcpHub(ctx, cfg)
+		brain.Tools = append(brain.Tools, hub.Tools()...)
+	}
+
+	if len(opts.DisallowedTools) > 0 {
+		filtered := brain.Tools[:0]
+		for _, t := range brain.Tools {
+			if !slices.Contains(opts.DisallowedTools, t.Spec().Name) {
+				filtered = append(filtered, t)
+			}
+		}
+		brain.Tools = filtered
+	}
+
+	var recFile *oar.RecordFile
+	if opts.RecordTo != "" {
+		recFile, err = oar.OpenRecordFile(opts.RecordTo)
+		if err != nil {
+			return nil, err
+		}
+	}
+	modelCopy := model
+	recorder := oar.StartRecorder(recFile, ID, sessionID, opts.Cwd, &modelCopy)
+	sc := oar.NewSessionCore(ID, sessionID, recorder)
+	sc.EmitRoot(oar.EventKind{
+		Type:      oar.EventSessionStarted,
+		SessionID: sessionID,
+		Model:     &modelCopy,
+	})
+	return openWorkerDriver(ctx, shared, sessionID, brain, sc, opts.Cwd, permMode, r.Capabilities())
+}

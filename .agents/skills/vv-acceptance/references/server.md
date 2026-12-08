@@ -1,57 +1,49 @@
 # 验收服务端
 
-[验收](.agents/skills/vv-acceptance/SKILL.md)分册：在隔离沙箱调接口、核对 6 路域切片（`/api/v1/slice/{name}`：`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`），并用 CLI 跑通工单派发、交回与完成。
+[验收](../SKILL.md)分册：在隔离临时目录启动 `vibevalley-server`，用 `vibevalley-cli` 核对 `/api/v1/health`、6 路域切片（`/api/v1/slice/{name}`：`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）与工单流转。
 
 ## 什么时候用
 
-- 改了 `crates/server`（模块、路由、[app.rs](crates/server/src/app.rs)、[main.rs](crates/server/src/main.rs)）、`crates/core`、`crates/cli` 或 `crates/protocol`。
-- 默认带 `--scripted-helper`（`VIBEVALLEY_TEST_RUNTIMES=1`，使用 [runtime.rs](crates/server/src/fake/runtime.rs) 的替身 `pi`）；调用真实 `claude`/`codex` 会消耗额度，须先获用户授权。
+- 改了 `internal/server`、`internal/storesql`、`internal/core`、`internal/cli` 或 `internal/protocol`。
+- 调用真实外部编码 CLI 或付费模型前须先获用户授权。
 
 ## 准备
 
-1. `cargo test -p <受影响 crate>` 与 `just check --only rust`。
-2. `cargo build -p vibevalley-server -p vibevalley-cli`（沙箱不自动重编）。
-3. 改了接口或契约时先跑 `just gen`（或 `just gen-capabilities-check`）。
+1. `go test ./internal/server/... ./internal/storesql/... ./internal/cli/...` 与 `just check`。
+2. `CGO_ENABLED=1 go test -race ./internal/storesql/... ./internal/server/... ./internal/cli/...`（涉及并发/存储改动）。
+3. `go build -o /tmp/vv-bin/vibevalley-server ./cmd/vibevalley-server && go build -o /tmp/vv-bin/vibevalley-cli ./cmd/vibevalley-cli`。
 
 ## 步骤
 
-1. **接口与切片验收**：
+1. **隔离启动服务端**：
 
    ```bash
-   vpx scripts/release/verify-server.ts -- sh -c '
-     "$VIBEVALLEY_VERIFY_CLI" state --slice board --json &&
-     "$VIBEVALLEY_VERIFY_CLI" issue list --json
-   '
+   TMP="$(mktemp -d /tmp/vv-srv-XXXXXX)"
+   VIBEVALLEY_HOME="$TMP/home" VIBEVALLEY_WORK_ROOT="$TMP/work" VIBEVALLEY_PORT=18790 \
+     /tmp/vv-bin/vibevalley-server >"$TMP/server.log" 2>&1 &
+   SRV_PID=$!
    ```
 
-2. **工单派发 → 交回 → 完成全链路**（带 `--scripted-helper`）：
+2. **健康检查、切片与工单验证**：
 
    ```bash
-   vpx scripts/release/verify-server.ts --scripted-helper -- sh -c '
-     vv() { "$VIBEVALLEY_VERIFY_CLI" "$@"; }
-     set -e
-     vv issue create 写打卡并提交 --repo clock --agent docs
-     vv issue status 1 todo
-     vv issue show 1 --watch --timeout 60
-     vv issue diff 1 --json
-     vv issue status 1 done --dry-run --json
-     vv issue status 1 done --json
-     git -C "$(vv repo list --json | jq -r ".[0].path")" log --oneline main
-   '
+   CLI="/tmp/vv-bin/vibevalley-cli --server http://127.0.0.1:18790"
+   $CLI doctor --json
+   $CLI state --slice board --json
+   $CLI issue list --json
    ```
 
-   被拒命令退出码为 3，stderr 末行输出含 `next` 的 JSON；断言失败分支用 `|| true` 接住检查。
-3. **真实帮工 MCP（仅获授权时）**：先跑 `cargo test -p vibevalley-server --test session --test mcp`；去掉 `--scripted-helper`，用 `env -u OAR_SUBAGENT_DEPTH vpx scripts/release/verify-server.ts -- sh <脚本>` 验真农机调 `vibevalley` MCP（`session_list` → `issue_report`）及非法 Bearer 请求 `POST /mcp` 返回鉴权错误且不回显凭证。
+3. **鉴权与边界验证**（涉及 `/mcp` 或远程门时）：确认无 Bearer 令牌请求 `POST /mcp` 返回 `401`，非法路径穿越返回 `400`。
 
 ## 证据
 
-`command.stdout.log` 的关键 JSON、`ready.json`、`health.json`、`result.json`（`code: 0`、`stopped: true`）；涉及页面时补跑 [app.md](.agents/skills/vv-acceptance/references/app.md)。
+记录执行命令、退出码、`doctor --json` 与 `state --slice board --json` 关键字段，以及 `$TMP/server.log` 无 panic/error 结论。
 
 ## 出错时
 
-- **派活被拒或帮工不动**：漏传 `--scripted-helper`，或标题未命中 [runtime.rs](crates/server/src/fake/runtime.rs) 关键词。
-- **行为仍是旧的**：未重跑 `cargo build -p vibevalley-server -p vibevalley-cli` 或 `CARGO_TARGET_DIR` 不一致。
+- **启动失败**：查 `$TMP/server.log`（迁移失败或端口占用）。
+- **doctor 退出非零**：检查 `runtimes`、`state` SSE 与 `server` 项输出。
 
 ## 收拾
 
-沙箱自动停进程并删除临时目录，无额外清理。
+`kill "$SRV_PID" && wait "$SRV_PID" 2>/dev/null || true; rm -rf "$TMP" /tmp/vv-bin`。

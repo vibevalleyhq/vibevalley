@@ -1,6 +1,0 @@
-[alias]
-ward = "run --package v-ward --bin ward --"
-
-[env]
-CARGO_FORK_AUTO_UPDATE = "0"
-CARGO_SHARE_WORKSPACE_UNITS = "0"

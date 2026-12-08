@@ -6,16 +6,16 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| 记忆 CRUD、去重、300 条淘汰、`gse` 中文分词与相关性召回（`pick`）、脱敏与记忆工具 | 提示词拼装与轨迹记录（[帮工](docs/subsystems/session.md)）、技能书（[档案和农机](docs/subsystems/agent.md)） |
+| 记忆 CRUD、去重、300 条淘汰、`gse` 中文分词与相关性召回（`pick`）、脱敏与记忆工具 | 提示词拼装与轨迹记录（[帮工](session.md)）、技能书（[档案和农机](agent.md)） |
 
 ## 在哪
 
-`crates/agent/src/memory/`（`Memories`、纯规则 `rules.rs` 与 `gse.rs` 分词）、`crates/server/src/agent/tool/memory.rs`。接口见 [capabilities.md](docs/reference/capabilities.md)（`memory.*`）。
+`internal/agent/memory/`（`store.go`、纯规则 `rules.go`、`prompt.go` 与 `gse.go` 分词）、`internal/storesql/memory.go`。接口见 [capabilities.md](../reference/capabilities.md)（`memory.*`）。
 
 ## 模型和不变量
 
 - **按档案共享与用户主权**：同档案多 `Session` 共享 `memory` 表；界面录入记 `author: "user"`，Agent 整理事务绝不覆盖用户条目。
-- **容量、去重与脱敏**：单条 ≤ 300 字、每档案 ≤ 300 条（超限同事务淘汰最久未召回）；同仓库相似度 ≥ 0.8 跳过写入；出站文本经 `rules.rs` 脱敏。
+- **容量、去重与脱敏**：单条 ≤ 300 字、每档案 ≤ 300 条（超限同事务淘汰最久未召回）；同仓库相似度 ≥ 0.8 跳过写入；出站文本经 `rules.go` 脱敏。
 - **纯函数召回与原子整理**：排除当前会话已召回与自写条目，单次召回 ≤ 8 条、总长 ≤ 1,600 字；整理替换在单笔事务执行，任一失败整组回滚。
 
 ## 为什么这样
@@ -28,4 +28,4 @@
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-execution memory`、`cargo test -p vibevalley-server --test memory`。
+- `go test ./internal/agent/memory/... ./internal/storesql/...`

@@ -6,23 +6,23 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| 账本落盘与折叠（`Progress`）、每日任务结算、田头小摊、等级计算与地块/特效派生 | 工单流转与交付（[工单](docs/subsystems/issue.md)）、git 扫描（[仓库](docs/subsystems/repo.md)）、3D 纸雕渲染（[农场的皮](docs/subsystems/farm.md)） |
+| 账本落盘与折叠（`Progress`）、每日任务结算、田头小摊、等级计算与地块/特效派生 | 工单流转与交付（[工单](issue.md)）、git 扫描（[仓库](repo.md)）、像素农场渲染（[农场的皮](farm.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/game/` | `Game` 服务：账本落盘、事实订阅、每日任务、小摊与空地预约 |
-| `crates/core/src/game/` | 纯函数：账本折叠、金币/连胜/等级、小摊目录、每日任务与成就种子（`crates/core/data/seeds.json`） |
+| `internal/server/domains/game.go` | `Game` 服务：账本落盘、事实订阅、每日任务、小摊与空地预约 |
+| `internal/core/game_*.go`、`internal/core/data/` | 纯函数：账本折叠、金币/连胜/等级、小摊目录、每日任务与成就种子 |
 
-接口见 [capabilities.md](docs/reference/capabilities.md)（`game.*`）。
+接口见 [capabilities.md](../reference/capabilities.md)（`game.*`）。
 
 ## 模型和不变量
 
 - **只奖真实交付，不奖消耗**：金币、连胜与收成成就仅在工单合入或父子工单完成时发放，轮数、命令数与 token 消耗不计奖；任一帮工回合 `failed` 连胜归零。
 - **田头小摊边界**：仅售庭院摆件与工单模板，不售并发槽位或加速道具。
 - **账本唯一持久源**：`Progress` 不单存，启动按 `ledger.jsonl` 全量重折并跳过坏行；写盘失败仅记日志，绝不阻塞主业务。
-- **独立切片推送**：`FarmView` 与 `GameEffect` 经独立 `SliceKind::Farm` 推送，成就与战绩按需查询。
+- **独立切片推送**：`FarmFrame` 与 `GameEffect` 经独立 `farm` 切片推送，成就与战绩按需查询。
 
 ## 为什么这样
 
@@ -31,4 +31,4 @@
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-server --test game`、`cargo test -p vibevalley-core`。
+- `go test ./internal/core/... ./internal/server/domains/...`

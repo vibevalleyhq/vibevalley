@@ -1,0 +1,2756 @@
+{
+  "endpoint_count": 232,
+  "native_endpoint_count": 3,
+  "subscription_count": 7,
+  "biz_code_count": 48,
+  "endpoints": [
+    {
+      "variant": "AgentList",
+      "op": "agent.list",
+      "module": "agent",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<Agent>"
+    },
+    {
+      "variant": "AgentValidate",
+      "op": "agent.validate",
+      "module": "agent",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "AgentValidateRequest",
+      "result": "Vec<AgentValidation>"
+    },
+    {
+      "variant": "AgentCreate",
+      "op": "agent.create",
+      "module": "agent",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "Agent",
+      "result": "Agent"
+    },
+    {
+      "variant": "AgentUpdate",
+      "op": "agent.update",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "Agent",
+      "result": "Agent"
+    },
+    {
+      "variant": "AgentRegister",
+      "op": "agent.register",
+      "module": "agent",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "AgentRegisterInput",
+      "result": "Agent"
+    },
+    {
+      "variant": "AgentDelete",
+      "op": "agent.delete",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": "agent.previewDelete",
+      "input": "AgentDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "AgentPreviewDelete",
+      "op": "agent.previewDelete",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "AgentDeleteInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "AgentTemplateList",
+      "op": "agent.template.list",
+      "module": "agent",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<AgentTemplate>"
+    },
+    {
+      "variant": "AgentTemplateInstall",
+      "op": "agent.template.install",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "AgentTemplateInstallInput",
+      "result": "Agent"
+    },
+    {
+      "variant": "AgentTemplateUpdate",
+      "op": "agent.template.update",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["agent"],
+      "dry_run": null,
+      "input": "AgentTemplateUpdateInput",
+      "result": "Agent"
+    },
+    {
+      "variant": "AgentTemplateAdd",
+      "op": "agent.template.add",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["path"],
+      "dry_run": null,
+      "input": "AgentTemplateAddInput",
+      "result": "AgentTemplate"
+    },
+    {
+      "variant": "AgentTemplateDelete",
+      "op": "agent.template.delete",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "AgentDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "SkillList",
+      "op": "skill.list",
+      "module": "agent",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<Skill>"
+    },
+    {
+      "variant": "SkillCreate",
+      "op": "skill.create",
+      "module": "agent",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "Skill",
+      "result": "Skill"
+    },
+    {
+      "variant": "SkillUpdate",
+      "op": "skill.update",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "Skill",
+      "result": "Skill"
+    },
+    {
+      "variant": "SkillDelete",
+      "op": "skill.delete",
+      "module": "agent",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SkillDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "RuntimeList",
+      "op": "runtime.list",
+      "module": "runtime",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<RuntimeInfo>"
+    },
+    {
+      "variant": "RuntimeRefresh",
+      "op": "runtime.refresh",
+      "module": "runtime",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "RuntimeRefreshInput",
+      "result": "RuntimeInfo"
+    },
+    {
+      "variant": "RuntimeSettingUpdate",
+      "op": "runtime.setting.update",
+      "module": "runtime",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "RuntimeSettingUpdateInput",
+      "result": "RuntimeInfo"
+    },
+    {
+      "variant": "RuntimeMcpList",
+      "op": "runtime.mcp.list",
+      "module": "runtime",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "McpListInput",
+      "result": "McpListResult"
+    },
+    {
+      "variant": "RuntimeMcpInstall",
+      "op": "runtime.mcp.install",
+      "module": "runtime",
+      "can": ["User"],
+      "about": ["host"],
+      "dry_run": null,
+      "input": "McpInstallInput",
+      "result": "McpHostInfo"
+    },
+    {
+      "variant": "RuntimeMcpUninstall",
+      "op": "runtime.mcp.uninstall",
+      "module": "runtime",
+      "can": ["User"],
+      "about": ["host"],
+      "dry_run": null,
+      "input": "McpUninstallInput",
+      "result": "McpHostInfo"
+    },
+    {
+      "variant": "RuntimeMcpServerList",
+      "op": "runtime.mcpServer.list",
+      "module": "runtime",
+      "can": ["User", "Remote"],
+      "about": ["host"],
+      "dry_run": null,
+      "input": "McpServerListInput",
+      "result": "McpServerListResult"
+    },
+    {
+      "variant": "RuntimeMcpServerSave",
+      "op": "runtime.mcpServer.save",
+      "module": "runtime",
+      "can": ["User"],
+      "about": ["host"],
+      "dry_run": null,
+      "input": "McpServerSaveInput",
+      "result": "McpServerListResult"
+    },
+    {
+      "variant": "RuntimeMcpServerToggle",
+      "op": "runtime.mcpServer.toggle",
+      "module": "runtime",
+      "can": ["User"],
+      "about": ["host"],
+      "dry_run": null,
+      "input": "McpServerToggleInput",
+      "result": "McpServerListResult"
+    },
+    {
+      "variant": "RuntimeMcpServerRemove",
+      "op": "runtime.mcpServer.remove",
+      "module": "runtime",
+      "can": ["User"],
+      "about": ["host"],
+      "dry_run": null,
+      "input": "McpServerRemoveInput",
+      "result": "McpServerListResult"
+    },
+    {
+      "variant": "MemoryList",
+      "op": "memory.list",
+      "module": "memory",
+      "can": ["User", "Remote"],
+      "about": ["agent"],
+      "dry_run": null,
+      "input": "MemoryListInput",
+      "result": "MemoryList"
+    },
+    {
+      "variant": "MemoryRecall",
+      "op": "memory.recall",
+      "module": "memory",
+      "can": ["User", "Remote"],
+      "about": ["agent"],
+      "dry_run": null,
+      "input": "MemoryRecallInput",
+      "result": "RecallPreview"
+    },
+    {
+      "variant": "MemoryCreate",
+      "op": "memory.create",
+      "module": "memory",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["agent"],
+      "dry_run": null,
+      "input": "MemoryCreateInput",
+      "result": "Memory"
+    },
+    {
+      "variant": "MemorySearch",
+      "op": "memory.search",
+      "module": "memory",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "MemorySearchInput",
+      "result": "MemorySearch"
+    },
+    {
+      "variant": "MemoryDelete",
+      "op": "memory.delete",
+      "module": "memory",
+      "can": ["User", "Remote"],
+      "about": ["agent", "memory"],
+      "dry_run": "memory.previewDelete",
+      "input": "MemoryDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "MemoryPreviewDelete",
+      "op": "memory.previewDelete",
+      "module": "memory",
+      "can": ["User", "Remote"],
+      "about": ["agent", "memory"],
+      "dry_run": null,
+      "input": "MemoryDeleteInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "RepoPrSubmit",
+      "op": "repo.pr.submit",
+      "module": "repo",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "SubmitBranch",
+      "result": "BranchPublication"
+    },
+    {
+      "variant": "GithubGet",
+      "op": "github.get",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "GitHubStatus"
+    },
+    {
+      "variant": "GithubRefresh",
+      "op": "github.refresh",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "GitHubStatus"
+    },
+    {
+      "variant": "RepoList",
+      "op": "repo.list",
+      "module": "repo",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<RepoSummary>"
+    },
+    {
+      "variant": "RepoValidate",
+      "op": "repo.validate",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "NewRepo",
+      "result": "Validation"
+    },
+    {
+      "variant": "RepoCreate",
+      "op": "repo.create",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "NewRepo",
+      "result": "RepoSummary"
+    },
+    {
+      "variant": "RepoMount",
+      "op": "repo.mount",
+      "module": "repo",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MountRepo",
+      "result": "RepoSummary"
+    },
+    {
+      "variant": "RepoUnmount",
+      "op": "repo.unmount",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "RepoUnmountInput",
+      "result": null
+    },
+    {
+      "variant": "RepoLanguageList",
+      "op": "repo.language.list",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "RepoLanguageListInput",
+      "result": "RepoLanguages"
+    },
+    {
+      "variant": "RepoTemplateList",
+      "op": "repo.template.list",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "RepoTemplateListInput",
+      "result": "RepoTemplates"
+    },
+    {
+      "variant": "RepoActivityGet",
+      "op": "repo.activity.get",
+      "module": "repo",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "RepoActivityGetInput",
+      "result": "RepoActivity"
+    },
+    {
+      "variant": "SessionStop",
+      "op": "session.stop",
+      "module": "session",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionStopInput",
+      "result": null
+    },
+    {
+      "variant": "SessionList",
+      "op": "session.list",
+      "module": "session",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "SessionListInput",
+      "result": "Vec<Session>"
+    },
+    {
+      "variant": "SessionGet",
+      "op": "session.get",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionGetInput",
+      "result": "Session"
+    },
+    {
+      "variant": "SessionEventList",
+      "op": "session.event.list",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionEventListInput",
+      "result": "SessionEventPage"
+    },
+    {
+      "variant": "SessionOpenWorkspace",
+      "op": "session.openWorkspace",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "SessionOpenWorkspaceInput",
+      "result": "SessionWorkspace"
+    },
+    {
+      "variant": "SessionCloseWorkspace",
+      "op": "session.closeWorkspace",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionCloseWorkspaceInput",
+      "result": null
+    },
+    {
+      "variant": "SessionSend",
+      "op": "session.send",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionSendInput",
+      "result": "Session"
+    },
+    {
+      "variant": "SessionRespondPermission",
+      "op": "session.respondPermission",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionRespondPermissionInput",
+      "result": null
+    },
+    {
+      "variant": "SessionRespondInteraction",
+      "op": "session.respondInteraction",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionRespondInteractionInput",
+      "result": null
+    },
+    {
+      "variant": "SessionSetConfig",
+      "op": "session.setConfig",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionSetConfigInput",
+      "result": "SessionWorkspace"
+    },
+    {
+      "variant": "SessionChildTranscript",
+      "op": "session.childTranscript",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionChildTranscriptInput",
+      "result": "SessionChildTranscript"
+    },
+    {
+      "variant": "SessionCompact",
+      "op": "session.compact",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionCompactInput",
+      "result": "SessionCompactResult"
+    },
+    {
+      "variant": "SessionRunCode",
+      "op": "session.runCode",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionRunCodeInput",
+      "result": "SessionRunCodeResult"
+    },
+    {
+      "variant": "SessionEvalCreate",
+      "op": "session.eval.create",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "SessionEvalRequest",
+      "result": "SessionEval"
+    },
+    {
+      "variant": "SessionApprovalList",
+      "op": "session.approval.list",
+      "module": "session",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SessionApprovalListInput",
+      "result": "Vec<SessionApproval>"
+    },
+    {
+      "variant": "SessionApprovalResolve",
+      "op": "session.approval.resolve",
+      "module": "session",
+      "can": ["User"],
+      "about": ["id", "taskId", "toolCallId"],
+      "dry_run": null,
+      "input": "SessionApprovalResolveInput",
+      "result": null
+    },
+    {
+      "variant": "IssueConversationGet",
+      "op": "issue.conversation.get",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueConversationGetInput",
+      "result": "Option<String>"
+    },
+    {
+      "variant": "IssueGithubList",
+      "op": "issue.github.list",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueGithubListInput",
+      "result": "Vec<GitHubRef>"
+    },
+    {
+      "variant": "IssueCommentList",
+      "op": "issue.comment.list",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueCommentListInput",
+      "result": "Vec<IssueComment>"
+    },
+    {
+      "variant": "IssueCommentCreate",
+      "op": "issue.comment.create",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueCommentCreateInput",
+      "result": "Applied"
+    },
+    {
+      "variant": "IssueCommentDelete",
+      "op": "issue.comment.delete",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueCommentDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "IssueDiffGet",
+      "op": "issue.diff.get",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueDiffGetInput",
+      "result": "Changes"
+    },
+    {
+      "variant": "IssueHistoryList",
+      "op": "issue.history.list",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<IssueHistory>"
+    },
+    {
+      "variant": "IssueList",
+      "op": "issue.list",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "IssueFilter",
+      "result": "Vec<Issue>"
+    },
+    {
+      "variant": "IssueReview",
+      "op": "issue.review",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueReviewInput",
+      "result": "Issue"
+    },
+    {
+      "variant": "IssueSplit",
+      "op": "issue.split",
+      "module": "issue",
+      "can": ["User", "Remote", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueSplitInput",
+      "result": "String"
+    },
+    {
+      "variant": "IssueGet",
+      "op": "issue.get",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueGetInput",
+      "result": "Issue"
+    },
+    {
+      "variant": "IssueRunList",
+      "op": "issue.run.list",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueRunListInput",
+      "result": "Vec<Run>"
+    },
+    {
+      "variant": "IssueTimelineGet",
+      "op": "issue.timeline.get",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueTimelineGetInput",
+      "result": "IssueTimeline"
+    },
+    {
+      "variant": "IssueCreate",
+      "op": "issue.create",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "IssueRequest",
+      "result": "AppliedIssue"
+    },
+    {
+      "variant": "IssueUpdate",
+      "op": "issue.update",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueUpdateInput",
+      "result": "AppliedIssue"
+    },
+    {
+      "variant": "IssueEvidenceAttach",
+      "op": "issue.evidence.attach",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueEvidenceInput",
+      "result": "Vec<ComparePair>"
+    },
+    {
+      "variant": "IssueDelete",
+      "op": "issue.delete",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": "issue.previewDelete",
+      "input": "IssueDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "IssuePreviewDelete",
+      "op": "issue.previewDelete",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueDeleteInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "IssueStatusUpdate",
+      "op": "issue.status.update",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": "issue.status.previewUpdate",
+      "input": "IssueStatusUpdateInput",
+      "result": "AppliedIssue"
+    },
+    {
+      "variant": "IssueStatusPreviewUpdate",
+      "op": "issue.status.previewUpdate",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueStatusUpdateInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "IssueRefine",
+      "op": "issue.refine",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "IssueRefineInput",
+      "result": "Issue"
+    },
+    {
+      "variant": "IssueRetroGet",
+      "op": "issue.retro.get",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "IssueRetroGetInput",
+      "result": "IssueRetroReport"
+    },
+    {
+      "variant": "IssueDigestGet",
+      "op": "issue.digest.get",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "IssueDigestGetInput",
+      "result": "MorningDigest"
+    },
+    {
+      "variant": "IssueTriageList",
+      "op": "issue.triage.list",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<BacklogTriageSuggestion>"
+    },
+    {
+      "variant": "IssueTriageSuggest",
+      "op": "issue.triage.suggest",
+      "module": "issue",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["issueId"],
+      "dry_run": null,
+      "input": "BacklogTriageSuggestInput",
+      "result": "BacklogTriageSuggestion"
+    },
+    {
+      "variant": "IssueTriageConfirm",
+      "op": "issue.triage.confirm",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BacklogTriageConfirmInput",
+      "result": "AppliedIssue"
+    },
+    {
+      "variant": "IssueTriageDismiss",
+      "op": "issue.triage.dismiss",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BacklogTriageDismissInput",
+      "result": null
+    },
+    {
+      "variant": "CronCreate",
+      "op": "cron.create",
+      "module": "cron",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "CronRequest",
+      "result": "Cron"
+    },
+    {
+      "variant": "CronList",
+      "op": "cron.list",
+      "module": "cron",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<Cron>"
+    },
+    {
+      "variant": "CronUpdate",
+      "op": "cron.update",
+      "module": "cron",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "CronUpdateInput",
+      "result": null
+    },
+    {
+      "variant": "CronDelete",
+      "op": "cron.delete",
+      "module": "cron",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": "cron.previewDelete",
+      "input": "CronDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "CronPreviewDelete",
+      "op": "cron.previewDelete",
+      "module": "cron",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "CronDeleteInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "ChannelMessageSend",
+      "op": "channel.message.send",
+      "module": "channel",
+      "can": ["User", "Remote", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "SayRequest",
+      "result": null
+    },
+    {
+      "variant": "ChannelCreate",
+      "op": "channel.create",
+      "module": "channel",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "ChannelRequest",
+      "result": "String"
+    },
+    {
+      "variant": "ChannelUpdate",
+      "op": "channel.update",
+      "module": "channel",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelUpdateInput",
+      "result": null
+    },
+    {
+      "variant": "ChannelMessageList",
+      "op": "channel.message.list",
+      "module": "channel",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelMessageListInput",
+      "result": "Vec<ChatMessage>"
+    },
+    {
+      "variant": "ChannelMarkRead",
+      "op": "channel.markRead",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelMarkReadInput",
+      "result": null
+    },
+    {
+      "variant": "ChannelMessageUpdate",
+      "op": "channel.message.update",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MessageEdit",
+      "result": "ChatMessage"
+    },
+    {
+      "variant": "ChannelMessageDelete",
+      "op": "channel.message.delete",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": "channel.message.previewDelete",
+      "input": "ChannelMessageDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "ChannelMessagePreviewDelete",
+      "op": "channel.message.previewDelete",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelMessageDeleteInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "ChannelMessageSearch",
+      "op": "channel.message.search",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "MessageSearch",
+      "result": "Vec<MessageHit>"
+    },
+    {
+      "variant": "ChannelReactionSet",
+      "op": "channel.reaction.set",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ReactionSet",
+      "result": "ChatMessage"
+    },
+    {
+      "variant": "ChannelPinSet",
+      "op": "channel.pin.set",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelPinSetInput",
+      "result": "ChatMessage"
+    },
+    {
+      "variant": "ChannelPinList",
+      "op": "channel.pin.list",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelPinListInput",
+      "result": "Vec<ChatMessage>"
+    },
+    {
+      "variant": "ChannelThreadCreate",
+      "op": "channel.thread.create",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelThreadCreateInput",
+      "result": "String"
+    },
+    {
+      "variant": "ChannelArchiveSet",
+      "op": "channel.archive.set",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "OnSet",
+      "result": null
+    },
+    {
+      "variant": "ChannelDelete",
+      "op": "channel.delete",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": "channel.previewDelete",
+      "input": "ChannelPinListInput",
+      "result": null
+    },
+    {
+      "variant": "ChannelPreviewDelete",
+      "op": "channel.previewDelete",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelPinListInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "ChannelDirectCreate",
+      "op": "channel.direct.create",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["agent"],
+      "dry_run": null,
+      "input": "ChannelDirectCreateInput",
+      "result": "String"
+    },
+    {
+      "variant": "ChannelNotifySet",
+      "op": "channel.notify.set",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NotifyRequest",
+      "result": null
+    },
+    {
+      "variant": "ChannelMarkUnread",
+      "op": "channel.markUnread",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ChannelMarkUnreadInput",
+      "result": null
+    },
+    {
+      "variant": "ChannelList",
+      "op": "channel.list",
+      "module": "channel",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<Channel>"
+    },
+    {
+      "variant": "ChannelUnreadList",
+      "op": "channel.unread.list",
+      "module": "channel",
+      "can": ["User", "Remote", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<ChannelUnread>"
+    },
+    {
+      "variant": "ConnectorLogin",
+      "op": "connector.login",
+      "module": "connector",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ConnectorLoginInput",
+      "result": "ConnectorStatus"
+    },
+    {
+      "variant": "ConnectorVerify",
+      "op": "connector.verify",
+      "module": "connector",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ConnectorVerifyInput",
+      "result": "ConnectorStatus"
+    },
+    {
+      "variant": "ConnectorLogout",
+      "op": "connector.logout",
+      "module": "connector",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ConnectorLogoutInput",
+      "result": "ConnectorStatus"
+    },
+    {
+      "variant": "ConnectorChannelSet",
+      "op": "connector.channel.set",
+      "module": "connector",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ConnectorChannelSetInput",
+      "result": "ConnectorStatus"
+    },
+    {
+      "variant": "MediaDialogueCreate",
+      "op": "media.dialogue.create",
+      "module": "media",
+      "can": ["User", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaSpeakersRequest",
+      "result": "MediaAudioJob"
+    },
+    {
+      "variant": "MediaVoiceDesignCreate",
+      "op": "media.voiceDesign.create",
+      "module": "media",
+      "can": ["User", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaVoiceDesignRequest",
+      "result": "MediaAudioJob"
+    },
+    {
+      "variant": "MediaCloneCreate",
+      "op": "media.clone.create",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaCloneRequest",
+      "result": "MediaAudioJob"
+    },
+    {
+      "variant": "MediaTranscriptionCreate",
+      "op": "media.transcription.create",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaTranscriptionRequest",
+      "result": "MediaAudioJob"
+    },
+    {
+      "variant": "MediaAudioResume",
+      "op": "media.audio.resume",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "MediaAudioJob"
+    },
+    {
+      "variant": "MediaAudioPreviewCleanup",
+      "op": "media.audio.previewCleanup",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "Preview"
+    },
+    {
+      "variant": "MediaAudioCleanup",
+      "op": "media.audio.cleanup",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": "media.audio.previewCleanup",
+      "input": "MediaJobRequest",
+      "result": "MediaAudioJob"
+    },
+    {
+      "variant": "MediaInputCreate",
+      "op": "media.input.create",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaInputRequest",
+      "result": "MediaInput"
+    },
+    {
+      "variant": "MediaInputAdopt",
+      "op": "media.input.adopt",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaInputAdoptInput",
+      "result": "MediaInput"
+    },
+    {
+      "variant": "MediaInputList",
+      "op": "media.input.list",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<MediaInput>"
+    },
+    {
+      "variant": "MediaInputDelete",
+      "op": "media.input.delete",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": "media.input.previewDelete",
+      "input": "MediaJobRequest",
+      "result": null
+    },
+    {
+      "variant": "MediaInputPreviewDelete",
+      "op": "media.input.previewDelete",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "Preview"
+    },
+    {
+      "variant": "MediaImageCreate",
+      "op": "media.image.create",
+      "module": "media",
+      "can": ["User", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaImageRequest",
+      "result": "MediaImageJob"
+    },
+    {
+      "variant": "MediaUnderstandingCreate",
+      "op": "media.understanding.create",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaUnderstandingRequest",
+      "result": "MediaUnderstandingJob"
+    },
+    {
+      "variant": "MediaUnderstandingAuthorize",
+      "op": "media.understanding.authorize",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaUnderstandingAuthorizationRequest",
+      "result": "MediaUnderstandingJob"
+    },
+    {
+      "variant": "MediaUnderstandingStart",
+      "op": "media.understanding.start",
+      "module": "media",
+      "can": ["Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "MediaUnderstandingJob"
+    },
+    {
+      "variant": "MediaSpeechCreate",
+      "op": "media.speech.create",
+      "module": "media",
+      "can": ["User", "Orchestrator"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaSpeechRequest",
+      "result": "MediaSpeechJob"
+    },
+    {
+      "variant": "MediaSpeechResume",
+      "op": "media.speech.resume",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "MediaSpeechJob"
+    },
+    {
+      "variant": "MediaUnderstandingCleanup",
+      "op": "media.understanding.cleanup",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "MediaUnderstandingJob"
+    },
+    {
+      "variant": "MediaJobGet",
+      "op": "media.job.get",
+      "module": "media",
+      "can": ["User", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "MediaJob"
+    },
+    {
+      "variant": "MediaJobCancel",
+      "op": "media.job.cancel",
+      "module": "media",
+      "can": ["User", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "MediaJob"
+    },
+    {
+      "variant": "MediaJobPreviewRelease",
+      "op": "media.job.previewRelease",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "Preview"
+    },
+    {
+      "variant": "MediaJobRelease",
+      "op": "media.job.release",
+      "module": "media",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": "media.job.previewRelease",
+      "input": "MediaJobRequest",
+      "result": "MediaJob"
+    },
+    {
+      "variant": "MediaJobDownload",
+      "op": "media.job.download",
+      "module": "media",
+      "can": ["User", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "MediaJobRequest",
+      "result": "MediaJob"
+    },
+    {
+      "variant": "MediaJobList",
+      "op": "media.job.list",
+      "module": "media",
+      "can": ["User", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<MediaJob>"
+    },
+    {
+      "variant": "LibraryItemList",
+      "op": "library.item.list",
+      "module": "media",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "LibraryListRequest",
+      "result": "LibraryItems"
+    },
+    {
+      "variant": "LibraryItemAdd",
+      "op": "library.item.add",
+      "module": "media",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "LibraryAddRequest",
+      "result": "LibraryItem"
+    },
+    {
+      "variant": "LibraryItemDelete",
+      "op": "library.item.delete",
+      "module": "media",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": "library.item.previewDelete",
+      "input": "LibraryItemDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "LibraryItemPreviewDelete",
+      "op": "library.item.previewDelete",
+      "module": "media",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "LibraryItemDeleteInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "VoiceMossVerify",
+      "op": "voice.moss.verify",
+      "module": "voice",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Validation"
+    },
+    {
+      "variant": "NoteList",
+      "op": "note.list",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "NoteListRequest",
+      "result": "Vec<Note>"
+    },
+    {
+      "variant": "NoteGet",
+      "op": "note.get",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteGetInput",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteContentGet",
+      "op": "note.content.get",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteReadRequest",
+      "result": "NoteContent"
+    },
+    {
+      "variant": "NoteCreate",
+      "op": "note.create",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "NoteRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteVersionCreate",
+      "op": "note.version.create",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteVersionRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteUpdate",
+      "op": "note.update",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteUpdateRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteDelete",
+      "op": "note.delete",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": "note.previewDelete",
+      "input": "NoteDeleteInput",
+      "result": null
+    },
+    {
+      "variant": "NotePreviewDelete",
+      "op": "note.previewDelete",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteDeleteInput",
+      "result": "Preview"
+    },
+    {
+      "variant": "NoteTreeMove",
+      "op": "note.tree.move",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteTreeMoveRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteLinkList",
+      "op": "note.link.list",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["entityId"],
+      "dry_run": null,
+      "input": "EntityLinkListRequest",
+      "result": "EntityLinkListResult"
+    },
+    {
+      "variant": "EntityLinkList",
+      "op": "entity.link.list",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["entityId"],
+      "dry_run": null,
+      "input": "EntityLinkListRequest",
+      "result": "EntityLinkListResult"
+    },
+    {
+      "variant": "EntityLinkUpsert",
+      "op": "entity.link.upsert",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["source", "target"],
+      "dry_run": null,
+      "input": "EntityLinkUpsertRequest",
+      "result": "EntityLink"
+    },
+    {
+      "variant": "EntityLinkDelete",
+      "op": "entity.link.delete",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["source", "target"],
+      "dry_run": null,
+      "input": "EntityLinkDeleteRequest",
+      "result": null
+    },
+    {
+      "variant": "NoteDocView",
+      "op": "note.doc.view",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteDocViewRequest",
+      "result": "DocView"
+    },
+    {
+      "variant": "NoteDocAppendBlock",
+      "op": "note.doc.appendBlock",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteDocAppendBlockRequest",
+      "result": "DocView"
+    },
+    {
+      "variant": "NoteDocApplyOps",
+      "op": "note.doc.applyOps",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteDocApplyOpsRequest",
+      "result": "DocView"
+    },
+    {
+      "variant": "NoteCanvasAllocateFrame",
+      "op": "note.canvas.allocateFrame",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCanvasAllocateFrameRequest",
+      "result": "NoteCanvasFrameResult"
+    },
+    {
+      "variant": "NoteCanvasDrawFlowchart",
+      "op": "note.canvas.drawFlowchart",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCanvasDrawFlowchartRequest",
+      "result": "NoteCanvasMutationResult"
+    },
+    {
+      "variant": "NoteCanvasAddSticky",
+      "op": "note.canvas.addSticky",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCanvasAddStickyRequest",
+      "result": "NoteCanvasMutationResult"
+    },
+    {
+      "variant": "NoteCanvasPinImage",
+      "op": "note.canvas.pinImage",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCanvasPinImageRequest",
+      "result": "NoteCanvasMutationResult"
+    },
+    {
+      "variant": "NoteCanvasApplyTemplate",
+      "op": "note.canvas.applyTemplate",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCanvasApplyTemplateRequest",
+      "result": "NoteCanvasApplyTemplateResult"
+    },
+    {
+      "variant": "NoteCanvasMeetingWrapUp",
+      "op": "note.canvas.meetingWrapUp",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCanvasMeetingWrapUpRequest",
+      "result": "NoteCanvasMeetingWrapUpResult"
+    },
+    {
+      "variant": "NoteCanvasPatch",
+      "op": "note.canvas.patch",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCanvasPatchRequest",
+      "result": "NoteCanvasMutationResult"
+    },
+    {
+      "variant": "NoteBaseView",
+      "op": "note.base.view",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BaseViewRequest",
+      "result": "BaseViewSnapshot"
+    },
+    {
+      "variant": "NoteBaseUpsertRow",
+      "op": "note.base.upsertRow",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BaseUpsertRowRequest",
+      "result": "BaseViewSnapshot"
+    },
+    {
+      "variant": "NoteBaseCreate",
+      "op": "note.base.create",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "BaseCreateRequest",
+      "result": "BaseCreateResult"
+    },
+    {
+      "variant": "NoteBaseColumnMutate",
+      "op": "note.base.mutateColumn",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BaseColumnMutateRequest",
+      "result": "BaseViewSnapshot"
+    },
+    {
+      "variant": "NoteBaseViewMutate",
+      "op": "note.base.mutateView",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BaseViewMutateRequest",
+      "result": "BaseViewSnapshot"
+    },
+    {
+      "variant": "NoteBaseRowMutate",
+      "op": "note.base.mutateRow",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BaseRowMutateRequest",
+      "result": "BaseViewSnapshot"
+    },
+    {
+      "variant": "NoteBaseRunAgentColumn",
+      "op": "note.base.runAgentColumn",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "BaseRunAgentColumnRequest",
+      "result": "BaseRunAgentColumnResult"
+    },
+    {
+      "variant": "NoteAnnotationUpsert",
+      "op": "note.annotation.upsert",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteAnnotationUpsertRequest",
+      "result": "NoteAnnotationMutationResult"
+    },
+    {
+      "variant": "NoteAnnotationDelete",
+      "op": "note.annotation.delete",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteAnnotationDeleteRequest",
+      "result": "NoteAnnotationMutationResult"
+    },
+    {
+      "variant": "NoteBaseSyncReview",
+      "op": "note.base.syncReview",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteReviewSyncRequest",
+      "result": "NoteReviewSyncResult"
+    },
+    {
+      "variant": "NoteTypeList",
+      "op": "note.type.list",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<NoteTypeInfo>"
+    },
+    {
+      "variant": "NoteTypeRead",
+      "op": "note.type.read",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "NoteTypeReadRequest",
+      "result": "NoteTypeGuide"
+    },
+    {
+      "variant": "NoteFileList",
+      "op": "note.file.list",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteFileListRequest",
+      "result": "NoteFileListResult"
+    },
+    {
+      "variant": "NoteFileGet",
+      "op": "note.file.get",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteFileGetRequest",
+      "result": "NoteFileContent"
+    },
+    {
+      "variant": "NoteFileWrite",
+      "op": "note.file.write",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteFileWriteRequest",
+      "result": "NoteFileWriteResult"
+    },
+    {
+      "variant": "NoteFileDelete",
+      "op": "note.file.delete",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteFileDeleteRequest",
+      "result": "NoteFileDeleteResult"
+    },
+    {
+      "variant": "NoteSuggestionList",
+      "op": "note.suggestion.list",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteSuggestionListInput",
+      "result": "Vec<Suggestion>"
+    },
+    {
+      "variant": "NoteSuggestionCreate",
+      "op": "note.suggestion.create",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteSuggestionCreateInput",
+      "result": "Suggestion"
+    },
+    {
+      "variant": "NoteSuggestionAccept",
+      "op": "note.suggestion.accept",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteSuggestionAcceptInput",
+      "result": "Suggestion"
+    },
+    {
+      "variant": "NoteSuggestionReject",
+      "op": "note.suggestion.reject",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteSuggestionAcceptInput",
+      "result": "Suggestion"
+    },
+    {
+      "variant": "NotePresenceUpdate",
+      "op": "note.presence.update",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NotePresenceUpdateRequest",
+      "result": null
+    },
+    {
+      "variant": "NoteHistoryList",
+      "op": "note.history.list",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteHistoryListRequest",
+      "result": "Vec<NoteHistoryEntry>"
+    },
+    {
+      "variant": "NoteHistoryPreview",
+      "op": "note.history.preview",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteHistoryPreviewRequest",
+      "result": "NoteHistoryPreviewResult"
+    },
+    {
+      "variant": "NoteHistoryRestore",
+      "op": "note.history.restore",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteHistoryRestoreRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteHistoryFork",
+      "op": "note.history.fork",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteHistoryForkRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteHistoryUndoOrigin",
+      "op": "note.history.undoOrigin",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteHistoryUndoOriginRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteHistoryCompact",
+      "op": "note.history.compact",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteHistoryCompactRequest",
+      "result": "Note"
+    },
+    {
+      "variant": "NoteCollabExport",
+      "op": "note.collab.export",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCollabExportRequest",
+      "result": "NoteCollabExportResult"
+    },
+    {
+      "variant": "NoteCollabImport",
+      "op": "note.collab.import",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCollabImportRequest",
+      "result": "NoteCollabImportResult"
+    },
+    {
+      "variant": "NoteCoverSet",
+      "op": "note.cover.set",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteCoverSetRequest",
+      "result": "Option<NoteCover>"
+    },
+    {
+      "variant": "NoteAssetImport",
+      "op": "note.asset.import",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteAssetImportRequest",
+      "result": "NoteAssetImportResult"
+    },
+    {
+      "variant": "NoteExportHtml",
+      "op": "note.export.html",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "NoteExportHtmlRequest",
+      "result": "NoteExportHtmlResult"
+    },
+    {
+      "variant": "NoteEmbedUnfurl",
+      "op": "note.embed.unfurl",
+      "module": "note",
+      "can": ["User", "Remote", "Orchestrator", "Session"],
+      "about": [],
+      "dry_run": null,
+      "input": "NoteEmbedUnfurlRequest",
+      "result": "EmbedMeta"
+    },
+    {
+      "variant": "ProviderGet",
+      "op": "provider.get",
+      "module": "provider",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "ProviderStatus"
+    },
+    {
+      "variant": "ProviderUpdate",
+      "op": "provider.update",
+      "module": "provider",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "ProviderUpdate",
+      "result": "ProviderStatus"
+    },
+    {
+      "variant": "ProviderVerify",
+      "op": "provider.verify",
+      "module": "provider",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "ProviderVerifyRequest",
+      "result": "ProviderStatus"
+    },
+    {
+      "variant": "ProviderVoiceList",
+      "op": "provider.voice.list",
+      "module": "provider",
+      "can": ["User"],
+      "about": ["connection"],
+      "dry_run": null,
+      "input": "ProviderVoiceRequest",
+      "result": "ProviderVoiceListing"
+    },
+    {
+      "variant": "SettingGet",
+      "op": "setting.get",
+      "module": "setting",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "SettingsStatus"
+    },
+    {
+      "variant": "SettingValidate",
+      "op": "setting.validate",
+      "module": "setting",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "SettingsUpdate",
+      "result": "Validation"
+    },
+    {
+      "variant": "SettingUpdate",
+      "op": "setting.update",
+      "module": "setting",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "SettingsUpdate",
+      "result": "SettingsStatus"
+    },
+    {
+      "variant": "AttachmentCreate",
+      "op": "attachment.create",
+      "module": "attachment",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "AttachmentUpload",
+      "result": "Attachment"
+    },
+    {
+      "variant": "AttachmentImportPath",
+      "op": "attachment.importPath",
+      "module": "attachment",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "AttachmentImportPathInput",
+      "result": "Attachment"
+    },
+    {
+      "variant": "ServerHealthGet",
+      "op": "server.health.get",
+      "module": "core",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Health"
+    },
+    {
+      "variant": "DebugSnapshot",
+      "op": "debug.snapshot",
+      "module": "debug",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "DebugSnapshot"
+    },
+    {
+      "variant": "DebugTimelineList",
+      "op": "debug.timeline.list",
+      "module": "debug",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "DebugTimelineQuery",
+      "result": "DebugTimelinePage"
+    },
+    {
+      "variant": "DebugTimelineClear",
+      "op": "debug.timeline.clear",
+      "module": "debug",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": null
+    },
+    {
+      "variant": "DebugTrajectoryList",
+      "op": "debug.trajectory.list",
+      "module": "debug",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<DebugTrajectorySummary>"
+    },
+    {
+      "variant": "DebugTrajectoryGet",
+      "op": "debug.trajectory.get",
+      "module": "debug",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "DebugTrajectoryGetRequest",
+      "result": "DebugTrajectoryDetail"
+    },
+    {
+      "variant": "DebugTrajectoryExport",
+      "op": "debug.trajectory.export",
+      "module": "debug",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "DebugTrajectoryExportRequest",
+      "result": "DebugTrajectoryExportResult"
+    },
+    {
+      "variant": "DebugOverrideSet",
+      "op": "debug.override.set",
+      "module": "debug",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "DebugOverrideConfig",
+      "result": "DebugOverrideConfig"
+    },
+    {
+      "variant": "DebugBundleExport",
+      "op": "debug.bundle.export",
+      "module": "debug",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "DebugBundleResult"
+    },
+    {
+      "variant": "RemoteStatus",
+      "op": "remote.status",
+      "module": "remote",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "RemoteStatus"
+    },
+    {
+      "variant": "RemoteEnable",
+      "op": "remote.enable",
+      "module": "remote",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "RemoteEnableRequest",
+      "result": "RemoteStatus"
+    },
+    {
+      "variant": "RemoteDisable",
+      "op": "remote.disable",
+      "module": "remote",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "RemoteStatus"
+    },
+    {
+      "variant": "RemotePairCreate",
+      "op": "remote.pair.create",
+      "module": "remote",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "RemotePairCode"
+    },
+    {
+      "variant": "RemotePairExchange",
+      "op": "remote.pair.exchange",
+      "module": "remote",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "RemotePairExchangeRequest",
+      "result": "RemotePairExchangeResult"
+    },
+    {
+      "variant": "RemoteDeviceRevoke",
+      "op": "remote.device.revoke",
+      "module": "remote",
+      "can": ["User"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "RemoteDeviceRevokeRequest",
+      "result": null
+    },
+    {
+      "variant": "RemoteDeviceRotate",
+      "op": "remote.device.rotate",
+      "module": "remote",
+      "can": ["Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "RemoteDeviceRotateResult"
+    },
+    {
+      "variant": "RemoteMediaSign",
+      "op": "remote.media.sign",
+      "module": "remote",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "RemoteMediaSignRequest",
+      "result": "RemoteMediaSignResult"
+    },
+    {
+      "variant": "RemoteWhoami",
+      "op": "remote.whoami",
+      "module": "remote",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "RemoteWhoami"
+    },
+    {
+      "variant": "MachineList",
+      "op": "machine.list",
+      "module": "machine",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "Vec<MachineInfo>"
+    },
+    {
+      "variant": "GameShopList",
+      "op": "game.shop.list",
+      "module": "game",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": null,
+      "result": "FarmShopView"
+    },
+    {
+      "variant": "GameShopBuy",
+      "op": "game.shop.buy",
+      "module": "game",
+      "can": ["User", "Remote"],
+      "about": ["id"],
+      "dry_run": null,
+      "input": "ShopPurchaseRequest",
+      "result": "FarmShopView"
+    }
+  ],
+  "native_endpoints": [
+    {
+      "variant": "MediaInputFile",
+      "op": "media.input.file",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaInputFileInput",
+      "result": "AttachmentFile"
+    },
+    {
+      "variant": "MediaInputUploadFile",
+      "op": "media.input.uploadFile",
+      "module": "media",
+      "can": ["User"],
+      "about": [],
+      "dry_run": null,
+      "input": "MediaInputUploadFileInput",
+      "result": "MediaInput"
+    },
+    {
+      "variant": "AttachmentFile",
+      "op": "attachment.file",
+      "module": "attachment",
+      "can": ["User", "Remote"],
+      "about": [],
+      "dry_run": null,
+      "input": "AttachmentFileInput",
+      "result": "AttachmentFile"
+    }
+  ],
+  "subscriptions": [
+    {
+      "variant": "ChannelFollow",
+      "name": "channel.follow",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "payload": "ChannelFollowPayload",
+      "event": "ChannelEvent"
+    },
+    {
+      "variant": "ChannelReports",
+      "name": "channel.reports",
+      "module": "channel",
+      "can": ["User", "Remote"],
+      "payload": "ChannelReportsPayload",
+      "event": "ChannelEvent"
+    },
+    {
+      "variant": "NoteFollow",
+      "name": "note.follow",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "payload": "NoteFollowPayload",
+      "event": "NoteEvent"
+    },
+    {
+      "variant": "NoteSuggestionFollow",
+      "name": "note.suggestion.follow",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "payload": "NoteSuggestionFollowPayload",
+      "event": "SuggestionEvent"
+    },
+    {
+      "variant": "NotePresenceFollow",
+      "name": "note.presence.follow",
+      "module": "note",
+      "can": ["User", "Remote"],
+      "payload": "NotePresenceFollowRequest",
+      "event": "NotePresenceEvent"
+    },
+    {
+      "variant": "SessionWatch",
+      "name": "session.watch",
+      "module": "session",
+      "can": ["User", "Remote"],
+      "payload": "SessionWatchPayload",
+      "event": "SessionWatchEvent"
+    },
+    {
+      "variant": "IssueWatch",
+      "name": "issue.watch",
+      "module": "issue",
+      "can": ["User", "Remote"],
+      "payload": "IssueGetInput",
+      "event": "IssueWatch"
+    }
+  ],
+  "biz_codes": [
+    {
+      "name": "InvalidInput",
+      "code": 100001,
+      "status": 400,
+      "kind": "InvalidInput",
+      "retryable": false
+    },
+    {
+      "name": "PayloadTooLarge",
+      "code": 100002,
+      "status": 413,
+      "kind": "InvalidInput",
+      "retryable": false
+    },
+    {
+      "name": "UnsupportedMediaType",
+      "code": 100003,
+      "status": 415,
+      "kind": "InvalidInput",
+      "retryable": false
+    },
+    {
+      "name": "MethodNotAllowed",
+      "code": 100004,
+      "status": 405,
+      "kind": "InvalidInput",
+      "retryable": false
+    },
+    {
+      "name": "RouteNotFound",
+      "code": 100005,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "RequestKeyTooLong",
+      "code": 100006,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "InternalError",
+      "code": 100007,
+      "status": 500,
+      "kind": "InternalError",
+      "retryable": true
+    },
+    {
+      "name": "BadGateway",
+      "code": 100008,
+      "status": 502,
+      "kind": "BadGateway",
+      "retryable": true
+    },
+    {
+      "name": "ServiceUnavailable",
+      "code": 100009,
+      "status": 503,
+      "kind": "ServiceUnavailable",
+      "retryable": true
+    },
+    {
+      "name": "NotFound",
+      "code": 100010,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "Refused",
+      "code": 100011,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "Unauthorized",
+      "code": 200001,
+      "status": 401,
+      "kind": "Unauthorized",
+      "retryable": false
+    },
+    {
+      "name": "Forbidden",
+      "code": 200002,
+      "status": 403,
+      "kind": "Forbidden",
+      "retryable": false
+    },
+    {
+      "name": "AuthRefused",
+      "code": 200003,
+      "status": 403,
+      "kind": "Forbidden",
+      "retryable": false
+    },
+    {
+      "name": "UserNotFound",
+      "code": 200004,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "LanForbidden",
+      "code": 200005,
+      "status": 403,
+      "kind": "Forbidden",
+      "retryable": false
+    },
+    {
+      "name": "LanUnavailable",
+      "code": 200006,
+      "status": 503,
+      "kind": "ServiceUnavailable",
+      "retryable": true
+    },
+    {
+      "name": "IssueNotFound",
+      "code": 300001,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "IssueRefused",
+      "code": 300002,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "RepoNotFound",
+      "code": 300003,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "RepoRefused",
+      "code": 300004,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "SessionNotFound",
+      "code": 400001,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "SessionRefused",
+      "code": 400002,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "AgentNotFound",
+      "code": 400003,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "AgentRefused",
+      "code": 400004,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "RuntimeNotFound",
+      "code": 400005,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "RuntimeRefused",
+      "code": 400006,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "OrchestratorRefused",
+      "code": 400007,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "OrchestratorNotFound",
+      "code": 400008,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "ChannelNotFound",
+      "code": 500001,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "ChannelRefused",
+      "code": 500002,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "ConnectorRefused",
+      "code": 500003,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "CronNotFound",
+      "code": 500004,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "CronRefused",
+      "code": 500005,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "GameRefused",
+      "code": 500006,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "NoteNotFound",
+      "code": 600001,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "NoteRefused",
+      "code": 600002,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "MemoryNotFound",
+      "code": 600005,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "MemoryRefused",
+      "code": 600006,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "LibraryNotFound",
+      "code": 600007,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "LibraryRefused",
+      "code": 600008,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "AttachmentRefused",
+      "code": 600009,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "VoiceUnavailable",
+      "code": 700001,
+      "status": 503,
+      "kind": "VoiceUnavailable",
+      "retryable": false
+    },
+    {
+      "name": "VoiceCallFailed",
+      "code": 700002,
+      "status": 502,
+      "kind": "VoiceCallFailed",
+      "retryable": true
+    },
+    {
+      "name": "MediaNotFound",
+      "code": 700004,
+      "status": 404,
+      "kind": "Missing",
+      "retryable": false
+    },
+    {
+      "name": "MediaRefused",
+      "code": 700005,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "ProviderRefused",
+      "code": 700006,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    },
+    {
+      "name": "SettingRefused",
+      "code": 700007,
+      "status": 409,
+      "kind": "Refused",
+      "retryable": false
+    }
+  ]
+}

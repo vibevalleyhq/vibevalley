@@ -12,10 +12,72 @@ public struct ScreenShape: Equatable, Sendable {
   public var notch: CGRect?
   public var menuBarHeight: CGFloat
 
+  /** True on non-notched screens where the macOS menu bar is auto-hidden (`menuBarHeight == 0`). */
+  public var hasAutoHiddenMenuBar: Bool {
+    notch == nil && menuBarHeight <= 0
+  }
+
   public init(frame: CGRect, notch: CGRect?, menuBarHeight: CGFloat) {
     self.frame = frame
     self.notch = notch
     self.menuBarHeight = menuBarHeight
+  }
+}
+
+/** Pure screen descriptor used to pick the target display for a given `ScreenPolicy`. */
+public struct ScreenCandidate: Equatable, Sendable {
+  public var id: String
+  public var isBuiltin: Bool
+  public var isMain: Bool
+  public var isPrimary: Bool
+  public var hasNotch: Bool
+
+  public init(id: String, isBuiltin: Bool, isMain: Bool, isPrimary: Bool, hasNotch: Bool = false) {
+    self.id = id
+    self.isBuiltin = isBuiltin
+    self.isMain = isMain
+    self.isPrimary = isPrimary
+    self.hasNotch = hasNotch
+  }
+}
+
+/** Pure display-selection logic honoring `ScreenPolicy` (glance > CLI > env > default `.active`). */
+public enum ScreenSelector {
+  public static func resolvePolicy(
+    glancePolicy: ScreenPolicy?,
+    cliPolicy: String? = nil,
+    envPolicy: String? = nil
+  ) -> ScreenPolicy {
+    if let glancePolicy { return glancePolicy }
+    for raw in [cliPolicy, envPolicy] {
+      if let raw {
+        let normalized = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if let parsed = ScreenPolicy(rawValue: normalized) {
+          return parsed
+        }
+      }
+    }
+    return .active
+  }
+
+  public static func selectIndex(from candidates: [ScreenCandidate], policy: ScreenPolicy) -> Int? {
+    guard !candidates.isEmpty else { return nil }
+    switch policy {
+    case .builtin:
+      return candidates.firstIndex(where: \.isBuiltin)
+        ?? candidates.firstIndex(where: \.isMain)
+        ?? candidates.firstIndex(where: \.isPrimary)
+        ?? 0
+    case .active:
+      return candidates.firstIndex(where: \.isMain)
+        ?? candidates.firstIndex(where: \.isPrimary)
+        ?? candidates.firstIndex(where: \.isBuiltin)
+        ?? 0
+    case .primary:
+      return candidates.firstIndex(where: \.isPrimary)
+        ?? candidates.firstIndex(where: \.isMain)
+        ?? 0
+    }
   }
 }
 
@@ -46,6 +108,8 @@ public enum IslandLayout {
   public static let hoverIntentDelay: TimeInterval = 0.065
   /** Exit grace (seconds) before collapsing after pointer leaves the expanded pill. */
   public static let closeGraceDelay: TimeInterval = 0.26
+  /** Delay (seconds) after exit animation begins before ordering the panel out. */
+  public static let hidePanelDelay: TimeInterval = 0.26
 
   /** The notch as a rectangle in screen coordinates, from the parts of the menu bar either side of it. */
   public static func notch(frame: CGRect, topInset: CGFloat, leftWidth: CGFloat, rightWidth: CGFloat) -> CGRect? {
@@ -54,9 +118,27 @@ public enum IslandLayout {
     return CGRect(x: frame.minX + leftWidth, y: frame.maxY - topInset, width: width, height: topInset)
   }
 
-  /** The strip at the top: the notch's height, or the menu bar's (24–32pt). */
+  /** Compact non-intrusive strip height when the menu bar is auto-hidden on a non-notched display. */
+  public static let autoHideStripHeight: CGFloat = 18
+
+  /** The strip at the top: the notch's height, a compact 18pt sliver when menu bar auto-hides, or the menu bar's (24–32pt). */
   public static func stripHeight(_ s: ScreenShape) -> CGFloat {
-    s.notch?.height ?? max(s.menuBarHeight, 24)
+    if let notch = s.notch {
+      return notch.height
+    }
+    if s.hasAutoHiddenMenuBar {
+      return autoHideStripHeight
+    }
+    return min(max(s.menuBarHeight, 24), 32)
+  }
+
+  /**
+   * Returns true when the panel should use a lower, non-intrusive window level (`.floating` instead of
+   * `mainMenuWindow + 3`) so a collapsed strip never covers browser tabs or window titlebars on displays
+   * with an auto-hidden menu bar.
+   */
+  public static func usesNonIntrusiveWindowLevel(for s: ScreenShape, open: Bool) -> Bool {
+    s.hasAutoHiddenMenuBar && !open
   }
 
   /** How many tracked items remain hidden beyond the expanded row cap. */
@@ -158,5 +240,51 @@ public enum IslandLayout {
     let height = maxExpanded.height + canvasBottomBleed
     let midX = s.notch?.midX ?? s.frame.midX
     return CGRect(x: (midX - width / 2).rounded(), y: s.frame.maxY - height, width: width, height: height)
+  }
+
+  /** Derived geometry for a screen, glance, and expansion state. */
+  public struct PillMetrics: Equatable, Sendable {
+    public var notchWidth: CGFloat
+    public var stripHeight: CGFloat
+    public var pillFrame: CGRect
+    public var canvasFrame: CGRect
+    public var hitFrame: CGRect
+
+    public init(notchWidth: CGFloat, stripHeight: CGFloat, pillFrame: CGRect, canvasFrame: CGRect, hitFrame: CGRect) {
+      self.notchWidth = notchWidth
+      self.stripHeight = stripHeight
+      self.pillFrame = pillFrame
+      self.canvasFrame = canvasFrame
+      self.hitFrame = hitFrame
+    }
+  }
+
+  /** Computes all layout frames for the island in a single pass. */
+  public static func pillMetrics(on s: ScreenShape, glance: Glance, open: Bool) -> PillMetrics {
+    let strip = stripHeight(s)
+    let pill = frame(
+      on: s,
+      open: open,
+      rows: glance.openLines,
+      compactStyle: glance.compactStyle,
+      hasOverflow: overflowCount(for: glance) > 0
+    )
+    let canvas = canvasFrame(on: s)
+    let hit = hitFrame(for: pill, on: s, open: open)
+    return PillMetrics(
+      notchWidth: s.notch?.width ?? 0,
+      stripHeight: strip,
+      pillFrame: pill,
+      canvasFrame: canvas,
+      hitFrame: hit
+    )
+  }
+
+  /** Off-screen snapshot image bounds around a pill frame, including ears and shadow padding. */
+  public static func snapshotRenderSize(for frame: CGRect, open: Bool, stripHeight: CGFloat) -> CGSize {
+    let ear = open ? openEarRadius : min(closedEarRadius, stripHeight * 0.26)
+    let padX = ear + (open ? 14 : 6)
+    let padBottom: CGFloat = open ? 22 : 10
+    return CGSize(width: frame.width + padX * 2, height: frame.height + padBottom)
   }
 }

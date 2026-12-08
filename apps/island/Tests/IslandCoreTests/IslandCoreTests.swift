@@ -54,6 +54,17 @@ import Testing
 
   @Test func asksToOpenAnIssue() {
     #expect(openLine(issue: #"i"1"#) == #"{"open":"i\"1"}"#)
+    #expect(openLine(issue: "inbox") == #"{"open":"inbox"}"#)
+  }
+
+  @Test func decodesScreenPolicyAndLocalizedLabels() {
+    let line = #"{"glance":{"working":1,"waiting":1,"screenPolicy":"primary","strip":{"working":"1 working","waiting":"1 waiting","ctaWaiting":"Decide","ctaStuck":"Handle","overflow":"+{n} more"},"rows":[{"issue":"i1","number":1,"title":"Fix","doing":"Needs input","tone":"waiting","ctaLabel":"Review"}]}}"#
+    let decoded = glance(fromLine: line)
+    #expect(decoded?.screenPolicy == .primary)
+    #expect(decoded?.strip.ctaWaiting == "Decide")
+    #expect(decoded?.strip.ctaStuck == "Handle")
+    #expect(decoded?.strip.overflow == "+{n} more")
+    #expect(decoded?.rows.first?.ctaLabel == "Review")
   }
 }
 
@@ -167,6 +178,43 @@ import Testing
     #expect(canvas.width == maxOpen.width + 2 * IslandLayout.canvasHorizontalBleed)
     #expect(canvas.height == maxOpen.height + IslandLayout.canvasBottomBleed)
     #expect(canvas.contains(maxOpen))
+  }
+
+  @Test func autoHiddenMenuBarUsesCompactStripAndNonIntrusiveLevelWhenClosed() {
+    let external = CGRect(x: 0, y: 0, width: 2560, height: 1440)
+    let autoHide = ScreenShape(frame: external, notch: nil, menuBarHeight: 0)
+    #expect(autoHide.hasAutoHiddenMenuBar == true)
+    #expect(IslandLayout.stripHeight(autoHide) == IslandLayout.autoHideStripHeight)
+    #expect(IslandLayout.usesNonIntrusiveWindowLevel(for: autoHide, open: false) == true)
+    #expect(IslandLayout.usesNonIntrusiveWindowLevel(for: autoHide, open: true) == false)
+
+    let visibleMenu = ScreenShape(frame: external, notch: nil, menuBarHeight: 25)
+    #expect(visibleMenu.hasAutoHiddenMenuBar == false)
+    #expect(IslandLayout.stripHeight(visibleMenu) == 25)
+    #expect(IslandLayout.usesNonIntrusiveWindowLevel(for: visibleMenu, open: false) == false)
+
+    let notched = ScreenShape(frame: laptop, notch: CGRect(x: 663.5, y: 950, width: 185, height: 32), menuBarHeight: 0)
+    #expect(notched.hasAutoHiddenMenuBar == false)
+    #expect(IslandLayout.stripHeight(notched) == 32)
+    #expect(IslandLayout.usesNonIntrusiveWindowLevel(for: notched, open: false) == false)
+  }
+
+  @Test func screenSelectorHonorsBuiltinActiveAndPrimaryPolicies() {
+    let candidates = [
+      ScreenCandidate(id: "ext-primary", isBuiltin: false, isMain: false, isPrimary: true),
+      ScreenCandidate(id: "ext-active", isBuiltin: false, isMain: true, isPrimary: false),
+      ScreenCandidate(id: "laptop-builtin", isBuiltin: true, isMain: false, isPrimary: false, hasNotch: true),
+    ]
+    #expect(ScreenSelector.selectIndex(from: candidates, policy: .primary) == 0)
+    #expect(ScreenSelector.selectIndex(from: candidates, policy: .active) == 1)
+    #expect(ScreenSelector.selectIndex(from: candidates, policy: .builtin) == 2)
+    #expect(ScreenSelector.selectIndex(from: [], policy: .active) == nil)
+
+    // Precedence: glance > CLI > env > default .active
+    #expect(ScreenSelector.resolvePolicy(glancePolicy: .builtin, cliPolicy: "primary", envPolicy: "active") == .builtin)
+    #expect(ScreenSelector.resolvePolicy(glancePolicy: nil, cliPolicy: "primary", envPolicy: "builtin") == .primary)
+    #expect(ScreenSelector.resolvePolicy(glancePolicy: nil, cliPolicy: nil, envPolicy: "builtin") == .builtin)
+    #expect(ScreenSelector.resolvePolicy(glancePolicy: nil, cliPolicy: "invalid", envPolicy: "  ") == .active)
   }
 }
 

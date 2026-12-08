@@ -1,6 +1,0 @@
-[package]
-name = "v-audio"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "Zero-dependency pure-Rust PCM16 WAV encoding and offline Web Audio DSP graph, EBU R128 loudness, lookahead limiter, and stem mixing"

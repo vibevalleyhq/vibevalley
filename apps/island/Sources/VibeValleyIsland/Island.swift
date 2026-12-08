@@ -105,6 +105,7 @@ final class IslandHostingView<Content: View>: NSHostingView<Content> {
 
 @MainActor
 final class IslandController {
+  private var machine = IslandStateMachine()
   private let model = IslandModel()
   private let panel = IslandPanel()
   private var hoverIntentWork: DispatchWorkItem?
@@ -112,17 +113,16 @@ final class IslandController {
   private var hidePanelWork: DispatchWorkItem?
   private var pulseResetWork: DispatchWorkItem?
   private var glowResetWork: DispatchWorkItem?
-  private var pointerInside = false
-  /** Suppresses passive hover re-open after an explicit strip-close or row-click until the cursor exits. */
-  private var suppressedUntilPointerExit = false
   private var globalMouseMonitor: Any?
   private var localMouseMonitor: Any?
 
   private let font: String?
+  private let screenPolicyOverride: String?
 
-  init(fontPath: String?) {
+  init(fontPath: String?, screenPolicyOverride: String? = nil) {
     let font = fontPath.flatMap(registerFont)
     self.font = font
+    self.screenPolicyOverride = screenPolicyOverride
     let host = IslandHostingView(
       rootView: IslandView(
         model: model,
@@ -134,17 +134,6 @@ final class IslandController {
     )
     host.hovered = { [weak self] _ in self?.syncPointerHover() }
     panel.contentView = host
-    // Accessory panels over the menu bar / notch can miss NSTrackingArea while another app is frontmost
-    // or while `ignoresMouseEvents` is true; mirror global + local mouse motion against the live pill hit rect.
-    globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
-      DispatchQueue.main.async {
-        MainActor.assumeIsolated { self?.syncPointerHover() }
-      }
-    }
-    localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] event in
-      MainActor.assumeIsolated { self?.syncPointerHover() }
-      return event
-    }
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
       MainActor.assumeIsolated { self?.syncLayout(animated: false) }
     }
@@ -159,71 +148,47 @@ final class IslandController {
     }
   }
 
+  private var activeScreenPolicy: ScreenPolicy {
+    ScreenSelector.resolvePolicy(
+      glancePolicy: machine.glance.screenPolicy,
+      cliPolicy: screenPolicyOverride,
+      envPolicy: ProcessInfo.processInfo.environment["VIBEVALLEY_ISLAND_SCREEN"]
+    )
+  }
+
+  private func installMouseMonitorsIfNeeded() {
+    guard panel.isVisible else { return }
+    // Accessory panels over the menu bar / notch can miss NSTrackingArea while another app is frontmost
+    // or while `ignoresMouseEvents` is true; mirror global + local mouse motion ONLY while visible.
+    if globalMouseMonitor == nil {
+      globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged, .rightMouseDragged]) { [weak self] _ in
+        DispatchQueue.main.async {
+          MainActor.assumeIsolated { self?.syncPointerHover() }
+        }
+      }
+    }
+    if localMouseMonitor == nil {
+      localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseEntered, .mouseExited]) { [weak self] event in
+        MainActor.assumeIsolated { self?.syncPointerHover() }
+        return event
+      }
+    }
+  }
+
+  private func removeMouseMonitors() {
+    if let globalMouseMonitor {
+      NSEvent.removeMonitor(globalMouseMonitor)
+      self.globalMouseMonitor = nil
+    }
+    if let localMouseMonitor {
+      NSEvent.removeMonitor(localMouseMonitor)
+      self.localMouseMonitor = nil
+    }
+  }
+
   func show(_ g: Glance) {
-    let previous = model.glance
-    let wasVisible = panel.isVisible && model.appeared
-    let pulse = wasVisible ? GlanceDiff.pulse(from: previous, to: g) : .none
-
-    let shouldShow = !g.rows.isEmpty || g.triggerMode == .always
-    guard shouldShow else {
-      hoverIntentWork?.cancel()
-      closingWork?.cancel()
-      pointerInside = false
-      suppressedUntilPointerExit = false
-      panel.ignoresMouseEvents = true
-      if model.stripHovered { model.stripHovered = false }
-      if model.open { model.open = false }
-      if model.glance != g { model.glance = g }
-      if panel.isVisible {
-        hidePanelWork?.cancel()
-        withAnimation(model.reduceMotion ? .easeOut(duration: 0.14) : .spring(duration: 0.26, bounce: 0.08)) {
-          model.appeared = false
-        }
-        let work = DispatchWorkItem { [weak self] in
-          MainActor.assumeIsolated {
-            guard let self, !self.model.appeared else { return }
-            self.panel.orderOut(nil)
-          }
-        }
-        hidePanelWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
-      }
-      return
-    }
-
-    hidePanelWork?.cancel()
-    let animatedUpdate = wasVisible
-    if model.glance != g {
-      if animatedUpdate {
-        withAnimation(model.reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34, bounce: 0.16)) {
-          model.glance = g
-        }
-      } else {
-        model.glance = g
-      }
-    }
-    if g.openLines == 0 && model.open {
-      model.open = false
-    }
-
-    let needsEntrance = !panel.isVisible || !model.appeared
-    if needsEntrance {
-      model.appeared = false
-      syncLayout(animated: false)
-      panel.orderFrontRegardless()
-      DispatchQueue.main.async { [weak self] in
-        MainActor.assumeIsolated {
-          guard let self else { return }
-          withAnimation(self.model.reduceMotion ? .easeOut(duration: 0.16) : .spring(duration: 0.40, bounce: 0.22)) {
-            self.model.appeared = true
-          }
-        }
-      }
-    } else {
-      syncLayout(animated: true)
-      triggerPulse(pulse)
-    }
-    syncPointerHover()
+    let effects = machine.receiveGlance(g)
+    apply(effects)
   }
 
   /**
@@ -231,7 +196,7 @@ final class IslandController {
    * it would use, into closed.png and open.png in dir, and writes where the panel would go to frames.txt.
    */
   func snapshot(into dir: String) {
-    guard let screen = islandScreen() else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else { return }
     let shape = shapeOf(screen)
     var lines: [String] = []
     model.appeared = true
@@ -241,19 +206,9 @@ final class IslandController {
     for open in [false, true] {
       model.open = open
       syncLayout(animated: false)
-      let frame = IslandLayout.frame(
-        on: shape,
-        open: open,
-        rows: model.glance.openLines,
-        compactStyle: model.glance.compactStyle,
-        hasOverflow: IslandLayout.overflowCount(for: model.glance) > 0
-      )
-      lines.append("\(open ? "open" : "closed") \(frame)")
-      let ear = open ? IslandLayout.openEarRadius : min(IslandLayout.closedEarRadius, model.stripHeight * 0.26)
-      let padX = ear + (open ? 14 : 6)
-      let padBottom: CGFloat = open ? 22 : 10
-      let renderWidth = frame.width + padX * 2
-      let renderHeight = frame.height + padBottom
+      let metrics = IslandLayout.pillMetrics(on: shape, glance: model.glance, open: open)
+      lines.append("\(open ? "open" : "closed") \(metrics.pillFrame)")
+      let renderSize = IslandLayout.snapshotRenderSize(for: metrics.pillFrame, open: open, stripHeight: metrics.stripHeight)
       let content = IslandView(
         model: model,
         font: font,
@@ -261,7 +216,7 @@ final class IslandController {
         onStripTap: {},
         onOpen: { _ in }
       )
-      .frame(width: renderWidth, height: renderHeight, alignment: .top)
+      .frame(width: renderSize.width, height: renderSize.height, alignment: .top)
       let renderer = ImageRenderer(content: content)
       renderer.scale = 2
       if let image = renderer.cgImage {
@@ -272,28 +227,150 @@ final class IslandController {
     try? lines.joined(separator: "\n").write(toFile: dir + "/frames.txt", atomically: true, encoding: .utf8)
   }
 
+  private func apply(_ effects: [IslandEffect]) {
+    panel.ignoresMouseEvents = machine.ignoresMouseEvents
+
+    let animatesGlance = effects.contains(.animateGlanceUpdate)
+    let animatesOpen = effects.contains(.animateOpen(true)) || effects.contains(.animateOpen(false))
+    let animatesHover = effects.contains(.animateStripHovered(true)) || effects.contains(.animateStripHovered(false))
+    let animatesAppeared = effects.contains(.animateAppearance(appeared: true)) || effects.contains(.animateAppearance(appeared: false))
+
+    if !animatesGlance && model.glance != machine.glance { model.glance = machine.glance }
+    if !animatesOpen && model.open != machine.open { model.open = machine.open }
+    if !animatesHover && model.stripHovered != machine.stripHovered { model.stripHovered = machine.stripHovered }
+    if !animatesAppeared && model.appeared != machine.appeared { model.appeared = machine.appeared }
+
+    for effect in effects {
+      switch effect {
+      case .orderFrontPanel:
+        panel.orderFrontRegardless()
+        installMouseMonitorsIfNeeded()
+      case .orderOutPanel:
+        panel.orderOut(nil)
+        removeMouseMonitors()
+      case .syncLayout(let animated):
+        syncLayout(animated: animated)
+      case .animateGlanceUpdate:
+        withAnimation(model.reduceMotion ? .easeOut(duration: 0.15) : .spring(duration: 0.34, bounce: 0.16)) {
+          model.glance = machine.glance
+        }
+      case .scheduleEntrance:
+        DispatchQueue.main.async { [weak self] in
+          MainActor.assumeIsolated {
+            guard let self else { return }
+            let next = self.machine.completeEntrance()
+            self.apply(next)
+          }
+        }
+      case .animateAppearance(let appeared):
+        let anim: Animation = if model.reduceMotion {
+          .easeOut(duration: appeared ? 0.16 : 0.14)
+        } else if appeared {
+          .spring(duration: 0.40, bounce: 0.22)
+        } else {
+          .spring(duration: 0.26, bounce: 0.08)
+        }
+        withAnimation(anim) {
+          model.appeared = appeared
+        }
+      case .animateStripHovered(let hovered):
+        let anim: Animation = if hovered {
+          model.reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.26, bounce: 0.22)
+        } else {
+          .easeOut(duration: 0.15)
+        }
+        withAnimation(anim) {
+          model.stripHovered = hovered
+        }
+      case .animateOpen(let open):
+        let anim: Animation = if model.reduceMotion {
+          .easeOut(duration: 0.15)
+        } else if open {
+          .spring(duration: 0.42, bounce: 0.24)
+        } else {
+          .spring(duration: 0.28, bounce: 0.08)
+        }
+        withAnimation(anim) {
+          model.open = open
+          syncPillMetrics()
+        }
+      case .triggerPulse(let pulse):
+        triggerPulse(pulse)
+      case .performHaptic(let haptic):
+        let pattern: NSHapticFeedbackManager.FeedbackPattern = haptic == .alignment ? .alignment : .generic
+        NSHapticFeedbackManager.defaultPerformer.perform(pattern, performanceTime: .now)
+      case .scheduleTimer(let kind, let delay):
+        scheduleTimer(kind, delay: delay)
+      case .cancelTimer(let kind):
+        cancelTimer(kind)
+      case .emitOpenIssue(let issue):
+        islandLog.info("opening issue from island")
+        print(openLine(issue: issue))
+        fflush(stdout)
+      case .syncPointerHover:
+        syncPointerHover()
+      }
+    }
+  }
+
+  private func scheduleTimer(_ kind: IslandTimerKind, delay: TimeInterval) {
+    cancelTimer(kind)
+    let work = DispatchWorkItem { [weak self] in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        let effects: [IslandEffect]
+        switch kind {
+        case .hoverIntent:
+          self.hoverIntentWork = nil
+          effects = self.machine.hoverIntentFired(dragging: NSEvent.pressedMouseButtons != 0)
+        case .closeGrace:
+          self.closingWork = nil
+          effects = self.machine.closeGraceFired()
+        case .hidePanel:
+          self.hidePanelWork = nil
+          effects = self.machine.hidePanelFired()
+        }
+        self.apply(effects)
+      }
+    }
+    switch kind {
+    case .hoverIntent: hoverIntentWork = work
+    case .closeGrace: closingWork = work
+    case .hidePanel: hidePanelWork = work
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+  }
+
+  private func cancelTimer(_ kind: IslandTimerKind) {
+    switch kind {
+    case .hoverIntent:
+      hoverIntentWork?.cancel()
+      hoverIntentWork = nil
+    case .closeGrace:
+      closingWork?.cancel()
+      closingWork = nil
+    case .hidePanel:
+      hidePanelWork?.cancel()
+      hidePanelWork = nil
+    }
+  }
+
   private func triggerPulse(_ pulse: GlancePulse) {
-    guard pulse != .none, !model.reduceMotion else { return }
-    switch pulse {
-    case .none:
-      break
-    case .urgentArrived(let tone):
-      runElasticPulse(stretch: 13, color: islandToneColor(tone), glow: 1.0, holdDuration: 0.24, glowDecay: 1.1)
-    case .workStarted:
-      runElasticPulse(stretch: 7, color: islandLeaf, glow: 0.68, holdDuration: 0.20, glowDecay: 0.8)
-    case .activityChanged:
+    guard let spec = IslandPulseSpec.resolve(for: pulse, reduceMotion: model.reduceMotion) else { return }
+    switch spec {
+    case .elastic(let stretch, let tone, let glow, let holdDuration, let glowDecay):
+      runElasticPulse(stretch: stretch, color: islandToneColor(tone), glow: glow, holdDuration: holdDuration, glowDecay: glowDecay)
+    case .activityBump(let duration):
       withAnimation(.spring(duration: 0.22, bounce: 0.42)) {
         model.activityBump = true
       }
-      DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { [weak self] in
+      DispatchQueue.main.asyncAfter(deadline: .now() + duration) { [weak self] in
         MainActor.assumeIsolated {
           withAnimation(.spring(duration: 0.30, bounce: 0.16)) {
             self?.model.activityBump = false
           }
         }
       }
-    case .allClear:
-      runElasticPulse(stretch: 4, color: islandLeaf, glow: 0.82, holdDuration: 0.18, glowDecay: 0.95)
     }
   }
 
@@ -328,161 +405,59 @@ final class IslandController {
     DispatchQueue.main.asyncAfter(deadline: .now() + glowDecay, execute: resetGlow)
   }
 
-  private func currentPillFrame(on shape: ScreenShape) -> CGRect {
-    IslandLayout.frame(
-      on: shape,
-      open: model.open,
-      rows: model.glance.openLines,
-      compactStyle: model.glance.compactStyle,
-      hasOverflow: IslandLayout.overflowCount(for: model.glance) > 0
-    )
-  }
-
   private func syncPointerHover() {
-    guard panel.isVisible, model.appeared, let screen = islandScreen() else {
-      panel.ignoresMouseEvents = true
-      if pointerInside {
-        pointerInside = false
-        hover(false)
-      }
+    guard panel.isVisible else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else {
+      apply(machine.pointerChanged(inside: false, dragging: false, screenAvailable: false))
       return
     }
     let shape = shapeOf(screen)
-    let pillFrame = currentPillFrame(on: shape)
-    let hit = IslandLayout.hitFrame(for: pillFrame, on: shape, open: model.open)
-    let inside = hit.contains(NSEvent.mouseLocation)
+    let metrics = IslandLayout.pillMetrics(on: shape, glance: machine.glance, open: machine.open)
+    let inside = metrics.hitFrame.contains(NSEvent.mouseLocation)
     let dragging = NSEvent.pressedMouseButtons != 0
-
-    // Never hijack window drags across the menu bar while the island is closed.
-    if !model.open && dragging {
-      panel.ignoresMouseEvents = true
-      if pointerInside || model.stripHovered {
-        pointerInside = false
-        hoverIntentWork?.cancel()
-        if model.stripHovered {
-          withAnimation(.easeOut(duration: 0.12)) { model.stripHovered = false }
-        }
-      }
-      return
-    }
-
-    panel.ignoresMouseEvents = !inside
-    if !inside {
-      suppressedUntilPointerExit = false
-    }
-    let canAutoOpen = !suppressedUntilPointerExit && !model.open && model.glance.openLines > 0 && hoverIntentWork == nil
-    if inside != pointerInside || (inside && canAutoOpen) {
-      pointerInside = inside
-      hover(inside)
-    }
-  }
-
-  private func hover(_ inside: Bool) {
-    closingWork?.cancel()
-    closingWork = nil
-    if inside {
-      if !model.stripHovered {
-        withAnimation(model.reduceMotion ? .easeOut(duration: 0.12) : .spring(duration: 0.26, bounce: 0.22)) {
-          model.stripHovered = true
-        }
-      }
-      guard !suppressedUntilPointerExit, !model.open, model.glance.openLines > 0 else { return }
-      hoverIntentWork?.cancel()
-      let intent = DispatchWorkItem { [weak self] in
-        MainActor.assumeIsolated {
-          guard let self, self.pointerInside, !self.suppressedUntilPointerExit, !self.model.open, NSEvent.pressedMouseButtons == 0 else { return }
-          self.hoverIntentWork = nil
-          self.setOpen(true, haptic: true)
-        }
-      }
-      hoverIntentWork = intent
-      DispatchQueue.main.asyncAfter(deadline: .now() + IslandLayout.hoverIntentDelay, execute: intent)
-    } else {
-      hoverIntentWork?.cancel()
-      hoverIntentWork = nil
-      if model.stripHovered {
-        withAnimation(.easeOut(duration: 0.15)) {
-          model.stripHovered = false
-        }
-      }
-      guard model.open else { return }
-      // A forgiving grace window so moving diagonally toward a row never flickers the island shut.
-      let item = DispatchWorkItem { [weak self] in
-        MainActor.assumeIsolated {
-          guard let self, !self.pointerInside else { return }
-          self.closingWork = nil
-          self.setOpen(false, haptic: false)
-        }
-      }
-      closingWork = item
-      DispatchQueue.main.asyncAfter(deadline: .now() + IslandLayout.closeGraceDelay, execute: item)
-    }
+    apply(machine.pointerChanged(inside: inside, dragging: dragging, screenAvailable: true))
   }
 
   private func toggleFromStripTap() {
-    guard model.glance.openLines > 0 else { return }
-    hoverIntentWork?.cancel()
-    hoverIntentWork = nil
-    closingWork?.cancel()
-    closingWork = nil
-    let nextOpen = !model.open
-    suppressedUntilPointerExit = !nextOpen
-    setOpen(nextOpen, haptic: true)
-  }
-
-  private func setOpen(_ open: Bool, haptic: Bool) {
-    guard model.open != open else { return }
-    if haptic {
-      NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
-    }
-    let animation: Animation = if model.reduceMotion {
-      .easeOut(duration: 0.15)
-    } else if open {
-      .spring(duration: 0.42, bounce: 0.24)
-    } else {
-      .spring(duration: 0.28, bounce: 0.08)
-    }
-    withAnimation(animation) {
-      model.open = open
-      syncPillMetrics()
-    }
-    syncPointerHover()
+    apply(machine.toggleFromStripTap())
   }
 
   private func openIssue(_ issue: String) {
-    islandLog.info("opening issue from island")
-    NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-    print(openLine(issue: issue))
-    fflush(stdout)
-    pointerInside = false
-    suppressedUntilPointerExit = true
-    panel.ignoresMouseEvents = true
-    setOpen(false, haptic: false)
+    apply(machine.selectRow(issue: issue))
+  }
+
+  private func syncPanelLevel(for shape: ScreenShape) {
+    let targetLevel: NSWindow.Level = IslandLayout.usesNonIntrusiveWindowLevel(for: shape, open: model.open)
+      ? .floating
+      : NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.mainMenuWindow)) + 3)
+    if panel.level != targetLevel {
+      panel.level = targetLevel
+    }
   }
 
   private func syncPillMetrics() {
-    guard let screen = islandScreen() else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else { return }
     let shape = shapeOf(screen)
-    let nextNotchWidth = shape.notch?.width ?? 0
-    if model.notchWidth != nextNotchWidth {
-      model.notchWidth = nextNotchWidth
+    syncPanelLevel(for: shape)
+    let metrics = IslandLayout.pillMetrics(on: shape, glance: model.glance, open: model.open)
+    if model.notchWidth != metrics.notchWidth {
+      model.notchWidth = metrics.notchWidth
     }
-    let nextStripHeight = IslandLayout.stripHeight(shape)
-    if model.stripHeight != nextStripHeight {
-      model.stripHeight = nextStripHeight
+    if model.stripHeight != metrics.stripHeight {
+      model.stripHeight = metrics.stripHeight
     }
-    let pill = currentPillFrame(on: shape)
-    if model.pillWidth != pill.width {
-      model.pillWidth = pill.width
+    if model.pillWidth != metrics.pillFrame.width {
+      model.pillWidth = metrics.pillFrame.width
     }
-    if model.pillHeight != pill.height {
-      model.pillHeight = pill.height
+    if model.pillHeight != metrics.pillFrame.height {
+      model.pillHeight = metrics.pillFrame.height
     }
   }
 
   private func syncLayout(animated: Bool) {
-    guard let screen = islandScreen() else { return }
+    guard let screen = islandScreen(policy: activeScreenPolicy) else { return }
     let shape = shapeOf(screen)
+    syncPanelLevel(for: shape)
     let canvas = IslandLayout.canvasFrame(on: shape)
     if panel.frame != canvas {
       panel.setFrame(canvas, display: true)
@@ -498,14 +473,30 @@ final class IslandController {
   }
 }
 
-/** The built-in display when there is one (it has the notch), else the one with the menu bar. */
+/** Picks the target display honoring `ScreenPolicy` (`.builtin`, `.active`, or `.primary`). */
 @MainActor
-private func islandScreen() -> NSScreen? {
-  let builtIn = NSScreen.screens.first { screen in
-    guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else { return false }
-    return CGDisplayIsBuiltin(id) != 0
+private func islandScreen(policy: ScreenPolicy) -> NSScreen? {
+  let screens = NSScreen.screens
+  guard !screens.isEmpty else { return nil }
+  let mainScreen = NSScreen.main
+  let candidates: [ScreenCandidate] = screens.enumerated().map { idx, screen in
+    let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
+    let isBuiltin = displayID.map { CGDisplayIsBuiltin($0) != 0 } ?? false
+    let isMain = (screen == mainScreen)
+    let isPrimary = (idx == 0)
+    let hasNotch = screen.safeAreaInsets.top > 0
+    return ScreenCandidate(
+      id: displayID.map(String.init) ?? "screen-\(idx)",
+      isBuiltin: isBuiltin,
+      isMain: isMain,
+      isPrimary: isPrimary,
+      hasNotch: hasNotch
+    )
   }
-  return builtIn ?? NSScreen.screens.first
+  guard let chosen = ScreenSelector.selectIndex(from: candidates, policy: policy), screens.indices.contains(chosen) else {
+    return screens.first
+  }
+  return screens[chosen]
 }
 
 @MainActor
@@ -539,48 +530,36 @@ struct IslandView: View {
     font.map { Font.custom($0, size: size).weight(weight) } ?? .system(size: size, weight: weight)
   }
 
-  private var isExpanded: Bool {
-    model.open && model.glance.openLines > 0
+  private var presentation: IslandPresentation {
+    IslandPresentation(
+      glance: model.glance,
+      open: model.open,
+      stripHovered: model.stripHovered,
+      stripHeight: model.stripHeight,
+      pillWidth: model.pillWidth,
+      pulseStretch: model.pulseStretch,
+      pulseGlowStrength: model.pulseGlowStrength,
+      reduceMotion: model.reduceMotion,
+      snapshotMode: snapshotMode
+    )
   }
 
-  private var earRadius: CGFloat {
-    isExpanded ? IslandLayout.openEarRadius : min(IslandLayout.closedEarRadius, model.stripHeight * 0.26)
+  private func alertColor(for p: IslandPresentation) -> Color? {
+    p.alertTone.map(islandToneColor)
   }
 
-  private var bottomRadius: CGFloat {
-    isExpanded ? 20 : min(13, model.stripHeight * 0.44)
-  }
-
-  private var alertToneColor: Color? {
-    guard model.glance.waiting > 0 else { return nil }
-    let urgent = model.glance.rows.first(where: { $0.tone == .stuck }) ?? model.glance.rows.first(where: { $0.needsHuman || $0.tone != .working })
-    return urgent.map { islandToneColor($0.tone) } ?? islandWheat
-  }
-
-  private var rimAccentColor: Color {
+  private func rimAccentColor(for p: IslandPresentation) -> Color {
     if model.pulseGlowStrength > 0.05, let pulseColor = model.pulseGlowColor {
       return pulseColor
     }
-    return alertToneColor ?? islandCream
-  }
-
-  private var auraIntensity: Double {
-    let base: Double = if alertToneColor != nil {
-      isExpanded ? 0.14 : 0.10
-    } else if isExpanded {
-      0.04
-    } else {
-      0.0
-    }
-    return max(base, model.pulseGlowStrength * 0.24)
+    return alertColor(for: p) ?? islandCream
   }
 
   var body: some View {
-    let bodyWidth = model.pillWidth + (isExpanded ? 0 : model.pulseStretch)
-    let shapeWidth = bodyWidth + 2 * earRadius
-    let shape = NotchIslandShape(bottomRadius: bottomRadius, earRadius: earRadius)
+    let p = presentation
+    let shape = NotchIslandShape(bottomRadius: p.bottomRadius, earRadius: p.earRadius)
     let isVisible = snapshotMode || model.appeared
-    let auraColor = (model.pulseGlowStrength > 0.02 ? model.pulseGlowColor : alertToneColor) ?? islandCream
+    let auraColor = (model.pulseGlowStrength > 0.02 ? model.pulseGlowColor : alertColor(for: p)) ?? islandCream
 
     ZStack(alignment: .top) {
       Color.clear
@@ -592,28 +571,32 @@ struct IslandView: View {
           .overlay(
             ObsidianAuraView(
               accent: auraColor,
-              intensity: auraIntensity,
-              isExpanded: isExpanded,
-              animate: !snapshotMode && !model.reduceMotion && (isExpanded || alertToneColor != nil || model.pulseGlowStrength > 0.02)
+              intensity: p.auraIntensity,
+              isExpanded: p.isExpanded,
+              animate: p.shouldAnimateAura
             )
             .clipShape(shape)
           )
-          .overlay(rimHighlight(for: shape))
+          .overlay(rimHighlight(for: shape, presentation: p))
 
         // Foreground content safely inset inside the concave ears
         VStack(spacing: 0) {
-          strip
-            .frame(height: model.stripHeight)
-            .contentShape(Rectangle())
-            .onTapGesture {
-              onStripTap()
-            }
+          Button(action: onStripTap) {
+            strip(for: p)
+              .frame(height: model.stripHeight)
+              .contentShape(Rectangle())
+          }
+          .buttonStyle(.plain)
+          .accessibilityElement(children: .combine)
+          .accessibilityLabel(p.stripAccessibilityLabel)
+          .accessibilityValue(p.stripAccessibilityValue)
+          .accessibilityHint(p.stripAccessibilityHint)
 
-          if isExpanded {
+          if p.isExpanded {
             Rectangle()
               .fill(
                 LinearGradient(
-                  colors: [.clear, rimAccentColor.opacity(0.18), .clear],
+                  colors: [.clear, rimAccentColor(for: p).opacity(0.18), .clear],
                   startPoint: .leading,
                   endPoint: .trailing
                 )
@@ -623,20 +606,23 @@ struct IslandView: View {
               .transition(.opacity)
           }
 
-          if isExpanded && model.glance.rows.isEmpty {
+          switch p.expandedContent {
+          case .collapsed:
+            EmptyView()
+          case .idle(let message):
             ZenIdleView(
-              message: model.glance.strip.idle,
+              message: message,
               font: text(11.5, weight: .medium),
               reduceMotion: model.reduceMotion || snapshotMode
             )
             .padding(.vertical, IslandLayout.openPadding)
             .transition(.blurReplace)
-          } else if isExpanded && !model.glance.rows.isEmpty {
+          case .rows(let visible, let overflow):
             let nowMs = Int64(Date().timeIntervalSince1970 * 1000.0)
-            let cadence: TimeInterval = (!snapshotMode && GlanceDiff.needsFastTimer(for: model.glance, nowMs: nowMs)) ? 1 : 15
+            let cadence = IslandPresentation.refreshCadence(for: model.glance, nowMs: nowMs, snapshotMode: snapshotMode)
             TimelineView(.periodic(from: .now, by: cadence)) { context in
               VStack(spacing: 0) {
-                ForEach(Array(model.glance.rows.prefix(IslandLayout.maxRows).enumerated()), id: \.element.id) { idx, row in
+                ForEach(Array(visible.enumerated()), id: \.element.id) { idx, row in
                   IslandRowView(
                     row: row,
                     index: idx,
@@ -646,21 +632,31 @@ struct IslandView: View {
                     titleFont: text(11.5, weight: .medium),
                     detailFont: text(10.5),
                     badgeFont: text(9.5, weight: .semibold),
+                    ctaLabel: IslandPresentation.ctaLabel(for: row, in: model.glance),
+                    accessibilityLabelText: IslandPresentation.rowAccessibilityLabel(for: row, in: model.glance),
+                    accessibilityValueText: IslandPresentation.rowAccessibilityValue(for: row),
+                    accessibilityHintText: IslandPresentation.rowAccessibilityHint(for: model.glance),
                     onOpen: onOpen
                   )
                 }
-                let overflow = IslandLayout.overflowCount(for: model.glance)
                 if overflow > 0 {
-                  HStack(spacing: 6) {
-                    Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
-                    Text("+\(overflow) more")
-                      .font(text(10, weight: .medium).monospacedDigit())
-                      .foregroundStyle(islandDim.opacity(0.85))
-                      .contentTransition(.numericText())
-                    Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                  let overflowText = p.overflowLabel ?? IslandPresentation.overflowLabel(count: overflow, in: model.glance)
+                  Button(action: { onOpen("inbox") }) {
+                    HStack(spacing: 6) {
+                      Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                      Text(overflowText)
+                        .font(text(10, weight: .medium).monospacedDigit())
+                        .foregroundStyle(islandDim.opacity(0.85))
+                        .contentTransition(.numericText())
+                      Capsule().fill(islandDim.opacity(0.28)).frame(width: 16, height: 1)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .center)
+                    .frame(height: IslandLayout.overflowFooterHeight)
+                    .contentShape(Rectangle())
                   }
-                  .frame(maxWidth: .infinity, alignment: .center)
-                  .frame(height: IslandLayout.overflowFooterHeight)
+                  .buttonStyle(IslandPressButtonStyle(reduceMotion: model.reduceMotion))
+                  .accessibilityLabel(overflowText)
+                  .accessibilityHint(p.overflowAccessibilityHint)
                 }
               }
             }
@@ -668,16 +664,16 @@ struct IslandView: View {
             .transition(.opacity)
           }
         }
-        .frame(width: bodyWidth, height: model.pillHeight, alignment: .top)
-        .padding(.horizontal, earRadius)
+        .frame(width: p.bodyWidth, height: model.pillHeight, alignment: .top)
+        .padding(.horizontal, p.earRadius)
         .clipShape(shape)
       }
-      .frame(width: shapeWidth, height: model.pillHeight, alignment: .top)
+      .frame(width: p.shapeWidth, height: model.pillHeight, alignment: .top)
       .shadow(
-        color: Color.black.opacity(isExpanded ? 0.54 : 0.28),
-        radius: isExpanded ? 18 : 5,
+        color: Color.black.opacity(p.isExpanded ? 0.54 : 0.28),
+        radius: p.isExpanded ? 18 : 5,
         x: 0,
-        y: isExpanded ? 10 : 2
+        y: p.isExpanded ? 10 : 2
       )
       .scaleEffect(x: isVisible ? 1.0 : 0.88, y: isVisible ? 1.0 : 0.72, anchor: .top)
       .opacity(isVisible ? 1.0 : 0.0)
@@ -685,17 +681,16 @@ struct IslandView: View {
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
   }
 
-  private func rimHighlight(for shape: NotchIslandShape) -> some View {
-    let baseOpacity: Double = isExpanded ? 0.22 : (model.stripHovered ? 0.24 : 0.12)
-    let pulseBoost = model.pulseGlowStrength * 0.26
+  private func rimHighlight(for shape: NotchIslandShape, presentation p: IslandPresentation) -> some View {
+    let accent = rimAccentColor(for: p)
     return shape
       .stroke(
         LinearGradient(
           stops: [
             .init(color: .clear, location: 0.0),
             .init(color: .clear, location: 0.18),
-            .init(color: rimAccentColor.opacity((baseOpacity + pulseBoost) * 0.65), location: 0.52),
-            .init(color: rimAccentColor.opacity(baseOpacity + pulseBoost), location: 1.0),
+            .init(color: accent.opacity((p.rimBaseOpacity + p.rimPulseBoost) * 0.65), location: 0.52),
+            .init(color: accent.opacity(p.rimBaseOpacity + p.rimPulseBoost), location: 1.0),
           ],
           startPoint: .top,
           endPoint: .bottom
@@ -707,46 +702,43 @@ struct IslandView: View {
   }
 
   @ViewBuilder
-  private var strip: some View {
+  private func strip(for p: IslandPresentation) -> some View {
     switch model.glance.compactStyle {
     case .avatarsAndAction:
-      avatarsStrip
+      avatarsStrip(for: p)
     case .countDots:
-      countDotsStrip
+      countDotsStrip(for: p)
     case .minimalBar:
-      minimalBarStrip
+      minimalBarStrip(for: p)
     }
   }
 
   /** Left wing: 1–2 Papertrails avatars + rolling +N pill; Right wing: live waveform + verb or alert ripple pill. */
-  private var avatarsStrip: some View {
+  private func avatarsStrip(for p: IslandPresentation) -> some View {
     HStack(spacing: 6) {
-      leftAvatarCluster
+      leftAvatarCluster(for: p.avatarCluster)
       Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
-      rightActionWing
+      rightActionWing(for: p.rightWing, isExpanded: p.isExpanded)
     }
-    .padding(.horizontal, isExpanded ? 14 : 11)
+    .padding(.horizontal, p.isExpanded ? 14 : 11)
   }
 
   @ViewBuilder
-  private var leftAvatarCluster: some View {
-    if model.glance.rows.isEmpty {
+  private func leftAvatarCluster(for cluster: IslandPresentation.AvatarCluster) -> some View {
+    switch cluster {
+    case .idle(let label):
       HStack(spacing: 5) {
         Circle()
           .fill(islandLeaf.opacity(model.stripHovered ? 0.95 : 0.68))
           .frame(width: 6.5, height: 6.5)
           .shadow(color: islandLeaf.opacity(0.45), radius: 2, x: 0, y: 0)
-        Text(model.glance.strip.working.isEmpty ? "0" : model.glance.strip.working)
+        Text(label)
           .font(text(11, weight: .medium).monospacedDigit())
           .foregroundStyle(islandDim)
           .contentTransition(.numericText())
           .lineLimit(1)
       }
-    } else {
-      let shown = IslandLayout.compactAvatars(from: model.glance.rows, limit: 2)
-      let total = max(model.glance.rows.count, model.glance.working + model.glance.waiting)
-      let extra = max(0, total - shown.count)
-      let overlap: CGFloat = (model.stripHovered || isExpanded) ? -3 : -5
+    case .avatars(let shown, let extra, let overlap):
       HStack(spacing: 5) {
         HStack(spacing: overlap) {
           ForEach(Array(shown.enumerated()), id: \.element.id) { idx, row in
@@ -784,10 +776,10 @@ struct IslandView: View {
   }
 
   @ViewBuilder
-  private var rightActionWing: some View {
-    if model.glance.waiting > 0 {
-      let alertRow = model.glance.rows.first(where: { $0.tone == .stuck }) ?? model.glance.rows.first(where: { $0.needsHuman || $0.tone != .working })
-      let alertColor = alertRow.map { islandToneColor($0.tone) } ?? islandWheat
+  private func rightActionWing(for wing: IslandPresentation.RightWing, isExpanded: Bool) -> some View {
+    switch wing {
+    case .alert(let tone, let label):
+      let alertColor = islandToneColor(tone)
       HStack(spacing: 3) {
         AlertRippleDot(
           color: alertColor,
@@ -795,7 +787,7 @@ struct IslandView: View {
           active: !snapshotMode,
           reduceMotion: model.reduceMotion
         )
-        Text(model.glance.strip.waiting.isEmpty ? "\(model.glance.waiting)" : model.glance.strip.waiting)
+        Text(label)
           .font(text(11, weight: .semibold).monospacedDigit())
           .foregroundStyle(alertColor)
           .contentTransition(.numericText())
@@ -821,11 +813,8 @@ struct IslandView: View {
           )
       )
       .transition(.blurReplace)
-    } else if let lead = model.glance.rows.first {
+    case .activity(let lead, let label):
       let accent = islandRingColor(for: lead)
-      let label = isExpanded
-        ? (model.glance.strip.working.isEmpty ? lead.activityDetail : model.glance.strip.working)
-        : (lead.activityDetail.isEmpty ? model.glance.strip.working : lead.activityDetail)
       HStack(spacing: 5) {
         LivingWaveformView(
           kind: lead.activityKind,
@@ -847,19 +836,22 @@ struct IslandView: View {
           .transition(.blurReplace)
       }
       .clipped()
-    } else if !isExpanded {
+    case .idleDot:
       Circle().fill(islandDim.opacity(0.45)).frame(width: 6, height: 6)
+    case .empty:
+      EmptyView()
     }
   }
 
-  private var countDotsStrip: some View {
-    HStack(spacing: 6) {
+  private func countDotsStrip(for p: IslandPresentation) -> some View {
+    let dots = p.countDots
+    return HStack(spacing: 6) {
       HStack(spacing: 5) {
-        if model.glance.rows.isEmpty {
+        if dots.rows.isEmpty {
           Circle().fill(islandDim.opacity(0.5)).frame(width: 6, height: 6)
         } else {
           HStack(spacing: 3.5) {
-            ForEach(Array(model.glance.rows.prefix(4).enumerated()), id: \.element.id) { idx, row in
+            ForEach(Array(dots.rows.enumerated()), id: \.element.id) { idx, row in
               BreathingStatusDot(
                 color: islandRingColor(for: row),
                 active: row.tone == .working && !snapshotMode,
@@ -869,38 +861,37 @@ struct IslandView: View {
             }
           }
         }
-        Text(model.glance.strip.working)
+        Text(dots.workingLabel)
           .font(text(11, weight: .medium).monospacedDigit())
           .foregroundStyle(islandCream)
           .contentTransition(.numericText())
           .lineLimit(1)
       }
       Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
-      if model.glance.waiting > 0 {
-        let alertColor = alertToneColor ?? islandWheat
+      if let waitingLabel = dots.waitingLabel {
+        let color = dots.alertTone.map(islandToneColor) ?? islandWheat
         HStack(spacing: 3) {
-          AlertRippleDot(color: alertColor, size: 5, active: !snapshotMode, reduceMotion: model.reduceMotion)
-          Text(model.glance.strip.waiting)
+          AlertRippleDot(color: color, size: 5, active: !snapshotMode, reduceMotion: model.reduceMotion)
+          Text(waitingLabel)
             .font(text(11, weight: .semibold).monospacedDigit())
-            .foregroundStyle(alertColor)
+            .foregroundStyle(color)
             .contentTransition(.numericText())
             .lineLimit(1)
         }
         .transition(.blurReplace)
       }
     }
-    .padding(.horizontal, isExpanded ? 14 : 12)
+    .padding(.horizontal, p.isExpanded ? 14 : 12)
   }
 
-  private var minimalBarStrip: some View {
-    let lead = model.glance.rows.first
-    let leadColor = lead.map(islandRingColor(for:)) ?? islandDim.opacity(0.45)
-    let isWorking = model.glance.working > 0
+  private func minimalBarStrip(for p: IslandPresentation) -> some View {
+    let bar = p.minimalBar
+    let leadColor = bar.lead.map(islandRingColor(for:)) ?? islandDim.opacity(0.45)
     return HStack(spacing: 6) {
       HStack(spacing: 5) {
-        if isWorking {
+        if bar.isWorking {
           LivingWaveformView(
-            kind: lead?.activityKind ?? .working,
+            kind: bar.lead?.activityKind ?? .working,
             color: leadColor,
             active: !snapshotMode,
             reduceMotion: model.reduceMotion,
@@ -910,24 +901,27 @@ struct IslandView: View {
         } else {
           Capsule(style: .continuous).fill(leadColor).frame(width: 14, height: 3.5)
         }
-        Text("\(model.glance.working + model.glance.waiting)")
+        Text("\(bar.totalCount)")
           .font(text(10.5, weight: .semibold).monospacedDigit())
           .foregroundStyle(islandCream)
           .contentTransition(.numericText())
       }
       Spacer(minLength: model.notchWidth > 0 ? model.notchWidth : 8)
-      if model.glance.waiting > 0 {
+      switch bar.trailing {
+      case .alert(let tone):
         AlertRippleDot(
-          color: alertToneColor ?? islandWheat,
+          color: islandToneColor(tone),
           size: 5.5,
           active: !snapshotMode,
           reduceMotion: model.reduceMotion
         )
-      } else if !model.glance.rows.isEmpty {
+      case .workingDot:
         BreathingStatusDot(color: islandLeaf, active: !snapshotMode, delay: 0, reduceMotion: model.reduceMotion)
+      case .none:
+        EmptyView()
       }
     }
-    .padding(.horizontal, isExpanded ? 14 : 12)
+    .padding(.horizontal, p.isExpanded ? 14 : 12)
   }
 }
 

@@ -1,91 +1,249 @@
-name: release
+name: Release
 
 on:
   push:
-    tags: ["v*"]
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version without leading v (e.g. 0.9.0 or 0.9.0-beta.1)"
+        required: false
+        default: ""
 
-concurrency:
-  group: release-${{ github.ref }}
-
-# Only this workflow writes: it makes the draft release and uploads its files.
 permissions:
   contents: write
 
 env:
-  VP_GIT_HOOKS: "0"
+  CGO_ENABLED: "0"
 
 jobs:
-  verify:
-    uses: ./.github/workflows/ci.yml
-    permissions:
-      contents: read
-
-  mac:
-    name: mac
-    needs: verify
+  test:
+    name: Test (Go + Island)
     runs-on: macos-latest
-    timeout-minutes: 60
     steps:
-      # The whole history and its tags: the release's notes are the pull requests since the tag before.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with: { persist-credentials: false, fetch-depth: 0 }
-      - uses: voidzero-dev/setup-vp@cab1ab9eaff52d4857875f4f2c016e36af8f2c76 # v1.22.0
-        with: { node-version-file: .node-version, cache: true, cache-toolchain: true }
-      - name: Require release signing configuration
-        env:
-          SIGN_IDENTITY: ${{ vars.VIBEVALLEY_SIGN_IDENTITY }}
-          NOTARY_PROFILE: ${{ vars.VIBEVALLEY_NOTARY_PROFILE }}
-        run: |
-          if [ "$(uname -m)" != arm64 ]; then
-            echo "The published Mac build requires an Apple silicon runner." >&2
-            exit 1
-          fi
-          if [ -z "$SIGN_IDENTITY" ] || [ -z "$NOTARY_PROFILE" ]; then
-            echo 'Release signing is not configured. Fix: provision a Developer ID identity and notary profile before enabling release packaging.' >&2
-            exit 1
-          fi
-      - run: rustup show
-      - name: Restore Rust and Swift build cache
-        id: mac-build-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
         with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/release/deps/
-            target/release/build/
-            target/release/.fingerprint/
-            apps/island/.build/
-          key: release-mac-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'apps/island/Package.swift') }}
-          restore-keys: release-mac-${{ runner.os }}-${{ runner.arch }}-
-      - run: vp run nsh:install
-      - run: vp run package:mac --version "${TAG#v}"
-        env:
-          TAG: ${{ github.ref_name }}
-          VIBEVALLEY_SIGN_IDENTITY: ${{ vars.VIBEVALLEY_SIGN_IDENTITY }}
-          VIBEVALLEY_NOTARY_PROFILE: ${{ vars.VIBEVALLEY_NOTARY_PROFILE }}
-      - name: Save Rust and Swift build cache
-        if: success() && steps.mac-build-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry/index/
-            ~/.cargo/registry/cache/
-            ~/.cargo/git/db/
-            target/release/deps/
-            target/release/build/
-            target/release/.fingerprint/
-            apps/island/.build/
-          key: ${{ steps.mac-build-cache.outputs.cache-primary-key }}
-      - name: Draft the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
+          go-version-file: go.mod
+          cache: true
+
+      - name: go vet & test
         run: |
-          version="${TAG#v}"
-          stem="VibeValley-${version}-arm64"
-          jq -e --arg version "$version" --arg zip "$stem.zip" '.version == $version and (.builds | length == 1) and .builds[0].arch == "arm64" and .builds[0].file == $zip' apps/mac/dist/release.json >/dev/null
-          jq -r '.notes | map("- " + .) | join("\n")' apps/mac/dist/release.json > notes.md
-          gh release create "$TAG" --draft --verify-tag --title "VibeValley $version" --notes-file notes.md \
-            "apps/mac/dist/$stem.dmg" "apps/mac/dist/$stem.zip" "apps/mac/dist/$stem.dSYM.zip" apps/mac/dist/release.json
+          go vet ./...
+          go test ./...
+
+      - name: swift test
+        run: swift test --package-path apps/island
+
+  release-macos:
+    name: Package & Release macOS (.app + Island)
+    needs: [test]
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: extractions/setup-just@v2
+
+      - name: Determine version and channel
+        id: meta
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ -n "${INPUT_VERSION}" ]; then
+            VERSION="${INPUT_VERSION#v}"
+            TAG_NAME="v${VERSION}"
+          elif [[ "${REF_NAME}" == v* ]]; then
+            VERSION="${REF_NAME#v}"
+            TAG_NAME="${REF_NAME}"
+          else
+            VERSION="0.9.0-dev.$(git rev-parse --short HEAD)"
+            TAG_NAME="v${VERSION}"
+          fi
+
+          case "${VERSION}" in
+            *-alpha.*)
+              CHANNEL="alpha"
+              BUNDLE_NAME="VibeValley-Alpha"
+              PRERELEASE="true"
+              ;;
+            *-beta.*)
+              CHANNEL="beta"
+              BUNDLE_NAME="VibeValley-Beta"
+              PRERELEASE="true"
+              ;;
+            *-dev.*)
+              CHANNEL="dev"
+              BUNDLE_NAME="VibeValley-Dev"
+              PRERELEASE="true"
+              ;;
+            *)
+              CHANNEL="release"
+              BUNDLE_NAME="VibeValley"
+              PRERELEASE="false"
+              ;;
+          esac
+
+          ARCH="$(uname -m)"
+          ZIP_NAME="VibeValley-${VERSION}-${ARCH}.zip"
+          UPDATE_FEED="https://github.com/${REPO}/releases/latest/download/release.json"
+          RELEASE_PAGE="https://github.com/${REPO}/releases/tag/${TAG_NAME}"
+
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG_NAME}"
+            echo "channel=${CHANNEL}"
+            echo "bundle_name=${BUNDLE_NAME}"
+            echo "prerelease=${PRERELEASE}"
+            echo "arch=${ARCH}"
+            echo "zip_name=${ZIP_NAME}"
+            echo "update_feed=${UPDATE_FEED}"
+            echo "release_page=${RELEASE_PAGE}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Package macOS .app bundle
+        run: |
+          just package-mac "${{ steps.meta.outputs.channel }}" "${{ steps.meta.outputs.version }}" "${{ steps.meta.outputs.update_feed }}"
+          APP_DIR="dist/${{ steps.meta.outputs.bundle_name }}.app"
+          test -f "${APP_DIR}/Contents/Resources/libghostty-vt.dylib"
+          codesign --verify --deep --strict "${APP_DIR}"
+
+      - name: Developer ID sign & Apple notarize
+        env:
+          APPLE_DEVELOPER_CERT_P12: ${{ secrets.APPLE_DEVELOPER_CERT_P12 }}
+          APPLE_DEVELOPER_CERT_PASSWORD: ${{ secrets.APPLE_DEVELOPER_CERT_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
+          APP_DIR: dist/${{ steps.meta.outputs.bundle_name }}.app
+          ZIP_PATH: dist/${{ steps.meta.outputs.zip_name }}
+        run: |
+          if [ -z "${APPLE_DEVELOPER_CERT_P12}" ] || [ -z "${APPLE_SIGNING_IDENTITY}" ]; then
+            echo "Developer ID signing secrets not configured; keeping ad-hoc signature from just package-mac."
+            exit 0
+          fi
+
+          KEYCHAIN_PATH="${RUNNER_TEMP}/release-signing.keychain-db"
+          KEYCHAIN_PASS="$(openssl rand -base64 24)"
+          CERT_PATH="${RUNNER_TEMP}/developer-id.p12"
+
+          printf '%s' "${APPLE_DEVELOPER_CERT_P12}" | base64 --decode > "${CERT_PATH}"
+          security create-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security set-keychain-settings -lut 21600 "${KEYCHAIN_PATH}"
+          security unlock-keychain -p "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          security import "${CERT_PATH}" -P "${APPLE_DEVELOPER_CERT_PASSWORD}" -A -t cert -f pkcs12 -k "${KEYCHAIN_PATH}"
+          security list-keychain -d user -s "${KEYCHAIN_PATH}"
+          security set-key-partition-list -S apple-tool:,apple: -k "${KEYCHAIN_PASS}" "${KEYCHAIN_PATH}"
+          rm -f "${CERT_PATH}"
+
+          codesign --force --options runtime --timestamp --sign "${APPLE_SIGNING_IDENTITY}" "${APP_DIR}/Contents/Resources/libghostty-vt.dylib"
+          for bin in "${APP_DIR}"/Contents/MacOS/*; do
+            codesign --force --options runtime --timestamp --sign "${APPLE_SIGNING_IDENTITY}" "${bin}"
+          done
+          codesign --force --deep --options runtime --timestamp --sign "${APPLE_SIGNING_IDENTITY}" "${APP_DIR}"
+          codesign --verify --deep --strict "${APP_DIR}"
+
+          ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "${ZIP_PATH}"
+
+          if [ -n "${APPLE_ID}" ] && [ -n "${APPLE_TEAM_ID}" ] && [ -n "${APPLE_APP_PASSWORD}" ]; then
+            xcrun notarytool submit "${ZIP_PATH}" \
+              --apple-id "${APPLE_ID}" \
+              --team-id "${APPLE_TEAM_ID}" \
+              --password "${APPLE_APP_PASSWORD}" \
+              --wait
+            xcrun stapler staple "${APP_DIR}"
+            rm -f "${ZIP_PATH}"
+            ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "${ZIP_PATH}"
+          fi
+
+      - name: Clean up signing keychain
+        if: always()
+        run: |
+          KEYCHAIN_PATH="${RUNNER_TEMP}/release-signing.keychain-db"
+          if [ -f "${KEYCHAIN_PATH}" ]; then
+            security delete-keychain "${KEYCHAIN_PATH}" || true
+          fi
+
+      - name: Archive .app bundle
+        run: |
+          APP_DIR="dist/${{ steps.meta.outputs.bundle_name }}.app"
+          ZIP_PATH="dist/${{ steps.meta.outputs.zip_name }}"
+          if [ ! -f "${ZIP_PATH}" ]; then
+            ditto -c -k --sequesterRsrc --keepParent "${APP_DIR}" "${ZIP_PATH}"
+          fi
+
+      - name: Generate SHA-512 checksum and release.json
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          ARCH: ${{ steps.meta.outputs.arch }}
+          ZIP_NAME: ${{ steps.meta.outputs.zip_name }}
+          RELEASE_PAGE: ${{ steps.meta.outputs.release_page }}
+        run: |
+          ZIP_PATH="dist/${ZIP_NAME}"
+          SHA512="$(shasum -a 512 "${ZIP_PATH}" | awk '{print $1}')"
+          printf '%s  %s\n' "${SHA512}" "${ZIP_NAME}" > dist/SHA512SUMS.txt
+
+          python3 - "${ZIP_PATH}" "${VERSION}" "${ARCH}" "${ZIP_NAME}" "${SHA512}" "${RELEASE_PAGE}" <<'PY'
+          import json, os, subprocess, sys
+          zip_path, version, arch, zip_name, sha512, page = sys.argv[1:7]
+          size = os.path.getsize(zip_path)
+          notes = subprocess.check_output(["git", "log", "-20", "--format=%s"], text=True).splitlines()
+          manifest = {
+              "version": version,
+              "notes": notes,
+              "page": page,
+              "builds": [
+                  {
+                      "arch": arch,
+                      "file": zip_name,
+                      "size": size,
+                      "sha512": sha512,
+                  }
+              ],
+          }
+          with open("dist/release.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, indent=2, ensure_ascii=False)
+              f.write("\n")
+          PY
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibevalley-macos-${{ steps.meta.outputs.arch }}
+          path: |
+            dist/${{ steps.meta.outputs.zip_name }}
+            dist/SHA512SUMS.txt
+            dist/release.json
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          ZIP_PATH: dist/${{ steps.meta.outputs.zip_name }}
+        run: |
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release upload "${TAG}" "${ZIP_PATH}" dist/SHA512SUMS.txt dist/release.json --clobber
+          else
+            EXTRA_ARGS=()
+            if [ "${PRERELEASE}" = "true" ]; then
+              EXTRA_ARGS+=(--prerelease)
+            fi
+            gh release create "${TAG}" \
+              "${ZIP_PATH}" dist/SHA512SUMS.txt dist/release.json \
+              --title "${TAG}" \
+              --generate-notes \
+              "${EXTRA_ARGS[@]}"
+          fi

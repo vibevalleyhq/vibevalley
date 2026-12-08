@@ -1,21 +1,21 @@
 # 主助手
 
-主助手（`Orchestrator`）是与用户直接对话的常驻编排 `AgentSession`（`SessionController::Daemon`、`cwd: None`、内置 `vibevalley` 环境）：接收需求、创建与指派工单、跟进进度并转告结果，不直接读改代码或跑命令。
+主助手（`Orchestrator`）是与用户直接对话的常驻编排会话（`Daemon` 模式、`cwd: None`、内置 `vibevalley` 环境）：接收需求、创建与指派工单、跟进进度并转告结果，不直接读改代码或跑命令。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| 输入拼装（来源头、`situationDelta`、记忆增量、长汇报截断）、多主助手管理、共用业务工具集与用户授权门禁 | 唤醒刹车与队列（[帮工](docs/subsystems/session.md)）、对话循环与压缩（[自研 agent](docs/subsystems/brain.md)）、工单/频道业务（[工单](docs/subsystems/issue.md)、[频道](docs/subsystems/channel.md)） |
+| 输入拼装（来源头、`situationDelta`、记忆增量、长汇报截断）、多主助手管理、共用业务工具集与用户授权门禁 | 唤醒刹车与队列（[帮工](session.md)）、对话循环与压缩（[自研 agent](brain.md)）、工单/频道业务（[工单](issue.md)、[频道](channel.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/agent/orchestrator/` | 常驻主助手封装、现状增量拼装、审批事务与评测落盘 |
-| `crates/server/src/agent/{tool/,mcp/resource.rs}` | 共用业务工具（单处宽松解析）与 `vv://` 只读资源权限裁剪 |
+| `kit/agent/orchestrator/`、`internal/server/orchestration.go` | 常驻主助手封装、现状增量拼装、审批事务与跨层编排 |
+| `internal/server/domains/agent_mcp.go`、`internal/server/domains/mcp.go` | 共用业务工具与 `vv://` 只读资源权限裁剪 |
 
-接口统一走 `session.*`（见 [capabilities.md](docs/reference/capabilities.md)）。
+接口统一走 `session.*`（见 [capabilities.md](../reference/capabilities.md)）。
 
 ## 编排与授权主线
 
@@ -37,7 +37,7 @@ flowchart LR
 
 ## 为什么这样
 
-- **编排与对话循环分离、代码硬拦防注入**：循环与压缩交给 `crates/agent`，权限不靠提示词自觉，代码调研交 `deliver: answer` 工单保前缀缓存。
+- **编排与对话循环分离、代码硬拦防注入**：循环与压缩交给 `kit/agent`，权限不靠提示词自觉，代码调研交 `deliver: answer` 工单保前缀缓存。
 
 ## 还没做的
 
@@ -45,4 +45,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-server --test orchestrator --test participant_delivery --test mcp`。
+- `go test ./kit/agent/orchestrator/... ./internal/server/...`

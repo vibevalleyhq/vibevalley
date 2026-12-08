@@ -1,9 +1,0 @@
-[package]
-name = "v-geom"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
-description = "Pure-Rust 2D Euclidean geometry primitives (Point2, Vec2, Rect2, rotation, bounding boxes)"
-
-[dependencies]
-serde = { workspace = true }

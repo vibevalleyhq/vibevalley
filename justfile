@@ -1,222 +1,264 @@
-# Thin entrypoint delegating governance & task orchestration to `v/ward` (`ward.toml` + `ward.lock`).
+# VibeValley (MyGo + macOS Island) task runner.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
-export CARGO_FORK_AUTO_UPDATE := "0"
-export CARGO_SHARE_WORKSPACE_UNITS := "0"
-
-nsh := justfile_directory() / ".tools/bin/nsh"
-ward := env("VV_WARD", justfile_directory() / "scripts/ward.sh")
+export CGO_ENABLED := "0"
+mygo_cli := 'go run "github.com/egoist/mygo/cmd/mygo@$(go list -m -f {{.Version}} github.com/egoist/mygo)"'
 
 default:
     @just --list --unsorted
 
-# ── ward: 4-role governance & views (guard · doctor · clean · tend) ──────────
+# ── check / test / governance ────────────────────────────────────────────────
 
-[group('ward')]
-ward *args:
-    {{ ward }} {{ args }}
+[group('check')]
+check:
+    go vet ./...
+    {{ mygo_cli }} i18n check -generated .
+    {{ mygo_cli }} vet .
+    go run ./cmd/ward guard
+    go run ./cmd/ward modernize
+    go run ./cmd/ward docs
+    go run ./cmd/ward doctor --strict
+    go test ./...
 
-[group('ward')]
-index:
-    {{ ward }} index
+[group('check')]
+setup:
+    go mod download
+    go version
+    @command -v swift >/dev/null && swift --version | head -n 1 || echo "swift: not installed (macOS island skipped)"
 
-# 保安: deterministic boundary, DAG, forbidden-pattern, security, SSOT, and ratchet gate.
-[group('ward')]
-guard *args:
-    {{ ward }} guard {{ args }}
-
-# 收敛审计: deterministic 18-metric Producer <-> Consumer data convergence ratchet gate.
-[group('ward')]
-convergence *args:
-    vpx scripts/audit/data-convergence.ts --check {{ args }}
-
-# 医生: numerical LOC/token battlefield ledger, file budgets, complexity/LCOM4, and hotspots.
-[group('ward')]
+[group('check')]
 doctor *args:
-    {{ ward }} doctor {{ args }}
+    go run ./cmd/ward doctor {{ args }}
 
-# 保洁: cross-file AST clone radar, retired relic sweep, and cache GC (`--gc`).
-[group('ward')]
-clean *args:
-    {{ ward }} clean {{ args }}
+[group('check')]
+i18n-gen:
+    {{ mygo_cli }} generate .
 
-# 保姆: tighten shrink-only watermarks in `ward.lock`.
-[group('ward')]
-tighten *args:
-    {{ ward }} tend tighten {{ args }}
+[group('check')]
+i18n-check:
+    {{ mygo_cli }} i18n check -generated .
 
-[group('flow')]
-check *args:
-    {{ ward }} tend run check {{ args }}
+[group('check')]
+mygo-vet:
+    {{ mygo_cli }} vet .
 
-[group('flow')]
-pr *args:
-    {{ ward }} tend run pr {{ args }}
+[group('check')]
+test *args:
+    go test {{ args }} ./...
 
-[group('flow')]
-release-check *args:
-    {{ ward }} tend run release-check {{ args }}
+[group('check')]
+race *args:
+    CGO_ENABLED=1 go test -race {{ args }} ./...
 
-[group('flow')]
-ci *args:
-    {{ ward }} tend run ci {{ args }}
+[group('check')]
+ward *args:
+    go run ./cmd/ward {{ args }}
 
-[group('flow')]
-gen *args:
-    {{ ward }} tend run gen {{ args }}
+[group('check')]
+fmt:
+    gofmt -w cmd internal kit assets tests
 
-[group('flow')]
-gen-check *args:
-    {{ ward }} tend run gen-check {{ args }}
+# ── build / run ──────────────────────────────────────────────────────────────
 
-[group('flow')]
-fix *args:
-    {{ ward }} tend run fix {{ args }}
+[group('dev')]
+build:
+    go build ./cmd/vibevalley ./cmd/vibevalley-server ./cmd/vibevalley-cli ./cmd/ward
 
-[group('flow')]
-plan view="pr" *args:
-    {{ ward }} tend plan {{ view }} {{ args }}
+[group('dev')]
+dev:
+    go run ./cmd/vibevalley
 
-[group('flow')]
-resume:
-    {{ ward }} tend resume
-
-[group('flow')]
-status:
-    {{ ward }} tend status
-
-[group('flow')]
-explain:
-    {{ ward }} tend explain
-
-[group('flow')]
-log task:
-    {{ ward }} tend log {{ task }}
-
-# ── standalone dev / gen / release shortcuts ─────────────────────────────────
-
-[group('rust')]
-rust-clippy *args:
-    cargo clippy --workspace --all-targets {{ args }} -- -D warnings
-
-[group('rust')]
-rust-test pkg *args:
-    cargo test -p {{ pkg }} {{ args }}
-
-[group('rust')]
-rust-loom package="":
-    {{ ward }} loom {{ if package == "" { "" } else { "--package " + package } }}
-
-[group('audit')]
-deadcode:
-    vpx scripts/audit/deadcode.ts
-
-[group('gen')]
-gen-protocol:
-    VIBEVALLEY_WRITE_TS=1 cargo test -q -p vibevalley-protocol --features ts-gen --test typescript
-
-[group('gen')]
-gen-goldens:
-    VIBEVALLEY_WRITE_GOLDENS=1 cargo test -q -p vibevalley-core -p vibevalley-note
-
-[group('gen')]
-gen-scenarios:
-    cargo run -q -p vibevalley-core --example export_scenarios -- apps/mac/ui/fixtures
-
-[group('gen')]
-gen-rich:
-    cargo run -q -p vibevalley-rich --features ts-gen --example export_rich_meta | vpx scripts/gen/rich.ts --stdin
-
-[group('gen')]
-gen-i18n:
-    vpx scripts/gen/i18n.ts gen
-
-[group('gen')]
-gen-tokens:
-    vpx scripts/gen/tokens.ts
-
-[group('gen')]
-gen-icons:
-    vpx scripts/gen/icons.ts
-
-[group('gen')]
-gen-capabilities:
-    vpx scripts/gen/capabilities.ts
-
-[group('mac')]
-mac-build-app:
-    vpx scripts/audit/nsh-build.ts apps/mac/ui App.tsx build
-
-[group('mac')]
-mac-build-shell:
-    vpx scripts/audit/nsh-build.ts apps/mac/ui ShellApp.tsx build-shell
-
-[group('mac')]
-mac-tests:
-    cargo build -q -p vibevalley-rich --features test-runner --bin vv-nsh-test
-    vpx scripts/audit/mac-tests.ts
-
-[group('site')]
-site-check:
-    vp run --filter @vibevalley/site check
-
-[group('site')]
-site-build:
-    vp run --filter @vibevalley/site build
-
-[group('hook')]
-commit-msg file:
-    vpx scripts/docs/commit-msg.ts "{{ file }}"
-
-[group('tool')]
-dev-mac:
-    cargo run -p vibevalley-mac
-
-[group('tool')]
+[group('dev')]
 dev-server:
-    cargo run -p vibevalley-server
+    go run ./cmd/vibevalley-server
 
-[group('tool')]
-vdp *args:
-    vpx scripts/vdp/run.ts {{ args }}
+# ── macOS notch island companion (Swift) ─────────────────────────────────────
 
-[group('tool')]
-perf-baseline *args:
-    vpx scripts/vdp/run.ts perf-baseline --themes light {{ args }}
+[group('island')]
+island-build:
+    swift build -c release --package-path apps/island
 
-[group('tool')]
-ui-gallery *args:
-    vpx scripts/audit/ui-gallery.ts {{ args }}
+[group('island')]
+island-test:
+    swift test --package-path apps/island
 
-[group('tool')]
-nsh-install:
-    sh scripts/release/install-nsh.sh 0.8.1
-
-[group('tool')]
-shim-test:
-    swift test --package-path apps/shim
+# ── macOS .app packaging & local self-hosting install ────────────────────────
 
 [group('release')]
-bump *args:
-    vpx scripts/release/bump.ts {{ args }}
+package-mac channel="release" version="" update_feed="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    CHANNEL="{{ channel }}"
+    case "${CHANNEL}" in
+      release)
+        BUNDLE_NAME="VibeValley"
+        BUNDLE_ID="dev.vibevalley.app"
+        ;;
+      beta)
+        BUNDLE_NAME="VibeValley-Beta"
+        BUNDLE_ID="dev.vibevalley.app.beta"
+        ;;
+      alpha)
+        BUNDLE_NAME="VibeValley-Alpha"
+        BUNDLE_ID="dev.vibevalley.app.alpha"
+        ;;
+      dev)
+        BUNDLE_NAME="VibeValley-Dev"
+        BUNDLE_ID="dev.vibevalley.app.dev"
+        ;;
+      *)
+        echo "Unsupported channel: ${CHANNEL} (expected release, beta, alpha, or dev)" >&2
+        exit 1
+        ;;
+    esac
+
+    VERSION="{{ version }}"
+    if [ -z "${VERSION}" ]; then
+      VERSION="$(go run ./cmd/ward pkg default-version -mygo-json mygo.json -channel "${CHANNEL}")"
+    fi
+    SHORT_VERSION="${VERSION%%-*}"
+    UPDATE_FEED="{{ update_feed }}"
+
+    APP_DIR="dist/${BUNDLE_NAME}.app"
+    MACOS_DIR="${APP_DIR}/Contents/MacOS"
+    RES_DIR="${APP_DIR}/Contents/Resources"
+    rm -rf "${APP_DIR}"
+    mkdir -p "${MACOS_DIR}" "${RES_DIR}"
+
+    echo "==> Building Go desktop binary (CGO_ENABLED=0, embeds server + CLI) for ${BUNDLE_NAME} ${VERSION}..."
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley" ./cmd/vibevalley
+    ln -sf vibevalley "${MACOS_DIR}/vibevalley-cli"
+
+    echo "==> Building macOS Swift Island helper (release)..."
+    swift build -c release --package-path apps/island
+    cp apps/island/.build/release/VibeValleyIsland "${MACOS_DIR}/VibeValleyIsland"
+
+    echo "==> Bundling libghostty-vt.dylib for official mygo/plugins/terminal..."
+    MYGO_DIR="$(go list -m -f '{{{{.Dir}}' github.com/egoist/mygo)"
+    ARCH="$(uname -m)"
+    if [ "${ARCH}" = "x86_64" ]; then ARCH="amd64"; fi
+    TARGET="darwin-${ARCH}"
+    MANIFEST="${MYGO_DIR}/plugins/terminal/mygo-plugin.json"
+    read -r LIB_NAME LIB_SHA LIB_URL < <(go run ./cmd/ward pkg terminal-lib -manifest "${MANIFEST}" -target "${TARGET}")
+    NATIVE_CACHE_DIR="${VIBEVALLEY_NATIVE_CACHE_DIR:-${HOME}/Library/Caches/mygo/natives}"
+    CACHE_FILE="${NATIVE_CACHE_DIR}/${LIB_SHA}/${LIB_NAME}"
+    if [ ! -f "${CACHE_FILE}" ]; then
+      mkdir -p "$(dirname "${CACHE_FILE}")"
+      curl -fsSL "${LIB_URL}" -o "${CACHE_FILE}.tmp"
+      echo "${LIB_SHA}  ${CACHE_FILE}.tmp" | shasum -a 256 -c - >/dev/null
+      mv "${CACHE_FILE}.tmp" "${CACHE_FILE}"
+    fi
+    cp "${CACHE_FILE}" "${RES_DIR}/${LIB_NAME}"
+
+    echo "==> Generating AppIcon.icns from assets/brand/appicon-${CHANNEL}.png..."
+    ICON_SRC="assets/brand/appicon-${CHANNEL}.png"
+    ICONSET_DIR="$(mktemp -d)/AppIcon.iconset"
+    mkdir -p "${ICONSET_DIR}"
+    for sz in 16 32 128 256 512; do
+      sips -z "${sz}" "${sz}" "${ICON_SRC}" --out "${ICONSET_DIR}/icon_${sz}x${sz}.png" >/dev/null
+      sz2=$((sz * 2))
+      sips -z "${sz2}" "${sz2}" "${ICON_SRC}" --out "${ICONSET_DIR}/icon_${sz}x${sz}@2x.png" >/dev/null
+    done
+    iconutil -c icns "${ICONSET_DIR}" -o "${RES_DIR}/AppIcon.icns"
+
+    FEED_LINE=""
+    if [ -n "${UPDATE_FEED}" ]; then
+      FEED_LINE="  <key>VibeValleyUpdateFeed</key><string>${UPDATE_FEED}</string>"$'\n'
+    fi
+
+    cat > "${APP_DIR}/Contents/Info.plist" <<PLIST
+    <?xml version="1.0" encoding="UTF-8"?>
+    <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+    <plist version="1.0">
+    <dict>
+      <key>CFBundleDevelopmentRegion</key><string>en</string>
+      <key>CFBundleDisplayName</key><string>${BUNDLE_NAME}</string>
+      <key>CFBundleExecutable</key><string>vibevalley</string>
+      <key>CFBundleIconFile</key><string>AppIcon</string>
+      <key>CFBundleIdentifier</key><string>${BUNDLE_ID}</string>
+      <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+      <key>CFBundleName</key><string>${BUNDLE_NAME}</string>
+      <key>CFBundlePackageType</key><string>APPL</string>
+      <key>VibeValleyVersion</key><string>${VERSION}</string>
+      <key>CFBundleShortVersionString</key><string>${SHORT_VERSION}</string>
+      <key>CFBundleVersion</key><string>${SHORT_VERSION}</string>
+      <key>LSMinimumSystemVersion</key><string>14.0</string>
+      <key>NSHighResolutionCapable</key><true/>
+      <key>NSMicrophoneUsageDescription</key><string>VibeValley uses the microphone for voice dictation and live voice channels.</string>
+    ${FEED_LINE}</dict>
+    </plist>
+    PLIST
+
+    SIGN_ID="${CODESIGN_IDENTITY:--}"
+    SIGN_ARGS=(--force --sign "${SIGN_ID}")
+    if [ "${SIGN_ID}" != "-" ]; then
+      SIGN_ARGS+=(--options runtime --timestamp)
+      echo "==> Signing ${APP_DIR} with Developer ID (${SIGN_ID})..."
+    else
+      echo "==> Ad-hoc signing ${APP_DIR}..."
+    fi
+    codesign "${SIGN_ARGS[@]}" "${RES_DIR}/${LIB_NAME}"
+    for bin in vibevalley VibeValleyIsland; do
+      codesign "${SIGN_ARGS[@]}" "${MACOS_DIR}/${bin}"
+    done
+    codesign "${SIGN_ARGS[@]}" --deep "${APP_DIR}"
+    codesign --verify --deep --strict "${APP_DIR}"
+    echo "==> Packaged ${APP_DIR} (${VERSION}) successfully."
 
 [group('release')]
-build channel:
-    vpx scripts/release/build.ts {{ channel }}
+install-mac channel="release" version="" update_feed="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    CHANNEL="{{ channel }}"
+    FEED_URL="{{ update_feed }}"
+    case "${CHANNEL}" in
+      release) BUNDLE_NAME="VibeValley" ;;
+      beta) BUNDLE_NAME="VibeValley-Beta" ;;
+      alpha)
+        BUNDLE_NAME="VibeValley-Alpha"
+        if [ -z "${FEED_URL}" ]; then
+          FEED_URL="file://${HOME}/.vibevalley-alpha/updates/release.json"
+        fi
+        ;;
+      dev) BUNDLE_NAME="VibeValley-Dev" ;;
+      *)
+        echo "Unsupported channel: ${CHANNEL} (expected release, beta, alpha, or dev)" >&2
+        exit 1
+        ;;
+    esac
+    just package-mac "${CHANNEL}" "{{ version }}" "${FEED_URL}"
+    rm -rf "/Applications/${BUNDLE_NAME}.app"
+    ditto "dist/${BUNDLE_NAME}.app" "/Applications/${BUNDLE_NAME}.app"
+    echo "==> Installed /Applications/${BUNDLE_NAME}.app (launch via: open /Applications/${BUNDLE_NAME}.app)"
 
 [group('release')]
-release channel:
-    vpx scripts/release/release.ts {{ channel }}
+alpha version="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    OUT_DIR="${HOME}/.vibevalley-alpha/updates"
+    FEED_URL="file://${OUT_DIR}/release.json"
+    VERSION="{{ version }}"
+    if [ -z "${VERSION}" ]; then
+      VERSION="$(go run ./cmd/ward pkg next-alpha -feed "${OUT_DIR}/release.json")"
+    fi
 
-[group('release')]
-alpha *args:
-    vpx scripts/release/alpha.ts {{ args }}
+    just package-mac alpha "${VERSION}" "${FEED_URL}"
 
-[group('release')]
-package-mac *args:
-    vpx scripts/release/package.ts {{ args }}
+    mkdir -p "${OUT_DIR}"
+    ARCH="$(uname -m)"
+    ZIP_NAME="VibeValley-${VERSION}-${ARCH}.zip"
+    ZIP_PATH="${OUT_DIR}/${ZIP_NAME}"
+    rm -f "${ZIP_PATH}"
+    echo "==> Archiving dist/VibeValley-Alpha.app -> ${ZIP_PATH}..."
+    ditto -c -k --sequesterRsrc --keepParent "dist/VibeValley-Alpha.app" "${ZIP_PATH}"
 
-[group('release')]
-site-deploy:
-    vp run --filter @vibevalley/site deploy
+    go run ./cmd/ward pkg release-manifest \
+      -out "${OUT_DIR}" \
+      -version "${VERSION}" \
+      -arch "${ARCH}" \
+      -zip "${ZIP_NAME}"
+
+    echo "==> Built ${VERSION}:"
+    echo "    App:  dist/VibeValley-Alpha.app"
+    echo "    Feed: ${OUT_DIR}/release.json"
