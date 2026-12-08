@@ -1,12 +1,17 @@
 package views_test
 
 import (
+	"bytes"
+	"image"
+	"image/color"
+	"image/png"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/views"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
@@ -1233,5 +1238,85 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	}
 	if se := tester.StaticEffects(); len(se) > 0 {
 		t.Errorf("unexpected static effects: %v", se)
+	}
+}
+
+func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	// Create a valid 4x4 PNG and place it on the headless OS clipboard.
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(1, 1, color.RGBA{R: 40, G: 160, B: 220, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	pngBytes := pngBuf.Bytes()
+	if err := platform.ClipboardWriteImage(pngBytes); err != nil {
+		t.Fatalf("ClipboardWriteImage: %v", err)
+	}
+	defer platform.ClipboardWrite("")
+
+	// Focus Projects chat composer and paste with Cmd+V (empty text clipboard -> image paste).
+	if err := tester.Click("chat-composer-input"); err != nil {
+		t.Fatalf("focus chat-composer-input: %v", err)
+	}
+	tester.Frame()
+	tester.SetClipboard("")
+	tester.Key(myui.Cmd, myui.KeyV)
+	tester.Frame()
+
+	tr.mu.Lock()
+	attCreates := tr.ops[protocol.EndpointAttachmentCreate.Op()]
+	tr.mu.Unlock()
+	if attCreates == 0 {
+		t.Fatalf("expected pasted image to invoke attachment.create RPC")
+	}
+	snap := views.SnapshotProjectsChatUI(wb)
+	if snap.AttachCount != 1 || len(snap.AttachIDs) != 1 {
+		t.Fatalf("expected 1 pending image attachment, got count=%d ids=%+v", snap.AttachCount, snap.AttachIDs)
+	}
+	if _, ok := tester.Find("chat-att-thumb-0"); !ok {
+		t.Fatalf("expected pasted image thumbnail 'chat-att-thumb-0' to render in composer")
+	}
+	attID := snap.AttachIDs[0]
+
+	// Send image-only message (empty draft) via Enter key.
+	tester.Key(0, myui.KeyEnter)
+	tester.Frame()
+	tr.mu.Lock()
+	sendCalls := tr.ops[protocol.EndpointSessionSend.Op()]
+	tr.mu.Unlock()
+	if sendCalls == 0 {
+		t.Fatalf("expected image-only Enter submit to call session.send RPC")
+	}
+	if views.SnapshotProjectsChatUI(wb).AttachCount != 0 {
+		t.Fatalf("expected pending attachments cleared after send")
+	}
+
+	// Inject the echoed user message with the attachment ID and verify image bubble + Copy button!
+	events := []protocol.SessionEvent{
+		{
+			Seq:         10,
+			Time:        1_700_000_010_000,
+			Type:        protocol.SessionEventTypeUserMessage,
+			Text:        "",
+			Attachments: &[]string{attID},
+		},
+	}
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-chat-1", events, nil, nil)
+	tester.Frame()
+	if _, ok := tester.Find("chat-user-att-img-10-0"); !ok {
+		t.Fatalf("expected sent image thumbnail 'chat-user-att-img-10-0' in user bubble")
+	}
+	platform.ClipboardWrite("")
+	if err := tester.Click("chat-user-att-copy-10-0"); err != nil {
+		t.Fatalf("click copy image button on user bubble: %v", err)
+	}
+	tester.Frame()
+	if got := platform.ClipboardReadImage(); !bytes.Equal(got, pngBytes) {
+		t.Fatalf("expected clicking image copy button to restore PNG to clipboard, got %d bytes", len(got))
 	}
 }

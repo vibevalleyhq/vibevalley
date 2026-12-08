@@ -97,6 +97,13 @@ type projectRepoEntry struct {
 	DiskLoading    bool
 }
 
+type cachedAttachmentImage struct {
+	Name   string
+	Mime   string
+	Raw    []byte
+	Source myui.ImageSource
+}
+
 type projectsViewState struct {
 	mu                    sync.Mutex
 	rev                   *myui.Signal[uint64]
@@ -166,6 +173,7 @@ type projectsViewState struct {
 	RepoNotes             []protocol.Note
 	PendingAttachments    []string
 	PendingAttachNames    []string
+	AttachmentCache       map[string]*cachedAttachmentImage
 	SlashCommands         []protocol.SessionSlashCommand
 	SessionEvents         map[string][]protocol.SessionEvent
 	SessionChildSteps     map[string][]protocol.SessionChildStep
@@ -236,6 +244,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
 		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
 		SessionSwarms:         make(map[string]*protocol.SessionSwarmState),
+		AttachmentCache:       make(map[string]*cachedAttachmentImage),
 		ResolvedRequests:      make(map[string]bool),
 		ChatExpandedKeys:      make(map[string]bool),
 		InteractionChoices:    make(map[string]map[string]bool),
@@ -1043,13 +1052,17 @@ func (st *projectsViewState) closeWorkspaceSessionRPC(s *shell.Shell, repo *proj
 
 func (st *projectsViewState) sendSessionPromptRPC(s *shell.Shell, repo *projectRepoEntry, text string) {
 	clean := strings.TrimSpace(text)
-	if clean == "" || repo == nil {
+	if repo == nil {
 		return
 	}
 	st.mu.Lock()
 	var sid string
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 		sid = sw.SessionID()
+	}
+	if clean == "" && len(st.PendingAttachments) == 0 {
+		st.mu.Unlock()
+		return
 	}
 	attachments := make([]string, len(st.PendingAttachments))
 	copy(attachments, st.PendingAttachments)
@@ -1372,6 +1385,83 @@ func (st *projectsViewState) refreshRuntimesRPC(s *shell.Shell) {
 	st.bump(s)
 }
 
+func (st *projectsViewState) cachedAttachmentImage(id string) *cachedAttachmentImage {
+	if id == "" {
+		return nil
+	}
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if st.AttachmentCache == nil {
+		return nil
+	}
+	return st.AttachmentCache[id]
+}
+
+func (st *projectsViewState) cacheAttachmentImageLocked(id, name, mimeType string, raw []byte) {
+	if id == "" || len(raw) == 0 || !strings.HasPrefix(strings.ToLower(mimeType), "image/") {
+		return
+	}
+	imgSrc, err := myui.DecodeImage(raw)
+	if err != nil || imgSrc == nil {
+		return
+	}
+	if st.AttachmentCache == nil {
+		st.AttachmentCache = make(map[string]*cachedAttachmentImage)
+	}
+	if len(st.AttachmentCache) >= 48 {
+		for k := range st.AttachmentCache {
+			delete(st.AttachmentCache, k)
+			break
+		}
+	}
+	copied := make([]byte, len(raw))
+	copy(copied, raw)
+	st.AttachmentCache[id] = &cachedAttachmentImage{
+		Name:   name,
+		Mime:   mimeType,
+		Raw:    copied,
+		Source: imgSrc,
+	}
+}
+
+func (st *projectsViewState) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte) {
+	if s == nil || s.Bridge == nil || len(raw) == 0 {
+		return
+	}
+	if strings.TrimSpace(name) == "" {
+		name = "attachment"
+	}
+	if strings.TrimSpace(mimeType) == "" {
+		mimeType = http.DetectContentType(raw)
+		if mimeType == "" {
+			mimeType = "application/octet-stream"
+		}
+	}
+	ctx, cancel := rpcTimeoutCtx()
+	reply, callErr := s.Bridge.Call(ctx, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+		Name: name,
+		Type: mimeType,
+		Data: base64.StdEncoding.EncodeToString(raw),
+	})
+	cancel()
+	st.mu.Lock()
+	if callErr != nil {
+		st.SessionStatusNotice = callErr.Error()
+	} else {
+		var att struct {
+			ID string `json:"id"`
+		}
+		if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
+			st.PendingAttachments = append(st.PendingAttachments, att.ID)
+			st.PendingAttachNames = append(st.PendingAttachNames, name)
+			st.cacheAttachmentImageLocked(att.ID, name, mimeType, raw)
+		}
+		st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}
+
 func (st *projectsViewState) attachPickedFilesRPC(s *shell.Shell, paths []string) {
 	if s == nil || s.Bridge == nil || len(paths) == 0 {
 		return
@@ -1390,28 +1480,7 @@ func (st *projectsViewState) attachPickedFilesRPC(s *shell.Shell, paths []string
 		if mimeType == "" {
 			mimeType = "application/octet-stream"
 		}
-		ctx, cancel := rpcTimeoutCtx()
-		reply, callErr := s.Bridge.Call(ctx, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
-			Name: name,
-			Type: mimeType,
-			Data: base64.StdEncoding.EncodeToString(raw),
-		})
-		cancel()
-		st.mu.Lock()
-		if callErr != nil {
-			st.SessionStatusNotice = callErr.Error()
-		} else {
-			var att struct {
-				ID string `json:"id"`
-			}
-			if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
-				st.PendingAttachments = append(st.PendingAttachments, att.ID)
-				st.PendingAttachNames = append(st.PendingAttachNames, name)
-			}
-			st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
-		}
-		st.mu.Unlock()
-		st.bump(s)
+		st.attachBytesRPC(s, name, mimeType, raw)
 	}
 }
 

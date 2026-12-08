@@ -528,6 +528,69 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
+					if ev.Attachments != nil && len(*ev.Attachments) > 0 {
+						myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+							for aIdx, attID := range *ev.Attachments {
+								id := attID
+								if cached := st.cachedAttachmentImage(id); cached != nil && cached.Source != nil {
+									imgSrc := cached.Source
+									rawBytes := cached.Raw
+									myui.Box().
+										Label(fmt.Sprintf("chat-user-att-img-%d-%d", ev.Seq, aIdx)).
+										Tooltip(cached.Name).
+										Style(
+											style.Position(style.Relative),
+											style.MinWidth(72),
+											style.MinHeight(56),
+											style.MaxWidth(220),
+											style.MaxHeight(160),
+											style.Align(style.Center),
+											style.Justify(style.Center),
+											style.Radius(8),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+											style.Overflow(style.Clip),
+										).
+										Children(func() {
+											myui.Image(func() myui.ImageSource { return imgSrc }).
+												Fit(myui.Contain).
+												Style(style.MinWidth(72), style.MinHeight(56), style.MaxWidth(220), style.MaxHeight(160))
+											myui.Box().
+												Style(style.Position(style.Absolute), style.Top(4), style.Right(4), style.ZIndex(5)).
+												Children(func() {
+													components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
+														Label(fmt.Sprintf("chat-user-att-copy-%d-%d", ev.Seq, aIdx)).
+														OnClick(func() {
+															_ = platform.ClipboardWriteImage(rawBytes)
+														})
+												})
+										})
+								} else {
+									myui.Row().
+										Style(
+											style.Height(24),
+											style.Padding(0, 8, 0, 8),
+											style.Gap(5),
+											style.Align(style.Center),
+											style.Radius(6),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+										).
+										Children(func() {
+											components.Icon("media", 12, p.Muted)
+											myui.Text(projectsTruncateRunes(id, 18)).Style(
+												style.Font(components.DefaultTypography.Mono),
+												style.FontSize(10.5),
+												style.TextColor(p.Muted),
+												style.NoWrap(true),
+											)
+										})
+								}
+							}
+						})
+					}
 					if len(parts) > 0 {
 						myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 							for _, part := range parts {
@@ -535,11 +598,13 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 							}
 						})
 					}
-					myui.Text(ev.Text).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(14),
-						style.TextColor(p.Ink),
-					)
+					if strings.TrimSpace(ev.Text) != "" {
+						myui.Text(ev.Text).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(14),
+							style.TextColor(p.Ink),
+						)
+					}
 				})
 
 			// Subtle MessageActionBar below user bubble: copy, retry, edit, timestamp
@@ -599,6 +664,9 @@ func renderChatAssistantMessage(
 				Highlight:   widgets.ShikiHighlight,
 				OnCodeCopy: func(code string) {
 					platform.ClipboardWrite(code)
+				},
+				OnImageCopy: func(raw []byte) {
+					_ = platform.ClipboardWriteImage(raw)
 				},
 				OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
 					if parsed, ok := rich.ParseFileURL(linkEv.URL); ok && repo != nil {

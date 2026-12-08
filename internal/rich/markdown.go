@@ -462,6 +462,7 @@ type VvMarkdownProps struct {
 	OnNotePress         func(VvNotePressEvent)
 	OnTaskPress         func(VvTaskPressEvent)
 	OnCodeCopy          func(code string)
+	OnImageCopy         func(raw []byte)
 	OnDiagramPress      func(source string)
 	OnGenUIAction       func(VvGenUiActionEvent)
 	OnWidgetStateChange func(VvWidgetStateEvent)
@@ -1389,7 +1390,7 @@ func renderRichInlines(
 					}
 
 				case markdown.InlineImage:
-					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, props.OnAttachmentPress, width)
+					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, props.OnAttachmentPress, props.OnImageCopy, width)
 
 				case markdown.InlineRefNode:
 					if n.Ref != nil {
@@ -1554,6 +1555,7 @@ func renderMarkdownImageInline(
 	p components.Palette,
 	alt, rawURL, baseDir string,
 	onAttachment func(VvMarkdownAttachmentImage),
+	onImageCopy func(raw []byte),
 	width float32,
 ) {
 	if id, ok := ExtractAttachmentID(rawURL); ok {
@@ -1572,7 +1574,33 @@ func renderMarkdownImageInline(
 					pw = width
 					ph *= scale
 				}
+				copiedBytes := append([]byte(nil), rawBytes...)
+				renderCopyBtn := func() {
+					components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
+						Label("md-image-copy").
+						OnClick(func() {
+							onImageCopy(copiedBytes)
+						})
+				}
+				if onImageCopy != nil && (pw < 48 || ph < 36) {
+					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+						myui.Box().Style(
+							style.Radius(8),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.Background(p.Side),
+							style.Overflow(style.Clip),
+						).Children(func() {
+							myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+						})
+						renderCopyBtn()
+					})
+					return
+				}
 				myui.Box().Style(
+					style.Position(style.Relative),
+					style.Width(pw),
+					style.Height(ph),
 					style.Radius(8),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -1580,6 +1608,14 @@ func renderMarkdownImageInline(
 					style.Overflow(style.Clip),
 				).Children(func() {
 					myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+					if onImageCopy != nil {
+						myui.Box().Style(
+							style.Position(style.Absolute),
+							style.Top(6),
+							style.Right(6),
+							style.ZIndex(5),
+						).Children(renderCopyBtn)
+					}
 				})
 				return
 			}

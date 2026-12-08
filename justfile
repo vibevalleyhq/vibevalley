@@ -197,23 +197,29 @@ package-mac channel="release" version="" update_feed="":
     echo "==> Packaged ${APP_DIR} (${VERSION}) successfully."
 
 [group('release')]
-install-mac channel="release" version="":
+install-mac channel="release" version="" update_feed="":
     #!/usr/bin/env bash
     set -euo pipefail
     CHANNEL="{{ channel }}"
+    FEED_URL="{{ update_feed }}"
     case "${CHANNEL}" in
       release) BUNDLE_NAME="VibeValley" ;;
       beta) BUNDLE_NAME="VibeValley-Beta" ;;
-      alpha) BUNDLE_NAME="VibeValley-Alpha" ;;
+      alpha)
+        BUNDLE_NAME="VibeValley-Alpha"
+        if [ -z "${FEED_URL}" ]; then
+          FEED_URL="file://${HOME}/.vibevalley-alpha/updates/release.json"
+        fi
+        ;;
       dev) BUNDLE_NAME="VibeValley-Dev" ;;
       *)
         echo "Unsupported channel: ${CHANNEL} (expected release, beta, alpha, or dev)" >&2
         exit 1
         ;;
     esac
-    just package-mac "${CHANNEL}" "{{ version }}"
+    just package-mac "${CHANNEL}" "{{ version }}" "${FEED_URL}"
     rm -rf "/Applications/${BUNDLE_NAME}.app"
-    cp -R "dist/${BUNDLE_NAME}.app" "/Applications/${BUNDLE_NAME}.app"
+    ditto "dist/${BUNDLE_NAME}.app" "/Applications/${BUNDLE_NAME}.app"
     echo "==> Installed /Applications/${BUNDLE_NAME}.app (launch via: open /Applications/${BUNDLE_NAME}.app)"
 
 [group('release')]

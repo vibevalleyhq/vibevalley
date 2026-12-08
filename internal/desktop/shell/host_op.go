@@ -55,23 +55,17 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		})
 
 	case protocol.HostOpUpdateState:
-		s.mu.RLock()
-		st := s.UpdateState
-		s.mu.RUnlock()
-		return okJSON(st)
+		return okJSON(s.UpdateSnapshot().ToProtocol())
 
 	case protocol.HostOpUpdateCheck:
-		s.mu.Lock()
-		s.UpdateState.Phase = platform.UpdateIdle
-		st := s.UpdateState
-		s.mu.Unlock()
-		return okJSON(st)
+		st := s.CheckForUpdates()
+		return okJSON(st.ToProtocol())
 
 	case protocol.HostOpUpdateInstall:
-		s.mu.RLock()
-		st := s.UpdateState
-		s.mu.RUnlock()
-		return okJSON(st)
+		if err := s.InstallUpdateAndRestart(); err != nil {
+			return HostOpResult{OK: false, Error: err.Error()}, nil
+		}
+		return okJSON(s.UpdateSnapshot().ToProtocol())
 
 	case protocol.HostOpCliState, protocol.HostOpCliInstall, protocol.HostOpCliRemove, protocol.HostOpCliReplace:
 		return okJSON(struct {

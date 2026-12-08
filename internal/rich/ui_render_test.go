@@ -1,7 +1,11 @@
 package rich
 
 import (
+	"bytes"
 	"context"
+	"image"
+	"image/color"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -220,6 +224,35 @@ func TestVvMarkdownCalibratedTypographyAlertsAndCodeFold(t *testing.T) {
 	}
 	if !tester.HasText("Unwrap") {
 		t.Fatalf("expected wrap toggle to switch to 'Unwrap', got texts=%v", tester.Texts())
+	}
+
+	// Verify local Markdown image renders a copy button that delivers raw image bytes to OnImageCopy.
+	tmpDir := t.TempDir()
+	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
+	img.Set(2, 2, color.RGBA{R: 120, G: 200, B: 80, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	imgPath := filepath.Join(tmpDir, "preview.png")
+	if err := os.WriteFile(imgPath, pngBuf.Bytes(), 0o600); err != nil {
+		t.Fatalf("write png: %v", err)
+	}
+	var copiedImg []byte
+	imgTester := myui.NewTester(func() {
+		VvMarkdown(components.LightPalette, VvMarkdownProps{
+			Source:  "![Preview](preview.png)",
+			BaseDir: tmpDir,
+			OnImageCopy: func(raw []byte) {
+				copiedImg = raw
+			},
+		})
+	}, 520, 320)
+	if err := imgTester.Click("md-image-copy"); err != nil {
+		t.Fatalf("click md-image-copy: %v", err)
+	}
+	if !bytes.Equal(copiedImg, pngBuf.Bytes()) {
+		t.Fatalf("expected OnImageCopy to receive original PNG bytes, got %d bytes", len(copiedImg))
 	}
 }
 

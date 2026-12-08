@@ -109,11 +109,17 @@ func (g *Gate) Start(ctx context.Context, port int) (addr string, err error) {
 		return "", fmt.Errorf("vdp: listen: %w", err)
 	}
 	tcpAddr := ln.Addr().(*net.TCPAddr)
+	appVer := "0.0.0"
+	if g.sh != nil {
+		if v := g.sh.UpdateSnapshot().CurrentVersion; v != "" {
+			appVer = v
+		}
+	}
 	info := protocol.VdpEndpointInfo{
 		ProtocolVersion: "1",
 		Pid:             uint32(os.Getpid()),
-		Channel:         "dev",
-		AppVersion:      "0.1.0-mygo",
+		Channel:         env.CurrentChannel().AsStr(),
+		AppVersion:      appVer,
 		Home:            g.homeDir,
 		Port:            uint16(tcpAddr.Port),
 		HttpUrl:         fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port),
@@ -464,7 +470,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		return okResp(req.ID, nil)
 
 	case protocol.VdpCommandShellGetUpdateState:
-		return okResp(req.ID, g.sh.UpdateState)
+		return okResp(req.ID, g.sh.UpdateSnapshot().ToProtocol())
 
 	case protocol.VdpCommandShellSetDioramaClock:
 		var p protocol.VdpShellSetDioramaClockParams

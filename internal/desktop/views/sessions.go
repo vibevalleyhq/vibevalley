@@ -468,6 +468,9 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 			OnCodeCopy: func(code string) {
 				platform.ClipboardWrite(code)
 			},
+			OnImageCopy: func(raw []byte) {
+				_ = platform.ClipboardWriteImage(raw)
+			},
 		})
 	})
 }

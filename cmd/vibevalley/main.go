@@ -89,8 +89,8 @@ func (d *DesktopApp) Close(ctx context.Context) {
 		if d.VDPGate != nil {
 			_ = d.VDPGate.Close(shutCtx)
 		}
-		if d.Shell != nil && d.Shell.Island != nil {
-			d.Shell.Island.Close()
+		if d.Shell != nil {
+			d.Shell.Close()
 		}
 		if d.Bridge != nil {
 			d.Bridge.Close()
@@ -213,6 +213,10 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 			})
 		}
 
+		if app.Shell != nil {
+			app.Shell.StartAutoUpdateLoop(ctx, 5*time.Second, 30*time.Minute)
+		}
+
 		slog.Info("vibevalley.desktop.ready",
 			"channel", ch,
 			"title", winTitle,
@@ -332,6 +336,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		}
 	})
 	sh = shell.NewShell(b, host, opts.Dark)
+	sh.SetUpdater(platform.NewUpdaterFromEnv(opts.HomeDir))
 	if !testing.Testing() {
 		mygo.App.OnLocaleChanged(func(lang string) {
 			sh.SyncFromAppLocale(lang)
@@ -395,6 +400,17 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		sh.SyncIsland()
 	}
 
+	quitApp := func() {
+		app.MainWindow.Store(nil)
+		wasRunning := platform.IsAppRunning()
+		platform.SetAppRunning(false)
+		app.Close(ctx)
+		if wasRunning {
+			mygo.App.Quit()
+		}
+	}
+	sh.OnQuit = quitApp
+
 	app.Menu = platform.BuildAppMenu(platform.MenuActions{
 		OnNewNote:        func() { sh.Navigate(string(shell.RouteNotes)) },
 		OnNewTerminal:    func() { sh.Navigate(string(shell.RouteSessions)) },
@@ -410,13 +426,11 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		},
 		OnSettings: func() { sh.Navigate(string(shell.RouteSettings)) },
 		OnCheckUpdates: func() {
-			sh.UpdateState.Phase = platform.UpdateChecking
 			sh.Navigate("/settings/updates")
+			sh.CheckForUpdates()
+			sh.Bump()
 		},
-		OnQuit: func() {
-			app.Close(ctx)
-			mygo.App.Quit()
-		},
+		OnQuit: quitApp,
 	})
 
 	if opts.VDPSet {

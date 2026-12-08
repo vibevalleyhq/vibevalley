@@ -5,12 +5,14 @@
 package shell
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo"
 	myi18n "github.com/egoist/mygo/i18n"
@@ -19,8 +21,10 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/desktop/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/workspace"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	kitui "vibevalley.dev/vibevalley/kit/ui"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
@@ -84,6 +88,7 @@ type Shell struct {
 	Island      *platform.IslandController
 	Toasts      *widgets.ToastStack
 	Workspace   *workspace.Layout
+	tasks       *kitcore.TaskGroup
 
 	// Reactive UI signals driving fine-grained updates in mygo@v1.0.0-beta.4.
 	Rev            *myui.Signal[uint64]
@@ -126,11 +131,10 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 		Host:           host,
 		Env:            kitui.NewEnvironment(dark),
 		Applets:        platform.NewAppletRegistry(),
-		Updater:        &platform.Updater{CurrentVersion: "0.1.0-mygo"},
-		UpdateState:    platform.UpdateSnapshot{Phase: platform.UpdateIdle, CurrentVersion: "0.1.0-mygo"},
 		Voice:          NewVoiceController(),
 		Toasts:         widgets.NewToastStack(),
 		Workspace:      &workspace.Layout{},
+		tasks:          kitcore.NewTaskGroup(context.Background()),
 		Rev:            myui.NewSignal[uint64](1),
 		Route:          RouteBoard,
 		ThemeChoice:    themeChoice,
@@ -142,6 +146,7 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 		DebugEnabled:   os.Getenv("VIBEVALLEY_DEBUG") == "1",
 		PaletteState:   widgets.NewCommandPaletteState(),
 	}
+	sh.SetUpdater(platform.NewUpdaterFromEnv(env.Home()))
 	sh.Island = platform.NewIslandController(host, func(issueID string) {
 		sh.OpenIslandTarget(issueID)
 	}, func() {
@@ -326,6 +331,154 @@ func (s *Shell) WakeFromBackground() {
 		s.Host.Update(func() {
 			s.Bump()
 		})
+	}
+}
+
+// SetUpdater installs the active self-updater and wires state transitions to UI redraws.
+func (s *Shell) SetUpdater(u *platform.Updater) {
+	if s == nil || u == nil {
+		return
+	}
+	snap := u.Snapshot()
+	s.mu.Lock()
+	s.Updater = u
+	s.UpdateState = snap
+	s.mu.Unlock()
+	u.OnChange(func(next platform.UpdateSnapshot) {
+		s.mu.Lock()
+		s.UpdateState = next
+		s.mu.Unlock()
+		s.WakeFromBackground()
+	})
+}
+
+// UpdateSnapshot returns the latest self-updater snapshot safely from any goroutine.
+func (s *Shell) UpdateSnapshot() platform.UpdateSnapshot {
+	if s == nil {
+		return platform.UpdateSnapshot{Phase: platform.UpdateDisabled, CurrentVersion: "0.0.0"}
+	}
+	s.mu.RLock()
+	u := s.Updater
+	st := s.UpdateState
+	s.mu.RUnlock()
+	if u != nil {
+		return u.Snapshot()
+	}
+	return st
+}
+
+// CheckForUpdates starts a non-blocking update check and returns the immediate snapshot.
+func (s *Shell) CheckForUpdates() platform.UpdateSnapshot {
+	if s == nil {
+		return platform.UpdateSnapshot{Phase: platform.UpdateDisabled, CurrentVersion: "0.0.0"}
+	}
+	s.mu.Lock()
+	u := s.Updater
+	if s.tasks == nil {
+		s.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	tg := s.tasks
+	s.mu.Unlock()
+	if u == nil || !u.HasFeed() {
+		return s.UpdateSnapshot()
+	}
+	if u.BeginCheck() {
+		tg.Go("update-check", func(ctx context.Context) {
+			_, _ = u.RunCheck(ctx)
+		})
+	}
+	return u.Snapshot()
+}
+
+// InstallUpdateAndRestart hands the staged update to the post-exit swap helper and
+// requests graceful app exit so the new bundle replaces the running app and relaunches.
+func (s *Shell) InstallUpdateAndRestart() error {
+	if s == nil {
+		return fmt.Errorf("updater unavailable")
+	}
+	s.mu.RLock()
+	u := s.Updater
+	onQuit := s.OnQuit
+	s.mu.RUnlock()
+	if u == nil {
+		return fmt.Errorf("updater unavailable")
+	}
+	if err := u.InstallUpdate(true); err != nil {
+		return err
+	}
+	if onQuit != nil {
+		onQuit()
+	}
+	return nil
+}
+
+// StartAutoUpdateLoop schedules periodic silent update checks when a feed is configured.
+func (s *Shell) StartAutoUpdateLoop(ctx context.Context, initialDelay, interval time.Duration) {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	u := s.Updater
+	tg := s.tasks
+	s.mu.RUnlock()
+	if u == nil || !u.HasFeed() || tg == nil {
+		return
+	}
+	if interval <= 0 {
+		interval = 30 * time.Minute
+	}
+	tg.Go("update-auto-check", func(taskCtx context.Context) {
+		runCtx := taskCtx
+		if ctx != nil {
+			var cancel context.CancelFunc
+			runCtx, cancel = context.WithCancel(taskCtx)
+			defer cancel()
+			stop := context.AfterFunc(ctx, cancel)
+			defer stop()
+		}
+		if initialDelay > 0 {
+			timer := time.NewTimer(initialDelay)
+			select {
+			case <-runCtx.Done():
+				timer.Stop()
+				return
+			case <-timer.C:
+			}
+		}
+		_, _ = u.CheckAndStage(runCtx)
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-runCtx.Done():
+				return
+			case <-ticker.C:
+				_, _ = u.CheckAndStage(runCtx)
+			}
+		}
+	})
+}
+
+// Close cancels background shell tasks, silently stages a ready update on quit,
+// and tears down the Dynamic Island companion.
+func (s *Shell) Close() {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	tg := s.tasks
+	u := s.Updater
+	island := s.Island
+	s.mu.RUnlock()
+
+	if tg != nil {
+		_ = tg.Shutdown(2 * time.Second)
+	}
+	if u != nil && u.HasReadyUpdate() {
+		_ = u.InstallUpdate(false)
+	}
+	if island != nil {
+		island.Close()
 	}
 }
 

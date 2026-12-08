@@ -5,9 +5,18 @@
 package platform
 
 import (
+	"bytes"
 	"context"
+	"fmt"
+	"image"
+	_ "image/gif"
+	_ "image/jpeg"
+	"image/png"
+	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,6 +31,8 @@ var (
 	appRunning        atomic.Bool
 	headlessClipMu    sync.Mutex
 	headlessClipValue string
+	headlessClipImage []byte
+	headlessClipFiles []string
 )
 
 // SetAppRunning marks whether mygo's native OS main event loop is active.
@@ -394,10 +405,190 @@ func ClipboardWrite(text string) {
 	if !IsAppRunning() {
 		headlessClipMu.Lock()
 		headlessClipValue = text
+		headlessClipImage = nil
+		headlessClipFiles = nil
 		headlessClipMu.Unlock()
 		return
 	}
 	mygo.Clipboard.WriteText(text)
+}
+
+// ClipboardReadImage reads a PNG image from the OS clipboard (or headless fallback buffer).
+func ClipboardReadImage() []byte {
+	if !IsAppRunning() {
+		headlessClipMu.Lock()
+		defer headlessClipMu.Unlock()
+		if len(headlessClipImage) == 0 {
+			return nil
+		}
+		return bytes.Clone(headlessClipImage)
+	}
+	return mygo.Clipboard.ReadImage()
+}
+
+// ClipboardWriteImage writes image bytes to the OS clipboard as PNG (auto-converting JPEG/GIF if needed).
+func ClipboardWriteImage(data []byte) error {
+	if len(data) == 0 {
+		return nil
+	}
+	pngBytes := ensurePNGBytes(data)
+	if !IsAppRunning() {
+		headlessClipMu.Lock()
+		headlessClipImage = bytes.Clone(pngBytes)
+		headlessClipValue = ""
+		headlessClipFiles = nil
+		headlessClipMu.Unlock()
+		return nil
+	}
+	return mygo.Clipboard.WriteImage(pngBytes)
+}
+
+// ClipboardReadFiles reads local file paths from the OS clipboard (e.g. Finder Cmd+C).
+func ClipboardReadFiles() []string {
+	if !IsAppRunning() {
+		headlessClipMu.Lock()
+		defer headlessClipMu.Unlock()
+		if len(headlessClipFiles) == 0 {
+			return nil
+		}
+		out := make([]string, len(headlessClipFiles))
+		copy(out, headlessClipFiles)
+		return out
+	}
+	files, err := mygo.Clipboard.ReadFiles()
+	if err != nil {
+		return nil
+	}
+	return files
+}
+
+// SetHeadlessClipboardFiles sets file paths in the headless fallback clipboard for unit tests.
+func SetHeadlessClipboardFiles(paths []string) {
+	headlessClipMu.Lock()
+	headlessClipFiles = append([]string(nil), paths...)
+	headlessClipValue = ""
+	headlessClipImage = nil
+	headlessClipMu.Unlock()
+}
+
+// PastedImage is a decoded image payload obtained from the OS clipboard (raw PNG or copied image file).
+type PastedImage struct {
+	Name string
+	Mime string
+	Data []byte
+}
+
+// ClipboardReadPastedImages checks whether the current paste action carries clipboard image data
+// (either Finder-copied image files or raw pasteboard image bytes like macOS screenshots / browser Copy Image).
+// Normal plain-text pastes return nil so text editing is never intercepted.
+func ClipboardReadPastedImages(pastedText string) []PastedImage {
+	trimmedText := strings.TrimSpace(pastedText)
+
+	// 1. Check Finder-copied local image files first (macOS often places filenames as plain text alongside file URLs).
+	if files := ClipboardReadFiles(); len(files) > 0 {
+		var imgPaths []string
+		for _, fp := range files {
+			if isClipboardImagePath(fp) {
+				imgPaths = append(imgPaths, fp)
+			}
+		}
+		if len(imgPaths) > 0 && (trimmedText == "" || textMatchesCopiedFileNames(trimmedText, imgPaths)) {
+			var out []PastedImage
+			for _, fp := range imgPaths {
+				raw, err := os.ReadFile(fp)
+				if err != nil || len(raw) == 0 {
+					continue
+				}
+				mt := http.DetectContentType(raw)
+				if !strings.HasPrefix(mt, "image/") {
+					mt = inferImageMimeFromExt(fp)
+				}
+				out = append(out, PastedImage{
+					Name: filepath.Base(fp),
+					Mime: mt,
+					Data: raw,
+				})
+			}
+			if len(out) > 0 {
+				return out
+			}
+		}
+	}
+
+	// 2. Check raw pasteboard image bytes (screenshots, browser "Copy Image", Preview, VibeValley Copy Image).
+	if trimmedText == "" {
+		if raw := ClipboardReadImage(); len(raw) > 0 {
+			mt := http.DetectContentType(raw)
+			ext := ".png"
+			if !strings.HasPrefix(mt, "image/") {
+				mt = "image/png"
+			} else if mt == "image/jpeg" {
+				ext = ".jpg"
+			} else if mt == "image/gif" {
+				ext = ".gif"
+			} else if mt == "image/webp" {
+				ext = ".webp"
+			}
+			name := fmt.Sprintf("pasted-image-%s%s", time.Now().Format("150405"), ext)
+			return []PastedImage{{Name: name, Mime: mt, Data: raw}}
+		}
+	}
+	return nil
+}
+
+func isClipboardImagePath(fp string) bool {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(fp))) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff":
+		return true
+	default:
+		return false
+	}
+}
+
+func inferImageMimeFromExt(fp string) string {
+	switch strings.ToLower(filepath.Ext(fp)) {
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".gif":
+		return "image/gif"
+	case ".webp":
+		return "image/webp"
+	case ".bmp":
+		return "image/bmp"
+	default:
+		return "image/png"
+	}
+}
+
+func textMatchesCopiedFileNames(pastedText string, paths []string) bool {
+	lines := strings.Split(strings.TrimSpace(pastedText), "\n")
+	if len(lines) != len(paths) {
+		return false
+	}
+	for i, line := range lines {
+		l := strings.TrimSpace(line)
+		p := strings.TrimSpace(paths[i])
+		if l != p && l != filepath.Base(p) && l != "file://"+p {
+			return false
+		}
+	}
+	return true
+}
+
+func ensurePNGBytes(data []byte) []byte {
+	// PNG magic header: 89 50 4E 47 0D 0A 1A 0A
+	if len(data) >= 8 && string(data[:8]) == "\x89PNG\r\n\x1a\n" {
+		return data
+	}
+	img, _, err := image.Decode(bytes.NewReader(data))
+	if err != nil {
+		return data
+	}
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		return data
+	}
+	return buf.Bytes()
 }
 
 // Notify shows a native OS desktop notification if supported and the GUI loop is active.

@@ -28,6 +28,7 @@ type channelComposerExtra struct {
 	pendingNoteCardID string
 	pendingAttachment string
 	pendingAttachID   string
+	pendingAttachImg  myui.ImageSource
 	teammatesOpen     bool
 	createOpen        bool
 	createName        *myui.Signal[string]
@@ -122,7 +123,13 @@ func (w *Workbench) SetPendingChannelNoteCard(s *shell.Shell, noteID string) {
 func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCardID string) {
 	text := strings.TrimSpace(body)
 	noteCard := strings.TrimSpace(noteCardID)
-	if channelID == "" || (text == "" && noteCard == "") {
+	hasPendingAttach := false
+	channelExtraMu.Lock()
+	if ex, ok := channelExtras[w]; ok && (ex.pendingAttachID != "" || ex.pendingAttachment != "") {
+		hasPendingAttach = true
+	}
+	channelExtraMu.Unlock()
+	if channelID == "" || (text == "" && noteCard == "" && !hasPendingAttach) {
 		return
 	}
 
@@ -171,6 +178,7 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 		ex.pendingNoteCardID = ""
 		ex.pendingAttachment = ""
 		ex.pendingAttachID = ""
+		ex.pendingAttachImg = nil
 	}
 	channelExtraMu.Unlock()
 
@@ -449,9 +457,16 @@ func (w *Workbench) UploadChannelAttachment(s *shell.Shell, name, mimeType strin
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
 	})
+	var thumb myui.ImageSource
+	if strings.HasPrefix(strings.ToLower(mimeType), "image/") && len(data) > 0 {
+		if decoded, decErr := myui.DecodeImage(data); decErr == nil {
+			thumb = decoded
+		}
+	}
 	ex := getChannelExtra(w)
 	channelExtraMu.Lock()
 	ex.pendingAttachment = name
+	ex.pendingAttachImg = thumb
 	if err == nil && len(raw.Payload) > 0 {
 		var up struct {
 			Id string `json:"id"`
@@ -1202,6 +1217,7 @@ type channelTimelineSnapshot struct {
 	Unavailable           bool
 	PendingNote           string
 	PendingAttach         string
+	PendingAttachImg      myui.ImageSource
 	ChanMsgs              []protocol.ChatMessage
 	LocalMsgs             []LocalChatMessage
 }
@@ -1220,6 +1236,7 @@ func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnaps
 	channelExtraMu.Lock()
 	pendingNote := ex.pendingNoteCardID
 	pendingAttach := ex.pendingAttachment
+	pendingAttachImg := ex.pendingAttachImg
 	channelExtraMu.Unlock()
 
 	hasConfiguredProvider := false
@@ -1289,6 +1306,7 @@ func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnaps
 		Unavailable:           unavailable,
 		PendingNote:           pendingNote,
 		PendingAttach:         pendingAttach,
+		PendingAttachImg:      pendingAttachImg,
 		ChanMsgs:              chanMsgs,
 		LocalMsgs:             localMsgs,
 	}
@@ -1867,7 +1885,67 @@ func (w *Workbench) renderChannelTimelinePane(
 														})
 													}
 													if tl.PendingAttach != "" {
-														softChip(tl.PendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
+														if tl.PendingAttachImg != nil {
+															imgSrc := tl.PendingAttachImg
+															myui.Box().
+																Label("channel-att-thumb").
+																Tooltip(tl.PendingAttach).
+																Style(
+																	style.Position(style.Relative),
+																	style.Width(48),
+																	style.Height(48),
+																	style.Radius(8),
+																	style.Background(p.Page),
+																	style.BorderWidth(1),
+																	style.BorderColor(p.Line),
+																	style.Overflow(style.Clip),
+																	style.NoShrink(true),
+																).
+																Children(func() {
+																	myui.Image(func() myui.ImageSource { return imgSrc }).
+																		Fit(myui.Cover).
+																		Style(style.Width(48), style.Height(48))
+																	myui.Box().
+																		Style(style.Position(style.Absolute), style.Top(2), style.Right(2), style.ZIndex(5)).
+																		Children(func() {
+																			myui.ButtonBase().
+																				Label("channel-remove-att").
+																				Style(
+																					style.Width(16),
+																					style.Height(16),
+																					style.Align(style.Center),
+																					style.Justify(style.Center),
+																					style.Radius(8),
+																					style.Background(p.Elevated.Alpha(0.9)),
+																					style.BorderWidth(1),
+																					style.BorderColor(p.Line),
+																					style.Cursor(style.CursorPointer),
+																					style.Hover(style.Background(p.Hover)),
+																				).
+																				OnClick(func() {
+																					channelExtraMu.Lock()
+																					ex.pendingAttachment = ""
+																					ex.pendingAttachID = ""
+																					ex.pendingAttachImg = nil
+																					channelExtraMu.Unlock()
+																					s.Bump()
+																				}).
+																				Children(func() {
+																					components.Icon("close", 9, p.Ink)
+																				})
+																		})
+																})
+														} else {
+															softChip(tl.PendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
+															components.IconButton("close", locales.CommonClose(), false, p).OnClick(func() {
+																channelExtraMu.Lock()
+																ex.pendingAttachment = ""
+																ex.pendingAttachID = ""
+																ex.pendingAttachImg = nil
+																channelExtraMu.Unlock()
+																s.Bump()
+															})
+														}
 													}
 												})
 											}
@@ -1893,6 +1971,15 @@ func (w *Workbench) renderChannelTimelinePane(
 											inp := myui.TextAreaBase(w.ChannelDraft)
 											inp.Lines(1, 6)
 											inp.Label("channel-composer-input")
+											inp.OnPaste(func(pastedText string) bool {
+												imgs := platform.ClipboardReadPastedImages(pastedText)
+												if len(imgs) == 0 {
+													return false
+												}
+												first := imgs[0]
+												_ = w.UploadChannelAttachment(s, first.Name, first.Mime, first.Data)
+												return true
+											})
 											inp.OnFocus(func(in bool) {
 												channelExtraMu.Lock()
 												ex.composerFocused = in
@@ -2010,6 +2097,7 @@ func (w *Workbench) renderChannelTimelinePane(
 															channelExtraMu.Lock()
 															ex.pendingAttachment = ""
 															ex.pendingAttachID = ""
+															ex.pendingAttachImg = nil
 															channelExtraMu.Unlock()
 															s.Bump()
 														}

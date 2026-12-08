@@ -875,6 +875,7 @@ type ProjectsChatSnapshot struct {
 	Draft           string
 	EventCount      int
 	AttachCount     int
+	AttachIDs       []string
 	TelemetryOpen   bool
 	TaskHudOpen     bool
 	SwarmOpen       bool
@@ -908,6 +909,7 @@ func SnapshotProjectsChatUI(w *Workbench) ProjectsChatSnapshot {
 		Draft:           st.ChatDraft.Get(),
 		EventCount:      len(st.SessionEvents[sid]),
 		AttachCount:     len(st.PendingAttachments),
+		AttachIDs:       append([]string(nil), st.PendingAttachments...),
 		TelemetryOpen:   st.TelemetryOpen,
 		TaskHudOpen:     st.TaskHudOpen,
 		SwarmOpen:       st.SwarmOpen,

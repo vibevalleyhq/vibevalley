@@ -14314,13 +14314,13 @@ func (msgs Messages) SettingsHideSensitivePaths() string {
 	return Catalog.Format(msgs.locale, "settingsHideSensitivePaths", nil)
 }
 
-// SettingsHttpRangeSha512 says "HTTP Range + SHA-512 + Ed25519 signature verification"
+// SettingsHttpRangeSha512 says "Local file:// & HTTP Range resume, SHA-512 verification, and codesign check"
 // in the language the app shows.
 func SettingsHttpRangeSha512() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsHttpRangeSha512() })
 }
 
-// SettingsHttpRangeSha512 says "HTTP Range + SHA-512 + Ed25519 signature verification"
+// SettingsHttpRangeSha512 says "Local file:// & HTTP Range resume, SHA-512 verification, and codesign check"
 // in the language of msgs.
 func (msgs Messages) SettingsHttpRangeSha512() string {
 	return Catalog.Format(msgs.locale, "settingsHttpRangeSha512", nil)
@@ -14936,6 +14936,138 @@ func SettingsUninstallMcp() string {
 // in the language of msgs.
 func (msgs Messages) SettingsUninstallMcp() string {
 	return Catalog.Format(msgs.locale, "settingsUninstallMcp", nil)
+}
+
+// SettingsUpdateChecking says "Checking for updates…"
+// in the language the app shows.
+func SettingsUpdateChecking() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateChecking() })
+}
+
+// SettingsUpdateChecking says "Checking for updates…"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateChecking() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateChecking", nil)
+}
+
+// SettingsUpdateDownloading says "Downloading update…"
+// in the language the app shows.
+func SettingsUpdateDownloading() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateDownloading() })
+}
+
+// SettingsUpdateDownloading says "Downloading update…"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateDownloading() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateDownloading", nil)
+}
+
+// SettingsUpdateFeed says "Update Feed: "
+// in the language the app shows.
+func SettingsUpdateFeed() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateFeed() })
+}
+
+// SettingsUpdateFeed says "Update Feed: "
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateFeed() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateFeed", nil)
+}
+
+// SettingsUpdateFeedUnconfigured says "Not configured (install via just install-mac alpha or set VIBEVALLEY_UPDATE_FEED)"
+// in the language the app shows.
+func SettingsUpdateFeedUnconfigured() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateFeedUnconfigured() })
+}
+
+// SettingsUpdateFeedUnconfigured says "Not configured (install via just install-mac alpha or set VIBEVALLEY_UPDATE_FEED)"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateFeedUnconfigured() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateFeedUnconfigured", nil)
+}
+
+// SettingsUpdateInstalling says "Preparing restart…"
+// in the language the app shows.
+func SettingsUpdateInstalling() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateInstalling() })
+}
+
+// SettingsUpdateInstalling says "Preparing restart…"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateInstalling() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateInstalling", nil)
+}
+
+// SettingsUpdateManualHint says "Cannot replace this app in place; please update manually."
+// in the language the app shows.
+func SettingsUpdateManualHint() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateManualHint() })
+}
+
+// SettingsUpdateManualHint says "Cannot replace this app in place; please update manually."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateManualHint() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateManualHint", nil)
+}
+
+// SettingsUpdateNotes says "Release Notes"
+// in the language the app shows.
+func SettingsUpdateNotes() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateNotes() })
+}
+
+// SettingsUpdateNotes says "Release Notes"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateNotes() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateNotes", nil)
+}
+
+// SettingsUpdateReadyHint says "New version verified and staged. Restart to install."
+// in the language the app shows.
+func SettingsUpdateReadyHint() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateReadyHint() })
+}
+
+// SettingsUpdateReadyHint says "New version verified and staged. Restart to install."
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateReadyHint() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateReadyHint", nil)
+}
+
+// SettingsUpdateRestartInstall says "Restart to Update"
+// in the language the app shows.
+func SettingsUpdateRestartInstall() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateRestartInstall() })
+}
+
+// SettingsUpdateRestartInstall says "Restart to Update"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateRestartInstall() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateRestartInstall", nil)
+}
+
+// SettingsUpdateUpToDate says "You are up to date"
+// in the language the app shows.
+func SettingsUpdateUpToDate() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateUpToDate() })
+}
+
+// SettingsUpdateUpToDate says "You are up to date"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateUpToDate() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateUpToDate", nil)
+}
+
+// SettingsUpdateVerifying says "Verifying package…"
+// in the language the app shows.
+func SettingsUpdateVerifying() string {
+	return i18n.Say(func(l string) string { return In(l).SettingsUpdateVerifying() })
+}
+
+// SettingsUpdateVerifying says "Verifying package…"
+// in the language of msgs.
+func (msgs Messages) SettingsUpdateVerifying() string {
+	return Catalog.Format(msgs.locale, "settingsUpdateVerifying", nil)
 }
 
 // SettingsVendors says "vendors"

@@ -1,12 +1,20 @@
 package shell_test
 
 import (
+	"archive/zip"
 	"context"
+	"crypto/sha512"
+	"encoding/hex"
+	"encoding/json"
 	"image/png"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -277,5 +285,103 @@ func TestDispatchHostOpCoversAll55Ops(t *testing.T) {
 		if err != nil {
 			t.Fatalf("DispatchHostOp(%s) returned error: %v", name, err)
 		}
+	}
+}
+
+func TestShellUpdaterCheckInstallAndHostOp(t *testing.T) {
+	tmp := t.TempDir()
+	bundleDir := filepath.Join(tmp, "apps", "VibeValley-Alpha.app")
+	_ = os.MkdirAll(filepath.Join(bundleDir, "Contents"), 0o755)
+	_ = os.WriteFile(filepath.Join(bundleDir, "Contents", "Info.plist"), []byte(
+		`<plist><dict><key>CFBundleIdentifier</key><string>dev.vibevalley.app.alpha</string><key>VibeValleyVersion</key><string>0.0.1-alpha.1</string></dict></plist>`,
+	), 0o644)
+
+	feedDir := filepath.Join(tmp, "feed")
+	_ = os.MkdirAll(feedDir, 0o755)
+	zipName := "VibeValley-0.0.1-alpha.2.zip"
+	zipPath := filepath.Join(feedDir, zipName)
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	w, _ := zw.Create("VibeValley-Alpha.app/Contents/Info.plist")
+	_, _ = w.Write([]byte(`<plist><dict><key>CFBundleIdentifier</key><string>dev.vibevalley.app.alpha</string><key>VibeValleyVersion</key><string>0.0.1-alpha.2</string></dict></plist>`))
+	_ = zw.Close()
+	_ = zf.Close()
+
+	rawZip, _ := os.ReadFile(zipPath)
+	sum := sha512.Sum512(rawZip)
+	manifestPath := filepath.Join(feedDir, "release.json")
+	rawManifest, _ := json.Marshal(platform.ReleaseManifest{
+		Version: "0.0.1-alpha.2",
+		Notes:   []string{"alpha 2"},
+		Builds: []platform.ReleaseBuild{{
+			Arch:   platform.CurrentUpdateArch(),
+			File:   zipName,
+			Size:   int64(len(rawZip)),
+			SHA512: hex.EncodeToString(sum[:]),
+		}},
+	})
+	_ = os.WriteFile(manifestPath, rawManifest, 0o644)
+
+	feedURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(manifestPath)}).String()
+	upd := platform.NewUpdater(platform.UpdaterConfig{
+		CurrentVersion: "0.0.1-alpha.1",
+		BundlePath:     bundleDir,
+		FeedURL:        feedURL,
+		StageDir:       filepath.Join(tmp, "updates"),
+		SkipCodesign:   true,
+	})
+
+	sh := shell.NewShell(bridge.NewBridge(nil), platform.NewHost(), false)
+	defer sh.Close()
+	sh.SetUpdater(upd)
+
+	var quitCalled atomic.Bool
+	sh.OnQuit = func() { quitCalled.Store(true) }
+
+	ctx := context.Background()
+	res, err := sh.DispatchHostOp(ctx, protocol.HostOp{Op: protocol.HostOpUpdateCheck})
+	if err != nil || !res.OK {
+		t.Fatalf("host.updateCheck failed: %+v err=%v", res, err)
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		if sh.UpdateSnapshot().Phase == platform.UpdateReady {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if got := sh.UpdateSnapshot(); got.Phase != platform.UpdateReady || got.NextVersion != "0.0.1-alpha.2" {
+		t.Fatalf("expected UpdateReady 0.0.1-alpha.2, got %+v", got)
+	}
+
+	stateRes, err := sh.DispatchHostOp(ctx, protocol.HostOp{Op: protocol.HostOpUpdateState})
+	if err != nil || !stateRes.OK {
+		t.Fatalf("host.updateState failed: %+v err=%v", stateRes, err)
+	}
+	var wire protocol.UpdateState
+	if err := json.Unmarshal(stateRes.Payload, &wire); err != nil {
+		t.Fatalf("unmarshal protocol.UpdateState: %v", err)
+	}
+	if wire.Tag != protocol.UpdateStateTagReady || wire.Ready == nil || wire.Ready.Next != "0.0.1-alpha.2" {
+		t.Fatalf("unexpected wire state: %+v", wire)
+	}
+
+	waiter := exec.Command("/bin/sleep", "0.2")
+	if err := waiter.Start(); err != nil {
+		t.Fatal(err)
+	}
+	upd.WaitPID = waiter.Process.Pid
+	installRes, err := sh.DispatchHostOp(ctx, protocol.HostOp{Op: protocol.HostOpUpdateInstall})
+	if err != nil || !installRes.OK {
+		_ = waiter.Process.Kill()
+		t.Fatalf("host.updateInstall failed: %+v err=%v", installRes, err)
+	}
+	_ = waiter.Wait()
+	if !quitCalled.Load() {
+		t.Fatalf("expected host.updateInstall to invoke OnQuit for relaunch")
 	}
 }

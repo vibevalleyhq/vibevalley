@@ -354,6 +354,8 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 		tab = "remote"
 	} else if strings.HasPrefix(s.SubRoute, "/providers") {
 		tab = "providers"
+	} else if strings.HasPrefix(s.SubRoute, "/updates") {
+		tab = "updates"
 	}
 	providers := append([]ProviderConfig(nil), w.ProviderConfigs...)
 	selProvID := w.SelectedProviderID
@@ -1151,9 +1153,14 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 		})
 }
 
-func (w *Workbench) renderUpdatesPanel(s *shell.Shell, _ components.Palette, c nfPalette) {
-	st := s.UpdateState
+func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+	st := s.UpdateSnapshot()
 	caps := platform.DetectCapabilities()
+	feedLabel := st.FeedURL
+	if feedLabel == "" {
+		feedLabel = locales.SettingsUpdateFeedUnconfigured()
+	}
+
 	myui.Column().
 		Label("settings-updates").
 		Style(style.Gap(14)).
@@ -1176,19 +1183,124 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, _ components.Palette, c n
 						Children(func() {
 							myui.Text(locales.SettingsCurrentVersion()+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
 							myui.Text(locales.SettingsPhase()+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted))
+							myui.Text(locales.SettingsUpdateFeed()+feedLabel).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
-							if st.Available != nil && st.Available.Version != "" {
-								myui.Text(locales.SettingsAvailable()+st.Available.Version).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
+							if st.BundlePath != "" {
+								myui.Text("Bundle: "+st.BundlePath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+							}
+							if st.NextVersion != "" {
+								myui.Text(locales.SettingsAvailable()+st.NextVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(c.accent))
 							}
 						})
-					nfOliveButton(c, locales.SettingsCheckForUpdates(), "Check for Updates", "refresh", func() {
-						s.UpdateState.Phase = platform.UpdateChecking
-						s.Bump()
+
+					switch st.Phase {
+					case platform.UpdateChecking:
+						myui.Text(locales.SettingsUpdateChecking()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.muted))
+
+					case platform.UpdateDownloading:
+						myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+							myui.Textf("%s %d%% (%s / %s)",
+								locales.SettingsUpdateDownloading(),
+								st.Percent,
+								formatUpdateBytes(st.DownloadedBytes),
+								formatUpdateBytes(st.TotalBytes),
+							).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
+							myui.Box().
+								Style(
+									style.Width(style.Percent(100)),
+									style.Height(6),
+									style.Radius(3),
+									style.Background(c.trackBg),
+								).
+								Children(func() {
+									myui.Box().Style(
+										style.Width(style.Percent(float32(st.Percent))),
+										style.Height(6),
+										style.Radius(3),
+										style.Background(c.accent),
+									)
+								})
+						})
+
+					case platform.UpdateVerifying:
+						myui.Text(locales.SettingsUpdateVerifying()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.muted))
+
+					case platform.UpdateInstalling:
+						myui.Text(locales.SettingsUpdateInstalling()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.accent))
+
+					case platform.UpdateReady:
+						myui.Text(locales.SettingsUpdateReadyHint()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.accent))
+						if len(st.Notes) > 0 {
+							myui.Column().
+								Style(
+									style.Padding(10),
+									style.Gap(4),
+									style.Radius(8),
+									style.Background(c.wellBg),
+									style.BorderWidth(1),
+									style.BorderColor(c.border),
+								).
+								Children(func() {
+									myui.Text(locales.SettingsUpdateNotes()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+									limit := min(len(st.Notes), 8)
+									for i := range limit {
+										myui.Text("• "+st.Notes[i]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+									}
+								})
+						}
+
+					case platform.UpdateManual:
+						detail := locales.SettingsUpdateManualHint()
+						if st.ManualReason != "" {
+							detail = fmt.Sprintf("%s (%s)", detail, st.ManualReason)
+						}
+						myui.Text(detail).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.calloutInk))
+
+					case platform.UpdateError:
+						errMsg := st.ErrorMessage
+						if errMsg == "" {
+							errMsg = "update check failed"
+						}
+						myui.Text(errMsg).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Berry))
+
+					case platform.UpdateIdle:
+						if st.CheckedAt > 0 {
+							myui.Text(locales.SettingsUpdateUpToDate()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.muted))
+						}
+					}
+
+					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+						if st.Phase == platform.UpdateReady {
+							nfOliveButton(c, locales.SettingsUpdateRestartInstall(), "Restart to Update", "refresh", func() {
+								_ = s.InstallUpdateAndRestart()
+								s.Bump()
+							})
+						} else if st.Phase != platform.UpdateDisabled &&
+							st.Phase != platform.UpdateChecking &&
+							st.Phase != platform.UpdateDownloading &&
+							st.Phase != platform.UpdateVerifying &&
+							st.Phase != platform.UpdateInstalling {
+							nfOliveButton(c, locales.SettingsCheckForUpdates(), "Check for Updates", "refresh", func() {
+								s.CheckForUpdates()
+								s.Bump()
+							})
+						}
 					})
 				})
 			})
 		})
+}
+
+func formatUpdateBytes(n int64) string {
+	switch {
+	case n >= 1<<20:
+		return fmt.Sprintf("%.1f MB", float64(n)/float64(1<<20))
+	case n >= 1<<10:
+		return fmt.Sprintf("%.1f KB", float64(n)/float64(1<<10))
+	default:
+		return fmt.Sprintf("%d B", max(0, n))
+	}
 }
 
 func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {

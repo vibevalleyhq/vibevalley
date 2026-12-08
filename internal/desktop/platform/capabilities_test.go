@@ -1,16 +1,17 @@
 package platform
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha512"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"image"
+	"image/color"
+	"image/png"
 	"log/slog"
 	"net"
 	"net/http"
@@ -128,29 +129,40 @@ func TestCurrentProcessMemoryAndPerfTrace(t *testing.T) {
 }
 
 func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
-	payload := []byte("vibevalley-v0.2.0-signed-artifact-bytes")
-	sum := sha512.Sum512(payload)
-	sumHex := hex.EncodeToString(sum[:])
-
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	dir := t.TempDir()
+	zipPath := filepath.Join(dir, "VibeValley-0.2.0.zip")
+	zf, err := os.Create(zipPath)
 	if err != nil {
 		t.Fatal(err)
 	}
-	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(sumHex)))
+	zw := zip.NewWriter(zf)
+	w, _ := zw.Create("VibeValley.app/Contents/Info.plist")
+	_, _ = w.Write([]byte(`<plist><dict><key>CFBundleIdentifier</key><string>dev.vibevalley.app</string><key>VibeValleyVersion</key><string>0.2.0</string></dict></plist>`))
+	_ = zw.Close()
+	_ = zf.Close()
+
+	payload, err := os.ReadFile(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha512.Sum512(payload)
+	sumHex := hex.EncodeToString(sum[:])
 
 	var srv *httptest.Server
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/release.json":
 			_ = json.NewEncoder(w).Encode(ReleaseManifest{
-				Version:   "0.2.0",
-				Channel:   "dev",
-				URL:       srv.URL + "/pkg.bin",
-				SHA512:    sumHex,
-				Signature: sig,
-				SizeBytes: int64(len(payload)),
+				Version: "0.2.0",
+				Notes:   []string{"new release"},
+				Builds: []ReleaseBuild{{
+					Arch:   CurrentUpdateArch(),
+					File:   "VibeValley-0.2.0.zip",
+					Size:   int64(len(payload)),
+					SHA512: sumHex,
+				}},
 			})
-		case "/pkg.bin":
+		case "/VibeValley-0.2.0.zip":
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(payload)
 		default:
@@ -159,37 +171,26 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	dir := t.TempDir()
-	u := &Updater{
+	bundleDir := filepath.Join(dir, "apps", "VibeValley.app")
+	_ = os.MkdirAll(filepath.Join(bundleDir, "Contents"), 0o755)
+	_ = os.WriteFile(filepath.Join(bundleDir, "Contents", "Info.plist"), []byte(
+		`<plist><dict><key>CFBundleIdentifier</key><string>dev.vibevalley.app</string><key>VibeValleyVersion</key><string>0.1.0</string></dict></plist>`,
+	), 0o644)
+
+	u := NewUpdater(UpdaterConfig{
 		Client:         srv.Client(),
-		PublicKey:      pub,
 		CurrentVersion: "0.1.0",
+		BundlePath:     bundleDir,
+		FeedURL:        srv.URL + "/release.json",
 		StageDir:       filepath.Join(dir, "stage"),
-	}
+		SkipCodesign:   true,
+	})
 	var phases []UpdatePhase
 	u.OnChange(func(s UpdateSnapshot) { phases = append(phases, s.Phase) })
 
-	snap, err := u.CheckForUpdate(context.Background(), srv.URL+"/release.json")
-	if err != nil || snap.Phase != UpdateAvailable {
-		t.Fatalf("CheckForUpdate failed: snap=%+v err=%v", snap, err)
-	}
-	snap, err = u.DownloadUpdate(context.Background(), nil)
+	snap, err := u.CheckAndStage(context.Background())
 	if err != nil || snap.Phase != UpdateReady || snap.StagedPath == "" {
-		t.Fatalf("DownloadUpdate failed: snap=%+v err=%v", snap, err)
-	}
-
-	target := filepath.Join(dir, "vibevalley")
-	if err := os.WriteFile(target, []byte("old-binary"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	backup, err := u.ApplyUpdate(target)
-	if err != nil {
-		t.Fatalf("ApplyUpdate failed: %v", err)
-	}
-	gotNew, _ := os.ReadFile(target)
-	gotOld, _ := os.ReadFile(backup)
-	if !bytes.Equal(gotNew, payload) || string(gotOld) != "old-binary" {
-		t.Fatalf("atomic replace mismatch: new=%q old=%q", string(gotNew), string(gotOld))
+		t.Fatalf("CheckAndStage failed: snap=%+v err=%v", snap, err)
 	}
 	if len(phases) < 4 {
 		t.Fatalf("expected >=4 FSM phase transitions, got %+v", phases)
@@ -359,4 +360,44 @@ func TestAudioDevicesPreviewAndSystemObserver(t *testing.T) {
 	if !gotDark || !slept || !woke {
 		t.Fatalf("observer callbacks missed: dark=%v slept=%v woke=%v", gotDark, slept, woke)
 	}
+}
+
+func TestClipboardImageCopyAndPasteResolution(t *testing.T) {
+	img := image.NewRGBA(image.Rect(0, 0, 4, 4))
+	img.Set(0, 0, color.RGBA{R: 200, G: 100, B: 50, A: 255})
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatalf("encode png: %v", err)
+	}
+	pngBytes := pngBuf.Bytes()
+
+	// 1. Write image -> read image -> ClipboardReadPastedImages resolves raw PNG when text is empty.
+	if err := ClipboardWriteImage(pngBytes); err != nil {
+		t.Fatalf("ClipboardWriteImage: %v", err)
+	}
+	if got := ClipboardReadImage(); !bytes.Equal(got, pngBytes) {
+		t.Fatalf("ClipboardReadImage mismatch: got %d bytes, want %d", len(got), len(pngBytes))
+	}
+	pasted := ClipboardReadPastedImages("")
+	if len(pasted) != 1 || pasted[0].Mime != "image/png" || !bytes.Equal(pasted[0].Data, pngBytes) {
+		t.Fatalf("expected 1 pasted PNG image, got %+v", pasted)
+	}
+	// Normal text paste must not be intercepted by raw clipboard image.
+	if imgs := ClipboardReadPastedImages("hello world"); len(imgs) != 0 {
+		t.Fatalf("expected plain text paste not to be intercepted, got %+v", imgs)
+	}
+
+	// 2. Finder-copied image file path resolves even when macOS puts filename in text clipboard.
+	tmpImg := filepath.Join(t.TempDir(), "shot.png")
+	if err := os.WriteFile(tmpImg, pngBytes, 0o600); err != nil {
+		t.Fatalf("write temp image: %v", err)
+	}
+	SetHeadlessClipboardFiles([]string{tmpImg})
+	filePasted := ClipboardReadPastedImages("shot.png")
+	if len(filePasted) != 1 || filePasted[0].Name != "shot.png" || !bytes.Equal(filePasted[0].Data, pngBytes) {
+		t.Fatalf("expected Finder-copied image to resolve, got %+v", filePasted)
+	}
+
+	// Clean up headless clipboard state.
+	ClipboardWrite("")
 }

@@ -1,11 +1,9 @@
 package platform_test
 
 import (
+	"archive/zip"
 	"context"
-	"crypto/ed25519"
-	"crypto/rand"
 	"crypto/sha512"
-	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
@@ -97,15 +95,54 @@ func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 	}
 }
 
-func TestUpdaterResumableRangeSHA512Ed25519AndAtomicSwap(t *testing.T) {
-	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+func buildTestAppZip(t *testing.T, zipPath, appName, version, bundleID string) (int64, string) {
+	t.Helper()
+	f, err := os.Create(zipPath)
 	if err != nil {
-		t.Fatalf("keygen: %v", err)
+		t.Fatalf("create zip: %v", err)
 	}
-	payload := []byte("vibevalley-release-binary-payload-0123456789abcdefghijklmnopqrstuvwxyz")
-	sum := sha512.Sum512(payload)
-	sumHex := hex.EncodeToString(sum[:])
-	sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(sumHex)))
+	zw := zip.NewWriter(f)
+	plist := `<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+  <key>CFBundleIdentifier</key><string>` + bundleID + `</string>
+  <key>VibeValleyVersion</key><string>` + version + `</string>
+</dict></plist>`
+	w, err := zw.Create(appName + "/Contents/Info.plist")
+	if err != nil {
+		t.Fatalf("zip create Info.plist: %v", err)
+	}
+	if _, err := w.Write([]byte(plist)); err != nil {
+		t.Fatalf("zip write Info.plist: %v", err)
+	}
+	bin, err := zw.Create(appName + "/Contents/MacOS/vibevalley")
+	if err != nil {
+		t.Fatalf("zip create bin: %v", err)
+	}
+	if _, err := bin.Write([]byte("binary-" + version + "-" + strings.Repeat("x", 128))); err != nil {
+		t.Fatalf("zip write bin: %v", err)
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatalf("zip close: %v", err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("file close: %v", err)
+	}
+	raw, err := os.ReadFile(zipPath)
+	if err != nil {
+		t.Fatalf("read zip: %v", err)
+	}
+	sum := sha512.Sum512(raw)
+	return int64(len(raw)), hex.EncodeToString(sum[:])
+}
+
+func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
+	tmp := t.TempDir()
+	zipSrc := filepath.Join(tmp, "VibeValley-2.0.0-arm64.zip")
+	zipSize, sumHex := buildTestAppZip(t, zipSrc, "VibeValley.app", "2.0.0", "dev.vibevalley.app")
+	payload, err := os.ReadFile(zipSrc)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	var rangeSeen bool
 	var srv *httptest.Server
@@ -113,19 +150,22 @@ func TestUpdaterResumableRangeSHA512Ed25519AndAtomicSwap(t *testing.T) {
 		switch r.URL.Path {
 		case "/release.json":
 			_ = json.NewEncoder(w).Encode(platform.ReleaseManifest{
-				Version:   "2.0.0",
-				Channel:   "stable",
-				URL:       srv.URL + "/payload.pkg",
-				SHA512:    sumHex,
-				Signature: sig,
-				SizeBytes: int64(len(payload)),
+				Version: "2.0.0",
+				Notes:   []string{"HTTP range resume test"},
+				Builds: []platform.ReleaseBuild{{
+					Arch:   platform.CurrentUpdateArch(),
+					File:   "VibeValley-2.0.0-arm64.zip",
+					Size:   zipSize,
+					SHA512: sumHex,
+				}},
 			})
-		case "/payload.pkg":
+		case "/VibeValley-2.0.0-arm64.zip":
 			rng := r.Header.Get("Range")
 			if strings.HasPrefix(rng, "bytes=") && strings.HasSuffix(rng, "-") {
 				off, err := strconv.Atoi(strings.TrimSuffix(strings.TrimPrefix(rng, "bytes="), "-"))
 				if err == nil && off > 0 && off < len(payload) {
 					rangeSeen = true
+					w.Header().Set("Content-Length", strconv.Itoa(len(payload)-off))
 					w.WriteHeader(http.StatusPartialContent)
 					_, _ = w.Write(payload[off:])
 					return
@@ -138,58 +178,58 @@ func TestUpdaterResumableRangeSHA512Ed25519AndAtomicSwap(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	stageDir := t.TempDir()
-	// Pre-seed a partial .part file to exercise Range resume!
-	partFile := filepath.Join(stageDir, "vibevalley-2.0.0.part")
-	if err := os.WriteFile(partFile, payload[:12], 0o600); err != nil {
+	bundleDir := filepath.Join(tmp, "apps", "VibeValley.app")
+	if err := os.MkdirAll(filepath.Join(bundleDir, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(bundleDir, "Contents", "Info.plist"), []byte(
+		`<plist><dict><key>CFBundleIdentifier</key><string>dev.vibevalley.app</string><key>VibeValleyVersion</key><string>1.9.0</string></dict></plist>`,
+	), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	stageDir := filepath.Join(tmp, "updates")
+	partDir := filepath.Join(stageDir, "2.0.0")
+	if err := os.MkdirAll(partDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Pre-seed a partial .part file to exercise HTTP Range resume.
+	if err := os.WriteFile(filepath.Join(partDir, "update.zip.part"), payload[:32], 0o600); err != nil {
 		t.Fatalf("seed part: %v", err)
 	}
 
-	upd := &platform.Updater{
+	upd := platform.NewUpdater(platform.UpdaterConfig{
 		Client:         srv.Client(),
-		PublicKey:      pub,
 		CurrentVersion: "1.9.0",
+		BundlePath:     bundleDir,
+		FeedURL:        srv.URL + "/release.json",
 		StageDir:       stageDir,
-	}
-	ctx := context.Background()
-	manifest, err := upd.CheckRelease(ctx, srv.URL+"/release.json")
-	if err != nil {
-		t.Fatalf("CheckRelease: %v", err)
-	}
-	var lastDownloaded int64
-	staged, err := upd.DownloadResumable(ctx, manifest, func(d, _ int64) {
-		lastDownloaded = d
+		SkipCodesign:   true,
 	})
+	snap, err := upd.CheckAndStage(context.Background())
 	if err != nil {
-		t.Fatalf("DownloadResumable: %v", err)
+		t.Fatalf("CheckAndStage: %v", err)
+	}
+	if snap.Phase != platform.UpdateReady || snap.NextVersion != "2.0.0" || snap.StagedPath == "" {
+		t.Fatalf("unexpected snapshot: %+v", snap)
 	}
 	if !rangeSeen {
 		t.Fatalf("expected HTTP Range header on resume")
 	}
-	if lastDownloaded != int64(len(payload)) {
-		t.Fatalf("expected downloaded=%d, got %d", len(payload), lastDownloaded)
-	}
 
-	// Test atomic swap + backup.
-	target := filepath.Join(stageDir, "vibevalley.bin")
-	if err := os.WriteFile(target, []byte("old-binary"), 0o700); err != nil {
-		t.Fatalf("seed target: %v", err)
-	}
-	backup, err := platform.AtomicSwap(target, staged)
+	// Verify AtomicReplace still atomically swaps files with rollback backup.
+	target := filepath.Join(tmp, "vibevalley.bin")
+	replacement := filepath.Join(tmp, "vibevalley.new")
+	_ = os.WriteFile(target, []byte("old-binary"), 0o700)
+	_ = os.WriteFile(replacement, []byte("new-binary"), 0o700)
+	backup, err := platform.AtomicReplace(target, replacement)
 	if err != nil {
-		t.Fatalf("AtomicSwap: %v", err)
+		t.Fatalf("AtomicReplace: %v", err)
 	}
 	gotNew, _ := os.ReadFile(target)
 	gotOld, _ := os.ReadFile(backup)
-	if string(gotNew) != string(payload) || string(gotOld) != "old-binary" {
+	if string(gotNew) != "new-binary" || string(gotOld) != "old-binary" {
 		t.Fatalf("unexpected swap files: new=%q old=%q", string(gotNew), string(gotOld))
-	}
-
-	// Verify signature rejection on tamper.
-	badManifest := *manifest
-	badManifest.SHA512 = strings.Repeat("0", 128)
-	if err := upd.VerifySignature(&badManifest); err == nil {
-		t.Fatalf("expected signature verification failure on tampered sha512")
 	}
 }
 

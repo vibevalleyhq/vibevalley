@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
@@ -997,8 +998,8 @@ func HashRefMenu(p components.Palette, s *shell.Shell, st *projectsViewState, op
 }
 
 // AttachmentThumbs renders the optional top bar inside chat-composer-card (ChatComposer.tsx:480-562)
-// holding extracted draft parts (/skill, @file, #issue, [[note]]) and attached files.
-func AttachmentThumbs(p components.Palette, s *shell.Shell, st *projectsViewState, names []string, draft string) {
+// holding extracted draft parts (/skill, @file, #issue, [[note]]) and attached files/image thumbnails.
+func AttachmentThumbs(p components.Palette, s *shell.Shell, st *projectsViewState, ids, names []string, draft string) {
 	parts := ExtractDraftParts(draft)
 	if len(names) == 0 && len(parts) == 0 {
 		return
@@ -1026,6 +1027,62 @@ func AttachmentThumbs(p components.Palette, s *shell.Shell, st *projectsViewStat
 			}
 			for idx, name := range names {
 				i := idx
+				attID := ""
+				if idx < len(ids) {
+					attID = ids[idx]
+				}
+				if cached := st.cachedAttachmentImage(attID); cached != nil && cached.Source != nil {
+					imgSrc := cached.Source
+					myui.Box().
+						Label(fmt.Sprintf("chat-att-thumb-%d", i)).
+						Tooltip(name).
+						Style(
+							style.Position(style.Relative),
+							style.Width(48),
+							style.Height(48),
+							style.Radius(8),
+							style.Background(p.Page),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.Overflow(style.Clip),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							myui.Image(func() myui.ImageSource { return imgSrc }).
+								Fit(myui.Cover).
+								Style(style.Width(48), style.Height(48))
+							myui.Box().
+								Style(
+									style.Position(style.Absolute),
+									style.Top(2),
+									style.Right(2),
+									style.ZIndex(5),
+								).
+								Children(func() {
+									myui.ButtonBase().
+										Label(fmt.Sprintf("chat-remove-att-%d", i)).
+										Style(
+											style.Width(16),
+											style.Height(16),
+											style.Align(style.Center),
+											style.Justify(style.Center),
+											style.Radius(8),
+											style.Background(p.Elevated.Alpha(0.9)),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+											style.Cursor(style.CursorPointer),
+											style.Hover(style.Background(p.Hover)),
+										).
+										OnClick(func() {
+											st.removePendingAttachment(s, i)
+										}).
+										Children(func() {
+											components.Icon("close", 9, p.Ink)
+										})
+								})
+						})
+					continue
+				}
 				myui.Row().
 					Style(
 						style.Height(24),
@@ -1648,12 +1705,22 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 					myui.Dynamic(func() {
 						opts := readOpts()
 						draft := st.ChatDraft.Get()
-						AttachmentThumbs(p, s, st, opts.PendingAttachName, draft)
+						AttachmentThumbs(p, s, st, opts.PendingAttachIDs, opts.PendingAttachName, draft)
 					})
 
 					// Persistent borderless multi-line TextArea directly on bg-page (min-h=48, grows to 6 lines)
 					inp := myui.TextAreaBase(st.ChatDraft)
 					inp.Lines(1, 6)
+					inp.OnPaste(func(pastedText string) bool {
+						imgs := platform.ClipboardReadPastedImages(pastedText)
+						if len(imgs) == 0 {
+							return false
+						}
+						for _, img := range imgs {
+							st.attachBytesRPC(s, img.Name, img.Mime, img.Data)
+						}
+						return true
+					})
 					inp.Placeholder(func() string {
 						opts := readOpts()
 						if opts.Working {
