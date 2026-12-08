@@ -19,6 +19,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 type boardStatusColumn struct {
@@ -204,23 +205,23 @@ func getBoardExtra(w *Workbench) *boardExtraState {
 
 func (ex *boardExtraState) bumpChrome(s *shell.Shell) {
 	bumpSignal(ex.chromeRev)
-	if s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
 func (ex *boardExtraState) bumpModal(s *shell.Shell) {
 	bumpSignal(ex.modalRev)
 	bumpSignal(ex.modalMetaRev)
-	if s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
 func (ex *boardExtraState) bumpModalMeta(s *shell.Shell) {
 	bumpSignal(ex.modalMetaRev)
-	if s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
@@ -908,7 +909,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 	w.scheduleBoardTriageLoad(s)
 
 	createBarMemo := myui.NewMemo(func() bool {
-		_ = s.Rev.Get()
+		trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 		_ = ex.chromeRev.Get()
 		boardExtraMu.Lock()
 		v := ex.createOpen
@@ -916,7 +918,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 		return v
 	})
 	modalShellMemo := myui.NewMemo(func() string {
-		_ = s.Rev.Get()
+		trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 		_ = ex.modalRev.Get()
 		w.mu.RLock()
 		sel := w.SelectedIssueID
@@ -928,7 +931,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 		return string(sel)
 	})
 	overlayMemo := myui.NewMemo(func() string {
-		_ = s.Rev.Get()
+		trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 		_ = ex.chromeRev.Get()
 		w.mu.RLock()
 		repoFilter := w.BoardRepoFilter
@@ -968,7 +972,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 				})
 
 				myui.Dynamic(func() {
-					_ = s.Rev.Get()
+					trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 					_ = ex.chromeRev.Get()
 					w.mu.RLock()
 					scope := w.BoardScope
@@ -1031,7 +1036,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 				})
 			}, func() {
 				myui.Dynamic(func() {
-					_ = s.Rev.Get()
+					trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 					_ = ex.chromeRev.Get()
 					w.mu.RLock()
 					mode := w.BoardMode
@@ -1106,7 +1112,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 			})
 
 			myui.Dynamic(func() {
-				_ = s.Rev.Get()
+				trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 				_ = ex.chromeRev.Get()
 				w.mu.RLock()
 				filterOpen := w.BoardFilterOpen
@@ -1137,7 +1144,8 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 			})
 
 			myui.Dynamic(func() {
-				_ = s.Rev.Get()
+				trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 				_ = ex.chromeRev.Get()
 				board := s.Bridge.Board()
 				if board == nil {
@@ -1638,7 +1646,9 @@ func (w *Workbench) renderBoardKanban(
 												}
 											}
 											renderedBeforeGhost := false
-											for i := range colIssues {
+											laneWin := widgets.ComputeViewportWindow(len(colIssues), 0, 720, 108, 4, false)
+											widgets.RenderViewportSpacer(laneWin.TopSpacerPx)
+											for i := laneWin.Start; i < laneWin.End; i++ {
 												iss := colIssues[i]
 												if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
 													renderBoardDropGhost(s, p, col, draggedIss)
@@ -1654,6 +1664,7 @@ func (w *Workbench) renderBoardKanban(
 													drag.Phase != DragIdle && drag.IssueID == iss.Id,
 												)
 											}
+											widgets.RenderViewportSpacer(laneWin.BottomSpacerPx)
 											if showLaneEndGhost && !renderedBeforeGhost {
 												renderBoardDropGhost(s, p, col, draggedIss)
 											}
@@ -1937,10 +1948,7 @@ func (w *Workbench) renderBoardList(
 								style.BorderColor(p.ShellBorder),
 								style.Overflow(style.Clip),
 							).Children(func() {
-								for i, iss := range colIssues {
-									if i > 0 {
-										components.Divider(p)
-									}
+								renderIssueRow := func(iss protocol.Issue) {
 									issID := iss.Id
 									bg := style.Transparent
 									if issID == selectedID {
@@ -1999,6 +2007,26 @@ func (w *Workbench) renderBoardList(
 												components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
 											}
 										})
+								}
+								if len(colIssues) > 20 {
+									listH := min(float32(len(colIssues))*40, 480)
+									myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
+										widgets.VirtualList(p, widgets.VirtualListOptions[protocol.Issue, protocol.IssueId]{
+											Items:     colIssues,
+											Key:       func(it protocol.Issue) protocol.IssueId { return it.Id },
+											RowHeight: 40,
+											RenderRow: func(it protocol.Issue, _ myui.ListRow) {
+												renderIssueRow(it)
+											},
+										})
+									})
+								} else {
+									for i, iss := range colIssues {
+										if i > 0 {
+											components.Divider(p)
+										}
+										renderIssueRow(iss)
+									}
 								}
 							})
 						})
@@ -2340,7 +2368,8 @@ func (w *Workbench) renderIssueDetailModal(
 	}
 
 	previewMemo := myui.NewMemo(func() bool {
-		_ = s.Rev.Get()
+		trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 		_ = ex.modalMetaRev.Get()
 		boardExtraMu.Lock()
 		v := ex.bodyPreviewMode
@@ -2427,7 +2456,8 @@ func (w *Workbench) renderIssueDetailModal(
 				Children(func() {
 					// 44px Modal Top Bar: #Number + Status pill on left; Prev/Next + Drag + Close on right.
 					myui.Dynamic(func() {
-						_ = s.Rev.Get()
+						trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 						_ = ex.modalMetaRev.Get()
 						iss, _, filtered, posIdx := lookupIssue()
 						if iss == nil {
@@ -2517,7 +2547,8 @@ func (w *Workbench) renderIssueDetailModal(
 										myui.Column().Style(style.Gap(16), style.Width(style.Percent(100))).Children(func() {
 											// Reactive Summary / Acceptance / Findings / Questions / Evidence header block
 											myui.Dynamic(func() {
-												_ = s.Rev.Get()
+												trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 												_ = ex.modalMetaRev.Get()
 												iss, _, _, _ := lookupIssue()
 												if iss == nil {
@@ -2723,7 +2754,8 @@ func (w *Workbench) renderIssueDetailModal(
 
 												// Interactive markdown checklist items persisted via issue.update
 												myui.Dynamic(func() {
-													_ = s.Rev.Get()
+													trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 													checklist := ParseMarkdownChecklist(ex.editDesc.Get())
 													iss, _, _, _ := lookupIssue()
 													if len(checklist) > 0 && iss != nil {
@@ -2825,7 +2857,8 @@ func (w *Workbench) renderIssueDetailModal(
 
 											// Dynamic Attachments, Timeline, Diff, Trajectory, and Comments
 											myui.Dynamic(func() {
-												_ = s.Rev.Get()
+												trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 												_ = ex.modalMetaRev.Get()
 												boardExtraMu.Lock()
 												localAtts := append([]boardAttachmentItem(nil), ex.localAttachments[issID]...)
@@ -2942,7 +2975,8 @@ func (w *Workbench) renderIssueDetailModal(
 														_ = w.CommentOnBoardIssue(s, issID, ex.commentDraft.Peek())
 													})
 													myui.Dynamic(func() {
-														_ = s.Rev.Get()
+														trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 														voiceActive := s.Voice != nil && s.Voice.Snapshot().Active
 														components.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 															if s.Voice != nil {
@@ -2978,7 +3012,8 @@ func (w *Workbench) renderIssueDetailModal(
 								Children(func() {
 									components.ScrollContainer(p, func() {
 										myui.Dynamic(func() {
-											_ = s.Rev.Get()
+											trackSeqSig(s.BoardSeq)
+		trackShellRev(s)
 											_ = ex.modalMetaRev.Get()
 											iss, board, _, _ := lookupIssue()
 											if iss == nil {

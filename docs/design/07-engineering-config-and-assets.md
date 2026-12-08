@@ -1,32 +1,30 @@
-# 第七篇：工程架构、跨平台接口与 Papertrails 资产管线
+# 第七篇：工程架构、跨平台接口与资产管线
 
-工作台与原生界面依托四大基座：`nsh` 运行时适配、桌面跨语言桥接、Papertrails 单源资产同步链与多密级视觉验收管线。
+桌面端与原生界面依托三大基座：纯 Go + MyGo 进程内桥接、静态资产同步链与多密级视觉验收管线（VDP）。
 
-## 7.1 `nsh` 适配与桌面桥接
+## 7.1 MyGo 运行时与桌面桥接
 
-共享原语清单见 [primitives.md](docs/reference/primitives.md)。
-
-| 模块 | 文件 | 机制 |
+| 模块 | 位置 | 机制 |
 | --- | --- | --- |
-| Solid 2 兼容层 | `apps/mac/ui/infra/solid.ts` | `nsh` 不直接打入 `solid-js`，基于原生 `signal`/`computed`/`effect`/`context` 实现 `createSignal`/`createMemo`/`createEffect`（含 `{ defer: true }`）/`onSettled`/`createContext`/`useContext`；`equals: false` 以 `{ v }` 盒绕过 `Object.is` |
-| 运行时垫片与双入口嵌入 | `apps/mac/ui/infra/polyfill.ts`、`apps/mac/build.rs` | `polyfill.ts` 补齐 Web 缺口；`build.rs` 寻址 `.tools/bin/nsh`（或 `NSH_BIN`/`PATH`）构建 `App.tsx`（`ui/build`）与 `ShellApp.tsx`（`ui/build-shell`）及 `capabilities.json`；Debug 磁盘热读，Release 或 `VIBEVALLEY_EMBED_UI` 走 `nsh build --release` 仅嵌入 `bundle.nshc`（`bundle.js` 置 0 字节），`apps/mac/src/hosted/mod.rs` 按 `is_workbench_view` 惰性缓存 |
-| 传输桥与宿主能力 | `apps/mac/ui/infra/{transport,bridged,host}.ts` | `Transport` 解耦环境；`bridged.ts` 提供 `call(op, payload)`（经 `packages/protocol/src/client.ts` 解包 `Envelope`）、`slice(kind, listener)`（监听 `host.on("frame:slice:<kind>")` 回发 `applied`）、`live(listener)` 与 `subscribe(name, payload, on, ended)`；`host.ts` 按 `host.available() && host.params.view !== undefined` 切 `desktop`/`browser`，暴露 `commandLine`/`notify`/`tray`/`theme`/`locale`/`reveal`/`opening` 与 `update`（`watch`/`check`/`install`） |
+| 桌面入口与窗口外壳 | `cmd/vibevalley/`、`internal/desktop/shell/` | 单一 `CGO_ENABLED=0` Go 二进制启动 MyGo GPU 窗口、挂载全局 Rail、快捷键、语音与 VDP 调试钩子 |
+| 进程内与远程桥 | `internal/desktop/bridge/`、`internal/server/gateway/{inproc,remote}.go` | 默认进程内直调 `App`/`Router` 零网络开销；远程模式走 Bearer + SSE；按 6 路切片推送不可变快照并由 `bridge/optimistic.go` 收敛乐观意图 |
+| 宿主能力分发 | `internal/desktop/shell/host_op.go`、`internal/desktop/platform/` | 封闭强类型 `HostOp` 统一承接剪贴板、打开外链/编辑器、系统通知、灵动岛同步、音频设备与自更新 |
 
-## 7.2 Papertrails 资产同步管线
+## 7.2 资产同步管线
 
-原始素材与脚本位于同级仓 `vibevalley-assets`（规范见 `vibevalley-assets/docs/PAPERCRAFT_QUALITY.md`），`bash design/sync-assets.sh --all` 编译并同步成品：
+原始高分辨率素材位于同级仓，仅轻量成品同步进本仓 `assets/`：
 
-| 门类 | 源与脚本 | 产出与消费 |
+| 门类 | 源与实现 | 产出与消费 |
 | --- | --- | --- |
-| 像素农场与开场画 | 纯 Rust 程序化 `v/pixel/`（无外部二进制资产） | `PixelRenderer`（480×270 艺术像素延迟光照 + Oklab 调色板）与 `render_opening_bgra` 实时绘制，零磁盘资产包 |
-| 品牌与托盘图标 | `render_brand.swift` + `scripts/gen/mac-branding.ts` + `design/sync-assets.sh` | `apps/mac/resources/{appicon-*.png,icon*.icns}`、`assets/icons/app-{32,64,256}.png`、`assets/brand/tray-*.png` |
-| DMG 背景 | 手工图 `apps/mac/resources/dmg-background.png` | 照 `scripts/release/dmg-layout.ts`：`1360×880`、`144 DPI`，图标与标签位留白，`scripts/release/package-platform.test.ts` 校验 |
-| 官网首图与切片 | `render_shots --mode publication`、`build_tile_kit.py`、`pack_all.sh` | 四时段横竖构图，见 [官网素材](apps/site/README.md) |
-| 头像与引擎徽标 | `build_avatars.py`/`build_engines.py` + `design/sync-assets.sh` | `assets/avatars/`（14 角色/8 物种/6 助手/用户）、`assets/engines/`（10 引擎 + 3 连接器）；`apps/mac/ui/design/art.ts` 经 `host.assetsDir` 拼 `file://` URL |
-| 工作台线条图标 | `v/component/src/icon.rs`、`apps/mac/ui/design/icons.ts`、`scripts/gen/icons.ts` | 97 枚 `reicon` 下沉 `VvIcon`（`OnceLock<Vec<Path>>`）；TS 留 `IconName`/`actionIcon`/`<Icon name>`，非 GPUI 走 `iconPaths.gen.ts` |
-| 多端令牌与护栏 | `design/tokens.json`、`scripts/gen/tokens.ts`、`v/ward/src/ts_guard.rs` | 生成 `theme.json`/`nsh.json`/`theme_tokens.rs`/`global.css`；`ward guard` 扫描 `apps/mac/ui/{app,features,design,workspace}` |
+| 像素农场与开场画 | 纯 Go 程序化 `kit/pixel/`（无外部二进制资产） | `kit/pixel` 实时绘制 480×270 艺术像素延迟光照与开场画，零磁盘资产包 |
+| 品牌与托盘图标 | `assets/icons/`、`assets/brand/` | 应用图标与通道托盘图标，由 `internal/desktop/platform/appicon*.go` 加载 |
+| 头像与引擎徽标 | `assets/avatars/`、`assets/engines/` | 角色/助手头像与环境徽标，由 `kit/ui/components/{avatar,engine_logo}.go` 渲染 |
+| 工作台线条图标 | `kit/ui/components/{icons,icons_data}.go` | 编译期内置矢量路径数据，零磁盘 I/O |
+| 设计令牌与静态护栏 | `design/tokens.json`、`kit/ui/components/tokens.go`、`cmd/ward/` | 语义色阶、圆角与字号常量；`go run ./cmd/ward guard` 守卫桌面视图与包边界 |
 
 ## 7.3 多密级测试场景与自动化验收管线
 
-- **6 档密级生成器（`crates/core/src/scenario.rs`）**：用真实 `Core::apply`/`reduce` 驱动 `ScenarioBuilder`（固定 `SCENARIO_NOW`）构造 `Density` 6 档（`Empty`/`Minimal`/`Typical`/`Dense`/`Extreme`/`Edge`），产出与生产同源的 `status`/`stage`/`moves`/`inbox`/`phaseText`/`view.plots`。
-- **单测、截图与报告**：`scripts/audit/mac-tests.ts` 并发跑 `.tools/bin/nsh test`（`interactions`/`components`/`scenarios`/`theme`/`workspace/workspace` `.test.tsx`）；`vp run ui:gallery`（`scripts/audit/ui-gallery.ts`）输出 Light/Dark/窄窗真实截图并校验 `dump.json` 零报错；Rust 单测验 `apps/mac/src/hosted/adapters/diorama/` 与 `v-pixel`，`apps/mac/src/debug/executor/` 转储运行态与 `diorama` 遥测；`scripts/audit/ui-report.ts` 汇总测试、6+1（含 `en`）密级覆盖与画廊至离线 HTML（默认 `/tmp/vv-ui-report`）。
+- **6 档密级生成器（`internal/core/scenario.go`）**：用真实核心投影构造 6 档密级（`Empty`/`Minimal`/`Typical`/`Dense`/`Extreme`/`Edge`），产出与生产同源的工单阶段、收件箱与农场视图数据，直接驱动单测与 UI 压测。
+- **单测与 VDP 截图验收**：
+  - 单元测试：`go test ./kit/ui/... ./kit/pixel/... ./internal/core/... ./internal/desktop/...` 与 `just island-test`。
+  - 实机视觉验收：启动隔离实例开启 `VIBEVALLEY_DEBUG_PORT`，经 `internal/desktop/vdp/` 采集双主题（浅/深）与窄窗真实截图及视图树状态（流程见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）。

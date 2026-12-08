@@ -1,15 +1,15 @@
 # 能力表
 
-由 `scripts/gen/capabilities.ts` 从 `packages/protocol/src/api.ts` 的 `endpoints`（每个接口的 `can`）写出，不手改；`vp run docs:verify` 查它是不是最新。为什么这样分见 [先有能力，再有入口](docs/subsystems/core.md)。
+以 `internal/protocol/endpoints.go` 的 `EndpointSpecs`（每个接口的 `Can` 权限列表）为单一真源；接口分层见 [核心状态](../subsystems/core.md)。
 
 | 谁 | 是谁 | 从哪个入口 |
 |---|---|---|
-| 用户 | 用户在运行 VibeValley 的这台电脑上 | 页面、命令行 |
-| 连进来的设备 | 用户配对过的手机、另一台电脑 | 「连接到本机」随手机壳砍掉了，Rust 服务端没有这道门；这一列留在契约里 |
-| 主助手 | 主助手 | 它的工具；Rust 服务端的工具清单在 `crates/server/src/agent/tool/catalog.rs`（说明在 `crates/server/assets/tools/descriptions.json`），以那份为准 |
-| 执行会话 | 运行中的执行会话 | 经 `/mcp` 拿的工具，清单同样在 `crates/server/src/agent/tool/catalog.rs` |
+| 用户 | 用户在运行 VibeValley 的这台电脑上 | MyGo 桌面端、`vibevalley-cli` |
+| 连进来的设备 | 经受控远程监听门（`internal/server/gateway/remote.go`）配对的远程设备 | 远程门 Bearer 认证，仅开放标记 `remote` 的接口与流（不放 `/mcp`） |
+| 主助手 | 主助手 | 服务端内置工具清单（`internal/server/domains/agent_mcp.go`、`internal/server/domains/mcp.go`） |
+| 执行会话 | 运行中的执行会话 | 经带本机 Bearer 令牌的 `/mcp` 调用工具 |
 
-`GET /api/v1/slice/{name}`（`name` 为 `board`、`sessions`、`collab`、`inbox`、`ops` 五个核心切片或独立的 `farm` 画面）、`GET /api/v1/live` 和 `GET /api/v1/events` 不在 `endpoints` 里：用户和连进来的设备都能读；`/slice/{name}` 带 `Accept: application/json` 或 `?once=1` 返回当前 JSON 快照，否则是支持 `Last-Event-ID`／`?after=<seq>` 续读的 SSE，`/live`（别名 `/events`）只推页面要的三种实时 side event。接口都在 `/api/v1` 下；不兼容改动和 v1 的保留见 [接口版本](docs/subsystems/core.md#为什么这样)。
+`GET /api/v1/slice/{name}`（`name` 为 `board`、`sessions`、`collab`、`inbox`、`ops`、`farm` 六路切片）与 `GET /api/v1/live` 不在 RPC 表里：用户和连进来的设备都能读；`/slice/{name}` 带 `Accept: application/json` 或 `?once=1` 返回当前 JSON 快照，否则为支持 `Last-Event-ID` / `?after=<seq>` 续读的 SSE。接口均位于 `/api/v1` 下（见 [核心状态](../subsystems/core.md)）。
 
 ## agent
 
@@ -308,8 +308,8 @@ MOSS Live 语音通话
 | `note.history.fork` | 从指定的历史前沿分叉出一篇新笔记 | `/api/v1/note/history/fork` | ✓ | ✓ |   |   |
 | `note.history.undoOrigin` | 按提交来源选择性撤销某一轮的改动，保留其他人的并发编辑 | `/api/v1/note/history/undoOrigin` | ✓ | ✓ |   |   |
 | `note.history.compact` | 把较早的操作历史压缩成浅快照，当前内容保持不变 | `/api/v1/note/history/compact` | ✓ | ✓ |   |   |
-| `note.collab.export` | 按版本向量导出笔记的 Loro 增量同步更新或快照 | `/api/v1/note/collab/export` | ✓ | ✓ | ✓ | ✓ |
-| `note.collab.import` | 导入端上的 Loro 增量更新并合入笔记目录，可选返回服务端缺失增量 | `/api/v1/note/collab/import` | ✓ | ✓ |   |   |
+| `note.collab.export` | 按版本向量导出笔记的 CRDT 增量同步更新或快照 | `/api/v1/note/collab/export` | ✓ | ✓ | ✓ | ✓ |
+| `note.collab.import` | 导入端上的 CRDT 增量更新并合入笔记目录，可选返回服务端缺失增量 | `/api/v1/note/collab/import` | ✓ | ✓ |   |   |
 | `note.cover.set` | cap.op.note.cover.set | `/api/v1/note/cover/set` | ✓ | ✓ | ✓ | ✓ |
 | `note.asset.import` | cap.op.note.asset.import | `/api/v1/note/asset/import` | ✓ | ✓ | ✓ | ✓ |
 | `note.export.html` | cap.op.note.export.html | `/api/v1/note/export/html` | ✓ | ✓ | ✓ | ✓ |

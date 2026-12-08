@@ -935,6 +935,7 @@ func TestVideoExportMenuSVGAndPNG(t *testing.T) {
 	if err := tester.Click("video-export-svg"); err != nil {
 		t.Fatalf("click export SVG: %v", err)
 	}
+	views.WaitVideoExport(wb)
 	tester.Frame()
 	svgSnap := views.SnapshotVideoStudio(wb)
 	if svgSnap.ExportMenuOpen || svgSnap.ExportBytes == 0 {
@@ -949,6 +950,7 @@ func TestVideoExportMenuSVGAndPNG(t *testing.T) {
 	if err := tester.Click("video-export-png"); err != nil {
 		t.Fatalf("click export PNG: %v", err)
 	}
+	views.WaitVideoExport(wb)
 	tester.Frame()
 	pngSnap := views.SnapshotVideoStudio(wb)
 	if !strings.HasPrefix(pngSnap.ExportDigest, "png-") || pngSnap.ExportBytes < 100 {
@@ -983,6 +985,7 @@ func TestVideoExportMP4PluggableHook(t *testing.T) {
 	if err := tester.Click("video-export-mp4"); err != nil {
 		t.Fatalf("click export MP4: %v", err)
 	}
+	views.WaitVideoExport(wb)
 	tester.Frame()
 
 	mu.Lock()
@@ -1043,6 +1046,7 @@ func TestVideoExportRealMP4NativePipeline(t *testing.T) {
 	if err := tester.Click("video-export-mp4"); err != nil {
 		t.Fatalf("click native MP4 export: %v", err)
 	}
+	views.WaitVideoExport(wb)
 	tester.Frame()
 
 	snap := views.SnapshotVideoStudio(wb)

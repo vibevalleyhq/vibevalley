@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -322,5 +323,163 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 		if v.File == "internal/desktop/views/bad_view.go" && (v.Line >= 21 && v.Line <= 25 || v.Line >= 30 && v.Line <= 33) {
 			t.Errorf("unexpected false positive on clean callback line: %s", v.String())
 		}
+	}
+}
+
+func TestWardDocsCleanFixture(t *testing.T) {
+	dir := t.TempDir()
+
+	// Create real directories listed in AGENTS.md.
+	for _, d := range []string{
+		"kit/agent",
+		"kit/core",
+		"internal/server",
+		"cmd/ward",
+		"apps/island",
+		"docs",
+		".agents/skills/demo",
+	} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	writeTestFile(t, dir, "AGENTS.md", "# AGENTS.md\n\n"+
+		"See [Guide](docs/guide.md#用语--示例), [Dup](docs/guide.md#section-1), [Same](#目录).\n\n"+
+		"External links: [web](https://example.com/404), [http](http://example.com), [mail](mailto:a@b.com), [file](file:///tmp/x), [conv](conversation://123).\n\n"+
+		"Inline code ignored: `[broken](nope.md)` and ``[also-broken](missing.md)``.\n\n"+
+		"## 目录\n\n"+
+		"```\n"+
+		"kit/agent/ · core/\n"+
+		"internal/server/\n"+
+		"cmd/ward/\n"+
+		"apps/island/\n"+
+		"docs/ · .agents/skills/\n"+
+		"```\n\n"+
+		"```markdown\n"+
+		"[fenced-backtick](does-not-exist.md)\n"+
+		"```\n\n"+
+		"~~~markdown\n"+
+		"[fenced-tilde](also-missing.md)\n"+
+		"~~~\n")
+
+	writeTestFile(t, dir, "docs/guide.md", "# Guide\n\n"+
+		"## 用语 & 示例!\n\n"+
+		"## Section\n\n"+
+		"## Section\n\n"+
+		"Back to [AGENTS](../AGENTS.md#目录).\n")
+
+	// Legacy tokens and broken links inside docs/reports/ must be skipped.
+	writeTestFile(t, dir, "docs/reports/audit.md", "# Audit Report\n\n"+
+		"Historical mention of crates/ and cargo run and [old](nonexistent.md).\n")
+
+	// Valid skill within budget, plus a large .DS_Store that must be ignored.
+	writeTestFile(t, dir, ".agents/skills/demo/SKILL.md", "# Demo Skill\n\nSee [Guide](../../../docs/guide.md#section).\n")
+	writeTestFile(t, dir, ".agents/skills/.DS_Store", strings.Repeat("x", 30*1024))
+
+	report, err := RunDocs(dir)
+	if err != nil {
+		t.Fatalf("RunDocs failed: %v", err)
+	}
+	if len(report.Findings) != 0 {
+		t.Fatalf("expected 0 findings on clean fixture, got: %+v", report.Findings)
+	}
+	if report.DirsChecked != 7 {
+		t.Errorf("expected 7 dirs checked, got %d", report.DirsChecked)
+	}
+	if report.LinksChecked < 4 {
+		t.Errorf("expected at least 4 local links checked, got %d", report.LinksChecked)
+	}
+	if code := runCLI([]string{"docs", "-root", dir}); code != 0 {
+		t.Errorf("expected exit code 0 on clean fixture, got %d", code)
+	}
+}
+
+func TestWardDocsDetectsBrokenLinksAnchorsGhostDirsBudgetsAndLegacyTokens(t *testing.T) {
+	dir := t.TempDir()
+
+	// Create only kit/agent (leaving kit/pty, kit/term, kit/termvt as ghost dirs).
+	if err := os.MkdirAll(filepath.Join(dir, "kit/agent"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	writeTestFile(t, dir, "AGENTS.md", "# AGENTS.md\n\n"+
+		"Broken file: [missing](docs/missing.md)\n"+
+		"Broken cross-file anchor: [bad-anchor](docs/guide.md#no-such-heading)\n"+
+		"Broken same-file anchor: [self-bad](#missing-self)\n\n"+
+		"## 目录\n\n"+
+		"```\n"+
+		"kit/agent/ · pty/ · term/ · termvt/\n"+
+		"```\n")
+
+	writeTestFile(t, dir, "docs/guide.md", "# Guide\n\n"+
+		"## Real Heading\n\n"+
+		"Legacy mentions:\n"+
+		"- crates/server\n"+
+		"- v-ward\n"+
+		"- vp install\n"+
+		"- cargo run\n"+
+		"- router.rs\n"+
+		"- Cargo.toml\n"+
+		"- packages/protocol\n"+
+		"- apps/mac\n"+
+		"- apps/mobile\n")
+
+	// Must be skipped even though it contains legacy tokens and broken links.
+	writeTestFile(t, dir, "docs/reports/legacy.md", "# Legacy Report\n\n"+
+		"crates/ v-ward cargo run [dead](dead.md)\n")
+
+	// Single SKILL.md > 5 KiB (5120 bytes).
+	writeTestFile(t, dir, ".agents/skills/oversized/SKILL.md", strings.Repeat("a", 5200))
+	// Additional skill files pushing total > 25 KiB (25600 bytes).
+	for _, name := range []string{"s1", "s2", "s3", "s4", "s5"} {
+		writeTestFile(t, dir, ".agents/skills/"+name+"/SKILL.md", strings.Repeat("b", 4500))
+	}
+
+	report, err := RunDocs(dir)
+	if err != nil {
+		t.Fatalf("RunDocs failed: %v", err)
+	}
+
+	expectedRules := []string{
+		"docs-broken-link",
+		"docs-broken-anchor",
+		"docs-agents-ghost-dir",
+		"docs-skill-budget",
+		"docs-skills-total-budget",
+		"docs-legacy-token",
+	}
+	for _, rule := range expectedRules {
+		if !hasRule(report.Findings, rule) {
+			t.Errorf("expected finding for rule %q; got: %+v", rule, report.Findings)
+		}
+	}
+
+	// Count ghost dirs (pty, term, termvt = 3), broken anchors (cross-file + same-file = 2), legacy tokens (9).
+	counts := make(map[string]int)
+	for _, f := range report.Findings {
+		counts[f.Rule]++
+		if strings.HasPrefix(f.File, "docs/reports/") {
+			t.Errorf("docs/reports/ should be skipped, but got finding: %s", f.String())
+		}
+	}
+	if counts["docs-agents-ghost-dir"] != 3 {
+		t.Errorf("expected 3 ghost dir findings, got %d (%+v)", counts["docs-agents-ghost-dir"], report.Findings)
+	}
+	if counts["docs-broken-anchor"] != 2 {
+		t.Errorf("expected 2 broken anchor findings, got %d (%+v)", counts["docs-broken-anchor"], report.Findings)
+	}
+	if counts["docs-legacy-token"] != 9 {
+		t.Errorf("expected 9 legacy token findings, got %d (%+v)", counts["docs-legacy-token"], report.Findings)
+	}
+	if counts["docs-skill-budget"] != 1 {
+		t.Errorf("expected 1 single-skill budget finding, got %d", counts["docs-skill-budget"])
+	}
+	if counts["docs-skills-total-budget"] != 1 {
+		t.Errorf("expected 1 total-skills budget finding, got %d", counts["docs-skills-total-budget"])
+	}
+
+	if code := runCLI([]string{"docs", "-root", dir, "-json"}); code != 1 {
+		t.Errorf("expected exit code 1 when findings exist, got %d", code)
 	}
 }

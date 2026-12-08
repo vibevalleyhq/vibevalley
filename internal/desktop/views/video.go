@@ -3,6 +3,8 @@ package views
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"image/png"
 	"math"
@@ -18,6 +20,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/dolly"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/surfaces"
@@ -66,6 +69,9 @@ type VideoStudioSnapshot struct {
 	KeyframeCount  int
 	FileCount      int
 	ExportMenuOpen bool
+	ExportRunning  bool
+	ExportKind     string
+	ExportProgress float64
 	ExportDigest   string
 	ExportBytes    int
 	StatusMessage  string
@@ -102,6 +108,9 @@ func SnapshotVideoStudio(w *Workbench) VideoStudioSnapshot {
 		SelectedNodeID: st.SelectedNodeID,
 		SelectedKFID:   st.SelectedKFID,
 		ExportMenuOpen: st.ExportMenuOpen,
+		ExportRunning:  st.ExportRunning,
+		ExportKind:     st.ExportKind,
+		ExportProgress: st.ExportProgress,
 		ExportDigest:   st.ExportDigest,
 		ExportBytes:    st.ExportBytes,
 		StatusMessage:  st.StatusMessage,
@@ -251,6 +260,13 @@ type videoViewState struct {
 	StatusMessage     string
 	ExportDigest      string
 	ExportBytes       int
+	ExportRunning     bool
+	ExportKind        string
+	ExportProgress    float64
+	exportTasks       *kitcore.TaskGroup
+	exportCancel      context.CancelFunc
+	exportWG          sync.WaitGroup
+	exportGen         uint64
 	ActivityLogs      []dollyActivityEntry
 	NextSceneSeq      int
 	NextKFSeq         int
@@ -301,9 +317,48 @@ func (st *videoViewState) bump(s *shell.Shell) {
 	if st.rev != nil {
 		st.rev.Set(st.rev.Get() + 1)
 	}
-	if s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
+}
+
+func (st *videoViewState) wakeFromBackground(s *shell.Shell) {
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			st.bump(s)
+		})
+	}
+}
+
+func (st *videoViewState) ensureExportTasksLocked() *kitcore.TaskGroup {
+	if st.exportTasks == nil {
+		st.exportTasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.exportTasks
+}
+
+func (st *videoViewState) cancelExportLocked() {
+	if st.exportCancel != nil {
+		st.exportCancel()
+		st.exportCancel = nil
+	}
+	st.ExportRunning = false
+	st.ExportProgress = 0
+}
+
+// CancelVideoExport cancels any in-flight video export job.
+func CancelVideoExport(w *Workbench, s *shell.Shell) {
+	st := videoStateFor(w)
+	st.mu.Lock()
+	st.cancelExportLocked()
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+// WaitVideoExport blocks until any in-flight video export goroutines finish (for tests).
+func WaitVideoExport(w *Workbench) {
+	st := videoStateFor(w)
+	st.exportWG.Wait()
 }
 
 func (st *videoViewState) activeProjectLocked() *dollyCatalogEntry {
@@ -321,50 +376,55 @@ func (st *videoViewState) activeProjectLocked() *dollyCatalogEntry {
 func renderVideoView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
 	st := videoStateFor(w)
-	_ = st.rev.Get()
+	myui.Dynamic(func() {
+		_ = st.rev.Get()
+		if s != nil && s.Rev != nil {
+			_ = s.Rev.Get()
+		}
 
-	st.mu.Lock()
-	activeProj := st.activeProjectLocked()
-	catalog := make([]*dollyCatalogEntry, len(st.Catalog))
-	copy(catalog, st.Catalog)
-	totalCount := max(st.CatalogTotalCount, len(st.Catalog))
-	visibleLimit := st.VisibleLimit
-	newDialogOpen := st.NewDialogOpen
-	openFolderOpen := st.OpenFolderOpen
-	statusMsg := st.StatusMessage
-	st.mu.Unlock()
+		st.mu.Lock()
+		activeProj := st.activeProjectLocked()
+		catalog := make([]*dollyCatalogEntry, len(st.Catalog))
+		copy(catalog, st.Catalog)
+		totalCount := max(st.CatalogTotalCount, len(st.Catalog))
+		visibleLimit := st.VisibleLimit
+		newDialogOpen := st.NewDialogOpen
+		openFolderOpen := st.OpenFolderOpen
+		statusMsg := st.StatusMessage
+		st.mu.Unlock()
 
-	myui.Column().
-		Label("video-view").
-		Style(
-			style.Grow(1),
-			style.Width(style.Percent(100)),
-			style.Height(style.Percent(100)),
-			style.Background(p.Page),
-			style.Overflow(style.Clip),
-		).
-		Children(func() {
-			if activeProj == nil {
-				renderVideoGalleryTopBar(p, s, st, totalCount, newDialogOpen, openFolderOpen)
-				if newDialogOpen {
-					renderVideoNewProjectBar(p, s, st)
+		myui.Column().
+			Label("video-view").
+			Style(
+				style.Grow(1),
+				style.Width(style.Percent(100)),
+				style.Height(style.Percent(100)),
+				style.Background(p.Page),
+				style.Overflow(style.Clip),
+			).
+			Children(func() {
+				if activeProj == nil {
+					renderVideoGalleryTopBar(p, s, st, totalCount, newDialogOpen, openFolderOpen)
+					if newDialogOpen {
+						renderVideoNewProjectBar(p, s, st)
+					}
+					if openFolderOpen {
+						renderVideoOpenFolderBar(p, s, st)
+					}
+					if statusMsg != "" {
+						components.NoticeStrip("info", statusMsg, locales.CommonDismiss(), components.TagToneOk, func() {
+							st.mu.Lock()
+							st.StatusMessage = ""
+							st.mu.Unlock()
+							st.bump(s)
+						}, p)
+					}
+					renderDollyGalleryGrid(p, s, st, catalog, visibleLimit)
+				} else {
+					renderDollyStudioView(p, s, st, activeProj)
 				}
-				if openFolderOpen {
-					renderVideoOpenFolderBar(p, s, st)
-				}
-				if statusMsg != "" {
-					components.NoticeStrip("info", statusMsg, locales.CommonDismiss(), components.TagToneOk, func() {
-						st.mu.Lock()
-						st.StatusMessage = ""
-						st.mu.Unlock()
-						st.bump(s)
-					}, p)
-				}
-				renderDollyGalleryGrid(p, s, st, catalog, visibleLimit)
-			} else {
-				renderDollyStudioView(p, s, st, activeProj)
-			}
-		})
+			})
+	})
 }
 
 func renderVideoGalleryTopBar(
@@ -746,6 +806,9 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 	showBoxes := st.ShowBoxes
 	showSafe := st.ShowSafe
 	exportMenuOpen := st.ExportMenuOpen
+	exportRunning := st.ExportRunning
+	exportKind := st.ExportKind
+	exportProgress := st.ExportProgress
 	inspectorOpen := st.InspectorOpen
 	inspectorTab := st.InspectorTab
 	selectedNodeID := st.SelectedNodeID
@@ -892,6 +955,16 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 			})
 	}
 
+	if exportRunning {
+		pct := int(math.Round(exportProgress * 100))
+		progressLabel := fmt.Sprintf("%s (%s %d%%)", locales.VideoExportTarget(), strings.ToUpper(exportKind), pct)
+		components.NoticeStrip("video", progressLabel, locales.CommonCancel(), components.TagToneOk, func() {
+			st.mu.Lock()
+			st.cancelExportLocked()
+			st.mu.Unlock()
+			st.bump(s)
+		}, p)
+	}
 	if statusMsg != "" {
 		components.NoticeStrip("check", statusMsg, locales.CommonDismiss(), components.TagToneOk, func() {
 			st.mu.Lock()
@@ -2293,86 +2366,144 @@ func (st *videoViewState) evaluateProjectScript(s *shell.Shell, proj *dollyCatal
 	st.bump(s)
 }
 
+func (st *videoViewState) beginExportLocked(kind string) (context.Context, uint64, *kitcore.TaskGroup) {
+	st.cancelExportLocked()
+	st.exportGen++
+	gen := st.exportGen
+	st.ExportMenuOpen = false
+	st.ExportRunning = true
+	st.ExportKind = kind
+	st.ExportProgress = 0
+	ctx, cancel := context.WithCancel(context.Background())
+	st.exportCancel = cancel
+	return ctx, gen, st.ensureExportTasksLocked()
+}
+
 func (st *videoViewState) exportPosterFrame(s *shell.Shell, proj *dollyCatalogEntry, dark bool) {
+	var savePath string
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyPosterSvg(), proj.Name+".svg"); serr == nil {
+			savePath = outPath
+		}
+	}
+
 	st.mu.Lock()
 	t := st.CurrentTime
-	st.ExportMenuOpen = false
+	ctx, gen, tg := st.beginExportLocked("svg")
 	st.mu.Unlock()
+	st.bump(s)
 
-	svg, err := dolly.EvaluateFrame(proj.Spec, t, dark)
-	st.mu.Lock()
-	if err != nil {
-		st.StatusMessage = err.Error()
-	} else {
-		insp, _ := dolly.InspectSource(context.Background(), proj.Script, t, dark)
-		digest := "poster-svg"
-		if insp != nil && insp.PosterSHA256 != "" {
-			digest = insp.PosterSHA256
+	spec := proj.Spec
+	fps := proj.FPS
+	st.exportWG.Add(1)
+	tg.Go("video-export-svg", func(_ context.Context) {
+		defer st.exportWG.Done()
+		if ctx.Err() != nil {
+			return
 		}
-		st.ExportDigest = digest
-		st.ExportBytes = len(svg)
-		savedNote := ""
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyPosterSvg(), proj.Name+".svg"); serr == nil && outPath != "" {
-				if werr := os.WriteFile(outPath, []byte(svg), 0o644); werr == nil {
-					savedNote = " -> " + filepath.Base(outPath)
+		svg, err := dolly.EvaluateFrame(spec, t, dark)
+		if ctx.Err() != nil {
+			return
+		}
+		var digest string
+		var savedNote string
+		if err == nil {
+			sum := sha256.Sum256([]byte(svg))
+			digest = hex.EncodeToString(sum[:])
+			if savePath != "" {
+				if werr := os.WriteFile(savePath, []byte(svg), 0o644); werr == nil {
+					savedNote = " -> " + filepath.Base(savePath)
 				}
 			}
 		}
-		msg := fmt.Sprintf("%s (%d bytes SVG @ %s)%s", locales.VideoExportedFrameSvg(), len(svg), formatTimecode(t, proj.FPS), savedNote)
-		st.StatusMessage = msg
-		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
-	}
-	st.mu.Unlock()
-	st.bump(s)
+		st.mu.Lock()
+		if st.exportGen != gen {
+			st.mu.Unlock()
+			return
+		}
+		st.ExportRunning = false
+		st.ExportProgress = 1
+		st.exportCancel = nil
+		if err != nil {
+			st.StatusMessage = err.Error()
+		} else {
+			st.ExportDigest = digest
+			st.ExportBytes = len(svg)
+			msg := fmt.Sprintf("%s (%d bytes SVG @ %s)%s", locales.VideoExportedFrameSvg(), len(svg), formatTimecode(t, fps), savedNote)
+			st.StatusMessage = msg
+			st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+		}
+		st.mu.Unlock()
+		st.wakeFromBackground(s)
+	})
 }
 
 func (st *videoViewState) exportFramePNG(s *shell.Shell, proj *dollyCatalogEntry, dark bool) {
+	var savePath string
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyFramePng(), proj.Name+".png"); serr == nil {
+			savePath = outPath
+		}
+	}
+
 	st.mu.Lock()
 	t := st.CurrentTime
-	st.ExportMenuOpen = false
-	st.mu.Unlock()
-
-	rgba, err := dolly.RenderRGBAAt(proj.Spec, t, 640, 360, dark)
-	var pngBytes []byte
-	if err == nil {
-		var buf bytes.Buffer
-		err = png.Encode(&buf, rgba)
-		pngBytes = buf.Bytes()
-	}
-	st.mu.Lock()
-	if err != nil {
-		st.StatusMessage = err.Error()
-	} else {
-		st.ExportDigest = fmt.Sprintf("png-%d", len(pngBytes))
-		st.ExportBytes = len(pngBytes)
-		savedNote := ""
-		if s.Host != nil && s.Host.MainWindow() != nil {
-			if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyFramePng(), proj.Name+".png"); serr == nil && outPath != "" {
-				if werr := os.WriteFile(outPath, pngBytes, 0o644); werr == nil {
-					savedNote = " -> " + filepath.Base(outPath)
-				}
-			}
-		}
-		msg := fmt.Sprintf("%s (640×360, %d bytes PNG @ %s)%s", locales.VideoExportedFramePng(), len(pngBytes), formatTimecode(t, proj.FPS), savedNote)
-		st.StatusMessage = msg
-		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
-	}
+	ctx, gen, tg := st.beginExportLocked("png")
 	st.mu.Unlock()
 	st.bump(s)
+
+	spec := proj.Spec
+	fps := proj.FPS
+	st.exportWG.Add(1)
+	tg.Go("video-export-png", func(_ context.Context) {
+		defer st.exportWG.Done()
+		if ctx.Err() != nil {
+			return
+		}
+		rgba, err := dolly.RenderRGBAAt(spec, t, 640, 360, dark)
+		if ctx.Err() != nil {
+			return
+		}
+		var pngBytes []byte
+		if err == nil {
+			var buf bytes.Buffer
+			err = png.Encode(&buf, rgba)
+			pngBytes = buf.Bytes()
+		}
+		var savedNote string
+		if err == nil && savePath != "" {
+			if werr := os.WriteFile(savePath, pngBytes, 0o644); werr == nil {
+				savedNote = " -> " + filepath.Base(savePath)
+			}
+		}
+		st.mu.Lock()
+		if st.exportGen != gen {
+			st.mu.Unlock()
+			return
+		}
+		st.ExportRunning = false
+		st.ExportProgress = 1
+		st.exportCancel = nil
+		if err != nil {
+			st.StatusMessage = err.Error()
+		} else {
+			st.ExportDigest = fmt.Sprintf("png-%d", len(pngBytes))
+			st.ExportBytes = len(pngBytes)
+			msg := fmt.Sprintf("%s (640×360, %d bytes PNG @ %s)%s", locales.VideoExportedFramePng(), len(pngBytes), formatTimecode(t, fps), savedNote)
+			st.StatusMessage = msg
+			st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+		}
+		st.mu.Unlock()
+		st.wakeFromBackground(s)
+	})
 }
 
 func (st *videoViewState) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry, dark bool) {
-	st.mu.Lock()
-	t := st.CurrentTime
-	st.ExportMenuOpen = false
-	st.mu.Unlock()
-
 	outPath := filepath.Join(os.TempDir(), fmt.Sprintf("dolly-%s.mp4", dolly.SlugifyProjectName(proj.Name)))
 	width, height := 640, 360
 	fps := max(1, proj.FPS)
 	dur := math.Min(math.Max(0.5, proj.DurationSecs), 0.5)
-	if s.Host != nil && s.Host.MainWindow() != nil {
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
 		if picked, err := platform.SaveFileDialog(locales.VideoExportMp4Video(), proj.Name+".mp4"); err == nil && picked != "" {
 			outPath = picked
 		}
@@ -2381,54 +2512,89 @@ func (st *videoViewState) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry
 		dur = math.Max(1.0, proj.DurationSecs)
 	}
 
+	st.mu.Lock()
+	t := st.CurrentTime
+	ctx, gen, tg := st.beginExportLocked("mp4")
+	st.mu.Unlock()
+	st.bump(s)
+
 	videoMP4ExporterMu.RLock()
 	exporter := videoMP4Exporter
 	videoMP4ExporterMu.RUnlock()
 
-	var msg string
-	var digest string
-	var nbytes int
-	if exporter != nil {
-		summary, err := exporter(context.Background(), proj.Name, proj.Spec, fps, outPath)
-		if err != nil {
-			msg = err.Error()
-		} else {
-			msg = summary
-		}
-	} else {
-		// Real native MP4 export via internal/desktop/platform.ExportVideo (ffmpeg h264_videotoolbox/libx264 + pure-Go ISO BMFF fallback).
-		res, err := platform.ExportVideo(context.Background(), platform.VideoExportRequest{
-			ProjectDir:   proj.Root,
-			Spec:         proj.Spec,
-			Script:       proj.Script,
-			OutPath:      outPath,
-			Width:        width,
-			Height:       height,
-			FPS:          float64(min(fps, 30)),
-			DurationSecs: dur,
-			Dark:         dark,
-			Format:       platform.VideoFormatMP4,
-		})
-		if err != nil {
-			msg = err.Error()
-		} else {
-			digest = res.SHA256
-			nbytes = int(res.Bytes)
-			msg = fmt.Sprintf("%s: %s (%d frames · %s · %d bytes)", locales.VideoExportedMp4Video(), filepath.Base(res.Path), res.Frames, res.Codec, res.Bytes)
-		}
-	}
+	projName := proj.Name
+	projRoot := proj.Root
+	projSpec := proj.Spec
+	projScript := proj.Script
 
-	st.mu.Lock()
-	if digest != "" {
-		st.ExportDigest = digest
-	}
-	if nbytes > 0 {
-		st.ExportBytes = nbytes
-	}
-	st.StatusMessage = msg
-	st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
-	st.mu.Unlock()
-	st.bump(s)
+	st.exportWG.Add(1)
+	tg.Go("video-export-mp4", func(_ context.Context) {
+		defer st.exportWG.Done()
+		var msg string
+		var digest string
+		var nbytes int
+		if exporter != nil {
+			summary, err := exporter(ctx, projName, projSpec, fps, outPath)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				msg = err.Error()
+			} else {
+				msg = summary
+			}
+		} else {
+			res, err := platform.ExportVideo(ctx, platform.VideoExportRequest{
+				ProjectDir:   projRoot,
+				Spec:         projSpec,
+				Script:       projScript,
+				OutPath:      outPath,
+				Width:        width,
+				Height:       height,
+				FPS:          float64(min(fps, 30)),
+				DurationSecs: dur,
+				Dark:         dark,
+				Format:       platform.VideoFormatMP4,
+				OnProgress: func(pr platform.VideoExportProgress) {
+					st.mu.Lock()
+					if st.exportGen == gen {
+						st.ExportProgress = math.Max(0, math.Min(1, pr.Percent/100.0))
+					}
+					st.mu.Unlock()
+					st.wakeFromBackground(s)
+				},
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				msg = err.Error()
+			} else {
+				digest = res.SHA256
+				nbytes = int(res.Bytes)
+				msg = fmt.Sprintf("%s: %s (%d frames · %s · %d bytes)", locales.VideoExportedMp4Video(), filepath.Base(res.Path), res.Frames, res.Codec, res.Bytes)
+			}
+		}
+
+		st.mu.Lock()
+		if st.exportGen != gen {
+			st.mu.Unlock()
+			return
+		}
+		st.ExportRunning = false
+		st.ExportProgress = 1
+		st.exportCancel = nil
+		if digest != "" {
+			st.ExportDigest = digest
+		}
+		if nbytes > 0 {
+			st.ExportBytes = nbytes
+		}
+		st.StatusMessage = msg
+		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+		st.mu.Unlock()
+		st.wakeFromBackground(s)
+	})
 }
 
 func scanDollyProjectAssetFiles(dir string) []dollyProjectAssetFile {

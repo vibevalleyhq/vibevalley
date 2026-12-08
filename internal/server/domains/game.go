@@ -332,6 +332,14 @@ func (g *GameService) buildFrameLocked() protocol.FarmFrame {
 	}
 }
 
+// PublishFarm projects the current farm ledger snapshot into StateFeed's FarmSlice.
+func (g *GameService) PublishFarm(ctx context.Context) {
+	g.mu.Lock()
+	frame := g.buildFrameLocked()
+	g.mu.Unlock()
+	g.publishFrame(ctx, frame)
+}
+
 func (g *GameService) publishFrame(ctx context.Context, frame protocol.FarmFrame) {
 	frame.Seq = g.store.NextSeq(ctx)
 	g.store.Feed.PublishFarm(frame)

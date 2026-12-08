@@ -58,16 +58,26 @@ type Bridge struct {
 
 	optimistic *OptimisticTracker
 
-	mu        sync.RWMutex
-	mode      Mode
-	status    ConnectionStatus
-	lastErr   string
-	remoteURL string
-	inproc    InProcTransport
-	unsub     func()
-	remote    *RemoteTransport
-	onWake    func()
-	epoch     atomic.Uint64
+	mu          sync.RWMutex
+	mode        Mode
+	status      ConnectionStatus
+	lastErr     string
+	remoteURL   string
+	inproc      InProcTransport
+	unsub       func()
+	remote      *RemoteTransport
+	onWake      func()
+	onWakeSlice func(mask protocol.SliceMask)
+	epoch       atomic.Uint64
+}
+
+// SetOnWakeSlice registers a slice-aware wakeup callback that receives the exact SliceMask
+// updated on each ApplyBundle/CallOptimistic (or SliceMaskEmpty on status/connection changes).
+// When set, it takes precedence over the legacy zero-arg onWake callback.
+func (b *Bridge) SetOnWakeSlice(fn func(mask protocol.SliceMask)) {
+	b.mu.Lock()
+	b.onWakeSlice = fn
+	b.mu.Unlock()
 }
 
 // NewBridge initializes a Bridge in booting state with empty initialized slices.
@@ -129,7 +139,7 @@ func (b *Bridge) SetStatus(status ConnectionStatus, errMsg string) {
 	b.status = status
 	b.lastErr = errMsg
 	b.mu.Unlock()
-	b.bumpAndWake()
+	b.bumpAndWake(protocol.SliceMaskEmpty)
 }
 
 // ApplyBundle atomically publishes all slices named in mask and reconciles optimistic intents.
@@ -167,7 +177,7 @@ func (b *Bridge) ApplyBundle(mask protocol.SliceMask, bundle protocol.SliceBundl
 		b.farm.Store(&v)
 		b.optimistic.Reconcile(protocol.SliceKindFarm, v.Seq)
 	}
-	b.bumpAndWake()
+	b.bumpAndWake(mask)
 }
 
 // AttachEmbedded switches the bridge into ModeEmbedded with zero-serialization slice updates.
@@ -192,7 +202,7 @@ func (b *Bridge) AttachEmbedded(transport InProcTransport) error {
 	b.status = ConnReady
 	b.lastErr = ""
 	b.mu.Unlock()
-	b.bumpAndWake()
+	b.bumpAndWake(protocol.SliceMaskEmpty)
 	return nil
 }
 
@@ -212,7 +222,7 @@ func (b *Bridge) AttachRemote(ctx context.Context, baseURL, bearerToken string) 
 	b.status = ConnReconnecting
 	b.lastErr = ""
 	b.mu.Unlock()
-	b.bumpAndWake()
+	b.bumpAndWake(protocol.SliceMaskEmpty)
 
 	// Perform initial snapshot hydration and start SSE watch via TaskGroup.
 	if err := rt.HydrateAll(ctx, b); err != nil {
@@ -265,16 +275,17 @@ func (b *Bridge) CallOptimistic(ctx context.Context, slice protocol.SliceKind, r
 		Slice:      slice,
 		Label:      label,
 	})
-	b.bumpAndWake()
+	sliceMask := protocol.SliceMaskFor(slice)
+	b.bumpAndWake(sliceMask)
 
 	reply, err := b.Call(ctx, op, reqPayload)
 	if err != nil {
 		b.optimistic.Fail(requestKey)
-		b.bumpAndWake()
+		b.bumpAndWake(sliceMask)
 		return CallReply{}, err
 	}
 	b.optimistic.AckReply(requestKey, reply.Seq, b.currentSliceSeq(slice))
-	b.bumpAndWake()
+	b.bumpAndWake(sliceMask)
 	return reply, nil
 }
 
@@ -319,11 +330,16 @@ func (b *Bridge) currentSliceSeq(kind protocol.SliceKind) int64 {
 	}
 }
 
-func (b *Bridge) bumpAndWake() {
+func (b *Bridge) bumpAndWake(mask protocol.SliceMask) {
 	b.epoch.Add(1)
 	b.mu.RLock()
+	wakeSlice := b.onWakeSlice
 	wake := b.onWake
 	b.mu.RUnlock()
+	if wakeSlice != nil {
+		wakeSlice(mask)
+		return
+	}
 	if wake != nil {
 		wake()
 	}

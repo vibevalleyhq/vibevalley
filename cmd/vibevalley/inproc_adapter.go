@@ -55,7 +55,47 @@ func (a *GatewayAdapter) SnapshotBundle() protocol.SliceBundle {
 	return protocol.SliceBundle{}
 }
 
-// SubscribeSlices forwards coalesced StateFeed wakeups across all 6 slice kinds to onUpdate.
+// SnapshotSlice reads only the single requested slice directly from StateFeed with zero serialization.
+func (a *GatewayAdapter) SnapshotSlice(kind protocol.SliceKind) protocol.SliceBundle {
+	if a == nil || a.inproc == nil {
+		return protocol.SliceBundle{}
+	}
+	f := a.inproc.Feed()
+	if f == nil {
+		return protocol.SliceBundle{}
+	}
+	var out protocol.SliceBundle
+	switch kind {
+	case protocol.SliceKindBoard:
+		if snap := f.Board().Load(); snap != nil {
+			out.Board = snap.Data
+		}
+	case protocol.SliceKindSessions:
+		if snap := f.Sessions().Load(); snap != nil {
+			out.Sessions = snap.Data
+		}
+	case protocol.SliceKindCollab:
+		if snap := f.Collab().Load(); snap != nil {
+			out.Collab = snap.Data
+		}
+	case protocol.SliceKindInbox:
+		if snap := f.Inbox().Load(); snap != nil {
+			out.Inbox = snap.Data
+		}
+	case protocol.SliceKindOps:
+		if snap := f.Ops().Load(); snap != nil {
+			out.Ops = snap.Data
+		}
+	case protocol.SliceKindFarm:
+		if snap := f.Farm().Load(); snap != nil {
+			out.Farm = snap.Data
+		}
+	}
+	return out
+}
+
+// SubscribeSlices forwards coalesced StateFeed wakeups across all 6 slice kinds to onUpdate,
+// snapshotting only the updated slice instead of all 6 slices on every event.
 func (a *GatewayAdapter) SubscribeSlices(onUpdate func(mask protocol.SliceMask, bundle protocol.SliceBundle)) func() {
 	if a == nil || a.inproc == nil || onUpdate == nil {
 		return func() {}
@@ -89,7 +129,7 @@ func (a *GatewayAdapter) SubscribeSlices(onUpdate func(mask protocol.SliceMask, 
 					if !open {
 						return
 					}
-					onUpdate(protocol.SliceMaskFor(k), a.SnapshotBundle())
+					onUpdate(protocol.SliceMaskFor(k), a.SnapshotSlice(k))
 				}
 			}
 		})

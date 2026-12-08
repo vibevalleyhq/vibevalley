@@ -9,6 +9,7 @@ import (
 	"image/png"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -68,6 +69,9 @@ func TestCLIRoutingHelpAndVersion(t *testing.T) {
 	}
 	if opts.Dark {
 		t.Fatalf("expected --dark to default to false (Papertrails Warm Light)")
+	}
+	if !opts.NativeApp || !opts.AsyncBoot {
+		t.Fatalf("expected parseDesktopFlags to enable NativeApp and AsyncBoot by default")
 	}
 	t.Setenv("VIBEVALLEY_CHANNEL", "")
 	alphaOpts, err := parseDesktopFlags([]string{"--channel", "alpha"})
@@ -319,4 +323,123 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	if _, stillThere := env.ReadDebugEndpoint(home); stillThere {
 		t.Fatalf("expected debug.json to be cleaned up on app.Close")
 	}
+}
+
+func TestFarmSliceUpdateSkipsIslandSyncAndWakesOnce(t *testing.T) {
+	f := feed.NewStateFeed()
+	defer f.Close()
+
+	inproc := gateway.NewInProcBridge(&mockGatewayServer{feed: f})
+	b := bridge.NewBridge(nil)
+	defer b.Close()
+
+	var islandSyncs atomic.Int32
+	var uiWakes atomic.Int32
+	wakeCh := make(chan protocol.SliceMask, 8)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		if needsIslandSync(mask) {
+			islandSyncs.Add(1)
+		}
+		uiWakes.Add(1)
+		select {
+		case wakeCh <- mask:
+		default:
+		}
+	})
+
+	if err := b.AttachEmbedded(NewGatewayAdapter(inproc)); err != nil {
+		t.Fatalf("AttachEmbedded: %v", err)
+	}
+	// Drain initial attach wakeups and reset counters.
+	time.Sleep(30 * time.Millisecond)
+drainLoop:
+	for {
+		select {
+		case <-wakeCh:
+		default:
+			break drainLoop
+		}
+	}
+	islandSyncs.Store(0)
+	uiWakes.Store(0)
+
+	// Publish 1 Farm slice update -> must trigger 0 SyncIsland calls and 1 UI wakeup.
+	f.PublishFarm(protocol.FarmFrame{Seq: 11})
+	select {
+	case mask := <-wakeCh:
+		if mask != protocol.SliceMaskFor(protocol.SliceKindFarm) {
+			t.Fatalf("expected Farm slice mask, got %v", mask)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Farm wakeup")
+	}
+	time.Sleep(30 * time.Millisecond)
+	if got := islandSyncs.Load(); got != 0 {
+		t.Fatalf("expected 0 SyncIsland calls on Farm update, got %d", got)
+	}
+	if got := uiWakes.Load(); got != 1 {
+		t.Fatalf("expected 1 UI wakeup on Farm update, got %d", got)
+	}
+
+	// Publish 1 Board slice update -> must trigger 1 SyncIsland call and 1 UI wakeup.
+	f.PublishBoard(protocol.BoardSlice{Seq: 12})
+	select {
+	case mask := <-wakeCh:
+		if mask != protocol.SliceMaskFor(protocol.SliceKindBoard) {
+			t.Fatalf("expected Board slice mask, got %v", mask)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for Board wakeup")
+	}
+	time.Sleep(30 * time.Millisecond)
+	if got := islandSyncs.Load(); got != 1 {
+		t.Fatalf("expected 1 SyncIsland call on Board update, got %d", got)
+	}
+	if got := uiWakes.Load(); got != 2 {
+		t.Fatalf("expected 2 total UI wakeups, got %d", got)
+	}
+}
+
+func TestAsyncBootReturnsImmediatelyInConnBootingThenTransitionsReady(t *testing.T) {
+	home := t.TempDir()
+	ctx := context.Background()
+
+	t0 := time.Now()
+	app, err := bootDesktopApp(ctx, DesktopOptions{
+		HomeDir:       home,
+		FakeMode:      true,
+		ServerPort:    0,
+		ServerPortSet: true,
+		AsyncBoot:     true,
+		EmbeddedConfig: &server.Config{
+			Home:      home,
+			WorkRoot:  home,
+			Version:   "0.1.0-async-test",
+			FakeMode:  true,
+			TickCrons: false,
+		},
+	})
+	elapsed := time.Since(t0)
+	if err != nil {
+		t.Fatalf("bootDesktopApp(AsyncBoot=true) failed: %v", err)
+	}
+	defer app.Close(ctx)
+
+	if elapsed > 200*time.Millisecond {
+		t.Fatalf("AsyncBoot took %v, expected immediate return for OpeningView", elapsed)
+	}
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		st, errMsg := app.Bridge.Status()
+		if st == bridge.ConnReady {
+			return
+		}
+		if st == bridge.ConnFailed {
+			t.Fatalf("async embedded server boot failed: %s", errMsg)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	st, _ := app.Bridge.Status()
+	t.Fatalf("timed out waiting for async boot to reach ConnReady (status=%s)", st)
 }

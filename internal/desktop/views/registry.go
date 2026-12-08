@@ -11,7 +11,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
@@ -163,8 +162,6 @@ type Workbench struct {
 	InboxArchived map[string]bool
 
 	// Pixelcore Jiangnan Farm
-	FarmPixel        *surfaces.PixelHostState
-	FarmShader       *shader.Shader
 	FarmPaused       bool
 	FarmAudioEnabled bool
 	FarmSelectedPlot string
@@ -209,7 +206,6 @@ func NewWorkbench() *Workbench {
 		LocalMessages:    make(map[string][]LocalChatMessage),
 		InboxFilter:      "all",
 		InboxArchived:    make(map[string]bool),
-		FarmPixel:        surfaces.NewPixelHostState(320, 180),
 		FarmAudioEnabled: true,
 		SettingsTab:      "general",
 		RemoteURLInput:   myui.NewSignal("http://127.0.0.1:4193"),
@@ -221,7 +217,6 @@ func NewWorkbench() *Workbench {
 	if len(w.ProviderConfigs) > 0 {
 		w.SelectedProviderID = w.ProviderConfigs[0].ID
 	}
-	w.FarmShader = compileFarmPostShader()
 	return w
 }
 
@@ -265,9 +260,26 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	}
 }
 
+func trackSeqSig(sig *myui.Signal[int64]) {
+	if sig != nil {
+		_ = sig.Get()
+	}
+}
+
+func trackShellRev(s *shell.Shell) {
+	if s != nil {
+		if s.Rev != nil {
+			_ = s.Rev.Get()
+		}
+		if s.ChromeRev != nil {
+			_ = s.ChromeRev.Get()
+		}
+	}
+}
+
 // RenderRoute dispatches the active shell.RouteID to its pure-Go mygo/ui view.
-// RouteProjects, RouteChannels, RouteNotes, and RouteBoard manage their own fine-grained reactive
-// subtrees so composers, editors, search fields, and live Ghostty terminals stay mounted across s.Bump() ticks.
+// RouteProjects, RouteChannels, RouteNotes, RouteBoard, and RouteVideo manage their own fine-grained reactive
+// subtrees so composers, editors, search fields, and live Ghostty terminals stay mounted across slice ticks.
 func (w *Workbench) RenderRoute(s *shell.Shell) {
 	switch s.Route {
 	case shell.RouteProjects:
@@ -282,33 +294,57 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	case shell.RouteBoard:
 		w.renderBoardView(s)
 		return
+	case shell.RouteVideo:
+		w.dispatchVideo(s)
+		return
 	}
+	route := s.Route
 	myui.Dynamic(func() {
-		_ = s.Rev.Get()
-		switch s.Route {
+		trackShellRev(s)
+		switch route {
 		case shell.RouteDashboard:
+			trackSeqSig(s.BoardSeq)
+			trackSeqSig(s.SessionsSeq)
+			trackSeqSig(s.CollabSeq)
+			trackSeqSig(s.InboxSeq)
 			w.dispatchDashboard(s)
 		case shell.RouteSessions:
+			trackSeqSig(s.SessionsSeq)
 			w.renderSessionsView(s)
 		case shell.RouteInbox:
+			trackSeqSig(s.InboxSeq)
+			trackSeqSig(s.CollabSeq)
 			w.renderInboxView(s)
-		case shell.RouteNotes:
-			w.dispatchNotes(s)
-		case shell.RouteVideo:
-			w.dispatchVideo(s)
 		case shell.RouteMedia:
+			trackSeqSig(s.OpsSeq)
 			w.dispatchMedia(s)
 		case shell.RouteFarm:
+			trackSeqSig(s.FarmSeq)
 			w.renderFarmView(s)
 		case shell.RouteRuntimes:
+			trackSeqSig(s.SessionsSeq)
+			trackSeqSig(s.OpsSeq)
 			w.dispatchRuntimes(s)
 		case shell.RouteAgents:
+			trackSeqSig(s.SessionsSeq)
+			trackSeqSig(s.BoardSeq)
 			w.dispatchAgents(s)
 		case shell.RouteSettings:
+			trackSeqSig(s.OpsSeq)
+			if s.ConnSig != nil {
+				_ = s.ConnSig.Get()
+			}
 			w.renderSettingsView(s)
 		case shell.RouteDevTools:
+			trackSeqSig(s.BoardSeq)
+			trackSeqSig(s.SessionsSeq)
+			trackSeqSig(s.CollabSeq)
+			trackSeqSig(s.InboxSeq)
+			trackSeqSig(s.OpsSeq)
+			trackSeqSig(s.FarmSeq)
 			w.renderDevToolsView(s)
 		default:
+			trackSeqSig(s.BoardSeq)
 			w.renderBoardView(s)
 		}
 	})

@@ -94,10 +94,11 @@ func ParseIslandOpenLine(line string) (string, bool) {
 type IslandHelperProcess struct {
 	mu        sync.Mutex
 	cmd       *exec.Cmd
-	stdin     io.WriteCloser
-	latest    string
-	lastSent  string
-	hasFrame  bool
+	stdin      io.WriteCloser
+	latest     string
+	lastSent   string
+	lastGlance protocol.HostIslandGlance
+	hasFrame   bool
 	notify    chan struct{}
 	tasks     *kitcore.TaskGroup
 	cancel    context.CancelFunc
@@ -155,11 +156,18 @@ func NewIslandHelperFromPipes(ctx context.Context, stdin io.WriteCloser, stdout 
 	return p
 }
 
-// Show encodes glance and queues it for coalesced delivery (skipping identical frames).
+// Show encodes glance and queues it for coalesced delivery (skipping identical frames before json.Marshal).
 func (p *IslandHelperProcess) Show(g protocol.HostIslandGlance) {
 	if p == nil {
 		return
 	}
+	p.mu.Lock()
+	if p.closed || (p.hasFrame && glancesEqual(p.lastGlance, g)) {
+		p.mu.Unlock()
+		return
+	}
+	p.mu.Unlock()
+
 	raw, err := EncodeIslandGlanceLine(g)
 	if err != nil {
 		return
@@ -172,6 +180,12 @@ func (p *IslandHelperProcess) Show(g protocol.HostIslandGlance) {
 		return
 	}
 	p.latest = frame
+	p.lastGlance = g
+	if len(g.Rows) > 0 {
+		rows := make([]protocol.HostIslandGlanceRow, len(g.Rows))
+		copy(rows, g.Rows)
+		p.lastGlance.Rows = rows
+	}
 	p.hasFrame = true
 	p.mu.Unlock()
 

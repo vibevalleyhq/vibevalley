@@ -386,14 +386,14 @@ var channelInlineRefRe = regexp.MustCompile(`(#[0-9]+|@[a-zA-Z0-9_\-\p{Han}]+)`)
 // renderChannelMessageInlineTokens renders inline code pills, clickable #N IssueChips, and @agent mention pills.
 func (w *Workbench) renderChannelMessageInlineTokens(s *shell.Shell, p components.Palette, line string) {
 	if strings.Contains(line, "`") || !channelInlineRefRe.MatchString(line) {
-		renderChannelRichBody(s, p, line)
+		renderChannelRichBody(s, p, "", line)
 		return
 	}
 
 	// Highlight clickable #N IssueChips and @agent mention pills while keeping resting typography crisp.
 	matches := channelInlineRefRe.FindAllStringIndex(line, -1)
 	if len(matches) == 0 {
-		renderChannelRichBody(s, p, line)
+		renderChannelRichBody(s, p, "", line)
 		return
 	}
 	board := s.Bridge.Board()

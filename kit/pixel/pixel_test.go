@@ -212,3 +212,41 @@ func TestShadersCompileAndDrawViaMyGoUITester(t *testing.T) {
 	}
 	surface.Release()
 }
+
+func TestSRGBLUTAccuracy(t *testing.T) {
+	for c := 0; c <= 255; c++ {
+		lin := SRGBByteToLinear(uint8(c))
+		back := LinearToSRGBByte(lin)
+		diff := int(back) - c
+		if diff < -1 || diff > 1 {
+			t.Fatalf("sRGB round-trip drift for %d: got %d (lin=%f)", c, back, lin)
+		}
+	}
+}
+
+func BenchmarkPixelShadeFrame(b *testing.B) {
+	world := NewDemoWorld()
+	world.SetTimeOfDay(TimeNight, true)
+	mood := MoodForTime(TimeNight)
+	lut := mood.BuildPaletteLut(TimeNight)
+	gbuf := NewGBuffer(ArtW, ArtH)
+	BakeStaticCourtyard(gbuf, world, &mood)
+	lights := PaintDynamicLayer(gbuf, world, &mood, nil)
+	ls := NewLightScratch()
+	out := make([]byte, ArtW*ArtH*3)
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for b.Loop() {
+		out = ls.ShadeFrame(gbuf, &mood, lut, lights, out)
+	}
+}
+
+func BenchmarkBuildPaletteLut(b *testing.B) {
+	mood := MoodForTime(TimeNoon)
+	b.ResetTimer()
+	b.ReportAllocs()
+	for b.Loop() {
+		_ = mood.BuildPaletteLut(TimeNoon)
+	}
+}

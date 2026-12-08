@@ -6,11 +6,11 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| 供应商连接 CRUD、密钥脱敏、用途绑定、整组乐观锁 `revision` 与 MOSS 目录/音色白名单查询 | `settings.json` 读写锁（[设置](docs/subsystems/setting.md)）、媒体任务执行（[媒体与素材库](docs/subsystems/media.md)）、编码环境凭据（[档案和农机](docs/subsystems/agent.md)） |
+| 供应商连接 CRUD、密钥脱敏、用途绑定、整组乐观锁 `revision` 与 MOSS 目录/音色白名单查询 | `settings.json` 读写锁（[设置](setting.md)）、媒体任务执行（[媒体与素材库](media.md)）、编码环境凭据（[档案和农机](agent.md)） |
 
 ## 在哪
 
-`crates/server/src/provider.rs`、`crates/media/src/vendor.rs`、`crates/protocol/src/contract/provider.rs`、`apps/mac/ui/features/provider/`。接口见 [capabilities.md](docs/reference/capabilities.md)（`provider.*`）。
+`internal/server/domains/provider.go`、`internal/media/vendor.go`、`internal/protocol/provider.go`、`internal/desktop/views/settings.go`。接口见 [capabilities.md](../reference/capabilities.md)（`provider.*`）。
 
 ## 模型和不变量
 
@@ -23,4 +23,4 @@
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-server --test provider --test setting`。
+- `go test ./internal/server/domains/... ./internal/media/...`

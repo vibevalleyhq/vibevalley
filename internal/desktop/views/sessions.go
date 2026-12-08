@@ -452,14 +452,19 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 		mdSource = b.String()
 	}
 
+	cacheKey := "session-detail:empty"
+	if sess != nil {
+		cacheKey = "session-detail:" + string(sess.Id)
+	}
 	components.Card(p, func() {
 		rich.VvMarkdown(p, rich.VvMarkdownProps{
-			Source:      mdSource,
-			Mentions:    true,
-			AllowGenUI:  true,
-			AllowWidget: true,
-			Width:       680,
-			Highlight:   widgets.ShikiHighlight,
+			Source:       mdSource,
+			Mentions:     true,
+			AllowGenUI:   true,
+			AllowWidget:  true,
+			Width:        680,
+			StreamEngine: rich.CachedStreamEngine(cacheKey, true, true),
+			Highlight:    widgets.ShikiHighlight,
 			Cache:       s.Env.LayoutCache,
 			OnIssuePress: func(_ rich.VvIssuePressEvent) {
 				s.Navigate(string(shell.RouteBoard))

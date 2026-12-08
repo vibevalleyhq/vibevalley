@@ -202,50 +202,99 @@ type CompiledShaders struct {
 	uVignette shader.Uniform
 }
 
+// PixelStageUniforms caches uniform handles for the PixelStage shader.
+type PixelStageUniforms struct {
+	Time     shader.Uniform
+	PanX     shader.Uniform
+	PanY     shader.Uniform
+	Zoom     shader.Uniform
+	Warmth   shader.Uniform
+	Vignette shader.Uniform
+}
+
 var (
-	shadersOnce     sync.Once
-	shadersInstance *CompiledShaders
-	shadersErr      error
+	pixelStageOnce     sync.Once
+	pixelStageShader   *shader.Shader
+	pixelStageUniforms PixelStageUniforms
+	pixelStageErr      error
+
+	grainGradientOnce   sync.Once
+	grainGradientShader *shader.Shader
+	grainGradientErr    error
+
+	paperTextureOnce   sync.Once
+	paperTextureShader *shader.Shader
+	paperTextureErr    error
 )
 
-// Shaders returns the singleton compiled cross-platform shaders for kit/pixel.
-func Shaders() (*CompiledShaders, error) {
-	shadersOnce.Do(func() {
+// PixelStageShader lazily compiles and returns only the PixelStage Kage shader on first use.
+func PixelStageShader() (*shader.Shader, PixelStageUniforms, error) {
+	pixelStageOnce.Do(func() {
 		ps, err := shader.Compile(PixelStageShaderSrc)
 		if err != nil {
-			shadersErr = err
+			pixelStageErr = err
 			return
 		}
-		gg, err := shader.Compile(GrainGradientShaderSrc)
-		if err != nil {
-			shadersErr = err
-			return
-		}
-		pt, err := shader.Compile(PaperTextureShaderSrc)
-		if err != nil {
-			shadersErr = err
-			return
-		}
-		shadersInstance = &CompiledShaders{
-			PixelStage:    ps,
-			GrainGradient: gg,
-			PaperTexture:  pt,
-			uTime:         ps.Uniform("Time"),
-			uPanX:         ps.Uniform("PanX"),
-			uPanY:         ps.Uniform("PanY"),
-			uZoom:         ps.Uniform("Zoom"),
-			uWarmth:       ps.Uniform("Warmth"),
-			uVignette:     ps.Uniform("Vignette"),
+		pixelStageShader = ps
+		pixelStageUniforms = PixelStageUniforms{
+			Time:     ps.Uniform("Time"),
+			PanX:     ps.Uniform("PanX"),
+			PanY:     ps.Uniform("PanY"),
+			Zoom:     ps.Uniform("Zoom"),
+			Warmth:   ps.Uniform("Warmth"),
+			Vignette: ps.Uniform("Vignette"),
 		}
 	})
-	return shadersInstance, shadersErr
+	return pixelStageShader, pixelStageUniforms, pixelStageErr
+}
+
+// GrainGradientShader lazily compiles and returns only the GrainGradient Kage shader on first use.
+func GrainGradientShader() (*shader.Shader, error) {
+	grainGradientOnce.Do(func() {
+		grainGradientShader, grainGradientErr = shader.Compile(GrainGradientShaderSrc)
+	})
+	return grainGradientShader, grainGradientErr
+}
+
+// PaperTextureShader lazily compiles and returns only the PaperTexture Kage shader on first use.
+func PaperTextureShader() (*shader.Shader, error) {
+	paperTextureOnce.Do(func() {
+		paperTextureShader, paperTextureErr = shader.Compile(PaperTextureShaderSrc)
+	})
+	return paperTextureShader, paperTextureErr
+}
+
+// Shaders returns all 3 cross-platform shaders, compiling each lazily on first demand.
+func Shaders() (*CompiledShaders, error) {
+	ps, u, err := PixelStageShader()
+	if err != nil {
+		return nil, err
+	}
+	gg, err := GrainGradientShader()
+	if err != nil {
+		return nil, err
+	}
+	pt, err := PaperTextureShader()
+	if err != nil {
+		return nil, err
+	}
+	return &CompiledShaders{
+		PixelStage:    ps,
+		GrainGradient: gg,
+		PaperTexture:  pt,
+		uTime:         u.Time,
+		uPanX:         u.PanX,
+		uPanY:         u.PanY,
+		uZoom:         u.Zoom,
+		uWarmth:       u.Warmth,
+		uVignette:     u.Vignette,
+	}, nil
 }
 
 // CanvasSurface binds PixelRenderer to mygo/ui GPU rendering via a crisp pixelated
-// offscreen bitmap, an optional ui.Canvas host, and the cross-platform PixelStage shader.
+// offscreen bitmap and the lazily compiled cross-platform PixelStage shader.
 type CanvasSurface struct {
 	Renderer *PixelRenderer
-	Canvas   *ui.Canvas
 	artRGBA  *image.RGBA
 	bitmap   *ui.Bitmap
 	values   *shader.Values
@@ -255,7 +304,6 @@ type CanvasSurface struct {
 func NewCanvasSurface() *CanvasSurface {
 	return &CanvasSurface{
 		Renderer: NewPixelRenderer(),
-		Canvas:   ui.NewCanvas(ArtW, ArtH),
 		artRGBA:  image.NewRGBA(image.Rect(0, 0, ArtW, ArtH)),
 	}
 }
@@ -284,13 +332,13 @@ func (cs *CanvasSurface) Draw(p *ui.Painter, bounds ui.Rect, world *DioramaWorld
 		return
 	}
 
-	sh, err := Shaders()
-	if err != nil || sh == nil || sh.PixelStage == nil {
+	ps, u, err := PixelStageShader()
+	if err != nil || ps == nil {
 		p.Image(bmp, bounds, ui.Cover)
 		return
 	}
 	if cs.values == nil {
-		cs.values = sh.PixelStage.NewValues()
+		cs.values = ps.NewValues()
 	}
 	warmth := float32(0.0)
 	switch world.TimeOfDay {
@@ -301,14 +349,14 @@ func (cs *CanvasSurface) Draw(p *ui.Painter, bounds ui.Rect, world *DioramaWorld
 	case TimeNight:
 		warmth = 0.35
 	}
-	cs.values.Float(sh.uTime, world.SimTime)
-	cs.values.Float(sh.uPanX, world.CamPanX)
-	cs.values.Float(sh.uPanY, world.CamPanY)
-	cs.values.Float(sh.uZoom, world.CamZoom)
-	cs.values.Float(sh.uWarmth, warmth)
-	cs.values.Float(sh.uVignette, 0.30)
+	cs.values.Float(u.Time, world.SimTime)
+	cs.values.Float(u.PanX, world.CamPanX)
+	cs.values.Float(u.PanY, world.CamPanY)
+	cs.values.Float(u.Zoom, world.CamZoom)
+	cs.values.Float(u.Warmth, warmth)
+	cs.values.Float(u.Vignette, 0.30)
 
-	sh.PixelStage.Draw(p, bounds, shader.Options{
+	ps.Draw(p, bounds, shader.Options{
 		Values: cs.values,
 		Images: [4]*ui.Bitmap{bmp},
 	})

@@ -121,6 +121,7 @@ type StateFeed struct {
 	ops      *WatchTopic[protocol.OpsSlice]
 	farm     *WatchTopic[protocol.FarmSlice]
 	dirty    atomic.Uint32
+	dirtyCh  chan struct{}
 }
 
 // NewStateFeed creates an initialized StateFeed with empty slices at seq 0.
@@ -132,6 +133,7 @@ func NewStateFeed() *StateFeed {
 		inbox:    NewWatchTopic(protocol.InboxSlice{Items: []protocol.InboxItem{}}, 0),
 		ops:      NewWatchTopic(protocol.OpsSlice{Crons: []protocol.CronView{}}, 0),
 		farm:     NewWatchTopic(protocol.FarmSlice{}, 0),
+		dirtyCh:  make(chan struct{}, 1),
 	}
 }
 
@@ -159,6 +161,17 @@ func (f *StateFeed) MarkDirty(mask protocol.SliceMask) {
 		return
 	}
 	f.dirty.Or(uint32(mask))
+	if f.dirtyCh != nil {
+		select {
+		case f.dirtyCh <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// DirtyNotify returns a signal channel notified whenever MarkDirty sets new dirty bits.
+func (f *StateFeed) DirtyNotify() <-chan struct{} {
+	return f.dirtyCh
 }
 
 // TakeDirty atomically reads and clears the pending dirty SliceMask.

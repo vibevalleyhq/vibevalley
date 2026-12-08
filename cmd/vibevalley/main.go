@@ -31,9 +31,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/vdp"
 	"vibevalley.dev/vibevalley/internal/desktop/views"
 	"vibevalley.dev/vibevalley/internal/env"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
 // DesktopOptions configures a desktop workbench session.
@@ -53,6 +55,7 @@ type DesktopOptions struct {
 	InProc         *gateway.InProcBridge
 	CaptureFrame   vdp.CaptureFunc
 	NativeApp      bool
+	AsyncBoot      bool
 }
 
 // DesktopApp holds the wired native desktop workbench and embedded server lifecycle components.
@@ -70,6 +73,8 @@ type DesktopApp struct {
 	Menu       *mygo.Menu
 	MainWindow atomic.Pointer[mygo.Window]
 
+	bootMu    sync.Mutex
+	bootTasks *kitcore.TaskGroup
 	closeOnce sync.Once
 }
 
@@ -86,6 +91,16 @@ func (d *DesktopApp) Close(ctx context.Context) {
 		shutCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 
+		if d.bootTasks != nil {
+			_ = d.bootTasks.Shutdown(5 * time.Second)
+		}
+
+		d.bootMu.Lock()
+		listener := d.Listener
+		srvApp := d.ServerApp
+		announced := d.Announced
+		d.bootMu.Unlock()
+
 		if d.VDPGate != nil {
 			_ = d.VDPGate.Close(shutCtx)
 		}
@@ -95,14 +110,14 @@ func (d *DesktopApp) Close(ctx context.Context) {
 		if d.Bridge != nil {
 			d.Bridge.Close()
 		}
-		if d.Listener != nil {
-			_ = d.Listener.Shutdown(shutCtx)
+		if listener != nil {
+			_ = listener.Shutdown(shutCtx)
 		}
-		if d.ServerApp != nil {
-			_ = d.ServerApp.Close(shutCtx)
+		if srvApp != nil {
+			_ = srvApp.Close(shutCtx)
 		}
-		if d.Announced != nil {
-			_ = d.Announced.Close()
+		if announced != nil {
+			_ = announced.Close()
 		}
 		if d.Host != nil {
 			d.Host.Cleanup()
@@ -258,7 +273,7 @@ func shouldRouteToCLI(args []string) bool {
 
 func parseDesktopFlags(args []string) (DesktopOptions, error) {
 	fs := flag.NewFlagSet("vibevalley", flag.ContinueOnError)
-	opts := DesktopOptions{NativeApp: true}
+	opts := DesktopOptions{NativeApp: true, AsyncBoot: true}
 	var desktopDummy bool
 	var vdpPortStr string
 	var serverPortStr string
@@ -318,6 +333,13 @@ func parseDesktopFlags(args []string) (DesktopOptions, error) {
 	return opts, nil
 }
 
+func needsIslandSync(mask protocol.SliceMask) bool {
+	return mask == protocol.SliceMaskEmpty ||
+		mask.Contains(protocol.SliceKindBoard) ||
+		mask.Contains(protocol.SliceKindSessions) ||
+		mask.Contains(protocol.SliceKindInbox)
+}
+
 // bootDesktopApp wires all 4 desktop layers (platform <- bridge <- shell <- views),
 // boots the embedded Go server in Mode::Embedded (with 0600 server.json announcement & zero-copy
 // InProcBridge) unless Mode::Remote or an explicit InProc bridge is supplied, and optionally
@@ -329,11 +351,15 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 
 	host := platform.NewHost()
 	var sh *shell.Shell
-	b := bridge.NewBridge(func() {
-		if sh != nil {
-			sh.SyncIsland()
-			sh.WakeFromBackground()
+	b := bridge.NewBridge(nil)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		if sh == nil {
+			return
 		}
+		if needsIslandSync(mask) {
+			sh.SyncIsland()
+		}
+		sh.WakeSliceFromBackground(mask)
 	})
 	sh = shell.NewShellWithOptions(b, host, opts.Dark, shell.Options{NativeLocale: opts.NativeApp})
 	sh.SetUpdater(platform.NewUpdaterFromEnv(opts.HomeDir))
@@ -385,9 +411,38 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	case opts.InProc != nil:
 		_ = b.AttachEmbedded(NewGatewayAdapter(opts.InProc))
 	case opts.RemoteURL != "":
-		if err := b.AttachRemote(ctx, opts.RemoteURL, opts.RemoteToken); err != nil {
+		if opts.AsyncBoot {
+			app.bootTasks = kitcore.NewTaskGroup(ctx)
+			app.bootTasks.Go("desktop-remote-boot", func(bootCtx context.Context) {
+				if err := b.AttachRemote(bootCtx, opts.RemoteURL, opts.RemoteToken); err != nil && bootCtx.Err() == nil {
+					slog.Warn("remote bridge connect deferred", "url", opts.RemoteURL, "err", err)
+				}
+			})
+		} else if err := b.AttachRemote(ctx, opts.RemoteURL, opts.RemoteToken); err != nil {
 			slog.Warn("remote bridge connect deferred", "url", opts.RemoteURL, "err", err)
 		}
+	case opts.AsyncBoot:
+		// Keep Bridge in ConnBooting so mygo.App.Run() renders OpeningView immediately (<100ms)
+		// while the embedded server initializes in the background and transitions to ConnReady.
+		app.bootTasks = kitcore.NewTaskGroup(ctx)
+		app.bootTasks.Go("desktop-embedded-boot", func(bootCtx context.Context) {
+			bootStart := time.Now()
+			if err := bootEmbeddedServer(bootCtx, app, opts); err != nil {
+				if bootCtx.Err() != nil {
+					return
+				}
+				slog.Error("embedded server async boot failed", "err", err)
+				b.SetStatus(bridge.ConnFailed, err.Error())
+				return
+			}
+			app.bootMu.Lock()
+			srvURL := app.ServerURL
+			app.bootMu.Unlock()
+			slog.Info("vibevalley.desktop.server_ready",
+				"server_boot_ms", time.Since(bootStart).Milliseconds(),
+				"server_url", srvURL,
+			)
+		})
 	default:
 		if err := bootEmbeddedServer(ctx, app, opts); err != nil {
 			app.Close(ctx)
@@ -415,20 +470,20 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		OnNewNote:        func() { sh.Navigate(string(shell.RouteNotes)) },
 		OnNewTerminal:    func() { sh.Navigate(string(shell.RouteSessions)) },
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
-		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.Bump() },
+		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
 		OnToggleIsland: func() {
 			if sh.IslandMode == platform.IslandHidden {
 				sh.IslandMode = platform.IslandCompact
 			} else {
 				sh.IslandMode = platform.IslandHidden
 			}
-			sh.Bump()
+			sh.BumpChrome()
 		},
 		OnSettings: func() { sh.Navigate(string(shell.RouteSettings)) },
 		OnCheckUpdates: func() {
 			sh.Navigate("/settings/updates")
 			sh.CheckForUpdates()
-			sh.Bump()
+			sh.BumpChrome()
 		},
 		OnQuit: quitApp,
 	})
@@ -496,13 +551,17 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 				if info.Token != nil {
 					tok = info.Token.Expose()
 				}
+				app.bootMu.Lock()
 				app.ServerURL = info.Url
+				app.bootMu.Unlock()
 				return app.Bridge.AttachRemote(ctx, info.Url, tok)
 			}
 		}
 		return fmt.Errorf("embedded server boot: %w", err)
 	}
+	app.bootMu.Lock()
 	app.ServerApp = srvApp
+	app.bootMu.Unlock()
 
 	port := opts.ServerPort
 	if !opts.ServerPortSet {
@@ -515,14 +574,18 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 	if err != nil {
 		return fmt.Errorf("embedded server listen: %w", err)
 	}
+	app.bootMu.Lock()
 	app.Listener = listener
 	app.ServerURL = listener.URL()
+	app.bootMu.Unlock()
 
 	announced, err := env.Announce(opts.HomeDir, listener.URL(), listener.LocalToken())
 	if err != nil {
 		return fmt.Errorf("announce server.json: %w", err)
 	}
+	app.bootMu.Lock()
 	app.Announced = announced
+	app.bootMu.Unlock()
 
 	inproc := gateway.NewInProcBridge(srvApp.Router())
 	return app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc))

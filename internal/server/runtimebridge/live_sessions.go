@@ -110,8 +110,17 @@ func (b *Bridge) NormalizeRuntimeID(id string) string {
 	return domains.NormalizeRuntimeAlias(id)
 }
 
+// RegisterRuntime registers a runtime into the Bridge registry safely under registryMu.
+func (b *Bridge) RegisterRuntime(rt oarcore.Runtime) {
+	b.registryMu.Lock()
+	b.Registry.Register(rt)
+	b.registryMu.Unlock()
+}
+
 func (b *Bridge) resolveRuntime(id string) oarcore.Runtime {
 	norm := b.NormalizeRuntimeID(id)
+	b.registryMu.RLock()
+	defer b.registryMu.RUnlock()
 	if rt := b.Registry.Get(norm); rt != nil {
 		return rt
 	}

@@ -107,8 +107,31 @@ func runCLI(args []string) int {
 		}
 		return 0
 
+	case "docs":
+		report, err := RunDocs(*root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "ward docs error: %v\n", err)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			_ = enc.Encode(report)
+		} else {
+			for _, f := range report.Findings {
+				fmt.Fprintln(os.Stderr, f.String())
+			}
+			fmt.Printf("ward docs: scanned %d markdown files, %d links, %d findings\n",
+				report.FilesScanned, report.LinksChecked, len(report.Findings),
+			)
+		}
+		if len(report.Findings) > 0 {
+			return 1
+		}
+		return 0
+
 	default:
-		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, doctor, or modernize)\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown ward subcommand %q (expected guard, check, doctor, modernize, or docs)\n", cmd)
 		return 2
 	}
 }

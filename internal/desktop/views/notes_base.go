@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func baseCellText(s string) protocol.BaseCellValue {
@@ -684,8 +685,7 @@ func renderBaseTableView(
 						})
 						return
 					}
-					for _, row := range rows {
-						cur := row
+					renderBaseRow := func(cur protocol.BaseRow) {
 						rowBg := c.canvasBg
 						if cur.ID == selID {
 							rowBg = c.activeRow
@@ -693,6 +693,7 @@ func renderBaseTableView(
 						myui.Row().
 							Label("base-row-"+cur.ID).
 							Style(
+								style.Width(style.Percent(100)),
 								style.Height(40),
 								style.PaddingX(14),
 								style.Gap(12),
@@ -706,7 +707,7 @@ func renderBaseTableView(
 								if selected != nil {
 									selected.Set(cur.ID)
 								}
-								s.Bump()
+								st.bump(s)
 							}).
 							Children(func() {
 								for i, col := range columns {
@@ -811,6 +812,20 @@ func renderBaseTableView(
 									})
 								}
 							})
+					}
+					if len(rows) > 24 {
+						widgets.VirtualList(p, widgets.VirtualListOptions[protocol.BaseRow, string]{
+							Items:     rows,
+							Key:       func(r protocol.BaseRow) string { return r.ID },
+							RowHeight: 40,
+							RenderRow: func(r protocol.BaseRow, _ myui.ListRow) {
+								renderBaseRow(r)
+							},
+						})
+					} else {
+						for _, row := range rows {
+							renderBaseRow(row)
+						}
 					}
 				})
 			})

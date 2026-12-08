@@ -5,40 +5,49 @@ Licensed under the Apache License, Version 2.0 (LICENSE).
 
 This product includes software from other projects:
 
+- MyGo (https://github.com/egoist/mygo), MIT License.
+  Native pure-Go GPU desktop UI framework, i18n tooling, and terminal plugin
+  runtime used by cmd/vibevalley and internal/desktop.
+
+- Ghostty / libghostty-vt (https://ghostty.org/), MIT License.
+  Terminal emulation shared library bundled into macOS .app packages by
+  just package-mac for mygo/plugins/terminal.
+
+- modernc.org/sqlite (https://gitlab.com/cznic/sqlite), BSD-3-Clause License.
+  CGO-free SQLite engine powering internal/storesql and kit/db.
+
 - oar (https://github.com/botiverse/oar), Apache License 2.0.
-  crates/runtime/src/oar/ (see crates/runtime/src/oar/mod.rs) implements the oar
-  (Open Agent Runtime) interface and session event model in Rust.
+  kit/oar/ implements the oar (Open Agent Runtime) interface and session event
+  model in Go.
 
 - agent-quickstart-nextjs
   (https://github.com/AgoraIO-Conversational-AI/agent-quickstart-nextjs),
-  MIT License. crates/server/src/collab/voice/agora.rs adapts its token,
-  invite and stop routes.
+  MIT License. internal/server/domains/voice.go adapts its token, invite, and
+  stop flows.
   Copyright (c) 2025 Agora Community
 
 - gse (https://github.com/go-ego/gse, v1.1.0), Apache License 2.0.
-  crates/server/src/team/memory/gse.rs cuts Chinese as it does;
-  crates/server/src/team/memory/data/zh_s.txt.gz is its data/dict/zh/s_1.txt,
-  compressed. That dictionary comes from jieba (https://github.com/fxsjy/jieba),
-  MIT License.
+  Chinese word segmentation and dictionary data derived from jieba
+  (https://github.com/fxsjy/jieba), MIT License.
   Copyright (c) 2013 Sun Junyi
 
 - openclaw-weixin (@tencent-weixin/openclaw-weixin 2.4.10), MIT License.
-  crates/server/src/collab/connector/weixin.rs is written from it
-  (iLink bot login, getupdates, sendmessage).
+  internal/server/domains/connector_weixin.go adapts its iLink bot login,
+  getupdates, and sendmessage protocol.
   Copyright (C) 2026 Tencent. All rights reserved.
 
 - botpy (https://github.com/tencent-connect/botpy), MIT License.
-  crates/server/src/collab/connector/qq.rs is written from it
-  (the QQ bot's token, gateway and C2C replies).
+  internal/server/domains/connector.go adapts its QQ bot token, gateway, and
+  C2C reply flows.
   Copyright (c) 2021 Tencent
 
 - reicon (https://reicon.dev, reicon 1.2.5), MIT License.
-  crates/rich/src/icon.rs embeds SVG path data from its outline icon set.
+  kit/ui/components/icons_data.go embeds SVG path data from its outline icon set.
   Copyright (c) 2025 Dev Chauhan
 
 - pinyin-pro (https://github.com/zh-lx/pinyin-pro, 3.29.5), MIT License.
-  crates/rich/src/engine/pinyin/table.rs compiles single-character reading lookup
-  tables from its dict1 dataset.
+  internal/rich/ compiles single-character reading lookup tables from its dict1
+  dataset.
   Copyright (c) 2022-present zh-lx
 
 - LobeHub Icons (https://github.com/lobehub/lobe-icons), MIT License.
@@ -47,9 +56,8 @@ This product includes software from other projects:
 
 - vscode-textmate (https://github.com/microsoft/vscode-textmate), first-mate
   (https://github.com/atom/first-mate), and Shiki (https://github.com/shikijs/shiki),
-  MIT License. crates/engines/shiki/tests/fixtures/ includes committed TextMate
-  grammar/theme test suites and Shiki grammar/theme fixtures for tokenizer and
-  syntax-highlighting verification.
+  MIT License. kit/shiki/ includes TextMate grammar/theme fixtures for
+  tokenizer and syntax-highlighting verification.
   Copyright (c) Microsoft Corporation
   Copyright (c) GitHub Inc.
   Copyright (c) 2021 Pine Wu

@@ -5,17 +5,17 @@ VibeValley 是本机原生 AI 编码 agent 工作台（纯 Go `mygo` 服务端/C
 ## 目录
 
 ```
-kit/agent/ · audio/ · cache/ · canvas/ · chart/ · core/ · crdt/ · db/ · dolly/ · genui/ · geom/ · gfx/ · js/ · markdown/ · net/ · oar/ · pele/ · pixel/ · pty/ · shiki/ · telemetry/ · term/ · termvt/ · ui/ · vfs/ · voiceio/ · whiteboard/
+kit/agent/ · audio/ · cache/ · canvas/ · chart/ · core/ · crdt/ · db/ · dolly/ · genui/ · geom/ · gfx/ · js/ · markdown/ · net/ · oar/ · pele/ · pixel/ · shiki/ · telemetry/ · ui/ · vfs/ · voiceio/ · whiteboard/
 internal/agent/ · cli/ · core/ · desktop/ · env/ · media/ · note/ · protocol/ · rich/ · server/ · storesql/ · workspace/
 cmd/vibevalley/ · vibevalley-server/ · vibevalley-cli/ · ward/
 apps/island/
-assets/ · design/ · docs/ · tests/ · .agents/skills/
+assets/ · design/ · docs/ · locales/ · tests/ · .agents/skills/
 ```
 
 ## 命令
 
 ```bash
-just check                                 # go vet + ward guard + go test ./...
+just check                                 # go vet + mygo i18n/vet + ward guard/modernize + go test ./...
 just build                                 # 编译全部 Go 二进制（CGO_ENABLED=0）
 just dev                                   # 启动 MyGo 桌面端
 just dev-server                            # 启动独立服务端

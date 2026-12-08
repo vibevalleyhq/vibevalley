@@ -60,6 +60,66 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 	}
 }
 
+func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	b.SetStatus(bridge.ConnReady, "")
+	sh := shell.NewDefaultShell(b, platform.NewHost())
+	sh.ReactiveMainView = true
+	sh.Navigate(string(shell.RouteProjects))
+
+	var projectsRenders atomic.Int32
+	sh.RenderMainView = func(s *shell.Shell) {
+		myui.Dynamic(func() {
+			_ = s.SessionsSeq.Get()
+			projectsRenders.Add(1)
+		})
+	}
+
+	tester := myui.NewTester(sh.View, 1024, 680)
+	tester.Frame()
+	if got := projectsRenders.Load(); got != 1 {
+		t.Fatalf("expected 1 initial projects render, got %d", got)
+	}
+
+	chromeBefore := sh.ChromeRev.Get()
+	revBefore := sh.Rev.Get()
+	sessBefore := sh.SessionsSeq.Get()
+	farmBefore := sh.FarmSeq.Get()
+
+	// Advance only Farm slice: FarmSeq increments; ChromeRev, Rev, SessionsSeq, and /projects view stay untouched.
+	b.ApplyBundle(protocol.SliceMaskFor(protocol.SliceKindFarm), protocol.SliceBundle{
+		Farm: protocol.FarmFrame{Seq: 42},
+	})
+	sh.BumpSlice(protocol.SliceMaskFor(protocol.SliceKindFarm))
+	tester.Frame()
+
+	if sh.FarmSeq.Get() != 42 || sh.FarmSeq.Get() == farmBefore {
+		t.Fatalf("expected FarmSeq=42, got %d", sh.FarmSeq.Get())
+	}
+	if sh.ChromeRev.Get() != chromeBefore {
+		t.Fatalf("expected ChromeRev unchanged on Farm slice update: got %d want %d", sh.ChromeRev.Get(), chromeBefore)
+	}
+	if sh.Rev.Get() != revBefore {
+		t.Fatalf("expected Rev unchanged on Farm slice update: got %d want %d", sh.Rev.Get(), revBefore)
+	}
+	if sh.SessionsSeq.Get() != sessBefore {
+		t.Fatalf("expected SessionsSeq unchanged on Farm slice update: got %d want %d", sh.SessionsSeq.Get(), sessBefore)
+	}
+	if got := projectsRenders.Load(); got != 1 {
+		t.Fatalf("expected 0 /projects rebuilds on Farm slice update, got %d total renders", got)
+	}
+
+	// Advancing Sessions slice MUST rebuild /projects once.
+	b.ApplyBundle(protocol.SliceMaskFor(protocol.SliceKindSessions), protocol.SliceBundle{
+		Sessions: protocol.SessionsSlice{Seq: 9},
+	})
+	sh.BumpSlice(protocol.SliceMaskFor(protocol.SliceKindSessions))
+	tester.Frame()
+	if got := projectsRenders.Load(); got != 2 {
+		t.Fatalf("expected /projects to rebuild once on Sessions slice update, got %d", got)
+	}
+}
+
 func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")

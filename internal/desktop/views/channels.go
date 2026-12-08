@@ -951,8 +951,22 @@ func (w *Workbench) renderChannelSidebar(
 								style.Padding(10),
 							)
 						}
-						for _, ch := range visible {
-							w.renderChannelListItem(s, p, ch, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
+						if len(visible) > 24 {
+							listH := min(float32(len(visible))*36, 480)
+							myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
+								widgets.VirtualList(p, widgets.VirtualListOptions[protocol.Channel, string]{
+									Items:     visible,
+									Key:       func(it protocol.Channel) string { return it.Id },
+									RowHeight: 36,
+									RenderRow: func(it protocol.Channel, _ myui.ListRow) {
+										w.renderChannelListItem(s, p, it, summary, mentionsByChannel[it.Id], it.Id == activeID)
+									},
+								})
+							})
+						} else {
+							for _, ch := range visible {
+								w.renderChannelListItem(s, p, ch, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
+							}
 						}
 
 						// Always surface the resident Orchestrator row when not explicitly in channel list.
@@ -1730,7 +1744,16 @@ func (w *Workbench) renderChannelTimelinePane(
 												Label("channel-messages").
 												Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(20)).
 												Children(func() {
-													for _, msg := range chanMsgs {
+													scrollY := myui.Untrack(func() float32 {
+														if ex.scrollState == nil {
+															return 0
+														}
+														return ex.scrollState.Y()
+													})
+													msgWin := widgets.ComputeViewportWindow(len(chanMsgs), scrollY, 720, 72, 6, true)
+													widgets.RenderViewportSpacer(msgWin.TopSpacerPx)
+													for i := msgWin.Start; i < msgWin.End; i++ {
+														msg := chanMsgs[i]
 														w.renderChannelMessageRow(s, p, channelMsgView{
 															ID:        msg.Id,
 															Number:    msg.Number,
@@ -1747,6 +1770,7 @@ func (w *Workbench) renderChannelTimelinePane(
 															Note:      msg.Note,
 														})
 													}
+													widgets.RenderViewportSpacer(msgWin.BottomSpacerPx)
 													if len(chanMsgs) == 0 && activeCh != nil && activeCh.Last != nil {
 														last := activeCh.Last
 														w.renderChannelMessageRow(s, p, channelMsgView{
@@ -2436,7 +2460,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 						if editing {
 							w.RenderChannelEditBox(s, p, msg)
 						} else if strings.TrimSpace(msg.Text) != "" {
-							renderChannelRichBody(s, p, msg.Text)
+							renderChannelRichBody(s, p, "chan-msg:"+string(msg.ID), msg.Text)
 						}
 
 						// Crisp Papertrails NoteCard embed matching chat-channel-light.png
@@ -2617,16 +2641,17 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 		})
 }
 
-func renderChannelRichBody(s *shell.Shell, p components.Palette, text string) {
+func renderChannelRichBody(s *shell.Shell, p components.Palette, cacheKey, text string) {
 	rich.VvMarkdown(p, rich.VvMarkdownProps{
-		Source:      text,
-		Size:        rich.MarkdownSizeBase,
-		Mentions:    true,
-		AllowGenUI:  true,
-		AllowWidget: true,
-		Selectable:  true,
-		Width:       720,
-		Highlight:   widgets.ShikiHighlight,
+		Source:       text,
+		Size:         rich.MarkdownSizeBase,
+		Mentions:     true,
+		AllowGenUI:   true,
+		AllowWidget:  true,
+		Selectable:   true,
+		Width:        720,
+		StreamEngine: rich.CachedStreamEngine(cacheKey, true, true),
+		Highlight:    widgets.ShikiHighlight,
 		OnCodeCopy: func(code string) {
 			platform.ClipboardWrite(code)
 		},

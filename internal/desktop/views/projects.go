@@ -205,6 +205,8 @@ type projectsViewState struct {
 	cachedPaneSessionID   string
 	cachedPaneKey         string
 	cachedPaneSnap        projectSessionPaneSnapshot
+	cachedFeedSig         string
+	cachedFeedEntries     []ChatFeedEntry
 	LastSessionsSeq       int64
 	StreamTasks           *kitcore.TaskGroup
 	StreamSessionID       string
@@ -325,8 +327,8 @@ func (st *projectsViewState) bump(s *shell.Shell) {
 	if st.rev != nil {
 		st.rev.Update(func(v uint64) uint64 { return v + 1 })
 	}
-	if s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
@@ -650,10 +652,12 @@ func (st *projectsViewState) fetchRepoListRPC(s *shell.Shell) {
 	if st.ActiveRepoID == "" && len(st.Repos) > 0 {
 		st.ActiveRepoID = st.Repos[0].ID
 	}
+	var pendingDiff *pendingDiffLoad
 	if active := st.activeRepoLocked(); active != nil {
-		st.syncActiveRepoSelectionLocked(active)
+		pendingDiff = st.syncActiveRepoSelectionLocked(active)
 	}
 	st.mu.Unlock()
+	st.applyPendingDiffLoad(pendingDiff)
 }
 
 // fetchCatalogMetadataRPCs loads real agents, runtimes, issues, and notes for session controls & @context.
@@ -775,7 +779,7 @@ func (st *projectsViewState) scheduleRuntimesSync(s *shell.Shell, force bool) {
 	})
 }
 
-func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
+func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 	board := s.Bridge.Board()
 	sessions := s.Bridge.Sessions().Sessions
 
@@ -793,7 +797,7 @@ func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
 	}
 	key := keyBuilder.String()
 	if st.SyncedRepoKeys == key {
-		return
+		return nil
 	}
 	st.SyncedRepoKeys = key
 
@@ -870,9 +874,10 @@ func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
 	}
 	if active := st.activeRepoLocked(); active != nil {
 		if !platform.IsAppRunning() {
-			st.syncActiveRepoSelectionLocked(active)
+			return st.syncActiveRepoSelectionLocked(active)
 		}
 	}
+	return nil
 }
 
 func attachSessionToRepoLayout(entry *projectRepoEntry, sess protocol.SessionView) {
@@ -1084,8 +1089,9 @@ func (st *projectsViewState) refreshRepoDiskState(repo *projectRepoEntry) {
 			repo.TreeLoadedDirs = loadedDirs
 			repo.TreeLoaded = true
 			repo.GitLoaded = true
-			st.syncActiveRepoSelectionLocked(repo)
+			pendingDiff := st.syncActiveRepoSelectionLocked(repo)
 			st.mu.Unlock()
+			st.applyPendingDiffLoad(pendingDiff)
 			return
 		}
 		st.mu.Unlock()
@@ -1094,9 +1100,18 @@ func (st *projectsViewState) refreshRepoDiskState(repo *projectRepoEntry) {
 	}
 }
 
-func (st *projectsViewState) syncActiveRepoSelectionLocked(repo *projectRepoEntry) {
+type pendingDiffLoad struct {
+	repoID string
+	wt     string
+	change projectGitChange
+}
+
+// gitFileDiffLoader is a package-private hook so tests can verify lock-free execution.
+var gitFileDiffLoader = loadRealGitFileDiff
+
+func (st *projectsViewState) syncActiveRepoSelectionLocked(repo *projectRepoEntry) *pendingDiffLoad {
 	if repo == nil {
-		return
+		return nil
 	}
 	// Keep selected diff synced to a real changed file.
 	var found *projectGitChange
@@ -1117,13 +1132,35 @@ func (st *projectsViewState) syncActiveRepoSelectionLocked(repo *projectRepoEntr
 			if wt == "" {
 				wt = repo.Path
 			}
-			st.DiffOldText, st.DiffNewText = loadRealGitFileDiff(wt, *found)
+			return &pendingDiffLoad{
+				repoID: repo.ID,
+				wt:     wt,
+				change: *found,
+			}
 		}
-	} else {
-		st.SelectedDiffPath = ""
-		st.DiffOldText = ""
-		st.DiffNewText = ""
+		return nil
 	}
+	st.SelectedDiffPath = ""
+	st.DiffOldText = ""
+	st.DiffNewText = ""
+	return nil
+}
+
+// applyPendingDiffLoad runs loadRealGitFileDiff without holding st.mu and commits
+// the result only if the active repo & diff selection still match.
+func (st *projectsViewState) applyPendingDiffLoad(pending *pendingDiffLoad) {
+	if pending == nil {
+		return
+	}
+	oldText, newText := gitFileDiffLoader(pending.wt, pending.change)
+	st.mu.Lock()
+	if st.ActiveRepoID == pending.repoID &&
+		st.SelectedDiffPath == pending.change.Path &&
+		st.SelectedDiffStaged == pending.change.Staged {
+		st.DiffOldText = oldText
+		st.DiffNewText = newText
+	}
+	st.mu.Unlock()
 }
 
 func sanitizeProjectSlug(s string) string {
@@ -2487,17 +2524,20 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 	st.scheduleRuntimesSync(s, false)
 
 	syncAndHydrate := func() *projectRepoEntry {
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
+		if s != nil {
+			trackSeqSig(s.SessionsSeq)
+			trackSeqSig(s.BoardSeq)
+			trackShellRev(s)
 		}
 		if st.rev != nil {
 			_ = st.rev.Get()
 		}
 		st.mu.Lock()
-		st.syncReposFromBridgeLocked(s)
+		pendingDiff := st.syncReposFromBridgeLocked(s)
 		activeRepo := st.activeRepoLocked()
 		needActiveHydrate := activeRepo != nil && !activeRepo.GitLoaded && !activeRepo.DiskLoading
 		st.mu.Unlock()
+		st.applyPendingDiffLoad(pendingDiff)
 		if needActiveHydrate {
 			st.scheduleRepoDiskRefresh(s, activeRepo)
 		}
@@ -3759,8 +3799,10 @@ func renderProjectTerminalPane(
 	st *projectsViewState,
 ) {
 	resolveActiveTerm := func() (*projectRepoEntry, string, *projectPTYHandle) {
-		if s != nil && s.Rev != nil {
-			_ = s.Rev.Get()
+		if s != nil {
+			trackSeqSig(s.SessionsSeq)
+			trackSeqSig(s.BoardSeq)
+			trackShellRev(s)
 		}
 		if st.rev != nil {
 			_ = st.rev.Get()
@@ -6103,8 +6145,9 @@ func (st *projectsViewState) mountRepoPath(s *shell.Shell, rawPath string) {
 	st.ExpandedRepos[entry.ID] = true
 	st.MountFormOpen = false
 	st.MountError = ""
-	st.syncActiveRepoSelectionLocked(entry)
+	pendingDiff := st.syncActiveRepoSelectionLocked(entry)
 	st.mu.Unlock()
+	st.applyPendingDiffLoad(pendingDiff)
 	st.MountPathInput.Set("")
 	st.bump(s)
 }

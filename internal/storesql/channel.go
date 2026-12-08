@@ -220,12 +220,106 @@ func (s *ChannelService) CreateThreadInTx(ctx context.Context, tx *db.Tx, thread
 	return wrapErr("channel.create_thread", err)
 }
 
+// ChannelWithReadRow combines a ChannelRow with a single participant's optional read_number cursor.
+type ChannelWithReadRow struct {
+	ChannelRow
+	ReadNumber *int64
+}
+
 func (s *ChannelService) AllChannels(ctx context.Context) ([]ChannelRow, error) {
 	rows, err := db.From(tblChannel).OrderAsc("id").QueryRows(ctx, s.db.reader())
 	if err != nil {
 		return nil, wrapErr("channel.all", err)
 	}
 	return scanChannelRows(rows)
+}
+
+// GetChannel returns a single channel by primary key (nil, nil when absent).
+func (s *ChannelService) GetChannel(ctx context.Context, id string) (*ChannelRow, error) {
+	rows, err := db.From(tblChannel).WhereEq("id", db.TextVal(id)).Limit(1).QueryRows(ctx, s.db.reader())
+	if err != nil {
+		return nil, wrapErr("channel.get", err)
+	}
+	list, err := scanChannelRows(rows)
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+// AllChannelsWithReadCursor returns all channels left-joined with participant's read_number in one query.
+func (s *ChannelService) AllChannelsWithReadCursor(ctx context.Context, participant string) ([]ChannelWithReadRow, error) {
+	exec := s.db.reader()
+	rq := db.NewRawQuery(exec.Backend())
+	rq.SQL(`SELECT c."id", c."type", c."is_default", c."root_id", c."root_number", c."last_number", c."reply_count", c."created_at", c."name", c."description", c."repo", c."parent_id", c."revision", c."category", c."position", c."archived_at", c."notify", cp."read_number" FROM "channel" c LEFT JOIN "channel_participant" cp ON cp."channel_id" = c."id" AND cp."participant_id" = `).
+		Bind(db.TextVal(participant)).
+		SQL(` ORDER BY c."id" ASC`)
+	rows, err := rq.QueryRows(ctx, exec)
+	if err != nil {
+		return nil, wrapErr("channel.all_with_read", err)
+	}
+	defer rows.Close()
+	var out []ChannelWithReadRow
+	for rows.Next() {
+		var (
+			id, tyStr        string
+			isDefault        sqlBool
+			rootID           sql.NullString
+			rootNum, lastNum sql.NullInt64
+			replyCount       int64
+			createdAt        int64
+			name, desc, repo sql.NullString
+			parentID         sql.NullString
+			revision         int64
+			category         sql.NullString
+			position         sql.NullInt64
+			archivedAt       sql.NullInt64
+			notifyStr        string
+			readNum          sql.NullInt64
+		)
+		if err := rows.Scan(
+			&id, &tyStr, &isDefault, &rootID, &rootNum, &lastNum, &replyCount, &createdAt,
+			&name, &desc, &repo, &parentID, &revision, &category, &position, &archivedAt, &notifyStr,
+			&readNum,
+		); err != nil {
+			return nil, wrapErr("channel.all_with_read.scan", err)
+		}
+		ty, err := parseEnum("channel.type", tyStr, protocol.ParseChannelType)
+		if err != nil {
+			return nil, err
+		}
+		notify, err := parseEnum("channel.notify", notifyStr, protocol.ParseNotify)
+		if err != nil {
+			return nil, err
+		}
+		row := ChannelRow{
+			ID:          id,
+			Type:        ty,
+			IsDefault:   bool(isDefault),
+			RootID:      optStringPtr(rootID),
+			RootNumber:  optInt64Ptr(rootNum),
+			LastNumber:  optInt64Ptr(lastNum),
+			ReplyCount:  replyCount,
+			CreatedAt:   createdAt,
+			Name:        optStringPtr(name),
+			Description: optStringPtr(desc),
+			Repo:        optStringPtr(repo),
+			ParentID:    optStringPtr(parentID),
+			Revision:    revision,
+			Category:    optStringPtr(category),
+			Position:    optInt64Ptr(position),
+			ArchivedAt:  optInt64Ptr(archivedAt),
+			Notify:      notify,
+		}
+		out = append(out, ChannelWithReadRow{
+			ChannelRow: row,
+			ReadNumber: optInt64Ptr(readNum),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, wrapErr("channel.all_with_read.rows", err)
+	}
+	return out, nil
 }
 
 func (s *ChannelService) RecentChannels(ctx context.Context, n int64) ([]ChannelRow, error) {

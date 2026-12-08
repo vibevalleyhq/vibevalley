@@ -90,7 +90,19 @@ type Shell struct {
 	tasks       *kitcore.TaskGroup
 
 	// Reactive UI signals driving fine-grained updates in mygo@v1.0.0-beta.4.
-	Rev            *myui.Signal[uint64]
+	Rev         *myui.Signal[uint64]
+	BoardSeq    *myui.Signal[int64]
+	SessionsSeq *myui.Signal[int64]
+	CollabSeq   *myui.Signal[int64]
+	InboxSeq    *myui.Signal[int64]
+	OpsSeq      *myui.Signal[int64]
+	FarmSeq     *myui.Signal[int64]
+	RouteSig    *myui.Signal[RouteID]
+	SidebarSig  *myui.Signal[bool]
+	SplitSig    *myui.Signal[bool]
+	ConnSig     *myui.Signal[bridge.ConnectionStatus]
+	ChromeRev   *myui.Signal[uint64]
+
 	Route          RouteID
 	SubRoute       string
 	ThemeChoice    string // "light" | "dark" | "system"
@@ -140,6 +152,7 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 	if dark {
 		themeChoice = "dark"
 	}
+	connStatus, _ := b.Status()
 	sh := &Shell{
 		Bridge:         b,
 		Host:           host,
@@ -150,6 +163,17 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		Workspace:      &workspace.Layout{},
 		tasks:          kitcore.NewTaskGroup(context.Background()),
 		Rev:            myui.NewSignal[uint64](1),
+		BoardSeq:       myui.NewSignal[int64](b.Board().Seq),
+		SessionsSeq:    myui.NewSignal[int64](b.Sessions().Seq),
+		CollabSeq:      myui.NewSignal[int64](b.Collab().Seq),
+		InboxSeq:       myui.NewSignal[int64](b.Inbox().Seq),
+		OpsSeq:         myui.NewSignal[int64](b.Ops().Seq),
+		FarmSeq:        myui.NewSignal[int64](b.Farm().Seq),
+		RouteSig:       myui.NewSignal[RouteID](RouteBoard),
+		SidebarSig:     myui.NewSignal[bool](true),
+		SplitSig:       myui.NewSignal[bool](false),
+		ConnSig:        myui.NewSignal[bridge.ConnectionStatus](connStatus),
+		ChromeRev:      myui.NewSignal[uint64](1),
 		Route:          RouteBoard,
 		ThemeChoice:    themeChoice,
 		Locale:         protocol.LocaleZh,
@@ -267,7 +291,7 @@ func (s *Shell) SetLocale(loc protocol.Locale) {
 	} else if platform.IsAppRunning() {
 		mygo.App.SetLocale(tag)
 	}
-	s.Bump()
+	s.BumpChrome()
 }
 
 // SyncFromAppLocale updates Shell and core state when MyGo's OS/app locale changes externally.
@@ -286,7 +310,7 @@ func (s *Shell) SyncFromAppLocale(tag string) {
 	core.SetLocale(localeToBCP47(loc))
 	if changed {
 		s.SyncIsland()
-		s.Bump()
+		s.BumpChrome()
 	}
 }
 
@@ -328,8 +352,108 @@ func (s *Shell) SyncIsland() platform.GlancePulse {
 	return s.Island.ApplyGlance(glance)
 }
 
-// Bump triggers a reactive UI rebuild on the UI thread.
+func advanceSeqSignal(sig *myui.Signal[int64], next int64) {
+	if sig == nil {
+		return
+	}
+	cur := sig.Get()
+	if next > cur {
+		sig.Set(next)
+		return
+	}
+	sig.Set(cur + 1)
+}
+
+func (s *Shell) syncConnSignal() {
+	if s == nil || s.Bridge == nil || s.ConnSig == nil {
+		return
+	}
+	status, _ := s.Bridge.Status()
+	if s.ConnSig.Get() != status {
+		s.ConnSig.Set(status)
+	}
+}
+
+func (s *Shell) syncChromeSignals() {
+	if s == nil {
+		return
+	}
+	s.mu.RLock()
+	route := s.Route
+	sidebar := s.SidebarOpen
+	split := s.SplitPaneOpen
+	s.mu.RUnlock()
+	if s.RouteSig != nil && s.RouteSig.Get() != route {
+		s.RouteSig.Set(route)
+	}
+	if s.SidebarSig != nil && s.SidebarSig.Get() != sidebar {
+		s.SidebarSig.Set(sidebar)
+	}
+	if s.SplitSig != nil && s.SplitSig.Get() != split {
+		s.SplitSig.Set(split)
+	}
+	s.syncConnSignal()
+}
+
+// BumpSlice updates only the per-slice signal(s) named in mask (plus ConnSig if connection
+// status changed) on the UI thread, avoiding coarse full-shell rebuilds.
+func (s *Shell) BumpSlice(mask protocol.SliceMask) {
+	if s == nil {
+		return
+	}
+	if s.Bridge != nil {
+		if mask.Contains(protocol.SliceKindBoard) {
+			advanceSeqSignal(s.BoardSeq, s.Bridge.Board().Seq)
+		}
+		if mask.Contains(protocol.SliceKindSessions) {
+			advanceSeqSignal(s.SessionsSeq, s.Bridge.Sessions().Seq)
+		}
+		if mask.Contains(protocol.SliceKindCollab) {
+			advanceSeqSignal(s.CollabSeq, s.Bridge.Collab().Seq)
+		}
+		if mask.Contains(protocol.SliceKindInbox) {
+			advanceSeqSignal(s.InboxSeq, s.Bridge.Inbox().Seq)
+		}
+		if mask.Contains(protocol.SliceKindOps) {
+			advanceSeqSignal(s.OpsSeq, s.Bridge.Ops().Seq)
+		}
+		if mask.Contains(protocol.SliceKindFarm) {
+			advanceSeqSignal(s.FarmSeq, s.Bridge.Farm().Seq)
+		}
+	}
+	s.syncConnSignal()
+	if mask == protocol.SliceMaskEmpty && s.ChromeRev != nil {
+		s.ChromeRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
+	if s.Host != nil {
+		s.Host.Invalidate()
+	}
+}
+
+// BumpChrome refreshes only shell chrome signals (route, sidebar, split pane, theme/locale,
+// connection banner, toasts) without invalidating per-slice route subscribers.
+func (s *Shell) BumpChrome() {
+	if s == nil {
+		return
+	}
+	s.syncChromeSignals()
+	if s.ChromeRev != nil {
+		s.ChromeRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
+	if s.Host != nil {
+		s.Host.Invalidate()
+	}
+}
+
+// Bump triggers a coarse reactive UI rebuild on the UI thread (kept for legacy callers).
 func (s *Shell) Bump() {
+	if s == nil {
+		return
+	}
+	s.syncChromeSignals()
+	if s.ChromeRev != nil {
+		s.ChromeRev.Update(func(v uint64) uint64 { return v + 1 })
+	}
 	if s.Rev != nil {
 		s.Rev.Update(func(v uint64) uint64 { return v + 1 })
 	}
@@ -338,13 +462,22 @@ func (s *Shell) Bump() {
 	}
 }
 
-// WakeFromBackground safely schedules a UI rebuild from any non-UI goroutine
-// (e.g. StateFeed slice subscriptions or SSE streams) without mutating UI-thread
-// reactive signals off-thread.
+// WakeFromBackground safely schedules a chrome/coarse UI rebuild from any non-UI goroutine
+// without mutating UI-thread reactive signals off-thread.
 func (s *Shell) WakeFromBackground() {
 	if s.Host != nil && s.Host.MainWindow() != nil {
 		s.Host.Update(func() {
-			s.Bump()
+			s.BumpChrome()
+		})
+	}
+}
+
+// WakeSliceFromBackground safely schedules a targeted per-slice signal update from any
+// non-UI goroutine (e.g. StateFeed slice subscriptions or SSE streams).
+func (s *Shell) WakeSliceFromBackground(mask protocol.SliceMask) {
+	if s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			s.BumpSlice(mask)
 		})
 	}
 }
@@ -555,7 +688,7 @@ func (s *Shell) Navigate(path string) {
 		s.SubRoute = p
 	}
 	s.mu.Unlock()
-	s.Bump()
+	s.BumpChrome()
 }
 
 // SetTheme switches light/dark/system palette immediately.
@@ -568,7 +701,7 @@ func (s *Shell) SetTheme(choice string) {
 	}
 	s.Env.SetDark(dark)
 	s.mu.Unlock()
-	s.Bump()
+	s.BumpChrome()
 }
 
 // ToggleTheme flips between dark and light palettes.
@@ -588,7 +721,7 @@ func (s *Shell) ToggleCommandPalette() {
 		s.PaletteState.Selected.Set(0)
 	}
 	s.PaletteState.Open.Set(next)
-	s.Bump()
+	s.BumpChrome()
 }
 
 // Commands builds the current command palette action catalog.
@@ -606,8 +739,8 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		{ID: "nav-agents", Title: "Go to Teammates", Category: "Navigate", Icon: "agents", Action: func() { s.Navigate(string(RouteAgents)) }},
 		{ID: "nav-settings", Title: "Open Settings", Category: "App", Icon: "settings", Shortcut: "Cmd+,", Action: func() { s.Navigate(string(RouteSettings)) }},
 		{ID: "toggle-theme", Title: "Toggle Light / Dark Theme", Category: "Appearance", Icon: "appearance", Action: func() { s.ToggleTheme() }},
-		{ID: "toggle-sidebar", Title: "Toggle Sidebar", Category: "View", Icon: "sidebar", Shortcut: "Cmd+B", Action: func() { s.SidebarOpen = !s.SidebarOpen; s.Bump() }},
-		{ID: "toggle-split", Title: "Toggle Split Pane", Category: "View", Icon: "sidebarRight", Shortcut: "Cmd+\\", Action: func() { s.SplitPaneOpen = !s.SplitPaneOpen; s.Bump() }},
+		{ID: "toggle-sidebar", Title: "Toggle Sidebar", Category: "View", Icon: "sidebar", Shortcut: "Cmd+B", Action: func() { s.SidebarOpen = !s.SidebarOpen; s.BumpChrome() }},
+		{ID: "toggle-split", Title: "Toggle Split Pane", Category: "View", Icon: "sidebarRight", Shortcut: "Cmd+\\", Action: func() { s.SplitPaneOpen = !s.SplitPaneOpen; s.BumpChrome() }},
 	}
 	if s.DebugEnabled {
 		items = append(items, widgets.CommandItem{
@@ -630,8 +763,8 @@ func (s *Shell) View() {
 	}
 
 	myui.DynamicOn(func() shellOuterKey {
-		_ = s.Rev.Get()
-		connStatus, _ := s.Bridge.Status()
+		_ = s.ChromeRev.Get()
+		connStatus := s.ConnSig.Get()
 		if connStatus == bridge.ConnReady && s.OpeningVisible {
 			s.OpeningVisible = false
 		}
@@ -653,8 +786,8 @@ func (s *Shell) View() {
 				style.Background(p.Page),
 			).
 			OnShortcut(myui.Cmd, myui.KeyK, func() { s.ToggleCommandPalette() }).
-			OnShortcut(myui.Cmd, myui.KeyB, func() { s.SidebarOpen = !s.SidebarOpen; s.Bump() }).
-			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.SplitPaneOpen = !s.SplitPaneOpen; s.Bump() }).
+			OnShortcut(myui.Cmd, myui.KeyB, func() { s.SidebarOpen = !s.SidebarOpen; s.BumpChrome() }).
+			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.SplitPaneOpen = !s.SplitPaneOpen; s.BumpChrome() }).
 			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
 			OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(RouteDashboard)) }).
 			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteBoard)) }).
@@ -666,9 +799,8 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
 			OnShortcut(myui.Cmd, myui.KeyJ, func() {
 				s.Navigate(string(RouteChannels))
-				s.Bump()
 			}).
-			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.Bump() }).
+			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.BumpChrome() }).
 			Children(func() {
 				if ok.opening {
 					s.renderOpeningView(p)
@@ -676,9 +808,12 @@ func (s *Shell) View() {
 				}
 
 				myui.Dynamic(func() {
-					_ = s.Rev.Get()
-					if s.SidebarOpen {
-						connStatus, _ := s.Bridge.Status()
+					_ = s.ChromeRev.Get()
+					_ = s.RouteSig.Get()
+					_ = s.InboxSeq.Get()
+					_ = s.CollabSeq.Get()
+					connStatus := s.ConnSig.Get()
+					if s.SidebarSig.Get() {
 						s.renderRail(p, connStatus)
 					}
 				})
@@ -692,9 +827,9 @@ func (s *Shell) View() {
 					style.Background(p.Page),
 				).Children(func() {
 					myui.Dynamic(func() {
-						_ = s.Rev.Get()
-						connStatus, connErr := s.Bridge.Status()
+						connStatus := s.ConnSig.Get()
 						if connStatus == bridge.ConnFailed {
+							_, connErr := s.Bridge.Status()
 							msg := locales.ShellConnectionLost()
 							if connErr != "" {
 								msg = msg + "：" + connErr
@@ -712,16 +847,14 @@ func (s *Shell) View() {
 						).Children(func() {
 							if s.ReactiveMainView && s.RenderMainView != nil {
 								myui.DynamicOn(func() RouteID {
-									_ = s.Rev.Get()
-									s.mu.RLock()
-									r := s.Route
-									s.mu.RUnlock()
-									return r
+									return s.RouteSig.Get()
 								}, func(_ RouteID) {
 									s.RenderMainView(s)
 								})
 							} else {
 								myui.Dynamic(func() {
+									_ = s.RouteSig.Get()
+									_ = s.ChromeRev.Get()
 									_ = s.Rev.Get()
 									if s.RenderMainView != nil {
 										s.RenderMainView(s)
@@ -733,8 +866,7 @@ func (s *Shell) View() {
 						})
 
 						myui.DynamicOn(func() bool {
-							_ = s.Rev.Get()
-							return s.SplitPaneOpen
+							return s.SplitSig.Get()
 						}, func(open bool) {
 							if !open {
 								return
@@ -750,6 +882,7 @@ func (s *Shell) View() {
 									s.RenderSplitPane(s)
 								} else {
 									myui.Dynamic(func() {
+										_ = s.ChromeRev.Get()
 										_ = s.Rev.Get()
 										if s.RenderSplitPane != nil {
 											s.RenderSplitPane(s)
@@ -767,6 +900,7 @@ func (s *Shell) View() {
 
 				widgets.CommandPalette(p, s.Env.Layers, s.PaletteState, s.Commands())
 				myui.Dynamic(func() {
+					_ = s.ChromeRev.Get()
 					_ = s.Rev.Get()
 					if s.Toasts != nil {
 						s.Toasts.Render(p)

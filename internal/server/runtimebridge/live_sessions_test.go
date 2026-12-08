@@ -96,7 +96,7 @@ func TestLiveSessionStreamingMultiTurnPersistence(t *testing.T) {
 		Turn([]oar.Step{
 			oar.StepText("SECOND_TURN_OK"),
 		})
-	app.RuntimeBridge().Registry.Register(oar.NewScriptedRuntime("scripted-live", script))
+	app.RuntimeBridge().RegisterRuntime(oar.NewScriptedRuntime("scripted-live", script))
 
 	inproc := app.InProc()
 	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, inproc, protocol.EndpointSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
@@ -211,7 +211,7 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 		Home:      home,
 		WorkRoot:  home,
 		Version:   "0.1.0-test",
-		FakeMode:  false,
+		FakeMode:  true,
 		TickCrons: false,
 	}
 	app, err := server.CreateAppWithOverrides(ctx, cfg, server.TestOverrides{SkipHomeLock: true})
@@ -222,7 +222,7 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 
 	gs := newGatedSession()
 	bridge := app.RuntimeBridge()
-	bridge.Registry.Register(&gatedRuntime{sess: gs})
+	bridge.RegisterRuntime(&gatedRuntime{sess: gs})
 
 	openReq := domains.LiveSessionOpen{
 		SessionID: "sess-concurrent",

@@ -66,15 +66,16 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 		Children(func() {
 	sv := components.ScrollContainer(p, func() {
 		myui.Dynamic(func() {
-			if s != nil && s.Rev != nil {
-				_ = s.Rev.Get()
+			if s != nil {
+				trackSeqSig(s.SessionsSeq)
+				trackShellRev(s)
 			}
 			if st.rev != nil {
 				_ = st.rev.Get()
 			}
 			opts := st.snapshotChatFeedOptions(s)
 
-			entries := BuildChatFeedEntries(opts.Events)
+			entries := st.cachedChatFeedEntries(opts)
 			hasVisibleContent := len(opts.Events) > 0
 
 			// Compute a compact tail signature so we only force-scroll to bottom when
@@ -146,9 +147,31 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								})
 							}
 
+							scrollY := myui.Untrack(func() float32 {
+								if st.ChatScroll == nil {
+									return 0
+								}
+								return st.ChatScroll.Y()
+							})
+							feedWin := widgets.ComputeViewportWindow(len(entries), scrollY, 720, 84, 6, true)
 							var lastTurnDuration int64
 							var lastUserEv *protocol.SessionEvent
-							for idx, entry := range entries {
+							for idx := 0; idx < feedWin.Start; idx++ {
+								entry := entries[idx]
+								if entry.Step != nil {
+									ev := *entry.Step
+									if ev.Type == protocol.SessionEventTypeUserMessage {
+										cp := ev
+										lastUserEv = &cp
+									}
+									if d, ok := opts.TurnDurations[ev.Seq]; ok && d > 0 {
+										lastTurnDuration = d
+									}
+								}
+							}
+							widgets.RenderViewportSpacer(feedWin.TopSpacerPx)
+							for idx := feedWin.Start; idx < feedWin.End; idx++ {
+								entry := entries[idx]
 								isTrailing := idx == len(entries)-1
 								if entry.Group != nil {
 									renderActivityGroup(p, s, st, opts, *entry.Group, isTrailing)
@@ -164,6 +187,7 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								}
 								renderChatFeedStep(p, s, st, opts, ev, lastUserEv, lastTurnDuration, isTrailing)
 							}
+							widgets.RenderViewportSpacer(feedWin.BottomSpacerPx)
 
 							if opts.ActiveChildConvID != "" && len(opts.ChildSteps) > 0 {
 								renderSubagentTranscriptCard(p, s, st, opts.ActiveChildConvID, opts.ChildSteps)
@@ -199,8 +223,9 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 		style.Grow(1),
 		style.MinHeight(0),
 		style.Justify(func() style.Alignment {
-			if s != nil && s.Rev != nil {
-				_ = s.Rev.Get()
+			if s != nil {
+				trackSeqSig(s.SessionsSeq)
+				trackShellRev(s)
 			}
 			if st.rev != nil {
 				_ = st.rev.Get()
@@ -221,7 +246,7 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 					_ = st.rev.Get()
 				}
 				opts := st.snapshotChatFeedOptions(s)
-				entries := BuildChatFeedEntries(opts.Events)
+				entries := st.cachedChatFeedEntries(opts)
 				turns := ExtractChatTurns(entries)
 				if len(turns) < 2 {
 					return
@@ -349,6 +374,35 @@ func chatFeedTailSignature(sessionID string, events []protocol.SessionEvent, pen
 		lastLen = len(last.Text)
 	}
 	return fmt.Sprintf("%s|%d|%d|%d|%d|%t", sessionID, n, lastSeq, lastLen, pendingCount, working)
+}
+
+func (st *projectsViewState) cachedChatFeedEntries(opts ChatFeedOptions) []ChatFeedEntry {
+	n := len(opts.Events)
+	var firstSeq, lastSeq int64
+	var lastLen int
+	var lastType protocol.SessionEventType
+	if n > 0 {
+		firstSeq = opts.Events[0].Seq
+		last := opts.Events[n-1]
+		lastSeq = last.Seq
+		lastLen = len(last.Text)
+		lastType = last.Type
+	}
+	sig := fmt.Sprintf("%s|%d|%d|%d|%d|%s", opts.SessionID, n, firstSeq, lastSeq, lastLen, lastType)
+	st.mu.Lock()
+	if st.cachedFeedSig == sig && st.cachedFeedEntries != nil {
+		out := st.cachedFeedEntries
+		st.mu.Unlock()
+		return out
+	}
+	st.mu.Unlock()
+
+	entries := BuildChatFeedEntries(opts.Events)
+	st.mu.Lock()
+	st.cachedFeedSig = sig
+	st.cachedFeedEntries = entries
+	st.mu.Unlock()
+	return entries
 }
 
 func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry, activeRuntime string) {
@@ -823,16 +877,17 @@ func renderChatAssistantMessage(
 				baseDir = repo.Path
 			}
 			rich.VvMarkdown(p, rich.VvMarkdownProps{
-				Source:      ev.Text,
-				Size:        rich.MarkdownSizeBase,
-				BaseDir:     baseDir,
-				Mentions:    true,
-				Streaming:   streaming,
-				AllowGenUI:  true,
-				AllowWidget: true,
-				Selectable:  true,
-				Width:       760,
-				Highlight:   widgets.ShikiHighlight,
+				Source:       ev.Text,
+				Size:         rich.MarkdownSizeBase,
+				BaseDir:      baseDir,
+				Mentions:     true,
+				Streaming:    streaming,
+				AllowGenUI:   true,
+				AllowWidget:  true,
+				Selectable:   true,
+				Width:        760,
+				StreamEngine: rich.CachedStreamEngine(fmt.Sprintf("chat:%s:%d", opts.SessionID, ev.Seq), true, true),
+				Highlight:    widgets.ShikiHighlight,
 				OnCodeCopy: func(code string) {
 					platform.ClipboardWrite(code)
 				},
@@ -2324,14 +2379,15 @@ func PlanCard(
 				Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Padding(4, 4, 4, 4)).
 				Children(func() {
 					rich.VvMarkdown(p, rich.VvMarkdownProps{
-						Source:      planMarkdown,
-						Size:        rich.MarkdownSizeSm,
-						Mentions:    true,
-						AllowGenUI:  true,
-						AllowWidget: true,
-						Selectable:  true,
-						Width:       720,
-						Highlight:   widgets.ShikiHighlight,
+						Source:       planMarkdown,
+						Size:         rich.MarkdownSizeSm,
+						Mentions:     true,
+						AllowGenUI:   true,
+						AllowWidget:  true,
+						Selectable:   true,
+						Width:        720,
+						StreamEngine: rich.CachedStreamEngine("chat-plan:"+req.RequestId, true, true),
+						Highlight:    widgets.ShikiHighlight,
 						OnCodeCopy: func(code string) {
 							platform.ClipboardWrite(code)
 						},

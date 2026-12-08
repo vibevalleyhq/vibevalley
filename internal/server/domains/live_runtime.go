@@ -6,10 +6,13 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/storesql"
 )
+
+const streamFlushInterval = 150 * time.Millisecond
 
 // LiveAttachment carries a local file or image attachment forwarded to a live OAR turn.
 type LiveAttachment struct {
@@ -93,17 +96,24 @@ type sessionStreamWriter struct {
 	sessionID string
 	runID     string
 
-	mu            sync.Mutex
-	nextSeq       int64
-	thinkingSeq   int64
-	thinkingRev   int64
-	thinkingBuf   strings.Builder
-	textSeq       int64
-	textRev       int64
-	textBuf       strings.Builder
-	toolSeqByCall map[string]int64
-	finished      bool
-	lastError     string
+	flushMu        sync.Mutex // serializes SQLite upserts so coalesced flushes never reorder events
+	onBatchWritten func()     // optional test hook counting UpsertEventsBatch writes
+
+	mu             sync.Mutex
+	nextSeq        int64
+	thinkingSeq    int64
+	thinkingRev    int64
+	thinkingBuf    strings.Builder
+	thinkingDirty  bool
+	textSeq        int64
+	textRev        int64
+	textBuf        strings.Builder
+	textDirty      bool
+	flushTimer     *time.Timer
+	flushScheduled bool
+	toolSeqByCall  map[string]int64
+	finished       bool
+	lastError      string
 }
 
 func newSessionStreamWriter(a *AgentService, sessionID, runID string, startSeq int64) *sessionStreamWriter {
@@ -134,12 +144,73 @@ func (w *sessionStreamWriter) sink() LiveTurnSink {
 }
 
 func (w *sessionStreamWriter) upsert(ev protocol.SessionEvent) {
+	w.upsertBatch([]protocol.SessionEvent{ev})
+}
+
+func (w *sessionStreamWriter) upsertBatch(events []protocol.SessionEvent) {
+	if len(events) == 0 {
+		return
+	}
 	ctx := context.Background()
 	if err := w.agent.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
 		SessionID: w.sessionID,
-		Events:    []protocol.SessionEvent{ev},
+		Events:    events,
 	}}); err != nil {
-		slog.Warn("agent.session.upsert_event_failed", "session_id", w.sessionID, "type", ev.Type, "err", err)
+		slog.Warn("agent.session.upsert_event_failed", "session_id", w.sessionID, "count", len(events), "err", err)
+	} else if w.onBatchWritten != nil {
+		w.onBatchWritten()
+	}
+}
+
+func (w *sessionStreamWriter) takeDirtyStreamEventsLocked() []protocol.SessionEvent {
+	var events []protocol.SessionEvent
+	now := w.agent.store.NowMS()
+	if w.thinkingDirty && w.thinkingSeq > 0 {
+		ev := protocol.NewSessionEvent(w.thinkingSeq, w.thinkingRev, now, protocol.SessionEventTypeAssistantThinking, w.thinkingBuf.String())
+		run := w.runID
+		ev.Run = &run
+		events = append(events, ev)
+		w.thinkingDirty = false
+	}
+	if w.textDirty && w.textSeq > 0 {
+		ev := protocol.NewSessionEvent(w.textSeq, w.textRev, now, protocol.SessionEventTypeAssistantMessage, w.textBuf.String())
+		run := w.runID
+		ev.Run = &run
+		events = append(events, ev)
+		w.textDirty = false
+	}
+	return events
+}
+
+func (w *sessionStreamWriter) scheduleFlushLocked() {
+	if w.flushScheduled || w.finished {
+		return
+	}
+	w.flushScheduled = true
+	w.flushTimer = time.AfterFunc(streamFlushInterval, func() {
+		w.flushPending(true)
+	})
+}
+
+func (w *sessionStreamWriter) flushPending(markDirty bool) {
+	w.flushMu.Lock()
+	defer w.flushMu.Unlock()
+
+	w.mu.Lock()
+	w.flushScheduled = false
+	if w.flushTimer != nil {
+		w.flushTimer.Stop()
+		w.flushTimer = nil
+	}
+	events := w.takeDirtyStreamEventsLocked()
+	w.mu.Unlock()
+
+	if len(events) == 0 {
+		return
+	}
+	w.upsertBatch(events)
+	if markDirty && w.agent.store.Feed != nil {
+		w.agent.store.Feed.MarkDirty(protocol.SliceMaskSessions)
 	}
 }
 
@@ -162,6 +233,10 @@ func (w *sessionStreamWriter) onThinkingDelta(delta string) {
 		return
 	}
 	w.mu.Lock()
+	if w.finished {
+		w.mu.Unlock()
+		return
+	}
 	if w.thinkingSeq == 0 {
 		w.nextSeq++
 		w.thinkingSeq = w.nextSeq
@@ -170,17 +245,16 @@ func (w *sessionStreamWriter) onThinkingDelta(delta string) {
 		w.thinkingRev++
 	}
 	w.thinkingBuf.WriteString(delta)
-	ev := protocol.NewSessionEvent(w.thinkingSeq, w.thinkingRev, w.agent.store.NowMS(), protocol.SessionEventTypeAssistantThinking, w.thinkingBuf.String())
-	run := w.runID
-	ev.Run = &run
+	w.thinkingDirty = true
 	isFirst := w.thinkingRev == 1
+	if !isFirst {
+		w.scheduleFlushLocked()
+	}
 	w.mu.Unlock()
 
-	w.upsert(ev)
 	if isFirst {
+		w.flushPending(false)
 		w.setWorkingAction(protocol.SessionActionThinking, "thinking")
-	} else {
-		w.agent.PublishSessions(context.Background())
 	}
 }
 
@@ -189,6 +263,10 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 		return
 	}
 	w.mu.Lock()
+	if w.finished {
+		w.mu.Unlock()
+		return
+	}
 	if w.textSeq == 0 {
 		w.nextSeq++
 		w.textSeq = w.nextSeq
@@ -197,22 +275,23 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 		w.textRev++
 	}
 	w.textBuf.WriteString(delta)
-	ev := protocol.NewSessionEvent(w.textSeq, w.textRev, w.agent.store.NowMS(), protocol.SessionEventTypeAssistantMessage, w.textBuf.String())
-	run := w.runID
-	ev.Run = &run
+	w.textDirty = true
 	isFirst := w.textRev == 1
+	if !isFirst {
+		w.scheduleFlushLocked()
+	}
 	w.mu.Unlock()
 
-	w.upsert(ev)
 	if isFirst {
+		w.flushPending(false)
 		w.setWorkingAction(protocol.SessionActionSpeakingText, "responding")
-	} else {
-		w.agent.PublishSessions(context.Background())
 	}
 }
 
 func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.RawMessage) {
+	w.flushMu.Lock()
 	w.mu.Lock()
+	pending := w.takeDirtyStreamEventsLocked()
 	// Reset text/thinking streams so subsequent prose after a tool call opens a new block.
 	w.thinkingSeq = 0
 	w.thinkingRev = 0
@@ -237,7 +316,8 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	}
 	w.mu.Unlock()
 
-	w.upsert(ev)
+	w.upsertBatch(append(pending, ev))
+	w.flushMu.Unlock()
 	w.setWorkingAction(protocol.SessionActionRunCommand, name)
 }
 
@@ -381,12 +461,20 @@ func (w *sessionStreamWriter) onError(message string) {
 }
 
 func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason string) {
+	w.flushMu.Lock()
 	w.mu.Lock()
 	if w.finished {
 		w.mu.Unlock()
+		w.flushMu.Unlock()
 		return
 	}
 	w.finished = true
+	w.flushScheduled = false
+	if w.flushTimer != nil {
+		w.flushTimer.Stop()
+		w.flushTimer = nil
+	}
+	pending := w.takeDirtyStreamEventsLocked()
 	w.nextSeq++
 	seq := w.nextSeq
 	summary := strings.TrimSpace(w.textBuf.String())
@@ -403,7 +491,8 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	ev.Outcome = &outVal
 	w.mu.Unlock()
 
-	w.upsert(ev)
+	w.upsertBatch(append(pending, ev))
+	w.flushMu.Unlock()
 
 	ctx := context.Background()
 	s, err := w.agent.store.SQL.Session.Get(ctx, w.sessionID)

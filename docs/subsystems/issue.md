@@ -4,25 +4,25 @@
 
 ## 状态和用语
 
-界面词以 `crates/core/locales/zh/shared.json` 为准（[话放在哪](docs/subsystems/foundation.md#话放在哪)），固定术语见 [用语表](docs/README.md#用语)。写库 `status` 仅接受 `backlog`/`todo`/`done`/`canceled`，`in_progress` 与 `in_review` 由在场会话或 `lastRun` 实时派生；展示阶段 `stage` 与可执行动作 `stage.acts` 由 `crates/core` 纯函数 `issueStageOf` 计算。
+界面词以 `locales/zh/` 为准（[话放在哪](foundation.md#话放在哪)），固定术语见 [用语表](../README.md#用语)。写库 `status` 仅接受 `backlog`/`todo`/`done`/`canceled`，`in_progress` 与 `in_review` 由在场会话或 `lastRun` 实时派生；展示阶段 `stage` 与可执行动作 `stage.acts` 由 `internal/core` 纯函数计算。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| 工单状态流转、父子依赖（`parent`/`blockedBy`）、排位与排队派活 | 会话执行与轨迹（[帮工](docs/subsystems/session.md)） |
-| 起草（`refine`）、只读审查/协作者派发、验收表挂载与打回意见 | 仓库只读发现（[仓库](docs/subsystems/repo.md)）、档案与农机（[档案和农机](docs/subsystems/agent.md)） |
-| 工单讨论路由（`IssueChat`）、多态 `DeliveryReceipt` 归档与定时任务（`Cron`） | 频道受众与环路刹车（[频道](docs/subsystems/channel.md)）、PR 轮询（[PR 与分支发布](docs/subsystems/pull.md)） |
+| 工单状态流转、父子依赖（`parent`/`blockedBy`）、排位与排队派活 | 会话执行与轨迹（[帮工](session.md)） |
+| 起草（`refine`）、只读审查/协作者派发、验收表挂载与打回意见 | 仓库只读发现（[仓库](repo.md)）、档案与农机（[档案和农机](agent.md)） |
+| 工单讨论路由、多态 `DeliveryReceipt` 归档与定时任务（`Cron`） | 频道受众与环路刹车（[频道](channel.md)）、PR 轮询（[PR 与分支发布](pull.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `crates/server/src/issue/`、`crates/server/src/orchestration/` | `Board` 建单/评论/排队/收单（零 `agent`/`runtime`/`v_agent`/`v_oar` 依赖，由 `ward.toml` `issue-domain-no-agent-runtime` 锁死）；L4 `orchestration/{issue_runtime_bridge,issue_execution,issue_chat}.rs` 承接运行时桥接与 Outbox 派单编排 |
-| `crates/core/src/`、`crates/note/src/acceptance.rs` | 状态派生、合法挪动、DAG 依赖、提示生成与验收表纯规则 |
-| `crates/server/src/cron/`、`crates/store-sql/src/service/{issue,cron}.rs` | 定时任务调度与双后端持久化 |
+| `internal/server/domains/issue.go`、`internal/server/orchestration.go` | 工单建单/评论/排队/收单与跨层编排（`issue` 领域零直接耦合运行时，由 `cmd/ward` 守卫） |
+| `internal/server/runtimebridge/`、`internal/core/{issue_model,moves,deps,refine}.go` | 运行时桥接、状态派生、合法挪动、DAG 依赖与起草纯规则 |
+| `internal/note/acceptance.go`、`internal/server/domains/cron.go`、`internal/storesql/{issue,cron}.go` | 隐藏验收表规则、定时任务调度与双后端持久化 |
 
-接口见 [capabilities.md](docs/reference/capabilities.md)（`issue.*`、`cron.*`），CLI 为 `vibevalley issue ...`。
+接口见 [capabilities.md](../reference/capabilities.md)（`issue.*`、`cron.*`），CLI 为 `vibevalley-cli issue ...`。
 
 ## 生命周期与流转
 
@@ -43,31 +43,31 @@ stateDiagram-v2
 
 ## 模型和不变量
 
-- **写意图、派生态，拖卡零副作用**：用户只写 `backlog`/`todo`/`done`/`canceled`；`backlog -> todo` 一律返回 `Move::Track`（纯改状态，不隐式启会话）；仅用户可将工单挪到 `done`，末轮 `failed` 禁止直接完成。
-- **领域隔离与事件驱动解耦**：`issue` 领域层不直接调用 `agent`/`runtime`，仅通过同事务写入 `OutboxEvent::IssueAssigned`（`work.issue.assigned`）与 `OutboxEvent::IssueCommented`（`work.issue.commented`）通知 L4 编排层；运行时会话适配器由 `orchestration/issue_runtime_bridge.rs` 注入。
-- **评论结构化 `@mention` 与异步派发解耦**：`IssueComment` 原生持久结构化 `mentions: Vec<ActorRef>`，写评论与入队 `OutboxEvent::IssueCommented` 同事务原子提交；L4 `IssueChat` 异步消费（兼容 Chat UI `@#<number>` 幂等 `send_key = "chat:<message_id>"`），并落实**防环路规则**（仅用户评论触发自动派发，Agent 评论内 `@mention` 只记录不自动唤起），每次派发写可审计的 `MilestoneKind::MentionDispatched` 活动记录。
-- **先落单再派活**：即时派活先落库再启 `Session`，启动失败且干净时撤回；无并发空位时留 `todo`（`queued`），空位释放由 `Board::refresh_queue` 按看板顺序补派。
+- **写意图、派生态，拖卡零副作用**：用户只写 `backlog`/`todo`/`done`/`canceled`；`backlog -> todo` 一律为纯改状态（不隐式启会话）；仅用户可将工单挪到 `done`，末轮 `failed` 禁止直接完成。
+- **领域隔离与事件驱动解耦**：`issue` 领域不直接调用 `agent`/`runtime`，通过同事务写 `Outbox` 事件通知编排层；运行时会话适配器由 `internal/server/runtimebridge/` 注入。
+- **评论结构化 `@mention` 与异步派发解耦**：评论持久化结构化 `mentions` 并与 `Outbox` 同事务提交；异步消费落实**防环路规则**（仅用户评论触发自动派发，Agent 评论内 `@mention` 只记录不自动唤起），每次派发写可审计的活动记录。
+- **先落单再派活**：即时派活先落库再启 `Session`，启动失败且干净时撤回；无并发空位时留 `todo`（`queued`），空位释放按看板顺序补派。
 - **单轮结局只认 `issue_report`**：有效交回且无待答问题才进 `in_review`；提问/失败/中断保持 `in_progress`。
-- **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派 `ReadOnlyReview`（`PermissionMode::Plan`）。
+- **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派只读审查。
 - **隐藏验收表真源**：建单同步创建隐藏 `base` 验收表（`Issue.acceptanceNoteId`），派发后标准行锁定，`issue_report.checks` 按行 id 回写进度。
-- **UI 模型零循环依赖**：`apps/mac/ui/features/issue/model/{cards,moves,overview}.ts` 单向收敛至 `cards.ts`（`apps/mac/ui` Tarjan `cyclicSCCs: 1 -> 0`）。
+- **看板交互状态机**：`internal/desktop/views/board_fsm.go` 与 `board_drag.go` 单向消费切片并管理拖拽状态。
 
 ## 怎么走
 
 1. **起草（`issue.refine`）**：把最近讨论、正文、验收标准交给 `refining` 只读会话，解析草稿写回正文与验收表；派发后正文、仓库、档案与验收标准行锁定。
-2. **派活与协同**：评论 `@<agent>`、Chat UI `@#<number>` 或显式启动满足前置且有空位即启 `Session`，交回后由用户验收打回或完成。
+2. **派活与协同**：评论 `@<agent>`、聊天 `@#<number>` 或显式启动满足前置且有空位即启 `Session`，交回后由用户验收打回或完成。
 
 ### 完成和交付
 
-用户挪到 `done` 时归档 `DeliveryReceipt` 并以 `SessionClose::Completed` 关在场会话，不做本地合并或 worktree 清理；`deliver: pull_request` 的已派发工单须具备 PR 凭据，开放 PR 合并/关闭后由 `Board::settle_pull` 结清。
+用户挪到 `done` 时归档 `DeliveryReceipt` 并关停在场会话，不做本地合并或 worktree 清理；`deliver: pull_request` 的已派发工单须具备 PR 凭据，开放 PR 合并/关闭后自动结清。
 
 ## 定时任务
 
-`Cron`（`cron` 表）是工单的时间触发器：支持 `once`/`every`/`daily`/`weekly`/五段 `cron`（带时区，8 年内无触发点拒建）；实时推算 `nextRun`，开机合并补跑一次；主助手后台创建非「不派帮工的 `once`」时置 `pending: true` 进收件箱 `cron-ask`（[核心状态](docs/subsystems/core.md#收件箱)）等用户审批。
+`Cron`（`cron` 表）是工单的时间触发器：支持 `once`/`every`/`daily`/`weekly`/五段 `cron`（带时区，8 年内无触发点拒建）；实时推算 `nextRun`，开机合并补跑一次；主助手后台创建非「不派帮工的 `once`」时置 `pending: true` 进收件箱 `cron-ask`（[核心状态](core.md#收件箱)）等用户审批。
 
 ## 观察执行
 
-`GET /api/v1/issue/watch/:id`（CLI `issue watch`）先订实时事件再补最近保留轨迹，缓冲与心跳同其余 SSE 流（[SSE 流](docs/subsystems/core.md#sse-流和其余路由)），流断开不停会话。
+`GET /api/v1/issue/watch/:id`（CLI `issue watch`）先订实时事件再补最近保留轨迹，缓冲与心跳同其余 SSE 流（[SSE 流](core.md#sse-流和其余路由)），流断开不停会话。
 
 ## 为什么这样
 
@@ -81,4 +81,5 @@ stateDiagram-v2
 
 ## 怎么验证
 
-- `cargo test -p vibevalley-server --test suite issue_board::`、`cargo test -p vibevalley-core`、`just rust-health`、`just audit-hotspots`。
+- `go test ./internal/core/... ./internal/storesql/... ./internal/server/... ./internal/desktop/views/...`
+- `go run ./cmd/ward guard`、`go run ./cmd/ward doctor`

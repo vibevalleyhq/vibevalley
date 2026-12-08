@@ -39,25 +39,53 @@ var Bayer4x4 = [16]float32{
 	15.0 / 16.0, 7.0 / 16.0, 13.0 / 16.0, 5.0 / 16.0,
 }
 
-// SRGBByteToLinear converts an 8-bit sRGB channel to linear light.
-func SRGBByteToLinear(c uint8) float32 {
-	v := float32(c) / 255.0
-	if v <= 0.04045 {
-		return v / 12.92
+var (
+	srgbByteToLinearLUT [256]float32
+	linearToSRGBByteLUT [4096]uint8
+	srgbToLutIdx        [256]int
+)
+
+func init() {
+	for i := range 256 {
+		srgbToLutIdx[i] = (i*(lutN-1) + 127) / 255
+		v := float64(i) / 255.0
+		if v <= 0.04045 {
+			srgbByteToLinearLUT[i] = float32(v / 12.92)
+		} else {
+			srgbByteToLinearLUT[i] = float32(math.Pow((v+0.055)/1.055, 2.4))
+		}
 	}
-	return float32(math.Pow(float64((v+0.055)/1.055), 2.4))
+	for i := range 4096 {
+		v := float64(i) / 4095.0
+		var s float64
+		if v <= 0.0031308 {
+			s = v * 12.92
+		} else {
+			s = 1.055*math.Pow(v, 1.0/2.4) - 0.055
+		}
+		if s < 0 {
+			s = 0
+		} else if s > 1 {
+			s = 1
+		}
+		linearToSRGBByteLUT[i] = uint8(s*255.0 + 0.5)
+	}
 }
 
-// LinearToSRGBByte converts a linear light channel to an 8-bit sRGB byte.
+// SRGBByteToLinear converts an 8-bit sRGB channel to linear light using a static 256-entry LUT.
+func SRGBByteToLinear(c uint8) float32 {
+	return srgbByteToLinearLUT[c]
+}
+
+// LinearToSRGBByte converts a linear light channel to an 8-bit sRGB byte using a static 4096-entry LUT.
 func LinearToSRGBByte(v float32) uint8 {
-	v = clampF32(v, 0.0, 1.0)
-	var s float32
-	if v <= 0.0031308 {
-		s = v * 12.92
-	} else {
-		s = 1.055*float32(math.Pow(float64(v), 1.0/2.4)) - 0.055
+	if v <= 0.0 {
+		return 0
 	}
-	return uint8(clampF32(s*255.0+0.5, 0.0, 255.0))
+	if v >= 1.0 {
+		return 255
+	}
+	return linearToSRGBByteLUT[int(v*4095.0+0.5)]
 }
 
 // HexToLinear unpacks 0xRRGGBB into linear RGB floats.
@@ -221,15 +249,15 @@ func BuildPaletteLut(rawColors []uint32) *PaletteLut {
 
 // Snap snaps an sRGB triple to the palette using world-anchored 4x4 Bayer dithering.
 func (l *PaletteLut) Snap(r, g, b uint8, x, y int) [3]uint8 {
-	ri := (int(r)*(lutN-1) + 127) / 255
-	gi := (int(g)*(lutN-1) + 127) / 255
-	bi := (int(b)*(lutN-1) + 127) / 255
+	ri := srgbToLutIdx[r]
+	gi := srgbToLutIdx[g]
+	bi := srgbToLutIdx[b]
 	cell := l.cells[(bi*lutN+gi)*lutN+ri]
 	blend := cell[2]
 	idx := int(cell[0])
 	if blend > 18 {
 		threshold := Bayer4x4[((y&3)<<2)|(x&3)]
-		if (float32(blend)/255.0)*0.5 > threshold {
+		if float32(blend) > threshold*510.0 {
 			idx = int(cell[1])
 		}
 	}

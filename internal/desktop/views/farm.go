@@ -9,7 +9,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/pixel"
@@ -167,14 +166,6 @@ func (w *Workbench) LoadFarmRepoTemplates(s *shell.Shell, repoID string) error {
 	rt.mu.Unlock()
 	s.Bump()
 	return err
-}
-
-func compileFarmPostShader() *shader.Shader {
-	cs, err := pixel.Shaders()
-	if err != nil || cs == nil {
-		return nil
-	}
-	return cs.PixelStage
 }
 
 // farmHudPalette mirrors apps/mac/src/hosted/adapters/diorama/view/hud.rs:37-73 verbatim:

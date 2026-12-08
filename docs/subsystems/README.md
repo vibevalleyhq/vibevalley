@@ -1,6 +1,6 @@
 # 子系统
 
-每个子系统一篇，只写当前边界、不可破不变量与真实取舍，目标 **3–6 KB**（`doc-links.ts` 对本目录设 **8 KB** 软预警）。待做规划留在 VibeValley Issue 看板，索引见 [文档地图](docs/README.md)。
+每个子系统一篇，只写当前边界、不可破不变量与真实取舍，目标 **3–6 KB**（`go run ./cmd/ward docs` 对本目录设 **8 KB** 软预警）。待做规划留在 VibeValley Issue 看板，索引见 [文档地图](../README.md)。
 
 ## 一篇怎么写
 

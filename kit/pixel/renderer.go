@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"math"
 	"sync"
+	"sync/atomic"
 	"time"
 	"weak"
 )
@@ -89,17 +90,35 @@ func (r *PixelRenderer) ReleaseTransientTargets() int {
 	return freed
 }
 
-func (r *PixelRenderer) ensureLUT(tod TimeOfDay) int {
+var (
+	sharedMoodLUTs       [4]atomic.Pointer[PaletteLut]
+	sharedMoodLUTStarted [4]atomic.Bool
+)
+
+// ensureLUT returns the mood index and the cached PaletteLut if ready, or triggers an
+// asynchronous background build so the UI thread never blocks on BuildPaletteLut.
+func (r *PixelRenderer) ensureLUT(tod TimeOfDay) (int, *PaletteLut) {
 	idx := tod.Index()
-	if r.cachedLUT[idx] == nil {
-		r.cachedLUT[idx] = r.moodConfigs[idx].BuildPaletteLut(tod)
+	if lut := r.cachedLUT[idx]; lut != nil {
+		return idx, lut
 	}
-	return idx
+	if lut := sharedMoodLUTs[idx].Load(); lut != nil {
+		r.cachedLUT[idx] = lut
+		return idx, lut
+	}
+	if sharedMoodLUTStarted[idx].CompareAndSwap(false, true) {
+		mood := r.moodConfigs[idx]
+		go func() { //ward:allow bare-go finite one-shot palette LUT precompute (at most 4 moods per process)
+			built := mood.BuildPaletteLut(tod)
+			sharedMoodLUTs[idx].Store(built)
+		}()
+	}
+	return idx, nil
 }
 
 func (r *PixelRenderer) shadeArt(world *DioramaWorld) (staticCached bool) {
 	sKey := staticCacheKey{tod: world.TimeOfDay, fp: world.StaticLayoutFingerprint()}
-	moodIdx := r.ensureLUT(world.TimeOfDay)
+	moodIdx, lut := r.ensureLUT(world.TimeOfDay)
 	if r.hasStaticKey && r.cachedStaticKey == sKey {
 		staticCached = true
 	} else {
@@ -109,9 +128,7 @@ func (r *PixelRenderer) shadeArt(world *DioramaWorld) (staticCached bool) {
 	}
 	r.frameGBuf.CopyFrom(r.staticGBuf)
 	r.lights = PaintDynamicLayer(r.frameGBuf, world, &r.moodConfigs[moodIdx], r.lights)
-	if lut := r.cachedLUT[moodIdx]; lut != nil {
-		r.artRGB = r.lightScratch.ShadeFrame(r.frameGBuf, &r.moodConfigs[moodIdx], lut, r.lights, r.artRGB)
-	}
+	r.artRGB = r.lightScratch.ShadeFrame(r.frameGBuf, &r.moodConfigs[moodIdx], lut, r.lights, r.artRGB)
 	return staticCached
 }
 

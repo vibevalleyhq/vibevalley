@@ -74,6 +74,7 @@ type IslandController struct {
 	backend     IslandBackendKind
 	settings    protocol.HostIslandSettings
 	glance      protocol.HostIslandGlance
+	hasGlance   bool
 	hover       HoverIntentState
 	lastPulse   GlancePulse
 	onOpenIssue func(issueID string)
@@ -184,8 +185,23 @@ func (c *IslandController) UpdateSettings(patch *protocol.HostIslandPayload) pro
 	return c.Settings()
 }
 
+func glancesEqual(a, b protocol.HostIslandGlance) bool {
+	if a.Working != b.Working || a.Waiting != b.Waiting ||
+		a.Strip != b.Strip ||
+		a.CompactStyle != b.CompactStyle || a.TriggerMode != b.TriggerMode ||
+		len(a.Rows) != len(b.Rows) {
+		return false
+	}
+	for i := range a.Rows {
+		if a.Rows[i] != b.Rows[i] {
+			return false
+		}
+	}
+	return true
+}
+
 // ApplyGlance pushes a new HostIslandGlance, computes its GlancePulse diff, and forwards it to
-// the active native macOS helper or MyGo flyout.
+// the active native macOS helper or MyGo flyout only when the glance actually changed.
 func (c *IslandController) ApplyGlance(next protocol.HostIslandGlance) GlancePulse {
 	c.mu.Lock()
 	if next.CompactStyle == "" {
@@ -198,7 +214,13 @@ func (c *IslandController) ApplyGlance(next protocol.HostIslandGlance) GlancePul
 		next.Rows = []protocol.HostIslandGlanceRow{}
 	}
 	pulse := DiffGlance(c.glance, next)
+	if c.hasGlance && pulse.Kind == PulseNone && glancesEqual(c.glance, next) {
+		c.lastPulse = pulse
+		c.mu.Unlock()
+		return pulse
+	}
 	c.glance = next
+	c.hasGlance = true
 	c.lastPulse = pulse
 	helper := c.helper
 	enabled := c.settings.IslandEnabled
@@ -215,7 +237,6 @@ func (c *IslandController) ApplyGlance(next protocol.HostIslandGlance) GlancePul
 			helper.Show(next)
 		}
 	}
-	c.notifyChange()
 	return pulse
 }
 

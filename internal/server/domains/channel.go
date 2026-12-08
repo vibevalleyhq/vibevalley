@@ -58,6 +58,11 @@ func (c *ChannelService) SetOnNewMessage(fn func(ctx context.Context, msg protoc
 }
 
 func (c *ChannelService) rowToChannel(ctx context.Context, r storesql.ChannelRow) protocol.Channel {
+	read, _ := c.store.SQL.Channel.ReadCursor(ctx, localUserParticipant, r.ID)
+	return rowToChannelWithRead(r, read)
+}
+
+func rowToChannelWithRead(r storesql.ChannelRow, read *int64) protocol.Channel {
 	title := r.ID
 	if r.Name != nil && *r.Name != "" {
 		title = *r.Name
@@ -70,7 +75,6 @@ func (c *ChannelService) rowToChannel(ctx context.Context, r storesql.ChannelRow
 	if notify == "" {
 		notify = protocol.NotifyAll
 	}
-	read, _ := c.store.SQL.Channel.ReadCursor(ctx, localUserParticipant, r.ID)
 	var unread *int64
 	if r.LastNumber != nil {
 		var rVal int64
@@ -143,16 +147,16 @@ func msgRowToChatMessage(r storesql.MsgRow) protocol.ChatMessage {
 }
 
 func (c *ChannelService) findChannel(ctx context.Context, id string) (*storesql.ChannelRow, error) {
-	rows, err := c.store.SQL.Channel.AllChannels(ctx)
-	if err != nil {
-		return nil, err
+	return c.store.SQL.Channel.GetChannel(ctx, id)
+}
+
+// ChannelTitle resolves a channel id to its display title via a single PK lookup.
+func (c *ChannelService) ChannelTitle(ctx context.Context, id string) string {
+	row, err := c.store.SQL.Channel.GetChannel(ctx, id)
+	if err == nil && row != nil && row.Name != nil && *row.Name != "" {
+		return *row.Name
 	}
-	for i := range rows {
-		if rows[i].ID == id {
-			return &rows[i], nil
-		}
-	}
-	return nil, nil
+	return id
 }
 
 // DefaultChannelID returns the canonical default channel id ("general" fallback).
@@ -163,15 +167,15 @@ func (c *ChannelService) DefaultChannelID(ctx context.Context) string {
 	return "general"
 }
 
-// List returns all channels with the default channel first.
+// List returns all channels with the default channel first in a single SQL query.
 func (c *ChannelService) List(ctx context.Context) []protocol.Channel {
-	rows, err := c.store.SQL.Channel.AllChannels(ctx)
+	rows, err := c.store.SQL.Channel.AllChannelsWithReadCursor(ctx, localUserParticipant)
 	if err != nil {
 		return []protocol.Channel{}
 	}
 	out := make([]protocol.Channel, 0, len(rows))
 	for _, r := range rows {
-		ch := c.rowToChannel(ctx, r)
+		ch := rowToChannelWithRead(r.ChannelRow, r.ReadNumber)
 		if ch.Default {
 			out = append([]protocol.Channel{ch}, out...)
 		} else {

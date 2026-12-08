@@ -14,6 +14,7 @@ type VirtualListOptions[T any, K comparable] struct {
 	Items     []T
 	Key       func(T) K
 	Selected  *myui.Signal[K]
+	RowHeight float32
 	EmptyText string
 	RenderRow func(item T, r myui.ListRow)
 }
@@ -47,6 +48,64 @@ func VirtualList[T any, K comparable](p components.Palette, opts VirtualListOpti
 		el.Select(opts.Selected)
 	}
 	return el.Style(style.Grow(1)).Element
+}
+
+// ViewportWindow describes a bounded [Start, End) slice of items to mount for
+// a scrollable list along with top and bottom spacer heights to preserve scroll geometry.
+type ViewportWindow struct {
+	Start          int
+	End            int
+	TopSpacerPx    float32
+	BottomSpacerPx float32
+}
+
+// ComputeViewportWindow calculates a bounded visible window [Start, End) plus overscan
+// from scrollY, viewportH, item count, and estimated row height. When anchorBottom is true
+// and scrollY <= 0, the trailing items are mounted so recent chat/timeline items appear immediately.
+func ComputeViewportWindow(total int, scrollY, viewportH, estRowH float32, overscan int, anchorBottom bool) ViewportWindow {
+	if total <= 0 {
+		return ViewportWindow{}
+	}
+	if estRowH <= 0 {
+		estRowH = 72
+	}
+	if viewportH <= 0 {
+		viewportH = 720
+	}
+	if overscan < 0 {
+		overscan = 6
+	}
+	visibleCount := int(viewportH/estRowH) + 2
+	maxMounted := max(visibleCount+2*overscan, 12)
+	if total <= maxMounted {
+		return ViewportWindow{Start: 0, End: total}
+	}
+	var start, end int
+	if anchorBottom && scrollY <= 0 {
+		end = total
+		start = max(0, total-maxMounted)
+	} else {
+		first := max(0, int(scrollY/estRowH))
+		start = max(0, first-overscan)
+		end = min(total, start+maxMounted)
+		if end-start < maxMounted {
+			start = max(0, end-maxMounted)
+		}
+	}
+	return ViewportWindow{
+		Start:          start,
+		End:            end,
+		TopSpacerPx:    float32(start) * estRowH,
+		BottomSpacerPx: float32(total-end) * estRowH,
+	}
+}
+
+// RenderViewportSpacer emits a lightweight spacer box for unmounted items above/below a window.
+func RenderViewportSpacer(height float32) {
+	if height <= 0 {
+		return
+	}
+	myui.Box().Style(style.Width(style.Percent(100)), style.Height(height), style.NoShrink(true))
 }
 
 // DataTableOptions configures a VibeValley-styled virtualized data table.

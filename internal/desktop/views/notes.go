@@ -648,16 +648,16 @@ func (st *notesViewState) bump(s *shell.Shell) {
 	bumpSignal(st.chromeRev)
 	bumpSignal(st.docRev)
 	bumpSignal(st.overlayRev)
-	if s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
 func (st *notesViewState) bumpChrome(s *shell.Shell) {
 	bumpSignal(st.chromeRev)
 	bumpSignal(st.rev)
-	if !platform.IsAppRunning() && s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
@@ -665,15 +665,15 @@ func (st *notesViewState) bumpDoc(s *shell.Shell) {
 	bumpSignal(st.docRev)
 	bumpSignal(st.chromeRev)
 	bumpSignal(st.rev)
-	if !platform.IsAppRunning() && s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
 func (st *notesViewState) bumpOverlay(s *shell.Shell) {
 	bumpSignal(st.overlayRev)
-	if !platform.IsAppRunning() && s != nil {
-		s.Bump()
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
 	}
 }
 
@@ -3726,8 +3726,37 @@ func renderNotesDocWithOutline(
 
 							if loadedCustomDoc || serverSynced {
 								if len(docBlocks) > 0 {
+									blkWin := widgets.ComputeViewportWindow(len(docBlocks), 0, 720, 44, 6, false)
+									if editingBlockID != "" {
+										for idx, blk := range docBlocks {
+											if blk.ID == editingBlockID {
+												if idx < blkWin.Start || idx >= blkWin.End {
+													span := max(1, blkWin.End-blkWin.Start)
+													start := max(0, idx-span/2)
+													end := min(len(docBlocks), start+span)
+													start = max(0, end-span)
+													blkWin = widgets.ViewportWindow{
+														Start:          start,
+														End:            end,
+														TopSpacerPx:    float32(start) * 44,
+														BottomSpacerPx: float32(len(docBlocks)-end) * 44,
+													}
+												}
+												break
+											}
+										}
+									}
 									numOrd := 0
-									for _, blk := range docBlocks {
+									for i := 0; i < blkWin.Start; i++ {
+										if docBlocks[i].Kind.Type == protocol.BlockKindTypeNumbered {
+											numOrd++
+										} else {
+											numOrd = 0
+										}
+									}
+									widgets.RenderViewportSpacer(blkWin.TopSpacerPx)
+									for i := blkWin.Start; i < blkWin.End; i++ {
+										blk := docBlocks[i]
 										if blk.Kind.Type == protocol.BlockKindTypeNumbered {
 											numOrd++
 										} else {
@@ -3735,6 +3764,7 @@ func renderNotesDocWithOutline(
 										}
 										renderNotesExtraDocBlockWithOrd(p, c, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
 									}
+									widgets.RenderViewportSpacer(blkWin.BottomSpacerPx)
 									// Trailing click-to-type area below the last block so the document always feels alive & editable.
 									myui.Box().
 										Label("notes-doc-append-tail").
