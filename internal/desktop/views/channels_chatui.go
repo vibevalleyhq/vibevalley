@@ -1,0 +1,1056 @@
+package views
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
+)
+
+// ChannelPanelKind identifies the active right-hand ChannelPanels drawer tab.
+type ChannelPanelKind string
+
+const (
+	ChannelPanelNone   ChannelPanelKind = ""
+	ChannelPanelThread ChannelPanelKind = "thread"
+	ChannelPanelPins   ChannelPanelKind = "pins"
+	ChannelPanelSearch ChannelPanelKind = "search"
+	ChannelPanelInfo   ChannelPanelKind = "info"
+)
+
+// ChannelNameable represents an @mention or #reference autocomplete candidate matching mentions.ts.
+type ChannelNameable struct {
+	Token       string
+	Name        string
+	Note        string
+	Shown       string
+	IssueID     protocol.IssueId
+	IssueStatus protocol.IssueStatus
+	IsAgent     bool
+}
+
+// PickedChannelName pairs a human-readable draft label (@沈括) with its canonical server token (@agent:ext-arch).
+type PickedChannelName struct {
+	Shown string
+	Token string
+}
+
+// ChannelTriggerMatch locates an active @ or # autocomplete token before the composer caret.
+type ChannelTriggerMatch struct {
+	Trigger byte // '@' or '#'
+	Start   int
+	Query   string
+}
+
+// ParseTypedChannelTrigger detects an active @mention or #issue autocomplete token before caret.
+func ParseTypedChannelTrigger(text string, caret int) (ChannelTriggerMatch, bool) {
+	if caret < 0 || caret > len(text) {
+		caret = len(text)
+	}
+	prefix := text[:caret]
+	for i := len(prefix) - 1; i >= 0; i-- {
+		ch := prefix[i]
+		if ch == ' ' || ch == '\n' || ch == '\t' {
+			return ChannelTriggerMatch{}, false
+		}
+		if ch == '@' || ch == '#' {
+			if i > 0 && prefix[i-1] != ' ' && prefix[i-1] != '\n' && prefix[i-1] != '\t' {
+				return ChannelTriggerMatch{}, false
+			}
+			return ChannelTriggerMatch{
+				Trigger: ch,
+				Start:   i,
+				Query:   prefix[i+1:],
+			}, true
+		}
+	}
+	return ChannelTriggerMatch{}, false
+}
+
+// FilterChannelNameables filters autocomplete candidates by token/name prefix or substring (max 6 rows matching mentions.ts).
+func FilterChannelNameables(all []ChannelNameable, query string) []ChannelNameable {
+	q := strings.ToLower(strings.TrimSpace(query))
+	out := make([]ChannelNameable, 0, 6)
+	for _, item := range all {
+		tok := strings.ToLower(strings.TrimLeft(item.Token, "@#"))
+		name := strings.ToLower(item.Name)
+		if q == "" || strings.Contains(tok, q) || strings.Contains(name, q) {
+			out = append(out, item)
+			if len(out) >= 6 {
+				break
+			}
+		}
+	}
+	return out
+}
+
+// InsertChannelToken replaces text[start:caret] with token + trailing space matching mentions.ts:insertName.
+func InsertChannelToken(text string, caret, start int, token string) (string, int) {
+	if start < 0 {
+		start = 0
+	}
+	if start > len(text) {
+		start = len(text)
+	}
+	if caret < start {
+		caret = start
+	}
+	if caret > len(text) {
+		caret = len(text)
+	}
+	next := text[:start] + token + " " + text[caret:]
+	return next, start + len(token) + 1
+}
+
+// SpellOutChannelMentions rewrites picked human labels (@沈括) to their canonical protocol tokens (@agent:ext-arch).
+func SpellOutChannelMentions(text string, picked []PickedChannelName) string {
+	out := text
+	for _, pk := range picked {
+		if pk.Shown == "" || pk.Token == "" || pk.Shown == pk.Token {
+			continue
+		}
+		out = strings.ReplaceAll(out, pk.Shown, pk.Token)
+	}
+	return out
+}
+
+// BuildChannelMentionCandidates collects live @orchestrator, @everyone, active sessions, and known teammates.
+func BuildChannelMentionCandidates(sessions []protocol.SessionView) []ChannelNameable {
+	out := []ChannelNameable{
+		{Token: "@orchestrator", Name: "全能主助手", Note: "频道主助手", Shown: "@全能主助手", IsAgent: true},
+	}
+	seen := map[string]bool{"orchestrator": true}
+	for _, sess := range sessions {
+		name := strings.TrimSpace(sess.Name)
+		if name == "" {
+			name = string(sess.Id)
+		}
+		key := strings.ToLower(name)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, ChannelNameable{
+			Token:   "@" + string(sess.Id),
+			Name:    name,
+			Note:    sess.Runtime,
+			Shown:   "@" + name,
+			IsAgent: true,
+		})
+	}
+	if len(sessions) > 1 {
+		out = append(out, ChannelNameable{Token: "@everyone", Name: "所有人", Note: "通知频道内全部成员", Shown: "@everyone"})
+	}
+	return out
+}
+
+// BuildChannelHashRefCandidates collects #N issues for composer # autocomplete.
+func BuildChannelHashRefCandidates(issues []protocol.Issue) []ChannelNameable {
+	out := make([]ChannelNameable, 0, len(issues))
+	for _, iss := range issues {
+		out = append(out, ChannelNameable{
+			Token:       fmt.Sprintf("#%d", iss.Number),
+			Name:        iss.Title,
+			Note:        string(iss.Status),
+			IssueID:     iss.Id,
+			IssueStatus: iss.Status,
+		})
+	}
+	return out
+}
+
+// QuickReactions mirrors apps/mac/ui/features/channel/views/EmojiPicker.tsx:16.
+var QuickReactions = []string{"👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🤔"}
+
+// EmojiGroup groups emojis by category inside EmojiPicker.
+type EmojiGroup struct {
+	ID    string
+	Label string
+	Items []string
+}
+
+// ChannelEmojiGroups provides categorized emoji groups matching EmojiPicker.tsx.
+var ChannelEmojiGroups = []EmojiGroup{
+	{ID: "faces", Label: "表情", Items: []string{"😀", "😄", "😅", "😂", "🙂", "😉", "😊", "🥰", "🤔", "😎", "🥳", "🤯"}},
+	{ID: "hands", Label: "手势", Items: []string{"👍", "👎", "👏", "🙌", "🤝", "🙏", "👌", "✌️", "💪", "🫡"}},
+	{ID: "work", Label: "研发", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}},
+	{ID: "celebrate", Label: "庆祝", Items: []string{"🎉", "🎊", "🏆", "🥇", "❤️", "💚", "🌟", "💡"}},
+}
+
+// FilterChannelEmojis searches emojis by group label or emoji glyph.
+func FilterChannelEmojis(query string) []string {
+	q := strings.ToLower(strings.TrimSpace(query))
+	if q == "" {
+		return QuickReactions
+	}
+	var out []string
+	for _, g := range ChannelEmojiGroups {
+		if strings.Contains(strings.ToLower(g.ID), q) || strings.Contains(strings.ToLower(g.Label), q) {
+			out = append(out, g.Items...)
+			continue
+		}
+		for _, em := range g.Items {
+			if strings.Contains(em, q) {
+				out = append(out, em)
+			}
+		}
+	}
+	return out
+}
+
+// ChannelReactionNextOn mirrors EmojiPicker.tsx:12 — toggles off if selfID already reacted, else on.
+func ChannelReactionNextOn(reactions []protocol.Reaction, emoji, selfID string) bool {
+	if selfID == "" {
+		selfID = "user"
+	}
+	for _, rx := range reactions {
+		if rx.Emoji != emoji {
+			continue
+		}
+		if slices.Contains(rx.By, selfID) {
+			return false
+		}
+	}
+	return true
+}
+
+// QuickSwitchTarget represents a channel, thread, or DM jump candidate for QuickSwitcher (⌘J).
+type QuickSwitchTarget struct {
+	Kind    string // "channel" | "thread" | "direct" | "profile"
+	ID      string
+	Label   string
+	Detail  string
+	Unread  int64
+	AgentID string
+}
+
+// FilterQuickSwitchTargets fuzzy-matches channels, threads, DMs, and local teammate profiles for QuickSwitcher (⌘J).
+func FilterQuickSwitchTargets(channels []protocol.Channel, sessions []protocol.SessionView, query string) []QuickSwitchTarget {
+	q := strings.ToLower(strings.TrimSpace(query))
+	var out []QuickSwitchTarget
+	seen := make(map[string]bool)
+
+	for _, ch := range channels {
+		if ch.Archived != nil {
+			continue
+		}
+		name := channelDisplayName(ch)
+		kind := "channel"
+		if ch.Type == protocol.ChannelTypeDirect {
+			kind = "direct"
+		} else if ch.Type == protocol.ChannelTypeThread {
+			kind = "thread"
+		}
+		if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(ch.Description), q) {
+			continue
+		}
+		var unread int64
+		if ch.Unread != nil {
+			unread = *ch.Unread
+		}
+		out = append(out, QuickSwitchTarget{
+			Kind:   kind,
+			ID:     ch.Id,
+			Label:  name,
+			Detail: ch.Description,
+			Unread: unread,
+		})
+		seen[strings.ToLower(name)] = true
+	}
+
+	for _, sess := range sessions {
+		name := strings.TrimSpace(sess.Name)
+		if name == "" {
+			name = string(sess.Id)
+		}
+		if seen[strings.ToLower(name)] {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(sess.Runtime), q) {
+			continue
+		}
+		out = append(out, QuickSwitchTarget{
+			Kind:    "profile",
+			ID:      string(sess.Id),
+			Label:   name,
+			Detail:  sess.Runtime,
+			AgentID: string(sess.Id),
+		})
+	}
+	return out
+}
+
+// ChannelPresenceEntry represents a live working/typing participant in the channel presence strip.
+type ChannelPresenceEntry struct {
+	Name   string
+	Status string
+	Active bool
+}
+
+// ActiveChannelPresences derives live typing/working indicators from active sessions (matching presence.tsx).
+func ActiveChannelPresences(sessions []protocol.SessionView) []ChannelPresenceEntry {
+	var out []ChannelPresenceEntry
+	for _, sess := range sessions {
+		if sess.Phase.Tag == protocol.PhaseKindWorking || sess.Phase.Tag == protocol.PhaseKindFailed {
+			status := "正在输入 / 执行中..."
+			if sess.Phase.Tag == protocol.PhaseKindFailed {
+				status = "需要人工处理..."
+			}
+			out = append(out, ChannelPresenceEntry{
+				Name:   sess.Name,
+				Status: status,
+				Active: sess.Phase.Tag == protocol.PhaseKindWorking,
+			})
+		}
+	}
+	return out
+}
+
+// OpenQuickSwitcher opens or toggles the ⌘J QuickSwitcher modal on /channels.
+func (w *Workbench) OpenQuickSwitcher(s *shell.Shell, open bool) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	ex.quickSwitcherOpen = open
+	if open {
+		ex.quickSwitchQuery.Set("")
+	}
+	channelExtraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
+// OpenChannelPanel opens or switches the right-hand ChannelPanels drawer (Thread / Pins / Search / Info).
+func (w *Workbench) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRoot *protocol.ChatMessage) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if ex.rightPanel == kind && threadRoot == nil {
+		ex.rightPanel = ChannelPanelNone
+	} else {
+		ex.rightPanel = kind
+	}
+	if threadRoot != nil {
+		cp := *threadRoot
+		ex.threadRootMsg = &cp
+	}
+	channelExtraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
+// OpenEmojiPicker opens the EmojiPicker popover anchored to a message (or composer when msgID == "").
+func (w *Workbench) OpenEmojiPicker(s *shell.Shell, msgID protocol.MessageId) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	if ex.emojiPickerOpen && ex.emojiPickerMsgID == msgID {
+		ex.emojiPickerOpen = false
+	} else {
+		ex.emojiPickerOpen = true
+		ex.emojiPickerMsgID = msgID
+		ex.emojiSearchQuery.Set("")
+	}
+	channelExtraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
+var channelInlineRefRe = regexp.MustCompile(`(#[0-9]+|@[a-zA-Z0-9_\-\p{Han}]+)`)
+
+// renderChannelMessageInlineTokens renders inline code pills, clickable #N IssueChips, and @agent mention pills.
+func (w *Workbench) renderChannelMessageInlineTokens(s *shell.Shell, p components.Palette, line string) {
+	if !strings.Contains(line, "`") && !channelInlineRefRe.MatchString(line) {
+		renderBoldSpans(p, line)
+		return
+	}
+	// If inline code backticks are present, preserve existing crisp pill spacing for visual parity.
+	if strings.Contains(line, "`") {
+		renderInlineMarkdownLine(p, line)
+		return
+	}
+
+	// Highlight clickable #N IssueChips and @agent mention pills while keeping resting typography crisp.
+	matches := channelInlineRefRe.FindAllStringIndex(line, -1)
+	if len(matches) == 0 {
+		renderBoldSpans(p, line)
+		return
+	}
+	board := s.Bridge.Board()
+	myui.Row().Style(style.Align(style.Center), style.Wrap(true), style.Gap(3)).Children(func() {
+		cursor := 0
+		for _, loc := range matches {
+			if loc[0] > cursor {
+				seg := strings.TrimSpace(line[cursor:loc[0]])
+				if seg != "" {
+					renderBoldSpans(p, seg)
+				}
+			}
+			tok := line[loc[0]:loc[1]]
+			if rawNum, ok := strings.CutPrefix(tok, "#"); ok {
+				num, _ := strconv.ParseInt(rawNum, 10, 64)
+				var matchedID protocol.IssueId
+				if board != nil {
+					for _, iss := range board.Issues {
+						if iss.Number == num {
+							matchedID = iss.Id
+							break
+						}
+					}
+				}
+				issueTarget := matchedID
+				myui.ButtonBase().
+					Label("channel-issue-chip-"+tok).
+					Style(
+						style.Direction(style.Horizontal),
+						style.PaddingX(5),
+						style.PaddingY(1),
+						style.Align(style.Center),
+						style.Radius(4),
+						style.Background(p.Side),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						if issueTarget != "" {
+							w.mu.Lock()
+							w.SelectedIssueID = issueTarget
+							w.mu.Unlock()
+						}
+						s.Navigate(string(shell.RouteBoard))
+					}).
+					Children(func() {
+						myui.Text(tok).Style(
+							style.Font(components.DefaultTypography.Mono),
+							style.FontSize(12),
+							style.FontWeight(500),
+							style.TextColor(p.Accent),
+							style.NoWrap(true),
+						)
+					})
+			} else {
+				myui.Box().
+					Style(
+						style.PaddingX(5),
+						style.PaddingY(1),
+						style.Radius(4),
+						style.Background(p.InfoSoft),
+					).
+					Children(func() {
+						myui.Text(tok).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12.5),
+							style.FontWeight(500),
+							style.TextColor(p.InfoInk),
+							style.NoWrap(true),
+						)
+					})
+			}
+			cursor = loc[1]
+		}
+		if cursor < len(line) {
+			tail := strings.TrimSpace(line[cursor:])
+			if tail != "" {
+				renderBoldSpans(p, tail)
+			}
+		}
+	})
+}
+
+// RenderShikiCodeCard renders a kit/shiki syntax-highlighted fenced code block with wrap toggle and copy button.
+func RenderShikiCodeCard(s *shell.Shell, p components.Palette, w *Workbench, blockKey, lang, code string) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	wrapped := ex.codeWrapMap[blockKey]
+	channelExtraMu.Unlock()
+
+	codeLines := strings.Split(code, "\n")
+	langLabel := lang
+	if langLabel == "" {
+		langLabel = "text"
+	}
+	shikiLines := widgets.ShikiHighlight(langLabel, code, p.Dark)
+
+	myui.Column().
+		Label("channel-shiki-code-"+blockKey).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Radius(components.DefaultRadii.LG),
+			style.Background(p.CodeBg),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Overflow(style.Clip),
+		).
+		Children(func() {
+			myui.Row().Style(
+				style.Width(style.Percent(100)),
+				style.Height(30),
+				style.PaddingX(12),
+				style.Align(style.Center),
+				style.Justify(style.SpaceBetween),
+				style.BorderWidth(0, 0, 1, 0),
+				style.BorderColor(p.Line),
+			).Children(func() {
+				myui.Text(fmt.Sprintf("%s · %d %s", langLabel, len(codeLines), s.L("行", "lines"))).Style(
+					style.Font(components.DefaultTypography.Mono),
+					style.FontSize(11),
+					style.TextColor(p.Muted),
+					style.NoWrap(true),
+				)
+				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+					wrapLbl := s.L("换行", "Wrap")
+					if wrapped {
+						wrapLbl = s.L("已换行", "Wrapped")
+					}
+					myui.ButtonBase().Label("code-wrap-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+						channelExtraMu.Lock()
+						ex.codeWrapMap[blockKey] = !ex.codeWrapMap[blockKey]
+						channelExtraMu.Unlock()
+						s.Bump()
+					}).Children(func() {
+						myui.Text(wrapLbl).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.TextColor(p.Muted),
+							style.NoWrap(true),
+						)
+					})
+					myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+						if s.Toasts != nil {
+							s.Toasts.Push(time.Now(), s.L("已复制代码", "Copied Code"), fmt.Sprintf("%s (%d 行)", langLabel, len(codeLines)), components.TagToneOk, 1800*time.Millisecond)
+						}
+						s.Bump()
+					}).Children(func() {
+						components.Icon("copy", 12, p.Muted)
+					})
+				})
+			})
+			myui.Column().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 10, 12), style.Gap(3)).Children(func() {
+				if len(shikiLines) > 0 {
+					for _, sl := range shikiLines {
+						spans := make([]myui.Span, 0, len(sl.Tokens))
+						for _, tok := range sl.Tokens {
+							spans = append(spans, myui.Span{
+								Text: tok.Text,
+								Style: style.Of(
+									style.Font(components.DefaultTypography.Mono),
+									style.FontSize(12.5),
+									style.TextColor(tok.Color),
+								),
+							})
+						}
+						if len(spans) == 0 {
+							myui.Box().Style(style.Height(14))
+						} else {
+							myui.RichText(func() { myui.Spans(spans) })
+						}
+					}
+				} else {
+					for _, cl := range codeLines {
+						myui.Text(cl).Style(
+							style.Font(components.DefaultTypography.Mono),
+							style.FontSize(12.5),
+							style.LineHeight(1.55),
+							style.TextColor(p.Ink),
+						)
+					}
+				}
+			})
+		})
+}
+
+// RenderEmojiPicker renders the interactive EmojiPicker popover (quick reactions + search + categorized groups).
+func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	targetMsgID := ex.emojiPickerMsgID
+	q := ex.emojiSearchQuery.Get()
+	channelExtraMu.Unlock()
+
+	myui.Column().
+		Label("channel-emoji-picker").
+		Style(
+			style.Position(style.Absolute),
+			style.Right(24),
+			style.Bottom(104),
+			style.Width(312),
+			style.Padding(12),
+			style.Gap(8),
+			style.Radius(12),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.LineStrong),
+			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: style.RGBA(0x1C, 0x19, 0x17, 0.14)}),
+		).
+		Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+				myui.Text(s.L("选择表情回应", "Emoji Picker")).Style(
+					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+				components.IconButton("close", s.L("关闭表情选择器", "Close EmojiPicker"), false, p).Label("emoji-picker-close").OnClick(func() {
+					channelExtraMu.Lock()
+					ex.emojiPickerOpen = false
+					channelExtraMu.Unlock()
+					s.Bump()
+				})
+			})
+			inp := myui.TextInput(ex.emojiSearchQuery)
+			inp.Placeholder(s.L("搜索表情分类 (faces/hands/work)...", "Search emoji groups..."))
+			inp.Style(style.Width(style.Percent(100)), style.Height(26), style.FontSize(12))
+			inp.Label("emoji-picker-search")
+
+			pickedEmojis := FilterChannelEmojis(q)
+			myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
+				for idx, em := range pickedEmojis {
+					emoji := em
+					myui.ButtonBase().
+						Label(fmt.Sprintf("emoji-pick-%d", idx)).
+						Style(
+							style.Width(30),
+							style.Height(30),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							style.Radius(6),
+							style.Hover(style.Background(p.Hover)),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							channelExtraMu.Lock()
+							ex.emojiPickerOpen = false
+							channelExtraMu.Unlock()
+							if targetMsgID != "" {
+								_ = w.ToggleMessageReaction(s, targetMsgID, emoji, true)
+							} else if w.ChannelDraft != nil {
+								w.ChannelDraft.Set(w.ChannelDraft.Get() + emoji)
+								s.Bump()
+							}
+						}).
+						Children(func() {
+							myui.Text(emoji).Style(style.FontSize(16))
+						})
+				}
+			})
+		})
+}
+
+// RenderQuickSwitcher renders the ⌘J QuickSwitcher fuzzy channel/thread/DM jump modal.
+func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
+	ex := getChannelExtra(w)
+	q := ex.quickSwitchQuery.Get()
+	targets := FilterQuickSwitchTargets(channels, sessions, q)
+
+	myui.Column().
+		Label("channel-quick-switcher").
+		Style(
+			style.Position(style.Absolute),
+			style.Top(64),
+			style.Left(340),
+			style.Width(440),
+			style.Padding(14),
+			style.Gap(10),
+			style.Radius(12),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.LineStrong),
+			style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 28, Color: style.RGBA(0x1C, 0x19, 0x17, 0.16)}),
+		).
+		Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+				myui.Text(s.L("快速跳转频道或私聊 (⌘J)", "Quick Switcher (⌘J)")).Style(
+					style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				components.IconButton("close", s.L("关闭", "Close"), false, p).Label("quick-switcher-close").OnClick(func() {
+					w.OpenQuickSwitcher(s, false)
+				})
+			})
+			inp := myui.TextInput(ex.quickSwitchQuery)
+			inp.Placeholder(s.L("输入频道名、队友名或描述...", "Type a channel, thread, or teammate..."))
+			inp.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12.5))
+			inp.Label("switcher-input")
+
+			myui.Column().Style(style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
+				if len(targets) == 0 {
+					myui.Text(s.L("没有匹配的频道或队友", "No matching channels or teammates")).Style(
+						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
+					return
+				}
+				limit := min(len(targets), 10)
+				for i := range limit {
+					cur := targets[i]
+					prefix := "#"
+					if cur.Kind == "direct" || cur.Kind == "profile" {
+						prefix = "@"
+					}
+					myui.ButtonBase().
+						Label("switcher-item-"+cur.Kind+"-"+cur.ID).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Padding(7, 10, 7, 10),
+							style.Gap(8),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+							style.Radius(6),
+							style.Hover(style.Background(p.Hover)),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							w.OpenQuickSwitcher(s, false)
+							if cur.Kind == "profile" {
+								_ = w.OpenDirectChannel(s, cur.AgentID)
+							} else {
+								w.mu.Lock()
+								w.SelectedChannelID = cur.ID
+								w.mu.Unlock()
+								s.Bump()
+							}
+						}).
+						Children(func() {
+							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+								myui.Text(prefix+cur.Label).Style(
+									style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.Ink))
+								if cur.Detail != "" {
+									myui.Text(truncateDisplayCols(cur.Detail, 26)).Style(
+										style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+								}
+							})
+							if cur.Unread > 0 {
+								greenUnreadPill(int(cur.Unread), p)
+							}
+						})
+				}
+			})
+		})
+}
+
+// RenderChannelPanels renders the toggleable Right Drawer (Thread / Pins / Search / Channel Info & Settings).
+func (w *Workbench) RenderChannelPanels(
+	s *shell.Shell,
+	p components.Palette,
+	activeCh *protocol.Channel,
+	activeID string,
+	chanMsgs []protocol.ChatMessage,
+) {
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	kind := ex.rightPanel
+	threadRoot := ex.threadRootMsg
+	threadReplies := append([]LocalChatMessage(nil), ex.threadReplies[activeID]...)
+	searchHits := append([]protocol.ChatMessage(nil), ex.searchResults...)
+	pinnedList := append([]protocol.ChatMessage(nil), ex.pinnedMessages...)
+	previewDelInfo := ex.previewDeleteInfo
+	statusNotice := ex.statusNotice
+	channelExtraMu.Unlock()
+
+	if kind == ChannelPanelNone {
+		return
+	}
+
+	title := s.L("频道详情", "Channel Info")
+	switch kind {
+	case ChannelPanelThread:
+		title = s.L("话题回复 (Thread)", "Thread Replies")
+	case ChannelPanelPins:
+		title = s.L("置顶消息", "Pinned Messages")
+	case ChannelPanelSearch:
+		title = s.L("搜索消息", "Search Messages")
+	}
+
+	myui.Column().
+		Label("channel-right-panel-"+string(kind)).
+		Style(
+			style.Width(340),
+			style.NoShrink(true),
+			style.Height(style.Percent(100)),
+			style.Background(p.Side),
+			style.BorderWidth(0, 0, 0, 1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			// Drawer 44px header + panel switcher pills
+			myui.Row().Style(
+				style.Height(44),
+				style.PaddingX(14),
+				style.Align(style.Center),
+				style.Justify(style.SpaceBetween),
+				style.BorderWidth(0, 0, 1, 0),
+				style.BorderColor(p.Line),
+				style.NoShrink(true),
+			).Children(func() {
+				myui.Text(title).Style(
+					style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				components.IconButton("close", s.L("关闭抽屉", "Close Panel"), false, p).Label("channel-panel-close").OnClick(func() {
+					w.OpenChannelPanel(s, ChannelPanelNone, nil)
+				})
+			})
+
+			myui.Column().Style(style.Grow(1), style.Padding(12), style.Gap(10), style.Overflow(style.Scroll)).Children(func() {
+				switch kind {
+				case ChannelPanelThread:
+					if threadRoot != nil {
+						myui.Column().Style(style.Padding(10), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+							myui.Text(threadRoot.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+							myui.Text(threadRoot.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.45), style.TextColor(p.Ink))
+						})
+					}
+					for _, rep := range threadReplies {
+						myui.Column().Style(style.Padding(8), style.Gap(2), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+							myui.Text(rep.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Muted))
+							myui.Text(rep.Body).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink))
+						})
+					}
+					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						tIn := myui.TextInput(ex.threadReplyDraft)
+						tIn.Placeholder(s.L("回复此话题...", "Reply in thread..."))
+						tIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+						tIn.Label("channel-thread-reply-input")
+						components.ActionButton(s.L("回复", "Reply"), components.ButtonPrimary, p).Label("channel-thread-reply-send").OnClick(func() {
+							body := strings.TrimSpace(ex.threadReplyDraft.Get())
+							if body == "" {
+								return
+							}
+							channelExtraMu.Lock()
+							ex.threadReplies[activeID] = append(ex.threadReplies[activeID], LocalChatMessage{Author: s.L("你", "You"), Body: body})
+							ex.threadReplyDraft.Set("")
+							channelExtraMu.Unlock()
+							if threadRoot != nil {
+								_ = w.CreateMessageThread(s, threadRoot.Id)
+							}
+							w.SendChannelMessage(s, activeID, body, "")
+						})
+					})
+
+				case ChannelPanelPins:
+					components.ActionButton(s.L("刷新置顶", "Refresh Pins"), components.ButtonSecondary, p).Label("channel-pins-refresh").OnClick(func() {
+						_ = w.LoadChannelPins(s, activeID)
+					})
+					shownPins := pinnedList
+					if len(shownPins) == 0 {
+						for _, m := range chanMsgs {
+							if m.Pinned != nil && *m.Pinned > 0 {
+								shownPins = append(shownPins, m)
+							}
+						}
+					}
+					if len(shownPins) == 0 {
+						myui.Text(s.L("当前频道暂无置顶消息", "No pinned messages")).Style(style.FontSize(12), style.TextColor(p.Faint))
+					}
+					for _, pm := range shownPins {
+						cur := pm
+						myui.Column().Style(style.Padding(10), style.Gap(6), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+								components.ActionButton(s.L("取消置顶", "Unpin"), components.ButtonGhost, p).Label("panel-unpin-" + string(cur.Id)).OnClick(func() {
+									_ = w.SetMessagePinned(s, cur.Id, false)
+								})
+							})
+							myui.Text(truncateDisplayCols(cur.Text, 120)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						})
+					}
+
+				case ChannelPanelSearch:
+					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+						sIn := myui.TextInput(ex.searchQuery)
+						sIn.Placeholder(s.L("搜索消息关键词...", "Search messages..."))
+						sIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+						sIn.Label("channel-search-panel-input")
+						components.ActionButton(s.L("搜索", "Search"), components.ButtonPrimary, p).Label("channel-search-panel-submit").OnClick(func() {
+							_ = w.SearchChannelMessages(s, activeID, ex.searchQuery.Get())
+						})
+					})
+					hits := searchHits
+					if len(hits) == 0 {
+						q := strings.ToLower(strings.TrimSpace(ex.searchQuery.Get()))
+						if q != "" {
+							for _, m := range chanMsgs {
+								if strings.Contains(strings.ToLower(m.Text), q) || strings.Contains(strings.ToLower(m.Name), q) {
+									hits = append(hits, m)
+								}
+							}
+						}
+					}
+					for _, hit := range hits {
+						cur := hit
+						myui.ButtonBase().
+							Label("search-jump-"+string(cur.Id)).
+							Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.Padding(8), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
+							OnClick(func() {
+								channelExtraMu.Lock()
+								ex.activeMsgID = cur.Id
+								ex.editMsgDraft.Set(cur.Text)
+								channelExtraMu.Unlock()
+								s.Bump()
+							}).
+							Children(func() {
+								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+								myui.Text(truncateDisplayCols(cur.Text, 90)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							})
+					}
+
+				default: // ChannelPanelInfo
+					archived := activeCh != nil && activeCh.Archived != nil
+					nIn := myui.TextInput(ex.editChName)
+					nIn.Placeholder(s.L("频道名称", "Channel name"))
+					nIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					dIn := myui.TextInput(ex.editChDesc)
+					dIn.Placeholder(s.L("频道说明", "Description"))
+					dIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
+					components.ActionButton(s.L("保存频道设置", "Save Settings"), components.ButtonPrimary, p).Label("channel-panel-save").OnClick(func() {
+						_ = w.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
+					})
+					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+						components.ActionButton(s.L("全部通知", "All"), components.ButtonSecondary, p).Label("panel-notify-all").OnClick(func() {
+							_ = w.SetChannelNotify(s, activeID, protocol.NotifyAll)
+						})
+						components.ActionButton(s.L("仅提及", "Mentions"), components.ButtonSecondary, p).Label("panel-notify-mentions").OnClick(func() {
+							_ = w.SetChannelNotify(s, activeID, protocol.NotifyMentions)
+						})
+						components.ActionButton(s.L("静音", "Mute"), components.ButtonSecondary, p).Label("panel-notify-none").OnClick(func() {
+							_ = w.SetChannelNotify(s, activeID, protocol.NotifyNone)
+						})
+					})
+					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+						archLbl := s.L("归档频道", "Archive")
+						if archived {
+							archLbl = s.L("取消归档", "Unarchive")
+						}
+						components.ActionButton(archLbl, components.ButtonGhost, p).Label("panel-archive-toggle").OnClick(func() {
+							_ = w.SetChannelArchived(s, activeID, !archived)
+						})
+						components.ActionButton(s.L("预检删除", "Preview Delete"), components.ButtonGhost, p).Label("panel-delete-preview").OnClick(func() {
+							_ = w.PreviewDeleteChannel(s, activeID)
+						})
+						if previewDelInfo != "" {
+							components.ActionButton(s.L("确认删除", "Confirm Delete"), components.ButtonDanger, p).Label("panel-delete-confirm").OnClick(func() {
+								_ = w.DeleteChannel(s, activeID)
+							})
+						}
+					})
+					if previewDelInfo != "" {
+						myui.Text(previewDelInfo).Style(style.FontSize(11.5), style.TextColor(p.Berry))
+					}
+				}
+				if statusNotice != "" {
+					myui.Text(statusNotice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Accent))
+				}
+			})
+		})
+}
+
+// RenderComposerAutocomplete renders @mention or #issue autocomplete menu above the channel composer when triggered.
+func (w *Workbench) RenderComposerAutocomplete(s *shell.Shell, p components.Palette) {
+	if w.ChannelDraft == nil {
+		return
+	}
+	draft := w.ChannelDraft.Get()
+	match, ok := ParseTypedChannelTrigger(draft, len(draft))
+	if !ok {
+		return
+	}
+	var cands []ChannelNameable
+	if match.Trigger == '@' {
+		var sessions []protocol.SessionView
+		if ss := s.Bridge.Sessions(); ss != nil {
+			sessions = ss.Sessions
+		}
+		cands = FilterChannelNameables(BuildChannelMentionCandidates(sessions), match.Query)
+	} else {
+		var issues []protocol.Issue
+		if b := s.Bridge.Board(); b != nil {
+			issues = b.Issues
+		}
+		cands = FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
+	}
+	if len(cands) == 0 {
+		return
+	}
+
+	myui.Column().
+		Label("channel-composer-autocomplete").
+		Style(
+			style.Width(style.Percent(100)),
+			style.MaxWidth(768),
+			style.Padding(6),
+			style.Gap(2),
+			style.Radius(8),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.LineStrong),
+		).
+		Children(func() {
+			for i, cand := range cands {
+				cur := cand
+				insertTok := cur.Token
+				if cur.Shown != "" {
+					insertTok = cur.Shown
+				}
+				myui.ButtonBase().
+					Label(fmt.Sprintf("composer-ac-%d", i)).
+					Style(
+						style.Direction(style.Horizontal),
+						style.Width(style.Percent(100)),
+						style.Padding(5, 8, 5, 8),
+						style.Gap(8),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+						style.Radius(5),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						nextText, _ := InsertChannelToken(draft, len(draft), match.Start, insertTok)
+						w.ChannelDraft.Set(nextText)
+						if cur.Shown != "" && cur.Shown != cur.Token {
+							ex := getChannelExtra(w)
+							channelExtraMu.Lock()
+							ex.pickedNames = append(ex.pickedNames, PickedChannelName{Shown: cur.Shown, Token: cur.Token})
+							channelExtraMu.Unlock()
+						}
+						s.Bump()
+					}).
+					Children(func() {
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							myui.Text(insertTok).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Accent))
+							myui.Text(truncateDisplayCols(cur.Name, 36)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+						})
+						if cur.Note != "" {
+							myui.Text(cur.Note).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+						}
+					})
+			}
+		})
+}
+
+// RenderChannelPresenceStrip renders the live typing / agent-working presence bar above the composer.
+func RenderChannelPresenceStrip(p components.Palette, sessions []protocol.SessionView) {
+	presences := ActiveChannelPresences(sessions)
+	if len(presences) == 0 {
+		return
+	}
+	myui.Row().
+		Label("channel-presence-strip").
+		Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.PaddingBottom(4), style.Gap(8), style.Align(style.Center)).
+		Children(func() {
+			for _, pr := range presences {
+				dot := p.Leaf
+				if !pr.Active {
+					dot = p.Wheat
+				}
+				components.StatusDot(6, dot)
+				myui.Text(pr.Name+" "+pr.Status).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(11.5),
+					style.TextColor(p.Muted),
+					style.NoWrap(true),
+				)
+			}
+		})
+}

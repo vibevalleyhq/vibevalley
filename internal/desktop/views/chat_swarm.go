@@ -1,0 +1,858 @@
+package views
+
+import (
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+)
+
+// SwarmPanel renders the multi-agent swarm inspection panel inside Projects ChatPane:
+// Overview (thread goals & active tasks), Roster (live member state + clickable child transcript
+// backed by `session.childTranscript`), and Board (filterable message feed with `@mention`,
+// `#seq`, and `[done]`/`[stall]` token pills).
+func SwarmPanel(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	sessionID string,
+	swarm *protocol.SessionSwarmState,
+) {
+	if swarm == nil {
+		return
+	}
+
+	st.mu.Lock()
+	activeTab := st.SwarmTab
+	if activeTab == "" {
+		activeTab = "overview"
+	}
+	selectedMember := st.SwarmSelectedMember
+	agentFilter := st.SwarmAgentFilter
+	if agentFilter == "" {
+		agentFilter = "all"
+	}
+	boardReversed := st.SwarmBoardReversed
+	memberMap := make(map[string]protocol.SessionSwarmMember, len(swarm.Members))
+	for _, m := range swarm.Members {
+		memberMap[m.Name] = m
+	}
+	var transcriptSteps []protocol.SessionChildStep
+	if sel, ok := memberMap[selectedMember]; ok && sel.ConversationId != "" {
+		transcriptSteps = append([]protocol.SessionChildStep(nil), st.SessionChildSteps[sel.ConversationId]...)
+	}
+	st.mu.Unlock()
+
+	title := "Swarm"
+	if swarm.Title != nil && *swarm.Title != "" {
+		title = *swarm.Title
+	}
+
+	myui.Column().
+		Label("chat-swarm-panel").
+		Style(
+			style.NoShrink(true),
+			style.Height(252),
+			style.Width(style.Percent(100)),
+			style.Background(p.Side),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line),
+			style.Overflow(style.Clip),
+		).
+		Children(func() {
+			// Header bar with tabs: Overview | Roster | Board
+			myui.Row().
+				Style(
+					style.NoShrink(true),
+					style.Height(34),
+					style.PaddingX(12),
+					style.Gap(8),
+					style.Align(style.Center),
+					style.Justify(style.SpaceBetween),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+				).
+				Children(func() {
+					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+						components.Icon("agents", 13, p.Accent)
+						myui.Text(projectsTruncateRunes(title, 28)).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(600),
+							style.TextColor(p.Ink),
+							style.NoWrap(true),
+						)
+						segmentedTabs([]labeledSegment{
+							{ID: "overview", Display: s.L("概览", "Overview"), TestLabel: "swarm-tab-overview"},
+							{ID: "roster", Display: fmt.Sprintf("%s %d", s.L("成员", "Roster"), len(swarm.Members)), TestLabel: "swarm-tab-roster"},
+							{ID: "board", Display: fmt.Sprintf("%s %d", s.L("消息板", "Board"), max(swarm.TotalMessages, int64(len(swarm.Messages)))), TestLabel: "swarm-tab-board"},
+						}, activeTab, false, func(next string) {
+							st.mu.Lock()
+							st.SwarmTab = next
+							st.mu.Unlock()
+							st.bump(s)
+						}, p)
+					})
+
+					components.CompactIconButton("close", s.L("关闭 Swarm 面板", "Close Swarm Panel"), components.CompactToneDefault, p).
+						Label("chat-swarm-close").
+						OnClick(func() {
+							st.mu.Lock()
+							st.SwarmOpen = false
+							st.mu.Unlock()
+							st.bump(s)
+						})
+				})
+
+			// Active Swarm Tab Body
+			switch activeTab {
+			case "roster":
+				renderSwarmRosterTab(p, s, st, sessionID, swarm, selectedMember, memberMap, transcriptSteps)
+			case "board":
+				renderSwarmBoardTab(p, s, st, swarm, agentFilter, boardReversed)
+			default:
+				renderSwarmOverviewTab(p, s, st, sessionID, swarm, memberMap)
+			}
+		})
+}
+
+func renderSwarmOverviewTab(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	sessionID string,
+	swarm *protocol.SessionSwarmState,
+	memberMap map[string]protocol.SessionSwarmMember,
+) {
+	components.ScrollContainer(p, func() {
+		myui.Column().Style(style.Padding(10, 12, 10, 12), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+			if swarm.Overview != nil && (swarm.Overview.GoalTitle != nil || swarm.Overview.GoalLine != nil) {
+				myui.Column().Style(style.Gap(2)).Children(func() {
+					if swarm.Overview.GoalTitle != nil && *swarm.Overview.GoalTitle != "" {
+						myui.Text(*swarm.Overview.GoalTitle).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12.5),
+							style.FontWeight(600),
+							style.TextColor(p.Ink),
+						)
+					}
+					if swarm.Overview.GoalLine != nil && *swarm.Overview.GoalLine != "" {
+						myui.Text(*swarm.Overview.GoalLine).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11.5),
+							style.TextColor(p.Muted),
+						)
+					}
+				})
+			}
+
+			if swarm.Overview != nil && len(swarm.Overview.Threads) > 0 {
+				for _, th := range swarm.Overview.Threads {
+					thread := th
+					myui.Column().
+						Label("swarm-thread-"+thread.Id).
+						Style(
+							style.Width(style.Percent(100)),
+							style.Padding(8, 10, 8, 10),
+							style.Gap(5),
+							style.Radius(8),
+							style.Background(p.Page),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+						).
+						Children(func() {
+							myui.Text(thread.Title).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12),
+								style.FontWeight(500),
+								style.TextColor(p.Ink),
+							)
+							if thread.Goal != nil && *thread.Goal != "" {
+								myui.Text(*thread.Goal).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11),
+									style.TextColor(p.Muted),
+								)
+							}
+							for _, memberName := range thread.Members {
+								name := memberName
+								m := memberMap[name]
+								taskText := swarm.Overview.Tasks[name]
+								if taskText == "" && m.Task != nil {
+									taskText = *m.Task
+								}
+								myui.ButtonBase().
+									Label("swarm-overview-member-"+name).
+									Style(
+										style.Direction(style.Horizontal),
+										style.Width(style.Percent(100)),
+										style.Padding(4, 6, 4, 6),
+										style.Gap(6),
+										style.Align(style.Center),
+										style.Radius(5),
+										style.Cursor(style.CursorPointer),
+										style.Hover(style.Background(p.Hover)),
+									).
+									OnClick(func() {
+										st.inspectSwarmMember(s, sessionID, m)
+									}).
+									Children(func() {
+										components.StatusDot(6, swarmMemberDotColor(m.State, p))
+										myui.Text(name).Style(
+											style.Font(components.DefaultTypography.Mono),
+											style.FontSize(11),
+											style.FontWeight(600),
+											style.TextColor(p.Ink),
+											style.NoWrap(true),
+										)
+										if taskText != "" {
+											myui.Text(projectsTruncateRunes(taskText, 48)).Style(
+												style.Grow(1),
+												style.MinWidth(0),
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(11),
+												style.TextColor(p.Muted),
+												style.NoWrap(true),
+											)
+										}
+										if m.DiffAdded != nil || m.DiffRemoved != nil {
+											add, rem := int64(0), int64(0)
+											if m.DiffAdded != nil {
+												add = *m.DiffAdded
+											}
+											if m.DiffRemoved != nil {
+												rem = *m.DiffRemoved
+											}
+											myui.Text(fmt.Sprintf("+%d -%d", add, rem)).Style(
+												style.Font(components.DefaultTypography.Mono),
+												style.FontSize(10),
+												style.TextColor(p.OkInk),
+												style.NoWrap(true),
+											)
+										}
+									})
+							}
+						})
+				}
+			} else {
+				// Fallback roster summary when no explicit threads are present
+				for _, member := range swarm.Members {
+					m := member
+					myui.ButtonBase().
+						Label("swarm-overview-member-"+m.Name).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Padding(6, 8, 6, 8),
+							style.Gap(8),
+							style.Align(style.Center),
+							style.Radius(6),
+							style.Background(p.Page),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							st.inspectSwarmMember(s, sessionID, m)
+						}).
+						Children(func() {
+							components.StatusDot(6, swarmMemberDotColor(m.State, p))
+							myui.Text(m.Name).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Ink))
+							components.Tag(string(m.State), swarmMemberTone(m.State), p)
+							if m.Task != nil && *m.Task != "" {
+								myui.Text(projectsTruncateRunes(*m.Task, 52)).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+							}
+						})
+				}
+			}
+		})
+	}).Style(style.Grow(1), style.MinHeight(0))
+}
+
+func renderSwarmRosterTab(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	sessionID string,
+	swarm *protocol.SessionSwarmState,
+	selectedMember string,
+	memberMap map[string]protocol.SessionSwarmMember,
+	transcriptSteps []protocol.SessionChildStep,
+) {
+	sorted := append([]protocol.SessionSwarmMember(nil), swarm.Members...)
+	slices.SortStableFunc(sorted, func(a, b protocol.SessionSwarmMember) int {
+		if a.Role == protocol.SessionSwarmRoleCoordinator && b.Role != protocol.SessionSwarmRoleCoordinator {
+			return -1
+		}
+		if b.Role == protocol.SessionSwarmRoleCoordinator && a.Role != protocol.SessionSwarmRoleCoordinator {
+			return 1
+		}
+		return strings.Compare(a.Name, b.Name)
+	})
+
+	myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+		// Left member roster list
+		components.ScrollContainer(p, func() {
+			myui.Column().Style(style.Padding(8), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
+				for _, member := range sorted {
+					m := member
+					active := m.Name == selectedMember
+					bg := p.Page
+					border := p.Line
+					if active {
+						bg = p.Selected
+						border = p.Accent
+					}
+					myui.ButtonBase().
+						Label("swarm-roster-member-"+m.Name).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Padding(6, 8, 6, 8),
+							style.Gap(6),
+							style.Align(style.Center),
+							style.Justify(style.SpaceBetween),
+							style.Radius(6),
+							style.Background(bg),
+							style.BorderWidth(1),
+							style.BorderColor(border),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							st.inspectSwarmMember(s, sessionID, m)
+						}).
+						Children(func() {
+							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
+								components.StatusDot(6, swarmMemberDotColor(m.State, p))
+								myui.Text(m.Name).Style(
+									style.Font(components.DefaultTypography.Mono),
+									style.FontSize(11.5),
+									style.FontWeight(500),
+									style.TextColor(p.Ink),
+									style.NoWrap(true),
+								)
+							})
+							components.Tag(string(m.State), swarmMemberTone(m.State), p)
+						})
+				}
+			})
+		}).Style(style.Width(210), style.NoShrink(true), style.Height(style.Percent(100)), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line))
+
+		// Right member detail & live childTranscript viewer
+		components.ScrollContainer(p, func() {
+			myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+				sel, ok := memberMap[selectedMember]
+				if !ok {
+					myui.Text(s.L("点击左侧成员以查看其实时子代理记录", "Select a swarm member to inspect its child transcript.")).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11.5),
+						style.TextColor(p.Faint),
+					)
+					return
+				}
+				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					myui.Text(sel.Name).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+					components.Tag(string(sel.State), swarmMemberTone(sel.State), p)
+					if sel.Model != nil && *sel.Model != "" {
+						components.PillBadge(*sel.Model, p)
+					}
+				})
+				if len(transcriptSteps) == 0 {
+					myui.Text(s.L("暂无子代理执行步骤", "No transcript steps recorded yet.")).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11.5),
+						style.TextColor(p.Faint),
+					)
+					return
+				}
+				for _, step := range transcriptSteps {
+					renderSwarmChildStepRow(p, step)
+				}
+			})
+		}).Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100)))
+	})
+}
+
+func renderSwarmBoardTab(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	swarm *protocol.SessionSwarmState,
+	agentFilter string,
+	reversed bool,
+) {
+	query := strings.ToLower(strings.TrimSpace(st.SwarmBoardQuery.Get()))
+
+	var filtered []protocol.SessionSwarmMessage
+	for _, msg := range swarm.Messages {
+		if agentFilter != "all" && msg.Agent != agentFilter {
+			continue
+		}
+		if query != "" && !strings.Contains(strings.ToLower(msg.Text+" "+msg.Agent+fmt.Sprintf(" #%d", msg.Seq)), query) {
+			continue
+		}
+		filtered = append(filtered, msg)
+	}
+	if reversed {
+		slices.Reverse(filtered)
+	}
+
+	myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+		myui.Row().
+			Style(
+				style.NoShrink(true),
+				style.Padding(6, 10, 6, 10),
+				style.Gap(6),
+				style.Align(style.Center),
+				style.BorderWidth(0, 0, 1, 0),
+				style.BorderColor(p.Line),
+			).
+			Children(func() {
+				components.TextField(st.SwarmBoardQuery, s.L("搜索消息板...", "Filter board messages..."), p).
+					Label("swarm-board-search").
+					Style(style.Grow(1), style.Height(24))
+				orderLabel := s.L("正序", "Oldest")
+				if reversed {
+					orderLabel = s.L("倒序", "Newest")
+				}
+				components.ActionButton(orderLabel, components.ButtonGhost, p).
+					Label("swarm-board-reverse").
+					Style(style.Height(24), style.PaddingX(8)).
+					OnClick(func() {
+						st.mu.Lock()
+						st.SwarmBoardReversed = !st.SwarmBoardReversed
+						st.mu.Unlock()
+						st.bump(s)
+					})
+			})
+
+		components.ScrollContainer(p, func() {
+			myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+				for _, msg := range filtered {
+					m := msg
+					tokens := ParseBoardTokens(m.Text)
+					myui.Column().
+						Label(fmt.Sprintf("swarm-msg-%d", m.Seq)).
+						Style(
+							style.Width(style.Percent(100)),
+							style.Padding(7, 9, 7, 9),
+							style.Gap(4),
+							style.Radius(7),
+							style.Background(p.Page),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
+						).
+						Children(func() {
+							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+									myui.Text(fmt.Sprintf("#%d", m.Seq)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+									myui.Text(m.Agent).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Ink))
+								})
+								myui.Text(m.Time).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+							})
+							myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
+								for _, tok := range tokens {
+									switch tok.Kind {
+									case "mention":
+										myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Water))
+									case "seq":
+										myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
+									case "tag":
+										tone := components.TagToneOk
+										if tok.Value == "[stall]" || tok.Value == "[blocked]" || tok.Value == "[warn]" {
+											tone = components.TagToneWait
+										}
+										components.Tag(tok.Value, tone, p)
+									default:
+										myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+									}
+								}
+							})
+						})
+				}
+			})
+		}).Style(style.Grow(1), style.MinHeight(0))
+	})
+}
+
+func renderSwarmChildStepRow(p components.Palette, step protocol.SessionChildStep) {
+	myui.Column().
+		Label(fmt.Sprintf("swarm-transcript-step-%d", step.StepIndex)).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(7, 9, 7, 9),
+			style.Gap(4),
+			style.Radius(6),
+			style.Background(p.Page),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+					myui.Text(fmt.Sprintf("#%d", step.StepIndex)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text(step.Kind).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+				})
+				if step.InputTokens != nil || step.OutputTokens != nil {
+					inTok, outTok := int64(0), int64(0)
+					if step.InputTokens != nil {
+						inTok = *step.InputTokens
+					}
+					if step.OutputTokens != nil {
+						outTok = *step.OutputTokens
+					}
+					myui.Text(fmt.Sprintf("%s -> %s", FormatChatTokens(inTok), FormatChatTokens(outTok))).Style(
+						style.Font(components.DefaultTypography.Mono),
+						style.FontSize(10),
+						style.TextColor(p.Faint),
+					)
+				}
+			})
+			if step.Content != nil && *step.Content != "" {
+				myui.Text(*step.Content).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+			}
+			if step.Error != nil && *step.Error != "" {
+				myui.Text(*step.Error).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry))
+			}
+		})
+}
+
+func swarmMemberDotColor(state protocol.SessionSwarmMemberState, p components.Palette) style.Color {
+	switch state {
+	case protocol.SessionSwarmMemberStateWorking:
+		return p.Leaf
+	case protocol.SessionSwarmMemberStateWaiting:
+		return p.Wheat
+	case protocol.SessionSwarmMemberStateKilled:
+		return p.Berry
+	default:
+		return p.Faint
+	}
+}
+
+func swarmMemberTone(state protocol.SessionSwarmMemberState) components.TagTone {
+	switch state {
+	case protocol.SessionSwarmMemberStateWorking:
+		return components.TagToneOk
+	case protocol.SessionSwarmMemberStateWaiting:
+		return components.TagToneWait
+	case protocol.SessionSwarmMemberStateKilled:
+		return components.TagToneBad
+	default:
+		return components.TagToneNeutral
+	}
+}
+
+func (st *projectsViewState) inspectSwarmMember(s *shell.Shell, sessionID string, member protocol.SessionSwarmMember) {
+	st.mu.Lock()
+	st.SwarmTab = "roster"
+	st.SwarmSelectedMember = member.Name
+	st.mu.Unlock()
+	if sessionID != "" && member.ConversationId != "" {
+		st.loadChildTranscriptRPC(s, sessionID, member.ConversationId)
+	}
+	st.bump(s)
+}
+
+func (st *projectsViewState) toggleChatExpandedKey(s *shell.Shell, key string) {
+	st.mu.Lock()
+	if st.ChatExpandedKeys == nil {
+		st.ChatExpandedKeys = make(map[string]bool)
+	}
+	st.ChatExpandedKeys[key] = !st.ChatExpandedKeys[key]
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+func (st *projectsViewState) toggleInteractionOption(s *shell.Shell, requestID, optID string, multi bool) {
+	st.mu.Lock()
+	if st.InteractionChoices == nil {
+		st.InteractionChoices = make(map[string]map[string]bool)
+	}
+	cur := st.InteractionChoices[requestID]
+	if cur == nil || !multi {
+		cur = make(map[string]bool)
+	}
+	if multi {
+		cur[optID] = !cur[optID]
+	} else {
+		cur[optID] = true
+	}
+	st.InteractionChoices[requestID] = cur
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+func (st *projectsViewState) submitInteractionResponse(
+	s *shell.Shell,
+	sessionID string,
+	req protocol.SessionInteractionRequest,
+	picked map[string]bool,
+) {
+	custom := strings.TrimSpace(st.InteractionReplyInput.Get())
+	if custom != "" {
+		st.respondInteractionRPC(s, sessionID, req.RequestId, custom, false)
+		return
+	}
+	var chosenIDs []string
+	for _, opt := range req.Options {
+		if picked[opt.Id] {
+			chosenIDs = append(chosenIDs, opt.Id)
+		}
+	}
+	if s != nil && s.Bridge != nil && sessionID != "" && req.RequestId != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		payload := protocol.SessionRespondInteractionInput{
+			Id:        sessionID,
+			RequestId: req.RequestId,
+			Cancelled: new(false),
+		}
+		if req.MultiSelect {
+			payload.OptionIds = &chosenIDs
+		} else if len(chosenIDs) > 0 {
+			payload.OptionId = new(chosenIDs[0])
+		}
+		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionRespondInteraction.Op(), payload)
+	}
+	st.mu.Lock()
+	st.ResolvedRequests[req.RequestId] = true
+	st.mu.Unlock()
+	st.InteractionReplyInput.Set("")
+	st.loadSessionEventsRPC(s, sessionID)
+	st.bump(s)
+}
+
+func (st *projectsViewState) removePendingAttachment(s *shell.Shell, idx int) {
+	st.mu.Lock()
+	if idx >= 0 && idx < len(st.PendingAttachments) {
+		st.PendingAttachments = append(st.PendingAttachments[:idx], st.PendingAttachments[idx+1:]...)
+	}
+	if idx >= 0 && idx < len(st.PendingAttachNames) {
+		st.PendingAttachNames = append(st.PendingAttachNames[:idx], st.PendingAttachNames[idx+1:]...)
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+func (st *projectsViewState) executeSlashItem(s *shell.Shell, repo *projectRepoEntry, sessionID string, item SlashItem) {
+	switch item.Action {
+	case SlashActionCompact:
+		st.ChatDraft.Set("")
+		st.compactSessionRPC(s, sessionID)
+	case SlashActionClear:
+		st.ChatDraft.Set("")
+		st.mu.Lock()
+		st.PendingAttachments = nil
+		st.PendingAttachNames = nil
+		st.SessionStatusNotice = s.L("已清空当前草稿", "Cleared draft")
+		st.mu.Unlock()
+		st.bump(s)
+	case SlashActionStop:
+		st.ChatDraft.Set("")
+		st.stopSessionRPC(s, sessionID)
+	case SlashActionModel:
+		st.ChatDraft.Set("")
+		st.cycleChatModelRPC(s, sessionID)
+	case SlashActionEffort:
+		st.ChatDraft.Set("")
+		st.cycleChatEffortRPC(s, sessionID)
+	case SlashActionPlan:
+		st.ChatDraft.Set("")
+		st.mu.Lock()
+		if st.ActivePermissionMode == protocol.SessionPermissionModePlan {
+			st.ActivePermissionMode = protocol.SessionPermissionModeAsk
+		} else {
+			st.ActivePermissionMode = protocol.SessionPermissionModePlan
+		}
+		mode := st.ActivePermissionMode
+		st.mu.Unlock()
+		if s != nil && s.Bridge != nil && sessionID != "" {
+			ctx, cancel := rpcTimeoutCtx()
+			defer cancel()
+			_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+				Id:             sessionID,
+				PermissionMode: new(mode),
+			})
+		}
+		st.bump(s)
+	case SlashActionReview:
+		st.ChatDraft.Set("")
+		st.sendSessionPromptRPC(s, repo, "Review the current uncommitted Git diff and summarize any bugs or risks.")
+	default:
+		st.ChatDraft.Set("/" + item.Name + " ")
+		st.bump(s)
+	}
+}
+
+func (st *projectsViewState) submitChatComposer(s *shell.Shell, repo *projectRepoEntry, sessionID string) {
+	draft := strings.TrimSpace(st.ChatDraft.Get())
+	if sq, ok := SlashQuery(draft); ok && sq != "" {
+		st.mu.Lock()
+		cmds := append([]protocol.SessionSlashCommand(nil), st.SlashCommands...)
+		st.mu.Unlock()
+		matches := SlashItems(cmds, sq)
+		if len(matches) > 0 && strings.EqualFold(matches[0].Name, sq) && matches[0].Action != "" {
+			st.executeSlashItem(s, repo, sessionID, matches[0])
+			return
+		}
+	}
+	st.sendSessionPromptRPC(s, repo, draft)
+}
+
+func (st *projectsViewState) cycleChatModelRPC(s *shell.Shell, sessionID string) {
+	models := []string{"claude-sonnet-4-6", "claude-opus-4-6", "gpt-5.4", "gemini-3-pro"}
+	st.mu.Lock()
+	next := models[0]
+	for i, m := range models {
+		if m == st.ActiveModel {
+			next = models[(i+1)%len(models)]
+			break
+		}
+	}
+	st.ActiveModel = next
+	st.SessionStatusNotice = fmt.Sprintf("%s: %s", s.L("已切换模型", "Switched model"), next)
+	st.mu.Unlock()
+
+	if s != nil && s.Bridge != nil && sessionID != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			Id:    sessionID,
+			Model: new(next),
+		})
+	}
+	st.bump(s)
+}
+
+func (st *projectsViewState) cycleChatEffortRPC(s *shell.Shell, sessionID string) {
+	levels := []string{"low", "medium", "high"}
+	st.mu.Lock()
+	next := levels[0]
+	for i, lv := range levels {
+		if lv == st.ActiveEffort {
+			next = levels[(i+1)%len(levels)]
+			break
+		}
+	}
+	st.ActiveEffort = next
+	st.mu.Unlock()
+
+	if s != nil && s.Bridge != nil && sessionID != "" {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+			Id:     sessionID,
+			Effort: new(next),
+		})
+	}
+	st.bump(s)
+}
+
+func (st *projectsViewState) toggleVoiceDictate(s *shell.Shell) {
+	st.mu.Lock()
+	st.VoiceRecording = !st.VoiceRecording
+	rec := st.VoiceRecording
+	if rec {
+		st.SessionStatusNotice = s.L("正在聆听语音输入...", "Listening for voice dictation...")
+	} else {
+		st.SessionStatusNotice = s.L("已停止语音输入", "Voice dictation stopped")
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+// ProjectsChatSnapshot exposes read-only Agent ChatUI state for behavioral tests and telemetry.
+type ProjectsChatSnapshot struct {
+	ActiveSessionID string
+	ActiveRuntime   string
+	ActiveModel     string
+	ActiveEffort    string
+	PermissionMode  protocol.SessionPermissionMode
+	Draft           string
+	EventCount      int
+	AttachCount     int
+	TelemetryOpen   bool
+	TaskHudOpen     bool
+	SwarmOpen       bool
+	SwarmTab        string
+	SwarmMember     string
+	VoiceRecording  bool
+	StatusNotice    string
+	ExpandedKeys    map[string]bool
+	ResolvedCount   int
+}
+
+// SnapshotProjectsChatUI returns a thread-safe snapshot of `/projects` Agent ChatUI state.
+func SnapshotProjectsChatUI(w *Workbench) ProjectsChatSnapshot {
+	st := projectsStateFor(w)
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var sid string
+	if repo := st.activeRepoLocked(); repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			sid = sw.SessionID()
+		}
+	}
+	exp := make(map[string]bool, len(st.ChatExpandedKeys))
+	maps.Copy(exp, st.ChatExpandedKeys)
+	return ProjectsChatSnapshot{
+		ActiveSessionID: sid,
+		ActiveRuntime:   st.ActiveRuntime,
+		ActiveModel:     st.ActiveModel,
+		ActiveEffort:    st.ActiveEffort,
+		PermissionMode:  st.ActivePermissionMode,
+		Draft:           st.ChatDraft.Get(),
+		EventCount:      len(st.SessionEvents[sid]),
+		AttachCount:     len(st.PendingAttachments),
+		TelemetryOpen:   st.TelemetryOpen,
+		TaskHudOpen:     st.TaskHudOpen,
+		SwarmOpen:       st.SwarmOpen,
+		SwarmTab:        st.SwarmTab,
+		SwarmMember:     st.SwarmSelectedMember,
+		VoiceRecording:  st.VoiceRecording,
+		StatusNotice:    st.SessionStatusNotice,
+		ExpandedKeys:    exp,
+		ResolvedCount:   len(st.ResolvedRequests),
+	}
+}
+
+// InjectProjectsChatStateForTest seeds session events and swarm state into a headless test Workbench
+// so interactive ChatFeed / PlanCard / PromptCards / FloatingTaskHud / TelemetryPopover / SwarmPanel
+// rendering and RPC flows can be verified deterministically.
+func InjectProjectsChatStateForTest(
+	w *Workbench,
+	s *shell.Shell,
+	sessionID string,
+	events []protocol.SessionEvent,
+	swarm *protocol.SessionSwarmState,
+	slashCmds []protocol.SessionSlashCommand,
+) {
+	st := projectsStateFor(w)
+	st.mu.Lock()
+	if repo := st.activeRepoLocked(); repo != nil {
+		repo.Layout.EnsureSession(repo.Path)
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sessionID != "" {
+			sw.Chat.Kind.SessionID = sessionID
+		}
+	}
+	if sessionID != "" && events != nil {
+		st.SessionEvents[sessionID] = append([]protocol.SessionEvent(nil), events...)
+	}
+	if swarm != nil {
+		st.SessionSwarms[sessionID] = swarm
+	}
+	if slashCmds != nil {
+		st.SlashCommands = append([]protocol.SessionSlashCommand(nil), slashCmds...)
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}

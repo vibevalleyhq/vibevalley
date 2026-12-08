@@ -41,6 +41,19 @@ type channelComposerExtra struct {
 	issueTitleDraft   *myui.Signal[string]
 	crons             []protocol.Cron
 	statusNotice      string
+
+	// Deep Channel ChatUI state (ChannelPanels, EmojiPicker, QuickSwitcher, Thread, Mentions, Shiki wrap)
+	rightPanel        ChannelPanelKind
+	threadRootMsg     *protocol.ChatMessage
+	threadReplyDraft  *myui.Signal[string]
+	threadReplies     map[string][]LocalChatMessage
+	emojiPickerOpen   bool
+	emojiPickerMsgID  protocol.MessageId
+	emojiSearchQuery  *myui.Signal[string]
+	quickSwitcherOpen bool
+	quickSwitchQuery  *myui.Signal[string]
+	pickedNames       []PickedChannelName
+	codeWrapMap       map[string]bool
 }
 
 var (
@@ -54,14 +67,19 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 	ex, ok := channelExtras[w]
 	if !ok {
 		ex = &channelComposerExtra{
-			teammatesOpen:   true,
-			createName:      myui.NewSignal(""),
-			createDesc:      myui.NewSignal(""),
-			editChName:      myui.NewSignal(""),
-			editChDesc:      myui.NewSignal(""),
-			searchQuery:     myui.NewSignal(""),
-			editMsgDraft:    myui.NewSignal(""),
-			issueTitleDraft: myui.NewSignal(""),
+			teammatesOpen:    true,
+			createName:       myui.NewSignal(""),
+			createDesc:       myui.NewSignal(""),
+			editChName:       myui.NewSignal(""),
+			editChDesc:       myui.NewSignal(""),
+			searchQuery:      myui.NewSignal(""),
+			editMsgDraft:     myui.NewSignal(""),
+			issueTitleDraft:  myui.NewSignal(""),
+			threadReplyDraft: myui.NewSignal(""),
+			threadReplies:    make(map[string][]LocalChatMessage),
+			emojiSearchQuery: myui.NewSignal(""),
+			quickSwitchQuery: myui.NewSignal(""),
+			codeWrapMap:      make(map[string]bool),
 		}
 		channelExtras[w] = ex
 	}
@@ -112,11 +130,14 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 		w.ChannelDraft.Set("")
 	}
 	var attachIDs []string
+	var picked []PickedChannelName
 	channelExtraMu.Lock()
 	if ex, ok := channelExtras[w]; ok {
 		if ex.pendingAttachID != "" {
 			attachIDs = append(attachIDs, ex.pendingAttachID)
 		}
+		picked = append(picked, ex.pickedNames...)
+		ex.pickedNames = nil
 		ex.pendingNoteCardID = ""
 		ex.pendingAttachment = ""
 		ex.pendingAttachID = ""
@@ -125,9 +146,10 @@ func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, body, noteCard
 
 	if s != nil && s.Bridge != nil {
 		reqKey := fmt.Sprintf("collab:send:%s:%d", channelID, seq)
+		wireText := SpellOutChannelMentions(text, picked)
 		req := protocol.SayRequest{
 			Id:      channelID,
-			Text:    text,
+			Text:    wireText,
 			SendKey: &reqKey,
 		}
 		if len(attachIDs) > 0 {
@@ -552,14 +574,34 @@ func (w *Workbench) renderChannelsView(s *shell.Shell) {
 		}
 	}
 
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	quickOpen := ex.quickSwitcherOpen
+	emojiOpen := ex.emojiPickerOpen
+	channelExtraMu.Unlock()
+	var sessions []protocol.SessionView
+	if ss := s.Bridge.Sessions(); ss != nil {
+		sessions = ss.Sessions
+	}
+
 	// Exact 2-column Papertrails Chat layout matching live VDP chat-channel-light.png:
-	// left 252px sidebar + right main timeline extending cleanly from top to bottom.
-	myui.Row().
+	// left 288px sidebar + right main timeline (+ optional right ChannelPanels drawer / QuickSwitcher / EmojiPicker).
+	myui.Box().
 		Label("channels-view").
 		Style(style.Grow(1), style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			w.renderChannelSidebar(s, p, channels, collab.ChannelSummary, mentionCountByChannel, activeID, chFilter)
-			w.renderChannelTimelinePane(s, p, activeCh, activeID, chTab, mentions)
+			myui.Row().
+				Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).
+				Children(func() {
+					w.renderChannelSidebar(s, p, channels, collab.ChannelSummary, mentionCountByChannel, activeID, chFilter)
+					w.renderChannelTimelinePane(s, p, activeCh, activeID, chTab, mentions)
+				})
+			if quickOpen {
+				w.RenderQuickSwitcher(s, p, channels, sessions)
+			}
+			if emojiOpen {
+				w.RenderEmojiPicker(s, p)
+			}
 		})
 }
 
@@ -713,7 +755,7 @@ func (w *Workbench) renderChannelSidebar(
 						style.Hover(style.Background(p.Hover)),
 						style.Cursor(style.CursorPointer),
 					).OnClick(func() {
-						s.ToggleCommandPalette()
+						w.OpenQuickSwitcher(s, true)
 					}).Children(func() {
 						components.Icon("search", 14, p.Muted)
 					})
@@ -1239,20 +1281,16 @@ func (w *Workbench) renderChannelTimelinePane(
 					s.Bump()
 				})
 				components.IconButton("search", s.L("搜索消息", "Search channel"), false, p).Label("channel-search-toggle").OnClick(func() {
-					channelExtraMu.Lock()
-					ex.searchOpen = !ex.searchOpen
-					channelExtraMu.Unlock()
-					s.Bump()
+					w.OpenChannelPanel(s, ChannelPanelSearch, nil)
 				})
 				components.IconButton("more", s.L("更多选项", "Channel options"), false, p).Label("channel-options-toggle").OnClick(func() {
 					channelExtraMu.Lock()
-					ex.optionsOpen = !ex.optionsOpen
-					if ex.optionsOpen && activeCh != nil {
+					if activeCh != nil {
 						ex.editChName.Set(channelDisplayName(*activeCh))
 						ex.editChDesc.Set(activeCh.Description)
 					}
 					channelExtraMu.Unlock()
-					s.Bump()
+					w.OpenChannelPanel(s, ChannelPanelInfo, nil)
 				})
 			})
 
@@ -1384,249 +1422,259 @@ func (w *Workbench) renderChannelTimelinePane(
 				return
 			}
 
-			// Bubble-free Papertrails message timeline centered to max-w-3xl (768px) per MessageList.tsx:223.
-			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-				components.ScrollContainer(p, func() {
-					myui.Column().
-						Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(16, 16, 16, 16)).
-						Children(func() {
+			// Main timeline + optional right ChannelPanels drawer (Thread / Pins / Search / Info — hidden at rest).
+			myui.Row().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
+				myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
+					// Bubble-free Papertrails message timeline centered to max-w-3xl (768px) per MessageList.tsx:223.
+					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
+						components.ScrollContainer(p, func() {
 							myui.Column().
-								Label("channel-messages").
-								Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(16)).
+								Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(16, 16, 16, 16)).
 								Children(func() {
-									for _, msg := range chanMsgs {
-										w.renderChannelMessageRow(s, p, channelMsgView{
-											ID:        msg.Id,
-											ChannelID: activeID,
-											Repo:      repoName,
-											Author:    msg.Name,
-											Role:      messageRoleHint(msg),
-											Text:      msg.Text,
-											At:        msg.At,
-											Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
-											Reactions: msg.Reactions,
-											Note:      msg.Note,
-										})
-									}
-									if len(chanMsgs) == 0 && activeCh != nil && activeCh.Last != nil {
-										last := activeCh.Last
-										w.renderChannelMessageRow(s, p, channelMsgView{
-											Author: last.Name,
-											Role:   "orchestrator",
-											Text:   last.Text,
-											At:     last.At,
-										})
-									}
-									for _, lm := range localMsgs {
-										var nc *protocol.NoteCard
-										if lm.NoteCardID != "" {
-											nc = &protocol.NoteCard{
-												ID:       lm.NoteCardID,
-												Title:    lm.NoteCardID,
-												NoteType: protocol.NoteTypeDoc,
-												Version:  1,
+									myui.Column().
+										Label("channel-messages").
+										Style(style.Width(style.Percent(100)), style.MaxWidth(768), style.Gap(16)).
+										Children(func() {
+											for _, msg := range chanMsgs {
+												w.renderChannelMessageRow(s, p, channelMsgView{
+													ID:        msg.Id,
+													ChannelID: activeID,
+													Repo:      repoName,
+													Author:    msg.Name,
+													Role:      messageRoleHint(msg),
+													Text:      msg.Text,
+													At:        msg.At,
+													Pinned:    msg.Pinned != nil && *msg.Pinned > 0,
+													Reactions: msg.Reactions,
+													Note:      msg.Note,
+												})
 											}
-										}
-										w.renderChannelMessageRow(s, p, channelMsgView{
-											Author:     lm.Author,
-											Role:       "owner",
-											Text:       lm.Body,
-											Note:       nc,
-											Optimistic: lm.Optimistic,
+											if len(chanMsgs) == 0 && activeCh != nil && activeCh.Last != nil {
+												last := activeCh.Last
+												w.renderChannelMessageRow(s, p, channelMsgView{
+													Author: last.Name,
+													Role:   "orchestrator",
+													Text:   last.Text,
+													At:     last.At,
+												})
+											}
+											for _, lm := range localMsgs {
+												var nc *protocol.NoteCard
+												if lm.NoteCardID != "" {
+													nc = &protocol.NoteCard{
+														ID:       lm.NoteCardID,
+														Title:    lm.NoteCardID,
+														NoteType: protocol.NoteTypeDoc,
+														Version:  1,
+													}
+												}
+												w.renderChannelMessageRow(s, p, channelMsgView{
+													Author:     lm.Author,
+													Role:       "owner",
+													Text:       lm.Body,
+													Note:       nc,
+													Optimistic: lm.Optimistic,
+												})
+											}
+											if len(chanMsgs) == 0 && (activeCh == nil || activeCh.Last == nil) && len(localMsgs) == 0 {
+												components.EmptyCard(
+													s.L("还没有消息", "No messages yet"),
+													s.L("发一句话，或用 @ 叫队友和全能主助手一起推进任务。", "Say something or @mention a teammate or orchestrator to get started."),
+													"", "", nil, p,
+												)
+											}
 										})
-									}
-									if len(chanMsgs) == 0 && (activeCh == nil || activeCh.Last == nil) && len(localMsgs) == 0 {
-										components.EmptyCard(
-											s.L("还没有消息", "No messages yet"),
-											s.L("发一句话，或用 @ 叫队友和全能主助手一起推进任务。", "Say something or @mention a teammate or orchestrator to get started."),
-											"", "", nil, p,
-										)
-									}
 								})
-						})
-				})
-			})
-
-			// Bottom Composer Area matching Composer.tsx (max-w-3xl, rounded-lg border-line bg-page, no resting shadow)
-			myui.Column().
-				Label("channel-composer").
-				Style(
-					style.Width(style.Percent(100)),
-					style.NoShrink(true),
-					style.Padding(10, 16, 14, 16),
-					style.Align(style.Center),
-					style.Background(p.Page),
-					style.BorderWidth(1, 0, 0, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Column().Style(
-						style.Width(style.Percent(100)),
-						style.MaxWidth(768),
-						style.Radius(components.DefaultRadii.LG),
-						style.Background(p.Page),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Overflow(style.Clip),
-					).Children(func() {
-						// Flush soft-rose readiness strip when no chat model API key is configured.
-						if !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != "" {
-							myui.Row().Style(
-								style.Width(style.Percent(100)),
-								style.Padding(4, 4, 4, 12),
-								style.Gap(8),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-								style.Background(p.BadSoft),
-								style.BorderWidth(0, 0, 1, 0),
-								style.BorderColor(p.Line),
-							).Children(func() {
-								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-									components.Icon("warn", 13, p.Berry)
-									myui.Text(s.L("回不了话：还没填对话模型的 API 密钥", "Can't reply yet: configure a chat model API key")).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(400),
-										style.TextColor(p.Berry),
-										style.NoWrap(true),
-									)
-								})
-								myui.ButtonBase().Label(s.L("去设置", "Settings")).Style(
-									style.Height(24),
-									style.PaddingX(8),
-									style.NoShrink(true),
-									style.Align(style.Center),
-									style.Justify(style.Center),
-									style.Radius(components.DefaultRadii.MD),
-									style.Background(p.Page),
-									style.BorderWidth(1),
-									style.BorderColor(p.Line),
-									style.Cursor(style.CursorPointer),
-								).OnClick(func() {
-									s.Navigate("/settings/providers")
-								}).Children(func() {
-									myui.Text(s.L("去设置", "Settings")).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(400),
-										style.TextColor(p.Berry),
-										style.NoWrap(true),
-									)
-								})
-							})
-						}
-
-						// Pending NoteCard / Attachment strip
-						if pendingNote != "" || pendingAttach != "" {
-							myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
-								if pendingNote != "" {
-									softChip("NoteCard: "+pendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
-									components.IconButton("close", s.L("移除笔记卡片", "Remove NoteCard"), false, p).OnClick(func() {
-										w.SetPendingChannelNoteCard(s, "")
-									})
-								}
-								if pendingAttach != "" {
-									softChip(pendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
-								}
-							})
-						}
-
-						// Borderless input line (Composer.tsx:580: min-h-12 px-3 pt-2.5 pb-1.5 text-sm)
-						myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 6, 12)).Children(func() {
-							inp := myui.TextInputBase(w.ChannelDraft)
-							inp.Style(
-								style.Width(style.Percent(100)),
-								style.Height(30),
-								style.Padding(0),
-								style.Background(style.Transparent),
-								style.BorderWidth(0),
-								style.TextColor(p.Ink),
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(13),
-							)
-							inp.Placeholder(fmt.Sprintf("%s #%s", s.L("发送消息至", "Message"), displayName))
-						})
-
-						// Bottom composer icon bar (Composer.tsx:645: h-9 px-2 pb-1.5 gap-1)
-						myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-								components.IconButton("mention", s.L("提及队友 (@)", "Mention (@)"), false, p).OnClick(func() {
-									if w.ChannelDraft != nil {
-										w.ChannelDraft.Set(w.ChannelDraft.Get() + "@")
-									}
-									s.Bump()
-								})
-								components.IconButton("command", s.L("快捷指令 (/)", "Slash command (/)"), false, p).OnClick(func() {
-									if w.ChannelDraft != nil {
-										w.ChannelDraft.Set("/")
-									}
-									s.Bump()
-								})
-							})
-
-							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-								components.IconButton("record", s.L("语音输入", "Voice dictation"), false, p).OnClick(func() {
-									s.Bump()
-								})
-								components.IconButton("attach", s.L("添加附件", "Attach File"), pendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
-									if pendingAttach == "" {
-										_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
-									} else {
-										channelExtraMu.Lock()
-										ex.pendingAttachment = ""
-										ex.pendingAttachID = ""
-										channelExtraMu.Unlock()
-										s.Bump()
-									}
-								})
-								components.IconButton("notes", s.L("挂载笔记卡片", "Attach Note"), pendingNote != "", p).OnClick(func() {
-									if pendingNote == "" {
-										w.SetPendingChannelNoteCard(s, "note-spec-1")
-									} else {
-										w.SetPendingChannelNoteCard(s, "")
-									}
-								})
-								components.IconButton("react", s.L("表情", "Emoji"), false, p).OnClick(func() {
-									s.Bump()
-								})
-
-								targetChannel := activeID
-								if targetChannel == "" {
-									targetChannel = "general"
-								}
-								canSend := (w.ChannelDraft != nil && strings.TrimSpace(w.ChannelDraft.Get()) != "") || pendingNote != ""
-								sendBg := p.Side
-								sendFg := p.Faint
-								if canSend {
-									sendBg = p.Accent
-									sendFg = p.OnAccent
-								}
-								myui.ButtonBase().
-									Label("Send").
-									Tooltip(s.L("发送消息", "Send")).
-									Style(
-										style.Width(28),
-										style.Height(28),
-										style.NoShrink(true),
-										style.Align(style.Center),
-										style.Justify(style.Center),
-										style.Radius(components.DefaultRadii.MD),
-										style.Background(sendBg),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										channelExtraMu.Lock()
-										noteCard := ex.pendingNoteCardID
-										channelExtraMu.Unlock()
-										w.SendChannelMessage(s, targetChannel, w.ChannelDraft.Get(), noteCard)
-									}).
-									Children(func() {
-										components.Icon("send", 13.5, sendFg)
-									})
-							})
 						})
 					})
+
+					// Bottom Composer Area matching Composer.tsx (max-w-3xl, rounded-lg border-line bg-page, no resting shadow)
+					myui.Column().
+						Label("channel-composer").
+						Style(
+							style.Width(style.Percent(100)),
+							style.NoShrink(true),
+							style.Padding(10, 16, 14, 16),
+							style.Align(style.Center),
+							style.Background(p.Page),
+							style.BorderWidth(1, 0, 0, 0),
+							style.BorderColor(p.Line),
+						).
+						Children(func() {
+							w.RenderComposerAutocomplete(s, p)
+							if ss := s.Bridge.Sessions(); ss != nil {
+								RenderChannelPresenceStrip(p, ss.Sessions)
+							}
+							myui.Column().Style(
+								style.Width(style.Percent(100)),
+								style.MaxWidth(768),
+								style.Radius(components.DefaultRadii.LG),
+								style.Background(p.Page),
+								style.BorderWidth(1),
+								style.BorderColor(p.Line),
+								style.Overflow(style.Clip),
+							).Children(func() {
+								// Flush soft-rose readiness strip when no chat model API key is configured.
+								if !hasConfiguredProvider && activeCh != nil && activeCh.Orchestrator != nil && *activeCh.Orchestrator != "" {
+									myui.Row().Style(
+										style.Width(style.Percent(100)),
+										style.Padding(4, 4, 4, 12),
+										style.Gap(8),
+										style.Align(style.Center),
+										style.Justify(style.SpaceBetween),
+										style.Background(p.BadSoft),
+										style.BorderWidth(0, 0, 1, 0),
+										style.BorderColor(p.Line),
+									).Children(func() {
+										myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
+											components.Icon("warn", 13, p.Berry)
+											myui.Text(s.L("回不了话：还没填对话模型的 API 密钥", "Can't reply yet: configure a chat model API key")).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(12),
+												style.FontWeight(400),
+												style.TextColor(p.Berry),
+												style.NoWrap(true),
+											)
+										})
+										myui.ButtonBase().Label(s.L("去设置", "Settings")).Style(
+											style.Height(24),
+											style.PaddingX(8),
+											style.NoShrink(true),
+											style.Align(style.Center),
+											style.Justify(style.Center),
+											style.Radius(components.DefaultRadii.MD),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+											style.Cursor(style.CursorPointer),
+										).OnClick(func() {
+											s.Navigate("/settings/providers")
+										}).Children(func() {
+											myui.Text(s.L("去设置", "Settings")).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(12),
+												style.FontWeight(400),
+												style.TextColor(p.Berry),
+												style.NoWrap(true),
+											)
+										})
+									})
+								}
+
+								// Pending NoteCard / Attachment strip
+								if pendingNote != "" || pendingAttach != "" {
+									myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
+										if pendingNote != "" {
+											softChip("NoteCard: "+pendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
+											components.IconButton("close", s.L("移除笔记卡片", "Remove NoteCard"), false, p).OnClick(func() {
+												w.SetPendingChannelNoteCard(s, "")
+											})
+										}
+										if pendingAttach != "" {
+											softChip(pendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
+										}
+									})
+								}
+
+								// Borderless input line (Composer.tsx:580: min-h-12 px-3 pt-2.5 pb-1.5 text-sm)
+								myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 6, 12)).Children(func() {
+									inp := myui.TextInputBase(w.ChannelDraft)
+									inp.Style(
+										style.Width(style.Percent(100)),
+										style.Height(30),
+										style.Padding(0),
+										style.Background(style.Transparent),
+										style.BorderWidth(0),
+										style.TextColor(p.Ink),
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+									)
+									inp.Placeholder(fmt.Sprintf("%s #%s", s.L("发送消息至", "Message"), displayName))
+								})
+
+								// Bottom composer icon bar (Composer.tsx:645: h-9 px-2 pb-1.5 gap-1)
+								myui.Row().Style(style.Height(36), style.Width(style.Percent(100)), style.Padding(0, 8, 6, 8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+										components.IconButton("mention", s.L("提及队友 (@)", "Mention (@)"), false, p).OnClick(func() {
+											if w.ChannelDraft != nil {
+												w.ChannelDraft.Set(w.ChannelDraft.Get() + "@")
+											}
+											s.Bump()
+										})
+										components.IconButton("command", s.L("快捷指令 (/)", "Slash command (/)"), false, p).OnClick(func() {
+											if w.ChannelDraft != nil {
+												w.ChannelDraft.Set("/")
+											}
+											s.Bump()
+										})
+									})
+
+									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+										components.IconButton("record", s.L("语音输入", "Voice dictation"), false, p).OnClick(func() {
+											s.Bump()
+										})
+										components.IconButton("attach", s.L("添加附件", "Attach File"), pendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
+											if pendingAttach == "" {
+												_ = w.UploadChannelAttachment(s, "channel-note.md", "text/markdown", []byte("# Channel Attachment\n"))
+											} else {
+												channelExtraMu.Lock()
+												ex.pendingAttachment = ""
+												ex.pendingAttachID = ""
+												channelExtraMu.Unlock()
+												s.Bump()
+											}
+										})
+										components.IconButton("notes", s.L("挂载笔记卡片", "Attach Note"), pendingNote != "", p).OnClick(func() {
+											if pendingNote == "" {
+												w.SetPendingChannelNoteCard(s, "note-spec-1")
+											} else {
+												w.SetPendingChannelNoteCard(s, "")
+											}
+										})
+										components.IconButton("react", s.L("表情", "Emoji"), false, p).Label("channel-composer-emoji").OnClick(func() {
+											w.OpenEmojiPicker(s, "")
+										})
+
+										targetChannel := activeID
+										if targetChannel == "" {
+											targetChannel = "general"
+										}
+										canSend := (w.ChannelDraft != nil && strings.TrimSpace(w.ChannelDraft.Get()) != "") || pendingNote != ""
+										sendBg := p.Side
+										sendFg := p.Faint
+										if canSend {
+											sendBg = p.Accent
+											sendFg = p.OnAccent
+										}
+										myui.ButtonBase().
+											Label("Send").
+											Tooltip(s.L("发送消息", "Send")).
+											Style(
+												style.Width(28),
+												style.Height(28),
+												style.NoShrink(true),
+												style.Align(style.Center),
+												style.Justify(style.Center),
+												style.Radius(components.DefaultRadii.MD),
+												style.Background(sendBg),
+												style.Cursor(style.CursorPointer),
+											).
+											OnClick(func() {
+												channelExtraMu.Lock()
+												noteCard := ex.pendingNoteCardID
+												channelExtraMu.Unlock()
+												w.SendChannelMessage(s, targetChannel, w.ChannelDraft.Get(), noteCard)
+											}).
+											Children(func() {
+												components.Icon("send", 13.5, sendFg)
+											})
+									})
+								})
+							})
+						})
 				})
+				w.RenderChannelPanels(s, p, activeCh, activeID, chanMsgs)
+			})
 		})
 }
 
@@ -1769,24 +1817,32 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							eIn := myui.TextInput(ex.editMsgDraft)
 							eIn.Style(style.Grow(1), style.Height(26), style.FontSize(12))
-							components.ActionButton(s.L("保存编辑", "Save Edit"), components.ButtonSecondary, p).Label("msg-edit-save-"+string(msg.ID)).OnClick(func() {
+							components.ActionButton(s.L("保存编辑", "Save Edit"), components.ButtonSecondary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(func() {
 								_ = w.UpdateChannelMessage(s, msg.ID, ex.editMsgDraft.Get())
 							})
 						})
 						myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-							components.ActionButton(s.L("置顶", "Pin"), components.ButtonGhost, p).Label("msg-pin-"+string(msg.ID)).OnClick(func() {
+							components.ActionButton(s.L("表情", "React"), components.ButtonGhost, p).Label("msg-react-" + string(msg.ID)).OnClick(func() {
+								w.OpenEmojiPicker(s, msg.ID)
+							})
+							components.ActionButton(s.L("置顶", "Pin"), components.ButtonGhost, p).Label("msg-pin-" + string(msg.ID)).OnClick(func() {
 								_ = w.SetMessagePinned(s, msg.ID, !msg.Pinned)
 							})
-							components.ActionButton(s.L("话题", "Thread"), components.ButtonGhost, p).Label("msg-thread-"+string(msg.ID)).OnClick(func() {
+							components.ActionButton(s.L("话题", "Thread"), components.ButtonGhost, p).Label("msg-thread-" + string(msg.ID)).OnClick(func() {
 								_ = w.CreateMessageThread(s, msg.ID)
+								root := protocol.ChatMessage{Id: msg.ID, Name: msg.Author, Text: msg.Text, At: msg.At}
+								w.OpenChannelPanel(s, ChannelPanelThread, &root)
 							})
-							components.ActionButton(s.L("朗读", "Speak"), components.ButtonGhost, p).Label("msg-speak-"+string(msg.ID)).OnClick(func() {
+							components.ActionButton(s.L("转为工单", "To Issue"), components.ButtonGhost, p).Label("msg-to-issue-" + string(msg.ID)).OnClick(func() {
+								_ = w.CreateChannelIssue(s, truncateDisplayCols(msg.Text, 64), msg.Repo)
+							})
+							components.ActionButton(s.L("朗读", "Speak"), components.ButtonGhost, p).Label("msg-speak-" + string(msg.ID)).OnClick(func() {
 								_ = w.SpeakChannelMessage(s, string(msg.ID), msg.Text)
 							})
-							components.ActionButton(s.L("记入记忆", "Remember"), components.ButtonGhost, p).Label("msg-memory-"+string(msg.ID)).OnClick(func() {
+							components.ActionButton(s.L("记入记忆", "Remember"), components.ButtonGhost, p).Label("msg-memory-" + string(msg.ID)).OnClick(func() {
 								_ = w.SaveMessageMemory(s, msg.Author, msg.Text, msg.Repo)
 							})
-							components.ActionButton(s.L("删除", "Delete"), components.ButtonGhost, p).Label("msg-delete-"+string(msg.ID)).OnClick(func() {
+							components.ActionButton(s.L("删除", "Delete"), components.ButtonGhost, p).Label("msg-delete-" + string(msg.ID)).OnClick(func() {
 								_ = w.DeleteChannelMessage(s, msg.ID)
 							})
 						})
@@ -2177,10 +2233,10 @@ func (w *Workbench) renderChannelCronsTab(s *shell.Shell, p components.Palette, 
 				if !cur.Enabled {
 					toggleLbl = s.L("启用", "Enable")
 				}
-				components.ActionButton(toggleLbl, components.ButtonSecondary, p).Label("cron-toggle-"+cur.Id).OnClick(func() {
+				components.ActionButton(toggleLbl, components.ButtonSecondary, p).Label("cron-toggle-" + cur.Id).OnClick(func() {
 					_ = w.UpdateChannelCron(s, cur.Id, !cur.Enabled)
 				})
-				components.ActionButton(s.L("删除", "Delete"), components.ButtonGhost, p).Label("cron-delete-"+cur.Id).OnClick(func() {
+				components.ActionButton(s.L("删除", "Delete"), components.ButtonGhost, p).Label("cron-delete-" + cur.Id).OnClick(func() {
 					_ = w.DeleteChannelCron(s, cur.Id)
 				})
 			})

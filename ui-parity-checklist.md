@@ -27,11 +27,12 @@
 - **Pre-Polish -> Round 1 -> Final 21-Frame Parity (Waves A+B+C+D)**:
   - Pages Evaluated: `10/12` -> `12/12` -> **`21/21` (`0` missing, `0` fallbacks, ALL live Rust/Swift baselines at exact `1440×900` + Island `443×42`/`490×190`)**
   - 21-Frame Overall: Avg SSIM **`0.7347`** | Avg MAE **`10.66`** | Avg `<=20px` **`88.8%`** (original 12-page subset: Avg SSIM `0.5856 -> 0.6734 ->` **`0.7550`**, Avg MAE `31.43 -> 21.34 ->` **`9.40` (-70.1%)**, Avg `<=20px` `71.8% ->` **`90.1%`**, Rail SSIM `0.732 ->` **`0.947`**)
-- **Full 6-Dimension Quantitative Ledger**: See `migration-ledger.md` (`tests/compat/migration_ledger.py` -> `/tmp/vv-parity-diff/ledger.json`):
+- **Full Exhaustive Ledger (Dimension 0 + Dimensions 1–6)**: See `migration-ledger.md` (`tests/compat/migration_ledger.py` -> `/tmp/vv-parity-diff/ledger.json`):
+  - **D0 Exhaustive Legacy Dirs**: `81 PORTED` (721,976 LOC / 96.2% LOC) · `9 PARTIAL` (25,193 LOC) · `2 MISSING` (3,061 LOC: `farm/games`, `features/code`) · **`0 UNMAPPED`** (of `92` dirs, `750,230` LOC)
   - **D1 Backend Protocol**: `232/232` RPCs (**100.0%**) + `3/3` native + `7/7` subs, `0` stubs
-  - **D2 Desktop UI RPC Wiring**: `120/120` UI server ops (**100.0%**), `0` invalid Go op strings (up from `8/120` = `6.7%`)
-  - **D4 Behavioral Tests**: `1,002/2,726` (**36.8%**, up from `769` = `28.2%`)
-  - **D5 Native Platform & Engines**: `41/41 PORTED` (**100.0%**, `0 PARTIAL`, `0 MISSING`, up from `16/9/16`)
+  - **D2 Desktop UI RPC Wiring**: `120/120` UI server ops (**100.0%**), `0` invalid Go op strings
+  - **D4 Behavioral Tests**: `1,030/2,724` (**37.8%**)
+  - **D5 Native Platform, Engines & ChatUI**: `56/56 PORTED` (**100.0%**, `0 PARTIAL`, `0 MISSING` — Platform/Dolly `41/41` + Core ChatUI `15/15`)
 - **Identical Data Seeding**: Real persisted 37-table SQLite `/tmp/vv-parity-home/server.db` seeded by running `scripts/vdp/fixtures/workspace.ts` + `scripts/vdp/fixtures/note.ts` (108/108 RPCs) directly against live Go `vibevalley-server`.
 
 | Page | Status | Base -> Cand Size | SSIM | PSNR | MAE | `<=8%` | `<=20%` | Rail SSIM | Header SSIM | Content SSIM |
@@ -143,9 +144,9 @@
 - [x] Wire `+` New Channel & Direct Message (`channel.create`, `channel.direct.create`) to live `Bridge` RPCs (24/24 = 100% channel RPCs wired).
 - [x] Wire message search (`channel.message.search`), emoji reaction add/remove (`channel.reaction.set`), pin/unpin (`channel.pin.set`/`list`), and message update/delete RPCs.
 - [x] Wire channel header `频道 / 工单 / 定时任务` right-hand tabs to show channel-linked issues (`issue.create`) & crons (`cron.update`/`delete`).
-- [ ] Wire `⌘J` Quick Switcher overlay (`跳到...` search bar click & keyboard shortcut) to jump across channels & DMs.
-- [x] Wire composer attachment upload (`attachment.create`), speech (`media.speech.create`), memory (`memory.create`), and thread creation (`channel.thread.create`).
-- [ ] Render inline issue chips (`#7 ...`) clickable to navigate straight to `/board` detail drawer for that issue.
+- [x] Wire `⌘J` Quick Switcher overlay (`QuickSwitcher` in `channels_chatui.go`, wired to `跳到... ⌘J` sidebar trigger) to fuzzy-jump across channels, threads, and DMs (`channel.direct.create`), plus `EmojiPicker` popover and 4-tab `ChannelPanels` right drawer.
+- [x] Wire composer `@mention` / `#issue` autocomplete (`channels_chatui.go`), attachment upload (`attachment.create`), speech (`media.speech.create`), memory (`memory.create`), and thread creation (`channel.thread.create`).
+- [x] Render inline issue chips (`#7 ...`) clickable (`renderChannelMessageInlineTokens` in `channels_chatui.go`) to navigate straight to `/board` detail drawer for that issue.
 - [x] Capture 1440×900 Light & Dark `/tmp/vv-accept-shots/channels.png` & `channels-dark.png` and verify 1:1 against `/tmp/vv-vdp-baseline/chat-channel-{light,dark}.png` (Light `0.7248`, Dark `0.7133`).
 - [ ] Verify real message send + persistence in `server.db` on compiled `/tmp/vv-accept-bin/vibevalley`.
 

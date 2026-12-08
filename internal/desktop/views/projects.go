@@ -89,6 +89,8 @@ type projectsViewState struct {
 	CommitMsg              *myui.Signal[string]
 	ChatDraft              *myui.Signal[string]
 	InteractionReplyInput  *myui.Signal[string]
+	PlanRevisionInput      *myui.Signal[string]
+	SwarmBoardQuery        *myui.Signal[string]
 	FileFilter             *myui.Signal[string]
 	SelectedFileID         *myui.Signal[string]
 	SidebarVisible         bool
@@ -120,14 +122,30 @@ type projectsViewState struct {
 	Agents                 []protocol.Agent
 	Runtimes               []protocol.RuntimeInfo
 	ActiveRuntime          string
+	ActiveModel            string
+	ActiveEffort           string
 	ActivePermissionMode   protocol.SessionPermissionMode
 	RepoIssues             []protocol.Issue
 	RepoNotes              []protocol.Note
 	PendingAttachments     []string
+	PendingAttachNames     []string
+	SlashCommands          []protocol.SessionSlashCommand
 	SessionEvents          map[string][]protocol.SessionEvent
 	SessionChildSteps      map[string][]protocol.SessionChildStep
+	SessionSwarms          map[string]*protocol.SessionSwarmState
 	ActiveChildConvID      string
 	ResolvedRequests       map[string]bool
+	ChatExpandedKeys       map[string]bool
+	InteractionChoices     map[string]map[string]bool
+	ChatFollowTail         bool
+	TelemetryOpen          bool
+	TaskHudOpen            bool
+	SwarmOpen              bool
+	SwarmTab               string
+	SwarmSelectedMember    string
+	SwarmAgentFilter       string
+	SwarmBoardReversed     bool
+	VoiceRecording         bool
 }
 
 var (
@@ -148,6 +166,8 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		CommitMsg:             myui.NewSignal(""),
 		ChatDraft:             myui.NewSignal(""),
 		InteractionReplyInput: myui.NewSignal(""),
+		PlanRevisionInput:     myui.NewSignal(""),
+		SwarmBoardQuery:       myui.NewSignal(""),
 		FileFilter:            myui.NewSignal(""),
 		SelectedFileID:        myui.NewSignal(""),
 		SidebarVisible:        true,
@@ -158,10 +178,16 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		TerminalState:         surfaces.NewTerminalSurfaceState(),
 		PTYs:                  make(map[string]*projectPTYHandle),
 		ActiveRuntime:         "claude",
+		ActiveEffort:          "medium",
 		ActivePermissionMode:  protocol.SessionPermissionModeAsk,
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
 		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
+		SessionSwarms:         make(map[string]*protocol.SessionSwarmState),
 		ResolvedRequests:      make(map[string]bool),
+		ChatExpandedKeys:      make(map[string]bool),
+		InteractionChoices:    make(map[string]map[string]bool),
+		ChatFollowTail:        true,
+		SwarmTab:              "overview",
 	}
 	st.PrimaryTabs = []projectPrimaryTab{
 		{ID: "ptab-1", Kind: primaryTabSession, Title: "会话"},
@@ -644,9 +670,11 @@ func (st *projectsViewState) loadSessionEventsRPC(s *shell.Shell, sessionID stri
 	if json.Unmarshal(reply.Payload, &page) != nil {
 		return
 	}
-	st.mu.Lock()
-	st.SessionEvents[sessionID] = page.Events
-	st.mu.Unlock()
+	if len(page.Events) > 0 {
+		st.mu.Lock()
+		st.SessionEvents[sessionID] = page.Events
+		st.mu.Unlock()
+	}
 }
 
 func (st *projectsViewState) openWorkspaceSessionRPC(s *shell.Shell, repo *projectRepoEntry, existingID string) string {
@@ -754,6 +782,7 @@ func (st *projectsViewState) sendSessionPromptRPC(s *shell.Shell, repo *projectR
 	attachments := make([]string, len(st.PendingAttachments))
 	copy(attachments, st.PendingAttachments)
 	st.PendingAttachments = nil
+	st.PendingAttachNames = nil
 	st.mu.Unlock()
 
 	if sid == "" {
@@ -902,6 +931,7 @@ func (st *projectsViewState) attachCurrentFileRPC(s *shell.Shell, repo *projectR
 		}
 		if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
 			st.PendingAttachments = append(st.PendingAttachments, att.ID)
+			st.PendingAttachNames = append(st.PendingAttachNames, name)
 		}
 		st.SessionStatusNotice = fmt.Sprintf("%s: %s", s.L("已附加文件", "Attached"), name)
 	}
@@ -1965,24 +1995,73 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 	if activeRuntime == "" {
 		activeRuntime = st.ActiveRuntime
 	}
+	activeModel := st.ActiveModel
+	activeEffort := st.ActiveEffort
 	permMode := st.ActivePermissionMode
 	events := append([]protocol.SessionEvent(nil), st.SessionEvents[activeSessionID]...)
 	notice := st.SessionStatusNotice
 	runtimes := append([]protocol.RuntimeInfo(nil), st.Runtimes...)
+	agents := append([]protocol.Agent(nil), st.Agents...)
+	slashCmds := append([]protocol.SessionSlashCommand(nil), st.SlashCommands...)
 	issues := append([]protocol.Issue(nil), st.RepoIssues...)
+	if len(issues) == 0 && s != nil && s.Bridge != nil {
+		issues = append(issues, s.Bridge.Board().Issues...)
+	}
 	notes := append([]protocol.Note(nil), st.RepoNotes...)
-	pendingAtts := len(st.PendingAttachments)
+	pendingAttIDs := append([]string(nil), st.PendingAttachments...)
+	pendingAttNames := append([]string(nil), st.PendingAttachNames...)
 	resolved := make(map[string]bool, len(st.ResolvedRequests))
 	maps.Copy(resolved, st.ResolvedRequests)
+	expanded := make(map[string]bool, len(st.ChatExpandedKeys))
+	maps.Copy(expanded, st.ChatExpandedKeys)
 	childSteps := append([]protocol.SessionChildStep(nil), st.SessionChildSteps[st.ActiveChildConvID]...)
 	activeChildID := st.ActiveChildConvID
+	swarm := st.SessionSwarms[activeSessionID]
+	swarmOpen := st.SwarmOpen
+	telemetryOpen := st.TelemetryOpen
+	taskHudOpen := st.TaskHudOpen
+	followTail := st.ChatFollowTail
+	voiceRec := st.VoiceRecording
+	primaryTabs := append([]projectPrimaryTab(nil), st.PrimaryTabs...)
+	activeTabID := st.ActivePrimaryTabID
 	st.mu.Unlock()
+
+	deniedSeqs := ComputeDeniedToolSeqs(events)
+	turnDurations := ComputeTurnDurations(events)
+	var lastTurnMs int64
+	for _, d := range turnDurations {
+		lastTurnMs = d
+	}
+	telemetry := ComputeChatTelemetry(events, 200_000)
+
+	pendingPromptCount := 0
+	working := false
+	for _, ev := range events {
+		if ev.Type == protocol.SessionEventTypeRunStart {
+			working = true
+		} else if ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
+			working = false
+		}
+		if ev.Type == protocol.SessionEventTypePermissionRequest && ev.Permission != nil && !resolved[ev.Permission.RequestId] {
+			pendingPromptCount++
+		}
+		if ev.Type == protocol.SessionEventTypeInteractionRequest && ev.Interaction != nil && !resolved[ev.Interaction.RequestId] {
+			pendingPromptCount++
+		}
+	}
+
+	todos := ExtractChatTodos(events)
+	subagents := ExtractHudSubagents(events, working)
+	editedFiles := ExtractHudEditedFiles(events)
+	mentionedIssues := ExtractMentionedIssueNumbers(events, st.ChatDraft.Get(), 4)
+	hudIssues := ResolveHudIssues(issues, activeSessionID, mentionedIssues, 4)
+	hudSummary := SummarizeTaskHud(todos, subagents, swarm, hudIssues, editedFiles, pendingPromptCount, working)
 
 	myui.Column().
 		Label("projects-session-pane").
 		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			// Real session control bar (runtime picker, refresh, permission mode, compact, stop, reload)
+			// Real session control bar (runtime picker, refresh, permission mode, swarm toggle, compact, stop)
 			myui.Row().
 				Style(
 					style.NoShrink(true),
@@ -2038,6 +2117,17 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 					})
 
 					myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+						if swarm != nil {
+							components.ActionButtonWithIcon("agents", fmt.Sprintf("Swarm %d/%d", swarm.WorkingCount, len(swarm.Members)), components.ButtonSecondary, p).
+								Label("chat-swarm-toggle").
+								Style(style.Height(24), style.PaddingX(8)).
+								OnClick(func() {
+									st.mu.Lock()
+									st.SwarmOpen = !st.SwarmOpen
+									st.mu.Unlock()
+									st.bump(s)
+								})
+						}
 						if activeSessionID != "" {
 							components.ActionButton(s.L("压缩", "Compact"), components.ButtonGhost, p).
 								Label("projects-session-compact").
@@ -2071,307 +2161,55 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 				}, p)
 			}
 
-			// Real persisted session events stream (ZERO fake demo conversation)
-			components.ScrollContainer(p, func() {
-				myui.Column().
-					Style(style.Padding(16, 20, 16, 20), style.Gap(10), style.Width(style.Percent(100))).
-					Children(func() {
-						if len(events) == 0 {
-							myui.Column().
-								Style(
-									style.Width(style.Percent(100)),
-									style.Padding(24),
-									style.Gap(8),
-									style.Align(style.Center),
-									style.Radius(10),
-									style.Background(p.Side),
-									style.BorderWidth(1),
-									style.BorderColor(p.Line),
-								).
-								Children(func() {
-									components.Icon("chat", 20, p.Muted)
-									myui.Text(fmt.Sprintf("%s · %s", repo.Name, repo.Branch)).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13.5),
-										style.FontWeight(500),
-										style.TextColor(p.Ink),
-									)
-									myui.Text(s.L("当前会话尚无执行记录。在下方输入指令，或切换「终端」标签运行真实 Shell。", "No session events yet. Send a prompt below or open the Terminal tab for a live shell.")).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(400),
-										style.TextColor(p.Muted),
-									)
-								})
-						}
-
-						for _, ev := range events {
-							e := ev
-							renderSessionEventRow(p, s, st, activeSessionID, e, resolved)
-						}
-
-						if activeChildID != "" && len(childSteps) > 0 {
-							components.Card(p, func() {
-								myui.Text(s.L("子代理执行记录: ", "Subagent Transcript: ") + activeChildID).Style(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(11.5),
-									style.FontWeight(500),
-									style.TextColor(p.Ink),
-								)
-								for _, step := range childSteps {
-									line := step.Kind
-									if step.Content != nil && *step.Content != "" {
-										line = *step.Content
-									}
-									myui.Text(line).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.TextColor(p.Muted),
-									)
-								}
-							})
-						}
-					})
-			}).Style(style.Grow(1), style.MinHeight(0))
-
-			// Real @issue / @note context bar (populated from issue.list & note.list)
-			if len(issues) > 0 || len(notes) > 0 {
-				myui.Row().
-					Style(
-						style.NoShrink(true),
-						style.Padding(6, 16, 4, 16),
-						style.Gap(6),
-						style.Align(style.Center),
-						style.Background(p.Page),
-					).
-					Children(func() {
-						myui.Text("@").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-						limit := min(3, len(issues))
-						for i := range limit {
-							iss := issues[i]
-							myui.ButtonBase().
-								Label(fmt.Sprintf("mention-issue-%d", iss.Number)).
-								Style(
-									style.Padding(2, 7, 2, 7),
-									style.Radius(5),
-									style.Background(p.Side),
-									style.BorderWidth(1),
-									style.BorderColor(p.Line),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									cur := st.ChatDraft.Get()
-									st.ChatDraft.Set(strings.TrimSpace(cur + fmt.Sprintf(" #%d", iss.Number)))
-									st.bump(s)
-								}).
-								Children(func() {
-									myui.Text(fmt.Sprintf("#%d %s", iss.Number, projectsTruncateRunes(iss.Title, 18))).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.TextColor(p.Muted),
-										style.NoWrap(true),
-									)
-								})
-						}
-						if len(notes) > 0 {
-							n := notes[0]
-							myui.ButtonBase().
-								Label("mention-note-0").
-								Style(
-									style.Padding(2, 7, 2, 7),
-									style.Radius(5),
-									style.Background(p.Side),
-									style.BorderWidth(1),
-									style.BorderColor(p.Line),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									cur := st.ChatDraft.Get()
-									st.ChatDraft.Set(strings.TrimSpace(cur + fmt.Sprintf(" [[note:%s|%s]]", n.ID, n.Title)))
-									st.bump(s)
-								}).
-								Children(func() {
-									myui.Text(projectsTruncateRunes(n.Title, 18)).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.TextColor(p.Muted),
-										style.NoWrap(true),
-									)
-								})
-						}
-					})
+			// Optional collapsible multi-agent SwarmPanel
+			if swarmOpen && swarm != nil {
+				SwarmPanel(p, s, st, activeSessionID, swarm)
 			}
 
-			// Bottom session prompt composer (attachment.create + session.send)
-			myui.Row().
-				Style(
-					style.NoShrink(true),
-					style.Padding(8, 16, 12, 16),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.Background(p.Page),
-					style.BorderWidth(1, 0, 0, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					components.IconButton("attach", s.L("附加当前文件", "Attach Context"), pendingAtts > 0, p).
-						Label("projects-session-attach").
-						OnClick(func() {
-							st.attachCurrentFileRPC(s, repo)
-						})
-					components.TextField(st.ChatDraft, s.L("向当前项目会话发送指令或 @工单...", "Send prompt to workspace session..."), p).
-						Style(style.Grow(1))
-					components.ActionButtonWithIcon("send", s.L("发送", "Send"), components.ButtonPrimary, p).
-						Label("projects-session-send").
-						OnClick(func() {
-							st.sendSessionPromptRPC(s, repo, st.ChatDraft.Get())
-						})
-				})
-		})
-}
-
-func renderSessionEventRow(
-	p components.Palette,
-	s *shell.Shell,
-	st *projectsViewState,
-	sessionID string,
-	ev protocol.SessionEvent,
-	resolved map[string]bool,
-) {
-	switch ev.Type {
-	case protocol.SessionEventTypePermissionRequest:
-		if ev.Permission == nil || resolved[ev.Permission.RequestId] {
-			return
-		}
-		req := ev.Permission
-		myui.Column().
-			Style(
-				style.Width(style.Percent(100)),
-				style.Padding(12),
-				style.Gap(8),
-				style.Radius(8),
-				style.Background(p.WarnSoft),
-				style.BorderWidth(1),
-				style.BorderColor(p.Wheat),
-			).
-			Children(func() {
-				myui.Text(s.L("权限确认: ", "Permission Request: ") + req.Tool).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12.5),
-					style.FontWeight(500),
-					style.TextColor(p.WarnInk),
-				)
-				if ev.Text != "" {
-					myui.Text(ev.Text).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
-				}
-				myui.Row().Style(style.Gap(6)).Children(func() {
-					components.ActionButton(s.L("允许一次", "Allow Once"), components.ButtonPrimary, p).
-						OnClick(func() {
-							st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowOnce)
-						})
-					components.ActionButton(s.L("始终允许", "Allow Always"), components.ButtonSecondary, p).
-						OnClick(func() {
-							st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowAlways)
-						})
-					components.ActionButton(s.L("拒绝", "Deny"), components.ButtonDanger, p).
-						OnClick(func() {
-							st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionDeny)
-						})
-				})
+			// Full Turn-Grouped Agent ChatFeed (Markdown, Thinking, ActivityWidgets, ToolPreviews, PlanCard, PromptCards)
+			ChatFeed(p, s, st, ChatFeedOptions{
+				SessionID:         activeSessionID,
+				Repo:              repo,
+				Events:            events,
+				ResolvedRequests:  resolved,
+				ExpandedKeys:      expanded,
+				DeniedToolSeqs:    deniedSeqs,
+				TurnDurations:     turnDurations,
+				ActiveChildConvID: activeChildID,
+				ChildSteps:        childSteps,
+				FollowTail:        followTail,
 			})
-		return
 
-	case protocol.SessionEventTypeInteractionRequest:
-		if ev.Interaction == nil || resolved[ev.Interaction.RequestId] {
-			return
-		}
-		req := ev.Interaction
-		myui.Column().
-			Style(
-				style.Width(style.Percent(100)),
-				style.Padding(12),
-				style.Gap(8),
-				style.Radius(8),
-				style.Background(p.Side),
-				style.BorderWidth(1),
-				style.BorderColor(p.Accent),
-			).
-			Children(func() {
-				myui.Text(req.Question).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12.5),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-				)
-				components.TextField(st.InteractionReplyInput, s.L("输入回复内容...", "Type response..."), p)
-				myui.Row().Style(style.Gap(6)).Children(func() {
-					components.ActionButton(s.L("提交回复", "Submit"), components.ButtonPrimary, p).
-						OnClick(func() {
-							st.respondInteractionRPC(s, sessionID, req.RequestId, st.InteractionReplyInput.Get(), false)
-						})
-					components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).
-						OnClick(func() {
-							st.respondInteractionRPC(s, sessionID, req.RequestId, "", true)
-						})
-				})
+			// Full Agent ChatComposer (FloatingTaskHud, SlashMenu, MentionMenu, HashRefMenu, AttachmentThumbs, BranchChip, TelemetryPopover)
+			ChatComposer(p, s, st, ChatComposerOptions{
+				SessionID:         activeSessionID,
+				Repo:              repo,
+				ActiveRuntime:     activeRuntime,
+				ActiveModel:       activeModel,
+				ActiveEffort:      activeEffort,
+				PermissionMode:    permMode,
+				Runtimes:          runtimes,
+				Agents:            agents,
+				SlashCommands:     slashCmds,
+				Issues:            issues,
+				Notes:             notes,
+				PendingAttachIDs:  pendingAttIDs,
+				PendingAttachName: pendingAttNames,
+				Telemetry:         telemetry,
+				LastTurnMs:        lastTurnMs,
+				TelemetryOpen:     telemetryOpen,
+				TaskHudOpen:       taskHudOpen,
+				VoiceRecording:    voiceRec,
+				Working:           working,
+				Todos:             todos,
+				Subagents:         subagents,
+				Swarm:             swarm,
+				HudIssues:         hudIssues,
+				EditedFiles:       editedFiles,
+				HudSummary:        hudSummary,
+				PrimaryTabs:       primaryTabs,
+				ActiveTabID:       activeTabID,
 			})
-		return
-	}
-
-	bg := p.Elevated
-	author := string(ev.Type)
-	if ev.Type == protocol.SessionEventTypeUserMessage {
-		bg = p.Side
-		author = s.L("你", "You")
-	} else if ev.Type == protocol.SessionEventTypeAssistantMessage {
-		author = s.L("助手", "Assistant")
-	} else if ev.Type == protocol.SessionEventTypeToolCall && ev.Tool != nil {
-		author = "Tool · " + *ev.Tool
-	}
-
-	body := ev.Summary()
-	if body == "" && ev.Input != nil {
-		body = *ev.Input
-	}
-	if body == "" {
-		return
-	}
-
-	myui.Column().
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(10, 12, 10, 12),
-			style.Gap(4),
-			style.Radius(8),
-			style.Background(bg),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(author).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11.5),
-					style.FontWeight(500),
-					style.TextColor(p.Muted),
-				)
-				if ev.ThreadId != nil && *ev.ThreadId != "" {
-					tid := *ev.ThreadId
-					components.ActionButton(s.L("查看子记录", "Child Transcript"), components.ButtonGhost, p).
-						Style(style.Height(22), style.PaddingX(6)).
-						OnClick(func() {
-							st.loadChildTranscriptRPC(s, sessionID, tid)
-						})
-				}
-			})
-			myui.Text(body).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(400),
-				style.TextColor(p.Ink),
-			)
 		})
 }
 
