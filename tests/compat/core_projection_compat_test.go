@@ -165,15 +165,3 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 		})
 	}
 }
-
-func TestCompatCoreLocalesCatalogParity(t *testing.T) {
-	locManifest := loadJSONFixture[LocalesManifest](t, "locales_manifest.json")
-	zh := core.CatalogKeys("zh")
-	en := core.CatalogKeys("en")
-	if len(zh) != locManifest.TotalZhKeys {
-		t.Errorf("core.CatalogKeys('zh') count=%d, want frozen manifest %d", len(zh), locManifest.TotalZhKeys)
-	}
-	if len(en) < locManifest.TotalZhKeys-50 {
-		t.Errorf("core.CatalogKeys('en') unexpectedly small: %d (zh=%d)", len(en), len(zh))
-	}
-}

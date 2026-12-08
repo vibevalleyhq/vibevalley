@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -96,7 +97,7 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						components.Icon("bug", 14, c.accent)
-						myui.Text(nfTr(s, "诊断与开发者工具", "DevTools Inspector")).Style(
+						myui.Text(locales.DevtoolsDevtoolsInspector()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(600),
@@ -107,12 +108,12 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 					})
 
 					nfSegmentedControl(c, tab, []nfSegOption{
-						{ID: "slices", Label: "6 Slices", Text: nfTr(s, "6 路切片", "6 Slices")},
+						{ID: "slices", Label: "6 Slices", Text: locales.Devtools6Slices()},
 						{ID: "layers", Label: "LayerStack", Text: "LayerStack"},
 						{ID: "cache", Label: "LayoutCache", Text: "LayoutCache"},
 						{ID: "vdp", Label: "VDP Gates", Text: "VDP Gates"},
-						{ID: "optimistic", Label: "Optimistic Queue", Text: nfTr(s, "乐观队列", "Optimistic Queue")},
-						{ID: "rpc", Label: "RPC Diagnostics", Text: nfTr(s, "RPC 诊断", "RPC Diagnostics")},
+						{ID: "optimistic", Label: "Optimistic Queue", Text: locales.DevtoolsOptimisticQueue()},
+						{ID: "rpc", Label: "RPC Diagnostics", Text: locales.DevtoolsRpcDiagnostics()},
 					}, func(id string) {
 						w.mu.Lock()
 						w.DevToolsTab = id
@@ -274,9 +275,9 @@ func renderDevToolsRPCDiagnostics(s *shell.Shell, p components.Palette, c nfPale
 		myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 			settingsSectionTitle(c, "服务端诊断、轨迹导出与故障注入", "直连嵌入式/远程 Server RPC，覆盖全部壳层与诊断接口")
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-				idInp := components.TextField(dst.targetID, nfTr(s, "目标 ID（工单/会话/频道/附件）", "Target ID (issue/session/channel/attachment)"), p)
+				idInp := components.TextField(dst.targetID, locales.DevtoolsTargetIdIssueSession(), p)
 				idInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
-				pInp := components.TextField(dst.pathInput, nfTr(s, "本地文件路径或备注", "Local file path or text"), p)
+				pInp := components.TextField(dst.pathInput, locales.DevtoolsLocalFilePathOr(), p)
 				pInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
 			})
 

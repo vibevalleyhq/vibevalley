@@ -522,7 +522,50 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 		if rel == "internal/desktop/platform/appicon_darwin.go" {
 			checkDarwinFontSmoothingInit(pkg, file, rel, report)
 		}
+
+		// 5. No inline bilingual helpers (.L, .Tr, nfTr) in internal/desktop/...
+		if isDesktop {
+			checkNoInlineBilingual(pkg, file, rel, allowLines, report)
+		}
 	}
+}
+
+func checkNoInlineBilingual(pkg *packages.Package, file *ast.File, rel string, allowLines allowSet, report *GuardReport) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		ce, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		line := pkg.Fset.Position(ce.Pos()).Line
+		if allowLines.allows(line, "inline-bilingual") {
+			return true
+		}
+		switch fn := ce.Fun.(type) {
+		case *ast.Ident:
+			if fn.Name == "nfTr" {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "no-inline-bilingual",
+					Package: pkg.PkgPath,
+					File:    rel,
+					Line:    line,
+					Message: "inline bilingual helper nfTr(...) is forbidden",
+					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'just i18n-gen'.",
+				})
+			}
+		case *ast.SelectorExpr:
+			if (fn.Sel.Name == "L" && len(ce.Args) == 2) || fn.Sel.Name == "Tr" {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "no-inline-bilingual",
+					Package: pkg.PkgPath,
+					File:    rel,
+					Line:    line,
+					Message: fmt.Sprintf("inline bilingual helper .%s(...) is forbidden", fn.Sel.Name),
+					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'just i18n-gen'.",
+				})
+			}
+		}
+		return true
+	})
 }
 
 func checkTypographySSOT(pkg *packages.Package, file *ast.File, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {

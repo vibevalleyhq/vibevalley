@@ -9,7 +9,11 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
+	"testing"
 
+	"github.com/egoist/mygo"
+	myi18n "github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/core"
@@ -20,6 +24,7 @@ import (
 	kitui "vibevalley.dev/vibevalley/kit/ui"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // RouteID identifies one top-level workbench destination in the left rail.
@@ -47,22 +52,22 @@ type NavItem struct {
 	Route   RouteID
 	Path    string // optional sub-path target (e.g. "/settings/runtimes")
 	Icon    string
-	Label   string // stable accessibility label (e.g. "Notes")
-	I18nKey string // internal/core locale key (e.g. "web.base.place.content.label")
-	Group   string // "work" | "setup" | "bottom"
+	Label   string        // stable accessibility label (e.g. "Notes")
+	LabelFn func() string // typed MyGo locales accessor
+	Group   string        // "work" | "setup" | "bottom"
 }
 
 // DefaultNavItems lists VibeValley's primary workbench destinations matching apps/mac/ui/app/places.ts.
 var DefaultNavItems = []NavItem{
-	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", I18nKey: "web.base.place.chat.label", Group: "work"},
-	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", I18nKey: "web.base.place.issues.label", Group: "work"},
-	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", I18nKey: "web.base.place.workspace.name", Group: "work"},
-	{Route: RouteVideo, Path: "/video", Icon: "video", Label: "Video", I18nKey: "web.base.place.video.label", Group: "work"},
-	{Route: RouteNotes, Path: "/notes", Icon: "media", Label: "Notes", I18nKey: "web.base.place.content.label", Group: "work"},
-	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", I18nKey: "web.base.place.farm.label", Group: "work"},
-	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", I18nKey: "web.base.place.runtimes.label", Group: "setup"},
-	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", I18nKey: "web.base.place.team.label", Group: "setup"},
-	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", I18nKey: "web.base.place.settings.label", Group: "bottom"},
+	{Route: RouteChannels, Path: "/channels", Icon: "chat", Label: "Channels", LabelFn: locales.WebBasePlaceChatLabel, Group: "work"},
+	{Route: RouteBoard, Path: "/board", Icon: "issues", Label: "Board", LabelFn: locales.WebBasePlaceIssuesLabel, Group: "work"},
+	{Route: RouteProjects, Path: "/projects", Icon: "terminal", Label: "Projects", LabelFn: locales.WebBasePlaceWorkspaceName, Group: "work"},
+	{Route: RouteVideo, Path: "/video", Icon: "video", Label: "Video", LabelFn: locales.WebBasePlaceVideoLabel, Group: "work"},
+	{Route: RouteNotes, Path: "/notes", Icon: "media", Label: "Notes", LabelFn: locales.WebBasePlaceContentLabel, Group: "work"},
+	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
+	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.WebBasePlaceRuntimesLabel, Group: "setup"},
+	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", LabelFn: locales.WebBasePlaceTeamLabel, Group: "setup"},
+	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", LabelFn: locales.WebBasePlaceSettingsLabel, Group: "bottom"},
 }
 
 // Shell owns reactive window-level workbench state without importing internal/desktop/views.
@@ -141,7 +146,45 @@ func NewShell(b *bridge.Bridge, host *platform.Host, dark bool) *Shell {
 	}, func() {
 		sh.WakeFromBackground()
 	})
+	if testing.Testing() {
+		initTestLocaleBridge("zh-Hans")
+		core.SetLocale("zh-Hans")
+	} else {
+		initialTag := mygo.App.Locale()
+		if strings.HasPrefix(strings.ToLower(initialTag), "en") {
+			sh.Locale = protocol.LocaleEn
+			core.SetLocale("en")
+		} else {
+			sh.Locale = protocol.LocaleZh
+			core.SetLocale("zh-Hans")
+		}
+	}
 	return sh
+}
+
+var (
+	testLocaleOnce sync.Once
+	testLocaleTag  atomic.Pointer[string]
+)
+
+func initTestLocaleBridge(tag string) {
+	t := tag
+	testLocaleTag.Store(&t)
+	testLocaleOnce.Do(func() {
+		myi18n.SetLocaleFunc(func() string {
+			if p := testLocaleTag.Load(); p != nil {
+				return *p
+			}
+			return "zh-Hans"
+		})
+	})
+}
+
+func localeToBCP47(loc protocol.Locale) string {
+	if loc == protocol.LocaleEn {
+		return "en"
+	}
+	return "zh-Hans"
 }
 
 // NewDefaultShell constructs a Shell with VibeValley's canonical Papertrails Warm Light theme
@@ -173,7 +216,19 @@ func (s *Shell) LocaleCode() string {
 	return "zh"
 }
 
-// SetLocale switches the shell's active locale ("zh" or "en") and triggers a reactive rebuild.
+// LocaleTag returns the active BCP 47 locale tag ("zh-Hans" or "en").
+func (s *Shell) LocaleTag() string {
+	if s == nil {
+		return "zh-Hans"
+	}
+	s.mu.RLock()
+	loc := s.Locale
+	s.mu.RUnlock()
+	return localeToBCP47(loc)
+}
+
+// SetLocale switches the shell's active locale ("zh" or "en"), syncs MyGo's native app
+// locale (menus, controls, CJK text shaping, in-place catalog updates), and triggers a rebuild.
 func (s *Shell) SetLocale(loc protocol.Locale) {
 	if s == nil {
 		return
@@ -181,23 +236,37 @@ func (s *Shell) SetLocale(loc protocol.Locale) {
 	if loc != protocol.LocaleEn {
 		loc = protocol.LocaleZh
 	}
+	tag := localeToBCP47(loc)
 	s.mu.Lock()
 	s.Locale = loc
 	s.mu.Unlock()
+	core.SetLocale(tag)
+	if testing.Testing() {
+		initTestLocaleBridge(tag)
+	} else if platform.IsAppRunning() {
+		mygo.App.SetLocale(tag)
+	}
 	s.Bump()
 }
 
-// Tr translates an internal/core catalog key using the Shell's active locale.
-func (s *Shell) Tr(key string, params ...core.I18nParam) string {
-	return core.TIn(s.LocaleCode(), key, params...)
-}
-
-// L returns zh when the active locale is Chinese, or en when English is selected.
-func (s *Shell) L(zh, en string) string {
-	if s.LocaleCode() == "en" {
-		return en
+// SyncFromAppLocale updates Shell and core state when MyGo's OS/app locale changes externally.
+func (s *Shell) SyncFromAppLocale(tag string) {
+	if s == nil {
+		return
 	}
-	return zh
+	loc := protocol.LocaleZh
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), "en") {
+		loc = protocol.LocaleEn
+	}
+	s.mu.Lock()
+	changed := s.Locale != loc
+	s.Locale = loc
+	s.mu.Unlock()
+	core.SetLocale(localeToBCP47(loc))
+	if changed {
+		s.SyncIsland()
+		s.Bump()
+	}
 }
 
 // OpenIslandTarget focuses the main window (when live) and navigates to the clicked Dynamic Island target.
@@ -436,7 +505,7 @@ func (s *Shell) View() {
 					style.Background(p.Page),
 				).Children(func() {
 					if connStatus == bridge.ConnFailed {
-						msg := s.L("连接已断开", "Connection lost")
+						msg := locales.ShellConnectionLost()
 						if connErr != "" {
 							msg = msg + "：" + connErr
 						}
@@ -469,7 +538,7 @@ func (s *Shell) View() {
 									s.RenderSplitPane(s)
 								} else {
 									myui.Box().Style(style.Padding(16)).Children(func() {
-										myui.Text(s.L("分屏面板", "Split Pane")).Style(style.TextColor(p.Muted))
+										myui.Text(locales.ShellSplitPane()).Style(style.TextColor(p.Muted))
 									})
 								}
 							})
@@ -505,7 +574,7 @@ func (s *Shell) renderOpeningView(p components.Palette) {
 				style.FontWeight(600),
 				style.TextColor(p.Ink),
 			)
-			myui.Text(s.L("正在唤醒本机工作台...", "Starting native workspace...")).Style(
+			myui.Text(locales.ShellStartingNativeWorkspace()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(components.DefaultTypography.SizeSM.Size),
 				style.TextColor(p.Muted),
@@ -536,8 +605,8 @@ func (s *Shell) navItemActive(it NavItem) bool {
 }
 
 func (s *Shell) navItemTitle(it NavItem) string {
-	if it.I18nKey != "" {
-		if translated := s.Tr(it.I18nKey); translated != "" && translated != it.I18nKey {
+	if it.LabelFn != nil {
+		if translated := it.LabelFn(); translated != "" {
 			return translated
 		}
 	}
@@ -549,11 +618,6 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 	unreadChat := 0
 	if summary := s.Bridge.Collab().ChannelSummary; summary.UnreadTotal > 0 {
 		unreadChat = int(summary.UnreadTotal)
-	}
-
-	topSpacer := float32(28)
-	if bar := myui.Current().TitleBar().Get(); bar.Bottom+4 > topSpacer {
-		topSpacer = bar.Bottom + 4
 	}
 
 	myui.Column().
@@ -571,7 +635,13 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 		Children(func() {
 			// Top 28px (h-7) draggable window titlebar strip aligning with macOS traffic lights at (12, 11).
 			myui.Box().DragWindow().Style(
-				style.Height(topSpacer),
+				style.Dynamic(func() style.Attr {
+					topSpacer := float32(28)
+					if bar := myui.Current().TitleBar().Get(); bar.Bottom+4 > topSpacer {
+						topSpacer = bar.Bottom + 4
+					}
+					return style.Height(topSpacer)
+				}),
 				style.Width(style.Percent(100)),
 				style.NoShrink(true),
 			)
@@ -668,9 +738,9 @@ func (s *Shell) renderRailDivider(p components.Palette, marginTop, marginBottom 
 
 func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.ConnectionStatus) {
 	active := s.Route == RouteDashboard || s.Route == RouteInbox
-	title := s.Tr("web.base.place.dashboard.label")
-	if title == "" || title == "web.base.place.dashboard.label" {
-		title = s.L("总览", "Overview")
+	title := locales.WebBasePlaceDashboardLabel()
+	if title == "" {
+		title = locales.ShellOverview()
 	}
 
 	attrs := []style.Attr{

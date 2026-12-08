@@ -336,29 +336,25 @@ func (e *CronValidationError) Error() string {
 	}
 	switch e.Kind {
 	case CronErrEmptyName:
-		return T("server.cron.problem.noName")
+		return coreMsgs().ServerCronProblemNoName()
 	case CronErrEmptyText:
-		return T("server.cron.problem.noText")
+		return coreMsgs().ServerCronProblemNoText()
 	case CronErrInvalidTimezone:
-		return T("server.cron.problem.zone", PStr("tz", e.Value))
+		return coreMsgs().ServerCronProblemZone(e.Value)
 	case CronErrInThePast:
-		return T("server.cron.problem.past")
+		return coreMsgs().ServerCronProblemPast()
 	case CronErrIntervalTooShort:
-		return T("server.cron.problem.every", PInt("min", cronMinEveryMinutes))
+		return coreMsgs().ServerCronProblemEvery(int(cronMinEveryMinutes))
 	case CronErrInvalidTime:
-		return T("server.cron.problem.time", PStr("time", e.Value))
+		return coreMsgs().ServerCronProblemTime(e.Value)
 	case CronErrInvalidWeekdays:
-		return T("server.cron.problem.days")
+		return coreMsgs().ServerCronProblemDays()
 	case CronErrWrongFieldCount:
-		return T("server.cron.expr.fiveFields")
+		return coreMsgs().ServerCronExprFiveFields()
 	case CronErrInvalidField:
-		return T(
-			"server.cron.expr.badField",
-			PStr("name", T("server.cron.expr.fields."+e.FieldKey)),
-			PStr("field", e.Value),
-		)
+		return coreMsgs().ServerCronExprBadField(cronExprFieldText(e.FieldKey), e.Value)
 	case CronErrNeverFires:
-		return T("server.cron.expr.never", PStr("expr", e.Value))
+		return coreMsgs().ServerCronExprNever(e.Value)
 	default:
 		return ""
 	}
@@ -481,7 +477,7 @@ func parseCron(expr string) (cronSpec, *CronValidationError) {
 }
 
 func cronWeekdayWord(d int64) string {
-	return T(fmt.Sprintf("server.cron.weekdays.%d", d))
+	return cronWeekdayText(int(d))
 }
 
 // cronClock formats `M/D HH:MM` in the cron's zone (UTC when the zone is invalid/empty).
@@ -501,20 +497,20 @@ func WhenText(when protocol.CronWhen, tz string) string {
 		if when.Once == nil {
 			return ""
 		}
-		return T("server.cron.when.once", PStr("clock", cronClock(when.Once.At, tz)))
+		return coreMsgs().ServerCronWhenOnce(cronClock(when.Once.At, tz))
 	case protocol.CronWhenKindEvery:
 		if when.Every == nil {
 			return ""
 		}
 		if when.Every.Minutes%60 == 0 {
-			return T("server.cron.when.hours", PInt("n", when.Every.Minutes/60))
+			return coreMsgs().ServerCronWhenHours(int(when.Every.Minutes / 60))
 		}
-		return T("server.cron.when.minutes", PInt("n", when.Every.Minutes))
+		return coreMsgs().ServerCronWhenMinutes(int(when.Every.Minutes))
 	case protocol.CronWhenKindDaily:
 		if when.Daily == nil {
 			return ""
 		}
-		return T("server.cron.when.daily", PStr("time", when.Daily.Time))
+		return coreMsgs().ServerCronWhenDaily(when.Daily.Time)
 	case protocol.CronWhenKindWeekly:
 		if when.Weekly == nil {
 			return ""
@@ -536,7 +532,7 @@ func WhenText(when protocol.CronWhen, tz string) string {
 				words = append(words, strconv.FormatInt(d, 10))
 			}
 		}
-		return T("server.cron.when.weekly", PStr("days", I18nList(words)), PStr("time", when.Weekly.Time))
+		return coreMsgs().ServerCronWhenWeekly(I18nList(words), when.Weekly.Time)
 	case protocol.CronWhenKindCron:
 		if when.Cron == nil {
 			return ""
@@ -559,7 +555,7 @@ func CronWhenTextIn(when protocol.CronWhen, tz string) string {
 
 func cronExprText(expr string) string {
 	plain := func() string {
-		return T("server.cron.when.cron", PStr("expr", expr))
+		return coreMsgs().ServerCronWhenCron(expr)
 	}
 	if _, err := parseCron(expr); err != nil {
 		return plain()
@@ -575,11 +571,11 @@ func cronExprText(expr string) string {
 	if clockStr != "" && f2 == "*" && f3 == "*" {
 		switch f4 {
 		case "*":
-			return T("server.cron.when.daily", PStr("time", clockStr))
+			return coreMsgs().ServerCronWhenDaily(clockStr)
 		case "1-5":
-			return T("server.cron.when.weekdays", PStr("time", clockStr))
+			return coreMsgs().ServerCronWhenWeekdays(clockStr)
 		case "0,6", "6,0", "6,7", "6-7":
-			return T("server.cron.when.weekend", PStr("time", clockStr))
+			return coreMsgs().ServerCronWhenWeekend(clockStr)
 		}
 		seen := make(map[int64]struct{})
 		days := make([]int64, 0)
@@ -599,17 +595,17 @@ func cronExprText(expr string) string {
 		for _, d := range days {
 			words = append(words, cronWeekdayWord(d))
 		}
-		return T("server.cron.when.weekly", PStr("days", I18nList(words)), PStr("time", clockStr))
+		return coreMsgs().ServerCronWhenWeekly(I18nList(words), clockStr)
 	}
 	if clockStr != "" && f3 == "*" && f4 == "*" {
 		d, ok := cronAtoi(f2)
 		if !ok {
 			return plain()
 		}
-		return T("server.cron.when.monthly", PInt("day", d), PStr("time", clockStr))
+		return coreMsgs().ServerCronWhenMonthly(int(d), clockStr)
 	}
 	if miOK && f1 == "*" && f2 == "*" && f3 == "*" && f4 == "*" {
-		return T("server.cron.when.hourly", PInt("minute", mi))
+		return coreMsgs().ServerCronWhenHourly(int(mi))
 	}
 	return plain()
 }
@@ -618,15 +614,14 @@ func nextTextWith(c protocol.Cron, fallbackNowMs int64) string {
 	if next, ok := nextRunWith(c, fallbackNowMs); ok {
 		return cronClock(next, c.Tz)
 	}
-	key := "server.cron.next.off"
 	if c.Enabled {
-		key = "server.cron.next.never"
+		return coreMsgs().ServerCronNextNever()
 	} else if c.Pending {
-		key = "server.cron.next.pending"
+		return coreMsgs().ServerCronNextPending()
 	} else if c.When.Kind == protocol.CronWhenKindOnce && c.LastRun != nil {
-		key = "server.cron.next.done"
+		return coreMsgs().ServerCronNextDone()
 	}
-	return T(key)
+	return coreMsgs().ServerCronNextOff()
 }
 
 // NextText returns the localized next-run text for cron c.
@@ -766,10 +761,5 @@ func CronProblem(req protocol.CronRequest, now int64) string {
 
 // CronDueText renders the localized message posted when cron c fires.
 func CronDueText(c protocol.Cron, missed bool) string {
-	return T(
-		"server.cron.due",
-		PStr("name", c.Name),
-		PBool("missed", missed),
-		PStr("text", c.Text),
-	)
+	return coreMsgs().ServerCronDue(i18nBool(missed), c.Name, c.Text)
 }

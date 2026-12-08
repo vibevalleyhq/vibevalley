@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -89,9 +90,9 @@ func SwarmPanel(
 							style.NoWrap(true),
 						)
 						segmentedTabs([]labeledSegment{
-							{ID: "overview", Display: s.L("概览", "Overview"), TestLabel: "swarm-tab-overview"},
-							{ID: "roster", Display: fmt.Sprintf("%s %d", s.L("成员", "Roster"), len(swarm.Members)), TestLabel: "swarm-tab-roster"},
-							{ID: "board", Display: fmt.Sprintf("%s %d", s.L("消息板", "Board"), max(swarm.TotalMessages, int64(len(swarm.Messages)))), TestLabel: "swarm-tab-board"},
+							{ID: "overview", Display: locales.CommonOverview(), TestLabel: "swarm-tab-overview"},
+							{ID: "roster", Display: fmt.Sprintf("%s %d", locales.ChatRoster(), len(swarm.Members)), TestLabel: "swarm-tab-roster"},
+							{ID: "board", Display: fmt.Sprintf("%s %d", locales.ChatBoard(), max(swarm.TotalMessages, int64(len(swarm.Messages)))), TestLabel: "swarm-tab-board"},
 						}, activeTab, false, func(next string) {
 							st.mu.Lock()
 							st.SwarmTab = next
@@ -100,7 +101,7 @@ func SwarmPanel(
 						}, p)
 					})
 
-					components.CompactIconButton("close", s.L("关闭 Swarm 面板", "Close Swarm Panel"), components.CompactToneDefault, p).
+					components.CompactIconButton("close", locales.ChatCloseSwarmPanel(), components.CompactToneDefault, p).
 						Label("chat-swarm-close").
 						OnClick(func() {
 							st.mu.Lock()
@@ -351,7 +352,7 @@ func renderSwarmRosterTab(
 			myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				sel, ok := memberMap[selectedMember]
 				if !ok {
-					myui.Text(s.L("点击左侧成员以查看其实时子代理记录", "Select a swarm member to inspect its child transcript.")).Style(
+					myui.Text(locales.ChatSelectASwarmMember()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11.5),
 						style.TextColor(p.Faint),
@@ -366,7 +367,7 @@ func renderSwarmRosterTab(
 					}
 				})
 				if len(transcriptSteps) == 0 {
-					myui.Text(s.L("暂无子代理执行步骤", "No transcript steps recorded yet.")).Style(
+					myui.Text(locales.ChatNoTranscriptStepsRecorded()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11.5),
 						style.TextColor(p.Faint),
@@ -389,97 +390,99 @@ func renderSwarmBoardTab(
 	agentFilter string,
 	reversed bool,
 ) {
-	query := strings.ToLower(strings.TrimSpace(st.SwarmBoardQuery.Get()))
+	myui.Dynamic(func() {
+		query := strings.ToLower(strings.TrimSpace(st.SwarmBoardQuery.Get()))
 
-	var filtered []protocol.SessionSwarmMessage
-	for _, msg := range swarm.Messages {
-		if agentFilter != "all" && msg.Agent != agentFilter {
-			continue
+		var filtered []protocol.SessionSwarmMessage
+		for _, msg := range swarm.Messages {
+			if agentFilter != "all" && msg.Agent != agentFilter {
+				continue
+			}
+			if query != "" && !strings.Contains(strings.ToLower(msg.Text+" "+msg.Agent+fmt.Sprintf(" #%d", msg.Seq)), query) {
+				continue
+			}
+			filtered = append(filtered, msg)
 		}
-		if query != "" && !strings.Contains(strings.ToLower(msg.Text+" "+msg.Agent+fmt.Sprintf(" #%d", msg.Seq)), query) {
-			continue
+		if reversed {
+			slices.Reverse(filtered)
 		}
-		filtered = append(filtered, msg)
-	}
-	if reversed {
-		slices.Reverse(filtered)
-	}
 
-	myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
-		myui.Row().
-			Style(
-				style.NoShrink(true),
-				style.Padding(6, 10, 6, 10),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
-			).
-			Children(func() {
-				components.TextField(st.SwarmBoardQuery, s.L("搜索消息板...", "Filter board messages..."), p).
-					Label("swarm-board-search").
-					Style(style.Grow(1), style.Height(24))
-				orderLabel := s.L("正序", "Oldest")
-				if reversed {
-					orderLabel = s.L("倒序", "Newest")
-				}
-				components.ActionButton(orderLabel, components.ButtonGhost, p).
-					Label("swarm-board-reverse").
-					Style(style.Height(24), style.PaddingX(8)).
-					OnClick(func() {
-						st.mu.Lock()
-						st.SwarmBoardReversed = !st.SwarmBoardReversed
-						st.mu.Unlock()
-						st.bump(s)
-					})
-			})
-
-		components.ScrollContainer(p, func() {
-			myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-				for _, msg := range filtered {
-					m := msg
-					tokens := ParseBoardTokens(m.Text)
-					myui.Column().
-						Label(fmt.Sprintf("swarm-msg-%d", m.Seq)).
-						Style(
-							style.Width(style.Percent(100)),
-							style.Padding(7, 9, 7, 9),
-							style.Gap(4),
-							style.Radius(7),
-							style.Background(p.Page),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-						).
-						Children(func() {
-							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-									myui.Textf("#%d", m.Seq).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
-									myui.Text(m.Agent).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
-								})
-								myui.Text(m.Time).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
-							})
-							myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-								for _, tok := range tokens {
-									switch tok.Kind {
-									case "mention":
-										myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Water))
-									case "seq":
-										myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
-									case "tag":
-										tone := components.TagToneOk
-										if tok.Value == "[stall]" || tok.Value == "[blocked]" || tok.Value == "[warn]" {
-											tone = components.TagToneWait
-										}
-										components.Tag(tok.Value, tone, p)
-									default:
-										myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
-									}
-								}
-							})
+		myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+			myui.Row().
+				Style(
+					style.NoShrink(true),
+					style.Padding(6, 10, 6, 10),
+					style.Gap(6),
+					style.Align(style.Center),
+					style.BorderWidth(0, 0, 1, 0),
+					style.BorderColor(p.Line),
+				).
+				Children(func() {
+					components.TextField(st.SwarmBoardQuery, locales.ChatFilterBoardMessages(), p).
+						Label("swarm-board-search").
+						Style(style.Grow(1), style.Height(24))
+					orderLabel := locales.ChatOldest()
+					if reversed {
+						orderLabel = locales.ChatNewest()
+					}
+					components.ActionButton(orderLabel, components.ButtonGhost, p).
+						Label("swarm-board-reverse").
+						Style(style.Height(24), style.PaddingX(8)).
+						OnClick(func() {
+							st.mu.Lock()
+							st.SwarmBoardReversed = !st.SwarmBoardReversed
+							st.mu.Unlock()
+							st.bump(s)
 						})
-				}
-			})
-		}).Style(style.Grow(1), style.MinHeight(0))
+				})
+
+			components.ScrollContainer(p, func() {
+				myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+					for _, msg := range filtered {
+						m := msg
+						tokens := ParseBoardTokens(m.Text)
+						myui.Column().
+							Label(fmt.Sprintf("swarm-msg-%d", m.Seq)).
+							Style(
+								style.Width(style.Percent(100)),
+								style.Padding(7, 9, 7, 9),
+								style.Gap(4),
+								style.Radius(7),
+								style.Background(p.Page),
+								style.BorderWidth(1),
+								style.BorderColor(p.Line),
+							).
+							Children(func() {
+								myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+									myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+										myui.Textf("#%d", m.Seq).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+										myui.Text(m.Agent).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+									})
+									myui.Text(m.Time).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+								})
+								myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
+									for _, tok := range tokens {
+										switch tok.Kind {
+										case "mention":
+											myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Water))
+										case "seq":
+											myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
+										case "tag":
+											tone := components.TagToneOk
+											if tok.Value == "[stall]" || tok.Value == "[blocked]" || tok.Value == "[warn]" {
+												tone = components.TagToneWait
+											}
+											components.Tag(tok.Value, tone, p)
+										default:
+											myui.Text(tok.Value).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+										}
+									}
+								})
+							})
+					}
+				})
+			}).Style(style.Grow(1), style.MinHeight(0))
+		})
 	})
 }
 
@@ -653,7 +656,7 @@ func (st *projectsViewState) executeSlashItem(s *shell.Shell, repo *projectRepoE
 		st.mu.Lock()
 		st.PendingAttachments = nil
 		st.PendingAttachNames = nil
-		st.SessionStatusNotice = s.L("已清空当前草稿", "Cleared draft")
+		st.SessionStatusNotice = locales.ChatClearedDraft()
 		st.mu.Unlock()
 		st.bump(s)
 	case SlashActionStop:
@@ -793,7 +796,7 @@ func (st *projectsViewState) forwardAssistantMessageRPC(s *shell.Shell, text str
 	if err != nil {
 		st.SessionStatusNotice = err.Error()
 	} else {
-		st.SessionStatusNotice = s.L("已转发到 #general", "Forwarded to #general")
+		st.SessionStatusNotice = locales.ChatForwardedToGeneral()
 	}
 	st.mu.Unlock()
 	st.bump(s)
@@ -810,7 +813,7 @@ func (st *projectsViewState) cycleChatModelRPC(s *shell.Shell, sessionID string)
 		}
 	}
 	st.ActiveModel = next
-	st.SessionStatusNotice = fmt.Sprintf("%s: %s", s.L("已切换模型", "Switched model"), next)
+	st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatSwitchedModel(), next)
 	st.mu.Unlock()
 
 	if s != nil && s.Bridge != nil && sessionID != "" {
@@ -853,9 +856,9 @@ func (st *projectsViewState) toggleVoiceDictate(s *shell.Shell) {
 	st.VoiceRecording = !st.VoiceRecording
 	rec := st.VoiceRecording
 	if rec {
-		st.SessionStatusNotice = s.L("正在聆听语音输入...", "Listening for voice dictation...")
+		st.SessionStatusNotice = locales.ChatListeningForVoiceDictation()
 	} else {
-		st.SessionStatusNotice = s.L("已停止语音输入", "Voice dictation stopped")
+		st.SessionStatusNotice = locales.ChatVoiceDictationStopped()
 	}
 	st.mu.Unlock()
 	st.bump(s)

@@ -752,7 +752,7 @@ func doingViewOf(d protocol.Doing) protocol.DoingView {
 	return protocol.DoingView{
 		Action:     d.Action,
 		Label:      d.Label,
-		ActionText: T("shared.action." + string(d.Action)),
+		ActionText: sharedActionText(string(d.Action)),
 	}
 }
 

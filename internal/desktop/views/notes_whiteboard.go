@@ -2,6 +2,7 @@ package views
 
 import (
 	"fmt"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -429,7 +430,7 @@ func (st *notesViewState) applyCanvasTemplateRPC(s *shell.Shell, tpl protocol.Wh
 	st.WBCtrl.RunAction(wb.BoardAction{
 		Kind:       wb.ActionApplyTemplate,
 		Template:   kitTpl,
-		TemplateZh: !nfIsEn(s),
+		TemplateZh: s == nil || s.LocaleCode() != "en",
 	})
 	st.WBCtrl.RebuildIndex()
 	st.WBCamera.Reset()
@@ -483,17 +484,17 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 					Children(func() {
 						bannerText := guidance.Banner
 						if bannerText == "" && followActive {
-							bannerText = nfTr(s, "正在跟随沈括视口", "Following agent viewport")
+							bannerText = locales.NotesFollowingAgentViewport()
 						}
 						myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-							components.Tag(nfTr(s, "画布导览", "Guidance"), components.TagToneWait, p)
+							components.Tag(locales.NotesGuidance(), components.TagToneWait, p)
 							myui.Text(bannerText).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(c.ink),
 							)
 						})
-						components.ActionButton(nfTr(s, "退出导览", "Clear"), components.ButtonGhost, p).
+						components.ActionButton(locales.NotesClear2(), components.ButtonGhost, p).
 							Label("wb-clear-guidance").
 							OnClick(func() {
 								st.mu.Lock()
@@ -643,13 +644,13 @@ func renderWhiteboardHUD(
 					}
 					myui.ButtonBase().
 						Label("wb-undo").
-						Tooltip(nfTr(s, "撤销", "Undo")).
+						Tooltip(locales.NotesUndo()).
 						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorPointer)).
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, false) }).
 						Children(func() { components.Icon("undo", 13.5, undoColor) })
 					myui.ButtonBase().
 						Label("wb-redo").
-						Tooltip(nfTr(s, "重做", "Redo")).
+						Tooltip(locales.NotesRedo()).
 						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorPointer)).
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, true) }).
 						Children(func() { components.Icon("retry", 13.5, redoColor) })
@@ -662,10 +663,10 @@ func renderWhiteboardHUD(
 								id   protocol.WhiteboardMeetingTemplateId
 								text string
 							}{
-								{protocol.WhiteboardMeetingTemplateIdArchitecture, nfTr(s, "架构评审", "Architecture")},
-								{protocol.WhiteboardMeetingTemplateIdKickoff, nfTr(s, "项目启动", "Kickoff")},
-								{protocol.WhiteboardMeetingTemplateIdBrainstorm, nfTr(s, "头脑风暴", "Brainstorm")},
-								{protocol.WhiteboardMeetingTemplateIdRetro, nfTr(s, "复盘回顾", "Retro")},
+								{protocol.WhiteboardMeetingTemplateIdArchitecture, locales.NotesArchitecture()},
+								{protocol.WhiteboardMeetingTemplateIdKickoff, locales.NotesKickoff()},
+								{protocol.WhiteboardMeetingTemplateIdBrainstorm, locales.NotesBrainstorm()},
+								{protocol.WhiteboardMeetingTemplateIdRetro, locales.NotesRetro()},
 							}
 							for _, tpl := range tpls {
 								cur := tpl
@@ -724,82 +725,82 @@ func renderWhiteboardHUD(
 
 					// Centered compact icon-only dock + 问助手 + 实时语音 (matching note-whiteboard-light.png 1:1)
 					nfWhitePill(c, func() {
-						wbDockIconBtn(c, "wb-tool-select", nfTr(s, "选择", "Select"), "wbCursor", activeTool.Kind == wb.ToolSelect, func() {
+						wbDockIconBtn(c, "wb-tool-select", locales.NotesSelect2(), "wbCursor", activeTool.Kind == wb.ToolSelect, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.SelectTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-move-selected", nfTr(s, "抓手 / 移动", "Hand / Move"), "wbHand", activeTool.Kind == wb.ToolHand, func() {
+						wbDockIconBtn(c, "wb-move-selected", locales.NotesHandMove(), "wbHand", activeTool.Kind == wb.ToolHand, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.HandTool())
 							st.mu.Unlock()
 							st.moveWhiteboardSelectionRPC(s, 40, 20)
 						})
-						wbDockIconBtn(c, "wb-tool-text", nfTr(s, "文本", "Text"), "wbText", activeTool.Kind == wb.ToolText, func() {
+						wbDockIconBtn(c, "wb-tool-text", locales.NotesText(), "wbText", activeTool.Kind == wb.ToolText, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.TextTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-template-menu", nfTr(s, "画框 / 模板", "Frame / Templates"), "wbFrame", templateOpen, func() {
+						wbDockIconBtn(c, "wb-template-menu", locales.NotesFrameTemplates(), "wbFrame", templateOpen, func() {
 							st.mu.Lock()
 							st.WBTemplateOpen = !st.WBTemplateOpen
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-add-sticky", nfTr(s, "卡片 / 新建便签", "Card / Add Sticky"), "wbCard", activeTool.Kind == wb.ToolCard, func() {
+						wbDockIconBtn(c, "wb-add-sticky", locales.NotesCardAddSticky(), "wbCard", activeTool.Kind == wb.ToolCard, func() {
 							st.addWhiteboardElementRPC(s, true)
 						})
-						wbDockIconBtn(c, "wb-tool-sticky", nfTr(s, "便签", "Sticky"), "wbSticky", activeTool.Kind == wb.ToolSticky, func() {
+						wbDockIconBtn(c, "wb-tool-sticky", locales.NotesSticky(), "wbSticky", activeTool.Kind == wb.ToolSticky, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.StickyTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-add-shape", nfTr(s, "矩形 / 新增节点", "Rect / Add Shape"), "wbRect", activeTool.Kind == wb.ToolShape, func() {
+						wbDockIconBtn(c, "wb-add-shape", locales.NotesRectAddShape(), "wbRect", activeTool.Kind == wb.ToolShape, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.ShapeTool(wb.ShapeRect))
 							st.mu.Unlock()
 							st.addWhiteboardElementRPC(s, false)
 						})
-						wbDockIconBtn(c, "wb-connect-nodes", nfTr(s, "连线", "Arrow"), "wbArrow", activeTool.Kind == wb.ToolArrow, func() {
+						wbDockIconBtn(c, "wb-connect-nodes", locales.NotesArrow(), "wbArrow", activeTool.Kind == wb.ToolArrow, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.ArrowTool())
 							st.mu.Unlock()
 							st.connectWhiteboardNodesRPC(s)
 						})
-						wbDockIconBtn(c, "wb-tool-timeline", nfTr(s, "时间线", "Timeline"), "wbTimeline", activeTool.Kind == wb.ToolTimeline, func() {
+						wbDockIconBtn(c, "wb-tool-timeline", locales.NotesTimeline(), "wbTimeline", activeTool.Kind == wb.ToolTimeline, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.TimelineTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-table", nfTr(s, "表格", "Table"), "wbTable", activeTool.Kind == wb.ToolTable, func() {
+						wbDockIconBtn(c, "wb-tool-table", locales.NotesTable(), "wbTable", activeTool.Kind == wb.ToolTable, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.TableTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-pen", nfTr(s, "画笔", "Pen"), "wbPen", activeTool.Kind == wb.ToolPen, func() {
+						wbDockIconBtn(c, "wb-tool-pen", locales.NotesPen(), "wbPen", activeTool.Kind == wb.ToolPen, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.PenTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-highlighter", nfTr(s, "荧光笔", "Highlighter"), "wbHighlighter", activeTool.Kind == wb.ToolHighlighter, func() {
+						wbDockIconBtn(c, "wb-tool-highlighter", locales.NotesHighlighter(), "wbHighlighter", activeTool.Kind == wb.ToolHighlighter, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.HighlighterTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-eraser", nfTr(s, "橡皮擦", "Eraser"), "wbEraser", activeTool.Kind == wb.ToolEraser, func() {
+						wbDockIconBtn(c, "wb-tool-eraser", locales.NotesEraser(), "wbEraser", activeTool.Kind == wb.ToolEraser, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.EraserTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-sticker", nfTr(s, "贴纸", "Sticker"), "wbSticker", activeTool.Kind == wb.ToolSticker, func() {
+						wbDockIconBtn(c, "wb-tool-sticker", locales.NotesSticker(), "wbSticker", activeTool.Kind == wb.ToolSticker, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.StickerTool("star"))
 							st.mu.Unlock()
@@ -835,7 +836,7 @@ func renderWhiteboardHUD(
 								st.bump(s)
 							}).
 							Children(func() {
-								myui.Text(nfTr(s, "问助手", "Ask")).Style(
+								myui.Text(locales.NotesAsk()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(500),
@@ -894,7 +895,7 @@ func renderWhiteboardHUD(
 							}).
 							Children(func() {
 								components.StatusDot(5, p.Leaf)
-								myui.Text(nfTr(s, "实时语音", "Live Voice")).Style(
+								myui.Text(locales.NotesLiveVoice()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(500),
@@ -929,13 +930,13 @@ func renderWhiteboardHUD(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-zoom-reset", nfTr(s, "重置视口", "Fit view"), "wbFit", false, func() {
+						wbDockIconBtn(c, "wb-zoom-reset", locales.NotesFitView(), "wbFit", false, func() {
 							st.mu.Lock()
 							st.WBCamera.Reset()
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-grid-toggle", nfTr(s, "切换网格", "Toggle grid"), "wbFrame", false, func() {
+						wbDockIconBtn(c, "wb-grid-toggle", locales.NotesToggleGrid(), "wbFrame", false, func() {
 							st.mu.Lock()
 							if st.WBCtrl.Doc.Meta.Grid == wb.GridArchitectural {
 								st.WBCtrl.Doc.Meta.Grid = wb.GridDots
@@ -945,7 +946,7 @@ func renderWhiteboardHUD(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-minimap-toggle", nfTr(s, "小地图", "Minimap"), "wbMinimap", true, func() {
+						wbDockIconBtn(c, "wb-minimap-toggle", locales.NotesMinimap(), "wbMinimap", true, func() {
 							st.bump(s)
 						})
 					})

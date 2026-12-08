@@ -5,6 +5,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -14,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
@@ -60,7 +62,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 	if sh.LocaleCode() != "zh" {
 		t.Fatalf("expected default locale zh, got %q", sh.LocaleCode())
 	}
-	if got := sh.Tr("web.base.place.issues.label"); got != "工单" {
+	if got := locales.WebBasePlaceIssuesLabel(); got != "工单" {
 		t.Fatalf("expected zh i18n label 工单, got %q", got)
 	}
 	if png := shell.ResolveEmbeddedAvatarPNG("owner", "owner"); len(png) == 0 {
@@ -114,12 +116,21 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		}
 	}
 
-	// Verify locale switching works cleanly.
+	// Verify locale switching and MyGo pseudo-locale support work cleanly.
 	sh.SetLocale(protocol.LocaleEn)
-	if sh.LocaleCode() != "en" || sh.Tr("web.base.place.issues.label") != "Issues" {
-		t.Fatalf("expected en locale Issues, got %q", sh.Tr("web.base.place.issues.label"))
+	if sh.LocaleCode() != "en" || locales.WebBasePlaceIssuesLabel() != "Issues" {
+		t.Fatalf("expected en locale Issues, got %q", locales.WebBasePlaceIssuesLabel())
 	}
 	tester.Frame()
+	tester.SetLocale("en-XA")
+	if got := locales.WebBasePlaceIssuesLabel(); !strings.HasPrefix(got, "[") || !strings.HasSuffix(got, "]") {
+		t.Fatalf("expected en-XA pseudo-localized label in brackets, got %q", got)
+	}
+	tester.SetLocale("")
+	sh.SetLocale(protocol.LocaleZh)
+	if got := locales.WebBasePlaceIssuesLabel(); got != "工单" {
+		t.Fatalf("expected restored zh label 工单, got %q", got)
+	}
 
 	// Verify light/dark theme toggle.
 	sh.ToggleTheme()

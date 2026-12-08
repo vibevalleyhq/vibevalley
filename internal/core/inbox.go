@@ -187,7 +187,7 @@ func gatheredInbox(issues []protocol.Issue, sessions []protocol.Session, crons [
 			}
 			id = fmt.Sprintf("%s:conflict:%d", h.Id, h.Runs)
 			kind = protocol.InboxKindConflict
-			text = T("server.inbox.conflictFiles", PInt("files", files))
+			text = coreMsgs().ServerInboxConflictFiles(int(files))
 		case wantQuiet:
 			id = fmt.Sprintf("%s:quiet:%d", h.Id, want.since)
 			kind = protocol.InboxKindQuiet
@@ -286,7 +286,7 @@ func wordedInbox(b bareInboxItem) protocol.InboxItem {
 			who = b.from.Session.Name
 		}
 	case protocol.InboxFromKindOrchestrator:
-		who = T("server.inbox.orchestrator")
+		who = coreMsgs().ServerInboxOrchestrator()
 	}
 	words := inboxWords(b.kind, who, clipRules(b.text, 140))
 	return protocol.InboxItem{
@@ -302,60 +302,60 @@ func wordedInbox(b bareInboxItem) protocol.InboxItem {
 }
 
 func inboxWords(kind protocol.InboxKind, who, text string) protocol.InboxWords {
-	w := func(k string) string { return T(k, PStr("who", who)) }
+	m := coreMsgs()
 	switch kind {
 	case protocol.InboxKindReview:
 		return protocol.InboxWords{
-			Label: T("server.inbox.item.review.label"),
-			Title: w("server.inbox.item.review.title"),
+			Label: m.ServerInboxItemReviewLabel(),
+			Title: m.ServerInboxItemReviewTitle(who),
 			Body:  text,
-			Tray:  w("server.inbox.item.review.tray"),
+			Tray:  m.ServerInboxItemReviewTray(who),
 		}
 	case protocol.InboxKindAsk:
 		return protocol.InboxWords{
-			Label: T("server.inbox.item.ask.label"),
-			Title: w("server.inbox.item.ask.title"),
+			Label: m.ServerInboxItemAskLabel(),
+			Title: m.ServerInboxItemAskTitle(who),
 			Body:  text,
 		}
 	case protocol.InboxKindFix:
 		return protocol.InboxWords{
-			Label: T("server.inbox.item.fix.label"),
-			Title: w("server.inbox.item.fix.title"),
+			Label: m.ServerInboxItemFixLabel(),
+			Title: m.ServerInboxItemFixTitle(who),
 			Body:  text,
-			Tray:  w("server.inbox.item.fix.tray"),
+			Tray:  m.ServerInboxItemFixTray(who),
 		}
 	case protocol.InboxKindInterrupted:
 		return protocol.InboxWords{
-			Label: T("shared.stuck.interrupted"),
-			Title: w("server.inbox.item.interrupted.title"),
+			Label: m.SharedStuckInterrupted(),
+			Title: m.ServerInboxItemInterruptedTitle(who),
 			Body:  text,
 		}
 	case protocol.InboxKindConflict:
 		return protocol.InboxWords{
-			Label: T("server.inbox.item.conflict.label"),
-			Title: w("server.inbox.item.conflict.title"),
+			Label: m.ServerInboxItemConflictLabel(),
+			Title: m.ServerInboxItemConflictTitle(who),
 			Body:  text,
-			Tray:  w("server.inbox.item.conflict.tray"),
+			Tray:  m.ServerInboxItemConflictTray(who),
 		}
 	case protocol.InboxKindQuiet:
 		return protocol.InboxWords{
-			Label: T("server.inbox.item.quiet.label"),
-			Title: w("server.inbox.item.quiet.title"),
-			Body:  T("server.inbox.item.quiet.body"),
-			Tray:  w("server.inbox.item.quiet.tray"),
+			Label: m.ServerInboxItemQuietLabel(),
+			Title: m.ServerInboxItemQuietTitle(who),
+			Body:  m.ServerInboxItemQuietBody(),
+			Tray:  m.ServerInboxItemQuietTray(who),
 		}
 	case protocol.InboxKindMention:
 		return protocol.InboxWords{
-			Label: T("server.inbox.item.mention.label"),
-			Title: w("server.inbox.item.mention.title"),
+			Label: m.ServerInboxItemMentionLabel(),
+			Title: m.ServerInboxItemMentionTitle(who),
 			Body:  text,
 		}
 	case protocol.InboxKindCronAsk:
 		return protocol.InboxWords{
-			Label: T("server.inbox.item.cron-ask.label"),
-			Title: T("server.inbox.item.cron-ask.title"),
-			Body:  T("server.inbox.item.cron-ask.body", PStr("text", text)),
-			Tray:  T("server.inbox.item.cron-ask.tray", PStr("text", text)),
+			Label: m.ServerInboxItemCronAskLabel(),
+			Title: m.ServerInboxItemCronAskTitle(),
+			Body:  m.ServerInboxItemCronAskBody(text),
+			Tray:  m.ServerInboxItemCronAskTray(text),
 		}
 	case protocol.InboxKindBudgetReached:
 		return protocol.InboxWords{

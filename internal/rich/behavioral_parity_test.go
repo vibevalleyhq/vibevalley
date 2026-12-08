@@ -561,44 +561,6 @@ func TestStreamDocEngineOpenFenceLifecycleAndClosure(t *testing.T) {
 	}
 }
 
-func TestVvI18nICUSelectOrdinalPluralAndNested(t *testing.T) {
-	tpl := "{gender, select, female {She} male {He} other {They}} finished {rank, selectordinal, one {#st} two {#nd} few {#rd} other {#th}} with {count, plural, =0 {no errors} one {# error} other {# errors}}."
-	got1 := FormatMessage(tpl, PStr("gender", "female"), PInt("rank", 1), PInt("count", 0))
-	if got1 != "She finished 1st with no errors." {
-		t.Fatalf("got1 = %q", got1)
-	}
-	got2 := FormatMessage(tpl, PStr("gender", "male"), PInt("rank", 2), PInt("count", 1))
-	if got2 != "He finished 2nd with 1 error." {
-		t.Fatalf("got2 = %q", got2)
-	}
-	got3 := FormatMessage(tpl, PStr("gender", "nb"), PInt("rank", 13), PInt("count", 4))
-	if got3 != "They finished 13th with 4 errors." {
-		t.Fatalf("got3 = %q", got3)
-	}
-}
-
-func TestVvI18nLocaleFallbackChainAndNormalization(t *testing.T) {
-	tr := NewVvI18n(
-		WithDefaultLocale("zh_CN"),
-		WithFallbackChain("en", "zh"),
-		WithCatalog("zh", map[string]string{"greet": "你好 {who}", "only.zh": "中文专属"}),
-		WithCatalog("en", map[string]string{"greet": "Hello {who}", "only.en": "English only"}),
-	)
-	if tr.Locale() != "zh" {
-		t.Fatalf("expected normalized locale 'zh', got %q", tr.Locale())
-	}
-	if got := tr.T("greet", PStr("who", "World")); got != "你好 World" {
-		t.Fatalf("T(greet) = %q", got)
-	}
-	if got := tr.Translate("zh-Hans", "only.en"); got != "English only" {
-		t.Fatalf("fallback to en failed: %q", got)
-	}
-	tr.SetLocale("en-GB")
-	if tr.Locale() != "en" || tr.T("only.zh") != "中文专属" {
-		t.Fatalf("SetLocale/fallback failed: locale=%q text=%q", tr.Locale(), tr.T("only.zh"))
-	}
-}
-
 func TestWidgetCanvas2DSVGCompilationAndXMLEscaping(t *testing.T) {
 	svg := CompileCanvas2DSVG(200, 100, []WidgetCanvasCmd{
 		{Op: "rect", X: 10, Y: 10, W: 50, H: 30, Fill: "#4d7a2a"},

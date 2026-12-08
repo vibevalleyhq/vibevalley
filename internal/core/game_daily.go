@@ -137,11 +137,12 @@ func DailyBoardFor(byDay map[string]*DayActivity, day string) protocol.DailyTask
 			progress = spec.Target
 		}
 		key := string(spec.Kind)
+		title, detail := gameDailyTexts(key)
 		tasks = append(tasks, protocol.DailyTask{
 			Id:          id,
 			Kind:        spec.Kind,
-			Title:       T("server.game.daily." + key + ".title"),
-			Detail:      T("server.game.daily." + key + ".detail"),
+			Title:       title,
+			Detail:      detail,
 			Progress:    progress,
 			Target:      spec.Target,
 			RewardCoins: spec.RewardCoins,

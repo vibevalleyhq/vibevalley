@@ -63,7 +63,7 @@ func fillDonePlaceholders(raw string, stack *protocol.RepoStack) string {
 		val := name
 		if cmd != nil {
 			val = "`" + *cmd + "`"
-		} else if m, ok := Maybe("server.issue.template.commands." + name); ok {
+		} else if m, ok := templateCommandFallback(name); ok {
 			val = m
 		}
 		return strings.ReplaceAll(input, token, val)
@@ -77,10 +77,10 @@ func TemplateForSpec(spec ShopItemSpec, stack *protocol.RepoStack) *protocol.Iss
 	if spec.Kind != protocol.ShopItemKindTemplate {
 		return nil
 	}
-	title := T("server.game.shop.items." + spec.Id + ".title")
-	rawDone := T("server.game.shop.items." + spec.Id + ".done")
+	title := gameShopItemTitle(spec.Id)
+	rawDone := gameShopItemDoneRaw(spec.Id)
 	done := fillDonePlaceholders(rawDone, stack)
-	text := T("server.issue.template.done", PStr("title", title), PStr("done", done))
+	text := coreMsgs().ServerIssueTemplateDone(title, done)
 	var blank *protocol.TemplateBlank
 	if start := strings.Index(text, "〔"); start >= 0 {
 		if relEnd := strings.Index(text[start:], "〕"); relEnd >= 0 {
@@ -118,8 +118,8 @@ func ShopItemsView(purchased []string, stack *protocol.RepoStack) []protocol.Sho
 		out = append(out, protocol.ShopItem{
 			Id:         spec.Id,
 			Kind:       spec.Kind,
-			Title:      T("server.game.shop.items." + spec.Id + ".title"),
-			Detail:     T("server.game.shop.items." + spec.Id + ".detail"),
+			Title:      gameShopItemTitle(spec.Id),
+			Detail:     gameShopItemDetail(spec.Id),
 			Price:      spec.Price,
 			Owned:      owned,
 			Decoration: deco,
@@ -142,7 +142,7 @@ func YardDecorationsFor(purchased []string) []protocol.YardDecoration {
 		out = append(out, protocol.YardDecoration{
 			Id:     spec.Id,
 			Asset:  d.Asset,
-			Title:  T("server.game.shop.items." + spec.Id + ".title"),
+			Title:  gameShopItemTitle(spec.Id),
 			X:      protocol.JsNumber(d.X),
 			Z:      protocol.JsNumber(d.Z),
 			YawDeg: protocol.JsNumber(d.YawDeg),

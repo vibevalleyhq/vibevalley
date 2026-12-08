@@ -610,12 +610,14 @@ func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
 
 func TestI18nLocalesAndRulesOrderKeys(t *testing.T) {
 	SetLocale("zh")
-	if got := T("shared.action.thinking"); got == "" || got == "shared.action.thinking" {
-		t.Fatalf("missing zh key shared.action.thinking: %q", got)
+	if got := sharedActionText("thinking"); got == "" || got == "thinking" {
+		t.Fatalf("expected zh sharedActionText(thinking), got %q", got)
 	}
-	if got := TIn("en", "shared.action.thinking"); got == "" || got == "shared.action.thinking" {
-		t.Fatalf("missing en key shared.action.thinking: %q", got)
+	SetLocale("en")
+	if got := sharedActionText("thinking"); got != "thinking" {
+		t.Fatalf("expected en sharedActionText(thinking) == \"thinking\", got %q", got)
 	}
+	SetLocale("zh")
 
 	// Order keys monotonicity.
 	k1, err := KeyBetween("", "")

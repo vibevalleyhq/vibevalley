@@ -19,9 +19,9 @@ type MoveRefusal struct {
 func (r MoveRefusal) Text() string {
 	switch r.Why {
 	case MoveRefusalSame:
-		return T("server.issue.move.same")
+		return coreMsgs().ServerIssueMoveSame()
 	case MoveRefusalDrafting:
-		return T("server.issue.move.drafting", PStr("name", r.Name))
+		return coreMsgs().ServerIssueMoveDrafting(r.Name)
 	default:
 		return string(r.Why)
 	}

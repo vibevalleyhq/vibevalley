@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"sync"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -361,7 +362,7 @@ func (w *Workbench) dispatchNotes(s *shell.Shell) {
 		fn(w, s)
 		return
 	}
-	renderPlaceholderRoute(s, s.L("笔记与块文档", "Notes & Base"), "notes", s.L("正在加载协作笔记工作区...", "Loading collaborative notes workspace..."))
+	renderPlaceholderRoute(s, locales.RegistryNotesBase(), "notes", locales.RegistryLoadingCollaborativeNotesWorkspace())
 }
 
 func (w *Workbench) dispatchMedia(s *shell.Shell) {
@@ -376,7 +377,7 @@ func (w *Workbench) dispatchMedia(s *shell.Shell) {
 		fn(w, s)
 		return
 	}
-	renderPlaceholderRoute(s, s.L("媒体库", "Media Library"), "media", s.L("正在加载媒体库...", "Loading media library..."))
+	renderPlaceholderRoute(s, locales.RegistryMediaLibrary(), "media", locales.RegistryLoadingMediaLibrary())
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
@@ -395,8 +396,8 @@ func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 		Children(func() {
 			components.Toolbar(p, func() {
 				segmentedTabs([]labeledSegment{
-					{ID: "terminal", Display: s.L("终端", "Terminal"), TestLabel: "Terminal", Icon: "terminal"},
-					{ID: "viewer", Display: s.L("代码查看", "Viewer"), TestLabel: "Viewer", Icon: "diff"},
+					{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
+					{ID: "viewer", Display: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
 				}, mode, false, func(next string) {
 					w.mu.Lock()
 					w.SplitMode = next
@@ -404,7 +405,7 @@ func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 					s.Bump()
 				}, p)
 			}, func() {
-				components.IconButton("close", s.L("关闭分屏", "Close Split Pane"), false, p).OnClick(func() {
+				components.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
 					s.SplitPaneOpen = false
 					s.Bump()
 				})

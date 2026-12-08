@@ -3,6 +3,7 @@
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
 export CGO_ENABLED := "0"
+mygo_cli := "go run github.com/egoist/mygo/cmd/mygo@v1.0.0-beta.6"
 
 default:
     @just --list --unsorted
@@ -12,9 +13,23 @@ default:
 [group('check')]
 check:
     go vet ./...
+    {{ mygo_cli }} i18n check -generated .
+    {{ mygo_cli }} vet .
     go run ./cmd/ward guard
     go run ./cmd/ward modernize
     go test ./...
+
+[group('check')]
+i18n-gen:
+    {{ mygo_cli }} generate .
+
+[group('check')]
+i18n-check:
+    {{ mygo_cli }} i18n check -generated .
+
+[group('check')]
+mygo-vet:
+    {{ mygo_cli }} vet .
 
 [group('check')]
 test *args:

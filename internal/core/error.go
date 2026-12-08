@@ -59,7 +59,7 @@ func (l LookIn) Next() protocol.Next {
 		runPtr = &cp
 	}
 	return protocol.Next{
-		Say: T("server.lookIn." + key),
+		Say: lookInText(key),
 		Run: runPtr,
 	}
 }
@@ -73,9 +73,6 @@ func Refused(code protocol.BizCode, text string) *protocol.ApiError {
 	return protocol.NewApiError(code, text)
 }
 
-func RefusedT(code protocol.BizCode, key string, params ...I18nParam) *protocol.ApiError {
-	return protocol.NewApiError(code, T(key, params...))
-}
 
 func InternalErr(err error) *protocol.ApiError {
 	return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())

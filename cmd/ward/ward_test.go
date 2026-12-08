@@ -251,6 +251,7 @@ type Shell struct {
 	Host   *platform.Host
 }
 func (s *Shell) Bump() {}
+func (s *Shell) L(zh, en string) string { return en }
 `)
 	// Bad tokens.go placing PingFang SC after system-ui.
 	writeTestFile(t, dir, "kit/ui/components/tokens.go", `package components
@@ -276,6 +277,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	s.Bridge.Call("repo.list")
 	sig.Set("bad-in-render")
 	s.Bump()
+	_ = s.L("中文", "English")
 
 	// Clean: event handler callback is allowed to call Bridge/Set/Bump.
 	var el ui.Elem
@@ -308,6 +310,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 		"no-signal-write-in-render",
 		"no-ui-signal-in-goroutine",
 		"ui-typography-ssot",
+		"no-inline-bilingual",
 	} {
 		if !hasRule(report.Violations, rule) {
 			t.Errorf("expected violation for rule %q; got: %+v", rule, report.Violations)
@@ -316,7 +319,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 
 	// Ensure clean OnClick and Host.Update lines were NOT flagged.
 	for _, v := range report.Violations {
-		if v.File == "internal/desktop/views/bad_view.go" && (v.Line >= 20 && v.Line <= 24 || v.Line >= 29 && v.Line <= 32) {
+		if v.File == "internal/desktop/views/bad_view.go" && (v.Line >= 21 && v.Line <= 25 || v.Line >= 30 && v.Line <= 33) {
 			t.Errorf("unexpected false positive on clean callback line: %s", v.String())
 		}
 	}

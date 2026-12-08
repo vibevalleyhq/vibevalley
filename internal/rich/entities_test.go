@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"vibevalley.dev/vibevalley/locales"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/markdown"
@@ -292,53 +293,17 @@ func TestStreamDocEngineLinearAndDeferredRefs(t *testing.T) {
 	}
 }
 
-func TestVvI18nResolutionInterpolationAndCoreLocales(t *testing.T) {
-	i18n := NewVvI18n(
-		WithDefaultLocale("en"),
-		WithLocaleDir(filepath.Join("..", "core", "locales")),
-		WithCatalog("zh", map[string]string{
-			"custom.onlyZh": "仅中文：{name}",
-		}),
-		WithCatalog("en", map[string]string{
-			"custom.items": "{n, plural, one {# item} other {# items}}",
-		}),
-	)
-
-	if got := i18n.Translate("en", "custom.items", PInt("n", 1)); got != "1 item" {
-		t.Fatalf("en singular plural = %q, want '1 item'", got)
+func TestVvLocalesRichIntegration(t *testing.T) {
+	if got := locales.In("en").WebBaseRichLines(5); got != "5 lines" {
+		t.Fatalf("en WebBaseRichLines = %q, want '5 lines'", got)
 	}
-	if got := i18n.Translate("en", "custom.items", PInt("n", 5)); got != "5 items" {
-		t.Fatalf("en plural = %q, want '5 items'", got)
+	if got := locales.In("zh-Hans").WebBaseRichLines(5); got != "5 行" {
+		t.Fatalf("zh WebBaseRichLines = %q, want '5 行'", got)
 	}
-	if got := i18n.Translate("en", "web.base.rich.lines", PInt("n", 5)); got != "5 lines" {
-		t.Fatalf("en core locale web.base.rich.lines = %q, want '5 lines'", got)
+	if got := locales.In("en").WebBaseRichDiagramFailed("syntax"); !strings.Contains(got, "syntax") {
+		t.Fatalf("en WebBaseRichDiagramFailed = %q, want 'syntax'", got)
 	}
-	if got := i18n.Translate("zh", "web.base.rich.lines", PInt("n", 5)); got != "5 行" {
-		t.Fatalf("zh lines = %q, want '5 行'", got)
-	}
-	// Fallback from en -> zh when key only exists in zh.
-	if got := i18n.Translate("en", "custom.onlyZh", PStr("name", "Vibe")); got != "仅中文：Vibe" {
-		t.Fatalf("fallback en->zh = %q", got)
-	}
-	// Missing key returns key verbatim.
-	if got := i18n.Translate("en", "missing.key"); got != "missing.key" {
-		t.Fatalf("missing key = %q", got)
-	}
-	// TranslateJSON handles valid and malformed JSON safely (resolving real core locale template).
-	if got := i18n.TranslateJSON("en", "web.base.rich.diagramFailed", `{"why":"syntax"}`); !strings.Contains(got, "syntax") {
-		t.Fatalf("TranslateJSON = %q, expected interpolated 'syntax'", got)
-	}
-	if got := i18n.TranslateJSON("en", "web.base.rich.copy", "{not json"); got != "Copy" {
-		t.Fatalf("TranslateJSON malformed fallback = %q", got)
-	}
-	// Custom LocaleLookup hook takes precedence.
-	hooked := NewVvI18n(WithLookup(func(locale, key string) (string, bool) {
-		if locale == "en" && key == "hook.greeting" {
-			return "Hello {user}!", true
-		}
-		return "", false
-	}))
-	if got := hooked.Translate("en-US", "hook.greeting", PStr("user", "Lucas")); got != "Hello Lucas!" {
-		t.Fatalf("custom Lookup = %q", got)
+	if got := locales.In("en").WebBaseRichCopy(); got != "Copy" {
+		t.Fatalf("en WebBaseRichCopy = %q, want 'Copy'", got)
 	}
 }

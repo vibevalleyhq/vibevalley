@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -360,21 +361,21 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 	pairCode := w.PairingCode
 	w.mu.RUnlock()
 
-	pageTitle := nfTr(s, "通用", "General")
-	pageDesc := nfTr(s, "界面语言、启动时打开的页面与灵动岛。", "Language, startup page, and Dynamic Island.")
+	pageTitle := locales.SettingsGeneral()
+	pageDesc := locales.SettingsLanguageStartupPageAnd()
 	switch tab {
 	case "appearance":
-		pageTitle = nfTr(s, "外观", "Appearance")
-		pageDesc = nfTr(s, "Papertrails 纸感浅色与暖炭深色主题、动效与排版比例。", "Papertrails Warm Light / Dark theme, motion, and typography scale.")
+		pageTitle = locales.SettingsAppearance()
+		pageDesc = locales.SettingsPapertrailsWarmLightDark()
 	case "providers":
-		pageTitle = nfTr(s, "模型商", "Providers")
-		pageDesc = nfTr(s, "各模型商的连接与 API 密钥；验证后即可在模型分配里选用。", "Configure API keys across 13 vendors and 3 protocol families.")
+		pageTitle = locales.SettingsProviders()
+		pageDesc = locales.SettingsConfigureApiKeysAcross()
 	case "remote":
-		pageTitle = nfTr(s, "远程访问", "Remote Access")
-		pageDesc = nfTr(s, "局域网与 Tailscale 配对码、网关地址与令牌连接管理。", "Pair LAN / Tailscale clients and manage remote gateway connection.")
+		pageTitle = locales.SettingsRemoteAccess()
+		pageDesc = locales.SettingsPairLanTailscaleClients()
 	case "updates":
-		pageTitle = nfTr(s, "数据与关于", "Data & About")
-		pageDesc = nfTr(s, "版本更新校验、本地存储路径与纯 Go 宿主运行环境。", "Self-updater status, local paths, and native runtime diagnostics.")
+		pageTitle = locales.SettingsDataAbout()
+		pageDesc = locales.SettingsSelfUpdaterStatusLocal()
 	}
 
 	// 2-column Papertrails Settings layout matching /tmp/vv-vdp-baseline/settings-general-light.png
@@ -470,44 +471,44 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 		{
 			title: "",
 			items: []navEntry{
-				{tab: "general", label: "settings-profile", icon: "agents", text: nfTr(s, "个人资料", "Profile")},
+				{tab: "general", label: "settings-profile", icon: "agents", text: locales.SettingsProfile()},
 			},
 		},
 		{
-			title: nfTr(s, "偏好", "Preferences"),
+			title: locales.SettingsPreferences(),
 			items: []navEntry{
-				{tab: "general", label: "General", icon: "settings", text: nfTr(s, "通用", "General")},
-				{tab: "appearance", label: "settings-appearance", icon: "appearance", text: nfTr(s, "外观", "Appearance")},
+				{tab: "general", label: "General", icon: "settings", text: locales.SettingsGeneral()},
+				{tab: "appearance", label: "settings-appearance", icon: "appearance", text: locales.SettingsAppearance()},
 			},
 		},
 		{
-			title: nfTr(s, "模型", "Models"),
+			title: locales.CommonModels(),
 			items: []navEntry{
-				{tab: "providers", label: "Providers (13)", icon: "key", text: nfTr(s, "模型商", "Providers")},
-				{tab: "providers", label: "settings-models", icon: "bolt", text: nfTr(s, "模型分配", "Models")},
-				{tab: "general", label: "settings-voice", icon: "call", text: nfTr(s, "语音", "Voice")},
+				{tab: "providers", label: "Providers (13)", icon: "key", text: locales.SettingsProviders()},
+				{tab: "providers", label: "settings-models", icon: "bolt", text: locales.SettingsModels()},
+				{tab: "general", label: "settings-voice", icon: "call", text: locales.SettingsVoice()},
 			},
 		},
 		{
-			title: nfTr(s, "能力", "Capabilities"),
+			title: locales.SettingsCapabilities(),
 			items: []navEntry{
-				{tab: "general", label: "settings-memory", icon: "memory", text: nfTr(s, "记忆", "Memory")},
-				{tab: "general", label: "settings-skills", icon: "skill", text: nfTr(s, "技能", "Skills")},
+				{tab: "general", label: "settings-memory", icon: "memory", text: locales.SettingsMemory()},
+				{tab: "general", label: "settings-skills", icon: "skill", text: locales.SettingsSkills()},
 			},
 		},
 		{
-			title: nfTr(s, "连接", "Connect"),
+			title: locales.SettingsConnect2(),
 			items: []navEntry{
-				{tab: "mcp", label: "settings-mcp", icon: "plug", text: nfTr(s, "MCP 接入", "MCP")},
+				{tab: "mcp", label: "settings-mcp", icon: "plug", text: locales.SettingsMcp()},
 				{tab: "github", label: "settings-github", icon: "branch", text: "GitHub"},
-				{tab: "connectors", label: "settings-chat", icon: "chat", text: nfTr(s, "聊天通道", "Chat Channels")},
-				{tab: "remote", label: "Remote Pairing", icon: "devices", text: nfTr(s, "远程访问", "Remote Access")},
+				{tab: "connectors", label: "settings-chat", icon: "chat", text: locales.SettingsChatChannels()},
+				{tab: "remote", label: "Remote Pairing", icon: "devices", text: locales.SettingsRemoteAccess()},
 			},
 		},
 		{
 			title: "",
 			items: []navEntry{
-				{tab: "updates", label: "Updates", icon: "info", text: nfTr(s, "数据与关于", "Data & About")},
+				{tab: "updates", label: "Updates", icon: "info", text: locales.SettingsDataAbout()},
 			},
 		},
 	}
@@ -549,7 +550,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 						).
 						Children(func() {
 							components.Icon("search", 13.5, c.faint)
-							myui.Text(nfTr(s, "搜索设置...", "Search settings...")).Style(
+							myui.Text(locales.SettingsSearchSettings()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.FontWeight(400),
@@ -642,7 +643,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 				Children(func() {
 					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 						components.Icon("info", 13.5, c.muted)
-						myui.Text(nfTr(s, "快捷键", "Shortcuts")).Style(
+						myui.Text(locales.SettingsShortcuts()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(c.muted),
@@ -761,14 +762,14 @@ func (w *Workbench) renderAppearanceSettingsPanel(s *shell.Shell, _ components.P
 		Style(style.Gap(20)).
 		Children(func() {
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, nfTr(s, "外观", "Appearance"), nfTr(s, "只对这台设备", "This device only"))
+				settingsGroupHeader(c, locales.SettingsAppearance(), locales.SettingsThisDeviceOnly())
 				settingsCard(c, func() {
 					settingsCardRow(c, true, func() {
-						settingsSectionTitle(c, nfTr(s, "界面主题", "Theme"), nfTr(s, "Papertrails 纸感浅色为默认工作台风格，支持随时切换暖炭深色", "Switch between Papertrails Warm Light and Warm Dark"))
+						settingsSectionTitle(c, locales.SettingsTheme(), locales.SettingsSwitchBetweenPapertrailsWarm())
 						nfSegmentedControl(c, s.ThemeChoice, []nfSegOption{
-							{ID: "light", Label: "Light", Text: nfTr(s, "浅色", "Light")},
-							{ID: "dark", Label: "Dark", Text: nfTr(s, "深色", "Dark")},
-							{ID: "system", Label: "System", Text: nfTr(s, "跟随系统", "System")},
+							{ID: "light", Label: "Light", Text: locales.SettingsLight()},
+							{ID: "dark", Label: "Dark", Text: locales.SettingsDark()},
+							{ID: "system", Label: "System", Text: locales.SettingsSystem()},
 						}, func(id string) {
 							s.SetTheme(id)
 						})
@@ -785,10 +786,10 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 		Children(func() {
 			// 语言 (matches settings-general-light.png 1:1)
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, nfTr(s, "语言", "Language"), nfTr(s, "对整个 VibeValley", "Workspace-wide"))
+				settingsGroupHeader(c, locales.SettingsLanguage(), locales.SettingsWorkspaceWide())
 				settingsCard(c, func() {
 					settingsCardRow(c, true, func() {
-						settingsSectionTitle(c, nfTr(s, "界面语言", "Interface Language"), nfTr(s, "界面、主助手和执行会话说的话都用它", "Applied across UI, orchestrator, and sessions"))
+						settingsSectionTitle(c, locales.SettingsInterfaceLanguage(), locales.SettingsAppliedAcrossUiOrchestrator())
 						activeLang := "zh"
 						if s.Locale == protocol.LocaleEn {
 							activeLang = "en"
@@ -798,11 +799,10 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 							{ID: "en", Label: "English", Text: "English"},
 						}, func(id string) {
 							if id == "en" {
-								s.Locale = protocol.LocaleEn
+								s.SetLocale(protocol.LocaleEn)
 							} else {
-								s.Locale = protocol.LocaleZh
+								s.SetLocale(protocol.LocaleZh)
 							}
-							s.Bump()
 						})
 					})
 				})
@@ -810,13 +810,13 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 
 			// 启动 (matches settings-general-light.png 1:1)
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, nfTr(s, "启动", "Startup"), nfTr(s, "只对这台设备", "This device only"))
+				settingsGroupHeader(c, locales.SettingsStartup(), locales.SettingsThisDeviceOnly())
 				settingsCard(c, func() {
 					settingsCardRow(c, true, func() {
-						settingsSectionTitle(c, nfTr(s, "启动时打开", "Open on Launch"), nfTr(s, "打开应用、或者打开首页时先进哪里", "Where to land when opening the app"))
+						settingsSectionTitle(c, locales.SettingsOpenOnLaunch(), locales.SettingsWhereToLandWhen())
 						nfSegmentedControl(c, "workbench", []nfSegOption{
-							{ID: "workbench", Text: nfTr(s, "工作台", "Workbench")},
-							{ID: "farm", Text: nfTr(s, "农场", "Farm")},
+							{ID: "workbench", Text: locales.SettingsWorkbench()},
+							{ID: "farm", Text: locales.SettingsFarm()},
 						}, nil)
 					})
 				})
@@ -824,34 +824,34 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 
 			// 灵动岛 (matches settings-general-light.png 1:1)
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, nfTr(s, "灵动岛", "Dynamic Island"), nfTr(s, "只对这台设备", "This device only"))
+				settingsGroupHeader(c, locales.SettingsDynamicIsland(), locales.SettingsThisDeviceOnly())
 				settingsCard(c, func() {
 					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, nfTr(s, "刘海灵动岛", "Notch Dynamic Island"), nfTr(s, "在 Mac 刘海区域显示进行中与待验收工单；若与其他刘海工具抢占可关闭", "Display active and waiting issues around the Mac notch"))
+						settingsSectionTitle(c, locales.SettingsNotchDynamicIsland(), locales.SettingsDisplayActiveAndWaiting())
 						settingsTogglePill(c, true)
 					})
 					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, nfTr(s, "自动显现时机", "Trigger Mode"), "")
+						settingsSectionTitle(c, locales.SettingsTriggerMode(), "")
 						nfSegmentedControl(c, "active", []nfSegOption{
-							{ID: "always", Text: nfTr(s, "始终显示", "Always")},
-							{ID: "active", Text: nfTr(s, "运行或等待时", "Active or Waiting")},
-							{ID: "alerts", Text: nfTr(s, "仅提问与异常", "Alerts Only")},
+							{ID: "always", Text: locales.SettingsAlways()},
+							{ID: "active", Text: locales.SettingsActiveOrWaiting()},
+							{ID: "alerts", Text: locales.SettingsAlertsOnly()},
 						}, nil)
 					})
 					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, nfTr(s, "收起态样式", "Compact Style"), "")
+						settingsSectionTitle(c, locales.SettingsCompactStyle(), "")
 						nfSegmentedControl(c, "full", []nfSegOption{
-							{ID: "full", Text: nfTr(s, "头像 + 实时动作", "Avatars + Live Action")},
-							{ID: "compact", Text: nfTr(s, "紧凑徽点", "Compact Badges")},
-							{ID: "minimal", Text: nfTr(s, "极简色条", "Minimal Strip")},
+							{ID: "full", Text: locales.SettingsAvatarsLiveAction()},
+							{ID: "compact", Text: locales.SettingsCompactBadges()},
+							{ID: "minimal", Text: locales.SettingsMinimalStrip()},
 						}, nil)
 					})
 					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, nfTr(s, "隐藏敏感路径与命令细节", "Hide Sensitive Paths"), nfTr(s, "在刘海条里只展示工作状态类别，不显示具体文件名或命令内容", "Show only activity categories without file paths or commands"))
+						settingsSectionTitle(c, locales.SettingsHideSensitivePaths(), locales.SettingsShowOnlyActivityCategories())
 						settingsTogglePill(c, false)
 					})
 					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, nfTr(s, "收起态实时预览", "Compact Preview"), "")
+						settingsSectionTitle(c, locales.SettingsCompactPreview(), "")
 						// Live miniature obsidian Dynamic Island preview bar matching settings-general-light.png
 						myui.Row().
 							Style(
@@ -879,7 +879,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 					// 队友展示策略 section inside the same card
 					myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
 						myui.Box().Style(style.Padding(12, 16, 10, 16)).Children(func() {
-							settingsSectionTitle(c, nfTr(s, "队友展示策略", "Agent Display Policies"), nfTr(s, "为每个队友单独设置灵动岛跟随级别、状态环强调色与环境角标", "Configure per-agent island visibility, ring color, and runtime badge"))
+							settingsSectionTitle(c, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland())
 						})
 						// Subtle table column header
 						myui.Row().
@@ -893,11 +893,11 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 								style.Justify(style.SpaceBetween),
 							).
 							Children(func() {
-								myui.Text(nfTr(s, "队友", "Agent")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+								myui.Text(locales.SettingsAgent()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
 								myui.Row().Style(style.Gap(28), style.Align(style.Center)).Children(func() {
-									myui.Text(nfTr(s, "显示级别", "Visibility")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
-									myui.Text(nfTr(s, "状态环颜色", "Ring")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
-									myui.Text(nfTr(s, "环境角标", "Badge")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+									myui.Text(locales.SettingsVisibility()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+									myui.Text(locales.SettingsRing()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+									myui.Text(locales.SettingsBadge()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
 								})
 							})
 						agentPolicies := []struct {
@@ -934,10 +934,10 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 								})
 								myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
 									nfSegmentedControl(c, "standard", []nfSegOption{
-										{ID: "pin", Text: nfTr(s, "置顶常显", "Pin")},
-										{ID: "standard", Text: nfTr(s, "标准跟随", "Standard")},
-										{ID: "alerts", Text: nfTr(s, "仅提问与异常", "Alerts")},
-										{ID: "mute", Text: nfTr(s, "静默隐藏", "Hide")},
+										{ID: "pin", Text: locales.SettingsPin()},
+										{ID: "standard", Text: locales.SettingsStandard()},
+										{ID: "alerts", Text: locales.SettingsAlerts()},
+										{ID: "mute", Text: locales.SettingsHide()},
 									}, nil)
 									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 										components.StatusDot(10, p.Accent)
@@ -975,17 +975,17 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 				Children(func() {
 					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 						components.Icon("warn", 13.5, c.calloutInk)
-						myui.Text(nfTr(s, "主助手：还没填 DeepSeek 的 API 密钥", "Orchestrator: DeepSeek API key not configured yet")).Style(
+						myui.Text(locales.SettingsOrchestratorDeepseekApiKey()).Style(
 							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
 					})
 				})
 
-			settingsGroupHeader(c, nfTr(s, "添加模型商", "Model Providers"), fmt.Sprintf("%d %s", len(providers), nfTr(s, "家厂商", "vendors")))
+			settingsGroupHeader(c, locales.SettingsModelProviders(), fmt.Sprintf("%d %s", len(providers), locales.SettingsVendors()))
 
 			ex := getSettingsExtra(w)
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				keyIn := myui.TextInput(ex.providerKeyInput)
-				keyIn.Placeholder(nfTr(s, "输入 API Key 后点击保存或验证...", "Enter API key then Save or Verify..."))
+				keyIn.Placeholder(locales.SettingsEnterApiKeyThen())
 				keyIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
 			})
 
@@ -1022,7 +1022,7 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 										myui.Text(prov.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
 										components.Tag(prov.Family, providerFamilyTone(prov.Family), p)
 										if prov.Configured {
-											components.Tag(nfTr(s, "已连接", "connected"), components.TagToneOk, p)
+											components.Tag(locales.SettingsConnected(), components.TagToneOk, p)
 										}
 									})
 									myui.Textf("%s · %s", prov.Model, prov.BaseURL).Style(
@@ -1032,12 +1032,12 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 									}
 								})
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									components.ActionButton(nfTr(s, "保存", "Save"), components.ButtonSecondary, p).Label("provider-save-" + prov.ID).OnClick(func() {
+									components.ActionButton(locales.CommonSave(), components.ButtonSecondary, p).Label("provider-save-" + prov.ID).OnClick(func() {
 										_ = w.UpdateProviderConfig(s, prov, ex.providerKeyInput.Get())
 									})
-									btnText := nfTr(s, "+ 连接", "+ Connect")
+									btnText := locales.SettingsConnect()
 									if prov.Configured {
-										btnText = nfTr(s, "验证", "Verify")
+										btnText = locales.SettingsVerify()
 									}
 									components.ActionButton(btnText, components.ButtonSecondary, p).Label("provider-verify-" + prov.ID).OnClick(func() {
 										_ = w.VerifyProviderConfig(s, prov)
@@ -1059,14 +1059,14 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 				myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						settingsSectionTitle(c,
-							nfTr(s, "远程服务端与局域网 / Tailscale 配对", "Remote Server & LAN / Tailscale Pairing"),
-							nfTr(s, "默认仅监听 127.0.0.1，启用配对后可通过一次性配对码签发远程令牌", "Loopback by default; pair with one-time code for LAN/Tailscale"),
+							locales.SettingsRemoteServerLanTailscale(),
+							locales.SettingsLoopbackByDefaultPair(),
 						)
 						components.Tag(string(s.Bridge.Mode())+" · "+string(status), components.TagToneInfo, p)
 					})
 
 					if errMsg != "" {
-						myui.Text(nfTr(s, "最近错误：", "Last error: ")+errMsg).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
+						myui.Text(locales.SettingsLastError()+errMsg).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
 					}
 
 					myui.Row().
@@ -1080,11 +1080,11 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 							style.Justify(style.SpaceBetween),
 						).
 						Children(func() {
-							myui.Text(nfTr(s, "配对码：", "Pairing Code: ")+pairCode).Style(
+							myui.Text(locales.SettingsPairingCode()+pairCode).Style(
 								style.Font(components.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(500), style.TextColor(c.accent))
-							tsText := nfTr(s, "启用 Tailscale", "Enable Tailscale")
+							tsText := locales.SettingsEnableTailscale()
 							if tailscale {
-								tsText = nfTr(s, "Tailscale 已启用", "Tailscale Active")
+								tsText = locales.SettingsTailscaleActive()
 							}
 							if tailscale {
 								nfOliveButton(c, tsText, "Enable Tailscale", "", func() {
@@ -1104,16 +1104,16 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 					remoteStatusText := ex.remoteStatusText
 					settingsExtraMu.Unlock()
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.ActionButton(nfTr(s, "刷新远程状态", "Refresh Status"), components.ButtonSecondary, p).Label("remote-refresh-status").OnClick(func() {
+						components.ActionButton(locales.SettingsRefreshStatus(), components.ButtonSecondary, p).Label("remote-refresh-status").OnClick(func() {
 							_ = w.RefreshRemoteStatus(s)
 						})
-						components.ActionButton(nfTr(s, "重新签发配对码", "New Pair Code"), components.ButtonSecondary, p).Label("remote-create-pair").OnClick(func() {
+						components.ActionButton(locales.SettingsNewPairCode(), components.ButtonSecondary, p).Label("remote-create-pair").OnClick(func() {
 							_ = w.CreateRemotePairCode(s)
 						})
 						devIn := myui.TextInput(ex.remoteDeviceID)
 						devIn.Placeholder("device-id")
 						devIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-						components.ActionButton(nfTr(s, "吊销设备", "Revoke Device"), components.ButtonGhost, p).Label("remote-revoke-device").OnClick(func() {
+						components.ActionButton(locales.SettingsRevokeDevice(), components.ButtonGhost, p).Label("remote-revoke-device").OnClick(func() {
 							_ = w.RevokeRemoteDevice(s, ex.remoteDeviceID.Get())
 						})
 					})
@@ -1122,17 +1122,17 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 					}
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(nfTr(s, "远程网关地址", "Remote Gateway URL")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+						myui.Text(locales.SettingsRemoteGatewayUrl()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
 						components.TextField(w.RemoteURLInput, "http://127.0.0.1:4193", p)
 					})
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(nfTr(s, "访问令牌 (Bearer Token)", "Bearer Token")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+						myui.Text(locales.SettingsBearerToken()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
 						components.TextField(w.RemoteTokenInput, "vv_...", p)
 					})
 
 					myui.Row().Style(style.Gap(8)).Children(func() {
-						nfOliveButton(c, nfTr(s, "连接远程服务端", "Connect Remote"), "Connect Remote", "", func() {
+						nfOliveButton(c, locales.SettingsConnectRemote(), "Connect Remote", "", func() {
 							url := strings.TrimSpace(w.RemoteURLInput.Get())
 							tok := strings.TrimSpace(w.RemoteTokenInput.Get())
 							if url != "" {
@@ -1140,7 +1140,7 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 								s.Bump()
 							}
 						})
-						components.ActionButton(nfTr(s, "切回本机内嵌模式", "Switch to Embedded"), components.ButtonSecondary, p).OnClick(func() {
+						components.ActionButton(locales.SettingsSwitchToEmbedded(), components.ButtonSecondary, p).OnClick(func() {
 							s.Bridge.Close()
 							s.Bridge.SetStatus(bridge.ConnReady, "")
 							s.Bump()
@@ -1161,8 +1161,8 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, _ components.Palette, c n
 			settingsCard(c, func() {
 				myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 					settingsSectionTitle(c,
-						nfTr(s, "纯 Go 原子自更新器", "Pure-Go Atomic Self-Updater"),
-						nfTr(s, "支持 HTTP Range 断点续传 + SHA-512 完整性校验 + Ed25519 签名验证", "HTTP Range + SHA-512 + Ed25519 signature verification"),
+						locales.SettingsPureGoAtomicSelf(),
+						locales.SettingsHttpRangeSha512(),
 					)
 					myui.Column().
 						Style(
@@ -1174,15 +1174,15 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, _ components.Palette, c n
 							style.BorderColor(c.border),
 						).
 						Children(func() {
-							myui.Text(nfTr(s, "当前版本：", "Current Version: ")+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
-							myui.Text(nfTr(s, "更新状态：", "Phase: ")+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted))
+							myui.Text(locales.SettingsCurrentVersion()+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
+							myui.Text(locales.SettingsPhase()+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted))
 							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 							if st.Available != nil && st.Available.Version != "" {
-								myui.Text(nfTr(s, "可用新版本：", "Available: ")+st.Available.Version).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
+								myui.Text(locales.SettingsAvailable()+st.Available.Version).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
 							}
 						})
-					nfOliveButton(c, nfTr(s, "立即检查更新", "Check for Updates"), "Check for Updates", "refresh", func() {
+					nfOliveButton(c, locales.SettingsCheckForUpdates(), "Check for Updates", "refresh", func() {
 						s.UpdateState.Phase = platform.UpdateChecking
 						s.Bump()
 					})
@@ -1200,14 +1200,14 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 		id   string
 		name string
 	}{
-		{"feishu", nfTr(s, "飞书机器人", "Feishu Bot")},
-		{"wechat", nfTr(s, "企业微信 / 微信", "WeChat")},
+		{"feishu", locales.SettingsFeishuBot()},
+		{"wechat", locales.SettingsWechat()},
 		{"slack", "Slack"},
 	}
 	myui.Column().Label("settings-connectors").Style(style.Gap(14)).Children(func() {
 		settingsCard(c, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(c, nfTr(s, "外部聊天通道接入", "External Chat Connectors"), nfTr(s, "登录、验证码校验、绑定频道与登出", "Login, verify code, bind channel, and logout"))
+				settingsSectionTitle(c, locales.SettingsExternalChatConnectors(), locales.SettingsLoginVerifyCodeBind())
 				myui.Row().Style(style.Gap(8)).Children(func() {
 					appIn := myui.TextInput(ex.connectorAppID)
 					appIn.Placeholder("App ID")
@@ -1216,7 +1216,7 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 					secIn.Placeholder("Secret")
 					secIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 					codeIn := myui.TextInput(ex.connectorVerifyCode)
-					codeIn.Placeholder(nfTr(s, "验证码", "Code"))
+					codeIn.Placeholder(locales.SettingsCode())
 					codeIn.Style(style.Width(96), style.Height(28), style.FontSize(12))
 					chIn := myui.TextInput(ex.connectorChannelID)
 					chIn.Placeholder("general")
@@ -1227,16 +1227,16 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(6)).Children(func() {
 						myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
 						myui.Row().Style(style.Gap(6)).Children(func() {
-							components.ActionButton(nfTr(s, "登录", "Login"), components.ButtonSecondary, p).Label("connector-login-" + cur.id).OnClick(func() {
+							components.ActionButton(locales.SettingsLogin(), components.ButtonSecondary, p).Label("connector-login-" + cur.id).OnClick(func() {
 								_ = w.ConnectorLogin(s, cur.id, ex.connectorAppID.Get(), ex.connectorSecret.Get())
 							})
-							components.ActionButton(nfTr(s, "验证", "Verify"), components.ButtonSecondary, p).Label("connector-verify-" + cur.id).OnClick(func() {
+							components.ActionButton(locales.SettingsVerify(), components.ButtonSecondary, p).Label("connector-verify-" + cur.id).OnClick(func() {
 								_ = w.ConnectorVerify(s, cur.id, ex.connectorVerifyCode.Get())
 							})
-							components.ActionButton(nfTr(s, "绑定频道", "Bind Channel"), components.ButtonSecondary, p).Label("connector-channel-" + cur.id).OnClick(func() {
+							components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).Label("connector-channel-" + cur.id).OnClick(func() {
 								_ = w.ConnectorSetChannel(s, cur.id, ex.connectorChannelID.Get())
 							})
-							components.ActionButton(nfTr(s, "登出", "Logout"), components.ButtonGhost, p).Label("connector-logout-" + cur.id).OnClick(func() {
+							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).Label("connector-logout-" + cur.id).OnClick(func() {
 								_ = w.ConnectorLogout(s, cur.id)
 							})
 						})
@@ -1258,8 +1258,8 @@ func (w *Workbench) renderGitHubSettingsPanel(s *shell.Shell, p components.Palet
 	myui.Column().Label("settings-github-panel").Style(style.Gap(14)).Children(func() {
 		settingsCard(c, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(c, "GitHub CLI & PR Sync", nfTr(s, "刷新本机 gh 登录态与仓库关联信息", "Refresh local gh authentication and repository bindings"))
-				components.ActionButtonWithIcon("refresh", nfTr(s, "刷新 GitHub 状态", "Refresh GitHub"), components.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
+				settingsSectionTitle(c, "GitHub CLI & PR Sync", locales.SettingsRefreshLocalGhAuthentication())
+				components.ActionButtonWithIcon("refresh", locales.SettingsRefreshGithub(), components.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
 					_ = w.RefreshGitHubStatus(s)
 				})
 				if ghSummary != "" {
@@ -1278,12 +1278,12 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 	myui.Column().Label("settings-mcp-panel").Style(style.Gap(14)).Children(func() {
 		settingsCard(c, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(c, nfTr(s, "外部编辑器 MCP 接入", "External Editor MCP Hosts"), nfTr(s, "管理 Claude / Codex / Cursor / Antigravity MCP 注册表项", "Manage Claude / Codex / Cursor / Antigravity MCP host registrations"))
+				settingsSectionTitle(c, locales.SettingsExternalEditorMcpHosts(), locales.SettingsManageClaudeCodexCursor())
 				for _, hostID := range protocol.AllMcpHostIds {
 					h := hostID
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(4)).Children(func() {
 						myui.Text(string(h)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
-						components.ActionButton(nfTr(s, "卸载 MCP", "Uninstall MCP"), components.ButtonGhost, p).Label("settings-mcp-uninstall-" + string(h)).OnClick(func() {
+						components.ActionButton(locales.SettingsUninstallMcp(), components.ButtonGhost, p).Label("settings-mcp-uninstall-" + string(h)).OnClick(func() {
 							_ = w.UninstallMcpHost(s, h)
 						})
 					})

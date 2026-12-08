@@ -14,6 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/pele"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // VvWidgetSession retains collaborative widget state, active tab, and fault boundary state across frames.
@@ -142,7 +143,6 @@ type VvWidgetProps struct {
 	TaskMode      bool
 	Limits        *WidgetLimits
 	Session       *VvWidgetSession
-	I18n          *VvI18n
 	OnStateChange func(VvWidgetStateEvent)
 	OnAction      func(VvWidgetActionEvent)
 }
@@ -160,10 +160,6 @@ func VvWidget(p components.Palette, props VvWidgetProps) myui.Element {
 	}
 	if props.Limits != nil {
 		limits = *props.Limits
-	}
-	tr := props.I18n
-	if tr == nil {
-		tr = defaultI18n
 	}
 	width := props.Width
 	if width <= 0 {
@@ -184,7 +180,7 @@ func VvWidget(p components.Palette, props VvWidgetProps) myui.Element {
 			}
 			outcome, fault := sess.Eval(context.Background(), props.Source, ctxInfo, limits)
 			if fault != nil {
-				renderWidgetFaultBoundary(p, fault, props, sess, tr)
+				renderWidgetFaultBoundary(p, fault, props, sess)
 				return
 			}
 			dispatch := func(handlerID string, val json.RawMessage) {
@@ -222,7 +218,6 @@ func renderWidgetFaultBoundary(
 	fault *WidgetFault,
 	props VvWidgetProps,
 	sess *VvWidgetSession,
-	tr *VvI18n,
 ) {
 	headline := strings.TrimSpace(props.Title)
 	if headline == "" {
@@ -231,15 +226,15 @@ func renderWidgetFaultBoundary(
 	detailMsg := fault.Message
 	switch fault.Kind {
 	case FaultTimeout:
-		detailMsg = tr.T("web.note.widget.timeoutError")
+		detailMsg = locales.WebNoteWidgetTimeoutError()
 	case FaultOutOfMemory:
-		detailMsg = tr.T("web.note.widget.oomError")
+		detailMsg = locales.WebNoteWidgetOomError()
 	case FaultEmptySource:
-		detailMsg = tr.T("web.note.widget.emptySource")
+		detailMsg = locales.WebNoteWidgetEmptySource()
 	}
-	headerTitle := fmt.Sprintf("%s · %s", tr.T("web.note.widget.faultTitle"), headline)
-	resetLabel := tr.T("web.note.widget.resetState")
-	fixLabel := tr.T("web.note.widget.askAgentFix")
+	headerTitle := fmt.Sprintf("%s · %s", locales.WebNoteWidgetFaultTitle(), headline)
+	resetLabel := locales.WebNoteWidgetResetState()
+	fixLabel := locales.WebNoteWidgetAskAgentFix()
 
 	myui.Column().Style(
 		style.Gap(8),

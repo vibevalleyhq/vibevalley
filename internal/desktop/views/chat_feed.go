@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -90,7 +91,7 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState, opts 
 								Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6)).
 								Children(func() {
 									components.StatusDot(6, p.Water)
-									myui.Text(s.L("正在思考并流式输出...", "Thinking & streaming response...")).Style(
+									myui.Text(locales.ChatThinkingStreamingResponse()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.FontWeight(500),
@@ -114,9 +115,9 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 		rtLabel = "Claude"
 	}
 	examples := []string{
-		s.L("梳理当前仓库的核心目录与架构", "Summarize this repository's core structure"),
-		s.L("检查未提交的 Git 变更并指出潜在风险", "Review uncommitted Git changes for bugs or risks"),
-		s.L("帮我跑一遍测试并定位失败原因", "Run the test suite and diagnose any failures"),
+		locales.ChatSummarizeThisRepositoryS(),
+		locales.ChatReviewUncommittedGitChanges(),
+		locales.ChatRunTheTestSuite(),
 	}
 
 	myui.Column().
@@ -132,13 +133,13 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 			components.Icon("chat", 24, p.Faint)
 
 			myui.Column().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-				myui.Text(s.L("开始一段新对话", "Start a new conversation")).Style(
+				myui.Text(locales.ChatStartANewConversation()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(14),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 				)
-				myui.Text(s.L("向当前工作区助手提问、排查问题，或直接让它阅读并修改代码", "Ask the workspace assistant to inspect files, run checks, or edit code")).Style(
+				myui.Text(locales.ChatAskTheWorkspaceAssistant()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
@@ -168,7 +169,7 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 						).
 						Children(func() {
 							components.StatusDot(6, p.Leaf)
-							myui.Textf("%s · %s", rtLabel, s.L("已就绪", "Ready")).Style(
+							myui.Textf("%s · %s", rtLabel, locales.CommonReady()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.TextColor(p.Muted),
@@ -346,10 +347,10 @@ func renderChatFeedStep(
 		renderChatErrorBanner(p, ev)
 
 	case protocol.SessionEventTypeHookNotice:
-		renderMemoryRecalledRow(p, s, firstNonEmpty(ev.Text, s.L("Hook 通知", "Hook notice")))
+		renderMemoryRecalledRow(p, s, firstNonEmpty(ev.Text, locales.ChatHookNotice()))
 
 	case protocol.SessionEventTypeLlmRetry:
-		renderMemoryRecalledRow(p, s, firstNonEmpty(ev.Text, s.L("模型重试", "LLM retry")))
+		renderMemoryRecalledRow(p, s, firstNonEmpty(ev.Text, locales.ChatLlmRetry()))
 
 	case protocol.SessionEventTypeRunEnd:
 		if ev.IsFailure() {
@@ -398,13 +399,13 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 					if ts != "" {
 						myui.Text(ts).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 					}
-					components.CompactIconButton("copy", s.L("复制", "Copy"), components.CompactToneDefault, p).
+					components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
 						Label(fmt.Sprintf("chat-copy-%d", ev.Seq)).
 						OnClick(func() { platform.ClipboardWrite(ev.Text) })
-					components.CompactIconButton("retry", s.L("重试", "Retry"), components.CompactToneDefault, p).
+					components.CompactIconButton("retry", locales.ChatRetry(), components.CompactToneDefault, p).
 						Label(fmt.Sprintf("chat-retry-%d", ev.Seq)).
 						OnClick(func() { st.sendSessionPromptRPC(s, repo, ev.Text) })
-					components.CompactIconButton("edit", s.L("编辑", "Edit"), components.CompactToneDefault, p).
+					components.CompactIconButton("edit", locales.CommonEdit(), components.CompactToneDefault, p).
 						Label(fmt.Sprintf("chat-edit-%d", ev.Seq)).
 						OnClick(func() {
 							st.ChatDraft.Set(ev.Text)
@@ -445,13 +446,13 @@ func renderChatAssistantMessage(
 					Label(fmt.Sprintf("chat-msg-actions-%d", ev.Seq)).
 					Style(style.Align(style.Center), style.Gap(4), style.Padding(2, 0, 0, 0)).
 					Children(func() {
-						components.CompactIconButton("copy", s.L("复制", "Copy"), components.CompactToneDefault, p).
+						components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
 							Label(fmt.Sprintf("chat-copy-%d", ev.Seq)).
 							OnClick(func() { platform.ClipboardWrite(ev.Text) })
-						components.CompactIconButton("reply", s.L("转发到 #general", "Forward to #general"), components.CompactToneDefault, p).
+						components.CompactIconButton("reply", locales.ChatForwardToGeneral(), components.CompactToneDefault, p).
 							Label(fmt.Sprintf("chat-forward-%d", ev.Seq)).
 							OnClick(func() { st.forwardAssistantMessageRPC(s, ev.Text) })
-						components.CompactIconButton("retry", s.L("重试", "Retry"), components.CompactToneDefault, p).
+						components.CompactIconButton("retry", locales.ChatRetry(), components.CompactToneDefault, p).
 							Label(fmt.Sprintf("chat-retry-%d", ev.Seq)).
 							OnClick(func() { st.sendSessionPromptRPC(s, repo, ev.Text) })
 						if dur := FormatChatDuration(turnDurationMs); dur != "" {
@@ -485,7 +486,7 @@ func renderThinkingBlock(p components.Palette, s *shell.Shell, ev protocol.Sessi
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				components.Icon("idea", 12, p.Muted)
-				myui.Text(s.L("思考", "Thinking")).Style(
+				myui.Text(locales.ChatThinking()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
@@ -502,7 +503,7 @@ func renderThinkingBlock(p components.Palette, s *shell.Shell, ev protocol.Sessi
 					)
 				}
 				if body != "" {
-					components.CompactIconButton("copy", s.L("复制思考内容", "Copy thinking"), components.CompactToneDefault, p).
+					components.CompactIconButton("copy", locales.ChatCopyThinking(), components.CompactToneDefault, p).
 						Label(fmt.Sprintf("chat-thinking-copy-%d", ev.Seq)).
 						OnClick(func() { platform.ClipboardWrite(body) })
 				}
@@ -661,10 +662,10 @@ func ActivityWidgets(
 									myui.Text(dur).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
 								}
 								if running {
-									myui.Text(s.L("运行中", "Running")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Water))
+									myui.Text(locales.ChatRunning()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Water))
 								} else if denied {
 									components.Icon("lock", 11.5, p.WarnInk)
-									myui.Text(s.L("已拒绝", "Denied")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.WarnInk))
+									myui.Text(locales.ChatDenied()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.WarnInk))
 								} else if pv.Failed {
 									components.Icon("warn", 11.5, p.Faint)
 								}
@@ -674,13 +675,13 @@ func ActivityWidgets(
 					// Adjacent open-file / open-diff / subagent transcript action icons
 					if pv.FilePath != "" && repo != nil {
 						fp := pv.FilePath
-						components.CompactIconButton("file", s.L("打开文件", "Open File"), components.CompactToneDefault, p).
+						components.CompactIconButton("file", locales.ChatOpenFile(), components.CompactToneDefault, p).
 							Label(fmt.Sprintf("chat-tool-open-file-%d", ev.Seq)).
 							OnClick(func() {
 								st.openFileInPrimarySource(s, repo, fp)
 							})
 						if pv.Kind == ToolPreviewEdit {
-							components.CompactIconButton("diff", s.L("查看变更", "Open Diff"), components.CompactToneDefault, p).
+							components.CompactIconButton("diff", locales.ChatOpenDiff(), components.CompactToneDefault, p).
 								Label(fmt.Sprintf("chat-tool-open-diff-%d", ev.Seq)).
 								OnClick(func() {
 									st.mu.Lock()
@@ -694,7 +695,7 @@ func ActivityWidgets(
 					}
 					if pv.Kind == ToolPreviewSubagent && ev.ThreadId != nil && *ev.ThreadId != "" {
 						tid := *ev.ThreadId
-						components.CompactIconButton("log", s.L("查看子代理记录", "Subagent Transcript"), components.CompactToneDefault, p).
+						components.CompactIconButton("log", locales.ChatSubagentTranscript(), components.CompactToneDefault, p).
 							Label(fmt.Sprintf("chat-subagent-open-%d", ev.Seq)).
 							OnClick(func() {
 								st.loadChildTranscriptRPC(s, sessionID, tid)
@@ -767,7 +768,7 @@ func ToolPreviews(p components.Palette, s *shell.Shell, ev protocol.SessionEvent
 			case ToolPreviewSearch:
 				hasRich = true
 				if pv.Subtitle != "" {
-					myui.Text(s.L("匹配表达式: ", "Pattern: ")+pv.Subtitle).Style(
+					myui.Text(locales.ChatPattern()+pv.Subtitle).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(11.5),
 						style.TextColor(p.Ink),
@@ -847,7 +848,7 @@ func renderChatFeedPromptFooter(
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						components.Icon("lock", 12, p.WarnInk)
-						myui.Textf("%s (%d)", s.L("待确认权限", "Pending permissions"), len(pendingPerms)).Style(
+						myui.Textf("%s (%d)", locales.ChatPendingPermissions(), len(pendingPerms)).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(500),
@@ -856,7 +857,7 @@ func renderChatFeedPromptFooter(
 					})
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						if len(safe) > 0 {
-							components.ActionButton(fmt.Sprintf("%s (%d)", s.L("批量允许安全项", "Allow Safe"), len(safe)), components.ButtonPrimary, p).
+							components.ActionButton(fmt.Sprintf("%s (%d)", locales.ChatAllowSafe(), len(safe)), components.ButtonPrimary, p).
 								Label("chat-permission-allow-safe").
 								Style(style.Height(24), style.PaddingX(8)).
 								OnClick(func() {
@@ -865,7 +866,7 @@ func renderChatFeedPromptFooter(
 									}
 								})
 						}
-						components.ActionButton(s.L("全部拒绝", "Deny All"), components.ButtonGhost, p).
+						components.ActionButton(locales.ChatDenyAll(), components.ButtonGhost, p).
 							Label("chat-permission-deny-all").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(func() {
@@ -915,7 +916,7 @@ func PlanCard(
 		).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				components.TagWithIcon("log", s.L("执行方案", "Proposed Plan"), components.TagToneWait, p)
+				components.TagWithIcon("log", locales.ChatProposedPlan(), components.TagToneWait, p)
 				myui.Text(req.Summary).Style(
 					style.Grow(1),
 					style.MinWidth(0),
@@ -937,10 +938,10 @@ func PlanCard(
 				})
 
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-				components.TextField(st.PlanRevisionInput, s.L("输入修改意见并继续规划...", "Ask for revisions..."), p).
+				components.TextField(st.PlanRevisionInput, locales.ChatAskForRevisions(), p).
 					Label("chat-plan-words-" + req.RequestId).
 					Style(style.Grow(1))
-				components.ActionButton(s.L("继续规划", "Keep Planning"), components.ButtonSecondary, p).
+				components.ActionButton(locales.ChatKeepPlanning(), components.ButtonSecondary, p).
 					Label("chat-plan-keep-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionDeny)
@@ -953,7 +954,7 @@ func PlanCard(
 							st.sendSessionPromptRPC(s, repo, words)
 						}
 					})
-				components.ActionButton(s.L("批准执行", "Approve Plan"), components.ButtonPrimary, p).
+				components.ActionButton(locales.ChatApprovePlan(), components.ButtonPrimary, p).
 					Label("chat-plan-approve-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowOnce)
@@ -996,11 +997,11 @@ func renderPermissionPromptCard(
 	risk := ClassifyPermissionRisk(req.Tool, req.Summary, inputStr)
 	borderCol := p.Wheat
 	riskTone := components.TagToneWait
-	riskLabel := s.L("权限确认", "Permission")
+	riskLabel := locales.ChatPermission()
 	if risk == "high" {
 		borderCol = p.Berry
 		riskTone = components.TagToneBad
-		riskLabel = s.L("高风险权限", "High Risk")
+		riskLabel = locales.ChatHighRisk()
 	}
 
 	myui.Column().
@@ -1037,17 +1038,17 @@ func renderPermissionPromptCard(
 					})
 			}
 			myui.Row().Style(style.Gap(6)).Children(func() {
-				components.ActionButton(s.L("允许一次", "Allow Once"), components.ButtonPrimary, p).
+				components.ActionButton(locales.ChatAllowOnce(), components.ButtonPrimary, p).
 					Label("chat-perm-allow-once-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowOnce)
 					})
-				components.ActionButton(s.L("始终允许", "Allow Always"), components.ButtonSecondary, p).
+				components.ActionButton(locales.ChatAllowAlways(), components.ButtonSecondary, p).
 					Label("chat-perm-allow-always-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowAlways)
 					})
-				components.ActionButton(s.L("拒绝", "Deny"), components.ButtonDanger, p).
+				components.ActionButton(locales.ChatDeny(), components.ButtonDanger, p).
 					Label("chat-perm-deny-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionDeny)
@@ -1075,7 +1076,7 @@ func renderInteractionPromptCard(
 	}
 	st.mu.Unlock()
 
-	header := s.L("等待确认", "Question")
+	header := locales.ChatQuestion()
 	if req.Header != nil && *req.Header != "" {
 		header = *req.Header
 	}
@@ -1095,7 +1096,7 @@ func renderInteractionPromptCard(
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				components.TagWithIcon("chat", header, components.TagToneInfo, p)
 				if req.MultiSelect {
-					myui.Text(s.L("可多选", "Multi-select")).Style(
+					myui.Text(locales.ChatMultiSelect()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Faint),
@@ -1175,18 +1176,18 @@ func renderInteractionPromptCard(
 
 			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				if req.AllowCustom || len(req.Options) == 0 {
-					components.TextField(st.InteractionReplyInput, s.L("输入自定义回复...", "Custom answer..."), p).
+					components.TextField(st.InteractionReplyInput, locales.ChatCustomAnswer(), p).
 						Label("chat-interaction-input-" + req.RequestId).
 						Style(style.Grow(1))
 				} else {
 					myui.Box().Style(style.Grow(1))
 				}
-				components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).
+				components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
 					Label("chat-interaction-cancel-" + req.RequestId).
 					OnClick(func() {
 						st.respondInteractionRPC(s, sessionID, req.RequestId, "", true)
 					})
-				components.ActionButton(s.L("提交", "Submit"), components.ButtonPrimary, p).
+				components.ActionButton(locales.ChatSubmit(), components.ButtonPrimary, p).
 					Label("chat-interaction-submit-" + req.RequestId).
 					OnClick(func() {
 						st.submitInteractionResponse(s, sessionID, req, picked)
@@ -1196,9 +1197,9 @@ func renderInteractionPromptCard(
 }
 
 func renderCompactedMarker(p components.Palette, s *shell.Shell, detail string) {
-	label := s.L("上下文已压缩 · 自动", "Context compacted · auto")
+	label := locales.ChatContextCompactedAuto()
 	if strings.TrimSpace(detail) != "" {
-		label = s.L("上下文已压缩 · ", "Context compacted · ") + projectsTruncateRunes(strings.TrimSpace(detail), 48)
+		label = locales.ChatContextCompacted() + projectsTruncateRunes(strings.TrimSpace(detail), 48)
 	}
 	myui.Row().
 		Label("chat-compacted-marker").
@@ -1219,7 +1220,7 @@ func renderCompactedMarker(p components.Palette, s *shell.Shell, detail string) 
 }
 
 func renderMemoryRecalledRow(p components.Palette, s *shell.Shell, detail string) {
-	label := s.L("已召回记忆", "Memory recalled")
+	label := locales.ChatMemoryRecalled()
 	if strings.TrimSpace(detail) != "" {
 		label = label + " · " + projectsTruncateRunes(strings.TrimSpace(detail), 72)
 	}
@@ -1257,14 +1258,14 @@ func renderSubagentTranscriptCard(
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					components.Icon("agents", 13, p.Accent)
-					myui.Text(s.L("子代理执行记录: ", "Subagent Transcript: ")+convID).Style(
+					myui.Text(locales.ChatSubagentTranscript2()+convID).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(11.5),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 				})
-				components.CompactIconButton("close", s.L("关闭", "Close"), components.CompactToneDefault, p).
+				components.CompactIconButton("close", locales.CommonClose(), components.CompactToneDefault, p).
 					Label("chat-subagent-close").
 					OnClick(func() {
 						st.mu.Lock()

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -184,9 +185,9 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 
 									if len(visibleOrch) == 0 && len(readyWorkers) == 0 && len(unavailableWorkers) == 0 && len(visibleTemplates) == 0 {
 										components.EmptyCard(
-											s.L("没有匹配的队友或模板", "No matching teammates or templates"),
-											s.L("试试清空搜索词或切换角色筛选。", "Try clearing your search query or switching role filters."),
-											s.L("清空筛选", "Clear filters"),
+											locales.AgentsNoMatchingTeammatesOr(),
+											locales.AgentsTryClearingYourSearch(),
+											locales.AgentsClearFilters(),
 											"",
 											func() {
 												agentsStateMu.Lock()
@@ -203,7 +204,7 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 
 									// 1. 主助手 Section
 									if len(visibleOrch) > 0 {
-										renderAgentsGroupSection(s.L("主助手", "Orchestrators"), len(visibleOrch), nil, p, func() {
+										renderAgentsGroupSection(locales.AgentsOrchestrators(), len(visibleOrch), nil, p, func() {
 											renderAgentListCard(p, func() {
 												for i, ag := range visibleOrch {
 													if i > 0 {
@@ -217,7 +218,7 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 
 									// 2. 执行角色 Section (Ready Workers)
 									if len(readyWorkers) > 0 {
-										renderAgentsGroupSection(s.L("执行角色", "Workers"), len(readyWorkers), nil, p, func() {
+										renderAgentsGroupSection(locales.AgentsWorkers(), len(readyWorkers), nil, p, func() {
 											renderAgentListCard(p, func() {
 												for i, ag := range readyWorkers {
 													if i > 0 {
@@ -232,10 +233,10 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 									// 3. Collapsible 未就绪环境 Section
 									if len(unavailableWorkers) > 0 {
 										expanded := showUnavailable || len(readyWorkers) == 0 || needle != ""
-										toggleLabel := s.L("展开模板", "Show")
+										toggleLabel := locales.AgentsShow()
 										toggleIcon := "next"
 										if expanded {
-											toggleLabel = s.L("收起", "Hide")
+											toggleLabel = locales.AgentsHide()
 											toggleIcon = "collapse"
 										}
 										toggleBtn := func() {
@@ -269,7 +270,7 @@ func renderAgentsView(w *Workbench, s *shell.Shell) {
 												})
 										}
 
-										renderAgentsGroupSection(s.L("未就绪环境", "Unavailable runtimes"), len(unavailableWorkers), toggleBtn, p, func() {
+										renderAgentsGroupSection(locales.AgentsUnavailableRuntimes(), len(unavailableWorkers), toggleBtn, p, func() {
 											if expanded {
 												renderAgentListCard(p, func() {
 													for i, ag := range unavailableWorkers {
@@ -313,7 +314,7 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewSta
 		Children(func() {
 			// Left: 队友 | 全部 N / 主助手 1 / 执行角色 M
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(10)).Children(func() {
-				myui.Text(s.L("队友", "Teammates")).Style(
+				myui.Text(locales.AgentsTeammates()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(14),
 					style.FontWeight(600),
@@ -322,9 +323,9 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewSta
 				)
 				myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line))
 				segmentedTabs([]labeledSegment{
-					{ID: "all", Display: s.L("全部", "All"), TestLabel: "Role All", Count: total},
-					{ID: "orchestrator", Display: s.L("主助手", "Orchestrators"), TestLabel: "Role Orchestrators", Count: orchCount},
-					{ID: "worker", Display: s.L("执行角色", "Workers"), TestLabel: "Role Workers", Count: workerCount},
+					{ID: "all", Display: locales.CommonAll(), TestLabel: "Role All", Count: total},
+					{ID: "orchestrator", Display: locales.AgentsOrchestrators(), TestLabel: "Role Orchestrators", Count: orchCount},
+					{ID: "worker", Display: locales.AgentsWorkers(), TestLabel: "Role Workers", Count: workerCount},
 				}, roleFilter, false, func(next string) {
 					agentsStateMu.Lock()
 					st.roleFilter = next
@@ -336,17 +337,17 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewSta
 			// Right: Search + 模板库 + 新建主助手 + 新建执行角色 (olive primary)
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Box().Style(style.Width(212)).Children(func() {
-					components.SearchField(st.search, s.L("搜编号、名字、职责、环境...", "Search code, name, duty, runtime..."), p)
+					components.SearchField(st.search, locales.AgentsSearchCodeNameDuty(), p)
 				})
 
-				renderToolbarGhostButton("folder", s.L("模板库", "Templates"), "Open Templates", p, func() {
+				renderToolbarGhostButton("folder", locales.AgentsTemplates(), "Open Templates", p, func() {
 					agentsStateMu.Lock()
 					st.templatesOpen = !st.templatesOpen
 					agentsStateMu.Unlock()
 					s.Bump()
 				})
 
-				renderToolbarGhostButton("add", s.L("新建主助手", "New Orchestrator"), "New Orchestrator", p, func() {
+				renderToolbarGhostButton("add", locales.AgentsNewOrchestrator(), "New Orchestrator", p, func() {
 					agentsStateMu.Lock()
 					st.createRole = "orchestrator"
 					agentsStateMu.Unlock()
@@ -380,7 +381,7 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewSta
 					}).
 					Children(func() {
 						components.Icon("add", 13, p.OnAccent)
-						myui.Text(s.L("新建执行角色", "New Worker")).Style(
+						myui.Text(locales.AgentsNewWorker()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(500),
@@ -462,11 +463,11 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 	isDefault := ag.Id == "orchestrator" || ag.Code == "O-01"
 	duty := ag.Duty
 	if duty == "" {
-		duty = s.L("理解目标、拆解任务、统筹派活并汇总验收结果", "Understands goals, plans work, dispatches teammates, and summarizes results")
+		duty = locales.AgentsUnderstandsGoalsPlansWork()
 	}
 	summary := ag.Model
 	if summary == "" {
-		summary = s.L("常驻带队", "Always on")
+		summary = locales.AgentsAlwaysOn()
 	}
 
 	myui.Row().
@@ -515,7 +516,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 									style.PaddingX(7),
 									style.PaddingY(1),
 								).Children(func() {
-									myui.Text(s.L("默认", "Default")).Style(
+									myui.Text(locales.CommonDefault()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(10.5),
 										style.FontWeight(400),
@@ -560,13 +561,13 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 
 			// Right actions: chat + lock + chevron
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
-				components.IconButton("chat", s.L("和主助手私聊", "Chat with orchestrator"), false, p).OnClick(func() {
+				components.IconButton("chat", locales.AgentsChatWithOrchestrator(), false, p).OnClick(func() {
 					openOrchestratorChat(w, s, ag.Id)
 				})
 				myui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					components.Icon("lock", 13, p.Faint)
 				})
-				components.IconButton("next", s.L("查看主助手配置", "Inspect orchestrator"), false, p).OnClick(func() {
+				components.IconButton("next", locales.AgentsInspectOrchestrator(), false, p).OnClick(func() {
 					selectAgentItem(st, ag)
 					s.Bump()
 				})
@@ -634,7 +635,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 									style.PaddingX(7),
 									style.PaddingY(1),
 								).Children(func() {
-									myui.Text(s.L("已停用", "Disabled")).Style(
+									myui.Text(locales.CommonDisabled()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(10.5),
 										style.TextColor(p.Faint),
@@ -684,7 +685,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 					toggleAgentEnabled(s, st, ag.Id)
 					s.Bump()
 				}, p)
-				components.IconButton("next", s.L("查看队友配置", "Inspect agent"), false, p).OnClick(func() {
+				components.IconButton("next", locales.AgentsInspectAgent(), false, p).OnClick(func() {
 					selectAgentItem(st, ag)
 					s.Bump()
 				})
@@ -723,25 +724,25 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 					})
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					components.ActionButtonWithIcon("chat", s.L("发消息", "Chat"), components.ButtonSecondary, p).OnClick(func() {
+					components.ActionButtonWithIcon("chat", locales.AgentsChat(), components.ButtonSecondary, p).OnClick(func() {
 						openAgentDirectChannel(w, s, ag.Id)
 					})
-					components.ActionButtonWithIcon("refresh", s.L("刷新环境", "Refresh Runtime"), components.ButtonSecondary, p).OnClick(func() {
+					components.ActionButtonWithIcon("refresh", locales.AgentsRefreshRuntime(), components.ButtonSecondary, p).OnClick(func() {
 						if s.Bridge != nil && ag.Runtime != "" {
 							_, _ = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: ag.Runtime})
 						}
 						agentsStateMu.Lock()
-						st.lastActionNotice = s.L("已触发环境刷新", "Runtime refresh triggered")
+						st.lastActionNotice = locales.AgentsRuntimeRefreshTriggered()
 						agentsStateMu.Unlock()
 						s.Bump()
 					})
 					if !isDefaultOrch {
-						components.ActionButton(s.L("删除", "Delete"), components.ButtonDanger, p).OnClick(func() {
+						components.ActionButton(locales.CommonDelete(), components.ButtonDanger, p).OnClick(func() {
 							deleteAgentByID(s, st, ag.Id)
 							s.Bump()
 						})
 					}
-					components.IconButton("close", s.L("关闭详情", "Close detail"), false, p).OnClick(func() {
+					components.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
 						agentsStateMu.Lock()
 						st.selectedAgentID = ""
 						agentsStateMu.Unlock()
@@ -750,11 +751,11 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 				})
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				nInp := components.TextField(st.editName, s.L("名字", "Name"), p)
+				nInp := components.TextField(st.editName, locales.AgentsName(), p)
 				nInp.Style(style.Width(200), style.Height(30))
-				dInp := components.TextField(st.editDuty, s.L("职责描述", "Duty"), p)
+				dInp := components.TextField(st.editDuty, locales.AgentsDuty(), p)
 				dInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				components.ActionButton(s.L("保存修改", "Save"), components.ButtonPrimary, p).OnClick(func() {
+				components.ActionButton(locales.CommonSave2(), components.ButtonPrimary, p).OnClick(func() {
 					updated := ag
 					if nm := strings.TrimSpace(st.editName.Get()); nm != "" {
 						updated.Name = nm
@@ -826,7 +827,7 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingTop(6), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
 		// Workspace session lifecycle + approval buttons
 		myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-			components.ActionButtonWithIcon("terminal", s.L("开启工作区会话", "Open Workspace"), components.ButtonSecondary, p).OnClick(func() {
+			components.ActionButtonWithIcon("terminal", locales.AgentsOpenWorkspace(), components.ButtonSecondary, p).OnClick(func() {
 				if s.Bridge != nil {
 					prof := ag.Id
 					title := ag.Name
@@ -840,7 +841,7 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 						if json.Unmarshal(reply.Payload, &ws) == nil && ws.Id != "" {
 							agentsStateMu.Lock()
 							st.activeSessionID = ws.Id
-							st.lastActionNotice = s.L("已开启会话 ", "Opened session ") + ws.Id
+							st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
 							agentsStateMu.Unlock()
 						}
 					}
@@ -848,7 +849,7 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 				s.Bump()
 			})
 
-			components.ActionButtonWithIcon("stop", s.L("停止会话", "Stop Session"), components.ButtonSecondary, p).OnClick(func() {
+			components.ActionButtonWithIcon("stop", locales.AgentsStopSession(), components.ButtonSecondary, p).OnClick(func() {
 				id := sessID
 				if id == "" {
 					id = ag.Id
@@ -857,12 +858,12 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 					_, _ = s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: id})
 				}
 				agentsStateMu.Lock()
-				st.lastActionNotice = s.L("已发送停止信号", "Stop signal sent")
+				st.lastActionNotice = locales.AgentsStopSignalSent()
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
 
-			components.ActionButtonWithIcon("close", s.L("关闭工作区", "Close Workspace"), components.ButtonGhost, p).OnClick(func() {
+			components.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), components.ButtonGhost, p).OnClick(func() {
 				id := sessID
 				if id == "" {
 					id = ag.Id
@@ -872,12 +873,12 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 				}
 				agentsStateMu.Lock()
 				st.activeSessionID = ""
-				st.lastActionNotice = s.L("已关闭会话工作区", "Workspace closed")
+				st.lastActionNotice = locales.AgentsWorkspaceClosed()
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
 
-			components.ActionButtonWithIcon("check", s.L("批准待审操作", "Approve Tool"), components.ButtonSecondary, p).OnClick(func() {
+			components.ActionButtonWithIcon("check", locales.AgentsApproveTool(), components.ButtonSecondary, p).OnClick(func() {
 				id := sessID
 				if id == "" {
 					id = ag.Id
@@ -891,7 +892,7 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 					})
 				}
 				agentsStateMu.Lock()
-				st.lastActionNotice = s.L("已提交审批结果", "Approval resolved")
+				st.lastActionNotice = locales.AgentsApprovalResolved()
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
@@ -899,9 +900,9 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 
 		// Eval creation row
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-			eInp := components.TextField(st.evalWantInput, s.L("记录一条会话评测期望...", "Record session eval expectation..."), p)
+			eInp := components.TextField(st.evalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
 			eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-			components.ActionButton(s.L("新建评测", "Create Eval"), components.ButtonSecondary, p).OnClick(func() {
+			components.ActionButton(locales.AgentsCreateEval(), components.ButtonSecondary, p).OnClick(func() {
 				want := strings.TrimSpace(st.evalWantInput.Get())
 				if want == "" {
 					want = ag.Name + " check"
@@ -919,7 +920,7 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 				}
 				st.evalWantInput.Set("")
 				agentsStateMu.Lock()
-				st.lastActionNotice = s.L("已创建评测用例", "Eval case created")
+				st.lastActionNotice = locales.AgentsEvalCaseCreated()
 				agentsStateMu.Unlock()
 				s.Bump()
 			})
@@ -928,9 +929,9 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 		// Quick issue comment & status transition row
 		if targetIssueID != "" {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-				cInp := components.TextField(st.issueCommentInp, s.L("给关联工单留言...", "Comment on assigned issue..."), p)
+				cInp := components.TextField(st.issueCommentInp, locales.AgentsCommentOnAssignedIssue(), p)
 				cInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-				components.ActionButton(s.L("留言", "Comment"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButton(locales.AgentsComment(), components.ButtonSecondary, p).OnClick(func() {
 					txt := strings.TrimSpace(st.issueCommentInp.Get())
 					if txt == "" {
 						return
@@ -943,11 +944,11 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 					}
 					st.issueCommentInp.Set("")
 					agentsStateMu.Lock()
-					st.lastActionNotice = s.L("已提交工单留言", "Issue comment posted")
+					st.lastActionNotice = locales.AgentsIssueCommentPosted()
 					agentsStateMu.Unlock()
 					s.Bump()
 				})
-				components.ActionButton(s.L("推进至待验收", "Move to Review"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButton(locales.AgentsMoveToReview(), components.ButtonSecondary, p).OnClick(func() {
 					if s.Bridge != nil {
 						agID := ag.Id
 						_, _ = s.Bridge.Call(context.Background(), protocol.EndpointIssueStatusUpdate.Op(), protocol.IssueStatusUpdateInput{
@@ -960,7 +961,7 @@ func renderAgentSessionAndIssueOps(w *Workbench, s *shell.Shell, p components.Pa
 					w.SelectedIssueID = targetIssueID
 					w.mu.Unlock()
 					agentsStateMu.Lock()
-					st.lastActionNotice = s.L("已更新工单状态", "Issue status updated")
+					st.lastActionNotice = locales.AgentsIssueStatusUpdated()
 					agentsStateMu.Unlock()
 					s.Bump()
 				})
@@ -1011,9 +1012,9 @@ func deleteAgentByID(s *shell.Shell, st *agentsViewState, id string) {
 }
 
 func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *agentsViewState, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
-	title := s.L("新建执行角色", "New worker teammate")
+	title := locales.AgentsNewWorkerTeammate()
 	if role == "orchestrator" {
-		title = s.L("新建主助手", "New orchestrator")
+		title = locales.AgentsNewOrchestrator2()
 	}
 	myui.Column().
 		Label("agent-create-card").
@@ -1029,7 +1030,7 @@ func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *agentsViewS
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.Ink))
-				components.IconButton("close", s.L("取消新建", "Cancel create"), false, p).OnClick(func() {
+				components.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
 					agentsStateMu.Lock()
 					st.createRole = ""
 					agentsStateMu.Unlock()
@@ -1037,9 +1038,9 @@ func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *agentsViewS
 				})
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
-				nameInp := components.TextField(st.createName, s.L("队友名字（如：前端工程师）", "Teammate name"), p)
+				nameInp := components.TextField(st.createName, locales.AgentsTeammateName(), p)
 				nameInp.Style(style.Width(220), style.Height(30))
-				dutyInp := components.TextField(st.createDuty, s.L("职责描述（一句话说明擅长做什么）", "Duty description"), p)
+				dutyInp := components.TextField(st.createDuty, locales.AgentsDutyDescription(), p)
 				dutyInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
@@ -1058,7 +1059,7 @@ func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *agentsViewS
 				} else {
 					myui.Box()
 				}
-				components.ActionButton(s.L("创建队友", "Create teammate"), components.ButtonPrimary, p).OnClick(func() {
+				components.ActionButton(locales.AgentsCreateTeammate(), components.ButtonPrimary, p).OnClick(func() {
 					name := strings.TrimSpace(st.createName.Get())
 					if name == "" {
 						return
@@ -1081,10 +1082,10 @@ func renderTemplatesGallerySection(
 	category string,
 	runtimes []protocol.RuntimeInfo,
 ) {
-	toggleText := s.L("展开模板", "Show templates")
+	toggleText := locales.AgentsShowTemplates()
 	toggleIcon := "next"
 	if expanded {
-		toggleText = s.L("收起模板", "Hide templates")
+		toggleText = locales.AgentsHideTemplates()
 		toggleIcon = "collapse"
 	}
 
@@ -1101,7 +1102,7 @@ func renderTemplatesGallerySection(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						myui.Text(s.L("开箱即用的模板", "Ready-to-use templates")).Style(
+						myui.Text(locales.AgentsReadyToUseTemplates()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13.5),
 							style.FontWeight(600),
@@ -1109,7 +1110,7 @@ func renderTemplatesGallerySection(
 						)
 						countPill(len(matched), p)
 					})
-					myui.Text(s.L("按分工挑一份模板：自带风格、人设与技能，一键采用即可派活。", "Pick a template by discipline: comes with style, persona, and skills ready to dispatch.")).Style(
+					myui.Text(locales.AgentsPickATemplateBy()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(400),
@@ -1158,11 +1159,11 @@ func renderTemplatesGallerySection(
 				counts[templateCategoryOf(tpl)]++
 			}
 			segmentedTabs([]labeledSegment{
-				{ID: "all", Display: s.L("全部", "All"), TestLabel: "Tpl All", Count: len(matched)},
-				{ID: string(protocol.TemplateCategoryEngineering), Display: s.L("工程", "Engineering"), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
-				{ID: string(protocol.TemplateCategoryProduct), Display: s.L("产品", "Product"), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
-				{ID: string(protocol.TemplateCategoryResearch), Display: s.L("研究", "Research"), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
-				{ID: string(protocol.TemplateCategoryOrchestration), Display: s.L("统筹", "Orchestration"), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
+				{ID: "all", Display: locales.CommonAll(), TestLabel: "Tpl All", Count: len(matched)},
+				{ID: string(protocol.TemplateCategoryEngineering), Display: locales.AgentsEngineering(), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
+				{ID: string(protocol.TemplateCategoryProduct), Display: locales.AgentsProduct(), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
+				{ID: string(protocol.TemplateCategoryResearch), Display: locales.AgentsResearch(), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
+				{ID: string(protocol.TemplateCategoryOrchestration), Display: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
 			}, category, false, func(next string) {
 				agentsStateMu.Lock()
 				st.templateCategory = next
@@ -1187,10 +1188,10 @@ func renderTemplatesGallerySection(
 }
 
 func renderTemplateCard(s *shell.Shell, p components.Palette, st *agentsViewState, tpl protocol.AgentTemplate, runtimes []protocol.RuntimeInfo) {
-	roleLabel := s.L("执行角色", "Worker")
+	roleLabel := locales.AgentsWorker()
 	avatarHint := "avatar-" + tpl.Id
 	if tpl.Role == protocol.AgentRoleOrchestrator {
-		roleLabel = s.L("主助手", "Orchestrator")
+		roleLabel = locales.AgentsOrchestrator()
 		avatarHint = "avatar-orchestrator"
 	} else if tpl.Look.Avatar != nil && *tpl.Look.Avatar != "" {
 		avatarHint = *tpl.Look.Avatar
@@ -1284,7 +1285,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *agentsViewStat
 						s.Bump()
 					}).
 					Children(func() {
-						myui.Text(s.L("采用", "Adopt")).Style(
+						myui.Text(locales.AgentsAdopt()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
@@ -1310,9 +1311,9 @@ func renderAgentCodeMono(code string, p components.Palette) {
 }
 
 func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p components.Palette) {
-	label := s.L("本机调度", "Managed")
+	label := locales.AgentsManaged()
 	if mode == protocol.AgentExecutionModeExternal {
-		label = s.L("外部接入", "External")
+		label = locales.AgentsExternal()
 	}
 	myui.Text(label).Style(
 		style.Font(components.DefaultTypography.Sans),

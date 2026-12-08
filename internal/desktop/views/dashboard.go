@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -132,7 +133,7 @@ func renderDashboardHeader(w *Workbench, s *shell.Shell, p components.Palette, t
 				innerAttrs = append(innerAttrs, style.MaxWidth(maxW))
 			}
 			myui.Row().Style(innerAttrs...).Children(func() {
-				myui.Text(s.L("总览仪表盘", "Overview")).Style(
+				myui.Text(locales.DashboardOverview()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(14),
 					style.FontWeight(600),
@@ -142,9 +143,9 @@ func renderDashboardHeader(w *Workbench, s *shell.Shell, p components.Palette, t
 
 				myui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
 					segmentedTabs([]labeledSegment{
-						{ID: "overview", Display: s.L("概览", "Overview"), TestLabel: "Overview"},
-						{ID: "retro", Display: s.L("复盘", "Retro"), TestLabel: "Retro"},
-						{ID: "runs", Display: s.L("运行记录", "Runs"), TestLabel: "Runs", Count: activeCount},
+						{ID: "overview", Display: locales.CommonOverview(), TestLabel: "Overview"},
+						{ID: "retro", Display: locales.DashboardRetro(), TestLabel: "Retro"},
+						{ID: "runs", Display: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
 					}, tab, false, func(next string) {
 						st := getDashboardState(w)
 						dashboardStateMu.Lock()
@@ -177,7 +178,7 @@ func renderDashboardHeader(w *Workbench, s *shell.Shell, p components.Palette, t
 						}).
 						Children(func() {
 							components.Icon("chat", 13.5, p.Muted)
-							myui.Text(s.L("问助手", "Ask Assistant")).Style(
+							myui.Text(locales.DashboardAskAssistant()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12.5),
 								style.FontWeight(400),
@@ -253,7 +254,7 @@ func renderDashboardOverview(w *Workbench, s *shell.Shell, p components.Palette,
 									renderDashboardKpiCard(
 										"dashboard-kpi-working",
 										"log",
-										s.L("运行中会话", "Running sessions"),
+										locales.DashboardRunningSessions(),
 										fmt.Sprintf("%d", len(working)),
 										"",
 										false,
@@ -269,7 +270,7 @@ func renderDashboardOverview(w *Workbench, s *shell.Shell, p components.Palette,
 									renderDashboardKpiCard(
 										"dashboard-kpi-waiting",
 										"chat",
-										s.L("等你回应", "Waiting on you"),
+										locales.DashboardWaitingOnYou(),
 										fmt.Sprintf("%d", waitingCount),
 										"",
 										waitingCount > 0,
@@ -285,7 +286,7 @@ func renderDashboardOverview(w *Workbench, s *shell.Shell, p components.Palette,
 									renderDashboardKpiCard(
 										"dashboard-kpi-open",
 										"issues",
-										s.L("待办与进行中", "Todo & in progress"),
+										locales.DashboardTodoInProgress(),
 										fmt.Sprintf("%d", openIssues),
 										"",
 										false,
@@ -304,7 +305,7 @@ func renderDashboardOverview(w *Workbench, s *shell.Shell, p components.Palette,
 									renderDashboardKpiCard(
 										"dashboard-kpi-review",
 										"check",
-										s.L("待验收", "In review"),
+										locales.DashboardInReview(),
 										fmt.Sprintf("%d", reviewIssues),
 										reviewTone,
 										false,
@@ -435,7 +436,7 @@ func renderDashboardPulseCard(
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(s.L("活跃环境与执行脉搏", "Active runtimes & execution pulse")).Style(
+					myui.Text(locales.DashboardActiveRuntimesExecutionPulse()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(500),
@@ -451,7 +452,7 @@ func renderDashboardPulseCard(
 						dashboardStateMu.Unlock()
 						s.Bump()
 					}).Children(func() {
-						myui.Text(s.L("运行记录", "Runs")).Style(
+						myui.Text(locales.DashboardRuns()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11.5),
 							style.FontWeight(400),
@@ -464,7 +465,7 @@ func renderDashboardPulseCard(
 
 			if len(working) == 0 {
 				myui.Box().Style(style.Padding(18, 16, 20, 16)).Children(func() {
-					myui.Text(s.L("当前没有运行中的执行会话，随时去工单或频道里派活。", "No active execution sessions right now. Dispatch work from issues or channels anytime.")).Style(
+					myui.Text(locales.DashboardNoActiveExecutionSessions()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.FontWeight(400),
@@ -569,7 +570,7 @@ func buildDashboardAttentionQueue(
 			title = item.Who
 		}
 		if title == "" {
-			title = s.L("等待你处理", "Waiting on you")
+			title = locales.DashboardWaitingOnYou2()
 		}
 		sub := inboxKindLabel(s, item.Kind, item.Text)
 		tone := "warn"
@@ -598,7 +599,7 @@ func buildDashboardAttentionQueue(
 			out = append(out, dashboardAttentionItem{
 				Key:        "sess:" + sess.Id,
 				Title:      sess.Name,
-				Subtitle:   s.L("会话需要关注", "Session needs attention"),
+				Subtitle:   locales.DashboardSessionNeedsAttention(),
 				Tone:       "bad",
 				SessionID:  sess.Id,
 				TargetKind: "session",
@@ -613,7 +614,7 @@ func buildDashboardAttentionQueue(
 		out = append(out, dashboardAttentionItem{
 			Key:        "review:" + iss.Id,
 			Title:      fmt.Sprintf("#%d %s", iss.Number, iss.Title),
-			Subtitle:   s.L("工单待验收", "Issue in review"),
+			Subtitle:   locales.DashboardIssueInReview(),
 			Tone:       "warn",
 			IssueID:    iss.Id,
 			TargetKind: "issue",
@@ -648,7 +649,7 @@ func renderDashboardAttentionCard(w *Workbench, s *shell.Shell, p components.Pal
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(s.L("工作台待关注", "Needs attention")).Style(
+					myui.Text(locales.DashboardNeedsAttention()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(500),
@@ -665,13 +666,13 @@ func renderDashboardAttentionCard(w *Workbench, s *shell.Shell, p components.Pal
 				myui.Row().Style(style.Padding(18, 16, 20, 16), style.Gap(10), style.Align(style.Center)).Children(func() {
 					components.Icon("check", 16, p.Leaf)
 					myui.Column().Style(style.Gap(2)).Children(func() {
-						myui.Text(s.L("当前没有需要立即拍板的事项", "All clear")).Style(
+						myui.Text(locales.DashboardAllClear()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
-						myui.Text(s.L("工单验收、异常会话或提及提醒都会汇总在这里。", "Reviews, alerts, and mentions will appear here.")).Style(
+						myui.Text(locales.DashboardReviewsAlertsAndMentions()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
@@ -887,13 +888,13 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					myui.Text(s.L("晨间简报", "Morning digest")).Style(
+					myui.Text(locales.DashboardMorningDigest()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
 					)
-					myui.Text(s.L("过夜进展、仓库健康度，以及需点击确认才生效的需求池梳理建议。", "Overnight progress, repository health, and confirmable backlog triage suggestions.")).Style(
+					myui.Text(locales.DashboardOvernightProgressRepositoryHealth()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11.5),
 						style.FontWeight(400),
@@ -926,7 +927,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 					}).
 					Children(func() {
 						components.Icon("refresh", 12, p.Muted)
-						myui.Text(s.L("刷新", "Refresh")).Style(
+						myui.Text(locales.CommonRefresh()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
@@ -940,7 +941,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 			myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(16)).Children(func() {
 				// Part 1: Overnight Progress
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-					myui.Text(s.L("一、过夜进展与待处理", "1. Overnight progress & pending")).Style(
+					myui.Text(locales.Dashboard1OvernightProgressPending()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.FontWeight(500),
@@ -948,7 +949,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 					)
 					prog := digest.Progress
 					runsSummary := fmt.Sprintf(
-						s.L("共 %d 次运行（完成 %d · 失败 %d · 中断 %d）", "%d runs total (%d completed · %d failed · %d interrupted)"),
+						locales.DashboardDRunsTotalD(),
 						prog.RunsTotal, prog.RunsCompleted, prog.RunsFailed, prog.RunsInterrupted,
 					)
 					if prog.TokensSpent > 0 {
@@ -1014,14 +1015,14 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 					style.BorderWidth(1, 0, 0, 0),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					myui.Text(s.L("二、仓库健康度", "2. Repository health")).Style(
+					myui.Text(locales.Dashboard2RepositoryHealth()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 					if len(digest.RepoHealth) == 0 {
-						myui.Text(s.L("暂无仓库健康度数据。", "No repository health data yet.")).Style(
+						myui.Text(locales.DashboardNoRepositoryHealthData()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
@@ -1102,7 +1103,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 						style.BorderColor(p.Line),
 					).Children(func() {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text(s.L("三、需求池梳理建议", "3. Backlog triage suggestions")).Style(
+							myui.Text(locales.Dashboard3BacklogTriageSuggestions()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12.5),
 								style.FontWeight(500),
@@ -1135,7 +1136,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 									)
 								})
 								myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
-									components.ActionButton(s.L("确认生效", "Apply"), components.ButtonSecondary, p).OnClick(func() {
+									components.ActionButton(locales.DashboardApply(), components.ButtonSecondary, p).OnClick(func() {
 										if s.Bridge != nil {
 											_, _ = s.Bridge.Call(context.Background(), "issue.triage.confirm", protocol.BacklogTriageConfirmInput{Id: sug.Id})
 										}
@@ -1144,7 +1145,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 										dashboardStateMu.Unlock()
 										s.Bump()
 									})
-									components.ActionButton(s.L("忽略", "Dismiss"), components.ButtonGhost, p).OnClick(func() {
+									components.ActionButton(locales.DashboardDismiss(), components.ButtonGhost, p).OnClick(func() {
 										if s.Bridge != nil {
 											_, _ = s.Bridge.Call(context.Background(), "issue.triage.dismiss", protocol.BacklogTriageDismissInput{Id: sug.Id})
 										}
@@ -1183,17 +1184,17 @@ func renderDashboardRetro(w *Workbench, s *shell.Shell, p components.Palette, st
 				myui.Column().Label("dashboard-retro-view").Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(16)).Children(func() {
 					// Window Selector Bar
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(s.L("交付复盘与周期指标", "Delivery retrospective & cycle metrics")).Style(
+						myui.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
 						)
 						segmentedTabs([]labeledSegment{
-							{ID: string(protocol.RetroWindowDays7), Display: s.L("近 7 天", "7d"), TestLabel: "Retro 7d"},
-							{ID: string(protocol.RetroWindowDays14), Display: s.L("近 14 天", "14d"), TestLabel: "Retro 14d"},
-							{ID: string(protocol.RetroWindowDays30), Display: s.L("近 30 天", "30d"), TestLabel: "Retro 30d"},
-							{ID: string(protocol.RetroWindowAll), Display: s.L("全部", "All"), TestLabel: "Retro All"},
+							{ID: string(protocol.RetroWindowDays7), Display: locales.Dashboard7d(), TestLabel: "Retro 7d"},
+							{ID: string(protocol.RetroWindowDays14), Display: locales.Dashboard14d(), TestLabel: "Retro 14d"},
+							{ID: string(protocol.RetroWindowDays30), Display: locales.Dashboard30d(), TestLabel: "Retro 30d"},
+							{ID: string(protocol.RetroWindowAll), Display: locales.CommonAll(), TestLabel: "Retro All"},
 						}, string(win), false, func(next string) {
 							dashboardStateMu.Lock()
 							st.retroWindow = protocol.RetroWindow(next)
@@ -1218,16 +1219,16 @@ func renderDashboardRetro(w *Workbench, s *shell.Shell, p components.Palette, st
 					}
 
 					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-						renderDashboardKpiCard("retro-kpi-completed", "check", s.L("已完成工单", "Completed"), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
-						renderDashboardKpiCard("retro-kpi-rate", "issues", s.L("完成率", "Completion rate"), compRate, "", false, nil, p)
-						renderDashboardKpiCard("retro-kpi-cycle", "clock", s.L("中位交付耗时", "Median cycle time"), cycleText, "", false, nil, p)
-						renderDashboardKpiCard("retro-kpi-rework", "retry", s.L("返工率", "Rework rate"), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
+						renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
+						renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
+						renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
+						renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
 					})
 
 					// Breakdown by Repo & Agent
 					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
-						renderRetroBreakdownCard(s, p, s.L("按仓库分布", "By repository"), report.ByRepo, s.L("未关联仓库", "No repo"))
-						renderRetroBreakdownCard(s, p, s.L("按队友分布", "By teammate"), report.ByAgent, s.L("未指派", "Unassigned"))
+						renderRetroBreakdownCard(s, p, locales.DashboardByRepository(), report.ByRepo, locales.DashboardNoRepo())
+						renderRetroBreakdownCard(s, p, locales.DashboardByTeammate(), report.ByAgent, locales.DashboardUnassigned())
 					})
 				})
 			})
@@ -1297,7 +1298,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string
 		})
 		if len(buckets) == 0 {
 			myui.Box().Style(style.Padding(16)).Children(func() {
-				myui.Text(s.L("当前时间窗口内暂无工单记录。", "No issue activity in this window.")).Style(
+				myui.Text(locales.DashboardNoIssueActivityIn()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
@@ -1329,7 +1330,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
-						myui.Textf(s.L("%d 完成 / 共 %d", "%d done / %d"), b.CompletedCount, b.TotalCount).Style(
+						myui.Textf(locales.DashboardDDoneD(), b.CompletedCount, b.TotalCount).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11.5),
 							style.TextColor(p.Muted),
@@ -1373,7 +1374,7 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 				myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(14)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-							myui.Text(s.L("全部运行记录", "Session run history")).Style(
+							myui.Text(locales.DashboardSessionRunHistory()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(600),
@@ -1382,9 +1383,9 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 							countPill(len(filtered), p)
 						})
 						segmentedTabs([]labeledSegment{
-							{ID: "all", Display: s.L("全部", "All"), TestLabel: "Runs All"},
-							{ID: "active", Display: s.L("运行中", "Active"), TestLabel: "Runs Active"},
-							{ID: "ended", Display: s.L("已结束", "Ended"), TestLabel: "Runs Ended"},
+							{ID: "all", Display: locales.CommonAll(), TestLabel: "Runs All"},
+							{ID: "active", Display: locales.CommonActive(), TestLabel: "Runs Active"},
+							{ID: "ended", Display: locales.DashboardEnded(), TestLabel: "Runs Ended"},
 						}, filter, false, func(next string) {
 							dashboardStateMu.Lock()
 							st.runsFilter = next
@@ -1403,7 +1404,7 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 					).Children(func() {
 						if len(filtered) == 0 {
 							myui.Box().Style(style.Padding(20)).Children(func() {
-								myui.Text(s.L("暂无符合条件的运行记录。", "No matching run records.")).Style(
+								myui.Text(locales.DashboardNoMatchingRunRecords()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(12.5),
 									style.TextColor(p.Muted),
@@ -1417,14 +1418,14 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 								components.Divider(p)
 							}
 							dotCol := p.Leaf
-							statusText := s.L("就绪", "Idle")
+							statusText := locales.DashboardIdle()
 							switch cur.Phase.Tag {
 							case protocol.PhaseKindWorking:
 								dotCol = p.Water
-								statusText = s.L("运行中", "Working")
+								statusText = locales.DashboardWorking()
 							case protocol.PhaseKindFailed:
 								dotCol = p.Berry
-								statusText = s.L("失败", "Failed")
+								statusText = locales.DashboardFailed()
 							}
 							role := "worker"
 							if cur.Orchestrator {
@@ -1462,7 +1463,7 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 										})
 										detail := cur.PhaseText
 										if detail == "" {
-											detail = fmt.Sprintf(s.L("%d 次运行 · %s", "%d runs · %s"), cur.Runs, statusText)
+											detail = fmt.Sprintf(locales.DashboardDRunsS(), cur.Runs, statusText)
 										}
 										myui.Text(detail).Style(
 											style.Font(components.DefaultTypography.Sans),
@@ -1535,11 +1536,11 @@ func countDashboardIssues(board *protocol.BoardSlice) (openCount int, reviewCoun
 func repoHealthBadgeStyle(s *shell.Shell, status protocol.RepoHealthStatus, p components.Palette) (bg, fg style.Color, text string) {
 	switch status {
 	case protocol.RepoHealthStatusAtRisk:
-		return p.WarnSoft, p.WarnInk, s.L("存在风险", "At risk")
+		return p.WarnSoft, p.WarnInk, locales.DashboardAtRisk()
 	case protocol.RepoHealthStatusOffTrack:
-		return p.BadSoft, p.Berry, s.L("偏离轨道", "Off track")
+		return p.BadSoft, p.Berry, locales.DashboardOffTrack()
 	default:
-		return p.OkSoft, p.OkInk, s.L("正常推进", "On track")
+		return p.OkSoft, p.OkInk, locales.DashboardOnTrack()
 	}
 }
 
@@ -1552,47 +1553,47 @@ func repoHealthDetailText(s *shell.Shell, rh protocol.RepoHealth, nowMs int64) s
 		return strings.Join(parts, "、")
 	}
 	if rh.LastCommitAt != nil && *rh.LastCommitAt > 0 {
-		return s.L("最近提交 ", "Last commit ") + relativeAgoText(s, *rh.LastCommitAt, nowMs)
+		return locales.DashboardLastCommit() + relativeAgoText(s, *rh.LastCommitAt, nowMs)
 	}
-	return fmt.Sprintf(s.L("%d 进行中 · %d 待验收", "%d active · %d in review"), rh.InProgressIssues, rh.InReviewIssues)
+	return fmt.Sprintf(locales.DashboardDActiveDIn(), rh.InProgressIssues, rh.InReviewIssues)
 }
 
 func repoHealthReasonLabel(s *shell.Shell, r protocol.RepoHealthReason) string {
 	switch r {
 	case protocol.RepoHealthReasonBlockedIssues:
-		return s.L("存在前置阻塞工单", "Has blocked issues")
+		return locales.DashboardHasBlockedIssues()
 	case protocol.RepoHealthReasonOverdueIssues:
-		return s.L("存在已逾期工单", "Has overdue issues")
+		return locales.DashboardHasOverdueIssues()
 	case protocol.RepoHealthReasonStuckIssues:
-		return s.L("存在卡住工单", "Has stuck issues")
+		return locales.DashboardHasStuckIssues()
 	case protocol.RepoHealthReasonFailedChecks:
-		return s.L("存在失败检查", "Has failed checks")
+		return locales.DashboardHasFailedChecks()
 	case protocol.RepoHealthReasonAskingUser:
-		return s.L("存在待回应问题", "Waiting on response")
+		return locales.DashboardWaitingOnResponse()
 	case protocol.RepoHealthReasonNoActiveProgress:
-		return s.L("近期无推进", "No active progress")
+		return locales.DashboardNoActiveProgress()
 	case protocol.RepoHealthReasonStaleActivity:
-		return s.L("提交已停滞", "Stale activity")
+		return locales.DashboardStaleActivity()
 	default:
-		return s.L("正常推进", "On track")
+		return locales.DashboardOnTrack()
 	}
 }
 
 func relativeAgoText(s *shell.Shell, tsMs, nowMs int64) string {
 	diff := nowMs - tsMs
 	if diff < 60_000 {
-		return s.L("刚刚", "just now")
+		return locales.DashboardJustNow()
 	}
 	mins := diff / 60_000
 	if mins < 60 {
-		return fmt.Sprintf(s.L("%d 分钟前", "%dm ago"), mins)
+		return fmt.Sprintf(locales.DashboardDmAgo(), mins)
 	}
 	hours := mins / 60
 	if hours < 24 {
-		return fmt.Sprintf(s.L("%d 小时前", "%dh ago"), hours)
+		return fmt.Sprintf(locales.DashboardDhAgo(), hours)
 	}
 	days := hours / 24
-	return fmt.Sprintf(s.L("%d 天前", "%dd ago"), days)
+	return fmt.Sprintf(locales.DashboardDdAgo(), days)
 }
 
 func formatCompactTokens(tokens int64) string {
@@ -1607,14 +1608,14 @@ func formatCompactTokens(tokens int64) string {
 
 func formatDurationCompact(ms int64, s *shell.Shell) string {
 	if ms < 60_000 {
-		return fmt.Sprintf(s.L("%d 秒", "%ds"), max(1, ms/1000))
+		return fmt.Sprintf(locales.DashboardDs(), max(1, ms/1000))
 	}
 	mins := ms / 60_000
 	if mins < 60 {
-		return fmt.Sprintf(s.L("%d 分钟", "%dm"), mins)
+		return fmt.Sprintf(locales.DashboardDm(), mins)
 	}
 	hours := float64(ms) / 3_600_000.0
-	return fmt.Sprintf(s.L("%.1f 小时", "%.1fh"), hours)
+	return fmt.Sprintf(locales.Dashboard1fh(), hours)
 }
 
 func truncateRunes(text string, limit int) string {

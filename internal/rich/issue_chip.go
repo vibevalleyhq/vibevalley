@@ -11,6 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // ShortTitleChars is the maximum number of runes shown in an issue chip before trailing off with an ellipsis.
@@ -133,6 +134,25 @@ func LookupIssueChip(number uint32) (IssueChip, bool) {
 	return defaultIssueDirectory.Chip(number)
 }
 
+func issueStatusLabel(st protocol.IssueStatus) string {
+	switch st {
+	case protocol.IssueStatusBacklog:
+		return locales.SharedStatusBacklog()
+	case protocol.IssueStatusTodo:
+		return locales.SharedStatusTodo()
+	case protocol.IssueStatusInProgress:
+		return locales.SharedStatusInProgress()
+	case protocol.IssueStatusInReview:
+		return locales.SharedStatusInReview()
+	case protocol.IssueStatusDone:
+		return locales.SharedStatusDone()
+	case protocol.IssueStatusCanceled:
+		return locales.SharedStatusCanceled()
+	default:
+		return string(st)
+	}
+}
+
 // RenderIssueChip renders a clickable `#N` issue chip with status dot, number, and short title
 // (or compact `#N` on repeated occurrences) and a full-title + status tooltip.
 func RenderIssueChip(
@@ -140,14 +160,10 @@ func RenderIssueChip(
 	number uint32,
 	compact bool,
 	dir *IssueDirectory,
-	translator *VvI18n,
 	onPress func(uint32),
 ) myui.Element {
 	if dir == nil {
 		dir = defaultIssueDirectory
-	}
-	if translator == nil {
-		translator = defaultI18n
 	}
 
 	chip, found := dir.Chip(number)
@@ -158,7 +174,7 @@ func RenderIssueChip(
 
 	if found {
 		dotColor = IssueStatusColor(chip.Tone(), p)
-		statusLabel := translator.T(chip.Status.I18nKey())
+		statusLabel := issueStatusLabel(chip.Status)
 		if !compact {
 			showDot = true
 			if short := chip.ShortTitle(); short != "" {

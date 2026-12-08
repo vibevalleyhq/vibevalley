@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -120,9 +121,9 @@ func renderRuntimesView(w *Workbench, s *shell.Shell) {
 					if selected == nil {
 						myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
 							components.EmptyCard(
-								s.L("尚未发现可用环境", "No runtimes detected"),
-								s.L("安装 Claude Code、Codex 或其他编码环境后点击刷新。", "Install Claude Code, Codex, or another runtime and refresh."),
-								s.L("重新检测", "Recheck"),
+								locales.RuntimesNoRuntimesDetected(),
+								locales.RuntimesInstallClaudeCodeCodex(),
+								locales.RuntimesRecheck(),
 								"",
 								func() {
 									ensureRuntimesLoaded(s, st, true)
@@ -187,13 +188,13 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					components.IconButton("sidebar", s.L("收起侧栏", "Toggle sidebar"), true, p).OnClick(func() {
+					components.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
 						runtimesStateMu.Lock()
 						st.sidebarOpen = false
 						runtimesStateMu.Unlock()
 						s.Bump()
 					})
-					myui.Text(s.L("环境", "Runtimes")).Style(
+					myui.Text(locales.RuntimesRuntimes()).Style(
 						style.Grow(1),
 						style.MinWidth(0),
 						style.Font(components.DefaultTypography.Sans),
@@ -203,7 +204,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 						style.NoWrap(true),
 					)
 					countPill(len(list), p)
-					components.IconButton("refresh", s.L("刷新全部环境", "Refresh all runtimes"), false, p).OnClick(func() {
+					components.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
 						ensureRuntimesLoaded(s, st, true)
 						s.Bump()
 					})
@@ -236,7 +237,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 								style.PaddingX(6),
 								style.PaddingY(1),
 							).Children(func() {
-								myui.Text(s.L("本机", "Local")).Style(
+								myui.Text(locales.RuntimesLocal()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(10.5),
 									style.FontWeight(400),
@@ -368,7 +369,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtim
 		Children(func() {
 			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !sidebarOpen {
-					components.IconButton("sidebar", s.L("展开侧栏", "Show sidebar"), false, p).OnClick(func() {
+					components.IconButton("sidebar", locales.RuntimesShowSidebar(), false, p).OnClick(func() {
 						runtimesStateMu.Lock()
 						st.sidebarOpen = true
 						runtimesStateMu.Unlock()
@@ -404,7 +405,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtim
 						)
 					})
 				} else {
-					myui.Text(s.L("环境", "Runtimes")).Style(
+					myui.Text(locales.RuntimesRuntimes()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(13.5),
 						style.FontWeight(600),
@@ -414,7 +415,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtim
 			})
 
 			myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-				components.IconButton("refresh", s.L("重新检测环境", "Recheck runtime"), false, p).OnClick(func() {
+				components.IconButton("refresh", locales.RuntimesRecheckRuntime(), false, p).OnClick(func() {
 					if selected != nil {
 						refreshSingleRuntime(s, st, selected.Id)
 					} else {
@@ -422,7 +423,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtim
 					}
 					s.Bump()
 				})
-				components.IconButton("sidebarRight", s.L("环境详情面板", "Toggle inspector"), inspectorOpen, p).OnClick(func() {
+				components.IconButton("sidebarRight", locales.RuntimesToggleInspector(), inspectorOpen, p).OnClick(func() {
 					runtimesStateMu.Lock()
 					st.inspectorOpen = !st.inspectorOpen
 					runtimesStateMu.Unlock()
@@ -491,7 +492,7 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *runtimesViewSta
 			})
 
 			myui.Row().Style(style.NoShrink(true), style.PaddingTop(4), style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text(s.L("启用此环境", "Enable runtime")).Style(
+				myui.Text(locales.RuntimesEnableRuntime()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(400),
@@ -509,10 +510,10 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *runtimesViewSta
 }
 
 func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.RuntimeInfo) {
-	renderRuntimeGroup(s.L("账户", "Account"), "", nil, p, func() {
+	renderRuntimeGroup(locales.RuntimesAccount(), "", nil, p, func() {
 		if rt.Usage == nil {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
-				myui.Text(s.L("暂时无法读取账户额度，请稍后重试。", "Unable to read account usage right now. Please try again later.")).Style(
+				myui.Text(locales.RuntimesUnableToReadAccount()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
@@ -537,7 +538,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
-							myui.Textf(s.L("已用 %.0f%% · 剩余 %.0f%%", "%.0f%% used · %.0f%% left"), used, left).Style(
+							myui.Textf(locales.Runtimes0fUsed0fLeft(), used, left).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.TextColor(p.Muted),
@@ -577,7 +578,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 		case protocol.AccountUsageStatusLoginRequired:
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
 				components.Icon("warn", 14, p.WarnInk)
-				myui.Text(s.L("需要登录该环境账户后才能读取额度。", "Sign in to this runtime account to view quota.")).Style(
+				myui.Text(locales.RuntimesSignInToThis()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.WarnInk),
@@ -586,7 +587,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 			return
 		}
 		myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
-			myui.Text(s.L("暂时无法读取账户额度，请稍后重试。", "Unable to read account usage right now. Please try again later.")).Style(
+			myui.Text(locales.RuntimesUnableToReadAccount()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.TextColor(p.Muted),
@@ -620,7 +621,7 @@ func renderRuntimeRunStatsCard(w *Workbench, s *shell.Shell, p components.Palett
 				s.Navigate("/dashboard")
 			}).
 			Children(func() {
-				myui.Text(s.L("查看全部运行记录", "View all runs")).Style(
+				myui.Text(locales.RuntimesViewAllRuns()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.FontWeight(400),
@@ -631,10 +632,10 @@ func renderRuntimeRunStatsCard(w *Workbench, s *shell.Shell, p components.Palett
 			})
 	}
 
-	renderRuntimeGroup(s.L("近期运行统计", "Recent run stats"), "", headerAction, p, func() {
+	renderRuntimeGroup(locales.RuntimesRecentRunStats(), "", headerAction, p, func() {
 		if len(matching) == 0 {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
-				myui.Text(s.L("该环境暂无近期运行记录。", "No recent runs on this runtime.")).Style(
+				myui.Text(locales.RuntimesNoRecentRunsOn()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
@@ -644,11 +645,11 @@ func renderRuntimeRunStatsCard(w *Workbench, s *shell.Shell, p components.Palett
 		}
 		myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(24)).Children(func() {
 			myui.Column().Style(style.Gap(2)).Children(func() {
-				myui.Text(s.L("会话数", "Sessions")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+				myui.Text(locales.RuntimesSessions()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 				myui.Textf("%d", len(matching)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 			myui.Column().Style(style.Gap(2)).Children(func() {
-				myui.Text(s.L("总运行次数", "Total runs")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+				myui.Text(locales.RuntimesTotalRuns()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 				myui.Textf("%d", totalRuns).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 		})
@@ -660,16 +661,16 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 	if rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Installation.Available != nil {
 		resolvedCmd = rt.Installation.Available.Command
 	}
-	binHint := s.L("留空则从系统 PATH 查找。", "Leave blank to resolve from system PATH.")
+	binHint := locales.RuntimesLeaveBlankToResolve()
 	if resolvedCmd != "" {
-		binHint = fmt.Sprintf(s.L("当前：%s · 留空则从系统 PATH 查找。", "Detected: %s · Leave blank to resolve from PATH."), resolvedCmd)
+		binHint = fmt.Sprintf(locales.RuntimesDetectedSLeaveBlank(), resolvedCmd)
 	}
 
 	var models []protocol.ModelEntry
 	if rt.Models != nil {
 		models = *rt.Models
 	}
-	selectedModelLabel := s.L("环境自己的默认", "Runtime default")
+	selectedModelLabel := locales.RuntimesRuntimeDefault()
 	var selectedModel *protocol.ModelEntry
 	for i := range models {
 		if rt.Settings.DefaultModel != "" && models[i].Id == rt.Settings.DefaultModel {
@@ -685,16 +686,16 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 		}
 	}
 
-	renderRuntimeGroup(s.L("设置", "Settings"), "", nil, p, func() {
+	renderRuntimeGroup(locales.RuntimesSettings(), "", nil, p, func() {
 		// Row 1: 命令路径
 		renderSettingLineRow(
-			s.L("命令路径", "Command path"),
+			locales.RuntimesCommandPath(),
 			binHint,
 			false,
 			p,
 			func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					inp := components.TextField(st.binPathInput, s.L("自动查找", "Auto detect"), p)
+					inp := components.TextField(st.binPathInput, locales.RuntimesAutoDetect(), p)
 					inp.Style(style.Width(216), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
 					inp.OnSubmit(func() {
 						next := rt.Settings
@@ -703,7 +704,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 						s.Bump()
 					})
 					if resolvedCmd != "" {
-						components.IconButton("terminal", s.L("在终端打开目录", "Open terminal in folder"), false, p).OnClick(func() {
+						components.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
 							if s.OnOpenTerminal != nil {
 								s.OnOpenTerminal(filepath.Dir(resolvedCmd))
 							}
@@ -715,8 +716,8 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 
 		// Row 2: 默认模型
 		renderSettingLineRow(
-			s.L("默认模型", "Default model"),
-			s.L("agent 没指定模型时用它。", "Used when an agent does not specify a model."),
+			locales.RuntimesDefaultModel(),
+			locales.RuntimesUsedWhenAnAgent(),
 			false,
 			p,
 			func() {
@@ -756,7 +757,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 
 					if modelPickerOpen && len(models) > 0 {
 						components.PopoverSurface(216, p, func() {
-							components.MenuRow("", s.L("环境自己的默认", "Runtime default"), "", false, p).OnClick(func() {
+							components.MenuRow("", locales.RuntimesRuntimeDefault(), "", false, p).OnClick(func() {
 								next := rt.Settings
 								next.DefaultModel = ""
 								next.DefaultEffort = ""
@@ -791,13 +792,13 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 		)
 
 		// Row 3: 默认推理强度
-		effortHint := s.L("这个模型没有推理强度可选。", "This model has no configurable reasoning effort.")
+		effortHint := locales.RuntimesThisModelHasNo()
 		hasEffort := selectedModel != nil && len(selectedModel.EffortLevels) > 0
 		if hasEffort {
-			effortHint = s.L("控制模型思考深度。", "Controls reasoning depth.")
+			effortHint = locales.RuntimesControlsReasoningDepth()
 		}
 		renderSettingLineRow(
-			s.L("默认推理强度", "Default reasoning effort"),
+			locales.RuntimesDefaultReasoningEffort(),
 			effortHint,
 			false,
 			p,
@@ -810,7 +811,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 					)
 					return
 				}
-				opts := []labeledSegment{{ID: "", Display: s.L("默认", "Default"), TestLabel: "Effort Default"}}
+				opts := []labeledSegment{{ID: "", Display: locales.CommonDefault(), TestLabel: "Effort Default"}}
 				for _, lv := range selectedModel.EffortLevels {
 					opts = append(opts, labeledSegment{ID: lv, Display: lv, TestLabel: "Effort " + lv})
 				}
@@ -825,12 +826,12 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 
 		// Row 4: 最多同时干活
 		renderSettingLineRow(
-			s.L("最多同时干活", "Max concurrent sessions"),
-			s.L("用它的执行会话同时干活的上限，服务商限并发时有用。到了上限，新活派不出去，等有人干完。留空只受 VibeValley 整体的上限（同时 6 张工单）。", "Concurrency cap for active sessions on this runtime. Leave blank to use workspace default (6)."),
+			locales.RuntimesMaxConcurrentSessions(),
+			locales.RuntimesConcurrencyCapForActive(),
 			false,
 			p,
 			func() {
-				inp := components.TextField(st.maxWorkingInput, s.L("不另设", "No limit"), p)
+				inp := components.TextField(st.maxWorkingInput, locales.RuntimesNoLimit(), p)
 				inp.Style(style.Width(148), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
 				inp.OnSubmit(func() {
 					next := rt.Settings
@@ -849,13 +850,13 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 		// Row 5: 环境变量 (full-width stacked editor matching runtimes-light.png)
 		myui.Column().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 14, 16), style.Gap(10)).Children(func() {
 			myui.Column().Style(style.Gap(2)).Children(func() {
-				myui.Text(s.L("环境变量", "Environment variables")).Style(
+				myui.Text(locales.RuntimesEnvironmentVariables()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
-				myui.Text(s.L("叠加到这个环境上的每个执行会话；agent 自己的环境变量优先。", "Applied to every session using this runtime; agent-level variables take precedence.")).Style(
+				myui.Text(locales.RuntimesAppliedToEverySession()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(400),
@@ -908,9 +909,9 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 
 			// Key + Value + Add button row
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				kInp := components.TextField(st.envKeyInput, s.L("变量名", "Name"), p)
+				kInp := components.TextField(st.envKeyInput, locales.RuntimesName(), p)
 				kInp.Style(style.Width(168), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
-				vInp := components.TextField(st.envValInput, s.L("值", "Value"), p)
+				vInp := components.TextField(st.envValInput, locales.RuntimesValue(), p)
 				vInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
 
 				myui.ButtonBase().
@@ -945,7 +946,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 						s.Bump()
 					}).
 					Children(func() {
-						myui.Text(s.L("添加", "Add")).Style(
+						myui.Text(locales.RuntimesAdd()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(400),
@@ -965,7 +966,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 	}
 	note := ""
 	if len(models) > 0 {
-		note = fmt.Sprintf(s.L("%d 个", "%d models"), len(models))
+		note = fmt.Sprintf(locales.RuntimesDModels(), len(models))
 	}
 	hasEffort := false
 	for _, m := range models {
@@ -975,10 +976,10 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 		}
 	}
 
-	renderRuntimeGroup(s.L("模型", "Models"), note, nil, p, func() {
+	renderRuntimeGroup(locales.CommonModels(), note, nil, p, func() {
 		if len(models) == 0 {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
-				myui.Text(s.L("该环境未报告可用模型列表。", "No models reported for this runtime.")).Style(
+				myui.Text(locales.RuntimesNoModelsReportedFor()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
@@ -994,14 +995,14 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 			style.BorderWidth(0, 0, 1, 0),
 			style.BorderColor(p.Line),
 		).Children(func() {
-			myui.Text(s.L("模型", "Model")).Style(
+			myui.Text(locales.CommonModel()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.FontWeight(500),
 				style.TextColor(p.Faint),
 			)
 			if hasEffort {
-				myui.Text(s.L("推理强度", "Effort")).Style(
+				myui.Text(locales.RuntimesEffort()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.FontWeight(500),
@@ -1037,7 +1038,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 							style.PaddingX(7),
 							style.PaddingY(1),
 						).Children(func() {
-							myui.Text(s.L("默认", "Default")).Style(
+							myui.Text(locales.CommonDefault()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(10.5),
 								style.FontWeight(500),
@@ -1084,13 +1085,13 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 				style.BorderWidth(0, 0, 1, 0),
 				style.BorderColor(p.Line),
 			).Children(func() {
-				myui.Text(s.L("环境能力与机器信息", "Runtime inspector")).Style(
+				myui.Text(locales.RuntimesRuntimeInspector()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
-				components.IconButton("close", s.L("关闭详情", "Close inspector"), false, p).OnClick(func() {
+				components.IconButton("close", locales.RuntimesCloseInspector(), false, p).OnClick(func() {
 					runtimesStateMu.Lock()
 					st.inspectorOpen = false
 					runtimesStateMu.Unlock()
@@ -1098,16 +1099,16 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 				})
 			})
 			myui.Column().Style(style.Padding(14), style.Gap(12)).Children(func() {
-				renderRuntimeGroup(s.L("执行能力", "Capabilities"), "", nil, p, func() {
+				renderRuntimeGroup(locales.RuntimesCapabilities(), "", nil, p, func() {
 					myui.Column().Style(style.Padding(12), style.Gap(8)).Children(func() {
-						steerText := s.L("支持中途纠偏（Steer）", "Supports live steering")
+						steerText := locales.RuntimesSupportsLiveSteering()
 						if !rt.Support.Steer {
-							steerText = s.L("不支持中途纠偏", "No live steering")
+							steerText = locales.RuntimesNoLiveSteering()
 						}
 						myui.Text(steerText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-						procText := s.L("独立子进程运行", "Runs in dedicated subprocess")
+						procText := locales.RuntimesRunsInDedicatedSubprocess()
 						if rt.Support.InProcess {
-							procText = s.L("内置于服务进程运行", "Runs in-process inside server")
+							procText = locales.RuntimesRunsInProcessInside()
 						}
 						myui.Text(procText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 						if len(rt.Support.Capabilities) > 0 {
@@ -1128,7 +1129,7 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 					renderRuntimeGroup("MCP", fmt.Sprintf("%d", len(servers)), nil, p, func() {
 						if len(servers) == 0 {
 							myui.Box().Style(style.Padding(12)).Children(func() {
-								myui.Text(s.L("暂无已配置的 MCP 服务器。", "No MCP servers configured.")).Style(
+								myui.Text(locales.RuntimesNoMcpServersConfigured()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(12),
 									style.TextColor(p.Muted),
@@ -1160,11 +1161,11 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 						// Inline Add / Save MCP Server form wired to runtime.mcpServer.save.
 						components.Divider(p)
 						myui.Column().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 12, 12), style.Gap(6)).Children(func() {
-							nInp := components.TextField(st.mcpNameInput, s.L("MCP 名称（如 github）", "MCP server name"), p)
+							nInp := components.TextField(st.mcpNameInput, locales.RuntimesMcpServerName(), p)
 							nInp.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
-							cInp := components.TextField(st.mcpCmdInput, s.L("命令或 URL（如 npx ...）", "Command or URL"), p)
+							cInp := components.TextField(st.mcpCmdInput, locales.RuntimesCommandOrUrl(), p)
 							cInp.Style(style.Width(style.Percent(100)), style.Height(28), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5))
-							components.ActionButton(s.L("保存 MCP 服务器", "Save MCP Server"), components.ButtonSecondary, p).OnClick(func() {
+							components.ActionButton(locales.RuntimesSaveMcpServer(), components.ButtonSecondary, p).OnClick(func() {
 								name := strings.TrimSpace(st.mcpNameInput.Get())
 								cmdOrURL := strings.TrimSpace(st.mcpCmdInput.Get())
 								if name == "" || cmdOrURL == "" {
@@ -1649,15 +1650,15 @@ func runtimeHeroBadge(s *shell.Shell, rt protocol.RuntimeInfo, p components.Pale
 	switch rt.Installation.Status {
 	case protocol.InstallationStatusAvailable:
 		if rt.Settings.Enabled {
-			return p.OkSoft, p.OkInk, p.Leaf, s.L("已就绪", "Ready")
+			return p.OkSoft, p.OkInk, p.Leaf, locales.CommonReady()
 		}
-		return p.Hover, p.Muted, p.Faint, s.L("已停用", "Disabled")
+		return p.Hover, p.Muted, p.Faint, locales.CommonDisabled()
 	case protocol.InstallationStatusUnsupported:
-		return p.WarnSoft, p.WarnInk, p.Wheat, s.L("需登录", "Sign in required")
+		return p.WarnSoft, p.WarnInk, p.Wheat, locales.RuntimesSignInRequired()
 	case protocol.InstallationStatusChecking:
-		return p.Hover, p.Muted, p.Water, s.L("检测中", "Checking")
+		return p.Hover, p.Muted, p.Water, locales.RuntimesChecking()
 	default:
-		return p.BadSoft, p.Berry, p.Berry, s.L("未安装", "Not found")
+		return p.BadSoft, p.Berry, p.Berry, locales.RuntimesNotFound()
 	}
 }
 

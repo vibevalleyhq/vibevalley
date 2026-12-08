@@ -225,12 +225,6 @@ func TestM0EndpointsAndLocalesManifest(t *testing.T) {
 			t.Errorf("bizCode %s meta mismatch: manifest=%+v golden=%+v", bc.Name, bc, gm)
 		}
 	}
-
-	// Verify locales manifest
-	locManifest := loadJSONFixture[LocalesManifest](t, "locales_manifest.json")
-	if locManifest.NamespaceCount != 51 || locManifest.TotalZhKeys < 5000 {
-		t.Fatalf("unexpected locales manifest: namespaces=%d keys=%d", locManifest.NamespaceCount, locManifest.TotalZhKeys)
-	}
 }
 
 func TestM0ZeroCGOAcrossCompat(t *testing.T) {

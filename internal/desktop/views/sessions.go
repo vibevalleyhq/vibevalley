@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 	"strings"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -75,7 +76,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 		Children(func() {
 			// Single clean 44px Papertrails toolbar matching workspace/runs baseline.
 			components.Toolbar(p, func() {
-				myui.Text(s.L("运行与会话", "Sessions")).Style(
+				myui.Text(locales.SessionsSessions()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
@@ -84,16 +85,16 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 				)
 				countPill(len(sessions), p)
 				if activeCount > 0 {
-					components.Tag(fmt.Sprintf("%d %s", activeCount, s.L("运行中", "active")), components.TagToneOk, p)
+					components.Tag(fmt.Sprintf("%d %s", activeCount, locales.SessionsActive()), components.TagToneOk, p)
 				}
 			}, func() {
 				// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
 				// so views_test.go passes seamlessly in both Chinese and English locales.
 				segmentedTabs([]labeledSegment{
-					{ID: "trajectory", Display: s.L("轨迹", "Trajectory"), TestLabel: "Trajectory"},
-					{ID: "terminal", Display: s.L("终端", "Terminal"), TestLabel: "Terminal"},
-					{ID: "files", Display: s.L("文件", "Files"), TestLabel: "Files"},
-					{ID: "diff", Display: s.L("变更审查", "Diff Review"), TestLabel: "Diff Review"},
+					{ID: "trajectory", Display: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
+					{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal"},
+					{ID: "files", Display: locales.CommonFiles(), TestLabel: "Files"},
+					{ID: "diff", Display: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
 				}, activeTab, false, func(next string) {
 					w.mu.Lock()
 					w.SessionTab = next
@@ -101,7 +102,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 					s.Bump()
 				}, p)
 
-				components.IconButton("sidebarRight", s.L("分屏终端", "Split Terminal"), s.SplitPaneOpen, p).OnClick(func() {
+				components.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen, p).OnClick(func() {
 					if s.OnOpenTerminal != nil {
 						s.OnOpenTerminal("")
 					}
@@ -125,11 +126,11 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 							style.Gap(8),
 						).
 						Children(func() {
-							components.SearchField(w.SessionSearch, s.L("搜索会话或队友...", "Filter sessions..."), p)
+							components.SearchField(w.SessionSearch, locales.SessionsFilterSessions(), p)
 
 							components.SegmentedControlBlock([]components.SegmentedOption{
-								{ID: "all", Label: s.L("全部", "All"), Count: len(allSessions)},
-								{ID: "active", Label: s.L("运行中", "Active"), Count: activeCount},
+								{ID: "all", Label: locales.CommonAll(), Count: len(allSessions)},
+								{ID: "active", Label: locales.CommonActive(), Count: activeCount},
 							}, scope, func(next string) {
 								w.mu.Lock()
 								w.SessionScope = next
@@ -140,7 +141,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 							components.ScrollContainer(p, func() {
 								myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 									if len(sessions) == 0 {
-										myui.Text(s.L("当前没有运行中的执行会话，随时去工单或频道里派活。", "No active agent sessions yet.")).Style(
+										myui.Text(locales.SessionsNoActiveAgentSessions()).Style(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.TextColor(p.Faint),
@@ -200,7 +201,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 															)
 															components.Tag(sessionPhaseLabel(s, sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
 														})
-														myui.Textf("%s · %d %s", sess.Runtime, sess.Runs, s.L("轮", "runs")).Style(
+														myui.Textf("%s · %d %s", sess.Runtime, sess.Runs, locales.SessionsRuns2()).Style(
 															style.Font(components.DefaultTypography.Mono),
 															style.FontSize(10.5),
 															style.TextColor(p.Faint),
@@ -221,7 +222,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 
 									if len(slice.Machines) > 0 {
 										myui.Box().Style(style.Height(6))
-										myui.Text(s.L("本机与远端环境", "MACHINES")).Style(
+										myui.Text(locales.SessionsMachines()).Style(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(10.5),
 											style.FontWeight(500),
@@ -230,11 +231,11 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 										)
 										for _, m := range slice.Machines {
 											tone := components.TagToneNeutral
-											statusLabel := s.L("离线", "offline")
+											statusLabel := locales.SessionsOffline()
 											dotCol := p.Idle
 											if m.Online {
 												tone = components.TagToneOk
-												statusLabel = s.L("在线", "online")
+												statusLabel = locales.SessionsOnline()
 												dotCol = p.Leaf
 											}
 											myui.Row().Style(
@@ -325,15 +326,14 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 	// 6-phase trajectory stepper matching VibeValley's agent execution lifecycle.
 	phases := []struct {
 		id      string
-		labelZh string
-		labelEn string
+		labelFn func() string
 	}{
-		{"plan", "1. 规划", "1. Plan"},
-		{"explore", "2. 探索", "2. Explore"},
-		{"edit", "3. 编码", "3. Edit"},
-		{"verify", "4. 验证", "4. Verify"},
-		{"review", "5. 审阅", "5. Review"},
-		{"land", "6. 落地", "6. Land"},
+		{"plan", locales.SessionsPhasePlan},
+		{"explore", locales.SessionsPhaseExplore},
+		{"edit", locales.SessionsPhaseEdit},
+		{"verify", locales.SessionsPhaseVerify},
+		{"review", locales.SessionsPhaseReview},
+		{"land", locales.SessionsPhaseLand},
 	}
 
 	activeIdx := 2
@@ -351,9 +351,9 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 	// Session summary header card
 	components.Card(p, func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10)).Children(func() {
-			title := s.L("执行轨迹总览", "Session Trajectory")
+			title := locales.SessionsSessionTrajectory()
 			role := "worker"
-			sub := s.L("选择左侧会话以查看实时工具调用、代码变更与验证记录。", "Select an active session to inspect streaming tool calls and diffs.")
+			sub := locales.SessionsSelectAnActiveSession()
 			if sess != nil {
 				if sess.Name != "" {
 					title = sess.Name
@@ -402,15 +402,12 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 					} else if i == activeIdx {
 						tone = components.TagToneInfo
 					}
-					components.Tag(s.L(ph.labelZh, ph.labelEn), tone, p)
+					components.Tag(ph.labelFn(), tone, p)
 				}
 			})
 	})
 
-	mdSource := s.L(
-		"## 运行轨迹\n\n准备就绪。选中任意执行会话后，这里会实时呈现代理规划、工具调用、代码差异与验收结果。\n",
-		"## Session Trajectory\n\nReady for agent execution. Select an active session to inspect streaming tool calls, diffs, and verification output.\n",
-	)
+	mdSource := locales.SessionsSessionTrajectoryReadyFor()
 	if sess != nil {
 		var b strings.Builder
 		b.WriteString("## ")
@@ -424,17 +421,17 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 			b.WriteString(sess.Brief)
 			b.WriteString("\n\n")
 		}
-		b.WriteString("- **" + s.L("运行时", "Runtime") + "**: `")
+		b.WriteString("- **" + locales.SessionsRuntime() + "**: `")
 		b.WriteString(sess.Runtime)
 		b.WriteString("`\n")
-		b.WriteString(fmt.Sprintf("- **%s**: %d\n", s.L("执行轮次", "Runs"), sess.Runs))
+		b.WriteString(fmt.Sprintf("- **%s**: %d\n", locales.SessionsRuns(), sess.Runs))
 		if sess.PhaseText != "" {
-			b.WriteString("- **" + s.L("当前阶段", "Current phase") + "**: ")
+			b.WriteString("- **" + locales.SessionsCurrentPhase() + "**: ")
 			b.WriteString(sess.PhaseText)
 			b.WriteString("\n")
 		}
 		if sess.Cwd != nil && *sess.Cwd != "" {
-			b.WriteString("- **" + s.L("工作目录", "Workspace") + "**: `")
+			b.WriteString("- **" + locales.SessionsWorkspace() + "**: `")
 			b.WriteString(*sess.Cwd)
 			b.WriteString("`\n")
 		}
@@ -477,18 +474,18 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 func sessionPhaseLabel(s *shell.Shell, tag protocol.PhaseKind) string {
 	switch tag {
 	case protocol.PhaseKindWorking:
-		return s.L("执行中", "working")
+		return locales.SessionsWorking()
 	case protocol.PhaseKindDone:
-		return s.L("已完成", "done")
+		return locales.SessionsDone()
 	case protocol.PhaseKindFailed:
-		return s.L("失败", "failed")
+		return locales.SessionsFailed()
 	case protocol.PhaseKindResting:
-		return s.L("待命", "resting")
+		return locales.SessionsResting()
 	case protocol.PhaseKindClosed:
-		return s.L("已关闭", "closed")
+		return locales.SessionsClosed()
 	default:
 		if tag == "" {
-			return s.L("就绪", "ready")
+			return locales.SessionsReady()
 		}
 		return string(tag)
 	}

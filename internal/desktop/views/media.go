@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -237,33 +238,30 @@ func mediaStatusBadge(phase string) (string, components.TagTone) {
 	}
 }
 
-func mediaStatusDisplay(s *shell.Shell, canonical string) string {
-	if nfIsEn(s) {
-		return canonical
-	}
+func mediaStatusDisplay(_ *shell.Shell, canonical string) string {
 	switch canonical {
 	case "Authorized":
-		return "已授权"
+		return locales.MediaStatusAuthorized()
 	case "Queued":
-		return "排队中"
+		return locales.MediaStatusQueued()
 	case "Uploading":
-		return "上传中"
+		return locales.MediaStatusUploading()
 	case "Generating":
-		return "生成中"
+		return locales.MediaStatusGenerating()
 	case "Downloading":
-		return "下载中"
+		return locales.MediaStatusDownloading()
 	case "Ready":
-		return "已完成"
+		return locales.MediaStatusReady()
 	case "Incomplete":
-		return "未完整"
+		return locales.MediaStatusIncomplete()
 	case "Failed":
-		return "失败"
+		return locales.MediaStatusFailed()
 	case "Download Failed":
-		return "下载失败"
+		return locales.MediaStatusDownloadFailed()
 	case "Canceled":
-		return "已取消"
+		return locales.MediaStatusCanceled()
 	default:
-		return "未知"
+		return locales.MediaStatusUnknown()
 	}
 }
 
@@ -371,7 +369,7 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 					// Left: title + segmented filter + search
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						components.Icon("media", 14, c.accent)
-						myui.Text(nfTr(s, "素材库", "Media Library")).Style(
+						myui.Text(locales.MediaMediaLibrary()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(600),
@@ -379,18 +377,18 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 							style.NoWrap(true),
 						)
 						nfSegmentedControl(c, string(filter), []nfSegOption{
-							{ID: string(mediaFilterAll), Label: "media-filter-all", Text: nfTr(s, "全部", "All")},
-							{ID: string(mediaFilterImage), Label: "media-filter-image", Text: nfTr(s, "图像", "Image")},
-							{ID: string(mediaFilterAudio), Label: "media-filter-audio", Text: nfTr(s, "音频", "Audio")},
-							{ID: string(mediaFilterSpeech), Label: "media-filter-speech", Text: nfTr(s, "语音", "Speech")},
-							{ID: string(mediaFilterUnderstanding), Label: "media-filter-understanding", Text: nfTr(s, "理解", "Understand")},
+							{ID: string(mediaFilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
+							{ID: string(mediaFilterImage), Label: "media-filter-image", Text: locales.MediaImage()},
+							{ID: string(mediaFilterAudio), Label: "media-filter-audio", Text: locales.MediaAudio()},
+							{ID: string(mediaFilterSpeech), Label: "media-filter-speech", Text: locales.MediaSpeech()},
+							{ID: string(mediaFilterUnderstanding), Label: "media-filter-understanding", Text: locales.MediaUnderstand2()},
 						}, func(id string) {
 							st.mu.Lock()
 							st.Filter = mediaFilterKind(id)
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						nfCleanSearchInput(c, st.Search, nfTr(s, "搜索提示词、模型...", "Search media jobs..."), 190)
+						nfCleanSearchInput(c, st.Search, locales.MediaSearchMediaJobs(), 190)
 					})
 
 					// Right: create studio toggle + MOSS verify + active job badge + Grid/List toggle
@@ -398,21 +396,21 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 						st.mu.Lock()
 						studioOpen := st.StudioOpen
 						st.mu.Unlock()
-						components.ActionButtonWithIcon("add", nfTr(s, "新建素材", "Create Media"), components.ButtonPrimary, p).OnClick(func() {
+						components.ActionButtonWithIcon("add", locales.MediaCreateMedia(), components.ButtonPrimary, p).OnClick(func() {
 							st.mu.Lock()
 							st.StudioOpen = !studioOpen
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						components.ActionButtonWithIcon("call", nfTr(s, "校验语音", "Verify MOSS"), components.ButtonSecondary, p).OnClick(func() {
-							mediaCallOp(s, st, protocol.EndpointVoiceMossVerify.Op(), nil, nfTr(s, "已触发 MOSS 语音服务校验", "MOSS voice verification requested"))
+						components.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), components.ButtonSecondary, p).OnClick(func() {
+							mediaCallOp(s, st, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
 						})
 						if summary.ActiveCount > 0 {
-							components.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, nfTr(s, "个运行中", "Active")), components.TagToneWait, p)
+							components.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, locales.MediaActive()), components.TagToneWait, p)
 						}
 						nfSegmentedControl(c, string(mode), []nfSegOption{
-							{ID: string(mediaViewGrid), Label: "media-mode-grid", Text: nfTr(s, "网格", "Grid")},
-							{ID: string(mediaViewList), Label: "media-mode-list", Text: nfTr(s, "列表", "List")},
+							{ID: string(mediaViewGrid), Label: "media-mode-grid", Text: locales.MediaGrid()},
+							{ID: string(mediaViewList), Label: "media-mode-list", Text: locales.CommonList()},
 						}, func(id string) {
 							st.mu.Lock()
 							st.Mode = mediaViewMode(id)
@@ -430,7 +428,7 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 				renderMediaCreateStudio(p, c, s, st)
 			}
 			if lastStatus != "" {
-				components.NoticeStrip("info", lastStatus, nfTr(s, "关闭", "Dismiss"), components.TagToneInfo, func() {
+				components.NoticeStrip("info", lastStatus, locales.CommonDismiss(), components.TagToneInfo, func() {
 					st.mu.Lock()
 					st.LastStatus = ""
 					st.mu.Unlock()
@@ -450,7 +448,7 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 								Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).
 								Children(func() {
 									components.Icon("media", 26, c.faint)
-									myui.Text(nfTr(s, "当前筛选条件下没有媒体任务", "No media jobs match the active filter")).Style(
+									myui.Text(locales.MediaNoMediaJobsMatch()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.TextColor(c.muted),
@@ -650,11 +648,11 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				pInp := components.TextField(st.PromptInput, nfTr(s, "输入生图/语音/理解/转写提示词或脚本...", "Prompt, speech script, or instruction..."), p)
+				pInp := components.TextField(st.PromptInput, locales.MediaPromptSpeechScriptOr(), p)
 				pInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				vInp := components.TextField(st.VoiceInput, nfTr(s, "音色 ID", "Voice ID"), p)
+				vInp := components.TextField(st.VoiceInput, locales.MediaVoiceId(), p)
 				vInp.Style(style.Width(116), style.Height(30))
-				fInp := components.TextField(st.PathInput, nfTr(s, "本地文件路径或附件 ID", "File path or attachment ID"), p)
+				fInp := components.TextField(st.PathInput, locales.MediaFilePathOrAttachment(), p)
 				fInp.Style(style.Width(210), style.Height(30))
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -677,7 +675,7 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 					return "sample-input"
 				}
 
-				components.ActionButtonWithIcon("image", nfTr(s, "生成图像", "Generate Image"), components.ButtonPrimary, p).OnClick(func() {
+				components.ActionButtonWithIcon("image", locales.MediaGenerateImage(), components.ButtonPrimary, p).OnClick(func() {
 					req := protocol.MediaImageRequest{
 						Id:     mediaNextID(st, "img"),
 						Prompt: promptOf("Papertrails workshop illustration"),
@@ -685,10 +683,10 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 						Width:  1024,
 						Height: 1024,
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaImageCreate.Op(), req, nfTr(s, "已提交图像生成任务", "Image job submitted"))
+					mediaCallOp(s, st, protocol.EndpointMediaImageCreate.Op(), req, locales.MediaImageJobSubmitted())
 				})
 
-				components.ActionButtonWithIcon("call", nfTr(s, "合成语音", "Generate Speech"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButtonWithIcon("call", locales.MediaGenerateSpeech(), components.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaSpeechRequest{
 						Id:         mediaNextID(st, "tts"),
 						Text:       promptOf("Hello from VibeValley"),
@@ -697,10 +695,10 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 						Connection: "default",
 						Revision:   1,
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaSpeechCreate.Op(), req, nfTr(s, "已提交语音合成任务", "Speech job submitted"))
+					mediaCallOp(s, st, protocol.EndpointMediaSpeechCreate.Op(), req, locales.MediaSpeechJobSubmitted())
 				})
 
-				components.ActionButtonWithIcon("audio", nfTr(s, "多角色对话", "Dialogue"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButtonWithIcon("audio", locales.MediaDialogue(), components.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaSpeakersRequest{
 						Id:         mediaNextID(st, "dlg"),
 						Connection: "default",
@@ -709,10 +707,10 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 						Segments:   []protocol.MediaSpeakersRequestSegments{{Speaker: "s1", Text: promptOf("Welcome to VibeValley")}},
 						Format:     protocol.MediaAudioFormatMp3,
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaDialogueCreate.Op(), req, nfTr(s, "已提交对话合成任务", "Dialogue job submitted"))
+					mediaCallOp(s, st, protocol.EndpointMediaDialogueCreate.Op(), req, locales.MediaDialogueJobSubmitted())
 				})
 
-				components.ActionButton(nfTr(s, "设计音色", "Design Voice"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButton(locales.MediaDesignVoice(), components.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaVoiceDesignRequest{
 						Id:          mediaNextID(st, "vd"),
 						Connection:  "default",
@@ -721,10 +719,10 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 						Instruction: promptOf("Calm clear timber"),
 						Format:      protocol.MediaAudioFormatWav,
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaVoiceDesignCreate.Op(), req, nfTr(s, "已提交音色设计任务", "Voice design job submitted"))
+					mediaCallOp(s, st, protocol.EndpointMediaVoiceDesignCreate.Op(), req, locales.MediaVoiceDesignJobSubmitted())
 				})
 
-				components.ActionButton(nfTr(s, "克隆音色", "Clone Voice"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButton(locales.MediaCloneVoice(), components.ButtonSecondary, p).OnClick(func() {
 					name := voiceOf()
 					req := protocol.MediaCloneRequest{
 						Id:         mediaNextID(st, "clone"),
@@ -733,20 +731,20 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 						Input:      pathOf(),
 						Name:       &name,
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaCloneCreate.Op(), req, nfTr(s, "已提交音色克隆任务", "Voice clone job submitted"))
+					mediaCallOp(s, st, protocol.EndpointMediaCloneCreate.Op(), req, locales.MediaVoiceCloneJobSubmitted())
 				})
 
-				components.ActionButton(nfTr(s, "音频转写", "Transcribe"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButton(locales.MediaTranscribe(), components.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaTranscriptionRequest{
 						Id:         mediaNextID(st, "asr"),
 						Connection: "default",
 						Revision:   1,
 						Input:      pathOf(),
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaTranscriptionCreate.Op(), req, nfTr(s, "已提交音频转写任务", "Transcription job submitted"))
+					mediaCallOp(s, st, protocol.EndpointMediaTranscriptionCreate.Op(), req, locales.MediaTranscriptionJobSubmitted())
 				})
 
-				components.ActionButtonWithIcon("understand", nfTr(s, "多模态理解", "Understand"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButtonWithIcon("understand", locales.MediaUnderstand(), components.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaUnderstandingRequest{
 						Id:              mediaNextID(st, "und"),
 						Prompt:          promptOf("Summarize key frames"),
@@ -755,10 +753,10 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 						Revision:        1,
 						MaxOutputTokens: 1024,
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaUnderstandingCreate.Op(), req, nfTr(s, "已提交多模态理解任务", "Understanding job submitted"))
+					mediaCallOp(s, st, protocol.EndpointMediaUnderstandingCreate.Op(), req, locales.MediaUnderstandingJobSubmitted())
 				})
 
-				components.ActionButton(nfTr(s, "授权上传", "Authorize Upload"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButton(locales.MediaAuthorizeUpload(), components.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaUnderstandingAuthorizationRequest{
 						Id:              mediaNextID(st, "und-auth"),
 						Prompt:          promptOf("Analyze uploaded media"),
@@ -768,18 +766,18 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 						MaxOutputTokens: 1024,
 						Channel:         "general",
 					}
-					mediaCallOp(s, st, protocol.EndpointMediaUnderstandingAuthorize.Op(), req, nfTr(s, "已授权理解上传", "Understanding upload authorized"))
+					mediaCallOp(s, st, protocol.EndpointMediaUnderstandingAuthorize.Op(), req, locales.MediaUnderstandingUploadAuthorized())
 				})
 
-				components.ActionButton(nfTr(s, "入库素材", "Add to Library"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButton(locales.MediaAddToLibrary(), components.ButtonSecondary, p).OnClick(func() {
 					pth := pathOf()
 					req := protocol.LibraryAddRequest{Path: &pth}
-					mediaCallOp(s, st, protocol.EndpointLibraryItemAdd.Op(), req, nfTr(s, "已添加至素材库", "Added to library"))
+					mediaCallOp(s, st, protocol.EndpointLibraryItemAdd.Op(), req, locales.MediaAddedToLibrary())
 				})
 
-				components.ActionButton(nfTr(s, "采纳输入", "Adopt Input"), components.ButtonGhost, p).OnClick(func() {
+				components.ActionButton(locales.MediaAdoptInput(), components.ButtonGhost, p).OnClick(func() {
 					req := protocol.MediaInputAdoptInput{Attachment: pathOf()}
-					mediaCallOp(s, st, protocol.EndpointMediaInputAdopt.Op(), req, nfTr(s, "已采纳为媒体输入", "Attachment adopted as media input"))
+					mediaCallOp(s, st, protocol.EndpointMediaInputAdopt.Op(), req, locales.MediaAttachmentAdoptedAsMedia())
 				})
 			})
 		})
@@ -800,7 +798,7 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.Overflow(style.Scroll),
 		).
 		Children(func() {
-			myui.Text(nfTr(s, "素材详情", "Inspector")).Style(
+			myui.Text(locales.MediaInspector()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(13.5),
 				style.FontWeight(600),
@@ -809,7 +807,7 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 			components.Divider(p)
 
 			if selected == nil {
-				myui.Text(nfTr(s, "点击左侧任务卡片查看详情。", "Select a media job to inspect details.")).Style(
+				myui.Text(locales.MediaSelectAMediaJob()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(c.faint),
@@ -833,14 +831,14 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 					style.BorderColor(c.border),
 				).
 				Children(func() {
-					inspectorField(c, nfTr(s, "任务编号", "Job ID"), selected.ID)
-					inspectorField(c, nfTr(s, "提示词 / 描述", "Prompt"), selected.Prompt)
-					inspectorField(c, nfTr(s, "模型", "Model"), selected.Model)
-					inspectorField(c, nfTr(s, "连接通道", "Connection"), selected.Connection)
-					inspectorField(c, nfTr(s, "来源", "Source"), selected.Source)
-					inspectorField(c, nfTr(s, "输出摘要", "Output"), selected.DetailSummary)
+					inspectorField(c, locales.MediaJobId(), selected.ID)
+					inspectorField(c, locales.MediaPrompt(), selected.Prompt)
+					inspectorField(c, locales.CommonModel(), selected.Model)
+					inspectorField(c, locales.MediaConnection(), selected.Connection)
+					inspectorField(c, locales.MediaSource(), selected.Source)
+					inspectorField(c, locales.MediaOutput(), selected.DetailSummary)
 					if selected.PhaseText != "" {
-						inspectorField(c, nfTr(s, "阶段说明", "Phase Detail"), selected.PhaseText)
+						inspectorField(c, locales.MediaPhaseDetail(), selected.PhaseText)
 					}
 				})
 
@@ -851,55 +849,55 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 				jobPrompt = jobID
 			}
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
-				components.ActionButton(nfTr(s, "下载", "Download"), components.ButtonSecondary, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaJobDownload.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已触发下载", "Download triggered"))
+				components.ActionButton(locales.MediaDownload(), components.ButtonSecondary, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaJobDownload.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaDownloadTriggered())
 				})
-				components.ActionButton(nfTr(s, "取消任务", "Cancel Job"), components.ButtonSecondary, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaJobCancel.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已取消任务", "Job canceled"))
+				components.ActionButton(locales.MediaCancelJob(), components.ButtonSecondary, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaJobCancel.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaJobCanceled())
 				})
-				components.ActionButton(nfTr(s, "预览释放", "Preview Release"), components.ButtonGhost, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaJobPreviewRelease.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已获取释放预览", "Release preview ready"))
+				components.ActionButton(locales.MediaPreviewRelease(), components.ButtonGhost, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaJobPreviewRelease.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaReleasePreviewReady())
 				})
-				components.ActionButton(nfTr(s, "释放缓存", "Release"), components.ButtonSecondary, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaJobRelease.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已释放任务产物", "Job released"))
+				components.ActionButton(locales.MediaRelease(), components.ButtonSecondary, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaJobRelease.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaJobReleased())
 				})
-				components.ActionButton(nfTr(s, "续传音频", "Resume Audio"), components.ButtonGhost, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaAudioResume.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已续传音频任务", "Audio job resumed"))
+				components.ActionButton(locales.MediaResumeAudio(), components.ButtonGhost, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaAudioResume.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioJobResumed())
 				})
-				components.ActionButton(nfTr(s, "预览音频清理", "Preview Audio Cleanup"), components.ButtonGhost, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaAudioPreviewCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已获取音频清理预览", "Audio cleanup preview ready"))
+				components.ActionButton(locales.MediaPreviewAudioCleanup(), components.ButtonGhost, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaAudioPreviewCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioCleanupPreviewReady())
 				})
-				components.ActionButton(nfTr(s, "清理音频", "Cleanup Audio"), components.ButtonGhost, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaAudioCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已清理远程音频文件", "Audio cleaned up"))
+				components.ActionButton(locales.MediaCleanupAudio(), components.ButtonGhost, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaAudioCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioCleanedUp())
 				})
-				components.ActionButton(nfTr(s, "续传语音", "Resume Speech"), components.ButtonGhost, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaSpeechResume.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已续传语音任务", "Speech resumed"))
+				components.ActionButton(locales.MediaResumeSpeech(), components.ButtonGhost, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaSpeechResume.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaSpeechResumed())
 				})
-				components.ActionButton(nfTr(s, "清理理解缓存", "Cleanup Understanding"), components.ButtonGhost, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointMediaUnderstandingCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, nfTr(s, "已清理理解缓存", "Understanding cleaned up"))
+				components.ActionButton(locales.MediaCleanupUnderstanding(), components.ButtonGhost, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointMediaUnderstandingCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaUnderstandingCleanedUp())
 				})
-				components.ActionButtonWithIcon("chat", nfTr(s, "发到频道", "Share to Channel"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButtonWithIcon("chat", locales.MediaShareToChannel(), components.ButtonSecondary, p).OnClick(func() {
 					mediaCallOp(s, st, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 						Id:   "general",
 						Text: fmt.Sprintf("分享媒体素材 %s：%s", jobID, jobPrompt),
-					}, nfTr(s, "已分享到 #general", "Shared to #general"))
+					}, locales.MediaSharedToGeneral())
 				})
-				components.ActionButtonWithIcon("notes", nfTr(s, "存入笔记", "Save Note"), components.ButtonSecondary, p).OnClick(func() {
+				components.ActionButtonWithIcon("notes", locales.MediaSaveNote(), components.ButtonSecondary, p).OnClick(func() {
 					md := fmt.Sprintf("# %s\n\n- Job: `%s`\n- Summary: %s\n", jobPrompt, jobID, selected.DetailSummary)
 					mediaCallOp(s, st, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
 						Title:    jobPrompt,
 						NoteType: protocol.NoteTypeMedia,
 						Markdown: &md,
-					}, nfTr(s, "已保存为媒体笔记", "Saved as media note"))
+					}, locales.MediaSavedAsMediaNote())
 				})
-				components.ActionButton(nfTr(s, "移出素材库", "Delete Item"), components.ButtonDanger, p).OnClick(func() {
-					mediaCallOp(s, st, protocol.EndpointLibraryItemDelete.Op(), protocol.LibraryItemDeleteInput{Id: jobID}, nfTr(s, "已从素材库移除", "Deleted from library"))
+				components.ActionButton(locales.MediaDeleteItem(), components.ButtonDanger, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointLibraryItemDelete.Op(), protocol.LibraryItemDeleteInput{Id: jobID}, locales.MediaDeletedFromLibrary())
 				})
 			})
 
 			if selected.Problem != "" {
 				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(8)).Children(func() {
-					myui.Text(nfTr(s, "异常信息", "Problem")).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Berry))
+					myui.Text(locales.MediaProblem()).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Berry))
 					myui.Text(selected.Problem).Style(style.FontSize(11.5), style.TextColor(c.ink))
 				})
 			}

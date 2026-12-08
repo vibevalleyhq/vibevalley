@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -294,7 +295,6 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 	editColID := st.BaseEditColID
 	addColOpen := st.BaseAddColOpen
 	newColKind := st.BaseNewColKind
-	filterQ := strings.ToLower(strings.TrimSpace(st.BaseFilterQuery.Get()))
 	sortColID := st.BaseSortColID
 	sortDesc := st.BaseSortDesc
 	groupByCol := st.BaseGroupByCol
@@ -304,303 +304,307 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 	st.mu.Unlock()
 
 	if doc == nil || len(doc.Sheets) == 0 {
-		myui.Text(nfTr(s, "当前 Base 暂无数据表", "Base document has no sheets")).Style(style.TextColor(c.muted))
+		myui.Text(locales.NotesBaseDocumentHasNo()).Style(style.TextColor(c.muted))
 		return
 	}
 
-	viewID := string(viewKind)
-	snap, err := note.ProjectBaseViewDoc(protocol.NoteId(noteID), doc, protocol.BaseViewRequest{
-		ViewId: &viewID,
-	})
-	sheet := doc.Sheets[0]
-	evaluatedRows := make([]protocol.BaseRow, len(sheet.Rows))
-	for i, row := range sheet.Rows {
-		evaluatedRows[i] = note.EvaluateRowFormulas(sheet.Columns, row)
-	}
-	if err == nil && len(snap.Rows) > 0 {
-		evaluatedRows = snap.Rows
-	}
-	columns := sheet.Columns
-	if err == nil && len(snap.Columns) > 0 {
-		columns = snap.Columns
-	}
+	myui.Dynamic(func() {
+		filterQ := strings.ToLower(strings.TrimSpace(st.BaseFilterQuery.Get()))
 
-	// Apply live Base table filter & column sort.
-	if filterQ != "" {
-		filtered := make([]protocol.BaseRow, 0, len(evaluatedRows))
-		for _, r := range evaluatedRows {
-			matched := strings.Contains(strings.ToLower(r.ID), filterQ)
-			if !matched {
-				for _, col := range columns {
-					if strings.Contains(strings.ToLower(note.CellAsText(r.Cells[col.ID])), filterQ) {
-						matched = true
-						break
-					}
-				}
-			}
-			if matched {
-				filtered = append(filtered, r)
-			}
-		}
-		evaluatedRows = filtered
-	}
-	if sortColID != "" {
-		sort.SliceStable(evaluatedRows, func(i, j int) bool {
-			a := note.CellAsText(evaluatedRows[i].Cells[sortColID])
-			b := note.CellAsText(evaluatedRows[j].Cells[sortColID])
-			if fa, ea := strconv.ParseFloat(a, 64); ea == nil {
-				if fb, eb := strconv.ParseFloat(b, 64); eb == nil {
-					if sortDesc {
-						return fa > fb
-					}
-					return fa < fb
-				}
-			}
-			if sortDesc {
-				return a > b
-			}
-			return a < b
+		viewID := string(viewKind)
+		snap, err := note.ProjectBaseViewDoc(protocol.NoteId(noteID), doc, protocol.BaseViewRequest{
+			ViewId: &viewID,
 		})
-	}
+		sheet := doc.Sheets[0]
+		evaluatedRows := make([]protocol.BaseRow, len(sheet.Rows))
+		for i, row := range sheet.Rows {
+			evaluatedRows[i] = note.EvaluateRowFormulas(sheet.Columns, row)
+		}
+		if err == nil && len(snap.Rows) > 0 {
+			evaluatedRows = snap.Rows
+		}
+		columns := sheet.Columns
+		if err == nil && len(snap.Columns) > 0 {
+			columns = snap.Columns
+		}
 
-	isAcceptance := note.IsAcceptanceTable(doc)
-	var accProg protocol.AcceptanceProgress
-	if isAcceptance {
-		accProg = note.AcceptanceProgress(doc)
-	}
-
-	myui.Column().
-		Label("notes-base-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Gap(12)).
-		Children(func() {
-			// Clean Papertrails 4-view segmented bar + add-row/add-col + row count + Acceptance lock badge
-			myui.Row().
-				Label("base-view-toolbar").
-				Style(style.Gap(10), style.Align(style.Center), style.Justify(style.SpaceBetween)).
-				Children(func() {
-					nfSegmentedControl(c, string(viewKind), []nfSegOption{
-						{ID: string(protocol.BaseViewKindTable), Label: "base-view-btn-table", Text: nfTr(s, "表格", "Table")},
-						{ID: string(protocol.BaseViewKindBoard), Label: "base-view-btn-board", Text: nfTr(s, "看板", "Board")},
-						{ID: string(protocol.BaseViewKindGallery), Label: "base-view-btn-gallery", Text: nfTr(s, "画廊", "Gallery")},
-						{ID: string(protocol.BaseViewKindTimeline), Label: "base-view-btn-timeline", Text: nfTr(s, "日历", "Calendar")},
-					}, func(id string) {
-						st.mu.Lock()
-						st.BaseViewKind = protocol.BaseViewKind(id)
-						st.mu.Unlock()
-						st.bump(s)
-					})
-
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						if !isAcceptance {
-							nfOliveButton(c, nfTr(s, "+ 新增行", "+ Row"), "base-add-row", "", func() {
-								st.addBaseRowRPC(s, noteID)
-							})
-							components.ActionButton(nfTr(s, "+ 新增列", "+ Col"), components.ButtonSecondary, p).
-								Label("base-add-col-toggle").
-								OnClick(func() {
-									st.mu.Lock()
-									st.BaseAddColOpen = !st.BaseAddColOpen
-									st.mu.Unlock()
-									st.bump(s)
-								})
+		// Apply live Base table filter & column sort.
+		if filterQ != "" {
+			filtered := make([]protocol.BaseRow, 0, len(evaluatedRows))
+			for _, r := range evaluatedRows {
+				matched := strings.Contains(strings.ToLower(r.ID), filterQ)
+				if !matched {
+					for _, col := range columns {
+						if strings.Contains(strings.ToLower(note.CellAsText(r.Cells[col.ID])), filterQ) {
+							matched = true
+							break
 						}
-						components.PillBadge(fmt.Sprintf("%d %s", len(evaluatedRows), nfTr(s, "条记录", "rows")), p)
-						if isAcceptance {
-							myui.Row().Label("base-acceptance-lock-badge").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-								myui.Row().
-									Style(
-										style.PaddingX(8),
-										style.PaddingY(3),
-										style.Gap(4),
-										style.Align(style.Center),
-										style.Radius(5),
-										style.Background(c.sugBg),
-										style.BorderWidth(1),
-										style.BorderColor(c.sugBorder),
-									).
-									Children(func() {
-										components.Icon("lock", 11, c.sugInk)
-										myui.Text(nfTr(s, "验收表已锁定", "Acceptance Locked")).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(11),
-											style.FontWeight(500),
-											style.TextColor(c.sugInk),
-										)
-									})
-								components.Tag(
-									fmt.Sprintf("%s %d/%d", nfTr(s, "通过", "Passed"), accProg.Passed, accProg.Total),
-									components.TagToneOk,
-									p,
-								)
-							})
-						}
-					})
-				})
-
-			if addColOpen && !isAcceptance {
-				myui.Row().
-					Label("base-add-col-bar").
-					Style(
-						style.Padding(8, 12, 8, 12),
-						style.Gap(8),
-						style.Align(style.Center),
-						style.Radius(8),
-						style.Background(c.sidebarBg),
-						style.BorderWidth(1),
-						style.BorderColor(c.border),
-						style.NoShrink(true),
-					).
-					Children(func() {
-						inp := myui.TextInput(st.BaseNewColName)
-						inp.Placeholder(nfTr(s, "新列名称...", "Column name..."))
-						inp.Style(style.Width(180), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
-						inp.Label("base-new-col-name")
-						kinds := []struct {
-							id   string
-							text string
-							kind protocol.BaseColumnKind
-						}{
-							{"text", nfTr(s, "文本", "Text"), protocol.BaseColumnKindText},
-							{"select", nfTr(s, "单选", "Select"), protocol.BaseColumnKindSelect},
-							{"number", nfTr(s, "数字", "Number"), protocol.BaseColumnKindNumber},
-							{"date", nfTr(s, "日期", "Date"), protocol.BaseColumnKindDate},
-						}
-						for _, k := range kinds {
-							cur := k
-							btnKind := components.ButtonSecondary
-							if newColKind == cur.kind {
-								btnKind = components.ButtonPrimary
-							}
-							components.ActionButton(cur.text, btnKind, p).
-								Label("base-col-kind-" + cur.id).
-								OnClick(func() {
-									st.mu.Lock()
-									st.BaseNewColKind = cur.kind
-									st.mu.Unlock()
-									st.bump(s)
-								})
-						}
-						nfOliveButton(c, nfTr(s, "确认添加", "Add Column"), "base-add-col-confirm", "", func() {
-							st.addBaseColumnRPC(s, noteID, st.BaseNewColName.Get(), newColKind)
-						})
-					})
+					}
+				}
+				if matched {
+					filtered = append(filtered, r)
+				}
 			}
-
-			// Column sort / filter / group / relation-picker control strip
-			myui.Row().
-				Label("base-filter-sort-bar").
-				Style(style.Gap(8), style.Wrap(true), style.Align(style.Center), style.NoShrink(true)).
-				Children(func() {
-					fIn := myui.TextInput(st.BaseFilterQuery)
-					fIn.Placeholder(nfTr(s, "筛选表格记录...", "Filter rows..."))
-					fIn.Style(style.Width(170), style.Height(26), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
-					fIn.Label("base-filter-input")
-
-					sortLbl := nfTr(s, "排序: 默认", "Sort: Default")
-					if sortColID != "" {
-						dir := "↑"
+			evaluatedRows = filtered
+		}
+		if sortColID != "" {
+			sort.SliceStable(evaluatedRows, func(i, j int) bool {
+				a := note.CellAsText(evaluatedRows[i].Cells[sortColID])
+				b := note.CellAsText(evaluatedRows[j].Cells[sortColID])
+				if fa, ea := strconv.ParseFloat(a, 64); ea == nil {
+					if fb, eb := strconv.ParseFloat(b, 64); eb == nil {
 						if sortDesc {
-							dir = "↓"
+							return fa > fb
 						}
-						sortLbl = fmt.Sprintf("%s %s %s", nfTr(s, "排序:", "Sort:"), sortColID, dir)
+						return fa < fb
 					}
-					components.ActionButton(sortLbl, components.ButtonSecondary, p).
-						Label("base-sort-cycle").
-						OnClick(func() {
-							st.cycleBaseSort(s, columns)
-						})
+				}
+				if sortDesc {
+					return a > b
+				}
+				return a < b
+			})
+		}
 
-					grpLbl := nfTr(s, "分组: 状态", "Group: status")
-					if groupByCol != "" {
-						grpLbl = nfTr(s, "分组: ", "Group: ") + groupByCol
-					}
-					components.ActionButton(grpLbl, components.ButtonSecondary, p).
-						Label("base-group-cycle").
-						OnClick(func() {
-							st.cycleBaseGroupBy(s, columns)
-						})
+		isAcceptance := note.IsAcceptanceTable(doc)
+		var accProg protocol.AcceptanceProgress
+		if isAcceptance {
+			accProg = note.AcceptanceProgress(doc)
+		}
 
-					if !isAcceptance && len(evaluatedRows) > 0 {
-						components.ActionButton(nfTr(s, "关联行选择器", "Row Picker"), components.ButtonSecondary, p).
-							Label("base-row-picker-open").
-							OnClick(func() {
-								st.mu.Lock()
-								st.BaseRowPickerOpen = !st.BaseRowPickerOpen
-								if st.BaseRowPickerTargetRowID == "" {
-									st.BaseRowPickerTargetRowID = evaluatedRows[0].ID
-								}
-								if st.BaseRowPickerTargetColID == "" && len(columns) > 0 {
-									st.BaseRowPickerTargetColID = columns[0].ID
-								}
-								st.mu.Unlock()
-								st.bump(s)
-							})
-					}
-				})
-
-			// BaseRowPicker relation/person/multi-select picker overlay
-			if rowPickerOpen && !isAcceptance {
-				myui.Column().
-					Label("base-row-picker-panel").
-					Style(
-						style.Padding(10),
-						style.Gap(8),
-						style.Radius(8),
-						style.Background(c.sidebarBg),
-						style.BorderWidth(1),
-						style.BorderColor(c.accent),
-						style.NoShrink(true),
-					).
+		myui.Column().
+			Label("notes-base-view").
+			Style(style.Grow(1), style.Height(style.Percent(100)), style.Gap(12)).
+			Children(func() {
+				// Clean Papertrails 4-view segmented bar + add-row/add-col + row count + Acceptance lock badge
+				myui.Row().
+					Label("base-view-toolbar").
+					Style(style.Gap(10), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 					Children(func() {
-						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text(nfTr(s, "关联记录 / 负责人 / 标签选择器 (BaseRowPicker)", "Relation / Agent / Pill Picker")).Style(
-								style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
-							components.ActionButton(nfTr(s, "关闭", "Close"), components.ButtonGhost, p).
-								Label("base-row-picker-close").
+						nfSegmentedControl(c, string(viewKind), []nfSegOption{
+							{ID: string(protocol.BaseViewKindTable), Label: "base-view-btn-table", Text: locales.NotesTable()},
+							{ID: string(protocol.BaseViewKindBoard), Label: "base-view-btn-board", Text: locales.CommonBoard()},
+							{ID: string(protocol.BaseViewKindGallery), Label: "base-view-btn-gallery", Text: locales.NotesGallery()},
+							{ID: string(protocol.BaseViewKindTimeline), Label: "base-view-btn-timeline", Text: locales.CommonCalendar()},
+						}, func(id string) {
+							st.mu.Lock()
+							st.BaseViewKind = protocol.BaseViewKind(id)
+							st.mu.Unlock()
+							st.bump(s)
+						})
+
+						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							if !isAcceptance {
+								nfOliveButton(c, locales.NotesRow(), "base-add-row", "", func() {
+									st.addBaseRowRPC(s, noteID)
+								})
+								components.ActionButton(locales.NotesCol(), components.ButtonSecondary, p).
+									Label("base-add-col-toggle").
+									OnClick(func() {
+										st.mu.Lock()
+										st.BaseAddColOpen = !st.BaseAddColOpen
+										st.mu.Unlock()
+										st.bump(s)
+									})
+							}
+							components.PillBadge(fmt.Sprintf("%d %s", len(evaluatedRows), locales.NotesRows()), p)
+							if isAcceptance {
+								myui.Row().Label("base-acceptance-lock-badge").Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+									myui.Row().
+										Style(
+											style.PaddingX(8),
+											style.PaddingY(3),
+											style.Gap(4),
+											style.Align(style.Center),
+											style.Radius(5),
+											style.Background(c.sugBg),
+											style.BorderWidth(1),
+											style.BorderColor(c.sugBorder),
+										).
+										Children(func() {
+											components.Icon("lock", 11, c.sugInk)
+											myui.Text(locales.NotesAcceptanceLocked()).Style(
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(11),
+												style.FontWeight(500),
+												style.TextColor(c.sugInk),
+											)
+										})
+									components.Tag(
+										fmt.Sprintf("%s %d/%d", locales.NotesPassed(), accProg.Passed, accProg.Total),
+										components.TagToneOk,
+										p,
+									)
+								})
+							}
+						})
+					})
+
+				if addColOpen && !isAcceptance {
+					myui.Row().
+						Label("base-add-col-bar").
+						Style(
+							style.Padding(8, 12, 8, 12),
+							style.Gap(8),
+							style.Align(style.Center),
+							style.Radius(8),
+							style.Background(c.sidebarBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.border),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							inp := myui.TextInput(st.BaseNewColName)
+							inp.Placeholder(locales.NotesColumnName())
+							inp.Style(style.Width(180), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
+							inp.Label("base-new-col-name")
+							kinds := []struct {
+								id   string
+								text string
+								kind protocol.BaseColumnKind
+							}{
+								{"text", locales.NotesText(), protocol.BaseColumnKindText},
+								{"select", locales.NotesSelect(), protocol.BaseColumnKindSelect},
+								{"number", locales.NotesNumber(), protocol.BaseColumnKindNumber},
+								{"date", locales.NotesDate(), protocol.BaseColumnKindDate},
+							}
+							for _, k := range kinds {
+								cur := k
+								btnKind := components.ButtonSecondary
+								if newColKind == cur.kind {
+									btnKind = components.ButtonPrimary
+								}
+								components.ActionButton(cur.text, btnKind, p).
+									Label("base-col-kind-" + cur.id).
+									OnClick(func() {
+										st.mu.Lock()
+										st.BaseNewColKind = cur.kind
+										st.mu.Unlock()
+										st.bump(s)
+									})
+							}
+							nfOliveButton(c, locales.NotesAddColumn(), "base-add-col-confirm", "", func() {
+								st.addBaseColumnRPC(s, noteID, st.BaseNewColName.Get(), newColKind)
+							})
+						})
+				}
+
+				// Column sort / filter / group / relation-picker control strip
+				myui.Row().
+					Label("base-filter-sort-bar").
+					Style(style.Gap(8), style.Wrap(true), style.Align(style.Center), style.NoShrink(true)).
+					Children(func() {
+						fIn := myui.TextInput(st.BaseFilterQuery)
+						fIn.Placeholder(locales.NotesFilterRows())
+						fIn.Style(style.Width(170), style.Height(26), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
+						fIn.Label("base-filter-input")
+
+						sortLbl := locales.NotesSortDefault()
+						if sortColID != "" {
+							dir := "↑"
+							if sortDesc {
+								dir = "↓"
+							}
+							sortLbl = fmt.Sprintf("%s %s %s", locales.NotesSort(), sortColID, dir)
+						}
+						components.ActionButton(sortLbl, components.ButtonSecondary, p).
+							Label("base-sort-cycle").
+							OnClick(func() {
+								st.cycleBaseSort(s, columns)
+							})
+
+						grpLbl := locales.NotesGroupStatus()
+						if groupByCol != "" {
+							grpLbl = locales.NotesGroup() + groupByCol
+						}
+						components.ActionButton(grpLbl, components.ButtonSecondary, p).
+							Label("base-group-cycle").
+							OnClick(func() {
+								st.cycleBaseGroupBy(s, columns)
+							})
+
+						if !isAcceptance && len(evaluatedRows) > 0 {
+							components.ActionButton(locales.NotesRowPicker(), components.ButtonSecondary, p).
+								Label("base-row-picker-open").
 								OnClick(func() {
 									st.mu.Lock()
-									st.BaseRowPickerOpen = false
+									st.BaseRowPickerOpen = !st.BaseRowPickerOpen
+									if st.BaseRowPickerTargetRowID == "" {
+										st.BaseRowPickerTargetRowID = evaluatedRows[0].ID
+									}
+									if st.BaseRowPickerTargetColID == "" && len(columns) > 0 {
+										st.BaseRowPickerTargetColID = columns[0].ID
+									}
 									st.mu.Unlock()
 									st.bump(s)
 								})
-						})
-						myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
-							for _, pick := range []struct {
-								id  string
-								val string
-							}{
-								{"agent-shenkuo", "沈括"},
-								{"agent-linhui", "林徽"},
-								{"agent-zuchongzhi", "祖冲之"},
-								{"rel-iss-5", "#5 Refresh Token"},
-								{"rel-iss-14", "#14 首批新员工入职"},
-							} {
-								cur := pick
-								components.ActionButton(cur.val, components.ButtonSecondary, p).
-									Label("base-pick-" + cur.id).
+						}
+					})
+
+				// BaseRowPicker relation/person/multi-select picker overlay
+				if rowPickerOpen && !isAcceptance {
+					myui.Column().
+						Label("base-row-picker-panel").
+						Style(
+							style.Padding(10),
+							style.Gap(8),
+							style.Radius(8),
+							style.Background(c.sidebarBg),
+							style.BorderWidth(1),
+							style.BorderColor(c.accent),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+								myui.Text(locales.NotesRelationAgentPillPicker()).Style(
+									style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+								components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
+									Label("base-row-picker-close").
 									OnClick(func() {
-										st.updateBaseCellRPC(s, noteID, rowPickerRow, rowPickerCol, protocol.BaseColumnKindText, cur.val)
 										st.mu.Lock()
 										st.BaseRowPickerOpen = false
 										st.mu.Unlock()
 										st.bump(s)
 									})
-							}
+							})
+							myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
+								for _, pick := range []struct {
+									id  string
+									val string
+								}{
+									{"agent-shenkuo", "沈括"},
+									{"agent-linhui", "林徽"},
+									{"agent-zuchongzhi", "祖冲之"},
+									{"rel-iss-5", "#5 Refresh Token"},
+									{"rel-iss-14", "#14 首批新员工入职"},
+								} {
+									cur := pick
+									components.ActionButton(cur.val, components.ButtonSecondary, p).
+										Label("base-pick-" + cur.id).
+										OnClick(func() {
+											st.updateBaseCellRPC(s, noteID, rowPickerRow, rowPickerCol, protocol.BaseColumnKindText, cur.val)
+											st.mu.Lock()
+											st.BaseRowPickerOpen = false
+											st.mu.Unlock()
+											st.bump(s)
+										})
+								}
+							})
 						})
-					})
-			}
+				}
 
-			switch viewKind {
-			case protocol.BaseViewKindBoard:
-				renderBaseBoardView(p, c, s, st, noteID, columns, evaluatedRows)
-			case protocol.BaseViewKindGallery:
-				renderBaseGalleryView(p, c, columns, evaluatedRows)
-			case protocol.BaseViewKindTimeline:
-				renderBaseCalendarView(p, c, s, st, noteID, columns, evaluatedRows, isAcceptance)
-			default:
-				renderBaseTableView(p, c, s, st, noteID, columns, evaluatedRows, selectedSig, editRowID, editColID, isAcceptance)
-			}
-		})
+				switch viewKind {
+				case protocol.BaseViewKindBoard:
+					renderBaseBoardView(p, c, s, st, noteID, columns, evaluatedRows)
+				case protocol.BaseViewKindGallery:
+					renderBaseGalleryView(p, c, columns, evaluatedRows)
+				case protocol.BaseViewKindTimeline:
+					renderBaseCalendarView(p, c, s, st, noteID, columns, evaluatedRows, isAcceptance)
+				default:
+					renderBaseTableView(p, c, s, st, noteID, columns, evaluatedRows, selectedSig, editRowID, editColID, isAcceptance)
+				}
+			})
+	})
 }
 
 func renderBaseTableView(
@@ -615,200 +619,202 @@ func renderBaseTableView(
 	editRowID, editColID string,
 	isAcceptance bool,
 ) {
-	selID := ""
-	if selected != nil {
-		selID = selected.Get()
-	}
+	myui.Dynamic(func() {
+		selID := ""
+		if selected != nil {
+			selID = selected.Get()
+		}
 
-	myui.Column().
-		Label("base-table-view").
-		Style(
-			style.Grow(1),
-			style.Radius(10),
-			style.Background(c.canvasBg),
-			style.BorderWidth(1),
-			style.BorderColor(c.border),
-			style.Overflow(style.Clip),
-		).
-		Children(func() {
-			// Warm #F6F4EE table header
-			myui.Row().
-				Style(
-					style.Height(36),
-					style.PaddingX(14),
-					style.Gap(12),
-					style.Align(style.Center),
-					style.Background(c.chipBg),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(c.border),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					for i, col := range columns {
-						w := float32(115)
-						if i == 0 {
-							w = 0
+		myui.Column().
+			Label("base-table-view").
+			Style(
+				style.Grow(1),
+				style.Radius(10),
+				style.Background(c.canvasBg),
+				style.BorderWidth(1),
+				style.BorderColor(c.border),
+				style.Overflow(style.Clip),
+			).
+			Children(func() {
+				// Warm #F6F4EE table header
+				myui.Row().
+					Style(
+						style.Height(36),
+						style.PaddingX(14),
+						style.Gap(12),
+						style.Align(style.Center),
+						style.Background(c.chipBg),
+						style.BorderWidth(0, 0, 1, 0),
+						style.BorderColor(c.border),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						for i, col := range columns {
+							w := float32(115)
+							if i == 0 {
+								w = 0
+							}
+							attrs := []style.Attr{style.Align(style.Center)}
+							if w == 0 {
+								attrs = append(attrs, style.Grow(1))
+							} else {
+								attrs = append(attrs, style.Width(w), style.NoShrink(true))
+							}
+							myui.Row().Style(attrs...).Children(func() {
+								myui.Text(col.Name).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11.5),
+									style.FontWeight(500),
+									style.TextColor(c.muted),
+									style.NoWrap(true),
+								)
+							})
 						}
-						attrs := []style.Attr{style.Align(style.Center)}
-						if w == 0 {
-							attrs = append(attrs, style.Grow(1))
-						} else {
-							attrs = append(attrs, style.Width(w), style.NoShrink(true))
-						}
-						myui.Row().Style(attrs...).Children(func() {
-							myui.Text(col.Name).Style(
+					})
+
+				// Clean white table rows with hairline dividers & real inline cell editing
+				myui.Column().Style(style.Grow(1), style.Overflow(style.Scroll)).Children(func() {
+					if len(rows) == 0 {
+						myui.Box().Style(style.Padding(24), style.Align(style.Center)).Children(func() {
+							myui.Text(locales.NotesNoBaseRows()).Style(
 								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(500),
-								style.TextColor(c.muted),
-								style.NoWrap(true),
+								style.FontSize(12.5),
+								style.TextColor(c.faint),
 							)
 						})
+						return
+					}
+					for _, row := range rows {
+						cur := row
+						rowBg := c.canvasBg
+						if cur.ID == selID {
+							rowBg = c.activeRow
+						}
+						myui.Row().
+							Label("base-row-"+cur.ID).
+							Style(
+								style.Height(40),
+								style.PaddingX(14),
+								style.Gap(12),
+								style.Align(style.Center),
+								style.Background(rowBg),
+								style.BorderWidth(0, 0, 1, 0),
+								style.BorderColor(c.border.Alpha(0.7)),
+								style.Hover(style.Background(c.hoverRow)),
+							).
+							OnClick(func() {
+								if selected != nil {
+									selected.Set(cur.ID)
+								}
+								s.Bump()
+							}).
+							Children(func() {
+								for i, col := range columns {
+									colCur := col
+									txt := note.CellAsText(cur.Cells[colCur.ID])
+									attrs := []style.Attr{style.Align(style.Center), style.Overflow(style.Clip)}
+									if i == 0 {
+										attrs = append(attrs, style.Grow(1))
+									} else {
+										attrs = append(attrs, style.Width(115), style.NoShrink(true))
+									}
+									isEditing := editRowID == cur.ID && editColID == colCur.ID
+
+									myui.Row().Style(attrs...).Children(func() {
+										if isEditing && colCur.Kind != protocol.BaseColumnKindFormula {
+											inp := myui.TextInput(st.BaseEditDraft)
+											inp.Style(
+												style.Grow(1),
+												style.Height(26),
+												style.PaddingX(6),
+												style.Radius(5),
+												style.Background(c.canvasBg),
+												style.BorderWidth(1),
+												style.BorderColor(c.accent),
+												style.FontSize(12),
+												style.TextColor(c.ink),
+											)
+											inp.Label("base-cell-input")
+											components.ActionButton("✓", components.ButtonPrimary, p).
+												Label("base-cell-save").
+												OnClick(func() {
+													st.updateBaseCellRPC(s, noteID, cur.ID, colCur.ID, colCur.Kind, st.BaseEditDraft.Get())
+												})
+											return
+										}
+
+										if colCur.Kind == protocol.BaseColumnKindFormula {
+											myui.Text(txt).Style(
+												style.Font(components.DefaultTypography.Mono),
+												style.FontSize(12),
+												style.FontWeight(500),
+												style.TextColor(c.accent),
+												style.NoWrap(true),
+											)
+											return
+										}
+
+										myui.ButtonBase().
+											Label("base-cell-"+cur.ID+"-"+colCur.ID).
+											Style(
+												style.Direction(style.Horizontal),
+												style.Width(style.Percent(100)),
+												style.Height(30),
+												style.Align(style.Center),
+												style.Justify(style.Start),
+												style.Cursor(style.CursorPointer),
+											).
+											OnClick(func() {
+												if selected != nil {
+													selected.Set(cur.ID)
+												}
+												if isAcceptance && colCur.ID != note.AccColResult {
+													return
+												}
+												if colCur.Kind == protocol.BaseColumnKindSelect {
+													nextVal := nextBaseSelectOption(colCur, txt)
+													st.updateBaseCellRPC(s, noteID, cur.ID, colCur.ID, colCur.Kind, nextVal)
+													return
+												}
+												st.BaseEditDraft.Set(txt)
+												st.mu.Lock()
+												st.BaseEditRowID = cur.ID
+												st.BaseEditColID = colCur.ID
+												st.mu.Unlock()
+												st.bump(s)
+											}).
+											Children(func() {
+												switch {
+												case colCur.Kind == protocol.BaseColumnKindSelect && txt != "":
+													components.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
+												case colCur.Kind == protocol.BaseColumnKindDate:
+													myui.Text(txt).Style(
+														style.Font(components.DefaultTypography.Mono),
+														style.FontSize(11.5),
+														style.TextColor(c.muted),
+														style.NoWrap(true),
+													)
+												default:
+													weight := 400
+													if i == 0 {
+														weight = 500
+													}
+													myui.Text(txt).Style(
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(12.5),
+														style.FontWeight(weight),
+														style.TextColor(c.ink),
+														style.NoWrap(true),
+													)
+												}
+											})
+									})
+								}
+							})
 					}
 				})
-
-			// Clean white table rows with hairline dividers & real inline cell editing
-			myui.Column().Style(style.Grow(1), style.Overflow(style.Scroll)).Children(func() {
-				if len(rows) == 0 {
-					myui.Box().Style(style.Padding(24), style.Align(style.Center)).Children(func() {
-						myui.Text(nfTr(s, "暂无记录", "No base rows")).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.TextColor(c.faint),
-						)
-					})
-					return
-				}
-				for _, row := range rows {
-					cur := row
-					rowBg := c.canvasBg
-					if cur.ID == selID {
-						rowBg = c.activeRow
-					}
-					myui.Row().
-						Label("base-row-"+cur.ID).
-						Style(
-							style.Height(40),
-							style.PaddingX(14),
-							style.Gap(12),
-							style.Align(style.Center),
-							style.Background(rowBg),
-							style.BorderWidth(0, 0, 1, 0),
-							style.BorderColor(c.border.Alpha(0.7)),
-							style.Hover(style.Background(c.hoverRow)),
-						).
-						OnClick(func() {
-							if selected != nil {
-								selected.Set(cur.ID)
-							}
-							s.Bump()
-						}).
-						Children(func() {
-							for i, col := range columns {
-								colCur := col
-								txt := note.CellAsText(cur.Cells[colCur.ID])
-								attrs := []style.Attr{style.Align(style.Center), style.Overflow(style.Clip)}
-								if i == 0 {
-									attrs = append(attrs, style.Grow(1))
-								} else {
-									attrs = append(attrs, style.Width(115), style.NoShrink(true))
-								}
-								isEditing := editRowID == cur.ID && editColID == colCur.ID
-
-								myui.Row().Style(attrs...).Children(func() {
-									if isEditing && colCur.Kind != protocol.BaseColumnKindFormula {
-										inp := myui.TextInput(st.BaseEditDraft)
-										inp.Style(
-											style.Grow(1),
-											style.Height(26),
-											style.PaddingX(6),
-											style.Radius(5),
-											style.Background(c.canvasBg),
-											style.BorderWidth(1),
-											style.BorderColor(c.accent),
-											style.FontSize(12),
-											style.TextColor(c.ink),
-										)
-										inp.Label("base-cell-input")
-										components.ActionButton("✓", components.ButtonPrimary, p).
-											Label("base-cell-save").
-											OnClick(func() {
-												st.updateBaseCellRPC(s, noteID, cur.ID, colCur.ID, colCur.Kind, st.BaseEditDraft.Get())
-											})
-										return
-									}
-
-									if colCur.Kind == protocol.BaseColumnKindFormula {
-										myui.Text(txt).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(12),
-											style.FontWeight(500),
-											style.TextColor(c.accent),
-											style.NoWrap(true),
-										)
-										return
-									}
-
-									myui.ButtonBase().
-										Label("base-cell-"+cur.ID+"-"+colCur.ID).
-										Style(
-											style.Direction(style.Horizontal),
-											style.Width(style.Percent(100)),
-											style.Height(30),
-											style.Align(style.Center),
-											style.Justify(style.Start),
-											style.Cursor(style.CursorPointer),
-										).
-										OnClick(func() {
-											if selected != nil {
-												selected.Set(cur.ID)
-											}
-											if isAcceptance && colCur.ID != note.AccColResult {
-												return
-											}
-											if colCur.Kind == protocol.BaseColumnKindSelect {
-												nextVal := nextBaseSelectOption(colCur, txt)
-												st.updateBaseCellRPC(s, noteID, cur.ID, colCur.ID, colCur.Kind, nextVal)
-												return
-											}
-											st.BaseEditDraft.Set(txt)
-											st.mu.Lock()
-											st.BaseEditRowID = cur.ID
-											st.BaseEditColID = colCur.ID
-											st.mu.Unlock()
-											st.bump(s)
-										}).
-										Children(func() {
-											switch {
-											case colCur.Kind == protocol.BaseColumnKindSelect && txt != "":
-												components.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
-											case colCur.Kind == protocol.BaseColumnKindDate:
-												myui.Text(txt).Style(
-													style.Font(components.DefaultTypography.Mono),
-													style.FontSize(11.5),
-													style.TextColor(c.muted),
-													style.NoWrap(true),
-												)
-											default:
-												weight := 400
-												if i == 0 {
-													weight = 500
-												}
-												myui.Text(txt).Style(
-													style.Font(components.DefaultTypography.Sans),
-													style.FontSize(12.5),
-													style.FontWeight(weight),
-													style.TextColor(c.ink),
-													style.NoWrap(true),
-												)
-											}
-										})
-								})
-							}
-						})
-				}
 			})
-		})
+	})
 }
 
 func renderBaseBoardView(

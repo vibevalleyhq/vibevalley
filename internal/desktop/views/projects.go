@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -1072,7 +1073,7 @@ func (st *projectsViewState) stopSessionRPC(s *shell.Shell, sessionID string) {
 	if err != nil {
 		st.SessionStatusNotice = err.Error()
 	} else {
-		st.SessionStatusNotice = s.L("已发送停止信号", "Stop requested")
+		st.SessionStatusNotice = locales.ProjectsStopRequested()
 	}
 	st.mu.Unlock()
 	st.stopStreamPoller()
@@ -1282,7 +1283,7 @@ func (st *projectsViewState) compactSessionRPC(s *shell.Shell, sessionID string)
 		if json.Unmarshal(reply.Payload, &res) == nil && res.Summary != nil && *res.Summary != "" {
 			st.SessionStatusNotice = *res.Summary
 		} else {
-			st.SessionStatusNotice = s.L("已触发会话上下文压缩", "Session context compacted")
+			st.SessionStatusNotice = locales.ProjectsSessionContextCompacted()
 		}
 	}
 	st.mu.Unlock()
@@ -1337,7 +1338,7 @@ func (st *projectsViewState) refreshRuntimesRPC(s *shell.Shell) {
 					st.ActiveModel = defModel
 				}
 			}
-			st.SessionStatusNotice = fmt.Sprintf("%s (%d)", s.L("已刷新运行时环境", "Refreshed runtimes"), len(runtimes))
+			st.SessionStatusNotice = fmt.Sprintf("%s (%d)", locales.ProjectsRefreshedRuntimes(), len(runtimes))
 			st.mu.Unlock()
 		}
 	}
@@ -1380,7 +1381,7 @@ func (st *projectsViewState) attachPickedFilesRPC(s *shell.Shell, paths []string
 				st.PendingAttachments = append(st.PendingAttachments, att.ID)
 				st.PendingAttachNames = append(st.PendingAttachNames, name)
 			}
-			st.SessionStatusNotice = fmt.Sprintf("%s: %s", s.L("已附加文件", "Attached"), name)
+			st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 		}
 		st.mu.Unlock()
 		st.bump(s)
@@ -1391,7 +1392,7 @@ func (st *projectsViewState) attachCurrentFileRPC(s *shell.Shell, repo *projectR
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	if s.PickFilesAsync(s.L("选择要附加的文件", "Attach Files"), true, func(paths []string) {
+	if s.PickFilesAsync(locales.ProjectsAttachFiles(), true, func(paths []string) {
 		st.attachPickedFilesRPC(s, paths)
 	}) {
 		return
@@ -1426,7 +1427,7 @@ func (st *projectsViewState) attachCurrentFileRPC(s *shell.Shell, repo *projectR
 			st.PendingAttachments = append(st.PendingAttachments, att.ID)
 			st.PendingAttachNames = append(st.PendingAttachNames, name)
 		}
-		st.SessionStatusNotice = fmt.Sprintf("%s: %s", s.L("已附加文件", "Attached"), name)
+		st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ProjectsAttached(), name)
 	}
 	st.mu.Unlock()
 	st.bump(s)
@@ -1639,7 +1640,7 @@ func renderProjectsSidebar(
 				).
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						components.IconToggleButton("sidebar", 14, s.L("折叠项目栏", "Collapse Sidebar"), false, p).
+						components.IconToggleButton("sidebar", 14, locales.ProjectsCollapseSidebar(), false, p).
 							Label("sidebar-toggle").
 							OnClick(func() {
 								st.mu.Lock()
@@ -1647,7 +1648,7 @@ func renderProjectsSidebar(
 								st.mu.Unlock()
 								st.bump(s)
 							})
-						myui.Text(s.L("项目", "Projects")).Style(
+						myui.Text(locales.ProjectsProjects()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(600),
@@ -1658,10 +1659,10 @@ func renderProjectsSidebar(
 					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
 						if len(repos) > 0 {
 							foldIcon := "collapseAll"
-							foldTip := s.L("折叠全部仓库", "Collapse All Repos")
+							foldTip := locales.ProjectsCollapseAllRepos()
 							if !anyExpanded {
 								foldIcon = "expandAll"
-								foldTip = s.L("展开全部仓库", "Expand All Repos")
+								foldTip = locales.ProjectsExpandAllRepos()
 							}
 							components.IconToggleButton(foldIcon, 13, foldTip, false, p).
 								Label("sidebar-fold-all").
@@ -1675,7 +1676,7 @@ func renderProjectsSidebar(
 									st.bump(s)
 								})
 						}
-						components.IconToggleButton("repos", 13, s.L("刷新仓库列表", "Manage & Refresh Repos"), false, p).
+						components.IconToggleButton("repos", 13, locales.ProjectsManageRefreshRepos(), false, p).
 							Label("sidebar-manage-repos").
 							OnClick(func() {
 								st.fetchRepoListRPC(s)
@@ -1684,7 +1685,7 @@ func renderProjectsSidebar(
 								}
 								st.bump(s)
 							})
-						components.IconToggleButton("folder", 13, s.L("挂载本地仓库", "Mount Local Repo"), mountFormOpen, p).
+						components.IconToggleButton("folder", 13, locales.ProjectsMountLocalRepo(), mountFormOpen, p).
 							Label("sidebar-add-repo").
 							OnClick(func() {
 								st.mu.Lock()
@@ -1712,24 +1713,24 @@ func renderProjectsSidebar(
 					).
 					Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text(s.L("挂载本地 Git 仓库", "Mount Local Git Repository")).Style(
+							myui.Text(locales.ProjectsMountLocalGitRepository()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
-							components.CompactIconButton("folder", s.L("选择目录", "Browse Folder"), components.CompactToneDefault, p).
+							components.CompactIconButton("folder", locales.ProjectsBrowseFolder(), components.CompactToneDefault, p).
 								Label("projects-pick-folder").
 								OnClick(func() {
 									if s.Host != nil && s.Host.MainWindow() != nil {
-										if picked, err := platform.PickFolder(s.L("选择本地 Git 仓库目录", "Select Local Git Repository")); err == nil && picked != "" {
+										if picked, err := platform.PickFolder(locales.ProjectsSelectLocalGitRepository()); err == nil && picked != "" {
 											st.MountPathInput.Set(picked)
 											st.bump(s)
 										}
 									}
 								})
 						})
-						components.TextField(st.MountPathInput, s.L("输入绝对路径，如 /path/to/repo", "/absolute/path/to/repo"), p)
+						components.TextField(st.MountPathInput, locales.ProjectsAbsolutePathToRepo(), p)
 						if mountError != "" {
 							myui.Text(mountError).Style(
 								style.Font(components.DefaultTypography.Sans),
@@ -1738,14 +1739,14 @@ func renderProjectsSidebar(
 							)
 						}
 						myui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
-							components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).OnClick(func() {
+							components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
 								st.mu.Lock()
 								st.MountFormOpen = false
 								st.MountError = ""
 								st.mu.Unlock()
 								st.bump(s)
 							})
-							components.ActionButton(s.L("挂载", "Mount"), components.ButtonPrimary, p).
+							components.ActionButton(locales.ProjectsMount(), components.ButtonPrimary, p).
 								Label("projects-mount-confirm").
 								OnClick(func() {
 									raw := strings.TrimSpace(st.MountPathInput.Get())
@@ -1759,7 +1760,7 @@ func renderProjectsSidebar(
 			components.ScrollContainer(p, func() {
 				myui.Column().Style(style.Padding(6, 8, 12, 8), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 					if len(repos) == 0 {
-						myui.Text(s.L("暂无挂载仓库，点击右上角文件夹图标挂载。", "No mounted repositories. Click the folder icon above to mount one.")).Style(
+						myui.Text(locales.ProjectsNoMountedRepositoriesClick()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
@@ -1908,7 +1909,7 @@ func renderSidebarRepoGroup(
 				// Compact + button to open a new session in this project
 				myui.ButtonBase().
 					Label("sidebar-new-chat-repo-"+repo.Name).
-					Tooltip(s.L("新建会话", "New Session")).
+					Tooltip(locales.ProjectsNewSession()).
 					Style(
 						style.Width(20),
 						style.Height(20),
@@ -2073,7 +2074,7 @@ func renderSidebarSessionsList(
 					// Subtle ⋯ session context menu trigger
 					myui.ButtonBase().
 						Label("sidebar-session-more-"+rowKey).
-						Tooltip(s.L("会话操作", "Session Actions")).
+						Tooltip(locales.ProjectsSessionActions()).
 						Style(
 							style.Width(20),
 							style.Height(20),
@@ -2113,7 +2114,7 @@ func renderSidebarSessionsList(
 						style.BorderColor(p.LineStrong),
 					).
 					Children(func() {
-						sessionMenuItem(p, "log", s.L("打开轨迹", "Open Trajectory"), "session-action-trajectory-"+rowKey, func() {
+						sessionMenuItem(p, "log", locales.ProjectsOpenTrajectory(), "session-action-trajectory-"+rowKey, func() {
 							st.mu.Lock()
 							st.ActiveRepoID = repo.ID
 							st.SessionMenuOpenID = ""
@@ -2126,10 +2127,10 @@ func renderSidebarSessionsList(
 							}
 							st.bump(s)
 						})
-						sessionMenuItem(p, "terminal", s.L("在此新建终端", "New Terminal Here"), "session-action-terminal-"+rowKey, func() {
+						sessionMenuItem(p, "terminal", locales.ProjectsNewTerminalHere(), "session-action-terminal-"+rowKey, func() {
 							st.openNewRightTerminal(p, s, repo)
 						})
-						sessionMenuItem(p, "folder", s.L("在 Finder 中显示", "Reveal in Finder"), "session-action-finder-"+rowKey, func() {
+						sessionMenuItem(p, "folder", locales.ProjectsRevealInFinder(), "session-action-finder-"+rowKey, func() {
 							st.mu.Lock()
 							st.SessionMenuOpenID = ""
 							st.mu.Unlock()
@@ -2140,7 +2141,7 @@ func renderSidebarSessionsList(
 							_ = platform.RevealInFileManager(wt)
 							st.bump(s)
 						})
-						sessionMenuItem(p, "copy", s.L("复制路径", "Copy Path"), "session-action-copy-"+rowKey, func() {
+						sessionMenuItem(p, "copy", locales.ProjectsCopyPath(), "session-action-copy-"+rowKey, func() {
 							st.mu.Lock()
 							st.SessionMenuOpenID = ""
 							st.mu.Unlock()
@@ -2151,7 +2152,7 @@ func renderSidebarSessionsList(
 							platform.ClipboardWrite(wt)
 							st.bump(s)
 						})
-						sessionMenuItem(p, "close", s.L("关闭会话", "Close Session"), "close-session-"+repo.Name+"-"+fmt.Sprintf("%d", sIdx), func() {
+						sessionMenuItem(p, "close", locales.ProjectsCloseSession(), "close-session-"+repo.Name+"-"+fmt.Sprintf("%d", sIdx), func() {
 							st.mu.Lock()
 							st.SessionMenuOpenID = ""
 							st.mu.Unlock()
@@ -2250,7 +2251,7 @@ func renderProjectsTopBar(
 		termCount = len(st.RightTerminals)
 		st.mu.Unlock()
 	} else {
-		sessionTitle = s.L("项目", "Projects")
+		sessionTitle = locales.ProjectsProjects()
 	}
 
 	// Clean 44px Center Session Header (NO sprawling file/terminal tab strip!)
@@ -2273,7 +2274,7 @@ func renderProjectsTopBar(
 			// Left: optional expand-sidebar + status dot + active session title + quiet repo·branch subtitle
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.MinWidth(0)).Children(func() {
 				if !sidebarVisible {
-					components.IconToggleButton("sidebar", 14, s.L("展开项目栏", "Show Sidebar"), false, p).
+					components.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
 						Label("expand-left-sidebar").
 						OnClick(func() {
 							st.mu.Lock()
@@ -2310,14 +2311,14 @@ func renderProjectsTopBar(
 			// Right: quick jump/toggle controls for the Right Hub (文件 / 变更 / 终端 | 切换右侧面板)
 			if activeRepo != nil {
 				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-					components.IconToggleButton("folder", 13.5, s.L("文件", "Files"), rightPaneOpen && activeRightTab == rightTabFiles, p).
+					components.IconToggleButton("folder", 13.5, locales.CommonFiles(), rightPaneOpen && activeRightTab == rightTabFiles, p).
 						Label("header-toggle-files").
 						OnClick(func() {
 							st.refreshRepoDiskState(activeRepo)
 							st.switchRightHubTab(s, rightTabFiles, true)
 						})
 
-					components.IconToggleButton("diff", 13.5, s.L("Git 变更", "Git Changes"), rightPaneOpen && activeRightTab == rightTabChanges, p).
+					components.IconToggleButton("diff", 13.5, locales.ProjectsGitChanges(), rightPaneOpen && activeRightTab == rightTabChanges, p).
 						Label("header-toggle-diff").
 						OnClick(func() {
 							st.refreshRepoDiskState(activeRepo)
@@ -2325,7 +2326,7 @@ func renderProjectsTopBar(
 						})
 
 					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-						components.IconToggleButton("terminal", 13.5, s.L("终端", "Terminal"), rightPaneOpen && activeRightTab == rightTabTerminal, p).
+						components.IconToggleButton("terminal", 13.5, locales.CommonTerminal(), rightPaneOpen && activeRightTab == rightTabTerminal, p).
 							Label("header-new-terminal").
 							OnClick(func() {
 								st.openOrFocusRightTerminal(p, s, activeRepo)
@@ -2349,7 +2350,7 @@ func renderProjectsTopBar(
 						style.NoShrink(true),
 					)
 
-					components.IconToggleButton("sidebar", 13.5, s.L("切换右侧工作面板", "Toggle Right Panel"), rightPaneOpen, p).
+					components.IconToggleButton("sidebar", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
 						Label("header-toggle-right-pane").
 						OnClick(func() {
 							st.mu.Lock()
@@ -2447,7 +2448,7 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 	todos := ExtractChatTodos(events)
 	subagents := ExtractHudSubagents(events, working)
 	editedFiles := ExtractHudEditedFiles(events)
-	mentionedIssues := ExtractMentionedIssueNumbers(events, st.ChatDraft.Get(), 4)
+	mentionedIssues := ExtractMentionedIssueNumbers(events, st.ChatDraft.Peek(), 4)
 	hudIssues := ResolveHudIssues(issues, activeSessionID, mentionedIssues, 4)
 	hudSummary := SummarizeTaskHud(todos, subagents, swarm, hudIssues, editedFiles, pendingPromptCount, working)
 
@@ -2492,7 +2493,7 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 		Children(func() {
 			// Real ChatPane.tsx has NO sub-toolbar above ChatFeed — feed sits directly under the primary tab strip.
 			if notice != "" {
-				components.NoticeStrip("info", notice, s.L("关闭", "Dismiss"), components.TagToneInfo, func() {
+				components.NoticeStrip("info", notice, locales.CommonDismiss(), components.TagToneInfo, func() {
 					st.mu.Lock()
 					st.SessionStatusNotice = ""
 					st.mu.Unlock()
@@ -2583,7 +2584,7 @@ func renderProjectTerminalPane(
 								_ = ptyHandle.WriteInput([]byte{0x03})
 							}
 						})
-					components.ActionButton(s.L("清屏", "Clear"), components.ButtonSecondary, p).
+					components.ActionButton(locales.ProjectsClear(), components.ButtonSecondary, p).
 						Label("projects-term-clear").
 						Style(style.Height(22), style.PaddingX(6)).
 						OnClick(func() {
@@ -2591,7 +2592,7 @@ func renderProjectTerminalPane(
 								_ = ptyHandle.WriteInput([]byte("clear\r"))
 							}
 						})
-					components.ActionButton(s.L("重启", "Restart"), components.ButtonSecondary, p).
+					components.ActionButton(locales.ProjectsRestart(), components.ButtonSecondary, p).
 						Label("projects-term-restart").
 						Style(style.Height(22), style.PaddingX(6)).
 						OnClick(func() {
@@ -2636,7 +2637,7 @@ func renderProjectSourcePane(p components.Palette, s *shell.Shell, filePath, con
 			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Padding(24)).
 			Children(func() {
 				components.Icon("file", 22, p.Faint)
-				myui.Text(s.L("在右侧「文件树」中选择任意文件查看源码", "Select a file from the File Tree companion pane to inspect source code.")).Style(
+				myui.Text(locales.ProjectsSelectAFileFrom()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
@@ -2674,7 +2675,7 @@ func renderProjectSourcePane(p components.Palette, s *shell.Shell, filePath, con
 						)
 						components.PillBadge(lang, p)
 					})
-					components.IconButton("copy", s.L("复制代码", "Copy Source"), false, p).OnClick(func() {
+					components.IconButton("copy", locales.ProjectsCopySource(), false, p).OnClick(func() {
 						platform.ClipboardWrite(content)
 					})
 				})
@@ -2763,12 +2764,12 @@ func renderRightHubTabBar(
 		count int
 	}
 	tabs := []tabDef{
-		{id: rightTabFiles, label: "right-tab-files", text: s.L("文件", "Files")},
-		{id: rightTabChanges, label: "right-tab-changes", text: s.L("变更", "Changes"), count: changedCount},
-		{id: rightTabBranches, label: "right-tab-branches", text: s.L("分支", "Branches")},
-		{id: rightTabCommits, label: "right-tab-commits", text: s.L("提交", "Commits")},
-		{id: rightTabTerminal, label: "right-tab-terminal", text: s.L("终端", "Terminal"), count: termCount},
-		{id: rightTabTrajectory, label: "right-tab-trajectory", text: s.L("轨迹", "Trace")},
+		{id: rightTabFiles, label: "right-tab-files", text: locales.CommonFiles()},
+		{id: rightTabChanges, label: "right-tab-changes", text: locales.ProjectsChanges(), count: changedCount},
+		{id: rightTabBranches, label: "right-tab-branches", text: locales.ProjectsBranches()},
+		{id: rightTabCommits, label: "right-tab-commits", text: locales.ProjectsCommits()},
+		{id: rightTabTerminal, label: "right-tab-terminal", text: locales.CommonTerminal(), count: termCount},
+		{id: rightTabTrajectory, label: "right-tab-trajectory", text: locales.ProjectsTrace()},
 	}
 
 	// 44px Right Hub Tab Bar matching uploaded_media_1796701917455.jpg top-right 1:1
@@ -2857,7 +2858,7 @@ func renderRightHubTabBar(
 
 			myui.ButtonBase().
 				Label("collapse-right-pane").
-				Tooltip(s.L("收起右侧面板", "Collapse Right Panel")).
+				Tooltip(locales.ProjectsCollapseRightPanel()).
 				Style(
 					style.Width(24),
 					style.Height(24),
@@ -2940,7 +2941,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 							}).
 							Children(func() {
 								components.Icon("folder", 12, p.Muted)
-								myui.Text(s.L("文件树", "Tree")).Style(
+								myui.Text(locales.ProjectsTree()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(500),
@@ -3071,7 +3072,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 						}
 						myui.ButtonBase().
 							Label("right-files-collapse-all").
-							Tooltip(s.L("折叠全部目录", "Collapse All Folders")).
+							Tooltip(locales.ProjectsCollapseAllFolders()).
 							Style(
 								style.Width(22),
 								style.Height(22),
@@ -3094,7 +3095,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 				})
 
 			if len(tree) == 0 {
-				myui.Text(s.L("该目录暂无可浏览文件。", "No files found in this directory.")).Style(
+				myui.Text(locales.ProjectsNoFilesFoundIn()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Faint),
@@ -3228,7 +3229,7 @@ func renderRightBranchesTab(
 			Label("projects-right-branches").
 			Style(style.Grow(1), style.Padding(16)).
 			Children(func() {
-				myui.Text(s.L("当前目录不是 Git 仓库。", "Not a Git repository.")).Style(
+				myui.Text(locales.ProjectsNotAGitRepository()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
@@ -3262,8 +3263,8 @@ func renderRightBranchesTab(
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					components.TextField(st.NewBranchInput, s.L("新分支名 (feat/...)", "New branch name..."), p).Style(style.Grow(1))
-					components.ActionButtonWithIcon("add", s.L("新建", "Create"), components.ButtonSecondary, p).
+					components.TextField(st.NewBranchInput, locales.ProjectsNewBranchName(), p).Style(style.Grow(1))
+					components.ActionButtonWithIcon("add", locales.ProjectsCreate(), components.ButtonSecondary, p).
 						Label("right-branch-create").
 						Style(style.Height(26), style.NoShrink(true)).
 						OnClick(func() {
@@ -3278,7 +3279,7 @@ func renderRightBranchesTab(
 							} else {
 								st.NewBranchInput.Set("")
 								st.mu.Lock()
-								st.BranchNotice = s.L("已创建并切换到 ", "Created & checked out ") + name
+								st.BranchNotice = locales.ProjectsCreatedCheckedOut() + name
 								st.mu.Unlock()
 								st.refreshRepoDiskState(repo)
 							}
@@ -3299,7 +3300,7 @@ func renderRightBranchesTab(
 				myui.Column().Style(style.Padding(10, 10, 14, 10), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 					// Local Branches
 					myui.Column().Style(style.Gap(3)).Children(func() {
-						myui.Textf("%s (%d)", s.L("本地分支", "Local Branches"), len(localBranches)).Style(
+						myui.Textf("%s (%d)", locales.ProjectsLocalBranches(), len(localBranches)).Style(
 							style.Padding(0, 4, 2, 4),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
@@ -3337,7 +3338,7 @@ func renderRightBranchesTab(
 										st.mu.Unlock()
 									} else {
 										st.mu.Lock()
-										st.BranchNotice = s.L("已切换到 ", "Switched to ") + b.Name
+										st.BranchNotice = locales.ProjectsSwitchedTo() + b.Name
 										st.mu.Unlock()
 										st.refreshRepoDiskState(repo)
 									}
@@ -3373,7 +3374,7 @@ func renderRightBranchesTab(
 					// Worktrees section
 					if len(worktrees) > 0 {
 						myui.Column().Style(style.Gap(3)).Children(func() {
-							myui.Textf("%s (%d)", s.L("工作树 (Worktrees)", "Worktrees"), len(worktrees)).Style(
+							myui.Textf("%s (%d)", locales.ProjectsWorktrees(), len(worktrees)).Style(
 								style.Padding(0, 4, 2, 4),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
@@ -3424,7 +3425,7 @@ func renderRightBranchesTab(
 												style.NoWrap(true),
 											)
 											if wItem.Main {
-												components.PillBadge(s.L("主目录", "Main"), p)
+												components.PillBadge(locales.ProjectsMain(), p)
 											}
 										})
 										myui.Text(compactMiddlePath(wItem.Path, 38)).Style(
@@ -3441,7 +3442,7 @@ func renderRightBranchesTab(
 					// Remote Branches
 					if len(remoteBranches) > 0 {
 						myui.Column().Style(style.Gap(2)).Children(func() {
-							myui.Textf("%s (%d)", s.L("远程分支", "Remote Branches"), len(remoteBranches)).Style(
+							myui.Textf("%s (%d)", locales.ProjectsRemoteBranches(), len(remoteBranches)).Style(
 								style.Padding(0, 4, 2, 4),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
@@ -3484,7 +3485,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 			Label("projects-right-commits").
 			Style(style.Grow(1), style.Padding(16)).
 			Children(func() {
-				myui.Text(s.L("当前目录不是 Git 仓库。", "Not a Git repository.")).Style(
+				myui.Text(locales.ProjectsNotAGitRepository()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
@@ -3539,7 +3540,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 								st.bump(s)
 							}).
 							Children(func() {
-								myui.Text("← "+s.L("提交列表", "Commits")).Style(
+								myui.Text("← "+locales.ProjectsCommits2()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(500),
@@ -3602,7 +3603,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
-					components.IconButton("refresh", s.L("刷新提交", "Refresh Commits"), false, p).
+					components.IconButton("refresh", locales.ProjectsRefreshCommits(), false, p).
 						Label("right-commits-refresh").
 						OnClick(func() {
 							st.refreshRepoDiskState(repo)
@@ -3611,7 +3612,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 				})
 
 			if len(commits) == 0 {
-				myui.Text(s.L("暂无 Git 提交记录。", "No Git commits found.")).Style(
+				myui.Text(locales.ProjectsNoGitCommitsFound()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Faint),
@@ -3797,7 +3798,7 @@ func renderRightTerminalTab(p components.Palette, s *shell.Shell, st *projectsVi
 
 					myui.ButtonBase().
 						Label("right-term-new").
-						Tooltip(s.L("新建终端实例", "New Terminal")).
+						Tooltip(locales.ProjectsNewTerminal()).
 						Style(
 							style.Width(22),
 							style.Height(22),
@@ -3845,7 +3846,7 @@ func renderCompanionGitDiff(
 	st.mu.Unlock()
 
 	if !isGit {
-		msg := s.L("当前目录不是 Git 仓库。", "Not a Git repository.")
+		msg := locales.ProjectsNotAGitRepository()
 		if gitErr != "" {
 			msg = gitErr
 		}
@@ -3887,23 +3888,23 @@ func renderCompanionGitDiff(
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					components.TextField(st.CommitMsg, s.L("输入提交说明 (git commit)...", "Commit message..."), p)
+					components.TextField(st.CommitMsg, locales.ProjectsCommitMessage(), p)
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						components.ActionButtonWithIcon("check", fmt.Sprintf("%s (%d)", s.L("提交", "Commit"), stagedCount), components.ButtonPrimary, p).
+						components.ActionButtonWithIcon("check", fmt.Sprintf("%s (%d)", locales.ProjectsCommit(), stagedCount), components.ButtonPrimary, p).
 							Label("projects-git-commit").
 							Style(style.Height(26)).
 							OnClick(func() {
 								msg := strings.TrimSpace(st.CommitMsg.Get())
 								if msg == "" {
 									st.mu.Lock()
-									st.CommitNotice = s.L("请先填写提交说明", "Enter a commit message first")
+									st.CommitNotice = locales.ProjectsEnterACommitMessage()
 									st.mu.Unlock()
 									st.bump(s)
 									return
 								}
 								if stagedCount == 0 {
 									st.mu.Lock()
-									st.CommitNotice = s.L("请先暂存至少 1 个文件", "Stage at least one file first")
+									st.CommitNotice = locales.ProjectsStageAtLeastOne()
 									st.mu.Unlock()
 									st.bump(s)
 									return
@@ -3914,7 +3915,7 @@ func renderCompanionGitDiff(
 									st.mu.Unlock()
 								} else {
 									st.mu.Lock()
-									st.CommitNotice = fmt.Sprintf("%s: %s", s.L("已提交", "Committed"), msg)
+									st.CommitNotice = fmt.Sprintf("%s: %s", locales.ProjectsCommitted(), msg)
 									st.mu.Unlock()
 									st.CommitMsg.Set("")
 									st.refreshRepoDiskState(repo)
@@ -3922,7 +3923,7 @@ func renderCompanionGitDiff(
 								st.bump(s)
 							})
 
-						components.ActionButton(s.L("暂存全部", "Stage All"), components.ButtonSecondary, p).
+						components.ActionButton(locales.ProjectsStageAll(), components.ButtonSecondary, p).
 							Label("projects-git-stage-all").
 							Style(style.Height(26)).
 							OnClick(func() {
@@ -3932,14 +3933,14 @@ func renderCompanionGitDiff(
 									st.mu.Unlock()
 								} else {
 									st.mu.Lock()
-									st.CommitNotice = s.L("已执行 git add -A", "Staged all changes (git add -A)")
+									st.CommitNotice = locales.ProjectsStagedAllChangesGit()
 									st.mu.Unlock()
 									st.refreshRepoDiskState(repo)
 								}
 								st.bump(s)
 							})
 
-						components.ActionButtonWithIcon("branch", s.L("创建 PR", "Create PR"), components.ButtonSecondary, p).
+						components.ActionButtonWithIcon("branch", locales.ProjectsCreatePr(), components.ButtonSecondary, p).
 							Label("projects-git-pr").
 							Style(style.Height(26)).
 							OnClick(func() {
@@ -3964,7 +3965,7 @@ func renderCompanionGitDiff(
 								st.bump(s)
 							})
 
-						components.IconButton("refresh", s.L("刷新 Git 状态", "Refresh Git"), false, p).
+						components.IconButton("refresh", locales.ProjectsRefreshGit(), false, p).
 							Label("projects-git-refresh").
 							OnClick(func() {
 								st.refreshRepoDiskState(repo)
@@ -4072,10 +4073,10 @@ func renderCompanionGitDiff(
 										)
 									})
 
-								stageLbl := s.L("暂存", "Stage")
+								stageLbl := locales.ProjectsStage()
 								stageIcon := "add"
 								if cur.Staged {
-									stageLbl = s.L("取消暂存", "Unstage")
+									stageLbl = locales.ProjectsUnstage()
 									stageIcon = "minus"
 								}
 								components.CompactIconButton(stageIcon, stageLbl, components.CompactToneDefault, p).
@@ -4102,8 +4103,8 @@ func renderCompanionGitDiff(
 
 			components.ScrollContainer(p, func() {
 				myui.Column().Style(style.Padding(10, 12, 12, 12), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-					renderChangeSection(s.L("已暂存", "Staged"), stagedList)
-					renderChangeSection(s.L("未暂存", "Unstaged"), unstagedList)
+					renderChangeSection(locales.ProjectsStaged(), stagedList)
+					renderChangeSection(locales.ProjectsUnstaged(), unstagedList)
 
 					if activeChange != nil {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
@@ -4118,8 +4119,8 @@ func renderCompanionGitDiff(
 								modeID = "split"
 							}
 							segmentedTabs([]labeledSegment{
-								{ID: "unified", Display: s.L("合并", "Unified"), TestLabel: "Unified Diff"},
-								{ID: "split", Display: s.L("分栏", "Split"), TestLabel: "Split Diff"},
+								{ID: "unified", Display: locales.ProjectsUnified(), TestLabel: "Unified Diff"},
+								{ID: "split", Display: locales.ProjectsSplit(), TestLabel: "Split Diff"},
 							}, modeID, false, func(next string) {
 								st.mu.Lock()
 								if next == "split" {
@@ -4143,7 +4144,7 @@ func renderCompanionGitDiff(
 							})
 						}
 					} else {
-						myui.Text(s.L("工作区干净，暂无未提交改动。", "Working tree clean — no uncommitted changes.")).Style(
+						myui.Text(locales.ProjectsWorkingTreeCleanNo()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(p.Faint),
@@ -4237,7 +4238,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 			Children(func() {
 				if len(editedFiles) > 0 {
 					myui.Column().Style(style.Gap(4)).Children(func() {
-						myui.Textf("%s (%d)", s.L("本会话改动文件", "Edited Files"), len(editedFiles)).Style(
+						myui.Textf("%s (%d)", locales.ProjectsEditedFiles(), len(editedFiles)).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(500),
@@ -4288,21 +4289,21 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 				}
 
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text(s.L("执行轨迹", "Execution Trajectory")).Style(
+					myui.Text(locales.ProjectsExecutionTrajectory()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 					if sid != "" {
-						components.IconButton("refresh", s.L("刷新轨迹", "Refresh Trajectory"), false, p).OnClick(func() {
+						components.IconButton("refresh", locales.ProjectsRefreshTrajectory(), false, p).OnClick(func() {
 							st.loadSessionEventsRPC(s, sid)
 							st.bump(s)
 						})
 					}
 				})
 				if len(events) == 0 {
-					myui.Text(s.L("暂无持久化会话轨迹事件。", "No persisted trajectory events for this session yet.")).Style(
+					myui.Text(locales.ProjectsNoPersistedTrajectoryEvents()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(p.Faint),
@@ -4364,7 +4365,7 @@ func renderProjectsEmptyState(p components.Palette, s *shell.Shell, _ *projectsV
 		Label("projects-empty-state").
 		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
 		Children(func() {
-			myui.Text(s.L("尚未打开任何项目，点击左侧文件夹图标挂载仓库", "No project open yet. Click the folder icon on the left to mount a repository.")).Style(
+			myui.Text(locales.ProjectsNoProjectOpenYet()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(13),
 				style.FontWeight(400),
@@ -4516,7 +4517,7 @@ func (st *projectsViewState) mountRepoPath(s *shell.Shell, rawPath string) {
 	clean := strings.TrimSpace(rawPath)
 	if clean == "" {
 		st.mu.Lock()
-		st.MountError = s.L("请输入本地仓库目录路径", "Please enter a local repository path")
+		st.MountError = locales.ProjectsPleaseEnterALocal()
 		st.mu.Unlock()
 		st.bump(s)
 		return
@@ -4529,7 +4530,7 @@ func (st *projectsViewState) mountRepoPath(s *shell.Shell, rawPath string) {
 	info, err := os.Stat(clean)
 	if err != nil || !info.IsDir() {
 		st.mu.Lock()
-		st.MountError = s.L("目录不存在: ", "Directory not found: ") + clean
+		st.MountError = locales.ProjectsDirectoryNotFound() + clean
 		st.mu.Unlock()
 		st.bump(s)
 		return

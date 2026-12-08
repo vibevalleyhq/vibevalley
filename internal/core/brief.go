@@ -60,13 +60,13 @@ func FindingsOf(text string) []string {
 
 // ResumeWords returns the localized resume prompt text.
 func ResumeWords() string {
-	return T("server.issue.brief.resume")
+	return coreMsgs().ServerIssueBriefResume()
 }
 
 // CureWords wraps brief idempotently in the localized cure framing.
 func CureWords(brief string) string {
-	head := T("server.issue.brief.cureHead")
-	tail := T("server.issue.brief.cureTail")
+	head := coreMsgs().ServerIssueBriefCureHead()
+	tail := coreMsgs().ServerIssueBriefCureTail()
 	original := brief
 	if rest, ok := strings.CutPrefix(original, head); ok {
 		original = rest
@@ -74,13 +74,13 @@ func CureWords(brief string) string {
 	if rest, ok := strings.CutSuffix(original, tail); ok {
 		original = rest
 	}
-	return T("server.issue.brief.cure", PStr("brief", original))
+	return coreMsgs().ServerIssueBriefCure(original)
 }
 
 // FailedText formats the open findings, numbered, followed by the user's words.
 func FailedText(findings []protocol.Finding, text string) string {
 	var out strings.Builder
-	out.WriteString(T("server.issue.brief.failedHead"))
+	out.WriteString(coreMsgs().ServerIssueBriefFailedHead())
 	n := 0
 	for _, f := range findings {
 		if !f.Resolved {
@@ -92,28 +92,28 @@ func FailedText(findings []protocol.Finding, text string) string {
 		out.WriteString("\n\n")
 		out.WriteString(text)
 	}
-	out.WriteString(T("server.issue.brief.failedEnd"))
+	out.WriteString(coreMsgs().ServerIssueBriefFailedEnd())
 	return out.String()
 }
 
 func startWords(trigger protocol.RunTrigger, first bool) string {
 	switch trigger.Kind {
 	case protocol.RunTriggerKindRefine:
-		return T("server.issue.timeline.refine")
+		return coreMsgs().ServerIssueTimelineRefine()
 	case protocol.RunTriggerKindComment:
-		return T("server.issue.timeline.told")
+		return coreMsgs().ServerIssueTimelineTold()
 	case protocol.RunTriggerKindIssue:
 		if first {
-			return T("server.issue.timeline.start")
+			return coreMsgs().ServerIssueTimelineStart()
 		}
-		return T("server.issue.timeline.restart")
+		return coreMsgs().ServerIssueTimelineRestart()
 	case protocol.RunTriggerKindCron:
 		missed := trigger.Missed != nil && *trigger.Missed
-		return T("server.issue.timeline.cron", PBool("missed", missed))
+		return coreMsgs().ServerIssueTimelineCron(i18nBool(missed))
 	case protocol.RunTriggerKindRuntime:
-		return T("server.issue.timeline.runtime")
+		return coreMsgs().ServerIssueTimelineRuntime()
 	default:
-		return T("server.issue.timeline.runtime")
+		return coreMsgs().ServerIssueTimelineRuntime()
 	}
 }
 
@@ -124,7 +124,7 @@ func formatDateYMD(at int64) string {
 func actorDisplay(actor protocol.ActorRef, agentName func(string) *string) *string {
 	switch actor.Kind {
 	case protocol.ActorRefKindUser:
-		s := T("server.issue.timeline.actorUser")
+		s := coreMsgs().ServerIssueTimelineActorUser()
 		return &s
 	case protocol.ActorRefKindAgent:
 		if agentName != nil {
@@ -146,17 +146,13 @@ func formatActivityPayload(
 	agentName func(string) *string,
 	issueLabel func(string) string,
 ) string {
-	sep := T("shared.join.separator")
+	sep := coreMsgs().SharedJoinSeparator()
 	switch payload.Kind {
 	case protocol.IssueActivityPayloadKindStatusChanged:
 		if payload.StatusChanged == nil {
 			return ""
 		}
-		return T(
-			"server.issue.timeline.statusChanged",
-			PStr("from", T("shared.status."+string(payload.StatusChanged.From))),
-			PStr("to", T("shared.status."+string(payload.StatusChanged.To))),
-		)
+		return coreMsgs().ServerIssueTimelineStatusChanged(sharedStatusText(string(payload.StatusChanged.From)), sharedStatusText(string(payload.StatusChanged.To)))
 	case protocol.IssueActivityPayloadKindStartAtChanged:
 		if payload.StartAtChanged == nil {
 			return ""
@@ -164,11 +160,11 @@ func formatActivityPayload(
 		from, to := payload.StartAtChanged.From, payload.StartAtChanged.To
 		switch {
 		case from != nil && to != nil:
-			return T("server.issue.timeline.startAtChanged", PStr("from", formatDateYMD(*from)), PStr("to", formatDateYMD(*to)))
+			return coreMsgs().ServerIssueTimelineStartAtChanged(formatDateYMD(*from), formatDateYMD(*to))
 		case from == nil && to != nil:
-			return T("server.issue.timeline.startAtSet", PStr("to", formatDateYMD(*to)))
+			return coreMsgs().ServerIssueTimelineStartAtSet(formatDateYMD(*to))
 		default:
-			return T("server.issue.timeline.startAtCleared")
+			return coreMsgs().ServerIssueTimelineStartAtCleared()
 		}
 	case protocol.IssueActivityPayloadKindDueAtChanged:
 		if payload.DueAtChanged == nil {
@@ -177,15 +173,15 @@ func formatActivityPayload(
 		from, to := payload.DueAtChanged.From, payload.DueAtChanged.To
 		switch {
 		case from != nil && to != nil:
-			return T("server.issue.timeline.dueAtChanged", PStr("from", formatDateYMD(*from)), PStr("to", formatDateYMD(*to)))
+			return coreMsgs().ServerIssueTimelineDueAtChanged(formatDateYMD(*from), formatDateYMD(*to))
 		case from == nil && to != nil:
-			return T("server.issue.timeline.dueAtSet", PStr("to", formatDateYMD(*to)))
+			return coreMsgs().ServerIssueTimelineDueAtSet(formatDateYMD(*to))
 		default:
-			return T("server.issue.timeline.dueAtCleared")
+			return coreMsgs().ServerIssueTimelineDueAtCleared()
 		}
 	case protocol.IssueActivityPayloadKindAssigneeChanged:
 		if payload.AssigneeChanged == nil || payload.AssigneeChanged.To == nil {
-			return T("server.issue.timeline.assigneeCleared")
+			return coreMsgs().ServerIssueTimelineAssigneeCleared()
 		}
 		a := *payload.AssigneeChanged.To
 		label := a
@@ -194,25 +190,21 @@ func formatActivityPayload(
 				label = *name
 			}
 		}
-		return T("server.issue.timeline.assigneeSet", PStr("to", label))
+		return coreMsgs().ServerIssueTimelineAssigneeSet(label)
 	case protocol.IssueActivityPayloadKindOwnerChanged:
 		if payload.OwnerChanged == nil || payload.OwnerChanged.To == nil {
-			return T("server.issue.timeline.ownerCleared")
+			return coreMsgs().ServerIssueTimelineOwnerCleared()
 		}
 		label := ""
 		if d := actorDisplay(*payload.OwnerChanged.To, agentName); d != nil {
 			label = *d
 		}
-		return T("server.issue.timeline.ownerSet", PStr("to", label))
+		return coreMsgs().ServerIssueTimelineOwnerSet(label)
 	case protocol.IssueActivityPayloadKindPriorityChanged:
 		if payload.PriorityChanged == nil {
 			return ""
 		}
-		return T(
-			"server.issue.timeline.priorityChanged",
-			PStr("from", T("shared.priority."+string(payload.PriorityChanged.From))),
-			PStr("to", T("shared.priority."+string(payload.PriorityChanged.To))),
-		)
+		return coreMsgs().ServerIssueTimelinePriorityChanged(sharedPriorityText(string(payload.PriorityChanged.From)), sharedPriorityText(string(payload.PriorityChanged.To)))
 	case protocol.IssueActivityPayloadKindTagsChanged:
 		if payload.TagsChanged == nil {
 			return ""
@@ -222,19 +214,19 @@ func formatActivityPayload(
 		r := strings.Join(removed, sep)
 		switch {
 		case len(added) > 0 && len(removed) > 0:
-			return T("server.issue.timeline.tagsChanged", PStr("added", a), PStr("removed", r))
+			return coreMsgs().ServerIssueTimelineTagsChanged(a, r)
 		case len(added) > 0:
-			return T("server.issue.timeline.tagsAdded", PStr("added", a))
+			return coreMsgs().ServerIssueTimelineTagsAdded(a)
 		case len(removed) > 0:
-			return T("server.issue.timeline.tagsRemoved", PStr("removed", r))
+			return coreMsgs().ServerIssueTimelineTagsRemoved(r)
 		default:
 			return ""
 		}
 	case protocol.IssueActivityPayloadKindParentChanged:
 		if payload.ParentChanged == nil || payload.ParentChanged.To == nil {
-			return T("server.issue.timeline.parentCleared")
+			return coreMsgs().ServerIssueTimelineParentCleared()
 		}
-		return T("server.issue.timeline.parentSet", PStr("to", issueLabel(*payload.ParentChanged.To)))
+		return coreMsgs().ServerIssueTimelineParentSet(issueLabel(*payload.ParentChanged.To))
 	case protocol.IssueActivityPayloadKindDependenciesChanged:
 		if payload.DependenciesChanged == nil {
 			return ""
@@ -252,11 +244,11 @@ func formatActivityPayload(
 		r := strings.Join(rList, sep)
 		switch {
 		case len(added) > 0 && len(removed) > 0:
-			return T("server.issue.timeline.dependenciesChanged", PStr("added", a), PStr("removed", r))
+			return coreMsgs().ServerIssueTimelineDependenciesChanged(a, r)
 		case len(added) > 0:
-			return T("server.issue.timeline.dependenciesAdded", PStr("added", a))
+			return coreMsgs().ServerIssueTimelineDependenciesAdded(a)
 		case len(removed) > 0:
-			return T("server.issue.timeline.dependenciesRemoved", PStr("removed", r))
+			return coreMsgs().ServerIssueTimelineDependenciesRemoved(r)
 		default:
 			return ""
 		}
@@ -277,11 +269,11 @@ func formatActivityPayload(
 		r := strings.Join(rList, sep)
 		switch {
 		case len(added) > 0 && len(removed) > 0:
-			return T("server.issue.timeline.relationsChanged", PStr("added", a), PStr("removed", r))
+			return coreMsgs().ServerIssueTimelineRelationsChanged(a, r)
 		case len(added) > 0:
-			return T("server.issue.timeline.relationsAdded", PStr("added", a))
+			return coreMsgs().ServerIssueTimelineRelationsAdded(a)
 		case len(removed) > 0:
-			return T("server.issue.timeline.relationsRemoved", PStr("removed", r))
+			return coreMsgs().ServerIssueTimelineRelationsRemoved(r)
 		default:
 			return ""
 		}
@@ -289,12 +281,12 @@ func formatActivityPayload(
 		if payload.TitleChanged == nil {
 			return ""
 		}
-		return T("server.issue.timeline.titleChanged", PStr("to", ShortTitle(payload.TitleChanged.To)))
+		return coreMsgs().ServerIssueTimelineTitleChanged(ShortTitle(payload.TitleChanged.To))
 	case protocol.IssueActivityPayloadKindRepoChanged:
 		if payload.RepoChanged == nil || payload.RepoChanged.To == nil {
-			return T("server.issue.timeline.repoCleared")
+			return coreMsgs().ServerIssueTimelineRepoCleared()
 		}
-		return T("server.issue.timeline.repoSet", PStr("to", *payload.RepoChanged.To))
+		return coreMsgs().ServerIssueTimelineRepoSet(*payload.RepoChanged.To)
 	case protocol.IssueActivityPayloadKindMentionDispatched:
 		if payload.MentionDispatched == nil {
 			return ""
@@ -303,14 +295,14 @@ func formatActivityPayload(
 		if d := actorDisplay(payload.MentionDispatched.Target, agentName); d != nil {
 			label = *d
 		}
-		key := "server.issue.timeline.mentionDispatchedWake"
 		switch payload.MentionDispatched.Mode {
 		case "primary":
-			key = "server.issue.timeline.mentionDispatchedPrimary"
+			return coreMsgs().ServerIssueTimelineMentionDispatchedPrimary(label)
 		case "collaborator":
-			key = "server.issue.timeline.mentionDispatchedCollaborator"
+			return coreMsgs().ServerIssueTimelineMentionDispatchedCollaborator(label)
+		default:
+			return coreMsgs().ServerIssueTimelineMentionDispatchedWake(label)
 		}
-		return T(key, PStr("target", label))
 	default:
 		return ""
 	}
@@ -545,7 +537,7 @@ func MilestonesOf(
 		{
 			At:   issue.CreatedAt,
 			Kind: protocol.MilestoneKindOpened,
-			Text: T("server.issue.timeline.opened"),
+			Text: coreMsgs().ServerIssueTimelineOpened(),
 		},
 	}
 
@@ -597,24 +589,24 @@ func MilestonesOf(
 					qs[qi] = q.Question
 				}
 				kind = protocol.MilestoneKindAsked
-				text = T("server.issue.timeline.asked", PStr("questions", strings.Join(qs, " / ")))
+				text = coreMsgs().ServerIssueTimelineAsked(strings.Join(qs, " / "))
 			} else if draft {
 				kind = protocol.MilestoneKindRefined
-				text = T("server.issue.timeline.refined")
+				text = coreMsgs().ServerIssueTimelineRefined()
 				said = summarySaid
 			} else {
 				kind = protocol.MilestoneKindReported
-				text = T("server.issue.timeline.reported")
+				text = coreMsgs().ServerIssueTimelineReported()
 				said = summarySaid
 			}
 		case protocol.OutcomeFailed:
 			kind = protocol.MilestoneKindFailed
-			text = T("shared.outcome.failed")
+			text = coreMsgs().SharedOutcomeFailed()
 			said = summarySaid
 			fix = r.Fix
 		case protocol.OutcomeInterrupted:
 			kind = protocol.MilestoneKindStopped
-			text = T("shared.outcome.interrupted")
+			text = coreMsgs().SharedOutcomeInterrupted()
 			said = summarySaid
 			fix = r.Fix
 		}
@@ -648,12 +640,12 @@ func MilestonesOf(
 			sentBack = append(sentBack, sentBackGroup{at: f.At, lines: []string{f.Text}})
 		}
 	}
-	separator := T("server.issue.timeline.rejectedSeparator")
+	separator := coreMsgs().ServerIssueTimelineRejectedSeparator()
 	for _, g := range sentBack {
 		out = append(out, protocol.Milestone{
 			At:   g.at,
 			Kind: protocol.MilestoneKindRejected,
-			Text: T("server.issue.timeline.rejected", PStr("lines", strings.Join(g.lines, separator))),
+			Text: coreMsgs().ServerIssueTimelineRejected(strings.Join(g.lines, separator)),
 		})
 	}
 
@@ -661,7 +653,7 @@ func MilestonesOf(
 		out = append(out, protocol.Milestone{
 			At:   *issue.ReviewedAt,
 			Kind: protocol.MilestoneKindAccepted,
-			Text: T("server.issue.timeline.accepted"),
+			Text: coreMsgs().ServerIssueTimelineAccepted(),
 		})
 	}
 

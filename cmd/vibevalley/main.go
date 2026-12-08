@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"testing"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -331,6 +332,11 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		}
 	})
 	sh = shell.NewShell(b, host, opts.Dark)
+	if !testing.Testing() {
+		mygo.App.OnLocaleChanged(func(lang string) {
+			sh.SyncFromAppLocale(lang)
+		})
+	}
 	wb := views.NewWorkbench()
 	wb.Bind(sh)
 	sh.SetTerminalHooks(

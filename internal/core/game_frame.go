@@ -215,8 +215,8 @@ func cropGrowth(h protocol.Session, play protocol.SessionPlay) protocol.Crop {
 	return crop
 }
 
-func mkBadge(key string, tone protocol.BadgeTone) *protocol.Badge {
-	return &protocol.Badge{Text: T(key), Tone: tone}
+func mkBadge(text string, tone protocol.BadgeTone) *protocol.Badge {
+	return &protocol.Badge{Text: text, Tone: tone}
 }
 
 func plotOf(h protocol.Session, issue *protocol.Issue, play protocol.SessionPlay) protocol.PlotView {
@@ -227,40 +227,40 @@ func plotOf(h protocol.Session, issue *protocol.Issue, play protocol.SessionPlay
 	switch a.State {
 	case protocol.IssueStageKindDraft, protocol.IssueStageKindQueued, protocol.IssueStageKindWorking:
 		if h.Phase.Tag == protocol.PhaseKindWorking && h.Phase.Working != nil && h.Phase.Working.Retry != nil {
-			return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge("server.game.badge.retrying", protocol.BadgeToneStuck)}
+			return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge(coreMsgs().ServerGameBadgeRetrying(), protocol.BadgeToneStuck)}
 		}
 		if open := openFindings(issue); open > 0 {
 			return protocol.PlotView{
 				Crop: protocol.CropWeeds,
 				Badge: &protocol.Badge{
-					Text: T("server.game.badge.weeding", PInt("n", int64(open))),
+					Text: coreMsgs().ServerGameBadgeWeeding(int(int64(open))),
 					Tone: protocol.BadgeToneBug,
 				},
 			}
 		}
 		return protocol.PlotView{Crop: cropGrowth(h, play)}
 	case protocol.IssueStageKindAsking:
-		return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge("shared.stage.asking", protocol.BadgeToneWait)}
+		return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge(coreMsgs().SharedStageAsking(), protocol.BadgeToneWait)}
 	case protocol.IssueStageKindReviewing:
 		if issue.ReviewedAt != nil {
-			return protocol.PlotView{Crop: ripeCrop(h), Badge: mkBadge("server.game.badge.ripe", protocol.BadgeToneRipe)}
+			return protocol.PlotView{Crop: ripeCrop(h), Badge: mkBadge(coreMsgs().ServerGameBadgeRipe(), protocol.BadgeToneRipe)}
 		}
 		if len(a.Acts) > 0 {
-			return protocol.PlotView{Crop: protocol.CropFlowering, Badge: mkBadge("shared.stage.reviewing", protocol.BadgeToneWait)}
+			return protocol.PlotView{Crop: protocol.CropFlowering, Badge: mkBadge(coreMsgs().SharedStageReviewing(), protocol.BadgeToneWait)}
 		}
 		return protocol.PlotView{Crop: protocol.CropFlowering}
 	case protocol.IssueStageKindStuck:
 		if a.Stuck != nil {
 			switch *a.Stuck {
 			case protocol.StuckReasonConflict:
-				return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge("shared.stuck.conflict", protocol.BadgeToneBug)}
+				return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge(coreMsgs().SharedStuckConflict(), protocol.BadgeToneBug)}
 			case protocol.StuckReasonInterrupted:
-				return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge("shared.stuck.interrupted", protocol.BadgeToneStuck)}
+				return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge(coreMsgs().SharedStuckInterrupted(), protocol.BadgeToneStuck)}
 			case protocol.StuckReasonQuiet:
-				return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge("shared.stuck.quiet", protocol.BadgeToneStuck)}
+				return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge(coreMsgs().SharedStuckQuiet(), protocol.BadgeToneStuck)}
 			}
 		}
-		return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge("server.game.badge.bugs", protocol.BadgeToneBug)}
+		return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge(coreMsgs().ServerGameBadgeBugs(), protocol.BadgeToneBug)}
 	default:
 		return plotOfSession(h, play)
 	}
@@ -273,24 +273,24 @@ func plotOfSession(h protocol.Session, play protocol.SessionPlay) protocol.PlotV
 	case protocol.PhaseKindWorking:
 		switch need.kind {
 		case needQuiet:
-			return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge("shared.stuck.quiet", protocol.BadgeToneStuck)}
+			return protocol.PlotView{Crop: protocol.CropDry, Badge: mkBadge(coreMsgs().SharedStuckQuiet(), protocol.BadgeToneStuck)}
 		case needRetrying:
-			return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge("server.game.badge.retrying", protocol.BadgeToneStuck)}
+			return protocol.PlotView{Crop: cropGrowth(h, play), Badge: mkBadge(coreMsgs().ServerGameBadgeRetrying(), protocol.BadgeToneStuck)}
 		default:
 			return protocol.PlotView{Crop: cropGrowth(h, play)}
 		}
 	case protocol.PhaseKindDone:
-		b := mkBadge("server.game.badge.ripe", protocol.BadgeToneRipe)
+		b := mkBadge(coreMsgs().ServerGameBadgeRipe(), protocol.BadgeToneRipe)
 		if conflict {
-			b = mkBadge("shared.stuck.conflict", protocol.BadgeToneBug)
+			b = mkBadge(coreMsgs().SharedStuckConflict(), protocol.BadgeToneBug)
 		}
 		return protocol.PlotView{Crop: ripeCrop(h), Badge: b}
 	case protocol.PhaseKindFailed:
-		return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge("server.game.badge.bugs", protocol.BadgeToneBug)}
+		return protocol.PlotView{Crop: protocol.CropWithered, Badge: mkBadge(coreMsgs().ServerGameBadgeBugs(), protocol.BadgeToneBug)}
 	case protocol.PhaseKindResting:
-		b := mkBadge("server.game.badge.rest", protocol.BadgeToneRest)
+		b := mkBadge(coreMsgs().ServerGameBadgeRest(), protocol.BadgeToneRest)
 		if conflict {
-			b = mkBadge("shared.stuck.conflict", protocol.BadgeToneBug)
+			b = mkBadge(coreMsgs().SharedStuckConflict(), protocol.BadgeToneBug)
 		}
 		return protocol.PlotView{Crop: cropGrowth(h, play), Badge: b}
 	default:
@@ -424,7 +424,7 @@ func FarmViewOf(
 				At:         s.At,
 				Action:     s.Action,
 				Label:      s.Label,
-				ActionText: T("shared.action." + string(s.Action)),
+				ActionText: sharedActionText(string(s.Action)),
 			}
 		}
 		played[h.Id] = protocol.SessionPlayView{
@@ -494,9 +494,9 @@ func tierTitle(a AchievementDef, tier int) string {
 	}
 	switch tier {
 	case 2:
-		return T("server.game.tier.silver", PStr("title", a.Title))
+		return coreMsgs().ServerGameTierSilver(a.Title)
 	case 3:
-		return T("server.game.tier.gold", PStr("title", a.Title))
+		return coreMsgs().ServerGameTierGold(a.Title)
 	default:
 		return a.Title
 	}
@@ -505,17 +505,17 @@ func tierTitle(a AchievementDef, tier int) string {
 func reachedText(a AchievementDef, tier int) string {
 	switch a.Category {
 	case protocol.AchievementCategoryStarter:
-		return T("server.game.reached.starter")
+		return coreMsgs().ServerGameReachedStarter()
 	case protocol.AchievementCategorySecret:
-		return T("server.game.reached.secret")
+		return coreMsgs().ServerGameReachedSecret()
 	default:
 		switch tier {
 		case 3:
-			return T("server.game.reached.gold")
+			return coreMsgs().ServerGameReachedGold()
 		case 2:
-			return T("server.game.reached.silver")
+			return coreMsgs().ServerGameReachedSilver()
 		default:
-			return T("server.game.reached.unlocked")
+			return coreMsgs().ServerGameReachedUnlocked()
 		}
 	}
 }

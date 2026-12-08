@@ -363,24 +363,24 @@ export function render(state, ctx) {
 
 	// Fault boundary card renders and triggers askAgentFix + resetState in headless Tester.
 	var faultAction string
-	enI18n := NewVvI18n(WithDefaultLocale("en"))
 	faultTester := myui.NewTester(func() {
 		VvWidget(p, VvWidgetProps{
 			WidgetID: "w_bad",
 			Title:    "Broken",
 			Source:   "function render() { throw new Error('boom'); }",
-			I18n:     enI18n,
 			OnAction: func(ev VvWidgetActionEvent) {
 				faultAction = ev.Action
 			},
 		})
 	}, 480, 260)
+	faultTester.SetLocale("en")
 	if !faultTester.HasText("RuntimeError") {
 		t.Fatalf("expected RuntimeError badge on fault card, got texts=%v", faultTester.Texts())
 	}
-	if err := faultTester.Click("Ask agent to fix"); err != nil {
-		t.Fatalf("click Ask agent to fix: %v", err)
+	if err := faultTester.Click("Ask Agent to Fix"); err != nil {
+		t.Fatalf("click Ask Agent to Fix: %v", err)
 	}
+	faultTester.SetLocale("")
 	if faultAction != "askAgentFix" {
 		t.Fatalf("expected askAgentFix action, got %q", faultAction)
 	}

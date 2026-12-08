@@ -139,95 +139,99 @@ type ModalOptions struct {
 
 // ModalDialog renders an accessible modal dialog coordinated with components.LayerStack.
 func ModalDialog(p components.Palette, stack *components.LayerStack, open *myui.Signal[bool], opts ModalOptions) myui.Element {
-	if open == nil || !open.Get() {
-		if stack != nil && opts.ID != "" {
-			stack.Remove(opts.ID)
-		}
-		return myui.Element{}
-	}
 	if opts.ID == "" {
 		opts.ID = "modal-dialog"
 	}
 	if opts.Width <= 0 {
 		opts.Width = 480
 	}
-	dismiss := func() {
-		open.Set(false)
-		if opts.OnClose != nil {
-			opts.OnClose()
-		}
-	}
-	z := 1100
-	if stack != nil {
-		if !stack.Contains(opts.ID) {
-			stack.Push(components.LayerEntry{
-				ID:             opts.ID,
-				Kind:           components.LayerModal,
-				CloseOnEscape:  opts.CloseOnEscape,
-				CloseOnOutside: opts.CloseOnOutside,
-				TrapFocus:      true,
-				OnDismiss:      dismiss,
-			})
-		}
-		z = stack.ZIndexFor(opts.ID)
-	}
-
-	return myui.Box().Style(
-		style.Position(style.Absolute),
-		style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-		style.ZIndex(z),
-		style.Background(p.Scrim),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-	).OnKey(func(ev myui.KeyEvent) bool {
-		if ev.Key == myui.KeyEscape {
+	return myui.Box().Children(func() {
+		myui.Dynamic(func() {
+			if open == nil || !open.Get() {
+				if stack != nil && opts.ID != "" {
+					stack.Remove(opts.ID)
+				}
+				return
+			}
+			dismiss := func() {
+				open.Set(false)
+				if opts.OnClose != nil {
+					opts.OnClose()
+				}
+			}
+			z := 1100
 			if stack != nil {
-				return stack.HandleEscape()
+				if !stack.Contains(opts.ID) {
+					stack.Push(components.LayerEntry{
+						ID:             opts.ID,
+						Kind:           components.LayerModal,
+						CloseOnEscape:  opts.CloseOnEscape,
+						CloseOnOutside: opts.CloseOnOutside,
+						TrapFocus:      true,
+						OnDismiss:      dismiss,
+					})
+				}
+				z = stack.ZIndexFor(opts.ID)
 			}
-			if opts.CloseOnEscape {
-				dismiss()
-				return true
-			}
-		}
-		return false
-	}).Children(func() {
-		panel := components.FloatingCard(p, func() {
-			myui.Row().Style(
-				style.PaddingX(16),
-				style.PaddingY(12),
+
+			myui.Box().Style(
+				style.Position(style.Absolute),
+				style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
+				style.ZIndex(z),
+				style.Background(p.Scrim),
 				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-			).Children(func() {
-				myui.Text(opts.Title).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(components.DefaultTypography.SizeLG.Size),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-				)
-				components.IconButton("close", "Close", false, p).OnClick(func() {
+				style.Justify(style.Center),
+			).OnKey(func(ev myui.KeyEvent) bool {
+				if ev.Key == myui.KeyEscape {
 					if stack != nil {
-						stack.DismissByID(opts.ID)
-					} else {
-						dismiss()
+						return stack.HandleEscape()
 					}
-				})
-			})
-			components.Divider(p)
-			myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-				if opts.Body != nil {
-					opts.Body()
+					if opts.CloseOnEscape {
+						dismiss()
+						return true
+					}
+				}
+				return false
+			}).Children(func() {
+				panel := components.FloatingCard(p, func() {
+					myui.Row().Style(
+						style.PaddingX(16),
+						style.PaddingY(12),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+					).Children(func() {
+						myui.Text(opts.Title).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(components.DefaultTypography.SizeLG.Size),
+							style.FontWeight(600),
+							style.TextColor(p.Ink),
+						)
+						components.IconButton("close", "Close", false, p).OnClick(func() {
+							if stack != nil {
+								stack.DismissByID(opts.ID)
+							} else {
+								dismiss()
+							}
+						})
+					})
+					components.Divider(p)
+					myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+						if opts.Body != nil {
+							opts.Body()
+						}
+					})
+					if opts.Footer != nil {
+						components.Divider(p)
+						myui.Row().Style(style.PaddingX(16), style.PaddingY(10), style.Gap(8), style.Justify(style.End)).Children(func() {
+							opts.Footer()
+						})
+					}
+				}).Style(style.Width(opts.Width)).Modal()
+				if stack != nil {
+					stack.UpdateBounds(opts.ID, panel.Bounds())
 				}
 			})
-			if opts.Footer != nil {
-				components.Divider(p)
-				myui.Row().Style(style.PaddingX(16), style.PaddingY(10), style.Gap(8), style.Justify(style.End)).Children(func() {
-					opts.Footer()
-				})
-			}
-		}).Style(style.Width(opts.Width)).Modal()
-		if stack != nil {
-			stack.UpdateBounds(opts.ID, panel.Bounds())
-		}
+		})
 	})
 }
 
@@ -338,111 +342,117 @@ func fuzzyCommandScore(haystack, needle string) int {
 // CommandPalette renders a searchable modal command palette coordinated with components.LayerStack.
 func CommandPalette(p components.Palette, stack *components.LayerStack, state *CommandPaletteState, items []CommandItem) myui.Element {
 	const layerID = "command-palette"
-	if state == nil || state.Open == nil || !state.Open.Get() {
-		if stack != nil {
-			stack.Remove(layerID)
-		}
-		return myui.Element{}
-	}
-	dismiss := func() {
-		state.Open.Set(false)
-	}
-	z := 1200
-	if stack != nil {
-		if !stack.Contains(layerID) {
-			stack.Push(components.LayerEntry{
-				ID:             layerID,
-				Kind:           components.LayerCommandPalette,
-				CloseOnEscape:  true,
-				CloseOnOutside: true,
-				TrapFocus:      true,
-				OnDismiss:      dismiss,
-			})
-		}
-		z = stack.ZIndexFor(layerID)
-	}
-
-	filtered := FilterCommands(items, state.Query.Get())
-	sel := state.Selected.Get()
-	if sel >= len(filtered) {
-		sel = max(0, len(filtered)-1)
-	}
-
-	trigger := func(item CommandItem) {
-		if stack != nil {
-			stack.Remove(layerID)
-		}
-		state.Open.Set(false)
-		if item.Action != nil {
-			item.Action()
-		}
-	}
-
-	return myui.Box().Style(
-		style.Position(style.Absolute),
-		style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-		style.ZIndex(z),
-		style.Background(p.Scrim),
-		style.PaddingTop(72),
-		style.Align(style.Center),
-	).OnKey(func(ev myui.KeyEvent) bool {
-		switch ev.Key {
-		case myui.KeyEscape:
+	return myui.Box().Children(func() {
+		myui.Dynamic(func() {
+			if state == nil || state.Open == nil || !state.Open.Get() {
+				if stack != nil {
+					stack.Remove(layerID)
+				}
+				return
+			}
+			dismiss := func() {
+				state.Open.Set(false)
+			}
+			z := 1200
 			if stack != nil {
-				return stack.HandleEscape()
+				if !stack.Contains(layerID) {
+					stack.Push(components.LayerEntry{
+						ID:             layerID,
+						Kind:           components.LayerCommandPalette,
+						CloseOnEscape:  true,
+						CloseOnOutside: true,
+						TrapFocus:      true,
+						OnDismiss:      dismiss,
+					})
+				}
+				z = stack.ZIndexFor(layerID)
 			}
-			dismiss()
-			return true
-		case myui.KeyDown:
-			if len(filtered) > 0 {
-				state.Selected.Set((state.Selected.Get() + 1) % len(filtered))
+
+			trigger := func(item CommandItem) {
+				if stack != nil {
+					stack.Remove(layerID)
+				}
+				state.Open.Set(false)
+				if item.Action != nil {
+					item.Action()
+				}
 			}
-			return true
-		case myui.KeyUp:
-			if len(filtered) > 0 {
-				state.Selected.Set((state.Selected.Get() - 1 + len(filtered)) % len(filtered))
-			}
-			return true
-		case myui.KeyEnter:
-			idx := state.Selected.Get()
-			if len(filtered) > 0 && idx >= 0 && idx < len(filtered) {
-				trigger(filtered[idx])
-				return true
-			}
-		}
-		return false
-	}).Children(func() {
-		panel := components.FloatingCard(p, func() {
-			myui.Box().Style(style.Padding(10)).Children(func() {
-				components.SearchField(state.Query, "Type a command...", p)
-			})
-			components.Divider(p)
-			if len(filtered) == 0 {
-				myui.Box().Style(style.Padding(20), style.Align(style.Center)).Children(func() {
-					myui.Text("No matching commands").Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(components.DefaultTypography.SizeSM.Size),
-						style.TextColor(p.Faint),
-					)
-				})
-			} else {
-				myui.Column().Style(style.Padding(6), style.Gap(2), style.MaxHeight(340)).Children(func() {
-					limit := min(len(filtered), 12)
-					for i := range limit {
-						it := filtered[i]
-						row := components.MenuRow(it.Icon, it.Title, it.Shortcut, false, p).OnClick(func() {
-							trigger(it)
-						})
-						if i == sel {
-							row.Style(style.Background(p.Selected))
-						}
+
+			myui.Box().Style(
+				style.Position(style.Absolute),
+				style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
+				style.ZIndex(z),
+				style.Background(p.Scrim),
+				style.PaddingTop(72),
+				style.Align(style.Center),
+			).OnKey(func(ev myui.KeyEvent) bool {
+				filtered := FilterCommands(items, state.Query.Peek())
+				switch ev.Key {
+				case myui.KeyEscape:
+					if stack != nil {
+						return stack.HandleEscape()
 					}
-				})
-			}
-		}).Style(style.Width(520)).Modal()
-		if stack != nil {
-			stack.UpdateBounds(layerID, panel.Bounds())
-		}
+					dismiss()
+					return true
+				case myui.KeyDown:
+					if len(filtered) > 0 {
+						state.Selected.Set((state.Selected.Peek() + 1) % len(filtered))
+					}
+					return true
+				case myui.KeyUp:
+					if len(filtered) > 0 {
+						state.Selected.Set((state.Selected.Peek() - 1 + len(filtered)) % len(filtered))
+					}
+					return true
+				case myui.KeyEnter:
+					idx := state.Selected.Peek()
+					if len(filtered) > 0 && idx >= 0 && idx < len(filtered) {
+						trigger(filtered[idx])
+						return true
+					}
+				}
+				return false
+			}).Children(func() {
+				panel := components.FloatingCard(p, func() {
+					myui.Box().Style(style.Padding(10)).Children(func() {
+						components.SearchField(state.Query, "Type a command...", p)
+					})
+					components.Divider(p)
+					myui.Dynamic(func() {
+						filtered := FilterCommands(items, state.Query.Get())
+						sel := state.Selected.Get()
+						if sel >= len(filtered) {
+							sel = max(0, len(filtered)-1)
+						}
+						if len(filtered) == 0 {
+							myui.Box().Style(style.Padding(20), style.Align(style.Center)).Children(func() {
+								myui.Text("No matching commands").Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(components.DefaultTypography.SizeSM.Size),
+									style.TextColor(p.Faint),
+								)
+							})
+						} else {
+							myui.Column().Style(style.Padding(6), style.Gap(2), style.MaxHeight(340)).Children(func() {
+								limit := min(len(filtered), 12)
+								for i := range limit {
+									it := filtered[i]
+									row := components.MenuRow(it.Icon, it.Title, it.Shortcut, false, p).OnClick(func() {
+										trigger(it)
+									})
+									if i == sel {
+										row.Style(style.Background(p.Selected))
+									}
+								}
+							})
+						}
+					})
+				}).Style(style.Width(520)).Modal()
+				if stack != nil {
+					stack.UpdateBounds(layerID, panel.Bounds())
+				}
+			})
+		})
 	})
 }
 

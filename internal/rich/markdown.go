@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/markdown"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // VvMarkdownSize selects VibeValley's calibrated Markdown typography scale.
@@ -337,7 +338,6 @@ type VvMarkdownProps struct {
 	Cache          *components.LayoutCache
 	StreamEngine   *StreamDocEngine
 	IssueDirectory *IssueDirectory
-	I18n           *VvI18n
 
 	OnLinkPress         func(VvLinkPressEvent)
 	OnIssuePress        func(VvIssuePressEvent)
@@ -370,10 +370,6 @@ func RenderMarkdown(p components.Palette, props VvMarkdownProps) myui.Element {
 	if dir == nil {
 		dir = defaultIssueDirectory
 	}
-	tr := props.I18n
-	if tr == nil {
-		tr = defaultI18n
-	}
 
 	seenIssues := make(map[uint32]bool)
 	taskCounter := 0
@@ -384,16 +380,16 @@ func RenderMarkdown(p components.Palette, props VvMarkdownProps) myui.Element {
 		style.Width(width),
 	).Children(func() {
 		if len(segments) == 0 && strings.TrimSpace(props.Source) != "" {
-			renderMarkdownChunk(p, props.Source, props, dir, tr, seenIssues, &taskCounter, width)
+			renderMarkdownChunk(p, props.Source, props, dir, seenIssues, &taskCounter, width)
 			return
 		}
 		for _, seg := range segments {
 			switch seg.Kind {
 			case "images":
-				renderAttachmentImageStrip(p, seg.Items, tr, props.OnAttachmentPress)
+				renderAttachmentImageStrip(p, seg.Items, props.OnAttachmentPress)
 			case "markdown":
 				if strings.TrimSpace(seg.Text) != "" {
-					renderMarkdownChunk(p, seg.Text, props, dir, tr, seenIssues, &taskCounter, width)
+					renderMarkdownChunk(p, seg.Text, props, dir, seenIssues, &taskCounter, width)
 				}
 			}
 		}
@@ -405,7 +401,6 @@ func renderMarkdownChunk(
 	src string,
 	props VvMarkdownProps,
 	dir *IssueDirectory,
-	tr *VvI18n,
 	seenIssues map[uint32]bool,
 	taskCounter *int,
 	width float32,
@@ -418,7 +413,7 @@ func renderMarkdownChunk(
 	}
 	upd := eng.Update(src, props.Streaming, props.Streaming)
 	for _, sblk := range upd.Document.Blocks {
-		renderStreamDocBlock(p, sblk, upd.OpenFence, props, dir, tr, seenIssues, taskCounter, width)
+		renderStreamDocBlock(p, sblk, upd.OpenFence, props, dir, seenIssues, taskCounter, width)
 	}
 }
 
@@ -428,7 +423,6 @@ func renderStreamDocBlock(
 	openFence *markdown.TrailingOpenFence,
 	props VvMarkdownProps,
 	dir *IssueDirectory,
-	tr *VvI18n,
 	seenIssues map[uint32]bool,
 	taskCounter *int,
 	width float32,
@@ -463,14 +457,14 @@ func renderStreamDocBlock(
 			fg = p.Muted
 		}
 		myui.Column().Style(style.Gap(4), style.MarginTop(6)).Children(func() {
-			renderRichInlines(p, blk.Inlines, pt, weight, fg, props, dir, tr, seenIssues, width)
+			renderRichInlines(p, blk.Inlines, pt, weight, fg, props, dir, seenIssues, width)
 			if props.Size.IsDoc() && (level == 1 || level == 2) {
 				components.Divider(p)
 			}
 		})
 
 	case markdown.BlockParagraph:
-		renderRichInlines(p, blk.Inlines, props.Size.BodyPt(), 400, p.Ink, props, dir, tr, seenIssues, width)
+		renderRichInlines(p, blk.Inlines, props.Size.BodyPt(), 400, p.Ink, props, dir, seenIssues, width)
 
 	case markdown.BlockCodeBlock:
 		widgets.CodeBlock(p, widgets.CodeBlockOptions{
@@ -482,13 +476,13 @@ func renderStreamDocBlock(
 		})
 
 	case markdown.BlockBlockquote:
-		renderBlockquoteOrAlert(p, blk, props, dir, tr, seenIssues, taskCounter, width)
+		renderBlockquoteOrAlert(p, blk, props, dir, seenIssues, taskCounter, width)
 
 	case markdown.BlockList:
-		renderListBlock(p, blk, props, dir, tr, seenIssues, taskCounter, width)
+		renderListBlock(p, blk, props, dir, seenIssues, taskCounter, width)
 
 	case markdown.BlockTable:
-		renderTableBlock(p, blk, props, dir, tr, seenIssues, width)
+		renderTableBlock(p, blk, props, dir, seenIssues, width)
 
 	case markdown.BlockThematicBreak:
 		myui.Box().Style(
@@ -608,7 +602,6 @@ func decodeFencedWidget(raw string, width float32, mdProps VvMarkdownProps) VvWi
 		WidgetID:      "md_widget",
 		Source:        raw,
 		Width:         width,
-		I18n:          mdProps.I18n,
 		OnStateChange: mdProps.OnWidgetStateChange,
 		OnAction:      mdProps.OnWidgetAction,
 	}
@@ -752,7 +745,6 @@ func renderBlockquoteOrAlert(
 	blk markdown.Block,
 	props VvMarkdownProps,
 	dir *IssueDirectory,
-	tr *VvI18n,
 	seenIssues map[uint32]bool,
 	taskCounter *int,
 	width float32,
@@ -777,7 +769,7 @@ func renderBlockquoteOrAlert(
 					style.TextColor(titleFG),
 				)
 				for _, ch := range restChildren {
-					renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, tr, seenIssues, taskCounter, innerW)
+					renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, seenIssues, taskCounter, innerW)
 				}
 			})
 		})
@@ -793,7 +785,7 @@ func renderBlockquoteOrAlert(
 		myui.Box().Style(style.Width(3), style.Background(barColor), style.Radius(1.5))
 		myui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
 			for _, ch := range blk.Children {
-				renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, tr, seenIssues, taskCounter, innerW)
+				renderStreamDocBlock(p, StreamDocBlock{Block: ch}, nil, props, dir, seenIssues, taskCounter, innerW)
 			}
 		})
 	})
@@ -836,7 +828,6 @@ func renderListBlock(
 	blk markdown.Block,
 	props VvMarkdownProps,
 	dir *IssueDirectory,
-	tr *VvI18n,
 	seenIssues map[uint32]bool,
 	taskCounter *int,
 	width float32,
@@ -899,7 +890,7 @@ func renderListBlock(
 
 				myui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
 					for _, childBlk := range it.Blocks {
-						renderStreamDocBlock(p, StreamDocBlock{Block: childBlk}, nil, props, dir, tr, seenIssues, taskCounter, innerW)
+						renderStreamDocBlock(p, StreamDocBlock{Block: childBlk}, nil, props, dir, seenIssues, taskCounter, innerW)
 					}
 				})
 			})
@@ -912,7 +903,6 @@ func renderTableBlock(
 	blk markdown.Block,
 	props VvMarkdownProps,
 	dir *IssueDirectory,
-	tr *VvI18n,
 	seenIssues map[uint32]bool,
 	width float32,
 ) {
@@ -936,7 +926,7 @@ func renderTableBlock(
 				for i, cell := range blk.Header {
 					align := markdownTableAlign(blk.Alignments, i)
 					myui.Column().Style(style.Grow(1), style.Align(align)).Children(func() {
-						renderRichInlines(p, cell.Inlines, tableSize, 600, p.Ink, props, dir, tr, seenIssues, cellW)
+						renderRichInlines(p, cell.Inlines, tableSize, 600, p.Ink, props, dir, seenIssues, cellW)
 					})
 				}
 			})
@@ -951,7 +941,7 @@ func renderTableBlock(
 				for i, cell := range row {
 					align := markdownTableAlign(blk.Alignments, i)
 					myui.Column().Style(style.Grow(1), style.Align(align)).Children(func() {
-						renderRichInlines(p, cell.Inlines, tableSize, 400, p.Ink, props, dir, tr, seenIssues, cellW)
+						renderRichInlines(p, cell.Inlines, tableSize, 400, p.Ink, props, dir, seenIssues, cellW)
 					})
 				}
 			})
@@ -993,7 +983,6 @@ func renderRichInlines(
 	color style.Color,
 	props VvMarkdownProps,
 	dir *IssueDirectory,
-	tr *VvI18n,
 	seenIssues map[uint32]bool,
 	width float32,
 ) {
@@ -1018,7 +1007,7 @@ func renderRichInlines(
 						case InlineEntityIssue:
 							compact := seenIssues[tok.IssueNumber]
 							seenIssues[tok.IssueNumber] = true
-							RenderIssueChip(p, tok.IssueNumber, compact, dir, tr, func(num uint32) {
+							RenderIssueChip(p, tok.IssueNumber, compact, dir, func(num uint32) {
 								if props.OnIssuePress != nil {
 									props.OnIssuePress(VvIssuePressEvent{Number: num})
 								}
@@ -1080,7 +1069,7 @@ func renderRichInlines(
 					}
 
 				case markdown.InlineImage:
-					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, tr, props.OnAttachmentPress, width)
+					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, props.OnAttachmentPress, width)
 
 				case markdown.InlineRefNode:
 					if n.Ref != nil {
@@ -1231,12 +1220,11 @@ func renderStandardLink(
 func renderMarkdownImageInline(
 	p components.Palette,
 	alt, rawURL, baseDir string,
-	tr *VvI18n,
 	onAttachment func(VvMarkdownAttachmentImage),
 	width float32,
 ) {
 	if id, ok := ExtractAttachmentID(rawURL); ok {
-		renderAttachmentImageStrip(p, []VvMarkdownAttachmentImage{{ID: id, Alt: alt, RawURL: rawURL}}, tr, onAttachment)
+		renderAttachmentImageStrip(p, []VvMarkdownAttachmentImage{{ID: id, Alt: alt, RawURL: rawURL}}, onAttachment)
 		return
 	}
 	resolved := ResolveMarkdownImageSrc(rawURL, baseDir)
@@ -1263,18 +1251,17 @@ func renderMarkdownImageInline(
 				return
 			}
 		}
-		renderMissingImageBadge(p, alt, resolved.Path, tr)
+		renderMissingImageBadge(p, alt, resolved.Path)
 	case ResolvedImageRemote:
 		renderImageCardFallback(p, alt, resolved.URI, "IMG")
 	default:
-		renderMissingImageBadge(p, alt, resolved.Raw, tr)
+		renderMissingImageBadge(p, alt, resolved.Raw)
 	}
 }
 
 func renderAttachmentImageStrip(
 	p components.Palette,
 	items []VvMarkdownAttachmentImage,
-	tr *VvI18n,
 	onPress func(VvMarkdownAttachmentImage),
 ) {
 	myui.Row().Style(style.Gap(8), style.Wrap(true), style.MarginY(4)).Children(func() {
@@ -1282,7 +1269,7 @@ func renderAttachmentImageStrip(
 			it := item
 			title := strings.TrimSpace(it.Alt)
 			if title == "" {
-				title = fmt.Sprintf("%s · %s", tr.T("web.base.rich.attachmentLabel"), it.ID)
+				title = fmt.Sprintf("%s · %s", locales.WebBaseRichAttachmentLabel(), it.ID)
 			}
 			el := myui.ButtonBase().Style(
 				style.Direction(style.Horizontal),
@@ -1340,10 +1327,10 @@ func renderImageCardFallback(p components.Palette, alt, uri, badge string) {
 	})
 }
 
-func renderMissingImageBadge(p components.Palette, alt, raw string, tr *VvI18n) {
+func renderMissingImageBadge(p components.Palette, alt, raw string) {
 	title := strings.TrimSpace(alt)
 	if title == "" {
-		title = tr.T("web.base.rich.imageMissing")
+		title = locales.WebBaseRichImageMissing()
 	}
 	myui.Row().Style(
 		style.Gap(8),

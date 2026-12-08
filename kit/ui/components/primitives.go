@@ -303,25 +303,27 @@ func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut strin
 		if placeholder != "" {
 			inp.Placeholder(placeholder)
 		}
-		hasValue := value != nil && value.Get() != ""
-		if hasValue {
-			myui.ButtonBase().Label("Clear search").Style(
-				style.Width(18),
-				style.Height(18),
-				style.NoShrink(true),
-				style.Radius(DefaultRadii.SM),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Hover)),
-			).OnClick(func() {
-				value.Set("")
-			}).Children(func() {
-				Icon("close", 10, p.Muted)
-			})
-		} else if shortcut != "" {
-			KeyCap(shortcut, p)
-		}
+		myui.Dynamic(func() {
+			hasValue := value != nil && value.Get() != ""
+			if hasValue {
+				myui.ButtonBase().Label("Clear search").Style(
+					style.Width(18),
+					style.Height(18),
+					style.NoShrink(true),
+					style.Radius(DefaultRadii.SM),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Hover)),
+				).OnClick(func() {
+					value.Set("")
+				}).Children(func() {
+					Icon("close", 10, p.Muted)
+				})
+			} else if shortcut != "" {
+				KeyCap(shortcut, p)
+			}
+		})
 	})
 }
 

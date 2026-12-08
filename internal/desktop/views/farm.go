@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -55,7 +56,7 @@ func (w *Workbench) LoadFarmShop(s *shell.Shell) error {
 	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopList.Op(), nil)
 	rt.mu.Lock()
 	if err != nil {
-		rt.lastMsg = nfTr(s, "小摊同步失败: ", "Shop sync failed: ") + err.Error()
+		rt.lastMsg = locales.FarmShopSyncFailed() + err.Error()
 		if len(rt.shopView.Items) == 0 {
 			rt.shopView.Items = []protocol.ShopItem{
 				{Id: "lantern-stone", Kind: protocol.ShopItemKindDecoration, Title: "青石庭院灯笼", Detail: "点亮江南小院夜色", Price: 25},
@@ -82,13 +83,13 @@ func (w *Workbench) BuyFarmShopItem(s *shell.Shell, itemID string) error {
 	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopBuy.Op(), protocol.ShopPurchaseRequest{Id: itemID})
 	rt.mu.Lock()
 	if err != nil {
-		rt.lastMsg = nfTr(s, "购买失败: ", "Purchase failed: ") + err.Error()
+		rt.lastMsg = locales.FarmPurchaseFailed() + err.Error()
 	} else {
 		var view protocol.FarmShopView
 		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &view) == nil {
 			rt.shopView = view
 		}
-		rt.lastMsg = nfTr(s, "已购入道具 "+itemID, "Purchased "+itemID)
+		rt.lastMsg = locales.FarmPurchasedItem(itemID)
 	}
 	rt.mu.Unlock()
 	s.Bump()
@@ -120,9 +121,9 @@ func (w *Workbench) ShareFarmUpdateToChannel(s *shell.Shell, channelID, text str
 	rt := w.farmRuntime()
 	rt.mu.Lock()
 	if err != nil {
-		rt.lastMsg = nfTr(s, "分享失败: ", "Share failed: ") + err.Error()
+		rt.lastMsg = locales.FarmShareFailed() + err.Error()
 	} else {
-		rt.lastMsg = nfTr(s, "已分享到频道 #"+channelID, "Shared to #"+channelID)
+		rt.lastMsg = locales.FarmSharedToChannel(channelID)
 	}
 	rt.mu.Unlock()
 	s.Bump()
@@ -151,7 +152,7 @@ func (w *Workbench) LoadFarmRepoTemplates(s *shell.Shell, repoID string) error {
 	rt := w.farmRuntime()
 	rt.mu.Lock()
 	if err != nil {
-		rt.lastMsg = nfTr(s, "模板读取失败: ", "Template fetch failed: ") + err.Error()
+		rt.lastMsg = locales.FarmTemplateFetchFailed() + err.Error()
 	} else {
 		var templates []protocol.IssueTemplate
 		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &templates) == nil {
@@ -161,7 +162,7 @@ func (w *Workbench) LoadFarmRepoTemplates(s *shell.Shell, repoID string) error {
 			}
 			rt.repoTemplates = names
 		}
-		rt.lastMsg = fmt.Sprintf("%s (%d)", nfTr(s, "已同步仓库模板", "Synced templates"), len(rt.repoTemplates))
+		rt.lastMsg = fmt.Sprintf("%s (%d)", locales.FarmSyncedTemplates(), len(rt.repoTemplates))
 	}
 	rt.mu.Unlock()
 	s.Bump()
@@ -380,7 +381,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 						Children(func() {
 							// Top-left: "75 金币 | 今日 2/3 | 小摊"
 							farmHudPill(hp, func() {
-								myui.Textf("%d %s", coins, nfTr(s, "金币", "coins")).Style(
+								myui.Textf("%d %s", coins, locales.FarmCoins()).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(400),
@@ -388,7 +389,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									style.NoWrap(true),
 								)
 								farmHudDivider(hp)
-								myui.Textf("%s %d/%d", nfTr(s, "今日", "Today"), min(harvests+2, 3), 3).Style(
+								myui.Textf("%s %d/%d", locales.FarmToday(), min(harvests+2, 3), 3).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(400),
@@ -396,7 +397,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									style.NoWrap(true),
 								)
 								farmHudDivider(hp)
-								farmHudButton(hp, nfTr(s, "小摊", "Shop"), "Tend First Plot", shopOpen, func() {
+								farmHudButton(hp, locales.FarmShop(), "Tend First Plot", shopOpen, func() {
 									rt.mu.Lock()
 									outcome, err := rt.world.InteractPlot(0)
 									if err != nil {
@@ -417,9 +418,9 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 
 							// Top-right: "全景 村落 小镇 | 晨 昼 暮 夜 | 细雨 | 回正 | 仓库 | 手机"
 							farmHudPill(hp, func() {
-								farmHudButton(hp, nfTr(s, "全景", "Overview"), "farm-view-full", true, func() {})
-								farmHudButton(hp, nfTr(s, "村落", "Village"), "farm-view-village", false, func() {})
-								farmHudButton(hp, nfTr(s, "小镇", "Town"), "farm-view-town", false, func() {})
+								farmHudButton(hp, locales.FarmOverview(), "farm-view-full", true, func() {})
+								farmHudButton(hp, locales.FarmVillage(), "farm-view-village", false, func() {})
+								farmHudButton(hp, locales.FarmTown(), "farm-view-town", false, func() {})
 								farmHudDivider(hp)
 
 								todOptions := []struct {
@@ -427,38 +428,38 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									label string
 									text  string
 								}{
-									{pixel.TimeDawn, "Dawn", nfTr(s, "晨", "Dawn")},
-									{pixel.TimeNoon, "Day", nfTr(s, "昼", "Day")},
-									{pixel.TimeDusk, "Dusk", nfTr(s, "暮", "Dusk")},
-									{pixel.TimeNight, "Night", nfTr(s, "夜", "Night")},
+									{pixel.TimeDawn, "Dawn", locales.FarmDawn()},
+									{pixel.TimeNoon, "Day", locales.FarmDay()},
+									{pixel.TimeDusk, "Dusk", locales.FarmDusk()},
+									{pixel.TimeNight, "Night", locales.FarmNight()},
 								}
 								for _, opt := range todOptions {
 									o := opt
 									farmHudButton(hp, o.text, o.label, tod == o.tod, func() {
 										rt.mu.Lock()
 										rt.world.TimeOfDay = o.tod
-										rt.lastMsg = nfTr(s, "天色切换为"+o.text, "Sky: "+o.label)
+										rt.lastMsg = locales.FarmSkySwitched(o.text)
 										rt.mu.Unlock()
 										s.Bump()
 									})
 								}
 
 								farmHudDivider(hp)
-								farmHudButton(hp, nfTr(s, "细雨", "Rain"), "Rain", rain, func() {
+								farmHudButton(hp, locales.FarmRain(), "Rain", rain, func() {
 									rt.mu.Lock()
 									rt.world.RainEnabled = !rt.world.RainEnabled
 									rt.mu.Unlock()
 									s.Bump()
 								})
 								farmHudDivider(hp)
-								farmHudButton(hp, nfTr(s, "回正", "Reset"), "farm-reset-camera", false, func() {
+								farmHudButton(hp, locales.FarmReset(), "farm-reset-camera", false, func() {
 									s.Bump()
 								})
 								farmHudDivider(hp)
-								farmHudButton(hp, nfTr(s, "仓库", "Repos"), "farm-repos", false, func() {
+								farmHudButton(hp, locales.FarmRepos(), "farm-repos", false, func() {
 									s.Navigate("/projects")
 								})
-								farmHudButton(hp, nfTr(s, "手机", "Phone"), "farm-phone", false, func() {
+								farmHudButton(hp, locales.FarmPhone(), "farm-phone", false, func() {
 									s.Navigate(string(shell.RouteChannels))
 								})
 							})
@@ -499,13 +500,13 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 							).
 							Children(func() {
 								myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-									myui.Text(nfTr(s, "江南小摊", "Courtyard Stall")).Style(
+									myui.Text(locales.FarmCourtyardStall()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.FontWeight(600),
 										style.TextColor(hp.ink),
 									)
-									farmHudButton(hp, nfTr(s, "刷新", "Refresh"), "farm-shop-refresh", false, func() {
+									farmHudButton(hp, locales.CommonRefresh(), "farm-shop-refresh", false, func() {
 										_ = w.LoadFarmShop(s)
 									})
 								})
@@ -514,27 +515,27 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 										myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 											myui.Text(it.Title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(hp.ink))
-											myui.Textf("%s · %d %s", it.Detail, it.Price, nfTr(s, "金币", "coins")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+											myui.Textf("%s · %d %s", it.Detail, it.Price, locales.FarmCoins()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
 										})
 										if it.Owned {
-											myui.Text(nfTr(s, "已拥有", "Owned")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+											myui.Text(locales.FarmOwned()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
 										} else {
-											farmHudButton(hp, nfTr(s, "购买", "Buy"), "farm-shop-buy-"+it.Id, true, func() {
+											farmHudButton(hp, locales.FarmBuy(), "farm-shop-buy-"+it.Id, true, func() {
 												_ = w.BuyFarmShopItem(s, it.Id)
 											})
 										}
 									})
 								}
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									farmHudButton(hp, nfTr(s, "分享到频道", "Share to Channel"), "farm-share-channel", false, func() {
+									farmHudButton(hp, locales.FarmShareToChannel(), "farm-share-channel", false, func() {
 										_ = w.ShareFarmUpdateToChannel(s, "", "")
 									})
-									farmHudButton(hp, nfTr(s, "仓库模板", "Repo Templates"), "farm-repo-templates", false, func() {
+									farmHudButton(hp, locales.FarmRepoTemplates(), "farm-repo-templates", false, func() {
 										_ = w.LoadFarmRepoTemplates(s, "")
 									})
 								})
 								if len(tpls) > 0 {
-									myui.Textf("%s: %v", nfTr(s, "模板", "Templates"), tpls).Style(
+									myui.Textf("%s: %v", locales.FarmTemplates(), tpls).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(hp.muted),

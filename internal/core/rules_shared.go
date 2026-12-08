@@ -189,12 +189,12 @@ func ClosedText(issue protocol.Issue) string {
 
 func ClosedTextParts(status protocol.IssueStatus, delivered *protocol.Landing, canceled *protocol.IssueCanceled) string {
 	if delivered != nil {
-		return T("shared.doneWith", PStr("what", T("shared.delivered."+string(*delivered))))
+		return coreMsgs().SharedDoneWith(sharedDeliveredText(string(*delivered)))
 	}
 	if canceled != nil {
-		return T("shared.canceledFor", PStr("why", T("shared.canceled."+string(*canceled))))
+		return coreMsgs().SharedCanceledFor(sharedCanceledText(string(*canceled)))
 	}
-	return T("shared.status." + string(status))
+	return sharedStatusText(string(status))
 }
 
 func spanText(ms int64) string {
@@ -203,9 +203,9 @@ func spanText(ms int64) string {
 		if n < 1.0 {
 			n = 1.0
 		}
-		return T("shared.seconds", PFloat("n", n))
+		return coreMsgs().SharedSeconds(strconv.FormatInt(int64(n), 10))
 	}
-	return T("shared.minutes", PFloat("n", math.Round(float64(ms)/60_000.0)))
+	return coreMsgs().SharedMinutes(strconv.FormatInt(int64(math.Round(float64(ms)/60_000.0)), 10))
 }
 
 func isBusy(s protocol.Session) bool {
@@ -302,7 +302,7 @@ func phaseWords(h protocol.Session, conflict *protocol.Conflict) string {
 	need := needOf(h, conflict)
 	conflictWords := ""
 	if need.kind == needConflict {
-		conflictWords = T("shared.phase.conflict", PStr("base", need.conflict.Base), PStr("files", I18nList(need.conflict.Files)))
+		conflictWords = coreMsgs().SharedPhaseConflict(need.conflict.Base, I18nList(need.conflict.Files))
 	}
 	switch h.Phase.Tag {
 	case protocol.PhaseKindWorking:
@@ -310,36 +310,33 @@ func phaseWords(h protocol.Session, conflict *protocol.Conflict) string {
 			return ""
 		}
 		p := h.Phase.Working
-		action := T("shared.action." + string(p.Doing.Action))
+		action := sharedActionText(string(p.Doing.Action))
 		what := ""
 		if p.Doing.Label != "" {
-			what = T("shared.phase.workingOn", PStr("action", action), PStr("label", p.Doing.Label))
+			what = coreMsgs().SharedPhaseWorkingOn(action, p.Doing.Label)
 		} else {
-			what = T("shared.phase.working", PStr("action", action))
+			what = coreMsgs().SharedPhaseWorking(action)
 		}
 		switch need.kind {
 		case needQuiet:
-			return T("shared.phase.quiet", PStr("what", what), PStr("span", phaseSpanToken))
+			return coreMsgs().SharedPhaseQuiet(what, phaseSpanToken)
 		case needRetrying:
 			if need.retry.Of != nil && *need.retry.Of != 0 {
-				return T("shared.phase.retryingOf", PStr("what", what), PInt("attempt", need.retry.Attempt), PInt("of", *need.retry.Of))
+				return coreMsgs().SharedPhaseRetryingOf(what, strconv.FormatInt(int64(need.retry.Attempt), 10), strconv.FormatInt(int64(*need.retry.Of), 10))
 			}
-			return T("shared.phase.retrying", PStr("what", what), PInt("attempt", need.retry.Attempt))
+			return coreMsgs().SharedPhaseRetrying(what, strconv.FormatInt(int64(need.retry.Attempt), 10))
 		default:
 			return what
 		}
 	case protocol.PhaseKindDone:
-		return T("shared.phase.done", PStr("conflict", conflictWords))
+		return coreMsgs().SharedPhaseDone(conflictWords)
 	case protocol.PhaseKindFailed:
-		return T("shared.phase.failed")
+		return coreMsgs().SharedPhaseFailed()
 	case protocol.PhaseKindResting:
 		if h.LastRun == nil {
-			return T("shared.phase.rested", PStr("conflict", conflictWords))
+			return coreMsgs().SharedPhaseRested(conflictWords)
 		}
-		return T("shared.phase.resting",
-			PStr("last", T("shared.outcome."+string(h.LastRun.Outcome))),
-			PStr("conflict", conflictWords),
-		)
+		return coreMsgs().SharedPhaseResting(sharedOutcomeText(string(h.LastRun.Outcome)), conflictWords)
 	default:
 		return ""
 	}
@@ -513,9 +510,9 @@ type OrderKeyError struct {
 
 func (e *OrderKeyError) Error() string {
 	if e.Unordered {
-		return T("shared.order.unordered", PStr("a", e.A), PStr("b", e.B))
+		return coreMsgs().SharedOrderUnordered(e.A, e.B)
 	}
-	return T("shared.order.invalid")
+	return coreMsgs().SharedOrderInvalid()
 }
 
 func KeyBetween(a, b string) (string, error) {

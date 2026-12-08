@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -93,17 +94,6 @@ func nfColors(p components.Palette) nfPalette {
 		quoteBar:     p.Accent,
 		cardShadow:   style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise},
 	}
-}
-
-func nfIsEn(s *shell.Shell) bool {
-	return s != nil && s.Locale == protocol.LocaleEn
-}
-
-func nfTr(s *shell.Shell, zh, en string) string {
-	if nfIsEn(s) {
-		return en
-	}
-	return zh
 }
 
 // nfSegOption describes one item inside a Papertrails warm segmented control.
@@ -2127,239 +2117,241 @@ func renderNotesSidebar(
 	newMenuOpen bool,
 	collapsed map[string]bool,
 ) {
-	q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Get()))
+	myui.Dynamic(func() {
+		q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Get()))
 
-	// Build parent -> children map for hierarchical tree rendering
-	childrenByParent := make(map[string][]noteEntry)
-	var roots []noteEntry
-	for _, e := range entries {
-		if favOnly && !e.Favorite && e.ID != selectedID {
-			continue
+		// Build parent -> children map for hierarchical tree rendering
+		childrenByParent := make(map[string][]noteEntry)
+		var roots []noteEntry
+		for _, e := range entries {
+			if favOnly && !e.Favorite && e.ID != selectedID {
+				continue
+			}
+			if q != "" && !strings.Contains(strings.ToLower(e.Title), q) {
+				continue
+			}
+			if e.ParentID == "" {
+				roots = append(roots, e)
+			} else {
+				childrenByParent[e.ParentID] = append(childrenByParent[e.ParentID], e)
+			}
 		}
-		if q != "" && !strings.Contains(strings.ToLower(e.Title), q) {
-			continue
-		}
-		if e.ParentID == "" {
-			roots = append(roots, e)
-		} else {
-			childrenByParent[e.ParentID] = append(childrenByParent[e.ParentID], e)
-		}
-	}
 
-	myui.Column().
-		Label("notes-pagetree-sidebar").
-		Style(
-			style.Width(240),
-			style.NoShrink(true),
-			style.Height(style.Percent(100)),
-			style.Background(c.sidebarBg),
-			style.BorderWidth(0, 1, 0, 0),
-			style.BorderColor(c.border),
-		).
-		Children(func() {
-			// Top header row (44px, windowDrag, TSX ContentSidebar.tsx:123: h-11 px-2.5)
-			myui.Row().
-				DragWindow().
-				Style(
-					style.Height(44),
-					style.PaddingX(10),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(c.border),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						components.IconButton("sidebar", nfTr(s, "折叠侧栏", "Toggle sidebar"), false, p)
-						myui.Text(nfTr(s, "笔记", "Notes")).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(600),
-							style.TextColor(c.ink),
-							style.NoWrap(true),
-						)
-					})
-					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						components.IconButton("search", nfTr(s, "搜索笔记", "Search notes"), searchOpen, p).
-							OnClick(func() {
-								st.mu.Lock()
-								st.SearchOpen = !st.SearchOpen
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						nfOliveButton(c, nfTr(s, "+ 新建", "+ New"), "notes-new-note", "", func() {
-							st.mu.Lock()
-							st.NewMenuOpen = !st.NewMenuOpen
-							st.mu.Unlock()
-							st.bump(s)
-						})
-					})
-				})
-
-			// Real + 新建 menu dropdown (Doc / Base / Whiteboard / Sub-page -> note.create)
-			if newMenuOpen {
-				myui.Column().
-					Label("notes-new-menu").
+		myui.Column().
+			Label("notes-pagetree-sidebar").
+			Style(
+				style.Width(240),
+				style.NoShrink(true),
+				style.Height(style.Percent(100)),
+				style.Background(c.sidebarBg),
+				style.BorderWidth(0, 1, 0, 0),
+				style.BorderColor(c.border),
+			).
+			Children(func() {
+				// Top header row (44px, windowDrag, TSX ContentSidebar.tsx:123: h-11 px-2.5)
+				myui.Row().
+					DragWindow().
 					Style(
-						style.Padding(6),
-						style.Gap(2),
-						style.Background(c.canvasBg),
+						style.Height(44),
+						style.PaddingX(10),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
 						style.BorderWidth(0, 0, 1, 0),
 						style.BorderColor(c.border),
 						style.NoShrink(true),
 					).
 					Children(func() {
-						items := []struct {
-							label  string
-							text   string
-							icon   string
-							ty     protocol.NoteType
-							parent string
-						}{
-							{"notes-new-doc", nfTr(s, "新建文档 (Doc)", "New Doc"), "notes", protocol.NoteTypeDoc, ""},
-							{"notes-new-base", nfTr(s, "新建多维表 (Base)", "New Base"), "catalog", protocol.NoteTypeBase, ""},
-							{"notes-new-canvas", nfTr(s, "新建白板 (Canvas)", "New Whiteboard"), "idea", protocol.NoteTypeCanvas, ""},
-							{"notes-new-subpage", nfTr(s, "新建子页面 (Sub-page)", "New Sub-page"), "add", protocol.NoteTypeDoc, selectedID},
-						}
-						for _, it := range items {
-							cur := it
-							myui.ButtonBase().
-								Label(cur.label).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Width(style.Percent(100)),
-									style.Height(28),
-									style.PaddingX(8),
-									style.Gap(7),
-									style.Align(style.Center),
-									style.Justify(style.Start),
-									style.Radius(6),
-									style.Hover(style.Background(c.hoverRow)),
-									style.Cursor(style.CursorPointer),
-								).
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							components.IconButton("sidebar", locales.NotesToggleSidebar(), false, p)
+							myui.Text(locales.NotesNotes()).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(13),
+								style.FontWeight(600),
+								style.TextColor(c.ink),
+								style.NoWrap(true),
+							)
+						})
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							components.IconButton("search", locales.NotesSearchNotes(), searchOpen, p).
 								OnClick(func() {
-									st.createNoteRPC(s, "", cur.ty, cur.parent)
-								}).
-								Children(func() {
-									components.Icon(cur.icon, 13, c.muted)
-									myui.Text(cur.text).Style(
+									st.mu.Lock()
+									st.SearchOpen = !st.SearchOpen
+									st.mu.Unlock()
+									st.bump(s)
+								})
+							nfOliveButton(c, locales.NotesNew(), "notes-new-note", "", func() {
+								st.mu.Lock()
+								st.NewMenuOpen = !st.NewMenuOpen
+								st.mu.Unlock()
+								st.bump(s)
+							})
+						})
+					})
+
+				// Real + 新建 menu dropdown (Doc / Base / Whiteboard / Sub-page -> note.create)
+				if newMenuOpen {
+					myui.Column().
+						Label("notes-new-menu").
+						Style(
+							style.Padding(6),
+							style.Gap(2),
+							style.Background(c.canvasBg),
+							style.BorderWidth(0, 0, 1, 0),
+							style.BorderColor(c.border),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							items := []struct {
+								label  string
+								text   string
+								icon   string
+								ty     protocol.NoteType
+								parent string
+							}{
+								{"notes-new-doc", locales.NotesNewDoc(), "notes", protocol.NoteTypeDoc, ""},
+								{"notes-new-base", locales.NotesNewBase(), "catalog", protocol.NoteTypeBase, ""},
+								{"notes-new-canvas", locales.NotesNewWhiteboard(), "idea", protocol.NoteTypeCanvas, ""},
+								{"notes-new-subpage", locales.NotesNewSubPage(), "add", protocol.NoteTypeDoc, selectedID},
+							}
+							for _, it := range items {
+								cur := it
+								myui.ButtonBase().
+									Label(cur.label).
+									Style(
+										style.Direction(style.Horizontal),
+										style.Width(style.Percent(100)),
+										style.Height(28),
+										style.PaddingX(8),
+										style.Gap(7),
+										style.Align(style.Center),
+										style.Justify(style.Start),
+										style.Radius(6),
+										style.Hover(style.Background(c.hoverRow)),
+										style.Cursor(style.CursorPointer),
+									).
+									OnClick(func() {
+										st.createNoteRPC(s, "", cur.ty, cur.parent)
+									}).
+									Children(func() {
+										components.Icon(cur.icon, 13, c.muted)
+										myui.Text(cur.text).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(12),
+											style.FontWeight(500),
+											style.TextColor(c.ink),
+											style.NoWrap(true),
+										)
+									})
+							}
+						})
+				}
+
+				// "全部最近" row + divider matching ContentSidebar.tsx:201-256 (p-2 gap-2 + my-0.5 divider)
+				myui.Column().
+					Style(
+						style.Padding(8, 8, 4, 8),
+						style.Gap(8),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						rowBg := style.Transparent
+						if favOnly || activeTab == notesTabLibrary {
+							rowBg = c.activeRow
+						}
+						myui.ButtonBase().
+							Label("notes-filter-favorites").
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Height(32),
+								style.PaddingX(8),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+								style.Radius(6),
+								style.Background(rowBg),
+								style.Hover(style.Background(c.hoverRow)),
+								style.Cursor(style.CursorPointer),
+							).
+							OnClick(func() {
+								st.mu.Lock()
+								st.FavoritesOnly = !st.FavoritesOnly
+								if st.ActiveTab == notesTabLibrary {
+									st.ActiveTab = notesTabEditor
+								} else {
+									st.ActiveTab = notesTabLibrary
+								}
+								st.mu.Unlock()
+								st.bump(s)
+							}).
+							Children(func() {
+								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+									components.Icon("catalog", 14, c.muted)
+									lbl := locales.NotesAllRecent()
+									if favOnly && activeTab != notesTabLibrary {
+										lbl = locales.NotesStarred()
+									}
+									myui.Text(lbl).Style(
 										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
+										style.FontSize(13),
 										style.FontWeight(500),
-										style.TextColor(c.ink),
+										style.TextColor(c.muted),
 										style.NoWrap(true),
 									)
 								})
+							})
+						myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(c.border))
+					})
+
+				// Inline search bar when opened
+				if searchOpen || q != "" {
+					myui.Box().Style(style.PaddingX(10), style.PaddingTop(6), style.NoShrink(true)).Children(func() {
+						nfCleanSearchInput(c, st.SearchQuery, locales.NotesFilterNotes(), 0)
+					})
+				}
+
+				// Collapsible 页面树 section header (aligned vertically with ContentSidebar.tsx / PageTree.tsx)
+				myui.Row().
+					Style(
+						style.Height(36),
+						style.Padding(6, 12, 2, 15),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						myui.Text(locales.NotesPageTree()).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11.5),
+							style.FontWeight(500),
+							style.TextColor(c.faint),
+							style.NoWrap(true),
+						)
+						components.IconButton("add", locales.NotesNewPage(), false, p).
+							Label("notes-tree-quick-add").
+							OnClick(func() {
+								st.createNoteRPC(s, "", protocol.NoteTypeDoc, "")
+							})
+					})
+
+				// Scrollable tree rows (ContentSidebar.tsx:266 — no bottom 模板中心 footer bar)
+				myui.Column().
+					Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(0, 8, 16, 8), style.Gap(2)).
+					Children(func() {
+						for _, root := range roots {
+							r := root
+							kids := childrenByParent[r.ID]
+							renderNoteTreeRow(c, s, st, r, 0, len(kids) > 0, !collapsed[r.ID], r.ID == selectedID)
+							if len(kids) > 0 && !collapsed[r.ID] {
+								for _, kid := range kids {
+									k := kid
+									renderNoteTreeRow(c, s, st, k, 1, false, false, k.ID == selectedID)
+								}
+							}
 						}
 					})
-			}
-
-			// "全部最近" row + divider matching ContentSidebar.tsx:201-256 (p-2 gap-2 + my-0.5 divider)
-			myui.Column().
-				Style(
-					style.Padding(8, 8, 4, 8),
-					style.Gap(8),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					rowBg := style.Transparent
-					if favOnly || activeTab == notesTabLibrary {
-						rowBg = c.activeRow
-					}
-					myui.ButtonBase().
-						Label("notes-filter-favorites").
-						Style(
-							style.Direction(style.Horizontal),
-							style.Width(style.Percent(100)),
-							style.Height(32),
-							style.PaddingX(8),
-							style.Gap(8),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-							style.Radius(6),
-							style.Background(rowBg),
-							style.Hover(style.Background(c.hoverRow)),
-							style.Cursor(style.CursorPointer),
-						).
-						OnClick(func() {
-							st.mu.Lock()
-							st.FavoritesOnly = !st.FavoritesOnly
-							if st.ActiveTab == notesTabLibrary {
-								st.ActiveTab = notesTabEditor
-							} else {
-								st.ActiveTab = notesTabLibrary
-							}
-							st.mu.Unlock()
-							st.bump(s)
-						}).
-						Children(func() {
-							myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-								components.Icon("catalog", 14, c.muted)
-								lbl := nfTr(s, "全部最近", "All Recent")
-								if favOnly && activeTab != notesTabLibrary {
-									lbl = nfTr(s, "已星标", "Starred")
-								}
-								myui.Text(lbl).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(13),
-									style.FontWeight(500),
-									style.TextColor(c.muted),
-									style.NoWrap(true),
-								)
-							})
-						})
-					myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(c.border))
-				})
-
-			// Inline search bar when opened
-			if searchOpen || q != "" {
-				myui.Box().Style(style.PaddingX(10), style.PaddingTop(6), style.NoShrink(true)).Children(func() {
-					nfCleanSearchInput(c, st.SearchQuery, nfTr(s, "筛选页面...", "Filter notes..."), 0)
-				})
-			}
-
-			// Collapsible 页面树 section header (aligned vertically with ContentSidebar.tsx / PageTree.tsx)
-			myui.Row().
-				Style(
-					style.Height(36),
-					style.Padding(6, 12, 2, 15),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					myui.Text(nfTr(s, "页面树", "Page Tree")).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11.5),
-						style.FontWeight(500),
-						style.TextColor(c.faint),
-						style.NoWrap(true),
-					)
-					components.IconButton("add", nfTr(s, "新建页面", "New page"), false, p).
-						Label("notes-tree-quick-add").
-						OnClick(func() {
-							st.createNoteRPC(s, "", protocol.NoteTypeDoc, "")
-						})
-				})
-
-			// Scrollable tree rows (ContentSidebar.tsx:266 — no bottom 模板中心 footer bar)
-			myui.Column().
-				Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(0, 8, 16, 8), style.Gap(2)).
-				Children(func() {
-					for _, root := range roots {
-						r := root
-						kids := childrenByParent[r.ID]
-						renderNoteTreeRow(c, s, st, r, 0, len(kids) > 0, !collapsed[r.ID], r.ID == selectedID)
-						if len(kids) > 0 && !collapsed[r.ID] {
-							for _, kid := range kids {
-								k := kid
-								renderNoteTreeRow(c, s, st, k, 1, false, false, k.ID == selectedID)
-							}
-						}
-					}
-				})
-		})
+			})
+	})
 }
 
 func renderNoteTreeRow(
@@ -2491,7 +2483,7 @@ func renderNotesTopBar(
 						style.NoShrink(true),
 					).Children(func() {
 						components.Icon("diff", 11, c.muted)
-						myui.Text(nfTr(s, "建议模式", "Suggesting")).Style(
+						myui.Text(locales.NotesSuggesting()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(400),
@@ -2506,10 +2498,10 @@ func renderNotesTopBar(
 			myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				if activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
 					nfSegmentedControl(c, string(activeTab), []nfSegOption{
-						{ID: string(notesTabEditor), Label: "notes-tab-editor", Text: nfTr(s, "文档", "Doc")},
+						{ID: string(notesTabEditor), Label: "notes-tab-editor", Text: locales.NotesDoc()},
 						{ID: string(notesTabBase), Label: "notes-tab-base", Text: "Base"},
-						{ID: string(notesTabWhiteboard), Label: "notes-tab-whiteboard", Text: nfTr(s, "白板", "Canvas")},
-						{ID: string(notesTabChart), Label: "notes-tab-chart", Text: nfTr(s, "图表", "Chart")},
+						{ID: string(notesTabWhiteboard), Label: "notes-tab-whiteboard", Text: locales.NotesCanvas()},
+						{ID: string(notesTabChart), Label: "notes-tab-chart", Text: locales.NotesChart()},
 						{ID: string(notesTabMarkdown), Label: "notes-tab-markdown", Text: "MD"},
 						{ID: string(notesTabDolly), Label: "notes-tab-dolly", Text: "Dolly"},
 					}, func(id string) {
@@ -2520,10 +2512,7 @@ func renderNotesTopBar(
 					})
 				}
 
-				verLabel := fmt.Sprintf("第 %d 稿", activeVersion)
-				if nfIsEn(s) {
-					verLabel = fmt.Sprintf("v%d", activeVersion)
-				}
+				verLabel := locales.NotesVersionLabel(int(activeVersion))
 				myui.ButtonBase().
 					Label("notes-history-trigger").
 					Style(
@@ -2564,7 +2553,7 @@ func renderNotesTopBar(
 						).
 						Children(func() {
 							components.Icon("edit", 11.5, c.sugInk)
-							myui.Textf("%s (%d)", nfTr(s, "建议", "Suggestions"), pendingCount).Style(
+							myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.FontWeight(500),
@@ -2574,12 +2563,12 @@ func renderNotesTopBar(
 						})
 				}
 
-				components.IconButton("clock", nfTr(s, "版本历史 / 撤销 AI 修改", "History / Undo AI Origin"), false, p).
+				components.IconButton("clock", locales.NotesHistoryUndoAiOrigin(), false, p).
 					Label("notes-undo-origin").
 					OnClick(func() {
 						st.undoOriginRPC(s, activeEntry.ID)
 					})
-				components.IconButton("thread", nfTr(s, "Markdown / 评论", "Markdown / Comments"), false, p).
+				components.IconButton("thread", locales.NotesMarkdownComments(), false, p).
 					Label("notes-tab-markdown").
 					OnClick(func() {
 						st.mu.Lock()
@@ -2587,7 +2576,7 @@ func renderNotesTopBar(
 						st.mu.Unlock()
 						st.bump(s)
 					})
-				components.IconButton("more", nfTr(s, "更多操作", "More actions"), false, p).
+				components.IconButton("more", locales.CommonMoreActions(), false, p).
 					Label("notes-more-menu").
 					OnClick(func() {
 						st.mu.Lock()
@@ -2630,7 +2619,7 @@ func renderNotesSuggestionCard(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					components.Icon("diff", 13, c.muted)
-					myui.Text(nfTr(s, "你的建议", "Your suggestion")).Style(
+					myui.Text(locales.NotesYourSuggestion()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(500),
@@ -2654,7 +2643,7 @@ func renderNotesSuggestionCard(
 							st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, false)
 						}).
 						Children(func() {
-							myui.Text(nfTr(s, "撤回", "Withdraw")).Style(
+							myui.Text(locales.NotesWithdraw()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.FontWeight(400),
@@ -2662,12 +2651,16 @@ func renderNotesSuggestionCard(
 								style.NoWrap(true),
 							)
 						})
-					nfOliveButton(c, nfTr(s, "接受 ⌥↵", "Accept ⌥↵"), "suggestion-accept-"+sug.ID, "", func() {
+					nfOliveButton(c, locales.NotesAccept(), "suggestion-accept-"+sug.ID, "", func() {
 						st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, true)
 					})
 				})
 			})
-			myui.Text(nfTr(s, "仅格式或空白变化", sug.Summary)).Style(
+			sugSummary := strings.TrimSpace(sug.Summary)
+			if sugSummary == "" {
+				sugSummary = locales.NotesFormatOrWhitespaceOnly()
+			}
+			myui.Text(sugSummary).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(400),
@@ -2785,7 +2778,7 @@ func renderNotesDocWithOutline(
 								if coverPreset == "preset:paper" && coverCustom == "" {
 									coverBox.Style(style.Background(c.wellBg), style.BorderWidth(1), style.BorderColor(c.border), style.Align(style.Center), style.Justify(style.Center)).
 										Children(func() {
-											myui.Text(nfTr(s, "纸张封面 · 点击更换", "Paper Cover · Click to change")).Style(
+											myui.Text(locales.NotesPaperCoverClickTo()).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12),
 												style.TextColor(c.muted),
@@ -2794,7 +2787,7 @@ func renderNotesDocWithOutline(
 								} else if coverCustom != "" {
 									coverBox.Style(style.Background(c.sugBg), style.BorderWidth(1), style.BorderColor(c.border), style.Align(style.Center), style.Justify(style.Center)).
 										Children(func() {
-											myui.Text(nfTr(s, "自定义封面: ", "Custom Cover: ")+coverCustom).Style(
+											myui.Text(locales.NotesCustomCover()+coverCustom).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12),
 												style.FontWeight(500),
@@ -2823,7 +2816,7 @@ func renderNotesDocWithOutline(
 										style.LineHeight(1.2),
 										style.TextColor(c.ink),
 									)
-									myui.Text(nfTr(s, "空白文档 — 点击工具栏「/ 插入块」开始写作。", "Empty document — use '/ Insert Block' to start writing.")).Style(
+									myui.Text(locales.NotesEmptyDocumentUseInsert()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.TextColor(c.muted),
@@ -2832,7 +2825,7 @@ func renderNotesDocWithOutline(
 							} else {
 								// Document Title (TSX BlockDocHeader.tsx:72: text-3xl = 30px font-bold leading-tight)
 								if editingBlockID == "b0" {
-									renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b0", nfTr(s, "输入文档标题...", "Document title..."), false)
+									renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b0", locales.NotesDocumentTitle(), false)
 								} else {
 									myui.Box().
 										Label("notes-block-b0").
@@ -2890,7 +2883,7 @@ func renderNotesDocWithOutline(
 												st.bump(s)
 											}).
 											Children(func() {
-												myui.Text(tocChev+" "+nfTr(s, "目录", "Table of Contents")).Style(
+												myui.Text(tocChev+" "+locales.NotesTableOfContents()).Style(
 													style.Font(components.DefaultTypography.Sans),
 													style.FontSize(12),
 													style.FontWeight(400),
@@ -2923,7 +2916,7 @@ func renderNotesDocWithOutline(
 								// Rich body paragraph + inline rounded colored entity chips (13px 400 leading-5)
 								myui.Column().Style(style.Gap(8)).Children(func() {
 									if editingBlockID == "b1" {
-										renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b1", nfTr(s, "编辑正文，输入 / 插入结构块...", "Edit paragraph or type / ..."), false)
+										renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b1", locales.NotesEditParagraphOrType(), false)
 									} else {
 										myui.Box().
 											Label("notes-block-b1").
@@ -2988,7 +2981,7 @@ func renderNotesDocWithOutline(
 											)
 										})
 										if editingBlockID == "b2" {
-											renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b2", nfTr(s, "编辑提示内容...", "Edit callout..."), false)
+											renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b2", locales.NotesEditCallout(), false)
 										} else {
 											myui.Box().
 												Label("notes-block-b2").
@@ -3163,7 +3156,7 @@ func renderNotesDocWithOutline(
 										})
 									} else {
 										myui.Box().Style(style.PaddingLeft(18)).Children(func() {
-											myui.Text(nfTr(s, "折叠内容...", "Collapsed content...")).Style(
+											myui.Text(locales.NotesCollapsedContent()).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12.5),
 												style.FontWeight(400),
@@ -3219,7 +3212,7 @@ func renderNotesDocWithOutline(
 							style.BorderColor(c.border),
 						).
 						Children(func() {
-							myui.Text(nfTr(s, "大纲", "Outline")).Style(
+							myui.Text(locales.NotesOutline()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.FontWeight(500),
@@ -3508,8 +3501,8 @@ func renderNotesInlineBlockEditor(
 					{"bold", "B"},
 					{"italic", "I"},
 					{"code", "</>"},
-					{"link", nfTr(s, "链接", "Link")},
-					{"suggest", nfTr(s, "建议", "Suggest")},
+					{"link", locales.NotesLink()},
+					{"suggest", locales.NotesSuggest()},
 				} {
 					cur := fmtOpt
 					components.ActionButton(cur.text, components.ButtonGhost, p).
@@ -3518,7 +3511,7 @@ func renderNotesInlineBlockEditor(
 							st.applyInlineFormat(s, blockID, cur.id)
 						})
 				}
-				components.ActionButton(nfTr(s, "@ 引用", "@ Mention"), components.ButtonGhost, p).
+				components.ActionButton(locales.NotesMention(), components.ButtonGhost, p).
 					Label("notes-mention-toggle").
 					OnClick(func() {
 						st.mu.Lock()
@@ -3581,10 +3574,10 @@ func renderNotesInlineBlockEditor(
 			inp.Label("notes-inline-input-" + blockID)
 			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					nfOliveButton(c, nfTr(s, "保存", "Save"), "notes-block-save", "", func() {
+					nfOliveButton(c, locales.CommonSave(), "notes-block-save", "", func() {
 						st.commitInlineBlockEditRPC(s, noteID, blockID, st.EditDraft.Get())
 					})
-					components.ActionButton(nfTr(s, "/ 插入块", "/ Insert"), components.ButtonSecondary, p).
+					components.ActionButton(locales.NotesInsert(), components.ButtonSecondary, p).
 						Label("notes-block-slash").
 						OnClick(func() {
 							st.mu.Lock()
@@ -3593,7 +3586,7 @@ func renderNotesInlineBlockEditor(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-					components.ActionButton(nfTr(s, "取消", "Cancel"), components.ButtonGhost, p).
+					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
 						Label("notes-block-cancel").
 						OnClick(func() {
 							st.mu.Lock()
@@ -3611,7 +3604,7 @@ func renderNotesInlineBlockEditor(
 						components.ActionButton("↓", components.ButtonGhost, p).
 							Label("notes-block-down-" + blockID).
 							OnClick(func() { st.moveDocBlockRPC(s, noteID, blockID, 1) })
-						components.ActionButton(nfTr(s, "复制", "Duplicate"), components.ButtonGhost, p).
+						components.ActionButton(locales.NotesDuplicate(), components.ButtonGhost, p).
 							Label("notes-block-dup-" + blockID).
 							OnClick(func() { st.duplicateDocBlockRPC(s, noteID, blockID) })
 						for _, conv := range []struct {
@@ -3632,7 +3625,7 @@ func renderNotesInlineBlockEditor(
 								Label("notes-convert-" + cv.id + "-" + blockID).
 								OnClick(func() { st.convertDocBlockTypeRPC(s, noteID, blockID, cv.kind) })
 						}
-						components.ActionButton(nfTr(s, "删除", "Delete"), components.ButtonGhost, p).
+						components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).
 							Label("notes-block-delete-" + blockID).
 							OnClick(func() {
 								st.deleteDocBlockRPC(s, noteID, blockID)
@@ -3654,7 +3647,7 @@ func renderNotesExtraDocBlock(
 	beginEdit func(blockID, initialText string),
 ) {
 	if editingBlockID == blk.ID {
-		renderNotesInlineBlockEditor(p, c, s, st, noteID, blk.ID, nfTr(s, "编辑块内容...", "Edit block..."), true)
+		renderNotesInlineBlockEditor(p, c, s, st, noteID, blk.ID, locales.NotesEditBlock(), true)
 		return
 	}
 	cur := blk
@@ -3722,7 +3715,7 @@ func renderNotesExtraDocBlock(
 		})
 	case protocol.BlockKindTypeCallout:
 		txt := ""
-		title := nfTr(s, "提示", "Callout")
+		title := locales.NotesCallout()
 		if cur.Kind.Callout != nil {
 			txt = cur.Kind.Callout.Text
 			if cur.Kind.Callout.Title != nil && *cur.Kind.Callout.Title != "" {
@@ -3845,21 +3838,20 @@ func renderNotesExtraDocBlock(
 		}
 		st.mu.Lock()
 		baseDoc := st.activeBaseDocLocked(targetID)
-		filterQ := strings.ToLower(strings.TrimSpace(st.BaseEmbedFilter.Get()))
 		st.mu.Unlock()
 
 		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Radius(10), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					components.Icon("catalog", 13, c.accent)
-					myui.Text(nfTr(s, "内嵌多维表 Base: ", "Embedded Base: ")+targetID).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
+					myui.Text(locales.NotesEmbeddedBase()+targetID).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
 				})
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					fIn := myui.TextInput(st.BaseEmbedFilter)
-					fIn.Placeholder(nfTr(s, "筛选记录...", "Filter rows..."))
+					fIn.Placeholder(locales.NotesFilterRows2())
 					fIn.Style(style.Width(130), style.Height(24), style.PaddingX(6), style.Radius(5), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(11.5), style.TextColor(c.ink))
 					fIn.Label("notes-base-embed-filter-" + cur.ID)
-					components.ActionButton(nfTr(s, "打开 Base", "Open Base"), components.ButtonSecondary, p).
+					components.ActionButton(locales.NotesOpenBase(), components.ButtonSecondary, p).
 						Label("notes-open-base-embed-" + cur.ID).
 						OnClick(func() {
 							st.SelectedNoteID.Set(targetID)
@@ -3876,56 +3868,59 @@ func renderNotesExtraDocBlock(
 				titleCol := firstTitleColumn(sheet.Columns)
 				statusCol := firstColumnOfKind(sheet.Columns, protocol.BaseColumnKindSelect)
 				myui.Column().Label("notes-base-embed-rows-"+cur.ID).Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-					for _, rawRow := range sheet.Rows {
-						evalRow := note.EvaluateRowFormulas(sheet.Columns, rawRow)
-						title := evalRow.ID
-						if titleCol != nil {
-							if t := note.CellAsText(evalRow.Cells[titleCol.ID]); t != "" {
-								title = t
-							}
-						}
-						statusVal := ""
-						if statusCol != nil {
-							statusVal = note.CellAsText(evalRow.Cells[statusCol.ID])
-						}
-						if filterQ != "" && !strings.Contains(strings.ToLower(title+" "+statusVal), filterQ) {
-							continue
-						}
-						rowID := evalRow.ID
-						myui.ButtonBase().
-							Label("base-embed-row-"+cur.ID+"-"+rowID).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Padding(6, 8, 6, 8),
-								style.Justify(style.SpaceBetween),
-								style.Align(style.Center),
-								style.Radius(6),
-								style.Background(c.canvasBg),
-								style.BorderWidth(1),
-								style.BorderColor(c.border),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								st.BaseSelectedID.Set(rowID)
-								st.SelectedNoteID.Set(targetID)
-								st.mu.Lock()
-								st.ActiveTab = notesTabBase
-								st.mu.Unlock()
-								st.bump(s)
-							}).
-							Children(func() {
-								myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
-								if statusVal != "" {
-									components.Tag(baseStatusDisplay(statusVal), baseSelectTone(statusVal), p)
+					myui.Dynamic(func() {
+						filterQ := strings.ToLower(strings.TrimSpace(st.BaseEmbedFilter.Get()))
+						for _, rawRow := range sheet.Rows {
+							evalRow := note.EvaluateRowFormulas(sheet.Columns, rawRow)
+							title := evalRow.ID
+							if titleCol != nil {
+								if t := note.CellAsText(evalRow.Cells[titleCol.ID]); t != "" {
+									title = t
 								}
-							})
-					}
+							}
+							statusVal := ""
+							if statusCol != nil {
+								statusVal = note.CellAsText(evalRow.Cells[statusCol.ID])
+							}
+							if filterQ != "" && !strings.Contains(strings.ToLower(title+" "+statusVal), filterQ) {
+								continue
+							}
+							rowID := evalRow.ID
+							myui.ButtonBase().
+								Label("base-embed-row-"+cur.ID+"-"+rowID).
+								Style(
+									style.Direction(style.Horizontal),
+									style.Width(style.Percent(100)),
+									style.Padding(6, 8, 6, 8),
+									style.Justify(style.SpaceBetween),
+									style.Align(style.Center),
+									style.Radius(6),
+									style.Background(c.canvasBg),
+									style.BorderWidth(1),
+									style.BorderColor(c.border),
+									style.Cursor(style.CursorPointer),
+								).
+								OnClick(func() {
+									st.BaseSelectedID.Set(rowID)
+									st.SelectedNoteID.Set(targetID)
+									st.mu.Lock()
+									st.ActiveTab = notesTabBase
+									st.mu.Unlock()
+									st.bump(s)
+								}).
+								Children(func() {
+									myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
+									if statusVal != "" {
+										components.Tag(baseStatusDisplay(statusVal), baseSelectTone(statusVal), p)
+									}
+								})
+						}
+					})
 				})
 			}
 		})
 	case protocol.BlockKindTypeMotionScene:
-		title := nfTr(s, "Dolly 2D 动效块", "Dolly Motion Block")
+		title := locales.NotesDollyMotionBlock()
 		if cur.Kind.MotionScene != nil && cur.Kind.MotionScene.Title != nil && *cur.Kind.MotionScene.Title != "" {
 			title = *cur.Kind.MotionScene.Title
 		}
@@ -3940,9 +3935,9 @@ func renderNotesExtraDocBlock(
 					components.Icon("video", 13, c.accent)
 					myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
 				})
-				playLbl := nfTr(s, "播放", "Play")
+				playLbl := locales.CommonPlay()
 				if playing {
-					playLbl = nfTr(s, "暂停", "Pause")
+					playLbl = locales.CommonPause()
 				}
 				components.ActionButton(playLbl, components.ButtonSecondary, p).
 					Label("notes-dolly-block-toggle-" + cur.ID).
@@ -4037,7 +4032,7 @@ func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.NoShrink(true),
 		).
 		Children(func() {
-			components.ActionButton(nfTr(s, "更换封面", "Cover"), components.ButtonSecondary, p).
+			components.ActionButton(locales.NotesCover(), components.ButtonSecondary, p).
 				Label("notes-menu-cover").
 				OnClick(func() {
 					st.mu.Lock()
@@ -4046,7 +4041,7 @@ func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, s
 					st.mu.Unlock()
 					st.bump(s)
 				})
-			components.ActionButton(nfTr(s, "/ 插入块", "/ Slash Block"), components.ButtonSecondary, p).
+			components.ActionButton(locales.NotesSlashBlock(), components.ButtonSecondary, p).
 				Label("notes-menu-slash").
 				OnClick(func() {
 					st.mu.Lock()
@@ -4055,7 +4050,7 @@ func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, s
 					st.mu.Unlock()
 					st.bump(s)
 				})
-			components.ActionButton(nfTr(s, "链接预览 Unfurl", "Unfurl URL"), components.ButtonSecondary, p).
+			components.ActionButton(locales.NotesUnfurlUrl(), components.ButtonSecondary, p).
 				Label("notes-menu-unfurl").
 				OnClick(func() {
 					st.mu.Lock()
@@ -4064,7 +4059,7 @@ func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, s
 					st.mu.Unlock()
 					st.bump(s)
 				})
-			components.ActionButton(nfTr(s, "导入图片/附件", "Import Asset"), components.ButtonSecondary, p).
+			components.ActionButton(locales.NotesImportAsset(), components.ButtonSecondary, p).
 				Label("notes-menu-asset").
 				OnClick(func() {
 					st.mu.Lock()
@@ -4073,17 +4068,17 @@ func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, s
 					st.mu.Unlock()
 					st.bump(s)
 				})
-			components.ActionButton(nfTr(s, "导出 HTML", "Export HTML"), components.ButtonSecondary, p).
+			components.ActionButton(locales.NotesExportHtml(), components.ButtonSecondary, p).
 				Label("notes-menu-export-html").
 				OnClick(func() {
 					st.exportHTMLRPC(s, activeEntry.ID)
 				})
-			components.ActionButton(nfTr(s, "目录文件", "Directory Files"), components.ButtonSecondary, p).
+			components.ActionButton(locales.NotesDirectoryFiles(), components.ButtonSecondary, p).
 				Label("notes-menu-files").
 				OnClick(func() {
 					st.listNoteFilesRPC(s, activeEntry.ID)
 				})
-			components.ActionButton(nfTr(s, "图表", "Chart"), components.ButtonGhost, p).
+			components.ActionButton(locales.NotesChart(), components.ButtonGhost, p).
 				Label("notes-tab-chart").
 				OnClick(func() {
 					st.mu.Lock()
@@ -4123,17 +4118,17 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(nfTr(s, "封面预设:", "Cover:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+			myui.Text(locales.NotesCover2()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 			presets := []struct {
 				key   string
 				id    string
 				label string
 			}{
-				{"preset:morning", "morning", nfTr(s, "晨光", "Morning")},
-				{"preset:day", "day", nfTr(s, "晴昼", "Day")},
-				{"preset:evening", "evening", nfTr(s, "暮色", "Evening")},
-				{"preset:night", "night", nfTr(s, "夜色", "Night")},
-				{"preset:paper", "paper", nfTr(s, "素纸", "Paper")},
+				{"preset:morning", "morning", locales.NotesMorning()},
+				{"preset:day", "day", locales.NotesDay()},
+				{"preset:evening", "evening", locales.NotesEvening()},
+				{"preset:night", "night", locales.NotesNight()},
+				{"preset:paper", "paper", locales.NotesPaper()},
 			}
 			for _, pr := range presets {
 				cur := pr
@@ -4148,10 +4143,10 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 					})
 			}
 			inp := myui.TextInput(st.CoverCustomInput)
-			inp.Placeholder(nfTr(s, "asset/custom.png", "asset/custom.png"))
+			inp.Placeholder(locales.NotesAssetCustomPng())
 			inp.Style(style.Width(150), style.Height(26), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(11.5), style.TextColor(c.ink))
 			inp.Label("notes-cover-custom-input")
-			components.ActionButton(nfTr(s, "应用资源", "Apply Asset"), components.ButtonSecondary, p).
+			components.ActionButton(locales.NotesApplyAsset(), components.ButtonSecondary, p).
 				Label("notes-cover-apply-custom").
 				OnClick(func() {
 					val := strings.TrimSpace(st.CoverCustomInput.Get())
@@ -4160,7 +4155,7 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 					}
 					st.setCoverRPC(s, activeEntry.ID, val, false)
 				})
-			components.ActionButton(nfTr(s, "移除封面", "Clear"), components.ButtonGhost, p).
+			components.ActionButton(locales.NotesClear(), components.ButtonGhost, p).
 				Label("notes-cover-clear").
 				OnClick(func() {
 					st.setCoverRPC(s, activeEntry.ID, "", true)
@@ -4183,21 +4178,21 @@ func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(nfTr(s, "/ 插入结构块:", "/ Insert Block:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+			myui.Text(locales.NotesInsertBlock()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 			items := []struct {
 				id    string
 				label string
 				kind  protocol.BlockKindType
 			}{
-				{"h2", "H2 " + nfTr(s, "标题", "Heading"), protocol.BlockKindTypeHeading},
-				{"todo", nfTr(s, "待办 Todo", "Todo"), protocol.BlockKindTypeTodo},
-				{"callout", nfTr(s, "提示 Callout", "Callout"), protocol.BlockKindTypeCallout},
-				{"quote", nfTr(s, "引用 Quote", "Quote"), protocol.BlockKindTypeQuote},
-				{"code", nfTr(s, "代码 Code", "Code"), protocol.BlockKindTypeCode},
-				{"toggle", nfTr(s, "折叠 Toggle", "Toggle"), protocol.BlockKindTypeToggle},
-				{"base", nfTr(s, "内嵌 Base", "BaseEmbed"), protocol.BlockKindTypeBaseEmbed},
-				{"dolly", nfTr(s, "内嵌 Dolly 动效", "DollyMotion"), protocol.BlockKindTypeMotionScene},
-				{"prose", nfTr(s, "正文 Paragraph", "Paragraph"), protocol.BlockKindTypeProse},
+				{"h2", "H2 " + locales.NotesHeading(), protocol.BlockKindTypeHeading},
+				{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo},
+				{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout},
+				{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote},
+				{"code", locales.NotesCode(), protocol.BlockKindTypeCode},
+				{"toggle", locales.NotesToggle(), protocol.BlockKindTypeToggle},
+				{"base", locales.NotesBaseembed(), protocol.BlockKindTypeBaseEmbed},
+				{"dolly", locales.NotesDollymotion(), protocol.BlockKindTypeMotionScene},
+				{"prose", locales.NotesParagraph(), protocol.BlockKindTypeProse},
 			}
 			for _, it := range items {
 				cur := it
@@ -4207,7 +4202,7 @@ func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st 
 						st.insertSlashBlockRPC(s, activeEntry.ID, cur.kind)
 					})
 			}
-			components.ActionButton(nfTr(s, "关闭", "Close"), components.ButtonGhost, p).
+			components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
 				Label("notes-slash-close").
 				OnClick(func() {
 					st.mu.Lock()
@@ -4232,19 +4227,19 @@ func renderNotesUnfurlBar(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(nfTr(s, "链接预览:", "Unfurl URL:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+			myui.Text(locales.NotesUnfurlUrl2()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 			inp := myui.TextInput(st.UnfurlURL)
 			inp.Placeholder("https://github.com/...")
 			inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
 			inp.Label("notes-unfurl-input")
-			nfOliveButton(c, nfTr(s, "解析并嵌入", "Unfurl"), "notes-unfurl-submit", "", func() {
+			nfOliveButton(c, locales.NotesUnfurl(), "notes-unfurl-submit", "", func() {
 				u := strings.TrimSpace(st.UnfurlURL.Get())
 				if u == "" {
 					u = "https://vibevalley.dev/docs"
 				}
 				st.unfurlURLRPC(s, activeEntry.ID, u)
 			})
-			components.ActionButton(nfTr(s, "关闭", "Close"), components.ButtonGhost, p).
+			components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
 				Label("notes-unfurl-close").
 				OnClick(func() {
 					st.mu.Lock()
@@ -4274,12 +4269,12 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text(nfTr(s, "导入图片 / 附件:", "Import Image / Attachment:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+				myui.Text(locales.NotesImportImageAttachment()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 				inp := myui.TextInput(st.AssetPathInput)
-				inp.Placeholder(nfTr(s, "本地文件路径（留空上传示例图）", "Local file path (optional)"))
+				inp.Placeholder(locales.NotesLocalFilePathOptional())
 				inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
 				inp.Label("notes-asset-path-input")
-				components.ActionButton(nfTr(s, "选择文件", "Pick File"), components.ButtonSecondary, p).
+				components.ActionButton(locales.NotesPickFile(), components.ButtonSecondary, p).
 					Label("notes-asset-pick").
 					OnClick(func() {
 						if s != nil {
@@ -4292,10 +4287,10 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 							}
 						}
 					})
-				nfOliveButton(c, nfTr(s, "上传并导入", "Upload & Import"), "notes-asset-import-submit", "", func() {
+				nfOliveButton(c, locales.NotesUploadImport(), "notes-asset-import-submit", "", func() {
 					st.uploadAndImportAttachmentRPC(s, activeEntry.ID, st.AssetPathInput.Get(), setAsCover)
 				})
-				components.ActionButton(nfTr(s, "关闭", "Close"), components.ButtonGhost, p).
+				components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
 					Label("notes-asset-close").
 					OnClick(func() {
 						st.mu.Lock()
@@ -4310,13 +4305,13 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 						cur := att
 						myui.Row().Style(style.PaddingX(8), style.PaddingY(4), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
 							myui.Text(cur.Name+" -> "+cur.AssetPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.ink))
-							components.ActionButton(nfTr(s, "设为封面", "Set Cover"), components.ButtonGhost, p).
+							components.ActionButton(locales.NotesSetCover(), components.ButtonGhost, p).
 								Label(fmt.Sprintf("notes-asset-cover-%d", i)).
 								OnClick(func() {
 									st.setCoverRPC(s, activeEntry.ID, cur.AssetPath, false)
 								})
 							if cur.LocalPath != "" {
-								components.ActionButton(nfTr(s, "打开", "Open"), components.ButtonGhost, p).
+								components.ActionButton(locales.NotesOpen(), components.ButtonGhost, p).
 									Label(fmt.Sprintf("notes-asset-open-%d", i)).
 									OnClick(func() {
 										if s != nil {
@@ -4355,8 +4350,8 @@ func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell,
 		).
 		Children(func() {
 			myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				myui.Text(nfTr(s, "修订历史", "Revisions History")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
-				components.ActionButton(nfTr(s, "关闭", "Close"), components.ButtonGhost, p).
+				myui.Text(locales.NotesRevisionsHistory()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+				components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
 					Label("notes-history-close").
 					OnClick(func() {
 						st.mu.Lock()
@@ -4405,8 +4400,8 @@ func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell,
 					Style(style.Padding(8), style.Gap(6), style.Radius(8), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border)).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text(nfTr(s, "快照预览", "Snapshot Preview")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
-							nfOliveButton(c, nfTr(s, "恢复此版本", "Restore"), "notes-history-restore", "", func() {
+							myui.Text(locales.NotesSnapshotPreview()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+							nfOliveButton(c, locales.NotesRestore(), "notes-history-restore", "", func() {
 								st.restoreHistoryRPC(s, activeEntry.ID, preview.Frontiers)
 							})
 						})
@@ -4439,14 +4434,14 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 		).
 		Children(func() {
 			myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				myui.Text(nfTr(s, "笔记目录文件", "Note Files")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+				myui.Text(locales.NotesNoteFiles()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					components.ActionButton(nfTr(s, "刷新", "Refresh"), components.ButtonGhost, p).
+					components.ActionButton(locales.CommonRefresh(), components.ButtonGhost, p).
 						Label("notes-files-refresh").
 						OnClick(func() {
 							st.listNoteFilesRPC(s, activeEntry.ID)
 						})
-					components.ActionButton(nfTr(s, "关闭", "Close"), components.ButtonGhost, p).
+					components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
 						Label("notes-files-close").
 						OnClick(func() {
 							st.mu.Lock()
@@ -4461,7 +4456,7 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 				inp.Placeholder("structure/notes.md")
 				inp.Style(style.Grow(1), style.Height(26), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(11.5), style.TextColor(c.ink))
 				inp.Label("notes-file-new-path")
-				components.ActionButton(nfTr(s, "新建文件", "Create"), components.ButtonSecondary, p).
+				components.ActionButton(locales.NotesCreate(), components.ButtonSecondary, p).
 					Label("notes-file-create").
 					OnClick(func() {
 						path := strings.TrimSpace(st.NewFilePathInput.Get())
@@ -4488,7 +4483,7 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 							Children(func() {
 								myui.Text(cur.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.ink))
 							})
-						components.ActionButton(nfTr(s, "删", "Del"), components.ButtonGhost, p).
+						components.ActionButton(locales.NotesDel(), components.ButtonGhost, p).
 							Label(fmt.Sprintf("notes-file-delete-%d", i)).
 							OnClick(func() {
 								st.deleteNoteFileRPC(s, activeEntry.ID, cur.Path)
@@ -4501,7 +4496,7 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 					myui.Text(selectedPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(c.accent))
 					ed := myui.TextInput(st.FileEditorDraft).Label("notes-file-editor-input")
 					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.ink))
-					nfOliveButton(c, nfTr(s, "保存文件", "Save File"), "notes-file-save", "", func() {
+					nfOliveButton(c, locales.NotesSaveFile(), "notes-file-save", "", func() {
 						st.writeNoteFileRPC(s, activeEntry.ID, selectedPath, st.FileEditorDraft.Get(), "update "+selectedPath)
 					})
 				})
@@ -4584,7 +4579,7 @@ func renderNotesChartPane(p components.Palette, c nfPalette, s *shell.Shell, spe
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				components.Tag("kit/chart", components.TagToneInfo, p)
-				myui.Text(nfTr(s, "内嵌 GPU 效能图表", "Inline GPU Chart Preview")).Style(
+				myui.Text(locales.NotesInlineGpuChartPreview()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
@@ -4631,7 +4626,7 @@ func renderNotesDollyPane(
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					components.Tag("kit/dolly", components.TagToneInfo, p)
-					myui.Textf("%s · t=%.2fs", nfTr(s, "Dolly 2D 动效舞台", "Dolly 2D Stage"), tSecs).Style(
+					myui.Textf("%s · t=%.2fs", locales.NotesDolly2dStage(), tSecs).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
@@ -4639,9 +4634,9 @@ func renderNotesDollyPane(
 					)
 				})
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					playLabel := nfTr(s, "播放", "Play")
+					playLabel := locales.CommonPlay()
 					if playing {
-						playLabel = nfTr(s, "暂停", "Pause")
+						playLabel = locales.CommonPause()
 					}
 					components.ActionButton(playLabel, components.ButtonSecondary, p).
 						Label("notes-dolly-toggle").
@@ -4651,7 +4646,7 @@ func renderNotesDollyPane(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-					components.ActionButton(nfTr(s, "步进 +0.25s", "Step +0.25s"), components.ButtonSecondary, p).
+					components.ActionButton(locales.NotesStep025s(), components.ButtonSecondary, p).
 						Label("notes-dolly-step").
 						OnClick(func() {
 							st.mu.Lock()
@@ -4685,7 +4680,7 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 	st.mu.Lock()
 	repoFilter := st.LibraryRepoFilter
 	st.mu.Unlock()
-	repoLabel := nfTr(s, "全部仓库 ▾", "All Repos ▾")
+	repoLabel := locales.NotesAllRepos()
 	if repoFilter != "" {
 		repoLabel = repoFilter + " ▾"
 	}
@@ -4705,7 +4700,7 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-				myui.Text(nfTr(s, "全部最近", "All Recent")).Style(
+				myui.Text(locales.NotesAllRecent()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
@@ -4741,7 +4736,7 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 						)
 					})
 					myui.Box().Style(style.Width(1), style.Height(12), style.Background(c.border))
-					myui.Text(nfTr(s, "全部 ▾", "All ▾")).Style(
+					myui.Text(locales.NotesAll()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(c.ink),
@@ -4749,7 +4744,7 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 					)
 				})
 			})
-			myui.Text(nfTr(s, "最近 ▾", "Recent ▾")).Style(
+			myui.Text(locales.NotesRecent()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.TextColor(c.muted),
@@ -4894,13 +4889,13 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 						icon string
 						text string
 					}{
-						{"all", "", nfTr(s, "全部 14", "All 14")},
-						{"doc", "notes", nfTr(s, "块文档 8", "Docs 8")},
-						{"base", "catalog", nfTr(s, "多维库 3", "Bases 3")},
-						{"canvas", "idea", nfTr(s, "自由画布 2", "Canvas 2")},
-						{"media", "video", nfTr(s, "媒体记录 1", "Media 1")},
-						{"assets", "media", nfTr(s, "素材", "Assets")},
-						{"apps", "devices", nfTr(s, "已安装应用", "Apps")},
+						{"all", "", locales.NotesAll14()},
+						{"doc", "notes", locales.NotesDocs8()},
+						{"base", "catalog", locales.NotesBases3()},
+						{"canvas", "idea", locales.NotesCanvas2()},
+						{"media", "video", locales.NotesMedia1()},
+						{"assets", "media", locales.NotesAssets()},
+						{"apps", "devices", locales.NotesApps()},
 					}
 					for _, ct := range cats {
 						cur := ct
@@ -4951,7 +4946,7 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 				Style(style.Padding(4, 16, 24, 16), style.Gap(14), style.Width(style.Percent(100))).
 				Children(func() {
 					if len(filtered) == 0 {
-						components.EmptyCard(nfTr(s, "当前分类暂无项目", "No items in this category"), "", "", "", nil, p)
+						components.EmptyCard(locales.NotesNoItemsInThis(), "", "", "", nil, p)
 						return
 					}
 					for rowStart := 0; rowStart < len(filtered); rowStart += 4 {
@@ -5198,22 +5193,22 @@ func renderNotesMediaTopBar(p components.Palette, c nfPalette, s *shell.Shell, s
 				)
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				myui.Textf(nfTr(s, "第 %d 稿", "v%d"), activeVersion).Style(
+				myui.Textf(locales.NotesVD(), activeVersion).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.TextColor(c.faint),
 					style.NoWrap(true),
 				)
-				components.IconButton("clock", nfTr(s, "版本历史", "History"), false, p).OnClick(func() {
+				components.IconButton("clock", locales.NotesHistory(), false, p).OnClick(func() {
 					st.loadHistoryRPC(s, activeEntry.ID)
 				})
-				components.IconButton("thread", nfTr(s, "评论", "Comments"), false, p).OnClick(func() {
+				components.IconButton("thread", locales.NotesComments(), false, p).OnClick(func() {
 					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
 					st.mu.Unlock()
 					st.bump(s)
 				})
-				components.IconButton("more", nfTr(s, "更多", "More"), false, p).OnClick(func() {
+				components.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
 					st.mu.Lock()
 					st.MoreMenuOpen = !st.MoreMenuOpen
 					st.mu.Unlock()
@@ -5266,8 +5261,8 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 			// Sub-tabs row: "媒体记录 3 | 文件 0" on left, "02:22" on right
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				nfSegmentedControl(c, subTab, []nfSegOption{
-					{ID: "records", Label: "media-subtab-records", Text: nfTr(s, "媒体记录 3", "Media 3")},
-					{ID: "files", Label: "media-subtab-files", Text: nfTr(s, "文件 0", "Files 0")},
+					{ID: "records", Label: "media-subtab-records", Text: locales.NotesMedia3()},
+					{ID: "files", Label: "media-subtab-files", Text: locales.NotesFiles0()},
 				}, func(id string) {
 					st.mu.Lock()
 					st.MediaSubTab = id
@@ -5282,7 +5277,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 			})
 
 			if subTab == "files" {
-				components.EmptyCard(nfTr(s, "暂无附件文件", "No attached files"), "", "", "", nil, p)
+				components.EmptyCard(locales.NotesNoAttachedFiles(), "", "", "", nil, p)
 				return
 			}
 
@@ -5329,9 +5324,9 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							myui.Text("01:34").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
-							playLbl := nfTr(s, "▷ 播放预览", "▷ Preview")
+							playLbl := locales.NotesPreview()
 							if vidPlaying {
-								playLbl = nfTr(s, "⏸ 暂停预览", "⏸ Pause")
+								playLbl = locales.NotesPause2()
 							}
 							components.ActionButton(playLbl, components.ButtonSecondary, p).Label("media-video-play").OnClick(func() {
 								st.mu.Lock()
@@ -5389,9 +5384,9 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							myui.Text("00:48").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
-							playLbl := nfTr(s, "▷ 播放", "▷ Play")
+							playLbl := locales.NotesPlay()
 							if audPlaying {
-								playLbl = nfTr(s, "⏸ 暂停", "⏸ Pause")
+								playLbl = locales.NotesPause()
 							}
 							components.ActionButton(playLbl, components.ButtonSecondary, p).Label("media-audio-play").OnClick(func() {
 								st.mu.Lock()
@@ -5399,7 +5394,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 								playingNow := st.MediaAudioPlaying
 								st.mu.Unlock()
 								if s != nil && s.Toasts != nil && playingNow {
-									s.Toasts.Push(time.Now(), nfTr(s, "音频预览", "Audio Preview"), "console-review.m4a (00:48)", components.TagToneInfo, 2*time.Second)
+									s.Toasts.Push(time.Now(), locales.NotesAudioPreview(), "console-review.m4a (00:48)", components.TagToneInfo, 2*time.Second)
 								}
 								st.bump(s)
 							})
@@ -5450,9 +5445,9 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							myui.Text("未解决 1/2").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.muted))
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-								hideLbl := nfTr(s, "隐藏标注", "Hide Pins")
+								hideLbl := locales.NotesHidePins()
 								if hideAnn {
-									hideLbl = nfTr(s, "显示标注", "Show Pins")
+									hideLbl = locales.NotesShowPins()
 								}
 								components.ActionButton(hideLbl, components.ButtonGhost, p).Label("media-ann-hide").OnClick(func() {
 									st.mu.Lock()
@@ -5460,7 +5455,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 									st.mu.Unlock()
 									st.bump(s)
 								})
-								components.ActionButton(nfTr(s, "仅看未解决", "Unresolved"), components.ButtonGhost, p).Label("media-ann-unresolved").OnClick(func() {
+								components.ActionButton(locales.NotesUnresolved(), components.ButtonGhost, p).Label("media-ann-unresolved").OnClick(func() {
 									st.mu.Lock()
 									st.MediaUnresolvedOnly = !st.MediaUnresolvedOnly
 									st.mu.Unlock()
@@ -5470,7 +5465,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 								if boxSelect {
 									boxBtnKind = components.ButtonSecondary
 								}
-								components.ActionButton(nfTr(s, "框选标注", "Box Annotate"), boxBtnKind, p).Label("media-ann-box").OnClick(func() {
+								components.ActionButton(locales.NotesBoxAnnotate(), boxBtnKind, p).Label("media-ann-box").OnClick(func() {
 									st.mu.Lock()
 									st.MediaBoxSelectMode = !st.MediaBoxSelectMode
 									st.mu.Unlock()

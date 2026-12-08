@@ -355,15 +355,17 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 // Toolbar renders VibeValley's canonical single 44px draggable page header right beside the left rail
 // (matching apps/mac/ui/design/layout.tsx PageHeader: h-11, px-4, gap-2, border-b border-line, windowDrag).
 func Toolbar(p Palette, left func(), right func()) myui.Element {
-	padRight := float32(16)
-	if bar := myui.Current().TitleBar().Get(); bar.Right > 0 {
-		padRight += bar.Right
-	}
 	return myui.Row().DragWindow().Style(
 		style.Height(44),
 		style.Width(style.Percent(100)),
 		style.NoShrink(true),
-		style.Padding(0, padRight, 0, 16),
+		style.Dynamic(func() style.Attr {
+			padRight := float32(16)
+			if bar := myui.Current().TitleBar().Get(); bar.Right > 0 {
+				padRight += bar.Right
+			}
+			return style.Padding(0, padRight, 0, 16)
+		}),
 		style.Gap(8),
 		style.Align(style.Center),
 		style.Justify(style.SpaceBetween),

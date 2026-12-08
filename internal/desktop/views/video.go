@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -352,7 +353,7 @@ func renderVideoView(w *Workbench, s *shell.Shell) {
 					renderVideoOpenFolderBar(p, s, st)
 				}
 				if statusMsg != "" {
-					components.NoticeStrip("info", statusMsg, s.L("关闭", "Dismiss"), components.TagToneOk, func() {
+					components.NoticeStrip("info", statusMsg, locales.CommonDismiss(), components.TagToneOk, func() {
 						st.mu.Lock()
 						st.StatusMessage = ""
 						st.mu.Unlock()
@@ -376,7 +377,7 @@ func renderVideoGalleryTopBar(
 ) {
 	components.Toolbar(p, func() {
 		components.Icon("video", 15, p.Accent)
-		myui.Text(s.L("Dolly 工程库", "Dolly Projects")).Style(
+		myui.Text(locales.VideoDollyProjects()).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(14),
 			style.FontWeight(500),
@@ -402,7 +403,7 @@ func renderVideoGalleryTopBar(
 			Children(func() {
 				components.Icon("search", 13.5, p.Faint)
 				inp := myui.TextInputBase(st.GallerySearch)
-				inp.Placeholder(s.L("搜索工程...", "Search projects..."))
+				inp.Placeholder(locales.VideoSearchProjects())
 				inp.Label("video-gallery-search").Style(
 					style.Grow(1),
 					style.MinWidth(0),
@@ -415,20 +416,20 @@ func renderVideoGalleryTopBar(
 				)
 			})
 
-		components.IconButton("refresh", s.L("刷新工程库", "Refresh Catalog"), false, p).
+		components.IconButton("refresh", locales.VideoRefreshCatalog(), false, p).
 			Label("video-gallery-refresh").
 			OnClick(func() {
 				st.mu.Lock()
-				st.StatusMessage = fmt.Sprintf("%s (%d)", s.L("已刷新 Dolly 工程库", "Refreshed Dolly catalog"), len(st.Catalog))
+				st.StatusMessage = fmt.Sprintf("%s (%d)", locales.VideoRefreshedDollyCatalog(), len(st.Catalog))
 				st.mu.Unlock()
 				st.bump(s)
 			})
 
-		components.IconButton("folder", s.L("打开本地目录", "Open Folder"), openFolderOpen, p).
+		components.IconButton("folder", locales.VideoOpenFolder(), openFolderOpen, p).
 			Label("video-gallery-open-folder").
 			OnClick(func() {
 				if s.Host != nil && s.Host.MainWindow() != nil {
-					if picked, err := platform.PickFolder(s.L("选择 Dolly 工程目录", "Select Dolly Project Folder")); err == nil && picked != "" {
+					if picked, err := platform.PickFolder(locales.VideoSelectDollyProjectFolder()); err == nil && picked != "" {
 						st.openFolderProject(s, picked)
 						return
 					}
@@ -440,7 +441,7 @@ func renderVideoGalleryTopBar(
 				st.bump(s)
 			})
 
-		components.IconButton("add", s.L("新建 Dolly 工程", "New Dolly Project"), newDialogOpen, p).
+		components.IconButton("add", locales.VideoNewDollyProject(), newDialogOpen, p).
 			Label("video-gallery-new-project").
 			OnClick(func() {
 				st.mu.Lock()
@@ -466,17 +467,17 @@ func renderVideoNewProjectBar(p components.Palette, s *shell.Shell, st *videoVie
 		).
 		Children(func() {
 			components.Icon("video", 14, p.Accent)
-			myui.Text(s.L("新建 Dolly 工程", "New Dolly Project")).Style(
+			myui.Text(locales.VideoNewDollyProject()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
 				style.NoWrap(true),
 			)
-			components.TextField(st.NewProjectInput, s.L("工程名称，如 P012-launch-reel", "Project name, e.g. P012-launch-reel"), p).
+			components.TextField(st.NewProjectInput, locales.VideoProjectNameEG(), p).
 				Label("video-new-project-input").
 				Style(style.Width(280))
-			components.ActionButton(s.L("创建并打开", "Create & Open"), components.ButtonPrimary, p).
+			components.ActionButton(locales.VideoCreateOpen(), components.ButtonPrimary, p).
 				Label("video-create-confirm").
 				OnClick(func() {
 					name := strings.TrimSpace(st.NewProjectInput.Get())
@@ -485,7 +486,7 @@ func renderVideoNewProjectBar(p components.Palette, s *shell.Shell, st *videoVie
 					}
 					st.createAndOpenProject(s, name)
 				})
-			components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).
+			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
 				OnClick(func() {
 					st.mu.Lock()
 					st.NewDialogOpen = false
@@ -509,17 +510,17 @@ func renderVideoOpenFolderBar(p components.Palette, s *shell.Shell, st *videoVie
 		).
 		Children(func() {
 			components.Icon("folder", 14, p.Muted)
-			myui.Text(s.L("打开本地 Dolly 目录", "Open Local Dolly Folder")).Style(
+			myui.Text(locales.VideoOpenLocalDollyFolder()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
 				style.NoWrap(true),
 			)
-			components.TextField(st.OpenFolderInput, s.L("输入本地工程目录路径...", "/path/to/dolly-project"), p).
+			components.TextField(st.OpenFolderInput, locales.VideoPathToDollyProject(), p).
 				Label("video-open-folder-input").
 				Style(style.Width(300))
-			components.ActionButton(s.L("扫描并打开", "Scan & Open"), components.ButtonPrimary, p).
+			components.ActionButton(locales.VideoScanOpen(), components.ButtonPrimary, p).
 				Label("video-open-folder-confirm").
 				OnClick(func() {
 					dir := strings.TrimSpace(st.OpenFolderInput.Get())
@@ -528,7 +529,7 @@ func renderVideoOpenFolderBar(p components.Palette, s *shell.Shell, st *videoVie
 					}
 					st.openFolderProject(s, dir)
 				})
-			components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).
+			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
 				OnClick(func() {
 					st.mu.Lock()
 					st.OpenFolderOpen = false
@@ -545,89 +546,91 @@ func renderDollyGalleryGrid(
 	catalog []*dollyCatalogEntry,
 	visibleLimit int,
 ) {
-	query := strings.TrimSpace(strings.ToLower(st.GallerySearch.Get()))
-	filtered := make([]*dollyCatalogEntry, 0, len(catalog))
-	for _, item := range catalog {
-		if query != "" {
-			hay := strings.ToLower(item.Name + " " + item.Blurb + " " + item.ID)
-			if !strings.Contains(hay, query) {
-				continue
+	myui.Dynamic(func() {
+		query := strings.TrimSpace(strings.ToLower(st.GallerySearch.Get()))
+		filtered := make([]*dollyCatalogEntry, 0, len(catalog))
+		for _, item := range catalog {
+			if query != "" {
+				hay := strings.ToLower(item.Name + " " + item.Blurb + " " + item.ID)
+				if !strings.Contains(hay, query) {
+					continue
+				}
 			}
+			filtered = append(filtered, item)
 		}
-		filtered = append(filtered, item)
-	}
 
-	if len(filtered) == 0 {
-		myui.Column().
-			Label("video-empty-state").
-			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
-			Children(func() {
-				myui.Box().Style(style.Width(420)).Children(func() {
-					components.EmptyCard(
-						s.L("未找到匹配的 Dolly 工程", "No matching Dolly projects"),
-						s.L("尝试清空搜索关键词，或创建一个新的动态图形视频工程。", "Clear your search filter or create a new Dolly motion project."),
-						s.L("新建工程", "New Project"),
-						"",
-						func() {
-							st.mu.Lock()
-							st.NewDialogOpen = true
-							st.mu.Unlock()
-							st.bump(s)
-						},
-						p,
-					)
-				})
-			})
-		return
-	}
-
-	if visibleLimit <= 0 {
-		visibleLimit = 12
-	}
-	visible := filtered
-	remaining := 0
-	if len(filtered) > visibleLimit {
-		visible = filtered[:visibleLimit]
-		remaining = len(filtered) - visibleLimit
-	}
-
-	components.ScrollContainer(p, func() {
-		myui.Column().
-			Label("video-gallery-grid").
-			Style(
-				style.Width(style.Percent(100)),
-				style.Padding(24),
-				style.Gap(16),
-			).
-			Children(func() {
-				const cols = 4
-				for rowStart := 0; rowStart < len(visible); rowStart += cols {
-					rowEnd := min(rowStart+cols, len(visible))
-					myui.Row().
-						Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).
-						Children(func() {
-							for i := rowStart; i < rowEnd; i++ {
-								renderDollyProjectCard(p, s, st, visible[i])
-							}
-						})
-				}
-
-				if remaining > 0 {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center), style.PaddingTop(4)).Children(func() {
-						components.ActionButton(
-							fmt.Sprintf("%s (%d)", s.L("加载更多工程", "Load more projects"), remaining),
-							components.ButtonSecondary,
+		if len(filtered) == 0 {
+			myui.Column().
+				Label("video-empty-state").
+				Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
+				Children(func() {
+					myui.Box().Style(style.Width(420)).Children(func() {
+						components.EmptyCard(
+							locales.VideoNoMatchingDollyProjects(),
+							locales.VideoClearYourSearchFilter(),
+							locales.VideoNewProject(),
+							"",
+							func() {
+								st.mu.Lock()
+								st.NewDialogOpen = true
+								st.mu.Unlock()
+								st.bump(s)
+							},
 							p,
-						).Label("video-gallery-load-more").OnClick(func() {
-							st.mu.Lock()
-							st.VisibleLimit += 12
-							st.mu.Unlock()
-							st.bump(s)
-						})
+						)
 					})
-				}
-			})
-	}).Style(style.Grow(1), style.MinHeight(0))
+				})
+			return
+		}
+
+		if visibleLimit <= 0 {
+			visibleLimit = 12
+		}
+		visible := filtered
+		remaining := 0
+		if len(filtered) > visibleLimit {
+			visible = filtered[:visibleLimit]
+			remaining = len(filtered) - visibleLimit
+		}
+
+		components.ScrollContainer(p, func() {
+			myui.Column().
+				Label("video-gallery-grid").
+				Style(
+					style.Width(style.Percent(100)),
+					style.Padding(24),
+					style.Gap(16),
+				).
+				Children(func() {
+					const cols = 4
+					for rowStart := 0; rowStart < len(visible); rowStart += cols {
+						rowEnd := min(rowStart+cols, len(visible))
+						myui.Row().
+							Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).
+							Children(func() {
+								for i := rowStart; i < rowEnd; i++ {
+									renderDollyProjectCard(p, s, st, visible[i])
+								}
+							})
+					}
+
+					if remaining > 0 {
+						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center), style.PaddingTop(4)).Children(func() {
+							components.ActionButton(
+								fmt.Sprintf("%s (%d)", locales.VideoLoadMoreProjects(), remaining),
+								components.ButtonSecondary,
+								p,
+							).Label("video-gallery-load-more").OnClick(func() {
+								st.mu.Lock()
+								st.VisibleLimit += 12
+								st.mu.Unlock()
+								st.bump(s)
+							})
+						})
+					}
+				})
+		}).Style(style.Grow(1), style.MinHeight(0))
+	})
 }
 
 func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewState, entry *dollyCatalogEntry) {
@@ -755,7 +758,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 
 	// Top 44px Studio Toolbar matching VideoTopBar.tsx
 	components.Toolbar(p, func() {
-		components.ActionButtonWithIcon("back", s.L("工程库", "Projects"), components.ButtonGhost, p).
+		components.ActionButtonWithIcon("back", locales.VideoProjects(), components.ButtonGhost, p).
 			Label("video-back-gallery").
 			Style(style.Height(28), style.PaddingX(8)).
 			OnClick(func() {
@@ -766,7 +769,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 				st.mu.Unlock()
 				st.bump(s)
 			})
-		components.IconToggleButton("sidebar", 14, s.L("工程文件栏", "Project Files"), leftPaneOpen, p).
+		components.IconToggleButton("sidebar", 14, locales.VideoProjectFiles(), leftPaneOpen, p).
 			Label("video-toggle-left-pane").
 			OnClick(func() {
 				st.mu.Lock()
@@ -808,7 +811,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 				st.bump(s)
 			})
 
-		components.IconToggleButton("wbRect", 14, s.L("节点边框", "Show Boxes"), showBoxes, p).
+		components.IconToggleButton("wbRect", 14, locales.VideoShowBoxes(), showBoxes, p).
 			Label("video-toggle-boxes").
 			OnClick(func() {
 				st.mu.Lock()
@@ -817,7 +820,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 				st.bump(s)
 			})
 
-		components.IconToggleButton("wbFrame", 14, s.L("安全框", "Safe Area"), showSafe, p).
+		components.IconToggleButton("wbFrame", 14, locales.VideoSafeArea(), showSafe, p).
 			Label("video-toggle-safe").
 			OnClick(func() {
 				st.mu.Lock()
@@ -828,7 +831,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 
 		myui.Box().Style(style.Width(1), style.Height(14), style.Background(p.Line), style.NoShrink(true))
 
-		components.ActionButtonWithIcon("download", s.L("导出", "Export"), components.ButtonPrimary, p).
+		components.ActionButtonWithIcon("download", locales.VideoExport(), components.ButtonPrimary, p).
 			Label("video-export-menu-btn").
 			Style(style.Height(28)).
 			OnClick(func() {
@@ -838,7 +841,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 				st.bump(s)
 			})
 
-		components.IconToggleButton("sidebarRight", 14, s.L("检视器", "Toggle Inspector"), inspectorOpen, p).
+		components.IconToggleButton("sidebarRight", 14, locales.VideoToggleInspector(), inspectorOpen, p).
 			Label("video-toggle-inspector").
 			OnClick(func() {
 				st.mu.Lock()
@@ -863,24 +866,24 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 				style.BorderColor(p.Line),
 			).
 			Children(func() {
-				myui.Text(s.L("选择导出格式:", "Export target:")).Style(
+				myui.Text(locales.VideoExportTarget()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
-				components.ActionButtonWithIcon("media", s.L("导出当前帧 SVG", "Export Frame SVG"), components.ButtonSecondary, p).
+				components.ActionButtonWithIcon("media", locales.VideoExportFrameSvg(), components.ButtonSecondary, p).
 					Label("video-export-svg").
 					Style(style.Height(26)).
 					OnClick(func() {
 						st.exportPosterFrame(s, proj, p.Dark)
 					})
-				components.ActionButtonWithIcon("image", s.L("导出当前帧 PNG", "Export Frame PNG"), components.ButtonSecondary, p).
+				components.ActionButtonWithIcon("image", locales.VideoExportFramePng(), components.ButtonSecondary, p).
 					Label("video-export-png").
 					Style(style.Height(26)).
 					OnClick(func() {
 						st.exportFramePNG(s, proj, p.Dark)
 					})
-				components.ActionButtonWithIcon("video", s.L("导出 MP4 视频", "Export MP4 Video"), components.ButtonPrimary, p).
+				components.ActionButtonWithIcon("video", locales.VideoExportMp4Video(), components.ButtonPrimary, p).
 					Label("video-export-mp4").
 					Style(style.Height(26)).
 					OnClick(func() {
@@ -890,7 +893,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 	}
 
 	if statusMsg != "" {
-		components.NoticeStrip("check", statusMsg, s.L("关闭", "Dismiss"), components.TagToneOk, func() {
+		components.NoticeStrip("check", statusMsg, locales.CommonDismiss(), components.TagToneOk, func() {
 			st.mu.Lock()
 			st.StatusMessage = ""
 			st.mu.Unlock()
@@ -992,96 +995,98 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 }
 
 func renderVideoLeftPane(p components.Palette, s *shell.Shell, st *videoViewState, proj *dollyCatalogEntry, activeFile string) {
-	query := strings.TrimSpace(strings.ToLower(st.FileFilter.Get()))
-	st.mu.Lock()
-	files := append([]dollyProjectAssetFile(nil), proj.Files...)
-	st.mu.Unlock()
+	myui.Dynamic(func() {
+		query := strings.TrimSpace(strings.ToLower(st.FileFilter.Get()))
+		st.mu.Lock()
+		files := append([]dollyProjectAssetFile(nil), proj.Files...)
+		st.mu.Unlock()
 
-	var scenes, manifests, audios, assets []dollyProjectAssetFile
-	for _, f := range files {
-		if query != "" && !strings.Contains(strings.ToLower(f.Path+" "+f.Name), query) {
-			continue
+		var scenes, manifests, audios, assets []dollyProjectAssetFile
+		for _, f := range files {
+			if query != "" && !strings.Contains(strings.ToLower(f.Path+" "+f.Name), query) {
+				continue
+			}
+			switch f.Kind {
+			case "Script", "Spec":
+				scenes = append(scenes, f)
+			case "Manifest":
+				manifests = append(manifests, f)
+			case "Audio":
+				audios = append(audios, f)
+			default:
+				assets = append(assets, f)
+			}
 		}
-		switch f.Kind {
-		case "Script", "Spec":
-			scenes = append(scenes, f)
-		case "Manifest":
-			manifests = append(manifests, f)
-		case "Audio":
-			audios = append(audios, f)
-		default:
-			assets = append(assets, f)
-		}
-	}
 
-	myui.Column().
-		Label("video-left-pane").
-		Style(
-			style.Width(232),
-			style.NoShrink(true),
-			style.Height(style.Percent(100)),
-			style.Background(p.Side),
-			style.BorderWidth(0, 1, 0, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			// Filter + New Scene + Reload Project
-			myui.Row().
-				Style(
-					style.NoShrink(true),
-					style.Padding(8),
-					style.Gap(4),
-					style.Align(style.Center),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					inp := myui.TextInputBase(st.FileFilter)
-					inp.Placeholder(s.L("筛选工程文件...", "Filter files..."))
-					inp.Label("video-file-filter").Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Height(26),
-						style.PaddingX(8),
-						style.Radius(6),
-						style.Background(p.Page),
-						style.BorderWidth(1),
+		myui.Column().
+			Label("video-left-pane").
+			Style(
+				style.Width(232),
+				style.NoShrink(true),
+				style.Height(style.Percent(100)),
+				style.Background(p.Side),
+				style.BorderWidth(0, 1, 0, 0),
+				style.BorderColor(p.Line),
+			).
+			Children(func() {
+				// Filter + New Scene + Reload Project
+				myui.Row().
+					Style(
+						style.NoShrink(true),
+						style.Padding(8),
+						style.Gap(4),
+						style.Align(style.Center),
+						style.BorderWidth(0, 0, 1, 0),
 						style.BorderColor(p.Line),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.TextColor(p.Ink),
-					)
-					components.IconToggleButton("add", 13.5, s.L("新建场景脚本", "New Scene"), false, p).
-						Label("video-new-scene-btn").
-						OnClick(func() {
-							st.addNewSceneFile(s, proj)
-						})
-					components.IconToggleButton("refresh", 13, s.L("重新加载工程", "Reload Project"), false, p).
-						Label("video-reload-project").
-						OnClick(func() {
-							st.reloadProjectFiles(s, proj)
-						})
-				})
-
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Padding(6, 0, 10, 0), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-					total := len(scenes) + len(manifests) + len(audios) + len(assets)
-					if total == 0 {
-						myui.Text(s.L("未找到匹配文件", "No matching project files")).Style(
+					).
+					Children(func() {
+						inp := myui.TextInputBase(st.FileFilter)
+						inp.Placeholder(locales.VideoFilterFiles())
+						inp.Label("video-file-filter").Style(
+							style.Grow(1),
+							style.MinWidth(0),
+							style.Height(26),
+							style.PaddingX(8),
+							style.Radius(6),
+							style.Background(p.Page),
+							style.BorderWidth(1),
+							style.BorderColor(p.Line),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.TextColor(p.Faint),
-							style.Padding(12),
+							style.TextColor(p.Ink),
 						)
-						return
-					}
-					renderVideoFileSection(p, s, st, proj, s.L("场景脚本", "Scenes"), scenes, activeFile)
-					renderVideoFileSection(p, s, st, proj, s.L("配置文件", "Manifest"), manifests, activeFile)
-					renderVideoFileSection(p, s, st, proj, s.L("音轨素材", "Audio"), audios, activeFile)
-					renderVideoFileSection(p, s, st, proj, s.L("其他资源", "Assets"), assets, activeFile)
-				})
-			}).Style(style.Grow(1), style.MinHeight(0))
-		})
+						components.IconToggleButton("add", 13.5, locales.VideoNewScene(), false, p).
+							Label("video-new-scene-btn").
+							OnClick(func() {
+								st.addNewSceneFile(s, proj)
+							})
+						components.IconToggleButton("refresh", 13, locales.VideoReloadProject(), false, p).
+							Label("video-reload-project").
+							OnClick(func() {
+								st.reloadProjectFiles(s, proj)
+							})
+					})
+
+				components.ScrollContainer(p, func() {
+					myui.Column().Style(style.Padding(6, 0, 10, 0), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+						total := len(scenes) + len(manifests) + len(audios) + len(assets)
+						if total == 0 {
+							myui.Text(locales.VideoNoMatchingProjectFiles()).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12),
+								style.TextColor(p.Faint),
+								style.Padding(12),
+							)
+							return
+						}
+						renderVideoFileSection(p, s, st, proj, locales.VideoScenes(), scenes, activeFile)
+						renderVideoFileSection(p, s, st, proj, locales.VideoManifest(), manifests, activeFile)
+						renderVideoFileSection(p, s, st, proj, locales.VideoAudio2(), audios, activeFile)
+						renderVideoFileSection(p, s, st, proj, locales.VideoAssets(), assets, activeFile)
+					})
+				}).Style(style.Grow(1), style.MinHeight(0))
+			})
+	})
 }
 
 func renderVideoFileSection(
@@ -1227,10 +1232,10 @@ func renderDollyTimelineBar(
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
 						playIcon := "play"
-						playLabel := s.L("播放", "Play")
+						playLabel := locales.CommonPlay()
 						if playing {
 							playIcon = "stop"
-							playLabel = s.L("暂停", "Pause")
+							playLabel = locales.CommonPause()
 						}
 						components.IconButton(playIcon, playLabel, playing, p).
 							Label("video-play-btn").
@@ -1247,7 +1252,7 @@ func renderDollyTimelineBar(
 								st.mu.Unlock()
 								st.bump(s)
 							})
-						components.IconButton("refresh", s.L("重播", "Replay"), false, p).
+						components.IconButton("refresh", locales.VideoReplay(), false, p).
 							Label("video-replay-btn").
 							OnClick(func() {
 								st.mu.Lock()
@@ -1260,12 +1265,12 @@ func renderDollyTimelineBar(
 								st.mu.Unlock()
 								st.bump(s)
 							})
-						components.IconButton("previous", s.L("上一帧", "Step Back"), false, p).
+						components.IconButton("previous", locales.VideoStepBack(), false, p).
 							Label("video-step-back-btn").
 							OnClick(func() {
 								st.seekRelativeFrames(s, proj, -1)
 							})
-						components.IconButton("next", s.L("下一帧", "Step Forward"), false, p).
+						components.IconButton("next", locales.VideoStepForward(), false, p).
 							Label("video-step-fwd-btn").
 							OnClick(func() {
 								st.seekRelativeFrames(s, proj, 1)
@@ -1338,7 +1343,7 @@ func renderDollyTimelineBar(
 
 					// Timeline Zoom (- / Fit / +), Rate, Loop, Timecode & Frame Counter
 					myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-						components.CompactIconButton("minus", s.L("缩小时间轴", "Zoom Out"), components.CompactToneDefault, p).
+						components.CompactIconButton("minus", locales.VideoZoomOut(), components.CompactToneDefault, p).
 							Label("video-tl-zoom-out").
 							OnClick(func() {
 								st.mu.Lock()
@@ -1355,7 +1360,7 @@ func renderDollyTimelineBar(
 								st.mu.Unlock()
 								st.bump(s)
 							})
-						components.CompactIconButton("add", s.L("放大时间轴", "Zoom In"), components.CompactToneDefault, p).
+						components.CompactIconButton("add", locales.VideoZoomIn(), components.CompactToneDefault, p).
 							Label("video-tl-zoom-in").
 							OnClick(func() {
 								st.mu.Lock()
@@ -1383,7 +1388,7 @@ func renderDollyTimelineBar(
 								st.mu.Unlock()
 								st.bump(s)
 							})
-						components.IconToggleButton("retry", 13, s.L("循环播放", "Loop"), looping, p).
+						components.IconToggleButton("retry", 13, locales.VideoLoop(), looping, p).
 							Label("video-loop-btn").
 							OnClick(func() {
 								st.mu.Lock()
@@ -1414,7 +1419,7 @@ func renderDollyTimelineBar(
 			myui.Column().Style(style.Padding(7, 12, 9, 12), style.Gap(5)).Children(func() {
 				// 1. Scene Track
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(s.L("场景轨道", "Scenes")).Style(
+					myui.Text(locales.VideoScenes2()).Style(
 						style.Width(58),
 						style.NoShrink(true),
 						style.Font(components.DefaultTypography.Sans),
@@ -1473,7 +1478,7 @@ func renderDollyTimelineBar(
 
 				// 2. Camera / Keyframe Track
 				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(s.L("关键帧", "Keyframes")).Style(
+					myui.Text(locales.VideoKeyframes()).Style(
 						style.Width(58),
 						style.NoShrink(true),
 						style.Font(components.DefaultTypography.Sans),
@@ -1524,7 +1529,7 @@ func renderDollyTimelineBar(
 								})
 						}
 
-						components.ActionButtonWithIcon("add", s.L("关键帧", "Keyframe"), components.ButtonSecondary, p).
+						components.ActionButtonWithIcon("add", locales.VideoKeyframe(), components.ButtonSecondary, p).
 							Label("video-add-keyframe").
 							Style(style.Height(22), style.PaddingX(7)).
 							OnClick(func() {
@@ -1550,7 +1555,7 @@ func renderDollyTimelineBar(
 
 				// 3. Audio Track
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(s.L("音轨", "Audio")).Style(
+					myui.Text(locales.VideoAudio()).Style(
 						style.Width(58),
 						style.NoShrink(true),
 						style.Font(components.DefaultTypography.Sans),
@@ -1559,7 +1564,7 @@ func renderDollyTimelineBar(
 						style.TextColor(p.Faint),
 					)
 					if len(proj.AudioTracks) == 0 {
-						myui.Text(s.L("暂无音轨", "No audio tracks")).Style(
+						myui.Text(locales.VideoNoAudioTracks()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(p.Faint),
@@ -1635,9 +1640,9 @@ func renderDollyInspectorPanel(
 				).
 				Children(func() {
 					segmentedTabs([]labeledSegment{
-						{ID: "inspector", Display: s.L("节点检视", "Inspector"), TestLabel: "Dolly Inspector", Icon: "indent"},
-						{ID: "code", Display: s.L("脚本", "Script"), TestLabel: "Dolly Script", Icon: "terminal"},
-						{ID: "activity", Display: s.L("记录", "Activity"), TestLabel: "Dolly Activity", Icon: "log"},
+						{ID: "inspector", Display: locales.VideoInspector(), TestLabel: "Dolly Inspector", Icon: "indent"},
+						{ID: "code", Display: locales.VideoScript(), TestLabel: "Dolly Script", Icon: "terminal"},
+						{ID: "activity", Display: locales.VideoActivity(), TestLabel: "Dolly Activity", Icon: "log"},
 					}, activeTab, true, func(next string) {
 						st.mu.Lock()
 						st.InspectorTab = next
@@ -1658,191 +1663,193 @@ func renderDollyInspectorPanel(
 }
 
 func renderDollyNodesTab(p components.Palette, s *shell.Shell, st *videoViewState, proj *dollyCatalogEntry, selectedNodeID string) {
-	q := strings.TrimSpace(strings.ToLower(st.OutlineSearch.Get()))
-	rows := flattenDollyOutline(&proj.Spec.Root, 0)
-	filtered := make([]dollyOutlineRow, 0, len(rows))
-	var selectedRow *dollyOutlineRow
-	for i := range rows {
-		r := rows[i]
-		if q != "" && !strings.Contains(strings.ToLower(r.ID+" "+r.Kind+" "+r.Summary), q) {
-			continue
+	myui.Dynamic(func() {
+		q := strings.TrimSpace(strings.ToLower(st.OutlineSearch.Get()))
+		rows := flattenDollyOutline(&proj.Spec.Root, 0)
+		filtered := make([]dollyOutlineRow, 0, len(rows))
+		var selectedRow *dollyOutlineRow
+		for i := range rows {
+			r := rows[i]
+			if q != "" && !strings.Contains(strings.ToLower(r.ID+" "+r.Kind+" "+r.Summary), q) {
+				continue
+			}
+			filtered = append(filtered, r)
+			if r.ID == selectedNodeID {
+				cp := r
+				selectedRow = &cp
+			}
 		}
-		filtered = append(filtered, r)
-		if r.ID == selectedNodeID {
-			cp := r
+		if selectedRow == nil && len(filtered) > 0 {
+			cp := filtered[0]
 			selectedRow = &cp
 		}
-	}
-	if selectedRow == nil && len(filtered) > 0 {
-		cp := filtered[0]
-		selectedRow = &cp
-	}
 
-	myui.Column().Label("video-inspector-nodes").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		myui.Box().Style(style.Padding(8, 10, 8, 10), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
-			components.SearchField(st.OutlineSearch, s.L("筛选场景节点...", "Filter scene nodes..."), p)
-		})
-
-		components.ScrollContainer(p, func() {
-			myui.Column().Style(style.Padding(8), style.Gap(2), style.Width(style.Percent(100))).Children(func() {
-				for _, row := range filtered {
-					r := row
-					isSel := selectedRow != nil && selectedRow.ID == r.ID
-					bg := style.Transparent
-					if isSel {
-						bg = p.Selected
-					}
-					myui.ButtonBase().
-						Label("dolly-node-"+r.ID).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Width(style.Percent(100)),
-							style.Padding(5, 8, 5, float32(8+min(r.Depth, 5)*12)),
-							style.Gap(6),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-							style.Radius(5),
-							style.Background(bg),
-							style.Cursor(style.CursorPointer),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							st.mu.Lock()
-							st.SelectedNodeID = r.ID
-							st.SyncedPropNodeID = r.ID
-							st.PropFillInput.Set(r.FillHex)
-							txt := ""
-							if r.NodePtr != nil {
-								txt = r.NodePtr.Text
-								if txt == "" {
-									txt = r.NodePtr.Label
-								}
-							}
-							st.PropTextInput.Set(txt)
-							st.mu.Unlock()
-							st.bump(s)
-						}).
-						Children(func() {
-							myui.Text(r.Kind+" · "+r.ID).Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(11.5),
-								style.FontWeight(400),
-								style.TextColor(p.Ink),
-								style.NoWrap(true),
-							)
-							if r.Summary != "" {
-								myui.Text(r.Summary).Style(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(10),
-									style.TextColor(p.Faint),
-									style.NoWrap(true),
-								)
-							}
-						})
-				}
+		myui.Column().Label("video-inspector-nodes").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
+			myui.Box().Style(style.Padding(8, 10, 8, 10), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
+				components.SearchField(st.OutlineSearch, locales.VideoFilterSceneNodes(), p)
 			})
-		}).Style(style.Grow(1), style.MinHeight(0))
 
-		// Live Node Property Editor updating the DollyHost stage immediately
-		if selectedRow != nil && selectedRow.NodePtr != nil {
-			node := selectedRow.NodePtr
-			myui.Column().
-				Label("video-selected-node-card").
-				Style(
-					style.NoShrink(true),
-					style.Padding(10, 12, 12, 12),
-					style.Gap(6),
-					style.Background(p.Page),
-					style.BorderWidth(1, 0, 0, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Textf("%s (%s)", selectedRow.Kind, selectedRow.ID).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(12),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
-						components.PillBadge(fmt.Sprintf("depth %d", selectedRow.Depth), p)
-					})
-
-					// Live numeric steppers wired via kit/dolly.ApplyPropertyOverride
-					renderNodePropStepper(p, s, st, "X", fmt.Sprintf("%.0f", selectedRow.X), "video-prop-x", func(delta float64) {
-						next := selectedRow.X + delta*10
-						if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".x", next); err != nil {
-							node.X = dolly.StaticNum(next)
+			components.ScrollContainer(p, func() {
+				myui.Column().Style(style.Padding(8), style.Gap(2), style.Width(style.Percent(100))).Children(func() {
+					for _, row := range filtered {
+						r := row
+						isSel := selectedRow != nil && selectedRow.ID == r.ID
+						bg := style.Transparent
+						if isSel {
+							bg = p.Selected
 						}
-					})
-					renderNodePropStepper(p, s, st, "Y", fmt.Sprintf("%.0f", selectedRow.Y), "video-prop-y", func(delta float64) {
-						next := selectedRow.Y + delta*10
-						if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".y", next); err != nil {
-							node.Y = dolly.StaticNum(next)
-						}
-					})
-					renderNodePropStepper(p, s, st, "W / H", fmt.Sprintf("%.0f×%.0f", selectedRow.W, selectedRow.H), "video-prop-wh", func(delta float64) {
-						nw := math.Max(10, selectedRow.W+delta*10)
-						nh := math.Max(10, selectedRow.H+delta*10)
-						if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".width", nw); err != nil {
-							node.Width = new(nw)
-						}
-						if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".height", nh); err != nil {
-							node.Height = new(nh)
-						}
-					})
-					renderNodePropStepper(p, s, st, "Opacity", fmt.Sprintf("%.2f", selectedRow.Opacity), "video-prop-opacity", func(delta float64) {
-						next := math.Max(0.05, math.Min(1.0, selectedRow.Opacity+delta*0.1))
-						if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".opacity", next); err != nil {
-							node.Opacity = dolly.StaticNum(next)
-						}
-					})
-					renderNodePropStepper(p, s, st, "Rotate", fmt.Sprintf("%.0f°", selectedRow.Rotation), "video-prop-rot", func(delta float64) {
-						next := selectedRow.Rotation + delta*15
-						if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".rotation", next); err != nil {
-							node.Rotation = dolly.StaticNum(next)
-						}
-					})
-
-					// Live Fill Color & Text editor
-					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						myui.Text("Fill").Style(style.Width(48), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-						components.TextField(st.PropFillInput, "#7B5CE8", p).Label("video-prop-fill-input").Style(style.Grow(1), style.Height(24))
-						components.ActionButton(s.L("应用", "Apply"), components.ButtonSecondary, p).
-							Label("video-prop-apply-fill").
-							Style(style.Height(24), style.PaddingX(8)).
+						myui.ButtonBase().
+							Label("dolly-node-"+r.ID).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Padding(5, 8, 5, float32(8+min(r.Depth, 5)*12)),
+								style.Gap(6),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+								style.Radius(5),
+								style.Background(bg),
+								style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover)),
+							).
 							OnClick(func() {
-								hex := strings.TrimSpace(st.PropFillInput.Get())
-								if hex != "" {
-									st.mu.Lock()
-									node.Fill = &dolly.DollyPaint{Color: hex}
-									st.mu.Unlock()
-									st.bump(s)
-								}
-							})
-					})
-
-					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						myui.Text("Text").Style(style.Width(48), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-						components.TextField(st.PropTextInput, s.L("节点文本...", "Node text..."), p).Label("video-prop-text-input").Style(style.Grow(1), style.Height(24))
-						components.ActionButton(s.L("更新", "Set"), components.ButtonSecondary, p).
-							Label("video-prop-apply-text").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								val := st.PropTextInput.Get()
 								st.mu.Lock()
-								if node.Kind == "txt" {
-									node.Text = val
-								} else {
-									node.Label = val
+								st.SelectedNodeID = r.ID
+								st.SyncedPropNodeID = r.ID
+								st.PropFillInput.Set(r.FillHex)
+								txt := ""
+								if r.NodePtr != nil {
+									txt = r.NodePtr.Text
+									if txt == "" {
+										txt = r.NodePtr.Label
+									}
 								}
+								st.PropTextInput.Set(txt)
 								st.mu.Unlock()
 								st.bump(s)
+							}).
+							Children(func() {
+								myui.Text(r.Kind+" · "+r.ID).Style(
+									style.Grow(1),
+									style.MinWidth(0),
+									style.Font(components.DefaultTypography.Mono),
+									style.FontSize(11.5),
+									style.FontWeight(400),
+									style.TextColor(p.Ink),
+									style.NoWrap(true),
+								)
+								if r.Summary != "" {
+									myui.Text(r.Summary).Style(
+										style.Font(components.DefaultTypography.Mono),
+										style.FontSize(10),
+										style.TextColor(p.Faint),
+										style.NoWrap(true),
+									)
+								}
 							})
-					})
+					}
 				})
-		}
+			}).Style(style.Grow(1), style.MinHeight(0))
+
+			// Live Node Property Editor updating the DollyHost stage immediately
+			if selectedRow != nil && selectedRow.NodePtr != nil {
+				node := selectedRow.NodePtr
+				myui.Column().
+					Label("video-selected-node-card").
+					Style(
+						style.NoShrink(true),
+						style.Padding(10, 12, 12, 12),
+						style.Gap(6),
+						style.Background(p.Page),
+						style.BorderWidth(1, 0, 0, 0),
+						style.BorderColor(p.Line),
+					).
+					Children(func() {
+						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+							myui.Textf("%s (%s)", selectedRow.Kind, selectedRow.ID).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(12),
+								style.FontWeight(500),
+								style.TextColor(p.Ink),
+							)
+							components.PillBadge(fmt.Sprintf("depth %d", selectedRow.Depth), p)
+						})
+
+						// Live numeric steppers wired via kit/dolly.ApplyPropertyOverride
+						renderNodePropStepper(p, s, st, "X", fmt.Sprintf("%.0f", selectedRow.X), "video-prop-x", func(delta float64) {
+							next := selectedRow.X + delta*10
+							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".x", next); err != nil {
+								node.X = dolly.StaticNum(next)
+							}
+						})
+						renderNodePropStepper(p, s, st, "Y", fmt.Sprintf("%.0f", selectedRow.Y), "video-prop-y", func(delta float64) {
+							next := selectedRow.Y + delta*10
+							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".y", next); err != nil {
+								node.Y = dolly.StaticNum(next)
+							}
+						})
+						renderNodePropStepper(p, s, st, "W / H", fmt.Sprintf("%.0f×%.0f", selectedRow.W, selectedRow.H), "video-prop-wh", func(delta float64) {
+							nw := math.Max(10, selectedRow.W+delta*10)
+							nh := math.Max(10, selectedRow.H+delta*10)
+							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".width", nw); err != nil {
+								node.Width = new(nw)
+							}
+							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".height", nh); err != nil {
+								node.Height = new(nh)
+							}
+						})
+						renderNodePropStepper(p, s, st, "Opacity", fmt.Sprintf("%.2f", selectedRow.Opacity), "video-prop-opacity", func(delta float64) {
+							next := math.Max(0.05, math.Min(1.0, selectedRow.Opacity+delta*0.1))
+							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".opacity", next); err != nil {
+								node.Opacity = dolly.StaticNum(next)
+							}
+						})
+						renderNodePropStepper(p, s, st, "Rotate", fmt.Sprintf("%.0f°", selectedRow.Rotation), "video-prop-rot", func(delta float64) {
+							next := selectedRow.Rotation + delta*15
+							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".rotation", next); err != nil {
+								node.Rotation = dolly.StaticNum(next)
+							}
+						})
+
+						// Live Fill Color & Text editor
+						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+							myui.Text("Fill").Style(style.Width(48), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+							components.TextField(st.PropFillInput, "#7B5CE8", p).Label("video-prop-fill-input").Style(style.Grow(1), style.Height(24))
+							components.ActionButton(locales.VideoApply(), components.ButtonSecondary, p).
+								Label("video-prop-apply-fill").
+								Style(style.Height(24), style.PaddingX(8)).
+								OnClick(func() {
+									hex := strings.TrimSpace(st.PropFillInput.Get())
+									if hex != "" {
+										st.mu.Lock()
+										node.Fill = &dolly.DollyPaint{Color: hex}
+										st.mu.Unlock()
+										st.bump(s)
+									}
+								})
+						})
+
+						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+							myui.Text("Text").Style(style.Width(48), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+							components.TextField(st.PropTextInput, locales.VideoNodeText(), p).Label("video-prop-text-input").Style(style.Grow(1), style.Height(24))
+							components.ActionButton(locales.VideoSet(), components.ButtonSecondary, p).
+								Label("video-prop-apply-text").
+								Style(style.Height(24), style.PaddingX(8)).
+								OnClick(func() {
+									val := st.PropTextInput.Get()
+									st.mu.Lock()
+									if node.Kind == "txt" {
+										node.Text = val
+									} else {
+										node.Label = val
+									}
+									st.mu.Unlock()
+									st.bump(s)
+								})
+						})
+					})
+			}
+		})
 	})
 }
 
@@ -1911,7 +1918,7 @@ func renderDollyScriptTab(p components.Palette, s *shell.Shell, st *videoViewSta
 					style.FontSize(11.5),
 					style.TextColor(p.Muted),
 				)
-				components.ActionButtonWithIcon("play", s.L("重新求值", "Evaluate"), components.ButtonSecondary, p).
+				components.ActionButtonWithIcon("play", locales.VideoEvaluate(), components.ButtonSecondary, p).
 					Label("video-eval-script").
 					Style(style.Height(24), style.PaddingX(8)).
 					OnClick(func() {
@@ -1947,7 +1954,7 @@ func renderDollyActivityTab(
 	myui.Column().Label("video-activity-tab").Style(style.Grow(1), style.MinHeight(0), style.Padding(10), style.Gap(8)).Children(func() {
 		if exportDigest != "" {
 			components.Card(p, func() {
-				myui.Text(s.L("最近导出摘要", "Latest Export Digest")).Style(
+				myui.Text(locales.VideoLatestExportDigest()).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
@@ -2077,7 +2084,7 @@ func (st *videoViewState) addNewSceneFile(s *shell.Shell, proj *dollyCatalogEntr
 	st.ActiveScript = src
 	st.InspectorOpen = true
 	st.InspectorTab = "code"
-	st.StatusMessage = fmt.Sprintf("%s: %s", s.L("已新建场景脚本", "Created scene script"), relPath)
+	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoCreatedSceneScript(), relPath)
 	st.mu.Unlock()
 	st.bump(s)
 }
@@ -2088,7 +2095,7 @@ func (st *videoViewState) reloadProjectFiles(s *shell.Shell, proj *dollyCatalogE
 	if len(scanned) > 0 {
 		proj.Files = scanned
 	}
-	st.StatusMessage = fmt.Sprintf("%s (%d %s)", s.L("已重新加载工程文件", "Reloaded project files"), len(proj.Files), s.L("个文件", "files"))
+	st.StatusMessage = fmt.Sprintf("%s (%d %s)", locales.VideoReloadedProjectFiles(), len(proj.Files), locales.VideoFiles())
 	st.mu.Unlock()
 	st.bump(s)
 }
@@ -2176,7 +2183,7 @@ func (st *videoViewState) createAndOpenProject(s *shell.Shell, name string) {
 	st.ActiveScript = entry.Script
 	st.CurrentTime = 1.0
 	st.NewDialogOpen = false
-	st.StatusMessage = fmt.Sprintf("%s: %s", s.L("已创建 Dolly 工程", "Created Dolly project"), name)
+	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoCreatedDollyProject(), name)
 	st.mu.Unlock()
 	st.NewProjectInput.Set("")
 	st.bump(s)
@@ -2231,7 +2238,7 @@ func (st *videoViewState) openFolderProject(s *shell.Shell, dir string) {
 	}
 	st.ActiveScript = entry.Script
 	st.OpenFolderOpen = false
-	st.StatusMessage = fmt.Sprintf("%s: %s", s.L("已加载本地目录", "Loaded folder"), dir)
+	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoLoadedFolder(), dir)
 	st.mu.Unlock()
 	st.OpenFolderInput.Set("")
 	st.bump(s)
@@ -2306,13 +2313,13 @@ func (st *videoViewState) exportPosterFrame(s *shell.Shell, proj *dollyCatalogEn
 		st.ExportBytes = len(svg)
 		savedNote := ""
 		if s.Host != nil && s.Host.MainWindow() != nil {
-			if outPath, serr := platform.SaveFileDialog(s.L("导出 Dolly 海报 SVG", "Export Dolly Poster SVG"), proj.Name+".svg"); serr == nil && outPath != "" {
+			if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyPosterSvg(), proj.Name+".svg"); serr == nil && outPath != "" {
 				if werr := os.WriteFile(outPath, []byte(svg), 0o644); werr == nil {
 					savedNote = " -> " + filepath.Base(outPath)
 				}
 			}
 		}
-		msg := fmt.Sprintf("%s (%d bytes SVG @ %s)%s", s.L("已导出海报帧 SVG", "Exported frame SVG"), len(svg), formatTimecode(t, proj.FPS), savedNote)
+		msg := fmt.Sprintf("%s (%d bytes SVG @ %s)%s", locales.VideoExportedFrameSvg(), len(svg), formatTimecode(t, proj.FPS), savedNote)
 		st.StatusMessage = msg
 		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 	}
@@ -2341,13 +2348,13 @@ func (st *videoViewState) exportFramePNG(s *shell.Shell, proj *dollyCatalogEntry
 		st.ExportBytes = len(pngBytes)
 		savedNote := ""
 		if s.Host != nil && s.Host.MainWindow() != nil {
-			if outPath, serr := platform.SaveFileDialog(s.L("导出 Dolly 帧 PNG", "Export Dolly Frame PNG"), proj.Name+".png"); serr == nil && outPath != "" {
+			if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyFramePng(), proj.Name+".png"); serr == nil && outPath != "" {
 				if werr := os.WriteFile(outPath, pngBytes, 0o644); werr == nil {
 					savedNote = " -> " + filepath.Base(outPath)
 				}
 			}
 		}
-		msg := fmt.Sprintf("%s (640×360, %d bytes PNG @ %s)%s", s.L("已导出帧 PNG", "Exported frame PNG"), len(pngBytes), formatTimecode(t, proj.FPS), savedNote)
+		msg := fmt.Sprintf("%s (640×360, %d bytes PNG @ %s)%s", locales.VideoExportedFramePng(), len(pngBytes), formatTimecode(t, proj.FPS), savedNote)
 		st.StatusMessage = msg
 		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 	}
@@ -2366,7 +2373,7 @@ func (st *videoViewState) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry
 	fps := max(1, proj.FPS)
 	dur := math.Min(math.Max(0.5, proj.DurationSecs), 0.5)
 	if s.Host != nil && s.Host.MainWindow() != nil {
-		if picked, err := platform.SaveFileDialog(s.L("导出 MP4 视频", "Export MP4 Video"), proj.Name+".mp4"); err == nil && picked != "" {
+		if picked, err := platform.SaveFileDialog(locales.VideoExportMp4Video(), proj.Name+".mp4"); err == nil && picked != "" {
 			outPath = picked
 		}
 		width = max(320, proj.Width)
@@ -2407,7 +2414,7 @@ func (st *videoViewState) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry
 		} else {
 			digest = res.SHA256
 			nbytes = int(res.Bytes)
-			msg = fmt.Sprintf("%s: %s (%d frames · %s · %d bytes)", s.L("已导出 MP4 视频", "Exported MP4 video"), filepath.Base(res.Path), res.Frames, res.Codec, res.Bytes)
+			msg = fmt.Sprintf("%s: %s (%d frames · %s · %d bytes)", locales.VideoExportedMp4Video(), filepath.Base(res.Path), res.Frames, res.Codec, res.Bytes)
 		}
 	}
 
