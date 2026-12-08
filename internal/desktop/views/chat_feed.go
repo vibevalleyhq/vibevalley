@@ -132,13 +132,8 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 							}
 
 							if opts.HasMore {
-								zh := s != nil && s.Locale == protocol.LocaleZh
-								earlierLbl := "Load earlier messages"
-								if zh {
-									earlierLbl = "加载更早消息"
-								}
 								myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-									components.ActionButtonWithIcon("moveUp", earlierLbl, components.ButtonSecondary, p).
+									components.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), components.ButtonSecondary, p).
 										Label("chat-load-earlier").
 										Style(style.Height(26), style.PaddingX(10)).
 										OnClick(func() {

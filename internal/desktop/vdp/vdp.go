@@ -50,8 +50,6 @@ type Gate struct {
 	attached     map[string]bool
 	logEnabled   bool
 	logEntries   []LogEntry
-	inspector    bool
-	highlight    string
 	window       *mygo.Window
 	width        float32
 	height       float32
@@ -79,10 +77,12 @@ type CommandRequest struct {
 
 // CommandResponse is the JSON-RPC wire response returned by POST /vdp.
 type CommandResponse struct {
-	ID     string          `json:"id"`
-	OK     bool            `json:"ok"`
-	Result json.RawMessage `json:"result,omitempty"`
-	Error  string          `json:"error,omitempty"`
+	ID        string             `json:"id"`
+	OK        bool               `json:"ok"`
+	Result    json.RawMessage    `json:"result,omitempty"`
+	Error     string             `json:"error,omitempty"`
+	ErrorCode int32              `json:"errorCode,omitempty"`
+	ErrObj    *protocol.VdpError `json:"vdpError,omitempty"`
 }
 
 // NewGate creates a VDP debug gate bound to sh and homeDir.
@@ -218,12 +218,37 @@ func (g *Gate) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var req CommandRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
-		http.Error(w, "invalid json", http.StatusBadRequest)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = json.NewEncoder(w).Encode(errResp("", protocol.VdpParseError("invalid VDP JSON request: "+err.Error())))
 		return
 	}
 	resp := g.Dispatch(r.Context(), req)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func errResp(id string, vdpErr *protocol.VdpError) CommandResponse {
+	if vdpErr == nil {
+		vdpErr = protocol.VdpInternalError("unknown VDP error")
+	}
+	return CommandResponse{
+		ID:        id,
+		OK:        false,
+		Error:     vdpErr.Message,
+		ErrorCode: vdpErr.Code,
+		ErrObj:    vdpErr,
+	}
+}
+
+func errFromError(id string, err error) CommandResponse {
+	if err == nil {
+		return errResp(id, protocol.VdpInternalError("unknown VDP error"))
+	}
+	if vdpErr, ok := errors.AsType[*protocol.VdpError](err); ok {
+		return errResp(id, vdpErr)
+	}
+	return errResp(id, protocol.NewVdpError(classifyVDPErrorCode(err.Error()), err.Error()))
 }
 
 func okResp(id string, v any) CommandResponse {
@@ -232,7 +257,7 @@ func okResp(id string, v any) CommandResponse {
 	}
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return CommandResponse{ID: id, OK: false, Error: err.Error()}
+		return errResp(id, protocol.VdpInternalError(err.Error()))
 	}
 	return CommandResponse{ID: id, OK: true, Result: raw}
 }
@@ -356,7 +381,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 			}
 		})
 		if hookErr != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: hookErr.Error()}
+			return errFromError(req.ID, hookErr)
 		}
 		return okResp(req.ID, struct {
 			Opened bool   `json:"opened"`
@@ -386,7 +411,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 			}
 		})
 		if hookErr != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: hookErr.Error()}
+			return errFromError(req.ID, hookErr)
 		}
 		return okResp(req.ID, struct {
 			Closed bool `json:"closed"`
@@ -427,7 +452,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		if p.Command != "" && g.sh != nil {
 			handled, err := g.sh.RunVDPCommand(p.Command)
 			if err != nil {
-				return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+				return errFromError(req.ID, err)
 			}
 			return okResp(req.ID, struct {
 				Handled bool `json:"handled"`
@@ -443,7 +468,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		if p.Action.Type != "" && g.sh != nil {
 			handled, err := g.sh.DispatchVDPAction(p.Action)
 			if err != nil {
-				return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+				return errFromError(req.ID, err)
 			}
 			return okResp(req.ID, struct {
 				Handled bool `json:"handled"`
@@ -455,7 +480,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		if g.sh != nil {
 			handled, err := g.sh.TriggerVDPSave()
 			if err != nil {
-				return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+				return errFromError(req.ID, err)
 			}
 			return okResp(req.ID, struct {
 				Saved bool `json:"saved"`
@@ -491,7 +516,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 	case protocol.VdpCommandPageCaptureScreenshot:
 		pngBytes, imgW, imgH, err := g.capturePNG(ctx)
 		if err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+			return errFromError(req.ID, err)
 		}
 		b64 := base64.StdEncoding.EncodeToString(pngBytes)
 		return okResp(req.ID, struct {
@@ -583,33 +608,19 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 	case protocol.VdpCommandUiInspectAt:
 		return g.handleUIInspectAt(ctx, req)
 
-	case protocol.VdpCommandUiHighlight:
-		g.mu.Lock()
-		g.highlight = string(req.Params)
-		g.mu.Unlock()
-		return okResp(req.ID, nil)
-
-	case protocol.VdpCommandUiSetInspectorMode:
-		var p protocol.VdpUiInspectorModeParams
-		hasExplicit := false
-		if len(req.Params) > 0 && json.Unmarshal(req.Params, &p) == nil {
-			hasExplicit = true
-		}
-		g.mu.Lock()
-		if hasExplicit {
-			g.inspector = p.Enabled
-		} else {
-			g.inspector = !g.inspector
-		}
-		on := g.inspector
-		g.mu.Unlock()
-		return okResp(req.ID, struct {
-			Enabled bool `json:"enabled"`
-		}{Enabled: on})
+	case protocol.VdpCommandUiHighlight, protocol.VdpCommandUiSetInspectorMode:
+		return errResp(req.ID, protocol.NewVdpError(
+			protocol.VdpErrMethodNotFound,
+			fmt.Sprintf("%s: not supported in headless/MyGo VDP", req.Method),
+		))
 
 	case protocol.VdpCommandServerSlice:
 		var p protocol.VdpServerSliceParams
-		_ = json.Unmarshal(req.Params, &p)
+		if len(req.Params) > 0 {
+			if err := json.Unmarshal(req.Params, &p); err != nil {
+				return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("invalid Server.slice params: %v", err)))
+			}
+		}
 		switch protocol.SliceKind(p.Name) {
 		case protocol.SliceKindBoard:
 			return okResp(req.ID, g.sh.Bridge.Board())
@@ -624,7 +635,9 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		case protocol.SliceKindFarm:
 			return okResp(req.ID, g.sh.Bridge.Farm())
 		default:
-			return okResp(req.ID, g.sh.Bridge.Board())
+			return errResp(req.ID, protocol.VdpInvalidParams(
+				fmt.Sprintf("unknown Server.slice name %q; valid slices: board, sessions, collab, inbox, ops, farm", p.Name),
+			))
 		}
 
 	case protocol.VdpCommandServerInvoke:
@@ -641,7 +654,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		}
 		reply, err := g.sh.Bridge.Call(ctx, p.Method, body)
 		if err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+			return errFromError(req.ID, err)
 		}
 		return okResp(req.ID, reply)
 
@@ -665,7 +678,7 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		return okResp(req.ID, entries)
 
 	default:
-		return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("unknown VDP method: %s", req.Method)}
+		return errResp(req.ID, protocol.VdpMethodNotFound(req.Method))
 	}
 }
 

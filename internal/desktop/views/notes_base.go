@@ -286,7 +286,6 @@ func nextBaseSelectOption(col protocol.BaseColumn, cur string) string {
 // renderNotesBaseView renders the 4 Base views (Table, Board, Gallery, Calendar)
 // in crisp Papertrails Warm Light / Dark styling backed by internal/note schema & formula evaluation.
 func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewState, noteID string) {
-	c := nfColors(p)
 
 	st.mu.Lock()
 	doc := st.activeBaseDocLocked(noteID)
@@ -305,7 +304,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 	st.mu.Unlock()
 
 	if doc == nil || len(doc.Sheets) == 0 {
-		myui.Text(locales.NotesBaseDocumentHasNo()).Style(style.TextColor(c.muted))
+		myui.Text(locales.NotesBaseDocumentHasNo()).Style(style.TextColor(p.Muted))
 		return
 	}
 
@@ -382,21 +381,21 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 					Label("base-view-toolbar").
 					Style(style.Gap(10), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 					Children(func() {
-						nfSegmentedControl(c, string(viewKind), []nfSegOption{
-							{ID: string(protocol.BaseViewKindTable), Label: "base-view-btn-table", Text: locales.NotesTable()},
-							{ID: string(protocol.BaseViewKindBoard), Label: "base-view-btn-board", Text: locales.CommonBoard()},
-							{ID: string(protocol.BaseViewKindGallery), Label: "base-view-btn-gallery", Text: locales.NotesGallery()},
-							{ID: string(protocol.BaseViewKindTimeline), Label: "base-view-btn-timeline", Text: locales.CommonCalendar()},
-						}, func(id string) {
+						components.SegmentedControl([]components.SegmentedOption{
+							{ID: string(protocol.BaseViewKindTable), TestLabel: "base-view-btn-table", Label: locales.NotesTable()},
+							{ID: string(protocol.BaseViewKindBoard), TestLabel: "base-view-btn-board", Label: locales.CommonBoard()},
+							{ID: string(protocol.BaseViewKindGallery), TestLabel: "base-view-btn-gallery", Label: locales.NotesGallery()},
+							{ID: string(protocol.BaseViewKindTimeline), TestLabel: "base-view-btn-timeline", Label: locales.CommonCalendar()},
+						}, string(viewKind), func(id string) {
 							st.mu.Lock()
 							st.BaseViewKind = protocol.BaseViewKind(id)
 							st.mu.Unlock()
 							st.bump(s)
-						})
+						}, p)
 
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							if !isAcceptance {
-								nfOliveButton(c, locales.NotesRow(), "base-add-row", "", func() {
+								components.ActionButton(locales.NotesRow(), components.ButtonPrimary, p).Label("base-add-row").OnClick(func() {
 									st.addBaseRowRPC(s, noteID)
 								})
 								components.ActionButton(locales.NotesCol(), components.ButtonSecondary, p).
@@ -417,18 +416,18 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 											style.PaddingY(3),
 											style.Gap(4),
 											style.Align(style.Center),
-											style.Radius(5),
-											style.Background(c.sugBg),
+											style.Radius(components.DefaultRadii.MD),
+											style.Background(p.WarnSoft),
 											style.BorderWidth(1),
-											style.BorderColor(c.sugBorder),
+											style.BorderColor(p.Line),
 										).
 										Children(func() {
-											components.Icon("lock", 11, c.sugInk)
+											components.Icon("lock", 11, p.WarnInk)
 											myui.Text(locales.NotesAcceptanceLocked()).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(11),
 												style.FontWeight(500),
-												style.TextColor(c.sugInk),
+												style.TextColor(p.WarnInk),
 											)
 										})
 									components.Tag(
@@ -448,16 +447,16 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 							style.Padding(8, 12, 8, 12),
 							style.Gap(8),
 							style.Align(style.Center),
-							style.Radius(8),
-							style.Background(c.sidebarBg),
+							style.Radius(components.DefaultRadii.LG),
+							style.Background(p.Side),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 							style.NoShrink(true),
 						).
 						Children(func() {
 							inp := myui.TextInput(st.BaseNewColName)
 							inp.Placeholder(locales.NotesColumnName())
-							inp.Style(style.Width(180), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
+							inp.Style(style.Width(180), style.Height(28), style.PaddingX(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 							inp.Label("base-new-col-name")
 							kinds := []struct {
 								id   string
@@ -484,7 +483,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 										st.bump(s)
 									})
 							}
-							nfOliveButton(c, locales.NotesAddColumn(), "base-add-col-confirm", "", func() {
+							components.ActionButton(locales.NotesAddColumn(), components.ButtonPrimary, p).Label("base-add-col-confirm").OnClick(func() {
 								st.addBaseColumnRPC(s, noteID, st.BaseNewColName.Get(), newColKind)
 							})
 						})
@@ -497,7 +496,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 					Children(func() {
 						fIn := myui.TextInput(st.BaseFilterQuery)
 						fIn.Placeholder(locales.NotesFilterRows())
-						fIn.Style(style.Width(170), style.Height(26), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
+						fIn.Style(style.Width(170), style.Height(26), style.PaddingX(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 						fIn.Label("base-filter-input")
 
 						sortLbl := locales.NotesSortDefault()
@@ -549,16 +548,16 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 						Style(
 							style.Padding(10),
 							style.Gap(8),
-							style.Radius(8),
-							style.Background(c.sidebarBg),
+							style.Radius(components.DefaultRadii.LG),
+							style.Background(p.Side),
 							style.BorderWidth(1),
-							style.BorderColor(c.accent),
+							style.BorderColor(p.Accent),
 							style.NoShrink(true),
 						).
 						Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 								myui.Text(locales.NotesRelationAgentPillPicker()).Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+									style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 								components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
 									Label("base-row-picker-close").
 									OnClick(func() {
@@ -596,13 +595,13 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 
 				switch viewKind {
 				case protocol.BaseViewKindBoard:
-					renderBaseBoardView(p, c, s, st, noteID, columns, evaluatedRows)
+					renderBaseBoardView(p, s, st, noteID, columns, evaluatedRows)
 				case protocol.BaseViewKindGallery:
-					renderBaseGalleryView(p, c, columns, evaluatedRows)
+					renderBaseGalleryView(p, columns, evaluatedRows)
 				case protocol.BaseViewKindTimeline:
-					renderBaseCalendarView(p, c, s, st, noteID, columns, evaluatedRows, isAcceptance)
+					renderBaseCalendarView(p, s, st, noteID, columns, evaluatedRows, isAcceptance)
 				default:
-					renderBaseTableView(p, c, s, st, noteID, columns, evaluatedRows, selectedSig, editRowID, editColID, isAcceptance)
+					renderBaseTableView(p, s, st, noteID, columns, evaluatedRows, selectedSig, editRowID, editColID, isAcceptance)
 				}
 			})
 	})
@@ -610,7 +609,6 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 
 func renderBaseTableView(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	noteID string,
@@ -630,10 +628,10 @@ func renderBaseTableView(
 			Label("base-table-view").
 			Style(
 				style.Grow(1),
-				style.Radius(10),
-				style.Background(c.canvasBg),
+				style.Radius(components.DefaultRadii.LG),
+				style.Background(p.Page),
 				style.BorderWidth(1),
-				style.BorderColor(c.border),
+				style.BorderColor(p.Line),
 				style.Overflow(style.Clip),
 			).
 			Children(func() {
@@ -644,9 +642,9 @@ func renderBaseTableView(
 						style.PaddingX(14),
 						style.Gap(12),
 						style.Align(style.Center),
-						style.Background(c.chipBg),
+						style.Background(p.Side),
 						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(c.border),
+						style.BorderColor(p.Line),
 						style.NoShrink(true),
 					).
 					Children(func() {
@@ -664,9 +662,9 @@ func renderBaseTableView(
 							myui.Row().Style(attrs...).Children(func() {
 								myui.Text(col.Name).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11.5),
+									style.FontSize(11),
 									style.FontWeight(500),
-									style.TextColor(c.muted),
+									style.TextColor(p.Muted),
 									style.NoWrap(true),
 								)
 							})
@@ -679,16 +677,16 @@ func renderBaseTableView(
 						myui.Box().Style(style.Padding(24), style.Align(style.Center)).Children(func() {
 							myui.Text(locales.NotesNoBaseRows()).Style(
 								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12.5),
-								style.TextColor(c.faint),
+								style.FontSize(12),
+								style.TextColor(p.Faint),
 							)
 						})
 						return
 					}
 					renderBaseRow := func(cur protocol.BaseRow) {
-						rowBg := c.canvasBg
+						rowBg := p.Page
 						if cur.ID == selID {
-							rowBg = c.activeRow
+							rowBg = p.Selected
 						}
 						myui.Row().
 							Label("base-row-"+cur.ID).
@@ -700,8 +698,8 @@ func renderBaseTableView(
 								style.Align(style.Center),
 								style.Background(rowBg),
 								style.BorderWidth(0, 0, 1, 0),
-								style.BorderColor(c.border.Alpha(0.7)),
-								style.Hover(style.Background(c.hoverRow)),
+								style.BorderColor(p.Line.Alpha(0.7)),
+								style.Hover(style.Background(p.Hover)),
 							).
 							OnClick(func() {
 								if selected != nil {
@@ -728,12 +726,12 @@ func renderBaseTableView(
 												style.Grow(1),
 												style.Height(26),
 												style.PaddingX(6),
-												style.Radius(5),
-												style.Background(c.canvasBg),
+												style.Radius(components.DefaultRadii.MD),
+												style.Background(p.Page),
 												style.BorderWidth(1),
-												style.BorderColor(c.accent),
+												style.BorderColor(p.Accent),
 												style.FontSize(12),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
 											inp.Label("base-cell-input")
 											components.ActionButton("✓", components.ButtonPrimary, p).
@@ -749,7 +747,7 @@ func renderBaseTableView(
 												style.Font(components.DefaultTypography.Mono),
 												style.FontSize(12),
 												style.FontWeight(500),
-												style.TextColor(c.accent),
+												style.TextColor(p.Accent),
 												style.NoWrap(true),
 											)
 											return
@@ -791,8 +789,8 @@ func renderBaseTableView(
 												case colCur.Kind == protocol.BaseColumnKindDate:
 													myui.Text(txt).Style(
 														style.Font(components.DefaultTypography.Mono),
-														style.FontSize(11.5),
-														style.TextColor(c.muted),
+														style.FontSize(11),
+														style.TextColor(p.Muted),
 														style.NoWrap(true),
 													)
 												default:
@@ -802,9 +800,9 @@ func renderBaseTableView(
 													}
 													myui.Text(txt).Style(
 														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(12.5),
+														style.FontSize(12),
 														style.FontWeight(weight),
-														style.TextColor(c.ink),
+														style.TextColor(p.Ink),
 														style.NoWrap(true),
 													)
 												}
@@ -834,7 +832,6 @@ func renderBaseTableView(
 
 func renderBaseBoardView(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	noteID string,
@@ -876,8 +873,8 @@ func renderBaseBoardView(
 					style.Width(230),
 					style.Padding(12),
 					style.Gap(8),
-					style.Background(c.wellBg),
-					style.Radius(12),
+					style.Background(p.Side),
+					style.Radius(components.DefaultRadii.XL),
 				).
 				Children(func() {
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
@@ -897,11 +894,11 @@ func renderBaseBoardView(
 							Style(
 								style.Padding(11),
 								style.Gap(5),
-								style.Background(c.canvasBg),
+								style.Background(p.Page),
 								style.BorderWidth(1),
-								style.BorderColor(c.border),
-								style.Radius(9),
-								style.Shadow(c.cardShadow),
+								style.BorderColor(p.Line),
+								style.Radius(components.DefaultRadii.LG),
+								style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
@@ -914,9 +911,9 @@ func renderBaseBoardView(
 							Children(func() {
 								myui.Text(title).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12.5),
+									style.FontSize(12),
 									style.FontWeight(500),
-									style.TextColor(c.ink),
+									style.TextColor(p.Ink),
 								)
 								for _, col := range columns {
 									if col.Kind == protocol.BaseColumnKindFormula || col.Kind == protocol.BaseColumnKindDate {
@@ -924,7 +921,7 @@ func renderBaseBoardView(
 											myui.Text(col.Name+": "+txt).Style(
 												style.Font(components.DefaultTypography.Mono),
 												style.FontSize(11),
-												style.TextColor(c.muted),
+												style.TextColor(p.Muted),
 											)
 										}
 									}
@@ -936,7 +933,7 @@ func renderBaseBoardView(
 	})
 }
 
-func renderBaseGalleryView(p components.Palette, c nfPalette, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
+func renderBaseGalleryView(p components.Palette, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
 	titleCol := firstTitleColumn(columns)
 	components.ScrollContainer(p, func() {
 		myui.Row().Label("base-gallery-view").Style(style.Gap(12), style.Wrap(true)).Children(func() {
@@ -951,21 +948,21 @@ func renderBaseGalleryView(p components.Palette, c nfPalette, columns []protocol
 					Label("base-gallery-card-"+row.ID).
 					Style(
 						style.Width(228),
-						style.Background(c.canvasBg),
+						style.Background(p.Page),
 						style.BorderWidth(1),
-						style.BorderColor(c.border),
-						style.Radius(10),
-						style.Shadow(c.cardShadow),
+						style.BorderColor(p.Line),
+						style.Radius(components.DefaultRadii.LG),
+						style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 						style.Overflow(style.Clip),
 					).
 					Children(func() {
-						myui.Box().Style(style.Height(22), style.Background(c.wellBg))
+						myui.Box().Style(style.Height(22), style.Background(p.Side))
 						myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
 							myui.Text(title).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(600),
-								style.TextColor(c.ink),
+								style.TextColor(p.Ink),
 							)
 							for _, col := range columns {
 								if titleCol != nil && col.ID == titleCol.ID {
@@ -976,11 +973,11 @@ func renderBaseGalleryView(p components.Palette, c nfPalette, columns []protocol
 									continue
 								}
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									myui.Text(col.Name).Style(style.FontSize(11), style.TextColor(c.faint))
+									myui.Text(col.Name).Style(style.FontSize(11), style.TextColor(p.Faint))
 									if col.Kind == protocol.BaseColumnKindSelect {
 										components.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
 									} else {
-										myui.Text(txt).Style(style.FontSize(11.5), style.TextColor(c.muted))
+										myui.Text(txt).Style(style.FontSize(11), style.TextColor(p.Muted))
 									}
 								})
 							}
@@ -1078,7 +1075,7 @@ func (st *notesViewState) shiftBaseRowDateRPC(s *shell.Shell, noteID, rowID, dat
 	return nextDate
 }
 
-func renderBaseCalendarView(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {
+func renderBaseCalendarView(p components.Palette, s *shell.Shell, st *notesViewState, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {
 	dateCol := firstColumnOfKind(columns, protocol.BaseColumnKindDate)
 	titleCol := firstTitleColumn(columns)
 
@@ -1108,8 +1105,8 @@ func renderBaseCalendarView(p components.Palette, c nfPalette, s *shell.Shell, s
 						style.Width(246),
 						style.Padding(12),
 						style.Gap(8),
-						style.Background(c.wellBg),
-						style.Radius(12),
+						style.Background(p.Side),
+						style.Radius(components.DefaultRadii.XL),
 					).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
@@ -1117,7 +1114,7 @@ func renderBaseCalendarView(p components.Palette, c nfPalette, s *shell.Shell, s
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(12),
 								style.FontWeight(500),
-								style.TextColor(c.ink),
+								style.TextColor(p.Ink),
 							)
 							components.PillBadge(formatCount(len(items)), p)
 						})
@@ -1133,19 +1130,19 @@ func renderBaseCalendarView(p components.Palette, c nfPalette, s *shell.Shell, s
 								Style(
 									style.Padding(9),
 									style.Gap(6),
-									style.Background(c.canvasBg),
+									style.Background(p.Page),
 									style.BorderWidth(1),
-									style.BorderColor(c.border),
-									style.Radius(8),
-									style.Shadow(c.cardShadow),
+									style.BorderColor(p.Line),
+									style.Radius(components.DefaultRadii.LG),
+									style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 								).
 								Children(func() {
 									myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-										components.StatusDot(6, c.accent)
+										components.StatusDot(6, p.Accent)
 										myui.Text(title).Style(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(12),
-											style.TextColor(c.ink),
+											style.TextColor(p.Ink),
 										)
 									})
 									if !isAcceptance && dateCol != nil {

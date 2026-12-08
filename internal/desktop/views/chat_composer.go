@@ -222,6 +222,12 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	expanded := opts.TaskHudOpen || opts.TaskHudPinned
+	syncComposerPopoverLayer(s, "chat-task-hud-popover", opts.TaskHudOpen && !opts.TaskHudPinned, func() {
+		st.mu.Lock()
+		st.TaskHudOpen = false
+		st.mu.Unlock()
+		st.bump(s)
+	})
 	activeAgents := opts.HudSummary.RunningSubagents + opts.HudSummary.WorkingSwarmMembers
 	totalAgents := opts.HudSummary.TotalSubagents + opts.HudSummary.TotalSwarmMembers
 
@@ -1340,8 +1346,31 @@ func BranchChip(p components.Palette, repo *projectRepoEntry) {
 		})
 }
 
+func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func()) {
+	if s == nil || s.Env == nil || s.Env.Layers == nil {
+		return
+	}
+	if open {
+		s.Env.Layers.Push(components.LayerEntry{
+			ID:             id,
+			Kind:           components.LayerPopover,
+			CloseOnEscape:  true,
+			CloseOnOutside: true,
+			OnDismiss:      onClose,
+		})
+	} else {
+		s.Env.Layers.Remove(id)
+	}
+}
+
 // TelemetryPopover renders the context-window usage & cost breakdown drawer with one-click /compact.
 func TelemetryPopover(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
+	syncComposerPopoverLayer(s, "chat-telemetry-popover", opts.TelemetryOpen, func() {
+		st.mu.Lock()
+		st.TelemetryOpen = false
+		st.mu.Unlock()
+		st.bump(s)
+	})
 	if !opts.TelemetryOpen {
 		return
 	}
@@ -1455,6 +1484,12 @@ func renderTelemetryMetric(p components.Palette, label, val string) {
 // Direct (`模型`) & Orchestrator (`主控`) groups, and bottom `思考强度` segmented pills.
 // Keeps the search TextInput outside the ModelSearch Dynamic so typing never drops focus.
 func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
+	syncComposerPopoverLayer(s, "chat-model-popover", opts.ModelMenuOpen, func() {
+		st.mu.Lock()
+		st.ModelMenuOpen = false
+		st.mu.Unlock()
+		st.bump(s)
+	})
 	if !opts.ModelMenuOpen {
 		return
 	}
@@ -1777,6 +1812,12 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 
 // renderChatPermissionMenu renders the 5-mode Permission Mode menu aligned with protocol.SessionPermissionMode.
 func renderChatPermissionMenu(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions) {
+	syncComposerPopoverLayer(s, "chat-permission-popover", opts.ModeMenuOpen, func() {
+		st.mu.Lock()
+		st.ModeMenuOpen = false
+		st.mu.Unlock()
+		st.bump(s)
+	})
 	if !opts.ModeMenuOpen {
 		return
 	}
@@ -2054,6 +2095,22 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 							st.ComposerFocusedSig.Set(in)
 						}
 					})
+					inp.OnChange(func() {
+						val := st.ChatDraft.Peek()
+						repo, sid := st.activeSessionTarget()
+						key := sessionDraftKey(repo, sid)
+						st.mu.Lock()
+						if st.DraftBySessionID == nil {
+							st.DraftBySessionID = make(map[string]string)
+						}
+						st.DraftBySessionID[key] = val
+						st.lastDraftSessionKey = key
+						if st.HistoryIdx > 0 && val != st.HistoryRecalled {
+							st.HistoryIdx = 0
+							st.HistoryRecalled = ""
+						}
+						st.mu.Unlock()
+					})
 					inp.OnSubmit(func() {
 						if inp.Composing() {
 							return
@@ -2192,10 +2249,19 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 							}
 						}
 
-						// Prompt history recall with ↑/↓ when draft is empty or actively cycling history
+						// Prompt history recall with ↑/↓ only when caret is on first (↑) / last (↓) line
+						// and draft is empty or actively cycling unmodified recalled history.
 						if (ev.Key == myui.KeyUp || ev.Key == myui.KeyDown) && ev.Mods == 0 {
+							_, caret := inp.TextSelection()
+							caret = max(0, min(caret, len(draft)))
+							onFirstLine := !strings.Contains(draft[:caret], "\n")
+							onLastLine := !strings.Contains(draft[caret:], "\n")
 							st.mu.Lock()
-							histActive := st.HistoryIdx > 0
+							histActive := st.HistoryIdx > 0 && draft == st.HistoryRecalled
+							if st.HistoryIdx > 0 && draft != st.HistoryRecalled {
+								st.HistoryIdx = 0
+								st.HistoryRecalled = ""
+							}
 							sid := opts.SessionID
 							var userMsgs []string
 							for _, sev := range st.SessionEvents[sid] {
@@ -2204,26 +2270,39 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								}
 							}
 							if len(userMsgs) > 0 && (strings.TrimSpace(draft) == "" || histActive) {
-								if ev.Key == myui.KeyUp {
+								if ev.Key == myui.KeyUp && onFirstLine {
 									if st.HistoryIdx == 0 {
 										st.HistorySavedDraft = draft
 									}
 									if st.HistoryIdx < len(userMsgs) {
 										st.HistoryIdx++
 										val := userMsgs[len(userMsgs)-st.HistoryIdx]
+										st.HistoryRecalled = val
+										key := sessionDraftKey(opts.Repo, sid)
+										if st.DraftBySessionID == nil {
+											st.DraftBySessionID = make(map[string]string)
+										}
+										st.DraftBySessionID[key] = val
 										st.mu.Unlock()
 										st.ChatDraft.Set(val)
 										return true
 									}
-								} else if ev.Key == myui.KeyDown && st.HistoryIdx > 0 {
+								} else if ev.Key == myui.KeyDown && st.HistoryIdx > 0 && onLastLine {
 									st.HistoryIdx--
 									var val string
 									if st.HistoryIdx == 0 {
 										val = st.HistorySavedDraft
 										st.HistorySavedDraft = ""
+										st.HistoryRecalled = ""
 									} else {
 										val = userMsgs[len(userMsgs)-st.HistoryIdx]
+										st.HistoryRecalled = val
 									}
+									key := sessionDraftKey(opts.Repo, sid)
+									if st.DraftBySessionID == nil {
+										st.DraftBySessionID = make(map[string]string)
+									}
+									st.DraftBySessionID[key] = val
 									st.mu.Unlock()
 									st.ChatDraft.Set(val)
 									return true

@@ -18885,3 +18885,327 @@ func WebNoteWidgetTimeoutError() string {
 func (msgs Messages) WebNoteWidgetTimeoutError() string {
 	return Catalog.Format(msgs.locale, "webNoteWidgetTimeoutError", nil)
 }
+
+// ChannelsNoticeCreated says "Created channel #"
+// in the language the app shows.
+func ChannelsNoticeCreated() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeCreated() })
+}
+
+// ChannelsNoticeCreated says "Created channel #"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeCreated() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeCreated", nil)
+}
+
+// ChannelsNoticeSettingsSaved says "Channel settings saved"
+// in the language the app shows.
+func ChannelsNoticeSettingsSaved() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeSettingsSaved() })
+}
+
+// ChannelsNoticeSettingsSaved says "Channel settings saved"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeSettingsSaved() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeSettingsSaved", nil)
+}
+
+// ChannelsNoticeDeleted says "Deleted channel #"
+// in the language the app shows.
+func ChannelsNoticeDeleted() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeDeleted() })
+}
+
+// ChannelsNoticeDeleted says "Deleted channel #"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeDeleted() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeDeleted", nil)
+}
+
+// ChannelsNoticeArchiveUpdated says "Archive status updated"
+// in the language the app shows.
+func ChannelsNoticeArchiveUpdated() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeArchiveUpdated() })
+}
+
+// ChannelsNoticeArchiveUpdated says "Archive status updated"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeArchiveUpdated() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeArchiveUpdated", nil)
+}
+
+// ChannelsNoticeDirectOpened says "Opened direct chat with "
+// in the language the app shows.
+func ChannelsNoticeDirectOpened() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeDirectOpened() })
+}
+
+// ChannelsNoticeDirectOpened says "Opened direct chat with "
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeDirectOpened() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeDirectOpened", nil)
+}
+
+// ChannelsNoticeMarkedRead says "Marked as read"
+// in the language the app shows.
+func ChannelsNoticeMarkedRead() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeMarkedRead() })
+}
+
+// ChannelsNoticeMarkedRead says "Marked as read"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeMarkedRead() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeMarkedRead", nil)
+}
+
+// ChannelsNoticeMarkedUnread says "Marked as unread"
+// in the language the app shows.
+func ChannelsNoticeMarkedUnread() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeMarkedUnread() })
+}
+
+// ChannelsNoticeMarkedUnread says "Marked as unread"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeMarkedUnread() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeMarkedUnread", nil)
+}
+
+// ChannelsNoticeNotifyLevel says "Notification level: "
+// in the language the app shows.
+func ChannelsNoticeNotifyLevel() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeNotifyLevel() })
+}
+
+// ChannelsNoticeNotifyLevel says "Notification level: "
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeNotifyLevel() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeNotifyLevel", nil)
+}
+
+// ChannelsNoticeMessageEdited says "Message edited"
+// in the language the app shows.
+func ChannelsNoticeMessageEdited() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeMessageEdited() })
+}
+
+// ChannelsNoticeMessageEdited says "Message edited"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeMessageEdited() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeMessageEdited", nil)
+}
+
+// ChannelsNoticeMessageDeleted says "Message deleted"
+// in the language the app shows.
+func ChannelsNoticeMessageDeleted() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeMessageDeleted() })
+}
+
+// ChannelsNoticeMessageDeleted says "Message deleted"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeMessageDeleted() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeMessageDeleted", nil)
+}
+
+// ChannelsNoticeSearchDone says "Search complete"
+// in the language the app shows.
+func ChannelsNoticeSearchDone() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeSearchDone() })
+}
+
+// ChannelsNoticeSearchDone says "Search complete"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeSearchDone() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeSearchDone", nil)
+}
+
+// ChannelsNoticePinsRefreshed says "Pinned messages refreshed"
+// in the language the app shows.
+func ChannelsNoticePinsRefreshed() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticePinsRefreshed() })
+}
+
+// ChannelsNoticePinsRefreshed says "Pinned messages refreshed"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticePinsRefreshed() string {
+	return Catalog.Format(msgs.locale, "channelsNoticePinsRefreshed", nil)
+}
+
+// ChannelsNoticePinUpdated says "Pin status updated"
+// in the language the app shows.
+func ChannelsNoticePinUpdated() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticePinUpdated() })
+}
+
+// ChannelsNoticePinUpdated says "Pin status updated"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticePinUpdated() string {
+	return Catalog.Format(msgs.locale, "channelsNoticePinUpdated", nil)
+}
+
+// ChannelsNoticeReactionUpdated says "Reaction updated "
+// in the language the app shows.
+func ChannelsNoticeReactionUpdated() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeReactionUpdated() })
+}
+
+// ChannelsNoticeReactionUpdated says "Reaction updated "
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeReactionUpdated() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeReactionUpdated", nil)
+}
+
+// ChannelsNoticeThreadCreated says "Thread created"
+// in the language the app shows.
+func ChannelsNoticeThreadCreated() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeThreadCreated() })
+}
+
+// ChannelsNoticeThreadCreated says "Thread created"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeThreadCreated() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeThreadCreated", nil)
+}
+
+// ChannelsNoticeAttachmentReady says "Attachment ready: "
+// in the language the app shows.
+func ChannelsNoticeAttachmentReady() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeAttachmentReady() })
+}
+
+// ChannelsNoticeAttachmentReady says "Attachment ready: "
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeAttachmentReady() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeAttachmentReady", nil)
+}
+
+// ChannelsNoticeLinkedIssueCreated says "Linked issue created"
+// in the language the app shows.
+func ChannelsNoticeLinkedIssueCreated() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeLinkedIssueCreated() })
+}
+
+// ChannelsNoticeLinkedIssueCreated says "Linked issue created"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeLinkedIssueCreated() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeLinkedIssueCreated", nil)
+}
+
+// ChannelsNoticeCronUpdated says "Cron job updated"
+// in the language the app shows.
+func ChannelsNoticeCronUpdated() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeCronUpdated() })
+}
+
+// ChannelsNoticeCronUpdated says "Cron job updated"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeCronUpdated() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeCronUpdated", nil)
+}
+
+// ChannelsNoticeCronDeleted says "Cron job deleted"
+// in the language the app shows.
+func ChannelsNoticeCronDeleted() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeCronDeleted() })
+}
+
+// ChannelsNoticeCronDeleted says "Cron job deleted"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeCronDeleted() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeCronDeleted", nil)
+}
+
+// ChannelsNoticeMemorySaved says "Saved to long-term memory"
+// in the language the app shows.
+func ChannelsNoticeMemorySaved() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeMemorySaved() })
+}
+
+// ChannelsNoticeMemorySaved says "Saved to long-term memory"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeMemorySaved() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeMemorySaved", nil)
+}
+
+// ChannelsNoticeSpeechQueued says "Voice playback queued"
+// in the language the app shows.
+func ChannelsNoticeSpeechQueued() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeSpeechQueued() })
+}
+
+// ChannelsNoticeSpeechQueued says "Voice playback queued"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeSpeechQueued() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeSpeechQueued", nil)
+}
+
+// ChannelsNoticeSessionStopped says "Stopped session "
+// in the language the app shows.
+func ChannelsNoticeSessionStopped() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoticeSessionStopped() })
+}
+
+// ChannelsNoticeSessionStopped says "Stopped session "
+// in the language of msgs.
+func (msgs Messages) ChannelsNoticeSessionStopped() string {
+	return Catalog.Format(msgs.locale, "channelsNoticeSessionStopped", nil)
+}
+
+// ChannelsEmojiGroupFaces says "Faces"
+// in the language the app shows.
+func ChannelsEmojiGroupFaces() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsEmojiGroupFaces() })
+}
+
+// ChannelsEmojiGroupFaces says "Faces"
+// in the language of msgs.
+func (msgs Messages) ChannelsEmojiGroupFaces() string {
+	return Catalog.Format(msgs.locale, "channelsEmojiGroupFaces", nil)
+}
+
+// ChannelsEmojiGroupHands says "Hands"
+// in the language the app shows.
+func ChannelsEmojiGroupHands() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsEmojiGroupHands() })
+}
+
+// ChannelsEmojiGroupHands says "Hands"
+// in the language of msgs.
+func (msgs Messages) ChannelsEmojiGroupHands() string {
+	return Catalog.Format(msgs.locale, "channelsEmojiGroupHands", nil)
+}
+
+// ChannelsEmojiGroupWork says "Work"
+// in the language the app shows.
+func ChannelsEmojiGroupWork() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsEmojiGroupWork() })
+}
+
+// ChannelsEmojiGroupWork says "Work"
+// in the language of msgs.
+func (msgs Messages) ChannelsEmojiGroupWork() string {
+	return Catalog.Format(msgs.locale, "channelsEmojiGroupWork", nil)
+}
+
+// ChannelsEmojiGroupCelebrate says "Celebrate"
+// in the language the app shows.
+func ChannelsEmojiGroupCelebrate() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsEmojiGroupCelebrate() })
+}
+
+// ChannelsEmojiGroupCelebrate says "Celebrate"
+// in the language of msgs.
+func (msgs Messages) ChannelsEmojiGroupCelebrate() string {
+	return Catalog.Format(msgs.locale, "channelsEmojiGroupCelebrate", nil)
+}
+
+// ChatLoadEarlierMessages says "Load earlier messages"
+// in the language the app shows.
+func ChatLoadEarlierMessages() string {
+	return i18n.Say(func(l string) string { return In(l).ChatLoadEarlierMessages() })
+}
+
+// ChatLoadEarlierMessages says "Load earlier messages"
+// in the language of msgs.
+func (msgs Messages) ChatLoadEarlierMessages() string {
+	return Catalog.Format(msgs.locale, "chatLoadEarlierMessages", nil)
+}

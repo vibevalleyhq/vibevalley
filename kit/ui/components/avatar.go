@@ -444,14 +444,14 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 				style.NoShrink(true),
 				style.PaddingX(4),
 				style.PaddingY(1),
-				style.Radius(3),
-				style.Background(p.InfoSoft),
+				style.Radius(DefaultRadii.XS),
+				style.Background(p.TagNeutralBg),
 			).Children(func() {
 				myui.Text(code).Style(
 					style.Font(DefaultTypography.Mono),
-					style.FontSize(10),
-					style.FontWeight(500),
-					style.TextColor(p.InfoInk),
+					style.FontSize(DefaultTypography.Size2XS.Size),
+					style.FontWeight(FontWeightMedium),
+					style.TextColor(p.Muted),
 					style.NoWrap(true),
 				)
 			})
@@ -459,8 +459,8 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 		if name != "" {
 			myui.Text(name).Style(
 				style.Font(DefaultTypography.Sans),
-				style.FontSize(11.5),
-				style.FontWeight(400),
+				style.FontSize(DefaultTypography.SizeXS.Size),
+				style.FontWeight(FontWeightRegular),
 				style.TextColor(p.Muted),
 				style.NoWrap(true),
 			)
@@ -468,19 +468,24 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 	})
 }
 
-type channelTileTone struct {
-	lightBg style.Color
-	lightFg style.Color
-	darkBg  style.Color
-	darkFg  style.Color
-}
-
-var channelTilePalette = [5]channelTileTone{
-	{lightBg: hexRGB(0xe9f1e2), lightFg: hexRGB(0x3f6a28), darkBg: hexRGB(0x25331d), darkFg: hexRGB(0x9ac56d)}, // sage leaf (#G, #A)
-	{lightBg: hexRGB(0xfbf0d9), lightFg: hexRGB(0x9a6518), darkBg: hexRGB(0x362a16), darkFg: hexRGB(0xf0be63)}, // warm wheat (#B)
-	{lightBg: hexRGB(0xe5effa), lightFg: hexRGB(0x2f6fa8), darkBg: hexRGB(0x1f2e3e), darkFg: hexRGB(0x7db7ea)}, // sky water (#P)
-	{lightBg: hexRGB(0xfae8e5), lightFg: hexRGB(0xa83a2c), darkBg: hexRGB(0x3b221d), darkFg: hexRGB(0xe88272)}, // soft berry (#R)
-	{lightBg: hexRGB(0xefe9f7), lightFg: hexRGB(0x6e3ca6), darkBg: hexRGB(0x2d233a), darkFg: hexRGB(0xc9a7eb)}, // soft violet
+// ChannelTileColors returns a deterministic theme-aware (bg, fg) pair from Palette's
+// semantic soft/ink tokens for a channel name.
+func ChannelTileColors(name string, p Palette) (style.Color, style.Color) {
+	trimmed := strings.TrimSpace(name)
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToLower(trimmed)))
+	switch h.Sum32() % 5 {
+	case 0:
+		return p.OkSoft, p.OkInk
+	case 1:
+		return p.WarnSoft, p.WarnInk
+	case 2:
+		return p.InfoSoft, p.InfoInk
+	case 3:
+		return p.BadSoft, p.Berry
+	default:
+		return p.VioletSoft, p.VioletInk
+	}
 }
 
 // ChannelTile renders VibeValley's tinted rounded-square channel monogram badge (e.g. "#G", "#B", "#P")
@@ -495,13 +500,7 @@ func ChannelTile(name string, size float32, p Palette) myui.Element {
 		r := []rune(trimmed)
 		initial = strings.ToUpper(string(r[0]))
 	}
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(strings.ToLower(trimmed)))
-	tone := channelTilePalette[h.Sum32()%uint32(len(channelTilePalette))]
-	bg, fg := tone.lightBg, tone.lightFg
-	if p.Dark {
-		bg, fg = tone.darkBg, tone.darkFg
-	}
+	bg, fg := ChannelTileColors(trimmed, p)
 	fontSize := size * 0.38
 	if fontSize < 10 {
 		fontSize = 10

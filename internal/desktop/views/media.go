@@ -266,34 +266,39 @@ func mediaStatusDisplay(_ *shell.Shell, canonical string) string {
 }
 
 func mediaCardAccent(p components.Palette, cat mediaFilterKind) style.Color {
-	if p.Dark {
-		switch cat {
-		case mediaFilterImage:
-			return style.RGB(0x25, 0x35, 0x1E)
-		case mediaFilterAudio:
-			return style.RGB(0x36, 0x2B, 0x18)
-		case mediaFilterSpeech:
-			return style.RGB(0x1E, 0x2D, 0x3D)
-		default:
-			return style.RGB(0x2D, 0x24, 0x38)
-		}
-	}
 	switch cat {
 	case mediaFilterImage:
-		return style.RGB(0xEC, 0xF3, 0xE4)
+		return p.OkSoft
 	case mediaFilterAudio:
-		return style.RGB(0xFD, 0xF3, 0xDD)
+		return p.WarnSoft
 	case mediaFilterSpeech:
-		return style.RGB(0xEB, 0xF3, 0xFC)
+		return p.InfoSoft
 	default:
-		return style.RGB(0xF3, 0xEE, 0xFA)
+		return p.VioletSoft
 	}
+}
+
+type mediaSegOption struct {
+	ID    string
+	Label string
+	Text  string
+}
+
+func renderMediaSegmented(p components.Palette, activeID string, opts []mediaSegOption, onPick func(string)) {
+	segOpts := make([]components.SegmentedOption, len(opts))
+	for i, o := range opts {
+		segOpts[i] = components.SegmentedOption{
+			ID:        o.ID,
+			Label:     o.Text,
+			TestLabel: o.Label,
+		}
+	}
+	components.SegmentedControl(segOpts, activeID, onPick, p)
 }
 
 // renderMediaView renders the /media Media Library view in crisp Papertrails Warm Light / Dark style.
 func renderMediaView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
-	c := nfColors(p)
 	st := mediaStateFor(w)
 	_ = st.rev.Get()
 
@@ -348,7 +353,7 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 
 	myui.Column().
 		Label("media-library-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			// Single clean 44px Papertrails toolbar with windowDrag
 			myui.Row().
@@ -360,23 +365,23 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 					style.Gap(8),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
-					style.Background(c.canvasBg),
+					style.Background(p.Page),
 					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.NoShrink(true),
 				).
 				Children(func() {
 					// Left: title + segmented filter + search
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.Icon("media", 14, c.accent)
+						components.Icon("media", 14, p.Accent)
 						myui.Text(locales.MediaMediaLibrary()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(600),
-							style.TextColor(c.ink),
+							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
-						nfSegmentedControl(c, string(filter), []nfSegOption{
+						renderMediaSegmented(p, string(filter), []mediaSegOption{
 							{ID: string(mediaFilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
 							{ID: string(mediaFilterImage), Label: "media-filter-image", Text: locales.MediaImage()},
 							{ID: string(mediaFilterAudio), Label: "media-filter-audio", Text: locales.MediaAudio()},
@@ -388,7 +393,9 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						nfCleanSearchInput(c, st.Search, locales.MediaSearchMediaJobs(), 190)
+						myui.Box().Style(style.Width(190), style.NoShrink(true)).Children(func() {
+							components.SearchFieldWithHint(st.Search, locales.MediaSearchMediaJobs(), "", p)
+						})
 					})
 
 					// Right: create studio toggle + MOSS verify + active job badge + Grid/List toggle
@@ -408,7 +415,7 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 						if summary.ActiveCount > 0 {
 							components.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, locales.MediaActive()), components.TagToneWait, p)
 						}
-						nfSegmentedControl(c, string(mode), []nfSegOption{
+						renderMediaSegmented(p, string(mode), []mediaSegOption{
 							{ID: string(mediaViewGrid), Label: "media-mode-grid", Text: locales.MediaGrid()},
 							{ID: string(mediaViewList), Label: "media-mode-list", Text: locales.CommonList()},
 						}, func(id string) {
@@ -425,7 +432,7 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 			lastStatus := st.LastStatus
 			st.mu.Unlock()
 			if studioOpen {
-				renderMediaCreateStudio(p, c, s, st)
+				renderMediaCreateStudio(p, s, st)
 			}
 			if lastStatus != "" {
 				components.NoticeStrip("info", lastStatus, locales.CommonDismiss(), components.TagToneInfo, func() {
@@ -440,39 +447,38 @@ func renderMediaView(w *Workbench, s *shell.Shell) {
 			myui.Row().Style(style.Grow(1), style.Height(style.Percent(100))).Children(func() {
 				myui.Column().
 					Label("media-items-pane").
-					Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(c.warmPageBg)).
+					Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).
 					Children(func() {
 						if len(filtered) == 0 {
 							myui.Column().
 								Label("media-empty-state").
 								Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8)).
 								Children(func() {
-									components.Icon("media", 26, c.faint)
+									components.Icon("media", 26, p.Faint)
 									myui.Text(locales.MediaNoMediaJobsMatch()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
-										style.TextColor(c.muted),
+										style.TextColor(p.Muted),
 									)
 								})
 							return
 						}
 						components.ScrollContainer(p, func() {
 							if mode == mediaViewGrid {
-								renderMediaGrid(p, c, s, st, filtered, selectedRow)
+								renderMediaGrid(p, s, st, filtered, selectedRow)
 							} else {
-								renderMediaList(p, c, s, st, filtered, selectedRow)
+								renderMediaList(p, s, st, filtered, selectedRow)
 							}
 						})
 					})
 
-				renderMediaInspector(p, c, s, st, selectedRow)
+				renderMediaInspector(p, s, st, selectedRow)
 			})
 		})
 }
 
 func renderMediaGrid(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *mediaViewState,
 	rows []mediaJobViewRow,
@@ -482,9 +488,9 @@ func renderMediaGrid(
 		for _, row := range rows {
 			cur := row
 			isSel := selected != nil && selected.ID == cur.ID
-			border := c.border
+			border := p.Line
 			if isSel {
-				border = c.accent
+				border = p.Accent
 			}
 			badgeText, badgeTone := mediaStatusBadge(cur.Phase)
 			previewBg := mediaCardAccent(p, cur.Category)
@@ -493,11 +499,11 @@ func renderMediaGrid(
 				Label("media-card-"+cur.ID).
 				Style(
 					style.Width(232),
-					style.Background(c.canvasBg),
+					style.Background(p.Card),
 					style.BorderWidth(1),
 					style.BorderColor(border),
-					style.Radius(10),
-					style.Shadow(c.cardShadow),
+					style.Radius(components.DefaultRadii.LG),
+					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
 					style.Overflow(style.Clip),
 					style.Cursor(style.CursorPointer),
 				).
@@ -518,7 +524,7 @@ func renderMediaGrid(
 							style.Background(previewBg),
 						).
 						Children(func() {
-							components.Icon(cur.KindIcon, 22, c.muted)
+							components.Icon(cur.KindIcon, 22, p.Muted)
 							components.Tag(mediaStatusDisplay(s, badgeText), badgeTone, p)
 						})
 
@@ -529,15 +535,15 @@ func renderMediaGrid(
 						}
 						myui.Text(prompt).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
+							style.FontSize(components.DefaultTypography.SizeSM.Size),
 							style.FontWeight(500),
-							style.TextColor(c.ink),
+							style.TextColor(p.Ink),
 						)
 						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
 							myui.Text(cur.Model).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11),
-								style.TextColor(c.muted),
+								style.TextColor(p.Muted),
 								style.NoWrap(true),
 							)
 							components.PillBadge(cur.KindLabel, p)
@@ -550,7 +556,6 @@ func renderMediaGrid(
 
 func renderMediaList(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *mediaViewState,
 	rows []mediaJobViewRow,
@@ -560,11 +565,11 @@ func renderMediaList(
 		for _, row := range rows {
 			cur := row
 			isSel := selected != nil && selected.ID == cur.ID
-			bg := c.canvasBg
-			border := c.border
+			bg := p.Card
+			border := p.Line
 			if isSel {
-				bg = c.activeRow
-				border = c.accent
+				bg = p.Selected
+				border = p.Accent
 			}
 			badgeText, badgeTone := mediaStatusBadge(cur.Phase)
 
@@ -579,8 +584,8 @@ func renderMediaList(
 					style.Background(bg),
 					style.BorderWidth(1),
 					style.BorderColor(border),
-					style.Radius(8),
-					style.Shadow(c.cardShadow),
+					style.Radius(components.DefaultRadii.MD),
+					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
@@ -591,20 +596,20 @@ func renderMediaList(
 				}).
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.Icon(cur.KindIcon, 14, c.muted)
+						components.Icon(cur.KindIcon, 14, p.Muted)
 						components.PillBadge(cur.KindLabel, p)
 						myui.Text(cur.Prompt).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
+							style.FontSize(components.DefaultTypography.SizeSM.Size),
 							style.FontWeight(500),
-							style.TextColor(c.ink),
+							style.TextColor(p.Ink),
 						)
 					})
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						myui.Text(cur.Model).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(11),
-							style.TextColor(c.faint),
+							style.TextColor(p.Faint),
 						)
 						components.Tag(mediaStatusDisplay(s, badgeText), badgeTone, p)
 					})
@@ -634,16 +639,16 @@ func mediaCallOp(s *shell.Shell, st *mediaViewState, op string, payload any, okM
 	st.bump(s)
 }
 
-func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, st *mediaViewState) {
+func renderMediaCreateStudio(p components.Palette, s *shell.Shell, st *mediaViewState) {
 	myui.Column().
 		Label("media-create-studio").
 		Style(
 			style.Width(style.Percent(100)),
 			style.Padding(12, 16, 12, 16),
 			style.Gap(10),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
@@ -783,7 +788,7 @@ func renderMediaCreateStudio(p components.Palette, c nfPalette, s *shell.Shell, 
 		})
 }
 
-func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st *mediaViewState, selected *mediaJobViewRow) {
+func renderMediaInspector(p components.Palette, s *shell.Shell, st *mediaViewState, selected *mediaJobViewRow) {
 	myui.Column().
 		Label("media-inspector").
 		Style(
@@ -792,25 +797,25 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.Height(style.Percent(100)),
 			style.Padding(16),
 			style.Gap(12),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 0, 1),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.Overflow(style.Scroll),
 		).
 		Children(func() {
 			myui.Text(locales.MediaInspector()).Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13.5),
+				style.FontSize(components.DefaultTypography.SizeBase.Size),
 				style.FontWeight(600),
-				style.TextColor(c.ink),
+				style.TextColor(p.Ink),
 			)
 			components.Divider(p)
 
 			if selected == nil {
 				myui.Text(locales.MediaSelectAMediaJob()).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(c.faint),
+					style.FontSize(components.DefaultTypography.SizeXS.Size),
+					style.TextColor(p.Faint),
 				)
 				return
 			}
@@ -825,20 +830,20 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 				Style(
 					style.Padding(12),
 					style.Gap(10),
-					style.Radius(9),
-					style.Background(c.canvasBg),
+					style.Radius(components.DefaultRadii.MD),
+					style.Background(p.Card),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					inspectorField(c, locales.MediaJobId(), selected.ID)
-					inspectorField(c, locales.MediaPrompt(), selected.Prompt)
-					inspectorField(c, locales.CommonModel(), selected.Model)
-					inspectorField(c, locales.MediaConnection(), selected.Connection)
-					inspectorField(c, locales.MediaSource(), selected.Source)
-					inspectorField(c, locales.MediaOutput(), selected.DetailSummary)
+					inspectorField(p, locales.MediaJobId(), selected.ID)
+					inspectorField(p, locales.MediaPrompt(), selected.Prompt)
+					inspectorField(p, locales.CommonModel(), selected.Model)
+					inspectorField(p, locales.MediaConnection(), selected.Connection)
+					inspectorField(p, locales.MediaSource(), selected.Source)
+					inspectorField(p, locales.MediaOutput(), selected.DetailSummary)
 					if selected.PhaseText != "" {
-						inspectorField(c, locales.MediaPhaseDetail(), selected.PhaseText)
+						inspectorField(p, locales.MediaPhaseDetail(), selected.PhaseText)
 					}
 				})
 
@@ -896,15 +901,15 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 			})
 
 			if selected.Problem != "" {
-				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(8)).Children(func() {
-					myui.Text(locales.MediaProblem()).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Berry))
-					myui.Text(selected.Problem).Style(style.FontSize(11.5), style.TextColor(c.ink))
+				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(components.DefaultRadii.MD)).Children(func() {
+					myui.Text(locales.MediaProblem()).Style(style.FontSize(components.DefaultTypography.SizeXS.Size), style.FontWeight(500), style.TextColor(p.Berry))
+					myui.Text(selected.Problem).Style(style.FontSize(components.DefaultTypography.SizeXS.Size), style.TextColor(p.Ink))
 				})
 			}
 		})
 }
 
-func inspectorField(c nfPalette, label, value string) {
+func inspectorField(p components.Palette, label, value string) {
 	if value == "" {
 		value = "—"
 	}
@@ -912,12 +917,12 @@ func inspectorField(c nfPalette, label, value string) {
 		myui.Text(label).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(11),
-			style.TextColor(c.faint),
+			style.TextColor(p.Faint),
 		)
 		myui.Text(value).Style(
 			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(12),
-			style.TextColor(c.ink),
+			style.FontSize(components.DefaultTypography.SizeXS.Size),
+			style.TextColor(p.Ink),
 		)
 	})
 }

@@ -738,7 +738,6 @@ func defaultProviderConfigs() []ProviderConfig {
 
 func (w *Workbench) renderSettingsView(s *shell.Shell) {
 	p := s.Env.Palette
-	c := nfColors(p)
 
 	w.mu.RLock()
 	tab := w.SettingsTab
@@ -790,14 +789,14 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 	// 2-column Papertrails Settings layout matching /tmp/vv-vdp-baseline/settings-general-light.png
 	myui.Row().
 		Label("settings-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			// Left 224px warm grouped navigation sidebar (TSX SettingsPage.tsx:508)
-			w.renderSettingsSidebar(s, p, c, tab)
+			w.renderSettingsSidebar(s, p, tab)
 
 			// Right clean paper page with 44px PageHeader + centered 720px cards
 			myui.Column().
-				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
+				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					// Single clean 44px PageHeader with windowDrag (TSX layout.tsx:49)
 					myui.Row().
@@ -807,9 +806,9 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 							style.PaddingX(32),
 							style.Align(style.Center),
 							style.Justify(style.Center),
-							style.Background(c.canvasBg),
+							style.Background(p.Page),
 							style.BorderWidth(0, 0, 1, 0),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 							style.NoShrink(true),
 						).
 						Children(func() {
@@ -818,53 +817,46 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(13),
 									style.FontWeight(600),
-									style.TextColor(c.ink),
+									style.TextColor(p.Ink),
 								)
 							})
 						})
 
-					myui.Column().
-						Style(
-							style.Grow(1),
-							style.Padding(24, 32, 40, 32),
-							style.Align(style.Center),
-							style.Overflow(style.Scroll),
-						).
-						Children(func() {
-							myui.Column().
-								Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Gap(24)).
-								Children(func() {
-									myui.Text(pageDesc).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.FontWeight(400),
-										style.TextColor(c.muted),
-									)
-									switch tab {
-									case "appearance":
-										w.renderAppearanceSettingsPanel(s, p, c)
-									case "providers":
-										w.renderProvidersPanel(s, p, c, providers, selProvID)
-									case "mcp":
-										w.renderMcpSettingsPanel(s, p, c)
-									case "github":
-										w.renderGitHubSettingsPanel(s, p, c)
-									case "connectors":
-										w.renderConnectorsSettingsPanel(s, p, c)
-									case "remote":
-										w.renderRemotePairingPanel(s, p, c, tailscale, pairCode)
-									case "updates":
-										w.renderUpdatesPanel(s, p, c)
-									default:
-										w.renderGeneralSettingsPanel(s, p, c)
-									}
-								})
-						})
+					components.PageBody(components.PageWidthProse, p, func() {
+						myui.Column().
+							Style(style.Width(style.Percent(100)), style.Gap(24)).
+							Children(func() {
+								myui.Text(pageDesc).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(13),
+									style.FontWeight(400),
+									style.TextColor(p.Muted),
+								)
+								switch tab {
+								case "appearance":
+									w.renderAppearanceSettingsPanel(s, p)
+								case "providers":
+									w.renderProvidersPanel(s, p, providers, selProvID)
+								case "mcp":
+									w.renderMcpSettingsPanel(s, p)
+								case "github":
+									w.renderGitHubSettingsPanel(s, p)
+								case "connectors":
+									w.renderConnectorsSettingsPanel(s, p)
+								case "remote":
+									w.renderRemotePairingPanel(s, p, tailscale, pairCode)
+								case "updates":
+									w.renderUpdatesPanel(s, p)
+								default:
+									w.renderGeneralSettingsPanel(s, p)
+								}
+							})
+					})
 				})
 		})
 }
 
-func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, c nfPalette, activeTab string) {
+func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, activeTab string) {
 	type navEntry struct {
 		tab   string
 		label string // test/accessibility label
@@ -928,9 +920,9 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 			style.Width(224),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 1, 0, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			// Top 44px search header matching SettingsPage.tsx:526 (h-11 border-b border-line px-2.5)
@@ -941,7 +933,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 					style.PaddingX(10),
 					style.Align(style.Center),
 					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.NoShrink(true),
 				).
 				Children(func() {
@@ -953,17 +945,17 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 							style.Gap(6),
 							style.Align(style.Center),
 							style.Radius(components.DefaultRadii.MD),
-							style.Background(c.canvasBg),
+							style.Background(p.Page),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							components.Icon("search", 13.5, c.faint)
+							components.Icon("search", 13.5, p.Faint)
 							myui.Text(locales.SettingsSearchSettings()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.FontWeight(400),
-								style.TextColor(c.faint),
+								style.TextColor(p.Faint),
 								style.NoWrap(true),
 							)
 						})
@@ -981,7 +973,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.FontWeight(500),
-										style.TextColor(c.faint),
+										style.TextColor(p.Faint),
 									)
 								})
 							}
@@ -993,10 +985,10 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 									(cur.label == "Remote Pairing" && activeTab == "remote") ||
 									(cur.label == "Updates" && activeTab == "updates")
 								bg := style.Transparent
-								fg := c.muted
+								fg := p.Muted
 								if isActive {
-									bg = c.activeRow
-									fg = c.ink
+									bg = p.Selected
+									fg = p.Ink
 								}
 								myui.ButtonBase().
 									Label(cur.label).
@@ -1010,7 +1002,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 										style.Justify(style.Start),
 										style.Radius(components.DefaultRadii.MD),
 										style.Background(bg),
-										style.Hover(style.Background(c.hoverRow)),
+										style.Hover(style.Background(p.Hover)),
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
@@ -1022,7 +1014,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 									}).
 									Children(func() {
 										if isActive {
-											myui.Box().Style(style.Width(2), style.Height(14), style.Radius(999), style.Background(c.accent), style.NoShrink(true))
+											myui.Box().Style(style.Width(2), style.Height(14), style.Radius(components.DefaultRadii.Full), style.Background(p.Accent), style.NoShrink(true))
 										}
 										components.Icon(cur.icon, 14, fg)
 										myui.Text(cur.text).Style(
@@ -1038,24 +1030,36 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 					}
 				})
 
-			// Bottom pinned 快捷键 row
-			myui.Row().
+			// Bottom pinned 快捷键 row (clickable -> opens global shortcuts modal)
+			myui.ButtonBase().
+				Label("settings-shortcuts-btn").
 				Style(
+					style.Direction(style.Horizontal),
+					style.Width(style.Percent(100)),
 					style.Height(40),
 					style.PaddingX(14),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
 					style.BorderWidth(1, 0, 0, 0),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
+					style.Background(style.Transparent),
+					style.Hover(style.Background(p.Hover)),
+					style.FocusVisible(style.BorderColor(p.Focus)),
+					style.Cursor(style.CursorPointer),
 					style.NoShrink(true),
 				).
+				OnClick(func() {
+					if s != nil {
+						s.OpenShortcutsModal()
+					}
+				}).
 				Children(func() {
 					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-						components.Icon("info", 13.5, c.muted)
+						components.Icon("info", 13.5, p.Muted)
 						myui.Text(locales.SettingsShortcuts()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.TextColor(c.muted),
+							style.TextColor(p.Muted),
 						)
 					})
 					components.KeyCap("?", p)
@@ -1063,21 +1067,21 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 		})
 }
 
-func settingsCard(c nfPalette, fn func()) {
-	// TSX SettingsGroup card: rounded-xl (12), border-line, bg-elevated, rows handle px-4 py-3
+func settingsCard(p components.Palette, fn func()) {
+	// SettingsGroup card: rounded-xl (12), border-line, bg-elevated, rows handle px-4 py-3
 	myui.Column().
 		Style(
 			style.Width(style.Percent(100)),
 			style.Radius(components.DefaultRadii.XL),
-			style.Background(c.canvasBg),
+			style.Background(p.Elevated),
 			style.BorderWidth(1),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.Overflow(style.Clip),
 		).
 		Children(fn)
 }
 
-func settingsCardRow(c nfPalette, last bool, fn func()) {
+func settingsCardRow(p components.Palette, last bool, fn func()) {
 	attrs := []style.Attr{
 		style.Width(style.Percent(100)),
 		style.MinHeight(52),
@@ -1087,180 +1091,147 @@ func settingsCardRow(c nfPalette, last bool, fn func()) {
 		style.Justify(style.SpaceBetween),
 	}
 	if !last {
-		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border))
+		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 	}
 	myui.Row().Style(attrs...).Children(fn)
 }
 
-func settingsGroupHeader(c nfPalette, left, right string) {
+func settingsGroupHeader(p components.Palette, left, right string) {
 	// TSX SettingsGroup: heading 12px 600 text-muted, note 11px 400 text-faint
 	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
 		myui.Text(left).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(12),
 			style.FontWeight(500),
-			style.TextColor(c.muted),
+			style.TextColor(p.Muted),
 		)
 		if right != "" {
 			myui.Text(right).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.FontWeight(400),
-				style.TextColor(c.faint),
+				style.TextColor(p.Faint),
 			)
 		}
 	})
 }
 
-func settingsSectionTitle(c nfPalette, title, hint string) {
+func settingsSectionTitle(p components.Palette, title, hint string) {
 	// TSX SettingRow: label 13px 500 text-ink, hint 12px 400 text-muted
 	myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 		myui.Text(title).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(13),
 			style.FontWeight(500),
-			style.TextColor(c.ink),
+			style.TextColor(p.Ink),
 		)
 		if hint != "" {
 			myui.Text(hint).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(400),
-				style.TextColor(c.muted),
+				style.TextColor(p.Muted),
 			)
 		}
 	})
 }
 
-func settingsTogglePill(c nfPalette, on bool) {
-	// TSX layout.tsx:479-480: track 28x16, p-0.5 (2), thumb 10x10
-	bg := c.faint.Alpha(0.55)
-	border := c.borderStrong
-	justify := style.Start
-	if on {
-		bg = c.accent
-		border = c.accent
-		justify = style.End
-	}
-	myui.Row().
-		Style(
-			style.Width(28),
-			style.Height(16),
-			style.Padding(2),
-			style.Align(style.Center),
-			style.Justify(justify),
-			style.Radius(99),
-			style.Background(bg),
-			style.BorderWidth(1),
-			style.BorderColor(border),
-			style.NoShrink(true),
-		).
-		Children(func() {
-			myui.Box().Style(
-				style.Width(10),
-				style.Height(10),
-				style.Radius(99),
-				style.Background(style.RGB(0xFF, 0xFA, 0xF0)),
-			)
-		})
-}
-
-func (w *Workbench) renderAppearanceSettingsPanel(s *shell.Shell, _ components.Palette, c nfPalette) {
+func (w *Workbench) renderAppearanceSettingsPanel(s *shell.Shell, p components.Palette) {
 	myui.Column().
 		Label("settings-appearance-panel").
 		Style(style.Gap(20)).
 		Children(func() {
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, locales.SettingsAppearance(), locales.SettingsThisDeviceOnly())
-				settingsCard(c, func() {
-					settingsCardRow(c, true, func() {
-						settingsSectionTitle(c, locales.SettingsTheme(), locales.SettingsSwitchBetweenPapertrailsWarm())
-						nfSegmentedControl(c, s.ThemeChoice, []nfSegOption{
-							{ID: "light", Label: "Light", Text: locales.SettingsLight()},
-							{ID: "dark", Label: "Dark", Text: locales.SettingsDark()},
-							{ID: "system", Label: "System", Text: locales.SettingsSystem()},
-						}, func(id string) {
+				settingsGroupHeader(p, locales.SettingsAppearance(), locales.SettingsThisDeviceOnly())
+				settingsCard(p, func() {
+					settingsCardRow(p, true, func() {
+						settingsSectionTitle(p, locales.SettingsTheme(), locales.SettingsSwitchBetweenPapertrailsWarm())
+						components.SegmentedControl([]components.SegmentedOption{
+							{ID: "light", TestLabel: "Light", Label: locales.SettingsLight()},
+							{ID: "dark", TestLabel: "Dark", Label: locales.SettingsDark()},
+							{ID: "system", TestLabel: "System", Label: locales.SettingsSystem()},
+						}, s.ThemeChoice, func(id string) {
 							s.SetTheme(id)
-						})
+						}, p)
 					})
 				})
 			})
 		})
 }
 
-func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette) {
 	myui.Column().
 		Label("settings-general").
 		Style(style.Gap(20)).
 		Children(func() {
 			// 语言 (matches settings-general-light.png 1:1)
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, locales.SettingsLanguage(), locales.SettingsWorkspaceWide())
-				settingsCard(c, func() {
-					settingsCardRow(c, true, func() {
-						settingsSectionTitle(c, locales.SettingsInterfaceLanguage(), locales.SettingsAppliedAcrossUiOrchestrator())
+				settingsGroupHeader(p, locales.SettingsLanguage(), locales.SettingsWorkspaceWide())
+				settingsCard(p, func() {
+					settingsCardRow(p, true, func() {
+						settingsSectionTitle(p, locales.SettingsInterfaceLanguage(), locales.SettingsAppliedAcrossUiOrchestrator())
 						activeLang := "zh"
 						if s.Locale == protocol.LocaleEn {
 							activeLang = "en"
 						}
-						nfSegmentedControl(c, activeLang, []nfSegOption{
-							{ID: "zh", Label: "简体中文", Text: "中文"},
-							{ID: "en", Label: "English", Text: "English"},
-						}, func(id string) {
+						components.SegmentedControl([]components.SegmentedOption{
+							{ID: "zh", TestLabel: "简体中文", Label: "中文"},
+							{ID: "en", TestLabel: "English", Label: "English"},
+						}, activeLang, func(id string) {
 							if id == "en" {
 								s.SetLocale(protocol.LocaleEn)
 							} else {
 								s.SetLocale(protocol.LocaleZh)
 							}
-						})
+						}, p)
 					})
 				})
 			})
 
 			// 启动 (matches settings-general-light.png 1:1)
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, locales.SettingsStartup(), locales.SettingsThisDeviceOnly())
-				settingsCard(c, func() {
-					settingsCardRow(c, true, func() {
-						settingsSectionTitle(c, locales.SettingsOpenOnLaunch(), locales.SettingsWhereToLandWhen())
-						nfSegmentedControl(c, "workbench", []nfSegOption{
-							{ID: "workbench", Text: locales.SettingsWorkbench()},
-							{ID: "farm", Text: locales.SettingsFarm()},
-						}, nil)
+				settingsGroupHeader(p, locales.SettingsStartup(), locales.SettingsThisDeviceOnly())
+				settingsCard(p, func() {
+					settingsCardRow(p, true, func() {
+						settingsSectionTitle(p, locales.SettingsOpenOnLaunch(), locales.SettingsWhereToLandWhen())
+						components.SegmentedControl([]components.SegmentedOption{
+							{ID: "workbench", Label: locales.SettingsWorkbench()},
+							{ID: "farm", Label: locales.SettingsFarm()},
+						}, "workbench", nil, p)
 					})
 				})
 			})
 
 			// 灵动岛 (matches settings-general-light.png 1:1)
 			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(c, locales.SettingsDynamicIsland(), locales.SettingsThisDeviceOnly())
-				settingsCard(c, func() {
-					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, locales.SettingsNotchDynamicIsland(), locales.SettingsDisplayActiveAndWaiting())
-						settingsTogglePill(c, true)
+				settingsGroupHeader(p, locales.SettingsDynamicIsland(), locales.SettingsThisDeviceOnly())
+				settingsCard(p, func() {
+					settingsCardRow(p, false, func() {
+						settingsSectionTitle(p, locales.SettingsNotchDynamicIsland(), locales.SettingsDisplayActiveAndWaiting())
+						components.ToggleSwitch(true, "", nil, p)
 					})
-					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, locales.SettingsTriggerMode(), "")
-						nfSegmentedControl(c, "active", []nfSegOption{
-							{ID: "always", Text: locales.SettingsAlways()},
-							{ID: "active", Text: locales.SettingsActiveOrWaiting()},
-							{ID: "alerts", Text: locales.SettingsAlertsOnly()},
-						}, nil)
+					settingsCardRow(p, false, func() {
+						settingsSectionTitle(p, locales.SettingsTriggerMode(), "")
+						components.SegmentedControl([]components.SegmentedOption{
+							{ID: "always", Label: locales.SettingsAlways()},
+							{ID: "active", Label: locales.SettingsActiveOrWaiting()},
+							{ID: "alerts", Label: locales.SettingsAlertsOnly()},
+						}, "active", nil, p)
 					})
-					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, locales.SettingsCompactStyle(), "")
-						nfSegmentedControl(c, "full", []nfSegOption{
-							{ID: "full", Text: locales.SettingsAvatarsLiveAction()},
-							{ID: "compact", Text: locales.SettingsCompactBadges()},
-							{ID: "minimal", Text: locales.SettingsMinimalStrip()},
-						}, nil)
+					settingsCardRow(p, false, func() {
+						settingsSectionTitle(p, locales.SettingsCompactStyle(), "")
+						components.SegmentedControl([]components.SegmentedOption{
+							{ID: "full", Label: locales.SettingsAvatarsLiveAction()},
+							{ID: "compact", Label: locales.SettingsCompactBadges()},
+							{ID: "minimal", Label: locales.SettingsMinimalStrip()},
+						}, "full", nil, p)
 					})
-					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, locales.SettingsHideSensitivePaths(), locales.SettingsShowOnlyActivityCategories())
-						settingsTogglePill(c, false)
+					settingsCardRow(p, false, func() {
+						settingsSectionTitle(p, locales.SettingsHideSensitivePaths(), locales.SettingsShowOnlyActivityCategories())
+						components.ToggleSwitch(false, "", nil, p)
 					})
-					settingsCardRow(c, false, func() {
-						settingsSectionTitle(c, locales.SettingsCompactPreview(), "")
+					settingsCardRow(p, false, func() {
+						settingsSectionTitle(p, locales.SettingsCompactPreview(), "")
 						// Live miniature obsidian Dynamic Island preview bar matching settings-general-light.png
 						myui.Row().
 							Style(
@@ -1268,7 +1239,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 								style.PaddingX(10),
 								style.Gap(24),
 								style.Align(style.Center),
-								style.Radius(8),
+								style.Radius(components.DefaultRadii.LG),
 								style.Background(style.RGB(0x11, 0x10, 0x0E)),
 							).
 							Children(func() {
@@ -1288,25 +1259,25 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 					// 队友展示策略 section inside the same card
 					myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
 						myui.Box().Style(style.Padding(12, 16, 10, 16)).Children(func() {
-							settingsSectionTitle(c, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland())
+							settingsSectionTitle(p, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland())
 						})
 						// Subtle table column header
 						myui.Row().
 							Style(
 								style.Width(style.Percent(100)),
 								style.Padding(6, 16, 6, 16),
-								style.Background(c.sidebarBg),
+								style.Background(p.Side),
 								style.BorderWidth(1, 0, 1, 0),
-								style.BorderColor(c.border),
+								style.BorderColor(p.Line),
 								style.Align(style.Center),
 								style.Justify(style.SpaceBetween),
 							).
 							Children(func() {
-								myui.Text(locales.SettingsAgent()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+								myui.Text(locales.SettingsAgent()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
 								myui.Row().Style(style.Gap(28), style.Align(style.Center)).Children(func() {
-									myui.Text(locales.SettingsVisibility()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
-									myui.Text(locales.SettingsRing()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
-									myui.Text(locales.SettingsBadge()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(c.faint))
+									myui.Text(locales.SettingsVisibility()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+									myui.Text(locales.SettingsRing()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+									myui.Text(locales.SettingsBadge()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
 								})
 							})
 						agentPolicies := []struct {
@@ -1327,7 +1298,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 								style.Justify(style.SpaceBetween),
 							}
 							if i < len(agentPolicies)-1 {
-								rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border))
+								rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
 							}
 							myui.Row().Style(rowAttrs...).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -1336,18 +1307,18 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.FontWeight(500),
-										style.TextColor(c.ink),
+										style.TextColor(p.Ink),
 										style.NoWrap(true),
 									)
 									components.PillBadge(ap.code, p)
 								})
 								myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-									nfSegmentedControl(c, "standard", []nfSegOption{
-										{ID: "pin", Text: locales.SettingsPin()},
-										{ID: "standard", Text: locales.SettingsStandard()},
-										{ID: "alerts", Text: locales.SettingsAlerts()},
-										{ID: "mute", Text: locales.SettingsHide()},
-									}, nil)
+									components.SegmentedControl([]components.SegmentedOption{
+										{ID: "pin", Label: locales.SettingsPin()},
+										{ID: "standard", Label: locales.SettingsStandard()},
+										{ID: "alerts", Label: locales.SettingsAlerts()},
+										{ID: "mute", Label: locales.SettingsHide()},
+									}, "standard", nil, p)
 									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 										components.StatusDot(10, p.Accent)
 										components.StatusDot(10, p.Leaf)
@@ -1355,7 +1326,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 										components.StatusDot(10, p.Berry)
 										components.StatusDot(10, p.Water)
 									})
-									settingsTogglePill(c, true)
+									components.ToggleSwitch(true, "", nil, p)
 								})
 							})
 						}
@@ -1365,7 +1336,7 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 		})
 }
 
-func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c nfPalette, providers []ProviderConfig, selID string) {
+func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, providers []ProviderConfig, selID string) {
 	myui.Column().
 		Label("settings-providers").
 		Style(style.Gap(14)).
@@ -1376,20 +1347,20 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 					style.PaddingX(14),
 					style.PaddingY(11),
 					style.Gap(6),
-					style.Radius(9),
-					style.Background(c.tocBg),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Side),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 				).
 				Children(func() {
 					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-						components.Icon("warn", 13.5, c.calloutInk)
+						components.Icon("warn", 13.5, p.WarnInk)
 						myui.Text(locales.SettingsOrchestratorDeepseekApiKey()).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
+							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 					})
 				})
 
-			settingsGroupHeader(c, locales.SettingsModelProviders(), fmt.Sprintf("%d %s", len(providers), locales.SettingsVendors()))
+			settingsGroupHeader(p, locales.SettingsModelProviders(), fmt.Sprintf("%d %s", len(providers), locales.SettingsVendors()))
 
 			ex := getSettingsExtra(w)
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -1400,19 +1371,19 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 
 			myui.Column().
 				Style(
-					style.Radius(10),
-					style.Background(c.canvasBg),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Page),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
 					for i := range providers {
 						prov := providers[i]
 						isSel := prov.ID == selID
-						rowBg := c.canvasBg
+						rowBg := p.Page
 						if isSel {
-							rowBg = c.tocBg
+							rowBg = p.Side
 						}
 						myui.Row().
 							Label("provider-"+prov.ID).
@@ -1421,23 +1392,23 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 								style.PaddingY(11),
 								style.Background(rowBg),
 								style.BorderWidth(0, 0, 1, 0),
-								style.BorderColor(c.border.Alpha(0.7)),
+								style.BorderColor(p.Line.Alpha(0.7)),
 								style.Align(style.Center),
 								style.Justify(style.SpaceBetween),
 							).
 							Children(func() {
 								myui.Column().Style(style.Gap(2)).Children(func() {
 									myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-										myui.Text(prov.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+										myui.Text(prov.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 										components.Tag(prov.Family, providerFamilyTone(prov.Family), p)
 										if prov.Configured {
 											components.Tag(locales.SettingsConnected(), components.TagToneOk, p)
 										}
 									})
 									myui.Textf("%s · %s", prov.Model, prov.BaseURL).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.muted))
+										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 									if prov.StatusText != "" {
-										myui.Text(prov.StatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(c.accent))
+										myui.Text(prov.StatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 									}
 								})
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -1458,16 +1429,16 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 		})
 }
 
-func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palette, c nfPalette, tailscale bool, pairCode string) {
+func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palette, tailscale bool, pairCode string) {
 	status, errMsg := s.Bridge.Status()
 	myui.Column().
 		Label("settings-remote").
 		Style(style.Gap(14)).
 		Children(func() {
-			settingsCard(c, func() {
+			settingsCard(p, func() {
 				myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						settingsSectionTitle(c,
+						settingsSectionTitle(p,
 							locales.SettingsRemoteServerLanTailscale(),
 							locales.SettingsLoopbackByDefaultPair(),
 						)
@@ -1481,22 +1452,22 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 					myui.Row().
 						Style(
 							style.Padding(12),
-							style.Radius(8),
-							style.Background(c.tocBg),
+							style.Radius(components.DefaultRadii.LG),
+							style.Background(p.Side),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 							style.Align(style.Center),
 							style.Justify(style.SpaceBetween),
 						).
 						Children(func() {
 							myui.Text(locales.SettingsPairingCode()+pairCode).Style(
-								style.Font(components.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(500), style.TextColor(c.accent))
+								style.Font(components.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Accent))
 							tsText := locales.SettingsEnableTailscale()
 							if tailscale {
 								tsText = locales.SettingsTailscaleActive()
 							}
 							if tailscale {
-								nfOliveButton(c, tsText, "Enable Tailscale", "", func() {
+								components.ActionButton(tsText, components.ButtonPrimary, p).Label("Enable Tailscale").OnClick(func() {
 									_ = w.DisableRemotePairing(s)
 								})
 							} else {
@@ -1527,25 +1498,27 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 						})
 					})
 					if remoteStatusText != "" {
-						myui.Text(remoteStatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.accent))
+						myui.Text(remoteStatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 					}
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(locales.SettingsRemoteGatewayUrl()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+						myui.Text(locales.SettingsRemoteGatewayUrl()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						components.TextField(w.RemoteURLInput, "http://127.0.0.1:4193", p)
 					})
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(locales.SettingsBearerToken()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+						myui.Text(locales.SettingsBearerToken()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						components.TextField(w.RemoteTokenInput, "vv_...", p)
 					})
 
 					myui.Row().Style(style.Gap(8)).Children(func() {
-						nfOliveButton(c, locales.SettingsConnectRemote(), "Connect Remote", "", func() {
+						components.ActionButton(locales.SettingsConnectRemote(), components.ButtonPrimary, p).Label("Connect Remote").OnClick(func() {
 							url := strings.TrimSpace(w.RemoteURLInput.Get())
 							tok := strings.TrimSpace(w.RemoteTokenInput.Get())
 							if url != "" {
-								_ = s.Bridge.AttachRemote(context.Background(), url, tok)
+								if err := s.Bridge.AttachRemote(context.Background(), url, tok); err != nil {
+									s.NotifyError(locales.SettingsConnectRemote(), err)
+								}
 								s.Bump()
 							}
 						})
@@ -1560,7 +1533,7 @@ func (w *Workbench) renderRemotePairingPanel(s *shell.Shell, p components.Palett
 		})
 }
 
-func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 	st := s.UpdateSnapshot()
 	caps := platform.DetectCapabilities()
 	feedLabel := st.FeedURL
@@ -1572,9 +1545,9 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c n
 		Label("settings-updates").
 		Style(style.Gap(14)).
 		Children(func() {
-			settingsCard(c, func() {
+			settingsCard(p, func() {
 				myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-					settingsSectionTitle(c,
+					settingsSectionTitle(p,
 						locales.SettingsPureGoAtomicSelf(),
 						locales.SettingsHttpRangeSha512(),
 					)
@@ -1582,28 +1555,28 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c n
 						Style(
 							style.Padding(12),
 							style.Gap(6),
-							style.Radius(8),
-							style.Background(c.tocBg),
+							style.Radius(components.DefaultRadii.LG),
+							style.Background(p.Side),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(locales.SettingsCurrentVersion()+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
-							myui.Text(locales.SettingsPhase()+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted))
-							myui.Text(locales.SettingsUpdateFeed()+feedLabel).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
-							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
-							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+							myui.Text(locales.SettingsCurrentVersion()+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+							myui.Text(locales.SettingsPhase()+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted))
+							myui.Text(locales.SettingsUpdateFeed()+feedLabel).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							if st.BundlePath != "" {
-								myui.Text("Bundle: "+st.BundlePath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+								myui.Text("Bundle: "+st.BundlePath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							}
 							if st.NextVersion != "" {
-								myui.Text(locales.SettingsAvailable()+st.NextVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(c.accent))
+								myui.Text(locales.SettingsAvailable()+st.NextVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Accent))
 							}
 						})
 
 					switch st.Phase {
 					case platform.UpdateChecking:
-						myui.Text(locales.SettingsUpdateChecking()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.muted))
+						myui.Text(locales.SettingsUpdateChecking()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
 					case platform.UpdateDownloading:
 						myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
@@ -1612,47 +1585,47 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c n
 								st.Percent,
 								formatUpdateBytes(st.DownloadedBytes),
 								formatUpdateBytes(st.TotalBytes),
-							).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
+							).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
 							myui.Box().
 								Style(
 									style.Width(style.Percent(100)),
 									style.Height(6),
-									style.Radius(3),
-									style.Background(c.trackBg),
+									style.Radius(components.DefaultRadii.SM),
+									style.Background(p.Side),
 								).
 								Children(func() {
 									myui.Box().Style(
 										style.Width(style.Percent(float32(st.Percent))),
 										style.Height(6),
-										style.Radius(3),
-										style.Background(c.accent),
+										style.Radius(components.DefaultRadii.SM),
+										style.Background(p.Accent),
 									)
 								})
 						})
 
 					case platform.UpdateVerifying:
-						myui.Text(locales.SettingsUpdateVerifying()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.muted))
+						myui.Text(locales.SettingsUpdateVerifying()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
 					case platform.UpdateInstalling:
-						myui.Text(locales.SettingsUpdateInstalling()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.accent))
+						myui.Text(locales.SettingsUpdateInstalling()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 
 					case platform.UpdateReady:
-						myui.Text(locales.SettingsUpdateReadyHint()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.accent))
+						myui.Text(locales.SettingsUpdateReadyHint()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 						if len(st.Notes) > 0 {
 							myui.Column().
 								Style(
 									style.Padding(10),
 									style.Gap(4),
-									style.Radius(8),
-									style.Background(c.wellBg),
+									style.Radius(components.DefaultRadii.LG),
+									style.Background(p.Side),
 									style.BorderWidth(1),
-									style.BorderColor(c.border),
+									style.BorderColor(p.Line),
 								).
 								Children(func() {
-									myui.Text(locales.SettingsUpdateNotes()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+									myui.Text(locales.SettingsUpdateNotes()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 									limit := min(len(st.Notes), 8)
 									for i := range limit {
-										myui.Text("• "+st.Notes[i]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+										myui.Text("• "+st.Notes[i]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 									}
 								})
 						}
@@ -1662,7 +1635,7 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c n
 						if st.ManualReason != "" {
 							detail = fmt.Sprintf("%s (%s)", detail, st.ManualReason)
 						}
-						myui.Text(detail).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.calloutInk))
+						myui.Text(detail).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.WarnInk))
 
 					case platform.UpdateError:
 						errMsg := st.ErrorMessage
@@ -1673,14 +1646,16 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c n
 
 					case platform.UpdateIdle:
 						if st.CheckedAt > 0 {
-							myui.Text(locales.SettingsUpdateUpToDate()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.muted))
+							myui.Text(locales.SettingsUpdateUpToDate()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						}
 					}
 
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						if st.Phase == platform.UpdateReady {
-							nfOliveButton(c, locales.SettingsUpdateRestartInstall(), "Restart to Update", "refresh", func() {
-								_ = s.InstallUpdateAndRestart()
+							components.ActionButtonWithIcon("refresh", locales.SettingsUpdateRestartInstall(), components.ButtonPrimary, p).Label("Restart to Update").OnClick(func() {
+								if err := s.InstallUpdateAndRestart(); err != nil {
+									s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
+								}
 								s.Bump()
 							})
 						} else if st.Phase != platform.UpdateDisabled &&
@@ -1688,7 +1663,7 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette, c n
 							st.Phase != platform.UpdateDownloading &&
 							st.Phase != platform.UpdateVerifying &&
 							st.Phase != platform.UpdateInstalling {
-							nfOliveButton(c, locales.SettingsCheckForUpdates(), "Check for Updates", "refresh", func() {
+							components.ActionButtonWithIcon("refresh", locales.SettingsCheckForUpdates(), components.ButtonPrimary, p).Label("Check for Updates").OnClick(func() {
 								s.CheckForUpdates()
 								s.Bump()
 							})
@@ -1729,7 +1704,7 @@ func connectorStateTag(st protocol.ConnectorState) (string, components.TagTone) 
 	}
 }
 
-func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palette) {
 	ex := getSettingsExtra(w)
 	settingsExtraMu.Lock()
 	notice := ex.statusNotice
@@ -1754,14 +1729,14 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 
 	myui.Column().Label("settings-connectors").Style(style.Gap(14)).Children(func() {
 		// Dedicated WeChat (weixin) iLink QR card
-		settingsCard(c, func() {
+		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 					myui.Text(locales.SettingsWechat()).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(13.5),
+						style.FontSize(13),
 						style.FontWeight(600),
-						style.TextColor(c.ink),
+						style.TextColor(p.Ink),
 					)
 					components.Tag(wxTagLabel, wxTagTone, p)
 				})
@@ -1783,10 +1758,10 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 								style.Width(196),
 								style.Height(196),
 								style.Padding(10),
-								style.Radius(10),
+								style.Radius(components.DefaultRadii.LG),
 								style.Background(style.RGB(255, 255, 255)),
 								style.BorderWidth(1),
-								style.BorderColor(c.border),
+								style.BorderColor(p.Line),
 								style.Align(style.Center),
 								style.Justify(style.Center),
 								style.NoShrink(true),
@@ -1801,7 +1776,7 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 									myui.Text(locales.SettingsWeixinGettingQr()).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(12),
-										style.TextColor(c.muted),
+										style.TextColor(style.RGB(0x2F, 0x2C, 0x28)),
 									)
 								}
 							})
@@ -1816,8 +1791,8 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 							}
 							myui.Text(prompt).Style(
 								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12.5),
-								style.TextColor(c.ink),
+								style.FontSize(12),
+								style.TextColor(p.Ink),
 							)
 
 							if wxStatus.State == protocol.ConnectorStateVerify {
@@ -1874,26 +1849,26 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 							style.Width(style.Percent(100)),
 							style.Padding(12),
 							style.Gap(6),
-							style.Radius(8),
-							style.Background(c.tocBg),
+							style.Radius(components.DefaultRadii.LG),
+							style.Background(p.Side),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 						).
 						Children(func() {
 							myui.Text(locales.SettingsWeixinAccount()+": "+userText).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(12),
-								style.TextColor(c.ink),
+								style.TextColor(p.Ink),
 							)
 							myui.Text(locales.SettingsWeixinBoundChannel()+": #"+chName).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(12),
-								style.TextColor(c.muted),
+								style.TextColor(p.Muted),
 							)
 							myui.Textf("%s: %d", locales.SettingsWeixinPending(), wxStatus.Pending).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(12),
-								style.TextColor(c.muted),
+								style.TextColor(p.Muted),
 							)
 						})
 
@@ -1926,8 +1901,8 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 				default:
 					myui.Text(locales.SettingsWeixinIntro()).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12.5),
-						style.TextColor(c.muted),
+						style.FontSize(12),
+						style.TextColor(p.Muted),
 					)
 					myui.Row().Style(style.Gap(8)).Children(func() {
 						components.ActionButton(locales.SettingsWeixinScanLogin(), components.ButtonPrimary, p).
@@ -1949,9 +1924,9 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 			{protocol.ConnectorIDFeishu, locales.SettingsFeishuBot()},
 			{protocol.ConnectorIDQq, "QQ"},
 		}
-		settingsCard(c, func() {
+		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(c, locales.SettingsExternalChatConnectors(), locales.SettingsLoginVerifyCodeBind())
+				settingsSectionTitle(p, locales.SettingsExternalChatConnectors(), locales.SettingsLoginVerifyCodeBind())
 				myui.Row().Style(style.Gap(8)).Children(func() {
 					appIn := myui.TextInput(ex.connectorAppID)
 					appIn.Placeholder("App ID")
@@ -1977,7 +1952,7 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 					tagLabel, tagTone := connectorStateTag(st.State)
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(6)).Children(func() {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+							myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 							components.Tag(tagLabel, tagTone, p)
 						})
 						myui.Row().Style(style.Gap(6)).Children(func() {
@@ -2009,34 +1984,34 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 					})
 				}
 				if notice != "" {
-					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.accent))
+					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 				}
 			})
 		})
 	})
 }
 
-func (w *Workbench) renderGitHubSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+func (w *Workbench) renderGitHubSettingsPanel(s *shell.Shell, p components.Palette) {
 	ex := getSettingsExtra(w)
 	settingsExtraMu.Lock()
 	ghSummary := ex.githubSummary
 	settingsExtraMu.Unlock()
 	myui.Column().Label("settings-github-panel").Style(style.Gap(14)).Children(func() {
-		settingsCard(c, func() {
+		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(c, "GitHub CLI & PR Sync", locales.SettingsRefreshLocalGhAuthentication())
+				settingsSectionTitle(p, "GitHub CLI & PR Sync", locales.SettingsRefreshLocalGhAuthentication())
 				components.ActionButtonWithIcon("refresh", locales.SettingsRefreshGithub(), components.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
 					_ = w.RefreshGitHubStatus(s)
 				})
 				if ghSummary != "" {
-					myui.Text(ghSummary).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.accent))
+					myui.Text(ghSummary).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 				}
 			})
 		})
 	})
 }
 
-func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette, c nfPalette) {
+func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 	w.scheduleMcpSettingsLoad(s)
 	ex := getSettingsExtra(w)
 	settingsExtraMu.Lock()
@@ -2058,10 +2033,10 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 
 	myui.Column().Label("settings-mcp-panel").Style(style.Gap(16)).Children(func() {
 		// Card 1: Streamable HTTP Endpoint & Repository Scope
-		settingsCard(c, func() {
+		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(c, locales.SettingsMcpEndpointTitle(), locales.SettingsMcpEndpointDesc())
+					settingsSectionTitle(p, locales.SettingsMcpEndpointTitle(), locales.SettingsMcpEndpointDesc())
 					components.ActionButtonWithIcon("refresh", locales.SettingsMcpRefresh(), components.ButtonSecondary, p).
 						Label("settings-mcp-refresh").
 						OnClick(func() {
@@ -2072,15 +2047,15 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 				if mcpList != nil && mcpList.HttpUrl != nil && *mcpList.HttpUrl != "" {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						myui.Text(locales.SettingsMcpHttpUrl()).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.muted))
+							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
 						myui.Text(*mcpList.HttpUrl).Style(
-							style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
+							style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Accent))
 					})
 				}
 
 				myui.Row().Style(style.Gap(8), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
 					myui.Text(locales.SettingsMcpRepoScope()).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.muted))
+						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
 					repoIn := myui.TextInput(ex.mcpRepoPath)
 					repoIn.Label("settings-mcp-repo-input")
 					repoIn.Placeholder("/path/to/repo")
@@ -2093,15 +2068,15 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 						legacyNames = append(legacyNames, string(lh))
 					}
 					myui.Text(locales.SettingsMcpLegacyWarning()+": "+strings.Join(legacyNames, ", ")).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.WarnInk))
+						style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
 				}
 			})
 		})
 
 		// Card 2: External Editor / CLI MCP Host Integrations
-		settingsCard(c, func() {
+		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-				settingsSectionTitle(c, locales.SettingsExternalEditorMcpHosts(), locales.SettingsManageClaudeCodexCursor())
+				settingsSectionTitle(p, locales.SettingsExternalEditorMcpHosts(), locales.SettingsManageClaudeCodexCursor())
 
 				hosts := make([]protocol.McpHostInfo, 0, len(protocol.AllMcpHostIds))
 				if mcpList != nil && len(mcpList.Hosts) > 0 {
@@ -2125,16 +2100,16 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 						installLbl = locales.SettingsMcpUpdateInstall()
 					}
 					myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
-						settingsCardRow(c, lastRow && snippetHost != h.Id, func() {
+						settingsCardRow(p, lastRow && snippetHost != h.Id, func() {
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 									myui.Text(h.Label).Style(
-										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 									components.Tag(statusLbl, statusTone, p)
 								})
 								if h.ConfigPath != nil && strings.TrimSpace(*h.ConfigPath) != "" {
 									myui.Text(*h.ConfigPath).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.faint))
+										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 								}
 							})
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -2173,13 +2148,13 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 								style.Width(style.Percent(100)),
 								style.Padding(10),
 								style.MarginBottom(8),
-								style.Radius(8),
+								style.Radius(components.DefaultRadii.LG),
 								style.Background(p.Side),
 								style.BorderWidth(1),
-								style.BorderColor(c.border),
+								style.BorderColor(p.Line),
 							).Children(func() {
 								myui.Text(*h.HttpSnippet).Style(
-									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.ink))
+									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 							})
 						}
 					})
@@ -2188,10 +2163,10 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 		})
 
 		// Card 3: Third-Party MCP Servers per Host
-		settingsCard(c, func() {
+		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
-					settingsSectionTitle(c, locales.SettingsMcpServersTitle(), locales.SettingsMcpServersDesc())
+					settingsSectionTitle(p, locales.SettingsMcpServersTitle(), locales.SettingsMcpServersDesc())
 					components.ActionButtonWithIcon("add", locales.SettingsMcpAddServer(), components.ButtonSecondary, p).
 						Label("settings-mcp-server-add").
 						OnClick(func() {
@@ -2219,17 +2194,17 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 
 				if cfgPath != "" {
 					myui.Text(cfgPath).Style(
-						style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.faint))
+						style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 				}
 
 				if formOpen {
 					myui.Column().Label("settings-mcp-server-form").Style(
 						style.Padding(12),
 						style.Gap(8),
-						style.Radius(8),
+						style.Radius(components.DefaultRadii.LG),
 						style.Background(p.Side),
 						style.BorderWidth(1),
-						style.BorderColor(c.border),
+						style.BorderColor(p.Line),
 						style.Width(style.Percent(100)),
 					).Children(func() {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -2298,15 +2273,15 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 
 				if len(servers) == 0 {
 					myui.Text(locales.SettingsMcpNoServers()).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 				} else {
 					for i, srv := range servers {
 						item := srv
-						settingsCardRow(c, i == len(servers)-1, func() {
+						settingsCardRow(p, i == len(servers)-1, func() {
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 									myui.Text(item.Name).Style(
-										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
+										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 									stateLbl := locales.SettingsMcpDisabled()
 									stateTone := components.TagToneNeutral
 									if item.Enabled {
@@ -2325,7 +2300,7 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 									}
 								}
 								myui.Text(detail).Style(
-									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.faint))
+									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 							})
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								nextEnabled := !item.Enabled
@@ -2349,7 +2324,7 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 				}
 
 				if notice != "" {
-					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.accent))
+					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 				}
 			})
 		})

@@ -1253,7 +1253,7 @@ func (w *Workbench) renderBoardTriageBanner(s *shell.Shell, p components.Palette
 		).
 		Children(func() {
 			myui.Textf("%s (%d)", locales.BoardTriageSuggestions(), len(items)).Style(
-				style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Accent))
+				style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
 			for _, item := range items {
 				it := item
 				myui.Row().
@@ -1342,7 +1342,7 @@ func (w *Workbench) renderBoardFilterBar(s *shell.Shell, p components.Palette, b
 					}).Children(func() {
 						myui.Text(repoName).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
+							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(fg),
 							style.NoWrap(true),
@@ -1458,7 +1458,7 @@ func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusC
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.FontWeight(500),
-					style.TextColor(p.Leaf),
+					style.TextColor(p.OkInk),
 					style.NoWrap(true),
 				)
 			})
@@ -1468,7 +1468,7 @@ func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusC
 				style.FontSize(13),
 				style.FontWeight(500),
 				style.LineHeight(1.46),
-				style.TextColor(p.Ink.Alpha(0.55)),
+				style.TextColor(p.Muted),
 				style.MaxLines(2),
 			)
 		})
@@ -1641,7 +1641,7 @@ func (w *Workbench) renderBoardKanban(
 													)
 												} else {
 													myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-														myui.Box().Style(style.Width(32), style.Height(1), style.Radius(999), style.Background(p.Line))
+														myui.Box().Style(style.Width(32), style.Height(1), style.Radius(components.DefaultRadii.Full), style.Background(p.Line))
 													})
 												}
 											}
@@ -1934,7 +1934,7 @@ func (w *Workbench) renderBoardList(
 								statusMark(col.Status, 14, p)
 								myui.Text(boardColumnTitle(s, col)).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12.5),
+									style.FontSize(12),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
 								)
@@ -1942,7 +1942,7 @@ func (w *Workbench) renderBoardList(
 							})
 							myui.Column().Style(
 								style.Width(style.Percent(100)),
-								style.Radius(10),
+								style.Radius(components.DefaultRadii.LG),
 								style.Background(p.Card),
 								style.BorderWidth(1),
 								style.BorderColor(p.ShellBorder),
@@ -1976,7 +1976,7 @@ func (w *Workbench) renderBoardList(
 											myui.Textf("#%d", iss.Number).Style(
 												style.Width(36),
 												style.Font(components.DefaultTypography.Mono),
-												style.FontSize(11.5),
+												style.FontSize(11),
 												style.TextColor(p.Faint),
 												style.NoWrap(true),
 											)
@@ -2075,7 +2075,7 @@ func (w *Workbench) renderBoardSchedule(
 				components.Icon("calendar", 15, p.Accent)
 				myui.Text(locales.BoardScheduleTimeline()).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13.5),
+					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 				)
@@ -2087,10 +2087,10 @@ func (w *Workbench) renderBoardSchedule(
 			myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(12), style.Align(style.Center), style.Gap(12)).Children(func() {
 				myui.Box().Style(style.Width(240 + 80))
 				myui.Row().Style(style.Grow(1), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text(formatShortDay(winStart)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
-					myui.Text(formatShortDay(midMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
-					myui.Text(locales.BoardToday()+formatShortDay(nowMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Accent))
-					myui.Text(formatShortDay(winEnd)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+					myui.Text(formatShortDay(winStart)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text(formatShortDay(midMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text(locales.BoardToday()+formatShortDay(nowMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Accent))
+					myui.Text(formatShortDay(winEnd)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 				})
 				myui.Box().Style(style.Width(170))
 			})
@@ -2199,7 +2199,7 @@ func (w *Workbench) renderScheduleRow(
 			style.Padding(10, 12, 10, 12),
 			style.Gap(12),
 			style.Align(style.Center),
-			style.Radius(10),
+			style.Radius(components.DefaultRadii.LG),
 			style.Background(bg),
 			style.BorderWidth(1),
 			style.BorderColor(border),
@@ -2214,17 +2214,17 @@ func (w *Workbench) renderScheduleRow(
 			myui.Textf("#%d %s", iss.Number, iss.Title).Style(
 				style.Width(240),
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12.5),
+				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
 				style.NoWrap(true),
 			)
 			components.Tag(issueStatusLabel(s, iss.Status), statusTone(iss.Status), p)
-			myui.Row().Style(style.Grow(1), style.Height(10), style.Radius(5), style.Background(p.Well), style.Align(style.Center)).Children(func() {
+			myui.Row().Style(style.Grow(1), style.Height(10), style.Radius(components.DefaultRadii.MD), style.Background(p.Well), style.Align(style.Center)).Children(func() {
 				if leftPct > 0 {
 					myui.Box().Style(style.Width(style.Percent(leftPct)), style.Height(10))
 				}
-				myui.Box().Style(style.Width(style.Percent(widthPct)), style.Height(8), style.Radius(4), style.Background(barColor))
+				myui.Box().Style(style.Width(style.Percent(widthPct)), style.Height(8), style.Radius(components.DefaultRadii.SM), style.Background(barColor))
 			})
 			myui.Text(dateText).Style(
 				style.Font(components.DefaultTypography.Mono),
@@ -2274,7 +2274,7 @@ func (w *Workbench) renderBoardCalendar(
 				components.Icon("calendar", 15, p.Accent)
 				myui.Text(locales.BoardIssueCalendar()).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13.5),
+					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 				)
@@ -2293,7 +2293,7 @@ func (w *Workbench) renderBoardCalendar(
 							style.Width(style.Percent(100)),
 							style.Padding(12),
 							style.Gap(8),
-							style.Radius(10),
+							style.Radius(components.DefaultRadii.LG),
 							style.Background(p.Well),
 						).Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -2318,7 +2318,7 @@ func (w *Workbench) renderBoardCalendar(
 									style.Padding(8, 10, 8, 10),
 									style.Gap(8),
 									style.Align(style.Center),
-									style.Radius(8),
+									style.Radius(components.DefaultRadii.LG),
 									style.Background(p.Card),
 									style.BorderWidth(1),
 									style.BorderColor(border),
@@ -2330,7 +2330,7 @@ func (w *Workbench) renderBoardCalendar(
 									myui.Textf("#%d %s", iss.Number, iss.Title).Style(
 										style.Grow(1),
 										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12.5),
+										style.FontSize(12),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
 										style.NoWrap(true),
@@ -2345,7 +2345,7 @@ func (w *Workbench) renderBoardCalendar(
 					if len(unscheduled) > 0 {
 						myui.Textf("%s (%d)", locales.BoardUnscheduledIssues(), len(unscheduled)).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
+							style.FontSize(11),
 							style.TextColor(p.Muted),
 						)
 					}
@@ -2364,6 +2364,9 @@ func (w *Workbench) renderIssueDetailModal(
 		w.mu.Lock()
 		w.SelectedIssueID = ""
 		w.mu.Unlock()
+		if s != nil && s.Env != nil && s.Env.Layers != nil {
+			s.Env.Layers.Remove("board-issue-detail")
+		}
 		ex.bumpModal(s)
 	}
 
@@ -2409,6 +2412,21 @@ func (w *Workbench) renderIssueDetailModal(
 		return iss, board, filtered, posIdx
 	}
 
+	modalZ := 500
+	if s != nil && s.Env != nil && s.Env.Layers != nil {
+		s.Env.Layers.Push(components.LayerEntry{
+			ID:             "board-issue-detail",
+			Kind:           components.LayerModal,
+			CloseOnEscape:  true,
+			CloseOnOutside: true,
+			TrapFocus:      true,
+			OnDismiss:      closeModal,
+		})
+		if z := s.Env.Layers.ZIndexFor("board-issue-detail"); z > 0 {
+			modalZ = z
+		}
+	}
+
 	myui.Box().
 		Label("issue-detail-modal-backdrop").
 		Style(
@@ -2417,7 +2435,7 @@ func (w *Workbench) renderIssueDetailModal(
 			style.Left(0),
 			style.Right(0),
 			style.Bottom(0),
-			style.ZIndex(900),
+			style.ZIndex(modalZ),
 			style.Align(style.Center),
 			style.Justify(style.Center),
 			style.Padding(28),
@@ -2446,7 +2464,7 @@ func (w *Workbench) renderIssueDetailModal(
 					style.Height(style.Percent(88)),
 					style.MaxHeight(780),
 					style.MinHeight(420),
-					style.Radius(12),
+					style.Radius(components.DefaultRadii.XL),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -2570,7 +2588,7 @@ func (w *Workbench) renderIssueDetailModal(
 													if notice != "" {
 														myui.Text(notice).Style(
 															style.Font(components.DefaultTypography.Sans),
-															style.FontSize(11.5),
+															style.FontSize(11),
 															style.TextColor(p.Accent),
 														)
 													}
@@ -2591,13 +2609,13 @@ func (w *Workbench) renderIssueDetailModal(
 														myui.Column().Label("issue-acceptance-progress").Style(
 															style.Gap(6),
 															style.Padding(12),
-															style.Radius(8),
+															style.Radius(components.DefaultRadii.LG),
 															style.Background(p.Well),
 														).Children(func() {
 															myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 																myui.Text(locales.BoardAcceptance()).Style(
 																	style.Font(components.DefaultTypography.Sans),
-																	style.FontSize(11.5),
+																	style.FontSize(11),
 																	style.FontWeight(500),
 																	style.TextColor(p.Ink),
 																)
@@ -2607,8 +2625,8 @@ func (w *Workbench) renderIssueDetailModal(
 																	style.TextColor(p.Muted),
 																)
 															})
-															myui.Box().Style(style.Width(style.Percent(100)), style.Height(6), style.Radius(3), style.Background(p.Line)).Children(func() {
-																myui.Box().Style(style.Width(style.Percent(pct)), style.Height(6), style.Radius(3), style.Background(p.Accent))
+															myui.Box().Style(style.Width(style.Percent(100)), style.Height(6), style.Radius(components.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
+																myui.Box().Style(style.Width(style.Percent(pct)), style.Height(6), style.Radius(components.DefaultRadii.SM), style.Background(p.Accent))
 															})
 														})
 													}
@@ -2617,7 +2635,7 @@ func (w *Workbench) renderIssueDetailModal(
 														myui.Column().Label("issue-findings").Style(style.Gap(6)).Children(func() {
 															myui.Textf("%s (%d)", locales.BoardFindings(), len(iss.Findings)).Style(
 																style.Font(components.DefaultTypography.Sans),
-																style.FontSize(11.5),
+																style.FontSize(11),
 																style.FontWeight(500),
 																style.TextColor(p.Muted),
 															)
@@ -2642,7 +2660,7 @@ func (w *Workbench) renderIssueDetailModal(
 														myui.Column().Label("issue-questions").Style(style.Gap(6)).Children(func() {
 															myui.Textf("%s (%d)", locales.BoardQuestions(), len(iss.Questions)).Style(
 																style.Font(components.DefaultTypography.Sans),
-																style.FontSize(11.5),
+																style.FontSize(11),
 																style.FontWeight(500),
 																style.TextColor(p.Muted),
 															)
@@ -2660,7 +2678,7 @@ func (w *Workbench) renderIssueDetailModal(
 														myui.Column().Label("issue-delivery-evidence").Style(style.Gap(6)).Children(func() {
 															myui.Text(locales.BoardDeliveryEvidence()).Style(
 																style.Font(components.DefaultTypography.Sans),
-																style.FontSize(11.5),
+																style.FontSize(11),
 																style.FontWeight(500),
 																style.TextColor(p.Muted),
 															)
@@ -2689,7 +2707,7 @@ func (w *Workbench) renderIssueDetailModal(
 												myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 													myui.Text(locales.BoardBodyChecklistMarkdown()).Style(
 														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(11.5),
+														style.FontSize(11),
 														style.FontWeight(500),
 														style.TextColor(p.Muted),
 													)
@@ -2717,13 +2735,13 @@ func (w *Workbench) renderIssueDetailModal(
 															myui.Box().Label("issue-body-preview").Style(
 																style.Width(style.Percent(100)),
 																style.Padding(10),
-																style.Radius(8),
+																style.Radius(components.DefaultRadii.LG),
 																style.Background(p.Side),
 																style.BorderWidth(1),
 																style.BorderColor(p.Line),
 															).Children(func() {
 																myui.Text(previewBody).Style(
-																	style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.5), style.TextColor(p.Ink))
+																	style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.5), style.TextColor(p.Ink))
 															})
 														})
 														return
@@ -2731,7 +2749,7 @@ func (w *Workbench) renderIssueDetailModal(
 													titleIn := myui.TextInput(ex.editTitle)
 													titleIn.Label("issue-edit-title")
 													titleIn.Placeholder(locales.BoardIssueTitle())
-													titleIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12.5))
+													titleIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
 
 													descIn := myui.TextAreaBase(ex.editDesc)
 													descIn.Label("issue-edit-desc")
@@ -2741,12 +2759,12 @@ func (w *Workbench) renderIssueDetailModal(
 														style.Width(style.Percent(100)),
 														style.MinHeight(88),
 														style.Padding(8, 10, 8, 10),
-														style.Radius(6),
+														style.Radius(components.DefaultRadii.MD),
 														style.Background(p.Page),
 														style.BorderWidth(1),
 														style.BorderColor(p.Line),
 														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(12.5),
+														style.FontSize(12),
 														style.LineHeight(1.5),
 														style.TextColor(p.Ink),
 													)
@@ -2817,14 +2835,14 @@ func (w *Workbench) renderIssueDetailModal(
 												myui.Column().Label("issue-split-form").Style(
 													style.Gap(8),
 													style.Padding(10),
-													style.Radius(8),
+													style.Radius(components.DefaultRadii.LG),
 													style.Background(p.Side),
 													style.BorderWidth(1),
 													style.BorderColor(p.Line),
 													style.Width(style.Percent(100)),
 												).Children(func() {
 													myui.Text(locales.BoardSplitSubIssues()).Style(
-														style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
+														style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
 													splitIn := myui.TextAreaBase(ex.splitDraft)
 													splitIn.Label("issue-split-input")
 													splitIn.Lines(3, 8)
@@ -2833,7 +2851,7 @@ func (w *Workbench) renderIssueDetailModal(
 														style.Width(style.Percent(100)),
 														style.MinHeight(64),
 														style.Padding(8),
-														style.Radius(6),
+														style.Radius(components.DefaultRadii.MD),
 														style.Background(p.Page),
 														style.BorderWidth(1),
 														style.BorderColor(p.Line),
@@ -2882,7 +2900,7 @@ func (w *Workbench) renderIssueDetailModal(
 													if tl != nil && len(tl.Milestones) > 0 {
 														myui.Column().Label("issue-timeline-milestones").Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 															myui.Text(locales.BoardTimeline()).Style(
-																style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+																style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 															for _, m := range tl.Milestones {
 																myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 																	myui.Text(formatShortDay(m.At)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
@@ -2900,7 +2918,7 @@ func (w *Workbench) renderIssueDetailModal(
 														myui.Column().Label("issue-diff-panel").Style(
 															style.Gap(4),
 															style.Padding(8, 10, 8, 10),
-															style.Radius(6),
+															style.Radius(components.DefaultRadii.MD),
 															style.Background(p.Side),
 															style.BorderWidth(1),
 															style.BorderColor(p.Line),
@@ -2908,14 +2926,14 @@ func (w *Workbench) renderIssueDetailModal(
 														).Children(func() {
 															myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 																myui.Text(locales.BoardDiffFiles()).Style(
-																	style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+																	style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 																if ch.Branch != nil && *ch.Branch != "" {
 																	components.PillBadge(*ch.Branch, p)
 																}
 															})
 															if len(ch.Files) == 0 && len(ch.Uncommitted) == 0 {
 																myui.Text(locales.BoardNoDiffChanges()).Style(
-																	style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Faint))
+																	style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
 															} else {
 																for _, cf := range ch.Files {
 																	myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
@@ -2931,7 +2949,7 @@ func (w *Workbench) renderIssueDetailModal(
 													}
 
 													myui.Text(locales.BoardActivityTrajectoryComments()).Style(
-														style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+														style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 													if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
 														for _, sess := range sessSlice.Sessions {
 															if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == issID {
@@ -2940,12 +2958,12 @@ func (w *Workbench) renderIssueDetailModal(
 																	style.Padding(6, 8, 6, 8),
 																	style.Gap(6),
 																	style.Align(style.Center),
-																	style.Radius(6),
+																	style.Radius(components.DefaultRadii.MD),
 																	style.Background(p.Side),
 																).Children(func() {
 																	components.StatusDot(6, p.Water)
 																	myui.Textf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag).Style(
-																		style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+																		style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Ink))
 																})
 															}
 														}
@@ -2955,11 +2973,11 @@ func (w *Workbench) renderIssueDetailModal(
 															style.Width(style.Percent(100)),
 															style.Padding(8, 10, 8, 10),
 															style.Gap(2),
-															style.Radius(6),
+															style.Radius(components.DefaultRadii.MD),
 															style.Background(p.Side),
 														).Children(func() {
 															myui.Text(cm.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-															myui.Text(cm.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink))
+															myui.Text(cm.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 														})
 													}
 												})
@@ -3071,7 +3089,7 @@ func (w *Workbench) renderIssueDetailModal(
 													myui.Column().Label("todo-status-search").Style(
 														style.Padding(8),
 														style.Gap(4),
-														style.Radius(8),
+														style.Radius(components.DefaultRadii.LG),
 														style.Background(p.Page),
 														style.BorderWidth(1),
 														style.BorderColor(p.Line),
@@ -3106,7 +3124,7 @@ func (w *Workbench) renderIssueDetailModal(
 												myui.Column().Style(style.Gap(6)).Children(func() {
 													myui.Text(locales.BoardMoveStatus()).Style(
 														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(11.5),
+														style.FontSize(11),
 														style.FontWeight(500),
 														style.TextColor(p.Muted),
 													)
@@ -3127,7 +3145,7 @@ func (w *Workbench) renderIssueDetailModal(
 													myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 														components.PriorityBars(string(editPrio), p)
 														myui.Text(locales.BoardPriority()).Style(
-															style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+															style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 													})
 													myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
 														for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
@@ -3152,7 +3170,7 @@ func (w *Workbench) renderIssueDetailModal(
 												if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
 													myui.Column().Style(style.Gap(4)).Children(func() {
 														myui.Text(locales.BoardAssignee()).Style(
-															style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+															style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 														myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 															components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
 															myui.Text(*iss.AssignedAgent).Style(
@@ -3168,7 +3186,7 @@ func (w *Workbench) renderIssueDetailModal(
 												if len(iss.Tags) > 0 {
 													myui.Column().Style(style.Gap(4)).Children(func() {
 														myui.Text(locales.BoardTags()).Style(
-															style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+															style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 														myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
 															for _, tg := range iss.Tags {
 																softChip(tg, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
@@ -3200,7 +3218,7 @@ func (w *Workbench) renderIssueDetailModal(
 													components.Divider(p)
 													myui.Column().Label("issue-dependencies").Style(style.Gap(6)).Children(func() {
 														myui.Text(locales.BoardSubIssuesDependencies()).Style(
-															style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+															style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 														if len(iss.BlockedBy) > 0 {
 															myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
 																myui.Text(locales.BoardBlockedBy()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
@@ -3291,11 +3309,11 @@ func (w *Workbench) renderBoardCreateBar(s *shell.Shell, p components.Palette, r
 		Children(func() {
 			tIn := myui.TextInput(ex.createTitle)
 			tIn.Placeholder(locales.BoardNewIssueTitle())
-			tIn.Style(style.Width(280), style.Height(28), style.FontSize(12.5))
+			tIn.Style(style.Width(280), style.Height(28), style.FontSize(12))
 			tIn.AutoFocus(myui.FocusOptions{PreventScroll: true})
 			dIn := myui.TextInput(ex.createDesc)
 			dIn.Placeholder(locales.BoardOptionalDescription())
-			dIn.Style(style.Grow(1), style.Height(28), style.FontSize(12.5))
+			dIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 			components.ActionButton(locales.BoardCreate(), components.ButtonPrimary, p).Label("board-create-submit").OnClick(func() {
 				_ = w.CreateBoardIssue(s, ex.createTitle.Peek(), ex.createDesc.Peek(), repoFilter, protocol.PriorityMedium)
 			})
@@ -3310,25 +3328,48 @@ func (w *Workbench) renderBoardCreateBar(s *shell.Shell, p components.Palette, r
 
 func (w *Workbench) renderIssuePeekModal(s *shell.Shell, p components.Palette, iss *protocol.Issue) {
 	ex := getBoardExtra(w)
+	dismissPeek := func() {
+		boardExtraMu.Lock()
+		ex.kb.Overlay = IssueOverlayTransition(ex.kb.Overlay, IssueOverlayEvent{Kind: "dismiss"})
+		boardExtraMu.Unlock()
+		if s != nil && s.Env != nil && s.Env.Layers != nil {
+			s.Env.Layers.Remove("board-issue-peek")
+		}
+		ex.bumpChrome(s)
+	}
+	peekZ := 500
+	if s != nil && s.Env != nil && s.Env.Layers != nil {
+		s.Env.Layers.Push(components.LayerEntry{
+			ID:             "board-issue-peek",
+			Kind:           components.LayerModal,
+			CloseOnEscape:  true,
+			CloseOnOutside: true,
+			OnDismiss:      dismissPeek,
+		})
+		if z := s.Env.Layers.ZIndexFor("board-issue-peek"); z > 0 {
+			peekZ = z
+		}
+	}
 	myui.Box().
 		Label("issue-peek-modal").
 		Style(
 			style.Position(style.Absolute),
 			style.Top(72),
 			style.Right(28),
+			style.ZIndex(peekZ),
 			style.Width(420),
 			style.Padding(16),
-			style.Radius(12),
+			style.Radius(components.DefaultRadii.XL),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.LineStrong),
-			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: style.RGBA(0x1C, 0x19, 0x17, 0.14)}),
+			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
 		).
 		Children(func() {
 			myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 					myui.Textf("#%d · %s", iss.Number, issueStatusLabel(s, iss.Status)).Style(
-						style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Muted))
+						style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 					components.IconButton("close", locales.BoardClosePeekEsc(), false, p).Label("peek-close").OnClick(func() {
 						boardExtraMu.Lock()
 						ex.kb.Overlay = IssueOverlayTransition(ex.kb.Overlay, IssueOverlayEvent{Kind: "dismiss"})
@@ -3339,7 +3380,7 @@ func (w *Workbench) renderIssuePeekModal(s *shell.Shell, p components.Palette, i
 				myui.Text(iss.Title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(15), style.FontWeight(600), style.TextColor(p.Ink))
 				if strings.TrimSpace(iss.Description) != "" {
 					myui.Text(truncateDisplayCols(iss.Description, 140)).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.5), style.TextColor(p.Muted))
+						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.5), style.TextColor(p.Muted))
 				}
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					issID := iss.Id
@@ -3367,7 +3408,7 @@ func (w *Workbench) renderBoardShortcutsModal(s *shell.Shell, p components.Palet
 			style.Right(28),
 			style.Width(320),
 			style.Padding(14),
-			style.Radius(10),
+			style.Radius(components.DefaultRadii.LG),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.LineStrong),
@@ -3391,8 +3432,8 @@ func (w *Workbench) renderBoardShortcutsModal(s *shell.Shell, p components.Palet
 					{"c / e / Esc", locales.BoardCreateEditClose()},
 				} {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(pair[0]).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Accent))
-						myui.Text(pair[1]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						myui.Text(pair[0]).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+						myui.Text(pair[1]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 					})
 				}
 			})

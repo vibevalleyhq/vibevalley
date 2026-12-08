@@ -853,6 +853,10 @@ func (st *projectsViewState) submitChatComposer(s *shell.Shell, repo *projectRep
 	st.mu.Lock()
 	st.HistoryIdx = 0
 	st.HistorySavedDraft = ""
+	st.HistoryRecalled = ""
+	if st.DraftBySessionID != nil {
+		delete(st.DraftBySessionID, sessionDraftKey(repo, sessionID))
+	}
 	targetKey := st.sessionKeyForRepoSessionLocked(repo, sessionID)
 	activeKey := st.ActiveSessionUIKey
 	if activeKey == "" {
@@ -934,6 +938,7 @@ func (st *projectsViewState) selectChatAgent(s *shell.Shell, agentID, runtimeID 
 
 func (st *projectsViewState) selectChatModelRPC(s *shell.Shell, sessionID, modelID string) {
 	st.mu.Lock()
+	prevModel := st.ActiveModel
 	st.ActiveModel = modelID
 	st.ModelMenuOpen = false
 	targetKey := "sess:" + sessionID
@@ -943,9 +948,13 @@ func (st *projectsViewState) selectChatModelRPC(s *shell.Shell, sessionID, model
 			targetKey = st.activeSessionKeyLocked()
 		}
 	}
+	var prevUIModel string
+	var hasUI bool
 	if targetKey != "" {
 		st.ensureSessionUIMapLocked()
 		if ui := st.SessionUI[targetKey]; ui != nil {
+			prevUIModel = ui.ActiveModel
+			hasUI = true
 			ui.ActiveModel = modelID
 		}
 	}
@@ -954,16 +963,27 @@ func (st *projectsViewState) selectChatModelRPC(s *shell.Shell, sessionID, model
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:    sessionID,
 			Model: new(modelID),
-		})
+		}); err != nil {
+			st.mu.Lock()
+			st.ActiveModel = prevModel
+			if hasUI && st.SessionUI[targetKey] != nil {
+				st.SessionUI[targetKey].ActiveModel = prevUIModel
+			}
+			st.mu.Unlock()
+			s.NotifyError(locales.CommonModel(), err)
+			st.bump(s)
+			return
+		}
 	}
 	st.bump(s)
 }
 
 func (st *projectsViewState) selectChatEffortRPC(s *shell.Shell, sessionID, effort string) {
 	st.mu.Lock()
+	prevEffort := st.ActiveEffort
 	st.ActiveEffort = effort
 	st.ModelMenuOpen = false
 	targetKey := "sess:" + sessionID
@@ -973,9 +993,13 @@ func (st *projectsViewState) selectChatEffortRPC(s *shell.Shell, sessionID, effo
 			targetKey = st.activeSessionKeyLocked()
 		}
 	}
+	var prevUIEffort string
+	var hasUI bool
 	if targetKey != "" {
 		st.ensureSessionUIMapLocked()
 		if ui := st.SessionUI[targetKey]; ui != nil {
+			prevUIEffort = ui.ActiveEffort
+			hasUI = true
 			ui.ActiveEffort = effort
 		}
 	}
@@ -984,16 +1008,27 @@ func (st *projectsViewState) selectChatEffortRPC(s *shell.Shell, sessionID, effo
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:     sessionID,
 			Effort: new(effort),
-		})
+		}); err != nil {
+			st.mu.Lock()
+			st.ActiveEffort = prevEffort
+			if hasUI && st.SessionUI[targetKey] != nil {
+				st.SessionUI[targetKey].ActiveEffort = prevUIEffort
+			}
+			st.mu.Unlock()
+			s.NotifyError(locales.ChatThoughtLevel(), err)
+			st.bump(s)
+			return
+		}
 	}
 	st.bump(s)
 }
 
 func (st *projectsViewState) selectPermissionModeRPC(s *shell.Shell, sessionID string, mode protocol.SessionPermissionMode) {
 	st.mu.Lock()
+	prevMode := st.ActivePermissionMode
 	st.ActivePermissionMode = mode
 	st.ModeMenuOpen = false
 	targetKey := "sess:" + sessionID
@@ -1003,9 +1038,13 @@ func (st *projectsViewState) selectPermissionModeRPC(s *shell.Shell, sessionID s
 			targetKey = st.activeSessionKeyLocked()
 		}
 	}
+	var prevUIMode protocol.SessionPermissionMode
+	var hasUI bool
 	if targetKey != "" {
 		st.ensureSessionUIMapLocked()
 		if ui := st.SessionUI[targetKey]; ui != nil {
+			prevUIMode = ui.ActivePermissionMode
+			hasUI = true
 			ui.ActivePermissionMode = mode
 		}
 	}
@@ -1014,10 +1053,20 @@ func (st *projectsViewState) selectPermissionModeRPC(s *shell.Shell, sessionID s
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:             sessionID,
 			PermissionMode: new(mode),
-		})
+		}); err != nil {
+			st.mu.Lock()
+			st.ActivePermissionMode = prevMode
+			if hasUI && st.SessionUI[targetKey] != nil {
+				st.SessionUI[targetKey].ActivePermissionMode = prevUIMode
+			}
+			st.mu.Unlock()
+			s.NotifyError(locales.ChannelsError(), err)
+			st.bump(s)
+			return
+		}
 	}
 	st.bump(s)
 }
@@ -1062,6 +1111,7 @@ func (st *projectsViewState) cycleChatModelRPC(s *shell.Shell, sessionID string)
 			break
 		}
 	}
+	prevModel := st.ActiveModel
 	st.ActiveModel = next
 	st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatSwitchedModel(), next)
 	st.mu.Unlock()
@@ -1069,10 +1119,18 @@ func (st *projectsViewState) cycleChatModelRPC(s *shell.Shell, sessionID string)
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:    sessionID,
 			Model: new(next),
-		})
+		}); err != nil {
+			st.mu.Lock()
+			st.ActiveModel = prevModel
+			st.SessionStatusNotice = ""
+			st.mu.Unlock()
+			s.NotifyError(locales.CommonModel(), err)
+			st.bump(s)
+			return
+		}
 	}
 	st.bump(s)
 }
@@ -1090,6 +1148,7 @@ func (st *projectsViewState) cycleChatEffortRPC(s *shell.Shell, sessionID string
 			break
 		}
 	}
+	prevEffort := st.ActiveEffort
 	st.ActiveEffort = next
 	st.SessionStatusNotice = fmt.Sprintf("%s: %s", locales.ChatThoughtLevel(), next)
 	st.mu.Unlock()
@@ -1097,10 +1156,18 @@ func (st *projectsViewState) cycleChatEffortRPC(s *shell.Shell, sessionID string
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSetConfig.Op(), protocol.SessionSetConfigInput{
 			Id:     sessionID,
 			Effort: new(next),
-		})
+		}); err != nil {
+			st.mu.Lock()
+			st.ActiveEffort = prevEffort
+			st.SessionStatusNotice = ""
+			st.mu.Unlock()
+			s.NotifyError(locales.ChatThoughtLevel(), err)
+			st.bump(s)
+			return
+		}
 	}
 	st.bump(s)
 }

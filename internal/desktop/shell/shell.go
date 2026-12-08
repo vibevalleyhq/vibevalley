@@ -97,17 +97,20 @@ type Shell struct {
 	InboxSeq    *myui.Signal[int64]
 	OpsSeq      *myui.Signal[int64]
 	FarmSeq     *myui.Signal[int64]
-	RouteSig    *myui.Signal[RouteID]
-	SidebarSig  *myui.Signal[bool]
-	SplitSig    *myui.Signal[bool]
-	ConnSig     *myui.Signal[bridge.ConnectionStatus]
-	ChromeRev   *myui.Signal[uint64]
+	RouteSig      *myui.Signal[RouteID]
+	SidebarSig    *myui.Signal[bool]
+	SplitSig      *myui.Signal[bool]
+	SplitRatioSig *myui.Signal[float32]
+	ConnSig       *myui.Signal[bridge.ConnectionStatus]
+	ChromeRev     *myui.Signal[uint64]
+	ShortcutsOpen *myui.Signal[bool]
 
 	Route          RouteID
 	SubRoute       string
 	ThemeChoice    string // "light" | "dark" | "system"
 	Locale         protocol.Locale
 	nativeLocale   bool
+	prefsDir       string
 	SidebarOpen    bool
 	SplitPaneOpen  bool
 	SplitRatio     float32
@@ -118,12 +121,14 @@ type Shell struct {
 	DioramaClockMS *int64
 
 	// View hooks injected by Layer 4 (views) or cmd/vibevalley.
-	ReactiveMainView bool
-	RenderMainView   func(s *Shell)
-	RenderSplitPane  func(s *Shell)
-	OnOpenTerminal   func(cwd string)
-	OnOpenFile       func(path string, line int)
-	OnQuit           func()
+	ReactiveMainView    bool
+	RenderMainView      func(s *Shell)
+	RenderSplitPane     func(s *Shell)
+	OnOpenQuickSwitcher func()
+	OnReconnect         func()
+	OnOpenTerminal      func(cwd string)
+	OnOpenFile          func(path string, line int)
+	OnQuit              func()
 }
 
 // Options configures Shell construction for native GUI vs. headless/test runs.
@@ -133,6 +138,10 @@ type Options struct {
 	// (default for headless/tests), Shell uses an in-process myi18n locale bridge
 	// initialized to "zh-Hans".
 	NativeLocale bool
+	// PrefsDir overrides the directory used to persist local shell layout preferences
+	// (SidebarOpen, SplitPaneOpen, SplitRatio). When empty and NativeLocale is true,
+	// env.Home() is used; when empty in headless/tests, persistence is disabled.
+	PrefsDir string
 }
 
 // NewShell constructs a Shell with sensible defaults for headless/test use.
@@ -152,6 +161,18 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 	if dark {
 		themeChoice = "dark"
 	}
+	prefsDir := strings.TrimSpace(opts.PrefsDir)
+	if prefsDir == "" && opts.NativeLocale {
+		prefsDir = env.Home()
+	}
+	sidebarOpen := true
+	splitPaneOpen := false
+	splitRatio := defaultSplitRatio
+	if loaded, ok := loadShellLayoutPrefs(prefsDir); ok {
+		sidebarOpen = loaded.SidebarOpen
+		splitPaneOpen = loaded.SplitPaneOpen
+		splitRatio = loaded.SplitRatio
+	}
 	connStatus, _ := b.Status()
 	sh := &Shell{
 		Bridge:         b,
@@ -170,22 +191,29 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		OpsSeq:         myui.NewSignal[int64](b.Ops().Seq),
 		FarmSeq:        myui.NewSignal[int64](b.Farm().Seq),
 		RouteSig:       myui.NewSignal[RouteID](RouteBoard),
-		SidebarSig:     myui.NewSignal[bool](true),
-		SplitSig:       myui.NewSignal[bool](false),
+		SidebarSig:     myui.NewSignal[bool](sidebarOpen),
+		SplitSig:       myui.NewSignal[bool](splitPaneOpen),
+		SplitRatioSig:  myui.NewSignal[float32](splitRatio),
 		ConnSig:        myui.NewSignal[bridge.ConnectionStatus](connStatus),
 		ChromeRev:      myui.NewSignal[uint64](1),
+		ShortcutsOpen:  myui.NewSignal[bool](false),
 		Route:          RouteBoard,
 		ThemeChoice:    themeChoice,
 		Locale:         protocol.LocaleZh,
 		nativeLocale:   opts.NativeLocale,
-		SidebarOpen:    true,
-		SplitRatio:     0.65,
+		prefsDir:       prefsDir,
+		SidebarOpen:    sidebarOpen,
+		SplitPaneOpen:  splitPaneOpen,
+		SplitRatio:     splitRatio,
 		OpeningVisible: true,
 		IslandMode:     platform.IslandHidden,
 		DebugEnabled:   os.Getenv("VIBEVALLEY_DEBUG") == "1",
 		PaletteState:   widgets.NewCommandPaletteState(),
 	}
 	sh.SetUpdater(platform.NewUpdaterFromEnv(env.Home()))
+	sh.Toasts.SetOnInvalidate(func() {
+		sh.WakeFromBackground()
+	})
 	sh.Island = platform.NewIslandController(host, func(issueID string) {
 		sh.OpenIslandTarget(issueID)
 	}, func() {
@@ -724,29 +752,97 @@ func (s *Shell) ToggleCommandPalette() {
 	s.BumpChrome()
 }
 
-// Commands builds the current command palette action catalog.
+// Commands builds the current command palette action catalog (localized + dynamic Bridge entities).
 func (s *Shell) Commands() []widgets.CommandItem {
+	isEn := s.LocaleCode() == "en"
+	catNav, catApp, catView, catAppearance, catDebug := "导航", "应用", "视图", "外观", "调试"
+	catIssue, catChannel, catRepo := "工单", "频道", "项目"
+	titleInbox, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools :=
+		"收件箱", "切换浅色 / 深色主题", "切换左侧栏", "快捷键一览", "快切频道 / 会话", "开发者工具"
+	if isEn {
+		catNav, catApp, catView, catAppearance, catDebug = "Navigate", "App", "View", "Appearance", "Debug"
+		catIssue, catChannel, catRepo = "Issue", "Channel", "Project"
+		titleInbox, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools =
+			"Inbox", "Toggle Light / Dark Theme", "Toggle Sidebar", "Keyboard Shortcuts", "Quick Switcher", "Open DevTools"
+	}
+
 	items := []widgets.CommandItem{
-		{ID: "nav-dashboard", Title: "Go to Overview Dashboard", Category: "Navigate", Icon: "log", Shortcut: "Cmd+0", Action: func() { s.Navigate(string(RouteDashboard)) }},
-		{ID: "nav-board", Title: "Go to Board & Issues", Category: "Navigate", Icon: "issues", Shortcut: "Cmd+1", Action: func() { s.Navigate(string(RouteBoard)) }},
-		{ID: "nav-projects", Title: "Go to Projects & Terminal", Category: "Navigate", Icon: "terminal", Shortcut: "Cmd+2", Action: func() { s.Navigate(string(RouteProjects)) }},
-		{ID: "nav-channels", Title: "Go to Channels & Chat", Category: "Navigate", Icon: "chat", Shortcut: "Cmd+3", Action: func() { s.Navigate(string(RouteChannels)) }},
-		{ID: "nav-inbox", Title: "Go to Inbox", Category: "Navigate", Icon: "inbox", Shortcut: "Cmd+4", Action: func() { s.Navigate(string(RouteInbox)) }},
-		{ID: "nav-notes", Title: "Go to Notes & Base", Category: "Navigate", Icon: "media", Shortcut: "Cmd+5", Action: func() { s.Navigate(string(RouteNotes)) }},
-		{ID: "nav-video", Title: "Go to Video & Dolly", Category: "Navigate", Icon: "video", Shortcut: "Cmd+6", Action: func() { s.Navigate(string(RouteVideo)) }},
-		{ID: "nav-farm", Title: "Go to Pixelcore Farm", Category: "Navigate", Icon: "farm", Shortcut: "Cmd+7", Action: func() { s.Navigate(string(RouteFarm)) }},
-		{ID: "nav-runtimes", Title: "Go to Runtimes", Category: "Navigate", Icon: "runtimes", Action: func() { s.Navigate(string(RouteRuntimes)) }},
-		{ID: "nav-agents", Title: "Go to Teammates", Category: "Navigate", Icon: "agents", Action: func() { s.Navigate(string(RouteAgents)) }},
-		{ID: "nav-settings", Title: "Open Settings", Category: "App", Icon: "settings", Shortcut: "Cmd+,", Action: func() { s.Navigate(string(RouteSettings)) }},
-		{ID: "toggle-theme", Title: "Toggle Light / Dark Theme", Category: "Appearance", Icon: "appearance", Action: func() { s.ToggleTheme() }},
-		{ID: "toggle-sidebar", Title: "Toggle Sidebar", Category: "View", Icon: "sidebar", Shortcut: "Cmd+B", Action: func() { s.SidebarOpen = !s.SidebarOpen; s.BumpChrome() }},
-		{ID: "toggle-split", Title: "Toggle Split Pane", Category: "View", Icon: "sidebarRight", Shortcut: "Cmd+\\", Action: func() { s.SplitPaneOpen = !s.SplitPaneOpen; s.BumpChrome() }},
+		{ID: "nav-dashboard", Title: locales.WebBasePlaceDashboardLabel(), Category: catNav, Icon: "log", Shortcut: FormatShortcut("Cmd+0"), Action: func() { s.Navigate(string(RouteDashboard)) }},
+		{ID: "nav-channels", Title: locales.WebBasePlaceChatLabel(), Category: catNav, Icon: "chat", Shortcut: FormatShortcut("Cmd+1"), Action: func() { s.Navigate(string(RouteChannels)) }},
+		{ID: "nav-board", Title: locales.WebBasePlaceIssuesLabel(), Category: catNav, Icon: "issues", Shortcut: FormatShortcut("Cmd+2"), Action: func() { s.Navigate(string(RouteBoard)) }},
+		{ID: "nav-projects", Title: locales.WebBasePlaceWorkspaceName(), Category: catNav, Icon: "terminal", Shortcut: FormatShortcut("Cmd+3"), Action: func() { s.Navigate(string(RouteProjects)) }},
+		{ID: "nav-video", Title: locales.WebBasePlaceVideoLabel(), Category: catNav, Icon: "video", Shortcut: FormatShortcut("Cmd+4"), Action: func() { s.Navigate(string(RouteVideo)) }},
+		{ID: "nav-notes", Title: locales.WebBasePlaceContentLabel(), Category: catNav, Icon: "media", Shortcut: FormatShortcut("Cmd+5"), Action: func() { s.Navigate(string(RouteNotes)) }},
+		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(RouteFarm)) }},
+		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(RouteRuntimes)) }},
+		{ID: "nav-agents", Title: locales.WebBasePlaceTeamLabel(), Category: catNav, Icon: "agents", Shortcut: FormatShortcut("Cmd+8"), Action: func() { s.Navigate(string(RouteAgents)) }},
+		{ID: "nav-inbox", Title: titleInbox, Category: catNav, Icon: "inbox", Shortcut: FormatShortcut("Cmd+I"), Action: func() { s.Navigate(string(RouteInbox)) }},
+		{ID: "nav-settings", Title: locales.WebBasePlaceSettingsLabel(), Category: catApp, Icon: "settings", Shortcut: FormatShortcut("Cmd+,"), Action: func() { s.Navigate(string(RouteSettings)) }},
+		{ID: "open-quick-switcher", Title: titleQuickSwitch, Category: catNav, Icon: "search", Shortcut: FormatShortcut("Cmd+J"), Action: func() { s.TriggerQuickSwitcher() }},
+		{ID: "open-shortcuts", Title: titleShortcuts, Category: catApp, Icon: "help", Shortcut: "?", Action: func() { s.OpenShortcutsModal() }},
+		{ID: "toggle-theme", Title: titleTheme, Category: catAppearance, Icon: "appearance", Action: func() { s.ToggleTheme() }},
+		{ID: "toggle-sidebar", Title: titleSidebar, Category: catView, Icon: "sidebar", Shortcut: FormatShortcut("Cmd+B"), Action: func() { s.ToggleSidebar() }},
+		{ID: "toggle-split", Title: locales.ShellSplitPane(), Category: catView, Icon: "sidebarRight", Shortcut: FormatShortcut("Cmd+\\"), Action: func() { s.ToggleSplitPane() }},
 	}
 	if s.DebugEnabled {
 		items = append(items, widgets.CommandItem{
-			ID: "nav-devtools", Title: "Open DevTools", Category: "Debug", Icon: "bug",
+			ID: "nav-devtools", Title: titleDevTools, Category: catDebug, Icon: "bug",
 			Action: func() { s.Navigate(string(RouteDevTools)) },
 		})
+	}
+
+	if s.Bridge != nil {
+		if board := s.Bridge.Board(); board != nil {
+			const maxEntities = 20
+			added := 0
+			for _, iss := range board.Issues {
+				if added >= maxEntities {
+					break
+				}
+				if iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled {
+					continue
+				}
+				id := string(iss.Id)
+				title := fmt.Sprintf("#%d %s", iss.Number, iss.Title)
+				items = append(items, widgets.CommandItem{
+					ID: "issue-" + id, Title: title, Category: catIssue, Icon: "issues",
+					Action: func() { s.Navigate(string(RouteBoard) + "/" + id) },
+				})
+				added++
+			}
+			for i, rh := range board.RepoHealth {
+				if i >= maxEntities || strings.TrimSpace(rh.Repo) == "" {
+					break
+				}
+				repoName := rh.Repo
+				items = append(items, widgets.CommandItem{
+					ID: "repo-" + repoName, Title: repoName, Category: catRepo, Icon: "terminal",
+					Action: func() { s.Navigate(string(RouteProjects) + "/" + repoName) },
+				})
+			}
+		}
+		if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
+			const maxChannels = 20
+			added := 0
+			for _, ch := range collab.Chat.Channels {
+				if added >= maxChannels || ch.Archived != nil {
+					continue
+				}
+				chID := ch.Id
+				label := strings.TrimSpace(ch.Title)
+				if label == "" && ch.Name != nil {
+					label = strings.TrimSpace(*ch.Name)
+				}
+				if label == "" {
+					label = chID
+				}
+				items = append(items, widgets.CommandItem{
+					ID: "channel-" + chID, Title: "#" + label, Category: catChannel, Icon: "chat",
+					Action: func() { s.Navigate(string(RouteChannels) + "/" + chID) },
+				})
+				added++
+			}
+		}
 	}
 	return items
 }
@@ -786,19 +882,25 @@ func (s *Shell) View() {
 				style.Background(p.Page),
 			).
 			OnShortcut(myui.Cmd, myui.KeyK, func() { s.ToggleCommandPalette() }).
-			OnShortcut(myui.Cmd, myui.KeyB, func() { s.SidebarOpen = !s.SidebarOpen; s.BumpChrome() }).
-			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.SplitPaneOpen = !s.SplitPaneOpen; s.BumpChrome() }).
+			OnShortcut(myui.Cmd, myui.KeyB, func() { s.ToggleSidebar() }).
+			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.ToggleSplitPane() }).
 			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
 			OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(RouteDashboard)) }).
-			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteBoard)) }).
-			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteProjects)) }).
-			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteChannels)) }).
-			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteInbox)) }).
+			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
+			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
+			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
+			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteVideo)) }).
 			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
-			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteVideo)) }).
-			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteFarm)) }).
-			OnShortcut(myui.Cmd, myui.KeyJ, func() {
-				s.Navigate(string(RouteChannels))
+			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteFarm)) }).
+			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteRuntimes)) }).
+			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteAgents)) }).
+			OnShortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) }).
+			OnShortcut(myui.Cmd, myui.KeyJ, func() { s.TriggerQuickSwitcher() }).
+			OnShortcut(myui.Shift, myui.KeySlash, func() {
+				if c := myui.Current(); c != nil && c.FocusTakesText() {
+					return
+				}
+				s.ToggleShortcutsModal()
 			}).
 			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.BumpChrome() }).
 			Children(func() {
@@ -830,11 +932,21 @@ func (s *Shell) View() {
 						connStatus := s.ConnSig.Get()
 						if connStatus == bridge.ConnFailed {
 							_, connErr := s.Bridge.Status()
-							msg := locales.ShellConnectionLost()
-							if connErr != "" {
-								msg = msg + "：" + connErr
-							}
-							components.NoticeStrip("warn", msg, "", components.TagToneBad, nil, p)
+							msg := formatConnLostMessage(s.Locale, connErr)
+							retryLabel := locales.CommonRefresh()
+							myui.Row().
+								Label("connection-lost-banner").
+								Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).
+								Children(func() {
+									myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
+										components.NoticeStrip("warn", msg, retryLabel, components.TagToneBad, func() {
+											s.Reconnect()
+										}, p)
+									})
+									components.ActionButton(locales.WebBasePlaceSettingsLabel(), components.ButtonGhost, p).OnClick(func() {
+										s.Navigate(string(RouteSettings) + "/remote")
+									})
+								})
 						}
 					})
 
@@ -871,9 +983,62 @@ func (s *Shell) View() {
 							if !open {
 								return
 							}
-							myui.Box().Style(style.Width(1), style.Height(style.Percent(100)), style.Background(p.Line))
+							var dragStartX float32
+							var dragStartRatio float32
+							var dragging bool
+							myui.Box().
+								Label("split-resize-handle").
+								Style(
+									style.Width(5),
+									style.NoShrink(true),
+									style.Height(style.Percent(100)),
+									style.Background(p.Line),
+									style.Hover(style.Background(p.Accent)),
+								).
+								OnPointer(func(ev myui.PointerEvent) {
+									winW := float32(1200)
+									if c := myui.Current(); c != nil {
+										if sz := c.Size().Get(); sz.Width > 0 {
+											winW = sz.Width
+										}
+									}
+									avail := winW
+									if s.SidebarOpen {
+										avail -= 76
+									}
+									if avail < 400 {
+										avail = 400
+									}
+									switch ev.Kind {
+									case myui.PointerPress:
+										dragging = true
+										dragStartX = ev.X
+										dragStartRatio = s.SplitRatioSig.Peek()
+									case myui.PointerMove:
+										if dragging {
+											deltaRatio := (ev.X - dragStartX) / avail
+											next := clampSplitRatio(dragStartRatio + deltaRatio)
+											s.SplitRatioSig.Set(next)
+										}
+									case myui.PointerRelease:
+										if dragging {
+											dragging = false
+											s.SetSplitRatio(s.SplitRatioSig.Peek())
+										}
+									}
+								})
 							myui.Column().Style(
-								style.Width(420),
+								style.Dynamic(func() style.Attr {
+									winW := float32(1200)
+									if c := myui.Current(); c != nil {
+										if sz := c.Size().Get(); sz.Width > 0 {
+											winW = sz.Width
+										}
+									}
+									w := splitPaneWidthForWindow(winW, s.SplitRatioSig.Get(), s.SidebarSig.Get())
+									return style.Width(w)
+								}),
+								style.NoShrink(true),
 								style.Height(style.Percent(100)),
 								style.Background(p.Side),
 								style.Overflow(style.Clip),
@@ -898,11 +1063,28 @@ func (s *Shell) View() {
 					})
 				})
 
-				widgets.CommandPalette(p, s.Env.Layers, s.PaletteState, s.Commands())
+				paletteLabels := widgets.CommandPaletteLabels{
+					Placeholder: "搜索页面、工单、频道或命令…",
+					EmptyText:   "没有匹配的命令",
+					ClearLabel:  locales.CommonClose(),
+				}
+				if ok.locale == protocol.LocaleEn {
+					paletteLabels = widgets.CommandPaletteLabels{
+						Placeholder: "Search pages, issues, channels, or commands...",
+						EmptyText:   "No matching commands",
+						ClearLabel:  locales.CommonClose(),
+					}
+				}
+				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, s.Commands(), paletteLabels)
 				myui.Dynamic(func() {
 					_ = s.ChromeRev.Get()
-					_ = s.Rev.Get()
+					s.renderShortcutsModal(p)
+				})
+				myui.Dynamic(func() {
+					_ = s.ChromeRev.Get()
 					if s.Toasts != nil {
+						_ = s.Toasts.Rev().Get()
+						s.Toasts.SetLabels(widgets.ToastLabels{DismissLabel: locales.CommonDismiss()})
 						s.Toasts.Render(p)
 					}
 				})

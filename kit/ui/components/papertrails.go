@@ -11,10 +11,11 @@ import (
 
 // SegmentedOption describes one choice in SegmentedControl or SegmentedControlBlock.
 type SegmentedOption struct {
-	ID    string
-	Label string
-	Icon  string
-	Count int
+	ID        string
+	Label     string
+	TestLabel string // optional stable accessibility/test label (defaults to Label)
+	Icon      string
+	Count     int
 }
 
 // SegmentedControl renders a Papertrails segmented pill switcher:
@@ -46,7 +47,7 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 	} else {
 		outerAttrs = append(outerAttrs, style.NoShrink(true))
 	}
-	return myui.Row().Style(outerAttrs...).Children(func() {
+	return myui.Row().Role(myui.RoleTabList).Style(outerAttrs...).Children(func() {
 		for _, opt := range options {
 			o := opt
 			active := o.ID == activeID
@@ -60,6 +61,8 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 				style.Radius(DefaultRadii.SM),
 				style.BorderWidth(1),
 				style.Cursor(style.CursorPointer),
+				style.FocusVisible(style.BorderColor(p.Focus)),
+				style.Pressed(style.Opacity(0.86)),
 			}
 			if block {
 				itemAttrs = append(itemAttrs, style.Grow(1), style.MinWidth(0))
@@ -81,7 +84,16 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 					style.Hover(style.Background(p.Hover)),
 				)
 			}
-			btn := myui.ButtonBase().Label(o.Label).Style(itemAttrs...)
+			btnLabel := o.Label
+			if o.TestLabel != "" {
+				btnLabel = o.TestLabel
+			}
+			btn := myui.ButtonBase().
+				Role(myui.RoleTab).
+				Label(btnLabel).
+				Selected(active).
+				AccessSelected(active).
+				Style(itemAttrs...)
 			if onChange != nil {
 				id := o.ID
 				btn.OnClick(func() { onChange(id) })
@@ -90,14 +102,10 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 				if o.Icon != "" {
 					Icon(o.Icon, 14, fg)
 				}
-				tabWeight := style.Weight(FontWeightRegular)
-				if active {
-					tabWeight = style.Weight(FontWeightMedium)
-				}
 				myui.Text(o.Label).Style(
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeSM.Size),
-					style.FontWeight(tabWeight),
+					style.FontWeight(FontWeightRegular),
 					style.TextColor(fg),
 					style.NoWrap(true),
 				)
@@ -109,7 +117,7 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 					myui.Textf("%d", o.Count).Style(
 						style.Font(DefaultTypography.Sans),
 						style.FontSize(DefaultTypography.Size2XS.Size),
-						style.FontWeight(400),
+						style.FontWeight(FontWeightRegular),
 						style.TextColor(countColor),
 						style.NoWrap(true),
 					)
@@ -450,13 +458,17 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 				style.Align(style.Center),
 				style.Justify(style.Center),
 				style.Radius(DefaultRadii.MD),
+				style.BorderWidth(1),
+				style.BorderColor(style.Transparent),
 				style.Cursor(style.CursorPointer),
 				style.Hover(style.Background(fg.Alpha(0.12))),
+				style.FocusVisible(style.BorderColor(p.Focus)),
+				style.Pressed(style.Opacity(0.86)),
 			).Children(func() {
 				myui.Text(actionLabel).Style(
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeXS.Size),
-					style.FontWeight(400),
+					style.FontWeight(FontWeightRegular),
 					style.TextColor(fg),
 					style.NoWrap(true),
 				)
@@ -468,10 +480,13 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 	})
 }
 
-// ToggleSwitch renders VibeValley's Papertrails pill switch (28x16px, olive-green when on, 10px bg-paper thumb).
-// Matches apps/mac/ui/design/layout.tsx ToggleSwitch: w-7 h-4 border p-0.5, thumb size-2.5 bg-paper.
+// ToggleSwitch renders VibeValley's Papertrails pill switch (28x16px, olive-green when on,
+// WCAG >=3.0:1 thumb/track contrast in both light and dark modes).
 func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Element {
-	trackBg := p.Idle
+	trackBg := p.ToggleOff
+	if trackBg.A == 0 {
+		trackBg = p.Idle
+	}
 	trackBorder := p.LineStrong
 	thumbLeft := float32(2)
 	if on {
@@ -479,20 +494,27 @@ func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Elemen
 		trackBorder = p.Accent
 		thumbLeft = 14
 	}
-	thumbBg := p.PaperCream
+	thumbBg := p.OnAccent
 	if thumbBg.A == 0 {
 		thumbBg = p.Page
 	}
-	btn := myui.ButtonBase().Label(label).Style(
-		style.Width(28),
-		style.Height(16),
-		style.NoShrink(true),
-		style.Radius(8),
-		style.Background(trackBg),
-		style.BorderWidth(1),
-		style.BorderColor(trackBorder),
-		style.Cursor(style.CursorPointer),
-	)
+	btn := myui.ButtonBase().
+		Role(myui.RoleSwitch).
+		Label(label).
+		Checked(on).
+		Style(
+			style.Width(28),
+			style.Height(16),
+			style.NoShrink(true),
+			style.Radius(DefaultRadii.LG),
+			style.Background(trackBg),
+			style.BorderWidth(1),
+			style.BorderColor(trackBorder),
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.Opacity(0.92)),
+			style.FocusVisible(style.BorderColor(p.Focus)),
+			style.Pressed(style.Opacity(0.86)),
+		)
 	if onToggle != nil {
 		btn.OnClick(onToggle)
 	}
@@ -503,9 +525,102 @@ func ToggleSwitch(on bool, label string, onToggle func(), p Palette) myui.Elemen
 			style.Top(2),
 			style.Width(10),
 			style.Height(10),
-			style.Radius(5),
+			style.Radius(DefaultRadii.Full),
 			style.Background(thumbBg),
 			style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 		)
+	})
+}
+
+// Spinner renders a compact vector loading indicator honoring MotionDisabled().
+func Spinner(size float32, color style.Color) myui.Element {
+	if size <= 0 {
+		size = 16
+	}
+	return myui.Box().Role(myui.RoleStatus).Style(
+		style.Width(size),
+		style.Height(size),
+		style.NoShrink(true),
+	).Draw(func(pt *myui.Painter, r myui.Rect) {
+		cx := r.X + r.W*0.5
+		cy := r.Y + r.H*0.5
+		rad := min(r.W, r.H)*0.5 - 1.5
+		if rad < 2 {
+			rad = 2
+		}
+		strokeW := max(size*0.12, 1.5)
+		var track myui.Path
+		track.Circle(cx, cy, rad)
+		pt.StrokePath(&track, strokeW, color.Alpha(0.22))
+
+		angle := float64(0)
+		if !MotionDisabled() {
+			t := float64(myui.Current().Now().UnixMilli()%900) / 900.0
+			angle = t * 2 * math.Pi
+		}
+		var arc myui.Path
+		const steps = 10
+		const sweep = math.Pi * 0.85
+		for i := 0; i <= steps; i++ {
+			a := angle + sweep*float64(i)/float64(steps)
+			px := cx + rad*float32(math.Cos(a))
+			py := cy + rad*float32(math.Sin(a))
+			if i == 0 {
+				arc.MoveTo(px, py)
+			} else {
+				arc.LineTo(px, py)
+			}
+		}
+		pt.StrokePath(&arc, strokeW, color)
+	})
+}
+
+// Skeleton renders a rounded theme-aware loading placeholder block.
+func Skeleton(width, height, radius float32, p Palette) myui.Element {
+	if height <= 0 {
+		height = 14
+	}
+	if radius <= 0 {
+		radius = DefaultRadii.SM
+	}
+	attrs := []style.Attr{
+		style.Height(height),
+		style.Radius(radius),
+		style.Background(p.Hover),
+	}
+	if width > 0 {
+		attrs = append(attrs, style.Width(width), style.NoShrink(true))
+	} else {
+		attrs = append(attrs, style.Width(style.Percent(100)))
+	}
+	return myui.Box().Style(attrs...)
+}
+
+// PageWidth selects a canonical Papertrails content max-width for PageBody.
+type PageWidth float32
+
+const (
+	PageWidthFull   PageWidth = 0
+	PageWidthProse  PageWidth = 720
+	PageWidthManage PageWidth = 960
+)
+
+// PageBody renders a canonical Papertrails page body container with standard padding and optional max-width.
+func PageBody(width PageWidth, p Palette, fn func()) myui.Element {
+	innerAttrs := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.PaddingX(24),
+		style.PaddingY(20),
+		style.Gap(16),
+	}
+	if width > 0 {
+		innerAttrs = append(innerAttrs, style.MaxWidth(float32(width)))
+	}
+	return myui.Column().Style(
+		style.Width(style.Percent(100)),
+		style.Align(style.Center),
+		style.Background(p.Page),
+	).Children(func() {
+		myui.Column().Style(innerAttrs...).Children(fn)
 	})
 }

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -89,7 +90,11 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		if root.Issue.Watch.Timeout > 0 {
 			timeout = time.Duration(root.Issue.Watch.Timeout) * time.Second
 		}
+		target := IssueRef(root.Issue.Watch.ID)
 		return client.SSE(ctx, "/api/v1/slice/board", timeout, func(data string) (bool, *Failure) {
+			if target != "" {
+				return true, showFilteredBoardIssue(client, target, data)
+			}
 			return true, showSliceJSON(client, "board", data)
 		})
 	case "issue create":
@@ -381,10 +386,29 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		if root.Note.Export.Format == "md" {
 			op = "note.content.get"
 		}
-		return callRawPrint(ctx, client, op, struct {
+		payload := struct {
 			ID     string `json:"id"`
 			Preset string `json:"preset,omitempty"`
-		}{ID: root.Note.Export.ID, Preset: root.Note.Export.Preset})
+		}{ID: root.Note.Export.ID, Preset: root.Note.Export.Preset}
+		if root.Note.Export.Output != "" {
+			raw, fail := client.AskRaw(ctx, op, payload)
+			if fail != nil {
+				return fail
+			}
+			data := extractExportBytes(raw)
+			if fail := WriteFileBytes(root.Note.Export.Output, data); fail != nil {
+				return fail
+			}
+			client.Output.Show(struct {
+				ID    string `json:"id"`
+				Path  string `json:"path"`
+				Bytes int    `json:"bytes"`
+			}{ID: root.Note.Export.ID, Path: root.Note.Export.Output, Bytes: len(data)}, func() string {
+				return fmt.Sprintf("saved %d bytes to %s", len(data), root.Note.Export.Output)
+			})
+			return nil
+		}
+		return callRawPrint(ctx, client, op, payload)
 	case "note create":
 		content := root.Note.Create.Content
 		if content != "" {
@@ -440,7 +464,11 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			ID string `json:"id"`
 		}{ID: root.Note.BaseView.ID})
 	case "note base-upsert":
-		return mutateRawPrint(ctx, client, "note base-upsert", "note.base.upsert_row", "", json.RawMessage(root.Note.BaseUpsert.JSON))
+		payload, fail := prepareNoteJSONPayload(root.Note.BaseUpsert.ID, root.Note.BaseUpsert.JSON, "row JSON")
+		if fail != nil {
+			return fail
+		}
+		return mutateRawPrint(ctx, client, "note base-upsert", "note.base.upsert_row", "", payload)
 	case "note base-run":
 		return mutateRawPrint(ctx, client, "note base-run", "note.base.run_agent_column", "", struct {
 			ID       string `json:"id"`
@@ -477,7 +505,11 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			Content string `json:"content"`
 		}{ID: root.Note.File.Write.ID, Path: root.Note.File.Write.Path, Content: content})
 	case "note file batch":
-		return mutateRawPrint(ctx, client, "note file batch", "note.file.batch", "", json.RawMessage(root.Note.File.Batch.JSON))
+		payload, fail := prepareNoteJSONPayload(root.Note.File.Batch.ID, root.Note.File.Batch.JSON, "batch JSON")
+		if fail != nil {
+			return fail
+		}
+		return mutateRawPrint(ctx, client, "note file batch", "note.file.batch", "", payload)
 	case "note file delete":
 		return mutateRawPrint(ctx, client, "note file delete", "note.file.delete", "", struct {
 			ID   string `json:"id"`
@@ -488,7 +520,11 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			ID string `json:"id"`
 		}{ID: root.Note.Suggestion.List.ID})
 	case "note suggestion create":
-		return mutateRawPrint(ctx, client, "note suggestion create", "note.suggestion.create", "", json.RawMessage(root.Note.Suggestion.Create.JSON))
+		payload, fail := prepareNoteJSONPayload(root.Note.Suggestion.Create.ID, root.Note.Suggestion.Create.JSON, "suggestion JSON")
+		if fail != nil {
+			return fail
+		}
+		return mutateRawPrint(ctx, client, "note suggestion create", "note.suggestion.create", "", payload)
 	case "note suggestion accept":
 		return mutateRawPrint(ctx, client, "note suggestion accept", "note.suggestion.accept", "", struct {
 			ID           string `json:"id"`
@@ -553,6 +589,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 	case "media input list":
 		return callRawPrint(ctx, client, "media.input.list", nil)
 	case "media input upload":
+		if client.DryRun {
+			return NoDryRun("media input upload")
+		}
 		data, err := os.ReadFile(root.Media.Input.Upload.Path)
 		if err != nil {
 			return NewFailure(ExitOther, "File", fmt.Sprintf("failed to read %s: %v", root.Media.Input.Upload.Path, err))
@@ -569,6 +608,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		}{ID: root.Media.Input.Delete.ID})
 
 	case "attachment upload":
+		if client.DryRun {
+			return NoDryRun("attachment upload")
+		}
 		data, err := os.ReadFile(root.Attachment.Upload.Path)
 		if err != nil {
 			return NewFailure(ExitOther, "File", fmt.Sprintf("failed to read %s: %v", root.Attachment.Upload.Path, err))
@@ -584,6 +626,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		client.Output.Show(resp, nil)
 		return nil
 	case "attachment get":
+		if client.Output.JSON && root.Attachment.Get.Output == "" {
+			return UsageFailure("BinaryOutputRequiresFile", "attachment get with --json requires -o <path>")
+		}
 		data, _, fail := client.GetBytes(ctx, "/api/v1/attachment/"+URLSegment(root.Attachment.Get.ID))
 		if fail != nil {
 			return fail
@@ -615,7 +660,11 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		}
 		return showSliceJSON(client, root.Debug.ServerSlice.Slice, text)
 	case "debug server-rpc":
-		return callRawPrint(ctx, client, root.Debug.ServerRPC.Op, json.RawMessage(root.Debug.ServerRPC.Body))
+		body, fail := validateRawJSON(root.Debug.ServerRPC.Body, "RPC body")
+		if fail != nil {
+			return fail
+		}
+		return callRawPrint(ctx, client, root.Debug.ServerRPC.Op, body)
 	case "debug discover":
 		return runDebugDiscover(client)
 	case "debug version":
@@ -630,6 +679,98 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 	default:
 		return UsageFailure("UnknownSubcommand", "unhandled command: "+cmdPath)
 	}
+}
+
+func extractExportBytes(raw json.RawMessage) []byte {
+	var payload struct {
+		HTML    *string `json:"html"`
+		Content *string `json:"content"`
+	}
+	if json.Unmarshal(raw, &payload) == nil {
+		if payload.HTML != nil {
+			return []byte(*payload.HTML)
+		}
+		if payload.Content != nil {
+			return []byte(*payload.Content)
+		}
+	}
+	return raw
+}
+
+func validateRawJSON(raw, label string) (json.RawMessage, *Failure) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !json.Valid([]byte(trimmed)) {
+		return nil, UsageFailure("InvalidJSON", fmt.Sprintf("%s must be valid JSON", label))
+	}
+	return json.RawMessage(trimmed), nil
+}
+
+func prepareNoteJSONPayload(noteID, rawJSON, label string) (json.RawMessage, *Failure) {
+	valid, fail := validateRawJSON(rawJSON, label)
+	if fail != nil {
+		return nil, fail
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(valid, &obj); err == nil && obj != nil {
+		_, hasID := obj["id"]
+		_, hasNoteID := obj["noteId"]
+		if !hasID && !hasNoteID {
+			encodedID, err := json.Marshal(noteID)
+			if err != nil {
+				return nil, NewFailure(ExitOther, "Encode", err.Error())
+			}
+			obj["id"] = encodedID
+			merged, err := json.Marshal(obj)
+			if err != nil {
+				return nil, NewFailure(ExitOther, "Encode", err.Error())
+			}
+			return json.RawMessage(merged), nil
+		}
+	}
+	return valid, nil
+}
+
+type boardWatchFrame struct {
+	Seq    int64             `json:"seq"`
+	Issues []json.RawMessage `json:"issues"`
+}
+
+type boardWatchIssue struct {
+	ID     string `json:"id"`
+	Number int64  `json:"number"`
+	Title  string `json:"title"`
+	Status string `json:"status"`
+}
+
+func showFilteredBoardIssue(client *Client, target, data string) *Failure {
+	var frame boardWatchFrame
+	if err := json.Unmarshal([]byte(strings.TrimSpace(data)), &frame); err != nil {
+		return NewFailure(ExitOther, "Server", fmt.Sprintf("invalid board slice JSON: %v", err))
+	}
+	for _, rawIssue := range frame.Issues {
+		var iss boardWatchIssue
+		if err := json.Unmarshal(rawIssue, &iss); err != nil {
+			continue
+		}
+		if iss.ID == target || (iss.Number > 0 && strconv.FormatInt(iss.Number, 10) == target) {
+			filtered := struct {
+				Seq   int64           `json:"seq"`
+				Issue json.RawMessage `json:"issue"`
+			}{
+				Seq:   frame.Seq,
+				Issue: rawIssue,
+			}
+			client.Output.Show(filtered, func() string {
+				ref := iss.ID
+				if iss.Number > 0 {
+					ref = fmt.Sprintf("#%d", iss.Number)
+				}
+				return Line("issue", ref, iss.Status, fmt.Sprintf("seq %d", frame.Seq), iss.Title)
+			})
+			return nil
+		}
+	}
+	return nil
 }
 
 var discoverLocalVDPEndpoints = env.DiscoverLocalDebugEndpoints

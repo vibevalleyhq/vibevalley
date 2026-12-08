@@ -27,7 +27,7 @@ type RootCLI struct {
 
 	// Content domain
 	Note       NoteCmd       `cmd:"" help:"Manage notes, block docs, multi-dimensional bases, canvases, and media."`
-	Dolly      DollyCmd      `cmd:"" help:"Inspect and render local Dolly motion scenes."`
+	Dolly      DollyCmd      `cmd:"" hidden:"" help:"Inspect and render local Dolly motion scenes."`
 	Library    LibraryCmd    `cmd:"" help:"Manage media library items."`
 	Media      MediaCmd      `cmd:"" help:"Inspect media jobs and upload binary media inputs."`
 	Attachment AttachmentCmd `cmd:"" help:"Upload and download raw attachments."`
@@ -114,7 +114,7 @@ type SettingValidateCmd struct{ SettingFields }
 
 type MachineCmd struct {
 	List MachineListCmd `cmd:"" help:"List registered execution machines."`
-	Up   MachineUpCmd   `cmd:"" help:"Run the outbound remote machine execution daemon."`
+	Up   MachineUpCmd   `cmd:"" hidden:"" help:"Run the outbound remote machine execution daemon."`
 }
 type MachineListCmd struct{}
 type MachineUpCmd struct {

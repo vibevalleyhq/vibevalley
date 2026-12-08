@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -89,25 +90,36 @@ func ParseIslandOpenLine(line string) (string, bool) {
 	return open, true
 }
 
+const islandHelperCloseGrace = 300 * time.Millisecond
+
 // IslandHelperProcess drives a native macOS VibeValleyIsland helper process (or injected test pipes)
-// over its JSON-lines stdin/stdout protocol using coalesced latest-frame delivery and clean EOF teardown.
+// over its JSON-lines stdin/stdout protocol using coalesced latest-frame delivery, stderr logging,
+// cmd.Wait() reaping, and a 300ms clean-EOF teardown grace window before SIGKILL.
 type IslandHelperProcess struct {
-	mu        sync.Mutex
-	cmd       *exec.Cmd
+	mu         sync.Mutex
+	cmd        *exec.Cmd
 	stdin      io.WriteCloser
 	latest     string
 	lastSent   string
 	lastGlance protocol.HostIslandGlance
 	hasFrame   bool
-	notify    chan struct{}
-	tasks     *kitcore.TaskGroup
-	cancel    context.CancelFunc
-	closed    bool
-	closeOnce sync.Once
+	notify     chan struct{}
+	exited     chan struct{}
+	onExit     func(error)
+	tasks      *kitcore.TaskGroup
+	cancel     context.CancelFunc
+	closed     bool
+	closeOnce  sync.Once
 }
 
 // StartIslandHelperProcess spawns the companion binary at binaryPath and wires stdout clicks to onOpen.
 func StartIslandHelperProcess(ctx context.Context, binaryPath string, onOpen func(issueID string)) (*IslandHelperProcess, error) {
+	return StartIslandHelperProcessWithExit(ctx, binaryPath, onOpen, nil)
+}
+
+// StartIslandHelperProcessWithExit spawns the companion binary at binaryPath, captures stderr,
+// reaps the child via cmd.Wait(), and invokes onExit if the child exits unexpectedly.
+func StartIslandHelperProcessWithExit(ctx context.Context, binaryPath string, onOpen func(issueID string), onExit func(error)) (*IslandHelperProcess, error) {
 	if strings.TrimSpace(binaryPath) == "" {
 		return nil, errors.New("island helper: empty binary path")
 	}
@@ -121,13 +133,41 @@ func StartIslandHelperProcess(ctx context.Context, binaryPath string, onOpen fun
 		_ = stdin.Close()
 		return nil, err
 	}
-	if err := cmd.Start(); err != nil {
+	stderr, err := cmd.StderrPipe()
+	if err != nil {
 		_ = stdin.Close()
 		_ = stdout.Close()
 		return nil, err
 	}
+	if err := cmd.Start(); err != nil {
+		_ = stdin.Close()
+		_ = stdout.Close()
+		_ = stderr.Close()
+		return nil, err
+	}
 	proc := NewIslandHelperFromPipes(ctx, stdin, stdout, onOpen)
+	proc.mu.Lock()
 	proc.cmd = cmd
+	proc.onExit = onExit
+	proc.mu.Unlock()
+
+	proc.tasks.Go("island-stderr-reader", func(c context.Context) {
+		proc.readStderrLoop(c, stderr)
+	})
+	proc.tasks.Go("island-process-wait", func(_ context.Context) {
+		waitErr := cmd.Wait()
+		close(proc.exited)
+		proc.mu.Lock()
+		wasClosed := proc.closed
+		exitCb := proc.onExit
+		proc.mu.Unlock()
+		if !wasClosed {
+			slog.Warn("island.helper.exited", "pid", cmd.Process.Pid, "err", waitErr)
+			if exitCb != nil {
+				exitCb(waitErr)
+			}
+		}
+	})
 	return proc, nil
 }
 
@@ -143,6 +183,7 @@ func NewIslandHelperFromPipes(ctx context.Context, stdin io.WriteCloser, stdout 
 	p := &IslandHelperProcess{
 		stdin:  stdin,
 		notify: make(chan struct{}, 1),
+		exited: make(chan struct{}),
 		tasks:  tg,
 		cancel: cancel,
 	}
@@ -154,6 +195,46 @@ func NewIslandHelperFromPipes(ctx context.Context, stdin io.WriteCloser, stdout 
 		p.readLoop(c, stdout, onOpen)
 	})
 	return p
+}
+
+// PID returns the OS process ID of the spawned helper, or 0 for pipe-only test helpers.
+func (p *IslandHelperProcess) PID() int {
+	if p == nil {
+		return 0
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cmd == nil || p.cmd.Process == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
+}
+
+// Exited returns a channel closed once cmd.Wait() has reaped the spawned child process.
+func (p *IslandHelperProcess) Exited() <-chan struct{} {
+	if p == nil {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}
+	return p.exited
+}
+
+func (p *IslandHelperProcess) readStderrLoop(ctx context.Context, stderr io.ReadCloser) {
+	if stderr == nil {
+		return
+	}
+	defer func() { _ = stderr.Close() }()
+	scanner := bufio.NewScanner(stderr)
+	scanner.Buffer(make([]byte, 0, 4096), 64*1024)
+	for scanner.Scan() {
+		if ctx.Err() != nil {
+			return
+		}
+		if line := strings.TrimSpace(scanner.Text()); line != "" {
+			slog.Warn("island.helper.stderr", "line", line)
+		}
+	}
 }
 
 // Show encodes glance and queues it for coalesced delivery (skipping identical frames before json.Marshal).
@@ -240,7 +321,8 @@ func (p *IslandHelperProcess) readLoop(ctx context.Context, stdout io.ReadCloser
 	}
 }
 
-// Close closes stdin (clean EOF teardown for apps/island), terminates any spawned child, and drains tasks.
+// Close closes stdin (giving apps/island a 300ms EOF grace window before SIGKILL),
+// waits for cmd.Wait() reaping, and drains background reader/writer tasks.
 func (p *IslandHelperProcess) Close() {
 	if p == nil {
 		return
@@ -251,17 +333,22 @@ func (p *IslandHelperProcess) Close() {
 		stdin := p.stdin
 		p.stdin = nil
 		cmd := p.cmd
-		p.cmd = nil
 		p.mu.Unlock()
 
-		p.cancel()
 		if stdin != nil {
 			_ = stdin.Close()
 		}
 		if cmd != nil && cmd.Process != nil {
-			_ = cmd.Process.Kill()
-			_ = cmd.Wait()
+			timer := time.NewTimer(islandHelperCloseGrace)
+			select {
+			case <-p.exited:
+				timer.Stop()
+			case <-timer.C:
+				_ = cmd.Process.Kill()
+				<-p.exited
+			}
 		}
+		p.cancel()
 		_ = p.tasks.Shutdown(2 * time.Second)
 	})
 }

@@ -76,8 +76,12 @@ type channelComposerExtra struct {
 	composerFocusedSig *myui.Signal[bool]
 	scrollState        *myui.ScrollState
 	lastScrollChannel  string
-	lastScrollSig      string
-	draftByChannel     map[string]string
+	lastScrollSig         string
+	draftByChannel        map[string]string
+	autocompleteIdx       int
+	autocompleteDismissed string
+	composerCaret         int
+	quickSwitchIdx        int
 }
 
 var (
@@ -107,6 +111,7 @@ func getChannelExtra(w *Workbench) *channelComposerExtra {
 			hoverRev:           myui.NewSignal(0),
 			composerFocusedSig: myui.NewSignal(false),
 			scrollState:        myui.NewScrollState(),
+			draftByChannel:     make(map[string]string),
 		}
 		channelExtras[w] = ex
 	}
@@ -250,7 +255,7 @@ func (w *Workbench) CreateChannel(s *shell.Shell, name, desc, repo string) error
 		ex.createDesc.Set("")
 	}
 	channelExtraMu.Unlock()
-	w.setChannelNotice(s, err, "已创建频道 #"+req.Name)
+	w.setChannelNotice(s, err, locales.ChannelsNoticeCreated()+req.Name)
 	return err
 }
 
@@ -267,7 +272,7 @@ func (w *Workbench) UpdateChannel(s *shell.Shell, channelID, name, desc string) 
 		req.Description = &d
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelUpdate.Op(), req)
-	w.setChannelNotice(s, err, "已保存频道设置")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeSettingsSaved())
 	return err
 }
 
@@ -300,7 +305,7 @@ func (w *Workbench) DeleteChannel(s *shell.Shell, channelID string) error {
 	ex.previewDeleteInfo = ""
 	ex.optionsOpen = false
 	channelExtraMu.Unlock()
-	w.setChannelNotice(s, err, "已删除频道 #"+channelID)
+	w.setChannelNotice(s, err, locales.ChannelsNoticeDeleted()+channelID)
 	return err
 }
 
@@ -310,7 +315,7 @@ func (w *Workbench) SetChannelArchived(s *shell.Shell, channelID string, archive
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelArchiveSet.Op(), protocol.OnSet{Id: channelID, On: archived})
-	w.setChannelNotice(s, err, "已更新归档状态")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeArchiveUpdated())
 	return err
 }
 
@@ -383,7 +388,7 @@ func (w *Workbench) OpenDirectChannel(s *shell.Shell, agentID string) error {
 			}
 		}
 	}
-	w.setChannelNotice(s, err, "已打开与 "+agentID+" 的私聊")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeDirectOpened()+agentID)
 	return err
 }
 
@@ -393,7 +398,7 @@ func (w *Workbench) MarkChannelRead(s *shell.Shell, channelID string, number int
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMarkRead.Op(), protocol.ChannelMarkReadInput{Id: channelID, Number: number})
-	w.setChannelNotice(s, err, "已标为已读")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeMarkedRead())
 	return err
 }
 
@@ -403,7 +408,7 @@ func (w *Workbench) MarkChannelUnread(s *shell.Shell, channelID string, number i
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMarkUnread.Op(), protocol.ChannelMarkUnreadInput{Id: channelID, Number: number})
-	w.setChannelNotice(s, err, "已标为未读")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeMarkedUnread())
 	return err
 }
 
@@ -413,7 +418,7 @@ func (w *Workbench) SetChannelNotify(s *shell.Shell, channelID string, notify pr
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelNotifySet.Op(), protocol.NotifyRequest{Id: channelID, Notify: notify})
-	w.setChannelNotice(s, err, "通知级别: "+string(notify))
+	w.setChannelNotice(s, err, locales.ChannelsNoticeNotifyLevel()+string(notify))
 	return err
 }
 
@@ -423,7 +428,7 @@ func (w *Workbench) UpdateChannelMessage(s *shell.Shell, msgID protocol.MessageI
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageUpdate.Op(), protocol.MessageEdit{Id: msgID, Text: strings.TrimSpace(text)})
-	w.setChannelNotice(s, err, "消息已编辑")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeMessageEdited())
 	return err
 }
 
@@ -433,7 +438,7 @@ func (w *Workbench) DeleteChannelMessage(s *shell.Shell, msgID protocol.MessageI
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageDelete.Op(), protocol.ChannelMessageDeleteInput{Id: msgID})
-	w.setChannelNotice(s, err, "消息已删除")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeMessageDeleted())
 	return err
 }
 
@@ -456,7 +461,7 @@ func (w *Workbench) SearchChannelMessages(s *shell.Shell, channelID, query strin
 		}
 	}
 	channelExtraMu.Unlock()
-	w.setChannelNotice(s, err, "搜索完成")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeSearchDone())
 	return err
 }
 
@@ -475,7 +480,7 @@ func (w *Workbench) LoadChannelPins(s *shell.Shell, channelID string) error {
 		}
 	}
 	channelExtraMu.Unlock()
-	w.setChannelNotice(s, err, "已刷新置顶列表")
+	w.setChannelNotice(s, err, locales.ChannelsNoticePinsRefreshed())
 	return err
 }
 
@@ -485,7 +490,7 @@ func (w *Workbench) SetMessagePinned(s *shell.Shell, msgID protocol.MessageId, p
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelPinSet.Op(), protocol.ChannelPinSetInput{Id: msgID, On: pinned})
-	w.setChannelNotice(s, err, "置顶状态已更新")
+	w.setChannelNotice(s, err, locales.ChannelsNoticePinUpdated())
 	return err
 }
 
@@ -495,7 +500,7 @@ func (w *Workbench) ToggleMessageReaction(s *shell.Shell, msgID protocol.Message
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelReactionSet.Op(), protocol.ReactionSet{Id: msgID, Emoji: emoji, On: on})
-	w.setChannelNotice(s, err, "已更新表情回应 "+emoji)
+	w.setChannelNotice(s, err, locales.ChannelsNoticeReactionUpdated()+emoji)
 	return err
 }
 
@@ -505,7 +510,7 @@ func (w *Workbench) CreateMessageThread(s *shell.Shell, msgID protocol.MessageId
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelThreadCreate.Op(), protocol.ChannelThreadCreateInput{Id: msgID})
-	w.setChannelNotice(s, err, "已创建话题串")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeThreadCreated())
 	return err
 }
 
@@ -538,7 +543,7 @@ func (w *Workbench) UploadChannelAttachment(s *shell.Shell, name, mimeType strin
 		}
 	}
 	channelExtraMu.Unlock()
-	w.setChannelNotice(s, err, "附件已准备: "+name)
+	w.setChannelNotice(s, err, locales.ChannelsNoticeAttachmentReady()+name)
 	return err
 }
 
@@ -558,7 +563,7 @@ func (w *Workbench) CreateChannelIssue(s *shell.Shell, title, repo string) error
 		ex.issueTitleDraft.Set("")
 	}
 	channelExtraMu.Unlock()
-	w.setChannelNotice(s, err, "已创建关联工单")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeLinkedIssueCreated())
 	return err
 }
 
@@ -568,7 +573,7 @@ func (w *Workbench) UpdateChannelCron(s *shell.Shell, cronID string, enabled boo
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointCronUpdate.Op(), protocol.CronUpdateInput{Id: cronID, Enabled: &enabled})
-	w.setChannelNotice(s, err, "定时任务已更新")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeCronUpdated())
 	return err
 }
 
@@ -578,7 +583,7 @@ func (w *Workbench) DeleteChannelCron(s *shell.Shell, cronID string) error {
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointCronDelete.Op(), protocol.CronDeleteInput{Id: cronID})
-	w.setChannelNotice(s, err, "定时任务已删除")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeCronDeleted())
 	return err
 }
 
@@ -595,7 +600,7 @@ func (w *Workbench) SaveMessageMemory(s *shell.Shell, agent, text, repo string) 
 		req.Repo = &repo
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointMemoryCreate.Op(), req)
-	w.setChannelNotice(s, err, "已写入长期记忆")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeMemorySaved())
 	return err
 }
 
@@ -615,7 +620,7 @@ func (w *Workbench) SpeakChannelMessage(s *shell.Shell, msgID, text string) erro
 		Connection: "default",
 		Revision:   1,
 	})
-	w.setChannelNotice(s, err, "已提交语音朗读")
+	w.setChannelNotice(s, err, locales.ChannelsNoticeSpeechQueued())
 	return err
 }
 
@@ -625,7 +630,7 @@ func (w *Workbench) StopChannelSession(s *shell.Shell, sessionID string) error {
 		return nil
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
-	w.setChannelNotice(s, err, "已停止会话 "+sessionID)
+	w.setChannelNotice(s, err, locales.ChannelsNoticeSessionStopped()+sessionID)
 	return err
 }
 
@@ -907,7 +912,7 @@ func (w *Workbench) renderChannelSidebar(
 				myui.Column().Style(style.Padding(10, 12, 8, 12), style.Gap(8), style.NoShrink(true)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
 						myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-							components.SearchFieldWithHint(w.ChannelSearch, locales.ChannelsJumpTo(), "⌘J", p)
+							components.SearchFieldWithHint(w.ChannelSearch, locales.ChannelsJumpTo(), shell.FormatShortcut("Cmd+J"), p)
 						})
 						myui.ButtonBase().Label("Search messages").Style(
 							style.Width(28),
@@ -2077,9 +2082,30 @@ func (w *Workbench) renderChannelTimelinePane(
 												if len(imgs) == 0 {
 													return false
 												}
-												first := imgs[0]
-												_ = w.UploadChannelAttachment(s, first.Name, first.Mime, first.Data)
+												for _, img := range imgs {
+													_ = w.UploadChannelAttachment(s, img.Name, img.Mime, img.Data)
+												}
 												return true
+											})
+											inp.OnChange(func() {
+												draft := w.ChannelDraft.Peek()
+												_, caret := inp.TextSelection()
+												if caret < 0 || caret > len(draft) {
+													caret = len(draft)
+												}
+												tl := w.snapshotChannelTimeline(s)
+												channelExtraMu.Lock()
+												ex.composerCaret = caret
+												if ex.draftByChannel == nil {
+													ex.draftByChannel = make(map[string]string)
+												}
+												if tl.ActiveID != "" {
+													ex.draftByChannel[tl.ActiveID] = draft
+												}
+												if ex.autocompleteDismissed != "" && ex.autocompleteDismissed != draft {
+													ex.autocompleteDismissed = ""
+												}
+												channelExtraMu.Unlock()
 											})
 											inp.OnFocus(func(in bool) {
 												channelExtraMu.Lock()
@@ -2098,6 +2124,56 @@ func (w *Workbench) renderChannelTimelinePane(
 											inp.OnTextKey(func(ev myui.TextKey) bool {
 												if inp.Composing() {
 													return false
+												}
+												draft := w.ChannelDraft.Peek()
+												startSel, endSel := inp.TextSelection()
+												caret := endSel
+												channelExtraMu.Lock()
+												savedCaret := ex.composerCaret
+												dismissed := ex.autocompleteDismissed
+												acIdx := ex.autocompleteIdx
+												channelExtraMu.Unlock()
+												if startSel == 0 && endSel == 0 && len(draft) > 0 {
+													if savedCaret > 0 && savedCaret <= len(draft) {
+														caret = savedCaret
+													} else {
+														caret = len(draft)
+													}
+												}
+												caret = max(0, min(caret, len(draft)))
+
+												if dismissed != draft {
+													if match, ok := ParseTypedChannelTrigger(draft, caret); ok {
+														cands := w.channelAutocompleteCandidates(s, match)
+														if len(cands) > 0 {
+															switch ev.Key {
+															case myui.KeyDown:
+																channelExtraMu.Lock()
+																ex.autocompleteIdx = (acIdx + 1) % len(cands)
+																channelExtraMu.Unlock()
+																s.Bump()
+																return true
+															case myui.KeyUp:
+																channelExtraMu.Lock()
+																ex.autocompleteIdx = (acIdx - 1 + len(cands)) % len(cands)
+																channelExtraMu.Unlock()
+																s.Bump()
+																return true
+															case myui.KeyTab, myui.KeyEnter:
+																if ev.Mods == 0 {
+																	chosen := cands[acIdx%len(cands)]
+																	w.applyChannelAutocompleteCandidate(s, draft, caret, match.Start, chosen)
+																	return true
+																}
+															case myui.KeyEscape:
+																channelExtraMu.Lock()
+																ex.autocompleteDismissed = draft
+																channelExtraMu.Unlock()
+																s.Bump()
+																return true
+															}
+														}
+													}
 												}
 												if ev.Key == myui.KeyEnter && ev.Mods == 0 {
 													sendCurrentChannelDraft()

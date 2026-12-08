@@ -180,12 +180,27 @@ type EmojiGroup struct {
 	Items []string
 }
 
+func emojiGroupLabel(id string) string {
+	switch id {
+	case "faces":
+		return locales.ChannelsEmojiGroupFaces()
+	case "hands":
+		return locales.ChannelsEmojiGroupHands()
+	case "work":
+		return locales.ChannelsEmojiGroupWork()
+	case "celebrate":
+		return locales.ChannelsEmojiGroupCelebrate()
+	default:
+		return id
+	}
+}
+
 // ChannelEmojiGroups provides categorized emoji groups matching EmojiPicker.tsx.
 var ChannelEmojiGroups = []EmojiGroup{
-	{ID: "faces", Label: "表情", Items: []string{"😀", "😄", "😅", "😂", "🙂", "😉", "😊", "🥰", "🤔", "😎", "🥳", "🤯"}},
-	{ID: "hands", Label: "手势", Items: []string{"👍", "👎", "👏", "🙌", "🤝", "🙏", "👌", "✌️", "💪", "🫡"}},
-	{ID: "work", Label: "研发", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}},
-	{ID: "celebrate", Label: "庆祝", Items: []string{"🎉", "🎊", "🏆", "🥇", "❤️", "💚", "🌟", "💡"}},
+	{ID: "faces", Label: "faces", Items: []string{"😀", "😄", "😅", "😂", "🙂", "😉", "😊", "🥰", "🤔", "😎", "🥳", "🤯"}},
+	{ID: "hands", Label: "hands", Items: []string{"👍", "👎", "👏", "🙌", "🤝", "🙏", "👌", "✌️", "💪", "🫡"}},
+	{ID: "work", Label: "work", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}},
+	{ID: "celebrate", Label: "celebrate", Items: []string{"🎉", "🎊", "🏆", "🥇", "❤️", "💚", "🌟", "💡"}},
 }
 
 // FilterChannelEmojis searches emojis by group label or emoji glyph.
@@ -196,7 +211,7 @@ func FilterChannelEmojis(query string) []string {
 	}
 	var out []string
 	for _, g := range ChannelEmojiGroups {
-		if strings.Contains(strings.ToLower(g.ID), q) || strings.Contains(strings.ToLower(g.Label), q) {
+		if strings.Contains(strings.ToLower(g.ID), q) || strings.Contains(strings.ToLower(g.Label), q) || strings.Contains(strings.ToLower(emojiGroupLabel(g.ID)), q) {
 			out = append(out, g.Items...)
 			continue
 		}
@@ -338,8 +353,12 @@ func (w *Workbench) OpenQuickSwitcher(s *shell.Shell, open bool) {
 	ex.quickSwitcherOpen = open
 	if open {
 		ex.quickSwitchQuery.Set("")
+		ex.quickSwitchIdx = 0
 	}
 	channelExtraMu.Unlock()
+	if !open && s != nil && s.Env != nil && s.Env.Layers != nil {
+		s.Env.Layers.Remove("channel-quick-switcher-layer")
+	}
 	if s != nil {
 		s.Bump()
 	}
@@ -636,18 +655,18 @@ func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 					allLabel = "常用"
 				}
 				myui.ButtonBase().Label("emoji-cat-quick").Style(
-					style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(5),
+					style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(components.DefaultRadii.SM),
 					style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
 				).OnClick(func() { ex.emojiSearchQuery.Set("") }).Children(func() {
-					myui.Text(allLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted))
+					myui.Text(allLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 				})
 				for _, grp := range ChannelEmojiGroups {
 					g := grp
 					myui.ButtonBase().Label("emoji-cat-" + g.ID).Style(
-						style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(5),
+						style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(components.DefaultRadii.SM),
 						style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
 					).OnClick(func() { ex.emojiSearchQuery.Set(g.ID) }).Children(func() {
-						myui.Text(g.Label).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted))
+						myui.Text(emojiGroupLabel(g.ID)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 					})
 				}
 			})
@@ -692,16 +711,57 @@ func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
 	ex := getChannelExtra(w)
 
-	myui.Column().
+	pickTarget := func(cur QuickSwitchTarget) {
+		w.OpenQuickSwitcher(s, false)
+		if cur.Kind == "profile" {
+			_ = w.OpenDirectChannel(s, cur.AgentID)
+		} else {
+			w.mu.Lock()
+			w.SelectedChannelID = cur.ID
+			w.mu.Unlock()
+			s.Bump()
+		}
+	}
+
+	var layers *components.LayerStack
+	z := 1001
+	if s != nil && s.Env != nil && s.Env.Layers != nil {
+		layers = s.Env.Layers
+		if !layers.Contains("channel-quick-switcher-layer") {
+			layers.Push(components.LayerEntry{
+				ID:             "channel-quick-switcher-layer",
+				Kind:           components.LayerPopover,
+				CloseOnEscape:  true,
+				CloseOnOutside: true,
+				OnDismiss: func() {
+					w.OpenQuickSwitcher(s, false)
+				},
+			})
+		}
+		z = layers.ZIndexFor("channel-quick-switcher-layer") + 1
+	}
+
+	winW := windowWidthOf(myui.Current())
+	cardW := float32(440)
+	if winW > 0 && winW-32 < cardW {
+		cardW = max(280, winW-32)
+	}
+	leftX := float32(200)
+	if winW > cardW {
+		leftX = (winW - cardW) / 2
+	}
+
+	panel := myui.Column().
 		Label("channel-quick-switcher").
 		Style(
 			style.Position(style.Absolute),
 			style.Top(64),
-			style.Left(340),
-			style.Width(440),
+			style.Left(leftX),
+			style.Width(cardW),
+			style.ZIndex(z),
 			style.Padding(14),
 			style.Gap(10),
-			style.Radius(12),
+			style.Radius(components.DefaultRadii.XL),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.LineStrong),
@@ -710,30 +770,76 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 				myui.Text(locales.ChannelsQuickSwitcherJ()).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+					style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeSM.Size), style.FontWeight(600), style.TextColor(p.Ink))
 				components.IconButton("close", locales.CommonClose(), false, p).Label("quick-switcher-close").OnClick(func() {
 					w.OpenQuickSwitcher(s, false)
 				})
 			})
 			inp := myui.TextInput(ex.quickSwitchQuery)
 			inp.Placeholder(locales.ChannelsTypeAChannelThread())
-			inp.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12.5))
+			inp.AutoFocus()
+			inp.OnTextKey(func(ev myui.TextKey) bool {
+				targets := FilterQuickSwitchTargets(channels, sessions, ex.quickSwitchQuery.Peek())
+				limit := min(len(targets), 10)
+				switch ev.Key {
+				case myui.KeyEscape:
+					w.OpenQuickSwitcher(s, false)
+					return true
+				case myui.KeyDown:
+					if limit > 0 {
+						channelExtraMu.Lock()
+						ex.quickSwitchIdx = (ex.quickSwitchIdx + 1) % limit
+						channelExtraMu.Unlock()
+						s.Bump()
+					}
+					return true
+				case myui.KeyUp:
+					if limit > 0 {
+						channelExtraMu.Lock()
+						ex.quickSwitchIdx = (ex.quickSwitchIdx - 1 + limit) % limit
+						channelExtraMu.Unlock()
+						s.Bump()
+					}
+					return true
+				case myui.KeyEnter:
+					if limit > 0 {
+						channelExtraMu.Lock()
+						idx := ex.quickSwitchIdx % limit
+						ex.quickSwitchIdx = 0
+						channelExtraMu.Unlock()
+						pickTarget(targets[idx])
+						return true
+					}
+				}
+				return false
+			})
+			inp.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(components.DefaultTypography.SizeSM.Size))
 			inp.Label("switcher-input")
 
 			myui.Column().Style(style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
 				myui.Dynamic(func() {
+					if s != nil && s.Rev != nil {
+						_ = s.Rev.Get()
+					}
 					targets := FilterQuickSwitchTargets(channels, sessions, ex.quickSwitchQuery.Get())
 					if len(targets) == 0 {
 						myui.Text(locales.ChannelsNoMatchingChannelsOr()).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
+							style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeXS.Size), style.TextColor(p.Faint))
 						return
 					}
 					limit := min(len(targets), 10)
+					channelExtraMu.Lock()
+					activeIdx := ex.quickSwitchIdx % limit
+					channelExtraMu.Unlock()
 					for i := range limit {
 						cur := targets[i]
 						prefix := "#"
 						if cur.Kind == "direct" || cur.Kind == "profile" {
 							prefix = "@"
+						}
+						rowBg := style.Transparent
+						if i == activeIdx {
+							rowBg = p.Selected
 						}
 						myui.ButtonBase().
 							Label("switcher-item-"+cur.Kind+"-"+cur.ID).
@@ -744,25 +850,18 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 								style.Gap(8),
 								style.Align(style.Center),
 								style.Justify(style.SpaceBetween),
-								style.Radius(6),
+								style.Radius(components.DefaultRadii.SM),
+								style.Background(rowBg),
 								style.Hover(style.Background(p.Hover)),
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
-								w.OpenQuickSwitcher(s, false)
-								if cur.Kind == "profile" {
-									_ = w.OpenDirectChannel(s, cur.AgentID)
-								} else {
-									w.mu.Lock()
-									w.SelectedChannelID = cur.ID
-									w.mu.Unlock()
-									s.Bump()
-								}
+								pickTarget(cur)
 							}).
 							Children(func() {
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 									myui.Text(prefix+cur.Label).Style(
-										style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.Ink))
+										style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeSM.Size), style.FontWeight(500), style.TextColor(p.Ink))
 									if cur.Detail != "" {
 										myui.Text(truncateDisplayCols(cur.Detail, 26)).Style(
 											style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
@@ -776,6 +875,9 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 				})
 			})
 		})
+	if layers != nil {
+		layers.UpdateBounds("channel-quick-switcher-layer", panel.Bounds())
+	}
 }
 
 // RenderChannelPanels renders the toggleable Right Drawer (Thread / Pins / Search / Channel Info & Settings).
@@ -1001,34 +1103,80 @@ func (w *Workbench) RenderChannelPanels(
 		})
 }
 
+func (w *Workbench) channelAutocompleteCandidates(s *shell.Shell, match ChannelTriggerMatch) []ChannelNameable {
+	if match.Trigger == '@' {
+		var sessions []protocol.SessionView
+		if s != nil && s.Bridge != nil {
+			if ss := s.Bridge.Sessions(); ss != nil {
+				sessions = ss.Sessions
+			}
+		}
+		return FilterChannelNameables(BuildChannelMentionCandidates(sessions), match.Query)
+	}
+	var issues []protocol.Issue
+	if s != nil && s.Bridge != nil {
+		if b := s.Bridge.Board(); b != nil {
+			issues = b.Issues
+		}
+	}
+	return FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
+}
+
+func (w *Workbench) applyChannelAutocompleteCandidate(s *shell.Shell, draft string, caret, matchStart int, cur ChannelNameable) {
+	insertTok := cur.Token
+	if cur.Shown != "" {
+		insertTok = cur.Shown
+	}
+	nextText, nextCaret := InsertChannelToken(draft, caret, matchStart, insertTok)
+	if w.ChannelDraft != nil {
+		w.ChannelDraft.Set(nextText)
+	}
+	ex := getChannelExtra(w)
+	channelExtraMu.Lock()
+	ex.autocompleteIdx = 0
+	ex.autocompleteDismissed = ""
+	ex.composerCaret = nextCaret
+	if cur.Shown != "" && cur.Shown != cur.Token {
+		ex.pickedNames = append(ex.pickedNames, PickedChannelName{Shown: cur.Shown, Token: cur.Token})
+	}
+	channelExtraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+}
+
 // RenderComposerAutocomplete renders @mention or #issue autocomplete menu above the channel composer when triggered.
 func (w *Workbench) RenderComposerAutocomplete(s *shell.Shell, p components.Palette) {
 	if w.ChannelDraft == nil {
 		return
 	}
+	ex := getChannelExtra(w)
 	myui.Dynamic(func() {
+		if s != nil && s.Rev != nil {
+			_ = s.Rev.Get()
+		}
 		draft := w.ChannelDraft.Get()
-		match, ok := ParseTypedChannelTrigger(draft, len(draft))
+		channelExtraMu.Lock()
+		savedCaret := ex.composerCaret
+		dismissed := ex.autocompleteDismissed
+		acIdx := ex.autocompleteIdx
+		channelExtraMu.Unlock()
+		if dismissed != "" && dismissed == draft {
+			return
+		}
+		caret := len(draft)
+		if savedCaret > 0 && savedCaret <= len(draft) {
+			caret = savedCaret
+		}
+		match, ok := ParseTypedChannelTrigger(draft, caret)
 		if !ok {
 			return
 		}
-		var cands []ChannelNameable
-		if match.Trigger == '@' {
-			var sessions []protocol.SessionView
-			if ss := s.Bridge.Sessions(); ss != nil {
-				sessions = ss.Sessions
-			}
-			cands = FilterChannelNameables(BuildChannelMentionCandidates(sessions), match.Query)
-		} else {
-			var issues []protocol.Issue
-			if b := s.Bridge.Board(); b != nil {
-				issues = b.Issues
-			}
-			cands = FilterChannelNameables(BuildChannelHashRefCandidates(issues), match.Query)
-		}
+		cands := w.channelAutocompleteCandidates(s, match)
 		if len(cands) == 0 {
 			return
 		}
+		activeIdx := acIdx % len(cands)
 
 		myui.Column().
 			Label("channel-composer-autocomplete").
@@ -1037,7 +1185,7 @@ func (w *Workbench) RenderComposerAutocomplete(s *shell.Shell, p components.Pale
 				style.MaxWidth(768),
 				style.Padding(6),
 				style.Gap(2),
-				style.Radius(8),
+				style.Radius(components.DefaultRadii.MD),
 				style.Background(p.Elevated),
 				style.BorderWidth(1),
 				style.BorderColor(p.LineStrong),
@@ -1049,6 +1197,10 @@ func (w *Workbench) RenderComposerAutocomplete(s *shell.Shell, p components.Pale
 					if cur.Shown != "" {
 						insertTok = cur.Shown
 					}
+					rowBg := style.Transparent
+					if i == activeIdx {
+						rowBg = p.Selected
+					}
 					myui.ButtonBase().
 						Label(fmt.Sprintf("composer-ac-%d", i)).
 						Style(
@@ -1058,20 +1210,13 @@ func (w *Workbench) RenderComposerAutocomplete(s *shell.Shell, p components.Pale
 							style.Gap(8),
 							style.Align(style.Center),
 							style.Justify(style.SpaceBetween),
-							style.Radius(5),
+							style.Radius(components.DefaultRadii.SM),
+							style.Background(rowBg),
 							style.Hover(style.Background(p.Hover)),
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
-							nextText, _ := InsertChannelToken(draft, len(draft), match.Start, insertTok)
-							w.ChannelDraft.Set(nextText)
-							if cur.Shown != "" && cur.Shown != cur.Token {
-								ex := getChannelExtra(w)
-								channelExtraMu.Lock()
-								ex.pickedNames = append(ex.pickedNames, PickedChannelName{Shown: cur.Shown, Token: cur.Token})
-								channelExtraMu.Unlock()
-							}
-							s.Bump()
+							w.applyChannelAutocompleteCandidate(s, draft, caret, match.Start, cur)
 						}).
 						Children(func() {
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {

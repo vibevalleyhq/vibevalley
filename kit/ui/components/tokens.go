@@ -1,5 +1,5 @@
 // Package components provides VibeValley's Tier 1 zero-business-dependency native GPU UI primitives
-// built on github.com/egoist/mygo/ui and github.com/egoist/mygo/style (v1.0.0-beta.4):
+// built on github.com/egoist/mygo/ui and github.com/egoist/mygo/style (v1.0.0-beta.6):
 // design tokens, typography, 114 vector icons, LayerStack, FrameArena, retained text layout cache,
 // and foundational interactive controls.
 package components
@@ -142,11 +142,12 @@ func (m MotionTokens) Duration(tier MotionTier) time.Duration {
 
 // RadiusTokens holds corner radii in DIPs aligned with design/tokens.json.
 type RadiusTokens struct {
-	XS float32
-	SM float32
-	MD float32
-	LG float32
-	XL float32
+	XS   float32
+	SM   float32
+	MD   float32
+	LG   float32
+	XL   float32
+	Full float32
 }
 
 // ControlHeightTokens holds standard interactive control heights in DIPs.
@@ -179,11 +180,12 @@ type TypographyTokens struct {
 
 // DefaultRadii matches design/tokens.json geometry.radius.
 var DefaultRadii = RadiusTokens{
-	XS: 3,
-	SM: 4,
-	MD: 6,
-	LG: 8,
-	XL: 12,
+	XS:   3,
+	SM:   4,
+	MD:   6,
+	LG:   8,
+	XL:   12,
+	Full: 999,
 }
 
 // DefaultControlHeights matches design/tokens.json geometry.controlHeight.
@@ -218,6 +220,29 @@ var DefaultTypography = TypographyTokens{
 	SizeXL:       TextScale{Size: 20, LineHeight: 1.4},
 	Size2XL:      TextScale{Size: 24, LineHeight: 1.3333},
 	Size3XL:      TextScale{Size: 30, LineHeight: 1.2},
+}
+
+// TextStyle builds a standard sans typography style attribute slice from a TextScale,
+// semantic weight (FontWeightRegular/FontWeightMedium/FontWeightSemibold), and color.
+func TextStyle(scale TextScale, weight int, color style.Color) []style.Attr {
+	if weight <= 0 {
+		weight = FontWeightRegular
+	}
+	return []style.Attr{
+		style.Font(DefaultTypography.Sans),
+		style.FontSize(scale.Size),
+		style.FontWeight(style.Weight(weight)),
+		style.TextColor(color),
+	}
+}
+
+// TextScaleAttrs builds a sans typography style slice including line height from scale.
+func TextScaleAttrs(scale TextScale, weight int, color style.Color) []style.Attr {
+	attrs := TextStyle(scale, weight, color)
+	if scale.LineHeight > 0 {
+		attrs = append(attrs, style.LineHeight(scale.LineHeight))
+	}
+	return attrs
 }
 
 // TerminalPalette holds foreground, background, cursor, selection, and 16 ANSI colors.
@@ -266,6 +291,7 @@ type Palette struct {
 	Water            style.Color
 	Link             style.Color
 	Idle             style.Color
+	ToggleOff        style.Color
 	OkSoft           style.Color
 	OkInk            style.Color
 	BadSoft          style.Color
@@ -273,6 +299,10 @@ type Palette struct {
 	WarnInk          style.Color
 	InfoSoft         style.Color
 	InfoInk          style.Color
+	VioletSoft       style.Color
+	VioletInk        style.Color
+	OverlayBg        style.Color
+	OverlayInk       style.Color
 	TagNeutralBg     style.Color
 	TagNeutralBorder style.Color
 	Float            style.Color
@@ -281,6 +311,7 @@ type Palette struct {
 	AddedBg          style.Color
 	RemovedBg        style.Color
 	MatchBg          style.Color
+	PeerPalette      [4]style.Color
 	Syntax           [16]style.Color
 	Terminal         TerminalPalette
 }
@@ -331,23 +362,31 @@ var LightPalette = Palette{
 	Wheat:            hexRGB(0xe5a93c),
 	Berry:            hexRGB(0xa83a2c),
 	Water:            hexRGB(0x2c6aa3),
-	Link:             hexRGB(0x2c6aa3),
+	Link:             hexRGB(0x1c1917),
 	Idle:             hexRGB(0xaca59e),
+	ToggleOff:        hexRGB(0x7d7871),
 	OkSoft:           hexRGB(0xe8f0de),
 	OkInk:            hexRGB(0x3b6125),
 	BadSoft:          hexRGB(0xf8e4e0),
 	WarnSoft:         hexRGB(0xfbf0d9),
 	WarnInk:          hexRGB(0x94531f),
-	InfoSoft:         hexRGB(0x2c6aa3).Alpha(0.14),
+	InfoSoft:         hexRGBA(0x2c6aa3, 0x24),
 	InfoInk:          hexRGB(0x2c6aa3),
+	VioletSoft:       hexRGB(0xefe9f7),
+	VioletInk:        hexRGB(0x6e3ca6),
+	OverlayBg:        hexRGBA(0x1c1917, 0xd9),
+	OverlayInk:       hexRGB(0xfcfcfb),
 	TagNeutralBg:     hexRGBA(0x1c1917, 0x0a),
 	TagNeutralBorder: hexRGBA(0x1c1917, 0x14),
-	Float:            hexRGBA(0x000000, 0x2e),
-	Raise:            hexRGBA(0x000000, 0x18),
+	Float:            hexRGBA(0x1c1917, 0x24),
+	Raise:            hexRGBA(0x1c1917, 0x14),
 	ShellBorder:      hexRGB(0xe6e4e0),
 	AddedBg:          hexRGB(0xe8f0de),
 	RemovedBg:        hexRGB(0xf8e4e0),
 	MatchBg:          hexRGB(0xfbf0d9),
+	PeerPalette: [4]style.Color{
+		hexRGB(0x4d7a2a), hexRGB(0x2c6aa3), hexRGB(0x94531f), hexRGB(0x7e42b8),
+	},
 	Syntax: [16]style.Color{
 		hexRGB(0xa83a2c), hexRGB(0x7e42b8), hexRGB(0x94531f), hexRGB(0x1c1917),
 		hexRGB(0x2c6aa3), hexRGB(0x2c6aa3), hexRGB(0x3f7329), hexRGB(0x2c6aa3),
@@ -403,15 +442,20 @@ var DarkPalette = Palette{
 	Wheat:            hexRGB(0xe5a93c),
 	Berry:            hexRGB(0xe88272),
 	Water:            hexRGB(0x6aa6dc),
-	Link:             hexRGB(0x6aa6dc),
+	Link:             hexRGB(0xecebe8),
 	Idle:             hexRGB(0x75706a),
+	ToggleOff:        hexRGB(0x75706a),
 	OkSoft:           hexRGB(0x253819),
 	OkInk:            hexRGB(0xb4d98c),
 	BadSoft:          hexRGB(0x3d211c),
 	WarnSoft:         hexRGB(0x382b16),
 	WarnInk:          hexRGB(0xe6ac67),
-	InfoSoft:         hexRGB(0x6aa6dc).Alpha(0.14),
+	InfoSoft:         hexRGBA(0x6aa6dc, 0x24),
 	InfoInk:          hexRGB(0x6aa6dc),
+	VioletSoft:       hexRGB(0x2d233a),
+	VioletInk:        hexRGB(0xc9a7eb),
+	OverlayBg:        hexRGBA(0x0e0d0c, 0xe6),
+	OverlayInk:       hexRGB(0xecebe8),
 	TagNeutralBg:     hexRGBA(0xecebe8, 0x14),
 	TagNeutralBorder: hexRGBA(0xecebe8, 0x1f),
 	Float:            hexRGBA(0x000000, 0x66),
@@ -420,6 +464,9 @@ var DarkPalette = Palette{
 	AddedBg:          hexRGB(0x253819),
 	RemovedBg:        hexRGB(0x3d211c),
 	MatchBg:          hexRGB(0x382b16),
+	PeerPalette: [4]style.Color{
+		hexRGB(0x9ac56d), hexRGB(0x8bc0ed), hexRGB(0xf0be63), hexRGB(0xc9a7eb),
+	},
 	Syntax: [16]style.Color{
 		hexRGB(0xc9a7eb), hexRGB(0x6aa6dc), hexRGB(0xf0be63), hexRGB(0xecebe8),
 		hexRGB(0x8bc0ed), hexRGB(0xe5a93c), hexRGB(0x7fae4f), hexRGB(0xf0be63),

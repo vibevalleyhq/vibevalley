@@ -93,7 +93,18 @@ func TestVDPGateAuthAll36CommandsAndScreenshotCapture(t *testing.T) {
 		t.Fatalf("expected 36 VDP methods, got %d", len(protocol.VdpCommandMethodNames))
 	}
 	for _, method := range protocol.VdpCommandMethodNames {
-		r := gate.Dispatch(ctx, vdp.CommandRequest{ID: method, Method: method})
+		req := vdp.CommandRequest{ID: method, Method: method}
+		switch protocol.VdpCommandMethod(method) {
+		case protocol.VdpCommandServerSlice:
+			req.Params = json.RawMessage(`{"name":"board"}`)
+		case protocol.VdpCommandUiHighlight, protocol.VdpCommandUiSetInspectorMode:
+			r := gate.Dispatch(ctx, req)
+			if r.OK || r.ErrorCode != protocol.VdpErrMethodNotFound || r.ErrObj == nil || r.ErrObj.Code != protocol.VdpErrMethodNotFound || !strings.Contains(r.Error, "not supported") {
+				t.Fatalf("expected explicit not-supported error for %q, got %+v", method, r)
+			}
+			continue
+		}
+		r := gate.Dispatch(ctx, req)
 		if !r.OK {
 			t.Fatalf("VDP method %q failed: %s", method, r.Error)
 		}
@@ -769,4 +780,161 @@ func TestVDPWebSocketJSONRPC2AndDiscoveryWireCompatibility(t *testing.T) {
 		t.Fatalf("DialWS /vdp alias with Bearer: %v", err)
 	}
 	_ = wsAlias.CloseNormal("done")
+}
+
+func TestVDPContractVV081(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	b.SetStatus(bridge.ConnReady, "")
+	sh := shell.NewShell(b, platform.NewHost(), false)
+	sh.OpeningVisible = false
+
+	home := t.TempDir()
+	gate := vdp.NewGate(sh, home, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	addr, err := gate.Start(ctx, 0)
+	if err != nil {
+		t.Fatalf("Start VDP gate: %v", err)
+	}
+	defer func() { _ = gate.Close(context.Background()) }()
+
+	// 1. Server.slice rejects unknown/misspelled/empty slice names instead of falling back to Board.
+	for _, badSlice := range []string{"", "bard", "nonexistent"} {
+		resp := postVDP(t, addr, gate.Token(), string(protocol.VdpCommandServerSlice), map[string]any{"name": badSlice})
+		if resp.OK {
+			t.Fatalf("Server.slice(%q) must fail, got OK with result=%s", badSlice, string(resp.Result))
+		}
+		if resp.ErrorCode != protocol.VdpErrInvalidParams || resp.ErrObj == nil || resp.ErrObj.Code != protocol.VdpErrInvalidParams {
+			t.Fatalf("Server.slice(%q) expected VdpErrInvalidParams (%d), got %+v", badSlice, protocol.VdpErrInvalidParams, resp)
+		}
+		for _, valid := range []string{"board", "sessions", "collab", "inbox", "ops", "farm"} {
+			if !strings.Contains(resp.Error, valid) {
+				t.Fatalf("Server.slice(%q) error %q should list valid slice %q", badSlice, resp.Error, valid)
+			}
+		}
+	}
+	for _, validSlice := range []string{"board", "sessions", "collab", "inbox", "ops", "farm"} {
+		resp := postVDP(t, addr, gate.Token(), string(protocol.VdpCommandServerSlice), map[string]any{"name": validSlice})
+		if !resp.OK {
+			t.Fatalf("Server.slice(%q) failed: %+v", validSlice, resp)
+		}
+	}
+
+	// 2. HTTP POST /vdp invalid JSON returns HTTP 400 + application/json + structured VdpParseError (-32700).
+	reqBadJSON, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+addr+"/vdp", bytes.NewBufferString("{not-valid-json"))
+	if err != nil {
+		t.Fatalf("build bad JSON request: %v", err)
+	}
+	reqBadJSON.Header.Set("Authorization", "Bearer "+gate.Token())
+	reqBadJSON.Header.Set("Content-Type", "application/json")
+	httpBadResp, err := http.DefaultClient.Do(reqBadJSON)
+	if err != nil {
+		t.Fatalf("POST /vdp bad JSON: %v", err)
+	}
+	defer httpBadResp.Body.Close()
+	if httpBadResp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("expected HTTP 400 for invalid JSON, got %d", httpBadResp.StatusCode)
+	}
+	if ct := httpBadResp.Header.Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("expected Content-Type application/json for invalid JSON, got %q", ct)
+	}
+	var badCmdResp vdp.CommandResponse
+	if err := json.NewDecoder(httpBadResp.Body).Decode(&badCmdResp); err != nil {
+		t.Fatalf("decode bad JSON response: %v", err)
+	}
+	if badCmdResp.OK || badCmdResp.ErrorCode != protocol.VdpErrParseError || badCmdResp.ErrObj == nil || badCmdResp.ErrObj.Code != protocol.VdpErrParseError {
+		t.Fatalf("expected structured VdpErrParseError (-32700), got %+v", badCmdResp)
+	}
+
+	// 3. HTTP POST /vdp vs WS /devtools error envelope parity (numeric codes match).
+	wsConn, _, err := kitnet.DialWS(ctx, "ws://"+addr+"/devtools?token="+gate.Token(), &kitnet.WSDialOptions{ReadLimit: 16 << 20})
+	if err != nil {
+		t.Fatalf("DialWS /devtools: %v", err)
+	}
+	defer func() { _ = wsConn.CloseNormal("done") }()
+
+	type wsReply struct {
+		JSONRPC string             `json:"jsonrpc"`
+		ID      json.RawMessage    `json:"id"`
+		Result  json.RawMessage    `json:"result"`
+		Error   *protocol.VdpError `json:"error"`
+	}
+	wsCall := func(id int, method string, params any) wsReply {
+		t.Helper()
+		if err := wsConn.WriteJSON(ctx, map[string]any{
+			"jsonrpc": "2.0",
+			"id":      id,
+			"method":  method,
+			"params":  params,
+		}); err != nil {
+			t.Fatalf("ws write %s: %v", method, err)
+		}
+		var rep wsReply
+		if err := wsConn.ReadJSON(ctx, &rep); err != nil {
+			t.Fatalf("ws read %s: %v", method, err)
+		}
+		return rep
+	}
+
+	parityCases := []struct {
+		name     string
+		method   string
+		params   any
+		wantCode int32
+	}{
+		{
+			name:     "unknown slice",
+			method:   string(protocol.VdpCommandServerSlice),
+			params:   map[string]any{"name": "bogus"},
+			wantCode: protocol.VdpErrInvalidParams,
+		},
+		{
+			name:     "unknown method",
+			method:   "Shell.doesNotExist",
+			params:   map[string]any{},
+			wantCode: protocol.VdpErrMethodNotFound,
+		},
+		{
+			name:     "UI.highlight not supported",
+			method:   string(protocol.VdpCommandUiHighlight),
+			params:   map[string]any{"testId": "any"},
+			wantCode: protocol.VdpErrMethodNotFound,
+		},
+		{
+			name:     "UI.setInspectorMode not supported",
+			method:   string(protocol.VdpCommandUiSetInspectorMode),
+			params:   map[string]any{"enabled": true},
+			wantCode: protocol.VdpErrMethodNotFound,
+		},
+	}
+	for i, tc := range parityCases {
+		httpResp := postVDP(t, addr, gate.Token(), tc.method, tc.params)
+		wsResp := wsCall(100+i, tc.method, tc.params)
+		if httpResp.OK {
+			t.Fatalf("%s: expected HTTP OK=false", tc.name)
+		}
+		if httpResp.ErrObj == nil || httpResp.ErrorCode != tc.wantCode || httpResp.ErrObj.Code != tc.wantCode {
+			t.Fatalf("%s: HTTP error code mismatch: got %+v, want %d", tc.name, httpResp, tc.wantCode)
+		}
+		if wsResp.Error == nil || wsResp.Error.Code != tc.wantCode {
+			t.Fatalf("%s: WS error code mismatch: got %+v, want %d", tc.name, wsResp, tc.wantCode)
+		}
+		if httpResp.ErrObj.Code != wsResp.Error.Code || httpResp.ErrObj.Message != wsResp.Error.Message {
+			t.Fatalf("%s: HTTP vs WS error mismatch: http=%+v ws=%+v", tc.name, httpResp.ErrObj, wsResp.Error)
+		}
+	}
+
+	// 4. parseVDPKeyChord maps Cmd, Command, and Mod consistently to myui.Cmd.
+	for _, spec := range []string{"Cmd+K", "Command+K", "Mod+K", "cmd+k", "mod+k"} {
+		mods, key, ok := vdp.ParseVDPKeyChord(spec)
+		if !ok || mods != myui.Cmd || key != myui.KeyK {
+			t.Fatalf("ParseVDPKeyChord(%q) = (mods=%v, key=%v, ok=%v), want (Cmd=%v, KeyK=%v, true)", spec, mods, key, ok, myui.Cmd, myui.KeyK)
+		}
+	}
+	for _, spec := range []string{"Super+K", "Meta+K"} {
+		mods, key, ok := vdp.ParseVDPKeyChord(spec)
+		if !ok || mods != myui.Super || key != myui.KeyK {
+			t.Fatalf("ParseVDPKeyChord(%q) = (mods=%v, key=%v, ok=%v), want (Super=%v, KeyK=%v, true)", spec, mods, key, ok, myui.Super, myui.KeyK)
+		}
+	}
 }

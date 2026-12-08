@@ -69,7 +69,6 @@ func devtoolsRunRPC(s *shell.Shell, st *devtoolsDiagState, op string, payload an
 
 func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 	p := s.Env.Palette
-	c := nfColors(p)
 	dst := getDevToolsDiagState(w)
 
 	w.mu.RLock()
@@ -78,7 +77,7 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 
 	myui.Column().
 		Label("devtools-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			// Single 44px Papertrails toolbar with windowDrag
 			myui.Row().
@@ -89,58 +88,50 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 					style.Gap(8),
 					style.Align(style.Center),
 					style.Justify(style.SpaceBetween),
-					style.Background(c.canvasBg),
+					style.Background(p.Page),
 					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.NoShrink(true),
 				).
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.Icon("bug", 14, c.accent)
+						components.Icon("bug", 14, p.Accent)
 						myui.Text(locales.DevtoolsDevtoolsInspector()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(600),
-							style.TextColor(c.ink),
+							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
 						components.PillBadge(fmt.Sprintf("epoch %d", s.Bridge.Epoch()), p)
 					})
 
-					nfSegmentedControl(c, tab, []nfSegOption{
-						{ID: "slices", Label: "6 Slices", Text: locales.Devtools6Slices()},
-						{ID: "layers", Label: "LayerStack", Text: "LayerStack"},
-						{ID: "cache", Label: "LayoutCache", Text: "LayoutCache"},
-						{ID: "vdp", Label: "VDP Gates", Text: "VDP Gates"},
-						{ID: "optimistic", Label: "Optimistic Queue", Text: locales.DevtoolsOptimisticQueue()},
-						{ID: "rpc", Label: "RPC Diagnostics", Text: locales.DevtoolsRpcDiagnostics()},
-					}, func(id string) {
+					components.SegmentedControl([]components.SegmentedOption{
+						{ID: "slices", TestLabel: "6 Slices", Label: locales.Devtools6Slices()},
+						{ID: "layers", TestLabel: "LayerStack", Label: "LayerStack"},
+						{ID: "cache", TestLabel: "LayoutCache", Label: "LayoutCache"},
+						{ID: "vdp", TestLabel: "VDP Gates", Label: "VDP Gates"},
+						{ID: "optimistic", TestLabel: "Optimistic Queue", Label: locales.DevtoolsOptimisticQueue()},
+						{ID: "rpc", TestLabel: "RPC Diagnostics", Label: locales.DevtoolsRpcDiagnostics()},
+					}, tab, func(id string) {
 						w.mu.Lock()
 						w.DevToolsTab = id
 						w.mu.Unlock()
 						s.Bump()
-					})
+					}, p)
 				})
 
-			myui.Column().
-				Style(
-					style.Grow(1),
-					style.PaddingX(24),
-					style.PaddingY(20),
-					style.Align(style.Center),
-					style.Overflow(style.Scroll),
-				).
-				Children(func() {
-					myui.Column().
-						Style(style.Width(style.Percent(100)), style.MaxWidth(820), style.Gap(12)).
-						Children(func() {
+			components.PageBody(components.PageWidthManage, p, func() {
+				myui.Column().
+					Style(style.Width(style.Percent(100)), style.Gap(12)).
+					Children(func() {
 							switch tab {
 							case "layers":
-								settingsCard(c, func() {
+								settingsCard(p, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(c, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
+										settingsSectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
 										myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
 										components.ActionButton("Dismiss Top Layer (Esc)", components.ButtonSecondary, p).OnClick(func() {
 											s.Env.Layers.HandleEscape()
 											s.Bump()
@@ -149,12 +140,12 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 								})
 							case "cache":
 								stats := s.Env.LayoutCache.Stats()
-								settingsCard(c, func() {
+								settingsCard(p, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(c, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
+										settingsSectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
 										myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
 											stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
 										components.ActionButton("Clear LayoutCache", components.ButtonSecondary, p).OnClick(func() {
 											s.Env.LayoutCache.Clear()
 											s.Bump()
@@ -163,14 +154,14 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 								})
 							case "vdp":
 								eps := env.DiscoverLocalDebugEndpoints(nil)
-								settingsCard(c, func() {
+								settingsCard(p, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(c, "VDP 实机探针端点", "本机隔离调试协议通道发现")
+										settingsSectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
 										myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
 										for _, ep := range eps {
 											myui.Textf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel).Style(
-												style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+												style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 										}
 									})
 								})
@@ -186,20 +177,20 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 								} {
 									pending = append(pending, s.Bridge.Optimistic().PendingForSlice(kind)...)
 								}
-								settingsCard(c, func() {
+								settingsCard(p, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(c, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
+										settingsSectionTitle(p, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
 										myui.Textf("Pending optimistic intents: %d", len(pending)).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
+											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
 										for _, intent := range pending {
 											myui.Textf("[%s] %s — %s (reply seq=%d)",
 												intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq).Style(
-												style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.accent))
+												style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
 										}
 									})
 								})
 							case "rpc":
-								renderDevToolsRPCDiagnostics(s, p, c, dst)
+								renderDevToolsRPCDiagnostics(s, p, dst)
 							default:
 								board := s.Bridge.Board()
 								sessions := s.Bridge.Sessions()
@@ -225,11 +216,11 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 										Style(
 											style.PaddingX(16),
 											style.PaddingY(12),
-											style.Radius(10),
-											style.Background(c.canvasBg),
+											style.Radius(components.DefaultRadii.LG),
+											style.Background(p.Page),
 											style.BorderWidth(1),
-											style.BorderColor(c.border),
-											style.Shadow(c.cardShadow),
+											style.BorderColor(p.Line),
+											style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 											style.Align(style.Center),
 											style.Justify(style.SpaceBetween),
 										).
@@ -239,7 +230,7 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 												myui.Text(row.detail).Style(
 													style.Font(components.DefaultTypography.Mono),
 													style.FontSize(12),
-													style.TextColor(c.ink),
+													style.TextColor(p.Ink),
 												)
 											})
 											components.PillBadge(fmt.Sprintf("seq=%d", row.seq), p)
@@ -251,7 +242,7 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 		})
 }
 
-func renderDevToolsRPCDiagnostics(s *shell.Shell, p components.Palette, c nfPalette, dst *devtoolsDiagState) {
+func renderDevToolsRPCDiagnostics(s *shell.Shell, p components.Palette, dst *devtoolsDiagState) {
 	dst.mu.Lock()
 	lastOut := dst.lastOutput
 	rpcDelay := dst.rpcDelayMS
@@ -271,9 +262,9 @@ func renderDevToolsRPCDiagnostics(s *shell.Shell, p components.Palette, c nfPale
 		return fallback
 	}
 
-	settingsCard(c, func() {
+	settingsCard(p, func() {
 		myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-			settingsSectionTitle(c, "服务端诊断、轨迹导出与故障注入", "直连嵌入式/远程 Server RPC，覆盖全部壳层与诊断接口")
+			settingsSectionTitle(p, "服务端诊断、轨迹导出与故障注入", "直连嵌入式/远程 Server RPC，覆盖全部壳层与诊断接口")
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 				idInp := components.TextField(dst.targetID, locales.DevtoolsTargetIdIssueSession(), p)
 				idInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
@@ -430,14 +421,14 @@ func renderDevToolsRPCDiagnostics(s *shell.Shell, p components.Palette, c nfPale
 				myui.Box().Style(
 					style.Width(style.Percent(100)),
 					style.Padding(10),
-					style.Radius(6),
+					style.Radius(components.DefaultRadii.MD),
 					style.Background(p.CodeBg),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
 					myui.Text(lastOut).Style(
 						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(11.5),
+						style.FontSize(11),
 						style.TextColor(p.CodeInk),
 					)
 				})

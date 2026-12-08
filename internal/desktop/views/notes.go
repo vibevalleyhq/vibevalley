@@ -37,207 +37,6 @@ func init() {
 	RegisterNotesView(renderNotesView)
 }
 
-// nfPalette resolves Papertrails Warm Light (and Warm Dark) surface tokens shared by
-// Notes, Base, Whiteboard, Media, Farm, Settings, and DevTools views.
-type nfPalette struct {
-	canvasBg     style.Color
-	warmPageBg   style.Color
-	sidebarBg    style.Color
-	wellBg       style.Color
-	tocBg        style.Color
-	trackBg      style.Color
-	activeRow    style.Color
-	hoverRow     style.Color
-	border       style.Color
-	borderStrong style.Color
-	ink          style.Color
-	muted        style.Color
-	faint        style.Color
-	accent       style.Color
-	accentHover  style.Color
-	onAccent     style.Color
-	sugBg        style.Color
-	sugBorder    style.Color
-	sugInk       style.Color
-	calloutBg    style.Color
-	calloutEdge  style.Color
-	calloutInk   style.Color
-	chipBg       style.Color
-	chipBorder   style.Color
-	quoteBar     style.Color
-	cardShadow   style.BoxShadow
-}
-
-func nfColors(p components.Palette) nfPalette {
-	return nfPalette{
-		canvasBg:     p.Page,
-		warmPageBg:   p.Page,
-		sidebarBg:    p.Side,
-		wellBg:       p.Side,
-		tocBg:        p.Side,
-		trackBg:      p.Side,
-		activeRow:    p.Selected,
-		hoverRow:     p.Hover,
-		border:       p.Line,
-		borderStrong: p.LineStrong,
-		ink:          p.Ink,
-		muted:        p.Muted,
-		faint:        p.Faint,
-		accent:       p.Accent,
-		accentHover:  p.AccentHover,
-		onAccent:     p.OnAccent,
-		sugBg:        p.WarnSoft,
-		sugBorder:    p.Line,
-		sugInk:       p.WarnInk,
-		calloutBg:    p.Wheat.Alpha(0.08),
-		calloutEdge:  p.Wheat,
-		calloutInk:   p.WarnInk,
-		chipBg:       p.Side,
-		chipBorder:   p.Line,
-		quoteBar:     p.Accent,
-		cardShadow:   style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise},
-	}
-}
-
-// nfSegOption describes one item inside a Papertrails warm segmented control.
-type nfSegOption struct {
-	ID    string
-	Label string // accessibility / test click label (falls back to Text)
-	Text  string
-}
-
-func nfSegmentedControl(c nfPalette, activeID string, opts []nfSegOption, onSelect func(id string)) {
-	myui.Row().
-		Style(
-			style.Padding(2),
-			style.Gap(2),
-			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.MD),
-			style.Background(c.trackBg),
-			style.BorderWidth(1),
-			style.BorderColor(c.border),
-			style.NoShrink(true),
-		).
-		Children(func() {
-			for _, opt := range opts {
-				cur := opt
-				active := cur.ID == activeID
-				lbl := cur.Label
-				if lbl == "" {
-					lbl = cur.Text
-				}
-				attrs := []style.Attr{
-					style.Direction(style.Horizontal),
-					style.Height(24),
-					style.PaddingX(10),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Radius(components.DefaultRadii.SM),
-					style.Cursor(style.CursorPointer),
-					style.NoShrink(true),
-				}
-				fg := c.muted
-				if active {
-					attrs = append(attrs,
-						style.Background(c.canvasBg),
-						style.BorderWidth(1),
-						style.BorderColor(c.border),
-						style.Shadow(c.cardShadow),
-					)
-					fg = c.ink
-				} else {
-					attrs = append(attrs, style.Hover(style.Background(c.hoverRow)))
-				}
-				myui.ButtonBase().
-					Label(lbl).
-					Style(attrs...).
-					OnClick(func() {
-						if onSelect != nil {
-							onSelect(cur.ID)
-						}
-					}).
-					Children(func() {
-						myui.Text(cur.Text).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(500),
-							style.TextColor(fg),
-							style.NoWrap(true),
-						)
-					})
-			}
-		})
-}
-
-func nfOliveButton(c nfPalette, text, label, iconName string, onClick func()) {
-	if label == "" {
-		label = text
-	}
-	myui.ButtonBase().
-		Label(label).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Height(28),
-			style.PaddingX(10),
-			style.Gap(4),
-			style.Align(style.Center),
-			style.Justify(style.Center),
-			style.Radius(components.DefaultRadii.MD),
-			style.Background(c.accent),
-			style.Cursor(style.CursorPointer),
-			style.NoShrink(true),
-			style.Hover(style.Background(c.accentHover)),
-		).
-		OnClick(onClick).
-		Children(func() {
-			if iconName != "" {
-				components.Icon(iconName, 13, c.onAccent)
-			}
-			myui.Text(text).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(500),
-				style.TextColor(c.onAccent),
-				style.NoWrap(true),
-			)
-		})
-}
-
-func nfCleanSearchInput(c nfPalette, value *myui.Signal[string], placeholder string, width float32) {
-	attrs := []style.Attr{
-		style.Height(30),
-		style.PaddingX(9),
-		style.Gap(6),
-		style.Align(style.Center),
-		style.Radius(7),
-		style.Background(c.canvasBg),
-		style.BorderWidth(1),
-		style.BorderColor(c.border),
-	}
-	if width > 0 {
-		attrs = append(attrs, style.Width(width), style.NoShrink(true))
-	} else {
-		attrs = append(attrs, style.Width(style.Percent(100)))
-	}
-	myui.Row().Style(attrs...).Children(func() {
-		components.Icon("search", 13, c.faint)
-		inp := myui.TextInput(value)
-		inp.Style(
-			style.Grow(1),
-			style.Height(24),
-			style.PaddingX(0),
-			style.Background(style.Transparent),
-			style.BorderWidth(0),
-			style.TextColor(c.ink),
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(12),
-		)
-		if placeholder != "" {
-			inp.Placeholder(placeholder)
-		}
-	})
-}
-
 // notesTab identifies the active content pane tab inside /notes.
 type notesTab string
 
@@ -361,8 +160,13 @@ type notesViewState struct {
 	tableCellDraft      *myui.Signal[string]
 	NextBlockSeq        int
 	MentionMenuOpen     bool
+	MentionMenuIdx      int
 	BaseEmbedFilter     *myui.Signal[string]
 	MotionBlockPlaying  map[string]bool
+
+	// Block-document Undo/Redo stacks (max 50 entries, VV-071)
+	docUndoStack [][]protocol.DocBlock
+	docRedoStack [][]protocol.DocBlock
 
 	// Popovers & Drawers (all false by default to preserve 1440x900 visual parity)
 	NewMenuOpen       bool
@@ -370,6 +174,7 @@ type notesViewState struct {
 	CoverPickerOpen   bool
 	CoverCustomInput  *myui.Signal[string]
 	SlashMenuOpen     bool
+	SlashMenuIdx      int
 	SlashAfterBlockID string
 	HistoryOpen       bool
 	HistoryEntries    []protocol.NoteHistoryEntry
@@ -1588,9 +1393,147 @@ func (st *notesViewState) dispatchTitleUpdateRPC(s *shell.Shell, noteID, newTitl
 	})
 }
 
+const maxDocUndoDepth = 50
+
+type notesMentionItem struct {
+	id    string
+	token string
+}
+
+var notesMentionItems = []notesMentionItem{
+	{"issue-5", "@issue #5"},
+	{"issue-14", "@issue #14"},
+	{"agent-shenkuo", "@agent 沈括"},
+	{"agent-linhui", "@agent 林徽"},
+}
+
+type notesSlashItem struct {
+	id    string
+	label string
+	kind  protocol.BlockKindType
+}
+
+func notesInlineSlashItems() []notesSlashItem {
+	return []notesSlashItem{
+		{"h2", "H2", protocol.BlockKindTypeHeading},
+		{"bulleted", "• " + locales.NotesBulletedItemPlaceholder(), protocol.BlockKindTypeBulleted},
+		{"numbered", "1. " + locales.NotesNumberedItemPlaceholder(), protocol.BlockKindTypeNumbered},
+		{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo},
+		{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout},
+		{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote},
+		{"code", locales.NotesCode(), protocol.BlockKindTypeCode},
+		{"table", locales.NotesTable(), protocol.BlockKindTypeTable},
+		{"divider", "---", protocol.BlockKindTypeDivider},
+	}
+}
+
+func (st *notesViewState) pushDocUndoLocked(snapshot []protocol.DocBlock) {
+	if len(snapshot) == 0 {
+		return
+	}
+	cp := cloneDocBlocksSlice(snapshot)
+	st.docUndoStack = append(st.docUndoStack, cp)
+	if len(st.docUndoStack) > maxDocUndoDepth {
+		st.docUndoStack = st.docUndoStack[len(st.docUndoStack)-maxDocUndoDepth:]
+	}
+	st.docRedoStack = nil
+}
+
+func (st *notesViewState) undoDocBlocks(s *shell.Shell, noteID string) bool {
+	st.mu.Lock()
+	if len(st.docUndoStack) == 0 {
+		st.mu.Unlock()
+		return false
+	}
+	prev := cloneDocBlocksSlice(st.DocBlocks)
+	target := st.docUndoStack[len(st.docUndoStack)-1]
+	st.docUndoStack = st.docUndoStack[:len(st.docUndoStack)-1]
+	if len(prev) > 0 {
+		st.docRedoStack = append(st.docRedoStack, prev)
+	}
+	st.DocBlocks = cloneDocBlocksSlice(target)
+	st.syncNextBlockSeqLocked(st.DocBlocks)
+	st.syncPrimaryHeadingTitleLocked(noteID, st.DocBlocks)
+	st.saveSeq++
+	st.editDirty = false
+	editID := st.EditingBlockID
+	var editText string
+	if editID != "" {
+		if blk := note.FindBlock(st.DocBlocks, editID); blk != nil {
+			editText = docBlockPlainText(*blk)
+		} else {
+			st.EditingBlockID = ""
+		}
+	}
+	st.mu.Unlock()
+	if editID != "" {
+		st.EditDraft.Set(editText)
+	}
+	st.commitDocBlocksMutationRPC(s, noteID, prev, cloneDocBlocksSlice(target), "undo", platform.IsAppRunning())
+	st.bumpDoc(s)
+	return true
+}
+
+func (st *notesViewState) redoDocBlocks(s *shell.Shell, noteID string) bool {
+	st.mu.Lock()
+	if len(st.docRedoStack) == 0 {
+		st.mu.Unlock()
+		return false
+	}
+	prev := cloneDocBlocksSlice(st.DocBlocks)
+	target := st.docRedoStack[len(st.docRedoStack)-1]
+	st.docRedoStack = st.docRedoStack[:len(st.docRedoStack)-1]
+	if len(prev) > 0 {
+		st.docUndoStack = append(st.docUndoStack, prev)
+	}
+	st.DocBlocks = cloneDocBlocksSlice(target)
+	st.syncNextBlockSeqLocked(st.DocBlocks)
+	st.syncPrimaryHeadingTitleLocked(noteID, st.DocBlocks)
+	st.saveSeq++
+	st.editDirty = false
+	editID := st.EditingBlockID
+	var editText string
+	if editID != "" {
+		if blk := note.FindBlock(st.DocBlocks, editID); blk != nil {
+			editText = docBlockPlainText(*blk)
+		} else {
+			st.EditingBlockID = ""
+		}
+	}
+	st.mu.Unlock()
+	if editID != "" {
+		st.EditDraft.Set(editText)
+	}
+	st.commitDocBlocksMutationRPC(s, noteID, prev, cloneDocBlocksSlice(target), "redo", platform.IsAppRunning())
+	st.bumpDoc(s)
+	return true
+}
+
+func (st *notesViewState) cancelInlineBlockEdit(s *shell.Shell, noteID string) {
+	st.mu.Lock()
+	// Bump saveSeq to cancel any pending debounced autosave goroutine.
+	st.saveSeq++
+	if st.lastPersistedBlocks != nil {
+		st.DocBlocks = cloneDocBlocksSlice(st.lastPersistedBlocks)
+		st.syncNextBlockSeqLocked(st.DocBlocks)
+		st.syncPrimaryHeadingTitleLocked(noteID, st.DocBlocks)
+	}
+	st.EditingBlockID = ""
+	st.MentionMenuOpen = false
+	st.MentionMenuIdx = 0
+	st.SlashMenuOpen = false
+	st.SlashMenuIdx = 0
+	st.editDirty = false
+	st.mu.Unlock()
+	st.bumpDoc(s)
+}
+
 func (st *notesViewState) commitDocBlocksMutationRPC(s *shell.Shell, noteID string, prevBlocks, nextBlocks []protocol.DocBlock, summary string, async bool) {
 	ops := note.ComputeDocMutationOps(prevBlocks, nextBlocks)
 	st.mu.Lock()
+	if len(ops) > 0 && summary != "undo" && summary != "redo" {
+		st.pushDocUndoLocked(prevBlocks)
+	}
 	st.DocBlocks = nextBlocks
 	st.syncNextBlockSeqLocked(nextBlocks)
 	st.saveSeq++
@@ -2817,7 +2760,6 @@ func (st *notesViewState) snapshotNotesDoc() notesDocSnap {
 // renderNotesView renders the 3-column Papertrails /notes workbench matching docs/images/native-notes.png.
 func renderNotesView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
-	c := nfColors(p)
 	st := notesStateFor(w)
 	st.ensureSignalsInitialized()
 
@@ -2825,7 +2767,7 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 
 	myui.Row().
 		Label("notes-workbench").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			// Column 1: Left 240px warm Papertrails sidebar (tracks chromeRev + shell.Rev; never remounts active block editor!)
 			myui.Dynamic(func() {
@@ -2837,13 +2779,13 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 				}
 				st.scheduleNotesBootstrap(s)
 				snap := st.snapshotNotesChrome()
-				renderNotesSidebar(p, c, s, st, snap.entries, snap.activeEntry.ID, snap.activeTab, snap.favOnly, snap.searchOpen, snap.newMenuOpen, snap.collapsed)
+				renderNotesSidebar(p, s, st, snap.entries, snap.activeEntry.ID, snap.activeTab, snap.favOnly, snap.searchOpen, snap.newMenuOpen, snap.collapsed)
 			})
 
 			// Columns 2 + 3: Top 44px document bar + content canvas & optional drawers/popovers
 			myui.Column().
 				Label("notes-main-pane").
-				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
+				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					// Top bar + popovers subscribe to chromeRev only.
 					myui.Dynamic(func() {
@@ -2856,26 +2798,26 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 						snap := st.snapshotNotesChrome()
 						switch snap.activeTab {
 						case notesTabLibrary:
-							renderNotesLibraryTopBar(p, c, s, st)
+							renderNotesLibraryTopBar(p, s, st)
 						case notesTabMedia:
-							renderNotesMediaTopBar(p, c, s, st, snap.activeEntry, snap.activeVersion)
+							renderNotesMediaTopBar(p, s, st, snap.activeEntry, snap.activeVersion)
 						default:
-							renderNotesTopBar(p, c, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs))
+							renderNotesTopBar(p, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs))
 						}
 						if snap.moreMenuOpen {
-							renderNotesMorePopover(p, c, s, st, snap.activeEntry)
+							renderNotesMorePopover(p, s, st, snap.activeEntry)
 						}
 						if snap.coverPickerOpen {
-							renderNotesCoverPicker(p, c, s, st, snap.activeEntry)
+							renderNotesCoverPicker(p, s, st, snap.activeEntry)
 						}
 						if snap.slashMenuOpen {
-							renderNotesSlashMenu(p, c, s, st, snap.activeEntry)
+							renderNotesSlashMenu(p, s, st, snap.activeEntry)
 						}
 						if snap.unfurlOpen {
-							renderNotesUnfurlBar(p, c, s, st, snap.activeEntry)
+							renderNotesUnfurlBar(p, s, st, snap.activeEntry)
 						}
 						if snap.assetPanelOpen {
-							renderNotesAssetDrawer(p, c, s, st, snap.activeEntry)
+							renderNotesAssetDrawer(p, s, st, snap.activeEntry)
 						}
 					})
 
@@ -2890,27 +2832,27 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 								snap := st.snapshotNotesDoc()
 								switch snap.activeTab {
 								case notesTabEditor:
-									renderNotesDocWithOutline(p, c, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
+									renderNotesDocWithOutline(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
 								case notesTabMarkdown:
-									renderNotesMarkdownPane(p, c, s, snap.mdSource)
+									renderNotesMarkdownPane(p, s, snap.mdSource)
 								case notesTabBase:
-									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(c.warmPageBg)).Children(func() {
+									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).Children(func() {
 										renderNotesBaseView(p, s, st, snap.activeEntry.ID)
 									})
 								case notesTabWhiteboard:
-									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).Children(func() {
+									myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).Children(func() {
 										renderNotesWhiteboardView(p, s, st)
 									})
 								case notesTabChart:
-									renderNotesChartPane(p, c, s, snap.chartSpec)
+									renderNotesChartPane(p, s, snap.chartSpec)
 								case notesTabDolly:
-									renderNotesDollyPane(p, c, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
+									renderNotesDollyPane(p, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
 								case notesTabLibrary:
-									renderNotesLibraryGallery(p, c, s, st, snap.entries)
+									renderNotesLibraryGallery(p, s, st, snap.entries)
 								case notesTabMedia:
-									renderNotesMediaView(p, c, s, st, snap.activeEntry)
+									renderNotesMediaView(p, s, st, snap.activeEntry)
 								default:
-									renderNotesDocWithOutline(p, c, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
+									renderNotesDocWithOutline(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
 								}
 							})
 						})
@@ -2921,10 +2863,10 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 							}
 							snap := st.snapshotNotesChrome()
 							if snap.historyOpen {
-								renderNotesHistoryDrawer(p, c, s, st, snap.activeEntry)
+								renderNotesHistoryDrawer(p, s, st, snap.activeEntry)
 							}
 							if snap.filesDrawerOpen {
-								renderNotesFilesDrawer(p, c, s, st, snap.activeEntry)
+								renderNotesFilesDrawer(p, s, st, snap.activeEntry)
 							}
 						})
 					})
@@ -2934,7 +2876,6 @@ func renderNotesView(w *Workbench, s *shell.Shell) {
 
 func renderNotesSidebar(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	entries []noteEntry,
@@ -2971,9 +2912,9 @@ func renderNotesSidebar(
 				style.Width(240),
 				style.NoShrink(true),
 				style.Height(style.Percent(100)),
-				style.Background(c.sidebarBg),
+				style.Background(p.Side),
 				style.BorderWidth(0, 1, 0, 0),
-				style.BorderColor(c.border),
+				style.BorderColor(p.Line),
 			).
 			Children(func() {
 				// Top header row (44px, windowDrag, TSX ContentSidebar.tsx:123: h-11 px-2.5)
@@ -2985,7 +2926,7 @@ func renderNotesSidebar(
 						style.Align(style.Center),
 						style.Justify(style.SpaceBetween),
 						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(c.border),
+						style.BorderColor(p.Line),
 						style.NoShrink(true),
 					).
 					Children(func() {
@@ -2995,7 +2936,7 @@ func renderNotesSidebar(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(600),
-								style.TextColor(c.ink),
+								style.TextColor(p.Ink),
 								style.NoWrap(true),
 							)
 						})
@@ -3007,7 +2948,7 @@ func renderNotesSidebar(
 									st.mu.Unlock()
 									st.bump(s)
 								})
-							nfOliveButton(c, locales.NotesNew(), "notes-new-note", "", func() {
+							components.ActionButton(locales.NotesNew(), components.ButtonPrimary, p).Label("notes-new-note").OnClick(func() {
 								st.mu.Lock()
 								st.NewMenuOpen = !st.NewMenuOpen
 								st.mu.Unlock()
@@ -3023,9 +2964,9 @@ func renderNotesSidebar(
 						Style(
 							style.Padding(6),
 							style.Gap(2),
-							style.Background(c.canvasBg),
+							style.Background(p.Page),
 							style.BorderWidth(0, 0, 1, 0),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 							style.NoShrink(true),
 						).
 						Children(func() {
@@ -3053,20 +2994,20 @@ func renderNotesSidebar(
 										style.Gap(7),
 										style.Align(style.Center),
 										style.Justify(style.Start),
-										style.Radius(6),
-										style.Hover(style.Background(c.hoverRow)),
+										style.Radius(components.DefaultRadii.MD),
+										style.Hover(style.Background(p.Hover)),
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
 										st.createNoteRPC(s, "", cur.ty, cur.parent)
 									}).
 									Children(func() {
-										components.Icon(cur.icon, 13, c.muted)
+										components.Icon(cur.icon, 13, p.Muted)
 										myui.Text(cur.text).Style(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.FontWeight(500),
-											style.TextColor(c.ink),
+											style.TextColor(p.Ink),
 											style.NoWrap(true),
 										)
 									})
@@ -3084,7 +3025,7 @@ func renderNotesSidebar(
 					Children(func() {
 						rowBg := style.Transparent
 						if favOnly || activeTab == notesTabLibrary {
-							rowBg = c.activeRow
+							rowBg = p.Selected
 						}
 						myui.ButtonBase().
 							Label("notes-filter-favorites").
@@ -3096,9 +3037,9 @@ func renderNotesSidebar(
 								style.Gap(8),
 								style.Align(style.Center),
 								style.Justify(style.SpaceBetween),
-								style.Radius(6),
+								style.Radius(components.DefaultRadii.MD),
 								style.Background(rowBg),
-								style.Hover(style.Background(c.hoverRow)),
+								style.Hover(style.Background(p.Hover)),
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
@@ -3114,7 +3055,7 @@ func renderNotesSidebar(
 							}).
 							Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									components.Icon("catalog", 14, c.muted)
+									components.Icon("catalog", 14, p.Muted)
 									lbl := locales.NotesAllRecent()
 									if favOnly && activeTab != notesTabLibrary {
 										lbl = locales.NotesStarred()
@@ -3123,18 +3064,18 @@ func renderNotesSidebar(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.FontWeight(500),
-										style.TextColor(c.muted),
+										style.TextColor(p.Muted),
 										style.NoWrap(true),
 									)
 								})
 							})
-						myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(c.border))
+						myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line))
 					})
 
 				// Inline search bar when opened
 				if searchOpen || q != "" {
 					myui.Box().Style(style.PaddingX(10), style.PaddingTop(6), style.NoShrink(true)).Children(func() {
-						nfCleanSearchInput(c, st.SearchQuery, locales.NotesFilterNotes(), 0)
+						components.SearchFieldWithHint(st.SearchQuery, locales.NotesFilterNotes(), "", p).Style(style.Width(style.Percent(100)))
 					})
 				}
 
@@ -3150,9 +3091,9 @@ func renderNotesSidebar(
 					Children(func() {
 						myui.Text(locales.NotesPageTree()).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
+							style.FontSize(11),
 							style.FontWeight(500),
-							style.TextColor(c.faint),
+							style.TextColor(p.Faint),
 							style.NoWrap(true),
 						)
 						components.IconButton("add", locales.NotesNewPage(), false, p).
@@ -3169,11 +3110,11 @@ func renderNotesSidebar(
 						for _, root := range roots {
 							r := root
 							kids := childrenByParent[r.ID]
-							renderNoteTreeRow(c, s, st, r, 0, len(kids) > 0, !collapsed[r.ID], r.ID == selectedID)
+							renderNoteTreeRow(p, s, st, r, 0, len(kids) > 0, !collapsed[r.ID], r.ID == selectedID)
 							if len(kids) > 0 && !collapsed[r.ID] {
 								for _, kid := range kids {
 									k := kid
-									renderNoteTreeRow(c, s, st, k, 1, false, false, k.ID == selectedID)
+									renderNoteTreeRow(p, s, st, k, 1, false, false, k.ID == selectedID)
 								}
 							}
 						}
@@ -3183,7 +3124,7 @@ func renderNotesSidebar(
 }
 
 func renderNoteTreeRow(
-	c nfPalette,
+	p components.Palette,
 	s *shell.Shell,
 	st *notesViewState,
 	entry noteEntry,
@@ -3194,10 +3135,10 @@ func renderNoteTreeRow(
 ) {
 	padLeft := float32(11 + depth*12)
 	bg := style.Transparent
-	fg := c.muted
+	fg := p.Muted
 	if active {
-		bg = c.activeRow
-		fg = c.ink
+		bg = p.Selected
+		fg = p.Ink
 	}
 	displayTitle := nfTruncateRunes(entry.Title, 16)
 	if depth == 0 && !hasKids {
@@ -3217,7 +3158,7 @@ func renderNoteTreeRow(
 			style.Justify(style.SpaceBetween),
 			style.Radius(components.DefaultRadii.MD),
 			style.Background(bg),
-			style.Hover(style.Background(c.hoverRow)),
+			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
@@ -3252,7 +3193,7 @@ func renderNoteTreeRow(
 						myui.Text(chev).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.TextColor(c.faint),
+							style.TextColor(p.Faint),
 						)
 					})
 			}
@@ -3261,7 +3202,6 @@ func renderNoteTreeRow(
 
 func renderNotesTopBar(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	activeEntry noteEntry,
@@ -3278,9 +3218,9 @@ func renderNotesTopBar(
 			style.Gap(8),
 			style.Align(style.Center),
 			style.Justify(style.SpaceBetween),
-			style.Background(c.canvasBg),
+			style.Background(p.Page),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
@@ -3290,12 +3230,12 @@ func renderNotesTopBar(
 				if activeTab == notesTabWhiteboard {
 					topIcon = "idea"
 				}
-				components.Icon(topIcon, 15, c.muted)
+				components.Icon(topIcon, 15, p.Muted)
 				myui.Text(nfTruncateRunes(activeEntry.Title, 32)).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(500),
-					style.TextColor(c.ink),
+					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
 				if activeTab != notesTabWhiteboard {
@@ -3305,17 +3245,17 @@ func renderNotesTopBar(
 						style.Gap(4),
 						style.Align(style.Center),
 						style.Radius(components.DefaultRadii.SM),
-						style.Background(c.sidebarBg),
+						style.Background(p.Side),
 						style.BorderWidth(1),
-						style.BorderColor(c.border),
+						style.BorderColor(p.Line),
 						style.NoShrink(true),
 					).Children(func() {
-						components.Icon("diff", 11, c.muted)
+						components.Icon("diff", 11, p.Muted)
 						myui.Text(locales.NotesSuggesting()).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(400),
-							style.TextColor(c.muted),
+							style.TextColor(p.Muted),
 							style.NoWrap(true),
 						)
 					})
@@ -3336,7 +3276,7 @@ func renderNotesTopBar(
 					myui.Text(locales.NotesSaved()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.TextColor(c.faint),
+						style.TextColor(p.Faint),
 						style.NoWrap(true),
 					)
 				}
@@ -3345,19 +3285,19 @@ func renderNotesTopBar(
 			// Right: 第 1 稿 + optional 建议 (1) pill + quiet action icons (matching note-doc-light.png & note-whiteboard-light.png 1:1)
 			myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 				if activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
-					nfSegmentedControl(c, string(activeTab), []nfSegOption{
-						{ID: string(notesTabEditor), Label: "notes-tab-editor", Text: locales.NotesDoc()},
-						{ID: string(notesTabBase), Label: "notes-tab-base", Text: "Base"},
-						{ID: string(notesTabWhiteboard), Label: "notes-tab-whiteboard", Text: locales.NotesCanvas()},
-						{ID: string(notesTabChart), Label: "notes-tab-chart", Text: locales.NotesChart()},
-						{ID: string(notesTabMarkdown), Label: "notes-tab-markdown", Text: "MD"},
-						{ID: string(notesTabDolly), Label: "notes-tab-dolly", Text: "Dolly"},
-					}, func(id string) {
+					components.SegmentedControl([]components.SegmentedOption{
+						{ID: string(notesTabEditor), TestLabel: "notes-tab-editor", Label: locales.NotesDoc()},
+						{ID: string(notesTabBase), TestLabel: "notes-tab-base", Label: "Base"},
+						{ID: string(notesTabWhiteboard), TestLabel: "notes-tab-whiteboard", Label: locales.NotesCanvas()},
+						{ID: string(notesTabChart), TestLabel: "notes-tab-chart", Label: locales.NotesChart()},
+						{ID: string(notesTabMarkdown), TestLabel: "notes-tab-markdown", Label: "MD"},
+						{ID: string(notesTabDolly), TestLabel: "notes-tab-dolly", Label: "Dolly"},
+					}, string(activeTab), func(id string) {
 						st.mu.Lock()
 						st.ActiveTab = notesTab(id)
 						st.mu.Unlock()
 						st.bump(s)
-					})
+					}, p)
 				}
 
 				verLabel := locales.NotesVersionLabel(int(activeVersion))
@@ -3369,7 +3309,7 @@ func renderNotesTopBar(
 						style.Justify(style.Center),
 						style.Radius(components.DefaultRadii.SM),
 						style.Cursor(style.CursorPointer),
-						style.Hover(style.Background(c.hoverRow)),
+						style.Hover(style.Background(p.Hover)),
 						style.NoShrink(true),
 					).
 					OnClick(func() {
@@ -3378,9 +3318,9 @@ func renderNotesTopBar(
 					Children(func() {
 						myui.Text(verLabel).Style(
 							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11.5),
+							style.FontSize(11),
 							style.FontWeight(400),
-							style.TextColor(c.faint),
+							style.TextColor(p.Faint),
 							style.NoWrap(true),
 						)
 					})
@@ -3394,18 +3334,18 @@ func renderNotesTopBar(
 							style.Gap(5),
 							style.Align(style.Center),
 							style.Radius(components.DefaultRadii.MD),
-							style.Background(c.sugBg),
+							style.Background(p.WarnSoft),
 							style.BorderWidth(1),
-							style.BorderColor(c.calloutEdge.Alpha(0.45)),
+							style.BorderColor(p.Wheat.Alpha(0.45)),
 							style.NoShrink(true),
 						).
 						Children(func() {
-							components.Icon("edit", 11.5, c.sugInk)
+							components.Icon("edit", 11.5, p.WarnInk)
 							myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(
 								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
+								style.FontSize(11),
 								style.FontWeight(500),
-								style.TextColor(c.sugInk),
+								style.TextColor(p.WarnInk),
 								style.NoWrap(true),
 							)
 						})
@@ -3444,13 +3384,12 @@ func newNotesCoverWorld() *pixel.DioramaWorld {
 }
 
 func renderNotesSuggestionCard(
-	_ components.Palette,
-	c nfPalette,
+	p components.Palette,
 	s *shell.Shell,
 	st *notesViewState,
 	sug noteSuggestionItem,
 ) {
-	// Quiet floating suggestion review card at bottom of doc matching note-doc-light.png 1:1.
+	// Quiet floating suggestion review card at bottom of doc.
 	myui.Column().
 		Label("note-suggestion-"+sug.ID).
 		Style(
@@ -3458,20 +3397,20 @@ func renderNotesSuggestionCard(
 			style.Padding(12, 16, 12, 16),
 			style.Gap(6),
 			style.Radius(components.DefaultRadii.XL),
-			style.Background(c.canvasBg),
+			style.Background(p.Elevated),
 			style.BorderWidth(1),
-			style.BorderColor(c.border),
-			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Color: style.RGBA(0x1C, 0x19, 0x17, 0.08)}),
+			style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Color: p.Float}),
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.Icon("diff", 13, c.muted)
+					components.Icon("diff", 13, p.Muted)
 					myui.Text(locales.NotesYourSuggestion()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(500),
-						style.TextColor(c.ink),
+						style.TextColor(p.Ink),
 						style.NoWrap(true),
 					)
 				})
@@ -3485,7 +3424,7 @@ func renderNotesSuggestionCard(
 							style.Justify(style.Center),
 							style.Radius(components.DefaultRadii.MD),
 							style.Cursor(style.CursorPointer),
-							style.Hover(style.Background(c.hoverRow)),
+							style.Hover(style.Background(p.Hover)),
 						).
 						OnClick(func() {
 							st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, false)
@@ -3495,11 +3434,11 @@ func renderNotesSuggestionCard(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.FontWeight(400),
-								style.TextColor(c.muted),
+								style.TextColor(p.Muted),
 								style.NoWrap(true),
 							)
 						})
-					nfOliveButton(c, locales.NotesAccept(), "suggestion-accept-"+sug.ID, "", func() {
+					components.ActionButton(locales.NotesAccept(), components.ButtonPrimary, p).Label("suggestion-accept-"+sug.ID).OnClick(func() {
 						st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, true)
 					})
 				})
@@ -3512,14 +3451,13 @@ func renderNotesSuggestionCard(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(400),
-				style.TextColor(c.muted),
+				style.TextColor(p.Muted),
 			)
 		})
 }
 
 func renderNotesDocWithOutline(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	activeEntry noteEntry,
@@ -3659,7 +3597,7 @@ func renderNotesDocWithOutline(
 
 	myui.Box().
 		Label("notes-editor-pane").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			// Center scrollable document body symmetrically centered inside workspace (x=542..1210, w=668, y=84 cover)
 			scrollCol := myui.Column().
@@ -3697,22 +3635,22 @@ func renderNotesDocWithOutline(
 										st.bump(s)
 									})
 								if coverPreset == "preset:paper" && coverCustom == "" {
-									coverBox.Style(style.Background(c.wellBg), style.BorderWidth(1), style.BorderColor(c.border), style.Align(style.Center), style.Justify(style.Center)).
+									coverBox.Style(style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).
 										Children(func() {
 											myui.Text(locales.NotesPaperCoverClickTo()).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12),
-												style.TextColor(c.muted),
+												style.TextColor(p.Muted),
 											)
 										})
 								} else if coverCustom != "" {
-									coverBox.Style(style.Background(c.sugBg), style.BorderWidth(1), style.BorderColor(c.border), style.Align(style.Center), style.Justify(style.Center)).
+									coverBox.Style(style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).
 										Children(func() {
 											myui.Text(locales.NotesCustomCover()+coverCustom).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12),
 												style.FontWeight(500),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
 										})
 								} else {
@@ -3762,7 +3700,7 @@ func renderNotesDocWithOutline(
 										} else {
 											numOrd = 0
 										}
-										renderNotesExtraDocBlockWithOrd(p, c, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
+										renderNotesExtraDocBlockWithOrd(p, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
 									}
 									widgets.RenderViewportSpacer(blkWin.BottomSpacerPx)
 									// Trailing click-to-type area below the last block so the document always feels alive & editable.
@@ -3782,7 +3720,7 @@ func renderNotesDocWithOutline(
 									}
 									myui.Box().
 										Label("notes-empty-doc-title").
-										Style(style.Width(style.Percent(100)), style.Padding(4, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
+										Style(style.Width(style.Percent(100)), style.Padding(4, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 										OnClick(func() {
 											focusOrAppendTailBlock()
 										}).
@@ -3792,25 +3730,25 @@ func renderNotesDocWithOutline(
 												style.FontSize(28),
 												style.FontWeight(600),
 												style.LineHeight(1.2),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
 										})
 									myui.Box().
 										Label("notes-empty-doc-start").
-										Style(style.Width(style.Percent(100)), style.MinHeight(120), style.Padding(8, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
+										Style(style.Width(style.Percent(100)), style.MinHeight(120), style.Padding(8, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 										OnClick(focusOrAppendTailBlock).
 										Children(func() {
 											myui.Text(locales.NotesClickToWritePrompt()).Style(
 												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(13.5),
-												style.TextColor(c.faint),
+												style.FontSize(13),
+												style.TextColor(p.Faint),
 											)
 										})
 								}
 							} else {
 								// Document Title (TSX BlockDocHeader.tsx:72: text-3xl = 30px font-bold leading-tight)
 								if editingBlockID == "b0" {
-									renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b0", locales.NotesDocumentTitle(), false)
+									renderNotesInlineBlockEditor(p, s, st, activeEntry.ID, "b0", locales.NotesDocumentTitle(), false)
 								} else {
 									myui.Box().
 										Label("notes-block-b0").
@@ -3822,7 +3760,7 @@ func renderNotesDocWithOutline(
 												style.FontSize(30),
 												style.FontWeight(600),
 												style.LineHeight(1.2),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
 										})
 								}
@@ -3832,7 +3770,7 @@ func renderNotesDocWithOutline(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(13),
 									style.FontWeight(400),
-									style.TextColor(c.muted),
+									style.TextColor(p.Muted),
 								)
 
 								// Collapsible TOC (collapsed left-aligned `› 目录` by default matching note-doc-light.png)
@@ -3842,7 +3780,7 @@ func renderNotesDocWithOutline(
 									style.Gap(4),
 								}
 								if tocExpanded {
-									tocAttrs = append(tocAttrs, style.PaddingLeft(12), style.BorderWidth(0, 0, 0, 2), style.BorderColor(c.border))
+									tocAttrs = append(tocAttrs, style.PaddingLeft(12), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Line))
 								}
 								myui.Column().
 									Label("notes-toc-card").
@@ -3872,17 +3810,17 @@ func renderNotesDocWithOutline(
 													style.Font(components.DefaultTypography.Sans),
 													style.FontSize(12),
 													style.FontWeight(400),
-													style.TextColor(c.faint),
+													style.TextColor(p.Faint),
 												)
 											})
 										if tocExpanded {
 											for _, item := range outline {
 												cur := item
 												wgt := 400
-												col := c.muted
+												col := p.Muted
 												if cur.Level == 0 {
 													wgt = 500
-													col = c.ink
+													col = p.Ink
 												}
 												myui.Box().
 													Style(style.PaddingLeft(float32(cur.Level * 12))).
@@ -3901,7 +3839,7 @@ func renderNotesDocWithOutline(
 								// Rich body paragraph + inline rounded colored entity chips (13px 400 leading-5)
 								myui.Column().Style(style.Gap(8)).Children(func() {
 									if editingBlockID == "b1" {
-										renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b1", locales.NotesEditParagraphOrType(), false)
+										renderNotesInlineBlockEditor(p, s, st, activeEntry.ID, "b1", locales.NotesEditParagraphOrType(), false)
 									} else {
 										myui.Box().
 											Label("notes-block-b1").
@@ -3913,7 +3851,7 @@ func renderNotesDocWithOutline(
 													style.FontSize(13),
 													style.FontWeight(400),
 													style.LineHeight(1.54),
-													style.TextColor(c.ink),
+													style.TextColor(p.Ink),
 												)
 											})
 									}
@@ -3924,23 +3862,23 @@ func renderNotesDocWithOutline(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(13),
 												style.FontWeight(400),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
-											renderInlineDocChip(c, "notes", "OAuth2 令牌轮换与接口限流设计规范")
+											renderInlineDocChip(p, "notes", "OAuth2 令牌轮换与接口限流设计规范")
 											myui.Text("，重点研发追踪见").Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(13),
 												style.FontWeight(400),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
-											renderInlineIssueChip(c, p.Wheat, "#5")
+											renderInlineIssueChip(p, p.Wheat, "#5")
 											myui.Text("，入职协同单见").Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(13),
 												style.FontWeight(400),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
-											renderInlineIssueChip(c, p.Water, "#14")
+											renderInlineIssueChip(p, p.Water, "#14")
 										})
 								})
 
@@ -3951,22 +3889,22 @@ func renderNotesDocWithOutline(
 										style.Padding(8, 12, 8, 9),
 										style.Gap(5),
 										style.Radius(components.DefaultRadii.SM),
-										style.Background(c.calloutBg),
+										style.Background(p.Wheat.Alpha(0.08)),
 										style.BorderWidth(0, 0, 0, 3),
-										style.BorderColor(c.calloutEdge),
+										style.BorderColor(p.Wheat),
 									).
 									Children(func() {
 										myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-											components.Icon("warn", 14, c.calloutInk)
+											components.Icon("warn", 14, p.WarnInk)
 											myui.Text("本周封板与财务截单提醒").Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(13),
 												style.FontWeight(600),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
 										})
 										if editingBlockID == "b2" {
-											renderNotesInlineBlockEditor(p, c, s, st, activeEntry.ID, "b2", locales.NotesEditCallout(), false)
+											renderNotesInlineBlockEditor(p, s, st, activeEntry.ID, "b2", locales.NotesEditCallout(), false)
 										} else {
 											myui.Box().
 												Label("notes-block-b2").
@@ -3978,7 +3916,7 @@ func renderNotesDocWithOutline(
 														style.FontSize(13),
 														style.FontWeight(400),
 														style.LineHeight(1.54),
-														style.TextColor(c.ink),
+														style.TextColor(p.Ink),
 													)
 												})
 										}
@@ -3990,7 +3928,7 @@ func renderNotesDocWithOutline(
 									style.FontSize(20),
 									style.FontWeight(600),
 									style.LineHeight(1.4),
-									style.TextColor(c.ink),
+									style.TextColor(p.Ink),
 								)
 
 								// Blockquote (TSX ListQuoteBlocks.tsx:73-108: 2px left accent bar, 13px italic muted)
@@ -4000,7 +3938,7 @@ func renderNotesDocWithOutline(
 										style.PaddingY(4),
 										style.Gap(4),
 										style.BorderWidth(0, 0, 0, 2),
-										style.BorderColor(c.quoteBar),
+										style.BorderColor(p.Accent),
 									).
 									Children(func() {
 										myui.Text("让系统可观测、让流程少卡点——研发网关稳在毫秒级，新人第一天下午就能把代码跑起来。").Style(
@@ -4009,13 +3947,13 @@ func renderNotesDocWithOutline(
 											style.FontWeight(400),
 											style.Italic(true),
 											style.LineHeight(1.6),
-											style.TextColor(c.muted),
+											style.TextColor(p.Muted),
 										)
 										myui.Text("Q4 工程效率与 People Ops 联合复盘").Style(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.FontWeight(400),
-											style.TextColor(c.muted),
+											style.TextColor(p.Muted),
 										)
 									})
 
@@ -4061,35 +3999,35 @@ func renderNotesDocWithOutline(
 														Style(
 															style.Width(16),
 															style.Height(16),
-															style.Radius(4),
-															style.Background(c.accent),
+															style.Radius(components.DefaultRadii.SM),
+															style.Background(p.Accent),
 															style.Align(style.Center),
 															style.Justify(style.Center),
 															style.NoShrink(true),
 														).
 														Children(func() {
-															components.Icon("check", 11, c.onAccent)
+															components.Icon("check", 11, p.OnAccent)
 														})
 													myui.Text(cur.Text).Style(
 														style.Font(components.DefaultTypography.Sans),
 														style.FontSize(13),
-														style.TextColor(c.faint),
+														style.TextColor(p.Faint),
 													)
 												} else {
 													myui.Box().
 														Style(
 															style.Width(16),
 															style.Height(16),
-															style.Radius(4),
-															style.Background(c.canvasBg),
+															style.Radius(components.DefaultRadii.SM),
+															style.Background(p.Page),
 															style.BorderWidth(1.2),
-															style.BorderColor(c.borderStrong),
+															style.BorderColor(p.LineStrong),
 															style.NoShrink(true),
 														)
 													myui.Text(cur.Text).Style(
 														style.Font(components.DefaultTypography.Sans),
 														style.FontSize(13),
-														style.TextColor(c.ink),
+														style.TextColor(p.Ink),
 													)
 												}
 											})
@@ -4122,13 +4060,13 @@ func renderNotesDocWithOutline(
 											myui.Text(chev).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12),
-												style.TextColor(c.muted),
+												style.TextColor(p.Muted),
 											)
 											myui.Text("为什么把研发交付台账与入职筹备放在同一套多维 Base 协同？").Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(13),
 												style.FontWeight(600),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 											)
 										})
 									if toggleExpanded {
@@ -4136,16 +4074,16 @@ func renderNotesDocWithOutline(
 											myui.Text("新员工账号开通、门禁与开发机镜像直接依赖架构组、前端组与行政 IT 并行验收；单套台账与关联工单能直观暴露跨部门阻塞点。").Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(13),
-												style.TextColor(c.muted),
+												style.TextColor(p.Muted),
 											)
 										})
 									} else {
 										myui.Box().Style(style.PaddingLeft(18)).Children(func() {
 											myui.Text(locales.NotesCollapsedContent()).Style(
 												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12.5),
+												style.FontSize(12),
 												style.FontWeight(400),
-												style.TextColor(c.faint),
+												style.TextColor(p.Faint),
 											)
 										})
 									}
@@ -4159,7 +4097,7 @@ func renderNotesDocWithOutline(
 									} else {
 										numOrd = 0
 									}
-									renderNotesExtraDocBlockWithOrd(p, c, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
+									renderNotesExtraDocBlockWithOrd(p, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
 								}
 								myui.Box().
 									Label("notes-doc-append-tail").
@@ -4187,7 +4125,7 @@ func renderNotesDocWithOutline(
 					).
 					Children(func() {
 						myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(668)).Children(func() {
-							renderNotesSuggestionCard(p, c, s, st, pendingSugs[0])
+							renderNotesSuggestionCard(p, s, st, pendingSugs[0])
 						})
 					})
 			}
@@ -4209,22 +4147,22 @@ func renderNotesDocWithOutline(
 							style.PaddingLeft(12),
 							style.Gap(4),
 							style.BorderWidth(0, 0, 0, 1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 						).
 						Children(func() {
 							myui.Text(locales.NotesOutline()).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.FontWeight(500),
-								style.TextColor(c.faint),
+								style.TextColor(p.Faint),
 								style.PaddingBottom(4),
 							)
 							for _, item := range outline {
 								cur := item
 								active := cur.ID == activeOutline
-								fg := c.faint
+								fg := p.Faint
 								if active {
-									fg = c.accent
+									fg = p.Accent
 								}
 								myui.ButtonBase().
 									Label("outline-"+cur.ID).
@@ -4235,7 +4173,7 @@ func renderNotesDocWithOutline(
 										style.PaddingLeft(float32(cur.Level*10)),
 										style.PaddingY(2),
 										style.Radius(components.DefaultRadii.SM),
-										style.Hover(style.Background(c.hoverRow)),
+										style.Hover(style.Background(p.Hover)),
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
@@ -4518,7 +4456,6 @@ func (st *notesViewState) insertInlineMention(s *shell.Shell, token string) {
 
 func renderNotesInlineBlockEditor(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	noteID, blockID, placeholder string,
@@ -4560,12 +4497,12 @@ func renderNotesInlineBlockEditor(
 	fontSize := float32(13.5)
 	fontWeight := 400
 	italic := false
-	textColor := c.ink
+	textColor := p.Ink
 	lineH := float32(1.55)
 	minLines, maxLines := 1, 14
-	bgCol := c.sidebarBg
+	bgCol := p.Side
 	var borderAttr []style.Attr
-	borderAttr = append(borderAttr, style.BorderWidth(1), style.BorderColor(c.accent))
+	borderAttr = append(borderAttr, style.BorderWidth(1), style.BorderColor(p.Accent))
 
 	kind := protocol.BlockKindTypeProse
 	if activeBlk != nil {
@@ -4606,11 +4543,11 @@ func renderNotesInlineBlockEditor(
 		placeholder = locales.NotesCodePlaceholder()
 	case protocol.BlockKindTypeQuote:
 		italic = true
-		textColor = c.muted
-		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 2), style.BorderColor(c.accent)}
+		textColor = p.Muted
+		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Accent)}
 	case protocol.BlockKindTypeCallout:
-		bgCol = c.calloutBg
-		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 3), style.BorderColor(c.calloutEdge)}
+		bgCol = p.Wheat.Alpha(0.08)
+		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 3), style.BorderColor(p.Wheat)}
 	case protocol.BlockKindTypeBulleted:
 		placeholder = locales.NotesBulletedItemPlaceholder()
 	case protocol.BlockKindTypeNumbered:
@@ -4673,21 +4610,19 @@ func renderNotesInlineBlockEditor(
 					}
 					st.mu.Lock()
 					mentionOpen := st.MentionMenuOpen
+					mentionIdx := st.MentionMenuIdx
 					slashOpen := st.SlashMenuOpen && st.SlashAfterBlockID == blockID
+					slashIdx := st.SlashMenuIdx
 					st.mu.Unlock()
 					if mentionOpen {
 						myui.Row().Label("notes-mention-menu").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.PaddingY(2)).Children(func() {
-							for _, ref := range []struct {
-								id    string
-								token string
-							}{
-								{"issue-5", "@issue #5"},
-								{"issue-14", "@issue #14"},
-								{"agent-shenkuo", "@agent 沈括"},
-								{"agent-linhui", "@agent 林徽"},
-							} {
+							for i, ref := range notesMentionItems {
 								cur := ref
-								components.ActionButton(cur.token, components.ButtonSecondary, p).
+								variant := components.ButtonSecondary
+								if i == mentionIdx {
+									variant = components.ButtonPrimary
+								}
+								components.ActionButton(cur.token, variant, p).
 									Label("notes-mention-" + cur.id).
 									OnClick(func() {
 										st.insertInlineMention(s, cur.token)
@@ -4696,24 +4631,15 @@ func renderNotesInlineBlockEditor(
 						})
 					}
 					if slashOpen {
+						slashItems := notesInlineSlashItems()
 						myui.Row().Label("notes-inline-slash-bar").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.PaddingY(2)).Children(func() {
-							for _, sit := range []struct {
-								id    string
-								label string
-								kind  protocol.BlockKindType
-							}{
-								{"h2", "H2", protocol.BlockKindTypeHeading},
-								{"bulleted", "• " + locales.NotesBulletedItemPlaceholder(), protocol.BlockKindTypeBulleted},
-								{"numbered", "1. " + locales.NotesNumberedItemPlaceholder(), protocol.BlockKindTypeNumbered},
-								{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo},
-								{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout},
-								{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote},
-								{"code", locales.NotesCode(), protocol.BlockKindTypeCode},
-								{"table", locales.NotesTable(), protocol.BlockKindTypeTable},
-								{"divider", "---", protocol.BlockKindTypeDivider},
-							} {
+							for i, sit := range slashItems {
 								cur := sit
-								components.ActionButton(cur.label, components.ButtonSecondary, p).
+								variant := components.ButtonSecondary
+								if i == slashIdx {
+									variant = components.ButtonPrimary
+								}
+								components.ActionButton(cur.label, variant, p).
 									Label("notes-inline-slash-" + cur.id).
 									OnClick(func() {
 										st.insertSlashBlockRPC(s, noteID, cur.kind)
@@ -4728,14 +4654,14 @@ func renderNotesInlineBlockEditor(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Start)).Children(func() {
 				switch kind {
 				case protocol.BlockKindTypeBulleted:
-					myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(14), style.TextColor(c.muted), style.PaddingTop(4), style.NoShrink(true))
+					myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(14), style.TextColor(p.Muted), style.PaddingTop(4), style.NoShrink(true))
 				case protocol.BlockKindTypeNumbered:
-					myui.Text(fmt.Sprintf("%d.", ordinal)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted), style.PaddingTop(5), style.NoShrink(true))
+					myui.Text(fmt.Sprintf("%d.", ordinal)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted), style.PaddingTop(5), style.NoShrink(true))
 				case protocol.BlockKindTypeTodo:
 					checked := activeBlk != nil && activeBlk.Kind.Todo != nil && activeBlk.Kind.Todo.Checked
 					myui.Box().KeepFocus().Style(style.PaddingTop(4)).Children(func() {
 						myui.ButtonBase().
-							Style(style.Width(16), style.Height(16), style.Radius(4), style.Background(c.canvasBg), style.BorderWidth(1.2), style.BorderColor(c.borderStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+							Style(style.Width(16), style.Height(16), style.Radius(components.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1.2), style.BorderColor(p.LineStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 							OnClick(func() {
 								next := !checked
 								curTxt := st.EditDraft.Get()
@@ -4756,7 +4682,7 @@ func renderNotesInlineBlockEditor(
 							}).
 							Children(func() {
 								if checked {
-									components.Icon("check", 11, c.accent)
+									components.Icon("check", 11, p.Accent)
 								}
 							})
 					})
@@ -4768,7 +4694,7 @@ func renderNotesInlineBlockEditor(
 						if activeBlk != nil && activeBlk.Kind.Code != nil && activeBlk.Kind.Code.Language != nil && *activeBlk.Kind.Code.Language != "" {
 							lang = *activeBlk.Kind.Code.Language
 						}
-						myui.Text(lang).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(c.faint))
+						myui.Text(lang).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 					} else if kind == protocol.BlockKindTypeCallout {
 						cTitle := locales.NotesCallout()
 						if blockID == "b2" {
@@ -4776,7 +4702,7 @@ func renderNotesInlineBlockEditor(
 						} else if activeBlk != nil && activeBlk.Kind.Callout != nil && activeBlk.Kind.Callout.Title != nil && *activeBlk.Kind.Callout.Title != "" {
 							cTitle = *activeBlk.Kind.Callout.Title
 						}
-						myui.Text(cTitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(c.ink))
+						myui.Text(cTitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 					}
 
 					ta := myui.TextAreaBase(st.EditDraft)
@@ -4836,6 +4762,55 @@ func renderNotesInlineBlockEditor(
 					ta.OnTextKey(func(tk myui.TextKey) bool {
 						if ta.Composing() {
 							return false
+						}
+						// Block-document Undo/Redo: Cmd+Z / Ctrl+Z and Cmd+Shift+Z / Ctrl+Shift+Z.
+						if (tk.Mods&(myui.Super|myui.Ctrl)) != 0 && tk.Key == myui.KeyZ {
+							if (tk.Mods & myui.Shift) != 0 {
+								return st.redoDocBlocks(s, noteID)
+							}
+							return st.undoDocBlocks(s, noteID)
+						}
+						// Keyboard navigation when Slash or Mention menu is open.
+						st.mu.Lock()
+						slashOpen := st.SlashMenuOpen && st.SlashAfterBlockID == blockID
+						mentionOpen := st.MentionMenuOpen
+						slashIdx := st.SlashMenuIdx
+						mentionIdx := st.MentionMenuIdx
+						st.mu.Unlock()
+						if slashOpen || mentionOpen {
+							switch tk.Key {
+							case myui.KeyUp, myui.KeyDown:
+								delta := 1
+								if tk.Key == myui.KeyUp {
+									delta = -1
+								}
+								st.mu.Lock()
+								if mentionOpen && len(notesMentionItems) > 0 {
+									st.MentionMenuIdx = (st.MentionMenuIdx + delta + len(notesMentionItems)) % len(notesMentionItems)
+								} else if slashOpen {
+									items := notesInlineSlashItems()
+									if len(items) > 0 {
+										st.SlashMenuIdx = (st.SlashMenuIdx + delta + len(items)) % len(items)
+									}
+								}
+								st.mu.Unlock()
+								st.bumpOverlay(s)
+								return true
+							case myui.KeyEnter, myui.KeyTab:
+								if mentionOpen && len(notesMentionItems) > 0 {
+									idx := max(mentionIdx%len(notesMentionItems), 0)
+									st.insertInlineMention(s, notesMentionItems[idx].token)
+									return true
+								}
+								if slashOpen {
+									items := notesInlineSlashItems()
+									if len(items) > 0 {
+										idx := max(slashIdx%len(items), 0)
+										st.insertSlashBlockRPC(s, noteID, items[idx].kind)
+										return true
+									}
+								}
+							}
 						}
 						switch tk.Key {
 						case myui.KeyEscape:
@@ -5048,10 +5023,10 @@ func renderNotesInlineBlockEditor(
 					editorAttrs := []style.Attr{
 						style.Width(style.Percent(100)),
 						style.Padding(4, 6),
-						style.Radius(6),
-						style.Background(c.canvasBg),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Page),
 						style.BorderWidth(1),
-						style.BorderColor(c.border),
+						style.BorderColor(p.Line),
 						style.Font(fontFam),
 						style.FontSize(fontSize),
 						style.FontWeight(fontWeight),
@@ -5076,7 +5051,7 @@ func renderNotesInlineBlockEditor(
 
 			myui.Row().KeepFocus().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					nfOliveButton(c, locales.CommonSave(), "notes-block-save", "", func() {
+					components.ActionButton(locales.CommonSave(), components.ButtonPrimary, p).Label("notes-block-save").OnClick(func() {
 						st.commitInlineBlockEditRPC(s, noteID, blockID, st.EditDraft.Get())
 					})
 					components.ActionButton(locales.NotesInsert(), components.ButtonSecondary, p).
@@ -5091,13 +5066,7 @@ func renderNotesInlineBlockEditor(
 					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
 						Label("notes-block-cancel").
 						OnClick(func() {
-							st.mu.Lock()
-							st.EditingBlockID = ""
-							st.MentionMenuOpen = false
-							st.SlashMenuOpen = false
-							st.editDirty = false
-							st.mu.Unlock()
-							st.bumpDoc(s)
+							st.cancelInlineBlockEdit(s, noteID)
 						})
 				})
 				if allowDelete {
@@ -5140,15 +5109,14 @@ func renderNotesInlineBlockEditor(
 
 			myui.Text(locales.NotesEnterToNewBlockHint()).Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(10.5),
-				style.TextColor(c.faint),
+				style.FontSize(10),
+				style.TextColor(p.Faint),
 			)
 		})
 }
 
 func renderNotesExtraDocBlock(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	noteID string,
@@ -5156,12 +5124,11 @@ func renderNotesExtraDocBlock(
 	editingBlockID string,
 	beginEdit func(blockID, initialText string),
 ) {
-	renderNotesExtraDocBlockWithOrd(p, c, s, st, noteID, blk, editingBlockID, 1, beginEdit)
+	renderNotesExtraDocBlockWithOrd(p, s, st, noteID, blk, editingBlockID, 1, beginEdit)
 }
 
 func renderNotesExtraDocBlockWithOrd(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	noteID string,
@@ -5171,7 +5138,7 @@ func renderNotesExtraDocBlockWithOrd(
 	beginEdit func(blockID, initialText string),
 ) {
 	if editingBlockID == blk.ID {
-		renderNotesInlineBlockEditor(p, c, s, st, noteID, blk.ID, locales.NotesEditBlock(), true)
+		renderNotesInlineBlockEditor(p, s, st, noteID, blk.ID, locales.NotesEditBlock(), true)
 		return
 	}
 	cur := blk
@@ -5180,7 +5147,7 @@ func renderNotesExtraDocBlockWithOrd(
 		style.MinHeight(26),
 		style.Padding(3, 6),
 		style.Radius(components.DefaultRadii.SM),
-		style.Hover(style.Background(c.hoverRow)),
+		style.Hover(style.Background(p.Hover)),
 		style.Cursor(style.CursorText),
 	}
 	switch cur.Kind.Type {
@@ -5201,10 +5168,10 @@ func renderNotesExtraDocBlockWithOrd(
 			fw = 500
 		}
 		display := txt
-		fg := c.ink
+		fg := p.Ink
 		if strings.TrimSpace(display) == "" {
 			display = locales.NotesEmptyTitlePlaceholder()
-			fg = c.faint
+			fg = p.Faint
 		}
 		myui.Box().Label("notes-block-"+cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
@@ -5217,10 +5184,10 @@ func renderNotesExtraDocBlockWithOrd(
 		if cur.Kind.Todo != nil {
 			txt = cur.Kind.Todo.Text
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Padding(3, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Gap(8), style.Align(style.Center)).Children(func() {
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Padding(3, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			myui.ButtonBase().
 				Label("notes-todo-toggle-"+cur.ID).
-				Style(style.Width(16), style.Height(16), style.Radius(4), style.Background(c.canvasBg), style.BorderWidth(1.2), style.BorderColor(c.borderStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+				Style(style.Width(16), style.Height(16), style.Radius(components.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1.2), style.BorderColor(p.LineStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
 				OnClick(func() {
 					next := !checked
 					st.mu.Lock()
@@ -5244,17 +5211,17 @@ func renderNotesExtraDocBlockWithOrd(
 				}).
 				Children(func() {
 					if checked {
-						components.Icon("check", 11, c.accent)
+						components.Icon("check", 11, p.Accent)
 					}
 				})
 			myui.Box().Style(style.Grow(1), style.MinHeight(20), style.Cursor(style.CursorText)).OnClick(func() { beginEdit(cur.ID, txt) }).Children(func() {
 				disp := txt
-				fg := c.ink
+				fg := p.Ink
 				if strings.TrimSpace(disp) == "" {
 					disp = locales.NotesTodoItemPlaceholder()
-					fg = c.faint
+					fg = p.Faint
 				} else if checked {
-					fg = c.faint
+					fg = p.Faint
 				}
 				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(fg))
 			})
@@ -5268,15 +5235,15 @@ func renderNotesExtraDocBlockWithOrd(
 				title = *cur.Kind.Callout.Title
 			}
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(8, 12, 8, 9), style.Gap(4), style.Radius(components.DefaultRadii.SM), style.Background(c.calloutBg), style.BorderWidth(0, 0, 0, 3), style.BorderColor(c.calloutEdge), style.Cursor(style.CursorText)).
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(8, 12, 8, 9), style.Gap(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Wheat.Alpha(0.08)), style.BorderWidth(0, 0, 0, 3), style.BorderColor(p.Wheat), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
+				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 				disp := txt
-				fg := c.ink
+				fg := p.Ink
 				if strings.TrimSpace(disp) == "" {
 					disp = locales.NotesEditCallout()
-					fg = c.faint
+					fg = p.Faint
 				}
 				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(fg))
 			})
@@ -5285,14 +5252,14 @@ func renderNotesExtraDocBlockWithOrd(
 		if cur.Kind.Quote != nil {
 			txt = cur.Kind.Quote.Text
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.PaddingY(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(c.quoteBar), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.PaddingY(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Accent), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				disp := txt
-				fg := c.muted
+				fg := p.Muted
 				if strings.TrimSpace(disp) == "" {
 					disp = locales.NotesQuote()
-					fg = c.faint
+					fg = p.Faint
 				}
 				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.Italic(true), style.TextColor(fg))
 			})
@@ -5321,12 +5288,12 @@ func renderNotesExtraDocBlockWithOrd(
 		if cur.Kind.Bulleted != nil {
 			txt = cur.Kind.Bulleted.Text
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Align(style.Start), style.Cursor(style.CursorText)).
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Align(style.Start), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(c.muted), style.NoShrink(true))
+				myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(p.Muted), style.NoShrink(true))
 				myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					renderNotesRichInlineTextPlaceholder(p, c, txt, locales.NotesBulletedItemPlaceholder())
+					renderNotesRichInlineTextPlaceholder(p, txt, locales.NotesBulletedItemPlaceholder())
 				})
 			})
 	case protocol.BlockKindTypeNumbered:
@@ -5335,12 +5302,12 @@ func renderNotesExtraDocBlockWithOrd(
 			txt = cur.Kind.Numbered.Text
 		}
 		ord := max(numberedOrdinal, 1)
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(c.hoverRow)), style.Align(style.Start), style.Cursor(style.CursorText)).
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Align(style.Start), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text(fmt.Sprintf("%d.", ord)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted), style.NoShrink(true))
+				myui.Text(fmt.Sprintf("%d.", ord)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted), style.NoShrink(true))
 				myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					renderNotesRichInlineTextPlaceholder(p, c, txt, locales.NotesNumberedItemPlaceholder())
+					renderNotesRichInlineTextPlaceholder(p, txt, locales.NotesNumberedItemPlaceholder())
 				})
 			})
 	case protocol.BlockKindTypeDivider:
@@ -5385,13 +5352,13 @@ func renderNotesExtraDocBlockWithOrd(
 			myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 				myui.Column().Style(
 					style.Width(style.Percent(100)),
-					style.Radius(8),
+					style.Radius(components.DefaultRadii.LG),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).Children(func() {
 					if len(tbl.Headers) > 0 {
-						myui.Row().Style(style.Width(style.Percent(100)), style.Background(c.sidebarBg), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
+						myui.Row().Style(style.Width(style.Percent(100)), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 							for ci, h := range tbl.Headers {
 								colIdx := ci
 								hdr := h
@@ -5399,7 +5366,7 @@ func renderNotesExtraDocBlockWithOrd(
 								if activeCell == cellKey {
 									in := myui.TextInput(st.tableCellDraft)
 									in.OnSubmit(func() { commitTableCell(-1, colIdx, st.tableCellDraft.Get()) })
-									in.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(8), style.FontSize(12), style.TextColor(c.ink)).
+									in.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(8), style.FontSize(12), style.TextColor(p.Ink)).
 										AutoFocus(myui.FocusOptions{PreventScroll: true})
 								} else {
 									myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10), style.Cursor(style.CursorText)).
@@ -5411,7 +5378,7 @@ func renderNotesExtraDocBlockWithOrd(
 											st.bumpDoc(s)
 										}).
 										Children(func() {
-											myui.Text(hdr).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+											myui.Text(hdr).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 										})
 								}
 							}
@@ -5419,7 +5386,7 @@ func renderNotesExtraDocBlockWithOrd(
 					}
 					for ri, row := range tbl.Rows {
 						rowIdx := ri
-						myui.Row().Style(style.Width(style.Percent(100)), style.BorderWidth(0, 0, 1, 0), style.BorderColor(c.border)).Children(func() {
+						myui.Row().Style(style.Width(style.Percent(100)), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 							for ci, cell := range row {
 								colIdx := ci
 								val := cell
@@ -5427,10 +5394,10 @@ func renderNotesExtraDocBlockWithOrd(
 								if activeCell == cellKey {
 									in := myui.TextInput(st.tableCellDraft)
 									in.OnSubmit(func() { commitTableCell(rowIdx, colIdx, st.tableCellDraft.Get()) })
-									in.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(8), style.FontSize(12), style.TextColor(c.ink)).
+									in.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.PaddingX(8), style.FontSize(12), style.TextColor(p.Ink)).
 										AutoFocus(myui.FocusOptions{PreventScroll: true})
 								} else {
-									myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorText)).
+									myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 										OnClick(func() {
 											st.tableCellDraft.Set(val)
 											st.mu.Lock()
@@ -5443,7 +5410,7 @@ func renderNotesExtraDocBlockWithOrd(
 											if disp == "" {
 												disp = " "
 											}
-											myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
+											myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 										})
 								}
 							}
@@ -5507,7 +5474,7 @@ func renderNotesExtraDocBlockWithOrd(
 		myui.Row().Label("notes-block-"+cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, title) }).
 			Children(func() {
-				myui.Text(chev+" "+title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+				myui.Text(chev+" "+title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 			})
 	case protocol.BlockKindTypeBaseEmbed:
 		targetID := "note-tracker"
@@ -5518,16 +5485,16 @@ func renderNotesExtraDocBlockWithOrd(
 		baseDoc := st.activeBaseDocLocked(targetID)
 		st.mu.Unlock()
 
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Radius(10), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.Icon("catalog", 13, c.accent)
-					myui.Text(locales.NotesEmbeddedBase()+targetID).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
+					components.Icon("catalog", 13, p.Accent)
+					myui.Text(locales.NotesEmbeddedBase()+targetID).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 				})
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					fIn := myui.TextInput(st.BaseEmbedFilter)
 					fIn.Placeholder(locales.NotesFilterRows2())
-					fIn.Style(style.Width(130), style.Height(24), style.PaddingX(6), style.Radius(5), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(11.5), style.TextColor(c.ink))
+					fIn.Style(style.Width(130), style.Height(24), style.PaddingX(6), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
 					fIn.Label("notes-base-embed-filter-" + cur.ID)
 					components.ActionButton(locales.NotesOpenBase(), components.ButtonSecondary, p).
 						Label("notes-open-base-embed-" + cur.ID).
@@ -5572,10 +5539,10 @@ func renderNotesExtraDocBlockWithOrd(
 									style.Padding(6, 8, 6, 8),
 									style.Justify(style.SpaceBetween),
 									style.Align(style.Center),
-									style.Radius(6),
-									style.Background(c.canvasBg),
+									style.Radius(components.DefaultRadii.MD),
+									style.Background(p.Page),
 									style.BorderWidth(1),
-									style.BorderColor(c.border),
+									style.BorderColor(p.Line),
 									style.Cursor(style.CursorPointer),
 								).
 								OnClick(func() {
@@ -5587,7 +5554,7 @@ func renderNotesExtraDocBlockWithOrd(
 									st.bump(s)
 								}).
 								Children(func() {
-									myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.ink))
+									myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 									if statusVal != "" {
 										components.Tag(baseStatusDisplay(statusVal), baseSelectTone(statusVal), p)
 									}
@@ -5607,11 +5574,11 @@ func renderNotesExtraDocBlockWithOrd(
 		spec := st.DollySpec
 		tSecs := st.DollyTimeSecs
 		st.mu.Unlock()
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Radius(10), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.Icon("video", 13, c.accent)
-					myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
+					components.Icon("video", 13, p.Accent)
+					myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 				})
 				playLbl := locales.CommonPlay()
 				if playing {
@@ -5631,7 +5598,7 @@ func renderNotesExtraDocBlockWithOrd(
 					})
 			})
 			specCopy := spec
-			myui.Box().Style(style.Width(style.Percent(100)), style.Height(160), style.Radius(8), style.Overflow(style.Clip)).Children(func() {
+			myui.Box().Style(style.Width(style.Percent(100)), style.Height(160), style.Radius(components.DefaultRadii.LG), style.Overflow(style.Clip)).Children(func() {
 				surfaces.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ surfaces.CameraState) {
 					dolly.PaintFrame(painter, viewport, &specCopy, tSecs, p.Dark)
 				})
@@ -5655,14 +5622,14 @@ func renderNotesExtraDocBlockWithOrd(
 		if title == "" {
 			title = urlStr
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(4), style.Radius(8), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border), style.Cursor(style.CursorPointer)).
+		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(4), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
 			OnClick(func() { beginEdit(cur.ID, urlStr) }).
 			Children(func() {
-				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 				if desc != "" {
-					myui.Text(desc).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+					myui.Text(desc).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 				}
-				myui.Text(urlStr).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.accent))
+				myui.Text(urlStr).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
 			})
 	case protocol.BlockKindTypeMedia:
 		src := ""
@@ -5673,29 +5640,29 @@ func renderNotesExtraDocBlockWithOrd(
 				capTxt = *cur.Kind.Media.Caption
 			}
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(8), style.Background(c.sidebarBg), style.BorderWidth(1), style.BorderColor(c.border), style.Cursor(style.CursorPointer)).
+		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
 			OnClick(func() { beginEdit(cur.ID, capTxt) }).
 			Children(func() {
-				components.Icon("media", 14, c.accent)
-				myui.Text(src+" "+capTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(c.ink))
+				components.Icon("media", 14, p.Accent)
+				myui.Text(src+" "+capTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 			})
 	default:
 		txt, _ := cur.Kind.PrimaryText()
 		myui.Box().Label("notes-block-"+cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				renderNotesRichInlineTextPlaceholder(p, c, txt, locales.NotesClickToWritePrompt())
+				renderNotesRichInlineTextPlaceholder(p, txt, locales.NotesClickToWritePrompt())
 			})
 	}
 }
 
-func renderNotesRichInlineText(p components.Palette, c nfPalette, txt string) {
-	renderNotesRichInlineTextPlaceholder(p, c, txt, "")
+func renderNotesRichInlineText(p components.Palette, txt string) {
+	renderNotesRichInlineTextPlaceholder(p, txt, "")
 }
 
-func renderNotesRichInlineTextPlaceholder(p components.Palette, c nfPalette, txt, placeholder string) {
+func renderNotesRichInlineTextPlaceholder(p components.Palette, txt, placeholder string) {
 	if strings.TrimSpace(txt) == "" && placeholder != "" {
-		myui.Text(placeholder).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.LineHeight(1.6), style.TextColor(c.faint))
+		myui.Text(placeholder).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Faint))
 		return
 	}
 	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
@@ -5704,10 +5671,10 @@ func renderNotesRichInlineTextPlaceholder(p components.Palette, c nfPalette, txt
 			Style(style.Width(style.Percent(100)))
 		return
 	}
-	myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.LineHeight(1.6), style.TextColor(c.ink))
+	myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Ink))
 }
 
-func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
+func renderNotesMorePopover(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	myui.Row().
 		Label("notes-more-popover").
 		Style(
@@ -5716,9 +5683,9 @@ func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.Gap(6),
 			style.Wrap(true),
 			style.Align(style.Center),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
@@ -5789,7 +5756,7 @@ func renderNotesMorePopover(p components.Palette, c nfPalette, s *shell.Shell, s
 		})
 }
 
-func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
+func renderNotesCoverPicker(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	st.mu.Lock()
 	curPreset := st.CoverPreset
 	st.mu.Unlock()
@@ -5802,13 +5769,13 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.Gap(8),
 			style.Wrap(true),
 			style.Align(style.Center),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(locales.NotesCover2()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+			myui.Text(locales.NotesCover2()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 			presets := []struct {
 				key   string
 				id    string
@@ -5834,7 +5801,7 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 			}
 			inp := myui.TextInput(st.CoverCustomInput)
 			inp.Placeholder(locales.NotesAssetCustomPng())
-			inp.Style(style.Width(150), style.Height(26), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(11.5), style.TextColor(c.ink))
+			inp.Style(style.Width(150), style.Height(26), style.PaddingX(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
 			inp.Label("notes-cover-custom-input")
 			components.ActionButton(locales.NotesApplyAsset(), components.ButtonSecondary, p).
 				Label("notes-cover-apply-custom").
@@ -5853,7 +5820,7 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 		})
 }
 
-func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
+func renderNotesSlashMenu(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	myui.Row().
 		Label("notes-slash-menu").
 		KeepFocus().
@@ -5863,13 +5830,13 @@ func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.Gap(6),
 			style.Wrap(true),
 			style.Align(style.Center),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(locales.NotesInsertBlock()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+			myui.Text(locales.NotesInsertBlock()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 			items := []struct {
 				id    string
 				label string
@@ -5908,7 +5875,7 @@ func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st 
 		})
 }
 
-func renderNotesUnfurlBar(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
+func renderNotesUnfurlBar(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	myui.Row().
 		Label("notes-unfurl-bar").
 		Style(
@@ -5916,18 +5883,18 @@ func renderNotesUnfurlBar(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.PaddingY(8),
 			style.Gap(8),
 			style.Align(style.Center),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(locales.NotesUnfurlUrl2()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+			myui.Text(locales.NotesUnfurlUrl2()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 			inp := myui.TextInput(st.UnfurlURL)
 			inp.Placeholder("https://github.com/...")
-			inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
+			inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 			inp.Label("notes-unfurl-input")
-			nfOliveButton(c, locales.NotesUnfurl(), "notes-unfurl-submit", "", func() {
+			components.ActionButton(locales.NotesUnfurl(), components.ButtonPrimary, p).Label("notes-unfurl-submit").OnClick(func() {
 				u := strings.TrimSpace(st.UnfurlURL.Get())
 				if u == "" {
 					u = "https://vibevalley.dev/docs"
@@ -5945,7 +5912,7 @@ func renderNotesUnfurlBar(p components.Palette, c nfPalette, s *shell.Shell, st 
 		})
 }
 
-func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
+func renderNotesAssetDrawer(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	st.mu.Lock()
 	atts := append([]noteAttachmentItem(nil), st.Attachments...)
 	setAsCover := st.AssetSetAsCover
@@ -5957,17 +5924,17 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.PaddingX(16),
 			style.PaddingY(10),
 			style.Gap(8),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.NotesImportImageAttachment()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
+				myui.Text(locales.NotesImportImageAttachment()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 				inp := myui.TextInput(st.AssetPathInput)
 				inp.Placeholder(locales.NotesLocalFilePathOptional())
-				inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
+				inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 				inp.Label("notes-asset-path-input")
 				components.ActionButton(locales.NotesPickFile(), components.ButtonSecondary, p).
 					Label("notes-asset-pick").
@@ -5982,7 +5949,7 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 							}
 						}
 					})
-				nfOliveButton(c, locales.NotesUploadImport(), "notes-asset-import-submit", "", func() {
+				components.ActionButton(locales.NotesUploadImport(), components.ButtonPrimary, p).Label("notes-asset-import-submit").OnClick(func() {
 					st.uploadAndImportAttachmentRPC(s, activeEntry.ID, st.AssetPathInput.Get(), setAsCover)
 				})
 				components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
@@ -5998,8 +5965,8 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					for i, att := range atts {
 						cur := att
-						myui.Row().Style(style.PaddingX(8), style.PaddingY(4), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
-							myui.Text(cur.Name+" -> "+cur.AssetPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.ink))
+						myui.Row().Style(style.PaddingX(8), style.PaddingY(4), style.Gap(6), style.Align(style.Center), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+							myui.Text(cur.Name+" -> "+cur.AssetPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 							components.ActionButton(locales.NotesSetCover(), components.ButtonGhost, p).
 								Label(fmt.Sprintf("notes-asset-cover-%d", i)).
 								OnClick(func() {
@@ -6024,7 +5991,7 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 		})
 }
 
-func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
+func renderNotesHistoryDrawer(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	st.mu.Lock()
 	entries := append([]protocol.NoteHistoryEntry(nil), st.HistoryEntries...)
 	selected := st.HistorySelected
@@ -6039,13 +6006,13 @@ func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell,
 			style.Height(style.Percent(100)),
 			style.Padding(12),
 			style.Gap(10),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 0, 1),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.NotesRevisionsHistory()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+				myui.Text(locales.NotesRevisionsHistory()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 				components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
 					Label("notes-history-close").
 					OnClick(func() {
@@ -6058,9 +6025,9 @@ func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell,
 			myui.Column().Style(style.Grow(1), style.Overflow(style.Scroll), style.Gap(6)).Children(func() {
 				for i, entry := range entries {
 					cur := entry
-					bg := c.canvasBg
+					bg := p.Page
 					if cur.Frontiers == selected {
-						bg = c.activeRow
+						bg = p.Selected
 					}
 					summary := cur.Origin
 					if cur.Summary != nil && *cur.Summary != "" {
@@ -6074,42 +6041,42 @@ func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell,
 							style.Padding(8),
 							style.Gap(3),
 							style.Align(style.Start),
-							style.Radius(8),
+							style.Radius(components.DefaultRadii.LG),
 							style.Background(bg),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
 							st.previewHistoryRPC(s, activeEntry.ID, cur.Frontiers)
 						}).
 						Children(func() {
-							myui.Text(cur.Author+" · "+nfTruncateRunes(cur.Frontiers, 18)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(c.ink))
-							myui.Text(summary).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.muted))
+							myui.Text(cur.Author+" · "+nfTruncateRunes(cur.Frontiers, 18)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+							myui.Text(summary).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 						})
 				}
 			})
 			if preview != nil {
 				myui.Column().
 					Label("notes-history-preview").
-					Style(style.Padding(8), style.Gap(6), style.Radius(8), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border)).
+					Style(style.Padding(8), style.Gap(6), style.Radius(components.DefaultRadii.LG), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text(locales.NotesSnapshotPreview()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
-							nfOliveButton(c, locales.NotesRestore(), "notes-history-restore", "", func() {
+							myui.Text(locales.NotesSnapshotPreview()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+							components.ActionButton(locales.NotesRestore(), components.ButtonPrimary, p).Label("notes-history-restore").OnClick(func() {
 								st.restoreHistoryRPC(s, activeEntry.ID, preview.Frontiers)
 							})
 						})
 						if len(preview.Files) > 0 {
-							myui.Text(preview.Files[0].Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.accent))
-							myui.Text(nfTruncateRunes(preview.Files[0].Content, 160)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.muted))
+							myui.Text(preview.Files[0].Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+							myui.Text(nfTruncateRunes(preview.Files[0].Content, 160)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 						}
 					})
 			}
 		})
 }
 
-func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
+func renderNotesFilesDrawer(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
 	st.mu.Lock()
 	files := append([]protocol.NoteFileMeta(nil), st.NoteFiles...)
 	selectedPath := st.SelectedFilePath
@@ -6125,13 +6092,13 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.Height(style.Percent(100)),
 			style.Padding(12),
 			style.Gap(8),
-			style.Background(c.sidebarBg),
+			style.Background(p.Side),
 			style.BorderWidth(0, 0, 0, 1),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.NotesNoteFiles()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+				myui.Text(locales.NotesNoteFiles()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					components.ActionButton(locales.CommonRefresh(), components.ButtonGhost, p).
 						Label("notes-files-refresh").
@@ -6156,19 +6123,19 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 					Style(
 						style.Width(style.Percent(100)),
 						style.Padding(6, 8, 6, 8),
-						style.Radius(6),
+						style.Radius(components.DefaultRadii.MD),
 						style.Background(p.BadSoft),
 						style.BorderWidth(1),
 						style.BorderColor(p.Berry),
 					).
 					Children(func() {
-						myui.Text(fileOpErr).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+						myui.Text(fileOpErr).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
 					})
 			}
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				inp := myui.TextInput(st.NewFilePathInput)
 				inp.Placeholder("structure/notes.md")
-				inp.Style(style.Grow(1), style.Height(26), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(11.5), style.TextColor(c.ink))
+				inp.Style(style.Grow(1), style.Height(26), style.PaddingX(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
 				inp.Label("notes-file-new-path")
 				components.ActionButton(locales.NotesCreate(), components.ButtonSecondary, p).
 					Label("notes-file-create").
@@ -6183,11 +6150,11 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 			myui.Column().Style(style.MaxHeight(180), style.Overflow(style.Scroll), style.Gap(4)).Children(func() {
 				for i, f := range files {
 					cur := f
-					bg := c.canvasBg
+					bg := p.Page
 					if cur.Path == selectedPath {
-						bg = c.activeRow
+						bg = p.Selected
 					}
-					myui.Row().Style(style.Width(style.Percent(100)), style.Padding(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(c.border)).Children(func() {
+					myui.Row().Style(style.Width(style.Percent(100)), style.Padding(6), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(components.DefaultRadii.MD), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 						myui.ButtonBase().
 							Label(fmt.Sprintf("notes-file-row-%d", i)).
 							Style(style.Grow(1), style.Justify(style.Start), style.Cursor(style.CursorPointer)).
@@ -6195,7 +6162,7 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 								st.getNoteFileRPC(s, activeEntry.ID, cur.Path)
 							}).
 							Children(func() {
-								myui.Text(cur.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.ink))
+								myui.Text(cur.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 							})
 						if confirmDelPath == cur.Path {
 							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
@@ -6229,10 +6196,10 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 			})
 			if selectedPath != "" {
 				myui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
-					myui.Text(selectedPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(c.accent))
+					myui.Text(selectedPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
 					ed := myui.TextInput(st.FileEditorDraft).Label("notes-file-editor-input")
-					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.ink))
-					nfOliveButton(c, locales.NotesSaveFile(), "notes-file-save", "", func() {
+					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+					components.ActionButton(locales.NotesSaveFile(), components.ButtonPrimary, p).Label("notes-file-save").OnClick(func() {
 						st.writeNoteFileRPC(s, activeEntry.ID, selectedPath, st.FileEditorDraft.Get(), "update "+selectedPath)
 					})
 				})
@@ -6240,42 +6207,42 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 		})
 }
 
-func renderInlineDocChip(c nfPalette, iconName, title string) {
+func renderInlineDocChip(p components.Palette, iconName, title string) {
 	myui.Row().
 		Style(
 			style.PaddingX(7),
 			style.PaddingY(2.5),
 			style.Gap(5),
 			style.Align(style.Center),
-			style.Radius(5),
-			style.Background(c.chipBg),
+			style.Radius(components.DefaultRadii.MD),
+			style.Background(p.Side),
 			style.BorderWidth(1),
-			style.BorderColor(c.chipBorder),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
-			components.Icon(iconName, 11.5, c.muted)
+			components.Icon(iconName, 11.5, p.Muted)
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(500),
-				style.TextColor(c.ink),
+				style.TextColor(p.Ink),
 				style.NoWrap(true),
 			)
 		})
 }
 
-func renderInlineIssueChip(c nfPalette, dotColor style.Color, title string) {
+func renderInlineIssueChip(p components.Palette, dotColor style.Color, title string) {
 	myui.Row().
 		Style(
 			style.PaddingX(7),
 			style.PaddingY(2.5),
 			style.Gap(5),
 			style.Align(style.Center),
-			style.Radius(5),
-			style.Background(c.chipBg),
+			style.Radius(components.DefaultRadii.MD),
+			style.Background(p.Side),
 			style.BorderWidth(1),
-			style.BorderColor(c.chipBorder),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
@@ -6284,17 +6251,17 @@ func renderInlineIssueChip(c nfPalette, dotColor style.Color, title string) {
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(500),
-				style.TextColor(c.ink),
+				style.TextColor(p.Ink),
 				style.NoWrap(true),
 			)
 		})
 }
 
-func renderNotesMarkdownPane(p components.Palette, c nfPalette, s *shell.Shell, source string) {
+func renderNotesMarkdownPane(p components.Palette, s *shell.Shell, source string) {
 	components.ScrollContainer(p, func() {
 		myui.Column().
 			Label("notes-markdown-pane").
-			Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(c.canvasBg)).
+			Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(p.Page)).
 			Children(func() {
 				myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(760)).Children(func() {
 					mymd.View(source, surfaces.PapertrailsMarkdownOptions(p)).Style(
@@ -6306,11 +6273,11 @@ func renderNotesMarkdownPane(p components.Palette, c nfPalette, s *shell.Shell, 
 	})
 }
 
-func renderNotesChartPane(p components.Palette, c nfPalette, s *shell.Shell, spec chart.ChartSpec) {
+func renderNotesChartPane(p components.Palette, s *shell.Shell, spec chart.ChartSpec) {
 	specCopy := spec
 	myui.Column().
 		Label("notes-chart-pane").
-		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(c.warmPageBg)).
+		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(p.Page)).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				components.Tag("kit/chart", components.TagToneInfo, p)
@@ -6318,16 +6285,16 @@ func renderNotesChartPane(p components.Palette, c nfPalette, s *shell.Shell, spe
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
-					style.TextColor(c.ink),
+					style.TextColor(p.Ink),
 				)
 			})
 			myui.Column().
 				Style(
 					style.Grow(1),
-					style.Radius(10),
-					style.Background(c.canvasBg),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Page),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
@@ -6345,7 +6312,6 @@ func renderNotesChartPane(p components.Palette, c nfPalette, s *shell.Shell, spe
 
 func renderNotesDollyPane(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	spec dolly.DollySceneSpec,
@@ -6356,7 +6322,7 @@ func renderNotesDollyPane(
 	dark := p.Dark
 	myui.Column().
 		Label("notes-dolly-pane").
-		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(c.warmPageBg)).
+		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(p.Page)).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -6365,7 +6331,7 @@ func renderNotesDollyPane(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
-						style.TextColor(c.ink),
+						style.TextColor(p.Ink),
 					)
 				})
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -6397,10 +6363,10 @@ func renderNotesDollyPane(
 			myui.Column().
 				Style(
 					style.Grow(1),
-					style.Radius(10),
-					style.Background(c.canvasBg),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Page),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
@@ -6411,7 +6377,7 @@ func renderNotesDollyPane(
 		})
 }
 
-func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell, st *notesViewState) {
+func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *notesViewState) {
 	st.mu.Lock()
 	repoFilter := st.LibraryRepoFilter
 	st.mu.Unlock()
@@ -6428,9 +6394,9 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 			style.Gap(10),
 			style.Align(style.Center),
 			style.Justify(style.SpaceBetween),
-			style.Background(c.canvasBg),
+			style.Background(p.Page),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
@@ -6439,7 +6405,7 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
-					style.TextColor(c.ink),
+					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
 				myui.Row().Style(
@@ -6447,12 +6413,12 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 					style.PaddingX(8),
 					style.Gap(8),
 					style.Align(style.Center),
-					style.Radius(6),
-					style.Background(c.canvasBg),
+					style.Radius(components.DefaultRadii.MD),
+					style.Background(p.Page),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 				).Children(func() {
-					components.Icon("filter", 12, c.muted)
+					components.Icon("filter", 12, p.Muted)
 					myui.ButtonBase().Label("notes-lib-repo-filter").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 						st.mu.Lock()
 						if st.LibraryRepoFilter == "" {
@@ -6466,15 +6432,15 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 						myui.Text(repoLabel).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.TextColor(c.ink),
+							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
 					})
-					myui.Box().Style(style.Width(1), style.Height(12), style.Background(c.border))
+					myui.Box().Style(style.Width(1), style.Height(12), style.Background(p.Line))
 					myui.Text(locales.NotesAll()).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.TextColor(c.ink),
+						style.TextColor(p.Ink),
 						style.NoWrap(true),
 					)
 				})
@@ -6482,7 +6448,7 @@ func renderNotesLibraryTopBar(_ components.Palette, c nfPalette, s *shell.Shell,
 			myui.Text(locales.NotesRecent()).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.TextColor(c.muted),
+				style.TextColor(p.Muted),
 				style.NoWrap(true),
 			)
 		})
@@ -6589,7 +6555,7 @@ func defaultNotesLibraryCards() []libraryCardSpec {
 	}
 }
 
-func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, entries []noteEntry) {
+func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *notesViewState, entries []noteEntry) {
 	st.mu.Lock()
 	cat := st.LibraryCategory
 	if cat == "" {
@@ -6612,7 +6578,7 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 
 	myui.Column().
 		Label("notes-library-gallery").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.canvasBg), style.Overflow(style.Scroll)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Scroll)).
 		Children(func() {
 			// Category filter pill strip matching library-light.png 1:1
 			myui.Row().
@@ -6635,11 +6601,11 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 					for _, ct := range cats {
 						cur := ct
 						active := cat == cur.id
-						bg := c.canvasBg
-						fg := c.muted
+						bg := p.Page
+						fg := p.Muted
 						if active {
-							bg = c.activeRow
-							fg = c.ink
+							bg = p.Selected
+							fg = p.Ink
 						}
 						myui.ButtonBase().
 							Label("notes-lib-cat-"+cur.id).
@@ -6649,10 +6615,10 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 								style.PaddingX(10),
 								style.Gap(5),
 								style.Align(style.Center),
-								style.Radius(6),
+								style.Radius(components.DefaultRadii.MD),
 								style.Background(bg),
 								style.BorderWidth(1),
-								style.BorderColor(c.border),
+								style.BorderColor(p.Line),
 								style.Cursor(style.CursorPointer),
 							).
 							OnClick(func() {
@@ -6702,11 +6668,11 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 										style.Padding(12),
 										style.Gap(9),
 										style.Align(style.Stretch),
-										style.Radius(10),
-										style.Background(c.sidebarBg),
+										style.Radius(components.DefaultRadii.LG),
+										style.Background(p.Side),
 										style.BorderWidth(1),
-										style.BorderColor(c.border),
-										style.Hover(style.BorderColor(c.borderStrong)),
+										style.BorderColor(p.Line),
+										style.Hover(style.BorderColor(p.LineStrong)),
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
@@ -6727,21 +6693,21 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 										st.bump(s)
 									}).
 									Children(func() {
-										renderNotesLibraryCardPreview(c, st, card)
+										renderNotesLibraryCardPreview(p, st, card)
 										myui.Column().Style(style.Gap(3), style.Width(style.Percent(100))).Children(func() {
 											myui.Text(nfTruncateRunes(card.title, 20)).Style(
 												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(12.5),
+												style.FontSize(12),
 												style.FontWeight(500),
-												style.TextColor(c.ink),
+												style.TextColor(p.Ink),
 												style.NoWrap(true),
 											)
 											myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
-												components.Icon(card.icon, 11.5, c.faint)
+												components.Icon(card.icon, 11.5, p.Faint)
 												myui.Text(card.kindText+" · 你 · 刚刚").Style(
 													style.Font(components.DefaultTypography.Sans),
 													style.FontSize(11),
-													style.TextColor(c.muted),
+													style.TextColor(p.Muted),
 													style.NoWrap(true),
 												)
 											})
@@ -6754,16 +6720,16 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 		})
 }
 
-func renderNotesLibraryCardPreview(c nfPalette, st *notesViewState, card libraryCardSpec) {
+func renderNotesLibraryCardPreview(p components.Palette, st *notesViewState, card libraryCardSpec) {
 	if card.isCover && st.CoverWorld != nil && st.CoverSurface != nil {
 		myui.Box().
 			Style(
 				style.Width(style.Percent(100)),
 				style.Height(156),
-				style.Radius(8),
+				style.Radius(components.DefaultRadii.LG),
 				style.Overflow(style.Clip),
 				style.BorderWidth(1),
-				style.BorderColor(c.border),
+				style.BorderColor(p.Line),
 			).
 			Draw(func(painter *myui.Painter, bounds myui.Rect) {
 				st.mu.Lock()
@@ -6779,10 +6745,10 @@ func renderNotesLibraryCardPreview(c nfPalette, st *notesViewState, card library
 			style.Padding(10),
 			style.Gap(6),
 			style.Justify(style.SpaceBetween),
-			style.Radius(8),
-			style.Background(c.canvasBg),
+			style.Radius(components.DefaultRadii.LG),
+			style.Background(p.Page),
 			style.BorderWidth(1),
-			style.BorderColor(c.border.Alpha(0.75)),
+			style.BorderColor(p.Line.Alpha(0.75)),
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
@@ -6791,24 +6757,24 @@ func renderNotesLibraryCardPreview(c nfPalette, st *notesViewState, card library
 				myui.Column().Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 					for rIdx, r := range card.baseRows {
 						fw := 400
-						col := c.ink
+						col := p.Ink
 						if rIdx == 0 {
 							fw = 500
-							col = c.muted
+							col = p.Muted
 						}
 						myui.Row().Style(
 							style.Width(style.Percent(100)),
 							style.PaddingY(3),
 							style.Gap(6),
 							style.BorderWidth(0, 0, 1, 0),
-							style.BorderColor(c.border.Alpha(0.6)),
+							style.BorderColor(p.Line.Alpha(0.6)),
 						).Children(func() {
 							for _, cell := range r {
 								myui.Text(cell).Style(
 									style.Grow(1),
 									style.MinWidth(0),
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(10.5),
+									style.FontSize(10),
 									style.FontWeight(fw),
 									style.TextColor(col),
 									style.NoWrap(true),
@@ -6820,73 +6786,73 @@ func renderNotesLibraryCardPreview(c nfPalette, st *notesViewState, card library
 				myui.Text(card.baseMeta).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(10),
-					style.TextColor(c.faint),
+					style.TextColor(p.Faint),
 					style.NoWrap(true),
 				)
 			case card.isMedia:
 				myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
-					components.Icon("video", 18, c.muted)
+					components.Icon("video", 18, p.Muted)
 					myui.Text(card.excerpt).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(10.5),
+						style.FontSize(10),
 						style.LineHeight(1.45),
-						style.TextColor(c.muted),
+						style.TextColor(p.Muted),
 					)
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text("视频").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(c.faint))
-					myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(c.faint))
+					myui.Text("视频").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			case card.isCanvas:
 				myui.Row().Style(style.Grow(1), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 					for _, nodeLbl := range card.chips {
 						myui.Box().Style(
 							style.Padding(4, 7, 4, 7),
-							style.Radius(5),
-							style.Background(c.sidebarBg),
+							style.Radius(components.DefaultRadii.MD),
+							style.Background(p.Side),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 						).Children(func() {
 							myui.Text(nodeLbl).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(10),
-								style.TextColor(c.muted),
+								style.TextColor(p.Muted),
 								style.NoWrap(true),
 							)
 						})
 					}
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
-					myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(c.faint))
+					myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			default:
 				myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
 					myui.Text(nfTruncateRunes(card.title, 20)).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11.5),
+						style.FontSize(11),
 						style.FontWeight(500),
-						style.TextColor(c.ink),
+						style.TextColor(p.Ink),
 						style.NoWrap(true),
 					)
 					myui.Text(card.excerpt).Style(
 						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(10.5),
+						style.FontSize(10),
 						style.LineHeight(1.4),
-						style.TextColor(c.muted),
+						style.TextColor(p.Muted),
 					)
 					for _, ch := range card.chips {
 						myui.Box().Style(
 							style.Width(style.Percent(100)),
 							style.Padding(3, 6, 3, 6),
-							style.Radius(4),
-							style.Background(c.sidebarBg),
+							style.Radius(components.DefaultRadii.SM),
+							style.Background(p.Side),
 							style.BorderWidth(1),
-							style.BorderColor(c.border.Alpha(0.7)),
+							style.BorderColor(p.Line.Alpha(0.7)),
 						).Children(func() {
 							myui.Text(ch).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(10),
-								style.TextColor(c.muted),
+								style.TextColor(p.Muted),
 								style.NoWrap(true),
 							)
 						})
@@ -6894,14 +6860,14 @@ func renderNotesLibraryCardPreview(c nfPalette, st *notesViewState, card library
 				})
 				if card.footer != "" {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
-						myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(c.faint))
+						myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
 					})
 				}
 			}
 		})
 }
 
-func renderNotesMediaTopBar(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, activeEntry noteEntry, activeVersion int64) {
+func renderNotesMediaTopBar(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry, activeVersion int64) {
 	myui.Row().
 		Label("notes-media-topbar").
 		DragWindow().
@@ -6911,27 +6877,27 @@ func renderNotesMediaTopBar(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.Gap(8),
 			style.Align(style.Center),
 			style.Justify(style.SpaceBetween),
-			style.Background(c.canvasBg),
+			style.Background(p.Page),
 			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(c.border),
+			style.BorderColor(p.Line),
 			style.NoShrink(true),
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Icon("video", 14, c.muted)
+				components.Icon("video", 14, p.Muted)
 				myui.Text(activeEntry.Title).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(500),
-					style.TextColor(c.ink),
+					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				myui.Textf(locales.NotesVD(), activeVersion).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11.5),
-					style.TextColor(c.faint),
+					style.FontSize(11),
+					style.TextColor(p.Faint),
 					style.NoWrap(true),
 				)
 				components.IconButton("clock", locales.NotesHistory(), false, p).OnClick(func() {
@@ -6953,7 +6919,7 @@ func renderNotesMediaTopBar(p components.Palette, c nfPalette, s *shell.Shell, s
 		})
 }
 
-func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st *notesViewState, _ noteEntry) {
+func renderNotesMediaView(p components.Palette, s *shell.Shell, st *notesViewState, _ noteEntry) {
 	st.mu.Lock()
 	subTab := st.MediaSubTab
 	if subTab == "" {
@@ -6989,25 +6955,25 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.Height(style.Percent(100)),
 			style.Padding(12, 24, 24, 24),
 			style.Gap(14),
-			style.Background(c.canvasBg),
+			style.Background(p.Page),
 			style.Overflow(style.Scroll),
 		).
 		Children(func() {
 			// Sub-tabs row: "媒体记录 3 | 文件 0" on left, "02:22" on right
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				nfSegmentedControl(c, subTab, []nfSegOption{
-					{ID: "records", Label: "media-subtab-records", Text: locales.NotesMedia3()},
-					{ID: "files", Label: "media-subtab-files", Text: locales.NotesFiles0()},
-				}, func(id string) {
+				components.SegmentedControl([]components.SegmentedOption{
+					{ID: "records", TestLabel: "media-subtab-records", Label: locales.NotesMedia3()},
+					{ID: "files", TestLabel: "media-subtab-files", Label: locales.NotesFiles0()},
+				}, subTab, func(id string) {
 					st.mu.Lock()
 					st.MediaSubTab = id
 					st.mu.Unlock()
 					st.bump(s)
-				})
+				}, p)
 				myui.Text("02:22").Style(
 					style.Font(components.DefaultTypography.Mono),
-					style.FontSize(11.5),
-					style.TextColor(c.muted),
+					style.FontSize(11),
+					style.TextColor(p.Muted),
 				)
 			})
 
@@ -7018,8 +6984,8 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 
 			myui.Text("后端网关压测数据复盘、控制台请假流改版与 12 月集中入职行政筹备").Style(
 				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12.5),
-				style.TextColor(c.muted),
+				style.FontSize(12),
+				style.TextColor(p.Muted),
 			)
 
 			// Card 1: Video recording + timestamped transcript rows
@@ -7027,10 +6993,10 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 				Label("media-record-video-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.Radius(10),
-					style.Background(c.sidebarBg),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Side),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
@@ -7040,25 +7006,25 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 						style.Align(style.Center),
 						style.Justify(style.SpaceBetween),
 						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(c.border),
+						style.BorderColor(p.Line),
 					).Children(func() {
 						myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 							myui.Box().Style(
-								style.Width(28), style.Height(28), style.Radius(7),
-								style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border),
+								style.Width(28), style.Height(28), style.Radius(components.DefaultRadii.MD),
+								style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 								style.Align(style.Center), style.Justify(style.Center),
 							).Children(func() {
-								components.Icon("video", 13.5, c.accent)
+								components.Icon("video", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
 								myui.Text("Q4 第八周研发与人事联合例会").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 								myui.Text("视频 · weekly-sync.mp4").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(c.muted))
+									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text("01:34").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+							myui.Text("01:34").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							playLbl := locales.NotesPreview()
 							if vidPlaying {
 								playLbl = locales.NotesPause2()
@@ -7071,12 +7037,12 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 							})
 						})
 					})
-					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(c.canvasBg)).Children(func() {
+					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(p.Page)).Children(func() {
 						for _, ln := range videoLines {
 							myui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.faint))
-								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.accent))
-								myui.Text(ln.text).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.45), style.TextColor(c.ink))
+								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
+								myui.Text(ln.text).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
 							})
 						}
 					})
@@ -7087,10 +7053,10 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 				Label("media-record-audio-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.Radius(10),
-					style.Background(c.sidebarBg),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Side),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
@@ -7100,25 +7066,25 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 						style.Align(style.Center),
 						style.Justify(style.SpaceBetween),
 						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(c.border),
+						style.BorderColor(p.Line),
 					).Children(func() {
 						myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 							myui.Box().Style(
-								style.Width(28), style.Height(28), style.Radius(7),
-								style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border),
+								style.Width(28), style.Height(28), style.Radius(components.DefaultRadii.MD),
+								style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 								style.Align(style.Center), style.Justify(style.Center),
 							).Children(func() {
-								components.Icon("call", 13.5, c.accent)
+								components.Icon("call", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
 								myui.Text("控制台审批体验走查语音片段").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 								myui.Text("音频 · console-review.m4a").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(c.muted))
+									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text("00:48").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+							myui.Text("00:48").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							playLbl := locales.NotesPlay()
 							if audPlaying {
 								playLbl = locales.NotesPause()
@@ -7135,12 +7101,12 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 							})
 						})
 					})
-					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(c.canvasBg)).Children(func() {
+					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(p.Page)).Children(func() {
 						for _, ln := range audioLines {
 							myui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.faint))
-								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.accent))
-								myui.Text(ln.text).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.45), style.TextColor(c.ink))
+								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
+								myui.Text(ln.text).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
 							})
 						}
 					})
@@ -7151,34 +7117,34 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 				Label("media-record-image-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.Radius(10),
-					style.Background(c.sidebarBg),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Side),
 					style.BorderWidth(1),
-					style.BorderColor(c.border),
+					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
 					myui.Column().Style(style.Padding(12, 14, 10, 14), style.Gap(8)).Children(func() {
 						myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 							myui.Box().Style(
-								style.Width(28), style.Height(28), style.Radius(7),
-								style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border),
+								style.Width(28), style.Height(28), style.Radius(components.DefaultRadii.MD),
+								style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 								style.Align(style.Center), style.Justify(style.Center),
 							).Children(func() {
-								components.Icon("media", 13.5, c.accent)
+								components.Icon("media", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
 								myui.Text("控制台审批台走查采样截图").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(c.ink))
+									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 								myui.Text("图片").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(c.muted))
+									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						})
 						myui.Text("归一化坐标批注层 (与控制台整改清单实时双向关联)").Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(c.muted))
+							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text("未解决 1/2").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.muted))
+							myui.Text("未解决 1/2").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								hideLbl := locales.NotesHidePins()
 								if hideAnn {
@@ -7216,38 +7182,38 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 						Style(
 							style.Width(style.Percent(100)),
 							style.Height(248),
-							style.Background(c.canvasBg),
+							style.Background(p.Page),
 							style.BorderWidth(1, 0, 1, 0),
-							style.BorderColor(c.border),
+							style.BorderColor(p.Line),
 						).
 						Draw(func(painter *myui.Painter, bounds myui.Rect) {
 							frameW := min(bounds.W*0.58, 520)
 							frameH := bounds.H - 2
 							fx := bounds.X + (bounds.W-frameW)*0.5
 							fy := bounds.Y + 1
-							painter.Fill(myui.Rect{X: fx, Y: fy, W: frameW, H: frameH}, style.RGB(0xF6, 0xF5, 0xF0), 2)
+							painter.Fill(myui.Rect{X: fx, Y: fy, W: frameW, H: frameH}, p.Page, 2)
 							sbW := frameW * 0.22
-							painter.Fill(myui.Rect{X: fx + 1, Y: fy + 1, W: sbW, H: frameH - 2}, style.RGB(0xED, 0xEB, 0xE4), 0)
+							painter.Fill(myui.Rect{X: fx + 1, Y: fy + 1, W: sbW, H: frameH - 2}, p.Side, 0)
 							painter.Fill(myui.Rect{X: fx + 14, Y: fy + 16, W: sbW - 28, H: 8}, p.Accent, 2)
 							for i := range 3 {
-								painter.Fill(myui.Rect{X: fx + 14, Y: fy + 40 + float32(i)*18, W: sbW - 34, H: 6}, style.RGB(0xD8, 0xD4, 0xCA), 2)
+								painter.Fill(myui.Rect{X: fx + 14, Y: fy + 40 + float32(i)*18, W: sbW - 34, H: 6}, p.LineStrong, 2)
 							}
 							mx := fx + sbW + 18
 							mw := frameW - sbW - 36
-							painter.Fill(myui.Rect{X: mx, Y: fy + 12, W: 70, H: 8}, style.RGB(0x2F, 0x2C, 0x28), 2)
+							painter.Fill(myui.Rect{X: mx, Y: fy + 12, W: 70, H: 8}, p.Ink, 2)
 							painter.Fill(myui.Rect{X: mx + mw - 74, Y: fy + 10, W: 74, H: 14}, p.Accent, 3)
 							cardW := (mw - 16) * 0.5
-							painter.Fill(myui.Rect{X: mx, Y: fy + 40, W: cardW, H: 68}, style.RGB(0xFA, 0xFA, 0xF8), 4)
-							painter.Fill(myui.Rect{X: mx + 12, Y: fy + 56, W: cardW * 0.55, H: 8}, style.RGB(0xC8, 0xC4, 0xBC), 2)
-							painter.Fill(myui.Rect{X: mx + 12, Y: fy + 74, W: cardW * 0.72, H: 12}, style.RGB(0x2F, 0x2C, 0x28), 2)
-							painter.Fill(myui.Rect{X: mx + cardW + 16, Y: fy + 40, W: cardW, H: 68}, style.RGB(0xFA, 0xFA, 0xF8), 4)
-							painter.Fill(myui.Rect{X: mx + cardW + 28, Y: fy + 56, W: cardW * 0.55, H: 8}, style.RGB(0xC8, 0xC4, 0xBC), 2)
+							painter.Fill(myui.Rect{X: mx, Y: fy + 40, W: cardW, H: 68}, p.Elevated, 4)
+							painter.Fill(myui.Rect{X: mx + 12, Y: fy + 56, W: cardW * 0.55, H: 8}, p.Faint, 2)
+							painter.Fill(myui.Rect{X: mx + 12, Y: fy + 74, W: cardW * 0.72, H: 12}, p.Ink, 2)
+							painter.Fill(myui.Rect{X: mx + cardW + 16, Y: fy + 40, W: cardW, H: 68}, p.Elevated, 4)
+							painter.Fill(myui.Rect{X: mx + cardW + 28, Y: fy + 56, W: cardW * 0.55, H: 8}, p.Faint, 2)
 							painter.Fill(myui.Rect{X: mx + cardW + 28, Y: fy + 74, W: cardW * 0.62, H: 12}, p.Water, 2)
-							painter.Fill(myui.Rect{X: mx, Y: fy + 122, W: mw, H: frameH - 134}, style.RGB(0xFA, 0xFA, 0xF8), 4)
+							painter.Fill(myui.Rect{X: mx, Y: fy + 122, W: mw, H: frameH - 134}, p.Elevated, 4)
 							for i := range 3 {
 								ry := fy + 140 + float32(i)*28
-								painter.Fill(myui.Rect{X: mx + 14, Y: ry, W: mw * 0.36, H: 8}, style.RGB(0x2F, 0x2C, 0x28), 2)
-								painter.Fill(myui.Rect{X: mx + mw*0.42, Y: ry, W: 44, H: 8}, style.RGB(0xEB, 0xE2, 0xD2), 2)
+								painter.Fill(myui.Rect{X: mx + 14, Y: ry, W: mw * 0.36, H: 8}, p.Ink, 2)
+								painter.Fill(myui.Rect{X: mx + mw*0.42, Y: ry, W: 44, H: 8}, p.WarnSoft, 2)
 							}
 							drawOutline := func(r myui.Rect, w float32, col style.Color) {
 								painter.Fill(myui.Rect{X: r.X, Y: r.Y, W: r.W, H: w}, col, 0)
@@ -7274,7 +7240,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 										p1Bg = p.Berry
 									}
 									myui.ButtonBase().Label("media-pin-1").Style(
-										style.Width(20), style.Height(20), style.Radius(10),
+										style.Width(20), style.Height(20), style.Radius(components.DefaultRadii.LG),
 										style.Background(p1Bg), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
 									).OnClick(func() {
 										st.mu.Lock()
@@ -7286,7 +7252,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 									})
 									if !unresolvedOnly {
 										myui.ButtonBase().Label("media-pin-2").Style(
-											style.Width(20), style.Height(20), style.Radius(10),
+											style.Width(20), style.Height(20), style.Radius(components.DefaultRadii.LG),
 											style.Background(p.Accent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
 										).OnClick(func() {
 											st.mu.Lock()

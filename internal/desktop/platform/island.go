@@ -3,6 +3,7 @@ package platform
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"maps"
 	"sort"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -71,6 +73,7 @@ type IslandController struct {
 	mu          sync.RWMutex
 	host        *Host
 	helper      *IslandHelperProcess
+	helperBin   string
 	backend     IslandBackendKind
 	settings    protocol.HostIslandSettings
 	glance      protocol.HostIslandGlance
@@ -79,6 +82,13 @@ type IslandController struct {
 	lastPulse   GlancePulse
 	onOpenIssue func(issueID string)
 	onChange    func()
+
+	tasks               *kitcore.TaskGroup
+	closed              bool
+	consecutiveFailures int
+	maxRestarts         int
+	baseBackoff         time.Duration
+	lastStartAt         time.Time
 }
 
 // NewIslandController constructs a Dynamic Island controller bound to host.
@@ -89,29 +99,50 @@ func NewIslandController(host *Host, onOpenIssue func(issueID string), onChange 
 		settings:    DefaultIslandSettings(),
 		onOpenIssue: onOpenIssue,
 		onChange:    onChange,
+		maxRestarts: 3,
+		baseBackoff: 200 * time.Millisecond,
 	}
+}
+
+// SetRestartPolicy configures the crash-respawn retry limit and initial exponential backoff.
+func (c *IslandController) SetRestartPolicy(maxRestarts int, baseBackoff time.Duration) {
+	c.mu.Lock()
+	if maxRestarts > 0 {
+		c.maxRestarts = maxRestarts
+	}
+	if baseBackoff > 0 {
+		c.baseBackoff = baseBackoff
+	}
+	c.mu.Unlock()
 }
 
 // Start attempts to spawn the native macOS apps/island helper when available on darwin;
 // otherwise activates the full-parity pure-Go MyGo flyout backend (always used on Windows & Linux).
 func (c *IslandController) Start(ctx context.Context) IslandBackendKind {
+	return c.StartWithBinary(ctx, DiscoverIslandHelperBinary())
+}
+
+// StartWithBinary spawns a specific island helper binary with crash-respawn supervision and
+// automatic fallback to IslandBackendMyGoFlyout after repeated consecutive failures.
+func (c *IslandController) StartWithBinary(ctx context.Context, bin string) IslandBackendKind {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	c.mu.Lock()
 	if c.helper != nil {
 		b := c.backend
 		c.mu.Unlock()
 		return b
 	}
-	onOpen := c.handleOpenIssue
+	c.closed = false
+	c.helperBin = bin
+	if c.tasks == nil {
+		c.tasks = kitcore.NewTaskGroup(ctx)
+	}
 	c.mu.Unlock()
 
-	if bin := DiscoverIslandHelperBinary(); bin != "" {
-		if proc, err := StartIslandHelperProcess(ctx, bin, onOpen); err == nil {
-			c.mu.Lock()
-			c.helper = proc
-			c.backend = IslandBackendNativeMacHelper
-			g := c.glance
-			c.mu.Unlock()
-			proc.Show(g)
+	if strings.TrimSpace(bin) != "" {
+		if c.spawnHelper(ctx, bin) {
 			return IslandBackendNativeMacHelper
 		}
 	}
@@ -120,6 +151,89 @@ func (c *IslandController) Start(ctx context.Context) IslandBackendKind {
 	c.backend = IslandBackendMyGoFlyout
 	c.mu.Unlock()
 	return IslandBackendMyGoFlyout
+}
+
+func (c *IslandController) spawnHelper(ctx context.Context, bin string) bool {
+	c.mu.RLock()
+	onOpen := c.handleOpenIssue
+	c.mu.RUnlock()
+
+	proc, err := StartIslandHelperProcessWithExit(ctx, bin, onOpen, func(exitErr error) {
+		c.handleHelperExit(exitErr)
+	})
+	if err != nil {
+		slog.Warn("island.helper.spawn_failed", "bin", bin, "err", err)
+		return false
+	}
+
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		proc.Close()
+		return false
+	}
+	c.helper = proc
+	c.backend = IslandBackendNativeMacHelper
+	c.lastStartAt = time.Now()
+	g := c.glance
+	enabled := c.settings.IslandEnabled
+	c.mu.Unlock()
+
+	if enabled {
+		proc.Show(g)
+	}
+	return true
+}
+
+func (c *IslandController) handleHelperExit(_ error) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.helper = nil
+	if !c.lastStartAt.IsZero() && time.Since(c.lastStartAt) > 10*time.Second {
+		c.consecutiveFailures = 0
+	}
+	c.consecutiveFailures++
+	failures := c.consecutiveFailures
+	maxRestarts := c.maxRestarts
+	backoff := c.baseBackoff
+	bin := c.helperBin
+	tg := c.tasks
+	if failures > maxRestarts || tg == nil || strings.TrimSpace(bin) == "" {
+		c.backend = IslandBackendMyGoFlyout
+		c.mu.Unlock()
+		slog.Warn("island.helper.fallback_flyout", "consecutive_failures", failures)
+		c.notifyChange()
+		return
+	}
+	delay := min(backoff<<(failures-1), 2*time.Second)
+	c.mu.Unlock()
+
+	tg.Go("island-helper-respawn", func(runCtx context.Context) {
+		timer := time.NewTimer(delay)
+		defer timer.Stop()
+		select {
+		case <-runCtx.Done():
+			return
+		case <-timer.C:
+		}
+		if !c.spawnHelper(runCtx, bin) {
+			c.handleHelperExit(nil)
+		}
+	})
+}
+
+// HelperPID returns the OS PID of the currently running native helper, or 0 if inactive.
+func (c *IslandController) HelperPID() int {
+	c.mu.RLock()
+	h := c.helper
+	c.mu.RUnlock()
+	if h == nil {
+		return 0
+	}
+	return h.PID()
 }
 
 // Backend returns which Dynamic Island runtime backend is currently active.
@@ -327,9 +441,15 @@ func (c *IslandController) Close() {
 		return
 	}
 	c.mu.Lock()
+	c.closed = true
 	helper := c.helper
 	c.helper = nil
+	tg := c.tasks
+	c.tasks = nil
 	c.mu.Unlock()
+	if tg != nil {
+		_ = tg.Shutdown(2 * time.Second)
+	}
 	if helper != nil {
 		helper.Close()
 	}

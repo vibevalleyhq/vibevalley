@@ -235,6 +235,9 @@ type projectsViewState struct {
 	VerboseProcess        bool
 	AutocompleteIdx       int
 	AutocompleteDismissed string
+	HistoryRecalled       string
+	DraftBySessionID      map[string]string
+	lastDraftSessionKey   string
 	QueuedPrompts         []string
 	HistoryIdx            int
 	HistorySavedDraft     string
@@ -313,6 +316,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		PromptErrors:          make(map[string]string),
 		CopiedKeys:            make(map[string]bool),
 		ChatExpandedKeys:      make(map[string]bool),
+		DraftBySessionID:      make(map[string]string),
 		InteractionChoices:    make(map[string]map[string]bool),
 		ChatFollowTail:        true,
 		ChatScroll:            myui.NewScrollState(),
@@ -1650,7 +1654,10 @@ func (st *projectsViewState) closeWorkspaceSessionRPC(s *shell.Shell, repo *proj
 	if s != nil && s.Bridge != nil && sessionID != "" {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID})
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionCloseWorkspace.Op(), protocol.SessionCloseWorkspaceInput{Id: sessionID}); err != nil {
+			s.NotifyError(locales.AgentsCloseWorkspace(), err)
+			return
+		}
 	}
 	var nextSID, nextRT, nextDraft, nextFile string
 	switched := false
@@ -2519,6 +2526,7 @@ func (st *projectsViewState) respondInteractionRPC(s *shell.Shell, sessionID, re
 func renderProjectsView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
 	st := projectsStateFor(w)
+	winCtx := myui.Current()
 
 	st.scheduleBootstrap(s)
 	st.scheduleRuntimesSync(s, false)
@@ -2620,11 +2628,16 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 
 			// Column 3: Right Multi-Tab Hub (文件 · 变更 N · 分支 · 提交 · 终端 · 轨迹)
 			// Mounted via DynamicOn so live Ghostty terminals stay mounted across s.Bump() ticks.
+			// Auto-collapse on compact windows (<1100px) so the main session pane stays readable (VV-075).
 			myui.DynamicOn(func() bool {
 				activeRepo := syncAndHydrate()
+				winW := windowWidthOf(winCtx)
 				st.mu.Lock()
 				open := activeRepo != nil && st.RightPaneOpen
 				st.mu.Unlock()
+				if winW > 0 && winW < 1100 {
+					return false
+				}
 				return open
 			}, func(open bool) {
 				if !open {
@@ -3462,6 +3475,14 @@ type projectSessionPaneSnapshot struct {
 	ComposerOpts    ChatComposerOptions
 }
 
+func sessionDraftKey(repo *projectRepoEntry, sessionID string) string {
+	repoID := ""
+	if repo != nil {
+		repoID = repo.ID
+	}
+	return repoID + ":" + sessionID
+}
+
 func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	curRev := uint64(0)
 	if st.rev != nil {
@@ -3475,6 +3496,40 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 	repo := st.activeRepoLocked()
 	var activeSessionID string
 	var tabRuntime string
+	if repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			activeSessionID = sw.SessionID()
+		}
+	}
+	// Swap per-session draft when active (repo, session) changes (VV-069).
+	draftKey := sessionDraftKey(repo, activeSessionID)
+	var restoredDraft string
+	shouldRestoreDraft := false
+	if st.ChatDraft != nil && draftKey != st.lastDraftSessionKey {
+		if st.DraftBySessionID == nil {
+			st.DraftBySessionID = make(map[string]string)
+		}
+		if st.lastDraftSessionKey != "" {
+			st.DraftBySessionID[st.lastDraftSessionKey] = st.ChatDraft.Peek()
+		}
+		st.lastDraftSessionKey = draftKey
+		st.HistoryIdx = 0
+		st.HistoryRecalled = ""
+		restoredDraft = st.DraftBySessionID[draftKey]
+		shouldRestoreDraft = true
+	}
+	if shouldRestoreDraft {
+		st.mu.Unlock()
+		st.ChatDraft.Set(restoredDraft)
+		st.mu.Lock()
+		repo = st.activeRepoLocked()
+		activeSessionID = ""
+		if repo != nil {
+			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+				activeSessionID = sw.SessionID()
+			}
+		}
+	}
 	if repo != nil {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 			activeSessionID = sw.SessionID()
@@ -6134,8 +6189,22 @@ func (st *projectsViewState) mountRepoPath(s *shell.Shell, rawPath string) {
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointRepoValidate.Op(), protocol.NewRepo{Name: name})
-		_, _ = s.Bridge.Call(ctx, protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: clean, Name: new(name)})
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoValidate.Op(), protocol.NewRepo{Name: name}); err != nil {
+			st.mu.Lock()
+			st.MountError = err.Error()
+			st.mu.Unlock()
+			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
+			st.bump(s)
+			return
+		}
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: clean, Name: new(name)}); err != nil {
+			st.mu.Lock()
+			st.MountError = err.Error()
+			st.mu.Unlock()
+			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
+			st.bump(s)
+			return
+		}
 	}
 
 	entry := buildRealProjectRepoEntry(name, clean, nil, s.Bridge.Sessions().Sessions)

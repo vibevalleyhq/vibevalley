@@ -119,11 +119,11 @@ type wsRPCResponse struct {
 func classifyVDPErrorCode(msg string) int32 {
 	low := strings.ToLower(msg)
 	switch {
-	case strings.Contains(low, "unknown vdp method"):
+	case strings.Contains(low, "unknown vdp method") || strings.Contains(low, "not supported"):
 		return protocol.VdpErrMethodNotFound
 	case strings.Contains(low, "timed out"):
 		return protocol.VdpErrTimeout
-	case strings.Contains(low, "invalid ") || strings.Contains(low, "unknown key"):
+	case strings.Contains(low, "invalid ") || strings.Contains(low, "unknown key") || strings.Contains(low, "unknown server.slice"):
 		return protocol.VdpErrInvalidParams
 	default:
 		return protocol.VdpErrUnavailable
@@ -209,7 +209,15 @@ func (g *Gate) serveWSConn(ctx context.Context, conn *kitnet.WSConn) {
 				wire.Result = json.RawMessage(`{}`)
 			}
 		} else {
-			wire.Error = protocol.NewVdpError(classifyVDPErrorCode(cmdResp.Error), cmdResp.Error)
+			if cmdResp.ErrObj != nil {
+				wire.Error = cmdResp.ErrObj
+			} else {
+				code := cmdResp.ErrorCode
+				if code == 0 {
+					code = classifyVDPErrorCode(cmdResp.Error)
+				}
+				wire.Error = protocol.NewVdpError(code, cmdResp.Error)
+			}
 		}
 		if err := writeResp(wire); err != nil {
 			return

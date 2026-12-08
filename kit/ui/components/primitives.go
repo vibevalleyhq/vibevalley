@@ -34,14 +34,18 @@ func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
 		style.Cursor(style.CursorPointer),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
 	}
 	if active {
-		attrs = append(attrs, style.Background(p.Selected))
+		attrs = append(attrs, style.Background(p.Selected), style.Hover(style.Background(p.Selected)))
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
 	}
-	el := myui.ButtonBase().Style(attrs...)
+	el := myui.ButtonBase().Selected(active).AccessSelected(active).Style(attrs...)
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
@@ -63,8 +67,12 @@ func IconButtonDanger(iconName, tooltip string, p Palette) myui.Element {
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.BadSoft)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
 	)
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
@@ -82,10 +90,11 @@ func CompactIconButton(iconName, tooltip string, tone CompactIconTone, p Palette
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Radius(4),
+		style.Radius(DefaultRadii.SM),
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
-		style.Focused(style.BorderColor(p.Focus)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
 	}
 	var iconColor style.Color
 	disabled := false
@@ -121,23 +130,24 @@ func CompactIconButton(iconName, tooltip string, tone CompactIconTone, p Palette
 func IconCaretButton(iconName, tooltip string, open bool, p Palette) myui.Element {
 	attrs := []style.Attr{
 		style.Direction(style.Horizontal),
-		style.Height(24),
+		style.Height(DefaultControlHeights.Compact),
 		style.PaddingX(5),
 		style.Gap(2),
 		style.NoShrink(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
-		style.Radius(5),
+		style.Radius(DefaultRadii.SM),
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.Hover)),
-		style.Focused(style.BorderColor(p.Focus)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
 	}
 	if open {
 		attrs = append(attrs, style.Background(p.Selected), style.BorderColor(p.LineStrong))
 	}
-	el := myui.ButtonBase().Style(attrs...)
+	el := myui.ButtonBase().Expanded(open).Style(attrs...)
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
@@ -146,8 +156,8 @@ func IconCaretButton(iconName, tooltip string, open bool, p Palette) myui.Elemen
 		mainColor, caretColor = p.Accent, p.Accent
 	}
 	return el.Children(func() {
-		Icon(iconName, 13.5, mainColor)
-		Icon("choose", 9, caretColor)
+		Icon(iconName, 14, mainColor)
+		Icon("choose", 10, caretColor)
 	})
 }
 
@@ -166,7 +176,8 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
 		style.Cursor(style.CursorPointer),
-		style.Focused(style.BorderColor(p.Focus)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
 	}
 	iconColor := p.Muted
 	if active {
@@ -175,7 +186,12 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
 	}
-	el := myui.ButtonBase().Style(attrs...)
+	el := myui.ButtonBase().
+		Role(myui.RoleToggleButton).
+		Checked(active).
+		Selected(active).
+		AccessSelected(active).
+		Style(attrs...)
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
@@ -217,17 +233,17 @@ func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palet
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Radius(DefaultRadii.MD),
+		style.BorderWidth(1),
+		style.BorderColor(border),
 		style.Cursor(style.CursorPointer),
 		style.Background(bg),
 		style.Hover(hoverAttrs...),
-		style.Focused(style.BorderWidth(1), style.BorderColor(p.Focus)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
 	}
-	if border.A > 0 {
-		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(border))
-	}
-	weight := style.Weight(400)
+	weight := style.Weight(FontWeightRegular)
 	if variant == ButtonPrimary || variant == ButtonDanger {
-		weight = style.Weight(500)
+		weight = style.Weight(FontWeightMedium)
 	}
 	return myui.ButtonBase().Label(label).Style(attrs...).Children(func() {
 		if iconName != "" {
@@ -271,17 +287,40 @@ func TextField(value *myui.Signal[string], placeholder string, p Palette) *myui.
 	return el
 }
 
+// SearchFieldLabels provides injectable localized labels for SearchField.
+type SearchFieldLabels struct {
+	ClearLabel string
+}
+
+// SearchFieldOptions configures SearchFieldWithOptions (optional AutoFocus, OnTextKey, localized labels).
+type SearchFieldOptions struct {
+	Placeholder string
+	Shortcut    string
+	AutoFocus   bool
+	OnTextKey   func(myui.TextKey) bool
+	Labels      SearchFieldLabels
+}
+
 // SearchField renders a single-border Papertrails search input with a leading search icon
 // and automatic clear control when non-empty (zero nested borders or duplicate magnifiers).
 func SearchField(value *myui.Signal[string], placeholder string, p Palette) myui.Element {
-	return SearchFieldWithHint(value, placeholder, "", p)
+	return SearchFieldWithOptions(value, SearchFieldOptions{Placeholder: placeholder}, p)
 }
 
 // SearchFieldWithHint renders a single-border Papertrails search input with an optional
 // trailing keyboard shortcut KeyCap (e.g. "⌘J") when empty.
 // Matches apps/mac/ui/design/Field.tsx: h-7 (28px), px-2 (8px), gap-1.5 (6px), icon 14px.
 func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut string, p Palette) myui.Element {
-	return myui.Row().Style(
+	return SearchFieldWithOptions(value, SearchFieldOptions{Placeholder: placeholder, Shortcut: shortcut}, p)
+}
+
+// SearchFieldWithOptions renders SearchField with explicit AutoFocus, OnTextKey, and localized labels.
+func SearchFieldWithOptions(value *myui.Signal[string], opts SearchFieldOptions, p Palette) myui.Element {
+	clearLabel := opts.Labels.ClearLabel
+	if clearLabel == "" {
+		clearLabel = "Clear search"
+	}
+	return myui.Row().Role(myui.RoleSearch).Style(
 		style.Height(DefaultControlHeights.Control),
 		style.MinWidth(140),
 		style.PaddingX(8),
@@ -300,38 +339,48 @@ func SearchFieldWithHint(value *myui.Signal[string], placeholder, shortcut strin
 		inp.Style(
 			style.Grow(1),
 			style.MinWidth(0),
-			style.Height(24),
+			style.Height(DefaultControlHeights.Compact),
 			style.Padding(0),
 			style.Background(style.Transparent),
 			style.BorderWidth(0),
 			style.TextColor(p.Ink),
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
-			style.FontWeight(400),
+			style.FontWeight(FontWeightRegular),
 			style.Overflow(style.Clip),
 		)
-		if placeholder != "" {
-			inp.Placeholder(placeholder)
+		if opts.Placeholder != "" {
+			inp.Placeholder(opts.Placeholder)
+		}
+		if opts.AutoFocus {
+			inp.AutoFocus()
+		}
+		if opts.OnTextKey != nil {
+			inp.OnTextKey(opts.OnTextKey)
 		}
 		myui.Dynamic(func() {
 			hasValue := value != nil && value.Get() != ""
 			if hasValue {
-				myui.ButtonBase().Label("Clear search").Style(
+				myui.ButtonBase().Label(clearLabel).Style(
 					style.Width(18),
 					style.Height(18),
 					style.NoShrink(true),
 					style.Radius(DefaultRadii.SM),
+					style.BorderWidth(1),
+					style.BorderColor(style.Transparent),
 					style.Align(style.Center),
 					style.Justify(style.Center),
 					style.Cursor(style.CursorPointer),
 					style.Hover(style.Background(p.Hover)),
+					style.FocusVisible(style.BorderColor(p.Focus)),
+					style.Pressed(style.Opacity(0.86)),
 				).OnClick(func() {
 					value.Set("")
 				}).Children(func() {
 					Icon("close", 10, p.Muted)
 				})
-			} else if shortcut != "" {
-				KeyCap(shortcut, p)
+			} else if opts.Shortcut != "" {
+				KeyCap(opts.Shortcut, p)
 			}
 		})
 	})
@@ -403,7 +452,7 @@ func CountPill(count string, active bool, p Palette) myui.Element {
 	}
 	return myui.Box().Style(
 		style.NoShrink(true),
-		style.Radius(999),
+		style.Radius(DefaultRadii.Full),
 		style.Background(bg),
 		style.PaddingX(6),
 		style.PaddingY(1),
@@ -490,15 +539,19 @@ func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Elem
 		hoverBg = p.RemovedBg
 		fg = p.Berry
 	}
-	return myui.ButtonBase().Label(label).Style(
+	return myui.ButtonBase().Role(myui.RoleMenuItem).Label(label).Style(
 		style.Direction(style.Horizontal),
-		style.Height(28),
+		style.Height(DefaultControlHeights.Control),
 		style.PaddingX(8),
 		style.Gap(8),
 		style.Radius(DefaultRadii.MD),
+		style.BorderWidth(1),
+		style.BorderColor(style.Transparent),
 		style.Align(style.Center),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(hoverBg)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+		style.Pressed(style.Opacity(0.86)),
 	).Children(func() {
 		if iconName != "" {
 			Icon(iconName, 14, fg)

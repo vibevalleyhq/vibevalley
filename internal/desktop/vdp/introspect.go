@@ -472,7 +472,7 @@ func (g *Gate) handleUIGetTree(ctx context.Context, req CommandRequest) CommandR
 		nodes = buildHierarchy(flat, route, maxDepth)
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 	return okResp(req.ID, protocol.VdpUiTreeResult{
 		View:  viewName,
@@ -499,7 +499,7 @@ func (g *Gate) handleUIDumpLayout(ctx context.Context, req CommandRequest) Comma
 		}
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 
 	surface := "main"
@@ -608,7 +608,7 @@ func (g *Gate) handleUIQuery(ctx context.Context, req CommandRequest) CommandRes
 		matched = queryNodesOnTester(t, route, f)
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 	if matched == nil {
 		matched = []protocol.VdpUiNode{}
@@ -636,7 +636,7 @@ func (g *Gate) handleUIPress(ctx context.Context, req CommandRequest) CommandRes
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("invalid UI.press params: %v", err)}
+			return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("invalid UI.press params: %v", err)))
 		}
 	}
 	target := strings.TrimSpace(p.TestID)
@@ -672,7 +672,7 @@ func (g *Gate) handleUIPress(ctx context.Context, req CommandRequest) CommandRes
 		t.Frame()
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 	g.notifyUIUpdated(ctx)
 	return okResp(req.ID, protocol.VdpUiPressResult{
@@ -694,7 +694,7 @@ func (g *Gate) handleUIWaitFor(ctx context.Context, req CommandRequest) CommandR
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("invalid UI.waitFor params: %v", err)}
+			return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("invalid UI.waitFor params: %v", err)))
 		}
 	}
 	viewName := "main"
@@ -731,7 +731,7 @@ func (g *Gate) handleUIWaitFor(ctx context.Context, req CommandRequest) CommandR
 			matched = queryNodesOnTester(t, route, filter)
 			return nil
 		}); err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+			return errFromError(req.ID, err)
 		}
 
 		elapsed := uint64(time.Since(start).Milliseconds())
@@ -754,18 +754,16 @@ func (g *Gate) handleUIWaitFor(ctx context.Context, req CommandRequest) CommandR
 		}
 
 		if time.Now().After(deadline) {
-			return CommandResponse{
-				ID:    req.ID,
-				OK:    false,
-				Error: fmt.Sprintf("vdp: UI.waitFor timed out after %dms (testId=%q text=%q state=%q)", timeoutMS, filter.effectiveTestID(), filter.Text, p.State),
-			}
+			return errResp(req.ID, protocol.VdpTimeout(
+				fmt.Sprintf("vdp: UI.waitFor timed out after %dms (testId=%q text=%q state=%q)", timeoutMS, filter.effectiveTestID(), filter.Text, p.State),
+			))
 		}
 
 		timer := time.NewTimer(waitPollInterval)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return CommandResponse{ID: req.ID, OK: false, Error: ctx.Err().Error()}
+			return errResp(req.ID, protocol.VdpTimeout(ctx.Err().Error()))
 		case <-timer.C:
 		}
 	}
@@ -800,7 +798,7 @@ func (g *Gate) handleUIInspectAt(ctx context.Context, req CommandRequest) Comman
 		}
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 
 	if best == nil {
@@ -837,7 +835,7 @@ func (g *Gate) handleInputTypeText(ctx context.Context, req CommandRequest) Comm
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("invalid Input.typeText params: %v", err)}
+			return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("invalid Input.typeText params: %v", err)))
 		}
 	}
 	target := strings.TrimSpace(p.TestID)
@@ -890,7 +888,7 @@ func (g *Gate) handleInputTypeText(ctx context.Context, req CommandRequest) Comm
 		t.Frame()
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 	g.notifyUIUpdated(ctx)
 	return okResp(req.ID, protocol.VdpInputResult{Handled: true})
@@ -912,10 +910,10 @@ func parseVDPKeyChord(spec string) (myui.Modifiers, myui.Key, bool) {
 			mods |= myui.Ctrl
 		case "alt", "opt", "option":
 			mods |= myui.Alt
-		case "cmd", "command", "meta", "super":
-			mods |= myui.Super
-		case "mod":
+		case "cmd", "command", "mod":
 			mods |= myui.Cmd
+		case "meta", "super":
+			mods |= myui.Super
 		}
 	}
 	k, ok := parseSingleVDPKey(strings.TrimSpace(keyToken))
@@ -1024,7 +1022,7 @@ func (g *Gate) handleInputDispatchKey(ctx context.Context, req CommandRequest) C
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("invalid Input.dispatchKey params: %v", err)}
+			return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("invalid Input.dispatchKey params: %v", err)))
 		}
 	}
 	if strings.TrimSpace(p.Keys) == "" {
@@ -1032,7 +1030,7 @@ func (g *Gate) handleInputDispatchKey(ctx context.Context, req CommandRequest) C
 	}
 	mods, key, ok := parseVDPKeyChord(p.Keys)
 	if !ok {
-		return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("vdp: unknown key chord %q", p.Keys)}
+		return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("vdp: unknown key chord %q", p.Keys)))
 	}
 	target := strings.TrimSpace(p.TestID)
 	if target == "" {
@@ -1049,7 +1047,7 @@ func (g *Gate) handleInputDispatchKey(ctx context.Context, req CommandRequest) C
 		t.Frame()
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 	g.notifyUIUpdated(ctx)
 	return okResp(req.ID, protocol.VdpInputResult{Handled: true})
@@ -1061,7 +1059,7 @@ func (g *Gate) handleInputDispatchMouse(ctx context.Context, req CommandRequest)
 	}
 	var p protocol.VdpDispatchMouseParams
 	if err := json.Unmarshal(req.Params, &p); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("invalid Input.dispatchMouse params: %v", err)}
+		return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("invalid Input.dispatchMouse params: %v", err)))
 	}
 
 	var mods myui.Modifiers
@@ -1129,7 +1127,7 @@ func (g *Gate) handleInputDispatchMouse(ctx context.Context, req CommandRequest)
 		t.Frame()
 		return nil
 	}); err != nil {
-		return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+		return errFromError(req.ID, err)
 	}
 	g.notifyUIUpdated(ctx)
 	return okResp(req.ID, protocol.VdpInputResult{Handled: true})
@@ -1201,7 +1199,7 @@ func (g *Gate) handleShellSendTerminalInput(req CommandRequest) CommandResponse 
 	}
 	if len(req.Params) > 0 {
 		if err := json.Unmarshal(req.Params, &p); err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: fmt.Sprintf("invalid Shell.sendTerminalInput params: %v", err)}
+			return errResp(req.ID, protocol.VdpInvalidParams(fmt.Sprintf("invalid Shell.sendTerminalInput params: %v", err)))
 		}
 	}
 	enter := true
@@ -1211,7 +1209,7 @@ func (g *Gate) handleShellSendTerminalInput(req CommandRequest) CommandResponse 
 	if g.sh != nil && (p.Text != "" || len(req.Params) > 0) {
 		handled, err := g.sh.SendTerminalInput(p.Text, enter)
 		if err != nil {
-			return CommandResponse{ID: req.ID, OK: false, Error: err.Error()}
+			return errFromError(req.ID, err)
 		}
 		return okResp(req.ID, struct {
 			Sent bool `json:"sent"`

@@ -376,6 +376,7 @@ func (st *videoViewState) activeProjectLocked() *dollyCatalogEntry {
 func renderVideoView(w *Workbench, s *shell.Shell) {
 	p := s.Env.Palette
 	st := videoStateFor(w)
+	winCtx := myui.Current()
 	myui.Dynamic(func() {
 		_ = st.rev.Get()
 		if s != nil && s.Rev != nil {
@@ -421,7 +422,7 @@ func renderVideoView(w *Workbench, s *shell.Shell) {
 					}
 					renderDollyGalleryGrid(p, s, st, catalog, visibleLimit)
 				} else {
-					renderDollyStudioView(p, s, st, activeProj)
+					renderDollyStudioView(p, s, st, activeProj, winCtx)
 				}
 			})
 	})
@@ -737,14 +738,14 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewS
 							style.PaddingX(6),
 							style.PaddingY(2),
 							style.Radius(5),
-							style.Background(style.RGBA(14, 13, 12, 0.76)),
+							style.Background(p.Ink.Alpha(0.76)),
 						).
 						Children(func() {
 							myui.Text(formatDollyDuration(item.DurationSecs)).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11),
 								style.FontWeight(500),
-								style.TextColor(style.RGB(252, 252, 251)),
+								style.TextColor(p.OnAccent),
 								style.NoWrap(true),
 							)
 						})
@@ -785,7 +786,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewS
 		})
 }
 
-func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewState, proj *dollyCatalogEntry) {
+func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewState, proj *dollyCatalogEntry, winCtx *myui.Context) {
 	st.mu.Lock()
 	activeFile := st.ActiveFile
 	if activeFile == "" {
@@ -975,6 +976,14 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 	}
 
 	// 3-Pane Studio Body: Collapsible Left Asset/File Tree | Stage + Multi-Track Timeline | Collapsible Right Inspector/Script/Activity
+	// Auto-collapse secondary inspector pane on compact windows (<1100px) so the stage never clips (VV-075).
+	compactWin := false
+	if winW := windowWidthOf(winCtx); winW > 0 && winW < 1100 {
+		compactWin = true
+	}
+	if compactWin {
+		inspectorOpen = false
+	}
 	myui.Row().
 		Label("video-studio-body").
 		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Overflow(style.Clip)).
@@ -1393,7 +1402,7 @@ func renderDollyTimelineBar(
 								kfFrac := float32(math.Max(0, math.Min(1, kf.TimeSecs/dur)))
 								kx := r.X + r.W*kfFrac
 								ky := trackY + 2.5
-								col := p.Wheat
+								col := p.WarnInk
 								if kf.ID == selectedKFID {
 									col = p.Accent
 								}
@@ -1567,7 +1576,7 @@ func renderDollyTimelineBar(
 							border := p.Line
 							if isSel {
 								bg = p.WarnSoft
-								border = p.Wheat
+								border = p.WarnInk
 							}
 							shortTrack := strings.TrimPrefix(cur.Track, "camera.")
 							myui.ButtonBase().
@@ -1592,7 +1601,7 @@ func renderDollyTimelineBar(
 									st.bump(s)
 								}).
 								Children(func() {
-									myui.Text("◆").Style(style.FontSize(10), style.TextColor(p.Wheat))
+									myui.Text("◆").Style(style.FontSize(10), style.TextColor(p.WarnInk))
 									myui.Textf("%s %.2f @%.1fs", shortTrack, cur.Value, cur.TimeSecs).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),

@@ -446,7 +446,6 @@ func (st *notesViewState) applyCanvasTemplateRPC(s *shell.Shell, tpl protocol.Wh
 // renderNotesWhiteboardView mounts the embedded kit/whiteboard engine on a light Papertrails canvas
 // with a floating pure-white tool pill, template picker, undo/redo, zoom/reset pill, and CanvasGuidance.
 func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesViewState) {
-	c := nfColors(p)
 
 	st.mu.Lock()
 	if st.WBCtrl == nil {
@@ -466,7 +465,7 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 
 	myui.Column().
 		Label("notes-whiteboard-view").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(c.warmPageBg)).
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			if guidance.Banner != "" || followActive {
 				myui.Row().
@@ -477,9 +476,9 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 						style.Gap(8),
 						style.Align(style.Center),
 						style.Justify(style.SpaceBetween),
-						style.Background(c.sugBg),
+						style.Background(p.WarnSoft),
 						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(c.sugBorder),
+						style.BorderColor(p.Line),
 					).
 					Children(func() {
 						bannerText := guidance.Banner
@@ -491,7 +490,7 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 							myui.Text(bannerText).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12),
-								style.TextColor(c.ink),
+								style.TextColor(p.Ink),
 							)
 						})
 						components.ActionButton(locales.NotesClear2(), components.ButtonGhost, p).
@@ -564,34 +563,34 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *notesVi
 					})
 				},
 				OverlayHUD: func() {
-					renderWhiteboardHUD(p, c, s, st, ctrl, activeTool, followActive, templateOpen, canUndo, canRedo, zoomPct, dark)
+					renderWhiteboardHUD(p, s, st, ctrl, activeTool, followActive, templateOpen, canUndo, canRedo, zoomPct, dark)
 				},
 			})
 		})
 }
 
-func nfWhitePill(c nfPalette, fn func()) myui.Element {
+func nfWhitePill(p components.Palette, fn func()) myui.Element {
 	return myui.Row().
 		Style(
 			style.Gap(4),
 			style.PaddingX(7),
 			style.PaddingY(4),
 			style.Align(style.Center),
-			style.Radius(11),
-			style.Background(c.canvasBg),
+			style.Radius(components.DefaultRadii.XL),
+			style.Background(p.Elevated),
 			style.BorderWidth(1),
-			style.BorderColor(c.border),
-			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: style.RGBA(0x1C, 0x19, 0x17, 0.10)}),
+			style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
 		).
 		Children(fn)
 }
 
-func wbDockIconBtn(c nfPalette, label, tooltip, iconName string, active bool, onClick func()) {
+func wbDockIconBtn(p components.Palette, label, tooltip, iconName string, active bool, onClick func()) {
 	bg := style.Transparent
-	fg := c.muted
+	fg := p.Muted
 	if active {
-		bg = c.activeRow
-		fg = c.ink
+		bg = p.Selected
+		fg = p.Ink
 	}
 	myui.ButtonBase().
 		Label(label).
@@ -601,9 +600,9 @@ func wbDockIconBtn(c nfPalette, label, tooltip, iconName string, active bool, on
 			style.Height(28),
 			style.Align(style.Center),
 			style.Justify(style.Center),
-			style.Radius(7),
+			style.Radius(components.DefaultRadii.MD),
 			style.Background(bg),
-			style.Hover(style.Background(c.hoverRow)),
+			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
 			style.NoShrink(true),
 		).
@@ -615,7 +614,6 @@ func wbDockIconBtn(c nfPalette, label, tooltip, iconName string, active bool, on
 
 func renderWhiteboardHUD(
 	p components.Palette,
-	c nfPalette,
 	s *shell.Shell,
 	st *notesViewState,
 	ctrl *wb.WhiteboardController,
@@ -633,32 +631,32 @@ func renderWhiteboardHUD(
 		Children(func() {
 			// Top-left compact floating undo/redo pill ONLY (matching note-whiteboard-light.png 1:1)
 			myui.Column().Style(style.Gap(8), style.Align(style.Start)).Children(func() {
-				nfWhitePill(c, func() {
-					undoColor := c.faint
+				nfWhitePill(p, func() {
+					undoColor := p.Faint
 					if canUndo {
-						undoColor = c.ink
+						undoColor = p.Ink
 					}
-					redoColor := c.faint
+					redoColor := p.Faint
 					if canRedo {
-						redoColor = c.ink
+						redoColor = p.Ink
 					}
 					myui.ButtonBase().
 						Label("wb-undo").
 						Tooltip(locales.NotesUndo()).
-						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorPointer)).
+						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(components.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, false) }).
 						Children(func() { components.Icon("undo", 13.5, undoColor) })
 					myui.ButtonBase().
 						Label("wb-redo").
 						Tooltip(locales.NotesRedo()).
-						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Hover(style.Background(c.hoverRow)), style.Cursor(style.CursorPointer)).
+						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(components.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, true) }).
 						Children(func() { components.Icon("retry", 13.5, redoColor) })
 				})
 
 				if templateOpen {
 					myui.Row().Label("wb-template-picker").Style(style.Justify(style.Start)).Children(func() {
-						nfWhitePill(c, func() {
+						nfWhitePill(p, func() {
 							tpls := []struct {
 								id   protocol.WhiteboardMeetingTemplateId
 								text string
@@ -670,7 +668,7 @@ func renderWhiteboardHUD(
 							}
 							for _, tpl := range tpls {
 								cur := tpl
-								nfWhitePillBtn(c, cur.text, "wb-template-"+string(cur.id), "", false, func() {
+								nfWhitePillBtn(p, cur.text, "wb-template-"+string(cur.id), "", false, func() {
 									st.applyCanvasTemplateRPC(s, cur.id)
 								})
 							}
@@ -689,11 +687,11 @@ func renderWhiteboardHUD(
 							style.Width(172),
 							style.Height(112),
 							style.Padding(6),
-							style.Radius(12),
-							style.Background(c.canvasBg),
+							style.Radius(components.DefaultRadii.XL),
+							style.Background(p.Elevated),
 							style.BorderWidth(1),
-							style.BorderColor(c.border),
-							style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: style.RGBA(0x1C, 0x19, 0x17, 0.10)}),
+							style.BorderColor(p.Line),
+							style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
 						).
 						Children(func() {
 							myui.Box().Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).Draw(func(painter *myui.Painter, rect myui.Rect) {
@@ -724,83 +722,83 @@ func renderWhiteboardHUD(
 					myui.Box().Style(style.Width(172), style.NoShrink(true))
 
 					// Centered compact icon-only dock + 问助手 + 实时语音 (matching note-whiteboard-light.png 1:1)
-					nfWhitePill(c, func() {
-						wbDockIconBtn(c, "wb-tool-select", locales.NotesSelect2(), "wbCursor", activeTool.Kind == wb.ToolSelect, func() {
+					nfWhitePill(p, func() {
+						wbDockIconBtn(p, "wb-tool-select", locales.NotesSelect2(), "wbCursor", activeTool.Kind == wb.ToolSelect, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.SelectTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-move-selected", locales.NotesHandMove(), "wbHand", activeTool.Kind == wb.ToolHand, func() {
+						wbDockIconBtn(p, "wb-move-selected", locales.NotesHandMove(), "wbHand", activeTool.Kind == wb.ToolHand, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.HandTool())
 							st.mu.Unlock()
 							st.moveWhiteboardSelectionRPC(s, 40, 20)
 						})
-						wbDockIconBtn(c, "wb-tool-text", locales.NotesText(), "wbText", activeTool.Kind == wb.ToolText, func() {
+						wbDockIconBtn(p, "wb-tool-text", locales.NotesText(), "wbText", activeTool.Kind == wb.ToolText, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.TextTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-template-menu", locales.NotesFrameTemplates(), "wbFrame", templateOpen, func() {
+						wbDockIconBtn(p, "wb-template-menu", locales.NotesFrameTemplates(), "wbFrame", templateOpen, func() {
 							st.mu.Lock()
 							st.WBTemplateOpen = !st.WBTemplateOpen
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-add-sticky", locales.NotesCardAddSticky(), "wbCard", activeTool.Kind == wb.ToolCard, func() {
+						wbDockIconBtn(p, "wb-add-sticky", locales.NotesCardAddSticky(), "wbCard", activeTool.Kind == wb.ToolCard, func() {
 							st.addWhiteboardElementRPC(s, true)
 						})
-						wbDockIconBtn(c, "wb-tool-sticky", locales.NotesSticky(), "wbSticky", activeTool.Kind == wb.ToolSticky, func() {
+						wbDockIconBtn(p, "wb-tool-sticky", locales.NotesSticky(), "wbSticky", activeTool.Kind == wb.ToolSticky, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.StickyTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-add-shape", locales.NotesRectAddShape(), "wbRect", activeTool.Kind == wb.ToolShape, func() {
+						wbDockIconBtn(p, "wb-add-shape", locales.NotesRectAddShape(), "wbRect", activeTool.Kind == wb.ToolShape, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.ShapeTool(wb.ShapeRect))
 							st.mu.Unlock()
 							st.addWhiteboardElementRPC(s, false)
 						})
-						wbDockIconBtn(c, "wb-connect-nodes", locales.NotesArrow(), "wbArrow", activeTool.Kind == wb.ToolArrow, func() {
+						wbDockIconBtn(p, "wb-connect-nodes", locales.NotesArrow(), "wbArrow", activeTool.Kind == wb.ToolArrow, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.ArrowTool())
 							st.mu.Unlock()
 							st.connectWhiteboardNodesRPC(s)
 						})
-						wbDockIconBtn(c, "wb-tool-timeline", locales.NotesTimeline(), "wbTimeline", activeTool.Kind == wb.ToolTimeline, func() {
+						wbDockIconBtn(p, "wb-tool-timeline", locales.NotesTimeline(), "wbTimeline", activeTool.Kind == wb.ToolTimeline, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.TimelineTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-table", locales.NotesTable(), "wbTable", activeTool.Kind == wb.ToolTable, func() {
+						wbDockIconBtn(p, "wb-tool-table", locales.NotesTable(), "wbTable", activeTool.Kind == wb.ToolTable, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.TableTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-pen", locales.NotesPen(), "wbPen", activeTool.Kind == wb.ToolPen, func() {
+						wbDockIconBtn(p, "wb-tool-pen", locales.NotesPen(), "wbPen", activeTool.Kind == wb.ToolPen, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.PenTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-highlighter", locales.NotesHighlighter(), "wbHighlighter", activeTool.Kind == wb.ToolHighlighter, func() {
+						wbDockIconBtn(p, "wb-tool-highlighter", locales.NotesHighlighter(), "wbHighlighter", activeTool.Kind == wb.ToolHighlighter, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.HighlighterTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-eraser", locales.NotesEraser(), "wbEraser", activeTool.Kind == wb.ToolEraser, func() {
+						wbDockIconBtn(p, "wb-tool-eraser", locales.NotesEraser(), "wbEraser", activeTool.Kind == wb.ToolEraser, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.EraserTool())
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-tool-sticker", locales.NotesSticker(), "wbSticker", activeTool.Kind == wb.ToolSticker, func() {
+						wbDockIconBtn(p, "wb-tool-sticker", locales.NotesSticker(), "wbSticker", activeTool.Kind == wb.ToolSticker, func() {
 							st.mu.Lock()
 							st.WBCtrl.SetTool(wb.StickerTool("star"))
 							st.mu.Unlock()
@@ -816,9 +814,9 @@ func renderWhiteboardHUD(
 								style.PaddingX(11),
 								style.Align(style.Center),
 								style.Justify(style.Center),
-								style.Radius(999),
-								style.Background(c.accent),
-								style.Hover(style.Background(c.accentHover)),
+								style.Radius(components.DefaultRadii.Full),
+								style.Background(p.Accent),
+								style.Hover(style.Background(p.AccentHover)),
 								style.Cursor(style.CursorPointer),
 								style.NoShrink(true),
 							).
@@ -838,17 +836,17 @@ func renderWhiteboardHUD(
 							Children(func() {
 								myui.Text(locales.NotesAsk()).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11.5),
+									style.FontSize(11),
 									style.FontWeight(500),
-									style.TextColor(c.onAccent),
+									style.TextColor(p.OnAccent),
 									style.NoWrap(true),
 								)
 							})
 
 						// Subtle ● 实时语音 pill (also toggles CanvasGuidance follow)
-						voiceBg := c.sidebarBg
+						voiceBg := p.Side
 						if followActive {
-							voiceBg = c.activeRow
+							voiceBg = p.Selected
 						}
 						myui.ButtonBase().
 							Label("wb-guidance-follow").
@@ -859,11 +857,11 @@ func renderWhiteboardHUD(
 								style.Gap(5),
 								style.Align(style.Center),
 								style.Justify(style.Center),
-								style.Radius(999),
+								style.Radius(components.DefaultRadii.Full),
 								style.Background(voiceBg),
 								style.BorderWidth(1),
-								style.BorderColor(c.border),
-								style.Hover(style.Background(c.hoverRow)),
+								style.BorderColor(p.Line),
+								style.Hover(style.Background(p.Hover)),
 								style.Cursor(style.CursorPointer),
 								style.NoShrink(true),
 							).
@@ -897,17 +895,17 @@ func renderWhiteboardHUD(
 								components.StatusDot(5, p.Leaf)
 								myui.Text(locales.NotesLiveVoice()).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11.5),
+									style.FontSize(11),
 									style.FontWeight(500),
-									style.TextColor(c.ink),
+									style.TextColor(p.Ink),
 									style.NoWrap(true),
 								)
 							})
 					})
 
 					// Bottom-right Zoom + Fit + Grid + Minimap pill (matching note-whiteboard-light.png 1:1)
-					nfWhitePill(c, func() {
-						nfWhitePillBtn(c, "−", "wb-zoom-out", "", false, func() {
+					nfWhitePill(p, func() {
+						nfWhitePillBtn(p, "−", "wb-zoom-out", "", false, func() {
 							st.mu.Lock()
 							st.WBCamera.Zoom *= 0.85
 							st.WBCamera.ClampZoom()
@@ -918,25 +916,25 @@ func renderWhiteboardHUD(
 							Label("wb-zoom-pct").
 							Style(
 								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(11.5),
-								style.TextColor(c.ink),
+								style.FontSize(11),
+								style.TextColor(p.Ink),
 								style.PaddingX(4),
 								style.NoWrap(true),
 							)
-						nfWhitePillBtn(c, "+", "wb-zoom-in", "", false, func() {
+						nfWhitePillBtn(p, "+", "wb-zoom-in", "", false, func() {
 							st.mu.Lock()
 							st.WBCamera.Zoom *= 1.15
 							st.WBCamera.ClampZoom()
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-zoom-reset", locales.NotesFitView(), "wbFit", false, func() {
+						wbDockIconBtn(p, "wb-zoom-reset", locales.NotesFitView(), "wbFit", false, func() {
 							st.mu.Lock()
 							st.WBCamera.Reset()
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-grid-toggle", locales.NotesToggleGrid(), "wbFrame", false, func() {
+						wbDockIconBtn(p, "wb-grid-toggle", locales.NotesToggleGrid(), "wbFrame", false, func() {
 							st.mu.Lock()
 							if st.WBCtrl.Doc.Meta.Grid == wb.GridArchitectural {
 								st.WBCtrl.Doc.Meta.Grid = wb.GridDots
@@ -946,7 +944,7 @@ func renderWhiteboardHUD(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(c, "wb-minimap-toggle", locales.NotesMinimap(), "wbMinimap", true, func() {
+						wbDockIconBtn(p, "wb-minimap-toggle", locales.NotesMinimap(), "wbMinimap", true, func() {
 							st.bump(s)
 						})
 					})
@@ -955,13 +953,13 @@ func renderWhiteboardHUD(
 		})
 }
 
-func nfWhitePillBtn(c nfPalette, text, label, iconName string, active bool, onClick func()) {
+func nfWhitePillBtn(p components.Palette, text, label, iconName string, active bool, onClick func()) {
 	bg := style.Transparent
-	fg := c.muted
+	fg := p.Muted
 	weight := 500
 	if active {
-		bg = c.accent
-		fg = c.onAccent
+		bg = p.Accent
+		fg = p.OnAccent
 		weight = 600
 	}
 	myui.ButtonBase().
@@ -973,9 +971,9 @@ func nfWhitePillBtn(c nfPalette, text, label, iconName string, active bool, onCl
 			style.Gap(4),
 			style.Align(style.Center),
 			style.Justify(style.Center),
-			style.Radius(7),
+			style.Radius(components.DefaultRadii.MD),
 			style.Background(bg),
-			style.Hover(style.Background(c.hoverRow)),
+			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
 			style.NoShrink(true),
 		).
@@ -987,7 +985,7 @@ func nfWhitePillBtn(c nfPalette, text, label, iconName string, active bool, onCl
 			if text != "" {
 				myui.Text(text).Style(
 					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11.5),
+					style.FontSize(11),
 					style.FontWeight(weight),
 					style.TextColor(fg),
 					style.NoWrap(true),

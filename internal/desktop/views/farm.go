@@ -183,27 +183,19 @@ type farmHudPalette struct {
 }
 
 func resolveFarmHudPalette(p components.Palette, tod pixel.TimeOfDay) farmHudPalette {
-	if p.Dark || tod == pixel.TimeNight {
-		return farmHudPalette{
-			surface:  style.RGBA(0x22, 0x20, 0x1D, 0.88),
-			border:   style.RGBA(0xEC, 0xEB, 0xE8, 0.16),
-			divider:  style.RGBA(0xEC, 0xEB, 0xE8, 0.16),
-			ink:      style.RGB(0xEC, 0xEB, 0xE8),
-			muted:    style.RGB(0xB0, 0xAB, 0xA4),
-			hover:    style.RGBA(0xEC, 0xEB, 0xE8, 0.08),
-			activeBg: style.RGB(0x7F, 0xAE, 0x4F),
-			activeFg: style.RGB(0x19, 0x18, 0x16),
-		}
+	base := p
+	if !base.Dark && tod == pixel.TimeNight {
+		base = components.DarkPalette
 	}
 	return farmHudPalette{
-		surface:  style.RGBA(0xFB, 0xF7, 0xEE, 0.92),
-		border:   style.RGB(0xDF, 0xD4, 0xBE),
-		divider:  style.RGBA(0x7C, 0x64, 0x47, 0.24),
-		ink:      style.RGB(0x2F, 0x23, 0x18),
-		muted:    style.RGB(0x6E, 0x5F, 0x4F),
-		hover:    style.RGBA(0x1C, 0x19, 0x17, 0.05),
-		activeBg: p.Accent,
-		activeFg: p.OnAccent,
+		surface:  base.Elevated.Alpha(0.90),
+		border:   base.Line,
+		divider:  base.Line,
+		ink:      base.Ink,
+		muted:    base.Muted,
+		hover:    base.Hover,
+		activeBg: base.Accent,
+		activeFg: base.OnAccent,
 	}
 }
 

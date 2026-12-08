@@ -232,6 +232,9 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	s.RenderSplitPane = func(sh *shell.Shell) {
 		w.RenderSplitPane(sh)
 	}
+	s.OnOpenQuickSwitcher = func() {
+		w.OpenQuickSwitcher(s, true)
+	}
 	s.OnOpenTerminal = func(cwd string) {
 		w.mu.Lock()
 		w.SplitMode = "terminal"
@@ -258,6 +261,13 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		s.SplitPaneOpen = true
 		s.Bump()
 	}
+}
+
+func windowWidthOf(ctx *myui.Context) float32 {
+	if ctx != nil {
+		return ctx.Size().Get().Width
+	}
+	return 0
 }
 
 func trackSeqSig(sig *myui.Signal[int64]) {
@@ -549,87 +559,23 @@ type labeledSegment struct {
 }
 
 func segmentedTabs(options []labeledSegment, activeID string, block bool, onChange func(id string), p components.Palette) myui.Element {
-	outerAttrs := []style.Attr{
-		style.Height(28),
-		style.Padding(2),
-		style.Gap(2),
-		style.Align(style.Center),
-		style.Radius(components.DefaultRadii.MD),
-		style.Background(p.Side),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
+	segOpts := make([]components.SegmentedOption, len(options))
+	for i, opt := range options {
+		lbl := opt.Display
+		if opt.Count > 0 {
+			lbl = fmt.Sprintf("%s %d", opt.Display, opt.Count)
+		}
+		segOpts[i] = components.SegmentedOption{
+			ID:        opt.ID,
+			Label:     lbl,
+			TestLabel: opt.TestLabel,
+			Icon:      opt.Icon,
+		}
 	}
 	if block {
-		outerAttrs = append(outerAttrs, style.Width(style.Percent(100)))
-	} else {
-		outerAttrs = append(outerAttrs, style.NoShrink(true))
+		return components.SegmentedControlBlock(segOpts, activeID, onChange, p)
 	}
-	return myui.Row().Style(outerAttrs...).Children(func() {
-		for _, opt := range options {
-			o := opt
-			active := o.ID == activeID
-			itemAttrs := []style.Attr{
-				style.Direction(style.Horizontal),
-				style.Height(22),
-				style.PaddingX(10),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Radius(components.DefaultRadii.SM),
-				style.Cursor(style.CursorPointer),
-			}
-			if block {
-				itemAttrs = append(itemAttrs, style.Grow(1), style.MinWidth(0))
-			} else {
-				itemAttrs = append(itemAttrs, style.NoShrink(true))
-			}
-			fg := p.Muted
-			if active {
-				fg = p.Ink
-				itemAttrs = append(itemAttrs,
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
-				)
-			} else {
-				itemAttrs = append(itemAttrs,
-					style.Background(style.Transparent),
-					style.Hover(style.Background(p.Hover)),
-				)
-			}
-			a11yLabel := o.TestLabel
-			if a11yLabel == "" {
-				a11yLabel = o.Display
-			}
-			btn := myui.ButtonBase().Label(a11yLabel).Style(itemAttrs...)
-			if onChange != nil {
-				id := o.ID
-				btn.OnClick(func() { onChange(id) })
-			}
-			btn.Children(func() {
-				if o.Icon != "" {
-					components.Icon(o.Icon, 12, fg)
-				}
-				myui.Text(o.Display).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(fg),
-					style.NoWrap(true),
-				)
-				if o.Count > 0 {
-					myui.Textf("%d", o.Count).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(400),
-						style.TextColor(p.Faint),
-						style.NoWrap(true),
-					)
-				}
-			})
-		}
-	})
+	return components.SegmentedControl(segOpts, activeID, onChange, p)
 }
 
 // statusMark paints VibeValley's Linear-inspired circular status ring/pie glyph
@@ -745,21 +691,5 @@ func softChip(text string, bg, border, fg style.Color, iconName string, iconColo
 }
 
 func countPill(n int, p components.Palette) myui.Element {
-	return myui.Box().Style(
-		style.NoShrink(true),
-		style.Radius(999),
-		style.Background(p.Hover),
-		style.PaddingX(6),
-		style.PaddingY(1.5),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-	).Children(func() {
-		myui.Textf("%d", n).Style(
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(11),
-			style.FontWeight(500),
-			style.TextColor(p.Muted),
-			style.NoWrap(true),
-		)
-	})
+	return components.CountPill(fmt.Sprintf("%d", n), false, p)
 }
