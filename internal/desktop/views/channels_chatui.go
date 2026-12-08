@@ -596,7 +596,7 @@ func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 				myui.Text(s.L("选择表情回应", "Emoji Picker")).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 				components.IconButton("close", s.L("关闭表情选择器", "Close EmojiPicker"), false, p).Label("emoji-picker-close").OnClick(func() {
 					channelExtraMu.Lock()
 					ex.emojiPickerOpen = false
@@ -798,13 +798,13 @@ func (w *Workbench) RenderChannelPanels(
 				case ChannelPanelThread:
 					if threadRoot != nil {
 						myui.Column().Style(style.Padding(10), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-							myui.Text(threadRoot.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+							myui.Text(threadRoot.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 							myui.Text(threadRoot.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.45), style.TextColor(p.Ink))
 						})
 					}
 					for _, rep := range threadReplies {
 						myui.Column().Style(style.Padding(8), style.Gap(2), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-							myui.Text(rep.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Muted))
+							myui.Text(rep.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
 							myui.Text(rep.Body).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink))
 						})
 					}
@@ -848,7 +848,7 @@ func (w *Workbench) RenderChannelPanels(
 						cur := pm
 						myui.Column().Style(style.Padding(10), style.Gap(6), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 								components.ActionButton(s.L("取消置顶", "Unpin"), components.ButtonGhost, p).Label("panel-unpin-" + string(cur.Id)).OnClick(func() {
 									_ = w.SetMessagePinned(s, cur.Id, false)
 								})
@@ -891,7 +891,7 @@ func (w *Workbench) RenderChannelPanels(
 								s.Bump()
 							}).
 							Children(func() {
-								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 								myui.Text(truncateDisplayCols(cur.Text, 90)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 							})
 					}
@@ -1019,7 +1019,7 @@ func (w *Workbench) RenderComposerAutocomplete(s *shell.Shell, p components.Pale
 					}).
 					Children(func() {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							myui.Text(insertTok).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Accent))
+							myui.Text(insertTok).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
 							myui.Text(truncateDisplayCols(cur.Name, 36)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 						})
 						if cur.Note != "" {

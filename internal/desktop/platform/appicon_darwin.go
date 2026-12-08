@@ -15,6 +15,10 @@ const appleFontSmoothingKey = "AppleFontSmoothing"
 
 var fontSmoothingOnce sync.Once
 
+func init() {
+	DisableDefaultFontSmoothing()
+}
+
 // DisableDefaultFontSmoothing disables macOS CoreGraphics' default font-smoothing
 // stroke dilation (10–22% heavier ink) in-memory before text rendering initializes,
 // while preserving any explicit user `defaults` or CLI `-AppleFontSmoothing` setting.

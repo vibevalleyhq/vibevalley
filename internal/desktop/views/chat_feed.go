@@ -850,7 +850,7 @@ func renderChatFeedPromptFooter(
 						myui.Text(fmt.Sprintf("%s (%d)", s.L("待确认权限", "Pending permissions"), len(pendingPerms))).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
 					})

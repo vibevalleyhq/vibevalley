@@ -2668,7 +2668,7 @@ func renderNotesDocWithOutline(
 											myui.Text(docTitle).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(30),
-												style.FontWeight(700),
+												style.FontWeight(600),
 												style.LineHeight(1.2),
 												style.TextColor(c.ink),
 											)
@@ -3048,7 +3048,7 @@ func renderNotesDocWithOutline(
 							myui.Text(nfTr(s, "大纲", "Outline")).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(c.faint),
 								style.PaddingBottom(4),
 							)
@@ -3555,7 +3555,7 @@ func renderNotesExtraDocBlock(
 		myui.Column().Label("notes-block-"+cur.ID).Style(style.Padding(8, 12, 8, 9), style.Gap(4), style.Radius(components.DefaultRadii.SM), style.Background(c.calloutBg), style.BorderWidth(0, 0, 0, 3), style.BorderColor(c.calloutEdge), style.Cursor(style.CursorPointer)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
-				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(c.ink))
+				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
 				myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(c.ink))
 			})
 	case protocol.BlockKindTypeQuote:
@@ -3612,7 +3612,7 @@ func renderNotesExtraDocBlock(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					components.Icon("catalog", 13, c.accent)
-					myui.Text(nfTr(s, "内嵌多维表 Base: ", "Embedded Base: ")+targetID).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(c.ink))
+					myui.Text(nfTr(s, "内嵌多维表 Base: ", "Embedded Base: ")+targetID).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
 				})
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					fIn := myui.TextInput(st.BaseEmbedFilter)
@@ -3698,7 +3698,7 @@ func renderNotesExtraDocBlock(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					components.Icon("video", 13, c.accent)
-					myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(c.ink))
+					myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(c.ink))
 				})
 				playLbl := nfTr(s, "播放", "Play")
 				if playing {
@@ -3873,7 +3873,7 @@ func renderNotesCoverPicker(p components.Palette, c nfPalette, s *shell.Shell, s
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(nfTr(s, "封面预设:", "Cover:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+			myui.Text(nfTr(s, "封面预设:", "Cover:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 			presets := []struct {
 				key   string
 				id    string
@@ -3933,7 +3933,7 @@ func renderNotesSlashMenu(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(nfTr(s, "/ 插入结构块:", "/ Insert Block:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+			myui.Text(nfTr(s, "/ 插入结构块:", "/ Insert Block:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 			items := []struct {
 				id    string
 				label string
@@ -3982,7 +3982,7 @@ func renderNotesUnfurlBar(p components.Palette, c nfPalette, s *shell.Shell, st 
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(nfTr(s, "链接预览:", "Unfurl URL:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+			myui.Text(nfTr(s, "链接预览:", "Unfurl URL:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 			inp := myui.TextInput(st.UnfurlURL)
 			inp.Placeholder("https://github.com/...")
 			inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
@@ -4024,7 +4024,7 @@ func renderNotesAssetDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text(nfTr(s, "导入图片 / 附件:", "Import Image / Attachment:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+				myui.Text(nfTr(s, "导入图片 / 附件:", "Import Image / Attachment:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 				inp := myui.TextInput(st.AssetPathInput)
 				inp.Placeholder(nfTr(s, "本地文件路径（留空上传示例图）", "Local file path (optional)"))
 				inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.FontSize(12), style.TextColor(c.ink))
@@ -4144,7 +4144,7 @@ func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell,
 							st.previewHistoryRPC(s, activeEntry.ID, cur.Frontiers)
 						}).
 						Children(func() {
-							myui.Text(cur.Author+" · "+nfTruncateRunes(cur.Frontiers, 18)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(600), style.TextColor(c.ink))
+							myui.Text(cur.Author+" · "+nfTruncateRunes(cur.Frontiers, 18)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(c.ink))
 							myui.Text(summary).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(c.muted))
 						})
 				}
@@ -4155,7 +4155,7 @@ func renderNotesHistoryDrawer(p components.Palette, c nfPalette, s *shell.Shell,
 					Style(style.Padding(8), style.Gap(6), style.Radius(8), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border)).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text(nfTr(s, "快照预览", "Snapshot Preview")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+							myui.Text(nfTr(s, "快照预览", "Snapshot Preview")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 							nfOliveButton(c, nfTr(s, "恢复此版本", "Restore"), "notes-history-restore", "", func() {
 								st.restoreHistoryRPC(s, activeEntry.ID, preview.Frontiers)
 							})
@@ -4248,7 +4248,7 @@ func renderNotesFilesDrawer(p components.Palette, c nfPalette, s *shell.Shell, s
 			})
 			if selectedPath != "" {
 				myui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
-					myui.Text(selectedPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(600), style.TextColor(c.accent))
+					myui.Text(selectedPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(c.accent))
 					ed := myui.TextInput(st.FileEditorDraft).Label("notes-file-editor-input")
 					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(6), style.Background(c.canvasBg), style.BorderWidth(1), style.BorderColor(c.border), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.ink))
 					nfOliveButton(c, nfTr(s, "保存文件", "Save File"), "notes-file-save", "", func() {
@@ -4752,7 +4752,7 @@ func renderNotesLibraryGallery(p components.Palette, c nfPalette, s *shell.Shell
 											myui.Text(nfTruncateRunes(card.title, 20)).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12.5),
-												style.FontWeight(600),
+												style.FontWeight(500),
 												style.TextColor(c.ink),
 												style.NoWrap(true),
 											)
@@ -4884,7 +4884,7 @@ func renderNotesLibraryCardPreview(c nfPalette, st *notesViewState, card library
 					myui.Text(nfTruncateRunes(card.title, 20)).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11.5),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(c.ink),
 						style.NoWrap(true),
 					)
@@ -5302,7 +5302,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 										st.mu.Unlock()
 										st.bump(s)
 									}).Children(func() {
-										myui.Text("1").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.OnAccent))
+										myui.Text("1").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
 									})
 									if !unresolvedOnly {
 										myui.ButtonBase().Label("media-pin-2").Style(
@@ -5314,7 +5314,7 @@ func renderNotesMediaView(p components.Palette, c nfPalette, s *shell.Shell, st 
 											st.mu.Unlock()
 											st.bump(s)
 										}).Children(func() {
-											myui.Text("2").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.OnAccent))
+											myui.Text("2").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
 										})
 									}
 								})

@@ -532,7 +532,7 @@ func renderMediaGrid(
 						myui.Text(prompt).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12.5),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(c.ink),
 						)
 						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
@@ -899,7 +899,7 @@ func renderMediaInspector(p components.Palette, c nfPalette, s *shell.Shell, st 
 
 			if selected.Problem != "" {
 				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(8)).Children(func() {
-					myui.Text(nfTr(s, "异常信息", "Problem")).Style(style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Berry))
+					myui.Text(nfTr(s, "异常信息", "Problem")).Style(style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Berry))
 					myui.Text(selected.Problem).Style(style.FontSize(11.5), style.TextColor(c.ink))
 				})
 			}

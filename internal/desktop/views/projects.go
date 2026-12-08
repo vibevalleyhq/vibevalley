@@ -91,6 +91,8 @@ type projectRepoEntry struct {
 	CommitsList    []projectGitCommit
 	Tree           []widgets.TreeItemNode
 	TreeLoaded     bool
+	GitLoaded      bool
+	DiskLoading    bool
 }
 
 type projectsViewState struct {
@@ -135,6 +137,7 @@ type projectsViewState struct {
 	SelectedFileError      string
 	TerminalState          *surfaces.TerminalSurfaceState
 	PTYs                   map[string]*projectPTYHandle
+	PTYSpawning            map[string]bool
 	CommitNotice           string
 	PRNotice               string
 	MountError             string
@@ -215,6 +218,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		DiffMode:              widgets.DiffUnified,
 		TerminalState:         surfaces.NewTerminalSurfaceState(),
 		PTYs:                  make(map[string]*projectPTYHandle),
+		PTYSpawning:           make(map[string]bool),
 		ActiveRuntime:         "antigravity",
 		ActiveModel:           "",
 		ActiveEffort:          "medium",
@@ -244,11 +248,28 @@ func (st *projectsViewState) bump(s *shell.Shell) {
 	}
 }
 
+func (st *projectsViewState) ensureTasksLocked() *kitcore.TaskGroup {
+	if st.StreamTasks == nil {
+		st.StreamTasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.StreamTasks
+}
+
+// wakeFromBackground safely triggers a projects UI rebuild from any non-UI goroutine
+// without mutating MyGo reactive signals off the UI thread.
+func (st *projectsViewState) wakeFromBackground(s *shell.Shell) {
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			st.bump(s)
+		})
+	}
+}
+
 func rpcTimeoutCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 2*time.Second)
 }
 
-func (st *projectsViewState) bootstrapRPCs(s *shell.Shell) {
+func (st *projectsViewState) scheduleBootstrap(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
@@ -258,10 +279,27 @@ func (st *projectsViewState) bootstrapRPCs(s *shell.Shell) {
 		return
 	}
 	st.RPCBootstrapped = true
+	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 
-	st.fetchRepoListRPC(s)
-	st.fetchCatalogMetadataRPCs(s)
+	if !platform.IsAppRunning() {
+		st.fetchRepoListRPC(s)
+		st.fetchCatalogMetadataRPCs(s)
+		return
+	}
+
+	tg.Go("projects-bootstrap", func(_ context.Context) {
+		st.fetchRepoListRPC(s)
+		st.wakeFromBackground(s)
+		st.mu.Lock()
+		active := st.activeRepoLocked()
+		st.mu.Unlock()
+		if active != nil {
+			st.scheduleRepoDiskRefresh(s, active)
+		}
+		st.fetchCatalogMetadataRPCs(s)
+		st.wakeFromBackground(s)
+	})
 }
 
 // fetchRepoListRPC loads real local repositories from the server via repo.list.
@@ -317,49 +355,67 @@ func (st *projectsViewState) fetchCatalogMetadataRPCs(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
 
-	if reply, err := s.Bridge.Call(ctx, protocol.EndpointAgentList.Op(), nil); err == nil && len(reply.Payload) > 0 {
-		var agents []protocol.Agent
-		if json.Unmarshal(reply.Payload, &agents) == nil {
-			st.mu.Lock()
-			st.Agents = agents
-			st.mu.Unlock()
-		}
-	}
-
-	if reply, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeList.Op(), nil); err == nil && len(reply.Payload) > 0 {
-		var runtimes []protocol.RuntimeInfo
-		if json.Unmarshal(reply.Payload, &runtimes) == nil && len(runtimes) > 0 {
-			st.mu.Lock()
-			st.Runtimes = runtimes
-			rtID, defModel := PickPreferredRuntime(runtimes, st.ActiveRuntime, st.UserPickedRuntime)
-			if rtID != "" {
-				st.ActiveRuntime = rtID
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		reply, err := s.Bridge.Call(ctx, protocol.EndpointAgentList.Op(), nil)
+		cancel()
+		if err == nil && len(reply.Payload) > 0 {
+			var agents []protocol.Agent
+			if json.Unmarshal(reply.Payload, &agents) == nil {
+				st.mu.Lock()
+				st.Agents = agents
+				st.mu.Unlock()
 			}
-			if defModel != "" && !st.UserPickedRuntime {
-				st.ActiveModel = defModel
+		}
+	}
+
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		reply, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeList.Op(), nil)
+		cancel()
+		if err == nil && len(reply.Payload) > 0 {
+			var runtimes []protocol.RuntimeInfo
+			if json.Unmarshal(reply.Payload, &runtimes) == nil && len(runtimes) > 0 {
+				st.mu.Lock()
+				st.Runtimes = runtimes
+				rtID, defModel := PickPreferredRuntime(runtimes, st.ActiveRuntime, st.UserPickedRuntime)
+				if rtID != "" {
+					st.ActiveRuntime = rtID
+				}
+				if defModel != "" && !st.UserPickedRuntime {
+					st.ActiveModel = defModel
+				}
+				st.mu.Unlock()
 			}
-			st.mu.Unlock()
 		}
 	}
 
-	if reply, err := s.Bridge.Call(ctx, protocol.EndpointIssueList.Op(), protocol.IssueFilter{}); err == nil && len(reply.Payload) > 0 {
-		var issues []protocol.Issue
-		if json.Unmarshal(reply.Payload, &issues) == nil {
-			st.mu.Lock()
-			st.RepoIssues = issues
-			st.mu.Unlock()
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		reply, err := s.Bridge.Call(ctx, protocol.EndpointIssueList.Op(), protocol.IssueFilter{})
+		cancel()
+		if err == nil && len(reply.Payload) > 0 {
+			var issues []protocol.Issue
+			if json.Unmarshal(reply.Payload, &issues) == nil {
+				st.mu.Lock()
+				st.RepoIssues = issues
+				st.mu.Unlock()
+			}
 		}
 	}
 
-	if reply, err := s.Bridge.Call(ctx, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{}); err == nil && len(reply.Payload) > 0 {
-		var notes []protocol.Note
-		if json.Unmarshal(reply.Payload, &notes) == nil {
-			st.mu.Lock()
-			st.RepoNotes = notes
-			st.mu.Unlock()
+	{
+		ctx, cancel := rpcTimeoutCtx()
+		reply, err := s.Bridge.Call(ctx, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
+		cancel()
+		if err == nil && len(reply.Payload) > 0 {
+			var notes []protocol.Note
+			if json.Unmarshal(reply.Payload, &notes) == nil {
+				st.mu.Lock()
+				st.RepoNotes = notes
+				st.mu.Unlock()
+			}
 		}
 	}
 }
@@ -398,8 +454,10 @@ func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
 			continue
 		}
 		cwd := filepath.Clean(strings.TrimSpace(*sess.Cwd))
-		if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
-			continue
+		if !platform.IsAppRunning() {
+			if info, err := os.Stat(cwd); err != nil || !info.IsDir() {
+				continue
+			}
 		}
 		if entry, ok := existingByPath[cwd]; ok {
 			attachSessionToRepoLayout(entry, sess)
@@ -416,7 +474,9 @@ func (st *projectsViewState) syncReposFromBridgeLocked(s *shell.Shell) {
 		st.ActiveRepoID = st.Repos[0].ID
 	}
 	if active := st.activeRepoLocked(); active != nil {
-		st.syncActiveRepoSelectionLocked(active)
+		if !platform.IsAppRunning() {
+			st.syncActiveRepoSelectionLocked(active)
+		}
 	}
 }
 
@@ -472,10 +532,33 @@ func buildRealProjectRepoEntry(name, repoPath string, branchHint *string, sessio
 		layout.ActiveSession = 0
 	}
 
-	gitSnap := inspectRealGitRepo(clean)
-	branch := gitSnap.Branch
-	if branch == "" && branchHint != nil {
+	branch := ""
+	if branchHint != nil {
 		branch = *branchHint
+	}
+
+	// In live GUI mode, construct a lightweight entry immediately and hydrate
+	// git status / file tree asynchronously so clicking Projects never blocks the UI thread.
+	if platform.IsAppRunning() {
+		return &projectRepoEntry{
+			ID:             id,
+			Name:           name,
+			Path:           clean,
+			IsGit:          true,
+			Branch:         branch,
+			Layout:         layout,
+			ActiveWorktree: clean,
+			Worktrees: []projectWorktreeItem{{
+				Path:   clean,
+				Branch: branch,
+				Main:   true,
+			}},
+		}
+	}
+
+	gitSnap := inspectRealGitRepo(clean)
+	if gitSnap.Branch != "" {
+		branch = gitSnap.Branch
 	}
 
 	entry := &projectRepoEntry{
@@ -494,20 +577,51 @@ func buildRealProjectRepoEntry(name, repoPath string, branchHint *string, sessio
 		Changes:        gitSnap.Changes,
 		Branches:       gitSnap.Branches,
 		CommitsList:    gitSnap.CommitsList,
+		GitLoaded:      true,
 	}
 	entry.Tree = scanRealRepoFileTree(clean)
 	entry.TreeLoaded = true
 	return entry
 }
 
+func (st *projectsViewState) scheduleRepoDiskRefresh(s *shell.Shell, repo *projectRepoEntry) {
+	if repo == nil {
+		return
+	}
+	if !platform.IsAppRunning() {
+		st.refreshRepoDiskState(repo)
+		return
+	}
+	st.mu.Lock()
+	if repo.DiskLoading {
+		st.mu.Unlock()
+		return
+	}
+	repo.DiskLoading = true
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	tg.Go("projects-disk-"+repo.ID, func(_ context.Context) {
+		defer func() {
+			st.mu.Lock()
+			repo.DiskLoading = false
+			st.mu.Unlock()
+		}()
+		st.refreshRepoDiskState(repo)
+		st.wakeFromBackground(s)
+	})
+}
+
 func (st *projectsViewState) refreshRepoDiskState(repo *projectRepoEntry) {
 	if repo == nil {
 		return
 	}
+	st.mu.Lock()
 	targetDir := repo.ActiveWorktree
 	if targetDir == "" {
 		targetDir = repo.Path
 	}
+	st.mu.Unlock()
 	gitSnap := inspectRealGitRepo(targetDir)
 	tree := scanRealRepoFileTree(targetDir)
 
@@ -526,6 +640,7 @@ func (st *projectsViewState) refreshRepoDiskState(repo *projectRepoEntry) {
 	repo.CommitsList = gitSnap.CommitsList
 	repo.Tree = tree
 	repo.TreeLoaded = true
+	repo.GitLoaded = true
 	st.syncActiveRepoSelectionLocked(repo)
 	st.mu.Unlock()
 }
@@ -548,11 +663,13 @@ func (st *projectsViewState) syncActiveRepoSelectionLocked(repo *projectRepoEntr
 		st.SelectedDiffStaged = found.Staged
 	}
 	if found != nil {
-		wt := repo.ActiveWorktree
-		if wt == "" {
-			wt = repo.Path
+		if st.ActiveRightTab == rightTabChanges || !platform.IsAppRunning() {
+			wt := repo.ActiveWorktree
+			if wt == "" {
+				wt = repo.Path
+			}
+			st.DiffOldText, st.DiffNewText = loadRealGitFileDiff(wt, *found)
 		}
-		st.DiffOldText, st.DiffNewText = loadRealGitFileDiff(wt, *found)
 	} else {
 		st.SelectedDiffPath = ""
 		st.DiffOldText = ""
@@ -678,13 +795,36 @@ func (st *projectsViewState) ensurePTYLocked(s *shell.Shell, termID, cwd string,
 		h.SetTheme(pal)
 		return h
 	}
-	h, _ := SpawnProjectTerminal(cwd, pal, func() {
-		if s != nil {
-			s.WakeFromBackground()
-		}
+	if !platform.IsAppRunning() {
+		h, _ := SpawnProjectTerminal(cwd, pal, func() {
+			if s != nil {
+				s.WakeFromBackground()
+			}
+		})
+		st.PTYs[termID] = h
+		return h
+	}
+	if st.PTYSpawning == nil {
+		st.PTYSpawning = make(map[string]bool)
+	}
+	if st.PTYSpawning[termID] {
+		return nil
+	}
+	st.PTYSpawning[termID] = true
+	tg := st.ensureTasksLocked()
+	tg.Go("projects-pty-"+termID, func(_ context.Context) {
+		h, _ := SpawnProjectTerminal(cwd, pal, func() {
+			if s != nil {
+				s.WakeFromBackground()
+			}
+		})
+		st.mu.Lock()
+		delete(st.PTYSpawning, termID)
+		st.PTYs[termID] = h
+		st.mu.Unlock()
+		st.wakeFromBackground(s)
 	})
-	st.PTYs[termID] = h
-	return h
+	return nil
 }
 
 func (st *projectsViewState) closePTYLocked(termID string) {
@@ -1311,7 +1451,7 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 	st := projectsStateFor(w)
 	_ = st.rev.Get()
 
-	st.bootstrapRPCs(s)
+	st.scheduleBootstrap(s)
 
 	st.mu.Lock()
 	st.syncReposFromBridgeLocked(s)
@@ -1326,6 +1466,7 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 	repos := make([]*projectRepoEntry, len(st.Repos))
 	copy(repos, st.Repos)
 	activeRepo := st.activeRepoLocked()
+	needActiveHydrate := activeRepo != nil && !activeRepo.GitLoaded && !activeRepo.DiskLoading
 	diffMode := st.DiffMode
 	selectedDiffPath := st.SelectedDiffPath
 	selectedDiffStaged := st.SelectedDiffStaged
@@ -1335,6 +1476,10 @@ func renderProjectsView(w *Workbench, s *shell.Shell) {
 	prNotice := st.PRNotice
 	branchNotice := st.BranchNotice
 	st.mu.Unlock()
+
+	if needActiveHydrate {
+		st.scheduleRepoDiskRefresh(s, activeRepo)
+	}
 
 	myui.Row().
 		Label("projects-view").
@@ -1986,7 +2131,7 @@ func renderRuntimeEmblem(p components.Palette, runtime string, selected, working
 			myui.Text("A").Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(11.5),
-				style.FontWeight(700),
+				style.FontWeight(500),
 				style.TextColor(fg),
 				style.NoWrap(true),
 			)
@@ -2617,8 +2762,8 @@ func renderRightHubTabBar(
 					OnClick(func() {
 						switch cur.id {
 						case rightTabChanges, rightTabBranches, rightTabCommits, rightTabFiles:
-							st.refreshRepoDiskState(repo)
 							st.switchRightHubTab(s, cur.id, false)
+							st.scheduleRepoDiskRefresh(s, repo)
 						case rightTabTerminal:
 							st.openOrFocusRightTerminal(p, s, repo)
 						case rightTabTrajectory:
@@ -3105,7 +3250,7 @@ func renderRightBranchesTab(
 							style.Padding(0, 4, 2, 4),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Faint),
 						)
 						for _, br := range localBranches {
@@ -3179,7 +3324,7 @@ func renderRightBranchesTab(
 								style.Padding(0, 4, 2, 4),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Faint),
 							)
 							for _, item := range worktrees {
@@ -3247,7 +3392,7 @@ func renderRightBranchesTab(
 								style.Padding(0, 4, 2, 4),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Faint),
 							)
 							for _, br := range remoteBranches {
@@ -3353,7 +3498,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 							myui.Text(selCommit.ShortHash).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Accent),
 								style.NoWrap(true),
 							)
@@ -3800,7 +3945,7 @@ func renderCompanionGitDiff(
 						style.Padding(0, 2, 2, 2),
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Faint),
 					)
 					for _, ch := range list {
@@ -3855,7 +4000,7 @@ func renderCompanionGitDiff(
 											style.Width(12),
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(11),
-											style.FontWeight(600),
+											style.FontWeight(500),
 											style.TextColor(statusCol),
 										)
 										myui.Text(cur.Path).Style(
@@ -4042,7 +4187,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 						myui.Text(fmt.Sprintf("%s (%d)", s.L("本会话改动文件", "Edited Files"), len(editedFiles))).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Faint),
 						)
 						for _, fp := range editedFiles {
@@ -4093,7 +4238,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 					myui.Text(s.L("执行轨迹", "Execution Trajectory")).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 					if sid != "" {
@@ -4298,9 +4443,18 @@ func (st *projectsViewState) selectRepo(s *shell.Shell, repo *projectRepoEntry) 
 		sid = sess.SessionID()
 	}
 	st.mu.Unlock()
-	st.refreshRepoDiskState(repo)
+	st.scheduleRepoDiskRefresh(s, repo)
 	if sid != "" {
-		st.loadSessionEventsRPC(s, sid)
+		if platform.IsAppRunning() {
+			st.mu.Lock()
+			tg := st.ensureTasksLocked()
+			st.mu.Unlock()
+			tg.Go("projects-session-events-"+sid, func(_ context.Context) {
+				_, _ = st.fetchSessionEventsAndWake(s, sid)
+			})
+		} else {
+			st.loadSessionEventsRPC(s, sid)
+		}
 	}
 	st.bump(s)
 }

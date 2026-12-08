@@ -373,7 +373,7 @@ func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeXS.Size),
-			style.FontWeight(500),
+			style.FontWeight(FontWeightRegular),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
@@ -399,7 +399,7 @@ func CountPill(count string, active bool, p Palette) myui.Element {
 		myui.Text(count).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.Size2XS.Size),
-			style.FontWeight(500),
+			style.FontWeight(FontWeightRegular),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
@@ -441,7 +441,7 @@ func AvatarChip(initials string, size float32, bg, fg style.Color) myui.Element 
 		myui.Text(initials).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(fontSize),
-			style.FontWeight(500),
+			style.FontWeight(FontWeightRegular),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)

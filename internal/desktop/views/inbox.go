@@ -310,7 +310,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 											myui.Text(s.L("工作台待关注", "Attention Queue")).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(12.5),
-												style.FontWeight(600),
+												style.FontWeight(500),
 												style.TextColor(p.Ink),
 											)
 											countPill(len(visible), p)
@@ -394,7 +394,7 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 				myui.Text(statusLabel).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12.5),
-					style.FontWeight(600),
+					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
 				if inbox.CallReason != "" {
@@ -451,7 +451,7 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 						myui.Text(s.L("结束通话", "End Call")).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
 							style.NoWrap(true),
 						)
@@ -476,7 +476,7 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 						myui.Text(s.L("发起语音", "Start Call")).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
 							style.NoWrap(true),
 						)
@@ -534,7 +534,7 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 								myui.Text(item.Who).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(12.5),
-									style.FontWeight(600),
+									style.FontWeight(500),
 									style.TextColor(p.Ink),
 									style.NoWrap(true),
 								)

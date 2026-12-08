@@ -237,7 +237,7 @@ func (w *Workbench) ensureBoardCommentsLoaded(s *shell.Shell, issueID protocol.I
 			}
 		}
 		boardExtraMu.Unlock()
-		s.Bump()
+		s.WakeFromBackground()
 	})
 }
 

@@ -554,7 +554,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 					Children(func() {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Text(nfTr(s, "关联记录 / 负责人 / 标签选择器 (BaseRowPicker)", "Relation / Agent / Pill Picker")).Style(
-								style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(c.ink))
+								style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(c.ink))
 							components.ActionButton(nfTr(s, "关闭", "Close"), components.ButtonGhost, p).
 								Label("base-row-picker-close").
 								OnClick(func() {
@@ -659,7 +659,7 @@ func renderBaseTableView(
 							myui.Text(col.Name).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(c.muted),
 								style.NoWrap(true),
 							)
@@ -742,7 +742,7 @@ func renderBaseTableView(
 										myui.Text(txt).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(12),
-											style.FontWeight(600),
+											style.FontWeight(500),
 											style.TextColor(c.accent),
 											style.NoWrap(true),
 										)
@@ -1095,7 +1095,7 @@ func renderBaseCalendarView(p components.Palette, c nfPalette, s *shell.Shell, s
 							myui.Text(d).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(12),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(c.ink),
 							)
 							components.PillBadge(formatCount(len(items)), p)

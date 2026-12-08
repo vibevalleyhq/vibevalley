@@ -193,11 +193,21 @@ var DefaultControlHeights = ControlHeightTokens{
 	Input:   32,
 }
 
+// Semantic font weights for desktop UI typography.
+// Reserve FontWeightSemibold (600) for primary headings/titles/KPIs; avoid >= 700 in chrome.
+const (
+	FontWeightRegular  = 400
+	FontWeightMedium   = 500
+	FontWeightSemibold = 600
+)
+
 // DefaultTypography provides cross-platform CJK-safe font fallback stacks and scales.
-// Leading with system-ui lets CoreText use SF Pro with optical PingFang SC CJK fallback,
-// avoiding artificially heavy Latin stems while keeping crisp Chinese glyph metrics.
+// Leading with system-ui without an explicit PingFang SC entry lets macOS CoreText
+// cascade natively to the lighter optical .PingFangUITextSC UI face (instead of the
+// ~10-11% heavier print PingFangSC-Medium/Semibold face), while Windows and Linux
+// fall back cleanly to Microsoft YaHei / Noto Sans CJK SC.
 var DefaultTypography = TypographyTokens{
-	Sans:         "system-ui, PingFang SC, Microsoft YaHei, Noto Sans CJK SC, sans-serif",
+	Sans:         "system-ui, -apple-system, Microsoft YaHei, Noto Sans CJK SC, sans-serif",
 	Mono:         "Menlo, Consolas, JetBrains Mono, ui-monospace, SFMono-Regular, monospace",
 	TerminalMono: "Maple Mono NF CN, Menlo, Consolas, ui-monospace, monospace",
 	Size2XS:      TextScale{Size: 11, LineHeight: 1.2727},

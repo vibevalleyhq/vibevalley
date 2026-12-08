@@ -861,7 +861,7 @@ func (w *Workbench) renderChannelSidebar(
 						myui.Text(s.L("已归档", "ARCHIVED")).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(10.5),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Faint),
 							style.PaddingX(8),
 							style.PaddingY(4),
@@ -1215,7 +1215,7 @@ func (w *Workbench) renderChannelTimelinePane(
 						myui.Text("#").Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.WarnInk),
 							style.NoWrap(true),
 						)
@@ -2480,7 +2480,7 @@ func greenUnreadPill(n int, p components.Palette) myui.Element {
 		myui.Text(fmt.Sprintf("%d", n)).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(10.5),
-			style.FontWeight(600),
+			style.FontWeight(500),
 			style.TextColor(p.OnAccent),
 			style.NoWrap(true),
 		)

@@ -1678,23 +1678,6 @@ func renderDollyNodesTab(p components.Palette, s *shell.Shell, st *videoViewStat
 		selectedRow = &cp
 	}
 
-	if selectedRow != nil {
-		st.mu.Lock()
-		if st.SyncedPropNodeID != selectedRow.ID {
-			st.SyncedPropNodeID = selectedRow.ID
-			st.PropFillInput.Set(selectedRow.FillHex)
-			txt := ""
-			if selectedRow.NodePtr != nil {
-				txt = selectedRow.NodePtr.Text
-				if txt == "" {
-					txt = selectedRow.NodePtr.Label
-				}
-			}
-			st.PropTextInput.Set(txt)
-		}
-		st.mu.Unlock()
-	}
-
 	myui.Column().Label("video-inspector-nodes").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
 		myui.Box().Style(style.Padding(8, 10, 8, 10), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
 			components.SearchField(st.OutlineSearch, s.L("筛选场景节点...", "Filter scene nodes..."), p)
@@ -1726,7 +1709,16 @@ func renderDollyNodesTab(p components.Palette, s *shell.Shell, st *videoViewStat
 						OnClick(func() {
 							st.mu.Lock()
 							st.SelectedNodeID = r.ID
-							st.SyncedPropNodeID = ""
+							st.SyncedPropNodeID = r.ID
+							st.PropFillInput.Set(r.FillHex)
+							txt := ""
+							if r.NodePtr != nil {
+								txt = r.NodePtr.Text
+								if txt == "" {
+									txt = r.NodePtr.Label
+								}
+							}
+							st.PropTextInput.Set(txt)
 							st.mu.Unlock()
 							st.bump(s)
 						}).

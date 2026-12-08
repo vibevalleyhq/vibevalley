@@ -84,7 +84,7 @@ func SwarmPanel(
 						myui.Text(projectsTruncateRunes(title, 28)).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
@@ -138,7 +138,7 @@ func renderSwarmOverviewTab(
 						myui.Text(*swarm.Overview.GoalTitle).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12.5),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
 					}
@@ -207,7 +207,7 @@ func renderSwarmOverviewTab(
 										myui.Text(name).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(11),
-											style.FontWeight(600),
+											style.FontWeight(500),
 											style.TextColor(p.Ink),
 											style.NoWrap(true),
 										)
@@ -264,7 +264,7 @@ func renderSwarmOverviewTab(
 						}).
 						Children(func() {
 							components.StatusDot(6, swarmMemberDotColor(m.State, p))
-							myui.Text(m.Name).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Ink))
+							myui.Text(m.Name).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
 							components.Tag(string(m.State), swarmMemberTone(m.State), p)
 							if m.Task != nil && *m.Task != "" {
 								myui.Text(projectsTruncateRunes(*m.Task, 52)).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
@@ -359,7 +359,7 @@ func renderSwarmRosterTab(
 					return
 				}
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(sel.Name).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+					myui.Text(sel.Name).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 					components.Tag(string(sel.State), swarmMemberTone(sel.State), p)
 					if sel.Model != nil && *sel.Model != "" {
 						components.PillBadge(*sel.Model, p)
@@ -454,7 +454,7 @@ func renderSwarmBoardTab(
 							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									myui.Text(fmt.Sprintf("#%d", m.Seq)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
-									myui.Text(m.Agent).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Ink))
+									myui.Text(m.Agent).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
 								})
 								myui.Text(m.Time).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 							})

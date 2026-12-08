@@ -194,7 +194,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 																style.MinWidth(0),
 																style.Font(components.DefaultTypography.Sans),
 																style.FontSize(12.5),
-																style.FontWeight(600),
+																style.FontWeight(500),
 																style.TextColor(p.Ink),
 																style.NoWrap(true),
 															)
@@ -224,7 +224,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 										myui.Text(s.L("本机与远端环境", "MACHINES")).Style(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(10.5),
-											style.FontWeight(600),
+											style.FontWeight(500),
 											style.TextColor(p.Faint),
 											style.PaddingX(4),
 										)

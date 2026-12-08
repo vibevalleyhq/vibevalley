@@ -502,7 +502,7 @@ func (s *Shell) renderOpeningView(p components.Palette) {
 			myui.Text("VibeValley").Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(components.DefaultTypography.Size2XL.Size),
-				style.FontWeight(700),
+				style.FontWeight(600),
 				style.TextColor(p.Ink),
 			)
 			myui.Text(s.L("正在唤醒本机工作台...", "Starting native workspace...")).Style(
@@ -734,7 +734,7 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(components.DefaultTypography.Size2XS.Size),
-				style.FontWeight(500),
+				style.FontWeight(400),
 				style.TextColor(textColor),
 				style.NoWrap(true),
 			)
@@ -789,10 +789,14 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 				)
 			}
 			components.Icon(it.Icon, 24, iconColor)
+			navWeight := style.Weight(components.FontWeightRegular)
+			if active {
+				navWeight = style.Weight(components.FontWeightMedium)
+			}
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(components.DefaultTypography.Size2XS.Size),
-				style.FontWeight(500),
+				style.FontWeight(navWeight),
 				style.TextColor(textColor),
 				style.NoWrap(true),
 			)
@@ -818,7 +822,7 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 					myui.Text(badgeText).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(components.DefaultTypography.Size2XS.Size),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.BarkDark),
 						style.NoWrap(true),
 					)
@@ -832,7 +836,7 @@ func (s *Shell) renderDefaultPlaceholder(p components.Palette) {
 		myui.Text(routeDisplayName(s.Route)).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(components.DefaultTypography.SizeXL.Size),
-			style.FontWeight(600),
+			style.FontWeight(500),
 			style.TextColor(p.Ink),
 		)
 	})

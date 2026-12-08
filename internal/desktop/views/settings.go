@@ -570,7 +570,7 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 									myui.Text(g.title).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
-										style.FontWeight(600),
+										style.FontWeight(500),
 										style.TextColor(c.faint),
 									)
 								})
@@ -688,7 +688,7 @@ func settingsGroupHeader(c nfPalette, left, right string) {
 		myui.Text(left).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(12),
-			style.FontWeight(600),
+			style.FontWeight(500),
 			style.TextColor(c.muted),
 		)
 		if right != "" {

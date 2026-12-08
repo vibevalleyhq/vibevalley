@@ -11,8 +11,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -22,6 +24,8 @@ func init() {
 
 type agentsViewState struct {
 	loaded           bool
+	loading          bool
+	tasks            *kitcore.TaskGroup
 	agents           []protocol.Agent
 	templates        []protocol.AgentTemplate
 	runtimes         []protocol.RuntimeInfo
@@ -424,7 +428,7 @@ func renderAgentsGroupSection(title string, count int, action func(), p componen
 				myui.Text(title).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
-					style.FontWeight(600),
+					style.FontWeight(500),
 					style.TextColor(p.Muted),
 				)
 				if count > 0 {
@@ -486,13 +490,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
-					agentsStateMu.Lock()
-					if st.selectedAgentID == ag.Id {
-						st.selectedAgentID = ""
-					} else {
-						st.selectedAgentID = ag.Id
-					}
-					agentsStateMu.Unlock()
+					toggleSelectAgent(st, ag)
 					s.Bump()
 				}).
 				Children(func() {
@@ -567,9 +565,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 					components.Icon("lock", 13, p.Faint)
 				})
 				components.IconButton("next", s.L("查看主助手配置", "Inspect orchestrator"), false, p).OnClick(func() {
-					agentsStateMu.Lock()
-					st.selectedAgentID = ag.Id
-					agentsStateMu.Unlock()
+					selectAgentItem(st, ag)
 					s.Bump()
 				})
 			})
@@ -613,13 +609,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 					style.Cursor(style.CursorPointer),
 				).
 				OnClick(func() {
-					agentsStateMu.Lock()
-					if st.selectedAgentID == ag.Id {
-						st.selectedAgentID = ""
-					} else {
-						st.selectedAgentID = ag.Id
-					}
-					agentsStateMu.Unlock()
+					toggleSelectAgent(st, ag)
 					s.Bump()
 				}).
 				Children(func() {
@@ -693,9 +683,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 					s.Bump()
 				}, p)
 				components.IconButton("next", s.L("查看队友配置", "Inspect agent"), false, p).OnClick(func() {
-					agentsStateMu.Lock()
-					st.selectedAgentID = ag.Id
-					agentsStateMu.Unlock()
+					selectAgentItem(st, ag)
 					s.Bump()
 				})
 			})
@@ -703,14 +691,6 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 }
 
 func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palette, st *agentsViewState, ag protocol.Agent, rt protocol.RuntimeInfo) {
-	agentsStateMu.Lock()
-	if st.editSyncedID != ag.Id {
-		st.editSyncedID = ag.Id
-		st.editName.Set(ag.Name)
-		st.editDuty.Set(ag.Duty)
-	}
-	agentsStateMu.Unlock()
-
 	rtName := rt.Preset.Label
 	if rtName == "" {
 		rtName = ag.Runtime
@@ -1368,14 +1348,73 @@ func agentAvatarHint(ag protocol.Agent) string {
 	}
 }
 
+func selectAgentItem(st *agentsViewState, ag protocol.Agent) {
+	agentsStateMu.Lock()
+	st.selectedAgentID = ag.Id
+	if st.editSyncedID != ag.Id {
+		st.editSyncedID = ag.Id
+		st.editName.Set(ag.Name)
+		st.editDuty.Set(ag.Duty)
+	}
+	agentsStateMu.Unlock()
+}
+
+func toggleSelectAgent(st *agentsViewState, ag protocol.Agent) {
+	agentsStateMu.Lock()
+	if st.selectedAgentID == ag.Id {
+		st.selectedAgentID = ""
+	} else {
+		st.selectedAgentID = ag.Id
+		if st.editSyncedID != ag.Id {
+			st.editSyncedID = ag.Id
+			st.editName.Set(ag.Name)
+			st.editDuty.Set(ag.Duty)
+		}
+	}
+	agentsStateMu.Unlock()
+}
+
 func ensureAgentsLoaded(s *shell.Shell, st *agentsViewState, force bool) {
 	agentsStateMu.Lock()
-	if st.loaded && !force {
+	if (st.loaded && !force) || st.loading {
 		agentsStateMu.Unlock()
 		return
 	}
+	if !platform.IsAppRunning() {
+		agentsStateMu.Unlock()
+		fetchAgentsSync(s, st)
+		return
+	}
+	if len(st.runtimes) == 0 {
+		st.runtimes = defaultLocalRuntimes()
+	}
+	if len(st.agents) == 0 {
+		st.agents = defaultSeededAgents()
+	}
+	if len(st.templates) == 0 {
+		st.templates = loadEmbeddedAgentTemplates()
+	}
+	st.loading = true
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	tg := st.tasks
 	agentsStateMu.Unlock()
 
+	tg.Go("agents-load", func(_ context.Context) {
+		defer func() {
+			agentsStateMu.Lock()
+			st.loading = false
+			agentsStateMu.Unlock()
+		}()
+		fetchAgentsSync(s, st)
+		if s != nil {
+			s.WakeFromBackground()
+		}
+	})
+}
+
+func fetchAgentsSync(s *shell.Shell, st *agentsViewState) {
 	var loadedAgents []protocol.Agent
 	var loadedTemplates []protocol.AgentTemplate
 	var loadedRuntimes []protocol.RuntimeInfo

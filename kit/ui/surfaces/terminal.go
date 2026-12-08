@@ -399,7 +399,7 @@ func TerminalSurface(p components.Palette, state *TerminalSurfaceState, backend 
 							style.TextColor(run.FG),
 						}
 						if run.Attrs&TermAttrBold != 0 {
-							attrs = append(attrs, style.FontWeight(700))
+							attrs = append(attrs, style.FontWeight(700)) //ward:allow font-weight
 						}
 						if run.Attrs&TermAttrItalic != 0 {
 							attrs = append(attrs, style.Italic(true))

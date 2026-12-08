@@ -438,7 +438,7 @@ func renderDashboardPulseCard(
 					myui.Text(s.L("活跃环境与执行脉搏", "Active runtimes & execution pulse")).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
@@ -651,7 +651,7 @@ func renderDashboardAttentionCard(w *Workbench, s *shell.Shell, p components.Pal
 					myui.Text(s.L("工作台待关注", "Needs attention")).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
@@ -890,7 +890,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 					myui.Text(s.L("晨间简报", "Morning digest")).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12.5),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Muted),
 					)
 					myui.Text(s.L("过夜进展、仓库健康度，以及需点击确认才生效的需求池梳理建议。", "Overnight progress, repository health, and confirmable backlog triage suggestions.")).Style(
@@ -943,7 +943,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 					myui.Text(s.L("一、过夜进展与待处理", "1. Overnight progress & pending")).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12.5),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 					prog := digest.Progress
@@ -1017,7 +1017,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 					myui.Text(s.L("二、仓库健康度", "2. Repository health")).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(12.5),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 					if len(digest.RepoHealth) == 0 {
@@ -1105,7 +1105,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 							myui.Text(s.L("三、需求池梳理建议", "3. Backlog triage suggestions")).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(12.5),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
 							countPill(len(pendingTriage), p)
@@ -1290,7 +1290,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(600),
+				style.FontWeight(500),
 				style.TextColor(p.Muted),
 			)
 			countPill(len(buckets), p)

@@ -14,8 +14,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	// Schedule background RPC load in live GUI mode so clicking Runtimes never blocks UI.
+	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
@@ -25,6 +28,8 @@ func init() {
 
 type runtimesViewState struct {
 	loaded           bool
+	loading          bool
+	tasks            *kitcore.TaskGroup
 	runtimes         []protocol.RuntimeInfo
 	selectedID       string
 	sidebarOpen      bool
@@ -92,17 +97,6 @@ func renderRuntimesView(w *Workbench, s *shell.Shell) {
 		cp := list[0]
 		selected = &cp
 		st.selectedID = cp.Id
-	}
-	if selected != nil && st.syncedSelectedID != selected.Id {
-		st.syncedSelectedID = selected.Id
-		st.binPathInput.Set(selected.Settings.BinPath)
-		if selected.Settings.MaxWorking != nil && *selected.Settings.MaxWorking > 0 {
-			st.maxWorkingInput.Set(strconv.FormatInt(*selected.Settings.MaxWorking, 10))
-		} else {
-			st.maxWorkingInput.Set("")
-		}
-		st.modelPickerOpen = false
-		modelPickerOpen = false
 	}
 	runtimesStateMu.Unlock()
 
@@ -230,7 +224,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 								style.MinWidth(0),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Faint),
 								style.NoWrap(true),
 							)
@@ -278,9 +272,7 @@ func renderRuntimesSidebar(w *Workbench, s *shell.Shell, p components.Palette, s
 								Label("Runtime " + cur.Preset.Label).
 								Style(rowAttrs...).
 								OnClick(func() {
-									runtimesStateMu.Lock()
-									st.selectedID = cur.Id
-									runtimesStateMu.Unlock()
+									selectRuntimeItem(st, cur)
 									s.Bump()
 								}).
 								Children(func() {
@@ -651,11 +643,11 @@ func renderRuntimeRunStatsCard(w *Workbench, s *shell.Shell, p components.Palett
 		myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(24)).Children(func() {
 			myui.Column().Style(style.Gap(2)).Children(func() {
 				myui.Text(s.L("会话数", "Sessions")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
-				myui.Text(fmt.Sprintf("%d", len(matching))).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(600), style.TextColor(p.Ink))
+				myui.Text(fmt.Sprintf("%d", len(matching))).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 			myui.Column().Style(style.Gap(2)).Children(func() {
 				myui.Text(s.L("总运行次数", "Total runs")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
-				myui.Text(fmt.Sprintf("%d", totalRuns)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(600), style.TextColor(p.Ink))
+				myui.Text(fmt.Sprintf("%d", totalRuns)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 		})
 	})
@@ -1003,14 +995,14 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 			myui.Text(s.L("模型", "Model")).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(600),
+				style.FontWeight(500),
 				style.TextColor(p.Faint),
 			)
 			if hasEffort {
 				myui.Text(s.L("推理强度", "Effort")).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11),
-					style.FontWeight(600),
+					style.FontWeight(500),
 					style.TextColor(p.Faint),
 				)
 			}
@@ -1093,7 +1085,7 @@ func renderRuntimeInspector(s *shell.Shell, p components.Palette, st *runtimesVi
 				myui.Text(s.L("环境能力与机器信息", "Runtime inspector")).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
-					style.FontWeight(600),
+					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
 				components.IconButton("close", s.L("关闭详情", "Close inspector"), false, p).OnClick(func() {
@@ -1309,7 +1301,7 @@ func renderRuntimeGroup(title, note string, action func(), p components.Palette,
 			myui.Text(title).Style(
 				style.Font(components.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(600),
+				style.FontWeight(500),
 				style.TextColor(p.Muted),
 			)
 			if action != nil {
@@ -1444,14 +1436,62 @@ func runtimeEmblem(runtimeID string, size float32, p components.Palette) myui.El
 	})
 }
 
+func syncRuntimeEditorSignalsLocked(st *runtimesViewState, rt protocol.RuntimeInfo) {
+	st.syncedSelectedID = rt.Id
+	st.binPathInput.Set(rt.Settings.BinPath)
+	if rt.Settings.MaxWorking != nil && *rt.Settings.MaxWorking > 0 {
+		st.maxWorkingInput.Set(strconv.FormatInt(*rt.Settings.MaxWorking, 10))
+	} else {
+		st.maxWorkingInput.Set("")
+	}
+	st.modelPickerOpen = false
+}
+
+func selectRuntimeItem(st *runtimesViewState, rt protocol.RuntimeInfo) {
+	runtimesStateMu.Lock()
+	st.selectedID = rt.Id
+	syncRuntimeEditorSignalsLocked(st, rt)
+	runtimesStateMu.Unlock()
+}
+
 func ensureRuntimesLoaded(s *shell.Shell, st *runtimesViewState, force bool) {
 	runtimesStateMu.Lock()
-	if st.loaded && !force {
+	if (st.loaded && !force) || st.loading {
 		runtimesStateMu.Unlock()
 		return
 	}
+	if !platform.IsAppRunning() {
+		runtimesStateMu.Unlock()
+		fetchRuntimesSync(s, st, force)
+		return
+	}
+	if len(st.runtimes) == 0 {
+		st.runtimes = defaultLocalRuntimes()
+		if st.selectedID == "" && len(st.runtimes) > 0 {
+			st.selectedID = st.runtimes[0].Id
+		}
+	}
+	st.loading = true
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	tg := st.tasks
 	runtimesStateMu.Unlock()
 
+	tg.Go("runtimes-load", func(_ context.Context) {
+		defer func() {
+			runtimesStateMu.Lock()
+			st.loading = false
+			runtimesStateMu.Unlock()
+		}()
+		fetchRuntimesSync(s, st, force)
+		if s != nil {
+			s.WakeFromBackground()
+		}
+	})
+}
+
+func fetchRuntimesSync(s *shell.Shell, st *runtimesViewState, force bool) {
 	var loaded []protocol.RuntimeInfo
 	if s != nil && s.Bridge != nil {
 		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeList.Op(), nil); err == nil && len(reply.Payload) > 0 {
@@ -1468,7 +1508,48 @@ func ensureRuntimesLoaded(s *shell.Shell, st *runtimesViewState, force bool) {
 	if force {
 		st.refreshCount++
 	}
+	var toSync *protocol.RuntimeInfo
+	if len(loaded) > 0 {
+		selID := st.selectedID
+		if selID == "" {
+			selID = loaded[0].Id
+			st.selectedID = selID
+		}
+		for i := range loaded {
+			if loaded[i].Id == selID {
+				cp := loaded[i]
+				toSync = &cp
+				break
+			}
+		}
+		if toSync == nil {
+			cp := loaded[0]
+			toSync = &cp
+			st.selectedID = cp.Id
+		}
+	}
 	runtimesStateMu.Unlock()
+
+	if toSync != nil {
+		rt := *toSync
+		if platform.IsAppRunning() {
+			if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+				s.Host.Update(func() {
+					runtimesStateMu.Lock()
+					if st.syncedSelectedID != rt.Id {
+						syncRuntimeEditorSignalsLocked(st, rt)
+					}
+					runtimesStateMu.Unlock()
+				})
+			}
+		} else {
+			runtimesStateMu.Lock()
+			if st.syncedSelectedID != rt.Id {
+				syncRuntimeEditorSignalsLocked(st, rt)
+			}
+			runtimesStateMu.Unlock()
+		}
+	}
 }
 
 func refreshSingleRuntime(s *shell.Shell, st *runtimesViewState, id string) {

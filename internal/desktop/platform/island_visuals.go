@@ -1019,7 +1019,7 @@ func renderIslandAvatar(row protocol.HostIslandGlanceRow, size float32, showRunt
 				myui.Text(mono).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(size*0.46),
-					style.FontWeight(700),
+					style.FontWeight(600),
 					style.TextColor(IslandBarkDark),
 					style.NoWrap(true),
 				)

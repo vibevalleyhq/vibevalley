@@ -90,10 +90,14 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 				if o.Icon != "" {
 					Icon(o.Icon, 14, fg)
 				}
+				tabWeight := style.Weight(FontWeightRegular)
+				if active {
+					tabWeight = style.Weight(FontWeightMedium)
+				}
 				myui.Text(o.Label).Style(
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeSM.Size),
-					style.FontWeight(500),
+					style.FontWeight(tabWeight),
 					style.TextColor(fg),
 					style.NoWrap(true),
 				)
@@ -135,7 +139,7 @@ func KeyCap(keys string, p Palette) myui.Element {
 		myui.Text(keys).Style(
 			style.Font(DefaultTypography.Mono),
 			style.FontSize(DefaultTypography.Size2XS.Size),
-			style.FontWeight(500),
+			style.FontWeight(FontWeightRegular),
 			style.TextColor(p.Ink),
 			style.NoWrap(true),
 		)
@@ -432,7 +436,7 @@ func NoticeStrip(iconName, message, actionLabel string, tone TagTone, onAction f
 			myui.Text(message).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
-				style.FontWeight(500),
+				style.FontWeight(FontWeightRegular),
 				style.TextColor(fg),
 			)
 		})

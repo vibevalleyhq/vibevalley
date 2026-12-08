@@ -274,6 +274,33 @@ func (w *Workbench) RequestChangesOnIssue(s *shell.Shell, iss protocol.Issue, re
 	_ = w.CommentOnBoardIssue(s, iss.Id, reason)
 }
 
+func (w *Workbench) selectBoardIssue(s *shell.Shell, issID protocol.IssueId) {
+	w.mu.Lock()
+	w.SelectedIssueID = issID
+	w.mu.Unlock()
+	if s != nil && s.Bridge != nil && issID != "" {
+		for _, cand := range s.Bridge.Board().Issues {
+			if cand.Id == issID {
+				ex := getBoardExtra(w)
+				boardExtraMu.Lock()
+				if ex.editIssueID != cand.Id {
+					ex.editIssueID = cand.Id
+					ex.editTitle.Set(cand.Title)
+					ex.editDesc.Set(cand.Description)
+					ex.editPriority = cand.Priority
+					ex.confirmDeleteID = ""
+				}
+				boardExtraMu.Unlock()
+				break
+			}
+		}
+	}
+	w.ensureBoardCommentsLoaded(s, issID)
+	if s != nil {
+		s.Bump()
+	}
+}
+
 // MoveIssueStatus dispatches an optimistic issue status transition via Bridge.CallOptimistic.
 func (w *Workbench) MoveIssueStatus(s *shell.Shell, issueID protocol.IssueId, to protocol.IssueStatus) {
 	if s == nil || s.Bridge == nil || issueID == "" {
@@ -948,7 +975,7 @@ func (w *Workbench) renderBoardKanban(
 										myui.Text(boardColumnTitle(s, col)).Style(
 											style.Font(components.DefaultTypography.Sans),
 											style.FontSize(12),
-											style.FontWeight(600),
+											style.FontWeight(500),
 											style.TextColor(p.Ink),
 											style.NoWrap(true),
 										)
@@ -1089,11 +1116,7 @@ func (w *Workbench) renderBoardIssueCard(
 			w.MoveOrPlaceIssue(s, d.ID, d.From, cardLane, issID)
 		}).
 		OnClick(func() {
-			w.mu.Lock()
-			w.SelectedIssueID = issID
-			w.mu.Unlock()
-			w.ensureBoardCommentsLoaded(s, issID)
-			s.Bump()
+			w.selectBoardIssue(s, issID)
 		}).
 		Children(func() {
 			// Row 1: #N · repo on left | PriorityBars on right (TSX CardView.tsx:254-265)
@@ -1271,7 +1294,7 @@ func (w *Workbench) renderBoardList(
 								myui.Text(boardColumnTitle(s, col)).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(12.5),
-									style.FontWeight(600),
+									style.FontWeight(500),
 									style.TextColor(p.Ink),
 								)
 								countPill(len(colIssues), p)
@@ -1308,10 +1331,7 @@ func (w *Workbench) renderBoardList(
 											style.Cursor(style.CursorPointer),
 										).
 										OnClick(func() {
-											w.mu.Lock()
-											w.SelectedIssueID = issID
-											w.mu.Unlock()
-											s.Bump()
+											w.selectBoardIssue(s, issID)
 										}).
 										Children(func() {
 											components.PriorityBars(string(iss.Priority), p)
@@ -1529,10 +1549,7 @@ func (w *Workbench) renderScheduleRow(
 			style.Cursor(style.CursorPointer),
 		).
 		OnClick(func() {
-			w.mu.Lock()
-			w.SelectedIssueID = issID
-			w.mu.Unlock()
-			s.Bump()
+			w.selectBoardIssue(s, issID)
 		}).
 		Children(func() {
 			statusMark(normalizeBoardStatus(iss.Status), 14, p)
@@ -1626,7 +1643,7 @@ func (w *Workbench) renderBoardCalendar(
 								myui.Text(dk).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(12),
-									style.FontWeight(600),
+									style.FontWeight(500),
 									style.TextColor(p.Ink),
 								)
 								countPill(len(dayIssues), p)
@@ -1649,10 +1666,7 @@ func (w *Workbench) renderBoardCalendar(
 									style.BorderColor(border),
 									style.Cursor(style.CursorPointer),
 								).OnClick(func() {
-									w.mu.Lock()
-									w.SelectedIssueID = issID
-									w.mu.Unlock()
-									s.Bump()
+									w.selectBoardIssue(s, issID)
 								}).Children(func() {
 									statusMark(normalizeBoardStatus(iss.Status), 13, p)
 									myui.Text(fmt.Sprintf("#%d %s", iss.Number, iss.Title)).Style(
@@ -1707,7 +1721,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 					myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(500),
 						style.TextColor(p.Muted),
 					)
 					components.Tag(issueStatusLabel(s, iss.Status), statusTone(iss.Status), p)
@@ -1788,7 +1802,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 						myui.Text(s.L("流转状态", "Move Status")).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11.5),
-							style.FontWeight(600),
+							style.FontWeight(500),
 							style.TextColor(p.Muted),
 						)
 						myui.Row().Style(style.Gap(6)).Children(func() {
@@ -1818,7 +1832,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 								myui.Text(s.L("验收进度", "Acceptance")).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
-									style.FontWeight(600),
+									style.FontWeight(500),
 									style.TextColor(p.Ink),
 								)
 								myui.Text(fmt.Sprintf("%d/%d", acc.Passed, acc.Total)).Style(
@@ -1839,7 +1853,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 							myui.Text(fmt.Sprintf("%s (%d)", s.L("审阅发现", "Findings"), len(iss.Findings))).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Muted),
 							)
 							for _, f := range iss.Findings {
@@ -1865,7 +1879,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 							myui.Text(fmt.Sprintf("%s (%d)", s.L("待确认问题", "Questions"), len(iss.Questions))).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Muted),
 							)
 							for _, q := range iss.Questions {
@@ -1884,7 +1898,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 							myui.Text(s.L("交付证据", "Delivery Evidence")).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Muted),
 							)
 							if iss.PullRequest != nil {
@@ -1913,8 +1927,6 @@ func (w *Workbench) renderIssueDetailDrawer(
 					boardExtraMu.Lock()
 					if ex.editIssueID != iss.Id {
 						ex.editIssueID = iss.Id
-						ex.editTitle.Set(iss.Title)
-						ex.editDesc.Set(iss.Description)
 						ex.editPriority = iss.Priority
 						ex.confirmDeleteID = ""
 					}
@@ -2009,7 +2021,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 					if len(iss.BlockedBy) > 0 || len(blocksIssues) > 0 || len(subIssues) > 0 {
 						myui.Column().Label("issue-dependencies").Style(style.Gap(6)).Children(func() {
 							myui.Text(s.L("依赖与子工单", "Sub-issues & Dependencies")).Style(
-								style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Muted))
+								style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
 							if len(iss.BlockedBy) > 0 {
 								myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
 									myui.Text(s.L("受阻于:", "Blocked by:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
@@ -2020,10 +2032,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 											lbl = fmt.Sprintf("#%d %s", bIss.Number, truncateDisplayCols(bIss.Title, 18))
 										}
 										components.ActionButton(lbl, components.ButtonGhost, p).Label("dep-blockedby-"+string(targetID)).OnClick(func() {
-											w.mu.Lock()
-											w.SelectedIssueID = targetID
-											w.mu.Unlock()
-											s.Bump()
+											w.selectBoardIssue(s, targetID)
 										})
 									}
 								})
@@ -2034,10 +2043,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 									for _, blk := range blocksIssues {
 										targetID := blk.Id
 										components.ActionButton(fmt.Sprintf("#%d", blk.Number), components.ButtonGhost, p).Label("dep-blocks-"+string(targetID)).OnClick(func() {
-											w.mu.Lock()
-											w.SelectedIssueID = targetID
-											w.mu.Unlock()
-											s.Bump()
+											w.selectBoardIssue(s, targetID)
 										})
 									}
 								})
@@ -2048,10 +2054,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 									for _, sub := range subIssues {
 										targetID := sub.Id
 										components.ActionButton(fmt.Sprintf("#%d", sub.Number), components.ButtonGhost, p).Label("dep-sub-"+string(targetID)).OnClick(func() {
-											w.mu.Lock()
-											w.SelectedIssueID = targetID
-											w.mu.Unlock()
-											s.Bump()
+											w.selectBoardIssue(s, targetID)
 										})
 									}
 								})
@@ -2065,7 +2068,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 							myui.Text(s.L("正文与检查清单 (Markdown)", "Body & Checklist (Markdown)")).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
-								style.FontWeight(600),
+								style.FontWeight(500),
 								style.TextColor(p.Muted),
 							)
 							modeLbl := s.L("预览", "Preview")
@@ -2178,7 +2181,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 					// Unified Activity + Comment + Execution Trajectory Timeline (IssueThread + IssueActivity)
 					myui.Column().Label("issue-activity-timeline").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 						myui.Text(s.L("执行轨迹与评论时间线", "Activity, Trajectory & Comments")).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Muted))
+							style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
 						if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
 							for _, sess := range sessSlice.Sessions {
 								if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == iss.Id {
@@ -2205,7 +2208,7 @@ func (w *Workbench) renderIssueDetailDrawer(
 								style.Radius(6),
 								style.Background(p.Side),
 							).Children(func() {
-								myui.Text(cm.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Muted))
+								myui.Text(cm.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 								myui.Text(cm.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 							})
 						}
@@ -2333,13 +2336,10 @@ func (w *Workbench) renderIssuePeekModal(s *shell.Shell, p components.Palette, i
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					issID := iss.Id
 					components.ActionButton(s.L("打开详情", "Open Detail"), components.ButtonPrimary, p).Label("peek-open-detail").OnClick(func() {
-						w.mu.Lock()
-						w.SelectedIssueID = issID
-						w.mu.Unlock()
 						boardExtraMu.Lock()
 						ex.kb.Overlay = InitialIssueOverlay()
 						boardExtraMu.Unlock()
-						s.Bump()
+						w.selectBoardIssue(s, issID)
 					})
 					components.ActionButton(s.L("移至进行中", "Move In Progress"), components.ButtonSecondary, p).Label("peek-move-progress").OnClick(func() {
 						w.MoveIssueStatus(s, issID, protocol.IssueStatusInProgress)
