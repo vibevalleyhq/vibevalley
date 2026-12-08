@@ -1341,7 +1341,7 @@ func (w *Workbench) renderChannelTimelinePane(
 						_ = w.SearchChannelMessages(s, activeID, ex.searchQuery.Get())
 					})
 					if len(searchHits) > 0 {
-						myui.Text(fmt.Sprintf("%d %s", len(searchHits), s.L("条匹配", "hits"))).Style(
+						myui.Textf("%d %s", len(searchHits), s.L("条匹配", "hits")).Style(
 							style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 					}
 				})
@@ -1420,7 +1420,7 @@ func (w *Workbench) renderChannelTimelinePane(
 						}
 					})
 					if pinsOpen {
-						myui.Text(fmt.Sprintf("%s: %d", s.L("置顶消息数", "Pinned messages"), len(pinnedList))).Style(
+						myui.Textf("%s: %d", s.L("置顶消息数", "Pinned messages"), len(pinnedList)).Style(
 							style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 					}
 					if previewDelInfo != "" {
@@ -1948,7 +1948,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 							if len(part.HandedBy) > 0 {
 								myui.Row().Label("message-handed-status").Style(style.Gap(4), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
 									components.Icon("check", 11, p.Faint)
-									myui.Text(fmt.Sprintf("%s %s", strings.Join(part.HandedBy, "、"), s.L("已收到", "received"))).Style(
+									myui.Textf("%s %s", strings.Join(part.HandedBy, "、"), s.L("已收到", "received")).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
@@ -1991,7 +1991,7 @@ func (w *Workbench) renderChannelMessageRow(s *shell.Shell, p components.Palette
 												_ = w.ToggleMessageReaction(s, msg.ID, curRx.Emoji, nextOn)
 											}).
 											Children(func() {
-												myui.Text(fmt.Sprintf("%s %d", curRx.Emoji, count)).Style(
+												myui.Textf("%s %d", curRx.Emoji, count).Style(
 													style.Font(components.DefaultTypography.Sans),
 													style.FontSize(12),
 													style.FontWeight(400),
@@ -2101,7 +2101,7 @@ func (w *Workbench) renderChannelNoteCard(s *shell.Shell, p components.Palette, 
 						)
 					})
 				})
-				myui.Text(fmt.Sprintf("%s %d %s", s.L("第", "v"), ver, s.L("稿", ""))).Style(
+				myui.Textf("%s %d %s", s.L("第", "v"), ver, s.L("稿", "")).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(400),
@@ -2363,7 +2363,7 @@ func (w *Workbench) renderChannelIssuesTab(s *shell.Shell, p components.Palette,
 				s.Navigate(string(shell.RouteBoard))
 			}).Children(func() {
 				statusMark(normalizeBoardStatus(iss.Status), 14, p)
-				myui.Text(fmt.Sprintf("#%d %s", iss.Number, iss.Title)).Style(
+				myui.Textf("#%d %s", iss.Number, iss.Title).Style(
 					style.Grow(1),
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(13),
@@ -2477,7 +2477,7 @@ func greenUnreadPill(n int, p components.Palette) myui.Element {
 		style.Align(style.Center),
 		style.Justify(style.Center),
 	).Children(func() {
-		myui.Text(fmt.Sprintf("%d", n)).Style(
+		myui.Textf("%d", n).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(10.5),
 			style.FontWeight(500),

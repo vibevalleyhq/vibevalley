@@ -106,7 +106,7 @@ func renderSegmented(options []SegmentedOption, activeID string, onChange func(i
 					if active {
 						countColor = p.Muted
 					}
-					myui.Text(fmt.Sprintf("%d", o.Count)).Style(
+					myui.Textf("%d", o.Count).Style(
 						style.Font(DefaultTypography.Sans),
 						style.FontSize(DefaultTypography.Size2XS.Size),
 						style.FontWeight(400),

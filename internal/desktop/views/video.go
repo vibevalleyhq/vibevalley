@@ -648,7 +648,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewS
 	}
 
 	myui.Column().
-		Label("video-card-"+item.Name).
+		Label("video-card-" + item.Name).
 		Style(cardAttrs...).
 		OnClick(func() {
 			st.openProject(s, item)
@@ -710,7 +710,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *videoViewS
 							style.TextColor(p.Muted),
 						)
 					})
-					myui.Text(fmt.Sprintf("%d×%d · %dfps", item.Width, item.Height, item.FPS)).Style(
+					myui.Textf("%d×%d · %dfps", item.Width, item.Height, item.FPS).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.FontWeight(400),
@@ -783,7 +783,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 			style.NoWrap(true),
 		)
 		components.PillBadge(activeFile, p)
-		myui.Text(fmt.Sprintf("%d×%d · %dfps", proj.Width, proj.Height, proj.FPS)).Style(
+		myui.Textf("%d×%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(
 			style.Font(components.DefaultTypography.Mono),
 			style.FontSize(11),
 			style.TextColor(p.Faint),
@@ -1104,7 +1104,7 @@ func renderVideoFileSection(
 				style.FontWeight(500),
 				style.TextColor(p.Faint),
 			)
-			myui.Text(fmt.Sprintf("%d", len(items))).Style(
+			myui.Textf("%d", len(items)).Style(
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(10),
 				style.TextColor(p.Faint),
@@ -1394,14 +1394,14 @@ func renderDollyTimelineBar(
 								st.mu.Unlock()
 								st.bump(s)
 							})
-						myui.Text(fmt.Sprintf("%s / %s", formatTimecode(currentTime, fps), formatTimecode(dur, fps))).Style(
+						myui.Textf("%s / %s", formatTimecode(currentTime, fps), formatTimecode(dur, fps)).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 							style.NoWrap(true),
 						)
-						myui.Text(fmt.Sprintf("F %04d/%d · %dfps", curFrame, totalFrames, fps)).Style(
+						myui.Textf("F %04d/%d · %dfps", curFrame, totalFrames, fps).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(10.5),
 							style.TextColor(p.Faint),
@@ -1460,7 +1460,7 @@ func renderDollyTimelineBar(
 										style.TextColor(p.Ink),
 										style.NoWrap(true),
 									)
-									myui.Text(fmt.Sprintf("%.1fs", cur.DurationSecs)).Style(
+									myui.Textf("%.1fs", cur.DurationSecs).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.TextColor(p.Muted),
@@ -1515,7 +1515,7 @@ func renderDollyTimelineBar(
 								}).
 								Children(func() {
 									myui.Text("◆").Style(style.FontSize(10), style.TextColor(p.Wheat))
-									myui.Text(fmt.Sprintf("%s %.2f @%.1fs", shortTrack, cur.Value, cur.TimeSecs)).Style(
+									myui.Textf("%s %.2f @%.1fs", shortTrack, cur.Value, cur.TimeSecs).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.TextColor(p.Ink),
@@ -1585,7 +1585,7 @@ func renderDollyTimelineBar(
 											style.TextColor(p.Ink),
 											style.NoWrap(true),
 										)
-										myui.Text(fmt.Sprintf("%d%%", int(math.Round(tr.Gain*100)))).Style(
+										myui.Textf("%d%%", int(math.Round(tr.Gain*100))).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
@@ -1760,7 +1760,7 @@ func renderDollyNodesTab(p components.Palette, s *shell.Shell, st *videoViewStat
 				).
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(fmt.Sprintf("%s (%s)", selectedRow.Kind, selectedRow.ID)).Style(
+						myui.Textf("%s (%s)", selectedRow.Kind, selectedRow.ID).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(12),
 							style.FontWeight(500),
@@ -1953,7 +1953,7 @@ func renderDollyActivityTab(
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
-				myui.Text(fmt.Sprintf("SHA256: %s… (%d bytes)", exportDigest[:min(16, len(exportDigest))], exportBytes)).Style(
+				myui.Textf("SHA256: %s… (%d bytes)", exportDigest[:min(16, len(exportDigest))], exportBytes).Style(
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(11),
 					style.TextColor(p.OkInk),
@@ -1992,7 +1992,7 @@ func renderDollyActivityTab(
 								style.FontSize(11.5),
 								style.TextColor(p.Ink),
 							)
-							myui.Text(fmt.Sprintf("t=%.2fs", e.AtSecs)).Style(
+							myui.Textf("t=%.2fs", e.AtSecs).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(10.5),
 								style.TextColor(p.Faint),

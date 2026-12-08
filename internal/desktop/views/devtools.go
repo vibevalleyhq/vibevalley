@@ -138,7 +138,7 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 								settingsCard(c, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 										settingsSectionTitle(c, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
-										myui.Text(fmt.Sprintf("Active dismissible layers: %d", s.Env.Layers.Len())).Style(
+										myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
 											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
 										components.ActionButton("Dismiss Top Layer (Esc)", components.ButtonSecondary, p).OnClick(func() {
 											s.Env.Layers.HandleEscape()
@@ -151,8 +151,8 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 								settingsCard(c, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 										settingsSectionTitle(c, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
-										myui.Text(fmt.Sprintf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
-											stats.Entries, stats.Hits, stats.Misses, stats.Evictions)).Style(
+										myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
+											stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
 											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
 										components.ActionButton("Clear LayoutCache", components.ButtonSecondary, p).OnClick(func() {
 											s.Env.LayoutCache.Clear()
@@ -165,10 +165,10 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 								settingsCard(c, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 										settingsSectionTitle(c, "VDP 实机探针端点", "本机隔离调试协议通道发现")
-										myui.Text(fmt.Sprintf("Discovered local VDP endpoints: %d", len(eps))).Style(
+										myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
 											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
 										for _, ep := range eps {
-											myui.Text(fmt.Sprintf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel)).Style(
+											myui.Textf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel).Style(
 												style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 										}
 									})
@@ -188,11 +188,11 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 								settingsCard(c, func() {
 									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 										settingsSectionTitle(c, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
-										myui.Text(fmt.Sprintf("Pending optimistic intents: %d", len(pending))).Style(
+										myui.Textf("Pending optimistic intents: %d", len(pending)).Style(
 											style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
 										for _, intent := range pending {
-											myui.Text(fmt.Sprintf("[%s] %s — %s (reply seq=%d)",
-												intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq)).Style(
+											myui.Textf("[%s] %s — %s (reply seq=%d)",
+												intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq).Style(
 												style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.accent))
 										}
 									})

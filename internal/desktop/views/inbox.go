@@ -316,7 +316,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 											countPill(len(visible), p)
 										})
 										if unreadCount > 0 {
-											myui.Text(fmt.Sprintf("%d %s", unreadCount, s.L("条未读", "unread"))).Style(
+											myui.Textf("%d %s", unreadCount, s.L("条未读", "unread")).Style(
 												style.Font(components.DefaultTypography.Sans),
 												style.FontSize(11.5),
 												style.TextColor(p.Muted),

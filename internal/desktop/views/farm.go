@@ -380,7 +380,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 						Children(func() {
 							// Top-left: "75 金币 | 今日 2/3 | 小摊"
 							farmHudPill(hp, func() {
-								myui.Text(fmt.Sprintf("%d %s", coins, nfTr(s, "金币", "coins"))).Style(
+								myui.Textf("%d %s", coins, nfTr(s, "金币", "coins")).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(400),
@@ -388,7 +388,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									style.NoWrap(true),
 								)
 								farmHudDivider(hp)
-								myui.Text(fmt.Sprintf("%s %d/%d", nfTr(s, "今日", "Today"), min(harvests+2, 3), 3)).Style(
+								myui.Textf("%s %d/%d", nfTr(s, "今日", "Today"), min(harvests+2, 3), 3).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(400),
@@ -514,7 +514,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 										myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 											myui.Text(it.Title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(hp.ink))
-											myui.Text(fmt.Sprintf("%s · %d %s", it.Detail, it.Price, nfTr(s, "金币", "coins"))).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+											myui.Textf("%s · %d %s", it.Detail, it.Price, nfTr(s, "金币", "coins")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
 										})
 										if it.Owned {
 											myui.Text(nfTr(s, "已拥有", "Owned")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
@@ -534,7 +534,7 @@ func (w *Workbench) renderFarmView(s *shell.Shell) {
 									})
 								})
 								if len(tpls) > 0 {
-									myui.Text(fmt.Sprintf("%s: %v", nfTr(s, "模板", "Templates"), tpls)).Style(
+									myui.Textf("%s: %v", nfTr(s, "模板", "Templates"), tpls).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(hp.muted),

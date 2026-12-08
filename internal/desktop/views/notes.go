@@ -2564,7 +2564,7 @@ func renderNotesTopBar(
 						).
 						Children(func() {
 							components.Icon("edit", 11.5, c.sugInk)
-							myui.Text(fmt.Sprintf("%s (%d)", nfTr(s, "建议", "Suggestions"), pendingCount)).Style(
+							myui.Textf("%s (%d)", nfTr(s, "建议", "Suggestions"), pendingCount).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.FontWeight(500),
@@ -4631,7 +4631,7 @@ func renderNotesDollyPane(
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					components.Tag("kit/dolly", components.TagToneInfo, p)
-					myui.Text(fmt.Sprintf("%s · t=%.2fs", nfTr(s, "Dolly 2D 动效舞台", "Dolly 2D Stage"), tSecs)).Style(
+					myui.Textf("%s · t=%.2fs", nfTr(s, "Dolly 2D 动效舞台", "Dolly 2D Stage"), tSecs).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
@@ -5198,7 +5198,7 @@ func renderNotesMediaTopBar(p components.Palette, c nfPalette, s *shell.Shell, s
 				)
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				myui.Text(fmt.Sprintf(nfTr(s, "第 %d 稿", "v%d"), activeVersion)).Style(
+				myui.Textf(nfTr(s, "第 %d 稿", "v%d"), activeVersion).Style(
 					style.Font(components.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.TextColor(c.faint),

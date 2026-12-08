@@ -502,7 +502,7 @@ func RenderShikiCodeCard(s *shell.Shell, p components.Palette, w *Workbench, blo
 				style.BorderWidth(0, 0, 1, 0),
 				style.BorderColor(p.Line),
 			).Children(func() {
-				myui.Text(fmt.Sprintf("%s · %d %s", langLabel, len(codeLines), s.L("行", "lines"))).Style(
+				myui.Textf("%s · %d %s", langLabel, len(codeLines), s.L("行", "lines")).Style(
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
@@ -1137,7 +1137,7 @@ func (w *Workbench) RenderChannelReplyingBanner(s *shell.Shell, p components.Pal
 		).
 		Children(func() {
 			components.Icon("reply", 12, p.Muted)
-			myui.Text(fmt.Sprintf("%s %s：%s", s.L("回复", "Replying to"), who, truncateDisplayCols(rep.Text, 72))).Style(
+			myui.Textf("%s %s：%s", s.L("回复", "Replying to"), who, truncateDisplayCols(rep.Text, 72)).Style(
 				style.Grow(1),
 				style.MinWidth(0),
 				style.Font(components.DefaultTypography.Sans),

@@ -1025,21 +1025,21 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, c
 											components.Tag(nfTr(s, "已连接", "connected"), components.TagToneOk, p)
 										}
 									})
-									myui.Text(fmt.Sprintf("%s · %s", prov.Model, prov.BaseURL)).Style(
+									myui.Textf("%s · %s", prov.Model, prov.BaseURL).Style(
 										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(c.muted))
 									if prov.StatusText != "" {
 										myui.Text(prov.StatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(c.accent))
 									}
 								})
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									components.ActionButton(nfTr(s, "保存", "Save"), components.ButtonSecondary, p).Label("provider-save-"+prov.ID).OnClick(func() {
+									components.ActionButton(nfTr(s, "保存", "Save"), components.ButtonSecondary, p).Label("provider-save-" + prov.ID).OnClick(func() {
 										_ = w.UpdateProviderConfig(s, prov, ex.providerKeyInput.Get())
 									})
 									btnText := nfTr(s, "+ 连接", "+ Connect")
 									if prov.Configured {
 										btnText = nfTr(s, "验证", "Verify")
 									}
-									components.ActionButton(btnText, components.ButtonSecondary, p).Label("provider-verify-"+prov.ID).OnClick(func() {
+									components.ActionButton(btnText, components.ButtonSecondary, p).Label("provider-verify-" + prov.ID).OnClick(func() {
 										_ = w.VerifyProviderConfig(s, prov)
 									})
 								})
@@ -1176,7 +1176,7 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, _ components.Palette, c n
 						Children(func() {
 							myui.Text(nfTr(s, "当前版本：", "Current Version: ")+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.ink))
 							myui.Text(nfTr(s, "更新状态：", "Phase: ")+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.muted))
-							myui.Text(fmt.Sprintf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
+							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(c.muted))
 							if st.Available != nil && st.Available.Version != "" {
 								myui.Text(nfTr(s, "可用新版本：", "Available: ")+st.Available.Version).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(c.accent))
@@ -1227,16 +1227,16 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(6)).Children(func() {
 						myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(c.ink))
 						myui.Row().Style(style.Gap(6)).Children(func() {
-							components.ActionButton(nfTr(s, "登录", "Login"), components.ButtonSecondary, p).Label("connector-login-"+cur.id).OnClick(func() {
+							components.ActionButton(nfTr(s, "登录", "Login"), components.ButtonSecondary, p).Label("connector-login-" + cur.id).OnClick(func() {
 								_ = w.ConnectorLogin(s, cur.id, ex.connectorAppID.Get(), ex.connectorSecret.Get())
 							})
-							components.ActionButton(nfTr(s, "验证", "Verify"), components.ButtonSecondary, p).Label("connector-verify-"+cur.id).OnClick(func() {
+							components.ActionButton(nfTr(s, "验证", "Verify"), components.ButtonSecondary, p).Label("connector-verify-" + cur.id).OnClick(func() {
 								_ = w.ConnectorVerify(s, cur.id, ex.connectorVerifyCode.Get())
 							})
-							components.ActionButton(nfTr(s, "绑定频道", "Bind Channel"), components.ButtonSecondary, p).Label("connector-channel-"+cur.id).OnClick(func() {
+							components.ActionButton(nfTr(s, "绑定频道", "Bind Channel"), components.ButtonSecondary, p).Label("connector-channel-" + cur.id).OnClick(func() {
 								_ = w.ConnectorSetChannel(s, cur.id, ex.connectorChannelID.Get())
 							})
-							components.ActionButton(nfTr(s, "登出", "Logout"), components.ButtonGhost, p).Label("connector-logout-"+cur.id).OnClick(func() {
+							components.ActionButton(nfTr(s, "登出", "Logout"), components.ButtonGhost, p).Label("connector-logout-" + cur.id).OnClick(func() {
 								_ = w.ConnectorLogout(s, cur.id)
 							})
 						})
@@ -1283,7 +1283,7 @@ func (w *Workbench) renderMcpSettingsPanel(s *shell.Shell, p components.Palette,
 					h := hostID
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(4)).Children(func() {
 						myui.Text(string(h)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12.5), style.TextColor(c.ink))
-						components.ActionButton(nfTr(s, "卸载 MCP", "Uninstall MCP"), components.ButtonGhost, p).Label("settings-mcp-uninstall-"+string(h)).OnClick(func() {
+						components.ActionButton(nfTr(s, "卸载 MCP", "Uninstall MCP"), components.ButtonGhost, p).Label("settings-mcp-uninstall-" + string(h)).OnClick(func() {
 							_ = w.UninstallMcpHost(s, h)
 						})
 					})

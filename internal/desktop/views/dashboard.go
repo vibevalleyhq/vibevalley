@@ -1128,7 +1128,7 @@ func renderMorningDigestCard(w *Workbench, s *shell.Shell, p components.Palette,
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
 									)
-									myui.Text(fmt.Sprintf("#%d %s · %s", sug.IssueNumber, sug.IssueTitle, sug.Reason)).Style(
+									myui.Textf("#%d %s · %s", sug.IssueNumber, sug.IssueTitle, sug.Reason).Style(
 										style.Font(components.DefaultTypography.Sans),
 										style.FontSize(11.5),
 										style.TextColor(p.Muted),
@@ -1329,7 +1329,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
-						myui.Text(fmt.Sprintf(s.L("%d 完成 / 共 %d", "%d done / %d"), b.CompletedCount, b.TotalCount)).Style(
+						myui.Textf(s.L("%d 完成 / 共 %d", "%d done / %d"), b.CompletedCount, b.TotalCount).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11.5),
 							style.TextColor(p.Muted),

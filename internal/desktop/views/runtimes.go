@@ -537,7 +537,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
-							myui.Text(fmt.Sprintf(s.L("已用 %.0f%% · 剩余 %.0f%%", "%.0f%% used · %.0f%% left"), used, left)).Style(
+							myui.Textf(s.L("已用 %.0f%% · 剩余 %.0f%%", "%.0f%% used · %.0f%% left"), used, left).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.TextColor(p.Muted),
@@ -645,11 +645,11 @@ func renderRuntimeRunStatsCard(w *Workbench, s *shell.Shell, p components.Palett
 		myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(24)).Children(func() {
 			myui.Column().Style(style.Gap(2)).Children(func() {
 				myui.Text(s.L("会话数", "Sessions")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
-				myui.Text(fmt.Sprintf("%d", len(matching))).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
+				myui.Textf("%d", len(matching)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 			myui.Column().Style(style.Gap(2)).Children(func() {
 				myui.Text(s.L("总运行次数", "Total runs")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
-				myui.Text(fmt.Sprintf("%d", totalRuns)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
+				myui.Textf("%d", totalRuns).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 		})
 	})

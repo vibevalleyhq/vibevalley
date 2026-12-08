@@ -168,7 +168,7 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 						).
 						Children(func() {
 							components.StatusDot(6, p.Leaf)
-							myui.Text(fmt.Sprintf("%s · %s", rtLabel, s.L("已就绪", "Ready"))).Style(
+							myui.Textf("%s · %s", rtLabel, s.L("已就绪", "Ready")).Style(
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.TextColor(p.Muted),
@@ -651,10 +651,10 @@ func ActivityWidgets(
 							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
 								if pv.Kind == ToolPreviewEdit && (pv.Added > 0 || pv.Removed > 0) {
 									if pv.Added > 0 {
-										myui.Text(fmt.Sprintf("+%d", pv.Added)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.OkInk))
+										myui.Textf("+%d", pv.Added).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.OkInk))
 									}
 									if pv.Removed > 0 {
-										myui.Text(fmt.Sprintf("−%d", pv.Removed)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry))
+										myui.Textf("−%d", pv.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry))
 									}
 								}
 								if dur := FormatChatDuration(durationMs); dur != "" {
@@ -847,7 +847,7 @@ func renderChatFeedPromptFooter(
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						components.Icon("lock", 12, p.WarnInk)
-						myui.Text(fmt.Sprintf("%s (%d)", s.L("待确认权限", "Pending permissions"), len(pendingPerms))).Style(
+						myui.Textf("%s (%d)", s.L("待确认权限", "Pending permissions"), len(pendingPerms)).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(500),
@@ -938,10 +938,10 @@ func PlanCard(
 
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 				components.TextField(st.PlanRevisionInput, s.L("输入修改意见并继续规划...", "Ask for revisions..."), p).
-					Label("chat-plan-words-"+req.RequestId).
+					Label("chat-plan-words-" + req.RequestId).
 					Style(style.Grow(1))
 				components.ActionButton(s.L("继续规划", "Keep Planning"), components.ButtonSecondary, p).
-					Label("chat-plan-keep-"+req.RequestId).
+					Label("chat-plan-keep-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionDeny)
 						words := strings.TrimSpace(st.PlanRevisionInput.Get())
@@ -954,7 +954,7 @@ func PlanCard(
 						}
 					})
 				components.ActionButton(s.L("批准执行", "Approve Plan"), components.ButtonPrimary, p).
-					Label("chat-plan-approve-"+req.RequestId).
+					Label("chat-plan-approve-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowOnce)
 					})
@@ -1038,17 +1038,17 @@ func renderPermissionPromptCard(
 			}
 			myui.Row().Style(style.Gap(6)).Children(func() {
 				components.ActionButton(s.L("允许一次", "Allow Once"), components.ButtonPrimary, p).
-					Label("chat-perm-allow-once-"+req.RequestId).
+					Label("chat-perm-allow-once-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowOnce)
 					})
 				components.ActionButton(s.L("始终允许", "Allow Always"), components.ButtonSecondary, p).
-					Label("chat-perm-allow-always-"+req.RequestId).
+					Label("chat-perm-allow-always-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowAlways)
 					})
 				components.ActionButton(s.L("拒绝", "Deny"), components.ButtonDanger, p).
-					Label("chat-perm-deny-"+req.RequestId).
+					Label("chat-perm-deny-" + req.RequestId).
 					OnClick(func() {
 						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionDeny)
 					})
@@ -1154,7 +1154,7 @@ func renderInteractionPromptCard(
 										style.TextColor(p.Ink),
 									)
 									if idx < 9 {
-										myui.Text(fmt.Sprintf("%d", idx+1)).Style(
+										myui.Textf("%d", idx+1).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10),
 											style.TextColor(p.Faint),
@@ -1176,18 +1176,18 @@ func renderInteractionPromptCard(
 			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				if req.AllowCustom || len(req.Options) == 0 {
 					components.TextField(st.InteractionReplyInput, s.L("输入自定义回复...", "Custom answer..."), p).
-						Label("chat-interaction-input-"+req.RequestId).
+						Label("chat-interaction-input-" + req.RequestId).
 						Style(style.Grow(1))
 				} else {
 					myui.Box().Style(style.Grow(1))
 				}
 				components.ActionButton(s.L("取消", "Cancel"), components.ButtonGhost, p).
-					Label("chat-interaction-cancel-"+req.RequestId).
+					Label("chat-interaction-cancel-" + req.RequestId).
 					OnClick(func() {
 						st.respondInteractionRPC(s, sessionID, req.RequestId, "", true)
 					})
 				components.ActionButton(s.L("提交", "Submit"), components.ButtonPrimary, p).
-					Label("chat-interaction-submit-"+req.RequestId).
+					Label("chat-interaction-submit-" + req.RequestId).
 					OnClick(func() {
 						st.submitInteractionResponse(s, sessionID, req, picked)
 					})

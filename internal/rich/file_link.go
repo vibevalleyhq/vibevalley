@@ -673,7 +673,7 @@ func RenderFileHoverCard(p components.Palette, parsed ParsedFileURL, snap FileHo
 						attrs = append(attrs, style.Background(p.Hover))
 					}
 					myui.Row().Style(attrs...).Children(func() {
-						myui.Text(fmt.Sprintf("%3d", ln.Number)).Style(
+						myui.Textf("%3d", ln.Number).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(10.5),
 							style.TextColor(p.Faint),

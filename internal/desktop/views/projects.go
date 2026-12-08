@@ -96,96 +96,96 @@ type projectRepoEntry struct {
 }
 
 type projectsViewState struct {
-	mu                     sync.Mutex
-	rev                    *myui.Signal[uint64]
-	MountPathInput         *myui.Signal[string]
-	CommitMsg              *myui.Signal[string]
-	NewBranchInput         *myui.Signal[string]
-	ChatDraft              *myui.Signal[string]
-	InteractionReplyInput  *myui.Signal[string]
-	PlanRevisionInput      *myui.Signal[string]
-	SwarmBoardQuery        *myui.Signal[string]
-	ModelSearch            *myui.Signal[string]
-	FileFilter             *myui.Signal[string]
-	SelectedFileID         *myui.Signal[string]
-	SidebarVisible         bool
-	RightPaneOpen          bool
-	ActiveRightTab         rightHubTab
-	MountFormOpen          bool
-	SessionMenuOpenID      string
-	Repos                  []*projectRepoEntry
-	ActiveRepoID           string
-	ExpandedRepos          map[string]bool
-	ExpandedTreeDirs       map[string]bool
-	OpenFiles              []rightOpenFile
-	ActiveOpenFile         string
-	RightTerminals         []rightTerminalTab
-	ActiveRightTermID      string
-	NextTabSeq             int
-	NextSessionSeq         int
-	DiffMode               widgets.DiffMode
-	SelectedDiffPath       string
-	SelectedDiffStaged     bool
-	DiffOldText            string
-	DiffNewText            string
-	SelectedCommitHash     string
-	SelectedCommitDiff     string
-	BranchNotice           string
-	SelectedFilePath       string
-	SelectedFileContent    string
-	SelectedFileLang       string
-	SelectedFileError      string
-	TerminalState          *surfaces.TerminalSurfaceState
-	PTYs                   map[string]*projectPTYHandle
-	PTYSpawning            map[string]bool
-	CommitNotice           string
-	PRNotice               string
-	MountError             string
-	SessionStatusNotice    string
-	SyncedRepoKeys         string
-	RPCBootstrapped        bool
-	Agents                 []protocol.Agent
-	Runtimes               []protocol.RuntimeInfo
-	RuntimesProbed         bool
-	RuntimesRefreshing     bool
-	LastRuntimeSyncSeq     int64
-	ActiveRuntime          string
-	UserPickedRuntime      bool
-	ActiveAgentID          string
-	ActiveModel            string
-	ActiveEffort           string
-	ActivePermissionMode   protocol.SessionPermissionMode
-	LastSessionsSeq        int64
-	StreamTasks            *kitcore.TaskGroup
-	StreamSessionID        string
-	StreamCancel           context.CancelFunc
-	StreamPollInterval     time.Duration
-	SessionWorking         map[string]bool
-	RepoIssues             []protocol.Issue
-	RepoNotes              []protocol.Note
-	PendingAttachments     []string
-	PendingAttachNames     []string
-	SlashCommands          []protocol.SessionSlashCommand
-	SessionEvents          map[string][]protocol.SessionEvent
-	SessionChildSteps      map[string][]protocol.SessionChildStep
-	SessionSwarms          map[string]*protocol.SessionSwarmState
-	ActiveChildConvID      string
-	ResolvedRequests       map[string]bool
-	ChatExpandedKeys       map[string]bool
-	InteractionChoices     map[string]map[string]bool
-	ChatFollowTail         bool
-	TelemetryOpen          bool
-	ModelMenuOpen          bool
-	ModeMenuOpen           bool
-	ComposerFocused        bool
-	TaskHudOpen            bool
-	TaskHudPinned          bool
-	SwarmOpen              bool
-	SwarmTab               string
-	SwarmSelectedMember    string
-	SwarmAgentFilter       string
-	SwarmBoardReversed     bool
-	VoiceRecording         bool
+	mu                    sync.Mutex
+	rev                   *myui.Signal[uint64]
+	MountPathInput        *myui.Signal[string]
+	CommitMsg             *myui.Signal[string]
+	NewBranchInput        *myui.Signal[string]
+	ChatDraft             *myui.Signal[string]
+	InteractionReplyInput *myui.Signal[string]
+	PlanRevisionInput     *myui.Signal[string]
+	SwarmBoardQuery       *myui.Signal[string]
+	ModelSearch           *myui.Signal[string]
+	FileFilter            *myui.Signal[string]
+	SelectedFileID        *myui.Signal[string]
+	SidebarVisible        bool
+	RightPaneOpen         bool
+	ActiveRightTab        rightHubTab
+	MountFormOpen         bool
+	SessionMenuOpenID     string
+	Repos                 []*projectRepoEntry
+	ActiveRepoID          string
+	ExpandedRepos         map[string]bool
+	ExpandedTreeDirs      map[string]bool
+	OpenFiles             []rightOpenFile
+	ActiveOpenFile        string
+	RightTerminals        []rightTerminalTab
+	ActiveRightTermID     string
+	NextTabSeq            int
+	NextSessionSeq        int
+	DiffMode              widgets.DiffMode
+	SelectedDiffPath      string
+	SelectedDiffStaged    bool
+	DiffOldText           string
+	DiffNewText           string
+	SelectedCommitHash    string
+	SelectedCommitDiff    string
+	BranchNotice          string
+	SelectedFilePath      string
+	SelectedFileContent   string
+	SelectedFileLang      string
+	SelectedFileError     string
+	TerminalState         *surfaces.TerminalSurfaceState
+	PTYs                  map[string]*projectPTYHandle
+	PTYSpawning           map[string]bool
+	CommitNotice          string
+	PRNotice              string
+	MountError            string
+	SessionStatusNotice   string
+	SyncedRepoKeys        string
+	RPCBootstrapped       bool
+	Agents                []protocol.Agent
+	Runtimes              []protocol.RuntimeInfo
+	RuntimesProbed        bool
+	RuntimesRefreshing    bool
+	LastRuntimeSyncSeq    int64
+	ActiveRuntime         string
+	UserPickedRuntime     bool
+	ActiveAgentID         string
+	ActiveModel           string
+	ActiveEffort          string
+	ActivePermissionMode  protocol.SessionPermissionMode
+	LastSessionsSeq       int64
+	StreamTasks           *kitcore.TaskGroup
+	StreamSessionID       string
+	StreamCancel          context.CancelFunc
+	StreamPollInterval    time.Duration
+	SessionWorking        map[string]bool
+	RepoIssues            []protocol.Issue
+	RepoNotes             []protocol.Note
+	PendingAttachments    []string
+	PendingAttachNames    []string
+	SlashCommands         []protocol.SessionSlashCommand
+	SessionEvents         map[string][]protocol.SessionEvent
+	SessionChildSteps     map[string][]protocol.SessionChildStep
+	SessionSwarms         map[string]*protocol.SessionSwarmState
+	ActiveChildConvID     string
+	ResolvedRequests      map[string]bool
+	ChatExpandedKeys      map[string]bool
+	InteractionChoices    map[string]map[string]bool
+	ChatFollowTail        bool
+	TelemetryOpen         bool
+	ModelMenuOpen         bool
+	ModeMenuOpen          bool
+	ComposerFocused       bool
+	TaskHudOpen           bool
+	TaskHudPinned         bool
+	SwarmOpen             bool
+	SwarmTab              string
+	SwarmSelectedMember   string
+	SwarmAgentFilter      string
+	SwarmBoardReversed    bool
+	VoiceRecording        bool
 }
 
 var (
@@ -2331,7 +2331,7 @@ func renderProjectsTopBar(
 								st.openOrFocusRightTerminal(p, s, activeRepo)
 							})
 						if termCount > 0 {
-							myui.Text(fmt.Sprintf("%d", termCount)).Style(
+							myui.Textf("%d", termCount).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(10),
 								style.FontWeight(500),
@@ -2842,7 +2842,7 @@ func renderRightHubTabBar(
 							style.NoWrap(true),
 						)
 						if cur.count > 0 {
-							myui.Text(fmt.Sprintf("%d", cur.count)).Style(
+							myui.Textf("%d", cur.count).Style(
 								style.Font(components.DefaultTypography.Mono),
 								style.FontSize(11),
 								style.FontWeight(500),
@@ -2972,7 +2972,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 								).
 								Children(func() {
 									myui.ButtonBase().
-										Label("open-file-tab-"+sanitizeProjectSlug(of.Title)).
+										Label("open-file-tab-" + sanitizeProjectSlug(of.Title)).
 										Style(style.Cursor(style.CursorPointer)).
 										OnClick(func() {
 											st.mu.Lock()
@@ -3299,7 +3299,7 @@ func renderRightBranchesTab(
 				myui.Column().Style(style.Padding(10, 10, 14, 10), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 					// Local Branches
 					myui.Column().Style(style.Gap(3)).Children(func() {
-						myui.Text(fmt.Sprintf("%s (%d)", s.L("本地分支", "Local Branches"), len(localBranches))).Style(
+						myui.Textf("%s (%d)", s.L("本地分支", "Local Branches"), len(localBranches)).Style(
 							style.Padding(0, 4, 2, 4),
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
@@ -3373,7 +3373,7 @@ func renderRightBranchesTab(
 					// Worktrees section
 					if len(worktrees) > 0 {
 						myui.Column().Style(style.Gap(3)).Children(func() {
-							myui.Text(fmt.Sprintf("%s (%d)", s.L("工作树 (Worktrees)", "Worktrees"), len(worktrees))).Style(
+							myui.Textf("%s (%d)", s.L("工作树 (Worktrees)", "Worktrees"), len(worktrees)).Style(
 								style.Padding(0, 4, 2, 4),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
@@ -3441,7 +3441,7 @@ func renderRightBranchesTab(
 					// Remote Branches
 					if len(remoteBranches) > 0 {
 						myui.Column().Style(style.Gap(2)).Children(func() {
-							myui.Text(fmt.Sprintf("%s (%d)", s.L("远程分支", "Remote Branches"), len(remoteBranches))).Style(
+							myui.Textf("%s (%d)", s.L("远程分支", "Remote Branches"), len(remoteBranches)).Style(
 								style.Padding(0, 4, 2, 4),
 								style.Font(components.DefaultTypography.Sans),
 								style.FontSize(11),
@@ -3539,7 +3539,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 								st.bump(s)
 							}).
 							Children(func() {
-								myui.Text("← " + s.L("提交列表", "Commits")).Style(
+								myui.Text("← "+s.L("提交列表", "Commits")).Style(
 									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(500),
@@ -3595,7 +3595,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					myui.Text(fmt.Sprintf("%s · %d", repo.Branch, len(commits))).Style(
+					myui.Textf("%s · %d", repo.Branch, len(commits)).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(11.5),
 						style.FontWeight(500),
@@ -3994,7 +3994,7 @@ func renderCompanionGitDiff(
 					return
 				}
 				myui.Column().Style(style.Gap(4)).Children(func() {
-					myui.Text(fmt.Sprintf("%s (%d)", sectionTitle, len(list))).Style(
+					myui.Textf("%s (%d)", sectionTitle, len(list)).Style(
 						style.Padding(0, 2, 2, 2),
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
@@ -4064,7 +4064,7 @@ func renderCompanionGitDiff(
 											style.TextColor(p.Ink),
 											style.NoWrap(true),
 										)
-										myui.Text(fmt.Sprintf("+%d -%d", cur.Added, cur.Removed)).Style(
+										myui.Textf("+%d -%d", cur.Added, cur.Removed).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
@@ -4079,7 +4079,7 @@ func renderCompanionGitDiff(
 									stageIcon = "minus"
 								}
 								components.CompactIconButton(stageIcon, stageLbl, components.CompactToneDefault, p).
-									Label("toggle-stage-"+filepath.Base(cur.Path)).
+									Label("toggle-stage-" + filepath.Base(cur.Path)).
 									OnClick(func() {
 										var err error
 										if cur.Staged {
@@ -4167,7 +4167,7 @@ func renderSideBySideDiff(p components.Palette, title string, lines []widgets.Di
 		).
 		Children(func() {
 			myui.Row().Style(style.Height(26), style.PaddingX(10), style.Align(style.Center), style.Background(p.Side)).Children(func() {
-				myui.Text(title + " · Split").Style(
+				myui.Text(title+" · Split").Style(
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
@@ -4237,7 +4237,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 			Children(func() {
 				if len(editedFiles) > 0 {
 					myui.Column().Style(style.Gap(4)).Children(func() {
-						myui.Text(fmt.Sprintf("%s (%d)", s.L("本会话改动文件", "Edited Files"), len(editedFiles))).Style(
+						myui.Textf("%s (%d)", s.L("本会话改动文件", "Edited Files"), len(editedFiles)).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(500),
@@ -4275,7 +4275,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 										style.NoWrap(true),
 									)
 									if item.Added > 0 || item.Removed > 0 {
-										myui.Text(fmt.Sprintf("+%d -%d", item.Added, item.Removed)).Style(
+										myui.Textf("+%d -%d", item.Added, item.Removed).Style(
 											style.Font(components.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
@@ -4339,7 +4339,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 										style.TextColor(p.Ink),
 									)
 								})
-								myui.Text(fmt.Sprintf("#%d", cur.Seq)).Style(
+								myui.Textf("#%d", cur.Seq).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(10.5),
 									style.TextColor(p.Faint),

@@ -913,7 +913,7 @@ func renderWhiteboardHUD(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						myui.Text(fmt.Sprintf("%d%%", zoomPct)).
+						myui.Textf("%d%%", zoomPct).
 							Label("wb-zoom-pct").
 							Style(
 								style.Font(components.DefaultTypography.Mono),

@@ -283,7 +283,7 @@ func renderWidgetFaultBoundary(
 		)
 
 		if loc := fault.LocationHint(); loc != "" {
-			myui.Text(fmt.Sprintf("%s — %s", loc, fault.Message)).Style(
+			myui.Textf("%s — %s", loc, fault.Message).Style(
 				style.Font(components.DefaultTypography.Mono),
 				style.FontSize(11),
 				style.TextColor(p.Muted),

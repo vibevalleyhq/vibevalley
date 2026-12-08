@@ -545,7 +545,7 @@ func segmentedTabs(options []labeledSegment, activeID string, block bool, onChan
 					style.NoWrap(true),
 				)
 				if o.Count > 0 {
-					myui.Text(fmt.Sprintf("%d", o.Count)).Style(
+					myui.Textf("%d", o.Count).Style(
 						style.Font(components.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.FontWeight(400),
@@ -680,7 +680,7 @@ func countPill(n int, p components.Palette) myui.Element {
 		style.Align(style.Center),
 		style.Justify(style.Center),
 	).Children(func() {
-		myui.Text(fmt.Sprintf("%d", n)).Style(
+		myui.Textf("%d", n).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(11),
 			style.FontWeight(500),

@@ -473,11 +473,11 @@ func TestInspectSceneHitTestAndOverride(t *testing.T) {
 		Width:  new(400.0),
 		Height: new(200.0),
 		Root: DollyNode{
-			Kind: "layout",
-			ID:   "row",
+			Kind:      "layout",
+			ID:        "row",
 			Direction: FlexRow,
-			Gap:  new(10.0),
-			Padding: &DollyPadding{Top: 10, Right: 10, Bottom: 10, Left: 10},
+			Gap:       new(10.0),
+			Padding:   &DollyPadding{Top: 10, Right: 10, Bottom: 10, Left: 10},
 			Children: []DollyNode{
 				{Kind: "rect", ID: "left", Width: new(100.0), Height: new(80.0)},
 				{Kind: "rect", ID: "right", Width: new(120.0), Height: new(80.0)},

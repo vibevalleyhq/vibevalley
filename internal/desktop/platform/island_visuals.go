@@ -565,7 +565,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 						style.BorderColor(style.RGBA(255, 255, 255, 0.16)),
 					).
 					Children(func() {
-						myui.Text(fmt.Sprintf("+%d", extra)).Style(
+						myui.Textf("+%d", extra).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(10),
 							style.FontWeight(600),
@@ -702,7 +702,7 @@ func renderMinimalBarStrip(vm IslandViewModel, reduce bool) {
 		} else {
 			myui.Box().Style(style.Width(14), style.Height(3.5), style.Radius(2), style.Background(leadColor))
 		}
-		myui.Text(fmt.Sprintf("%d", vm.Glance.Working+vm.Glance.Waiting)).Style(
+		myui.Textf("%d", vm.Glance.Working+vm.Glance.Waiting).Style(
 			style.Font(components.DefaultTypography.Mono),
 			style.FontSize(10.5),
 			style.FontWeight(600),
@@ -769,7 +769,7 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 					).
 					Children(func() {
 						myui.Box().Style(style.Width(20), style.Height(1), style.Background(IslandDim.Alpha(0.30)))
-						myui.Text(fmt.Sprintf("+%d more", overflow)).Style(
+						myui.Textf("+%d more", overflow).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(IslandDim),
@@ -861,7 +861,7 @@ func renderIslandExpandedRow(row protocol.HostIslandGlanceRow, vm IslandViewMode
 						})
 					}
 					if row.Number > 0 {
-						myui.Text(fmt.Sprintf("#%d", row.Number)).Style(
+						myui.Textf("#%d", row.Number).Style(
 							style.Font(components.DefaultTypography.Mono),
 							style.FontSize(10.5),
 							style.TextColor(IslandDim),

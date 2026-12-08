@@ -229,7 +229,7 @@ func renderSwarmOverviewTab(
 											if m.DiffRemoved != nil {
 												rem = *m.DiffRemoved
 											}
-											myui.Text(fmt.Sprintf("+%d -%d", add, rem)).Style(
+											myui.Textf("+%d -%d", add, rem).Style(
 												style.Font(components.DefaultTypography.Mono),
 												style.FontSize(10),
 												style.TextColor(p.OkInk),
@@ -453,7 +453,7 @@ func renderSwarmBoardTab(
 						Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-									myui.Text(fmt.Sprintf("#%d", m.Seq)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+									myui.Textf("#%d", m.Seq).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
 									myui.Text(m.Agent).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
 								})
 								myui.Text(m.Time).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
@@ -498,7 +498,7 @@ func renderSwarmChildStepRow(p components.Palette, step protocol.SessionChildSte
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(fmt.Sprintf("#%d", step.StepIndex)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Textf("#%d", step.StepIndex).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 					myui.Text(step.Kind).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 				})
 				if step.InputTokens != nil || step.OutputTokens != nil {
@@ -509,7 +509,7 @@ func renderSwarmChildStepRow(p components.Palette, step protocol.SessionChildSte
 					if step.OutputTokens != nil {
 						outTok = *step.OutputTokens
 					}
-					myui.Text(fmt.Sprintf("%s -> %s", FormatChatTokens(inTok), FormatChatTokens(outTok))).Style(
+					myui.Textf("%s -> %s", FormatChatTokens(inTok), FormatChatTokens(outTok)).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(10),
 						style.TextColor(p.Faint),

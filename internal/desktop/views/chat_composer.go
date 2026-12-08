@@ -217,7 +217,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 								Style(style.Align(style.Center), style.Gap(3), style.Padding(2, 6, 2, 6), style.Radius(99), style.Background(p.WarnSoft)).
 								Children(func() {
 									components.Icon("warn", 11, p.WarnInk)
-									myui.Text(fmt.Sprintf("%d", opts.HudSummary.PendingCount)).Style(
+									myui.Textf("%d", opts.HudSummary.PendingCount).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.FontWeight(500),
@@ -239,7 +239,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 										col = p.OkInk
 									}
 									components.Icon(icon, 11, col)
-									myui.Text(fmt.Sprintf("%d/%d", opts.HudSummary.TodoDone, opts.HudSummary.TodoTotal)).Style(
+									myui.Textf("%d/%d", opts.HudSummary.TodoDone, opts.HudSummary.TodoTotal).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10.5),
 										style.FontWeight(500),
@@ -263,7 +263,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 								}
 								components.StatusDot(6, dotCol)
 								components.Icon("agents", 11, p.Muted)
-								myui.Text(fmt.Sprintf("%d", totalAgents)).Style(
+								myui.Textf("%d", totalAgents).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(10.5),
 									style.TextColor(p.Muted),
@@ -276,7 +276,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 								Style(style.Align(style.Center), style.Gap(3), style.Padding(1, 5, 1, 5), style.Radius(4), style.Background(p.Side)).
 								Children(func() {
 									components.StatusDot(5, p.Accent)
-									myui.Text(fmt.Sprintf("#%d", opts.HudIssues[0].Number)).Style(
+									myui.Textf("#%d", opts.HudIssues[0].Number).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(10),
 										style.FontWeight(500),
@@ -288,7 +288,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 						if len(opts.EditedFiles) > 0 && opts.HudSummary.TodoTotal == 0 && totalAgents == 0 && len(opts.HudIssues) == 0 {
 							myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
 								components.Icon("diff", 11, p.Muted)
-								myui.Text(fmt.Sprintf("%d", len(opts.EditedFiles))).Style(
+								myui.Textf("%d", len(opts.EditedFiles)).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(10.5),
 									style.TextColor(p.Muted),
@@ -371,7 +371,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 								Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6), style.Radius(6), style.Background(p.Side)).
 								Children(func() {
 									components.StatusDot(6, p.Accent)
-									myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+									myui.Textf("#%d", iss.Number).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
 									myui.Text(projectsTruncateRunes(iss.Title, 24)).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.NoWrap(true))
 								})
 						}
@@ -430,8 +430,8 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 									myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
 										myui.Text(projectsTruncateRunes(ef.Path, 24)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.NoWrap(true))
 										myui.Row().Style(style.Gap(4)).Children(func() {
-											myui.Text(fmt.Sprintf("+%d", ef.Added)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.OkInk))
-											myui.Text(fmt.Sprintf("−%d", ef.Removed)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Berry))
+											myui.Textf("+%d", ef.Added).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.OkInk))
+											myui.Textf("−%d", ef.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Berry))
 										})
 									})
 								}
@@ -441,7 +441,7 @@ func FloatingTaskHud(p components.Palette, s *shell.Shell, st *projectsViewState
 						if opts.Telemetry.ContextUsed > 0 {
 							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 0, 0)).Children(func() {
 								myui.Text(s.L("上下文", "Context")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
-								myui.Text(fmt.Sprintf("%d%% · %s", opts.Telemetry.ContextPct, FormatChatTokens(opts.Telemetry.ContextUsed))).Style(
+								myui.Textf("%d%% · %s", opts.Telemetry.ContextPct, FormatChatTokens(opts.Telemetry.ContextUsed)).Style(
 									style.Font(components.DefaultTypography.Mono),
 									style.FontSize(10.5),
 									style.TextColor(p.Muted),
@@ -758,7 +758,7 @@ func BranchChip(p components.Palette, repo *projectRepoEntry) {
 				style.NoWrap(true),
 			)
 			if added > 0 {
-				myui.Text(fmt.Sprintf("+%d", added)).Style(
+				myui.Textf("+%d", added).Style(
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(10.5),
 					style.TextColor(p.OkInk),
@@ -766,7 +766,7 @@ func BranchChip(p components.Palette, repo *projectRepoEntry) {
 				)
 			}
 			if removed > 0 {
-				myui.Text(fmt.Sprintf("−%d", removed)).Style(
+				myui.Textf("−%d", removed).Style(
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(10.5),
 					style.TextColor(p.Berry),
@@ -810,7 +810,7 @@ func TelemetryPopover(p components.Palette, s *shell.Shell, st *projectsViewStat
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
 					)
-					myui.Text(fmt.Sprintf("%d%% · %s / %s", tel.ContextPct, FormatChatTokens(tel.ContextUsed), FormatChatTokens(tel.ContextWindow))).Style(
+					myui.Textf("%d%% · %s / %s", tel.ContextPct, FormatChatTokens(tel.ContextUsed), FormatChatTokens(tel.ContextWindow)).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(11),
 						style.FontWeight(500),
@@ -841,7 +841,7 @@ func TelemetryPopover(p components.Palette, s *shell.Shell, st *projectsViewStat
 				})
 
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 0, 0)).Children(func() {
-					myui.Text(fmt.Sprintf("%d %s", tel.Turns, s.L("轮对话", "turns"))).Style(
+					myui.Textf("%d %s", tel.Turns, s.L("轮对话", "turns")).Style(
 						style.Font(components.DefaultTypography.Mono),
 						style.FontSize(10.5),
 						style.TextColor(p.Faint),
@@ -1509,7 +1509,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState, o
 										}).
 										Children(func() {
 											components.StatusDot(6, dotCol)
-											myui.Text(fmt.Sprintf("%d/%d", opts.Swarm.WorkingCount, max(opts.Swarm.ActiveCount, int64(len(opts.Swarm.Members))))).Style(
+											myui.Textf("%d/%d", opts.Swarm.WorkingCount, max(opts.Swarm.ActiveCount, int64(len(opts.Swarm.Members)))).Style(
 												style.Font(components.DefaultTypography.Mono),
 												style.FontSize(10.5),
 												style.FontWeight(500),

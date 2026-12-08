@@ -472,7 +472,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 								btnKind = components.ButtonPrimary
 							}
 							components.ActionButton(cur.text, btnKind, p).
-								Label("base-col-kind-"+cur.id).
+								Label("base-col-kind-" + cur.id).
 								OnClick(func() {
 									st.mu.Lock()
 									st.BaseNewColKind = cur.kind
@@ -577,7 +577,7 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 							} {
 								cur := pick
 								components.ActionButton(cur.val, components.ButtonSecondary, p).
-									Label("base-pick-"+cur.id).
+									Label("base-pick-" + cur.id).
 									OnClick(func() {
 										st.updateBaseCellRPC(s, noteID, rowPickerRow, rowPickerCol, protocol.BaseColumnKindText, cur.val)
 										st.mu.Lock()
@@ -1131,10 +1131,10 @@ func renderBaseCalendarView(p components.Palette, c nfPalette, s *shell.Shell, s
 										dcID := dateCol.ID
 										myui.Row().Style(style.Gap(4), style.Justify(style.End)).Children(func() {
 											components.ActionButton("-1天", components.ButtonGhost, p).
-												Label("base-shift-prev-"+curRow.ID).
+												Label("base-shift-prev-" + curRow.ID).
 												OnClick(func() { st.shiftBaseRowDateRPC(s, noteID, curRow.ID, dcID, -1) })
 											components.ActionButton("+1天", components.ButtonGhost, p).
-												Label("base-shift-next-"+curRow.ID).
+												Label("base-shift-next-" + curRow.ID).
 												OnClick(func() { st.shiftBaseRowDateRPC(s, noteID, curRow.ID, dcID, 1) })
 										})
 									}

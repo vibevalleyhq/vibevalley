@@ -752,7 +752,7 @@ func renderGenUINode(
 func renderCanvasBlock(p components.Palette, data string, width float32) {
 	cv, err := canvas.ParseCanvas([]byte(data))
 	if err != nil {
-		myui.Text(fmt.Sprintf("Canvas error: %v", err)).Style(
+		myui.Textf("Canvas error: %v", err).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(12),
 			style.TextColor(p.Berry),

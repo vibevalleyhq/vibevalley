@@ -200,7 +200,7 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 															)
 															components.Tag(sessionPhaseLabel(s, sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
 														})
-														myui.Text(fmt.Sprintf("%s · %d %s", sess.Runtime, sess.Runs, s.L("轮", "runs"))).Style(
+														myui.Textf("%s · %d %s", sess.Runtime, sess.Runs, s.L("轮", "runs")).Style(
 															style.Font(components.DefaultTypography.Mono),
 															style.FontSize(10.5),
 															style.TextColor(p.Faint),
