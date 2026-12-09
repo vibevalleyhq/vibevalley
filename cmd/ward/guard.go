@@ -670,7 +670,8 @@ func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, r
 				return nil
 			}
 			rel := relPath(root, path)
-			hasTeamTag := fileHasTeamBuildTag(path)
+			hasTeamChecked := false
+			hasTeamTag := false
 
 			for _, impSpec := range f.Imports {
 				impPath, err := strconv.Unquote(impSpec.Path.Value)
@@ -688,6 +689,10 @@ func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, r
 					})
 				}
 				if impPath == "github.com/jackc/pgx" || strings.HasPrefix(impPath, "github.com/jackc/pgx/") {
+					if !hasTeamChecked {
+						hasTeamTag = fileHasTeamBuildTag(path)
+						hasTeamChecked = true
+					}
 					if !hasTeamTag {
 						report.Violations = append(report.Violations, Violation{
 							Rule:    "team-isolation",

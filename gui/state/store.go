@@ -116,7 +116,6 @@ func (s *Store) SyncSignalsFromBridge(mask protocol.SliceMask) {
 	if all || mask.Contains(protocol.SliceKindFarm) {
 		s.FarmSeq.Set(s.Bridge.Farm().Seq)
 	}
-	s.Rev.Update(func(v uint64) uint64 { return v + 1 })
 }
 
 // Bump increments Rev on the UI thread to trigger dependent Dynamic scopes.

@@ -323,18 +323,14 @@ func parseRealGitStatusV2(repoPath, out string) (branch, headOID string, ahead, 
 	var unstagedStats, stagedStats map[string][2]int
 	var wg sync.WaitGroup
 	if hasUnstaged {
-		wg.Add(1)
-		go func() { //ward:allow bare-go
-			defer wg.Done()
+		wg.Go(func() {
 			unstagedStats = parseGitNumstat(repoPath, false)
-		}()
+		})
 	}
 	if hasStaged {
-		wg.Add(1)
-		go func() { //ward:allow bare-go
-			defer wg.Done()
+		wg.Go(func() {
 			stagedStats = parseGitNumstat(repoPath, true)
-		}()
+		})
 	}
 	wg.Wait()
 

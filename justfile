@@ -16,11 +16,8 @@ check:
     {{ mygo_cli }} i18n check -generated .
     {{ mygo_cli }} vet .
     {{ mygo_cli }} vet cmd/vibevalley-mobile
-    go run ./cmd/ward guard
-    go run ./cmd/ward modernize
-    go run ./cmd/ward docs
-    go run ./cmd/ward doctor --strict
-    go test ./...
+    go run ./cmd/ward all --strict
+    go test -vet=off ./...
 
 [group('check')]
 setup:

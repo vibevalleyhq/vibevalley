@@ -27,6 +27,7 @@ type Screen struct {
 	loadedSeq     int64
 	draft         *myui.Signal[string]
 	sending       *myui.Signal[bool]
+	streamCache   *rich.StreamDocEngineCache
 }
 
 // New creates a mobile Chat Screen controller.
@@ -37,8 +38,9 @@ func New() *Screen {
 				return x.Id == y.Id && x.Revision == y.Revision && x.Text == y.Text
 			})
 		}),
-		draft:   myui.NewSignal(""),
-		sending: myui.NewSignal(false),
+		draft:       myui.NewSignal(""),
+		sending:     myui.NewSignal(false),
+		streamCache: rich.NewStreamDocEngineCache(64),
 	}
 }
 
@@ -118,10 +120,11 @@ func (sc *Screen) Render(s *shell.Shell) {
 										style.TextColor(p.Muted),
 									)
 									rich.RenderMarkdown(p, rich.VvMarkdownProps{
-										Source:    msg.Text,
-										Width:     320,
-										Cache:     s.Store.Env.LayoutCache,
-										Highlight: widgets.ShikiHighlight,
+										Source:       msg.Text,
+										Width:        320,
+										Cache:        s.Store.Env.LayoutCache,
+										Highlight:    widgets.ShikiHighlight,
+										StreamEngine: sc.streamCache.Get("mobile-msg:"+string(msg.Id), false, false),
 									})
 								})
 							}

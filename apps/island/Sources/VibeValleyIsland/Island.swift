@@ -135,7 +135,10 @@ final class IslandController {
     host.hovered = { [weak self] _ in self?.syncPointerHover() }
     panel.contentView = host
     NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-      MainActor.assumeIsolated { self?.syncLayout(animated: false) }
+      MainActor.assumeIsolated {
+        self?.cachedHoverHitFrame = nil
+        self?.syncLayout(animated: false)
+      }
     }
     NSWorkspace.shared.notificationCenter.addObserver(
       forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification,
@@ -228,7 +231,16 @@ final class IslandController {
   }
 
   private func apply(_ effects: [IslandEffect]) {
-    panel.ignoresMouseEvents = machine.ignoresMouseEvents
+    if panel.ignoresMouseEvents != machine.ignoresMouseEvents {
+      panel.ignoresMouseEvents = machine.ignoresMouseEvents
+    }
+    if effects.isEmpty &&
+      model.glance == machine.glance &&
+      model.open == machine.open &&
+      model.stripHovered == machine.stripHovered &&
+      model.appeared == machine.appeared {
+      return
+    }
 
     let animatesGlance = effects.contains(.animateGlanceUpdate)
     let animatesOpen = effects.contains(.animateOpen(true)) || effects.contains(.animateOpen(false))
@@ -405,15 +417,38 @@ final class IslandController {
     DispatchQueue.main.asyncAfter(deadline: .now() + glowDecay, execute: resetGlow)
   }
 
+  private var cachedHoverHitFrame: CGRect?
+  private var cachedHoverOpen: Bool = false
+  private var cachedHoverGlance: Glance?
+  private var cachedHoverPolicy: ScreenPolicy?
+
   private func syncPointerHover() {
     guard panel.isVisible else { return }
+    let loc = NSEvent.mouseLocation
+    if let hit = cachedHoverHitFrame,
+      cachedHoverOpen == machine.open,
+      cachedHoverGlance == machine.glance,
+      cachedHoverPolicy == activeScreenPolicy {
+      let inside = hit.contains(loc)
+      if !inside && !machine.stripHovered && !machine.open {
+        return
+      }
+      let dragging = NSEvent.pressedMouseButtons != 0
+      apply(machine.pointerChanged(inside: inside, dragging: dragging, screenAvailable: true))
+      return
+    }
     guard let screen = islandScreen(policy: activeScreenPolicy) else {
+      cachedHoverHitFrame = nil
       apply(machine.pointerChanged(inside: false, dragging: false, screenAvailable: false))
       return
     }
     let shape = shapeOf(screen)
     let metrics = IslandLayout.pillMetrics(on: shape, glance: machine.glance, open: machine.open)
-    let inside = metrics.hitFrame.contains(NSEvent.mouseLocation)
+    cachedHoverHitFrame = metrics.hitFrame
+    cachedHoverOpen = machine.open
+    cachedHoverGlance = machine.glance
+    cachedHoverPolicy = activeScreenPolicy
+    let inside = metrics.hitFrame.contains(loc)
     let dragging = NSEvent.pressedMouseButtons != 0
     apply(machine.pointerChanged(inside: inside, dragging: dragging, screenAvailable: true))
   }

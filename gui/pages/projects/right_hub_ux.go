@@ -338,7 +338,18 @@ func renderProjectSourcePaneFocused(p components.Palette, s *shell.Shell, pg *Pa
 			})
 		components.ScrollContainer(p, func() {
 			myui.Column().Style(style.Padding(6, 0, 6, 0), style.Width(style.Percent(100))).Children(func() {
-				for idx, cl := range codeLines {
+				const rowH = float32(18)
+				startIdx, endIdx := 0, len(codeLines)
+				if len(codeLines) > 160 {
+					center := max(0, focusLine-1)
+					startIdx = max(0, center-80)
+					endIdx = min(len(codeLines), startIdx+160)
+				}
+				if startIdx > 0 {
+					myui.Box().Style(style.Height(style.Px(float32(startIdx) * rowH)))
+				}
+				for idx := startIdx; idx < endIdx; idx++ {
+					cl := codeLines[idx]
 					lineNum := cl.Number
 					if lineNum <= 0 {
 						lineNum = idx + 1
@@ -360,6 +371,9 @@ func renderProjectSourcePaneFocused(p components.Palette, s *shell.Shell, pg *Pa
 						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(numCol))
 						myui.Text(b.String()).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.CodeInk))
 					})
+				}
+				if rem := len(codeLines) - endIdx; rem > 0 {
+					myui.Box().Style(style.Height(style.Px(float32(rem) * rowH)))
 				}
 			})
 		}).TrackScroll(scroll).Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Radius(8), style.Background(p.CodeBg), style.BorderWidth(1), style.BorderColor(p.Line))

@@ -350,7 +350,6 @@ func (s *Shell) View() {
 		conn := s.Store.ConnStatus.Get()
 		connErr := s.Store.ConnError.Get()
 		tab := s.ActiveTab.Get()
-		unread := s.Store.UnreadInboxCount()
 		srvName := s.ServerName.Get()
 
 		myui.Column().
@@ -412,13 +411,16 @@ func (s *Shell) View() {
 						}
 					})
 
-				uimobile.BottomTabs(s.ActiveTab, []uimobile.TabSpec{
-					{ID: "inbox", Label: locales.MobileTabInbox(), Icon: "inbox", Badge: unread},
-					{ID: "chat", Label: locales.MobileTabChat(), Icon: "chat"},
-					{ID: "board", Label: locales.MobileTabBoard(), Icon: "issues"},
-					{ID: "notes", Label: locales.MobileTabNotes(), Icon: "notes"},
-					{ID: "farm", Label: locales.MobileTabFarm(), Icon: "farm"},
-				}, p)
+				myui.Dynamic(func() {
+					unread := s.Store.UnreadInboxCount()
+					uimobile.BottomTabs(s.ActiveTab, []uimobile.TabSpec{
+						{ID: "inbox", Label: locales.MobileTabInbox(), Icon: "inbox", Badge: unread},
+						{ID: "chat", Label: locales.MobileTabChat(), Icon: "chat"},
+						{ID: "board", Label: locales.MobileTabBoard(), Icon: "issues"},
+						{ID: "notes", Label: locales.MobileTabNotes(), Icon: "notes"},
+						{ID: "farm", Label: locales.MobileTabFarm(), Icon: "farm"},
+					}, p)
+				})
 
 				if s.RenderPairing != nil {
 					uimobile.BottomSheet(s.PairingSheetOpen, locales.MobileTabConnect(), []float32{0.72, 0.94}, p, func() {
