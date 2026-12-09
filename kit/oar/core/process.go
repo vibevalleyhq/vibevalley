@@ -779,23 +779,17 @@ func SpawnLineChild(spec SpawnSpec, onLine func(line string), onExit func(code *
 	}
 	cmd.Env = envSlice
 
-	stdinPipe, err := cmd.StdinPipe()
+	stdinPipe, stdoutPipe, stdoutW, stderrPipe, stderrW, err := openChildPipes(cmd)
 	if err != nil {
-		return nil, IoError(err.Error())
+		return nil, err
 	}
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, IoError(err.Error())
-	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, IoError(err.Error())
-	}
-
 	if err := SpawnInProcessGroup(cmd); err != nil {
+		_, _, _, _ = stdoutPipe.Close(), stdoutW.Close(), stderrPipe.Close(), stderrW.Close()
 		return nil, NotAvailableError(fmt.Sprintf("cannot start %s: %v", spec.Binary, err))
 	}
+	_, _ = stdoutW.Close(), stderrW.Close()
 	if cmd.Process == nil {
+		_, _ = stdoutPipe.Close(), stderrPipe.Close()
 		return nil, IoError("spawned child has no pid")
 	}
 	pid := cmd.Process.Pid
@@ -859,6 +853,7 @@ func SpawnLineChild(spec SpawnSpec, onLine func(line string), onExit func(code *
 	stderrDone := make(chan struct{})
 	tasks.Go("oar.child.stderr", func(context.Context) {
 		defer close(stderrDone)
+		defer func() { _ = stderrPipe.Close() }()
 		br := bufio.NewReader(stderrPipe)
 		for {
 			line, err := readLineBounded(br, MaxChildLineBytes)
@@ -879,6 +874,7 @@ func SpawnLineChild(spec SpawnSpec, onLine func(line string), onExit func(code *
 	// Goroutine C: stdout reader -> onLine -> wait exit + stderr -> onExit
 	tasks.Go("oar.child.stdout", func(context.Context) {
 		defer lc.tasks.Shutdown(0)
+		defer func() { _ = stdoutPipe.Close() }()
 		br := bufio.NewReaderSize(stdoutPipe, 64*1024)
 		for {
 			line, err := readLineBounded(br, MaxChildLineBytes)
