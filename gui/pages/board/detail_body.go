@@ -29,19 +29,36 @@ func (pg *Page) renderIssueBodySection(
 	previewMemo *myui.Memo[bool],
 	autoSaveIssue func(),
 ) {
-	myui.Dynamic(func() {
+	myui.DynamicOn(func() string {
 		shell.TrackSeqSig(s.BoardSeq)
 		s.TrackRev()
 		_ = ex.modalMetaRev.Get()
-		iss, board, _, _ := lookupIssue()
+		iss, _, _, _ := lookupIssue()
 		if iss == nil {
-			return
+			return ""
 		}
 		if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-			pg.renderMaterializedBodyEditor(s, p, ex, *iss, board)
+			return "mat:" + string(iss.Id) + ":" + string(iss.BodyNoteId)
+		}
+		return "raw:" + string(iss.Id)
+	}, func(bodyKey string) {
+		if bodyKey == "" {
 			return
 		}
-		pg.renderUnmaterializedBodyEditor(s, p, ex, *iss, previewMemo, autoSaveIssue)
+		if strings.HasPrefix(bodyKey, "mat:") {
+			myui.Dynamic(func() {
+				shell.TrackSeqSig(s.BoardSeq)
+				s.TrackRev()
+				_ = ex.modalMetaRev.Get()
+				iss, board, _, _ := lookupIssue()
+				if iss == nil {
+					return
+				}
+				pg.renderMaterializedBodyEditor(s, p, ex, *iss, board)
+			})
+			return
+		}
+		pg.renderUnmaterializedBodyEditor(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
 	})
 }
 
@@ -239,54 +256,56 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 	s *shell.Shell,
 	p components.Palette,
 	ex *boardExtraState,
-	iss protocol.Issue,
+	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
 	autoSaveIssue func(),
 ) {
 	myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 		myui.Dynamic(func() {
 			if previewMemo.Get() {
-				previewBody := ex.editDesc.Get()
-				if strings.TrimSpace(previewBody) == "" {
-					previewBody = locales.BoardNoDescription()
-				}
-				myui.Column().Label("issue-body-preview").Style(
-					style.Width(style.Percent(100)),
-					style.Padding(8, 10),
-					style.Gap(8),
-					style.Radius(components.DefaultRadii.MD),
-					style.Background(p.Side),
-				).Children(func() {
-					rich.RenderMarkdown(p, rich.VvMarkdownProps{
-						Source:    previewBody,
-						Width:     560,
-						Cache:     s.Env.LayoutCache,
-						Highlight: widgets.ShikiHighlight,
-						OnLinkPress: func(ev rich.VvLinkPressEvent) {
-							if pg.OnOpenMarkdownLink != nil {
-								pg.OnOpenMarkdownLink(s, ev.URL)
-							}
-						},
-						OnNotePress: func(ev rich.VvNotePressEvent) {
-							if ev.ID != "" {
-								pg.SetSelectedIssue("")
-								s.Navigate("/notes/" + ev.ID)
-							}
-						},
-						OnIssuePress: func(ev rich.VvIssuePressEvent) {
-							if ev.Number > 0 && s.Bridge != nil {
-								if b := s.Bridge.Board(); b != nil {
-									for _, cand := range b.Issues {
-										if cand.Number == int64(ev.Number) {
-											pg.SelectIssue(s, cand.Id)
-											return
+				myui.Dynamic(func() {
+					previewBody := ex.editDesc.Get()
+					if strings.TrimSpace(previewBody) == "" {
+						previewBody = locales.BoardNoDescription()
+					}
+					myui.Column().Label("issue-body-preview").Style(
+						style.Width(style.Percent(100)),
+						style.Padding(8, 10),
+						style.Gap(8),
+						style.Radius(components.DefaultRadii.MD),
+						style.Background(p.Side),
+					).Children(func() {
+						rich.RenderMarkdown(p, rich.VvMarkdownProps{
+							Source:    previewBody,
+							Width:     560,
+							Cache:     s.Env.LayoutCache,
+							Highlight: widgets.ShikiHighlight,
+							OnLinkPress: func(ev rich.VvLinkPressEvent) {
+								if pg.OnOpenMarkdownLink != nil {
+									pg.OnOpenMarkdownLink(s, ev.URL)
+								}
+							},
+							OnNotePress: func(ev rich.VvNotePressEvent) {
+								if ev.ID != "" {
+									pg.SetSelectedIssue("")
+									s.Navigate("/notes/" + ev.ID)
+								}
+							},
+							OnIssuePress: func(ev rich.VvIssuePressEvent) {
+								if ev.Number > 0 && s.Bridge != nil {
+									if b := s.Bridge.Board(); b != nil {
+										for _, cand := range b.Issues {
+											if cand.Number == int64(ev.Number) {
+												pg.SelectIssue(s, cand.Id)
+												return
+											}
 										}
 									}
 								}
-							}
-						},
+							},
+						})
+						pg.renderNoteLinkPills(s, p, previewBody)
 					})
-					pg.renderNoteLinkPills(s, p, previewBody)
 				})
 				return
 			}
@@ -315,7 +334,9 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 			components.ActionButtonWithIcon("notes", uxText(s, "升级为块级文档", "Materialize Body Note"), components.ButtonSecondary, p).
 				Label("issue-materialize-body-note").
 				OnClick(func() {
-					_, _ = pg.MaterializeIssueBodyNote(s, iss)
+					if curIss, _, _, _ := lookupIssue(); curIss != nil {
+						_, _ = pg.MaterializeIssueBodyNote(s, *curIss)
+					}
 				})
 		})
 	})

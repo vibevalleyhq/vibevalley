@@ -173,8 +173,8 @@ func (pg *Page) renderIssueDetailRightRail(
 							})
 						})
 
-						// Interactive Owner, Tags, Dates, Relations & AttachmentStrip (I2)
-						pg.renderIssueRightRailMetaControls(s, p, ex, board, *iss)
+						// Sub-issues & Dependency Links kept near top so blockers stay visible above the fold (#016)
+						pg.renderIssueDependenciesCollapsible(s, p, board, iss, blocksIssues, subIssues)
 
 						// Linked Body Note (open existing or create & link new Doc note)
 						{
@@ -194,8 +194,8 @@ func (pg *Page) renderIssueDetailRightRail(
 							}
 						}
 
-						// Sub-issues & Dependency Links (collapsible #016)
-						pg.renderIssueDependenciesCollapsible(s, p, board, iss, blocksIssues, subIssues)
+						// Interactive Owner, Tags, Dates, Relations & AttachmentStrip (I2)
+						pg.renderIssueRightRailMetaControls(s, p, ex, board, *iss)
 
 						components.Divider(p)
 
