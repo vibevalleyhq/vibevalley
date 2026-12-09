@@ -33,6 +33,7 @@ type cliFlags struct {
 	Port        uint16 `name:"port" help:"Override loopback listen port (0 for ephemeral)."`
 	Debug       bool   `name:"debug" help:"Enable VIBEVALLEY_DEBUG diagnostics."`
 	Fake        bool   `name:"fake" help:"Enable scripted offline test runtime."`
+	Team        bool   `name:"team" help:"Enable multi-user team mode (auto-enabled with postgres:// database URL)."`
 	Version     bool   `name:"version" short:"v" help:"Print version and build mode and exit."`
 }
 
@@ -83,6 +84,9 @@ func run(flags cliFlags) error {
 	}
 	if flags.Fake {
 		cfg.FakeMode = true
+	}
+	if flags.Team {
+		cfg.TeamMode = true
 	}
 
 	var overrides server.TestOverrides

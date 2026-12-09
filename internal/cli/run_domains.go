@@ -44,10 +44,6 @@ func callRawPrint(ctx context.Context, client *Client, op string, input any) *Fa
 	return nil
 }
 
-func mutateRawPrint(ctx context.Context, client *Client, command, op, dryRunOp string, input any) *Failure {
-	return client.Mutate(ctx, command, op, dryRunOp, input, nil, nil)
-}
-
 func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *RootCLI) *Failure {
 	switch cmdPath {
 	// ── Infra ───────────────────────────────────────────────────────
@@ -687,6 +683,9 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return runDebugVDPCall(ctx, client, root.Debug.Call.Method, root.Debug.Call.Params)
 
 	default:
+		if f, ok := dispatchUserCommand(ctx, client, cmdPath, root); ok {
+			return f
+		}
 		return UsageFailure("UnknownSubcommand", "unhandled command: "+cmdPath)
 	}
 }

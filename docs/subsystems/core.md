@@ -53,9 +53,11 @@ flowchart LR
 
 `GET /api/v1/slice/{name}`（带 `Accept: application/json` 或 `?once=1` 返快照，否则 SSE 续读）、`GET /api/v1/live`（`/events`）、`GET /api/v1/issue/watch/:id`、`GET /api/v1/subscribe/<name>` 与附件 `Range` / 媒体流 / `/mcp`。所有 SSE 周期心跳，断连即释放订阅。
 
-### 受控远程访问
+### 受控远程访问与 Team 多用户模式
 
-默认关闭，仅本机用户开启，按显式地址 → Tailscale → LAN → 回环绑定独立端口（拒公网）；配对码 5 分钟一次性换领 `vv_dev_*` Bearer（库只存 SHA-256），远程门强制鉴权并拦截 `debug.*`、`/mcp` 与本机管理端点。
+- **Solo 单人零配置（默认）**：`TeamMode=false` 时开机自动播种本地 Owner（`user:self`），桌面进程内与本机回环 `vv_loc_*` / 配对设备 `vv_dev_*` 免登录直用，`StateFeed` 零拷贝直读全局切片。
+- **Team 单实例多用户（`--team` / `VIBEVALLEY_TEAM=1` / `postgres://`）**：首启经 `auth.bootstrap` 初始化首个 `owner`；通过 `user.invite.create` + `auth.register` 或管理员 `user.create` 增员；`auth.login` 经 PBKDF2-HMAC-SHA256 验密签发 `vv_ses_*` 会话令牌，另支持 CLI `vv_pat_*`（均只存 SHA-256）；`gateway` 实施 `owner`/`admin`/`member` 三角色 RBAC，并按调用者身份投影 `CollabSlice`（可见频道、个人未读与成员名录 `Users`）与 `InboxSlice`；预留 `user_identity` 外部身份绑定表。
+- **远程配对监听**：默认关闭，仅本机 Owner 或 Team Admin 开启，按显式地址 → Tailscale → LAN → 回环绑定独立端口（拒公网），远程门强制鉴权并拦截 `debug.*` 与 `/mcp`。
 
 ## 为什么这样
 

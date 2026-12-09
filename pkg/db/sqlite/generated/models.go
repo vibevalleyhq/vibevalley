@@ -8,6 +8,19 @@ import (
 	"database/sql"
 )
 
+type AppUser struct {
+	ID           string
+	Handle       string
+	DisplayName  string
+	Email        sql.NullString
+	AvatarUrl    sql.NullString
+	PasswordHash sql.NullString
+	Role         string
+	Status       string
+	CreatedAt    int64
+	UpdatedAt    int64
+}
+
 type Attachment struct {
 	ID        string
 	Name      string
@@ -90,6 +103,14 @@ type ChannelParticipant struct {
 	ReadAt        sql.NullInt64
 	JoinedAt      int64
 	LeftAt        sql.NullInt64
+}
+
+type ChannelPolicy struct {
+	ChannelID  string
+	Visibility string
+	CreatedBy  string
+	CreatedAt  int64
+	UpdatedAt  int64
 }
 
 type ConnectorAccount struct {
@@ -550,4 +571,39 @@ type SessionRun struct {
 	NeedsReconciliation bool
 	Fix                 sql.NullString
 	Pgid                sql.NullInt64
+}
+
+type UserIdentity struct {
+	Provider    string
+	Subject     string
+	UserID      string
+	Email       sql.NullString
+	ProfileJson string
+	CreatedAt   int64
+}
+
+type UserInvite struct {
+	Code      string
+	Role      string
+	CreatedBy string
+	MaxUses   int64
+	UsedCount int64
+	ExpiresAt sql.NullInt64
+	RevokedAt sql.NullInt64
+	CreatedAt int64
+}
+
+type UserToken struct {
+	ID          string
+	UserID      string
+	Kind        string
+	Name        string
+	Platform    string
+	TokenHash   string
+	TokenPrefix string
+	Scope       string
+	CreatedAt   int64
+	LastUsedAt  sql.NullInt64
+	ExpiresAt   sql.NullInt64
+	RevokedAt   sql.NullInt64
 }

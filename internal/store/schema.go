@@ -440,14 +440,36 @@ var (
 		Name:    "domain_kv",
 		Columns: []string{"namespace", "key", "value_json", "updated_at"},
 	}
+	tblAppUser = db.ExpectedTable{
+		Name:    "app_user",
+		Columns: []string{"id", "handle", "display_name", "email", "avatar_url", "password_hash", "role", "status", "created_at", "updated_at"},
+	}
+	tblUserIdentity = db.ExpectedTable{
+		Name:    "user_identity",
+		Columns: []string{"provider", "subject", "user_id", "email", "profile_json", "created_at"},
+	}
+	tblUserToken = db.ExpectedTable{
+		Name:    "user_token",
+		Columns: []string{"id", "user_id", "kind", "name", "platform", "token_hash", "token_prefix", "scope", "created_at", "last_used_at", "expires_at", "revoked_at"},
+	}
+	tblUserInvite = db.ExpectedTable{
+		Name:    "user_invite",
+		Columns: []string{"code", "role", "created_by", "max_uses", "used_count", "expires_at", "revoked_at", "created_at"},
+	}
+	tblChannelPolicy = db.ExpectedTable{
+		Name:    "channel_policy",
+		Columns: []string{"channel_id", "visibility", "created_by", "created_at", "updated_at"},
+	}
 )
 
 var businessTableDefs = []db.ExpectedTable{
+	tblAppUser,
 	tblAttachment,
 	tblChannel,
 	tblChannelMention,
 	tblChannelMessage,
 	tblChannelParticipant,
+	tblChannelPolicy,
 	tblConnectorAccount,
 	tblConnectorInbound,
 	tblConnectorOutbox,
@@ -473,6 +495,9 @@ var businessTableDefs = []db.ExpectedTable{
 	tblSessionEvent,
 	tblSessionInbox,
 	tblSessionRun,
+	tblUserIdentity,
+	tblUserInvite,
+	tblUserToken,
 }
 
 var kitTableDefs = []db.ExpectedTable{

@@ -26,6 +26,7 @@ type Service struct {
 	Cron      *CronService
 	Remote    *RemoteService
 	KV        *KVService
+	User      *UserService
 	Durable   *DurableStore
 }
 
@@ -46,6 +47,7 @@ func newServiceFromDB(d *Database) *Service {
 		Cron:      newCronService(d),
 		Remote:    newRemoteService(d),
 		KV:        newKVService(d),
+		User:      newUserService(d),
 		Durable:   d.Durable(),
 	}
 }

@@ -242,6 +242,25 @@ const (
 	EndpointMachineList
 	EndpointGameShopList
 	EndpointGameShopBuy
+	EndpointAuthStatus
+	EndpointAuthBootstrap
+	EndpointAuthLogin
+	EndpointAuthRegister
+	EndpointAuthLogout
+	EndpointAuthPasswordChange
+	EndpointAuthTokenList
+	EndpointAuthTokenCreate
+	EndpointAuthTokenRevoke
+	EndpointUserMe
+	EndpointUserList
+	EndpointUserCreate
+	EndpointUserUpdate
+	EndpointUserProfileUpdate
+	EndpointUserInviteCreate
+	EndpointUserInviteList
+	EndpointUserInviteRevoke
+	EndpointChannelMemberAdd
+	EndpointChannelMemberRemove
 )
 
 var AllEndpointIds = []EndpointId{
@@ -478,6 +497,25 @@ var AllEndpointIds = []EndpointId{
 	EndpointMachineList,
 	EndpointGameShopList,
 	EndpointGameShopBuy,
+	EndpointAuthStatus,
+	EndpointAuthBootstrap,
+	EndpointAuthLogin,
+	EndpointAuthRegister,
+	EndpointAuthLogout,
+	EndpointAuthPasswordChange,
+	EndpointAuthTokenList,
+	EndpointAuthTokenCreate,
+	EndpointAuthTokenRevoke,
+	EndpointUserMe,
+	EndpointUserList,
+	EndpointUserCreate,
+	EndpointUserUpdate,
+	EndpointUserProfileUpdate,
+	EndpointUserInviteCreate,
+	EndpointUserInviteList,
+	EndpointUserInviteRevoke,
+	EndpointChannelMemberAdd,
+	EndpointChannelMemberRemove,
 }
 
 var Endpoints = []Endpoint{
@@ -714,6 +752,25 @@ var Endpoints = []Endpoint{
 	{Op: "machine.list", Module: "machine", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<MachineInfo>"},
 	{Op: "game.shop.list", Module: "game", Can: []Caller{CallerUser, CallerRemote}, Result: "FarmShopView"},
 	{Op: "game.shop.buy", Module: "game", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ShopPurchaseRequest", Result: "FarmShopView"},
+	{Op: "auth.status", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Result: "AuthStatus"},
+	{Op: "auth.bootstrap", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Input: "AuthBootstrapRequest", Result: "AuthLoginResult"},
+	{Op: "auth.login", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Input: "AuthLoginRequest", Result: "AuthLoginResult"},
+	{Op: "auth.register", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Input: "AuthRegisterRequest", Result: "AuthLoginResult"},
+	{Op: "auth.logout", Module: "auth", Can: []Caller{CallerUser, CallerRemote}},
+	{Op: "auth.password.change", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Input: "AuthPasswordChangeRequest"},
+	{Op: "auth.token.list", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<UserTokenSummary>"},
+	{Op: "auth.token.create", Module: "auth", Can: []Caller{CallerUser, CallerRemote}, Input: "UserTokenCreateRequest", Result: "UserTokenCreateResult"},
+	{Op: "auth.token.revoke", Module: "auth", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "UserTokenRevokeRequest"},
+	{Op: "user.me", Module: "user", Can: []Caller{CallerUser, CallerRemote}, Result: "UserSummary"},
+	{Op: "user.list", Module: "user", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<UserSummary>"},
+	{Op: "user.create", Module: "user", Can: []Caller{CallerUser, CallerRemote}, Input: "UserCreateRequest", Result: "UserSummary"},
+	{Op: "user.update", Module: "user", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "UserUpdateRequest", Result: "UserSummary"},
+	{Op: "user.profile.update", Module: "user", Can: []Caller{CallerUser, CallerRemote}, Input: "UserProfileUpdateRequest", Result: "UserSummary"},
+	{Op: "user.invite.create", Module: "user", Can: []Caller{CallerUser, CallerRemote}, Input: "UserInviteCreateRequest", Result: "UserInviteSummary"},
+	{Op: "user.invite.list", Module: "user", Can: []Caller{CallerUser, CallerRemote}, Result: "Vec<UserInviteSummary>"},
+	{Op: "user.invite.revoke", Module: "user", About: []string{"code"}, Can: []Caller{CallerUser, CallerRemote}, Input: "UserInviteRevokeRequest"},
+	{Op: "channel.member.add", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ChannelMemberRequest"},
+	{Op: "channel.member.remove", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ChannelMemberRequest"},
 }
 
 var endpointIdByOp = map[string]EndpointId{
@@ -950,6 +1007,25 @@ var endpointIdByOp = map[string]EndpointId{
 	"machine.list":                  EndpointMachineList,
 	"game.shop.list":                EndpointGameShopList,
 	"game.shop.buy":                 EndpointGameShopBuy,
+	"auth.status":                   EndpointAuthStatus,
+	"auth.bootstrap":                EndpointAuthBootstrap,
+	"auth.login":                    EndpointAuthLogin,
+	"auth.register":                 EndpointAuthRegister,
+	"auth.logout":                   EndpointAuthLogout,
+	"auth.password.change":          EndpointAuthPasswordChange,
+	"auth.token.list":               EndpointAuthTokenList,
+	"auth.token.create":             EndpointAuthTokenCreate,
+	"auth.token.revoke":             EndpointAuthTokenRevoke,
+	"user.me":                       EndpointUserMe,
+	"user.list":                     EndpointUserList,
+	"user.create":                   EndpointUserCreate,
+	"user.update":                   EndpointUserUpdate,
+	"user.profile.update":           EndpointUserProfileUpdate,
+	"user.invite.create":            EndpointUserInviteCreate,
+	"user.invite.list":              EndpointUserInviteList,
+	"user.invite.revoke":            EndpointUserInviteRevoke,
+	"channel.member.add":            EndpointChannelMemberAdd,
+	"channel.member.remove":         EndpointChannelMemberRemove,
 }
 
 func EndpointIdFromOp(op string) (EndpointId, bool) {
@@ -1539,125 +1615,28 @@ func (id EndpointId) CheckResult(raw json.RawMessage) error {
 		return decodeRelayPayload[FarmShopView](op, raw)
 	case EndpointGameShopBuy:
 		return decodeRelayPayload[FarmShopView](op, raw)
+	case EndpointAuthStatus:
+		return decodeRelayPayload[AuthStatus](op, raw)
+	case EndpointAuthBootstrap, EndpointAuthLogin, EndpointAuthRegister:
+		return decodeRelayPayload[AuthLoginResult](op, raw)
+	case EndpointAuthLogout, EndpointAuthPasswordChange, EndpointAuthTokenRevoke, EndpointUserInviteRevoke, EndpointChannelMemberAdd, EndpointChannelMemberRemove:
+		if isNullJSON(raw) {
+			return nil
+		}
+		return &RelayDecodeError{Kind: RelayDecodeErrorInvalidPayload, What: op, Cause: fmt.Errorf("expected null for void result")}
+	case EndpointAuthTokenList:
+		return decodeRelayPayload[[]UserTokenSummary](op, raw)
+	case EndpointAuthTokenCreate:
+		return decodeRelayPayload[UserTokenCreateResult](op, raw)
+	case EndpointUserMe, EndpointUserCreate, EndpointUserUpdate, EndpointUserProfileUpdate:
+		return decodeRelayPayload[UserSummary](op, raw)
+	case EndpointUserList:
+		return decodeRelayPayload[[]UserSummary](op, raw)
+	case EndpointUserInviteCreate:
+		return decodeRelayPayload[UserInviteSummary](op, raw)
+	case EndpointUserInviteList:
+		return decodeRelayPayload[[]UserInviteSummary](op, raw)
 	default:
 		return &RelayDecodeError{Kind: RelayDecodeErrorUnknownOp, What: op}
 	}
-}
-
-// SubscriptionId is the compile-time exhaustive identifier for every subscription in Subscriptions.
-type SubscriptionId int
-
-const (
-	SubscriptionChannelFollow SubscriptionId = iota
-	SubscriptionChannelReports
-	SubscriptionNoteFollow
-	SubscriptionNoteSuggestionFollow
-	SubscriptionNotePresenceFollow
-	SubscriptionSessionWatch
-	SubscriptionIssueWatch
-)
-
-var AllSubscriptionIds = []SubscriptionId{
-	SubscriptionChannelFollow,
-	SubscriptionChannelReports,
-	SubscriptionNoteFollow,
-	SubscriptionNoteSuggestionFollow,
-	SubscriptionNotePresenceFollow,
-	SubscriptionSessionWatch,
-	SubscriptionIssueWatch,
-}
-
-var Subscriptions = []SubscriptionSpec{
-	{Name: "channel.follow", Doc: "What changed in a channel after the revision after, then each change from now on, each the message as it now is.", Module: "channel", Can: []Caller{CallerUser, CallerRemote}, Payload: "ChannelFollowPayload", Event: "ChannelEvent"},
-	{Name: "channel.reports", Doc: "The turn reports in any channel after the one with this id (by message id, which sorts by time), or the newest when absent, then each report from now on.", Module: "channel", Can: []Caller{CallerUser, CallerRemote}, Payload: "ChannelReportsPayload", Event: "ChannelEvent"},
-	{Name: "note.follow", Doc: "A note directory's collaborative file changes after this seq, then each commit from now on.", Module: "note", Can: []Caller{CallerUser, CallerRemote}, Payload: "NoteFollowPayload", Event: "NoteEvent"},
-	{Name: "note.suggestion.follow", Doc: "A note's suggestions as they now are, then the whole list after each change.", Module: "note", Can: []Caller{CallerUser, CallerRemote}, Payload: "NoteSuggestionFollowPayload", Event: "SuggestionEvent"},
-	{Name: "note.presence.follow", Doc: "A note's ephemeral live presence peers as a snapshot, then incremental upserts and removals.", Module: "note", Can: []Caller{CallerUser, CallerRemote}, Payload: "NotePresenceFollowRequest", Event: "NotePresenceEvent"},
-	{Name: "session.watch", Doc: "One session's state, pending permissions/interactions, and live trajectory events after afterSeq.", Module: "session", Can: []Caller{CallerUser, CallerRemote}, Payload: "SessionWatchPayload", Event: "SessionWatchEvent"},
-	{Name: "issue.watch", Module: "issue", Can: []Caller{CallerUser, CallerRemote}, Payload: "IssueGetInput", Event: "IssueWatch"},
-}
-
-func SubscriptionIdFromName(name string) (SubscriptionId, bool) {
-	switch name {
-	case "channel.follow":
-		return SubscriptionChannelFollow, true
-	case "channel.reports":
-		return SubscriptionChannelReports, true
-	case "note.follow":
-		return SubscriptionNoteFollow, true
-	case "note.suggestion.follow":
-		return SubscriptionNoteSuggestionFollow, true
-	case "note.presence.follow":
-		return SubscriptionNotePresenceFollow, true
-	case "session.watch":
-		return SubscriptionSessionWatch, true
-	case "issue.watch":
-		return SubscriptionIssueWatch, true
-	default:
-		return -1, false
-	}
-}
-
-func (id SubscriptionId) Name() string {
-	if id >= 0 && int(id) < len(Subscriptions) {
-		return Subscriptions[id].Name
-	}
-	return ""
-}
-
-func (id SubscriptionId) Spec() SubscriptionSpec {
-	return Subscriptions[id]
-}
-
-func SubscriptionByName(name string) (SubscriptionSpec, bool) {
-	if id, ok := SubscriptionIdFromName(name); ok {
-		return id.Spec(), true
-	}
-	return SubscriptionSpec{}, false
-}
-
-// ContractFingerprint computes the canonical 64-bit FNV-1a 16-hex contract fingerprint.
-func ContractFingerprint() string {
-	return ContractFingerprintFrom(Endpoints, Subscriptions)
-}
-
-// EndpointKind distinguishes read vs write endpoints.
-type EndpointKind string
-
-const (
-	EndpointKindRead  EndpointKind = "read"
-	EndpointKindWrite EndpointKind = "write"
-)
-
-type EndpointResources struct {
-	Kind   EndpointKind
-	Reads  []string
-	Writes []string
-}
-
-func (id EndpointId) Resources() EndpointResources {
-	spec := id.Spec()
-	pats := resourcePatternsFor(spec.Module, spec.Op)
-	if isReadOp(spec.Op) {
-		return EndpointResources{Kind: EndpointKindRead, Reads: pats}
-	}
-	return EndpointResources{Kind: EndpointKindWrite, Writes: pats}
-}
-
-func (id EndpointId) ReadsURI(uri ResourceUri) bool {
-	for _, pat := range id.Resources().Reads {
-		if p, err := ParseResourcePattern(pat); err == nil && p.Matches(uri) {
-			return true
-		}
-	}
-	return false
-}
-
-func (id EndpointId) InvalidatesURI(uri ResourceUri) bool {
-	for _, pat := range id.Resources().Writes {
-		if p, err := ParseResourcePattern(pat); err == nil && p.Matches(uri) {
-			return true
-		}
-	}
-	return false
 }

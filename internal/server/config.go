@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -30,6 +31,7 @@ type Config struct {
 	FakeMode            bool
 	DatabaseURL         string
 	WeixinBaseURL       string
+	TeamMode            bool
 }
 
 // ConfigUnder returns a default server Config rooted under a single directory.
@@ -83,6 +85,10 @@ func ConfigFromEnv(home, version string) (Config, error) {
 	if parsed.DatabaseURL != nil {
 		cfg.DatabaseURL = *parsed.DatabaseURL
 	}
+	dbLower := strings.ToLower(strings.TrimSpace(cfg.DatabaseURL))
+	cfg.TeamMode = env.VarFlag("VIBEVALLEY_TEAM") ||
+		strings.HasPrefix(dbLower, "postgres://") ||
+		strings.HasPrefix(dbLower, "postgresql://")
 	if ch, ok := env.VarTrimmed("VIBEVALLEY_CHANNEL"); ok {
 		cfg.Channel = ch
 	}

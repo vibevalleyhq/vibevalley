@@ -179,8 +179,17 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	settingSvc := domains.OpenSetting(store, cfg.DeepSeekAPIKey.Expose(), ghTok, string(backend.Kind()))
 	providerSvc := domains.NewProviderService(settingSvc)
 	repoSvc := domains.OpenRepo(store, settingSvc)
+	userSvc, err := domains.OpenUser(ctx, store, cfg.TeamMode, cfg.Channel)
+	if err != nil {
+		_ = tasks.Shutdown(2 * time.Second)
+		_ = sqlSvc.Close()
+		releaseLock()
+		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
+	}
 	issueSvc := domains.OpenIssue(ctx, store)
 	channelSvc := domains.OpenChannel(ctx, store)
+	channelSvc.SetUserService(userSvc)
+	userSvc.SetOnUserChange(channelSvc.PublishCollab)
 	issueSvc.SetRepoService(repoSvc)
 	issueSvc.SetChannelService(channelSvc)
 	connOpts := domains.DefaultConnectorOptions()
@@ -339,6 +348,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	ports := gateway.GatewayPorts{
 		MCP:        mcpSvc,
 		RemoteAuth: remoteMgr,
+		UserAuth:   userAuthAdapter{svc: userSvc},
 		Media:      mediaSvc,
 		Storage:    backend,
 		MachineWS:  rtBridge.MachineWSHandler(remoteMgr),
@@ -364,6 +374,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		agent:     agentSvc,
 		note:      noteSvc,
 		media:     mediaSvc,
+		user:      userSvc,
 		remote:    remoteMgr,
 		orch:      orch,
 	})

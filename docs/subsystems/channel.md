@@ -36,7 +36,7 @@ flowchart LR
 
 ## 模型和不变量
 
-- **三类通道**：`general`（`is_default = 1`）不可归档/删除；`direct` 私聊直绑 `Session`（闲置 10 min 休眠，不建隐藏工单）；`thread` 经 `entity_link` `primary_thread` 单槽位绑定工单，重开或换人复用。
+- **三类通道与可见性**：`general`（`is_default = 1`）不可归档/删除；普通频道支持公开或 `channel_policy` 私有（仅 `channel_participant` 活跃成员可读/写/搜索）；`direct` 私聊支持人↔Agent 与 Team 模式人↔人（仅双方成员可见）；`thread` 继承父频道可见性并经 `entity_link` `primary_thread` 单槽位绑定工单，重开或换人复用。
 - **摘要入切片、正文走订阅**：`collab` 切片只留最近 100 频道摘要与未读数；正文经 `channel.follow` 按修订号增量补齐（落后超 200 条返 `Reset` 重拉），分页与流推共用 `internal/core/channel.go` 合并规则。
 - **统一 `ParticipantId` 与四门写入**：参与者统一 `user:<id>`/`agent:<profile>`/`session:<id>`；`say` 带 `sendKey` 幂等，`speak` 60 s 同文去重且有未读先拦（除非 `anyway: true`），`notice` 尽力通知去重。
 - **两道环路刹车**：`hopLimit = 4`（仅 Agent → Agent，人类发言清零，达上限标 `HopLimit`）；`cooldown = 60s`（Agent 60 s 内再唤醒同一执行会话标 `Cooldown`，主助手与人类不受限）；非唤醒投递写入常驻主助手 `PassiveContext`。

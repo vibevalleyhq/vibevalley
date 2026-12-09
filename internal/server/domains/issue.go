@@ -565,7 +565,7 @@ func (s *IssueService) Review(ctx context.Context, req protocol.IssueReviewInput
 		_, _, _ = s.store.SQL.Issue.CreateComment(ctx, store.NewIssueComment{
 			ID:        NewID("icm"),
 			IssueID:   iss.Id,
-			Author:    protocol.ActorRefSelfUser(),
+			Author:    ActorFrom(ctx).ActorRef(),
 			Body:      "Review findings:\n- " + strings.Join(cleanFindings, "\n- "),
 			CreatedAt: now,
 		})
@@ -672,7 +672,7 @@ func (s *IssueService) CommentCreate(ctx context.Context, req protocol.IssueComm
 	_, _, err := s.store.SQL.Issue.CreateComment(ctx, store.NewIssueComment{
 		ID:        NewID("icm"),
 		IssueID:   iss.Id,
-		Author:    protocol.ActorRefSelfUser(),
+		Author:    ActorFrom(ctx).ActorRef(),
 		Body:      strings.TrimSpace(req.Text),
 		SendKey:   req.SendKey,
 		CreatedAt: s.store.NowMS(),
@@ -921,7 +921,7 @@ func (s *IssueService) PublishBoard(ctx context.Context) {
 }
 
 func (s *IssueService) recordActivities(ctx context.Context, was, now protocol.Issue) {
-	acts := core.DiffIssueActivities(was, now, protocol.ActorRefSelfUser(), s.store.NowMS(), func() string {
+	acts := core.DiffIssueActivities(was, now, ActorFrom(ctx).ActorRef(), s.store.NowMS(), func() string {
 		return NewID("act")
 	})
 	if len(acts) == 0 {

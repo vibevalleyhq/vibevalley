@@ -30,6 +30,7 @@ var serverMigrationSpecs = []struct {
 	{"m20261207_000001_issue_comment_mentions", "0005_issue_comment_mentions.up.sql"},
 	{"m20261208_000001_secondary_indexes_and_domain_kv", "0006_secondary_indexes_and_domain_kv.up.sql"},
 	{"m20261209_000001_perf_partial_indexes", "0007_perf_partial_indexes.up.sql"},
+	{"m20261210_000001_users_and_team_auth", "0009_users_and_team_auth.up.sql"},
 }
 
 var durableMigrationSpecs = []struct {

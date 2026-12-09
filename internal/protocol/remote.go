@@ -115,6 +115,8 @@ type RemoteDeviceRevokeRequest struct {
 
 type RemoteWhoami struct {
 	Device       *RemoteDeviceSummary `json:"device,omitempty"`
+	User         *UserSummary         `json:"user,omitempty"`
+	TeamMode     bool                 `json:"teamMode,omitempty"`
 	Caller       string               `json:"caller"`
 	ServerName   string               `json:"serverName"`
 	Version      string               `json:"version"`

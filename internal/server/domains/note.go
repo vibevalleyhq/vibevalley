@@ -193,7 +193,7 @@ func (n *NoteService) EntityLinkUpsert(ctx context.Context, req protocol.EntityL
 		Target:    req.Target,
 		Origin:    origin,
 		Reason:    req.Reason,
-		CreatedBy: "user:self",
+		CreatedBy: ActorFrom(ctx).ParticipantString(),
 		CreatedAt: n.store.NowMS(),
 	})
 	if err != nil {
