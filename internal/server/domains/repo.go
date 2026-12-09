@@ -12,8 +12,8 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/vfs"
 	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/kit/vfs"
 )
 
 const (

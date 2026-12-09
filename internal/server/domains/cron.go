@@ -8,17 +8,17 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
-// CronService manages scheduled jobs persisted via storesql.CronService and publishes OpsSlice.
+// CronService manages scheduled jobs persisted via store.CronService and publishes OpsSlice.
 type CronService struct {
 	mu      sync.Mutex
 	store   *Store
 	onMedia func(ctx context.Context) ([]protocol.MediaJob, protocol.MediaSummary)
 }
 
-// OpenCron creates a CronService backed by storesql.CronService and publishes initial OpsSlice.
+// OpenCron creates a CronService backed by store.CronService and publishes initial OpsSlice.
 func OpenCron(ctx context.Context, store *Store) *CronService {
 	c := &CronService{store: store}
 	c.PublishOps(ctx)
@@ -32,7 +32,7 @@ func (c *CronService) SetMediaProvider(fn func(ctx context.Context) ([]protocol.
 	c.mu.Unlock()
 }
 
-// Create validates and persists a new cron schedule via storesql.CronService.
+// Create validates and persists a new cron schedule via store.CronService.
 func (c *CronService) Create(ctx context.Context, req protocol.CronRequest) (protocol.Cron, *protocol.ApiError) {
 	if strings.TrimSpace(req.Name) == "" {
 		return protocol.Cron{}, protocol.NewApiError(protocol.BizCodeCronRefused, "cron name is required")
@@ -71,7 +71,7 @@ func (c *CronService) Create(ctx context.Context, req protocol.CronRequest) (pro
 	return cron, nil
 }
 
-// List returns all persisted crons from storesql.CronService.
+// List returns all persisted crons from store.CronService.
 func (c *CronService) List(ctx context.Context) []protocol.Cron {
 	items, err := c.store.SQL.Cron.List(ctx)
 	if err != nil {
@@ -88,7 +88,7 @@ func (c *CronService) Update(ctx context.Context, req protocol.CronUpdateInput) 
 		}
 	})
 	if err != nil {
-		if storesql.IsNotFound(err) {
+		if store.IsNotFound(err) {
 			return protocol.NewApiError(protocol.BizCodeCronNotFound, "cron not found")
 		}
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -100,7 +100,7 @@ func (c *CronService) Update(ctx context.Context, req protocol.CronUpdateInput) 
 	return nil
 }
 
-// Delete removes a cron schedule from storesql.CronService.
+// Delete removes a cron schedule from store.CronService.
 func (c *CronService) Delete(ctx context.Context, id string) *protocol.ApiError {
 	existing, _, err := c.store.SQL.Cron.GetWithRevision(ctx, id)
 	if err != nil {

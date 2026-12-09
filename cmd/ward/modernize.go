@@ -93,6 +93,9 @@ func RunModernizeWithPackages(absRoot string, pkgs []*packages.Package) (*Modern
 				if r, rerr := filepath.Rel(absRoot, pos.Filename); rerr == nil {
 					relFile = filepath.ToSlash(r)
 				}
+				if isGeneratedASTFile(act.Package, pos.Filename) {
+					continue
+				}
 				if hasLineExemption(act.Package, pos.Filename, pos.Line, "modernize") ||
 					hasLineExemption(act.Package, pos.Filename, pos.Line, act.Analyzer.Name) {
 					continue
@@ -125,6 +128,18 @@ func RunModernizeWithPackages(absRoot string, pkgs []*packages.Package) (*Modern
 	})
 
 	return report, nil
+}
+
+func isGeneratedASTFile(pkg *packages.Package, filename string) bool {
+	if pkg == nil {
+		return false
+	}
+	for _, f := range pkg.Syntax {
+		if pkg.Fset.Position(f.Pos()).Filename == filename {
+			return ast.IsGenerated(f)
+		}
+	}
+	return false
 }
 
 func hasLineExemption(pkg *packages.Package, filename string, line int, rule string) bool {

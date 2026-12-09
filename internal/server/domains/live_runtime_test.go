@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
@@ -175,7 +175,7 @@ func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
 	if err := env.store.SQL.Session.Put(env.ctx, legacySess, false); err != nil {
 		t.Fatalf("Put legacy session: %v", err)
 	}
-	if err := env.store.SQL.Session.UpsertEventsBatch(env.ctx, []storesql.SessionEventBatch{{
+	if err := env.store.SQL.Session.UpsertEventsBatch(env.ctx, []store.SessionEventBatch{{
 		SessionID: ws3.Id,
 		Events:    []protocol.SessionEvent{protocol.NewSessionEvent(1, 1, env.store.NowMS(), protocol.SessionEventTypeUserMessage, "历史会话首条提问")},
 	}}); err != nil {

@@ -17,7 +17,7 @@ Note（`Note`）是 VibeValley 的知识、块级文档与多维数据子系统�
 |---|---|
 | `internal/protocol/note.go` | `NoteType`、块/Base 契约与 `note.*` / `entity.link.*` 端点（清单见 [capabilities.md](../reference/capabilities.md)） |
 | `internal/note/`、`kit/crdt/`、`internal/core/rules_link.go` | 纯领域内核（`Doc`/`Base`/验收表/标注/公式/`CollabDoc`/`PresenceHub`/HTML 导出）与纯 Go CRDT |
-| `internal/server/domains/note.go`、`internal/storesql/{note,link}.go` | 服务端笔记域编排与双后端持久化 |
+| `internal/server/domains/note.go`、`internal/store/{note,link}.go` | 服务端笔记域编排与双后端持久化 |
 | `gui/components/biz/blockeditor/` | 30 块全覆盖纯 UI 块编辑器内核（`DocContext`、`RenderBlockTree`、Option B 行内编辑器、34 项拼音 `SlashMenu`、`[[` `WikilinkMenu`、`BatchBar`、视觉审阅 `VisualReviewLightbox` 与 `/image` `AiImageCard`） |
 | `gui/pages/notes/`、`gui/pages/mobile/notes/` | MyGo 桌面端 `/notes`（薄适配层、Base 视图、白板与 `/present` 幻灯片模式）与移动端只读 30 块文档阅读器（优先读 `structure/doc.json`，缺省降级 Markdown） |
 
@@ -59,4 +59,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./kit/crdt/... ./internal/note/... ./internal/storesql/... ./internal/server/domains/... ./gui/components/biz/blockeditor/... ./gui/pages/notes/... ./gui/pages/mobile/notes/...`
+- `go test ./kit/crdt/... ./internal/note/... ./internal/store/... ./internal/server/domains/... ./gui/components/biz/blockeditor/... ./gui/pages/notes/... ./gui/pages/mobile/notes/...`

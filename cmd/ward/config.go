@@ -67,7 +67,7 @@ func DefaultGuardConfig() GuardConfig {
 		},
 		TeamAllowedDirs: []string{
 			"kit/db",
-			"internal/storesql",
+			"internal/store",
 			"internal/server",
 			"cmd/vibevalley-server",
 		},

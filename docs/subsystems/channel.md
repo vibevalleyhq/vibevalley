@@ -16,7 +16,7 @@
 |---|---|
 | `internal/server/domains/channel.go` | `Channel` 核心服务、受众与环路刹车 |
 | `internal/server/domains/connector*.go` | 外部 IM 连接器（入站同事务写游标，重启续发 `pending` 分片） |
-| `internal/storesql/channel.go`、`internal/storesql/outbox.go` | 双后端持久查询与投递队列 |
+| `internal/store/channel.go`、`internal/store/outbox.go` | 双后端持久查询与投递队列 |
 | `internal/core/channel*.go` | 消息合并与侧栏排序纯规则 |
 
 接口见 [capabilities.md](../reference/capabilities.md)（`channel.*`）。
@@ -50,4 +50,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/storesql/... ./internal/server/domains/...`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/domains/...`

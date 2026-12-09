@@ -139,13 +139,13 @@ type RawSliceSnapshot struct {
 // StateFeed owns all 6 orthogonal VibeValley projection slices:
 // board, sessions, collab, inbox, ops, and farm.
 type StateFeed struct {
-	seq      atomic.Int64
-	board    *WatchTopic[protocol.BoardSlice]
-	sessions *WatchTopic[protocol.SessionsSlice]
-	collab   *WatchTopic[protocol.CollabSlice]
-	inbox    *WatchTopic[protocol.InboxSlice]
-	ops      *WatchTopic[protocol.OpsSlice]
-	farm     *WatchTopic[protocol.FarmSlice]
+	seq           atomic.Int64
+	board         *WatchTopic[protocol.BoardSlice]
+	sessions      *WatchTopic[protocol.SessionsSlice]
+	collab        *WatchTopic[protocol.CollabSlice]
+	inbox         *WatchTopic[protocol.InboxSlice]
+	ops           *WatchTopic[protocol.OpsSlice]
+	farm          *WatchTopic[protocol.FarmSlice]
 	dirty         atomic.Uint32
 	dirtyCh       chan struct{}
 	sessionEvents sessionEventBus

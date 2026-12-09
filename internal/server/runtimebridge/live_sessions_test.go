@@ -202,10 +202,10 @@ type gatedRuntime struct {
 	sess *gatedSession
 }
 
-func (r *gatedRuntime) ID() string                     { return "gated-rt" }
-func (r *gatedRuntime) DisplayName() string            { return "Gated" }
+func (r *gatedRuntime) ID() string                         { return "gated-rt" }
+func (r *gatedRuntime) DisplayName() string                { return "Gated" }
 func (r *gatedRuntime) Capabilities() oarcore.Capabilities { return oarcore.Capabilities{Resume: true} }
-func (r *gatedRuntime) ProbesStartAgent() bool         { return false }
+func (r *gatedRuntime) ProbesStartAgent() bool             { return false }
 func (r *gatedRuntime) Installation(_ context.Context) oarcore.Installation {
 	return oarcore.Installation{Kind: oarcore.InstallAvailable, Path: "gated-rt"}
 }

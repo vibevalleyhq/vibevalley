@@ -17,7 +17,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func bootTestApp(t *testing.T, debugEnabled bool) (*App, string) {
@@ -161,7 +161,7 @@ func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
 
 	// Verify 37-table SQLite schema still passes VerifySchema with ZERO drift!
 	dbPath := filepath.Join(dir, "server.db")
-	if err := storesql.VerifySchema(ctx, app.SQL().Database.Pool(), dbPath); err != nil {
+	if err := store.VerifySchema(ctx, app.SQL().Database.Pool(), dbPath); err != nil {
 		t.Fatalf("VerifySchema detected drift after live server mutations: %v", err)
 	}
 }

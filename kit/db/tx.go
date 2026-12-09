@@ -160,28 +160,48 @@ func (t *Tx) MarkDirty(mask DirtyMask) { t.hooks.MarkDirty(mask) }
 // OnCommit registers fn to run in FIFO order ONLY after Commit succeeds.
 func (t *Tx) OnCommit(fn func()) { t.hooks.OnCommit(fn) }
 
-// ExecVal executes a parameterized write statement inside the transaction.
-func (t *Tx) ExecVal(ctx context.Context, query string, args ...Val) (sql.Result, error) {
+// PrepareContext prepares a statement inside the transaction (satisfies sqlc DBTX).
+func (t *Tx) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	return t.tx.PrepareContext(ctx, query)
+}
+
+// ExecContext executes a parameterized write statement inside the transaction (satisfies sqlc DBTX).
+func (t *Tx) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	start := time.Now()
-	res, err := t.tx.ExecContext(ctx, query, valsToDriverArgs(args)...)
+	res, err := t.tx.ExecContext(ctx, query, args...)
 	t.metrics.Record("tx.exec", query, time.Since(start))
 	return res, err
 }
 
-// QueryVal executes a parameterized query inside the transaction.
-func (t *Tx) QueryVal(ctx context.Context, query string, args ...Val) (*sql.Rows, error) {
+// QueryContext executes a parameterized query inside the transaction (satisfies sqlc DBTX).
+func (t *Tx) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	start := time.Now()
-	rows, err := t.tx.QueryContext(ctx, query, valsToDriverArgs(args)...)
+	rows, err := t.tx.QueryContext(ctx, query, args...)
 	t.metrics.Record("tx.query", query, time.Since(start))
 	return rows, err
 }
 
-// QueryRowVal executes a parameterized single-row query inside the transaction.
-func (t *Tx) QueryRowVal(ctx context.Context, query string, args ...Val) *sql.Row {
+// QueryRowContext executes a parameterized single-row query inside the transaction (satisfies sqlc DBTX).
+func (t *Tx) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	start := time.Now()
-	row := t.tx.QueryRowContext(ctx, query, valsToDriverArgs(args)...)
+	row := t.tx.QueryRowContext(ctx, query, args...)
 	t.metrics.Record("tx.query_row", query, time.Since(start))
 	return row
+}
+
+// ExecVal executes a parameterized write statement inside the transaction.
+func (t *Tx) ExecVal(ctx context.Context, query string, args ...Val) (sql.Result, error) {
+	return t.ExecContext(ctx, query, valsToDriverArgs(args)...)
+}
+
+// QueryVal executes a parameterized query inside the transaction.
+func (t *Tx) QueryVal(ctx context.Context, query string, args ...Val) (*sql.Rows, error) {
+	return t.QueryContext(ctx, query, valsToDriverArgs(args)...)
+}
+
+// QueryRowVal executes a parameterized single-row query inside the transaction.
+func (t *Tx) QueryRowVal(ctx context.Context, query string, args ...Val) *sql.Row {
+	return t.QueryRowContext(ctx, query, valsToDriverArgs(args)...)
 }
 
 // ExecScript executes a multi-statement SQL script inside the transaction.

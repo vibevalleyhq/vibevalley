@@ -55,8 +55,12 @@ ward *args:
     go run ./cmd/ward {{ args }}
 
 [group('check')]
+sqlc:
+    sqlc generate
+
+[group('check')]
 fmt:
-    gofmt -w cmd gui internal kit assets tests
+    gofmt -w cmd gui internal kit pkg assets tests
 
 # ── build / run ──────────────────────────────────────────────────────────────
 

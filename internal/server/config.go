@@ -8,7 +8,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 // Config holds server startup configuration read from environment, CLI flags, or test harnesses.
@@ -140,7 +140,7 @@ func startErrFromLock(err error) *StartError {
 }
 
 func startErrFromDB(err error, dbPath string) *StartError {
-	if report := storesql.SchemaMismatch(err); report != nil {
+	if report := store.SchemaMismatch(err); report != nil {
 		return &StartError{
 			Kind:    StartErrorKindDatabaseSchema,
 			Message: report.Error(),

@@ -211,7 +211,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 		t.Fatalf("RPC channel.message.send failed: %v", err)
 	}
 
-	noteBody := "# Architecture Note\n\nBacked by real 37-table SQLite storesql."
+	noteBody := "# Architecture Note\n\nBacked by real 37-table SQLite store."
 	noteReply, err := app.Bridge.Call(ctx, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
 		Title:    "Desktop Integration Spec",
 		NoteType: protocol.NoteType("doc"),

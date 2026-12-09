@@ -19,7 +19,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 const (
@@ -540,7 +540,7 @@ func (m *MediaService) saveJob(ctx context.Context, job protocol.MediaJob) *prot
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	id, kind, phase, createdAt, updatedAt := mediaJobMeta(job)
-	if err := m.store.SQL.Media.SaveJob(ctx, storesql.MediaJobRow{
+	if err := m.store.SQL.Media.SaveJob(ctx, store.MediaJobRow{
 		ID:        id,
 		Kind:      kind,
 		Phase:     phase,

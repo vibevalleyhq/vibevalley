@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/db"
 )
@@ -86,7 +86,7 @@ func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
 	// 4. Seed 505 note_change rows for one note so PruneExcessNoteChangesBatch trims 5.
 	noteID := "note-prune-1"
 	if _, _, err := db.RunTx(ctx, app.store.SQL.Pool(), func(tx *db.Tx) (struct{}, error) {
-		if err := app.store.SQL.Note.AddInTx(ctx, tx, storesql.NewNote{
+		if err := app.store.SQL.Note.AddInTx(ctx, tx, store.NewNote{
 			ID:        noteID,
 			Title:     "Prune Test",
 			NoteType:  protocol.NoteTypeDoc,

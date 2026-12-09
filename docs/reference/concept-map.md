@@ -25,9 +25,9 @@
 
 ## 服务端以下
 
-服务、存储和 `kit/oar` 的对照；服务端模块在 `internal/server/`，持久化统一经 `internal/storesql/`，完整存盘见 [架构](../architecture.md#存了什么)。
+服务、存储和 `kit/oar` 的对照；服务端模块在 `internal/server/`，持久化统一经 `internal/store/`，完整存盘见 [架构](../architecture.md#存了什么)。
 
-| 概念 | 服务端（`internal/server/`） | 存储（`internal/storesql/`） | `kit/oar` |
+| 概念 | 服务端（`internal/server/`） | 存储（`internal/store/`） | `kit/oar` |
 |---|---|---|---|
 | Host、空间 | `app.go` + `config.go` | `$VIBEVALLEY_HOME`、`$VIBEVALLEY_WORK_ROOT` | — |
 | 仓库 | `domains/repo.go` | Space 的 `repos/` 与工单 `worktrees/` | 会话的 `cwd` |

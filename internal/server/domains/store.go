@@ -10,17 +10,17 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
-// Store holds the shared single-source-of-truth persistence handle (*storesql.Service)
+// Store holds the shared single-source-of-truth persistence handle (*store.Service)
 // and runtime dependencies injected into all domain services.
 //
-// All structured domain persistence MUST flow through SQL (*storesql.Service) over
+// All structured domain persistence MUST flow through SQL (*store.Service) over
 // the verified 37-table SQLite/PostgreSQL schema — never custom blob/KV tables.
 type Store struct {
-	SQL      *storesql.Service
+	SQL      *store.Service
 	Clock    core.Clock
 	Home     string
 	WorkRoot string
@@ -32,8 +32,8 @@ type Store struct {
 	fallbackSeq atomic.Int64
 }
 
-// NewStore creates a Store bound to the verified *storesql.Service.
-func NewStore(sqlSvc *storesql.Service, clock core.Clock, home, workRoot, version string, stateFeed *feed.StateFeed, backend storage.Backend, tasks *core.TaskGroup) *Store {
+// NewStore creates a Store bound to the verified *store.Service.
+func NewStore(sqlSvc *store.Service, clock core.Clock, home, workRoot, version string, stateFeed *feed.StateFeed, backend storage.Backend, tasks *core.TaskGroup) *Store {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}

@@ -18,7 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
@@ -1058,7 +1058,7 @@ func mcpHostLabel(h protocol.McpHostId) string {
 
 // --- Memories (SQL-backed via store.SQL.Memory) ---
 
-// MemoryList returns active memories for an agent from storesql.MemoryService.
+// MemoryList returns active memories for an agent from store.MemoryService.
 func (a *AgentService) MemoryList(ctx context.Context, req protocol.MemoryListInput) (protocol.MemoryList, *protocol.ApiError) {
 	items, err := a.store.SQL.Memory.List(ctx, req.Agent)
 	if err != nil {
@@ -1109,7 +1109,7 @@ func (a *AgentService) MemoryRecall(ctx context.Context, req protocol.MemoryReca
 	}, nil
 }
 
-// MemoryCreate inserts a new memory into storesql.MemoryService.
+// MemoryCreate inserts a new memory into store.MemoryService.
 func (a *AgentService) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInput) (protocol.Memory, *protocol.ApiError) {
 	text := strings.TrimSpace(req.Text)
 	if strings.TrimSpace(req.Agent) == "" || text == "" {
@@ -1137,7 +1137,7 @@ func (a *AgentService) MemoryCreate(ctx context.Context, req protocol.MemoryCrea
 	}
 	now := a.store.NowMS()
 	id := NewID("mem")
-	entry := storesql.NewMemory{
+	entry := store.NewMemory{
 		ID:         id,
 		Agent:      strings.TrimSpace(req.Agent),
 		Kind:       kind,
@@ -1355,7 +1355,7 @@ func (a *AgentService) SessionEventList(ctx context.Context, req protocol.Sessio
 	return page, nil
 }
 
-// SessionOpenWorkspace opens or resumes a user workspace session persisted in storesql.SessionService.
+// SessionOpenWorkspace opens or resumes a user workspace session persisted in store.SessionService.
 func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.SessionOpenWorkspaceInput) (protocol.SessionWorkspace, *protocol.ApiError) {
 	rt := NormalizeRuntimeAlias(req.Runtime)
 	if rt == "" {
@@ -1427,7 +1427,7 @@ func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.Se
 	if err := a.store.SQL.Session.Put(ctx, &sess, false); err != nil {
 		return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	_ = a.store.SQL.Session.PutConfig(ctx, id, storesql.SessionConfig{
+	_ = a.store.SQL.Session.PutConfig(ctx, id, store.SessionConfig{
 		Title:          req.Title,
 		Model:          req.Model,
 		Effort:         req.Effort,
@@ -1505,7 +1505,7 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 		endEv.Run = &runID
 		batch = append(batch, assistEv, endEv)
 	}
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: req.Id,
 		Events:    batch,
 	}}); err != nil {
@@ -1627,7 +1627,7 @@ func (a *AgentService) SessionRespondPermission(ctx context.Context, req protoco
 		msg := strings.TrimSpace(*req.Message)
 		ev.Output = &msg
 	}
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: req.Id,
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
@@ -1678,7 +1678,7 @@ func (a *AgentService) SessionRespondInteraction(ctx context.Context, req protoc
 		Accepted:  accepted,
 		Choice:    choice,
 	}
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: req.Id,
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
@@ -1704,7 +1704,7 @@ func (a *AgentService) SessionSetConfig(ctx context.Context, req protocol.Sessio
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	next := storesql.SessionConfig{}
+	next := store.SessionConfig{}
 	if cfg != nil {
 		next = *cfg
 	}
@@ -1775,7 +1775,7 @@ func (a *AgentService) SessionCompact(ctx context.Context, id string) (protocol.
 		}
 	}
 	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.store.NowMS(), protocol.SessionEventTypeContextCompacted, summary)
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: id,
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {

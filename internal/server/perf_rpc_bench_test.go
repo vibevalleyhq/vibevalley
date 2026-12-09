@@ -9,7 +9,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func BenchmarkInProcRPC_SessionEventList200(b *testing.B) {
@@ -51,7 +51,7 @@ func BenchmarkInProcRPC_SessionEventList200(b *testing.B) {
 			events = append(events, protocol.NewSessionEvent(seq, 1, ts, protocol.SessionEventTypeAssistantMessage, fmt.Sprintf("Completed step %d with clean diff.", i)))
 		}
 	}
-	if err := app.sql.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := app.sql.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: ws.Id,
 		Events:    events,
 	}}); err != nil {

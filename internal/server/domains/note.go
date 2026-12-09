@@ -18,13 +18,13 @@ import (
 	"vibevalley.dev/vibevalley/internal/note/exporthtml"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/crdt"
 )
 
 // NoteService owns directory-backed collaborative notes, CRDT history, Doc/Base/Canvas operations,
-// entity links, standalone HTML export, and cover streaming via internal/note.NoteManager + storesql.Service.
+// entity links, standalone HTML export, and cover streaming via internal/note.NoteManager + store.Service.
 type NoteService struct {
 	mu     sync.Mutex
 	store  *Store
@@ -34,7 +34,7 @@ type NoteService struct {
 	subs   map[chan string]struct{}
 }
 
-// OpenNote initializes NoteService backed by internal/note.NoteManager and store.SQL (*storesql.Service).
+// OpenNote initializes NoteService backed by internal/note.NoteManager and store.SQL (*store.Service).
 func OpenNote(ctx context.Context, store *Store) *NoteService {
 	_ = ctx
 	host := &storesqlNoteHost{store: store}
@@ -187,7 +187,7 @@ func (n *NoteService) EntityLinkUpsert(ctx context.Context, req protocol.EntityL
 	if req.Origin != nil && *req.Origin != "" {
 		origin = *req.Origin
 	}
-	link, err := n.store.SQL.Link.Upsert(ctx, storesql.CanonicalLink{
+	link, err := n.store.SQL.Link.Upsert(ctx, store.CanonicalLink{
 		Source:    req.Source,
 		Kind:      req.Kind,
 		Target:    req.Target,
@@ -1404,7 +1404,7 @@ func (n *NoteService) FlushCollab(ctx context.Context) int {
 	return n.mgr.FlushAllCollabRooms(ctx)
 }
 
-// --- storesqlNoteHost: clean 1:1 bridge from internal/note.NoteHost to *storesql.Service ---
+// --- storesqlNoteHost: clean 1:1 bridge from internal/note.NoteHost to *store.Service ---
 
 // SubscribeChanges registers a non-blocking listener notified when notes change (noteID or "*").
 func (n *NoteService) SubscribeChanges() (<-chan string, func()) {
@@ -1456,7 +1456,7 @@ func (h *storesqlNoteHost) MarkDirty(mask protocol.SliceMask) {
 	}
 }
 
-func toNoteRow(r *storesql.NoteRow) *note.NoteRow {
+func toNoteRow(r *store.NoteRow) *note.NoteRow {
 	if r == nil {
 		return nil
 	}
@@ -1478,7 +1478,7 @@ func toNoteRow(r *storesql.NoteRow) *note.NoteRow {
 	}
 }
 
-func toVersionRow(v storesql.VersionRow) note.VersionRow {
+func toVersionRow(v store.VersionRow) note.VersionRow {
 	return note.VersionRow{
 		Version:   v.Version,
 		StorageID: v.StorageID,
@@ -1503,7 +1503,7 @@ func (h *storesqlNoteHost) ListNotes(ctx context.Context, filter note.NoteListFi
 	if limit <= 0 {
 		limit = 200
 	}
-	var rows []storesql.NoteRow
+	var rows []store.NoteRow
 	var err error
 	switch filter.Kind {
 	case note.NoteListFilterInChannel:
@@ -1620,7 +1620,7 @@ func (h *storesqlNoteHost) StoredSuggestion(ctx context.Context, suggestionID st
 }
 
 func (h *storesqlNoteHost) AddSuggestion(ctx context.Context, sug note.StoredSuggestion) error {
-	return h.store.SQL.Note.AddSuggestion(ctx, storesql.StoredSuggestion{Wire: sug.Wire, Origin: sug.Origin})
+	return h.store.SQL.Note.AddSuggestion(ctx, store.StoredSuggestion{Wire: sug.Wire, Origin: sug.Origin})
 }
 
 func (h *storesqlNoteHost) ResolveSuggestion(ctx context.Context, id string, status protocol.SuggestionStatus, at int64, resolvedBy string) error {
@@ -1632,8 +1632,8 @@ func (h *storesqlNoteHost) CreateNote(ctx context.Context, commit note.NoteCreat
 	if commit.Version.Note != nil {
 		verNote = *commit.Version.Note
 	}
-	return h.store.SQL.CreateNoteCommit(ctx, storesql.NoteCreateCommit{
-		Note: storesql.NewNote{
+	return h.store.SQL.CreateNoteCommit(ctx, store.NoteCreateCommit{
+		Note: store.NewNote{
 			ID:        commit.Note.ID,
 			Title:     commit.Note.Title,
 			NoteType:  commit.Note.NoteType,
@@ -1646,7 +1646,7 @@ func (h *storesqlNoteHost) CreateNote(ctx context.Context, commit note.NoteCreat
 			Version:   commit.Note.Version,
 			CreatedAt: commit.Note.CreatedAt,
 		},
-		Version: storesql.NewVersion{
+		Version: store.NewVersion{
 			NoteID:    commit.Version.NoteID,
 			Version:   commit.Version.Version,
 			StorageID: commit.Version.StorageID,
@@ -1674,14 +1674,14 @@ func (h *storesqlNoteHost) CommitNoteEdit(ctx context.Context, commit note.NoteC
 		cp := append([]protocol.NoteLinkRef(nil), commit.ParsedLinks...)
 		parsedPtr = &cp
 	}
-	var acceptedRef *storesql.AcceptedSuggestionRef
+	var acceptedRef *store.AcceptedSuggestionRef
 	if commit.AcceptedSuggestion != nil {
-		acceptedRef = &storesql.AcceptedSuggestionRef{
+		acceptedRef = &store.AcceptedSuggestionRef{
 			SuggestionID: commit.AcceptedSuggestion.SuggestionID,
 			Resolver:     commit.AcceptedSuggestion.ResolvedBy,
 		}
 	}
-	return h.store.SQL.CommitNoteEdit(ctx, storesql.NoteCommitInput{
+	return h.store.SQL.CommitNoteEdit(ctx, store.NoteCommitInput{
 		NoteID:             commit.NoteID,
 		NoteType:           commit.NoteType,
 		DocSnapshot:        commit.DocSnapshot,
@@ -1705,7 +1705,7 @@ func (h *storesqlNoteHost) AddNoteVersion(ctx context.Context, ver note.NewVersi
 	if ver.Note != nil {
 		verNote = *ver.Note
 	}
-	return h.store.SQL.AddNoteVersion(ctx, storesql.NewVersion{
+	return h.store.SQL.AddNoteVersion(ctx, store.NewVersion{
 		NoteID:    ver.NoteID,
 		Version:   ver.Version,
 		StorageID: ver.StorageID,
@@ -1718,14 +1718,14 @@ func (h *storesqlNoteHost) AddNoteVersion(ctx context.Context, ver note.NewVersi
 }
 
 func (h *storesqlNoteHost) UpdateNoteMeta(ctx context.Context, update note.NoteMetaUpdate) error {
-	upd := storesql.NoteMetaUpdate{
+	upd := store.NoteMetaUpdate{
 		NoteID:   update.NoteID,
 		NewTitle: update.NewTitle,
 		InTree:   update.InTree,
 		At:       update.At,
 	}
 	if update.HasTreeOrder {
-		upd.TreeOrder = &storesql.NoteTreeOrderUpdate{
+		upd.TreeOrder = &store.NoteTreeOrderUpdate{
 			ParentID:  update.ParentID,
 			SortOrder: update.SortOrder,
 		}

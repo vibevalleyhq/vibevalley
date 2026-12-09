@@ -18,7 +18,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func httpPostEnvelope(t *testing.T, ctx context.Context, client *http.Client, url, bearer, body string) (*http.Response, protocol.Envelope) {
@@ -117,7 +117,7 @@ func TestIntegrationRestartPersistsIssuesChannelsAndNotes(t *testing.T) {
 	if apiErr != nil || gotNote.Title != "Persisted Note" {
 		t.Fatalf("reloaded note mismatch: %+v err=%v", gotNote, apiErr)
 	}
-	if err := storesql.VerifySchema(ctx, app2.SQL().Database.Pool(), filepath.Join(dir, "server.db")); err != nil {
+	if err := store.VerifySchema(ctx, app2.SQL().Database.Pool(), filepath.Join(dir, "server.db")); err != nil {
 		t.Fatalf("VerifySchema after restart failed: %v", err)
 	}
 }

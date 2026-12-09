@@ -25,7 +25,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
@@ -34,7 +34,7 @@ type testEnv struct {
 	ctx       context.Context
 	home      string
 	workRoot  string
-	sqlSvc    *storesql.Service
+	sqlSvc    *store.Service
 	store     *Store
 	setting   *SettingService
 	provider  *ProviderService
@@ -116,7 +116,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	workRoot := filepath.Join(home, "work")
-	sqlSvc, err := storesql.OpenService(ctx, home)
+	sqlSvc, err := store.OpenService(ctx, home)
 	if err != nil {
 		t.Fatalf("open storesql: %v", err)
 	}

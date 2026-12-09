@@ -12,7 +12,7 @@ import (
 // when running `ward all`.
 func LoadWardPackages(root string, patterns []string) (absRoot string, resolvedPatterns []string, pkgs []*packages.Package, err error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./pkg/...", "./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	absRoot, err = filepath.Abs(root)
 	if err != nil {

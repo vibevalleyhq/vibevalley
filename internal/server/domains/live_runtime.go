@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 const streamFlushInterval = 2500 * time.Millisecond
@@ -171,7 +171,7 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 	if optStringEqual(prev, normalized) {
 		return
 	}
-	if err := w.agent.store.SQL.Session.PutExtra(ctx, w.sessionID, storesql.SessionExtra{
+	if err := w.agent.store.SQL.Session.PutExtra(ctx, w.sessionID, store.SessionExtra{
 		AgentSession: normalized,
 		Run:          run,
 	}); err != nil {
@@ -202,7 +202,7 @@ func (w *sessionStreamWriter) upsertBatch(events []protocol.SessionEvent) {
 		return
 	}
 	ctx := context.Background()
-	if err := w.agent.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := w.agent.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: w.sessionID,
 		Events:    events,
 	}}); err != nil {
@@ -653,7 +653,7 @@ func (a *AgentService) updateSessionTitleFromRuntime(ctx context.Context, sessio
 		return
 	}
 	cfg, _ := a.store.SQL.Session.Config(ctx, sessionID)
-	nextCfg := storesql.SessionConfig{}
+	nextCfg := store.SessionConfig{}
 	if cfg != nil {
 		nextCfg = *cfg
 	}

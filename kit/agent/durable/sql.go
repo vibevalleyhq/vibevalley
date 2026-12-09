@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 
 	_ "modernc.org/sqlite"
@@ -44,13 +46,7 @@ func OpenSQLiteMemoryWithClock(ctx context.Context, clock func() int64) (*SqlSto
 		_ = pool.Close()
 		return nil, err
 	}
-	return &SqlStorage{
-		pool:     pool,
-		backend:  pool.Backend(),
-		ownsPool: true,
-		readOnly: false,
-		hub:      NewLiveHub(clock),
-	}, nil
+	return &SqlStorage{pool: pool, backend: pool.Backend(), ownsPool: true, hub: NewLiveHub(clock)}, nil
 }
 
 // OpenSQLiteFile opens a file-backed WAL SQLite SqlStorage with physically split writer/reader pools
@@ -73,13 +69,7 @@ func OpenSQLiteFileWithClock(ctx context.Context, path string, clock func() int6
 		_ = pool.Close()
 		return nil, err
 	}
-	return &SqlStorage{
-		pool:     pool,
-		backend:  pool.Backend(),
-		ownsPool: true,
-		readOnly: false,
-		hub:      NewLiveHub(clock),
-	}, nil
+	return &SqlStorage{pool: pool, backend: pool.Backend(), ownsPool: true, hub: NewLiveHub(clock)}, nil
 }
 
 // OpenSQLiteReadOnly opens an existing file-backed SQLite database in read-only mode.
@@ -94,13 +84,7 @@ func OpenSQLiteReadOnly(ctx context.Context, path string) (*SqlStorage, error) {
 	if err != nil {
 		return nil, WrapError(ErrSQL, "open sqlite read-only pool", err)
 	}
-	return &SqlStorage{
-		pool:     pool,
-		backend:  pool.Backend(),
-		ownsPool: true,
-		readOnly: true,
-		hub:      NewLiveHub(NowMS),
-	}, nil
+	return &SqlStorage{pool: pool, backend: pool.Backend(), ownsPool: true, readOnly: true, hub: NewLiveHub(NowMS)}, nil
 }
 
 // NewSqlStorage wraps an externally managed *db.SqlPool and applies durable migrations.
@@ -117,13 +101,7 @@ func NewSqlStorageWithClock(ctx context.Context, pool *db.SqlPool, clock func() 
 	if err := MigratePool(ctx, pool); err != nil {
 		return nil, err
 	}
-	return &SqlStorage{
-		pool:     pool,
-		backend:  pool.Backend(),
-		ownsPool: false,
-		readOnly: false,
-		hub:      NewLiveHub(clock),
-	}, nil
+	return &SqlStorage{pool: pool, backend: pool.Backend(), hub: NewLiveHub(clock)}, nil
 }
 
 // NewSqlStorageFromDB wraps an externally managed *sql.DB (SQLite dialect) and applies durable migrations.
@@ -140,13 +118,7 @@ func NewSqlStorageFromDBWithClock(ctx context.Context, sqlDB *sql.DB, clock func
 	if err := MigrateDB(ctx, sqlDB); err != nil {
 		return nil, err
 	}
-	return &SqlStorage{
-		rawDB:    sqlDB,
-		backend:  db.BackendSQLite,
-		ownsPool: false,
-		readOnly: false,
-		hub:      NewLiveHub(clock),
-	}, nil
+	return &SqlStorage{rawDB: sqlDB, backend: db.BackendSQLite, hub: NewLiveHub(clock)}, nil
 }
 
 // Migrate applies all pending durable migrations on this SqlStorage.
@@ -155,8 +127,7 @@ func (s *SqlStorage) Migrate(ctx context.Context) error {
 		return NewError(ErrInvalid, "sql storage is open read-only")
 	}
 	s.poolMu.RLock()
-	pool := s.pool
-	rawDB := s.rawDB
+	pool, rawDB := s.pool, s.rawDB
 	s.poolMu.RUnlock()
 	if s.hub.IsClosed() {
 		return NewError(ErrClosed, "")
@@ -186,13 +157,23 @@ func (s *SqlStorage) getHandles() (*db.SqlPool, *sql.DB, error) {
 		return nil, nil, NewError(ErrClosed, "")
 	}
 	s.poolMu.RLock()
-	pool := s.pool
-	rawDB := s.rawDB
+	pool, rawDB := s.pool, s.rawDB
 	s.poolMu.RUnlock()
 	if pool == nil && rawDB == nil {
 		return nil, nil, NewError(ErrClosed, "")
 	}
 	return pool, rawDB, nil
+}
+
+func runGuarded(onPanic func(), fn func()) {
+	panicked := true
+	defer func() {
+		if panicked {
+			onPanic()
+		}
+	}()
+	fn()
+	panicked = false
 }
 
 func (s *SqlStorage) ReadTx(ctx context.Context, fn func(r StorageRead) error) error {
@@ -206,16 +187,7 @@ func (s *SqlStorage) ReadTx(ctx context.Context, fn func(r StorageRead) error) e
 			return WrapError(ErrSQL, "begin read tx", err)
 		}
 		var fnErr error
-		panicked := true
-		func() {
-			defer func() {
-				if panicked {
-					_ = tx.Rollback()
-				}
-			}()
-			fnErr = fn(&sqlTxView{exec: tx})
-			panicked = false
-		}()
+		runGuarded(func() { _ = tx.Rollback() }, func() { fnErr = fn(&sqlTxView{exec: tx}) })
 		if fnErr != nil {
 			_ = tx.Rollback()
 			return fnErr
@@ -231,16 +203,7 @@ func (s *SqlStorage) ReadTx(ctx context.Context, fn func(r StorageRead) error) e
 		return WrapError(ErrSQL, "begin raw read tx", err)
 	}
 	var fnErr error
-	panicked := true
-	func() {
-		defer func() {
-			if panicked {
-				_ = rawTx.Rollback()
-			}
-		}()
-		fnErr = fn(&sqlTxView{exec: &rawTxExecutor{tx: rawTx, backend: s.backend}})
-		panicked = false
-	}()
+	runGuarded(func() { _ = rawTx.Rollback() }, func() { fnErr = fn(&sqlTxView{exec: &rawTxExecutor{tx: rawTx, backend: s.backend}}) })
 	if fnErr != nil {
 		_ = rawTx.Rollback()
 		return fnErr
@@ -265,68 +228,42 @@ func (s *SqlStorage) WriteTx(ctx context.Context, fn func(r StorageRead, w Stora
 	s.hub.RecordRequest()
 	now := s.NowMS()
 
+	var (
+		exec     db.Executor
+		dbTx     *db.Tx
+		rollback func() error
+		commit   func() error
+	)
 	if pool != nil {
 		tx, err := pool.BeginWrite(ctx)
 		if err != nil {
 			s.hub.RecordFailure()
 			return WrapError(ErrSQL, "begin write tx", err)
 		}
-		view := &sqlTxView{exec: tx}
-		var (
-			outcome WriteOutcome
-			fnErr   error
-		)
-		panicked := true
-		func() {
-			defer func() {
-				if panicked {
-					_ = tx.Rollback()
-					s.hub.RecordFailure()
-				}
-			}()
-			outcome, fnErr = fn(view, view, tx, now)
-			panicked = false
-		}()
-		if fnErr != nil {
-			_ = tx.Rollback()
+		exec, dbTx = tx, tx
+		rollback = tx.Rollback
+		commit = func() error { _, err := tx.Commit(); return err }
+	} else {
+		rawTx, err := rawDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: false})
+		if err != nil {
 			s.hub.RecordFailure()
-			return fnErr
+			return WrapError(ErrSQL, "begin raw write tx", err)
 		}
-		if _, err := tx.Commit(); err != nil {
-			s.hub.RecordFailure()
-			return WrapError(ErrCommit, err.Error(), err)
-		}
-		s.hub.RecordCommitAndPublish(outcome.Events, outcome.TasksChanged)
-		return nil
+		exec = &rawTxExecutor{tx: rawTx, backend: s.backend}
+		rollback = rawTx.Rollback
+		commit = rawTx.Commit
 	}
 
-	rawTx, err := rawDB.BeginTx(ctx, &sql.TxOptions{ReadOnly: false})
-	if err != nil {
-		s.hub.RecordFailure()
-		return WrapError(ErrSQL, "begin raw write tx", err)
-	}
-	view := &sqlTxView{exec: &rawTxExecutor{tx: rawTx, backend: s.backend}}
-	var (
-		outcome WriteOutcome
-		fnErr   error
-	)
-	panicked := true
-	func() {
-		defer func() {
-			if panicked {
-				_ = rawTx.Rollback()
-				s.hub.RecordFailure()
-			}
-		}()
-		outcome, fnErr = fn(view, view, nil, now)
-		panicked = false
-	}()
+	view := &sqlTxView{exec: exec}
+	var outcome WriteOutcome
+	var fnErr error
+	runGuarded(func() { _ = rollback(); s.hub.RecordFailure() }, func() { outcome, fnErr = fn(view, view, dbTx, now) })
 	if fnErr != nil {
-		_ = rawTx.Rollback()
+		_ = rollback()
 		s.hub.RecordFailure()
 		return fnErr
 	}
-	if err := rawTx.Commit(); err != nil {
+	if err := commit(); err != nil {
 		s.hub.RecordFailure()
 		return WrapError(ErrCommit, err.Error(), err)
 	}
@@ -416,19 +353,27 @@ type rawTxExecutor struct {
 }
 
 func (e *rawTxExecutor) Backend() db.Backend { return e.backend }
-
-func (e *rawTxExecutor) ExecVal(ctx context.Context, query string, args ...db.Val) (sql.Result, error) {
-	return e.tx.ExecContext(ctx, query, valsToAny(args)...)
+func (e *rawTxExecutor) ExecContext(ctx context.Context, q string, a ...any) (sql.Result, error) {
+	return e.tx.ExecContext(ctx, q, a...)
 }
-
-func (e *rawTxExecutor) QueryVal(ctx context.Context, query string, args ...db.Val) (*sql.Rows, error) {
-	return e.tx.QueryContext(ctx, query, valsToAny(args)...)
+func (e *rawTxExecutor) PrepareContext(ctx context.Context, q string) (*sql.Stmt, error) {
+	return e.tx.PrepareContext(ctx, q)
 }
-
-func (e *rawTxExecutor) QueryRowVal(ctx context.Context, query string, args ...db.Val) *sql.Row {
-	return e.tx.QueryRowContext(ctx, query, valsToAny(args)...)
+func (e *rawTxExecutor) QueryContext(ctx context.Context, q string, a ...any) (*sql.Rows, error) {
+	return e.tx.QueryContext(ctx, q, a...)
 }
-
+func (e *rawTxExecutor) QueryRowContext(ctx context.Context, q string, a ...any) *sql.Row {
+	return e.tx.QueryRowContext(ctx, q, a...)
+}
+func (e *rawTxExecutor) ExecVal(ctx context.Context, q string, a ...db.Val) (sql.Result, error) {
+	return e.tx.ExecContext(ctx, q, valsToAny(a)...)
+}
+func (e *rawTxExecutor) QueryVal(ctx context.Context, q string, a ...db.Val) (*sql.Rows, error) {
+	return e.tx.QueryContext(ctx, q, valsToAny(a)...)
+}
+func (e *rawTxExecutor) QueryRowVal(ctx context.Context, q string, a ...db.Val) *sql.Row {
+	return e.tx.QueryRowContext(ctx, q, valsToAny(a)...)
+}
 func (e *rawTxExecutor) ExecScript(ctx context.Context, script string) error {
 	_, err := e.tx.ExecContext(ctx, script)
 	return err
@@ -458,21 +403,59 @@ func valsToAny(vals []db.Val) []any {
 	return out
 }
 
+func isPG(exec db.Executor) bool { return exec.Backend() == db.BackendPostgres }
+
+// bindSQL rewrites '?' bind placeholders to PostgreSQL '$1..$N' when running on PostgreSQL.
+// Callers must only pass static SQL statements containing no literal '?' characters.
+func bindSQL(exec db.Executor, q string) string {
+	if !isPG(exec) {
+		return q
+	}
+	var b strings.Builder
+	b.Grow(len(q) + 16)
+	argIdx := 1
+	for i := 0; i < len(q); i++ {
+		if q[i] == '?' {
+			b.WriteByte('$')
+			b.WriteString(strconv.Itoa(argIdx))
+			argIdx++
+		} else {
+			b.WriteByte(q[i])
+		}
+	}
+	return b.String()
+}
+
+func inPlaceholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.Grow(n*3 - 2)
+	for i := range n {
+		if i > 0 {
+			b.WriteString(", ")
+		}
+		b.WriteByte('?')
+	}
+	return b.String()
+}
+
 // sqlTxView implements StorageRead and StorageWrite on top of a db.Executor.
 type sqlTxView struct {
 	exec db.Executor
 }
 
 func (v *sqlTxView) withSavepoint(ctx context.Context, fn func() error) error {
-	if _, err := v.exec.ExecVal(ctx, `SAVEPOINT "durable_op"`); err != nil {
+	if _, err := v.exec.ExecContext(ctx, `SAVEPOINT "durable_op"`); err != nil {
 		return WrapError(ErrSQL, "savepoint", err)
 	}
 	if err := fn(); err != nil {
-		_, _ = v.exec.ExecVal(ctx, `ROLLBACK TO SAVEPOINT "durable_op"`)
-		_, _ = v.exec.ExecVal(ctx, `RELEASE SAVEPOINT "durable_op"`)
+		_, _ = v.exec.ExecContext(ctx, `ROLLBACK TO SAVEPOINT "durable_op"`)
+		_, _ = v.exec.ExecContext(ctx, `RELEASE SAVEPOINT "durable_op"`)
 		return err
 	}
-	if _, err := v.exec.ExecVal(ctx, `RELEASE SAVEPOINT "durable_op"`); err != nil {
+	if _, err := v.exec.ExecContext(ctx, `RELEASE SAVEPOINT "durable_op"`); err != nil {
 		return WrapError(ErrSQL, "release savepoint", err)
 	}
 	return nil
@@ -556,12 +539,12 @@ func scanTask(scan func(dest ...any) error) (Task, error) {
 	var t Task
 	var statusStr, waitModeStr string
 	var restartCount, restartLimit int64
-	var cpStr, waitIDsStr, memoStr, resStr string
+	var checkpointStr, waitTaskIDsStr, memoStr, resultStr string
 	if err := scan(
 		&t.ID, &t.ConversationID, &t.OwnerTaskID, &t.DedupKey, &t.Kind, &t.IsModelTask,
 		&statusStr, &t.TerminalReason, &restartCount, &restartLimit, &t.PhaseName,
-		&cpStr, &t.WakeUntilMS, &waitModeStr, &waitIDsStr, &t.WaitSignalName,
-		&memoStr, &resStr, &t.ErrorText, &t.CreatedAtMS, &t.UpdatedAtMS,
+		&checkpointStr, &t.WakeUntilMS, &waitModeStr, &waitTaskIDsStr, &t.WaitSignalName,
+		&memoStr, &resultStr, &t.ErrorText, &t.CreatedAtMS, &t.UpdatedAtMS,
 	); err != nil {
 		return Task{}, err
 	}
@@ -586,32 +569,32 @@ func scanTask(scan func(dest ...any) error) (Task, error) {
 		t.WaitMode = &wm
 	}
 	var waitIDs []string
-	if err := json.Unmarshal([]byte(waitIDsStr), &waitIDs); err != nil {
+	if err := json.Unmarshal([]byte(waitTaskIDsStr), &waitIDs); err != nil {
 		return Task{}, WrapError(ErrJSON, "decode wait_task_ids_json", err)
 	}
 	if waitIDs == nil {
 		waitIDs = []string{}
 	}
 	t.WaitTaskIDs = waitIDs
-	if t.Checkpoint, err = normalizeJSON(json.RawMessage(cpStr), "{}"); err != nil {
+	if t.Checkpoint, err = normalizeJSON(json.RawMessage(checkpointStr), "{}"); err != nil {
 		return Task{}, err
 	}
 	if t.Memo, err = normalizeJSON(json.RawMessage(memoStr), "{}"); err != nil {
 		return Task{}, err
 	}
-	if t.Result, err = normalizeJSON(json.RawMessage(resStr), "{}"); err != nil {
+	if t.Result, err = normalizeJSON(json.RawMessage(resultStr), "{}"); err != nil {
 		return Task{}, err
 	}
 	return t, nil
 }
 
 func scanSequencedSignal(scan func(dest ...any) error) (sequencedSignal, error) {
-	var s Signal
+	var sig Signal
 	var insertSeq int64
 	var payloadStr string
 	if err := scan(
-		&s.ID, &insertSeq, &s.TaskID, &s.SignalName, &s.SignalKey,
-		&payloadStr, &s.Consumed, &s.ConsumedAtMS, &s.CreatedAtMS,
+		&sig.ID, &insertSeq, &sig.TaskID, &sig.SignalName, &sig.SignalKey,
+		&payloadStr, &sig.Consumed, &sig.ConsumedAtMS, &sig.CreatedAtMS,
 	); err != nil {
 		return sequencedSignal{}, err
 	}
@@ -619,12 +602,12 @@ func scanSequencedSignal(scan func(dest ...any) error) (sequencedSignal, error) 
 	if err != nil {
 		return sequencedSignal{}, err
 	}
-	s.Payload = payload
+	sig.Payload = payload
 	var seq uint64
 	if insertSeq > 0 {
 		seq = uint64(insertSeq)
 	}
-	return sequencedSignal{insertSeq: seq, signal: s}, nil
+	return sequencedSignal{insertSeq: seq, signal: sig}, nil
 }
 
 func execSQLQuery[T any](
@@ -663,26 +646,199 @@ func execSQLQuery[T any](
 	return paginateRows(items, prepared, lookup, needsPost), nil
 }
 
-// StorageRead methods
-
-func (v *sqlTxView) Document(ctx context.Context, scope, id, kind string) (*Document, error) {
-	q := db.From(DocumentTableDef).
-		WhereEq("scope_kind", db.TextVal(scope)).
-		WhereEq("scope_id", db.TextVal(id)).
-		WhereEq("doc_kind", db.TextVal(kind)).
-		Limit(1)
-	sqlStr, params, err := q.BuildSelect(v.exec.Backend(), nil)
-	if err != nil {
-		return nil, WrapError(ErrInvalid, "build document query", err)
-	}
-	doc, err := scanDocument(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
+func queryOptRow[T any](
+	ctx context.Context,
+	exec db.Executor,
+	query string,
+	scan func(func(dest ...any) error) (T, error),
+	args ...any,
+) (*T, error) {
+	v, err := scan(exec.QueryRowContext(ctx, bindSQL(exec, query), args...).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, wrapSQLErr(err)
 	}
-	return &doc, nil
+	return &v, nil
+}
+
+// Static SQL statements (parameterized with '?' and rebound for PostgreSQL via bindSQL).
+const (
+	sqlGetDocument = `SELECT scope_kind, scope_id, doc_kind, rev, state_json, updated_at_ms
+FROM durable_document
+WHERE scope_kind = ? AND scope_id = ? AND doc_kind = ?
+LIMIT 1`
+
+	sqlUpsertDocument = `INSERT INTO durable_document (scope_kind, scope_id, doc_kind, rev, state_json, updated_at_ms)
+VALUES (?, ?, ?, 1, ?, ?)
+ON CONFLICT (scope_kind, scope_id, doc_kind) DO UPDATE
+SET rev = durable_document.rev + 1,
+    state_json = EXCLUDED.state_json,
+    updated_at_ms = EXCLUDED.updated_at_ms
+RETURNING rev`
+
+	sqlDeleteDocument = `DELETE FROM durable_document
+WHERE scope_kind = ? AND scope_id = ? AND doc_kind = ?`
+
+	sqlGetConversation = `SELECT id, owner_task_id, parent_id, fork_entry_seq, head_seq, next_seq,
+       provider_affinity, metadata_json, created_at_ms, updated_at_ms
+FROM durable_conversation
+WHERE id = ?
+LIMIT 1`
+
+	sqlListAllConversations = `SELECT id, owner_task_id, parent_id, fork_entry_seq, head_seq, next_seq,
+       provider_affinity, metadata_json, created_at_ms, updated_at_ms
+FROM durable_conversation`
+
+	sqlInsertConversation = `INSERT INTO durable_conversation (
+    id, owner_task_id, parent_id, fork_entry_seq, head_seq, next_seq,
+    provider_affinity, metadata_json, created_at_ms, updated_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	sqlAdvanceConversationSeq = `UPDATE durable_conversation
+SET next_seq = next_seq + 1, updated_at_ms = ?
+WHERE id = ?
+RETURNING next_seq`
+
+	sqlSetConversationHead = `UPDATE durable_conversation SET head_seq = ? WHERE id = ?`
+
+	sqlResetConversationHead = `UPDATE durable_conversation SET head_seq = next_seq WHERE id = ?`
+
+	sqlInsertEntry = `INSERT INTO durable_entry (conversation_id, seq, kind, payload_json, created_at_ms)
+VALUES (?, ?, ?, ?, ?)`
+
+	sqlGetSubmission = `SELECT id, conversation_id, request_id, kind, status, payload_json,
+       notify_task_id, result_json, created_at_ms, updated_at_ms
+FROM durable_submission
+WHERE id = ?
+LIMIT 1`
+
+	sqlGetSubmissionByRequest = `SELECT id, conversation_id, request_id, kind, status, payload_json,
+       notify_task_id, result_json, created_at_ms, updated_at_ms
+FROM durable_submission
+WHERE conversation_id = ? AND request_id = ?
+LIMIT 1`
+
+	sqlInsertSubmission = `INSERT INTO durable_submission (
+    id, conversation_id, request_id, kind, status, payload_json,
+    notify_task_id, result_json, created_at_ms, updated_at_ms
+) VALUES (?, ?, ?, ?, 'queued', ?, ?, ?, ?, ?)`
+
+	sqlSetSubmissionStatus = `UPDATE durable_submission SET status = ?, updated_at_ms = ? WHERE id = ?`
+
+	sqlSettleSubmission = `UPDATE durable_submission SET status = ?, result_json = ?, updated_at_ms = ? WHERE id = ?`
+
+	sqlGetTask = `SELECT id, conversation_id, owner_task_id, dedup_key, kind, is_model_task,
+       status, terminal_reason, restart_count, restart_limit, phase_name,
+       checkpoint_json, wake_until_ms, wait_mode, wait_task_ids_json,
+       wait_signal_name, memo_json, result_json, error_text, created_at_ms, updated_at_ms
+FROM durable_task
+WHERE id = ?
+LIMIT 1`
+
+	sqlGetTaskByDedup = `SELECT id, conversation_id, owner_task_id, dedup_key, kind, is_model_task,
+       status, terminal_reason, restart_count, restart_limit, phase_name,
+       checkpoint_json, wake_until_ms, wait_mode, wait_task_ids_json,
+       wait_signal_name, memo_json, result_json, error_text, created_at_ms, updated_at_ms
+FROM durable_task
+WHERE owner_task_id = ? AND dedup_key = ? AND dedup_key <> ''
+LIMIT 1`
+
+	sqlInsertTask = `INSERT INTO durable_task (
+    id, conversation_id, owner_task_id, dedup_key, kind, is_model_task,
+    status, terminal_reason, restart_count, restart_limit, phase_name,
+    checkpoint_json, wake_until_ms, wait_mode, wait_task_ids_json,
+    wait_signal_name, memo_json, result_json, error_text, created_at_ms, updated_at_ms
+) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+
+	sqlUpdateTask = `UPDATE durable_task
+SET status = ?,
+    terminal_reason = ?,
+    restart_count = ?,
+    restart_limit = ?,
+    phase_name = ?,
+    checkpoint_json = ?,
+    wake_until_ms = ?,
+    wait_mode = ?,
+    wait_task_ids_json = ?,
+    wait_signal_name = ?,
+    memo_json = ?,
+    result_json = ?,
+    error_text = ?,
+    updated_at_ms = ?
+WHERE id = ?`
+
+	sqlGetSignalByKey = `SELECT id, insert_seq, task_id, signal_name, signal_key, payload_json,
+       consumed, consumed_at_ms, created_at_ms
+FROM durable_signal
+WHERE task_id = ? AND signal_name = ? AND signal_key = ?
+LIMIT 1`
+
+	sqlInsertSignalAutoSeq = `INSERT INTO durable_signal (
+    id, task_id, signal_name, signal_key, payload_json,
+    insert_seq, consumed, consumed_at_ms, created_at_ms
+) VALUES (
+    ?, ?, ?, ?, ?,
+    (SELECT COALESCE(MAX(insert_seq), 0) + 1 FROM durable_signal),
+    FALSE, 0, ?
+)
+RETURNING id, insert_seq, task_id, signal_name, signal_key, payload_json, consumed, consumed_at_ms, created_at_ms`
+
+	sqlConsumeFirstSignal = `UPDATE durable_signal
+SET consumed = TRUE, consumed_at_ms = ?
+WHERE id IN (
+    SELECT s.id
+    FROM durable_signal s
+    WHERE s.task_id = ? AND s.signal_name = ? AND s.consumed = FALSE
+    ORDER BY s.insert_seq ASC
+    LIMIT 1
+)
+RETURNING id, insert_seq, task_id, signal_name, signal_key, payload_json, consumed, consumed_at_ms, created_at_ms`
+
+	sqlListExpiredSignalIDs = `SELECT id
+FROM durable_signal
+WHERE consumed = TRUE
+  AND ((consumed_at_ms > 0 AND consumed_at_ms < ?)
+       OR (consumed_at_ms = 0 AND created_at_ms < ?))
+ORDER BY insert_seq ASC
+LIMIT ?`
+
+	sqlListExpiredSubmissionIDs = `SELECT id
+FROM durable_submission
+WHERE status IN ('done', 'unanswered') AND updated_at_ms < ?
+ORDER BY updated_at_ms ASC
+LIMIT ?`
+
+	sqlListActiveTaskOwners = `SELECT owner_task_id
+FROM durable_task
+WHERE status <> 'terminal' AND owner_task_id <> ''`
+
+	sqlListExpiredTerminalTaskIDs = `SELECT id
+FROM durable_task
+WHERE status = 'terminal' AND updated_at_ms < ?
+ORDER BY updated_at_ms ASC
+LIMIT ?`
+
+	sqlListPrunableEntrySeqs = `SELECT seq
+FROM durable_entry
+WHERE conversation_id = ? AND seq < ? AND created_at_ms < ?
+ORDER BY seq ASC
+LIMIT ?`
+
+	sqlListDistinctTaskConversationIDs = `SELECT DISTINCT conversation_id FROM durable_task`
+
+	sqlListDistinctSubmissionConversationIDs = `SELECT DISTINCT conversation_id FROM durable_submission`
+
+	sqlListActiveDocumentScopeIDs = `SELECT DISTINCT scope_id
+FROM durable_document
+WHERE scope_kind = ? AND updated_at_ms >= ?`
+)
+
+// StorageRead methods
+
+func (v *sqlTxView) Document(ctx context.Context, scope, id, kind string) (*Document, error) {
+	return queryOptRow(ctx, v.exec, sqlGetDocument, scanDocument, scope, id, kind)
 }
 
 func (v *sqlTxView) DocumentsByKind(ctx context.Context, scope, kind string) ([]Document, error) {
@@ -696,19 +852,7 @@ func (v *sqlTxView) DocumentsByScope(ctx context.Context, scope, id string) ([]D
 }
 
 func (v *sqlTxView) Conversation(ctx context.Context, id string) (*Conversation, error) {
-	q := db.From(ConversationTableDef).WhereEq("id", db.TextVal(id)).Limit(1)
-	sqlStr, params, err := q.BuildSelect(v.exec.Backend(), nil)
-	if err != nil {
-		return nil, WrapError(ErrInvalid, "build conversation query", err)
-	}
-	conv, err := scanConversation(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapSQLErr(err)
-	}
-	return &conv, nil
+	return queryOptRow(ctx, v.exec, sqlGetConversation, scanConversation, id)
 }
 
 func (v *sqlTxView) Conversations(ctx context.Context) ([]Conversation, error) {
@@ -735,38 +879,11 @@ func (v *sqlTxView) EntriesWithin(ctx context.Context, conv string, firstSeq, la
 }
 
 func (v *sqlTxView) Submission(ctx context.Context, id string) (*Submission, error) {
-	q := db.From(SubmissionTableDef).WhereEq("id", db.TextVal(id)).Limit(1)
-	sqlStr, params, err := q.BuildSelect(v.exec.Backend(), nil)
-	if err != nil {
-		return nil, WrapError(ErrInvalid, "build submission query", err)
-	}
-	sub, err := scanSubmission(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapSQLErr(err)
-	}
-	return &sub, nil
+	return queryOptRow(ctx, v.exec, sqlGetSubmission, scanSubmission, id)
 }
 
 func (v *sqlTxView) SubmissionByRequest(ctx context.Context, conv, requestID string) (*Submission, error) {
-	q := db.From(SubmissionTableDef).
-		WhereEq("conversation_id", db.TextVal(conv)).
-		WhereEq("request_id", db.TextVal(requestID)).
-		Limit(1)
-	sqlStr, params, err := q.BuildSelect(v.exec.Backend(), nil)
-	if err != nil {
-		return nil, WrapError(ErrInvalid, "build submission_by_request query", err)
-	}
-	sub, err := scanSubmission(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapSQLErr(err)
-	}
-	return &sub, nil
+	return queryOptRow(ctx, v.exec, sqlGetSubmissionByRequest, scanSubmission, conv, requestID)
 }
 
 func (v *sqlTxView) Submissions(ctx context.Context, conv string) ([]Submission, error) {
@@ -775,42 +892,14 @@ func (v *sqlTxView) Submissions(ctx context.Context, conv string) ([]Submission,
 }
 
 func (v *sqlTxView) Task(ctx context.Context, id string) (*Task, error) {
-	q := db.From(TaskTableDef).WhereEq("id", db.TextVal(id)).Limit(1)
-	sqlStr, params, err := q.BuildSelect(v.exec.Backend(), nil)
-	if err != nil {
-		return nil, WrapError(ErrInvalid, "build task query", err)
-	}
-	t, err := scanTask(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapSQLErr(err)
-	}
-	return &t, nil
+	return queryOptRow(ctx, v.exec, sqlGetTask, scanTask, id)
 }
 
 func (v *sqlTxView) TaskByDedup(ctx context.Context, owner, key string) (*Task, error) {
 	if key == "" {
 		return nil, nil
 	}
-	q := db.From(TaskTableDef).
-		WhereEq("owner_task_id", db.TextVal(owner)).
-		WhereEq("dedup_key", db.TextVal(key)).
-		WhereNe("dedup_key", db.TextVal("")).
-		Limit(1)
-	sqlStr, params, err := q.BuildSelect(v.exec.Backend(), nil)
-	if err != nil {
-		return nil, WrapError(ErrInvalid, "build task_by_dedup query", err)
-	}
-	t, err := scanTask(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapSQLErr(err)
-	}
-	return &t, nil
+	return queryOptRow(ctx, v.exec, sqlGetTaskByDedup, scanTask, owner, key)
 }
 
 func (v *sqlTxView) TasksByConversation(ctx context.Context, conv string) ([]Task, error) {
@@ -842,21 +931,9 @@ func (v *sqlTxView) SignalByKey(ctx context.Context, taskID, name, key string) (
 	if key == "" {
 		return nil, nil
 	}
-	q := db.From(SignalTableDef).
-		WhereEq("task_id", db.TextVal(taskID)).
-		WhereEq("signal_name", db.TextVal(name)).
-		WhereEq("signal_key", db.TextVal(key)).
-		Limit(1)
-	sqlStr, params, err := q.BuildSelect(v.exec.Backend(), nil)
-	if err != nil {
-		return nil, WrapError(ErrInvalid, "build signal_by_key query", err)
-	}
-	ss, err := scanSequencedSignal(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapSQLErr(err)
+	ss, err := queryOptRow(ctx, v.exec, sqlGetSignalByKey, scanSequencedSignal, taskID, name, key)
+	if err != nil || ss == nil {
+		return nil, err
 	}
 	return &ss.signal, nil
 }
@@ -898,25 +975,11 @@ func (v *sqlTxView) PutDocument(ctx context.Context, scope, id, kind string, sta
 	}
 	var rev int64
 	err = v.withSavepoint(ctx, func() error {
-		setter := db.NewSetter().
-			Set("scope_kind", db.TextVal(scope)).
-			Set("scope_id", db.TextVal(id)).
-			Set("doc_kind", db.TextVal(kind)).
-			Set("rev", db.IntVal(1)).
-			Set("state_json", db.TextVal(string(norm))).
-			Set("updated_at_ms", db.IntVal(nowMS))
-		upsert := db.NewUpsertSpec().
-			Increment("rev", 1).
-			UpdateCols("state_json", "updated_at_ms")
-		sqlStr, params, err := db.BuildUpsert(v.exec.Backend(), DocumentTableDef, []string{"scope_kind", "scope_id", "doc_kind"}, setter, upsert, true)
-		if err != nil {
-			return WrapError(ErrInvalid, "build put_document", err)
-		}
-		doc, err := scanDocument(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
-		if err != nil {
+		if err := v.exec.QueryRowContext(
+			ctx, bindSQL(v.exec, sqlUpsertDocument), scope, id, kind, string(norm), nowMS,
+		).Scan(&rev); err != nil {
 			return wrapSQLErr(err)
 		}
-		rev = doc.Rev
 		return nil
 	})
 	return rev, err
@@ -924,11 +987,7 @@ func (v *sqlTxView) PutDocument(ctx context.Context, scope, id, kind string, sta
 
 func (v *sqlTxView) DeleteDocument(ctx context.Context, scope, id, kind string) error {
 	return v.withSavepoint(ctx, func() error {
-		_, err := db.From(DocumentTableDef).
-			WhereEq("scope_kind", db.TextVal(scope)).
-			WhereEq("scope_id", db.TextVal(id)).
-			WhereEq("doc_kind", db.TextVal(kind)).
-			Delete(ctx, v.exec)
+		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlDeleteDocument), scope, id, kind)
 		return wrapSQLErr(err)
 	})
 }
@@ -939,18 +998,13 @@ func (v *sqlTxView) InsertConversation(ctx context.Context, conv Conversation) e
 		return err
 	}
 	return v.withSavepoint(ctx, func() error {
-		setter := db.NewSetter().
-			Set("id", db.TextVal(conv.ID)).
-			Set("owner_task_id", db.TextVal(conv.OwnerTaskID)).
-			Set("parent_id", db.TextVal(conv.ParentID)).
-			Set("fork_entry_seq", db.IntVal(conv.ForkEntrySeq)).
-			Set("head_seq", db.IntVal(conv.HeadSeq)).
-			Set("next_seq", db.IntVal(conv.NextSeq)).
-			Set("provider_affinity", db.TextVal(conv.ProviderAffinity)).
-			Set("metadata_json", db.TextVal(string(meta))).
-			Set("created_at_ms", db.IntVal(conv.CreatedAtMS)).
-			Set("updated_at_ms", db.IntVal(conv.UpdatedAtMS))
-		_, err := db.ExecInsert(ctx, v.exec, ConversationTableDef, setter)
+		_, err := v.exec.ExecContext(
+			ctx, bindSQL(v.exec, sqlInsertConversation),
+			conv.ID, conv.OwnerTaskID, conv.ParentID,
+			conv.ForkEntrySeq, conv.HeadSeq, conv.NextSeq,
+			conv.ProviderAffinity, string(meta),
+			conv.CreatedAtMS, conv.UpdatedAtMS,
+		)
 		return wrapSQLErr(err)
 	})
 }
@@ -959,20 +1013,13 @@ func (v *sqlTxView) AdvanceSequence(ctx context.Context, conv string, nowMS int6
 	var nextSeq int64
 	var found bool
 	err := v.withSavepoint(ctx, func() error {
-		q := db.From(ConversationTableDef).WhereEq("id", db.TextVal(conv))
-		setter := db.NewSetter().Increment("next_seq", 1).Set("updated_at_ms", db.IntVal(nowMS))
-		sqlStr, params, err := db.BuildUpdate(v.exec.Backend(), q, setter, true)
-		if err != nil {
-			return WrapError(ErrInvalid, "build advance_sequence", err)
-		}
-		row, err := scanConversation(v.exec.QueryRowVal(ctx, sqlStr, params...).Scan)
+		err := v.exec.QueryRowContext(ctx, bindSQL(v.exec, sqlAdvanceConversationSeq), nowMS, conv).Scan(&nextSeq)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
 		if err != nil {
 			return wrapSQLErr(err)
 		}
-		nextSeq = row.NextSeq
 		found = true
 		return nil
 	})
@@ -985,29 +1032,24 @@ func (v *sqlTxView) InsertEntry(ctx context.Context, entry Entry) error {
 		return err
 	}
 	return v.withSavepoint(ctx, func() error {
-		setter := db.NewSetter().
-			Set("conversation_id", db.TextVal(entry.ConversationID)).
-			Set("seq", db.IntVal(entry.Seq)).
-			Set("kind", db.TextVal(entry.Kind)).
-			Set("payload_json", db.TextVal(string(payload))).
-			Set("created_at_ms", db.IntVal(entry.CreatedAtMS))
-		_, err := db.ExecInsert(ctx, v.exec, EntryTableDef, setter)
+		_, err := v.exec.ExecContext(
+			ctx, bindSQL(v.exec, sqlInsertEntry),
+			entry.ConversationID, entry.Seq, entry.Kind, string(payload), entry.CreatedAtMS,
+		)
 		return wrapSQLErr(err)
 	})
 }
 
 func (v *sqlTxView) SetHead(ctx context.Context, conv string, headSeq int64) error {
 	return v.withSavepoint(ctx, func() error {
-		q := db.From(ConversationTableDef).WhereEq("id", db.TextVal(conv))
-		_, err := db.ExecUpdate(ctx, v.exec, q, db.NewSetter().Set("head_seq", db.IntVal(headSeq)))
+		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlSetConversationHead), headSeq, conv)
 		return wrapSQLErr(err)
 	})
 }
 
 func (v *sqlTxView) ResetHead(ctx context.Context, conv string) error {
 	return v.withSavepoint(ctx, func() error {
-		q := db.From(ConversationTableDef).WhereEq("id", db.TextVal(conv))
-		_, err := db.ExecUpdate(ctx, v.exec, q, db.NewSetter().SetCol("head_seq", "next_seq"))
+		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlResetConversationHead), conv)
 		return wrapSQLErr(err)
 	})
 }
@@ -1022,27 +1064,19 @@ func (v *sqlTxView) InsertSubmission(ctx context.Context, sub Submission) error 
 		return err
 	}
 	return v.withSavepoint(ctx, func() error {
-		setter := db.NewSetter().
-			Set("id", db.TextVal(sub.ID)).
-			Set("conversation_id", db.TextVal(sub.ConversationID)).
-			Set("request_id", db.TextVal(sub.RequestID)).
-			Set("kind", db.TextVal(sub.Kind)).
-			Set("status", db.TextVal(string(SubmissionQueued))).
-			Set("payload_json", db.TextVal(string(payload))).
-			Set("notify_task_id", db.TextVal(sub.NotifyTaskID)).
-			Set("result_json", db.TextVal(string(result))).
-			Set("created_at_ms", db.IntVal(sub.CreatedAtMS)).
-			Set("updated_at_ms", db.IntVal(sub.CreatedAtMS))
-		_, err := db.ExecInsert(ctx, v.exec, SubmissionTableDef, setter)
+		_, err := v.exec.ExecContext(
+			ctx, bindSQL(v.exec, sqlInsertSubmission),
+			sub.ID, sub.ConversationID, sub.RequestID, sub.Kind,
+			string(payload), sub.NotifyTaskID, string(result),
+			sub.CreatedAtMS, sub.CreatedAtMS,
+		)
 		return wrapSQLErr(err)
 	})
 }
 
 func (v *sqlTxView) SetSubmissionStatus(ctx context.Context, id string, status SubmissionStatus, nowMS int64) error {
 	return v.withSavepoint(ctx, func() error {
-		q := db.From(SubmissionTableDef).WhereEq("id", db.TextVal(id))
-		setter := db.NewSetter().Set("status", db.TextVal(string(status))).Set("updated_at_ms", db.IntVal(nowMS))
-		_, err := db.ExecUpdate(ctx, v.exec, q, setter)
+		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlSetSubmissionStatus), string(status), nowMS, id)
 		return wrapSQLErr(err)
 	})
 }
@@ -1053,120 +1087,79 @@ func (v *sqlTxView) SettleSubmission(ctx context.Context, id string, status Subm
 		return err
 	}
 	return v.withSavepoint(ctx, func() error {
-		q := db.From(SubmissionTableDef).WhereEq("id", db.TextVal(id))
-		setter := db.NewSetter().
-			Set("status", db.TextVal(string(status))).
-			Set("result_json", db.TextVal(string(norm))).
-			Set("updated_at_ms", db.IntVal(nowMS))
-		_, err := db.ExecUpdate(ctx, v.exec, q, setter)
+		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlSettleSubmission), string(status), string(norm), nowMS, id)
 		return wrapSQLErr(err)
 	})
 }
 
-func (v *sqlTxView) InsertTask(ctx context.Context, t Task) error {
-	cp, err := normalizeJSON(t.Checkpoint, "{}")
+func encodeTaskWritePayload(t Task) (cp, memo, res, waitIDsJSON, waitMode string, err error) {
+	cpRaw, err := normalizeJSON(t.Checkpoint, "{}")
 	if err != nil {
-		return err
+		return "", "", "", "", "", err
 	}
-	memo, err := normalizeJSON(t.Memo, "{}")
+	memoRaw, err := normalizeJSON(t.Memo, "{}")
 	if err != nil {
-		return err
+		return "", "", "", "", "", err
 	}
-	res, err := normalizeJSON(t.Result, "{}")
+	resRaw, err := normalizeJSON(t.Result, "{}")
 	if err != nil {
-		return err
+		return "", "", "", "", "", err
 	}
 	waitIDs := t.WaitTaskIDs
 	if waitIDs == nil {
 		waitIDs = []string{}
 	}
-	waitIDsJSON, err := json.Marshal(waitIDs)
+	wBytes, err := json.Marshal(waitIDs)
 	if err != nil {
-		return WrapError(ErrJSON, "encode wait_task_ids_json", err)
+		return "", "", "", "", "", WrapError(ErrJSON, "encode wait_task_ids_json", err)
 	}
-	waitMode := ""
 	if t.WaitMode != nil {
 		waitMode = string(*t.WaitMode)
 	}
+	return string(cpRaw), string(memoRaw), string(resRaw), string(wBytes), waitMode, nil
+}
+
+func (v *sqlTxView) InsertTask(ctx context.Context, t Task) error {
+	cp, memo, res, waitIDsJSON, waitMode, err := encodeTaskWritePayload(t)
+	if err != nil {
+		return err
+	}
 	return v.withSavepoint(ctx, func() error {
-		setter := db.NewSetter().
-			Set("id", db.TextVal(t.ID)).
-			Set("conversation_id", db.TextVal(t.ConversationID)).
-			Set("owner_task_id", db.TextVal(t.OwnerTaskID)).
-			Set("dedup_key", db.TextVal(t.DedupKey)).
-			Set("kind", db.TextVal(t.Kind)).
-			Set("is_model_task", db.BoolVal(t.IsModelTask)).
-			Set("status", db.TextVal(string(t.Status))).
-			Set("terminal_reason", db.TextVal(t.TerminalReason)).
-			Set("restart_count", db.IntVal(int64(t.RestartCount))).
-			Set("restart_limit", db.IntVal(int64(t.RestartLimit))).
-			Set("phase_name", db.TextVal(t.PhaseName)).
-			Set("checkpoint_json", db.TextVal(string(cp))).
-			Set("wake_until_ms", db.IntVal(t.WakeUntilMS)).
-			Set("wait_mode", db.TextVal(waitMode)).
-			Set("wait_task_ids_json", db.TextVal(string(waitIDsJSON))).
-			Set("wait_signal_name", db.TextVal(t.WaitSignalName)).
-			Set("memo_json", db.TextVal(string(memo))).
-			Set("result_json", db.TextVal(string(res))).
-			Set("error_text", db.TextVal(t.ErrorText)).
-			Set("created_at_ms", db.IntVal(t.CreatedAtMS)).
-			Set("updated_at_ms", db.IntVal(t.UpdatedAtMS))
-		_, err := db.ExecInsert(ctx, v.exec, TaskTableDef, setter)
+		_, err := v.exec.ExecContext(
+			ctx, bindSQL(v.exec, sqlInsertTask),
+			t.ID, t.ConversationID, t.OwnerTaskID, t.DedupKey,
+			t.Kind, t.IsModelTask, string(t.Status), t.TerminalReason,
+			int64(t.RestartCount), int64(t.RestartLimit), t.PhaseName,
+			cp, t.WakeUntilMS, waitMode, waitIDsJSON,
+			t.WaitSignalName, memo, res, t.ErrorText,
+			t.CreatedAtMS, t.UpdatedAtMS,
+		)
 		return wrapSQLErr(err)
 	})
 }
 
 func (v *sqlTxView) UpdateTask(ctx context.Context, t Task, nowMS int64) (bool, error) {
-	cp, err := normalizeJSON(t.Checkpoint, "{}")
+	cp, memo, res, waitIDsJSON, waitMode, err := encodeTaskWritePayload(t)
 	if err != nil {
 		return false, err
-	}
-	memo, err := normalizeJSON(t.Memo, "{}")
-	if err != nil {
-		return false, err
-	}
-	res, err := normalizeJSON(t.Result, "{}")
-	if err != nil {
-		return false, err
-	}
-	waitIDs := t.WaitTaskIDs
-	if waitIDs == nil {
-		waitIDs = []string{}
-	}
-	waitIDsJSON, err := json.Marshal(waitIDs)
-	if err != nil {
-		return false, WrapError(ErrJSON, "encode wait_task_ids_json", err)
-	}
-	waitMode := ""
-	if t.WaitMode != nil {
-		waitMode = string(*t.WaitMode)
 	}
 	var affected int64
 	err = v.withSavepoint(ctx, func() error {
-		q := db.From(TaskTableDef).WhereEq("id", db.TextVal(t.ID))
-		setter := db.NewSetter().
-			Set("status", db.TextVal(string(t.Status))).
-			Set("terminal_reason", db.TextVal(t.TerminalReason)).
-			Set("restart_count", db.IntVal(int64(t.RestartCount))).
-			Set("restart_limit", db.IntVal(int64(t.RestartLimit))).
-			Set("phase_name", db.TextVal(t.PhaseName)).
-			Set("checkpoint_json", db.TextVal(string(cp))).
-			Set("wake_until_ms", db.IntVal(t.WakeUntilMS)).
-			Set("wait_mode", db.TextVal(waitMode)).
-			Set("wait_task_ids_json", db.TextVal(string(waitIDsJSON))).
-			Set("wait_signal_name", db.TextVal(t.WaitSignalName)).
-			Set("memo_json", db.TextVal(string(memo))).
-			Set("result_json", db.TextVal(string(res))).
-			Set("error_text", db.TextVal(t.ErrorText)).
-			Set("updated_at_ms", db.IntVal(nowMS))
-		var err error
-		affected, err = db.ExecUpdate(ctx, v.exec, q, setter)
+		n, err := execRowsAffected(
+			ctx, v.exec, sqlUpdateTask,
+			string(t.Status), t.TerminalReason,
+			int64(t.RestartCount), int64(t.RestartLimit), t.PhaseName,
+			cp, t.WakeUntilMS, waitMode, waitIDsJSON,
+			t.WaitSignalName, memo, res, t.ErrorText,
+			nowMS, t.ID,
+		)
+		affected = n
 		return wrapSQLErr(err)
 	})
 	return affected > 0, err
 }
 
-const pgDurableSignalSeqLockKey = 7382910451
+const pgDurableSignalSeqLockKey int64 = 7382910451
 
 func (v *sqlTxView) InsertSignal(ctx context.Context, signal Signal) (Signal, error) {
 	payload, err := normalizeJSON(signal.Payload, "{}")
@@ -1175,36 +1168,17 @@ func (v *sqlTxView) InsertSignal(ctx context.Context, signal Signal) (Signal, er
 	}
 	var saved Signal
 	err = v.withSavepoint(ctx, func() error {
-		if v.exec.Backend() == db.BackendPostgres {
+		if isPG(v.exec) {
 			// Serialize insert_seq allocation across concurrent PG READ COMMITTED transactions
 			// so MAX(insert_seq)+1 never races on durable_signal_order unique index.
-			lockQ := db.NewRawQuery(v.exec.Backend()).
-				SQL(`SELECT pg_advisory_xact_lock(`).
-				Bind(db.IntVal(pgDurableSignalSeqLockKey)).
-				SQL(`)`)
-			if _, err := lockQ.Exec(ctx, v.exec); err != nil {
+			if _, err := v.exec.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, pgDurableSignalSeqLockKey); err != nil {
 				return wrapSQLErr(err)
 			}
 		}
-		rq := db.NewRawQuery(v.exec.Backend()).
-			SQL(`INSERT INTO "durable_signal" ("id", "task_id", "signal_name", "signal_key", "payload_json", "insert_seq", "consumed", "consumed_at_ms", "created_at_ms") VALUES (`).
-			Bind(db.TextVal(signal.ID)).
-			SQL(", ").
-			Bind(db.TextVal(signal.TaskID)).
-			SQL(", ").
-			Bind(db.TextVal(signal.SignalName)).
-			SQL(", ").
-			Bind(db.TextVal(signal.SignalKey)).
-			SQL(", ").
-			Bind(db.TextVal(string(payload))).
-			SQL(`, (SELECT COALESCE(MAX("insert_seq"), 0) + 1 FROM "durable_signal"), `).
-			Bind(db.BoolVal(false)).
-			SQL(", ").
-			Bind(db.IntVal(0)).
-			SQL(", ").
-			Bind(db.IntVal(signal.CreatedAtMS)).
-			SQL(`) RETURNING "id", "insert_seq", "task_id", "signal_name", "signal_key", "payload_json", "consumed", "consumed_at_ms", "created_at_ms"`)
-		ss, err := scanSequencedSignal(rq.QueryRow(ctx, v.exec).Scan)
+		ss, err := scanSequencedSignal(v.exec.QueryRowContext(
+			ctx, bindSQL(v.exec, sqlInsertSignalAutoSeq),
+			signal.ID, signal.TaskID, signal.SignalName, signal.SignalKey, string(payload), signal.CreatedAtMS,
+		).Scan)
 		if err != nil {
 			return wrapSQLErr(err)
 		}
@@ -1217,19 +1191,9 @@ func (v *sqlTxView) InsertSignal(ctx context.Context, signal Signal) (Signal, er
 func (v *sqlTxView) ConsumeFirstSignal(ctx context.Context, taskID, name string, nowMS int64) (*Signal, error) {
 	var consumed *Signal
 	err := v.withSavepoint(ctx, func() error {
-		rq := db.NewRawQuery(v.exec.Backend()).
-			SQL(`UPDATE "durable_signal" SET "consumed" = `).
-			Bind(db.BoolVal(true)).
-			SQL(`, "consumed_at_ms" = `).
-			Bind(db.IntVal(nowMS)).
-			SQL(` WHERE "id" IN (SELECT "id" FROM "durable_signal" WHERE "task_id" = `).
-			Bind(db.TextVal(taskID)).
-			SQL(` AND "signal_name" = `).
-			Bind(db.TextVal(name)).
-			SQL(` AND "consumed" = `).
-			Bind(db.BoolVal(false)).
-			SQL(` ORDER BY "insert_seq" ASC LIMIT 1) RETURNING "id", "insert_seq", "task_id", "signal_name", "signal_key", "payload_json", "consumed", "consumed_at_ms", "created_at_ms"`)
-		ss, err := scanSequencedSignal(rq.QueryRow(ctx, v.exec).Scan)
+		ss, err := scanSequencedSignal(v.exec.QueryRowContext(
+			ctx, bindSQL(v.exec, sqlConsumeFirstSignal), nowMS, taskID, name,
+		).Scan)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -1243,40 +1207,108 @@ func (v *sqlTxView) ConsumeFirstSignal(ctx context.Context, taskID, name string,
 	return consumed, err
 }
 
+// Prune helpers
+
 const maxPruneInParams = 500
 
-func pluckStrings(ctx context.Context, exec db.Executor, q *db.Query, col string) ([]string, error) {
-	rows, err := q.QueryRows(ctx, exec, col)
+func execRowsAffected(ctx context.Context, exec db.Executor, query string, args ...any) (int64, error) {
+	res, err := exec.ExecContext(ctx, bindSQL(exec, query), args...)
 	if err != nil {
-		return nil, wrapSQLErr(err)
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+func queryStringCol(ctx context.Context, exec db.Executor, query string, args ...any) ([]string, error) {
+	rows, err := exec.QueryContext(ctx, bindSQL(exec, query), args...)
+	if err != nil {
+		return nil, err
 	}
 	defer rows.Close()
 	var out []string
 	for rows.Next() {
 		var s string
 		if err := rows.Scan(&s); err != nil {
-			return nil, wrapSQLErr(err)
+			return nil, err
 		}
 		out = append(out, s)
 	}
-	return out, wrapSQLErr(rows.Err())
+	return out, rows.Err()
 }
 
-func pluckInt64s(ctx context.Context, exec db.Executor, q *db.Query, col string) ([]int64, error) {
-	rows, err := q.QueryRows(ctx, exec, col)
+func queryInt64Col(ctx context.Context, exec db.Executor, query string, args ...any) ([]int64, error) {
+	rows, err := exec.QueryContext(ctx, bindSQL(exec, query), args...)
 	if err != nil {
-		return nil, wrapSQLErr(err)
+		return nil, err
 	}
 	defer rows.Close()
 	var out []int64
 	for rows.Next() {
 		var n int64
 		if err := rows.Scan(&n); err != nil {
-			return nil, wrapSQLErr(err)
+			return nil, err
 		}
 		out = append(out, n)
 	}
-	return out, wrapSQLErr(rows.Err())
+	return out, rows.Err()
+}
+
+func deleteByStringIDs(ctx context.Context, exec db.Executor, prefixSQL string, ids []string, prefixArgs ...any) (uint64, error) {
+	var total uint64
+	for start := 0; start < len(ids); start += maxPruneInParams {
+		chunk := ids[start:min(start+maxPruneInParams, len(ids))]
+		args := make([]any, 0, len(prefixArgs)+len(chunk))
+		args = append(args, prefixArgs...)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		q := prefixSQL + inPlaceholders(len(chunk)) + ")"
+		deleted, err := execRowsAffected(ctx, exec, q, args...)
+		if err != nil {
+			return total, wrapSQLErr(err)
+		}
+		total += uint64(deleted)
+	}
+	return total, nil
+}
+
+func deleteByInt64IDs(ctx context.Context, exec db.Executor, prefixSQL string, ids []int64, prefixArgs ...any) (uint64, error) {
+	var total uint64
+	for start := 0; start < len(ids); start += maxPruneInParams {
+		chunk := ids[start:min(start+maxPruneInParams, len(ids))]
+		args := make([]any, 0, len(prefixArgs)+len(chunk))
+		args = append(args, prefixArgs...)
+		for _, id := range chunk {
+			args = append(args, id)
+		}
+		q := prefixSQL + inPlaceholders(len(chunk)) + ")"
+		deleted, err := execRowsAffected(ctx, exec, q, args...)
+		if err != nil {
+			return total, wrapSQLErr(err)
+		}
+		total += uint64(deleted)
+	}
+	return total, nil
+}
+
+func listAllConversationsSQL(ctx context.Context, exec db.Executor) ([]Conversation, error) {
+	rows, err := exec.QueryContext(ctx, sqlListAllConversations)
+	if err != nil {
+		return nil, wrapSQLErr(err)
+	}
+	defer rows.Close()
+	var convs []Conversation
+	for rows.Next() {
+		c, err := scanConversation(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		convs = append(convs, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, wrapSQLErr(err)
+	}
+	return convs, nil
 }
 
 func pruneExpiredBatchSQL(ctx context.Context, exec db.Executor, beforeMS int64, limit uint64) (PruneReport, error) {
@@ -1290,66 +1322,33 @@ func pruneExpiredBatchSQL(ctx context.Context, exec db.Executor, beforeMS int64,
 	var report PruneReport
 
 	// 1. Consumed signals older than beforeMS.
-	expiredSignals, err := pluckStrings(ctx, exec, db.From(SignalTableDef).
-		WhereEq("consumed", db.BoolVal(true)).
-		WhereAny(func(q *db.Query) {
-			q.WhereAll(func(a *db.Query) {
-				a.WhereGt("consumed_at_ms", db.IntVal(0)).WhereLt("consumed_at_ms", db.IntVal(beforeMS))
-			}).WhereAll(func(a *db.Query) {
-				a.WhereEq("consumed_at_ms", db.IntVal(0)).WhereLt("created_at_ms", db.IntVal(beforeMS))
-			})
-		}).
-		OrderAsc("insert_seq").
-		Limit(lim), "id")
+	expiredSignals, err := queryStringCol(ctx, exec, sqlListExpiredSignalIDs, beforeMS, beforeMS, int64(lim))
 	if err != nil {
-		return PruneReport{}, err
+		return PruneReport{}, wrapSQLErr(err)
 	}
-	for start := 0; start < len(expiredSignals); start += maxPruneInParams {
-		end := min(start+maxPruneInParams, len(expiredSignals))
-		deleted, err := db.From(SignalTableDef).WhereInStrings("id", expiredSignals[start:end]).Delete(ctx, exec)
-		if err != nil {
-			return PruneReport{}, wrapSQLErr(err)
-		}
-		report.Signals += uint64(deleted)
+	if report.Signals, err = deleteByStringIDs(ctx, exec, `DELETE FROM durable_signal WHERE id IN (`, expiredSignals); err != nil {
+		return PruneReport{}, err
 	}
 
 	// 2. Settled submissions older than beforeMS.
-	expiredSubs, err := pluckStrings(ctx, exec, db.From(SubmissionTableDef).
-		WhereInStrings("status", []string{string(SubmissionDone), string(SubmissionUnanswered)}).
-		WhereLt("updated_at_ms", db.IntVal(beforeMS)).
-		OrderAsc("updated_at_ms").
-		Limit(lim), "id")
+	expiredSubs, err := queryStringCol(ctx, exec, sqlListExpiredSubmissionIDs, beforeMS, int64(lim))
 	if err != nil {
-		return PruneReport{}, err
+		return PruneReport{}, wrapSQLErr(err)
 	}
-	for start := 0; start < len(expiredSubs); start += maxPruneInParams {
-		end := min(start+maxPruneInParams, len(expiredSubs))
-		deleted, err := db.From(SubmissionTableDef).WhereInStrings("id", expiredSubs[start:end]).Delete(ctx, exec)
-		if err != nil {
-			return PruneReport{}, wrapSQLErr(err)
-		}
-		report.Submissions += uint64(deleted)
+	if report.Submissions, err = deleteByStringIDs(ctx, exec, `DELETE FROM durable_submission WHERE id IN (`, expiredSubs); err != nil {
+		return PruneReport{}, err
 	}
 
 	// 3. Terminal tasks older than beforeMS not owning any still-active task.
-	activeOwnerList, err := pluckStrings(ctx, exec, db.From(TaskTableDef).
-		WhereNe("status", db.TextVal(string(TaskTerminal))).
-		WhereNe("owner_task_id", db.TextVal("")), "owner_task_id")
+	activeOwnerList, err := queryStringCol(ctx, exec, sqlListActiveTaskOwners)
 	if err != nil {
-		return PruneReport{}, err
+		return PruneReport{}, wrapSQLErr(err)
 	}
-	activeOwners := make(map[string]struct{}, len(activeOwnerList))
-	for _, owner := range activeOwnerList {
-		activeOwners[owner] = struct{}{}
-	}
+	activeOwners := toStringSet(activeOwnerList)
 	candLimit := max(lim+len(activeOwners), lim)
-	candidateTasks, err := pluckStrings(ctx, exec, db.From(TaskTableDef).
-		WhereEq("status", db.TextVal(string(TaskTerminal))).
-		WhereLt("updated_at_ms", db.IntVal(beforeMS)).
-		OrderAsc("updated_at_ms").
-		Limit(candLimit), "id")
+	candidateTasks, err := queryStringCol(ctx, exec, sqlListExpiredTerminalTaskIDs, beforeMS, int64(candLimit))
 	if err != nil {
-		return PruneReport{}, err
+		return PruneReport{}, wrapSQLErr(err)
 	}
 	var prunableTasks []string
 	for _, id := range candidateTasks {
@@ -1360,35 +1359,15 @@ func pruneExpiredBatchSQL(ctx context.Context, exec db.Executor, beforeMS int64,
 			}
 		}
 	}
-	for start := 0; start < len(prunableTasks); start += maxPruneInParams {
-		end := min(start+maxPruneInParams, len(prunableTasks))
-		deleted, err := db.From(TaskTableDef).WhereInStrings("id", prunableTasks[start:end]).Delete(ctx, exec)
-		if err != nil {
-			return PruneReport{}, wrapSQLErr(err)
-		}
-		report.Tasks += uint64(deleted)
+	if report.Tasks, err = deleteByStringIDs(ctx, exec, `DELETE FROM durable_task WHERE id IN (`, prunableTasks); err != nil {
+		return PruneReport{}, err
 	}
 
 	// 4. Compacted entries (seq < head_seq) older than beforeMS not referenced by any child fork.
-	convRows, err := db.From(ConversationTableDef).QueryRows(ctx, exec)
+	convs, err := listAllConversationsSQL(ctx, exec)
 	if err != nil {
-		return PruneReport{}, wrapSQLErr(err)
+		return PruneReport{}, err
 	}
-	var convs []Conversation
-	for convRows.Next() {
-		c, err := scanConversation(convRows.Scan)
-		if err != nil {
-			_ = convRows.Close()
-			return PruneReport{}, err
-		}
-		convs = append(convs, c)
-	}
-	if err := convRows.Err(); err != nil {
-		_ = convRows.Close()
-		return PruneReport{}, wrapSQLErr(err)
-	}
-	_ = convRows.Close()
-
 	minChildFork := make(map[string]int64)
 	parentHasChildren := make(map[string]struct{})
 	for _, conv := range convs {
@@ -1411,30 +1390,19 @@ func pruneExpiredBatchSQL(ctx context.Context, exec db.Executor, beforeMS int64,
 		if safeBefore <= 1 {
 			continue
 		}
-		seqs, err := pluckInt64s(ctx, exec, db.From(EntryTableDef).
-			WhereEq("conversation_id", db.TextVal(conv.ID)).
-			WhereLt("seq", db.IntVal(safeBefore)).
-			WhereLt("created_at_ms", db.IntVal(beforeMS)).
-			OrderAsc("seq").
-			Limit(entriesRemaining), "seq")
+		seqs, err := queryInt64Col(ctx, exec, sqlListPrunableEntrySeqs, conv.ID, safeBefore, beforeMS, int64(entriesRemaining))
 		if err != nil {
-			return PruneReport{}, err
+			return PruneReport{}, wrapSQLErr(err)
 		}
 		if len(seqs) == 0 {
 			continue
 		}
 		entriesRemaining -= len(seqs)
-		for start := 0; start < len(seqs); start += maxPruneInParams {
-			end := min(start+maxPruneInParams, len(seqs))
-			deleted, err := db.From(EntryTableDef).
-				WhereEq("conversation_id", db.TextVal(conv.ID)).
-				WhereInInts("seq", seqs[start:end]).
-				Delete(ctx, exec)
-			if err != nil {
-				return PruneReport{}, wrapSQLErr(err)
-			}
-			report.Entries += uint64(deleted)
+		deleted, err := deleteByInt64IDs(ctx, exec, `DELETE FROM durable_entry WHERE conversation_id = ? AND seq IN (`, seqs, conv.ID)
+		if err != nil {
+			return PruneReport{}, err
 		}
+		report.Entries += deleted
 	}
 
 	// 5. Stale, unreferenced conversations.
@@ -1447,66 +1415,59 @@ func pruneExpiredBatchSQL(ctx context.Context, exec db.Executor, beforeMS int64,
 		}
 	}
 	if len(staleCandidates) > 0 {
-		taskConvList, err := pluckStrings(ctx, exec, db.From(TaskTableDef).Distinct(), "conversation_id")
-		if err != nil {
-			return PruneReport{}, err
-		}
-		taskConvs := toStringSet(taskConvList)
-
-		subConvList, err := pluckStrings(ctx, exec, db.From(SubmissionTableDef).Distinct(), "conversation_id")
-		if err != nil {
-			return PruneReport{}, err
-		}
-		subConvs := toStringSet(subConvList)
-
-		activeDocList, err := pluckStrings(ctx, exec, db.From(DocumentTableDef).
-			WhereEq("scope_kind", db.TextVal(ConversationScope)).
-			WhereGte("updated_at_ms", db.IntVal(beforeMS)).
-			Distinct(), "scope_id")
-		if err != nil {
-			return PruneReport{}, err
-		}
-		activeDocConvs := toStringSet(activeDocList)
-
-		var prunableConvs []string
-		for _, id := range staleCandidates {
-			if _, ok := taskConvs[id]; ok {
-				continue
+		taskConvList, err := queryStringCol(ctx, exec, sqlListDistinctTaskConversationIDs)
+		if err == nil {
+			var subConvList, activeDocList []string
+			subConvList, err = queryStringCol(ctx, exec, sqlListDistinctSubmissionConversationIDs)
+			if err == nil {
+				activeDocList, err = queryStringCol(ctx, exec, sqlListActiveDocumentScopeIDs, ConversationScope, beforeMS)
 			}
-			if _, ok := subConvs[id]; ok {
-				continue
-			}
-			if _, ok := activeDocConvs[id]; ok {
-				continue
-			}
-			prunableConvs = append(prunableConvs, id)
-			if len(prunableConvs) >= lim {
-				break
-			}
-		}
-		for start := 0; start < len(prunableConvs); start += maxPruneInParams {
-			end := min(start+maxPruneInParams, len(prunableConvs))
-			chunk := prunableConvs[start:end]
-			delDocs, err := db.From(DocumentTableDef).
-				WhereEq("scope_kind", db.TextVal(ConversationScope)).
-				WhereInStrings("scope_id", chunk).
-				Delete(ctx, exec)
 			if err != nil {
 				return PruneReport{}, wrapSQLErr(err)
 			}
-			report.Documents += uint64(delDocs)
+			taskConvs := toStringSet(taskConvList)
+			subConvs := toStringSet(subConvList)
+			activeDocConvs := toStringSet(activeDocList)
 
-			delEntries, err := db.From(EntryTableDef).WhereInStrings("conversation_id", chunk).Delete(ctx, exec)
-			if err != nil {
-				return PruneReport{}, wrapSQLErr(err)
+			var prunableConvs []string
+			for _, id := range staleCandidates {
+				if _, ok := taskConvs[id]; ok {
+					continue
+				}
+				if _, ok := subConvs[id]; ok {
+					continue
+				}
+				if _, ok := activeDocConvs[id]; ok {
+					continue
+				}
+				prunableConvs = append(prunableConvs, id)
+				if len(prunableConvs) >= lim {
+					break
+				}
 			}
-			report.Entries += uint64(delEntries)
-
-			delConvs, err := db.From(ConversationTableDef).WhereInStrings("id", chunk).Delete(ctx, exec)
-			if err != nil {
-				return PruneReport{}, wrapSQLErr(err)
+			if delDocs, err := deleteByStringIDs(
+				ctx, exec, `DELETE FROM durable_document WHERE scope_kind = ? AND scope_id IN (`, prunableConvs, ConversationScope,
+			); err != nil {
+				return PruneReport{}, err
+			} else {
+				report.Documents += delDocs
 			}
-			report.Conversations += uint64(delConvs)
+			if delEntries, err := deleteByStringIDs(
+				ctx, exec, `DELETE FROM durable_entry WHERE conversation_id IN (`, prunableConvs,
+			); err != nil {
+				return PruneReport{}, err
+			} else {
+				report.Entries += delEntries
+			}
+			if delConvs, err := deleteByStringIDs(
+				ctx, exec, `DELETE FROM durable_conversation WHERE id IN (`, prunableConvs,
+			); err != nil {
+				return PruneReport{}, err
+			} else {
+				report.Conversations += delConvs
+			}
+		} else {
+			return PruneReport{}, wrapSQLErr(err)
 		}
 	}
 

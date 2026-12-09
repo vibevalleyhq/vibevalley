@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/agent/durable"
 	agentruntime "vibevalley.dev/vibevalley/kit/agent/runtime"
 	kitnet "vibevalley.dev/vibevalley/kit/net"
@@ -34,9 +34,9 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
 
-	storeSvc, err := storesql.OpenService(ctx, home)
+	storeSvc, err := store.OpenService(ctx, home)
 	if err != nil {
-		t.Fatalf("storesql.OpenService: %v", err)
+		t.Fatalf("store.OpenService: %v", err)
 	}
 	defer func() { _ = storeSvc.Close() }()
 
@@ -52,7 +52,7 @@ func TestOpenBridgeSchemaScriptedTurnProbeAndRecall(t *testing.T) {
 	defer func() { _ = bridge.Close(ctx) }()
 
 	// VerifySchema must report zero drift after durable.SqlStorage attaches to server.db.
-	if err := storesql.VerifySchema(ctx, storeSvc.Pool(), storeSvc.Path()); err != nil {
+	if err := store.VerifySchema(ctx, storeSvc.Pool(), storeSvc.Path()); err != nil {
 		t.Fatalf("VerifySchema after OpenBridge: %v", err)
 	}
 

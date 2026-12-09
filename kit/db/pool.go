@@ -8,8 +8,19 @@ import (
 	"time"
 )
 
+// DBTX matches sqlc's generated database/sql execution contract so SqlPool readers/writers
+// and *Tx can be passed directly into pkg/db/{sqlite,postgres}/generated.New(exec) while
+// preserving SQLite prepared-statement caching and QueryMetrics telemetry.
+type DBTX interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+	PrepareContext(context.Context, string) (*sql.Stmt, error)
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
 // Executor is the unified execution interface satisfied by SqlPool writers/readers and Tx.
 type Executor interface {
+	DBTX
 	Backend() Backend
 	ExecVal(ctx context.Context, query string, args ...Val) (sql.Result, error)
 	QueryVal(ctx context.Context, query string, args ...Val) (*sql.Rows, error)
@@ -178,49 +189,62 @@ func (p *SqlPool) closeStmts() {
 
 func (e *poolExec) Backend() Backend { return e.pool.backend }
 
-func (e *poolExec) ExecVal(ctx context.Context, query string, args ...Val) (sql.Result, error) {
+func (e *poolExec) PrepareContext(ctx context.Context, query string) (*sql.Stmt, error) {
+	return e.db.PrepareContext(ctx, query)
+}
+
+func (e *poolExec) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	start := time.Now()
-	driverArgs := valsToDriverArgs(args)
 	var (
 		res sql.Result
 		err error
 	)
 	if stmt, ok := e.stmts.getOrPrepare(ctx, e.db, query); ok {
-		res, err = stmt.ExecContext(ctx, driverArgs...)
+		res, err = stmt.ExecContext(ctx, args...)
 	} else {
-		res, err = e.db.ExecContext(ctx, query, driverArgs...)
+		res, err = e.db.ExecContext(ctx, query, args...)
 	}
 	e.pool.metrics.Record(e.op+".exec", query, time.Since(start))
 	return res, err
 }
 
-func (e *poolExec) QueryVal(ctx context.Context, query string, args ...Val) (*sql.Rows, error) {
+func (e *poolExec) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
 	start := time.Now()
-	driverArgs := valsToDriverArgs(args)
 	var (
 		rows *sql.Rows
 		err  error
 	)
 	if stmt, ok := e.stmts.getOrPrepare(ctx, e.db, query); ok {
-		rows, err = stmt.QueryContext(ctx, driverArgs...)
+		rows, err = stmt.QueryContext(ctx, args...)
 	} else {
-		rows, err = e.db.QueryContext(ctx, query, driverArgs...)
+		rows, err = e.db.QueryContext(ctx, query, args...)
 	}
 	e.pool.metrics.Record(e.op+".query", query, time.Since(start))
 	return rows, err
 }
 
-func (e *poolExec) QueryRowVal(ctx context.Context, query string, args ...Val) *sql.Row {
+func (e *poolExec) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
 	start := time.Now()
-	driverArgs := valsToDriverArgs(args)
 	var row *sql.Row
 	if stmt, ok := e.stmts.getOrPrepare(ctx, e.db, query); ok {
-		row = stmt.QueryRowContext(ctx, driverArgs...)
+		row = stmt.QueryRowContext(ctx, args...)
 	} else {
-		row = e.db.QueryRowContext(ctx, query, driverArgs...)
+		row = e.db.QueryRowContext(ctx, query, args...)
 	}
 	e.pool.metrics.Record(e.op+".query_row", query, time.Since(start))
 	return row
+}
+
+func (e *poolExec) ExecVal(ctx context.Context, query string, args ...Val) (sql.Result, error) {
+	return e.ExecContext(ctx, query, valsToDriverArgs(args)...)
+}
+
+func (e *poolExec) QueryVal(ctx context.Context, query string, args ...Val) (*sql.Rows, error) {
+	return e.QueryContext(ctx, query, valsToDriverArgs(args)...)
+}
+
+func (e *poolExec) QueryRowVal(ctx context.Context, query string, args ...Val) *sql.Row {
+	return e.QueryRowContext(ctx, query, valsToDriverArgs(args)...)
 }
 
 func (e *poolExec) ExecScript(ctx context.Context, script string) error {

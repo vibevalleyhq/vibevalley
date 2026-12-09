@@ -217,17 +217,45 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// 2. Kit / Internal DAG rules.
+		// 2. Pkg / Kit / Internal DAG rules.
 		impRel := relPkg(imp, modPrefix)
 		isLocal := modPrefix != "" && strings.HasPrefix(imp, modPrefix+"/")
 
+		// pkg/* packages are pure leaf schemas/migrations/generated code with zero upward imports.
+		if isPkgOrSub(rp, "pkg") && isLocal && !isPkgOrSub(impRel, "pkg") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("leaf pkg package %q must not import %q", rp, impRel),
+				Fix:     "Keep pkg/* free of dependencies on kit/*, internal/*, gui/*, or cmd/*.",
+			})
+		}
+
+		// pkg/db/** may only be imported by internal/store (server) or internal/store/client (client SQLite only).
+		if isLocal && isPkgOrSub(impRel, "pkg/db") && !isPkgOrSub(rp, "pkg/db") {
+			allowed := false
+			if rp == "internal/store" {
+				allowed = true
+			} else if isPkgOrSub(rp, "internal/store/client") && isPkgOrSub(impRel, "pkg/db/sqlite/client") {
+				allowed = true
+			}
+			if !allowed {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "pkg-db-encapsulation",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("package %q must not import %q directly", rp, impRel),
+					Fix:     "Access SQL persistence through internal/store (server) or internal/store/client (desktop state.db).",
+				})
+			}
+		}
+
 		if strings.HasPrefix(rp, "kit/") {
-			if isLocal && (strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "gui/") || strings.HasPrefix(impRel, "cmd/")) {
+			if isLocal && (strings.HasPrefix(impRel, "pkg/") || strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "gui/") || strings.HasPrefix(impRel, "cmd/")) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
 					Message: fmt.Sprintf("Ring 0 kit package %q must not import product package %q", rp, impRel),
-					Fix:     "Keep kit/* domain-agnostic with zero dependencies on internal/*, gui/*, or cmd/*.",
+					Fix:     "Keep kit/* domain-agnostic with zero dependencies on pkg/*, internal/*, gui/*, or cmd/*.",
 				})
 			}
 		}
@@ -262,7 +290,7 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 		if isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/game") || isPkgOrSub(rp, "internal/core") {
 			if imp == "net/http" || imp == "database/sql" || imp == "os/exec" ||
 				(isLocal && (isPkgOrSub(impRel, "kit/db") || isPkgOrSub(impRel, "kit/net") ||
-					isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
+					isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") ||
 					isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
 					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/client") ||
 					isPkgOrSub(impRel, "internal/cli"))) {
@@ -293,17 +321,17 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 
 		checkGUIPackageImports(pkg, rp, imp, impRel, isLocal, report)
 
-		// L1 domain isolation: internal/{note,media,agent} must not cross-import or import storesql/server.
+		// L1 domain isolation: internal/{note,media,agent} must not cross-import or import store/server.
 		for _, l1 := range []string{"internal/note", "internal/media", "internal/agent"} {
 			if !isPkgOrSub(rp, l1) || !isLocal {
 				continue
 			}
-			if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") {
+			if isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
 					Message: fmt.Sprintf("L1 domain %q must not import %q", rp, impRel),
-					Fix:     "Keep L1 domain packages isolated from storesql and server.",
+					Fix:     "Keep L1 domain packages isolated from store and server.",
 				})
 			}
 			for _, sibling := range []string{"internal/note", "internal/media", "internal/agent"} {
@@ -318,33 +346,33 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// L2 storesql isolation.
-		if isPkgOrSub(rp, "internal/storesql") && isLocal {
+		// L2 store isolation.
+		if isPkgOrSub(rp, "internal/store") && isLocal {
 			if isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/media") {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("L2 internal/storesql must not import %q", impRel),
-					Fix:     "Keep internal/storesql strictly below internal/server and isolated from internal/{agent,media}.",
+					Message: fmt.Sprintf("L2 internal/store must not import %q", impRel),
+					Fix:     "Keep internal/store strictly below internal/server and isolated from internal/{agent,media}.",
 				})
 			}
 		}
 
-		// Headless clients (internal/cli, internal/client) must not import server storesql.
+		// Headless clients (internal/cli, internal/client) must not import server store.
 		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client")) &&
-			isLocal && isPkgOrSub(impRel, "internal/storesql") {
+			isLocal && isPkgOrSub(impRel, "internal/store") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("%q must not import internal/storesql", rp),
-				Fix:     "Clients talk to server via protocol/transport, never directly to storesql.",
+				Message: fmt.Sprintf("%q must not import internal/store", rp),
+				Fix:     "Clients talk to server via protocol/transport, never directly to internal/store.",
 			})
 		}
 
 		// Cross-platform headless client isolation: zero server/PTY/SQLite/self-updater dependencies.
 		if isPkgOrSub(rp, "internal/client") {
 			if isLocal && (isPkgOrSub(impRel, "internal/server") ||
-				isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/cli") ||
+				isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/cli") ||
 				isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db")) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
@@ -357,7 +385,7 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 
 		// L1 support package internal/env must not import higher server/client/domain/storage layers.
 		if isPkgOrSub(rp, "internal/env") && isLocal {
-			if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
+			if isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") ||
 				isPkgOrSub(impRel, "internal/client") || isPkgOrSub(impRel, "internal/cli") ||
 				isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
 				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/game") {
@@ -365,7 +393,7 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
 					Message: fmt.Sprintf("L1 support package %q must not import %q", rp, impRel),
-					Fix:     "Keep internal/env as a low-level home/channel leaf below domains, storesql, server, and clients.",
+					Fix:     "Keep internal/env as a low-level home/channel leaf below domains, store, server, and clients.",
 				})
 			}
 		}
@@ -668,7 +696,10 @@ func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, r
 						Fix:     "Remove CGo and use pure Go or github.com/ebitengine/purego.",
 					})
 				}
-				if impPath == "github.com/jackc/pgx" || strings.HasPrefix(impPath, "github.com/jackc/pgx/") {
+				isPGDriver := impPath == "github.com/jackc/pgx" || strings.HasPrefix(impPath, "github.com/jackc/pgx/")
+				isPGPkg := cfg.ModulePrefix != "" && !strings.HasPrefix(rel, "pkg/db/postgres/") &&
+					(impPath == cfg.ModulePrefix+"/pkg/db/postgres" || strings.HasPrefix(impPath, cfg.ModulePrefix+"/pkg/db/postgres/"))
+				if isPGDriver || isPGPkg {
 					if !hasTeamChecked {
 						hasTeamTag = fileHasTeamBuildTag(path)
 						hasTeamChecked = true
@@ -678,17 +709,17 @@ func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, r
 							Rule:    "team-isolation",
 							File:    rel,
 							Line:    line,
-							Message: fmt.Sprintf("PostgreSQL driver %q imported without //go:build team constraint", impPath),
+							Message: fmt.Sprintf("PostgreSQL dependency %q imported without //go:build team constraint", impPath),
 							Fix:     "Add `//go:build team` to isolate PostgreSQL from solo builds.",
 						})
 					}
-					if !isUnderAnyDir(rel, cfg.TeamAllowedDirs) {
+					if !isUnderAnyDir(rel, cfg.TeamAllowedDirs) || strings.HasPrefix(rel, "internal/store/client/") {
 						report.Violations = append(report.Violations, Violation{
 							Rule:    "team-isolation",
 							File:    rel,
 							Line:    line,
-							Message: fmt.Sprintf("PostgreSQL driver %q imported outside allowed team server directories", impPath),
-							Fix:     fmt.Sprintf("Restrict pgx imports to %v.", cfg.TeamAllowedDirs),
+							Message: fmt.Sprintf("PostgreSQL dependency %q imported outside allowed team server directories", impPath),
+							Fix:     fmt.Sprintf("Restrict PostgreSQL imports to %v (excluding internal/store/client).", cfg.TeamAllowedDirs),
 						})
 					}
 				}

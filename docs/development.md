@@ -64,7 +64,7 @@ just alpha                                  # 生成本地 alpha 包与 ~/.vibev
 
 - **协议契约**：修改 `internal/protocol/` 下的结构体与 `endpoints.go`，服务端 `internal/server/router.go` 保持穷尽分发，并同步 `tests/compat/` 契约测试。
 - **纯规则**：放 `internal/core/` 或所属领域包，在同包 `*_test.go` 覆盖边界与并发场景。
-- **数据库表与迁移**：统一修改 `internal/storesql/migrations.go` 与对应服务文件，禁止在业务域维护内存影子库或侧车 JSON。
+- **数据库表与迁移**：统一修改 `internal/store/migrations.go` 与对应服务文件，禁止在业务域维护内存影子库或侧车 JSON。
 - **双语词典**：修改 `locales/en.json` 与 `locales/zh-Hans.json` 后执行 `just i18n-gen && just i18n-check`。
 
 ## 命令行快速用法

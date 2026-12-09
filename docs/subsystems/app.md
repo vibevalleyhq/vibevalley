@@ -46,9 +46,9 @@ flowchart LR
 
 ## 模型和不变量
 
-- **内嵌 / 远程双模式与移动端严隔离**：桌面默认进程内起内置服务端（`internal/server/gateway/inproc.go`），也可切 `internal/client/bridge/remote.go` 远程模式；移动端（`gui/mobile`、`gui/shell/mobile`、`gui/pages/mobile`、`gui/host/device`、`cmd/vibevalley-mobile`）严禁导入桌面 `gui/{desktop,shell/desktop,host/{platform,island,updater,workspace}}`、`internal/server`、`internal/storesql`、`kit/oar`、`kit/db`、`mygo/plugins/terminal` 或自更新器（由 `cmd/ward` 静态强拦），仅作为远程控制面连接工作站。
+- **内嵌 / 远程双模式与移动端严隔离**：桌面默认进程内起内置服务端（`internal/server/gateway/inproc.go`），也可切 `internal/client/bridge/remote.go` 远程模式；移动端（`gui/mobile`、`gui/shell/mobile`、`gui/pages/mobile`、`gui/host/device`、`cmd/vibevalley-mobile`）严禁导入桌面 `gui/{desktop,shell/desktop,host/{platform,island,updater,workspace}}`、`internal/server`、`internal/store`、`kit/oar`、`kit/db`、`mygo/plugins/terminal` 或自更新器（由 `cmd/ward` 静态强拦），仅作为远程控制面连接工作站。
 - **`paper` 设计系统组件化**：桌面外壳与视图消费 `kit/ui/components` 导出的 `paper` 主题与组件层；移动端在此基础上叠加 `kit/ui/mobile`（基于 `mygo/ui/mobile` 的 `BottomTabs`、`BottomSheet`、`SwipeCard`、`TapCard`），共享同一套令牌与矢量图标（详见 [基础组件包](kit.md)）。
-- **无头 `internal/*` 与视图零业务状态折叠**：`internal/*` 禁止导入 `github.com/egoist/mygo` 或 `gui/*`；全部 `gui/` 与 `internal/client/` 禁止直接导入 `internal/server` 或 `internal/storesql`；页面只直读 `StateFeed` 6 路不可变切片并经 `bridge` 发命令。
+- **无头 `internal/*` 与视图零业务状态折叠**：`internal/*` 禁止导入 `github.com/egoist/mygo` 或 `gui/*`；全部 `gui/` 与 `internal/client/` 禁止直接导入 `internal/server` 或 `internal/store`；页面只直读 `StateFeed` 6 路不可变切片并经 `bridge` 发命令。
 - **乐观意图与单一层栈**：乐观写入带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算防回弹；所有弹层/菜单登记到 `kit/ui/components/layer_stack.go`，仅栈顶收外部点击与 `Esc`（一次关一层）。
 - **封闭 `HostOp` 与动效收口**：全部桌面 `host.*`（`internal/protocol/host/`）在 `gui/shell/desktop/host_op.go` 强类型分发；`VIBEVALLEY_NO_ANIMATION=1` 强制静默动效；DevTools 仅 `VIBEVALLEY_DEBUG=1` 启用。
 - **UI 自动化与 VDP 领域门**：原生 UI 树、动作、输入、菜单与截图收敛到 MyGo 官方 `github.com/egoist/mygo/plugins/automation`（`MYGO_AUTOMATION` 环境变量启用，release 构建通过 `-tags mygo_noinspector` 剥离）；`internal/client/vdp/` 收敛为 11 条领域/PTY/指标/切片 HTTP 回环门，默认关闭，传入 `VIBEVALLEY_DEBUG_PORT` 启用并写 `0600` 随机令牌与 `automationSocket` 描述符。

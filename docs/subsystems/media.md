@@ -15,7 +15,7 @@
 | 位置 | 职责 |
 |---|---|
 | `internal/media/` | 共用任务机（`job.go`）、音频/理解/远端清理、MOSS 客户端（`internal/media/moss/`）、容器/PNG 校验与媒体库 |
-| `internal/storesql/media.go`、`internal/server/domains/media.go`、`internal/server/gateway/http.go` | `media_job`/`media_library_item` 持久化、域服务、流式上传与 Range 音频流 |
+| `internal/store/media.go`、`internal/server/domains/media.go`、`internal/server/gateway/http.go` | `media_job`/`media_library_item` 持久化、域服务、流式上传与 Range 音频流 |
 | `internal/protocol/media.go`、`gui/pages/media/` | 媒体协议契约与桌面 `/library` 视图 |
 
 接口见 [capabilities.md](../reference/capabilities.md)（`media.*`、`library.*`）。生图与语音仅对 `user` 与承接用户输入的 `orchestrator` 当轮开放，执行会话无生成权限。

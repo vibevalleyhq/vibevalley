@@ -26,7 +26,7 @@ func runCLI(args []string) int {
 	fs := flag.NewFlagSet("ward "+cmd, flag.ContinueOnError)
 	root := fs.String("root", ".", "repository root directory")
 	asJSON := fs.Bool("json", false, "output JSON report")
-	pkgFlag := fs.String("pkg", "", "comma-separated Go package patterns (default: ./kit/...,./gui/...,./internal/...,./cmd/...)")
+	pkgFlag := fs.String("pkg", "", "comma-separated Go package patterns (default: ./pkg/...,./kit/...,./gui/...,./internal/...,./cmd/...)")
 	strictFlag := fs.Bool("strict", false, "doctor: enforce ward.lock high-water mark ratchet")
 	writeLockFlag := fs.Bool("write-lock", false, "doctor: write current hotspot high-water marks to ward.lock")
 	if err := fs.Parse(args); err != nil {

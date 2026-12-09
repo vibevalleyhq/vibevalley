@@ -6,7 +6,7 @@
 
 | 管 | 不管（谁管） |
 |---|---|
-| 零业务依赖的通用原语、协议驱动、图形/动效/像素引擎、UI 组件与可观测性底座 | 业务 `App`/`Router` 与 6 路切片（[核心状态](core.md)）、业务表实体（`internal/storesql`）、协议契约（`internal/protocol`）、业务工作流（[自研 agent](brain.md)） |
+| 零业务依赖的通用原语、协议驱动、图形/动效/像素引擎、UI 组件与可观测性底座 | 业务 `App`/`Router` 与 6 路切片（[核心状态](core.md)）、业务表实体（`internal/store`）、协议契约（`internal/protocol`）、业务工作流（[自研 agent](brain.md)） |
 
 ## 在哪
 

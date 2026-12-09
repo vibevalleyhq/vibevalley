@@ -579,7 +579,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 		if imp == "github.com/egoist/mygo/plugins/terminal" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/terminal/") ||
 			imp == "github.com/egoist/mygo/plugins/updater" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/updater/") ||
 			(isLocal && (isDesktopGUIPkg(impRel) || isPkgOrSub(impRel, "internal/server") ||
-				isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/cli") ||
+				isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/cli") ||
 				isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db"))) {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
@@ -604,14 +604,18 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 		})
 	}
 
-	// All gui/* packages talk to server via bridge/protocol, never storesql/server/cli directly.
-	if isPkgOrSub(rp, "gui") && (isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/cli")) {
-		report.Violations = append(report.Violations, Violation{
-			Rule:    "layer-dag",
-			Package: pkg.PkgPath,
-			Message: fmt.Sprintf("gui package %q must not import %q", rp, impRel),
-			Fix:     "Access backend state via bridge/protocol, never storesql, server, or cli directly.",
-		})
+	// All gui/* packages talk to server via bridge/protocol, never server store/server/cli directly.
+	// Desktop gui/host/workspace is the sole gui package allowed to import client SQLite internal/store/client.
+	if isPkgOrSub(rp, "gui") {
+		disallowedStore := isPkgOrSub(impRel, "internal/store") && !(rp == "gui/host/workspace" && isPkgOrSub(impRel, "internal/store/client"))
+		if disallowedStore || isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/cli") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui package %q must not import %q", rp, impRel),
+				Fix:     "Access backend state via bridge/protocol (or internal/store/client strictly from gui/host/workspace).",
+			})
+		}
 	}
 
 	if isPkgOrSub(rp, "gui/design") {

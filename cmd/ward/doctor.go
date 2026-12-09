@@ -46,7 +46,7 @@ type WardLock struct {
 // RunDoctor scans Go files under root and reports line counts and oversized hotspots.
 func RunDoctor(root string, patterns []string, cfg GuardConfig) (DoctorReport, error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./pkg/...", "./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -69,6 +69,9 @@ func RunDoctor(root string, patterns []string, cfg GuardConfig) (DoctorReport, e
 				return nil
 			}
 			if !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return nil
+			}
+			if isGeneratedGoFile(path) {
 				return nil
 			}
 			if _, ok := seen[path]; ok {
@@ -172,6 +175,25 @@ func CheckDoctorStrict(report *DoctorReport, cfg GuardConfig, lock WardLock) []D
 	}
 	report.Violations = violations
 	return violations
+}
+
+func isGeneratedGoFile(path string) bool {
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	sc := bufio.NewScanner(f)
+	for range 5 {
+		if !sc.Scan() {
+			break
+		}
+		line := strings.TrimSpace(sc.Text())
+		if strings.HasPrefix(line, "// Code generated") && strings.Contains(line, "DO NOT EDIT.") {
+			return true
+		}
+	}
+	return false
 }
 
 func countLines(path string) (int, error) {

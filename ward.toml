@@ -17,7 +17,7 @@ banned_imports = [
 ]
 team_allowed_dirs = [
   "kit/db",
-  "internal/storesql",
+  "internal/store",
   "internal/server",
   "cmd/vibevalley-server",
 ]
@@ -32,7 +32,7 @@ ring0_kit = ["kit/"]
 l0_pure = ["internal/protocol", "internal/game", "internal/core"]
 l1_domains = ["internal/note", "internal/media", "internal/agent"]
 l1_support = ["internal/env"]
-l2_storage = ["internal/storesql"]
+l2_storage = ["internal/store"]
 l3_server = ["internal/server"]
 l3_clients = ["internal/client", "internal/cli", "gui/"]
 
@@ -40,7 +40,7 @@ l3_clients = ["internal/client", "internal/cli", "gui/"]
 "internal/core" = "docs/subsystems/core.md"
 "internal/game" = "docs/subsystems/game.md"
 "internal/server" = "docs/subsystems/core.md"
-"internal/storesql" = "docs/subsystems/foundation.md"
+"internal/store" = "docs/subsystems/foundation.md"
 "internal/client" = "docs/subsystems/app.md"
 "gui/host" = "docs/subsystems/app.md"
 "gui/shell" = "docs/subsystems/app.md"
