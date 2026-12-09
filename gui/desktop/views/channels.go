@@ -1192,7 +1192,7 @@ func (w *Workbench) renderOrchestratorSidebarRow(s *shell.Shell, p components.Pa
 				)
 				hasProvider := false
 				w.mu.RLock()
-				for _, cfg := range w.ProviderConfigs {
+				for _, cfg := range w.Settings.ProviderConfigs {
 					if cfg.Configured {
 						hasProvider = true
 						break
@@ -1312,7 +1312,7 @@ func (w *Workbench) snapshotChannelTimeline(s *shell.Shell) channelTimelineSnaps
 	selID := w.SelectedChannelID
 	chTab := w.ChannelTab
 	localLen := len(w.LocalMessages[selID])
-	providers := w.ProviderConfigs
+	providers := w.Settings.ProviderConfigs
 	w.mu.RUnlock()
 
 	hasConfiguredProvider := false

@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`internal/server/domains/provider.go`、`internal/media/vendor.go`、`internal/protocol/provider.go`、`gui/desktop/views/settings.go`。接口见 [capabilities.md](../reference/capabilities.md)（`provider.*`）。
+`internal/server/domains/provider.go`、`internal/media/vendor.go`、`internal/protocol/provider.go`、`gui/pages/settings/`。接口见 [capabilities.md](../reference/capabilities.md)（`provider.*`）。
 
 ## 模型和不变量
 

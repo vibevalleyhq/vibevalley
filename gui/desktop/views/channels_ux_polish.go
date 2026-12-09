@@ -479,9 +479,9 @@ func connectorDisplayLabel(s *shell.Shell, id protocol.ConnectorID) string {
 
 // #103 + #082: render connector backlog alert (>100 pending) and 1-step AI provider onboarding banner.
 func (w *Workbench) renderChannelConnectorBacklogBanner(s *shell.Shell, p components.Palette, collab *protocol.CollabSlice) {
-	if !w.HasConfiguredAIProvider(s) {
+	if w != nil && w.Settings != nil && !w.Settings.HasConfiguredAIProvider(s) {
 		myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8, 14, 0, 14), style.NoShrink(true)).Children(func() {
-			w.RenderNoProviderOnboardingBanner(s, p)
+			w.Settings.RenderNoProviderOnboardingBanner(s, p)
 		})
 	}
 	ex := getChannelExtra(w)
@@ -546,7 +546,7 @@ func (w *Workbench) renderChannelConnectorBacklogBanner(s *shell.Shell, p compon
 						ux.clearedBacklog[string(cs.Id)] = cs.Pending
 					}
 					channelExtraMu.Unlock()
-					_, _ = w.ConnectorClearOutbox(s, targetID, 0)
+					_, _ = w.Settings.ConnectorClearOutbox(s, targetID, 0)
 					if zh {
 						s.NotifyInfo("已清理未投递队列", headline)
 					} else {
@@ -563,7 +563,7 @@ func (w *Workbench) renderChannelConnectorBacklogBanner(s *shell.Shell, p compon
 						ux.dismissedBacklog[string(cs.Id)] = cs.Pending
 					}
 					channelExtraMu.Unlock()
-					_ = w.UpdateConnectorOutboxSettings(s, protocol.ConnectorOutboxSettings{
+					_ = w.Settings.UpdateConnectorOutboxSettings(s, protocol.ConnectorOutboxSettings{
 						AutoDropExcess: true, MaxPending: 50, MaxAgeHours: 24,
 					})
 					if zh {

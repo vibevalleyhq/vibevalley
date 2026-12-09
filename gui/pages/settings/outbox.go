@@ -1,9 +1,8 @@
-package views
+package settings
 
 import (
 	"encoding/json"
 	"fmt"
-	"sync"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -15,46 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-type connectorPendingOverride struct {
-	pending     int64
-	atCollabSeq int64
-}
-
-type connectorOutboxUIState struct {
-	loaded           bool
-	loading          bool
-	saving           bool
-	cfg              protocol.ConnectorOutboxSettings
-	pendingOverrides map[string]connectorPendingOverride
-}
-
-var (
-	connectorOutboxMu   sync.Mutex
-	connectorOutboxByWB = make(map[*Workbench]*connectorOutboxUIState)
-)
-
-func getConnectorOutboxUIState(w *Workbench) *connectorOutboxUIState {
-	connectorOutboxMu.Lock()
-	defer connectorOutboxMu.Unlock()
-	if st, ok := connectorOutboxByWB[w]; ok {
-		return st
-	}
-	st := &connectorOutboxUIState{
-		cfg: protocol.ConnectorOutboxSettings{
-			AutoDropExcess: false,
-			MaxPending:     50,
-			MaxAgeHours:    24,
-		},
-		pendingOverrides: make(map[string]connectorPendingOverride),
-	}
-	if w != nil {
-		connectorOutboxByWB[w] = st
-	}
-	return st
-}
-
-// ConnectorClearOutbox drops pending undelivered messages for one connector (or "all").
-func (w *Workbench) ConnectorClearOutbox(s *shell.Shell, connectorID string, keepLatest int64) (protocol.ConnectorOutboxClearResult, error) {
+func (pg *Page) ConnectorClearOutbox(s *shell.Shell, connectorID string, keepLatest int64) (protocol.ConnectorOutboxClearResult, error) {
 	if s == nil || s.Bridge == nil {
 		return protocol.ConnectorOutboxClearResult{}, nil
 	}
@@ -66,41 +26,41 @@ func (w *Workbench) ConnectorClearOutbox(s *shell.Shell, connectorID string, kee
 	var out protocol.ConnectorOutboxClearResult
 	var retErr error
 	zh := s.Locale != protocol.LocaleEn
-	w.RunRPCAsync(s, "connector-clear-outbox-"+connectorID, 5*time.Second, protocol.EndpointConnectorOutboxClear.Op(), req, func(reply bridge.CallReply, err error) {
+	s.RunRPCAsync("connector-clear-outbox-"+connectorID, 5*time.Second, protocol.EndpointConnectorOutboxClear.Op(), req, func(reply bridge.CallReply, err error) {
 		if err != nil {
 			retErr = err
-			w.setSettingsNotice(s, err, "")
+			pg.setSettingsNotice(s, err, "")
 			return
 		}
 		if len(reply.Payload) > 0 {
 			_ = json.Unmarshal(reply.Payload, &out)
 		}
-		w.recordClearedOutboxPending(s, connectorID, out.Pending)
+		pg.recordClearedOutboxPending(s, connectorID, out.Pending)
 		okMsg := fmt.Sprintf("Cleared %d undelivered message(s)", out.Dropped)
 		if zh {
 			okMsg = fmt.Sprintf("已清理 %d 条未投递消息", out.Dropped)
 		}
-		w.setSettingsNotice(s, nil, okMsg)
+		pg.setSettingsNotice(s, nil, okMsg)
 	})
 	return out, retErr
 }
 
 // LoadConnectorOutboxSettings hydrates ConnectorOutboxSettings from setting.get once.
-func (w *Workbench) LoadConnectorOutboxSettings(s *shell.Shell) {
+func (pg *Page) LoadConnectorOutboxSettings(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	st := getConnectorOutboxUIState(w)
-	connectorOutboxMu.Lock()
+	st := pg.outbox
+	pg.outboxMu.Lock()
 	if st.loaded || st.loading {
-		connectorOutboxMu.Unlock()
+		pg.outboxMu.Unlock()
 		return
 	}
 	st.loading = true
-	connectorOutboxMu.Unlock()
+	pg.outboxMu.Unlock()
 
-	w.RunRPCAsync(s, "connector-outbox-settings-load", 5*time.Second, protocol.EndpointSettingGet.Op(), nil, func(reply bridge.CallReply, err error) {
-		connectorOutboxMu.Lock()
+	s.RunRPCAsync("connector-outbox-settings-load", 5*time.Second, protocol.EndpointSettingGet.Op(), nil, func(reply bridge.CallReply, err error) {
+		pg.outboxMu.Lock()
 		st.loading = false
 		st.loaded = true
 		if err == nil && len(reply.Payload) > 0 {
@@ -111,31 +71,31 @@ func (w *Workbench) LoadConnectorOutboxSettings(s *shell.Shell) {
 				}
 			}
 		}
-		connectorOutboxMu.Unlock()
+		pg.outboxMu.Unlock()
 		s.Bump()
 	})
 }
 
 // UpdateConnectorOutboxSettings persists ConnectorOutboxSettings via setting.update.
-func (w *Workbench) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.ConnectorOutboxSettings) error {
+func (pg *Page) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.ConnectorOutboxSettings) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
-	st := getConnectorOutboxUIState(w)
-	connectorOutboxMu.Lock()
+	st := pg.outbox
+	pg.outboxMu.Lock()
 	st.saving = true
 	st.cfg = cfg
 	st.loaded = true
-	connectorOutboxMu.Unlock()
+	pg.outboxMu.Unlock()
 	s.Bump()
 
 	zh := s.Locale != protocol.LocaleEn
 	var retErr error
 	cp := cfg
-	w.RunRPCAsync(s, "connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
+	s.RunRPCAsync("connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
 		ConnectorOutbox: &cp,
 	}, func(reply bridge.CallReply, err error) {
-		connectorOutboxMu.Lock()
+		pg.outboxMu.Lock()
 		st.saving = false
 		if err == nil && len(reply.Payload) > 0 {
 			var status protocol.SettingsStatus
@@ -143,7 +103,7 @@ func (w *Workbench) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.C
 				st.cfg = status.ConnectorOutbox
 			}
 		}
-		connectorOutboxMu.Unlock()
+		pg.outboxMu.Unlock()
 		retErr = err
 		okMsg := "Updated undelivered queue cleanup policy"
 		if zh {
@@ -153,20 +113,20 @@ func (w *Workbench) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.C
 				okMsg = "已关闭自动清理未投递消息"
 			}
 		}
-		w.setSettingsNotice(s, err, okMsg)
+		pg.setSettingsNotice(s, err, okMsg)
 	})
 	return retErr
 }
 
-func (w *Workbench) recordClearedOutboxPending(s *shell.Shell, connectorID string, remaining int64) {
+func (pg *Page) recordClearedOutboxPending(s *shell.Shell, connectorID string, remaining int64) {
 	var curSeq int64
 	if s != nil && s.Bridge != nil {
 		if collab := s.Bridge.Collab(); collab != nil {
 			curSeq = collab.Seq
 		}
 	}
-	st := getConnectorOutboxUIState(w)
-	connectorOutboxMu.Lock()
+	st := pg.outbox
+	pg.outboxMu.Lock()
 	if st.pendingOverrides == nil {
 		st.pendingOverrides = make(map[string]connectorPendingOverride)
 	}
@@ -178,41 +138,41 @@ func (w *Workbench) recordClearedOutboxPending(s *shell.Shell, connectorID strin
 	} else {
 		st.pendingOverrides[connectorID] = ov
 	}
-	connectorOutboxMu.Unlock()
+	pg.outboxMu.Unlock()
 }
 
-func (w *Workbench) effectiveConnectorPending(s *shell.Shell, connectorID string, slicePending int64) int64 {
+func (pg *Page) effectiveConnectorPending(s *shell.Shell, connectorID string, slicePending int64) int64 {
 	var curSeq int64
 	if s != nil && s.Bridge != nil {
 		if collab := s.Bridge.Collab(); collab != nil {
 			curSeq = collab.Seq
 		}
 	}
-	st := getConnectorOutboxUIState(w)
-	connectorOutboxMu.Lock()
+	st := pg.outbox
+	pg.outboxMu.Lock()
 	ov, ok := st.pendingOverrides[connectorID]
 	if ok && curSeq > ov.atCollabSeq {
 		delete(st.pendingOverrides, connectorID)
 		ok = false
 	}
-	connectorOutboxMu.Unlock()
+	pg.outboxMu.Unlock()
 	if ok {
 		return ov.pending
 	}
 	return slicePending
 }
 
-func (w *Workbench) hasLocalClearOverride(s *shell.Shell, connectorID string) bool {
+func (pg *Page) hasLocalClearOverride(s *shell.Shell, connectorID string) bool {
 	var curSeq int64
 	if s != nil && s.Bridge != nil {
 		if collab := s.Bridge.Collab(); collab != nil {
 			curSeq = collab.Seq
 		}
 	}
-	st := getConnectorOutboxUIState(w)
-	connectorOutboxMu.Lock()
+	st := pg.outbox
+	pg.outboxMu.Lock()
 	ov, ok := st.pendingOverrides[connectorID]
-	connectorOutboxMu.Unlock()
+	pg.outboxMu.Unlock()
 	return ok && curSeq <= ov.atCollabSeq
 }
 
@@ -239,8 +199,8 @@ func connectorPendingReasonText(zh bool, cs protocol.ConnectorStatus) string {
 	}
 }
 
-func (w *Workbench) renderConnectorPendingReason(s *shell.Shell, p components.Palette, cs protocol.ConnectorStatus) {
-	effPending := w.effectiveConnectorPending(s, string(cs.Id), cs.Pending)
+func (pg *Page) renderConnectorPendingReason(s *shell.Shell, p components.Palette, cs protocol.ConnectorStatus) {
+	effPending := pg.effectiveConnectorPending(s, string(cs.Id), cs.Pending)
 	if effPending <= 0 {
 		return
 	}
@@ -273,10 +233,10 @@ func (w *Workbench) renderConnectorPendingReason(s *shell.Shell, p components.Pa
 		})
 }
 
-func (w *Workbench) renderConnectorPendingRow(s *shell.Shell, p components.Palette, connectorID string, pending int64, busy bool) {
+func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p components.Palette, connectorID string, pending int64, busy bool) {
 	zh := s == nil || s.Locale != protocol.LocaleEn
-	effPending := w.effectiveConnectorPending(s, connectorID, pending)
-	wasCleared := w.hasLocalClearOverride(s, connectorID)
+	effPending := pg.effectiveConnectorPending(s, connectorID, pending)
+	wasCleared := pg.hasLocalClearOverride(s, connectorID)
 	clearLabel := "Clear Queue"
 	if zh {
 		clearLabel = "清理待发队列"
@@ -295,14 +255,14 @@ func (w *Workbench) renderConnectorPendingRow(s *shell.Shell, p components.Palet
 				Disabled(busy || effPending == 0).
 				Style(style.Height(24), style.PaddingX(8)).
 				OnClick(func() {
-					_, _ = w.ConnectorClearOutbox(s, connectorID, 0)
+					_, _ = pg.ConnectorClearOutbox(s, connectorID, 0)
 				})
 		}
 	})
 }
 
-func (w *Workbench) renderConnectorPendingBadge(s *shell.Shell, p components.Palette, connectorID string, pending int64, busy bool) {
-	effPending := w.effectiveConnectorPending(s, connectorID, pending)
+func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p components.Palette, connectorID string, pending int64, busy bool) {
+	effPending := pg.effectiveConnectorPending(s, connectorID, pending)
 	if effPending <= 0 {
 		return
 	}
@@ -316,21 +276,21 @@ func (w *Workbench) renderConnectorPendingBadge(s *shell.Shell, p components.Pal
 		Disabled(busy).
 		Style(style.Height(24), style.PaddingX(8)).
 		OnClick(func() {
-			_, _ = w.ConnectorClearOutbox(s, connectorID, 0)
+			_, _ = pg.ConnectorClearOutbox(s, connectorID, 0)
 		})
 }
 
-func (w *Workbench) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
-	w.LoadConnectorOutboxSettings(s)
-	st := getConnectorOutboxUIState(w)
-	connectorOutboxMu.Lock()
+func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
+	pg.LoadConnectorOutboxSettings(s)
+	st := pg.outbox
+	pg.outboxMu.Lock()
 	cfg := st.cfg
 	saving := st.saving
-	connectorOutboxMu.Unlock()
+	pg.outboxMu.Unlock()
 
 	var totalPending int64
 	for _, cs := range statusByID {
-		totalPending += w.effectiveConnectorPending(s, string(cs.Id), cs.Pending)
+		totalPending += pg.effectiveConnectorPending(s, string(cs.Id), cs.Pending)
 	}
 	zh := s == nil || s.Locale != protocol.LocaleEn
 	title := "Undelivered Queue Cleanup"
@@ -401,7 +361,7 @@ func (w *Workbench) renderConnectorOutboxPolicyCard(s *shell.Shell, p components
 						OnClick(func() {
 							next := cfg
 							next.AutoDropExcess = !cfg.AutoDropExcess
-							_ = w.UpdateConnectorOutboxSettings(s, next)
+							_ = pg.UpdateConnectorOutboxSettings(s, next)
 						})
 				})
 
@@ -422,7 +382,7 @@ func (w *Workbench) renderConnectorOutboxPolicyCard(s *shell.Shell, p components
 							OnClick(func() {
 								next := cfg
 								next.MaxPending = v
-								_ = w.UpdateConnectorOutboxSettings(s, next)
+								_ = pg.UpdateConnectorOutboxSettings(s, next)
 							})
 					}
 				})
@@ -455,7 +415,7 @@ func (w *Workbench) renderConnectorOutboxPolicyCard(s *shell.Shell, p components
 							OnClick(func() {
 								next := cfg
 								next.MaxAgeHours = o.hours
-								_ = w.UpdateConnectorOutboxSettings(s, next)
+								_ = pg.UpdateConnectorOutboxSettings(s, next)
 							})
 					}
 				})
@@ -467,7 +427,7 @@ func (w *Workbench) renderConnectorOutboxPolicyCard(s *shell.Shell, p components
 					Label("connector-clear-outbox-all").
 					Disabled(saving || totalPending == 0).
 					OnClick(func() {
-						_, _ = w.ConnectorClearOutbox(s, "all", 0)
+						_, _ = pg.ConnectorClearOutbox(s, "all", 0)
 					})
 			})
 		})
@@ -475,7 +435,7 @@ func (w *Workbench) renderConnectorOutboxPolicyCard(s *shell.Shell, p components
 }
 
 // renderExternalConnectorsCard renders Feishu & QQ bot controls with progressive disclosure (#015).
-func (w *Workbench) renderExternalConnectorsCard(
+func (pg *Page) renderExternalConnectorsCard(
 	s *shell.Shell,
 	p components.Palette,
 	ex *settingsExtraState,
@@ -496,13 +456,13 @@ func (w *Workbench) renderExternalConnectorsCard(
 			for i, cn := range otherConnectors {
 				cur := cn
 				cid := string(cur.id)
-				busy := ex.isConnectorBusy(cid)
+				busy := pg.isConnectorBusy(cid)
 				st := statusByID[cur.id]
 				if st.Id == "" {
 					st = protocol.ConnectorStatus{Id: cur.id, State: protocol.ConnectorStateOff}
 				}
 				tagLabel, tagTone := connectorStateTag(st.State)
-				effPending := w.effectiveConnectorPending(s, cid, st.Pending)
+				effPending := pg.effectiveConnectorPending(s, cid, st.Pending)
 
 				if i > 0 {
 					components.Divider(p)
@@ -514,13 +474,13 @@ func (w *Workbench) renderExternalConnectorsCard(
 							components.Tag(tagLabel, tagTone, p)
 						})
 						if effPending > 0 {
-							w.renderConnectorPendingBadge(s, p, cid, st.Pending, busy)
+							pg.renderConnectorPendingBadge(s, p, cid, st.Pending, busy)
 						}
 					})
 					if st.Error != "" {
 						myui.Text(st.Error).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
 					}
-					w.renderConnectorPendingReason(s, p, st)
+					pg.renderConnectorPendingReason(s, p, st)
 
 					switch st.State {
 					case protocol.ConnectorStateWaiting, protocol.ConnectorStateScanned, protocol.ConnectorStateVerify, protocol.ConnectorStatePairing:
@@ -531,10 +491,10 @@ func (w *Workbench) renderExternalConnectorsCard(
 							codeIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
 							components.ActionButton(locales.SettingsVerify(), components.ButtonPrimary, p).
 								Label("connector-verify-" + cid).Disabled(busy).
-								OnClick(func() { _ = w.ConnectorVerify(s, cid, ex.connectorVerifyCode.Get()) })
+								OnClick(func() { _ = pg.ConnectorVerify(s, cid, ex.connectorVerifyCode.Get()) })
 							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
 								Label("connector-logout-" + cid).Disabled(busy).
-								OnClick(func() { _ = w.ConnectorLogout(s, cid) })
+								OnClick(func() { _ = pg.ConnectorLogout(s, cid) })
 						})
 					case protocol.ConnectorStateConnected:
 						bound := "general"
@@ -553,10 +513,10 @@ func (w *Workbench) renderExternalConnectorsCard(
 							chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
 							components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).
 								Label("connector-channel-" + cid).Disabled(busy).
-								OnClick(func() { _ = w.ConnectorSetChannel(s, cid, ex.connectorChannelID.Get()) })
+								OnClick(func() { _ = pg.ConnectorSetChannel(s, cid, ex.connectorChannelID.Get()) })
 							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
 								Label("connector-logout-" + cid).Disabled(busy).
-								OnClick(func() { _ = w.ConnectorLogout(s, cid) })
+								OnClick(func() { _ = pg.ConnectorLogout(s, cid) })
 						})
 					default:
 						myui.Row().Label("connector-stage-login-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -570,7 +530,7 @@ func (w *Workbench) renderExternalConnectorsCard(
 							secIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 							components.ActionButton(locales.SettingsLogin(), components.ButtonSecondary, p).
 								Label("connector-login-" + cid).Disabled(busy).
-								OnClick(func() { _ = w.ConnectorLogin(s, cid, ex.connectorAppID.Get(), ex.connectorSecret.Get()) })
+								OnClick(func() { _ = pg.ConnectorLogin(s, cid, ex.connectorAppID.Get(), ex.connectorSecret.Get()) })
 						})
 					}
 				})

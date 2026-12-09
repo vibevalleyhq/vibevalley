@@ -25,7 +25,6 @@
     "gui/desktop/views/projects_right_hub.go": 1786,
     "gui/desktop/views/projects_session_pane.go": 1444,
     "gui/desktop/views/projects_stream.go": 1380,
-    "gui/desktop/views/settings.go": 2391,
     "gui/host/island/island.go": 870,
     "gui/host/island/island_visuals.go": 1175,
     "gui/host/platform/video_export.go": 944,

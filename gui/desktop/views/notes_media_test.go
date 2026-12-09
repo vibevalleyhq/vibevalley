@@ -246,9 +246,7 @@ func newTestNotesShell(t *testing.T) (*Workbench, *shell.Shell, *bridge.Bridge) 
 	w := &Workbench{
 		BoardFilter:      myui.NewSignal(""),
 		ChannelDraft:     myui.NewSignal(""),
-		LocalMessages:    make(map[string][]LocalChatMessage),
-		RemoteURLInput:   myui.NewSignal(""),
-		RemoteTokenInput: myui.NewSignal(""),
+		LocalMessages: make(map[string][]LocalChatMessage),
 	}
 	return w, sh, b
 }

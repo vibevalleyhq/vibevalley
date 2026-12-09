@@ -429,7 +429,7 @@ func (w *Workbench) Close() {
 	boardEx := w.boardExtra
 	agentsPg := w.Agents
 	runtimesPg := w.Runtimes
-	settingsEx := w.settingsExtra
+	settingsPg := w.Settings
 	farmPg := w.Farm
 	dashPg := w.Dashboard
 	w.mu.Unlock()
@@ -489,14 +489,8 @@ func (w *Workbench) Close() {
 	if runtimesPg != nil {
 		runtimesPg.Close()
 	}
-	if settingsEx != nil {
-		settingsExtraMu.Lock()
-		tg := settingsEx.tasks
-		settingsEx.tasks = nil
-		settingsExtraMu.Unlock()
-		if tg != nil {
-			_ = tg.Shutdown(time.Second)
-		}
+	if settingsPg != nil {
+		settingsPg.Close()
 	}
 	if dashPg != nil {
 		dashPg.Close()

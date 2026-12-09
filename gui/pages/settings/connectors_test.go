@@ -1,4 +1,4 @@
-package views
+package settings
 
 import (
 	"context"
@@ -80,8 +80,9 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 
 	sh := shell.NewShell(b, platform.NewHost(), false)
 	sh.Locale = protocol.LocaleZh
-	wb := NewWorkbench()
-	wb.Bind(sh)
+	wb := New()
+	sh.ReactiveMainView = true
+	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
 	sh.Navigate("/settings/connectors")
 
 	tester := myui.NewTester(sh.View, 1280, 800)
@@ -143,7 +144,7 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 			},
 		},
 	})
-	getSettingsExtra(wb).connectorVerifyCode.Set("123456")
+	wb.extra.connectorVerifyCode.Set("123456")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("connector-verify-weixin"); err != nil {
@@ -227,9 +228,10 @@ func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
 	})
 
 	sh := shell.NewShell(b, platform.NewHost(), false)
-	wb := NewWorkbench()
-	wb.Bind(sh)
-	wb.SettingsTab = "connectors"
+	wb := New()
+	sh.ReactiveMainView = true
+	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
+	wb.Tab = "connectors"
 	sh.Navigate(string(shell.RouteSettings))
 
 	tester := myui.NewTester(sh.View, 1280, 960)

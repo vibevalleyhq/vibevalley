@@ -22,6 +22,7 @@ import (
 	pagesinbox "vibevalley.dev/vibevalley/gui/pages/inbox"
 	pagesmedia "vibevalley.dev/vibevalley/gui/pages/media"
 	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
+	pagessettings "vibevalley.dev/vibevalley/gui/pages/settings"
 	pagesvideo "vibevalley.dev/vibevalley/gui/pages/video"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -61,18 +62,7 @@ type LocalChatMessage struct {
 	Optimistic bool
 }
 
-// ProviderConfig holds desktop UI state for one of VibeValley's 13 supported AI providers.
-type ProviderConfig struct {
-	ID         string
-	Name       string
-	Family     string // "anthropic" | "openai" | "gemini"
-	BaseURL    string
-	Model      string
-	Configured bool
-	StatusText string
-}
-
-// Workbench owns view-layer UI state across all 9 routes without mutating server truth.
+// Workbench owns view-layer UI state across all routes without mutating server truth.
 type Workbench struct {
 	mu sync.RWMutex
 
@@ -125,15 +115,7 @@ type Workbench struct {
 	Agents    *pagesagents.Page
 	Inbox     *pagesinbox.Page
 	Dashboard *pagesdashboard.Page
-
-	// Settings, 13 Providers & Remote Pairing
-	SettingsTab        string // "general" | "providers" | "remote" | "updates"
-	RemoteURLInput     *myui.Signal[string]
-	RemoteTokenInput   *myui.Signal[string]
-	TailscaleEnabled   bool
-	PairingCode        string
-	ProviderConfigs    []ProviderConfig
-	SelectedProviderID string
+	Settings  *pagessettings.Page
 
 	// Optional per-instance overrides for Notes & Media routes.
 	NotesOverride RouteRenderer
@@ -143,9 +125,8 @@ type Workbench struct {
 	channelExtra   *channelComposerExtra
 	projectsState  *projectsViewState
 	notesState     *notesViewState
-	boardExtra    *boardExtraState
-	settingsExtra *settingsExtraState
-	rpcTasks      *kitcore.TaskGroup
+	boardExtra *boardExtraState
+	rpcTasks   *kitcore.TaskGroup
 }
 
 // RunRPCAsync executes a Bridge.Call on the Workbench's TaskGroup with an explicit timeout
@@ -216,11 +197,6 @@ func NewWorkbench() *Workbench {
 		ChannelDraft:     myui.NewSignal(""),
 		LocalMessages:    make(map[string][]LocalChatMessage),
 		Farm:             pagesfarm.New(),
-		SettingsTab:      "general",
-		RemoteURLInput:   myui.NewSignal("http://127.0.0.1:4193"),
-		RemoteTokenInput: myui.NewSignal(""),
-		PairingCode:      "VV-7429-LAN",
-		ProviderConfigs:  defaultProviderConfigs(),
 		DevTools:         pagesdevtools.New(),
 		Media:            pagesmedia.New(),
 		Video:            pagesvideo.New(),
@@ -228,9 +204,7 @@ func NewWorkbench() *Workbench {
 		Agents:           pagesagents.New(),
 		Inbox:            pagesinbox.New(),
 		Dashboard:        pagesdashboard.New(),
-	}
-	if len(w.ProviderConfigs) > 0 {
-		w.SelectedProviderID = w.ProviderConfigs[0].ID
+		Settings:         pagessettings.New(),
 	}
 	w.Farm.OnOpenIssue = func(issueID protocol.IssueId) {
 		w.mu.Lock()
@@ -375,7 +349,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		}
 		openShareCardStudio(s, cfg)
 	}
-	s.OnClearOutbox = func() { _, _ = w.ConnectorClearOutbox(s, "all", 0) }
+	s.OnClearOutbox = func() { _, _ = w.Settings.ConnectorClearOutbox(s, "all", 0) }
 	s.OnCompactContext = func() {
 		if st, _, sid := w.activeProjectContext(); st != nil && sid != "" {
 			st.compactSessionRPC(s, sid)
@@ -461,7 +435,7 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	case shell.RouteAgents:
 		w.dispatchAgents(s)
 	case shell.RouteSettings:
-		w.renderSettingsView(s)
+		w.Settings.Render(s)
 	case shell.RouteDevTools:
 		w.DevTools.Render(s)
 	default:

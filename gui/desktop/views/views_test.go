@@ -100,8 +100,8 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	// 3. Settings: General, 13 Providers, Remote Pairing, Updates
 	sh.Navigate(string(shell.RouteSettings))
 	tester.Frame()
-	if len(wb.ProviderConfigs) != 13 {
-		t.Fatalf("expected 13 provider configs, got %d", len(wb.ProviderConfigs))
+	if len(wb.Settings.ProviderConfigs) != 13 {
+		t.Fatalf("expected 13 provider configs, got %d", len(wb.Settings.ProviderConfigs))
 	}
 	for _, tabBtn := range []string{"Providers (13)", "Remote Pairing", "Updates", "General"} {
 		if err := tester.Click(tabBtn); err != nil {
@@ -114,7 +114,7 @@ func TestSessionsFarmSettingsDevToolsAndSplitPane(t *testing.T) {
 	if err := tester.Click("Enable Tailscale"); err != nil {
 		t.Fatalf("click Enable Tailscale: %v", err)
 	}
-	if !wb.TailscaleEnabled {
+	if !wb.Settings.TailscaleEnabled {
 		t.Fatalf("expected TailscaleEnabled=true")
 	}
 

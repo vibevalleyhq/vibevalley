@@ -490,8 +490,8 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 
 	wb := views.NewWorkbench()
 	// Mark providers unconfigured for visual acceptance so Channels shows the readiness banner matching chat-channel-light.png.
-	for i := range wb.ProviderConfigs {
-		wb.ProviderConfigs[i].Configured = false
+	for i := range wb.Settings.ProviderConfigs {
+		wb.Settings.ProviderConfigs[i].Configured = false
 	}
 	wb.Bind(sh)
 
@@ -573,10 +573,10 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	}
 
 	// Settings -> Model Providers sub-view.
-	wb.SettingsTab = "providers"
+	wb.Settings.Tab = "providers"
 	sh.Navigate("/settings/providers")
 	captureShot("settings-providers.png")
-	wb.SettingsTab = "general"
+	wb.Settings.Tab = "general"
 
 	// 4 Dark Mode captures matching /tmp/vv-vdp-baseline/{issues-board,chat-channel,note-doc,settings-general}-dark.png:
 	sh.SetTheme("dark")

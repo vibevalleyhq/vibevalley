@@ -26,14 +26,6 @@ func trackSessionsSignals(s *shell.Shell) {
 	trackSeqSig(s.SessionsSeq)
 }
 
-func trackSettingsSignals(s *shell.Shell) {
-	trackShellRev(s)
-	trackSeqSig(s.OpsSeq)
-	if s != nil && s.ConnSig != nil {
-		_ = s.ConnSig.Get()
-	}
-}
-
 func trackChannelTimeline(s *shell.Shell, local *myui.Signal[int]) {
 	if s != nil {
 		trackSeqSig(s.CollabSeq)
@@ -57,63 +49,6 @@ func bumpChannelUI(s *shell.Shell, ex *channelComposerExtra) {
 	if s != nil {
 		s.Bump()
 	}
-}
-
-func (w *Workbench) renderSettingsView(s *shell.Shell) {
-	p := s.Env.Palette
-	myui.Row().
-		Label("settings-view").
-		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
-		Children(func() {
-			myui.Dynamic(func() {
-				trackSettingsSignals(s)
-				tab, _, _, _, _, _ := w.snapshotSettingsTab(s)
-				w.renderSettingsSidebar(s, p, tab)
-			})
-			myui.Column().
-				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
-				Children(func() {
-					myui.Dynamic(func() {
-						trackSettingsSignals(s)
-						_, pageTitle, _, _, _, _ := w.snapshotSettingsTab(s)
-						myui.Row().
-							DragWindow().
-							Style(
-								style.Height(44),
-								style.PaddingX(32),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.Background(p.Page),
-								style.BorderWidth(0, 0, 1, 0),
-								style.BorderColor(p.Line),
-								style.NoShrink(true),
-							).
-							Children(func() {
-								myui.Row().Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-									myui.Text(pageTitle).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.FontWeight(600),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
-								})
-							})
-					})
-					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-						myui.DynamicOn(func() string {
-							trackSettingsSignals(s)
-							tab, _, _, _, _, _ := w.snapshotSettingsTab(s)
-							return tab
-						}, func(tab string) {
-							persistentScroll(p, s, "settings:"+tab, func() {
-								trackSettingsSignals(s)
-								w.renderSettingsPageBody(s, p)
-							})
-						})
-					})
-				})
-		})
 }
 
 func renderNotesBasePersistent(p components.Palette, s *shell.Shell, st *notesViewState) {

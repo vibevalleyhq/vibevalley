@@ -1,4 +1,4 @@
-package views
+package settings
 
 import (
 	"archive/zip"
@@ -75,8 +75,9 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 	var quitCalled atomic.Bool
 	sh.OnQuit = func() { quitCalled.Store(true) }
 
-	wb := NewWorkbench()
-	wb.Bind(sh)
+	wb := New()
+	sh.ReactiveMainView = true
+	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
 	sh.Navigate("/settings/updates")
 
 	tt := myui.NewTester(sh.View, 1280, 800)

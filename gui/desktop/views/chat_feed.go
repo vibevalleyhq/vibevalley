@@ -226,8 +226,8 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 			st.bumpDomains(s, projDomainComposer)
 		},
 		RenderExtra: func() {
-			if st.workbench != nil {
-				st.workbench.RenderNoProviderOnboardingBanner(s, p)
+			if st.workbench != nil && st.workbench.Settings != nil {
+				st.workbench.Settings.RenderNoProviderOnboardingBanner(s, p)
 			}
 		},
 	})

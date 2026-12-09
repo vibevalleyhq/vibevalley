@@ -1,4 +1,4 @@
-package views
+package settings
 
 import (
 	"context"
@@ -183,8 +183,9 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 
 	sh := shell.NewShell(b, platform.NewHost(), false)
 	sh.Locale = protocol.LocaleEn
-	wb := NewWorkbench()
-	wb.Bind(sh)
+	wb := New()
+	sh.ReactiveMainView = true
+	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
 	sh.Navigate("/settings/mcp")
 
 	tester := myui.NewTester(sh.View, 1280, 1400)
@@ -225,7 +226,7 @@ func TestSettingsMcpPanelHostInstallAndCustomServers(t *testing.T) {
 		t.Fatalf("click settings-mcp-server-add: %v", err)
 	}
 	tester.Frame()
-	ex := getSettingsExtra(wb)
+	ex := wb.extra
 	ex.mcpServerName.Set("filesystem")
 	ex.mcpServerCommand.Set("npx")
 	ex.mcpServerArgs.Set("-y @modelcontextprotocol/server-filesystem")
@@ -283,8 +284,9 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 
 	sh := shell.NewShell(b, platform.NewHost(), false)
 	sh.Locale = protocol.LocaleZh
-	wb := NewWorkbench()
-	wb.Bind(sh)
+	wb := New()
+	sh.ReactiveMainView = true
+	sh.RenderMainView = func(s *shell.Shell) { wb.Render(s) }
 	defer wb.Close()
 
 	sh.Navigate("/settings/general")
@@ -298,11 +300,10 @@ func TestSettingsMcpAsyncLoadNoDeadlock(t *testing.T) {
 	}
 	tester.Frame()
 
-	ex := getSettingsExtra(wb)
-	wakeCh, unsub := ex.ensureTasks().SubscribeWake()
+	wakeCh, unsub := wb.ensureTasks().SubscribeWake()
 	defer unsub()
 
-	// Exercise the live-app async TaskGroup loader that previously self-deadlocked on settingsExtraMu.
+	// Exercise the live-app async TaskGroup loader that previously self-deadlocked on wb.extraMu.
 	done := make(chan struct{})
 	go func() { //ward:allow bare-go
 		wb.startMcpSettingsLoad(sh)
