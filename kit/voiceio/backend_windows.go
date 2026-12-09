@@ -3,6 +3,7 @@
 package voiceio
 
 import (
+	"context"
 	"fmt"
 	"runtime"
 	"sync"
@@ -11,6 +12,7 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/windows"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
 // Windows WASAPI full-duplex + Voice Capture DSP backend using golang.org/x/sys/windows
@@ -95,7 +97,7 @@ type windowsWASAPIBackend struct {
 	outputActive  bool
 	stopCapture   chan struct{}
 	stopOutput    chan struct{}
-	wg            sync.WaitGroup
+	tasks         *kitcore.TaskGroup
 }
 
 // NewPlatformBackend returns the Windows WASAPI + Voice Capture DSP backend.
@@ -107,6 +109,7 @@ func NewPlatformBackend() Backend {
 	return &windowsWASAPIBackend{
 		aecMode:     mode,
 		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
+		tasks:       kitcore.NewTaskGroup(nil),
 	}
 }
 
@@ -129,8 +132,14 @@ func (b *windowsWASAPIBackend) StartPCM(format PcmFormat) error {
 	ready := make(chan error, 1)
 	b.stopOutput = stopCh
 	b.outputActive = true
-	b.wg.Add(1)
-	go b.renderLoop(format, stopCh, ready)
+	if !b.tasks.Go("voiceio-wasapi-playback", func(context.Context) {
+		b.renderLoop(format, stopCh, ready)
+	}) {
+		b.outputActive = false
+		b.stopOutput = nil
+		b.playback.stop()
+		return &DeviceError{Op: "StartPCM", Message: "backend closed", Err: ErrDeviceUnavailable}
+	}
 	if err := <-ready; err != nil {
 		b.outputActive = false
 		b.stopOutput = nil
@@ -192,8 +201,13 @@ func (b *windowsWASAPIBackend) CaptureStart() error {
 	ready := make(chan error, 1)
 	b.stopCapture = stopCh
 	b.captureActive = true
-	b.wg.Add(1)
-	go b.captureLoop(stopCh, ready)
+	if !b.tasks.Go("voiceio-wasapi-capture", func(context.Context) {
+		b.captureLoop(stopCh, ready)
+	}) {
+		b.captureActive = false
+		b.stopCapture = nil
+		return &DeviceError{Op: "CaptureStart", Message: "backend closed", Err: ErrDeviceUnavailable}
+	}
 	if err := <-ready; err != nil {
 		b.captureActive = false
 		b.stopCapture = nil
@@ -220,7 +234,7 @@ func (b *windowsWASAPIBackend) CaptureStop() {
 func (b *windowsWASAPIBackend) Close() error {
 	b.CaptureStop()
 	b.StopOutput()
-	b.wg.Wait()
+	_ = b.tasks.Shutdown(5 * time.Second)
 	return nil
 }
 
@@ -292,7 +306,6 @@ func openWASAPIClient(dataFlow uintptr, format PcmFormat) (client uintptr, bufFr
 }
 
 func (b *windowsWASAPIBackend) renderLoop(format PcmFormat, stopCh <-chan struct{}, ready chan<- error) {
-	defer b.wg.Done()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
@@ -355,7 +368,6 @@ func (b *windowsWASAPIBackend) renderLoop(format PcmFormat, stopCh <-chan struct
 }
 
 func (b *windowsWASAPIBackend) captureLoop(stopCh <-chan struct{}, ready chan<- error) {
-	defer b.wg.Done()
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
 
