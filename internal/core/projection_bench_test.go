@@ -77,3 +77,40 @@ func BenchmarkProjectInboxShared(b *testing.B) {
 		_ = ProjectInboxShared(&shared, nil, nil, nil, in.Call, in.CallReason, 100)
 	}
 }
+
+func makeRealisticBenchBoardData(numIssues, numSessions int) ([]protocol.Issue, []protocol.Session, []RepoHealthInput) {
+	issues, sessions := makeBenchProjectionData(numIssues, numSessions)
+	repoNames := []string{"vibevalley", "mygo", "island", "docs"}
+	for i := range issues {
+		repo := repoNames[i%len(repoNames)]
+		issues[i].Repo = &repo
+		issues[i].Title = fmt.Sprintf("Optimize %s pipeline streaming latency stage %d batch %d", repo, i%17, i+1)
+		issues[i].Tags = []string{"perf", repo, fmt.Sprintf("area-%d", i%8)}
+		if i%3 == 0 {
+			issues[i].Status = protocol.IssueStatusBacklog
+		} else if i%5 == 0 {
+			issues[i].Status = protocol.IssueStatusInProgress
+		}
+		if i >= 3 && i%3 == 0 {
+			issues[i].BlockedBy = []protocol.IssueId{issues[i-1].Id, issues[i-2].Id}
+		}
+	}
+	now := int64(1_700_100_000_000)
+	repos := make([]RepoHealthInput, len(repoNames))
+	for i, name := range repoNames {
+		ts := now - int64(i)*3_600_000
+		repos[i] = RepoHealthInput{Name: name, LastCommitAt: &ts}
+	}
+	return issues, sessions, repos
+}
+
+func BenchmarkProjectBoardRealistic600Issues(b *testing.B) {
+	issues, sessions, repos := makeRealisticBenchBoardData(600, 60)
+	evalMs := int64(1_700_100_000_000)
+	b.ReportAllocs()
+	for b.Loop() {
+		shared := PrepareSharedContext(issues, sessions, nil)
+		_ = ProjectBoardShared(&shared, nil, nil, repos, &evalMs, 100)
+		_ = SuggestBacklogTriage(shared.DerivedIssues, repos, evalMs, nil)
+	}
+}

@@ -4,6 +4,11 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/kit/shiki"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func buildBenchmarkConversation() ([]string, []string) {
@@ -97,6 +102,84 @@ func BenchmarkStreamDocFullReparse30Turns500Tokens(b *testing.B) {
 				NewStreamDocEngine(true, true).Update(doc, false, false)
 			}
 			NewStreamDocEngine(true, true).Update(cur, true, true)
+		}
+	}
+}
+
+func buildProgressiveGoCode280Lines() []string {
+	var sb strings.Builder
+	sb.WriteString("package bench\n\nimport \"fmt\"\n\n")
+	deltas := make([]string, 0, 280)
+	for i := range 280 {
+		fmt.Fprintf(&sb, "func computeStage%03d(x int) string { return fmt.Sprintf(\"stage-%%d:%%d\", %d, x*2) }\n", i, i)
+		deltas = append(deltas, sb.String())
+	}
+	return deltas
+}
+
+func BenchmarkStreamingCodeHighlight280Lines(b *testing.B) {
+	deltas := buildProgressiveGoCode280Lines()
+
+	b.Run("FullShikiPerDelta", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			for _, prefix := range deltas {
+				lines := widgets.ShikiHighlight("go", prefix, true)
+				if len(lines) == 0 {
+					b.Fatal("empty highlight")
+				}
+			}
+		}
+	})
+
+	b.Run("StreamHighlighterIncremental", func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			sh := shiki.NewStreamHighlighterForMode("go", true)
+			for _, prefix := range deltas {
+				res := sh.Update(prefix)
+				if res == nil || len(res.Lines) == 0 {
+					b.Fatal("empty stream highlight")
+				}
+			}
+		}
+	})
+}
+
+func BenchmarkVvMarkdownStreamWithFrozenBlocks(b *testing.B) {
+	var frozen strings.Builder
+	for i := range 8 {
+		fmt.Fprintf(&frozen, "## Section %d\n\nCompleted explanation paragraph %d with `inline_code` and **emphasis**.\n\n```go\nfunc block%d(v int) int {\n\treturn v + %d\n}\n```\n\n| Metric | Value |\n|---|---|\n| Stage | %d |\n\n", i+1, i+1, i+1, i+1, i+1)
+	}
+	prefix := frozen.String() + "## Active Streaming Block\n\n"
+	deltas := make([]string, 50)
+	var tail strings.Builder
+	for i := range 50 {
+		fmt.Fprintf(&tail, "token_%d ", i)
+		deltas[i] = prefix + tail.String()
+	}
+
+	eng := NewStreamDocEngine(true, true)
+	srcSig := myui.NewSignal(deltas[0])
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			VvMarkdown(components.DarkPalette, VvMarkdownProps{
+				Source:       srcSig.Get(),
+				Streaming:    true,
+				Width:        900,
+				Highlight:    widgets.ShikiHighlight,
+				StreamEngine: eng,
+			})
+		})
+	}, 960, 720)
+	tester.Frame()
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for b.Loop() {
+		for _, d := range deltas {
+			srcSig.Set(d)
+			tester.Frame()
 		}
 	}
 }
