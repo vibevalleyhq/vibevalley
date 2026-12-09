@@ -163,7 +163,7 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	if out, err := cmdAdd.CombinedOutput(); err != nil {
 		t.Fatalf("git add: %v (%s)", err, string(out))
 	}
-	cmdCommit := exec.Command("git", "commit", "-m", "add large file_link.go")
+	cmdCommit := exec.Command("git", "-c", "user.name=VibeTest", "-c", "user.email=test@vibevalley.dev", "commit", "-m", "add large file_link.go")
 	cmdCommit.Dir = dir
 	if out, err := cmdCommit.CombinedOutput(); err != nil {
 		t.Fatalf("git commit: %v (%s)", err, string(out))

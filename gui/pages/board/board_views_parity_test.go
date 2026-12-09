@@ -166,7 +166,12 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	_ = pg.SendIssueChatMessage(s, "issue-iss-1", "Please check PR status")
 	tt.Frame()
 
-	// Open Workspace Terminal callback.
+	// Open Workspace Terminal callback (scroll inspector if below viewport fold).
+	if inspRect, ok := tt.Find("issue-inspector"); ok {
+		if termRect, ok := tt.Find("issue-open-terminal"); ok && termRect.Y+termRect.H > inspRect.Y+inspRect.H {
+			tt.Scroll(inspRect.Center(), 0, (termRect.Y+termRect.H)-(inspRect.Y+inspRect.H)+40)
+		}
+	}
 	if err := tt.Click("issue-open-terminal"); err != nil {
 		t.Fatalf("click issue-open-terminal: %v", err)
 	}

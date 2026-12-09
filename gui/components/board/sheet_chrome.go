@@ -44,7 +44,7 @@ func sheetIsWide(width float32) bool { return width == 0 || width >= sheetWideMi
 func IssueSheet(p design.Palette, props IssueSheetProps) {
 	root := myui.Row().
 		Label("issue-sheet").
-		Style(style.Width(style.Percent(100)), style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Position(style.Relative))
+		Style(style.Width(style.Percent(100)), style.Grow(1), style.MinHeight(0), style.MinWidth(0), style.Align(style.Stretch), style.Position(style.Relative))
 	size := root.Size()
 	wideMemo := myui.NewMemo(func() bool { return sheetIsWide(size.Get().Width) })
 	if props.OnWideChange != nil {
