@@ -116,3 +116,90 @@ func BenchmarkComputeSessionDerivedSnapshot200Events(b *testing.B) {
 		}
 	}
 }
+
+func BenchmarkUpdateSessionDerivedSnapshotStreamingTail200Events(b *testing.B) {
+	events := make([]protocol.SessionEvent, 0, 200)
+	bigOut := strings.Repeat("func hotPath(x int) int { return x * 2 }\n", 100)
+	toolName := "edit_file"
+	toolInput := `{"path":"internal/server/app.go","old_str":"foo","new_str":"bar"}`
+	for i := range 200 {
+		seq := int64(i + 1)
+		ts := int64(1_700_000_000_000 + i*100)
+		switch i % 5 {
+		case 0:
+			events = append(events, protocol.NewSessionEvent(seq, 1, ts, protocol.SessionEventTypeUserMessage, fmt.Sprintf("Please optimize step %d", i)))
+		case 1:
+			ev := protocol.NewSessionEvent(seq, 1, ts, protocol.SessionEventTypeToolCall, "")
+			ev.Tool = &toolName
+			ev.Input = &toolInput
+			events = append(events, ev)
+		case 2:
+			ev := protocol.NewSessionEvent(seq, 1, ts, protocol.SessionEventTypeToolResult, "")
+			callSeq := seq - 1
+			ev.Call = &callSeq
+			ev.Tool = &toolName
+			ev.Output = &bigOut
+			events = append(events, ev)
+		default:
+			events = append(events, protocol.NewSessionEvent(seq, 1, ts, protocol.SessionEventTypeAssistantMessage, fmt.Sprintf("## Step %d\nUpdated module cleanly with zero regressions.\n", i)))
+		}
+	}
+	baseSig := sessionEventsSignature(events)
+	baseSnap := computeSessionDerivedSnapshot(events, baseSig)
+	tail := &events[len(events)-1]
+
+	b.ResetTimer()
+	b.ReportAllocs()
+	for i := 0; b.Loop(); i++ {
+		tail.Revision = int64(i + 2)
+		tail.Text = fmt.Sprintf("## Streaming chunk %d\nIncremental tail delta.", i)
+		sig := sessionEventsSignature(events)
+		snap := updateSessionDerivedSnapshotTail(baseSnap, events, sig)
+		if snap == nil || len(snap.feedEntries) == 0 {
+			b.Fatal("expected derived snapshot")
+		}
+		baseSnap = snap
+	}
+}
+
+func TestUpdateSessionDerivedSnapshotTailMatchesFull(t *testing.T) {
+	toolName := "edit_file"
+	toolInput := `{"path":"internal/server/app.go","old_str":"a","new_str":"b"}`
+	outStr := "ok"
+	events := []protocol.SessionEvent{
+		protocol.NewSessionEvent(1, 1, 1000, protocol.SessionEventTypeUserMessage, "hello"),
+		func() protocol.SessionEvent {
+			ev := protocol.NewSessionEvent(2, 1, 1010, protocol.SessionEventTypeToolCall, "")
+			ev.Tool = &toolName
+			ev.Input = &toolInput
+			return ev
+		}(),
+		func() protocol.SessionEvent {
+			ev := protocol.NewSessionEvent(3, 1, 1020, protocol.SessionEventTypeToolResult, "")
+			c := int64(2)
+			ev.Call = &c
+			ev.Tool = &toolName
+			ev.Output = &outStr
+			return ev
+		}(),
+		protocol.NewSessionEvent(4, 1, 1030, protocol.SessionEventTypeAssistantMessage, "partial"),
+	}
+	base := computeSessionDerivedSnapshot(events, "")
+
+	// Case A: in-place revision update
+	events[3].Revision = 2
+	events[3].Text = "partial + more"
+	incA := updateSessionDerivedSnapshotTail(base, events, "")
+	fullA := computeSessionDerivedSnapshot(events, "")
+	if len(incA.feedEntries) != len(fullA.feedEntries) || incA.feedEntries[len(incA.feedEntries)-1].Step.Text != "partial + more" {
+		t.Fatalf("in-place tail mismatch: inc=%+v full=%+v", incA.feedEntries, fullA.feedEntries)
+	}
+
+	// Case B: append new trailing assistant block
+	events = append(events, protocol.NewSessionEvent(5, 1, 1040, protocol.SessionEventTypeAssistantThinking, "thinking..."))
+	incB := updateSessionDerivedSnapshotTail(incA, events, "")
+	fullB := computeSessionDerivedSnapshot(events, "")
+	if len(incB.feedEntries) != len(fullB.feedEntries) || incB.feedEntries[len(incB.feedEntries)-1].Step.Text != "thinking..." {
+		t.Fatalf("append tail mismatch: inc=%+v full=%+v", incB.feedEntries, fullB.feedEntries)
+	}
+}

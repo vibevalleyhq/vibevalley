@@ -8,6 +8,13 @@ import "vibevalley.dev/vibevalley/internal/protocol"
 // UI thread.
 type sessionDerivedSnapshot struct {
 	sig           string
+	rawLen        int
+	firstRawSeq   int64
+	prevTailSeq   int64
+	prevTailRev   int64
+	lastRawSeq    int64
+	lastRawRev    int64
+	lastRawType   protocol.SessionEventType
 	mergedEvents  []protocol.SessionEvent
 	feedEntries   []ChatFeedEntry
 	toolChildren  map[int64][]protocol.SessionEvent
@@ -46,8 +53,9 @@ func computeSessionDerivedSnapshot(events []protocol.SessionEvent, sig string) *
 	}
 	todos := ExtractChatTodos(merged)
 	editedFiles := ExtractHudEditedFiles(merged)
-	return &sessionDerivedSnapshot{
+	snap := &sessionDerivedSnapshot{
 		sig:           sig,
+		rawLen:        len(events),
 		mergedEvents:  merged,
 		feedEntries:   feedEntries,
 		toolChildren:  toolChildren,
@@ -60,6 +68,19 @@ func computeSessionDerivedSnapshot(events []protocol.SessionEvent, sig string) *
 		editedFiles:   editedFiles,
 		eventWorking:  eventWorking,
 	}
+	if len(events) > 0 {
+		snap.firstRawSeq = events[0].Seq
+		last := events[len(events)-1]
+		snap.lastRawSeq = last.Seq
+		snap.lastRawRev = last.Revision
+		snap.lastRawType = last.Type
+		if len(events) > 1 {
+			prev := events[len(events)-2]
+			snap.prevTailSeq = prev.Seq
+			snap.prevTailRev = prev.Revision
+		}
+	}
+	return snap
 }
 
 func (pg *Page) storeSessionDerivedLocked(sessionID string, derived *sessionDerivedSnapshot) {

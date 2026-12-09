@@ -9,6 +9,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/locales"
@@ -263,22 +264,9 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 		}
 	}
 	pg.mu.Unlock()
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionEventList.Op(), req)
+	page, _, err := bridge.CallTyped[protocol.SessionEventPage](ctx, s.Bridge, protocol.EndpointSessionEventList.Op(), req)
 	if err != nil {
 		return false, true
-	}
-	if len(reply.Payload) == 0 {
-		pg.mu.Lock()
-		firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
-		pg.mu.Unlock()
-		if firstLoad {
-			pg.wakeDomainsFromBackground(s, DomainFeed)
-		}
-		return false, false
-	}
-	var page protocol.SessionEventPage
-	if json.Unmarshal(reply.Payload, &page) != nil {
-		return false, false
 	}
 	if len(page.Events) == 0 {
 		pg.mu.Lock()
@@ -314,7 +302,9 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	changed := prevSig != nextSig
 	var finalEvents []protocol.SessionEvent
 	var finalSig string
+	var prevDerived *sessionDerivedSnapshot
 	if changed {
+		prevDerived = pg.SessionDerived[sessionID]
 		pg.SessionEvents[sessionID] = candidateEvents
 		if !usedAfterSeq && (len(existing) == 0 || len(page.Events) == 0 || existing[0].Seq >= page.Events[0].Seq) {
 			pg.SessionHasMore[sessionID] = page.HasMore
@@ -352,7 +342,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	}
 	pg.mu.Unlock()
 	if changed && finalSig != "" {
-		derived := computeSessionDerivedSnapshot(finalEvents, finalSig)
+		derived := updateSessionDerivedSnapshotTail(prevDerived, finalEvents, finalSig)
 		pg.mu.Lock()
 		if sessionEventsSignature(pg.SessionEvents[sessionID]) == finalSig {
 			pg.storeSessionDerivedLocked(sessionID, derived)
@@ -408,9 +398,27 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 	pg.mu.Unlock()
 
 	startSeq := s.Bridge.Sessions().Seq
+	wakeCh, unsubWake, hasPush := s.Bridge.SubscribeSessionEvents(sessionID)
 	tg.Go("projects-stream-poll-"+sessionID, func(ctx context.Context) {
-		ticker := time.NewTicker(interval)
+		if unsubWake != nil {
+			defer unsubWake()
+		}
+		pollInterval := interval
+		if hasPush && pg.StreamPollInterval <= 0 {
+			pollInterval = 1500 * time.Millisecond
+		}
+		ticker := time.NewTicker(pollInterval)
 		defer ticker.Stop()
+		var coalesceTimer *time.Timer
+		var coalesceCh <-chan time.Time
+		stopCoalesce := func() {
+			if coalesceTimer != nil {
+				coalesceTimer.Stop()
+				coalesceTimer = nil
+				coalesceCh = nil
+			}
+		}
+		defer stopCoalesce()
 		defer func() {
 			pg.mu.Lock()
 			if pg.StreamSessionID == sessionID {
@@ -420,44 +428,66 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 			pg.mu.Unlock()
 		}()
 		consecutiveErrors := 0
+		runPoll := func() bool {
+			if s.RouteSig != nil && s.RouteSig.Peek() != shell.RouteProjects {
+				return false
+			}
+			ended, callErr := pg.fetchSessionEventsAndWake(s, sessionID)
+			if ended {
+				return true
+			}
+			if callErr {
+				consecutiveErrors++
+				if consecutiveErrors >= 5 {
+					pg.mu.Lock()
+					pg.SessionWorking[sessionID] = false
+					pg.mu.Unlock()
+					pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
+					return true
+				}
+				return false
+			}
+			consecutiveErrors = 0
+			// Stop polling cleanly once Bridge delivers a fresh snapshot reporting Resting/Closed.
+			sessSlice := s.Bridge.Sessions()
+			if sessSlice.Seq != startSeq {
+				for _, sv := range sessSlice.Sessions {
+					if sv.Id == sessionID && sv.Phase.Tag != protocol.PhaseKindWorking {
+						pg.mu.Lock()
+						pg.SessionWorking[sessionID] = false
+						pg.mu.Unlock()
+						_, _ = pg.fetchSessionEventsAndWake(s, sessionID)
+						return true
+					}
+				}
+			}
+			return false
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-pollCtx.Done():
 				return
-			case <-ticker.C:
-				if s.RouteSig != nil && s.RouteSig.Peek() != shell.RouteProjects {
+			case _, open := <-wakeCh:
+				if !open {
+					wakeCh = nil
 					continue
 				}
-				ended, callErr := pg.fetchSessionEventsAndWake(s, sessionID)
-				if ended {
+				if coalesceTimer == nil {
+					coalesceTimer = time.NewTimer(32 * time.Millisecond)
+					coalesceCh = coalesceTimer.C
+				}
+			case <-coalesceCh:
+				coalesceTimer = nil
+				coalesceCh = nil
+				if runPoll() {
 					return
 				}
-				if callErr {
-					consecutiveErrors++
-					if consecutiveErrors >= 5 {
-						pg.mu.Lock()
-						pg.SessionWorking[sessionID] = false
-						pg.mu.Unlock()
-						pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
-						return
-					}
-					continue
-				}
-				consecutiveErrors = 0
-				// Stop polling cleanly once Bridge delivers a fresh snapshot reporting Resting/Closed.
-				sessSlice := s.Bridge.Sessions()
-				if sessSlice.Seq != startSeq {
-					for _, sv := range sessSlice.Sessions {
-						if sv.Id == sessionID && sv.Phase.Tag != protocol.PhaseKindWorking {
-							pg.mu.Lock()
-							pg.SessionWorking[sessionID] = false
-							pg.mu.Unlock()
-							_, _ = pg.fetchSessionEventsAndWake(s, sessionID)
-							return
-						}
-					}
+			case <-ticker.C:
+				stopCoalesce()
+				if runPoll() {
+					return
 				}
 			}
 		}

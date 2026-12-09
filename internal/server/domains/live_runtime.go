@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/storesql"
 )
 
-const streamFlushInterval = 150 * time.Millisecond
+const streamFlushInterval = 2500 * time.Millisecond
 
 // LiveAttachment carries a local file or image attachment forwarded to a live OAR turn.
 type LiveAttachment struct {
@@ -299,13 +299,14 @@ func (w *sessionStreamWriter) onThinkingDelta(delta string) {
 	w.thinkingBuf.WriteString(delta)
 	w.thinkingDirty = true
 	isFirst := w.thinkingRev == 1
-	if !isFirst {
-		w.scheduleFlushLocked()
-	}
+	liveEv := protocol.NewSessionEvent(w.thinkingSeq, w.thinkingRev, w.agent.store.NowMS(), protocol.SessionEventTypeAssistantThinking, w.thinkingBuf.String())
+	run := w.runID
+	liveEv.Run = &run
+	w.scheduleFlushLocked()
 	w.mu.Unlock()
 
+	w.agent.updateLiveStreamEvent(w.sessionID, liveEv)
 	if isFirst {
-		w.flushPending(false)
 		w.setWorkingAction(protocol.SessionActionThinking, "thinking")
 	}
 }
@@ -329,13 +330,14 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 	w.textBuf.WriteString(delta)
 	w.textDirty = true
 	isFirst := w.textRev == 1
-	if !isFirst {
-		w.scheduleFlushLocked()
-	}
+	liveEv := protocol.NewSessionEvent(w.textSeq, w.textRev, w.agent.store.NowMS(), protocol.SessionEventTypeAssistantMessage, w.textBuf.String())
+	run := w.runID
+	liveEv.Run = &run
+	w.scheduleFlushLocked()
 	w.mu.Unlock()
 
+	w.agent.updateLiveStreamEvent(w.sessionID, liveEv)
 	if isFirst {
-		w.flushPending(false)
 		w.setWorkingAction(protocol.SessionActionSpeakingText, "responding")
 	}
 }
@@ -369,7 +371,9 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	w.mu.Unlock()
 
 	w.upsertBatch(append(pending, ev))
+	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
+	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionRunCommand, name)
 }
 
@@ -398,6 +402,7 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 	w.mu.Unlock()
 
 	w.upsert(ev)
+	w.agent.notifySessionEvent(w.sessionID)
 	w.agent.PublishSessions(context.Background())
 }
 
@@ -421,6 +426,7 @@ func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, de
 	ev.Run = &run
 	w.mu.Unlock()
 	w.upsert(ev)
+	w.agent.notifySessionEvent(w.sessionID)
 	w.agent.PublishSessions(context.Background())
 }
 
@@ -436,6 +442,7 @@ func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermission
 	w.mu.Unlock()
 
 	w.upsert(ev)
+	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionWait, req.Summary)
 }
 
@@ -451,6 +458,7 @@ func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteracti
 	w.mu.Unlock()
 
 	w.upsert(ev)
+	w.agent.notifySessionEvent(w.sessionID)
 	w.setWorkingAction(protocol.SessionActionWait, req.Question)
 }
 
@@ -477,6 +485,7 @@ func (w *sessionStreamWriter) onContextCompacted(summary string) {
 	w.mu.Unlock()
 
 	w.upsert(ev)
+	w.agent.notifySessionEvent(w.sessionID)
 	w.agent.PublishSessions(context.Background())
 }
 
@@ -509,6 +518,7 @@ func (w *sessionStreamWriter) onError(message string) {
 	w.mu.Unlock()
 
 	w.upsert(ev)
+	w.agent.notifySessionEvent(w.sessionID)
 	w.agent.PublishSessions(context.Background())
 }
 
@@ -544,7 +554,9 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	w.mu.Unlock()
 
 	w.upsertBatch(append(pending, ev))
+	w.agent.clearLiveStream(w.sessionID)
 	w.flushMu.Unlock()
+	w.agent.notifySessionEvent(w.sessionID)
 
 	ctx := context.Background()
 	s, err := w.agent.store.SQL.Session.Get(ctx, w.sessionID)

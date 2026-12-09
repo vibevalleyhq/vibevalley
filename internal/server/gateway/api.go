@@ -325,6 +325,13 @@ type Server interface {
 	Subscribe(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
 }
 
+// DirectCallServer is an optional fast-path interface implemented by in-process routers
+// to execute typed RPC calls without JSON marshal/unmarshal round-trips.
+// When handled is false, callers fall back to the standard JSON Server.Call path.
+type DirectCallServer interface {
+	CallDirect(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
+}
+
 // McpReply is the HTTP response returned by an MCP door handler.
 type McpReply struct {
 	Status          int

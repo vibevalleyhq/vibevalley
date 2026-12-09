@@ -72,6 +72,7 @@ type AgentService struct {
 	approvals       []protocol.SessionApproval
 	addedTemplates  map[string]protocol.AgentTemplate
 	remoteMachines  func() []protocol.Machine
+	liveStreams     liveStreamRegistry
 }
 
 // SetLiveRuntime attaches the live OAR runtime bridge (antigravity/agy, claude, codex, etc.)
@@ -1340,6 +1341,7 @@ func (a *AgentService) SessionEventList(ctx context.Context, req protocol.Sessio
 	if err != nil {
 		return protocol.SessionEventPage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	events = a.overlayLiveStreamEvents(req, events, limit)
 	page := protocol.SessionEventPage{
 		Events:  protocol.NonNilSlice(events),
 		HasMore: hasMore,

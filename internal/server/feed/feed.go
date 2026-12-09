@@ -146,8 +146,9 @@ type StateFeed struct {
 	inbox    *WatchTopic[protocol.InboxSlice]
 	ops      *WatchTopic[protocol.OpsSlice]
 	farm     *WatchTopic[protocol.FarmSlice]
-	dirty    atomic.Uint32
-	dirtyCh  chan struct{}
+	dirty         atomic.Uint32
+	dirtyCh       chan struct{}
+	sessionEvents sessionEventBus
 }
 
 // NewStateFeed creates an initialized StateFeed with empty slices at seq 0.
@@ -367,4 +368,5 @@ func (f *StateFeed) Close() {
 	f.inbox.Close()
 	f.ops.Close()
 	f.farm.Close()
+	f.sessionEvents.close()
 }
