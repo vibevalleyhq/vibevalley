@@ -260,6 +260,40 @@ func LoadActualColumns(ctx context.Context, pool *SqlPool, existingTables map[st
 		return out, rows.Err()
 	}
 
+	// Single-query SQLite column load via pragma_table_info table-valued function instead of N sequential PRAGMAs.
+	sqlAll := `SELECT m.name, p.cid, p.name, p.type, p."notnull", p.dflt_value, p.pk
+FROM sqlite_master AS m
+JOIN pragma_table_info(m.name) AS p
+WHERE m.type = 'table'
+ORDER BY m.name, p.cid`
+	if rows, err := pool.Reader().QueryVal(ctx, sqlAll); err == nil {
+		for rows.Next() {
+			var tbl string
+			var cid int64
+			var name, colType string
+			var notNull int64
+			var dflt *string
+			var pk int64
+			if err := rows.Scan(&tbl, &cid, &name, &colType, &notNull, &dflt, &pk); err != nil {
+				_ = rows.Close()
+				return nil, err
+			}
+			if _, want := existingTables[tbl]; !want {
+				continue
+			}
+			out[tbl] = append(out[tbl], ActualColumn{
+				Name:                   name,
+				RequiredWithoutDefault: notNull != 0 && dflt == nil && pk == 0,
+			})
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, err
+		}
+		_ = rows.Close()
+		return out, nil
+	}
+
 	for tbl := range existingTables {
 		rows, err := pool.Reader().QueryVal(ctx, SQLiteTableInfoSQL(tbl))
 		if err != nil {

@@ -147,7 +147,7 @@ func (c *CronService) PublishOps(ctx context.Context) {
 		summary = s
 	}
 	c.store.Feed.PublishOps(protocol.OpsSlice{
-		Seq:          c.store.NextSeq(ctx),
+		Seq:          c.store.NextSliceSeq(),
 		Crons:        views,
 		Media:        jobs,
 		MediaSummary: summary,

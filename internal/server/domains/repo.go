@@ -1,6 +1,7 @@
 package domains
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -11,6 +12,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/vfs"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
@@ -299,30 +301,28 @@ func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLang
 	}
 	counts := map[string]*protocol.LanguageCount{}
 	scannedFiles := 0
-	_ = filepath.WalkDir(path, func(p string, d os.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.Type()&os.ModeSymlink != 0 {
-			return nil
-		}
-		if d.IsDir() {
-			if d.Name() == ".git" || d.Name() == "node_modules" || d.Name() == "target" {
-				return filepath.SkipDir
-			}
-			return nil
+	var readBuf [64 * 1024]byte
+	_ = vfs.Walk(path, vfs.WalkOptions{
+		ExcludeDirs: []string{".git", "node_modules", "vendor", "dist", "build", "target", ".venv", "venv", "__pycache__", ".next", ".build", "Pods"},
+	}, func(entry vfs.WalkEntry) bool {
+		if entry.Kind != vfs.EntryFile {
+			return true
 		}
 		scannedFiles++
 		if scannedFiles > maxLanguageFiles {
-			return filepath.SkipAll
+			return false
 		}
-		lang := langForExt(filepath.Ext(d.Name()))
+		lang := langForExt(filepath.Ext(entry.Path))
 		if lang == "" {
-			return nil
+			return true
 		}
-		info, infoErr := d.Info()
+		fullPath := entry.Path
+		if !filepath.IsAbs(fullPath) {
+			fullPath = filepath.Join(path, filepath.FromSlash(fullPath))
+		}
+		info, infoErr := os.Stat(fullPath)
 		if infoErr != nil || !info.Mode().IsRegular() || info.Size() > maxLanguageFileBytes {
-			return nil
+			return true
 		}
 		lc := counts[lang]
 		if lc == nil {
@@ -330,15 +330,26 @@ func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLang
 			counts[lang] = lc
 		}
 		lc.Files++
-		f, openErr := os.Open(p)
+		f, openErr := os.Open(fullPath)
 		if openErr == nil {
-			raw, readErr := io.ReadAll(io.LimitReader(f, maxLanguageFileBytes))
+			var lines int64
+			var total int64
+			for total < maxLanguageFileBytes {
+				n, rerr := f.Read(readBuf[:])
+				if n > 0 {
+					lines += int64(bytes.Count(readBuf[:n], []byte{'\n'}))
+					total += int64(n)
+				}
+				if rerr == io.EOF || rerr != nil {
+					break
+				}
+			}
 			_ = f.Close()
-			if readErr == nil && len(raw) > 0 {
-				lc.Code += int64(strings.Count(string(raw), "\n") + 1)
+			if total > 0 {
+				lc.Code += lines + 1
 			}
 		}
-		return nil
+		return true
 	})
 	langs := make([]protocol.LanguageCount, 0, len(counts))
 	for _, lc := range counts {

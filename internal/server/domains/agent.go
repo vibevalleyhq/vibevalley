@@ -1919,7 +1919,7 @@ func (a *AgentService) PublishSessions(ctx context.Context) {
 		views = append(views, sessionToView(s))
 	}
 	a.store.Feed.PublishSessions(protocol.SessionsSlice{
-		Seq:      a.store.NextSeq(ctx),
+		Seq:      a.store.NextSliceSeq(),
 		Sessions: views,
 		Machines: a.MachineList(ctx),
 	})

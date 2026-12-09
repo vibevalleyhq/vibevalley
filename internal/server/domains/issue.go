@@ -41,13 +41,7 @@ func OpenIssue(ctx context.Context, store *Store) *IssueService {
 		triage:          make(map[string]protocol.BacklogTriageSuggestion),
 		dismissedTriage: make(map[string]bool),
 	}
-	issues, _ := store.SQL.Issue.All(ctx)
-	var maxN int64
-	for _, iss := range issues {
-		if iss.Number > maxN {
-			maxN = iss.Number
-		}
-	}
+	maxN, _ := store.SQL.Issue.MaxNumber(ctx)
 	svc.nextNum.Store(maxN)
 	svc.PublishBoard(ctx)
 	return svc
@@ -83,11 +77,19 @@ func (s *IssueService) SetOnDone(fn func(ctx context.Context, iss protocol.Issue
 
 // List returns issues filtered by IssueFilter, newest first.
 func (s *IssueService) List(ctx context.Context, filter protocol.IssueFilter) []protocol.Issue {
-	all, err := s.store.SQL.Issue.All(ctx)
+	includeClosed := filter.Closed != nil && *filter.Closed
+	var (
+		all []protocol.Issue
+		err error
+	)
+	if includeClosed {
+		all, err = s.store.SQL.Issue.All(ctx)
+	} else {
+		all, err = s.store.SQL.Issue.ListOpen(ctx)
+	}
 	if err != nil {
 		return []protocol.Issue{}
 	}
-	includeClosed := filter.Closed != nil && *filter.Closed
 	query := ""
 	if filter.Text != nil {
 		query = strings.ToLower(strings.TrimSpace(*filter.Text))
@@ -917,7 +919,7 @@ func (s *IssueService) PublishBoard(ctx context.Context) {
 		Channels:    channels,
 		Repos:       s.repoHealthInputs(ctx),
 		EvaluatedAt: &now,
-	}, nil, s.store.NextSeq(ctx))
+	}, nil, s.store.NextSliceSeq())
 	s.store.Feed.PublishBoard(slice)
 }
 

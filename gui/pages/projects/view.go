@@ -234,7 +234,7 @@ func renderProjectsTopBar(
 					components.IconToggleButton("folder", 13.5, locales.CommonFiles(), rightPaneOpen && activeRightTab == RightTabFiles, p).
 						Label("header-toggle-files").
 						OnClick(func() {
-							pg.refreshRepoDiskState(activeRepo)
+							pg.scheduleRepoDiskRefresh(s, activeRepo)
 							pg.switchRightHubTab(s, RightTabFiles, true)
 						})
 
@@ -242,7 +242,7 @@ func renderProjectsTopBar(
 					components.IconToggleButton("diff", 13.5, locales.ProjectsGitChanges(), rightPaneOpen && isGitTab, p).
 						Label("header-toggle-diff").
 						OnClick(func() {
-							pg.refreshRepoDiskState(activeRepo)
+							pg.scheduleRepoDiskRefresh(s, activeRepo)
 							if !rightPaneOpen || !isGitTab {
 								pg.ensureRightPaneWideForSplit(680)
 							}

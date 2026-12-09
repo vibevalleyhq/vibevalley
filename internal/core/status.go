@@ -2,7 +2,6 @@ package core
 
 import (
 	"cmp"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -406,11 +405,11 @@ func applyIssueStatuses(issues []protocol.Issue, sessions []protocol.Session) bo
 		next.Moves = StatusMoves(&next)
 		next.FillAssignmentFields()
 		if next.Status == t.Status &&
-			reflect.DeepEqual(next.Refining, t.Refining) &&
-			reflect.DeepEqual(next.Stage, t.Stage) &&
-			reflect.DeepEqual(next.Moves, t.Moves) &&
-			reflect.DeepEqual(next.AssignedAgent, t.AssignedAgent) &&
-			reflect.DeepEqual(next.Sessions, t.Sessions) {
+			issueRefiningEqual(next.Refining, t.Refining) &&
+			issueStageEqual(next.Stage, t.Stage) &&
+			issueMovesEqual(next.Moves, t.Moves) &&
+			optStringPtrEqual(next.AssignedAgent, t.AssignedAgent) &&
+			slices.Equal(next.Sessions, t.Sessions) {
 			continue
 		}
 		changes = append(changes, change{idx: i, next: next})

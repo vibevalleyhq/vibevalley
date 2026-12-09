@@ -244,7 +244,6 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 				_ = pool.Close()
 				return nil, err
 			}
-			_ = pool.ExecScript(ctx, "PRAGMA optimize(0x10002);")
 		}
 	case db.BackendPostgres:
 		pool, err = db.OpenPostgres(ctx, cfg.Postgres)

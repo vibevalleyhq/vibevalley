@@ -283,21 +283,18 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	debugSvc := domains.NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS)
 	debugSvc.SetSources(domains.DebugSources{
 		Counts: func(c context.Context) protocol.DebugStateCounts {
-			issues := issueSvc.List(c, protocol.IssueFilter{Closed: new(true)})
-			sessions := agentSvc.SessionList(c, protocol.SessionListInput{})
-			channels := channelSvc.List(c)
-			agents := agentSvc.List(c)
-			repos := repoSvc.List(c)
-			notes, _ := noteSvc.List(c, protocol.NoteListRequest{})
-			jobs := mediaSvc.JobList(c)
+			cnt := func(tbl string) uint32 {
+				n, _ := sqlSvc.Database.TableCount(c, tbl)
+				return n
+			}
 			return protocol.DebugStateCounts{
-				Issues:    uint32(len(issues)),
-				Sessions:  uint32(len(sessions)),
-				Channels:  uint32(len(channels)),
-				Agents:    uint32(len(agents)),
-				Repos:     uint32(len(repos)),
-				Notes:     uint32(len(notes)),
-				MediaJobs: uint32(len(jobs)),
+				Issues:    cnt("issue"),
+				Sessions:  cnt("session"),
+				Channels:  cnt("channel"),
+				Agents:    cnt("agent"),
+				Repos:     cnt("repo"),
+				Notes:     cnt("note"),
+				MediaJobs: cnt("media_job"),
 			}
 		},
 		Runtimes: func() []protocol.DebugRuntimeSummary {

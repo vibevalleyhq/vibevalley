@@ -46,7 +46,7 @@ func NewStore(sqlSvc *storesql.Service, clock core.Clock, home, workRoot, versio
 	if tasks == nil {
 		tasks = core.NewTaskGroup(context.Background())
 	}
-	return &Store{
+	st := &Store{
 		SQL:      sqlSvc,
 		Clock:    clock,
 		Home:     home,
@@ -56,6 +56,12 @@ func NewStore(sqlSvc *storesql.Service, clock core.Clock, home, workRoot, versio
 		Storage:  backend,
 		Tasks:    tasks,
 	}
+	if sqlSvc != nil && sqlSvc.Database != nil {
+		if maxSeq := sqlSvc.Database.MaxSeqValue(context.Background()); maxSeq > 0 {
+			st.fallbackSeq.Store(maxSeq)
+		}
+	}
+	return st
 }
 
 // NowMS returns the current unix timestamp in milliseconds.
@@ -67,10 +73,24 @@ func (s *Store) NowMS() int64 {
 func (s *Store) NextSeq(ctx context.Context) int64 {
 	if s.SQL != nil && s.SQL.Database != nil {
 		if seq, err := s.SQL.Database.NextSeq(ctx, "server", 1); err == nil {
-			s.fallbackSeq.Store(seq)
+			for {
+				cur := s.fallbackSeq.Load()
+				if seq <= cur {
+					break
+				}
+				if s.fallbackSeq.CompareAndSwap(cur, seq) {
+					break
+				}
+			}
 			return seq
 		}
 	}
+	return s.fallbackSeq.Add(1)
+}
+
+// NextSliceSeq allocates a strictly monotonic sequence number for read-only StateFeed
+// slice publishes without contending for a SQLite BEGIN IMMEDIATE writer transaction.
+func (s *Store) NextSliceSeq() int64 {
 	return s.fallbackSeq.Add(1)
 }
 

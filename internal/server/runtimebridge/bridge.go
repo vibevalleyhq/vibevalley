@@ -147,6 +147,7 @@ type Bridge struct {
 	egressMu            sync.Mutex
 	egressCheckedAt     time.Time
 	egressCountry       string
+	egressWait          chan struct{}
 	DetectEgressCountry func(ctx context.Context) string
 }
 

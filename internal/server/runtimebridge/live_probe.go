@@ -61,6 +61,20 @@ func (b *Bridge) detectEgressCountry(ctx context.Context) string {
 		b.egressMu.Unlock()
 		return cc
 	}
+	if ch := b.egressWait; ch != nil {
+		b.egressMu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ""
+		}
+		b.egressMu.Lock()
+		cc := b.egressCountry
+		b.egressMu.Unlock()
+		return cc
+	}
+	waitCh := make(chan struct{})
+	b.egressWait = waitCh
 	fn := b.DetectEgressCountry
 	b.egressMu.Unlock()
 
@@ -87,6 +101,8 @@ func (b *Bridge) detectEgressCountry(ctx context.Context) string {
 	b.egressMu.Lock()
 	b.egressCheckedAt = time.Now()
 	b.egressCountry = cc
+	b.egressWait = nil
+	close(waitCh)
 	b.egressMu.Unlock()
 	return cc
 }

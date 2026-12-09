@@ -778,7 +778,7 @@ func (c *ChannelService) PublishCollab(ctx context.Context) {
 		conns = connFn(ctx)
 	}
 	c.store.Feed.PublishCollab(protocol.CollabSlice{
-		Seq:  c.store.NextSeq(ctx),
+		Seq:  c.store.NextSliceSeq(),
 		Chat: &protocol.Chat{Channels: channels},
 		ChannelSummary: protocol.ChannelSummary{
 			UnreadTotal: unreadTotal,
@@ -799,7 +799,7 @@ func (c *ChannelService) PublishInbox(ctx context.Context) {
 		call, reason = callFn()
 	}
 	c.store.Feed.PublishInbox(protocol.InboxSlice{
-		Seq:        c.store.NextSeq(ctx),
+		Seq:        c.store.NextSliceSeq(),
 		Items:      []protocol.InboxItem{},
 		Call:       call,
 		CallReason: reason,

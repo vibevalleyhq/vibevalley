@@ -129,8 +129,8 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 			}
 		}
 	}
-	// Go adds 8 secondary indexes beyond the frozen Rust baseline manifest (VV-031).
-	const extraGoIndexes = 8
+	// Go adds 10 secondary/partial indexes beyond the frozen Rust baseline manifest (VV-031 + perf).
+	const extraGoIndexes = 10
 	if len(gotIndexes) != manifest.TotalIndexes+extraGoIndexes {
 		t.Errorf("total named index count mismatch: Go=%d expected=%d (Rust=%d + %d)", len(gotIndexes), manifest.TotalIndexes+extraGoIndexes, manifest.TotalIndexes, extraGoIndexes)
 	}

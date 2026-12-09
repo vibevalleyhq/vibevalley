@@ -67,7 +67,47 @@ func runGitCommand(repoPath string, args ...string) (string, error) {
 	return stdout.String(), nil
 }
 
-// inspectRealGitRepo queries the local Git repository on disk via real git subprocesses.
+var (
+	gitCommitCountMu    sync.RWMutex
+	gitCommitCountCache = make(map[string]cachedGitCommitCount, 32)
+)
+
+type cachedGitCommitCount struct {
+	oid   string
+	count int64
+}
+
+func cachedRevListCount(repoPath, headOID string) int64 {
+	if headOID != "" && headOID != "(initial)" {
+		gitCommitCountMu.RLock()
+		if entry, ok := gitCommitCountCache[repoPath]; ok && entry.oid == headOID {
+			gitCommitCountMu.RUnlock()
+			return entry.count
+		}
+		gitCommitCountMu.RUnlock()
+	}
+	out, err := runGitCommand(repoPath, "rev-list", "--count", "HEAD")
+	if err != nil {
+		return 0
+	}
+	n, perr := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if perr != nil {
+		return 0
+	}
+	if headOID != "" && headOID != "(initial)" {
+		gitCommitCountMu.Lock()
+		if len(gitCommitCountCache) >= 64 {
+			clear(gitCommitCountCache)
+		}
+		gitCommitCountCache[repoPath] = cachedGitCommitCount{oid: headOID, count: n}
+		gitCommitCountMu.Unlock()
+	}
+	return n
+}
+
+// inspectRealGitRepo queries the local Git repository on disk via minimal parallel git subprocesses.
+// Uses a single `git status --porcelain=v2 --branch -unormal` call for worktree detection,
+// branch name, ahead/behind, and working-tree changes, plus head-OID cached commit count.
 func inspectRealGitRepo(repoPath string) projectGitSnapshot {
 	if repoPath == "" {
 		return projectGitSnapshot{}
@@ -77,44 +117,23 @@ func inspectRealGitRepo(repoPath string) projectGitSnapshot {
 		return projectGitSnapshot{Error: "directory not found on disk"}
 	}
 
-	inside, err := runGitCommand(repoPath, "rev-parse", "--is-inside-work-tree")
-	if err != nil || strings.TrimSpace(inside) != "true" {
+	statusOut, err := runGitCommand(repoPath, "status", "--porcelain=v2", "--branch", "-unormal")
+	if err != nil {
 		return projectGitSnapshot{IsRepo: false}
 	}
 
 	snap := projectGitSnapshot{IsRepo: true}
-
-	if out, err := runGitCommand(repoPath, "rev-parse", "--abbrev-ref", "HEAD"); err == nil {
-		snap.Branch = strings.TrimSpace(out)
-	}
-	if snap.Branch == "" || snap.Branch == "HEAD" {
-		if sha, err := runGitCommand(repoPath, "rev-parse", "--short", "HEAD"); err == nil && strings.TrimSpace(sha) != "" {
-			snap.Branch = "detached@" + strings.TrimSpace(sha)
-		} else {
-			snap.Branch = "main"
-		}
+	var headOID string
+	snap.Branch, headOID, snap.Ahead, snap.Behind, snap.Changes = parseRealGitStatusV2(repoPath, statusOut)
+	if snap.Branch == "" {
+		snap.Branch = "main"
 	}
 
-	// Run independent read-only git metadata queries concurrently (VV-020).
 	var wg sync.WaitGroup
 	wg.Add(4)
 	go func() { //ward:allow bare-go
 		defer wg.Done()
-		if out, err := runGitCommand(repoPath, "rev-list", "--count", "HEAD"); err == nil {
-			if n, perr := strconv.ParseInt(strings.TrimSpace(out), 10, 64); perr == nil {
-				snap.Commits = n
-			}
-		}
-	}()
-	go func() { //ward:allow bare-go
-		defer wg.Done()
-		if out, err := runGitCommand(repoPath, "rev-list", "--left-right", "--count", "@{u}...HEAD"); err == nil {
-			fields := strings.Fields(out)
-			if len(fields) == 2 {
-				snap.Behind, _ = strconv.Atoi(fields[0])
-				snap.Ahead, _ = strconv.Atoi(fields[1])
-			}
-		}
+		snap.Commits = cachedRevListCount(repoPath, headOID)
 	}()
 	go func() { //ward:allow bare-go
 		defer wg.Done()
@@ -124,9 +143,11 @@ func inspectRealGitRepo(repoPath string) projectGitSnapshot {
 		defer wg.Done()
 		snap.CommitsList = parseRealGitCommits(repoPath, 40)
 	}()
-	snap.Changes = parseRealGitStatus(repoPath)
+	go func() { //ward:allow bare-go
+		defer wg.Done()
+		snap.Worktrees = parseRealGitWorktrees(repoPath, snap.Branch, len(snap.Changes), snap.Ahead, snap.Behind)
+	}()
 	wg.Wait()
-	snap.Worktrees = parseRealGitWorktrees(repoPath, snap.Branch, len(snap.Changes), snap.Ahead, snap.Behind)
 	return snap
 }
 
@@ -217,67 +238,154 @@ func parseRealGitWorktrees(repoPath, fallbackBranch string, changed, ahead, behi
 	return items
 }
 
-func parseRealGitStatus(repoPath string) []GitChange {
-	out, err := runGitCommand(repoPath, "status", "--porcelain=v1", "-uall")
-	if err != nil || strings.TrimSpace(out) == "" {
-		return nil
+func parseRealGitStatusV2(repoPath, out string) (branch, headOID string, ahead, behind int, changes []GitChange) {
+	var hasStaged, hasUnstaged bool
+	type rawEntry struct {
+		x, y byte
+		path string
+	}
+	var entries []rawEntry
+	for line := range strings.SplitSeq(strings.TrimRight(out, "\n"), "\n") {
+		if line == "" {
+			continue
+		}
+		switch line[0] {
+		case '#':
+			if rest, ok := strings.CutPrefix(line, "# branch.oid "); ok {
+				headOID = strings.TrimSpace(rest)
+			} else if rest, ok := strings.CutPrefix(line, "# branch.head "); ok {
+				h := strings.TrimSpace(rest)
+				if h == "(detached)" {
+					if len(headOID) >= 7 {
+						branch = "detached@" + headOID[:7]
+					} else {
+						branch = "detached"
+					}
+				} else {
+					branch = h
+				}
+			} else if rest, ok := strings.CutPrefix(line, "# branch.ab "); ok {
+				fields := strings.Fields(rest)
+				if len(fields) >= 2 {
+					ahead, _ = strconv.Atoi(strings.TrimPrefix(fields[0], "+"))
+					behind, _ = strconv.Atoi(strings.TrimPrefix(fields[1], "-"))
+				}
+			}
+		case '?':
+			if len(line) > 2 {
+				p := strings.Trim(strings.TrimSpace(line[2:]), `"`)
+				if p != "" {
+					entries = append(entries, rawEntry{x: '?', y: '?', path: p})
+				}
+			}
+		case '1':
+			fields := strings.SplitN(line, " ", 9)
+			if len(fields) == 9 && len(fields[1]) == 2 {
+				x, y := fields[1][0], fields[1][1]
+				p := strings.Trim(fields[8], `"`)
+				if x != '.' {
+					hasStaged = true
+				}
+				if y != '.' {
+					hasUnstaged = true
+				}
+				entries = append(entries, rawEntry{x: x, y: y, path: p})
+			}
+		case '2':
+			fields := strings.SplitN(line, " ", 10)
+			if len(fields) == 10 && len(fields[1]) == 2 {
+				x, y := fields[1][0], fields[1][1]
+				p := fields[9]
+				if tab := strings.IndexByte(p, '\t'); tab >= 0 {
+					p = p[:tab]
+				}
+				p = strings.Trim(p, `"`)
+				if x != '.' {
+					hasStaged = true
+				}
+				if y != '.' {
+					hasUnstaged = true
+				}
+				entries = append(entries, rawEntry{x: x, y: y, path: p})
+			}
+		case 'u':
+			fields := strings.SplitN(line, " ", 11)
+			if len(fields) == 11 {
+				hasUnstaged = true
+				entries = append(entries, rawEntry{x: 'U', y: 'U', path: strings.Trim(fields[10], `"`)})
+			}
+		}
+	}
+	if len(entries) == 0 {
+		return branch, headOID, ahead, behind, nil
 	}
 
-	unstagedStats := parseGitNumstat(repoPath, false)
-	stagedStats := parseGitNumstat(repoPath, true)
+	var unstagedStats, stagedStats map[string][2]int
+	var wg sync.WaitGroup
+	if hasUnstaged {
+		wg.Add(1)
+		go func() { //ward:allow bare-go
+			defer wg.Done()
+			unstagedStats = parseGitNumstat(repoPath, false)
+		}()
+	}
+	if hasStaged {
+		wg.Add(1)
+		go func() { //ward:allow bare-go
+			defer wg.Done()
+			stagedStats = parseGitNumstat(repoPath, true)
+		}()
+	}
+	wg.Wait()
 
-	var changes []GitChange
-	for line := range strings.SplitSeq(strings.TrimRight(out, "\n"), "\n") {
-		if len(line) < 4 {
-			continue
-		}
-		x := line[0]
-		y := line[1]
-		path := strings.TrimSpace(line[3:])
-		if idx := strings.Index(path, " -> "); idx >= 0 {
-			path = strings.TrimSpace(path[idx+4:])
-		}
-		path = strings.Trim(path, `"`)
-		if path == "" {
-			continue
-		}
-
-		// Untracked file
-		if x == '?' && y == '?' {
-			added := countFileLines(filepath.Join(repoPath, filepath.FromSlash(path)))
+	untrackedCounted := 0
+	const maxUntrackedLineCountFiles = 32
+	changes = make([]GitChange, 0, len(entries))
+	for _, e := range entries {
+		if e.x == '?' && e.y == '?' {
+			added := 0
+			if !strings.HasSuffix(e.path, "/") && untrackedCounted < maxUntrackedLineCountFiles {
+				added = countFileLines(filepath.Join(repoPath, filepath.FromSlash(e.path)))
+				untrackedCounted++
+			}
 			changes = append(changes, GitChange{
-				Path:   path,
+				Path:   e.path,
 				Status: "A",
 				Added:  added,
 				Staged: false,
 			})
 			continue
 		}
-
-		// Staged entry
-		if x != ' ' && x != '?' {
-			st := stagedStats[path]
+		if e.x != '.' && e.x != '?' {
+			st := stagedStats[e.path]
 			changes = append(changes, GitChange{
-				Path:    path,
-				Status:  string(x),
+				Path:    e.path,
+				Status:  string(e.x),
 				Added:   st[0],
 				Removed: st[1],
 				Staged:  true,
 			})
 		}
-
-		// Unstaged entry
-		if y != ' ' && y != '?' {
-			st := unstagedStats[path]
+		if e.y != '.' && e.y != '?' {
+			st := unstagedStats[e.path]
 			changes = append(changes, GitChange{
-				Path:    path,
-				Status:  string(y),
+				Path:    e.path,
+				Status:  string(e.y),
 				Added:   st[0],
 				Removed: st[1],
 				Staged:  false,
 			})
 		}
 	}
+	return branch, headOID, ahead, behind, changes
+}
+
+func parseRealGitStatus(repoPath string) []GitChange {
+	out, err := runGitCommand(repoPath, "status", "--porcelain=v2", "--branch", "-unormal")
+	if err != nil || strings.TrimSpace(out) == "" {
+		return nil
+	}
+	_, _, _, _, changes := parseRealGitStatusV2(repoPath, out)
 	return changes
 }
 

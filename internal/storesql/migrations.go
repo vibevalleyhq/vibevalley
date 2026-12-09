@@ -1134,9 +1134,9 @@ CREATE TABLE IF NOT EXISTS domain_kv (
     value_json TEXT NOT NULL,
     updated_at BIGINT NOT NULL,
     PRIMARY KEY (namespace, key)
-);
-`,
+);`,
 	),
+	perfPartialIndexesMigration,
 }
 
 // DurableMigrations is the ordered list of durable execution table migrations matching v/agent.

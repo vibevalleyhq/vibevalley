@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 
@@ -160,14 +161,16 @@ func renderProjectsSidebar(
 			pg.bumpDomains(s, DomainNav)
 		},
 		OnRefreshRepos: func() {
-			pg.fetchRepoListRPC(s)
-			pg.mu.Lock()
-			activeRepo := pg.activeRepoLocked()
-			pg.mu.Unlock()
-			if activeRepo != nil {
-				pg.refreshRepoDiskState(activeRepo)
-			}
-			pg.bumpDomains(s, DomainNav|DomainRightHub)
+			pg.runBackgroundTask("refresh-repos", func(context.Context) {
+				pg.fetchRepoListRPC(s)
+				pg.mu.Lock()
+				activeRepo := pg.activeRepoLocked()
+				pg.mu.Unlock()
+				if activeRepo != nil {
+					pg.refreshRepoDiskState(activeRepo)
+				}
+				pg.wakeDomainsFromBackground(s, DomainNav|DomainRightHub)
+			})
 		},
 		OnToggleMountForm: func() {
 			pg.mu.Lock()
