@@ -115,6 +115,7 @@ func renderAgentQuickDetailCard(s *shell.Shell, p components.Palette, st *Page, 
 			// Live workspace session, approval, eval, and assigned-issue controls.
 			renderAgentCapabilityPills(s, p, ag)
 			renderAgentSessionAndIssueOps(s, p, st, ag)
+			renderAgentMemoryPanel(s, p, st, ag)
 
 			if len(ag.Tags) > 0 {
 				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
@@ -206,6 +207,15 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 				}
 				s.Bump()
 			})
+
+			if sessID != "" {
+				zh := s != nil && s.LocaleCode() == "zh"
+				components.ActionButtonWithIcon("clock", zhOr(zh, "查看轨迹", "Open Trajectory"), components.ButtonSecondary, p).
+					Label("agent-open-trajectory").
+					OnClick(func() {
+						s.Navigate("/sessions/" + sessID)
+					})
+			}
 
 			components.ActionButtonWithIcon("stop", locales.AgentsStopSession(), components.ButtonSecondary, p).OnClick(func() {
 				if sessID == "" {

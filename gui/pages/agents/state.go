@@ -57,6 +57,7 @@ type Page struct {
 	installingAgentIDs   map[string]bool
 	installingTemplates  map[string]bool
 	highlightedAgentID   string
+	memory               *agentMemoryState
 }
 
 // New constructs an Agents page with initialized filter and editor signals.
@@ -75,6 +76,7 @@ func New() *Page {
 		activeSessionByAgent: make(map[string]string),
 		installingAgentIDs:   make(map[string]bool),
 		installingTemplates:  make(map[string]bool),
+		memory:               newAgentMemoryState(),
 	}
 }
 
