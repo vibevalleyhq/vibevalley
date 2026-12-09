@@ -3,10 +3,37 @@ package pele
 import (
 	"math"
 	"strings"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
+
+var (
+	pelePathMu    sync.RWMutex
+	pelePathCache = make(map[string]*ui.Path, 256)
+)
+
+func cachedPeleUIPath(d string) (*ui.Path, bool) {
+	pelePathMu.RLock()
+	if p, ok := pelePathCache[d]; ok {
+		pelePathMu.RUnlock()
+		return p, p != nil
+	}
+	pelePathMu.RUnlock()
+
+	parsed, err := ui.ParsePath(d)
+	if err != nil {
+		return nil, false
+	}
+	pelePathMu.Lock()
+	if len(pelePathCache) >= 1024 {
+		clear(pelePathCache)
+	}
+	pelePathCache[d] = parsed
+	pelePathMu.Unlock()
+	return parsed, true
+}
 
 // PaintOptions controls direct GPU rendering of a Pele diagram onto a mygo/ui *ui.Painter.
 type PaintOptions struct {
@@ -141,10 +168,10 @@ func (t *MyGoPainterTarget) DrawLine(x1, y1, x2, y2 float64, ds DrawStyle) {
 		t.painter.Line(t.sx(x1), t.sy(y1), t.sx(x2), t.sy(y2), sw, sc)
 		return
 	}
-	t.painter.StrokePolyline([][2]float32{
-		{t.sx(x1), t.sy(y1)},
-		{t.sx(x2), t.sy(y2)},
-	}, sw, sc)
+	var seg [2][2]float32
+	seg[0] = [2]float32{t.sx(x1), t.sy(y1)}
+	seg[1] = [2]float32{t.sx(x2), t.sy(y2)}
+	t.painter.StrokePolyline(seg[:], sw, sc)
 }
 
 func (t *MyGoPainterTarget) DrawPolygon(points [][2]float64, closed bool, ds DrawStyle) {
@@ -169,8 +196,8 @@ func (t *MyGoPainterTarget) DrawPath(d string, ds DrawStyle) {
 	if t.painter == nil || d == "" {
 		return
 	}
-	parsed, err := ui.ParsePath(d)
-	if err != nil {
+	parsed, ok := cachedPeleUIPath(d)
+	if !ok {
 		return
 	}
 	if t.curTX == 0 && t.curTY == 0 && math.Abs(t.scale-1.0) < 1e-6 && t.originX == 0 && t.originY == 0 {

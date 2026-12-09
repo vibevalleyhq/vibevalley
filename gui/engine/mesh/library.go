@@ -19,8 +19,65 @@ type Library struct {
 	PlotSoilHealthy  *Mesh
 	PlotSoilDry      *Mesh
 	PlotSoilBroken   *Mesh
-	Decorations      map[string]*Mesh
-	Crops            map[string]*Mesh
+	Decorations map[string]*Mesh
+	Crops       map[string]*Mesh
+	helpers     map[helperPartKey]*HelperMeshParts
+}
+
+type helperPartKey struct {
+	coat   math3d.ColorRGB
+	accent math3d.ColorRGB
+	hair   math3d.ColorRGB
+	hasHat bool
+}
+
+// HelperMeshParts holds cached static torso/head and swing-paired limb meshes so
+// frames animate chibi helpers via transforms with 0 heap allocations.
+type HelperMeshParts struct {
+	Body     *Mesh
+	LimbPos  *Mesh // left leg + right arm (+swing Z)
+	LimbNeg  *Mesh // right leg + left arm (-swing Z)
+}
+
+// HelperParts returns cached reusable mesh parts for a chibi helper color scheme.
+func (l *Library) HelperParts(coat, accent, hair math3d.ColorRGB, hasHat bool) *HelperMeshParts {
+	key := helperPartKey{coat: coat, accent: accent, hair: hair, hasHat: hasHat}
+	l.mu.RLock()
+	if p, ok := l.helpers[key]; ok {
+		l.mu.RUnlock()
+		return p
+	}
+	l.mu.RUnlock()
+
+	pants := math3d.HexRGB(0x283040)
+	skin := math3d.HexRGB(0xF2C29E)
+	hatCol := math3d.HexRGB(0xD8B46C)
+
+	body := New("helper_body")
+	AddBox(body, -0.18, 0.26, -0.12, 0.18, 0.66, 0.12, coat, coat.Mul(0.88))
+	AddBox(body, -0.19, 0.56, -0.13, 0.19, 0.65, 0.13, accent, accent)
+	AddBox(body, -0.17, 0.66, -0.16, 0.17, 1.00, 0.16, skin, skin.Mul(0.95))
+	AddBox(body, -0.18, 0.90, -0.18, 0.18, 1.04, 0.14, hair, hair)
+	if hasHat {
+		AddPyramid(body, 0, 1.02, 0, 0.34, 0.34, 0.22, hatCol)
+	}
+
+	limbPos := New("helper_limb_pos")
+	AddBox(limbPos, -0.14, 0.0, -0.07, -0.02, 0.28, 0.07, pants, pants)
+	AddBox(limbPos, 0.18, 0.34, -0.06, 0.26, 0.62, 0.06, coat, coat.Mul(0.85))
+
+	limbNeg := New("helper_limb_neg")
+	AddBox(limbNeg, 0.02, 0.0, -0.07, 0.14, 0.28, 0.07, pants, pants)
+	AddBox(limbNeg, -0.26, 0.34, -0.06, -0.18, 0.62, 0.06, coat, coat.Mul(0.85))
+
+	parts := &HelperMeshParts{Body: body, LimbPos: limbPos, LimbNeg: limbNeg}
+	l.mu.Lock()
+	if l.helpers == nil {
+		l.helpers = make(map[helperPartKey]*HelperMeshParts)
+	}
+	l.helpers[key] = parts
+	l.mu.Unlock()
+	return parts
 }
 
 var (
@@ -47,6 +104,7 @@ func buildDefaultLibrary() *Library {
 		PlotSoilBroken:   BuildPlotSoil(math3d.HexRGB(0x453C38)),
 		Decorations:      make(map[string]*Mesh),
 		Crops:            make(map[string]*Mesh),
+		helpers:          make(map[helperPartKey]*HelperMeshParts),
 	}
 
 	// Courtyard decorations

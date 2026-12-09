@@ -1,21 +1,16 @@
 package memory
 
 import (
-	"bufio"
 	"bytes"
 	"compress/gzip"
 	_ "embed"
-	"encoding/json"
 	"io"
 	"math"
 	"regexp"
-	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"unicode"
-	"unicode/utf8"
 )
 
 //go:embed data/zh_s.txt.gz
@@ -86,94 +81,13 @@ func gunzipText(data []byte) string {
 	return string(raw)
 }
 
-var goFloatRe = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][+-]?[0-9]+)?$`)
-
-func goParseFloat(text string) (float64, bool) {
-	if !goFloatRe.MatchString(text) {
-		return 0, false
-	}
-	v, err := strconv.ParseFloat(text, 64)
-	if err != nil {
-		return 0, false
-	}
-	return v, true
-}
-
 var (
 	dictOnce sync.Once
 	dictInst *dictionary
 )
 
 func buildDictFromGzip(gzData []byte) *dictionary {
-	gr, err := gzip.NewReader(bytes.NewReader(gzData))
-	if err != nil {
-		panic("memory: invalid gzip data: " + err.Error())
-	}
-	defer gr.Close()
-
-	var blob strings.Builder
-	blob.Grow(4 << 20)
-	entries := make([]dictEntry, 0, 360000)
-
-	scanner := bufio.NewScanner(gr)
-	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for scanner.Scan() {
-		line := scanner.Text()
-		before, after, ok0 := strings.Cut(line, " ")
-		if !ok0 {
-			continue
-		}
-		word := strings.TrimSpace(before)
-		freqText := after
-		if head, _, ok1 := strings.Cut(after, " "); ok1 {
-			freqText = head
-		}
-		freqText = strings.TrimSpace(freqText)
-		f, ok := goParseFloat(freqText)
-		if !ok || f < 2.0 {
-			continue
-		}
-		if utf8.RuneCountInString(word) < 2 {
-			f = 2.0
-		}
-		key := keyOf(word)
-		if len(key) <= math.MaxUint16 && blob.Len() <= math.MaxUint32 {
-			off := uint32(blob.Len())
-			blob.WriteString(key)
-			entries = append(entries, dictEntry{
-				offset: off,
-				length: uint16(len(key)),
-				freq:   f,
-			})
-		}
-	}
-	if err := scanner.Err(); err != nil {
-		panic("memory: gzip scan failed: " + err.Error())
-	}
-
-	blobStr := blob.String()
-	// SortStableFunc preserves input order for equal keys so first-occurrence wins during dedup.
-	slices.SortStableFunc(entries, func(a, b dictEntry) int {
-		return strings.Compare(a.word(blobStr), b.word(blobStr))
-	})
-
-	total := 0.0
-	write := 0
-	for i := range entries {
-		if write > 0 && entries[i].word(blobStr) == entries[write-1].word(blobStr) {
-			continue
-		}
-		entries[write] = entries[i]
-		total += entries[i].freq
-		write++
-	}
-	entries = entries[:write]
-
-	return &dictionary{
-		blob:    blobStr,
-		entries: entries,
-		total:   total,
-	}
+	return buildDictFromGzipFast(gzData)
 }
 
 func loadDict() *dictionary {
@@ -288,36 +202,7 @@ var (
 
 func loadEmit() *[4]map[rune]float64 {
 	emitOnce.Do(func() {
-		text := gunzipText(hmmEmitGz)
-		var raw map[string]map[string]float64
-		if err := json.Unmarshal([]byte(text), &raw); err != nil {
-			panic("memory: invalid bundled HMM table: " + err.Error())
-		}
-		for i := range emitTables {
-			emitTables[i] = make(map[rune]float64)
-		}
-		for k, v := range raw {
-			var s hmmState
-			switch k {
-			case "B":
-				s = stateB
-			case "E":
-				s = stateE
-			case "M":
-				s = stateM
-			case "S":
-				s = stateS
-			default:
-				continue
-			}
-			target := emitTables[s]
-			for chStr, prob := range v {
-				rs := []rune(chStr)
-				if len(rs) == 1 {
-					target[rs[0]] = prob
-				}
-			}
-		}
+		emitTables = parseEmitFromGzipFast(hmmEmitGz)
 	})
 	return &emitTables
 }

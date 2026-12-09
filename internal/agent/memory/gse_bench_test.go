@@ -1,9 +1,6 @@
 package memory
 
-import (
-	"encoding/json"
-	"testing"
-)
+import "testing"
 
 func BenchmarkColdLoadGSEDict(b *testing.B) {
 	b.ReportAllocs()
@@ -18,12 +15,8 @@ func BenchmarkColdLoadGSEDict(b *testing.B) {
 func BenchmarkColdLoadHMMEmit(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
-		text := gunzipText(hmmEmitGz)
-		var raw map[string]map[string]float64
-		if err := json.Unmarshal([]byte(text), &raw); err != nil {
-			b.Fatalf("json.Unmarshal: %v", err)
-		}
-		if len(raw) == 0 {
+		tables := parseEmitFromGzipFast(hmmEmitGz)
+		if len(tables[stateB]) == 0 {
 			b.Fatal("empty emit table")
 		}
 	}

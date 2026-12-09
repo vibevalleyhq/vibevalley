@@ -154,13 +154,22 @@ func (f *FarmStage) Render(frame *protocol.FarmFrame, p components.Palette, onTo
 		}).
 		Draw(func(painter *myui.Painter, bounds myui.Rect) {
 			f.mu.Lock()
+			active := f.world.HasActiveMotion()
 			if !f.Paused && !components.MotionDisabled() {
-				f.world.Update(1.0 / 30.0)
+				dt := float32(1.0 / 30.0)
+				if !active {
+					dt = float32(1.0 / 6.0)
+				}
+				f.world.Update(dt)
 			}
 			f.surface.Draw(painter, bounds, f.world)
 			f.mu.Unlock()
 			if !f.Paused && !components.MotionDisabled() {
-				painter.AnimationFrameRate(30)
+				if active {
+					painter.AnimationFrameRate(30)
+				} else {
+					painter.AnimationFrameRate(6)
+				}
 			}
 		}).
 		Children(func() {

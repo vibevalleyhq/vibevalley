@@ -357,13 +357,22 @@ func (pg *Page) renderBody(s *shell.Shell) {
 		}).
 		Draw(func(painter *myui.Painter, bounds myui.Rect) {
 			pg.mu.Lock()
+			active := pg.world.HasActiveMotion()
 			if !paused && !components.MotionDisabled() && s.DioramaClockMS == nil {
-				pg.world.Update(1.0 / 30.0)
+				dt := float32(1.0 / 30.0)
+				if !active {
+					dt = float32(1.0 / 6.0)
+				}
+				pg.world.Update(dt)
 			}
 			pg.surface.Draw(painter, bounds, pg.world)
 			pg.mu.Unlock()
 			if !paused && !components.MotionDisabled() && s.DioramaClockMS == nil {
-				painter.AnimationFrameRate(30)
+				if active {
+					painter.AnimationFrameRate(30)
+				} else {
+					painter.AnimationFrameRate(6)
+				}
 			}
 		}).
 		Children(func() {

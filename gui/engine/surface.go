@@ -20,8 +20,14 @@ type Surface struct {
 	Picker   *input.Picker
 	Lib      *mesh.Library
 
-	lastBounds myui.Rect
-	islandBase *mesh.Mesh
+	lastBounds  myui.Rect
+	islandBase  *mesh.Mesh
+	baseCanvas  *myui.Canvas
+	lastBaseKey surfaceBaseKey
+	baseValid   bool
+	fullCanvas  *myui.Canvas
+	lastFullKey surfaceFullKey
+	fullValid   bool
 }
 
 // NewSurface allocates a reusable 3D Low-Poly GPU surface.
@@ -40,6 +46,10 @@ func (s *Surface) Release() {
 	if s.Renderer != nil {
 		s.Renderer.Reset()
 	}
+	s.baseCanvas = nil
+	s.baseValid = false
+	s.fullCanvas = nil
+	s.fullValid = false
 }
 
 // Click performs isometric 3D picking at element-local (x, y) coordinates and triggers
@@ -70,25 +80,55 @@ func (s *Surface) viewportCenter(bounds myui.Rect) (float32, float32) {
 }
 
 // Draw renders the complete 3D Low-Poly Jiangnan Cyber Server-Room courtyard onto painter p.
+// Uses two-tier myui.Canvas render-to-texture caching:
+//   - Static worlds (e.g. Notes 3D cover, paused farm) blit a single cached full-frame texture.
+//   - Animated worlds blit the cached static backdrop+plinth+ground canvas and only project dynamic layers.
 func (s *Surface) Draw(p *myui.Painter, bounds myui.Rect, world *World) {
 	if p == nil || world == nil || bounds.W <= 0 || bounds.H <= 0 {
 		return
 	}
 	s.lastBounds = bounds
 	s.syncCamera(bounds, world)
-	ox, oy := s.viewportCenter(bounds)
+
+	fullKey := computeFullKey(bounds, world)
+	if s.fullValid && fullKey == s.lastFullKey && s.fullCanvas != nil {
+		p.Image(s.fullCanvas.Bitmap(), bounds, myui.FillBox)
+		return
+	}
+
 	mood := render.MoodFor(world.TimeOfDay.String())
+	if !s.baseValid || fullKey.base != s.lastBaseKey || s.baseCanvas == nil {
+		s.drawBaseLayerToCanvas(p, fullKey.base, world, mood)
+	}
 
-	// 1. Atmospheric sky gradient backdrop
-	render.PaintBackdrop(p, bounds, mood)
+	// Render full frame into fullCanvas when world is static (or first frame) so subsequent
+	// identical repaints (e.g. Notes cover on keystroke/scroll) hit the O(1) GPU blit path.
+	if s.lastFullKey.simTime == fullKey.simTime && s.lastFullKey.base == fullKey.base {
+		cv := s.ensureCanvas(&s.fullCanvas, fullKey.base.w, fullKey.base.h)
+		localBounds := myui.Rect{X: 0, Y: 0, W: float32(fullKey.base.w), H: float32(fullKey.base.h)}
+		ox, oy := s.viewportCenter(localBounds)
+		cv.Draw(p, func(cp *myui.Painter) {
+			cp.Image(s.baseCanvas.Bitmap(), localBounds, myui.FillBox)
+			s.drawDynamicLayers(cp, localBounds, world, ox, oy, mood)
+		})
+		s.lastFullKey = fullKey
+		s.fullValid = true
+		p.Image(s.fullCanvas.Bitmap(), bounds, myui.FillBox)
+		return
+	}
 
-	// 2. Reset per-frame render queue & register warm lantern / building lights
+	s.fullValid = false
+	s.lastFullKey = fullKey
+	ox, oy := s.viewportCenter(bounds)
+	p.Image(s.baseCanvas.Bitmap(), bounds, myui.FillBox)
+	s.drawDynamicLayers(p, bounds, world, ox, oy, mood)
+}
+
+func (s *Surface) drawDynamicLayers(p *myui.Painter, bounds myui.Rect, world *World, ox, oy float32, mood render.Mood) {
+	// Reset per-frame render queue & register warm lantern / building lights
 	s.Renderer.Reset()
+	s.Renderer.SetViewport(bounds)
 	s.registerLights(world)
-
-	// 3. Submit floating island base plinth & stone/grass courtyard terrace
-	s.Renderer.Submit(s.islandBase, math3d.IdentityTransform(), render.LayerPlinth, s.Camera, ox, oy, mood)
-	s.submitCourtyardGround(world, ox, oy, mood)
 
 	// 4. Submit animated water-cooling canal & koi fish
 	world.Water.Submit(s.Renderer, s.Camera, ox, oy, mood)
@@ -165,17 +205,28 @@ func (s *Surface) Draw(p *myui.Painter, bounds myui.Rect, world *World) {
 		s.Renderer.Submit(s.Lib.Decoration(d.Asset), tr, render.LayerScene, s.Camera, ox, oy, mood)
 	}
 
-	// 8. Submit A*-patrolling Low-Poly chibi helpers
+	// 8. Submit A*-patrolling Low-Poly chibi helpers (zero-alloc cached body + swung limbs)
 	for i := range world.Helpers {
 		h := world.Helpers[i]
 		bob := float32(math.Abs(math.Sin(float64(h.Phase)))) * 0.05
-		hm := mesh.BuildHelperMesh(h.Colors.Coat, h.Colors.Accent, h.Colors.Hair, h.HasHat, h.Phase)
-		tr := math3d.Transform{
+		swing := float32(math.Sin(float64(h.Phase))) * 0.08
+		parts := s.Lib.HelperParts(h.Colors.Coat, h.Colors.Accent, h.Colors.Hair, h.HasHat)
+		baseTr := math3d.Transform{
 			Pos:   math3d.V3(h.X, bob, h.Z),
 			Scale: math3d.V3(1, 1, 1),
 			Yaw:   h.Yaw,
 		}
-		s.Renderer.Submit(hm, tr, render.LayerScene, s.Camera, ox, oy, mood)
+		s.Renderer.Submit(parts.Body, baseTr, render.LayerScene, s.Camera, ox, oy, mood)
+		s64, c64 := math.Sincos(float64(h.Yaw))
+		sinY, cosY := float32(s64), float32(c64)
+		posTr := baseTr
+		posTr.Pos.X += swing * sinY
+		posTr.Pos.Z += swing * cosY
+		s.Renderer.Submit(parts.LimbPos, posTr, render.LayerScene, s.Camera, ox, oy, mood)
+		negTr := baseTr
+		negTr.Pos.X -= swing * sinY
+		negTr.Pos.Z -= swing * cosY
+		s.Renderer.Submit(parts.LimbNeg, negTr, render.LayerScene, s.Camera, ox, oy, mood)
 	}
 
 	// 9. Depth-sort back-to-front and paint all Low-Poly faces
@@ -214,45 +265,47 @@ func (s *Surface) submitCourtyardGround(world *World, ox, oy float32, mood rende
 	grassAlt := math3d.HexRGB(0x7DA36B)
 	curbStone := math3d.HexRGB(0xC2BEB2)
 
-	// Emit crisp 2x2 tile patches across the left bank (0..7) and right bank (9..16)
-	// for clean flagstone/grass checkerboard texture without excessive tile count.
+	// Emit merged runs along Z where consecutive tiles share color (e.g. full canal quays).
 	emitBank := func(x0, x1 int) {
 		for tx := x0; tx < x1; tx++ {
-			for tz := 0; tz < world.Size; tz++ {
-				var col math3d.ColorRGB
+			fx := float32(tx)
+			tileColor := func(tz int) math3d.ColorRGB {
 				isEdge := tx == x0 || tx == x1-1 || tz == 0 || tz == world.Size-1
 				isCanalQuay := tx == CanalMinX-1 || tx == CanalMaxX
 				if isCanalQuay {
-					col = curbStone
-				} else if isEdge {
-					if (tx+tz)%2 == 0 {
-						col = grassLight
-					} else {
-						col = grassAlt
-					}
-				} else if tz <= 4 {
-					// Upper architectural stone courtyard
-					if (tx+tz)%2 == 0 {
-						col = stoneLight
-					} else {
-						col = stoneAlt
-					}
-				} else {
-					// Lower garden terrace
-					if (tx+tz)%2 == 0 {
-						col = grassLight.Mix(stoneLight, 0.35)
-					} else {
-						col = grassAlt.Mix(stoneAlt, 0.35)
-					}
+					return curbStone
 				}
-				fx, fz := float32(tx), float32(tz)
-				s.Renderer.SubmitQuad(
-					math3d.V3(fx, 0, fz),
-					math3d.V3(fx, 0, fz+1),
-					math3d.V3(fx+1, 0, fz+1),
-					math3d.V3(fx+1, 0, fz),
+				if isEdge {
+					if (tx+tz)%2 == 0 {
+						return grassLight
+					}
+					return grassAlt
+				}
+				if tz <= 4 {
+					if (tx+tz)%2 == 0 {
+						return stoneLight
+					}
+					return stoneAlt
+				}
+				if (tx+tz)%2 == 0 {
+					return grassLight.Mix(stoneLight, 0.35)
+				}
+				return grassAlt.Mix(stoneAlt, 0.35)
+			}
+			for tz := 0; tz < world.Size; {
+				col := tileColor(tz)
+				runEnd := tz + 1
+				for runEnd < world.Size && tileColor(runEnd) == col {
+					runEnd++
+				}
+				s.Renderer.SubmitQuadUp(
+					math3d.V3(fx, 0, float32(tz)),
+					math3d.V3(fx, 0, float32(runEnd)),
+					math3d.V3(fx+1, 0, float32(runEnd)),
+					math3d.V3(fx+1, 0, float32(tz)),
 					col, 1.0, 0.0, render.LayerGround, s.Camera, ox, oy, mood,
 				)
+				tz = runEnd
 			}
 		}
 	}

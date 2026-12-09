@@ -1,6 +1,7 @@
 package render
 
 import (
+	"math"
 	"slices"
 
 	"github.com/egoist/mygo/style"
@@ -34,9 +35,11 @@ type projectedFace struct {
 // depth-sorts back-to-front, and paints directly onto a mygo/ui.Painter.
 // Scratch buffers are reused across frames to keep GC pressure near zero.
 type Renderer struct {
-	queue  []projectedFace
-	lights []PointLight
-	path   myui.Path
+	queue    []projectedFace
+	lights   []PointLight
+	path     myui.Path
+	viewport myui.Rect
+	hasClip  bool
 }
 
 // NewRenderer creates a reusable 3D Low-Poly renderer.
@@ -51,6 +54,13 @@ func NewRenderer() *Renderer {
 func (r *Renderer) Reset() {
 	r.queue = r.queue[:0]
 	r.lights = r.lights[:0]
+	r.hasClip = false
+}
+
+// SetViewport enables screen-space frustum culling against bounds during Submit.
+func (r *Renderer) SetViewport(bounds myui.Rect) {
+	r.viewport = bounds
+	r.hasClip = bounds.W > 0 && bounds.H > 0
 }
 
 // AddPointLight registers a warm or cyber glow light for the current frame.
@@ -75,15 +85,85 @@ func (r *Renderer) Submit(
 	if m == nil || cam == nil || len(m.Faces) == 0 {
 		return
 	}
-	viewDir := cam.ViewDirection()
+	sx, sy, sz := tr.Scale.X, tr.Scale.Y, tr.Scale.Z
+	if sx == 0 && sy == 0 && sz == 0 {
+		sx, sy, sz = 1, 1, 1
+	}
+	hasYaw := tr.Yaw != 0
+	cosY, sinY := float32(1), float32(0)
+	if hasYaw {
+		s64, c64 := math.Sincos(float64(tr.Yaw))
+		sinY, cosY = float32(s64), float32(c64)
+	}
+	px0, py0, pz0 := tr.Pos.X, tr.Pos.Y, tr.Pos.Z
 
-	for i := range m.Faces {
-		f := m.Faces[i]
+	// Frustum cull mesh AABB against viewport when SetViewport was called.
+	if r.hasClip && m.Bounds.Min.X <= m.Bounds.Max.X {
+		bMin, bMax := m.Bounds.Min, m.Bounds.Max
+		sMinX, sMinY := float32(1e9), float32(1e9)
+		sMaxX, sMaxY := float32(-1e9), float32(-1e9)
+		for cxBit := range 2 {
+			lx := bMin.X
+			if cxBit == 1 {
+				lx = bMax.X
+			}
+			lx *= sx
+			for cyBit := range 2 {
+				ly := bMin.Y
+				if cyBit == 1 {
+					ly = bMax.Y
+				}
+				ly *= sy
+				for czBit := range 2 {
+					lz := bMin.Z
+					if czBit == 1 {
+						lz = bMax.Z
+					}
+					lz *= sz
+					wx, wz := lx, lz
+					if hasYaw {
+						wx = lx*cosY + lz*sinY
+						wz = -lx*sinY + lz*cosY
+					}
+					px, py, _ := cam.Project(math3d.Vec3{X: wx + px0, Y: ly + py0, Z: wz + pz0}, offsetX, offsetY)
+					if px < sMinX {
+						sMinX = px
+					}
+					if px > sMaxX {
+						sMaxX = px
+					}
+					if py < sMinY {
+						sMinY = py
+					}
+					if py > sMaxY {
+						sMaxY = py
+					}
+				}
+			}
+		}
+		if sMaxX < r.viewport.X-2 || sMinX > r.viewport.X+r.viewport.W+2 ||
+			sMaxY < r.viewport.Y-2 || sMinY > r.viewport.Y+r.viewport.H+2 {
+			return
+		}
+	}
+
+	viewDir := cam.ViewDirection()
+	faces := m.Faces
+
+	for i := range faces {
+		f := &faces[i]
 		cnt := int(f.Count)
 		if cnt < 3 {
 			continue
 		}
-		wn := tr.ApplyNormal(f.Normal)
+		wn := f.Normal
+		if hasYaw {
+			wn = math3d.Vec3{
+				X: wn.X*cosY + wn.Z*sinY,
+				Y: wn.Y,
+				Z: -wn.X*sinY + wn.Z*cosY,
+			}
+		}
 		if !f.TwoSided && wn.Dot(viewDir) <= -0.02 {
 			continue
 		}
@@ -93,19 +173,26 @@ func (r *Renderer) Submit(
 		var depthSum float32
 		maxY := float32(-1e9)
 		for k := range cnt {
-			wp := tr.Apply(f.V[k])
+			v := f.V[k]
+			lx, ly, lz := v.X*sx, v.Y*sy, v.Z*sz
+			wx, wz := lx, lz
+			if hasYaw {
+				wx = lx*cosY + lz*sinY
+				wz = -lx*sinY + lz*cosY
+			}
+			wp := math3d.Vec3{X: wx + px0, Y: ly + py0, Z: wz + pz0}
 			cx += wp.X
 			cy += wp.Y
 			cz += wp.Z
 			if wp.Y > maxY {
 				maxY = wp.Y
 			}
-			sx, sy, d := cam.Project(wp, offsetX, offsetY)
-			pts[k] = math3d.Vec2{X: sx, Y: sy}
+			psx, psy, d := cam.Project(wp, offsetX, offsetY)
+			pts[k] = math3d.Vec2{X: psx, Y: psy}
 			depthSum += d
 		}
 		inv := 1.0 / float32(cnt)
-		center := math3d.V3(cx*inv, cy*inv, cz*inv)
+		center := math3d.Vec3{X: cx * inv, Y: cy * inv, Z: cz * inv}
 		shaded := ShadeFlat(f.Color, wn, center, f.Emissive, mood, r.lights)
 
 		r.queue = append(r.queue, projectedFace{
@@ -118,6 +205,51 @@ func (r *Renderer) Submit(
 			Stroke: f.Alpha >= 0.99,
 		})
 	}
+}
+
+// SubmitQuadUp queues a horizontal Y-up quad without computing Cross+Normalize.
+func (r *Renderer) SubmitQuadUp(
+	a, b, c, d math3d.Vec3,
+	col math3d.ColorRGB,
+	alpha, emissive float32,
+	layer RenderLayer,
+	cam *math3d.IsoCamera,
+	offsetX, offsetY float32,
+	mood Mood,
+) {
+	if cam == nil {
+		return
+	}
+	verts := [4]math3d.Vec3{a, b, c, d}
+	var pts [4]math3d.Vec2
+	var cx, cy, cz, depthSum float32
+	maxY := float32(-1e9)
+	for k := range 4 {
+		wp := verts[k]
+		cx += wp.X
+		cy += wp.Y
+		cz += wp.Z
+		if wp.Y > maxY {
+			maxY = wp.Y
+		}
+		sx, sy, dp := cam.Project(wp, offsetX, offsetY)
+		pts[k] = math3d.Vec2{X: sx, Y: sy}
+		depthSum += dp
+	}
+	center := math3d.Vec3{X: cx * 0.25, Y: cy * 0.25, Z: cz * 0.25}
+	shaded := ShadeFlat(col, math3d.Vec3{X: 0, Y: 1, Z: 0}, center, emissive, mood, r.lights)
+	if alpha <= 0 {
+		alpha = 1.0
+	}
+	r.queue = append(r.queue, projectedFace{
+		Layer:  layer,
+		Depth:  depthSum * 0.25,
+		TieY:   maxY,
+		Count:  4,
+		Pts:    pts,
+		Color:  shaded.ToStyleColor(alpha),
+		Stroke: alpha >= 0.99,
+	})
 }
 
 // SubmitQuad directly queues a single world-space quad (useful for dynamic water tiles & ground).
@@ -212,16 +344,49 @@ func (r *Renderer) Flush(p *myui.Painter) {
 
 	for i := range r.queue {
 		f := &r.queue[i]
+		cnt := int(f.Count)
 		r.path.Reset()
-		r.path.MoveTo(f.Pts[0].X, f.Pts[0].Y)
-		for k := 1; k < int(f.Count); k++ {
-			r.path.LineTo(f.Pts[k].X, f.Pts[k].Y)
+		if f.Stroke {
+			// Slightly expand opaque polygon vertices outward from centroid (~0.32px) to seal
+			// subpixel AA seams in a single FillPath pass without a second CPU-rasterized StrokePath.
+			var mx, my float32
+			for k := range cnt {
+				mx += f.Pts[k].X
+				my += f.Pts[k].Y
+			}
+			inv := 1.0 / float32(cnt)
+			mx *= inv
+			my *= inv
+			for k := range cnt {
+				dx := f.Pts[k].X - mx
+				dy := f.Pts[k].Y - my
+				adx, ady := dx, dy
+				if adx < 0 {
+					adx = -adx
+				}
+				if ady < 0 {
+					ady = -ady
+				}
+				mag := adx + ady
+				px, py := f.Pts[k].X, f.Pts[k].Y
+				if mag > 1e-4 {
+					scale := float32(0.32) / mag
+					px += dx * scale
+					py += dy * scale
+				}
+				if k == 0 {
+					r.path.MoveTo(px, py)
+				} else {
+					r.path.LineTo(px, py)
+				}
+			}
+		} else {
+			r.path.MoveTo(f.Pts[0].X, f.Pts[0].Y)
+			for k := 1; k < cnt; k++ {
+				r.path.LineTo(f.Pts[k].X, f.Pts[k].Y)
+			}
 		}
 		r.path.Close()
 		p.FillPath(&r.path, f.Color)
-		// Hairline same-color stroke seals subpixel AA seams between adjacent Low-Poly faces.
-		if f.Stroke {
-			p.StrokePath(&r.path, 0.55, f.Color)
-		}
 	}
 }

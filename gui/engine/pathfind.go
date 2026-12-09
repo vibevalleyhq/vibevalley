@@ -1,32 +1,8 @@
 package engine
 
-import "container/heap"
-
 type gridNode struct {
-	x, z int
-	g, f int
-	idx  int
-}
-
-type nodeHeap []*gridNode
-
-func (h nodeHeap) Len() int           { return len(h) }
-func (h nodeHeap) Less(i, j int) bool { return h[i].f < h[j].f }
-func (h nodeHeap) Swap(i, j int) {
-	h[i], h[j] = h[j], h[i]
-	h[i].idx = i
-	h[j].idx = j
-}
-func (h *nodeHeap) Push(x any) {
-	n := x.(*gridNode)
-	n.idx = len(*h)
-	*h = append(*h, n)
-}
-func (h *nodeHeap) Pop() any {
-	old := *h
-	n := old[len(old)-1]
-	*h = old[:len(old)-1]
-	return n
+	x, z int16
+	g, f int16
 }
 
 func iabs(v int) int {
@@ -38,7 +14,7 @@ func iabs(v int) int {
 
 // FindPath computes a shortest 4-directional path on a size x size grid using A*,
 // respecting blocked water canal tiles and building footprints while routing across
-// the Stone Arch Bridge.
+// the Stone Arch Bridge. Uses zero-allocation stack buffers for grids up to 16x16.
 func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]int {
 	if size <= 0 {
 		return nil
@@ -78,11 +54,29 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 	}
 
 	total := size * size
-	gScore := make([]int, total)
-	parent := make([]int, total)
-	closed := make([]bool, total)
+	var gStack [256]int16
+	var pStack [256]int16
+	var cStack [256]bool
+	var hStack [512]gridNode
+
+	var gScore []int16
+	var parent []int16
+	var closed []bool
+	var open []gridNode
+
+	if total <= len(gStack) {
+		gScore = gStack[:total]
+		parent = pStack[:total]
+		closed = cStack[:total]
+		open = hStack[:0]
+	} else {
+		gScore = make([]int16, total)
+		parent = make([]int16, total)
+		closed = make([]bool, total)
+		open = make([]gridNode, 0, total)
+	}
 	for i := range gScore {
-		gScore[i] = 1 << 28
+		gScore[i] = 1<<14 - 1
 		parent[i] = -1
 	}
 
@@ -90,36 +84,77 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 	goalIdx := gz*size + gx
 	gScore[startIdx] = 0
 
-	open := &nodeHeap{}
-	heap.Init(open)
-	heap.Push(open, &gridNode{x: sx, z: sz, g: 0, f: iabs(gx-sx) + iabs(gz-sz)})
+	pushHeap := func(node gridNode) {
+		open = append(open, node)
+		i := len(open) - 1
+		for i > 0 {
+			p := (i - 1) >> 1
+			if open[p].f <= open[i].f {
+				break
+			}
+			open[p], open[i] = open[i], open[p]
+			i = p
+		}
+	}
+	popHeap := func() gridNode {
+		top := open[0]
+		last := len(open) - 1
+		open[0] = open[last]
+		open = open[:last]
+		i := 0
+		for {
+			l := (i << 1) + 1
+			if l >= last {
+				break
+			}
+			best := l
+			if r := l + 1; r < last && open[r].f < open[l].f {
+				best = r
+			}
+			if open[i].f <= open[best].f {
+				break
+			}
+			open[i], open[best] = open[best], open[i]
+			i = best
+		}
+		return top
+	}
+
+	pushHeap(gridNode{x: int16(sx), z: int16(sz), g: 0, f: int16(iabs(gx-sx) + iabs(gz-sz))})
 
 	dirs := [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
 
-	for open.Len() > 0 {
-		cur := heap.Pop(open).(*gridNode)
-		ci := cur.z*size + cur.x
+	for len(open) > 0 {
+		cur := popHeap()
+		cx, cz := int(cur.x), int(cur.z)
+		ci := cz*size + cx
 		if closed[ci] {
 			continue
 		}
 		closed[ci] = true
 		if ci == goalIdx {
-			var rev [][2]int
-			for p := goalIdx; p >= 0; p = parent[p] {
-				rev = append(rev, [2]int{p % size, p / size})
+			// Count path length first so we allocate exactly once.
+			steps := 0
+			for p := goalIdx; p >= 0; p = int(parent[p]) {
+				steps++
 				if p == startIdx {
 					break
 				}
 			}
-			// Reverse into start -> goal order.
-			for i, j := 0, len(rev)-1; i < j; i, j = i+1, j-1 {
-				rev[i], rev[j] = rev[j], rev[i]
+			out := make([][2]int, steps)
+			idx := steps - 1
+			for p := goalIdx; p >= 0 && idx >= 0; p = int(parent[p]) {
+				out[idx] = [2]int{p % size, p / size}
+				idx--
+				if p == startIdx {
+					break
+				}
 			}
-			return rev
+			return out
 		}
 
 		for _, d := range dirs {
-			nx, nz := cur.x+d[0], cur.z+d[1]
+			nx, nz := cx+d[0], cz+d[1]
 			if nx < 0 || nx >= size || nz < 0 || nz >= size {
 				continue
 			}
@@ -133,9 +168,9 @@ func FindPath(size int, walkable func(x, z int) bool, sx, sz, gx, gz int) [][2]i
 			ng := cur.g + 1
 			if ng < gScore[ni] {
 				gScore[ni] = ng
-				parent[ni] = ci
-				h := iabs(gx-nx) + iabs(gz-nz)
-				heap.Push(open, &gridNode{x: nx, z: nz, g: ng, f: ng + h})
+				parent[ni] = int16(ci)
+				h := int16(iabs(gx-nx) + iabs(gz-nz))
+				pushHeap(gridNode{x: int16(nx), z: int16(nz), g: ng, f: ng + h})
 			}
 		}
 	}

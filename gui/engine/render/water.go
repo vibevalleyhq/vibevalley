@@ -190,26 +190,62 @@ func (w *WaterMesh) Submit(r *Renderer, cam *math3d.IsoCamera, offsetX, offsetY 
 		return
 	}
 	// Subdivide canal into 0.5-unit tiles along X and 1.0-unit along Z for lively faceted waves.
+	// Precompute the shared grid vertices once (e.g. 5x17=85) instead of 4x per quad (256).
 	const stepX = float32(0.5)
 	const stepZ = float32(1.0)
-	for x := float32(w.MinX); x < float32(w.MaxX)-0.01; x += stepX {
-		for z := float32(w.MinZ); z < float32(w.MaxZ)-0.01; z += stepZ {
-			h00 := w.HeightAt(x, z)
-			h01 := w.HeightAt(x, z+stepZ)
-			h11 := w.HeightAt(x+stepX, z+stepZ)
-			h10 := w.HeightAt(x+stepX, z)
+	nx := int(float32(w.MaxX-w.MinX)/stepX + 0.5)
+	nz := int(float32(w.MaxZ-w.MinZ)/stepZ + 0.5)
+	if nx > 0 && nz > 0 && nx < 16 && nz < 48 {
+		var hGrid [17][49]float32
+		for ix := 0; ix <= nx; ix++ {
+			x := float32(w.MinX) + float32(ix)*stepX
+			for iz := 0; iz <= nz; iz++ {
+				z := float32(w.MinZ) + float32(iz)*stepZ
+				hGrid[ix][iz] = w.HeightAt(x, z)
+			}
+		}
+		for ix := range nx {
+			x := float32(w.MinX) + float32(ix)*stepX
+			for iz := range nz {
+				z := float32(w.MinZ) + float32(iz)*stepZ
+				h00 := hGrid[ix][iz]
+				h01 := hGrid[ix][iz+1]
+				h11 := hGrid[ix+1][iz+1]
+				h10 := hGrid[ix+1][iz]
 
-			avgH := (h00 + h01 + h11 + h10) * 0.25
-			crestT := math3d.Clamp01((avgH-w.BaseY+0.05)/0.12)
-			col := mood.WaterDeep.Mix(mood.WaterCrest, crestT)
+				avgH := (h00 + h01 + h11 + h10) * 0.25
+				crestT := math3d.Clamp01((avgH-w.BaseY+0.05)/0.12)
+				col := mood.WaterDeep.Mix(mood.WaterCrest, crestT)
 
-			r.SubmitQuad(
-				math3d.V3(x, h00, z),
-				math3d.V3(x, h01, z+stepZ),
-				math3d.V3(x+stepX, h11, z+stepZ),
-				math3d.V3(x+stepX, h10, z),
-				col, 0.90, 0.08, LayerWater, cam, offsetX, offsetY, mood,
-			)
+				r.SubmitQuad(
+					math3d.V3(x, h00, z),
+					math3d.V3(x, h01, z+stepZ),
+					math3d.V3(x+stepX, h11, z+stepZ),
+					math3d.V3(x+stepX, h10, z),
+					col, 0.90, 0.08, LayerWater, cam, offsetX, offsetY, mood,
+				)
+			}
+		}
+	} else {
+		for x := float32(w.MinX); x < float32(w.MaxX)-0.01; x += stepX {
+			for z := float32(w.MinZ); z < float32(w.MaxZ)-0.01; z += stepZ {
+				h00 := w.HeightAt(x, z)
+				h01 := w.HeightAt(x, z+stepZ)
+				h11 := w.HeightAt(x+stepX, z+stepZ)
+				h10 := w.HeightAt(x+stepX, z)
+
+				avgH := (h00 + h01 + h11 + h10) * 0.25
+				crestT := math3d.Clamp01((avgH-w.BaseY+0.05)/0.12)
+				col := mood.WaterDeep.Mix(mood.WaterCrest, crestT)
+
+				r.SubmitQuad(
+					math3d.V3(x, h00, z),
+					math3d.V3(x, h01, z+stepZ),
+					math3d.V3(x+stepX, h11, z+stepZ),
+					math3d.V3(x+stepX, h10, z),
+					col, 0.90, 0.08, LayerWater, cam, offsetX, offsetY, mood,
+				)
+			}
 		}
 	}
 

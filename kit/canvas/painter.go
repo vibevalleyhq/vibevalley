@@ -75,21 +75,55 @@ func PaintWorld(p *ui.Painter, canvas *Canvas, options *SvgRenderOptions, offset
 		return
 	}
 
+	hasClip := clipRect.W > 0 && clipRect.H > 0
+	var wxMin, wyMin, wxMax, wyMax float64
+	if hasClip {
+		pad := 32.0 / scale
+		wxMin = (float64(clipRect.X)-offsetX)/scale - pad
+		wyMin = (float64(clipRect.Y)-offsetY)/scale - pad
+		wxMax = (float64(clipRect.X+clipRect.W)-offsetX)/scale + pad
+		wyMax = (float64(clipRect.Y+clipRect.H)-offsetY)/scale + pad
+	}
+
+	nodeRects := make(map[NodeID]Rect, len(canvas.Nodes))
+	for i := range canvas.Nodes {
+		nodeRects[canvas.Nodes[i].ID()] = canvas.Nodes[i].Rect()
+	}
+
 	tr := ui.Scaling(float32(scale), float32(scale)).Then(ui.Translation(float32(offsetX), float32(offsetY)))
 	p.Transform(tr, func() {
 		for i := range canvas.Nodes {
+			nr := canvas.Nodes[i].Rect()
+			if hasClip && (nr.X+nr.Width < wxMin || nr.X > wxMax || nr.Y+nr.Height < wyMin || nr.Y > wyMax) {
+				continue
+			}
 			paintNode(p, &canvas.Nodes[i], &palette, &opts)
 		}
 		for i := range canvas.Edges {
-			paintEdge(p, canvas, &canvas.Edges[i], &palette, &opts)
+			edge := &canvas.Edges[i]
+			fromRect, ok1 := nodeRects[edge.FromNode]
+			toRect, ok2 := nodeRects[edge.ToNode]
+			if !ok1 || !ok2 {
+				continue
+			}
+			if hasClip {
+				eb := fromRect.Union(toRect).Expand(80.0)
+				if eb.X+eb.Width < wxMin || eb.X > wxMax || eb.Y+eb.Height < wyMin || eb.Y > wyMax {
+					continue
+				}
+			}
+			paintEdgeWithRects(p, fromRect, toRect, edge, &palette, &opts)
 		}
 	})
 }
 
 func paintDotGrid(p *ui.Painter, clip ui.Rect, palette *ThemePalette, spacing, offsetX, offsetY, scale float64) {
 	step := spacing * scale
-	if step < 6.0 {
+	if step <= 0 {
 		return
+	}
+	for step < 18.0 {
+		step *= 2.0
 	}
 	dotColor := rgbaToUIColor(palette.DotColor, 1.0)
 	startX := math.Mod(offsetX-float64(clip.X), step)
@@ -300,11 +334,8 @@ func paintLinkNode(p *ui.Painter, node *LinkNode, palette *ThemePalette, opts *S
 	})
 }
 
-func paintEdge(p *ui.Painter, canvas *Canvas, edge *Edge, palette *ThemePalette, opts *SvgRenderOptions) {
-	geom, ok := ComputeEdgeGeometry(canvas, edge, opts.ArrowConfig)
-	if !ok {
-		return
-	}
+func paintEdgeWithRects(p *ui.Painter, fromRect, toRect Rect, edge *Edge, palette *ThemePalette, opts *SvgRenderOptions) {
+	geom := computeEdgeGeometryBetween(fromRect, toRect, edge, opts.ArrowConfig)
 	strokeColor := palette.Edge
 	if edge.Color != nil {
 		strokeColor = palette.ResolveColor(edge.Color)
@@ -317,17 +348,26 @@ func paintEdge(p *ui.Painter, canvas *Canvas, edge *Edge, palette *ThemePalette,
 	}
 
 	drawnCurve := TrimCurveForArrows(geom.Curve, geom.FromArrow != nil, geom.ToArrow != nil, opts.ArrowConfig.Length*0.55)
-	var path ui.Path
-	path.MoveTo(float32(drawnCurve.P0.X), float32(drawnCurve.P0.Y))
-	path.CubeTo(
-		float32(drawnCurve.P1.X), float32(drawnCurve.P1.Y),
-		float32(drawnCurve.P2.X), float32(drawnCurve.P2.Y),
-		float32(drawnCurve.P3.X), float32(drawnCurve.P3.Y),
-	)
 	if edgeStyle.Dashed {
+		var path ui.Path
+		path.MoveTo(float32(drawnCurve.P0.X), float32(drawnCurve.P0.Y))
+		path.CubeTo(
+			float32(drawnCurve.P1.X), float32(drawnCurve.P1.Y),
+			float32(drawnCurve.P2.X), float32(drawnCurve.P2.Y),
+			float32(drawnCurve.P3.X), float32(drawnCurve.P3.Y),
+		)
 		path.Dash(0, float32(edgeStyle.Dash), float32(edgeStyle.Gap))
+		p.StrokePath(&path, float32(opts.EdgeStrokeWidth), uiStroke)
+	} else {
+		// Direct GPU polyline avoids allocating huge CPU mask bitmaps for long Bezier edges.
+		const segs = 16
+		var pts [segs + 1][2]float32
+		for i := 0; i <= segs; i++ {
+			pt := drawnCurve.PointAt(float64(i) / float64(segs))
+			pts[i] = [2]float32{float32(pt.X), float32(pt.Y)}
+		}
+		p.StrokePolyline(pts[:], float32(opts.EdgeStrokeWidth), uiStroke)
 	}
-	p.StrokePath(&path, float32(opts.EdgeStrokeWidth), uiStroke)
 
 	if geom.FromArrow != nil {
 		paintArrowhead(p, *geom.FromArrow, uiStroke)
