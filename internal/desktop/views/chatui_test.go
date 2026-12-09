@@ -7,6 +7,8 @@ import (
 	"image"
 	"image/color"
 	"image/png"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -1818,5 +1820,89 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 	tester.Frame()
 	if d := views.SnapshotProjectsChatUI(wb).Draft; !strings.Contains(d, "> selected insight") {
 		t.Fatalf("expected quote action to insert blockquote into draft, got %q", d)
+	}
+}
+
+func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing.T) {
+	imgDir := filepath.Join(t.TempDir(), "antigravity-cli", "brain", "30623623-184e-449e-8491-d3034e90b9fa", "scratch")
+	if err := os.MkdirAll(imgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	imgPath := filepath.Join(imgDir, "iphone-duo-board.png")
+	img := image.NewRGBA(image.Rect(0, 0, 140, 200))
+	for y := range 200 {
+		for x := range 140 {
+			img.SetRGBA(x, y, color.RGBA{R: 86, G: 132, B: 68, A: 255})
+		}
+	}
+	var pngBuf bytes.Buffer
+	if err := png.Encode(&pngBuf, img); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(imgPath, pngBuf.Bytes(), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	fileURL := "file://" + filepath.ToSlash(imgPath)
+	rawLine := "- 工单看板（含模拟器新建 `#2`）：[iphone-duo-board.png](" + fileURL + ")"
+
+	// 1. PrepareSafeDisplayText must preserve the entire Markdown link untouched even when >140 runes.
+	safe, _, folded := views.PrepareSafeDisplayText(rawLine, 40, false)
+	if folded || safe != rawLine {
+		t.Fatalf("PrepareSafeDisplayText corrupted long Markdown file link:\n got: %q\nwant: %q", safe, rawLine)
+	}
+
+	// 2. Render inside real Projects Chat feed, hover to show image preview card, and click to open Image Lightbox.
+	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	events := []protocol.SessionEvent{
+		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeUserMessage, Text: "Show iPhone Duo screenshot"},
+		{Seq: 2, Time: 2_000, Type: protocol.SessionEventTypeAssistantMessage, Text: rawLine},
+	}
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-ux-1", events, nil, nil)
+	tester.Frame()
+
+	for _, txt := range tester.Texts() {
+		if strings.Contains(txt, "antigravity-c") || strings.Contains(txt, ".p ng") {
+			t.Fatalf("expected intact Markdown link without broken URL fragments, got text=%q", txt)
+		}
+	}
+	if !tester.HasText("iphone-duo-board.png") {
+		t.Fatalf("expected clickable iphone-duo-board.png link in chat feed, got texts=%v", tester.Texts())
+	}
+
+	// Hover shows the image preview card.
+	if err := tester.Hover("iphone-duo-board.png"); err != nil {
+		t.Fatalf("hover iphone-duo-board.png: %v", err)
+	}
+	tester.Advance(300 * time.Millisecond)
+	hoverReady := false
+	for range 60 {
+		tester.Advance(16 * time.Millisecond)
+		tester.Frame()
+		if _, ok := tester.Find("file-hover-image-bitmap"); ok {
+			hoverReady = true
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if !hoverReady {
+		t.Fatalf("expected decoded file-hover-image-bitmap inside hover card on hovering image file link")
+	}
+
+	// Click opens the in-app Paper Image Lightbox with the exact image path and dimensions.
+	if err := tester.Click("iphone-duo-board.png"); err != nil {
+		t.Fatalf("click iphone-duo-board.png: %v", err)
+	}
+	tester.Frame()
+
+	open, gotPath := views.IsImageLightboxOpen(sh)
+	if !open || gotPath != imgPath {
+		t.Fatalf("expected image lightbox open for %q, got open=%v path=%q", imgPath, open, gotPath)
+	}
+	if _, ok := tester.Find("image-lightbox-stage"); !ok {
+		t.Fatalf("expected image-lightbox-stage inside modal dialog")
 	}
 }

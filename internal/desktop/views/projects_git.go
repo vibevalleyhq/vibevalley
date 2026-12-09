@@ -407,10 +407,18 @@ func gitCommitStaged(repoPath, message string) (string, error) {
 }
 
 func readRealRepoFile(repoRoot, relPath string) (string, error) {
-	if repoRoot == "" || relPath == "" {
+	if relPath == "" {
 		return "", fmt.Errorf("no file selected")
 	}
-	full := filepath.Join(repoRoot, filepath.FromSlash(relPath))
+	full := filepath.FromSlash(relPath)
+	if !filepath.IsAbs(full) {
+		if repoRoot == "" {
+			return "", fmt.Errorf("no file selected")
+		}
+		full = filepath.Join(repoRoot, full)
+	} else {
+		full = filepath.Clean(full)
+	}
 	info, err := os.Stat(full)
 	if err != nil {
 		return "", err

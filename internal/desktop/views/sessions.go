@@ -489,15 +489,7 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 				s.Navigate(string(shell.RouteNotes) + "/" + ev.ID)
 			},
 			OnLinkPress: func(ev rich.VvLinkPressEvent) {
-				if strings.HasPrefix(ev.URL, "file://") && s.OnOpenFile != nil {
-					if parsed, ok := rich.ParseFileURL(ev.URL); ok {
-						line := 0
-						if parsed.LineStart != nil {
-							line = int(*parsed.LineStart)
-						}
-						s.OnOpenFile(parsed.Path, line)
-					}
-				}
+				handleDesktopMarkdownLink(s, nil, nil, ev.URL)
 			},
 			OnCodeCopy: func(code string) {
 				platform.ClipboardWrite(code)

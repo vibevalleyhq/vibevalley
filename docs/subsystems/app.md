@@ -15,8 +15,8 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/client/{bridge,state,rich,blocks,vdp}/` | 跨端共享客户端内核：进程内/远程桥与 `vibevalley://pair` 配对、6 路切片响应式 `Store`、原生富内容渲染、共享业务块与 `vdp.Target` 调试门 |
-| `cmd/vibevalley/`、`internal/desktop/{shell,views,workspace}/` | 桌面端入口、窗口外壳、`HostOp` 分发、工作台全部视图与多窗格工作区布局投影 |
+| `internal/client/{bridge,state,rich,blocks,vdp}/` | 跨端共享客户端内核：进程内/远程桥与 `vibevalley://pair` 配对、6 路切片响应式 `Store`、原生富内容渲染（含 `file://` 代码/图片悬浮预览卡）、共享业务块与 `vdp.Target` 调试门 |
+| `cmd/vibevalley/`、`internal/desktop/{shell,views,workspace}/` | 桌面端入口、窗口外壳、`HostOp` 分发、工作台全部视图（含分屏文件预览与全局图片灯箱）与多窗格工作区布局投影 |
 | `internal/desktop/platform/`（含 `updater/`、`island/`）、`apps/island/` | 桌面系统集成（图标、音频、编辑器、断点自更新、Swift 刘海灵动岛桥接） |
 | `cmd/vibevalley-mobile/`、`internal/mobile/{shell,screens,device}/`、`kit/ui/mobile/` | 移动端入口与 `mygo.json`、底部 5 标签触控外壳（`inbox`/`chat`/`board`/`notes`/`farm` + `pairing`）、设备凭据/触觉反馈与 Paper 触控原语 |
 

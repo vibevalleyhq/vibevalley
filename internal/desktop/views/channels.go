@@ -2778,11 +2778,7 @@ func renderChannelRichBody(s *shell.Shell, p components.Palette, cacheKey, text 
 			openMarkdownImageShare(s, raw, alt, "Channels", "")
 		},
 		OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
-			if strings.HasPrefix(linkEv.URL, "http://") || strings.HasPrefix(linkEv.URL, "https://") {
-				if c := myui.Current(); c != nil {
-					c.OpenURL(linkEv.URL)
-				}
-			}
+			handleDesktopMarkdownLink(s, nil, nil, linkEv.URL)
 		},
 		OnIssuePress: func(_ rich.VvIssuePressEvent) {
 			if s != nil {

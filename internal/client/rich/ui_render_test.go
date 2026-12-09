@@ -477,3 +477,75 @@ export function render(state, ctx) {
 		t.Fatalf("expected askAgentFix action, got %q", faultAction)
 	}
 }
+
+func TestFileLinkImageHoverPreviewCardAndClick(t *testing.T) {
+	imgPath := filepath.Join(t.TempDir(), "iphone-duo-farm.png")
+	img := image.NewRGBA(image.Rect(0, 0, 120, 90))
+	for y := range 90 {
+		for x := range 120 {
+			img.SetRGBA(x, y, color.RGBA{R: 72, G: 138, B: 88, A: 255})
+		}
+	}
+	f, err := os.Create(imgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := png.Encode(f, img); err != nil {
+		_ = f.Close()
+		t.Fatal(err)
+	}
+	_ = f.Close()
+
+	fileURL := "file://" + filepath.ToSlash(imgPath)
+	md := "- Pixelcore 2:1 等距江南像素农场（Metal 原生渲染）：[iphone-duo-farm.png](" + fileURL + ")"
+
+	var openedURL string
+	tt := myui.NewTester(func() {
+		VvMarkdown(components.LightPalette, VvMarkdownProps{
+			Source: md,
+			Size:   MarkdownSizeBase,
+			OnLinkPress: func(ev VvLinkPressEvent) {
+				openedURL = ev.URL
+			},
+		})
+	}, 720, 480)
+	tt.Frame()
+
+	if !tt.HasText("iphone-duo-farm.png") {
+		t.Fatalf("expected rendered image link label iphone-duo-farm.png, got texts=%v", tt.Texts())
+	}
+
+	// Hover over the image link -> PreviewCard opens with IMG badge, 120×90 dimensions, and decoded image stage.
+	if err := tt.Hover("iphone-duo-farm.png"); err != nil {
+		t.Fatalf("hover image link: %v", err)
+	}
+	tt.Advance(300 * time.Millisecond)
+	waitFileHoverLoadsForTest()
+	tt.Advance(32 * time.Millisecond)
+	tt.Frame()
+
+	if !tt.HasText("IMG") {
+		t.Fatalf("expected hover preview card to display IMG badge, got texts=%v", tt.Texts())
+	}
+	foundDims := false
+	for _, txt := range tt.Texts() {
+		if strings.Contains(txt, "120×90") {
+			foundDims = true
+			break
+		}
+	}
+	if !foundDims {
+		t.Fatalf("expected hover preview card to display 120×90 dimensions, got texts=%v", tt.Texts())
+	}
+	if _, ok := tt.Find("file-hover-image-open"); !ok {
+		t.Fatalf("expected hover preview card to render clickable image preview stage")
+	}
+
+	// Clicking the inline link triggers OnLinkPress with the intact file:// URL.
+	if err := tt.Click("iphone-duo-farm.png"); err != nil {
+		t.Fatalf("click image link: %v", err)
+	}
+	if openedURL != fileURL {
+		t.Fatalf("expected OnLinkPress(%q), got %q", fileURL, openedURL)
+	}
+}

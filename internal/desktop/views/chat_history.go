@@ -529,19 +529,30 @@ func wrapUnbrokenTokens(line string, limit int) string {
 		return line
 	}
 	var out strings.Builder
-	run := 0
-	for _, r := range line {
-		if r == ' ' || r == '\t' || r == '\n' {
-			run = 0
-			out.WriteRune(r)
+	out.Grow(len(line) + 8)
+	i := 0
+	for i < len(line) {
+		if line[i] == ' ' || line[i] == '\t' {
+			out.WriteByte(line[i])
+			i++
 			continue
 		}
-		if run >= limit {
-			out.WriteByte('\n')
-			run = 0
+		tokEnd := scanMarkdownSafeTokenEnd(line, i)
+		tok := line[i:tokEnd]
+		if isProtectedMarkdownToken(tok) || utf8.RuneCountInString(tok) <= limit {
+			out.WriteString(tok)
+		} else {
+			run := 0
+			for _, r := range tok {
+				if run >= limit {
+					out.WriteByte('\n')
+					run = 0
+				}
+				out.WriteRune(r)
+				run++
+			}
 		}
-		out.WriteRune(r)
-		run++
+		i = tokEnd
 	}
 	return out.String()
 }

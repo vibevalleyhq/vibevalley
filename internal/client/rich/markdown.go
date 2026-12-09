@@ -1664,7 +1664,7 @@ func renderRichInlinesAligned(
 					if label == "" {
 						label = n.URL
 					}
-					if parsed, ok := ParseFileURL(n.URL); ok {
+					if parsed, ok := ParseMarkdownLocalFileURL(n.URL); ok {
 						RenderFileLink(p, parsed, label, func(u string) {
 							if props.OnLinkPress != nil {
 								props.OnLinkPress(VvLinkPressEvent{URL: u})
@@ -1863,7 +1863,7 @@ func renderMarkdownImageInline(
 	case ResolvedImageLocalFile:
 		key := localImgCacheKey{rawSrc: trimmed, baseDir: strings.TrimSpace(baseDir)}
 		if entry, ok := getLocalImgCache().Get(key); ok {
-			renderResolvedLocalImageEntry(p, alt, trimmed, entry, onImageCopy, onImageShare, width)
+			renderResolvedLocalImageEntry(p, alt, trimmed, entry, onImageCopy, onImageShare, onLinkPress, width)
 			return
 		}
 		imgSig := myui.NewSignal(0)
@@ -1878,7 +1878,7 @@ func renderMarkdownImageInline(
 		myui.Dynamic(func() {
 			_ = imgSig.Get()
 			if entry, ok := getLocalImgCache().Get(key); ok {
-				renderResolvedLocalImageEntry(p, alt, trimmed, entry, onImageCopy, onImageShare, width)
+				renderResolvedLocalImageEntry(p, alt, trimmed, entry, onImageCopy, onImageShare, onLinkPress, width)
 				return
 			}
 			renderLocalImagePlaceholder(p, alt)

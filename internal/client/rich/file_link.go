@@ -576,7 +576,7 @@ func truncateMiddle(s string, maxChars int) string {
 	return string(runes[:keepHead]) + "…" + string(runes[total-keepTail:])
 }
 
-// RenderFileLink renders an interactive inline file link with path tooltip and click callback.
+// RenderFileLink renders an interactive inline file link with a rich hover preview card and click callback.
 func RenderFileLink(
 	p components.Palette,
 	parsed ParsedFileURL,
@@ -586,10 +586,6 @@ func RenderFileLink(
 	display := strings.TrimSpace(explicitLabel)
 	if display == "" || strings.HasPrefix(strings.ToLower(display), "file://") {
 		display = parsed.DefaultInlineLabel()
-	}
-	tip := parsed.Path
-	if badge := parsed.LineBadge(); badge != "" {
-		tip = fmt.Sprintf("%s (%s)", parsed.Path, badge)
 	}
 
 	el := myui.ButtonBase().Style(
@@ -601,7 +597,7 @@ func RenderFileLink(
 		style.Radius(components.DefaultRadii.XS),
 		style.Cursor(style.CursorPointer),
 		style.Hover(style.Background(p.Hover)),
-	).Label(display).Tooltip(tip)
+	).Label(display)
 
 	if onOpen != nil {
 		u := parsed.RawURL
@@ -609,7 +605,12 @@ func RenderFileLink(
 			onOpen(u)
 		})
 	}
+	attachFileLinkPreviewCard(el, p, parsed, onOpen)
+
 	return el.Children(func() {
+		if parsed.Kind == FilePreviewImage {
+			components.Icon("image", 12, p.Muted)
+		}
 		myui.Text(display).Style(
 			style.Font(components.DefaultTypography.Sans),
 			style.FontSize(components.DefaultTypography.SizeSM.Size),
@@ -623,98 +624,129 @@ func RenderFileLink(
 
 // RenderFileHoverCard renders an elevated preview card for an inspected local file snapshot.
 func RenderFileHoverCard(p components.Palette, parsed ParsedFileURL, snap FileHoverSnapshot) myui.Element {
+	var imgEntry cachedLocalImage
+	var imgOK bool
+	if snap.Kind == SnapshotImage || parsed.Kind == FilePreviewImage {
+		imgEntry, imgOK = getLocalImgCache().Get(localImgCacheKey{rawSrc: parsed.Path})
+	}
+	return renderFileHoverCardBody(p, parsed, snap, imgEntry, imgOK, nil)
+}
+
+func renderFileHoverCardBody(
+	p components.Palette,
+	parsed ParsedFileURL,
+	snap FileHoverSnapshot,
+	imgEntry cachedLocalImage,
+	imgOK bool,
+	onOpen func(),
+) myui.Element {
 	fileName := parsed.FileName()
 	shortDir := parsed.ShortDir()
 
-	return myui.Column().Style(
-		style.Gap(6),
-		style.Padding(8),
-		style.MaxWidth(312),
-		style.Radius(10),
-		style.Background(p.Page),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.Shadow(style.BoxShadow{Y: 6, Blur: 16, Color: p.Float}),
-	).Children(func() {
-		switch snap.Kind {
-		case SnapshotImage:
-			meta := FormatBytes(snap.Bytes)
-			if snap.HasNatural {
-				meta = fmt.Sprintf("%d×%d · %s", int(snap.NaturalWidth), int(snap.NaturalHeight), meta)
-			}
-			renderFileCardHeader(p, fileName, "IMG", meta)
-		case SnapshotTextSnippet:
-			badge := "TEXT"
-			if snap.Ext != "" {
-				badge = strings.ToUpper(snap.Ext)
-			}
-			meta := FormatBytes(snap.Bytes)
-			if lb := parsed.LineBadge(); lb != "" {
-				meta = fmt.Sprintf("%s · %s", lb, meta)
-			}
-			renderFileCardHeader(p, fileName, badge, meta)
-			myui.Column().Style(
-				style.Gap(2),
-				style.PaddingX(8),
-				style.PaddingY(6),
-				style.Radius(6),
-				style.Background(p.CodeBg),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				for _, ln := range snap.Lines {
-					attrs := []style.Attr{
-						style.Gap(8),
-						style.Align(style.Center),
-						style.PaddingX(3),
-						style.Radius(3),
-					}
-					if ln.Highlighted {
-						attrs = append(attrs, style.Background(p.Hover))
-					}
-					myui.Row().Style(attrs...).Children(func() {
-						myui.Textf("%3d", ln.Number).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(10.5),
-							style.TextColor(p.Faint),
-							style.NoWrap(true),
-						)
-						myui.Text(ln.Text).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.TextColor(p.Ink),
-							style.NoWrap(true),
-						)
-					})
+	return myui.Column().
+		Label("file-hover-card").
+		Style(
+			style.Gap(6),
+			style.Padding(8),
+			style.MaxWidth(316),
+			style.Radius(10),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{Y: 6, Blur: 18, Color: p.Float}),
+		).
+		Children(func() {
+			switch snap.Kind {
+			case SnapshotImage:
+				meta := ""
+				if snap.Bytes > 0 {
+					meta = FormatBytes(snap.Bytes)
 				}
-			})
-		case SnapshotDirectory:
-			count := fmt.Sprintf("%d items", snap.DirEntries)
-			if snap.DirCapped {
-				count = fmt.Sprintf("%d+ items", snap.DirEntries)
-			} else if snap.DirEntries == 1 {
-				count = "1 item"
+				nw, nh, hasDims := snap.NaturalWidth, snap.NaturalHeight, snap.HasNatural
+				if !hasDims && imgOK && imgEntry.hasDims {
+					nw, nh, hasDims = imgEntry.w, imgEntry.h, true
+				}
+				if hasDims {
+					if meta != "" {
+						meta = fmt.Sprintf("%d×%d · %s", int(nw), int(nh), meta)
+					} else {
+						meta = fmt.Sprintf("%d×%d", int(nw), int(nh))
+					}
+				}
+				renderFileCardHeader(p, fileName, "IMG", meta)
+				renderFileHoverImageStage(p, snap, imgEntry, imgOK, onOpen)
+			case SnapshotTextSnippet:
+				badge := "TEXT"
+				if snap.Ext != "" {
+					badge = strings.ToUpper(snap.Ext)
+				}
+				meta := FormatBytes(snap.Bytes)
+				if lb := parsed.LineBadge(); lb != "" {
+					meta = fmt.Sprintf("%s · %s", lb, meta)
+				}
+				renderFileCardHeader(p, fileName, badge, meta)
+				myui.Column().Style(
+					style.Gap(2),
+					style.PaddingX(8),
+					style.PaddingY(6),
+					style.Radius(6),
+					style.Background(p.CodeBg),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+				).Children(func() {
+					for _, ln := range snap.Lines {
+						attrs := []style.Attr{
+							style.Gap(8),
+							style.Align(style.Center),
+							style.PaddingX(3),
+							style.Radius(3),
+						}
+						if ln.Highlighted {
+							attrs = append(attrs, style.Background(p.Hover))
+						}
+						myui.Row().Style(attrs...).Children(func() {
+							myui.Textf("%3d", ln.Number).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(10.5),
+								style.TextColor(p.Faint),
+								style.NoWrap(true),
+							)
+							myui.Text(ln.Text).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(11),
+								style.TextColor(p.Ink),
+								style.NoWrap(true),
+							)
+						})
+					}
+				})
+			case SnapshotDirectory:
+				count := fmt.Sprintf("%d items", snap.DirEntries)
+				if snap.DirCapped {
+					count = fmt.Sprintf("%d+ items", snap.DirEntries)
+				} else if snap.DirEntries == 1 {
+					count = "1 item"
+				}
+				renderFileCardHeader(p, fileName, "DIR", count)
+			case SnapshotFile:
+				badge := snap.FileKind.BadgeLabel()
+				if snap.Ext != "" {
+					badge = strings.ToUpper(snap.Ext)
+				}
+				renderFileCardHeader(p, fileName, badge, FormatBytes(snap.Bytes))
+			default:
+				renderFileCardHeader(p, fileName, "MISSING", "")
 			}
-			renderFileCardHeader(p, fileName, "DIR", count)
-		case SnapshotFile:
-			badge := snap.FileKind.BadgeLabel()
-			if snap.Ext != "" {
-				badge = strings.ToUpper(snap.Ext)
-			}
-			renderFileCardHeader(p, fileName, badge, FormatBytes(snap.Bytes))
-		default:
-			renderFileCardHeader(p, fileName, "MISSING", "")
-		}
 
-		if shortDir != "" {
-			myui.Text(shortDir).Style(
-				style.Font(components.DefaultTypography.Mono),
-				style.FontSize(10.5),
-				style.TextColor(p.Faint),
-				style.NoWrap(true),
-			)
-		}
-	})
+			if shortDir != "" {
+				myui.Text(shortDir).Style(
+					style.Font(components.DefaultTypography.Mono),
+					style.FontSize(10.5),
+					style.TextColor(p.Faint),
+					style.NoWrap(true),
+				)
+			}
+		})
 }
 
 func renderFileCardHeader(p components.Palette, fileName, badge, meta string) {

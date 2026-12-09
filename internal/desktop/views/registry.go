@@ -277,7 +277,10 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	s.ReactiveMainView = true
 	s.RenderMainView = func(sh *shell.Shell) { w.RenderRoute(sh) }
 	s.RenderSplitPane = func(sh *shell.Shell) { w.RenderSplitPane(sh) }
-	s.ExtraOverlay = func(p components.Palette) { renderShareCardStudioModal(s, p) }
+	s.ExtraOverlay = func(p components.Palette) {
+		renderShareCardStudioModal(s, p)
+		renderImageLightboxModal(s, p)
+	}
 	s.OnOpenQuickSwitcher = func() { w.OpenQuickSwitcher(s, true) }
 	s.OnRouteFocusRestore = func(route shell.RouteID, _ string) {
 		if route != shell.RouteProjects {
@@ -345,14 +348,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		s.Bump()
 	}
 	s.OnOpenFile = func(path string, _ int) {
-		w.mu.Lock()
-		w.SplitMode = "viewer"
-		if path != "" {
-			w.ViewerFilePath = path
-		}
-		w.mu.Unlock()
-		s.SetSplitPaneOpen(true)
-		s.Bump()
+		openPathInSplitViewer(w, s, path)
 	}
 }
 
@@ -506,7 +502,7 @@ func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 						w.mu.Unlock()
 						surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
 							FilePath:    filePath,
-							Language:    "go",
+							Language:    detectShikiLanguage(filePath),
 							Content:     content,
 							OldContent:  oldContent,
 							DiffLines:   diffLines,

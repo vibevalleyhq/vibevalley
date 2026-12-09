@@ -16,6 +16,7 @@ func renderResolvedLocalImageEntry(
 	entry cachedLocalImage,
 	onImageCopy func(raw []byte),
 	onImageShare func(raw []byte, alt string),
+	onLinkPress func(VvLinkPressEvent),
 	width float32,
 ) {
 	if entry.status != localImgReady || entry.src == nil {
@@ -91,6 +92,15 @@ func renderResolvedLocalImageEntry(
 			}
 		})
 	}
+	openInlineImg := func() {
+		if onLinkPress != nil && imgPath != "" {
+			norm := strings.ReplaceAll(imgPath, "\\", "/")
+			if !strings.HasPrefix(norm, "/") {
+				norm = "/" + norm
+			}
+			onLinkPress(VvLinkPressEvent{URL: "file://" + norm})
+		}
+	}
 	hasActions := onImageCopy != nil || onImageShare != nil
 	if hasActions && (pw < 48 || ph < 36) {
 		myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -101,7 +111,10 @@ func renderResolvedLocalImageEntry(
 				style.Background(p.Side),
 				style.Overflow(style.Clip),
 			).Children(func() {
-				myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+				imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+				if onLinkPress != nil {
+					imgEl.Style(style.Cursor(style.CursorPointer)).OnClick(openInlineImg)
+				}
 			})
 			attachMenu(imgBox)
 			renderActions()
@@ -118,7 +131,10 @@ func renderResolvedLocalImageEntry(
 		style.Background(p.Side),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+		imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+		if onLinkPress != nil {
+			imgEl.Style(style.Cursor(style.CursorPointer)).OnClick(openInlineImg)
+		}
 		if hasActions {
 			myui.Box().Style(
 				style.Position(style.Absolute),

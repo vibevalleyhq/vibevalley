@@ -879,24 +879,7 @@ func renderChatAssistantMessage(
 					openMarkdownImageShare(s, raw, alt, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
 				},
 				OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
-					if parsed, ok := rich.ParseFileURL(linkEv.URL); ok && repo != nil {
-						rel := parsed.Path
-						if repo.Path != "" {
-							if r, err := filepath.Rel(repo.Path, parsed.Path); err == nil && !strings.HasPrefix(r, "..") {
-								rel = r
-							}
-						}
-						if parsed.LineStart != nil && *parsed.LineStart > 0 {
-							rel = fmt.Sprintf("%s:%d", rel, *parsed.LineStart)
-						}
-						st.openFileInPrimarySource(s, repo, rel)
-						return
-					}
-					if strings.HasPrefix(linkEv.URL, "http://") || strings.HasPrefix(linkEv.URL, "https://") {
-						if c := myui.Current(); c != nil {
-							c.OpenURL(linkEv.URL)
-						}
-					}
+					handleDesktopMarkdownLink(s, st, repo, linkEv.URL)
 				},
 				OnIssuePress: func(_ rich.VvIssuePressEvent) {
 					if s != nil {
@@ -2417,6 +2400,9 @@ func PlanCard(
 						Highlight:    widgets.ShikiHighlight,
 						OnCodeCopy: func(code string) {
 							platform.ClipboardWrite(code)
+						},
+						OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
+							handleDesktopMarkdownLink(s, st, nil, linkEv.URL)
 						},
 					})
 				})
