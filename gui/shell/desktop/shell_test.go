@@ -158,6 +158,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		{click: "Farm", wantRoute: shell.RouteFarm},
 		{click: "Runtimes", wantRoute: shell.RouteRuntimes},
 		{click: "Teammates", wantRoute: shell.RouteAgents},
+		{click: "Story", wantRoute: shell.RouteStory},
 		{click: "Settings", wantRoute: shell.RouteSettings},
 		{click: "Dashboard", wantRoute: shell.RouteDashboard},
 	} {

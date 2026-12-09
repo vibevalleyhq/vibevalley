@@ -30,6 +30,7 @@ import (
 	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
 	pagessessions "vibevalley.dev/vibevalley/gui/pages/sessions"
 	pagessettings "vibevalley.dev/vibevalley/gui/pages/settings"
+	pagesstory "vibevalley.dev/vibevalley/gui/pages/story"
 	pagesvideo "vibevalley.dev/vibevalley/gui/pages/video"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -71,6 +72,7 @@ type Workbench struct {
 	Inbox     *pagesinbox.Page
 	Dashboard *pagesdashboard.Page
 	Settings  *pagessettings.Page
+	Story     *pagesstory.Page
 	Sessions  *pagessessions.Page
 	Board     *pagesboard.Page
 	Notes     *pagesnotes.Page
@@ -144,6 +146,7 @@ func NewWorkbench() *Workbench {
 		Inbox:     pagesinbox.New(),
 		Dashboard: pagesdashboard.New(),
 		Settings:  pagessettings.New(),
+		Story:     pagesstory.New(),
 		Sessions:  pagessessions.New(),
 		Board:     pagesboard.New(),
 		Notes:     pagesnotes.New(),
@@ -618,6 +621,8 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 		w.Runtimes.Render(s)
 	case shell.RouteAgents:
 		w.Agents.Render(s)
+	case shell.RouteStory:
+		w.Story.Render(s)
 	case shell.RouteSettings:
 		w.Settings.Render(s)
 	case shell.RouteDevTools:

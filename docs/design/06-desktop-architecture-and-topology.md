@@ -28,6 +28,7 @@ VibeValley 在原生桌面进程（`cmd/vibevalley`）中集成 MyGo GPU 窗口�
 | `/inbox` | `inbox.go` | 收件箱汇总（工单提醒、频道提及、待批定时任务） |
 | `/library`、`/notes`、`/notes/*` | `media.go`、`video.go`、`notes*.go` | 素材库灯箱与 Note 工作台（`PageTree`、`doc`/`base`/`canvas`/`media`） |
 | `/agents`、`/runtimes`、`/repos` | `agents.go`、`runtimes.go`、`projects*.go` | 档案配置、环境探针与精力瓶、仓库列表、Git Diff 与嵌入式终端 |
+| `/story` | `gui/pages/story/*` | 组件目录与交互工作台（8 分组、浅/深/并排主题、演示/最坏数据与预算探针） |
 | `/farm` | `farm.go` | 像素江南院落与农庄手机 |
 | `/settings`、`/devtools` | `settings.go`、`devtools.go` | 多分区可检索设置页；`VIBEVALLEY_DEBUG=1` 启用 DevTools |
 

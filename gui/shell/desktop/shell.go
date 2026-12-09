@@ -48,6 +48,7 @@ const (
 	RouteFarm      RouteID = "/farm"
 	RouteRuntimes  RouteID = "/runtimes"
 	RouteAgents    RouteID = "/agents"
+	RouteStory     RouteID = "/story"
 	RouteSettings  RouteID = "/settings"
 	RouteDevTools  RouteID = "/devtools"
 )
@@ -72,6 +73,7 @@ var DefaultNavItems = []NavItem{
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
 	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.WebBasePlaceRuntimesLabel, Group: "setup"},
 	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", LabelFn: locales.WebBasePlaceTeamLabel, Group: "setup"},
+	{Route: RouteStory, Path: "/story", Icon: "catalog", Label: "Story", LabelFn: func() string { return "Story" }, Group: "setup"},
 	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", LabelFn: locales.WebBasePlaceSettingsLabel, Group: "bottom"},
 }
 
@@ -680,6 +682,9 @@ func (s *Shell) Navigate(path string) {
 	case strings.HasPrefix(p, "/agents"), strings.HasPrefix(p, "/team"):
 		s.Route = RouteAgents
 		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/agents"), "/team")
+	case strings.HasPrefix(p, "/story"):
+		s.Route = RouteStory
+		s.SubRoute = strings.TrimPrefix(p, "/story")
 	case strings.HasPrefix(p, "/settings"):
 		s.Route = RouteSettings
 		s.SubRoute = strings.TrimPrefix(p, "/settings")
@@ -737,13 +742,13 @@ func (s *Shell) Commands() []widgets.CommandItem {
 	isEn := s.LocaleCode() == "en"
 	catNav, catApp, catView, catAppearance, catDebug := "导航", "应用", "视图", "外观", "调试"
 	catIssue, catChannel, catRepo := "工单", "频道", "项目"
-	titleInbox, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools :=
-		"收件箱", "切换浅色 / 深色主题", "切换左侧栏", "快捷键一览", "快切频道 / 会话", "开发者工具"
+	titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools :=
+		"收件箱", "组件", "切换浅色 / 深色主题", "切换左侧栏", "快捷键一览", "快切频道 / 会话", "开发者工具"
 	if isEn {
 		catNav, catApp, catView, catAppearance, catDebug = "Navigate", "App", "View", "Appearance", "Debug"
 		catIssue, catChannel, catRepo = "Issue", "Channel", "Project"
-		titleInbox, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools =
-			"Inbox", "Toggle Light / Dark Theme", "Toggle Sidebar", "Keyboard Shortcuts", "Quick Switcher", "Open DevTools"
+		titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools =
+			"Inbox", "Story", "Toggle Light / Dark Theme", "Toggle Sidebar", "Keyboard Shortcuts", "Quick Switcher", "Open DevTools"
 	}
 
 	items := []widgets.CommandItem{
@@ -756,6 +761,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(RouteFarm)) }},
 		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(RouteRuntimes)) }},
 		{ID: "nav-agents", Title: locales.WebBasePlaceTeamLabel(), Category: catNav, Icon: "agents", Shortcut: FormatShortcut("Cmd+8"), Action: func() { s.Navigate(string(RouteAgents)) }},
+		{ID: "nav-story", Title: titleStory, Category: catNav, Icon: "catalog", Keywords: []string{"story", "storybook", "components", "组件", "设计系统"}, Action: func() { s.Navigate(string(RouteStory)) }},
 		{ID: "nav-inbox", Title: titleInbox, Category: catNav, Icon: "inbox", Shortcut: FormatShortcut("Cmd+I"), Action: func() { s.Navigate(string(RouteInbox)) }},
 		{ID: "nav-settings", Title: locales.WebBasePlaceSettingsLabel(), Category: catApp, Icon: "settings", Shortcut: FormatShortcut("Cmd+,"), Action: func() { s.Navigate(string(RouteSettings)) }},
 		{ID: "open-quick-switcher", Title: titleQuickSwitch, Category: catNav, Icon: "search", Shortcut: FormatShortcut("Cmd+J"), Action: func() { s.TriggerQuickSwitcher() }},
@@ -1062,6 +1068,8 @@ func (s *Shell) navItemActive(it NavItem) bool {
 		return route == RouteRuntimes || (route == RouteSettings && strings.HasPrefix(sub, "/runtimes"))
 	case RouteAgents:
 		return route == RouteAgents || (route == RouteSettings && strings.HasPrefix(sub, "/agents"))
+	case RouteStory:
+		return route == RouteStory
 	case RouteSettings:
 		return route == RouteSettings && !strings.HasPrefix(sub, "/runtimes") && !strings.HasPrefix(sub, "/agents")
 	default:
@@ -1347,6 +1355,8 @@ func routeDisplayName(r RouteID) string {
 		return "环境"
 	case RouteAgents:
 		return "队友"
+	case RouteStory:
+		return "组件"
 	case RouteSettings:
 		return "设置"
 	case RouteDevTools:
