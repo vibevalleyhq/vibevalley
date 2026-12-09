@@ -1602,7 +1602,7 @@ func (m *VennModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	return ctx.FinishPlain("venn", width, height, size, Accessible{}, content.String()), nil
 }
 
-func init() {
+func registerDiag_venn() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramVenn,
 		Section: "venn",

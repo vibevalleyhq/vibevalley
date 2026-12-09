@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func init() {
+func registerDiag_agentflow() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramAgentflow,
 		Section: "agentflow",

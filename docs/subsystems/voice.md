@@ -1,6 +1,6 @@
 # 语音
 
-实时通话、听写（ASR）与主助手旁白（`Voice`）由 `internal/server/domains/voice.go` 与 `internal/media/voice/` 管理；桌面宿主（`internal/desktop/shell/voice.go`）经进程内窄端口 `LiveVoicePort` 驱动，音频采集、播放与 MOSS Live 单 WebSocket 连接均在宿主侧完成。
+实时通话、听写（ASR）与主助手旁白（`Voice`）由 `internal/server/domains/voice.go` 与 `internal/media/voice/` 管理；桌面宿主（`gui/shell/desktop/voice.go`）经进程内窄端口 `LiveVoicePort` 驱动，音频采集、播放与 MOSS Live 单 WebSocket 连接均在宿主侧完成。
 
 ## 管什么，不管什么
 
@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`internal/server/domains/voice.go`（服务端窄端口与快工具/委托编排）、`internal/media/moss/`（MOSS Live 协议栈：`session.go`、`bridge.go`、`delegation_protocol.go`、视频帧 `frame.go`、纯 Go `purego` Opus `opus.go` 与扩展模态）、`internal/media/voice/`（原生通话/ASR 状态机）与 `kit/voiceio/` + `internal/desktop/platform/audio_devices.go`（零 CGO 音频设备与采集播放）。接口见 [capabilities.md](../reference/capabilities.md)（`voice.*`）。
+`internal/server/domains/voice.go`（服务端窄端口与快工具/委托编排）、`internal/media/moss/`（MOSS Live 协议栈：`session.go`、`bridge.go`、`delegation_protocol.go`、视频帧 `frame.go`、纯 Go `purego` Opus `opus.go` 与扩展模态）、`internal/media/voice/`（原生通话/ASR 状态机）与 `kit/voiceio/` + `gui/host/platform/audio_devices.go`（零 CGO 音频设备与采集播放）。接口见 [capabilities.md](../reference/capabilities.md)（`voice.*`）。
 
 ## 实时通话链路
 

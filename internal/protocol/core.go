@@ -166,6 +166,7 @@ type CollabSlice struct {
 	Chat           *Chat             `json:"chat,omitempty"`
 	ChannelSummary ChannelSummary    `json:"channelSummary"`
 	Connectors     []ConnectorStatus `json:"connectors"`
+	Users          []UserSummary     `json:"users,omitempty"`
 }
 
 func (s CollabSlice) MarshalJSON() ([]byte, error) {

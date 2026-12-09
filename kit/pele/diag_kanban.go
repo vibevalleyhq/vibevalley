@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_kanban() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramKanban,
 		Section: "kanban",

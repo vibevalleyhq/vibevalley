@@ -10,7 +10,7 @@
 
 ## 叫法
 
-- 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](../concepts.md)），不用农场皮肤隐喻；种地隐喻只留在 `internal/desktop/views/farm.go`、`kit/pixel/` 与 `internal/server/domains/game.go`。
+- 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](../concepts.md)），不用农场皮肤隐喻；种地隐喻只留在 `gui/pages/farm/farm.go`、`gui/engine/` 与 `internal/server/domains/game.go`。
 - 用户文案放 `locales/zh-Hans.json` 与 `locales/en.json`，改后跑 `just i18n-gen` 生成 `locales/catalog_gen.go` 并经 `just i18n-check` 校验；用语照 [用语表](../README.md#用语)；代码注释用英文。
 
 ## 空值与边界解码
@@ -29,7 +29,7 @@
 |---|---|
 | 为什么 / 不显然的坑 | `// A worktree with changes stays where it is: removing it would lose them.` |
 | 顺序、锁与安全边界 | `// Release mu before git subprocess so UI reads never block on disk I/O.` |
-| 格式、单位、特殊值与跨处同步 | `// 0..1, 0.5 is noon.` / `// Must match ReleaseManifest in internal/desktop/platform/updater.go.` |
+| 格式、单位、特殊值与跨处同步 | `// 0..1, 0.5 is noon.` / `// Must match ReleaseManifest in gui/host/updater.go.` |
 | 门禁豁免与原因 | `//ward:allow <rule> -- <reason>` |
 
 ### 不建议写

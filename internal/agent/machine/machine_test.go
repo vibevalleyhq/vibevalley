@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
 )
@@ -103,14 +104,14 @@ func TestMachineServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
 		t.Fatalf("expected only local machine initially, got %+v", list)
 	}
 
-	incoming := make(chan protocol.MachineWireFrame, 8)
-	outgoing := make(chan protocol.MachineWireFrame, 8)
+	incoming := make(chan machineproto.MachineWireFrame, 8)
+	outgoing := make(chan machineproto.MachineWireFrame, 8)
 	svc.AcceptConnection(incoming, outgoing)
 
 	// Send Hello for an ephemeral remote machine.
-	incoming <- protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineHello,
-		MachineHello: &protocol.MachineHello{
+	incoming <- machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineHello,
+		MachineHello: &machineproto.MachineHello{
 			MachineId: "remote-1",
 			Name:      "Linux Box",
 			Platform:  protocol.MachinePlatformLinux,
@@ -123,7 +124,7 @@ func TestMachineServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
 
 	select {
 	case ack := <-outgoing:
-		if ack.Type != protocol.MachineWireFrameTypeMachineHelloAck || ack.MachineHelloAck == nil || ack.MachineHelloAck.MachineId != "remote-1" {
+		if ack.Type != machineproto.MachineWireFrameTypeMachineHelloAck || ack.MachineHelloAck == nil || ack.MachineHelloAck.MachineId != "remote-1" {
 			t.Fatalf("unexpected hello ack frame: %+v", ack)
 		}
 	case <-time.After(2 * time.Second):
@@ -135,16 +136,16 @@ func TestMachineServiceHelloInventoryAttachmentAndDisconnect(t *testing.T) {
 	}
 
 	// Send AttachmentFetch request and verify base64 payload reply.
-	incoming <- protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineAttachmentFetch,
-		MachineAttachmentFetch: &protocol.MachineAttachmentFetch{
+	incoming <- machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineAttachmentFetch,
+		MachineAttachmentFetch: &machineproto.MachineAttachmentFetch{
 			RequestId:    "req-att-1",
 			AttachmentId: "att-1",
 		},
 	}
 	select {
 	case resp := <-outgoing:
-		if resp.Type != protocol.MachineWireFrameTypeMachineAttachmentData || resp.MachineAttachmentData == nil || resp.MachineAttachmentData.RequestId != "req-att-1" {
+		if resp.Type != machineproto.MachineWireFrameTypeMachineAttachmentData || resp.MachineAttachmentData == nil || resp.MachineAttachmentData.RequestId != "req-att-1" {
 			t.Fatalf("unexpected attachment result frame: %+v", resp)
 		}
 		data := resp.MachineAttachmentData

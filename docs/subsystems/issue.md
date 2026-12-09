@@ -20,7 +20,7 @@
 |---|---|
 | `internal/server/domains/issue.go`、`internal/server/orchestration.go` | 工单建单/评论/排队/收单与跨层编排（`issue` 领域零直接耦合运行时，由 `cmd/ward` 守卫） |
 | `internal/server/runtimebridge/`、`internal/core/{issue_model,moves,deps,refine}.go` | 运行时桥接、状态派生、合法挪动、DAG 依赖与起草纯规则 |
-| `internal/note/acceptance.go`、`internal/server/domains/cron.go`、`internal/storesql/{issue,cron}.go` | 隐藏验收表规则、定时任务调度与双后端持久化 |
+| `internal/note/acceptance.go`、`internal/server/domains/cron.go`、`internal/store/{issue,cron}.go` | 隐藏验收表规则、定时任务调度与双后端持久化 |
 
 接口见 [capabilities.md](../reference/capabilities.md)（`issue.*`、`cron.*`），CLI 为 `vibevalley-cli issue ...`。
 
@@ -50,7 +50,7 @@ stateDiagram-v2
 - **单轮结局只认 `issue_report`**：有效交回且无待答问题才进 `in_review`；提问/失败/中断保持 `in_progress`。
 - **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派只读审查。
 - **隐藏验收表真源**：建单同步创建隐藏 `base` 验收表（`Issue.acceptanceNoteId`），派发后标准行锁定，`issue_report.checks` 按行 id 回写进度。
-- **看板交互状态机**：`internal/desktop/views/board_fsm.go` 与 `board_drag.go` 单向消费切片并管理拖拽状态。
+- **看板交互状态机**：`gui/pages/board/fsm.go` 与 `drag.go` 单向消费切片并管理拖拽状态。
 
 ## 怎么走
 
@@ -81,5 +81,5 @@ stateDiagram-v2
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/storesql/... ./internal/server/... ./internal/desktop/views/...`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/... ./gui/pages/board/... ./gui/desktop/...`
 - `go run ./cmd/ward guard`、`go run ./cmd/ward doctor`

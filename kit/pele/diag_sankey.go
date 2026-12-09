@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_sankey() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramSankey,
 		Section: "sankey",

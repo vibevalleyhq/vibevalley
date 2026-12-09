@@ -13,7 +13,7 @@
 | 位置 | 职责 |
 |---|---|
 | `internal/server/{config,app}.go`、`internal/server/domains/setting.go` | 组装服务端配置（默认仅绑 `127.0.0.1`）；`Setting` 校验、脱敏与就绪态计算 |
-| `internal/env/`、`internal/desktop/views/settings.go` | 发布通道目录/端口约定与桌面端两级设置页 |
+| `internal/env/`、`gui/pages/settings/` | 发布通道目录/端口约定与桌面端两级设置页 |
 
 接口见 [capabilities.md](../reference/capabilities.md)（`setting.{get,validate,update}`）。
 

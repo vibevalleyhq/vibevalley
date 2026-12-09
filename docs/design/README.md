@@ -15,8 +15,8 @@ VibeValley 在同一套核心状态与协议之上提供两张视觉皮肤，分
 
 | 载体 | 技术栈 | 代码位置 | 样式与令牌来源 |
 | --- | --- | --- | --- |
-| **MyGo 桌面工作台与外壳** | 纯 Go 1.27 + MyGo（`github.com/egoist/mygo`，`CGO_ENABLED=0`） | `internal/desktop/{shell,views}/`、`kit/ui/`、`internal/rich/` | `design/tokens.json`、`kit/ui/components/tokens.go` |
-| **纯 Go Pixelcore 像素农场** | 纯 Go 2:1 等距像素延迟光照引擎 + MyGo GPU 纹理上传 | `kit/pixel/`、`internal/desktop/views/farm.go` | `kit/pixel/palette.go`、`kit/pixel/mood.go` |
+| **MyGo 桌面工作台与外壳** | 纯 Go 1.27 + MyGo（`github.com/egoist/mygo`，`CGO_ENABLED=0`） | `gui/shell/desktop/、gui/desktop/`、`gui/mobile/`、`gui/design/`、`gui/components/rich/` | `design/tokens.json`、`gui/design/tokens.go` |
+| **纯 Go 3D Low-Poly 农场** | 纯 Go 等距 3D Low-Poly 画家排序 + Flat Shading + MyGo GPU 绘制 | `gui/engine/`、`gui/pages/farm/farm.go` | `gui/engine/render/lighting.go`、`gui/engine/mesh/library.go` |
 | **macOS 刘海灵动岛** | Swift `NSPanel` + AppKit / SwiftUI | `apps/island/Sources/VibeValleyIsland/`、`apps/island/Sources/IslandCore/` | 内部同步暖棕色与状态四色 |
 
 ## 章节总览
@@ -25,7 +25,7 @@ VibeValley 在同一套核心状态与协议之上提供两张视觉皮肤，分
 | --- | --- | --- |
 | 总览 | [README.md](README.md) | 双皮职责、三大渲染载体与全篇索引 |
 | 第一篇 | [01-philosophy-and-tokens.md](01-philosophy-and-tokens.md) | 设计哲学、表面色阶、语义四色、圆角矩阵、边框阴影、字体图标梯级与动效曲线 |
-| 第二篇 | [02-atomic-components.md](02-atomic-components.md) | 按钮、表单、开关、状态标签、弹窗分栏、领域原子与 `kit/ui` 组件对照 |
+| 第二篇 | [02-atomic-components.md](02-atomic-components.md) | 按钮、表单、开关、状态标签、弹窗分栏、领域原子与 `gui/design` 组件对照 |
 | 第三篇 | [03-conversation-and-work-streams.md](03-conversation-and-work-streams.md) | 频道消息流、斜杠指令 Composer、运行中心 `/runs` 与瀑布轨迹、工单看板、档案与额度 |
 | 第四篇 | [04-motion-and-pixel-rendering.md](04-motion-and-pixel-rendering.md) | 工作台微交互、纯 Go Pixelcore 像素渲染、昼夜光影、细雨粒子与小人寻路 |
 | 第五篇 | [05-audiovisual-and-artifacts.md](05-audiovisual-and-artifacts.md) | 音频独占租约与 PCM/语音通话、程序化音效合成、素材库与灯箱、分栏、Note 笔记、Diff/文件/终端链接 |

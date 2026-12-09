@@ -207,19 +207,20 @@ type UserProfile struct {
 }
 
 type SettingsStatus struct {
-	File           string                `json:"file"`
-	Home           string                `json:"home"`
-	Paths          SpacePaths            `json:"paths"`
-	Version        string                `json:"version"`
-	Locale         Locale                `json:"locale"`
-	DeepseekApiKey KeyStatus             `json:"deepseekApiKey"`
-	GithubToken    KeyStatus             `json:"githubToken"`
-	Voice          VoiceSettings         `json:"voice"`
-	VoiceDefaults  VoiceSettings         `json:"voiceDefaults"`
-	Readiness      map[Feature]Readiness `json:"readiness"`
-	MemorySources  []MemorySource        `json:"memorySources"`
-	Profile        *UserProfile          `json:"profile,omitempty"`
-	StorageBackend *string               `json:"storageBackend,omitempty"`
+	File            string                  `json:"file"`
+	Home            string                  `json:"home"`
+	Paths           SpacePaths              `json:"paths"`
+	Version         string                  `json:"version"`
+	Locale          Locale                  `json:"locale"`
+	DeepseekApiKey  KeyStatus               `json:"deepseekApiKey"`
+	GithubToken     KeyStatus               `json:"githubToken"`
+	Voice           VoiceSettings           `json:"voice"`
+	VoiceDefaults   VoiceSettings           `json:"voiceDefaults"`
+	Readiness       map[Feature]Readiness   `json:"readiness"`
+	MemorySources   []MemorySource          `json:"memorySources"`
+	Profile         *UserProfile            `json:"profile,omitempty"`
+	StorageBackend  *string                 `json:"storageBackend,omitempty"`
+	ConnectorOutbox ConnectorOutboxSettings `json:"connectorOutbox"`
 }
 
 func (s SettingsStatus) MarshalJSON() ([]byte, error) {
@@ -242,10 +243,11 @@ type MemorySourceUpdate struct {
 }
 
 type SettingsUpdate struct {
-	Locale         *Locale               `json:"locale,omitempty"`
-	DeepseekApiKey *string               `json:"deepseekApiKey,omitempty"`
-	GithubToken    *string               `json:"githubToken,omitempty"`
-	Voice          *SettingsUpdateVoice  `json:"voice,omitempty"`
-	MemorySources  *[]MemorySourceUpdate `json:"memorySources,omitempty"`
-	Profile        *UserProfile          `json:"profile,omitempty"`
+	Locale          *Locale                  `json:"locale,omitempty"`
+	DeepseekApiKey  *string                  `json:"deepseekApiKey,omitempty"`
+	GithubToken     *string                  `json:"githubToken,omitempty"`
+	Voice           *SettingsUpdateVoice     `json:"voice,omitempty"`
+	MemorySources   *[]MemorySourceUpdate    `json:"memorySources,omitempty"`
+	Profile         *UserProfile             `json:"profile,omitempty"`
+	ConnectorOutbox *ConnectorOutboxSettings `json:"connectorOutbox,omitempty"`
 }

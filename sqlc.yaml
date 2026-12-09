@@ -1,0 +1,29 @@
+version: "2"
+sql:
+  - engine: "sqlite"
+    schema: "pkg/db/sqlite/schema.sql"
+    queries: "pkg/db/sqlite/queries"
+    gen:
+      go:
+        package: "sqlitegen"
+        out: "pkg/db/sqlite/generated"
+        sql_package: "database/sql"
+        emit_empty_slices: true
+  - engine: "postgresql"
+    schema: "pkg/db/postgres/schema.sql"
+    queries: "pkg/db/postgres/queries"
+    gen:
+      go:
+        package: "postgresgen"
+        out: "pkg/db/postgres/generated"
+        sql_package: "database/sql"
+        emit_empty_slices: true
+  - engine: "sqlite"
+    schema: "pkg/db/sqlite/client/schema.sql"
+    queries: "pkg/db/sqlite/client/queries"
+    gen:
+      go:
+        package: "sqliteclientgen"
+        out: "pkg/db/sqlite/client/generated"
+        sql_package: "database/sql"
+        emit_empty_slices: true

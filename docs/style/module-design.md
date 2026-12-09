@@ -33,7 +33,7 @@
 
 - **进门一次解析**：HTTP（`internal/server/gateway/http.go`）、CLI（`internal/cli/`）、`settings.json`（`internal/env/`）在边界一次解码为强类型结构体，格式错即返回结构化错误，不兜底。
 - **密钥与路径安全**：密钥包进 `kit/core.Secret[string]`，显式 `Expose()` 取原文；文件与仓库路径经 `kit/core.NewRootedPath` 阻断穿越；外部 HTTP 抓取经 `kit/net.NewSSRFSafeClient` 防 SSRF。
-- **单一持久化**：全部业务持久化走 `internal/storesql`，不在内存维护影子库，也不在业务域私写侧车 JSON。
+- **单一持久化**：全部业务持久化走 `internal/store`，不在内存维护影子库，也不在业务域私写侧车 JSON。
 
 ### 显式状态与错误契约
 

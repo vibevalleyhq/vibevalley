@@ -181,31 +181,32 @@ type ChannelLast struct {
 }
 
 type Channel struct {
-	Id           string       `json:"id"`
-	Type         ChannelType  `json:"type"`
-	Default      bool         `json:"default"`
-	Peer         *string      `json:"peer,omitempty"`
-	Orchestrator *string      `json:"orchestrator,omitempty"`
-	Members      *[]string    `json:"members,omitempty"`
-	Parent       *string      `json:"parent,omitempty"`
-	Category     string       `json:"category"`
-	Position     *int64       `json:"position,omitempty"`
-	Archived     *int64       `json:"archived,omitempty"`
-	Notify       Notify       `json:"notify"`
-	Root         *MessageId   `json:"root,omitempty"`
-	RootNumber   *int64       `json:"rootNumber,omitempty"`
-	Name         *string      `json:"name,omitempty"`
-	Description  string       `json:"description"`
-	Repo         *string      `json:"repo,omitempty"`
-	SubjectKind  *SubjectKind `json:"subjectKind"`
-	SubjectId    *string      `json:"subjectId,omitempty"`
-	LastNumber   *int64       `json:"lastNumber,omitempty"`
-	Replies      int64        `json:"replies"`
-	Read         *int64       `json:"read,omitempty"`
-	Unread       *int64       `json:"unread,omitempty"`
-	Title        string       `json:"title"`
-	Last         *ChannelLast `json:"last,omitempty"`
-	At           int64        `json:"at"`
+	Id           string             `json:"id"`
+	Type         ChannelType        `json:"type"`
+	Visibility   *ChannelVisibility `json:"visibility,omitempty"`
+	Default      bool               `json:"default"`
+	Peer         *string            `json:"peer,omitempty"`
+	Orchestrator *string            `json:"orchestrator,omitempty"`
+	Members      *[]string          `json:"members,omitempty"`
+	Parent       *string            `json:"parent,omitempty"`
+	Category     string             `json:"category"`
+	Position     *int64             `json:"position,omitempty"`
+	Archived     *int64             `json:"archived,omitempty"`
+	Notify       Notify             `json:"notify"`
+	Root         *MessageId         `json:"root,omitempty"`
+	RootNumber   *int64             `json:"rootNumber,omitempty"`
+	Name         *string            `json:"name,omitempty"`
+	Description  string             `json:"description"`
+	Repo         *string            `json:"repo,omitempty"`
+	SubjectKind  *SubjectKind       `json:"subjectKind"`
+	SubjectId    *string            `json:"subjectId,omitempty"`
+	LastNumber   *int64             `json:"lastNumber,omitempty"`
+	Replies      int64              `json:"replies"`
+	Read         *int64             `json:"read,omitempty"`
+	Unread       *int64             `json:"unread,omitempty"`
+	Title        string             `json:"title"`
+	Last         *ChannelLast       `json:"last,omitempty"`
+	At           int64              `json:"at"`
 }
 
 func (c Channel) MarshalJSON() ([]byte, error) {
@@ -354,9 +355,11 @@ type ChannelUpdate struct {
 }
 
 type ChannelRequest struct {
-	Name        string  `json:"name"`
-	Description *string `json:"description,omitempty"`
-	Repo        *string `json:"repo,omitempty"`
+	Name        string             `json:"name"`
+	Description *string            `json:"description,omitempty"`
+	Repo        *string            `json:"repo,omitempty"`
+	Visibility  *ChannelVisibility `json:"visibility,omitempty"`
+	Members     []string           `json:"members,omitempty"`
 }
 
 type ChatReadRequest struct {
@@ -479,7 +482,8 @@ type ChannelThreadCreateInput struct {
 }
 
 type ChannelDirectCreateInput struct {
-	Agent string         `json:"agent"`
+	Agent string         `json:"agent,omitempty"`
+	Peer  *string        `json:"peer,omitempty"`
 	From  *ParticipantId `json:"from,omitempty"`
 }
 

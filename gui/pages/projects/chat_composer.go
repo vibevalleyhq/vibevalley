@@ -1,0 +1,615 @@
+package projects
+
+import (
+	"strings"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+// ChatComposerOptions parameterizes ChatComposer, Model/Mode Popovers, and FloatingTaskHud.
+type ChatComposerOptions struct {
+	SessionID             string
+	Repo                  *RepoEntry
+	ActiveRuntime         string
+	ActiveAgentID         string
+	ActiveModel           string
+	ActiveEffort          string
+	PermissionMode        protocol.SessionPermissionMode
+	Runtimes              []protocol.RuntimeInfo
+	Agents                []protocol.Agent
+	SlashCommands         []protocol.SessionSlashCommand
+	Issues                []protocol.Issue
+	Notes                 []protocol.Note
+	PendingAttachIDs      []string
+	PendingAttachName     []string
+	Telemetry             ChatTelemetrySummary
+	LastTurnMs            int64
+	TelemetryOpen         bool
+	ModelMenuOpen         bool
+	ModeMenuOpen          bool
+	ComposerFocused       bool
+	TaskHudOpen           bool
+	TaskHudPinned         bool
+	SwarmOpen             bool
+	VoiceRecording        bool
+	Working               bool
+	Todos                 *ChatTodoChecklist
+	Subagents             []HudSubagentItem
+	Swarm                 *protocol.SessionSwarmState
+	HudIssues             []HudIssueItem
+	EditedFiles           []HudEditedFileItem
+	HudSummary            TaskHudSummary
+	OpenFileTabs          []MentionTabHint
+	EditingSeq            int64
+	EditingPreview        string
+	VerboseProcess        bool
+	AutocompleteIdx       int
+	AutocompleteDismissed string
+	QueuedPrompts         []string
+}
+
+type chatModelOption = chat.ModelOption
+
+var defaultChatModels = []chatModelOption{
+	{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
+	{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
+	{ID: "gpt-5.4", Label: "GPT-5.4"},
+	{ID: "gemini-3-pro", Label: "Gemini 3 Pro"},
+	{ID: "claude-opus-4-6-orch", Label: "Claude Opus 4.6 · Swarm", Orchestrator: true},
+}
+
+func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chatModelOption, []string) {
+	for _, rt := range runtimes {
+		if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+			if rt.Models != nil && len(*rt.Models) > 0 {
+				opts := make([]chatModelOption, 0, len(*rt.Models))
+				var efforts []string
+				for _, m := range *rt.Models {
+					label := strings.TrimSpace(m.Name)
+					if label == "" {
+						label = m.Id
+					}
+					opts = append(opts, chatModelOption{
+						ID:           m.Id,
+						Label:        label,
+						Orchestrator: strings.Contains(strings.ToLower(m.Id), "orch") || strings.Contains(strings.ToLower(label), "swarm"),
+					})
+					if len(efforts) == 0 && len(m.EffortLevels) > 0 {
+						efforts = append([]string(nil), m.EffortLevels...)
+					}
+				}
+				if len(efforts) == 0 {
+					efforts = []string{"low", "medium", "high"}
+				}
+				return opts, efforts
+			}
+		}
+	}
+	if IsAntigravityRuntime(runtimeID) {
+		return []chatModelOption{
+			{ID: "gemini-2.5-pro", Label: "Gemini 2.5 Pro"},
+			{ID: "gemini-3-pro", Label: "Gemini 3 Pro"},
+			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
+			{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
+		}, []string{"low", "medium", "high"}
+	}
+	return defaultChatModels, []string{"low", "medium", "high"}
+}
+
+func chatModelDisplayLabel(runtimes []protocol.RuntimeInfo, modelID, runtimeName string) string {
+	for _, rt := range runtimes {
+		if rt.Models != nil {
+			for _, m := range *rt.Models {
+				if m.Id == modelID {
+					if strings.TrimSpace(m.Name) != "" {
+						return m.Name
+					}
+					return m.Id
+				}
+			}
+		}
+	}
+	for _, m := range defaultChatModels {
+		if m.ID == modelID {
+			return m.Label
+		}
+	}
+	if modelID != "" {
+		return modelID
+	}
+	return RuntimeDisplayName(runtimes, runtimeName)
+}
+
+func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (icon, label, hint string) {
+	return chat.PermissionModeDisplay(string(mode), zh)
+}
+
+func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
+	if len(opts.Runtimes) > 0 {
+		out := make([]chat.AgentOption, 0, len(opts.Runtimes))
+		for _, rt := range opts.Runtimes {
+			name := strings.TrimSpace(rt.Preset.Label)
+			if name == "" {
+				name = rt.Id
+			}
+			if IsAntigravityRuntime(rt.Id) {
+				name = "Antigravity (agy)"
+			}
+			out = append(out, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
+		}
+		return out
+	}
+	if len(opts.Agents) > 0 {
+		out := make([]chat.AgentOption, 0, len(opts.Agents))
+		for _, a := range opts.Agents {
+			name := strings.TrimSpace(a.Name)
+			if name == "" {
+				name = a.Id
+			}
+			out = append(out, chat.AgentOption{ID: a.Id, Name: name, Runtime: a.Runtime})
+		}
+		return out
+	}
+	return []chat.AgentOption{
+		{ID: "antigravity", Name: "Antigravity (agy)", Runtime: "antigravity"},
+		{ID: "claude", Name: "Claude Code", Runtime: "claude"},
+		{ID: "codex", Name: "Codex", Runtime: "codex"},
+		{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},
+	}
+}
+
+func (pg *Page) syncComposerMenuSignals(s *shell.Shell) {
+	pg.mu.Lock()
+	modelOpen, modeOpen, telOpen := pg.ModelMenuOpen, pg.ModeMenuOpen, pg.TelemetryOpen
+	pg.mu.Unlock()
+	if pg.ModelMenuSig != nil && pg.ModelMenuSig.Peek() != modelOpen {
+		pg.ModelMenuSig.Set(modelOpen)
+	}
+	if pg.ModeMenuSig != nil && pg.ModeMenuSig.Peek() != modeOpen {
+		pg.ModeMenuSig.Set(modeOpen)
+	}
+	syncComposerPopoverLayer(s, "chat-model-popover", modelOpen, func() {
+		pg.mu.Lock()
+		pg.ModelMenuOpen = false
+		pg.mu.Unlock()
+		pg.bumpDomains(s, DomainComposer)
+	})
+	syncComposerPopoverLayer(s, "chat-permission-popover", modeOpen, func() {
+		pg.mu.Lock()
+		pg.ModeMenuOpen = false
+		pg.mu.Unlock()
+		pg.bumpDomains(s, DomainComposer)
+	})
+	syncComposerPopoverLayer(s, "chat-telemetry-popover", telOpen, func() {
+		pg.mu.Lock()
+		pg.TelemetryOpen = false
+		pg.mu.Unlock()
+		pg.bumpDomains(s, DomainComposer)
+	})
+}
+
+func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func()) {
+	if s == nil || s.Env == nil || s.Env.Layers == nil {
+		return
+	}
+	if open {
+		s.Env.Layers.Push(design.LayerEntry{
+			ID:             id,
+			Kind:           design.LayerPopover,
+			CloseOnEscape:  true,
+			CloseOnOutside: true,
+			OnDismiss:      onClose,
+		})
+	} else {
+		s.Env.Layers.Remove(id)
+	}
+}
+
+// FloatingTaskHud renders the top-right floating task radar pill or expanded card via `gui/components/chat`.
+func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions) {
+	if !opts.HudSummary.HasContent {
+		return
+	}
+	syncComposerPopoverLayer(s, "chat-task-hud-popover", opts.TaskHudOpen && !opts.TaskHudPinned, func() {
+		pg.mu.Lock()
+		pg.TaskHudOpen = false
+		pg.mu.Unlock()
+		pg.bumpDomains(s, DomainComposer|DomainFeed)
+	})
+	chat.FloatingTaskHud(p, chat.TaskHudProps{
+		SessionID:   opts.SessionID,
+		Summary:     opts.HudSummary,
+		Todos:       opts.Todos,
+		Subagents:   opts.Subagents,
+		Swarm:       toChatSwarmView(opts.Swarm),
+		Issues:      opts.HudIssues,
+		EditedFiles: opts.EditedFiles,
+		Telemetry:   opts.Telemetry,
+		Working:     opts.Working,
+		Open:        opts.TaskHudOpen,
+		Pinned:      opts.TaskHudPinned,
+		Zh:          s != nil && s.Locale == protocol.LocaleZh,
+		OnExpand: func() {
+			pg.mu.Lock()
+			pg.TaskHudOpen = true
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer|DomainFeed)
+		},
+		OnTogglePin: func() {
+			pg.mu.Lock()
+			pg.TaskHudPinned = !pg.TaskHudPinned
+			if pg.TaskHudPinned {
+				pg.TaskHudOpen = true
+			}
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer|DomainFeed)
+		},
+		OnCollapse: func() {
+			pg.mu.Lock()
+			pg.TaskHudOpen = false
+			pg.TaskHudPinned = false
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer|DomainFeed)
+		},
+		OnJumpToPending: func() {
+			pg.jumpChatFeedToLatest()
+		},
+		OnOpenIssue: func(_ HudIssueItem) {
+			if s != nil {
+				s.Navigate(string(shell.RouteBoard))
+			}
+		},
+		OnOpenSubagent: func(convID string) {
+			pg.loadChildTranscriptRPC(s, opts.SessionID, convID)
+		},
+		OnInspectSwarm: func(memberName string) {
+			pg.mu.Lock()
+			pg.SwarmOpen = true
+			pg.SwarmSelectedMember = memberName
+			pg.SwarmTab = "roster"
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer|DomainFeed)
+		},
+		OnOpenFile: func(fp string) {
+			if opts.Repo != nil {
+				pg.openFileInPrimarySource(s, opts.Repo, fp)
+			}
+		},
+		OnCompactContext: func() {
+			pg.compactSessionRPC(s, opts.SessionID)
+		},
+	})
+}
+
+func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) chat.ComposerSnapshot {
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
+	models, efforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime)
+
+	var branch string
+	if opts.Repo != nil {
+		branch = opts.Repo.Branch
+	}
+	rankedMentions, gitStatusMap, branchAdded, branchRemoved := pg.cachedComposerMentions(opts)
+
+	attachments := make([]chat.AttachmentView, 0, len(opts.PendingAttachName))
+	for idx, name := range opts.PendingAttachName {
+		attID := ""
+		if idx < len(opts.PendingAttachIDs) {
+			attID = opts.PendingAttachIDs[idx]
+		}
+		av := chat.AttachmentView{ID: attID, Name: name}
+		if cached := pg.cachedAttachmentImage(attID); cached != nil && cached.Source != nil {
+			av.Image = cached.Source
+			av.RawBytes = cached.Raw
+		}
+		attachments = append(attachments, av)
+	}
+
+	pg.mu.Lock()
+	hintOpen := pg.ux.ShortcutHintOpen
+	pg.mu.Unlock()
+
+	return chat.ComposerSnapshot{
+		SessionID:             opts.SessionID,
+		RuntimeDisplayName:    rtName,
+		ModelTriggerLabel:     chatModelDisplayLabel(opts.Runtimes, opts.ActiveModel, rtName),
+		ActiveAgentID:         opts.ActiveAgentID,
+		ActiveRuntime:         opts.ActiveRuntime,
+		ActiveModel:           opts.ActiveModel,
+		ActiveEffort:          opts.ActiveEffort,
+		PermissionMode:        string(opts.PermissionMode),
+		Agents:                buildAgentOptions(opts),
+		Models:                models,
+		EffortLevels:          efforts,
+		SlashCommands:         slashCommandInputs(opts.SlashCommands),
+		MentionFiles:          rankedMentions,
+		MentionGitStatus:      gitStatusMap,
+		HashRefs:              pg.cachedComposerHashRefs(opts.Issues, opts.Notes),
+		Attachments:           attachments,
+		PastedSnippets:        pg.activePastedSnippets(),
+		QueuedPrompts:         opts.QueuedPrompts,
+		Telemetry:             opts.Telemetry,
+		LastTurnMs:            opts.LastTurnMs,
+		TelemetryOpen:         opts.TelemetryOpen,
+		ModelMenuOpen:         opts.ModelMenuOpen,
+		ModeMenuOpen:          opts.ModeMenuOpen,
+		SwarmOpen:             opts.SwarmOpen,
+		Swarm:                 toChatSwarmView(opts.Swarm),
+		VoiceRecording:        opts.VoiceRecording,
+		Working:               opts.Working,
+		EscStopArmed:          pg.isEscStopArmed(),
+		EditingSeq:            opts.EditingSeq,
+		EditingPreview:        opts.EditingPreview,
+		VerboseProcess:        opts.VerboseProcess,
+		AutocompleteIdx:       opts.AutocompleteIdx,
+		AutocompleteDismissed: opts.AutocompleteDismissed,
+		Branch:                branch,
+		BranchAdded:           branchAdded,
+		BranchRemoved:         branchRemoved,
+		SentCount:             pg.composerSentCount(opts),
+		ShortcutHintOpen:      hintOpen,
+		Zh:                    zh,
+	}
+}
+
+// ChatComposer renders the persistent multi-line composer card + footer by assembling `gui/components/chat.Composer`.
+func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
+	readOpts := func() ChatComposerOptions {
+		if s != nil && s.Rev != nil {
+			_ = s.Rev.Get()
+		}
+		if pg.domains != nil {
+			if pg.domains.ComposerRev != nil {
+				_ = pg.domains.ComposerRev.Get()
+			}
+			if pg.domains.FeedRev != nil {
+				_ = pg.domains.FeedRev.Get()
+			}
+		}
+		return pg.snapshotComposerOptions(s)
+	}
+
+	chat.Composer(p, chat.ComposerProps{
+		DraftSig:       pg.ChatDraft,
+		FocusedSig:     pg.ComposerFocusedSig,
+		ModelMenuSig:   pg.ModelMenuSig,
+		ModeMenuSig:    pg.ModeMenuSig,
+		ModelSearchSig: pg.ModelSearch,
+		ReadSnapshot: func() chat.ComposerSnapshot {
+			return buildComposerSnapshot(s, pg, readOpts())
+		},
+		PeekSnapshot: func() chat.ComposerSnapshot {
+			return buildComposerSnapshot(s, pg, pg.snapshotComposerOptions(s))
+		},
+		OnBindInput: func(el myui.Element) {
+			pg.mu.Lock()
+			pg.ux.ComposerInputRef = el
+			pg.mu.Unlock()
+		},
+		OnFocusInput:   func() { pg.focusComposerInput() },
+		IsInputFocused: func() bool { return pg.isComposerFocused() },
+		OnFocusChange: func(in bool) {
+			pg.mu.Lock()
+			pg.ComposerFocused = in
+			pg.mu.Unlock()
+		},
+		OnDraftChange: func(draft string) {
+			pg.recordActiveDraftChanged(s, draft)
+		},
+		OnPaste: func(pastedText string) bool {
+			imgs := platform.ClipboardReadPastedImages(pastedText)
+			if len(imgs) > 0 {
+				for _, img := range imgs {
+					pg.attachBytesRPC(s, img.Name, img.Mime, img.Data)
+				}
+				return true
+			}
+			return pg.handleSmartPaste(s, pastedText)
+		},
+		OnHistoryKey: func(inp *myui.TextAreaElement, ev myui.TextKey, draft string) bool {
+			return pg.handleComposerHistoryKey(inp, ev, draft, pg.snapshotComposerOptions(s))
+		},
+		OnSubmit: func() {
+			repo, sid := pg.activeSessionTarget()
+			pg.submitComposerWithUX(s, repo, sid)
+		},
+		OnExecuteSlash: func(item SlashItem) {
+			opts := pg.snapshotComposerOptions(s)
+			pg.executeSlashItemWithUX(s, opts.Repo, opts.SessionID, item)
+		},
+		OnStepAutocomplete: func(delta, total int) {
+			pg.mu.Lock()
+			pg.AutocompleteIdx = (pg.AutocompleteIdx + delta + total) % total
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnResetAutocomplete: func() {
+			pg.mu.Lock()
+			pg.AutocompleteIdx = 0
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnDismissMenu: func(draft string) {
+			pg.mu.Lock()
+			pg.AutocompleteDismissed = draft
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnRemoveQueued: func(i int) {
+			pg.mu.Lock()
+			if i >= 0 && i < len(pg.QueuedPrompts) {
+				pg.QueuedPrompts = append(pg.QueuedPrompts[:i], pg.QueuedPrompts[i+1:]...)
+			}
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnCancelEditing: func() {
+			pg.mu.Lock()
+			pg.EditingSeq = 0
+			pg.EditingPreview = ""
+			pg.mu.Unlock()
+			pg.ChatDraft.Set("")
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnRemoveAttachment: func(idx int) {
+			pg.removePendingAttachment(s, idx)
+		},
+		OnToggleSnippet: func(i int) {
+			pg.mu.Lock()
+			key := pg.activeSnippetKeyLocked()
+			if list := pg.ux.PastedSnippets[key]; i >= 0 && i < len(list) {
+				list[i].Expanded = !list[i].Expanded
+				pg.ux.PastedSnippets[key] = list
+			}
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnRemoveSnippet: func(i int) {
+			pg.mu.Lock()
+			key := pg.activeSnippetKeyLocked()
+			if list := pg.ux.PastedSnippets[key]; i >= 0 && i < len(list) {
+				pg.ux.PastedSnippets[key] = append(list[:i], list[i+1:]...)
+			}
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnAttachFile: func() {
+			opts := pg.snapshotComposerOptions(s)
+			pg.attachCurrentFileRPC(s, opts.Repo)
+		},
+		OnToggleModelMenu: func() {
+			pg.mu.Lock()
+			opening := !pg.ModelMenuOpen
+			pg.ModelMenuOpen = opening
+			pg.ModeMenuOpen = false
+			pg.TelemetryOpen = false
+			needRefresh := opening && !pg.RuntimesProbed
+			pg.mu.Unlock()
+			if needRefresh {
+				pg.scheduleRuntimesSync(s, true)
+			}
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnModelMenuWatch: func(open bool) {
+			pg.mu.Lock()
+			changed := pg.ModelMenuOpen != open
+			pg.ModelMenuOpen = open
+			pg.mu.Unlock()
+			if changed {
+				pg.bumpDomains(s, DomainComposer)
+			}
+		},
+		OnToggleModeMenu: func() {
+			pg.mu.Lock()
+			pg.ModeMenuOpen = !pg.ModeMenuOpen
+			pg.ModelMenuOpen = false
+			pg.TelemetryOpen = false
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnModeMenuWatch: func(open bool) {
+			pg.mu.Lock()
+			changed := pg.ModeMenuOpen != open
+			pg.ModeMenuOpen = open
+			pg.mu.Unlock()
+			if changed {
+				pg.bumpDomains(s, DomainComposer)
+			}
+		},
+		OnRefreshAgents: func() {
+			pg.refreshRuntimesRPC(s)
+		},
+		OnSelectAgent: func(agentID, runtimeID string) {
+			pg.selectChatAgent(s, agentID, runtimeID)
+		},
+		OnSelectModel: func(modelID string) {
+			opts := pg.snapshotComposerOptions(s)
+			pg.selectChatModelRPC(s, opts.SessionID, modelID)
+		},
+		OnSelectEffort: func(effort string) {
+			opts := pg.snapshotComposerOptions(s)
+			pg.selectChatEffortRPC(s, opts.SessionID, effort)
+		},
+		OnSelectPermMode: func(mode string) {
+			opts := pg.snapshotComposerOptions(s)
+			pg.selectPermissionModeRPC(s, opts.SessionID, protocol.SessionPermissionMode(mode))
+		},
+		OnClearDraft: func() {
+			opts := pg.snapshotComposerOptions(s)
+			pg.clearDraftWithUndo(s, opts.Repo)
+		},
+		OnToggleSwarm: func() {
+			pg.mu.Lock()
+			pg.SwarmOpen = !pg.SwarmOpen
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer|DomainFeed)
+		},
+		OnToggleVoice: func() {
+			pg.toggleVoiceDictate(s)
+		},
+		OnStop: func() {
+			opts := pg.snapshotComposerOptions(s)
+			if opts.SessionID != "" {
+				pg.stopSessionRPC(s, opts.SessionID)
+			}
+		},
+		OnToggleVerbose: func() {
+			pg.mu.Lock()
+			pg.VerboseProcess = !pg.VerboseProcess
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer|DomainFeed)
+		},
+		OnToggleTelemetry: func() {
+			pg.mu.Lock()
+			pg.TelemetryOpen = !pg.TelemetryOpen
+			pg.ModelMenuOpen = false
+			pg.ModeMenuOpen = false
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnCompactContext: func() {
+			opts := pg.snapshotComposerOptions(s)
+			pg.mu.Lock()
+			pg.TelemetryOpen = false
+			pg.mu.Unlock()
+			pg.compactSessionRPC(s, opts.SessionID)
+		},
+		OnToggleShortcutHint: func() {
+			pg.mu.Lock()
+			pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainComposer)
+		},
+		OnClosePopovers: func() bool {
+			pg.mu.Lock()
+			closed := pg.ModelMenuOpen || pg.ModeMenuOpen || pg.TelemetryOpen || pg.TaskHudOpen
+			pg.ModelMenuOpen, pg.ModeMenuOpen, pg.TelemetryOpen, pg.TaskHudOpen = false, false, false, false
+			pg.mu.Unlock()
+			if closed {
+				pg.bumpDomains(s, DomainComposer)
+			}
+			return closed
+		},
+		OnEscapeStop: func() bool {
+			return pg.handleComposerEscapeStop(s)
+		},
+		OnCyclePermMode: func() {
+			pg.cyclePermissionModeUX(s)
+		},
+		OnCycleSession: func(delta int) {
+			pg.cycleActiveRepoSession(s, delta)
+		},
+		OnNewSession: func() {
+			pg.openNewSessionOptimistic(s, nil)
+		},
+		OnArchiveSession: func() {
+			pg.archiveActiveSessionWithUndo(s)
+		},
+	})
+}

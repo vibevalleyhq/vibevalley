@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
@@ -13,9 +13,9 @@ func TestCompatStoreSQLFreshSchemaMatchesFrozen37TableManifest(t *testing.T) {
 	manifest := loadJSONFixture[SchemaManifest](t, "schema_manifest.json")
 
 	home := t.TempDir()
-	svc, err := storesql.OpenService(ctx, home)
+	svc, err := store.OpenService(ctx, home)
 	if err != nil {
-		t.Fatalf("storesql.OpenService fresh: %v", err)
+		t.Fatalf("store.OpenService fresh: %v", err)
 	}
 	dbPath := svc.Path()
 	if err := svc.Close(); err != nil {
@@ -34,9 +34,9 @@ func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 	}
 
 	// 1. Open Rust-seeded 37-table server.db directly through Go storesql (runs migrations + VerifySchema).
-	svc, err := storesql.OpenServiceAt(ctx, dbPath)
+	svc, err := store.OpenServiceAt(ctx, dbPath)
 	if err != nil {
-		t.Fatalf("storesql.OpenServiceAt on Rust-seeded server.db: %v", err)
+		t.Fatalf("store.OpenServiceAt on Rust-seeded server.db: %v", err)
 	}
 	defer func() { _ = svc.Close() }()
 
@@ -56,7 +56,7 @@ func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 
 	// 4. Verify VerifySchema rejects drifted DB (missing column).
 	driftPath := filepath.Join(t.TempDir(), "drifted.db")
-	svc2, err := storesql.OpenServiceAt(ctx, driftPath)
+	svc2, err := store.OpenServiceAt(ctx, driftPath)
 	if err != nil {
 		t.Fatalf("OpenServiceAt drift setup: %v", err)
 	}
@@ -72,7 +72,7 @@ func TestCompatStoreSQLMountsSeededRustReferenceServerDB(t *testing.T) {
 		t.Fatalf("close drifted raw db: %v", err)
 	}
 
-	if _, err := storesql.OpenServiceAt(ctx, driftPath); err == nil {
-		t.Fatalf("expected storesql.OpenServiceAt to reject drifted DB missing issue.machine_id")
+	if _, err := store.OpenServiceAt(ctx, driftPath); err == nil {
+		t.Fatalf("expected store.OpenServiceAt to reject drifted DB missing issue.machine_id")
 	}
 }

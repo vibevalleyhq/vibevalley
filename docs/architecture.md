@@ -4,10 +4,10 @@
 
 ```mermaid
 flowchart LR
-  CLI["cmd/vibevalley (MyGo) · cmd/vibevalley-cli · apps/island"]
+  CLI["cmd/vibevalley · cmd/vibevalley-mobile (MyGo) · cmd/vibevalley-cli · apps/island"]
   GW["internal/server/gateway (bridge · http · remote)<br/>127.0.0.1 + 受控远程门 · /api/v1 · SSE · /mcp"]
   RT_CORE["internal/server/router.go + app.go<br/>穷尽路由 · Outbox · StateFeed"]
-  SVC[("internal/storesql<br/>SQLite / PostgreSQL (-tags team)")]
+  SVC[("internal/store<br/>SQLite / PostgreSQL (-tags team)")]
   DOM["internal/server/orchestration.go → domains/*"]
   EXT[("本机引擎 claude/codex/ACP · DeepSeek")]
 
@@ -18,32 +18,34 @@ flowchart LR
 
 交互走两条线：
 
-- **命令**：协议定义在 `internal/protocol/endpoints.go`（`EndpointID`）与 `internal/protocol/host_api.go`。桌面端经进程内桥（`cmd/vibevalley/inproc_adapter.go` → `internal/server/gateway`），CLI 与远程客户端经 `POST /api/v1/<路径>` 进入薄路由 `internal/server/router.go`，按 `CallerContext` 与 `EndpointID` 穷尽分发。执行会话经带本机 Bearer 令牌的 `/mcp` 调用工具（[频道](subsystems/channel.md)）。
-- **状态**：持久化状态以 `internal/storesql` 为唯一真源。事务写入与 `Outbox` 落盘后唤醒 `StateFeed`（`internal/server/feed/`），结合 `internal/core` 纯投影产出 6 路不可变切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`），经进程内订阅或 `GET /api/v1/slice/{name}`（SSE / JSON）推送。
-- **网络边界**：主 HTTP 门只监听 `127.0.0.1` 并校验回环 `Host`；`/mcp` 要求本机 Bearer 令牌且不对外开放。受控远程监听门（`internal/server/gateway/remote.go`）默认关闭，开启后默认端口 `7533`，仅允许回环或 Tailscale（`100.64.0.0/10`，明文 LAN 需显式开启 `allowLan` / `VIBEVALLEY_REMOTE_ALLOW_LAN=1`），经一次性配对与持久 Bearer 令牌访问（[安全](../SECURITY.md)、[核心状态](subsystems/core.md)）。
+- **命令**：协议定义在 `internal/protocol/endpoints.go`（`EndpointID`）与 `internal/protocol/host/`（桌面宿主操作）。桌面端经进程内桥（`cmd/vibevalley/inproc_adapter.go` → `internal/server/gateway`），移动端（`cmd/vibevalley-mobile`）、CLI 与远程客户端经 `POST /api/v1/<路径>` 进入薄路由 `internal/server/router.go`，按 `CallerContext` 与 `EndpointID` 穷尽分发。执行会话经带本机 Bearer 令牌的 `/mcp` 调用工具（[频道](subsystems/channel.md)）。
+- **状态**：持久化状态以 `internal/store` 为唯一真源。事务写入与 `Outbox` 落盘后唤醒 `StateFeed`（`internal/server/feed/`），结合 `internal/core` 与 `internal/game` 纯投影产出 6 路不可变切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`），经进程内订阅或 `GET /api/v1/slice/{name}` / `GET /api/v1/events`（SSE / JSON）推送。
+- **网络边界**：主 HTTP 门只监听 `127.0.0.1` 并校验回环 `Host`；`/mcp` 要求本机 Bearer 令牌且不对外开放。受控远程监听门（`internal/server/gateway/remote.go`）默认关闭，开启后默认端口 `7533`，仅允许回环或 Tailscale（`100.64.0.0/10`，明文 LAN 需显式开启 `allowLan` / `VIBEVALLEY_REMOTE_ALLOW_LAN=1`），经一次性配对（`vibevalley://pair`）与持久 Bearer 令牌访问（[安全](../SECURITY.md)、[核心状态](subsystems/core.md)）。
 
 ## 分层
 
-目录总览见 [AGENTS.md](../AGENTS.md#目录)。仓库全部采用纯 Go 1.27 + MyGo（坚守 `CGO_ENABLED=0`，系统调用统一走 `purego`）+ macOS Swift 灵动岛（`apps/island`），遵循清晰的分层无环 DAG（`kit/*` 零业务依赖 ← `internal/protocol` & `internal/core` ← `internal/note`/`media`/`agent` ← `internal/storesql` ← `internal/server`；`internal/desktop` & `internal/cli` 禁止直接导入 `internal/storesql`），由 `cmd/ward` 在 `just check` 中静态校验。
+目录总览见 [AGENTS.md](../AGENTS.md#目录)。仓库全部采用纯 Go 1.27 + MyGo（坚守零 `import "C"`，桌面/服务端/CLI `CGO_ENABLED=0`，系统调用统一走 `purego`）+ macOS Swift 灵动岛（`apps/island`），遵循清晰的分层无环 DAG（`kit/*` 零业务依赖 ← `internal/protocol` ← `internal/game` ← `internal/core` ← `internal/note`/`media`/`agent` ← `internal/store` ← `internal/server`；`internal/*` 100% 无头零 `mygo`/零 `gui/*` 依赖；全部 `gui/*`、`internal/client` 与 `internal/cli` 禁止直接导入 `internal/store`），由 `cmd/ward` 在 `just check` 中静态校验。
 
 | 层 / 包 | 职责与边界 |
 |---|---|
-| `kit/*`（零业务基础库） | 100% 零 `internal/` 依赖：`core`（`TaskGroup`、`Secret`、`RootedPath`、队列与工具）、`db`（`modernc.org/sqlite` 零 CGO 底座 + `-tags team` 可选 `pgx` PostgreSQL）、`net`（HTTP、SSE、WS、SSRF 安全客户端与 S3）、`cache`、`vfs`、`crdt`、`oar`（外部 Agent 驱动 + MCP 协议栈）、`agent`（自研 Durable Agent 构建块，[自研 agent](subsystems/brain.md)）、`ui`（MyGo 原子原语、组合件与图层栈）、`pixel`（纯 Go Pixelcore 2:1 等距像素农场渲染）、`dolly`（动效与视频导出）、`whiteboard`、`chart`、`canvas`、`genui`、`markdown`、`pele`（Mermaid 渲染）、`shiki`（高亮）、`audio`、`gfx`、`geom`、`js`、`telemetry`、`voiceio`。 |
-| `internal/protocol` & `internal/env` | 强类型协议与契约单源（零 IO）：6 路切片、端点注册表 `endpoints.go`、VDP 协议 `vdp.go`、宿主操作 `host.go` 与错误码；`internal/env` 负责家目录、发布通道、`server.json` 与 `debug.json` 发现。 |
-| `internal/core` | 纯同步规则、状态折叠、工单状态机、轨迹折叠、定时规则与 6 路切片投影（禁止文件/网络 IO）。 |
-| `internal/note` · `media` · `agent` · `workspace` | 独立领域逻辑包：`note`（3+1 原语 `doc/base/canvas/media`、URL Unfurl、目录化存储）；`media`（媒体校验与语音管线）；`agent`（档案与记忆规则）；`workspace`（本地工作区与文件树）。 |
-| `internal/storesql` | 唯一持久化层：SQLite（默认单机）与 PostgreSQL（`//go:build team`）双后端表结构、迁移与事务仓库；`internal/desktop` 与 `internal/cli` 禁止直接导入。 |
-| `internal/server` | 扁平服务端：`app.go` 装配、`router.go` 穷尽分发、`gateway/`（`http.go`、`remote.go`、`api.go`）、`feed/`（`StateFeed` 6 路广播）、`runtimebridge/`（本机/远程运行机与流式会话桥）、`domains/`（`issue`、`note`、`channel`、`agent`、`repo`、`cron`、`voice`、`connector`、`mcp`、`game`、`debug`、`setting`、`provider`）、`storage/` 与 `orchestration.go`。 |
-| `internal/desktop` & `internal/rich` & `cmd/vibevalley` | MyGo 原生桌面端：`shell/`（外壳、细粒度信号、导航与主题）、`bridge/`（进程内/远程切片桥）、`views/`（看板、项目、笔记、频道、像素农场、设置等视图）、`vdp/`（回环调试协议门）、`platform/`（更新器与 `apps/island` 伴生进程管理）；`internal/rich` 承载流式 Markdown 与富内容组件。 |
+| `kit/*`（零业务基础库） | 100% 零 `internal/` 依赖：`core`（`TaskGroup`、`Secret`、`RootedPath`、队列与工具）、`db`（`modernc.org/sqlite` 零 CGO 底座 + `-tags team` 可选 `pgx` PostgreSQL）、`net`（HTTP、SSE、WS、SSRF 安全客户端与 S3）、`cache`、`vfs`、`crdt`、`oar`（外部 Agent 驱动 + MCP 协议栈）、`agent`（自研 Durable Agent 构建块，[自研 agent](subsystems/brain.md)）、`ui`（MyGo 原子原语、组合件、图层栈与 `ui/mobile` 触控组件）、`dolly`（动效与视频导出）、`whiteboard`、`chart`、`canvas`、`genui`、`markdown`、`pele`（Mermaid 渲染）、`shiki`（高亮）、`audio`、`gfx`、`js`、`telemetry`、`voiceio`。 |
+| `internal/protocol` & `internal/env` | 强类型协议与契约单源（零 IO）：6 路切片、存储契约 `store_records.go`、端点注册表 `endpoints.go`、`vdp/`（调试协议）、`host/`（仅桌面宿主操作）、`machine/`（运行机线协议）与错误码；`internal/env` 负责家目录、发布通道、`server.json` 与 `debug.json` 发现。 |
+| `internal/game` & `internal/core` | 纯同步确定性规则（零文件/网络 IO）：`internal/game` 承载账本折叠、小摊、每日任务与 `FarmFrame` 派生；`internal/core`（含 `trajectory/` 与 `scenario/`）承载状态折叠、工单状态机、轨迹折叠、定时规则与 6 路切片投影。 |
+| `internal/note` · `media` · `agent` | 独立领域逻辑包：`note`（3+1 原语 `doc/base/canvas/media`、URL Unfurl、目录化存储及 `exporthtml/` 独立导出）；`media`（媒体校验与语音管线）；`agent`（档案与记忆规则，提示词单源在 `assets/server/agent/`）。 |
+| `internal/store` | 唯一持久化层：SQLite（默认单机）与 PostgreSQL（`//go:build team`）双后端表结构、迁移与事务仓库；全部客户端包禁止直接导入。 |
+| `internal/server` | 扁平服务端：`app.go` 装配、`router.go` 穷尽分发、`gateway/`（`http.go`、`remote.go`、`api.go`）、`feed/`（`StateFeed` 6 路广播）、`runtimebridge/`（本机/远程运行机与流式会话桥）、`domains/`、`servertest/`（隔离 Fake 实现）、`storage/` 与 `orchestration.go`。 |
+| `internal/client` | 无头跨端共享客户端传输与调试内核（零 `mygo`、零桌面 PTY/SQLite/自更新依赖）：`bridge/`（进程内/远程切片桥、乐观意图与 `vibevalley://pair` 配对）、`vdp/`（11 条领域/PTY/指标 HTTP 调试门；原生 UI 自动化由 `mygo/plugins/automation` 承担）。 |
+| `gui/*`（全部 MyGo 前端、宿主收口与 3D 引擎分层） | `gui/design`（设计系统：Tokens/Palette/Typography/Icons/LayerStack，零 `internal/`）· `gui/engine`（纯 Go 3D Low-Poly 引擎：`math3d`/`mesh`/`render`/`input`，零 `internal/`）← `gui/design`（可复用布局骨架）← `gui/design`（通用基础原语）← `gui/components/*`（`chat`、`workspace`、`git`、`board`、`blockeditor`、`videoeditor`、`diagram`、`settings`、`rich`、`blocks` 纯 Props+Callbacks 业务组件，禁止依赖 `shell`/`state`/`host`/`bridge`/`store`）← `gui/state`（跨端 6 路切片 MyGo Signal 仓）← `gui/host/*`（唯一原生宿主收口：`platform`、`island`、`updater`、`workspace`、`device`）← `gui/shell/{desktop,mobile}`（双端外壳）与 `gui/pages/*`（按页隔离的 14 个桌面页 `projects`/`board`/`channels`/`notes`/`sessions`/`inbox`/`dashboard`/`agents`/`runtimes`/`settings`/`farm`/`media`/`video`/`devtools` 与 `pages/mobile/*`，禁止跨页互导）、`gui/desktop`（极薄 `Workbench` 静态路由装配壳与全局图片灯箱/分享卡浮层）、`gui/mobile`（移动端静态装配）。 |
+| `cmd/vibevalley` & `cmd/vibevalley-mobile` | MyGo 原生桌面端与移动端（iOS / iPadOS / Android）二进制入口：桌面端装配 `gui/shell/desktop`、`gui/desktop`、`gui/host/{platform,island,updater}` 与内嵌服务端；移动端装配 `gui/mobile`、`gui/shell/mobile`、`gui/host/device`（由 `cmd/ward` 静态强拦零桌面/服务端/PTY/DB/自更新依赖）。 |
 | `internal/cli` & `cmd/vibevalley-cli` | 基于 `kong` 的纯 Go HTTP/SSE/VDP 命令行工具（`--json`、`--dry-run`、`doctor`、`debug` 等 21 个命令域）。 |
 | `apps/island` | macOS Swift 6 刘海灵动岛伴生进程（`IslandCore` 可测逻辑 + `VibeValleyIsland` SwiftUI 渲染），由桌面端经 stdin/stdout JSON 协议驱动。 |
 | `cmd/ward` & `locales/` | `cmd/ward` 负责架构门禁（`guard`）、现代化检查（`modernize`）、热点体检（`doctor`）与文档/Skill 门禁（`docs`）；`locales/` 存放中英文词典及 `mygo i18n` 生成的 `catalog_gen.go`。 |
 
 ## 核心状态
 
-持久化以 `internal/storesql` 为唯一真源，不建内存影子库（[核心状态](subsystems/core.md)）：
+持久化以 `internal/store` 为唯一真源，不建内存影子库（[核心状态](subsystems/core.md)）：
 
-- **事务 + Outbox + 脏掩码**：业务域经 `internal/storesql` 同事务提交变更与 `Outbox` 条目，按受影响切片唤醒 `StateFeed`。
+- **事务 + Outbox + 脏掩码**：业务域经 `internal/store` 同事务提交变更与 `Outbox` 条目，按受影响切片唤醒 `StateFeed`。
 - **不可变切片广播**：`StateFeed` 维护 6 路切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`），发布前对可变容器做深拷贝；HTTP `GET /api/v1/slice/{name}` 提供 SSE（支持 `Last-Event-ID`）与单次快照（`?once=1`）。
 - **细粒度桌面订阅**：桌面外壳与视图按各自依赖的切片信号订阅更新，避免单切片变更引发全树重建。
 

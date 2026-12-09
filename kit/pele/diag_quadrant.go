@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_quadrant() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramQuadrantChart,
 		Section: "quadrantChart",

@@ -5,7 +5,7 @@
 ## 三条原则
 
 1. **能区分**：把文件名换到另一模块仍成立即为坏名字（如 `rules.go`/`utils.go`）；好名字只在一处成立（`live_sessions.go`、`unfurl.go`、`remote.go`）。
-2. **调用处正好够用**：不重复包名前缀（Go 惯例：`storesql.NoteService` 而非 `storesql.StoreSQLNoteService`）。
+2. **调用处正好够用**：不重复包名前缀（Go 惯例：`store.NoteService` 而非 `store.StoreSQLNoteService`）。
 3. **一词一义**：全仓一词只指一物、一物只用一词。起不出名字说明职责过宽，应先拆再命名。
 
 ## 选词与禁用空词
@@ -16,7 +16,7 @@
 
 单个服务、包、目录与依赖字段一律用单数；复数仅用于集合、切片、多项选项或目录本身代表多类同级实现（如 `domains/`、`views/`）：
 
-- **应单数**：`IssueService`、`Storage`、`Repo`、`internal/note/`、`internal/server/domains/issue.go`、`internal/storesql/note.go`。
+- **应单数**：`IssueService`、`Storage`、`Repo`、`internal/note/`、`internal/server/domains/issue.go`、`internal/store/note.go`。
 - **用复数**：`issues []protocol.Issue`、`issue.list`、`maxSessions`、`views/`、`domains/`。
 
 ## 查询、命令与单位
@@ -34,7 +34,7 @@
 |---|---|---|
 | Go 包与文件 | 小写包名、蛇形 `.go` 文件、测试紧邻 `*_test.go` | `internal/server/domains/issue.go`、`issue_test.go` |
 | 协议类型与接口 | `internal/protocol/` 单源声明；接口名 `<模块>[.<名词>].<动词>`（`POST /api/v1/...`） | `channel.message.send`、`issue.refine` |
-| 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/storesql/migrations.go`） | `channel_message`、`note_change`、`session_inbox` |
+| 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/store/migrations.go`） | `channel_message`、`note_change`、`session_inbox` |
 | 词典与分支 | 词典位于 `locales/{en,zh-Hans}.json`；分支 `<类>/<主题>` | `chore/repo-health`、`fix/cli-doctor` |
 
 ## 现有的双关与改名

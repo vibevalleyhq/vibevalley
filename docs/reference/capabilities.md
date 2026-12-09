@@ -178,6 +178,8 @@
 | `channel.markUnread` | The user's read moved back to just before this message. | `/api/v1/channel/markUnread` | ✓ | ✓ |   |   |
 | `channel.list` | Every channel and direct channel, the default first. | `/api/v1/channel/list` | ✓ | ✓ | ✓ |   |
 | `channel.unread.list` | The places the caller has not read all of, the newest first. | `/api/v1/channel/unread/list` | ✓ | ✓ |   | ✓ |
+| `channel.member.add` | 执行 channel.member.add 操作 | `/api/v1/channel/member/add` | ✓ | ✓ |   |   |
+| `channel.member.remove` | 删除 channel.member | `/api/v1/channel/member/remove` | ✓ | ✓ |   |   |
 
 ## connector
 
@@ -189,6 +191,7 @@
 | `connector.verify` | 执行 connector.verify 操作 | `/api/v1/connector/verify` | ✓ |   |   |   |
 | `connector.logout` | 执行 connector.logout 操作 | `/api/v1/connector/logout` | ✓ |   |   |   |
 | `connector.channel.set` | 设置 connector.channel | `/api/v1/connector/channel/set` | ✓ |   |   |   |
+| `connector.outbox.clear` | 清空 connector.outbox | `/api/v1/connector/outbox/clear` | ✓ |   |   |   |
 
 ## media
 
@@ -380,6 +383,33 @@
 |---|---|---|---|---|---|---|
 | `game.shop.list` | 列出 game.shop 列表 | `/api/v1/game/shop/list` | ✓ | ✓ |   |   |
 | `game.shop.buy` | 购买 game.shop 商品 | `/api/v1/game/shop/buy` | ✓ | ✓ |   |   |
+
+## auth
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `auth.status` | 查询 auth 状态 | `/api/v1/auth/status` | ✓ | ✓ |   |   |
+| `auth.bootstrap` | 执行 auth.bootstrap 操作 | `/api/v1/auth/bootstrap` | ✓ | ✓ |   |   |
+| `auth.login` | 执行 auth.login 操作 | `/api/v1/auth/login` | ✓ | ✓ |   |   |
+| `auth.register` | 执行 auth.register 操作 | `/api/v1/auth/register` | ✓ | ✓ |   |   |
+| `auth.logout` | 执行 auth.logout 操作 | `/api/v1/auth/logout` | ✓ | ✓ |   |   |
+| `auth.password.change` | 执行 auth.password.change 操作 | `/api/v1/auth/password/change` | ✓ | ✓ |   |   |
+| `auth.token.list` | 列出 auth.token 列表 | `/api/v1/auth/token/list` | ✓ | ✓ |   |   |
+| `auth.token.create` | 创建 auth.token | `/api/v1/auth/token/create` | ✓ | ✓ |   |   |
+| `auth.token.revoke` | 吊销 auth.token | `/api/v1/auth/token/revoke` | ✓ | ✓ |   |   |
+
+## user
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `user.me` | 执行 user.me 操作 | `/api/v1/user/me` | ✓ | ✓ |   |   |
+| `user.list` | 列出 user 列表 | `/api/v1/user/list` | ✓ | ✓ |   |   |
+| `user.create` | 创建 user | `/api/v1/user/create` | ✓ | ✓ |   |   |
+| `user.update` | 更新 user | `/api/v1/user/update` | ✓ | ✓ |   |   |
+| `user.profile.update` | 更新 user.profile | `/api/v1/user/profile/update` | ✓ | ✓ |   |   |
+| `user.invite.create` | 创建 user.invite | `/api/v1/user/invite/create` | ✓ | ✓ |   |   |
+| `user.invite.list` | 列出 user.invite 列表 | `/api/v1/user/invite/list` | ✓ | ✓ |   |   |
+| `user.invite.revoke` | 吊销 user.invite | `/api/v1/user/invite/revoke` | ✓ | ✓ |   |   |
 
 ## subscriptions
 

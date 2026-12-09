@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
@@ -115,7 +115,7 @@ func (h *fakeConnectorHost) HandleInbound(_ context.Context, req ConnectorInboun
 func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	sqlSvc, err := storesql.OpenService(ctx, home)
+	sqlSvc, err := store.OpenService(ctx, home)
 	if err != nil {
 		t.Fatalf("open storesql: %v", err)
 	}

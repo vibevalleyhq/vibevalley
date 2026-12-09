@@ -83,8 +83,8 @@ func TestSQLiteSplitPoolsWALConcurrencyAndPragmas(t *testing.T) {
 	var wCache, rCache int64
 	_ = pool.Writer().QueryRowVal(ctx, "PRAGMA cache_size;").Scan(&wCache)
 	_ = pool.Reader().QueryRowVal(ctx, "PRAGMA cache_size;").Scan(&rCache)
-	if wCache != -8000 || rCache != -4000 {
-		t.Fatalf("expected cache_size writer=-8000 reader=-4000, got %d / %d", wCache, rCache)
+	if wCache != -16000 || rCache != -16000 {
+		t.Fatalf("expected cache_size writer=-16000 reader=-16000, got %d / %d", wCache, rCache)
 	}
 	var queryOnly int64
 	if err := pool.Reader().QueryRowVal(ctx, "PRAGMA query_only;").Scan(&queryOnly); err != nil || queryOnly != 1 {
@@ -145,109 +145,22 @@ func TestSQLiteSplitPoolsWALConcurrencyAndPragmas(t *testing.T) {
 	}
 }
 
-func TestQBSelectInsertChunkedUpsertAndCAS(t *testing.T) {
-	ctx := context.Background()
-	pool, err := db.OpenSQLiteInMemory(ctx)
-	if err != nil {
-		t.Fatalf("OpenSQLiteInMemory: %v", err)
+func TestValValidateIdentAndEscapeLike(t *testing.T) {
+	if err := db.ValidateIdent("channel_message_2"); err != nil {
+		t.Fatalf("expected valid ident: %v", err)
 	}
-	defer func() { _ = pool.Close() }()
-
-	if err := pool.ExecScript(ctx, `
-		CREATE TABLE widgets (
-			id TEXT NOT NULL PRIMARY KEY,
-			kind TEXT NOT NULL,
-			score INTEGER NOT NULL,
-			rev INTEGER NOT NULL DEFAULT 1
-		);
-	`); err != nil {
-		t.Fatalf("create table: %v", err)
+	if err := db.ValidateIdent(""); err == nil {
+		t.Fatalf("expected error on empty ident")
 	}
-
-	tbl := db.TableDef{Name: "widgets", Columns: []string{"id", "kind", "score", "rev"}}
-
-	// Batch insert 350 rows x 4 cols = 1400 params (> 900 MaxSQLBindParams -> auto-chunked).
-	type item struct {
-		id    string
-		kind  string
-		score int64
+	if err := db.ValidateIdent("bad-ident;DROP"); err == nil {
+		t.Fatalf("expected error on invalid ident")
 	}
-	items := make([]item, 350)
-	for i := range items {
-		k := "alpha"
-		if i%2 == 1 {
-			k = "beta"
-		}
-		items[i] = item{id: fmt.Sprintf("w-%03d", i), kind: k, score: int64(i)}
+	if got := db.EscapeLike(`100%_a\b`); got != `100\%\_a\\b` {
+		t.Fatalf("EscapeLike mismatch: got %q", got)
 	}
-	affected, err := db.ExecInsertAll(ctx, pool.Writer(), tbl, items, func(s *db.RowSetter, it item) {
-		s.Set("id", db.TextVal(it.id)).
-			Set("kind", db.TextVal(it.kind)).
-			Set("score", db.IntVal(it.score)).
-			Set("rev", db.IntVal(1))
-	})
-	if err != nil {
-		t.Fatalf("ExecInsertAll: %v", err)
-	}
-	if affected != 350 {
-		t.Fatalf("expected 350 rows inserted, got %d", affected)
-	}
-
-	// Upsert batch across chunks updating scores.
-	items[10].score = 9999
-	spec := db.NewUpsertSpec().UpdateCols("score")
-	if _, err := db.ExecInsertAllOnConflict(ctx, pool.Writer(), tbl, []string{"id"}, items[:20], func(s *db.RowSetter, it item) {
-		s.Set("id", db.TextVal(it.id)).
-			Set("kind", db.TextVal(it.kind)).
-			Set("score", db.IntVal(it.score)).
-			Set("rev", db.IntVal(1))
-	}, spec, true); err != nil {
-		t.Fatalf("ExecInsertAllOnConflict: %v", err)
-	}
-
-	cnt, err := db.From(tbl).WhereEq("kind", db.TextVal("alpha")).WhereGte("score", db.IntVal(100)).Count(ctx, pool.Reader())
-	if err != nil {
-		t.Fatalf("Count: %v", err)
-	}
-	if cnt == 0 {
-		t.Fatalf("expected positive count")
-	}
-
-	maxScore, err := db.From(tbl).MaxInt64(ctx, pool.Reader(), "score")
-	if err != nil || maxScore == nil || *maxScore != 9999 {
-		t.Fatalf("expected max score 9999, got %v (err=%v)", maxScore, err)
-	}
-
-	// CAS update success.
-	nextRev, err := db.ExecUpdateCAS(ctx, pool.Writer(), db.From(tbl).WhereEq("id", db.TextVal("w-010")), "rev", 1, "w-010", db.NewSetter().Set("score", db.IntVal(12345)))
-	if err != nil || nextRev != 2 {
-		t.Fatalf("expected CAS rev=2, got %d (err=%v)", nextRev, err)
-	}
-
-	// CAS update conflict probes actual revision (2).
-	_, err = db.ExecUpdateCAS(ctx, pool.Writer(), db.From(tbl).WhereEq("id", db.TextVal("w-010")), "rev", 1, "w-010", db.NewSetter().Set("score", db.IntVal(0)))
-	if !db.IsRevisionConflict(err) {
-		t.Fatalf("expected RevisionConflictError, got %v", err)
-	}
-	var rc *db.RevisionConflictError
-	if !errors.As(err, &rc) || rc.Actual == nil || *rc.Actual != 2 {
-		t.Fatalf("expected Actual=2, got %+v", rc)
-	}
-
-	// Postgres placeholder rendering check.
-	pgSQL, pgParams, err := db.From(tbl).
-		WhereEq("kind", db.TextVal("alpha")).
-		WhereAny(func(q *db.Query) {
-			q.WhereGt("score", db.IntVal(10)).WhereStartsWith("id", "w-0")
-		}).
-		OrderDesc("score").
-		Limit(5).
-		BuildSelect(db.BackendPostgres, []string{"id", "score"})
-	if err != nil {
-		t.Fatalf("BuildSelect postgres: %v", err)
-	}
-	if !strings.Contains(pgSQL, "$1") || !strings.Contains(pgSQL, "$2") || !strings.Contains(pgSQL, "$3") || len(pgParams) != 3 {
-		t.Fatalf("unexpected postgres SQL: %s params=%d", pgSQL, len(pgParams))
+	v, err := db.JSONVal(map[string]int{"a": 1})
+	if err != nil || v.Kind != db.ValText || v.Text != `{"a":1}` {
+		t.Fatalf("JSONVal mismatch: %+v err=%v", v, err)
 	}
 }
 
@@ -262,8 +175,6 @@ func TestPostCommitHooksFIFOAndCASRetry(t *testing.T) {
 	if err := pool.ExecScript(ctx, `CREATE TABLE counters (id TEXT PRIMARY KEY, val INTEGER NOT NULL, rev INTEGER NOT NULL); INSERT INTO counters VALUES ('c1', 0, 1);`); err != nil {
 		t.Fatalf("schema: %v", err)
 	}
-
-	tbl := db.TableDef{Name: "counters", Columns: []string{"id", "val", "rev"}}
 
 	// Rolled-back tx must NOT fire hooks or return staged events.
 	var fired int
@@ -295,12 +206,17 @@ func TestPostCommitHooksFIFOAndCASRetry(t *testing.T) {
 		if n == 1 {
 			expectedRev = 999 // force RevisionConflictError on attempt 1
 		}
-		nextRev, err := db.ExecUpdateCAS(ctx, tx, db.From(tbl).WhereEq("id", db.TextVal("c1")), "rev", expectedRev, "c1", db.NewSetter().Set("val", db.IntVal(42)))
+		res, err := tx.ExecContext(ctx, `UPDATE counters SET val = ?, rev = rev + 1 WHERE id = ? AND rev = ?`, 42, "c1", expectedRev)
 		if err != nil {
 			return 0, err
 		}
+		affected, _ := res.RowsAffected()
+		if affected == 0 {
+			actual := int64(1)
+			return 0, &db.RevisionConflictError{Table: "counters", ID: "c1", Expected: expectedRev, Actual: &actual}
+		}
 		evs.Emit("committed")
-		return nextRev, nil
+		return expectedRev + 1, nil
 	})
 	if err != nil {
 		t.Fatalf("RunTxWithEvents retry failed: %v", err)

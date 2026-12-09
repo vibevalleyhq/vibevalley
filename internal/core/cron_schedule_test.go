@@ -857,44 +857,4 @@ func TestChannelModelIssueModelGitHubPRRepoAndQR(t *testing.T) {
 	if GoesByPullRequest(iss, false) || !GoesByPullRequest(iss, true) || !FinishesWithPullRequest(iss) {
 		t.Fatalf("PR rule mismatch")
 	}
-
-	// QR bit-for-bit parity against ISO/IEC 18004 FNV64 hashes from crates/core/src/qr.rs.
-	fnv64 := func(rows []string) uint64 {
-		h := uint64(14_695_981_039_346_656_037)
-		for i, row := range rows {
-			if i > 0 {
-				h ^= '\n'
-				h *= 1_099_511_628_211
-			}
-			for j := 0; j < len(row); j++ {
-				h ^= uint64(row[j])
-				h *= 1_099_511_628_211
-			}
-		}
-		return h
-	}
-	qrCases := []struct {
-		input string
-		want  uint64
-	}{
-		{"hello", 0xd20b_7f0e_5cd5_2a3d},
-		{"https://vibevalley.dev/login?token=1234567890abcdef", 0x5d3c_c304_bc4f_20ce},
-		{strings.Repeat("a", 150), 0x2936_940d_b962_779a},
-		{"你好VibeValley二维码测试", 0xf5c0_a263_5bdd_ae13},
-	}
-	for _, tc := range qrCases {
-		mat, err := EncodeQR(tc.input, 2)
-		if err != nil {
-			t.Fatalf("EncodeQR(%q): %v", tc.input, err)
-		}
-		if got := fnv64(mat.Rows); got != tc.want {
-			t.Fatalf("EncodeQR(%q) hash = %#x, want %#x", tc.input, got, tc.want)
-		}
-	}
-	if maxMat, err := EncodeQR(strings.Repeat("x", 2953), 0); err != nil || maxMat.Size != 177 {
-		t.Fatalf("max QR v40 failed: size=%d err=%v", maxMat.Size, err)
-	}
-	if _, err := EncodeQR(strings.Repeat("x", 2954), 0); err == nil {
-		t.Fatalf("oversized QR should fail")
-	}
 }

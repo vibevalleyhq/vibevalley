@@ -10,17 +10,17 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
-// Store holds the shared single-source-of-truth persistence handle (*storesql.Service)
+// Store holds the shared single-source-of-truth persistence handle (*store.Service)
 // and runtime dependencies injected into all domain services.
 //
-// All structured domain persistence MUST flow through SQL (*storesql.Service) over
+// All structured domain persistence MUST flow through SQL (*store.Service) over
 // the verified 37-table SQLite/PostgreSQL schema — never custom blob/KV tables.
 type Store struct {
-	SQL      *storesql.Service
+	SQL      *store.Service
 	Clock    core.Clock
 	Home     string
 	WorkRoot string
@@ -32,8 +32,8 @@ type Store struct {
 	fallbackSeq atomic.Int64
 }
 
-// NewStore creates a Store bound to the verified *storesql.Service.
-func NewStore(sqlSvc *storesql.Service, clock core.Clock, home, workRoot, version string, stateFeed *feed.StateFeed, backend storage.Backend, tasks *core.TaskGroup) *Store {
+// NewStore creates a Store bound to the verified *store.Service.
+func NewStore(sqlSvc *store.Service, clock core.Clock, home, workRoot, version string, stateFeed *feed.StateFeed, backend storage.Backend, tasks *core.TaskGroup) *Store {
 	if clock == nil {
 		clock = core.SystemClock{}
 	}
@@ -46,7 +46,7 @@ func NewStore(sqlSvc *storesql.Service, clock core.Clock, home, workRoot, versio
 	if tasks == nil {
 		tasks = core.NewTaskGroup(context.Background())
 	}
-	return &Store{
+	st := &Store{
 		SQL:      sqlSvc,
 		Clock:    clock,
 		Home:     home,
@@ -56,6 +56,12 @@ func NewStore(sqlSvc *storesql.Service, clock core.Clock, home, workRoot, versio
 		Storage:  backend,
 		Tasks:    tasks,
 	}
+	if sqlSvc != nil && sqlSvc.Database != nil {
+		if maxSeq := sqlSvc.Database.MaxSeqValue(context.Background()); maxSeq > 0 {
+			st.fallbackSeq.Store(maxSeq)
+		}
+	}
+	return st
 }
 
 // NowMS returns the current unix timestamp in milliseconds.
@@ -67,10 +73,24 @@ func (s *Store) NowMS() int64 {
 func (s *Store) NextSeq(ctx context.Context) int64 {
 	if s.SQL != nil && s.SQL.Database != nil {
 		if seq, err := s.SQL.Database.NextSeq(ctx, "server", 1); err == nil {
-			s.fallbackSeq.Store(seq)
+			for {
+				cur := s.fallbackSeq.Load()
+				if seq <= cur {
+					break
+				}
+				if s.fallbackSeq.CompareAndSwap(cur, seq) {
+					break
+				}
+			}
 			return seq
 		}
 	}
+	return s.fallbackSeq.Add(1)
+}
+
+// NextSliceSeq allocates a strictly monotonic sequence number for read-only StateFeed
+// slice publishes without contending for a SQLite BEGIN IMMEDIATE writer transaction.
+func (s *Store) NextSliceSeq() int64 {
 	return s.fallbackSeq.Add(1)
 }
 

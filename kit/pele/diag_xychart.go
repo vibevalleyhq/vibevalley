@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_xychart() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramXyChart,
 		Section: "xyChart",

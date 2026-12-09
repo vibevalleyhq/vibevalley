@@ -13,7 +13,7 @@
 | 位置 | 职责 |
 |---|---|
 | `internal/server/domains/game.go` | `Game` 服务：账本落盘、事实订阅、每日任务、小摊与空地预约 |
-| `internal/core/game_*.go`、`internal/core/data/` | 纯函数：账本折叠、金币/连胜/等级、小摊目录、每日任务与成就种子 |
+| `internal/game/`、`assets/server/seeds/` | 纯函数：账本折叠、金币/连胜/等级、小摊目录、每日任务与成就种子 |
 
 接口见 [capabilities.md](../reference/capabilities.md)（`game.*`）。
 

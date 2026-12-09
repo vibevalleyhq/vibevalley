@@ -195,9 +195,48 @@ type ParsedDiagram struct {
 }
 
 var (
+	builtinOnce  sync.Once
 	builtinMu    sync.RWMutex
 	builtinSpecs = make(map[DiagramType]DiagramSpec)
 )
+
+func ensureBuiltinsRegistered() {
+	builtinOnce.Do(func() {
+		registerDiag_agentflow()
+		registerDiag_architecture()
+		registerDiag_block()
+		registerDiag_c4()
+		registerDiag_class()
+		registerDiag_cynefin()
+		registerDiag_er()
+		registerDiag_eventmodeling()
+		registerDiag_flowchart()
+		registerDiag_gantt()
+		registerDiag_git()
+		registerDiag_info()
+		registerDiag_ishikawa()
+		registerDiag_journey()
+		registerDiag_kanban()
+		registerDiag_mindmap()
+		registerDiag_packet()
+		registerDiag_pie()
+		registerDiag_quadrant()
+		registerDiag_radar()
+		registerDiag_railroad()
+		registerDiag_requirement()
+		registerDiag_sankey()
+		registerDiag_sequence()
+		registerDiag_state()
+		registerDiag_swimlane()
+		registerDiag_timeline()
+		registerDiag_treemap()
+		registerDiag_treeview()
+		registerDiag_usecase()
+		registerDiag_venn()
+		registerDiag_wardley()
+		registerDiag_xychart()
+	})
+}
 
 // RegisterBuiltin registers a built-in diagram spec (called from init() in diagram files).
 func RegisterBuiltin(spec DiagramSpec) {
@@ -215,6 +254,7 @@ func NewRegistry() *Registry {
 }
 
 func NewBuiltinRegistry() *Registry {
+	ensureBuiltinsRegistered()
 	r := NewRegistry()
 	builtinMu.RLock()
 	maps.Copy(r.diagrams, builtinSpecs)

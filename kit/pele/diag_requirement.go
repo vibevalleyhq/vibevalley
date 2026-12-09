@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/pele/layout"
 )
 
-func init() {
+func registerDiag_requirement() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramRequirement,
 		Section: "requirement",

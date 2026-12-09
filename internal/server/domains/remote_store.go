@@ -8,20 +8,20 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
-// SQLRemoteStore adapts storesql.RemoteService (real `remote_device` table)
-// and storesql.KVService (`domain_kv` namespace "remote", key "config") to gateway.RemoteStore.
+// SQLRemoteStore adapts store.RemoteService (real `remote_device` table)
+// and store.KVService (`domain_kv` namespace "remote", key "config") to gateway.RemoteStore.
 type SQLRemoteStore struct {
 	mu  sync.Mutex
-	sql *storesql.RemoteService
-	kv  *storesql.KVService
+	sql *store.RemoteService
+	kv  *store.KVService
 	cfg gateway.RemoteConfig
 }
 
-// NewSQLRemoteStore creates a gateway.RemoteStore backed by storesql.RemoteService and storesql.KVService.
-func NewSQLRemoteStore(sqlRemote *storesql.RemoteService, kv *storesql.KVService) *SQLRemoteStore {
+// NewSQLRemoteStore creates a gateway.RemoteStore backed by store.RemoteService and store.KVService.
+func NewSQLRemoteStore(sqlRemote *store.RemoteService, kv *store.KVService) *SQLRemoteStore {
 	s := &SQLRemoteStore{
 		sql: sqlRemote,
 		kv:  kv,

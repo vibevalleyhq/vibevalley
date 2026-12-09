@@ -1,0 +1,548 @@
+package projects
+
+import (
+	"encoding/json"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/vfs"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
+	if repo == nil {
+		return
+	}
+	pg.mu.Lock()
+	targetDir := repo.ActiveWorktree
+	if targetDir == "" {
+		targetDir = repo.Path
+	}
+	pg.mu.Unlock()
+	gitSnap := inspectRealGitRepo(targetDir)
+
+	pg.mu.Lock()
+	var expanded map[string]bool
+	if pg.ActiveRepoID == repo.ID && len(pg.ExpandedTreeDirs) > 0 {
+		expanded = make(map[string]bool, len(pg.ExpandedTreeDirs))
+		maps.Copy(expanded, pg.ExpandedTreeDirs)
+	}
+	pg.mu.Unlock()
+
+	tree, loadedDirs := scanRealRepoFileTree(targetDir, expanded)
+
+	// If the user expanded additional folders while the scan was in flight,
+	// hydrate those too before swapping repo.Tree so open folders never go blank.
+	for {
+		pg.mu.Lock()
+		var missing []string
+		if pg.ActiveRepoID == repo.ID {
+			for dir, isExp := range pg.ExpandedTreeDirs {
+				if isExp && !loadedDirs[dir] {
+					missing = append(missing, dir)
+				}
+			}
+		}
+		if len(missing) == 0 {
+			repo.IsGit = gitSnap.IsRepo
+			if gitSnap.Branch != "" {
+				repo.Branch = gitSnap.Branch
+			}
+			repo.Ahead = gitSnap.Ahead
+			repo.Behind = gitSnap.Behind
+			repo.Commits = gitSnap.Commits
+			repo.GitError = gitSnap.Error
+			repo.Worktrees = gitSnap.Worktrees
+			repo.Changes = gitSnap.Changes
+			repo.Branches = gitSnap.Branches
+			repo.CommitsList = gitSnap.CommitsList
+			repo.Tree = tree
+			repo.TreeLoadedDirs = loadedDirs
+			repo.TreeLoaded = true
+			repo.GitLoaded = true
+			pendingDiff := pg.syncActiveRepoSelectionLocked(repo)
+			pg.mu.Unlock()
+			pg.applyPendingDiffLoad(pendingDiff)
+			return
+		}
+		pg.mu.Unlock()
+
+		tree, loadedDirs = hydrateTreeDirs(targetDir, tree, loadedDirs, missing)
+	}
+}
+
+type pendingDiffLoad struct {
+	repoID string
+	wt     string
+	change GitChange
+}
+
+// gitFileDiffLoader is a package-private hook so tests can verify lock-free execution.
+var gitFileDiffLoader = loadRealGitFileDiff
+
+func (pg *Page) syncActiveRepoSelectionLocked(repo *RepoEntry) *pendingDiffLoad {
+	if repo == nil {
+		return nil
+	}
+	// Keep selected diff synced to a real changed file.
+	var found *GitChange
+	for i := range repo.Changes {
+		if repo.Changes[i].Path == pg.SelectedDiffPath && repo.Changes[i].Staged == pg.SelectedDiffStaged {
+			found = &repo.Changes[i]
+			break
+		}
+	}
+	if found == nil && len(repo.Changes) > 0 {
+		found = &repo.Changes[0]
+		pg.SelectedDiffPath = found.Path
+		pg.SelectedDiffStaged = found.Staged
+	}
+	if found != nil {
+		if pg.ActiveRightTab == RightTabChanges || !platform.IsAppRunning() {
+			wt := repo.ActiveWorktree
+			if wt == "" {
+				wt = repo.Path
+			}
+			return &pendingDiffLoad{
+				repoID: repo.ID,
+				wt:     wt,
+				change: *found,
+			}
+		}
+		return nil
+	}
+	pg.SelectedDiffPath = ""
+	pg.DiffOldText = ""
+	pg.DiffNewText = ""
+	return nil
+}
+
+// applyPendingDiffLoad runs loadRealGitFileDiff without holding pg.mu and commits
+// the result only if the active repo & diff selection still match.
+func (pg *Page) applyPendingDiffLoad(pending *pendingDiffLoad) {
+	if pending == nil {
+		return
+	}
+	oldText, newText := gitFileDiffLoader(pending.wt, pending.change)
+	pg.mu.Lock()
+	if pg.ActiveRepoID == pending.repoID &&
+		pg.SelectedDiffPath == pending.change.Path &&
+		pg.SelectedDiffStaged == pending.change.Staged {
+		pg.DiffOldText = oldText
+		pg.DiffNewText = newText
+	}
+	pg.mu.Unlock()
+}
+
+func scanRealRepoFileTree(rootPath string, expandedDirs map[string]bool) ([]widgets.TreeItemNode, map[string]bool) {
+	if rootPath == "" {
+		return nil, nil
+	}
+	info, err := os.Stat(rootPath)
+	if err != nil || !info.IsDir() {
+		return nil, nil
+	}
+	tree := scanRepoDirChildren(rootPath, "")
+	loadedDirs := map[string]bool{"": true}
+	if len(expandedDirs) == 0 {
+		return tree, loadedDirs
+	}
+	dirs := make([]string, 0, len(expandedDirs))
+	for dir, isExp := range expandedDirs {
+		if isExp && dir != "" {
+			dirs = append(dirs, dir)
+		}
+	}
+	return hydrateTreeDirs(rootPath, tree, loadedDirs, dirs)
+}
+
+// scanRepoDirChildren lists the direct, gitignore-filtered children of relDir
+// inside repoRoot without capping total repo size or nesting depth.
+func scanRepoDirChildren(repoRoot, relDir string) []widgets.TreeItemNode {
+	entries, err := vfs.ListDir(repoRoot, relDir, false)
+	if err != nil || len(entries) == 0 {
+		return nil
+	}
+	out := make([]widgets.TreeItemNode, 0, len(entries))
+	for _, e := range entries {
+		relPath := e.Name
+		if relDir != "" {
+			relPath = relDir + "/" + e.Name
+		}
+		icon := "file"
+		switch e.Kind {
+		case vfs.EntryDir:
+			icon = "folder"
+		case vfs.EntrySymlink:
+			if info, statErr := os.Stat(e.Path); statErr == nil && info.IsDir() {
+				icon = "folder"
+			}
+		}
+		out = append(out, widgets.TreeItemNode{
+			ID:    relPath,
+			Label: e.Name,
+			Icon:  icon,
+		})
+	}
+	return out
+}
+
+// hydrateTreeDirs loads every directory in dirs (along with any unloaded ancestor
+// directories) top-down into tree using copy-on-write updates.
+func hydrateTreeDirs(
+	repoRoot string,
+	tree []widgets.TreeItemNode,
+	loadedDirs map[string]bool,
+	dirs []string,
+) ([]widgets.TreeItemNode, map[string]bool) {
+	if loadedDirs == nil {
+		loadedDirs = make(map[string]bool)
+	}
+	needed := make(map[string]struct{}, len(dirs))
+	for _, d := range dirs {
+		cur := strings.Trim(filepath.ToSlash(d), "/")
+		for cur != "" && cur != "." {
+			if !loadedDirs[cur] {
+				needed[cur] = struct{}{}
+			}
+			parent := filepath.ToSlash(filepath.Dir(cur))
+			if parent == "." || parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	if len(needed) == 0 {
+		return tree, loadedDirs
+	}
+	ordered := make([]string, 0, len(needed))
+	for d := range needed {
+		ordered = append(ordered, d)
+	}
+	slices.SortFunc(ordered, func(a, b string) int {
+		da := strings.Count(a, "/")
+		db := strings.Count(b, "/")
+		if da != db {
+			return da - db
+		}
+		return strings.Compare(a, b)
+	})
+	for _, dir := range ordered {
+		children := scanRepoDirChildren(repoRoot, dir)
+		tree, _ = setTreeNodeChildren(tree, dir, children)
+		loadedDirs[dir] = true
+	}
+	return tree, loadedDirs
+}
+
+// setTreeNodeChildren returns a copy-on-write slice with targetID's Children replaced.
+func setTreeNodeChildren(nodes []widgets.TreeItemNode, targetID string, children []widgets.TreeItemNode) ([]widgets.TreeItemNode, bool) {
+	for i := range nodes {
+		if nodes[i].ID == targetID {
+			next := slices.Clone(nodes)
+			next[i].Children = children
+			return next, true
+		}
+		if strings.HasPrefix(targetID, nodes[i].ID+"/") && len(nodes[i].Children) > 0 {
+			updated, ok := setTreeNodeChildren(nodes[i].Children, targetID, children)
+			if ok {
+				next := slices.Clone(nodes)
+				next[i].Children = updated
+				return next, true
+			}
+		}
+	}
+	return nodes, false
+}
+
+func (pg *Page) toggleTreeDir(s *shell.Shell, repo *RepoEntry, dirID string) {
+	if repo == nil || dirID == "" {
+		return
+	}
+	pg.mu.Lock()
+	if pg.ExpandedTreeDirs[dirID] {
+		delete(pg.ExpandedTreeDirs, dirID)
+		pg.mu.Unlock()
+		pg.bump(s)
+		return
+	}
+	pg.ExpandedTreeDirs[dirID] = true
+	needLoad := !repo.TreeLoadedDirs[dirID]
+	wt := repo.ActiveWorktree
+	if wt == "" {
+		wt = repo.Path
+	}
+	pg.mu.Unlock()
+
+	if needLoad && wt != "" {
+		children := scanRepoDirChildren(wt, dirID)
+		pg.mu.Lock()
+		curWT := repo.ActiveWorktree
+		if curWT == "" {
+			curWT = repo.Path
+		}
+		if curWT == wt {
+			repo.Tree, _ = setTreeNodeChildren(repo.Tree, dirID, children)
+			if repo.TreeLoadedDirs == nil {
+				repo.TreeLoadedDirs = make(map[string]bool)
+			}
+			repo.TreeLoadedDirs[dirID] = true
+		}
+		pg.mu.Unlock()
+	}
+	pg.bump(s)
+}
+
+func (pg *Page) selectRepo(s *shell.Shell, repo *RepoEntry) {
+	if repo == nil {
+		return
+	}
+	var tabID workspace.TabID
+	var sid, rt, cwd string
+	pg.mu.Lock()
+	pg.ExpandedRepos[repo.ID] = true
+	pg.SelectedCommitHash = ""
+	pg.SelectedCommitDiff = ""
+	pg.DiffOldText = ""
+	pg.DiffNewText = ""
+	pg.CommitNotice = ""
+	pg.PRNotice = ""
+	pg.BranchNotice = ""
+	clear(pg.ExpandedTreeDirs)
+	if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
+		tabID = sess.Chat.ID
+		sid = sess.SessionID()
+		rt = sess.Chat.Kind.Runtime
+		cwd = sess.CWD()
+	}
+	pg.mu.Unlock()
+	pg.activateSession(s, repo, tabID, sid, cwd, rt, true)
+}
+
+func (pg *Page) mountRepoPath(s *shell.Shell, rawPath string) {
+	clean := strings.TrimSpace(rawPath)
+	if clean == "" {
+		pg.mu.Lock()
+		pg.MountError = locales.ProjectsPleaseEnterALocal()
+		pg.mu.Unlock()
+		pg.bump(s)
+		return
+	}
+	if strings.HasPrefix(clean, "~/") {
+		if home, err := os.UserHomeDir(); err == nil {
+			clean = filepath.Join(home, clean[2:])
+		}
+	}
+	info, err := os.Stat(clean)
+	if err != nil || !info.IsDir() {
+		pg.mu.Lock()
+		pg.MountError = locales.ProjectsDirectoryNotFound() + clean
+		pg.mu.Unlock()
+		pg.bump(s)
+		return
+	}
+
+	name := filepath.Base(clean)
+	if s != nil && s.Bridge != nil {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoValidate.Op(), protocol.NewRepo{Name: name}); err != nil {
+			pg.mu.Lock()
+			pg.MountError = err.Error()
+			pg.mu.Unlock()
+			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
+			pg.bump(s)
+			return
+		}
+		if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoMount.Op(), protocol.MountRepo{Path: clean, Name: new(name)}); err != nil {
+			pg.mu.Lock()
+			pg.MountError = err.Error()
+			pg.mu.Unlock()
+			s.NotifyError(locales.ProjectsMountLocalRepo(), err)
+			pg.bump(s)
+			return
+		}
+	}
+
+	var sessions []protocol.SessionView
+	if s != nil && s.Bridge != nil {
+		sessions = s.Bridge.Sessions().Sessions
+	}
+	entry := BuildRepoEntry(name, clean, nil, sessions)
+	pg.mu.Lock()
+	pg.Repos = append(pg.Repos, entry)
+	pg.ActiveRepoID = entry.ID
+	pg.ExpandedRepos[entry.ID] = true
+	pg.MountFormOpen = false
+	pg.MountError = ""
+	pendingDiff := pg.syncActiveRepoSelectionLocked(entry)
+	pg.mu.Unlock()
+	pg.applyPendingDiffLoad(pendingDiff)
+	pg.MountPathInput.Set("")
+	pg.bump(s)
+}
+
+func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existingID string) string {
+	if repo == nil {
+		return ""
+	}
+	curDraft := ""
+	if pg.ChatDraft != nil {
+		curDraft = pg.ChatDraft.Peek()
+	}
+	pg.mu.Lock()
+	pg.saveActiveSessionUILocked(curDraft)
+	pendingKey := ""
+	if pg.ActiveRepoID == repo.ID {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.SessionID() == "" {
+			pendingKey = pg.sessionKeyForRepoSessionLocked(repo, "")
+		}
+	}
+	rt := pg.ActiveRuntime
+	model := pg.ActiveModel
+	effort := pg.ActiveEffort
+	permMode := pg.ActivePermissionMode
+	if pendingKey != "" {
+		if pui := pg.SessionUI[pendingKey]; pui != nil {
+			if pui.ActiveRuntime != "" {
+				rt = pui.ActiveRuntime
+			}
+			if pui.ActiveModel != "" {
+				model = pui.ActiveModel
+			}
+			if pui.ActiveEffort != "" {
+				effort = pui.ActiveEffort
+			}
+			if pui.ActivePermissionMode != "" {
+				permMode = pui.ActivePermissionMode
+			}
+		}
+	}
+	if rt == "" {
+		rt, model = PickPreferredRuntime(pg.Runtimes, "", false)
+	}
+	if permMode == "" {
+		permMode = protocol.SessionPermissionModeAsk
+	}
+	wt := repo.ActiveWorktree
+	if wt == "" {
+		wt = repo.Path
+	}
+	pg.mu.Unlock()
+
+	req := protocol.SessionOpenWorkspaceInput{
+		Runtime:        rt,
+		Cwd:            new(wt),
+		Repo:           new(repo.Name),
+		PermissionMode: new(permMode),
+	}
+	if model != "" {
+		req.Model = new(model)
+	}
+	if effort != "" {
+		req.Effort = new(effort)
+	}
+	if existingID != "" {
+		req.SessionId = new(existingID)
+	}
+
+	var openedID string
+	var openedTitle string
+	var openedSW *protocol.SessionWorkspace
+	if s != nil && s.Bridge != nil {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionOpenWorkspace.Op(), req)
+		if err == nil && len(reply.Payload) > 0 {
+			var sw protocol.SessionWorkspace
+			if json.Unmarshal(reply.Payload, &sw) == nil && string(sw.Id) != "" {
+				openedSW = &sw
+				openedID = string(sw.Id)
+				if sw.Title != nil && *sw.Title != "" {
+					openedTitle = *sw.Title
+				}
+			}
+		}
+	}
+
+	pg.mu.Lock()
+	if openedID == "" {
+		if existingID != "" {
+			openedID = existingID
+		} else {
+			seq := pg.NextSessionSeq
+			pg.NextSessionSeq++
+			openedID = fmt.Sprintf("ws-%s-%d", sanitizeProjectSlug(repo.Name), seq)
+		}
+	}
+	if openedTitle == "" {
+		if rt == "antigravity" || rt == "agy" {
+			openedTitle = "Antigravity"
+		} else {
+			openedTitle = fmt.Sprintf("%s · %s", rt, repo.Name)
+		}
+	}
+	if openedSW != nil && openedSW.Session.Runtime != "" {
+		rt = openedSW.Session.Runtime
+	}
+	if pendingKey != "" {
+		pg.migratePendingSessionUILocked(pendingKey, openedID)
+		for i := len(repo.Layout.Sessions) - 1; i >= 0; i-- {
+			if repo.Layout.Sessions[i].SessionID() == "" {
+				repo.Layout.CloseTab(repo.Layout.Sessions[i].Chat.ID)
+			}
+		}
+	}
+	tCopy := openedTitle
+	repo.Layout.OpenChatSession(openedID, rt, wt, &tCopy)
+	pg.ensureSessionUIMapLocked()
+	sessKey := "sess:" + openedID
+	ui := pg.SessionUI[sessKey]
+	if ui == nil {
+		ui = pg.defaultSessionUILocked(rt)
+		pg.SessionUI[sessKey] = ui
+	}
+	if rt != "" {
+		ui.ActiveRuntime = rt
+	}
+	if openedSW != nil {
+		if openedSW.Model != nil && *openedSW.Model != "" {
+			ui.ActiveModel = *openedSW.Model
+		}
+		if openedSW.Effort != nil && *openedSW.Effort != "" {
+			ui.ActiveEffort = *openedSW.Effort
+		}
+		if openedSW.PermissionMode != "" {
+			ui.ActivePermissionMode = openedSW.PermissionMode
+		}
+	} else {
+		if model != "" {
+			ui.ActiveModel = model
+		}
+		if effort != "" {
+			ui.ActiveEffort = effort
+		}
+		ui.ActivePermissionMode = permMode
+	}
+	pg.ActiveRepoID = repo.ID
+	pg.SessionStatusNotice = ""
+	nextDraft, nextFile := pg.restoreSessionUILocked(sessKey, rt)
+	pg.mu.Unlock()
+
+	pg.notifySelectSession(openedID)
+	pg.applyRestoredSessionSignals(nextDraft, nextFile)
+	pg.schedulePersistProjectsState(s)
+
+	pg.loadSessionEventsRPC(s, openedID)
+	pg.bump(s)
+	return openedID
+}

@@ -1,9 +1,11 @@
 package main
 
 import (
+	"archive/zip"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -45,13 +47,27 @@ func TestPkgToolHelpers(t *testing.T) {
 		t.Fatalf("incremented next alpha = %q", v)
 	}
 
-	// 4. writeReleaseManifest
+	// 4. writeReleaseManifest accepts valid .app zip
 	outDir := filepath.Join(dir, "out")
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		t.Fatal(err)
 	}
 	zipName := "VibeValley-0.0.1-alpha.5-arm64.zip"
-	if err := os.WriteFile(filepath.Join(outDir, zipName), []byte("fake-zip-bytes"), 0o644); err != nil {
+	zipPath := filepath.Join(outDir, zipName)
+	zf, err := os.Create(zipPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(zf)
+	w, err := zw.Create("VibeValley-Alpha.app/Contents/Info.plist")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = w.Write([]byte(`<plist><dict></dict></plist>`))
+	_ = zw.Close()
+	_ = zf.Close()
+	st, err := os.Stat(zipPath)
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := writeReleaseManifest(outDir, "0.0.1-alpha.5", "arm64", zipName, "https://example.com/release"); err != nil {
@@ -65,7 +81,35 @@ func TestPkgToolHelpers(t *testing.T) {
 	if err := json.Unmarshal(raw, &got); err != nil {
 		t.Fatalf("unmarshal release.json: %v", err)
 	}
-	if got.Version != "0.0.1-alpha.5" || len(got.Builds) != 1 || got.Builds[0].Size != int64(len("fake-zip-bytes")) || len(got.Builds[0].SHA512) != 128 {
+	if got.Version != "0.0.1-alpha.5" || len(got.Builds) != 1 || got.Builds[0].Size != st.Size() || len(got.Builds[0].SHA512) != 128 {
 		t.Fatalf("unexpected manifest: %+v", got)
+	}
+
+	// 5. writeReleaseManifest rejects symlink archives before publishing release.json
+	badDir := filepath.Join(dir, "bad-out")
+	if err := os.MkdirAll(badDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	badZipName := "VibeValley-0.0.1-alpha.6-arm64.zip"
+	bf, err := os.Create(filepath.Join(badDir, badZipName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bw := zip.NewWriter(bf)
+	hdr := &zip.FileHeader{Name: "VibeValley-Alpha.app/Contents/MacOS/vibevalley-cli"}
+	hdr.SetMode(os.ModeSymlink | 0o777)
+	ew, err := bw.CreateHeader(hdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = ew.Write([]byte("vibevalley"))
+	_ = bw.Close()
+	_ = bf.Close()
+	err = writeReleaseManifest(badDir, "0.0.1-alpha.6", "arm64", badZipName, "")
+	if err == nil || !strings.Contains(err.Error(), "symbolic link") {
+		t.Fatalf("expected symbolic link rejection, got %v", err)
+	}
+	if _, statErr := os.Stat(filepath.Join(badDir, "release.json")); !os.IsNotExist(statErr) {
+		t.Fatalf("release.json must not be written when archive fails validation")
 	}
 }

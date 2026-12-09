@@ -26,7 +26,7 @@ func runCLI(args []string) int {
 	fs := flag.NewFlagSet("ward "+cmd, flag.ContinueOnError)
 	root := fs.String("root", ".", "repository root directory")
 	asJSON := fs.Bool("json", false, "output JSON report")
-	pkgFlag := fs.String("pkg", "", "comma-separated Go package patterns (default: ./kit/...,./internal/...,./cmd/...)")
+	pkgFlag := fs.String("pkg", "", "comma-separated Go package patterns (default: ./pkg/...,./kit/...,./gui/...,./internal/...,./cmd/...)")
 	strictFlag := fs.Bool("strict", false, "doctor: enforce ward.lock high-water mark ratchet")
 	writeLockFlag := fs.Bool("write-lock", false, "doctor: write current hotspot high-water marks to ward.lock")
 	if err := fs.Parse(args); err != nil {
@@ -43,7 +43,9 @@ func runCLI(args []string) int {
 	}
 	patterns = append(patterns, fs.Args()...)
 
-	normalizeGoToolchainEnv(*root)
+	if cmd != "docs" && cmd != "doctor" {
+		normalizeGoToolchainEnv(*root)
+	}
 	cfg, cfgErr := LoadGuardConfigStrict(*root)
 	if cfgErr != nil {
 		fmt.Fprintf(os.Stderr, "ward %s config error: %v\n", cmd, cfgErr)
@@ -51,6 +53,9 @@ func runCLI(args []string) int {
 	}
 
 	switch cmd {
+	case "all":
+		return runAllCLI(*root, patterns, cfg, *strictFlag)
+
 	case "guard", "check":
 		report, err := RunGuard(*root, patterns, cfg)
 		if err != nil {

@@ -31,6 +31,7 @@ type routerDeps struct {
 	agent     *domains.AgentService
 	note      *domains.NoteService
 	media     *domains.MediaService
+	user      *domains.UserService
 	remote    *gateway.RemoteManager
 	orch      *Orchestration
 }
@@ -58,6 +59,7 @@ func (r *Router) Feed() *feed.StateFeed {
 
 // Call executes an RPC op through gateway.RunRPC (trace ID, observer, fault gate, RBAC, dispatch).
 func (r *Router) Call(ctx context.Context, caller gateway.CallerContext, op string, payload json.RawMessage) protocol.Envelope {
+	ctx = domains.WithActor(ctx, r.actorFromCaller(caller))
 	return gateway.RunRPC(ctx, r.d.meta, caller, op, payload, r.dispatchEndpoint, r.dispatchNative)
 }
 
@@ -72,23 +74,6 @@ func (r *Router) CloseSubscriptions() {
 	}
 }
 
-type subFilterPayload struct {
-	ID        string `json:"id"`
-	NoteID    string `json:"noteId"`
-	ChannelID string `json:"channelId"`
-	SessionID string `json:"sessionId"`
-	IssueID   string `json:"issueId"`
-}
-
-func (f subFilterPayload) entityID() string {
-	for _, v := range []string{f.ID, f.NoteID, f.ChannelID, f.SessionID, f.IssueID} {
-		if s := strings.TrimSpace(v); s != "" {
-			return s
-		}
-	}
-	return ""
-}
-
 // Subscribe opens a streaming subscription for any of the 7 protocol.SubscriptionIds.
 func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, name string, payload json.RawMessage) (<-chan gateway.LiveEvent, func(), *protocol.ApiError) {
 	id, ok := protocol.SubscriptionIdFromName(name)
@@ -99,12 +84,17 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 	if denied := gateway.CheckSubscribe(caller, name, spec.Can); denied != nil {
 		return nil, nil, denied.ApiErr()
 	}
+	ctx = domains.WithActor(ctx, r.actorFromCaller(caller))
 
 	var filter subFilterPayload
 	if len(payload) > 0 {
 		_ = json.Unmarshal(payload, &filter)
 	}
 	targetID := filter.entityID()
+
+	if err := r.checkSubscribeAccess(ctx, id, targetID); err != nil {
+		return nil, nil, err
+	}
 
 	subCtx, rawCancel := context.WithCancel(ctx)
 	r.subMu.Lock()
@@ -1003,30 +993,12 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 		return gateway.EncodeResult(r.d.channel.UnreadList(ctx))
 
 	// ── Connectors ───────────────────────────────────────────────────────────
-	case protocol.EndpointConnectorLogin:
-		req, err := gateway.DecodeInput[protocol.ConnectorLoginInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.Login(ctx, req))
-	case protocol.EndpointConnectorVerify:
-		req, err := gateway.DecodeInput[protocol.ConnectorVerifyInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.Verify(ctx, req))
-	case protocol.EndpointConnectorLogout:
-		req, err := gateway.DecodeInput[protocol.ConnectorLogoutInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.Logout(ctx, req))
-	case protocol.EndpointConnectorChannelSet:
-		req, err := gateway.DecodeInput[protocol.ConnectorChannelSetInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.SetChannel(ctx, req))
+	case protocol.EndpointConnectorLogin,
+		protocol.EndpointConnectorVerify,
+		protocol.EndpointConnectorLogout,
+		protocol.EndpointConnectorChannelSet,
+		protocol.EndpointConnectorOutboxClear:
+		return r.dispatchConnector(ctx, id, payload)
 
 	// ── Media / Library / Attachments / Voice ────────────────────────────────
 	case protocol.EndpointMediaDialogueCreate:
@@ -1578,7 +1550,11 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 		if err != nil {
 			return nil, err
 		}
-		return encodePair(r.d.setting.Update(req))
+		res, apiErr := r.d.setting.Update(req)
+		if apiErr == nil && req.ConnectorOutbox != nil && req.ConnectorOutbox.AutoDropExcess && r.d.connector != nil {
+			r.d.connector.EnforceOutboxPolicyAll(ctx)
+		}
+		return encodePair(res, apiErr)
 	case protocol.EndpointServerHealthGet:
 		return gateway.EncodeResult(protocol.Health{Ok: true, Version: r.d.store.Version})
 	case protocol.EndpointDebugSnapshot:
@@ -1646,7 +1622,7 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 		}
 		return encodePair(r.d.remote.SignMedia(ctx, caller, req))
 	case protocol.EndpointRemoteWhoami:
-		return encodePair(r.d.remote.Whoami(ctx, caller))
+		return encodePair(r.remoteWhoamiWithUser(ctx, caller))
 	case protocol.EndpointGameShopList:
 		return gateway.EncodeResult(r.d.game.ShopList())
 	case protocol.EndpointGameShopBuy:
@@ -1656,13 +1632,9 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 		}
 		return encodePair(r.d.game.ShopBuy(ctx, req))
 	default:
+		if raw, apiErr, ok := r.dispatchUserEndpoint(ctx, id, payload); ok {
+			return raw, apiErr
+		}
 		return nil, protocol.NewApiError(protocol.BizCodeRouteNotFound, "unhandled endpoint")
 	}
-}
-
-func encodePair[T any](v T, apiErr *protocol.ApiError) (json.RawMessage, *protocol.ApiError) {
-	if apiErr != nil {
-		return nil, apiErr
-	}
-	return gateway.EncodeResult(v)
 }

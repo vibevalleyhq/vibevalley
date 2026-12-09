@@ -17,7 +17,8 @@ import (
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/server/servertest"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
@@ -57,7 +58,7 @@ type AgentService struct {
 	mu          sync.Mutex
 	store       *Store
 	setting     *SettingService
-	fakeRuntime *FakeRuntime
+	fakeRuntime *servertest.FakeRuntime
 	liveRuntime LiveRuntimePort
 	startedAt   int64
 
@@ -71,6 +72,7 @@ type AgentService struct {
 	approvals       []protocol.SessionApproval
 	addedTemplates  map[string]protocol.AgentTemplate
 	remoteMachines  func() []protocol.Machine
+	liveStreams     liveStreamRegistry
 }
 
 // SetLiveRuntime attaches the live OAR runtime bridge (antigravity/agy, claude, codex, etc.)
@@ -122,7 +124,7 @@ func (a *AgentService) triggerRuntimeProbe() {
 }
 
 // OpenAgent initializes AgentService, loads embedded presets/templates/skills, and publishes SessionsSlice.
-func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeRuntime *FakeRuntime) *AgentService {
+func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeRuntime *servertest.FakeRuntime) *AgentService {
 	svc := &AgentService{
 		store:           store,
 		setting:         setting,
@@ -140,6 +142,7 @@ func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeR
 	svc.loadRuntimeSettings()
 	svc.loadMcpState()
 	svc.loadAddedTemplates()
+	svc.reconcileSessionsOnBoot(ctx)
 	svc.PublishSessions(ctx)
 	return svc
 }
@@ -1055,7 +1058,7 @@ func mcpHostLabel(h protocol.McpHostId) string {
 
 // --- Memories (SQL-backed via store.SQL.Memory) ---
 
-// MemoryList returns active memories for an agent from storesql.MemoryService.
+// MemoryList returns active memories for an agent from store.MemoryService.
 func (a *AgentService) MemoryList(ctx context.Context, req protocol.MemoryListInput) (protocol.MemoryList, *protocol.ApiError) {
 	items, err := a.store.SQL.Memory.List(ctx, req.Agent)
 	if err != nil {
@@ -1106,7 +1109,7 @@ func (a *AgentService) MemoryRecall(ctx context.Context, req protocol.MemoryReca
 	}, nil
 }
 
-// MemoryCreate inserts a new memory into storesql.MemoryService.
+// MemoryCreate inserts a new memory into store.MemoryService.
 func (a *AgentService) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInput) (protocol.Memory, *protocol.ApiError) {
 	text := strings.TrimSpace(req.Text)
 	if strings.TrimSpace(req.Agent) == "" || text == "" {
@@ -1134,7 +1137,7 @@ func (a *AgentService) MemoryCreate(ctx context.Context, req protocol.MemoryCrea
 	}
 	now := a.store.NowMS()
 	id := NewID("mem")
-	entry := storesql.NewMemory{
+	entry := store.NewMemory{
 		ID:         id,
 		Agent:      strings.TrimSpace(req.Agent),
 		Kind:       kind,
@@ -1303,7 +1306,7 @@ func (a *AgentService) SessionStop(ctx context.Context, id string) *protocol.Api
 
 // SessionEventList returns paginated persisted events for a session.
 func (a *AgentService) SessionEventList(ctx context.Context, req protocol.SessionEventListInput) (protocol.SessionEventPage, *protocol.ApiError) {
-	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
+	if apiErr := a.ensureSessionExists(ctx, req.Id); apiErr != nil {
 		return protocol.SessionEventPage{}, apiErr
 	}
 	runID := ""
@@ -1338,6 +1341,7 @@ func (a *AgentService) SessionEventList(ctx context.Context, req protocol.Sessio
 	if err != nil {
 		return protocol.SessionEventPage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	events = a.overlayLiveStreamEvents(req, events, limit)
 	page := protocol.SessionEventPage{
 		Events:  protocol.NonNilSlice(events),
 		HasMore: hasMore,
@@ -1351,7 +1355,7 @@ func (a *AgentService) SessionEventList(ctx context.Context, req protocol.Sessio
 	return page, nil
 }
 
-// SessionOpenWorkspace opens or resumes a user workspace session persisted in storesql.SessionService.
+// SessionOpenWorkspace opens or resumes a user workspace session persisted in store.SessionService.
 func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.SessionOpenWorkspaceInput) (protocol.SessionWorkspace, *protocol.ApiError) {
 	rt := NormalizeRuntimeAlias(req.Runtime)
 	if rt == "" {
@@ -1380,6 +1384,10 @@ func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.Se
 				if cfg.PermissionMode != nil {
 					ws.PermissionMode = *cfg.PermissionMode
 				}
+			}
+			if (ws.Title == nil || strings.TrimSpace(*ws.Title) == "") && !isDefaultSessionName(existing.Name, existing.Runtime) {
+				tCopy := existing.Name
+				ws.Title = &tCopy
 			}
 			return ws, nil
 		}
@@ -1419,7 +1427,7 @@ func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.Se
 	if err := a.store.SQL.Session.Put(ctx, &sess, false); err != nil {
 		return protocol.SessionWorkspace{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	_ = a.store.SQL.Session.PutConfig(ctx, id, storesql.SessionConfig{
+	_ = a.store.SQL.Session.PutConfig(ctx, id, store.SessionConfig{
 		Title:          req.Title,
 		Model:          req.Model,
 		Effort:         req.Effort,
@@ -1497,11 +1505,18 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 		endEv.Run = &runID
 		batch = append(batch, assistEv, endEv)
 	}
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: req.Id,
 		Events:    batch,
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	cfg, _ := a.store.SQL.Session.Config(ctx, req.Id)
+	hasExplicitTitle := cfg != nil && cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
+	if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
+		if derived := deriveSessionTitleFromPrompt(req.Text); derived != "" {
+			s.Name = derived
+		}
 	}
 	s.Runs++
 	if replyText != "" {
@@ -1527,7 +1542,12 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 	a.mu.Unlock()
 
 	if live != nil && fake == nil {
-		cfg, _ := a.store.SQL.Session.Config(ctx, req.Id)
+		extra, _ := a.store.SQL.Session.Extra(ctx, req.Id)
+		var resumeID *string
+		if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
+			rid := strings.TrimSpace(*extra.AgentSession)
+			resumeID = &rid
+		}
 		cwd := ""
 		if s.Cwd != nil {
 			cwd = *s.Cwd
@@ -1544,6 +1564,7 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 			PermissionMode: protocol.SessionPermissionModeAsk,
 			BinPath:        binPath,
 			Env:            rtSettings.Env,
+			Resume:         resumeID,
 		}
 		if cfg != nil {
 			openReq.Model = cfg.Model
@@ -1578,41 +1599,6 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 	return nil
 }
 
-func (a *AgentService) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
-	if len(ids) == 0 || a.store == nil || a.store.SQL == nil || a.store.Storage == nil {
-		return nil
-	}
-	cacheDir := filepath.Join(os.TempDir(), "vibevalley-turn-attachments")
-	if a.store.Home != "" {
-		cacheDir = filepath.Join(a.store.Home, "turn-attachments")
-	}
-	_ = os.MkdirAll(cacheDir, 0o755)
-	out := make([]LiveAttachment, 0, len(ids))
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		att, err := a.store.SQL.Storage.FindAttachment(ctx, id)
-		if err != nil || att == nil {
-			continue
-		}
-		data, _, ok, err := a.store.Storage.Get(ctx, attachmentStorageKey(id))
-		if err != nil || !ok || len(data) == 0 {
-			continue
-		}
-		ext := filepath.Ext(att.Name)
-		dst := filepath.Join(cacheDir, id+ext)
-		if _, statErr := os.Stat(dst); statErr != nil {
-			if writeErr := os.WriteFile(dst, data, 0o600); writeErr != nil {
-				continue
-			}
-		}
-		out = append(out, LiveAttachment{Path: dst, MimeType: att.Type})
-	}
-	return out
-}
-
 // SessionRespondPermission records a permission resolution event on a session.
 func (a *AgentService) SessionRespondPermission(ctx context.Context, req protocol.SessionRespondPermissionInput) *protocol.ApiError {
 	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
@@ -1641,7 +1627,7 @@ func (a *AgentService) SessionRespondPermission(ctx context.Context, req protoco
 		msg := strings.TrimSpace(*req.Message)
 		ev.Output = &msg
 	}
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: req.Id,
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
@@ -1692,7 +1678,7 @@ func (a *AgentService) SessionRespondInteraction(ctx context.Context, req protoc
 		Accepted:  accepted,
 		Choice:    choice,
 	}
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: req.Id,
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
@@ -1718,7 +1704,7 @@ func (a *AgentService) SessionSetConfig(ctx context.Context, req protocol.Sessio
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	next := storesql.SessionConfig{}
+	next := store.SessionConfig{}
 	if cfg != nil {
 		next = *cfg
 	}
@@ -1789,7 +1775,7 @@ func (a *AgentService) SessionCompact(ctx context.Context, id string) (protocol.
 		}
 	}
 	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.store.NowMS(), protocol.SessionEventTypeContextCompacted, summary)
-	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []storesql.SessionEventBatch{{
+	if err := a.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: id,
 		Events:    []protocol.SessionEvent{ev},
 	}}); err != nil {
@@ -1906,10 +1892,7 @@ func (a *AgentService) MachineList(ctx context.Context) []protocol.Machine {
 		plat = protocol.MachinePlatformLinux
 	}
 	st := protocol.MachineStatusOnline
-	host, _ := os.Hostname()
-	if strings.TrimSpace(host) == "" {
-		host = "local"
-	}
+	host := cachedLocalHost()
 	a.mu.Lock()
 	rts := append([]string(nil), a.presets.RuntimeIDs...)
 	remoteFn := a.remoteMachines
@@ -1938,7 +1921,7 @@ func (a *AgentService) PublishSessions(ctx context.Context) {
 		views = append(views, sessionToView(s))
 	}
 	a.store.Feed.PublishSessions(protocol.SessionsSlice{
-		Seq:      a.store.NextSeq(ctx),
+		Seq:      a.store.NextSliceSeq(),
 		Sessions: views,
 		Machines: a.MachineList(ctx),
 	})

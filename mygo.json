@@ -2,6 +2,7 @@
   "name": "VibeValley",
   "identifier": "dev.vibevalley.app",
   "version": "0.9.0",
+  "main": "./cmd/vibevalley",
   "out": "build",
   "i18n": {
     "dir": "locales",

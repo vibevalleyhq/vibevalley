@@ -84,15 +84,15 @@ func TestNewUnfurlerUsesSSRFSafeClientAndBlocksResolvedLoopback(t *testing.T) {
 			}
 			// Minimal DNS A-record response pointing to 127.0.0.1.
 			resp := make([]byte, 0, n+16)
-			resp = append(resp, buf[0], buf[1])             // Transaction ID
-			resp = append(resp, 0x81, 0x80)                 // Standard response, no error
-			resp = append(resp, 0x00, 0x01, 0x00, 0x01)     // QDCOUNT=1, ANCOUNT=1
-			resp = append(resp, 0x00, 0x00, 0x00, 0x00)     // NSCOUNT=0, ARCOUNT=0
-			resp = append(resp, buf[12:n]...)               // Echo original question
-			resp = append(resp, 0xc0, 0x0c)                 // Name pointer to offset 12
-			resp = append(resp, 0x00, 0x01, 0x00, 0x01)     // TYPE A, CLASS IN
-			resp = append(resp, 0x00, 0x00, 0x00, 0x3c)     // TTL 60
-			resp = append(resp, 0x00, 0x04, 127, 0, 0, 1)   // RDLENGTH 4, 127.0.0.1
+			resp = append(resp, buf[0], buf[1])           // Transaction ID
+			resp = append(resp, 0x81, 0x80)               // Standard response, no error
+			resp = append(resp, 0x00, 0x01, 0x00, 0x01)   // QDCOUNT=1, ANCOUNT=1
+			resp = append(resp, 0x00, 0x00, 0x00, 0x00)   // NSCOUNT=0, ARCOUNT=0
+			resp = append(resp, buf[12:n]...)             // Echo original question
+			resp = append(resp, 0xc0, 0x0c)               // Name pointer to offset 12
+			resp = append(resp, 0x00, 0x01, 0x00, 0x01)   // TYPE A, CLASS IN
+			resp = append(resp, 0x00, 0x00, 0x00, 0x3c)   // TTL 60
+			resp = append(resp, 0x00, 0x04, 127, 0, 0, 1) // RDLENGTH 4, 127.0.0.1
 			_, _ = pc.WriteTo(resp, addr)
 		}
 	}()

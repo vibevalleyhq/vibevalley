@@ -29,15 +29,22 @@ const (
 	PrincipalLocalAnonymous CallerPrincipalKind = "local_anonymous"
 	PrincipalRemotePairing  CallerPrincipalKind = "remote_pairing"
 	PrincipalRemoteDevice   CallerPrincipalKind = "remote_device"
+	PrincipalTeamUser       CallerPrincipalKind = "team_user"
+	PrincipalPublicAuth     CallerPrincipalKind = "public_auth"
 	PrincipalConnector      CallerPrincipalKind = "connector"
 )
 
 // CallerPrincipal carries the authenticated identity metadata for a request.
 type CallerPrincipal struct {
-	Kind     CallerPrincipalKind
-	DeviceID string
-	Scope    string
-	App      string
+	Kind        CallerPrincipalKind
+	UserID      string
+	UserHandle  string
+	DisplayName string
+	Role        protocol.UserRole
+	TokenID     string
+	DeviceID    string
+	Scope       string
+	App         string
 }
 
 // CallerContext binds caller role, authenticated principal, client label, and trace ID.
@@ -51,9 +58,15 @@ type CallerContext struct {
 // LocalOwnerContext constructs a CallerContext for the authenticated local machine owner.
 func LocalOwnerContext() CallerContext {
 	return CallerContext{
-		Caller:    protocol.CallerUser,
-		Principal: CallerPrincipal{Kind: PrincipalLocalOwner},
-		Client:    "local",
+		Caller: protocol.CallerUser,
+		Principal: CallerPrincipal{
+			Kind:        PrincipalLocalOwner,
+			UserID:      "self",
+			UserHandle:  "self",
+			DisplayName: "You",
+			Role:        protocol.UserRoleOwner,
+		},
+		Client: "local",
 	}
 }
 
@@ -198,10 +211,10 @@ func evaluatePolicy(ctx CallerContext, action GatewayAction) string {
 		}
 		return fmt.Sprintf("machine WebSocket requires `%s` scope", protocol.ScopeRemoteMachine)
 	case ActionManageRemote:
-		if ctx.Caller == protocol.CallerUser && ctx.Principal.Kind == PrincipalLocalOwner {
+		if ctx.Caller == protocol.CallerUser && (ctx.Principal.Kind == PrincipalLocalOwner || (ctx.Principal.Kind == PrincipalTeamUser && ctx.EffectiveRole().IsAdmin())) {
 			return ""
 		}
-		return "remote management requires local owner"
+		return "remote management requires local owner or team admin"
 	case ActionPairDevice:
 		if ctx.Principal.Kind != PrincipalRemotePairing && ctx.Principal.Kind != PrincipalLocalOwner {
 			return "pairing exchange requires a pairing or local owner principal"
@@ -217,7 +230,7 @@ func evaluatePolicy(ctx CallerContext, action GatewayAction) string {
 		return "device token rotation requires a paired remote device"
 	case ActionSignMedia:
 		switch ctx.Principal.Kind {
-		case PrincipalLocalOwner:
+		case PrincipalLocalOwner, PrincipalTeamUser:
 			return ""
 		case PrincipalRemoteDevice:
 			if ctx.Principal.DeviceID != "" {
@@ -235,11 +248,20 @@ func evaluatePolicy(ctx CallerContext, action GatewayAction) string {
 }
 
 func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) string {
+	if ctx.Principal.Kind == PrincipalPublicAuth {
+		if isPublicAuthOp(op) {
+			return ""
+		}
+		return fmt.Sprintf("%s requires authentication", op)
+	}
 	if ctx.Principal.Kind == PrincipalLocalAnonymous {
 		if op == "server.health.get" {
 			return ""
 		}
 		return fmt.Sprintf("%s requires a local authentication token", op)
+	}
+	if ctx.Principal.Kind == PrincipalTeamUser && isAdminOnlyOp(op) && !ctx.EffectiveRole().IsAdmin() {
+		return fmt.Sprintf("%s requires team admin or owner role", op)
 	}
 	if ctx.Caller != protocol.CallerUser && !slices.Contains(can, ctx.Caller) {
 		return fmt.Sprintf("%s is not for the %s", op, ctx.Caller)
@@ -277,7 +299,7 @@ func checkEndpointPolicy(ctx CallerContext, op string, can []protocol.Caller) st
 }
 
 func hasClientScope(ctx CallerContext) bool {
-	if ctx.Principal.Kind == PrincipalLocalAnonymous || ctx.Principal.Kind == PrincipalRemotePairing {
+	if ctx.Principal.Kind == PrincipalLocalAnonymous || ctx.Principal.Kind == PrincipalRemotePairing || ctx.Principal.Kind == PrincipalPublicAuth {
 		return false
 	}
 	if ctx.Caller != protocol.CallerRemote {
@@ -323,6 +345,13 @@ type Server interface {
 	Call(ctx context.Context, caller CallerContext, op string, payload json.RawMessage) protocol.Envelope
 	Feed() *feed.StateFeed
 	Subscribe(ctx context.Context, caller CallerContext, name string, payload json.RawMessage) (<-chan LiveEvent, func(), *protocol.ApiError)
+}
+
+// DirectCallServer is an optional fast-path interface implemented by in-process routers
+// to execute typed RPC calls without JSON marshal/unmarshal round-trips.
+// When handled is false, callers fall back to the standard JSON Server.Call path.
+type DirectCallServer interface {
+	CallDirect(ctx context.Context, caller CallerContext, op string, req any) (resp any, apiErr *protocol.ApiError, handled bool)
 }
 
 // McpReply is the HTTP response returned by an MCP door handler.
@@ -372,6 +401,7 @@ type MediaPort interface {
 type GatewayPorts struct {
 	MCP        McpDoor
 	RemoteAuth RemoteAuth
+	UserAuth   UserAuth
 	Media      MediaPort
 	Storage    storage.Backend
 	MachineWS  http.Handler

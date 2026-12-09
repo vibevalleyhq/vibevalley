@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"strconv"
 	"strings"
@@ -370,73 +369,11 @@ func requestTraceID(r *http.Request) string {
 	return protocol.NewTraceID()
 }
 
-func parseBearerHeader(r *http.Request) (string, bool) {
-	raw := strings.TrimSpace(r.Header.Get("Authorization"))
-	if raw == "" {
-		return "", false
-	}
-	scheme, token, ok := strings.Cut(raw, " ")
-	if !ok || !strings.EqualFold(scheme, "Bearer") {
-		return "", false
-	}
-	token = strings.TrimSpace(token)
-	if token == "" {
-		return "", false
-	}
-	return token, true
-}
-
-func isLoopbackHost(rawHost string) bool {
-	h := strings.TrimSpace(rawHost)
-	if h == "" {
-		return false
-	}
-	host := h
-	if parsedHost, _, err := net.SplitHostPort(h); err == nil {
-		host = parsedHost
-	} else if strings.HasPrefix(h, "[") && strings.HasSuffix(h, "]") {
-		host = strings.TrimSuffix(strings.TrimPrefix(h, "["), "]")
-	}
-	host = strings.TrimSuffix(host, ".")
-	if strings.EqualFold(host, "localhost") {
-		return true
-	}
-	ip := net.ParseIP(host)
-	return ip != nil && ip.IsLoopback()
-}
-
-func isLoopbackOriginAllowed(r *http.Request) bool {
-	if !isLoopbackHost(r.Host) {
-		return false
-	}
-	if sfs := strings.TrimSpace(r.Header.Get("Sec-Fetch-Site")); sfs != "" {
-		if !strings.EqualFold(sfs, "same-origin") && !strings.EqualFold(sfs, "same-site") && !strings.EqualFold(sfs, "none") {
-			return false
-		}
-	}
-	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	if origin == "" {
-		return true
-	}
-	u, err := url.Parse(origin)
-	if err != nil {
-		return false
-	}
-	return isLoopbackHost(u.Hostname())
-}
-
-func (h *gatewayHandler) matchesLocalToken(token string) bool {
-	if h.isRemote {
-		return false
-	}
-	expected := h.localToken.Expose()
-	return expected != "" && core.ConstantTimeEqual([]byte(token), []byte(expected))
-}
-
 type authOptions struct {
 	allowSignedQuery   bool
 	allowLocalHealth   bool
 	allowRemotePairing bool
+	allowPublicAuth    bool
 	requireClientScope bool
 }
 
@@ -471,6 +408,18 @@ func (h *gatewayHandler) authenticateCore(r *http.Request, traceID string, opts 
 		}
 		if strings.HasPrefix(token, LocalTokenPrefix) {
 			return CallerContext{}, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized")
+		}
+		if isUserBearerToken(token) {
+			if h.ports.UserAuth == nil {
+				return CallerContext{}, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized")
+			}
+			ident, verified := h.ports.UserAuth.AuthenticateUserToken(r.Context(), token)
+			if !verified {
+				return CallerContext{}, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized")
+			}
+			ctx := TeamUserContext(ident)
+			ctx.TraceID = traceID
+			return ctx, nil
 		}
 		if h.ports.RemoteAuth == nil {
 			return CallerContext{}, protocol.NewApiError(protocol.BizCodeUnauthorized, "unauthorized")
@@ -515,6 +464,12 @@ func (h *gatewayHandler) authenticateCore(r *http.Request, traceID string, opts 
 			ctx.TraceID = traceID
 			return ctx, nil
 		}
+	}
+
+	if opts.allowPublicAuth {
+		ctx := PublicAuthContext()
+		ctx.TraceID = traceID
+		return ctx, nil
 	}
 
 	if opts.allowRemotePairing && h.isRemote {
@@ -619,6 +574,7 @@ func (h *gatewayHandler) handleCommand(w http.ResponseWriter, r *http.Request, t
 	caller, apiErr := h.authenticate(r, authOptions{
 		allowLocalHealth:   op == "server.health.get",
 		allowRemotePairing: op == "remote.pair.exchange",
+		allowPublicAuth:    op == "auth.status" || op == "auth.bootstrap" || op == "auth.login" || op == "auth.register",
 	})
 	if apiErr != nil {
 		h.writeAPIError(w, r, apiErr)
@@ -670,7 +626,7 @@ func parseAfterSeq(r *http.Request) (int64, bool) {
 }
 
 func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, name string) {
-	_, apiErr := h.authenticate(r, authOptions{requireClientScope: true})
+	caller, apiErr := h.authenticate(r, authOptions{requireClientScope: true})
 	if apiErr != nil {
 		h.writeAPIError(w, r, apiErr)
 		return
@@ -688,7 +644,7 @@ func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, nam
 
 	wantsJSON := r.URL.Query().Get("once") == "1" || strings.Contains(r.Header.Get("Accept"), "application/json")
 	if wantsJSON {
-		snap, found := sf.SnapshotRaw(kind)
+		snap, found := h.snapshotForCaller(r.Context(), caller, sf, kind)
 		if !found {
 			h.writeAPIError(w, r, protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("slice snapshot unavailable for %s", name)))
 			return
@@ -717,7 +673,7 @@ func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, nam
 	if hasAfter {
 		lastSent = afterSeq
 	}
-	if snap, found := sf.SnapshotRaw(kind); found && (!hasAfter || snap.Seq > afterSeq) {
+	if snap, found := h.snapshotForCaller(r.Context(), caller, sf, kind); found && (!hasAfter || snap.Seq > afterSeq) {
 		if err := sse.Send(kitnet.SSEEvent{
 			ID:   strconv.FormatInt(snap.Seq, 10),
 			Data: snap.JSON,
@@ -738,7 +694,7 @@ func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, nam
 			if !open {
 				return
 			}
-			snap, found := sf.SnapshotRaw(kind)
+			snap, found := h.snapshotForCaller(r.Context(), caller, sf, kind)
 			if found && snap.Seq > lastSent {
 				if err := sse.Send(kitnet.SSEEvent{
 					ID:   strconv.FormatInt(snap.Seq, 10),
@@ -757,7 +713,7 @@ func (h *gatewayHandler) handleSlice(w http.ResponseWriter, r *http.Request, nam
 }
 
 func (h *gatewayHandler) handleLive(w http.ResponseWriter, r *http.Request) {
-	_, apiErr := h.authenticate(r, authOptions{requireClientScope: true})
+	caller, apiErr := h.authenticate(r, authOptions{requireClientScope: true})
 	if apiErr != nil {
 		h.writeAPIError(w, r, apiErr)
 		return
@@ -803,7 +759,7 @@ func (h *gatewayHandler) handleLive(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sendSlice := func(kind protocol.SliceKind) error {
-		snap, found := sf.SnapshotRaw(kind)
+		snap, found := h.snapshotForCaller(r.Context(), caller, sf, kind)
 		if !found || snap.Seq <= lastSent[kind] {
 			return nil
 		}

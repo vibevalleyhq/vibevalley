@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func init() {
+func registerDiag_radar() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramRadar,
 		Section: "radar",

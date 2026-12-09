@@ -15,7 +15,7 @@ just island-test                            # 运行 macOS Swift 灵动岛单元
 ```
 
 - **通道与目录**：端口与数据目录按发布通道隔离：`release`（`8787` / `~/.vibevalley`）、`beta`（`8788` / `~/.vibevalley-beta`）、`alpha`（`8789` / `~/.vibevalley-alpha`）、`dev`（`8790` / `~/.vibevalley-dev`），可用 `VIBEVALLEY_CHANNEL`/`VIBEVALLEY_PORT`/`VIBEVALLEY_HOME` 覆盖。空间默认 `~/vibevalley-dev`（`VIBEVALLEY_WORK_ROOT`，含 `repos/` 与 `worktrees/`）（[客户端](subsystems/app.md)、[设置和配置](subsystems/setting.md)）。
-- **无头调试（VDP）**：传 `VIBEVALLEY_DEBUG_PORT=0` 启动桌面端回环调试门（写入 `0600` `$VIBEVALLEY_HOME/debug.json`），用 `vibevalley-cli debug`（`discover`/`version`/`targets`/`state`/`call`/`server-slice`/`server-rpc`）驱动校验（[应用验收](../.agents/skills/vv-acceptance/references/app.md)）。
+- **实机自动化与领域调试（`mygo/plugins/automation` + VDP）**：原生 UI 树、输入、菜单、等待稳定与截图统一走 MyGo 官方 `github.com/egoist/mygo/plugins/automation`（设 `MYGO_AUTOMATION=/tmp/vv.sock`，用 `mygo-automation` 驱动，正式发版经 `-tags mygo_noinspector` 剥离）；领域状态/指标/PTY/切片检查传 `VIBEVALLEY_DEBUG_PORT=0` 启动回环 HTTP 调试门（写入 `0600` `$VIBEVALLEY_HOME/debug.json`），用 `vibevalley-cli debug`（`discover`/`version`/`state`/`call`/`server-slice`/`server-rpc`）校验（[应用验收](../.agents/skills/vv-acceptance/references/app.md)）。
 
 ## 检查和测试
 
@@ -64,7 +64,7 @@ just alpha                                  # 生成本地 alpha 包与 ~/.vibev
 
 - **协议契约**：修改 `internal/protocol/` 下的结构体与 `endpoints.go`，服务端 `internal/server/router.go` 保持穷尽分发，并同步 `tests/compat/` 契约测试。
 - **纯规则**：放 `internal/core/` 或所属领域包，在同包 `*_test.go` 覆盖边界与并发场景。
-- **数据库表与迁移**：统一修改 `internal/storesql/migrations.go` 与对应服务文件，禁止在业务域维护内存影子库或侧车 JSON。
+- **数据库表与迁移**：统一修改 `internal/store/migrations.go` 与对应服务文件，禁止在业务域维护内存影子库或侧车 JSON。
 - **双语词典**：修改 `locales/en.json` 与 `locales/zh-Hans.json` 后执行 `just i18n-gen && just i18n-check`。
 
 ## 命令行快速用法
@@ -84,4 +84,4 @@ go run ./cmd/vibevalley-cli debug call Shell.getState '{}' --json
 
 ## 素材与图标
 
-原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/`；像素农场与开场画由纯 Go `kit/pixel` 实时程序化渲染，`AppIcon.icns` 在 `just package-mac` 时从 `assets/brand/appicon-<channel>.png` 生成。
+原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/`；3D Low-Poly 农场由纯 Go `gui/engine` 实时渲染，`AppIcon.icns` 在 `just package-mac` 时从 `assets/brand/appicon-<channel>.png` 生成。

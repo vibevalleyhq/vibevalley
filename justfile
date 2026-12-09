@@ -15,11 +15,9 @@ check:
     go vet ./...
     {{ mygo_cli }} i18n check -generated .
     {{ mygo_cli }} vet .
-    go run ./cmd/ward guard
-    go run ./cmd/ward modernize
-    go run ./cmd/ward docs
-    go run ./cmd/ward doctor --strict
-    go test ./...
+    {{ mygo_cli }} vet cmd/vibevalley-mobile
+    go run ./cmd/ward all --strict
+    go test -vet=off ./...
 
 [group('check')]
 setup:
@@ -42,6 +40,11 @@ i18n-check:
 [group('check')]
 mygo-vet:
     {{ mygo_cli }} vet .
+    {{ mygo_cli }} vet cmd/vibevalley-mobile
+
+[group('check')]
+lint-ui:
+    ./scripts/lint-ui.sh
 
 [group('check')]
 test *args:
@@ -56,14 +59,18 @@ ward *args:
     go run ./cmd/ward {{ args }}
 
 [group('check')]
+sqlc:
+    sqlc generate
+
+[group('check')]
 fmt:
-    gofmt -w cmd internal kit assets tests
+    gofmt -w cmd gui internal kit pkg assets tests
 
 # ── build / run ──────────────────────────────────────────────────────────────
 
 [group('dev')]
 build:
-    go build ./cmd/vibevalley ./cmd/vibevalley-server ./cmd/vibevalley-cli ./cmd/ward
+    go build ./cmd/vibevalley ./cmd/vibevalley-mobile ./cmd/vibevalley-server ./cmd/vibevalley-cli ./cmd/ward
 
 [group('dev')]
 dev:
@@ -72,6 +79,16 @@ dev:
 [group('dev')]
 dev-server:
     go run ./cmd/vibevalley-server
+
+# ── mobile companion (MyGo iOS / Android) ────────────────────────────────────
+
+[group('mobile')]
+mobile-build-sim:
+    {{ mygo_cli }} build -platform ios/simulator cmd/vibevalley-mobile
+
+[group('mobile')]
+mobile-dev device="iPhone Duo":
+    {{ mygo_cli }} dev -platform ios -device "{{ device }}" cmd/vibevalley-mobile
 
 # ── macOS notch island companion (Swift) ─────────────────────────────────────
 
@@ -127,8 +144,11 @@ package-mac channel="release" version="" update_feed="":
     mkdir -p "${MACOS_DIR}" "${RES_DIR}"
 
     echo "==> Building Go desktop binary (CGO_ENABLED=0, embeds server + CLI) for ${BUNDLE_NAME} ${VERSION}..."
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley" ./cmd/vibevalley
-    ln -sf vibevalley "${MACOS_DIR}/vibevalley-cli"
+    BUILD_TAGS=""
+    if [ "${CHANNEL}" = "release" ]; then
+      BUILD_TAGS="-tags mygo_noinspector"
+    fi
+    CGO_ENABLED=0 go build ${BUILD_TAGS} -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley" ./cmd/vibevalley
 
     echo "==> Building macOS Swift Island helper (release)..."
     swift build -c release --package-path apps/island

@@ -81,20 +81,12 @@ type authLogoutOutput struct {
 	RevokeError string `json:"revokeError,omitempty"`
 }
 
-func resolveTargetServerForLogin(client *Client, posServer string, msg string) (string, *Failure) {
-	raw := strings.TrimSpace(posServer)
-	if raw == "" {
-		raw = client.ExplicitServer()
-	}
-	if raw == "" {
-		return "", UsageFailure("MissingArgument", msg)
-	}
-	return NormalizeServerURL(raw)
-}
-
 func runAuthLogin(ctx context.Context, client *Client, cmd AuthLoginCmd) *Failure {
 	if client.DryRun {
 		return NoDryRun("auth login")
+	}
+	if cmd.User != nil {
+		return runAuthPasswordLogin(ctx, client, cmd)
 	}
 	if cmd.PairURL != nil && cmd.Code != nil {
 		return UsageFailure("ConflictingOption", "use either --pair-url or --code, not both")
@@ -362,29 +354,6 @@ func runAuthStatus(ctx context.Context, client *Client, failOnError bool) *Failu
 	return nil
 }
 
-func applyWhoami(r *authStatusReport, w remoteWhoamiResp, includeDevice bool) {
-	if s := strings.TrimSpace(w.Caller); s != "" {
-		r.Caller = s
-	}
-	if s := strings.TrimSpace(w.ServerName); s != "" {
-		r.ServerName = s
-	}
-	if s := strings.TrimSpace(w.Version); s != "" {
-		r.Version = s
-	}
-	if includeDevice && w.Device != nil {
-		if s := strings.TrimSpace(w.Device.ID); s != "" {
-			r.DeviceID = s
-		}
-		if s := strings.TrimSpace(w.Device.Name); s != "" {
-			r.DeviceName = s
-		}
-		if s := strings.TrimSpace(w.Device.Scope); s != "" {
-			r.Scope = s
-		}
-	}
-}
-
 func runAuthLogout(ctx context.Context, client *Client, cmd AuthLogoutCmd) *Failure {
 	if client.DryRun {
 		return NoDryRun("auth logout")
@@ -405,7 +374,14 @@ func runAuthLogout(ctx context.Context, client *Client, cmd AuthLogoutCmd) *Fail
 			tok := stored.Token
 			revokeClient = client.ForTarget(stored.Server, &tok)
 		}
-		if f := revokeClient.Ask(ctx, "remote.device.revoke", remoteDeviceRevokeReq{ID: devID}, nil); f != nil {
+		rawTok := stored.Token.Expose()
+		var f *Failure
+		if strings.HasPrefix(rawTok, "vv_ses_") || strings.HasPrefix(rawTok, "vv_pat_") {
+			f = revokeClient.Ask(ctx, protocol.EndpointAuthLogout.Op(), nil, nil)
+		} else {
+			f = revokeClient.Ask(ctx, "remote.device.revoke", remoteDeviceRevokeReq{ID: devID}, nil)
+		}
+		if f != nil {
 			revokeErr = f.Message
 		} else {
 			revoked = true
@@ -643,21 +619,21 @@ func showSliceJSON(client *Client, kind, data string) *Failure {
 // ── Doctor command ───────────────────────────────────────────────────────────
 
 type doctorCheck struct {
-	Check     string     `json:"check"`
-	OK        bool       `json:"ok"`
-	Channel   string     `json:"channel,omitempty"`
-	Home      string     `json:"home,omitempty"`
-	Server    string     `json:"server,omitempty"`
-	From      string     `json:"from,omitempty"`
-	Path      string     `json:"path,omitempty"`
-	Count     *int       `json:"count,omitempty"`
-	Latest    string     `json:"latest,omitempty"`
-	Version   string     `json:"version,omitempty"`
-	Seq       *int64     `json:"seq,omitempty"`
+	Check     string          `json:"check"`
+	OK        bool            `json:"ok"`
+	Channel   string          `json:"channel,omitempty"`
+	Home      string          `json:"home,omitempty"`
+	Server    string          `json:"server,omitempty"`
+	From      string          `json:"from,omitempty"`
+	Path      string          `json:"path,omitempty"`
+	Count     *int            `json:"count,omitempty"`
+	Latest    string          `json:"latest,omitempty"`
+	Version   string          `json:"version,omitempty"`
+	Seq       *int64          `json:"seq,omitempty"`
 	Installed []string        `json:"installed,omitempty"`
 	Metrics   json.RawMessage `json:"metrics,omitempty"`
 	Why       string          `json:"why,omitempty"`
-	Next      []NextHint `json:"next,omitempty"`
+	Next      []NextHint      `json:"next,omitempty"`
 }
 
 func (d doctorCheck) textLine() string {

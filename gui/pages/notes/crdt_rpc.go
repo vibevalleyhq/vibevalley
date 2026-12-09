@@ -1,0 +1,581 @@
+package notes
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/note"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/kit/crdt"
+	wb "vibevalley.dev/vibevalley/kit/whiteboard"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+func (st *Page) syncEditorFromCRDTLocked() {
+	blocks := make([]widgets.EditorBlock, 0, len(st.BlockKeys))
+	for idx, key := range st.BlockKeys {
+		txt, ok := st.CRDT.TextGet(key)
+		if !ok {
+			continue
+		}
+		kind := widgets.BlockParagraph
+		if idx == 0 {
+			kind = widgets.BlockHeading1
+		}
+		blocks = append(blocks, widgets.EditorBlock{
+			ID:   key,
+			Kind: kind,
+			Text: txt,
+		})
+	}
+	if len(blocks) == 0 {
+		blocks = []widgets.EditorBlock{{ID: "b0", Kind: widgets.BlockParagraph, Text: ""}}
+	}
+	st.Editor = widgets.NewBlockEditorState(blocks, nil)
+}
+
+func (st *Page) applySuggestionLocked(id string, accept bool) bool {
+	for i := range st.Suggestions {
+		sug := &st.Suggestions[i]
+		if sug.ID != id || sug.Status != "pending" {
+			continue
+		}
+		if !accept {
+			sug.Status = "rejected"
+			st.LastStatusMsg = "已忽略建议 " + sug.ID
+			return true
+		}
+		if sug.AnchorRange != nil {
+			if _, err := st.CRDT.ApplyAnchoredReplacement(*sug.AnchorRange, sug.AfterText); err == nil {
+				summary := "Accept " + sug.Summary
+				_, _ = st.CRDT.Commit(crdt.CommitMeta{
+					Author:  "human",
+					Origin:  sug.Origin,
+					Summary: &summary,
+					At:      st.nextClockLocked(),
+				})
+				sug.Status = "accepted"
+				st.LastAgentOrig = sug.Origin
+				st.syncEditorFromCRDTLocked()
+				st.LastStatusMsg = "已接受建议"
+				return true
+			}
+		}
+		current, _ := st.CRDT.TextGet(sug.BlockKey)
+		updated := strings.Replace(current, sug.BeforeText, sug.AfterText, 1)
+		if updated == current {
+			updated = current + " " + sug.AfterText
+		}
+		_ = st.CRDT.TextUpdateDiff(sug.BlockKey, updated)
+		summary := "Accept " + sug.Summary
+		_, _ = st.CRDT.Commit(crdt.CommitMeta{
+			Author:  "human",
+			Origin:  sug.Origin,
+			Summary: &summary,
+			At:      st.nextClockLocked(),
+		})
+		sug.Status = "accepted"
+		st.LastAgentOrig = sug.Origin
+		st.syncEditorFromCRDTLocked()
+		st.LastStatusMsg = "已接受建议"
+		return true
+	}
+	return false
+}
+
+func (st *Page) undoLastAgentOriginLocked() int {
+	if st.LastAgentOrig == "" {
+		return 0
+	}
+	summary := "Undo origin " + st.LastAgentOrig
+	count, err := st.CRDT.UndoOrigin(st.LastAgentOrig, crdt.CommitMeta{
+		Author:  "human",
+		Origin:  "human:undo",
+		Summary: &summary,
+		At:      st.nextClockLocked(),
+	})
+	if err != nil {
+		st.LastStatusMsg = "Undo failed: " + err.Error()
+		return 0
+	}
+	st.LastUndoCount = count
+	st.syncEditorFromCRDTLocked()
+	st.LastStatusMsg = fmt.Sprintf("已回退 %d 条操作", count)
+	return count
+}
+
+func (st *Page) createNoteLocked(title string, ty protocol.NoteType) noteEntry {
+	id := fmt.Sprintf("note-custom-%d", st.NextNoteSeq)
+	st.NextNoteSeq++
+	if strings.TrimSpace(title) == "" {
+		title = fmt.Sprintf("未命名笔记 %d", st.NextNoteSeq)
+	}
+	tab := notesTabEditor
+	icon := "notes"
+	switch ty {
+	case protocol.NoteTypeBase:
+		tab = notesTabBase
+		icon = "catalog"
+	case protocol.NoteTypeCanvas:
+		tab = notesTabWhiteboard
+		icon = "idea"
+	}
+	entry := noteEntry{
+		ID:       id,
+		Title:    title,
+		NoteType: ty,
+		Icon:     icon,
+		Default:  tab,
+	}
+	st.Entries = append(st.Entries, entry)
+	st.ActiveTab = tab
+	st.LastStatusMsg = "已创建 " + title
+	return entry
+}
+
+// --- Server RPC Wiring (18/18 Notes & Attachment Endpoints) ---
+
+func (st *Page) callNoteRPC(s *shell.Shell, op string, req any) ([]byte, error) {
+	if s == nil || s.Bridge == nil {
+		return nil, fmt.Errorf("bridge unavailable")
+	}
+	reply, err := s.Bridge.Call(context.Background(), op, req)
+	if err != nil {
+		return nil, err
+	}
+	return reply.Payload, nil
+}
+
+func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
+	if st.tasks == nil {
+		st.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return st.tasks
+}
+
+func (st *Page) wakeFromBackground(s *shell.Shell) {
+	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			st.bump(s)
+		})
+	}
+}
+
+func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
+	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+		return
+	}
+	sub := strings.TrimPrefix(strings.TrimSpace(s.SubRoute), "/")
+	st.mu.Lock()
+	if st.loading {
+		st.mu.Unlock()
+		return
+	}
+	if st.bootstrapped && (sub == "" || sub == st.lastSubRoute) {
+		st.mu.Unlock()
+		return
+	}
+	st.bootstrapped = true
+	st.loading = true
+	st.lastSubRoute = sub
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	tg.Go("notes-bootstrap", func(_ context.Context) {
+		defer func() {
+			st.mu.Lock()
+			st.loading = false
+			st.mu.Unlock()
+		}()
+		selected, ok := st.refreshNoteTreeFromServer(s, sub)
+		if ok {
+			st.fetchNoteDetailAndContent(s, selected)
+			if s.Host != nil && s.Host.MainWindow() != nil {
+				selID := selected.ID
+				s.Host.Update(func() {
+					st.SelectedNoteID.Set(selID)
+					st.bump(s)
+				})
+				return
+			}
+		}
+		st.wakeFromBackground(s)
+	})
+}
+
+func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (noteEntry, bool) {
+	raw, err := st.callNoteRPC(s, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
+	if err != nil || len(raw) == 0 {
+		return noteEntry{}, false
+	}
+	var notes []protocol.Note
+	if json.Unmarshal(raw, &notes) != nil {
+		return noteEntry{}, false
+	}
+	st.mu.Lock()
+	favs := make(map[string]bool, len(st.Entries))
+	for _, e := range st.Entries {
+		if e.Favorite {
+			favs[e.ID] = true
+		}
+	}
+	entries := make([]noteEntry, 0, len(notes))
+	for _, n := range notes {
+		ent := noteEntryFromProtocol(n)
+		ent.Favorite = favs[ent.ID]
+		entries = append(entries, ent)
+	}
+	st.Entries = entries
+	st.ServerSynced = true
+	if len(entries) == 0 {
+		st.DocBlocks = nil
+		st.lastPersistedBlocks = nil
+		st.LoadedCustomDoc = true
+		st.mu.Unlock()
+		return noteEntry{}, false
+	}
+	var chosen noteEntry
+	found := false
+	if subRouteID != "" {
+		for _, e := range entries {
+			if e.ID == subRouteID {
+				chosen = e
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		for _, e := range entries {
+			if e.ParentID == "" {
+				chosen = e
+				found = true
+				break
+			}
+		}
+	}
+	if !found && len(entries) > 0 {
+		chosen = entries[0]
+		found = true
+	}
+	if found {
+		st.ActiveTab = chosen.Default
+		st.LoadedCustomDoc = chosen.NoteType == protocol.NoteTypeDoc
+		st.DocBlocks = nil
+		st.lastPersistedBlocks = nil
+	}
+	st.mu.Unlock()
+	return chosen, found
+}
+
+func (st *Page) refreshNoteTreeRPC(s *shell.Shell) {
+	raw, err := st.callNoteRPC(s, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
+	if err != nil || len(raw) == 0 {
+		return
+	}
+	var notes []protocol.Note
+	if json.Unmarshal(raw, &notes) != nil || len(notes) == 0 {
+		return
+	}
+	st.mu.Lock()
+	existing := make(map[string]int, len(st.Entries))
+	for i, e := range st.Entries {
+		existing[e.ID] = i
+	}
+	for _, n := range notes {
+		ent := noteEntryFromProtocol(n)
+		if idx, ok := existing[ent.ID]; ok {
+			ent.Favorite = st.Entries[idx].Favorite
+			st.Entries[idx] = ent
+		} else {
+			existing[ent.ID] = len(st.Entries)
+			st.Entries = append(st.Entries, ent)
+		}
+	}
+	st.mu.Unlock()
+}
+
+func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType, parentID string) noteEntry {
+	prevNoteID := st.SelectedNoteID.Peek()
+	st.mu.Lock()
+	if strings.TrimSpace(title) == "" {
+		switch ty {
+		case protocol.NoteTypeBase:
+			title = fmt.Sprintf("新建多维表 %d", st.NextNoteSeq)
+		case protocol.NoteTypeCanvas:
+			title = fmt.Sprintf("新建白板 %d", st.NextNoteSeq)
+		default:
+			if parentID != "" {
+				title = fmt.Sprintf("新建子页面 %d", st.NextNoteSeq)
+			} else {
+				title = fmt.Sprintf("未命名笔记 %d", st.NextNoteSeq)
+			}
+		}
+	}
+	st.NewMenuOpen = false
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	req := protocol.NoteRequest{
+		Title:    title,
+		NoteType: ty,
+		InTree:   new(true),
+	}
+	if parentID != "" {
+		pid := protocol.NoteId(parentID)
+		req.ParentId = &pid
+	}
+
+	raw, err := st.callNoteRPC(s, protocol.EndpointNoteCreate.Op(), req)
+	var createdEntry noteEntry
+	if err == nil && len(raw) > 0 {
+		var created protocol.Note
+		if json.Unmarshal(raw, &created) == nil && created.ID != "" {
+			createdEntry = noteEntryFromProtocol(created)
+			starterBlocks := starterDocBlocksForCreatedNote(created.Title)
+			if ty == protocol.NoteTypeDoc {
+				if dvRaw, dvErr := st.callNoteRPC(s, protocol.EndpointNoteDocView.Op(), protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dvRaw) > 0 {
+					var dv protocol.DocView
+					if json.Unmarshal(dvRaw, &dv) == nil && len(dv.Blocks) > 0 {
+						starterBlocks = dv.Blocks
+					}
+				}
+			}
+
+			editID := "b2"
+			editText := ""
+			if len(starterBlocks) > 1 {
+				editID = starterBlocks[1].ID
+				editText = docBlockPlainText(starterBlocks[1])
+			} else if len(starterBlocks) == 1 {
+				editID = starterBlocks[0].ID
+				editText = docBlockPlainText(starterBlocks[0])
+			}
+
+			st.mu.Lock()
+			found := false
+			for i := range st.Entries {
+				if st.Entries[i].ID == createdEntry.ID {
+					st.Entries[i] = createdEntry
+					found = true
+					break
+				}
+			}
+			if !found {
+				st.Entries = append(st.Entries, createdEntry)
+			}
+			st.NextNoteSeq++
+			st.ActiveNote = &created
+			st.ActiveVersion = max(created.Version, 1)
+			st.ActiveTab = createdEntry.Default
+			st.LoadedCustomDoc = ty == protocol.NoteTypeDoc
+			st.ServerSynced = true
+			if ty == protocol.NoteTypeDoc {
+				st.DocBlocks = starterBlocks
+				st.lastPersistedBlocks = cloneDocBlocksSlice(starterBlocks)
+				st.syncNextBlockSeqLocked(starterBlocks)
+				st.EditingBlockID = editID
+				st.pendingCaret = 0
+				st.editDirty = false
+			} else {
+				st.DocBlocks = nil
+				st.lastPersistedBlocks = nil
+				st.EditingBlockID = ""
+			}
+			st.lastEditError = ""
+			st.LastStatusMsg = "已创建 " + createdEntry.Title
+			st.mu.Unlock()
+
+			if ty == protocol.NoteTypeDoc {
+				st.EditDraft.Set(editText)
+			} else if ty == protocol.NoteTypeBase || ty == protocol.NoteTypeCanvas {
+				st.fetchNoteDetailAndContent(s, createdEntry)
+			}
+			st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
+			st.SelectedNoteID.Set(createdEntry.ID)
+			if platform.IsAppRunning() {
+				tg.Go("notes-post-create-"+createdEntry.ID, func(_ context.Context) {
+					st.refreshNoteTreeRPC(s)
+					st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
+					st.wakeFromBackground(s)
+				})
+				st.bumpDoc(s)
+			} else {
+				st.refreshNoteTreeRPC(s)
+				st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
+				st.bump(s)
+			}
+			return createdEntry
+		}
+	}
+
+	// Offline / standalone fallback keeps UI responsive.
+	st.mu.Lock()
+	createdEntry = st.createNoteLocked(title, ty)
+	if parentID != "" {
+		createdEntry.ParentID = parentID
+		st.Entries[len(st.Entries)-1].ParentID = parentID
+	}
+	st.ActiveVersion = 1
+	st.LoadedCustomDoc = ty == protocol.NoteTypeDoc
+	st.DocBlocks = starterDocBlocksForCreatedNote(createdEntry.Title)
+	st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
+	st.EditingBlockID = "b2"
+	st.pendingCaret = 0
+	st.editDirty = false
+	st.mu.Unlock()
+	st.EditDraft.Set("")
+	st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
+	st.SelectedNoteID.Set(createdEntry.ID)
+	st.emitPresenceRPC(s, createdEntry.ID, "b2", "editing")
+	st.bump(s)
+	return createdEntry
+}
+
+func (st *Page) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
+	prevNoteID := st.SelectedNoteID.Get()
+	st.commitEditDraftIfDirty(s, prevNoteID, true)
+	st.saveAndRestoreNoteScroll(prevNoteID, entry.ID)
+	st.SelectedNoteID.Set(entry.ID)
+	st.scheduleNoteBacklinksLoad(s, entry.ID)
+	st.mu.Lock()
+	st.ActiveTab = entry.Default
+	st.EditingBlockID, st.editingTableCell, st.pendingCaret = "", "", -1
+	st.editDirty, st.lastEditError = false, ""
+	st.SlashMenuOpen, st.MentionMenuOpen, st.NewMenuOpen, st.MoreMenuOpen = false, false, false, false
+	st.HistoryPreview = nil
+	st.LastStatusMsg = "已打开 " + entry.Title
+	if entry.ID == "note-arch" && !st.ServerSynced {
+		st.LoadedCustomDoc = false
+	} else if st.ServerSynced && entry.NoteType == protocol.NoteTypeDoc {
+		st.LoadedCustomDoc = true
+		st.DocBlocks = nil
+		st.lastPersistedBlocks = nil
+	}
+	tg := st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	if platform.IsAppRunning() {
+		st.bump(s)
+		tg.Go("notes-load-"+entry.ID, func(_ context.Context) {
+			st.fetchNoteDetailAndContent(s, entry)
+			st.emitPresenceRPC(s, entry.ID, "b1", "viewing")
+			st.wakeFromBackground(s)
+		})
+		return
+	}
+
+	st.fetchNoteDetailAndContent(s, entry)
+	st.emitPresenceRPC(s, entry.ID, "b1", "viewing")
+	st.bump(s)
+}
+
+func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
+	noteID := protocol.NoteId(entry.ID)
+	// 1. note.get
+	if raw, err := st.callNoteRPC(s, protocol.EndpointNoteGet.Op(), protocol.NoteGetInput{ID: noteID}); err == nil && len(raw) > 0 {
+		var loaded protocol.Note
+		if json.Unmarshal(raw, &loaded) == nil && loaded.ID != "" {
+			st.mu.Lock()
+			st.ActiveNote = &loaded
+			st.ActiveVersion = max(loaded.Version, 1)
+			for i := range st.Entries {
+				if st.Entries[i].ID == entry.ID {
+					st.Entries[i].Title = loaded.Title
+					break
+				}
+			}
+			if loaded.Cover != nil && loaded.Cover.AssetPath != nil {
+				st.applyCoverPresetLocked(*loaded.Cover.AssetPath)
+			}
+			st.mu.Unlock()
+		}
+	}
+
+	// 2. note.content.get
+	if raw, err := st.callNoteRPC(s, protocol.EndpointNoteContentGet.Op(), protocol.NoteReadRequest{ID: noteID}); err == nil && len(raw) > 0 {
+		var content protocol.NoteContent
+		if json.Unmarshal(raw, &content) == nil && strings.TrimSpace(content.Content) != "" {
+			st.mu.Lock()
+			if content.Version > 0 {
+				st.ActiveVersion = content.Version
+			}
+			switch entry.NoteType {
+			case protocol.NoteTypeBase:
+				if parsed, perr := note.ParseBaseDocument(content.Content); perr == nil && len(parsed.Sheets) > 0 {
+					docCopy := parsed
+					st.BaseDocs[entry.ID] = &docCopy
+				}
+			case protocol.NoteTypeCanvas:
+				if board, perr := wb.ParseBoardJSON(content.Content); perr == nil {
+					st.WBCtrl = wb.NewWhiteboardController(board)
+				}
+			default:
+				parsed, perr := note.ParseDocDocument(content.Content)
+				if perr != nil {
+					parsed = note.DocFromMarkdown(content.Content)
+				}
+				st.DocBlocks = parsed.Blocks
+				st.lastPersistedBlocks = cloneDocBlocksSlice(parsed.Blocks)
+				st.syncNextBlockSeqLocked(parsed.Blocks)
+				st.LoadedCustomDoc = true
+				if len(parsed.Blocks) > 0 {
+					if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
+						_ = st.CRDT.TextUpdateDiff("b0", first)
+					}
+				}
+				st.syncEditorFromCRDTLocked()
+			}
+			st.mu.Unlock()
+		}
+	}
+}
+
+func (st *Page) applyDocOpsRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string) error {
+	return st.applyDocOpsSeqRPC(s, noteID, ops, summary, 0)
+}
+
+func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64) error {
+	if len(ops) == 0 {
+		return nil
+	}
+	origin := "human:desktop"
+	req := protocol.NoteDocApplyOpsRequest{
+		ID:      protocol.NoteId(noteID),
+		Ops:     ops,
+		Origin:  &origin,
+		Summary: &summary,
+	}
+	raw, err := st.callNoteRPC(s, protocol.EndpointNoteDocApplyOps.Op(), req)
+	st.mu.Lock()
+	if err != nil {
+		st.lastEditError = locales.NotesSaveSyncFailed() + err.Error()
+		st.mu.Unlock()
+		return err
+	}
+	st.lastEditError = ""
+	if seq == 0 || st.saveSeq == seq {
+		st.editDirty = false
+		st.lastSavedSeq = st.saveSeq
+		st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
+	}
+	if len(raw) > 0 {
+		var dv protocol.DocView
+		if json.Unmarshal(raw, &dv) == nil && len(dv.Blocks) > 0 {
+			if seq == 0 || st.saveSeq == seq {
+				st.DocBlocks = dv.Blocks
+				st.lastPersistedBlocks = cloneDocBlocksSlice(dv.Blocks)
+				st.syncNextBlockSeqLocked(dv.Blocks)
+			}
+			st.LastStatusMsg = "已保存变更"
+		}
+	}
+	st.mu.Unlock()
+	return nil
+}

@@ -2,12 +2,11 @@
 # Default fallback owner
 * @vibevalleyhq/core
 
-# Desktop UI, Shell, VDP & Swift Island
+# Desktop/Mobile UI, Host, Shell, VDP & Swift Island
 /cmd/vibevalley/ @vibevalleyhq/desktop
-/internal/desktop/ @vibevalleyhq/desktop
-/internal/rich/ @vibevalleyhq/desktop
+/cmd/vibevalley-mobile/ @vibevalleyhq/desktop
+/gui/ @vibevalleyhq/desktop
 /kit/ui/ @vibevalleyhq/desktop
-/kit/pixel/ @vibevalleyhq/desktop
 /kit/dolly/ @vibevalleyhq/desktop
 /kit/whiteboard/ @vibevalleyhq/desktop
 /apps/island/ @vibevalleyhq/desktop

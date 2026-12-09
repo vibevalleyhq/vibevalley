@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -192,5 +193,57 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 	)
 	if apiErr != nil || outSt.State != protocol.ConnectorStateOff {
 		t.Fatalf("expected Off after logout, got %+v (err=%v)", outSt, apiErr)
+	}
+}
+
+func TestConnectorOutboxClearAndAutoDropSetting(t *testing.T) {
+	ctx := context.Background()
+	app, err := CreateAppWithOverrides(ctx, ConfigForTest(t.TempDir()), TestOverrides{})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	now := time.Now().UnixMilli()
+	for i := range 5 {
+		msgID := fmt.Sprintf("backlog-%d", i+1)
+		if err := app.store.SQL.Connector.AddOutgoing(ctx, protocol.ConnectorIDWeixin, msgID, []string{"text-" + msgID}, now-int64(5-i)*1000); err != nil {
+			t.Fatalf("AddOutgoing %d: %v", i, err)
+		}
+	}
+
+	// Enable auto-drop with MaxPending=2 -> immediately prunes 5 down to 2 and persists in settings.
+	cfg := protocol.ConnectorOutboxSettings{
+		AutoDropExcess: true,
+		MaxPending:     2,
+		MaxAgeHours:    24,
+	}
+	updated, apiErr := gateway.InvokeTyped[protocol.SettingsUpdate, protocol.SettingsStatus](
+		ctx, app.InProc(), protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
+			ConnectorOutbox: &cfg,
+		},
+	)
+	if apiErr != nil {
+		t.Fatalf("setting.update: %v", apiErr)
+	}
+	if !updated.ConnectorOutbox.AutoDropExcess || updated.ConnectorOutbox.MaxPending != 2 {
+		t.Fatalf("expected persisted ConnectorOutbox={true,2}, got %+v", updated.ConnectorOutbox)
+	}
+	pending, err := app.store.SQL.Connector.CountPending(ctx, protocol.ConnectorIDWeixin)
+	if err != nil || pending != 2 {
+		t.Fatalf("expected auto-drop to prune pending to 2, got %d (err=%v)", pending, err)
+	}
+
+	// Explicit connector.outbox.clear drops the remaining 2 rows.
+	cleared, apiErr := gateway.InvokeTyped[protocol.ConnectorOutboxClearInput, protocol.ConnectorOutboxClearResult](
+		ctx, app.InProc(), protocol.EndpointConnectorOutboxClear.Op(), protocol.ConnectorOutboxClearInput{
+			Id: string(protocol.ConnectorIDWeixin),
+		},
+	)
+	if apiErr != nil {
+		t.Fatalf("connector.outbox.clear: %v", apiErr)
+	}
+	if cleared.Dropped != 2 || cleared.Pending != 0 {
+		t.Fatalf("expected {Dropped:2, Pending:0}, got %+v", cleared)
 	}
 }

@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`internal/server/storage/storage.go`（`Storage` 与后端实现）、`internal/storesql/storage.go`、`internal/server/gateway/http.go`（`Range` 沙箱读回）。接口见 [capabilities.md](../reference/capabilities.md)（`attachment.*`）。
+`internal/server/storage/storage.go`（`Storage` 与后端实现）、`internal/store/storage.go`、`internal/server/gateway/http.go`（`Range` 沙箱读回）。接口见 [capabilities.md](../reference/capabilities.md)（`attachment.*`）。
 
 ## 模型和不变量
 
@@ -24,4 +24,4 @@
 
 ## 怎么验证
 
-- `go test ./internal/server/storage/... ./internal/storesql/...`
+- `go test ./internal/server/storage/... ./internal/store/...`

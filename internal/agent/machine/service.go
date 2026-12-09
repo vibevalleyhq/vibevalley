@@ -13,6 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/agent/machine/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
 )
@@ -158,7 +159,7 @@ func Open(host MachineHost, localProvider pool.LocalRuntimeProvider, serverVersi
 func (s *Service) Registry() *MachineRegistry { return s.registry }
 
 // AcceptConnection drives a single bidirectional MachineBus WebSocket link.
-func (s *Service) AcceptConnection(incoming <-chan protocol.MachineWireFrame, outgoing chan<- protocol.MachineWireFrame) {
+func (s *Service) AcceptConnection(incoming <-chan machineproto.MachineWireFrame, outgoing chan<- machineproto.MachineWireFrame) {
 	s.host.Tasks().Go("machine.conn", func(_ context.Context) {
 		s.driveConnection(incoming, outgoing)
 	})
@@ -252,9 +253,9 @@ func (s *Service) emitRemoved(machineID string) {
 }
 
 func (s *Service) pingOnlineRemotes() {
-	ping := protocol.MachineWireFrame{
-		Type:        protocol.MachineWireFrameTypeMachinePing,
-		MachinePing: &protocol.MachinePing{Ts: s.host.Now()},
+	ping := machineproto.MachineWireFrame{
+		Type:        machineproto.MachineWireFrameTypeMachinePing,
+		MachinePing: &machineproto.MachinePing{Ts: s.host.Now()},
 	}
 	s.remotesMu.RLock()
 	remotes := make([]*RemoteMachine, 0, len(s.remotes))
@@ -269,17 +270,17 @@ func (s *Service) pingOnlineRemotes() {
 	}
 }
 
-func sendWire(ctx context.Context, outgoing chan<- protocol.MachineWireFrame, frame protocol.MachineWireFrame) {
+func sendWire(ctx context.Context, outgoing chan<- machineproto.MachineWireFrame, frame machineproto.MachineWireFrame) {
 	select {
 	case outgoing <- frame:
 	case <-ctx.Done():
 	}
 }
 
-func (s *Service) handleHello(hello protocol.MachineHello, connID uint64, outgoing chan<- protocol.MachineWireFrame) (*RemoteMachine, *protocol.MachineWireError) {
+func (s *Service) handleHello(hello machineproto.MachineHello, connID uint64, outgoing chan<- machineproto.MachineWireFrame) (*RemoteMachine, *machineproto.MachineWireError) {
 	hello.MachineId = strings.TrimSpace(hello.MachineId)
 	if !ValidRemoteMachineID(hello.MachineId) {
-		return nil, &protocol.MachineWireError{
+		return nil, &machineproto.MachineWireError{
 			Code:    "invalid_machine_id",
 			Message: fmt.Sprintf("invalid remote machineId `%s`", hello.MachineId),
 		}
@@ -291,7 +292,7 @@ func (s *Service) handleHello(hello protocol.MachineHello, connID uint64, outgoi
 	at := s.host.Now()
 	s.remotesMu.Lock()
 	var remote *RemoteMachine
-	var attaches []protocol.MachineSessionAttach
+	var attaches []machineproto.MachineSessionAttach
 	if existing, ok := s.remotes[hello.MachineId]; ok {
 		attaches = existing.Reconnect(&hello, connID, outgoing, at)
 		remote = existing
@@ -304,9 +305,9 @@ func (s *Service) handleHello(hello protocol.MachineHello, connID uint64, outgoi
 	s.registry.Register(remote)
 	s.emitChanged(remote.ProtocolMachine())
 
-	sendWire(s.ctx, outgoing, protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineHelloAck,
-		MachineHelloAck: &protocol.MachineHelloAck{
+	sendWire(s.ctx, outgoing, machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineHelloAck,
+		MachineHelloAck: &machineproto.MachineHelloAck{
 			MachineId:     hello.MachineId,
 			ServerVersion: s.serverVersion,
 			HeartbeatMs:   MachineHeartbeatMs,
@@ -314,8 +315,8 @@ func (s *Service) handleHello(hello protocol.MachineHello, connID uint64, outgoi
 	})
 	for i := range attaches {
 		att := attaches[i]
-		sendWire(s.ctx, outgoing, protocol.MachineWireFrame{
-			Type:                 protocol.MachineWireFrameTypeMachineSessionAttach,
+		sendWire(s.ctx, outgoing, machineproto.MachineWireFrame{
+			Type:                 machineproto.MachineWireFrameTypeMachineSessionAttach,
 			MachineSessionAttach: &att,
 		})
 	}
@@ -340,13 +341,13 @@ func (s *Service) handleDisconnect(remote *RemoteMachine, connID uint64) {
 	}
 }
 
-func (s *Service) handleAttachmentFetch(req protocol.MachineAttachmentFetch, outgoing chan<- protocol.MachineWireFrame) {
+func (s *Service) handleAttachmentFetch(req machineproto.MachineAttachmentFetch, outgoing chan<- machineproto.MachineWireFrame) {
 	s.host.Tasks().Go("machine.attachment_fetch", func(ctx context.Context) {
 		mime, bytes, apiErr := s.host.ReadAttachmentBytes(ctx, req.AttachmentId)
-		var reply protocol.MachineAttachmentData
+		var reply machineproto.MachineAttachmentData
 		if apiErr == nil {
 			b64 := base64.StdEncoding.EncodeToString(bytes)
-			reply = protocol.MachineAttachmentData{
+			reply = machineproto.MachineAttachmentData{
 				RequestId: req.RequestId,
 				Ok:        true,
 				Mime:      &mime,
@@ -354,20 +355,20 @@ func (s *Service) handleAttachmentFetch(req protocol.MachineAttachmentFetch, out
 			}
 		} else {
 			msg := apiErr.Message
-			reply = protocol.MachineAttachmentData{
+			reply = machineproto.MachineAttachmentData{
 				RequestId: req.RequestId,
 				Ok:        false,
 				Error:     &msg,
 			}
 		}
-		sendWire(s.ctx, outgoing, protocol.MachineWireFrame{
-			Type:                  protocol.MachineWireFrameTypeMachineAttachmentData,
+		sendWire(s.ctx, outgoing, machineproto.MachineWireFrame{
+			Type:                  machineproto.MachineWireFrameTypeMachineAttachmentData,
 			MachineAttachmentData: &reply,
 		})
 	})
 }
 
-func (s *Service) driveConnection(incoming <-chan protocol.MachineWireFrame, outgoing chan<- protocol.MachineWireFrame) {
+func (s *Service) driveConnection(incoming <-chan machineproto.MachineWireFrame, outgoing chan<- machineproto.MachineWireFrame) {
 	connID := s.nextConnID.Add(1)
 	var active *RemoteMachine
 	defer func() {
@@ -377,7 +378,7 @@ func (s *Service) driveConnection(incoming <-chan protocol.MachineWireFrame, out
 	}()
 
 	for {
-		var frame protocol.MachineWireFrame
+		var frame machineproto.MachineWireFrame
 		var ok bool
 		select {
 		case <-s.ctx.Done():
@@ -389,21 +390,21 @@ func (s *Service) driveConnection(incoming <-chan protocol.MachineWireFrame, out
 		}
 
 		switch frame.Type {
-		case protocol.MachineWireFrameTypeMachineHello:
+		case machineproto.MachineWireFrameTypeMachineHello:
 			if frame.MachineHello == nil {
 				continue
 			}
 			remote, wireErr := s.handleHello(*frame.MachineHello, connID, outgoing)
 			if wireErr != nil {
-				sendWire(s.ctx, outgoing, protocol.MachineWireFrame{
-					Type:             protocol.MachineWireFrameTypeMachineWireError,
+				sendWire(s.ctx, outgoing, machineproto.MachineWireFrame{
+					Type:             machineproto.MachineWireFrameTypeMachineWireError,
 					MachineWireError: wireErr,
 				})
 				return
 			}
 			active = remote
 
-		case protocol.MachineWireFrameTypeMachineInventory:
+		case machineproto.MachineWireFrameTypeMachineInventory:
 			if frame.MachineInventory == nil {
 				continue
 			}
@@ -412,41 +413,41 @@ func (s *Service) driveConnection(incoming <-chan protocol.MachineWireFrame, out
 				s.registry.NotifyUpdated(active.MachineID())
 				s.emitChanged(active.ProtocolMachine())
 			} else {
-				sendWire(s.ctx, outgoing, protocol.MachineWireFrame{
-					Type: protocol.MachineWireFrameTypeMachineWireError,
-					MachineWireError: &protocol.MachineWireError{
+				sendWire(s.ctx, outgoing, machineproto.MachineWireFrame{
+					Type: machineproto.MachineWireFrameTypeMachineWireError,
+					MachineWireError: &machineproto.MachineWireError{
 						Code:    "hello_required",
 						Message: "expected machine.hello before machine.inventory",
 					},
 				})
 			}
 
-		case protocol.MachineWireFrameTypeMachinePing, protocol.MachineWireFrameTypeMachinePong:
+		case machineproto.MachineWireFrameTypeMachinePing, machineproto.MachineWireFrameTypeMachinePong:
 			if active != nil {
 				active.TouchLastSeen(s.host.Now())
 			}
 
-		case protocol.MachineWireFrameTypeMachineSessionOpened:
+		case machineproto.MachineWireFrameTypeMachineSessionOpened:
 			if active != nil && frame.MachineSessionOpened != nil {
 				active.HandleSessionOpened(*frame.MachineSessionOpened)
 			}
 
-		case protocol.MachineWireFrameTypeMachineSessionAck:
+		case machineproto.MachineWireFrameTypeMachineSessionAck:
 			if active != nil && frame.MachineSessionAck != nil {
 				active.HandleSessionAck(*frame.MachineSessionAck)
 			}
 
-		case protocol.MachineWireFrameTypeMachineSessionEvent:
+		case machineproto.MachineWireFrameTypeMachineSessionEvent:
 			if active != nil && frame.MachineSessionEvent != nil {
 				active.HandleSessionEvent(*frame.MachineSessionEvent)
 			}
 
-		case protocol.MachineWireFrameTypeMachineSessionRecord:
+		case machineproto.MachineWireFrameTypeMachineSessionRecord:
 			if active != nil && frame.MachineSessionRecord != nil {
 				active.HandleSessionRecord(*frame.MachineSessionRecord)
 			}
 
-		case protocol.MachineWireFrameTypeMachineAttachmentFetch:
+		case machineproto.MachineWireFrameTypeMachineAttachmentFetch:
 			if frame.MachineAttachmentFetch == nil {
 				continue
 			}
@@ -454,9 +455,9 @@ func (s *Service) driveConnection(incoming <-chan protocol.MachineWireFrame, out
 				s.handleAttachmentFetch(*frame.MachineAttachmentFetch, outgoing)
 			} else {
 				errMsg := "expected machine.hello first"
-				sendWire(s.ctx, outgoing, protocol.MachineWireFrame{
-					Type: protocol.MachineWireFrameTypeMachineAttachmentData,
-					MachineAttachmentData: &protocol.MachineAttachmentData{
+				sendWire(s.ctx, outgoing, machineproto.MachineWireFrame{
+					Type: machineproto.MachineWireFrameTypeMachineAttachmentData,
+					MachineAttachmentData: &machineproto.MachineAttachmentData{
 						RequestId: frame.MachineAttachmentFetch.RequestId,
 						Ok:        false,
 						Error:     &errMsg,
@@ -464,7 +465,7 @@ func (s *Service) driveConnection(incoming <-chan protocol.MachineWireFrame, out
 				})
 			}
 
-		case protocol.MachineWireFrameTypeMachineWireError:
+		case machineproto.MachineWireFrameTypeMachineWireError:
 			if active != nil && frame.MachineWireError != nil {
 				active.HandleWireError(*frame.MachineWireError)
 			}

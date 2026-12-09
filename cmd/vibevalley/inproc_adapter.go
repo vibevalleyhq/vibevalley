@@ -8,13 +8,13 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
-// GatewayAdapter bridges internal/server/gateway.InProcBridge into internal/desktop/bridge.InProcTransport
+// GatewayAdapter bridges internal/server/gateway.InProcBridge into internal/client/bridge.InProcTransport
 // with zero HTTP overhead and zero JSON decoding on the 6 StateFeed slice reads.
 type GatewayAdapter struct {
 	inproc *gateway.InProcBridge
@@ -42,6 +42,33 @@ func (a *GatewayAdapter) Call(ctx context.Context, op string, body json.RawMessa
 		Seq:     seq,
 		Payload: env.Data,
 	}, nil
+}
+
+// CallDirect executes hot typed RPC ops directly in-process without JSON marshal/unmarshal.
+func (a *GatewayAdapter) CallDirect(ctx context.Context, op string, req any) (any, int64, bool, error) {
+	if a == nil || a.inproc == nil {
+		return nil, 0, true, errors.New("gateway adapter: inproc bridge unavailable")
+	}
+	resp, apiErr, handled := a.inproc.CallDirect(ctx, op, req)
+	if !handled {
+		return nil, 0, false, nil
+	}
+	if apiErr != nil {
+		return nil, 0, true, fmt.Errorf("rpc %s failed (code %d): %s", op, apiErr.BizCode, apiErr.Message)
+	}
+	var seq int64
+	if f := a.inproc.Feed(); f != nil {
+		seq = f.Seq()
+	}
+	return resp, seq, true, nil
+}
+
+// SubscribeSessionEvents subscribes to coalesced push wakeups for a streaming session.
+func (a *GatewayAdapter) SubscribeSessionEvents(sessionID string) (<-chan struct{}, func(), bool) {
+	if a == nil || a.inproc == nil {
+		return nil, nil, false
+	}
+	return a.inproc.SubscribeSessionEvents(sessionID)
 }
 
 // SnapshotBundle reads all 6 orthogonal slices directly from StateFeed with zero serialization.

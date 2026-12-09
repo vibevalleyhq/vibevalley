@@ -121,3 +121,20 @@ type ConnectorChannelSetInput struct {
 	Id      string `json:"id"`
 	Channel string `json:"channel"`
 }
+
+type ConnectorOutboxSettings struct {
+	AutoDropExcess bool  `json:"autoDropExcess"`
+	MaxPending     int64 `json:"maxPending"`
+	MaxAgeHours    int64 `json:"maxAgeHours"`
+}
+
+type ConnectorOutboxClearInput struct {
+	Id         string `json:"id"`
+	KeepLatest *int64 `json:"keepLatest,omitempty"`
+}
+
+type ConnectorOutboxClearResult struct {
+	Id      string `json:"id"`
+	Dropped int64  `json:"dropped"`
+	Pending int64  `json:"pending"`
+}

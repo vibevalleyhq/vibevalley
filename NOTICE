@@ -7,7 +7,7 @@ This product includes software from other projects:
 
 - MyGo (https://github.com/egoist/mygo), MIT License.
   Native pure-Go GPU desktop UI framework, i18n tooling, and terminal plugin
-  runtime used by cmd/vibevalley and internal/desktop.
+  runtime used by cmd/vibevalley, cmd/vibevalley-mobile, and gui/.
 
 - Ghostty / libghostty-vt (https://ghostty.org/), MIT License.
   Terminal emulation shared library bundled into macOS .app packages by

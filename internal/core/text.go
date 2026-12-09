@@ -1,7 +1,6 @@
 package core
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -12,11 +11,9 @@ import (
 	"unicode/utf16"
 	"unicode/utf8"
 
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
-
-//go:embed assets/text_markers.json
-var textMarkersJSON []byte
 
 type textMarkers struct {
 	AskMarkers     []string `json:"ask_markers"`
@@ -30,7 +27,7 @@ var (
 
 func getTextMarkers() textMarkers {
 	textMarkersOnce.Do(func() {
-		_ = json.Unmarshal(textMarkersJSON, &loadedMarkers)
+		_ = json.Unmarshal(assets.MustReadServerFile("seeds/text_markers.json"), &loadedMarkers)
 	})
 	return loadedMarkers
 }

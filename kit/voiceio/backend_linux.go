@@ -1,14 +1,16 @@
-//go:build linux
+//go:build linux && !android
 
 package voiceio
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
 	"unsafe"
 
 	"github.com/ebitengine/purego"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
 // Linux PipeWire / PulseAudio simple purego backend (CGO_ENABLED=0).
@@ -73,7 +75,7 @@ type linuxVoiceBackend struct {
 	outputActive  bool
 	stopCapture   chan struct{}
 	stopOutput    chan struct{}
-	wg            sync.WaitGroup
+	tasks         *kitcore.TaskGroup
 }
 
 // NewPlatformBackend returns the Linux PipeWire/PulseAudio purego backend
@@ -82,6 +84,7 @@ func NewPlatformBackend() Backend {
 	loadLinuxAudio()
 	return &linuxVoiceBackend{
 		captureRing: NewCaptureRing(CaptureRingCapacity, CaptureFrameBytes),
+		tasks:       kitcore.NewTaskGroup(nil),
 	}
 }
 
@@ -124,8 +127,15 @@ func (b *linuxVoiceBackend) StartPCM(format PcmFormat) error {
 	stopCh := make(chan struct{})
 	b.stopOutput = stopCh
 	b.outputActive = true
-	b.wg.Add(1)
-	go b.renderLoop(stream, format, stopCh)
+	if !b.tasks.Go("voiceio-linux-playback", func(context.Context) {
+		b.renderLoop(stream, format, stopCh)
+	}) {
+		paSimpleFree(stream)
+		b.outputActive = false
+		b.stopOutput = nil
+		b.playback.stop()
+		return &DeviceError{Op: "StartPCM", Message: "backend closed", Err: ErrDeviceUnavailable}
+	}
 	return nil
 }
 
@@ -201,8 +211,14 @@ func (b *linuxVoiceBackend) CaptureStart() error {
 	stopCh := make(chan struct{})
 	b.stopCapture = stopCh
 	b.captureActive = true
-	b.wg.Add(1)
-	go b.captureLoop(stream, stopCh)
+	if !b.tasks.Go("voiceio-linux-capture", func(context.Context) {
+		b.captureLoop(stream, stopCh)
+	}) {
+		paSimpleFree(stream)
+		b.captureActive = false
+		b.stopCapture = nil
+		return &DeviceError{Op: "CaptureStart", Message: "backend closed", Err: ErrDeviceUnavailable}
+	}
 	return nil
 }
 
@@ -224,12 +240,11 @@ func (b *linuxVoiceBackend) CaptureStop() {
 func (b *linuxVoiceBackend) Close() error {
 	b.CaptureStop()
 	b.StopOutput()
-	b.wg.Wait()
+	_ = b.tasks.Shutdown(5 * time.Second)
 	return nil
 }
 
 func (b *linuxVoiceBackend) renderLoop(stream uintptr, format PcmFormat, stopCh <-chan struct{}) {
-	defer b.wg.Done()
 	defer paSimpleFree(stream)
 
 	// 20 ms render chunks
@@ -257,7 +272,6 @@ func (b *linuxVoiceBackend) renderLoop(stream uintptr, format PcmFormat, stopCh 
 }
 
 func (b *linuxVoiceBackend) captureLoop(stream uintptr, stopCh <-chan struct{}) {
-	defer b.wg.Done()
 	defer paSimpleFree(stream)
 
 	buf := make([]byte, CaptureFrameBytes)

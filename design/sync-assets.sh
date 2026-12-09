@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Syncs lean brand/icon/engine/site/avatar outputs from vibevalley-assets/dist/
 # into vibevalley/assets/.
-# Pixel diorama & launch splash art are rendered procedurally by kit/pixel (no binary bundles).
+# 3D Low-Poly courtyard diorama is rendered procedurally by gui/engine (with optional .obj loading).
 # Raw art, generators, and scratch renders stay strictly in vibevalley-assets.
 set -euo pipefail
 

@@ -409,9 +409,12 @@ func ComputeViewBox(canvas *Canvas, options *SvgRenderOptions) Rect {
 	}
 
 	if canvas != nil {
+		nodeByID := make(map[NodeID]Rect, len(canvas.Nodes))
 		for i := range canvas.Nodes {
 			node := &canvas.Nodes[i]
-			include(node.Rect())
+			nr := node.Rect()
+			nodeByID[node.ID()] = nr
+			include(nr)
 			if g := node.AsGroup(); g != nil {
 				if lr, ok := GroupLabelRect(g); ok {
 					include(lr)
@@ -419,7 +422,11 @@ func ComputeViewBox(canvas *Canvas, options *SvgRenderOptions) Rect {
 			}
 		}
 		for i := range canvas.Edges {
-			if geom, ok := ComputeEdgeGeometry(canvas, &canvas.Edges[i], opts.ArrowConfig); ok {
+			edge := &canvas.Edges[i]
+			fromRect, ok1 := nodeByID[edge.FromNode]
+			toRect, ok2 := nodeByID[edge.ToNode]
+			if ok1 && ok2 {
+				geom := computeEdgeGeometryBetween(fromRect, toRect, edge, opts.ArrowConfig)
 				include(geom.Curve.BoundingBox().Expand(opts.ArrowConfig.Length + 12.0))
 			}
 		}

@@ -30,7 +30,7 @@ func BuildRulesReport(cfg GuardConfig) RulesReport {
 		Rules: []RuleSpec{
 			{ID: "zero-cgo", Scope: "all packages + transitive deps", Description: `Forbids import "C" and CgoFiles across direct and transitive dependencies.`},
 			{ID: "banned-dep", Scope: "all packages", Description: "Forbids banned third-party dependencies listed in ward.toml."},
-			{ID: "layer-dag", Scope: "kit/, internal/", Description: "Enforces acyclic layer boundaries across kit, L0 pure, L1 domains/support (env/rich/workspace), L2 storesql, and L3 server/clients."},
+			{ID: "layer-dag", Scope: "pkg/, kit/, internal/", Description: "Enforces acyclic layer boundaries across pkg, kit, L0 pure, L1 domains/support (env/rich/workspace), L2 store/store/client, and L3 server/clients."},
 			{ID: "core-purity", Scope: "internal/protocol, internal/core", Description: "Forbids network/SQL/exec/file I/O, goroutines, and time.Now() in pure deterministic L0 packages."},
 			{ID: "no-map-any", Scope: "internal/, kit/", Description: "Forbids map[string]any / map[string]interface{} unless explicitly justified with //ward:allow map-any."},
 			{ID: "no-bare-go", Scope: "internal/, kit/", Description: "Requires kit/core.TaskGroup.Go instead of bare go statements."},
@@ -58,7 +58,7 @@ type GraphReport struct {
 // BuildGraphReport builds the local Go package import graph under root using `go list -json`.
 func BuildGraphReport(root string, patterns []string, cfg GuardConfig) (GraphReport, error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./pkg/...", "./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	args := append([]string{"list", "-json"}, patterns...)
 	cmd := exec.Command("go", args...)

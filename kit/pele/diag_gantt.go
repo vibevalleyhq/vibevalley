@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_gantt() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramGantt,
 		Section: "gantt",

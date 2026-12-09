@@ -5,14 +5,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"image"
-	"image/draw"
-	"image/png"
 	"log/slog"
 	"os"
 	"strconv"
@@ -22,14 +18,15 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
+	"vibevalley.dev/vibevalley/gui/desktop"
+	"vibevalley.dev/vibevalley/gui/host/island"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/cli"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
-	"vibevalley.dev/vibevalley/internal/desktop/platform"
-	"vibevalley.dev/vibevalley/internal/desktop/shell"
-	"vibevalley.dev/vibevalley/internal/desktop/vdp"
-	"vibevalley.dev/vibevalley/internal/desktop/views"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
@@ -53,7 +50,6 @@ type DesktopOptions struct {
 	VDPSet         bool
 	EmbeddedConfig *server.Config
 	InProc         *gateway.InProcBridge
-	CaptureFrame   vdp.CaptureFunc
 	NativeApp      bool
 	AsyncBoot      bool
 }
@@ -63,7 +59,7 @@ type DesktopApp struct {
 	Host       *platform.Host
 	Bridge     *bridge.Bridge
 	Shell      *shell.Shell
-	Workbench  *views.Workbench
+	Workbench  *desktop.Workbench
 	ServerApp  *server.App
 	Listener   *gateway.Listener
 	Announced  *env.Announced
@@ -188,9 +184,6 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 		}
 		win := app.Host.OpenMainWindow(cfg)
 		app.MainWindow.Store(win)
-		if app.VDPGate != nil && win != nil {
-			app.VDPGate.SetWindow(win)
-		}
 		if win != nil && app.Menu != nil {
 			win.SetMenu(app.Menu)
 		}
@@ -225,7 +218,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 
 		if os.Getenv("VIBEVALLEY_NO_ISLAND") != "1" &&
 			app.Shell.Island != nil &&
-			app.Shell.Island.Backend() == platform.IslandBackendMyGoFlyout {
+			app.Shell.Island.Backend() == island.IslandBackendMyGoFlyout {
 			app.Host.OpenIslandFlyout(func() {
 				app.Shell.Island.RenderMyGoFlyout(time.Now().UnixMilli(), float64(time.Now().UnixMilli())/1000.0)
 			})
@@ -365,13 +358,13 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		sh.WakeSliceFromBackground(mask)
 	})
 	sh = shell.NewShellWithOptions(b, host, opts.Dark, shell.Options{NativeLocale: opts.NativeApp})
-	sh.SetUpdater(platform.NewUpdaterFromEnv(opts.HomeDir))
+	sh.SetUpdater(updater.NewUpdaterFromEnv(opts.HomeDir))
 	if opts.NativeApp {
 		mygo.App.OnLocaleChanged(func(lang string) {
 			sh.SyncFromAppLocale(lang)
 		})
 	}
-	wb := views.NewWorkbench()
+	wb := desktop.NewWorkbench()
 	wb.Bind(sh)
 	sh.SetTerminalHooks(
 		func(terminalID string) shell.TerminalGridSnapshot {
@@ -475,10 +468,10 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
 		OnToggleIsland: func() {
-			if sh.IslandMode == platform.IslandHidden {
-				sh.IslandMode = platform.IslandCompact
+			if sh.IslandMode == island.IslandHidden {
+				sh.IslandMode = island.IslandCompact
 			} else {
-				sh.IslandMode = platform.IslandHidden
+				sh.IslandMode = island.IslandHidden
 			}
 			sh.BumpChrome()
 		},
@@ -492,29 +485,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	})
 
 	if opts.VDPSet {
-		capture := opts.CaptureFrame
-		if capture == nil {
-			var fallbackMu sync.Mutex
-			var fallbackTester *myui.Tester
-			capture = func() (*image.RGBA, error) {
-				if win := app.MainWindow.Load(); win != nil && !win.IsDestroyed() {
-					if raw, err := win.CapturePage(); err == nil && len(raw) > 0 {
-						if img, derr := png.Decode(bytes.NewReader(raw)); derr == nil {
-							return toRGBAImage(img), nil
-						}
-					}
-				}
-				fallbackMu.Lock()
-				defer fallbackMu.Unlock()
-				if fallbackTester == nil {
-					fallbackTester = myui.NewTester(sh.View, 1440, 900)
-				} else {
-					fallbackTester.Frame()
-				}
-				return fallbackTester.Image(), nil
-			}
-		}
-		gate := vdp.NewGate(sh, opts.HomeDir, capture)
+		gate := vdp.NewGate(sh, opts.HomeDir)
 		addr, err := gate.Start(ctx, opts.VDPPort)
 		if err != nil {
 			app.Close(ctx)
@@ -592,14 +563,4 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 
 	inproc := gateway.NewInProcBridge(srvApp.Router())
 	return app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc))
-}
-
-func toRGBAImage(src image.Image) *image.RGBA {
-	if rgba, ok := src.(*image.RGBA); ok {
-		return rgba
-	}
-	b := src.Bounds()
-	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
-	return dst
 }

@@ -12,11 +12,33 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// SliceSnapshot holds a deeply immutable published slice snapshot paired with its pre-encoded JSON.
+// SliceSnapshot holds a deeply immutable published slice snapshot paired with lazily-encoded JSON.
 type SliceSnapshot[T any] struct {
-	Seq  int64
-	Data T
-	JSON string
+	Seq      int64
+	Data     T
+	JSON     string
+	jsonOnce sync.Once
+	jsonVal  string
+}
+
+// RawJSON encodes Data to canonical JSON at most once on demand, avoiding eager
+// json.Marshal overhead in embedded desktop mode when no HTTP/SSE client is listening.
+func (s *SliceSnapshot[T]) RawJSON() string {
+	if s == nil {
+		return "{}"
+	}
+	if s.JSON != "" {
+		return s.JSON
+	}
+	s.jsonOnce.Do(func() {
+		raw, err := json.Marshal(s.Data)
+		if err != nil {
+			s.jsonVal = "{}"
+		} else {
+			s.jsonVal = string(raw)
+		}
+	})
+	return s.jsonVal
 }
 
 // WatchTopic publishes immutable SliceSnapshot[T] pointers via atomic.Pointer and notifies
@@ -49,14 +71,9 @@ func (w *WatchTopic[T]) Publish(seq int64, data T) *SliceSnapshot[T] {
 	if cur := w.latest.Load(); cur != nil && seq <= cur.Seq {
 		return cur
 	}
-	raw, err := json.Marshal(data)
-	if err != nil {
-		raw = []byte("{}")
-	}
 	snap := &SliceSnapshot[T]{
 		Seq:  seq,
 		Data: data,
-		JSON: string(raw),
 	}
 
 	w.mu.Lock()
@@ -122,15 +139,16 @@ type RawSliceSnapshot struct {
 // StateFeed owns all 6 orthogonal VibeValley projection slices:
 // board, sessions, collab, inbox, ops, and farm.
 type StateFeed struct {
-	seq      atomic.Int64
-	board    *WatchTopic[protocol.BoardSlice]
-	sessions *WatchTopic[protocol.SessionsSlice]
-	collab   *WatchTopic[protocol.CollabSlice]
-	inbox    *WatchTopic[protocol.InboxSlice]
-	ops      *WatchTopic[protocol.OpsSlice]
-	farm     *WatchTopic[protocol.FarmSlice]
-	dirty    atomic.Uint32
-	dirtyCh  chan struct{}
+	seq           atomic.Int64
+	board         *WatchTopic[protocol.BoardSlice]
+	sessions      *WatchTopic[protocol.SessionsSlice]
+	collab        *WatchTopic[protocol.CollabSlice]
+	inbox         *WatchTopic[protocol.InboxSlice]
+	ops           *WatchTopic[protocol.OpsSlice]
+	farm          *WatchTopic[protocol.FarmSlice]
+	dirty         atomic.Uint32
+	dirtyCh       chan struct{}
+	sessionEvents sessionEventBus
 }
 
 // NewStateFeed creates an initialized StateFeed with empty slices at seq 0.
@@ -295,22 +313,22 @@ func (f *StateFeed) SnapshotRaw(kind protocol.SliceKind) (RawSliceSnapshot, bool
 	switch kind {
 	case protocol.SliceKindBoard:
 		s := f.board.Load()
-		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.JSON}, true
+		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.RawJSON()}, true
 	case protocol.SliceKindSessions:
 		s := f.sessions.Load()
-		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.JSON}, true
+		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.RawJSON()}, true
 	case protocol.SliceKindCollab:
 		s := f.collab.Load()
-		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.JSON}, true
+		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.RawJSON()}, true
 	case protocol.SliceKindInbox:
 		s := f.inbox.Load()
-		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.JSON}, true
+		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.RawJSON()}, true
 	case protocol.SliceKindOps:
 		s := f.ops.Load()
-		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.JSON}, true
+		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.RawJSON()}, true
 	case protocol.SliceKindFarm:
 		s := f.farm.Load()
-		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.JSON}, true
+		return RawSliceSnapshot{Kind: kind, Seq: s.Seq, JSON: s.RawJSON()}, true
 	default:
 		return RawSliceSnapshot{}, false
 	}
@@ -350,4 +368,5 @@ func (f *StateFeed) Close() {
 	f.inbox.Close()
 	f.ops.Close()
 	f.farm.Close()
+	f.sessionEvents.close()
 }

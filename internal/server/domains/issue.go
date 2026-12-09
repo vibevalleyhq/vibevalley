@@ -15,13 +15,13 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/db"
 )
 
 // IssueService manages board issues, comments, reviews, splits, triage, and BoardSlice projections
-// persisted directly through storesql.IssueService (the real `issue`, `issue_comment`, `issue_activity` tables).
+// persisted directly through store.IssueService (the real `issue`, `issue_comment`, `issue_activity` tables).
 type IssueService struct {
 	mu              sync.Mutex
 	store           *Store
@@ -34,20 +34,14 @@ type IssueService struct {
 	onDone          func(ctx context.Context, iss protocol.Issue)
 }
 
-// OpenIssue initializes IssueService from storesql.IssueService and publishes BoardSlice.
+// OpenIssue initializes IssueService from store.IssueService and publishes BoardSlice.
 func OpenIssue(ctx context.Context, store *Store) *IssueService {
 	svc := &IssueService{
 		store:           store,
 		triage:          make(map[string]protocol.BacklogTriageSuggestion),
 		dismissedTriage: make(map[string]bool),
 	}
-	issues, _ := store.SQL.Issue.All(ctx)
-	var maxN int64
-	for _, iss := range issues {
-		if iss.Number > maxN {
-			maxN = iss.Number
-		}
-	}
+	maxN, _ := store.SQL.Issue.MaxNumber(ctx)
 	svc.nextNum.Store(maxN)
 	svc.PublishBoard(ctx)
 	return svc
@@ -83,18 +77,23 @@ func (s *IssueService) SetOnDone(fn func(ctx context.Context, iss protocol.Issue
 
 // List returns issues filtered by IssueFilter, newest first.
 func (s *IssueService) List(ctx context.Context, filter protocol.IssueFilter) []protocol.Issue {
-	all, err := s.store.SQL.Issue.All(ctx)
+	includeClosed := filter.Closed != nil && *filter.Closed
+	var all []protocol.Issue
+	var err error
+	if includeClosed {
+		all, err = s.store.SQL.Issue.All(ctx)
+	} else {
+		all, err = s.store.SQL.Issue.ListOpen(ctx)
+	}
 	if err != nil {
 		return []protocol.Issue{}
 	}
-	includeClosed := filter.Closed != nil && *filter.Closed
 	query := ""
 	if filter.Text != nil {
 		query = strings.ToLower(strings.TrimSpace(*filter.Text))
 	}
 	out := make([]protocol.Issue, 0, len(all))
 	for _, iss := range slices.Backward(all) {
-
 		if !includeClosed && filter.Status == nil && (iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled) {
 			continue
 		}
@@ -118,7 +117,7 @@ func (s *IssueService) List(ctx context.Context, filter protocol.IssueFilter) []
 	return out
 }
 
-// Get loads a single issue by id (or numeric ref) from storesql.IssueService.
+// Get loads a single issue by id (or numeric ref) from store.IssueService.
 func (s *IssueService) Get(ctx context.Context, id string) (protocol.Issue, *protocol.ApiError) {
 	iss, err := s.store.SQL.Issue.GetByRef(ctx, id)
 	if err != nil {
@@ -130,7 +129,7 @@ func (s *IssueService) Get(ctx context.Context, id string) (protocol.Issue, *pro
 	return *iss, nil
 }
 
-// Create inserts a new issue into storesql.IssueService and publishes BoardSlice.
+// Create inserts a new issue into store.IssueService and publishes BoardSlice.
 func (s *IssueService) Create(ctx context.Context, req protocol.IssueRequest) (protocol.AppliedIssue, *protocol.ApiError) {
 	title := strings.TrimSpace(req.Title)
 	if title == "" {
@@ -194,7 +193,7 @@ func (s *IssueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
-// Update patches an existing issue in storesql.IssueService.
+// Update patches an existing issue in store.IssueService.
 func (s *IssueService) Update(ctx context.Context, req protocol.IssueUpdateInput) (protocol.AppliedIssue, *protocol.ApiError) {
 	iss, apiErr := s.Get(ctx, req.Id)
 	if apiErr != nil {
@@ -497,7 +496,7 @@ func (s *IssueService) PreviewStatusUpdate(ctx context.Context, req protocol.Iss
 	}, nil
 }
 
-// Delete removes an issue from storesql.IssueService and publishes BoardSlice.
+// Delete removes an issue from store.IssueService and publishes BoardSlice.
 func (s *IssueService) Delete(ctx context.Context, id string) *protocol.ApiError {
 	iss, apiErr := s.Get(ctx, id)
 	if apiErr != nil {
@@ -563,10 +562,10 @@ func (s *IssueService) Review(ctx context.Context, req protocol.IssueReviewInput
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if len(cleanFindings) > 0 && iss.Status != protocol.IssueStatusDone && iss.Status != protocol.IssueStatusCanceled {
-		_, _, _ = s.store.SQL.Issue.CreateComment(ctx, storesql.NewIssueComment{
+		_, _, _ = s.store.SQL.Issue.CreateComment(ctx, store.NewIssueComment{
 			ID:        NewID("icm"),
 			IssueID:   iss.Id,
-			Author:    protocol.ActorRefSelfUser(),
+			Author:    ActorFrom(ctx).ActorRef(),
 			Body:      "Review findings:\n- " + strings.Join(cleanFindings, "\n- "),
 			CreatedAt: now,
 		})
@@ -645,7 +644,7 @@ func (s *IssueService) Refine(ctx context.Context, req protocol.IssueRefineInput
 	return iss, nil
 }
 
-// CommentList lists standalone comments on an issue via storesql.IssueService.
+// CommentList lists standalone comments on an issue via store.IssueService.
 func (s *IssueService) CommentList(ctx context.Context, issueID string) ([]protocol.IssueComment, *protocol.ApiError) {
 	iss, apiErr := s.Get(ctx, issueID)
 	if apiErr != nil {
@@ -658,7 +657,7 @@ func (s *IssueService) CommentList(ctx context.Context, issueID string) ([]proto
 	return items, nil
 }
 
-// CommentCreate attaches a comment to an open issue via storesql.IssueService.
+// CommentCreate attaches a comment to an open issue via store.IssueService.
 func (s *IssueService) CommentCreate(ctx context.Context, req protocol.IssueCommentCreateInput) (protocol.Applied, *protocol.ApiError) {
 	iss, apiErr := s.Get(ctx, req.Id)
 	if apiErr != nil {
@@ -670,10 +669,10 @@ func (s *IssueService) CommentCreate(ctx context.Context, req protocol.IssueComm
 	if strings.TrimSpace(req.Text) == "" {
 		return protocol.Applied{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "comment text is required")
 	}
-	_, _, err := s.store.SQL.Issue.CreateComment(ctx, storesql.NewIssueComment{
+	_, _, err := s.store.SQL.Issue.CreateComment(ctx, store.NewIssueComment{
 		ID:        NewID("icm"),
 		IssueID:   iss.Id,
-		Author:    protocol.ActorRefSelfUser(),
+		Author:    ActorFrom(ctx).ActorRef(),
 		Body:      strings.TrimSpace(req.Text),
 		SendKey:   req.SendKey,
 		CreatedAt: s.store.NowMS(),
@@ -917,12 +916,12 @@ func (s *IssueService) PublishBoard(ctx context.Context) {
 		Channels:    channels,
 		Repos:       s.repoHealthInputs(ctx),
 		EvaluatedAt: &now,
-	}, nil, s.store.NextSeq(ctx))
+	}, nil, s.store.NextSliceSeq())
 	s.store.Feed.PublishBoard(slice)
 }
 
 func (s *IssueService) recordActivities(ctx context.Context, was, now protocol.Issue) {
-	acts := core.DiffIssueActivities(was, now, protocol.ActorRefSelfUser(), s.store.NowMS(), func() string {
+	acts := core.DiffIssueActivities(was, now, ActorFrom(ctx).ActorRef(), s.store.NowMS(), func() string {
 		return NewID("act")
 	})
 	if len(acts) == 0 {

@@ -10,7 +10,7 @@
 
 ## 在哪
 
-`internal/agent/memory/`（`store.go`、纯规则 `rules.go`、`prompt.go` 与 `gse.go` 分词）、`internal/storesql/memory.go`。接口见 [capabilities.md](../reference/capabilities.md)（`memory.*`）。
+`internal/agent/memory/`（`store.go`、纯规则 `rules.go`、`prompt.go` 与 `gse.go` 分词）、`internal/store/memory.go`。接口见 [capabilities.md](../reference/capabilities.md)（`memory.*`）。
 
 ## 模型和不变量
 
@@ -28,4 +28,4 @@
 
 ## 怎么验证
 
-- `go test ./internal/agent/memory/... ./internal/storesql/...`
+- `go test ./internal/agent/memory/... ./internal/store/...`

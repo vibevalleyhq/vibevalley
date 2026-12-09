@@ -57,9 +57,13 @@ func (e *AudioError) Unwrap() error {
 	return e.Err
 }
 
-func newWavHeaderWriteError(err error) *AudioError { return &AudioError{Kind: ErrWavHeaderWrite, Err: err} }
-func newWavLimitError(msg string) *AudioError      { return &AudioError{Kind: ErrWavLimit, Message: msg} }
-func newWavInvalidError(msg string) *AudioError    { return &AudioError{Kind: ErrWavInvalid, Message: msg} }
+func newWavHeaderWriteError(err error) *AudioError {
+	return &AudioError{Kind: ErrWavHeaderWrite, Err: err}
+}
+func newWavLimitError(msg string) *AudioError { return &AudioError{Kind: ErrWavLimit, Message: msg} }
+func newWavInvalidError(msg string) *AudioError {
+	return &AudioError{Kind: ErrWavInvalid, Message: msg}
+}
 func newWriteFileError(path string, err error) *AudioError {
 	return &AudioError{Kind: ErrWriteFile, Path: path, Err: err}
 }

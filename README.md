@@ -18,7 +18,7 @@
 | **2. 3 分钟可视化收成台（Visual Harvest）** | 每个并发分支完成时不再甩回几千行裸 Diff，而是自动回写图文并茂的**可视化收成单**（`DeliveryReceipt`）：**KPI 指标卡**、**Before/After 对比滑杆**、**SVG 架构/流程图**与**干净提交链**（分支、Diff 与冲突预检）。让你在 **3 分钟内看清改了什么、靠什么证伪**，敢拍板合入 `main` 或提 PR。 |
 | **3. 渐进不改烂（Progressive Control）** | **BYO 零抽成 · 分田隔离 · 秩序守门**：纯 Go + MyGo 原生渲染、本机 `127.0.0.1` 数据主权，零云端加价直接驱使你本机已有订阅；每个任务独占分支与 `git worktree`（最多 6 路并发，每仓默认 3 路），配合环境额度与每日预算护栏、窄切片验收标准与随时打回机制，在 AI 狂飙时不把项目改烂。 |
 
-在这三根支柱之外，配套表面保持极简克制：`cmd/vibevalley` 内建基于 `libghostty-vt.dylib` 的原生终端、频道话题、持久记忆与纯 Go `kit/pixel` 像素江南农场，并由 `apps/island` 提供 macOS 刘海灵动岛伴生进程；支持接入微信、飞书、QQ 远程派活；`cmd/vibevalley-server` 与客户端天然解耦，可按需开启受 Bearer 令牌保护的 Tailscale / 局域网远程门，搭配纯 Go HTTP 命令行 `cmd/vibevalley-cli`（[架构总览](docs/architecture.md)）。
+在这三根支柱之外，配套表面保持极简克制：`cmd/vibevalley` 内建基于 `libghostty-vt.dylib` 的原生终端、频道话题、持久记忆与纯 Go `gui/engine` 3D Low-Poly 赛博江南农场，并由 `apps/island` 提供 macOS 刘海灵动岛伴生进程；支持接入微信、飞书、QQ 远程派活；`cmd/vibevalley-server` 与客户端天然解耦，可按需开启受 Bearer 令牌保护的 Tailscale / 局域网远程门，搭配纯 Go HTTP 命令行 `cmd/vibevalley-cli`（[架构总览](docs/architecture.md)）。
 
 > [!WARNING]
 > **版本稳定性与风险提示（Use at your own risk）**：
@@ -31,13 +31,13 @@
 
 ```mermaid
 flowchart LR
-  you(["你"]) --> desktop["原生桌面端 cmd/vibevalley<br/>MyGo GPU UI · kit/pixel 像素农场 · kit/whiteboard · apps/island"]
+  you(["你"]) --> desktop["原生桌面端 cmd/vibevalley<br/>MyGo GPU UI · gui/engine 3D 农场 · kit/whiteboard · apps/island"]
   cli["命令行 cmd/vibevalley-cli<br/>纯 Go HTTP · --json / --dry-run"] -- "127.0.0.1 / 远程门" --> gateway
   desktop -- "进程内桥" --> gateway
   subgraph server["Go 服务端 cmd/vibevalley-server（可内嵌，也可独立部署）"]
     gateway["internal/server/gateway<br/>bridge · http · remote"] --> router["internal/server/router.go<br/>EndpointId 穷尽分发"]
     router --> domains["internal/server/domains<br/>issue · note · channel · agent · runtime · cron · voice"]
-    domains -- "事务写入 + Outbox" --> db[("internal/storesql<br/>SQLite / PostgreSQL")]
+    domains -- "事务写入 + Outbox" --> db[("internal/store<br/>SQLite / PostgreSQL")]
     db -- "SliceMask" --> feed["StateFeed + internal/core<br/>6 路切片：board · sessions · collab · inbox · ops · farm"]
   end
   feed -- "进程内订阅 / SSE" --> desktop & cli
@@ -46,7 +46,7 @@ flowchart LR
   env --> repos[("你的仓库<br/>工作区或任务 worktree")]
 ```
 
-- **单一 Go 服务端**（`internal/server`）：采用 `gateway/` → `router.go` → `domains/` → `internal/storesql`（SQLite 默认内置，`-tags team` 可选 PostgreSQL）+ `Outbox` → `StateFeed` 架构；持久化状态以数据库为唯一真源。
+- **单一 Go 服务端**（`internal/server`）：采用 `gateway/` → `router.go` → `domains/` → `internal/store`（SQLite 默认内置，`-tags team` 可选 PostgreSQL）+ `Outbox` → `StateFeed` 架构；持久化状态以数据库为唯一真源。
 - **纯规则与投影内核**（`internal/core`）：统一承担任务状态机、轨迹折叠、定时任务计算，以及 6 路域切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）纯投影。
 - **强类型协议单源**（`internal/protocol`）：Go 结构体与端点表统一声明全部 `/api/v1`、SSE、VDP 与宿主契约，进门一次解码。详见 [docs/architecture.md](docs/architecture.md)。
 - **原生客户端与 CLI**（`cmd/vibevalley`、`cmd/vibevalley-cli`、`apps/island`）：桌面端、CLI 与独立服务端共用同一套强类型契约与 6 路切片流。
@@ -106,7 +106,7 @@ VibeValley 采用 **Idea-first** 的开源协作方式：
 
 ```
 cmd/               可执行入口：vibevalley（桌面端）、vibevalley-server、vibevalley-cli、ward（治理门禁）
-internal/          产品实现：agent、cli、core、desktop、env、media、note、protocol、rich、server、storesql、workspace
+internal/          产品实现：agent、cli、core、desktop、env、media、note、protocol、rich、server、store、workspace
 kit/               零业务依赖基础库：agent、audio、cache、canvas、chart、core、crdt、db、dolly、genui、geom、gfx、js、markdown、net、oar、pele、pixel、shiki、telemetry、ui、vfs、voiceio、whiteboard
 apps/island/       macOS 刘海灵动岛伴生程序（Swift 6）
 assets/ · design/  像素农场与品牌图标、头像、环境标识与设计令牌（design/tokens.json）

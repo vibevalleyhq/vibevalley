@@ -1,0 +1,355 @@
+package projects
+
+import (
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+type chatFeedViewMode uint8
+
+const (
+	chatFeedModeLoading chatFeedViewMode = iota
+	chatFeedModeEmpty
+	chatFeedModeList
+)
+
+func fnvMix64(h, v uint64) uint64 {
+	h ^= v
+	return h * 1099511628211
+}
+
+func chatEventContentSig(ev protocol.SessionEvent) uint64 {
+	var h uint64 = 14695981039346656037
+	h = fnvMix64(h, uint64(ev.Seq))
+	h = fnvMix64(h, uint64(ev.Revision))
+	h = fnvMixStr(h, string(ev.Type))
+	h = fnvMix64(h, uint64(len(ev.Text)))
+	if len(ev.Text) > 0 {
+		h = fnvMix64(h, uint64(ev.Text[0])|(uint64(ev.Text[len(ev.Text)-1])<<8))
+	}
+	if ev.Tool != nil {
+		h = fnvMixStr(h, *ev.Tool)
+	}
+	if ev.Input != nil {
+		h = fnvMix64(h, uint64(len(*ev.Input))+1)
+	}
+	if ev.Output != nil {
+		h = fnvMix64(h, uint64(len(*ev.Output))+1)
+	}
+	if ev.Ok != nil {
+		if *ev.Ok {
+			h = fnvMix64(h, 2)
+		} else {
+			h = fnvMix64(h, 1)
+		}
+	}
+	if ev.Attachments != nil {
+		h = fnvMix64(h, uint64(len(*ev.Attachments)))
+	}
+	return h
+}
+
+func buildChatFeedRows(
+	s *shell.Shell,
+	opts ChatFeedOptions,
+	entries []ChatFeedEntry,
+	optMsgs []optimisticUserMsg,
+) ([]chatFeedRowItem, *chatFeedPayloadCache) {
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	repoID := ""
+	if opts.Repo != nil {
+		repoID = opts.Repo.ID
+	}
+	sid := opts.SessionID
+	capHint := len(entries) + len(optMsgs) + 4
+	rows := make([]chatFeedRowItem, 0, capHint)
+	payload := &chatFeedPayloadCache{
+		opts:          opts,
+		entries:       entries,
+		entryByKey:    make(map[string]ChatFeedEntry, len(entries)),
+		lastUserBySeq: make(map[int64]*protocol.SessionEvent),
+		optByID:       make(map[string]optimisticUserMsg, len(optMsgs)),
+		rowIndexBySeq: make(map[int64]int, len(entries)),
+	}
+
+	if opts.HasMore {
+		rows = append(rows, chatFeedRowItem{
+			Key:        sid + "|load-earlier",
+			SessionID:  sid,
+			Kind:       chatFeedRowLoadEarlier,
+			HasTaskHud: opts.HasTaskHud,
+			Zh:         zh,
+		})
+	}
+
+	var lastTurnDuration int64
+	var lastUserEv *protocol.SessionEvent
+	for idx, entry := range entries {
+		if entry.Step == nil {
+			continue
+		}
+		isTrailing := idx == len(entries)-1
+		ev := *entry.Step
+		if ev.Type == protocol.SessionEventTypeUserMessage {
+			cp := ev
+			lastUserEv = &cp
+		}
+		if d, ok := opts.TurnDurations[ev.Seq]; ok && d > 0 {
+			lastTurnDuration = d
+		}
+		key := sid + "|step:" + strconv.FormatInt(ev.Seq, 10)
+		payload.entryByKey[key] = entry
+		if lastUserEv != nil {
+			payload.lastUserBySeq[ev.Seq] = lastUserEv
+		}
+		payload.rowIndexBySeq[ev.Seq] = len(rows)
+
+		var expanded, outExpanded, copied, outCopied, denied bool
+		var dur int64
+		var streaming, rowWorking bool
+		switch ev.Type {
+		case protocol.SessionEventTypeUserMessage:
+			expanded = opts.ExpandedKeys[fmt.Sprintf("user-fold:%d", ev.Seq)]
+			copied = opts.CopiedKeys[fmt.Sprintf("msg-copy:%d", ev.Seq)]
+			if ev.Attachments != nil {
+				for aIdx := range *ev.Attachments {
+					if opts.CopiedKeys[fmt.Sprintf("att-copy:%d:%d", ev.Seq, aIdx)] {
+						copied = true
+					}
+				}
+			}
+		case protocol.SessionEventTypeAssistantMessage:
+			copied = opts.CopiedKeys[fmt.Sprintf("msg-copy:%d", ev.Seq)]
+			dur = lastTurnDuration
+			streaming = isTrailing && opts.Working
+			rowWorking = streaming
+		case protocol.SessionEventTypeAssistantThinking:
+			tk := fmt.Sprintf("think:%d", ev.Seq)
+			open, hasManual := opts.ExpandedKeys[tk]
+			streaming = isTrailing && opts.Working
+			if !hasManual {
+				open = opts.VerboseProcess
+			}
+			expanded = open
+			copied = opts.CopiedKeys[fmt.Sprintf("think-copy:%d", ev.Seq)]
+			dur = opts.StepDurations[ev.Seq]
+			rowWorking = streaming
+		case protocol.SessionEventTypeToolCall:
+			tk := fmt.Sprintf("tool:%d", ev.Seq)
+			open, hasManual := opts.ExpandedKeys[tk]
+			if !hasManual {
+				open = opts.VerboseProcess
+			}
+			expanded = open
+			outExpanded = opts.ExpandedKeys[fmt.Sprintf("tool-out:%d", ev.Seq)]
+			denied = opts.DeniedToolSeqs[ev.Seq]
+			copied = opts.CopiedKeys[fmt.Sprintf("tool-copy:%d", ev.Seq)]
+			outCopied = opts.CopiedKeys[fmt.Sprintf("tool-out-copy:%d", ev.Seq)]
+			dur = opts.StepDurations[ev.Seq]
+			rowWorking = ev.Ok == nil && opts.Working
+		default:
+			dur = opts.StepDurations[ev.Seq]
+		}
+
+		rows = append(rows, chatFeedRowItem{
+			Key:            key,
+			SessionID:      sid,
+			Kind:           chatFeedRowStep,
+			Seq:            ev.Seq,
+			ContentSig:     chatEventContentSig(ev),
+			Expanded:       expanded,
+			OutputExpanded: outExpanded,
+			Copied:         copied,
+			OutputCopied:   outCopied,
+			Denied:         denied,
+			DurationMs:     dur,
+			Trailing:       isTrailing,
+			Streaming:      streaming,
+			Working:        rowWorking,
+			HasTaskHud:     opts.HasTaskHud,
+			Verbose:        opts.VerboseProcess,
+			Zh:             zh,
+			ActiveRuntime:  opts.ActiveRuntime,
+			RepoID:         repoID,
+		})
+
+		if isTrailing && !opts.Working && ev.Type == protocol.SessionEventTypeAssistantMessage {
+			nextKey := sid + "|next:" + strconv.FormatInt(ev.Seq, 10)
+			payload.entryByKey[nextKey] = entry
+			var changeCount uint64
+			if opts.Repo != nil {
+				changeCount = uint64(len(opts.Repo.Changes))
+			}
+			rows = append(rows, chatFeedRowItem{
+				Key:        nextKey,
+				SessionID:  sid,
+				Kind:       chatFeedRowNextSteps,
+				Seq:        ev.Seq,
+				ContentSig: fnvMix64(chatEventContentSig(ev), changeCount),
+				HasTaskHud: opts.HasTaskHud,
+				Zh:         zh,
+				RepoID:     repoID,
+			})
+		}
+	}
+
+	for _, m := range optMsgs {
+		payload.optByID[m.localID] = m
+		var h uint64 = 14695981039346656037
+		h = fnvMixStr(h, m.text)
+		h = fnvMixStr(h, m.status)
+		h = fnvMixStr(h, m.errMsg)
+		rows = append(rows, chatFeedRowItem{
+			Key:        sid + "|opt:" + m.localID,
+			SessionID:  sid,
+			Kind:       chatFeedRowOptimisticMsg,
+			LocalID:    m.localID,
+			ContentSig: h,
+			HasTaskHud: opts.HasTaskHud,
+			Zh:         zh,
+			RepoID:     repoID,
+		})
+	}
+
+	if opts.ActiveChildConvID != "" && len(opts.ChildSteps) > 0 {
+		var h uint64 = 14695981039346656037
+		h = fnvMixStr(h, opts.ActiveChildConvID)
+		h = fnvMix64(h, uint64(len(opts.ChildSteps)))
+		for _, cs := range opts.ChildSteps {
+			h = fnvMix64(h, uint64(cs.StepIndex))
+			h = fnvMixStr(h, cs.Kind)
+			h = fnvMix64(h, uint64(len(cs.ToolCalls)))
+			if cs.Content != nil {
+				h = fnvMixStr(h, *cs.Content)
+			}
+		}
+		rows = append(rows, chatFeedRowItem{
+			Key:        sid + "|subagent:" + opts.ActiveChildConvID,
+			SessionID:  sid,
+			Kind:       chatFeedRowSubagentTranscript,
+			LocalID:    opts.ActiveChildConvID,
+			ContentSig: h,
+			HasTaskHud: opts.HasTaskHud,
+			Zh:         zh,
+			RepoID:     repoID,
+		})
+	}
+
+	if opts.Working && len(opts.Events) > 0 {
+		workSummary := SummarizeActiveWork(opts.Events, zh, time.Now().UnixMilli())
+		if workSummary == "" {
+			workSummary = locales.ChatThinkingStreamingResponse()
+		}
+		rows = append(rows, chatFeedRowItem{
+			Key:             sid + "|working",
+			SessionID:       sid,
+			Kind:            chatFeedRowWorking,
+			Working:         true,
+			HasTaskHud:      opts.HasTaskHud,
+			Zh:              zh,
+			WorkSummaryText: workSummary,
+		})
+	}
+
+	payload.rows = rows
+	return rows, payload
+}
+
+func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeedRowItem) {
+	payload := getChatFeedPayload(pg)
+	padTop, padBottom := float32(5), float32(5)
+	if item.Kind == chatFeedRowStep && payload != nil {
+		if entry, ok := payload.entryByKey[item.Key]; ok && entry.Step != nil {
+			switch entry.Step.Type {
+			case protocol.SessionEventTypeToolCall:
+				padTop, padBottom = 0, 1
+			case protocol.SessionEventTypeAssistantThinking:
+				padTop, padBottom = 2, 2
+			}
+		}
+	}
+	myui.Column().
+		Style(style.Width(style.Percent(100)), style.Align(style.Center)).
+		Children(func() {
+			myui.Column().
+				Style(style.Padding(padTop, 20, padBottom, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).
+				Children(func() {
+					switch item.Kind {
+					case chatFeedRowLoadEarlier:
+						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
+							design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonSecondary, p).
+								Label("chat-load-earlier").
+								Style(style.Height(26), style.PaddingX(10)).
+								OnClick(func() {
+									holdChatFeedPlace(pg)
+									pg.loadEarlierSessionEventsRPC(s, item.SessionID)
+								})
+						})
+
+					case chatFeedRowStep:
+						if payload == nil {
+							return
+						}
+						entry, ok := payload.entryByKey[item.Key]
+						if !ok || entry.Step == nil {
+							return
+						}
+						ev := *entry.Step
+						lastUserEv := payload.lastUserBySeq[ev.Seq]
+						renderChatFeedStep(p, s, pg, payload.opts, ev, lastUserEv, item.DurationMs, item.Trailing)
+
+					case chatFeedRowNextSteps:
+						if payload == nil {
+							return
+						}
+						entry, ok := payload.entryByKey[item.Key]
+						if !ok || entry.Step == nil {
+							return
+						}
+						opts := payload.opts
+						zh := s != nil && s.Locale == protocol.LocaleZh
+						chips := SuggestNextStepActions(payload.entries, *entry.Step, opts.Repo, zh)
+						chat.NextStepPills(p, chips, func(c NextStepSuggestion) {
+							switch c.Action {
+							case "diff":
+								if opts.Repo != nil {
+									pg.refreshRepoDiskState(opts.Repo)
+									pg.switchRightHubTab(s, RightTabChanges, false)
+								}
+							case "draft":
+								pg.ChatDraft.Set(c.Prompt)
+								pg.bumpDomains(s, DomainComposer)
+							default:
+								pg.sendSessionPromptToSessionRPC(s, opts.Repo, opts.SessionID, c.Prompt, nil, false)
+							}
+						})
+
+					case chatFeedRowOptimisticMsg:
+						if payload == nil {
+							return
+						}
+						if m, ok := payload.optByID[item.LocalID]; ok {
+							renderOptimisticUserBubble(p, s, pg, payload.opts, m)
+						}
+
+					case chatFeedRowSubagentTranscript:
+						if payload == nil || len(payload.opts.ChildSteps) == 0 {
+							return
+						}
+						renderSubagentTranscriptCard(p, s, pg, item.LocalID, payload.opts.ChildSteps)
+
+					case chatFeedRowWorking:
+						chat.WorkingIndicator(p, item.WorkSummaryText)
+					}
+				})
+		})
+}

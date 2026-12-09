@@ -1760,7 +1760,7 @@ func (m *EventModelingModel) drawVertical(ctx *RenderContext) Rendered {
 	}, content)
 }
 
-func init() {
+func registerDiag_eventmodeling() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramEventModeling,
 		Section: "eventmodeling",

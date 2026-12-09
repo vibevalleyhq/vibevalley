@@ -34,8 +34,8 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | [core.md](subsystems/core.md) | 核心状态：单一存储与 6 路不可变切片、`StateFeed`、收件箱、SSE 流和接口权限 |
 | [kit.md](subsystems/kit.md) | 基础组件包（`kit/*`）：零业务依赖的通用原语（`core`、`db`、`cache`、`net`、`ui`、`pixel`、`dolly`、`oar` 等） |
 | [foundation.md](subsystems/foundation.md) | 地基：Go 1.27 模块边界、零 CGO、边界一次解码、强类型协议、SQLite/PG 存储与测试分层 |
-| [app.md](subsystems/app.md) | 客户端：MyGo 原生桌面端（`cmd/vibevalley` + `internal/desktop`）、内嵌服务端、VDP 与 `apps/island` 灵动岛 |
-| [farm.md](subsystems/farm.md) | 农场的皮：纯 Go `kit/pixel` 2:1 等距像素江南院落、地块状态、小人走位与程序化开场 |
+| [app.md](subsystems/app.md) | 客户端：MyGo 原生桌面端/移动端（`cmd/vibevalley`、`cmd/vibevalley-mobile` + `gui/`）、内嵌服务端、VDP 与 `apps/island` 灵动岛 |
+| [farm.md](subsystems/farm.md) | 农场的皮：纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落、地块状态与小人过桥寻路 |
 | [agent.md](subsystems/agent.md) | 队友档案与环境：角色模板、环境探测与清单、技能书 |
 | [process.md](subsystems/process.md) | 工程流程：双层 SSOT、`cmd/ward` 治理门禁（`guard`/`modernize`/`doctor`/`docs`）、Skills、写作规范与素材同步 |
 
@@ -54,7 +54,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | [01-philosophy-and-tokens.md](design/01-philosophy-and-tokens.md) | 设计哲学与令牌体系：判断准绳、色阶与语义四色、圆角边框阴影、字体图标梯级与动效曲线 |
 | [02-atomic-components.md](design/02-atomic-components.md) | 基础原子组件与交互控件：按钮、表单、开关、状态标签、弹窗表格分栏与外壳组件 |
 | [03-conversation-and-work-streams.md](design/03-conversation-and-work-streams.md) | 会话核心流、工单板与运行轨迹：频道排版、Composer 斜杠与提及、看板与额度 |
-| [04-motion-and-pixel-rendering.md](design/04-motion-and-pixel-rendering.md) | 动效物理学、像素农场渲染与光影系统：`kit/pixel` 像素光照、昼夜调色板与寻路 |
+| [04-motion-and-pixel-rendering.md](design/04-motion-and-pixel-rendering.md) | 动效物理学、3D Low-Poly 农场渲染与光影系统：`gui/engine` Flat Shading、昼夜光照与寻路 |
 | [05-audiovisual-and-artifacts.md](design/05-audiovisual-and-artifacts.md) | 视听多媒体、Note 笔记与终端交互：独占音频、媒体库灯箱、分栏与 Diff/终端链接 |
 | [06-desktop-architecture-and-topology.md](design/06-desktop-architecture-and-topology.md) | 桌面架构、全页面清单与状态机拓扑：MyGo 宿主、路由清单、显式 FSM、快捷键与容灾 |
 | [07-engineering-config-and-assets.md](design/07-engineering-config-and-assets.md) | 工程配置、跨平台接口与资产管线：MyGo 桌面桥接、素材同步管线与验收基线 |
@@ -132,7 +132,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 
 ### 农场的皮
 
-农场把上面的东西画成种地。这些词只在农场的画面（`internal/desktop/views/farm.go`、`kit/pixel/`）和游戏（`internal/server/domains/game.go`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和主助手的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
+农场把上面的东西画成种地。这些词只在农场的画面（`gui/pages/farm/farm.go`、`gui/engine/`）和游戏（`internal/server/domains/game.go`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和主助手的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
 
 | 农场里 | English | 实际是 | 代码里 |
 |---|---|---|---|

@@ -1,0 +1,659 @@
+// Package notes implements the desktop Notes workbench page (PageTree, block doc editor,
+// CRDT collaborative suggestions, Base 4-views, embedded Whiteboard, Chart/Dolly previews,
+// Notes Library gallery, Media-Note records, backlinks, and file/history drawers).
+package notes
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/engine"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/note"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/chart"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/kit/dolly"
+
+	wb "vibevalley.dev/vibevalley/kit/whiteboard"
+)
+
+// notesTab identifies the active content pane tab inside /notes.
+type notesTab string
+
+const (
+	notesTabEditor     notesTab = "editor"
+	notesTabMarkdown   notesTab = "markdown"
+	notesTabBase       notesTab = "base"
+	notesTabWhiteboard notesTab = "whiteboard"
+	notesTabChart      notesTab = "chart"
+	notesTabDolly      notesTab = "dolly"
+	notesTabLibrary    notesTab = "library"
+	notesTabMedia      notesTab = "media"
+)
+
+// notePeerCursor represents one live collaborator presence on a note.
+type notePeerCursor struct {
+	ActorID    string
+	Name       string
+	Initials   string
+	BlockIndex int
+	Offset     int
+	Color      style.Color
+	Active     bool
+}
+
+// noteSuggestionItem represents a pending agent/user note_suggestion review banner.
+type noteSuggestionItem struct {
+	ID          string
+	Origin      string
+	Author      string
+	Path        string
+	BlockKey    string
+	Summary     string
+	BeforeText  string
+	AfterText   string
+	Status      string // "pending" | "accepted" | "rejected"
+	AnchorRange *crdt.TextRangeAnchor
+}
+
+// noteEntry represents one item in the Notes workbench PageTree.
+type noteEntry struct {
+	ID       string
+	ParentID string
+	Title    string
+	NoteType protocol.NoteType
+	Icon     string
+	Favorite bool
+	IsFolder bool
+	Default  notesTab
+}
+
+type noteTaskItem struct {
+	ID      string
+	Text    string
+	Checked bool
+}
+
+type noteOutlineItem struct {
+	ID    string
+	Title string
+	Level int
+}
+
+type noteAttachmentItem struct {
+	ID        string
+	Name      string
+	Mime      string
+	Size      int64
+	LocalPath string
+	AssetPath string
+}
+
+type noteBacklinkKind string
+
+const (
+	noteBacklinkIssue   noteBacklinkKind = "issue"
+	noteBacklinkSession noteBacklinkKind = "session"
+)
+
+type noteBacklinkItem struct {
+	Kind   noteBacklinkKind
+	ID     string
+	Number int64
+	Title  string
+	Status protocol.IssueStatus
+}
+
+type softDeletedNote struct {
+	TrashID, PrevSel string
+	Entry            noteEntry
+	Index            int
+	Children         []noteEntry
+	PrevTab          notesTab
+	Canceled         bool
+}
+
+type softDeletedNoteFile struct {
+	TrashID, NoteID, Content string
+	Meta                     protocol.NoteFileMeta
+	Index                    int
+	Canceled                 bool
+}
+
+type localImageHealth struct {
+	ResolvedPath, Reason string
+	Missing, Checked     bool
+}
+
+type notesUXState struct {
+	OutlineHidden      bool
+	ScrollByNoteID     map[string]float32
+	SlashQuery         string
+	RenamingNoteID     string
+	RenameDraft        *myui.Signal[string]
+	MovingNoteID       string
+	PendingTrashNotes  map[string]*softDeletedNote
+	PendingTrashFiles  map[string]*softDeletedNoteFile
+	NextTrashSeq       int
+	ImageHealthCache   map[string]localImageHealth
+	LastRevealedPath   string
+	BacklinksByNoteID  map[string][]noteBacklinkItem
+	BacklinksOpen      bool
+	BacklinksRequested map[string]bool
+
+	// BlockEditor integration state (multi-select, wikilink, lightbox, pins, drag, present, cover focal)
+	SelectedBlockIDs  map[string]bool
+	SelectionAnchorID string
+	DraggingBlockID   string
+	DropTargetID      string
+	DropTargetEdge    bizblock.DropEdge
+	WikilinkMenuOpen  bool
+	WikilinkBlockID   string
+	WikilinkQuery     string
+	LightboxOpen      bool
+	LightboxBlockID   string
+	LightboxSrc       string
+	LightboxCaption   string
+	MediaPinsByBlock  map[string][]bizblock.MediaPin
+	PresentMode       bool
+	PresentSlideIdx   int
+	CoverFocalY       float32
+}
+
+// Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks.
+type Page struct {
+	mu         sync.Mutex
+	rev        *myui.Signal[uint64]
+	chromeRev  *myui.Signal[uint64]
+	docRev     *myui.Signal[uint64]
+	overlayRev *myui.Signal[uint64]
+	docScroll  *myui.ScrollState
+
+	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
+	OnSelectIssue            func(issueID protocol.IssueId)
+	OnSelectSession          func(sessionID string)
+	OnOpenShareCard          func(s *shell.Shell, title, text string)
+	OnOpenMarkdownLink       func(s *shell.Shell, url string)
+	OnOpenImageLightbox      func(s *shell.Shell, filePath, title string)
+	OnDispatchToProjectAgent func(s *shell.Shell, prompt string)
+
+	// PageTree hierarchy & filtering
+	Entries        []noteEntry
+	SelectedNoteID *myui.Signal[string]
+	SearchQuery    *myui.Signal[string]
+	SearchOpen     bool
+	FavoritesOnly  bool
+	TreeCollapsed  map[string]bool
+	ActiveTab      notesTab
+	ActiveOutline  string
+	TocExpanded    bool
+	ToggleExpanded bool
+	Tasks          []noteTaskItem
+	NextNoteSeq    int
+	CoverWorld     *engine.World
+	CoverSurface   *engine.Surface
+	CoverPreset    string
+	CoverCleared   bool
+	CoverCustom    string
+
+	// Server-synced metadata, version & real editable doc blocks
+	tasks                             *kitcore.TaskGroup
+	bootstrapped                      bool
+	loading                           bool
+	lastSubRoute                      string
+	ServerSynced                      bool
+	ActiveNote                        *protocol.Note
+	ActiveVersion                     int64
+	DocBlocks                         []protocol.DocBlock
+	lastPersistedBlocks               []protocol.DocBlock
+	LoadedCustomDoc                   bool
+	EditingBlockID                    string
+	EditDraft                         *myui.Signal[string]
+	pendingCaret                      int
+	saveSeq                           uint64
+	lastSavedSeq                      uint64
+	savingInFlight                    bool
+	editDirty                         bool
+	lastEditError                     string
+	editingTableCell                  string
+	tableCellDraft                    *myui.Signal[string]
+	NextBlockSeq                      int
+	MentionMenuOpen, BlockActionsOpen bool
+	MentionMenuIdx                    int
+	BaseEmbedFilter                   *myui.Signal[string]
+	MotionBlockPlaying                map[string]bool
+
+	// Block-document Undo/Redo stacks (max 50 entries, VV-071)
+	docUndoStack [][]protocol.DocBlock
+	docRedoStack [][]protocol.DocBlock
+
+	// Popovers & Drawers (all false by default to preserve 1440x900 visual parity)
+	NewMenuOpen           bool
+	MoreMenuOpen          bool
+	CoverPickerOpen       bool
+	CoverCustomInput      *myui.Signal[string]
+	SlashMenuOpen         bool
+	SlashMenuIdx          int
+	SlashAfterBlockID     string
+	HistoryOpen           bool
+	HistoryEntries        []protocol.NoteHistoryEntry
+	HistorySelected       string
+	HistoryPreview        *protocol.NoteHistoryPreviewResult
+	UnfurlOpen            bool
+	UnfurlURL             *myui.Signal[string]
+	UnfurlResults         []protocol.EmbedMeta
+	AssetPanelOpen        bool
+	AssetPathInput        *myui.Signal[string]
+	AssetSetAsCover       bool
+	Attachments           []noteAttachmentItem
+	FilesDrawerOpen       bool
+	NoteFiles             []protocol.NoteFileMeta
+	SelectedFilePath      string
+	ConfirmDeleteFilePath string
+	FileOpError           string
+	FileEditorDraft       *myui.Signal[string]
+	NewFilePathInput      *myui.Signal[string]
+	ExportResult          *protocol.NoteExportHtmlResult
+	LastPresenceBlock     string
+	PresenceUpdates       int
+
+	// Collaborative CRDT document + BlockEditor
+	CRDT          *crdt.Doc
+	BlockKeys     []string
+	Editor        *widgets.BlockEditorState
+	Peers         []notePeerCursor
+	Suggestions   []noteSuggestionItem
+	LastAgentOrig string
+	LastUndoCount int
+	LastStatusMsg string
+	LogicalClock  int64
+
+	// Base 4-view state
+	BaseDocs                 map[string]*note.BaseDocument
+	BaseViewKind             protocol.BaseViewKind
+	BaseSelectedID           *myui.Signal[string]
+	BaseEditRowID            string
+	BaseEditColID            string
+	BaseEditDraft            *myui.Signal[string]
+	BaseAddColOpen           bool
+	BaseNewColName           *myui.Signal[string]
+	BaseNewColKind           protocol.BaseColumnKind
+	BaseNextRowSeq           int
+	BaseNextColSeq           int
+	BaseFilterQuery          *myui.Signal[string]
+	BaseSortColID            string
+	BaseSortDesc             bool
+	BaseGroupByCol           string
+	BaseRowPickerOpen        bool
+	BaseRowPickerTargetRowID string
+	BaseRowPickerTargetColID string
+
+	// Embedded whiteboard state
+	WBCtrl           *wb.WhiteboardController
+	WBCamera         widgets.CameraState
+	WBGuidance       wb.CanvasGuidance
+	WBFollowActive   bool
+	WBTemplateOpen   bool
+	WBInteracting    bool
+	WBNextElementSeq int
+	WBLastTemplate   protocol.WhiteboardMeetingTemplateId
+
+	// Inline Chart & Dolly preview specs
+	ChartSpec     chart.ChartSpec
+	DollySpec     dolly.DollySceneSpec
+	DollyTimeSecs float64
+	DollyPlaying  bool
+
+	// Notes Library Gallery ("全部最近") & Media-Note ("媒体记录") state
+	LibraryCategory                                               string
+	LibraryRepoFilter                                             string
+	MediaSubTab                                                   string
+	MediaVideoPlaying, MediaAudioPlaying                          bool
+	MediaHideAnnotations, MediaUnresolvedOnly, MediaBoxSelectMode bool
+	MediaSelectedPin                                              int
+	ux                                                            *notesUXState
+}
+
+// New constructs a Notes workbench page initialized with seeded documents, CRDT, Base, and Whiteboard state.
+func New() *Page {
+	doc := crdt.NewDoc()
+	_ = doc.TextInsert("b0", 0, "研发与人事协同总纲：网关高可用与 Q4 入职")
+	_ = doc.TextInsert("b1", 0, "本文汇总 core-gateway 双周高可用改造与 12 月首批新员工集中入职的跨团队排期；核心鉴权方案与入职协同单已在下方关联。")
+	_, _ = doc.Commit(crdt.CommitMeta{
+		Author: "human",
+		Origin: "human:initial",
+		At:     1700000001000,
+	})
+
+	agentName := "codex-agent"
+	summary := "补充新人社保公积金转移时间与补充医保说明"
+	_ = doc.TextInsert("b2", 0, "请研发同事在周四 20:00 前合并网关防重放 PR；全员 11 月差旅报销与异常考勤单据于 25 日 18:00 截单。")
+	_, _ = doc.Commit(crdt.CommitMeta{
+		Author:  "agent",
+		Agent:   &agentName,
+		Origin:  "agent:turn-42",
+		Summary: &summary,
+		At:      1700000002000,
+	})
+
+	anchor, anchorErr := doc.AnchorTextRange("b1", 0, len("本文汇总 core-gateway 双周高可用改造"))
+	var anchorPtr *crdt.TextRangeAnchor
+	if anchorErr == nil {
+		anchorPtr = &anchor
+	}
+
+	st := &Page{
+		rev:        myui.NewSignal(uint64(0)),
+		chromeRev:  myui.NewSignal(uint64(0)),
+		docRev:     myui.NewSignal(uint64(0)),
+		overlayRev: myui.NewSignal(uint64(0)),
+		docScroll:  myui.NewScrollState(),
+		Entries: []noteEntry{
+			{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
+			{ID: "note-oauth", ParentID: "note-arch", Title: "OAuth2 令牌轮换与接口限流设计规范", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
+			{ID: "note-onboard", ParentID: "note-arch", Title: "12 月新员工首周入职与开发环境指引", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor},
+			{ID: "note-expense", ParentID: "note-arch", Title: "月度差旅报销、考勤折算与补贴细则", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor},
+			{ID: "note-doc-regression", Title: "Doc 原语双主题回归样板", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor},
+			{ID: "note-review", Title: "控制台审批台视觉标注评审", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabEditor},
+			{ID: "note-tracker", Title: "Q4 研发交付与人事行政重点台账", NoteType: protocol.NoteTypeBase, Icon: "catalog", Favorite: true, Default: notesTabBase},
+			{ID: "note-recruit-base", Title: "2026 秋招候选人面试与 Offer 进度", NoteType: protocol.NoteTypeBase, Icon: "catalog", Default: notesTabBase},
+			{ID: "note-accept", Title: "控制台审批台走查清单 Base", NoteType: protocol.NoteTypeBase, Icon: "catalog", Favorite: true, Default: notesTabBase},
+			{ID: "note-canvas", Title: "网关高并发鉴权与主从容灾架构白板", NoteType: protocol.NoteTypeCanvas, Icon: "idea", Default: notesTabWhiteboard},
+			{ID: "note-onboard-canvas", Title: "2026 秋招审批与 12 月新员工入职流", NoteType: protocol.NoteTypeCanvas, Icon: "idea", Default: notesTabWhiteboard},
+			{ID: "note-weekly-rec", Title: "跨部门周会实录：网关压测与入职排期", NoteType: protocol.NoteTypeDoc, Icon: "video", Default: notesTabMedia},
+			{ID: "note-metrics", Title: "2026 年度 360 绩效互评与效能图表", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabChart},
+			{ID: "note-motion", Title: "本周版本封板与行政采购周会纪要", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabDolly},
+		},
+		SelectedNoteID:     myui.NewSignal("note-arch"),
+		SearchQuery:        myui.NewSignal(""),
+		TreeCollapsed:      make(map[string]bool),
+		ActiveTab:          notesTabEditor,
+		ActiveOutline:      "sec-overview",
+		TocExpanded:        false,
+		ToggleExpanded:     false,
+		CoverWorld:         newNotesCoverWorld(),
+		CoverSurface:       engine.NewSurface(),
+		CoverPreset:        "preset:morning",
+		ActiveVersion:      1,
+		EditDraft:          myui.NewSignal(""),
+		pendingCaret:       -1,
+		tableCellDraft:     myui.NewSignal(""),
+		BaseEmbedFilter:    myui.NewSignal(""),
+		MotionBlockPlaying: make(map[string]bool),
+		CoverCustomInput:   myui.NewSignal(""),
+		UnfurlURL:          myui.NewSignal(""),
+		AssetPathInput:     myui.NewSignal(""),
+		FileEditorDraft:    myui.NewSignal(""),
+		NewFilePathInput:   myui.NewSignal("structure/extra.md"),
+		NextBlockSeq:       10,
+		Tasks: []noteTaskItem{
+			{ID: "t1", Text: "完成 14 位秋招终面评议与 9 份正式 Offer 签发归档", Checked: true},
+			{ID: "t2", Text: "周五前联调 429 退避横幅并验收首批 6 位新人笔记本序列号", Checked: false},
+		},
+		NextNoteSeq: 1,
+		CRDT:        doc,
+		BlockKeys:   []string{"b0", "b1", "b2"},
+		Peers: []notePeerCursor{
+			{ActorID: "human-1", Name: "你", Initials: "你", BlockIndex: 0, Offset: 10, Color: style.RGB(0x4D, 0x7A, 0x2A), Active: true},
+			{ActorID: "agent-codex", Name: "沈括", Initials: "沈", BlockIndex: 2, Offset: 12, Color: style.RGB(0xD9, 0x6B, 0x27), Active: true},
+			{ActorID: "agent-reviewer", Name: "苏晴", Initials: "苏", BlockIndex: 1, Offset: 4, Color: style.RGB(0x2C, 0x6A, 0xA3), Active: true},
+		},
+		Suggestions: []noteSuggestionItem{
+			{
+				ID:          "sug-1",
+				Origin:      "agent:suggestion-1",
+				Author:      "user",
+				Path:        "structure/doc.json",
+				BlockKey:    "b1",
+				Summary:     "补充新人社保公积金转移时间与补充医保说明",
+				BeforeText:  "本文汇总 core-gateway 双周高可用改造",
+				AfterText:   "本文汇总 core-gateway 双周高可用改造（含社保公积金与补充医保说明）",
+				Status:      "pending",
+				AnchorRange: anchorPtr,
+			},
+		},
+		LastAgentOrig:    "agent:turn-42",
+		LogicalClock:     1700000003000,
+		BaseDocs:         defaultBaseDocuments(),
+		BaseViewKind:     protocol.BaseViewKindTable,
+		BaseSelectedID:   myui.NewSignal(""),
+		BaseEditDraft:    myui.NewSignal(""),
+		BaseNewColName:   myui.NewSignal(""),
+		BaseNewColKind:   protocol.BaseColumnKindText,
+		BaseNextRowSeq:   5,
+		BaseNextColSeq:   1,
+		BaseFilterQuery:  myui.NewSignal(""),
+		WBCtrl:           newDefaultWhiteboardController(),
+		WBCamera:         widgets.DefaultCameraState(),
+		WBNextElementSeq: 1,
+		ChartSpec:        defaultNotesChartSpec(),
+		DollySpec:        defaultNotesDollySpec(),
+		DollyTimeSecs:    0.65,
+		LibraryCategory:  "all",
+		MediaSubTab:      "records",
+		MediaSelectedPin: 1,
+	}
+	st.syncEditorFromCRDTLocked()
+	return st
+}
+
+// Close shuts down background RPC tasks and releases GPU cover surfaces owned by the Notes page.
+func (st *Page) Close() {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	tg := st.tasks
+	st.tasks = nil
+	if st.CoverSurface != nil {
+		st.CoverSurface.Release()
+		st.CoverSurface = nil
+	}
+	st.mu.Unlock()
+	if tg != nil {
+		_ = tg.Shutdown(time.Second)
+	}
+}
+
+// OpenLibrary switches /notes into the 4-column "全部最近" Notes Library Gallery view.
+func (st *Page) OpenLibrary(s *shell.Shell) {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	st.ActiveTab = notesTabLibrary
+	if st.LibraryCategory == "" {
+		st.LibraryCategory = "all"
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+// OpenMediaRecord selects the seeded Media-Note ("跨部门周会实录：网关压测与入职排期") and opens the Media-Note view.
+func (st *Page) OpenMediaRecord(s *shell.Shell) {
+	if st == nil {
+		return
+	}
+	st.SelectedNoteID.Set("note-weekly-rec")
+	st.mu.Lock()
+	st.ActiveTab = notesTabMedia
+	if st.MediaSubTab == "" {
+		st.MediaSubTab = "records"
+	}
+	st.mu.Unlock()
+	st.bump(s)
+}
+
+// BumpDoc triggers a document-scoped reactive refresh without bumping Shell.Rev or Shell.ChromeRev.
+func (st *Page) BumpDoc(s *shell.Shell) {
+	if st == nil {
+		return
+	}
+	st.bumpDoc(s)
+}
+
+// OpenFilesDrawer seeds and opens the note files drawer (used by integration tests and external callers).
+func (st *Page) OpenFilesDrawer(files []protocol.NoteFileMeta, selectedPath, draft string) {
+	if st == nil {
+		return
+	}
+	st.mu.Lock()
+	st.FilesDrawerOpen = true
+	st.NoteFiles = append([]protocol.NoteFileMeta(nil), files...)
+	st.SelectedFilePath = selectedPath
+	st.FileOpError = ""
+	st.mu.Unlock()
+	if st.FileEditorDraft != nil {
+		st.FileEditorDraft.Set(draft)
+	}
+}
+
+// FilesDrawerSnapshot returns a thread-safe summary of the note files drawer state.
+func (st *Page) FilesDrawerSnapshot() (fileCount int, selectedPath, opErr, draft string) {
+	if st == nil {
+		return 0, "", "", ""
+	}
+	st.mu.Lock()
+	fileCount = len(st.NoteFiles)
+	selectedPath = st.SelectedFilePath
+	opErr = st.FileOpError
+	st.mu.Unlock()
+	if st.FileEditorDraft != nil {
+		draft = st.FileEditorDraft.Get()
+	}
+	return fileCount, selectedPath, opErr, draft
+}
+
+func (st *Page) ensureSignalsInitialized() {
+	st.mu.Lock()
+	if st.rev == nil {
+		st.rev = myui.NewSignal(uint64(0))
+	}
+	if st.chromeRev == nil {
+		st.chromeRev = myui.NewSignal(uint64(0))
+	}
+	if st.docRev == nil {
+		st.docRev = myui.NewSignal(uint64(0))
+	}
+	if st.overlayRev == nil {
+		st.overlayRev = myui.NewSignal(uint64(0))
+	}
+	if st.docScroll == nil {
+		st.docScroll = myui.NewScrollState()
+	}
+	if st.tableCellDraft == nil {
+		st.tableCellDraft = myui.NewSignal("")
+	}
+	st.mu.Unlock()
+}
+
+func (st *Page) uxLocked() *notesUXState {
+	if st.ux == nil {
+		st.ux = &notesUXState{
+			ScrollByNoteID:     make(map[string]float32),
+			RenameDraft:        myui.NewSignal(""),
+			PendingTrashNotes:  make(map[string]*softDeletedNote),
+			PendingTrashFiles:  make(map[string]*softDeletedNoteFile),
+			ImageHealthCache:   make(map[string]localImageHealth),
+			BacklinksByNoteID:  make(map[string][]noteBacklinkItem),
+			BacklinksRequested: make(map[string]bool),
+		}
+	}
+	if st.ux.RenameDraft == nil {
+		st.ux.RenameDraft = myui.NewSignal("")
+	}
+	return st.ux
+}
+
+func bumpSignal(sig *myui.Signal[uint64]) {
+	if sig != nil {
+		sig.Set(sig.Get() + 1)
+	}
+}
+
+func (st *Page) bump(s *shell.Shell) {
+	bumpSignal(st.rev)
+	bumpSignal(st.chromeRev)
+	bumpSignal(st.docRev)
+	bumpSignal(st.overlayRev)
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
+	}
+}
+
+func (st *Page) bumpChrome(s *shell.Shell) {
+	bumpSignal(st.chromeRev)
+	bumpSignal(st.rev)
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
+	}
+}
+
+func (st *Page) bumpDoc(s *shell.Shell) {
+	bumpSignal(st.docRev)
+	bumpSignal(st.chromeRev)
+	bumpSignal(st.rev)
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
+	}
+}
+
+func (st *Page) bumpOverlay(s *shell.Shell) {
+	bumpSignal(st.overlayRev)
+	if s != nil && s.Host != nil {
+		s.Host.Invalidate()
+	}
+}
+
+func (st *Page) nextClockLocked() int64 {
+	st.LogicalClock += 1000
+	return st.LogicalClock
+}
+
+func notesIsEn(s *shell.Shell) bool { return s != nil && s.Locale == protocol.LocaleEn }
+
+func nfTruncateRunes(s string, maxRunes int) string {
+	rs := []rune(s)
+	if len(rs) <= maxRunes {
+		return s
+	}
+	if maxRunes <= 1 {
+		return "…"
+	}
+	return string(rs[:maxRunes-1]) + "…"
+}
+
+func formatCount(n int) string { return fmt.Sprintf("%d", n) }
+
+// extractSelectedText reads the currently highlighted text inside a Selectable container.
+func extractSelectedText(el myui.Element) string {
+	parts := el.SelectedTexts()
+	if len(parts) == 0 {
+		return ""
+	}
+	var out []string
+	for _, part := range parts {
+		rs := []rune(part.Text)
+		start := max(0, min(part.Start, len(rs)))
+		end := max(start, min(part.End, len(rs)))
+		if end > start {
+			out = append(out, string(rs[start:end]))
+		}
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+func shareMenuLabel(s *shell.Shell) string {
+	if notesIsEn(s) {
+		return "Create VibeValley Share Card…"
+	}
+	return "生成 VibeValley 分享卡片…"
+}

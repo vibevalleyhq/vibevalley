@@ -52,6 +52,11 @@ func contentText(raw json.RawMessage) (string, bool) {
 type toolDiff struct {
 	path    string
 	created bool
+	deleted bool
+	hasOld  bool
+	hasNew  bool
+	oldText string
+	newText string
 }
 
 type toolState struct {
@@ -139,17 +144,38 @@ func (p *Projector) absorb(update json.RawMessage) (string, bool) {
 		if typ, ok := strOf(item, "type"); ok && typ == "diff" {
 			if path, ok := strOf(item, "path"); ok {
 				itemObj := decodeJSONObj(item)
-				oldText, hasOld := itemObj["oldText"]
-				created := !hasOld || isJSONNull(oldText)
-				known := false
-				for _, d := range tool.diffs {
+				oldRaw, hasOldKey := itemObj["oldText"]
+				newRaw, hasNewKey := itemObj["newText"]
+				created := !hasOldKey || isJSONNull(oldRaw)
+				deleted := hasOldKey && !isJSONNull(oldRaw) && hasNewKey && isJSONNull(newRaw)
+				oldStr, okOld := decodeJSONString(oldRaw)
+				newStr, okNew := decodeJSONString(newRaw)
+				if okOld {
+					oldStr = truncateUTF8Head(oldStr, FieldTextLimit)
+				}
+				if okNew {
+					newStr = truncateUTF8Head(newStr, FieldTextLimit)
+				}
+				knownIdx := -1
+				for i, d := range tool.diffs {
 					if d.path == path {
-						known = true
+						knownIdx = i
 						break
 					}
 				}
-				if !known {
-					tool.diffs = append(tool.diffs, toolDiff{path: path, created: created})
+				td := toolDiff{
+					path:    path,
+					created: created,
+					deleted: deleted,
+					hasOld:  okOld,
+					hasNew:  okNew,
+					oldText: oldStr,
+					newText: newStr,
+				}
+				if knownIdx >= 0 {
+					tool.diffs[knownIdx] = td
+				} else {
+					tool.diffs = append(tool.diffs, td)
 				}
 			}
 		}
@@ -162,6 +188,87 @@ func (p *Projector) absorb(update json.RawMessage) (string, bool) {
 		}
 	}
 	return id, true
+}
+
+func enrichProjectedToolInput(input json.RawMessage, name string, tool *toolState) json.RawMessage {
+	effectiveKind := strings.TrimSpace(tool.kind)
+	titleOp, titlePath := core.SplitPrefixedFileToolTitle(name)
+	if (effectiveKind == "" || effectiveKind == "other") && titleOp != "" {
+		switch titleOp {
+		case "read":
+			effectiveKind = "read"
+		case "write":
+			effectiveKind = "write"
+		case "delete":
+			effectiveKind = "delete"
+		default:
+			effectiveKind = "edit"
+		}
+	}
+	if len(tool.diffs) > 0 {
+		if tool.diffs[0].deleted {
+			effectiveKind = "delete"
+		} else if tool.diffs[0].created && (effectiveKind == "" || effectiveKind == "edit" || effectiveKind == "other") {
+			effectiveKind = "write"
+		}
+	}
+	fallbackPath := ""
+	if len(tool.diffs) > 0 && tool.diffs[0].path != "" {
+		fallbackPath = tool.diffs[0].path
+	} else if len(tool.locations) > 0 && tool.locations[0] != "" {
+		fallbackPath = tool.locations[0]
+	} else if titlePath != "" {
+		fallbackPath = titlePath
+	}
+
+	if effectiveKind == "" && fallbackPath == "" && len(tool.diffs) == 0 {
+		return input
+	}
+
+	var pairs []orderedKV
+	if !isEmptyInput(input) {
+		if decoded, ok := decodeOrderedJSONObj(input); ok {
+			pairs = decoded
+		} else {
+			return input
+		}
+	}
+	hasKey := func(keys ...string) bool {
+		for _, kv := range pairs {
+			for _, k := range keys {
+				if kv.Key == k && !isJSONNull(kv.Val) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	changed := false
+	if effectiveKind != "" && !hasKey("kind") {
+		pairs = append(pairs, orderedKV{Key: "kind", Val: mustMarshalJSON(effectiveKind)})
+		changed = true
+	}
+	if fallbackPath != "" && !hasKey("path", "Path", "file_path", "filePath", "TargetFile", "AbsolutePath", "absolute_path") {
+		pairs = append(pairs, orderedKV{Key: "path", Val: mustMarshalJSON(fallbackPath)})
+		changed = true
+	}
+	if len(tool.diffs) > 0 && !hasKey("old_string", "new_string", "oldText", "newText", "Target", "Replacement", "content", "Content", "Edits", "edits") {
+		d := tool.diffs[0]
+		if d.created && d.hasNew {
+			pairs = append(pairs, orderedKV{Key: "content", Val: mustMarshalJSON(d.newText)})
+			changed = true
+		} else if d.hasOld || d.hasNew {
+			pairs = append(pairs,
+				orderedKV{Key: "oldText", Val: mustMarshalJSON(d.oldText)},
+				orderedKV{Key: "newText", Val: mustMarshalJSON(d.newText)},
+			)
+			changed = true
+		}
+	}
+	if !changed {
+		return input
+	}
+	return encodeOrderedJSONObj(pairs)
 }
 
 func (p *Projector) start(id string, out *[]core.EventKind) {
@@ -186,6 +293,7 @@ func (p *Projector) start(id string, out *[]core.EventKind) {
 			input = json.RawMessage("null")
 		}
 	}
+	input = enrichProjectedToolInput(input, name, tool)
 	*out = append(*out, core.EventKind{
 		Type:  core.EventToolCallStarted,
 		ID:    id,

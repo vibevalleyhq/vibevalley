@@ -17,7 +17,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 )
 
 func bootTestApp(t *testing.T, debugEnabled bool) (*App, string) {
@@ -43,8 +43,8 @@ func TestAll232Endpoints3NativeAnd7SubscriptionsHandled(t *testing.T) {
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
 
-	if len(protocol.AllEndpointIds) != 232 {
-		t.Fatalf("expected 232 EndpointIds, got %d", len(protocol.AllEndpointIds))
+	if len(protocol.AllEndpointIds) != 252 {
+		t.Fatalf("expected 252 EndpointIds, got %d", len(protocol.AllEndpointIds))
 	}
 	for _, id := range protocol.AllEndpointIds {
 		op := id.Op()
@@ -161,7 +161,7 @@ func TestSQLite37TableSchemaZeroDriftAndOrchestration(t *testing.T) {
 
 	// Verify 37-table SQLite schema still passes VerifySchema with ZERO drift!
 	dbPath := filepath.Join(dir, "server.db")
-	if err := storesql.VerifySchema(ctx, app.SQL().Database.Pool(), dbPath); err != nil {
+	if err := store.VerifySchema(ctx, app.SQL().Database.Pool(), dbPath); err != nil {
 		t.Fatalf("VerifySchema detected drift after live server mutations: %v", err)
 	}
 }

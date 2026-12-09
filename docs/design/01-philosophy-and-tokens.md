@@ -10,14 +10,14 @@
 - **嵌套圆角递减**：外框圆角减内边距应大于等于内框圆角（如 `lg` `8px` 内嵌 `md` `6px`，最小 `xs` `3px`）。
 - **1px 边框与两档阴影**：默认用 `1px` `line` 分隔，仅抬起或悬浮用 `raise` / `float` 阴影。
 - **容器防撑开**：列表行与网格项应约束弹性收缩与单行截断，中英双语标签弹性排布。
-- **两套图标分工**：工作台用 `kit/ui/components/icons.go`（`icons_data.go`）内置矢量图标集；头像、引擎与品牌图取 `assets/{avatars,engines,brand,icons}/` 产物，不应以 emoji 替代。
+- **两套图标分工**：工作台用 `gui/design/icons.go`（`icons_data.go`）内置矢量图标集；头像、引擎与品牌图取 `assets/{avatars,engines,brand,icons}/` 产物，不应以 emoji 替代。
 - **键盘一等与双皮隔离**：核心导航、弹窗与时光切换均绑定快捷键；工作台与像素农场配色体系隔离。
 
 ## 1.2 表面体系与色彩阶梯
 
-`design/tokens.json` 与 `kit/ui/components/tokens.go` 定义全工作台语义色阶、圆角、字号与动效常量；`cmd/ward guard` 扫描 `internal/desktop/` 与 `kit/ui/`，拦截违规硬编码样式与边界破坏。
+`design/tokens.json` 与 `gui/design/tokens.go` 定义全工作台语义色阶、圆角、字号与动效常量；`cmd/ward guard` 扫描 `gui/desktop/` 与 `gui/design/`，拦截违规硬编码样式与边界破坏。
 
-### 工作台双主题令牌（`kit/ui/components/tokens.go`）
+### 工作台双主题令牌（`gui/design/tokens.go`）
 
 | 分类 | 令牌（`light` / `dark`） | 用途 |
 | --- | --- | --- |
@@ -40,7 +40,7 @@
 - **控件高度**：`24px` 为紧凑按钮（`compact`）、分段控制与窄胶囊；`28px` 为默认按钮（`control`）、图标按钮（`28×28px`）、紧凑输入框；`32px` 为默认输入框与选择器触发器。
 - **圆角**：工作台与外壳采用 `xs`/`sm`/`md`/`lg`/`xl`/`full`（`3`/`4`/`6`/`8`/`12`/`9999px`）；灵动岛采用凹耳连续底角（收起 `13` / 展开 `20`，顶耳 `7`→`11`）。
 - **边框与阴影**：卡片与表单用 `1px` `line`，焦点切 `focus`，内部分割用 `1px` 底边；抬起用 `raise`（`0 1px 2px #00000018`），浮层用 `float`（`0 8px 24px #0000002e`）。
-- **叠放层级**：`z-10` 回底按钮/固定顶栏/筛选栏；`z-20` 菜单/选择器/补全浮层；`z-30` 对话框/灯箱蒙层；`z-40` Toast/气泡提示。所有可关闭浮层统一登记至 `kit/ui/components/layer_stack.go`。
+- **叠放层级**：`z-10` 回底按钮/固定顶栏/筛选栏；`z-20` 菜单/选择器/补全浮层；`z-30` 对话框/灯箱蒙层；`z-40` Toast/气泡提示。所有可关闭浮层统一登记至 `gui/design/layer_stack.go`。
 
 ## 1.4 字体排版、对比度与图标梯级
 
@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | 进行中（运行/同步/检测） | `water`：`info` 标签、`water` 状态点 | 以 `water` 表其他含义 |
 | 文字链接 | `link` 配下划线；动作入口用按钮组件 | 蓝字链接 |
-| 编号、计数、实体引用（`#10`、`W-03`） | 中性胶囊（`neutral` 标签、`CountPill`）；Markdown `#12` 与 `[[note:…]]` 走 `internal/rich/issue_chip.go` | 蓝底或蓝字编号 |
+| 编号、计数、实体引用（`#10`、`W-03`） | 中性胶囊（`neutral` 标签、`CountPill`）；Markdown `#12` 与 `[[note:…]]` 走 `gui/components/rich/issue_chip.go` | 蓝底或蓝字编号 |
 
 - 等宽字体仅用于代码、路径与 ID；数字、时间、计数与 KPI 使用正文字体配等宽数字对齐（`tabular-nums`）。长路径家目录缩为 `~` 并中间截断，悬停与复制保留全路径。
 - **对比度与截断**：正文与操作入口满足 WCAG AA；`wheat` 徽标配深棕字 `bark-900` (`#2f1f13`，双主题对比度高于 `7:1`)，`ok-ink`/`warn-ink` 配对应软底。

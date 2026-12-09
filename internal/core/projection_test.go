@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -145,7 +146,7 @@ func assertStateParity(t *testing.T, state *protocol.SpaceState, effects []proto
 	plays := map[protocol.SessionId]protocol.SessionPlay{}
 	if state.Plays != nil {
 		for k, v := range *state.Plays {
-			plays[k] = cloneSessionPlay(v)
+			plays[k] = game.CloneSessionPlay(v)
 		}
 	}
 	live := &LiveSnapshot{
@@ -247,7 +248,7 @@ func runProjectionGolden(t *testing.T, name string) {
 		changed := !dirty.IsEmpty()
 		var effects []protocol.GameEffect
 		if changed {
-			effects = GameEffectsOf(&before, &fact)
+			effects = game.GameEffectsOf(&before, &fact)
 		}
 		if effects == nil {
 			effects = []protocol.GameEffect{}
@@ -283,7 +284,7 @@ func runProjectionGolden(t *testing.T, name string) {
 	if err := json.Unmarshal(gotFarmView, &viewMap); err != nil {
 		t.Fatalf("%s: unmarshal farm view: %v", name, err)
 	}
-	viewMap["achievements"] = mustMarshalJSON(t, StandingsOf(state.Progress))
+	viewMap["achievements"] = mustMarshalJSON(t, game.StandingsOf(state.Progress))
 	gotView := mustMarshalJSON(t, viewMap)
 	jsonDiff("view", wantView, gotView, &problems)
 
@@ -357,26 +358,6 @@ func TestCoreEmptyStateAndSliceMask(t *testing.T) {
 	}
 	if !reflect.DeepEqual(SliceMaskKinds(mask), protocol.AllSliceKinds) {
 		t.Fatalf("SliceMaskKinds mismatch: %v", SliceMaskKinds(mask))
-	}
-}
-
-func TestCoreDensePresetReconcilesSlots(t *testing.T) {
-	SetLocale("zh")
-	dense := Preset(DensityDense)
-	var working int64
-	for _, iss := range dense.Board.Issues {
-		if iss.Status == protocol.IssueStatusInProgress {
-			working++
-		}
-	}
-	if dense.Board.BoardSummary.LaneCounts.InProgress != working {
-		t.Fatalf("inProgress mismatch: %d != %d", dense.Board.BoardSummary.LaneCounts.InProgress, working)
-	}
-	if dense.Board.BoardSummary.RunningSlots != 6 {
-		t.Fatalf("expected 6 running slots, got %d", dense.Board.BoardSummary.RunningSlots)
-	}
-	if dense.Board.BoardSummary.MaxRunning != int64(protocol.MaxRunning) {
-		t.Fatalf("expected maxRunning=%d, got %d", protocol.MaxRunning, dense.Board.BoardSummary.MaxRunning)
 	}
 }
 
@@ -594,7 +575,7 @@ func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
 	if len(working.Inbox.Items) != 0 || len(working.Farm.View.Plots) != 0 || len(working.Farm.View.Plays) != 0 {
 		t.Fatalf("free user session must not enter inbox or farm")
 	}
-	if entries := EntriesFor(&before, &addFact, c.State()); len(entries) != 0 {
+	if entries := game.EntriesFor(&before, &addFact, c.State()); len(entries) != 0 {
 		t.Fatalf("free user session must not emit progress entries")
 	}
 
@@ -603,7 +584,7 @@ func TestFreeUserSessionExcludedFromSlotsInboxFarmAndProgress(t *testing.T) {
 	if len(applied.Effects) != 0 || len(c.InboxSlice().Items) != 0 {
 		t.Fatalf("failed free user session must not emit effects or inbox items")
 	}
-	if entries := EntriesFor(&beforeFail, &failFact, c.State()); len(entries) != 0 {
+	if entries := game.EntriesFor(&beforeFail, &failFact, c.State()); len(entries) != 0 {
 		t.Fatalf("failed free user session must not emit progress entries")
 	}
 }
@@ -683,63 +664,6 @@ func TestIssueMovesGolden(t *testing.T) {
 	if wantCanon != gotCanon {
 		t.Fatalf("issueMoves.golden.json mismatch:\nwant: %s\ngot:  %s", wantCanon, gotCanon)
 	}
-}
-
-func TestAllScenarioPresetsAndFarmSliceFrame(t *testing.T) {
-	SetLocale("zh")
-	for _, d := range AllDensities {
-		bundle := Preset(d)
-		frame := FarmSliceFrameFromBundle(bundle)
-		if len(frame.Issues()) != len(bundle.Board.Issues) {
-			t.Fatalf("density %s: issues len mismatch", d)
-		}
-		if len(frame.SessionViews()) != len(bundle.Sessions.Sessions) {
-			t.Fatalf("density %s: sessions len mismatch", d)
-		}
-		fixtures := ScenarioFixtureFiles(d)
-		if fixtures[0].Path == "" || len(fixtures[0].Content) == 0 {
-			t.Fatalf("density %s: empty scenario fixture", d)
-		}
-	}
-}
-
-func TestGameProgressDailyShopAndAchievements(t *testing.T) {
-	SetLocale("zh")
-	if len(Achievements()) == 0 {
-		t.Fatalf("expected non-empty achievements catalog")
-	}
-	if got := HarvestCoins(3, 1); got <= 0 {
-		t.Fatalf("expected positive harvest coins, got %d", got)
-	}
-	folded := NewFolded()
-	var news protocol.ProgressNews
-	folded, news = ProgressStep(folded, protocol.LedgerEntry{
-		Kind: protocol.LedgerEntryKindHarvested,
-		Harvested: &protocol.LedgerEntryHarvested{
-			At:      1_700_000_000_000,
-			Session: "w1",
-			Commits: 2,
-		},
-	})
-	_ = news
-	if folded.Progress.Coins <= 0 {
-		t.Fatalf("expected positive coins after harvest, got %d", folded.Progress.Coins)
-	}
-	standings := StandingsOf(&folded.Progress)
-	if len(standings) != len(Achievements()) {
-		t.Fatalf("standings len %d != achievements len %d", len(standings), len(Achievements()))
-	}
-	day := LocalDay(1_700_000_000_000)
-	board := DailyBoardFor(folded.Seen.Daily, day)
-	if len(board.Tasks) == 0 {
-		t.Fatalf("expected daily tasks for day %s", day)
-	}
-	shop := ShopItemsView(nil, nil)
-	if len(shop) == 0 {
-		t.Fatalf("expected non-empty shop catalog")
-	}
-	decos := YardDecorationsFor([]string{shop[0].Id})
-	_ = decos
 }
 
 func TestTelemetryBriefHealthRetroPromptsRefine(t *testing.T) {

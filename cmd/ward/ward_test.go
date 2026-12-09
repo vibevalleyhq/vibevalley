@@ -68,7 +68,7 @@ func BadPure() {
 `)
 
 	// 5. Build-tagged team file importing pgx in disallowed dir + untagged pgx import.
-	writeTestFile(t, dir, "internal/desktop/pg_leak.go", `//go:build ignore
+	writeTestFile(t, dir, "gui/desktop/pg_leak.go", `//go:build ignore
 
 package desktop
 
@@ -85,7 +85,7 @@ import "C"
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/testmod"
-	report, err := RunGuard(dir, []string{"./kit/bad", "./internal/..."}, cfg)
+	report, err := RunGuard(dir, []string{"./kit/bad", "./internal/...", "./gui/..."}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
@@ -143,7 +143,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 	}
 	realCfg := LoadGuardConfig(repoRoot)
 	realReport, err := RunGuard(repoRoot, []string{
-		"./kit/geom",
+		"./kit/audio",
 		"./kit/cache",
 		"./kit/core",
 		"./kit/telemetry",
@@ -157,7 +157,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 		t.Fatalf("Ring 0 packages have ward violations:\n%+v", realReport.Violations)
 	}
 
-	doc, err := RunDoctor(repoRoot, []string{"./kit/geom", "./kit/cache", "./kit/core", "./kit/telemetry", "./kit/net", "./cmd/ward"}, realCfg)
+	doc, err := RunDoctor(repoRoot, []string{"./kit/audio", "./kit/cache", "./kit/core", "./kit/telemetry", "./kit/net", "./cmd/ward"}, realCfg)
 	if err != nil {
 		t.Fatalf("RunDoctor failed: %v", err)
 	}
@@ -226,7 +226,7 @@ type Attr struct{}
 func Font(_ string) Attr { return Attr{} }
 func FontWeight(_ int) Attr { return Attr{} }
 `)
-	writeTestFile(t, dir, "kit/ui/ui.go", `package ui
+	writeTestFile(t, dir, "fake/ui/ui.go", `package ui
 type Signal[T any] struct{ v T }
 func (s *Signal[T]) Set(v T) { s.v = v }
 func (s *Signal[T]) Update(fn func(T) T) { s.v = fn(s.v) }
@@ -234,18 +234,18 @@ type Elem struct{}
 func (e Elem) OnClick(fn func()) Elem { return e }
 func (e Elem) Children(fn func()) Elem { return e }
 `)
-	writeTestFile(t, dir, "internal/desktop/bridge/bridge.go", `package bridge
+	writeTestFile(t, dir, "internal/client/bridge/bridge.go", `package bridge
 type Bridge struct{}
 func (b *Bridge) Call(_ string) {}
 `)
-	writeTestFile(t, dir, "internal/desktop/platform/host.go", `package platform
+	writeTestFile(t, dir, "gui/host/platform/host.go", `package platform
 type Host struct{}
 func (h *Host) Update(fn func()) { fn() }
 `)
-	writeTestFile(t, dir, "internal/desktop/shell/shell.go", `package shell
+	writeTestFile(t, dir, "gui/shell/desktop/shell.go", `package shell
 import (
-	"example.com/uitest/internal/desktop/bridge"
-	"example.com/uitest/internal/desktop/platform"
+	"example.com/uitest/internal/client/bridge"
+	"example.com/uitest/gui/host/platform"
 )
 type Shell struct {
 	Bridge *bridge.Bridge
@@ -255,21 +255,21 @@ func (s *Shell) Bump() {}
 func (s *Shell) L(zh, en string) string { return en }
 `)
 	// Bad tokens.go placing PingFang SC after system-ui.
-	writeTestFile(t, dir, "kit/ui/components/tokens.go", `package components
+	writeTestFile(t, dir, "gui/design/tokens.go", `package design
 type TypographyTokens struct{ Sans string }
 var DefaultTypography = TypographyTokens{
 	Sans: "system-ui, PingFang SC, sans-serif",
 }
 `)
 	// Bad view triggering all 4 rules, plus clean event-handler & Host.Update usages that must NOT trigger.
-	writeTestFile(t, dir, "internal/desktop/views/bad_view.go", `package views
+	writeTestFile(t, dir, "gui/desktop/bad_view.go", `package desktop
 import (
 	"context"
 	"os"
-	"example.com/uitest/internal/desktop/shell"
+	"example.com/uitest/gui/shell/desktop"
 	"example.com/uitest/kit/core"
 	"example.com/uitest/kit/style"
-	"example.com/uitest/kit/ui"
+	"example.com/uitest/fake/ui"
 )
 func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	_ = style.Font("Helvetica")
@@ -301,7 +301,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/uitest"
-	report, err := RunGuard(dir, []string{"./kit/ui/components", "./internal/desktop/views"}, cfg)
+	report, err := RunGuard(dir, []string{"./gui/design", "./gui/desktop"}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
@@ -320,7 +320,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 
 	// Ensure clean OnClick and Host.Update lines were NOT flagged.
 	for _, v := range report.Violations {
-		if v.File == "internal/desktop/views/bad_view.go" && (v.Line >= 21 && v.Line <= 25 || v.Line >= 30 && v.Line <= 33) {
+		if v.File == "gui/desktop/bad_view.go" && (v.Line >= 21 && v.Line <= 25 || v.Line >= 30 && v.Line <= 33) {
 			t.Errorf("unexpected false positive on clean callback line: %s", v.String())
 		}
 	}
@@ -481,5 +481,171 @@ func TestWardDocsDetectsBrokenLinksAnchorsGhostDirsBudgetsAndLegacyTokens(t *tes
 
 	if code := runCLI([]string{"docs", "-root", dir, "-json"}); code != 1 {
 		t.Errorf("expected exit code 1 when findings exist, got %d", code)
+	}
+}
+
+func TestWardDetectsUIGlyphCharsInGoAndLocales(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/glyphtest\n\ngo 1.25\n")
+	writeTestFile(t, dir, "gui/desktop/views/bad_glyph.go", `package views
+
+func ActionButton(_ string) {}
+func Text(_ string) {}
+
+func renderBadGlyphs() {
+	_ = "✓"
+	ActionButton("+")
+	Text("[x]")
+	_ = []string{"✅"} //ward:allow ui-glyph emoji reaction picker
+	_ = "1920×1080 · clean"
+}
+`)
+	writeTestFile(t, dir, "locales/en.json", `{
+  "badArrow": "All ▾",
+  "badPlus": "+ New",
+  "clean": "Save"
+}
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/glyphtest"
+	report, err := RunGuard(dir, []string{"./gui/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+
+	var glyphViolations []Violation
+	for _, v := range report.Violations {
+		if v.Rule == "no-ui-glyph-chars" {
+			glyphViolations = append(glyphViolations, v)
+		}
+	}
+	if len(glyphViolations) != 5 {
+		t.Fatalf("expected 5 no-ui-glyph-chars violations (✓, +, [x], All ▾, + New), got %d: %+v", len(glyphViolations), glyphViolations)
+	}
+}
+
+func TestWardMobileClientAndHostIsolation(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/mobtest\n\ngo 1.25\n")
+	writeTestFile(t, dir, "internal/protocol/host/host.go", "package host\ntype Op struct{}\n")
+	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Desktop struct{}\n")
+	writeTestFile(t, dir, "internal/server/app.go", "package server\ntype App struct{}\n")
+	writeTestFile(t, dir, "internal/core/core.go", "package core\ntype State struct{}\n")
+
+	// 1. internal/game importing internal/core -> forbidden
+	writeTestFile(t, dir, "internal/game/bad_game.go", `package game
+import "example.com/mobtest/internal/core"
+var _ core.State
+`)
+	// 2. gui/mobile importing gui/shell/desktop, internal/protocol/host, and internal/server -> forbidden
+	writeTestFile(t, dir, "gui/mobile/bad_mobile.go", `package mobile
+import (
+	"example.com/mobtest/gui/shell/desktop"
+	"example.com/mobtest/internal/protocol/host"
+	"example.com/mobtest/internal/server"
+)
+var (
+	_ shell.Desktop
+	_ host.Op
+	_ server.App
+)
+`)
+	// 3. internal/client importing gui/shell/desktop -> forbidden (headless internal/* invariant)
+	writeTestFile(t, dir, "internal/client/bad_gui_leak.go", `package client
+import "example.com/mobtest/gui/shell/desktop"
+var _ shell.Desktop
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/mobtest"
+	report, err := RunGuard(dir, []string{"./internal/...", "./gui/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+	if len(report.Violations) < 5 {
+		t.Fatalf("expected >=5 layer-dag violations for game->core, mobile->desktop/host/server, and internal->gui, got %d: %+v",
+			len(report.Violations), report.Violations)
+	}
+}
+
+func TestGuardGUILayerDAGAndNoSwallowedTypingShortcut(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/guitest\n\ngo 1.25\n")
+	writeTestFile(t, dir, "fake/ui/ui.go", `package ui
+type Modifiers int
+type Key int
+const (
+	Shift Modifiers = 1
+	KeySlash Key = 47
+)
+type Element struct{}
+func (e Element) OnShortcut(mods Modifiers, key Key, fn func()) Element { return e }
+`)
+	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Shell struct{}\n")
+	writeTestFile(t, dir, "internal/protocol/p.go", "package protocol\ntype ID string\n")
+	// 0. gui/design importing gui/widgets and gui/widgets importing gui/components/chat -> both forbidden
+	writeTestFile(t, dir, "gui/widgets/bad_widget.go", `package widgets
+import "example.com/guitest/gui/components/chat"
+var _ = chat.Bad
+`)
+	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
+import _ "example.com/guitest/gui/widgets"
+`)
+	// 1. gui/widgets importing internal/protocol -> forbidden
+	writeTestFile(t, dir, "gui/widgets/bad_proto.go", `package widgets
+import "example.com/guitest/internal/protocol"
+var _ protocol.ID
+`)
+	// 2. gui/components/chat importing gui/shell/desktop + OnShortcut(0, KeySlash) -> both forbidden
+	writeTestFile(t, dir, "gui/components/chat/bad_biz.go", `package chat
+import (
+	myui "example.com/guitest/fake/ui"
+	"example.com/guitest/gui/shell/desktop"
+)
+var _ shell.Shell
+func Bad() {
+	var el myui.Element
+	el.OnShortcut(0, myui.KeySlash, func() {})
+}
+`)
+	// 3. gui/pages/projects importing sibling gui/pages/board -> forbidden
+	writeTestFile(t, dir, "gui/pages/board/board.go", "package board\ntype Board struct{}\n")
+	writeTestFile(t, dir, "gui/pages/projects/bad_page.go", `package projects
+import "example.com/guitest/gui/pages/board"
+var _ board.Board
+`)
+	// 4. gui/engine importing internal/protocol -> forbidden
+	writeTestFile(t, dir, "gui/engine/bad_engine.go", `package engine
+import "example.com/guitest/internal/protocol"
+var _ protocol.ID
+`)
+	// 5. retired kit/ui import -> forbidden
+	writeTestFile(t, dir, "kit/ui/retired.go", "package ui\nvar X = 1\n")
+	writeTestFile(t, dir, "gui/design/bad_kitui.go", `package design
+import "example.com/guitest/kit/ui"
+var _ = ui.X
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/guitest"
+	report, err := RunGuard(dir, []string{"./gui/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+	var dagHits, shortcutHits int
+	for _, v := range report.Violations {
+		switch v.Rule {
+		case "layer-dag":
+			dagHits++
+		case "no-swallowed-typing-shortcut":
+			shortcutHits++
+		}
+	}
+	if dagHits < 6 {
+		t.Fatalf("expected >=6 gui layer-dag violations, got %d: %+v", dagHits, report.Violations)
+	}
+	if shortcutHits != 1 {
+		t.Fatalf("expected 1 no-swallowed-typing-shortcut violation, got %d: %+v", shortcutHits, report.Violations)
 	}
 }

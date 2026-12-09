@@ -75,21 +75,55 @@ func PaintWorld(p *ui.Painter, canvas *Canvas, options *SvgRenderOptions, offset
 		return
 	}
 
+	hasClip := clipRect.W > 0 && clipRect.H > 0
+	var wxMin, wyMin, wxMax, wyMax float64
+	if hasClip {
+		pad := 32.0 / scale
+		wxMin = (float64(clipRect.X)-offsetX)/scale - pad
+		wyMin = (float64(clipRect.Y)-offsetY)/scale - pad
+		wxMax = (float64(clipRect.X+clipRect.W)-offsetX)/scale + pad
+		wyMax = (float64(clipRect.Y+clipRect.H)-offsetY)/scale + pad
+	}
+
+	nodeRects := make(map[NodeID]Rect, len(canvas.Nodes))
+	for i := range canvas.Nodes {
+		nodeRects[canvas.Nodes[i].ID()] = canvas.Nodes[i].Rect()
+	}
+
 	tr := ui.Scaling(float32(scale), float32(scale)).Then(ui.Translation(float32(offsetX), float32(offsetY)))
 	p.Transform(tr, func() {
 		for i := range canvas.Nodes {
+			nr := canvas.Nodes[i].Rect()
+			if hasClip && (nr.X+nr.Width < wxMin || nr.X > wxMax || nr.Y+nr.Height < wyMin || nr.Y > wyMax) {
+				continue
+			}
 			paintNode(p, &canvas.Nodes[i], &palette, &opts)
 		}
 		for i := range canvas.Edges {
-			paintEdge(p, canvas, &canvas.Edges[i], &palette, &opts)
+			edge := &canvas.Edges[i]
+			fromRect, ok1 := nodeRects[edge.FromNode]
+			toRect, ok2 := nodeRects[edge.ToNode]
+			if !ok1 || !ok2 {
+				continue
+			}
+			if hasClip {
+				eb := fromRect.Union(toRect).Expand(80.0)
+				if eb.X+eb.Width < wxMin || eb.X > wxMax || eb.Y+eb.Height < wyMin || eb.Y > wyMax {
+					continue
+				}
+			}
+			paintEdgeWithRects(p, fromRect, toRect, edge, &palette, &opts, hasClip, float32(wxMin), float32(wyMin), float32(wxMax), float32(wyMax))
 		}
 	})
 }
 
 func paintDotGrid(p *ui.Painter, clip ui.Rect, palette *ThemePalette, spacing, offsetX, offsetY, scale float64) {
 	step := spacing * scale
-	if step < 6.0 {
+	if step <= 0 {
 		return
+	}
+	for step < 18.0 {
+		step *= 2.0
 	}
 	dotColor := rgbaToUIColor(palette.DotColor, 1.0)
 	startX := math.Mod(offsetX-float64(clip.X), step)
@@ -236,10 +270,14 @@ func paintFileNode(p *ui.Painter, node *FileNode, palette *ThemePalette, opts *S
 	p.Clip(clip, 0, func() {
 		ix := float32(node.X) + pad
 		iy := float32(node.Y) + pad
-		var docPath ui.Path
-		docPath.MoveTo(ix, iy).LineTo(ix+9, iy).LineTo(ix+13, iy+4).LineTo(ix+13, iy+16).LineTo(ix, iy+16).Close()
-		docPath.MoveTo(ix+9, iy).LineTo(ix+9, iy+4).LineTo(ix+13, iy+4)
-		p.StrokePath(&docPath, 1.4, rgbaToUIColor(accent, 1.0))
+		iconCol := rgbaToUIColor(accent, 1.0)
+		p.Line(ix, iy, ix+9, iy, 1.4, iconCol)
+		p.Line(ix+9, iy, ix+13, iy+4, 1.4, iconCol)
+		p.Line(ix+13, iy+4, ix+13, iy+16, 1.4, iconCol)
+		p.Line(ix+13, iy+16, ix, iy+16, 1.4, iconCol)
+		p.Line(ix, iy+16, ix, iy, 1.4, iconCol)
+		p.Line(ix+9, iy, ix+9, iy+4, 1.2, iconCol)
+		p.Line(ix+9, iy+4, ix+13, iy+4, 1.2, iconCol)
 
 		name := baseFileName(node.File)
 		paintText(p, ix+20, iy, max(rect.W-pad*2-20, 20), name, float32(opts.FontSize), style.Semibold, rgbaToUIColor(palette.Text, 1.0))
@@ -276,9 +314,7 @@ func paintLinkNode(p *ui.Painter, node *LinkNode, palette *ThemePalette, opts *S
 		ix := float32(node.X) + pad
 		iy := float32(node.Y) + pad
 		linkColor := rgbaToUIColor(palette.Link, 1.0)
-		var icon ui.Path
-		icon.Circle(ix+7, iy+8, 6)
-		p.StrokePath(&icon, 1.4, linkColor)
+		p.Border(ui.Rect{X: ix + 1, Y: iy + 2, W: 12, H: 12}, linkColor, 1.4, 6)
 		p.Line(ix+1.5, iy+8, ix+12.5, iy+8, 1.2, linkColor)
 
 		host, ok := ExtractURLHost(node.URL)
@@ -300,11 +336,8 @@ func paintLinkNode(p *ui.Painter, node *LinkNode, palette *ThemePalette, opts *S
 	})
 }
 
-func paintEdge(p *ui.Painter, canvas *Canvas, edge *Edge, palette *ThemePalette, opts *SvgRenderOptions) {
-	geom, ok := ComputeEdgeGeometry(canvas, edge, opts.ArrowConfig)
-	if !ok {
-		return
-	}
+func paintEdgeWithRects(p *ui.Painter, fromRect, toRect Rect, edge *Edge, palette *ThemePalette, opts *SvgRenderOptions, hasClip bool, minX, minY, maxX, maxY float32) {
+	geom := computeEdgeGeometryBetween(fromRect, toRect, edge, opts.ArrowConfig)
 	strokeColor := palette.Edge
 	if edge.Color != nil {
 		strokeColor = palette.ResolveColor(edge.Color)
@@ -317,23 +350,41 @@ func paintEdge(p *ui.Painter, canvas *Canvas, edge *Edge, palette *ThemePalette,
 	}
 
 	drawnCurve := TrimCurveForArrows(geom.Curve, geom.FromArrow != nil, geom.ToArrow != nil, opts.ArrowConfig.Length*0.55)
-	var path ui.Path
-	path.MoveTo(float32(drawnCurve.P0.X), float32(drawnCurve.P0.Y))
-	path.CubeTo(
-		float32(drawnCurve.P1.X), float32(drawnCurve.P1.Y),
-		float32(drawnCurve.P2.X), float32(drawnCurve.P2.Y),
-		float32(drawnCurve.P3.X), float32(drawnCurve.P3.Y),
-	)
+	strokeW := float32(opts.EdgeStrokeWidth)
 	if edgeStyle.Dashed {
+		var path ui.Path
+		path.MoveTo(float32(drawnCurve.P0.X), float32(drawnCurve.P0.Y))
+		path.CubeTo(
+			float32(drawnCurve.P1.X), float32(drawnCurve.P1.Y),
+			float32(drawnCurve.P2.X), float32(drawnCurve.P2.Y),
+			float32(drawnCurve.P3.X), float32(drawnCurve.P3.Y),
+		)
 		path.Dash(0, float32(edgeStyle.Dash), float32(edgeStyle.Gap))
+		p.StrokePath(&path, strokeW, uiStroke)
+	} else {
+		// Viewport-clipped 2-point GPU line segments avoid CPU MaskAtlas rasterization completely.
+		const segs = 16
+		prev := drawnCurve.PointAt(0)
+		px, py := float32(prev.X), float32(prev.Y)
+		for i := 1; i <= segs; i++ {
+			cur := drawnCurve.PointAt(float64(i) / float64(segs))
+			cx, cy := float32(cur.X), float32(cur.Y)
+			if hasClip {
+				if ax, ay, bx, by, ok := clipSegmentRect(px, py, cx, cy, minX, minY, maxX, maxY); ok {
+					p.Line(ax, ay, bx, by, strokeW, uiStroke)
+				}
+			} else {
+				p.Line(px, py, cx, cy, strokeW, uiStroke)
+			}
+			px, py = cx, cy
+		}
 	}
-	p.StrokePath(&path, float32(opts.EdgeStrokeWidth), uiStroke)
 
 	if geom.FromArrow != nil {
-		paintArrowhead(p, *geom.FromArrow, uiStroke)
+		paintArrowhead(p, *geom.FromArrow, strokeW, uiStroke, hasClip, minX, minY, maxX, maxY)
 	}
 	if geom.ToArrow != nil {
-		paintArrowhead(p, *geom.ToArrow, uiStroke)
+		paintArrowhead(p, *geom.ToArrow, strokeW, uiStroke, hasClip, minX, minY, maxX, maxY)
 	}
 
 	if edge.Label != nil && *edge.Label != "" {
@@ -348,17 +399,28 @@ func paintEdge(p *ui.Painter, canvas *Canvas, edge *Edge, palette *ThemePalette,
 			W: float32(pillW),
 			H: float32(pillH),
 		}
-		p.Fill(pill, rgbaToUIColor(palette.EdgeLabelBg, 1.0), 4)
-		p.Border(pill, rgbaToUIColor(strokeColor, 0.4), 1.0, 4)
-		paintText(p, pill.X+7, pill.Y+4, 0, label, float32(labelFont), 0, rgbaToUIColor(palette.Text, 1.0))
+		if !hasClip || (pill.X+pill.W >= minX && pill.X <= maxX && pill.Y+pill.H >= minY && pill.Y <= maxY) {
+			p.Fill(pill, rgbaToUIColor(palette.EdgeLabelBg, 1.0), 4)
+			p.Border(pill, rgbaToUIColor(strokeColor, 0.4), 1.0, 4)
+			paintText(p, pill.X+7, pill.Y+4, 0, label, float32(labelFont), 0, rgbaToUIColor(palette.Text, 1.0))
+		}
 	}
 }
 
-func paintArrowhead(p *ui.Painter, arrow Arrowhead, c style.Color) {
-	var tri ui.Path
-	tri.MoveTo(float32(arrow.Tip.X), float32(arrow.Tip.Y))
-	tri.LineTo(float32(arrow.Left.X), float32(arrow.Left.Y))
-	tri.LineTo(float32(arrow.Right.X), float32(arrow.Right.Y))
-	tri.Close()
-	p.FillPath(&tri, c)
+func paintArrowhead(p *ui.Painter, arrow Arrowhead, strokeW float32, c style.Color, hasClip bool, minX, minY, maxX, maxY float32) {
+	w := max(strokeW*1.15, 1.6)
+	tx, ty := float32(arrow.Tip.X), float32(arrow.Tip.Y)
+	lx, ly := float32(arrow.Left.X), float32(arrow.Left.Y)
+	rx, ry := float32(arrow.Right.X), float32(arrow.Right.Y)
+	if hasClip {
+		if ax, ay, bx, by, ok := clipSegmentRect(tx, ty, lx, ly, minX, minY, maxX, maxY); ok {
+			p.Line(ax, ay, bx, by, w, c)
+		}
+		if ax, ay, bx, by, ok := clipSegmentRect(tx, ty, rx, ry, minX, minY, maxX, maxY); ok {
+			p.Line(ax, ay, bx, by, w, c)
+		}
+		return
+	}
+	p.Line(tx, ty, lx, ly, w, c)
+	p.Line(tx, ty, rx, ry, w, c)
 }

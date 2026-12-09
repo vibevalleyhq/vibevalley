@@ -1,0 +1,632 @@
+package board
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+// UnifiedActivityProps configures the pure UnifiedIssueActivity stream: milestones, comments and
+// runs merged chronologically, with an All/Comments filter and an @mention comment composer.
+type UnifiedActivityProps struct {
+	// Timeline supplies the milestones (nil = none yet).
+	Timeline *protocol.IssueTimeline
+	Comments []protocol.IssueComment
+	Runs     []protocol.Run
+
+	// NowMs is the render clock (never read inside the component); Loc is the day-boundary
+	// zone (UTC when nil).
+	NowMs int64
+	Loc   *time.Location
+
+	// Filter is UnifiedFilterAll (default) or UnifiedFilterComments.
+	Filter string
+	// HeadSessionID is the fallback session for per-run steps when a run record is unknown.
+	HeadSessionID string
+
+	// ActorNames maps agent id to display name; MentionAgents feeds the @ autocomplete.
+	ActorNames    map[string]string
+	MentionAgents []UnifiedMentionAgent
+
+	// Closed disables posting and deleting (the server refuses comments on closed issues).
+	Closed bool
+	// Sending disables the composer while a comment is in flight.
+	Sending bool
+	// Loading shows "Reading…" in the empty state while the timeline is pending.
+	Loading bool
+	// CommentsError is shown as a banner above the stream.
+	CommentsError string
+	// AcceptanceEnabled shows the before-shot picker on image attachments (issue has an acceptance note).
+	AcceptanceEnabled bool
+
+	// RenderRunSteps is a slot the page fills in (e.g. a trajectory view); component never imports it.
+	RenderRunSteps func(sessionID, runID string)
+
+	OnFilterChange   func(next string)
+	OnSubmitComment  func(text string)
+	OnDeleteComment  func(commentID string)
+	OnOpenRun        func(sessionID, runID string)
+	OnPickBeforeShot func(attachmentID string)
+	OnOpenFix        func(fix protocol.Missing)
+}
+
+func uaTxt(c style.Color, size float32, weight int) style.Attr {
+	attrs := []style.Attr{
+		style.Font(design.DefaultTypography.Sans),
+		style.FontSize(size),
+		style.FontWeight(weight),
+		style.TextColor(c),
+	}
+	return style.Of(attrs...)
+}
+
+func uaToneColor(p design.Palette, tone string) style.Color {
+	switch tone {
+	case "berry":
+		return p.Berry
+	case "wheat":
+		return p.Wheat
+	case "leaf":
+		return p.Leaf
+	case "muted":
+		return p.Muted
+	default:
+		return p.Faint
+	}
+}
+
+func uaActorName(actor protocol.ActorRef, names map[string]string) string {
+	if actor.Kind == protocol.ActorRefKindAgent {
+		if n := strings.TrimSpace(names[actor.Id]); n != "" {
+			return n
+		}
+		return actor.Id
+	}
+	return "User"
+}
+
+// uaRail draws the connector rail: a round icon node plus, when another row follows, a hairline.
+func uaRail(p design.Palette, icon string, color style.Color, hasNext bool, top float32) {
+	myui.Column().Style(style.Width(20), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+		myui.Row().Style(
+			style.Width(20), style.Height(20), style.Radius(10), style.Background(p.Side),
+			style.Align(style.Center), style.Justify(style.Center), style.MarginTop(top),
+		).Children(func() { design.Icon(icon, 11, color) })
+		if hasNext {
+			myui.Row().Style(style.Width(1), style.Grow(1), style.MarginTop(4), style.Background(p.Line))
+		}
+	})
+}
+
+func uaPad(hasNext bool, loose, tight float32) float32 {
+	if hasNext {
+		return loose
+	}
+	return tight
+}
+
+// UnifiedIssueActivity renders the unified chronological issue activity stream and comment composer.
+func UnifiedIssueActivity(p design.Palette, props UnifiedActivityProps) {
+	expanded := myui.NewSignalFunc([]string(nil), slices.Equal[[]string])
+
+	var milestones []protocol.Milestone
+	if props.Timeline != nil {
+		milestones = props.Timeline.Milestones
+	}
+	items := UnifiedMergeActivity(milestones, props.Comments, props.Runs)
+	commentCount := len(props.Comments)
+	filter := props.Filter
+	if filter != UnifiedFilterComments {
+		filter = UnifiedFilterAll
+	}
+
+	myui.Column().
+		Label("issue-activity").
+		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(8)).
+		Children(func() {
+			uaHeader(p, props, filter, len(items), commentCount)
+			if strings.TrimSpace(props.CommentsError) != "" {
+				myui.Text(props.CommentsError).Label("issue-activity-error").Style(
+					style.Width(style.Percent(100)), style.Padding(8, 12, 8, 12), style.Radius(design.DefaultRadii.MD),
+					style.Background(p.BadSoft), uaTxt(p.Berry, 12, 500),
+				)
+			}
+			myui.Dynamic(func() {
+				rows := UnifiedArrangeActivity(items, filter == UnifiedFilterComments, expanded.Get(), props.Loc)
+				if len(rows) == 0 {
+					uaEmpty(p, props, filter, len(items))
+					return
+				}
+				myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+					for i, row := range rows {
+						hasNext := i+1 < len(rows) && rows[i+1].Kind != "day"
+						uaRow(p, props, row, hasNext, func(key string) {
+							expanded.Set(append(slices.Clone(expanded.Peek()), key))
+						})
+					}
+				})
+			})
+			uaComposer(p, props)
+		})
+}
+
+func uaHeader(p design.Palette, props UnifiedActivityProps, filter string, all, comments int) {
+	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
+		myui.Text("Activity").Style(uaTxt(p.Muted, 12, 600), style.Grow(1))
+		myui.Row().Style(
+			style.Align(style.Center), style.Gap(2), style.Padding(2, 2, 2, 2),
+			style.Radius(design.DefaultRadii.MD), style.Background(p.Side),
+		).Children(func() {
+			for _, f := range []struct {
+				id, label string
+				n         int
+			}{{UnifiedFilterAll, "All", all}, {UnifiedFilterComments, "Comments", comments}} {
+				active := filter == f.id
+				bg, fg, w := style.Color(p.Page), p.Muted, 400
+				if !active {
+					bg = p.Side
+				} else {
+					fg, w = p.Ink, 500
+				}
+				myui.ButtonBase().
+					Label("issue-activity-filter-"+f.id).
+					Style(
+						style.Height(24), style.PaddingX(8), style.Gap(4), style.Align(style.Center),
+						style.Radius(design.DefaultRadii.SM), style.Background(bg), style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						if props.OnFilterChange != nil {
+							props.OnFilterChange(f.id)
+						}
+					}).
+					Children(func() {
+						myui.Text(f.label).Style(uaTxt(fg, 11, w))
+						myui.Textf("%d", f.n).Style(uaTxt(p.Faint, 11, 400))
+					})
+			}
+		})
+	})
+}
+
+func uaEmpty(p design.Palette, props UnifiedActivityProps, filter string, total int) {
+	msg := "No activity yet"
+	switch {
+	case filter == UnifiedFilterComments && total > 0:
+		msg = "No comments yet"
+	case props.Loading:
+		msg = "Reading…"
+	}
+	myui.Row().
+		Label("issue-activity-empty").
+		Style(
+			style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8), style.Padding(10, 14, 10, 14),
+			style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+		).
+		Children(func() {
+			design.Icon("chat", 14, p.Faint)
+			myui.Text(msg).Style(uaTxt(p.Muted, 12, 400), style.Grow(1), style.MinWidth(0))
+		})
+}
+
+func uaRow(p design.Palette, props UnifiedActivityProps, row UnifiedActivityRow, hasNext bool, expand func(key string)) {
+	switch row.Kind {
+	case "day":
+		myui.Text(UnifiedDayLabel(row.At, props.NowMs, props.Loc)).
+			Label("issue-activity-day-"+row.Key).
+			Style(uaTxt(p.Faint, 11, 500), style.Padding(10, 0, 6, 0))
+	case "fold":
+		uaFoldRow(p, row, hasNext, expand)
+	default:
+		if row.Item.Kind == "comment" {
+			uaCommentRow(p, props, row.Item.Comment, hasNext)
+		} else if row.Quiet {
+			uaQuietRow(p, props, row.Item, hasNext)
+		} else {
+			uaMilestoneRow(p, props, row.Item, hasNext)
+		}
+	}
+}
+
+func uaFoldRow(p design.Palette, row UnifiedActivityRow, hasNext bool, expand func(key string)) {
+	key := row.Key
+	myui.ButtonBase().
+		Label("issue-activity-fold-"+key).
+		Style(
+			style.Width(style.Percent(100)), style.Gap(10), style.Align(style.Stretch),
+			style.Radius(design.DefaultRadii.SM), style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnClick(func() { expand(key) }).
+		Children(func() {
+			uaRail(p, "more", p.Faint, hasNext, 0)
+			myui.Row().Style(style.Grow(1), style.MinHeight(20), style.Align(style.Center), style.PaddingBottom(uaPad(hasNext, 8, 2))).Children(func() {
+				myui.Textf("%d quiet updates", len(row.Items)).Style(uaTxt(p.Faint, 11, 400))
+			})
+		})
+}
+
+func uaMomentText(props UnifiedActivityProps, at int64, p design.Palette) {
+	myui.Text(UnifiedShortMoment(at, props.NowMs, props.Loc)).Style(
+		style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true),
+	)
+}
+
+func uaQuietRow(p design.Palette, props UnifiedActivityProps, item UnifiedActivityItem, hasNext bool) {
+	m := item.Milestone
+	myui.Row().
+		Label("issue-activity-quiet-"+item.Key).
+		Style(style.Width(style.Percent(100)), style.Gap(10), style.Align(style.Stretch)).
+		Children(func() {
+			uaRail(p, UnifiedMilestoneIcon(m.Kind), uaToneColor(p, UnifiedMilestoneTone(m.Kind)), hasNext, 0)
+			myui.Row().Style(
+				style.Grow(1), style.MinWidth(0), style.MinHeight(20), style.Gap(6), style.Align(style.Center),
+				style.PaddingBottom(uaPad(hasNext, 8, 2)),
+			).Children(func() {
+				if m.Who != nil && *m.Who != "" {
+					myui.Text(*m.Who).Style(uaTxt(p.Ink, 12, 500), style.NoShrink(true))
+				}
+				myui.Text(m.Text).Style(uaTxt(p.Muted, 12, 400), style.Grow(1), style.MinWidth(0))
+				uaMomentText(props, m.At, p)
+			})
+		})
+}
+
+func uaMilestoneRow(p design.Palette, props UnifiedActivityProps, item UnifiedActivityItem, hasNext bool) {
+	m := item.Milestone
+	textColor, weight := style.Color(p.Ink), 400
+	switch m.Kind {
+	case protocol.MilestoneKindFailed, protocol.MilestoneKindRejected:
+		textColor, weight = p.Berry, 500
+	case protocol.MilestoneKindAsked:
+		weight = 600
+	}
+	runID := ""
+	if m.Run != nil {
+		runID = *m.Run
+	}
+	session := props.HeadSessionID
+	if item.Run != nil && item.Run.Session != "" {
+		session = string(item.Run.Session)
+	}
+	showSteps := item.AttachRunSteps && runID != ""
+
+	myui.Row().
+		Label("issue-activity-milestone-"+item.Key).
+		Style(style.Width(style.Percent(100)), style.Gap(10), style.Align(style.Stretch)).
+		Children(func() {
+			uaRail(p, UnifiedMilestoneIcon(m.Kind), uaToneColor(p, UnifiedMilestoneTone(m.Kind)), hasNext, 0)
+			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4), style.PaddingBottom(uaPad(hasNext, 12, 2))).Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.MinHeight(20), style.Gap(6), style.Align(style.Center)).Children(func() {
+					if m.Who != nil && *m.Who != "" {
+						myui.Text(*m.Who).Style(uaTxt(p.Ink, 12, 500), style.NoShrink(true))
+					}
+					myui.Text(m.Text).Style(uaTxt(textColor, 12, weight), style.Grow(1), style.MinWidth(0))
+					if showSteps && item.Run != nil {
+						myui.Text(UnifiedRunMeta(*item.Run, props.NowMs)).
+							Label("issue-activity-run-meta-"+runID).
+							Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true))
+					}
+					if showSteps && props.OnOpenRun != nil {
+						design.ActionButton("Open run", design.ButtonGhost, p).
+							Label("issue-activity-open-run-" + runID).
+							OnClick(func() { props.OnOpenRun(session, runID) })
+					}
+					uaMomentText(props, m.At, p)
+				})
+				if m.Said != nil && *m.Said != "" {
+					uaSaid(p, props, m)
+				}
+				if showSteps && props.RenderRunSteps != nil && session != "" {
+					myui.Column().Label("issue-activity-run-steps-"+runID).Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+						props.RenderRunSteps(session, runID)
+					})
+				}
+			})
+		})
+}
+
+func uaSaid(p design.Palette, props UnifiedActivityProps, m protocol.Milestone) {
+	myui.Column().
+		Label("milestone-said").
+		Style(
+			style.Width(style.Percent(100)), style.Gap(2), style.Padding(6, 10, 6, 10),
+			style.Radius(design.DefaultRadii.SM), style.Background(p.Side),
+		).
+		Children(func() {
+			myui.Text(*m.Said).Style(uaTxt(p.Muted, 12, 400), style.LineHeight(1.4))
+			if m.Fix != nil && props.OnOpenFix != nil {
+				fix := *m.Fix
+				myui.ButtonBase().
+					Label("activity-error-settings").
+					Style(style.Cursor(style.CursorPointer), style.AlignSelf(style.Start)).
+					OnClick(func() { props.OnOpenFix(fix) }).
+					Children(func() { myui.Text("Go to settings").Style(uaTxt(p.Link, 12, 500)) })
+			}
+		})
+}
+
+func uaCommentRow(p design.Palette, props UnifiedActivityProps, c protocol.IssueComment, hasNext bool) {
+	author := uaActorName(c.Author, props.ActorNames)
+	nameOf := func(id string) string { return uaActorName(protocol.ActorRefAgent(id), props.ActorNames) }
+	canDelete := c.Author.Kind == protocol.ActorRefKindUser && !props.Closed && props.OnDeleteComment != nil
+
+	myui.Row().
+		Label("issue-comment-"+c.Id).
+		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(10), style.Align(style.Stretch)).
+		Children(func() {
+			myui.Column().Style(style.Width(20), style.NoShrink(true), style.Align(style.Center)).Children(func() {
+				myui.Row().Style(style.MarginTop(4)).Children(func() {
+					design.AgentAvatar(author, string(c.Author.Kind), 20, p)
+				})
+				if hasNext {
+					myui.Row().Style(style.Width(1), style.Grow(1), style.MarginTop(6), style.Background(p.Line))
+				}
+			})
+			myui.Column().
+				Style(
+					style.Grow(1), style.MinWidth(0), style.Gap(6), style.Padding(8, 12, 8, 12),
+					style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+					style.MarginBottom(uaPad(hasNext, 12, 2)),
+				).
+				Children(func() {
+					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
+						myui.Text(author).Style(uaTxt(p.Ink, 12, 600), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						if canDelete {
+							myui.ButtonBase().
+								Label("issue-comment-delete-"+c.Id).
+								Style(style.Cursor(style.CursorPointer), style.NoShrink(true)).
+								OnClick(func() { props.OnDeleteComment(c.Id) }).
+								Children(func() { design.Icon("delete", 12, p.Muted) })
+						}
+						uaMomentText(props, c.CreatedAt, p)
+					})
+					if len(c.Mentions) > 0 {
+						myui.Row().Label("issue-comment-mentions").Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
+							for _, m := range c.Mentions {
+								label := "User"
+								if m.Kind == protocol.ActorRefKindAgent {
+									label = nameOf(m.Id)
+								}
+								myui.Row().
+									Label("issue-comment-mention-chip-"+m.Id).
+									Style(
+										style.Gap(4), style.Align(style.Center), style.PaddingX(6), style.PaddingY(2),
+										style.Radius(design.DefaultRadii.SM), style.Background(p.Selected),
+									).
+									Children(func() {
+										design.AgentAvatar(label, string(m.Kind), 12, p)
+										myui.Text("@" + label).Style(uaTxt(p.Ink, 11, 500))
+									})
+							}
+						})
+					}
+					if strings.TrimSpace(c.Body) != "" {
+						myui.Column().Label("issue-message-body").Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+							rich.VvMarkdown(p, rich.VvMarkdownProps{
+								Source:   UnifiedFormatCommentMentions(c.Body, nameOf),
+								Size:     rich.MarkdownSizeSm,
+								Mentions: true,
+							})
+						})
+					}
+					uaAttachments(p, props, c)
+				})
+		})
+}
+
+func uaAttachments(p design.Palette, props UnifiedActivityProps, c protocol.IssueComment) {
+	if len(c.Attachments) == 0 {
+		return
+	}
+	myui.Row().Label("issue-comment-attachments-"+c.Id).Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+		for _, a := range c.Attachments {
+			isImage := strings.HasPrefix(a.Type, "image/")
+			myui.Column().Style(style.Gap(2)).Children(func() {
+				myui.Textf("%s · %s", a.Name, FormatHumanBytes(a.Size)).Style(
+					style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint),
+				)
+				if isImage && props.AcceptanceEnabled && props.OnPickBeforeShot != nil {
+					myui.ButtonBase().
+						Label("issue-evidence-before-"+a.Id).
+						Style(
+							style.Height(24), style.PaddingX(6), style.Gap(4), style.Align(style.Center), style.AlignSelf(style.Start),
+							style.Radius(design.DefaultRadii.SM), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() { props.OnPickBeforeShot(a.Id) }).
+						Children(func() {
+							design.Icon("diff", 11, p.Muted)
+							myui.Text("Set as before shot").Style(uaTxt(p.Muted, 11, 400))
+						})
+				}
+			})
+		}
+	})
+}
+
+// uaComposer renders the comment composer with the `@` mention autocomplete popup. Draft, caret,
+// popup selection and picked mentions are local signals; the page only sees OnSubmitComment(text).
+func uaComposer(p design.Palette, props UnifiedActivityProps) {
+	draft := myui.NewSignal("")
+	caret := myui.NewSignal(0) // rune offset
+	selected := myui.NewSignal(0)
+	dismissed := myui.NewSignal(false)
+	picked := myui.NewSignalFunc([]UnifiedPickedMention(nil), slices.Equal[[]UnifiedPickedMention])
+	options := UnifiedMentionOptions(props.MentionAgents)
+	locked := props.Closed || props.Sending
+	var ta *myui.TextAreaElement
+
+	offered := func(peek bool) []UnifiedMentionOption {
+		var text string
+		var at int
+		var gone bool
+		if peek {
+			text, at, gone = draft.Peek(), caret.Peek(), dismissed.Peek()
+		} else {
+			text, at, gone = draft.Get(), caret.Get(), dismissed.Get()
+		}
+		if gone || props.Closed {
+			return nil
+		}
+		_, query, ok := UnifiedTypedMention(text, at)
+		if !ok {
+			return nil
+		}
+		return UnifiedFilterMentions(options, query)
+	}
+	pick := func(opt UnifiedMentionOption) {
+		text, at := draft.Peek(), caret.Peek()
+		start, _, ok := UnifiedTypedMention(text, at)
+		if !ok || ta == nil {
+			return
+		}
+		_, next := UnifiedInsertMention(text, at, start, opt.Shown)
+		ta.ReplaceText(start, at, opt.Shown+" ")
+		caret.Set(next)
+		prev := picked.Peek()
+		kept := make([]UnifiedPickedMention, 0, len(prev)+1)
+		for _, pm := range prev {
+			if pm.Shown != opt.Shown {
+				kept = append(kept, pm)
+			}
+		}
+		picked.Set(append(kept, UnifiedPickedMention{Shown: opt.Shown, Token: opt.Token}))
+		selected.Set(0)
+		dismissed.Set(false)
+	}
+	submit := func() {
+		if locked || props.OnSubmitComment == nil {
+			return
+		}
+		text := strings.TrimSpace(UnifiedExpandPickedMentions(draft.Peek(), picked.Peek()))
+		if text == "" {
+			return
+		}
+		draft.Set("")
+		caret.Set(0)
+		picked.Set(nil)
+		selected.Set(0)
+		dismissed.Set(false)
+		props.OnSubmitComment(text)
+	}
+
+	myui.Dynamic(func() {
+		list := offered(false)
+		if len(list) == 0 {
+			return
+		}
+		sel := min(selected.Get(), len(list)-1)
+		myui.Column().
+			Label("issue-mention-menu").
+			Style(
+				style.Width(style.Percent(100)), style.Gap(2), style.Padding(4, 4, 4, 4), style.Radius(design.DefaultRadii.LG),
+				style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
+			).
+			Children(func() {
+				for i, opt := range list {
+					id := opt.ActorID
+					if opt.ActorKind == protocol.ActorRefKindUser {
+						id = "user"
+					}
+					bg := style.Color(p.Elevated)
+					if i == sel {
+						bg = p.Selected
+					}
+					myui.ButtonBase().
+						Label("issue-mention-opt-"+id).
+						Style(
+							style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Padding(6, 8, 6, 8),
+							style.Radius(design.DefaultRadii.SM), style.Background(bg), style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() { pick(opt) }).
+						Children(func() {
+							design.AgentAvatar(opt.Name, string(opt.ActorKind), 16, p)
+							myui.Text(opt.Name).Style(uaTxt(p.Ink, 12, 500), style.NoShrink(true))
+							myui.Text(opt.Note).Style(uaTxt(p.Faint, 11, 400), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+						})
+				}
+			})
+	})
+
+	placeholder := "Write a comment — @ to mention an agent"
+	hint := "Enter to post · Shift+Enter for a new line"
+	if props.Closed {
+		placeholder, hint = "This issue is closed — reopen it to comment", "Closed issues don't take comments"
+	}
+	myui.Column().
+		Label("issue-comment-composer").
+		Style(
+			style.Width(style.Percent(100)), style.Radius(design.DefaultRadii.XL), style.Background(p.Page),
+			style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip),
+		).
+		Children(func() {
+			ta = myui.TextAreaBase(draft)
+			ta.Placeholder(placeholder).
+				ReadOnly(locked).
+				Lines(3, 8).
+				OnChange(func() {
+					_, end := ta.TextSelection()
+					caret.Set(end)
+					dismissed.Set(false)
+					selected.Set(0)
+				}).
+				OnTextKey(func(k myui.TextKey) bool {
+					if k.Mods != 0 {
+						return false
+					}
+					list := offered(true)
+					cur := min(selected.Peek(), max(len(list)-1, 0))
+					switch k.Key {
+					case myui.KeyDown:
+						if len(list) > 0 {
+							selected.Set((cur + 1) % len(list))
+							return true
+						}
+					case myui.KeyUp:
+						if len(list) > 0 {
+							selected.Set((cur + len(list) - 1) % len(list))
+							return true
+						}
+					case myui.KeyEscape:
+						if len(list) > 0 {
+							dismissed.Set(true)
+							return true
+						}
+					case myui.KeyTab:
+						if len(list) > 0 {
+							pick(list[cur])
+							return true
+						}
+					case myui.KeyEnter:
+						if len(list) > 0 {
+							pick(list[cur])
+						} else {
+							submit()
+						}
+						return true
+					}
+					return false
+				})
+			ta.Label("issue-comment-input").Style(
+				style.Width(style.Percent(100)), style.Padding(10, 14, 6, 14), style.Background(p.Page),
+				uaTxt(p.Ink, 13, 400), style.LineHeight(1.45), style.MinHeight(68), style.MaxHeight(160),
+			)
+			myui.Row().
+				Style(
+					style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8), style.Padding(8, 12, 8, 12),
+					style.Background(p.Side), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
+				).
+				Children(func() {
+					myui.Text(hint).Style(uaTxt(p.Faint, 11, 400), style.Grow(1), style.MinWidth(0))
+					design.ActionButtonWithIcon("send", "Post comment", design.ButtonPrimary, p).
+						Label("issue-comment-send").
+						Disabled(func() bool { return locked || strings.TrimSpace(draft.Get()) == "" }).
+						OnClick(submit)
+				})
+		})
+}

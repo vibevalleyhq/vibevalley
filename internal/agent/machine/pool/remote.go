@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
 )
 
@@ -149,7 +150,7 @@ func mergeSystemPrompts(system, appendPrompt *string) *string {
 	}
 }
 
-func decodeWireEvent(ev *protocol.MachineSessionEvent) *oarcore.Event {
+func decodeWireEvent(ev *machineproto.MachineSessionEvent) *oarcore.Event {
 	raw := strings.TrimSpace(ev.EventJson)
 	if raw == "" {
 		if !ev.Terminal {
@@ -188,15 +189,15 @@ func decodeWireEvent(ev *protocol.MachineSessionEvent) *oarcore.Event {
 }
 
 type pendingReply struct {
-	opened       *protocol.MachineSessionOpened
-	ack          *protocol.MachineSessionAck
-	wireErr      *protocol.MachineWireError
+	opened       *machineproto.MachineSessionOpened
+	ack          *machineproto.MachineSessionAck
+	wireErr      *machineproto.MachineWireError
 	disconnected string
 }
 
 type liveLink struct {
 	connID   uint64
-	outgoing chan<- protocol.MachineWireFrame
+	outgoing chan<- machineproto.MachineWireFrame
 }
 
 type remoteMeta struct {
@@ -225,7 +226,7 @@ type remoteMachineInner struct {
 	sessions   map[string]*remoteSessionInner
 }
 
-func newRemoteMachineInner(hello *protocol.MachineHello, connID uint64, outgoing chan<- protocol.MachineWireFrame, at int64) *remoteMachineInner {
+func newRemoteMachineInner(hello *machineproto.MachineHello, connID uint64, outgoing chan<- machineproto.MachineWireFrame, at int64) *remoteMachineInner {
 	runtimes := make([]protocol.MachineRuntimeSummary, len(hello.Runtimes))
 	copy(runtimes, hello.Runtimes)
 	seen := at
@@ -246,7 +247,7 @@ func newRemoteMachineInner(hello *protocol.MachineHello, connID uint64, outgoing
 	}
 }
 
-func (m *remoteMachineInner) reconnect(hello *protocol.MachineHello, connID uint64, outgoing chan<- protocol.MachineWireFrame, at int64) []protocol.MachineSessionAttach {
+func (m *remoteMachineInner) reconnect(hello *machineproto.MachineHello, connID uint64, outgoing chan<- machineproto.MachineWireFrame, at int64) []machineproto.MachineSessionAttach {
 	m.metaMu.Lock()
 	m.meta.name = hello.Name
 	m.meta.platform = hello.Platform
@@ -266,14 +267,14 @@ func (m *remoteMachineInner) reconnect(hello *protocol.MachineHello, connID uint
 	m.linkMu.Unlock()
 
 	m.sessionsMu.Lock()
-	var attaches []protocol.MachineSessionAttach
+	var attaches []machineproto.MachineSessionAttach
 	for id, sess := range m.sessions {
 		sess.mu.Lock()
 		active := !sess.ended && !sess.disposed
 		lastSeq := sess.lastSeq
 		sess.mu.Unlock()
 		if active {
-			attaches = append(attaches, protocol.MachineSessionAttach{
+			attaches = append(attaches, machineproto.MachineSessionAttach{
 				RequestId: "att_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
 				SessionId: id,
 				AfterSeq:  lastSeq,
@@ -378,9 +379,9 @@ func (m *remoteMachineInner) close() {
 	}
 }
 
-func (m *remoteMachineInner) trySendFrame(frame protocol.MachineWireFrame) error {
+func (m *remoteMachineInner) trySendFrame(frame machineproto.MachineWireFrame) error {
 	m.linkMu.Lock()
-	var outgoing chan<- protocol.MachineWireFrame
+	var outgoing chan<- machineproto.MachineWireFrame
 	if m.link != nil {
 		outgoing = m.link.outgoing
 	}
@@ -396,9 +397,9 @@ func (m *remoteMachineInner) trySendFrame(frame protocol.MachineWireFrame) error
 	}
 }
 
-func (m *remoteMachineInner) sendFrame(ctx context.Context, frame protocol.MachineWireFrame) error {
+func (m *remoteMachineInner) sendFrame(ctx context.Context, frame machineproto.MachineWireFrame) error {
 	m.linkMu.Lock()
-	var outgoing chan<- protocol.MachineWireFrame
+	var outgoing chan<- machineproto.MachineWireFrame
 	if m.link != nil {
 		outgoing = m.link.outgoing
 	}
@@ -418,7 +419,7 @@ func (m *remoteMachineInner) sendFrame(ctx context.Context, frame protocol.Machi
 	}
 }
 
-func (m *remoteMachineInner) sendRPC(ctx context.Context, requestID string, frame protocol.MachineWireFrame, timeout time.Duration) (pendingReply, error) {
+func (m *remoteMachineInner) sendRPC(ctx context.Context, requestID string, frame machineproto.MachineWireFrame, timeout time.Duration) (pendingReply, error) {
 	ch := make(chan pendingReply, 1)
 	m.pendingMu.Lock()
 	m.pending[requestID] = ch
@@ -450,24 +451,24 @@ func (m *remoteMachineInner) sendRPC(ctx context.Context, requestID string, fram
 	}
 }
 
-func (m *remoteMachineInner) handleSessionOpened(opened protocol.MachineSessionOpened) {
+func (m *remoteMachineInner) handleSessionOpened(opened machineproto.MachineSessionOpened) {
 	cp := opened
 	m.resolvePending(opened.RequestId, pendingReply{opened: &cp})
 }
 
-func (m *remoteMachineInner) handleSessionAck(ack protocol.MachineSessionAck) {
+func (m *remoteMachineInner) handleSessionAck(ack machineproto.MachineSessionAck) {
 	cp := ack
 	m.resolvePending(ack.RequestId, pendingReply{ack: &cp})
 }
 
-func (m *remoteMachineInner) handleWireError(err protocol.MachineWireError) {
+func (m *remoteMachineInner) handleWireError(err machineproto.MachineWireError) {
 	if err.RequestId != nil && *err.RequestId != "" {
 		cp := err
 		m.resolvePending(*err.RequestId, pendingReply{wireErr: &cp})
 	}
 }
 
-func (m *remoteMachineInner) handleSessionEvent(ev protocol.MachineSessionEvent) {
+func (m *remoteMachineInner) handleSessionEvent(ev machineproto.MachineSessionEvent) {
 	m.sessionsMu.Lock()
 	sess := m.sessions[ev.SessionId]
 	m.sessionsMu.Unlock()
@@ -481,7 +482,7 @@ func (m *remoteMachineInner) handleSessionEvent(ev protocol.MachineSessionEvent)
 	}
 }
 
-func (m *remoteMachineInner) handleSessionRecord(rec protocol.MachineSessionRecord) {
+func (m *remoteMachineInner) handleSessionRecord(rec machineproto.MachineSessionRecord) {
 	m.sessionsMu.Lock()
 	sess := m.sessions[rec.SessionId]
 	m.sessionsMu.Unlock()
@@ -560,11 +561,11 @@ type RemoteMachine struct {
 }
 
 // NewRemoteMachine creates a RemoteMachine from a machine.hello frame.
-func NewRemoteMachine(hello *protocol.MachineHello, connID uint64, outgoing chan<- protocol.MachineWireFrame, at int64) *RemoteMachine {
+func NewRemoteMachine(hello *machineproto.MachineHello, connID uint64, outgoing chan<- machineproto.MachineWireFrame, at int64) *RemoteMachine {
 	return &RemoteMachine{inner: newRemoteMachineInner(hello, connID, outgoing, at)}
 }
 
-func (m *RemoteMachine) Reconnect(hello *protocol.MachineHello, connID uint64, outgoing chan<- protocol.MachineWireFrame, at int64) []protocol.MachineSessionAttach {
+func (m *RemoteMachine) Reconnect(hello *machineproto.MachineHello, connID uint64, outgoing chan<- machineproto.MachineWireFrame, at int64) []machineproto.MachineSessionAttach {
 	return m.inner.reconnect(hello, connID, outgoing, at)
 }
 
@@ -582,27 +583,27 @@ func (m *RemoteMachine) Close() { m.inner.close() }
 
 func (m *RemoteMachine) Status() MachineStatus { return m.inner.status() }
 
-func (m *RemoteMachine) TrySendFrame(frame protocol.MachineWireFrame) error {
+func (m *RemoteMachine) TrySendFrame(frame machineproto.MachineWireFrame) error {
 	return m.inner.trySendFrame(frame)
 }
 
-func (m *RemoteMachine) HandleSessionOpened(opened protocol.MachineSessionOpened) {
+func (m *RemoteMachine) HandleSessionOpened(opened machineproto.MachineSessionOpened) {
 	m.inner.handleSessionOpened(opened)
 }
 
-func (m *RemoteMachine) HandleSessionAck(ack protocol.MachineSessionAck) {
+func (m *RemoteMachine) HandleSessionAck(ack machineproto.MachineSessionAck) {
 	m.inner.handleSessionAck(ack)
 }
 
-func (m *RemoteMachine) HandleSessionEvent(ev protocol.MachineSessionEvent) {
+func (m *RemoteMachine) HandleSessionEvent(ev machineproto.MachineSessionEvent) {
 	m.inner.handleSessionEvent(ev)
 }
 
-func (m *RemoteMachine) HandleSessionRecord(rec protocol.MachineSessionRecord) {
+func (m *RemoteMachine) HandleSessionRecord(rec machineproto.MachineSessionRecord) {
 	m.inner.handleSessionRecord(rec)
 }
 
-func (m *RemoteMachine) HandleWireError(err protocol.MachineWireError) {
+func (m *RemoteMachine) HandleWireError(err machineproto.MachineWireError) {
 	m.inner.handleWireError(err)
 }
 
@@ -714,9 +715,9 @@ func (r *RemoteRuntime) Open(ctx context.Context, opts oarcore.SessionOptions) (
 	r.machine.sessions[sessionID] = sess
 	r.machine.sessionsMu.Unlock()
 
-	openFrame := protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineSessionOpen,
-		MachineSessionOpen: &protocol.MachineSessionOpen{
+	openFrame := machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineSessionOpen,
+		MachineSessionOpen: &machineproto.MachineSessionOpen{
 			RequestId:       requestID,
 			SessionId:       sessionID,
 			RuntimeId:       r.summary.Id,
@@ -800,7 +801,7 @@ func newRemoteSessionInner(machine *remoteMachineInner, sessionID, runtimeID str
 	}
 }
 
-func (s *remoteSessionInner) ingestEvent(ev *protocol.MachineSessionEvent) bool {
+func (s *remoteSessionInner) ingestEvent(ev *machineproto.MachineSessionEvent) bool {
 	decoded := decodeWireEvent(ev)
 	if decoded == nil {
 		return false
@@ -844,7 +845,7 @@ func (s *remoteSessionInner) ingestEvent(ev *protocol.MachineSessionEvent) bool 
 	return ended
 }
 
-func (s *remoteSessionInner) ingestRecord(rec *protocol.MachineSessionRecord) {
+func (s *remoteSessionInner) ingestRecord(rec *machineproto.MachineSessionRecord) {
 	var parsed oarcore.VoyageRecord
 	if err := json.Unmarshal([]byte(rec.RecordJson), &parsed); err != nil {
 		return
@@ -993,12 +994,12 @@ func (s *RemoteSession) Wait(ctx context.Context) error {
 	}
 }
 
-func (s *RemoteSession) sendInput(ctx context.Context, kind protocol.MachineInputKind, text, model, effort *string) error {
+func (s *RemoteSession) sendInput(ctx context.Context, kind machineproto.MachineInputKind, text, model, effort *string) error {
 	reqID := "in_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	inputID := "inp_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	frame := protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineSessionInput,
-		MachineSessionInput: &protocol.MachineSessionInput{
+	frame := machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineSessionInput,
+		MachineSessionInput: &machineproto.MachineSessionInput{
 			RequestId: reqID,
 			SessionId: s.inner.sessionID,
 			InputId:   inputID,
@@ -1030,7 +1031,7 @@ func (s *RemoteSession) sendInput(ctx context.Context, kind protocol.MachineInpu
 
 func (s *RemoteSession) Prompt(ctx context.Context, content []oarcore.ContentBlock) error {
 	txt := renderContent(content)
-	return s.sendInput(ctx, protocol.MachineInputKindPrompt, &txt, nil, nil)
+	return s.sendInput(ctx, machineproto.MachineInputKindPrompt, &txt, nil, nil)
 }
 
 func (s *RemoteSession) PromptWith(ctx context.Context, content []oarcore.ContentBlock, _ oarcore.TurnOptions) error {
@@ -1039,12 +1040,12 @@ func (s *RemoteSession) PromptWith(ctx context.Context, content []oarcore.Conten
 
 func (s *RemoteSession) Steer(ctx context.Context, content []oarcore.ContentBlock) error {
 	txt := renderContent(content)
-	return s.sendInput(ctx, protocol.MachineInputKindSteer, &txt, nil, nil)
+	return s.sendInput(ctx, machineproto.MachineInputKindSteer, &txt, nil, nil)
 }
 
 func (s *RemoteSession) Queue(ctx context.Context, content []oarcore.ContentBlock) error {
 	txt := renderContent(content)
-	return s.sendInput(ctx, protocol.MachineInputKindQueue, &txt, nil, nil)
+	return s.sendInput(ctx, machineproto.MachineInputKindQueue, &txt, nil, nil)
 }
 
 func (s *RemoteSession) QueueWith(ctx context.Context, content []oarcore.ContentBlock, _ oarcore.TurnOptions) error {
@@ -1052,11 +1053,11 @@ func (s *RemoteSession) QueueWith(ctx context.Context, content []oarcore.Content
 }
 
 func (s *RemoteSession) Abort(ctx context.Context) error {
-	return s.sendInput(ctx, protocol.MachineInputKindAbort, nil, nil, nil)
+	return s.sendInput(ctx, machineproto.MachineInputKindAbort, nil, nil, nil)
 }
 
 func (s *RemoteSession) SetConfig(ctx context.Context, model, effort *string, _ *oarcore.PermissionMode) error {
-	return s.sendInput(ctx, protocol.MachineInputKindSetConfig, nil, model, effort)
+	return s.sendInput(ctx, machineproto.MachineInputKindSetConfig, nil, model, effort)
 }
 
 func (s *RemoteSession) Control(ctx context.Context, action oarcore.ControlAction, arg, inputID, spanID string) (oarcore.ControlOutcome, error) {
@@ -1068,46 +1069,46 @@ func (s *RemoteSession) ControlWith(_ context.Context, action oarcore.ControlAct
 }
 
 func (s *RemoteSession) RespondPermission(ctx context.Context, requestID string, decision oarcore.PermissionDecision) error {
-	var payload protocol.MachineRespondPayload
+	var payload machineproto.MachineRespondPayload
 	switch decision.Kind {
 	case oarcore.DecisionAllowOnce:
-		payload = protocol.MachineRespondPermissionAllowOnce()
+		payload = machineproto.MachineRespondPermissionAllowOnce()
 	case oarcore.DecisionAllowAlways:
-		payload = protocol.MachineRespondPermissionAllowAlways()
+		payload = machineproto.MachineRespondPermissionAllowAlways()
 	default:
-		payload = protocol.MachineRespondPermissionDeny(decision.Message)
+		payload = machineproto.MachineRespondPermissionDeny(decision.Message)
 	}
 	return s.sendRespond(ctx, requestID, payload)
 }
 
 func (s *RemoteSession) RespondInteraction(ctx context.Context, requestID string, decision oarcore.InteractionDecision) error {
-	var payload protocol.MachineRespondPayload
+	var payload machineproto.MachineRespondPayload
 	switch decision.Kind {
 	case oarcore.InteractionSelect:
-		payload = protocol.MachineRespondInteractionSelect(decision.OptionID)
+		payload = machineproto.MachineRespondInteractionSelect(decision.OptionID)
 	case oarcore.InteractionSelectMany:
-		payload = protocol.MachineRespondPayload{
-			Kind:      protocol.MachineRespondPayloadKindInteractionSelectMany,
+		payload = machineproto.MachineRespondPayload{
+			Kind:      machineproto.MachineRespondPayloadKindInteractionSelectMany,
 			OptionIds: decision.OptionIDs,
 		}
 	case oarcore.InteractionCustom:
-		payload = protocol.MachineRespondPayload{
-			Kind: protocol.MachineRespondPayloadKindInteractionCustom,
+		payload = machineproto.MachineRespondPayload{
+			Kind: machineproto.MachineRespondPayloadKindInteractionCustom,
 			Text: decision.Text,
 		}
 	default:
-		payload = protocol.MachineRespondPayload{
-			Kind: protocol.MachineRespondPayloadKindInteractionCancel,
+		payload = machineproto.MachineRespondPayload{
+			Kind: machineproto.MachineRespondPayloadKindInteractionCancel,
 		}
 	}
 	return s.sendRespond(ctx, requestID, payload)
 }
 
-func (s *RemoteSession) sendRespond(ctx context.Context, targetID string, payload protocol.MachineRespondPayload) error {
+func (s *RemoteSession) sendRespond(ctx context.Context, targetID string, payload machineproto.MachineRespondPayload) error {
 	reqID := "resp_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	frame := protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineSessionRespond,
-		MachineSessionRespond: &protocol.MachineSessionRespond{
+	frame := machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineSessionRespond,
+		MachineSessionRespond: &machineproto.MachineSessionRespond{
 			RequestId: reqID,
 			SessionId: s.inner.sessionID,
 			TargetId:  targetID,
@@ -1128,7 +1129,7 @@ func (s *RemoteSession) Dispose(ctx context.Context) {
 	if already {
 		return
 	}
-	_ = s.sendInput(ctx, protocol.MachineInputKindDispose, nil, nil, nil)
+	_ = s.sendInput(ctx, machineproto.MachineInputKindDispose, nil, nil, nil)
 	s.inner.machine.sessionsMu.Lock()
 	delete(s.inner.machine.sessions, s.inner.sessionID)
 	s.inner.machine.sessionsMu.Unlock()
@@ -1142,13 +1143,13 @@ func (s *RemoteSession) SignalDispose() {
 	if already {
 		return
 	}
-	_ = s.inner.machine.trySendFrame(protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineSessionInput,
-		MachineSessionInput: &protocol.MachineSessionInput{
+	_ = s.inner.machine.trySendFrame(machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineSessionInput,
+		MachineSessionInput: &machineproto.MachineSessionInput{
 			RequestId: "disp_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
 			SessionId: s.inner.sessionID,
 			InputId:   "disp_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
-			Kind:      protocol.MachineInputKindDispose,
+			Kind:      machineproto.MachineInputKindDispose,
 		},
 	})
 	s.inner.machine.sessionsMu.Lock()

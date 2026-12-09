@@ -3,10 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
 	"encoding/json"
-	"image"
-	"image/png"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -14,10 +11,10 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/cli"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
-	"vibevalley.dev/vibevalley/internal/desktop/shell"
-	"vibevalley.dev/vibevalley/internal/desktop/vdp"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
@@ -102,13 +99,6 @@ func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
 		VDPPort:      0,
 		VDPSet:       true,
 		InProc:       inproc,
-		CaptureFrame: func() (*image.RGBA, error) {
-			if tester != nil {
-				tester.Frame()
-				return tester.Image(), nil
-			}
-			return image.NewRGBA(image.Rect(0, 0, 16, 16)), nil
-		},
 	})
 	if err != nil {
 		t.Fatalf("bootDesktopApp failed: %v", err)
@@ -173,13 +163,6 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 		VDPPort:        0,
 		VDPSet:         true,
 		EmbeddedConfig: &srvCfg,
-		CaptureFrame: func() (*image.RGBA, error) {
-			if tester != nil {
-				tester.Frame()
-				return tester.Image(), nil
-			}
-			return image.NewRGBA(image.Rect(0, 0, 32, 32)), nil
-		},
 	})
 	if err != nil {
 		t.Fatalf("bootDesktopApp (embedded server) failed: %v", err)
@@ -228,7 +211,7 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 		t.Fatalf("RPC channel.message.send failed: %v", err)
 	}
 
-	noteBody := "# Architecture Note\n\nBacked by real 37-table SQLite storesql."
+	noteBody := "# Architecture Note\n\nBacked by real 37-table SQLite store."
 	noteReply, err := app.Bridge.Call(ctx, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
 		Title:    "Desktop Integration Spec",
 		NoteType: protocol.NoteType("doc"),
@@ -276,16 +259,20 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 		tester.Frame()
 	}
 
-	// 5. Capture live VDP screenshot over loopback HTTP with Bearer auth & verify PNG decoding.
+	// 5. Verify slim VDP domain gate over loopback HTTP with Bearer auth (Shell.getState & Page.getMetrics)
+	// and confirm offscreen UI frame dimensions via myui.Tester.
+	if img := tester.Image(); img.Bounds().Dx() != 1440 || img.Bounds().Dy() != 900 {
+		t.Fatalf("expected 1440x900 rendered workbench frame, got %dx%d", img.Bounds().Dx(), img.Bounds().Dy())
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://"+app.VDPAddr+"/vdp",
-		bytes.NewBufferString(`{"id":"e2e-shot","method":"Page.captureScreenshot"}`))
+		bytes.NewBufferString(`{"id":"e2e-state","method":"Shell.getState"}`))
 	if err != nil {
-		t.Fatalf("build VDP shot request: %v", err)
+		t.Fatalf("build VDP state request: %v", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+vdpInfo.Token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		t.Fatalf("VDP shot HTTP request failed: %v", err)
+		t.Fatalf("VDP state HTTP request failed: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -293,26 +280,10 @@ func TestEmbeddedServerEndToEndRPCStateFeedWorkbenchAndVDPShot(t *testing.T) {
 	}
 	var cmdResp vdp.CommandResponse
 	if err := json.NewDecoder(resp.Body).Decode(&cmdResp); err != nil || !cmdResp.OK {
-		t.Fatalf("VDP shot response failed: %+v err=%v", cmdResp, err)
+		t.Fatalf("VDP state response failed: %+v err=%v", cmdResp, err)
 	}
-	var shotPayload struct {
-		Format string `json:"format"`
-		Base64 string `json:"base64"`
-		Bytes  int    `json:"bytes"`
-	}
-	if err := json.Unmarshal(cmdResp.Result, &shotPayload); err != nil {
-		t.Fatalf("unmarshal VDP shot payload: %v", err)
-	}
-	rawPNG, err := base64.StdEncoding.DecodeString(shotPayload.Base64)
-	if err != nil {
-		t.Fatalf("decode base64 PNG: %v", err)
-	}
-	img, err := png.Decode(bytes.NewReader(rawPNG))
-	if err != nil {
-		t.Fatalf("decode PNG image: %v", err)
-	}
-	if img.Bounds().Dx() != 1440 || img.Bounds().Dy() != 900 {
-		t.Fatalf("expected 1440x900 VDP screenshot, got %dx%d", img.Bounds().Dx(), img.Bounds().Dy())
+	if !strings.Contains(string(cmdResp.Result), `"/devtools"`) {
+		t.Fatalf("expected VDP state route /devtools, got %s", string(cmdResp.Result))
 	}
 
 	// 6. Ordered graceful shutdown must remove both server.json and debug.json cleanly.

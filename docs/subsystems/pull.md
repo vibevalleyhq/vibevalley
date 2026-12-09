@@ -13,7 +13,7 @@
 | 位置 | 职责 |
 |---|---|
 | `internal/server/domains/repo.go`、`internal/core/pr.go` | PR 发布预检、按 SHA 推送、状态/CI/评审轮询与纯规则计算 |
-| `internal/storesql/pull.go`、`internal/server/domains/mcp.go` | `pull` 表持久化/主 PR 投影与 `vv://github/<repo>/pulls/<n>` 接入 |
+| `internal/store/pull.go`、`internal/server/domains/mcp.go` | `pull` 表持久化/主 PR 投影与 `vv://github/<repo>/pulls/<n>` 接入 |
 
 接口见 [capabilities.md](../reference/capabilities.md)（`repo.pr.submit`）。
 
@@ -40,4 +40,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/storesql/... ./internal/server/domains/...`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/domains/...`

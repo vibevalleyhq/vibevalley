@@ -91,6 +91,34 @@ func (b *InProcBridge) SubscribeSlice(kind protocol.SliceKind) (<-chan struct{},
 	return f.SubscribeKind(kind)
 }
 
+// SubscribeSessionEvents subscribes to coalesced push wakeups for a streaming session.
+func (b *InProcBridge) SubscribeSessionEvents(sessionID string) (<-chan struct{}, func(), bool) {
+	f := b.Feed()
+	if f == nil {
+		return nil, nil, false
+	}
+	return f.SubscribeSessionEvents(sessionID)
+}
+
+// CallDirect invokes op as the authenticated local owner using the zero-serialization fast path
+// when supported by the underlying server.
+func (b *InProcBridge) CallDirect(ctx context.Context, op string, req any) (any, *protocol.ApiError, bool) {
+	return b.CallDirectWith(ctx, LocalOwnerContext(), op, req)
+}
+
+// CallDirectWith invokes op with an explicit CallerContext using the zero-serialization fast path
+// when supported by the underlying server.
+func (b *InProcBridge) CallDirectWith(ctx context.Context, caller CallerContext, op string, req any) (any, *protocol.ApiError, bool) {
+	if b == nil || b.server == nil {
+		return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "server unavailable"), true
+	}
+	direct, ok := b.server.(DirectCallServer)
+	if !ok {
+		return nil, nil, false
+	}
+	return direct.CallDirect(ctx, caller, op, req)
+}
+
 // Call invokes op as the authenticated local owner.
 func (b *InProcBridge) Call(ctx context.Context, op string, payload json.RawMessage) protocol.Envelope {
 	return b.CallWith(ctx, LocalOwnerContext(), op, payload)
@@ -112,9 +140,21 @@ func (b *InProcBridge) Subscribe(ctx context.Context, name string, payload json.
 	return b.server.Subscribe(ctx, LocalOwnerContext(), name, payload)
 }
 
-// InvokeTyped marshals req, calls op on b as local owner, and decodes the response envelope into Resp.
+// InvokeTyped invokes op on b as local owner, preferring the zero-serialization DirectCallServer
+// path when supported and falling back to JSON marshal/unmarshal otherwise.
 func InvokeTyped[Req, Resp any](ctx context.Context, b *InProcBridge, op string, req Req) (Resp, *protocol.ApiError) {
 	var zero Resp
+	if resp, apiErr, handled := b.CallDirect(ctx, op, req); handled {
+		if apiErr != nil {
+			return zero, apiErr
+		}
+		if resp == nil {
+			return zero, nil
+		}
+		if typed, ok := resp.(Resp); ok {
+			return typed, nil
+		}
+	}
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return zero, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())

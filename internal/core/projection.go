@@ -1,6 +1,9 @@
 package core
 
-import "vibevalley.dev/vibevalley/internal/protocol"
+import (
+	"vibevalley.dev/vibevalley/internal/game"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
 
 // BoardKeepClosedIssues is the maximum number of closed top-level issues retained in projections.
 const BoardKeepClosedIssues = KeepClosedIssues
@@ -319,10 +322,10 @@ func ProjectFarmShared(
 	} else {
 		effects = []protocol.GameEffect{}
 	}
-	view := FarmViewOf(shared.DerivedIssues, shared.OverlaidSessions, plays, commits, progress)
+	view := game.FarmViewOf(shared.DerivedIssues, shared.OverlaidSessions, plays, commits, progress)
 	var progCp *protocol.Progress
 	if progress != nil {
-		cp := cloneProgress(*progress)
+		cp := game.CloneProgress(*progress)
 		progCp = &cp
 	}
 	return protocol.FarmFrame{
@@ -336,7 +339,7 @@ func ProjectFarmShared(
 // ProjectBoard projects BoardSlice directly from BoardInput + LiveSnapshot.
 func ProjectBoard(input *BoardInput, live *LiveSnapshot, seq int64) protocol.BoardSlice {
 	shared := PrepareSharedContext(input.Issues, input.Sessions, live)
-	return ProjectBoardShared(&shared, input.Channels, input.Commits, input.Repos, input.EvaluatedAt, seq)
+	return ProjectBoardSharedOwned(&shared, input.Channels, input.Commits, input.Repos, input.EvaluatedAt, seq)
 }
 
 // ProjectSessions projects SessionsSlice directly from SessionInput + LiveSnapshot.
@@ -457,10 +460,10 @@ func ProjectFarm(input *FarmInput, live *LiveSnapshot, seq int64) protocol.FarmF
 	}
 	sessions := OverlaySessions(input.Sessions, liveSessions)
 	issues := DeriveIssues(input.Issues, sessions)
-	view := FarmViewOf(issues, sessions, plays, input.Commits, input.Progress)
+	view := game.FarmViewOf(issues, sessions, plays, input.Commits, input.Progress)
 	var progCp *protocol.Progress
 	if input.Progress != nil {
-		cp := cloneProgress(*input.Progress)
+		cp := game.CloneProgress(*input.Progress)
 		progCp = &cp
 	}
 	return protocol.FarmFrame{

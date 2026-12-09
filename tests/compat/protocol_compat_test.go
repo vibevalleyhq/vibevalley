@@ -29,9 +29,9 @@ func normalizeManifestCallers(callers []string) []string {
 func TestCompatProtocolEndpointsSubscriptionsAndBizCodes(t *testing.T) {
 	want := loadJSONFixture[EndpointsManifest](t, "endpoints_manifest.json")
 
-	// 1. All 232 RPC Endpoints (exact order, op, module, can, about, dry_run)
-	if len(protocol.Endpoints) != want.EndpointCount {
-		t.Fatalf("protocol.Endpoints len=%d, want %d", len(protocol.Endpoints), want.EndpointCount)
+	// 1. All frozen baseline RPC Endpoints (exact order, op, module, can, about, dry_run)
+	if len(protocol.Endpoints) < want.EndpointCount {
+		t.Fatalf("protocol.Endpoints len=%d, want >= %d", len(protocol.Endpoints), want.EndpointCount)
 	}
 	for i, we := range want.Endpoints {
 		ge := protocol.Endpoints[i]

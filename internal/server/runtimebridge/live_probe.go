@@ -61,6 +61,20 @@ func (b *Bridge) detectEgressCountry(ctx context.Context) string {
 		b.egressMu.Unlock()
 		return cc
 	}
+	if ch := b.egressWait; ch != nil {
+		b.egressMu.Unlock()
+		select {
+		case <-ch:
+		case <-ctx.Done():
+			return ""
+		}
+		b.egressMu.Lock()
+		cc := b.egressCountry
+		b.egressMu.Unlock()
+		return cc
+	}
+	waitCh := make(chan struct{})
+	b.egressWait = waitCh
 	fn := b.DetectEgressCountry
 	b.egressMu.Unlock()
 
@@ -87,6 +101,8 @@ func (b *Bridge) detectEgressCountry(ctx context.Context) string {
 	b.egressMu.Lock()
 	b.egressCheckedAt = time.Now()
 	b.egressCountry = cc
+	b.egressWait = nil
+	close(waitCh)
 	b.egressMu.Unlock()
 	return cc
 }
@@ -102,6 +118,15 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 		return protocol.RuntimeInfo{}, false
 	}
 	applyBinPathOverride(norm, settings.BinPath)
+
+	if !includeModels {
+		if cached, hit := b.tryCachedRuntimeProbe(norm, settings); hit {
+			b.probeMu.Lock()
+			b.probeCache[norm] = cached
+			b.probeMu.Unlock()
+			return cached, true
+		}
+	}
 
 	instCtx, instCancel := context.WithTimeout(ctx, installProbeTimeout)
 	inst := convertRuntimeInstallation(rt.Installation(instCtx), norm)
@@ -175,6 +200,7 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 	b.probeMu.Lock()
 	b.probeCache[norm] = info
 	b.probeMu.Unlock()
+	b.savePersistedRuntimeProbe(ctx, norm, info)
 	return info, true
 }
 

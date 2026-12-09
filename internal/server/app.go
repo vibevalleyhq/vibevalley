@@ -12,8 +12,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
+	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
@@ -23,7 +24,7 @@ type TestOverrides struct {
 	Storage          *storage.Config
 	Clock            core.Clock
 	VoicePort        domains.LiveVoicePort
-	FakeRuntime      *domains.FakeRuntime
+	FakeRuntime      *servertest.FakeRuntime
 	ConnectorOptions *domains.ConnectorOptions
 	SkipHomeLock     bool
 }
@@ -33,7 +34,7 @@ type App struct {
 	router        *Router
 	inproc        *gateway.InProcBridge
 	homeLock      *env.HomeLock
-	sql           *storesql.Service
+	sql           *store.Service
 	store         *domains.Store
 	runtimeBridge *runtimebridge.Bridge
 	remote        *gateway.RemoteManager
@@ -48,14 +49,14 @@ func (a *App) Server() gateway.Server { return a.router }
 // Router returns the concrete Router.
 func (a *App) Router() *Router { return a.router }
 
-// InProc returns the zero-serialization in-process bridge for internal/desktop.
+// InProc returns the zero-serialization in-process bridge for the desktop client.
 func (a *App) InProc() *gateway.InProcBridge { return a.inproc }
 
 // Feed returns the lock-free 6-slice StateFeed.
 func (a *App) Feed() *feed.StateFeed { return a.store.Feed }
 
-// SQL returns the verified 37-table storesql.Service.
-func (a *App) SQL() *storesql.Service { return a.sql }
+// SQL returns the verified 37-table store.Service.
+func (a *App) SQL() *store.Service { return a.sql }
 
 // Ports returns the assembled non-RPC gateway ports (MCP, RemoteAuth, Media, Storage).
 func (a *App) Ports() gateway.GatewayPorts { return a.ports }
@@ -178,8 +179,17 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	settingSvc := domains.OpenSetting(store, cfg.DeepSeekAPIKey.Expose(), ghTok, string(backend.Kind()))
 	providerSvc := domains.NewProviderService(settingSvc)
 	repoSvc := domains.OpenRepo(store, settingSvc)
+	userSvc, err := domains.OpenUser(ctx, store, cfg.TeamMode, cfg.Channel)
+	if err != nil {
+		_ = tasks.Shutdown(2 * time.Second)
+		_ = sqlSvc.Close()
+		releaseLock()
+		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
+	}
 	issueSvc := domains.OpenIssue(ctx, store)
 	channelSvc := domains.OpenChannel(ctx, store)
+	channelSvc.SetUserService(userSvc)
+	userSvc.SetOnUserChange(channelSvc.PublishCollab)
 	issueSvc.SetRepoService(repoSvc)
 	issueSvc.SetChannelService(channelSvc)
 	connOpts := domains.DefaultConnectorOptions()
@@ -193,18 +203,19 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		}
 	}
 	connectorSvc := domains.OpenConnectorWithOptions(ctx, store, connOpts)
+	connectorSvc.SetOutboxSettingsProvider(settingSvc.ConnectorOutboxSettings)
 	cronSvc := domains.OpenCron(ctx, store)
 	gameSvc := domains.OpenGame(ctx, store)
 
 	voicePort := overrides.VoicePort
 	if voicePort == nil && cfg.FakeMode {
-		voicePort = domains.NewFakeVoicePort()
+		voicePort = servertest.NewFakeVoicePort()
 	}
 	voiceSvc := domains.OpenVoice(store, settingSvc, voicePort)
 
 	fakeRT := overrides.FakeRuntime
 	if fakeRT == nil && cfg.FakeMode {
-		fakeRT = domains.NewFakeRuntime()
+		fakeRT = servertest.NewFakeRuntime()
 	}
 	agentSvc := domains.OpenAgent(ctx, store, settingSvc, fakeRT)
 	noteSvc := domains.OpenNote(ctx, store)
@@ -281,21 +292,18 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	debugSvc := domains.NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS)
 	debugSvc.SetSources(domains.DebugSources{
 		Counts: func(c context.Context) protocol.DebugStateCounts {
-			issues := issueSvc.List(c, protocol.IssueFilter{Closed: new(true)})
-			sessions := agentSvc.SessionList(c, protocol.SessionListInput{})
-			channels := channelSvc.List(c)
-			agents := agentSvc.List(c)
-			repos := repoSvc.List(c)
-			notes, _ := noteSvc.List(c, protocol.NoteListRequest{})
-			jobs := mediaSvc.JobList(c)
+			cnt := func(tbl string) uint32 {
+				n, _ := sqlSvc.Database.TableCount(c, tbl)
+				return n
+			}
 			return protocol.DebugStateCounts{
-				Issues:    uint32(len(issues)),
-				Sessions:  uint32(len(sessions)),
-				Channels:  uint32(len(channels)),
-				Agents:    uint32(len(agents)),
-				Repos:     uint32(len(repos)),
-				Notes:     uint32(len(notes)),
-				MediaJobs: uint32(len(jobs)),
+				Issues:    cnt("issue"),
+				Sessions:  cnt("session"),
+				Channels:  cnt("channel"),
+				Agents:    cnt("agent"),
+				Repos:     cnt("repo"),
+				Notes:     cnt("note"),
+				MediaJobs: cnt("media_job"),
 			}
 		},
 		Runtimes: func() []protocol.DebugRuntimeSummary {
@@ -340,6 +348,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	ports := gateway.GatewayPorts{
 		MCP:        mcpSvc,
 		RemoteAuth: remoteMgr,
+		UserAuth:   userAuthAdapter{svc: userSvc},
 		Media:      mediaSvc,
 		Storage:    backend,
 		MachineWS:  rtBridge.MachineWSHandler(remoteMgr),
@@ -365,6 +374,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		agent:     agentSvc,
 		note:      noteSvc,
 		media:     mediaSvc,
+		user:      userSvc,
 		remote:    remoteMgr,
 		orch:      orch,
 	})

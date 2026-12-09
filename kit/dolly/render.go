@@ -3,7 +3,6 @@ package dolly
 import (
 	"fmt"
 	"image"
-	"image/color"
 	"math"
 	"os/exec"
 	"runtime"
@@ -905,150 +904,6 @@ func applyVignetteRGBA(img *image.RGBA, strength float64) {
 	}
 }
 
-// ApplyRoundedClipRGBA masks img in-place to a rounded rectangle using smooth SDF anti-aliasing.
-func ApplyRoundedClipRGBA(img *image.RGBA, x, y, w, h, radius float64) {
-	if img == nil || w <= 0 || h <= 0 {
-		return
-	}
-	b := img.Bounds()
-	r := max(0.0, min(radius, min(w, h)*0.5))
-	cx := x + w*0.5
-	cy := y + h*0.5
-	hx := w*0.5 - r
-	hy := h*0.5 - r
-	for py := b.Min.Y; py < b.Max.Y; py++ {
-		for px := b.Min.X; px < b.Max.X; px++ {
-			qx := math.Abs(float64(px)+0.5-cx) - hx
-			qy := math.Abs(float64(py)+0.5-cy) - hy
-			dist := math.Hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - r
-			if dist > 0.5 {
-				off := img.PixOffset(px, py)
-				img.Pix[off], img.Pix[off+1], img.Pix[off+2], img.Pix[off+3] = 0, 0, 0, 0
-			} else if dist > -0.5 {
-				cov := 0.5 - dist
-				off := img.PixOffset(px, py)
-				img.Pix[off] = clampU8(float64(img.Pix[off]) * cov)
-				img.Pix[off+1] = clampU8(float64(img.Pix[off+1]) * cov)
-				img.Pix[off+2] = clampU8(float64(img.Pix[off+2]) * cov)
-				img.Pix[off+3] = clampU8(float64(img.Pix[off+3]) * cov)
-			}
-		}
-	}
-}
-
-// ApplyDropShadowRGBA composites a blurred colored drop shadow of src onto dst at offset (dx, dy).
-func ApplyDropShadowRGBA(dst, src *image.RGBA, dx, dy, blur int, col color.NRGBA) {
-	if dst == nil || src == nil {
-		return
-	}
-	sb := src.Bounds()
-	w, h := sb.Dx(), sb.Dy()
-	if w <= 0 || h <= 0 {
-		return
-	}
-	rad := max(0, min(24, blur))
-	alpha := make([]float64, w*h)
-	for y := range h {
-		for x := range w {
-			off := src.PixOffset(sb.Min.X+x, sb.Min.Y+y)
-			alpha[y*w+x] = float64(src.Pix[off+3]) / 255.0
-		}
-	}
-	if rad > 0 {
-		tmp := make([]float64, len(alpha))
-		win := float64(2*rad + 1)
-		for y := range h {
-			for x := range w {
-				sum := 0.0
-				for k := -rad; k <= rad; k++ {
-					sx := max(0, min(w-1, x+k))
-					sum += alpha[y*w+sx]
-				}
-				tmp[y*w+x] = sum / win
-			}
-		}
-		for y := range h {
-			for x := range w {
-				sum := 0.0
-				for k := -rad; k <= rad; k++ {
-					sy := max(0, min(h-1, y+k))
-					sum += tmp[sy*w+x]
-				}
-				alpha[y*w+x] = sum / win
-			}
-		}
-	}
-	db := dst.Bounds()
-	ca := float64(col.A) / 255.0
-	for y := range h {
-		ty := sb.Min.Y + y + dy
-		if ty < db.Min.Y || ty >= db.Max.Y {
-			continue
-		}
-		for x := range w {
-			tx := sb.Min.X + x + dx
-			if tx < db.Min.X || tx >= db.Max.X {
-				continue
-			}
-			a := alpha[y*w+x] * ca
-			if a <= 0.001 {
-				continue
-			}
-			blendPixelOver(dst, tx, ty, float64(col.R), float64(col.G), float64(col.B), a)
-		}
-	}
-}
-
-// FillLinearGradientRGBA fills rect in img with a smooth linear gradient across stops.
-func FillLinearGradientRGBA(img *image.RGBA, rect image.Rectangle, x1, y1, x2, y2 float64, stops []DollyGradientStop) {
-	if img == nil || len(stops) == 0 {
-		return
-	}
-	r := rect.Intersect(img.Bounds())
-	if r.Empty() {
-		return
-	}
-	dx, dy := x2-x1, y2-y1
-	denom := dx*dx + dy*dy
-	if denom < 1e-9 {
-		denom = 1
-	}
-	w, h := float64(r.Dx()), float64(r.Dy())
-	for py := r.Min.Y; py < r.Max.Y; py++ {
-		ny := (float64(py-r.Min.Y) + 0.5) / max(1.0, h)
-		for px := r.Min.X; px < r.Max.X; px++ {
-			nx := (float64(px-r.Min.X) + 0.5) / max(1.0, w)
-			t := max(0.0, min(1.0, ((nx-x1)*dx+(ny-y1)*dy)/denom))
-			cr, cg, cb, ca := sampleGradientStops(stops, t)
-			blendPixelOver(img, px, py, cr, cg, cb, ca)
-		}
-	}
-}
-
-// FillRadialGradientRGBA fills rect in img with a smooth radial gradient across stops.
-func FillRadialGradientRGBA(img *image.RGBA, rect image.Rectangle, cx, cy, rad float64, stops []DollyGradientStop) {
-	if img == nil || len(stops) == 0 {
-		return
-	}
-	r := rect.Intersect(img.Bounds())
-	if r.Empty() {
-		return
-	}
-	if rad <= 1e-6 {
-		rad = 0.5
-	}
-	w, h := float64(r.Dx()), float64(r.Dy())
-	for py := r.Min.Y; py < r.Max.Y; py++ {
-		ny := (float64(py-r.Min.Y) + 0.5) / max(1.0, h)
-		for px := r.Min.X; px < r.Max.X; px++ {
-			nx := (float64(px-r.Min.X) + 0.5) / max(1.0, w)
-			t := max(0.0, min(1.0, math.Hypot(nx-cx, ny-cy)/rad))
-			cr, cg, cb, ca := sampleGradientStops(stops, t)
-			blendPixelOver(img, px, py, cr, cg, cb, ca)
-		}
-	}
-}
-
 // DrawSpriteRGBA composites src onto dst at (dx, dy) with alpha blending and global opacity.
 func DrawSpriteRGBA(dst, src *image.RGBA, dx, dy int, opacity float64) {
 	if dst == nil || src == nil || opacity <= 0 {
@@ -1085,41 +940,6 @@ func DrawSpriteRGBA(dst, src *image.RGBA, dx, dy int, opacity float64) {
 // CompositeAlphaRGBA composites src over dst at origin (0, 0) with opacity in [0, 1].
 func CompositeAlphaRGBA(dst, src *image.RGBA, opacity float64) {
 	DrawSpriteRGBA(dst, src, 0, 0, opacity)
-}
-
-func sampleGradientStops(stops []DollyGradientStop, t float64) (r, g, b, a float64) {
-	parseStop := func(s DollyGradientStop) (float64, float64, float64, float64) {
-		col, err := style.ReadColor(s.Color)
-		if err != nil {
-			return 128, 128, 128, 1
-		}
-		op := col.A
-		if s.Opacity != nil {
-			op *= max(0.0, min(1.0, *s.Opacity))
-		}
-		return col.R * 255, col.G * 255, col.B * 255, op
-	}
-	if len(stops) == 1 || t <= stops[0].Offset {
-		return parseStop(stops[0])
-	}
-	last := stops[len(stops)-1]
-	if t >= last.Offset {
-		return parseStop(last)
-	}
-	for i := 0; i+1 < len(stops); i++ {
-		s0, s1 := stops[i], stops[i+1]
-		if t >= s0.Offset && t <= s1.Offset {
-			span := s1.Offset - s0.Offset
-			u := 0.0
-			if span > 1e-9 {
-				u = (t - s0.Offset) / span
-			}
-			r0, g0, b0, a0 := parseStop(s0)
-			r1, g1, b1, a1 := parseStop(s1)
-			return r0 + (r1-r0)*u, g0 + (g1-g0)*u, b0 + (b1-b0)*u, a0 + (a1-a0)*u
-		}
-	}
-	return parseStop(last)
 }
 
 func blendPixelOver(dst *image.RGBA, x, y int, sr, sg, sb, sa float64) {

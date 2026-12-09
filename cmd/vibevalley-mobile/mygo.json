@@ -1,0 +1,14 @@
+{
+  "name": "VibeValley",
+  "slug": "vibevalley-mobile",
+  "identifier": "dev.vibevalley.mobile",
+  "version": "0.9.0",
+  "main": ".",
+  "icon": "../../assets/brand/appicon-release.png",
+  "urlSchemes": [
+    "vibevalley"
+  ],
+  "ios": {
+    "multipleWindows": true
+  }
+}

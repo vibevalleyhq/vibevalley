@@ -5,7 +5,7 @@ import (
 	"strings"
 )
 
-func init() {
+func registerDiag_state() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramState,
 		Section: "state",

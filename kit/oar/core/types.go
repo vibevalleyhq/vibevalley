@@ -1062,54 +1062,6 @@ const (
 	ToolActionOther      ToolAction = "Other"
 )
 
-// ClassifyToolAction mirrors Rust's `tool_action(name, input)`.
-func ClassifyToolAction(name string, input json.RawMessage) ToolAction {
-	if len(input) > 0 {
-		var probe struct {
-			Kind string `json:"kind"`
-			Tool string `json:"tool"`
-		}
-		if json.Unmarshal(input, &probe) == nil {
-			switch probe.Kind {
-			case "execute":
-				return ToolActionRunCommand
-			case "read":
-				return ToolActionReadFile
-			case "edit", "write", "append", "delete", "move":
-				return ToolActionEditFile
-			case "search":
-				return ToolActionSearch
-			case "fetch":
-				return ToolActionWeb
-			}
-			if name == "collabAgentToolCall" && probe.Tool == "wait" {
-				return ToolActionWait
-			}
-		}
-	}
-	switch name {
-	case "Bash", "BashOutput", "shell", "exec_command", "local_shell", "commandExecution",
-		"execute", "run_command", "command_status", "send_command_input":
-		return ToolActionRunCommand
-	case "Read", "NotebookRead", "read_file", "read", "view_file", "view_file_outline", "view_code_item":
-		return ToolActionReadFile
-	case "Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "fileChange", "edit",
-		"edit_file", "write", "write_file", "create_file", "delete", "move", "write_to_file",
-		"replace_file_content", "multi_replace_file_content":
-		return ToolActionEditFile
-	case "Grep", "Glob", "LS", "search", "grep_search", "find_by_name", "list_dir":
-		return ToolActionSearch
-	case "WebFetch", "WebSearch", "web_search", "webSearch", "fetch", "read_url_content", "search_web":
-		return ToolActionWeb
-	case "mcpToolCall":
-		return ToolActionMcp
-	}
-	if strings.HasPrefix(name, "mcp__") || strings.HasPrefix(name, "mcp:") {
-		return ToolActionMcp
-	}
-	return ToolActionOther
-}
-
 // EventType is the serde "type" tag of EventKind.
 type EventType string
 

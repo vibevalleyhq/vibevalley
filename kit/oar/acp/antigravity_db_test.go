@@ -324,3 +324,102 @@ func TestReusesCachedReadonlyConnectionAndInvalidatesOnInodeChange(t *testing.T)
 		t.Fatalf("inode change must invalidate cached handle and reopen: got %d <= %d", got, opensAfterFirst)
 	}
 }
+
+func encodeTestVarintField(fieldNo uint32, val uint64, out *[]byte) {
+	encodeTestVarint((uint64(fieldNo)<<3)|0, out)
+	encodeTestVarint(val, out)
+}
+
+func buildCortexStepErrorProto(userMsg, shortErr, detailErr, errorID string) []byte {
+	var metaIDs []byte
+	encodeTestLenField(1, []byte("0b65d13f-23a7-4e4e-bce6-da3d9d5b6fe2"), &metaIDs)
+	encodeTestVarintField(2, 616, &metaIDs)
+	encodeTestVarintField(3, 204, &metaIDs)
+	encodeTestLenField(4, []byte("ec34393f-c3a4-4692-8e71-bd341ded7523"), &metaIDs)
+
+	var meta []byte
+	encodeTestLenField(20, metaIDs, &meta)
+	encodeTestLenField(35, []byte("660fc0b770c44f06a78d6cfaf4014553"), &meta)
+
+	var innerErr []byte
+	if userMsg != "" {
+		encodeTestLenField(1, []byte(userMsg), &innerErr)
+	}
+	if shortErr != "" {
+		encodeTestLenField(2, []byte(shortErr), &innerErr)
+	}
+	if detailErr != "" {
+		encodeTestLenField(3, []byte(detailErr), &innerErr)
+	}
+	if errorID != "" {
+		encodeTestLenField(6, []byte(errorID), &innerErr)
+	}
+	encodeTestVarintField(7, 4, &innerErr)
+
+	var errStep []byte
+	encodeTestLenField(3, innerErr, &errStep)
+	encodeTestVarintField(5, 1, &errStep)
+
+	var step []byte
+	encodeTestVarintField(1, uint64(StepTypeErrorMessage), &step)
+	encodeTestVarintField(4, 3, &step)
+	encodeTestLenField(5, meta, &step)
+	if len(innerErr) > 0 {
+		encodeTestLenField(24, errStep, &step)
+	}
+	return step
+}
+
+func TestParseErrorPayloadExtractsCortexStepProtobufWithoutLeakingMetadataUUIDs(t *testing.T) {
+	// Terminal error with user-facing field 1 + technical field 2 + StepMetadata UUIDs.
+	networkProto := buildCortexStepErrorProto(
+		"There was a network issue connecting to the server, please try again.",
+		`agent executor error: request failed: Post "https://example.test/v1": dial tcp 192.0.2.1:443: i/o timeout`,
+		`agent executor error: dial tcp 192.0.2.1:443: i/o timeout\n(1) stack frame`,
+		"0b65d13f-23a7-4e4e-bce6-da3d9d5b6fe2-616",
+	)
+	got := ParseErrorPayload(networkProto)
+	want := "There was a network issue connecting to the server, please try again."
+	if got.Message != want {
+		t.Fatalf("user-facing protobuf error: got %q, want %q", got.Message, want)
+	}
+
+	// Retry-attempt error with no field 1: falls back to field 2 technical error.
+	attemptProto := buildCortexStepErrorProto(
+		"",
+		`API error (attempt 8): request failed: dial tcp 192.0.2.1:443: i/o timeout`,
+		"",
+		"0b65d13f-23a7-4e4e-bce6-da3d9d5b6fe2-615",
+	)
+	gotAttempt := ParseErrorPayload(attemptProto)
+	wantAttempt := `API error (attempt 8): request failed: dial tcp 192.0.2.1:443: i/o timeout`
+	if gotAttempt.Message != wantAttempt {
+		t.Fatalf("attempt protobuf error: got %q, want %q", gotAttempt.Message, wantAttempt)
+	}
+
+	// Protobuf error carrying structured HTTP 429 + quota metadata in field 2/3.
+	quotaProto := buildCortexStepErrorProto(
+		"Model quota exhausted",
+		"Error 429, Message: Resource has been exhausted, Status: RESOURCE_EXHAUSTED",
+		`reason:QUOTA_EXHAUSTED quotaResetDelay:"30s"`,
+		"0b65d13f-23a7-4e4e-bce6-da3d9d5b6fe2-617",
+	)
+	gotQuota := ParseErrorPayload(quotaProto)
+	if gotQuota.StatusCode == nil || *gotQuota.StatusCode != 429 || !gotQuota.QuotaExhausted || gotQuota.RetryHint == nil || *gotQuota.RetryHint != "30s" {
+		t.Fatalf("quota protobuf error: got %+v", gotQuota)
+	}
+
+	// Metadata-only protobuf without error text must fall back to generic message, never UUID wire bytes.
+	metaOnly := buildCortexStepErrorProto("", "", "", "")
+	gotMetaOnly := ParseErrorPayload(metaOnly)
+	if gotMetaOnly.Message != "Antigravity reported an upstream error" {
+		t.Fatalf("metadata-only protobuf: got %q", gotMetaOnly.Message)
+	}
+
+	// Corrupted/truncated binary fallback still skips UUID-only wire noise lines.
+	corrupted := []byte("\xff\xfe\n$0b65d13f-23a7-4e4e-bce6-da3d9d5b6fe2 \"$ec34393f-c3a4-4692-8e71-bd341ded7523\nupstream connection reset by peer\x00")
+	gotCorrupted := ParseErrorPayload(corrupted)
+	if gotCorrupted.Message != "upstream connection reset by peer" {
+		t.Fatalf("corrupted fallback: got %q", gotCorrupted.Message)
+	}
+}

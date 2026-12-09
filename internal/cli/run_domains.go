@@ -15,6 +15,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
 func runSchema(client *Client, cmd SchemaCmd) *Failure {
@@ -41,10 +42,6 @@ func callRawPrint(ctx context.Context, client *Client, op string, input any) *Fa
 		return string(raw)
 	})
 	return nil
-}
-
-func mutateRawPrint(ctx context.Context, client *Client, command, op, dryRunOp string, input any) *Failure {
-	return client.Mutate(ctx, command, op, dryRunOp, input, nil, nil)
 }
 
 func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *RootCLI) *Failure {
@@ -680,14 +677,15 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return runDebugDiscover(client)
 	case "debug version":
 		return runDebugHTTPGet(ctx, client, "/json/version")
-	case "debug targets":
-		return runDebugHTTPGet(ctx, client, "/json/list")
 	case "debug state":
-		return runDebugVDPCall(ctx, client, string(protocol.VdpCommandShellGetState), "")
+		return runDebugVDPCall(ctx, client, string(vdpproto.VdpCommandShellGetState), "")
 	case "debug call":
 		return runDebugVDPCall(ctx, client, root.Debug.Call.Method, root.Debug.Call.Params)
 
 	default:
+		if f, ok := dispatchUserCommand(ctx, client, cmdPath, root); ok {
+			return f
+		}
 		return UsageFailure("UnknownSubcommand", "unhandled command: "+cmdPath)
 	}
 }
@@ -786,7 +784,7 @@ func showFilteredBoardIssue(client *Client, target, data string) *Failure {
 
 var discoverLocalVDPEndpoints = env.DiscoverLocalDebugEndpoints
 
-func discoverVDPList(client *Client) []protocol.VdpEndpointInfo {
+func discoverVDPList(client *Client) []vdpproto.VdpEndpointInfo {
 	var extra []string
 	if client != nil && strings.TrimSpace(client.Home) != "" {
 		extra = []string{client.Home}
@@ -794,10 +792,10 @@ func discoverVDPList(client *Client) []protocol.VdpEndpointInfo {
 	return discoverLocalVDPEndpoints(extra)
 }
 
-func resolveLiveVDPEndpoint(client *Client) (protocol.VdpEndpointInfo, *Failure) {
+func resolveLiveVDPEndpoint(client *Client) (vdpproto.VdpEndpointInfo, *Failure) {
 	eps := discoverVDPList(client)
 	if len(eps) == 0 {
-		return protocol.VdpEndpointInfo{}, NewFailure(ExitUnreachable, "VDP", "no live VibeValley VDP debug endpoint discovered")
+		return vdpproto.VdpEndpointInfo{}, NewFailure(ExitUnreachable, "VDP", "no live VibeValley VDP debug endpoint discovered")
 	}
 	return eps[0], nil
 }
@@ -869,13 +867,13 @@ func runDebugDiscover(client *Client) *Failure {
 	if len(eps) == 0 {
 		return NewFailure(ExitUnreachable, "VDP", "no live VibeValley VDP debug endpoint discovered")
 	}
-	versions := make([]protocol.VdpVersionInfo, 0, len(eps))
+	versions := make([]vdpproto.VdpVersionInfo, 0, len(eps))
 	for _, ep := range eps {
 		versions = append(versions, ep.VersionInfo())
 	}
 	client.Output.Show(versions, func() string {
-		return FormatList(versions, "", func(v protocol.VdpVersionInfo) string {
-			return Line(v.Channel, fmt.Sprintf("pid %d", v.Pid), v.HttpUrl, v.AppVersion)
+		return FormatList(versions, "", func(v vdpproto.VdpVersionInfo) string {
+			return Line(v.Channel, fmt.Sprintf("pid %d", v.Pid), v.HttpUrl, v.AutomationSocket, v.AppVersion)
 		})
 	})
 	return nil

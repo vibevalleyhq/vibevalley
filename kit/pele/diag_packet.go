@@ -668,7 +668,7 @@ func (m *PacketModel) draw(ctx *RenderContext, down bool) Rendered {
 	}, content.String())
 }
 
-func init() {
+func registerDiag_packet() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramPacket,
 		Section: "packet",

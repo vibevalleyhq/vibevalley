@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/storesql"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
 
@@ -87,19 +87,20 @@ type connectorSigningIn struct {
 	VerifyCode string
 }
 
-// ConnectorService manages external IM bridges (Feishu, QQ, Weixin) persisted via storesql.ConnectorService.
+// ConnectorService manages external IM bridges (Feishu, QQ, Weixin) persisted via store.ConnectorService.
 type ConnectorService struct {
-	opMu      sync.Mutex
-	mu        sync.Mutex
-	store     *Store
-	opts      ConnectorOptions
-	wx        *weixinClient
-	host      ConnectorHost
-	pairCodes map[protocol.ConnectorID]string
-	onChange  func(context.Context)
+	opMu           sync.Mutex
+	mu             sync.Mutex
+	store          *Store
+	opts           ConnectorOptions
+	wx             *weixinClient
+	host           ConnectorHost
+	pairCodes      map[protocol.ConnectorID]string
+	onChange       func(context.Context)
+	outboxSettings func() protocol.ConnectorOutboxSettings
 
 	wxGen         *core.TaskGroup
-	wxAcct        *storesql.ConnectorAccountRow
+	wxAcct        *store.ConnectorAccountRow
 	wxSigning     *connectorSigningIn
 	wxPendingChan *string
 	wxErr         string
@@ -109,7 +110,7 @@ type ConnectorService struct {
 	closing       atomic.Bool
 }
 
-// OpenConnector initializes ConnectorService with default options backed by storesql.ConnectorService.
+// OpenConnector initializes ConnectorService with default options backed by store.ConnectorService.
 func OpenConnector(ctx context.Context, store *Store) *ConnectorService {
 	return OpenConnectorWithOptions(ctx, store, DefaultConnectorOptions())
 }
@@ -235,7 +236,7 @@ func (c *ConnectorService) Close() {
 	}
 }
 
-// Statuses returns all connector statuses from storesql.ConnectorService in deterministic order.
+// Statuses returns all connector statuses from store.ConnectorService in deterministic order.
 func (c *ConnectorService) Statuses(ctx context.Context) []protocol.ConnectorStatus {
 	out := make([]protocol.ConnectorStatus, 0, len(protocol.AllConnectorIDs))
 	for _, id := range protocol.AllConnectorIDs {
@@ -358,7 +359,7 @@ func (c *ConnectorService) weixinStatusOf(ctx context.Context) protocol.Connecto
 	return st
 }
 
-// Login starts connector pairing or connects with app credentials via storesql.ConnectorService.
+// Login starts connector pairing or connects with app credentials via store.ConnectorService.
 func (c *ConnectorService) Login(ctx context.Context, req protocol.ConnectorLoginInput) (protocol.ConnectorStatus, *protocol.ApiError) {
 	id, ok := protocol.ParseConnectorID(req.Id)
 	if !ok {
@@ -611,13 +612,13 @@ func (c *ConnectorService) runWeixinReceive(ctx context.Context) {
 			if len(msgs) == 0 && nextCursor == "" {
 				return nil
 			}
-			rows := make([]storesql.ConnectorInboundRow, 0, len(msgs))
+			rows := make([]store.ConnectorInboundRow, 0, len(msgs))
 			for _, m := range msgs {
 				extID := m.ID
 				if extID == "" {
 					extID = NewID("wx")
 				}
-				rows = append(rows, storesql.ConnectorInboundRow{
+				rows = append(rows, store.ConnectorInboundRow{
 					ID:     extID,
 					From:   m.From,
 					Text:   m.Text,
@@ -804,7 +805,7 @@ type connectorOutboxBatch struct {
 	pieces    []string
 }
 
-func coalesceWeixinOutbox(rows []storesql.ConnectorOutgoingRow) []connectorOutboxBatch {
+func coalesceWeixinOutbox(rows []store.ConnectorOutgoingRow) []connectorOutboxBatch {
 	var batches []connectorOutboxBatch
 	byMsg := make(map[string]int, len(rows))
 	for _, r := range rows {
@@ -852,6 +853,7 @@ func (c *ConnectorService) drainWeixinOutbox(ctx context.Context) bool {
 		return true
 	}
 	_, _ = c.store.SQL.Connector.ReclaimExpiredOutbox(ctx, nowMS)
+	c.EnforceOutboxPolicy(ctx, protocol.ConnectorIDWeixin)
 	rows, err := c.store.SQL.Connector.PendingOutgoingDue(ctx, protocol.ConnectorIDWeixin, nowMS)
 	if err != nil {
 		c.setWeixinErr(ctx, err.Error())
@@ -861,7 +863,7 @@ func (c *ConnectorService) drainWeixinOutbox(ctx context.Context) bool {
 		return true
 	}
 
-	leaseMS := storesql.DefaultConnectorOutboxLeaseMs
+	leaseMS := store.DefaultConnectorOutboxLeaseMs
 	batches := coalesceWeixinOutbox(rows)
 	for _, batch := range batches {
 		claimed, err := c.store.SQL.Connector.ClaimOutgoing(ctx, batch.seqs, c.store.NowMS(), leaseMS)
@@ -986,7 +988,7 @@ func (c *ConnectorService) Verify(ctx context.Context, req protocol.ConnectorVer
 	return c.statusOf(ctx, id), nil
 }
 
-// Logout disconnects a connector via storesql.ConnectorService.
+// Logout disconnects a connector via store.ConnectorService.
 func (c *ConnectorService) Logout(ctx context.Context, req protocol.ConnectorLogoutInput) (protocol.ConnectorStatus, *protocol.ApiError) {
 	id, ok := protocol.ParseConnectorID(req.Id)
 	if !ok {
@@ -1026,7 +1028,7 @@ func (c *ConnectorService) Logout(ctx context.Context, req protocol.ConnectorLog
 	return c.statusOf(ctx, id), nil
 }
 
-// SetChannel binds a connector's routing to a VibeValley channel via storesql.ConnectorService.
+// SetChannel binds a connector's routing to a VibeValley channel via store.ConnectorService.
 func (c *ConnectorService) SetChannel(ctx context.Context, req protocol.ConnectorChannelSetInput) (protocol.ConnectorStatus, *protocol.ApiError) {
 	id, ok := protocol.ParseConnectorID(req.Id)
 	if !ok {
@@ -1098,17 +1100,8 @@ func (c *ConnectorService) OfferChannelMessage(ctx context.Context, msg protocol
 		return
 	}
 	if added, err := c.store.SQL.Connector.AddOutgoingOnce(ctx, protocol.ConnectorIDWeixin, msg.Id, pieces, c.store.NowMS()); err == nil && added {
+		c.EnforceOutboxPolicy(ctx, protocol.ConnectorIDWeixin)
 		c.wakeWeixinWorker()
 		c.notifyChange(ctx)
 	}
-}
-
-// PruneHistory removes delivered connector history older than the retention window.
-func (c *ConnectorService) PruneHistory(ctx context.Context) {
-	if c.store == nil || c.store.SQL == nil || c.store.SQL.Connector == nil {
-		return
-	}
-	const keptMS = 30 * 24 * 60 * 60 * 1000
-	cutoff := c.store.NowMS() - keptMS
-	_ = c.store.SQL.Connector.Prune(ctx, cutoff)
 }

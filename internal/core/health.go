@@ -51,6 +51,30 @@ func healthRepoMatches(issueRepo *string, repoName string) bool {
 // AssessRepoHealth evaluates deterministic health (on_track / at_risk / off_track) for one repo
 // from already-derived issues and repo commit recency.
 func AssessRepoHealth(repo RepoHealthInput, issues []protocol.Issue, evaluatedAt int64) protocol.RepoHealth {
+	settled := buildSettledIssueSet(issues)
+	return assessRepoHealthWithSettled(repo, issues, settled, evaluatedAt)
+}
+
+func buildSettledIssueSet(issues []protocol.Issue) map[protocol.IssueId]struct{} {
+	settled := make(map[protocol.IssueId]struct{}, len(issues))
+	for i := range issues {
+		if issues[i].Status.IsClosed() {
+			settled[issues[i].Id] = struct{}{}
+		}
+	}
+	return settled
+}
+
+func hasOpenBlockerWithSettled(issue *protocol.Issue, settled map[protocol.IssueId]struct{}) bool {
+	for _, dep := range issue.BlockedBy {
+		if _, done := settled[dep]; !done {
+			return true
+		}
+	}
+	return false
+}
+
+func assessRepoHealthWithSettled(repo RepoHealthInput, issues []protocol.Issue, settled map[protocol.IssueId]struct{}, evaluatedAt int64) protocol.RepoHealth {
 	var openIssues int64
 	var inProgressIssues int64
 	var inReviewIssues int64
@@ -72,7 +96,7 @@ func AssessRepoHealth(repo RepoHealthInput, issues []protocol.Issue, evaluatedAt
 		case protocol.IssueStatusInReview:
 			inReviewIssues++
 		}
-		if len(BlockedIssues(*issue, issues)) > 0 {
+		if hasOpenBlockerWithSettled(issue, settled) {
 			blockedCount++
 		}
 		switch issue.Stage.State {
@@ -162,9 +186,10 @@ func AssessReposHealth(repos []RepoHealthInput, issues []protocol.Issue, session
 	sort.Slice(sorted, func(i, j int) bool {
 		return sorted[i].Name < sorted[j].Name
 	})
+	settled := buildSettledIssueSet(effectiveIssues)
 	out := make([]protocol.RepoHealth, len(sorted))
 	for i, r := range sorted {
-		out[i] = AssessRepoHealth(r, effectiveIssues, evaluatedAt)
+		out[i] = assessRepoHealthWithSettled(r, effectiveIssues, settled, evaluatedAt)
 	}
 	return out
 }
@@ -246,17 +271,51 @@ func SuggestBacklogTriage(
 		return backlog[i].Number < backlog[j].Number
 	})
 
+	settled := buildSettledIssueSet(issues)
+	// Pre-tokenize open issue titles once (O(I)) instead of O(B * I) inside the nested duplicate loop.
+	type openTitleEntry struct {
+		issue  *protocol.Issue
+		tokens map[string]bool
+	}
+	openEntries := make([]openTitleEntry, 0, len(issues))
+	for idx := range issues {
+		if !issues[idx].Status.IsClosed() {
+			openEntries = append(openEntries, openTitleEntry{
+				issue:  &issues[idx],
+				tokens: healthTitleTokens(issues[idx].Title),
+			})
+		}
+	}
+	tokensOverlap := func(a, b map[string]bool) bool {
+		if len(a) < 2 || len(b) < 2 {
+			return false
+		}
+		small, big := a, b
+		if len(big) < len(small) {
+			small, big = big, small
+		}
+		shared := 0
+		for tok := range small {
+			if big[tok] {
+				shared++
+			}
+		}
+		return shared >= 2 && float64(shared)/float64(len(small)) >= 0.6
+	}
+
 	for _, issue := range backlog {
+		issueTokens := healthTitleTokens(issue.Title)
 		var dupTarget *protocol.Issue
-		for idx := range issues {
-			other := &issues[idx]
-			if other.Id != issue.Id &&
-				!other.Status.IsClosed() &&
-				!healthHasDuplicateRelation(issue, other.Id) &&
-				healthTitlesLookDuplicate(issue.Title, other.Title) &&
-				(briefOptStrEqual(issue.Repo, other.Repo) || issue.Repo == nil || other.Repo == nil) {
-				dupTarget = other
-				break
+		if len(issueTokens) >= 2 {
+			for idx := range openEntries {
+				other := openEntries[idx].issue
+				if other.Id != issue.Id &&
+					!healthHasDuplicateRelation(issue, other.Id) &&
+					(briefOptStrEqual(issue.Repo, other.Repo) || issue.Repo == nil || other.Repo == nil) &&
+					tokensOverlap(issueTokens, openEntries[idx].tokens) {
+					dupTarget = other
+					break
+				}
 			}
 		}
 		if dupTarget != nil {
@@ -341,7 +400,7 @@ func SuggestBacklogTriage(
 			}
 		}
 
-		readyToPromote := len(BlockedIssues(*issue, issues)) == 0 &&
+		readyToPromote := !hasOpenBlockerWithSettled(issue, settled) &&
 			issue.Repo != nil && strings.TrimSpace(*issue.Repo) != "" &&
 			issue.Acceptance != nil && issue.Acceptance.Total > 0 &&
 			evaluatedAt > 0 &&

@@ -340,6 +340,6 @@ func (g *GameService) PublishFarm(ctx context.Context) {
 }
 
 func (g *GameService) publishFrame(ctx context.Context, frame protocol.FarmFrame) {
-	frame.Seq = g.store.NextSeq(ctx)
+	frame.Seq = g.store.NextSliceSeq()
 	g.store.Feed.PublishFarm(frame)
 }

@@ -36,6 +36,7 @@ type RootCLI struct {
 	State   StateCmd   `cmd:"" help:"Snapshot or stream state slices from /api/v1/slice/<name>."`
 	Setting SettingCmd `cmd:"" help:"Read, validate, and update server settings."`
 	Auth    AuthCmd    `cmd:"" help:"Manage CLI authentication credentials and active server identity."`
+	User    UserCmd    `cmd:"" help:"Manage team users, profiles, and invitations."`
 	Remote  RemoteCmd  `cmd:"" help:"Manage remote access listener, pairing codes, and paired devices."`
 	Machine MachineCmd `cmd:"" help:"List execution machines and run the outbound machine daemon."`
 	Doctor  DoctorCmd  `cmd:"" help:"Verify home, server, SSE slice stream, runtimes, and model key."`
@@ -51,18 +52,107 @@ type SchemaCmd struct {
 // ── Infra commands ───────────────────────────────────────────────────────────
 
 type AuthCmd struct {
-	Login  AuthLoginCmd  `cmd:"" help:"Pair with a remote server via pairing code, pair URL, or Bearer token."`
-	Whoami AuthWhoamiCmd `cmd:"" help:"Verify active authentication identity and probe server connectivity."`
-	Status AuthStatusCmd `cmd:"" help:"Show active server target, auth mode, stored device info, and connectivity."`
-	Logout AuthLogoutCmd `cmd:"" help:"Remove stored credentials from <home>/auth.json."`
+	Login     AuthLoginCmd     `cmd:"" help:"Authenticate with a server via team password, pairing code, pair URL, or Bearer token."`
+	Bootstrap AuthBootstrapCmd `cmd:"" help:"Initialize the first owner account on a fresh team server."`
+	Register  AuthRegisterCmd  `cmd:"" help:"Register a team account using an invitation code."`
+	Token     AuthTokenCmd     `cmd:"" help:"Manage personal access tokens (vv_pat_) and sessions."`
+	Whoami    AuthWhoamiCmd    `cmd:"" help:"Verify active authentication identity and probe server connectivity."`
+	Status    AuthStatusCmd    `cmd:"" help:"Show active server target, auth mode, stored device info, and connectivity."`
+	Logout    AuthLogoutCmd    `cmd:"" help:"Remove stored credentials from <home>/auth.json."`
 }
 
 type AuthLoginCmd struct {
-	ServerURL string  `arg:"" optional:"" help:"Remote server base URL (optional when --pair-url or --server is set)."`
-	Code      *string `name:"code" help:"One-time 6-character pairing code from 'vibevalley remote code'."`
-	PairURL   *string `name:"pair-url" help:"Pairing deep link (vibevalley://pair?url=...&code=...)."`
-	Name      *string `name:"name" help:"Device display name recorded on the server."`
-	Scope     *string `name:"scope" help:"Requested Bearer token scope (default remote:default)."`
+	ServerURL   string  `arg:"" optional:"" help:"Remote server base URL (optional when --pair-url or --server is set)."`
+	User        *string `name:"user" help:"Team user handle or email for password login."`
+	Password    *string `name:"password" help:"Team user password."`
+	PasswordEnv *string `name:"password-env" help:"Environment variable holding team user password."`
+	Code        *string `name:"code" help:"One-time 6-character pairing code from 'vibevalley remote code'."`
+	PairURL     *string `name:"pair-url" help:"Pairing deep link (vibevalley://pair?url=...&code=...)."`
+	Name        *string `name:"name" help:"Device display name recorded on the server."`
+	Scope       *string `name:"scope" help:"Requested Bearer token scope (default remote:default)."`
+}
+
+type AuthBootstrapCmd struct {
+	ServerURL   string  `arg:"" optional:"" help:"Team server base URL."`
+	Handle      string  `name:"handle" required:"" help:"Owner handle (lowercase [a-z0-9._-])."`
+	Name        *string `name:"name" help:"Owner display name."`
+	Email       *string `name:"email" help:"Optional email address."`
+	Password    *string `name:"password" help:"Owner password (min 8 chars)."`
+	PasswordEnv *string `name:"password-env" help:"Environment variable holding password."`
+	DeviceName  *string `name:"device-name" help:"Device label for this session."`
+}
+
+type AuthRegisterCmd struct {
+	ServerURL   string  `arg:"" optional:"" help:"Team server base URL."`
+	Invite      string  `name:"invite" required:"" help:"Team invitation code (vv_inv_...)."`
+	Handle      string  `name:"handle" required:"" help:"Desired handle (lowercase [a-z0-9._-])."`
+	Name        *string `name:"name" help:"Display name."`
+	Email       *string `name:"email" help:"Optional email address."`
+	Password    *string `name:"password" help:"Account password (min 8 chars)."`
+	PasswordEnv *string `name:"password-env" help:"Environment variable holding password."`
+	DeviceName  *string `name:"device-name" help:"Device label for this session."`
+}
+
+type AuthTokenCmd struct {
+	List   AuthTokenListCmd   `cmd:"" help:"List your active sessions and personal access tokens."`
+	Create AuthTokenCreateCmd `cmd:"" help:"Mint a new personal access token (vv_pat_)."`
+	Revoke AuthTokenRevokeCmd `cmd:"" help:"Revoke one of your tokens by id."`
+}
+
+type AuthTokenListCmd struct{}
+type AuthTokenCreateCmd struct {
+	Name  string  `name:"name" required:"" help:"Label for this personal access token."`
+	Days  *int64  `name:"days" help:"Optional expiration in days."`
+	Scope *string `name:"scope" help:"Optional scope (default remote:default)."`
+}
+type AuthTokenRevokeCmd struct {
+	ID string `arg:"" help:"Token id to revoke."`
+}
+
+type UserCmd struct {
+	Me      UserMeCmd      `cmd:"" help:"Show the authenticated user's profile."`
+	List    UserListCmd    `cmd:"" help:"List team members."`
+	Create  UserCreateCmd  `cmd:"" help:"Create a team user (owner/admin only)."`
+	Update  UserUpdateCmd  `cmd:"" help:"Update a team user's role, status, or name (owner/admin only)."`
+	Profile UserProfileCmd `cmd:"" help:"Update your own profile."`
+	Invite  UserInviteCmd  `cmd:"" help:"Create, list, or revoke team invitation codes."`
+}
+
+type UserMeCmd struct{}
+type UserListCmd struct{}
+type UserCreateCmd struct {
+	Handle      string  `name:"handle" required:"" help:"User handle."`
+	Name        *string `name:"name" help:"Display name."`
+	Email       *string `name:"email" help:"Optional email."`
+	Password    *string `name:"password" help:"Optional initial password."`
+	PasswordEnv *string `name:"password-env" help:"Environment variable holding initial password."`
+	Role        *string `name:"role" enum:",member,admin,owner" help:"User role (member, admin, or owner)."`
+}
+type UserUpdateCmd struct {
+	ID     string  `arg:"" help:"Target user id."`
+	Role   *string `name:"role" enum:",member,admin,owner" help:"New role."`
+	Status *string `name:"status" enum:",active,disabled" help:"New account status."`
+	Name   *string `name:"name" help:"New display name."`
+	Email  *string `name:"email" help:"New email address."`
+}
+type UserProfileCmd struct {
+	Name   *string `name:"name" help:"Display name."`
+	Email  *string `name:"email" help:"Email address."`
+	Avatar *string `name:"avatar" help:"Avatar URL."`
+}
+type UserInviteCmd struct {
+	Create UserInviteCreateCmd `cmd:"" help:"Mint a team invitation code."`
+	List   UserInviteListCmd   `cmd:"" help:"List team invitation codes."`
+	Revoke UserInviteRevokeCmd `cmd:"" help:"Revoke an invitation code."`
+}
+type UserInviteCreateCmd struct {
+	Role    *string `name:"role" enum:",member,admin" help:"Role assigned to invited users (member or admin)."`
+	MaxUses *int64  `name:"max-uses" help:"Maximum redemptions (default 1, 0 for unlimited)."`
+	Hours   *int64  `name:"hours" help:"Expiration in hours (default 168 / 7 days)."`
+}
+type UserInviteListCmd struct{}
+type UserInviteRevokeCmd struct {
+	Code string `arg:"" help:"Invite code to revoke."`
 }
 
 type AuthWhoamiCmd struct{}
@@ -598,7 +688,6 @@ type AttachmentCmd struct {
 type DebugCmd struct {
 	Discover    struct{} `cmd:"" help:"Discover live VibeValley VDP debug instances."`
 	Version     struct{} `cmd:"" help:"Query VDP version."`
-	Targets     struct{} `cmd:"" help:"List VDP targets."`
 	State       struct{} `cmd:"" help:"Dump VDP app state."`
 	ServerSlice struct {
 		Slice string `arg:"" help:"Slice name."`

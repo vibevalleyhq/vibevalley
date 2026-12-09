@@ -86,3 +86,26 @@ func TestRegressionPromptBlocksSniffsExtensionlessCASImages(t *testing.T) {
 		t.Fatalf("expected unknown image type error, got %v", err)
 	}
 }
+
+func TestAcpPrefixedFileTitleEnrichesPathKindAndAction(t *testing.T) {
+	p := NewProjectorForFlavor(FlavorAntigravity)
+	updates := []string{
+		`{"sessionUpdate":"tool_call","toolCallId":"f1","title":"File internal/desktop/views/image_lightbox.go","status":"in_progress","rawInput":{}}`,
+		`{"sessionUpdate":"tool_call_update","toolCallId":"f1","status":"completed","content":[{"type":"diff","path":"internal/desktop/views/image_lightbox.go","oldText":null,"newText":"package views\n"}]}`,
+	}
+	var out []core.EventKind
+	for _, raw := range updates {
+		out = append(out, p.Update(json.RawMessage(raw))...)
+	}
+	if len(out) < 2 || out[0].Type != core.EventToolCallStarted {
+		t.Fatalf("expected tool call started event, got %+v", out)
+	}
+	gotPath, _ := strOf(out[0].Input, "path")
+	gotKind, _ := strOf(out[0].Input, "kind")
+	if gotPath != "internal/desktop/views/image_lightbox.go" || gotKind != "edit" {
+		t.Fatalf("expected enriched path & kind from File title, got input=%s", string(out[0].Input))
+	}
+	if act := core.ClassifyToolAction(out[0].Name, out[0].Input); act != core.ToolActionEditFile {
+		t.Fatalf("expected ToolActionEditFile, got %q", act)
+	}
+}

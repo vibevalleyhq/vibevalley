@@ -2,9 +2,11 @@ package pele
 
 import (
 	"fmt"
+	"hash/maphash"
 	"math"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // DrawStyle captures resolved visual styling for vector primitives in the dual rendering IR.
@@ -614,10 +616,47 @@ func resolveCSSVar(val string, pal *ThemePalette) string {
 	}
 }
 
-// Scene builds the retained vector Scene IR for a RenderResult.
+type peleSceneCacheKey struct {
+	h1    uint64
+	h2    uint64
+	n     int
+	w, h  float64
+	theme *SvgTheme
+}
+
+var (
+	peleSceneSeedA = maphash.MakeSeed()
+	peleSceneSeedB = maphash.MakeSeed()
+	peleSceneMu    sync.RWMutex
+	peleSceneCache = make(map[peleSceneCacheKey]*Scene, 64)
+)
+
+// Scene builds or returns the cached retained vector Scene IR for a RenderResult.
 func (r *RenderResult) Scene() *Scene {
 	if r == nil {
 		return &Scene{}
 	}
-	return ParseSceneFromSVG(r.SVG, r.Width, r.Height, r.Theme)
+	key := peleSceneCacheKey{
+		h1:    maphash.String(peleSceneSeedA, r.SVG),
+		h2:    maphash.String(peleSceneSeedB, r.SVG),
+		n:     len(r.SVG),
+		w:     r.Width,
+		h:     r.Height,
+		theme: r.Theme,
+	}
+	peleSceneMu.RLock()
+	if sc, ok := peleSceneCache[key]; ok {
+		peleSceneMu.RUnlock()
+		return sc
+	}
+	peleSceneMu.RUnlock()
+
+	sc := ParseSceneFromSVG(r.SVG, r.Width, r.Height, r.Theme)
+	peleSceneMu.Lock()
+	if len(peleSceneCache) >= 128 {
+		clear(peleSceneCache)
+	}
+	peleSceneCache[key] = sc
+	peleSceneMu.Unlock()
+	return sc
 }

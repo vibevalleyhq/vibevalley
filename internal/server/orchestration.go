@@ -160,27 +160,7 @@ func (o *Orchestration) runFeedFlusher(ctx context.Context) {
 }
 
 func (o *Orchestration) flushDirtySlices(ctx context.Context, mask protocol.SliceMask) {
-	if mask.IsEmpty() {
-		return
-	}
-	if mask&protocol.SliceMaskBoard != 0 && o.issues != nil {
-		o.issues.PublishBoard(ctx)
-	}
-	if mask&protocol.SliceMaskSessions != 0 && o.agents != nil {
-		o.agents.PublishSessions(ctx)
-	}
-	if mask&protocol.SliceMaskCollab != 0 && o.channels != nil {
-		o.channels.PublishCollab(ctx)
-	}
-	if mask&protocol.SliceMaskInbox != 0 && o.channels != nil {
-		o.channels.PublishInbox(ctx)
-	}
-	if mask&protocol.SliceMaskOps != 0 && o.crons != nil {
-		o.crons.PublishOps(ctx)
-	}
-	if mask&protocol.SliceMaskFarm != 0 && o.game != nil {
-		o.game.PublishFarm(ctx)
-	}
+	o.flushDirtySlicesCoordinated(ctx, mask)
 }
 
 func (o *Orchestration) tickOnce(ctx context.Context) {

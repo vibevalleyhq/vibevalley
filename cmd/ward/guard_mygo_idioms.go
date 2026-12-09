@@ -1,0 +1,334 @@
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/token"
+	"strings"
+
+	"golang.org/x/tools/go/packages"
+)
+
+var retiredUIPathTokens = []string{
+	"kit/ui",
+	"gui/components/biz",
+	"gui/components/ui",
+	"gui/layouts",
+	"gui/desktop/views",
+	"internal/desktop",
+	"internal/mobile",
+}
+
+// checkMyGoIdioms enforces MyGo 1.0 Run-Once component invariants across gui/...:
+//  1. no-dynamic-in-design: Ring-0 gui/design primitives must not use myui.Dynamic (except PersistentScroll).
+//  2. no-textinput-in-dynamic: TextInput/TextArea/TextField/SearchField must not mount inside myui.Dynamic.
+//  3. no-scroll-in-dynamic: ScrollView/ScrollContainer/PersistentScroll must not mount inside myui.Dynamic.
+//  4. no-local-const-style-of: style.Of(...) inside functions must not bundle static/single attrs (hoist to pkg var).
+//  5. no-hover-signal-write: .OnHover callbacks must not mutate signals or call Bump (use style.Hover/GroupHover).
+func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
+	if !isPkgOrSub(rp, "gui") {
+		return
+	}
+	isDesign := isPkgOrSub(rp, "gui/design")
+
+	isMyUI := func(ident *ast.Ident) bool {
+		if ident == nil {
+			return false
+		}
+		imp := importAliases[ident.Name]
+		return imp == "github.com/egoist/mygo/ui" || strings.HasSuffix(imp, "/ui")
+	}
+	isStylePkg := func(ident *ast.Ident) bool {
+		if ident == nil {
+			return false
+		}
+		imp := importAliases[ident.Name]
+		return imp == "github.com/egoist/mygo/style" || strings.HasSuffix(imp, "/style")
+	}
+	isDesignPkg := func(ident *ast.Ident) bool {
+		if ident == nil {
+			return false
+		}
+		imp := importAliases[ident.Name]
+		return strings.HasSuffix(imp, "/gui/design")
+	}
+
+	isDynamicCall := func(call *ast.CallExpr) (*ast.FuncLit, bool) {
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "Dynamic" || len(call.Args) != 1 {
+			return nil, false
+		}
+		id, ok := sel.X.(*ast.Ident)
+		if !ok || !isMyUI(id) {
+			return nil, false
+		}
+		fn, ok := call.Args[0].(*ast.FuncLit)
+		if !ok || fn.Body == nil {
+			return nil, false
+		}
+		return fn, true
+	}
+
+	isTextInputCall := func(call *ast.CallExpr) (string, bool) {
+		switch fun := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			id, ok := fun.X.(*ast.Ident)
+			if !ok {
+				return "", false
+			}
+			name := fun.Sel.Name
+			if isMyUI(id) {
+				switch name {
+				case "TextInput", "TextInputBase", "TextArea", "TextAreaBase":
+					return id.Name + "." + name, true
+				}
+			}
+			if isDesignPkg(id) {
+				switch name {
+				case "TextField", "SearchField", "SearchFieldWithHint", "SearchFieldWithOptions":
+					return id.Name + "." + name, true
+				}
+			}
+		case *ast.Ident:
+			if isDesign {
+				switch fun.Name {
+				case "TextField", "SearchField", "SearchFieldWithHint", "SearchFieldWithOptions":
+					return fun.Name, true
+				}
+			}
+		}
+		return "", false
+	}
+
+	isScrollCall := func(call *ast.CallExpr) (string, bool) {
+		switch fun := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			id, ok := fun.X.(*ast.Ident)
+			if !ok {
+				return "", false
+			}
+			name := fun.Sel.Name
+			if isMyUI(id) && name == "ScrollView" {
+				return id.Name + "." + name, true
+			}
+			if isDesignPkg(id) && (name == "ScrollContainer" || name == "PersistentScroll") {
+				return id.Name + "." + name, true
+			}
+			if name == "PersistentScroll" {
+				return id.Name + "." + name, true
+			}
+		case *ast.Ident:
+			if isDesign && (fun.Name == "ScrollContainer" || fun.Name == "PersistentScroll") {
+				return fun.Name, true
+			}
+		}
+		return "", false
+	}
+
+	// Walk synchronous render statements inside a myui.Dynamic closure, skipping deferred event callbacks.
+	var walkDynamicBody func(n ast.Node, dynLine int)
+	walkDynamicBody = func(n ast.Node, dynLine int) {
+		if n == nil {
+			return
+		}
+		ast.Inspect(n, func(cur ast.Node) bool {
+			if cur == nil {
+				return false
+			}
+			switch node := cur.(type) {
+			case *ast.KeyValueExpr:
+				if _, isFn := node.Value.(*ast.FuncLit); isFn {
+					return false
+				}
+			case *ast.AssignStmt:
+				for _, rhs := range node.Rhs {
+					if _, isFn := rhs.(*ast.FuncLit); isFn {
+						return false
+					}
+				}
+			case *ast.CallExpr:
+				line := pkg.Fset.Position(node.Pos()).Line
+				if name, ok := isTextInputCall(node); ok {
+					if !allowLines.allows(line, "textinput-in-dynamic") && !allowLines.allows(dynLine, "textinput-in-dynamic") {
+						report.Violations = append(report.Violations, Violation{
+							Rule:    "no-textinput-in-dynamic",
+							Package: pkg.PkgPath,
+							File:    rel,
+							Line:    line,
+							Message: fmt.Sprintf("%s mounted inside myui.Dynamic (line %d) destroys focus, caret, and IME state on updates", name, dynLine),
+							Fix:     "Mount text inputs outside myui.Dynamic, or use myui.Show / myui.DynamicOn keyed strictly on a structural mode.",
+						})
+					}
+				}
+				if name, ok := isScrollCall(node); ok {
+					if !allowLines.allows(line, "scroll-in-dynamic") && !allowLines.allows(dynLine, "scroll-in-dynamic") {
+						report.Violations = append(report.Violations, Violation{
+							Rule:    "no-scroll-in-dynamic",
+							Package: pkg.PkgPath,
+							File:    rel,
+							Line:    line,
+							Message: fmt.Sprintf("%s mounted inside myui.Dynamic (line %d) resets scroll position and recreates scroll state on updates", name, dynLine),
+							Fix:     "Keep ScrollView/ScrollContainer mounted outside myui.Dynamic (or inside myui.Show/myui.DynamicOn) and place myui.For or a scoped Dynamic inside Children.",
+						})
+					}
+				}
+
+				callName := ""
+				switch fun := node.Fun.(type) {
+				case *ast.SelectorExpr:
+					callName = fun.Sel.Name
+				case *ast.Ident:
+					callName = fun.Name
+				case *ast.FuncLit:
+					return true
+				}
+				if isDeferredEventCall(callName) {
+					if sel, ok := node.Fun.(*ast.SelectorExpr); ok {
+						walkDynamicBody(sel.X, dynLine)
+					}
+					for _, arg := range node.Args {
+						if _, isFn := arg.(*ast.FuncLit); isFn {
+							continue
+						}
+						walkDynamicBody(arg, dynLine)
+					}
+					return false
+				}
+			}
+			return true
+		})
+	}
+
+	for _, decl := range file.Decls {
+		fnDecl, ok := decl.(*ast.FuncDecl)
+		if !ok || fnDecl.Body == nil {
+			continue
+		}
+		enclosingName := fnDecl.Name.Name
+
+		ast.Inspect(fnDecl.Body, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			line := pkg.Fset.Position(call.Pos()).Line
+
+			// 1. no-dynamic-in-design & 2/3. no-textinput-in-dynamic / no-scroll-in-dynamic
+			if dynFn, ok := isDynamicCall(call); ok {
+				if isDesign && enclosingName != "PersistentScroll" && !allowLines.allows(line, "dynamic-in-design") {
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-dynamic-in-design",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: fmt.Sprintf("myui.Dynamic inside Ring-0 gui/design (%s) causes subtree teardown on state changes", enclosingName),
+						Fix:     "Use myui.Show, myui.NewSelector, style.Checked/Hover, or IconReactive (Element.Draw + myui.Effect Repaint).",
+					})
+				}
+				walkDynamicBody(dynFn.Body, line)
+			}
+
+			// 4. no-local-const-style-of
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Of" {
+				if id, ok := sel.X.(*ast.Ident); ok && isStylePkg(id) && !call.Ellipsis.IsValid() {
+					if !allowLines.allows(line, "dynamic-style-of") {
+						msg := "style.Of(...) allocated inside function body instead of package-level var"
+						if len(call.Args) == 1 {
+							msg = "redundant style.Of(singleAttr) inside function body; return the style.Attr directly or hoist to package-level var"
+						}
+						report.Violations = append(report.Violations, Violation{
+							Rule:    "no-local-const-style-of",
+							Package: pkg.PkgPath,
+							File:    rel,
+							Line:    line,
+							Message: msg,
+							Fix:     "Hoist static style.Of(...) bundles to package-level vars (interned 4-byte ID), return single style.Attr directly, or use style.Of(attrs...) for runtime token runs.",
+						})
+					}
+				}
+			}
+
+			// 5. no-hover-signal-write
+			if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "OnHover" && len(call.Args) == 1 {
+				if fnLit, ok := call.Args[0].(*ast.FuncLit); ok && fnLit.Body != nil {
+					ast.Inspect(fnLit.Body, func(inner ast.Node) bool {
+						icall, ok := inner.(*ast.CallExpr)
+						if !ok {
+							return true
+						}
+						isel, ok := icall.Fun.(*ast.SelectorExpr)
+						if !ok {
+							return true
+						}
+						if isSignalWriteCall(typeStringOf(pkg, isel.X), isel.Sel.Name) {
+							iline := pkg.Fset.Position(icall.Pos()).Line
+							if !allowLines.allows(iline, "hover-signal") {
+								report.Violations = append(report.Violations, Violation{
+									Rule:    "no-hover-signal-write",
+									Package: pkg.PkgPath,
+									File:    rel,
+									Line:    iline,
+									Message: fmt.Sprintf("OnHover callback mutates UI signal/bump (.%s) instead of using zero-binding style.Hover/GroupHover", isel.Sel.Name),
+									Fix:     "Use declarative style.Hover(...) or Row().Group() + style.GroupHover(...) for hover appearance changes.",
+								})
+							}
+						}
+						return true
+					})
+				}
+			}
+			return true
+		})
+	}
+}
+
+func isDeferredEventCall(name string) bool {
+	if strings.HasPrefix(name, "On") && len(name) > 2 && name[2] >= 'A' && name[2] <= 'Z' {
+		return true
+	}
+	switch name {
+	case "PullToRefresh", "ContextMenu", "Shortcut", "Transition", "Go", "After", "Post", "Update", "DispatchUI":
+		return true
+	}
+	return false
+}
+
+// checkRetiredUIPathComments scans non-test Go file comments (excluding cmd/ward)
+// for stale references to retired UI layers so docstrings never drift back.
+func checkRetiredUIPathComments(pkg *packages.Package, file *ast.File, rp, rel string, report *GuardReport) {
+	if isPkgOrSub(rp, "cmd/ward") {
+		return
+	}
+	for _, cg := range file.Comments {
+		for _, c := range cg.List {
+			text := c.Text
+			for _, tok := range retiredUIPathTokens {
+				if strings.Contains(text, tok) {
+					line := pkg.Fset.Position(c.Pos()).Line
+					report.Violations = append(report.Violations, Violation{
+						Rule:    "no-retired-ui-path",
+						Package: pkg.PkgPath,
+						File:    rel,
+						Line:    line,
+						Message: fmt.Sprintf("stale comment references retired UI path %q", tok),
+						Fix:     "Update comment to the converged gui/{design,widgets,components,state,host,shell,pages,desktop,mobile} paths.",
+					})
+					break
+				}
+			}
+		}
+	}
+}
+
+func isKnownAllowTag(tag string) bool {
+	switch tag {
+	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size", "ui-glyph",
+		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal":
+		return true
+	default:
+		return false
+	}
+}
+
+// checkRetiredUIPathTokenPos is a tiny helper kept for token import usage clarity.
+var _ = token.NoPos

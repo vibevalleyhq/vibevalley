@@ -16,7 +16,7 @@
 |---|---|
 | `internal/agent/runtime/`、`internal/server/runtimebridge/` | 会话运行时、持久信箱、轨迹与在线探测/会话桥接 |
 | `kit/oar/` | 多环境驱动（Claude Code、Codex、Antigravity ACP、OpenCode/Grok/Kimi/CodeBuddy、Qwen/Qoder、`scripted`）、`kit/oar/acp` 与 `kit/oar/mcp` |
-| `internal/storesql/session.go`、`internal/core/{chat_watch,tool_preview,trajectory_fold}.go` | 双后端会话持久化；Go 侧对话流增量折叠与工具预览 |
+| `internal/store/session.go`、`internal/core/{chat_watch,tool_preview,trajectory_fold}.go` | 双后端会话持久化；Go 侧对话流增量折叠与工具预览 |
 
 ## 会话执行主线
 

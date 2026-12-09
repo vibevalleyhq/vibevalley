@@ -141,13 +141,11 @@ func RunMigrations(ctx context.Context, pool *SqlPool, historyTable string, migr
 				return newlyApplied, fmt.Errorf("migration %s failed: %w", m.Version, err)
 			}
 		}
-		rec := NewRawQuery(backend).
-			SQL(fmt.Sprintf(`INSERT INTO "%s" ("version", "applied_at") VALUES (`, historyTable)).
-			Bind(TextVal(m.Version)).
-			SQL(", ").
-			Bind(IntVal(nowSec)).
-			SQL(")")
-		if _, err := rec.Exec(ctx, tx); err != nil {
+		recSQL := fmt.Sprintf(`INSERT INTO "%s" ("version", "applied_at") VALUES (?, ?)`, historyTable)
+		if backend == BackendPostgres {
+			recSQL = fmt.Sprintf(`INSERT INTO "%s" ("version", "applied_at") VALUES ($1, $2)`, historyTable)
+		}
+		if _, err := tx.ExecVal(ctx, recSQL, TextVal(m.Version), IntVal(nowSec)); err != nil {
 			_ = tx.Rollback()
 			return newlyApplied, fmt.Errorf("record migration %s: %w", m.Version, err)
 		}

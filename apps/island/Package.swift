@@ -1,5 +1,5 @@
 // swift-tools-version: 6.2
-// The island at the notch: a native helper the desktop app starts (internal/desktop/platform/island_helper.go). IslandCore holds what
+// The island at the notch: a native helper the desktop app starts (gui/host/island/island_helper.go). IslandCore holds what
 // can be tested without a screen (the messages, where the island goes); VibeValleyIsland draws it.
 
 import PackageDescription

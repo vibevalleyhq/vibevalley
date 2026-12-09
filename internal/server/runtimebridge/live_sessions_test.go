@@ -179,12 +179,16 @@ func newGatedSession() *gatedSession {
 	}
 }
 
-func (s *gatedSession) ID() string                     { return "gated-sess" }
-func (s *gatedSession) RuntimeID() string              { return "gated-rt" }
-func (s *gatedSession) Status() oarcore.SessionStatus  { return oarcore.StatusIdle }
-func (s *gatedSession) Events() <-chan oarcore.Event   { return s.events }
-func (s *gatedSession) Dispose(_ context.Context)      { s.closeOnce.Do(func() { s.closed.Store(true); close(s.events) }) }
-func (s *gatedSession) Abort(_ context.Context) error  { s.abortCount.Add(1); return nil }
+func (s *gatedSession) ID() string                    { return "gated-sess" }
+func (s *gatedSession) RuntimeID() string             { return "gated-rt" }
+func (s *gatedSession) Status() oarcore.SessionStatus { return oarcore.StatusIdle }
+func (s *gatedSession) ResumeID() *string             { return nil }
+func (s *gatedSession) SessionTitle() *string         { return nil }
+func (s *gatedSession) Events() <-chan oarcore.Event  { return s.events }
+func (s *gatedSession) Dispose(_ context.Context) {
+	s.closeOnce.Do(func() { s.closed.Store(true); close(s.events) })
+}
+func (s *gatedSession) Abort(_ context.Context) error { s.abortCount.Add(1); return nil }
 func (s *gatedSession) Prompt(_ context.Context, _ []oarcore.ContentBlock) error {
 	if s.failPrompt.Load() {
 		return errors.New("prompt boom")
@@ -198,8 +202,19 @@ type gatedRuntime struct {
 	sess *gatedSession
 }
 
-func (r *gatedRuntime) ID() string          { return "gated-rt" }
-func (r *gatedRuntime) DisplayName() string { return "Gated" }
+func (r *gatedRuntime) ID() string                         { return "gated-rt" }
+func (r *gatedRuntime) DisplayName() string                { return "Gated" }
+func (r *gatedRuntime) Capabilities() oarcore.Capabilities { return oarcore.Capabilities{Resume: true} }
+func (r *gatedRuntime) ProbesStartAgent() bool             { return false }
+func (r *gatedRuntime) Installation(_ context.Context) oarcore.Installation {
+	return oarcore.Installation{Kind: oarcore.InstallAvailable, Path: "gated-rt"}
+}
+func (r *gatedRuntime) AccountUsage(_ context.Context) (oarcore.AccountUsage, error) {
+	return oarcore.AccountUsage{}, nil
+}
+func (r *gatedRuntime) ListModels(_ context.Context) ([]oarcore.ModelInfo, error) {
+	return nil, nil
+}
 func (r *gatedRuntime) Open(_ context.Context, _ oarcore.SessionOptions) (oarcore.Session, error) {
 	return r.sess, nil
 }
@@ -378,4 +393,265 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 	}
 
 	_ = bridge.CloseSession(ctx, openReq.SessionID)
+}
+
+type resumableFakeSession struct {
+	oarcore.Session
+	id        string
+	runtimeID string
+	events    chan oarcore.Event
+
+	mu        sync.Mutex
+	resumeID  *string
+	title     *string
+	replyText string
+	lateTitle string
+	closed    bool
+	closeOnce sync.Once
+}
+
+func newResumableFakeSession(id, runtimeID, replyText, lateTitle string) *resumableFakeSession {
+	rid := id
+	return &resumableFakeSession{
+		id:        id,
+		runtimeID: runtimeID,
+		events:    make(chan oarcore.Event, 16),
+		resumeID:  &rid,
+		replyText: replyText,
+		lateTitle: lateTitle,
+	}
+}
+
+func (s *resumableFakeSession) ID() string                    { return s.id }
+func (s *resumableFakeSession) RuntimeID() string             { return s.runtimeID }
+func (s *resumableFakeSession) Status() oarcore.SessionStatus { return oarcore.StatusIdle }
+func (s *resumableFakeSession) Events() <-chan oarcore.Event  { return s.events }
+func (s *resumableFakeSession) ResumeID() *string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.resumeID == nil {
+		return nil
+	}
+	v := *s.resumeID
+	return &v
+}
+func (s *resumableFakeSession) SessionTitle() *string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.title == nil {
+		return nil
+	}
+	v := *s.title
+	return &v
+}
+func (s *resumableFakeSession) Dispose(_ context.Context) {
+	s.closeOnce.Do(func() {
+		s.mu.Lock()
+		s.closed = true
+		s.mu.Unlock()
+		close(s.events)
+	})
+}
+func (s *resumableFakeSession) Abort(_ context.Context) error { return nil }
+func (s *resumableFakeSession) Prompt(_ context.Context, _ []oarcore.ContentBlock) error {
+	go func() {
+		s.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTextDelta, Text: s.replyText}}
+		s.events <- oarcore.Event{Kind: oarcore.EventKind{Type: oarcore.EventTurnFinished, Reason: oarcore.StopCompleted}}
+		if s.lateTitle != "" {
+			time.Sleep(150 * time.Millisecond)
+			s.mu.Lock()
+			t := s.lateTitle
+			s.title = &t
+			s.mu.Unlock()
+		}
+	}()
+	return nil
+}
+
+type resumableFakeRuntime struct {
+	oarcore.Runtime
+	id string
+
+	mu            sync.Mutex
+	openCalls     []oarcore.SessionOptions
+	rejectResumes map[string]bool
+	nextSeq       int
+	lateTitle     string
+	replyText     string
+}
+
+func (r *resumableFakeRuntime) ID() string          { return r.id }
+func (r *resumableFakeRuntime) DisplayName() string { return "ResumableFake" }
+func (r *resumableFakeRuntime) Capabilities() oarcore.Capabilities {
+	return oarcore.Capabilities{Resume: true}
+}
+func (r *resumableFakeRuntime) ProbesStartAgent() bool { return false }
+func (r *resumableFakeRuntime) Installation(_ context.Context) oarcore.Installation {
+	return oarcore.Installation{Kind: oarcore.InstallAvailable, Path: r.id}
+}
+func (r *resumableFakeRuntime) AccountUsage(_ context.Context) (oarcore.AccountUsage, error) {
+	return oarcore.AccountUsage{}, nil
+}
+func (r *resumableFakeRuntime) ListModels(_ context.Context) ([]oarcore.ModelInfo, error) {
+	return nil, nil
+}
+func (r *resumableFakeRuntime) Open(_ context.Context, opts oarcore.SessionOptions) (oarcore.Session, error) {
+	r.mu.Lock()
+	r.openCalls = append(r.openCalls, opts)
+	if opts.Resume != nil && r.rejectResumes[*opts.Resume] {
+		r.mu.Unlock()
+		return nil, oarcore.RejectedError("session_not_found: stale conversation")
+	}
+	var convID string
+	if opts.Resume != nil && *opts.Resume != "" {
+		convID = *opts.Resume
+	} else {
+		r.nextSeq++
+		convID = "conv-upstream-" + string(rune('0'+r.nextSeq))
+	}
+	reply := r.replyText
+	late := r.lateTitle
+	r.mu.Unlock()
+	return newResumableFakeSession(convID, r.id, reply, late), nil
+}
+
+func TestLiveSessionPersistsResumeIDAndTitleAcrossServerRestart(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	cfg := server.Config{
+		Home:      home,
+		WorkRoot:  home,
+		Version:   "0.1.0-test",
+		FakeMode:  false,
+		TickCrons: false,
+	}
+
+	type idReq struct {
+		ID string `json:"id"`
+	}
+	waitTurnReply := func(inproc *gateway.InProcBridge, sid, wantSubstr string) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			sess := invokeRPC[protocol.Session](t, ctx, inproc, protocol.EndpointSessionGet.Op(), idReq{ID: sid})
+			if sess.Phase.Tag == protocol.PhaseKindResting {
+				page := invokeRPC[protocol.SessionEventPage](t, ctx, inproc, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{Id: sid})
+				for _, ev := range page.Events {
+					if ev.Type == protocol.SessionEventTypeAssistantMessage && strings.Contains(ev.Text, wantSubstr) {
+						return
+					}
+				}
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for resting reply containing %q", wantSubstr)
+	}
+
+	// Boot #1: open workspace session, run turn 1, receive prompt-derived title and async runtime title.
+	app1, err := server.CreateAppWithOverrides(ctx, cfg, server.TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides #1: %v", err)
+	}
+	rt1 := &resumableFakeRuntime{
+		id:        "resumable-live",
+		replyText: "TURN1_REPLY",
+		lateTitle: "Fix ChatUI Restart Continuity",
+	}
+	app1.RuntimeBridge().RegisterRuntime(rt1)
+
+	ws := invokeRPC[protocol.SessionWorkspace](t, ctx, app1.InProc(), protocol.EndpointSessionOpenWorkspace.Op(), protocol.SessionOpenWorkspaceInput{
+		Runtime: "resumable-live",
+		Cwd:     &home,
+	})
+	_ = invokeRPC[any](t, ctx, app1.InProc(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+		Id:   ws.Id,
+		Text: "排查一下重启 chatui 之后为什么没有沿着上次继续聊天",
+	})
+
+	// Immediately after SessionSend, session name must already reflect the first prompt fallback.
+	afterSend := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.EndpointSessionGet.Op(), idReq{ID: ws.Id})
+	if !strings.Contains(afterSend.Name, "排查一下重启") {
+		t.Fatalf("expected prompt-derived fallback title immediately after send, got %q", afterSend.Name)
+	}
+
+	waitTurnReply(app1.InProc(), ws.Id, "TURN1_REPLY")
+
+	// Wait for post-turn async runtime title to upgrade session.Name + SessionConfig.Title.
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		cur := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.EndpointSessionGet.Op(), idReq{ID: ws.Id})
+		if cur.Name == "Fix ChatUI Restart Continuity" {
+			break
+		}
+		time.Sleep(30 * time.Millisecond)
+	}
+	cur := invokeRPC[protocol.Session](t, ctx, app1.InProc(), protocol.EndpointSessionGet.Op(), idReq{ID: ws.Id})
+	if cur.Name != "Fix ChatUI Restart Continuity" {
+		t.Fatalf("expected runtime title to upgrade session name, got %q", cur.Name)
+	}
+	extra1, err := app1.SQL().Session.Extra(ctx, ws.Id)
+	if err != nil || extra1 == nil || extra1.AgentSession == nil || *extra1.AgentSession != "conv-upstream-1" {
+		t.Fatalf("expected persisted agent_session conv-upstream-1, got %+v (err=%v)", extra1, err)
+	}
+	if err := app1.Close(ctx); err != nil {
+		t.Fatalf("app1.Close: %v", err)
+	}
+
+	// Boot #2 on the same home directory: turn 2 must pass opts.Resume == "conv-upstream-1".
+	app2, err := server.CreateAppWithOverrides(ctx, cfg, server.TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides #2: %v", err)
+	}
+	rt2 := &resumableFakeRuntime{
+		id:        "resumable-live",
+		replyText: "TURN2_RESUMED",
+	}
+	app2.RuntimeBridge().RegisterRuntime(rt2)
+
+	_ = invokeRPC[any](t, ctx, app2.InProc(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+		Id:   ws.Id,
+		Text: "继续刚才的话题",
+	})
+	waitTurnReply(app2.InProc(), ws.Id, "TURN2_RESUMED")
+
+	rt2.mu.Lock()
+	calls2 := append([]oarcore.SessionOptions(nil), rt2.openCalls...)
+	rt2.mu.Unlock()
+	if len(calls2) != 1 || calls2[0].Resume == nil || *calls2[0].Resume != "conv-upstream-1" {
+		t.Fatalf("expected restart turn 2 to open with Resume=conv-upstream-1, got calls=%+v", calls2)
+	}
+	if err := app2.Close(ctx); err != nil {
+		t.Fatalf("app2.Close: %v", err)
+	}
+
+	// Boot #3: simulate upstream session_not_found on stale ResumeID -> must fallback cleanly and persist new ResumeID.
+	app3, err := server.CreateAppWithOverrides(ctx, cfg, server.TestOverrides{SkipHomeLock: true})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides #3: %v", err)
+	}
+	defer func() { _ = app3.Close(ctx) }()
+	rt3 := &resumableFakeRuntime{
+		id:            "resumable-live",
+		replyText:     "TURN3_FRESH_FALLBACK",
+		rejectResumes: map[string]bool{"conv-upstream-1": true},
+		nextSeq:       1,
+	}
+	app3.RuntimeBridge().RegisterRuntime(rt3)
+
+	_ = invokeRPC[any](t, ctx, app3.InProc(), protocol.EndpointSessionSend.Op(), protocol.SessionSendInput{
+		Id:   ws.Id,
+		Text: "fallback when upstream conversation disappeared",
+	})
+	waitTurnReply(app3.InProc(), ws.Id, "TURN3_FRESH_FALLBACK")
+
+	rt3.mu.Lock()
+	calls3 := append([]oarcore.SessionOptions(nil), rt3.openCalls...)
+	rt3.mu.Unlock()
+	if len(calls3) != 2 || calls3[0].Resume == nil || *calls3[0].Resume != "conv-upstream-1" || calls3[1].Resume != nil {
+		t.Fatalf("expected resume attempt then fresh fallback, got calls=%+v", calls3)
+	}
+	extra3, err := app3.SQL().Session.Extra(ctx, ws.Id)
+	if err != nil || extra3 == nil || extra3.AgentSession == nil || *extra3.AgentSession != "conv-upstream-2" {
+		t.Fatalf("expected updated agent_session conv-upstream-2 after fallback, got %+v (err=%v)", extra3, err)
+	}
 }

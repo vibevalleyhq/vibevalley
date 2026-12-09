@@ -9,7 +9,7 @@ import (
 	"unicode/utf16"
 )
 
-func init() {
+func registerDiag_journey() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramJourney,
 		Section: "journey",
