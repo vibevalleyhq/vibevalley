@@ -176,9 +176,15 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 							})
 					})
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-						persistentScroll(p, s, "settings:main", func() {
+						myui.DynamicOn(func() string {
 							trackSettingsSignals(s)
-							w.renderSettingsPageBody(s, p)
+							tab, _, _, _, _, _ := w.snapshotSettingsTab(s)
+							return tab
+						}, func(tab string) {
+							persistentScroll(p, s, "settings:"+tab, func() {
+								trackSettingsSignals(s)
+								w.renderSettingsPageBody(s, p)
+							})
 						})
 					})
 				})

@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
+	bizsettings "vibevalley.dev/vibevalley/gui/components/biz/settings"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/platform/updater"
@@ -50,6 +51,14 @@ type settingsExtraState struct {
 	mcpServerCommand   *myui.Signal[string]
 	mcpServerArgs      *myui.Signal[string]
 	mcpServerURL       *myui.Signal[string]
+
+	startupLanding        string
+	islandEnabled         *myui.Signal[bool]
+	islandTriggerMode     string
+	islandCompactStyle    string
+	islandHidePaths       *myui.Signal[bool]
+	agentPolicyVisibility map[string]string
+	agentPolicyBadge      map[string]*myui.Signal[bool]
 }
 
 var settingsExtraMu sync.Mutex
@@ -77,6 +86,21 @@ func getSettingsExtra(w *Workbench) *settingsExtraState {
 		mcpServerCommand:    myui.NewSignal(""),
 		mcpServerArgs:       myui.NewSignal(""),
 		mcpServerURL:        myui.NewSignal(""),
+		startupLanding:      "workbench",
+		islandEnabled:       myui.NewSignal(true),
+		islandTriggerMode:   "active",
+		islandCompactStyle:  "full",
+		islandHidePaths:     myui.NewSignal(false),
+		agentPolicyVisibility: map[string]string{
+			"O-01": "standard",
+			"W-01": "standard",
+			"W-02": "standard",
+		},
+		agentPolicyBadge: map[string]*myui.Signal[bool]{
+			"O-01": myui.NewSignal(true),
+			"W-01": myui.NewSignal(true),
+			"W-02": myui.NewSignal(true),
+		},
 	}
 	if w != nil {
 		w.settingsExtra = ex
@@ -787,18 +811,26 @@ func defaultProviderConfigs() []ProviderConfig {
 func (w *Workbench) snapshotSettingsTab(s *shell.Shell) (string, string, string, []ProviderConfig, string, bool) {
 	w.mu.RLock()
 	tab := w.SettingsTab
-	if strings.HasPrefix(s.SubRoute, "/remote") {
+	switch {
+	case strings.HasPrefix(s.SubRoute, "/general"):
+		tab = "general"
+	case strings.HasPrefix(s.SubRoute, "/appearance"):
+		tab = "appearance"
+	case strings.HasPrefix(s.SubRoute, "/remote"):
 		tab = "remote"
-	} else if strings.HasPrefix(s.SubRoute, "/providers") {
+	case strings.HasPrefix(s.SubRoute, "/providers"):
 		tab = "providers"
-	} else if strings.HasPrefix(s.SubRoute, "/mcp") {
+	case strings.HasPrefix(s.SubRoute, "/mcp"):
 		tab = "mcp"
-	} else if strings.HasPrefix(s.SubRoute, "/github") {
+	case strings.HasPrefix(s.SubRoute, "/github"):
 		tab = "github"
-	} else if strings.HasPrefix(s.SubRoute, "/connectors") {
+	case strings.HasPrefix(s.SubRoute, "/connectors"):
 		tab = "connectors"
-	} else if strings.HasPrefix(s.SubRoute, "/updates") {
+	case strings.HasPrefix(s.SubRoute, "/updates"):
 		tab = "updates"
+	}
+	if tab == "" {
+		tab = "general"
 	}
 	providers := append([]ProviderConfig(nil), w.ProviderConfigs...)
 	selProvID := w.SelectedProviderID
@@ -873,200 +905,29 @@ func (w *Workbench) renderSettingsPageBody(s *shell.Shell, p components.Palette)
 }
 
 func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, activeTab string) {
-	type navEntry struct {
-		tab   string
-		label string // test/accessibility label
-		icon  string
-		text  string
-	}
-	type navGroup struct {
-		title string
-		items []navEntry
-	}
-	// Exact 13 sections matching apps/mac/ui/features/setting/SettingsPage.tsx & settings-general-light.png.
-	groups := []navGroup{
-		{
-			title: "",
-			items: []navEntry{
-				{tab: "general", label: "settings-profile", icon: "agents", text: locales.SettingsProfile()},
-			},
+	ux := getSetupUX(w)
+	bizsettings.Sidebar(p, bizsettings.SidebarProps{
+		ActiveTab: activeTab,
+		Groups:    bizsettings.DefaultNavGroups(),
+		RenderSearchBox: func() {
+			w.renderSettingsSearchBox(s, p)
 		},
-		{
-			title: locales.SettingsPreferences(),
-			items: []navEntry{
-				{tab: "general", label: "General", icon: "settings", text: locales.SettingsGeneral()},
-				{tab: "appearance", label: "settings-appearance", icon: "appearance", text: locales.SettingsAppearance()},
-			},
+		RenderSearchResults: func() bool {
+			return w.renderSettingsSearchResults(s, p, ux.settingsSearch.Get())
 		},
-		{
-			title: locales.CommonModels(),
-			items: []navEntry{
-				{tab: "providers", label: "Providers (13)", icon: "key", text: locales.SettingsProviders()},
-				{tab: "providers", label: "settings-models", icon: "bolt", text: locales.SettingsModels()},
-				{tab: "general", label: "settings-voice", icon: "call", text: locales.SettingsVoice()},
-			},
+		OnSelectTab: func(id string) {
+			w.mu.Lock()
+			w.SettingsTab = id
+			w.mu.Unlock()
+			s.SubRoute = "/" + id
+			s.Bump()
 		},
-		{
-			title: locales.SettingsCapabilities(),
-			items: []navEntry{
-				{tab: "general", label: "settings-memory", icon: "memory", text: locales.SettingsMemory()},
-				{tab: "general", label: "settings-skills", icon: "skill", text: locales.SettingsSkills()},
-			},
+		OnOpenShortcuts: func() {
+			if s != nil {
+				s.OpenShortcutsModal()
+			}
 		},
-		{
-			title: locales.SettingsConnect2(),
-			items: []navEntry{
-				{tab: "mcp", label: "settings-mcp", icon: "plug", text: locales.SettingsMcp()},
-				{tab: "github", label: "settings-github", icon: "branch", text: "GitHub"},
-				{tab: "connectors", label: "settings-chat", icon: "chat", text: locales.SettingsChatChannels()},
-				{tab: "remote", label: "Remote Pairing", icon: "devices", text: locales.SettingsRemoteAccess()},
-			},
-		},
-		{
-			title: "",
-			items: []navEntry{
-				{tab: "updates", label: "Updates", icon: "info", text: locales.SettingsDataAbout()},
-			},
-		},
-	}
-
-	myui.Column().
-		Label("settings-sidebar").
-		Style(
-			style.Width(224),
-			style.NoShrink(true),
-			style.Height(style.Percent(100)),
-			style.Background(p.Side),
-			style.BorderWidth(0, 1, 0, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			// Top 44px search header matching SettingsPage.tsx:526 (h-11 border-b border-line px-2.5)
-			myui.Row().
-				DragWindow().
-				Style(
-					style.Height(44),
-					style.PaddingX(10),
-					style.Align(style.Center),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					w.renderSettingsSearchBox(s, p)
-				})
-
-			// Grouped nav list (or fuzzy search results when query is active)
-			ux := getSetupUX(w)
-			myui.Column().
-				Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(8, 8, 8, 8), style.Gap(10)).
-				Children(func() {
-					myui.Dynamic(func() {
-						if w.renderSettingsSearchResults(s, p, ux.settingsSearch.Get()) {
-							return
-						}
-						for _, g := range groups {
-							myui.Column().Style(style.Gap(2)).Children(func() {
-								if g.title != "" {
-									myui.Box().Style(style.PaddingX(10), style.PaddingTop(4), style.PaddingBottom(2)).Children(func() {
-										myui.Text(g.title).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(11),
-											style.FontWeight(500),
-											style.TextColor(p.Faint),
-										)
-									})
-								}
-								for _, it := range g.items {
-									cur := it
-									isActive := (cur.label == "General" && activeTab == "general") ||
-										(cur.label == "settings-appearance" && activeTab == "appearance") ||
-										(cur.label == "Providers (13)" && activeTab == "providers") ||
-										(cur.label == "Remote Pairing" && activeTab == "remote") ||
-										(cur.label == "Updates" && activeTab == "updates")
-									bg := style.Transparent
-									fg := p.Muted
-									if isActive {
-										bg = p.Selected
-										fg = p.Ink
-									}
-									myui.ButtonBase().
-										Label(cur.label).
-										Style(
-											style.Direction(style.Horizontal),
-											style.Width(style.Percent(100)),
-											style.Height(32),
-											style.PaddingX(10),
-											style.Gap(10),
-											style.Align(style.Center),
-											style.Justify(style.Start),
-											style.Radius(components.DefaultRadii.MD),
-											style.Background(bg),
-											style.Hover(style.Background(p.Hover)),
-											style.Cursor(style.CursorPointer),
-										).
-										OnClick(func() {
-											w.mu.Lock()
-											w.SettingsTab = cur.tab
-											w.mu.Unlock()
-											s.SubRoute = "/" + cur.tab
-											s.Bump()
-										}).
-										Children(func() {
-											if isActive {
-												myui.Box().Style(style.Width(2), style.Height(14), style.Radius(components.DefaultRadii.Full), style.Background(p.Accent), style.NoShrink(true))
-											}
-											components.Icon(cur.icon, 14, fg)
-											components.EllipsisText(cur.text,
-												style.Grow(1),
-												style.MinWidth(0),
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(13),
-												style.FontWeight(500),
-												style.TextColor(fg),
-											)
-										})
-								}
-							})
-						}
-					})
-				})
-
-			// Bottom pinned 快捷键 row (clickable -> opens global shortcuts modal)
-			myui.ButtonBase().
-				Label("settings-shortcuts-btn").
-				Style(
-					style.Direction(style.Horizontal),
-					style.Width(style.Percent(100)),
-					style.Height(40),
-					style.PaddingX(14),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.BorderWidth(1, 0, 0, 0),
-					style.BorderColor(p.Line),
-					style.Background(style.Transparent),
-					style.Hover(style.Background(p.Hover)),
-					style.FocusVisible(style.BorderColor(p.Focus)),
-					style.Cursor(style.CursorPointer),
-					style.NoShrink(true),
-				).
-				OnClick(func() {
-					if s != nil {
-						s.OpenShortcutsModal()
-					}
-				}).
-				Children(func() {
-					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-						components.Icon("info", 13.5, p.Muted)
-						myui.Text(locales.SettingsShortcuts()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.TextColor(p.Muted),
-						)
-					})
-					components.KeyCap("?", p)
-				})
-		})
+	})
 }
 
 func settingsCard(p components.Palette, fn func()) {
@@ -1139,203 +1000,150 @@ func settingsSectionTitle(p components.Palette, title, hint string) {
 }
 
 func (w *Workbench) renderAppearanceSettingsPanel(s *shell.Shell, p components.Palette) {
-	myui.Column().
-		Label("settings-appearance-panel").
-		Style(style.Gap(20)).
-		Children(func() {
-			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(p, locales.SettingsAppearance(), locales.SettingsThisDeviceOnly())
-				settingsCard(p, func() {
-					settingsCardRow(p, true, func() {
-						settingsSectionTitle(p, locales.SettingsTheme(), locales.SettingsSwitchBetweenPapertrailsWarm())
-						components.SegmentedControl([]components.SegmentedOption{
-							{ID: "light", TestLabel: "Light", Label: locales.SettingsLight()},
-							{ID: "dark", TestLabel: "Dark", Label: locales.SettingsDark()},
-							{ID: "system", TestLabel: "System", Label: locales.SettingsSystem()},
-						}, s.ThemeChoice, func(id string) {
-							s.SetTheme(id)
-						}, p)
-					})
-				})
-			})
-		})
+	bizsettings.AppearancePanel(p, bizsettings.AppearancePanelProps{
+		ThemeChoice: s.ThemeChoice,
+		OnSelectTheme: func(id string) {
+			s.SetTheme(id)
+		},
+	})
 }
 
 func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette) {
-	myui.Column().
-		Label("settings-general").
-		Style(style.Gap(20)).
-		Children(func() {
-			// 语言 (matches settings-general-light.png 1:1)
-			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(p, locales.SettingsLanguage(), locales.SettingsWorkspaceWide())
-				settingsCard(p, func() {
-					settingsCardRow(p, true, func() {
-						settingsSectionTitle(p, locales.SettingsInterfaceLanguage(), locales.SettingsAppliedAcrossUiOrchestrator())
-						activeLang := "zh"
-						if s.Locale == protocol.LocaleEn {
-							activeLang = "en"
-						}
-						components.SegmentedControl([]components.SegmentedOption{
-							{ID: "zh", TestLabel: "简体中文", Label: "中文"},
-							{ID: "en", TestLabel: "English", Label: "English"},
-						}, activeLang, func(id string) {
-							if id == "en" {
-								s.SetLocale(protocol.LocaleEn)
-							} else {
-								s.SetLocale(protocol.LocaleZh)
-							}
-						}, p)
-					})
-				})
-			})
+	ex := getSettingsExtra(w)
+	settingsExtraMu.Lock()
+	startup := ex.startupLanding
+	triggerMode := ex.islandTriggerMode
+	compactStyle := ex.islandCompactStyle
+	settingsExtraMu.Unlock()
 
-			// 启动 (matches settings-general-light.png 1:1)
-			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(p, locales.SettingsStartup(), locales.SettingsThisDeviceOnly())
-				settingsCard(p, func() {
-					settingsCardRow(p, true, func() {
-						settingsSectionTitle(p, locales.SettingsOpenOnLaunch(), locales.SettingsWhereToLandWhen())
-						components.SegmentedControl([]components.SegmentedOption{
-							{ID: "workbench", Label: locales.SettingsWorkbench()},
-							{ID: "farm", Label: locales.SettingsFarm()},
-						}, "workbench", nil, p)
-					})
-				})
-			})
+	activeLang := "zh"
+	if s.Locale == protocol.LocaleEn {
+		activeLang = "en"
+	}
 
-			// 灵动岛 (matches settings-general-light.png 1:1)
-			myui.Column().Style(style.Gap(8)).Children(func() {
-				settingsGroupHeader(p, locales.SettingsDynamicIsland(), locales.SettingsThisDeviceOnly())
-				settingsCard(p, func() {
-					settingsCardRow(p, false, func() {
-						settingsSectionTitle(p, locales.SettingsNotchDynamicIsland(), locales.SettingsDisplayActiveAndWaiting())
-						components.Switch(myui.NewSignal(true), locales.SettingsNotchDynamicIsland(), p)
-					})
-					settingsCardRow(p, false, func() {
-						settingsSectionTitle(p, locales.SettingsTriggerMode(), "")
-						components.SegmentedControl([]components.SegmentedOption{
-							{ID: "always", Label: locales.SettingsAlways()},
-							{ID: "active", Label: locales.SettingsActiveOrWaiting()},
-							{ID: "alerts", Label: locales.SettingsAlertsOnly()},
-						}, "active", nil, p)
-					})
-					settingsCardRow(p, false, func() {
-						settingsSectionTitle(p, locales.SettingsCompactStyle(), "")
-						components.SegmentedControl([]components.SegmentedOption{
-							{ID: "full", Label: locales.SettingsAvatarsLiveAction()},
-							{ID: "compact", Label: locales.SettingsCompactBadges()},
-							{ID: "minimal", Label: locales.SettingsMinimalStrip()},
-						}, "full", nil, p)
-					})
-					settingsCardRow(p, false, func() {
-						settingsSectionTitle(p, locales.SettingsHideSensitivePaths(), locales.SettingsShowOnlyActivityCategories())
-						components.Switch(myui.NewSignal(false), locales.SettingsHideSensitivePaths(), p)
-					})
-					settingsCardRow(p, false, func() {
-						settingsSectionTitle(p, locales.SettingsCompactPreview(), "")
-						// Live miniature obsidian Dynamic Island preview bar matching settings-general-light.png
-						myui.Row().
-							Style(
-								style.Height(26),
-								style.PaddingX(10),
-								style.Gap(24),
-								style.Align(style.Center),
-								style.Radius(components.DefaultRadii.LG),
-								style.Background(style.RGB(0x11, 0x10, 0x0E)),
-							).
-							Children(func() {
-								myui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
-									components.AgentAvatar("沈括", "backend", 18, p)
-									components.AgentAvatar("林徽", "frontend", 18, p)
-								})
-								components.EllipsisText(locales.SettingsIslandPreviewEdit(),
-									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(11),
-									style.FontWeight(400),
-									style.TextColor(style.RGB(0xEE, 0xDC, 0xB2)),
-								)
-							})
-					})
-					// 队友展示策略 section inside the same card
-					myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
-						myui.Box().Style(style.Padding(12, 16, 10, 16)).Children(func() {
-							settingsSectionTitle(p, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland())
+	bizsettings.GeneralPanel(p, bizsettings.GeneralPanelProps{
+		Locale:             activeLang,
+		StartupLanding:     startup,
+		IslandEnabled:      ex.islandEnabled,
+		IslandTriggerMode:  triggerMode,
+		IslandCompactStyle: compactStyle,
+		IslandHidePaths:    ex.islandHidePaths,
+		OnSelectLocale: func(id string) {
+			if id == "en" {
+				s.SetLocale(protocol.LocaleEn)
+			} else {
+				s.SetLocale(protocol.LocaleZh)
+			}
+		},
+		OnSelectStartup: func(id string) {
+			settingsExtraMu.Lock()
+			ex.startupLanding = id
+			settingsExtraMu.Unlock()
+			s.Bump()
+		},
+		OnSelectTriggerMode: func(id string) {
+			settingsExtraMu.Lock()
+			ex.islandTriggerMode = id
+			settingsExtraMu.Unlock()
+			s.Bump()
+		},
+		OnSelectCompactStyle: func(id string) {
+			settingsExtraMu.Lock()
+			ex.islandCompactStyle = id
+			settingsExtraMu.Unlock()
+			s.Bump()
+		},
+		RenderAgentPolicies: func() {
+			myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+				myui.Box().Style(style.Padding(12, 16, 10, 16)).Children(func() {
+					settingsSectionTitle(p, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland())
+				})
+				myui.Row().
+					Style(
+						style.Width(style.Percent(100)),
+						style.Padding(6, 16, 6, 16),
+						style.Background(p.Side),
+						style.BorderWidth(1, 0, 1, 0),
+						style.BorderColor(p.Line),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+					).
+					Children(func() {
+						myui.Text(locales.SettingsAgent()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+						myui.Row().Style(style.Gap(28), style.Align(style.Center)).Children(func() {
+							myui.Text(locales.SettingsVisibility()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+							myui.Text(locales.SettingsRing()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+							myui.Text(locales.SettingsBadge()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
 						})
-						// Subtle table column header
-						myui.Row().
-							Style(
-								style.Width(style.Percent(100)),
-								style.Padding(6, 16, 6, 16),
-								style.Background(p.Side),
-								style.BorderWidth(1, 0, 1, 0),
-								style.BorderColor(p.Line),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-							).
-							Children(func() {
-								myui.Text(locales.SettingsAgent()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-								myui.Row().Style(style.Gap(28), style.Align(style.Center)).Children(func() {
-									myui.Text(locales.SettingsVisibility()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-									myui.Text(locales.SettingsRing()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-									myui.Text(locales.SettingsBadge()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-								})
-							})
-						agentPolicies := []struct {
-							name string
-							role string
-							code string
-						}{
-							{"全能主助手", "orchestrator", "O-01"},
-							{"Claude Code", "claude", "W-01"},
-							{"Codex", "codex", "W-02"},
-						}
-						for i, ap := range agentPolicies {
-							rowAttrs := []style.Attr{
-								style.Width(style.Percent(100)),
-								style.Padding(10, 16, 10, 16),
-								style.Gap(10),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-							}
-							if i < len(agentPolicies)-1 {
-								rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
-							}
-							myui.Row().Style(rowAttrs...).Children(func() {
-								myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-									components.AgentAvatar(ap.name, ap.role, 24, p)
-									components.EllipsisText(ap.name,
-										style.MinWidth(0),
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.FontWeight(500),
-										style.TextColor(p.Ink),
-									)
-									components.PillBadge(ap.code, p)
-								})
-								myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-									components.SegmentedControl([]components.SegmentedOption{
-										{ID: "pin", Label: locales.SettingsPin()},
-										{ID: "standard", Label: locales.SettingsStandard()},
-										{ID: "alerts", Label: locales.SettingsAlerts()},
-										{ID: "mute", Label: locales.SettingsHide()},
-									}, "standard", nil, p)
-									myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-										components.StatusDot(10, p.Accent)
-										components.StatusDot(10, p.Leaf)
-										components.StatusDot(10, p.Wheat)
-										components.StatusDot(10, p.Berry)
-										components.StatusDot(10, p.Water)
-									})
-									components.Switch(myui.NewSignal(true), ap.name, p)
-								})
-							})
-						}
 					})
-				})
+				agentPolicies := []struct {
+					name string
+					role string
+					code string
+				}{
+					{"全能主助手", "orchestrator", "O-01"},
+					{"Claude Code", "claude", "W-01"},
+					{"Codex", "codex", "W-02"},
+				}
+				for i, ap := range agentPolicies {
+					curAP := ap
+					settingsExtraMu.Lock()
+					vis := ex.agentPolicyVisibility[curAP.code]
+					if vis == "" {
+						vis = "standard"
+					}
+					badgeSig := ex.agentPolicyBadge[curAP.code]
+					settingsExtraMu.Unlock()
+					rowAttrs := []style.Attr{
+						style.Width(style.Percent(100)),
+						style.Padding(10, 16, 10, 16),
+						style.Gap(10),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+					}
+					if i < len(agentPolicies)-1 {
+						rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
+					}
+					myui.Row().Style(rowAttrs...).Children(func() {
+						myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Align(style.Center)).Children(func() {
+							components.AgentAvatar(curAP.name, curAP.role, 24, p)
+							components.EllipsisText(curAP.name,
+								style.MinWidth(0),
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(13),
+								style.FontWeight(500),
+								style.TextColor(p.Ink),
+							)
+							components.PillBadge(curAP.code, p)
+						})
+						myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+							components.SegmentedControl([]components.SegmentedOption{
+								{ID: "pin", Label: locales.SettingsPin()},
+								{ID: "standard", Label: locales.SettingsStandard()},
+								{ID: "alerts", Label: locales.SettingsAlerts()},
+								{ID: "mute", Label: locales.SettingsHide()},
+							}, vis, func(next string) {
+								settingsExtraMu.Lock()
+								ex.agentPolicyVisibility[curAP.code] = next
+								settingsExtraMu.Unlock()
+								s.Bump()
+							}, p)
+							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+								components.StatusDot(10, p.Accent)
+								components.StatusDot(10, p.Leaf)
+								components.StatusDot(10, p.Wheat)
+								components.StatusDot(10, p.Berry)
+								components.StatusDot(10, p.Water)
+							})
+							if badgeSig != nil {
+								components.Switch(badgeSig, curAP.name, p)
+							}
+						})
+					})
+				}
 			})
-		})
+		},
+	})
 }
 
 func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, providers []ProviderConfig, selID string) {
