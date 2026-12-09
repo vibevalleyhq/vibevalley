@@ -598,7 +598,6 @@ type AttachmentCmd struct {
 type DebugCmd struct {
 	Discover    struct{} `cmd:"" help:"Discover live VibeValley VDP debug instances."`
 	Version     struct{} `cmd:"" help:"Query VDP version."`
-	Targets     struct{} `cmd:"" help:"List VDP targets."`
 	State       struct{} `cmd:"" help:"Dump VDP app state."`
 	ServerSlice struct {
 		Slice string `arg:"" help:"Slice name."`

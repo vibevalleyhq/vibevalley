@@ -43,7 +43,7 @@ func main() {
 			if vdpHome == "" {
 				vdpHome = device.ConfigDir()
 			}
-			vdpGate = vdp.NewGate(app.Shell, vdpHome, nil)
+			vdpGate = vdp.NewGate(app.Shell, vdpHome)
 			if addr, startErr := vdpGate.Start(context.Background(), port); startErr == nil {
 				slog.Info("mobile VDP gate listening", "addr", addr, "home", vdpHome)
 			}
@@ -63,9 +63,6 @@ func main() {
 			Content: myui.View(app.Shell.View),
 		})
 		app.Shell.BindWindow(win)
-		if vdpGate != nil {
-			vdpGate.SetWindow(win)
-		}
 		app.Shell.Bootstrap()
 	})
 

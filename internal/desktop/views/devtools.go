@@ -167,7 +167,11 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 											myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
 												style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
 											for _, ep := range eps {
-												myui.Textf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel).Style(
+												line := fmt.Sprintf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel)
+												if ep.AutomationSocket != "" {
+													line += " · auto=" + ep.AutomationSocket
+												}
+												myui.Text(line).Style(
 													style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 											}
 										})

@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
 type HostIslandSettings struct {
@@ -494,8 +493,8 @@ type HostDevToolsVisibility struct {
 }
 
 type HostInspectorFrame struct {
-	Inspecting bool                           `json:"inspecting"`
-	Selection  *vdpproto.VdpUiInspectAtResult `json:"selection"`
+	Inspecting bool            `json:"inspecting"`
+	Selection  json.RawMessage `json:"selection,omitempty"`
 }
 
 type HostFarmKey string

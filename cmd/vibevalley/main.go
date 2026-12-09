@@ -5,14 +5,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"flag"
 	"fmt"
-	"image"
-	"image/draw"
-	"image/png"
 	"log/slog"
 	"os"
 	"strconv"
@@ -22,7 +18,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
-	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/cli"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -55,7 +50,6 @@ type DesktopOptions struct {
 	VDPSet         bool
 	EmbeddedConfig *server.Config
 	InProc         *gateway.InProcBridge
-	CaptureFrame   vdp.CaptureFunc
 	NativeApp      bool
 	AsyncBoot      bool
 }
@@ -190,9 +184,6 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 		}
 		win := app.Host.OpenMainWindow(cfg)
 		app.MainWindow.Store(win)
-		if app.VDPGate != nil && win != nil {
-			app.VDPGate.SetWindow(win)
-		}
 		if win != nil && app.Menu != nil {
 			win.SetMenu(app.Menu)
 		}
@@ -494,29 +485,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 	})
 
 	if opts.VDPSet {
-		capture := opts.CaptureFrame
-		if capture == nil {
-			var fallbackMu sync.Mutex
-			var fallbackTester *myui.Tester
-			capture = func() (*image.RGBA, error) {
-				if win := app.MainWindow.Load(); win != nil && !win.IsDestroyed() {
-					if raw, err := win.CapturePage(); err == nil && len(raw) > 0 {
-						if img, derr := png.Decode(bytes.NewReader(raw)); derr == nil {
-							return toRGBAImage(img), nil
-						}
-					}
-				}
-				fallbackMu.Lock()
-				defer fallbackMu.Unlock()
-				if fallbackTester == nil {
-					fallbackTester = myui.NewTester(sh.View, 1440, 900)
-				} else {
-					fallbackTester.Frame()
-				}
-				return fallbackTester.Image(), nil
-			}
-		}
-		gate := vdp.NewGate(sh, opts.HomeDir, capture)
+		gate := vdp.NewGate(sh, opts.HomeDir)
 		addr, err := gate.Start(ctx, opts.VDPPort)
 		if err != nil {
 			app.Close(ctx)
@@ -594,14 +563,4 @@ func bootEmbeddedServer(ctx context.Context, app *DesktopApp, opts DesktopOption
 
 	inproc := gateway.NewInProcBridge(srvApp.Router())
 	return app.Bridge.AttachEmbedded(NewGatewayAdapter(inproc))
-}
-
-func toRGBAImage(src image.Image) *image.RGBA {
-	if rgba, ok := src.(*image.RGBA); ok {
-		return rgba
-	}
-	b := src.Bounds()
-	dst := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
-	draw.Draw(dst, dst.Bounds(), src, b.Min, draw.Src)
-	return dst
 }

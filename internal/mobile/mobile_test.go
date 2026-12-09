@@ -145,7 +145,6 @@ func TestMobileAppPairsOverHTTPAndRendersAllTabsCleanly(t *testing.T) {
 	defer app.Close()
 
 	tt := myui.NewTester(app.Shell.View, 402, 874)
-	app.Shell.SetVDPRoot(tt)
 	tt.Frame()
 
 	// Trigger deep-link pairing (`vibevalley://pair?url=...&code=AB23CD`).
@@ -171,8 +170,7 @@ func TestMobileAppPairsOverHTTPAndRendersAllTabsCleanly(t *testing.T) {
 	}
 
 	// Verify VDP gate works identically against mobile Shell.
-	gate := vdp.NewGate(app.Shell, cfgDir, nil)
-	gate.SetTester(tt)
+	gate := vdp.NewGate(app.Shell, cfgDir)
 	rep := gate.Dispatch(context.Background(), vdp.CommandRequest{
 		ID:     "1",
 		Method: "Shell.getState",

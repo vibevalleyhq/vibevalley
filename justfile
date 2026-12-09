@@ -139,7 +139,11 @@ package-mac channel="release" version="" update_feed="":
     mkdir -p "${MACOS_DIR}" "${RES_DIR}"
 
     echo "==> Building Go desktop binary (CGO_ENABLED=0, embeds server + CLI) for ${BUNDLE_NAME} ${VERSION}..."
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley" ./cmd/vibevalley
+    BUILD_TAGS=""
+    if [ "${CHANNEL}" = "release" ]; then
+      BUILD_TAGS="-tags mygo_noinspector"
+    fi
+    CGO_ENABLED=0 go build ${BUILD_TAGS} -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley" ./cmd/vibevalley
 
     echo "==> Building macOS Swift Island helper (release)..."
     swift build -c release --package-path apps/island

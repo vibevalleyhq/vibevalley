@@ -229,23 +229,23 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 
 	// Debug endpoint
 	vdp := vdpproto.VdpEndpointInfo{
-		ProtocolVersion: vdpproto.VdpProtocolVersion,
-		Pid:             uint32(os.Getpid()),
-		Channel:         "dev",
-		AppVersion:      "0.1.0",
-		Home:            dir,
-		Port:            9222,
-		HttpUrl:         "http://127.0.0.1:9222",
-		WsUrl:           "ws://127.0.0.1:9222/devtools",
-		Token:           "tok",
-		StartedAt:       100,
+		ProtocolVersion:  vdpproto.VdpProtocolVersion,
+		Pid:              uint32(os.Getpid()),
+		Channel:          "dev",
+		AppVersion:       "0.1.0",
+		Home:             dir,
+		Port:             9222,
+		HttpUrl:          "http://127.0.0.1:9222",
+		AutomationSocket: "/tmp/vv-auto.sock",
+		Token:            "tok",
+		StartedAt:        100,
 	}
 	g, err := WriteDebugEndpoint(dir, vdp)
 	if err != nil {
 		t.Fatal(err)
 	}
 	gotVdp, ok := ReadDebugEndpoint(dir)
-	if !ok || gotVdp.Port != 9222 {
+	if !ok || gotVdp.Port != 9222 || gotVdp.AutomationSocket != "/tmp/vv-auto.sock" {
 		t.Fatalf("unexpected vdp: %+v %v", gotVdp, ok)
 	}
 	_ = g.Close()

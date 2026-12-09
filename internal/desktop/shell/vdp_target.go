@@ -1,32 +1,14 @@
 package shell
 
 import (
-	"encoding/json"
-	"strings"
-
-	"github.com/egoist/mygo"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
-	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
 func (s *Shell) VDPBridge() *bridge.Bridge { return s.Bridge }
 
 func (s *Shell) VDPAppVersion() string { return s.UpdateSnapshot().CurrentVersion }
-
-func (s *Shell) VDPMainWindow() *mygo.Window {
-	if s.Host == nil {
-		return nil
-	}
-	return s.Host.MainWindow()
-}
-
-func (s *Shell) VDPInvalidate() {
-	if s.Host != nil {
-		s.Host.Invalidate()
-	}
-}
 
 func (s *Shell) VDPShellState() vdp.ShellStateSnapshot {
 	layers := 0
@@ -42,48 +24,6 @@ func (s *Shell) VDPShellState() vdp.ShellStateSnapshot {
 		Opening:       s.OpeningVisible,
 		LayerCount:    layers,
 	}
-}
-
-func (s *Shell) VDPOpenPane(kind string, params json.RawMessage) error {
-	var handled bool
-	var hookErr error
-	if kind != "" {
-		handled, hookErr = s.OpenVDPPane(kind, params)
-	}
-	if !handled && hookErr == nil {
-		switch strings.ToLower(strings.TrimSpace(kind)) {
-		case "terminal", "diff", "file", "files", "git", "trajectory", "chat", "changes", "branches", "commits":
-			if s.Route != RouteProjects {
-				s.Navigate(string(RouteProjects))
-			}
-			s.SplitPaneOpen = true
-			s.Bump()
-		default:
-			s.SplitPaneOpen = true
-			s.Bump()
-		}
-	}
-	return hookErr
-}
-
-func (s *Shell) VDPClosePane(kind string, tabID *uint64, titleContains string) error {
-	handled, hookErr := s.CloseVDPPane(kind, tabID, titleContains)
-	if !handled && hookErr == nil {
-		s.SplitPaneOpen = false
-		s.Bump()
-	}
-	return hookErr
-}
-
-func (s *Shell) VDPDispatchAction(raw json.RawMessage) (bool, error) {
-	var act hostproto.HostAction
-	if len(raw) > 0 {
-		_ = json.Unmarshal(raw, &act)
-	}
-	if act.Type == "" {
-		return false, nil
-	}
-	return s.DispatchVDPAction(act)
 }
 
 func (s *Shell) VDPQuit() {

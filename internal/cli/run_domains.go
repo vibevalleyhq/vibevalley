@@ -681,8 +681,6 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		return runDebugDiscover(client)
 	case "debug version":
 		return runDebugHTTPGet(ctx, client, "/json/version")
-	case "debug targets":
-		return runDebugHTTPGet(ctx, client, "/json/list")
 	case "debug state":
 		return runDebugVDPCall(ctx, client, string(vdpproto.VdpCommandShellGetState), "")
 	case "debug call":
@@ -876,7 +874,7 @@ func runDebugDiscover(client *Client) *Failure {
 	}
 	client.Output.Show(versions, func() string {
 		return FormatList(versions, "", func(v vdpproto.VdpVersionInfo) string {
-			return Line(v.Channel, fmt.Sprintf("pid %d", v.Pid), v.HttpUrl, v.AppVersion)
+			return Line(v.Channel, fmt.Sprintf("pid %d", v.Pid), v.HttpUrl, v.AutomationSocket, v.AppVersion)
 		})
 	})
 	return nil

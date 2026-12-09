@@ -50,7 +50,7 @@ flowchart LR
 - **视图零业务状态折叠**：`internal/desktop/`、`internal/mobile/` 与 `internal/client/` 禁止直接导入 `internal/server` 或 `internal/storesql`；页面只直读 `StateFeed` 6 路不可变切片并经 `bridge` 发命令。
 - **乐观意图与单一层栈**：乐观写入带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算防回弹；所有弹层/菜单登记到 `kit/ui/components/layer_stack.go`，仅栈顶收外部点击与 `Esc`（一次关一层）。
 - **封闭 `HostOp` 与动效收口**：全部桌面 `host.*`（`internal/protocol/host/`）在 `internal/desktop/shell/host_op.go` 强类型分发；`VIBEVALLEY_NO_ANIMATION=1` 强制静默动效；DevTools 仅 `VIBEVALLEY_DEBUG=1` 启用。
-- **VDP 调试门**：默认关闭；传入 `VIBEVALLEY_DEBUG_PORT` 在桌面或移动端启动回环 WS/HTTP 调试门（`internal/client/vdp/`）并写 `0600` 权限随机令牌强校验，供桌面与 iOS 模拟器实机验收截图与状态检查。
+- **UI 自动化与 VDP 领域门**：原生 UI 树、动作、输入、菜单与截图收敛到 MyGo 官方 `github.com/egoist/mygo/plugins/automation`（`MYGO_AUTOMATION` 环境变量启用，release 构建通过 `-tags mygo_noinspector` 剥离）；`internal/client/vdp/` 收敛为 11 条领域/PTY/指标/切片 HTTP 回环门，默认关闭，传入 `VIBEVALLEY_DEBUG_PORT` 启用并写 `0600` 随机令牌与 `automationSocket` 描述符。
 
 ### 灵动岛与系统集成
 

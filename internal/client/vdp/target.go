@@ -2,10 +2,7 @@ package vdp
 
 import (
 	"context"
-	"encoding/json"
 
-	"github.com/egoist/mygo"
-	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 )
 
@@ -20,25 +17,15 @@ type ShellStateSnapshot struct {
 	LayerCount    int
 }
 
-// Target decouples VDP from desktop-specific shell/platform packages so both Desktop and Mobile
-// clients share the exact same 36-command loopback VDP inspection and automation gate.
+// Target decouples the slim VDP domain gate from desktop/mobile shell implementations.
+// Native UI tree/input/screenshot automation is handled by github.com/egoist/mygo/plugins/automation.
 type Target interface {
 	VDPBridge() *bridge.Bridge
 	VDPAppVersion() string
-	VDPMainWindow() *mygo.Window
-	VDPRoot() *myui.Tester
-	View()
 	RunOnUI(ctx context.Context, fn func()) error
-	VDPInvalidate()
-	Bump()
 	VDPShellState() ShellStateSnapshot
 	Navigate(route string)
-	VDPOpenPane(kind string, params json.RawMessage) error
-	VDPClosePane(kind string, tabID *uint64, titleContains string) error
 	SetTheme(theme string)
-	RunVDPCommand(cmd string) (bool, error)
-	VDPDispatchAction(raw json.RawMessage) (bool, error)
-	TriggerVDPSave() (bool, error)
 	VDPQuit()
 	VDPUpdateStateJSON() any
 	VDPSetDioramaClock(ms *int64)
@@ -46,6 +33,3 @@ type Target interface {
 	VDPTerminalGridJSON(termID string) (any, bool)
 	SendTerminalInput(text string, enter bool) (bool, error)
 }
-
-// ParseVDPKeyChord parses a VDP key chord spec (exported for contract tests).
-var ParseVDPKeyChord = parseVDPKeyChord

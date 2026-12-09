@@ -1,28 +1,28 @@
-// Package vdp implements VibeValley's built-in VDP (VibeValley Debug Protocol) loopback gate.
+// Package vdp implements VibeValley's slim loopback domain-state debug gate.
 // Disabled by default; enabled only when VIBEVALLEY_DEBUG_PORT is configured, writing a 0600
-// random-token debug.json descriptor via internal/env and exhaustively dispatching all 36
-// vdpproto.VdpCommandMethod commands including offscreen PNG frame capture.
+// random-token debug.json descriptor via internal/env.
+//
+// Native UI inspection, input synthesis, menu actions, frame settling, and PNG capture are
+// delegated to MyGo's official automation plugin (github.com/egoist/mygo/plugins/automation,
+// configured via MYGO_AUTOMATION). This gate serves only the 11 VibeValley-specific domain,
+// PTY, telemetry, and bridge-slice commands.
 package vdp
 
 import (
-	"bytes"
 	"context"
 	"crypto/rand"
-	"encoding/base64"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/png"
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
-	"github.com/egoist/mygo"
-	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -30,15 +30,16 @@ import (
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
-// CaptureFunc returns an RGBA frame capture of the current desktop view (e.g. from ui.Tester or GPU readback).
-type CaptureFunc func() (*image.RGBA, error)
+const (
+	defaultVDPWidth  float32 = 1440
+	defaultVDPHeight float32 = 900
+)
 
-// Gate hosts the loopback VDP HTTP/JSON-RPC server and debug.json discovery guard.
+// Gate hosts the loopback VDP HTTP/JSON-RPC domain gate and debug.json discovery guard.
 type Gate struct {
 	sh      Target
 	homeDir string
 	token   kitcore.Secret[string]
-	capture CaptureFunc
 
 	mu           sync.RWMutex
 	listener     net.Listener
@@ -46,25 +47,6 @@ type Gate struct {
 	guard        *env.DebugEndpointGuard
 	tasks        *kitcore.TaskGroup
 	endpointInfo vdpproto.VdpEndpointInfo
-	attached     map[string]bool
-	logEnabled   bool
-	logEntries   []LogEntry
-	window       *mygo.Window
-	width        float32
-	height       float32
-
-	driverMu      sync.Mutex
-	tester        *myui.Tester
-	lazyTester    *myui.Tester
-	rootProvider  func() *myui.Tester
-	focusedTarget string
-}
-
-// LogEntry records one VDP console/diagnostic entry.
-type LogEntry struct {
-	TimestampMS int64  `json:"timestampMs"`
-	Level       string `json:"level"`
-	Message     string `json:"message"`
 }
 
 // CommandRequest is the JSON-RPC wire request accepted by POST /vdp.
@@ -84,24 +66,22 @@ type CommandResponse struct {
 	ErrObj    *vdpproto.VdpError `json:"vdpError,omitempty"`
 }
 
-// NewGate creates a VDP debug gate bound to target and homeDir.
-func NewGate(sh Target, homeDir string, capture CaptureFunc) *Gate {
+// NewGate creates a slim VDP domain debug gate bound to target and homeDir.
+func NewGate(sh Target, homeDir string) *Gate {
 	if homeDir == "" {
 		homeDir = env.Home()
 	}
 	var rawTok [24]byte
 	_, _ = rand.Read(rawTok[:])
 	return &Gate{
-		sh:       sh,
-		homeDir:  homeDir,
-		token:    kitcore.NewSecret(hex.EncodeToString(rawTok[:])),
-		capture:  capture,
-		attached: make(map[string]bool),
+		sh:      sh,
+		homeDir: homeDir,
+		token:   kitcore.NewSecret(hex.EncodeToString(rawTok[:])),
 	}
 }
 
-// Start binds 127.0.0.1:<port> (0 chooses an ephemeral port), writes 0600 debug.json,
-// and begins serving VDP commands on a managed kit/core.TaskGroup.
+// Start binds 127.0.0.1:<port> (0 chooses an ephemeral port), writes 0600 debug.json
+// (advertising MYGO_AUTOMATION when set), and begins serving VDP domain commands.
 func (g *Gate) Start(ctx context.Context, port int) (addr string, err error) {
 	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", port))
 	if err != nil {
@@ -115,16 +95,16 @@ func (g *Gate) Start(ctx context.Context, port int) (addr string, err error) {
 		}
 	}
 	info := vdpproto.VdpEndpointInfo{
-		ProtocolVersion: "1",
-		Pid:             uint32(os.Getpid()),
-		Channel:         env.CurrentChannel().AsStr(),
-		AppVersion:      appVer,
-		Home:            g.homeDir,
-		Port:            uint16(tcpAddr.Port),
-		HttpUrl:         fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port),
-		WsUrl:           fmt.Sprintf("ws://127.0.0.1:%d/devtools", tcpAddr.Port),
-		Token:           g.token.Expose(),
-		StartedAt:       time.Now().UnixMilli(),
+		ProtocolVersion:  vdpproto.VdpProtocolVersion,
+		Pid:              uint32(os.Getpid()),
+		Channel:          env.CurrentChannel().AsStr(),
+		AppVersion:       appVer,
+		Home:             g.homeDir,
+		Port:             uint16(tcpAddr.Port),
+		HttpUrl:          fmt.Sprintf("http://127.0.0.1:%d", tcpAddr.Port),
+		AutomationSocket: strings.TrimSpace(os.Getenv("MYGO_AUTOMATION")),
+		Token:            g.token.Expose(),
+		StartedAt:        time.Now().UnixMilli(),
 	}
 	guard, err := env.WriteDebugEndpoint(g.homeDir, info)
 	if err != nil {
@@ -133,10 +113,7 @@ func (g *Gate) Start(ctx context.Context, port int) (addr string, err error) {
 	}
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /devtools", g.handleWS)
-	mux.HandleFunc("GET /vdp", g.handleWS)
 	mux.HandleFunc("GET /json/version", g.handleVersion)
-	mux.HandleFunc("GET /json/list", g.handleTargetListHTTP)
 	mux.HandleFunc("POST /vdp", g.handleHTTP)
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -193,21 +170,47 @@ func (g *Gate) Close(ctx context.Context) error {
 	return firstErr
 }
 
-// AppendLog adds a diagnostic entry when log capture is enabled.
-func (g *Gate) AppendLog(tsMS int64, level, msg string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if !g.logEnabled {
+func (g *Gate) isAuthorized(r *http.Request) bool {
+	expected := []byte(g.token.Expose())
+	if len(expected) == 0 {
+		return false
+	}
+	if auth := r.Header.Get("Authorization"); auth != "" {
+		if tok, ok := strings.CutPrefix(auth, "Bearer "); ok {
+			if subtle.ConstantTimeCompare([]byte(strings.TrimSpace(tok)), expected) == 1 {
+				return true
+			}
+		}
+	}
+	if qTok := strings.TrimSpace(r.URL.Query().Get("token")); qTok != "" {
+		if subtle.ConstantTimeCompare([]byte(qTok), expected) == 1 {
+			return true
+		}
+	}
+	return false
+}
+
+func writeUnauthorizedJSON(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusUnauthorized)
+	_ = json.NewEncoder(w).Encode(struct {
+		Error *vdpproto.VdpError `json:"error"`
+	}{
+		Error: vdpproto.VdpUnauthorized("unauthorized: valid VDP bearer or query token required"),
+	})
+}
+
+func (g *Gate) handleVersion(w http.ResponseWriter, r *http.Request) {
+	if !g.isAuthorized(r) {
+		writeUnauthorizedJSON(w)
 		return
 	}
-	g.logEntries = append(g.logEntries, LogEntry{
-		TimestampMS: tsMS,
-		Level:       level,
-		Message:     msg,
-	})
-	if len(g.logEntries) > 500 {
-		g.logEntries = g.logEntries[len(g.logEntries)-500:]
-	}
+	g.mu.RLock()
+	ver := g.endpointInfo.VersionInfo()
+	g.mu.RUnlock()
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(ver)
 }
 
 func (g *Gate) handleHTTP(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +228,20 @@ func (g *Gate) handleHTTP(w http.ResponseWriter, r *http.Request) {
 	resp := g.Dispatch(r.Context(), req)
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+func classifyVDPErrorCode(msg string) int32 {
+	low := strings.ToLower(msg)
+	switch {
+	case strings.Contains(low, "unknown vdp method") || strings.Contains(low, "not supported"):
+		return vdpproto.VdpErrMethodNotFound
+	case strings.Contains(low, "timed out"):
+		return vdpproto.VdpErrTimeout
+	case strings.Contains(low, "invalid ") || strings.Contains(low, "unknown server.slice"):
+		return vdpproto.VdpErrInvalidParams
+	default:
+		return vdpproto.VdpErrUnavailable
+	}
 }
 
 func errResp(id string, vdpErr *vdpproto.VdpError) CommandResponse {
@@ -261,35 +278,17 @@ func okResp(id string, v any) CommandResponse {
 	return CommandResponse{ID: id, OK: true, Result: raw}
 }
 
-// Dispatch exhaustively handles all 36 vdpproto.VdpCommandMethod commands.
+func (g *Gate) currentRoute() string {
+	if g.sh == nil {
+		return ""
+	}
+	return g.sh.VDPShellState().Route
+}
+
+// Dispatch exhaustively handles all 11 converged vdpproto.VdpCommandMethod domain commands.
 func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse {
 	method := vdpproto.VdpCommandMethod(req.Method)
 	switch method {
-	case vdpproto.VdpCommandTargetList:
-		return okResp(req.ID, g.listTargets())
-
-	case vdpproto.VdpCommandTargetAttach:
-		var p vdpproto.VdpTargetAttachParams
-		_ = json.Unmarshal(req.Params, &p)
-		targetID := p.TargetId
-		if targetID == "" {
-			targetID = "main"
-		}
-		g.mu.Lock()
-		g.attached[targetID] = true
-		g.mu.Unlock()
-		return okResp(req.ID, struct {
-			Attached string `json:"attached"`
-		}{Attached: targetID})
-
-	case vdpproto.VdpCommandTargetDetach:
-		var p vdpproto.VdpTargetDetachParams
-		_ = json.Unmarshal(req.Params, &p)
-		g.mu.Lock()
-		delete(g.attached, p.SessionId)
-		g.mu.Unlock()
-		return okResp(req.ID, nil)
-
 	case vdpproto.VdpCommandShellGetState:
 		var status bridge.ConnectionStatus
 		if g.sh != nil && g.sh.VDPBridge() != nil {
@@ -358,57 +357,6 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 			Route string `json:"route"`
 		}{Route: g.currentRoute()})
 
-	case vdpproto.VdpCommandShellOpenPane:
-		var p struct {
-			Kind   string          `json:"kind"`
-			Params json.RawMessage `json:"params,omitempty"`
-		}
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &p)
-		}
-		var hookErr error
-		if g.sh != nil {
-			_ = g.sh.RunOnUI(ctx, func() {
-				hookErr = g.sh.VDPOpenPane(p.Kind, p.Params)
-			})
-		}
-		if hookErr != nil {
-			return errFromError(req.ID, hookErr)
-		}
-		return okResp(req.ID, struct {
-			Opened bool   `json:"opened"`
-			Kind   string `json:"kind,omitempty"`
-			Route  string `json:"route"`
-		}{Opened: true, Kind: p.Kind, Route: g.currentRoute()})
-
-	case vdpproto.VdpCommandShellClosePane:
-		var p vdpproto.VdpShellClosePaneParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &p)
-		}
-		var kind, titleContains string
-		if p.Kind != nil {
-			kind = *p.Kind
-		}
-		if p.TitleContains != nil {
-			titleContains = *p.TitleContains
-		}
-		var hookErr error
-		if g.sh != nil {
-			_ = g.sh.RunOnUI(ctx, func() {
-				hookErr = g.sh.VDPClosePane(kind, p.TabId, titleContains)
-			})
-		}
-		if hookErr != nil {
-			return errFromError(req.ID, hookErr)
-		}
-		return okResp(req.ID, struct {
-			Closed bool `json:"closed"`
-		}{Closed: true})
-
-	case vdpproto.VdpCommandShellResize:
-		return g.handleShellResize(ctx, req)
-
 	case vdpproto.VdpCommandShellSetTheme:
 		var p vdpproto.VdpShellSetThemeParams
 		if len(req.Params) > 0 {
@@ -437,58 +385,6 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 	case vdpproto.VdpCommandShellSendTerminalInput:
 		return g.handleShellSendTerminalInput(req)
 
-	case vdpproto.VdpCommandShellRunCommand:
-		var p vdpproto.VdpShellRunCommandParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &p)
-		}
-		if p.Command != "" && g.sh != nil {
-			handled, err := g.sh.RunVDPCommand(p.Command)
-			if err != nil {
-				return errFromError(req.ID, err)
-			}
-			return okResp(req.ID, struct {
-				Handled bool `json:"handled"`
-			}{Handled: handled})
-		}
-		return okResp(req.ID, nil)
-
-	case vdpproto.VdpCommandShellDispatchAction:
-		var p vdpproto.VdpShellDispatchActionParams
-		if len(req.Params) > 0 {
-			_ = json.Unmarshal(req.Params, &p)
-		}
-		if len(p.Action) > 0 && g.sh != nil {
-			handled, err := g.sh.VDPDispatchAction(p.Action)
-			if err != nil {
-				return errFromError(req.ID, err)
-			}
-			if handled {
-				return okResp(req.ID, struct {
-					Handled bool `json:"handled"`
-				}{Handled: true})
-			}
-		}
-		return okResp(req.ID, nil)
-
-	case vdpproto.VdpCommandShellSave:
-		if g.sh != nil {
-			handled, err := g.sh.TriggerVDPSave()
-			if err != nil {
-				return errFromError(req.ID, err)
-			}
-			return okResp(req.ID, struct {
-				Saved bool `json:"saved"`
-			}{Saved: handled})
-		}
-		return okResp(req.ID, nil)
-
-	case vdpproto.VdpCommandShellQuit:
-		if g.sh != nil {
-			g.sh.VDPQuit()
-		}
-		return okResp(req.ID, nil)
-
 	case vdpproto.VdpCommandShellGetUpdateState:
 		if g.sh == nil {
 			return okResp(req.ID, nil)
@@ -512,80 +408,20 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		}
 		return okResp(req.ID, nil)
 
-	case vdpproto.VdpCommandPageCaptureScreenshot:
-		pngBytes, imgW, imgH, err := g.capturePNG(ctx)
-		if err != nil {
-			return errFromError(req.ID, err)
-		}
-		b64 := base64.StdEncoding.EncodeToString(pngBytes)
-		return okResp(req.ID, struct {
-			Mime   string `json:"mime"`
-			Data   string `json:"data"`
-			Width  uint32 `json:"width"`
-			Height uint32 `json:"height"`
-			Bytes  int    `json:"bytes"`
-			Format string `json:"format"`
-			Base64 string `json:"base64"`
-		}{
-			Mime:   "image/png",
-			Data:   b64,
-			Width:  imgW,
-			Height: imgH,
-			Bytes:  len(pngBytes),
-			Format: "png",
-			Base64: b64,
-		})
-
-	case vdpproto.VdpCommandPageDraw:
+	case vdpproto.VdpCommandShellQuit:
 		if g.sh != nil {
-			_ = g.sh.RunOnUI(ctx, func() {
-				g.sh.Bump()
-			})
+			g.sh.VDPQuit()
 		}
 		return okResp(req.ID, nil)
 
 	case vdpproto.VdpCommandPageGetMetrics:
-		w, h := g.viewportSize()
 		if g.sh != nil {
-			return okResp(req.ID, g.sh.VDPMetricsJSON(w, h))
+			return okResp(req.ID, g.sh.VDPMetricsJSON(defaultVDPWidth, defaultVDPHeight))
 		}
 		return okResp(req.ID, struct {
 			Width  float32 `json:"width"`
 			Height float32 `json:"height"`
-		}{Width: w, Height: h})
-
-	case vdpproto.VdpCommandInputDispatchKey:
-		return g.handleInputDispatchKey(ctx, req)
-
-	case vdpproto.VdpCommandInputTypeText:
-		return g.handleInputTypeText(ctx, req)
-
-	case vdpproto.VdpCommandInputDispatchMouse:
-		return g.handleInputDispatchMouse(ctx, req)
-
-	case vdpproto.VdpCommandUiGetTree:
-		return g.handleUIGetTree(ctx, req)
-
-	case vdpproto.VdpCommandUiDumpLayout:
-		return g.handleUIDumpLayout(ctx, req)
-
-	case vdpproto.VdpCommandUiQuery:
-		return g.handleUIQuery(ctx, req)
-
-	case vdpproto.VdpCommandUiPress:
-		return g.handleUIPress(ctx, req)
-
-	case vdpproto.VdpCommandUiWaitFor:
-		return g.handleUIWaitFor(ctx, req)
-
-	case vdpproto.VdpCommandUiInspectAt:
-		return g.handleUIInspectAt(ctx, req)
-
-	case vdpproto.VdpCommandUiHighlight, vdpproto.VdpCommandUiSetInspectorMode:
-		return errResp(req.ID, vdpproto.NewVdpError(
-			vdpproto.VdpErrMethodNotFound,
-			fmt.Sprintf("%s: not supported in headless/MyGo VDP", req.Method),
-		))
+		}{Width: defaultVDPWidth, Height: defaultVDPHeight})
 
 	case vdpproto.VdpCommandServerSlice:
 		var p vdpproto.VdpServerSliceParams
@@ -638,53 +474,56 @@ func (g *Gate) Dispatch(ctx context.Context, req CommandRequest) CommandResponse
 		}
 		return okResp(req.ID, reply)
 
-	case vdpproto.VdpCommandLogEnable:
-		g.mu.Lock()
-		g.logEnabled = true
-		g.mu.Unlock()
-		return okResp(req.ID, nil)
-
-	case vdpproto.VdpCommandLogDisable:
-		g.mu.Lock()
-		g.logEnabled = false
-		g.mu.Unlock()
-		return okResp(req.ID, nil)
-
-	case vdpproto.VdpCommandLogGetEntries:
-		g.mu.RLock()
-		entries := make([]LogEntry, len(g.logEntries))
-		copy(entries, g.logEntries)
-		g.mu.RUnlock()
-		return okResp(req.ID, entries)
-
 	default:
 		return errResp(req.ID, vdpproto.VdpMethodNotFound(req.Method))
 	}
 }
 
-func (g *Gate) capturePNG(ctx context.Context) ([]byte, uint32, uint32, error) {
-	var (
-		img *image.RGBA
-		err error
-	)
-	if g.capture != nil {
-		img, err = g.capture()
-	} else {
-		err = g.withDriver(ctx, func(t *myui.Tester) error {
-			img = t.Image()
-			return nil
-		})
+func (g *Gate) handleShellGetTerminalGrid(req CommandRequest) CommandResponse {
+	var p vdpproto.VdpShellGetTerminalGridParams
+	if len(req.Params) > 0 {
+		_ = json.Unmarshal(req.Params, &p)
 	}
-	if err != nil {
-		return nil, 0, 0, err
+	termID := ""
+	if p.TerminalId != nil {
+		termID = *p.TerminalId
 	}
-	if img == nil {
-		return nil, 0, 0, errors.New("vdp: capture returned nil frame")
+	if g.sh != nil {
+		if snap, ok := g.sh.VDPTerminalGridJSON(termID); ok {
+			return okResp(req.ID, snap)
+		}
 	}
-	var buf bytes.Buffer
-	if err := png.Encode(&buf, img); err != nil {
-		return nil, 0, 0, err
+	return okResp(req.ID, struct {
+		Cols int      `json:"cols"`
+		Rows int      `json:"rows"`
+		Text []string `json:"text"`
+	}{Cols: 80, Rows: 24, Text: []string{}})
+}
+
+func (g *Gate) handleShellSendTerminalInput(req CommandRequest) CommandResponse {
+	var p struct {
+		Text  string `json:"text"`
+		Enter *bool  `json:"enter,omitempty"`
 	}
-	b := img.Bounds()
-	return buf.Bytes(), uint32(max(0, b.Dx())), uint32(max(0, b.Dy())), nil
+	if len(req.Params) > 0 {
+		if err := json.Unmarshal(req.Params, &p); err != nil {
+			return errResp(req.ID, vdpproto.VdpInvalidParams(fmt.Sprintf("invalid Shell.sendTerminalInput params: %v", err)))
+		}
+	}
+	enter := true
+	if p.Enter != nil {
+		enter = *p.Enter
+	}
+	if g.sh != nil && (p.Text != "" || len(req.Params) > 0) {
+		handled, err := g.sh.SendTerminalInput(p.Text, enter)
+		if err != nil {
+			return errFromError(req.ID, err)
+		}
+		return okResp(req.ID, struct {
+			Sent bool `json:"sent"`
+		}{Sent: handled})
+	}
+	return okResp(req.ID, struct {
+		Sent bool `json:"sent"`
+	}{Sent: false})
 }

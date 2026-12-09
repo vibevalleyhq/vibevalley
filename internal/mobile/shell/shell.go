@@ -72,7 +72,6 @@ type Shell struct {
 
 	mu      sync.RWMutex
 	mainWin *mygo.Window
-	vdpRoot *myui.Tester
 	onQuit  func()
 
 	bootOpts Options

@@ -15,7 +15,7 @@ just island-test                            # 运行 macOS Swift 灵动岛单元
 ```
 
 - **通道与目录**：端口与数据目录按发布通道隔离：`release`（`8787` / `~/.vibevalley`）、`beta`（`8788` / `~/.vibevalley-beta`）、`alpha`（`8789` / `~/.vibevalley-alpha`）、`dev`（`8790` / `~/.vibevalley-dev`），可用 `VIBEVALLEY_CHANNEL`/`VIBEVALLEY_PORT`/`VIBEVALLEY_HOME` 覆盖。空间默认 `~/vibevalley-dev`（`VIBEVALLEY_WORK_ROOT`，含 `repos/` 与 `worktrees/`）（[客户端](subsystems/app.md)、[设置和配置](subsystems/setting.md)）。
-- **无头调试（VDP）**：传 `VIBEVALLEY_DEBUG_PORT=0` 启动桌面端回环调试门（写入 `0600` `$VIBEVALLEY_HOME/debug.json`），用 `vibevalley-cli debug`（`discover`/`version`/`targets`/`state`/`call`/`server-slice`/`server-rpc`）驱动校验（[应用验收](../.agents/skills/vv-acceptance/references/app.md)）。
+- **实机自动化与领域调试（`mygo/plugins/automation` + VDP）**：原生 UI 树、输入、菜单、等待稳定与截图统一走 MyGo 官方 `github.com/egoist/mygo/plugins/automation`（设 `MYGO_AUTOMATION=/tmp/vv.sock`，用 `mygo-automation` 驱动，正式发版经 `-tags mygo_noinspector` 剥离）；领域状态/指标/PTY/切片检查传 `VIBEVALLEY_DEBUG_PORT=0` 启动回环 HTTP 调试门（写入 `0600` `$VIBEVALLEY_HOME/debug.json`），用 `vibevalley-cli debug`（`discover`/`version`/`state`/`call`/`server-slice`/`server-rpc`）校验（[应用验收](../.agents/skills/vv-acceptance/references/app.md)）。
 
 ## 检查和测试
 

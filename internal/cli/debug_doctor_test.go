@@ -137,9 +137,8 @@ func TestDebugCommandsNoLiveVDPGate(t *testing.T) {
 	cmds := [][]string{
 		{"debug", "discover"},
 		{"debug", "version"},
-		{"debug", "targets"},
 		{"debug", "state"},
-		{"debug", "call", "Ui.query", `{"selector":"button"}`},
+		{"debug", "call", "Page.getMetrics", `{}`},
 	}
 	for _, args := range cmds {
 		var outBuf, errBuf bytes.Buffer
@@ -171,9 +170,7 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == "/json/version":
-			_, _ = w.Write([]byte(`{"protocolVersion":"1","pid":4242,"channel":"dev","appVersion":"0.9.0"}`))
-		case r.Method == http.MethodGet && r.URL.Path == "/json/list":
-			_, _ = w.Write([]byte(`[{"id":"main","kind":"shell","title":"VibeValley","attached":false}]`))
+			_, _ = w.Write([]byte(`{"protocolVersion":"1","pid":4242,"channel":"dev","appVersion":"0.9.0","automationSocket":"/tmp/vv-auto.sock"}`))
 		case r.Method == http.MethodPost && r.URL.Path == "/vdp":
 			if err := json.NewDecoder(r.Body).Decode(&lastReq); err != nil {
 				w.WriteHeader(http.StatusBadRequest)
@@ -182,10 +179,10 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 			switch lastReq.Method {
 			case string(vdpproto.VdpCommandShellGetState):
 				_, _ = w.Write([]byte(`{"id":"cli-1","ok":true,"result":{"route":"/projects","loaded":true}}`))
-			case "Ui.query":
-				_, _ = w.Write([]byte(`{"id":"cli-1","ok":true,"result":{"matched":3,"params":` + string(lastReq.Params) + `}}`))
-			case "Ui.fail":
-				_, _ = w.Write([]byte(`{"id":"cli-1","ok":false,"error":"element not found"}`))
+			case string(vdpproto.VdpCommandShellNavigate):
+				_, _ = w.Write([]byte(`{"id":"cli-1","ok":true,"result":{"route":"/notes","params":` + string(lastReq.Params) + `}}`))
+			case "Shell.fail":
+				_, _ = w.Write([]byte(`{"id":"cli-1","ok":false,"error":"route failed"}`))
 			default:
 				_, _ = w.Write([]byte(`{"id":"cli-1","ok":false,"error":"unknown method"}`))
 			}
@@ -202,11 +199,11 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 		Channel:         "dev",
 		AppVersion:      "0.9.0",
 		Home:            home,
-		Port:            1,
-		HttpUrl:         vdpSrv.URL,
-		WsUrl:           strings.Replace(vdpSrv.URL, "http://", "ws://", 1) + "/devtools",
-		Token:           vdpToken,
-		StartedAt:       time.Now().UnixMilli(),
+		Port:             1,
+		HttpUrl:          vdpSrv.URL,
+		AutomationSocket: "/tmp/vv-auto.sock",
+		Token:            vdpToken,
+		StartedAt:        time.Now().UnixMilli(),
 	}
 	guard, err := env.WriteDebugEndpoint(home, info)
 	if err != nil {
@@ -225,9 +222,9 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 		return code, outBuf.String(), errBuf.String()
 	}
 
-	// 1. debug discover finds the live endpoint and does not leak its bearer token.
+	// 1. debug discover finds the live endpoint, exposes automationSocket, and does not leak its bearer token.
 	code, out, errOut := runCmd("debug", "discover", "--json")
-	if code != ExitOK || !strings.Contains(out, vdpSrv.URL) {
+	if code != ExitOK || !strings.Contains(out, vdpSrv.URL) || !strings.Contains(out, "/tmp/vv-auto.sock") {
 		t.Fatalf("debug discover failed (%d): out=%s err=%s", code, out, errOut)
 	}
 	if strings.Contains(out, vdpToken) {
@@ -236,17 +233,11 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 
 	// 2. debug version calls GET /json/version.
 	code, out, errOut = runCmd("debug", "version", "--json")
-	if code != ExitOK || !strings.Contains(out, `"appVersion":"0.9.0"`) {
+	if code != ExitOK || !strings.Contains(out, `"appVersion":"0.9.0"`) || !strings.Contains(out, "/tmp/vv-auto.sock") {
 		t.Fatalf("debug version failed (%d): out=%s err=%s", code, out, errOut)
 	}
 
-	// 3. debug targets calls GET /json/list.
-	code, out, errOut = runCmd("debug", "targets", "--json")
-	if code != ExitOK || !strings.Contains(out, `"id":"main"`) {
-		t.Fatalf("debug targets failed (%d): out=%s err=%s", code, out, errOut)
-	}
-
-	// 4. debug state calls POST /vdp with Shell.getState.
+	// 3. debug state calls POST /vdp with Shell.getState.
 	code, out, errOut = runCmd("debug", "state", "--json")
 	if code != ExitOK || !strings.Contains(out, `"/projects"`) {
 		t.Fatalf("debug state failed (%d): out=%s err=%s", code, out, errOut)
@@ -255,24 +246,24 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 		t.Fatalf("debug state sent method %q, want %q", lastReq.Method, vdpproto.VdpCommandShellGetState)
 	}
 
-	// 5. debug call forwards method and params verbatim.
-	code, out, errOut = runCmd("debug", "call", "Ui.query", `{"selector":"button"}`, "--json")
-	if code != ExitOK || !strings.Contains(out, `"matched":3`) || !strings.Contains(out, `"selector":"button"`) {
+	// 4. debug call forwards method and params verbatim.
+	code, out, errOut = runCmd("debug", "call", "Shell.navigate", `{"route":"/notes"}`, "--json")
+	if code != ExitOK || !strings.Contains(out, `"/notes"`) {
 		t.Fatalf("debug call failed (%d): out=%s err=%s", code, out, errOut)
 	}
-	if lastReq.Method != "Ui.query" {
-		t.Fatalf("debug call sent method %q, want Ui.query", lastReq.Method)
+	if lastReq.Method != "Shell.navigate" {
+		t.Fatalf("debug call sent method %q, want Shell.navigate", lastReq.Method)
 	}
 
-	// 6. debug call rejects invalid JSON params with ExitUsage (2).
-	code, _, errOut = runCmd("debug", "call", "Ui.query", `{bad-json`)
+	// 5. debug call rejects invalid JSON params with ExitUsage (2).
+	code, _, errOut = runCmd("debug", "call", "Shell.navigate", `{bad-json`)
 	if code != ExitUsage || !strings.Contains(errOut, `"InvalidJSON"`) {
 		t.Fatalf("expected ExitUsage/InvalidJSON, got %d err=%s", code, errOut)
 	}
 
-	// 7. debug call propagates VDP ok:false as non-zero exit.
-	code, _, errOut = runCmd("debug", "call", "Ui.fail", `{}`)
-	if code != ExitOther || !strings.Contains(errOut, "element not found") {
+	// 6. debug call propagates VDP ok:false as non-zero exit.
+	code, _, errOut = runCmd("debug", "call", "Shell.fail", `{}`)
+	if code != ExitOther || !strings.Contains(errOut, "route failed") {
 		t.Fatalf("expected ExitOther with error message, got %d err=%s", code, errOut)
 	}
 }
