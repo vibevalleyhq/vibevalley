@@ -425,12 +425,12 @@ func (w *Workbench) Close() {
 	w.rpcTasks = nil
 	projSt := w.projectsState
 	notesSt := w.notesState
-	videoSt := w.videoState
+	videoPg := w.Video
 	boardEx := w.boardExtra
 	agentsSt := w.agentsState
 	runtimesSt := w.runtimesState
 	settingsEx := w.settingsExtra
-	farmSt := w.farmState
+	farmPg := w.Farm
 	dashSt := w.dashboardState
 	w.mu.Unlock()
 
@@ -471,15 +471,8 @@ func (w *Workbench) Close() {
 			_ = tg.Shutdown(time.Second)
 		}
 	}
-	if videoSt != nil {
-		videoSt.mu.Lock()
-		videoSt.cancelExportLocked()
-		tg := videoSt.exportTasks
-		videoSt.exportTasks = nil
-		videoSt.mu.Unlock()
-		if tg != nil {
-			_ = tg.Shutdown(time.Second)
-		}
+	if videoPg != nil {
+		videoPg.Close()
 	}
 	if boardEx != nil {
 		boardExtraMu.Lock()
@@ -526,12 +519,8 @@ func (w *Workbench) Close() {
 			_ = tg.Shutdown(time.Second)
 		}
 	}
-	if farmSt != nil {
-		farmSt.mu.Lock()
-		if farmSt.surface != nil {
-			farmSt.surface.Release()
-		}
-		farmSt.mu.Unlock()
+	if farmPg != nil {
+		farmPg.Close()
 	}
 }
 

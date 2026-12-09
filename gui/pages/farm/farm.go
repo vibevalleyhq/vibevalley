@@ -1,11 +1,11 @@
-package views
+// Package farm implements the desktop 3D Low-Poly Jiangnan Server-Room Farm page.
+package farm
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
 	"sync"
-	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -14,10 +14,16 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/locales"
 )
 
-type farmRuntime struct {
+// Page owns the 3D Low-Poly Farm world, GPU surface, shop drawer state, and HUD callbacks.
+type Page struct {
 	mu            sync.Mutex
+	Paused        bool
+	AudioEnabled  bool
+	SelectedPlot  string
+	OnOpenIssue   func(issueID protocol.IssueId)
 	world         *engine.World
 	surface       *engine.Surface
 	lastSeq       int64
@@ -27,37 +33,39 @@ type farmRuntime struct {
 	repoTemplates []string
 }
 
-var farmStateMu sync.Mutex
-
-func (w *Workbench) farmRuntime() *farmRuntime {
-	farmStateMu.Lock()
-	defer farmStateMu.Unlock()
-	if w != nil && w.farmState != nil {
-		return w.farmState
+// New constructs a Farm page initialized with the demo Jiangnan courtyard world and GPU surface.
+func New() *Page {
+	return &Page{
+		AudioEnabled: true,
+		world:        engine.NewDemoWorld(),
+		surface:      engine.NewSurface(),
+		lastMsg:      "江南小院晴好",
 	}
-	rt := &farmRuntime{
-		world:   engine.NewDemoWorld(),
-		surface: engine.NewSurface(),
-		lastMsg: "江南小院晴好",
-	}
-	if w != nil {
-		w.farmState = rt
-	}
-	return rt
 }
 
-// LoadFarmShop fetches the live shop catalog via game.shop.list.
-func (w *Workbench) LoadFarmShop(s *shell.Shell) error {
-	if s == nil || s.Bridge == nil {
+// Close releases GPU surface resources owned by the Farm page.
+func (pg *Page) Close() {
+	if pg == nil {
+		return
+	}
+	pg.mu.Lock()
+	defer pg.mu.Unlock()
+	if pg.surface != nil {
+		pg.surface.Release()
+	}
+}
+
+// LoadShop fetches the live shop catalog via game.shop.list.
+func (pg *Page) LoadShop(s *shell.Shell) error {
+	if pg == nil || s == nil || s.Bridge == nil {
 		return nil
 	}
-	rt := w.farmRuntime()
 	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopList.Op(), nil)
-	rt.mu.Lock()
+	pg.mu.Lock()
 	if err != nil {
-		rt.lastMsg = locales.FarmShopSyncFailed() + err.Error()
-		if len(rt.shopView.Items) == 0 {
-			rt.shopView.Items = []protocol.ShopItem{
+		pg.lastMsg = locales.FarmShopSyncFailed() + err.Error()
+		if len(pg.shopView.Items) == 0 {
+			pg.shopView.Items = []protocol.ShopItem{
 				{Id: "lantern-stone", Kind: protocol.ShopItemKindDecoration, Title: "青石庭院灯笼", Detail: "点亮江南小院夜色", Price: 25},
 				{Id: "tea-pavilion", Kind: protocol.ShopItemKindDecoration, Title: "竹林茶亭", Detail: "提升团队每日休息士气", Price: 60},
 			}
@@ -65,39 +73,38 @@ func (w *Workbench) LoadFarmShop(s *shell.Shell) error {
 	} else if len(raw.Payload) > 0 {
 		var view protocol.FarmShopView
 		if json.Unmarshal(raw.Payload, &view) == nil {
-			rt.shopView = view
+			pg.shopView = view
 		}
 	}
-	rt.mu.Unlock()
+	pg.mu.Unlock()
 	s.Bump()
 	return err
 }
 
-// BuyFarmShopItem purchases a shop catalog item via game.shop.buy.
-func (w *Workbench) BuyFarmShopItem(s *shell.Shell, itemID string) error {
-	if s == nil || s.Bridge == nil || itemID == "" {
+// BuyShopItem purchases a shop catalog item via game.shop.buy.
+func (pg *Page) BuyShopItem(s *shell.Shell, itemID string) error {
+	if pg == nil || s == nil || s.Bridge == nil || itemID == "" {
 		return nil
 	}
-	rt := w.farmRuntime()
 	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopBuy.Op(), protocol.ShopPurchaseRequest{Id: itemID})
-	rt.mu.Lock()
+	pg.mu.Lock()
 	if err != nil {
-		rt.lastMsg = locales.FarmPurchaseFailed() + err.Error()
+		pg.lastMsg = locales.FarmPurchaseFailed() + err.Error()
 	} else {
 		var view protocol.FarmShopView
 		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &view) == nil {
-			rt.shopView = view
+			pg.shopView = view
 		}
-		rt.lastMsg = locales.FarmPurchasedItem(itemID)
+		pg.lastMsg = locales.FarmPurchasedItem(itemID)
 	}
-	rt.mu.Unlock()
+	pg.mu.Unlock()
 	s.Bump()
 	return err
 }
 
-// ShareFarmUpdateToChannel posts a live farm harvest update via channel.message.send.
-func (w *Workbench) ShareFarmUpdateToChannel(s *shell.Shell, channelID, text string) error {
-	if s == nil || s.Bridge == nil {
+// ShareUpdateToChannel posts a live farm harvest update via channel.message.send.
+func (pg *Page) ShareUpdateToChannel(s *shell.Shell, channelID, text string) error {
+	if pg == nil || s == nil || s.Bridge == nil {
 		return nil
 	}
 	if channelID == "" {
@@ -108,30 +115,28 @@ func (w *Workbench) ShareFarmUpdateToChannel(s *shell.Shell, channelID, text str
 		}
 	}
 	if text == "" {
-		rt := w.farmRuntime()
-		rt.mu.Lock()
-		text = fmt.Sprintf("江南农场战报：%d 金币 · 累计收获 %d 次", rt.shopView.Coins, rt.world.TotalHarvests)
-		rt.mu.Unlock()
+		pg.mu.Lock()
+		text = fmt.Sprintf("江南农场战报：%d 金币 · 累计收获 %d 次", pg.shopView.Coins, pg.world.TotalHarvests)
+		pg.mu.Unlock()
 	}
 	_, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 		Id:   channelID,
 		Text: text,
 	})
-	rt := w.farmRuntime()
-	rt.mu.Lock()
+	pg.mu.Lock()
 	if err != nil {
-		rt.lastMsg = locales.FarmShareFailed() + err.Error()
+		pg.lastMsg = locales.FarmShareFailed() + err.Error()
 	} else {
-		rt.lastMsg = locales.FarmSharedToChannel(channelID)
+		pg.lastMsg = locales.FarmSharedToChannel(channelID)
 	}
-	rt.mu.Unlock()
+	pg.mu.Unlock()
 	s.Bump()
 	return err
 }
 
-// LoadFarmRepoTemplates fetches issue templates for the active repo via repo.template.list.
-func (w *Workbench) LoadFarmRepoTemplates(s *shell.Shell, repoID string) error {
-	if s == nil || s.Bridge == nil {
+// LoadRepoTemplates fetches issue templates for the active repo via repo.template.list.
+func (pg *Page) LoadRepoTemplates(s *shell.Shell, repoID string) error {
+	if pg == nil || s == nil || s.Bridge == nil {
 		return nil
 	}
 	if repoID == "" {
@@ -148,10 +153,9 @@ func (w *Workbench) LoadFarmRepoTemplates(s *shell.Shell, repoID string) error {
 		}
 	}
 	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRepoTemplateList.Op(), protocol.RepoTemplateListInput{Id: repoID})
-	rt := w.farmRuntime()
-	rt.mu.Lock()
+	pg.mu.Lock()
 	if err != nil {
-		rt.lastMsg = locales.FarmTemplateFetchFailed() + err.Error()
+		pg.lastMsg = locales.FarmTemplateFetchFailed() + err.Error()
 	} else {
 		var templates []protocol.IssueTemplate
 		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &templates) == nil {
@@ -159,18 +163,24 @@ func (w *Workbench) LoadFarmRepoTemplates(s *shell.Shell, repoID string) error {
 			for _, t := range templates {
 				names = append(names, t.Title)
 			}
-			rt.repoTemplates = names
+			pg.repoTemplates = names
 		}
-		rt.lastMsg = fmt.Sprintf("%s (%d)", locales.FarmSyncedTemplates(), len(rt.repoTemplates))
+		pg.lastMsg = fmt.Sprintf("%s (%d)", locales.FarmSyncedTemplates(), len(pg.repoTemplates))
 	}
-	rt.mu.Unlock()
+	pg.mu.Unlock()
 	s.Bump()
 	return err
 }
 
-// farmHudPalette mirrors apps/mac/src/hosted/adapters/diorama/view/hud.rs:37-73 verbatim:
-// warm-paper translucent HUD in Light daytime, switching to warm-charcoal translucent HUD
-// ONLY when UI dark mode OR Night lighting is active.
+// Render mounts the reactive Farm route view inside the desktop Shell.
+func (pg *Page) Render(s *shell.Shell) {
+	myui.Dynamic(func() {
+		s.TrackRev()
+		shell.TrackSeqSig(s.FarmSeq)
+		pg.renderBody(s)
+	})
+}
+
 type farmHudPalette struct {
 	surface  style.Color
 	border   style.Color
@@ -199,7 +209,6 @@ func resolveFarmHudPalette(p components.Palette, tod engine.TimeOfDay) farmHudPa
 	}
 }
 
-// farmHudPill renders the exact hud_surface pill from hud.rs:101-103 (rounded 8, 1px border, NO drop shadow).
 func farmHudPill(hp farmHudPalette, fn func()) myui.Element {
 	return myui.Row().
 		Style(
@@ -293,40 +302,29 @@ func farmIssueCalloutChip(hp farmHudPalette, dotColor style.Color, label string,
 	})
 }
 
-func (w *Workbench) renderFarmView(s *shell.Shell) {
-	myui.Dynamic(func() {
-		trackShellRev(s)
-		trackSeqSig(s.FarmSeq)
-		w.renderFarmViewBody(s)
-	})
-}
-
-func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
+func (pg *Page) renderBody(s *shell.Shell) {
 	p := s.Env.Palette
 	frame := s.Bridge.Farm()
-	rt := w.farmRuntime()
 
-	w.mu.RLock()
-	paused := w.FarmPaused
-	w.mu.RUnlock()
-
-	rt.mu.Lock()
+	pg.mu.Lock()
+	paused := pg.Paused
 	if s.DioramaClockMS != nil {
-		rt.world.SimTime = float32(*s.DioramaClockMS) / 1000.0
+		pg.world.SimTime = float32(*s.DioramaClockMS) / 1000.0
 	}
-	if frame.Seq != rt.lastSeq {
-		rt.lastSeq = frame.Seq
-		blocks.SyncFarmFrame(frame, rt.world)
+	if frame.Seq != pg.lastSeq {
+		pg.lastSeq = frame.Seq
+		blocks.SyncFarmFrame(frame, pg.world)
 	}
-	tod := rt.world.TimeOfDay
-	camPreset := rt.world.CamPreset
-	rain := rt.world.RainEnabled
-	harvests := rt.world.TotalHarvests
-	shopOpen := rt.shopOpen
-	shopItems := append([]protocol.ShopItem(nil), rt.shopView.Items...)
-	tpls := append([]string(nil), rt.repoTemplates...)
-	lastMsg := rt.lastMsg
-	rt.mu.Unlock()
+	tod := pg.world.TimeOfDay
+	camPreset := pg.world.CamPreset
+	rain := pg.world.RainEnabled
+	harvests := pg.world.TotalHarvests
+	shopOpen := pg.shopOpen
+	shopItems := append([]protocol.ShopItem(nil), pg.shopView.Items...)
+	tpls := append([]string(nil), pg.repoTemplates...)
+	lastMsg := pg.lastMsg
+	openIssue := pg.OnOpenIssue
+	pg.mu.Unlock()
 
 	coins := int64(75)
 	if frame.Progress != nil && frame.Progress.Coins > 0 {
@@ -334,8 +332,6 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 	}
 	hp := resolveFarmHudPalette(p, tod)
 
-	// Full-bleed 3D Low-Poly Jiangnan Cyber Server-Room courtyard rendered via gui/engine
-	// with interactive water ripples, isometric picking, and adaptive Paper HUD pills.
 	myui.Box().
 		Label("farm-view").
 		Style(
@@ -349,23 +345,23 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 			if ev.Kind != myui.PointerPress || ev.Button != 0 {
 				return
 			}
-			rt.mu.Lock()
-			out := rt.surface.Click(ev.X, ev.Y, rt.world)
+			pg.mu.Lock()
+			out := pg.surface.Click(ev.X, ev.Y, pg.world)
 			if out.Summary != "" {
-				rt.lastMsg = out.Summary
+				pg.lastMsg = out.Summary
 			}
-			rt.mu.Unlock()
+			pg.mu.Unlock()
 			if out.Kind != engine.InteractNone {
 				s.Bump()
 			}
 		}).
 		Draw(func(painter *myui.Painter, bounds myui.Rect) {
-			rt.mu.Lock()
+			pg.mu.Lock()
 			if !paused && !components.MotionDisabled() && s.DioramaClockMS == nil {
-				rt.world.Update(1.0 / 30.0)
+				pg.world.Update(1.0 / 30.0)
 			}
-			rt.surface.Draw(painter, bounds, rt.world)
-			rt.mu.Unlock()
+			pg.surface.Draw(painter, bounds, pg.world)
+			pg.mu.Unlock()
 			if !paused && !components.MotionDisabled() && s.DioramaClockMS == nil {
 				painter.AnimationFrameRate(30)
 			}
@@ -381,12 +377,10 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 					style.Justify(style.SpaceBetween),
 				).
 				Children(func() {
-					// Top floating HUD bar matching farm-light.png (left stats pill + right region/sky/weather/tools pill)
 					myui.Row().
 						DragWindow().
 						Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10)).
 						Children(func() {
-							// Top-left: "75 金币 | 今日 2/3 | 小摊"
 							farmHudPill(hp, func() {
 								myui.Textf("%d %s", coins, locales.FarmCoins()).Style(
 									style.Font(components.DefaultTypography.Sans),
@@ -405,42 +399,41 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 								)
 								farmHudDivider(hp)
 								farmHudButton(hp, locales.FarmShop(), "Tend First Plot", shopOpen, func() {
-									rt.mu.Lock()
-									outcome, err := rt.world.InteractPlot(0)
+									pg.mu.Lock()
+									outcome, err := pg.world.InteractPlot(0)
 									if err != nil {
-										rt.lastMsg = err.Error()
+										pg.lastMsg = err.Error()
 									} else if outcome != nil {
-										rt.lastMsg = fmt.Sprintf("1 号田已照料（累计收获 %d 次）", rt.world.TotalHarvests)
+										pg.lastMsg = fmt.Sprintf("1 号田已照料（累计收获 %d 次）", pg.world.TotalHarvests)
 									}
-									rt.shopOpen = !rt.shopOpen
-									openNow := rt.shopOpen
-									rt.mu.Unlock()
+									pg.shopOpen = !pg.shopOpen
+									openNow := pg.shopOpen
+									pg.mu.Unlock()
 									if openNow {
-										_ = w.LoadFarmShop(s)
+										_ = pg.LoadShop(s)
 									} else {
 										s.Bump()
 									}
 								})
 							})
 
-							// Top-right: "全景 村落 小镇 | 晨 昼 暮 夜 | 细雨 | 回正 | 仓库 | 手机"
 							farmHudPill(hp, func() {
 								farmHudButton(hp, locales.FarmOverview(), "farm-view-full", camPreset == engine.CameraOverview, func() {
-									rt.mu.Lock()
-									rt.world.SetCameraPreset(engine.CameraOverview)
-									rt.mu.Unlock()
+									pg.mu.Lock()
+									pg.world.SetCameraPreset(engine.CameraOverview)
+									pg.mu.Unlock()
 									s.Bump()
 								})
 								farmHudButton(hp, locales.FarmVillage(), "farm-view-village", camPreset == engine.CameraVillage, func() {
-									rt.mu.Lock()
-									rt.world.SetCameraPreset(engine.CameraVillage)
-									rt.mu.Unlock()
+									pg.mu.Lock()
+									pg.world.SetCameraPreset(engine.CameraVillage)
+									pg.mu.Unlock()
 									s.Bump()
 								})
 								farmHudButton(hp, locales.FarmTown(), "farm-view-town", camPreset == engine.CameraTown, func() {
-									rt.mu.Lock()
-									rt.world.SetCameraPreset(engine.CameraTown)
-									rt.mu.Unlock()
+									pg.mu.Lock()
+									pg.world.SetCameraPreset(engine.CameraTown)
+									pg.mu.Unlock()
 									s.Bump()
 								})
 								farmHudDivider(hp)
@@ -458,26 +451,26 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 								for _, opt := range todOptions {
 									o := opt
 									farmHudButton(hp, o.text, o.label, tod == o.tod, func() {
-										rt.mu.Lock()
-										rt.world.SetTimeOfDay(o.tod)
-										rt.lastMsg = locales.FarmSkySwitched(o.text)
-										rt.mu.Unlock()
+										pg.mu.Lock()
+										pg.world.SetTimeOfDay(o.tod)
+										pg.lastMsg = locales.FarmSkySwitched(o.text)
+										pg.mu.Unlock()
 										s.Bump()
 									})
 								}
 
 								farmHudDivider(hp)
 								farmHudButton(hp, locales.FarmRain(), "Rain", rain, func() {
-									rt.mu.Lock()
-									rt.world.ToggleRain()
-									rt.mu.Unlock()
+									pg.mu.Lock()
+									pg.world.ToggleRain()
+									pg.mu.Unlock()
 									s.Bump()
 								})
 								farmHudDivider(hp)
 								farmHudButton(hp, locales.FarmReset(), "farm-reset-camera", false, func() {
-									rt.mu.Lock()
-									rt.world.ResetCamera()
-									rt.mu.Unlock()
+									pg.mu.Lock()
+									pg.world.ResetCamera()
+									pg.mu.Unlock()
 									s.Bump()
 								})
 								farmHudDivider(hp)
@@ -490,27 +483,25 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 							})
 						})
 
-					// Mid-left floating issue callout chips matching farm-light.png (clickable to open issue on /board)
 					myui.Column().
 						Style(style.PaddingLeft(220), style.Gap(20), style.Align(style.Start)).
 						Children(func() {
 							farmIssueCalloutChip(hp, p.Water, "#13 控制台接入 429 退避...", func() {
-								w.mu.Lock()
-								w.SelectedIssueID = "iss-13"
-								w.mu.Unlock()
+								if openIssue != nil {
+									openIssue("iss-13")
+								}
 								s.Navigate(string(shell.RouteBoard))
 							})
 							myui.Box().Style(style.PaddingLeft(64)).Children(func() {
 								farmIssueCalloutChip(hp, p.Wheat, "#5 Refresh Token 防重放锁...", func() {
-									w.mu.Lock()
-									w.SelectedIssueID = "iss-5"
-									w.mu.Unlock()
+									if openIssue != nil {
+										openIssue("iss-5")
+									}
 									s.Navigate(string(shell.RouteBoard))
 								})
 							})
 						})
 
-					// Optional floating Stall / Shop panel (closed by default so resting farm.png matches 1:1)
 					if shopOpen {
 						myui.Column().
 							Label("farm-shop-overlay").
@@ -532,7 +523,7 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 										style.TextColor(hp.ink),
 									)
 									farmHudButton(hp, locales.CommonRefresh(), "farm-shop-refresh", false, func() {
-										_ = w.LoadFarmShop(s)
+										_ = pg.LoadShop(s)
 									})
 								})
 								for _, item := range shopItems {
@@ -546,17 +537,17 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 											myui.Text(locales.FarmOwned()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
 										} else {
 											farmHudButton(hp, locales.FarmBuy(), "farm-shop-buy-"+it.Id, true, func() {
-												_ = w.BuyFarmShopItem(s, it.Id)
+												_ = pg.BuyShopItem(s, it.Id)
 											})
 										}
 									})
 								}
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 									farmHudButton(hp, locales.FarmShareToChannel(), "farm-share-channel", false, func() {
-										_ = w.ShareFarmUpdateToChannel(s, "", "")
+										_ = pg.ShareUpdateToChannel(s, "", "")
 									})
 									farmHudButton(hp, locales.FarmRepoTemplates(), "farm-repo-templates", false, func() {
-										_ = w.LoadFarmRepoTemplates(s, "")
+										_ = pg.LoadRepoTemplates(s, "")
 									})
 								})
 								if len(tpls) > 0 {
@@ -575,7 +566,6 @@ func (w *Workbench) renderFarmViewBody(s *shell.Shell) {
 								}
 							})
 					} else {
-						// Clean bottom edge matching farm-light.png (no permanent dark bottom bar)
 						myui.Box().Style(style.Height(1))
 					}
 				})

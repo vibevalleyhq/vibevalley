@@ -15,7 +15,7 @@ VibeValley 在原生桌面进程（`cmd/vibevalley`）中集成 MyGo GPU 窗口�
 
 - **全局 Rail（`gui/shell/desktop/shell.go`）**：宽窗 `76px`（农场 `72px`），窄窗 `< 640px` 缩至 `68px`/`56px` 且隐藏文字；顶部锚定 `/farm` 头像槽（带连接状态灯），挂载工作区与一级导航及底部设置/运行态；未读角标以 `bark-900` 压 `wheat`（双主题对比度 `> 7:1`）。
 - **三类角色**：用户（`Owner`）在工作台发需求/审批、在农场切视角与操控手机；助手（`Orchestrator`）置顶于档案与频道、在农场以江南像素小人现身；帮工（`Worker`）执行工单并输出轨迹、在农场化作像素小人穿梭于地块/书屋/工坊/信号塔。
-- **原生 3D Low-Poly 场景（`gui/desktop/views/farm.go`、`gui/engine/`）**：同步渲染动态 6..24 机架地块、4 档时光、细雨、动态水冷渠点击交互与小人过桥寻路。
+- **原生 3D Low-Poly 场景（`gui/pages/farm/farm.go`、`gui/engine/`）**：同步渲染动态 6..24 机架地块、4 档时光、细雨、动态水冷渠点击交互与小人过桥寻路。
 
 ### 工作台全量视图（`gui/desktop/views/registry.go`）
 

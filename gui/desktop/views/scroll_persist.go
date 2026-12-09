@@ -4,55 +4,22 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/locales"
 )
 
-type scrollStateKey struct {
-	owner *shell.Shell
-	name  string
-}
-
-var (
-	viewScrollMu     sync.Mutex
-	viewScrollStates = map[scrollStateKey]*myui.ScrollState{}
-)
-
-// viewScrollState returns a persistent ScrollState scoped to (s, name) so
-// ScrollViews mounted outside myui.Dynamic preserve scroll offset across slice ticks.
+// viewScrollState returns a persistent ScrollState scoped to (s, name).
 func viewScrollState(s *shell.Shell, name string) *myui.ScrollState {
-	viewScrollMu.Lock()
-	defer viewScrollMu.Unlock()
-	k := scrollStateKey{owner: s, name: name}
-	if st, ok := viewScrollStates[k]; ok && st != nil {
-		return st
-	}
-	st := myui.NewScrollState()
-	viewScrollStates[k] = st
-	return st
+	return s.ScrollState(name)
 }
 
-// persistentScroll mounts a ScrollContainer OUTSIDE myui.Dynamic and tracks its
-// scroll position in a persistent ScrollState so reactive slice ticks never
-// destroy or snap back the ScrollView.
+// persistentScroll mounts a ScrollContainer OUTSIDE myui.Dynamic backed by s.ScrollState(name).
 func persistentScroll(p components.Palette, s *shell.Shell, name string, body func()) myui.Element {
-	sv := components.ScrollContainer(p, func() {
-		myui.Dynamic(body)
-	})
-	sv.TrackScroll(viewScrollState(s, name))
-	return sv.Style(
-		style.Grow(1),
-		style.MinHeight(0),
-		style.MinWidth(0),
-		style.Width(style.Percent(100)),
-		style.Height(style.Percent(100)),
-	)
+	return s.PersistentScroll(p, name, body)
 }
 
 func trackDashboardSignals(s *shell.Shell) {
@@ -74,11 +41,6 @@ func trackInboxSignals(s *shell.Shell) {
 	trackSeqSig(s.CollabSeq)
 }
 
-func trackMediaSignals(s *shell.Shell) {
-	trackShellRev(s)
-	trackSeqSig(s.OpsSeq)
-}
-
 func trackRuntimesSignals(s *shell.Shell) {
 	trackShellRev(s)
 	trackSeqSig(s.SessionsSeq)
@@ -97,16 +59,6 @@ func trackSettingsSignals(s *shell.Shell) {
 	if s != nil && s.ConnSig != nil {
 		_ = s.ConnSig.Get()
 	}
-}
-
-func trackDevToolsSignals(s *shell.Shell) {
-	trackShellRev(s)
-	trackSeqSig(s.BoardSeq)
-	trackSeqSig(s.SessionsSeq)
-	trackSeqSig(s.CollabSeq)
-	trackSeqSig(s.InboxSeq)
-	trackSeqSig(s.OpsSeq)
-	trackSeqSig(s.FarmSeq)
 }
 
 func trackChannelTimeline(s *shell.Shell, local *myui.Signal[int]) {
@@ -320,109 +272,6 @@ func renderRuntimesView(w *Workbench, s *shell.Shell) {
 				}
 			})
 		})
-}
-
-func renderMediaView(w *Workbench, s *shell.Shell) {
-	p := s.Env.Palette
-	st := mediaStateFor(w)
-	myui.Column().
-		Label("media-library-view").
-		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
-		Children(func() {
-			myui.Dynamic(func() {
-				trackMediaSignals(s)
-				_ = st.rev.Get()
-				renderMediaHeaderAndBanners(p, s, st)
-			})
-			myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100))).Children(func() {
-				myui.Column().
-					Label("media-items-pane").
-					Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).
-					Children(func() {
-						persistentScroll(p, s, "media:main", func() {
-							trackMediaSignals(s)
-							_ = st.rev.Get()
-							renderMediaScrollBody(p, s, st)
-						})
-					})
-				myui.Dynamic(func() {
-					trackMediaSignals(s)
-					_ = st.rev.Get()
-					_, _, selectedRow := snapshotMediaRows(s, st)
-					renderMediaInspector(p, s, st, selectedRow)
-				})
-			})
-		})
-}
-
-func snapshotMediaRows(s *shell.Shell, st *mediaViewState) (mediaViewMode, []mediaJobViewRow, *mediaJobViewRow) {
-	ops := s.Bridge.Ops()
-	var rawJobs []protocol.MediaJob
-	if ops.Media != nil {
-		rawJobs = *ops.Media
-	}
-	allRows := make([]mediaJobViewRow, 0, len(rawJobs))
-	for _, j := range rawJobs {
-		if row, ok := flattenMediaJob(j); ok {
-			allRows = append(allRows, row)
-		}
-	}
-	st.mu.Lock()
-	mode := st.Mode
-	filter := st.Filter
-	query := strings.ToLower(strings.TrimSpace(st.Search.Get()))
-	selectedID := st.SelectedJobID
-	st.mu.Unlock()
-	filtered := make([]mediaJobViewRow, 0, len(allRows))
-	for _, r := range allRows {
-		if filter != mediaFilterAll && r.Category != filter {
-			continue
-		}
-		if query != "" {
-			hay := strings.ToLower(r.ID + " " + r.Prompt + " " + r.Model + " " + r.KindLabel + " " + r.Phase)
-			if !strings.Contains(hay, query) {
-				continue
-			}
-		}
-		filtered = append(filtered, r)
-	}
-	var selectedRow *mediaJobViewRow
-	for i := range filtered {
-		if filtered[i].ID == selectedID {
-			selectedRow = &filtered[i]
-			break
-		}
-	}
-	if selectedRow == nil && len(filtered) > 0 {
-		selectedRow = &filtered[0]
-		st.mu.Lock()
-		st.SelectedJobID = selectedRow.ID
-		st.mu.Unlock()
-	}
-	return mode, filtered, selectedRow
-}
-
-func renderMediaScrollBody(p components.Palette, s *shell.Shell, st *mediaViewState) {
-	mode, filtered, selectedRow := snapshotMediaRows(s, st)
-	if len(filtered) == 0 {
-		myui.Column().
-			Label("media-empty-state").
-			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.PaddingY(40)).
-			Children(func() {
-				components.Icon("media", 26, p.Faint)
-				myui.Text(locales.MediaNoMediaJobsMatch()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.TextColor(p.Muted),
-				)
-			})
-		return
-	}
-	if mode == mediaViewGrid {
-		renderMediaGrid(p, s, st, filtered, selectedRow)
-	} else {
-		renderMediaList(p, s, st, filtered, selectedRow)
-	}
 }
 
 func renderNotesBasePersistent(p components.Palette, s *shell.Shell, st *notesViewState) {

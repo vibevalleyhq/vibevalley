@@ -132,7 +132,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 
 ### 农场的皮
 
-农场把上面的东西画成种地。这些词只在农场的画面（`gui/desktop/views/farm.go`、`gui/engine/`）和游戏（`internal/server/domains/game.go`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和主助手的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
+农场把上面的东西画成种地。这些词只在农场的画面（`gui/pages/farm/farm.go`、`gui/engine/`）和游戏（`internal/server/domains/game.go`、账本、成就）里用，任务的状态、动作、拒绝、提醒、工具和主助手的话都不用。地长什么样见 [农场的皮](subsystems/farm.md)。
 
 | 农场里 | English | 实际是 | 代码里 |
 |---|---|---|---|

@@ -136,6 +136,7 @@ type Shell struct {
 	DebugEnabled        bool
 	PaletteState        *widgets.CommandPaletteState
 	DioramaClockMS      *int64
+	scrollStates        map[string]*myui.ScrollState
 
 	// View hooks injected by Layer 4 (views) or cmd/vibevalley.
 	ReactiveMainView    bool

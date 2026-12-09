@@ -82,59 +82,6 @@ func TestNotesUX018TopBarProgressiveDisclosureAndOutlineToggle(t *testing.T) {
 	}
 }
 
-func TestVideoUX020AspectPresetsAndCollapsedAdvancedEncoding(t *testing.T) {
-	w, sh, _ := newTestNotesShell(t)
-	st := videoStateFor(w)
-	proj := st.Catalog[0]
-	st.openProject(sh, proj)
-
-	tester := myui.NewTester(func() {
-		myui.Dynamic(func() {
-			_ = sh.Rev.Get()
-			renderVideoView(w, sh)
-		})
-	}, 1440, 900)
-	tester.Frame()
-
-	// Clicking resolution readout opens aspect presets + collapsed advanced encoding bar.
-	if err := tester.Click("video-params-trigger"); err != nil {
-		t.Fatalf("click video-params-trigger: %v", err)
-	}
-	tester.Frame()
-
-	// Advanced encoding panel must stay collapsed by default (#020).
-	if err := tester.Click("video-codec-hevc"); err == nil {
-		t.Fatalf("expected advanced encoding controls hidden before expanding toggle")
-	}
-
-	// Clicking 9:16 vertical preset updates project dimensions immediately.
-	if err := tester.Click("video-preset-9x16"); err != nil {
-		t.Fatalf("click video-preset-9x16: %v", err)
-	}
-	tester.Frame()
-	if proj.Width != 1080 || proj.Height != 1920 || proj.FPS != 60 {
-		t.Fatalf("expected 1080x1920@60 after 9:16 preset, got %dx%d@%d", proj.Width, proj.Height, proj.FPS)
-	}
-
-	// Expanding advanced encoding exposes Codec / CRF / Bitrate / Audio controls.
-	if err := tester.Click("video-advanced-encoding-toggle"); err != nil {
-		t.Fatalf("click video-advanced-encoding-toggle: %v", err)
-	}
-	tester.Frame()
-	for _, btn := range []string{"video-codec-hevc", "video-crf-dec", "video-bitrate-inc", "video-audio-rate-toggle"} {
-		if err := tester.Click(btn); err != nil {
-			t.Fatalf("click %s: %v", btn, err)
-		}
-		tester.Frame()
-	}
-	st.mu.Lock()
-	ux := *st.uxLocked()
-	st.mu.Unlock()
-	if ux.Codec != "HEVC" || ux.CRF != 16 || ux.BitrateMbps != 14 || ux.AudioRateHz != 44100 {
-		t.Fatalf("unexpected advanced encoding state: %+v", ux)
-	}
-}
-
 func TestNotesUX033PerNoteIndependentScrollRestoration(t *testing.T) {
 	w, sh, _ := newTestNotesShell(t)
 	st := notesStateFor(w)

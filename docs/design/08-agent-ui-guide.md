@@ -4,7 +4,7 @@
 
 ## 8.1 开发前核对
 
-1. **判定渲染载体**：工作台与外壳（`gui/desktop/{shell,views}/`、`gui/`、`kit/ui/`）使用纯 Go + MyGo（`CGO_ENABLED=0`）与 `kit/ui/components/tokens.go` 语义令牌；赛博江南农场（`gui/engine/`、`gui/desktop/views/farm.go`）使用纯 Go 3D Low-Poly 渲染管线；刘海灵动岛（`apps/island/`）使用 Swift AppKit/SwiftUI。
+1. **判定渲染载体**：工作台与外壳（`gui/desktop/{shell,views}/`、`gui/`、`kit/ui/`）使用纯 Go + MyGo（`CGO_ENABLED=0`）与 `kit/ui/components/tokens.go` 语义令牌；赛博江南农场（`gui/engine/`、`gui/pages/farm/farm.go`）使用纯 Go 3D Low-Poly 渲染管线；刘海灵动岛（`apps/island/`）使用 Swift AppKit/SwiftUI。
 2. **复用共用原语**：新建跨视图组件前先查 `kit/ui/components/`、`kit/ui/widgets/` 与 `kit/ui/surfaces/`，不重复实现按钮、标签、弹窗、分栏、列表或复选框。
 3. **两套图标边界**：工作台图标仅用 `kit/ui/components/icons.go` 内置矢量图标；头像、引擎与品牌图仅取 `assets/{avatars,engines,brand,icons}/` 产物；两者均不以 emoji 替代。
 

@@ -1,9 +1,6 @@
 package views
 
 import (
-	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"testing"
 	"time"
@@ -11,7 +8,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/dolly"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
@@ -218,61 +214,4 @@ func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
 	}
 }
 
-func TestVV022VideoExportAsyncCancellationAndDirectPosterSHA256(t *testing.T) {
-	started := make(chan struct{})
-	cancelled := make(chan struct{})
-	RegisterVideoMP4Exporter(func(ctx context.Context, _ string, _ *dolly.DollySceneSpec, _ int, _ string) (string, error) {
-		close(started)
-		<-ctx.Done()
-		close(cancelled)
-		return "", ctx.Err()
-	})
-	t.Cleanup(func() { RegisterVideoMP4Exporter(nil) })
 
-	wb, sh, _ := newSeededWorkbench(t)
-	st := videoStateFor(wb)
-	st.mu.Lock()
-	proj := st.Catalog[0]
-	st.ActiveProjectID = proj.ID
-	st.mu.Unlock()
-
-	// 1. Export MP4 returns immediately (non-blocking) and can be cancelled cleanly.
-	start := time.Now()
-	st.exportVideoMP4(sh, proj, false)
-	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
-		t.Fatalf("expected exportVideoMP4 to return asynchronously without blocking, took %v", elapsed)
-	}
-	select {
-	case <-started:
-	case <-time.After(time.Second):
-		t.Fatalf("expected async MP4 exporter goroutine to start")
-	}
-	if !SnapshotVideoStudio(wb).ExportRunning {
-		t.Fatalf("expected ExportRunning=true while export is in flight")
-	}
-
-	CancelVideoExport(wb, sh)
-	select {
-	case <-cancelled:
-	case <-time.After(time.Second):
-		t.Fatalf("expected CancelVideoExport to cancel exporter context")
-	}
-	WaitVideoExport(wb)
-	if SnapshotVideoStudio(wb).ExportRunning {
-		t.Fatalf("expected ExportRunning=false after cancel")
-	}
-
-	// 2. Poster SVG export computes exact SHA-256 directly from rendered SVG bytes.
-	st.exportPosterFrame(sh, proj, false)
-	WaitVideoExport(wb)
-	snap := SnapshotVideoStudio(wb)
-	wantSVG, err := dolly.EvaluateFrame(proj.Spec, snap.CurrentTime, false)
-	if err != nil {
-		t.Fatalf("EvaluateFrame: %v", err)
-	}
-	wantSum := sha256.Sum256([]byte(wantSVG))
-	wantHex := hex.EncodeToString(wantSum[:])
-	if snap.ExportDigest != wantHex {
-		t.Fatalf("expected direct SVG SHA-256 %q, got %q", wantHex, snap.ExportDigest)
-	}
-}

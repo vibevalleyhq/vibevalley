@@ -58,9 +58,9 @@ func TestFarmAllRPCsWired(t *testing.T) {
 	}
 	tester.Frame()
 
-	_ = wb.BuyFarmShopItem(sh, "lantern-stone")
-	_ = wb.ShareFarmUpdateToChannel(sh, "general", "Harvest complete!")
-	_ = wb.LoadFarmRepoTemplates(sh, "core-gateway")
+	_ = wb.Farm.BuyShopItem(sh, "lantern-stone")
+	_ = wb.Farm.ShareUpdateToChannel(sh, "general", "Harvest complete!")
+	_ = wb.Farm.LoadRepoTemplates(sh, "core-gateway")
 	tester.Frame()
 
 	assertOpsContain(t, stub.CallOps(),

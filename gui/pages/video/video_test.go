@@ -1,0 +1,132 @@
+package video
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"testing"
+	"time"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/kit/dolly"
+)
+
+func newTestVideoShell(t *testing.T) (*Page, *shell.Shell) {
+	t.Helper()
+	b := bridge.NewBridge(nil)
+	sh := shell.NewShell(b, platform.NewHost(), false)
+	pg := New()
+	t.Cleanup(func() {
+		pg.Close()
+		sh.Close()
+		b.Close()
+	})
+	return pg, sh
+}
+
+func TestVideoUX020AspectPresetsAndCollapsedAdvancedEncoding(t *testing.T) {
+	pg, sh := newTestVideoShell(t)
+	proj := pg.Catalog[0]
+	pg.openProject(sh, proj)
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			_ = sh.Rev.Get()
+			pg.Render(sh)
+		})
+	}, 1440, 900)
+	tester.Frame()
+
+	if err := tester.Click("video-params-trigger"); err != nil {
+		t.Fatalf("click video-params-trigger: %v", err)
+	}
+	tester.Frame()
+
+	if err := tester.Click("video-codec-hevc"); err == nil {
+		t.Fatalf("expected advanced encoding controls hidden before expanding toggle")
+	}
+
+	if err := tester.Click("video-preset-9x16"); err != nil {
+		t.Fatalf("click video-preset-9x16: %v", err)
+	}
+	tester.Frame()
+	if proj.Width != 1080 || proj.Height != 1920 || proj.FPS != 60 {
+		t.Fatalf("expected 1080x1920@60 after 9:16 preset, got %dx%d@%d", proj.Width, proj.Height, proj.FPS)
+	}
+
+	if err := tester.Click("video-advanced-encoding-toggle"); err != nil {
+		t.Fatalf("click video-advanced-encoding-toggle: %v", err)
+	}
+	tester.Frame()
+	for _, btn := range []string{"video-codec-hevc", "video-crf-dec", "video-bitrate-inc", "video-audio-rate-toggle"} {
+		if err := tester.Click(btn); err != nil {
+			t.Fatalf("click %s: %v", btn, err)
+		}
+		tester.Frame()
+	}
+	pg.mu.Lock()
+	ux := *pg.uxLocked()
+	pg.mu.Unlock()
+	if ux.Codec != "HEVC" || ux.CRF != 16 || ux.BitrateMbps != 14 || ux.AudioRateHz != 44100 {
+		t.Fatalf("unexpected advanced encoding state: %+v", ux)
+	}
+}
+
+func TestVV022VideoExportAsyncCancellationAndDirectPosterSHA256(t *testing.T) {
+	started := make(chan struct{})
+	cancelled := make(chan struct{})
+	RegisterMP4Exporter(func(ctx context.Context, _ string, _ *dolly.DollySceneSpec, _ int, _ string) (string, error) {
+		close(started)
+		<-ctx.Done()
+		close(cancelled)
+		return "", ctx.Err()
+	})
+	t.Cleanup(func() { RegisterMP4Exporter(nil) })
+
+	pg, sh := newTestVideoShell(t)
+	pg.mu.Lock()
+	proj := pg.Catalog[0]
+	pg.ActiveProjectID = proj.ID
+	pg.mu.Unlock()
+
+	start := time.Now()
+	pg.exportVideoMP4(sh, proj, false)
+	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+		t.Fatalf("expected exportVideoMP4 to return asynchronously without blocking, took %v", elapsed)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatalf("expected async MP4 exporter goroutine to start")
+	}
+	if !pg.Snapshot().ExportRunning {
+		t.Fatalf("expected ExportRunning=true while export is in flight")
+	}
+
+	pg.CancelExport(sh)
+	select {
+	case <-cancelled:
+	case <-time.After(time.Second):
+		t.Fatalf("expected CancelExport to cancel exporter context")
+	}
+	pg.WaitExport()
+	if pg.Snapshot().ExportRunning {
+		t.Fatalf("expected ExportRunning=false after cancel")
+	}
+
+	pg.exportPosterFrame(sh, proj, false)
+	pg.WaitExport()
+	snap := pg.Snapshot()
+	wantSVG, err := dolly.EvaluateFrame(proj.Spec, snap.CurrentTime, false)
+	if err != nil {
+		t.Fatalf("EvaluateFrame: %v", err)
+	}
+	wantSum := sha256.Sum256([]byte(wantSVG))
+	wantHex := hex.EncodeToString(wantSum[:])
+	if snap.ExportDigest != wantHex {
+		t.Fatalf("expected direct SVG SHA-256 %q, got %q", wantHex, snap.ExportDigest)
+	}
+}

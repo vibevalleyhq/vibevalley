@@ -15,6 +15,10 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesdevtools "vibevalley.dev/vibevalley/gui/pages/devtools"
+	pagesfarm "vibevalley.dev/vibevalley/gui/pages/farm"
+	pagesmedia "vibevalley.dev/vibevalley/gui/pages/media"
+	pagesvideo "vibevalley.dev/vibevalley/gui/pages/video"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -112,10 +116,11 @@ type Workbench struct {
 	InboxFilter   string // "all" | "unread" | "mentions"
 	InboxArchived map[string]bool
 
-	// Pixelcore Jiangnan Farm
-	FarmPaused       bool
-	FarmAudioEnabled bool
-	FarmSelectedPlot string
+	// Extracted standalone pages
+	Farm     *pagesfarm.Page
+	DevTools *pagesdevtools.Page
+	Media    *pagesmedia.Page
+	Video    *pagesvideo.Page
 
 	// Settings, 13 Providers & Remote Pairing
 	SettingsTab        string // "general" | "providers" | "remote" | "updates"
@@ -126,9 +131,6 @@ type Workbench struct {
 	ProviderConfigs    []ProviderConfig
 	SelectedProviderID string
 
-	// DevTools
-	DevToolsTab string // "slices" | "layers" | "cache" | "vdp" | "optimistic"
-
 	// Optional per-instance overrides for Notes & Media routes.
 	NotesOverride RouteRenderer
 	MediaOverride RouteRenderer
@@ -136,17 +138,13 @@ type Workbench struct {
 	// Per-Workbench view-state slots (VV-029: no global map[*Workbench]*... leaks).
 	channelExtra   *channelComposerExtra
 	projectsState  *projectsViewState
-	mediaState     *mediaViewState
 	notesState     *notesViewState
-	videoState     *videoViewState
 	boardExtra     *boardExtraState
 	runtimesState  *runtimesViewState
-	farmState      *farmRuntime
 	dashboardState *dashboardViewState
 	inboxRead      map[string]bool
 	agentsState    *agentsViewState
 	settingsExtra  *settingsExtraState
-	devtoolsState  *devtoolsDiagState
 	rpcTasks       *kitcore.TaskGroup
 }
 
@@ -219,16 +217,23 @@ func NewWorkbench() *Workbench {
 		LocalMessages:    make(map[string][]LocalChatMessage),
 		InboxFilter:      "all",
 		InboxArchived:    make(map[string]bool),
-		FarmAudioEnabled: true,
+		Farm:             pagesfarm.New(),
 		SettingsTab:      "general",
 		RemoteURLInput:   myui.NewSignal("http://127.0.0.1:4193"),
 		RemoteTokenInput: myui.NewSignal(""),
 		PairingCode:      "VV-7429-LAN",
 		ProviderConfigs:  defaultProviderConfigs(),
-		DevToolsTab:      "slices",
+		DevTools:         pagesdevtools.New(),
+		Media:            pagesmedia.New(),
+		Video:            pagesvideo.New(),
 	}
 	if len(w.ProviderConfigs) > 0 {
 		w.SelectedProviderID = w.ProviderConfigs[0].ID
+	}
+	w.Farm.OnOpenIssue = func(issueID protocol.IssueId) {
+		w.mu.Lock()
+		w.SelectedIssueID = issueID
+		w.mu.Unlock()
 	}
 	return w
 }
@@ -400,7 +405,7 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	case shell.RouteMedia:
 		w.dispatchMedia(s)
 	case shell.RouteFarm:
-		w.renderFarmView(s)
+		w.Farm.Render(s)
 	case shell.RouteRuntimes:
 		w.dispatchRuntimes(s)
 	case shell.RouteAgents:
@@ -408,7 +413,7 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	case shell.RouteSettings:
 		w.renderSettingsView(s)
 	case shell.RouteDevTools:
-		w.renderDevToolsView(s)
+		w.DevTools.Render(s)
 	default:
 		w.renderBoardView(s)
 	}
@@ -416,7 +421,7 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 
 func (w *Workbench) dispatchDashboard(s *shell.Shell) { renderDashboardView(w, s) }
 func (w *Workbench) dispatchProjects(s *shell.Shell)  { renderProjectsView(w, s) }
-func (w *Workbench) dispatchVideo(s *shell.Shell)     { renderVideoView(w, s) }
+func (w *Workbench) dispatchVideo(s *shell.Shell)     { w.Video.Render(s) }
 func (w *Workbench) dispatchRuntimes(s *shell.Shell)  { renderRuntimesView(w, s) }
 func (w *Workbench) dispatchAgents(s *shell.Shell)    { renderAgentsView(w, s) }
 func (w *Workbench) dispatchNotes(s *shell.Shell) {
@@ -431,7 +436,7 @@ func (w *Workbench) dispatchMedia(s *shell.Shell) {
 		w.MediaOverride(w, s)
 		return
 	}
-	renderMediaView(w, s)
+	w.Media.Render(s)
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).

@@ -17,6 +17,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/desktop/views"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesvideo "vibevalley.dev/vibevalley/gui/pages/video"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -487,7 +488,7 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 		tester.Frame()
 	}
 
-	if snap := views.SnapshotVideoStudio(wb); snap.ExportBytes == 0 {
+	if snap := wb.Video.Snapshot(); snap.ExportBytes == 0 {
 		t.Fatalf("expected SVG export to produce non-zero bytes")
 	}
 
@@ -537,7 +538,7 @@ func TestVideoGallerySearchFilterAndEmptyState(t *testing.T) {
 		t.Fatalf("click refresh catalog: %v", err)
 	}
 	tester.Frame()
-	if snap := views.SnapshotVideoStudio(wb); !strings.Contains(snap.StatusMessage, "Dolly") {
+	if snap := wb.Video.Snapshot(); !strings.Contains(snap.StatusMessage, "Dolly") {
 		t.Fatalf("expected refresh status message, got %q", snap.StatusMessage)
 	}
 
@@ -560,7 +561,7 @@ func TestVideoCreateNewProjectOpensStudio(t *testing.T) {
 	sh.Navigate("/video")
 	tester.Frame()
 
-	before := views.SnapshotVideoStudio(wb).CatalogCount
+	before := wb.Video.Snapshot().CatalogCount
 	if err := tester.Click("video-gallery-new-project"); err != nil {
 		t.Fatalf("open new project bar: %v", err)
 	}
@@ -575,7 +576,7 @@ func TestVideoCreateNewProjectOpensStudio(t *testing.T) {
 	}
 	tester.Frame()
 
-	snap := views.SnapshotVideoStudio(wb)
+	snap := wb.Video.Snapshot()
 	if snap.CatalogCount != before+1 {
 		t.Fatalf("expected catalog count %d, got %d", before+1, snap.CatalogCount)
 	}
@@ -624,7 +625,7 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 	}
 	tester.Frame()
 
-	snap := views.SnapshotVideoStudio(wb)
+	snap := wb.Video.Snapshot()
 	if snap.FileCount < 4 {
 		t.Fatalf("expected kit/vfs.Walk to scan >= 4 real project files, got %d", snap.FileCount)
 	}
@@ -634,7 +635,7 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 		t.Fatalf("click scenes/intro.js in left pane: %v", err)
 	}
 	tester.Frame()
-	snap = views.SnapshotVideoStudio(wb)
+	snap = wb.Video.Snapshot()
 	if snap.ActiveFile != "scenes/intro.js" || snap.InspectorTab != "code" {
 		t.Fatalf("expected activeFile=scenes/intro.js & tab=code, got file=%q tab=%q", snap.ActiveFile, snap.InspectorTab)
 	}
@@ -647,7 +648,7 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 		t.Fatalf("click reload project: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).FileCount; got < 5 {
+	if got := wb.Video.Snapshot().FileCount; got < 5 {
 		t.Fatalf("expected >= 5 files after reload, got %d", got)
 	}
 
@@ -661,7 +662,7 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 		t.Fatalf("click filtered scenes/outro.js: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).ActiveFile; got != "scenes/outro.js" {
+	if got := wb.Video.Snapshot().ActiveFile; got != "scenes/outro.js" {
 		t.Fatalf("expected activeFile=scenes/outro.js, got %q", got)
 	}
 }
@@ -669,7 +670,7 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 func TestVideoLeftPaneToggleAndNewSceneScaffold(t *testing.T) {
 	_, wb, tester := openVideoStudioHelper(t)
 
-	if !views.SnapshotVideoStudio(wb).LeftPaneOpen {
+	if !wb.Video.Snapshot().LeftPaneOpen {
 		t.Fatalf("expected left pane open by default in Studio")
 	}
 	if err := tester.Click("video-new-scene-btn"); err != nil {
@@ -677,7 +678,7 @@ func TestVideoLeftPaneToggleAndNewSceneScaffold(t *testing.T) {
 	}
 	tester.Frame()
 
-	snap := views.SnapshotVideoStudio(wb)
+	snap := wb.Video.Snapshot()
 	if snap.ActiveFile != "scenes/scene-1.js" {
 		t.Fatalf("expected scaffolded scenes/scene-1.js active, got %q", snap.ActiveFile)
 	}
@@ -690,14 +691,14 @@ func TestVideoLeftPaneToggleAndNewSceneScaffold(t *testing.T) {
 		t.Fatalf("collapse left pane: %v", err)
 	}
 	tester.Frame()
-	if views.SnapshotVideoStudio(wb).LeftPaneOpen {
+	if wb.Video.Snapshot().LeftPaneOpen {
 		t.Fatalf("expected left pane collapsed")
 	}
 	if err := tester.Click("video-toggle-left-pane"); err != nil {
 		t.Fatalf("re-open left pane: %v", err)
 	}
 	tester.Frame()
-	if !views.SnapshotVideoStudio(wb).LeftPaneOpen {
+	if !wb.Video.Snapshot().LeftPaneOpen {
 		t.Fatalf("expected left pane re-opened")
 	}
 }
@@ -706,12 +707,12 @@ func TestVideoTimelineTransportAndZoom(t *testing.T) {
 	_, wb, tester := openVideoStudioHelper(t)
 
 	// Step forward & backward by exact 1/60s frame.
-	t0 := views.SnapshotVideoStudio(wb).CurrentTime
+	t0 := wb.Video.Snapshot().CurrentTime
 	if err := tester.Click("video-step-fwd-btn"); err != nil {
 		t.Fatalf("step forward: %v", err)
 	}
 	tester.Frame()
-	t1 := views.SnapshotVideoStudio(wb).CurrentTime
+	t1 := wb.Video.Snapshot().CurrentTime
 	if math.Abs((t1-t0)-(1.0/60.0)) > 1e-4 {
 		t.Fatalf("expected +1/60s step, got delta=%.6f", t1-t0)
 	}
@@ -719,8 +720,8 @@ func TestVideoTimelineTransportAndZoom(t *testing.T) {
 		t.Fatalf("step back: %v", err)
 	}
 	tester.Frame()
-	if math.Abs(views.SnapshotVideoStudio(wb).CurrentTime-t0) > 1e-4 {
-		t.Fatalf("expected step back to restore t0=%.4f, got %.4f", t0, views.SnapshotVideoStudio(wb).CurrentTime)
+	if math.Abs(wb.Video.Snapshot().CurrentTime-t0) > 1e-4 {
+		t.Fatalf("expected step back to restore t0=%.4f, got %.4f", t0, wb.Video.Snapshot().CurrentTime)
 	}
 
 	// Replay resets playhead to ~0 and starts playing; pause stops it.
@@ -728,14 +729,14 @@ func TestVideoTimelineTransportAndZoom(t *testing.T) {
 		t.Fatalf("click replay: %v", err)
 	}
 	tester.Frame()
-	if snap := views.SnapshotVideoStudio(wb); !snap.Playing || snap.CurrentTime > 0.2 {
+	if snap := wb.Video.Snapshot(); !snap.Playing || snap.CurrentTime > 0.2 {
 		t.Fatalf("expected replay to start playing near 0s, got playing=%v t=%.3f", snap.Playing, snap.CurrentTime)
 	}
 	if err := tester.Click("video-play-btn"); err != nil {
 		t.Fatalf("pause playback: %v", err)
 	}
 	tester.Frame()
-	if views.SnapshotVideoStudio(wb).Playing {
+	if wb.Video.Snapshot().Playing {
 		t.Fatalf("expected playback paused")
 	}
 
@@ -745,7 +746,7 @@ func TestVideoTimelineTransportAndZoom(t *testing.T) {
 			t.Fatalf("cycle playback rate: %v", err)
 		}
 		tester.Frame()
-		if got := views.SnapshotVideoStudio(wb).PlaybackRate; got != want {
+		if got := wb.Video.Snapshot().PlaybackRate; got != want {
 			t.Fatalf("expected rate %.1f, got %.1f", want, got)
 		}
 	}
@@ -753,7 +754,7 @@ func TestVideoTimelineTransportAndZoom(t *testing.T) {
 		t.Fatalf("toggle loop: %v", err)
 	}
 	tester.Frame()
-	if !views.SnapshotVideoStudio(wb).Looping {
+	if !wb.Video.Snapshot().Looping {
 		t.Fatalf("expected looping enabled")
 	}
 
@@ -762,21 +763,21 @@ func TestVideoTimelineTransportAndZoom(t *testing.T) {
 		t.Fatalf("zoom in timeline: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).TimelineZoom; got <= 1.0 {
+	if got := wb.Video.Snapshot().TimelineZoom; got <= 1.0 {
 		t.Fatalf("expected timeline zoom > 1.0, got %.2f", got)
 	}
 	if err := tester.Click("video-tl-zoom-fit"); err != nil {
 		t.Fatalf("zoom fit timeline: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).TimelineZoom; got != 1.0 {
+	if got := wb.Video.Snapshot().TimelineZoom; got != 1.0 {
 		t.Fatalf("expected timeline zoom reset to 1.0, got %.2f", got)
 	}
 	if err := tester.Click("video-tl-zoom-out"); err != nil {
 		t.Fatalf("zoom out timeline: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).TimelineZoom; got >= 1.0 {
+	if got := wb.Video.Snapshot().TimelineZoom; got >= 1.0 {
 		t.Fatalf("expected timeline zoom < 1.0, got %.2f", got)
 	}
 }
@@ -789,7 +790,7 @@ func TestVideoSceneTrackAndKeyframeEditing(t *testing.T) {
 		t.Fatalf("click outro scene: %v", err)
 	}
 	tester.Frame()
-	outroT := views.SnapshotVideoStudio(wb).CurrentTime
+	outroT := wb.Video.Snapshot().CurrentTime
 	if outroT < 50 {
 		t.Fatalf("expected outro scene to seek near end of P001-basic, got %.2fs", outroT)
 	}
@@ -798,17 +799,17 @@ func TestVideoSceneTrackAndKeyframeEditing(t *testing.T) {
 		t.Fatalf("click intro scene: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).CurrentTime; got != 0 {
+	if got := wb.Video.Snapshot().CurrentTime; got != 0 {
 		t.Fatalf("expected intro scene seek to 0s, got %.2fs", got)
 	}
 
 	// Add keyframe at current playhead and nudge its value +0.1 / -0.1.
-	beforeKF := views.SnapshotVideoStudio(wb).KeyframeCount
+	beforeKF := wb.Video.Snapshot().KeyframeCount
 	if err := tester.Click("video-add-keyframe"); err != nil {
 		t.Fatalf("click add keyframe: %v", err)
 	}
 	tester.Frame()
-	snap := views.SnapshotVideoStudio(wb)
+	snap := wb.Video.Snapshot()
 	if snap.KeyframeCount != beforeKF+1 || snap.SelectedKFID == "" {
 		t.Fatalf("expected keyframe count %d & non-empty SelectedKFID, got count=%d id=%q", beforeKF+1, snap.KeyframeCount, snap.SelectedKFID)
 	}
@@ -817,14 +818,14 @@ func TestVideoSceneTrackAndKeyframeEditing(t *testing.T) {
 		t.Fatalf("nudge keyframe +0.1: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).SelectedKFVal; math.Abs(got-(baseVal+0.1)) > 1e-4 {
+	if got := wb.Video.Snapshot().SelectedKFVal; math.Abs(got-(baseVal+0.1)) > 1e-4 {
 		t.Fatalf("expected kf value %.2f, got %.2f", baseVal+0.1, got)
 	}
 	if err := tester.Click("video-kf-dec"); err != nil {
 		t.Fatalf("nudge keyframe -0.1: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).SelectedKFVal; math.Abs(got-baseVal) > 1e-4 {
+	if got := wb.Video.Snapshot().SelectedKFVal; math.Abs(got-baseVal) > 1e-4 {
 		t.Fatalf("expected kf value restored to %.2f, got %.2f", baseVal, got)
 	}
 }
@@ -837,7 +838,7 @@ func TestVideoInspectorLiveNodePropertyEditing(t *testing.T) {
 		t.Fatalf("select dolly-node-pill: %v", err)
 	}
 	tester.Frame()
-	before := views.SnapshotVideoStudio(wb)
+	before := wb.Video.Snapshot()
 	if before.SelectedNodeID != "pill" {
 		t.Fatalf("expected selected node pill, got %q", before.SelectedNodeID)
 	}
@@ -855,7 +856,7 @@ func TestVideoInspectorLiveNodePropertyEditing(t *testing.T) {
 		tester.Frame()
 	}
 
-	after := views.SnapshotVideoStudio(wb)
+	after := wb.Video.Snapshot()
 	if after.NodeX != before.NodeX+10 {
 		t.Errorf("expected X=%.0f, got %.0f", before.NodeX+10, after.NodeX)
 	}
@@ -898,7 +899,7 @@ func TestVideoScriptEvalAndActivitySeek(t *testing.T) {
 		t.Fatalf("evaluate Dolly script: %v", err)
 	}
 	tester.Frame()
-	snap := views.SnapshotVideoStudio(wb)
+	snap := wb.Video.Snapshot()
 	if snap.ExportDigest == "" || snap.ExportBytes == 0 {
 		t.Fatalf("expected Goja script evaluation to produce digest & SVG bytes, got digest=%q bytes=%d", snap.ExportDigest, snap.ExportBytes)
 	}
@@ -916,7 +917,7 @@ func TestVideoScriptEvalAndActivitySeek(t *testing.T) {
 		t.Fatalf("click activity log entry 0: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotVideoStudio(wb).CurrentTime; got > 5 {
+	if got := wb.Video.Snapshot().CurrentTime; got > 5 {
 		t.Fatalf("expected clicking activity entry to seek back near evaluation timestamp, got %.2fs", got)
 	}
 }
@@ -929,15 +930,15 @@ func TestVideoExportMenuSVGAndPNG(t *testing.T) {
 		t.Fatalf("open export menu: %v", err)
 	}
 	tester.Frame()
-	if !views.SnapshotVideoStudio(wb).ExportMenuOpen {
+	if !wb.Video.Snapshot().ExportMenuOpen {
 		t.Fatalf("expected export menu open")
 	}
 	if err := tester.Click("video-export-svg"); err != nil {
 		t.Fatalf("click export SVG: %v", err)
 	}
-	views.WaitVideoExport(wb)
+	wb.Video.WaitExport()
 	tester.Frame()
-	svgSnap := views.SnapshotVideoStudio(wb)
+	svgSnap := wb.Video.Snapshot()
 	if svgSnap.ExportMenuOpen || svgSnap.ExportBytes == 0 {
 		t.Fatalf("expected SVG export to close menu and emit bytes, got open=%v bytes=%d", svgSnap.ExportMenuOpen, svgSnap.ExportBytes)
 	}
@@ -950,9 +951,9 @@ func TestVideoExportMenuSVGAndPNG(t *testing.T) {
 	if err := tester.Click("video-export-png"); err != nil {
 		t.Fatalf("click export PNG: %v", err)
 	}
-	views.WaitVideoExport(wb)
+	wb.Video.WaitExport()
 	tester.Frame()
-	pngSnap := views.SnapshotVideoStudio(wb)
+	pngSnap := wb.Video.Snapshot()
 	if !strings.HasPrefix(pngSnap.ExportDigest, "png-") || pngSnap.ExportBytes < 100 {
 		t.Fatalf("expected valid PNG export bytes & digest, got digest=%q bytes=%d", pngSnap.ExportDigest, pngSnap.ExportBytes)
 	}
@@ -966,7 +967,7 @@ func TestVideoExportMP4PluggableHook(t *testing.T) {
 		gotSpec  *dolly.DollySceneSpec
 		gotCalls int
 	)
-	views.RegisterVideoMP4Exporter(func(_ context.Context, projectName string, spec *dolly.DollySceneSpec, fps int, outPath string) (string, error) {
+	pagesvideo.RegisterMP4Exporter(func(_ context.Context, projectName string, spec *dolly.DollySceneSpec, fps int, outPath string) (string, error) {
 		mu.Lock()
 		gotName = projectName
 		gotFPS = fps
@@ -975,7 +976,7 @@ func TestVideoExportMP4PluggableHook(t *testing.T) {
 		mu.Unlock()
 		return "MP4 exported to " + outPath, nil
 	})
-	t.Cleanup(func() { views.RegisterVideoMP4Exporter(nil) })
+	t.Cleanup(func() { pagesvideo.RegisterMP4Exporter(nil) })
 
 	_, wb, tester := openVideoStudioHelper(t)
 	if err := tester.Click("video-export-menu-btn"); err != nil {
@@ -985,7 +986,7 @@ func TestVideoExportMP4PluggableHook(t *testing.T) {
 	if err := tester.Click("video-export-mp4"); err != nil {
 		t.Fatalf("click export MP4: %v", err)
 	}
-	views.WaitVideoExport(wb)
+	wb.Video.WaitExport()
 	tester.Frame()
 
 	mu.Lock()
@@ -993,7 +994,7 @@ func TestVideoExportMP4PluggableHook(t *testing.T) {
 	if gotCalls != 1 || gotName != "P001-basic" || gotFPS != 60 || gotSpec == nil {
 		t.Fatalf("expected MP4 hook called once with P001-basic@60fps, got calls=%d name=%q fps=%d specNil=%v", gotCalls, gotName, gotFPS, gotSpec == nil)
 	}
-	if msg := views.SnapshotVideoStudio(wb).StatusMessage; !strings.Contains(msg, "MP4 exported to") {
+	if msg := wb.Video.Snapshot().StatusMessage; !strings.Contains(msg, "MP4 exported to") {
 		t.Fatalf("expected MP4 status message, got %q", msg)
 	}
 }
@@ -1007,7 +1008,7 @@ func TestVideoStageOverlaysZoomAndThemeSwitch(t *testing.T) {
 			t.Fatalf("cycle zoom mode: %v", err)
 		}
 		tester.Frame()
-		if got := views.SnapshotVideoStudio(wb).ZoomMode; got != want {
+		if got := wb.Video.Snapshot().ZoomMode; got != want {
 			t.Fatalf("expected zoom mode %q, got %q", want, got)
 		}
 	}
@@ -1023,7 +1024,7 @@ func TestVideoStageOverlaysZoomAndThemeSwitch(t *testing.T) {
 		t.Fatalf("collapse inspector: %v", err)
 	}
 	tester.Frame()
-	snap := views.SnapshotVideoStudio(wb)
+	snap := wb.Video.Snapshot()
 	if !snap.ShowBoxes || !snap.ShowSafe || snap.InspectorOpen {
 		t.Fatalf("unexpected overlay/inspector state: boxes=%v safe=%v inspector=%v", snap.ShowBoxes, snap.ShowSafe, snap.InspectorOpen)
 	}
@@ -1036,7 +1037,7 @@ func TestVideoStageOverlaysZoomAndThemeSwitch(t *testing.T) {
 }
 
 func TestVideoExportRealMP4NativePipeline(t *testing.T) {
-	views.RegisterVideoMP4Exporter(nil)
+	pagesvideo.RegisterMP4Exporter(nil)
 	_, wb, tester := openVideoStudioHelper(t)
 
 	if err := tester.Click("video-export-menu-btn"); err != nil {
@@ -1046,10 +1047,10 @@ func TestVideoExportRealMP4NativePipeline(t *testing.T) {
 	if err := tester.Click("video-export-mp4"); err != nil {
 		t.Fatalf("click native MP4 export: %v", err)
 	}
-	views.WaitVideoExport(wb)
+	wb.Video.WaitExport()
 	tester.Frame()
 
-	snap := views.SnapshotVideoStudio(wb)
+	snap := wb.Video.Snapshot()
 	if snap.ExportBytes < 500 {
 		t.Fatalf("expected real MP4 export bytes >= 500, got %d (status=%q)", snap.ExportBytes, snap.StatusMessage)
 	}
