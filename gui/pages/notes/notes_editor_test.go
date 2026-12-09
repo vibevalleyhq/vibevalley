@@ -135,7 +135,7 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 	tester.Frame()
 
 	// Click rendered prose block -> mounts TextAreaBase with focus.
-	if err := tester.Click("notes-block-b2"); err != nil {
+	if err := tester.Click("block-read-b2"); err != nil {
 		t.Fatalf("click prose block b2: %v", err)
 	}
 	tester.Frame()
@@ -184,7 +184,7 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 	tester.Frame()
 
 	// Click b2 ("hello world") -> position caret at 5 -> press Enter -> splits into 2 blocks ("hello" and " world").
-	if err := tester.Click("notes-block-b2"); err != nil {
+	if err := tester.Click("block-read-b2"); err != nil {
 		t.Fatalf("click b2: %v", err)
 	}
 	tester.Frame()

@@ -9,6 +9,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
 	"vibevalley.dev/vibevalley/gui/components/biz/rich"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
@@ -25,9 +26,11 @@ type Screen struct {
 	loaded        bool
 	newTitle      *myui.Signal[string]
 	creating      *myui.Signal[bool]
-	detailOpen    *myui.Signal[bool]
-	selectedTitle *myui.Signal[string]
-	selectedBody  *myui.Signal[string]
+	detailOpen     *myui.Signal[bool]
+	selectedNoteID *myui.Signal[string]
+	selectedTitle  *myui.Signal[string]
+	selectedBody   *myui.Signal[string]
+	selectedBlocks *myui.Signal[[]protocol.DocBlock]
 }
 
 // New creates a mobile Notes Screen controller.
@@ -40,9 +43,13 @@ func New() *Screen {
 		}),
 		newTitle:      myui.NewSignal(""),
 		creating:      myui.NewSignal(false),
-		detailOpen:    myui.NewSignal(false),
-		selectedTitle: myui.NewSignal(""),
-		selectedBody:  myui.NewSignal(""),
+		detailOpen:     myui.NewSignal(false),
+		selectedNoteID: myui.NewSignal(""),
+		selectedTitle:  myui.NewSignal(""),
+		selectedBody:   myui.NewSignal(""),
+		selectedBlocks: myui.NewSignalFunc([]protocol.DocBlock(nil), func(a, b []protocol.DocBlock) bool {
+			return len(a) == 0 && len(b) == 0
+		}),
 	}
 }
 
@@ -129,8 +136,16 @@ func (sc *Screen) Render(s *shell.Shell) {
 
 			uimobile.BottomSheet(sc.detailOpen, locales.MobileTabNotes(), []float32{0.7, 0.94}, p, func() {
 				myui.Dynamic(func() {
+					noteID := sc.selectedNoteID.Get()
 					title := sc.selectedTitle.Get()
 					body := sc.selectedBody.Get()
+					blocks := sc.selectedBlocks.Get()
+					var issues []protocol.Issue
+					if s.Store != nil && s.Store.Bridge != nil {
+						if brd := s.Store.Bridge.Board(); brd != nil {
+							issues = brd.Issues
+						}
+					}
 					components.ScrollContainer(p, func() {
 						myui.Column().
 							Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
@@ -141,7 +156,16 @@ func (sc *Screen) Render(s *shell.Shell) {
 									style.FontWeight(600),
 									style.TextColor(p.Ink),
 								)
-								if strings.TrimSpace(body) != "" {
+								if len(blocks) > 0 {
+									bizblock.RenderBlockTree(p, &bizblock.DocContext{
+										NoteID:   noteID,
+										DocTitle: title,
+										Blocks:   blocks,
+										Issues:   issues,
+										ReadOnly: true,
+										Compact:  true,
+									})
+								} else if strings.TrimSpace(body) != "" {
 									rich.RenderMarkdown(p, rich.VvMarkdownProps{
 										Source:    body,
 										Width:     330,
@@ -198,12 +222,46 @@ func (sc *Screen) createNote(s *shell.Shell) {
 	})
 }
 
+func parseMobileDocBlocks(raw string) []protocol.DocBlock {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || !strings.HasPrefix(trimmed, "{") {
+		return nil
+	}
+	var payload struct {
+		Blocks []protocol.DocBlock `json:"blocks"`
+	}
+	if err := json.Unmarshal([]byte(trimmed), &payload); err != nil || len(payload.Blocks) == 0 {
+		return nil
+	}
+	return payload.Blocks
+}
+
 func (sc *Screen) openNote(s *shell.Shell, n protocol.Note) {
+	sc.selectedNoteID.Set(string(n.ID))
 	sc.selectedTitle.Set(n.Title)
 	sc.selectedBody.Set("")
+	sc.selectedBlocks.Set(nil)
 	sc.detailOpen.Set(true)
 	device.HapticSelection()
 	_ = s.Tasks.Go("mobile-note-read", func(ctx context.Context) {
+		if n.NoteType == protocol.NoteTypeDoc {
+			rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointNoteFileGet.Op(), protocol.NoteFileGetRequest{
+				ID:   n.ID,
+				Path: "structure/doc.json",
+			})
+			if err == nil {
+				var file protocol.NoteFileContent
+				if json.Unmarshal(rep.Payload, &file) == nil {
+					if blks := parseMobileDocBlocks(file.Content); len(blks) > 0 {
+						//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
+						s.Store.DispatchUI(func() {
+							sc.selectedBlocks.Set(blks)
+						})
+						return
+					}
+				}
+			}
+		}
 		rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointNoteContentGet.Op(), protocol.NoteReadRequest{ID: n.ID})
 		if err != nil {
 			return
@@ -212,8 +270,13 @@ func (sc *Screen) openNote(s *shell.Shell, n protocol.Note) {
 		if json.Unmarshal(rep.Payload, &content) != nil {
 			return
 		}
+		blks := parseMobileDocBlocks(content.Content)
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
 		s.Store.DispatchUI(func() {
+			if len(blks) > 0 {
+				sc.selectedBlocks.Set(blks)
+				return
+			}
 			sc.selectedBody.Set(content.Content)
 		})
 	})

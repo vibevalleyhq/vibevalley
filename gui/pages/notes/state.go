@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -147,6 +148,24 @@ type notesUXState struct {
 	BacklinksByNoteID  map[string][]noteBacklinkItem
 	BacklinksOpen      bool
 	BacklinksRequested map[string]bool
+
+	// BlockEditor integration state (multi-select, wikilink, lightbox, pins, drag, present, cover focal)
+	SelectedBlockIDs  map[string]bool
+	SelectionAnchorID string
+	DraggingBlockID   string
+	DropTargetID      string
+	DropTargetEdge    bizblock.DropEdge
+	WikilinkMenuOpen  bool
+	WikilinkBlockID   string
+	WikilinkQuery     string
+	LightboxOpen      bool
+	LightboxBlockID   string
+	LightboxSrc       string
+	LightboxCaption   string
+	MediaPinsByBlock  map[string][]bizblock.MediaPin
+	PresentMode       bool
+	PresentSlideIdx   int
+	CoverFocalY       float32
 }
 
 // Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks.

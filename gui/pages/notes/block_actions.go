@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -136,7 +137,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 				},
 			},
 		}
-	default:
+	case protocol.BlockKindTypeProse:
 		txt := "新段落内容"
 		if replaceSlashTrigger {
 			txt = ""
@@ -145,6 +146,9 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 			ID:   blockID,
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: txt}},
 		}
+	default:
+		blk = bizblock.DefaultBlockForKind(kind)
+		blk.ID = blockID
 	}
 
 	var ops []protocol.DocMutationOp

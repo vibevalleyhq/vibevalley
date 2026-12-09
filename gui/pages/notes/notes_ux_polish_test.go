@@ -186,8 +186,8 @@ func TestNotesUX046SlashCommandFilteringAndKeyboardInsert(t *testing.T) {
 	tester.Frame()
 
 	// Edit b2 -> type "/todo" -> press Enter -> converts b2 to Todo block purely via keyboard.
-	if err := tester.Click("notes-block-b2"); err != nil {
-		t.Fatalf("click notes-block-b2: %v", err)
+	if err := tester.Click("block-read-b2"); err != nil {
+		t.Fatalf("click block-read-b2: %v", err)
 	}
 	tester.Frame()
 	st.EditDraft.Set("/todo")

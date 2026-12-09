@@ -10,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -195,11 +194,19 @@ func renderNotesDocWithOutline(
 }
 
 func renderNotesDocCoverBanner(p components.Palette, s *shell.Shell, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
+	st.mu.Lock()
+	focalY := st.uxLocked().CoverFocalY
+	if focalY == 0 {
+		focalY = 0.5
+	}
+	st.mu.Unlock()
 	if coverCleared || st.CoverWorld == nil || st.CoverSurface == nil {
 		return
 	}
+	offsetShift := (focalY - 0.5) * 40
 	coverBox := myui.Box().
 		Label("notes-doc-cover").
+		Tooltip(fmt.Sprintf("Cover focal Y: %.0f%%", focalY*100)).
 		Style(
 			style.Width(style.Percent(100)),
 			style.Height(160),
@@ -236,9 +243,11 @@ func renderNotesDocCoverBanner(p components.Palette, s *shell.Shell, st *Page, c
 			})
 	} else {
 		coverBox.Draw(func(painter *myui.Painter, bounds myui.Rect) {
+			shifted := bounds
+			shifted.Y -= offsetShift
 			st.mu.Lock()
 			if st.CoverSurface != nil {
-				st.CoverSurface.Draw(painter, bounds, st.CoverWorld)
+				st.CoverSurface.Draw(painter, shifted, st.CoverWorld)
 			}
 			st.mu.Unlock()
 		})
@@ -256,45 +265,7 @@ func renderNotesCustomDocBody(
 	focusOrAppendTailBlock func(),
 ) {
 	if len(docBlocks) > 0 {
-		blkWin := widgets.ComputeViewportWindow(len(docBlocks), 0, 720, 44, 6, false)
-		if editingBlockID != "" {
-			for idx, blk := range docBlocks {
-				if blk.ID == editingBlockID {
-					if idx < blkWin.Start || idx >= blkWin.End {
-						span := max(1, blkWin.End-blkWin.Start)
-						start := max(0, idx-span/2)
-						end := min(len(docBlocks), start+span)
-						start = max(0, end-span)
-						blkWin = widgets.ViewportWindow{
-							Start:          start,
-							End:            end,
-							TopSpacerPx:    float32(start) * 44,
-							BottomSpacerPx: float32(len(docBlocks)-end) * 44,
-						}
-					}
-					break
-				}
-			}
-		}
-		numOrd := 0
-		for i := 0; i < blkWin.Start; i++ {
-			if docBlocks[i].Kind.Type == protocol.BlockKindTypeNumbered {
-				numOrd++
-			} else {
-				numOrd = 0
-			}
-		}
-		widgets.RenderViewportSpacer(blkWin.TopSpacerPx)
-		for i := blkWin.Start; i < blkWin.End; i++ {
-			blk := docBlocks[i]
-			if blk.Kind.Type == protocol.BlockKindTypeNumbered {
-				numOrd++
-			} else {
-				numOrd = 0
-			}
-			renderNotesExtraDocBlockWithOrd(p, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
-		}
-		widgets.RenderViewportSpacer(blkWin.BottomSpacerPx)
+		renderNotesDocBlockTree(p, s, st, activeEntry, docBlocks, editingBlockID, beginEditBlock)
 		// Trailing click-to-type area below the last block so the document always feels alive & editable.
 		myui.Box().
 			Label("notes-doc-append-tail").

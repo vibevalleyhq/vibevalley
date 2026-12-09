@@ -79,6 +79,15 @@ func renderNotesMorePopover(p components.Palette, s *shell.Shell, st *Page, acti
 				st.mu.Unlock()
 				st.bump(s)
 			})
+			components.ActionButton("Present", components.ButtonGhost, p).Label("notes-menu-present").OnClick(func() {
+				st.mu.Lock()
+				ux := st.uxLocked()
+				ux.PresentMode = !ux.PresentMode
+				ux.PresentSlideIdx = 0
+				st.MoreMenuOpen = false
+				st.mu.Unlock()
+				st.bump(s)
+			})
 		})
 	})
 }
@@ -144,13 +153,72 @@ func renderNotesCoverPicker(p components.Palette, s *shell.Shell, st *Page, acti
 				OnClick(func() {
 					st.setCoverRPC(s, activeEntry.ID, "", true)
 				})
+			adjustFocal := func(delta float32, reset bool) {
+				st.mu.Lock()
+				ux := st.uxLocked()
+				if ux.CoverFocalY == 0 {
+					ux.CoverFocalY = 0.5
+				}
+				if reset {
+					ux.CoverFocalY = 0.5
+				} else {
+					ux.CoverFocalY = min(1.0, max(0.0, ux.CoverFocalY+delta))
+				}
+				st.mu.Unlock()
+				st.bumpDoc(s)
+			}
+			components.ActionButton("Focal Up", components.ButtonGhost, p).
+				Label("notes-cover-focal-up").
+				OnClick(func() { adjustFocal(-0.15, false) })
+			components.ActionButton("Center", components.ButtonGhost, p).
+				Label("notes-cover-focal-center").
+				OnClick(func() { adjustFocal(0, true) })
+			components.ActionButton("Focal Down", components.ButtonGhost, p).
+				Label("notes-cover-focal-down").
+				OnClick(func() { adjustFocal(0.15, false) })
 		})
 }
 
 func renderNotesSlashMenu(p components.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+	items := append(bizblock.DefaultSlashCommands(), bizblock.SlashCommand{
+		ID:       "present",
+		Label:    "Present (/present)",
+		Subtitle: "Slide presentation split by pageBreak",
+		Group:    bizblock.SlashGroupStructure,
+		Kind:     protocol.BlockKindTypePageBreak,
+		Keywords: []string{"present", "slides", "deck", "yanshi", "演示"},
+	})
+	st.mu.Lock()
+	q := st.uxLocked().SlashQuery
+	st.mu.Unlock()
 	bizblock.SlashMenu(p, bizblock.SlashMenuProps{
-		OnInsert: func(kind protocol.BlockKindType) {
-			st.insertSlashBlockRPC(s, activeEntry.ID, kind)
+		Items: items,
+		Query: q,
+		OnSelectCommand: func(cmd bizblock.SlashCommand) {
+			if cmd.ID == "present" {
+				st.mu.Lock()
+				st.SlashMenuOpen = false
+				ux := st.uxLocked()
+				ux.PresentMode = true
+				ux.PresentSlideIdx = 0
+				st.mu.Unlock()
+				st.bump(s)
+				return
+			}
+			if cmd.IsAI || cmd.ID == "ai-image" {
+				blk := bizblock.DefaultBlockForKind(protocol.BlockKindTypeMedia)
+				st.insertDocBlockAtRPC(s, activeEntry.ID, st.SlashAfterBlockID, blk, true)
+				st.mu.Lock()
+				st.SlashMenuOpen = false
+				st.mu.Unlock()
+				st.bumpChrome(s)
+				return
+			}
+			blk := st.insertSlashBlockRPC(s, activeEntry.ID, cmd.Kind)
+			if cmd.Kind == protocol.BlockKindTypeHeading && cmd.HeadingLevel > 0 && blk.Kind.Heading != nil {
+				blk.Kind.Heading.Level = cmd.HeadingLevel
+				st.updateDocBlockRPC(s, activeEntry.ID, blk)
+			}
 		},
 		OnClose: func() {
 			st.mu.Lock()

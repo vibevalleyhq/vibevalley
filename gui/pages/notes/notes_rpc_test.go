@@ -46,8 +46,8 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 	st.mu.Unlock()
 
 	// 4. note.doc.applyOps (inline edit block + slash insert H2)
-	if err := tester.Click("notes-block-srv_b1"); err != nil {
-		t.Fatalf("click notes-block-srv_b1: %v", err)
+	if err := tester.Click("block-read-srv_b1"); err != nil {
+		t.Fatalf("click block-read-srv_b1: %v", err)
 	}
 	tester.Frame()
 	st.EditDraft.Set("更新后的持久化正文内容")
