@@ -128,13 +128,16 @@ func OpenSQLite(ctx context.Context, cfg SQLiteConfig) (*SqlPool, error) {
 	if err != nil {
 		return nil, err
 	}
+	stmts := newStmtCache()
 	return &SqlPool{
-		backend: BackendSQLite,
-		writeDB: sqlDB,
-		readDB:  sqlDB,
-		isSplit: false,
-		path:    cfg.Path,
-		metrics: NewQueryMetrics(cfg.SlowQueryThreshold),
+		backend:    BackendSQLite,
+		writeDB:    sqlDB,
+		readDB:     sqlDB,
+		writeStmts: stmts,
+		readStmts:  stmts,
+		isSplit:    false,
+		path:       cfg.Path,
+		metrics:    NewQueryMetrics(cfg.SlowQueryThreshold),
 	}, nil
 }
 
@@ -185,11 +188,13 @@ func OpenSQLiteSplit(ctx context.Context, path string, writeCfg SQLiteConfig, re
 	}
 
 	return &SqlPool{
-		backend: BackendSQLite,
-		writeDB: writeDB,
-		readDB:  readDB,
-		isSplit: true,
-		path:    path,
-		metrics: NewQueryMetrics(writeCfg.SlowQueryThreshold),
+		backend:    BackendSQLite,
+		writeDB:    writeDB,
+		readDB:     readDB,
+		writeStmts: newStmtCache(),
+		readStmts:  newStmtCache(),
+		isSplit:    true,
+		path:       path,
+		metrics:    NewQueryMetrics(writeCfg.SlowQueryThreshold),
 	}, nil
 }

@@ -111,12 +111,14 @@ func (c *telemetryCache) invalidateMany(ids []string) {
 type SessionService struct {
 	db             *Database
 	telemetryCache *telemetryCache
+	subagentCache  *subagentSummaryCache
 }
 
 func newSessionService(d *Database) *SessionService {
 	return &SessionService{
 		db:             d,
 		telemetryCache: newTelemetryCache(),
+		subagentCache:  newSubagentSummaryCache(),
 	}
 }
 
@@ -339,51 +341,7 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 	return out, nil
 }
 
-func hydrateSessionRows(ctx context.Context, exec db.Executor, raw []sessionRow) ([]protocol.Session, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	ids := make([]string, len(raw))
-	for i, r := range raw {
-		ids[i] = r.id
-	}
-	subs, err := latestSubagentsForSessionsImpl(ctx, exec, ids)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]protocol.Session, 0, len(raw))
-	for _, r := range raw {
-		var subPtr *protocol.SessionSubagents
-		if sub, ok := subs[r.id]; ok {
-			v := sub
-			subPtr = &v
-		}
-		s, err := r.toProtocol(subPtr)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, nil
-}
-
-func allSessionsImpl(ctx context.Context, exec db.Executor) ([]protocol.Session, error) {
-	rows, err := db.From(tblSession).
-		WhereEq("departed", db.BoolVal(false)).
-		OrderAsc("hired_at").
-		OrderAsc("id").
-		QueryRows(ctx, exec)
-	if err != nil {
-		return nil, wrapErr("session.all", err)
-	}
-	raw, err := scanSessionRows(rows)
-	if err != nil {
-		return nil, err
-	}
-	return hydrateSessionRows(ctx, exec, raw)
-}
-
-func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string, departed bool) (*protocol.Session, error) {
+func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string, departed bool, cache *subagentSummaryCache) (*protocol.Session, error) {
 	rows, err := db.From(tblSession).
 		WhereEq("departed", db.BoolVal(departed)).
 		WhereEq("id", db.TextVal(id)).
@@ -396,7 +354,7 @@ func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string,
 	if err != nil || len(raw) == 0 {
 		return nil, err
 	}
-	items, err := hydrateSessionRows(ctx, exec, raw)
+	items, err := hydrateSessionRowsCached(ctx, exec, raw, cache)
 	if err != nil || len(items) == 0 {
 		return nil, err
 	}
@@ -604,23 +562,23 @@ func scanRunRows(rows *sql.Rows) ([]protocol.Run, error) {
 }
 
 func (s *SessionService) All(ctx context.Context) ([]protocol.Session, error) {
-	return allSessionsImpl(ctx, s.db.reader())
+	return allSessionsImpl(ctx, s.db.reader(), s.subagentCache)
 }
 
 func (s *SessionService) AllInTx(ctx context.Context, tx *db.Tx) ([]protocol.Session, error) {
-	return allSessionsImpl(ctx, tx)
+	return allSessionsImpl(ctx, tx, nil)
 }
 
 func (s *SessionService) Get(ctx context.Context, id string) (*protocol.Session, error) {
-	return findSessionByDepartedImpl(ctx, s.db.reader(), id, false)
+	return findSessionByDepartedImpl(ctx, s.db.reader(), id, false, s.subagentCache)
 }
 
 func (s *SessionService) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Session, error) {
-	return findSessionByDepartedImpl(ctx, tx, id, false)
+	return findSessionByDepartedImpl(ctx, tx, id, false, nil)
 }
 
 func (s *SessionService) Past(ctx context.Context, id string) (*protocol.Session, error) {
-	return findSessionByDepartedImpl(ctx, s.db.reader(), id, true)
+	return findSessionByDepartedImpl(ctx, s.db.reader(), id, true, s.subagentCache)
 }
 
 func (s *SessionService) GetMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
@@ -725,7 +683,7 @@ func (s *SessionService) ListByOwner(ctx context.Context, ownerType, ownerID str
 	if err != nil {
 		return nil, err
 	}
-	return hydrateSessionRows(ctx, s.db.reader(), raw)
+	return hydrateSessionRowsCached(ctx, s.db.reader(), raw, s.subagentCache)
 }
 
 func (s *SessionService) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summary protocol.SessionSubagents) error {
@@ -734,6 +692,10 @@ func (s *SessionService) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summar
 		return wrapErr("session.put_subagents.encode", err)
 	}
 	_, err = db.ExecUpdate(ctx, tx, db.From(tblSessionRun).WhereEq("id", db.TextVal(summary.Run)), db.NewSetter().Set("subagent_summary", val))
+	if err == nil {
+		s.subagentCache.clearAll()
+		tx.OnCommit(func() { s.subagentCache.clearAll() })
+	}
 	return wrapErr("session.put_subagents", err)
 }
 
@@ -969,6 +931,11 @@ func (s *SessionService) PutRunInTx(ctx context.Context, tx *db.Tx, r protocol.R
 		spec.SetVal("pgid", db.NullVal())
 	}
 	_, err := db.ExecUpsert(ctx, tx, tblSessionRun, []string{"id"}, setter, spec)
+	if err == nil {
+		s.subagentCache.invalidate(r.Session)
+		sid := r.Session
+		tx.OnCommit(func() { s.subagentCache.invalidate(sid) })
+	}
 	return wrapErr("session.put_run", err)
 }
 

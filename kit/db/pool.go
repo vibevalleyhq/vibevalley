@@ -26,6 +26,8 @@ type SqlPool struct {
 	backend    Backend
 	writeDB    *sql.DB
 	readDB     *sql.DB
+	writeStmts *stmtCache
+	readStmts  *stmtCache
 	isSplit    bool
 	path       string
 	metrics    *QueryMetrics
@@ -54,12 +56,12 @@ func (p *SqlPool) Metrics() *QueryMetrics { return p.metrics }
 
 // Writer returns an Executor targeting the write pool.
 func (p *SqlPool) Writer() Executor {
-	return &poolExec{pool: p, db: p.writeDB, op: "write"}
+	return &poolExec{pool: p, db: p.writeDB, stmts: p.writeStmts, op: "write"}
 }
 
 // Reader returns an Executor targeting the read pool.
 func (p *SqlPool) Reader() Executor {
-	return &poolExec{pool: p, db: p.readDB, op: "read"}
+	return &poolExec{pool: p, db: p.readDB, stmts: p.readStmts, op: "read"}
 }
 
 // OpenConfig opens a SQLite (split read/write by default for files) or PostgreSQL SqlPool.
@@ -126,6 +128,7 @@ func (p *SqlPool) ExecScript(ctx context.Context, script string) error {
 
 // Close shuts down read and write pools cleanly (running WAL checkpoint on SQLite).
 func (p *SqlPool) Close() error {
+	p.closeStmts()
 	var errs []error
 	if p.isSplit && p.readDB != nil && p.readDB != p.writeDB {
 		if err := p.readDB.Close(); err != nil {
@@ -149,30 +152,73 @@ func (p *SqlPool) Close() error {
 }
 
 type poolExec struct {
-	pool *SqlPool
-	db   *sql.DB
-	op   string
+	pool  *SqlPool
+	db    *sql.DB
+	stmts *stmtCache
+	op    string
+}
+
+func (p *SqlPool) invalidateStmts() {
+	if p.writeStmts != nil {
+		p.writeStmts.invalidate()
+	}
+	if p.readStmts != nil && p.readStmts != p.writeStmts {
+		p.readStmts.invalidate()
+	}
+}
+
+func (p *SqlPool) closeStmts() {
+	if p.readStmts != nil && p.readStmts != p.writeStmts {
+		p.readStmts.closeAll()
+	}
+	if p.writeStmts != nil {
+		p.writeStmts.closeAll()
+	}
 }
 
 func (e *poolExec) Backend() Backend { return e.pool.backend }
 
 func (e *poolExec) ExecVal(ctx context.Context, query string, args ...Val) (sql.Result, error) {
 	start := time.Now()
-	res, err := e.db.ExecContext(ctx, query, valsToDriverArgs(args)...)
+	driverArgs := valsToDriverArgs(args)
+	var (
+		res sql.Result
+		err error
+	)
+	if stmt, ok := e.stmts.getOrPrepare(ctx, e.db, query); ok {
+		res, err = stmt.ExecContext(ctx, driverArgs...)
+	} else {
+		res, err = e.db.ExecContext(ctx, query, driverArgs...)
+	}
 	e.pool.metrics.Record(e.op+".exec", query, time.Since(start))
 	return res, err
 }
 
 func (e *poolExec) QueryVal(ctx context.Context, query string, args ...Val) (*sql.Rows, error) {
 	start := time.Now()
-	rows, err := e.db.QueryContext(ctx, query, valsToDriverArgs(args)...)
+	driverArgs := valsToDriverArgs(args)
+	var (
+		rows *sql.Rows
+		err  error
+	)
+	if stmt, ok := e.stmts.getOrPrepare(ctx, e.db, query); ok {
+		rows, err = stmt.QueryContext(ctx, driverArgs...)
+	} else {
+		rows, err = e.db.QueryContext(ctx, query, driverArgs...)
+	}
 	e.pool.metrics.Record(e.op+".query", query, time.Since(start))
 	return rows, err
 }
 
 func (e *poolExec) QueryRowVal(ctx context.Context, query string, args ...Val) *sql.Row {
 	start := time.Now()
-	row := e.db.QueryRowContext(ctx, query, valsToDriverArgs(args)...)
+	driverArgs := valsToDriverArgs(args)
+	var row *sql.Row
+	if stmt, ok := e.stmts.getOrPrepare(ctx, e.db, query); ok {
+		row = stmt.QueryRowContext(ctx, driverArgs...)
+	} else {
+		row = e.db.QueryRowContext(ctx, query, driverArgs...)
+	}
 	e.pool.metrics.Record(e.op+".query_row", query, time.Since(start))
 	return row
 }
@@ -184,6 +230,7 @@ func (e *poolExec) ExecScript(ctx context.Context, script string) error {
 		err = e.pool.pgExecFn(ctx, script)
 	} else {
 		_, err = e.db.ExecContext(ctx, script)
+		e.pool.invalidateStmts()
 	}
 	e.pool.metrics.Record(e.op+".script", script, time.Since(start))
 	return err

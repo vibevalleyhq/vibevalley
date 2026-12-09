@@ -339,7 +339,7 @@ func ProjectFarmShared(
 // ProjectBoard projects BoardSlice directly from BoardInput + LiveSnapshot.
 func ProjectBoard(input *BoardInput, live *LiveSnapshot, seq int64) protocol.BoardSlice {
 	shared := PrepareSharedContext(input.Issues, input.Sessions, live)
-	return ProjectBoardShared(&shared, input.Channels, input.Commits, input.Repos, input.EvaluatedAt, seq)
+	return ProjectBoardSharedOwned(&shared, input.Channels, input.Commits, input.Repos, input.EvaluatedAt, seq)
 }
 
 // ProjectSessions projects SessionsSlice directly from SessionInput + LiveSnapshot.
