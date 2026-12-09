@@ -29,6 +29,14 @@ func TestMobileBoardInspectorSheetMetadataAndAcceptance(t *testing.T) {
 	iss.DueAt = &due
 	iss.Description = "## Summary\n- [x] Render acceptance mark"
 	iss.Acceptance = &protocol.AcceptanceProgress{Passed: 2, Failed: 1, NotApplicable: 1, Pending: 0, Total: 4}
+	since := time.Now().Add(-2 * time.Minute).UnixMilli()
+	iss.Stage = protocol.IssueStage{State: protocol.IssueStageKindWorking, Since: &since}
+	sum := "Mobile delivery verified"
+	iss.DeliveryReceipt = &protocol.DeliveryReceipt{
+		Kind:   protocol.DeliveryReceiptKindCommit,
+		Commit: &protocol.DeliveryReceiptCommit{Sha: "deadbeef1234", Summary: &sum},
+	}
+	iss.Answer = &protocol.IssueAnswer{Conclusion: "Ready to ship on iOS."}
 
 	s.Store.Bridge.ApplyBundle(protocol.SliceMaskAll, protocol.SliceBundle{
 		Seq: 1,
@@ -52,7 +60,10 @@ func TestMobileBoardInspectorSheetMetadataAndAcceptance(t *testing.T) {
 		"mobile-issue-assignee",
 		"mobile-issue-dates",
 		"mobile-issue-tags",
+		"issue-live-hero",
 		"mobile-issue-acceptance",
+		"delivery-receipt",
+		"mobile-issue-answer",
 		"mobile-issue-body-preview",
 	} {
 		if _, ok := tt.Find(lbl); !ok {

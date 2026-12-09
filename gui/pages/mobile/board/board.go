@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -230,6 +231,8 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 						)
 						// Metadata chips: Assignee, Start/Due dates, Tags
 						sc.renderIssueMetaChips(iss, p)
+						// LiveHero / Stage status banner
+						sc.renderIssueStageAndHero(iss, p)
 						// 3-segment AcceptanceProgressMark
 						if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
 							myui.Box().Label("mobile-issue-acceptance").Style(
@@ -239,6 +242,24 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 								style.Background(p.Side),
 							).Children(func() {
 								bizboard.AcceptanceProgressMark(p, *iss.Acceptance)
+							})
+						}
+						// DeliveryReceipt & Answer summary
+						if iss.DeliveryReceipt != nil {
+							bizboard.DeliveryReceiptCard(p, bizboard.DeliveryReceiptCardProps{
+								Receipt: *iss.DeliveryReceipt,
+							})
+						}
+						if iss.Answer != nil {
+							myui.Box().Label("mobile-issue-answer").Style(
+								style.Width(style.Fill),
+								style.Padding(12),
+								style.Radius(components.DefaultRadii.LG),
+								style.Background(p.Side),
+								style.BorderWidth(1),
+								style.BorderColor(p.Line),
+							).Children(func() {
+								bizboard.AnswerView(p, bizboard.AnswerViewProps{Answer: *iss.Answer})
 							})
 						}
 						if strings.TrimSpace(iss.Description) != "" {
@@ -263,6 +284,57 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 			})
 		})
 	})
+}
+
+func (sc *Screen) renderIssueStageAndHero(iss protocol.Issue, p components.Palette) {
+	nowMs := time.Now().UnixMilli()
+	var sinceMs int64
+	if iss.Stage.Since != nil {
+		sinceMs = *iss.Stage.Since
+	} else if iss.LastRun != nil {
+		sinceMs = iss.LastRun.StartedAt
+	}
+	agentName := ""
+	if iss.AssignedAgent != nil {
+		agentName = *iss.AssignedAgent
+	}
+	var mergedPRNum int64
+	var mergedPRURL string
+	if iss.PullRequest != nil && strings.EqualFold(string(iss.PullRequest.State), "merged") {
+		mergedPRNum = iss.PullRequest.Number
+		mergedPRURL = iss.PullRequest.Url
+	}
+	open := iss.Status != protocol.IssueStatusDone && iss.Status != protocol.IssueStatusCanceled
+	if hero := bizboard.LiveHeroOf(bizboard.LiveHeroInput{
+		NowMs:          nowMs,
+		Open:           open,
+		Working:        iss.Stage.State == protocol.IssueStageKindWorking,
+		SinceMs:        sinceMs,
+		AgentName:      agentName,
+		MergedPRNumber: mergedPRNum,
+		MergedPRURL:    mergedPRURL,
+	}); hero != nil {
+		bizboard.LiveHeroBanner(p, bizboard.LiveHeroBannerProps{
+			Hero:  *hero,
+			Stage: iss.Stage,
+		})
+		return
+	}
+	var stageLabel string
+	var tone components.TagTone
+	switch iss.Stage.State {
+	case protocol.IssueStageKindAsking:
+		stageLabel, tone = locales.CommonAsking(), components.TagToneWait
+	case protocol.IssueStageKindStuck:
+		stageLabel, tone = locales.BoardStuck(), components.TagToneBad
+	case protocol.IssueStageKindReviewing:
+		stageLabel, tone = locales.SharedStatusInReview(), components.TagToneOk
+	}
+	if stageLabel != "" {
+		myui.Row().Label("mobile-issue-stage-status").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+			components.Tag(stageLabel, tone, p)
+		})
+	}
 }
 
 func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p components.Palette) {

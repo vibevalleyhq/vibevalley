@@ -192,10 +192,13 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
+	ps := ensureBoardParityLocked(ex)
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
+	look := ps.look
 	pg.extraMu.Unlock()
 	filtered = applyDisplayFilters(filtered, cfg, pulse, time.Now().UnixMilli())
+	filtered = applyBoardLookFiltersAndOrder(filtered, look)
 	total, blocked := LaneStats(filtered, colStatus)
 	tip := LaneRuleTooltip(s, colStatus, total, blocked)
 
@@ -246,10 +249,14 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette,
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
+	ps := ensureBoardParityLocked(ex)
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
+	look := ps.look
+	showOlder := ps.showOlderClosed[colStatus]
 	pg.extraMu.Unlock()
 	effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
+	effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)
 	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
 	for _, iss := range effectiveFiltered {
 		st := normalizeBoardStatus(iss.Status)
@@ -280,11 +287,20 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette,
 		draggedIss, hasDragged = effectiveByID[snap.drag.IssueID]
 	}
 	colIssues := grouped[colStatus]
+	hiddenOlder := 0
+	if isClosedIssueStatus(colStatus) && len(colIssues) > olderClosedVisibleLimit && !showOlder {
+		hiddenOlder = len(colIssues) - olderClosedVisibleLimit
+		colIssues = colIssues[:olderClosedVisibleLimit]
+	}
 	showLaneEndGhost := hasDragged &&
 		((pointerDragActive && hoverLane == colStatus && hoverBeforeID == "") ||
 			(snap.drag.Phase == DragDropTarget && snap.drag.HoverStatus == colStatus))
 
-	myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+	cardGap := float32(8)
+	if look.Density == "compact" {
+		cardGap = 4
+	}
+	myui.Column().Style(style.Gap(cardGap), style.Width(style.Percent(100))).Children(func() {
 		if len(colIssues) == 0 && !showLaneEndGhost {
 			if colStatus == primaryEmpty {
 				components.EmptyCard(
@@ -323,6 +339,18 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette,
 		widgets.RenderViewportSpacer(laneWin.BottomSpacerPx)
 		if showLaneEndGhost && !renderedBeforeGhost {
 			renderBoardDropGhost(s, p, col, draggedIss)
+		}
+		if isClosedIssueStatus(colStatus) && (hiddenOlder > 0 || (showOlder && len(grouped[colStatus]) > olderClosedVisibleLimit)) {
+			bizboard.OlderLink(p, bizboard.OlderLinkProps{
+				Hidden: hiddenOlder,
+				OnClick: func() {
+					pg.extraMu.Lock()
+					pSt := ensureBoardParityLocked(ex)
+					pSt.showOlderClosed[colStatus] = !pSt.showOlderClosed[colStatus]
+					pg.extraMu.Unlock()
+					ex.bumpChrome(s)
+				},
+			})
 		}
 	})
 }
@@ -400,14 +428,49 @@ func (pg *Page) renderBoardIssueCard(
 		cardLane == protocol.IssueStatusTodo ||
 		cardLane == protocol.IssueStatusInProgress
 	issCopy := iss
+	ex := pg.ensureExtra()
+	pg.extraMu.Lock()
+	look := ensureBoardParityLocked(ex).look
+	pg.extraMu.Unlock()
+
+	cardNum := iss.Number
+	if !look.Fields.Shown("number") {
+		cardNum = 0
+	}
+	cardPrio := string(iss.Priority)
+	if !look.Fields.Shown("priority") {
+		cardPrio = ""
+	}
+	if !look.Fields.Shown("repo") {
+		repoName = ""
+	}
+	if !look.Fields.Shown("owner") {
+		ownerID, ownerKind = "", ""
+	}
+	if !look.Fields.Shown("agent") {
+		assignedAgent = ""
+	}
+	cardTags := iss.Tags
+	if !look.Fields.Shown("tags") {
+		cardTags = nil
+	}
+	if !look.Fields.Shown("dates") {
+		dateLabel = ""
+	}
+	if !look.Fields.Shown("progress") {
+		hasProgress = false
+	}
+	if !look.Fields.Shown("preview") {
+		previewLabel = ""
+	}
 
 	bizboard.IssueCard(p, bizboard.IssueCardProps{
 		ID:                  issID,
 		LaneStatus:          string(cardLane),
-		Number:              iss.Number,
+		Number:              cardNum,
 		Title:               iss.Title,
 		Repo:                repoName,
-		Priority:            string(iss.Priority),
+		Priority:            cardPrio,
 		Selected:            selected,
 		IsDragging:          isDragging,
 		LiveChip:            liveChip,
@@ -417,7 +480,7 @@ func (pg *Page) renderBoardIssueCard(
 		DateLabel:           dateLabel,
 		ParentLabel:         parentNum,
 		BlockerLabel:        blockerNum,
-		Tags:                iss.Tags,
+		Tags:                cardTags,
 		ShowStartInProjects: showStart,
 		StartTooltip:        uxText(s, "在 Projects 开工", "Start in Projects"),
 		StartLabel:          uxText(s, "开工", "Work"),
@@ -461,10 +524,13 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p components.Palette, e
 				effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
 				pg.extraMu.Lock()
 				ext := ensureBoardExtLocked(ex)
+				ps := ensureBoardParityLocked(ex)
 				cfg := ext.displayConfig
 				pulse := ext.pulseFilter
+				look := ps.look
 				pg.extraMu.Unlock()
 				effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
+				effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)
 				groups := groupBoardIssues(s, effectiveFiltered, groupBy)
 
 				myui.Row().

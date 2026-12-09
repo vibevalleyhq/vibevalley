@@ -258,6 +258,7 @@ func TestKeyboardOptimisticUndoAndDetailModal(t *testing.T) {
 	}
 	pg.HandleBoardKeyInput(sh, "Enter")
 	tester.Frame()
+	tester.Frame()
 	if pg.SelectedIssue() != "iss-1" {
 		t.Fatalf("expected SelectedIssue=iss-1, got %q", pg.SelectedIssue())
 	}

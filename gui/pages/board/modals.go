@@ -1,8 +1,6 @@
 package board
 
 import (
-	"strings"
-
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -39,56 +37,55 @@ func (pg *Page) renderIssuePeekModal(s *shell.Shell, p components.Palette, iss *
 			peekZ = z
 		}
 	}
+	issID := iss.Id
+	currentIssID := func() protocol.IssueId { return issID }
+	lookupIssue := pg.buildIssueLookup(s, currentIssID)
 	myui.Box().
 		Label("issue-peek-modal").
 		Style(
 			style.Position(style.Absolute),
-			style.Top(72),
-			style.Right(28),
+			style.Top(0),
+			style.Left(0),
+			style.Right(0),
+			style.Bottom(0),
 			style.ZIndex(peekZ),
-			style.Width(420),
-			style.Padding(16),
-			style.Radius(components.DefaultRadii.XL),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.LineStrong),
-			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Padding(28),
 		).
 		Children(func() {
-			myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-					myui.Textf("#%d · %s", iss.Number, issueStatusLabel(s, iss.Status)).Style(
-						style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
-					components.IconButton("close", locales.BoardClosePeekEsc(), false, p).Label("peek-close").OnClick(func() {
-						pg.extraMu.Lock()
-						ex.kb.Overlay = IssueOverlayTransition(ex.kb.Overlay, IssueOverlayEvent{Kind: "dismiss"})
-						pg.extraMu.Unlock()
-						s.Bump()
-					})
+			myui.ButtonBase().
+				Label("issue-peek-backdrop").
+				Style(
+					style.Position(style.Absolute),
+					style.Top(0),
+					style.Left(0),
+					style.Right(0),
+					style.Bottom(0),
+					style.Background(p.Scrim),
+				).
+				OnClick(dismissPeek)
+			myui.Column().
+				Style(
+					style.Position(style.Relative),
+					style.ZIndex(1),
+					style.Width(style.Percent(88)),
+					style.MaxWidth(1040),
+					style.MinWidth(600),
+					style.Height(style.Percent(88)),
+					style.MaxHeight(800),
+					style.MinHeight(420),
+					style.Radius(components.DefaultRadii.XL),
+					style.Background(p.Page),
+					style.BorderWidth(1),
+					style.BorderColor(p.LineStrong),
+					style.Shadow(style.BoxShadow{X: 0, Y: 14, Blur: 36, Color: p.Float}),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					pg.renderIssueTopBarParity(s, p, ex, lookupIssue, false, dismissPeek)
+					pg.renderIssueSheetAndDrawer(s, p, ex, currentIssID, lookupIssue, false, dismissPeek)
 				})
-				myui.Text(iss.Title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(15), style.FontWeight(600), style.TextColor(p.Ink))
-				if strings.TrimSpace(iss.Description) != "" {
-					myui.Text(iss.Description).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.LineHeight(1.5),
-						style.MaxLines(3),
-						style.TextColor(p.Muted),
-					).TooltipTruncated()
-				}
-				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					issID := iss.Id
-					components.ActionButton(locales.BoardOpenDetail(), components.ButtonPrimary, p).Label("peek-open-detail").OnClick(func() {
-						pg.extraMu.Lock()
-						ex.kb.Overlay = InitialIssueOverlay()
-						pg.extraMu.Unlock()
-						pg.SelectIssue(s, issID)
-					})
-					components.ActionButton(locales.BoardMoveInProgress(), components.ButtonSecondary, p).Label("peek-move-progress").OnClick(func() {
-						pg.MoveIssueStatus(s, issID, protocol.IssueStatusInProgress)
-					})
-				})
-			})
 		})
 }
 

@@ -70,6 +70,13 @@ func (pg *Page) Render(s *shell.Shell) {
 	ex := pg.ensureExtra()
 	pg.scheduleBoardTriageLoad(s)
 
+	fullPageMemo := myui.NewMemo(func() protocol.IssueId {
+		shell.TrackSeqSig(s.BoardSeq)
+		s.TrackRev()
+		_ = ex.chromeRev.Get()
+		_ = ex.modalRev.Get()
+		return pg.FullPageIssue()
+	})
 	createBarMemo := myui.NewMemo(func() bool {
 		shell.TrackSeqSig(s.BoardSeq)
 		s.TrackRev()
@@ -114,17 +121,56 @@ func (pg *Page) Render(s *shell.Shell) {
 		return fmt.Sprintf("%s|%v", peekID, helpOpen)
 	})
 
+	myui.DynamicOn(func() bool {
+		return fullPageMemo.Get() != ""
+	}, func(isFullPage bool) {
+		if isFullPage {
+			pg.renderFullPageIssueView(s, p, ex)
+			return
+		}
+		pg.renderBoardMainContent(s, p, ex, createBarMemo, modalOpenMemo, overlayMemo)
+	})
+}
+
+func (pg *Page) renderBoardMainContent(
+	s *shell.Shell,
+	p components.Palette,
+	ex *boardExtraState,
+	createBarMemo *myui.Memo[bool],
+	modalOpenMemo *myui.Memo[bool],
+	overlayMemo *myui.Memo[string],
+) {
 	myui.Column().
 		Label("board-view").
 		Focusable().
 		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
 		OnKey(func(ev myui.KeyEvent) bool {
+			if ev.Key == myui.KeyPeriod && ev.Mods&(myui.Cmd|myui.Ctrl) != 0 {
+				if pg.activeDetailIssueID() != "" {
+					pg.ToggleChatDrawer(s)
+					return true
+				}
+			}
 			if c := myui.Current(); c != nil && c.FocusTakesText() {
 				return false
 			}
 			key := mapBoardKeyEvent(ev)
 			if key == "" {
 				return false
+			}
+			if key == "e" || key == "E" {
+				pg.extraMu.Lock()
+				peekID := ex.kb.Overlay.IssueID
+				isPeeking := ex.kb.Overlay.Kind == OverlayPeeking
+				pg.extraMu.Unlock()
+				if isPeeking && peekID != "" {
+					pg.ExpandIssueToFullPage(s, peekID)
+					return true
+				}
+				if selID := pg.SelectedIssue(); selID != "" {
+					pg.ExpandIssueToFullPage(s, selID)
+					return true
+				}
 			}
 			res := pg.HandleBoardKeyInput(s, key)
 			return res.Handled
@@ -206,7 +252,6 @@ func (pg *Page) Render(s *shell.Shell) {
 					_ = ex.chromeRev.Get()
 					pg.mu.RLock()
 					mode := pg.Mode
-					hideClosed := pg.HideClosed
 					pg.mu.RUnlock()
 					if mode == "" {
 						mode = "kanban"
@@ -221,16 +266,22 @@ func (pg *Page) Render(s *shell.Shell) {
 					}, p)
 
 					pg.extraMu.Lock()
-					ext := ensureBoardExtLocked(ex)
-					dispOpen := ext.displayMenuOpen
-					dispActive := dispOpen || hideClosed || ext.displayConfig.GroupBy != "status" || ext.displayConfig.Hierarchy != "all"
+					ps := ensureBoardParityLocked(ex)
+					curLook := ps.look
 					pg.extraMu.Unlock()
-
+					curLook.View = mode
+					if mode == "kanban" {
+						curLook.View = "board"
+					} else if mode == "schedule" {
+						curLook.View = "timeline"
+					}
+					lookOpen := myui.NewSignal(false)
+					changed := bizboard.IsLookCustomized(curLook)
 					dispBg := p.Page
-					if dispActive {
+					if changed {
 						dispBg = p.Selected
 					}
-					myui.ButtonBase().
+					dispTrigger := myui.ButtonBase().
 						Label("Display").
 						Style(
 							style.Direction(style.Horizontal),
@@ -247,23 +298,27 @@ func (pg *Page) Render(s *shell.Shell) {
 							style.Hover(style.Background(p.Hover)),
 							style.Cursor(style.CursorPointer),
 						).
-						OnClick(func() {
-							pg.extraMu.Lock()
-							e := ensureBoardExtLocked(ex)
-							e.displayMenuOpen = !e.displayMenuOpen
-							pg.extraMu.Unlock()
-							ex.bumpChrome(s)
-						}).
+						OnClick(func() { lookOpen.Set(!lookOpen.Peek()) }).
 						Children(func() {
 							components.Icon("settings", 14, p.Muted)
 							myui.Text(locales.BoardDisplay()).Style(
 								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(400),
+								style.FontSize(12),
 								style.TextColor(p.Ink),
 								style.SingleLine(true),
 							)
+							if changed {
+								components.StatusDot(6, p.Leaf).Label("look-active-dot")
+							}
 						})
+					components.Popover(dispTrigger, lookOpen, components.PopoverOptions{}, func() {
+						bizboard.BoardLookPanel(p, bizboard.BoardLookMenuProps{
+							Look: curLook,
+							OnChange: func(next bizboard.BoardLook) {
+								pg.SetBoardLook(s, next)
+							},
+						})
+					}, p)
 
 					components.IconButton("refresh", locales.BoardRefreshBoard(), false, p).OnClick(func() {
 						pg.LoadBoardTriage(s)
@@ -546,10 +601,10 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p components.Palette,
 						})
 					})
 				case "schedule":
-					myui.Column().Label("board-schedule").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).Children(func() {
-						s.PersistentScroll(p, "board:schedule", func() {
+					myui.Column().Label("board-schedule").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
+						myui.Dynamic(func() {
 							snap := pg.snapshotBoardRender(s, ex)
-							pg.renderBoardSchedule(s, p, snap.board, snap.filtered, snap.selectedID)
+							pg.renderBoardTimelineGantt(s, p, snap.board, snap.selectedID)
 						})
 					})
 				case "calendar":

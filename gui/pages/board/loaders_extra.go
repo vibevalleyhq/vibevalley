@@ -89,6 +89,7 @@ type boardExtState struct {
 	impactPreview   boardImpactPreviewState
 	lightbox        boardLightboxState
 	richCreate      boardRichCreateState
+	parity          *boardParityState
 }
 
 func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {

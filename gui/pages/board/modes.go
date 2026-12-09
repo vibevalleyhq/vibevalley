@@ -1,7 +1,7 @@
 package board
 
 import (
-	"fmt"
+	"maps"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -27,11 +27,39 @@ func (pg *Page) renderBoardList(
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
+	ps := ensureBoardParityLocked(ex)
 	cfg := ext.displayConfig
 	pulse := ext.pulseFilter
+	look := ps.look
+	showOlder := make(map[protocol.IssueStatus]bool, len(ps.showOlderClosed))
+	maps.Copy(showOlder, ps.showOlderClosed)
 	pg.extraMu.Unlock()
+
 	issues = applyDisplayFilters(issues, cfg, pulse, time.Now().UnixMilli())
-	groups := groupBoardIssues(s, issues, cfg.GroupBy)
+	issues = applyBoardLookFiltersAndOrder(issues, look)
+
+	groupKey := cfg.GroupBy
+	if look.GroupBy == "none" && look.Grouping != "" && groupKey == "status" {
+		switch look.Grouping {
+		case "repo":
+			groupKey = "repo"
+		case "agent":
+			groupKey = "assignee"
+		case "none":
+			groupKey = "none"
+		}
+	}
+	var groups []boardIssueGroup
+	if groupKey == "none" {
+		groups = []boardIssueGroup{{Key: "all", Title: locales.CommonAll(), Issues: issues}}
+	} else {
+		groups = groupBoardIssues(s, issues, groupKey)
+	}
+
+	rowH := float32(40)
+	if look.Density == "compact" {
+		rowH = 32
+	}
 
 	myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
 		if len(issues) == 0 {
@@ -50,6 +78,13 @@ func (pg *Page) renderBoardList(
 			if len(colIssues) == 0 {
 				continue
 			}
+			hiddenOlder := 0
+			totalInGroup := len(colIssues)
+			if grp.Status != "" && isClosedIssueStatus(grp.Status) && len(colIssues) > olderClosedVisibleLimit && !showOlder[grp.Status] {
+				hiddenOlder = len(colIssues) - olderClosedVisibleLimit
+				colIssues = colIssues[:olderClosedVisibleLimit]
+			}
+			grpStatus := grp.Status
 			myui.Column().Label("list-group-"+grp.Key).Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.PaddingX(4)).Children(func() {
 					if grp.Status != "" {
@@ -61,7 +96,7 @@ func (pg *Page) renderBoardList(
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
-					ui.CountPill(len(colIssues), p)
+					ui.CountPill(totalInGroup, p)
 				})
 				myui.Column().Style(
 					style.Width(style.Percent(100)),
@@ -83,7 +118,7 @@ func (pg *Page) renderBoardList(
 							Style(
 								style.Direction(style.Horizontal),
 								style.Width(style.Percent(100)),
-								style.Height(40),
+								style.Height(rowH),
 								style.PaddingX(12),
 								style.Gap(10),
 								style.Align(style.Center),
@@ -95,14 +130,18 @@ func (pg *Page) renderBoardList(
 								pg.SelectIssue(s, issID)
 							}).
 							Children(func() {
-								components.PriorityBars(string(iss.Priority), p)
-								myui.Textf("#%d", iss.Number).Style(
-									style.Width(36),
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(11),
-									style.TextColor(p.Faint),
-									style.SingleLine(true),
-								)
+								if look.Fields.Shown("priority") {
+									components.PriorityBars(string(iss.Priority), p)
+								}
+								if look.Fields.Shown("number") {
+									myui.Textf("#%d", iss.Number).Style(
+										style.Width(36),
+										style.Font(components.DefaultTypography.Mono),
+										style.FontSize(11),
+										style.TextColor(p.Faint),
+										style.SingleLine(true),
+									)
+								}
 								myui.Text(iss.Title).Style(
 									style.Grow(1),
 									style.MinWidth(0),
@@ -112,13 +151,13 @@ func (pg *Page) renderBoardList(
 									style.TextColor(p.Ink),
 									style.SingleLine(true),
 								)
-								if iss.Repo != nil && *iss.Repo != "" {
+								if look.Fields.Shown("repo") && iss.Repo != nil && *iss.Repo != "" {
 									ui.SoftChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
 								}
-								if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
+								if look.Fields.Shown("progress") && iss.Acceptance != nil && iss.Acceptance.Total > 0 {
 									components.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)
 								}
-								if dt != "" {
+								if look.Fields.Shown("dates") && dt != "" {
 									myui.Text(dt).Style(
 										style.Font(components.DefaultTypography.Mono),
 										style.FontSize(11),
@@ -126,18 +165,18 @@ func (pg *Page) renderBoardList(
 										style.SingleLine(true),
 									)
 								}
-								if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
+								if look.Fields.Shown("agent") && iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
 									components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
 								}
 							})
 					}
 					if len(colIssues) > 20 {
-						listH := min(float32(len(colIssues))*40, 480)
+						listH := min(float32(len(colIssues))*rowH, 480)
 						myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
 							widgets.VirtualList(p, widgets.VirtualListOptions[protocol.Issue, protocol.IssueId]{
 								Items:     colIssues,
 								Key:       func(it protocol.Issue) protocol.IssueId { return it.Id },
-								RowHeight: 40,
+								RowHeight: rowH,
 								RenderRow: func(it protocol.Issue, _ myui.ListRow) {
 									renderIssueRow(it)
 								},
@@ -152,6 +191,18 @@ func (pg *Page) renderBoardList(
 						}
 					}
 				})
+				if grpStatus != "" && isClosedIssueStatus(grpStatus) && (hiddenOlder > 0 || (showOlder[grpStatus] && totalInGroup > olderClosedVisibleLimit)) {
+					bizboard.OlderLink(p, bizboard.OlderLinkProps{
+						Hidden: hiddenOlder,
+						OnClick: func() {
+							pg.extraMu.Lock()
+							pSt := ensureBoardParityLocked(ex)
+							pSt.showOlderClosed[grpStatus] = !pSt.showOlderClosed[grpStatus]
+							pg.extraMu.Unlock()
+							ex.bumpChrome(s)
+						},
+					})
+				}
 			})
 		}
 		_ = issueByID
@@ -162,201 +213,10 @@ func (pg *Page) renderBoardSchedule(
 	s *shell.Shell,
 	p components.Palette,
 	board *protocol.BoardSlice,
-	issues []protocol.Issue,
+	_ []protocol.Issue,
 	selectedID protocol.IssueId,
 ) {
-	issues, byID := pg.effectiveBoardSnap(s, board)
-	sched := board.BoardSummary.Schedule
-
-	const dayMs int64 = 86_400_000
-	nowMs := time.Now().UnixMilli()
-	winStart := nowMs - 3*dayMs
-	winEnd := nowMs + 11*dayMs
-	for _, iss := range issues {
-		if iss.StartAt != nil && int64(*iss.StartAt) < winStart {
-			winStart = int64(*iss.StartAt) - dayMs
-		}
-		if iss.DueAt != nil && int64(*iss.DueAt) > winEnd {
-			winEnd = int64(*iss.DueAt) + dayMs
-		}
-	}
-	if winEnd-winStart < 14*dayMs {
-		winEnd = winStart + 14*dayMs
-	}
-	midMs := winStart + (winEnd-winStart)/2
-
-	myui.Column().
-		Label("board-schedule").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).
-		Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Icon("calendar", 15, p.Accent)
-				myui.Text(locales.BoardScheduleTimeline()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-				)
-				components.PillBadge(fmt.Sprintf("%d %s", len(sched.Scheduled), locales.BoardScheduled()), p)
-				components.PillBadge(fmt.Sprintf("%d %s", len(sched.UnscheduledIds), locales.BoardUnscheduled2()), p)
-			})
-
-			// Date scale header
-			myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(12), style.Align(style.Center), style.Gap(12)).Children(func() {
-				myui.Box().Style(style.Width(240 + 80))
-				myui.Row().Style(style.Grow(1), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text(formatShortDay(winStart)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
-					myui.Text(formatShortDay(midMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
-					myui.Text(locales.BoardToday()+formatShortDay(nowMs)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Accent))
-					myui.Text(formatShortDay(winEnd)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
-				})
-				myui.Box().Style(style.Width(170))
-			})
-
-			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-				if len(sched.Scheduled) > 0 {
-					for _, entry := range sched.Scheduled {
-						iss, ok := byID[entry.IssueId]
-						if !ok {
-							continue
-						}
-						pg.renderScheduleRow(s, p, iss, &entry.Span, iss.Id == selectedID || pg.isBoardIssueFocused(iss.Id), winStart, winEnd)
-					}
-				} else {
-					for _, iss := range issues {
-						var span *protocol.IssueScheduleSpan
-						if bi, ok := board.BoardSummary.ByIssue[iss.Id]; ok {
-							span = bi.Schedule
-						}
-						pg.renderScheduleRow(s, p, iss, span, iss.Id == selectedID || pg.isBoardIssueFocused(iss.Id), winStart, winEnd)
-					}
-				}
-				if len(issues) == 0 {
-					components.EmptyCard(
-						locales.BoardNoScheduledIssues(),
-						locales.BoardAddStartOrDue(),
-						"", "", nil, p,
-					)
-				}
-			})
-		})
-}
-
-func (pg *Page) renderScheduleRow(
-	s *shell.Shell,
-	p components.Palette,
-	iss protocol.Issue,
-	span *protocol.IssueScheduleSpan,
-	selected bool,
-	winStart int64,
-	winEnd int64,
-) {
-	const dayMs int64 = 86_400_000
-	issID := iss.Id
-	bg := p.Card
-	border := p.ShellBorder
-	if selected {
-		bg = p.Selected
-		border = p.Accent
-	}
-	dateText := locales.BoardUnscheduled()
-	barColor := p.Accent
-	itemStart := iss.CreatedAt
-	if itemStart <= 0 {
-		itemStart = winStart + 3*dayMs
-	}
-	itemEnd := itemStart + 2*dayMs
-	if span != nil {
-		itemStart = span.StartMs
-		itemEnd = span.EndMs
-		dateText = fmt.Sprintf("%s → %s (%dd)", formatShortDay(span.StartMs), formatShortDay(span.EndMs), span.DurationDays)
-		if span.Overdue {
-			barColor = p.Berry
-		} else if iss.Status == protocol.IssueStatusInProgress {
-			barColor = p.Water
-		}
-	} else if iss.StartAt != nil || iss.DueAt != nil {
-		startStr := "—"
-		dueStr := "—"
-		if iss.StartAt != nil {
-			itemStart = int64(*iss.StartAt)
-			startStr = formatShortDay(itemStart)
-		}
-		if iss.DueAt != nil {
-			itemEnd = int64(*iss.DueAt)
-			dueStr = formatShortDay(itemEnd)
-		} else {
-			itemEnd = itemStart + 2*dayMs
-		}
-		dateText = startStr + " → " + dueStr
-	}
-	totalSpan := float32(max(dayMs, winEnd-winStart))
-	leftPct := float32(itemStart-winStart) / totalSpan * 100.0
-	if leftPct < 0 {
-		leftPct = 0
-	}
-	if leftPct > 92 {
-		leftPct = 92
-	}
-	widthPct := float32(max(dayMs, itemEnd-itemStart)) / totalSpan * 100.0
-	if widthPct < 6 {
-		widthPct = 6
-	}
-	if leftPct+widthPct > 100 {
-		widthPct = 100 - leftPct
-	}
-	issCopy := iss
-
-	myui.ButtonBase().
-		Label("schedule-row-"+iss.Id).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Width(style.Percent(100)),
-			style.Padding(10, 12, 10, 12),
-			style.Gap(12),
-			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.LG),
-			style.Background(bg),
-			style.BorderWidth(1),
-			style.BorderColor(border),
-			style.Hover(style.BorderColor(p.LineStrong)),
-			style.Cursor(style.CursorPointer),
-		).
-		OnClick(func() {
-			pg.SelectIssue(s, issID)
-		}).
-		Children(func() {
-			bizboard.StatusMark(string(normalizeBoardStatus(iss.Status)), 14, p)
-			myui.Textf("#%d %s", iss.Number, iss.Title).Style(
-				style.Width(240),
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-				style.SingleLine(true),
-			)
-			components.Tag(issueStatusLabel(s, iss.Status), statusTone(iss.Status), p)
-			myui.Row().Style(style.Grow(1), style.Height(10), style.Radius(components.DefaultRadii.MD), style.Background(p.Well), style.Align(style.Center)).Children(func() {
-				if leftPct > 0 {
-					myui.Box().Style(style.Width(style.Percent(leftPct)), style.Height(10))
-				}
-				myui.Box().Style(style.Width(style.Percent(widthPct)), style.Height(8), style.Radius(components.DefaultRadii.SM), style.Background(barColor))
-			})
-			myui.Text(dateText).Style(
-				style.Font(components.DefaultTypography.Mono),
-				style.FontSize(11),
-				style.TextColor(p.Muted),
-				style.SingleLine(true),
-			)
-			myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
-				components.ActionButton("-1d", components.ButtonGhost, p).OnClick(func() {
-					pg.shiftIssueScheduleDays(s, issCopy, -1)
-				})
-				components.ActionButton("+1d", components.ButtonGhost, p).OnClick(func() {
-					pg.shiftIssueScheduleDays(s, issCopy, 1)
-				})
-			})
-		})
+	pg.renderBoardTimelineGantt(s, p, board, selectedID)
 }
 
 func (pg *Page) renderBoardCalendar(
