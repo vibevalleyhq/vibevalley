@@ -358,3 +358,68 @@ func TestPrepareSafeDisplayTextAndAssistantMessagePreserveChineseAndFileLinks(t 
 		t.Fatalf("AssistantMessage mutated Markdown before RenderMarkdown:\ngot:  %q\nwant: %q", renderedSource, src)
 	}
 }
+
+func TestBashToolCallRowExpandsIntoSingleCardWithoutExitZeroOrLangHeader(t *testing.T) {
+	open := myui.NewSignal(false)
+	copiedCmd := ""
+	copiedOut := ""
+
+	pv := chat.BuildToolPreview(chat.ToolStepInput{
+		Seq:    9,
+		Tool:   "run_command",
+		Input:  `{"CommandLine":"rg -n \"func ClassifyError\" gui/components/biz/chat/","toolSummary":"Find chat.ClassifyError"}`,
+		Output: "Command exited with code 0.\n\nCommand output:\ngui/components/biz/chat/format.go\n53:func ClassifyError(text string) ErrorKind {",
+		Ok:     new(true),
+	})
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			chat.ToolCallRow(components.LightPalette, chat.ToolCallRowProps{
+				Seq:          9,
+				Preview:      pv,
+				Open:         open.Get(),
+				OnToggle:     func() { open.Set(!open.Peek()) },
+				OnCopyText:   func(s string) { copiedCmd = s },
+				OnCopyOutput: func(s string) { copiedOut = s },
+			})
+		})
+	}, 840, 480)
+	defer tester.Close()
+	tester.Frame()
+
+	// Collapsible toggle still keeps preview hidden initially.
+	if _, found := tester.Find("chat-tool-bash-9"); found {
+		t.Fatalf("expected bash card collapsed until clicked")
+	}
+
+	// Clicking toggle expands into a single unified bash card.
+	if err := tester.Click("chat-tool-toggle-9"); err != nil {
+		t.Fatalf("click chat-tool-toggle-9: %v", err)
+	}
+	tester.Frame()
+
+	if _, found := tester.Find("chat-tool-bash-9"); !found {
+		t.Fatalf("expected unified single bash card chat-tool-bash-9 after expand")
+	}
+	for _, txt := range tester.Texts() {
+		if txt == "exit 0" || strings.Contains(txt, "bash ·") || txt == "Wrap" {
+			t.Fatalf("expanded bash card must not render exit 0 chip or bash lang header, found %q", txt)
+		}
+	}
+	if !tester.HasText("ClassifyError") || !tester.HasText("gui/components/biz/chat/format.go") {
+		t.Fatalf("expected both command and output visible inside single bash card, got %v", tester.Texts())
+	}
+
+	if err := tester.Click("chat-tool-cmd-copy-9"); err != nil {
+		t.Fatalf("click chat-tool-cmd-copy-9: %v", err)
+	}
+	if err := tester.Click("chat-tool-out-copy-9"); err != nil {
+		t.Fatalf("click chat-tool-out-copy-9: %v", err)
+	}
+	if !strings.Contains(copiedCmd, `rg -n "func ClassifyError"`) {
+		t.Fatalf("unexpected copied command: %q", copiedCmd)
+	}
+	if !strings.Contains(copiedOut, "53:func ClassifyError") {
+		t.Fatalf("unexpected copied output: %q", copiedOut)
+	}
+}

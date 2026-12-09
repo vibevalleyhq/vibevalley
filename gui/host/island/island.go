@@ -68,6 +68,84 @@ func DefaultIslandSettings() hostproto.HostIslandSettings {
 	}
 }
 
+// IslandTargetKind discriminates what a Dynamic Island row click should open.
+type IslandTargetKind uint8
+
+const (
+	IslandTargetIssue IslandTargetKind = iota
+	IslandTargetInbox
+	IslandTargetWorkspaceSession
+	IslandTargetChannel
+	IslandTargetOrchestrator
+	IslandTargetSessionRun
+)
+
+// IslandClickTarget describes the resolved navigation destination for a Dynamic Island row ID.
+type IslandClickTarget struct {
+	Kind      IslandTargetKind
+	IssueID   string
+	SessionID string
+	ChannelID string
+	AgentID   string
+	Repo      string
+	Cwd       string
+	Runtime   string
+}
+
+// ClickTargetForSession resolves the canonical click target for a session shown in the Dynamic Island.
+func ClickTargetForSession(sess protocol.SessionView) IslandClickTarget {
+	if sess.Issue != nil {
+		if issID := strings.TrimSpace(string(*sess.Issue)); issID != "" {
+			return IslandClickTarget{Kind: IslandTargetIssue, IssueID: issID}
+		}
+	}
+	cwd := ""
+	if sess.Cwd != nil {
+		cwd = strings.TrimSpace(*sess.Cwd)
+	}
+	repo := ""
+	if sess.Repo != nil {
+		repo = strings.TrimSpace(*sess.Repo)
+	}
+	channel := ""
+	if sess.Channel != nil {
+		channel = strings.TrimSpace(*sess.Channel)
+	}
+	if (cwd != "" || repo != "") && (sess.FreeUser || (!sess.Orchestrator && channel == "")) {
+		return IslandClickTarget{
+			Kind:      IslandTargetWorkspaceSession,
+			SessionID: string(sess.Id),
+			Repo:      repo,
+			Cwd:       cwd,
+			Runtime:   strings.TrimSpace(sess.Runtime),
+		}
+	}
+	if channel != "" {
+		return IslandClickTarget{
+			Kind:      IslandTargetChannel,
+			ChannelID: channel,
+			SessionID: string(sess.Id),
+		}
+	}
+	if sess.Orchestrator {
+		agentID := "orchestrator"
+		if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
+			agentID = strings.TrimSpace(*sess.Profile)
+		}
+		return IslandClickTarget{
+			Kind:      IslandTargetOrchestrator,
+			AgentID:   agentID,
+			SessionID: string(sess.Id),
+		}
+	}
+	return IslandClickTarget{
+		Kind:      IslandTargetSessionRun,
+		SessionID: string(sess.Id),
+	}
+}
+
+const maxCachedIslandTargets = 512
+
 // IslandController unifies the macOS native apps/island Swift companion process and the
 // full-parity cross-platform pure-Go mygo/ui + mygo/ui/shader Dynamic Island flyout.
 type IslandController struct {
@@ -79,6 +157,8 @@ type IslandController struct {
 	settings    hostproto.HostIslandSettings
 	glance      hostproto.HostIslandGlance
 	hasGlance   bool
+	targets     map[string]IslandClickTarget
+	targetOrder []string
 	hover       HoverIntentState
 	lastPulse   GlancePulse
 	onOpenIssue func(issueID string)
@@ -98,11 +178,51 @@ func NewIslandController(host *platform.Host, onOpenIssue func(issueID string), 
 		host:        host,
 		backend:     IslandBackendMyGoFlyout,
 		settings:    DefaultIslandSettings(),
+		targets:     make(map[string]IslandClickTarget),
 		onOpenIssue: onOpenIssue,
 		onChange:    onChange,
 		maxRestarts: 3,
 		baseBackoff: 200 * time.Millisecond,
 	}
+}
+
+// RecordTargets merges newly projected row targets into the controller's bounded click-target cache
+// so clicks on rows whose sessions complete right before mouse-up still route accurately.
+func (c *IslandController) RecordTargets(next map[string]IslandClickTarget) {
+	if c == nil || len(next) == 0 {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.targets == nil {
+		c.targets = make(map[string]IslandClickTarget, len(next))
+	}
+	for k, v := range next {
+		if k == "" {
+			continue
+		}
+		if _, exists := c.targets[k]; !exists {
+			c.targetOrder = append(c.targetOrder, k)
+		}
+		c.targets[k] = v
+	}
+	if overflow := len(c.targetOrder) - maxCachedIslandTargets; overflow > 0 {
+		for _, old := range c.targetOrder[:overflow] {
+			delete(c.targets, old)
+		}
+		c.targetOrder = append([]string(nil), c.targetOrder[overflow:]...)
+	}
+}
+
+// ResolveTarget looks up the cached IslandClickTarget for id.
+func (c *IslandController) ResolveTarget(id string) (IslandClickTarget, bool) {
+	if c == nil || id == "" {
+		return IslandClickTarget{}, false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	t, ok := c.targets[id]
+	return t, ok
 }
 
 // SetRestartPolicy configures the crash-respawn retry limit and initial exponential backoff.
@@ -467,15 +587,38 @@ func BuildGlanceFromSlices(
 	settings hostproto.HostIslandSettings,
 	isEnglish bool,
 ) hostproto.HostIslandGlance {
+	glance, _ := BuildGlanceAndTargetsFromSlices(board, sessions, inbox, voiceActive, settings, isEnglish)
+	return glance
+}
+
+// BuildGlanceAndTargetsFromSlices projects live slices into both a HostIslandGlance and a map
+// of row ID -> IslandClickTarget for accurate click routing across issues, workspace sessions,
+// channel sessions, orchestrator chats, and inbox overflow/voice items.
+func BuildGlanceAndTargetsFromSlices(
+	board *protocol.BoardSlice,
+	sessions *protocol.SessionsSlice,
+	inbox *protocol.InboxSlice,
+	voiceActive bool,
+	settings hostproto.HostIslandSettings,
+	isEnglish bool,
+) (hostproto.HostIslandGlance, map[string]IslandClickTarget) {
 	type entry struct {
 		pinned bool
 		row    hostproto.HostIslandGlanceRow
 	}
 	var entries []entry
 	seenIssues := make(map[string]bool)
+	targets := map[string]IslandClickTarget{
+		"inbox":        {Kind: IslandTargetInbox},
+		"voice:active": {Kind: IslandTargetInbox},
+	}
 
 	if board != nil {
 		for _, iss := range board.Issues {
+			issID := string(iss.Id)
+			if issID != "" {
+				targets[issID] = IslandClickTarget{Kind: IslandTargetIssue, IssueID: issID}
+			}
 			tone, kind, needsHuman, ok := classifyIssueStage(iss.Stage.State)
 			if !ok {
 				continue
@@ -492,7 +635,7 @@ func BuildGlanceFromSlices(
 				agentName = &v
 			}
 			row := hostproto.HostIslandGlanceRow{
-				Issue:            string(iss.Id),
+				Issue:            issID,
 				Number:           iss.Number,
 				Title:            title,
 				Doing:            doing,
@@ -507,13 +650,17 @@ func BuildGlanceFromSlices(
 			}
 			if keep, pinned := keepIslandRow(row, settings); keep {
 				entries = append(entries, entry{pinned: pinned, row: row})
-				seenIssues[string(iss.Id)] = true
+				seenIssues[issID] = true
 			}
 		}
 	}
 
 	if sessions != nil {
 		for _, sess := range sessions.Sessions {
+			target := ClickTargetForSession(sess)
+			if sid := string(sess.Id); sid != "" {
+				targets[sid] = target
+			}
 			if sess.Issue != nil && seenIssues[string(*sess.Issue)] {
 				continue
 			}
@@ -536,6 +683,9 @@ func BuildGlanceFromSlices(
 			targetID := string(sess.Id)
 			if sess.Issue != nil && *sess.Issue != "" {
 				targetID = string(*sess.Issue)
+			}
+			if targetID != "" {
+				targets[targetID] = target
 			}
 			name := sess.Name
 			var agentID, agentName *string
@@ -638,7 +788,7 @@ func BuildGlanceFromSlices(
 		Rows:         rows,
 		CompactStyle: settings.IslandCompactStyle,
 		TriggerMode:  settings.IslandTriggerMode,
-	}
+	}, targets
 }
 
 func classifyIssueStage(stage protocol.IssueStageKind) (tone string, kind hostproto.HostIslandActivityKind, needsHuman bool, include bool) {

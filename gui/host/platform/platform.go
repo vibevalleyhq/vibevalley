@@ -280,6 +280,24 @@ func (h *Host) MainWindow() *mygo.Window {
 	return h.mainWin
 }
 
+// FocusMainWindow unhides the application, restores any minimized main window,
+// orders it to the front, and activates the application on the main UI thread.
+func (h *Host) FocusMainWindow() {
+	if h == nil || !IsAppRunning() {
+		return
+	}
+	h.mu.Lock()
+	win := h.mainWin
+	h.mu.Unlock()
+	mygo.App.Show()
+	if win != nil && !win.IsDestroyed() {
+		win.Restore()
+		win.Show()
+		win.Focus()
+	}
+	mygo.App.Focus()
+}
+
 // Invalidate schedules a repaint of the main window on the UI thread (safe from any goroutine).
 func (h *Host) Invalidate() {
 	h.mu.Lock()

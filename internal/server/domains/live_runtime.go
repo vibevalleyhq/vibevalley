@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -45,6 +47,8 @@ type LiveTurnRequest struct {
 
 // LiveTurnSink receives incremental streaming events from a live OAR session turn.
 type LiveTurnSink struct {
+	OnResumeID           func(resumeID *string)
+	OnSessionTitle       func(title string)
 	OnThinkingDelta      func(delta string)
 	OnTextDelta          func(delta string)
 	OnToolCallStart      func(callID, name string, input json.RawMessage)
@@ -128,6 +132,8 @@ func newSessionStreamWriter(a *AgentService, sessionID, runID string, startSeq i
 
 func (w *sessionStreamWriter) sink() LiveTurnSink {
 	return LiveTurnSink{
+		OnResumeID:           w.onResumeID,
+		OnSessionTitle:       w.onSessionTitle,
 		OnThinkingDelta:      w.onThinkingDelta,
 		OnTextDelta:          w.onTextDelta,
 		OnToolCallStart:      w.onToolCallStart,
@@ -141,6 +147,50 @@ func (w *sessionStreamWriter) sink() LiveTurnSink {
 		OnError:              w.onError,
 		OnTurnFinished:       w.onTurnFinished,
 	}
+}
+
+func (w *sessionStreamWriter) onResumeID(resumeID *string) {
+	ctx := context.Background()
+	var normalized *string
+	if resumeID != nil {
+		if trimmed := strings.TrimSpace(*resumeID); trimmed != "" {
+			normalized = &trimmed
+		}
+	}
+	extra, err := w.agent.store.SQL.Session.Extra(ctx, w.sessionID)
+	if err != nil {
+		slog.Warn("agent.session.read_extra_failed", "session_id", w.sessionID, "err", err)
+		return
+	}
+	var prev *string
+	var run *string
+	if extra != nil {
+		prev = extra.AgentSession
+		run = extra.Run
+	}
+	if optStringEqual(prev, normalized) {
+		return
+	}
+	if err := w.agent.store.SQL.Session.PutExtra(ctx, w.sessionID, storesql.SessionExtra{
+		AgentSession: normalized,
+		Run:          run,
+	}); err != nil {
+		slog.Warn("agent.session.put_extra_failed", "session_id", w.sessionID, "err", err)
+	}
+}
+
+func (w *sessionStreamWriter) onSessionTitle(title string) {
+	w.agent.updateSessionTitleFromRuntime(context.Background(), w.sessionID, title)
+}
+
+func optStringEqual(a, b *string) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 func (w *sessionStreamWriter) upsert(ev protocol.SessionEvent) {
@@ -506,4 +556,141 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 		_ = w.agent.store.SQL.Session.Put(ctx, s, false)
 	}
 	w.agent.PublishSessions(ctx)
+}
+
+func (a *AgentService) reconcileSessionsOnBoot(ctx context.Context) {
+	if a.store == nil || a.store.SQL == nil || a.store.SQL.Session == nil {
+		return
+	}
+	sessions, err := a.store.SQL.Session.All(ctx)
+	if err != nil {
+		return
+	}
+	configs, _ := a.store.SQL.Session.Configs(ctx)
+	for i := range sessions {
+		s := sessions[i]
+		changed := false
+		// Any session still marked Working when the server boots has no live runtime process.
+		if s.Phase.Tag == protocol.PhaseKindWorking {
+			s.Phase = protocol.NewPhaseResting()
+			changed = true
+		}
+		// Backfill default-named user workspace sessions from their first user message.
+		cfg := configs[s.Id]
+		hasExplicitTitle := cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
+		if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
+			if evs, evErr := a.store.SQL.Session.ListEventsAfter(ctx, s.Id, "", 0, 20); evErr == nil {
+				for _, ev := range evs {
+					if ev.Type == protocol.SessionEventTypeUserMessage {
+						if derived := deriveSessionTitleFromPrompt(ev.Text); derived != "" {
+							s.Name = derived
+							changed = true
+							break
+						}
+					}
+				}
+			}
+		}
+		if changed {
+			_ = a.store.SQL.Session.Put(ctx, &s, false)
+		}
+	}
+}
+
+func isDefaultSessionName(name, runtimeID string) bool {
+	trimmed := strings.TrimSpace(name)
+	if trimmed == "" {
+		return true
+	}
+	normRT := NormalizeRuntimeAlias(runtimeID)
+	if strings.EqualFold(trimmed, strings.TrimSpace(runtimeID)) || (normRT != "" && strings.EqualFold(trimmed, normRT)) {
+		return true
+	}
+	return strings.EqualFold(trimmed, "antigravity") || strings.EqualFold(trimmed, "agy")
+}
+
+func normalizeSessionTitle(raw string) string {
+	for line := range strings.SplitSeq(raw, "\n") {
+		collapsed := strings.Join(strings.Fields(strings.TrimSpace(line)), " ")
+		if collapsed == "" {
+			continue
+		}
+		const maxRunes = 48
+		runes := []rune(collapsed)
+		if len(runes) > maxRunes {
+			return strings.TrimSpace(string(runes[:maxRunes-1])) + "…"
+		}
+		return collapsed
+	}
+	return ""
+}
+
+func deriveSessionTitleFromPrompt(prompt string) string {
+	return normalizeSessionTitle(prompt)
+}
+
+func (a *AgentService) updateSessionTitleFromRuntime(ctx context.Context, sessionID, rawTitle string) {
+	clean := normalizeSessionTitle(rawTitle)
+	if clean == "" || a.store == nil || a.store.SQL == nil || a.store.SQL.Session == nil {
+		return
+	}
+	s, err := a.store.SQL.Session.Get(ctx, sessionID)
+	if err != nil || s == nil || s.Phase.Tag == protocol.PhaseKindClosed {
+		return
+	}
+	cfg, _ := a.store.SQL.Session.Config(ctx, sessionID)
+	nextCfg := storesql.SessionConfig{}
+	if cfg != nil {
+		nextCfg = *cfg
+	}
+	titleChanged := nextCfg.Title == nil || *nextCfg.Title != clean
+	nameChanged := s.Name != clean
+	if !titleChanged && !nameChanged {
+		return
+	}
+	if titleChanged {
+		tCopy := clean
+		nextCfg.Title = &tCopy
+		_ = a.store.SQL.Session.PutConfig(ctx, sessionID, nextCfg)
+	}
+	if nameChanged {
+		s.Name = clean
+		_ = a.store.SQL.Session.Put(ctx, s, false)
+	}
+	a.PublishSessions(ctx)
+}
+
+func (a *AgentService) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
+	if len(ids) == 0 || a.store == nil || a.store.SQL == nil || a.store.Storage == nil {
+		return nil
+	}
+	cacheDir := filepath.Join(os.TempDir(), "vibevalley-turn-attachments")
+	if a.store.Home != "" {
+		cacheDir = filepath.Join(a.store.Home, "turn-attachments")
+	}
+	_ = os.MkdirAll(cacheDir, 0o755)
+	out := make([]LiveAttachment, 0, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		att, err := a.store.SQL.Storage.FindAttachment(ctx, id)
+		if err != nil || att == nil {
+			continue
+		}
+		data, _, ok, err := a.store.Storage.Get(ctx, attachmentStorageKey(id))
+		if err != nil || !ok || len(data) == 0 {
+			continue
+		}
+		ext := filepath.Ext(att.Name)
+		dst := filepath.Join(cacheDir, id+ext)
+		if _, statErr := os.Stat(dst); statErr != nil {
+			if writeErr := os.WriteFile(dst, data, 0o600); writeErr != nil {
+				continue
+			}
+		}
+		out = append(out, LiveAttachment{Path: dst, MimeType: att.Type})
+	}
+	return out
 }

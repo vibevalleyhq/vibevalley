@@ -146,6 +146,7 @@ type Shell struct {
 	OnReconnect         func()
 	OnOpenTerminal      func(cwd string)
 	OnOpenFile          func(path string, line int)
+	OnOpenIslandTarget  func(target island.IslandClickTarget)
 	OnRouteFocusRestore func(route RouteID, target string)
 	OnNewChat           func()
 	OnCreateShareCard   func()
@@ -371,23 +372,80 @@ func (s *Shell) SyncFromAppLocale(tag string) {
 	}
 }
 
-// OpenIslandTarget focuses the main window (when live) and navigates to the clicked Dynamic Island target.
+// OpenIslandTarget focuses the main window (dispatching onto the UI main thread when called
+// from the background island stdout reader goroutine) and navigates to the clicked Dynamic Island target.
 func (s *Shell) OpenIslandTarget(issueID string) {
+	if s == nil {
+		return
+	}
+	id := strings.TrimSpace(issueID)
+	if id == "" {
+		return
+	}
+	if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil && myui.Current() == nil {
+		s.Host.Update(func() {
+			s.openIslandTargetOnMain(id)
+		})
+		return
+	}
+	s.openIslandTargetOnMain(id)
+}
+
+func (s *Shell) openIslandTargetOnMain(id string) {
 	if s.Host != nil {
-		if win := s.Host.MainWindow(); win != nil && platform.IsAppRunning() {
-			win.Show()
-			win.Focus()
+		s.Host.FocusMainWindow()
+	}
+	target := s.resolveIslandClickTarget(id)
+	if s.OnOpenIslandTarget != nil {
+		s.OnOpenIslandTarget(target)
+		return
+	}
+	switch target.Kind {
+	case island.IslandTargetInbox:
+		s.Navigate(string(RouteInbox))
+	case island.IslandTargetWorkspaceSession:
+		s.Navigate(string(RouteProjects) + "/" + target.SessionID)
+	case island.IslandTargetChannel:
+		s.Navigate(string(RouteChannels) + "/" + target.ChannelID)
+	case island.IslandTargetOrchestrator:
+		s.Navigate(string(RouteChannels))
+	case island.IslandTargetSessionRun:
+		s.Navigate(string(RouteSessions) + "/" + target.SessionID)
+	default:
+		s.Navigate(string(RouteBoard) + "/" + target.IssueID)
+	}
+	s.Bump()
+}
+
+func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
+	if id == "inbox" || id == "voice:active" {
+		return island.IslandClickTarget{Kind: island.IslandTargetInbox}
+	}
+	if s.Island != nil {
+		if cached, ok := s.Island.ResolveTarget(id); ok {
+			return cached
 		}
 	}
-	if issueID == "voice:active" {
-		s.Navigate(string(RouteInbox))
-		return
+	if s.Bridge != nil {
+		if sessions := s.Bridge.Sessions(); sessions != nil {
+			for _, sess := range sessions.Sessions {
+				if string(sess.Id) == id {
+					return island.ClickTargetForSession(sess)
+				}
+			}
+		}
+		if board := s.Bridge.Board(); board != nil {
+			for _, iss := range board.Issues {
+				if string(iss.Id) == id || fmt.Sprintf("%d", iss.Number) == id || fmt.Sprintf("i%d", iss.Number) == id {
+					return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
+				}
+			}
+		}
 	}
-	if strings.HasPrefix(issueID, "sess") || strings.Contains(issueID, ":") {
-		s.Navigate(string(RouteSessions) + "/" + issueID)
-		return
+	if strings.HasPrefix(id, "sess") || strings.Contains(id, ":") {
+		return island.IslandClickTarget{Kind: island.IslandTargetSessionRun, SessionID: id}
 	}
-	s.Navigate(string(RouteBoard) + "/" + issueID)
+	return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: id}
 }
 
 // SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.
@@ -398,7 +456,7 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 	s.mu.RLock()
 	isEn := s.Locale == protocol.LocaleEn
 	s.mu.RUnlock()
-	glance := island.BuildGlanceFromSlices(
+	glance, targets := island.BuildGlanceAndTargetsFromSlices(
 		s.Bridge.Board(),
 		s.Bridge.Sessions(),
 		s.Bridge.Inbox(),
@@ -406,6 +464,7 @@ func (s *Shell) SyncIsland() island.GlancePulse {
 		s.Island.Settings(),
 		isEn,
 	)
+	s.Island.RecordTargets(targets)
 	return s.Island.ApplyGlance(glance)
 }
 

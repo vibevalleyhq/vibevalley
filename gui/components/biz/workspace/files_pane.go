@@ -164,13 +164,14 @@ func FilesPane(p design.Palette, props FilesPaneProps) {
 									Children(func() {
 										myui.ButtonBase().
 											Label("open-file-tab-" + of.Slug).
-											Style(style.Cursor(style.CursorPointer)).
+											Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(5), style.Cursor(style.CursorPointer)).
 											OnClick(func() {
 												if props.OnSelectOpenFile != nil {
 													props.OnSelectOpenFile(of.Path)
 												}
 											}).
 											Children(func() {
+												components.FileIcon(of.Path, false, false, 12, p)
 												myui.Text(of.Title).Style(
 													style.Font(design.DefaultTypography.Sans),
 													style.FontSize(11.5),
@@ -332,18 +333,15 @@ func renderFileTreeNodes(
 		}
 
 		textCol := p.Ink
-		iconCol := p.Muted
 		var dotCol style.Color
 		hasDot := false
 		switch node.GitStatus {
 		case "M":
 			textCol = p.WarnInk
-			iconCol = p.WarnInk
 			dotCol = p.WarnInk
 			hasDot = true
 		case "A":
 			textCol = p.Leaf
-			iconCol = p.Leaf
 			dotCol = p.Leaf
 			hasDot = true
 		}
@@ -384,9 +382,9 @@ func renderFileTreeNodes(
 						chev = "choose"
 					}
 					components.Icon(chev, 10, p.Faint)
-					components.Icon("folder", 13.5, iconCol)
+					components.FileIcon(node.Label, true, isExp, 13.5, p)
 				} else {
-					components.Icon("file", 13, iconCol)
+					components.FileIcon(node.Label, false, false, 13, p)
 				}
 				myui.Text(node.Label).Style(
 					style.Grow(1),

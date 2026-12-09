@@ -275,6 +275,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 											style.FontWeight(500),
 											style.TextColor(statusCol),
 										)
+										components.FileIcon(cur.Path, false, false, 12.5, p)
 										myui.Text(cur.Path).Style(
 											style.Grow(1),
 											style.MinWidth(0),
@@ -387,6 +388,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 									style.BorderColor(p.Line),
 								).
 								Children(func() {
+									components.FileIcon(activeChange.Path, false, false, 13, p)
 									myui.Text(activeChange.Path).Style(
 										style.Grow(1),
 										style.MinWidth(0),

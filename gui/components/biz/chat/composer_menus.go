@@ -60,10 +60,6 @@ func MentionMenu(p components.Palette, items []MentionFileItem, gitStatusMap map
 		Children(func() {
 			for idx, item := range items {
 				cur := item
-				icon := "file"
-				if cur.Kind == "agent" {
-					icon = "agents"
-				}
 				rowBg := style.Transparent
 				if idx == activeIdx%len(items) {
 					rowBg = p.Selected
@@ -78,7 +74,11 @@ func MentionMenu(p components.Palette, items []MentionFileItem, gitStatusMap map
 					}).
 					Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
-							components.Icon(icon, 12, p.Muted)
+							if cur.Kind == "agent" {
+								components.Icon("agents", 12, p.Muted)
+							} else {
+								components.FileIcon(cur.Path, false, false, 12.5, p)
+							}
 							myui.Text(MiddleTruncatePath(cur.Path, 52)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink), style.SingleLine(true))
 						})
 						if gitCode := gitStatusMap[filepath.ToSlash(cur.Path)]; gitCode != "" {
@@ -193,7 +193,7 @@ func AttachmentStrip(p components.Palette, attachments []AttachmentView, draft s
 				myui.Row().
 					Style(style.Height(24), style.Padding(0, 6, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
-						components.Icon("file", 12, p.Muted)
+						components.FileIcon(cur.Name, false, false, 12.5, p)
 						myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink))
 						myui.ButtonBase().
 							Label(fmt.Sprintf("chat-remove-att-%d", i)).

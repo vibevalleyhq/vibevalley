@@ -251,3 +251,101 @@ func TestFilesPaneTreeAndOpenFileTabs(t *testing.T) {
 		t.Fatalf("unexpected static effects: %v", s)
 	}
 }
+
+func TestSidebarFloatingMountPopoverAndSessionMenuZeroLayoutShift(t *testing.T) {
+	activeSig := myui.NewSignal("sess-1")
+	menuSig := myui.NewSignal("")
+	mountOpenSig := myui.NewSignal(false)
+	mountPath := myui.NewSignal("")
+	var mountedPath string
+
+	tester := myui.NewTester(func() {
+		workspace.Sidebar(components.LightPalette, workspace.SidebarProps{
+			ActiveSessionSig: activeSig,
+			MenuOpenSig:      menuSig,
+			MountOpenSig:     mountOpenSig,
+			MountPathSig:     mountPath,
+			ReadHeader: func() workspace.SidebarHeaderState {
+				return workspace.SidebarHeaderState{RepoCount: 1, AnyExpanded: true}
+			},
+			ReadRepos: func() []workspace.RepoItem {
+				return []workspace.RepoItem{{
+					ID:           "repo-1",
+					Name:         "demo",
+					Path:         "/tmp/demo",
+					Branch:       "main",
+					Expanded:     true,
+					IsActiveRepo: true,
+				}}
+			},
+			ReadSessions: func(repoID string) []workspace.SessionItem {
+				return []workspace.SessionItem{
+					{RowKey: "sess-1", RepoID: repoID, RepoName: "demo", SessionIdx: 0, SessionID: "sess-1", Title: "Session One"},
+					{RowKey: "sess-2", RepoID: repoID, RepoName: "demo", SessionIdx: 1, SessionID: "sess-2", Title: "Session Two"},
+				}
+			},
+			OnConfirmMount: func(rawPath string) {
+				mountedPath = rawPath
+				mountOpenSig.Set(false)
+			},
+		})
+	}, 280, 640)
+	defer tester.Close()
+	tester.Frame()
+
+	repoBefore, ok := tester.Find("workspace-repo-demo")
+	if !ok {
+		t.Fatalf("expected workspace-repo-demo")
+	}
+	sess2Before, ok := tester.Find("sidebar-session-row-sess-2")
+	if !ok {
+		t.Fatalf("expected sidebar-session-row-sess-2")
+	}
+
+	// 1. Opening Mount Local Repo opens as a floating Popover without pushing repo rows down.
+	if err := tester.Click("sidebar-add-repo"); err != nil {
+		t.Fatalf("click sidebar-add-repo: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("projects-mount-form"); !ok {
+		t.Fatalf("expected floating projects-mount-form popover")
+	}
+	repoDuringMount, _ := tester.Find("workspace-repo-demo")
+	if repoDuringMount.Y != repoBefore.Y {
+		t.Fatalf("expected Mount Local Repo popover not to shift repo list Y (%v -> %v)", repoBefore.Y, repoDuringMount.Y)
+	}
+	mountPath.Set("/Users/demo/repo")
+	if err := tester.Click("projects-mount-confirm"); err != nil {
+		t.Fatalf("click projects-mount-confirm: %v", err)
+	}
+	tester.Frame()
+	if mountedPath != "/Users/demo/repo" {
+		t.Fatalf("expected OnConfirmMount(/Users/demo/repo), got %q", mountedPath)
+	}
+
+	// 2. Opening session ••• menu opens as a floating Menu without pushing sibling session rows down.
+	if err := tester.Click("sidebar-session-more-sess-1"); err != nil {
+		t.Fatalf("click sidebar-session-more-sess-1: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("sidebar-session-menu-sess-1"); !ok {
+		t.Fatalf("expected floating sidebar-session-menu-sess-1")
+	}
+	sess2DuringMenu, _ := tester.Find("sidebar-session-row-sess-2")
+	if sess2DuringMenu.Y != sess2Before.Y {
+		t.Fatalf("expected session floating menu not to push sess-2 row down (%v -> %v)", sess2Before.Y, sess2DuringMenu.Y)
+	}
+
+	// Escape dismisses the floating menu cleanly.
+	tester.Key(0, myui.KeyEscape)
+	tester.Frame()
+	if menuSig.Get() != "" {
+		t.Fatalf("expected menuSig cleared on Escape, got %q", menuSig.Get())
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}

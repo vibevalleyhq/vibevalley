@@ -107,7 +107,7 @@ func ViewerSurface(p components.Palette, state *ViewerSurfaceState, opts ViewerS
 				style.Background(p.Side),
 			).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.Icon("file", 14, p.Muted)
+					components.FileIcon(opts.FilePath, false, false, 14, p)
 					title := opts.FilePath
 					if title == "" {
 						title = "Untitled"

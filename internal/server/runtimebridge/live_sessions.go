@@ -71,9 +71,15 @@ type managedLiveSession struct {
 	cwd       string
 	sess      oarcore.Session
 
-	mu       sync.Mutex
-	active   *activeTurnState
-	disposed bool
+	mu             sync.Mutex
+	active         *activeTurnState
+	disposed       bool
+	lastTitle      string
+	lastResumeID   *string
+	resumeSynced   bool
+	onTitle        func(string)
+	onResumeID     func(*string)
+	titleWatchStop context.CancelFunc
 }
 
 type activeTurnState struct {
@@ -222,13 +228,18 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req domains.LiveSe
 	if cwd == "" {
 		cwd = os.TempDir()
 	}
+	var resumeOpt *string
+	if req.Resume != nil && strings.TrimSpace(*req.Resume) != "" && rt.Capabilities().Resume {
+		r := strings.TrimSpace(*req.Resume)
+		resumeOpt = &r
+	}
 	opts := oarcore.SessionOptions{
 		Cwd:                   cwd,
 		Model:                 req.Model,
 		Effort:                req.Effort,
 		PermissionMode:        toOARPermissionMode(req.PermissionMode),
 		Env:                   toOAREnv(req.Env),
-		Resume:                req.Resume,
+		Resume:                resumeOpt,
 		AppendSystemPrompt:    req.AppendSystemPrompt,
 		AdditionalDirectories: append([]string(nil), req.AdditionalDirectories...),
 	}
@@ -240,6 +251,16 @@ func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req domains.LiveSe
 	defer cancel()
 
 	sess, err := rt.Open(openCtx, opts)
+	if err != nil && opts.Resume != nil && shouldFallbackFromResumeError(err) {
+		slog.Warn("runtimebridge.open.resume_fallback",
+			"session_id", req.SessionID,
+			"runtime", normRT,
+			"resume_id", *opts.Resume,
+			"err", err,
+		)
+		opts.Resume = nil
+		sess, err = rt.Open(openCtx, opts)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("runtimebridge: open %s session: %w", normRT, err)
 	}
@@ -285,6 +306,7 @@ func (m *managedLiveSession) isDead() bool {
 
 func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event) {
 	for ev := range rx {
+		ms.syncMetadata()
 		ms.mu.Lock()
 		turn := ms.active
 		ms.mu.Unlock()
@@ -389,6 +411,7 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 				sink.OnError(k.Message)
 			}
 		case oarcore.EventTurnFinished:
+			ms.syncMetadata()
 			if sink.OnUsage != nil {
 				if tok, ok := convertEventTokens(k.Usage); ok {
 					sink.OnUsage(tok)
@@ -407,8 +430,11 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 			}
 			ms.mu.Unlock()
 			turn.finishWith(outcome, string(k.Reason))
+			b.schedulePostTurnTitleWatch(ms)
 		case oarcore.EventSessionEnded:
+			ms.syncMetadata()
 			ms.mu.Lock()
+			ms.stopTitleWatchLocked()
 			if ms.active == turn {
 				ms.active = nil
 			}
@@ -420,6 +446,7 @@ func (b *Bridge) pumpLiveSession(ms *managedLiveSession, rx <-chan oarcore.Event
 	// Channel closed: ensure any in-flight turn terminates cleanly.
 	ms.mu.Lock()
 	ms.disposed = true
+	ms.stopTitleWatchLocked()
 	turn := ms.active
 	ms.active = nil
 	ms.mu.Unlock()
@@ -511,7 +538,15 @@ func (b *Bridge) SendTurn(ctx context.Context, req domains.LiveTurnRequest, sink
 		return err
 	}
 	ms.active = turn
+	ms.stopTitleWatchLocked()
+	if sink.OnSessionTitle != nil {
+		ms.onTitle = sink.OnSessionTitle
+	}
+	if sink.OnResumeID != nil {
+		ms.onResumeID = sink.OnResumeID
+	}
 	ms.mu.Unlock()
+	ms.syncMetadata()
 
 	clearActive := func() {
 		ms.mu.Lock()
@@ -583,6 +618,7 @@ func (b *Bridge) CloseSession(ctx context.Context, sessionID string) error {
 	}
 	ms.mu.Lock()
 	ms.disposed = true
+	ms.stopTitleWatchLocked()
 	ms.mu.Unlock()
 	closeCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()

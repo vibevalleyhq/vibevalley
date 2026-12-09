@@ -394,10 +394,6 @@ type ThinkingBlockProps struct {
 // ThinkingBlock renders a calm single-line reasoning toggle with optional left-ruled body when opened.
 func ThinkingBlock(p components.Palette, props ThinkingBlockProps) {
 	body := strings.TrimSpace(props.Text)
-	chev := "expand"
-	if props.Open {
-		chev = "choose"
-	}
 	var heading string
 	if props.Streaming {
 		heading = pickLoc(props.Zh, "正在深度思考...", "Thinking...")
@@ -414,17 +410,16 @@ func ThinkingBlock(p components.Palette, props ThinkingBlockProps) {
 		Label(fmt.Sprintf("chat-thinking-%d", props.Seq)).
 		Style(style.Width(style.Percent(100)), style.Gap(4)).
 		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Padding(0, 6, 0, 4), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 				myui.ButtonBase().
 					Label(fmt.Sprintf("chat-thinking-toggle-%d", props.Seq)).
-					Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(6), style.Padding(3, 8, 3, 6), style.Radius(6), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+					Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(6), style.Padding(2, 6, 2, 4), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 					OnClick(func() {
 						if props.OnToggle != nil {
 							props.OnToggle()
 						}
 					}).
 					Children(func() {
-						components.Icon(chev, 10, p.Faint)
 						iconCol := p.Muted
 						if props.Streaming {
 							iconCol = p.Water

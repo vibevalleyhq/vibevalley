@@ -18,3 +18,18 @@ func TestEffectiveIconStrokeCompensation(t *testing.T) {
 		t.Fatalf("24px stroke = %v, want 1.5", got)
 	}
 }
+
+func TestMoreIconUsesCrispFilledDotsWithoutStrokeBloat(t *testing.T) {
+	compiled, err := CompileIcon("more")
+	if err != nil || compiled == nil {
+		t.Fatalf("CompileIcon(more) = (%v, %v), want non-nil", compiled, err)
+	}
+	if len(compiled.Shapes) != 3 {
+		t.Fatalf("len(more.Shapes) = %d, want 3 dots", len(compiled.Shapes))
+	}
+	for i, sh := range compiled.Shapes {
+		if !sh.Fill || sh.Stroke != 0 {
+			t.Fatalf("more dot %d: Fill=%v Stroke=%v, want solid filled dot (Fill=true, Stroke=0)", i, sh.Fill, sh.Stroke)
+		}
+	}
+}

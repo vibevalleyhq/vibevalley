@@ -27,13 +27,7 @@ func Sidebar(p components.Palette, props SidebarProps) {
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-			myui.Dynamic(func() {
-				var hdr SidebarHeaderState
-				if props.ReadHeader != nil {
-					hdr = props.ReadHeader()
-				}
-				renderSidebarHeader(p, props, hdr)
-			})
+			renderSidebarHeader(p, props)
 
 			repoItems := myui.NewMemoFunc(func() []RepoItem {
 				if props.ReadRepos == nil {
@@ -71,7 +65,25 @@ func Sidebar(p components.Palette, props SidebarProps) {
 		})
 }
 
-func renderSidebarHeader(p components.Palette, props SidebarProps, hdr SidebarHeaderState) {
+func renderSidebarHeader(p components.Palette, props SidebarProps) {
+	mountOpen := props.MountOpenSig
+	if mountOpen == nil {
+		mountOpen = myui.NewSignal(false)
+	}
+	firstMountWatch := true
+	myui.Watch(mountOpen.Get, func(open, _ bool) {
+		if firstMountWatch {
+			firstMountWatch = false
+			return
+		}
+		if props.OnMountOpenChange != nil {
+			props.OnMountOpenChange(open)
+		} else if !open && props.OnCancelMount != nil {
+			props.OnCancelMount()
+		}
+	})
+
+	var addBtn myui.Element
 	myui.Row().DragWindow().Style(style.Height(44), style.Width(style.Percent(100)), style.NoShrink(true), style.PaddingX(10), style.Gap(6), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 		myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 			components.IconToggleButton("sidebar", 14, locales.ProjectsCollapseSidebar(), false, p).
@@ -90,22 +102,28 @@ func renderSidebarHeader(p components.Palette, props SidebarProps, hdr SidebarHe
 			)
 		})
 		myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-			if hdr.RepoCount > 0 {
-				foldIcon := "collapseAll"
-				foldTip := locales.ProjectsCollapseAllRepos()
-				if !hdr.AnyExpanded {
-					foldIcon = "expandAll"
-					foldTip = locales.ProjectsExpandAllRepos()
+			myui.Dynamic(func() {
+				var hdr SidebarHeaderState
+				if props.ReadHeader != nil {
+					hdr = props.ReadHeader()
 				}
-				next := !hdr.AnyExpanded
-				components.IconToggleButton(foldIcon, 13, foldTip, false, p).
-					Label("sidebar-fold-all").
-					OnClick(func() {
-						if props.OnFoldAll != nil {
-							props.OnFoldAll(next)
-						}
-					})
-			}
+				if hdr.RepoCount > 0 {
+					foldIcon := "collapseAll"
+					foldTip := locales.ProjectsCollapseAllRepos()
+					if !hdr.AnyExpanded {
+						foldIcon = "expandAll"
+						foldTip = locales.ProjectsExpandAllRepos()
+					}
+					next := !hdr.AnyExpanded
+					components.IconToggleButton(foldIcon, 13, foldTip, false, p).
+						Label("sidebar-fold-all").
+						OnClick(func() {
+							if props.OnFoldAll != nil {
+								props.OnFoldAll(next)
+							}
+						})
+				}
+			})
 			components.IconToggleButton("repos", 13, locales.ProjectsManageRefreshRepos(), false, p).
 				Label("sidebar-manage-repos").
 				OnClick(func() {
@@ -113,75 +131,119 @@ func renderSidebarHeader(p components.Palette, props SidebarProps, hdr SidebarHe
 						props.OnRefreshRepos()
 					}
 				})
-			components.IconToggleButton("folder", 13, locales.ProjectsMountLocalRepo(), hdr.MountFormOpen, p).
+			addBtn = myui.ButtonBase().
 				Label("sidebar-add-repo").
+				Tooltip(locales.ProjectsMountLocalRepo()).
+				Style(
+					style.Width(26),
+					style.Height(26),
+					style.NoShrink(true),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(components.DefaultRadii.MD),
+					style.BorderWidth(1),
+					style.BorderColor(style.Transparent),
+					style.Background(func() style.Color {
+						if mountOpen.Get() {
+							return p.Selected
+						}
+						return style.Transparent
+					}),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Hover)),
+					style.FocusVisible(style.BorderColor(p.Focus)),
+					style.Pressed(style.Opacity(0.86)),
+				).
 				OnClick(func() {
-					if props.OnToggleMountForm != nil {
+					next := !mountOpen.Peek()
+					mountOpen.Set(next)
+					if props.MountOpenSig == nil && props.OnMountOpenChange == nil && props.OnToggleMountForm != nil {
 						props.OnToggleMountForm()
 					}
+				}).
+				Children(func() {
+					myui.Dynamic(func() {
+						col := p.Muted
+						if mountOpen.Get() {
+							col = p.Ink
+						}
+						components.Icon("folder", 13, col)
+					})
 				})
 		})
 	})
 
-	if hdr.MountFormOpen {
-		myui.Column().
-			Label("projects-mount-form").
-			Style(
-				style.Margin(8, 8, 4, 8),
-				style.Padding(8),
-				style.Gap(6),
-				style.Radius(8),
-				style.Background(p.Elevated),
-				style.BorderWidth(1),
-				style.BorderColor(p.LineStrong),
-				style.NoShrink(true),
-			).
-			Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text(locales.ProjectsMountLocalGitRepository()).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11.5),
-						style.FontWeight(500),
-						style.TextColor(p.Ink),
-					)
-					components.CompactIconButton("folder", locales.ProjectsBrowseFolder(), components.CompactToneDefault, p).
-						Label("projects-pick-folder").
-						OnClick(func() {
-							if props.OnPickMountFolder != nil {
-								props.OnPickMountFolder()
-							}
-						})
-				})
-				if props.MountPathSig != nil {
-					components.TextField(props.MountPathSig, locales.ProjectsAbsolutePathToRepo(), p)
-				}
-				if hdr.MountError != "" {
-					myui.Text(hdr.MountError).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(p.Berry),
-					)
-				}
-				myui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
-					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
-						if props.OnCancelMount != nil {
-							props.OnCancelMount()
+	confirmMount := func() {
+		if props.OnConfirmMount == nil {
+			return
+		}
+		var raw string
+		if props.MountPathSig != nil {
+			raw = strings.TrimSpace(props.MountPathSig.Peek())
+		}
+		props.OnConfirmMount(raw)
+	}
+
+	components.Popover(
+		addBtn,
+		mountOpen,
+		components.PopoverOptions{
+			Width:     268,
+			Placement: &myui.Placement{Side: myui.SideBottom, Align: style.End, Offset: 6},
+		},
+		func() {
+			myui.Column().
+				Label("projects-mount-form").
+				Style(style.Width(style.Percent(100)), style.Gap(8), style.Padding(4)).
+				Children(func() {
+					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+						myui.Text(locales.ProjectsMountLocalGitRepository()).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.FontWeight(600),
+							style.TextColor(p.Ink),
+						)
+						components.CompactIconButton("folder", locales.ProjectsBrowseFolder(), components.CompactToneDefault, p).
+							Label("projects-pick-folder").
+							OnClick(func() {
+								if props.OnPickMountFolder != nil {
+									props.OnPickMountFolder()
+								}
+							})
+					})
+					if props.MountPathSig != nil {
+						inp := components.TextField(props.MountPathSig, locales.ProjectsAbsolutePathToRepo(), p)
+						inp.Style(style.Width(style.Percent(100)))
+						inp.OnSubmit(confirmMount)
+					}
+					myui.Dynamic(func() {
+						var hdr SidebarHeaderState
+						if props.ReadHeader != nil {
+							hdr = props.ReadHeader()
+						}
+						if hdr.MountError != "" {
+							myui.Text(hdr.MountError).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11),
+								style.TextColor(p.Berry),
+							)
 						}
 					})
-					components.ActionButton(locales.ProjectsMount(), components.ButtonPrimary, p).
-						Label("projects-mount-confirm").
-						OnClick(func() {
-							if props.OnConfirmMount != nil {
-								var raw string
-								if props.MountPathSig != nil {
-									raw = strings.TrimSpace(props.MountPathSig.Peek())
-								}
-								props.OnConfirmMount(raw)
+					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Justify(style.End)).Children(func() {
+						components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
+							mountOpen.Set(false)
+							if props.OnCancelMount != nil {
+								props.OnCancelMount()
 							}
 						})
+						components.ActionButton(locales.ProjectsMount(), components.ButtonPrimary, p).
+							Label("projects-mount-confirm").
+							OnClick(confirmMount)
+					})
 				})
-			})
-	}
+		},
+		p,
+	)
 }
 
 func renderSidebarRepoGroupRow(p components.Palette, props SidebarProps, item RepoItem) {
@@ -340,153 +402,190 @@ func renderSidebarSessionRow(p components.Palette, props SidebarProps, item Sess
 		}
 		return false
 	}
-	isMenuOpen := func() bool {
-		return props.MenuOpenSig != nil && props.MenuOpenSig.Get() == rowKey
+
+	rowMenuOpen := myui.NewSignal(props.MenuOpenSig != nil && props.MenuOpenSig.Peek() == rowKey)
+	firstLocalMenu := true
+	myui.Watch(rowMenuOpen.Get, func(open, _ bool) {
+		if firstLocalMenu {
+			firstLocalMenu = false
+			return
+		}
+		if open {
+			if props.MenuOpenSig != nil && props.MenuOpenSig.Peek() != rowKey {
+				props.MenuOpenSig.Set(rowKey)
+			}
+			if props.OnSessionMenuChange != nil {
+				props.OnSessionMenuChange(rowKey)
+			}
+		} else {
+			if props.MenuOpenSig != nil && props.MenuOpenSig.Peek() == rowKey {
+				props.MenuOpenSig.Set("")
+			}
+			if props.OnSessionMenuChange != nil {
+				props.OnSessionMenuChange("")
+			}
+		}
+	})
+	if props.MenuOpenSig != nil {
+		firstSharedMenu := true
+		myui.Watch(props.MenuOpenSig.Get, func(cur, _ string) {
+			if firstSharedMenu {
+				firstSharedMenu = false
+				return
+			}
+			want := cur == rowKey
+			if rowMenuOpen.Peek() != want {
+				rowMenuOpen.Set(want)
+			}
+		})
 	}
 
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-		myui.Row().
-			Label("sidebar-session-row-"+rowKey).
-			Style(
-				style.Width(style.Percent(100)),
-				style.Height(30),
-				style.Padding(0, 6, 0, indentLeft),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.Radius(6),
-				style.Background(func() style.Color {
-					if isSelected() {
-						return p.Selected
+	menu := components.Menu(rowMenuOpen, p)
+
+	myui.Row().
+		Label("sidebar-session-row-"+rowKey).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Height(30),
+			style.Padding(0, 6, 0, indentLeft),
+			style.Gap(6),
+			style.Align(style.Center),
+			style.Radius(6),
+			style.Background(func() style.Color {
+				if isSelected() {
+					return p.Selected
+				}
+				return style.Transparent
+			}),
+			style.Shadow(func() style.BoxShadow {
+				if isSelected() {
+					return style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}
+				}
+				return style.BoxShadow{}
+			}),
+			style.Hover(style.Background(p.Hover)),
+		).
+		Children(func() {
+			myui.ButtonBase().
+				Label("project-session-"+item.RepoName+"-"+fmt.Sprintf("%d", item.SessionIdx)).
+				Style(
+					style.Direction(style.Horizontal),
+					style.Grow(1),
+					style.MinWidth(0),
+					style.Height(28),
+					style.Gap(7),
+					style.Align(style.Center),
+					style.Cursor(style.CursorPointer),
+				).
+				OnClick(func() {
+					if props.OnSelectSession != nil {
+						props.OnSelectSession(item)
 					}
-					return style.Transparent
-				}),
-				style.Shadow(func() style.BoxShadow {
-					if isSelected() {
-						return style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}
-					}
-					return style.BoxShadow{}
-				}),
-				style.Hover(style.Background(p.Hover)),
-			).
-			Children(func() {
-				myui.ButtonBase().
-					Label("project-session-"+item.RepoName+"-"+fmt.Sprintf("%d", item.SessionIdx)).
-					Style(
-						style.Direction(style.Horizontal),
+				}).
+				Children(func() {
+					renderRuntimeEmblem(p, item.Runtime, item.IsWorking)
+					myui.Text(item.Title).Style(
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Height(28),
-						style.Gap(7),
-						style.Align(style.Center),
-						style.Cursor(style.CursorPointer),
-					).
-					OnClick(func() {
-						if props.OnSelectSession != nil {
-							props.OnSelectSession(item)
-						}
-					}).
-					Children(func() {
-						renderRuntimeEmblem(p, item.Runtime, item.IsWorking)
-						myui.Text(item.Title).Style(
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(func() style.Weight {
-								if isSelected() {
-									return style.Weight(500)
-								}
-								return style.Weight(400)
-							}),
-							style.TextColor(func() style.Color {
-								if isSelected() {
-									return p.Ink
-								}
-								return p.Muted
-							}),
-							style.SingleLine(true),
-							style.Overflow(style.Clip),
-						)
-						myui.Show(func() bool { return item.HasDraft && !isSelected() }, func() {
-							renderDraftBadge(p, item.LocaleZh)
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13),
+						style.FontWeight(func() style.Weight {
+							if isSelected() {
+								return style.Weight(500)
+							}
+							return style.Weight(400)
+						}),
+						style.TextColor(func() style.Color {
+							if isSelected() {
+								return p.Ink
+							}
+							return p.Muted
+						}),
+						style.SingleLine(true),
+						style.Overflow(style.Clip),
+					)
+					myui.Show(func() bool { return item.HasDraft && !isSelected() }, func() {
+						renderDraftBadge(p, item.LocaleZh)
+					})
+					if item.DiffBranch != "" {
+						myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
+							components.Icon("branch", 10, p.Faint)
+							myui.Text(truncateRunes(item.DiffBranch, 10)).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(10),
+								style.TextColor(p.Faint),
+								style.SingleLine(true),
+							)
 						})
-						if item.DiffBranch != "" {
-							myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
-								components.Icon("branch", 10, p.Faint)
-								myui.Text(truncateRunes(item.DiffBranch, 10)).Style(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(10),
-									style.TextColor(p.Faint),
-									style.SingleLine(true),
-								)
-							})
-						}
-					})
+					}
+				})
 
-				myui.ButtonBase().
-					Label("sidebar-session-more-"+rowKey).
-					Tooltip(locales.ProjectsSessionActions()).
-					Style(
-						style.Width(20),
-						style.Height(20),
-						style.Align(style.Center),
-						style.Justify(style.Center),
-						style.Radius(4),
-						style.Cursor(style.CursorPointer),
-						style.NoShrink(true),
-						style.Hover(style.Background(p.Hover)),
-					).
-					OnClick(func() {
-						if props.OnToggleSessionMenu != nil {
-							props.OnToggleSessionMenu(rowKey)
-						}
-					}).
-					Children(func() {
-						components.Icon("more", 12, p.Faint)
-					})
-			})
-
-		myui.Show(isMenuOpen, func() {
-			myui.Column().
-				Label("sidebar-session-menu-"+rowKey).
+			menu.Trigger.
+				Label("sidebar-session-more-"+rowKey).
+				Tooltip(locales.ProjectsSessionActions()).
 				Style(
-					style.Margin(0, 6, 4, indentLeft),
-					style.Padding(4),
-					style.Gap(2),
-					style.Radius(8),
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.LineStrong),
+					style.Width(20),
+					style.Height(20),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(4),
+					style.Background(func() style.Color {
+						if rowMenuOpen.Get() {
+							return p.Selected
+						}
+						return style.Transparent
+					}),
+					style.Cursor(style.CursorPointer),
+					style.NoShrink(true),
+					style.Hover(style.Background(p.Hover)),
 				).
 				Children(func() {
-					sessionMenuItem(p, "log", locales.ProjectsOpenTrajectory(), "session-action-trajectory-"+rowKey, func() {
-						if props.OnOpenTrajectory != nil {
-							props.OnOpenTrajectory(item)
-						}
-					})
-					sessionMenuItem(p, "terminal", locales.ProjectsNewTerminalHere(), "session-action-terminal-"+rowKey, func() {
-						if props.OnNewTerminal != nil {
-							props.OnNewTerminal(item)
-						}
-					})
-					sessionMenuItem(p, "folder", locales.ProjectsRevealInFinder(), "session-action-finder-"+rowKey, func() {
-						if props.OnRevealInFinder != nil {
-							props.OnRevealInFinder(item)
-						}
-					})
-					sessionMenuItem(p, "copy", locales.ProjectsCopyPath(), "session-action-copy-"+rowKey, func() {
-						if props.OnCopyPath != nil {
-							props.OnCopyPath(item)
-						}
-					})
-					sessionMenuItem(p, "close", locales.ProjectsCloseSession(), "close-session-"+item.RepoName+"-"+fmt.Sprintf("%d", item.SessionIdx), func() {
-						if props.OnCloseSession != nil {
-							props.OnCloseSession(item)
-						}
-					})
+					components.Icon("more", 12, p.Faint)
 				})
 		})
-	})
+
+	menu.Parts.Popup(func(panel myui.Element) {
+		panel.Label("sidebar-session-menu-"+rowKey).Style(
+			style.Width(196),
+			style.Padding(4),
+			style.Gap(1),
+			style.Radius(components.DefaultRadii.LG),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.LineStrong),
+			style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
+			components.DefaultMotion.Transition(components.MotionFast, components.DefaultMotion.Out, func(tr *myui.Transition) {
+				tr.Opacity = true
+				tr.Pose = true
+			}),
+		)
+		menu.Item("log", locales.ProjectsOpenTrajectory(), "", false, func() {
+			if props.OnOpenTrajectory != nil {
+				props.OnOpenTrajectory(item)
+			}
+		}).Label("session-action-trajectory-" + rowKey).Style(style.Width(style.Percent(100)))
+		menu.Item("terminal", locales.ProjectsNewTerminalHere(), "", false, func() {
+			if props.OnNewTerminal != nil {
+				props.OnNewTerminal(item)
+			}
+		}).Label("session-action-terminal-" + rowKey).Style(style.Width(style.Percent(100)))
+		menu.Item("folder", locales.ProjectsRevealInFinder(), "", false, func() {
+			if props.OnRevealInFinder != nil {
+				props.OnRevealInFinder(item)
+			}
+		}).Label("session-action-finder-" + rowKey).Style(style.Width(style.Percent(100)))
+		menu.Item("copy", locales.ProjectsCopyPath(), "", false, func() {
+			if props.OnCopyPath != nil {
+				props.OnCopyPath(item)
+			}
+		}).Label("session-action-copy-" + rowKey).Style(style.Width(style.Percent(100)))
+		menu.Separator()
+		menu.Item("close", locales.ProjectsCloseSession(), "", true, func() {
+			if props.OnCloseSession != nil {
+				props.OnCloseSession(item)
+			}
+		}).Label("close-session-" + item.RepoName + "-" + fmt.Sprintf("%d", item.SessionIdx)).Style(style.Width(style.Percent(100)))
+	}, myui.Placement{Side: myui.SideBottom, Align: style.End, Offset: 4})
 }
 
 func renderRuntimeEmblem(p components.Palette, runtime string, working bool) {
@@ -539,33 +638,6 @@ func renderDraftBadge(p components.Palette, zh bool) {
 				style.FontSize(9.5),
 				style.FontWeight(600),
 				style.TextColor(p.WarnInk),
-				style.SingleLine(true),
-			)
-		})
-}
-
-func sessionMenuItem(p components.Palette, iconName, text, label string, onClick func()) {
-	myui.ButtonBase().
-		Label(label).
-		Style(
-			style.Direction(style.Horizontal),
-			style.Width(style.Percent(100)),
-			style.Height(24),
-			style.PaddingX(8),
-			style.Gap(6),
-			style.Align(style.Center),
-			style.Radius(5),
-			style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(p.Hover)),
-		).
-		OnClick(onClick).
-		Children(func() {
-			components.Icon(iconName, 12, p.Muted)
-			myui.Text(text).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(400),
-				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
 		})

@@ -45,6 +45,7 @@ type SidebarProps struct {
 	ScrollState           *myui.ScrollState
 	ActiveSessionSig      *myui.Signal[string]
 	MenuOpenSig           *myui.Signal[string]
+	MountOpenSig          *myui.Signal[bool]
 	MountPathSig          *myui.Signal[string]
 	FallbackActiveSession func() string
 	ReadHeader            func() SidebarHeaderState
@@ -55,6 +56,7 @@ type SidebarProps struct {
 	OnFoldAll           func(nextExpanded bool)
 	OnRefreshRepos      func()
 	OnToggleMountForm   func()
+	OnMountOpenChange   func(open bool)
 	OnPickMountFolder   func()
 	OnCancelMount       func()
 	OnConfirmMount      func(rawPath string)
@@ -62,6 +64,7 @@ type SidebarProps struct {
 	OnNewSession        func(repoID string)
 	OnSelectSession     func(item SessionItem)
 	OnToggleSessionMenu func(rowKey string)
+	OnSessionMenuChange func(rowKey string)
 	OnOpenTrajectory    func(item SessionItem)
 	OnNewTerminal       func(item SessionItem)
 	OnRevealInFinder    func(item SessionItem)

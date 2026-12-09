@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/storesql"
 )
 
 func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
@@ -95,4 +96,95 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 		t.Fatalf("expected periodic flush to persist coalesced text 'first second', got %+v", ev2)
 	}
 	w2.onTurnFinished(protocol.OutcomeCompleted, "done")
+}
+
+func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
+	env := newTestEnv(t)
+	cwd := t.TempDir()
+
+	// 1. Default-named session derives title from first prompt, then upgrades when runtime provides one.
+	ws1, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
+		Runtime: "antigravity",
+		Cwd:     &cwd,
+	})
+	if apiErr != nil {
+		t.Fatalf("SessionOpenWorkspace ws1: %v", apiErr)
+	}
+	if apiErr := env.agent.SessionSend(env.ctx, protocol.SessionSendInput{
+		Id:   ws1.Id,
+		Text: "\n  修复标题不更新的问题  \n详细说明第二行",
+	}); apiErr != nil {
+		t.Fatalf("SessionSend ws1: %v", apiErr)
+	}
+	got1, apiErr := env.agent.SessionGet(env.ctx, ws1.Id)
+	if apiErr != nil {
+		t.Fatalf("SessionGet ws1: %v", apiErr)
+	}
+	if got1.Name != "修复标题不更新的问题" {
+		t.Fatalf("expected first-line prompt title, got %q", got1.Name)
+	}
+
+	env.agent.updateSessionTitleFromRuntime(env.ctx, ws1.Id, "Fix Session Title Sync")
+	got1, _ = env.agent.SessionGet(env.ctx, ws1.Id)
+	if got1.Name != "Fix Session Title Sync" {
+		t.Fatalf("expected runtime title override, got %q", got1.Name)
+	}
+	cfg1, err := env.store.SQL.Session.Config(env.ctx, ws1.Id)
+	if err != nil || cfg1 == nil || cfg1.Title == nil || *cfg1.Title != "Fix Session Title Sync" {
+		t.Fatalf("expected persisted config title, got %+v (err=%v)", cfg1, err)
+	}
+
+	// 2. Explicit title must not be overwritten by first prompt fallback.
+	customTitle := "Manual Title"
+	ws2, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
+		Runtime: "antigravity",
+		Cwd:     &cwd,
+		Title:   &customTitle,
+	})
+	if apiErr != nil {
+		t.Fatalf("SessionOpenWorkspace ws2: %v", apiErr)
+	}
+	if apiErr := env.agent.SessionSend(env.ctx, protocol.SessionSendInput{
+		Id:   ws2.Id,
+		Text: "should not overwrite manual title",
+	}); apiErr != nil {
+		t.Fatalf("SessionSend ws2: %v", apiErr)
+	}
+	got2, _ := env.agent.SessionGet(env.ctx, ws2.Id)
+	if got2.Name != customTitle {
+		t.Fatalf("expected manual title %q preserved, got %q", customTitle, got2.Name)
+	}
+
+	// 3. Boot reconciliation settles orphaned Working sessions and backfills legacy default-named sessions.
+	ws3, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
+		Runtime: "antigravity",
+		Cwd:     &cwd,
+	})
+	if apiErr != nil {
+		t.Fatalf("SessionOpenWorkspace ws3: %v", apiErr)
+	}
+	legacySess, _ := env.store.SQL.Session.Get(env.ctx, ws3.Id)
+	legacySess.Phase = protocol.NewPhaseWorking(env.store.NowMS(), protocol.SessionActionThinking, "working")
+	legacySess.Name = "antigravity"
+	if err := env.store.SQL.Session.Put(env.ctx, legacySess, false); err != nil {
+		t.Fatalf("Put legacy session: %v", err)
+	}
+	if err := env.store.SQL.Session.UpsertEventsBatch(env.ctx, []storesql.SessionEventBatch{{
+		SessionID: ws3.Id,
+		Events:    []protocol.SessionEvent{protocol.NewSessionEvent(1, 1, env.store.NowMS(), protocol.SessionEventTypeUserMessage, "历史会话首条提问")},
+	}}); err != nil {
+		t.Fatalf("UpsertEventsBatch ws3: %v", err)
+	}
+
+	reopened := OpenAgent(env.ctx, env.store, env.setting, env.agent.fakeRuntime)
+	got3, apiErr := reopened.SessionGet(env.ctx, ws3.Id)
+	if apiErr != nil {
+		t.Fatalf("SessionGet ws3 after boot: %v", apiErr)
+	}
+	if got3.Phase.Tag != protocol.PhaseKindResting {
+		t.Fatalf("expected orphaned Working session settled to Resting on boot, got %s", got3.Phase.Tag)
+	}
+	if got3.Name != "历史会话首条提问" {
+		t.Fatalf("expected legacy default-named session backfilled on boot, got %q", got3.Name)
+	}
 }

@@ -141,6 +141,7 @@ func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeR
 	svc.loadRuntimeSettings()
 	svc.loadMcpState()
 	svc.loadAddedTemplates()
+	svc.reconcileSessionsOnBoot(ctx)
 	svc.PublishSessions(ctx)
 	return svc
 }
@@ -1382,6 +1383,10 @@ func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.Se
 					ws.PermissionMode = *cfg.PermissionMode
 				}
 			}
+			if (ws.Title == nil || strings.TrimSpace(*ws.Title) == "") && !isDefaultSessionName(existing.Name, existing.Runtime) {
+				tCopy := existing.Name
+				ws.Title = &tCopy
+			}
 			return ws, nil
 		}
 	}
@@ -1504,6 +1509,13 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 	}}); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
+	cfg, _ := a.store.SQL.Session.Config(ctx, req.Id)
+	hasExplicitTitle := cfg != nil && cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
+	if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
+		if derived := deriveSessionTitleFromPrompt(req.Text); derived != "" {
+			s.Name = derived
+		}
+	}
 	s.Runs++
 	if replyText != "" {
 		s.Phase = protocol.NewPhaseResting()
@@ -1528,7 +1540,12 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 	a.mu.Unlock()
 
 	if live != nil && fake == nil {
-		cfg, _ := a.store.SQL.Session.Config(ctx, req.Id)
+		extra, _ := a.store.SQL.Session.Extra(ctx, req.Id)
+		var resumeID *string
+		if extra != nil && extra.AgentSession != nil && strings.TrimSpace(*extra.AgentSession) != "" {
+			rid := strings.TrimSpace(*extra.AgentSession)
+			resumeID = &rid
+		}
 		cwd := ""
 		if s.Cwd != nil {
 			cwd = *s.Cwd
@@ -1545,6 +1562,7 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 			PermissionMode: protocol.SessionPermissionModeAsk,
 			BinPath:        binPath,
 			Env:            rtSettings.Env,
+			Resume:         resumeID,
 		}
 		if cfg != nil {
 			openReq.Model = cfg.Model
@@ -1577,41 +1595,6 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 		})
 	}
 	return nil
-}
-
-func (a *AgentService) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
-	if len(ids) == 0 || a.store == nil || a.store.SQL == nil || a.store.Storage == nil {
-		return nil
-	}
-	cacheDir := filepath.Join(os.TempDir(), "vibevalley-turn-attachments")
-	if a.store.Home != "" {
-		cacheDir = filepath.Join(a.store.Home, "turn-attachments")
-	}
-	_ = os.MkdirAll(cacheDir, 0o755)
-	out := make([]LiveAttachment, 0, len(ids))
-	for _, id := range ids {
-		id = strings.TrimSpace(id)
-		if id == "" {
-			continue
-		}
-		att, err := a.store.SQL.Storage.FindAttachment(ctx, id)
-		if err != nil || att == nil {
-			continue
-		}
-		data, _, ok, err := a.store.Storage.Get(ctx, attachmentStorageKey(id))
-		if err != nil || !ok || len(data) == 0 {
-			continue
-		}
-		ext := filepath.Ext(att.Name)
-		dst := filepath.Join(cacheDir, id+ext)
-		if _, statErr := os.Stat(dst); statErr != nil {
-			if writeErr := os.WriteFile(dst, data, 0o600); writeErr != nil {
-				continue
-			}
-		}
-		out = append(out, LiveAttachment{Path: dst, MimeType: att.Type})
-	}
-	return out
 }
 
 // SessionRespondPermission records a permission resolution event on a session.

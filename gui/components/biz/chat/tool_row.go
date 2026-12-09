@@ -45,10 +45,6 @@ type ToolCallRowProps struct {
 func ToolCallRow(p components.Palette, props ToolCallRowProps) {
 	pv := props.Preview
 	open := props.Open
-	chev := "expand"
-	if open {
-		chev = "choose"
-	}
 
 	iconName := "bolt"
 	switch pv.Kind {
@@ -87,23 +83,12 @@ func ToolCallRow(p components.Palette, props ToolCallRowProps) {
 		iconCol = p.Water
 	}
 
-	outerAttrs := []style.Attr{style.Width(style.Percent(100)), style.Overflow(style.Clip)}
-	if open {
-		outerAttrs = append(outerAttrs, style.Radius(8), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line))
-	}
-
 	myui.Column().
 		Label(fmt.Sprintf("chat-tool-%d", props.Seq)).
-		Style(outerAttrs...).
+		Style(style.Width(style.Percent(100)), style.Overflow(style.Clip)).
 		Children(func() {
-			rowPad := style.Padding(2, 6, 2, 4)
-			minH := style.MinHeight(28)
-			if open {
-				rowPad = style.Padding(4, 8, 4, 8)
-				minH = style.MinHeight(32)
-			}
 			myui.Row().
-				Style(minH, rowPad, style.Gap(4), style.Align(style.Center), style.Width(style.Percent(100))).
+				Style(style.MinHeight(22), style.Padding(0, 6, 0, 4), style.Gap(4), style.Align(style.Center), style.Width(style.Percent(100))).
 				Children(func() {
 					myui.ButtonBase().
 						Label(fmt.Sprintf("chat-tool-toggle-%d", props.Seq)).
@@ -111,7 +96,7 @@ func ToolCallRow(p components.Palette, props ToolCallRowProps) {
 							style.Direction(style.Horizontal),
 							style.Grow(1),
 							style.MinWidth(0),
-							style.Padding(2, 4, 2, 4),
+							style.Padding(1.5, 4, 1.5, 4),
 							style.Gap(6),
 							style.Align(style.Center),
 							style.Radius(5),
@@ -127,7 +112,6 @@ func ToolCallRow(p components.Palette, props ToolCallRowProps) {
 							}
 						}).
 						Children(func() {
-							components.Icon(chev, 10, p.Faint)
 							components.Icon(iconName, 13, iconCol)
 							if verb != "" {
 								verbCol := p.Ink
@@ -288,37 +272,13 @@ func ToolPreviewBody(p components.Palette, props ToolCallRowProps) {
 	}
 	myui.Column().
 		Label(fmt.Sprintf("chat-tool-preview-%d", props.Seq)).
-		Style(style.Width(style.Percent(100)), style.Padding(8, 12, 10, 12), style.Gap(8), style.Background(p.Page), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).
+		Style(style.Width(style.Percent(100)), style.Padding(3, 4, 5, 16), style.Gap(6)).
 		Children(func() {
 			hasRich := false
 			switch pv.Kind {
 			case ToolPreviewBash:
 				hasRich = true
-				if pv.Cwd != "" || pv.ExitCode != nil {
-					myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(6)).Children(func() {
-						if pv.Cwd != "" {
-							renderToolMetaChip(p, "cwd: "+pv.Cwd, true, p.Muted, p.Side)
-						}
-						if pv.ExitCode != nil {
-							fg, bg := p.OkInk, p.OkSoft
-							if *pv.ExitCode != 0 {
-								fg, bg = p.Berry, p.BadSoft
-							}
-							renderToolMetaChip(p, fmt.Sprintf("exit %d", *pv.ExitCode), true, fg, bg)
-						}
-					})
-				}
-				if pv.Command != "" {
-					rawCmd := pv.Command
-					widgets.CodeBlock(p, widgets.CodeBlockOptions{
-						Language: "bash",
-						Code:     rawCmd,
-						OnCopy:   func(_ string) { copyFn(rawCmd) },
-					})
-				}
-				if pv.Output != "" {
-					renderToolOutputBox(p, props, pv.Output, pv.Failed, 1200)
-				}
+				renderBashToolCard(p, props)
 
 			case ToolPreviewRead:
 				if pv.Output != "" && !pv.Failed {
@@ -383,7 +343,7 @@ func ToolPreviewBody(p components.Palette, props ToolCallRowProps) {
 											}
 										}).
 										Children(func() {
-											components.Icon("file", 12, p.Muted)
+											components.FileIcon(g.FilePath, false, false, 12.5, p)
 											myui.Text(g.FilePath).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
 											if len(g.Matches) > 0 {
 												myui.Textf("%d", len(g.Matches)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
@@ -492,6 +452,130 @@ func ToolPreviewBody(p components.Palette, props ToolCallRowProps) {
 		})
 }
 
+func renderBashToolCard(p components.Palette, props ToolCallRowProps) {
+	pv := props.Preview
+	rawCmd := strings.TrimRight(pv.Command, "\n")
+	cleanedOut := strings.TrimRight(StripANSI(pv.Output), "\n")
+	if rawCmd == "" && cleanedOut == "" {
+		return
+	}
+
+	myui.Column().
+		Label(fmt.Sprintf("chat-tool-bash-%d", props.Seq)).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Radius(components.DefaultRadii.LG),
+			style.Background(p.CodeBg),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Overflow(style.Clip),
+		).
+		Children(func() {
+			if rawCmd != "" {
+				lines := widgets.ShikiHighlight("bash", rawCmd, p.Dark)
+				if len(lines) == 0 {
+					lines = widgets.PlainCodeLines(rawCmd, p.CodeInk)
+				}
+				myui.Column().
+					Style(style.Width(style.Percent(100)), style.Padding(8, 10, 8, 12), style.Gap(4), style.Background(p.CodeBg)).
+					Children(func() {
+						if pv.Cwd != "" {
+							myui.Text(pv.Cwd).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(10.5),
+								style.TextColor(p.Faint),
+								style.SingleLine(true),
+							)
+						}
+						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8)).Children(func() {
+							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
+								for _, l := range lines {
+									renderHighlightedCodeLine(p, l)
+								}
+							})
+							if props.OnCopyText != nil {
+								cmd := rawCmd
+								components.CompactIconButton("copy", locales.ChatCopy(), components.CompactToneDefault, p).
+									Label(fmt.Sprintf("chat-tool-cmd-copy-%d", props.Seq)).
+									OnClick(func() { props.OnCopyText(cmd) })
+							}
+						})
+					})
+			}
+
+			if cleanedOut != "" {
+				bg, fg := p.Page, p.Muted
+				if pv.Failed {
+					bg, fg = p.BadSoft, p.Berry
+				}
+				outAttrs := []style.Attr{
+					style.Width(style.Percent(100)),
+					style.Padding(8, 10, 8, 12),
+					style.Gap(6),
+					style.Background(bg),
+				}
+				if rawCmd != "" {
+					outAttrs = append(outAttrs, style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line))
+				}
+				if props.OutputExpanded {
+					outAttrs = append(outAttrs, style.MaxHeight(320), style.Overflow(style.Scroll))
+				}
+				myui.Column().Style(outAttrs...).Children(func() {
+					renderToolOutputContent(p, props, cleanedOut, fg, 1200)
+				})
+			}
+		})
+}
+
+func renderHighlightedCodeLine(p components.Palette, l widgets.CodeLine) {
+	spans := make([]myui.Span, 0, len(l.Tokens))
+	for _, tok := range l.Tokens {
+		fg := tok.Color
+		if fg.A == 0 {
+			fg = p.CodeInk
+		}
+		attrs := []style.Attr{
+			style.Font(components.DefaultTypography.Mono),
+			style.FontSize(12),
+			style.FixedLineHeight(18),
+			style.TextColor(fg),
+		}
+		if tok.Bold {
+			attrs = append(attrs, style.FontWeight(600))
+		}
+		if tok.Italic {
+			attrs = append(attrs, style.Italic(true))
+		}
+		if tok.Underline {
+			attrs = append(attrs, style.Underline(true))
+		}
+		spans = append(spans, myui.Span{
+			Text:  tok.Text,
+			Style: style.Of(attrs...),
+		})
+	}
+	if len(spans) == 0 {
+		spans = append(spans, myui.Span{
+			Text: " ",
+			Style: style.Of(
+				style.Font(components.DefaultTypography.Mono),
+				style.FontSize(12),
+				style.FixedLineHeight(18),
+				style.TextColor(p.CodeInk),
+			),
+		})
+	}
+	myui.RichText(func() {
+		myui.Spans(spans)
+	}).Style(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Font(components.DefaultTypography.Mono),
+		style.FontSize(12),
+		style.FixedLineHeight(18),
+	).PreserveSpaces().Selectable()
+}
+
 func renderToolOutputBox(p components.Palette, props ToolCallRowProps, rawOutput string, failed bool, previewLimit int) {
 	cleaned := strings.TrimRight(StripANSI(rawOutput), "\n")
 	if cleaned == "" {
@@ -501,49 +585,53 @@ func renderToolOutputBox(p components.Palette, props ToolCallRowProps, rawOutput
 	if failed {
 		bg, fg = p.BadSoft, p.Berry
 	}
-	isLong := len([]rune(cleaned)) > previewLimit
-	shown := cleaned
-	if isLong && !props.OutputExpanded {
-		shown = TruncateRunes(cleaned, previewLimit)
-	}
 	boxStyle := []style.Attr{style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10), style.Gap(6), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line)}
 	if props.OutputExpanded {
 		boxStyle = append(boxStyle, style.MaxHeight(320), style.Overflow(style.Scroll))
 	}
 	myui.Column().Style(boxStyle...).Children(func() {
-		if props.HasWorkspace && props.OnOpenFile != nil {
-			renderOutputLocationChips(p, props.Seq, cleaned, props.OnOpenFile)
-		}
-		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(6)).Children(func() {
-			myui.Text(shown).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FixedLineHeight(17), style.TextColor(fg)).Selectable()
-			copyIcon, copyTone := "copy", components.CompactToneDefault
-			if props.OutputCopied {
-				copyIcon, copyTone = "check", components.CompactToneAccent
-			}
-			components.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
-				Label(fmt.Sprintf("chat-tool-out-copy-%d", props.Seq)).
-				OnClick(func() {
-					if props.OnCopyOutput != nil {
-						props.OnCopyOutput(cleaned)
-					} else if props.OnCopyText != nil {
-						props.OnCopyText(cleaned)
-					}
-				})
-		})
-		if isLong && props.OnToggleOutput != nil {
-			lbl := pickLoc(props.Zh, "展开全部输出", "Show full output")
-			if props.OutputExpanded {
-				lbl = pickLoc(props.Zh, "收起", "Show less")
-			}
-			myui.ButtonBase().
-				Label(fmt.Sprintf("chat-tool-out-expand-%d", props.Seq)).
-				Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
-				OnClick(props.OnToggleOutput).
-				Children(func() {
-					myui.Text(lbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
-				})
-		}
+		renderToolOutputContent(p, props, cleaned, fg, previewLimit)
 	})
+}
+
+func renderToolOutputContent(p components.Palette, props ToolCallRowProps, cleaned string, fg style.Color, previewLimit int) {
+	isLong := len([]rune(cleaned)) > previewLimit
+	shown := cleaned
+	if isLong && !props.OutputExpanded {
+		shown = TruncateRunes(cleaned, previewLimit)
+	}
+	if props.HasWorkspace && props.OnOpenFile != nil {
+		renderOutputLocationChips(p, props.Seq, cleaned, props.OnOpenFile)
+	}
+	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(6)).Children(func() {
+		myui.Text(shown).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FixedLineHeight(17), style.TextColor(fg)).Selectable()
+		copyIcon, copyTone := "copy", components.CompactToneDefault
+		if props.OutputCopied {
+			copyIcon, copyTone = "check", components.CompactToneAccent
+		}
+		components.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
+			Label(fmt.Sprintf("chat-tool-out-copy-%d", props.Seq)).
+			OnClick(func() {
+				if props.OnCopyOutput != nil {
+					props.OnCopyOutput(cleaned)
+				} else if props.OnCopyText != nil {
+					props.OnCopyText(cleaned)
+				}
+			})
+	})
+	if isLong && props.OnToggleOutput != nil {
+		lbl := pickLoc(props.Zh, "展开全部输出", "Show full output")
+		if props.OutputExpanded {
+			lbl = pickLoc(props.Zh, "收起", "Show less")
+		}
+		myui.ButtonBase().
+			Label(fmt.Sprintf("chat-tool-out-expand-%d", props.Seq)).
+			Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
+			OnClick(props.OnToggleOutput).
+			Children(func() {
+				myui.Text(lbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
+			})
+	}
 }
 
 func renderOutputLocationChips(p components.Palette, seq int64, cleaned string, onOpenFile func(string)) {
@@ -569,7 +657,7 @@ func renderOutputLocationChips(p components.Palette, seq int64, cleaned string, 
 						onOpenFile(target)
 					}).
 					Children(func() {
-						components.Icon("file", 11, p.Accent)
+						components.FileIcon(l.Path, false, false, 11.5, p)
 						myui.Text(l.Label).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 					})
 			}

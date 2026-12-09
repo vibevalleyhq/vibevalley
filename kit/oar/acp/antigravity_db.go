@@ -9,9 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -28,6 +26,7 @@ const (
 
 	maxCachedConns       = 16
 	payloadScanLimit     = 16 * 1024
+	errorProtoScanLimit  = 64 * 1024
 	subagentPayloadLimit = 32 * 1024
 	subagentTextCap      = 4_000
 	sqliteBusyTimeoutMs  = 100
@@ -380,147 +379,19 @@ func DetectSilentError(ctx context.Context, path string, afterIdx int64) *Silent
 	if !row.found || row.stepType != StepTypeErrorMessage {
 		return nil
 	}
-	combined := make([]byte, 0, 512)
+	blobs := make([][]byte, 0, 2)
 	for _, field := range []nullableBytes{row.errorDetails, row.stepPayload} {
-		if len(combined) >= payloadScanLimit {
-			break
+		if !field.valid || len(field.data) == 0 {
+			continue
 		}
-		if field.valid && len(field.data) > 0 {
-			rem := payloadScanLimit - len(combined)
-			take := min(len(field.data), rem)
-			if len(combined) > 0 && take > 0 {
-				combined = append(combined, '\n')
-			}
-			combined = append(combined, field.data[:take]...)
+		data := field.data
+		if len(data) > errorProtoScanLimit {
+			data = data[:errorProtoScanLimit]
 		}
+		blobs = append(blobs, data)
 	}
-	parsed := ParseErrorPayload(combined)
+	parsed := parseErrorBlobs(blobs...)
 	return &parsed
-}
-
-func sanitizePayload(data []byte) string {
-	if len(data) > payloadScanLimit {
-		data = data[:payloadScanLimit]
-	}
-	var out strings.Builder
-	out.Grow(len(data))
-	lastSpace := false
-	lastNewline := false
-	for len(data) > 0 {
-		r, size := utf8.DecodeRune(data)
-		data = data[size:]
-		if r == '\n' || r == '\r' {
-			if !lastNewline {
-				out.WriteByte('\n')
-				lastNewline = true
-			}
-			lastSpace = false
-		} else if r == '\t' || r == ' ' || unicode.IsControl(r) || r == utf8.RuneError {
-			if !lastSpace && !lastNewline {
-				out.WriteByte(' ')
-				lastSpace = true
-			}
-		} else {
-			out.WriteRune(r)
-			lastSpace = false
-			lastNewline = false
-		}
-	}
-	return out.String()
-}
-
-var (
-	reErrorTuple = regexp.MustCompile(`Error\s+(\d{3})\s*,\s*Message:\s*([^\n]+?)(?:,\s*Status:\s*([A-Z0-9_]+))?(?:\n|$)`)
-	reStatusCode = regexp.MustCompile(`STATUS\s*\(\s*code\s+(\d{3})\s*\)\s*:\s*([^\n]+)`)
-	reRetryHint  = regexp.MustCompile(`(?:quotaResetTimeStamp|quotaResetDelay|retryDelay)["':=\s]+([0-9A-Za-z:\-.+]+)`)
-)
-
-// ParseErrorPayload extracts structured HTTP status, quota exhaustion, thinking-signature,
-// and retry-hint metadata from raw `step_type = 17` SQLite bytes.
-func ParseErrorPayload(data []byte) SilentError {
-	text := sanitizePayload(data)
-	var statusCode *uint16
-	extractedMsg := ""
-	extractedStatus := ""
-
-	if m := reErrorTuple.FindStringSubmatch(text); m != nil {
-		if code, err := strconv.ParseUint(m[1], 10, 16); err == nil {
-			c := uint16(code)
-			statusCode = &c
-		}
-		extractedMsg = strings.TrimSpace(m[2])
-		if len(m) > 3 {
-			extractedStatus = strings.TrimSpace(m[3])
-		}
-	} else if m := reStatusCode.FindStringSubmatch(text); m != nil {
-		if code, err := strconv.ParseUint(m[1], 10, 16); err == nil {
-			c := uint16(code)
-			statusCode = &c
-		}
-		extractedMsg = strings.TrimSpace(m[2])
-	}
-
-	quotaExhausted := strings.Contains(text, "QUOTA_EXHAUSTED") || strings.Contains(text, "reason:QUOTA_EXHAUSTED")
-	invalidThinkingSig := strings.Contains(text, "INVALID_THINKING_SIGNATURE") || strings.Contains(strings.ToLower(text), "invalid thinking signature")
-
-	var retryHint *string
-	if m := reRetryHint.FindStringSubmatch(text); m != nil {
-		if h := strings.TrimSpace(m[1]); h != "" {
-			retryHint = &h
-		}
-	}
-
-	message := extractedMsg
-	if message == "" {
-		switch {
-		case invalidThinkingSig:
-			message = "INVALID_THINKING_SIGNATURE: upstream rejected thinking signature"
-		case quotaExhausted:
-			message = "QUOTA_EXHAUSTED: model quota exhausted"
-		default:
-			for line := range strings.SplitSeq(text, "\n") {
-				trimmed := strings.TrimSpace(line)
-				if len(trimmed) >= 8 {
-					runes := []rune(trimmed)
-					if len(runes) > 240 {
-						runes = runes[:240]
-					}
-					message = string(runes)
-					break
-				}
-			}
-			if message == "" {
-				message = "Antigravity reported an upstream error"
-			}
-		}
-	}
-
-	if statusCode != nil {
-		codeStr := strconv.FormatUint(uint64(*statusCode), 10)
-		if !strings.Contains(message, codeStr) {
-			message = fmt.Sprintf("HTTP %d: %s", *statusCode, message)
-		}
-	}
-	if extractedStatus != "" && !strings.Contains(message, extractedStatus) {
-		message += fmt.Sprintf(" (%s)", extractedStatus)
-	}
-	if quotaExhausted && !strings.Contains(message, "QUOTA_EXHAUSTED") {
-		message += " [QUOTA_EXHAUSTED]"
-	}
-	if invalidThinkingSig && !strings.Contains(message, "INVALID_THINKING_SIGNATURE") {
-		message += " [INVALID_THINKING_SIGNATURE]"
-	}
-	if retryHint != nil && !strings.Contains(message, *retryHint) {
-		message += fmt.Sprintf(" (retry: %s)", *retryHint)
-	}
-
-	return SilentError{
-		Message:                  message,
-		StatusCode:               statusCode,
-		QuotaExhausted:           quotaExhausted,
-		RetryHint:                retryHint,
-		InvalidThinkingSignature: invalidThinkingSig,
-	}
 }
 
 // ---- `step_type = 127` (`INVOKE_SUBAGENT`) sidecar inspection ---------------
