@@ -8,21 +8,27 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/protocol"
+	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Render mounts the Settings page with sidebar and active section pane.
+// Render mounts the Settings page with sidebar, active section pane, and unsaved-switch guard.
 func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
 	myui.Row().
 		Label("settings-view").
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
-			myui.Dynamic(func() {
+			type sidebarKey struct {
+				tab string
+				zh  bool
+			}
+			myui.DynamicOn(func() sidebarKey {
 				trackSignals(s)
 				tab, _, _, _, _, _ := pg.snapshotSettingsTab(s)
-				pg.renderSettingsSidebar(s, p, tab)
+				return sidebarKey{tab: tab, zh: isZhLocale(s)}
+			}, func(k sidebarKey) {
+				pg.renderSettingsSidebar(s, p, k.tab)
 			})
 			myui.Column().
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
@@ -60,6 +66,7 @@ func (pg *Page) Render(s *shell.Shell) {
 							tab, _, _, _, _, _ := pg.snapshotSettingsTab(s)
 							return tab
 						}, func(tab string) {
+							pg.mountTabWatchers(s, tab)
 							s.PersistentScroll(p, "settings:"+tab, func() {
 								trackSignals(s)
 								pg.renderSettingsPageBody(s, p)
@@ -67,29 +74,293 @@ func (pg *Page) Render(s *shell.Shell) {
 						})
 					})
 				})
+			myui.Dynamic(func() {
+				trackSignals(s)
+				pg.renderUnsavedSwitchDialog(s, p)
+			})
 		})
+}
+
+func (pg *Page) mountTabWatchers(s *shell.Shell, tab string) {
+	if pg.isDirtyCapableTab(tab) {
+		first := true
+		myui.Watch(func() bool {
+			return pg.isTabDirtyReactive(tab)
+		}, func(dirty, prev bool) {
+			if first {
+				first = false
+				return
+			}
+			if dirty != prev && s != nil {
+				s.Bump()
+			}
+		})
+	}
+	if tab == "general" {
+		ex := pg.extra
+		first := true
+		type islandBoolState struct{ enabled, hidePaths bool }
+		myui.Watch(func() islandBoolState {
+			return islandBoolState{
+				enabled:   ex.islandEnabled.Get(),
+				hidePaths: ex.islandHidePaths.Get(),
+			}
+		}, func(cur, _ islandBoolState) {
+			if first {
+				first = false
+				return
+			}
+			pg.pushIslandPatch(s, hostproto.HostIslandPayload{
+				Enabled:       &cur.enabled,
+				RedactDetails: &cur.hidePaths,
+			})
+		})
+	}
+}
+
+func (pg *Page) isDirtyCapableTab(tab string) bool {
+	switch tab {
+	case "profile", "providers", "models", "voice", "memory", "github":
+		return true
+	default:
+		return false
+	}
+}
+
+func (pg *Page) isTabDirty(tab string) bool {
+	pg.extraMu.Lock()
+	defer pg.extraMu.Unlock()
+	return pg.isTabDirtyLocked(tab, false)
+}
+
+func (pg *Page) isTabDirtyReactive(tab string) bool {
+	pg.extraMu.Lock()
+	defer pg.extraMu.Unlock()
+	return pg.isTabDirtyLocked(tab, true)
+}
+
+func (pg *Page) isTabDirtyLocked(tab string, reactive bool) bool {
+	switch tab {
+	case "profile":
+		return pg.isProfileDirtyLocked(reactive)
+	case "providers":
+		return pg.isProvidersDirtyLocked(reactive)
+	case "models":
+		return pg.isModelsDirtyLocked(reactive)
+	case "voice":
+		return pg.isVoiceDirtyLocked(reactive)
+	case "memory":
+		return pg.isMemoryDirtyLocked(reactive)
+	case "github":
+		return pg.isGitHubDirtyLocked(reactive)
+	default:
+		return false
+	}
+}
+
+func (pg *Page) requestSelectTab(s *shell.Shell, targetID string) {
+	if targetID == "" {
+		return
+	}
+	activeTab, _, _, _, _, _ := pg.snapshotSettingsTab(s)
+	if targetID == activeTab {
+		return
+	}
+	if pg.isTabDirty(activeTab) {
+		pg.extraMu.Lock()
+		pg.extra.unsavedTarget = targetID
+		pg.extra.unsavedTargetLabel = settingsTabTitle(targetID)
+		openSig := pg.extra.unsavedOpen
+		pg.extraMu.Unlock()
+		openSig.Set(true)
+		if s != nil {
+			s.Bump()
+		}
+		return
+	}
+	pg.commitTabSwitch(s, targetID)
+}
+
+func (pg *Page) commitTabSwitch(s *shell.Shell, targetID string) {
+	pg.mu.Lock()
+	pg.Tab = targetID
+	pg.mu.Unlock()
+	if s != nil {
+		s.SubRoute = "/" + targetID
+		s.Bump()
+	}
+}
+
+func (pg *Page) discardTabDrafts(s *shell.Shell, tab string) {
+	switch tab {
+	case "profile":
+		pg.undoProfile(s)
+	case "providers":
+		pg.undoProviders(s)
+	case "models":
+		pg.undoModels(s)
+	case "voice":
+		pg.undoVoice(s)
+	case "memory":
+		pg.undoMemory(s)
+	case "github":
+		pg.undoGitHub(s)
+	}
+}
+
+func (pg *Page) saveTabAndSwitch(s *shell.Shell, tab, targetID string) {
+	done := func() { pg.commitTabSwitch(s, targetID) }
+	switch tab {
+	case "profile":
+		pg.saveProfile(s, done)
+	case "providers":
+		pg.saveProviders(s, done)
+	case "models":
+		pg.saveModels(s, done)
+	case "voice":
+		pg.saveVoice(s, done)
+	case "memory":
+		pg.saveMemory(s, done)
+	case "github":
+		pg.saveGitHub(s, done)
+	default:
+		done()
+	}
+}
+
+func (pg *Page) renderUnsavedSwitchDialog(s *shell.Shell, p design.Palette) {
+	activeTab, _, _, _, _, _ := pg.snapshotSettingsTab(s)
+	pg.extraMu.Lock()
+	target := pg.extra.unsavedTarget
+	targetLabel := pg.extra.unsavedTargetLabel
+	openSig := pg.extra.unsavedOpen
+	pg.extraMu.Unlock()
+
+	UnsavedSwitchDialog(p, UnsavedSwitchDialogProps{
+		Zh:          isZhLocale(s),
+		Open:        openSig,
+		TargetLabel: targetLabel,
+		OnStay: func() {
+			pg.extraMu.Lock()
+			pg.extra.unsavedTarget = ""
+			pg.extra.unsavedTargetLabel = ""
+			pg.extraMu.Unlock()
+			if s != nil {
+				s.Bump()
+			}
+		},
+		OnDiscard: func() {
+			pg.discardTabDrafts(s, activeTab)
+			pg.commitTabSwitch(s, target)
+		},
+		OnSave: func() {
+			pg.saveTabAndSwitch(s, activeTab, target)
+		},
+	})
+}
+
+func resolveSettingsSubRoute(subRoute string) string {
+	switch {
+	case strings.HasPrefix(subRoute, "/profile"):
+		return "profile"
+	case strings.HasPrefix(subRoute, "/general"):
+		return "general"
+	case strings.HasPrefix(subRoute, "/appearance"):
+		return "appearance"
+	case strings.HasPrefix(subRoute, "/providers"):
+		return "providers"
+	case strings.HasPrefix(subRoute, "/models"):
+		return "models"
+	case strings.HasPrefix(subRoute, "/voice"):
+		return "voice"
+	case strings.HasPrefix(subRoute, "/memory"):
+		return "memory"
+	case strings.HasPrefix(subRoute, "/skills"):
+		return "skills"
+	case strings.HasPrefix(subRoute, "/mcp"):
+		return "mcp"
+	case strings.HasPrefix(subRoute, "/github"):
+		return "github"
+	case strings.HasPrefix(subRoute, "/connectors"), strings.HasPrefix(subRoute, "/chat"):
+		return "connectors"
+	case strings.HasPrefix(subRoute, "/remote"):
+		return "remote"
+	case strings.HasPrefix(subRoute, "/updates"), strings.HasPrefix(subRoute, "/about"):
+		return "updates"
+	default:
+		return ""
+	}
+}
+
+func settingsTabTitle(tab string) string {
+	switch tab {
+	case "profile":
+		return locales.SettingsProfile()
+	case "appearance":
+		return locales.SettingsAppearance()
+	case "providers":
+		return locales.SettingsProviders()
+	case "models":
+		return locales.SettingsModels()
+	case "voice":
+		return locales.SettingsVoice()
+	case "memory":
+		return locales.SettingsMemory()
+	case "skills":
+		return locales.SettingsSkills()
+	case "mcp":
+		return locales.SettingsMcp()
+	case "github":
+		return "GitHub"
+	case "connectors":
+		return locales.SettingsChatChannels()
+	case "remote":
+		return locales.SettingsRemoteAccess()
+	case "updates":
+		return locales.SettingsDataAbout()
+	default:
+		return locales.SettingsGeneral()
+	}
+}
+
+func settingsTabDesc(tab string, zh bool) string {
+	switch tab {
+	case "profile":
+		return tr(zh, "Your display name, tagline, and avatar shown across chats and the Dynamic Island.", "显示在聊天、评论与灵动岛中的名称、签名与头像。")
+	case "appearance":
+		return locales.SettingsPapertrailsWarmLightDark()
+	case "providers":
+		return locales.SettingsConfigureApiKeysAcross()
+	case "models":
+		return tr(zh, "Assign primary models, ordered fallbacks, and deep web search across all 10 scenes.", "为 10 个业务场景配置主模型、有序回退链路与联网搜索引擎。")
+	case "voice":
+		return tr(zh, "Configure voice call readiness, MOSS connectivity, persona, and greeting.", "配置语音通话就绪状态、MOSS 连通性检查、语音人设与开场问候。")
+	case "memory":
+		return tr(zh, "Connect long-term memory services (Nowledge Mem & EverOS) for recall and sync.", "接入长期记忆来源（Nowledge Mem 与 EverOS）用于记忆召回与同步。")
+	case "skills":
+		return tr(zh, "Browse installed and built-in skills or author custom Markdown skills.", "浏览已安装与内置技能，或编写自定义 Markdown 技能。")
+	case "mcp":
+		return locales.SettingsManageClaudeCodexCursor()
+	case "github":
+		return locales.SettingsRefreshLocalGhAuthentication()
+	case "connectors":
+		return locales.SettingsExternalChatConnectors()
+	case "remote":
+		return locales.SettingsPairLanTailscaleClients()
+	case "updates":
+		return locales.SettingsSelfUpdaterStatusLocal()
+	default:
+		return locales.SettingsLanguageStartupPageAnd()
+	}
 }
 
 func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string, []ProviderConfig, string, bool) {
 	pg.mu.RLock()
 	tab := pg.Tab
-	switch {
-	case strings.HasPrefix(s.SubRoute, "/general"):
-		tab = "general"
-	case strings.HasPrefix(s.SubRoute, "/appearance"):
-		tab = "appearance"
-	case strings.HasPrefix(s.SubRoute, "/remote"):
-		tab = "remote"
-	case strings.HasPrefix(s.SubRoute, "/providers"):
-		tab = "providers"
-	case strings.HasPrefix(s.SubRoute, "/mcp"):
-		tab = "mcp"
-	case strings.HasPrefix(s.SubRoute, "/github"):
-		tab = "github"
-	case strings.HasPrefix(s.SubRoute, "/connectors"):
-		tab = "connectors"
-	case strings.HasPrefix(s.SubRoute, "/updates"):
-		tab = "updates"
+	if s != nil {
+		if routed := resolveSettingsSubRoute(s.SubRoute); routed != "" {
+			tab = routed
+		}
 	}
 	if tab == "" {
 		tab = "general"
@@ -99,36 +370,13 @@ func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string, []P
 	tailscale := pg.TailscaleEnabled
 	pg.mu.RUnlock()
 
-	pageTitle := locales.SettingsGeneral()
-	pageDesc := locales.SettingsLanguageStartupPageAnd()
-	switch tab {
-	case "appearance":
-		pageTitle = locales.SettingsAppearance()
-		pageDesc = locales.SettingsPapertrailsWarmLightDark()
-	case "providers":
-		pageTitle = locales.SettingsProviders()
-		pageDesc = locales.SettingsConfigureApiKeysAcross()
-	case "mcp":
-		pageTitle = locales.SettingsMcp()
-		pageDesc = locales.SettingsManageClaudeCodexCursor()
-	case "github":
-		pageTitle = "GitHub"
-		pageDesc = locales.SettingsRefreshLocalGhAuthentication()
-	case "connectors":
-		pageTitle = locales.SettingsChatChannels()
-		pageDesc = locales.SettingsExternalChatConnectors()
-	case "remote":
-		pageTitle = locales.SettingsRemoteAccess()
-		pageDesc = locales.SettingsPairLanTailscaleClients()
-	case "updates":
-		pageTitle = locales.SettingsDataAbout()
-		pageDesc = locales.SettingsSelfUpdaterStatusLocal()
-	}
+	pageTitle := settingsTabTitle(tab)
+	pageDesc := settingsTabDesc(tab, isZhLocale(s))
 	return tab, pageTitle, pageDesc, providers, selProvID, tailscale
 }
 
 func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
-	tab, _, pageDesc, providers, selProvID, tailscale := pg.snapshotSettingsTab(s)
+	tab, _, pageDesc, _, _, tailscale := pg.snapshotSettingsTab(s)
 	pg.mu.RLock()
 	pairCode := pg.PairingCode
 	pg.mu.RUnlock()
@@ -145,10 +393,20 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 				)
 				pg.renderSettingsHighlightBanner(s, p, tab)
 				switch tab {
+				case "profile":
+					pg.renderProfilePanel(s, p)
 				case "appearance":
 					pg.renderAppearanceSettingsPanel(s, p)
 				case "providers":
-					pg.renderProvidersPanel(s, p, providers, selProvID)
+					pg.renderProvidersPanel(s, p)
+				case "models":
+					pg.renderModelsPanel(s, p)
+				case "voice":
+					pg.renderVoicePanel(s, p)
+				case "memory":
+					pg.renderMemoryPanel(s, p)
+				case "skills":
+					pg.renderSkillsPanel(s, p)
 				case "mcp":
 					pg.renderMcpSettingsPanel(s, p)
 				case "github":
@@ -178,11 +436,7 @@ func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTa
 			return pg.renderSettingsSearchResults(s, p, ux.settingsSearch.Get())
 		},
 		OnSelectTab: func(id string) {
-			pg.mu.Lock()
-			pg.Tab = id
-			pg.mu.Unlock()
-			s.SubRoute = "/" + id
-			s.Bump()
+			pg.requestSelectTab(s, id)
 		},
 		OnOpenShortcuts: func() {
 			if s != nil {
@@ -193,7 +447,6 @@ func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTa
 }
 
 func settingsCard(p design.Palette, fn func()) {
-	// SettingsGroup card: rounded-xl (12), border-line, bg-elevated, rows handle px-4 py-3
 	myui.Column().
 		Style(
 			style.Width(style.Percent(100)),
@@ -222,7 +475,6 @@ func settingsCardRow(p design.Palette, last bool, fn func()) {
 }
 
 func settingsGroupHeader(p design.Palette, left, right string) {
-	// TSX SettingsGroup: heading 12px 600 text-muted, note 11px 400 text-faint
 	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
 		myui.Text(left).Style(
 			style.Font(design.DefaultTypography.Sans),
@@ -242,7 +494,6 @@ func settingsGroupHeader(p design.Palette, left, right string) {
 }
 
 func settingsSectionTitle(p design.Palette, title, hint string) {
-	// TSX SettingRow: label 13px 500 text-ink, hint 12px 400 text-muted
 	myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 		myui.Text(title).Style(
 			style.Font(design.DefaultTypography.Sans),
@@ -258,152 +509,5 @@ func settingsSectionTitle(p design.Palette, title, hint string) {
 				style.TextColor(p.Muted),
 			)
 		}
-	})
-}
-
-func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) {
-	AppearancePanel(p, AppearancePanelProps{
-		ThemeChoice: s.ThemeChoice,
-		OnSelectTheme: func(id string) {
-			s.SetTheme(id)
-		},
-	})
-}
-
-func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
-	ex := pg.extra
-	pg.extraMu.Lock()
-	startup := ex.startupLanding
-	triggerMode := ex.islandTriggerMode
-	compactStyle := ex.islandCompactStyle
-	pg.extraMu.Unlock()
-
-	activeLang := "zh"
-	if s.Locale == protocol.LocaleEn {
-		activeLang = "en"
-	}
-
-	GeneralPanel(p, GeneralPanelProps{
-		Locale:             activeLang,
-		StartupLanding:     startup,
-		IslandEnabled:      ex.islandEnabled,
-		IslandTriggerMode:  triggerMode,
-		IslandCompactStyle: compactStyle,
-		IslandHidePaths:    ex.islandHidePaths,
-		OnSelectLocale: func(id string) {
-			if id == "en" {
-				s.SetLocale(protocol.LocaleEn)
-			} else {
-				s.SetLocale(protocol.LocaleZh)
-			}
-		},
-		OnSelectStartup: func(id string) {
-			pg.extraMu.Lock()
-			ex.startupLanding = id
-			pg.extraMu.Unlock()
-			s.Bump()
-		},
-		OnSelectTriggerMode: func(id string) {
-			pg.extraMu.Lock()
-			ex.islandTriggerMode = id
-			pg.extraMu.Unlock()
-			s.Bump()
-		},
-		OnSelectCompactStyle: func(id string) {
-			pg.extraMu.Lock()
-			ex.islandCompactStyle = id
-			pg.extraMu.Unlock()
-			s.Bump()
-		},
-		RenderAgentPolicies: func() {
-			myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
-				myui.Box().Style(style.Padding(12, 16, 10, 16)).Children(func() {
-					settingsSectionTitle(p, locales.SettingsAgentDisplayPolicies(), locales.SettingsConfigurePerAgentIsland())
-				})
-				myui.Row().
-					Style(
-						style.Width(style.Percent(100)),
-						style.Padding(6, 16, 6, 16),
-						style.Background(p.Side),
-						style.BorderWidth(1, 0, 1, 0),
-						style.BorderColor(p.Line),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-					).
-					Children(func() {
-						myui.Text(locales.SettingsAgent()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-						myui.Row().Style(style.Gap(28), style.Align(style.Center)).Children(func() {
-							myui.Text(locales.SettingsVisibility()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-							myui.Text(locales.SettingsRing()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-							myui.Text(locales.SettingsBadge()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-						})
-					})
-				agentPolicies := []struct {
-					name string
-					role string
-					code string
-				}{
-					{"全能主助手", "orchestrator", "O-01"},
-					{"Claude Code", "claude", "W-01"},
-					{"Codex", "codex", "W-02"},
-				}
-				for i, ap := range agentPolicies {
-					curAP := ap
-					pg.extraMu.Lock()
-					vis := ex.agentPolicyVisibility[curAP.code]
-					if vis == "" {
-						vis = "standard"
-					}
-					badgeSig := ex.agentPolicyBadge[curAP.code]
-					pg.extraMu.Unlock()
-					rowAttrs := []style.Attr{
-						style.Width(style.Percent(100)),
-						style.Padding(10, 16, 10, 16),
-						style.Gap(10),
-						style.Align(style.Center),
-						style.Justify(style.SpaceBetween),
-					}
-					if i < len(agentPolicies)-1 {
-						rowAttrs = append(rowAttrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
-					}
-					myui.Row().Style(rowAttrs...).Children(func() {
-						myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-							design.AgentAvatar(curAP.name, curAP.role, 24, p)
-							design.EllipsisText(curAP.name,
-								style.MinWidth(0),
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-							)
-							design.PillBadge(curAP.code, p)
-						})
-						myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-							design.SegmentedControl([]design.SegmentedOption{
-								{ID: "pin", Label: locales.SettingsPin()},
-								{ID: "standard", Label: locales.SettingsStandard()},
-								{ID: "alerts", Label: locales.SettingsAlerts()},
-								{ID: "mute", Label: locales.SettingsHide()},
-							}, vis, func(next string) {
-								pg.extraMu.Lock()
-								ex.agentPolicyVisibility[curAP.code] = next
-								pg.extraMu.Unlock()
-								s.Bump()
-							}, p)
-							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-								design.StatusDot(10, p.Accent)
-								design.StatusDot(10, p.Leaf)
-								design.StatusDot(10, p.Wheat)
-								design.StatusDot(10, p.Berry)
-								design.StatusDot(10, p.Water)
-							})
-							if badgeSig != nil {
-								design.Switch(badgeSig, curAP.name, p)
-							}
-						})
-					})
-				}
-			})
-		},
 	})
 }

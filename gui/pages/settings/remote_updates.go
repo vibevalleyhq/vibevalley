@@ -348,6 +348,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 					})
 				})
 			})
+			pg.renderDataAboutExtras(s, p)
 		})
 }
 

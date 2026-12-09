@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -133,6 +134,13 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) error {
 	} else {
 		ex.githubSummary = "GitHub 状态已同步 (" + fmt.Sprintf("%dB", len(raw.Payload)) + ")"
 		ex.statusNotice = ex.githubSummary
+		if len(raw.Payload) > 0 {
+			var gs protocol.GitHubStatus
+			if json.Unmarshal(raw.Payload, &gs) == nil {
+				ex.ghStatus = &gs
+				ex.ghLoaded = true
+			}
+		}
 	}
 	pg.extraMu.Unlock()
 	s.Bump()
@@ -377,25 +385,5 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 		pg.renderExternalConnectorsCard(s, p, ex, statusByID, notice)
 
 		pg.renderConnectorOutboxPolicyCard(s, p, statusByID)
-	})
-}
-
-func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
-	ex := pg.extra
-	pg.extraMu.Lock()
-	ghSummary := ex.githubSummary
-	pg.extraMu.Unlock()
-	myui.Column().Label("settings-github-panel").Style(style.Gap(14)).Children(func() {
-		settingsCard(p, func() {
-			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(p, "GitHub CLI & PR Sync", locales.SettingsRefreshLocalGhAuthentication())
-				design.ActionButtonWithIcon("refresh", locales.SettingsRefreshGithub(), design.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
-					_ = pg.RefreshGitHubStatus(s)
-				})
-				if ghSummary != "" {
-					myui.Text(ghSummary).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
-				}
-			})
-		})
 	})
 }
