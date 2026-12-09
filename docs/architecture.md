@@ -35,7 +35,8 @@ flowchart LR
 | `internal/storesql` | 唯一持久化层：SQLite（默认单机）与 PostgreSQL（`//go:build team`）双后端表结构、迁移与事务仓库；全部客户端包禁止直接导入。 |
 | `internal/server` | 扁平服务端：`app.go` 装配、`router.go` 穷尽分发、`gateway/`（`http.go`、`remote.go`、`api.go`）、`feed/`（`StateFeed` 6 路广播）、`runtimebridge/`（本机/远程运行机与流式会话桥）、`domains/`、`servertest/`（隔离 Fake 实现）、`storage/` 与 `orchestration.go`。 |
 | `internal/client` | 跨端共享客户端内核（零桌面 PTY/SQLite/自更新依赖）：`bridge/`（进程内/远程切片桥、乐观意图与 `vibevalley://pair` 配对）、`state/`（6 路切片信号仓）、`rich/`（流式 Markdown、GenUI 与富内容）、`blocks/`（共享状态与江南农场画布）、`vdp/`（跨端调试协议门）。 |
-| `internal/desktop` & `cmd/vibevalley` | MyGo 原生桌面端：`shell/`（窗口外壳、细粒度信号、导航与 `vdp.Target`）、`views/`（工作台全部视图）、`workspace/`（多窗格布局投影）、`platform/`（含 `updater/` 自更新与 `island/` 伴生进程管理）。 |
+| `gui/*`（五层前端架构） | `gui/design`（设计系统：Tokens/Palette/Typography/Icons/LayerStack，零 `internal/` 依赖）← `gui/layouts`（可复用布局骨架：`ThreePane`/`TwoPane`/`CollapsibleResizeDivider`/`PersistentScroll`）← `gui/components/ui`（通用基础原语与 `OnKeyOutsideText`）← `gui/components/biz/*`（`chat`、`workspace`、`blockeditor`、`videoeditor`、`diagram` 等纯状态+纯视图业务组件，禁止依赖 `shell`/`bridge`/`storesql`）← `gui/pages/*`（按页隔离的页面状态、域信号与布局装配，禁止跨页互导）。 |
+| `internal/desktop` & `cmd/vibevalley` | MyGo 原生桌面端：`shell/`（窗口外壳、细粒度信号、导航与 `vdp.Target`）、`views/`（向 `gui/` 渐进迁移中的旧视图层）、`workspace/`（多窗格布局投影）、`platform/`（含 `updater/` 自更新与 `island/` 伴生进程管理）。 |
 | `internal/mobile` & `cmd/vibevalley-mobile` | MyGo 原生移动端（iOS / iPadOS / Android）：`shell/`（底部 5 标签导航、配对抽屉、`vibevalley://pair` 深链与 `vdp.Target`）、`screens/`（`pairing`、`inbox`、`chat`、`board`、`notes`、`farm`）、`device/`（配对凭据、触觉反馈与系统分享）。 |
 | `internal/cli` & `cmd/vibevalley-cli` | 基于 `kong` 的纯 Go HTTP/SSE/VDP 命令行工具（`--json`、`--dry-run`、`doctor`、`debug` 等 21 个命令域）。 |
 | `apps/island` | macOS Swift 6 刘海灵动岛伴生进程（`IslandCore` 可测逻辑 + `VibeValleyIsland` SwiftUI 渲染），由桌面端经 stdin/stdout JSON 协议驱动。 |

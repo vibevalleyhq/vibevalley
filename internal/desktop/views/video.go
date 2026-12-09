@@ -18,6 +18,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizvideo "vibevalley.dev/vibevalley/gui/components/biz/videoeditor"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
@@ -153,26 +154,11 @@ func SnapshotVideoStudio(w *Workbench) VideoStudioSnapshot {
 	return snap
 }
 
-type dollySceneTrackItem struct {
-	ID           string
-	Label        string
-	File         string
-	StartSecs    float64
-	DurationSecs float64
-}
+type dollySceneTrackItem = bizvideo.SceneTrack
 
-type dollyAudioTrackItem struct {
-	ID    string
-	Label string
-	Gain  float64
-}
+type dollyAudioTrackItem = bizvideo.AudioTrack
 
-type dollyKeyframeItem struct {
-	ID       string
-	Track    string // "camera.zoom" | "camera.x" | "scene.opacity"
-	TimeSecs float64
-	Value    float64
-}
+type dollyKeyframeItem = bizvideo.KeyframeItem
 
 type dollyActivityEntry struct {
 	Level   string // "info" | "warn" | "error"
@@ -1227,419 +1213,112 @@ func renderDollyTimelineBar(
 	tlZoom float64,
 	selectedKFID string,
 ) {
-	dur := math.Max(1.0, proj.DurationSecs)
-	fps := max(1, proj.FPS)
-	curFrame := int(math.Round(currentTime * float64(fps)))
-	totalFrames := max(1, int(math.Round(dur*float64(fps))))
-	progress := math.Max(0, math.Min(1, currentTime/dur))
-
 	st.mu.Lock()
 	keyframes := append([]dollyKeyframeItem(nil), proj.Keyframes...)
 	st.mu.Unlock()
 
-	var selectedKF *dollyKeyframeItem
-	for i := range keyframes {
-		if keyframes[i].ID == selectedKFID {
-			cp := keyframes[i]
-			selectedKF = &cp
-			break
-		}
-	}
-
-	myui.Column().
-		Label("video-timeline").
-		Style(
-			style.NoShrink(true),
-			style.Width(style.Percent(100)),
-			style.Background(p.Elevated),
-			style.BorderWidth(1, 0, 0, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			// Transport + Frame Scrubber + Zoom Row
-			myui.Row().
-				Style(
-					style.Width(style.Percent(100)),
-					style.Padding(7, 12, 7, 12),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
-						playIcon := "play"
-						playLabel := locales.CommonPlay()
-						if playing {
-							playIcon = "stop"
-							playLabel = locales.CommonPause()
-						}
-						components.IconButton(playIcon, playLabel, playing, p).
-							Label("video-play-btn").
-							OnClick(func() {
-								st.mu.Lock()
-								st.Playing = !st.Playing
-								if st.Clock != nil {
-									if st.Playing {
-										st.Clock.Play()
-									} else {
-										st.Clock.Pause()
-									}
-								}
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						components.IconButton("refresh", locales.VideoReplay(), false, p).
-							Label("video-replay-btn").
-							OnClick(func() {
-								st.mu.Lock()
-								st.CurrentTime = 0
-								st.Playing = true
-								if st.Clock != nil {
-									st.Clock.SeekFrame(0)
-									st.Clock.Play()
-								}
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						components.IconButton("previous", locales.VideoStepBack(), false, p).
-							Label("video-step-back-btn").
-							OnClick(func() {
-								st.seekRelativeFrames(s, proj, -1)
-							})
-						components.IconButton("next", locales.VideoStepForward(), false, p).
-							Label("video-step-fwd-btn").
-							OnClick(func() {
-								st.seekRelativeFrames(s, proj, 1)
-							})
-					})
-
-					// Interactive Frame Scrubber Track + Timecode Ruler ticks
-					var scrubWidth float32 = 300
-					myui.Box().
-						Label("video-scrub-bar").
-						Style(
-							style.Grow(1),
-							style.MinWidth(80),
-							style.Height(26),
-							style.Cursor(style.CursorPointer),
-						).
-						OnPointer(func(ev myui.PointerEvent) {
-							if ev.Kind == myui.PointerPress || (ev.Kind == myui.PointerMove && ev.Button == 1) {
-								w := scrubWidth
-								if w <= 1 {
-									w = 360
-								}
-								frac := math.Max(0, math.Min(1, float64(ev.X)/float64(w)))
-								st.seekTo(s, proj, frac*dur)
-							}
-						}).
-						Draw(func(painter *myui.Painter, r myui.Rect) {
-							scrubWidth = r.W
-							// Timecode ruler ticks scaled by tlZoom
-							ticks := max(6, int(10*tlZoom))
-							for i := range ticks + 1 {
-								tx := r.X + r.W*float32(i)/float32(ticks)
-								th := float32(4)
-								if i%2 == 0 {
-									th = 7
-								}
-								painter.Line(tx, r.Y+1, tx, r.Y+1+th, 1, p.LineStrong)
-							}
-							trackY := r.Y + r.H*0.64
-							painter.Fill(myui.Rect{X: r.X, Y: trackY, W: r.W, H: 5}, p.Hover, 2.5)
-							fillW := r.W * float32(progress)
-							if fillW > 0 {
-								painter.Fill(myui.Rect{X: r.X, Y: trackY, W: fillW, H: 5}, p.Accent, 2.5)
-							}
-							// Keyframe diamonds along scrub track
-							for _, kf := range keyframes {
-								kfFrac := float32(math.Max(0, math.Min(1, kf.TimeSecs/dur)))
-								kx := r.X + r.W*kfFrac
-								ky := trackY + 2.5
-								col := p.WarnInk
-								if kf.ID == selectedKFID {
-									col = p.Accent
-								}
-								var dia myui.Path
-								dia.MoveTo(kx, ky-4)
-								dia.LineTo(kx+4, ky)
-								dia.LineTo(kx, ky+4)
-								dia.LineTo(kx-4, ky)
-								dia.Close()
-								painter.FillPath(&dia, col)
-							}
-							// Playhead knob
-							knobX := r.X + fillW
-							knobY := trackY + 2.5
-							var knob myui.Path
-							knob.Circle(knobX, knobY, 5.5)
-							painter.FillPath(&knob, p.Elevated)
-							painter.StrokePath(&knob, 2, p.Accent)
-						})
-
-					// Timeline Zoom (- / Fit / +), Rate, Loop, Timecode & Frame Counter
-					myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-						components.CompactIconButton("minus", locales.VideoZoomOut(), components.CompactToneDefault, p).
-							Label("video-tl-zoom-out").
-							OnClick(func() {
-								st.mu.Lock()
-								st.TimelineZoom = math.Max(0.5, st.TimelineZoom/1.5)
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						components.ActionButton(fmt.Sprintf("%.1f×", tlZoom), components.ButtonGhost, p).
-							Label("video-tl-zoom-fit").
-							Style(style.Height(22), style.PaddingX(5)).
-							OnClick(func() {
-								st.mu.Lock()
-								st.TimelineZoom = 1.0
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						components.CompactIconButton("add", locales.VideoZoomIn(), components.CompactToneDefault, p).
-							Label("video-tl-zoom-in").
-							OnClick(func() {
-								st.mu.Lock()
-								st.TimelineZoom = math.Min(4.0, st.TimelineZoom*1.5)
-								st.mu.Unlock()
-								st.bump(s)
-							})
-
-						components.ActionButton(fmt.Sprintf("%.1gx", rate), components.ButtonSecondary, p).
-							Label("video-rate-btn").
-							Style(style.Height(24), style.PaddingX(7)).
-							OnClick(func() {
-								st.mu.Lock()
-								switch st.PlaybackRate {
-								case 1.0:
-									st.PlaybackRate = 2.0
-								case 2.0:
-									st.PlaybackRate = 0.5
-								default:
-									st.PlaybackRate = 1.0
-								}
-								if st.Clock != nil {
-									st.Clock.SetRate(st.PlaybackRate, time.Now())
-								}
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						components.IconToggleButton("retry", 13, locales.VideoLoop(), looping, p).
-							Label("video-loop-btn").
-							OnClick(func() {
-								st.mu.Lock()
-								st.Looping = !st.Looping
-								if st.Clock != nil {
-									st.Clock.SetLoop(st.Looping, nil)
-								}
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						myui.Textf("%s / %s", formatTimecode(currentTime, fps), formatTimecode(dur, fps)).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
-						myui.Textf("F %04d/%d · %dfps", curFrame, totalFrames, fps).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(10.5),
-							style.TextColor(p.Faint),
-							style.SingleLine(true),
-						)
-					})
-				})
-
-			// Multi-Track Rows: Scene Track + Camera/Keyframes Track + Audio Track
-			myui.Column().Style(style.Padding(7, 12, 9, 12), style.Gap(5)).Children(func() {
-				// 1. Scene Track
-				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(locales.VideoScenes2()).Style(
-						style.Width(58),
-						style.NoShrink(true),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-					)
-					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						for _, sc := range proj.Scenes {
-							cur := sc
-							isActive := currentTime >= cur.StartSecs-0.01 && currentTime < cur.StartSecs+math.Max(0.1, cur.DurationSecs)
-							bg := p.Page
-							border := p.Line
-							iconCol := p.Muted
-							if isActive {
-								bg = p.OkSoft
-								border = p.Accent
-								iconCol = p.Accent
-							}
-							myui.ButtonBase().
-								Label("video-scene-"+cur.ID).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Padding(3, 9, 3, 7),
-									style.Gap(5),
-									style.Align(style.Center),
-									style.Radius(6),
-									style.Background(bg),
-									style.BorderWidth(1),
-									style.BorderColor(border),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									st.seekTo(s, proj, cur.StartSecs)
-								}).
-								Children(func() {
-									components.Icon("play", 10.5, iconCol)
-									myui.Text(cur.Label).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(11.5),
-										style.FontWeight(500),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
-									myui.Textf("%.1fs", cur.DurationSecs).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(10.5),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
-								})
-						}
-					})
-				})
-
-				// 2. Camera / Keyframe Track
-				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(locales.VideoKeyframes()).Style(
-						style.Width(58),
-						style.NoShrink(true),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-					)
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center), style.Wrap(true)).Children(func() {
-						for _, kf := range keyframes {
-							cur := kf
-							isSel := cur.ID == selectedKFID
-							bg := p.Page
-							border := p.Line
-							if isSel {
-								bg = p.WarnSoft
-								border = p.WarnInk
-							}
-							shortTrack := strings.TrimPrefix(cur.Track, "camera.")
-							myui.ButtonBase().
-								Label("video-kf-"+cur.ID).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Padding(2, 6, 2, 6),
-									style.Gap(4),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Background(bg),
-									style.BorderWidth(1),
-									style.BorderColor(border),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									st.mu.Lock()
-									st.SelectedKFID = cur.ID
-									st.CurrentTime = cur.TimeSecs
-									st.mu.Unlock()
-									st.bump(s)
-								}).
-								Children(func() {
-									components.Icon("spark", 10, p.WarnInk)
-									myui.Textf("%s %.2f @%.1fs", shortTrack, cur.Value, cur.TimeSecs).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(10.5),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
-								})
-						}
-
-						components.ActionButtonWithIcon("add", locales.VideoKeyframe(), components.ButtonSecondary, p).
-							Label("video-add-keyframe").
-							Style(style.Height(22), style.PaddingX(7)).
-							OnClick(func() {
-								st.addKeyframeAtCurrentTime(s, proj)
-							})
-
-						if selectedKF != nil {
-							components.ActionButton("+0.1", components.ButtonGhost, p).
-								Label("video-kf-inc").
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() {
-									st.nudgeSelectedKeyframe(s, proj, 0.1)
-								})
-							components.ActionButton("-0.1", components.ButtonGhost, p).
-								Label("video-kf-dec").
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() {
-									st.nudgeSelectedKeyframe(s, proj, -0.1)
-								})
-						}
-					})
-				})
-
-				// 3. Audio Track
-				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(locales.VideoAudio()).Style(
-						style.Width(58),
-						style.NoShrink(true),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-					)
-					if len(proj.AudioTracks) == 0 {
-						myui.Text(locales.VideoNoAudioTracks()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.TextColor(p.Faint),
-						)
-					} else {
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							for _, tr := range proj.AudioTracks {
-								myui.Row().
-									Style(
-										style.Padding(3, 9, 3, 8),
-										style.Gap(5),
-										style.Align(style.Center),
-										style.Radius(6),
-										style.Background(p.Side),
-										style.BorderWidth(1),
-										style.BorderColor(p.Line),
-									).
-									Children(func() {
-										components.Icon("audio", 11, p.Muted)
-										myui.Text(tr.Label).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(11.5),
-											style.TextColor(p.Ink),
-											style.SingleLine(true),
-										)
-										myui.Textf("%d%%", int(math.Round(tr.Gain*100))).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(10.5),
-											style.TextColor(p.Faint),
-											style.SingleLine(true),
-										)
-									})
-							}
-						})
-					}
-				})
-			})
-		})
+	bizvideo.TimelineBar(p, bizvideo.TimelineBarProps{
+		CurrentTime:  currentTime,
+		DurationSecs: proj.DurationSecs,
+		FPS:          proj.FPS,
+		Playing:      playing,
+		Looping:      looping,
+		PlaybackRate: rate,
+		TimelineZoom: tlZoom,
+		SelectedKFID: selectedKFID,
+		Scenes:       proj.Scenes,
+		AudioTracks:  proj.AudioTracks,
+		Keyframes:    keyframes,
+		OnTogglePlay: func() {
+			st.mu.Lock()
+			st.Playing = !st.Playing
+			if st.Clock != nil {
+				if st.Playing {
+					st.Clock.Play()
+				} else {
+					st.Clock.Pause()
+				}
+			}
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnReplay: func() {
+			st.mu.Lock()
+			st.CurrentTime = 0
+			st.Playing = true
+			if st.Clock != nil {
+				st.Clock.SeekFrame(0)
+				st.Clock.Play()
+			}
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnStepFrame: func(delta int) {
+			st.seekRelativeFrames(s, proj, delta)
+		},
+		OnSeek: func(secs float64) {
+			st.seekTo(s, proj, secs)
+		},
+		OnZoomOut: func() {
+			st.mu.Lock()
+			st.TimelineZoom = math.Max(0.5, st.TimelineZoom/1.5)
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnZoomFit: func() {
+			st.mu.Lock()
+			st.TimelineZoom = 1.0
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnZoomIn: func() {
+			st.mu.Lock()
+			st.TimelineZoom = math.Min(4.0, st.TimelineZoom*1.5)
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnCycleRate: func() {
+			st.mu.Lock()
+			switch st.PlaybackRate {
+			case 1.0:
+				st.PlaybackRate = 2.0
+			case 2.0:
+				st.PlaybackRate = 0.5
+			default:
+				st.PlaybackRate = 1.0
+			}
+			if st.Clock != nil {
+				st.Clock.SetRate(st.PlaybackRate, time.Now())
+			}
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnToggleLoop: func() {
+			st.mu.Lock()
+			st.Looping = !st.Looping
+			if st.Clock != nil {
+				st.Clock.SetLoop(st.Looping, nil)
+			}
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnSelectScene: func(sc bizvideo.SceneTrack) {
+			st.seekTo(s, proj, sc.StartSecs)
+		},
+		OnSelectKeyframe: func(kf bizvideo.KeyframeItem) {
+			st.mu.Lock()
+			st.SelectedKFID = kf.ID
+			st.CurrentTime = kf.TimeSecs
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnAddKeyframe: func() {
+			st.addKeyframeAtCurrentTime(s, proj)
+		},
+		OnNudgeSelectedKF: func(delta float64) {
+			st.nudgeSelectedKeyframe(s, proj, delta)
+		},
+	})
 }
 
 func renderDollyInspectorPanel(
@@ -1899,37 +1578,16 @@ func renderNodePropStepper(
 	baseID string,
 	apply func(delta float64),
 ) {
-	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-		myui.Text(label).Style(
-			style.Width(52),
-			style.Font(components.DefaultTypography.Mono),
-			style.FontSize(11),
-			style.TextColor(p.Faint),
-		)
-		myui.Text(valueText).Style(
-			style.Grow(1),
-			style.Font(components.DefaultTypography.Mono),
-			style.FontSize(11),
-			style.TextColor(p.Ink),
-		)
-		myui.Row().Style(style.Gap(3)).Children(func() {
-			components.CompactIconButton("minus", "-"+label, components.CompactToneDefault, p).
-				Label(baseID + "-dec").
-				OnClick(func() {
-					st.mu.Lock()
-					apply(-1)
-					st.mu.Unlock()
-					st.bump(s)
-				})
-			components.CompactIconButton("add", "+"+label, components.CompactToneDefault, p).
-				Label(baseID + "-inc").
-				OnClick(func() {
-					st.mu.Lock()
-					apply(1)
-					st.mu.Unlock()
-					st.bump(s)
-				})
-		})
+	bizvideo.PropStepper(p, bizvideo.PropStepperProps{
+		Label:     label,
+		ValueText: valueText,
+		BaseID:    baseID,
+		OnStep: func(delta float64) {
+			st.mu.Lock()
+			apply(delta)
+			st.mu.Unlock()
+			st.bump(s)
+		},
 	})
 }
 
@@ -2149,15 +1807,7 @@ func (st *videoViewState) addKeyframeAtCurrentTime(s *shell.Shell, proj *dollyCa
 		Value:    1.0,
 	}
 	proj.Keyframes = append(proj.Keyframes, kf)
-	slices.SortFunc(proj.Keyframes, func(a, b dollyKeyframeItem) int {
-		if a.TimeSecs < b.TimeSecs {
-			return -1
-		}
-		if a.TimeSecs > b.TimeSecs {
-			return 1
-		}
-		return strings.Compare(a.ID, b.ID)
-	})
+	bizvideo.SortKeyframes(proj.Keyframes)
 	syncProjectKeyframeTracksLocked(proj)
 	st.SelectedKFID = id
 	st.mu.Unlock()
@@ -2166,30 +1816,17 @@ func (st *videoViewState) addKeyframeAtCurrentTime(s *shell.Shell, proj *dollyCa
 
 func (st *videoViewState) nudgeSelectedKeyframe(s *shell.Shell, proj *dollyCatalogEntry, delta float64) {
 	st.mu.Lock()
-	for i := range proj.Keyframes {
-		if proj.Keyframes[i].ID == st.SelectedKFID {
-			proj.Keyframes[i].Value = math.Max(0.1, math.Round((proj.Keyframes[i].Value+delta)*100)/100)
-			break
-		}
-	}
+	bizvideo.NudgeKeyframe(proj.Keyframes, st.SelectedKFID, delta)
 	syncProjectKeyframeTracksLocked(proj)
 	st.mu.Unlock()
 	st.bump(s)
 }
 
 func syncProjectKeyframeTracksLocked(proj *dollyCatalogEntry) {
-	if proj == nil || proj.Spec == nil {
+	if proj == nil {
 		return
 	}
-	kfs := make([]dolly.Keyframe, 0, len(proj.Keyframes))
-	for _, k := range proj.Keyframes {
-		kfs = append(kfs, dolly.Keyframe{T: k.TimeSecs, Value: k.Value, Ease: dolly.EaseEaseInOutCubic})
-	}
-	proj.Spec.Tracks = []dolly.DollyTrack{{
-		Target:    proj.Spec.Root.ID,
-		Property:  "scale",
-		Keyframes: kfs,
-	}}
+	bizvideo.SyncDollyScaleTrack(proj.Spec, proj.Keyframes)
 }
 
 func (st *videoViewState) createAndOpenProject(s *shell.Shell, name string) {
@@ -2743,16 +2380,7 @@ func formatDollyDuration(secs float64) string {
 }
 
 func formatTimecode(secs float64, fps int) string {
-	if secs < 0 || math.IsNaN(secs) {
-		secs = 0
-	}
-	if fps <= 0 {
-		fps = 60
-	}
-	totalFrames := int(math.Round(secs * float64(fps)))
-	frame := totalFrames % fps
-	whole := totalFrames / fps
-	return fmt.Sprintf("%02d:%02d.%02d", whole/60, whole%60, frame)
+	return bizvideo.FormatTimecode(secs, fps)
 }
 
 func defaultDollyScenes(dur float64) []dollySceneTrackItem {

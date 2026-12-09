@@ -2,12 +2,12 @@
 
 工作台三条核心业务线：田头群聊流（`internal/desktop/views/channels*.go`、`chat_*.go`）、运行中心与轨迹（`internal/desktop/views/sessions.go`）、工单看板与档案（`internal/desktop/views/{board*,agents,runtimes,projects*}.go`）。
 
-## 3.1 频道消息流与 Composer
+## 3.1 会话消息流与 Composer
 
-- **消息流（`internal/desktop/views/channels.go`、`channels_chatui.go`、`chat_feed.go`、`chat_model.go`）**：
-  - 全宽左对齐无气泡排布，靠左侧 `28px` 头像、名称与角色标签区分；同人连发折叠头，跨人/跨日/未读分界线恢复完整头；长消息超阈值自动折叠。
-  - 正文走 `internal/client/rich/markdown.go`，内嵌高亮代码块（超 16 行默认折叠）、Mermaid 图（`kit/pele`）、附件磁贴与引用条；离底超 `240px` 时锁定滚动并浮现回底按钮。
-- **输入栏（`internal/desktop/views/chat_composer.go`）**：
+- **组件与视图装配（`gui/components/biz/chat/`、`internal/desktop/views/channels*.go`、`chat_*.go`）**：
+  - 独立可复用的消息气泡、无框助手 Markdown、单行思考/工具行、审批/问答/方案卡片、任务雷达（`FloatingTaskHud`）、多代理面板（`SwarmPanel`）与多行输入器（`Composer`）沉淀在 `gui/components/biz/chat`；`internal/desktop/views/` 与 `gui/pages/` 仅做宏观布局装配、状态信号与 RPC 接线。
+  - Agent 会话流按时序 1:1 稳定渲染步骤：思考与工具行默认保持单行折叠（点击或切换详细模式才展开，流式过程中不自动展开/合并跳变）；助手回复与代码块在会话流内完整直出，不截断或插入 `Show all` 折叠按钮。
+- **输入栏（`gui/components/biz/chat/composer.go`、`internal/desktop/views/chat_composer.go`）**：
   - 行首 `/` 展开指令浮层（`z-20`）；`@` 提及规则与服务端 `internal/core/channel.go` 一致，邮箱不误触发、中文后直连 `@` 可触发。
   - 拖拽/粘贴附件经 SHA-256 去重挂载；`Enter` 发送、`Shift+Enter` 换行、空栏 `Up` 编辑上条、`Esc` 退出引用。
 

@@ -132,12 +132,13 @@ func parseRealGitWorktrees(repoPath, fallbackBranch string, changed, ahead, behi
 	out, err := runGitCommand(repoPath, "worktree", "list", "--porcelain")
 	if err != nil || strings.TrimSpace(out) == "" {
 		return []projectWorktreeItem{{
-			Path:    repoPath,
-			Branch:  fallbackBranch,
-			Main:    true,
-			Changed: changed,
-			Ahead:   ahead,
-			Behind:  behind,
+			Path:         repoPath,
+			ResolvedPath: filepath.Clean(repoPath),
+			Branch:       fallbackBranch,
+			Main:         true,
+			Changed:      changed,
+			Ahead:        ahead,
+			Behind:       behind,
 		}}
 	}
 
@@ -178,12 +179,13 @@ func parseRealGitWorktrees(repoPath, fallbackBranch string, changed, ahead, behi
 
 	if len(items) == 0 {
 		return []projectWorktreeItem{{
-			Path:    repoPath,
-			Branch:  fallbackBranch,
-			Main:    true,
-			Changed: changed,
-			Ahead:   ahead,
-			Behind:  behind,
+			Path:         repoPath,
+			ResolvedPath: filepath.Clean(repoPath),
+			Branch:       fallbackBranch,
+			Main:         true,
+			Changed:      changed,
+			Ahead:        ahead,
+			Behind:       behind,
 		}}
 	}
 
@@ -193,6 +195,11 @@ func parseRealGitWorktrees(repoPath, fallbackBranch string, changed, ahead, behi
 	for i := range items {
 		cleanItem := filepath.Clean(items[i].Path)
 		resolvedItem, _ := filepath.EvalSymlinks(cleanItem)
+		if resolvedItem != "" {
+			items[i].ResolvedPath = filepath.Clean(resolvedItem)
+		} else {
+			items[i].ResolvedPath = cleanItem
+		}
 		if cleanItem == cleanRepo || (resolvedRepo != "" && resolvedItem == resolvedRepo) {
 			items[i].Changed = changed
 			items[i].Ahead = ahead

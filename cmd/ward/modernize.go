@@ -31,7 +31,7 @@ func RunModernize(rootDir string, patterns []string) (*ModernizeReport, error) {
 		return nil, err
 	}
 	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 
 	loadCfg := &packages.Config{

@@ -1,7 +1,6 @@
 package views
 
 import (
-	"context"
 	"fmt"
 	"maps"
 	"os"
@@ -14,22 +13,32 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
-	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
+
+func normalizeWorktreeComparePath(p string) string {
+	clean := filepath.Clean(strings.TrimSpace(p))
+	// On macOS, /var and /tmp often resolve to /private/var and /private/tmp; normalize purely in memory.
+	if strings.HasPrefix(clean, "/private/var/") || strings.HasPrefix(clean, "/private/tmp/") {
+		return strings.TrimPrefix(clean, "/private")
+	}
+	return clean
+}
 
 func resolveSessionDiffBranch(sessCwd, primaryBranch string, worktrees []projectWorktreeItem) string {
 	if sessCwd == "" || len(worktrees) <= 1 {
 		return ""
 	}
 	cleanCwd := filepath.Clean(sessCwd)
-	resolvedCwd, _ := filepath.EvalSymlinks(cleanCwd)
+	normCwd := normalizeWorktreeComparePath(cleanCwd)
 	for _, wt := range worktrees {
 		cleanWT := filepath.Clean(wt.Path)
-		resolvedWT, _ := filepath.EvalSymlinks(cleanWT)
-		if cleanWT == cleanCwd || (resolvedCwd != "" && resolvedWT == resolvedCwd) {
+		if cleanWT == cleanCwd ||
+			(wt.ResolvedPath != "" && wt.ResolvedPath == cleanCwd) ||
+			normalizeWorktreeComparePath(cleanWT) == normCwd ||
+			(wt.ResolvedPath != "" && normalizeWorktreeComparePath(wt.ResolvedPath) == normCwd) {
 			if wt.Branch != "" && wt.Branch != primaryBranch {
 				return wt.Branch
 			}
@@ -39,245 +48,6 @@ func resolveSessionDiffBranch(sessCwd, primaryBranch string, worktrees []project
 	return ""
 }
 
-func renderSidebarSessionsList(
-	p components.Palette,
-	s *shell.Shell,
-	st *projectsViewState,
-	repo *projectRepoEntry,
-	worktrees []projectWorktreeItem,
-	isActiveRepo bool,
-	activeSessionIdx int,
-	sessions []workspace.SessionWorkspace,
-	menuOpenID string,
-	workingMap map[string]bool,
-	indentLeft float32,
-) {
-	for idx, sw := range sessions {
-		sIdx := idx
-		chatTab := sw.Chat
-		sid := sw.SessionID()
-		rowKey := fmt.Sprintf("%s-%d", repo.ID, sIdx)
-		if sid != "" {
-			rowKey = sid
-		}
-		rt := chatTab.Kind.Runtime
-		title := "Antigravity"
-		if chatTab.Kind.Title != nil && *chatTab.Kind.Title != "" {
-			title = *chatTab.Kind.Title
-		} else if rt != "" && rt != "antigravity" && rt != "agy" {
-			title = rt
-		}
-		sessSelected := isActiveRepo && activeSessionIdx == sIdx
-		isWorking := workingMap[sid]
-		sBg := style.Transparent
-		if sessSelected {
-			sBg = p.Selected
-		}
-
-		rowAttrs := []style.Attr{
-			style.Width(style.Percent(100)),
-			style.Height(30),
-			style.Padding(0, 6, 0, indentLeft),
-			style.Gap(6),
-			style.Align(style.Center),
-			style.Radius(6),
-			style.Background(sBg),
-		}
-		if sessSelected {
-			rowAttrs = append(rowAttrs, style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}))
-		} else {
-			rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
-		}
-
-		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
-			myui.Row().
-				Label("sidebar-session-row-" + rowKey).
-				Style(rowAttrs...).
-				Children(func() {
-					myui.ButtonBase().
-						Label("project-session-"+repo.Name+"-"+fmt.Sprintf("%d", sIdx)).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Height(28),
-							style.Gap(7),
-							style.Align(style.Center),
-							style.Cursor(style.CursorPointer),
-						).
-						OnClick(func() {
-							curDraft := st.ChatDraft.Peek()
-							saveSessionScrollMemo(st, st.lastFeedScrollSession)
-							st.mu.Lock()
-							st.saveActiveSessionUILocked(curDraft)
-							st.ActiveRepoID = repo.ID
-							st.SessionMenuOpenID = ""
-							repo.Layout.Activate(chatTab.ID)
-							wtChanged := false
-							if sessCwd := strings.TrimSpace(sw.CWD()); sessCwd != "" {
-								cleanCwd := filepath.Clean(sessCwd)
-								if info, err := os.Stat(cleanCwd); err == nil && info.IsDir() {
-									if filepath.Clean(repo.ActiveWorktree) != cleanCwd {
-										repo.ActiveWorktree = cleanCwd
-										st.SelectedCommitHash = ""
-										st.SelectedCommitDiff = ""
-										st.DiffOldText = ""
-										st.DiffNewText = ""
-										clear(st.ExpandedTreeDirs)
-										wtChanged = true
-									}
-								}
-							}
-							targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
-							nextDraft, nextFile := st.restoreSessionUILocked(targetKey, sw.Chat.Kind.Runtime)
-							st.mu.Unlock()
-							st.setWorkbenchSelectedSessionID(sid)
-							st.applyRestoredSessionSignals(nextDraft, nextFile)
-							st.hydrateRestoredSessionFilesAsync(s, repo)
-							st.schedulePersistProjectsState(s)
-							if wtChanged {
-								st.scheduleRepoDiskRefresh(s, repo)
-							}
-							if sid != "" {
-								if platform.IsAppRunning() {
-									st.mu.Lock()
-									tg := st.ensureTasksLocked()
-									st.mu.Unlock()
-									tg.Go("projects-session-events-"+sid, func(_ context.Context) {
-										_, _ = st.fetchSessionEventsAndWake(s, sid)
-									})
-								} else {
-									st.loadSessionEventsRPC(s, sid)
-								}
-							}
-							st.bump(s)
-						}).
-						Children(func() {
-							renderRuntimeEmblem(p, rt, sessSelected, isWorking)
-							weight := style.Weight(400)
-							fg := p.Muted
-							if sessSelected {
-								weight = style.Weight(500)
-								fg = p.Ink
-							}
-							myui.Text(title).Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(weight),
-								style.TextColor(fg),
-								style.SingleLine(true),
-								style.Overflow(style.Clip),
-							)
-							if !sessSelected && st.sessionHasUnsentDraft(repo, sid, chatTab.ID) {
-								renderSessionDraftBadge(p, s != nil && s.Locale == protocol.LocaleZh)
-							}
-							if diffBranch := resolveSessionDiffBranch(chatTab.Kind.CWD, repo.Branch, worktrees); diffBranch != "" {
-								myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
-									components.Icon("branch", 10, p.Faint)
-									myui.Text(projectsTruncateRunes(diffBranch, 10)).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(10),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
-								})
-							}
-						})
-
-					// Subtle ⋯ session context menu trigger
-					myui.ButtonBase().
-						Label("sidebar-session-more-"+rowKey).
-						Tooltip(locales.ProjectsSessionActions()).
-						Style(
-							style.Width(20),
-							style.Height(20),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-							style.Radius(4),
-							style.Cursor(style.CursorPointer),
-							style.NoShrink(true),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							st.mu.Lock()
-							if st.SessionMenuOpenID == rowKey {
-								st.SessionMenuOpenID = ""
-							} else {
-								st.SessionMenuOpenID = rowKey
-							}
-							st.mu.Unlock()
-							st.bump(s)
-						}).
-						Children(func() {
-							components.Icon("more", 12, p.Faint)
-						})
-				})
-
-			// Inline 5-item Session Action Popover
-			if menuOpenID == rowKey {
-				myui.Column().
-					Label("sidebar-session-menu-"+rowKey).
-					Style(
-						style.Margin(0, 6, 4, indentLeft),
-						style.Padding(4),
-						style.Gap(2),
-						style.Radius(8),
-						style.Background(p.Elevated),
-						style.BorderWidth(1),
-						style.BorderColor(p.LineStrong),
-					).
-					Children(func() {
-						sessionMenuItem(p, "log", locales.ProjectsOpenTrajectory(), "session-action-trajectory-"+rowKey, func() {
-							st.mu.Lock()
-							st.ActiveRepoID = repo.ID
-							st.SessionMenuOpenID = ""
-							st.RightPaneOpen = true
-							st.ActiveRightTab = rightTabTrajectory
-							repo.Layout.Activate(chatTab.ID)
-							st.mu.Unlock()
-							if sid != "" {
-								st.loadSessionEventsRPC(s, sid)
-							}
-							st.bump(s)
-						})
-						sessionMenuItem(p, "terminal", locales.ProjectsNewTerminalHere(), "session-action-terminal-"+rowKey, func() {
-							st.openNewRightTerminal(p, s, repo)
-						})
-						sessionMenuItem(p, "folder", locales.ProjectsRevealInFinder(), "session-action-finder-"+rowKey, func() {
-							st.mu.Lock()
-							st.SessionMenuOpenID = ""
-							st.mu.Unlock()
-							wt := repo.ActiveWorktree
-							if wt == "" {
-								wt = repo.Path
-							}
-							_ = platform.RevealInFileManager(wt)
-							st.bump(s)
-						})
-						sessionMenuItem(p, "copy", locales.ProjectsCopyPath(), "session-action-copy-"+rowKey, func() {
-							st.mu.Lock()
-							st.SessionMenuOpenID = ""
-							st.mu.Unlock()
-							wt := repo.ActiveWorktree
-							if wt == "" {
-								wt = repo.Path
-							}
-							platform.ClipboardWrite(wt)
-							st.bump(s)
-						})
-						sessionMenuItem(p, "close", locales.ProjectsCloseSession(), "close-session-"+repo.Name+"-"+fmt.Sprintf("%d", sIdx), func() {
-							st.mu.Lock()
-							st.SessionMenuOpenID = ""
-							st.mu.Unlock()
-							st.archiveSessionWithUndo(s, repo, chatTab.ID, sid)
-						})
-					})
-			}
-		})
-	}
-}
 
 func renderRuntimeEmblem(p components.Palette, runtime string, selected, working bool) {
 	myui.Box().
@@ -391,7 +161,7 @@ func renderProjectsTopBar(
 							st.mu.Lock()
 							st.SidebarVisible = true
 							st.mu.Unlock()
-							st.bump(s)
+							st.bumpDomains(s, projDomainNav)
 						})
 				}
 				if activeRepo != nil {
@@ -453,7 +223,7 @@ func renderProjectsTopBar(
 							st.mu.Lock()
 							st.RightPaneOpen = !st.RightPaneOpen
 							st.mu.Unlock()
-							st.bump(s)
+							st.bumpDomains(s, projDomainRightHub)
 						})
 				})
 			}
@@ -478,9 +248,13 @@ func sessionDraftKey(repo *projectRepoEntry, sessionID string) string {
 }
 
 func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
-	curRev := uint64(0)
-	if st.rev != nil {
-		curRev = st.rev.Peek()
+	curFeedRev := uint64(0)
+	if st.feedRev != nil {
+		curFeedRev = st.feedRev.Peek()
+	}
+	curComposerRev := uint64(0)
+	if st.composerRev != nil {
+		curComposerRev = st.composerRev.Peek()
 	}
 	shellRev := uint64(0)
 	if s != nil && s.Rev != nil {
@@ -522,10 +296,17 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 	}
 	if shouldApplyRestored {
 		st.mu.Unlock()
-		st.applyRestoredSessionSignals(restoredDraft, restoredFile)
+		if platform.IsAppRunning() && s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+			d, f := restoredDraft, restoredFile
+			s.Host.Update(func() {
+				st.applyRestoredSessionSignals(d, f)
+			})
+		} else {
+			st.applyRestoredSessionSignals(restoredDraft, restoredFile)
+		}
 		st.mu.Lock()
 	}
-	if st.cachedPaneHas && st.cachedPaneRev == curRev && st.cachedShellRev == shellRev && st.cachedPaneSessionID == activeSessionID && st.cachedPaneKey == paneKey {
+	if st.cachedPaneHas && st.cachedPaneFeedRev == curFeedRev && st.cachedPaneComposerRev == curComposerRev && st.cachedShellRev == shellRev && st.cachedPaneSessionID == activeSessionID && st.cachedPaneKey == paneKey {
 		cached := st.cachedPaneSnap
 		st.mu.Unlock()
 		return cached
@@ -652,33 +433,23 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		}
 		st.mu.Unlock()
 	}
-	mergedEvents := MergeSessionToolResults(events)
-
-	deniedSeqs := ComputeDeniedToolSeqs(mergedEvents)
-	turnDurations := ComputeTurnDurations(mergedEvents)
-	var lastTurnMs int64
-	for _, d := range turnDurations {
-		lastTurnMs = d
-	}
-	telemetry := ComputeChatTelemetry(mergedEvents, 200_000)
+	derived := st.sessionDerivedForEvents(activeSessionID, events)
+	mergedEvents := derived.mergedEvents
+	deniedSeqs := derived.deniedSeqs
+	turnDurations := derived.turnDurations
+	lastTurnMs := derived.lastTurnMs
+	telemetry := derived.telemetry
 
 	resolved = CollectResolvedRequestIDs(mergedEvents, resolved)
 	pendingPrompts, _ := CollectPendingPrompts(mergedEvents, resolved)
 	pendingPromptCount := len(pendingPrompts)
-	eventWorking := false
-	for _, ev := range mergedEvents {
-		if ev.Type == protocol.SessionEventTypeRunStart {
-			eventWorking = true
-		} else if ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
-			eventWorking = false
-		}
-	}
+	eventWorking := derived.eventWorking
 	// Newly created / empty resting sessions stay calm/idle unless actively streaming an in-flight turn.
 	working := eventWorking || localSendWorking || (liveWorking && len(mergedEvents) > 0)
 
-	todos := ExtractChatTodos(mergedEvents)
+	todos := derived.todos
 	subagents := ExtractHudSubagents(mergedEvents, working)
-	editedFiles := ExtractHudEditedFiles(mergedEvents)
+	editedFiles := derived.editedFiles
 	mentionedIssues := ExtractMentionedIssueNumbers(mergedEvents, st.ChatDraft.Peek(), 4)
 	hudIssues := ResolveHudIssues(issues, activeSessionID, mentionedIssues, 4)
 	hudSummary := SummarizeTaskHud(todos, subagents, swarm, hudIssues, editedFiles, pendingPromptCount, working)
@@ -729,13 +500,14 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		Repo:              repo,
 		ActiveRuntime:     activeRuntime,
 		Events:            mergedEvents,
+		FeedEntries:       derived.feedEntries,
 		EventsLoaded:      eventsLoaded,
 		ResolvedRequests:  resolved,
 		ExpandedKeys:      expanded,
 		CopiedKeys:        copiedKeys,
 		DeniedToolSeqs:    deniedSeqs,
 		TurnDurations:     turnDurations,
-		StepDurations:     ComputeStepDurations(mergedEvents),
+		StepDurations:     derived.stepDurations,
 		ActiveChildConvID: activeChildID,
 		ChildSteps:        childSteps,
 		FollowTail:        followTail,
@@ -755,7 +527,8 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 	}
 	st.mu.Lock()
 	st.cachedPaneHas = true
-	st.cachedPaneRev = curRev
+	st.cachedPaneFeedRev = curFeedRev
+	st.cachedPaneComposerRev = curComposerRev
 	st.cachedShellRev = shellRev
 	st.cachedPaneSessionID = activeSessionID
 	st.cachedPaneKey = paneKey
@@ -796,8 +569,8 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 				if s != nil && s.Rev != nil {
 					_ = s.Rev.Get()
 				}
-				if st.rev != nil {
-					_ = st.rev.Get()
+				if st.feedRev != nil {
+					_ = st.feedRev.Get()
 				}
 				snap := st.snapshotSessionPane(s)
 				if snap.Notice != "" {
@@ -805,7 +578,7 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 						st.mu.Lock()
 						st.SessionStatusNotice = ""
 						st.mu.Unlock()
-						st.bump(s)
+						st.bumpDomains(s, projDomainFeed)
 					}, p)
 				}
 
@@ -832,8 +605,11 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 						if s != nil && s.Rev != nil {
 							_ = s.Rev.Get()
 						}
-						if st.rev != nil {
-							_ = st.rev.Get()
+						if st.feedRev != nil {
+							_ = st.feedRev.Get()
+						}
+						if st.composerRev != nil {
+							_ = st.composerRev.Get()
 						}
 						snap := st.snapshotSessionPane(s)
 						FloatingTaskHud(p, s, st, snap.ComposerOpts)
@@ -857,8 +633,8 @@ func renderProjectTerminalPane(
 			trackSeqSig(s.BoardSeq)
 			trackShellRev(s)
 		}
-		if st.rev != nil {
-			_ = st.rev.Get()
+		if st.rightHubRev != nil {
+			_ = st.rightHubRev.Get()
 		}
 		st.mu.Lock()
 		repo := st.activeRepoLocked()
@@ -939,7 +715,7 @@ func renderProjectTerminalPane(
 								if !open {
 									ptyHandle.EndSearch()
 								}
-								st.bump(s)
+								st.bumpDomains(s, projDomainRightHub)
 							})
 						components.ActionButton("Ctrl+C", components.ButtonSecondary, p).
 							Label("projects-term-ctrlc").
@@ -969,7 +745,7 @@ func renderProjectTerminalPane(
 								st.closePTYLocked(termID)
 								st.ensurePTYLocked(s, termID, wt, p.Terminal)
 								st.mu.Unlock()
-								st.bump(s)
+								st.bumpDomains(s, projDomainRightHub)
 							})
 						components.IconButton("close", locales.CommonClose(), false, p).
 							Label("projects-term-close").
@@ -980,7 +756,7 @@ func renderProjectTerminalPane(
 									st.ActiveRightTab = rightTabFiles
 								}
 								st.mu.Unlock()
-								st.bump(s)
+								st.bumpDomains(s, projDomainRightHub)
 							})
 					})
 				})
@@ -1039,7 +815,7 @@ func renderProjectTerminalPane(
 										ptyHandle.searchOpen = false
 										ptyHandle.mu.Unlock()
 										ptyHandle.EndSearch()
-										st.bump(s)
+										st.bumpDomains(s, projDomainRightHub)
 									})
 							})
 					}
@@ -1231,8 +1007,11 @@ func renderRightHubPane(
 				if s != nil && s.Rev != nil {
 					_ = s.Rev.Get()
 				}
-				if st.rev != nil {
-					_ = st.rev.Get()
+				if st.rightHubRev != nil {
+					_ = st.rightHubRev.Get()
+				}
+				if st.activeRightTabSig != nil {
+					_ = st.activeRightTabSig.Get()
 				}
 				st.mu.Lock()
 				repo := st.activeRepoLocked()
@@ -1255,12 +1034,14 @@ func renderRightHubPane(
 				if s != nil && s.Rev != nil {
 					_ = s.Rev.Get()
 				}
-				if st.rev != nil {
-					_ = st.rev.Get()
+				var tab rightHubTab
+				if st.activeRightTabSig != nil {
+					tab = st.activeRightTabSig.Get()
+				} else {
+					st.mu.Lock()
+					tab = st.ActiveRightTab
+					st.mu.Unlock()
 				}
-				st.mu.Lock()
-				tab := st.ActiveRightTab
-				st.mu.Unlock()
 				if tab == "" {
 					tab = rightTabFiles
 				}
@@ -1274,8 +1055,11 @@ func renderRightHubPane(
 					if s != nil && s.Rev != nil {
 						_ = s.Rev.Get()
 					}
-					if st.rev != nil {
-						_ = st.rev.Get()
+					if st.rightHubRev != nil {
+						_ = st.rightHubRev.Get()
+					}
+					if tab == rightTabTrajectory && st.feedRev != nil {
+						_ = st.feedRev.Get()
 					}
 					st.mu.Lock()
 					repo := st.activeRepoLocked()
@@ -1426,7 +1210,7 @@ func renderRightHubTabBar(
 					st.mu.Lock()
 					st.RightPaneOpen = false
 					st.mu.Unlock()
-					st.bump(s)
+					st.bumpDomains(s, projDomainRightHub)
 				}).
 				Children(func() {
 					components.Icon("close", 12, p.Faint)

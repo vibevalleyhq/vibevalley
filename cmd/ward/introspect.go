@@ -58,7 +58,7 @@ type GraphReport struct {
 // BuildGraphReport builds the local Go package import graph under root using `go list -json`.
 func BuildGraphReport(root string, patterns []string, cfg GuardConfig) (GraphReport, error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	args := append([]string{"list", "-json"}, patterns...)
 	cmd := exec.Command("go", args...)

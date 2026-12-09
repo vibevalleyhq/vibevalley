@@ -2,7 +2,6 @@ package views
 
 import (
 	"fmt"
-	"math"
 	"slices"
 	"strings"
 	"sync"
@@ -13,20 +12,61 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/gui/components/biz/chat"
 )
 
-type sessionScrollMemo struct {
-	y          float32
-	followTail bool
-	saved      bool
+type chatFeedRowKind uint8
+
+const (
+	chatFeedRowLoadEarlier chatFeedRowKind = iota
+	chatFeedRowStep
+	chatFeedRowNextSteps
+	chatFeedRowOptimisticMsg
+	chatFeedRowSubagentTranscript
+	chatFeedRowWorking
+)
+
+// chatFeedRowItem is a strictly comparable value struct passed to myui.List so
+// MyGo's sameItem comparison uses O(1) Go == and preserves unchanged mounted rows.
+type chatFeedRowItem struct {
+	Key             string
+	SessionID       string
+	Kind            chatFeedRowKind
+	Seq             int64
+	LocalID         string
+	ContentSig      uint64
+	Expanded        bool
+	OutputExpanded  bool
+	Copied          bool
+	OutputCopied    bool
+	Denied          bool
+	DurationMs      int64
+	Trailing        bool
+	Streaming       bool
+	Working         bool
+	HasTaskHud      bool
+	Verbose         bool
+	Zh              bool
+	ActiveRuntime   string
+	RepoID          string
+	WorkSummaryText string
 }
 
-type prependScrollAnchor struct {
-	sessionID string
-	oldY      float32
-	oldMaxY   float32
-	armed     bool
+type chatFeedPayloadCache struct {
+	opts          ChatFeedOptions
+	entries       []ChatFeedEntry
+	entryByKey    map[string]ChatFeedEntry
+	lastUserBySeq map[int64]*protocol.SessionEvent
+	optByID       map[string]optimisticUserMsg
+	rowIndexBySeq map[int64]int
+	rows          []chatFeedRowItem
+}
+
+type sessionScrollMemo struct {
+	rowKey     string
+	rowIndex   int
+	followTail bool
+	saved      bool
 }
 
 type optimisticUserMsg struct {
@@ -52,9 +92,10 @@ type optimisticPermNotice struct {
 type chatUXState struct {
 	mu                 sync.Mutex
 	scrollBySession    map[string]sessionScrollMemo
-	prependAnchor      *prependScrollAnchor
-	turnElements       map[string]map[int64]myui.Element
-	feedContentEl      myui.Element
+	chatList           *myui.ListElement[chatFeedRowItem, string]
+	lastListSessionID  string
+	lastListRows       []chatFeedRowItem
+	payload            *chatFeedPayloadCache
 	optimisticMsgs     map[string][]optimisticUserMsg
 	optimisticPerms    map[string]optimisticPermNotice
 	retryDeadlines     map[int64]time.Time
@@ -77,7 +118,6 @@ func chatUXFor(st *projectsViewState) *chatUXState {
 	}
 	ux := &chatUXState{
 		scrollBySession: make(map[string]sessionScrollMemo),
-		turnElements:    make(map[string]map[int64]myui.Element),
 		optimisticMsgs:  make(map[string][]optimisticUserMsg),
 		optimisticPerms: make(map[string]optimisticPermNotice),
 		retryDeadlines:  make(map[int64]time.Time),
@@ -87,125 +127,185 @@ func chatUXFor(st *projectsViewState) *chatUXState {
 	return ux
 }
 
-// --- #027 Session scroll continuity ---
+func setChatFeedList(st *projectsViewState, list *myui.ListElement[chatFeedRowItem, string]) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	ux.chatList = list
+	ux.mu.Unlock()
+}
+
+func clearChatFeedList(st *projectsViewState, list *myui.ListElement[chatFeedRowItem, string]) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	if ux.chatList == list {
+		ux.chatList = nil
+	}
+	ux.mu.Unlock()
+}
+
+func setChatFeedPayload(st *projectsViewState, payload *chatFeedPayloadCache) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	ux.payload = payload
+	ux.mu.Unlock()
+}
+
+func getChatFeedPayload(st *projectsViewState) *chatFeedPayloadCache {
+	if st == nil {
+		return nil
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	p := ux.payload
+	ux.mu.Unlock()
+	return p
+}
 
 func saveSessionScrollMemo(st *projectsViewState, sessionID string) {
-	if st == nil || sessionID == "" || st.ChatScroll == nil {
+	if st == nil || sessionID == "" {
 		return
 	}
-	y := myui.Untrack(func() float32 { return st.ChatScroll.Y() })
-	st.mu.Lock()
-	follow := st.ChatFollowTail
-	st.mu.Unlock()
 	ux := chatUXFor(st)
 	ux.mu.Lock()
-	ux.scrollBySession[sessionID] = sessionScrollMemo{y: y, followTail: follow, saved: true}
+	list := ux.chatList
+	var rows []chatFeedRowItem
+	if ux.payload != nil && ux.payload.opts.SessionID == sessionID {
+		rows = ux.payload.rows
+	}
+	ux.mu.Unlock()
+	if list == nil || !list.Valid() {
+		return
+	}
+	atEnd := myui.Untrack(func() bool { return list.AtEnd() })
+	first, _ := list.Visible()
+	memo := sessionScrollMemo{
+		rowIndex:   first,
+		followTail: atEnd,
+		saved:      true,
+	}
+	if first >= 0 && first < len(rows) {
+		memo.rowKey = rows[first].Key
+	}
+	ux.mu.Lock()
+	ux.scrollBySession[sessionID] = memo
 	ux.mu.Unlock()
 }
 
-func applySessionScrollTransition(st *projectsViewState, prevSessionID, nextSessionID string) (restored bool, targetY float32, followTail bool) {
+func applyChatListSessionTransition(
+	st *projectsViewState,
+	list *myui.ListElement[chatFeedRowItem, string],
+	rows []chatFeedRowItem,
+) {
+	if st == nil || list == nil || !list.Valid() || len(rows) == 0 {
+		return
+	}
+	nextSess := rows[0].SessionID
 	ux := chatUXFor(st)
-	if prevSessionID != "" && st.ChatScroll != nil {
-		prevY := myui.Untrack(func() float32 { return st.ChatScroll.Y() })
-		st.mu.Lock()
-		prevFollow := st.ChatFollowTail
-		st.mu.Unlock()
+	ux.mu.Lock()
+	prevSess := ux.lastListSessionID
+	prevRows := ux.lastListRows
+	ux.lastListRows = rows
+	if prevSess == nextSess {
+		ux.mu.Unlock()
+		return
+	}
+	_, prevAlreadySaved := ux.scrollBySession[prevSess]
+	ux.lastListSessionID = nextSess
+	memo, hasMemo := ux.scrollBySession[nextSess]
+	ux.mu.Unlock()
+
+	if prevSess != "" && !prevAlreadySaved && len(prevRows) > 0 {
+		atEnd := myui.Untrack(func() bool { return list.AtEnd() })
+		first, _ := list.Visible()
+		m := sessionScrollMemo{rowIndex: first, followTail: atEnd, saved: true}
+		if first >= 0 && first < len(prevRows) {
+			m.rowKey = prevRows[first].Key
+		}
 		ux.mu.Lock()
-		ux.scrollBySession[prevSessionID] = sessionScrollMemo{y: prevY, followTail: prevFollow, saved: true}
+		ux.scrollBySession[prevSess] = m
 		ux.mu.Unlock()
 	}
-	ux.mu.Lock()
-	memo, ok := ux.scrollBySession[nextSessionID]
-	ux.mu.Unlock()
-	if ok && memo.saved && !memo.followTail {
-		return true, memo.y, false
-	}
-	return false, math.MaxFloat32, true
-}
 
-// --- #025 Load-earlier scroll anchor compensation ---
+	st.mu.Lock()
+	st.lastFeedScrollSession = nextSess
+	st.ChatFollowTail = !hasMemo || !memo.saved || memo.followTail
+	st.mu.Unlock()
 
-func armPrependScrollAnchor(st *projectsViewState, sessionID string) {
-	if st == nil || sessionID == "" || st.ChatScroll == nil {
+	if hasMemo && memo.saved && !memo.followTail {
+		targetIdx := min(max(0, memo.rowIndex), len(rows)-1)
+		if memo.rowKey != "" {
+			for i := range rows {
+				if rows[i].Key == memo.rowKey {
+					targetIdx = i
+					break
+				}
+			}
+		}
+		list.HoldPlace()
+		list.ScrollTo(targetIdx, style.Start)
 		return
 	}
-	oldY := myui.Untrack(func() float32 { return st.ChatScroll.Y() })
-	oldMaxY := myui.Untrack(func() float32 { return st.ChatScroll.MaxY() })
+	list.ScrollToEnd()
+}
+
+func scrollChatListToEnd(st *projectsViewState) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.chatList
+	ux.mu.Unlock()
+	if list != nil && list.Valid() {
+		list.ScrollToEnd()
+	}
+}
+
+func holdChatFeedPlace(st *projectsViewState) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.chatList
+	ux.mu.Unlock()
+	if list != nil && list.Valid() {
+		list.HoldPlace()
+	}
+}
+
+func scrollChatFeedToTurn(st *projectsViewState, sessionID string, seq int64, fallbackEntryIndex int) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.chatList
+	payload := ux.payload
+	ux.mu.Unlock()
+	if list == nil || !list.Valid() || payload == nil || len(payload.rows) == 0 {
+		return
+	}
+	targetIdx, ok := payload.rowIndexBySeq[seq]
+	if !ok {
+		targetIdx = min(max(0, fallbackEntryIndex), len(payload.rows)-1)
+	}
 	st.mu.Lock()
 	st.ChatFollowTail = false
 	st.mu.Unlock()
-	ux := chatUXFor(st)
-	ux.mu.Lock()
-	ux.prependAnchor = &prependScrollAnchor{
-		sessionID: sessionID,
-		oldY:      oldY,
-		oldMaxY:   oldMaxY,
-		armed:     true,
-	}
-	ux.mu.Unlock()
+	list.HoldPlace()
+	list.ScrollTo(targetIdx, style.Start)
+	_ = sessionID
 }
-
-func consumePrependScrollAnchor(st *projectsViewState, newMaxY float32) (float32, bool) {
-	ux := chatUXFor(st)
-	ux.mu.Lock()
-	defer ux.mu.Unlock()
-	a := ux.prependAnchor
-	if a == nil || !a.armed {
-		return 0, false
-	}
-	delta := newMaxY - a.oldMaxY
-	if delta <= 0 {
-		return 0, false
-	}
-	ux.prependAnchor = nil
-	return a.oldY + delta, true
-}
-
-// --- #032 Exact TurnNavigator Y anchor tracking ---
-
-func recordFeedContentElement(st *projectsViewState, el myui.Element) {
-	ux := chatUXFor(st)
-	ux.mu.Lock()
-	ux.feedContentEl = el
-	ux.mu.Unlock()
-}
-
-func recordTurnElement(st *projectsViewState, sessionID string, seq int64, el myui.Element) {
-	if st == nil || sessionID == "" || seq <= 0 {
-		return
-	}
-	ux := chatUXFor(st)
-	ux.mu.Lock()
-	m := ux.turnElements[sessionID]
-	if m == nil {
-		m = make(map[int64]myui.Element)
-		ux.turnElements[sessionID] = m
-	}
-	m[seq] = el
-	ux.mu.Unlock()
-}
-
-func resolveTurnTargetY(st *projectsViewState, sessionID string, seq int64, fallbackRatio float32) float32 {
-	maxY := myui.Untrack(func() float32 { return st.ChatScroll.MaxY() })
-	ux := chatUXFor(st)
-	ux.mu.Lock()
-	el := ux.turnElements[sessionID][seq]
-	host := ux.feedContentEl
-	ux.mu.Unlock()
-	if el.Valid() && host.Valid() {
-		relY := el.Bounds().Y - host.Bounds().Y - 16
-		if relY < 0 {
-			relY = 0
-		}
-		if maxY > 0 && relY > maxY {
-			relY = maxY
-		}
-		return relY
-	}
-	return maxY * fallbackRatio
-}
-
-// --- #049 Optimistic User Message tracking & rendering ---
 
 func pushOptimisticUserMessage(st *projectsViewState, sessionID, sendKey, text string, attachments []string) string {
 	if st == nil || sessionID == "" {
@@ -319,84 +419,24 @@ func optimisticMessagesSnapshot(st *projectsViewState, sessionID string) []optim
 	return append([]optimisticUserMsg(nil), src...)
 }
 
-func renderOptimisticUserBubbles(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatFeedOptions) {
-	msgs := optimisticMessagesSnapshot(st, opts.SessionID)
-	if len(msgs) == 0 {
-		return
-	}
+func renderOptimisticUserBubble(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatFeedOptions, m optimisticUserMsg) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	for _, msg := range msgs {
-		m := msg
-		failed := m.status == "failed"
-		borderCol := p.Line
-		bgCol := p.Side
-		if failed {
-			borderCol = p.Berry
-			bgCol = p.BadSoft
-		}
-		myui.Column().
-			Label("chat-optimistic-msg-"+m.localID).
-			Style(style.Width(style.Percent(100)), style.Align(style.End), style.Gap(4)).
-			Children(func() {
-				myui.Column().
-					Style(
-						style.MaxWidth(580),
-						style.Padding(8, 12, 8, 12),
-						style.Gap(5),
-						style.Radius(12),
-						style.Background(bgCol),
-						style.BorderWidth(1),
-						style.BorderColor(borderCol),
-					).
-					Children(func() {
-						if strings.TrimSpace(m.text) != "" {
-							myui.Text(m.text).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(14),
-								style.LineHeight(1.5),
-								style.TextColor(p.Ink),
-							)
-						}
-						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							if failed {
-								components.Icon("warn", 11, p.Berry)
-								errLabel := chatPickLoc(zh, "发送失败", "Send failed")
-								if m.errMsg != "" {
-									errLabel += " · " + projectsTruncateRunes(m.errMsg, 40)
-								}
-								myui.Text(errLabel).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Berry),
-								)
-								components.ActionButtonWithIcon("retry", chatPickLoc(zh, "重发", "Retry"), components.ButtonSecondary, p).
-									Label("chat-optimistic-retry-"+m.localID).
-									Style(style.Height(22), style.PaddingX(8)).
-									OnClick(func() {
-										removeOptimisticUserMessage(st, m.sessionID, m.localID)
-										st.sendSessionPromptToSessionRPC(s, opts.Repo, m.sessionID, m.text, m.attachments, false)
-									})
-								components.CompactIconButton("close", locales.CommonDismiss(), components.CompactToneDefault, p).
-									Label("chat-optimistic-dismiss-" + m.localID).
-									OnClick(func() {
-										removeOptimisticUserMessage(st, m.sessionID, m.localID)
-										st.bump(s)
-									})
-							} else {
-								components.Icon("clock", 11, p.Faint)
-								myui.Text(chatPickLoc(zh, "发送中…", "Sending…")).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Faint),
-								)
-							}
-						})
-					})
-			})
+	item := chat.OptimisticMessage{
+		LocalID:     m.localID,
+		SessionID:   m.sessionID,
+		Text:        m.text,
+		Attachments: m.attachments,
+		Failed:      m.status == "failed",
+		ErrMsg:      m.errMsg,
 	}
+	chat.OptimisticUserBubbles(p, []chat.OptimisticMessage{item}, zh, func(cur chat.OptimisticMessage) {
+		removeOptimisticUserMessage(st, cur.SessionID, cur.LocalID)
+		st.sendSessionPromptToSessionRPC(s, opts.Repo, cur.SessionID, cur.Text, cur.Attachments, false)
+	}, func(cur chat.OptimisticMessage) {
+		removeOptimisticUserMessage(st, cur.SessionID, cur.LocalID)
+		st.bumpDomains(s, projDomainFeed)
+	})
 }
-
-// --- #059 Optimistic Permission Resolution ---
 
 func recordOptimisticPermission(st *projectsViewState, sessionID string, req protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision) {
 	if st == nil || req.RequestId == "" {
@@ -425,16 +465,16 @@ func clearOptimisticPermission(st *projectsViewState, requestID string) {
 	ux.mu.Unlock()
 }
 
-func renderOptimisticPermStrip(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatFeedOptions) {
+func collectOptimisticPermNotices(st *projectsViewState, opts ChatFeedOptions) []chat.OptimisticPermNotice {
 	ux := chatUXFor(st)
 	ux.mu.Lock()
-	var items []optimisticPermNotice
+	defer ux.mu.Unlock()
+	var out []chat.OptimisticPermNotice
 	now := time.Now().UnixMilli()
 	for id, notice := range ux.optimisticPerms {
 		if notice.sessionID != opts.SessionID {
 			continue
 		}
-		// Auto-expire once server echoes permission/resolved or after 15s.
 		if now-notice.at > 15_000 {
 			delete(ux.optimisticPerms, id)
 			continue
@@ -450,53 +490,14 @@ func renderOptimisticPermStrip(p components.Palette, s *shell.Shell, st *project
 			delete(ux.optimisticPerms, id)
 			continue
 		}
-		items = append(items, notice)
+		out = append(out, chat.OptimisticPermNotice{
+			RequestID: notice.requestID,
+			Tool:      notice.tool,
+			Decision:  string(notice.decision),
+		})
 	}
-	ux.mu.Unlock()
-	if len(items) == 0 {
-		return
-	}
-	zh := s != nil && s.Locale == protocol.LocaleZh
-	for _, it := range items {
-		icon := "ticked"
-		col := p.OkInk
-		lbl := chatPickLoc(zh, "已允许 · 等待执行", "Allowed · waiting to execute")
-		if it.decision == protocol.SessionPermissionDecisionAllowAlways {
-			lbl = chatPickLoc(zh, "已总是允许 · 等待执行", "Always allowed · waiting to execute")
-		} else if it.decision == protocol.SessionPermissionDecisionDeny {
-			icon = "cross"
-			col = p.WarnInk
-			lbl = chatPickLoc(zh, "已拒绝 · 等待继续", "Denied · waiting to continue")
-		}
-		if it.tool != "" {
-			lbl += " · " + it.tool
-		}
-		myui.Row().
-			Label("chat-perm-optimistic-"+it.requestID).
-			Style(
-				style.Width(style.Percent(100)),
-				style.Padding(5, 10, 5, 10),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.Radius(7),
-				style.Background(p.Side),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
-			).
-			Children(func() {
-				components.Icon(icon, 12, col)
-				myui.Text(lbl).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11.5),
-					style.FontWeight(500),
-					style.TextColor(p.Muted),
-					style.SingleLine(true),
-				)
-			})
-	}
+	return out
 }
-
-// --- #003 Top Bar Branch + Staged/Unstaged Diff Pill ---
 
 func computeRepoDiffBreakdown(repo *projectRepoEntry) (stagedAdd, stagedDel, unstagedAdd, unstagedDel, stagedCount, unstagedCount int) {
 	if repo == nil {

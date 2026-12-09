@@ -422,24 +422,6 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 	if focusPath != "big.go" || focusLine != 25 || !time.Now().Before(focusUntil) {
 		t.Fatalf("expected file focus highlight on big.go:25, got path=%q line=%d until=%v", focusPath, focusLine, focusUntil)
 	}
-
-	// #101: Terminal tail extraction caps at 40 non-empty lines & detects error markers
-	var termOut strings.Builder
-	for i := 1; i <= 60; i++ {
-		termOut.WriteString("log line\n")
-	}
-	termOut.WriteString("FAIL\tpkg/foo\t0.12s\npanic: boom\nexit status 1\n")
-	tail := extractTerminalTailLines(termOut.String(), 40)
-	if n := len(strings.Split(tail, "\n")); n != 40 {
-		t.Fatalf("expected 40 tail lines, got %d", n)
-	}
-	if !hasTerminalErrorSignal(tail) {
-		t.Fatalf("expected hasTerminalErrorSignal=true for panic/exit status tail")
-	}
-	prompt := formatTerminalErrorPrompt(tail, true)
-	if !strings.Contains(prompt, "panic: boom") {
-		t.Fatalf("expected formatted terminal error prompt to contain error tail")
-	}
 }
 
 func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
@@ -627,15 +609,6 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 	sh.Navigate(string(shell.RouteProjects))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	defer tester.Close()
-	tester.Frame()
-
-	// Expand the folded activity group so all 4 individual 读/写/改/删 rows render visibly.
-	for _, txt := range tester.Texts() {
-		if strings.Contains(txt, "读 file_link.go") {
-			_ = tester.Click(txt)
-			break
-		}
-	}
 	tester.Frame()
 	if shotsDir := os.Getenv("VV_PV_SHOTS_DIR"); shotsDir != "" {
 		if f, err := os.Create(filepath.Join(shotsDir, "vdp-file-ops-and-diff.png")); err == nil {

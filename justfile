@@ -59,7 +59,7 @@ ward *args:
 
 [group('check')]
 fmt:
-    gofmt -w cmd internal kit assets tests
+    gofmt -w cmd gui internal kit assets tests
 
 # ── build / run ──────────────────────────────────────────────────────────────
 

@@ -25,10 +25,6 @@ import (
 // ── #045, #056, #066: Keyboard Session Switching, Optimistic New, Archive Undo
 
 func (st *projectsViewState) cycleActiveRepoSession(s *shell.Shell, delta int) bool {
-	curDraft := ""
-	if st.ChatDraft != nil {
-		curDraft = st.ChatDraft.Peek()
-	}
 	st.mu.Lock()
 	repo := st.activeRepoLocked()
 	if repo == nil || len(repo.Layout.Sessions) <= 1 {
@@ -38,30 +34,13 @@ func (st *projectsViewState) cycleActiveRepoSession(s *shell.Shell, delta int) b
 	n := len(repo.Layout.Sessions)
 	nextIdx := (repo.Layout.ActiveSession + delta + n) % n
 	target := repo.Layout.Sessions[nextIdx]
-	st.saveActiveSessionUILocked(curDraft)
-	repo.Layout.Activate(target.Chat.ID)
+	tabID := target.Chat.ID
 	sid := target.SessionID()
-	targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
-	nextDraft, nextFile := st.restoreSessionUILocked(targetKey, target.Chat.Kind.Runtime)
+	cwd := target.CWD()
+	rt := target.Chat.Kind.Runtime
 	st.mu.Unlock()
 
-	st.setWorkbenchSelectedSessionID(sid)
-	st.applyRestoredSessionSignals(nextDraft, nextFile)
-	st.hydrateRestoredSessionFilesAsync(s, repo)
-	st.schedulePersistProjectsState(s)
-	if sid != "" {
-		if platform.IsAppRunning() {
-			st.mu.Lock()
-			tg := st.ensureTasksLocked()
-			st.mu.Unlock()
-			tg.Go("projects-session-events-"+sid, func(_ context.Context) {
-				_, _ = st.fetchSessionEventsAndWake(s, sid)
-			})
-		} else {
-			st.loadSessionEventsRPC(s, sid)
-		}
-	}
-	st.bump(s)
+	st.activateSession(s, repo, tabID, sid, cwd, rt, false)
 	return true
 }
 
@@ -313,7 +292,7 @@ func (st *projectsViewState) markFileFocusHighlight(s *shell.Shell, cleanPath st
 			select {
 			case <-ctx.Done():
 			case <-timer.C:
-				st.wakeFromBackground(s)
+				st.wakeDomainsFromBackground(s, projDomainRightHub)
 			}
 		})
 	}
@@ -428,7 +407,7 @@ func (st *projectsViewState) toggleStageFileOptimistic(s *shell.Shell, repo *pro
 		st.SelectedDiffStaged = nextStaged
 	}
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 
 	runGit := func() {
 		var err error
@@ -449,12 +428,12 @@ func (st *projectsViewState) toggleStageFileOptimistic(s *shell.Shell, repo *pro
 	if platform.IsAppRunning() {
 		st.runBackgroundTask("git-stage-"+cur.Path, func(context.Context) {
 			runGit()
-			st.wakeFromBackground(s)
+			st.wakeDomainsFromBackground(s, projDomainRightHub)
 		})
 		return
 	}
 	runGit()
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 }
 
 func (st *projectsViewState) discardUnstagedFileWithUndo(s *shell.Shell, repo *projectRepoEntry, wt string, cur projectGitChange) {
@@ -479,14 +458,14 @@ func (st *projectsViewState) discardUnstagedFileWithUndo(s *shell.Shell, repo *p
 		st.mu.Lock()
 		st.CommitNotice = err.Error()
 		st.mu.Unlock()
-		st.bump(s)
+		st.bumpDomains(s, projDomainRightHub)
 		return
 	}
 	st.mu.Lock()
 	st.ux.DiscardUndoStack = append(st.ux.DiscardUndoStack, snap)
 	st.mu.Unlock()
 	st.refreshRepoDiskState(repo)
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 	if s != nil {
 		title, undoLbl := "File restored", "Undo discard"
 		if s.Locale == protocol.LocaleZh {
@@ -502,7 +481,7 @@ func (st *projectsViewState) discardUnstagedFileWithUndo(s *shell.Shell, repo *p
 				_ = os.Remove(target)
 			}
 			st.refreshRepoDiskState(repo)
-			st.bump(s)
+			st.bumpDomains(s, projDomainRightHub)
 		})
 	}
 }
@@ -538,7 +517,7 @@ func renderNonGitEmptyState(p components.Palette, s *shell.Shell, st *projectsVi
 					st.mu.Lock()
 					st.CommitNotice = err.Error()
 					st.mu.Unlock()
-					st.bump(s)
+					st.bumpDomains(s, projDomainRightHub)
 					return
 				}
 				st.refreshRepoDiskState(repo)
@@ -549,7 +528,7 @@ func renderNonGitEmptyState(p components.Palette, s *shell.Shell, st *projectsVi
 					st.CommitNotice = "Initialized Git repository"
 				}
 				st.mu.Unlock()
-				st.bump(s)
+				st.bumpDomains(s, projDomainRightHub)
 			})
 	})
 }
@@ -646,109 +625,4 @@ func buildGitDiffReviewPrompt(wt string, changes []projectGitChange, zh bool) st
 		b.WriteString("\n```")
 	}
 	return b.String()
-}
-
-func extractTerminalTailLines(raw string, maxLines int) string {
-	if maxLines <= 0 {
-		maxLines = 40
-	}
-	var nonEmpty []string
-	for line := range strings.SplitSeq(strings.ReplaceAll(raw, "\r\n", "\n"), "\n") {
-		trimmed := strings.TrimRight(line, " \t\r")
-		if strings.TrimSpace(trimmed) != "" {
-			nonEmpty = append(nonEmpty, trimmed)
-		}
-	}
-	if len(nonEmpty) > maxLines {
-		nonEmpty = nonEmpty[len(nonEmpty)-maxLines:]
-	}
-	return strings.Join(nonEmpty, "\n")
-}
-
-func hasTerminalErrorSignal(tail string) bool {
-	low := strings.ToLower(tail)
-	for _, kw := range []string{"error:", "fail", "panic:", "exception", "exit status", "command not found", "syntax error", "traceback", "fatal:"} {
-		if strings.Contains(low, kw) {
-			return true
-		}
-	}
-	return false
-}
-
-func formatTerminalErrorPrompt(tail string, zh bool) string {
-	if zh {
-		return "请帮我排查以下终端最近输出的报错信息，并给出修复建议：\n\n```text\n" + tail + "\n```"
-	}
-	return "Please help diagnose and fix this recent terminal error output:\n\n```text\n" + tail + "\n```"
-}
-
-func (st *projectsViewState) sendTerminalErrorToComposer(s *shell.Shell) bool {
-	zh := s != nil && s.Locale == protocol.LocaleZh
-	h := activeProjectPTYHandle(st)
-	raw := ""
-	if h != nil {
-		raw = h.Text()
-	}
-	tail := extractTerminalTailLines(raw, 40)
-	if tail == "" {
-		st.mu.Lock()
-		if zh {
-			st.SessionStatusNotice = "终端暂无可提取的日志输出"
-		} else {
-			st.SessionStatusNotice = "No terminal output to send yet"
-		}
-		st.mu.Unlock()
-		st.bump(s)
-		return false
-	}
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(formatTerminalErrorPrompt(tail, zh))
-	}
-	st.focusComposerInput()
-	st.bump(s)
-	return true
-}
-
-func renderTerminalIntentBar(p components.Palette, s *shell.Shell, st *projectsViewState) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
-	myui.Dynamic(func() {
-		if st.rev != nil {
-			_ = st.rev.Get()
-		}
-		h := activeProjectPTYHandle(st)
-		hasErr := h != nil && hasTerminalErrorSignal(extractTerminalTailLines(h.Text(), 40))
-		lbl := "Send recent error to AI"
-		if zh {
-			lbl = "将最近报错发给助手排查"
-		}
-		tone := components.ButtonSecondary
-		if hasErr {
-			tone = components.ButtonPrimary
-		}
-		myui.Row().
-			Label("projects-terminal-intent-bar").
-			Style(style.Width(style.Percent(100)), style.NoShrink(true), style.Padding(6, 8, 2, 8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).
-			Children(func() {
-				hint := "Terminal quick actions"
-				if zh {
-					hint = "终端快捷诊断"
-				}
-				if hasErr {
-					hint = "Error output detected"
-					if zh {
-						hint = "检测到终端报错输出"
-					}
-				}
-				myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
-					if hasErr {
-						components.StatusDot(6, p.Berry)
-					}
-					myui.Text(hint).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
-				})
-				components.ActionButtonWithIcon("bug", lbl, tone, p).
-					Label("projects-term-send-error").
-					Style(style.Height(24)).
-					OnClick(func() { st.sendTerminalErrorToComposer(s) })
-			})
-	})
 }

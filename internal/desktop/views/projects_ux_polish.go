@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -16,14 +14,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/gui/components/biz/chat"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-type pastedSnippetItem struct {
-	ID, Kind, Title, Preview, Content, URL string
-	Lines                                  int
-	Expanded                               bool
-}
+type pastedSnippetItem = chat.PastedSnippet
 
 type clearedDraftSnapshot struct {
 	SessionKey, Draft              string
@@ -64,57 +59,17 @@ type projectsUXState struct {
 	NextSnippetSeq      int
 }
 
-// ── #001 & #002: Permission Mode & Thought Level Self-Explanatory Copy ──────
-
 func chatPermissionTriggerTooltip(mode protocol.SessionPermissionMode, zh bool) string {
-	_, label, hint := chatPermissionModeDisplay(mode, zh)
-	if zh {
-		return fmt.Sprintf("%s：%s（Shift+Tab 切换）", label, hint)
-	}
-	return fmt.Sprintf("%s: %s (Shift+Tab to switch)", label, hint)
+	return chat.PermissionTriggerTooltip(string(mode), zh)
 }
 
 func chatThoughtLevelMeta(effort string, zh bool) (label, shortDesc, fullTip string) {
-	switch strings.ToLower(strings.TrimSpace(effort)) {
-	case "none", "off":
-		if zh {
-			return "关", "直出", "关闭深度思考：最快响应，零推理耗时"
-		}
-		return "Off", "Direct", "Reasoning off: instant replies, lowest cost"
-	case "minimal":
-		if zh {
-			return "极简", "最快", "极简推理：极速响应，极低消耗"
-		}
-		return "Min", "Fastest", "Minimal reasoning: fastest replies, lowest cost"
-	case "low":
-		if zh {
-			return "低", "极速响应", "低强度：极速响应，适合轻量修改与问答"
-		}
-		return "Low", "Fast", "Low effort: fastest replies for quick edits"
-	case "high":
-		if zh {
-			return "高", "深度推理", "高强度：深度多步推理，耗时与消耗较高"
-		}
-		return "High", "Deep", "High effort: deep multi-step reasoning, higher latency"
-	case "xhigh", "max":
-		if zh {
-			return "极高", "极限推理", "极高强度：最深多步推理，耗时最高"
-		}
-		return "Max", "Deepest", "Max effort: deepest reasoning, highest latency"
-	default:
-		if zh {
-			return "中", "默认均衡", "中强度：默认均衡，速度与质量兼顾"
-		}
-		return "Med", "Balanced", "Medium effort: balanced speed & quality (default)"
-	}
+	return chat.ThoughtLevelMeta(effort, zh)
 }
 
 func chatModelTriggerTooltip(modelLabel, effort string, zh bool) string {
-	_, _, tip := chatThoughtLevelMeta(effort, zh)
-	return modelLabel + " · " + tip
+	return chat.ModelTriggerTooltip(modelLabel, effort, zh)
 }
-
-// ── #024: Progressive Disclosure Shortcut Hint ──────────────────────────────
 
 func (st *projectsViewState) composerSentCount(opts ChatComposerOptions) int {
 	st.mu.Lock()
@@ -123,151 +78,38 @@ func (st *projectsViewState) composerSentCount(opts ChatComposerOptions) int {
 	return max(local, opts.Telemetry.Turns)
 }
 
-func composerShortcutFullHint(zh bool) string {
-	if zh {
-		return "Enter 发送 · Shift+Enter 换行 · Shift+Tab 切模式 · Up/Down 历史 · / 聚焦 · Cmd+. 停止"
-	}
-	return "Enter send · Shift+Enter newline · Shift+Tab mode · Up/Down history · / focus · Cmd+. stop"
-}
-
 func renderComposerShortcutHint(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions, zh bool) {
-	if opts.Working {
-		return
-	}
-	if st.composerSentCount(opts) < 5 {
-		myui.Text(locales.ChatEnterToSendShift()).Style(
-			style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true),
-		)
-		return
-	}
 	st.mu.Lock()
 	hintOpen := st.ux.ShortcutHintOpen
 	st.mu.Unlock()
-	if hintOpen {
-		myui.Text(composerShortcutFullHint(zh)).Style(
-			style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true),
-		)
-	}
-	bg := style.Transparent
-	if hintOpen {
-		bg = p.Selected
-	}
-	myui.ButtonBase().
-		Label("chat-composer-shortcut-hint").
-		Tooltip(composerShortcutFullHint(zh)).
-		Style(style.Width(22), style.Height(22), style.Align(style.Center), style.Justify(style.Center), style.Radius(5), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-		OnClick(func() {
-			st.mu.Lock()
-			st.ux.ShortcutHintOpen = !st.ux.ShortcutHintOpen
-			st.mu.Unlock()
-			st.bump(s)
-		}).
-		Children(func() { components.Icon("info", 11.5, p.Faint) })
+	chat.ShortcutHint(p, opts.Working, st.composerSentCount(opts), hintOpen, zh, func() {
+		st.mu.Lock()
+		st.ux.ShortcutHintOpen = !st.ux.ShortcutHintOpen
+		st.mu.Unlock()
+		st.bump(s)
+	})
 }
 
-// ── #085: Git-First @ File Mention Ranking ──────────────────────────────────
-
 func rankMentionFilesGitFirst(treeFiles []MentionFileItem, openTabs []MentionTabHint, changes []projectGitChange, agents []protocol.Agent) ([]MentionFileItem, map[string]string) {
-	gitStatusMap := make(map[string]string, len(changes))
-	gitOrder := make([]string, 0, len(changes))
+	gitChanges := make([]chat.GitChangeItem, 0, len(changes))
 	for _, ch := range changes {
-		norm := filepath.ToSlash(strings.TrimSpace(ch.Path))
-		if norm == "" {
-			continue
-		}
-		code := strings.ToUpper(strings.TrimSpace(ch.Status))
-		if code == "" || code == "?" {
-			code = "A"
-		}
-		if _, exists := gitStatusMap[norm]; !exists {
-			gitStatusMap[norm] = code
-			gitOrder = append(gitOrder, norm)
-		} else if code == "M" {
-			gitStatusMap[norm] = "M"
-		}
+		gitChanges = append(gitChanges, chat.GitChangeItem{
+			Path:    ch.Path,
+			Status:  ch.Status,
+			Added:   ch.Added,
+			Removed: ch.Removed,
+			Staged:  ch.Staged,
+		})
 	}
-	seen := make(map[string]bool, len(treeFiles)+len(gitOrder))
-	out := make([]MentionFileItem, 0, len(treeFiles)+len(gitOrder)+len(agents))
-	for _, gf := range gitOrder {
-		seen[gf] = true
-		out = append(out, MentionFileItem{Path: gf, Name: filepath.Base(gf), Badge: MentionBadgeModified, Kind: "file"})
-	}
-	for _, item := range PrioritizeMentionFiles(treeFiles, openTabs, nil) {
-		norm := filepath.ToSlash(strings.TrimSpace(item.Path))
-		if norm == "" || seen[norm] {
-			continue
-		}
-		seen[norm] = true
-		out = append(out, item)
-	}
+	agentNames := make([]string, 0, len(agents))
 	for _, ag := range agents {
 		name := strings.TrimSpace(ag.Name)
 		if name == "" {
 			name = ag.Id
 		}
-		out = append(out, MentionFileItem{Path: name, Name: name, Badge: MentionBadgeAgent, Kind: "agent"})
+		agentNames = append(agentNames, name)
 	}
-	return out, gitStatusMap
-}
-
-func renderMentionGitBadge(p components.Palette, code string) {
-	fg, bg := p.WarnInk, p.WarnSoft
-	switch code {
-	case "A":
-		fg, bg = p.Leaf, p.OkSoft
-	case "D":
-		fg, bg = p.Berry, p.BadSoft
-	}
-	myui.Box().
-		Label("mention-git-badge-"+code).
-		Style(style.Padding(1, 5, 1, 5), style.Radius(4), style.Background(bg), style.NoShrink(true)).
-		Children(func() {
-			myui.Text(code).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
-		})
-}
-
-// ── #086: Smart Clipboard Paste Detection ───────────────────────────────────
-
-var githubPRIssueURLRe = regexp.MustCompile(`^https?://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)/(pull|issues)/(\d+)(?:[/?#].*)?$`)
-
-func parseGitHubPRIssueURL(raw string) (kind, title, url string, ok bool) {
-	trimmed := strings.TrimSpace(raw)
-	m := githubPRIssueURLRe.FindStringSubmatch(trimmed)
-	if len(m) != 5 {
-		return "", "", "", false
-	}
-	if m[3] == "pull" {
-		return "link", fmt.Sprintf("PR #%s · %s/%s", m[4], m[1], m[2]), trimmed, true
-	}
-	return "link", fmt.Sprintf("Issue #%s · %s/%s", m[4], m[1], m[2]), trimmed, true
-}
-
-func classifyPastedCodeOrStack(raw string) (kind string, lineCount int, preview string, ok bool) {
-	norm := strings.ReplaceAll(raw, "\r\n", "\n")
-	lines := strings.Split(norm, "\n")
-	lineCount = len(lines)
-	lower := strings.ToLower(norm)
-	isStack := strings.Contains(norm, "goroutine ") ||
-		strings.Contains(norm, "Traceback (most recent call last):") ||
-		strings.Contains(lower, "panic:") ||
-		(lineCount >= 5 && (strings.Contains(norm, "\tat ") || (strings.Contains(norm, ".go:") && strings.Contains(lower, "error"))))
-	if !isStack && lineCount <= 30 {
-		return "", lineCount, "", false
-	}
-	kind = "code"
-	if isStack {
-		kind = "stack"
-	}
-	var prevLines []string
-	for _, l := range lines {
-		if t := strings.TrimSpace(l); t != "" {
-			prevLines = append(prevLines, t)
-			if len(prevLines) == 3 {
-				break
-			}
-		}
-	}
-	return kind, lineCount, strings.Join(prevLines, "\n"), true
+	return chat.RankMentionFilesGitFirst(treeFiles, openTabs, gitChanges, agentNames)
 }
 
 func (st *projectsViewState) activeSnippetKeyLocked() string {
@@ -292,14 +134,14 @@ func (st *projectsViewState) appendSnippetLocked(item pastedSnippetItem) {
 
 func (st *projectsViewState) handleSmartPaste(s *shell.Shell, pastedText string) bool {
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	if kind, title, url, ok := parseGitHubPRIssueURL(pastedText); ok {
+	if kind, title, url, ok := chat.ParseGitHubPRIssueURL(pastedText); ok {
 		st.mu.Lock()
 		st.appendSnippetLocked(pastedSnippetItem{Kind: kind, Title: title, Preview: url, Content: url, URL: url, Lines: 1})
 		st.mu.Unlock()
 		st.bump(s)
 		return true
 	}
-	if kind, lineCount, preview, ok := classifyPastedCodeOrStack(pastedText); ok {
+	if kind, lineCount, preview, ok := chat.ClassifyPastedCodeOrStack(pastedText); ok {
 		title := fmt.Sprintf("Code snippet · %d lines", lineCount)
 		if kind == "stack" {
 			title = fmt.Sprintf("Stack trace · %d lines", lineCount)
@@ -325,77 +167,6 @@ func (st *projectsViewState) activePastedSnippets() []pastedSnippetItem {
 	defer st.mu.Unlock()
 	return append([]pastedSnippetItem(nil), st.ux.PastedSnippets[st.activeSnippetKeyLocked()]...)
 }
-
-func renderPastedSnippetChips(p components.Palette, s *shell.Shell, st *projectsViewState) {
-	snips := st.activePastedSnippets()
-	if len(snips) == 0 {
-		return
-	}
-	myui.Column().
-		Label("chat-pasted-snippets").
-		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10), style.Gap(5), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
-		Children(func() {
-			myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-				for idx, item := range snips {
-					i, cur := idx, item
-					icon, iconCol := "file", p.Accent
-					if cur.Kind == "stack" {
-						icon, iconCol = "bug", p.Berry
-					} else if cur.Kind == "link" {
-						icon, iconCol = "link", p.Water
-					}
-					myui.Row().
-						Style(style.Height(24), style.Padding(0, 5, 0, 7), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
-						Children(func() {
-							myui.ButtonBase().
-								Label(fmt.Sprintf("chat-pasted-snippet-%d", i)).
-								Tooltip(projectsTruncateRunes(cur.Preview, 140)).
-								Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(5), style.Cursor(style.CursorPointer)).
-								OnClick(func() {
-									st.mu.Lock()
-									key := st.activeSnippetKeyLocked()
-									if list := st.ux.PastedSnippets[key]; i >= 0 && i < len(list) {
-										list[i].Expanded = !list[i].Expanded
-										st.ux.PastedSnippets[key] = list
-									}
-									st.mu.Unlock()
-									st.bump(s)
-								}).
-								Children(func() {
-									components.Icon(icon, 11.5, iconCol)
-									myui.Text(cur.Title).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
-								})
-							myui.ButtonBase().
-								Label(fmt.Sprintf("chat-remove-snippet-%d", i)).
-								Style(style.Cursor(style.CursorPointer), style.Padding(2), style.Radius(3), style.Hover(style.Background(p.Hover))).
-								OnClick(func() {
-									st.mu.Lock()
-									key := st.activeSnippetKeyLocked()
-									if list := st.ux.PastedSnippets[key]; i >= 0 && i < len(list) {
-										st.ux.PastedSnippets[key] = append(list[:i], list[i+1:]...)
-									}
-									st.mu.Unlock()
-									st.bump(s)
-								}).
-								Children(func() { components.Icon("close", 9.5, p.Muted) })
-						})
-				}
-			})
-			for idx, item := range snips {
-				if !item.Expanded {
-					continue
-				}
-				myui.Box().
-					Label(fmt.Sprintf("chat-pasted-snippet-preview-%d", idx)).
-					Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
-					Children(func() {
-						myui.Text(projectsTruncateRunes(item.Content, 360)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted))
-					})
-			}
-		})
-}
-
-// ── #038, #039, #065, #096: History, Focus, Double-Esc, Clear Undo, Drafts ──
 
 func (st *projectsViewState) recordLocalPromptHistoryLocked(repo *projectRepoEntry, sid, text string) {
 	clean := strings.TrimSpace(text)
@@ -638,7 +409,8 @@ func (st *projectsViewState) clearDraftWithUndo(s *shell.Shell, _ *projectRepoEn
 	}
 	activeKey := st.activeSnippetKeyLocked()
 	snap := clearedDraftSnapshot{
-		SessionKey: activeKey, Draft: savedDraft,
+		SessionKey:  activeKey,
+		Draft:       savedDraft,
 		AttachIDs:   append([]string(nil), st.PendingAttachments...),
 		AttachNames: append([]string(nil), st.PendingAttachNames...),
 		Queued:      append([]string(nil), st.QueuedPrompts...),
@@ -784,12 +556,20 @@ func (st *projectsViewState) renderOtherDraftsPill(p components.Palette, s *shel
 		Label("chat-other-drafts-badge").
 		Style(style.Direction(style.Horizontal), style.Height(20), style.PaddingX(6), style.Gap(4), style.Align(style.Center), style.Radius(5), style.Background(p.WarnSoft), style.Cursor(style.CursorPointer)).
 		OnClick(func() {
+			var cwd string
 			st.mu.Lock()
-			st.ActiveRepoID = tRepo.ID
-			tRepo.Layout.Activate(tTab)
+			if sw := tRepo.Layout.ActiveSessionPtr(); sw != nil && sw.Chat.ID == tTab {
+				cwd = sw.CWD()
+			} else {
+				for _, sw := range tRepo.Layout.Sessions {
+					if sw.Chat.ID == tTab {
+						cwd = sw.CWD()
+						break
+					}
+				}
+			}
 			st.mu.Unlock()
-			st.switchActiveSessionWithDraft(s, tRepo, tSID, tRT)
-			st.bump(s)
+			st.activateSession(s, tRepo, tTab, tSID, cwd, tRT, false)
 		}).
 		Children(func() {
 			components.Icon("edit", 10, p.WarnInk)

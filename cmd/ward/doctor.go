@@ -46,7 +46,7 @@ type WardLock struct {
 // RunDoctor scans Go files under root and reports line counts and oversized hotspots.
 func RunDoctor(root string, patterns []string, cfg GuardConfig) (DoctorReport, error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {

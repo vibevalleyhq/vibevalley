@@ -349,12 +349,9 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 	}
 	views.InjectProjectsChatStateForTest(wb, sh, "sess-chat-1", events, nil, nil)
 	tester.Frame()
-	// Expand both the standalone DeepSeek-style ThinkingBlock and the folded ActivityGroup!
+	// Expand the calm single-line ThinkingBlock!
 	if err := tester.Click("chat-thinking-toggle-2"); err != nil {
 		t.Fatalf("expand ThinkingBlock: %v", err)
-	}
-	if err := tester.Click("chat-activity-toggle-act:3"); err != nil {
-		t.Fatalf("expand ActivityGroup: %v", err)
 	}
 	tester.Frame()
 	saveTestPNG(t, tester, "chat-active.png")
@@ -373,8 +370,8 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 	}
 
 	snap := views.SnapshotProjectsChatUI(wb)
-	if !snap.ExpandedKeys["think:2"] || !snap.ExpandedKeys["act:3"] || !snap.ExpandedKeys["tool:3"] || !snap.ExpandedKeys["tool:4"] {
-		t.Fatalf("expected ThinkingBlock, ActivityGroup, and tool previews expanded, got %v", snap.ExpandedKeys)
+	if !snap.ExpandedKeys["think:2"] || !snap.ExpandedKeys["tool:3"] || !snap.ExpandedKeys["tool:4"] {
+		t.Fatalf("expected ThinkingBlock and tool previews expanded, got %v", snap.ExpandedKeys)
 	}
 	tr.mu.Lock()
 	childCalls := tr.ops[protocol.EndpointSessionChildTranscript.Op()]
@@ -1106,7 +1103,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 }
 
 func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
-	// 1. Interleaved Tool -> Thinking -> Tool folds into one TurnProcess group.
+	// 1. Interleaved Tool -> Thinking -> Tool stays 1-for-1 in stable chronological order without merging oscillation.
 	entries := views.BuildChatFeedEntries([]protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "First turn"},
 		{Seq: 2, Time: 2000, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)},
@@ -1116,15 +1113,13 @@ func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
 		{Seq: 6, Time: 7000, Type: protocol.SessionEventTypeUserMessage, Text: "Second turn"},
 		{Seq: 7, Time: 8000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Done turn 2"},
 	})
-	var grouped *views.ChatActivityGroup
-	for _, e := range entries {
-		if e.Group != nil {
-			grouped = e.Group
-			break
-		}
+	if len(entries) != 7 {
+		t.Fatalf("expected 7 chronological step entries without activity-group merging, got %d", len(entries))
 	}
-	if grouped == nil || grouped.ThinkingCount != 1 || grouped.ReadCount != 1 || grouped.EditCount != 1 {
-		t.Fatalf("expected interleaved TurnProcess group with 1 thinking, 1 read, 1 edit; got %+v", grouped)
+	for i, e := range entries {
+		if e.Step == nil || e.Step.Seq != int64(i+1) {
+			t.Fatalf("entry[%d] unexpected step: %+v", i, e.Step)
+		}
 	}
 	turns := views.ExtractChatTurns(entries)
 	if len(turns) != 2 {
@@ -1629,28 +1624,23 @@ func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T)
 	}
 
 	entries := views.BuildChatFeedEntries(rawEvents)
-	groupCount := 0
 	standaloneToolCount := 0
 	for _, entry := range entries {
-		if entry.Group != nil {
-			groupCount++
-			if len(entry.Group.Steps) != 3 {
-				t.Fatalf("expected 3 consecutive tool calls folded per group, got %d", len(entry.Group.Steps))
-			}
-		} else if entry.Step != nil {
-			switch entry.Step.Type {
-			case protocol.SessionEventTypeToolResult,
-				protocol.SessionEventTypeLlmUsage,
-				protocol.SessionEventTypeRunStart,
-				protocol.SessionEventTypeRunEnd:
-				t.Fatalf("bookkeeping event %q must not appear as ChatFeed entry", entry.Step.Type)
-			case protocol.SessionEventTypeToolCall:
-				standaloneToolCount++
-			}
+		if entry.Step == nil {
+			t.Fatalf("expected every ChatFeedEntry to carry a chronological Step")
+		}
+		switch entry.Step.Type {
+		case protocol.SessionEventTypeToolResult,
+			protocol.SessionEventTypeLlmUsage,
+			protocol.SessionEventTypeRunStart,
+			protocol.SessionEventTypeRunEnd:
+			t.Fatalf("bookkeeping event %q must not appear as ChatFeed entry", entry.Step.Type)
+		case protocol.SessionEventTypeToolCall:
+			standaloneToolCount++
 		}
 	}
-	if groupCount != 10 || standaloneToolCount != 0 {
-		t.Fatalf("expected 10 folded activity groups and 0 standalone tools, got groups=%d standalone=%d", groupCount, standaloneToolCount)
+	if standaloneToolCount != 30 {
+		t.Fatalf("expected 30 individual tool call rows without activity-group merging, got %d", standaloneToolCount)
 	}
 
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
@@ -1664,28 +1654,28 @@ func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T)
 			t.Fatalf("idle history must not render '运行中' badge, found text %q", txt)
 		}
 	}
-	if !tester.HasText("turn-01 prompt") {
-		t.Fatalf("expected earliest turn 'turn-01 prompt' mounted without viewport blank spacer")
-	}
 	if !tester.HasText("turn-10 reply") {
-		t.Fatalf("expected latest turn 'turn-10 reply' mounted without viewport blank spacer")
+		t.Fatalf("expected latest turn 'turn-10 reply' mounted at end of virtualized feed")
+	}
+	if err := tester.Click("chat-turn-nav-1"); err != nil {
+		t.Fatalf("scroll to earliest turn via TurnNavigator: %v", err)
+	}
+	tester.Frame()
+	if !tester.HasText("turn-01 prompt") {
+		t.Fatalf("expected earliest turn 'turn-01 prompt' mounted after scrolling to turn 1 without blank spacer")
 	}
 }
 
 func TestChatUXPolishModelHelpers(t *testing.T) {
-	// #004 Activity group semantic summary.
+	// Consecutive tool calls remain separate chronological rows (never folded into an oscillating activity group).
 	entries := views.BuildChatFeedEntries([]protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)},
 		{Seq: 2, Time: 1500, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"b.go"}`), Ok: new(true)},
 		{Seq: 3, Time: 2000, Type: protocol.SessionEventTypeToolCall, Tool: new("Edit"), Input: new(`{"file_path":"internal/desktop/views/chat_feed.go","old_string":"a","new_string":"b"}`), Ok: new(true)},
 		{Seq: 4, Time: 5200, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test ./internal/desktop/views/..."}`), Ok: new(true)},
 	})
-	if len(entries) != 1 || entries[0].Group == nil {
-		t.Fatalf("expected 1 folded activity group, got %+v", entries)
-	}
-	sem := views.BuildActivityGroupSemanticSummary(*entries[0].Group, true)
-	if !strings.Contains(sem, "读 2 个文件") || !strings.Contains(sem, "改 chat_feed.go") || !strings.Contains(sem, "跑测试通过") {
-		t.Fatalf("unexpected semantic activity summary: %q", sem)
+	if len(entries) != 4 {
+		t.Fatalf("expected 4 chronological tool steps, got %d", len(entries))
 	}
 
 	// #013 Single tool concise verb (`读`/`写`/`改`/`删`) + clean file path.
@@ -1713,20 +1703,61 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		t.Fatalf("expected 删 + clean path, got verb=%q head=%q", dv, dh)
 	}
 
-	// #014 Thinking tail lines & decimal duration.
-	tail, clipped := views.TailThinkingLines("L1\nL2\nL3\nL4\nL5\nL6", 4)
-	if !clipped || tail != "L3\nL4\nL5\nL6" {
-		t.Fatalf("unexpected TailThinkingLines: clipped=%v tail=%q", clipped, tail)
-	}
 	if d := views.FormatThinkingDuration(6300, true); d != "6.3s" {
 		t.Fatalf("expected 6.3s, got %q", d)
 	}
 
-	// #074 Safe text wrapping and 40-line folding.
+	// #074 Safe text wrapping helper.
 	longPlain := strings.Repeat("line\n", 45) + strings.Repeat("X", 160)
 	shown, total, folded := views.PrepareSafeDisplayText(longPlain, 40, false)
 	if !folded || total <= 45 || strings.Count(shown, "\n") != 39 {
-		t.Fatalf("expected 40-line fold on long text, folded=%v total=%d lines=%d", folded, total, strings.Count(shown, "\n")+1)
+		t.Fatalf("expected 40-line fold on PrepareSafeDisplayText when maxLines=40, folded=%v total=%d lines=%d", folded, total, strings.Count(shown, "\n")+1)
+	}
+
+	// Regression: Assistant messages >40 lines and >16-line code blocks in ChatFeed render in full with NO "Show all" or code-fold button,
+	// and streaming Think -> Tool -> Think -> Tool never auto-expands or merges!
+	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	var longAssistant strings.Builder
+	for i := 1; i <= 55; i++ {
+		fmt.Fprintf(&longAssistant, "Assistant prose line %02d\n", i)
+	}
+	longAssistant.WriteString("```go\n")
+	for i := 1; i <= 24; i++ {
+		fmt.Fprintf(&longAssistant, "func step%02d() int { return %d }\n", i, i)
+	}
+	longAssistant.WriteString("```\n")
+
+	streamEvents := []protocol.SessionEvent{
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeRunStart},
+		{Seq: 2, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "Stream steps calmly"},
+		{Seq: 3, Time: 1200, Type: protocol.SessionEventTypeAssistantThinking, Text: "Hidden reasoning body line 1\nHidden reasoning body line 2"},
+	}
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-calm", streamEvents, nil, nil)
+	tester.Frame()
+	if tester.HasText("Hidden reasoning body line 1") {
+		t.Fatalf("streaming ThinkingBlock must stay collapsed by default (must not auto-expand)")
+	}
+
+	streamEvents = append(streamEvents,
+		protocol.SessionEvent{Seq: 4, Time: 1500, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)},
+		protocol.SessionEvent{Seq: 5, Time: 1800, Type: protocol.SessionEventTypeAssistantThinking, Text: "Second hidden reasoning"},
+		protocol.SessionEvent{Seq: 6, Time: 2100, Type: protocol.SessionEventTypeToolCall, Tool: new("Edit"), Input: new(`{"file_path":"b.go","old_string":"x","new_string":"y"}`), Ok: new(true)},
+		protocol.SessionEvent{Seq: 7, Time: 2500, Type: protocol.SessionEventTypeAssistantMessage, Text: longAssistant.String()},
+		protocol.SessionEvent{Seq: 8, Time: 2600, Type: protocol.SessionEventTypeRunEnd},
+	)
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-calm", streamEvents, nil, nil)
+	tester.Frame()
+
+	for _, txt := range tester.Texts() {
+		if strings.Contains(txt, "Show all (") || strings.Contains(txt, "展开全文") || strings.Contains(txt, "Show more (+") {
+			t.Fatalf("assistant message or code block must not render fold button, found %q", txt)
+		}
+	}
+	if !tester.HasText("Assistant prose line 55") || !tester.HasText("func step24() int { return 24 }") {
+		t.Fatalf("expected full 55-line assistant prose and 24-line code block rendered without folding")
 	}
 
 	// #088 Language-aware code blocks.

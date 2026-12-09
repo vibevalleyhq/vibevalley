@@ -11,6 +11,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymd "github.com/egoist/mygo/ui/markdown"
+	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -1326,58 +1327,17 @@ func renderNotesCoverPicker(p components.Palette, s *shell.Shell, st *notesViewS
 }
 
 func renderNotesSlashMenu(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
-	myui.Row().
-		Label("notes-slash-menu").
-		KeepFocus().
-		Style(
-			style.PaddingX(16),
-			style.PaddingY(8),
-			style.Gap(6),
-			style.Wrap(true),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).
-		Children(func() {
-			myui.Text(locales.NotesInsertBlock()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-			items := []struct {
-				id    string
-				label string
-				kind  protocol.BlockKindType
-			}{
-				{"h2", "H2 " + locales.NotesHeading(), protocol.BlockKindTypeHeading},
-				{"bulleted", "• " + locales.NotesBulletedItemPlaceholder(), protocol.BlockKindTypeBulleted},
-				{"numbered", "1. " + locales.NotesNumberedItemPlaceholder(), protocol.BlockKindTypeNumbered},
-				{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo},
-				{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout},
-				{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote},
-				{"code", locales.NotesCode(), protocol.BlockKindTypeCode},
-				{"table", locales.NotesTable(), protocol.BlockKindTypeTable},
-				{"toggle", locales.NotesToggle(), protocol.BlockKindTypeToggle},
-				{"divider", "---", protocol.BlockKindTypeDivider},
-				{"base", locales.NotesBaseembed(), protocol.BlockKindTypeBaseEmbed},
-				{"dolly", locales.NotesDollymotion(), protocol.BlockKindTypeMotionScene},
-				{"prose", locales.NotesParagraph(), protocol.BlockKindTypeProse},
-			}
-			for _, it := range items {
-				cur := it
-				components.ActionButton(cur.label, components.ButtonSecondary, p).
-					Label("notes-slash-" + cur.id).
-					OnClick(func() {
-						st.insertSlashBlockRPC(s, activeEntry.ID, cur.kind)
-					})
-			}
-			components.ActionButton(locales.CommonClose(), components.ButtonGhost, p).
-				Label("notes-slash-close").
-				OnClick(func() {
-					st.mu.Lock()
-					st.SlashMenuOpen = false
-					st.mu.Unlock()
-					st.bumpChrome(s)
-				})
-		})
+	bizblock.SlashMenu(p, bizblock.SlashMenuProps{
+		OnInsert: func(kind protocol.BlockKindType) {
+			st.insertSlashBlockRPC(s, activeEntry.ID, kind)
+		},
+		OnClose: func() {
+			st.mu.Lock()
+			st.SlashMenuOpen = false
+			st.mu.Unlock()
+			st.bumpChrome(s)
+		},
+	})
 }
 
 func renderNotesUnfurlBar(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizgit "vibevalley.dev/vibevalley/gui/components/biz/git"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/desktop/workspace"
@@ -76,7 +77,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 								st.mu.Lock()
 								st.ActiveOpenFile = ""
 								st.mu.Unlock()
-								st.bump(s)
+								st.bumpDomains(s, projDomainRightHub)
 							}).
 							Children(func() {
 								components.Icon("folder", 12, p.Muted)
@@ -118,7 +119,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 											st.mu.Lock()
 											st.ActiveOpenFile = of.Path
 											st.mu.Unlock()
-											st.bump(s)
+											st.bumpDomains(s, projDomainRightHub)
 										}).
 										Children(func() {
 											myui.Text(of.Title).Style(
@@ -198,7 +199,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 									st.mu.Lock()
 									st.ActiveOpenFile = openFiles[len(openFiles)-1].Path
 									st.mu.Unlock()
-									st.bump(s)
+									st.bumpDomains(s, projDomainRightHub)
 								}).
 								Children(func() {
 									myui.Text(openFiles[len(openFiles)-1].Title).Style(
@@ -225,7 +226,7 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 								st.mu.Lock()
 								clear(st.ExpandedTreeDirs)
 								st.mu.Unlock()
-								st.bump(s)
+								st.bumpDomains(s, projDomainRightHub)
 							}).
 							Children(func() {
 								components.Icon("collapseAll", 12, p.Faint)
@@ -364,233 +365,57 @@ func renderRightBranchesTab(
 		return
 	}
 
-	var localBranches, remoteBranches []projectGitBranch
-	for _, b := range branches {
-		if b.Remote {
-			remoteBranches = append(remoteBranches, b)
-		} else {
-			localBranches = append(localBranches, b)
-		}
+	branchItems := make([]bizgit.BranchItem, len(branches))
+	for i, b := range branches {
+		branchItems[i] = bizgit.BranchItem{Name: b.Name, Current: b.Current, Remote: b.Remote, Upstream: b.Upstream}
+	}
+	wtItems := make([]bizgit.WorktreeItem, len(worktrees))
+	for i, w := range worktrees {
+		wtItems[i] = bizgit.WorktreeItem{Path: w.Path, Branch: w.Branch, Main: w.Main}
 	}
 
-	myui.Column().
-		Label("projects-right-branches").
-		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
-		Children(func() {
-			// Create new branch strip
-			myui.Row().
-				Style(
-					style.NoShrink(true),
-					style.Padding(10, 10, 10, 10),
-					style.Gap(6),
-					style.Align(style.Center),
-					style.Background(p.Side),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					components.TextField(st.NewBranchInput, locales.ProjectsNewBranchName(), p).Style(style.Grow(1))
-					components.ActionButtonWithIcon("add", locales.ProjectsCreate(), components.ButtonSecondary, p).
-						Label("right-branch-create").
-						Style(style.Height(26), style.NoShrink(true)).
-						OnClick(func() {
-							name := strings.TrimSpace(st.NewBranchInput.Get())
-							if name == "" {
-								return
-							}
-							if err := gitCreateBranch(wt, name); err != nil {
-								st.mu.Lock()
-								st.BranchNotice = err.Error()
-								st.mu.Unlock()
-							} else {
-								st.NewBranchInput.Set("")
-								st.mu.Lock()
-								st.BranchNotice = locales.ProjectsCreatedCheckedOut() + name
-								st.mu.Unlock()
-								st.refreshRepoDiskState(repo)
-							}
-							st.bump(s)
-						})
-				})
-
-			if branchNotice != "" {
-				myui.Text(branchNotice).Style(
-					style.Padding(6, 12, 2, 12),
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.TextColor(p.OkInk),
-				)
+	bizgit.BranchesPane(p, bizgit.BranchesPaneProps{
+		NewBranchInput: st.NewBranchInput,
+		BranchNotice:   branchNotice,
+		ActiveWorktree: wt,
+		Branches:       branchItems,
+		Worktrees:      wtItems,
+		OnCreateBranch: func(name string) {
+			if err := gitCreateBranch(wt, name); err != nil {
+				st.mu.Lock()
+				st.BranchNotice = err.Error()
+				st.mu.Unlock()
+			} else {
+				st.NewBranchInput.Set("")
+				st.mu.Lock()
+				st.BranchNotice = locales.ProjectsCreatedCheckedOut() + name
+				st.mu.Unlock()
+				st.refreshRepoDiskState(repo)
 			}
-
-			myui.Column().Style(style.Padding(10, 10, 14, 10), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
-				// Local Branches
-				myui.Column().Style(style.Gap(3)).Children(func() {
-					myui.Textf("%s (%d)", locales.ProjectsLocalBranches(), len(localBranches)).Style(
-						style.Padding(0, 4, 2, 4),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-					)
-					for _, br := range localBranches {
-						b := br
-						bg := style.Transparent
-						fg := p.Ink
-						if b.Current {
-							bg = p.Selected
-						}
-						myui.ButtonBase().
-							Label("branch-row-"+sanitizeProjectSlug(b.Name)).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Height(28),
-								style.PaddingX(8),
-								style.Gap(6),
-								style.Align(style.Center),
-								style.Radius(6),
-								style.Background(bg),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								if b.Current {
-									return
-								}
-								if err := gitCheckoutBranch(wt, b.Name); err != nil {
-									st.mu.Lock()
-									st.BranchNotice = err.Error()
-									st.mu.Unlock()
-								} else {
-									st.mu.Lock()
-									st.BranchNotice = locales.ProjectsSwitchedTo() + b.Name
-									st.mu.Unlock()
-									st.refreshRepoDiskState(repo)
-								}
-								st.bump(s)
-							}).
-							Children(func() {
-								if b.Current {
-									components.Icon("check", 12, p.Accent)
-								} else {
-									components.Icon("branch", 12, p.Faint)
-								}
-								myui.Text(b.Name).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(12),
-									style.FontWeight(500),
-									style.TextColor(fg),
-									style.SingleLine(true),
-								)
-								if b.Upstream != "" {
-									myui.Text(b.Upstream).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(10.5),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
-								}
-							})
-					}
-				})
-
-				// Worktrees section
-				if len(worktrees) > 0 {
-					myui.Column().Style(style.Gap(3)).Children(func() {
-						myui.Textf("%s (%d)", locales.ProjectsWorktrees(), len(worktrees)).Style(
-							style.Padding(0, 4, 2, 4),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(500),
-							style.TextColor(p.Faint),
-						)
-						for _, item := range worktrees {
-							wItem := item
-							isAct := filepath.Clean(wt) == filepath.Clean(wItem.Path)
-							bg := p.Elevated
-							border := p.Line
-							if isAct {
-								bg = p.Selected
-								border = p.Accent
-							}
-							myui.ButtonBase().
-								Label("right-worktree-"+sanitizeProjectSlug(wItem.Branch)).
-								Style(
-									style.Direction(style.Vertical),
-									style.Align(style.Start),
-									style.Width(style.Percent(100)),
-									style.Padding(7, 8, 7, 8),
-									style.Gap(3),
-									style.Radius(7),
-									style.Background(bg),
-									style.BorderWidth(1),
-									style.BorderColor(border),
-									style.Cursor(style.CursorPointer),
-								).
-								OnClick(func() {
-									st.mu.Lock()
-									repo.ActiveWorktree = wItem.Path
-									repo.Branch = wItem.Branch
-									st.mu.Unlock()
-									st.refreshRepoDiskState(repo)
-									st.bump(s)
-								}).
-								Children(func() {
-									myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(5)).Children(func() {
-										components.Icon("branch", 11.5, p.Accent)
-										myui.Text(wItem.Branch).Style(
-											style.Grow(1),
-											style.MinWidth(0),
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(11.5),
-											style.FontWeight(500),
-											style.TextColor(p.Ink),
-											style.SingleLine(true),
-										)
-										if wItem.Main {
-											components.PillBadge(locales.ProjectsMain(), p)
-										}
-									})
-									components.MiddlePathText(wItem.Path,
-										style.Width(style.Percent(100)),
-										style.MinWidth(0),
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(10.5),
-										style.TextColor(p.Faint),
-									)
-								})
-						}
-					})
-				}
-
-				// Remote Branches
-				if len(remoteBranches) > 0 {
-					myui.Column().Style(style.Gap(2)).Children(func() {
-						myui.Textf("%s (%d)", locales.ProjectsRemoteBranches(), len(remoteBranches)).Style(
-							style.Padding(0, 4, 2, 4),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(500),
-							style.TextColor(p.Faint),
-						)
-						for _, br := range remoteBranches {
-							b := br
-							myui.Row().Style(style.Height(24), style.PaddingX(8), style.Gap(6), style.Align(style.Center)).Children(func() {
-								components.Icon("branch", 11, p.Faint)
-								myui.Text(b.Name).Style(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(11.5),
-									style.TextColor(p.Muted),
-									style.SingleLine(true),
-								)
-							})
-						}
-					})
-				}
-			})
-		})
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnCheckoutBranch: func(name string) {
+			if err := gitCheckoutBranch(wt, name); err != nil {
+				st.mu.Lock()
+				st.BranchNotice = err.Error()
+				st.mu.Unlock()
+			} else {
+				st.mu.Lock()
+				st.BranchNotice = locales.ProjectsSwitchedTo() + name
+				st.mu.Unlock()
+				st.refreshRepoDiskState(repo)
+			}
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnSelectWorktree: func(wItem bizgit.WorktreeItem) {
+			st.mu.Lock()
+			repo.ActiveWorktree = wItem.Path
+			repo.Branch = wItem.Branch
+			st.mu.Unlock()
+			st.refreshRepoDiskState(repo)
+			st.bumpDomains(s, projDomainRightHub)
+		},
+	})
 }
 
 func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry) {
@@ -610,196 +435,45 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, st *projectsVie
 		return
 	}
 
-	myui.Column().
-		Label("projects-right-commits").
-		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
-		Children(func() {
-			// If a commit is selected, show its real git show diff with a back button
-			if selHash != "" {
-				var selCommit *projectGitCommit
-				for i := range commits {
-					if commits[i].Hash == selHash {
-						selCommit = &commits[i]
-						break
-					}
-				}
-				myui.Row().
-					Style(
-						style.Height(32),
-						style.Width(style.Percent(100)),
-						style.NoShrink(true),
-						style.PaddingX(8),
-						style.Gap(6),
-						style.Align(style.Center),
-						style.Background(p.Side),
-						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(p.Line),
-					).
-					Children(func() {
-						myui.ButtonBase().
-							Label("right-commits-back").
-							Style(
-								style.Direction(style.Horizontal),
-								style.Height(22),
-								style.PaddingX(6),
-								style.Gap(4),
-								style.Align(style.Center),
-								style.Radius(5),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								st.mu.Lock()
-								st.SelectedCommitHash = ""
-								st.SelectedCommitDiff = ""
-								st.mu.Unlock()
-								st.bump(s)
-							}).
-							Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-									components.Icon("back", 12, p.Muted)
-									myui.Text(locales.ProjectsCommits2()).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(500),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
-								})
-							})
-						if selCommit != nil {
-							myui.Text(selCommit.ShortHash).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(p.Accent),
-								style.SingleLine(true),
-							)
-							myui.Text(projectsTruncateRunes(selCommit.Subject, 28)).Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-						}
-					})
+	commitItems := make([]bizgit.CommitItem, len(commits))
+	for i, c := range commits {
+		commitItems[i] = bizgit.CommitItem{
+			Hash:      c.Hash,
+			ShortHash: c.ShortHash,
+			Subject:   c.Subject,
+			Author:    c.Author,
+			RelTime:   c.RelTime,
+		}
+	}
 
-				myui.Box().Style(style.Padding(10), style.Width(style.Percent(100))).Children(func() {
-					widgets.CodeBlock(p, widgets.CodeBlockOptions{
-						Language:        "diff",
-						Code:            selDiff,
-						Highlight:       widgets.ShikiHighlight,
-						ShowLineNumbers: false,
-						OnCopy: func(code string) {
-							platform.ClipboardWrite(code)
-						},
-					})
-				})
-				return
-			}
-
-			// Commit history list
-			myui.Row().
-				Style(
-					style.Height(32),
-					style.Width(style.Percent(100)),
-					style.NoShrink(true),
-					style.PaddingX(12),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Textf("%s · %d", repo.Branch, len(commits)).Style(
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(11.5),
-						style.FontWeight(500),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
-					components.IconButton("refresh", locales.ProjectsRefreshCommits(), false, p).
-						Label("right-commits-refresh").
-						OnClick(func() {
-							st.refreshRepoDiskState(repo)
-							st.bump(s)
-						})
-				})
-
-			if len(commits) == 0 {
-				myui.Text(locales.ProjectsNoGitCommitsFound()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Faint),
-					style.Padding(14),
-				)
-				return
-			}
-
-			myui.Column().Style(style.Padding(8, 10, 12, 10), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-				for _, cm := range commits {
-					c := cm
-					myui.ButtonBase().
-						Label("commit-row-"+c.ShortHash).
-						Style(
-							style.Direction(style.Vertical),
-							style.Align(style.Start),
-							style.Width(style.Percent(100)),
-							style.Padding(8, 10, 8, 10),
-							style.Gap(4),
-							style.Radius(7),
-							style.Background(p.Elevated),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Cursor(style.CursorPointer),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							diffText := loadRealGitCommitDiff(wt, c.Hash)
-							st.mu.Lock()
-							st.SelectedCommitHash = c.Hash
-							st.SelectedCommitDiff = diffText
-							st.mu.Unlock()
-							st.bump(s)
-						}).
-						Children(func() {
-							myui.Text(projectsTruncateRunes(c.Subject, 52)).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12.5),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-								style.Overflow(style.Clip),
-							)
-							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-								myui.Text(c.ShortHash).Style(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(11),
-									style.FontWeight(500),
-									style.TextColor(p.Accent),
-									style.SingleLine(true),
-								)
-								myui.Text(c.Author).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Muted),
-									style.SingleLine(true),
-								)
-								myui.Text(c.RelTime).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(10.5),
-									style.TextColor(p.Faint),
-									style.SingleLine(true),
-								)
-							})
-						})
-				}
-			})
-		})
+	bizgit.CommitsPane(p, bizgit.CommitsPaneProps{
+		Branch:       repo.Branch,
+		Commits:      commitItems,
+		SelectedHash: selHash,
+		SelectedDiff: selDiff,
+		OnBack: func() {
+			st.mu.Lock()
+			st.SelectedCommitHash = ""
+			st.SelectedCommitDiff = ""
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnRefresh: func() {
+			st.refreshRepoDiskState(repo)
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnSelectCommit: func(c bizgit.CommitItem) {
+			diffText := loadRealGitCommitDiff(wt, c.Hash)
+			st.mu.Lock()
+			st.SelectedCommitHash = c.Hash
+			st.SelectedCommitDiff = diffText
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnCopyDiff: func(code string) {
+			platform.ClipboardWrite(code)
+		},
+	})
 }
 
 func renderRightTerminalTab(p components.Palette, s *shell.Shell, st *projectsViewState) {
@@ -807,7 +481,6 @@ func renderRightTerminalTab(p components.Palette, s *shell.Shell, st *projectsVi
 		Label("projects-right-terminal").
 		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
 		Children(func() {
-			renderTerminalIntentBar(p, s, st)
 			renderProjectTerminalPane(p, s, st)
 		})
 }
@@ -1033,7 +706,7 @@ func renderCompanionGitDiff(
 							}
 							st.ux.ChangeGroupExpanded[groupKey] = !expanded
 							st.mu.Unlock()
-							st.bump(s)
+							st.bumpDomains(s, projDomainRightHub)
 						}).
 						Children(func() {
 							components.Icon(chev, 10, p.Faint)
@@ -1092,15 +765,15 @@ func renderCompanionGitDiff(
 										st.mu.Unlock()
 										pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
 										if platform.IsAppRunning() {
-											st.bump(s)
+											st.bumpDomains(s, projDomainRightHub)
 											st.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
 												st.applyPendingDiffLoad(pending)
-												st.wakeFromBackground(s)
+												st.wakeDomainsFromBackground(s, projDomainRightHub)
 											})
 											return
 										}
 										st.applyPendingDiffLoad(pending)
-										st.bump(s)
+										st.bumpDomains(s, projDomainRightHub)
 									}).
 									Children(func() {
 										myui.Text(cur.Status).Style(
@@ -1301,7 +974,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *
 				if sid != "" {
 					components.IconButton("refresh", locales.ProjectsRefreshTrajectory(), false, p).OnClick(func() {
 						st.loadSessionEventsRPC(s, sid)
-						st.bump(s)
+						st.bumpDomains(s, projDomainRightHub|projDomainFeed)
 					})
 				}
 			})
@@ -1443,7 +1116,7 @@ func (st *projectsViewState) switchRightHubTab(s *shell.Shell, tab rightHubTab, 
 	st.markProjectsPersistDirtyLocked()
 	st.mu.Unlock()
 	st.schedulePersistProjectsState(s)
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 }
 
 func (st *projectsViewState) openOrFocusRightTerminal(p components.Palette, s *shell.Shell, repo *projectRepoEntry) {
@@ -1472,7 +1145,7 @@ func (st *projectsViewState) openOrFocusRightTerminal(p components.Palette, s *s
 		st.ActiveRightTermID = st.RightTerminals[0].TermID
 	}
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 }
 
 func (st *projectsViewState) openNewRightTerminal(p components.Palette, s *shell.Shell, repo *projectRepoEntry) {
@@ -1500,7 +1173,7 @@ func (st *projectsViewState) closeRightTerminal(s *shell.Shell, termID string) {
 		}
 	}
 	st.mu.Unlock()
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 }
 
 func (st *projectsViewState) closeOpenRightFile(s *shell.Shell, path string) {
@@ -1521,22 +1194,17 @@ func (st *projectsViewState) closeOpenRightFile(s *shell.Shell, path string) {
 	}
 	st.mu.Unlock()
 	st.schedulePersistProjectsState(s)
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 }
 
 func (st *projectsViewState) selectRepo(s *shell.Shell, repo *projectRepoEntry) {
 	if repo == nil {
 		return
 	}
-	curDraft := ""
-	if st.ChatDraft != nil {
-		curDraft = st.ChatDraft.Peek()
-	}
+	var tabID workspace.TabID
+	var sid, rt, cwd string
 	st.mu.Lock()
-	st.saveActiveSessionUILocked(curDraft)
-	st.ActiveRepoID = repo.ID
 	st.ExpandedRepos[repo.ID] = true
-	st.SessionMenuOpenID = ""
 	st.SelectedCommitHash = ""
 	st.SelectedCommitDiff = ""
 	st.DiffOldText = ""
@@ -1545,39 +1213,14 @@ func (st *projectsViewState) selectRepo(s *shell.Shell, repo *projectRepoEntry) 
 	st.PRNotice = ""
 	st.BranchNotice = ""
 	clear(st.ExpandedTreeDirs)
-	var sid string
-	var rt string
 	if sess := repo.Layout.ActiveSessionPtr(); sess != nil {
+		tabID = sess.Chat.ID
 		sid = sess.SessionID()
 		rt = sess.Chat.Kind.Runtime
-		if sessCwd := strings.TrimSpace(sess.CWD()); sessCwd != "" {
-			cleanCwd := filepath.Clean(sessCwd)
-			if info, err := os.Stat(cleanCwd); err == nil && info.IsDir() {
-				repo.ActiveWorktree = cleanCwd
-			}
-		}
+		cwd = sess.CWD()
 	}
-	targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
-	nextDraft, nextFile := st.restoreSessionUILocked(targetKey, rt)
 	st.mu.Unlock()
-	st.setWorkbenchSelectedSessionID(sid)
-	st.applyRestoredSessionSignals(nextDraft, nextFile)
-	st.hydrateRestoredSessionFilesAsync(s, repo)
-	st.schedulePersistProjectsState(s)
-	st.scheduleRepoDiskRefresh(s, repo)
-	if sid != "" {
-		if platform.IsAppRunning() {
-			st.mu.Lock()
-			tg := st.ensureTasksLocked()
-			st.mu.Unlock()
-			tg.Go("projects-session-events-"+sid, func(_ context.Context) {
-				_, _ = st.fetchSessionEventsAndWake(s, sid)
-			})
-		} else {
-			st.loadSessionEventsRPC(s, sid)
-		}
-	}
-	st.bump(s)
+	st.activateSession(s, repo, tabID, sid, cwd, rt, true)
 }
 
 func (st *projectsViewState) mountRepoPath(s *shell.Shell, rawPath string) {
@@ -1688,7 +1331,7 @@ func (st *projectsViewState) openFileInPrimarySource(s *shell.Shell, repo *proje
 	st.markFileFocusHighlight(s, relPath, focusLine)
 	st.SelectedFileID.Set(relPath)
 	st.schedulePersistProjectsState(s)
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 }
 
 func projectsTruncateRunes(s string, maxLen int) string {

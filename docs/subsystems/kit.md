@@ -16,7 +16,7 @@
 | 数据、网络与文件 | `kit/db` · `kit/net` · `kit/vfs` · `kit/crdt` | 双后端 SQL 池/CAS/Outbox、HTTP/WS 网关工具、文件索引/搜索/LOC 与纯 Go CRDT 协同文档 |
 | Agent 运行时 | `kit/oar` · `kit/agent` | 外部 Agent 驱动（ACP/MCP）与自研 Durable Agent 构建块 |
 | 富内容与交互 | `kit/markdown` · `kit/shiki` · `kit/pele` · `kit/chart` · `kit/canvas` · `kit/genui` · `kit/whiteboard` · `kit/js` | 流式 Markdown、语法高亮、Mermaid 布局、交互图表、JSON Canvas、声明式 GenUI、无限白板与轻量 JS 沙箱 |
-| 图形、动效与 UI | `kit/ui` · `kit/gfx` · `kit/dolly` · `kit/pixel` · `kit/audio` · `kit/voiceio` | `paper` 设计系统组件库（MyGo headless `*Base` 簿封装 + 令牌/层栈）、2D 图形核、Dolly 动效、Pixelcore 像素渲染、WAV 音频与语音 I/O |
+| 图形、动效与 UI | `kit/ui` · `kit/gfx` · `kit/dolly` · `kit/pixel` · `kit/audio` · `kit/voiceio` | `paper` 设计系统基础组件库（MyGo headless `*Base` 薄封装、令牌、层栈与代码/Diff 控件；业务组件已归位至 `gui/components/biz/*`）、2D 图形核、Dolly 动效、Pixelcore 像素渲染、WAV 音频与语音 I/O |
 
 ## 分层与停机顺序
 

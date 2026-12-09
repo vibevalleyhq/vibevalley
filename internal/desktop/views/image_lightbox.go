@@ -385,49 +385,6 @@ func handleDesktopMarkdownLink(
 	}
 }
 
-func scanMarkdownSafeTokenEnd(line string, start int) int {
-	inBackticks := false
-	parenDepth := 0
-	i := start
-	for i < len(line) {
-		ch := line[i]
-		if ch == '`' {
-			inBackticks = !inBackticks
-			i++
-			continue
-		}
-		if !inBackticks {
-			if ch == ']' && i+1 < len(line) && line[i+1] == '(' {
-				parenDepth++
-				i += 2
-				continue
-			}
-			if parenDepth > 0 {
-				if ch == '(' {
-					parenDepth++
-				} else if ch == ')' {
-					parenDepth--
-				}
-				i++
-				continue
-			}
-			if ch == ' ' || ch == '\t' {
-				break
-			}
-		}
-		i++
-	}
-	return i
-}
-
-func isProtectedMarkdownToken(tok string) bool {
-	return strings.Contains(tok, "://") ||
-		strings.Contains(tok, "](") ||
-		strings.ContainsRune(tok, '`') ||
-		strings.HasPrefix(tok, "/") ||
-		strings.HasPrefix(tok, "~/")
-}
-
 func openPathInSplitViewer(w *Workbench, s *shell.Shell, path string) {
 	var loaded string
 	var loadedOK bool

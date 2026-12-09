@@ -53,7 +53,7 @@ type GuardReport struct {
 // RunGuard executes all Go static governance rules against patterns under root.
 func RunGuard(root string, patterns []string, cfg GuardConfig) (GuardReport, error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -312,20 +312,18 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// Desktop host protocol isolation: internal/protocol/host may only be imported by desktop shell/views/cmd or tests.
-		if isLocal && isPkgOrSub(impRel, "internal/protocol/host") {
-			if !isPkgOrSub(rp, "internal/protocol/host") &&
-				!isPkgOrSub(rp, "internal/desktop") &&
-				!isPkgOrSub(rp, "cmd/vibevalley") &&
-				!isPkgOrSub(rp, "tests") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("%q must not import desktop-only host protocol %q", rp, impRel),
-					Fix:     "Restrict internal/protocol/host to internal/desktop and cmd/vibevalley.",
-				})
-			}
+		if isLocal && isPkgOrSub(impRel, "internal/protocol/host") &&
+			!isPkgOrSub(rp, "internal/protocol/host") && !isPkgOrSub(rp, "internal/desktop") &&
+			!isPkgOrSub(rp, "gui/pages") && !isPkgOrSub(rp, "cmd/vibevalley") && !isPkgOrSub(rp, "tests") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("%q must not import desktop-only host protocol %q", rp, impRel),
+				Fix:     "Restrict internal/protocol/host to internal/desktop, gui/pages, and cmd/vibevalley.",
+			})
 		}
+
+		checkGUIPackageImports(pkg, rp, impRel, isLocal, report)
 
 		// L1 domain isolation: internal/{note,media,agent} must not cross-import or import storesql/server.
 		for _, l1 := range []string{"internal/note", "internal/media", "internal/agent"} {

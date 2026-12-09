@@ -490,3 +490,62 @@ func TestShellReconnectBannerCountdownAndResponsiveBreakpoints(t *testing.T) {
 	}
 	ttNarrow.Close()
 }
+
+func TestShellDoesNotSwallowQuestionMarkWhileEditingText(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	sh := NewShell(b, nil, false)
+	defer sh.Close()
+	sh.OpeningVisible = false
+	inputSig := myui.NewSignal("")
+	sh.RenderMainView = func(*Shell) {
+		myui.Column().Style(style.Gap(8)).Children(func() {
+			myui.TextInput(inputSig).Label("shell-test-input")
+			myui.ButtonBase().Label("shell-test-button").Children(func() {
+				myui.Text("Action")
+			})
+		})
+	}
+	sh.Navigate(string(RouteProjects))
+
+	qBubbled := false
+	tester := myui.NewTester(func() {
+		myui.Box().
+			Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).
+			OnKey(func(k myui.KeyEvent) bool {
+				if k.Mods == myui.Shift && k.Key == myui.KeySlash {
+					qBubbled = true
+				}
+				return false
+			}).
+			Children(func() {
+				sh.View()
+			})
+	}, 1200, 760)
+	defer tester.Close()
+	tester.Frame()
+
+	// 1. Focused on text input: Shift+/ ('?') must bubble unhandled and NOT open shortcuts modal.
+	if err := tester.Click("shell-test-input"); err != nil {
+		t.Fatalf("focus shell-test-input: %v", err)
+	}
+	tester.Key(myui.Shift, myui.KeySlash)
+	if !qBubbled {
+		t.Fatalf("expected Shift+KeySlash ('?') to bubble unhandled while editing text")
+	}
+	if sh.ShortcutsOpen.Get() {
+		t.Fatalf("expected shortcuts modal to stay closed while editing text")
+	}
+
+	// 2. Focused on a non-text button: Shift+/ ('?') opens shortcuts modal and consumes the key.
+	qBubbled = false
+	if err := tester.Focus("shell-test-button"); err != nil {
+		t.Fatalf("focus shell-test-button: %v", err)
+	}
+	tester.Key(myui.Shift, myui.KeySlash)
+	if !sh.ShortcutsOpen.Get() {
+		t.Fatalf("expected shortcuts modal to open on Shift+KeySlash outside text input")
+	}
+	if qBubbled {
+		t.Fatalf("expected Shift+KeySlash consumed when opening shortcuts modal")
+	}
+}

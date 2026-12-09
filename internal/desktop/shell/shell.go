@@ -17,6 +17,7 @@ import (
 	myi18n "github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	guiui "vibevalley.dev/vibevalley/gui/components/ui"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
@@ -907,7 +908,7 @@ func (s *Shell) View() {
 		p := s.Env.Palette
 		winSize := myui.Current().Size()
 
-		myui.Row().
+		shellRow := myui.Row().
 			Label("vibevalley-shell").
 			Style(
 				style.Grow(1),
@@ -930,13 +931,8 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteAgents)) }).
 			OnShortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) }).
 			OnShortcut(myui.Cmd, myui.KeyJ, func() { s.TriggerQuickSwitcher() }).
-			OnShortcut(myui.Shift, myui.KeySlash, func() {
-				if c := myui.Current(); c != nil && c.FocusTakesText() {
-					return
-				}
-				s.ToggleShortcutsModal()
-			}).
-			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.BumpChrome() }).
+			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.BumpChrome() })
+		guiui.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
 			Children(func() {
 				if ok.opening {
 					s.renderOpeningView(p)

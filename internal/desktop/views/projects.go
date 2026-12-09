@@ -50,12 +50,13 @@ type rightTerminalTab struct {
 }
 
 type projectWorktreeItem struct {
-	Path    string
-	Branch  string
-	Main    bool
-	Changed int
-	Ahead   int
-	Behind  int
+	Path         string
+	ResolvedPath string
+	Branch       string
+	Main         bool
+	Changed      int
+	Ahead        int
+	Behind       int
 }
 
 type projectGitChange struct {
@@ -147,6 +148,10 @@ type projectsViewState struct {
 	mu                                                                        sync.Mutex
 	workbench                                                                 *Workbench
 	rev                                                                       *myui.Signal[uint64]
+	navRev, feedRev, composerRev, rightHubRev                                 *myui.Signal[uint64]
+	activeSessionSig, sessionMenuOpenSig                                      *myui.Signal[string]
+	sidebarVisibleSig, rightPaneOpenSig                                       *myui.Signal[bool]
+	activeRightTabSig                                                         *myui.Signal[rightHubTab]
 	MountPathInput                                                            *myui.Signal[string]
 	CommitMsg                                                                 *myui.Signal[string]
 	NewBranchInput                                                            *myui.Signal[string]
@@ -207,7 +212,7 @@ type projectsViewState struct {
 	SessionUI                                                                 map[string]*projectSessionUIState
 	knownBridgeSessions                                                       map[string]bool
 	cachedPaneHas                                                             bool
-	cachedPaneRev, cachedShellRev                                             uint64
+	cachedPaneFeedRev, cachedPaneComposerRev, cachedShellRev                  uint64
 	cachedPaneSessionID, cachedPaneKey, cachedFeedSig                         string
 	cachedPaneSnap                                                            projectSessionPaneSnapshot
 	cachedFeedEntries                                                         []ChatFeedEntry
@@ -223,6 +228,7 @@ type projectsViewState struct {
 	AttachmentCache                                                           map[string]*cachedAttachmentImage
 	SlashCommands                                                             []protocol.SessionSlashCommand
 	SessionEvents                                                             map[string][]protocol.SessionEvent
+	SessionDerived                                                            map[string]*sessionDerivedSnapshot
 	SessionEventsLoaded                                                       map[string]bool
 	SessionEventsLoading                                                      map[string]bool
 	SessionHasMore                                                            map[string]bool
@@ -309,6 +315,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		StreamPollInterval:    200 * time.Millisecond,
 		SessionWorking:        make(map[string]bool),
 		SessionEvents:         make(map[string][]protocol.SessionEvent),
+		SessionDerived:        make(map[string]*sessionDerivedSnapshot),
 		SessionEventsLoaded:   make(map[string]bool),
 		SessionEventsLoading:  make(map[string]bool),
 		SessionHasMore:        make(map[string]bool),
@@ -328,6 +335,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		ComposerFocusedSig:    myui.NewSignal(false),
 		SwarmTab:              "overview",
 	}
+	st.initDomainSignals()
 	if w != nil {
 		w.projectsState = st
 	}
@@ -335,13 +343,7 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 }
 
 func (st *projectsViewState) bump(s *shell.Shell) {
-	st.syncComposerMenuSignals(s)
-	if st.rev != nil {
-		st.rev.Update(func(v uint64) uint64 { return v + 1 })
-	}
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
+	st.bumpDomains(s, projDomainAll)
 }
 
 func (st *projectsViewState) activeSessionTarget() (*projectRepoEntry, string) {
@@ -417,6 +419,7 @@ func (st *projectsViewState) jumpChatFeedToLatest() {
 	st.mu.Lock()
 	st.ChatFollowTail = true
 	st.mu.Unlock()
+	scrollChatListToEnd(st)
 	if st.ChatScroll != nil {
 		st.ChatScroll.ScrollTo(0, math.MaxFloat32)
 	}
@@ -432,11 +435,7 @@ func (st *projectsViewState) ensureTasksLocked() *kitcore.TaskGroup {
 // wakeFromBackground safely triggers a projects UI rebuild from any non-UI goroutine
 // without mutating MyGo reactive signals off the UI thread.
 func (st *projectsViewState) wakeFromBackground(s *shell.Shell) {
-	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		s.Host.Update(func() {
-			st.bump(s)
-		})
-	}
+	st.wakeDomainsFromBackground(s, projDomainAll)
 }
 
 func rpcTimeoutCtx() (context.Context, context.CancelFunc) {

@@ -2,6 +2,8 @@ package views
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -9,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
@@ -282,6 +285,209 @@ func (st *projectsViewState) migratePendingSessionUILocked(oldKey, newSessionID 
 	}
 }
 
+func repoKnowsWorktreePathLocked(repo *projectRepoEntry, cleanCwd string) bool {
+	if repo == nil || cleanCwd == "" {
+		return false
+	}
+	normCwd := normalizeWorktreeComparePath(cleanCwd)
+	if filepath.Clean(repo.Path) == cleanCwd || normalizeWorktreeComparePath(repo.Path) == normCwd {
+		return true
+	}
+	for _, wt := range repo.Worktrees {
+		if filepath.Clean(wt.Path) == cleanCwd ||
+			(wt.ResolvedPath != "" && wt.ResolvedPath == cleanCwd) ||
+			normalizeWorktreeComparePath(wt.Path) == normCwd ||
+			(wt.ResolvedPath != "" && normalizeWorktreeComparePath(wt.ResolvedPath) == normCwd) {
+			return true
+		}
+	}
+	return false
+}
+
+// activateSession is the unified entry point for switching the active Projects session
+// (from sidebar click, keyboard cycle, repo switch, or other-drafts pill).
+// It deduplicates event fetches, avoids synchronous os.Stat on the UI thread, and uses
+// lightweight AfterSeq delta sync for already-loaded sessions.
+func (st *projectsViewState) activateSession(
+	s *shell.Shell,
+	repo *projectRepoEntry,
+	tabID workspace.TabID,
+	sid string,
+	cwd string,
+	fallbackRuntime string,
+	forceDiskRefresh bool,
+) {
+	if repo == nil {
+		return
+	}
+	curDraft := ""
+	if st.ChatDraft != nil {
+		curDraft = st.ChatDraft.Peek()
+	}
+	saveSessionScrollMemo(st, st.lastFeedScrollSession)
+
+	const (
+		fetchNone = iota
+		fetchFull
+		fetchDelta
+	)
+
+	var (
+		wtChanged         bool
+		repoChanged       bool
+		draftBadgeChanged bool
+		rightHubChanged   bool
+		verifyWorktree    string
+		nextDraft         string
+		nextFile          string
+		fetchMode         int
+		afterSeq          int64
+		tg                *kitcore.TaskGroup
+	)
+
+	st.mu.Lock()
+	prevRepo := st.activeRepoLocked()
+	var prevSID string
+	if prevRepo != nil {
+		if sw := prevRepo.Layout.ActiveSessionPtr(); sw != nil {
+			prevSID = sw.SessionID()
+		}
+	}
+	prevDraftKey := sessionDraftKey(prevRepo, prevSID)
+	prevHadDraft := prevRepo != nil && st.DraftBySessionID[prevDraftKey] != ""
+	prevDraftCount := len(st.DraftBySessionID)
+	prevRightFP := st.rightHubFingerprintLocked()
+	repoChanged = st.ActiveRepoID != repo.ID
+
+	st.saveActiveSessionUILocked(curDraft)
+	st.ActiveRepoID = repo.ID
+	st.SessionMenuOpenID = ""
+	if tabID != 0 {
+		repo.Layout.Activate(tabID)
+	} else if sid != "" {
+		if foundTabID, ok := repo.Layout.FindChatBySessionID(sid); ok {
+			repo.Layout.Activate(foundTabID)
+		}
+	}
+	if sessCwd := strings.TrimSpace(cwd); sessCwd != "" {
+		cleanCwd := filepath.Clean(sessCwd)
+		if filepath.Clean(repo.ActiveWorktree) != cleanCwd {
+			if repoKnowsWorktreePathLocked(repo, cleanCwd) {
+				repo.ActiveWorktree = cleanCwd
+				st.SelectedCommitHash = ""
+				st.SelectedCommitDiff = ""
+				st.DiffOldText = ""
+				st.DiffNewText = ""
+				clear(st.ExpandedTreeDirs)
+				wtChanged = true
+			} else if !platform.IsAppRunning() {
+				if info, err := os.Stat(cleanCwd); err == nil && info.IsDir() {
+					repo.ActiveWorktree = cleanCwd
+					st.SelectedCommitHash = ""
+					st.SelectedCommitDiff = ""
+					st.DiffOldText = ""
+					st.DiffNewText = ""
+					clear(st.ExpandedTreeDirs)
+					wtChanged = true
+				}
+			} else {
+				verifyWorktree = cleanCwd
+			}
+		}
+	}
+	targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
+	nextDraft, nextFile = st.restoreSessionUILocked(targetKey, fallbackRuntime)
+	nextHadDraft := prevRepo != nil && st.DraftBySessionID[prevDraftKey] != ""
+	draftBadgeChanged = nextHadDraft != prevHadDraft || len(st.DraftBySessionID) != prevDraftCount
+	rightHubChanged = st.rightHubFingerprintLocked() != prevRightFP || wtChanged || forceDiskRefresh
+	if sid != "" {
+		alreadyLoaded := st.SessionEventsLoaded[sid]
+		alreadyLoading := st.SessionEventsLoading[sid]
+		if alreadyLoaded && len(st.SessionEvents[sid]) > 0 {
+			afterSeq = st.SessionEvents[sid][len(st.SessionEvents[sid])-1].Seq
+		}
+		if !alreadyLoading {
+			if st.SessionEventsLoading == nil {
+				st.SessionEventsLoading = make(map[string]bool)
+			}
+			if !alreadyLoaded {
+				st.SessionEventsLoading[sid] = true
+				fetchMode = fetchFull
+			} else if afterSeq > 0 {
+				st.SessionEventsLoading[sid] = true
+				fetchMode = fetchDelta
+			}
+		}
+	}
+	tg = st.ensureTasksLocked()
+	st.mu.Unlock()
+
+	st.setWorkbenchSelectedSessionID(sid)
+	st.applyRestoredSessionSignals(nextDraft, nextFile)
+	st.hydrateRestoredSessionFilesAsync(s, repo)
+	st.schedulePersistProjectsState(s)
+	if wtChanged || forceDiskRefresh {
+		st.scheduleRepoDiskRefresh(s, repo)
+	}
+	if verifyWorktree != "" && platform.IsAppRunning() {
+		targetRepo := repo
+		targetCwd := verifyWorktree
+		tg.Go("projects-verify-worktree-"+repo.ID, func(_ context.Context) {
+			if info, err := os.Stat(targetCwd); err != nil || !info.IsDir() {
+				return
+			}
+			st.mu.Lock()
+			changed := filepath.Clean(targetRepo.ActiveWorktree) != targetCwd
+			if changed {
+				targetRepo.ActiveWorktree = targetCwd
+				if st.ActiveRepoID == targetRepo.ID {
+					st.SelectedCommitHash = ""
+					st.SelectedCommitDiff = ""
+					st.DiffOldText = ""
+					st.DiffNewText = ""
+					clear(st.ExpandedTreeDirs)
+				}
+			}
+			st.mu.Unlock()
+			if changed {
+				st.scheduleRepoDiskRefresh(s, targetRepo)
+			}
+		})
+	}
+	if sid != "" {
+		if platform.IsAppRunning() {
+			switch fetchMode {
+			case fetchFull:
+				tg.Go("projects-session-events-"+sid, func(_ context.Context) {
+					_, _ = st.fetchSessionEventsAndWake(s, sid)
+				})
+			case fetchDelta:
+				seq := afterSeq
+				tg.Go("projects-session-delta-"+sid, func(_ context.Context) {
+					st.fetchSessionEventsDeltaAndWake(s, sid, seq)
+				})
+			}
+		} else {
+			if fetchMode == fetchFull {
+				st.loadSessionEventsRPC(s, sid)
+			}
+			if fetchMode != fetchNone {
+				st.mu.Lock()
+				delete(st.SessionEventsLoading, sid)
+				st.mu.Unlock()
+			}
+		}
+	}
+	mask := projDomainFeed | projDomainComposer
+	if repoChanged || draftBadgeChanged {
+		mask |= projDomainNav
+	}
+	if rightHubChanged {
+		mask |= projDomainRightHub
+	}
+	st.bumpDomains(s, mask)
+}
+
 func (st *projectsViewState) switchActiveSessionWithDraft(s *shell.Shell, repo *projectRepoEntry, sid, fallbackRuntime string) {
 	curDraft := ""
 	if st.ChatDraft != nil {
@@ -392,14 +598,14 @@ func (st *projectsViewState) openDiffInRightHub(s *shell.Shell, repo *projectRep
 	}
 	if !platform.IsAppRunning() {
 		st.applyPendingDiffLoad(&pendingDiffLoad{repoID: repo.ID, wt: wt, change: ch})
-		st.bump(s)
+		st.bumpDomains(s, projDomainRightHub)
 		return
 	}
 	st.runBackgroundTask("projects-open-diff-"+fp, func(context.Context) {
 		st.applyPendingDiffLoad(&pendingDiffLoad{repoID: repo.ID, wt: wt, change: ch})
-		st.wakeFromBackground(s)
+		st.wakeDomainsFromBackground(s, projDomainRightHub)
 	})
-	st.bump(s)
+	st.bumpDomains(s, projDomainRightHub)
 }
 
 func (st *projectsViewState) hydrateRestoredSessionFilesAsync(s *shell.Shell, repo *projectRepoEntry) {
@@ -456,7 +662,7 @@ func (st *projectsViewState) hydrateRestoredSessionFilesAsync(s *shell.Shell, re
 	}
 	st.runBackgroundTask("projects-hydrate-session-files", func(context.Context) {
 		load()
-		st.wakeFromBackground(s)
+		st.wakeDomainsFromBackground(s, projDomainRightHub)
 	})
 }
 
@@ -493,7 +699,7 @@ func (st *projectsViewState) scheduleRepoDiskRefresh(s *shell.Shell, repo *proje
 			repo.DiskDirty = false
 			st.mu.Unlock()
 		}
-		st.wakeFromBackground(s)
+		st.wakeDomainsFromBackground(s, projDomainRightHub)
 	})
 }
 

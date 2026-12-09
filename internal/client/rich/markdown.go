@@ -628,19 +628,16 @@ type VvTaskPressEvent struct {
 
 // VvMarkdownProps configures VvMarkdown / RenderMarkdown on mygo/ui.
 type VvMarkdownProps struct {
-	Source         string
-	Size           VvMarkdownSize
-	BaseDir        string
-	Mentions       bool
-	Streaming      bool
-	AllowGenUI     bool
-	AllowWidget    bool
-	Selectable     bool
-	Width          float32
-	Highlight      widgets.LineHighlighter
-	Cache          *components.LayoutCache
-	StreamEngine   *StreamDocEngine
-	IssueDirectory *IssueDirectory
+	Source                                               string
+	Size                                                 VvMarkdownSize
+	BaseDir                                              string
+	Mentions, Streaming                                  bool
+	AllowGenUI, AllowWidget, Selectable, DisableCodeFold bool
+	Width                                                float32
+	Highlight                                            widgets.LineHighlighter
+	Cache                                                *components.LayoutCache
+	StreamEngine                                         *StreamDocEngine
+	IssueDirectory                                       *IssueDirectory
 
 	OnLinkPress         func(VvLinkPressEvent)
 	OnIssuePress        func(VvIssuePressEvent)
@@ -811,23 +808,25 @@ func renderStreamDocBlock(
 		}
 
 	case markdown.BlockCodeBlock:
+		foldLines := 16
+		if props.DisableCodeFold {
+			foldLines = 0
+		}
 		myui.Box().Style(style.Width(style.Percent(100)), style.MarginY(4)).Children(func() {
 			widgets.CodeBlock(p, widgets.CodeBlockOptions{
 				Language:        blk.Language,
 				Code:            strings.TrimSuffix(blk.Code, "\n"),
 				Highlight:       props.Highlight,
 				ShowLineNumbers: props.Size.IsDoc(),
-				FoldLines:       16,
+				FoldLines:       foldLines,
 				OnCopy:          props.OnCodeCopy,
 			})
 		})
 
 	case markdown.BlockBlockquote:
 		renderBlockquoteOrAlert(p, blk, props, dir, seenIssues, taskCounter, width)
-
 	case markdown.BlockList:
 		renderListBlock(p, blk, props, dir, seenIssues, taskCounter, width)
-
 	case markdown.BlockTable:
 		renderTableBlock(p, blk, props, dir, seenIssues, width)
 
@@ -902,8 +901,8 @@ func renderFencedCustomOrCode(
 	width float32,
 ) {
 	foldLines := 16
-	if streaming {
-		// Never abruptly collapse a code block mid-generation.
+	if streaming || props.DisableCodeFold {
+		// Never abruptly collapse a code block mid-generation or when code folding is disabled.
 		foldLines = 0
 	}
 	switch strings.ToLower(strings.TrimSpace(lang)) {

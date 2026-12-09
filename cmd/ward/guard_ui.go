@@ -18,12 +18,14 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 	isDesktop := isPkgOrSub(rp, "internal/desktop")
 	isClient := isPkgOrSub(rp, "internal/client")
 	isMobile := isPkgOrSub(rp, "internal/mobile")
+	isGui := isPkgOrSub(rp, "gui")
 	isClientApp := isDesktop || isClient || isMobile
 	isRenderSurface := isPkgOrSub(rp, "internal/desktop/views") || isPkgOrSub(rp, "internal/desktop/shell") ||
 		isPkgOrSub(rp, "internal/mobile/screens") || isPkgOrSub(rp, "internal/mobile/shell") ||
-		isPkgOrSub(rp, "internal/client/blocks")
+		isPkgOrSub(rp, "internal/client/blocks") ||
+		isPkgOrSub(rp, "gui/pages") || isPkgOrSub(rp, "gui/components/biz")
 	isKitUI := isPkgOrSub(rp, "kit/ui")
-	if !isClientApp && !isKitUI {
+	if !isClientApp && !isKitUI && !isGui {
 		return
 	}
 
@@ -94,9 +96,75 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 			checkNoInlineBilingual(pkg, file, rel, allowLines, report)
 		}
 
-		// 6. No Unicode/ASCII pseudo-icon glyph characters in desktop/kit UI strings.
+		// 6. No Unicode/ASCII pseudo-icon glyph characters in desktop/kit/gui UI strings.
 		checkNoUIGlyphChars(pkg, file, rel, allowLines, report)
+
+		// 7. No unconditional Element.OnShortcut on bare/Shift printable typing keys.
+		checkNoSwallowedTypingShortcut(pkg, file, rel, importAliases, report)
 	}
+}
+
+func checkNoSwallowedTypingShortcut(pkg *packages.Package, file *ast.File, rel string, importAliases map[string]string, report *GuardReport) {
+	isBareOrShiftMod := func(expr ast.Expr) bool {
+		switch e := expr.(type) {
+		case *ast.BasicLit:
+			return e.Kind == token.INT && e.Value == "0"
+		case *ast.SelectorExpr:
+			if ident, ok := e.X.(*ast.Ident); ok && strings.HasSuffix(importAliases[ident.Name], "/ui") {
+				return e.Sel.Name == "Shift"
+			}
+		}
+		return false
+	}
+	isPrintableKey := func(expr ast.Expr) (string, bool) {
+		sel, ok := expr.(*ast.SelectorExpr)
+		if !ok {
+			return "", false
+		}
+		ident, ok := sel.X.(*ast.Ident)
+		if !ok || !strings.HasSuffix(importAliases[ident.Name], "/ui") {
+			return "", false
+		}
+		name := sel.Sel.Name
+		if len(name) == 4 && strings.HasPrefix(name, "Key") {
+			ch := name[3]
+			if (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') {
+				return name, true
+			}
+		}
+		switch name {
+		case "KeySlash", "KeySpace", "KeyMinus", "KeyEqual",
+			"KeyBracketLeft", "KeyBracketRight", "KeyBackslash",
+			"KeySemicolon", "KeyApostrophe", "KeyGrave", "KeyComma", "KeyPeriod":
+			return name, true
+		}
+		return "", false
+	}
+	ast.Inspect(file, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok || len(call.Args) < 2 {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "OnShortcut" {
+			return true
+		}
+		if !isBareOrShiftMod(call.Args[0]) {
+			return true
+		}
+		if keyName, ok := isPrintableKey(call.Args[1]); ok {
+			line := pkg.Fset.Position(call.Pos()).Line
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "no-swallowed-typing-shortcut",
+				Package: pkg.PkgPath,
+				File:    rel,
+				Line:    line,
+				Message: fmt.Sprintf("OnShortcut with bare/Shift modifier on printable key %s swallows text input while editing", keyName),
+				Fix:     "Use gui/components/ui.OnKeyOutsideText(...) or OnKey returning false when FocusTakesText() is true.",
+			})
+		}
+		return true
+	})
 }
 
 func checkTypographySSOT(pkg *packages.Package, file *ast.File, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
@@ -462,4 +530,91 @@ func isSignalWriteCall(recvType, method string) bool {
 		return true
 	}
 	return false
+}
+
+func checkGUIPackageImports(pkg *packages.Package, rp, impRel string, isLocal bool, report *GuardReport) {
+	if !isLocal {
+		return
+	}
+	if isPkgOrSub(rp, "gui/design") {
+		if isPkgOrSub(impRel, "gui/layouts") || isPkgOrSub(impRel, "gui/components") ||
+			isPkgOrSub(impRel, "gui/pages") || strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui/design package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/design as the Ring-0 design system with zero dependencies on layouts, components, pages, internal/*, or cmd/*.",
+			})
+		}
+		return
+	}
+	if isPkgOrSub(rp, "gui/layouts") {
+		if isPkgOrSub(impRel, "gui/components/biz") || isPkgOrSub(impRel, "gui/pages") ||
+			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui/layouts package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/layouts domain-agnostic with zero dependencies on biz, pages, internal/*, or cmd/*.",
+			})
+		}
+		return
+	}
+	if isPkgOrSub(rp, "gui/components/ui") {
+		if isPkgOrSub(impRel, "gui/components/biz") || isPkgOrSub(impRel, "gui/pages") ||
+			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui/components/ui package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/components/ui domain-agnostic with zero dependencies on biz, pages, internal/*, or cmd/*.",
+			})
+		}
+		return
+	}
+	if isPkgOrSub(rp, "gui/components/biz") {
+		if isPkgOrSub(impRel, "gui/pages") || strings.HasPrefix(impRel, "cmd/") ||
+			isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/mobile") ||
+			isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/storesql") ||
+			isPkgOrSub(impRel, "internal/client/bridge") || isPkgOrSub(impRel, "internal/client/state") ||
+			isPkgOrSub(impRel, "internal/client/vdp") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui/components/biz package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/components/biz pure Props+Callbacks with no dependency on pages, shell, bridge, storesql, or platform.",
+			})
+		}
+		return
+	}
+	if isPkgOrSub(rp, "gui/pages") {
+		if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui/pages package %q must not import %q", rp, impRel),
+				Fix:     "Access backend state via bridge/protocol, never storesql or server directly.",
+			})
+		}
+		if isPkgOrSub(impRel, "gui/pages") {
+			pageOf := func(p string) string {
+				rest := strings.TrimPrefix(p, "gui/pages/")
+				if rest == p || rest == "" {
+					return ""
+				}
+				page, _, _ := strings.Cut(rest, "/")
+				return page
+			}
+			srcPage := pageOf(rp)
+			dstPage := pageOf(impRel)
+			if srcPage != "" && dstPage != "" && srcPage != dstPage {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("gui/pages/%s must not import sibling page gui/pages/%s", srcPage, dstPage),
+					Fix:     "Extract shared UI into gui/components/biz/* or coordinate navigation via shell.",
+				})
+			}
+		}
+	}
 }

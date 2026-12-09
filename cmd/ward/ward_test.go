@@ -563,3 +563,73 @@ var (
 			len(report.Violations), report.Violations)
 	}
 }
+
+func TestGuardGUILayerDAGAndNoSwallowedTypingShortcut(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/guitest\n\ngo 1.25\n")
+	writeTestFile(t, dir, "fake/ui/ui.go", `package ui
+type Modifiers int
+type Key int
+const (
+	Shift Modifiers = 1
+	KeySlash Key = 47
+)
+type Element struct{}
+func (e Element) OnShortcut(mods Modifiers, key Key, fn func()) Element { return e }
+`)
+	writeTestFile(t, dir, "internal/desktop/shell/shell.go", "package shell\ntype Shell struct{}\n")
+	writeTestFile(t, dir, "internal/protocol/p.go", "package protocol\ntype ID string\n")
+	// 0. gui/design importing gui/layouts and gui/layouts importing gui/components/biz/chat -> both forbidden
+	writeTestFile(t, dir, "gui/layouts/bad_layout.go", `package layouts
+import "example.com/guitest/gui/components/biz/chat"
+var _ = chat.Bad
+`)
+	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
+import _ "example.com/guitest/gui/layouts"
+`)
+	// 1. gui/components/ui importing internal/protocol -> forbidden
+	writeTestFile(t, dir, "gui/components/ui/bad_ui.go", `package ui
+import "example.com/guitest/internal/protocol"
+var _ protocol.ID
+`)
+	// 2. gui/components/biz/chat importing internal/desktop/shell + OnShortcut(0, KeySlash) -> both forbidden
+	writeTestFile(t, dir, "gui/components/biz/chat/bad_biz.go", `package chat
+import (
+	myui "example.com/guitest/fake/ui"
+	"example.com/guitest/internal/desktop/shell"
+)
+var _ shell.Shell
+func Bad() {
+	var el myui.Element
+	el.OnShortcut(0, myui.KeySlash, func() {})
+}
+`)
+	// 3. gui/pages/projects importing sibling gui/pages/board -> forbidden
+	writeTestFile(t, dir, "gui/pages/board/board.go", "package board\ntype Board struct{}\n")
+	writeTestFile(t, dir, "gui/pages/projects/bad_page.go", `package projects
+import "example.com/guitest/gui/pages/board"
+var _ board.Board
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/guitest"
+	report, err := RunGuard(dir, []string{"./gui/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+	var dagHits, shortcutHits int
+	for _, v := range report.Violations {
+		switch v.Rule {
+		case "layer-dag":
+			dagHits++
+		case "no-swallowed-typing-shortcut":
+			shortcutHits++
+		}
+	}
+	if dagHits < 5 {
+		t.Fatalf("expected >=5 gui layer-dag violations, got %d: %+v", dagHits, report.Violations)
+	}
+	if shortcutHits != 1 {
+		t.Fatalf("expected 1 no-swallowed-typing-shortcut violation, got %d: %+v", shortcutHits, report.Violations)
+	}
+}

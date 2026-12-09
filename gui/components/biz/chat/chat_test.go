@@ -1,0 +1,326 @@
+package chat_test
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+)
+
+func TestAssistantMessageRendersFullContentWithoutShowAll(t *testing.T) {
+	var body strings.Builder
+	for i := 1; i <= 65; i++ {
+		fmt.Fprintf(&body, "Full assistant paragraph line %02d\n", i)
+	}
+	tester := myui.NewTester(func() {
+		chat.AssistantMessage(components.LightPalette, chat.AssistantMessageProps{
+			Seq:            42,
+			TimeMs:         1_700_000_000_000,
+			Text:           body.String(),
+			TurnDurationMs: 4200,
+			Zh:             true,
+			OnCopy:         func() {},
+		})
+	}, 840, 900)
+	defer tester.Close()
+	tester.Frame()
+
+	if !tester.HasText("Full assistant paragraph line 01") || !tester.HasText("Full assistant paragraph line 65") {
+		t.Fatalf("expected all 65 lines of AssistantMessage rendered in full")
+	}
+	for _, txt := range tester.Texts() {
+		if strings.Contains(txt, "Show all") || strings.Contains(txt, "展开全文") {
+			t.Fatalf("AssistantMessage must not render Show all / 展开全文 truncation button, found %q", txt)
+		}
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked signal reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
+
+func TestThinkingBlockAndToolCallRowStayCalmCollapsedUntilClicked(t *testing.T) {
+	thinkOpen := myui.NewSignal(false)
+	streaming := myui.NewSignal(true)
+	toolOpen := myui.NewSignal(false)
+
+	pv := chat.BuildToolPreview(chat.ToolStepInput{
+		Seq:   3,
+		Tool:  "File internal/desktop/views/chat_feed.go",
+		Input: `{"filePath":"internal/desktop/views/chat_feed.go","kind":"edit","oldText":"oldLine","newText":"newLine"}`,
+		Ok:    new(true),
+	})
+	verb, headline := chat.FormatToolNaturalSummary("", pv, true)
+	if verb != "改" || headline != "internal/desktop/views/chat_feed.go" {
+		t.Fatalf("expected 改 + clean path, got verb=%q headline=%q", verb, headline)
+	}
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			chat.ThinkingBlock(components.LightPalette, chat.ThinkingBlockProps{
+				Seq:        2,
+				Text:       "Internal reasoning line A\nInternal reasoning line B",
+				DurationMs: 3200,
+				Streaming:  streaming.Get(),
+				Open:       thinkOpen.Get(),
+				Zh:         true,
+				OnToggle:   func() { thinkOpen.Set(!thinkOpen.Peek()) },
+			})
+			chat.ToolCallRow(components.LightPalette, chat.ToolCallRowProps{
+				Seq:      3,
+				Preview:  pv,
+				Open:     toolOpen.Get(),
+				Zh:       true,
+				OnToggle: func() { toolOpen.Set(!toolOpen.Peek()) },
+			})
+		})
+	}, 840, 600)
+	defer tester.Close()
+	tester.Frame()
+
+	// While streaming=true, ThinkingBlock stays collapsed single-line (no auto-expand).
+	if tester.HasText("Internal reasoning line A") {
+		t.Fatalf("ThinkingBlock must not auto-expand while streaming")
+	}
+	if !tester.HasText("正在深度思考...") {
+		t.Fatalf("expected streaming heading '正在深度思考...'")
+	}
+	if tester.HasText("newLine") {
+		t.Fatalf("ToolCallRow diff preview must stay collapsed until clicked")
+	}
+
+	// Transition streaming -> settled: still calm single-line, zero layout oscillation.
+	streaming.Set(false)
+	tester.Frame()
+	if !tester.HasText("已深度思考（3.2s）") {
+		t.Fatalf("expected settled heading '已深度思考（3.2s）', got %v", tester.Texts())
+	}
+
+	// Explicit user clicks expand ThinkingBlock and ToolCallRow.
+	if err := tester.Click("chat-thinking-toggle-2"); err != nil {
+		t.Fatalf("click chat-thinking-toggle-2: %v", err)
+	}
+	if err := tester.Click("chat-tool-toggle-3"); err != nil {
+		t.Fatalf("click chat-tool-toggle-3: %v", err)
+	}
+	tester.Frame()
+	if !tester.HasText("Internal reasoning line A") {
+		t.Fatalf("expected ThinkingBlock body visible after click")
+	}
+	if !tester.HasText("newLine") {
+		t.Fatalf("expected ToolCallRow diff preview visible after click")
+	}
+}
+
+func TestComposerFocusSurvivalHudPromptDockAndSwarmPanel(t *testing.T) {
+	draft := myui.NewSignal("")
+	focused := myui.NewSignal(false)
+	modelOpen := myui.NewSignal(false)
+	modeOpen := myui.NewSignal(false)
+	modelSearch := myui.NewSignal("")
+	boardQuery := myui.NewSignal("")
+	rev := myui.NewSignal(0)
+	hudOpen := false
+
+	var inputEl myui.Element
+	tester := myui.NewTester(func() {
+		myui.Column().Children(func() {
+			myui.Dynamic(func() {
+				_ = rev.Get()
+				chat.SwarmPanel(components.LightPalette, chat.SwarmPanelProps{
+					Swarm: &chat.SwarmView{
+						Title:         "Chat Refactor Swarm",
+						WorkingCount:  1,
+						ActiveCount:   2,
+						TotalMessages: 1,
+						Members: []chat.SwarmMemberView{
+							{Name: "ui-worker", Role: "worker", State: "working"},
+						},
+						Messages: []chat.SwarmMessageView{
+							{Seq: 1, Agent: "coordinator", Text: "@ui-worker [done] extracted kit/ui/components/chat", Time: "12:00"},
+						},
+					},
+					ActiveTab:     "board",
+					BoardQuerySig: boardQuery,
+					Zh:            true,
+				})
+				chat.FloatingTaskHud(components.LightPalette, chat.TaskHudProps{
+					SessionID: "sess-1",
+					Summary: chat.TaskHudSummary{
+						HasContent:    true,
+						HasActiveWork: true,
+						TodoDone:      1,
+						TodoTotal:     2,
+						TodoPct:       50,
+						TodoActive:    true,
+					},
+					Todos: &chat.TodoChecklist{
+						Steps: []chat.TodoItem{
+							{Title: "Extract kit chat components", Status: "done"},
+							{Title: "Verify tests", Status: "in_progress"},
+						},
+					},
+					Open:     hudOpen,
+					Zh:       true,
+					OnExpand: func() { hudOpen = true; rev.Update(func(v int) int { return v + 1 }) },
+				})
+				chat.PromptDock(components.LightPalette, chat.PromptDockProps{
+					Prompts: []chat.PendingPrompt{
+						{
+							RequestID: "perm-1",
+							Permission: &chat.PermissionPrompt{
+								RequestID: "perm-1",
+								Tool:      "Bash",
+								Summary:   "go test ./...",
+							},
+						},
+					},
+					NonPlanPermCount:  1,
+					SafePermCount:     1,
+					Zh:                true,
+					PromptInputSignal: func(_, _ string) *myui.Signal[string] { return myui.NewSignal("") },
+				})
+			})
+			chat.Composer(components.LightPalette, chat.ComposerProps{
+				DraftSig:       draft,
+				FocusedSig:     focused,
+				ModelMenuSig:   modelOpen,
+				ModeMenuSig:    modeOpen,
+				ModelSearchSig: modelSearch,
+				ReadSnapshot: func() chat.ComposerSnapshot {
+					_ = rev.Get()
+					return chat.ComposerSnapshot{
+						SessionID:          "sess-1",
+						RuntimeDisplayName: "Antigravity",
+						ModelTriggerLabel:  "Gemini 3 Pro",
+						PermissionMode:     "ask",
+						Branch:             "main",
+						BranchAdded:        12,
+						Zh:                 true,
+					}
+				},
+				OnBindInput: func(el myui.Element) { inputEl = el },
+			})
+		})
+	}, 1024, 800)
+	defer tester.Close()
+	tester.Frame()
+
+	if !tester.HasText("[done]") || !tester.HasText("Bash (go test ./...)") {
+		t.Fatalf("expected SwarmPanel board token and PromptDock permission card rendered")
+	}
+	if err := tester.Click("chat-task-hud-pill"); err != nil {
+		t.Fatalf("expand FloatingTaskHud pill: %v", err)
+	}
+	tester.Frame()
+	if !tester.HasText("Extract kit chat components") {
+		t.Fatalf("expected expanded FloatingTaskHud steps visible")
+	}
+
+	// Focus Composer input, type across external rev bumps, and verify element identity & focus survive.
+	if err := tester.Click("chat-composer-input"); err != nil {
+		t.Fatalf("focus chat-composer-input: %v", err)
+	}
+	beforeEl := inputEl
+	tester.Type("hello kit chat")
+	rev.Update(func(v int) int { return v + 1 })
+	tester.Frame()
+	tester.Type("!")
+	tester.Frame()
+
+	if draft.Get() != "hello kit chat!" {
+		t.Fatalf("expected draft 'hello kit chat!', got %q", draft.Get())
+	}
+	if inputEl != beforeEl {
+		t.Fatalf("expected Composer TextAreaBase element to stay mounted across snapshot updates")
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
+
+func TestComposerDoesNotSwallowSlashWhileFocused(t *testing.T) {
+	draft := myui.NewSignal("")
+	focused := myui.NewSignal(false)
+	modelOpen := myui.NewSignal(false)
+	modeOpen := myui.NewSignal(false)
+	modelSearch := myui.NewSignal("")
+	slashBubbled := false
+	focusCalls := 0
+
+	tester := myui.NewTester(func() {
+		myui.Box().
+			OnKey(func(k myui.KeyEvent) bool {
+				if k.Mods == 0 && k.Key == myui.KeySlash {
+					slashBubbled = true
+				}
+				return false
+			}).
+			Children(func() {
+				chat.Composer(components.LightPalette, chat.ComposerProps{
+					DraftSig:       draft,
+					FocusedSig:     focused,
+					ModelMenuSig:   modelOpen,
+					ModeMenuSig:    modeOpen,
+					ModelSearchSig: modelSearch,
+					ReadSnapshot: func() chat.ComposerSnapshot {
+						return chat.ComposerSnapshot{
+							SessionID:          "sess-1",
+							RuntimeDisplayName: "Antigravity",
+							ModelTriggerLabel:  "Gemini 3 Pro",
+							PermissionMode:     "ask",
+							Zh:                 true,
+						}
+					},
+					IsInputFocused: func() bool { return focused.Peek() },
+					OnFocusInput:   func() { focusCalls++ },
+				})
+			})
+	}, 900, 600)
+	defer tester.Close()
+	tester.Frame()
+
+	// 1. When TextAreaBase has focus, pressing '/' must NOT be consumed by Composer
+	// (otherwise macOS Cocoa skips interpretKeyEvents and drops '/').
+	if err := tester.Click("chat-composer-input"); err != nil {
+		t.Fatalf("focus chat-composer-input: %v", err)
+	}
+	tester.Key(0, myui.KeySlash)
+	if !slashBubbled {
+		t.Fatalf("expected KeySlash to bubble unhandled while chat-composer-input is focused")
+	}
+	if focusCalls != 0 {
+		t.Fatalf("expected OnFocusInput not called while input is already focused, got %d", focusCalls)
+	}
+	tester.Type("/compact")
+	if draft.Get() != "/compact" {
+		t.Fatalf("expected draft '/compact', got %q", draft.Get())
+	}
+
+	// 2. When focus is on a non-text button inside Composer, '/' still focuses the input and consumes the key.
+	slashBubbled = false
+	if err := tester.Focus("chat-attach-file"); err != nil {
+		t.Fatalf("focus chat-attach-file: %v", err)
+	}
+	tester.Key(0, myui.KeySlash)
+	if focusCalls != 1 {
+		t.Fatalf("expected OnFocusInput called once from non-text focus, got %d", focusCalls)
+	}
+	if slashBubbled {
+		t.Fatalf("expected KeySlash consumed when focusing input from non-text element")
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
