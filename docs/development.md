@@ -84,4 +84,4 @@ go run ./cmd/vibevalley-cli debug call Shell.getState '{}' --json
 
 ## 素材与图标
 
-原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/`；像素农场与开场画由纯 Go `kit/pixel` 实时程序化渲染，`AppIcon.icns` 在 `just package-mac` 时从 `assets/brand/appicon-<channel>.png` 生成。
+原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/`；3D Low-Poly 农场由纯 Go `gui/engine` 实时渲染，`AppIcon.icns` 在 `just package-mac` 时从 `assets/brand/appicon-<channel>.png` 生成。

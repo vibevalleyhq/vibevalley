@@ -4,7 +4,7 @@
 
 ## 8.1 开发前核对
 
-1. **判定渲染载体**：工作台与外壳（`internal/desktop/{shell,views}/`、`kit/ui/`）使用纯 Go + MyGo（`CGO_ENABLED=0`）与 `kit/ui/components/tokens.go` 语义令牌；像素农场（`kit/pixel/`、`internal/desktop/views/farm.go`）使用纯 Go Pixelcore 延迟光照管线；刘海灵动岛（`apps/island/`）使用 Swift AppKit/SwiftUI。
+1. **判定渲染载体**：工作台与外壳（`gui/desktop/{shell,views}/`、`gui/`、`kit/ui/`）使用纯 Go + MyGo（`CGO_ENABLED=0`）与 `kit/ui/components/tokens.go` 语义令牌；赛博江南农场（`gui/engine/`、`gui/desktop/views/farm.go`）使用纯 Go 3D Low-Poly 渲染管线；刘海灵动岛（`apps/island/`）使用 Swift AppKit/SwiftUI。
 2. **复用共用原语**：新建跨视图组件前先查 `kit/ui/components/`、`kit/ui/widgets/` 与 `kit/ui/surfaces/`，不重复实现按钮、标签、弹窗、分栏、列表或复选框。
 3. **两套图标边界**：工作台图标仅用 `kit/ui/components/icons.go` 内置矢量图标；头像、引擎与品牌图仅取 `assets/{avatars,engines,brand,icons}/` 产物；两者均不以 emoji 替代。
 
@@ -19,12 +19,12 @@
 
 ## 8.3 状态、键盘与多语言
 
-- **状态只读与显式模型**：`internal/desktop/views/` 禁止直接导入 `internal/server/domains` 或 `internal/storesql`（由 `cmd/ward guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `board_fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
+- **状态只读与显式模型**：`gui/desktop/views/` 禁止直接导入 `internal/server/domains` 或 `internal/storesql`（由 `cmd/ward guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `board_fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
 - **键盘与词典**：可点击元素配键盘焦点与快捷键；用户可见文案录入 `locales/{zh,en}/` 并经 `internal/core/i18n.go` 调用，视图禁硬编码业务文案。
 
 ## 8.4 提交前自查清单
 
-- [ ] **静态护栏与测试**：跑 `just check`（覆盖 `go vet`、`go run ./cmd/ward guard`、`go test ./...`）与受影响包窄测试 `go test ./kit/ui/... ./internal/desktop/...`。
+- [ ] **静态护栏与测试**：跑 `just check`（覆盖 `go vet`、`go run ./cmd/ward guard`、`go test ./...`）与受影响包窄测试 `go test ./kit/ui/... ./gui/desktop/...`。
 - [ ] **构建与灵动岛**：跑 `just build`；改灵动岛同步跑 `just island-build` 与 `just island-test`。
 - [ ] **文档核对**：行为或视觉规则变更同步更新 `docs/subsystems/` 与 `docs/design/`，跑 `go run ./cmd/ward docs`。
 - [ ] **双主题 VDP 截图**：按 [应用验收](../../.agents/skills/vv-acceptance/references/app.md) 在隔离实例跑 VDP 截图，核验浅/深双主题与窄窗无截断、遮挡或表面失真。

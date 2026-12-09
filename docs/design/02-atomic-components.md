@@ -1,6 +1,6 @@
 # 第二篇：基础原子组件与交互控件
 
-工作台 UI 原语集中沉淀在 `kit/ui/components/`、`kit/ui/widgets/` 与 `kit/ui/surfaces/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务视图位于 `internal/desktop/views/`，应复用原语而不各自重复造轮子。
+工作台 UI 原语集中沉淀在 `kit/ui/components/`、`kit/ui/widgets/` 与 `kit/ui/surfaces/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务视图位于 `gui/desktop/views/`，应复用原语而不各自重复造轮子。
 
 ## 2.1 按钮控件
 
@@ -33,8 +33,8 @@
 
 - **单一可关闭层栈（`kit/ui/components/layer_stack.go`）**：对话框（`z-30`、`elevated` + `float` 阴影、四档宽 `480`/`640`/`820`/`1000`）、右键/更多菜单（`z-20`）、Popover 与快捷键速查表统一入栈，仅栈顶响应外部点击与 `Esc`（一次关一层）。
 - **领域原子**：
-  - `kit/ui/components/avatar.go` & `internal/desktop/shell/avatars.go`：渲染 `assets/avatars/` 头像，缺图退回首字母色块。
+  - `kit/ui/components/avatar.go` & `gui/shell/desktop/avatars.go`：渲染 `assets/avatars/` 头像，缺图退回首字母色块。
   - `kit/ui/components/engine_logo.go`：渲染 `assets/engines/` 环境徽标，缺图退回默认图标。
   - `kit/ui/components/papertrails.go` & `kit/ui/components/qr.go`：Papertrails 装饰元素与矢量二维码（配对远程门）。
-  - `internal/client/rich/`：流式 Markdown、文件链接、工单芯片（`issue_chip.go`）、GenUI 与安全沙箱小部件。
+  - `gui/components/biz/rich/`：流式 Markdown、文件链接、工单芯片（`issue_chip.go`）、GenUI 与安全沙箱小部件。
 - **原生富表面（`kit/ui/surfaces/`）**：`viewer.go` 与 `hosts.go` 统一承接文件查看、Diff 审阅、Markdown 预览与嵌入式终端宿主。

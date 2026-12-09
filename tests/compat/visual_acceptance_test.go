@@ -9,11 +9,11 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/desktop/views"
+	"vibevalley.dev/vibevalley/gui/host/island"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/internal/desktop/platform"
-	"vibevalley.dev/vibevalley/internal/desktop/platform/island"
-	"vibevalley.dev/vibevalley/internal/desktop/shell"
-	"vibevalley.dev/vibevalley/internal/desktop/views"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )

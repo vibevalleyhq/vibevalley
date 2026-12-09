@@ -15,8 +15,8 @@ VibeValley 在同一套核心状态与协议之上提供两张视觉皮肤，分
 
 | 载体 | 技术栈 | 代码位置 | 样式与令牌来源 |
 | --- | --- | --- | --- |
-| **MyGo 桌面工作台与外壳** | 纯 Go 1.27 + MyGo（`github.com/egoist/mygo`，`CGO_ENABLED=0`） | `internal/desktop/{shell,views}/`、`internal/mobile/`、`kit/ui/`、`internal/client/rich/` | `design/tokens.json`、`kit/ui/components/tokens.go` |
-| **纯 Go Pixelcore 像素农场** | 纯 Go 2:1 等距像素延迟光照引擎 + MyGo GPU 纹理上传 | `kit/pixel/`、`internal/desktop/views/farm.go` | `kit/pixel/palette.go`、`kit/pixel/mood.go` |
+| **MyGo 桌面工作台与外壳** | 纯 Go 1.27 + MyGo（`github.com/egoist/mygo`，`CGO_ENABLED=0`） | `gui/desktop/{shell,views}/`、`gui/mobile/`、`kit/ui/`、`gui/components/biz/rich/` | `design/tokens.json`、`kit/ui/components/tokens.go` |
+| **纯 Go 3D Low-Poly 农场** | 纯 Go 等距 3D Low-Poly 画家排序 + Flat Shading + MyGo GPU 绘制 | `gui/engine/`、`gui/desktop/views/farm.go` | `gui/engine/render/lighting.go`、`gui/engine/mesh/library.go` |
 | **macOS 刘海灵动岛** | Swift `NSPanel` + AppKit / SwiftUI | `apps/island/Sources/VibeValleyIsland/`、`apps/island/Sources/IslandCore/` | 内部同步暖棕色与状态四色 |
 
 ## 章节总览

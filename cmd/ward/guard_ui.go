@@ -12,20 +12,17 @@ import (
 )
 
 // checkDesktopUIAST enforces client UI render-thread purity, off-thread signal safety,
-// and typography SSOT across internal/{desktop,client,mobile}/... and kit/ui/... using type-checked ASTs.
+// and typography SSOT across gui/..., internal/client/..., and kit/ui/... using type-checked ASTs.
 func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
-	isDesktop := isPkgOrSub(rp, "internal/desktop")
 	isClient := isPkgOrSub(rp, "internal/client")
-	isMobile := isPkgOrSub(rp, "internal/mobile")
 	isGui := isPkgOrSub(rp, "gui")
-	isClientApp := isDesktop || isClient || isMobile
-	isRenderSurface := isPkgOrSub(rp, "internal/desktop/views") || isPkgOrSub(rp, "internal/desktop/shell") ||
-		isPkgOrSub(rp, "internal/mobile/screens") || isPkgOrSub(rp, "internal/mobile/shell") ||
-		isPkgOrSub(rp, "internal/client/blocks") ||
-		isPkgOrSub(rp, "gui/pages") || isPkgOrSub(rp, "gui/components/biz")
+	isClientApp := isGui || isClient
+	isRenderSurface := isPkgOrSub(rp, "gui/desktop/views") || isPkgOrSub(rp, "gui/shell/desktop") ||
+		isPkgOrSub(rp, "gui/shell/mobile") || isPkgOrSub(rp, "gui/pages") ||
+		isPkgOrSub(rp, "gui/components/biz")
 	isKitUI := isPkgOrSub(rp, "kit/ui")
-	if !isClientApp && !isKitUI && !isGui {
+	if !isClientApp && !isKitUI {
 		return
 	}
 
@@ -87,7 +84,7 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 		}
 
 		// 4. Darwin font-smoothing boot invariant.
-		if rel == "internal/desktop/platform/appicon_darwin.go" {
+		if rel == "gui/host/platform/appicon_darwin.go" {
 			checkDarwinFontSmoothingInit(pkg, file, rel, report)
 		}
 
@@ -532,89 +529,202 @@ func isSignalWriteCall(recvType, method string) bool {
 	return false
 }
 
-func checkGUIPackageImports(pkg *packages.Package, rp, impRel string, isLocal bool, report *GuardReport) {
+func isMobileGUIPkg(rp string) bool {
+	return isPkgOrSub(rp, "gui/mobile") || isPkgOrSub(rp, "gui/shell/mobile") ||
+		isPkgOrSub(rp, "gui/pages/mobile") || isPkgOrSub(rp, "gui/host/device")
+}
+
+func isDesktopGUIPkg(rp string) bool {
+	return isPkgOrSub(rp, "gui/desktop") || isPkgOrSub(rp, "gui/shell/desktop") ||
+		isPkgOrSub(rp, "gui/host/platform") || isPkgOrSub(rp, "gui/host/island") ||
+		isPkgOrSub(rp, "gui/host/updater") || isPkgOrSub(rp, "gui/host/workspace")
+}
+
+func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLocal bool, report *GuardReport) {
+	// Headless internal/* invariant: zero github.com/egoist/mygo or gui/* imports anywhere under internal/.
+	if strings.HasPrefix(rp, "internal/") {
+		if imp == "github.com/egoist/mygo" || strings.HasPrefix(imp, "github.com/egoist/mygo/") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("headless package %q must not import MyGo package %q", rp, imp),
+				Fix:     "Keep internal/* 100% headless with zero github.com/egoist/mygo dependencies; converge all UI and native host bridges under gui/ (and gui/host/*).",
+			})
+		}
+		if isLocal && strings.HasPrefix(impRel, "gui/") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("headless package %q must not import GUI package %q", rp, impRel),
+				Fix:     "Keep internal/* strictly below gui/* with zero reverse dependencies.",
+			})
+		}
+	}
+
+	// Desktop-only host protocol restriction.
+	if isLocal && isPkgOrSub(impRel, "internal/protocol/host") &&
+		!isPkgOrSub(rp, "internal/protocol/host") && !isDesktopGUIPkg(rp) &&
+		!(isPkgOrSub(rp, "gui/pages") && !isPkgOrSub(rp, "gui/pages/mobile")) &&
+		!isPkgOrSub(rp, "cmd/vibevalley") && !isPkgOrSub(rp, "tests") {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkg.PkgPath,
+			Message: fmt.Sprintf("%q must not import desktop-only host protocol %q", rp, impRel),
+			Fix:     "Restrict internal/protocol/host to desktop gui/host/*, gui/shell/desktop, gui/desktop, desktop gui/pages, and cmd/vibevalley.",
+		})
+	}
+
+	// Mobile isolation: zero desktop/server/PTY/DB/updater dependencies.
+	if isMobileGUIPkg(rp) || isPkgOrSub(rp, "cmd/vibevalley-mobile") {
+		if imp == "github.com/egoist/mygo/plugins/terminal" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/terminal/") ||
+			imp == "github.com/egoist/mygo/plugins/updater" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/updater/") ||
+			(isLocal && (isDesktopGUIPkg(impRel) || isPkgOrSub(impRel, "internal/server") ||
+				isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/cli") ||
+				isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db"))) {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("mobile package %q must not import desktop/server-only package %q", rp, imp),
+				Fix:     "Keep gui/mobile, gui/shell/mobile, gui/pages/mobile, gui/host/device, and cmd/vibevalley-mobile free of desktop/server/PTY/DB/updater dependencies.",
+			})
+		}
+	}
+
 	if !isLocal {
 		return
 	}
+
+	// Desktop & CLI must not import mobile packages.
+	if (isDesktopGUIPkg(rp) || isPkgOrSub(rp, "internal/cli")) && isMobileGUIPkg(impRel) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkg.PkgPath,
+			Message: fmt.Sprintf("%q must not import mobile package %q", rp, impRel),
+			Fix:     "Share cross-platform UI/state via gui/state, gui/components/biz/*, or internal/client instead.",
+		})
+	}
+
+	// All gui/* packages talk to server via bridge/protocol, never storesql/server/cli directly.
+	if isPkgOrSub(rp, "gui") && (isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/cli")) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkg.PkgPath,
+			Message: fmt.Sprintf("gui package %q must not import %q", rp, impRel),
+			Fix:     "Access backend state via bridge/protocol, never storesql, server, or cli directly.",
+		})
+	}
+
 	if isPkgOrSub(rp, "gui/design") {
 		if isPkgOrSub(impRel, "gui/layouts") || isPkgOrSub(impRel, "gui/components") ||
-			isPkgOrSub(impRel, "gui/pages") || strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
+			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/engine") ||
+			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
+			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
+			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/design package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/design as the Ring-0 design system with zero dependencies on layouts, components, pages, internal/*, or cmd/*.",
+				Fix:     "Keep gui/design as the Ring-0 design system with zero dependencies on engine, layouts, components, state, host, shell, pages, internal/*, or cmd/*.",
+			})
+		}
+		return
+	}
+	if isPkgOrSub(rp, "gui/engine") {
+		if isPkgOrSub(impRel, "gui/layouts") || isPkgOrSub(impRel, "gui/components") ||
+			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/state") ||
+			isPkgOrSub(impRel, "gui/host") || isPkgOrSub(impRel, "gui/shell") ||
+			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
+			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui/engine package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/engine as a self-contained 3D Low-Poly rendering/simulation engine with zero dependencies on layouts, components, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
 	}
 	if isPkgOrSub(rp, "gui/layouts") {
 		if isPkgOrSub(impRel, "gui/components/biz") || isPkgOrSub(impRel, "gui/pages") ||
+			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
+			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/layouts package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/layouts domain-agnostic with zero dependencies on biz, pages, internal/*, or cmd/*.",
+				Fix:     "Keep gui/layouts domain-agnostic with zero dependencies on biz, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
 	}
 	if isPkgOrSub(rp, "gui/components/ui") {
 		if isPkgOrSub(impRel, "gui/components/biz") || isPkgOrSub(impRel, "gui/pages") ||
+			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
+			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/components/ui package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/components/ui domain-agnostic with zero dependencies on biz, pages, internal/*, or cmd/*.",
+				Fix:     "Keep gui/components/ui domain-agnostic with zero dependencies on biz, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
 	}
 	if isPkgOrSub(rp, "gui/components/biz") {
-		if isPkgOrSub(impRel, "gui/pages") || strings.HasPrefix(impRel, "cmd/") ||
-			isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/mobile") ||
-			isPkgOrSub(impRel, "internal/server") || isPkgOrSub(impRel, "internal/storesql") ||
-			isPkgOrSub(impRel, "internal/client/bridge") || isPkgOrSub(impRel, "internal/client/state") ||
-			isPkgOrSub(impRel, "internal/client/vdp") {
+		if isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/shell") ||
+			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
+			isPkgOrSub(impRel, "gui/host") || isPkgOrSub(impRel, "gui/state") ||
+			strings.HasPrefix(impRel, "cmd/") ||
+			isPkgOrSub(impRel, "internal/client/bridge") || isPkgOrSub(impRel, "internal/client/vdp") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/components/biz package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/components/biz pure Props+Callbacks with no dependency on pages, shell, bridge, storesql, or platform.",
+				Fix:     "Keep gui/components/biz pure Props+Callbacks with no dependency on pages, shell, state, host, bridge, or vdp.",
 			})
 		}
 		return
 	}
-	if isPkgOrSub(rp, "gui/pages") {
-		if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") {
+	if isPkgOrSub(rp, "gui/state") {
+		if isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/shell") ||
+			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
+			isPkgOrSub(impRel, "gui/host") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("gui/pages package %q must not import %q", rp, impRel),
-				Fix:     "Access backend state via bridge/protocol, never storesql or server directly.",
+				Message: fmt.Sprintf("gui/state package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/state as a shared cross-platform signal store below gui/host, gui/shell, and gui/pages.",
 			})
 		}
-		if isPkgOrSub(impRel, "gui/pages") {
-			pageOf := func(p string) string {
-				rest := strings.TrimPrefix(p, "gui/pages/")
-				if rest == p || rest == "" {
-					return ""
+		return
+	}
+	if isPkgOrSub(rp, "gui/pages") && isPkgOrSub(impRel, "gui/pages") {
+		pageOf := func(p string) string {
+			rest := strings.TrimPrefix(p, "gui/pages/")
+			if rest == p || rest == "" {
+				return ""
+			}
+			if sub, ok := strings.CutPrefix(rest, "mobile/"); ok {
+				screen, _, _ := strings.Cut(sub, "/")
+				if screen == "" {
+					return "mobile"
 				}
-				page, _, _ := strings.Cut(rest, "/")
-				return page
+				return "mobile/" + screen
 			}
-			srcPage := pageOf(rp)
-			dstPage := pageOf(impRel)
-			if srcPage != "" && dstPage != "" && srcPage != dstPage {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("gui/pages/%s must not import sibling page gui/pages/%s", srcPage, dstPage),
-					Fix:     "Extract shared UI into gui/components/biz/* or coordinate navigation via shell.",
-				})
-			}
+			page, _, _ := strings.Cut(rest, "/")
+			return page
+		}
+		srcPage := pageOf(rp)
+		dstPage := pageOf(impRel)
+		if srcPage != "" && dstPage != "" && srcPage != dstPage {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("gui/pages/%s must not import sibling page gui/pages/%s", srcPage, dstPage),
+				Fix:     "Extract shared UI into gui/components/biz/* or coordinate navigation via shell.",
+			})
 		}
 	}
 }

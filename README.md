@@ -18,7 +18,7 @@
 | **2. 3 分钟可视化收成台（Visual Harvest）** | 每个并发分支完成时不再甩回几千行裸 Diff，而是自动回写图文并茂的**可视化收成单**（`DeliveryReceipt`）：**KPI 指标卡**、**Before/After 对比滑杆**、**SVG 架构/流程图**与**干净提交链**（分支、Diff 与冲突预检）。让你在 **3 分钟内看清改了什么、靠什么证伪**，敢拍板合入 `main` 或提 PR。 |
 | **3. 渐进不改烂（Progressive Control）** | **BYO 零抽成 · 分田隔离 · 秩序守门**：纯 Go + MyGo 原生渲染、本机 `127.0.0.1` 数据主权，零云端加价直接驱使你本机已有订阅；每个任务独占分支与 `git worktree`（最多 6 路并发，每仓默认 3 路），配合环境额度与每日预算护栏、窄切片验收标准与随时打回机制，在 AI 狂飙时不把项目改烂。 |
 
-在这三根支柱之外，配套表面保持极简克制：`cmd/vibevalley` 内建基于 `libghostty-vt.dylib` 的原生终端、频道话题、持久记忆与纯 Go `kit/pixel` 像素江南农场，并由 `apps/island` 提供 macOS 刘海灵动岛伴生进程；支持接入微信、飞书、QQ 远程派活；`cmd/vibevalley-server` 与客户端天然解耦，可按需开启受 Bearer 令牌保护的 Tailscale / 局域网远程门，搭配纯 Go HTTP 命令行 `cmd/vibevalley-cli`（[架构总览](docs/architecture.md)）。
+在这三根支柱之外，配套表面保持极简克制：`cmd/vibevalley` 内建基于 `libghostty-vt.dylib` 的原生终端、频道话题、持久记忆与纯 Go `gui/engine` 3D Low-Poly 赛博江南农场，并由 `apps/island` 提供 macOS 刘海灵动岛伴生进程；支持接入微信、飞书、QQ 远程派活；`cmd/vibevalley-server` 与客户端天然解耦，可按需开启受 Bearer 令牌保护的 Tailscale / 局域网远程门，搭配纯 Go HTTP 命令行 `cmd/vibevalley-cli`（[架构总览](docs/architecture.md)）。
 
 > [!WARNING]
 > **版本稳定性与风险提示（Use at your own risk）**：
@@ -31,7 +31,7 @@
 
 ```mermaid
 flowchart LR
-  you(["你"]) --> desktop["原生桌面端 cmd/vibevalley<br/>MyGo GPU UI · kit/pixel 像素农场 · kit/whiteboard · apps/island"]
+  you(["你"]) --> desktop["原生桌面端 cmd/vibevalley<br/>MyGo GPU UI · gui/engine 3D 农场 · kit/whiteboard · apps/island"]
   cli["命令行 cmd/vibevalley-cli<br/>纯 Go HTTP · --json / --dry-run"] -- "127.0.0.1 / 远程门" --> gateway
   desktop -- "进程内桥" --> gateway
   subgraph server["Go 服务端 cmd/vibevalley-server（可内嵌，也可独立部署）"]

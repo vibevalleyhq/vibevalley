@@ -6,18 +6,18 @@ VibeValley 在原生桌面进程（`cmd/vibevalley`）中集成 MyGo GPU 窗口�
 
 | 宿主模块 | 位置与职责 | 通信 / 渲染 |
 | --- | --- | --- |
-| 主窗口外壳 `Shell` | `internal/desktop/shell/`：根视图、菜单、热键、分屏工作区、像素农场、语音与 VDP 挂点 | MyGo GPU 根窗口，托管工作台与多窗格视图 |
+| 主窗口外壳 `Shell` | `gui/shell/desktop/`：根视图、菜单、热键、分屏工作区、像素农场、语音与 VDP 挂点 | MyGo GPU 根窗口，托管工作台与多窗格视图 |
 | 进程内桥 `Bridge` | `internal/client/bridge/`、`internal/server/gateway/inproc.go`：命令调用、6 路切片订阅与实时流 | 进程内直连服务端，零 loopback HTTP 序列化；远程模式切 `bridge/remote.go`（Bearer + SSE） |
-| 灵动岛 `apps/island` | `apps/island/Sources/{VibeValleyIsland,IslandCore}/`、`internal/desktop/platform/island/` | 管道同步活跃状态；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`openWidth: 420`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳工单 |
-| 平台集成 `platform` | `internal/desktop/platform/`：应用图标、音频设备、外部编辑器、系统观察者、轻应用与自更新 | 纯 Go + `purego` 零 CGO 桥接 |
+| 灵动岛 `apps/island` | `apps/island/Sources/{VibeValleyIsland,IslandCore}/`、`gui/host/island/` | 管道同步活跃状态；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`openWidth: 420`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳工单 |
+| 平台集成 `platform` | `gui/host/platform/`：应用图标、音频设备、外部编辑器、系统观察者、轻应用与自更新 | 纯 Go + `purego` 零 CGO 桥接 |
 
 ## 6.2 外框、角色、像素场景与全量路由
 
-- **全局 Rail（`internal/desktop/shell/shell.go`）**：宽窗 `76px`（农场 `72px`），窄窗 `< 640px` 缩至 `68px`/`56px` 且隐藏文字；顶部锚定 `/farm` 头像槽（带连接状态灯），挂载工作区与一级导航及底部设置/运行态；未读角标以 `bark-900` 压 `wheat`（双主题对比度 `> 7:1`）。
+- **全局 Rail（`gui/shell/desktop/shell.go`）**：宽窗 `76px`（农场 `72px`），窄窗 `< 640px` 缩至 `68px`/`56px` 且隐藏文字；顶部锚定 `/farm` 头像槽（带连接状态灯），挂载工作区与一级导航及底部设置/运行态；未读角标以 `bark-900` 压 `wheat`（双主题对比度 `> 7:1`）。
 - **三类角色**：用户（`Owner`）在工作台发需求/审批、在农场切视角与操控手机；助手（`Orchestrator`）置顶于档案与频道、在农场以江南像素小人现身；帮工（`Worker`）执行工单并输出轨迹、在农场化作像素小人穿梭于地块/书屋/工坊/信号塔。
-- **原生像素场景（`internal/desktop/views/farm.go`、`kit/pixel/`）**：同步渲染动态 6..24 地块、4 档时光（`1..4`）、细雨（`Space`）与手机小游戏；启动就绪前展示程序化开场画（`VIBEVALLEY_NO_OPENING=1` 可跳过）。
+- **原生 3D Low-Poly 场景（`gui/desktop/views/farm.go`、`gui/engine/`）**：同步渲染动态 6..24 机架地块、4 档时光、细雨、动态水冷渠点击交互与小人过桥寻路。
 
-### 工作台全量视图（`internal/desktop/views/registry.go`）
+### 工作台全量视图（`gui/desktop/views/registry.go`）
 
 | 路由 | 视图文件 | 页面与功能 |
 | --- | --- | --- |

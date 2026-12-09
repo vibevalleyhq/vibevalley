@@ -18,7 +18,7 @@ Note（`Note`）是 VibeValley 的知识、块级文档与多维数据子系统�
 | `internal/protocol/note.go` | `NoteType`、块/Base 契约与 `note.*` / `entity.link.*` 端点（清单见 [capabilities.md](../reference/capabilities.md)） |
 | `internal/note/`、`kit/crdt/`、`internal/core/rules_link.go` | 纯领域内核（`Doc`/`Base`/验收表/标注/公式/`CollabDoc`/`PresenceHub`/HTML 导出）与纯 Go CRDT |
 | `internal/server/domains/note.go`、`internal/storesql/{note,link}.go` | 服务端笔记域编排与双后端持久化 |
-| `internal/desktop/views/notes*.go` | MyGo 桌面端 `/notes`、Base 视图与白板视图 |
+| `gui/desktop/views/notes*.go` | MyGo 桌面端 `/notes`、Base 视图与白板视图 |
 
 ## 核心架构与协同主线
 

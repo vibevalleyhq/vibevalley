@@ -34,7 +34,7 @@ l1_domains = ["internal/note", "internal/media", "internal/agent"]
 l1_support = ["internal/env"]
 l2_storage = ["internal/storesql"]
 l3_server = ["internal/server"]
-l3_clients = ["internal/client", "internal/desktop", "internal/mobile", "internal/cli"]
+l3_clients = ["internal/client", "internal/cli", "gui/"]
 
 [package_docs]
 "internal/core" = "docs/subsystems/core.md"
@@ -42,11 +42,13 @@ l3_clients = ["internal/client", "internal/desktop", "internal/mobile", "interna
 "internal/server" = "docs/subsystems/core.md"
 "internal/storesql" = "docs/subsystems/foundation.md"
 "internal/client" = "docs/subsystems/app.md"
-"internal/desktop" = "docs/subsystems/app.md"
-"internal/mobile" = "docs/subsystems/app.md"
+"gui/host" = "docs/subsystems/app.md"
+"gui/shell" = "docs/subsystems/app.md"
+"gui/desktop" = "docs/subsystems/app.md"
+"gui/mobile" = "docs/subsystems/app.md"
 "internal/note" = "docs/subsystems/note.md"
 "internal/media" = "docs/subsystems/media.md"
 "internal/agent" = "docs/subsystems/agent.md"
-"kit/pixel" = "docs/subsystems/farm.md"
+"gui/engine" = "docs/subsystems/farm.md"
 "kit/agent" = "docs/subsystems/brain.md"
 "cmd/ward" = "docs/subsystems/process.md"

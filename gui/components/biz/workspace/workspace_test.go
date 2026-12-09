@@ -117,6 +117,59 @@ func TestSidebarKeyedReuseAndMenuZeroListRebuild(t *testing.T) {
 	}
 }
 
+func TestSidebarCollapsedActiveRepoAlignsWithoutLeftBar(t *testing.T) {
+	tester := myui.NewTester(func() {
+		workspace.Sidebar(components.LightPalette, workspace.SidebarProps{
+			ReadHeader: func() workspace.SidebarHeaderState {
+				return workspace.SidebarHeaderState{RepoCount: 2, AnyExpanded: false}
+			},
+			ReadRepos: func() []workspace.RepoItem {
+				return []workspace.RepoItem{
+					{
+						ID:           "repo-1",
+						Name:         "vibevalley",
+						Path:         "/Users/demo/projects/vibevalley",
+						ParentHint:   "projects",
+						Branch:       "main",
+						Expanded:     false,
+						IsActiveRepo: true,
+					},
+					{
+						ID:           "repo-2",
+						Name:         "everme",
+						Path:         "/Users/demo/projects/everme",
+						ParentHint:   "projects",
+						Branch:       "main",
+						Expanded:     false,
+						IsActiveRepo: false,
+					},
+				}
+			},
+		})
+	}, 280, 480)
+	defer tester.Close()
+	tester.Frame()
+
+	activeBtn, ok := tester.Find("repo-vibevalley")
+	if !ok {
+		t.Fatalf("expected repo-vibevalley button")
+	}
+	inactiveBtn, ok := tester.Find("repo-everme")
+	if !ok {
+		t.Fatalf("expected repo-everme button")
+	}
+	if activeBtn.X != inactiveBtn.X {
+		t.Fatalf("expected collapsed active repo button X (%v) to align with inactive repo button X (%v) without extra left indicator bar",
+			activeBtn.X, inactiveBtn.X)
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
+
 func TestFilesPaneTreeAndOpenFileTabs(t *testing.T) {
 	var toggledDir, openedFile, selectedTab, closedTab string
 	collapseHits := 0

@@ -1,12 +1,13 @@
 # AGENTS.md
 
-VibeValley 是本机原生 AI 编码 agent 工作台（纯 Go `mygo` 服务端/CLI/GPU 桌面端与 iOS/Android 移动端，坚守无 CGo 源码 `CGO_ENABLED=0` + macOS Swift 刘海灵动岛 `apps/island`），外层另有纯 Go Pixelcore 像素江南农场皮肤（[概念](docs/concepts.md)）。改代码前按需看 [architecture.md](docs/architecture.md)。
+VibeValley 是本机原生 AI 编码 agent 工作台（纯 Go `mygo` 服务端/CLI/GPU 桌面端与 iOS/Android 移动端，坚守无 CGo 源码 `CGO_ENABLED=0` + macOS Swift 刘海灵动岛 `apps/island`），外层另有纯 Go `gui/engine` 3D Low-Poly 赛博江南机房农场皮肤（[概念](docs/concepts.md)）。改代码前按需看 [architecture.md](docs/architecture.md)。
 
 ## 目录
 
 ```
-kit/agent/ · audio/ · cache/ · canvas/ · chart/ · core/ · crdt/ · db/ · dolly/ · genui/ · gfx/ · js/ · markdown/ · net/ · oar/ · pele/ · pixel/ · shiki/ · telemetry/ · ui/ · vfs/ · voiceio/ · whiteboard/
-internal/agent/ · cli/ · client/ · core/ · desktop/ · env/ · game/ · media/ · mobile/ · note/ · protocol/ · server/ · storesql/
+kit/agent/ · audio/ · cache/ · canvas/ · chart/ · core/ · crdt/ · db/ · dolly/ · genui/ · gfx/ · js/ · markdown/ · net/ · oar/ · pele/ · shiki/ · telemetry/ · ui/ · vfs/ · voiceio/ · whiteboard/
+gui/design/ · engine/ · layouts/ · components/ · state/ · host/ · shell/ · pages/ · desktop/ · mobile/
+internal/agent/ · cli/ · client/ · core/ · env/ · game/ · media/ · note/ · protocol/ · server/ · storesql/
 cmd/vibevalley/ · vibevalley-mobile/ · vibevalley-server/ · vibevalley-cli/ · ward/
 apps/island/
 assets/ · design/ · docs/ · locales/ · tests/ · .agents/skills/

@@ -1,0 +1,472 @@
+package views
+
+import (
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+// #007 Lane header total + blocked badge + flow rule tooltip
+func TestBoardUX007LaneBlockedBadgeAndTooltip(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	board := sh.Bridge.Board()
+	board.Issues[0].BlockedBy = []protocol.IssueId{"iss-2"}
+	sh.Navigate(string(shell.RouteBoard))
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	total, blocked := boardLaneStats(board.Issues, protocol.IssueStatusTodo)
+	if total != 1 || blocked != 1 {
+		t.Fatalf("expected todo total=1 blocked=1, got %d/%d", total, blocked)
+	}
+	if _, ok := tester.Find("board-lane-blocked-todo"); !ok {
+		t.Fatalf("expected red blocked badge board-lane-blocked-todo in Todo header")
+	}
+	tip := boardLaneRuleTooltip(sh, protocol.IssueStatusInProgress, 2, 1)
+	if !strings.Contains(tip, "WIP") || !strings.Contains(tip, "1") {
+		t.Fatalf("expected informative lane flow rule tooltip, got %q", tip)
+	}
+	_ = wb
+}
+
+// #016 Issue detail modal collapsible accordions (Evidence, Dependencies, Activity)
+func TestBoardUX016ModalCollapsibleAccordions(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	board := sh.Bridge.Board()
+	board.Issues[0].PullRequest = &protocol.PullRequest{Number: 42, State: protocol.PullRequestStateOpen}
+	board.Issues[0].BlockedBy = nil
+	board.Issues[1].Parent = new(protocol.IssueId("iss-1"))
+
+	sh.Navigate(string(shell.RouteBoard))
+	wb.selectBoardIssue(sh, "iss-1")
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	ux := getBoardUX(wb)
+	if ux.evidenceOpen.Peek() || ux.activityOpen.Peek() || issueDepsSignal(ux, "iss-1", false).Peek() {
+		t.Fatalf("expected evidence/activity/non-blocked deps collapsed by default")
+	}
+	if err := tester.Click("issue-section-evidence"); err != nil {
+		t.Fatalf("click issue-section-evidence: %v", err)
+	}
+	tester.Frame()
+	if !ux.evidenceOpen.Peek() {
+		t.Fatalf("expected evidence accordion to expand on click")
+	}
+	if err := tester.Click("issue-section-activity"); err != nil {
+		t.Fatalf("click issue-section-activity: %v", err)
+	}
+	tester.Frame()
+	if !ux.activityOpen.Peek() {
+		t.Fatalf("expected activity accordion to expand on click")
+	}
+}
+
+// #028 View mode switch preserves selected/focused issue and scrolls target view
+func TestBoardUX028ModeSwitchPreservesSelectionAndScroll(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	wb.HandleBoardKeyInput(sh, "j")
+	wb.HandleBoardKeyInput(sh, "j")
+	focused := getBoardExtra(wb).kb.FocusedID
+	if focused == "" {
+		t.Fatalf("expected focused issue before mode switch")
+	}
+	for _, mode := range []string{"list", "schedule", "calendar", "kanban"} {
+		wb.SwitchBoardMode(sh, mode)
+		tester.Frame()
+		if getBoardExtra(wb).kb.FocusedID != focused {
+			t.Fatalf("mode %s lost focused issue: got %q, want %q", mode, getBoardExtra(wb).kb.FocusedID, focused)
+		}
+	}
+}
+
+// #035 Issue detail modal Prev/Next keeps modal mounted, resets scroll to 0, shows "N / M"
+func TestBoardUX035ModalPrevNextScrollResetAndPosition(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	wb.selectBoardIssue(sh, "iss-1")
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	viewScrollState(sh, "board:modal:left").ScrollTo(0, 240)
+	if _, ok := tester.Find("issue-modal-position"); !ok {
+		t.Fatalf("expected issue-modal-position indicator in modal header")
+	}
+	if err := tester.Click("issue-modal-next"); err != nil {
+		t.Fatalf("click issue-modal-next: %v", err)
+	}
+	tester.Frame()
+	if wb.SelectedIssueID != "iss-2" {
+		t.Fatalf("expected SelectedIssueID=iss-2 after Next, got %q", wb.SelectedIssueID)
+	}
+	if y := viewScrollState(sh, "board:modal:left").Y(); y != 0 {
+		t.Fatalf("expected left modal scroll reset to 0 on Next, got %v", y)
+	}
+}
+
+// #041 Board keyboard navigation (J/K, H/L column switch, Enter detail, P priority, C create, S status)
+func TestBoardUX041KeyboardNavigationColumnsEnterAndPriority(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	// j focuses iss-1 (todo); l switches focus right to iss-2 (in_progress); h switches back to iss-1.
+	wb.HandleBoardKeyInput(sh, "j")
+	if got := getBoardExtra(wb).kb.FocusedID; got != "iss-1" {
+		t.Fatalf("expected focus iss-1, got %q", got)
+	}
+	wb.HandleBoardKeyInput(sh, "l")
+	if got := getBoardExtra(wb).kb.FocusedID; got != "iss-2" {
+		t.Fatalf("expected l to switch column focus to iss-2, got %q", got)
+	}
+	wb.HandleBoardKeyInput(sh, "h")
+	if got := getBoardExtra(wb).kb.FocusedID; got != "iss-1" {
+		t.Fatalf("expected h to switch column focus back to iss-1, got %q", got)
+	}
+
+	// p opens priority menu, 1 sets urgent optimistically and dispatches issue.update.
+	wb.HandleBoardKeyInput(sh, "p")
+	tester.Frame()
+	if !getBoardExtra(wb).kb.PriorityMenuOpen {
+		t.Fatalf("expected PriorityMenuOpen=true after 'p'")
+	}
+	wb.HandleBoardKeyInput(sh, "1")
+	tester.Frame()
+	if getBoardExtra(wb).kb.PriorityMenuOpen {
+		t.Fatalf("expected PriorityMenuOpen=false after picking '1'")
+	}
+	eff := wb.effectiveBoardIssues(sh.Bridge.Board())
+	if findIssueByID(eff, "iss-1").Priority != protocol.PriorityUrgent {
+		t.Fatalf("expected iss-1 optimistic priority=urgent")
+	}
+	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueUpdate)
+
+	// Enter opens full Issue Detail Modal.
+	wb.HandleBoardKeyInput(sh, "Enter")
+	tester.Frame()
+	if wb.SelectedIssueID != "iss-1" {
+		t.Fatalf("expected Enter to open detail modal for iss-1, got %q", wb.SelectedIssueID)
+	}
+}
+
+// #052 Optimistic Kanban drag move + conflict rollback with toast
+func TestBoardUX052OptimisticDragAndConflictRollback(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	// Move iss-1 from todo -> in_review: effective projection updates immediately.
+	wb.MoveOrPlaceIssue(sh, "iss-1", protocol.IssueStatusTodo, protocol.IssueStatusInReview, "")
+	eff := wb.effectiveBoardIssues(sh.Bridge.Board())
+	if got := findIssueByID(eff, "iss-1").Status; got != protocol.IssueStatusInReview {
+		t.Fatalf("expected optimistic status=in_review immediately, got %s", got)
+	}
+	tot, _ := boardLaneStats(eff, protocol.IssueStatusInReview)
+	if tot != 1 {
+		t.Fatalf("expected in_review count=1 immediately, got %d", tot)
+	}
+
+	// Conflict on next move rolls back card to original lane & pushes error toast.
+	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointIssueStatusUpdate.Op() {
+			return bridge.CallReply{}, errors.New("version conflict")
+		}
+		return bridge.CallReply{}, nil
+	}
+	wb.MoveOrPlaceIssue(sh, "iss-2", protocol.IssueStatusInProgress, protocol.IssueStatusDone, "")
+	eff = wb.effectiveBoardIssues(sh.Bridge.Board())
+	if got := findIssueByID(eff, "iss-2").Status; got != protocol.IssueStatusInProgress {
+		t.Fatalf("expected conflict rollback to in_progress, got %s", got)
+	}
+	if len(sh.Toasts.Items()) == 0 {
+		t.Fatalf("expected error toast on move conflict")
+	}
+}
+
+// #053 Optimistic checklist toggle updates progress bar immediately (3/4 -> 4/4)
+func TestBoardUX053OptimisticChecklistProgressAndPriority(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	board := sh.Bridge.Board()
+	board.Issues[0].Description = "- [x] A\n- [x] B\n- [x] C\n- [ ] D"
+	wb.selectBoardIssue(sh, "iss-1")
+
+	if !wb.ToggleIssueChecklistItem(sh, board.Issues[0], 3) {
+		t.Fatalf("expected ToggleIssueChecklistItem to succeed")
+	}
+	eff := findIssueByID(wb.effectiveBoardIssues(board), "iss-1")
+	if eff == nil || eff.Acceptance == nil || eff.Acceptance.Passed != 4 || eff.Acceptance.Total != 4 {
+		t.Fatalf("expected optimistic acceptance 4/4 immediately, got %+v", eff)
+	}
+}
+
+// #064 Undo move / cancel / delete via Toast action and Cmd+Z
+func TestBoardUX064BoardUndoToastAndCmdZ(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+
+	// Move iss-1 todo -> done, then undo via Cmd+Z restores todo.
+	wb.MoveIssueStatus(sh, "iss-1", protocol.IssueStatusDone)
+	if got := findIssueByID(wb.effectiveBoardIssues(sh.Bridge.Board()), "iss-1").Status; got != protocol.IssueStatusDone {
+		t.Fatalf("expected iss-1 in done, got %s", got)
+	}
+	if len(sh.Toasts.Items()) == 0 {
+		t.Fatalf("expected Undo toast after move")
+	}
+	res := wb.HandleBoardKeyInput(sh, "Cmd+Z")
+	if !res.Handled {
+		t.Fatalf("expected Cmd+Z to be handled")
+	}
+	if got := findIssueByID(wb.effectiveBoardIssues(sh.Bridge.Board()), "iss-1").Status; got != protocol.IssueStatusTodo {
+		t.Fatalf("expected Cmd+Z to restore iss-1 to todo, got %s", got)
+	}
+
+	// Delete iss-2 soft-hides it and pushes Undo toast; triggering toast action restores via issue.create.
+	_ = wb.DeleteBoardIssue(sh, "iss-2")
+	if findIssueByID(wb.effectiveBoardIssues(sh.Bridge.Board()), "iss-2") != nil {
+		t.Fatalf("expected deleted iss-2 hidden optimistically")
+	}
+	items := sh.Toasts.Items()
+	lastToast := items[len(items)-1]
+	if !sh.Toasts.TriggerAction(lastToast.ID) {
+		t.Fatalf("expected Undo toast action to trigger")
+	}
+	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueDelete, protocol.EndpointIssueCreate)
+}
+
+// #079 Filtered 0-result centered empty state with active tags + one-click Clear Filters
+func TestBoardUX079FilteredZeroResultsAndClearButton(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	wb.BoardFilter.Set("nonexistent-xyz-token")
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	if _, ok := tester.Find("board-filtered-empty"); !ok {
+		t.Fatalf("expected centered board-filtered-empty state when filters match 0 issues")
+	}
+	if _, ok := tester.Find("board-active-filter-tags"); !ok {
+		t.Fatalf("expected active filter tags listed in empty state")
+	}
+	if err := tester.Click("board-clear-filters"); err != nil {
+		t.Fatalf("click board-clear-filters: %v", err)
+	}
+	tester.Frame()
+	if wb.BoardFilter.Peek() != "" {
+		t.Fatalf("expected BoardFilter cleared, got %q", wb.BoardFilter.Peek())
+	}
+	if _, ok := tester.Find("board-col-todo"); !ok {
+		t.Fatalf("expected Kanban lanes restored after clearing filters")
+	}
+}
+
+// #091 New issue inherits active BoardRepoFilter and clicked lane Status
+func TestBoardUX091CreateInheritsRepoAndLaneStatus(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
+		if op == protocol.EndpointIssueCreate.Op() {
+			raw, _ := json.Marshal(map[string]any{"id": "iss-new-91", "status": "backlog"})
+			return bridge.CallReply{Payload: raw}, nil
+		}
+		return bridge.CallReply{}, nil
+	}
+	wb.mu.Lock()
+	wb.BoardRepoFilter = "core-gateway"
+	wb.mu.Unlock()
+
+	wb.TriggerNewIssueInLane(sh, protocol.IssueStatusInProgress)
+	if err := wb.CreateBoardIssueWithContext(sh, "Inherited issue", "desc", "", wb.currentCreateStatus(), protocol.PriorityHigh); err != nil {
+		t.Fatalf("CreateBoardIssueWithContext: %v", err)
+	}
+
+	var createReq protocol.IssueRequest
+	var movedTo protocol.IssueStatus
+	stub.mu.Lock()
+	for _, entry := range stub.log {
+		switch entry.Op {
+		case protocol.EndpointIssueCreate.Op():
+			_ = json.Unmarshal(entry.Payload, &createReq)
+		case protocol.EndpointIssueStatusUpdate.Op():
+			var mv protocol.IssueStatusUpdateInput
+			if json.Unmarshal(entry.Payload, &mv) == nil && mv.Id == "iss-new-91" {
+				movedTo = mv.Status
+			}
+		}
+	}
+	stub.mu.Unlock()
+
+	if createReq.Repo == nil || *createReq.Repo != "core-gateway" {
+		t.Fatalf("expected inherited Repo=core-gateway, got %v", createReq.Repo)
+	}
+	if movedTo != protocol.IssueStatusInProgress {
+		t.Fatalf("expected new issue moved to inherited lane in_progress, got %q", movedTo)
+	}
+}
+
+// #102 One-click "Start in Projects" switches route, opens session, prefills draft & starts issue
+func TestBoardUX102StartIssueInProjects(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	if err := tester.Click("card-start-projects-iss-1"); err != nil {
+		t.Fatalf("click card-start-projects-iss-1: %v", err)
+	}
+	tester.Frame()
+	if sh.Route != shell.RouteProjects {
+		t.Fatalf("expected navigation to /projects, got %s", sh.Route)
+	}
+	pst := projectsStateFor(wb)
+	if !strings.Contains(pst.ChatDraft.Peek(), "#101") || !strings.Contains(pst.ChatDraft.Peek(), "Implement native Kanban") {
+		t.Fatalf("expected prefilled issue context in Projects ChatDraft, got %q", pst.ChatDraft.Peek())
+	}
+	assertOpsContain(t, stub.CallOps(), protocol.EndpointSessionOpenWorkspace, protocol.EndpointIssueStatusUpdate)
+}
+
+// #034, #042, #054, #063, #106: Inbox focus continuity, keyboard triage, optimistic archive, archive-all undo, inline quick reply
+func TestInboxUX034_042_054_063_106(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteInbox))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	// #042: J moves focus to inb-1; U toggles read/unread.
+	if !wb.HandleInboxKeyInput(sh, "j") {
+		t.Fatalf("expected j handled")
+	}
+	if wb.InboxFocusedID() != "inb-1" {
+		t.Fatalf("expected focused inb-1, got %q", wb.InboxFocusedID())
+	}
+	wb.HandleInboxKeyInput(sh, "u")
+	if !isInboxItemRead(wb, "inb-1") {
+		t.Fatalf("expected u to toggle inb-1 read state")
+	}
+	wb.HandleInboxKeyInput(sh, "u")
+	if isInboxItemRead(wb, "inb-1") {
+		t.Fatalf("expected second u to mark inb-1 unread again")
+	}
+
+	// #106: R opens inline quick reply; sending posts to #general & marks read.
+	wb.HandleInboxKeyInput(sh, "r")
+	tester.Frame()
+	if _, ok := tester.Find("inbox-inline-reply-inb-1"); !ok {
+		t.Fatalf("expected inline reply bar for inb-1")
+	}
+	if !wb.SendInboxInlineReply(sh, sh.Bridge.Inbox().Items[0], "Looking at the PR now!") {
+		t.Fatalf("expected SendInboxInlineReply to succeed")
+	}
+	if !isInboxItemRead(wb, "inb-1") {
+		t.Fatalf("expected inb-1 automatically marked read after inline reply")
+	}
+	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSend)
+
+	// #034 & #054: E archives focused item, advances focus smoothly to inb-2, and deducts sidebar badge count immediately.
+	wb.SetInboxFocusedID("inb-1")
+	wb.HandleInboxKeyInput(sh, "e")
+	if wb.InboxFocusedID() != "inb-2" {
+		t.Fatalf("expected focus to advance smoothly to inb-2 after archiving inb-1, got %q", wb.InboxFocusedID())
+	}
+	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 1 {
+		t.Fatalf("expected sidebar inbox slice deducted immediately to 1 item, got %d", gotLen)
+	}
+
+	// #063: Archive All removes remaining items and pushes 6s Undo toast; clicking Undo restores unread state & slice items!
+	wb.ArchiveAllInbox(sh)
+	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 0 {
+		t.Fatalf("expected 0 inbox items after ArchiveAll, got %d", gotLen)
+	}
+	toasts := sh.Toasts.Items()
+	if len(toasts) == 0 {
+		t.Fatalf("expected Undo toast after ArchiveAll")
+	}
+	last := toasts[len(toasts)-1]
+	if !sh.Toasts.TriggerAction(last.ID) {
+		t.Fatalf("expected ArchiveAll Undo action to execute")
+	}
+	if wb.InboxArchived["inb-2"] {
+		t.Fatalf("expected inb-2 restored from archive after Undo")
+	}
+	if isInboxItemRead(wb, "inb-2") {
+		t.Fatalf("expected inb-2 unread status restored after Undo")
+	}
+	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 1 {
+		t.Fatalf("expected inb-2 restored into Bridge.Inbox(), got %d items", gotLen)
+	}
+}
+
+// #022 & #094: Dashboard progressive disclosure + time/work-state awareness & dynamic priority ranking
+func TestDashboardUX022_094ProgressiveDisclosureAndWorkStatePriority(t *testing.T) {
+	wb, sh, _ := newDashboardFixtureWorkbench(t, false)
+	// Inject a stuck approval inbox item + morning greeting check.
+	inbox := *sh.Bridge.Inbox()
+	inbox.Items = append(inbox.Items, protocol.InboxItem{
+		Id:     "inb-approval",
+		Kind:   protocol.InboxKindAsk,
+		Who:    "Claude Worker",
+		Text:   "Need approval for shell.exec",
+		Target: protocol.NewInboxTargetSession("sess-stuck-1"),
+		Words:  protocol.InboxWords{Title: "Approve shell.exec", Body: "Needs approval"},
+	})
+	sh.Bridge.ApplyBundle(protocol.SliceMaskInbox, protocol.SliceBundle{Seq: 2, Inbox: inbox})
+	sh.Route = shell.RouteID("/dashboard")
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	// #094: Time-of-day greeting varies by hour.
+	morning, _ := dashboardTimeGreeting(sh, time.Date(2026, 5, 1, 9, 0, 0, 0, time.Local))
+	evening, _ := dashboardTimeGreeting(sh, time.Date(2026, 5, 1, 20, 0, 0, 0, time.Local))
+	if morning == evening {
+		t.Fatalf("expected distinct morning vs evening greeting, both %q", morning)
+	}
+
+	// #094: Stuck approval is pinned #1 in decision queue and sections put decisions first.
+	decisions := buildDashboardDecisionQueue(wb, sh, sh.Bridge.Board(), sh.Bridge.Sessions(), sh.Bridge.Inbox())
+	if len(decisions) == 0 || decisions[0].Category != "approval" || decisions[0].Item.Title != "Approve shell.exec" {
+		t.Fatalf("expected stuck approval pinned #1, got %+v", decisions)
+	}
+	order := computeDashboardSectionOrder(decisions, nil)
+	if !slices.Equal(order, []string{"decisions", "secondary", "digest"}) {
+		t.Fatalf("expected decisions pinned first, got %v", order)
+	}
+
+	// #022: Decision card & Hero rendered; secondary metrics toggle collapses & re-expands cleanly.
+	if _, ok := tester.Find("dashboard-context-hero"); !ok {
+		t.Fatalf("expected dashboard-context-hero")
+	}
+	if _, ok := tester.Find("dashboard-decision-card"); !ok {
+		t.Fatalf("expected dashboard-decision-card")
+	}
+	ux := getDashboardUX(wb)
+	if !ux.secondaryOpen.Peek() {
+		t.Fatalf("expected secondary metrics initially expanded")
+	}
+	if err := tester.Click("dashboard-toggle-metrics"); err != nil {
+		t.Fatalf("click dashboard-toggle-metrics: %v", err)
+	}
+	tester.Frame()
+	if ux.secondaryOpen.Peek() {
+		t.Fatalf("expected secondary metrics collapsed after toggle")
+	}
+	if _, ok := tester.Find("dashboard-kpi-row"); ok {
+		t.Fatalf("expected KPI row hidden when secondary metrics collapsed")
+	}
+}

@@ -204,17 +204,6 @@ func renderSidebarRepoGroupRow(p components.Palette, props SidebarProps, item Re
 				style.Hover(style.Background(p.Hover)),
 			).
 			Children(func() {
-				if item.IsActiveRepo && !item.Expanded {
-					myui.Box().Style(
-						style.Width(2),
-						style.Height(18),
-						style.MarginTop(2),
-						style.Radius(1),
-						style.Background(p.Accent),
-						style.NoShrink(true),
-					)
-				}
-
 				myui.ButtonBase().
 					Label("repo-"+item.Name).
 					Style(

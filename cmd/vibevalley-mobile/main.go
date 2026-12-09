@@ -13,10 +13,10 @@ import (
 
 	"github.com/egoist/mygo"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/host/device"
+	"vibevalley.dev/vibevalley/gui/mobile"
+	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/vdp"
-	"vibevalley.dev/vibevalley/internal/mobile"
-	"vibevalley.dev/vibevalley/internal/mobile/device"
-	"vibevalley.dev/vibevalley/internal/mobile/shell"
 	_ "vibevalley.dev/vibevalley/locales"
 )
 

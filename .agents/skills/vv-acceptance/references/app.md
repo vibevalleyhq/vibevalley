@@ -4,8 +4,8 @@
 
 ## 什么时候用
 
-- 改了 `gui/`、`internal/client/`、`internal/desktop/`、`internal/mobile/`、`kit/ui/`、`kit/pixel/`、`apps/island/` 或 `assets/`。
-- 纯函数/纯单测已覆盖的改动跑 `go test ./gui/... ./internal/desktop/...` 即可。
+- 改了 `gui/`、`internal/client/`、`kit/ui/`、`apps/island/` 或 `assets/`。
+- 纯函数/纯单测已覆盖的改动跑 `go test ./gui/... ./internal/client/...` 即可。
 
 ## 准备
 

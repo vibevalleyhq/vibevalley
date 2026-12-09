@@ -242,12 +242,12 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 		isLocal := modPrefix != "" && strings.HasPrefix(imp, modPrefix+"/")
 
 		if strings.HasPrefix(rp, "kit/") {
-			if isLocal && (strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/")) {
+			if isLocal && (strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "gui/") || strings.HasPrefix(impRel, "cmd/")) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
 					Message: fmt.Sprintf("Ring 0 kit package %q must not import product package %q", rp, impRel),
-					Fix:     "Keep kit/* domain-agnostic with zero dependencies on internal/* or cmd/*.",
+					Fix:     "Keep kit/* domain-agnostic with zero dependencies on internal/*, gui/*, or cmd/*.",
 				})
 			}
 		}
@@ -285,7 +285,6 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 					isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
 					isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
 					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/client") ||
-					isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/mobile") ||
 					isPkgOrSub(impRel, "internal/cli"))) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "core-purity",
@@ -312,18 +311,7 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		if isLocal && isPkgOrSub(impRel, "internal/protocol/host") &&
-			!isPkgOrSub(rp, "internal/protocol/host") && !isPkgOrSub(rp, "internal/desktop") &&
-			!isPkgOrSub(rp, "gui/pages") && !isPkgOrSub(rp, "cmd/vibevalley") && !isPkgOrSub(rp, "tests") {
-			report.Violations = append(report.Violations, Violation{
-				Rule:    "layer-dag",
-				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("%q must not import desktop-only host protocol %q", rp, impRel),
-				Fix:     "Restrict internal/protocol/host to internal/desktop, gui/pages, and cmd/vibevalley.",
-			})
-		}
-
-		checkGUIPackageImports(pkg, rp, impRel, isLocal, report)
+		checkGUIPackageImports(pkg, rp, imp, impRel, isLocal, report)
 
 		// L1 domain isolation: internal/{note,media,agent} must not cross-import or import storesql/server.
 		for _, l1 := range []string{"internal/note", "internal/media", "internal/agent"} {
@@ -362,8 +350,8 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// Clients (client, desktop, mobile, cli) must not import server storesql.
-		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client") || isPkgOrSub(rp, "internal/desktop") || isPkgOrSub(rp, "internal/mobile")) &&
+		// Headless clients (internal/cli, internal/client) must not import server storesql.
+		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client")) &&
 			isLocal && isPkgOrSub(impRel, "internal/storesql") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
@@ -373,45 +361,24 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			})
 		}
 
-		// Cross-platform client & mobile isolation: zero desktop/server/PTY/SQLite/self-updater dependencies.
-		if isPkgOrSub(rp, "internal/client") || isPkgOrSub(rp, "internal/mobile") || isPkgOrSub(rp, "cmd/vibevalley-mobile") {
-			if imp == "github.com/egoist/mygo/plugins/terminal" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/terminal/") ||
-				imp == "github.com/egoist/mygo/plugins/updater" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/updater/") ||
-				(isLocal && (isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/server") ||
-					isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/cli") ||
-					isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db"))) {
+		// Cross-platform headless client isolation: zero server/PTY/SQLite/self-updater dependencies.
+		if isPkgOrSub(rp, "internal/client") {
+			if isLocal && (isPkgOrSub(impRel, "internal/server") ||
+				isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/cli") ||
+				isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db")) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("cross-platform/mobile package %q must not import desktop/server-only package %q", rp, imp),
-					Fix:     "Keep internal/client, internal/mobile, and cmd/vibevalley-mobile free of desktop/server/PTY/DB/updater dependencies.",
+					Message: fmt.Sprintf("cross-platform client package %q must not import desktop/server-only package %q", rp, imp),
+					Fix:     "Keep internal/client free of desktop/server/PTY/DB dependencies.",
 				})
 			}
-			if isPkgOrSub(rp, "internal/client") && isLocal && isPkgOrSub(impRel, "internal/mobile") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("shared client package %q must not import mobile shell package %q", rp, impRel),
-					Fix:     "Keep internal/client shared below both internal/desktop and internal/mobile.",
-				})
-			}
-		}
-
-		// Desktop & CLI must not import mobile shell packages.
-		if (isPkgOrSub(rp, "internal/desktop") || isPkgOrSub(rp, "internal/cli")) && isLocal && isPkgOrSub(impRel, "internal/mobile") {
-			report.Violations = append(report.Violations, Violation{
-				Rule:    "layer-dag",
-				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("%q must not import internal/mobile (%q)", rp, impRel),
-				Fix:     "Share cross-platform client logic via internal/client instead.",
-			})
 		}
 
 		// L1 support package internal/env must not import higher server/client/domain/storage layers.
 		if isPkgOrSub(rp, "internal/env") && isLocal {
 			if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
-				isPkgOrSub(impRel, "internal/client") || isPkgOrSub(impRel, "internal/desktop") ||
-				isPkgOrSub(impRel, "internal/mobile") || isPkgOrSub(impRel, "internal/cli") ||
+				isPkgOrSub(impRel, "internal/client") || isPkgOrSub(impRel, "internal/cli") ||
 				isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
 				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/game") {
 				report.Violations = append(report.Violations, Violation{

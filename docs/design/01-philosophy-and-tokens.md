@@ -15,7 +15,7 @@
 
 ## 1.2 表面体系与色彩阶梯
 
-`design/tokens.json` 与 `kit/ui/components/tokens.go` 定义全工作台语义色阶、圆角、字号与动效常量；`cmd/ward guard` 扫描 `internal/desktop/` 与 `kit/ui/`，拦截违规硬编码样式与边界破坏。
+`design/tokens.json` 与 `kit/ui/components/tokens.go` 定义全工作台语义色阶、圆角、字号与动效常量；`cmd/ward guard` 扫描 `gui/desktop/` 与 `kit/ui/`，拦截违规硬编码样式与边界破坏。
 
 ### 工作台双主题令牌（`kit/ui/components/tokens.go`）
 
@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | 进行中（运行/同步/检测） | `water`：`info` 标签、`water` 状态点 | 以 `water` 表其他含义 |
 | 文字链接 | `link` 配下划线；动作入口用按钮组件 | 蓝字链接 |
-| 编号、计数、实体引用（`#10`、`W-03`） | 中性胶囊（`neutral` 标签、`CountPill`）；Markdown `#12` 与 `[[note:…]]` 走 `internal/client/rich/issue_chip.go` | 蓝底或蓝字编号 |
+| 编号、计数、实体引用（`#10`、`W-03`） | 中性胶囊（`neutral` 标签、`CountPill`）；Markdown `#12` 与 `[[note:…]]` 走 `gui/components/biz/rich/issue_chip.go` | 蓝底或蓝字编号 |
 
 - 等宽字体仅用于代码、路径与 ID；数字、时间、计数与 KPI 使用正文字体配等宽数字对齐（`tabular-nums`）。长路径家目录缩为 `~` 并中间截断，悬停与复制保留全路径。
 - **对比度与截断**：正文与操作入口满足 WCAG AA；`wheat` 徽标配深棕字 `bark-900` (`#2f1f13`，双主题对比度高于 `7:1`)，`ok-ink`/`warn-ink` 配对应软底。

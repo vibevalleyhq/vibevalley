@@ -1,0 +1,568 @@
+package views
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+)
+
+type chatFeedRowKind uint8
+
+const (
+	chatFeedRowLoadEarlier chatFeedRowKind = iota
+	chatFeedRowStep
+	chatFeedRowNextSteps
+	chatFeedRowOptimisticMsg
+	chatFeedRowSubagentTranscript
+	chatFeedRowWorking
+)
+
+// chatFeedRowItem is a strictly comparable value struct passed to myui.List so
+// MyGo's sameItem comparison uses O(1) Go == and preserves unchanged mounted rows.
+type chatFeedRowItem struct {
+	Key             string
+	SessionID       string
+	Kind            chatFeedRowKind
+	Seq             int64
+	LocalID         string
+	ContentSig      uint64
+	Expanded        bool
+	OutputExpanded  bool
+	Copied          bool
+	OutputCopied    bool
+	Denied          bool
+	DurationMs      int64
+	Trailing        bool
+	Streaming       bool
+	Working         bool
+	HasTaskHud      bool
+	Verbose         bool
+	Zh              bool
+	ActiveRuntime   string
+	RepoID          string
+	WorkSummaryText string
+}
+
+type chatFeedPayloadCache struct {
+	opts          ChatFeedOptions
+	entries       []ChatFeedEntry
+	entryByKey    map[string]ChatFeedEntry
+	lastUserBySeq map[int64]*protocol.SessionEvent
+	optByID       map[string]optimisticUserMsg
+	rowIndexBySeq map[int64]int
+	rows          []chatFeedRowItem
+}
+
+type sessionScrollMemo struct {
+	rowKey     string
+	rowIndex   int
+	followTail bool
+	saved      bool
+}
+
+type optimisticUserMsg struct {
+	localID     string
+	sendKey     string
+	sessionID   string
+	text        string
+	attachments []string
+	sentAt      int64
+	status      string // "sending" | "failed"
+	errMsg      string
+}
+
+type optimisticPermNotice struct {
+	requestID string
+	sessionID string
+	tool      string
+	summary   string
+	decision  protocol.SessionPermissionDecision
+	at        int64
+}
+
+type chatUXState struct {
+	mu                 sync.Mutex
+	scrollBySession    map[string]sessionScrollMemo
+	chatList           *myui.ListElement[chatFeedRowItem, string]
+	lastListSessionID  string
+	lastListRows       []chatFeedRowItem
+	payload            *chatFeedPayloadCache
+	optimisticMsgs     map[string][]optimisticUserMsg
+	optimisticPerms    map[string]optimisticPermNotice
+	retryDeadlines     map[int64]time.Time
+	retryTicking       map[int64]bool
+	selectionText      string
+	selectionSessionID string
+	selectionShareCfg  ShareCardConfig
+}
+
+var (
+	chatUXMu sync.Mutex
+	chatUXBy = make(map[*projectsViewState]*chatUXState)
+)
+
+func chatUXFor(st *projectsViewState) *chatUXState {
+	chatUXMu.Lock()
+	defer chatUXMu.Unlock()
+	if ux, ok := chatUXBy[st]; ok {
+		return ux
+	}
+	ux := &chatUXState{
+		scrollBySession: make(map[string]sessionScrollMemo),
+		optimisticMsgs:  make(map[string][]optimisticUserMsg),
+		optimisticPerms: make(map[string]optimisticPermNotice),
+		retryDeadlines:  make(map[int64]time.Time),
+		retryTicking:    make(map[int64]bool),
+	}
+	chatUXBy[st] = ux
+	return ux
+}
+
+func setChatFeedList(st *projectsViewState, list *myui.ListElement[chatFeedRowItem, string]) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	ux.chatList = list
+	ux.mu.Unlock()
+}
+
+func clearChatFeedList(st *projectsViewState, list *myui.ListElement[chatFeedRowItem, string]) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	if ux.chatList == list {
+		ux.chatList = nil
+	}
+	ux.mu.Unlock()
+}
+
+func setChatFeedPayload(st *projectsViewState, payload *chatFeedPayloadCache) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	ux.payload = payload
+	ux.mu.Unlock()
+}
+
+func getChatFeedPayload(st *projectsViewState) *chatFeedPayloadCache {
+	if st == nil {
+		return nil
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	p := ux.payload
+	ux.mu.Unlock()
+	return p
+}
+
+func saveSessionScrollMemo(st *projectsViewState, sessionID string) {
+	if st == nil || sessionID == "" {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.chatList
+	var rows []chatFeedRowItem
+	if ux.payload != nil && ux.payload.opts.SessionID == sessionID {
+		rows = ux.payload.rows
+	}
+	ux.mu.Unlock()
+	if list == nil || !list.Valid() {
+		return
+	}
+	atEnd := myui.Untrack(func() bool { return list.AtEnd() })
+	first, _ := list.Visible()
+	memo := sessionScrollMemo{
+		rowIndex:   first,
+		followTail: atEnd,
+		saved:      true,
+	}
+	if first >= 0 && first < len(rows) {
+		memo.rowKey = rows[first].Key
+	}
+	ux.mu.Lock()
+	ux.scrollBySession[sessionID] = memo
+	ux.mu.Unlock()
+}
+
+func applyChatListSessionTransition(
+	st *projectsViewState,
+	list *myui.ListElement[chatFeedRowItem, string],
+	rows []chatFeedRowItem,
+) {
+	if st == nil || list == nil || !list.Valid() || len(rows) == 0 {
+		return
+	}
+	nextSess := rows[0].SessionID
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	prevSess := ux.lastListSessionID
+	prevRows := ux.lastListRows
+	ux.lastListRows = rows
+	if prevSess == nextSess {
+		ux.mu.Unlock()
+		return
+	}
+	_, prevAlreadySaved := ux.scrollBySession[prevSess]
+	ux.lastListSessionID = nextSess
+	memo, hasMemo := ux.scrollBySession[nextSess]
+	ux.mu.Unlock()
+
+	if prevSess != "" && !prevAlreadySaved && len(prevRows) > 0 {
+		atEnd := myui.Untrack(func() bool { return list.AtEnd() })
+		first, _ := list.Visible()
+		m := sessionScrollMemo{rowIndex: first, followTail: atEnd, saved: true}
+		if first >= 0 && first < len(prevRows) {
+			m.rowKey = prevRows[first].Key
+		}
+		ux.mu.Lock()
+		ux.scrollBySession[prevSess] = m
+		ux.mu.Unlock()
+	}
+
+	st.mu.Lock()
+	st.lastFeedScrollSession = nextSess
+	st.ChatFollowTail = !hasMemo || !memo.saved || memo.followTail
+	st.mu.Unlock()
+
+	if hasMemo && memo.saved && !memo.followTail {
+		targetIdx := min(max(0, memo.rowIndex), len(rows)-1)
+		if memo.rowKey != "" {
+			for i := range rows {
+				if rows[i].Key == memo.rowKey {
+					targetIdx = i
+					break
+				}
+			}
+		}
+		list.HoldPlace()
+		list.ScrollTo(targetIdx, style.Start)
+		return
+	}
+	list.ScrollToEnd()
+}
+
+func scrollChatListToEnd(st *projectsViewState) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.chatList
+	ux.mu.Unlock()
+	if list != nil && list.Valid() {
+		list.ScrollToEnd()
+	}
+}
+
+func holdChatFeedPlace(st *projectsViewState) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.chatList
+	ux.mu.Unlock()
+	if list != nil && list.Valid() {
+		list.HoldPlace()
+	}
+}
+
+func scrollChatFeedToTurn(st *projectsViewState, sessionID string, seq int64, fallbackEntryIndex int) {
+	if st == nil {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.chatList
+	payload := ux.payload
+	ux.mu.Unlock()
+	if list == nil || !list.Valid() || payload == nil || len(payload.rows) == 0 {
+		return
+	}
+	targetIdx, ok := payload.rowIndexBySeq[seq]
+	if !ok {
+		targetIdx = min(max(0, fallbackEntryIndex), len(payload.rows)-1)
+	}
+	st.mu.Lock()
+	st.ChatFollowTail = false
+	st.mu.Unlock()
+	list.HoldPlace()
+	list.ScrollTo(targetIdx, style.Start)
+	_ = sessionID
+}
+
+func pushOptimisticUserMessage(st *projectsViewState, sessionID, sendKey, text string, attachments []string) string {
+	if st == nil || sessionID == "" {
+		return ""
+	}
+	localID := fmt.Sprintf("opt-%d", time.Now().UnixNano())
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	ux.optimisticMsgs[sessionID] = append(ux.optimisticMsgs[sessionID], optimisticUserMsg{
+		localID:     localID,
+		sendKey:     sendKey,
+		sessionID:   sessionID,
+		text:        text,
+		attachments: append([]string(nil), attachments...),
+		sentAt:      time.Now().UnixMilli(),
+		status:      "sending",
+	})
+	ux.mu.Unlock()
+	return localID
+}
+
+func markOptimisticUserMessageFailed(st *projectsViewState, sessionID, localID, errMsg string) {
+	if st == nil || sessionID == "" || localID == "" {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.optimisticMsgs[sessionID]
+	for i := range list {
+		if list[i].localID == localID {
+			list[i].status = "failed"
+			list[i].errMsg = errMsg
+			break
+		}
+	}
+	ux.optimisticMsgs[sessionID] = list
+	ux.mu.Unlock()
+}
+
+func removeOptimisticUserMessage(st *projectsViewState, sessionID, localID string) {
+	if st == nil || sessionID == "" || localID == "" {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.optimisticMsgs[sessionID]
+	out := list[:0]
+	for _, m := range list {
+		if m.localID != localID {
+			out = append(out, m)
+		}
+	}
+	if len(out) == 0 {
+		delete(ux.optimisticMsgs, sessionID)
+	} else {
+		ux.optimisticMsgs[sessionID] = out
+	}
+	ux.mu.Unlock()
+}
+
+func reconcileOptimisticMessages(st *projectsViewState, sessionID string, events []protocol.SessionEvent) {
+	if st == nil || sessionID == "" || len(events) == 0 {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	list := ux.optimisticMsgs[sessionID]
+	if len(list) == 0 {
+		ux.mu.Unlock()
+		return
+	}
+	kept := make([]optimisticUserMsg, 0, len(list))
+	for _, m := range list {
+		if m.status == "failed" {
+			kept = append(kept, m)
+			continue
+		}
+		matched := false
+		for _, ev := range slices.Backward(events) {
+			if ev.Type != protocol.SessionEventTypeUserMessage {
+				continue
+			}
+			if strings.TrimSpace(ev.Text) == strings.TrimSpace(m.text) && (ev.Time == 0 || ev.Time >= m.sentAt-15_000) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			kept = append(kept, m)
+		}
+	}
+	if len(kept) == 0 {
+		delete(ux.optimisticMsgs, sessionID)
+	} else {
+		ux.optimisticMsgs[sessionID] = kept
+	}
+	ux.mu.Unlock()
+}
+
+func optimisticMessagesSnapshot(st *projectsViewState, sessionID string) []optimisticUserMsg {
+	if st == nil || sessionID == "" {
+		return nil
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	defer ux.mu.Unlock()
+	src := ux.optimisticMsgs[sessionID]
+	if len(src) == 0 {
+		return nil
+	}
+	return append([]optimisticUserMsg(nil), src...)
+}
+
+func renderOptimisticUserBubble(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatFeedOptions, m optimisticUserMsg) {
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	item := chat.OptimisticMessage{
+		LocalID:     m.localID,
+		SessionID:   m.sessionID,
+		Text:        m.text,
+		Attachments: m.attachments,
+		Failed:      m.status == "failed",
+		ErrMsg:      m.errMsg,
+	}
+	chat.OptimisticUserBubbles(p, []chat.OptimisticMessage{item}, zh, func(cur chat.OptimisticMessage) {
+		removeOptimisticUserMessage(st, cur.SessionID, cur.LocalID)
+		st.sendSessionPromptToSessionRPC(s, opts.Repo, cur.SessionID, cur.Text, cur.Attachments, false)
+	}, func(cur chat.OptimisticMessage) {
+		removeOptimisticUserMessage(st, cur.SessionID, cur.LocalID)
+		st.bumpDomains(s, projDomainFeed)
+	})
+}
+
+func recordOptimisticPermission(st *projectsViewState, sessionID string, req protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision) {
+	if st == nil || req.RequestId == "" {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	ux.optimisticPerms[req.RequestId] = optimisticPermNotice{
+		requestID: req.RequestId,
+		sessionID: sessionID,
+		tool:      req.Tool,
+		summary:   req.Summary,
+		decision:  decision,
+		at:        time.Now().UnixMilli(),
+	}
+	ux.mu.Unlock()
+}
+
+func clearOptimisticPermission(st *projectsViewState, requestID string) {
+	if st == nil || requestID == "" {
+		return
+	}
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	delete(ux.optimisticPerms, requestID)
+	ux.mu.Unlock()
+}
+
+func collectOptimisticPermNotices(st *projectsViewState, opts ChatFeedOptions) []chat.OptimisticPermNotice {
+	ux := chatUXFor(st)
+	ux.mu.Lock()
+	defer ux.mu.Unlock()
+	var out []chat.OptimisticPermNotice
+	now := time.Now().UnixMilli()
+	for id, notice := range ux.optimisticPerms {
+		if notice.sessionID != opts.SessionID {
+			continue
+		}
+		if now-notice.at > 15_000 {
+			delete(ux.optimisticPerms, id)
+			continue
+		}
+		echoed := false
+		for _, ev := range opts.Events {
+			if ev.Type == protocol.SessionEventTypePermissionResolved && ev.Permission != nil && ev.Permission.RequestId == id {
+				echoed = true
+				break
+			}
+		}
+		if echoed {
+			delete(ux.optimisticPerms, id)
+			continue
+		}
+		out = append(out, chat.OptimisticPermNotice{
+			RequestID: notice.requestID,
+			Tool:      notice.tool,
+			Decision:  string(notice.decision),
+		})
+	}
+	return out
+}
+
+func computeRepoDiffBreakdown(repo *projectRepoEntry) (stagedAdd, stagedDel, unstagedAdd, unstagedDel, stagedCount, unstagedCount int) {
+	if repo == nil {
+		return
+	}
+	for _, ch := range repo.Changes {
+		if ch.Staged {
+			stagedCount++
+			stagedAdd += ch.Added
+			stagedDel += ch.Removed
+		} else {
+			unstagedCount++
+			unstagedAdd += ch.Added
+			unstagedDel += ch.Removed
+		}
+	}
+	return
+}
+
+func renderTopBarDiffStatPill(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry) {
+	if repo == nil || len(repo.Changes) == 0 {
+		return
+	}
+	sAdd, sDel, uAdd, uDel, sCnt, uCnt := computeRepoDiffBreakdown(repo)
+	totAdd := sAdd + uAdd
+	totDel := sDel + uDel
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	var tip string
+	if zh {
+		tip = fmt.Sprintf("已暂存 %d 文件 (+%d -%d) / 未暂存 %d 文件 (+%d -%d) · 点击查看变更", sCnt, sAdd, sDel, uCnt, uAdd, uDel)
+	} else {
+		tip = fmt.Sprintf("Staged %d (+%d -%d) / Unstaged %d (+%d -%d) · Click to inspect", sCnt, sAdd, sDel, uCnt, uAdd, uDel)
+	}
+	myui.ButtonBase().
+		Label("header-diff-stat-pill").
+		Tooltip(tip).
+		Style(
+			style.Direction(style.Horizontal),
+			style.Height(22),
+			style.PaddingX(7),
+			style.Gap(4),
+			style.Align(style.Center),
+			style.Radius(6),
+			style.Background(p.Page),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Cursor(style.CursorPointer),
+			style.NoShrink(true),
+			style.Hover(style.Background(p.Hover)),
+		).
+		OnClick(func() {
+			st.refreshRepoDiskState(repo)
+			st.ensureRightPaneWideForSplit(680)
+			st.switchRightHubTab(s, rightTabChanges, false)
+		}).
+		Children(func() {
+			if totAdd > 0 || totDel > 0 {
+				if totAdd > 0 {
+					myui.Textf("+%d", totAdd).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.OkInk), style.SingleLine(true))
+				}
+				if totDel > 0 {
+					myui.Textf("-%d", totDel).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
+				}
+			} else {
+				myui.Textf("%d", len(repo.Changes)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+			}
+		})
+}

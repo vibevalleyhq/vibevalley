@@ -26,7 +26,7 @@ flowchart TD
   Kit["kit/: core · net · db · vfs · term · oar · agent · ui · pixel · gfx · crdt · ..."] --> L0["L0 Pure Core: internal/protocol · internal/core · internal/env"]
   L0 --> L1["L1 Product Domains: internal/agent · media · note · rich · workspace"]
   L1 --> L2["L2 Store: internal/storesql (SQLite WAL / PostgreSQL)"]
-  L2 --> L3["L3 Hosts: internal/server · internal/desktop · internal/cli · cmd/*"]
+  L2 --> L3["L3 Hosts: internal/server · internal/cli · gui/* · cmd/*"]
 ```
 
 ## 模型和不变量
@@ -50,7 +50,7 @@ flowchart TD
 | 规则 | 纯函数单测与 golden 对比 | `internal/core/*_test.go`、`internal/note/*_test.go` |
 | 模块 | 真 git + `scripted` 运行时 | `internal/server/*_test.go`、`internal/agent/...` |
 | 整体 | 进程内/真 HTTP 服务端与 CLI | `internal/cli/*_test.go`、`tests/` |
-| 桌面/像素/灵动岛 | MyGo 视图/像素单测 + XCTest | `internal/desktop/...`、`kit/pixel/`、`apps/island/Tests/` |
+| 桌面/移动/3D引擎/灵动岛 | MyGo 视图/宿主/3D 引擎单测 + XCTest | `gui/...`、`apps/island/Tests/` |
 
 ### 话放在哪
 
