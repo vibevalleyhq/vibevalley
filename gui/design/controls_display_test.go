@@ -18,7 +18,7 @@ func assertCleanBudget(t *testing.T, tt *myui.Tester) {
 	}
 }
 
-func TestBoardUIControls(t *testing.T) {
+func TestUnifiedControls(t *testing.T) {
 	p := design.PaperLight
 	btnClicks := 0
 	closeClicks := 0
@@ -154,7 +154,7 @@ func TestBoardUIControls(t *testing.T) {
 	assertCleanBudget(t, tt)
 }
 
-func TestBoardUIDisplay(t *testing.T) {
+func TestUnifiedDisplay(t *testing.T) {
 	p := design.PaperDark
 	design.SetMotionDisabled(true)
 	t.Cleanup(design.ResetMotionOverride)
@@ -183,7 +183,7 @@ func TestBoardUIDisplay(t *testing.T) {
 			design.Progress(0.65, false, p)
 			design.Progress(0, true, p)
 			design.Meter(72, 100, "Context window", design.TagToneWait, p)
-			design.Announcement("New release", "BoardUI primitives are live.", "Explore",
+			design.Announcement("New release", "Unified primitives are live.", "Explore",
 				func() { annAction++ }, func() { annDismiss++ }, p)
 			design.Notification(design.NotificationOptions{
 				Title:       "Sync complete",

@@ -1,4 +1,4 @@
-// Package charts provides pure R2 BoardUI-aligned chart and KPI cards
+// Package charts provides pure R2 chart and KPI cards
 // built on kit/chart, gui/widgets.ChartHost, and gui/design.
 package charts
 
@@ -204,7 +204,7 @@ func renderOptionsForPalette(p design.Palette) chart.RenderOptions {
 	return chart.LightRenderOptions()
 }
 
-// ChartCard renders a generic BoardUI chart card hosting a compiled kit/chart.ChartSpec
+// ChartCard renders a generic chart card hosting a compiled kit/chart.ChartSpec
 // on gui/widgets.ChartHost.
 func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) myui.Element {
 	h := opts.Height
@@ -234,37 +234,37 @@ func ChartCard(opts ChartCardOptions, spec *chart.ChartSpec, p design.Palette) m
 	})
 }
 
-// AreaChartCard renders an area chart wrapped in a BoardUI ChartCard.
+// AreaChartCard renders an area chart wrapped in a ChartCard.
 func AreaChartCard(opts ChartCardOptions, spec chart.AreaSpec, p design.Palette) myui.Element {
 	cs := chart.NewChartSpec(chart.ChartKind{Type: chart.ChartTypeArea, Area: &spec})
 	return ChartCard(opts, &cs, p)
 }
 
-// LineChartCard renders a line chart wrapped in a BoardUI ChartCard.
+// LineChartCard renders a line chart wrapped in a ChartCard.
 func LineChartCard(opts ChartCardOptions, spec chart.LineSpec, p design.Palette) myui.Element {
 	cs := chart.NewChartSpec(chart.ChartKind{Type: chart.ChartTypeLine, Line: &spec})
 	return ChartCard(opts, &cs, p)
 }
 
-// BarChartCard renders a bar chart wrapped in a BoardUI ChartCard.
+// BarChartCard renders a bar chart wrapped in a ChartCard.
 func BarChartCard(opts ChartCardOptions, spec chart.BarSpec, p design.Palette) myui.Element {
 	cs := chart.NewChartSpec(chart.ChartKind{Type: chart.ChartTypeBar, Bar: &spec})
 	return ChartCard(opts, &cs, p)
 }
 
-// ComboChartCard renders a dual-axis bar + line combo chart wrapped in a BoardUI ChartCard.
+// ComboChartCard renders a dual-axis bar + line combo chart wrapped in a ChartCard.
 func ComboChartCard(opts ChartCardOptions, spec chart.ComboSpec, p design.Palette) myui.Element {
 	cs := chart.NewChartSpec(chart.ChartKind{Type: chart.ChartTypeCombo, Combo: &spec})
 	return ChartCard(opts, &cs, p)
 }
 
-// ScatterChartCard renders a scatter chart wrapped in a BoardUI ChartCard.
+// ScatterChartCard renders a scatter chart wrapped in a ChartCard.
 func ScatterChartCard(opts ChartCardOptions, spec chart.ScatterSpec, p design.Palette) myui.Element {
 	cs := chart.NewChartSpec(chart.ChartKind{Type: chart.ChartTypeScatter, Scatter: &spec})
 	return ChartCard(opts, &cs, p)
 }
 
-// HeatmapChartCard renders a matrix heatmap chart wrapped in a BoardUI ChartCard.
+// HeatmapChartCard renders a matrix heatmap chart wrapped in a ChartCard.
 func HeatmapChartCard(opts ChartCardOptions, spec chart.HeatmapSpec, p design.Palette) myui.Element {
 	cs := chart.NewChartSpec(chart.ChartKind{Type: chart.ChartTypeHeatmap, Heatmap: &spec})
 	return ChartCard(opts, &cs, p)

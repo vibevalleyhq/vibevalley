@@ -108,7 +108,7 @@ var (
 	)
 )
 
-// AgentThinking renders a BoardUI-aligned agent reasoning indicator supporting 4 modes:
+// AgentThinking renders an agent reasoning indicator supporting 4 modes:
 // wave, spin, stars, and timer. Honors design.MotionDisabled().
 func AgentThinking(props AgentThinkingProps, p design.Palette) myui.Element {
 	mode := props.Mode

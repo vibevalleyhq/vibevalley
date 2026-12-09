@@ -19,7 +19,7 @@ func assertCleanBudget(t *testing.T, tt *myui.Tester) {
 	}
 }
 
-func TestBoardUIDrawerLayerStackEscape(t *testing.T) {
+func TestDrawerLayerStackEscape(t *testing.T) {
 	p := design.PaperLight
 	stack := design.NewLayerStack()
 	open := myui.NewSignal(true)
@@ -60,7 +60,7 @@ func TestBoardUIDrawerLayerStackEscape(t *testing.T) {
 	assertCleanBudget(t, tt)
 }
 
-func TestBoardUIDateColorAndFileUpload(t *testing.T) {
+func TestDateColorAndFileUpload(t *testing.T) {
 	p := design.PaperLight
 	dateVal := myui.NewSignal("2026-03-15")
 	pickerOpen := myui.NewSignal(false)

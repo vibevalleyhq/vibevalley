@@ -9,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-func TestBoardUIAgenticBlocks(t *testing.T) {
+func TestAgenticBlocks(t *testing.T) {
 	p := design.PaperLight
 	design.SetMotionDisabled(true)
 	t.Cleanup(design.ResetMotionOverride)

@@ -12,7 +12,7 @@ import (
 
 func fptr(v float64) *float64 { return new(v) }
 
-func TestBoardUIChartCards(t *testing.T) {
+func TestChartCards(t *testing.T) {
 	p := design.PaperLight
 	rangePicked := "7D"
 

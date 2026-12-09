@@ -8,7 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
-// ChipOptions configures a BoardUI Chip badge.
+// ChipOptions configures a Chip badge.
 type ChipOptions struct {
 	Tone TagTone
 	Icon string
@@ -22,7 +22,7 @@ type BreadcrumbItem struct {
 	OnClick func()
 }
 
-// NotificationOptions configures a BoardUI Notification card.
+// NotificationOptions configures a Notification card.
 type NotificationOptions struct {
 	Title       string
 	Body        string

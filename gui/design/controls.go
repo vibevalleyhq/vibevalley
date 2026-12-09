@@ -9,7 +9,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
-// ControlSize selects the vertical height density of BoardUI-aligned controls.
+// ControlSize selects the vertical height density of controls.
 type ControlSize uint8
 
 const (
@@ -56,7 +56,7 @@ type ButtonGroupItem struct {
 	Tooltip string
 }
 
-// InputOptions configures a single-line BoardUI Input field.
+// InputOptions configures a single-line Input field.
 type InputOptions struct {
 	Placeholder  string
 	Label        string
@@ -68,7 +68,7 @@ type InputOptions struct {
 	OnTextKey    func(myui.TextKey) bool
 }
 
-// TextareaOptions configures a multi-line BoardUI Textarea field.
+// TextareaOptions configures a multi-line Textarea field.
 type TextareaOptions struct {
 	Placeholder string
 	Label       string
@@ -152,7 +152,7 @@ var (
 	)
 )
 
-// Button renders a unified BoardUI-aligned button supporting tones, sizes, leading/trailing icons,
+// Button renders a unified button supporting tones, sizes, leading/trailing icons,
 // icon-only square mode, and active toggle state.
 func Button(label string, opts ButtonOptions, p Palette) myui.Element {
 	h := controlHeightFor(opts.Size)
