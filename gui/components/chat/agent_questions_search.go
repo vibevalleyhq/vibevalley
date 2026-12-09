@@ -1,6 +1,7 @@
 package chat
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -432,8 +433,6 @@ func agentFlowCloneAnswers(src map[string][]string) map[string][]string {
 
 func agentFlowCloneText(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m)+1)
-	for k, v := range m {
-		out[k] = v
-	}
+	maps.Copy(out, m)
 	return out
 }
