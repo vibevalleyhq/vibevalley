@@ -31,7 +31,7 @@ func RenderLayout(p design.Palette, props LayoutProps) {
 		SidebarMaxW:       420,
 		SidebarResetW:     256,
 		RightMinW:         260,
-		RightMaxW:         960,
+		RightMaxW:         1200,
 		RightResetW:       376,
 		RenderSidebar:     props.RenderSidebar,
 		RenderMainStage:   props.RenderMainStage,

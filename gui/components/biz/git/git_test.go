@@ -142,9 +142,15 @@ func TestChangesPaneStageDiscardCommitAndDiffMode(t *testing.T) {
 			OnToggleStageFile: func(it bizgit.ChangeItem) { stagedPath = it.Path },
 			OnSetDiffMode:    func(m widgets.DiffMode) { diffMode = m },
 		})
-	}, 520, 760)
+	}, 780, 760)
 	defer tester.Close()
 	tester.Frame()
+
+	for _, splitLbl := range []string{"projects-changes-split", "projects-changes-list-pane", "projects-changes-diff-pane"} {
+		if _, ok := tester.Find(splitLbl); !ok {
+			t.Fatalf("expected Left|Right split element %q", splitLbl)
+		}
+	}
 
 	for _, lbl := range []string{
 		"projects-git-commit",

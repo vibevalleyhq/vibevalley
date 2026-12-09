@@ -320,17 +320,16 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	saveTestPNG(t, tester, "projects-3col-files.png")
 	saveTestPNG(t, tester, "projects-light.png")
 
-	// Verify clicking a file opens the kit/shiki Code Viewer inside Right Hub, and back-to-tree works.
+	// Verify clicking a file opens the kit/shiki Code Viewer side-by-side with the File Tree inside Right Hub.
 	if err := tester.Click("tree-node-main-go"); err != nil {
 		t.Fatalf("open main.go in right code viewer: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("right-files-back-tree"); err != nil {
-		t.Fatalf("return to file tree from code viewer: %v", err)
+	if _, ok := tester.Find("projects-files-split"); !ok {
+		t.Fatalf("expected projects-files-split Left|Right layout when opening main.go")
 	}
-	tester.Frame()
 
-	// Verify expanding `internal` actually revealed its child `api` folder and `http.go` file.
+	// File tree remains directly usable on the left: expand `internal/api` and open `http.go`.
 	if err := tester.Click("tree-node-internal-api"); err != nil {
 		t.Fatalf("expand internal/api subfolder: %v", err)
 	}
@@ -339,8 +338,13 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 		t.Fatalf("open internal/api/http.go from expanded file tree: %v", err)
 	}
 	tester.Frame()
+	// Clicking right-files-back-tree toggles the left tree visibility cleanly.
 	if err := tester.Click("right-files-back-tree"); err != nil {
-		t.Fatalf("return to file tree after opening nested file: %v", err)
+		t.Fatalf("collapse left file tree from code viewer: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("right-files-back-tree"); err != nil {
+		t.Fatalf("re-expand left file tree from code viewer: %v", err)
 	}
 	tester.Frame()
 
@@ -1094,13 +1098,9 @@ func TestProjectsFileTreeExpandsLargeAndDeepRepo(t *testing.T) {
 		tester.Frame()
 	}
 
-	// Clicking the 6-level-deep file opens the code viewer.
+	// Clicking the 6-level-deep file opens the code viewer side-by-side with the file tree.
 	if err := tester.Click("tree-node-aaa-first-d2-d3-d4-d5-deep-go"); err != nil {
 		t.Fatalf("open deep.go in file viewer: %v", err)
-	}
-	tester.Frame()
-	if err := tester.Click("right-files-back-tree"); err != nil {
-		t.Fatalf("return to file tree from deep.go: %v", err)
 	}
 	tester.Frame()
 
@@ -1115,10 +1115,6 @@ func TestProjectsFileTreeExpandsLargeAndDeepRepo(t *testing.T) {
 	tester.Frame()
 	if err := tester.Click("tree-node-aaa-first-d2-d3-d4-d5-deep-go"); err != nil {
 		t.Fatalf("re-open deep.go after disk refresh: %v", err)
-	}
-	tester.Frame()
-	if err := tester.Click("right-files-back-tree"); err != nil {
-		t.Fatalf("return to file tree before collapse-all: %v", err)
 	}
 	tester.Frame()
 

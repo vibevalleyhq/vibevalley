@@ -200,6 +200,9 @@ func renderProjectsTopBar(
 						Label("header-toggle-diff").
 						OnClick(func() {
 							st.refreshRepoDiskState(activeRepo)
+							if !rightPaneOpen || !isGitTab {
+								st.ensureRightPaneWideForSplit(680)
+							}
 							st.switchRightHubTab(s, rightTabChanges, true)
 						})
 
@@ -1051,7 +1054,7 @@ func renderRightHubPane(
 					renderRightTerminalTab(p, s, st)
 					return
 				}
-				persistentScroll(p, s, "projects:right:"+string(tab), func() {
+				renderTabBody := func() {
 					if s != nil && s.Rev != nil {
 						_ = s.Rev.Get()
 					}
@@ -1091,7 +1094,14 @@ func renderRightHubPane(
 					default:
 						renderRightFilesTab(p, s, st, repo)
 					}
-				})
+				}
+				if tab == rightTabChanges || tab == rightTabFiles {
+					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100))).Children(func() {
+						myui.Dynamic(renderTabBody)
+					})
+					return
+				}
+				persistentScroll(p, s, "projects:right:"+string(tab), renderTabBody)
 			})
 		})
 }

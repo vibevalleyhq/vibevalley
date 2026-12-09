@@ -51,6 +51,8 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 		ExpandedDirs:   expandedDirs,
 		OpenFiles:      openTabs,
 		ActiveOpenFile: activeFile,
+		TreeWidth:      st.FilesTreeWidth,
+		TreeVisible:    st.FilesTreeVisible,
 		RenderOpenFile: func(tab bizworkspace.OpenFileTab) {
 			if cur := openByPath[tab.Path]; cur != nil {
 				renderProjectSourcePaneFocused(p, s, st, cur)
@@ -293,6 +295,7 @@ func renderCompanionGitDiff(
 	bizgit.ChangesPane(p, bizgit.ChangesPaneProps{
 		Zh:                 zh,
 		CommitMsg:          st.CommitMsg,
+		ListWidth:          st.ChangesListWidth,
 		Changes:            changeItems,
 		CommitsCount:       int(repo.Commits),
 		DiffMode:           diffMode,
@@ -879,9 +882,19 @@ func (st *projectsViewState) openFileInPrimarySource(s *shell.Shell, repo *proje
 	st.markProjectsPersistDirtyLocked()
 	st.mu.Unlock()
 	st.markFileFocusHighlight(s, relPath, focusLine)
+	st.ensureRightPaneWideForSplit(680)
+	if st.FilesTreeVisible != nil {
+		st.FilesTreeVisible.Set(true)
+	}
 	st.SelectedFileID.Set(relPath)
 	st.schedulePersistProjectsState(s)
 	st.bumpDomains(s, projDomainRightHub)
+}
+
+func (st *projectsViewState) ensureRightPaneWideForSplit(minW float32) {
+	if st != nil && st.RightPaneWidth != nil && st.RightPaneWidth.Peek() < minW {
+		st.RightPaneWidth.Set(minW)
+	}
 }
 
 func projectsTruncateRunes(s string, maxLen int) string {

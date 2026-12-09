@@ -257,8 +257,8 @@ type projectsViewState struct {
 	ComposerFocusedSig                                                        *myui.Signal[bool]
 	lastFeedScrollSession, lastFeedScrollSig                                  string
 	TelemetryOpen, ModelMenuOpen, ModeMenuOpen, ComposerFocused               bool
-	RightPaneWidth, SidebarWidth                                              *myui.Signal[float32]
-	ModelMenuSig, ModeMenuSig                                                 *myui.Signal[bool]
+	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth            *myui.Signal[float32]
+	ModelMenuSig, ModeMenuSig, FilesTreeVisible                               *myui.Signal[bool]
 	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording bool
 	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                           string
 	pendingRightPaneWidth                                                     float32
@@ -295,6 +295,9 @@ func projectsStateFor(w *Workbench) *projectsViewState {
 		RightPaneOpen:         true,
 		SidebarWidth:          myui.NewSignal[float32](256),
 		RightPaneWidth:        myui.NewSignal[float32](376),
+		ChangesListWidth:      myui.NewSignal[float32](240),
+		FilesTreeWidth:        myui.NewSignal[float32](220),
+		FilesTreeVisible:      myui.NewSignal(true),
 		ModelMenuSig:          myui.NewSignal(false),
 		ModeMenuSig:           myui.NewSignal(false),
 		ActiveRightTab:        rightTabFiles,

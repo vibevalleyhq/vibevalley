@@ -159,7 +159,7 @@ func TestFilesPaneTreeAndOpenFileTabs(t *testing.T) {
 				OnOpenFile:       func(id string) { openedFile = id },
 			})
 		})
-	}, 420, 520)
+	}, 760, 520)
 	defer tester.Close()
 	tester.Frame()
 
@@ -174,6 +174,12 @@ func TestFilesPaneTreeAndOpenFileTabs(t *testing.T) {
 
 	activeFile.Set("src/main.go")
 	tester.Frame()
+	if _, ok := tester.Find("projects-files-split"); !ok {
+		t.Fatalf("expected Left|Right projects-files-split when open file is active")
+	}
+	if _, ok := tester.Find("tree-node-src-main-go"); !ok {
+		t.Fatalf("expected file tree to stay visible on the left alongside open file viewer")
+	}
 	if _, ok := tester.Find("viewer:src/main.go"); !ok {
 		t.Fatalf("expected RenderOpenFile slot for src/main.go")
 	}

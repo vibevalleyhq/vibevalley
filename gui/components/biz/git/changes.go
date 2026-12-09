@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/layouts"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -17,6 +18,7 @@ import (
 type ChangesPaneProps struct {
 	Zh                 bool
 	CommitMsg          *myui.Signal[string]
+	ListWidth          *myui.Signal[float32]
 	Changes            []ChangeItem
 	CommitsCount       int
 	DiffMode           widgets.DiffMode
@@ -41,8 +43,8 @@ type ChangesPaneProps struct {
 	OnSetDiffMode       func(mode widgets.DiffMode)
 }
 
-// ChangesPane renders the commit/PR action strip, collapsible Staged/Unstaged/Untracked
-// file groups, and inline Unified/Split DiffView with zero git-exec/Shell/Bridge coupling.
+// ChangesPane renders a master-detail Left | Right Git Changes pane (draggable file list
+// & commit strip on the left, independent DiffView on the right) with zero git-exec/Shell coupling.
 func ChangesPane(p design.Palette, props ChangesPaneProps) {
 	stagedCount := 0
 	var activeChange *ChangeItem
@@ -58,100 +60,134 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 		activeChange = &props.Changes[0]
 	}
 
+	renderCommitStrip := func() {
+		myui.Column().
+			Style(
+				style.NoShrink(true),
+				style.Padding(10, 10, 10, 10),
+				style.Gap(8),
+				style.Background(p.Side),
+				style.BorderWidth(0, 0, 1, 0),
+				style.BorderColor(p.Line),
+			).
+			Children(func() {
+				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
+					if props.CommitMsg != nil {
+						components.TextField(props.CommitMsg, locales.ProjectsCommitMessage(), p).Style(style.Grow(1), style.MinWidth(0))
+					}
+					genTip := "Generate commit summary from staged diff"
+					if props.Zh {
+						genTip = "根据已暂存改动生成 Commit 摘要"
+					}
+					components.IconButton("generate", genTip, false, p).
+						Label("projects-git-gen-commit-msg").
+						OnClick(func() {
+							if props.OnGenerateCommitMsg != nil {
+								props.OnGenerateCommitMsg()
+							}
+						})
+				})
+				myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+					components.ActionButtonWithIcon("check", fmt.Sprintf("%s (%d)", locales.ProjectsCommit(), stagedCount), components.ButtonPrimary, p).
+						Label("projects-git-commit").
+						Style(style.Height(26)).
+						OnClick(func() {
+							if props.OnCommit == nil {
+								return
+							}
+							var msg string
+							if props.CommitMsg != nil {
+								msg = strings.TrimSpace(props.CommitMsg.Peek())
+							}
+							props.OnCommit(msg, stagedCount)
+						})
+
+					components.ActionButton(locales.ProjectsStageAll(), components.ButtonSecondary, p).
+						Label("projects-git-stage-all").
+						Style(style.Height(26)).
+						OnClick(func() {
+							if props.OnStageAll != nil {
+								props.OnStageAll()
+							}
+						})
+
+					components.ActionButtonWithIcon("branch", locales.ProjectsCreatePr(), components.ButtonSecondary, p).
+						Label("projects-git-pr").
+						Style(style.Height(26)).
+						OnClick(func() {
+							if props.OnCreatePR != nil {
+								props.OnCreatePR()
+							}
+						})
+
+					if len(props.Changes) > 0 {
+						revLbl := "AI Review Diff"
+						if props.Zh {
+							revLbl = "AI 审查变更"
+						}
+						components.ActionButtonWithIcon("understand", revLbl, components.ButtonSecondary, p).
+							Label("projects-git-ai-review").
+							Style(style.Height(26)).
+							OnClick(func() {
+								if props.OnAIReview != nil {
+									props.OnAIReview()
+								}
+							})
+					}
+
+					components.IconButton("refresh", locales.ProjectsRefreshGit(), false, p).
+						Label("projects-git-refresh").
+						OnClick(func() {
+							if props.OnRefresh != nil {
+								props.OnRefresh()
+							}
+						})
+				})
+				if props.CommitNotice != "" {
+					myui.Text(props.CommitNotice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.OkInk))
+				}
+				if props.PRNotice != "" {
+					myui.Text(props.PRNotice).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Water))
+				}
+			})
+	}
+
 	myui.Column().
 		Label("projects-companion-diff").
-		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
+		Style(
+			style.Grow(1),
+			style.MinWidth(0),
+			style.MinHeight(0),
+			style.Width(style.Percent(100)),
+			style.Height(style.Percent(100)),
+			style.Background(p.Page),
+		).
 		Children(func() {
-			// Commit & PR action strip
-			myui.Column().
-				Style(
-					style.NoShrink(true),
-					style.Padding(10, 12, 10, 12),
-					style.Gap(8),
-					style.Background(p.Side),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-						if props.CommitMsg != nil {
-							components.TextField(props.CommitMsg, locales.ProjectsCommitMessage(), p).Style(style.Grow(1), style.MinWidth(0))
-						}
-						genTip := "Generate commit summary from staged diff"
-						if props.Zh {
-							genTip = "根据已暂存改动生成 Commit 摘要"
-						}
-						components.IconButton("generate", genTip, false, p).
-							Label("projects-git-gen-commit-msg").
-							OnClick(func() {
-								if props.OnGenerateCommitMsg != nil {
-									props.OnGenerateCommitMsg()
-								}
-							})
-					})
-					myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-						components.ActionButtonWithIcon("check", fmt.Sprintf("%s (%d)", locales.ProjectsCommit(), stagedCount), components.ButtonPrimary, p).
-							Label("projects-git-commit").
-							Style(style.Height(26)).
-							OnClick(func() {
-								if props.OnCommit == nil {
-									return
-								}
-								var msg string
-								if props.CommitMsg != nil {
-									msg = strings.TrimSpace(props.CommitMsg.Peek())
-								}
-								props.OnCommit(msg, stagedCount)
-							})
-
-						components.ActionButton(locales.ProjectsStageAll(), components.ButtonSecondary, p).
-							Label("projects-git-stage-all").
-							Style(style.Height(26)).
-							OnClick(func() {
-								if props.OnStageAll != nil {
-									props.OnStageAll()
-								}
-							})
-
-						components.ActionButtonWithIcon("branch", locales.ProjectsCreatePr(), components.ButtonSecondary, p).
-							Label("projects-git-pr").
-							Style(style.Height(26)).
-							OnClick(func() {
-								if props.OnCreatePR != nil {
-									props.OnCreatePR()
-								}
-							})
-
-						if len(props.Changes) > 0 {
-							revLbl := "AI Review Diff"
+			if len(props.Changes) == 0 {
+				renderCommitStrip()
+				components.ScrollContainer(p, func() {
+					myui.Column().Style(style.Padding(12), style.Width(style.Percent(100))).Children(func() {
+						if props.CommitsCount == 0 {
+							emptyTitle := "Empty Git repository · No commits or changes yet"
 							if props.Zh {
-								revLbl = "AI 审查变更"
+								emptyTitle = "空 Git 仓库 · 尚无提交与未保存改动"
 							}
-							components.ActionButtonWithIcon("understand", revLbl, components.ButtonSecondary, p).
-								Label("projects-git-ai-review").
-								Style(style.Height(26)).
-								OnClick(func() {
-									if props.OnAIReview != nil {
-										props.OnAIReview()
-									}
-								})
-						}
-
-						components.IconButton("refresh", locales.ProjectsRefreshGit(), false, p).
-							Label("projects-git-refresh").
-							OnClick(func() {
-								if props.OnRefresh != nil {
-									props.OnRefresh()
-								}
+							myui.Column().Label("projects-empty-git-repo").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20), style.Gap(6)).Children(func() {
+								design.Icon("branch", 18, p.Faint)
+								myui.Text(emptyTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 							})
+						} else {
+							myui.Text(locales.ProjectsWorkingTreeCleanNo()).Style(
+								style.Font(design.DefaultTypography.Sans),
+								style.FontSize(12),
+								style.TextColor(p.Faint),
+								style.Padding(12),
+							)
+						}
 					})
-					if props.CommitNotice != "" {
-						myui.Text(props.CommitNotice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.OkInk))
-					}
-					if props.PRNotice != "" {
-						myui.Text(props.PRNotice).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Water))
-					}
-				})
+				}).Style(style.Grow(1), style.MinHeight(0))
+				return
+			}
 
 			stagedList, unstagedList, untrackedList := PartitionChanges(props.Changes)
 			hasTracked := len(stagedList) > 0 || len(unstagedList) > 0
@@ -168,7 +204,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				if expanded {
 					chev = "choose"
 				}
-				myui.Column().Style(style.Gap(4)).Children(func() {
+				myui.Column().Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 					myui.ButtonBase().
 						Label("changes-group-"+groupKey).
 						Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Padding(2, 4, 2, 2), style.Radius(4), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
@@ -246,6 +282,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 											style.FontSize(11.5),
 											style.TextColor(p.Ink),
 											style.SingleLine(true),
+											style.Overflow(style.Clip),
 										)
 										myui.Textf("+%d -%d", cur.Added, cur.Removed).Style(
 											style.Font(design.DefaultTypography.Mono),
@@ -286,66 +323,112 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				})
 			}
 
-			myui.Column().Style(style.Padding(10, 12, 12, 12), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-				untrackedTitle := "Untracked"
-				if props.Zh {
-					untrackedTitle = "未跟踪"
-				}
-				renderChangeSection("staged", locales.ProjectsStaged(), stagedList)
-				renderChangeSection("unstaged", locales.ProjectsUnstaged(), unstagedList)
-				renderChangeSection("untracked", untrackedTitle, untrackedList)
+			listW := props.ListWidth
+			if listW == nil {
+				listW = myui.NewSignal[float32](240)
+			}
 
-				if activeChange != nil {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(activeChange.Path).Style(
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(11.5),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
-						modeID := "unified"
-						if props.DiffMode == widgets.DiffSplit {
-							modeID = "split"
-						}
-						components.SegmentedControl([]components.SegmentedOption{
-							{ID: "unified", Label: locales.ProjectsUnified(), TestLabel: "Unified Diff"},
-							{ID: "split", Label: locales.ProjectsSplit(), TestLabel: "Split Diff"},
-						}, modeID, func(next string) {
-							if props.OnSetDiffMode == nil {
+			layouts.TwoPane(p, layouts.TwoPaneProps{
+				RootLabel:     "projects-changes-split",
+				SidebarWidth:  listW,
+				SidebarMinW:   180,
+				SidebarMaxW:   440,
+				SidebarResetW: 240,
+				RenderSidebar: func() {
+					myui.Column().
+						Label("projects-changes-list-pane").
+						Style(
+							style.Width(style.Percent(100)),
+							style.Height(style.Percent(100)),
+							style.MinHeight(0),
+							style.Background(p.Side),
+						).
+						Children(func() {
+							renderCommitStrip()
+							components.ScrollContainer(p, func() {
+								myui.Column().Style(style.Padding(8, 10, 12, 10), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
+									untrackedTitle := "Untracked"
+									if props.Zh {
+										untrackedTitle = "未跟踪"
+									}
+									renderChangeSection("staged", locales.ProjectsStaged(), stagedList)
+									renderChangeSection("unstaged", locales.ProjectsUnstaged(), unstagedList)
+									renderChangeSection("untracked", untrackedTitle, untrackedList)
+								})
+							}).Style(style.Grow(1), style.MinHeight(0))
+						})
+				},
+				RenderMain: func() {
+					myui.Column().
+						Label("projects-changes-diff-pane").
+						Style(
+							style.Grow(1),
+							style.MinWidth(0),
+							style.MinHeight(0),
+							style.Width(style.Percent(100)),
+							style.Height(style.Percent(100)),
+							style.Background(p.Page),
+						).
+						Children(func() {
+							if activeChange == nil {
 								return
 							}
-							if next == "split" {
-								props.OnSetDiffMode(widgets.DiffSplit)
-							} else {
-								props.OnSetDiffMode(widgets.DiffUnified)
-							}
-						}, p)
-					})
+							myui.Row().
+								Style(
+									style.Height(36),
+									style.Width(style.Percent(100)),
+									style.NoShrink(true),
+									style.PaddingX(12),
+									style.Gap(8),
+									style.Align(style.Center),
+									style.Justify(style.SpaceBetween),
+									style.Background(p.Side),
+									style.BorderWidth(0, 0, 1, 0),
+									style.BorderColor(p.Line),
+								).
+								Children(func() {
+									myui.Text(activeChange.Path).Style(
+										style.Grow(1),
+										style.MinWidth(0),
+										style.Font(design.DefaultTypography.Mono),
+										style.FontSize(11.5),
+										style.FontWeight(500),
+										style.TextColor(p.Ink),
+										style.SingleLine(true),
+										style.Overflow(style.Clip),
+									)
+									modeID := "unified"
+									if props.DiffMode == widgets.DiffSplit {
+										modeID = "split"
+									}
+									components.SegmentedControl([]components.SegmentedOption{
+										{ID: "unified", Label: locales.ProjectsUnified(), TestLabel: "Unified Diff"},
+										{ID: "split", Label: locales.ProjectsSplit(), TestLabel: "Split Diff"},
+									}, modeID, func(next string) {
+										if props.OnSetDiffMode == nil {
+											return
+										}
+										if next == "split" {
+											props.OnSetDiffMode(widgets.DiffSplit)
+										} else {
+											props.OnSetDiffMode(widgets.DiffUnified)
+										}
+									}, p)
+								})
 
-					lines := widgets.ComputeLineDiff(props.DiffOldText, props.DiffNewText)
-					widgets.DiffView(p, widgets.DiffViewOptions{
-						Title:        activeChange.Path,
-						Mode:         props.DiffMode,
-						Lines:        lines,
-						ContextLines: 3,
-					}).Label("projects-diff-view")
-				} else if props.CommitsCount == 0 {
-					emptyTitle := "Empty Git repository · No commits or changes yet"
-					if props.Zh {
-						emptyTitle = "空 Git 仓库 · 尚无提交与未保存改动"
-					}
-					myui.Column().Label("projects-empty-git-repo").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20), style.Gap(6)).Children(func() {
-						design.Icon("branch", 18, p.Faint)
-						myui.Text(emptyTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
-					})
-				} else {
-					myui.Text(locales.ProjectsWorkingTreeCleanNo()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.TextColor(p.Faint),
-						style.Padding(12),
-					)
-				}
+							components.ScrollContainer(p, func() {
+								myui.Box().Style(style.Padding(10, 12, 12, 12), style.Width(style.Percent(100))).Children(func() {
+									lines := widgets.ComputeLineDiff(props.DiffOldText, props.DiffNewText)
+									widgets.DiffView(p, widgets.DiffViewOptions{
+										Title:        activeChange.Path,
+										Mode:         props.DiffMode,
+										Lines:        lines,
+										ContextLines: 3,
+									}).Label("projects-diff-view")
+								})
+							}).Style(style.Grow(1), style.MinHeight(0))
+						})
+				},
 			})
 		})
 }

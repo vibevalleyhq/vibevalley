@@ -550,6 +550,7 @@ func renderTopBarDiffStatPill(p components.Palette, s *shell.Shell, st *projects
 		).
 		OnClick(func() {
 			st.refreshRepoDiskState(repo)
+			st.ensureRightPaneWideForSplit(680)
 			st.switchRightHubTab(s, rightTabChanges, false)
 		}).
 		Children(func() {
