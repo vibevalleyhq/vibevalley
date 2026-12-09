@@ -225,3 +225,23 @@ func TestUnifiedDisplay(t *testing.T) {
 	}
 	assertCleanBudget(t, tt)
 }
+
+func TestProgressDial(t *testing.T) {
+	p := design.PaperLight
+	tt := myui.NewTester(func() {
+		design.ApplyTheme(p)
+		myui.Row().Style(style.Padding(8), style.Gap(8)).Children(func() {
+			design.ProgressDial(0, 14, p.Accent)
+			design.ProgressDial(0.42, 14, p.Accent)
+			design.ProgressDial(1, 14, p.Accent)
+			design.ProgressDial(7, 0, p.Accent)
+		})
+	}, 200, 60)
+	tt.Frame()
+	if got := tt.Untracked(); len(got) != 0 {
+		t.Fatalf("unexpected Untracked reads: %v", got)
+	}
+	if got := tt.StaticEffects(); len(got) != 0 {
+		t.Fatalf("unexpected StaticEffects: %v", got)
+	}
+}
