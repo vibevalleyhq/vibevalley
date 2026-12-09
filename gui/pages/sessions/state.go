@@ -4,16 +4,36 @@ package sessions
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 
 	myui "github.com/egoist/mygo/ui"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
+
+type sessionEventsState struct {
+	Events      []protocol.SessionEvent
+	Projection  protocol.SessionTrajectoryProjection
+	HasMore     bool
+	OldestSeq   *int64
+	Loaded      bool
+	Loading     bool
+	LoadingMore bool
+}
+
+type childTranscriptState struct {
+	Steps   []protocol.SessionChildStep
+	Loading bool
+	Loaded  bool
+	Err     string
+}
 
 // Page owns reactive UI state for the Sessions route and global split pane.
 type Page struct {
@@ -21,8 +41,11 @@ type Page struct {
 
 	SelectedSessionID  string
 	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
-	SessionScope       string // "all" | "active"
+	SessionScope       string // "all" | "active" | "attention"
+	SessionSort        string // "recent" | "duration" | "cost"
 	SessionSearch      *myui.Signal[string]
+	CollapsedProjects  map[string]bool
+	ShowOlder          bool
 	SplitTermCWD       string
 	SplitTermSessionID string
 	SplitTerm          *shell.PTYHandle
@@ -39,6 +62,30 @@ type Page struct {
 	SelectedFileID     *myui.Signal[string]
 	SplitMode          string // "terminal" | "viewer"
 
+	// Trajectory & RPC state keyed by session ID (or "sid:threadID" for child transcripts).
+	EventPages        map[string]*sessionEventsState
+	Approvals         map[string][]protocol.SessionApproval
+	ApprovalsLoaded   map[string]bool
+	ApprovalsLoading  map[string]bool
+	ResolvingApproval map[string]bool
+	ChildTranscripts  map[string]*childTranscriptState
+	SubagentOpened    map[string]bool
+	CompactResult     map[string]*protocol.SessionCompactResult
+	CompactBusy       map[string]bool
+	StopBusy          map[string]bool
+	EvalBusy          map[string]bool
+	RunCodeResult     map[string]*protocol.SessionRunCodeResult
+	RunCodeBusy       map[string]bool
+	RerunBusy         map[string]bool
+	TrajStates        map[string]*biztrajectory.ViewState
+
+	// Modal dialog signals (owned by Page so dialogs stay mounted across s.Bump ticks).
+	CodeModeOpen   *myui.Signal[bool]
+	CodeModeScript *myui.Signal[string]
+	RerunOpen      *myui.Signal[bool]
+	RerunTarget    *myui.Signal[string]
+	RerunNote      *myui.Signal[string]
+
 	// Cross-page callback wired by Workbench.
 	OnOpenMarkdownLink func(s *shell.Shell, url string)
 }
@@ -46,17 +93,53 @@ type Page struct {
 // New constructs a Sessions page initialized with default workspace viewer state.
 func New() *Page {
 	return &Page{
-		SessionTab:       "trajectory",
-		SessionScope:     "all",
-		SessionSearch:    myui.NewSignal(""),
-		ViewerState:      surfaces.NewViewerSurfaceState(surfaces.ViewerDiff),
-		ViewerFilePath:   "internal/desktop/shell/shell.go",
-		ViewerOldContent: "func (s *Shell) RouteTitle() string {\n\treturn \"Board\"\n}\n",
-		ViewerContent:    "func (s *Shell) RouteTitle() string {\n\treturn string(s.Route)\n}\n",
-		WorkspaceFiles:   defaultWorkspaceTree(),
-		SelectedFileID:   myui.NewSignal("internal/desktop/shell/shell.go"),
-		SplitMode:        "terminal",
+		SessionTab:        "trajectory",
+		SessionScope:      "all",
+		SessionSort:       "recent",
+		SessionSearch:     myui.NewSignal(""),
+		CollapsedProjects: map[string]bool{},
+		ViewerState:       surfaces.NewViewerSurfaceState(surfaces.ViewerDiff),
+		ViewerFilePath:    "internal/desktop/shell/shell.go",
+		ViewerOldContent:  "func (s *Shell) RouteTitle() string {\n\treturn \"Board\"\n}\n",
+		ViewerContent:     "func (s *Shell) RouteTitle() string {\n\treturn string(s.Route)\n}\n",
+		WorkspaceFiles:    defaultWorkspaceTree(),
+		SelectedFileID:    myui.NewSignal("internal/desktop/shell/shell.go"),
+		SplitMode:         "terminal",
+		EventPages:        map[string]*sessionEventsState{},
+		Approvals:         map[string][]protocol.SessionApproval{},
+		ApprovalsLoaded:   map[string]bool{},
+		ApprovalsLoading:  map[string]bool{},
+		ResolvingApproval: map[string]bool{},
+		ChildTranscripts:  map[string]*childTranscriptState{},
+		SubagentOpened:    map[string]bool{},
+		CompactResult:     map[string]*protocol.SessionCompactResult{},
+		CompactBusy:       map[string]bool{},
+		StopBusy:          map[string]bool{},
+		EvalBusy:          map[string]bool{},
+		RunCodeResult:     map[string]*protocol.SessionRunCodeResult{},
+		RunCodeBusy:       map[string]bool{},
+		RerunBusy:         map[string]bool{},
+		TrajStates:        map[string]*biztrajectory.ViewState{},
+		CodeModeOpen:      myui.NewSignal(false),
+		CodeModeScript:    myui.NewSignal(""),
+		RerunOpen:         myui.NewSignal(false),
+		RerunTarget:       myui.NewSignal(""),
+		RerunNote:         myui.NewSignal(""),
 	}
+}
+
+func (pg *Page) viewStateFor(sid string) *biztrajectory.ViewState {
+	pg.mu.Lock()
+	defer pg.mu.Unlock()
+	if pg.TrajStates == nil {
+		pg.TrajStates = map[string]*biztrajectory.ViewState{}
+	}
+	if st, ok := pg.TrajStates[sid]; ok && st != nil {
+		return st
+	}
+	st := biztrajectory.NewViewState()
+	pg.TrajStates[sid] = st
+	return st
 }
 
 // SelectedSession returns the currently selected session ID.
@@ -133,6 +216,41 @@ func (pg *Page) OpenFileInViewer(s *shell.Shell, path, content string, loadedOK 
 	}
 	if s != nil {
 		s.SetSplitPaneOpen(true)
+		s.Bump()
+	}
+}
+
+// openFileFromTrajectory loads a clicked file target into the Files/Diff tab (or split viewer).
+func (pg *Page) openFileFromTrajectory(s *shell.Shell, path string, asDiff bool) {
+	if pg == nil || strings.TrimSpace(path) == "" {
+		return
+	}
+	content := sampleFileSource(path)
+	if raw, err := os.ReadFile(path); err == nil {
+		content = string(raw)
+	}
+	pg.mu.Lock()
+	pg.ViewerFilePath = path
+	pg.ViewerContent = content
+	pg.splitDiffComputed = false
+	if asDiff {
+		pg.SessionTab = "diff"
+	} else {
+		pg.SessionTab = "files"
+	}
+	viewerState := pg.ViewerState
+	pg.mu.Unlock()
+	if pg.SelectedFileID != nil {
+		pg.SelectedFileID.Set(path)
+	}
+	if viewerState != nil && viewerState.Mode != nil {
+		if asDiff {
+			viewerState.Mode.Set(surfaces.ViewerDiff)
+		} else {
+			viewerState.Mode.Set(surfaces.ViewerSource)
+		}
+	}
+	if s != nil {
 		s.Bump()
 	}
 }
