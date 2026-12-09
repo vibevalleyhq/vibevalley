@@ -282,15 +282,15 @@ type AssistantMessageProps struct {
 // AssistantMessage renders borderless Markdown directly on p.Page with code actions and footer bar.
 func AssistantMessage(p components.Palette, props AssistantMessageProps) myui.Element {
 	ts := FormatEventClock(props.TimeMs)
-	renderSource, _, _ := PrepareSafeDisplayText(props.Text, 0, true)
 
 	return myui.Column().
 		Label(fmt.Sprintf("chat-assistant-msg-%d", props.Seq)).
 		Style(style.Width(style.Percent(100)), style.Padding(2, 4, 2, 4), style.Gap(4)).
 		Children(func() {
 			if props.RenderMarkdown != nil {
-				props.RenderMarkdown(renderSource, props.Streaming)
+				props.RenderMarkdown(props.Text, props.Streaming)
 			} else {
+				renderSource, _, _ := PrepareSafeDisplayText(props.Text, 0, true)
 				myui.Text(renderSource).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.55), style.TextColor(p.Ink)).Selectable()
 			}
 			if !props.Streaming {

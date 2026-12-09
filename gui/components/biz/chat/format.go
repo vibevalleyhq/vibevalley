@@ -240,11 +240,31 @@ func MiddleTruncatePath(path string, maxRunes int) string {
 	return string(r[:headBudget]) + "…/" + base
 }
 
-// PrepareSafeDisplayText safely wraps unbroken plain tokens >72 runes while preserving Markdown links/URLs/code.
+// PrepareSafeDisplayText safely wraps unbroken plain ASCII tokens >72 runes while
+// preserving Markdown links, URLs, paths, inline code, fenced code blocks, and CJK prose.
 func PrepareSafeDisplayText(raw string, maxLines int, expanded bool) (string, int, bool) {
 	rawLines := strings.Split(raw, "\n")
 	wrapped := make([]string, 0, len(rawLines))
+	inFence := false
+	fenceChar := byte(0)
 	for _, ln := range rawLines {
+		trimmed := strings.TrimLeft(ln, " \t")
+		if strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~") {
+			ch := trimmed[0]
+			if !inFence {
+				inFence = true
+				fenceChar = ch
+			} else if ch == fenceChar {
+				inFence = false
+				fenceChar = 0
+			}
+			wrapped = append(wrapped, ln)
+			continue
+		}
+		if inFence {
+			wrapped = append(wrapped, ln)
+			continue
+		}
 		wrapped = append(wrapped, wrapUnbrokenTokens(ln, 72))
 	}
 	allLines := strings.Split(strings.Join(wrapped, "\n"), "\n")
@@ -261,36 +281,42 @@ func wrapUnbrokenTokens(line string, limit int) string {
 	}
 	var out strings.Builder
 	out.Grow(len(line) + 8)
+	run := 0
 	for i := 0; i < len(line); {
 		if line[i] == ' ' || line[i] == '\t' {
 			out.WriteByte(line[i])
 			i++
+			run = 0
 			continue
 		}
-		tokEnd := scanMarkdownSafeTokenEnd(line, i)
-		tok := line[i:tokEnd]
-		if isProtectedMarkdownToken(tok) || utf8.RuneCountInString(tok) <= limit {
-			out.WriteString(tok)
-		} else {
-			run := 0
-			for _, r := range tok {
-				if run >= limit {
-					out.WriteByte('\n')
-					run = 0
-				}
-				out.WriteRune(r)
-				run++
-			}
+		if end, ok := scanProtectedInlineSpan(line, i); ok {
+			out.WriteString(line[i:end])
+			i = end
+			run = 0
+			continue
 		}
-		i = tokEnd
+		r, sz := utf8.DecodeRuneInString(line[i:])
+		if r >= 0x2E80 {
+			out.WriteString(line[i : i+sz])
+			i += sz
+			run = 0
+			continue
+		}
+		if run >= limit {
+			out.WriteByte('\n')
+			run = 0
+		}
+		out.WriteString(line[i : i+sz])
+		i += sz
+		run++
 	}
 	return out.String()
 }
 
-func scanMarkdownSafeTokenEnd(line string, start int) int {
+func scanProtectedInlineSpan(line string, start int) (int, bool) {
 	if line[start] == '`' {
 		if closeRel := strings.IndexByte(line[start+1:], '`'); closeRel >= 0 {
-			return start + 1 + closeRel + 1
+			return start + 1 + closeRel + 1, true
 		}
 	}
 	linkStart := start
@@ -309,31 +335,36 @@ func scanMarkdownSafeTokenEnd(line string, start int) int {
 					case ')':
 						depth--
 						if depth == 0 {
-							return j + 1
+							return j + 1, true
 						}
 					}
 				}
 			}
 		}
 	}
-	j := start
-	for j < len(line) && line[j] != ' ' && line[j] != '\t' {
-		j++
+	// Protect bare URLs (scheme://...) and local paths (/..., ./..., ../...) up to next space or CJK rune.
+	if strings.HasPrefix(line[start:], "http://") ||
+		strings.HasPrefix(line[start:], "https://") ||
+		strings.HasPrefix(line[start:], "file://") ||
+		strings.HasPrefix(line[start:], "./") ||
+		strings.HasPrefix(line[start:], "../") ||
+		(line[start] == '/' && start+1 < len(line) && line[start+1] != ' ') {
+		j := start
+		for j < len(line) {
+			if line[j] == ' ' || line[j] == '\t' {
+				break
+			}
+			r, sz := utf8.DecodeRuneInString(line[j:])
+			if r >= 0x2E80 {
+				break
+			}
+			j += sz
+		}
+		if j > start {
+			return j, true
+		}
 	}
-	return j
-}
-
-func isProtectedMarkdownToken(tok string) bool {
-	if strings.HasPrefix(tok, "`") && strings.HasSuffix(tok, "`") {
-		return true
-	}
-	if (strings.HasPrefix(tok, "[") || strings.HasPrefix(tok, "![")) && strings.Contains(tok, "](") {
-		return true
-	}
-	if strings.Contains(tok, "://") || strings.HasPrefix(tok, "/") || strings.HasPrefix(tok, "./") || strings.HasPrefix(tok, "../") {
-		return true
-	}
-	return false
+	return 0, false
 }
 
 // ParseBoardTokens tokenizes `@mentions`, `#seq`, and `[done]`/`[stall]` status pills in swarm messages.

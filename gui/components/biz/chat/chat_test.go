@@ -324,3 +324,37 @@ func TestComposerDoesNotSwallowSlashWhileFocused(t *testing.T) {
 		t.Fatalf("unexpected static effects: %v", s)
 	}
 }
+
+func TestPrepareSafeDisplayTextAndAssistantMessagePreserveChineseAndFileLinks(t *testing.T) {
+	src := "- 正好有个缺口：目前小摊里定义的多种庭院装饰（`p_flower_bush`、`p_bamboo`、`p_willow`、`p_boat`、`p_terrace_hill` 等，见 [game_shop.go](file:///Users/lucasay/orca/projects/vibevalley/internal/game/game_shop.go#L25-L31)），在渲染层[scene.go](file:///Users/lucasay/orca/projects/vibevalley/kit/pixel/scene.go#L167-L169)里还只是统一用石灯笼 `PaintIsoLantern` 占位，且服务端[game.go](/Users/lucasay/orca/projects/vibevalley/internal/server/domains/game.go#L68-L101)也还挂着精简版默认商品表。\n\n```go\nconst veryLongLine = \"" + strings.Repeat("a", 100) + "\"\n```"
+
+	safe, _, folded := chat.PrepareSafeDisplayText(src, 0, true)
+	if folded || safe != src {
+		t.Fatalf("PrepareSafeDisplayText must preserve Chinese prose, file links, and fenced code untouched:\ngot:  %q\nwant: %q", safe, src)
+	}
+
+	// Unbroken plain ASCII runs >72 chars still wrap cleanly.
+	wrapped, total, _ := chat.PrepareSafeDisplayText(strings.Repeat("X", 160), 0, true)
+	if total != 3 || !strings.Contains(wrapped, "\n") {
+		t.Fatalf("expected 160-char ASCII run wrapped into 3 lines, got total=%d wrapped=%q", total, wrapped)
+	}
+
+	// AssistantMessage passes raw Markdown verbatim to RenderMarkdown without mutating it.
+	var renderedSource string
+	tester := myui.NewTester(func() {
+		chat.AssistantMessage(components.LightPalette, chat.AssistantMessageProps{
+			Seq:  11,
+			Text: src,
+			RenderMarkdown: func(source string, _ bool) {
+				renderedSource = source
+				myui.Text("ok")
+			},
+		})
+	}, 720, 240)
+	defer tester.Close()
+	tester.Frame()
+
+	if renderedSource != src {
+		t.Fatalf("AssistantMessage mutated Markdown before RenderMarkdown:\ngot:  %q\nwant: %q", renderedSource, src)
+	}
+}
