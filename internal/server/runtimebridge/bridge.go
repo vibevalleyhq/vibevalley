@@ -140,9 +140,10 @@ type Bridge struct {
 	liveMu       sync.Mutex
 	liveSessions map[string]*managedLiveSession
 	registryMu   sync.RWMutex
-	probeMu      sync.RWMutex
-	probeCache   map[string]protocol.RuntimeInfo
-	modelsCache  map[string][]protocol.ModelEntry
+	probeMu        sync.RWMutex
+	probeCache     map[string]protocol.RuntimeInfo
+	modelsCache    map[string][]protocol.ModelEntry
+	diskProbeCache map[string]persistedRuntimeProbe
 
 	egressMu            sync.Mutex
 	egressCheckedAt     time.Time
@@ -242,7 +243,7 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 	}
 	machines := machine.Open(host, registryProvider{reg: reg}, serverVersion)
 
-	return &Bridge{
+	bridge := &Bridge{
 		Registry:        reg,
 		Store:           storeSvc,
 		DurableStorage:  durSQL,
@@ -260,7 +261,10 @@ func OpenBridge(ctx context.Context, opts Options) (*Bridge, error) {
 		liveSessions:    make(map[string]*managedLiveSession),
 		probeCache:      make(map[string]protocol.RuntimeInfo),
 		modelsCache:     make(map[string][]protocol.ModelEntry),
-	}, nil
+		diskProbeCache:  make(map[string]persistedRuntimeProbe),
+	}
+	bridge.loadPersistedProbeCache(ctx)
+	return bridge, nil
 }
 
 // MachineList returns local + connected remote machines sorted with "local" first.

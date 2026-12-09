@@ -23,21 +23,15 @@ func runAllCLI(root string, patterns []string, cfg GuardConfig, strict bool) int
 		docLockErr    error
 	)
 
-	wg.Add(4)
+	// Run docs and doctor immediately while loading the shared go/packages graph once for guard + modernize.
+	var outerWG sync.WaitGroup
+	outerWG.Add(2)
 	go func() { //ward:allow bare-go
-		defer wg.Done()
-		guardReport, guardErr = RunGuard(root, patterns, cfg)
-	}()
-	go func() { //ward:allow bare-go
-		defer wg.Done()
-		modReport, modErr = RunModernize(root, patterns)
-	}()
-	go func() { //ward:allow bare-go
-		defer wg.Done()
+		defer outerWG.Done()
 		docsReport, docsErr = RunDocs(root)
 	}()
 	go func() { //ward:allow bare-go
-		defer wg.Done()
+		defer outerWG.Done()
 		docReport, docErr = RunDoctor(root, patterns, cfg)
 		if docErr == nil && strict {
 			lock, err := LoadWardLock(root)
@@ -48,7 +42,24 @@ func runAllCLI(root string, patterns []string, cfg GuardConfig, strict bool) int
 			docViolations = CheckDoctorStrict(&docReport, cfg, lock)
 		}
 	}()
-	wg.Wait()
+
+	absRoot, resolvedPatterns, pkgs, loadErr := LoadWardPackages(root, patterns)
+	if loadErr != nil {
+		guardErr = loadErr
+		modErr = loadErr
+	} else {
+		wg.Add(2)
+		go func() { //ward:allow bare-go
+			defer wg.Done()
+			guardReport, guardErr = RunGuardWithPackages(absRoot, resolvedPatterns, pkgs, cfg)
+		}()
+		go func() { //ward:allow bare-go
+			defer wg.Done()
+			modReport, modErr = RunModernizeWithPackages(absRoot, pkgs)
+		}()
+		wg.Wait()
+	}
+	outerWG.Wait()
 
 	code := 0
 	if guardErr != nil {

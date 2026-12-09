@@ -119,6 +119,15 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 	}
 	applyBinPathOverride(norm, settings.BinPath)
 
+	if !includeModels {
+		if cached, hit := b.tryCachedRuntimeProbe(norm, settings); hit {
+			b.probeMu.Lock()
+			b.probeCache[norm] = cached
+			b.probeMu.Unlock()
+			return cached, true
+		}
+	}
+
 	instCtx, instCancel := context.WithTimeout(ctx, installProbeTimeout)
 	inst := convertRuntimeInstallation(rt.Installation(instCtx), norm)
 	instCancel()
@@ -191,6 +200,7 @@ func (b *Bridge) ProbeRuntime(ctx context.Context, id string, settings protocol.
 	b.probeMu.Lock()
 	b.probeCache[norm] = info
 	b.probeMu.Unlock()
+	b.savePersistedRuntimeProbe(ctx, norm, info)
 	return info, true
 }
 

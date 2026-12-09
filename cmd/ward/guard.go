@@ -52,60 +52,40 @@ type GuardReport struct {
 
 // RunGuard executes all Go static governance rules against patterns under root.
 func RunGuard(root string, patterns []string, cfg GuardConfig) (GuardReport, error) {
-	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
-	}
-	absRoot, err := filepath.Abs(root)
+	absRoot, resolvedPatterns, pkgs, err := LoadWardPackages(root, patterns)
 	if err != nil {
 		return GuardReport{}, err
 	}
+	return RunGuardWithPackages(absRoot, resolvedPatterns, pkgs, cfg)
+}
 
-	// Only pass patterns whose base directory exists so partial migrations don't error out.
-	resolvedPatterns := filterExistingPatterns(absRoot, patterns)
+// RunGuardWithPackages executes all Go static governance rules against a preloaded package graph.
+func RunGuardWithPackages(absRoot string, resolvedPatterns []string, pkgs []*packages.Package, cfg GuardConfig) (GuardReport, error) {
 	var report GuardReport
 
-	if len(resolvedPatterns) > 0 {
-		loadCfg := &packages.Config{
-			Mode: packages.NeedName |
-				packages.NeedFiles |
-				packages.NeedCompiledGoFiles |
-				packages.NeedImports |
-				packages.NeedSyntax |
-				packages.NeedTypes |
-				packages.NeedTypesInfo |
-				packages.NeedModule,
-			Dir: absRoot,
-			Env: goPackagesEnv(absRoot),
+	for _, pkg := range pkgs {
+		if pkg.Module != nil && pkg.Module.Path != "" && cfg.ModulePrefix == "" {
+			cfg.ModulePrefix = pkg.Module.Path
 		}
-		pkgs, err := packages.Load(loadCfg, resolvedPatterns...)
-		if err != nil {
-			return report, fmt.Errorf("packages.Load failed: %w", err)
+		// Detect module path automatically if running in synthetic test modules.
+		modPrefix := cfg.ModulePrefix
+		if pkg.Module != nil && pkg.Module.Path != "" {
+			modPrefix = pkg.Module.Path
 		}
 
-		for _, pkg := range pkgs {
-			if pkg.Module != nil && pkg.Module.Path != "" && cfg.ModulePrefix == "" {
-				cfg.ModulePrefix = pkg.Module.Path
-			}
-			// Detect module path automatically if running in synthetic test modules.
-			modPrefix := cfg.ModulePrefix
-			if pkg.Module != nil && pkg.Module.Path != "" {
-				modPrefix = pkg.Module.Path
-			}
-
-			report.PackagesScanned++
-			for _, perr := range pkg.Errors {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "compile-error",
-					Package: pkg.PkgPath,
-					Message: perr.Msg,
-				})
-			}
-
-			checkZeroCGO(pkg, absRoot, &report)
-			checkPackageImports(pkg, modPrefix, cfg, &report)
-			checkPackageAST(pkg, absRoot, modPrefix, &report)
-			checkDesktopUIAST(pkg, absRoot, modPrefix, &report)
+		report.PackagesScanned++
+		for _, perr := range pkg.Errors {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "compile-error",
+				Package: pkg.PkgPath,
+				Message: perr.Msg,
+			})
 		}
+
+		checkZeroCGO(pkg, absRoot, &report)
+		checkPackageImports(pkg, modPrefix, cfg, &report)
+		checkPackageAST(pkg, absRoot, modPrefix, &report)
+		checkDesktopUIAST(pkg, absRoot, modPrefix, &report)
 	}
 
 	// Always run disk scan for build-tagged files (e.g. //go:build team) and raw CGO files

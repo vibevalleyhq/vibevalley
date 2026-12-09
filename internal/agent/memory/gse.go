@@ -100,6 +100,9 @@ func loadDict() *dictionary {
 // findWord returns (freq, true) if exact match, (0, true) if prefix of a word,
 // or (0, false) if neither.
 func findWord(word string) (float64, bool) {
+	if p := loadPrecompiledGSE(); p != nil {
+		return p.findWord(word)
+	}
 	d := loadDict()
 	at := sort.Search(len(d.entries), func(i int) bool {
 		return d.entries[i].word(d.blob) >= word
@@ -157,7 +160,13 @@ func routesOf(runes []rune) []routeEntry {
 	dag := dagOf(runes)
 	n := len(runes)
 	routes := make([]routeEntry, n+1)
-	logT := math.Log(loadDict().total)
+	var total float64
+	if p := loadPrecompiledGSE(); p != nil {
+		total = p.totalFreq
+	} else {
+		total = loadDict().total
+	}
+	logT := math.Log(total)
 	for idx := n - 1; idx >= 0; idx-- {
 		scoreOf := func(end int) routeEntry {
 			word := string(runes[idx : end+1])
@@ -267,8 +276,18 @@ func betterState(a, b scoredState) scoredState {
 }
 
 func viterbi(obs []rune) []hmmState {
-	e := loadEmit()
+	pre := loadPrecompiledGSE()
+	var e *[4]map[rune]float64
+	if pre == nil {
+		e = loadEmit()
+	}
 	em := func(s hmmState, r rune) float64 {
+		if pre != nil {
+			if v, ok := pre.emitProb(s, r); ok {
+				return v
+			}
+			return minFloat
+		}
 		if v, ok := e[s][r]; ok {
 			return v
 		}

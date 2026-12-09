@@ -159,27 +159,52 @@ func BenchmarkVvMarkdownStreamWithFrozenBlocks(b *testing.B) {
 		deltas[i] = prefix + tail.String()
 	}
 
-	eng := NewStreamDocEngine(true, true)
-	srcSig := myui.NewSignal(deltas[0])
-	tester := myui.NewTester(func() {
-		myui.Dynamic(func() {
-			VvMarkdown(components.DarkPalette, VvMarkdownProps{
-				Source:       srcSig.Get(),
+	b.Run("FullRebuild", func(b *testing.B) {
+		eng := NewStreamDocEngine(true, true)
+		srcSig := myui.NewSignal(deltas[0])
+		tester := myui.NewTester(func() {
+			myui.Dynamic(func() {
+				VvMarkdown(components.DarkPalette, VvMarkdownProps{
+					Source:       srcSig.Get(),
+					Streaming:    true,
+					Width:        900,
+					Highlight:    widgets.ShikiHighlight,
+					StreamEngine: eng,
+				})
+			})
+		}, 960, 720)
+		tester.Frame()
+
+		b.ResetTimer()
+		b.ReportAllocs()
+		for b.Loop() {
+			for _, d := range deltas {
+				srcSig.Set(d)
+				tester.Frame()
+			}
+		}
+	})
+
+	b.Run("RetainedStreaming", func(b *testing.B) {
+		eng := NewStreamDocEngine(true, true)
+		srcSig := myui.NewSignal(deltas[0])
+		tester := myui.NewTester(func() {
+			VvStreamingMarkdown(components.DarkPalette, srcSig, VvMarkdownProps{
 				Streaming:    true,
 				Width:        900,
 				Highlight:    widgets.ShikiHighlight,
 				StreamEngine: eng,
 			})
-		})
-	}, 960, 720)
-	tester.Frame()
+		}, 960, 720)
+		tester.Frame()
 
-	b.ResetTimer()
-	b.ReportAllocs()
-	for b.Loop() {
-		for _, d := range deltas {
-			srcSig.Set(d)
-			tester.Frame()
+		b.ResetTimer()
+		b.ReportAllocs()
+		for b.Loop() {
+			for _, d := range deltas {
+				srcSig.Set(d)
+				tester.Frame()
+			}
 		}
-	}
+	})
 }

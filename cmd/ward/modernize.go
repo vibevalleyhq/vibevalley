@@ -26,34 +26,15 @@ type ModernizeReport struct {
 // RunModernize runs the Go 1.27 modernize analyzer suite plus a Deprecated-API detector
 // across all packages matched by patterns.
 func RunModernize(rootDir string, patterns []string) (*ModernizeReport, error) {
-	absRoot, err := filepath.Abs(rootDir)
+	absRoot, _, pkgs, err := LoadWardPackages(rootDir, patterns)
 	if err != nil {
 		return nil, err
 	}
-	if len(patterns) == 0 {
-		patterns = []string{"./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
-	}
+	return RunModernizeWithPackages(absRoot, pkgs)
+}
 
-	loadCfg := &packages.Config{
-		Mode: packages.NeedName |
-			packages.NeedFiles |
-			packages.NeedCompiledGoFiles |
-			packages.NeedImports |
-			packages.NeedDeps |
-			packages.NeedTypes |
-			packages.NeedSyntax |
-			packages.NeedTypesInfo |
-			packages.NeedTypesSizes |
-			packages.NeedModule,
-		Dir: absRoot,
-		Env: goPackagesEnv(absRoot),
-	}
-
-	pkgs, err := packages.Load(loadCfg, patterns...)
-	if err != nil {
-		return nil, fmt.Errorf("load packages: %w", err)
-	}
-
+// RunModernizeWithPackages runs the modernize + Deprecated-API suite over a preloaded package graph.
+func RunModernizeWithPackages(absRoot string, pkgs []*packages.Package) (*ModernizeReport, error) {
 	report := &ModernizeReport{
 		Findings: make([]Violation, 0),
 	}
