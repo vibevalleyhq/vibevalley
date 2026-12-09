@@ -14,6 +14,127 @@ import (
 func stories07Agentic() []StorySpec {
 	return []StorySpec{
 		{
+			ID: "agent-thinking", Title: "Agent Thinking", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.AgentThinking", BoardUI: "https://www.boardui.com/components/agent-thinking",
+			Status: StatusReady, Summary: "Agent reasoning status block supporting 4 modes: wave, spin, stars, and timer.",
+			Keywords: []string{"思考中", "推理", "thinking", "wave", "spin", "stars", "timer"},
+			Snippet:  "chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingWave, Label: \"Reasoning...\", Active: true}, p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("mode", "Mode", "wave", "wave", "spin", "stars", "timer")
+				k.Bool("active", "Active Motion", true)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				modeSig := k.Enum("mode", "Mode", "wave", "wave", "spin", "stars", "timer")
+				actSig := k.Bool("active", "Active Motion", true)
+				myui.Dynamic(func() {
+					chat.AgentThinking(chat.AgentThinkingProps{
+						Mode:       chat.ThinkingMode(modeSig.Get()),
+						Label:      "Inspecting contract invariants",
+						Detail:     FixtureSubtitle(d),
+						ElapsedSec: 14,
+						Active:     actSig.Get(),
+					}, p)
+				})
+			},
+			Variants: []Variant{
+				{Name: "Wave", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
+					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingWave, Label: "Wave reasoning", Active: true}, p)
+				}},
+				{Name: "Spin", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
+					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingSpin, Label: "Spin reasoning", Active: true}, p)
+				}},
+				{Name: "Stars", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
+					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingStars, Label: "Stars synthesis", Active: true}, p)
+				}},
+				{Name: "Timer", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
+					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingTimer, Label: "Elapsed run", ElapsedSec: 42, Active: true}, p)
+				}},
+			},
+		},
+		{
+			ID: "composer-loader", Title: "Composer Loader", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.ComposerLoader", BoardUI: "https://www.boardui.com/components/composer-loader",
+			Status: StatusReady, Summary: "Inline composer loading/progress strip with stage chip and stop action.",
+			Keywords: []string{"加载条", "生成中", "composer", "loader", "progress"},
+			Snippet:  "chat.ComposerLoader(chat.ComposerLoaderProps{Label: \"Streaming patch...\", Stage: \"Step 2/4\", Progress: 0.5, OnCancel: onStop}, p)",
+			Knobs: func(k *Knobs) {
+				k.Float("pct", "Progress (%)", 56, 0, 100, 8)
+				k.Bool("indeterminate", "Indeterminate", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				pctSig := k.Float("pct", "Progress (%)", 56, 0, 100, 8)
+				indSig := k.Bool("indeterminate", "Indeterminate", false)
+				lbl := "Generating response…"
+				if d == DataWorstCase {
+					lbl = FixtureTitle(d)
+				}
+				myui.Dynamic(func() {
+					chat.ComposerLoader(chat.ComposerLoaderProps{
+						Label:         lbl,
+						Stage:         "Tool Call",
+						Progress:      pctSig.Get() / 100,
+						Indeterminate: indSig.Get(),
+						OnCancel:      func() {},
+					}, p)
+				})
+			},
+		},
+		{
+			ID: "web-search-trail", Title: "Web Search Trail", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.WebSearchTrail", BoardUI: "https://www.boardui.com/components/web-search-trail",
+			Status: StatusReady, Summary: "Agent web-search status header and clickable retrieved source cards.",
+			Keywords: []string{"网页搜索", "来源", "web", "search", "sources", "trail"},
+			Snippet:  "chat.WebSearchTrail(chat.WebSearchTrailProps{Query: \"MyGo signals\", Sources: sources}, p)",
+			Knobs: func(k *Knobs) {
+				k.Bool("searching", "Searching", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				searchSig := k.Bool("searching", "Searching", false)
+				query := "BoardUI component taxonomy & accessibility patterns"
+				if d == DataWorstCase {
+					query = FixtureTitle(d)
+				}
+				sources := []chat.WebSearchSource{
+					{Title: "Papertrails Design Tokens", Domain: "vibevalley.dev", Snippet: FixtureSubtitle(d), URL: "https://vibevalley.dev/docs"},
+					{Title: "MyGo Run-Once Reactivity", Domain: "github.com", Snippet: "Fine-grained signals with zero-rebuild layout passes.", URL: "https://github.com/egoist/mygo"},
+				}
+				myui.Dynamic(func() {
+					chat.WebSearchTrail(chat.WebSearchTrailProps{
+						Query:     query,
+						Searching: searchSig.Get(),
+						Sources:   sources,
+						OnOpen:    func(chat.WebSearchSource) {},
+					}, p)
+				})
+			},
+		},
+		{
+			ID: "questionnaire", Title: "Questionnaire", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.Questionnaire", BoardUI: "https://www.boardui.com/components/questionnaire",
+			Status: StatusReady, Summary: "Interactive agent clarification card using RadioCard choices and submit/skip actions.",
+			Keywords: []string{"问卷", "澄清", "选择", "questionnaire", "prompt", "clarify"},
+			Snippet:  "chat.Questionnaire(chat.QuestionnaireProps{Title: \"Choose strategy\", Options: opts, Selected: selSig, OnSubmit: onSubmit}, p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("answer", "Selected Answer", "sqlite", "sqlite", "postgres", "memory")
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				ansSig := k.Enum("answer", "Selected Answer", "sqlite", "sqlite", "postgres", "memory")
+				chat.Questionnaire(chat.QuestionnaireProps{
+					Title:  FixtureTitle(d),
+					Prompt: FixtureSubtitle(d),
+					Options: []chat.QuestionOption{
+						{ID: "sqlite", Label: "Embedded SQLite", Desc: "Default zero-CGo local persistence"},
+						{ID: "postgres", Label: "PostgreSQL", Desc: "Multi-writer server backend"},
+						{ID: "memory", Label: "In-Memory Sandbox", Desc: "Ephemeral test fixture store"},
+					},
+					Selected:    ansSig,
+					SubmitLabel: "Continue",
+					OnSubmit:    func(string) {},
+					OnSkip:      func() {},
+				}, p)
+			},
+		},
+		{
 			ID: "composer", Title: "Composer Chrome", Group: GroupAgentic, Ring: 2,
 			GoPath: "gui/components/chat.BranchChip / AttachmentStrip", BoardUI: "https://www.boardui.com/components/composer",
 			Status: StatusReady, Summary: "Agent prompt composer branch diff chip and attachment preview strip.",
@@ -131,33 +252,26 @@ func stories07Agentic() []StorySpec {
 			},
 		},
 		{
-			ID: "agent-limits-card", Title: "Context Telemetry", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.ContextTelemetryBanner / ContextPctPill", BoardUI: "https://www.boardui.com/components/agent-limits-card",
-			Status: StatusConverge, Summary: "Context window saturation pill and expandable token/cost breakdown banner.",
-			Keywords: []string{"上下文", "额度", "token", "telemetry", "limits"},
-			Snippet:  "chat.ContextTelemetryBanner(p, tel, true, true, onCompact, onClose)",
+			ID: "agent-limits-card", Title: "Agent Limits Card", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.AgentLimitsCard", BoardUI: "https://www.boardui.com/components/agent-limits-card",
+			Status: StatusReady, Summary: "Quota and token-budget overview card with semantic Meter bars and reset timestamps.",
+			Keywords: []string{"上下文", "额度", "配额", "token", "telemetry", "limits"},
+			Snippet:  "chat.AgentLimitsCard(chat.AgentLimitsProps{Title: \"Usage & Limits\", PlanLabel: \"Pro\", Items: items}, p)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				pct := 64
-				used := int64(128000)
+				usedTokens := float32(128)
 				if d == DataWorstCase {
-					pct = 98
-					used = 196000
+					usedTokens = 196
 				}
-				tel := chat.TelemetrySummary{
-					Turns:          12,
-					ContextUsed:    used,
-					ContextWindow:  200000,
-					ContextPct:     pct,
-					CacheHitPct:    82,
-					CachedRead:     94000,
-					UncachedInput:  22000,
-					Output:         12000,
-					TotalCostMicro: 420000,
-				}
-				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					chat.ContextPctPill(p, tel, true, func() {})
-					chat.ContextTelemetryBanner(p, tel, true, true, func() {})
-				})
+				chat.AgentLimitsCard(chat.AgentLimitsProps{
+					Title:     "Usage & Limits",
+					PlanLabel: "Workspace Pro",
+					Items: []chat.AgentLimitItem{
+						{Label: "Context Window", UsedLabel: "128k / 200k tokens", ResetLabel: "Per session", Used: usedTokens, Limit: 200},
+						{Label: "Daily Tool Calls", UsedLabel: "840 / 1,000 calls", ResetLabel: "Resets in 6h", Used: 840, Limit: 1000, Tone: design.TagToneWarn},
+						{Label: FixtureShortName(d) + " Parallel Agents", UsedLabel: "3 / 8 slots", ResetLabel: "Active now", Used: 3, Limit: 8, Tone: design.TagToneOk},
+					},
+					OnUpgrade: func() {},
+				}, p)
 			},
 		},
 		{

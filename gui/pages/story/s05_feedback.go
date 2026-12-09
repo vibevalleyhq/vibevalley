@@ -16,44 +16,49 @@ func stories05Feedback() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "chip", Title: "Chip & Tag", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Tag / TagWithIcon / SoftChip", BoardUI: "https://www.boardui.com/components/chip",
-			Status: StatusConverge, Summary: "Semantic status tags, icon tags, and soft chips across all tones.",
+			GoPath: "gui/design.Chip", BoardUI: "https://www.boardui.com/components/chip",
+			Status: StatusReady, Summary: "Compact semantic pill badges with optional leading icons and soft/outlined styling.",
 			Keywords: []string{"标签", "徽章", "chip", "tag", "badge"},
-			Snippet:  "design.TagWithIcon(\"check\", \"Passed\", design.TagToneDone, p)",
-			Render: func(p design.Palette, _ *Knobs, d Dataset) {
+			Snippet:  "design.Chip(\"Passed\", design.ChipOptions{Tone: design.TagToneOk, Icon: \"check\", Soft: true}, p)",
+			Knobs: func(k *Knobs) {
+				k.Bool("soft", "Soft Style", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				softSig := k.Bool("soft", "Soft Style", false)
 				lbl := "Active"
 				if d == DataWorstCase {
 					lbl = "Extremely-Long-Chip-Label-99999🚀"
 				}
-				myui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-					design.Tag(lbl, design.TagToneNeutral, p)
-					design.Tag("Info", design.TagToneInfo, p)
-					design.Tag("Ok", design.TagToneOk, p)
-					design.Tag("Wait", design.TagToneWait, p)
-					design.Tag("Bad", design.TagToneBad, p)
-					design.TagWithIcon("lock", "Blocked", design.TagToneWait, p)
-					design.SoftChip("SoftChip", p.Selected, p.Accent, p.Accent, "catalog", p.Accent)
+				myui.Dynamic(func() {
+					soft := softSig.Get()
+					myui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+						design.Chip(lbl, design.ChipOptions{Tone: design.TagToneNeutral, Soft: soft}, p)
+						design.Chip("Info", design.ChipOptions{Tone: design.TagToneInfo, Icon: "info", Soft: soft}, p)
+						design.Chip("Passed", design.ChipOptions{Tone: design.TagToneOk, Icon: "check", Soft: soft}, p)
+						design.Chip("Pending", design.ChipOptions{Tone: design.TagToneWarn, Icon: "clock", Soft: soft}, p)
+						design.Chip("Failed", design.ChipOptions{Tone: design.TagToneBad, Icon: "cross", Soft: soft}, p)
+					})
 				})
 			},
 		},
 		{
 			ID: "counter", Title: "Counter", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.CountPill / CountBadge / PillBadge", BoardUI: "https://www.boardui.com/components/counter",
-			Status: StatusConverge, Summary: "Tabular-nums count capsules and unread badges.",
+			GoPath: "gui/design.Counter", BoardUI: "https://www.boardui.com/components/counter",
+			Status: StatusReady, Summary: "Tabular-numeral count pill badges in neutral and active accent states.",
 			Keywords: []string{"计数", "角标", "数字", "counter", "count", "pill"},
-			Snippet:  "design.CountPill(\"12\", true, p)",
+			Snippet:  "design.Counter(12, true, p)",
 			Knobs: func(k *Knobs) {
-				k.Bool("active", "Active Pill", true)
+				k.Bool("active", "Active Accent", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				actSig := k.Bool("active", "Active Pill", true)
+				actSig := k.Bool("active", "Active Accent", true)
 				n := FixtureCount(d)
 				myui.Dynamic(func() {
 					act := actSig.Get()
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.CountPill(fmt.Sprintf("%d", n), act, p)
-						design.CountBadge(n, p)
-						design.PillBadge("v1.0.0", p)
+						design.Counter(n, act, p)
+						design.Counter(3, !act, p)
+						design.Counter(0, false, p)
 					})
 				})
 			},
@@ -83,17 +88,122 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "kbd", Title: "Kbd KeyCap", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.KeyCap", BoardUI: "https://www.boardui.com/components/kbd",
-			Status: StatusConverge, Summary: "Keyboard shortcut keycap badges for palettes and hints.",
+			GoPath: "gui/design.Kbd", BoardUI: "https://www.boardui.com/components/kbd",
+			Status: StatusReady, Summary: "Tactile monospace keyboard shortcut keycap badges.",
 			Keywords: []string{"快捷键", "键盘", "kbd", "keycap", "shortcut"},
-			Snippet:  "design.KeyCap(\"⌘K\", p)",
+			Snippet:  "design.Kbd(\"⌘K\", p)",
 			Render: func(p design.Palette, _ *Knobs, _ Dataset) {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					design.KeyCap("⌘K", p)
-					design.KeyCap("⌘B", p)
-					design.KeyCap("⌘⇧Z", p)
-					design.KeyCap("Esc", p)
-					design.KeyCap("?", p)
+					design.Kbd("⌘K", p)
+					design.Kbd("⌘B", p)
+					design.Kbd("⌘⇧Z", p)
+					design.Kbd("Esc", p)
+					design.Kbd("?", p)
+				})
+			},
+		},
+		{
+			ID: "progress", Title: "Progress Bar", Group: GroupFeedback, Ring: 0,
+			GoPath: "gui/design.Progress", BoardUI: "https://www.boardui.com/components/progress",
+			Status: StatusReady, Summary: "Horizontal linear progress bar supporting determinate ratios and indeterminate motion.",
+			Keywords: []string{"进度条", "加载条", "progress", "bar", "loading"},
+			Snippet:  "design.Progress(0.68, false, p)",
+			Knobs: func(k *Knobs) {
+				k.Float("pct", "Progress (%)", 68, 0, 100, 4)
+				k.Bool("indeterminate", "Indeterminate", false)
+			},
+			Render: func(p design.Palette, k *Knobs, _ Dataset) {
+				pctSig := k.Float("pct", "Progress (%)", 68, 0, 100, 4)
+				indSig := k.Bool("indeterminate", "Indeterminate", false)
+				myui.Dynamic(func() {
+					pct := pctSig.Get()
+					ratio := pct / 100
+					ind := indSig.Get()
+					myui.Column().Style(style.Gap(8), style.Width(style.Percent(100)), style.MaxWidth(360)).Children(func() {
+						design.Progress(ratio, ind, p)
+						myui.Text(fmt.Sprintf("%.0f%%", pct)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, 600, p.Muted)...)
+					})
+				})
+			},
+			Variants: []Variant{
+				{Name: "Determinate", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
+					myui.Box().Style(style.Width(200)).Children(func() { design.Progress(0.75, false, p) })
+				}},
+				{Name: "Indeterminate", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
+					myui.Box().Style(style.Width(200)).Children(func() { design.Progress(0, true, p) })
+				}},
+			},
+		},
+		{
+			ID: "meter", Title: "Meter", Group: GroupFeedback, Ring: 0,
+			GoPath: "gui/design.Meter", BoardUI: "https://www.boardui.com/components/meter",
+			Status: StatusReady, Summary: "Labeled horizontal gauge bar with semantic tone fill and tabular percentage.",
+			Keywords: []string{"仪表盘", "配额条", "meter", "gauge", "usage"},
+			Snippet:  "design.Meter(72, 100, \"Context Budget\", design.TagToneWarn, p)",
+			Knobs: func(k *Knobs) {
+				k.Float("val", "Usage (%)", 72, 0, 100, 4)
+				k.Enum("tone", "Tone", "ok", "ok", "wait", "bad", "info", "neutral")
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				valSig := k.Float("val", "Usage (%)", 72, 0, 100, 4)
+				toneSig := k.Enum("tone", "Tone", "ok", "ok", "wait", "bad", "info", "neutral")
+				lbl := "Context Window"
+				if d == DataWorstCase {
+					lbl = FixtureTitle(d)
+				}
+				myui.Dynamic(func() {
+					val := valSig.Get()
+					tone := parseTagTone(toneSig.Get())
+					myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(360)).Children(func() {
+						design.Meter(val, 100, lbl, tone, p)
+					})
+				})
+			},
+		},
+		{
+			ID: "announcement", Title: "Announcement", Group: GroupFeedback, Ring: 0,
+			GoPath: "gui/design.Announcement", BoardUI: "https://www.boardui.com/components/announcement",
+			Status: StatusReady, Summary: "Soft-tinted top-of-page announcement strip with optional CTA and dismiss button.",
+			Keywords: []string{"公告", "顶部横幅", "announcement", "banner", "release"},
+			Snippet:  "design.Announcement(\"v1.2 Ready\", \"Restart to apply\", \"Update\", onAction, onDismiss, p)",
+			Knobs: func(k *Knobs) {
+				k.Bool("visible", "Visible", true)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				visSig := k.Bool("visible", "Visible", true)
+				myui.Dynamic(func() {
+					if !visSig.Get() {
+						design.Button("Restore Announcement", design.ButtonOptions{Tone: design.ButtonSecondary, Size: design.ControlSizeSM}, p).
+							OnClick(func() { visSig.Set(true) })
+						return
+					}
+					design.Announcement(FixtureTitle(d), FixtureSubtitle(d), "Inspect", func() {}, func() { visSig.Set(false) }, p)
+				})
+			},
+		},
+		{
+			ID: "notification", Title: "Notification", Group: GroupFeedback, Ring: 0,
+			GoPath: "gui/design.Notification", BoardUI: "https://www.boardui.com/components/notification",
+			Status: StatusReady, Summary: "Structured elevated notification card with tone icon, copy, action, and dismiss.",
+			Keywords: []string{"通知卡片", "提醒", "notification", "alert", "card"},
+			Snippet:  "design.Notification(design.NotificationOptions{Title: \"Build passed\", Body: \"All checks green\", Tone: design.TagToneOk}, p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("tone", "Tone", "info", "info", "ok", "wait", "bad")
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				toneSig := k.Enum("tone", "Tone", "info", "info", "ok", "wait", "bad")
+				myui.Dynamic(func() {
+					tone := parseTagTone(toneSig.Get())
+					myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(420)).Children(func() {
+						design.Notification(design.NotificationOptions{
+							Title:       FixtureTitle(d),
+							Body:        FixtureSubtitle(d),
+							ActionLabel: "View Details",
+							Tone:        tone,
+							OnAction:    func() {},
+							OnDismiss:   func() {},
+						}, p)
+					})
 				})
 			},
 		},

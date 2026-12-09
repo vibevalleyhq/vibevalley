@@ -1,6 +1,8 @@
 package story
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
@@ -9,6 +11,114 @@ import (
 
 func stories04Navigation() []StorySpec {
 	return []StorySpec{
+		{
+			ID: "breadcrumb", Title: "Breadcrumb", Group: GroupNavigation, Ring: 0,
+			GoPath: "gui/design.Breadcrumb", BoardUI: "https://www.boardui.com/components/breadcrumb",
+			Status: StatusReady, Summary: "Horizontal ancestor navigation trail with clickable segments.",
+			Keywords: []string{"面包屑", "路径导航", "breadcrumb", "trail", "navigation"},
+			Snippet:  "design.Breadcrumb(items, p)",
+			Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				active := myui.NewSignal("story")
+				leaf := "Story Workbench"
+				if d == DataWorstCase {
+					leaf = FixtureTitle(d)
+				}
+				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+					design.Breadcrumb([]design.BreadcrumbItem{
+						{ID: "workspace", Label: "VibeValley", OnClick: func() { active.Set("workspace") }},
+						{ID: "gui", Label: "gui/pages", OnClick: func() { active.Set("gui") }},
+						{ID: "story", Label: leaf},
+					}, p)
+					myui.Text(func() string {
+						return "Last clicked: " + active.Get()
+					}).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+				})
+			},
+		},
+		{
+			ID: "pagination", Title: "Pagination", Group: GroupNavigation, Ring: 0,
+			GoPath: "gui/design.Pagination", BoardUI: "https://www.boardui.com/components/pagination",
+			Status: StatusReady, Summary: "Previous/next navigation controls with numbered page window.",
+			Keywords: []string{"分页", "页码", "pagination", "pages"},
+			Snippet:  "design.Pagination(page, totalPages, onPage, p)",
+			Knobs: func(k *Knobs) {
+				k.Float("page", "Current Page", 3, 1, 12, 1)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				pageSig := k.Float("page", "Current Page", 3, 1, 12, 1)
+				total := 12
+				if d == DataWorstCase {
+					total = 999
+				}
+				myui.Dynamic(func() {
+					cur := int(pageSig.Get())
+					myui.Column().Style(style.Gap(8)).Children(func() {
+						design.Pagination(cur, total, func(next int) {
+							pageSig.Set(float32(next))
+						}, p)
+						myui.Text(fmt.Sprintf("Page %d of %d", cur, total)).Style(
+							style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint),
+						)
+					})
+				})
+			},
+		},
+		{
+			ID: "drawer", Title: "Drawer", Group: GroupNavigation, Ring: 1,
+			GoPath: "gui/widgets.Drawer", BoardUI: "https://www.boardui.com/components/drawer",
+			Status: StatusReady, Summary: "Edge-anchored slide-over panel registered in LayerStack for Escape dismissal.",
+			Keywords: []string{"抽屉", "侧滑面板", "drawer", "sheet", "overlay"},
+			Snippet:  "widgets.Drawer(p, layers, openSig, widgets.DrawerOptions{ID: \"details\", Title: \"Inspector\", Side: widgets.DrawerRight, Body: bodyFn})",
+			Knobs: func(k *Knobs) {
+				k.Bool("open", "Drawer Open", false)
+				k.Enum("side", "Edge Side", "right", "right", "left", "bottom")
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				openSig := k.Bool("open", "Drawer Open", false)
+				sideSig := k.Enum("side", "Edge Side", "right", "right", "left", "bottom")
+				design.Button("Open Drawer", design.ButtonOptions{
+					Tone:        design.ButtonPrimary,
+					LeadingIcon: "sidebar",
+				}, p).Label("story-demo-drawer-open").OnClick(func() {
+					openSig.Set(true)
+					k.NotifyLayers()
+				})
+				myui.Dynamic(func() {
+					side := widgets.DrawerRight
+					switch sideSig.Get() {
+					case "left":
+						side = widgets.DrawerLeft
+					case "bottom":
+						side = widgets.DrawerBottom
+					}
+					widgets.Drawer(p, k.LayerStack, openSig, widgets.DrawerOptions{
+						ID:         "story-demo-drawer",
+						Title:      FixtureTitle(d),
+						CloseLabel: "Close drawer",
+						Side:       side,
+						OnClose:    func() { k.NotifyLayers() },
+						Body: func() {
+							myui.Text(FixtureSubtitle(d)).Style(
+								style.Font(design.DefaultTypography.Sans),
+								style.FontSize(design.DefaultTypography.SizeSM.Size),
+								style.TextColor(p.Muted),
+								style.Wrap(true),
+							)
+						},
+						Footer: func() {
+							design.Button("Close", design.ButtonOptions{Tone: design.ButtonSecondary, Size: design.ControlSizeSM}, p).OnClick(func() {
+								openSig.Set(false)
+								k.NotifyLayers()
+							})
+							design.Button("Save", design.ButtonOptions{Tone: design.ButtonPrimary, Size: design.ControlSizeSM}, p).OnClick(func() {
+								openSig.Set(false)
+								k.NotifyLayers()
+							})
+						},
+					})
+				})
+			},
+		},
 		{
 			ID: "tabs", Title: "Tabs", Group: GroupNavigation, Ring: 0,
 			GoPath: "gui/design.Tabs", BoardUI: "https://www.boardui.com/components/tabs",

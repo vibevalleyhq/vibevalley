@@ -4,6 +4,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 func stories03Selection() []StorySpec {
@@ -27,9 +28,63 @@ func stories03Selection() []StorySpec {
 			},
 		},
 		{
+			ID: "checkbox-card", Title: "Checkbox Card", Group: GroupSelection, Ring: 0,
+			GoPath: "gui/design.CheckboxCard", BoardUI: "https://www.boardui.com/components/checkbox-card",
+			Status: StatusReady, Summary: "Selectable card row backed by CheckboxBase with title and description.",
+			Keywords: []string{"复选卡片", "卡片勾选", "checkbox", "card"},
+			Snippet:  "design.CheckboxCard(checkedSig, \"Auto-format\", \"Run gofmt on save\", p)",
+			Knobs: func(k *Knobs) {
+				k.Bool("checked", "Checked", true)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				chk := k.Bool("checked", "Checked", true)
+				myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(420)).Children(func() {
+					design.CheckboxCard(chk, FixtureTitle(d), FixtureSubtitle(d), p)
+				})
+			},
+		},
+		{
+			ID: "radio", Title: "Radio Group", Group: GroupSelection, Ring: 0,
+			GoPath: "gui/design.Radio", BoardUI: "https://www.boardui.com/components/radio",
+			Status: StatusReady, Summary: "Vertical radio option group backed by myui.RadioGroup and RadioBase.",
+			Keywords: []string{"单选框", "单选组", "radio", "choice"},
+			Snippet:  "design.Radio(selSig, options, p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("choice", "Selected", "fast", "fast", "balanced", "thorough")
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				sel := k.Enum("choice", "Selected", "fast", "fast", "balanced", "thorough")
+				opts := []design.RadioOption{
+					{Value: "fast", Label: "Fast", Desc: "Lowest latency for quick edits"},
+					{Value: "balanced", Label: "Balanced", Desc: FixtureSubtitle(d)},
+					{Value: "thorough", Label: "Thorough", Desc: "Full contract and ward verification"},
+				}
+				myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(380)).Children(func() {
+					design.Radio(sel, opts, p)
+				})
+			},
+		},
+		{
+			ID: "radio-card", Title: "Radio Card", Group: GroupSelection, Ring: 0,
+			GoPath: "gui/design.RadioCard", BoardUI: "https://www.boardui.com/components/radio-card",
+			Status: StatusReady, Summary: "Card-styled mutually exclusive radio choices with active accent border.",
+			Keywords: []string{"单选卡片", "选项卡片", "radio", "card"},
+			Snippet:  "design.RadioCard(selSig, \"local\", \"Local SQLite\", \"Zero external deps\", p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("storage", "Storage", "sqlite", "sqlite", "postgres")
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				sel := k.Enum("storage", "Storage", "sqlite", "sqlite", "postgres")
+				myui.RadioGroup(func() {
+					design.RadioCard(sel, "sqlite", "Local SQLite", "Single-file embedded store with zero CGo.", p)
+					design.RadioCard(sel, "postgres", FixtureTitle(d), FixtureSubtitle(d), p)
+				}).Style(style.Direction(style.Vertical), style.Gap(8), style.Width(style.Percent(100)), style.MaxWidth(420))
+			},
+		},
+		{
 			ID: "switch", Title: "Switch", Group: GroupSelection, Ring: 0,
 			GoPath: "gui/design.Switch / ToggleSwitch", BoardUI: "https://www.boardui.com/components/switch",
-			Status: StatusConverge, Summary: "Binary toggle switch bound directly to *myui.Signal[bool].",
+			Status: StatusReady, Summary: "Binary toggle switch bound directly to *myui.Signal[bool].",
 			Keywords: []string{"开关", "切换", "switch", "toggle"},
 			Snippet:  "design.Switch(onSig, \"Auto-update\", p)",
 			Knobs: func(k *Knobs) {
@@ -46,6 +101,45 @@ func stories03Selection() []StorySpec {
 			Variants: []Variant{
 				{Name: "On", Render: func(p design.Palette, _ *Knobs, _ Dataset) { design.ToggleSwitch(true, "Enabled", func() {}, p) }},
 				{Name: "Off", Render: func(p design.Palette, _ *Knobs, _ Dataset) { design.ToggleSwitch(false, "Disabled", func() {}, p) }},
+			},
+		},
+		{
+			ID: "switch-card", Title: "Switch Card", Group: GroupSelection, Ring: 0,
+			GoPath: "gui/design.SwitchCard", BoardUI: "https://www.boardui.com/components/switch-card",
+			Status: StatusReady, Summary: "Settings-style card with title, description, and trailing binary switch.",
+			Keywords: []string{"开关卡片", "设置行", "switch", "card", "settings"},
+			Snippet:  "design.SwitchCard(onSig, \"Reduced Motion\", \"Disable pulse and shimmer animations\", p)",
+			Knobs: func(k *Knobs) {
+				k.Bool("on", "Enabled", true)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				onSig := k.Bool("on", "Enabled", true)
+				myui.Box().Style(style.Width(style.Percent(100)), style.MaxWidth(420)).Children(func() {
+					design.SwitchCard(onSig, FixtureTitle(d), FixtureSubtitle(d), p)
+				})
+			},
+		},
+		{
+			ID: "select", Title: "Select", Group: GroupSelection, Ring: 0,
+			GoPath: "gui/design.Select", BoardUI: "https://www.boardui.com/components/select",
+			Status: StatusReady, Summary: "Dropdown selector backed by SelectBaseOpen with anchored option popup.",
+			Keywords: []string{"下拉选择", "选择器", "select", "dropdown"},
+			Snippet:  "design.Select(selSig, openSig, options, \"Choose model...\", p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("value", "Selected", "gemini", "gemini", "claude", "codex")
+				k.Bool("open", "Popup Open", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				sel := k.Enum("value", "Selected", "gemini", "gemini", "claude", "codex")
+				open := k.Bool("open", "Popup Open", false)
+				opts := []design.SelectOption{
+					{Value: "gemini", Label: "Gemini 4 Neon", Icon: "idea"},
+					{Value: "claude", Label: "Claude Sonnet", Icon: "terminal"},
+					{Value: "codex", Label: FixtureName(d), Icon: "git"},
+				}
+				myui.Box().Style(style.Width(260)).Children(func() {
+					design.Select(sel, open, opts, "Select runtime...", p)
+				})
 			},
 		},
 		{
@@ -105,29 +199,86 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "tag-group", Title: "Tag Group", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Tag / SoftChip", BoardUI: "https://www.boardui.com/components/tag-group",
-			Status: StatusConverge, Summary: "Interactive multi-label tag strip for filtering and categorization.",
+			GoPath: "gui/design.TagGroup", BoardUI: "https://www.boardui.com/components/tag-group",
+			Status: StatusReady, Summary: "Wrapping collection of interactive toggleable and removable tags.",
 			Keywords: []string{"标签组", "筛选标签", "tags", "chips", "filter"},
-			Snippet:  "design.SoftChip(\"Backend\", p.AccentSoft, p.Accent, p.Accent, \"\", p)",
-			Knobs: func(k *Knobs) {
-				k.Enum("selected", "Selected Tag", "Backend", "Backend", "Gateway", "Security")
-			},
-			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				selSig := k.Enum("selected", "Selected Tag", "Backend", "Backend", "Gateway", "Security")
-				tags := FixtureTags(d)
+			Snippet:  "design.TagGroup(items, onToggle, onRemove, \"No tags\", p)",
+			Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				raw := FixtureTags(d)
+				items := make([]design.TagGroupItem, len(raw))
+				for i, label := range raw {
+					items[i] = design.TagGroupItem{
+						ID:       label,
+						Label:    label,
+						Selected: i == 0,
+						Tone:     design.TagToneNeutral,
+					}
+				}
+				rev := myui.NewSignal(0)
 				myui.Dynamic(func() {
-					cur := selSig.Get()
-					myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
-						for _, t := range tags {
-							label := t
-							tone := design.TagToneNeutral
-							if cur == label {
-								tone = design.TagToneInfo
+					_ = rev.Get()
+					design.TagGroup(items, func(id string) {
+						for i := range items {
+							if items[i].ID == id {
+								items[i].Selected = !items[i].Selected
 							}
-							design.Tag(label, tone, p).OnClick(func() { selSig.Set(label) })
 						}
-					})
+						rev.Set(rev.Peek() + 1)
+					}, func(id string) {
+						next := make([]design.TagGroupItem, 0, len(items))
+						for _, it := range items {
+							if it.ID != id {
+								next = append(next, it)
+							}
+						}
+						items = next
+						rev.Set(rev.Peek() + 1)
+					}, "All tags removed", p)
 				})
+			},
+		},
+		{
+			ID: "date-calendar", Title: "Date Calendar", Group: GroupSelection, Ring: 1,
+			GoPath: "gui/widgets.DateCalendar", BoardUI: "https://www.boardui.com/components/date-calendar",
+			Status: StatusReady, Summary: "Month calendar grid with previous/next navigation backed by YYYY-MM-DD signal.",
+			Keywords: []string{"日历", "日期选择", "calendar", "date", "month"},
+			Snippet:  "widgets.DateCalendar(dateSig, p)",
+			Knobs: func(k *Knobs) {
+				k.String("date", "Selected Date", "2026-12-09")
+			},
+			Render: func(p design.Palette, k *Knobs, _ Dataset) {
+				dateSig := k.String("date", "Selected Date", "2026-12-09")
+				widgets.DateCalendar(dateSig, p)
+			},
+		},
+		{
+			ID: "date-picker", Title: "Date Picker", Group: GroupSelection, Ring: 1,
+			GoPath: "gui/widgets.DatePicker", BoardUI: "https://www.boardui.com/components/date-picker",
+			Status: StatusReady, Summary: "Date trigger button with an anchored DateCalendar popover.",
+			Keywords: []string{"日期选择器", "日期", "datepicker", "calendar", "popover"},
+			Snippet:  "widgets.DatePicker(dateSig, openSig, \"Pick a date\", p)",
+			Knobs: func(k *Knobs) {
+				k.String("date", "Selected Date", "2026-12-09")
+				k.Bool("open", "Calendar Open", false)
+			},
+			Render: func(p design.Palette, k *Knobs, _ Dataset) {
+				dateSig := k.String("date", "Selected Date", "2026-12-09")
+				openSig := k.Bool("open", "Calendar Open", false)
+				widgets.DatePicker(dateSig, openSig, "Pick target date", p)
+			},
+		},
+		{
+			ID: "color-picker", Title: "Color Picker", Group: GroupSelection, Ring: 1,
+			GoPath: "gui/widgets.ColorPicker", BoardUI: "https://www.boardui.com/components/color-picker",
+			Status: StatusReady, Summary: "Swatch grid, hex TextField, and synchronized RGB sliders.",
+			Keywords: []string{"取色器", "颜色选择", "color", "swatch", "hex", "rgb"},
+			Snippet:  "widgets.ColorPicker(hexSig, nil, p)",
+			Knobs: func(k *Knobs) {
+				k.String("hex", "Hex Color", "#4D7A2A")
+			},
+			Render: func(p design.Palette, k *Knobs, _ Dataset) {
+				hexSig := k.String("hex", "Hex Color", "#4D7A2A")
+				widgets.ColorPicker(hexSig, nil, p)
 			},
 		},
 		{
