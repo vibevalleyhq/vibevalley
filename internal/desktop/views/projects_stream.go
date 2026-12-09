@@ -17,8 +17,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/workspace"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
@@ -105,17 +105,15 @@ func (st *projectsViewState) sendSessionPromptToSessionRPC(s *shell.Shell, repo 
 	var attachments []string
 	var attachNames []string
 	if consumeComposer {
-		if st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey {
-			attachments = make([]string, len(st.PendingAttachments))
-			copy(attachments, st.PendingAttachments)
-			attachNames = make([]string, len(st.PendingAttachNames))
-			copy(attachNames, st.PendingAttachNames)
-		} else if ui := st.SessionUI[targetKey]; ui != nil {
-			attachments = make([]string, len(ui.PendingAttachments))
-			copy(attachments, ui.PendingAttachments)
-			attachNames = make([]string, len(ui.PendingAttachNames))
-			copy(attachNames, ui.PendingAttachNames)
+		srcA, srcN := st.PendingAttachments, st.PendingAttachNames
+		if st.ActiveSessionUIKey != "" && st.ActiveSessionUIKey != targetKey {
+			if ui := st.SessionUI[targetKey]; ui != nil {
+				srcA, srcN = ui.PendingAttachments, ui.PendingAttachNames
+			} else {
+				srcA, srcN = nil, nil
+			}
 		}
+		attachments, attachNames = append([]string(nil), srcA...), append([]string(nil), srcN...)
 	}
 	if len(extraAttachments) > 0 {
 		attachments = append(attachments, extraAttachments...)
@@ -133,11 +131,7 @@ func (st *projectsViewState) sendSessionPromptToSessionRPC(s *shell.Shell, repo 
 		st.mu.Unlock()
 	}
 
-	req := protocol.SessionSendInput{
-		Id:      sid,
-		Text:    clean,
-		SendKey: new(fmt.Sprintf("send-%d", time.Now().UnixNano())),
-	}
+	req := protocol.SessionSendInput{Id: sid, Text: clean, SendKey: new(fmt.Sprintf("send-%d", time.Now().UnixNano()))}
 	if len(attachments) > 0 {
 		req.Attachments = &attachments
 	}
@@ -152,26 +146,23 @@ func (st *projectsViewState) sendSessionPromptToSessionRPC(s *shell.Shell, repo 
 	}
 	clearComposerForTargetLocked := func() {
 		if ui := st.SessionUI[targetKey]; ui != nil {
-			ui.PendingAttachments = nil
-			ui.PendingAttachNames = nil
-			ui.EditingSeq = 0
-			ui.EditingPreview = ""
-			ui.Draft = ""
+			ui.PendingAttachments, ui.PendingAttachNames, ui.EditingSeq, ui.EditingPreview, ui.Draft = nil, nil, 0, "", ""
 		}
 		if st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey {
-			st.PendingAttachments = nil
-			st.PendingAttachNames = nil
-			st.EditingSeq = 0
-			st.EditingPreview = ""
+			st.PendingAttachments, st.PendingAttachNames, st.EditingSeq, st.EditingPreview = nil, nil, 0, ""
 		}
 	}
 	sendOK := true
 	stillActiveTarget := false
+	optID := ""
 	if s != nil && s.Bridge != nil {
+		optID = pushOptimisticUserMessage(st, sid, *req.SendKey, clean, attachments)
+		st.bump(s)
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
 		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
 			sendOK = false
+			markOptimisticUserMessageFailed(st, sid, optID, err.Error())
 			st.mu.Lock()
 			st.SessionStatusNotice = err.Error()
 			st.SessionWorking[sid] = false
@@ -261,6 +252,13 @@ func sessionEndedByEvents(events []protocol.SessionEvent) bool {
 }
 
 func (st *projectsViewState) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (ended bool, callErr bool) {
+	defer func() {
+		if sessionID != "" {
+			st.mu.Lock()
+			delete(st.SessionEventsLoading, sessionID)
+			st.mu.Unlock()
+		}
+	}()
 	if s == nil || s.Bridge == nil || sessionID == "" {
 		return false, true
 	}
@@ -275,14 +273,30 @@ func (st *projectsViewState) fetchSessionEventsAndWake(s *shell.Shell, sessionID
 		return false, true
 	}
 	if len(reply.Payload) == 0 {
+		st.mu.Lock()
+		firstLoad := st.markSessionEventsLoadedLocked(sessionID)
+		st.mu.Unlock()
+		if firstLoad {
+			st.wakeFromBackground(s)
+		}
 		return false, false
 	}
 	var page protocol.SessionEventPage
-	if json.Unmarshal(reply.Payload, &page) != nil || len(page.Events) == 0 {
+	if json.Unmarshal(reply.Payload, &page) != nil {
+		return false, false
+	}
+	if len(page.Events) == 0 {
+		st.mu.Lock()
+		firstLoad := st.markSessionEventsLoadedLocked(sessionID)
+		st.mu.Unlock()
+		if firstLoad {
+			st.wakeFromBackground(s)
+		}
 		return false, false
 	}
 	ended = sessionEndedByEvents(page.Events)
 	st.mu.Lock()
+	firstLoad := st.markSessionEventsLoadedLocked(sessionID)
 	prevSig := sessionEventsSignature(st.SessionEvents[sessionID])
 	nextSig := sessionEventsSignature(page.Events)
 	changed := prevSig != nextSig
@@ -331,12 +345,13 @@ func (st *projectsViewState) fetchSessionEventsAndWake(s *shell.Shell, sessionID
 		}
 	}
 	st.mu.Unlock()
+	reconcileOptimisticMessages(st, sessionID, page.Events)
 	if nextQueued != "" && targetRepo != nil {
 		st.runBackgroundTask("chat-queue-drain-"+sessionID, func(context.Context) {
 			st.sendSessionPromptToSessionRPC(s, targetRepo, sessionID, nextQueued, nil, false)
 		})
 	}
-	if changed || ended {
+	if changed || ended || firstLoad {
 		st.wakeFromBackground(s)
 	}
 	return ended, false
@@ -459,6 +474,13 @@ func (st *projectsViewState) syncLiveSessionStreaming(s *shell.Shell, sessionID 
 			st.SessionWorking[sessionID] = false
 		}
 	}
+	needInitialLoad := !st.SessionEventsLoaded[sessionID] && !st.SessionEventsLoading[sessionID]
+	if needInitialLoad {
+		if st.SessionEventsLoading == nil {
+			st.SessionEventsLoading = make(map[string]bool)
+		}
+		st.SessionEventsLoading[sessionID] = true
+	}
 	working := bridgeWorking || st.SessionWorking[sessionID]
 	if st.StreamTasks == nil {
 		st.StreamTasks = kitcore.NewTaskGroup(context.Background())
@@ -466,7 +488,12 @@ func (st *projectsViewState) syncLiveSessionStreaming(s *shell.Shell, sessionID 
 	tg := st.StreamTasks
 	st.mu.Unlock()
 
-	if seqChanged {
+	if !platform.IsAppRunning() && needInitialLoad {
+		st.loadSessionEventsRPC(s, sessionID)
+		st.mu.Lock()
+		delete(st.SessionEventsLoading, sessionID)
+		st.mu.Unlock()
+	} else if seqChanged || needInitialLoad {
 		tg.Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
 			_, _ = st.fetchSessionEventsAndWake(s, sessionID)
 		})
@@ -1087,64 +1114,64 @@ func renderProjectsSidebar(
 					})
 				})
 
-			// Inline mount repository form (only shown when user clicks folder icon)
-			if mountFormOpen {
-				myui.Column().
-					Label("projects-mount-form").
-					Style(
-						style.Margin(8, 8, 4, 8),
-						style.Padding(8),
-						style.Gap(6),
-						style.Radius(8),
-						style.Background(p.Elevated),
-						style.BorderWidth(1),
-						style.BorderColor(p.LineStrong),
-						style.NoShrink(true),
-					).
-					Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text(locales.ProjectsMountLocalGitRepository()).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-							)
-							components.CompactIconButton("folder", locales.ProjectsBrowseFolder(), components.CompactToneDefault, p).
-								Label("projects-pick-folder").
-								OnClick(func() {
-									if s.Host != nil && s.Host.MainWindow() != nil {
-										if picked, err := platform.PickFolder(locales.ProjectsSelectLocalGitRepository()); err == nil && picked != "" {
-											st.MountPathInput.Set(picked)
-											st.bump(s)
+				// Inline mount repository form (only shown when user clicks folder icon)
+				if mountFormOpen {
+					myui.Column().
+						Label("projects-mount-form").
+						Style(
+							style.Margin(8, 8, 4, 8),
+							style.Padding(8),
+							style.Gap(6),
+							style.Radius(8),
+							style.Background(p.Elevated),
+							style.BorderWidth(1),
+							style.BorderColor(p.LineStrong),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+								myui.Text(locales.ProjectsMountLocalGitRepository()).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11.5),
+									style.FontWeight(500),
+									style.TextColor(p.Ink),
+								)
+								components.CompactIconButton("folder", locales.ProjectsBrowseFolder(), components.CompactToneDefault, p).
+									Label("projects-pick-folder").
+									OnClick(func() {
+										if s.Host != nil && s.Host.MainWindow() != nil {
+											if picked, err := platform.PickFolder(locales.ProjectsSelectLocalGitRepository()); err == nil && picked != "" {
+												st.MountPathInput.Set(picked)
+												st.bump(s)
+											}
 										}
-									}
-								})
-						})
-						components.TextField(st.MountPathInput, locales.ProjectsAbsolutePathToRepo(), p)
-						if mountError != "" {
-							myui.Text(mountError).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.TextColor(p.Berry),
-							)
-						}
-						myui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
-							components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
-								st.mu.Lock()
-								st.MountFormOpen = false
-								st.MountError = ""
-								st.mu.Unlock()
-								st.bump(s)
+									})
 							})
-							components.ActionButton(locales.ProjectsMount(), components.ButtonPrimary, p).
-								Label("projects-mount-confirm").
-								OnClick(func() {
-									raw := strings.TrimSpace(st.MountPathInput.Get())
-									st.mountRepoPath(s, raw)
+							components.TextField(st.MountPathInput, locales.ProjectsAbsolutePathToRepo(), p)
+							if mountError != "" {
+								myui.Text(mountError).Style(
+									style.Font(components.DefaultTypography.Sans),
+									style.FontSize(11),
+									style.TextColor(p.Berry),
+								)
+							}
+							myui.Row().Style(style.Gap(6), style.Justify(style.End)).Children(func() {
+								components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
+									st.mu.Lock()
+									st.MountFormOpen = false
+									st.MountError = ""
+									st.mu.Unlock()
+									st.bump(s)
 								})
+								components.ActionButton(locales.ProjectsMount(), components.ButtonPrimary, p).
+									Label("projects-mount-confirm").
+									OnClick(func() {
+										raw := strings.TrimSpace(st.MountPathInput.Get())
+										st.mountRepoPath(s, raw)
+									})
+							})
 						})
-					})
-			}
+				}
 			})
 
 			// Scrollable Repo -> Sessions Tree (persistent ScrollContainer outside Dynamic)
@@ -1336,7 +1363,7 @@ func renderSidebarRepoGroup(
 						st.ActiveRepoID = repo.ID
 						st.ExpandedRepos[repo.ID] = true
 						st.mu.Unlock()
-						st.openWorkspaceSessionRPC(s, repo, "")
+						st.openNewSessionOptimistic(s, repo)
 					}).
 					Children(func() {
 						components.Icon("add", 12, p.Muted)

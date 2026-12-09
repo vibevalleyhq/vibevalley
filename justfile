@@ -15,6 +15,7 @@ check:
     go vet ./...
     {{ mygo_cli }} i18n check -generated .
     {{ mygo_cli }} vet .
+    {{ mygo_cli }} vet cmd/vibevalley-mobile
     go run ./cmd/ward guard
     go run ./cmd/ward modernize
     go run ./cmd/ward docs
@@ -42,6 +43,7 @@ i18n-check:
 [group('check')]
 mygo-vet:
     {{ mygo_cli }} vet .
+    {{ mygo_cli }} vet cmd/vibevalley-mobile
 
 [group('check')]
 test *args:
@@ -63,7 +65,7 @@ fmt:
 
 [group('dev')]
 build:
-    go build ./cmd/vibevalley ./cmd/vibevalley-server ./cmd/vibevalley-cli ./cmd/ward
+    go build ./cmd/vibevalley ./cmd/vibevalley-mobile ./cmd/vibevalley-server ./cmd/vibevalley-cli ./cmd/ward
 
 [group('dev')]
 dev:
@@ -72,6 +74,16 @@ dev:
 [group('dev')]
 dev-server:
     go run ./cmd/vibevalley-server
+
+# ── mobile companion (MyGo iOS / Android) ────────────────────────────────────
+
+[group('mobile')]
+mobile-build-sim:
+    {{ mygo_cli }} build -platform ios/simulator cmd/vibevalley-mobile
+
+[group('mobile')]
+mobile-dev device="iPhone Duo":
+    {{ mygo_cli }} dev -platform ios -device "{{ device }}" cmd/vibevalley-mobile
 
 # ── macOS notch island companion (Swift) ─────────────────────────────────────
 
@@ -128,7 +140,6 @@ package-mac channel="release" version="" update_feed="":
 
     echo "==> Building Go desktop binary (CGO_ENABLED=0, embeds server + CLI) for ${BUNDLE_NAME} ${VERSION}..."
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o "${MACOS_DIR}/vibevalley" ./cmd/vibevalley
-    ln -sf vibevalley "${MACOS_DIR}/vibevalley-cli"
 
     echo "==> Building macOS Swift Island helper (release)..."
     swift build -c release --package-path apps/island

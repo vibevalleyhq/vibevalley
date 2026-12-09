@@ -39,6 +39,20 @@ func ReadServerText(relPath string) (string, error) {
 	return string(b), nil
 }
 
+// MustReadServerFile reads a relative asset path under server/ and panics if missing from go:embed.
+func MustReadServerFile(relPath string) []byte {
+	b, err := ReadServerFile(relPath)
+	if err != nil {
+		panic("assets: missing embedded file " + relPath + ": " + err.Error())
+	}
+	return b
+}
+
+// MustReadServerText reads a UTF-8 text asset under server/ and panics if missing from go:embed.
+func MustReadServerText(relPath string) string {
+	return string(MustReadServerFile(relPath))
+}
+
 // ReadServerJSON reads and unmarshals a JSON asset under server/ into T.
 func ReadServerJSON[T any](relPath string) (T, error) {
 	var out T

@@ -126,6 +126,35 @@ func TestShikiHighlightAndComputeLineDiffLRUCaches(t *testing.T) {
 	}
 }
 
+func TestCodeBlockInternalScrollUpdatesWindow(t *testing.T) {
+	code, _, _ := buildLargeCodeAndDiff(150)
+	opts := CodeBlockOptions{
+		Language:        "go",
+		Code:            code,
+		ShowLineNumbers: true,
+		FoldLines:       0,
+	}
+	tester := myui.NewTester(func() {
+		CodeBlock(components.LightPalette, opts)
+	}, 720, 640)
+	tester.Frame()
+
+	if !tester.HasText("line0001") {
+		t.Fatalf("expected line0001 mounted on initial frame")
+	}
+	if tester.HasText("line0140") {
+		t.Fatalf("expected line0140 unmounted on initial bounded frame")
+	}
+
+	_, _, sc := persistentCodeBlockState(opts, false)
+	sc.ScrollTo(0, 1800)
+	tester.Frame()
+
+	if !tester.HasText("line0100") && !tester.HasText("line0110") {
+		t.Fatalf("expected scrolled internal window to mount lines around line0100..line0110")
+	}
+}
+
 func BenchmarkDiffView2000Lines(b *testing.B) {
 	_, _, diffLines := buildLargeCodeAndDiff(2000)
 	b.ResetTimer()

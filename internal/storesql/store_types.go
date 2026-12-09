@@ -220,20 +220,8 @@ type NewDelivery struct {
 	At        int64
 }
 
-// NewMemory is the insert payload for a memory row.
-type NewMemory struct {
-	ID         string
-	Agent      string
-	Kind       protocol.MemoryKind
-	Scope      string
-	Title      *string
-	Body       string
-	Repo       *string
-	Session    *string
-	Author     protocol.ActorKind
-	Importance int64
-	CreatedAt  int64
-}
+// NewMemory is the insert payload for a memory row (canonical definition in protocol).
+type NewMemory = protocol.NewMemory
 
 // MediaInputQuota aggregates total bytes and entries currently stored in `media_input`.
 type MediaInputQuota struct {

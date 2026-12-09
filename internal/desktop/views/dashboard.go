@@ -21,10 +21,6 @@ import (
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
-func init() {
-	RegisterDashboardView(renderDashboardView)
-}
-
 type dashboardViewState struct {
 	tab               string // "overview" | "retro" | "runs"
 	retroWindow       protocol.RetroWindow
@@ -41,6 +37,8 @@ type dashboardViewState struct {
 	triageConfirmed   map[string]bool
 	triageDismissed   map[string]bool
 	refreshCount      int
+	ux                *dashboardUXState
+	inboxUX           *inboxUXState
 }
 
 var dashboardStateMu sync.Mutex
@@ -224,124 +222,7 @@ func openOrchestratorChat(w *Workbench, s *shell.Shell, agentID string) {
 }
 
 func renderDashboardOverview(w *Workbench, s *shell.Shell, p components.Palette, st *dashboardViewState) {
-	board := s.Bridge.Board()
-	if board == nil {
-		board = &protocol.BoardSlice{}
-	}
-	sessionsSlice := s.Bridge.Sessions()
-	if sessionsSlice == nil {
-		sessionsSlice = &protocol.SessionsSlice{}
-	}
-	inbox := s.Bridge.Inbox()
-	if inbox == nil {
-		inbox = &protocol.InboxSlice{}
-	}
-
-	working := workingSessionsOf(sessionsSlice.Sessions)
-	waitingCount := countWaitingInbox(inbox.Items)
-	openIssues, reviewIssues := countDashboardIssues(board)
-	attention := buildDashboardAttentionQueue(s, board, sessionsSlice, inbox)
-	digest := resolveMorningDigest(s, st, board, sessionsSlice)
-
-	myui.Column().
-		Style(
-			style.Width(style.Percent(100)),
-			style.Align(style.Center),
-		).
-		Children(func() {
-					myui.Column().
-						Style(
-							style.Width(style.Percent(100)),
-							style.MaxWidth(1024),
-							style.Padding(24, 24, 32, 24),
-							style.Gap(20),
-						).
-						Children(func() {
-							// 1. 4 KPI Metric Cards Row.
-							myui.Row().
-								Label("dashboard-kpi-row").
-								Style(style.Width(style.Percent(100)), style.Gap(12)).
-								Children(func() {
-									renderDashboardKpiCard(
-										"dashboard-kpi-working",
-										"log",
-										locales.DashboardRunningSessions(),
-										fmt.Sprintf("%d", len(working)),
-										"",
-										false,
-										func() {
-											dashboardStateMu.Lock()
-											st.tab = "runs"
-											st.runsFilter = "active"
-											dashboardStateMu.Unlock()
-											s.Bump()
-										},
-										p,
-									)
-									renderDashboardKpiCard(
-										"dashboard-kpi-waiting",
-										"chat",
-										locales.DashboardWaitingOnYou(),
-										fmt.Sprintf("%d", waitingCount),
-										"",
-										waitingCount > 0,
-										func() {
-											if waitingCount > 0 {
-												s.Navigate("/inbox")
-											} else {
-												s.Navigate("/channels")
-											}
-										},
-										p,
-									)
-									renderDashboardKpiCard(
-										"dashboard-kpi-open",
-										"issues",
-										locales.DashboardTodoInProgress(),
-										fmt.Sprintf("%d", openIssues),
-										"",
-										false,
-										func() {
-											w.mu.Lock()
-											w.BoardScope = "active"
-											w.mu.Unlock()
-											s.Navigate("/board")
-										},
-										p,
-									)
-									reviewTone := ""
-									if reviewIssues > 0 {
-										reviewTone = "warn"
-									}
-									renderDashboardKpiCard(
-										"dashboard-kpi-review",
-										"check",
-										locales.DashboardInReview(),
-										fmt.Sprintf("%d", reviewIssues),
-										reviewTone,
-										false,
-										func() {
-											w.mu.Lock()
-											w.BoardScope = "active"
-											w.mu.Unlock()
-											s.Navigate("/board")
-										},
-										p,
-									)
-								})
-
-							// 2. 2-Column Mid Section: Active Pulse + Attention Queue.
-							myui.Row().
-								Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).
-								Children(func() {
-									renderDashboardPulseCard(w, s, p, st, working, board)
-									renderDashboardAttentionCard(w, s, p, attention)
-								})
-
-							// 3. Bottom Card: Morning Digest ("晨间简报").
-							renderMorningDigestCard(w, s, p, st, digest)
-						})
-				})
+	renderDashboardOverviewUX(w, s, p, st)
 }
 
 func renderDashboardKpiCard(
@@ -559,21 +440,60 @@ type dashboardAttentionItem struct {
 	TargetKind string // "issue" | "session" | "channel" | "inbox"
 }
 
-func buildDashboardAttentionQueue(
+type dashboardDecisionItem struct {
+	Item     dashboardAttentionItem
+	Category string // "approval" | "mention" | "review" | "high_priority"
+	Priority int    // higher = pinned earlier
+}
+
+// #094: Time-of-day aware greeting + vector icon.
+func dashboardTimeGreeting(s *shell.Shell, now time.Time) (string, string) {
+	h := now.Hour()
+	switch {
+	case h >= 5 && h < 12:
+		return uxText(s, "早上好", "Good morning"), "themeLight"
+	case h >= 12 && h < 14:
+		return uxText(s, "中午好", "Good midday"), "themeLight"
+	case h >= 14 && h < 18:
+		return uxText(s, "下午好", "Good afternoon"), "themeLight"
+	case h >= 18 && h < 23:
+		return uxText(s, "晚上好", "Good evening"), "themeDark"
+	default:
+		return uxText(s, "夜深了，注意休息", "Late night — take care"), "themeDark"
+	}
+}
+
+// #022 / #094: Build priority-ranked decision queue (Approvals/Blocked > Mentions > Reviews > High-Priority Issues).
+func buildDashboardDecisionQueue(
+	w *Workbench,
 	s *shell.Shell,
 	board *protocol.BoardSlice,
 	sessions *protocol.SessionsSlice,
 	inbox *protocol.InboxSlice,
-) []dashboardAttentionItem {
-	out := make([]dashboardAttentionItem, 0, 8)
-	seenIssue := map[string]bool{}
+) []dashboardDecisionItem {
+	out := make([]dashboardDecisionItem, 0, 10)
+	seenIssue := make(map[string]bool)
+
+	w.mu.RLock()
+	archived := make(map[string]bool, len(w.InboxArchived))
+	maps.Copy(archived, w.InboxArchived)
+	w.mu.RUnlock()
+
+	for _, sess := range sessions.Sessions {
+		if sess.Phase.Tag == protocol.PhaseKindFailed {
+			out = append(out, dashboardDecisionItem{
+				Item: dashboardAttentionItem{
+					Key: "sess:" + sess.Id, Title: sess.Name, Subtitle: locales.DashboardSessionNeedsAttention(),
+					Tone: "bad", SessionID: sess.Id, TargetKind: "session",
+				},
+				Category: "approval", Priority: 100,
+			})
+		}
+	}
 
 	for _, item := range inbox.Items {
-		if item.Target.Kind == protocol.InboxTargetKindChat {
+		if archived[item.Id] {
 			continue
-		}
-		if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
-			seenIssue[item.Target.Issue.Id] = true
 		}
 		title := item.Words.Title
 		if title == "" {
@@ -583,175 +503,132 @@ func buildDashboardAttentionQueue(
 			title = locales.DashboardWaitingOnYou2()
 		}
 		sub := inboxKindLabel(s, item.Kind, item.Text)
-		tone := "warn"
-		if item.Kind == protocol.InboxKindFix || item.Kind == protocol.InboxKindConflict || item.Kind == protocol.InboxKindInterrupted {
-			tone = "bad"
+		tone, cat, prio := "warn", "approval", 90
+		switch item.Kind {
+		case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindInterrupted, protocol.InboxKindBudgetReached:
+			tone, cat, prio = "bad", "approval", 98
+		case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
+			tone, cat, prio = "warn", "approval", 95
+		case protocol.InboxKindMention:
+			tone, cat, prio = "info", "mention", 80
+		case protocol.InboxKindReview:
+			tone, cat, prio = "warn", "review", 65
 		}
-		att := dashboardAttentionItem{
-			Key:        "inbox:" + item.Id,
-			Title:      title,
-			Subtitle:   sub,
-			Tone:       tone,
-			TargetKind: "inbox",
-		}
+		att := dashboardAttentionItem{Key: "inbox:" + item.Id, Title: title, Subtitle: sub, Tone: tone, TargetKind: "inbox"}
 		if item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil {
-			att.TargetKind = "issue"
-			att.IssueID = item.Target.Issue.Id
+			att.TargetKind, att.IssueID = "issue", item.Target.Issue.Id
+			seenIssue[item.Target.Issue.Id] = true
 		} else if item.Target.Kind == protocol.InboxTargetKindSession && item.Target.Session != nil {
-			att.TargetKind = "session"
-			att.SessionID = item.Target.Session.Id
+			att.TargetKind, att.SessionID = "session", item.Target.Session.Id
+		} else if item.Target.Kind == protocol.InboxTargetKindChat && item.Target.Chat != nil {
+			att.TargetKind, att.ChannelID = "channel", item.Target.Chat.Channel
 		}
-		out = append(out, att)
-	}
-
-	for _, sess := range sessions.Sessions {
-		if sess.Phase.Tag == protocol.PhaseKindFailed {
-			out = append(out, dashboardAttentionItem{
-				Key:        "sess:" + sess.Id,
-				Title:      sess.Name,
-				Subtitle:   locales.DashboardSessionNeedsAttention(),
-				Tone:       "bad",
-				SessionID:  sess.Id,
-				TargetKind: "session",
-			})
-		}
+		out = append(out, dashboardDecisionItem{Item: att, Category: cat, Priority: prio})
 	}
 
 	for _, iss := range board.Issues {
-		if iss.Status != protocol.IssueStatusInReview || seenIssue[iss.Id] {
+		if seenIssue[iss.Id] {
 			continue
 		}
-		out = append(out, dashboardAttentionItem{
-			Key:        "review:" + iss.Id,
-			Title:      fmt.Sprintf("#%d %s", iss.Number, iss.Title),
-			Subtitle:   locales.DashboardIssueInReview(),
-			Tone:       "warn",
-			IssueID:    iss.Id,
-			TargetKind: "issue",
-		})
+		if iss.Stage.State == protocol.IssueStageKindAsking || iss.Stage.State == protocol.IssueStageKindStuck {
+			out = append(out, dashboardDecisionItem{
+				Item: dashboardAttentionItem{
+					Key: "stuck:" + iss.Id, Title: fmt.Sprintf("#%d %s", iss.Number, iss.Title),
+					Subtitle: uxText(s, "等待你的审批或决策", "Waiting on your approval"),
+					Tone:     "bad", IssueID: iss.Id, TargetKind: "issue",
+				},
+				Category: "approval", Priority: 96,
+			})
+			seenIssue[iss.Id] = true
+			continue
+		}
+		if iss.Status == protocol.IssueStatusInReview {
+			out = append(out, dashboardDecisionItem{
+				Item: dashboardAttentionItem{
+					Key: "review:" + iss.Id, Title: fmt.Sprintf("#%d %s", iss.Number, iss.Title),
+					Subtitle: locales.DashboardIssueInReview(), Tone: "warn", IssueID: iss.Id, TargetKind: "issue",
+				},
+				Category: "review", Priority: 60,
+			})
+			seenIssue[iss.Id] = true
+		} else if !iss.Status.IsClosed() && (iss.Priority == protocol.PriorityUrgent || iss.Priority == protocol.PriorityHigh) {
+			prio, tone := 45, "warn"
+			if iss.Priority == protocol.PriorityUrgent {
+				prio, tone = 52, "bad"
+			}
+			out = append(out, dashboardDecisionItem{
+				Item: dashboardAttentionItem{
+					Key: "high:" + iss.Id, Title: fmt.Sprintf("#%d %s", iss.Number, iss.Title),
+					Subtitle: uxText(s, "高优先级待办工单", "High-priority open issue"),
+					Tone:     tone, IssueID: iss.Id, TargetKind: "issue",
+				},
+				Category: "high_priority", Priority: prio,
+			})
+			seenIssue[iss.Id] = true
+		}
 	}
 
-	if len(out) > 6 {
-		out = out[:6]
+	slices.SortStableFunc(out, func(a, b dashboardDecisionItem) int {
+		if a.Priority > b.Priority {
+			return -1
+		}
+		if a.Priority < b.Priority {
+			return 1
+		}
+		return 0
+	})
+	if len(out) > 8 {
+		out = out[:8]
 	}
 	return out
 }
 
-func renderDashboardAttentionCard(w *Workbench, s *shell.Shell, p components.Palette, items []dashboardAttentionItem) {
-	myui.Column().
-		Label("dashboard-attention-card").
-		Style(
-			style.Grow(1),
-			style.MinWidth(0),
-			style.Radius(12),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Overflow(style.Clip),
-		).
-		Children(func() {
-			myui.Row().Style(
-				style.Width(style.Percent(100)),
-				style.Padding(10, 16, 10, 16),
-				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
-			).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(locales.DashboardNeedsAttention()).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.FontWeight(500),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
-					if len(items) > 0 {
-						countPill(len(items), p)
-					}
-				})
-			})
+// #094: Dynamically rank top-level overview sections based on live work state.
+func computeDashboardSectionOrder(decisions []dashboardDecisionItem, working []protocol.SessionView) []string {
+	for _, d := range decisions {
+		if d.Priority >= 60 {
+			return []string{"decisions", "secondary", "digest"}
+		}
+	}
+	if len(working) > 0 && len(decisions) == 0 {
+		return []string{"secondary", "decisions", "digest"}
+	}
+	return []string{"decisions", "secondary", "digest"}
+}
 
-			if len(items) == 0 {
-				myui.Row().Style(style.Padding(18, 16, 20, 16), style.Gap(10), style.Align(style.Center)).Children(func() {
-					components.Icon("check", 16, p.Leaf)
-					myui.Column().Style(style.Gap(2)).Children(func() {
-						myui.Text(locales.DashboardAllClear()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
-						myui.Text(locales.DashboardReviewsAlertsAndMentions()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.TextColor(p.Muted),
-						)
-					})
-				})
-				return
-			}
+func decisionCategoryLabel(s *shell.Shell, cat string) (string, components.TagTone) {
+	switch cat {
+	case "approval":
+		return uxText(s, "待审批", "Approval"), components.TagToneBad
+	case "mention":
+		return uxText(s, "@提及", "Mention"), components.TagToneInfo
+	case "review":
+		return uxText(s, "待验收", "Review"), components.TagToneWait
+	default:
+		return uxText(s, "高优", "High"), components.TagToneWait
+	}
+}
 
-			for i, it := range items {
-				item := it
-				if i > 0 {
-					components.Divider(p)
-				}
-				dotColor := p.Wheat
-				if item.Tone == "bad" {
-					dotColor = p.Berry
-				} else if item.Tone == "info" {
-					dotColor = p.Water
-				}
-				myui.ButtonBase().
-					Label("Attention "+item.Title).
-					Style(
-						style.Direction(style.Horizontal),
-						style.Width(style.Percent(100)),
-						style.Padding(10, 16, 10, 16),
-						style.Gap(10),
-						style.Align(style.Center),
-						style.Hover(style.Background(p.Hover)),
-						style.Cursor(style.CursorPointer),
-					).
-					OnClick(func() {
-						switch item.TargetKind {
-						case "issue":
-							w.mu.Lock()
-							w.SelectedIssueID = item.IssueID
-							w.mu.Unlock()
-							s.Navigate("/board/" + item.IssueID)
-						case "session":
-							w.mu.Lock()
-							w.SelectedSessionID = item.SessionID
-							w.mu.Unlock()
-							s.Navigate("/sessions/" + item.SessionID)
-						default:
-							s.Navigate("/inbox")
-						}
-					}).
-					Children(func() {
-						components.StatusDot(7, dotColor)
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							myui.Text(item.Title).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							myui.Text(item.Subtitle).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(400),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
-						})
-						components.Icon("open", 13, p.Faint)
-					})
-			}
-		})
+func openDashboardDecisionTarget(w *Workbench, s *shell.Shell, item dashboardAttentionItem) {
+	switch item.TargetKind {
+	case "issue":
+		w.mu.Lock()
+		w.SelectedIssueID = item.IssueID
+		w.mu.Unlock()
+		s.Navigate("/board/" + item.IssueID)
+	case "session":
+		w.mu.Lock()
+		w.SelectedSessionID = item.SessionID
+		w.mu.Unlock()
+		s.Navigate("/sessions/" + item.SessionID)
+	case "channel":
+		w.mu.Lock()
+		w.SelectedChannelID = item.ChannelID
+		w.mu.Unlock()
+		s.Navigate("/channels/" + item.ChannelID)
+	default:
+		s.Navigate("/inbox")
+	}
 }
 
 func (st *dashboardViewState) ensureTasksLocked() *kitcore.TaskGroup {
@@ -1228,56 +1105,56 @@ func renderDashboardRetro(w *Workbench, s *shell.Shell, p components.Palette, st
 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
 		myui.Column().Label("dashboard-retro-view").Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(16)).Children(func() {
-					// Window Selector Bar
-					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-						)
-						segmentedTabs([]labeledSegment{
-							{ID: string(protocol.RetroWindowDays7), Display: locales.Dashboard7d(), TestLabel: "Retro 7d"},
-							{ID: string(protocol.RetroWindowDays14), Display: locales.Dashboard14d(), TestLabel: "Retro 14d"},
-							{ID: string(protocol.RetroWindowDays30), Display: locales.Dashboard30d(), TestLabel: "Retro 30d"},
-							{ID: string(protocol.RetroWindowAll), Display: locales.CommonAll(), TestLabel: "Retro All"},
-						}, string(win), false, func(next string) {
-							dashboardStateMu.Lock()
-							st.retroWindow = protocol.RetroWindow(next)
-							st.retro = nil
-							dashboardStateMu.Unlock()
-							s.Bump()
-						}, p)
-					})
-
-					// 4 Retro KPIs
-					compRate := "—"
-					if report.CompletionRatePct != nil {
-						compRate = fmt.Sprintf("%.1f%%", report.CompletionRatePct.Get())
-					}
-					cycleText := "—"
-					if report.CycleTime.MedianMs != nil {
-						cycleText = formatDurationCompact(*report.CycleTime.MedianMs, s)
-					}
-					reworkRate := "—"
-					if report.ReworkRatePct != nil {
-						reworkRate = fmt.Sprintf("%.1f%%", report.ReworkRatePct.Get())
-					}
-
-					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
-						renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
-						renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
-						renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
-						renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
-					})
-
-					// Breakdown by Repo & Agent
-					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
-						renderRetroBreakdownCard(s, p, locales.DashboardByRepository(), report.ByRepo, locales.DashboardNoRepo())
-						renderRetroBreakdownCard(s, p, locales.DashboardByTeammate(), report.ByAgent, locales.DashboardUnassigned())
-					})
-				})
+			// Window Selector Bar
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				myui.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics()).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(13),
+					style.FontWeight(600),
+					style.TextColor(p.Ink),
+				)
+				segmentedTabs([]labeledSegment{
+					{ID: string(protocol.RetroWindowDays7), Display: locales.Dashboard7d(), TestLabel: "Retro 7d"},
+					{ID: string(protocol.RetroWindowDays14), Display: locales.Dashboard14d(), TestLabel: "Retro 14d"},
+					{ID: string(protocol.RetroWindowDays30), Display: locales.Dashboard30d(), TestLabel: "Retro 30d"},
+					{ID: string(protocol.RetroWindowAll), Display: locales.CommonAll(), TestLabel: "Retro All"},
+				}, string(win), false, func(next string) {
+					dashboardStateMu.Lock()
+					st.retroWindow = protocol.RetroWindow(next)
+					st.retro = nil
+					dashboardStateMu.Unlock()
+					s.Bump()
+				}, p)
 			})
+
+			// 4 Retro KPIs
+			compRate := "—"
+			if report.CompletionRatePct != nil {
+				compRate = fmt.Sprintf("%.1f%%", report.CompletionRatePct.Get())
+			}
+			cycleText := "—"
+			if report.CycleTime.MedianMs != nil {
+				cycleText = formatDurationCompact(*report.CycleTime.MedianMs, s)
+			}
+			reworkRate := "—"
+			if report.ReworkRatePct != nil {
+				reworkRate = fmt.Sprintf("%.1f%%", report.ReworkRatePct.Get())
+			}
+
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(12)).Children(func() {
+				renderDashboardKpiCard("retro-kpi-completed", "check", locales.DashboardCompleted(), fmt.Sprintf("%d", report.CompletedCount), "ok", false, nil, p)
+				renderDashboardKpiCard("retro-kpi-rate", "issues", locales.DashboardCompletionRate(), compRate, "", false, nil, p)
+				renderDashboardKpiCard("retro-kpi-cycle", "clock", locales.DashboardMedianCycleTime(), cycleText, "", false, nil, p)
+				renderDashboardKpiCard("retro-kpi-rework", "retry", locales.DashboardReworkRate(), reworkRate, "", report.ReworkIssueCount > 0, nil, p)
+			})
+
+			// Breakdown by Repo & Agent
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).Children(func() {
+				renderRetroBreakdownCard(s, p, locales.DashboardByRepository(), report.ByRepo, locales.DashboardNoRepo())
+				renderRetroBreakdownCard(s, p, locales.DashboardByTeammate(), report.ByAgent, locales.DashboardUnassigned())
+			})
+		})
+	})
 }
 
 func resolveRetroReport(s *shell.Shell, st *dashboardViewState, board *protocol.BoardSlice, win protocol.RetroWindow) protocol.IssueRetroReport {
@@ -1446,117 +1323,117 @@ func renderDashboardRuns(w *Workbench, s *shell.Shell, p components.Palette, st 
 
 	myui.Column().Label("dashboard-runs-view").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20, 24, 32, 24)).Children(func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(1024), style.Gap(14)).Children(func() {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-							myui.Text(locales.DashboardSessionRunHistory()).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-							)
-							countPill(len(filtered), p)
-						})
-						segmentedTabs([]labeledSegment{
-							{ID: "all", Display: locales.CommonAll(), TestLabel: "Runs All"},
-							{ID: "active", Display: locales.CommonActive(), TestLabel: "Runs Active"},
-							{ID: "ended", Display: locales.DashboardEnded(), TestLabel: "Runs Ended"},
-						}, filter, false, func(next string) {
-							dashboardStateMu.Lock()
-							st.runsFilter = next
-							dashboardStateMu.Unlock()
-							s.Bump()
-						}, p)
-					})
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+					myui.Text(locales.DashboardSessionRunHistory()).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13),
+						style.FontWeight(600),
+						style.TextColor(p.Ink),
+					)
+					countPill(len(filtered), p)
+				})
+				segmentedTabs([]labeledSegment{
+					{ID: "all", Display: locales.CommonAll(), TestLabel: "Runs All"},
+					{ID: "active", Display: locales.CommonActive(), TestLabel: "Runs Active"},
+					{ID: "ended", Display: locales.DashboardEnded(), TestLabel: "Runs Ended"},
+				}, filter, false, func(next string) {
+					dashboardStateMu.Lock()
+					st.runsFilter = next
+					dashboardStateMu.Unlock()
+					s.Bump()
+				}, p)
+			})
 
-					myui.Column().Style(
-						style.Width(style.Percent(100)),
-						style.Radius(12),
-						style.Background(p.Elevated),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Overflow(style.Clip),
-					).Children(func() {
-						if len(filtered) == 0 {
-							myui.Box().Style(style.Padding(20)).Children(func() {
-								myui.Text(locales.DashboardNoMatchingRunRecords()).Style(
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.Radius(12),
+				style.Background(p.Elevated),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Overflow(style.Clip),
+			).Children(func() {
+				if len(filtered) == 0 {
+					myui.Box().Style(style.Padding(20)).Children(func() {
+						myui.Text(locales.DashboardNoMatchingRunRecords()).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(12.5),
+							style.TextColor(p.Muted),
+						)
+					})
+					return
+				}
+				for i, sess := range filtered {
+					cur := sess
+					if i > 0 {
+						components.Divider(p)
+					}
+					dotCol := p.Leaf
+					statusText := locales.DashboardIdle()
+					switch cur.Phase.Tag {
+					case protocol.PhaseKindWorking:
+						dotCol = p.Water
+						statusText = locales.DashboardWorking()
+					case protocol.PhaseKindFailed:
+						dotCol = p.Berry
+						statusText = locales.DashboardFailed()
+					}
+					role := "worker"
+					if cur.Orchestrator {
+						role = "orchestrator"
+					}
+					myui.ButtonBase().
+						Label("Run Row "+cur.Id).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Padding(12, 16, 12, 16),
+							style.Gap(12),
+							style.Align(style.Center),
+							style.Hover(style.Background(p.Hover)),
+							style.Cursor(style.CursorPointer),
+						).
+						OnClick(func() {
+							w.mu.Lock()
+							w.SelectedSessionID = cur.Id
+							w.mu.Unlock()
+							s.Navigate("/sessions/" + cur.Id)
+						}).
+						Children(func() {
+							components.StatusDot(7, dotCol)
+							components.AgentAvatar(cur.Name, role, 28, p)
+							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+								myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+									myui.Text(cur.Name).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+										style.FontWeight(500),
+										style.TextColor(p.Ink),
+									)
+									components.PillBadge(cur.Runtime, p)
+								})
+								detail := cur.PhaseText
+								if detail == "" {
+									detail = fmt.Sprintf(locales.DashboardDRunsS(), cur.Runs, statusText)
+								}
+								myui.Text(detail).Style(
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12.5),
+									style.FontSize(11.5),
 									style.TextColor(p.Muted),
 								)
 							})
-							return
-						}
-						for i, sess := range filtered {
-							cur := sess
-							if i > 0 {
-								components.Divider(p)
-							}
-							dotCol := p.Leaf
-							statusText := locales.DashboardIdle()
-							switch cur.Phase.Tag {
-							case protocol.PhaseKindWorking:
-								dotCol = p.Water
-								statusText = locales.DashboardWorking()
-							case protocol.PhaseKindFailed:
-								dotCol = p.Berry
-								statusText = locales.DashboardFailed()
-							}
-							role := "worker"
-							if cur.Orchestrator {
-								role = "orchestrator"
-							}
-							myui.ButtonBase().
-								Label("Run Row "+cur.Id).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Width(style.Percent(100)),
-									style.Padding(12, 16, 12, 16),
-									style.Gap(12),
-									style.Align(style.Center),
-									style.Hover(style.Background(p.Hover)),
-									style.Cursor(style.CursorPointer),
-								).
-								OnClick(func() {
-									w.mu.Lock()
-									w.SelectedSessionID = cur.Id
-									w.mu.Unlock()
-									s.Navigate("/sessions/" + cur.Id)
-								}).
-								Children(func() {
-									components.StatusDot(7, dotCol)
-									components.AgentAvatar(cur.Name, role, 28, p)
-									myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-										myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-											myui.Text(cur.Name).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(13),
-												style.FontWeight(500),
-												style.TextColor(p.Ink),
-											)
-											components.PillBadge(cur.Runtime, p)
-										})
-										detail := cur.PhaseText
-										if detail == "" {
-											detail = fmt.Sprintf(locales.DashboardDRunsS(), cur.Runs, statusText)
-										}
-										myui.Text(detail).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(11.5),
-											style.TextColor(p.Muted),
-										)
-									})
-									myui.Text(statusText).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(11.5),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
-									components.Icon("next", 13, p.Faint)
-								})
-						}
-					})
-				})
+							myui.Text(statusText).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(11.5),
+								style.TextColor(p.Muted),
+								style.SingleLine(true),
+							)
+							components.Icon("next", 13, p.Faint)
+						})
+				}
 			})
+		})
+	})
 }
 
 func countWorkingSessions(sessions []protocol.SessionView) int {

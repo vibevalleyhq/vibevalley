@@ -14,7 +14,9 @@ design/sounds/*.wav
 
 # MyGo & Go build outputs
 /build/
+/cmd/vibevalley-mobile/build/
 /vibevalley
+/vibevalley-mobile
 /vibevalley-server
 /vibevalley-cli
 /ward

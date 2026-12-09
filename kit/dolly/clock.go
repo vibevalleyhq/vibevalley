@@ -379,10 +379,10 @@ func NewPrefetchBuffer[T any]() *PrefetchBuffer[T] {
 	}
 }
 
-func (b *PrefetchBuffer[T]) Generation() uint64     { return b.generation }
-func (b *PrefetchBuffer[T]) Len() int               { return len(b.entries) }
-func (b *PrefetchBuffer[T]) IsEmpty() bool          { return len(b.entries) == 0 }
-func (b *PrefetchBuffer[T]) Indices() []int64       { return append([]int64(nil), b.order...) }
+func (b *PrefetchBuffer[T]) Generation() uint64      { return b.generation }
+func (b *PrefetchBuffer[T]) Len() int                { return len(b.entries) }
+func (b *PrefetchBuffer[T]) IsEmpty() bool           { return len(b.entries) == 0 }
+func (b *PrefetchBuffer[T]) Indices() []int64        { return append([]int64(nil), b.order...) }
 func (b *PrefetchBuffer[T]) Contains(idx int64) bool { _, ok := b.entries[idx]; return ok }
 
 // Get returns the cached frame for idx without consuming it.

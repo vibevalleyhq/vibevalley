@@ -7,8 +7,8 @@ VibeValley 在原生桌面进程（`cmd/vibevalley`）中集成 MyGo GPU 窗口�
 | 宿主模块 | 位置与职责 | 通信 / 渲染 |
 | --- | --- | --- |
 | 主窗口外壳 `Shell` | `internal/desktop/shell/`：根视图、菜单、热键、分屏工作区、像素农场、语音与 VDP 挂点 | MyGo GPU 根窗口，托管工作台与多窗格视图 |
-| 进程内桥 `Bridge` | `internal/desktop/bridge/`、`internal/server/gateway/inproc.go`：命令调用、6 路切片订阅与实时流 | 进程内直连服务端，零 loopback HTTP 序列化；远程模式切 `bridge/remote.go`（Bearer + SSE） |
-| 灵动岛 `apps/island` | `apps/island/Sources/{VibeValleyIsland,IslandCore}/`、`internal/desktop/platform/island*.go` | 管道同步活跃状态；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`openWidth: 420`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳工单 |
+| 进程内桥 `Bridge` | `internal/client/bridge/`、`internal/server/gateway/inproc.go`：命令调用、6 路切片订阅与实时流 | 进程内直连服务端，零 loopback HTTP 序列化；远程模式切 `bridge/remote.go`（Bearer + SSE） |
+| 灵动岛 `apps/island` | `apps/island/Sources/{VibeValleyIsland,IslandCore}/`、`internal/desktop/platform/island/` | 管道同步活跃状态；无框 `NSPanel`（`.nonactivatingPanel`、`canJoinAllSpaces`、`openWidth: 420`、`maxRows = 6`）；`VIBEVALLEY_NO_ISLAND` 禁用；点击跳工单 |
 | 平台集成 `platform` | `internal/desktop/platform/`：应用图标、音频设备、外部编辑器、系统观察者、轻应用与自更新 | 纯 Go + `purego` 零 CGO 桥接 |
 
 ## 6.2 外框、角色、像素场景与全量路由
@@ -33,7 +33,7 @@ VibeValley 在原生桌面进程（`cmd/vibevalley`）中集成 MyGo GPU 窗口�
 
 ## 6.3 单向状态、显式状态机与响应式断点
 
-- **单向切片与乐观意图**：`internal/desktop/bridge/bridge.go` 独立订阅 6 切片（`board`/`sessions`/`collab`/`inbox`/`ops`/`farm`），视图直读不可变切片不维护本地业务影子库；`bridge/optimistic.go` 管理乐观意图生命周期，待 `slice.seq >= reply.seq` 结算防回弹。
+- **单向切片与乐观意图**：`internal/client/bridge/bridge.go` 独立订阅 6 切片（`board`/`sessions`/`collab`/`inbox`/`ops`/`farm`），视图直读不可变切片不维护本地业务影子库；`bridge/optimistic.go` 管理乐观意图生命周期，待 `slice.seq >= reply.seq` 结算防回弹。
 - **显式状态机**：看板拖拽与选择收敛在 `board_fsm.go`；会话折叠、工单阶段与收件箱由 `internal/core/` 纯函数计算，消除非法组合态。
 - **响应式降级**：`< 640px` Rail 缩放并隐藏文字；`< 680px` 档案页隐藏右侧次要列；`< 768px` 多栏详情退化单栏切换；`< 1040px` 工作区自动隐藏右检查器。
 

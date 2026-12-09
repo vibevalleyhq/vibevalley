@@ -11,7 +11,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"

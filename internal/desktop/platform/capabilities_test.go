@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/assets"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/updater"
 	"vibevalley.dev/vibevalley/kit/audio"
 )
 
@@ -152,11 +153,11 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/release.json":
-			_ = json.NewEncoder(w).Encode(ReleaseManifest{
+			_ = json.NewEncoder(w).Encode(updater.ReleaseManifest{
 				Version: "0.2.0",
 				Notes:   []string{"new release"},
-				Builds: []ReleaseBuild{{
-					Arch:   CurrentUpdateArch(),
+				Builds: []updater.ReleaseBuild{{
+					Arch:   updater.CurrentUpdateArch(),
 					File:   "VibeValley-0.2.0.zip",
 					Size:   int64(len(payload)),
 					SHA512: sumHex,
@@ -177,7 +178,7 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 		`<plist><dict><key>CFBundleIdentifier</key><string>dev.vibevalley.app</string><key>VibeValleyVersion</key><string>0.1.0</string></dict></plist>`,
 	), 0o644)
 
-	u := NewUpdater(UpdaterConfig{
+	u := updater.NewUpdater(updater.UpdaterConfig{
 		Client:         srv.Client(),
 		CurrentVersion: "0.1.0",
 		BundlePath:     bundleDir,
@@ -185,11 +186,11 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 		StageDir:       filepath.Join(dir, "stage"),
 		SkipCodesign:   true,
 	})
-	var phases []UpdatePhase
-	u.OnChange(func(s UpdateSnapshot) { phases = append(phases, s.Phase) })
+	var phases []updater.UpdatePhase
+	u.OnChange(func(s updater.UpdateSnapshot) { phases = append(phases, s.Phase) })
 
 	snap, err := u.CheckAndStage(context.Background())
-	if err != nil || snap.Phase != UpdateReady || snap.StagedPath == "" {
+	if err != nil || snap.Phase != updater.UpdateReady || snap.StagedPath == "" {
 		t.Fatalf("CheckAndStage failed: snap=%+v err=%v", snap, err)
 	}
 	if len(phases) < 4 {
@@ -203,21 +204,21 @@ func TestUpdaterFSMAndAtomicBundleReplace(t *testing.T) {
 	_ = os.MkdirAll(filepath.Join(newBundle, "Contents"), 0o755)
 	_ = os.WriteFile(filepath.Join(oldBundle, "Contents", "ver"), []byte("1"), 0o644)
 	_ = os.WriteFile(filepath.Join(newBundle, "Contents", "ver"), []byte("2"), 0o644)
-	if _, err := AtomicReplace(oldBundle, newBundle); err != nil {
-		t.Fatalf("AtomicReplace bundle failed: %v", err)
+	if _, err := updater.AtomicReplace(oldBundle, newBundle); err != nil {
+		t.Fatalf("updater.AtomicReplace bundle failed: %v", err)
 	}
 	v, _ := os.ReadFile(filepath.Join(oldBundle, "Contents", "ver"))
 	if string(v) != "2" {
 		t.Fatalf("expected new bundle contents '2', got %q", string(v))
 	}
 
-	extracted, ok := ExtractLoginPath("noise __VV_PATH__/opt/homebrew/bin:/usr/bin__VV_END__ tail")
+	extracted, ok := updater.ExtractLoginPath("noise __VV_PATH__/opt/homebrew/bin:/usr/bin__VV_END__ tail")
 	if !ok || extracted != "/opt/homebrew/bin:/usr/bin" {
-		t.Fatalf("ExtractLoginPath failed: %q ok=%v", extracted, ok)
+		t.Fatalf("updater.ExtractLoginPath failed: %q ok=%v", extracted, ok)
 	}
-	merged := MergePathEntries("/custom/bin:/usr/bin", "/opt/homebrew/bin:/usr/bin")
+	merged := updater.MergePathEntries("/custom/bin:/usr/bin", "/opt/homebrew/bin:/usr/bin")
 	if merged != "/custom/bin:/opt/homebrew/bin:/usr/bin" {
-		t.Fatalf("MergePathEntries unexpected: %q", merged)
+		t.Fatalf("updater.MergePathEntries unexpected: %q", merged)
 	}
 }
 

@@ -125,11 +125,16 @@ func renderNotesFilesDrawer(p components.Palette, s *shell.Shell, st *notesViewS
 							components.ActionButton(locales.NotesDel(), components.ButtonGhost, p).
 								Label(fmt.Sprintf("notes-file-delete-%d", i)).
 								OnClick(func() {
-									st.mu.Lock()
-									st.ConfirmDeleteFilePath = cur.Path
-									st.FileOpError = ""
-									st.mu.Unlock()
-									st.bump(s)
+									hasOpenDraft := cur.Path == selectedPath && strings.TrimSpace(st.FileEditorDraft.Peek()) != ""
+									if isIrreversibleNoteFile(cur.Path) || hasOpenDraft {
+										st.mu.Lock()
+										st.ConfirmDeleteFilePath = cur.Path
+										st.FileOpError = ""
+										st.mu.Unlock()
+										st.bump(s)
+										return
+									}
+									st.softDeleteNoteFileRPC(s, activeEntry.ID, cur)
 								})
 						}
 					})
@@ -368,34 +373,21 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *notesVie
 						st.mu.Unlock()
 						st.bump(s)
 					}).Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-							myui.Text(repoLabel).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							if repoFilter != "" {
-								components.Icon("choose", 10, p.Muted)
-							}
-						})
+						renderNotesFilterDropdownLabel(p, repoLabel, p.Ink)
 					})
 					myui.Box().Style(style.Width(1), style.Height(12), style.Background(p.Line))
-					myui.Text(locales.NotesAll()).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
+					renderNotesFilterDropdownLabel(p, locales.NotesAll(), p.Ink)
 				})
 			})
-			myui.Text(locales.NotesRecent()).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.TextColor(p.Muted),
-				style.SingleLine(true),
-			)
+			renderNotesFilterDropdownLabel(p, locales.NotesRecent(), p.Muted)
 		})
+}
+
+func renderNotesFilterDropdownLabel(p components.Palette, label string, textColor style.Color) {
+	myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
+		myui.Text(label).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(textColor), style.SingleLine(true))
+		components.Icon("choose", 10, p.Muted)
+	})
 }
 
 type libraryCardSpec struct {
@@ -620,6 +612,7 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *notesVi
 										style.Cursor(style.CursorPointer),
 									).
 									OnClick(func() {
+										st.saveAndRestoreNoteScroll(st.SelectedNoteID.Peek(), card.entryID)
 										st.SelectedNoteID.Set(card.entryID)
 										st.mu.Lock()
 										if e, ok := entryByID[card.entryID]; ok {
@@ -922,7 +915,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *notesViewSta
 			})
 
 			if subTab == "files" {
-				components.EmptyCard(locales.NotesNoAttachedFiles(), "", "", "", nil, p)
+				renderNotesMediaFilesTabUX(p, s, st, st.SelectedNoteID.Peek())
 				return
 			}
 
@@ -969,11 +962,13 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *notesViewSta
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							myui.Text("01:34").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							playIcon := "play"
 							playLbl := locales.NotesPreview()
 							if vidPlaying {
+								playIcon = "stop"
 								playLbl = locales.NotesPause2()
 							}
-							components.ActionButton(playLbl, components.ButtonSecondary, p).Label("media-video-play").OnClick(func() {
+							components.ActionButtonWithIcon(playIcon, playLbl, components.ButtonSecondary, p).Label("media-video-play").OnClick(func() {
 								st.mu.Lock()
 								st.MediaVideoPlaying = !st.MediaVideoPlaying
 								st.mu.Unlock()
@@ -1029,11 +1024,13 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *notesViewSta
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							myui.Text("00:48").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							playIcon := "play"
 							playLbl := locales.NotesPlay()
 							if audPlaying {
+								playIcon = "stop"
 								playLbl = locales.NotesPause()
 							}
-							components.ActionButton(playLbl, components.ButtonSecondary, p).Label("media-audio-play").OnClick(func() {
+							components.ActionButtonWithIcon(playIcon, playLbl, components.ButtonSecondary, p).Label("media-audio-play").OnClick(func() {
 								st.mu.Lock()
 								st.MediaAudioPlaying = !st.MediaAudioPlaying
 								playingNow := st.MediaAudioPlaying

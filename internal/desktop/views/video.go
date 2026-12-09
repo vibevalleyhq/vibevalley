@@ -28,10 +28,6 @@ import (
 	"vibevalley.dev/vibevalley/kit/vfs"
 )
 
-func init() {
-	RegisterVideoView(renderVideoView)
-}
-
 // VideoMP4ExportFunc is an optional pluggable MP4 exporter hook (e.g. wired to platform.ExportVideo).
 type VideoMP4ExportFunc func(ctx context.Context, projectName string, spec *dolly.DollySceneSpec, fps int, outPath string) (string, error)
 
@@ -270,6 +266,7 @@ type videoViewState struct {
 	ActivityLogs      []dollyActivityEntry
 	NextSceneSeq      int
 	NextKFSeq         int
+	ux                *videoUXState
 }
 
 var videoStateMu sync.Mutex
@@ -849,12 +846,7 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 			style.SingleLine(true),
 		)
 		components.PillBadge(activeFile, p)
-		myui.Textf("%d×%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(
-			style.Font(components.DefaultTypography.Mono),
-			style.FontSize(11),
-			style.TextColor(p.Faint),
-			style.SingleLine(true),
-		)
+		renderVideoResolutionButton(p, s, st, proj)
 	}, func() {
 		components.ActionButtonWithIcon("wbFit", strings.ToUpper(zoomMode), components.ButtonSecondary, p).
 			Label("video-zoom-cycle").
@@ -914,45 +906,9 @@ func renderDollyStudioView(p components.Palette, s *shell.Shell, st *videoViewSt
 			})
 	})
 
-	// Export Dropdown Bar (SVG / PNG / MP4)
+	// Export Dropdown Bar: Common Aspect Presets + Collapsed Advanced Encoding (#020)
 	if exportMenuOpen {
-		myui.Row().
-			Label("video-export-menu").
-			Style(
-				style.NoShrink(true),
-				style.Padding(8, 16, 8, 16),
-				style.Gap(8),
-				style.Align(style.Center),
-				style.Justify(style.End),
-				style.Background(p.Side),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
-			).
-			Children(func() {
-				myui.Text(locales.VideoExportTarget()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Muted),
-				)
-				components.ActionButtonWithIcon("media", locales.VideoExportFrameSvg(), components.ButtonSecondary, p).
-					Label("video-export-svg").
-					Style(style.Height(26)).
-					OnClick(func() {
-						st.exportPosterFrame(s, proj, p.Dark)
-					})
-				components.ActionButtonWithIcon("image", locales.VideoExportFramePng(), components.ButtonSecondary, p).
-					Label("video-export-png").
-					Style(style.Height(26)).
-					OnClick(func() {
-						st.exportFramePNG(s, proj, p.Dark)
-					})
-				components.ActionButtonWithIcon("video", locales.VideoExportMp4Video(), components.ButtonPrimary, p).
-					Label("video-export-mp4").
-					Style(style.Height(26)).
-					OnClick(func() {
-						st.exportVideoMP4(s, proj, p.Dark)
-					})
-			})
+		renderVideoExportMenu(p, s, st, proj)
 	}
 
 	if exportRunning {

@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/pele/layout"
 )
 
-func init() {
+func registerDiag_flowchart() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramFlowchart,
 		Section: "flowchart",

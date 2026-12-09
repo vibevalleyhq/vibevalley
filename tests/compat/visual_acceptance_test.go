@@ -9,11 +9,13 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/island"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/desktop/views"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
 func countDistinctColors(img image.Image) int {
@@ -596,14 +598,14 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	// Active Dynamic Island Snapshot matching /tmp/vv-vdp-baseline/island/{closed,open}.png 1:1
 	// (2 visible rows: working 沈括 W-01 #4 first, waiting 祖冲之 W-02 #5 second, +1 overflow item).
 	islandDir := filepath.Join(outDir, "island")
-	glance := protocol.HostIslandGlance{
+	glance := hostproto.HostIslandGlance{
 		Working: 2,
 		Waiting: 1,
-		Strip: protocol.HostIslandGlanceStrip{
+		Strip: hostproto.HostIslandGlanceStrip{
 			Working: "2 项推进中",
 			Waiting: "1 项等你确认",
 		},
-		Rows: []protocol.HostIslandGlanceRow{
+		Rows: []hostproto.HostIslandGlanceRow{
 			{
 				Issue:          "iss-4",
 				Number:         4,
@@ -611,7 +613,7 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 				Tone:           "working",
 				AgentName:      protocol.Ptr("沈括"),
 				AgentCode:      protocol.Ptr("W-01"),
-				ActivityKind:   protocol.HostIslandActivityKindEditing,
+				ActivityKind:   hostproto.HostIslandActivityKindEditing,
 				ActivityDetail: "编辑 refresh_lock.go",
 			},
 			{
@@ -622,13 +624,13 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 				NeedsHuman:     true,
 				AgentName:      protocol.Ptr("祖冲之"),
 				AgentCode:      protocol.Ptr("W-02"),
-				ActivityKind:   protocol.HostIslandActivityKindAsking,
+				ActivityKind:   hostproto.HostIslandActivityKindAsking,
 				ActivityDetail: "等待确认策略",
 			},
 		},
 	}
-	if err := platform.SnapshotIsland(glance, islandDir); err != nil {
-		t.Fatalf("platform.SnapshotIsland: %v", err)
+	if err := island.SnapshotIsland(glance, islandDir); err != nil {
+		t.Fatalf("island.SnapshotIsland: %v", err)
 	}
 	for _, fn := range []string{"closed.png", "open.png"} {
 		raw, err := os.ReadFile(filepath.Join(islandDir, fn))

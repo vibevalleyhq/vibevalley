@@ -14,12 +14,12 @@ const (
 	DurableMigrationsTable   = "seaql_migrations"
 	BaselineMigrationVersion = "m20261203_000001_baseline"
 
-	migSplitIssueRefining        = "m20261206_000001_split_issue_refining"
-	migPlatformSpineInbox        = "m20261206_000002_platform_spine_and_session_inbox"
-	migSessionSpineCleanup       = "m20261206_000003_session_spine_cleanup"
-	migIssueCommentMentions      = "m20261207_000001_issue_comment_mentions"
-	migSecondaryIndexesDomainKV  = "m20261208_000001_secondary_indexes_and_domain_kv"
-	migCreateDurableTables       = "m20261124_000001_create_durable_tables"
+	migSplitIssueRefining       = "m20261206_000001_split_issue_refining"
+	migPlatformSpineInbox       = "m20261206_000002_platform_spine_and_session_inbox"
+	migSessionSpineCleanup      = "m20261206_000003_session_spine_cleanup"
+	migIssueCommentMentions     = "m20261207_000001_issue_comment_mentions"
+	migSecondaryIndexesDomainKV = "m20261208_000001_secondary_indexes_and_domain_kv"
+	migCreateDurableTables      = "m20261124_000001_create_durable_tables"
 )
 
 func buildBaselineDDL(pkAuto, intType, blobType, extra string) string {

@@ -113,6 +113,7 @@ func RunGuard(root string, patterns []string, cfg GuardConfig) (GuardReport, err
 	if err := scanDiskBuildTaggedFiles(absRoot, resolvedPatterns, cfg, &report); err != nil {
 		return report, err
 	}
+	scanLocaleGlyphViolations(absRoot, &report)
 
 	slices.SortFunc(report.Violations, func(a, b Violation) int {
 		if a.Rule != b.Rule {
@@ -251,8 +252,8 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// Pure leaf kits: kit/geom, kit/cache, kit/audio.
-		if isPkgOrSub(rp, "kit/geom") || isPkgOrSub(rp, "kit/cache") || isPkgOrSub(rp, "kit/audio") {
+		// Pure leaf kits: kit/cache, kit/audio.
+		if isPkgOrSub(rp, "kit/cache") || isPkgOrSub(rp, "kit/audio") {
 			if imp == "net/http" || imp == "database/sql" ||
 				(isLocal && (isPkgOrSub(impRel, "kit/core") || isPkgOrSub(impRel, "kit/db") || isPkgOrSub(impRel, "kit/net"))) {
 				report.Violations = append(report.Violations, Violation{
@@ -277,27 +278,51 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// L0 pure packages: internal/protocol & internal/core.
-		if isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/core") {
+		// L0 pure packages: internal/protocol, internal/game, & internal/core.
+		if isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/game") || isPkgOrSub(rp, "internal/core") {
 			if imp == "net/http" || imp == "database/sql" || imp == "os/exec" ||
 				(isLocal && (isPkgOrSub(impRel, "kit/db") || isPkgOrSub(impRel, "kit/net") ||
 					isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
 					isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
-					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/desktop") ||
+					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/client") ||
+					isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/mobile") ||
 					isPkgOrSub(impRel, "internal/cli"))) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "core-purity",
 					Package: pkg.PkgPath,
 					Message: fmt.Sprintf("L0 pure package %q must not import %q", rp, imp),
-					Fix:     "Keep internal/protocol and internal/core pure deterministic with zero IO/SQL/HTTP/higher layers.",
+					Fix:     "Keep internal/protocol, internal/game, and internal/core pure deterministic with zero IO/SQL/HTTP/higher layers.",
 				})
 			}
-			if isPkgOrSub(rp, "internal/protocol") && isLocal && isPkgOrSub(impRel, "internal/core") {
+			if isPkgOrSub(rp, "internal/protocol") && isLocal && (isPkgOrSub(impRel, "internal/core") || isPkgOrSub(impRel, "internal/game")) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("internal/protocol must not import internal/core (%q)", impRel),
-					Fix:     "Keep internal/protocol as a pure data leaf below internal/core.",
+					Message: fmt.Sprintf("internal/protocol must not import %q", impRel),
+					Fix:     "Keep internal/protocol as a pure data leaf below internal/game and internal/core.",
+				})
+			}
+			if isPkgOrSub(rp, "internal/game") && isLocal && isPkgOrSub(impRel, "internal/core") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("internal/game must not import internal/core (%q)", impRel),
+					Fix:     "Keep internal/game as a pure deterministic leaf below internal/core.",
+				})
+			}
+		}
+
+		// Desktop host protocol isolation: internal/protocol/host may only be imported by desktop shell/views/cmd or tests.
+		if isLocal && isPkgOrSub(impRel, "internal/protocol/host") {
+			if !isPkgOrSub(rp, "internal/protocol/host") &&
+				!isPkgOrSub(rp, "internal/desktop") &&
+				!isPkgOrSub(rp, "cmd/vibevalley") &&
+				!isPkgOrSub(rp, "tests") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("%q must not import desktop-only host protocol %q", rp, impRel),
+					Fix:     "Restrict internal/protocol/host to internal/desktop and cmd/vibevalley.",
 				})
 			}
 		}
@@ -339,39 +364,63 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// Solo desktop & cli must not import server storesql.
-		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/desktop")) && isLocal && isPkgOrSub(impRel, "internal/storesql") {
+		// Clients (client, desktop, mobile, cli) must not import server storesql.
+		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client") || isPkgOrSub(rp, "internal/desktop") || isPkgOrSub(rp, "internal/mobile")) &&
+			isLocal && isPkgOrSub(impRel, "internal/storesql") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("%q must not import internal/storesql", rp),
-				Fix:     "Desktop and CLI talk to server via protocol/transport, never directly to storesql.",
+				Fix:     "Clients talk to server via protocol/transport, never directly to storesql.",
 			})
 		}
 
-		// L1 support packages: internal/{env,rich,workspace} must not import higher server/client/storage layers.
+		// Cross-platform client & mobile isolation: zero desktop/server/PTY/SQLite/self-updater dependencies.
+		if isPkgOrSub(rp, "internal/client") || isPkgOrSub(rp, "internal/mobile") || isPkgOrSub(rp, "cmd/vibevalley-mobile") {
+			if imp == "github.com/egoist/mygo/plugins/terminal" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/terminal/") ||
+				imp == "github.com/egoist/mygo/plugins/updater" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/updater/") ||
+				(isLocal && (isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/server") ||
+					isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/cli") ||
+					isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db"))) {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("cross-platform/mobile package %q must not import desktop/server-only package %q", rp, imp),
+					Fix:     "Keep internal/client, internal/mobile, and cmd/vibevalley-mobile free of desktop/server/PTY/DB/updater dependencies.",
+				})
+			}
+			if isPkgOrSub(rp, "internal/client") && isLocal && isPkgOrSub(impRel, "internal/mobile") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "layer-dag",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("shared client package %q must not import mobile shell package %q", rp, impRel),
+					Fix:     "Keep internal/client shared below both internal/desktop and internal/mobile.",
+				})
+			}
+		}
+
+		// Desktop & CLI must not import mobile shell packages.
+		if (isPkgOrSub(rp, "internal/desktop") || isPkgOrSub(rp, "internal/cli")) && isLocal && isPkgOrSub(impRel, "internal/mobile") {
+			report.Violations = append(report.Violations, Violation{
+				Rule:    "layer-dag",
+				Package: pkg.PkgPath,
+				Message: fmt.Sprintf("%q must not import internal/mobile (%q)", rp, impRel),
+				Fix:     "Share cross-platform client logic via internal/client instead.",
+			})
+		}
+
+		// L1 support package internal/env must not import higher server/client/domain/storage layers.
 		if isPkgOrSub(rp, "internal/env") && isLocal {
 			if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
-				isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/cli") ||
+				isPkgOrSub(impRel, "internal/client") || isPkgOrSub(impRel, "internal/desktop") ||
+				isPkgOrSub(impRel, "internal/mobile") || isPkgOrSub(impRel, "internal/cli") ||
 				isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
-				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/rich") ||
-				isPkgOrSub(impRel, "internal/workspace") {
+				isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/game") {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
 					Message: fmt.Sprintf("L1 support package %q must not import %q", rp, impRel),
 					Fix:     "Keep internal/env as a low-level home/channel leaf below domains, storesql, server, and clients.",
-				})
-			}
-		}
-		if (isPkgOrSub(rp, "internal/rich") || isPkgOrSub(rp, "internal/workspace")) && isLocal {
-			if isPkgOrSub(impRel, "internal/storesql") || isPkgOrSub(impRel, "internal/server") ||
-				isPkgOrSub(impRel, "internal/desktop") || isPkgOrSub(impRel, "internal/cli") {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("L1 support package %q must not import %q", rp, impRel),
-					Fix:     "Keep internal/rich and internal/workspace isolated from storesql, server, desktop, and cli.",
 				})
 			}
 		}
@@ -385,7 +434,7 @@ func isPkgOrSub(pkg, prefix string) bool {
 func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
 	isDomainOrKit := strings.HasPrefix(rp, "internal/") || strings.HasPrefix(rp, "kit/")
-	isL0Pure := isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/core")
+	isL0Pure := isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/game") || isPkgOrSub(rp, "internal/core")
 	isCLI := isPkgOrSub(rp, "cmd") || isPkgOrSub(rp, "internal/cli")
 
 	for _, file := range pkg.Syntax {
@@ -563,7 +612,7 @@ func isOSFileIO(name string) bool {
 
 func isKnownAllowTag(tag string) bool {
 	switch tag {
-	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size":
+	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size", "ui-glyph":
 		return true
 	default:
 		return false
@@ -574,484 +623,6 @@ func isLogPrint(name string) bool {
 	return name == "Print" || name == "Println" || name == "Printf" ||
 		name == "Fatal" || name == "Fatalln" || name == "Fatalf" ||
 		name == "Panic" || name == "Panicln" || name == "Panicf"
-}
-
-// checkDesktopUIAST enforces desktop UI render-thread purity, off-thread signal safety,
-// and typography SSOT across internal/desktop/... and kit/ui/... using type-checked ASTs.
-func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
-	rp := relPkg(pkg.PkgPath, modPrefix)
-	isDesktop := isPkgOrSub(rp, "internal/desktop")
-	isDesktopUI := isPkgOrSub(rp, "internal/desktop/views") || isPkgOrSub(rp, "internal/desktop/shell")
-	isKitUI := isPkgOrSub(rp, "kit/ui")
-	if !isDesktop && !isKitUI {
-		return
-	}
-
-	for _, file := range pkg.Syntax {
-		filePath := pkg.Fset.Position(file.Package).Filename
-		if strings.HasSuffix(filePath, "_test.go") {
-			continue
-		}
-		rel := filepath.ToSlash(relPath(root, filePath))
-		allowLines := parseAllowComments(pkg.Fset, file)
-		for line, tags := range allowLines.byLine {
-			for tag := range tags {
-				if !isKnownAllowTag(tag) {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "unknown-allow-tag",
-						Package: pkg.PkgPath,
-						File:    rel,
-						Line:    line,
-						Message: fmt.Sprintf("unrecognized //ward:allow tag %q", tag),
-						Fix:     "Use a valid ward allow tag (map-any, bare-go, fmt-print, time-now, font-weight, sync-io, off-thread-signal) or remove the stale comment.",
-					})
-				}
-			}
-		}
-		importAliases := make(map[string]string, len(file.Imports))
-		for _, impSpec := range file.Imports {
-			impPath, err := strconv.Unquote(impSpec.Path.Value)
-			if err != nil {
-				continue
-			}
-			alias := filepath.Base(impPath)
-			if impSpec.Name != nil {
-				alias = impSpec.Name.Name
-			}
-			importAliases[alias] = impPath
-		}
-
-		// 1. Typography SSOT across internal/desktop/... and kit/ui/...
-		checkTypographySSOT(pkg, file, rel, importAliases, allowLines, report)
-
-		// 2. Render-body purity in internal/desktop/{views,shell}.
-		if isDesktopUI {
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if !ok || fn.Body == nil {
-					continue
-				}
-				name := fn.Name.Name
-				if !strings.HasPrefix(name, "render") && name != "View" {
-					continue
-				}
-				checkRenderBody(pkg, fn.Body, rel, importAliases, allowLines, report)
-			}
-		}
-
-		// 3. Off-thread UI signal safety in internal/desktop/...
-		if isDesktop {
-			checkTaskGroupSignalSafety(pkg, file, rel, allowLines, report)
-		}
-
-		// 4. Darwin font-smoothing boot invariant.
-		if rel == "internal/desktop/platform/appicon_darwin.go" {
-			checkDarwinFontSmoothingInit(pkg, file, rel, report)
-		}
-
-		// 5. No inline bilingual helpers (.L, .Tr, nfTr) in internal/desktop/...
-		if isDesktop {
-			checkNoInlineBilingual(pkg, file, rel, allowLines, report)
-		}
-	}
-}
-
-func checkNoInlineBilingual(pkg *packages.Package, file *ast.File, rel string, allowLines allowSet, report *GuardReport) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		ce, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		line := pkg.Fset.Position(ce.Pos()).Line
-		if allowLines.allows(line, "inline-bilingual") {
-			return true
-		}
-		switch fn := ce.Fun.(type) {
-		case *ast.Ident:
-			if fn.Name == "nfTr" {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "no-inline-bilingual",
-					Package: pkg.PkgPath,
-					File:    rel,
-					Line:    line,
-					Message: "inline bilingual helper nfTr(...) is forbidden",
-					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'just i18n-gen'.",
-				})
-			}
-		case *ast.SelectorExpr:
-			if (fn.Sel.Name == "L" && len(ce.Args) == 2) || fn.Sel.Name == "Tr" {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "no-inline-bilingual",
-					Package: pkg.PkgPath,
-					File:    rel,
-					Line:    line,
-					Message: fmt.Sprintf("inline bilingual helper .%s(...) is forbidden", fn.Sel.Name),
-					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'just i18n-gen'.",
-				})
-			}
-		}
-		return true
-	})
-}
-
-func checkTypographySSOT(pkg *packages.Package, file *ast.File, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
-	isTokensFile := rel == "kit/ui/components/tokens.go"
-	ast.Inspect(file, func(n ast.Node) bool {
-		if n == nil {
-			return false
-		}
-		switch node := n.(type) {
-		case *ast.CallExpr:
-			sel, ok := node.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			ident, ok := sel.X.(*ast.Ident)
-			if !ok {
-				return true
-			}
-			impPath := importAliases[ident.Name]
-			if !strings.HasSuffix(impPath, "/style") {
-				return true
-			}
-			line := pkg.Fset.Position(node.Pos()).Line
-			switch sel.Sel.Name {
-			case "Font":
-				if !isTokensFile && len(node.Args) > 0 {
-					if lit, ok := node.Args[0].(*ast.BasicLit); ok && lit.Kind == token.STRING {
-						if !allowLines.allows(line, "raw-font") {
-							report.Violations = append(report.Violations, Violation{
-								Rule:    "ui-typography-ssot",
-								Package: pkg.PkgPath,
-								File:    rel,
-								Line:    line,
-								Message: fmt.Sprintf("raw font family literal %s bypasses DefaultTypography", lit.Value),
-								Fix:     "Use components.DefaultTypography.Sans / Mono / TerminalMono.",
-							})
-						}
-					}
-				}
-			case "FontWeight":
-				if len(node.Args) > 0 {
-					if lit, ok := node.Args[0].(*ast.BasicLit); ok && lit.Kind == token.INT {
-						if w, err := strconv.Atoi(lit.Value); err == nil && w >= 700 {
-							if !allowLines.allows(line, "font-weight") {
-								report.Violations = append(report.Violations, Violation{
-									Rule:    "ui-typography-ssot",
-									Package: pkg.PkgPath,
-									File:    rel,
-									Line:    line,
-									Message: fmt.Sprintf("style.FontWeight(%d) exceeds desktop chrome cap (600)", w),
-									Fix:     "Use 400/500/600 (or annotate //ward:allow font-weight for ANSI terminal bold).",
-								})
-							}
-						}
-					}
-				}
-			}
-		case *ast.KeyValueExpr:
-			if !isTokensFile {
-				return true
-			}
-			kIdent, ok := node.Key.(*ast.Ident)
-			if !ok || kIdent.Name != "Sans" {
-				return true
-			}
-			lit, ok := node.Value.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			val, err := strconv.Unquote(lit.Value)
-			if err != nil {
-				return true
-			}
-			sysIdx := strings.Index(val, "system-ui")
-			pfIdx := strings.Index(val, "PingFang SC")
-			if sysIdx >= 0 && pfIdx > sysIdx {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "ui-typography-ssot",
-					Package: pkg.PkgPath,
-					File:    rel,
-					Line:    pkg.Fset.Position(node.Pos()).Line,
-					Message: `DefaultTypography.Sans must not place "PingFang SC" after "system-ui" (overrides macOS .PingFangUITextSC optical UI weights)`,
-					Fix:     `Drop explicit "PingFang SC" so CoreText cascades natively from system-ui to .PingFangUITextSC.`,
-				})
-			}
-		}
-		return true
-	})
-}
-
-func checkDarwinFontSmoothingInit(pkg *packages.Package, file *ast.File, rel string, report *GuardReport) {
-	found := false
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || fn.Name.Name != "init" || fn.Body == nil {
-			continue
-		}
-		ast.Inspect(fn.Body, func(n ast.Node) bool {
-			call, ok := n.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			if id, ok := call.Fun.(*ast.Ident); ok && id.Name == "DisableDefaultFontSmoothing" {
-				found = true
-				return false
-			}
-			return true
-		})
-	}
-	if !found {
-		report.Violations = append(report.Violations, Violation{
-			Rule:    "ui-typography-ssot",
-			Package: pkg.PkgPath,
-			File:    rel,
-			Line:    1,
-			Message: "appicon_darwin.go must call DisableDefaultFontSmoothing() from init()",
-			Fix:     "Invoke DisableDefaultFontSmoothing() inside func init() so AppleFontSmoothing=0 is registered before text.Shared().",
-		})
-	}
-}
-
-// isRenderClosureCall reports whether a call's FuncLit arguments run synchronously during render
-// (e.g. Children, Toolbar, Card) rather than as deferred event handlers (OnClick, SegmentedTabs, EmptyState, etc.).
-func isRenderClosureCall(name string) bool {
-	switch name {
-	case "Children", "Toolbar", "Card", "ColumnWell", "PopoverSurface", "Draw":
-		return true
-	}
-	return false
-}
-
-func checkRenderBody(pkg *packages.Package, body *ast.BlockStmt, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
-	var walk func(n ast.Node)
-	walk = func(n ast.Node) {
-		if n == nil {
-			return
-		}
-		ast.Inspect(n, func(cur ast.Node) bool {
-			if cur == nil {
-				return false
-			}
-			switch node := cur.(type) {
-			case *ast.KeyValueExpr:
-				// Any FuncLit stored in a struct field (e.g. Action: func() { ... }) is a deferred callback.
-				if _, isFn := node.Value.(*ast.FuncLit); isFn {
-					return false
-				}
-			case *ast.AssignStmt:
-				// Local helper closures (e.g. submit := func() { ... }) are only invoked from event handlers;
-				// skip descending into assigned FuncLits.
-				for _, rhs := range node.Rhs {
-					if _, isFn := rhs.(*ast.FuncLit); isFn {
-						return false
-					}
-				}
-			case *ast.CallExpr:
-				// Inspect direct call for sync I/O or signal writes in render.
-				line := pkg.Fset.Position(node.Pos()).Line
-				switch fun := node.Fun.(type) {
-				case *ast.Ident:
-					if fun.Name == "SpawnProjectTerminal" && !allowLines.allows(line, "sync-io-in-render") {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "no-sync-io-in-render",
-							Package: pkg.PkgPath,
-							File:    rel,
-							Line:    line,
-							Message: "synchronous SpawnProjectTerminal inside UI render function",
-							Fix:     "Spawn PTY asynchronously via TaskGroup.Go and wake UI with WakeFromBackground.",
-						})
-					}
-				case *ast.SelectorExpr:
-					if id, ok := fun.X.(*ast.Ident); ok {
-						impPath := importAliases[id.Name]
-						switch {
-						case impPath == "os/exec" && (fun.Sel.Name == "Command" || fun.Sel.Name == "CommandContext"):
-							if !allowLines.allows(line, "sync-io-in-render") {
-								report.Violations = append(report.Violations, Violation{
-									Rule:    "no-sync-io-in-render",
-									Package: pkg.PkgPath,
-									File:    rel,
-									Line:    line,
-									Message: fmt.Sprintf("synchronous %s.%s inside UI render function", id.Name, fun.Sel.Name),
-									Fix:     "Run subprocesses in a background TaskGroup and wake the UI via WakeFromBackground.",
-								})
-							}
-						case impPath == "os" && (fun.Sel.Name == "ReadFile" || fun.Sel.Name == "ReadDir" || fun.Sel.Name == "Stat"):
-							if !allowLines.allows(line, "sync-io-in-render") {
-								report.Violations = append(report.Violations, Violation{
-									Rule:    "no-sync-io-in-render",
-									Package: pkg.PkgPath,
-									File:    rel,
-									Line:    line,
-									Message: fmt.Sprintf("synchronous os.%s inside UI render function", fun.Sel.Name),
-									Fix:     "Read filesystem state asynchronously off the UI thread.",
-								})
-							}
-						case strings.HasSuffix(impPath, "/kit/vfs") && fun.Sel.Name == "Walk":
-							if !allowLines.allows(line, "sync-io-in-render") {
-								report.Violations = append(report.Violations, Violation{
-									Rule:    "no-sync-io-in-render",
-									Package: pkg.PkgPath,
-									File:    rel,
-									Line:    line,
-									Message: "synchronous vfs.Walk inside UI render function",
-									Fix:     "Walk directories asynchronously off the UI thread.",
-								})
-							}
-						}
-					}
-
-					recvType := typeStringOf(pkg, fun.X)
-					if fun.Sel.Name == "Call" && isBridgeType(recvType) {
-						if !allowLines.allows(line, "sync-io-in-render") {
-							report.Violations = append(report.Violations, Violation{
-								Rule:    "no-sync-io-in-render",
-								Package: pkg.PkgPath,
-								File:    rel,
-								Line:    line,
-								Message: "synchronous Bridge.Call inside UI render function",
-								Fix:     "Trigger RPCs from a TaskGroup or event handler and wake the UI with WakeFromBackground.",
-							})
-						}
-					}
-					if isSignalWriteCall(recvType, fun.Sel.Name) {
-						if !allowLines.allows(line, "signal-write-in-render") {
-							report.Violations = append(report.Violations, Violation{
-								Rule:    "no-signal-write-in-render",
-								Package: pkg.PkgPath,
-								File:    rel,
-								Line:    line,
-								Message: fmt.Sprintf("UI signal/bump mutation (.%s) inside render function", fun.Sel.Name),
-								Fix:     "Move signal writes into event handlers (OnClick/OnChange) or Host.Update.",
-							})
-						}
-					}
-				}
-
-				// For calls taking FuncLit arguments, only descend into synchronous render-slot closures
-				// (Children, Toolbar, Card, etc.) and immediately-invoked FuncLits; skip deferred event callbacks.
-				callName := ""
-				switch fun := node.Fun.(type) {
-				case *ast.SelectorExpr:
-					callName = fun.Sel.Name
-				case *ast.Ident:
-					callName = fun.Name
-				case *ast.FuncLit:
-					return true // immediately invoked func(){}() runs synchronously
-				}
-				if !isRenderClosureCall(callName) {
-					hasFnArg := false
-					for _, arg := range node.Args {
-						if _, isFn := arg.(*ast.FuncLit); isFn {
-							hasFnArg = true
-							break
-						}
-					}
-					if hasFnArg {
-						if sel, ok := node.Fun.(*ast.SelectorExpr); ok {
-							walk(sel.X)
-						}
-						for _, arg := range node.Args {
-							if _, isFn := arg.(*ast.FuncLit); isFn {
-								continue
-							}
-							walk(arg)
-						}
-						return false
-					}
-				}
-			}
-			return true
-		})
-	}
-	walk(body)
-}
-
-func checkTaskGroupSignalSafety(pkg *packages.Package, file *ast.File, rel string, allowLines allowSet, report *GuardReport) {
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || sel.Sel.Name != "Go" || len(call.Args) < 2 {
-			return true
-		}
-		if !isTaskGroupType(typeStringOf(pkg, sel.X)) {
-			return true
-		}
-		fnLit, ok := call.Args[1].(*ast.FuncLit)
-		if !ok || fnLit.Body == nil {
-			return true
-		}
-		// Walk the goroutine body, skipping UI-thread trampolines (Host.Update(func() { ... })).
-		ast.Inspect(fnLit.Body, func(inner ast.Node) bool {
-			icall, ok := inner.(*ast.CallExpr)
-			if !ok {
-				return true
-			}
-			isel, ok := icall.Fun.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			recvType := typeStringOf(pkg, isel.X)
-			if isel.Sel.Name == "Update" && isHostType(recvType) {
-				return false
-			}
-			if isSignalWriteCall(recvType, isel.Sel.Name) {
-				line := pkg.Fset.Position(icall.Pos()).Line
-				if !allowLines.allows(line, "signal-in-goroutine") {
-					report.Violations = append(report.Violations, Violation{
-						Rule:    "no-ui-signal-in-goroutine",
-						Package: pkg.PkgPath,
-						File:    rel,
-						Line:    line,
-						Message: fmt.Sprintf("off-thread UI signal/bump mutation (.%s) inside TaskGroup.Go", isel.Sel.Name),
-						Fix:     "Use s.WakeFromBackground() or s.Host.Update(func() { ... }) to marshal onto the UI thread.",
-					})
-				}
-			}
-			return true
-		})
-		return true
-	})
-}
-
-func typeStringOf(pkg *packages.Package, expr ast.Expr) string {
-	if pkg == nil || pkg.TypesInfo == nil || expr == nil {
-		return ""
-	}
-	t := pkg.TypesInfo.TypeOf(expr)
-	if t == nil {
-		return ""
-	}
-	return t.String()
-}
-
-func isBridgeType(t string) bool {
-	return strings.HasSuffix(t, "/bridge.Bridge") || strings.HasSuffix(t, ".Bridge")
-}
-
-func isTaskGroupType(t string) bool {
-	return strings.HasSuffix(t, "/core.TaskGroup") || strings.HasSuffix(t, ".TaskGroup")
-}
-
-func isHostType(t string) bool {
-	return strings.HasSuffix(t, "/platform.Host") || strings.HasSuffix(t, ".Host")
-}
-
-func isSignalWriteCall(recvType, method string) bool {
-	if (method == "Set" || method == "Update") && strings.Contains(recvType, ".Signal[") {
-		return true
-	}
-	if method == "Bump" && (strings.HasSuffix(recvType, "/shell.Shell") || strings.HasSuffix(recvType, ".Shell")) {
-		return true
-	}
-	if method == "bump" && strings.Contains(recvType, "ViewState") {
-		return true
-	}
-	return false
 }
 
 type allowSet struct {

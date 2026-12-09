@@ -61,6 +61,49 @@ func TestToastStackReactiveDismissAndAutoExpiry(t *testing.T) {
 	}
 }
 
+func TestToastStackUndoActionRunsOnceAndDismisses(t *testing.T) {
+	ts := widgets.NewToastStack()
+	ts.SetLabels(widgets.ToastLabels{DismissLabel: "Dismiss"})
+
+	var undoCount atomic.Int32
+	id := ts.PushWithAction(time.Now(), "Deleted message", "Press Undo to restore", components.TagToneNeutral, 5*time.Second, "Undo", func() {
+		undoCount.Add(1)
+	})
+	if id == "" || len(ts.Items()) != 1 || ts.Items()[0].ActionLabel != "Undo" {
+		t.Fatalf("unexpected toast item after PushWithAction: %+v", ts.Items())
+	}
+
+	tester := myui.NewTester(func() {
+		ts.Render(components.LightPalette)
+	}, 640, 400)
+	defer tester.Close()
+	tester.Frame()
+
+	if err := tester.Click("Undo"); err != nil {
+		t.Fatalf("click Undo button: %v", err)
+	}
+	tester.Frame()
+	if undoCount.Load() != 1 {
+		t.Fatalf("expected Undo callback to run once, got %d", undoCount.Load())
+	}
+	if len(ts.Items()) != 0 {
+		t.Fatalf("expected toast dismissed after Undo click, remaining=%d", len(ts.Items()))
+	}
+	// Re-triggering the same ID must be a no-op.
+	if ts.TriggerAction(id) || undoCount.Load() != 1 {
+		t.Fatalf("expected TriggerAction on dismissed toast to be a no-op")
+	}
+
+	// Dismissing without clicking Undo must NOT fire onAction.
+	var dismissedUndo atomic.Int32
+	id2 := ts.PushWithAction(time.Now(), "Archived all", "", components.TagToneNeutral, 5*time.Second, "Undo", func() {
+		dismissedUndo.Add(1)
+	})
+	if !ts.Dismiss(id2) || dismissedUndo.Load() != 0 {
+		t.Fatalf("expected Dismiss to skip onAction, got count=%d", dismissedUndo.Load())
+	}
+}
+
 func TestPopoverHostAndCommandPaletteLayerStackIntegration(t *testing.T) {
 	stack := components.NewLayerStack()
 	popOpen := myui.NewSignal(true)

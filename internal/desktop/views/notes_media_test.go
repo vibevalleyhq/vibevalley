@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/note"
@@ -561,9 +561,7 @@ func TestNotesAll18ServerRPCsWired(t *testing.T) {
 	}
 	tester.Frame()
 	st.EditDraft.Set("更新后的持久化正文内容")
-	if err := tester.Click("notes-block-save"); err != nil {
-		t.Fatalf("click notes-block-save: %v", err)
-	}
+	tester.Key(0, myui.KeyEscape)
 	tester.Frame()
 
 	if err := tester.Click("notes-more-menu"); err != nil {

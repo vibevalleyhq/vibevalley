@@ -336,7 +336,7 @@ func statusWithLookup(t *protocol.Issue, lookup *statusLookup) protocol.IssueSta
 	return protocol.IssueStatusBacklog
 }
 
-func issuePromptOf(issue *protocol.Issue) *protocol.IssuePromptKind {
+func IssuePromptOf(issue *protocol.Issue) *protocol.IssuePromptKind {
 	p := func(k protocol.IssuePromptKind) *protocol.IssuePromptKind { return &k }
 	switch issue.Stage.State {
 	case protocol.IssueStageKindAsking:
@@ -402,7 +402,7 @@ func applyIssueStatuses(issues []protocol.Issue, sessions []protocol.Session) bo
 		next.Status = status
 		next.Refining = drafting
 		next.Stage = issueStageOf(&next, sess, hasChildren)
-		next.Stage.Prompt = issuePromptOf(&next)
+		next.Stage.Prompt = IssuePromptOf(&next)
 		next.Moves = StatusMoves(&next)
 		next.FillAssignmentFields()
 		if next.Status == t.Status &&

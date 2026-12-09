@@ -7,13 +7,14 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"slices"
 	"sync"
 	"time"
 	"vibevalley.dev/vibevalley/locales"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -25,66 +26,6 @@ import (
 
 // RouteRenderer renders a full workbench route inside the Shell's main content pane.
 type RouteRenderer func(w *Workbench, s *shell.Shell)
-
-var (
-	extRendererMu     sync.RWMutex
-	notesRenderer     RouteRenderer
-	mediaRenderer     RouteRenderer
-	dashboardRenderer RouteRenderer
-	projectsRenderer  RouteRenderer
-	videoRenderer     RouteRenderer
-	runtimesRenderer  RouteRenderer
-	agentsRenderer    RouteRenderer
-)
-
-// RegisterNotesView registers the Notes / PageTree / CRDT BlockEditor / Base / Whiteboard route renderer.
-func RegisterNotesView(fn RouteRenderer) {
-	extRendererMu.Lock()
-	notesRenderer = fn
-	extRendererMu.Unlock()
-}
-
-// RegisterMediaView registers the Media Library route renderer.
-func RegisterMediaView(fn RouteRenderer) {
-	extRendererMu.Lock()
-	mediaRenderer = fn
-	extRendererMu.Unlock()
-}
-
-// RegisterDashboardView registers the Dashboard (/dashboard) route renderer.
-func RegisterDashboardView(fn RouteRenderer) {
-	extRendererMu.Lock()
-	dashboardRenderer = fn
-	extRendererMu.Unlock()
-}
-
-// RegisterProjectsView registers the Projects 2-pane workspace (/projects) route renderer.
-func RegisterProjectsView(fn RouteRenderer) {
-	extRendererMu.Lock()
-	projectsRenderer = fn
-	extRendererMu.Unlock()
-}
-
-// RegisterVideoView registers the Dolly Video Workbench (/video) route renderer.
-func RegisterVideoView(fn RouteRenderer) {
-	extRendererMu.Lock()
-	videoRenderer = fn
-	extRendererMu.Unlock()
-}
-
-// RegisterRuntimesView registers the Runtimes (/runtimes) route renderer.
-func RegisterRuntimesView(fn RouteRenderer) {
-	extRendererMu.Lock()
-	runtimesRenderer = fn
-	extRendererMu.Unlock()
-}
-
-// RegisterAgentsView registers the Agents / Teammates (/agents) route renderer.
-func RegisterAgentsView(fn RouteRenderer) {
-	extRendererMu.Lock()
-	agentsRenderer = fn
-	extRendererMu.Unlock()
-}
 
 // DragPhase models the explicit finite-state machine for Kanban card drag-and-drop.
 type DragPhase uint8
@@ -145,18 +86,18 @@ type Workbench struct {
 	SplitTermCWD       string
 	SplitTermSessionID string
 	SplitTerm          *projectPTYHandle
-	ViewerState       *surfaces.ViewerSurfaceState
-	ViewerFilePath    string
-	ViewerContent     string
-	ViewerOldContent  string
-	splitDiffPath     string
-	splitDiffOld      string
-	splitDiffNew      string
-	splitDiffLines    []widgets.DiffLine
-	splitDiffComputed bool
-	WorkspaceFiles    []widgets.TreeItemNode
-	SelectedFileID    *myui.Signal[string]
-	SplitMode         string // "terminal" | "viewer"
+	ViewerState        *surfaces.ViewerSurfaceState
+	ViewerFilePath     string
+	ViewerContent      string
+	ViewerOldContent   string
+	splitDiffPath      string
+	splitDiffOld       string
+	splitDiffNew       string
+	splitDiffLines     []widgets.DiffLine
+	splitDiffComputed  bool
+	WorkspaceFiles     []widgets.TreeItemNode
+	SelectedFileID     *myui.Signal[string]
+	SplitMode          string // "terminal" | "viewer"
 
 	// Channels & Orchestrator
 	SelectedChannelID string
@@ -292,20 +233,101 @@ func NewWorkbench() *Workbench {
 	return w
 }
 
+func (w *Workbench) activeProjectContext() (*projectsViewState, *projectRepoEntry, string) {
+	st := projectsStateFor(w)
+	if st == nil {
+		return nil, nil, ""
+	}
+	w.mu.RLock()
+	sid := w.SelectedSessionID
+	w.mu.RUnlock()
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	var repo *projectRepoEntry
+	for _, r := range st.Repos {
+		if r.ID == st.ActiveRepoID {
+			repo = r
+			break
+		}
+	}
+	if repo == nil && len(st.Repos) > 0 {
+		repo = st.Repos[0]
+	}
+	if sid == "" && repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			sid = sw.SessionID()
+		}
+	}
+	return st, repo, sid
+}
+
 // Bind wires this Workbench into a Shell's main view and split-pane hooks.
 func (w *Workbench) Bind(s *shell.Shell) {
 	if s == nil {
 		return
 	}
+	if st := projectsStateFor(w); st != nil {
+		if s.SidebarWidthSig != nil {
+			st.SidebarWidth = s.SidebarWidthSig
+		}
+		if s.RightPaneWidthSig != nil {
+			st.RightPaneWidth = s.RightPaneWidthSig
+		}
+	}
 	s.ReactiveMainView = true
-	s.RenderMainView = func(sh *shell.Shell) {
-		w.RenderRoute(sh)
+	s.RenderMainView = func(sh *shell.Shell) { w.RenderRoute(sh) }
+	s.RenderSplitPane = func(sh *shell.Shell) { w.RenderSplitPane(sh) }
+	s.ExtraOverlay = func(p components.Palette) { renderShareCardStudioModal(s, p) }
+	s.OnOpenQuickSwitcher = func() { w.OpenQuickSwitcher(s, true) }
+	s.OnRouteFocusRestore = func(route shell.RouteID, _ string) {
+		if route != shell.RouteProjects {
+			return
+		}
+		if st := projectsStateFor(w); st != nil {
+			st.mu.Lock()
+			st.ComposerFocused = true
+			sig := st.ComposerFocusedSig
+			st.mu.Unlock()
+			if sig != nil {
+				sig.Set(true)
+			}
+		}
 	}
-	s.RenderSplitPane = func(sh *shell.Shell) {
-		w.RenderSplitPane(sh)
+	s.OnNewChat = func() {
+		s.Navigate(string(shell.RouteProjects))
+		if st, repo, _ := w.activeProjectContext(); st != nil && repo != nil {
+			st.openWorkspaceSessionRPC(s, repo, "")
+		}
 	}
-	s.OnOpenQuickSwitcher = func() {
-		w.OpenQuickSwitcher(s, true)
+	s.OnCreateShareCard = func() {
+		cfg := ShareCardConfig{SourceLabel: "VibeValley", Style: ShareCardStylePaper}
+		if st, repo, sid := w.activeProjectContext(); st != nil {
+			if repo != nil && repo.Name != "" {
+				cfg.SourceLabel = repo.Name
+			}
+			st.mu.Lock()
+			for _, ev := range slices.Backward(st.SessionEvents[sid]) {
+				if ev.Type == protocol.SessionEventTypeAssistantMessage && ev.Text != "" {
+					cfg.Text = ev.Text
+					break
+				}
+			}
+			cfg.ModelLabel = st.ActiveModel
+			st.mu.Unlock()
+		}
+		openShareCardStudio(s, cfg)
+	}
+	s.OnClearOutbox = func() { _, _ = w.ConnectorClearOutbox(s, "all", 0) }
+	s.OnCompactContext = func() {
+		if st, _, sid := w.activeProjectContext(); st != nil && sid != "" {
+			st.compactSessionRPC(s, sid)
+			return
+		}
+		if s.LocaleCode() == "en" {
+			s.NotifyInfo("Compact Context", "Open an active session first")
+		} else {
+			s.NotifyInfo("压缩上下文", "请先打开一个活跃会话")
+		}
 	}
 	s.OnOpenTerminal = func(cwd string) {
 		w.mu.Lock()
@@ -316,11 +338,10 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		}
 		if needReset && w.SplitTerm != nil {
 			w.SplitTerm.Close()
-			w.SplitTerm = nil
-			w.SplitTermSessionID = ""
+			w.SplitTerm, w.SplitTermSessionID = nil, ""
 		}
 		w.mu.Unlock()
-		s.SplitPaneOpen = true
+		s.SetSplitPaneOpen(true)
 		s.Bump()
 	}
 	s.OnOpenFile = func(path string, _ int) {
@@ -330,7 +351,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 			w.ViewerFilePath = path
 		}
 		w.mu.Unlock()
-		s.SplitPaneOpen = true
+		s.SetSplitPaneOpen(true)
 		s.Bump()
 	}
 }
@@ -397,89 +418,24 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	}
 }
 
-func (w *Workbench) dispatchDashboard(s *shell.Shell) {
-	extRendererMu.RLock()
-	fn := dashboardRenderer
-	extRendererMu.RUnlock()
-	if fn != nil {
-		fn(w, s)
-		return
-	}
-	w.renderInboxView(s)
-}
-
-func (w *Workbench) dispatchProjects(s *shell.Shell) {
-	extRendererMu.RLock()
-	fn := projectsRenderer
-	extRendererMu.RUnlock()
-	if fn != nil {
-		fn(w, s)
-		return
-	}
-	w.renderSessionsView(s)
-}
-
-func (w *Workbench) dispatchVideo(s *shell.Shell) {
-	extRendererMu.RLock()
-	fn := videoRenderer
-	extRendererMu.RUnlock()
-	if fn != nil {
-		fn(w, s)
-		return
-	}
-	w.dispatchMedia(s)
-}
-
-func (w *Workbench) dispatchRuntimes(s *shell.Shell) {
-	extRendererMu.RLock()
-	fn := runtimesRenderer
-	extRendererMu.RUnlock()
-	if fn != nil {
-		fn(w, s)
-		return
-	}
-	w.renderSettingsView(s)
-}
-
-func (w *Workbench) dispatchAgents(s *shell.Shell) {
-	extRendererMu.RLock()
-	fn := agentsRenderer
-	extRendererMu.RUnlock()
-	if fn != nil {
-		fn(w, s)
-		return
-	}
-	w.renderSettingsView(s)
-}
-
+func (w *Workbench) dispatchDashboard(s *shell.Shell) { renderDashboardView(w, s) }
+func (w *Workbench) dispatchProjects(s *shell.Shell)  { renderProjectsView(w, s) }
+func (w *Workbench) dispatchVideo(s *shell.Shell)     { renderVideoView(w, s) }
+func (w *Workbench) dispatchRuntimes(s *shell.Shell)  { renderRuntimesView(w, s) }
+func (w *Workbench) dispatchAgents(s *shell.Shell)    { renderAgentsView(w, s) }
 func (w *Workbench) dispatchNotes(s *shell.Shell) {
 	if w.NotesOverride != nil {
 		w.NotesOverride(w, s)
 		return
 	}
-	extRendererMu.RLock()
-	fn := notesRenderer
-	extRendererMu.RUnlock()
-	if fn != nil {
-		fn(w, s)
-		return
-	}
-	renderPlaceholderRoute(s, locales.RegistryNotesBase(), "notes", locales.RegistryLoadingCollaborativeNotesWorkspace())
+	renderNotesView(w, s)
 }
-
 func (w *Workbench) dispatchMedia(s *shell.Shell) {
 	if w.MediaOverride != nil {
 		w.MediaOverride(w, s)
 		return
 	}
-	extRendererMu.RLock()
-	fn := mediaRenderer
-	extRendererMu.RUnlock()
-	if fn != nil {
-		fn(w, s)
-		return
-	}
-	renderPlaceholderRoute(s, locales.RegistryMediaLibrary(), "media", locales.RegistryLoadingMediaLibrary())
+	renderMediaView(w, s)
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
@@ -509,7 +465,7 @@ func (w *Workbench) RenderSplitPane(s *shell.Shell) {
 					}, p)
 				}, func() {
 					components.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
-						s.SplitPaneOpen = false
+						s.SetSplitPaneOpen(false)
 						s.Bump()
 					})
 				})

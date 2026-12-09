@@ -89,14 +89,15 @@ type connectorSigningIn struct {
 
 // ConnectorService manages external IM bridges (Feishu, QQ, Weixin) persisted via storesql.ConnectorService.
 type ConnectorService struct {
-	opMu      sync.Mutex
-	mu        sync.Mutex
-	store     *Store
-	opts      ConnectorOptions
-	wx        *weixinClient
-	host      ConnectorHost
-	pairCodes map[protocol.ConnectorID]string
-	onChange  func(context.Context)
+	opMu           sync.Mutex
+	mu             sync.Mutex
+	store          *Store
+	opts           ConnectorOptions
+	wx             *weixinClient
+	host           ConnectorHost
+	pairCodes      map[protocol.ConnectorID]string
+	onChange       func(context.Context)
+	outboxSettings func() protocol.ConnectorOutboxSettings
 
 	wxGen         *core.TaskGroup
 	wxAcct        *storesql.ConnectorAccountRow
@@ -852,6 +853,7 @@ func (c *ConnectorService) drainWeixinOutbox(ctx context.Context) bool {
 		return true
 	}
 	_, _ = c.store.SQL.Connector.ReclaimExpiredOutbox(ctx, nowMS)
+	c.EnforceOutboxPolicy(ctx, protocol.ConnectorIDWeixin)
 	rows, err := c.store.SQL.Connector.PendingOutgoingDue(ctx, protocol.ConnectorIDWeixin, nowMS)
 	if err != nil {
 		c.setWeixinErr(ctx, err.Error())
@@ -1098,17 +1100,8 @@ func (c *ConnectorService) OfferChannelMessage(ctx context.Context, msg protocol
 		return
 	}
 	if added, err := c.store.SQL.Connector.AddOutgoingOnce(ctx, protocol.ConnectorIDWeixin, msg.Id, pieces, c.store.NowMS()); err == nil && added {
+		c.EnforceOutboxPolicy(ctx, protocol.ConnectorIDWeixin)
 		c.wakeWeixinWorker()
 		c.notifyChange(ctx)
 	}
-}
-
-// PruneHistory removes delivered connector history older than the retention window.
-func (c *ConnectorService) PruneHistory(ctx context.Context) {
-	if c.store == nil || c.store.SQL == nil || c.store.SQL.Connector == nil {
-		return
-	}
-	const keptMS = 30 * 24 * 60 * 60 * 1000
-	cutoff := c.store.NowMS() - keptMS
-	_ = c.store.SQL.Connector.Prune(ctx, cutoff)
 }

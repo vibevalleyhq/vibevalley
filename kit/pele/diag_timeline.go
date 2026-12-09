@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_timeline() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramTimeline,
 		Section: "timeline",

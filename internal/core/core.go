@@ -4,6 +4,7 @@ import (
 	"maps"
 	"reflect"
 
+	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -267,13 +268,13 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 				m := map[string]protocol.SessionPlay{}
 				state.Plays = &m
 			}
-			before := PlayOf(state.Plays, f.Id)
+			before := game.PlayOf(state.Plays, f.Id)
 			var play protocol.SessionPlay
 			if f.Phase.Tag == protocol.PhaseKindWorking && f.Phase.Working != nil {
 				if wasWorking {
-					play = PlayedDoing(before, f.At, f.Phase.Working.Doing.Action, f.Phase.Working.Doing.Label)
+					play = game.PlayedDoing(before, f.At, f.Phase.Working.Doing.Action, f.Phase.Working.Doing.Label)
 				} else {
-					play = PlayedRun(before, f.At)
+					play = game.PlayedRun(before, f.At)
 				}
 			} else {
 				play = before
@@ -350,14 +351,14 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 		if IsFarmWorker(f.Session) {
 			var play protocol.SessionPlay
 			if was {
-				play = PlayOf(state.Plays, f.Session.Id)
+				play = game.PlayOf(state.Plays, f.Session.Id)
 			} else {
 				others := make([]*protocol.Session, len(state.Sessions))
 				for i := range state.Sessions {
 					others[i] = &state.Sessions[i]
 				}
-				station := FreeStation(state.Plays, others, FarmOf(f.Session), nil)
-				play = EmptyPlay()
+				station := game.FreeStation(state.Plays, others, FarmOf(f.Session), nil)
+				play = game.EmptyPlay()
 				play.Station = station
 			}
 			if state.Plays == nil {
@@ -434,11 +435,11 @@ func foldFact(state *protocol.SpaceState, fact *protocol.Fact) (protocol.SliceMa
 			dirty |= protocol.SliceMaskFarm | protocol.SliceMaskBoard
 		}
 		if f.Progress != nil && (state.Progress == nil || !reflect.DeepEqual(*state.Progress, *f.Progress)) {
-			cp := cloneProgress(*f.Progress)
+			cp := game.CloneProgress(*f.Progress)
 			state.Progress = &cp
 			dirty |= protocol.SliceMaskFarm
 		}
-		if f.Station != nil && stationed(state, f.Station.Id, f.Station.Station) {
+		if f.Station != nil && game.Stationed(state, f.Station.Id, f.Station.Station) {
 			dirty |= protocol.SliceMaskFarm
 		}
 		return dirty, false
@@ -722,14 +723,14 @@ func OpsSliceOf(state *protocol.SpaceState, seq int64) protocol.OpsSlice {
 func FarmFrameOf(state *protocol.SpaceState, effects []protocol.GameEffect, seq int64) protocol.FarmFrame {
 	var progress *protocol.Progress
 	if state.Progress != nil {
-		cp := cloneProgress(*state.Progress)
+		cp := game.CloneProgress(*state.Progress)
 		progress = &cp
 	}
 	eff := make([]protocol.GameEffect, len(effects))
 	copy(eff, effects)
 	return protocol.FarmFrame{
 		Seq:      seq,
-		View:     viewOfState(state),
+		View:     game.ViewOfState(state),
 		Progress: progress,
 		Effects:  eff,
 	}
@@ -972,7 +973,7 @@ func (c *Core) Apply(facts []protocol.Fact) Applied {
 			continue
 		}
 		out.Dirty |= dirty
-		out.Effects = append(out.Effects, GameEffectsOf(&before, &fact)...)
+		out.Effects = append(out.Effects, game.GameEffectsOf(&before, &fact)...)
 		out.Transitions = append(out.Transitions, Transition{
 			Before: before,
 			Fact:   fact,
@@ -1316,7 +1317,7 @@ func cloneSpaceState(s *protocol.SpaceState) protocol.SpaceState {
 		cp.Commits = &cm
 	}
 	if s.Progress != nil {
-		pr := cloneProgress(*s.Progress)
+		pr := game.CloneProgress(*s.Progress)
 		cp.Progress = &pr
 	}
 	cp.Issues = make([]protocol.Issue, len(s.Issues))
@@ -1340,7 +1341,7 @@ func cloneSpaceState(s *protocol.SpaceState) protocol.SpaceState {
 	if s.Plays != nil {
 		m := make(map[string]protocol.SessionPlay, len(*s.Plays))
 		for k, v := range *s.Plays {
-			m[k] = cloneSessionPlay(v)
+			m[k] = game.CloneSessionPlay(v)
 		}
 		cp.Plays = &m
 	}

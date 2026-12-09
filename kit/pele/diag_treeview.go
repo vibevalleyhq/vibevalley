@@ -1331,7 +1331,7 @@ func (m *TreeViewModel) draw(ctx *RenderContext, tight bool) Rendered {
 	}, content.String())
 }
 
-func init() {
+func registerDiag_treeview() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramTreeView,
 		Section: "treeView",

@@ -15,10 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
-func init() {
-	RegisterMediaView(renderMediaView)
-}
-
 type mediaFilterKind string
 
 const (
@@ -306,87 +302,87 @@ func renderMediaHeaderAndBanners(p components.Palette, s *shell.Shell, st *media
 	st.mu.Unlock()
 	// Single clean 44px Papertrails toolbar with windowDrag
 	myui.Row().
-				Label("media-filter-bar").
-				DragWindow().
-				Style(
-					style.Height(44),
-					style.PaddingX(16),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Background(p.Page),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					// Left: title + segmented filter + search
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.Icon("media", 14, p.Accent)
-						myui.Text(locales.MediaMediaLibrary()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
-						renderMediaSegmented(p, string(filter), []mediaSegOption{
-							{ID: string(mediaFilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
-							{ID: string(mediaFilterImage), Label: "media-filter-image", Text: locales.MediaImage()},
-							{ID: string(mediaFilterAudio), Label: "media-filter-audio", Text: locales.MediaAudio()},
-							{ID: string(mediaFilterSpeech), Label: "media-filter-speech", Text: locales.MediaSpeech()},
-							{ID: string(mediaFilterUnderstanding), Label: "media-filter-understanding", Text: locales.MediaUnderstand2()},
-						}, func(id string) {
-							st.mu.Lock()
-							st.Filter = mediaFilterKind(id)
-							st.mu.Unlock()
-							st.bump(s)
-						})
-						myui.Box().Style(style.Width(190), style.NoShrink(true)).Children(func() {
-							components.SearchFieldWithHint(st.Search, locales.MediaSearchMediaJobs(), "", p)
-						})
-					})
-
-					// Right: create studio toggle + MOSS verify + active job badge + Grid/List toggle
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						st.mu.Lock()
-						studioOpen := st.StudioOpen
-						st.mu.Unlock()
-						components.ActionButtonWithIcon("add", locales.MediaCreateMedia(), components.ButtonPrimary, p).OnClick(func() {
-							st.mu.Lock()
-							st.StudioOpen = !studioOpen
-							st.mu.Unlock()
-							st.bump(s)
-						})
-						components.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), components.ButtonSecondary, p).OnClick(func() {
-							mediaCallOp(s, st, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
-						})
-						if summary.ActiveCount > 0 {
-							components.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, locales.MediaActive()), components.TagToneWait, p)
-						}
-						renderMediaSegmented(p, string(mode), []mediaSegOption{
-							{ID: string(mediaViewGrid), Label: "media-mode-grid", Text: locales.MediaGrid()},
-							{ID: string(mediaViewList), Label: "media-mode-list", Text: locales.CommonList()},
-						}, func(id string) {
-							st.mu.Lock()
-							st.Mode = mediaViewMode(id)
-							st.mu.Unlock()
-							st.bump(s)
-						})
-					})
-				})
-
-			if studioOpen {
-				renderMediaCreateStudio(p, s, st)
-			}
-			if lastStatus != "" {
-				components.NoticeStrip("info", lastStatus, locales.CommonDismiss(), components.TagToneInfo, func() {
+		Label("media-filter-bar").
+		DragWindow().
+		Style(
+			style.Height(44),
+			style.PaddingX(16),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Background(p.Page),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line),
+			style.NoShrink(true),
+		).
+		Children(func() {
+			// Left: title + segmented filter + search
+			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				components.Icon("media", 14, p.Accent)
+				myui.Text(locales.MediaMediaLibrary()).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(13),
+					style.FontWeight(600),
+					style.TextColor(p.Ink),
+					style.SingleLine(true),
+				)
+				renderMediaSegmented(p, string(filter), []mediaSegOption{
+					{ID: string(mediaFilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
+					{ID: string(mediaFilterImage), Label: "media-filter-image", Text: locales.MediaImage()},
+					{ID: string(mediaFilterAudio), Label: "media-filter-audio", Text: locales.MediaAudio()},
+					{ID: string(mediaFilterSpeech), Label: "media-filter-speech", Text: locales.MediaSpeech()},
+					{ID: string(mediaFilterUnderstanding), Label: "media-filter-understanding", Text: locales.MediaUnderstand2()},
+				}, func(id string) {
 					st.mu.Lock()
-					st.LastStatus = ""
+					st.Filter = mediaFilterKind(id)
 					st.mu.Unlock()
 					st.bump(s)
-				}, p)
-			}
+				})
+				myui.Box().Style(style.Width(190), style.NoShrink(true)).Children(func() {
+					components.SearchFieldWithHint(st.Search, locales.MediaSearchMediaJobs(), "", p)
+				})
+			})
+
+			// Right: create studio toggle + MOSS verify + active job badge + Grid/List toggle
+			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				st.mu.Lock()
+				studioOpen := st.StudioOpen
+				st.mu.Unlock()
+				components.ActionButtonWithIcon("add", locales.MediaCreateMedia(), components.ButtonPrimary, p).OnClick(func() {
+					st.mu.Lock()
+					st.StudioOpen = !studioOpen
+					st.mu.Unlock()
+					st.bump(s)
+				})
+				components.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), components.ButtonSecondary, p).OnClick(func() {
+					mediaCallOp(s, st, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
+				})
+				if summary.ActiveCount > 0 {
+					components.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, locales.MediaActive()), components.TagToneWait, p)
+				}
+				renderMediaSegmented(p, string(mode), []mediaSegOption{
+					{ID: string(mediaViewGrid), Label: "media-mode-grid", Text: locales.MediaGrid()},
+					{ID: string(mediaViewList), Label: "media-mode-list", Text: locales.CommonList()},
+				}, func(id string) {
+					st.mu.Lock()
+					st.Mode = mediaViewMode(id)
+					st.mu.Unlock()
+					st.bump(s)
+				})
+			})
+		})
+
+	if studioOpen {
+		renderMediaCreateStudio(p, s, st)
+	}
+	if lastStatus != "" {
+		components.NoticeStrip("info", lastStatus, locales.CommonDismiss(), components.TagToneInfo, func() {
+			st.mu.Lock()
+			st.LastStatus = ""
+			st.mu.Unlock()
+			st.bump(s)
+		}, p)
+	}
 }
 
 func renderMediaGrid(

@@ -1,6 +1,6 @@
 # 通用应用框架（`kit`）
 
-`kit/`（`agent` · `audio` · `cache` · `canvas` · `chart` · `core` · `crdt` · `db` · `dolly` · `genui` · `geom` · `gfx` · `js` · `markdown` · `net` · `oar` · `pele` · `pixel` · `pty` · `shiki` · `telemetry` · `term` · `termvt` · `ui` · `vfs` · `voiceio` · `whiteboard`）是零业务依赖的纯 Go（`CGO_ENABLED=0`）通用基础库层，收拢几何/音频 DSP/缓存原语、并发与可观测性底座、双后端 SQL 与网络、外部/自研 Agent 引擎、终端与 VT、虚拟文件系统、流式 Markdown/图表/画布/GenUI/通用 MyGo 组件库/CRDT/无限白板/2D+3D 图形与 Dolly 动效引擎及 Pixelcore 像素渲染。
+`kit/`（`agent` · `audio` · `cache` · `canvas` · `chart` · `core` · `crdt` · `db` · `dolly` · `genui` · `gfx` · `js` · `markdown` · `net` · `oar` · `pele` · `pixel` · `shiki` · `telemetry` · `ui` · `vfs` · `voiceio` · `whiteboard`）是零业务依赖的纯 Go（`CGO_ENABLED=0`）通用基础库层，收拢音频 DSP/缓存原语、并发与可观测性底座、双后端 SQL 与网络、外部/自研 Agent 引擎、虚拟文件系统、流式 Markdown/图表/画布/GenUI/通用 MyGo 组件库/CRDT/无限白板/2D 图形与 Dolly 动效引擎及 Pixelcore 像素渲染。
 
 ## 管什么，不管什么
 
@@ -12,9 +12,9 @@
 
 | 分组 | 顶层包 | 职责 |
 |---|---|---|
-| 基础原语与运行时 | `kit/core` · `kit/geom` · `kit/cache` · `kit/telemetry` | 应用生命周期、错误分类、时钟/并发原语、2D 几何、有界 LRU 缓存、结构化日志与 Perfetto 指标 |
+| 基础原语与运行时 | `kit/core` · `kit/cache` · `kit/telemetry` | 应用生命周期、错误分类、时钟/并发原语、有界 LRU 缓存、结构化日志与 Perfetto 指标 |
 | 数据、网络与文件 | `kit/db` · `kit/net` · `kit/vfs` · `kit/crdt` | 双后端 SQL 池/CAS/Outbox、HTTP/WS 网关工具、文件索引/搜索/LOC 与纯 Go CRDT 协同文档 |
-| Agent 与终端 | `kit/oar` · `kit/agent` · `kit/pty` · `kit/term` · `kit/termvt` | 外部 Agent 驱动（ACP/MCP）、Durable Agent 构建块、PTY 与 `libghostty-vt` 终端解析 |
+| Agent 运行时 | `kit/oar` · `kit/agent` | 外部 Agent 驱动（ACP/MCP）与自研 Durable Agent 构建块 |
 | 富内容与交互 | `kit/markdown` · `kit/shiki` · `kit/pele` · `kit/chart` · `kit/canvas` · `kit/genui` · `kit/whiteboard` · `kit/js` | 流式 Markdown、语法高亮、Mermaid 布局、交互图表、JSON Canvas、声明式 GenUI、无限白板与轻量 JS 沙箱 |
 | 图形、动效与 UI | `kit/ui` · `kit/gfx` · `kit/dolly` · `kit/pixel` · `kit/audio` · `kit/voiceio` | `paper` 设计系统组件库（MyGo headless `*Base` 簿封装 + 令牌/层栈）、2D 图形核、Dolly 动效、Pixelcore 像素渲染、WAV 音频与语音 I/O |
 

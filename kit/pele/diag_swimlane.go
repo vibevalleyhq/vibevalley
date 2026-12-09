@@ -6,7 +6,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/pele/layout"
 )
 
-func init() {
+func registerDiag_swimlane() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramSwimlane,
 		Section: "swimlane",

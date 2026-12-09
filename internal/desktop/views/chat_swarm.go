@@ -1241,35 +1241,3 @@ func SnapshotProjectsChatUI(w *Workbench) ProjectsChatSnapshot {
 		ResolvedCount:   len(st.ResolvedRequests),
 	}
 }
-
-// InjectProjectsChatStateForTest seeds session events and swarm state into a headless test Workbench
-// so interactive ChatFeed / PlanCard / PromptCards / FloatingTaskHud / TelemetryPopover / SwarmPanel
-// rendering and RPC flows can be verified deterministically.
-func InjectProjectsChatStateForTest(
-	w *Workbench,
-	s *shell.Shell,
-	sessionID string,
-	events []protocol.SessionEvent,
-	swarm *protocol.SessionSwarmState,
-	slashCmds []protocol.SessionSlashCommand,
-) {
-	st := projectsStateFor(w)
-	st.mu.Lock()
-	if repo := st.activeRepoLocked(); repo != nil {
-		repo.Layout.EnsureSession(repo.Path)
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sessionID != "" {
-			sw.Chat.Kind.SessionID = sessionID
-		}
-	}
-	if sessionID != "" && events != nil {
-		st.SessionEvents[sessionID] = append([]protocol.SessionEvent(nil), events...)
-	}
-	if swarm != nil {
-		st.SessionSwarms[sessionID] = swarm
-	}
-	if slashCmds != nil {
-		st.SlashCommands = append([]protocol.SessionSlashCommand(nil), slashCmds...)
-	}
-	st.mu.Unlock()
-	st.bump(s)
-}

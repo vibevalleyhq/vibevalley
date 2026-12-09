@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
+	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/storesql"
 	"vibevalley.dev/vibevalley/kit/core"
@@ -23,7 +24,7 @@ type TestOverrides struct {
 	Storage          *storage.Config
 	Clock            core.Clock
 	VoicePort        domains.LiveVoicePort
-	FakeRuntime      *domains.FakeRuntime
+	FakeRuntime      *servertest.FakeRuntime
 	ConnectorOptions *domains.ConnectorOptions
 	SkipHomeLock     bool
 }
@@ -193,18 +194,19 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		}
 	}
 	connectorSvc := domains.OpenConnectorWithOptions(ctx, store, connOpts)
+	connectorSvc.SetOutboxSettingsProvider(settingSvc.ConnectorOutboxSettings)
 	cronSvc := domains.OpenCron(ctx, store)
 	gameSvc := domains.OpenGame(ctx, store)
 
 	voicePort := overrides.VoicePort
 	if voicePort == nil && cfg.FakeMode {
-		voicePort = domains.NewFakeVoicePort()
+		voicePort = servertest.NewFakeVoicePort()
 	}
 	voiceSvc := domains.OpenVoice(store, settingSvc, voicePort)
 
 	fakeRT := overrides.FakeRuntime
 	if fakeRT == nil && cfg.FakeMode {
-		fakeRT = domains.NewFakeRuntime()
+		fakeRT = servertest.NewFakeRuntime()
 	}
 	agentSvc := domains.OpenAgent(ctx, store, settingSvc, fakeRT)
 	noteSvc := domains.OpenNote(ctx, store)

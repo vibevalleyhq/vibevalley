@@ -1,13 +1,13 @@
 # AGENTS.md
 
-VibeValley 是本机原生 AI 编码 agent 工作台（纯 Go `mygo` 服务端/CLI/GPU 桌面端，坚守 `CGO_ENABLED=0` + macOS Swift 刘海灵动岛 `apps/island`），外层另有纯 Go Pixelcore 像素江南农场皮肤（[概念](docs/concepts.md)）。改代码前按需看 [architecture.md](docs/architecture.md)。
+VibeValley 是本机原生 AI 编码 agent 工作台（纯 Go `mygo` 服务端/CLI/GPU 桌面端与 iOS/Android 移动端，坚守无 CGo 源码 `CGO_ENABLED=0` + macOS Swift 刘海灵动岛 `apps/island`），外层另有纯 Go Pixelcore 像素江南农场皮肤（[概念](docs/concepts.md)）。改代码前按需看 [architecture.md](docs/architecture.md)。
 
 ## 目录
 
 ```
 kit/agent/ · audio/ · cache/ · canvas/ · chart/ · core/ · crdt/ · db/ · dolly/ · genui/ · gfx/ · js/ · markdown/ · net/ · oar/ · pele/ · pixel/ · shiki/ · telemetry/ · ui/ · vfs/ · voiceio/ · whiteboard/
-internal/agent/ · cli/ · core/ · desktop/ · env/ · media/ · note/ · protocol/ · rich/ · server/ · storesql/ · workspace/
-cmd/vibevalley/ · vibevalley-server/ · vibevalley-cli/ · ward/
+internal/agent/ · cli/ · client/ · core/ · desktop/ · env/ · game/ · media/ · mobile/ · note/ · protocol/ · server/ · storesql/
+cmd/vibevalley/ · vibevalley-mobile/ · vibevalley-server/ · vibevalley-cli/ · ward/
 apps/island/
 assets/ · design/ · docs/ · locales/ · tests/ · .agents/skills/
 ```
@@ -15,10 +15,12 @@ assets/ · design/ · docs/ · locales/ · tests/ · .agents/skills/
 ## 命令
 
 ```bash
-just check                                 # go vet + mygo i18n/vet + ward guard/modernize + go test ./...
+just check                                 # go vet + mygo i18n/vet + ward guard/modernize/docs/doctor + go test ./...
 just build                                 # 编译全部 Go 二进制（CGO_ENABLED=0）
 just dev                                   # 启动 MyGo 桌面端
 just dev-server                            # 启动独立服务端
+just mobile-build-sim                      # 构建 iOS Simulator 移动端 .app
+just mobile-dev                            # 在 iOS 模拟器（默认 iPhone Duo）运行移动端
 just island-build                          # 构建 macOS Swift 灵动岛
 just island-test                           # 运行灵动岛单元测试
 go test ./internal/<pkg>/...               # 单跑受影响 Go 包测试

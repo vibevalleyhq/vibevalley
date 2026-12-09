@@ -10,7 +10,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -81,45 +81,45 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 				w.mu.RUnlock()
 				// Single 44px Papertrails toolbar with windowDrag
 				myui.Row().
-				DragWindow().
-				Style(
-					style.Height(44),
-					style.PaddingX(16),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Background(p.Page),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.Icon("bug", 14, p.Accent)
-						myui.Text(locales.DevtoolsDevtoolsInspector()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
-						components.PillBadge(fmt.Sprintf("epoch %d", s.Bridge.Epoch()), p)
-					})
+					DragWindow().
+					Style(
+						style.Height(44),
+						style.PaddingX(16),
+						style.Gap(8),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+						style.Background(p.Page),
+						style.BorderWidth(0, 0, 1, 0),
+						style.BorderColor(p.Line),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+							components.Icon("bug", 14, p.Accent)
+							myui.Text(locales.DevtoolsDevtoolsInspector()).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(13),
+								style.FontWeight(600),
+								style.TextColor(p.Ink),
+								style.SingleLine(true),
+							)
+							components.PillBadge(fmt.Sprintf("epoch %d", s.Bridge.Epoch()), p)
+						})
 
-					components.SegmentedControl([]components.SegmentedOption{
-						{ID: "slices", TestLabel: "6 Slices", Label: locales.Devtools6Slices()},
-						{ID: "layers", TestLabel: "LayerStack", Label: "LayerStack"},
-						{ID: "cache", TestLabel: "LayoutCache", Label: "LayoutCache"},
-						{ID: "vdp", TestLabel: "VDP Gates", Label: "VDP Gates"},
-						{ID: "optimistic", TestLabel: "Optimistic Queue", Label: locales.DevtoolsOptimisticQueue()},
-						{ID: "rpc", TestLabel: "RPC Diagnostics", Label: locales.DevtoolsRpcDiagnostics()},
-					}, tab, func(id string) {
-						w.mu.Lock()
-						w.DevToolsTab = id
-						w.mu.Unlock()
-						s.Bump()
-					}, p)
-				})
+						components.SegmentedControl([]components.SegmentedOption{
+							{ID: "slices", TestLabel: "6 Slices", Label: locales.Devtools6Slices()},
+							{ID: "layers", TestLabel: "LayerStack", Label: "LayerStack"},
+							{ID: "cache", TestLabel: "LayoutCache", Label: "LayoutCache"},
+							{ID: "vdp", TestLabel: "VDP Gates", Label: "VDP Gates"},
+							{ID: "optimistic", TestLabel: "Optimistic Queue", Label: locales.DevtoolsOptimisticQueue()},
+							{ID: "rpc", TestLabel: "RPC Diagnostics", Label: locales.DevtoolsRpcDiagnostics()},
+						}, tab, func(id string) {
+							w.mu.Lock()
+							w.DevToolsTab = id
+							w.mu.Unlock()
+							s.Bump()
+						}, p)
+					})
 			})
 
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
@@ -129,123 +129,123 @@ func (w *Workbench) renderDevToolsView(s *shell.Shell) {
 					tab := w.DevToolsTab
 					w.mu.RUnlock()
 					components.PageBody(components.PageWidthManage, p, func() {
-				myui.Column().
-					Style(style.Width(style.Percent(100)), style.Gap(12)).
-					Children(func() {
-							switch tab {
-							case "layers":
-								settingsCard(p, func() {
-									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
-										myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
-										components.ActionButton("Dismiss Top Layer (Esc)", components.ButtonSecondary, p).OnClick(func() {
-											s.Env.Layers.HandleEscape()
-											s.Bump()
-										})
-									})
-								})
-							case "cache":
-								stats := s.Env.LayoutCache.Stats()
-								settingsCard(p, func() {
-									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
-										myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
-											stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
-										components.ActionButton("Clear LayoutCache", components.ButtonSecondary, p).OnClick(func() {
-											s.Env.LayoutCache.Clear()
-											s.Bump()
-										})
-									})
-								})
-							case "vdp":
-								eps := env.DiscoverLocalDebugEndpoints(nil)
-								settingsCard(p, func() {
-									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
-										myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
-										for _, ep := range eps {
-											myui.Textf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel).Style(
-												style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
-										}
-									})
-								})
-							case "optimistic":
-								var pending []bridge.OptimisticIntent
-								for _, kind := range []protocol.SliceKind{
-									protocol.SliceKindBoard,
-									protocol.SliceKindSessions,
-									protocol.SliceKindCollab,
-									protocol.SliceKindInbox,
-									protocol.SliceKindOps,
-									protocol.SliceKindFarm,
-								} {
-									pending = append(pending, s.Bridge.Optimistic().PendingForSlice(kind)...)
-								}
-								settingsCard(p, func() {
-									myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
-										settingsSectionTitle(p, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
-										myui.Textf("Pending optimistic intents: %d", len(pending)).Style(
-											style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
-										for _, intent := range pending {
-											myui.Textf("[%s] %s — %s (reply seq=%d)",
-												intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq).Style(
-												style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
-										}
-									})
-								})
-							case "rpc":
-								renderDevToolsRPCDiagnostics(s, p, dst)
-							default:
-								board := s.Bridge.Board()
-								sessions := s.Bridge.Sessions()
-								collab := s.Bridge.Collab()
-								inbox := s.Bridge.Inbox()
-								ops := s.Bridge.Ops()
-								farm := s.Bridge.Farm()
-								rows := []struct {
-									name   string
-									seq    int64
-									detail string
-									tone   components.TagTone
-								}{
-									{"board", board.Seq, fmt.Sprintf("issues=%d · slots=%d/%d", len(board.Issues), board.BoardSummary.RunningSlots, board.BoardSummary.MaxRunning), components.TagToneOk},
-									{"sessions", sessions.Seq, fmt.Sprintf("sessions=%d · machines=%d", len(sessions.Sessions), len(sessions.Machines)), components.TagToneInfo},
-									{"collab", collab.Seq, fmt.Sprintf("unread=%d · connectors=%d", collab.ChannelSummary.UnreadTotal, len(collab.Connectors)), components.TagToneInfo},
-									{"inbox", inbox.Seq, fmt.Sprintf("items=%d · call=%s", len(inbox.Items), inbox.Call), components.TagToneWait},
-									{"ops", ops.Seq, fmt.Sprintf("crons=%d · mediaActive=%d", len(ops.Crons), ops.MediaSummary.ActiveCount), components.TagToneNeutral},
-									{"farm", farm.Seq, fmt.Sprintf("level=%d · plots=%d", farm.View.Level.Level, len(farm.View.Plots)), components.TagToneOk},
-								}
-								for _, row := range rows {
-									myui.Row().
-										Style(
-											style.PaddingX(16),
-											style.PaddingY(12),
-											style.Radius(components.DefaultRadii.LG),
-											style.Background(p.Page),
-											style.BorderWidth(1),
-											style.BorderColor(p.Line),
-											style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
-											style.Align(style.Center),
-											style.Justify(style.SpaceBetween),
-										).
-										Children(func() {
-											myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-												components.Tag(row.name, row.tone, p)
-												myui.Text(row.detail).Style(
-													style.Font(components.DefaultTypography.Mono),
-													style.FontSize(12),
-													style.TextColor(p.Ink),
-												)
+						myui.Column().
+							Style(style.Width(style.Percent(100)), style.Gap(12)).
+							Children(func() {
+								switch tab {
+								case "layers":
+									settingsCard(p, func() {
+										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+											settingsSectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
+											myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
+												style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+											components.ActionButton("Dismiss Top Layer (Esc)", components.ButtonSecondary, p).OnClick(func() {
+												s.Env.Layers.HandleEscape()
+												s.Bump()
 											})
-											components.PillBadge(fmt.Sprintf("seq=%d", row.seq), p)
 										})
+									})
+								case "cache":
+									stats := s.Env.LayoutCache.Stats()
+									settingsCard(p, func() {
+										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+											settingsSectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
+											myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
+												stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
+												style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+											components.ActionButton("Clear LayoutCache", components.ButtonSecondary, p).OnClick(func() {
+												s.Env.LayoutCache.Clear()
+												s.Bump()
+											})
+										})
+									})
+								case "vdp":
+									eps := env.DiscoverLocalDebugEndpoints(nil)
+									settingsCard(p, func() {
+										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+											settingsSectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
+											myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
+												style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+											for _, ep := range eps {
+												myui.Textf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel).Style(
+													style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+											}
+										})
+									})
+								case "optimistic":
+									var pending []bridge.OptimisticIntent
+									for _, kind := range []protocol.SliceKind{
+										protocol.SliceKindBoard,
+										protocol.SliceKindSessions,
+										protocol.SliceKindCollab,
+										protocol.SliceKindInbox,
+										protocol.SliceKindOps,
+										protocol.SliceKindFarm,
+									} {
+										pending = append(pending, s.Bridge.Optimistic().PendingForSlice(kind)...)
+									}
+									settingsCard(p, func() {
+										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
+											settingsSectionTitle(p, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
+											myui.Textf("Pending optimistic intents: %d", len(pending)).Style(
+												style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+											for _, intent := range pending {
+												myui.Textf("[%s] %s — %s (reply seq=%d)",
+													intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq).Style(
+													style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+											}
+										})
+									})
+								case "rpc":
+									renderDevToolsRPCDiagnostics(s, p, dst)
+								default:
+									board := s.Bridge.Board()
+									sessions := s.Bridge.Sessions()
+									collab := s.Bridge.Collab()
+									inbox := s.Bridge.Inbox()
+									ops := s.Bridge.Ops()
+									farm := s.Bridge.Farm()
+									rows := []struct {
+										name   string
+										seq    int64
+										detail string
+										tone   components.TagTone
+									}{
+										{"board", board.Seq, fmt.Sprintf("issues=%d · slots=%d/%d", len(board.Issues), board.BoardSummary.RunningSlots, board.BoardSummary.MaxRunning), components.TagToneOk},
+										{"sessions", sessions.Seq, fmt.Sprintf("sessions=%d · machines=%d", len(sessions.Sessions), len(sessions.Machines)), components.TagToneInfo},
+										{"collab", collab.Seq, fmt.Sprintf("unread=%d · connectors=%d", collab.ChannelSummary.UnreadTotal, len(collab.Connectors)), components.TagToneInfo},
+										{"inbox", inbox.Seq, fmt.Sprintf("items=%d · call=%s", len(inbox.Items), inbox.Call), components.TagToneWait},
+										{"ops", ops.Seq, fmt.Sprintf("crons=%d · mediaActive=%d", len(ops.Crons), ops.MediaSummary.ActiveCount), components.TagToneNeutral},
+										{"farm", farm.Seq, fmt.Sprintf("level=%d · plots=%d", farm.View.Level.Level, len(farm.View.Plots)), components.TagToneOk},
+									}
+									for _, row := range rows {
+										myui.Row().
+											Style(
+												style.PaddingX(16),
+												style.PaddingY(12),
+												style.Radius(components.DefaultRadii.LG),
+												style.Background(p.Page),
+												style.BorderWidth(1),
+												style.BorderColor(p.Line),
+												style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
+												style.Align(style.Center),
+												style.Justify(style.SpaceBetween),
+											).
+											Children(func() {
+												myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
+													components.Tag(row.name, row.tone, p)
+													myui.Text(row.detail).Style(
+														style.Font(components.DefaultTypography.Mono),
+														style.FontSize(12),
+														style.TextColor(p.Ink),
+													)
+												})
+												components.PillBadge(fmt.Sprintf("seq=%d", row.seq), p)
+											})
+									}
 								}
-							}
+							})
 					})
-				})
 				})
 			})
 		})

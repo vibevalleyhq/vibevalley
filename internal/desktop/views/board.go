@@ -165,6 +165,7 @@ type boardExtraState struct {
 	triageItems       []protocol.BacklogTriageSuggestion
 	triageLoaded      bool
 	triageLoading     bool
+	ux                *boardUXState
 }
 
 var boardExtraMu sync.Mutex
@@ -226,16 +227,16 @@ func (ex *boardExtraState) bumpModalMeta(s *shell.Shell) {
 	}
 }
 
-// HandleBoardKeyInput processes keyboard navigation & action shortcuts (j/k, h/l, c, Space/Enter, e, s, 1..6, ?, Esc).
+// HandleBoardKeyInput processes keyboard navigation & action shortcuts (j/k, h/l, c, Space/Enter, e, s, p, 1..6, ?, Cmd+Z, Esc).
 func (w *Workbench) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 	if s == nil || s.Bridge == nil {
 		return BoardKeyResult{}
 	}
-	board := s.Bridge.Board()
-	var issues []protocol.Issue
-	if board != nil {
-		issues = board.Issues
+	if strings.EqualFold(strings.TrimSpace(key), "cmd+z") {
+		return BoardKeyResult{Handled: w.UndoLastBoardAction(s)}
 	}
+	board := s.Bridge.Board()
+	issues := w.effectiveBoardIssues(board)
 	ex := getBoardExtra(w)
 	boardExtraMu.Lock()
 	if ex.kb.FocusedID == "" {
@@ -244,6 +245,10 @@ func (w *Workbench) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResu
 		w.mu.RUnlock()
 	}
 	res := HandleBoardKey(&ex.kb, issues, key)
+	ux := ensureBoardUXLocked(ex)
+	if ex.kb.FocusedID != "" {
+		ux.lastActiveIssueID = ex.kb.FocusedID
+	}
 	if res.OpenCreate {
 		ex.createOpen = true
 	} else if ex.kb.Overlay.Kind == OverlayNone && strings.EqualFold(strings.TrimSpace(key), "escape") {
@@ -255,16 +260,24 @@ func (w *Workbench) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResu
 		}
 		w.mu.Unlock()
 	}
+	focusedID := ex.kb.FocusedID
 	helpOpen := ex.kb.HelpOpen
 	boardExtraMu.Unlock()
 	if ex.helpOpenSig != nil {
 		ex.helpOpenSig.Set(helpOpen)
 	}
 
+	if res.OpenDetail && focusedID != "" {
+		w.selectBoardIssue(s, focusedID)
+	}
+	if res.PriorityIssueID != "" && res.NewPriority != "" {
+		w.SetIssuePriorityOptimistic(s, res.PriorityIssueID, res.NewPriority)
+	}
 	if res.MovedIssueID != "" && res.MoveToStatus != "" {
 		w.MoveIssueStatus(s, res.MovedIssueID, res.MoveToStatus)
 	}
 	if res.Handled {
+		ex.bumpChrome(s)
 		s.Bump()
 	}
 	return res
@@ -287,7 +300,7 @@ func (w *Workbench) ToggleIssueChecklistItem(s *shell.Shell, iss protocol.Issue,
 	if !ok {
 		return false
 	}
-	_ = w.UpdateBoardIssue(s, iss.Id, iss.Title, updated, iss.Priority)
+	_ = w.updateBoardIssueOptimistic(s, iss.Id, iss.Title, updated, iss.Priority)
 	return true
 }
 
@@ -360,15 +373,25 @@ func (w *Workbench) RequestChangesOnIssue(s *shell.Shell, iss protocol.Issue, re
 
 func (w *Workbench) selectBoardIssue(s *shell.Shell, issID protocol.IssueId) {
 	w.mu.Lock()
+	prevID := w.SelectedIssueID
 	w.SelectedIssueID = issID
 	w.mu.Unlock()
 	ex := getBoardExtra(w)
 	boardExtraMu.Lock()
 	ex.splitOpen = false
+	ux := ensureBoardUXLocked(ex)
+	if issID != "" {
+		ex.kb.FocusedID = issID
+		ux.lastActiveIssueID = issID
+	}
 	boardExtraMu.Unlock()
+	if s != nil && issID != prevID {
+		viewScrollState(s, "board:modal:left").ScrollTo(0, 0)
+		viewScrollState(s, "board:modal:right").ScrollTo(0, 0)
+	}
 	if s != nil && s.Bridge != nil && issID != "" {
 		if board := s.Bridge.Board(); board != nil {
-			for _, cand := range board.Issues {
+			for _, cand := range w.effectiveBoardIssues(board) {
 				if cand.Id == issID {
 					boardExtraMu.Lock()
 					if ex.editIssueID != cand.Id {
@@ -391,126 +414,22 @@ func (w *Workbench) selectBoardIssue(s *shell.Shell, issID protocol.IssueId) {
 
 // MoveIssueStatus dispatches an optimistic issue status transition via Bridge.CallOptimistic.
 func (w *Workbench) MoveIssueStatus(s *shell.Shell, issueID protocol.IssueId, to protocol.IssueStatus) {
-	if s == nil || s.Bridge == nil || issueID == "" {
-		return
-	}
-	w.mu.Lock()
-	w.NextLocalMsgSeq++
-	seq := w.NextLocalMsgSeq
-	w.mu.Unlock()
-
-	reqKey := fmt.Sprintf("board:move:%s:%s:%d", issueID, to, seq)
-	label := fmt.Sprintf("Move %s -> %s", issueID, to)
-	_, _ = s.Bridge.CallOptimistic(
-		context.Background(),
-		protocol.SliceKindBoard,
-		reqKey,
-		label,
-		protocol.EndpointIssueStatusUpdate.Op(),
-		protocol.IssueStatusUpdateInput{
-			Id:         string(issueID),
-			Status:     to,
-			RequestKey: &reqKey,
-		},
-	)
-	s.Bump()
+	w.moveIssueOptimistic(s, issueID, "", to, "", true)
 }
 
-// CreateBoardIssue dispatches issue.create to the live server.
+// CreateBoardIssue dispatches issue.create to the live server (inheriting BoardRepoFilter if repo is empty).
 func (w *Workbench) CreateBoardIssue(s *shell.Shell, title, desc, repo string, prio protocol.Priority) error {
-	if s == nil || s.Bridge == nil {
-		return nil
-	}
-	title = strings.TrimSpace(title)
-	if title == "" {
-		return nil
-	}
-	w.mu.Lock()
-	w.NextLocalMsgSeq++
-	seq := w.NextLocalMsgSeq
-	w.mu.Unlock()
-	reqKey := fmt.Sprintf("board:create:%d", seq)
-	req := protocol.IssueRequest{
-		Title:      title,
-		Priority:   &prio,
-		RequestKey: &reqKey,
-	}
-	if d := strings.TrimSpace(desc); d != "" {
-		req.Description = &d
-	}
-	if r := strings.TrimSpace(repo); r != "" {
-		req.Repo = &r
-	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), req)
-	ex := getBoardExtra(w)
-	boardExtraMu.Lock()
-	if err != nil {
-		ex.statusNotice = locales.BoardCreateFailed() + err.Error()
-	} else {
-		ex.createOpen = false
-		ex.createTitle.Set("")
-		ex.createDesc.Set("")
-		ex.statusNotice = locales.BoardIssueCreated()
-	}
-	boardExtraMu.Unlock()
-	s.Bump()
-	return err
+	return w.CreateBoardIssueWithContext(s, title, desc, repo, "", prio)
 }
 
 // UpdateBoardIssue dispatches issue.update with edited title, description, and priority.
 func (w *Workbench) UpdateBoardIssue(s *shell.Shell, id protocol.IssueId, title, desc string, prio protocol.Priority) error {
-	if s == nil || s.Bridge == nil || id == "" {
-		return nil
-	}
-	t := strings.TrimSpace(title)
-	d := strings.TrimSpace(desc)
-	req := protocol.IssueUpdateInput{
-		Id:       string(id),
-		Priority: &prio,
-	}
-	if t != "" {
-		req.Title = &t
-	}
-	if d != "" {
-		req.Description = &d
-	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueUpdate.Op(), req)
-	ex := getBoardExtra(w)
-	boardExtraMu.Lock()
-	if err != nil {
-		ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
-	} else {
-		ex.statusNotice = locales.BoardIssueUpdated()
-	}
-	boardExtraMu.Unlock()
-	s.Bump()
-	return err
+	return w.updateBoardIssueOptimistic(s, id, title, desc, prio)
 }
 
-// DeleteBoardIssue dispatches issue.delete and clears drawer selection on success.
+// DeleteBoardIssue dispatches issue.delete with Undo toast and clears drawer selection on success.
 func (w *Workbench) DeleteBoardIssue(s *shell.Shell, id protocol.IssueId) error {
-	if s == nil || s.Bridge == nil || id == "" {
-		return nil
-	}
-	_, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueDelete.Op(), protocol.IssueDeleteInput{Id: string(id)})
-	ex := getBoardExtra(w)
-	boardExtraMu.Lock()
-	ex.confirmDeleteID = ""
-	if err != nil {
-		ex.statusNotice = locales.BoardDeleteFailed() + err.Error()
-	} else {
-		ex.statusNotice = locales.BoardIssueDeleted()
-	}
-	boardExtraMu.Unlock()
-	if err == nil {
-		w.mu.Lock()
-		if w.SelectedIssueID == id {
-			w.SelectedIssueID = ""
-		}
-		w.mu.Unlock()
-	}
-	s.Bump()
-	return err
+	return w.deleteBoardIssueWithUndo(s, id)
 }
 
 // CommentOnBoardIssue dispatches issue.comment.create for the selected issue.
@@ -922,7 +841,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 		boardExtraMu.Unlock()
 		return v
 	})
-	modalShellMemo := myui.NewMemo(func() string {
+	modalOpenMemo := myui.NewMemo(func() bool {
 		trackSeqSig(s.BoardSeq)
 		trackShellRev(s)
 		_ = ex.modalRev.Get()
@@ -931,9 +850,12 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 		dragPhase := w.Drag.Phase
 		w.mu.RUnlock()
 		if sel == "" || dragPhase != DragIdle {
-			return ""
+			return false
 		}
-		return string(sel)
+		if board := s.Bridge.Board(); board != nil {
+			return findIssueByID(w.effectiveBoardIssues(board), sel) != nil
+		}
+		return false
 	})
 	overlayMemo := myui.NewMemo(func() string {
 		trackSeqSig(s.BoardSeq)
@@ -978,7 +900,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 
 				myui.Dynamic(func() {
 					trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+					trackShellRev(s)
 					_ = ex.chromeRev.Get()
 					w.mu.RLock()
 					scope := w.BoardScope
@@ -1042,7 +964,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 			}, func() {
 				myui.Dynamic(func() {
 					trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+					trackShellRev(s)
 					_ = ex.chromeRev.Get()
 					w.mu.RLock()
 					mode := w.BoardMode
@@ -1057,10 +979,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 						{ID: "schedule", Display: locales.BoardSchedule(), TestLabel: "Schedule"},
 						{ID: "calendar", Display: locales.CommonCalendar(), TestLabel: "Calendar"},
 					}, mode, false, func(next string) {
-						w.mu.Lock()
-						w.BoardMode = next
-						w.mu.Unlock()
-						ex.bumpChrome(s)
+						w.SwitchBoardMode(s, next)
 					}, p)
 
 					dispBg := p.Page
@@ -1118,7 +1037,7 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 
 			myui.Dynamic(func() {
 				trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+				trackShellRev(s)
 				_ = ex.chromeRev.Get()
 				w.mu.RLock()
 				filterOpen := w.BoardFilterOpen
@@ -1148,21 +1067,15 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 				w.renderBoardCreateBar(s, p, repoFilter)
 			})
 
-			w.renderBoardModesPersistent(s, p, ex)
+			w.renderBoardPriorityMenuBanner(s, p, ex)
+			w.renderBoardModesWithEmptyGuard(s, p, ex)
 
-			// Centered Issue Detail Modal overlay (keyed on modalShellMemo so typing never unmounts inputs).
+			// Centered Issue Detail Modal overlay (keyed on modalOpenMemo so Prev/Next keeps frame mounted & resets scroll).
 			myui.Dynamic(func() {
-				selID := protocol.IssueId(modalShellMemo.Get())
-				if selID == "" {
+				if !modalOpenMemo.Get() {
 					return
 				}
-				board := s.Bridge.Board()
-				if board == nil {
-					return
-				}
-				if findIssueByID(board.Issues, selID) != nil {
-					w.renderIssueDetailModal(s, p, selID)
-				}
+				w.renderIssueDetailModal(s, p)
 			})
 
 			// Quick-Peek modal (Space/Enter) & Keyboard Shortcuts help (?)
@@ -1423,48 +1336,14 @@ func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusC
 }
 
 func (w *Workbench) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette, col boardStatusColumn, snap boardRenderSnap) {
-	colStatus := col.Status
-	count := 0
-	for _, iss := range snap.filtered {
-		if normalizeBoardStatus(iss.Status) == colStatus {
-			count++
-		}
-	}
-	myui.Row().Style(
-		style.Height(22),
-		style.PaddingX(4),
-		style.Align(style.Center),
-		style.Justify(style.SpaceBetween),
-		style.Gap(6),
-	).Children(func() {
-		myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
-			statusMark(colStatus, 14, p)
-			components.EllipsisText(boardColumnTitle(s, col),
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-			)
-			countPill(count, p)
-		})
-		if snap.drag.Phase != DragIdle && snap.drag.FromStatus != colStatus {
-			myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
-				components.ActionButton("Hover "+col.EnLabel, components.ButtonGhost, p).OnClick(func() {
-					w.HoverIssueDrag(s, colStatus)
-				})
-				components.ActionButton("Drop "+col.EnLabel, components.ButtonPrimary, p).OnClick(func() {
-					w.HoverIssueDrag(s, colStatus)
-					w.DropIssueDrag(s, colStatus)
-				})
-			})
-		}
-	})
+	w.renderBoardKanbanLaneHeaderPolish(s, p, col, snap)
 }
 
 func (w *Workbench) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette, col boardStatusColumn, visibleCols []boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
+	effectiveFiltered, effectiveByID := w.effectiveBoardSnap(s, snap.board)
 	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
-	for _, iss := range snap.filtered {
+	for _, iss := range effectiveFiltered {
 		st := normalizeBoardStatus(iss.Status)
 		grouped[st] = append(grouped[st], iss)
 	}
@@ -1489,9 +1368,9 @@ func (w *Workbench) renderBoardKanbanLaneCards(s *shell.Shell, p components.Pale
 	var draggedIss protocol.Issue
 	hasDragged := false
 	if pointerDragActive && pointerDragID != "" {
-		draggedIss, hasDragged = snap.issueByID[pointerDragID]
+		draggedIss, hasDragged = effectiveByID[pointerDragID]
 	} else if snap.drag.Phase != DragIdle && snap.drag.IssueID != "" {
-		draggedIss, hasDragged = snap.issueByID[snap.drag.IssueID]
+		draggedIss, hasDragged = effectiveByID[snap.drag.IssueID]
 	}
 	colIssues := grouped[colStatus]
 	showLaneEndGhost := hasDragged &&
@@ -1506,7 +1385,7 @@ func (w *Workbench) renderBoardKanbanLaneCards(s *shell.Shell, p components.Pale
 					locales.BoardPickARepoAnd(),
 					locales.BoardNewIssue(),
 					"C",
-					func() { w.triggerNewIssue(s) },
+					func() { w.TriggerNewIssueInLane(s, colStatus) },
 					p,
 				)
 			} else {
@@ -1529,8 +1408,8 @@ func (w *Workbench) renderBoardKanbanLaneCards(s *shell.Shell, p components.Pale
 				continue
 			}
 			w.renderBoardIssueCard(
-				s, p, snap.board, iss, snap.issueByID,
-				iss.Id == snap.selectedID,
+				s, p, snap.board, iss, effectiveByID,
+				iss.Id == snap.selectedID || w.isBoardIssueFocused(iss.Id),
 				snap.drag.Phase != DragIdle && snap.drag.IssueID == iss.Id,
 			)
 		}
@@ -1600,7 +1479,10 @@ func (w *Workbench) renderBoardIssueCard(
 	}
 	hasAgent := iss.AssignedAgent != nil && *iss.AssignedAgent != ""
 	hasOwner := iss.Owner != nil && iss.Owner.Id != "" && (!hasAgent || iss.Owner.Id != *iss.AssignedAgent)
-	hasBottomRow := parentNum != "" || blockerNum != "" || len(iss.Tags) > 0 || hasAgent || hasOwner
+	hasBottomRow := parentNum != "" || blockerNum != "" || len(iss.Tags) > 0 || hasAgent || hasOwner ||
+		normalizeBoardStatus(iss.Status) == protocol.IssueStatusBacklog ||
+		normalizeBoardStatus(iss.Status) == protocol.IssueStatusTodo ||
+		normalizeBoardStatus(iss.Status) == protocol.IssueStatusInProgress
 
 	// TSX CardView.tsx:134-135: only show loud PriorityMark for urgent/high.
 	showPriority := iss.Priority == protocol.PriorityUrgent || iss.Priority == protocol.PriorityHigh
@@ -1733,8 +1615,40 @@ func (w *Workbench) renderBoardIssueCard(
 							softChip(fmt.Sprintf("+%d", len(iss.Tags)-shownTags), p.Side, p.Line, p.Faint, "", p.Faint)
 						}
 					})
-					if hasAgent || hasOwner {
+					if hasAgent || hasOwner || cardLane == protocol.IssueStatusBacklog || cardLane == protocol.IssueStatusTodo || cardLane == protocol.IssueStatusInProgress {
+						issCopy := iss
 						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
+							if cardLane == protocol.IssueStatusBacklog || cardLane == protocol.IssueStatusTodo || cardLane == protocol.IssueStatusInProgress {
+								myui.ButtonBase().
+									Label("card-start-projects-"+issID).
+									Tooltip(uxText(s, "在 Projects 开工", "Start in Projects")).
+									Style(
+										style.Direction(style.Horizontal),
+										style.Height(20),
+										style.PaddingX(6),
+										style.Gap(3),
+										style.Align(style.Center),
+										style.Radius(components.DefaultRadii.SM),
+										style.Background(p.Side),
+										style.BorderWidth(1),
+										style.BorderColor(p.Line),
+										style.Hover(style.Background(p.Selected), style.BorderColor(p.Accent)),
+										style.Cursor(style.CursorPointer),
+									).
+									OnClick(func() {
+										w.StartIssueInProjects(s, issCopy)
+									}).
+									Children(func() {
+										components.Icon("play", 9, p.Accent)
+										myui.Text(uxText(s, "开工", "Work")).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(10),
+											style.FontWeight(500),
+											style.TextColor(p.Ink),
+											style.SingleLine(true),
+										)
+									})
+							}
 							if hasOwner {
 								components.AgentAvatar(iss.Owner.Id, string(iss.Owner.Kind), 16, p)
 							}
@@ -1767,6 +1681,7 @@ func (w *Workbench) renderBoardList(
 	issueByID map[protocol.IssueId]protocol.Issue,
 	selectedID protocol.IssueId,
 ) {
+	issues, _ = w.effectiveBoardSnap(s, board)
 	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
 	for _, iss := range issues {
 		st := normalizeBoardStatus(iss.Status)
@@ -1774,126 +1689,126 @@ func (w *Workbench) renderBoardList(
 	}
 
 	myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
-					if len(issues) == 0 {
-						components.EmptyCard(
-							locales.BoardNoMatchingIssues(),
-							locales.BoardAdjustSearchOrFilters(),
-							locales.BoardNewIssue(),
-							"C",
-							func() { w.triggerNewIssue(s) },
-							p,
-						)
-						return
-					}
-					for _, col := range boardColumns {
-						colIssues := grouped[col.Status]
-						if len(colIssues) == 0 {
-							continue
+		if len(issues) == 0 {
+			components.EmptyCard(
+				locales.BoardNoMatchingIssues(),
+				locales.BoardAdjustSearchOrFilters(),
+				locales.BoardNewIssue(),
+				"C",
+				func() { w.triggerNewIssue(s) },
+				p,
+			)
+			return
+		}
+		for _, col := range boardColumns {
+			colIssues := grouped[col.Status]
+			if len(colIssues) == 0 {
+				continue
+			}
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.PaddingX(4)).Children(func() {
+					statusMark(col.Status, 14, p)
+					myui.Text(boardColumnTitle(s, col)).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(12),
+						style.FontWeight(500),
+						style.TextColor(p.Ink),
+					)
+					countPill(len(colIssues), p)
+				})
+				myui.Column().Style(
+					style.Width(style.Percent(100)),
+					style.Radius(components.DefaultRadii.LG),
+					style.Background(p.Card),
+					style.BorderWidth(1),
+					style.BorderColor(p.ShellBorder),
+					style.Overflow(style.Clip),
+				).Children(func() {
+					renderIssueRow := func(iss protocol.Issue) {
+						issID := iss.Id
+						bg := style.Transparent
+						if issID == selectedID || w.isBoardIssueFocused(issID) {
+							bg = p.Selected
 						}
-						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.PaddingX(4)).Children(func() {
-								statusMark(col.Status, 14, p)
-								myui.Text(boardColumnTitle(s, col)).Style(
+						dt := issueCompactDate(iss, board)
+						myui.ButtonBase().
+							Label("list-row-"+issID).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Height(40),
+								style.PaddingX(12),
+								style.Gap(10),
+								style.Align(style.Center),
+								style.Background(bg),
+								style.Hover(style.Background(p.Hover)),
+								style.Cursor(style.CursorPointer),
+							).
+							OnClick(func() {
+								w.selectBoardIssue(s, issID)
+							}).
+							Children(func() {
+								components.PriorityBars(string(iss.Priority), p)
+								myui.Textf("#%d", iss.Number).Style(
+									style.Width(36),
+									style.Font(components.DefaultTypography.Mono),
+									style.FontSize(11),
+									style.TextColor(p.Faint),
+									style.SingleLine(true),
+								)
+								myui.Text(iss.Title).Style(
+									style.Grow(1),
+									style.MinWidth(0),
 									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(12),
+									style.FontSize(13),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
+									style.SingleLine(true),
 								)
-								countPill(len(colIssues), p)
+								if iss.Repo != nil && *iss.Repo != "" {
+									softChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
+								}
+								if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
+									components.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)
+								}
+								if dt != "" {
+									myui.Text(dt).Style(
+										style.Font(components.DefaultTypography.Mono),
+										style.FontSize(11),
+										style.TextColor(p.Faint),
+										style.SingleLine(true),
+									)
+								}
+								if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
+									components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
+								}
 							})
-							myui.Column().Style(
-								style.Width(style.Percent(100)),
-								style.Radius(components.DefaultRadii.LG),
-								style.Background(p.Card),
-								style.BorderWidth(1),
-								style.BorderColor(p.ShellBorder),
-								style.Overflow(style.Clip),
-							).Children(func() {
-								renderIssueRow := func(iss protocol.Issue) {
-									issID := iss.Id
-									bg := style.Transparent
-									if issID == selectedID {
-										bg = p.Selected
-									}
-									dt := issueCompactDate(iss, board)
-									myui.ButtonBase().
-										Label("list-row-"+issID).
-										Style(
-											style.Direction(style.Horizontal),
-											style.Width(style.Percent(100)),
-											style.Height(40),
-											style.PaddingX(12),
-											style.Gap(10),
-											style.Align(style.Center),
-											style.Background(bg),
-											style.Hover(style.Background(p.Hover)),
-											style.Cursor(style.CursorPointer),
-										).
-										OnClick(func() {
-											w.selectBoardIssue(s, issID)
-										}).
-										Children(func() {
-											components.PriorityBars(string(iss.Priority), p)
-											myui.Textf("#%d", iss.Number).Style(
-												style.Width(36),
-												style.Font(components.DefaultTypography.Mono),
-												style.FontSize(11),
-												style.TextColor(p.Faint),
-												style.SingleLine(true),
-											)
-											myui.Text(iss.Title).Style(
-												style.Grow(1),
-												style.MinWidth(0),
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(13),
-												style.FontWeight(500),
-												style.TextColor(p.Ink),
-												style.SingleLine(true),
-											)
-											if iss.Repo != nil && *iss.Repo != "" {
-												softChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
-											}
-											if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
-												components.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)
-											}
-											if dt != "" {
-												myui.Text(dt).Style(
-													style.Font(components.DefaultTypography.Mono),
-													style.FontSize(11),
-													style.TextColor(p.Faint),
-													style.SingleLine(true),
-												)
-											}
-											if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-												components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
-											}
-										})
-								}
-								if len(colIssues) > 20 {
-									listH := min(float32(len(colIssues))*40, 480)
-									myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
-										widgets.VirtualList(p, widgets.VirtualListOptions[protocol.Issue, protocol.IssueId]{
-											Items:     colIssues,
-											Key:       func(it protocol.Issue) protocol.IssueId { return it.Id },
-											RowHeight: 40,
-											RenderRow: func(it protocol.Issue, _ myui.ListRow) {
-												renderIssueRow(it)
-											},
-										})
-									})
-								} else {
-									for i, iss := range colIssues {
-										if i > 0 {
-											components.Divider(p)
-										}
-										renderIssueRow(iss)
-									}
-								}
+					}
+					if len(colIssues) > 20 {
+						listH := min(float32(len(colIssues))*40, 480)
+						myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
+							widgets.VirtualList(p, widgets.VirtualListOptions[protocol.Issue, protocol.IssueId]{
+								Items:     colIssues,
+								Key:       func(it protocol.Issue) protocol.IssueId { return it.Id },
+								RowHeight: 40,
+								RenderRow: func(it protocol.Issue, _ myui.ListRow) {
+									renderIssueRow(it)
+								},
 							})
 						})
+					} else {
+						for i, iss := range colIssues {
+							if i > 0 {
+								components.Divider(p)
+							}
+							renderIssueRow(iss)
+						}
 					}
-					_ = issueByID
 				})
+			})
+		}
+		_ = issueByID
+	})
 }
 
 func (w *Workbench) renderBoardSchedule(
@@ -1903,10 +1818,7 @@ func (w *Workbench) renderBoardSchedule(
 	issues []protocol.Issue,
 	selectedID protocol.IssueId,
 ) {
-	byID := make(map[protocol.IssueId]protocol.Issue, len(issues))
-	for _, iss := range issues {
-		byID[iss.Id] = iss
-	}
+	issues, byID := w.effectiveBoardSnap(s, board)
 	sched := board.BoardSummary.Schedule
 
 	const dayMs int64 = 86_400_000
@@ -1955,31 +1867,31 @@ func (w *Workbench) renderBoardSchedule(
 			})
 
 			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					if len(sched.Scheduled) > 0 {
-						for _, entry := range sched.Scheduled {
-							iss, ok := byID[entry.IssueId]
-							if !ok {
-								continue
-							}
-							w.renderScheduleRow(s, p, iss, &entry.Span, iss.Id == selectedID, winStart, winEnd)
+				if len(sched.Scheduled) > 0 {
+					for _, entry := range sched.Scheduled {
+						iss, ok := byID[entry.IssueId]
+						if !ok {
+							continue
 						}
-					} else {
-						for _, iss := range issues {
-							var span *protocol.IssueScheduleSpan
-							if bi, ok := board.BoardSummary.ByIssue[iss.Id]; ok {
-								span = bi.Schedule
-							}
-							w.renderScheduleRow(s, p, iss, span, iss.Id == selectedID, winStart, winEnd)
+						w.renderScheduleRow(s, p, iss, &entry.Span, iss.Id == selectedID || w.isBoardIssueFocused(iss.Id), winStart, winEnd)
+					}
+				} else {
+					for _, iss := range issues {
+						var span *protocol.IssueScheduleSpan
+						if bi, ok := board.BoardSummary.ByIssue[iss.Id]; ok {
+							span = bi.Schedule
 						}
+						w.renderScheduleRow(s, p, iss, span, iss.Id == selectedID || w.isBoardIssueFocused(iss.Id), winStart, winEnd)
 					}
-					if len(issues) == 0 {
-						components.EmptyCard(
-							locales.BoardNoScheduledIssues(),
-							locales.BoardAddStartOrDue(),
-							"", "", nil, p,
-						)
-					}
-				})
+				}
+				if len(issues) == 0 {
+					components.EmptyCard(
+						locales.BoardNoScheduledIssues(),
+						locales.BoardAddStartOrDue(),
+						"", "", nil, p,
+					)
+				}
+			})
 		})
 }
 
@@ -2107,6 +2019,7 @@ func (w *Workbench) renderBoardCalendar(
 	issues []protocol.Issue,
 	selectedID protocol.IssueId,
 ) {
+	issues, _ = w.effectiveBoardSnap(s, board)
 	byDay := make(map[string][]protocol.Issue)
 	var dayKeys []string
 	var unscheduled []protocol.Issue
@@ -2139,82 +2052,87 @@ func (w *Workbench) renderBoardCalendar(
 			})
 
 			myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-					if len(dayKeys) == 0 && len(unscheduled) == 0 {
-						components.EmptyCard(locales.BoardCalendarIsEmpty(), "", "", "", nil, p)
-						return
-					}
-					for _, dk := range dayKeys {
-						dayIssues := byDay[dk]
-						myui.Column().Style(
-							style.Width(style.Percent(100)),
-							style.Padding(12),
-							style.Gap(8),
-							style.Radius(components.DefaultRadii.LG),
-							style.Background(p.Well),
-						).Children(func() {
-							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-								components.Icon("calendar", 12.5, p.Accent)
-								myui.Text(dk).Style(
-									style.Font(components.DefaultTypography.Mono),
+				if len(dayKeys) == 0 && len(unscheduled) == 0 {
+					components.EmptyCard(locales.BoardCalendarIsEmpty(), "", "", "", nil, p)
+					return
+				}
+				for _, dk := range dayKeys {
+					dayIssues := byDay[dk]
+					myui.Column().Style(
+						style.Width(style.Percent(100)),
+						style.Padding(12),
+						style.Gap(8),
+						style.Radius(components.DefaultRadii.LG),
+						style.Background(p.Well),
+					).Children(func() {
+						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+							components.Icon("calendar", 12.5, p.Accent)
+							myui.Text(dk).Style(
+								style.Font(components.DefaultTypography.Mono),
+								style.FontSize(12),
+								style.FontWeight(500),
+								style.TextColor(p.Ink),
+							)
+							countPill(len(dayIssues), p)
+						})
+						for _, iss := range dayIssues {
+							issID := iss.Id
+							border := p.ShellBorder
+							if issID == selectedID || w.isBoardIssueFocused(issID) {
+								border = p.Accent
+							}
+							myui.ButtonBase().Label("cal-item-"+issID).Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Padding(8, 10, 8, 10),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.Radius(components.DefaultRadii.LG),
+								style.Background(p.Card),
+								style.BorderWidth(1),
+								style.BorderColor(border),
+								style.Cursor(style.CursorPointer),
+							).OnClick(func() {
+								w.selectBoardIssue(s, issID)
+							}).Children(func() {
+								statusMark(normalizeBoardStatus(iss.Status), 13, p)
+								myui.Textf("#%d %s", iss.Number, iss.Title).Style(
+									style.Grow(1),
+									style.Font(components.DefaultTypography.Sans),
 									style.FontSize(12),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
+									style.SingleLine(true),
 								)
-								countPill(len(dayIssues), p)
-							})
-							for _, iss := range dayIssues {
-								issID := iss.Id
-								border := p.ShellBorder
-								if issID == selectedID {
-									border = p.Accent
+								if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
+									components.AgentAvatar(*iss.AssignedAgent, "worker", 18, p)
 								}
-								myui.ButtonBase().Label("cal-item-"+issID).Style(
-									style.Direction(style.Horizontal),
-									style.Width(style.Percent(100)),
-									style.Padding(8, 10, 8, 10),
-									style.Gap(8),
-									style.Align(style.Center),
-									style.Radius(components.DefaultRadii.LG),
-									style.Background(p.Card),
-									style.BorderWidth(1),
-									style.BorderColor(border),
-									style.Cursor(style.CursorPointer),
-								).OnClick(func() {
-									w.selectBoardIssue(s, issID)
-								}).Children(func() {
-									statusMark(normalizeBoardStatus(iss.Status), 13, p)
-									myui.Textf("#%d %s", iss.Number, iss.Title).Style(
-										style.Grow(1),
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(500),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
-									if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-										components.AgentAvatar(*iss.AssignedAgent, "worker", 18, p)
-									}
-								})
-							}
-						})
-					}
-					if len(unscheduled) > 0 {
-						myui.Textf("%s (%d)", locales.BoardUnscheduledIssues(), len(unscheduled)).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.TextColor(p.Muted),
-						)
-					}
-				})
+							})
+						}
+					})
+				}
+				if len(unscheduled) > 0 {
+					myui.Textf("%s (%d)", locales.BoardUnscheduledIssues(), len(unscheduled)).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(11),
+						style.TextColor(p.Muted),
+					)
+				}
+			})
 		})
 }
 
 func (w *Workbench) renderIssueDetailModal(
 	s *shell.Shell,
 	p components.Palette,
-	issID protocol.IssueId,
 ) {
 	ex := getBoardExtra(w)
+	currentIssID := func() protocol.IssueId {
+		w.mu.RLock()
+		id := w.SelectedIssueID
+		w.mu.RUnlock()
+		return id
+	}
 	closeModal := func() {
 		w.mu.Lock()
 		w.SelectedIssueID = ""
@@ -2243,20 +2161,14 @@ func (w *Workbench) renderIssueDetailModal(
 	})
 
 	lookupIssue := func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Issue, int) {
+		issID := currentIssID()
 		board := s.Bridge.Board()
 		if board == nil {
 			board = &protocol.BoardSlice{}
 		}
-		w.mu.RLock()
-		scope := w.BoardScope
-		repoFilter := w.BoardRepoFilter
-		w.mu.RUnlock()
-		if scope == "" {
-			scope = "all"
-		}
-		query := strings.TrimSpace(strings.ToLower(w.BoardFilter.Peek()))
-		filtered := filterBoardIssuesScoped(board.Issues, query, scope, repoFilter)
-		iss := findIssueByID(board.Issues, issID)
+		effectiveAll := w.effectiveBoardIssues(board)
+		filtered, _ := w.effectiveBoardSnap(s, board)
+		iss := findIssueByID(effectiveAll, issID)
 		posIdx := -1
 		for i := range filtered {
 			if filtered[i].Id == issID {
@@ -2330,7 +2242,7 @@ func (w *Workbench) renderIssueDetailModal(
 					// 44px Modal Top Bar: #Number + Status pill on left; Prev/Next + Drag + Close on right.
 					myui.Dynamic(func() {
 						trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+						trackShellRev(s)
 						_ = ex.modalMetaRev.Get()
 						iss, _, filtered, posIdx := lookupIssue()
 						if iss == nil {
@@ -2365,29 +2277,35 @@ func (w *Workbench) renderIssueDetailModal(
 								})
 
 								myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-									if posIdx >= 0 && len(filtered) > 1 {
+									if posIdx >= 0 && len(filtered) > 0 {
 										prevIdx := posIdx - 1
 										nextIdx := posIdx + 1
-										components.IconButton("back", locales.BoardPreviousIssue(), false, p).
-											Label("issue-modal-prev").
-											OnClick(func() {
-												if prevIdx >= 0 {
-													w.selectBoardIssue(s, filtered[prevIdx].Id)
-												}
-											})
-										myui.Textf("%d/%d", posIdx+1, len(filtered)).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(11),
-											style.TextColor(p.Faint),
-											style.PaddingX(4),
-										)
-										components.IconButton("next", locales.BoardNextIssue(), false, p).
-											Label("issue-modal-next").
-											OnClick(func() {
-												if nextIdx < len(filtered) {
-													w.selectBoardIssue(s, filtered[nextIdx].Id)
-												}
-											})
+										if len(filtered) > 1 {
+											components.IconButton("back", locales.BoardPreviousIssue(), false, p).
+												Label("issue-modal-prev").
+												OnClick(func() {
+													if prevIdx >= 0 {
+														w.selectBoardIssue(s, filtered[prevIdx].Id)
+													}
+												})
+										}
+										myui.Textf("%d / %d", posIdx+1, len(filtered)).
+											Label("issue-modal-position").
+											Style(
+												style.Font(components.DefaultTypography.Mono),
+												style.FontSize(11),
+												style.TextColor(p.Muted),
+												style.PaddingX(4),
+											)
+										if len(filtered) > 1 {
+											components.IconButton("next", locales.BoardNextIssue(), false, p).
+												Label("issue-modal-next").
+												OnClick(func() {
+													if nextIdx < len(filtered) {
+														w.selectBoardIssue(s, filtered[nextIdx].Id)
+													}
+												})
+										}
 									}
 									curID := iss.Id
 									curStatus := iss.Status
@@ -2416,12 +2334,214 @@ func (w *Workbench) renderIssueDetailModal(
 									style.Padding(20, 24),
 								).
 								Children(func() {
-									components.ScrollContainer(p, func() {
-										myui.Column().Style(style.Gap(16), style.Width(style.Percent(100))).Children(func() {
-											// Reactive Summary / Acceptance / Findings / Questions / Evidence header block
+									leftSV := components.ScrollContainer(p, func() {
+										myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
+											autoSaveIssue := func() {
+												iss, _, _, _ := lookupIssue()
+												if iss == nil {
+													return
+												}
+												nextTitle := ex.editTitle.Peek()
+												nextDesc := ex.editDesc.Peek()
+												if nextTitle == iss.Title && nextDesc == iss.Description {
+													return
+												}
+												boardExtraMu.Lock()
+												prio := ex.editPriority
+												boardExtraMu.Unlock()
+												_ = w.UpdateBoardIssue(s, iss.Id, nextTitle, nextDesc, prio)
+											}
+
+											// Seamless Linear/Notion-style inline Title + Description (never unmounts on s.Bump, auto-saves on blur)
+											myui.Column().Label("issue-edit-form").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+												titleIn := myui.TextInput(ex.editTitle)
+												titleIn.Label("issue-edit-title")
+												titleIn.Placeholder(locales.BoardIssueTitle())
+												titleIn.Style(
+													style.Width(style.Percent(100)),
+													style.Padding(4, 6),
+													style.Radius(components.DefaultRadii.SM),
+													style.Background(style.Transparent),
+													style.BorderWidth(0),
+													style.Hover(style.Background(p.Hover)),
+													style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(18),
+													style.FontWeight(600),
+													style.TextColor(p.Ink),
+												)
+												titleIn.OnFocusLeave(autoSaveIssue)
+
+												myui.Dynamic(func() {
+													if previewMemo.Get() {
+														myui.Dynamic(func() {
+															previewBody := ex.editDesc.Get()
+															if strings.TrimSpace(previewBody) == "" {
+																previewBody = locales.BoardNoDescription()
+															}
+															myui.Box().Label("issue-body-preview").Style(
+																style.Width(style.Percent(100)),
+																style.Padding(6, 6),
+																style.Radius(components.DefaultRadii.MD),
+																style.Background(p.Side),
+															).Children(func() {
+																myui.Text(previewBody).Style(
+																	style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.55), style.TextColor(p.Ink))
+															})
+														})
+														return
+													}
+													descIn := myui.TextAreaBase(ex.editDesc)
+													descIn.Label("issue-edit-desc")
+													descIn.Lines(3, 14)
+													descIn.Placeholder(locales.BoardMarkdownBodySupportsChecklists())
+													descIn.Style(
+														style.Width(style.Percent(100)),
+														style.MinHeight(64),
+														style.Padding(6, 6),
+														style.Radius(components.DefaultRadii.SM),
+														style.Background(style.Transparent),
+														style.BorderWidth(0),
+														style.Hover(style.Background(p.Hover.Alpha(0.5))),
+														style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
+														style.Font(components.DefaultTypography.Sans),
+														style.FontSize(13),
+														style.LineHeight(1.55),
+														style.TextColor(p.Ink),
+													)
+													descIn.OnFocusLeave(autoSaveIssue)
+												})
+
+												// Interactive markdown checklist items with instant progress bar (#053)
+												myui.Dynamic(func() {
+													trackSeqSig(s.BoardSeq)
+													trackShellRev(s)
+													checklist := ParseMarkdownChecklist(ex.editDesc.Get())
+													iss, _, _, _ := lookupIssue()
+													if len(checklist) > 0 && iss != nil {
+														checkedCount := 0
+														for _, it := range checklist {
+															if it.Checked {
+																checkedCount++
+															}
+														}
+														pct := float32(checkedCount) / float32(len(checklist)) * 100.0
+														myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
+															myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+																myui.Text(locales.BoardAcceptance()).Style(
+																	style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+																myui.Textf("%d/%d", checkedCount, len(checklist)).
+																	Label("issue-checklist-progress").
+																	Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+															})
+															myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
+																myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Accent))
+															})
+															issCopy := *iss
+															for _, item := range checklist {
+																cur := item
+																boxBg := p.Page
+																boxBorder := p.LineStrong
+																textCol := p.Ink
+																if cur.Checked {
+																	boxBg = p.Accent
+																	boxBorder = p.Accent
+																	textCol = p.Muted
+																}
+																myui.ButtonBase().
+																	Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
+																	Style(
+																		style.Direction(style.Horizontal),
+																		style.Width(style.Percent(100)),
+																		style.Padding(4, 6, 4, 6),
+																		style.Gap(8),
+																		style.Align(style.Center),
+																		style.Justify(style.Start),
+																		style.Radius(components.DefaultRadii.MD),
+																		style.Cursor(style.CursorPointer),
+																		style.Hover(style.Background(p.Hover)),
+																	).
+																	OnClick(func() {
+																		w.ToggleIssueChecklistItem(s, issCopy, cur.Index)
+																	}).
+																	Children(func() {
+																		myui.Box().Style(
+																			style.Width(15),
+																			style.Height(15),
+																			style.NoShrink(true),
+																			style.Align(style.Center),
+																			style.Justify(style.Center),
+																			style.Radius(components.DefaultRadii.SM),
+																			style.Background(boxBg),
+																			style.BorderWidth(1),
+																			style.BorderColor(boxBorder),
+																		).Children(func() {
+																			if cur.Checked {
+																				components.Icon("check", 10, p.OnAccent)
+																			}
+																		})
+																		textAttrs := []style.Attr{
+																			style.Grow(1),
+																			style.MinWidth(0),
+																			style.Font(components.DefaultTypography.Sans),
+																			style.FontSize(12),
+																			style.TextColor(textCol),
+																		}
+																		if cur.Checked {
+																			textAttrs = append(textAttrs, style.Strikethrough(true))
+																		}
+																		myui.Text(cur.Text).Style(textAttrs...)
+																	})
+															}
+														})
+													}
+												})
+
+												myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
+													myui.Dynamic(func() {
+														modeLbl := locales.BoardPreview()
+														modeIcon := "show"
+														if previewMemo.Get() {
+															modeLbl = locales.CommonEdit()
+															modeIcon = "edit"
+														}
+														components.ActionButtonWithIcon(modeIcon, modeLbl, components.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
+															boardExtraMu.Lock()
+															ex.bodyPreviewMode = !ex.bodyPreviewMode
+															boardExtraMu.Unlock()
+															ex.bumpModalMeta(s)
+														})
+													})
+													components.ActionButtonWithIcon("generate", locales.BoardRefine(), components.ButtonGhost, p).Label("issue-refine").OnClick(func() {
+														_ = w.RefineBoardIssue(s, currentIssID(), ex.editDesc.Peek())
+													})
+													components.ActionButtonWithIcon("attach", locales.BoardAttach(), components.ButtonGhost, p).Label("issue-attach").OnClick(func() {
+														curID := currentIssID()
+														if s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
+															w.attachPickedIssueFiles(s, curID, paths)
+														}) {
+															return
+														}
+														var issNum int64
+														if curIss, _, _, _ := lookupIssue(); curIss != nil {
+															issNum = curIss.Number
+														}
+														noteBody := fmt.Sprintf("# Issue #%d\n%s\n", issNum, ex.editTitle.Peek())
+														_ = w.AttachIssueFile(s, curID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
+													})
+													components.ActionButtonWithIcon("add", locales.BoardSplitSubIssues(), components.ButtonGhost, p).Label("issue-split-toggle").OnClick(func() {
+														boardExtraMu.Lock()
+														ex.splitOpen = !ex.splitOpen
+														boardExtraMu.Unlock()
+														ex.bumpModalMeta(s)
+													})
+												})
+											})
+
+											// Reactive Notice / Acceptance / Findings / Questions / Evidence block
 											myui.Dynamic(func() {
 												trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+												trackShellRev(s)
 												_ = ex.modalMetaRev.Get()
 												iss, _, _, _ := lookupIssue()
 												if iss == nil {
@@ -2431,30 +2551,21 @@ func (w *Workbench) renderIssueDetailModal(
 												notice := ex.statusNotice
 												boardExtraMu.Unlock()
 
-												myui.Column().Style(style.Gap(12), style.Width(style.Percent(100))).Children(func() {
-													myui.Text(iss.Title).Style(
-														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(17),
-														style.FontWeight(600),
-														style.LineHeight(1.35),
-														style.TextColor(p.Ink),
-													)
+												hasMeta := notice != "" ||
+													(iss.Acceptance != nil && iss.Acceptance.Total > 0) ||
+													len(iss.Findings) > 0 ||
+													len(iss.Questions) > 0 ||
+													iss.DeliveryEvidence != nil || iss.PullRequest != nil
+												if !hasMeta {
+													return
+												}
 
+												myui.Column().Style(style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 													if notice != "" {
 														myui.Text(notice).Style(
 															style.Font(components.DefaultTypography.Sans),
 															style.FontSize(11),
 															style.TextColor(p.Accent),
-														)
-													}
-
-													desc := strings.TrimSpace(iss.Description)
-													if desc != "" {
-														myui.Text(desc).Style(
-															style.Font(components.DefaultTypography.Sans),
-															style.FontSize(13),
-															style.LineHeight(1.55),
-															style.TextColor(p.Ink),
 														)
 													}
 
@@ -2520,165 +2631,23 @@ func (w *Workbench) renderIssueDetailModal(
 																style.TextColor(p.Muted),
 															)
 															for _, q := range iss.Questions {
-																myui.Text("• "+q.Question).Style(
-																	style.Font(components.DefaultTypography.Sans),
-																	style.FontSize(12),
-																	style.TextColor(p.Ink),
-																)
-															}
-														})
-													}
-
-													if iss.DeliveryEvidence != nil || iss.PullRequest != nil {
-														myui.Column().Label("issue-delivery-evidence").Style(style.Gap(6)).Children(func() {
-															myui.Text(locales.BoardDeliveryEvidence()).Style(
-																style.Font(components.DefaultTypography.Sans),
-																style.FontSize(11),
-																style.FontWeight(500),
-																style.TextColor(p.Muted),
-															)
-															myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-																if iss.PullRequest != nil {
-																	components.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
-																}
-																if iss.DeliveryEvidence != nil {
-																	if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
-																		components.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
-																	}
-																	if iss.DeliveryEvidence.Check != nil {
-																		components.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
-																	}
-																}
-															})
-														})
-													}
-												})
-											})
-
-											components.Divider(p)
-
-											// Inline Multiline Markdown Body Editor (never unmounts TextAreaBase on s.Bump)
-											myui.Column().Label("issue-edit-form").Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-												myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-													myui.Text(locales.BoardBodyChecklistMarkdown()).Style(
-														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(11),
-														style.FontWeight(500),
-														style.TextColor(p.Muted),
-													)
-													myui.Dynamic(func() {
-														modeLbl := locales.BoardPreview()
-														if previewMemo.Get() {
-															modeLbl = locales.CommonEdit()
-														}
-														components.ActionButton(modeLbl, components.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
-															boardExtraMu.Lock()
-															ex.bodyPreviewMode = !ex.bodyPreviewMode
-															boardExtraMu.Unlock()
-															ex.bumpModalMeta(s)
-														})
-													})
-												})
-
-												myui.Dynamic(func() {
-													if previewMemo.Get() {
-														myui.Dynamic(func() {
-															previewBody := ex.editDesc.Get()
-															if strings.TrimSpace(previewBody) == "" {
-																previewBody = locales.BoardNoDescription()
-															}
-															myui.Box().Label("issue-body-preview").Style(
-																style.Width(style.Percent(100)),
-																style.Padding(10),
-																style.Radius(components.DefaultRadii.LG),
-																style.Background(p.Side),
-																style.BorderWidth(1),
-																style.BorderColor(p.Line),
-															).Children(func() {
-																myui.Text(previewBody).Style(
-																	style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.5), style.TextColor(p.Ink))
-															})
-														})
-														return
-													}
-													titleIn := myui.TextInput(ex.editTitle)
-													titleIn.Label("issue-edit-title")
-													titleIn.Placeholder(locales.BoardIssueTitle())
-													titleIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12))
-
-													descIn := myui.TextAreaBase(ex.editDesc)
-													descIn.Label("issue-edit-desc")
-													descIn.Lines(4, 14)
-													descIn.Placeholder(locales.BoardMarkdownBodySupportsChecklists())
-													descIn.Style(
-														style.Width(style.Percent(100)),
-														style.MinHeight(88),
-														style.Padding(8, 10, 8, 10),
-														style.Radius(components.DefaultRadii.MD),
-														style.Background(p.Page),
-														style.BorderWidth(1),
-														style.BorderColor(p.Line),
-														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(12),
-														style.LineHeight(1.5),
-														style.TextColor(p.Ink),
-													)
-												})
-
-												// Interactive markdown checklist items persisted via issue.update
-												myui.Dynamic(func() {
-													trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
-													checklist := ParseMarkdownChecklist(ex.editDesc.Get())
-													iss, _, _, _ := lookupIssue()
-													if len(checklist) > 0 && iss != nil {
-														myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
-															issCopy := *iss
-															for _, item := range checklist {
-																cur := item
-																mark := "[ ]"
-																if cur.Checked {
-																	mark = "[x]"
-																}
-																components.ActionButton(mark+" "+cur.Text, components.ButtonGhost, p).
-																	Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
-																	OnClick(func() {
-																		w.ToggleIssueChecklistItem(s, issCopy, cur.Index)
+																myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+																	myui.Box().Style(style.PaddingTop(3), style.NoShrink(true)).Children(func() {
+																		components.Icon("info", 11, p.Muted)
 																	})
+																	myui.Text(q.Question).Style(
+																		style.Grow(1),
+																		style.MinWidth(0),
+																		style.Font(components.DefaultTypography.Sans),
+																		style.FontSize(12),
+																		style.TextColor(p.Ink),
+																	)
+																})
 															}
 														})
 													}
-												})
 
-												myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-													components.ActionButton(locales.CommonSave2(), components.ButtonPrimary, p).Label("issue-save-update").OnClick(func() {
-														boardExtraMu.Lock()
-														prio := ex.editPriority
-														boardExtraMu.Unlock()
-														_ = w.UpdateBoardIssue(s, issID, ex.editTitle.Peek(), ex.editDesc.Peek(), prio)
-													})
-													components.ActionButton(locales.BoardRefine(), components.ButtonSecondary, p).Label("issue-refine").OnClick(func() {
-														_ = w.RefineBoardIssue(s, issID, ex.editDesc.Peek())
-													})
-													components.ActionButtonWithIcon("attach", locales.BoardAttach(), components.ButtonSecondary, p).Label("issue-attach").OnClick(func() {
-														if s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
-															w.attachPickedIssueFiles(s, issID, paths)
-														}) {
-															return
-														}
-														var issNum int64
-														if curIss, _, _, _ := lookupIssue(); curIss != nil {
-															issNum = curIss.Number
-														}
-														noteBody := fmt.Sprintf("# Issue #%d\n%s\n", issNum, ex.editTitle.Peek())
-														_ = w.AttachIssueFile(s, issID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
-													})
-													components.ActionButton(locales.BoardSplitSubIssues(), components.ButtonSecondary, p).Label("issue-split-toggle").OnClick(func() {
-														boardExtraMu.Lock()
-														ex.splitOpen = !ex.splitOpen
-														boardExtraMu.Unlock()
-														ex.bumpModalMeta(s)
-													})
+													w.renderIssueEvidenceCollapsible(s, p, iss)
 												})
 											})
 
@@ -2716,7 +2685,7 @@ func (w *Workbench) renderIssueDetailModal(
 													)
 													myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 														components.ActionButton(locales.BoardSplitSubIssues(), components.ButtonPrimary, p).Label("issue-split-submit").OnClick(func() {
-															_ = w.SplitBoardIssue(s, issID, ex.splitDraft.Peek())
+															_ = w.SplitBoardIssue(s, currentIssID(), ex.splitDraft.Peek())
 														})
 														components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
 															boardExtraMu.Lock()
@@ -2728,16 +2697,17 @@ func (w *Workbench) renderIssueDetailModal(
 												})
 											})
 
-											// Dynamic Attachments, Timeline, Diff, Trajectory, and Comments
+											// Dynamic Attachments and collapsible Activity/Timeline/Diff/Comments (#016)
 											myui.Dynamic(func() {
 												trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+												trackShellRev(s)
 												_ = ex.modalMetaRev.Get()
+												curID := currentIssID()
 												boardExtraMu.Lock()
-												localAtts := append([]boardAttachmentItem(nil), ex.localAttachments[issID]...)
-												localComments := append([]boardCommentItem(nil), ex.localComments[issID]...)
-												tl := ex.timelineByIssue[issID]
-												ch := ex.diffByIssue[issID]
+												localAtts := append([]boardAttachmentItem(nil), ex.localAttachments[curID]...)
+												localComments := append([]boardCommentItem(nil), ex.localComments[curID]...)
+												tl := ex.timelineByIssue[curID]
+												ch := ex.diffByIssue[curID]
 												boardExtraMu.Unlock()
 
 												if len(localAtts) > 0 {
@@ -2749,93 +2719,7 @@ func (w *Workbench) renderIssueDetailModal(
 												}
 
 												components.Divider(p)
-
-												// Timeline Milestones + Git Diff Summary + Session Trajectory + Comments
-												myui.Column().Label("issue-activity-timeline").Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-													if tl != nil && len(tl.Milestones) > 0 {
-														myui.Column().Label("issue-timeline-milestones").Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-															myui.Text(locales.BoardTimeline()).Style(
-																style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-															for _, m := range tl.Milestones {
-																myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-																	myui.Text(formatShortDay(m.At)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-																	txt := m.Text
-																	if m.Who != nil && *m.Who != "" {
-																		txt = *m.Who + " · " + txt
-																	}
-																	myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-																})
-															}
-														})
-													}
-
-													if ch != nil {
-														myui.Column().Label("issue-diff-panel").Style(
-															style.Gap(4),
-															style.Padding(8, 10, 8, 10),
-															style.Radius(components.DefaultRadii.MD),
-															style.Background(p.Side),
-															style.BorderWidth(1),
-															style.BorderColor(p.Line),
-															style.Width(style.Percent(100)),
-														).Children(func() {
-															myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-																myui.Text(locales.BoardDiffFiles()).Style(
-																	style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-																if ch.Branch != nil && *ch.Branch != "" {
-																	components.PillBadge(*ch.Branch, p)
-																}
-															})
-															if len(ch.Files) == 0 && len(ch.Uncommitted) == 0 {
-																myui.Text(locales.BoardNoDiffChanges()).Style(
-																	style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
-															} else {
-																for _, cf := range ch.Files {
-																	myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-																		myui.Text(cf.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
-																		myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
-																	})
-																}
-																for _, uc := range ch.Uncommitted {
-																	myui.Textf("[%s] %s", uc.Status, uc.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
-																}
-															}
-														})
-													}
-
-													myui.Text(locales.BoardActivityTrajectoryComments()).Style(
-														style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-													if sessSlice := s.Bridge.Sessions(); sessSlice != nil {
-														for _, sess := range sessSlice.Sessions {
-															if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == issID {
-																myui.Row().Style(
-																	style.Width(style.Percent(100)),
-																	style.Padding(6, 8, 6, 8),
-																	style.Gap(6),
-																	style.Align(style.Center),
-																	style.Radius(components.DefaultRadii.MD),
-																	style.Background(p.Side),
-																).Children(func() {
-																	components.StatusDot(6, p.Water)
-																	myui.Textf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag).Style(
-																		style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Ink))
-																})
-															}
-														}
-													}
-													for _, cm := range localComments {
-														myui.Column().Style(
-															style.Width(style.Percent(100)),
-															style.Padding(8, 10, 8, 10),
-															style.Gap(2),
-															style.Radius(components.DefaultRadii.MD),
-															style.Background(p.Side),
-														).Children(func() {
-															myui.Text(cm.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-															myui.Text(cm.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-														})
-													}
-												})
+												w.renderIssueActivityCollapsible(s, p, curID, tl, ch, localComments)
 											})
 
 											// Comment composer + Voice Dictate hook -> issue.comment.create (never rebuilt on s.Bump)
@@ -2845,30 +2729,31 @@ func (w *Workbench) renderIssueDetailModal(
 													cIn.Placeholder(locales.BoardWriteAComment())
 													cIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
 													cIn.OnSubmit(func() {
-														_ = w.CommentOnBoardIssue(s, issID, ex.commentDraft.Peek())
+														_ = w.CommentOnBoardIssue(s, currentIssID(), ex.commentDraft.Peek())
 													})
 													myui.Dynamic(func() {
 														trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+														trackShellRev(s)
 														voiceActive := s.Voice != nil && s.Voice.Snapshot().Active
 														components.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 															if s.Voice != nil {
 																if s.Voice.Snapshot().Active {
 																	s.Voice.StopCall()
 																} else {
-																	s.Voice.StartCall("issue-dictate-" + string(issID))
+																	s.Voice.StartCall("issue-dictate-" + string(currentIssID()))
 																}
 															}
 															ex.bumpModalMeta(s)
 														})
 													})
 													components.ActionButton(locales.BoardPost(), components.ButtonSecondary, p).Label("issue-comment-send").OnClick(func() {
-														_ = w.CommentOnBoardIssue(s, issID, ex.commentDraft.Peek())
+														_ = w.CommentOnBoardIssue(s, currentIssID(), ex.commentDraft.Peek())
 													})
 												})
 											})
 										})
 									})
+									leftSV.TrackScroll(viewScrollState(s, "board:modal:left"))
 								})
 
 							// Right Properties & Actions Rail (268px, bg-side, border-l)
@@ -2883,27 +2768,27 @@ func (w *Workbench) renderIssueDetailModal(
 									style.Padding(16),
 								).
 								Children(func() {
-									components.ScrollContainer(p, func() {
+									rightSV := components.ScrollContainer(p, func() {
 										myui.Dynamic(func() {
 											trackSeqSig(s.BoardSeq)
-		trackShellRev(s)
+											trackShellRev(s)
 											_ = ex.modalMetaRev.Get()
 											iss, board, _, _ := lookupIssue()
 											if iss == nil {
 												return
 											}
+											curID := iss.Id
 											boardExtraMu.Lock()
 											editPrio := ex.editPriority
 											if ex.editIssueID != iss.Id {
 												editPrio = iss.Priority
 											}
-											confirmDel := ex.confirmDeleteID == iss.Id
 											statusMenuOpen := ex.kb.StatusMenuOpen
 											boardExtraMu.Unlock()
 
 											var subIssues []protocol.Issue
 											var blocksIssues []protocol.Issue
-											for _, other := range board.Issues {
+											for _, other := range w.effectiveBoardIssues(board) {
 												if other.Parent != nil && *other.Parent == iss.Id {
 													subIssues = append(subIssues, other)
 												}
@@ -2913,19 +2798,24 @@ func (w *Workbench) renderIssueDetailModal(
 											}
 
 											myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
-												// Action bar: Accept / Request Changes (in_review) or Dispatch to Agent (backlog/todo)
+												// Action bar: Start in Projects (#102), Accept / Request Changes, Dispatch, Status
 												normStatus := normalizeBoardStatus(iss.Status)
 												myui.Row().Label("issue-review-dispatch-bar").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 													issCopy := *iss
+													components.ActionButtonWithIcon("play", uxText(s, "在 Projects 开工", "Start in Projects"), components.ButtonPrimary, p).
+														Label("issue-start-projects").
+														OnClick(func() {
+															w.StartIssueInProjects(s, issCopy)
+														})
 													if normStatus == protocol.IssueStatusInReview {
-														components.ActionButton(locales.BoardAccept(), components.ButtonPrimary, p).Label("issue-accept").OnClick(func() {
+														components.ActionButton(locales.BoardAccept(), components.ButtonSecondary, p).Label("issue-accept").OnClick(func() {
 															w.AcceptReviewIssue(s, issCopy)
 														})
-														components.ActionButton(locales.BoardRequestChanges(), components.ButtonSecondary, p).Label("issue-request-changes").OnClick(func() {
+														components.ActionButton(locales.BoardRequestChanges(), components.ButtonGhost, p).Label("issue-request-changes").OnClick(func() {
 															w.RequestChangesOnIssue(s, issCopy, ex.commentDraft.Peek())
 														})
 													} else if normStatus == protocol.IssueStatusTodo || normStatus == protocol.IssueStatusBacklog {
-														components.ActionButton(locales.BoardDispatchToAgent(), components.ButtonPrimary, p).Label("issue-dispatch-agent").OnClick(func() {
+														components.ActionButton(locales.BoardDispatchToAgent(), components.ButtonSecondary, p).Label("issue-dispatch-agent").OnClick(func() {
 															w.DispatchIssueToAgent(s, issCopy)
 														})
 													}
@@ -2960,7 +2850,7 @@ func (w *Workbench) renderIssueDetailModal(
 																		boardExtraMu.Lock()
 																		ex.kb.StatusMenuOpen = false
 																		boardExtraMu.Unlock()
-																		w.MoveIssueStatus(s, issID, target)
+																		w.MoveIssueStatus(s, curID, target)
 																	})
 															}
 														})
@@ -2989,13 +2879,13 @@ func (w *Workbench) renderIssueDetailModal(
 															mv := moves[i]
 															target := mv.To
 															components.ActionButton(issueStatusLabel(s, target), components.ButtonSecondary, p).OnClick(func() {
-																w.MoveIssueStatus(s, issID, target)
+																w.MoveIssueStatus(s, curID, target)
 															})
 														}
 													})
 												})
 
-												// Priority selector
+												// Priority selector (instant optimistic save #053)
 												myui.Column().Style(style.Gap(6)).Children(func() {
 													myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 														components.PriorityBars(string(editPrio), p)
@@ -3012,10 +2902,7 @@ func (w *Workbench) renderIssueDetailModal(
 															components.ActionButton(strings.ToUpper(string(prVal)), variant, p).
 																Label("issue-edit-prio-" + string(prVal)).
 																OnClick(func() {
-																	boardExtraMu.Lock()
-																	ex.editPriority = prVal
-																	boardExtraMu.Unlock()
-																	ex.bumpModalMeta(s)
+																	w.SetIssuePriorityOptimistic(s, curID, prVal)
 																})
 														}
 													})
@@ -3068,81 +2955,29 @@ func (w *Workbench) renderIssueDetailModal(
 													}
 												}
 
-												// Sub-issues & Dependency Links
-												if len(iss.BlockedBy) > 0 || len(blocksIssues) > 0 || len(subIssues) > 0 {
-													components.Divider(p)
-													myui.Column().Label("issue-dependencies").Style(style.Gap(6)).Children(func() {
-														myui.Text(locales.BoardSubIssuesDependencies()).Style(
-															style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-														if len(iss.BlockedBy) > 0 {
-															myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-																myui.Text(locales.BoardBlockedBy()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
-																for _, bid := range iss.BlockedBy {
-																	targetID := bid
-																	lbl := string(bid)
-																	if bIss := findIssueByID(board.Issues, bid); bIss != nil {
-																		lbl = fmt.Sprintf("#%d %s", bIss.Number, bIss.Title)
-																	}
-																	components.ActionButton(lbl, components.ButtonGhost, p).
-																		Label("dep-blockedby-" + string(targetID)).
-																		Style(style.MaxWidth(180)).
-																		OnClick(func() {
-																			w.selectBoardIssue(s, targetID)
-																		})
-																}
-															})
-														}
-														if len(blocksIssues) > 0 {
-															myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-																myui.Text(locales.BoardBlocks()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
-																for _, blk := range blocksIssues {
-																	targetID := blk.Id
-																	components.ActionButton(fmt.Sprintf("#%d", blk.Number), components.ButtonGhost, p).Label("dep-blocks-" + string(targetID)).OnClick(func() {
-																		w.selectBoardIssue(s, targetID)
-																	})
-																}
-															})
-														}
-														if len(subIssues) > 0 {
-															myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-																myui.Text(locales.BoardSubIssues()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-																for _, sub := range subIssues {
-																	targetID := sub.Id
-																	components.ActionButton(fmt.Sprintf("#%d", sub.Number), components.ButtonGhost, p).Label("dep-sub-" + string(targetID)).OnClick(func() {
-																		w.selectBoardIssue(s, targetID)
-																	})
-																}
-															})
-														}
-													})
-												}
+												// Sub-issues & Dependency Links (collapsible #016)
+												w.renderIssueDependenciesCollapsible(s, p, board, iss, blocksIssues, subIssues)
 
 												components.Divider(p)
 
-												// Delete issue with two-step confirm -> issue.delete
+												// Cancel / Delete issue with Undo toast over confirmation (#064)
 												myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-													if confirmDel {
-														components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).Label("issue-delete-confirm").OnClick(func() {
-															_ = w.DeleteBoardIssue(s, issID)
-														})
-														components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
-															boardExtraMu.Lock()
-															ex.confirmDeleteID = ""
-															boardExtraMu.Unlock()
-															ex.bumpModalMeta(s)
-														})
-													} else {
-														components.ActionButton(locales.BoardDeleteIssue(), components.ButtonGhost, p).Label("issue-delete").OnClick(func() {
-															boardExtraMu.Lock()
-															ex.confirmDeleteID = issID
-															boardExtraMu.Unlock()
-															ex.bumpModalMeta(s)
-														})
+													if normStatus != protocol.IssueStatusCanceled {
+														components.ActionButton(uxText(s, "取消工单", "Cancel Issue"), components.ButtonGhost, p).
+															Label("issue-cancel-btn").
+															OnClick(func() {
+																w.MoveIssueStatus(s, curID, protocol.IssueStatusCanceled)
+																closeModal()
+															})
 													}
+													components.ActionButton(locales.BoardDeleteIssue(), components.ButtonGhost, p).Label("issue-delete").OnClick(func() {
+														_ = w.DeleteBoardIssue(s, curID)
+													})
 												})
 											})
 										})
 									})
+									rightSV.TrackScroll(viewScrollState(s, "board:modal:right"))
 								})
 						})
 				})
@@ -3151,6 +2986,10 @@ func (w *Workbench) renderIssueDetailModal(
 
 func (w *Workbench) renderBoardCreateBar(s *shell.Shell, p components.Palette, repoFilter string) {
 	ex := getBoardExtra(w)
+	targetStatus := w.currentCreateStatus()
+	submitCreate := func() {
+		_ = w.CreateBoardIssueWithContext(s, ex.createTitle.Peek(), ex.createDesc.Peek(), repoFilter, targetStatus, protocol.PriorityMedium)
+	}
 	myui.Row().
 		Label("board-create-bar").
 		Style(
@@ -3167,14 +3006,18 @@ func (w *Workbench) renderBoardCreateBar(s *shell.Shell, p components.Palette, r
 		Children(func() {
 			tIn := myui.TextInput(ex.createTitle)
 			tIn.Placeholder(locales.BoardNewIssueTitle())
-			tIn.Style(style.Width(280), style.Height(28), style.FontSize(12))
+			tIn.Style(style.Width(260), style.Height(28), style.FontSize(12))
 			tIn.AutoFocus(myui.FocusOptions{PreventScroll: true})
+			tIn.OnSubmit(submitCreate)
 			dIn := myui.TextInput(ex.createDesc)
 			dIn.Placeholder(locales.BoardOptionalDescription())
 			dIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-			components.ActionButton(locales.BoardCreate(), components.ButtonPrimary, p).Label("board-create-submit").OnClick(func() {
-				_ = w.CreateBoardIssue(s, ex.createTitle.Peek(), ex.createDesc.Peek(), repoFilter, protocol.PriorityMedium)
-			})
+			dIn.OnSubmit(submitCreate)
+			if repoFilter != "" {
+				softChip(repoFilter, p.OkSoft, p.Accent.Alpha(0.35), p.OkInk, "repos", p.OkInk)
+			}
+			softChip(issueStatusLabel(s, targetStatus), p.Side, p.Line, p.Muted, "issues", p.Muted)
+			components.ActionButton(locales.BoardCreate(), components.ButtonPrimary, p).Label("board-create-submit").OnClick(submitCreate)
 			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
 				boardExtraMu.Lock()
 				ex.createOpen = false
@@ -3277,9 +3120,12 @@ func (w *Workbench) renderBoardShortcutsModal(s *shell.Shell, p components.Palet
 			myui.Column().Label("shortcuts").Style(style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
 				for _, pair := range [][2]string{
 					{"j / k", locales.BoardNextPreviousIssue()},
-					{"h / l", locales.BoardMoveIssueLaneLeft()},
-					{"Space / Enter", locales.BoardQuickPeekModal()},
+					{"h / l", uxText(s, "左右切换泳道列", "Switch Kanban column left / right")},
+					{"Shift+H / L", locales.BoardMoveIssueLaneLeft()},
+					{"Enter / Space", uxText(s, "打开工单详情 / 快速预览", "Open detail / Quick peek")},
 					{"s + 1..6", locales.BoardOpenStatusMenu()},
+					{"p + 1..4", uxText(s, "快速修改优先级", "Quick change priority")},
+					{"Cmd+Z", uxText(s, "撤销上次移动或删除", "Undo last move or delete")},
 					{"c / e / Esc", locales.BoardCreateEditClose()},
 				} {
 					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {

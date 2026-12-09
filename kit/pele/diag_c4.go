@@ -9,7 +9,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_c4() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramC4,
 		Section: "c4",

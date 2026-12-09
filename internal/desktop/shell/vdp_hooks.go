@@ -9,7 +9,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
-	"vibevalley.dev/vibevalley/internal/protocol"
+	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
 
 // TerminalGridSnapshot captures the visible character grid of an active embedded PTY terminal.
@@ -29,7 +29,7 @@ type VDPHooks struct {
 	ClosePaneHandler     func(kind string, tabID *uint64, titleContains string) error
 	CommandRunner        func(command string) error
 	SaveHandler          func() error
-	ActionDispatcher     func(action protocol.HostAction) error
+	ActionDispatcher     func(action hostproto.HostAction) error
 	RootProvider         func() *myui.Tester
 }
 
@@ -244,7 +244,7 @@ func (s *Shell) TriggerVDPSave() (bool, error) {
 }
 
 // SetVDPActionDispatcher registers a callback for VDP Shell.dispatchAction.
-func (s *Shell) SetVDPActionDispatcher(fn func(action protocol.HostAction) error) {
+func (s *Shell) SetVDPActionDispatcher(fn func(action hostproto.HostAction) error) {
 	if s == nil {
 		return
 	}
@@ -254,12 +254,12 @@ func (s *Shell) SetVDPActionDispatcher(fn func(action protocol.HostAction) error
 }
 
 // DispatchVDPAction invokes the registered VDP host-action dispatcher, if any.
-func (s *Shell) DispatchVDPAction(action protocol.HostAction) (bool, error) {
+func (s *Shell) DispatchVDPAction(action hostproto.HostAction) (bool, error) {
 	if s == nil {
 		return false, nil
 	}
 	vdpHooksMu.RLock()
-	var fn func(protocol.HostAction) error
+	var fn func(hostproto.HostAction) error
 	if h, ok := vdpHooksByShell[s]; ok {
 		fn = h.ActionDispatcher
 	}

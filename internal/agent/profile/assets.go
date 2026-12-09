@@ -1,17 +1,16 @@
 package profile
 
 import (
-	"embed"
 	"encoding/json"
+	"io/fs"
 	"path"
 	"sort"
 	"strings"
+
+	"vibevalley.dev/vibevalley/assets"
 )
 
-//go:embed all:assets
-var embeddedAssets embed.FS
-
-// Prompts holds the orchestrator & workplace prompt templates loaded from assets/prompts.json.
+// Prompts holds the orchestrator & workplace prompt templates loaded from server/agent/prompts.json.
 type Prompts struct {
 	System    string     `json:"system"`
 	Agent     string     `json:"agent"`
@@ -34,25 +33,13 @@ type Workplaces struct {
 
 // LoadPrompts decodes the embedded orchestrator/workplace prompt templates.
 func LoadPrompts() (Prompts, error) {
-	raw, err := embeddedAssets.ReadFile("assets/prompts.json")
-	if err != nil {
-		return Prompts{}, err
-	}
-	var p Prompts
-	if err := json.Unmarshal(raw, &p); err != nil {
-		return Prompts{}, err
-	}
-	return p, nil
+	return assets.ReadServerJSON[Prompts]("agent/prompts.json")
 }
 
-// BuiltInTemplateIDs returns the ordered list of built-in template IDs from templates/index.json.
+// BuiltInTemplateIDs returns the ordered list of built-in template IDs from agent/templates/index.json.
 func BuiltInTemplateIDs() []string {
-	raw, err := embeddedAssets.ReadFile("assets/templates/index.json")
+	ids, err := assets.ReadServerJSON[[]string]("agent/templates/index.json")
 	if err != nil {
-		return nil
-	}
-	var ids []string
-	if err := json.Unmarshal(raw, &ids); err != nil {
 		return nil
 	}
 	return ids
@@ -107,9 +94,9 @@ type EmbeddedSkillEntry struct {
 	Body        string
 }
 
-// ReadBuiltInSkillEntries loads all built-in skills from assets/skills/<id>/SKILL[.en].md.
+// ReadBuiltInSkillEntries loads all built-in skills from agent/skills/<id>/SKILL[.en].md.
 func ReadBuiltInSkillEntries(locale string) []EmbeddedSkillEntry {
-	entries, err := embeddedAssets.ReadDir("assets/skills")
+	entries, err := fs.ReadDir(assets.ServerFS(), "agent/skills")
 	if err != nil {
 		return nil
 	}
@@ -126,10 +113,10 @@ func ReadBuiltInSkillEntries(locale string) []EmbeddedSkillEntry {
 		var raw []byte
 		var readErr error
 		if en {
-			raw, readErr = embeddedAssets.ReadFile(path.Join("assets/skills", id, "SKILL.en.md"))
+			raw, readErr = assets.ReadServerFile(path.Join("agent/skills", id, "SKILL.en.md"))
 		}
 		if readErr != nil || len(raw) == 0 {
-			raw, readErr = embeddedAssets.ReadFile(path.Join("assets/skills", id, "SKILL.md"))
+			raw, readErr = assets.ReadServerFile(path.Join("agent/skills", id, "SKILL.md"))
 		}
 		if readErr != nil {
 			continue
@@ -149,7 +136,8 @@ func ReadBuiltInSkillEntries(locale string) []EmbeddedSkillEntry {
 	return out
 }
 
-// ReadEmbeddedAsset reads a file relative to assets/ (e.g. "presets.json").
+// ReadEmbeddedAsset reads a file relative to server/agent/ (e.g. "presets.json").
 func ReadEmbeddedAsset(rel string) ([]byte, error) {
-	return embeddedAssets.ReadFile(path.Join("assets", rel))
+	var _ = json.Unmarshal
+	return assets.ReadServerFile(path.Join("agent", rel))
 }

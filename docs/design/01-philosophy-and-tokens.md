@@ -53,7 +53,7 @@
 | --- | --- | --- |
 | 进行中（运行/同步/检测） | `water`：`info` 标签、`water` 状态点 | 以 `water` 表其他含义 |
 | 文字链接 | `link` 配下划线；动作入口用按钮组件 | 蓝字链接 |
-| 编号、计数、实体引用（`#10`、`W-03`） | 中性胶囊（`neutral` 标签、`CountPill`）；Markdown `#12` 与 `[[note:…]]` 走 `internal/rich/issue_chip.go` | 蓝底或蓝字编号 |
+| 编号、计数、实体引用（`#10`、`W-03`） | 中性胶囊（`neutral` 标签、`CountPill`）；Markdown `#12` 与 `[[note:…]]` 走 `internal/client/rich/issue_chip.go` | 蓝底或蓝字编号 |
 
 - 等宽字体仅用于代码、路径与 ID；数字、时间、计数与 KPI 使用正文字体配等宽数字对齐（`tabular-nums`）。长路径家目录缩为 `~` 并中间截断，悬停与复制保留全路径。
 - **对比度与截断**：正文与操作入口满足 WCAG AA；`wheat` 徽标配深棕字 `bark-900` (`#2f1f13`，双主题对比度高于 `7:1`)，`ok-ink`/`warn-ink` 配对应软底。

@@ -1,10 +1,10 @@
 # 验收应用
 
-[验收](../SKILL.md)分册：在隔离环境启动 MyGo 原生桌面端（`cmd/vibevalley`）与 macOS 灵动岛（`apps/island`），经 VDP 回环门（`internal/desktop/vdp/`）验证界面状态与打包产物。
+[验收](../SKILL.md)分册：在隔离环境启动 MyGo 原生桌面端（`cmd/vibevalley`）或移动端模拟器（`cmd/vibevalley-mobile`）与 macOS 灵动岛（`apps/island`），经 VDP 回环门（`internal/client/vdp/`）验证界面状态与打包产物。
 
 ## 什么时候用
 
-- 改了 `internal/desktop/`、`internal/rich/`、`kit/ui/`、`kit/pixel/`、`apps/island/` 或 `assets/`。
+- 改了 `internal/client/`、`internal/desktop/`、`internal/mobile/`、`kit/ui/`、`kit/pixel/`、`apps/island/` 或 `assets/`。
 - 纯函数/纯单测已覆盖的改动跑 `go test ./internal/desktop/...` 即可。
 
 ## 准备

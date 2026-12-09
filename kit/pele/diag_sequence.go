@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func init() {
+func registerDiag_sequence() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramSequence,
 		Section: "sequence",

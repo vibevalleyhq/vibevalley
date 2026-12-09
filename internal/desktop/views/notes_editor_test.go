@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -164,10 +164,8 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 		t.Fatalf("expected sh.Bump() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
 	}
 
-	// Open "/" slash menu inside inline editor -> keeps focus/draft until item selected or saved.
-	if err := tester.Click("notes-block-save"); err != nil {
-		t.Fatalf("click notes-block-save: %v", err)
-	}
+	// Press Escape to commit inline edit seamlessly (Notion-style, no separate Save button).
+	tester.Key(0, myui.KeyEscape)
 	tester.Frame()
 
 	tr.mu.Lock()

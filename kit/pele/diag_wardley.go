@@ -2271,7 +2271,7 @@ func (m *WardleyModel) draw(sec *YamlMap, ctx *RenderContext, plotW, naturalW fl
 	}, content.String())
 }
 
-func init() {
+func registerDiag_wardley() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramWardley,
 		Section: "wardley-beta",

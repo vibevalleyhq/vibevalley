@@ -19,6 +19,7 @@ import (
 	agentmem "vibevalley.dev/vibevalley/internal/agent/memory"
 	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/storesql"
 	"vibevalley.dev/vibevalley/kit/agent/durable"
@@ -538,8 +539,8 @@ func (b *Bridge) MachineWSHandler(auth gateway.RemoteAuth) http.Handler {
 		connCtx, cancel := context.WithCancel(r.Context())
 		defer cancel()
 
-		incoming := make(chan protocol.MachineWireFrame, wsChannelBuffer)
-		outgoing := make(chan protocol.MachineWireFrame, wsChannelBuffer)
+		incoming := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
+		outgoing := make(chan machineproto.MachineWireFrame, wsChannelBuffer)
 		b.Machines.AcceptConnection(incoming, outgoing)
 
 		writeDone := make(chan struct{})
@@ -565,7 +566,7 @@ func (b *Bridge) MachineWSHandler(auth gateway.RemoteAuth) http.Handler {
 		})
 
 		for {
-			var frame protocol.MachineWireFrame
+			var frame machineproto.MachineWireFrame
 			if err := ws.ReadJSON(connCtx, &frame); err != nil {
 				break
 			}

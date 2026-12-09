@@ -7,7 +7,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_mindmap() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramMindmap,
 		Section: "mindmap",

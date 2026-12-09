@@ -172,29 +172,29 @@ func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (ic
 	switch mode {
 	case protocol.SessionPermissionModeAcceptEdits:
 		if zh {
-			return "edit", "自动改文件", "自动批准文件修改，命令执行前仍询问"
+			return "edit", "自动改文件", "仅自动读写工作区内文件，执行命令仍需确认"
 		}
-		return "edit", "Accept edits", "Approve file edits automatically; ask before running commands"
+		return "edit", "Accept edits", "Auto-edit workspace files only; ask before running commands"
 	case protocol.SessionPermissionModeBypass:
 		if zh {
-			return "bolt", "自动放行", "自动批准常规命令与文件修改"
+			return "bolt", "自动放行", "自动批准常规命令与文件修改，无需逐次确认"
 		}
-		return "bolt", "Auto", "Approve routine commands & edits automatically"
+		return "bolt", "Auto", "Auto-approve routine commands & file edits without prompting"
 	case protocol.SessionPermissionModePlan:
 		if zh {
-			return "log", "先给方案", "先输出执行方案，批准后再实施"
+			return "log", "先给方案", "仅只读分析并输出方案，批准后再修改文件"
 		}
-		return "log", "Plan", "Propose a plan for approval before editing"
+		return "log", "Plan", "Analyze and propose a plan first; edit only after approval"
 	case protocol.SessionPermissionModeReadOnly:
 		if zh {
-			return "show", "只读模式", "仅允许读取与检索，禁止修改工作区"
+			return "show", "只读模式", "仅允许读取与检索，禁止修改工作区或执行写命令"
 		}
-		return "show", "Read-only", "Inspect and search only; block workspace edits"
+		return "show", "Read-only", "Inspect and search only; block workspace edits and writes"
 	default:
 		if zh {
-			return "lock", "询问权限", "执行命令或修改文件前先询问确认"
+			return "lock", "询问权限", "写入文件与执行命令需逐次确认"
 		}
-		return "lock", "Ask", "Ask before running commands or editing files"
+		return "lock", "Ask", "Ask before editing files or running commands"
 	}
 }
 
@@ -993,7 +993,7 @@ func SlashMenu(p components.Palette, s *shell.Shell, st *projectsViewState, opts
 						style.Hover(style.Background(p.Hover)),
 					).
 					OnClick(func() {
-						st.executeSlashItem(s, opts.Repo, opts.SessionID, item)
+						st.executeSlashItemWithUX(s, opts.Repo, opts.SessionID, item)
 					}).
 					Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -1025,26 +1025,12 @@ func SlashMenu(p components.Palette, s *shell.Shell, st *projectsViewState, opts
 // MentionMenu renders the `@` workspace file & agent autocomplete popup above ChatComposer.
 func MentionMenu(p components.Palette, s *shell.Shell, st *projectsViewState, opts ChatComposerOptions, query string) {
 	var treeFiles []MentionFileItem
-	var gitFiles []string
+	var changes []projectGitChange
 	if opts.Repo != nil {
 		treeFiles = FlattenTreeFiles(opts.Repo.Tree)
-		for _, ch := range opts.Repo.Changes {
-			gitFiles = append(gitFiles, ch.Path)
-		}
+		changes = opts.Repo.Changes
 	}
-	ranked := PrioritizeMentionFiles(treeFiles, opts.OpenFileTabs, gitFiles)
-	for _, ag := range opts.Agents {
-		name := strings.TrimSpace(ag.Name)
-		if name == "" {
-			name = ag.Id
-		}
-		ranked = append(ranked, MentionFileItem{
-			Path:  name,
-			Name:  name,
-			Badge: MentionBadgeAgent,
-			Kind:  "agent",
-		})
-	}
+	ranked, gitStatusMap := rankMentionFilesGitFirst(treeFiles, opts.OpenFileTabs, changes, opts.Agents)
 	filtered := FilterMentionFiles(ranked, query, 8)
 	if len(filtered) == 0 {
 		return
@@ -1101,7 +1087,9 @@ func MentionMenu(p components.Palette, s *shell.Shell, st *projectsViewState, op
 								style.SingleLine(true),
 							)
 						})
-						if cur.Badge != MentionBadgeNone {
+						if gitCode := gitStatusMap[filepath.ToSlash(cur.Path)]; gitCode != "" {
+							renderMentionGitBadge(p, gitCode)
+						} else if cur.Badge != MentionBadgeNone {
 							components.PillBadge(string(cur.Badge), p)
 						}
 					})
@@ -1778,38 +1766,25 @@ func renderChatModelPopover(p components.Palette, s *shell.Shell, st *projectsVi
 							myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
 								for _, lvl := range effortLevels {
 									cur := lvl
+									lbl, desc, tip := chatThoughtLevelMeta(cur, zh)
 									active := opts.ActiveEffort == cur || (opts.ActiveEffort == "" && cur == "medium")
-									bg := p.Side
-									fg := p.Muted
+									bg, fg := p.Side, p.Muted
 									if active {
-										bg = p.Selected
-										fg = p.Ink
+										bg, fg = p.Selected, p.Ink
 									}
 									myui.ButtonBase().
 										Label("chat-thought-level-"+cur).
-										Style(
-											style.Grow(1),
-											style.Padding(4, 8, 4, 8),
-											style.Align(style.Center),
-											style.Justify(style.Center),
-											style.Radius(6),
-											style.Background(bg),
-											style.Cursor(style.CursorPointer),
-											style.Hover(style.Background(p.Hover)),
-										).
-										OnClick(func() {
-											st.selectChatEffortRPC(s, opts.SessionID, cur)
-										}).
+										Tooltip(tip).
+										Style(style.Direction(style.Vertical), style.Grow(1), style.Padding(4, 6, 4, 6), style.Gap(1), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+										OnClick(func() { st.selectChatEffortRPC(s, opts.SessionID, cur) }).
 										Children(func() {
-											myui.Text(chatThoughtDisplayLabel(cur, zh)).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(11),
-												style.FontWeight(500),
-												style.TextColor(fg),
-											)
+											myui.Text(lbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+											myui.Text(desc).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(9.5), style.TextColor(p.Faint), style.SingleLine(true))
 										})
 								}
 							})
+							_, _, activeEffortTip := chatThoughtLevelMeta(opts.ActiveEffort, zh)
+							myui.Text(activeEffortTip).Style(style.Padding(2, 6, 0, 6), style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Muted))
 						})
 				})
 		})
@@ -1840,6 +1815,7 @@ func renderChatPermissionMenu(p components.Palette, s *shell.Shell, st *projects
 				}
 				myui.ButtonBase().
 					Label("chat-permission-mode-"+string(cur)).
+					Tooltip(label+" — "+hint).
 					Style(
 						style.Direction(style.Horizontal),
 						style.Width(style.Percent(100)),
@@ -1885,6 +1861,21 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 
 	myui.Column().
 		Label("chat-composer").
+		OnShortcut(myui.Cmd, myui.KeyL, func() { st.focusComposerInput() }).
+		OnShortcut(0, myui.KeySlash, func() {
+			if !st.isComposerFocused() {
+				st.focusComposerInput()
+			}
+		}).
+		OnShortcut(myui.Cmd, myui.KeyPeriod, func() { st.stopActiveTurnIfWorking(s) }).
+		OnShortcut(myui.Shift, myui.KeyTab, func() { st.cyclePermissionModeUX(s) }).
+		OnShortcut(myui.Cmd, myui.KeyBracketLeft, func() { st.cycleActiveRepoSession(s, -1) }).
+		OnShortcut(myui.Cmd, myui.KeyBracketRight, func() { st.cycleActiveRepoSession(s, 1) }).
+		OnShortcut(myui.Cmd|myui.Alt, myui.KeyUp, func() { st.cycleActiveRepoSession(s, -1) }).
+		OnShortcut(myui.Cmd|myui.Alt, myui.KeyDown, func() { st.cycleActiveRepoSession(s, 1) }).
+		OnShortcut(myui.Cmd, myui.KeyN, func() { st.openNewSessionOptimistic(s, nil) }).
+		OnShortcut(myui.Cmd, myui.KeyW, func() { st.archiveActiveSessionWithUndo(s) }).
+		OnShortcut(0, myui.KeyEscape, func() { st.handleComposerEscapeStop(s) }).
 		Style(
 			style.NoShrink(true),
 			style.Width(style.Percent(100)),
@@ -2057,25 +2048,39 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 									})
 							})
 
-							// Optional top parts/attachments strip
+							// Optional top parts/attachments + smart pasted snippets strip + double-Esc stop arm hint
 							myui.Dynamic(func() {
 								opts := readOpts()
 								draft := st.ChatDraft.Get()
 								AttachmentThumbs(p, s, st, opts.PendingAttachIDs, opts.PendingAttachName, draft)
+								renderPastedSnippetChips(p, s, st)
+								if opts.Working && st.isEscStopArmed() {
+									msg := "Press Esc again to stop current turn"
+									if s != nil && s.Locale == protocol.LocaleZh {
+										msg = "再按一次 Esc 停止当前轮次"
+									}
+									myui.Row().Label("chat-esc-stop-hint").Style(style.Width(style.Percent(100)), style.Padding(4, 12, 4, 12), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
+										components.Icon("stop", 11, p.WarnInk)
+										myui.Text(msg).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.WarnInk))
+									})
+								}
 							})
 
 							// Persistent borderless multi-line TextArea directly on bg-page (min-h=48, grows to 6 lines)
 							inp := myui.TextAreaBase(st.ChatDraft)
+							st.mu.Lock()
+							st.ux.ComposerInputRef = inp.Element
+							st.mu.Unlock()
 							inp.Lines(1, 6)
 							inp.OnPaste(func(pastedText string) bool {
 								imgs := platform.ClipboardReadPastedImages(pastedText)
-								if len(imgs) == 0 {
-									return false
+								if len(imgs) > 0 {
+									for _, img := range imgs {
+										st.attachBytesRPC(s, img.Name, img.Mime, img.Data)
+									}
+									return true
 								}
-								for _, img := range imgs {
-									st.attachBytesRPC(s, img.Name, img.Mime, img.Data)
-								}
-								return true
+								return st.handleSmartPaste(s, pastedText)
 							})
 							inp.Placeholder(func() string {
 								opts := readOpts()
@@ -2103,6 +2108,9 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								}
 								st.DraftBySessionID[key] = val
 								st.lastDraftSessionKey = key
+								if trimmed := strings.TrimSpace(val); trimmed != "" && !strings.HasPrefix(trimmed, "/") {
+									st.ux.LastNonSlashDraft = val
+								}
 								if st.HistoryIdx > 0 && val != st.HistoryRecalled {
 									st.HistoryIdx = 0
 									st.HistoryRecalled = ""
@@ -2114,7 +2122,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 									return
 								}
 								repo, sid := st.activeSessionTarget()
-								st.submitChatComposer(s, repo, sid)
+								st.submitComposerWithUX(s, repo, sid)
 							})
 							inp.OnTextKey(func(ev myui.TextKey) bool {
 								if inp.Composing() {
@@ -2149,7 +2157,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 													st.mu.Lock()
 													st.AutocompleteIdx = 0
 													st.mu.Unlock()
-													st.executeSlashItem(s, opts.Repo, opts.SessionID, chosen)
+													st.executeSlashItemWithUX(s, opts.Repo, opts.SessionID, chosen)
 													return true
 												}
 											case myui.KeyEscape:
@@ -2162,21 +2170,12 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 										}
 									} else if mq, ok := MentionQuery(draft); ok {
 										var treeFiles []MentionFileItem
-										var gitFiles []string
+										var changes []projectGitChange
 										if opts.Repo != nil {
 											treeFiles = FlattenTreeFiles(opts.Repo.Tree)
-											for _, ch := range opts.Repo.Changes {
-												gitFiles = append(gitFiles, ch.Path)
-											}
+											changes = opts.Repo.Changes
 										}
-										ranked := PrioritizeMentionFiles(treeFiles, opts.OpenFileTabs, gitFiles)
-										for _, ag := range opts.Agents {
-											name := strings.TrimSpace(ag.Name)
-											if name == "" {
-												name = ag.Id
-											}
-											ranked = append(ranked, MentionFileItem{Path: name, Name: name, Badge: MentionBadgeAgent, Kind: "agent"})
-										}
+										ranked, _ := rankMentionFilesGitFirst(treeFiles, opts.OpenFileTabs, changes, opts.Agents)
 										filtered := FilterMentionFiles(ranked, mq, 8)
 										if len(filtered) > 0 {
 											switch ev.Key {
@@ -2247,83 +2246,24 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 									}
 								}
 
-								// Prompt history recall with ↑/↓ only when caret is on first (↑) / last (↓) line
-								// and draft is empty or actively cycling unmodified recalled history.
-								if (ev.Key == myui.KeyUp || ev.Key == myui.KeyDown) && ev.Mods == 0 {
-									_, caret := inp.TextSelection()
-									caret = max(0, min(caret, len(draft)))
-									onFirstLine := !strings.Contains(draft[:caret], "\n")
-									onLastLine := !strings.Contains(draft[caret:], "\n")
-									st.mu.Lock()
-									histActive := st.HistoryIdx > 0 && draft == st.HistoryRecalled
-									if st.HistoryIdx > 0 && draft != st.HistoryRecalled {
-										st.HistoryIdx = 0
-										st.HistoryRecalled = ""
-									}
-									sid := opts.SessionID
-									var userMsgs []string
-									for _, sev := range st.SessionEvents[sid] {
-										if sev.Type == protocol.SessionEventTypeUserMessage && strings.TrimSpace(sev.Text) != "" {
-											userMsgs = append(userMsgs, sev.Text)
-										}
-									}
-									if len(userMsgs) > 0 && (strings.TrimSpace(draft) == "" || histActive) {
-										if ev.Key == myui.KeyUp && onFirstLine {
-											if st.HistoryIdx == 0 {
-												st.HistorySavedDraft = draft
-											}
-											if st.HistoryIdx < len(userMsgs) {
-												st.HistoryIdx++
-												val := userMsgs[len(userMsgs)-st.HistoryIdx]
-												st.HistoryRecalled = val
-												key := sessionDraftKey(opts.Repo, sid)
-												if st.DraftBySessionID == nil {
-													st.DraftBySessionID = make(map[string]string)
-												}
-												st.DraftBySessionID[key] = val
-												st.mu.Unlock()
-												st.ChatDraft.Set(val)
-												return true
-											}
-										} else if ev.Key == myui.KeyDown && st.HistoryIdx > 0 && onLastLine {
-											st.HistoryIdx--
-											var val string
-											if st.HistoryIdx == 0 {
-												val = st.HistorySavedDraft
-												st.HistorySavedDraft = ""
-												st.HistoryRecalled = ""
-											} else {
-												val = userMsgs[len(userMsgs)-st.HistoryIdx]
-												st.HistoryRecalled = val
-											}
-											key := sessionDraftKey(opts.Repo, sid)
-											if st.DraftBySessionID == nil {
-												st.DraftBySessionID = make(map[string]string)
-											}
-											st.DraftBySessionID[key] = val
-											st.mu.Unlock()
-											st.ChatDraft.Set(val)
-											return true
-										}
-									}
-									st.mu.Unlock()
+								if st.handleComposerHistoryKey(inp, ev, draft, opts) {
+									return true
 								}
-
 								if ev.Key == myui.KeyEnter && ev.Mods == 0 {
 									repo, sid := st.activeSessionTarget()
-									st.submitChatComposer(s, repo, sid)
+									st.submitComposerWithUX(s, repo, sid)
 									return true
 								}
 								if ev.Key == myui.KeyEscape {
 									st.mu.Lock()
 									closed := st.ModelMenuOpen || st.ModeMenuOpen || st.TelemetryOpen || st.TaskHudOpen
-									st.ModelMenuOpen = false
-									st.ModeMenuOpen = false
-									st.TelemetryOpen = false
-									st.TaskHudOpen = false
+									st.ModelMenuOpen, st.ModeMenuOpen, st.TelemetryOpen, st.TaskHudOpen = false, false, false, false
 									st.mu.Unlock()
 									if closed {
 										st.bump(s)
+										return true
+									}
+									if st.handleComposerEscapeStop(s) {
 										return true
 									}
 								}
@@ -2394,7 +2334,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 											}
 											modelBtn := myui.ButtonBase().
 												Label("chat-model-select").
-												Tooltip(locales.CommonModel()+" / "+locales.ChatThoughtLevel()).
+												Tooltip(chatModelTriggerTooltip(modelTriggerLabel, opts.ActiveEffort, zh)).
 												Style(
 													style.Direction(style.Horizontal),
 													style.Height(28),
@@ -2461,7 +2401,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 											}
 											modeBtn := myui.ButtonBase().
 												Label("chat-permission-mode").
-												Tooltip(locales.ChatPermission()).
+												Tooltip(chatPermissionTriggerTooltip(opts.PermissionMode, zh)).
 												Style(
 													style.Direction(style.Horizontal),
 													style.Height(28),
@@ -2505,10 +2445,19 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 										opts := readOpts()
 										draft := st.ChatDraft.Get()
 										zh := s != nil && s.Locale == protocol.LocaleZh
-										canSend := strings.TrimSpace(draft) != "" || len(opts.PendingAttachIDs) > 0
+										canSend := strings.TrimSpace(draft) != "" || len(opts.PendingAttachIDs) > 0 || len(st.activePastedSnippets()) > 0
 										showStop := opts.Working && opts.SessionID != ""
 
 										myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+											if len([]rune(strings.TrimSpace(draft))) >= 20 || len(st.activePastedSnippets()) > 0 {
+												clrTip := "Clear draft (undoable)"
+												if zh {
+													clrTip = "清空草稿（可撤销）"
+												}
+												components.CompactIconButton("delete", clrTip, components.CompactToneDefault, p).
+													Label("chat-clear-draft").
+													OnClick(func() { st.clearDraftWithUndo(s, opts.Repo) })
+											}
 											if opts.Swarm != nil {
 												swBg := p.Side
 												if opts.SwarmOpen {
@@ -2649,7 +2598,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 													sendBtn.AccessDisabled(true)
 												} else {
 													sendBtn.OnClick(func() {
-														st.submitChatComposer(s, opts.Repo, opts.SessionID)
+														st.submitComposerWithUX(s, opts.Repo, opts.SessionID)
 													})
 												}
 												sendBtn.Children(func() {
@@ -2674,20 +2623,14 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								style.Justify(style.SpaceBetween),
 							).
 							Children(func() {
-								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center)).Children(func() {
+								myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
 									BranchChip(p, opts.Repo)
+									st.renderOtherDraftsPill(p, s, opts.Repo, opts.SessionID, s != nil && s.Locale == protocol.LocaleZh)
 								})
 
 								myui.Row().Style(style.Align(style.Center), style.Gap(8), style.NoShrink(true)).Children(func() {
 									zh := s != nil && s.Locale == protocol.LocaleZh
-									if !opts.Working {
-										myui.Text(locales.ChatEnterToSendShift()).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(11),
-											style.TextColor(p.Faint),
-											style.SingleLine(true),
-										)
-									}
+									renderComposerShortcutHint(p, s, st, opts, zh)
 
 									// Concise / Verbose transcript process toggle (DeepSeek Harness ui-chat.transcriptView)
 									verboseIcon := "collapseAll"

@@ -8,7 +8,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -216,7 +216,7 @@ func TestShellSplitPercentDividerDragWidensRightPane(t *testing.T) {
 	sh.SplitPaneOpen = true
 	sh.SplitSig.Set(true)
 
-	const winW, winH = 1000, 640
+	const winW, winH = 1200, 640
 	tt := myui.NewTester(func() { sh.View() }, winW, winH)
 	defer tt.Close()
 
@@ -241,4 +241,252 @@ func TestShellSplitPercentDividerDragWidensRightPane(t *testing.T) {
 	if afterRatio := sh.SplitRatioSig.Peek(); afterRatio >= beforeRatio-0.05 {
 		t.Fatalf("expected SplitRatioSig to decrease when widening right pane: before=%.3f after=%.3f", beforeRatio, afterRatio)
 	}
+}
+
+func TestShellNotifyUndoAndLayoutWidthPersistence(t *testing.T) {
+	prefsDir := t.TempDir()
+	sh1 := NewShellWithOptions(nil, nil, false, Options{PrefsDir: prefsDir})
+	defer sh1.Close()
+
+	// #030: Persist SidebarWidth, RightPaneWidth, and SplitRatio cleanly.
+	sh1.SetSidebarWidth(312)
+	sh1.SetRightPaneWidth(440)
+	sh1.SetSplitRatio(0.58)
+	sh1.SetSplitPaneOpen(true)
+
+	sh2 := NewShellWithOptions(nil, nil, false, Options{PrefsDir: prefsDir})
+	defer sh2.Close()
+	if sh2.SidebarWidth() != 312 || sh2.SidebarWidthSig.Peek() != 312 {
+		t.Fatalf("restored SidebarWidth = %.1f (sig=%.1f), want 312", sh2.SidebarWidth(), sh2.SidebarWidthSig.Peek())
+	}
+	if sh2.RightPaneWidth() != 440 || sh2.RightPaneWidthSig.Peek() != 440 {
+		t.Fatalf("restored RightPaneWidth = %.1f (sig=%.1f), want 440", sh2.RightPaneWidth(), sh2.RightPaneWidthSig.Peek())
+	}
+	if sh2.SplitRatio != 0.58 || sh2.SplitPercentSig.Peek() != 58 {
+		t.Fatalf("restored SplitRatio = %.2f (pct=%.1f), want 0.58 / 58", sh2.SplitRatio, sh2.SplitPercentSig.Peek())
+	}
+
+	// Step 0: NotifyUndo defaults localized label and invokes onUndo once.
+	sh2.SetLocale(protocol.LocaleZh)
+	undone := 0
+	sh2.NotifyUndo("已删除消息", "点击撤销恢复", "", 5*time.Second, func() { undone++ })
+	items := sh2.Toasts.Items()
+	if len(items) != 1 || items[0].ActionLabel != "撤销" {
+		t.Fatalf("unexpected NotifyUndo toast: %+v", items)
+	}
+	if !sh2.Toasts.TriggerAction(items[0].ID) || undone != 1 {
+		t.Fatalf("expected NotifyUndo action to invoke callback once, undone=%d", undone)
+	}
+}
+
+func TestShellRouteFocusRestorationAndExpandedCommands(t *testing.T) {
+	sh := NewShell(nil, nil, false)
+	defer sh.Close()
+
+	// #036: Navigate Projects -> Farm -> Projects restores composer focus target.
+	var restoredRoute RouteID
+	var restoredTarget string
+	sh.OnRouteFocusRestore = func(route RouteID, target string) {
+		restoredRoute, restoredTarget = route, target
+	}
+	sh.Navigate(string(RouteProjects))
+	sh.RecordRouteFocus(RouteProjects, "chat-composer-input")
+	sh.Navigate(string(RouteFarm))
+	if sh.FocusTargetSig.Peek() != "" {
+		t.Fatalf("expected FocusTargetSig cleared on Farm route, got %q", sh.FocusTargetSig.Peek())
+	}
+	sh.Navigate(string(RouteProjects))
+	if restoredRoute != RouteProjects || restoredTarget != "chat-composer-input" {
+		t.Fatalf("expected focus restored to Projects chat-composer-input, got route=%q target=%q", restoredRoute, restoredTarget)
+	}
+	if sh.FocusTargetSig.Peek() != "chat-composer-input" {
+		t.Fatalf("expected FocusTargetSig=chat-composer-input, got %q", sh.FocusTargetSig.Peek())
+	}
+	if pending, ok := sh.PendingFocusRestore(RouteProjects); !ok || pending != "chat-composer-input" {
+		t.Fatalf("expected pending focus restore for Projects, got %q ok=%v", pending, ok)
+	}
+	if got := sh.ConsumeFocusRestore(RouteProjects); got != "chat-composer-input" {
+		t.Fatalf("ConsumeFocusRestore = %q, want chat-composer-input", got)
+	}
+
+	// #037: Expanded Cmd+K workbench actions invoke registered hooks.
+	var newChat, shareCard, clearOutbox, compactCtx bool
+	sh.OnNewChat = func() { newChat = true }
+	sh.OnCreateShareCard = func() { shareCard = true }
+	sh.OnClearOutbox = func() { clearOutbox = true }
+	sh.OnCompactContext = func() { compactCtx = true }
+
+	cmds := sh.Commands()
+	runByID := func(id string) {
+		for _, c := range cmds {
+			if c.ID == id {
+				c.Action()
+				return
+			}
+		}
+		t.Fatalf("missing command %q in Shell.Commands()", id)
+	}
+	runByID("action-new-chat")
+	runByID("action-share-card")
+	runByID("action-clear-outbox")
+	runByID("action-compact-context")
+	runByID("action-check-updates")
+	if !newChat || !shareCard || !clearOutbox || !compactCtx {
+		t.Fatalf("expected all workbench command hooks invoked: new=%v share=%v outbox=%v compact=%v",
+			newChat, shareCard, clearOutbox, compactCtx)
+	}
+}
+
+func TestShellNavBadgesProjectsIndicatorAndRouteShortcuts(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	b.SetStatus(bridge.ConnReady, "")
+	chName := "design"
+	b.ApplyBundle(protocol.SliceMaskInbox|protocol.SliceMaskCollab|protocol.SliceMaskSessions, protocol.SliceBundle{
+		Seq: 5,
+		Inbox: protocol.InboxSlice{
+			Seq: 5,
+			Items: []protocol.InboxItem{
+				{
+					Id: "inb-1", Kind: protocol.InboxKindMention, Who: "Alice", Text: "Please review PR #88",
+					Target: protocol.InboxTarget{Kind: protocol.InboxTargetKindChat, Chat: &protocol.InboxTargetChat{Channel: "ch-1"}},
+				},
+				{
+					Id: "inb-2", Kind: protocol.InboxKindAsk, Who: "Builder", Text: "Approve rm -rf dist",
+					Target: protocol.InboxTarget{Kind: protocol.InboxTargetKindSession, Session: &protocol.InboxTargetSession{Id: "sess-wait"}},
+				},
+			},
+		},
+		Collab: protocol.CollabSlice{
+			Seq: 5,
+			Chat: &protocol.Chat{
+				Channels: []protocol.Channel{{Id: "ch-1", Title: "Design", Name: &chName}},
+			},
+			ChannelSummary: protocol.ChannelSummary{
+				UnreadTotal: 3,
+				UnreadUnder: map[string]int64{"ch-1": 3},
+			},
+		},
+		Sessions: protocol.SessionsSlice{
+			Seq: 5,
+			Sessions: []protocol.SessionView{
+				{
+					Id: "sess-work", Name: "backend-refactor",
+					Phase: protocol.PhaseView{Tag: protocol.PhaseKindWorking, Working: &protocol.PhaseWorkingView{Doing: protocol.DoingView{Action: protocol.SessionActionRunCommand, Label: "go test"}}},
+				},
+			},
+		},
+	})
+
+	sh := NewShell(b, nil, false)
+	defer sh.Close()
+	sh.OpeningVisible = false
+	sh.Navigate(string(RouteBoard))
+
+	// #009: Channels badge is Urgent with mention preview lines; Board/Inbox badge is Urgent with top-3 items.
+	chBadge := sh.navBadgeForRoute(RouteChannels)
+	if !chBadge.Urgent || chBadge.Count != 3 || len(chBadge.TooltipLines) == 0 {
+		t.Fatalf("unexpected Channels badge: %+v", chBadge)
+	}
+	boardBadge := sh.navBadgeForRoute(RouteBoard)
+	if !boardBadge.Urgent || boardBadge.Count != 2 || len(boardBadge.TooltipLines) != 2 {
+		t.Fatalf("unexpected Board/Inbox badge: %+v", boardBadge)
+	}
+
+	// #092: Pending approval takes priority as amber badge on Projects; without approvals, working session shows subtle dot.
+	projBadge := sh.navBadgeForRoute(RouteProjects)
+	if !projBadge.AmberBadge || projBadge.Count != 1 {
+		t.Fatalf("expected amber approval badge on Projects, got %+v", projBadge)
+	}
+
+	tt := myui.NewTester(sh.View, 1280, 760)
+	defer tt.Close()
+	tt.Frame()
+	if _, ok := tt.Find("nav-projects-approval-badge"); !ok {
+		t.Fatalf("expected nav-projects-approval-badge mounted on rail")
+	}
+
+	// Clear approval inbox item -> Projects falls back to subtle working dot.
+	b.ApplyBundle(protocol.SliceMaskInbox, protocol.SliceBundle{Seq: 6, Inbox: protocol.InboxSlice{Seq: 6}})
+	sh.BumpSlice(protocol.SliceMaskInbox)
+	tt.Frame()
+	if _, ok := tt.Find("nav-projects-working-dot"); !ok {
+		t.Fatalf("expected nav-projects-working-dot mounted when background session is active")
+	}
+
+	// #047: Shortcuts modal puts Current Page Shortcuts at top and updates per route.
+	sh.Navigate(string(RouteProjects))
+	sh.OpenShortcutsModal()
+	tt.Frame()
+	curSec, ok1 := tt.Find("shortcuts-section-current-page")
+	globSec, ok2 := tt.Find("shortcuts-section-global")
+	if !ok1 || !ok2 {
+		t.Fatalf("expected both current-page and global shortcut sections, got cur=%v glob=%v", ok1, ok2)
+	}
+	if curSec.Y >= globSec.Y {
+		t.Fatalf("expected current-page shortcuts above global shortcuts: cur.Y=%.1f glob.Y=%.1f", curSec.Y, globSec.Y)
+	}
+}
+
+func TestShellReconnectBannerCountdownAndResponsiveBreakpoints(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	b.SetStatus(bridge.ConnFailed, "dial tcp 127.0.0.1:4193: refused")
+	sh := NewShell(b, nil, false)
+	defer sh.Close()
+	sh.OpeningVisible = false
+	sh.SetSplitPaneOpen(true)
+
+	// #076: Disconnected bridge sets countdown and exposes Retry Now action.
+	if cd := sh.ReconnectCountdownSeconds(); cd <= 0 {
+		t.Fatalf("expected positive reconnect countdown on ConnFailed, got %d", cd)
+	}
+	reconnected := false
+	sh.OnReconnect = func() { reconnected = true }
+
+	// #084: At 1280px, rail is 76px and split pane is visible.
+	ttWide := myui.NewTester(sh.View, 1280, 720)
+	ttWide.Frame()
+	railWide, ok := ttWide.Find("nav-rail")
+	if !ok || railWide.W < 70 {
+		t.Fatalf("expected full 76px nav-rail at 1280px, got ok=%v w=%.1f", ok, railWide.W)
+	}
+	if _, ok := ttWide.Find("shell-right-split-pane"); !ok {
+		t.Fatalf("expected shell-right-split-pane visible at 1280px")
+	}
+	if err := ttWide.Click("reconnect-retry-now"); err != nil {
+		t.Fatalf("click reconnect-retry-now: %v", err)
+	}
+	if !reconnected {
+		t.Fatalf("expected clicking Retry Now to invoke OnReconnect")
+	}
+	ttWide.Close()
+
+	// At 1020px (<1080px), right split pane auto-collapses while rail remains full 76px.
+	ttMid := myui.NewTester(sh.View, 1020, 720)
+	ttMid.Frame()
+	if _, ok := ttMid.Find("shell-right-split-pane"); ok {
+		t.Fatalf("expected shell-right-split-pane to auto-collapse at 1020px (<1080px)")
+	}
+	railMid, _ := ttMid.Find("nav-rail")
+	if railMid.W < 70 {
+		t.Fatalf("expected full 76px rail at 1020px, got %.1f", railMid.W)
+	}
+	ttMid.Close()
+
+	// At 800px (<860px), right split pane stays collapsed AND rail shrinks to 52px icon-only rail.
+	ttNarrow := myui.NewTester(sh.View, 800, 720)
+	ttNarrow.Frame()
+	if _, ok := ttNarrow.Find("shell-right-split-pane"); ok {
+		t.Fatalf("expected shell-right-split-pane collapsed at 800px")
+	}
+	railNarrow, ok := ttNarrow.Find("nav-rail")
+	if !ok || railNarrow.W > 56 {
+		t.Fatalf("expected compact 52px icon-only rail at 800px, got ok=%v w=%.1f", ok, railNarrow.W)
+	}
+	if err := ttNarrow.Click("Projects"); err != nil {
+		t.Fatalf("expected icon-only rail buttons to remain clickable at 800px: %v", err)
+	}
+	if sh.Route != RouteProjects {
+		t.Fatalf("expected navigation to RouteProjects from compact rail, got %s", sh.Route)
+	}
+	ttNarrow.Close()
 }

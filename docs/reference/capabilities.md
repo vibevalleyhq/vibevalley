@@ -189,6 +189,7 @@
 | `connector.verify` | 执行 connector.verify 操作 | `/api/v1/connector/verify` | ✓ |   |   |   |
 | `connector.logout` | 执行 connector.logout 操作 | `/api/v1/connector/logout` | ✓ |   |   |   |
 | `connector.channel.set` | 设置 connector.channel | `/api/v1/connector/channel/set` | ✓ |   |   |   |
+| `connector.outbox.clear` | 清空 connector.outbox | `/api/v1/connector/outbox/clear` | ✓ |   |   |   |
 
 ## media
 

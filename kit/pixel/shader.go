@@ -2,6 +2,7 @@ package pixel
 
 import (
 	"image"
+	"runtime"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
@@ -332,6 +333,10 @@ func (cs *CanvasSurface) Draw(p *ui.Painter, bounds ui.Rect, world *DioramaWorld
 		return
 	}
 
+	if runtime.GOOS == "ios" || runtime.GOOS == "android" {
+		p.Image(bmp, bounds, ui.Cover)
+		return
+	}
 	ps, u, err := PixelStageShader()
 	if err != nil || ps == nil {
 		p.Image(bmp, bounds, ui.Cover)

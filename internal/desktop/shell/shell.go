@@ -17,14 +17,15 @@ import (
 	myi18n "github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/core"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/island"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/updater"
+	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/workspace"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	kitui "vibevalley.dev/vibevalley/kit/ui"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -77,50 +78,63 @@ var DefaultNavItems = []NavItem{
 type Shell struct {
 	mu sync.RWMutex
 
-	Bridge      *bridge.Bridge
-	Host        *platform.Host
-	Env         *kitui.Environment
-	Applets     *platform.AppletRegistry
-	Updater     *platform.Updater
-	UpdateState platform.UpdateSnapshot
-	Voice       *VoiceController
-	Island      *platform.IslandController
-	Toasts      *widgets.ToastStack
-	Workspace   *workspace.Layout
-	tasks       *kitcore.TaskGroup
+	Bridge       *bridge.Bridge
+	Host         *platform.Host
+	Env          *components.Environment
+	Applets      *platform.AppletRegistry
+	Updater      *updater.Updater
+	UpdateState  updater.UpdateSnapshot
+	Voice        *VoiceController
+	Island       *island.IslandController
+	Toasts       *widgets.ToastStack
+	Workspace    *workspace.Layout
+	ExtraOverlay func(p components.Palette)
+	tasks        *kitcore.TaskGroup
 
 	// Reactive UI signals driving fine-grained updates in mygo@v1.0.0-beta.4.
-	Rev         *myui.Signal[uint64]
-	BoardSeq    *myui.Signal[int64]
-	SessionsSeq *myui.Signal[int64]
-	CollabSeq   *myui.Signal[int64]
-	InboxSeq    *myui.Signal[int64]
-	OpsSeq      *myui.Signal[int64]
-	FarmSeq     *myui.Signal[int64]
-	RouteSig        *myui.Signal[RouteID]
-	SidebarSig      *myui.Signal[bool]
-	SplitSig        *myui.Signal[bool]
-	SplitRatioSig   *myui.Signal[float32]
-	SplitPercentSig *myui.Signal[float32]
-	ConnSig         *myui.Signal[bridge.ConnectionStatus]
-	ChromeRev       *myui.Signal[uint64]
-	ShortcutsOpen   *myui.Signal[bool]
+	Rev                   *myui.Signal[uint64]
+	BoardSeq              *myui.Signal[int64]
+	SessionsSeq           *myui.Signal[int64]
+	CollabSeq             *myui.Signal[int64]
+	InboxSeq              *myui.Signal[int64]
+	OpsSeq                *myui.Signal[int64]
+	FarmSeq               *myui.Signal[int64]
+	RouteSig              *myui.Signal[RouteID]
+	SidebarSig            *myui.Signal[bool]
+	SplitSig              *myui.Signal[bool]
+	SplitRatioSig         *myui.Signal[float32]
+	SplitPercentSig       *myui.Signal[float32]
+	SidebarWidthSig       *myui.Signal[float32]
+	RightPaneWidthSig     *myui.Signal[float32]
+	FocusTargetSig        *myui.Signal[string]
+	ReconnectCountdownSig *myui.Signal[int]
+	ConnSig               *myui.Signal[bridge.ConnectionStatus]
+	ChromeRev             *myui.Signal[uint64]
+	ShortcutsOpen         *myui.Signal[bool]
 
-	Route          RouteID
-	SubRoute       string
-	ThemeChoice    string // "light" | "dark" | "system"
-	Locale         protocol.Locale
-	nativeLocale   bool
-	prefsDir       string
-	prefsSaveTimer *time.Timer
-	SidebarOpen    bool
-	SplitPaneOpen  bool
-	SplitRatio     float32
-	OpeningVisible bool
-	IslandMode     platform.IslandMode
-	DebugEnabled   bool
-	PaletteState   *widgets.CommandPaletteState
-	DioramaClockMS *int64
+	Route               RouteID
+	SubRoute            string
+	ThemeChoice         string // "light" | "dark" | "system"
+	Locale              protocol.Locale
+	nativeLocale        bool
+	prefsDir            string
+	prefsSaveTimer      *time.Timer
+	SidebarOpen         bool
+	SplitPaneOpen       bool
+	SplitRatio          float32
+	sidebarWidth        float32
+	rightPaneWidth      float32
+	lastFocusByRoute    map[RouteID]string
+	pendingFocusRoute   RouteID
+	pendingFocusTarget  string
+	reconnectAttempt    int
+	reconnectNextAt     time.Time
+	reconnectLoopActive bool
+	OpeningVisible      bool
+	IslandMode          island.IslandMode
+	DebugEnabled        bool
+	PaletteState        *widgets.CommandPaletteState
+	DioramaClockMS      *int64
 
 	// View hooks injected by Layer 4 (views) or cmd/vibevalley.
 	ReactiveMainView    bool
@@ -130,6 +144,11 @@ type Shell struct {
 	OnReconnect         func()
 	OnOpenTerminal      func(cwd string)
 	OnOpenFile          func(path string, line int)
+	OnRouteFocusRestore func(route RouteID, target string)
+	OnNewChat           func()
+	OnCreateShareCard   func()
+	OnClearOutbox       func()
+	OnCompactContext    func()
 	OnQuit              func()
 }
 
@@ -170,54 +189,59 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 	sidebarOpen := true
 	splitPaneOpen := false
 	splitRatio := defaultSplitRatio
-	if loaded, ok := loadShellLayoutPrefs(prefsDir); ok {
-		sidebarOpen = loaded.SidebarOpen
-		splitPaneOpen = loaded.SplitPaneOpen
-		splitRatio = loaded.SplitRatio
+	loadedPrefs, loadedPrefsOK := loadShellLayoutPrefs(prefsDir)
+	if loadedPrefsOK {
+		sidebarOpen = loadedPrefs.SidebarOpen
+		splitPaneOpen = loadedPrefs.SplitPaneOpen
+		splitRatio = loadedPrefs.SplitRatio
 	}
 	connStatus, _ := b.Status()
 	sh := &Shell{
-		Bridge:         b,
-		Host:           host,
-		Env:            kitui.NewEnvironment(dark),
-		Applets:        platform.NewAppletRegistry(),
-		Voice:          NewVoiceController(),
-		Toasts:         widgets.NewToastStack(),
-		Workspace:      &workspace.Layout{},
-		tasks:          kitcore.NewTaskGroup(context.Background()),
-		Rev:            myui.NewSignal[uint64](1),
-		BoardSeq:       myui.NewSignal[int64](b.Board().Seq),
-		SessionsSeq:    myui.NewSignal[int64](b.Sessions().Seq),
-		CollabSeq:      myui.NewSignal[int64](b.Collab().Seq),
-		InboxSeq:       myui.NewSignal[int64](b.Inbox().Seq),
-		OpsSeq:         myui.NewSignal[int64](b.Ops().Seq),
-		FarmSeq:        myui.NewSignal[int64](b.Farm().Seq),
+		Bridge:          b,
+		Host:            host,
+		Env:             components.NewEnvironment(dark),
+		Applets:         platform.NewAppletRegistry(),
+		Voice:           NewVoiceController(),
+		Toasts:          widgets.NewToastStack(),
+		Workspace:       &workspace.Layout{},
+		tasks:           kitcore.NewTaskGroup(context.Background()),
+		Rev:             myui.NewSignal[uint64](1),
+		BoardSeq:        myui.NewSignal[int64](b.Board().Seq),
+		SessionsSeq:     myui.NewSignal[int64](b.Sessions().Seq),
+		CollabSeq:       myui.NewSignal[int64](b.Collab().Seq),
+		InboxSeq:        myui.NewSignal[int64](b.Inbox().Seq),
+		OpsSeq:          myui.NewSignal[int64](b.Ops().Seq),
+		FarmSeq:         myui.NewSignal[int64](b.Farm().Seq),
 		RouteSig:        myui.NewSignal[RouteID](RouteBoard),
 		SidebarSig:      myui.NewSignal[bool](sidebarOpen),
 		SplitSig:        myui.NewSignal[bool](splitPaneOpen),
 		SplitRatioSig:   myui.NewSignal[float32](splitRatio),
 		SplitPercentSig: myui.NewSignal[float32](splitRatio * 100),
 		ConnSig:         myui.NewSignal[bridge.ConnectionStatus](connStatus),
-		ChromeRev:      myui.NewSignal[uint64](1),
-		ShortcutsOpen:  myui.NewSignal[bool](false),
-		Route:          RouteBoard,
-		ThemeChoice:    themeChoice,
-		Locale:         protocol.LocaleZh,
-		nativeLocale:   opts.NativeLocale,
-		prefsDir:       prefsDir,
-		SidebarOpen:    sidebarOpen,
-		SplitPaneOpen:  splitPaneOpen,
-		SplitRatio:     splitRatio,
-		OpeningVisible: true,
-		IslandMode:     platform.IslandHidden,
-		DebugEnabled:   os.Getenv("VIBEVALLEY_DEBUG") == "1",
-		PaletteState:   widgets.NewCommandPaletteState(),
+		ChromeRev:       myui.NewSignal[uint64](1),
+		ShortcutsOpen:   myui.NewSignal[bool](false),
+		Route:           RouteBoard,
+		ThemeChoice:     themeChoice,
+		Locale:          protocol.LocaleZh,
+		nativeLocale:    opts.NativeLocale,
+		prefsDir:        prefsDir,
+		SidebarOpen:     sidebarOpen,
+		SplitPaneOpen:   splitPaneOpen,
+		SplitRatio:      splitRatio,
+		OpeningVisible:  true,
+		IslandMode:      island.IslandHidden,
+		DebugEnabled:    os.Getenv("VIBEVALLEY_DEBUG") == "1",
+		PaletteState:    widgets.NewCommandPaletteState(),
 	}
-	sh.SetUpdater(platform.NewUpdaterFromEnv(env.Home()))
+	sh.initUXState(loadedPrefs, loadedPrefsOK)
+	if connStatus == bridge.ConnFailed {
+		sh.onConnStatusChanged(connStatus)
+	}
+	sh.SetUpdater(updater.NewUpdaterFromEnv(env.Home()))
 	sh.Toasts.SetOnInvalidate(func() {
 		sh.WakeFromBackground()
 	})
-	sh.Island = platform.NewIslandController(host, func(issueID string) {
+	sh.Island = island.NewIslandController(host, func(issueID string) {
 		sh.OpenIslandTarget(issueID)
 	}, func() {
 		sh.WakeFromBackground()
@@ -365,14 +389,14 @@ func (s *Shell) OpenIslandTarget(issueID string) {
 }
 
 // SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.
-func (s *Shell) SyncIsland() platform.GlancePulse {
+func (s *Shell) SyncIsland() island.GlancePulse {
 	if s == nil || s.Island == nil || s.Bridge == nil {
-		return platform.GlancePulse{Kind: platform.PulseNone}
+		return island.GlancePulse{Kind: island.PulseNone}
 	}
 	s.mu.RLock()
 	isEn := s.Locale == protocol.LocaleEn
 	s.mu.RUnlock()
-	glance := platform.BuildGlanceFromSlices(
+	glance := island.BuildGlanceFromSlices(
 		s.Bridge.Board(),
 		s.Bridge.Sessions(),
 		s.Bridge.Inbox(),
@@ -402,6 +426,7 @@ func (s *Shell) syncConnSignal() {
 	status, _ := s.Bridge.Status()
 	if s.ConnSig.Get() != status {
 		s.ConnSig.Set(status)
+		s.onConnStatusChanged(status)
 	}
 }
 
@@ -514,7 +539,7 @@ func (s *Shell) WakeSliceFromBackground(mask protocol.SliceMask) {
 }
 
 // SetUpdater installs the active self-updater and wires state transitions to UI redraws.
-func (s *Shell) SetUpdater(u *platform.Updater) {
+func (s *Shell) SetUpdater(u *updater.Updater) {
 	if s == nil || u == nil {
 		return
 	}
@@ -523,7 +548,7 @@ func (s *Shell) SetUpdater(u *platform.Updater) {
 	s.Updater = u
 	s.UpdateState = snap
 	s.mu.Unlock()
-	u.OnChange(func(next platform.UpdateSnapshot) {
+	u.OnChange(func(next updater.UpdateSnapshot) {
 		s.mu.Lock()
 		s.UpdateState = next
 		s.mu.Unlock()
@@ -532,9 +557,9 @@ func (s *Shell) SetUpdater(u *platform.Updater) {
 }
 
 // UpdateSnapshot returns the latest self-updater snapshot safely from any goroutine.
-func (s *Shell) UpdateSnapshot() platform.UpdateSnapshot {
+func (s *Shell) UpdateSnapshot() updater.UpdateSnapshot {
 	if s == nil {
-		return platform.UpdateSnapshot{Phase: platform.UpdateDisabled, CurrentVersion: "0.0.0"}
+		return updater.UpdateSnapshot{Phase: updater.UpdateDisabled, CurrentVersion: "0.0.0"}
 	}
 	s.mu.RLock()
 	u := s.Updater
@@ -547,9 +572,9 @@ func (s *Shell) UpdateSnapshot() platform.UpdateSnapshot {
 }
 
 // CheckForUpdates starts a non-blocking update check and returns the immediate snapshot.
-func (s *Shell) CheckForUpdates() platform.UpdateSnapshot {
+func (s *Shell) CheckForUpdates() updater.UpdateSnapshot {
 	if s == nil {
-		return platform.UpdateSnapshot{Phase: platform.UpdateDisabled, CurrentVersion: "0.0.0"}
+		return updater.UpdateSnapshot{Phase: updater.UpdateDisabled, CurrentVersion: "0.0.0"}
 	}
 	s.mu.Lock()
 	u := s.Updater
@@ -644,14 +669,11 @@ func (s *Shell) Close() {
 	if s == nil {
 		return
 	}
+	s.flushLayoutPrefs()
 	s.mu.Lock()
 	tg := s.tasks
 	u := s.Updater
 	island := s.Island
-	if s.prefsSaveTimer != nil {
-		s.prefsSaveTimer.Stop()
-		s.prefsSaveTimer = nil
-	}
 	s.mu.Unlock()
 
 	if tg != nil {
@@ -675,6 +697,7 @@ func (s *Shell) Navigate(path string) {
 		p = "/" + p
 	}
 	s.mu.Lock()
+	prevRoute := s.Route
 	switch {
 	case strings.HasPrefix(p, "/dashboard"):
 		s.Route = RouteDashboard
@@ -722,7 +745,9 @@ func (s *Shell) Navigate(path string) {
 		s.Route = RouteBoard
 		s.SubRoute = p
 	}
+	nextRoute := s.Route
 	s.mu.Unlock()
+	s.onRouteNavigated(prevRoute, nextRoute)
 	s.BumpChrome()
 }
 
@@ -787,10 +812,11 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		{ID: "nav-settings", Title: locales.WebBasePlaceSettingsLabel(), Category: catApp, Icon: "settings", Shortcut: FormatShortcut("Cmd+,"), Action: func() { s.Navigate(string(RouteSettings)) }},
 		{ID: "open-quick-switcher", Title: titleQuickSwitch, Category: catNav, Icon: "search", Shortcut: FormatShortcut("Cmd+J"), Action: func() { s.TriggerQuickSwitcher() }},
 		{ID: "open-shortcuts", Title: titleShortcuts, Category: catApp, Icon: "help", Shortcut: "?", Action: func() { s.OpenShortcutsModal() }},
-		{ID: "toggle-theme", Title: titleTheme, Category: catAppearance, Icon: "appearance", Action: func() { s.ToggleTheme() }},
+		{ID: "toggle-theme", Title: titleTheme, Category: catAppearance, Icon: "appearance", Keywords: []string{"theme", "dark", "light", "深色", "浅色", "深浅色", "主题"}, Action: func() { s.ToggleTheme() }},
 		{ID: "toggle-sidebar", Title: titleSidebar, Category: catView, Icon: "sidebar", Shortcut: FormatShortcut("Cmd+B"), Action: func() { s.ToggleSidebar() }},
 		{ID: "toggle-split", Title: locales.ShellSplitPane(), Category: catView, Icon: "sidebarRight", Shortcut: FormatShortcut("Cmd+\\"), Action: func() { s.ToggleSplitPane() }},
 	}
+	items = append(items, s.workbenchActionCommands()...)
 	if s.DebugEnabled {
 		items = append(items, widgets.CommandItem{
 			ID: "nav-devtools", Title: titleDevTools, Category: catDebug, Icon: "bug",
@@ -879,6 +905,7 @@ func (s *Shell) View() {
 	}, func(ok shellOuterKey) {
 		s.Env.BeginFrame()
 		p := s.Env.Palette
+		winSize := myui.Current().Size()
 
 		myui.Row().
 			Label("vibevalley-shell").
@@ -921,41 +948,21 @@ func (s *Shell) View() {
 					_ = s.RouteSig.Get()
 					_ = s.InboxSeq.Get()
 					_ = s.CollabSeq.Get()
+					_ = s.SessionsSeq.Get()
 					connStatus := s.ConnSig.Get()
+					compactRail := isCompactRailWidth(readWindowWidth(winSize))
 					if s.SidebarSig.Get() {
-						s.renderRail(p, connStatus)
+						s.renderRail(p, connStatus, compactRail)
 					}
 				})
 
-				// Main content area sits directly beside the 76px Papertrails rail with NO
+				// Main content area sits directly beside the Papertrails rail with NO
 				// redundant shell top bar — each view owns its own single clean 44px draggable header.
 				myui.Column().Style(
 					style.Grow(1), style.MinWidth(0), style.MinHeight(0),
 					style.Height(style.Percent(100)),
 					style.Background(p.Page),
 				).Children(func() {
-					myui.Dynamic(func() {
-						connStatus := s.ConnSig.Get()
-						if connStatus == bridge.ConnFailed {
-							_, connErr := s.Bridge.Status()
-							msg := formatConnLostMessage(s.Locale, connErr)
-							retryLabel := locales.CommonRefresh()
-							myui.Row().
-								Label("connection-lost-banner").
-								Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100)), style.MinWidth(0)).
-								Children(func() {
-									myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-										components.NoticeStrip("warn", msg, retryLabel, components.TagToneBad, func() {
-											s.Reconnect()
-										}, p)
-									})
-									components.ActionButton(locales.WebBasePlaceSettingsLabel(), components.ButtonGhost, p).OnClick(func() {
-										s.Navigate(string(RouteSettings) + "/remote")
-									})
-								})
-						}
-					})
-
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
 						renderMainPane := func() {
 							myui.Column().Style(
@@ -996,38 +1003,47 @@ func (s *Shell) View() {
 									style.Background(p.Side),
 									style.Overflow(style.Clip),
 								).Children(func() {
-									if s.ReactiveMainView && s.RenderSplitPane != nil {
-										s.RenderSplitPane(s)
-									} else {
-										myui.Dynamic(func() {
-											_ = s.ChromeRev.Get()
-											_ = s.Rev.Get()
-											if s.RenderSplitPane != nil {
-												s.RenderSplitPane(s)
-											} else {
-												myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
-													components.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
-												})
-											}
-										})
-									}
-								})
+								if s.ReactiveMainView && s.RenderSplitPane != nil {
+									s.RenderSplitPane(s)
+								} else {
+									myui.Dynamic(func() {
+										_ = s.ChromeRev.Get()
+										_ = s.Rev.Get()
+										if s.RenderSplitPane != nil {
+											s.RenderSplitPane(s)
+										} else {
+											myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
+												components.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
+											})
+										}
+									})
+								}
+							})
 						}
 						myui.Watch(s.SplitPercentSig.Get, func(pct, _ float32) {
 							s.syncSplitRatioFromPercent(pct)
 						})
+						if s.SidebarWidthSig != nil {
+							myui.Watch(s.SidebarWidthSig.Get, func(w, _ float32) { s.syncSidebarWidth(w) })
+						}
+						if s.RightPaneWidthSig != nil {
+							myui.Watch(s.RightPaneWidthSig.Get, func(w, _ float32) { s.syncRightPaneWidth(w) })
+						}
 						myui.DynamicOn(func() bool {
-							return s.SplitSig.Get()
+							return s.SplitSig.Get() && !shouldAutoCollapseRightPane(readWindowWidth(winSize))
 						}, func(open bool) {
 							if !open {
 								renderMainPane()
 								return
 							}
 							components.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
-								Limits(myui.SplitLimits{FirstMin: 260, SecondMin: 240}).
+								Limits(myui.SplitLimits{FirstMin: ResponsiveMinMainReadingWidth, SecondMin: 240}).
 								Reset(defaultSplitRatio * 100).
 								Label("shell-split-pane")
 						})
+					})
+					myui.Dynamic(func() {
+						s.renderReconnectBanner(p)
 					})
 				})
 
@@ -1045,6 +1061,9 @@ func (s *Shell) View() {
 				}
 				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, s.Commands(), paletteLabels)
 				s.renderShortcutsModal(p)
+				if s.ExtraOverlay != nil {
+					s.ExtraOverlay(p)
+				}
 				myui.Dynamic(func() {
 					_ = s.ChromeRev.Get()
 					if s.Toasts != nil {
@@ -1116,17 +1135,16 @@ func (s *Shell) navItemTitle(it NavItem) string {
 	return it.Label
 }
 
-func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionStatus) {
-	inboxCount := len(s.Bridge.Inbox().Items)
-	unreadChat := 0
-	if summary := s.Bridge.Collab().ChannelSummary; summary.UnreadTotal > 0 {
-		unreadChat = int(summary.UnreadTotal)
+func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionStatus, compact bool) {
+	railW := fullRailWidth
+	if compact {
+		railW = compactRailWidth
 	}
 
 	myui.Column().
 		Label("nav-rail").
 		Style(
-			style.Width(76),
+			style.Width(railW),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.PaddingLeft(1),
@@ -1157,10 +1175,10 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 				style.PaddingBottom(8),
 				style.Align(style.Center),
 			).Children(func() {
-				s.renderRailHeroSlot(p, connStatus)
+				s.renderRailHeroSlot(p, connStatus, compact)
 			})
 
-			s.renderRailDivider(p, 0, 0)
+			s.renderRailDivider(p, 0, 0, compact)
 
 			// Primary work & setup navigation groups (py-2, gap-1 = 4px).
 			myui.Column().Style(
@@ -1175,36 +1193,26 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 					if item.Group != "work" {
 						continue
 					}
-					it := item
-					badge := 0
-					if it.Route == RouteChannels {
-						badge = unreadChat
-					} else if it.Route == RouteBoard {
-						badge = inboxCount
-					}
-					s.renderRailNavSlot(it, badge, p)
+					s.renderRailNavSlot(item, s.navBadgeForRoute(item.Route), compact, p)
 				}
 
-				s.renderRailDivider(p, 4, 4)
+				s.renderRailDivider(p, 4, 4, compact)
 
 				for _, item := range DefaultNavItems {
 					if item.Group != "setup" {
 						continue
 					}
-					s.renderRailNavSlot(item, 0, p)
+					s.renderRailNavSlot(item, navBadgeInfo{}, compact, p)
 				}
 
 				if s.DebugEnabled {
 					s.renderRailNavSlot(NavItem{
-						Route: RouteDevTools,
-						Path:  string(RouteDevTools),
-						Icon:  "bug",
-						Label: "DevTools",
-					}, 0, p)
+						Route: RouteDevTools, Path: string(RouteDevTools), Icon: "bug", Label: "DevTools",
+					}, navBadgeInfo{}, compact, p)
 				}
 			})
 
-			// Bottom pinned section: divider + Settings slot (pt-2 pb-3, gap-1 matching Shell.tsx:379).
+			// Bottom pinned section: divider + optional update slot + Settings slot.
 			myui.Column().Style(
 				style.Width(style.Percent(100)),
 				style.NoShrink(true),
@@ -1213,20 +1221,25 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 				style.Gap(4),
 				style.Align(style.Center),
 			).Children(func() {
-				s.renderRailDivider(p, 0, 4)
+				s.renderRailDivider(p, 0, 4, compact)
+				s.renderRailUpdateSlot(p, compact)
 				for _, item := range DefaultNavItems {
 					if item.Group == "bottom" {
-						s.renderRailNavSlot(item, 0, p)
+						s.renderRailNavSlot(item, navBadgeInfo{}, compact, p)
 					}
 				}
 			})
 		})
 }
 
-func (s *Shell) renderRailDivider(p components.Palette, marginTop, marginBottom float32) {
+func (s *Shell) renderRailDivider(p components.Palette, marginTop, marginBottom float32, compact bool) {
+	divW := float32(32)
+	if compact {
+		divW = 24
+	}
 	attrs := []style.Attr{
 		style.Height(1),
-		style.Width(32),
+		style.Width(divW),
 		style.NoShrink(true),
 		style.Background(p.OnRail.Alpha(0.10)),
 	}
@@ -1239,24 +1252,22 @@ func (s *Shell) renderRailDivider(p components.Palette, marginTop, marginBottom 
 	myui.Box().Style(attrs...)
 }
 
-func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.ConnectionStatus) {
+func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.ConnectionStatus, compact bool) {
 	active := s.Route == RouteDashboard || s.Route == RouteInbox
 	title := locales.WebBasePlaceDashboardLabel()
 	if title == "" {
 		title = locales.ShellOverview()
 	}
+	slotW, slotH, avSz, barTop := float32(64), float32(64), float32(40), float32(24)
+	if compact {
+		slotW, slotH, avSz, barTop = 40, 40, 32, 12
+	}
 
 	attrs := []style.Attr{
 		style.Direction(style.Vertical),
-		style.Width(64),
-		style.Height(64),
-		style.PaddingX(2),
-		style.NoShrink(true),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-		style.Gap(2),
-		style.Radius(components.DefaultRadii.LG),
-		style.Cursor(style.CursorPointer),
+		style.Width(slotW), style.Height(slotH), style.PaddingX(2), style.NoShrink(true),
+		style.Align(style.Center), style.Justify(style.Center), style.Gap(2),
+		style.Radius(components.DefaultRadii.LG), style.Cursor(style.CursorPointer),
 	}
 	textColor := p.OnRail.Alpha(0.65)
 	if active {
@@ -1275,65 +1286,54 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 
 	myui.ButtonBase().
 		Label("Dashboard").
-		Tooltip(title).
+		Tooltip(s.heroTooltip(title)).
 		Style(attrs...).
 		OnClick(func() { s.Navigate(string(RouteDashboard)) }).
 		Children(func() {
 			if active {
 				myui.Box().Style(
-					style.Position(style.Absolute),
-					style.Left(0),
-					style.Top(24),
-					style.Width(2),
-					style.Height(16),
-					style.Radius(1),
-					style.Background(p.Accent),
+					style.Position(style.Absolute), style.Left(0), style.Top(barTop),
+					style.Width(2), style.Height(16), style.Radius(1), style.Background(p.Accent),
 				)
 			}
-			myui.Box().Style(style.Width(40), style.Height(40), style.NoShrink(true)).Children(func() {
-				components.AgentAvatar("owner", "owner", 40, p)
+			myui.Box().Style(style.Width(avSz), style.Height(avSz), style.NoShrink(true)).Children(func() {
+				components.AgentAvatar("owner", "owner", avSz, p)
 				myui.Box().Style(
-					style.Position(style.Absolute),
-					style.Right(-2),
-					style.Bottom(-2),
-					style.Width(12),
-					style.Height(12),
-					style.Radius(6),
-					style.Background(dotColor),
-					style.BorderWidth(2),
-					style.BorderColor(p.Rail),
+					style.Position(style.Absolute), style.Right(-2), style.Bottom(-2),
+					style.Width(12), style.Height(12), style.Radius(6),
+					style.Background(dotColor), style.BorderWidth(2), style.BorderColor(p.Rail),
 				)
 			})
-			components.EllipsisText(
-				title,
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(components.DefaultTypography.Size2XS.Size),
-				style.FontWeight(400),
-				style.TextColor(textColor),
-				style.MaxWidth(60),
-			)
+			if !compact {
+				components.EllipsisText(
+					title,
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(components.DefaultTypography.Size2XS.Size),
+					style.FontWeight(400),
+					style.TextColor(textColor),
+					style.MaxWidth(60),
+				)
+			}
 		})
 }
 
-func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
+func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, p components.Palette) {
 	active := s.navItemActive(it)
 	title := s.navItemTitle(it)
 	targetPath := it.Path
 	if targetPath == "" {
 		targetPath = string(it.Route)
 	}
+	slotW, slotH, iconSz, barTop := float32(64), float32(50), float32(24), float32(17)
+	if compact {
+		slotW, slotH, iconSz, barTop = 40, 40, 20, 12
+	}
 
 	attrs := []style.Attr{
 		style.Direction(style.Vertical),
-		style.Width(64),
-		style.Height(50),
-		style.PaddingX(2),
-		style.NoShrink(true),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-		style.Gap(2),
-		style.Radius(components.DefaultRadii.LG),
-		style.Cursor(style.CursorPointer),
+		style.Width(slotW), style.Height(slotH), style.PaddingX(2), style.NoShrink(true),
+		style.Align(style.Center), style.Justify(style.Center), style.Gap(2),
+		style.Radius(components.DefaultRadii.LG), style.Cursor(style.CursorPointer),
 	}
 	iconColor := p.OnRail.Alpha(0.65)
 	textColor := p.OnRail.Alpha(0.65)
@@ -1347,60 +1347,29 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge int, p components.Palette) {
 
 	myui.ButtonBase().
 		Label(it.Label).
-		Tooltip(title).
+		Tooltip(buildNavTooltip(title, badge)).
 		Style(attrs...).
 		OnClick(func() { s.Navigate(targetPath) }).
 		Children(func() {
 			if active {
 				myui.Box().Style(
-					style.Position(style.Absolute),
-					style.Left(0),
-					style.Top(17),
-					style.Width(2),
-					style.Height(16),
-					style.Radius(1),
-					style.Background(p.Accent),
+					style.Position(style.Absolute), style.Left(0), style.Top(barTop),
+					style.Width(2), style.Height(16), style.Radius(1), style.Background(p.Accent),
 				)
 			}
-			components.Icon(it.Icon, 24, iconColor)
-			// VV-058: Lock rail nav label to constant Medium weight to prevent layout shift on active switch.
-			components.EllipsisText(
-				title,
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(components.DefaultTypography.Size2XS.Size),
-				style.FontWeight(style.Weight(components.FontWeightMedium)),
-				style.TextColor(textColor),
-				style.MaxWidth(60),
-			)
-			if badge > 0 {
-				badgeText := fmt.Sprintf("%d", badge)
-				if badge > 99 {
-					badgeText = "99+"
-				}
-				myui.Box().Style(
-					style.Position(style.Absolute),
-					style.Top(2),
-					style.Right(4),
-					style.Height(16),
-					style.MinWidth(16),
-					style.PaddingX(4),
-					style.Radius(8),
-					style.Align(style.Center),
-					style.Justify(style.Center),
-					style.Background(p.Wheat),
-					style.BorderWidth(1),
-					style.BorderColor(p.Rail),
-				).Children(func() {
-					myui.Text(badgeText).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(components.DefaultTypography.Size2XS.Size),
-						style.FontWeight(500),
-						style.FontFeatures("tnum"),
-						style.TextColor(p.BarkDark),
-						style.SingleLine(true),
-					)
-				})
+			components.Icon(it.Icon, iconSz, iconColor)
+			if !compact {
+				// VV-058: Lock rail nav label to constant Medium weight to prevent layout shift on active switch.
+				components.EllipsisText(
+					title,
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(components.DefaultTypography.Size2XS.Size),
+					style.FontWeight(style.Weight(components.FontWeightMedium)),
+					style.TextColor(textColor),
+					style.MaxWidth(60),
+				)
 			}
+			renderRailBadge(badge, compact, p)
 		})
 }
 

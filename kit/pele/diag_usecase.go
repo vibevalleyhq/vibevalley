@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/pele/layout"
 )
 
-func init() {
+func registerDiag_usecase() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramUsecase,
 		Section: "usecase",

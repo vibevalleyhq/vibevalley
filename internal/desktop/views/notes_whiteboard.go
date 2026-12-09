@@ -914,7 +914,7 @@ func renderWhiteboardHUD(
 
 					// Bottom-right Zoom + Fit + Grid + Minimap pill (matching note-whiteboard-light.png 1:1)
 					nfWhitePill(p, func() {
-						nfWhitePillBtn(p, "−", "wb-zoom-out", "", false, func() {
+						wbDockIconBtn(p, "wb-zoom-out", "Zoom out", "minus", false, func() {
 							st.mu.Lock()
 							st.WBCamera.Zoom *= 0.85
 							st.WBCamera.ClampZoom()
@@ -930,7 +930,7 @@ func renderWhiteboardHUD(
 								style.PaddingX(4),
 								style.SingleLine(true),
 							)
-						nfWhitePillBtn(p, "+", "wb-zoom-in", "", false, func() {
+						wbDockIconBtn(p, "wb-zoom-in", "Zoom in", "add", false, func() {
 							st.mu.Lock()
 							st.WBCamera.Zoom *= 1.15
 							st.WBCamera.ClampZoom()

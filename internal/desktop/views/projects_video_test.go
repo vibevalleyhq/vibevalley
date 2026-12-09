@@ -15,7 +15,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/desktop/views"
@@ -372,7 +372,7 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	}
 	tester.Frame()
 
-	// Verify `分支`, `提交`, and `轨迹` Right Hub tabs.
+	// Verify `分支` and `提交` inside the Changes Git sub-switcher.
 	if err := tester.Click("right-tab-branches"); err != nil {
 		t.Fatalf("open right-tab-branches: %v", err)
 	}
@@ -382,11 +382,6 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	}
 	tester.Frame()
 	saveTestPNG(t, tester, "projects-3col-commits.png")
-
-	if err := tester.Click("right-tab-trajectory"); err != nil {
-		t.Fatalf("open right-tab-trajectory: %v", err)
-	}
-	tester.Frame()
 
 	// Exercise real session RPC controls inside 1:1 ChatComposer + left sidebar `+` new session.
 	for _, label := range []string{
@@ -417,8 +412,8 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	tester.Frame()
 	saveTestPNG(t, tester, "projects-dark.png")
 
-	if err := tester.Click("close-right-term-term-1"); err != nil {
-		t.Fatalf("close right terminal tab: %v", err)
+	if err := tester.Click("projects-term-close"); err != nil {
+		t.Fatalf("close right terminal: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("collapse-right-pane"); err != nil {

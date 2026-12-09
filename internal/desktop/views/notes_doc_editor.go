@@ -15,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/kit/dolly"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/surfaces"
@@ -67,9 +68,9 @@ func renderNotesInlineBlockEditor(
 	textColor := p.Ink
 	lineH := float32(1.55)
 	minLines, maxLines := 1, 14
-	bgCol := p.Side
+	bgCol := style.Transparent
 	var borderAttr []style.Attr
-	borderAttr = append(borderAttr, style.BorderWidth(1), style.BorderColor(p.Accent))
+	padV, padH := float32(3), float32(6)
 
 	kind := protocol.BlockKindTypeProse
 	if activeBlk != nil {
@@ -107,13 +108,17 @@ func renderNotesInlineBlockEditor(
 		fontSize = 12.5
 		lineH = 1.5
 		minLines, maxLines = 3, 24
+		bgCol = p.CodeBg
+		padV, padH = 8, 10
 		placeholder = locales.NotesCodePlaceholder()
 	case protocol.BlockKindTypeQuote:
 		italic = true
 		textColor = p.Muted
+		padH = 10
 		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Accent)}
 	case protocol.BlockKindTypeCallout:
 		bgCol = p.Wheat.Alpha(0.08)
+		padV, padH = 8, 10
 		borderAttr = []style.Attr{style.BorderWidth(0, 0, 0, 3), style.BorderColor(p.Wheat)}
 	case protocol.BlockKindTypeBulleted:
 		placeholder = locales.NotesBulletedItemPlaceholder()
@@ -125,9 +130,9 @@ func renderNotesInlineBlockEditor(
 
 	cardAttrs := []style.Attr{
 		style.Width(style.Percent(100)),
-		style.Padding(8),
-		style.Gap(6),
-		style.Radius(components.DefaultRadii.MD),
+		style.Padding(padV, padH),
+		style.Gap(4),
+		style.Radius(components.DefaultRadii.SM),
 		style.Background(bgCol),
 	}
 	cardAttrs = append(cardAttrs, borderAttr...)
@@ -136,40 +141,7 @@ func renderNotesInlineBlockEditor(
 		Label("notes-inline-editor-" + blockID).
 		Style(cardAttrs...).
 		Children(func() {
-			// Floating inline formatting toolbar: KeepFocus() so clicking formatting does NOT blur the TextArea.
-			myui.Row().
-				Label("notes-inline-format-bar").
-				KeepFocus().
-				Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).
-				Children(func() {
-					for _, fmtOpt := range []struct {
-						id   string
-						text string
-					}{
-						{"bold", "B"},
-						{"italic", "I"},
-						{"code", "</>"},
-						{"link", locales.NotesLink()},
-						{"suggest", locales.NotesSuggest()},
-					} {
-						cur := fmtOpt
-						components.ActionButton(cur.text, components.ButtonGhost, p).
-							Label("notes-fmt-" + cur.id).
-							OnClick(func() {
-								st.applyInlineFormat(s, blockID, cur.id)
-							})
-					}
-					components.ActionButton(locales.NotesMention(), components.ButtonGhost, p).
-						Label("notes-mention-toggle").
-						OnClick(func() {
-							st.mu.Lock()
-							st.MentionMenuOpen = !st.MentionMenuOpen
-							st.mu.Unlock()
-							st.bumpOverlay(s)
-						})
-				})
-
-			// Dynamic overlay (@mention & /slash triggers) inside KeepFocus wrapper so active TextArea stays mounted & focused!
+			// Dynamic overlay (@mention, /slash, and on-demand block actions) inside KeepFocus wrapper so active TextArea stays mounted & focused.
 			myui.Box().KeepFocus().Children(func() {
 				myui.Dynamic(func() {
 					if st.overlayRev != nil {
@@ -180,7 +152,11 @@ func renderNotesInlineBlockEditor(
 					mentionIdx := st.MentionMenuIdx
 					slashOpen := st.SlashMenuOpen && st.SlashAfterBlockID == blockID
 					slashIdx := st.SlashMenuIdx
+					actionsOpen := st.BlockActionsOpen && allowDelete
 					st.mu.Unlock()
+					if !mentionOpen && !slashOpen && !actionsOpen {
+						return
+					}
 					if mentionOpen {
 						myui.Row().Label("notes-mention-menu").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.PaddingY(2)).Children(func() {
 							for i, ref := range notesMentionItems {
@@ -198,20 +174,47 @@ func renderNotesInlineBlockEditor(
 						})
 					}
 					if slashOpen {
-						slashItems := notesInlineSlashItems()
-						myui.Row().Label("notes-inline-slash-bar").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.PaddingY(2)).Children(func() {
-							for i, sit := range slashItems {
-								cur := sit
-								variant := components.ButtonSecondary
-								if i == slashIdx {
-									variant = components.ButtonPrimary
-								}
-								components.ActionButton(cur.label, variant, p).
-									Label("notes-inline-slash-" + cur.id).
-									OnClick(func() {
-										st.insertSlashBlockRPC(s, noteID, cur.kind)
-									})
+						renderNotesInlineSlashMenu(p, s, st, noteID, blockID, slashIdx)
+					}
+					if actionsOpen {
+						myui.Row().Label("notes-block-selection-bar").Style(
+							style.Gap(4), style.Wrap(true), style.Align(style.Center),
+							style.Padding(4, 6), style.Radius(components.DefaultRadii.MD),
+							style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+						).Children(func() {
+							components.CompactIconButton("moveUp", "Move up", components.CompactToneDefault, p).
+								Label("notes-block-up-" + blockID).
+								OnClick(func() { st.moveDocBlockRPC(s, noteID, blockID, -1) })
+							components.CompactIconButton("moveDown", "Move down", components.CompactToneDefault, p).
+								Label("notes-block-down-" + blockID).
+								OnClick(func() { st.moveDocBlockRPC(s, noteID, blockID, 1) })
+							components.CompactIconButton("copy", locales.NotesDuplicate(), components.CompactToneDefault, p).
+								Label("notes-block-dup-" + blockID).
+								OnClick(func() { st.duplicateDocBlockRPC(s, noteID, blockID) })
+							for _, conv := range []struct {
+								id   string
+								lbl  string
+								kind protocol.BlockKindType
+							}{
+								{"h2", "H2", protocol.BlockKindTypeHeading},
+								{"todo", "Todo", protocol.BlockKindTypeTodo},
+								{"quote", "Quote", protocol.BlockKindTypeQuote},
+								{"code", "Code", protocol.BlockKindTypeCode},
+							} {
+								cv := conv
+								components.ActionButton(cv.lbl, components.ButtonGhost, p).
+									Label("notes-convert-" + cv.id + "-" + blockID).
+									OnClick(func() { st.convertDocBlockTypeRPC(s, noteID, blockID, cv.kind) })
 							}
+							renderNotesBlockIntentButtons(p, s, st, blockID)
+							components.CompactIconButton("delete", locales.CommonDelete(), components.CompactToneDanger, p).
+								Label("notes-block-delete-" + blockID).
+								OnClick(func() {
+									st.mu.Lock()
+									st.BlockActionsOpen = false
+									st.mu.Unlock()
+									st.deleteDocBlockRPC(s, noteID, blockID)
+								})
 						})
 					}
 				})
@@ -309,14 +312,21 @@ func renderNotesInlineBlockEditor(
 						st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, val)
 
 						// Slash & @mention trigger updates ONLY overlayRev -> active TextArea NEVER blurs!
-						_, slashHit := note.DetectSlashTrigger(val, nil)
-						slashOpen := slashHit || strings.HasPrefix(strings.TrimSpace(val), "/")
+						slashQ, _, slashOpen := filterNotesSlashCommands(s, val)
 						mentionOpenNext := strings.HasSuffix(val, "@")
 						st.mu.Lock()
-						changedOverlay := st.SlashMenuOpen != slashOpen || (mentionOpenNext && !st.MentionMenuOpen)
+						ux := st.uxLocked()
+						queryChanged := slashOpen && ux.SlashQuery != slashQ
+						changedOverlay := st.SlashMenuOpen != slashOpen || queryChanged || (mentionOpenNext && !st.MentionMenuOpen)
 						st.SlashMenuOpen = slashOpen
 						if slashOpen {
 							st.SlashAfterBlockID = blockID
+							if queryChanged {
+								ux.SlashQuery = slashQ
+								st.SlashMenuIdx = 0
+							}
+						} else {
+							ux.SlashQuery = ""
 						}
 						if mentionOpenNext {
 							st.MentionMenuOpen = true
@@ -355,7 +365,7 @@ func renderNotesInlineBlockEditor(
 								if mentionOpen && len(notesMentionItems) > 0 {
 									st.MentionMenuIdx = (st.MentionMenuIdx + delta + len(notesMentionItems)) % len(notesMentionItems)
 								} else if slashOpen {
-									items := notesInlineSlashItems()
+									_, items, _ := filterNotesSlashCommands(s, st.EditDraft.Peek())
 									if len(items) > 0 {
 										st.SlashMenuIdx = (st.SlashMenuIdx + delta + len(items)) % len(items)
 									}
@@ -370,10 +380,10 @@ func renderNotesInlineBlockEditor(
 									return true
 								}
 								if slashOpen {
-									items := notesInlineSlashItems()
+									_, items, _ := filterNotesSlashCommands(s, st.EditDraft.Peek())
 									if len(items) > 0 {
-										idx := max(slashIdx%len(items), 0)
-										st.insertSlashBlockRPC(s, noteID, items[idx].kind)
+										idx := ((slashIdx % len(items)) + len(items)) % len(items)
+										st.executeSlashCommand(s, noteID, blockID, items[idx])
 										return true
 									}
 								}
@@ -382,10 +392,11 @@ func renderNotesInlineBlockEditor(
 						switch tk.Key {
 						case myui.KeyEscape:
 							st.mu.Lock()
-							overlayOpen := st.SlashMenuOpen || st.MentionMenuOpen
+							overlayOpen := st.SlashMenuOpen || st.MentionMenuOpen || st.BlockActionsOpen
 							if overlayOpen {
 								st.SlashMenuOpen = false
 								st.MentionMenuOpen = false
+								st.BlockActionsOpen = false
 							}
 							st.mu.Unlock()
 							if overlayOpen {
@@ -589,11 +600,9 @@ func renderNotesInlineBlockEditor(
 
 					editorAttrs := []style.Attr{
 						style.Width(style.Percent(100)),
-						style.Padding(4, 6),
-						style.Radius(components.DefaultRadii.MD),
-						style.Background(p.Page),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
+						style.Padding(0),
+						style.Background(style.Transparent),
+						style.BorderWidth(0),
 						style.Font(fontFam),
 						style.FontSize(fontSize),
 						style.FontWeight(fontWeight),
@@ -601,6 +610,7 @@ func renderNotesInlineBlockEditor(
 						style.Italic(italic),
 						style.TextColor(textColor),
 					}
+					attachNotesBlockContextMenu(ta.Element, s, st, curText)
 					ta.Key("notes-editor-input-" + noteID + "-" + blockID).
 						Label("notes-inline-input-" + blockID).
 						Style(editorAttrs...).
@@ -608,77 +618,26 @@ func renderNotesInlineBlockEditor(
 						OnFocusLeave(func() {
 							st.mu.Lock()
 							stillEditing := st.EditingBlockID == blockID
+							st.BlockActionsOpen = false
 							st.mu.Unlock()
 							if stillEditing {
 								st.commitEditDraftIfDirty(s, noteID, false)
 							}
 						})
 				})
-			})
-
-			myui.Row().KeepFocus().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					components.ActionButton(locales.CommonSave(), components.ButtonPrimary, p).Label("notes-block-save").OnClick(func() {
-						st.commitInlineBlockEditRPC(s, noteID, blockID, st.EditDraft.Get())
-					})
-					components.ActionButton(locales.NotesInsert(), components.ButtonSecondary, p).
-						Label("notes-block-slash").
-						OnClick(func() {
-							st.mu.Lock()
-							st.SlashMenuOpen = !st.SlashMenuOpen
-							st.SlashAfterBlockID = blockID
-							st.mu.Unlock()
-							st.bumpOverlay(s)
-						})
-					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
-						Label("notes-block-cancel").
-						OnClick(func() {
-							st.cancelInlineBlockEdit(s, noteID)
-						})
-				})
 				if allowDelete {
-					myui.Row().Label("notes-block-selection-bar").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-						components.ActionButton("↑", components.ButtonGhost, p).
-							Label("notes-block-up-" + blockID).
-							OnClick(func() { st.moveDocBlockRPC(s, noteID, blockID, -1) })
-						components.ActionButton("↓", components.ButtonGhost, p).
-							Label("notes-block-down-" + blockID).
-							OnClick(func() { st.moveDocBlockRPC(s, noteID, blockID, 1) })
-						components.ActionButton(locales.NotesDuplicate(), components.ButtonGhost, p).
-							Label("notes-block-dup-" + blockID).
-							OnClick(func() { st.duplicateDocBlockRPC(s, noteID, blockID) })
-						for _, conv := range []struct {
-							id   string
-							lbl  string
-							kind protocol.BlockKindType
-						}{
-							{"h2", "H2", protocol.BlockKindTypeHeading},
-							{"todo", "Todo", protocol.BlockKindTypeTodo},
-							{"callout", "Callout", protocol.BlockKindTypeCallout},
-							{"quote", "Quote", protocol.BlockKindTypeQuote},
-							{"code", "Code", protocol.BlockKindTypeCode},
-							{"base", "Base", protocol.BlockKindTypeBaseEmbed},
-							{"dolly", "Dolly", protocol.BlockKindTypeMotionScene},
-						} {
-							cv := conv
-							components.ActionButton(cv.lbl, components.ButtonGhost, p).
-								Label("notes-convert-" + cv.id + "-" + blockID).
-								OnClick(func() { st.convertDocBlockTypeRPC(s, noteID, blockID, cv.kind) })
-						}
-						components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).
-							Label("notes-block-delete-" + blockID).
+					myui.Box().KeepFocus().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() {
+						components.CompactIconButton("more", locales.CommonMoreActions(), components.CompactToneDefault, p).
+							Label("notes-block-actions-" + blockID).
 							OnClick(func() {
-								st.deleteDocBlockRPC(s, noteID, blockID)
+								st.mu.Lock()
+								st.BlockActionsOpen = !st.BlockActionsOpen
+								st.mu.Unlock()
+								st.bumpOverlay(s)
 							})
 					})
 				}
 			})
-
-			myui.Text(locales.NotesEnterToNewBlockHint()).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(10),
-				style.TextColor(p.Faint),
-			)
 		})
 }
 
@@ -740,11 +699,12 @@ func renderNotesExtraDocBlockWithOrd(
 			display = locales.NotesEmptyTitlePlaceholder()
 			fg = p.Faint
 		}
-		myui.Box().Label("notes-block-" + cur.ID).Style(hoverBlockStyle...).
+		el := myui.Box().Label("notes-block-" + cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				myui.Text(display).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(fsize), style.FontWeight(fw), style.TextColor(fg))
 			})
+		attachNotesBlockContextMenu(el, s, st, txt)
 	case protocol.BlockKindTypeTodo:
 		checked := cur.Kind.Todo != nil && cur.Kind.Todo.Checked
 		txt := ""
@@ -802,7 +762,7 @@ func renderNotesExtraDocBlockWithOrd(
 				title = *cur.Kind.Callout.Title
 			}
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(8, 12, 8, 9), style.Gap(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Wheat.Alpha(0.08)), style.BorderWidth(0, 0, 0, 3), style.BorderColor(p.Wheat), style.Cursor(style.CursorText)).
+		el := myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(8, 12, 8, 9), style.Gap(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Wheat.Alpha(0.08)), style.BorderWidth(0, 0, 0, 3), style.BorderColor(p.Wheat), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
@@ -814,12 +774,13 @@ func renderNotesExtraDocBlockWithOrd(
 				}
 				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(fg))
 			})
+		attachNotesBlockContextMenu(el, s, st, txt)
 	case protocol.BlockKindTypeQuote:
 		txt := ""
 		if cur.Kind.Quote != nil {
 			txt = cur.Kind.Quote.Text
 		}
-		myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.PaddingY(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Accent), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
+		el := myui.Column().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.PaddingY(4), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Accent), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				disp := txt
@@ -830,6 +791,7 @@ func renderNotesExtraDocBlockWithOrd(
 				}
 				myui.Text(disp).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.Italic(true), style.TextColor(fg))
 			})
+		attachNotesBlockContextMenu(el, s, st, txt)
 	case protocol.BlockKindTypeCode:
 		code := ""
 		lang := "text"
@@ -839,7 +801,7 @@ func renderNotesExtraDocBlockWithOrd(
 				lang = *cur.Kind.Code.Language
 			}
 		}
-		myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Radius(components.DefaultRadii.SM), style.Cursor(style.CursorText)).
+		el := myui.Box().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Radius(components.DefaultRadii.SM), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, code) }).
 			Children(func() {
 				myui.Box().IgnoreInput(true).Style(style.Width(style.Percent(100))).Children(func() {
@@ -850,12 +812,13 @@ func renderNotesExtraDocBlockWithOrd(
 					})
 				})
 			})
+		attachNotesBlockContextMenu(el, s, st, code)
 	case protocol.BlockKindTypeBulleted:
 		txt := ""
 		if cur.Kind.Bulleted != nil {
 			txt = cur.Kind.Bulleted.Text
 		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Align(style.Start), style.Cursor(style.CursorText)).
+		el := myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Align(style.Start), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.TextColor(p.Muted), style.NoShrink(true))
@@ -863,13 +826,14 @@ func renderNotesExtraDocBlockWithOrd(
 					renderNotesRichInlineTextPlaceholder(p, txt, locales.NotesBulletedItemPlaceholder())
 				})
 			})
+		attachNotesBlockContextMenu(el, s, st, txt)
 	case protocol.BlockKindTypeNumbered:
 		txt := ""
 		if cur.Kind.Numbered != nil {
 			txt = cur.Kind.Numbered.Text
 		}
 		ord := max(numberedOrdinal, 1)
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Align(style.Start), style.Cursor(style.CursorText)).
+		el := myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.MinHeight(26), style.Gap(8), style.Padding(3, 6, 3, 10), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Align(style.Start), style.Cursor(style.CursorText)).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				myui.Text(fmt.Sprintf("%d.", ord)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted), style.NoShrink(true))
@@ -877,12 +841,13 @@ func renderNotesExtraDocBlockWithOrd(
 					renderNotesRichInlineTextPlaceholder(p, txt, locales.NotesNumberedItemPlaceholder())
 				})
 			})
+		attachNotesBlockContextMenu(el, s, st, txt)
 	case protocol.BlockKindTypeDivider:
 		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.PaddingY(6)).Children(func() {
 			myui.Box().Style(style.Grow(1)).Children(func() {
 				components.Divider(p)
 			})
-			components.ActionButton("×", components.ButtonGhost, p).
+			components.CompactIconButton("close", locales.CommonDelete(), components.CompactToneDefault, p).
 				Label("notes-block-delete-" + cur.ID).
 				OnClick(func() { st.deleteDocBlockRPC(s, noteID, cur.ID) })
 		})
@@ -985,7 +950,7 @@ func renderNotesExtraDocBlockWithOrd(
 					}
 				})
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.ActionButton(locales.NotesRow(), components.ButtonGhost, p).
+					components.ActionButtonWithIcon("add", locales.NotesRow(), components.ButtonGhost, p).
 						Label("notes-table-add-row-" + cur.ID).
 						OnClick(func() {
 							st.mu.Lock()
@@ -1002,7 +967,7 @@ func renderNotesExtraDocBlockWithOrd(
 							st.commitDocBlocksMutationRPC(s, noteID, prev, nextBlocks, "add table row", platform.IsAppRunning())
 							st.bumpDoc(s)
 						})
-					components.ActionButton(locales.NotesAddTableColumn(), components.ButtonGhost, p).
+					components.ActionButtonWithIcon("add", locales.NotesAddTableColumn(), components.ButtonGhost, p).
 						Label("notes-table-add-col-" + cur.ID).
 						OnClick(func() {
 							st.mu.Lock()
@@ -1033,15 +998,15 @@ func renderNotesExtraDocBlockWithOrd(
 		if cur.Kind.Toggle != nil {
 			title = cur.Kind.Toggle.Title
 		}
-		collapsed := cur.Collapsed != nil && *cur.Collapsed
-		chev := "⌄"
-		if collapsed {
-			chev = "›"
+		chevIcon := "choose"
+		if cur.Collapsed != nil && *cur.Collapsed {
+			chevIcon = "next"
 		}
 		myui.Row().Label("notes-block-" + cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, title) }).
 			Children(func() {
-				myui.Text(chev+" "+title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				components.Icon(chevIcon, 12, p.Muted)
+				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 			})
 	case protocol.BlockKindTypeBaseEmbed:
 		targetID := "note-tracker"
@@ -1199,27 +1164,15 @@ func renderNotesExtraDocBlockWithOrd(
 				myui.Text(urlStr).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
 			})
 	case protocol.BlockKindTypeMedia:
-		src := ""
-		capTxt := ""
-		if cur.Kind.Media != nil {
-			src = cur.Kind.Media.Src
-			if cur.Kind.Media.Caption != nil {
-				capTxt = *cur.Kind.Media.Caption
-			}
-		}
-		myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
-			OnClick(func() { beginEdit(cur.ID, capTxt) }).
-			Children(func() {
-				components.Icon("media", 14, p.Accent)
-				myui.Text(src+" "+capTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-			})
+		renderNotesMediaDocBlock(p, s, st, noteID, cur, beginEdit)
 	default:
 		txt, _ := cur.Kind.PrimaryText()
-		myui.Box().Label("notes-block-" + cur.ID).Style(hoverBlockStyle...).
+		el := myui.Box().Label("notes-block-" + cur.ID).Style(hoverBlockStyle...).
 			OnClick(func() { beginEdit(cur.ID, txt) }).
 			Children(func() {
 				renderNotesRichInlineTextPlaceholder(p, txt, locales.NotesClickToWritePrompt())
 			})
+		attachNotesBlockContextMenu(el, s, st, txt)
 	}
 }
 
@@ -1242,85 +1195,70 @@ func renderNotesRichInlineTextPlaceholder(p components.Palette, txt, placeholder
 }
 
 func renderNotesMorePopover(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
-	myui.Row().
-		Label("notes-more-popover").
-		Style(
-			style.PaddingX(16),
-			style.PaddingY(8),
-			style.Gap(6),
-			style.Wrap(true),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).
-		Children(func() {
-			components.ActionButton(locales.NotesCover(), components.ButtonSecondary, p).
-				Label("notes-menu-cover").
-				OnClick(func() {
-					st.mu.Lock()
-					st.CoverPickerOpen = !st.CoverPickerOpen
-					st.MoreMenuOpen = false
-					st.mu.Unlock()
-					st.bump(s)
-				})
-			components.ActionButton(locales.NotesSlashBlock(), components.ButtonSecondary, p).
-				Label("notes-menu-slash").
-				OnClick(func() {
-					st.mu.Lock()
-					st.SlashMenuOpen = !st.SlashMenuOpen
-					st.MoreMenuOpen = false
-					st.mu.Unlock()
-					st.bump(s)
-				})
-			components.ActionButton(locales.NotesUnfurlUrl(), components.ButtonSecondary, p).
-				Label("notes-menu-unfurl").
-				OnClick(func() {
-					st.mu.Lock()
-					st.UnfurlOpen = !st.UnfurlOpen
-					st.MoreMenuOpen = false
-					st.mu.Unlock()
-					st.bump(s)
-				})
-			components.ActionButton(locales.NotesImportAsset(), components.ButtonSecondary, p).
-				Label("notes-menu-asset").
-				OnClick(func() {
-					st.mu.Lock()
-					st.AssetPanelOpen = !st.AssetPanelOpen
-					st.MoreMenuOpen = false
-					st.mu.Unlock()
-					st.bump(s)
-				})
-			components.ActionButton(locales.NotesExportHtml(), components.ButtonSecondary, p).
-				Label("notes-menu-export-html").
-				OnClick(func() {
-					st.exportHTMLRPC(s, activeEntry.ID)
-				})
-			components.ActionButton(locales.NotesDirectoryFiles(), components.ButtonSecondary, p).
-				Label("notes-menu-files").
-				OnClick(func() {
-					st.listNoteFilesRPC(s, activeEntry.ID)
-				})
-			components.ActionButton(locales.NotesChart(), components.ButtonGhost, p).
-				Label("notes-tab-chart").
-				OnClick(func() {
-					st.mu.Lock()
-					st.ActiveTab = notesTabChart
-					st.MoreMenuOpen = false
-					st.mu.Unlock()
-					st.bump(s)
-				})
-			components.ActionButton("Dolly", components.ButtonGhost, p).
-				Label("notes-tab-dolly").
-				OnClick(func() {
-					st.mu.Lock()
-					st.ActiveTab = notesTabDolly
-					st.MoreMenuOpen = false
-					st.mu.Unlock()
-					st.bump(s)
-				})
+	blkGroup, histGroup, expGroup := "块操作", "历史与协同", "导出与视图"
+	if notesIsEn(s) {
+		blkGroup, histGroup, expGroup = "Blocks", "History & CRDT", "Export & Views"
+	}
+	myui.Column().Label("notes-more-popover").Style(style.Padding(8, 16, 10, 16), style.Gap(8), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
+		myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			myui.Text(blkGroup).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint))
+			components.ActionButton(locales.NotesCover(), components.ButtonSecondary, p).Label("notes-menu-cover").OnClick(func() {
+				st.mu.Lock()
+				st.CoverPickerOpen, st.MoreMenuOpen = !st.CoverPickerOpen, false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+			components.ActionButton(locales.NotesSlashBlock(), components.ButtonSecondary, p).Label("notes-menu-slash").OnClick(func() {
+				st.mu.Lock()
+				st.SlashMenuOpen, st.MoreMenuOpen = !st.SlashMenuOpen, false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+			components.ActionButton(locales.NotesUnfurlUrl(), components.ButtonSecondary, p).Label("notes-menu-unfurl").OnClick(func() {
+				st.mu.Lock()
+				st.UnfurlOpen, st.MoreMenuOpen = !st.UnfurlOpen, false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+			components.ActionButton(locales.NotesImportAsset(), components.ButtonSecondary, p).Label("notes-menu-asset").OnClick(func() {
+				st.mu.Lock()
+				st.AssetPanelOpen, st.MoreMenuOpen = !st.AssetPanelOpen, false
+				st.mu.Unlock()
+				st.bump(s)
+			})
 		})
+		myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+			myui.Text(histGroup).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint))
+			components.ActionButton(locales.NotesHistory(), components.ButtonSecondary, p).Label("notes-menu-history").OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) })
+			components.ActionButton(locales.NotesHistoryUndoAiOrigin(), components.ButtonSecondary, p).Label("notes-menu-undo-origin").OnClick(func() {
+				st.mu.Lock()
+				st.MoreMenuOpen = false
+				st.mu.Unlock()
+				st.undoOriginRPC(s, activeEntry.ID)
+			})
+			components.ActionButton(locales.NotesMarkdownComments(), components.ButtonSecondary, p).Label("notes-menu-markdown").OnClick(func() {
+				st.mu.Lock()
+				st.ActiveTab, st.MoreMenuOpen = notesTabMarkdown, false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+			myui.Text(expGroup).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint), style.PaddingLeft(6))
+			components.ActionButton(locales.NotesExportHtml(), components.ButtonSecondary, p).Label("notes-menu-export-html").OnClick(func() { st.exportHTMLRPC(s, activeEntry.ID) })
+			components.ActionButton(locales.NotesDirectoryFiles(), components.ButtonSecondary, p).Label("notes-menu-files").OnClick(func() { st.listNoteFilesRPC(s, activeEntry.ID) })
+			components.ActionButton(locales.NotesChart(), components.ButtonGhost, p).Label("notes-tab-chart").OnClick(func() {
+				st.mu.Lock()
+				st.ActiveTab, st.MoreMenuOpen = notesTabChart, false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+			components.ActionButton("Dolly", components.ButtonGhost, p).Label("notes-tab-dolly").OnClick(func() {
+				st.mu.Lock()
+				st.ActiveTab, st.MoreMenuOpen = notesTabDolly, false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+		})
+	})
 }
 
 func renderNotesCoverPicker(p components.Palette, s *shell.Shell, st *notesViewState, activeEntry noteEntry) {
@@ -1507,7 +1445,7 @@ func renderNotesAssetDrawer(p components.Palette, s *shell.Shell, st *notesViewS
 					Label("notes-asset-pick").
 					OnClick(func() {
 						if s != nil {
-							if res, err := s.DispatchHostOp(context.Background(), protocol.HostOp{Op: protocol.HostOpPickFile}); err == nil && len(res.Payload) > 0 {
+							if res, err := s.DispatchHostOp(context.Background(), hostproto.HostOp{Op: hostproto.HostOpPickFile}); err == nil && len(res.Payload) > 0 {
 								var paths []string
 								if json.Unmarshal(res.Payload, &paths) == nil && len(paths) > 0 {
 									st.AssetPathInput.Set(paths[0])
@@ -1544,9 +1482,9 @@ func renderNotesAssetDrawer(p components.Palette, s *shell.Shell, st *notesViewS
 									Label(fmt.Sprintf("notes-asset-open-%d", i)).
 									OnClick(func() {
 										if s != nil {
-											_, _ = s.DispatchHostOp(context.Background(), protocol.HostOp{
-												Op:       protocol.HostOpOpenFile,
-												OpenFile: &protocol.HostOpenFilePayload{Path: cur.LocalPath},
+											_, _ = s.DispatchHostOp(context.Background(), hostproto.HostOp{
+												Op:       hostproto.HostOpOpenFile,
+												OpenFile: &hostproto.HostOpenFilePayload{Path: cur.LocalPath},
 											})
 										}
 									})

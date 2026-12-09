@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"hash/maphash"
 	"strings"
-	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -12,19 +11,13 @@ import (
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
-type codeBlockUIState struct {
-	folded  *myui.Signal[bool]
-	wrapped *myui.Signal[bool]
-}
-
 const (
-	codeBlockStateCacheCap = 256
-	diffLineCacheMaxEntry  = 64
-	diffLineCacheMaxBytes  = 16 << 20
-	defaultCodeViewportH   = 640
-	codeBlockEstRowH       = 18
-	diffViewEstRowH        = 21.5
-	codeViewportOverscan   = 8
+	diffLineCacheMaxEntry = 64
+	diffLineCacheMaxBytes = 16 << 20
+	defaultCodeViewportH  = 640
+	codeBlockEstRowH      = 18
+	diffViewEstRowH       = 21.5
+	codeViewportOverscan  = 8
 )
 
 type diffCacheKey struct {
@@ -37,46 +30,10 @@ type diffCacheKey struct {
 }
 
 var (
-	codeHashSeedA       = maphash.MakeSeed()
-	codeHashSeedB       = maphash.MakeSeed()
-	codeBlockStateMu    sync.Mutex
-	codeBlockStateCache = cache.NewLRU[uint64, codeBlockUIState](codeBlockStateCacheCap)
-	diffLineCache       = cache.NewSyncByteWeightedLRU[diffCacheKey, []DiffLine](diffLineCacheMaxEntry, diffLineCacheMaxBytes)
+	codeHashSeedA = maphash.MakeSeed()
+	codeHashSeedB = maphash.MakeSeed()
+	diffLineCache = cache.NewSyncByteWeightedLRU[diffCacheKey, []DiffLine](diffLineCacheMaxEntry, diffLineCacheMaxBytes)
 )
-
-func hashCodeBlockOptions(opts CodeBlockOptions) uint64 {
-	var h maphash.Hash
-	h.SetSeed(codeHashSeedA)
-	_, _ = h.WriteString(opts.Language)
-	_ = h.WriteByte(0)
-	_, _ = h.WriteString(opts.Code)
-	_ = h.WriteByte(0)
-	var nums [16]byte
-	uStart := uint64(opts.StartLine)
-	uFold := uint64(opts.FoldLines)
-	for i := range 8 {
-		nums[i] = byte(uStart >> (i * 8))
-		nums[8+i] = byte(uFold >> (i * 8))
-	}
-	_, _ = h.Write(nums[:])
-	return h.Sum64()
-}
-
-func persistentCodeBlockState(opts CodeBlockOptions, defaultFold bool) (folded, wrapped *myui.Signal[bool]) {
-	key := hashCodeBlockOptions(opts)
-
-	codeBlockStateMu.Lock()
-	defer codeBlockStateMu.Unlock()
-	if st, ok := codeBlockStateCache.Get(key); ok {
-		return st.folded, st.wrapped
-	}
-	st := codeBlockUIState{
-		folded:  myui.NewSignal(defaultFold),
-		wrapped: myui.NewSignal(opts.Wrap),
-	}
-	codeBlockStateCache.Insert(key, st)
-	return st.folded, st.wrapped
-}
 
 // CodeToken is one syntax-highlighted run inside a code line.
 type CodeToken struct {
@@ -159,7 +116,7 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 	}
 
 	canFold := opts.FoldLines > 0 && totalLines > opts.FoldLines
-	folded, wrapped := persistentCodeBlockState(opts, canFold)
+	folded, wrapped, codeScroll := persistentCodeBlockState(opts, canFold)
 	copied := myui.NewSignal(false)
 
 	return myui.Column().Style(
@@ -254,12 +211,11 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 			if isFolded && len(visible) > opts.FoldLines {
 				visible = visible[:opts.FoldLines]
 			}
-			renderLines := func() {
-				viewportH := opts.ViewportHeight
-				if viewportH <= 0 {
-					viewportH = defaultCodeViewportH
+			renderLinesRange := func(scrollY, viewportH float32, windowing bool) {
+				win := ViewportWindow{Start: 0, End: len(visible)}
+				if windowing {
+					win = ComputeViewportWindow(len(visible), scrollY, viewportH, codeBlockEstRowH, codeViewportOverscan, false)
 				}
-				win := ComputeViewportWindow(len(visible), opts.ScrollY, viewportH, codeBlockEstRowH, codeViewportOverscan, false)
 				myui.Column().Style(
 					style.Width(style.Percent(100)),
 					style.Padding(8, 10, 8, 10),
@@ -340,13 +296,37 @@ func CodeBlock(p components.Palette, opts CodeBlockOptions) myui.Element {
 					RenderViewportSpacer(win.BottomSpacerPx)
 				})
 			}
-			if isWrapped {
-				renderLines()
-			} else {
-				myui.ScrollView().Style(
+
+			useInternalScroll := opts.ScrollY == 0 && opts.ViewportHeight == 0 && len(visible) > 53
+			if useInternalScroll {
+				sv := myui.ScrollView().Style(
 					style.Width(style.Percent(100)),
+					style.MaxHeight(defaultCodeViewportH),
 					style.Overflow(style.Scroll),
-				).Children(renderLines)
+				).Children(func() {
+					myui.Dynamic(func() {
+						bucket := int(codeScroll.Y() / (codeBlockEstRowH * 4))
+						effScrollY := float32(bucket) * codeBlockEstRowH * 4
+						renderLinesRange(effScrollY, defaultCodeViewportH, true)
+					})
+				})
+				sv.TrackScroll(codeScroll)
+			} else {
+				viewportH := opts.ViewportHeight
+				if viewportH <= 0 {
+					viewportH = defaultCodeViewportH
+				}
+				windowing := opts.ScrollY > 0 || opts.ViewportHeight > 0
+				if isWrapped {
+					renderLinesRange(opts.ScrollY, viewportH, windowing)
+				} else {
+					myui.ScrollView().Style(
+						style.Width(style.Percent(100)),
+						style.Overflow(style.Scroll),
+					).Children(func() {
+						renderLinesRange(opts.ScrollY, viewportH, windowing)
+					})
+				}
 			}
 		})
 

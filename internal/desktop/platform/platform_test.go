@@ -18,6 +18,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/island"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/updater"
 )
 
 func TestDefaultWindowConfigMatchesNativeTitlebarAndSize(t *testing.T) {
@@ -53,8 +55,8 @@ func TestStateDBPathsAndMenu(t *testing.T) {
 
 func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 	expanded := myui.NewSignal(false)
-	snap := platform.IslandSnapshot{
-		Mode:          platform.IslandCompact,
+	snap := island.IslandSnapshot{
+		Mode:          island.IslandCompact,
 		ActiveAgents:  2,
 		RunningTitle:  "2 agents active",
 		StatusSummary: "Implementing M5 views",
@@ -68,11 +70,11 @@ func TestDynamicIslandCompactAndExpandedRender(t *testing.T) {
 			myui.Dynamic(func() {
 				cur := snap
 				if expanded.Get() {
-					cur.Mode = platform.IslandExpanded
+					cur.Mode = island.IslandExpanded
 				} else {
-					cur.Mode = platform.IslandCompact
+					cur.Mode = island.IslandCompact
 				}
-				platform.RenderIslandView(cur, platform.IslandActions{
+				island.RenderIslandView(cur, island.IslandActions{
 					OnToggleExpand: func() { expanded.Set(!expanded.Get()) },
 				})
 			})
@@ -149,11 +151,11 @@ func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
 	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/release.json":
-			_ = json.NewEncoder(w).Encode(platform.ReleaseManifest{
+			_ = json.NewEncoder(w).Encode(updater.ReleaseManifest{
 				Version: "2.0.0",
 				Notes:   []string{"HTTP range resume test"},
-				Builds: []platform.ReleaseBuild{{
-					Arch:   platform.CurrentUpdateArch(),
+				Builds: []updater.ReleaseBuild{{
+					Arch:   updater.CurrentUpdateArch(),
 					File:   "VibeValley-2.0.0-arm64.zip",
 					Size:   zipSize,
 					SHA512: sumHex,
@@ -198,7 +200,7 @@ func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
 		t.Fatalf("seed part: %v", err)
 	}
 
-	upd := platform.NewUpdater(platform.UpdaterConfig{
+	upd := updater.NewUpdater(updater.UpdaterConfig{
 		Client:         srv.Client(),
 		CurrentVersion: "1.9.0",
 		BundlePath:     bundleDir,
@@ -210,7 +212,7 @@ func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckAndStage: %v", err)
 	}
-	if snap.Phase != platform.UpdateReady || snap.NextVersion != "2.0.0" || snap.StagedPath == "" {
+	if snap.Phase != updater.UpdateReady || snap.NextVersion != "2.0.0" || snap.StagedPath == "" {
 		t.Fatalf("unexpected snapshot: %+v", snap)
 	}
 	if !rangeSeen {
@@ -222,7 +224,7 @@ func TestUpdaterResumableRangeSHA512AndStage(t *testing.T) {
 	replacement := filepath.Join(tmp, "vibevalley.new")
 	_ = os.WriteFile(target, []byte("old-binary"), 0o700)
 	_ = os.WriteFile(replacement, []byte("new-binary"), 0o700)
-	backup, err := platform.AtomicReplace(target, replacement)
+	backup, err := updater.AtomicReplace(target, replacement)
 	if err != nil {
 		t.Fatalf("AtomicReplace: %v", err)
 	}

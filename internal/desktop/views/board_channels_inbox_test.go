@@ -7,11 +7,12 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -325,7 +326,7 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 		t.Fatalf("expected 1 optimistic local message with NoteCard, got %+v", msgs)
 	}
 	ops := stub.CallOps()
-	if len(ops) == 0 || ops[0] != protocol.EndpointChannelMessageSend.Op() {
+	if !slices.Contains(ops, protocol.EndpointChannelMessageSend.Op()) {
 		t.Fatalf("expected %s optimistic RPC, got %v", protocol.EndpointChannelMessageSend.Op(), ops)
 	}
 

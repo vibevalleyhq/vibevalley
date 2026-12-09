@@ -17,17 +17,17 @@ import (
 type AvatarResolver func(name, role string) []byte
 
 const (
-	avatarBitmapPoolCap   = 64
-	avatarLookupIndexCap  = 128
+	avatarBitmapPoolCap  = 64
+	avatarLookupIndexCap = 128
 )
 
 var (
-	avatarResolverMu  sync.RWMutex
-	avatarResolver    AvatarResolver
-	avatarHashSeed    = maphash.MakeSeed()
-	avatarCacheMu     sync.Mutex
-	avatarBitmapPool  = cache.NewLRU[uint64, *myui.Bitmap](avatarBitmapPoolCap)
-	avatarStemToHash  = cache.NewLRU[string, uint64](avatarLookupIndexCap)
+	avatarResolverMu sync.RWMutex
+	avatarResolver   AvatarResolver
+	avatarHashSeed   = maphash.MakeSeed()
+	avatarCacheMu    sync.Mutex
+	avatarBitmapPool = cache.NewLRU[uint64, *myui.Bitmap](avatarBitmapPoolCap)
+	avatarStemToHash = cache.NewLRU[string, uint64](avatarLookupIndexCap)
 )
 
 var emptyBitmapSentinel = new(myui.Bitmap)

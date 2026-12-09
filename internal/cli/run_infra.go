@@ -643,21 +643,21 @@ func showSliceJSON(client *Client, kind, data string) *Failure {
 // ── Doctor command ───────────────────────────────────────────────────────────
 
 type doctorCheck struct {
-	Check     string     `json:"check"`
-	OK        bool       `json:"ok"`
-	Channel   string     `json:"channel,omitempty"`
-	Home      string     `json:"home,omitempty"`
-	Server    string     `json:"server,omitempty"`
-	From      string     `json:"from,omitempty"`
-	Path      string     `json:"path,omitempty"`
-	Count     *int       `json:"count,omitempty"`
-	Latest    string     `json:"latest,omitempty"`
-	Version   string     `json:"version,omitempty"`
-	Seq       *int64     `json:"seq,omitempty"`
+	Check     string          `json:"check"`
+	OK        bool            `json:"ok"`
+	Channel   string          `json:"channel,omitempty"`
+	Home      string          `json:"home,omitempty"`
+	Server    string          `json:"server,omitempty"`
+	From      string          `json:"from,omitempty"`
+	Path      string          `json:"path,omitempty"`
+	Count     *int            `json:"count,omitempty"`
+	Latest    string          `json:"latest,omitempty"`
+	Version   string          `json:"version,omitempty"`
+	Seq       *int64          `json:"seq,omitempty"`
 	Installed []string        `json:"installed,omitempty"`
 	Metrics   json.RawMessage `json:"metrics,omitempty"`
 	Why       string          `json:"why,omitempty"`
-	Next      []NextHint `json:"next,omitempty"`
+	Next      []NextHint      `json:"next,omitempty"`
 }
 
 func (d doctorCheck) textLine() string {

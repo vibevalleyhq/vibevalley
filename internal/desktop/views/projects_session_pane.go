@@ -14,8 +14,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/workspace"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
@@ -107,6 +107,7 @@ func renderSidebarSessionsList(
 						).
 						OnClick(func() {
 							curDraft := st.ChatDraft.Peek()
+							saveSessionScrollMemo(st, st.lastFeedScrollSession)
 							st.mu.Lock()
 							st.saveActiveSessionUILocked(curDraft)
 							st.ActiveRepoID = repo.ID
@@ -172,6 +173,9 @@ func renderSidebarSessionsList(
 								style.SingleLine(true),
 								style.Overflow(style.Clip),
 							)
+							if !sessSelected && st.sessionHasUnsentDraft(repo, sid, chatTab.ID) {
+								renderSessionDraftBadge(p, s != nil && s.Locale == protocol.LocaleZh)
+							}
 							if diffBranch := resolveSessionDiffBranch(chatTab.Kind.CWD, repo.Branch, worktrees); diffBranch != "" {
 								myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
 									components.Icon("branch", 10, p.Faint)
@@ -270,7 +274,7 @@ func renderSidebarSessionsList(
 							st.mu.Lock()
 							st.SessionMenuOpenID = ""
 							st.mu.Unlock()
-							st.closeWorkspaceSessionRPC(s, repo, chatTab.ID, sid)
+							st.archiveSessionWithUndo(s, repo, chatTab.ID, sid)
 						})
 					})
 			}
@@ -345,7 +349,6 @@ func renderProjectsTopBar(
 ) {
 	var sessionTitle, repoSub string
 	var isWorking bool
-	var termCount int
 
 	if activeRepo != nil {
 		st.mu.Lock()
@@ -360,7 +363,6 @@ func renderProjectsTopBar(
 		if activeRepo.Branch != "" {
 			repoSub += " · " + activeRepo.Branch
 		}
-		termCount = len(st.RightTerminals)
 		st.mu.Unlock()
 	} else {
 		sessionTitle = locales.ProjectsProjects()
@@ -410,14 +412,10 @@ func renderProjectsTopBar(
 					style.SingleLine(true),
 				)
 				if repoSub != "" {
-					myui.Text(repoSub).Style(
-						style.Font(components.DefaultTypography.Mono),
-						style.FontSize(11.5),
-						style.FontWeight(400),
-						style.TextColor(p.Faint),
-						style.SingleLine(true),
-					)
+					myui.Text(repoSub).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(400), style.TextColor(p.Faint), style.SingleLine(true))
 				}
+				renderTopBarDiffStatPill(p, s, st, activeRepo)
+				renderTopBarContextPctPill(p, s, st, activeRepo)
 			})
 
 			// Right: quick jump/toggle controls for the Right Hub (文件 / 变更 / 终端 | 切换右侧面板)
@@ -430,29 +428,19 @@ func renderProjectsTopBar(
 							st.switchRightHubTab(s, rightTabFiles, true)
 						})
 
-					components.IconToggleButton("diff", 13.5, locales.ProjectsGitChanges(), rightPaneOpen && activeRightTab == rightTabChanges, p).
+					isGitTab := activeRightTab == rightTabChanges || activeRightTab == rightTabBranches || activeRightTab == rightTabCommits
+					components.IconToggleButton("diff", 13.5, locales.ProjectsGitChanges(), rightPaneOpen && isGitTab, p).
 						Label("header-toggle-diff").
 						OnClick(func() {
 							st.refreshRepoDiskState(activeRepo)
 							st.switchRightHubTab(s, rightTabChanges, true)
 						})
 
-					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-						components.IconToggleButton("terminal", 13.5, locales.CommonTerminal(), rightPaneOpen && activeRightTab == rightTabTerminal, p).
-							Label("header-new-terminal").
-							OnClick(func() {
-								st.openOrFocusRightTerminal(p, s, activeRepo)
-							})
-						if termCount > 0 {
-							myui.Textf("%d", termCount).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(10),
-								style.FontWeight(500),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
-						}
-					})
+					components.IconToggleButton("terminal", 13.5, locales.CommonTerminal(), rightPaneOpen && activeRightTab == rightTabTerminal, p).
+						Label("header-new-terminal").
+						OnClick(func() {
+							st.openOrFocusRightTerminal(p, s, activeRepo)
+						})
 
 					myui.Box().Style(
 						style.Width(1),
@@ -462,7 +450,7 @@ func renderProjectsTopBar(
 						style.NoShrink(true),
 					)
 
-					components.IconToggleButton("sidebar", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
+					components.IconToggleButton("sidebarRight", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
 						Label("header-toggle-right-pane").
 						OnClick(func() {
 							st.mu.Lock()
@@ -659,24 +647,35 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 	autocompleteIdx := st.AutocompleteIdx
 	autocompleteDismissed := st.AutocompleteDismissed
 	hasMore := st.SessionHasMore[activeSessionID]
+	eventsLoaded := st.SessionEventsLoaded[activeSessionID] || len(events) > 0
 	localSendWorking := st.SessionWorking[activeSessionID]
 	st.mu.Unlock()
 
 	liveWorking := st.syncLiveSessionStreaming(s, activeSessionID)
+	if !eventsLoaded && activeSessionID != "" {
+		st.mu.Lock()
+		if st.SessionEventsLoaded[activeSessionID] || len(st.SessionEvents[activeSessionID]) > 0 {
+			events = append([]protocol.SessionEvent(nil), st.SessionEvents[activeSessionID]...)
+			hasMore = st.SessionHasMore[activeSessionID]
+			eventsLoaded = true
+		}
+		st.mu.Unlock()
+	}
+	mergedEvents := MergeSessionToolResults(events)
 
-	deniedSeqs := ComputeDeniedToolSeqs(events)
-	turnDurations := ComputeTurnDurations(events)
+	deniedSeqs := ComputeDeniedToolSeqs(mergedEvents)
+	turnDurations := ComputeTurnDurations(mergedEvents)
 	var lastTurnMs int64
 	for _, d := range turnDurations {
 		lastTurnMs = d
 	}
-	telemetry := ComputeChatTelemetry(events, 200_000)
+	telemetry := ComputeChatTelemetry(mergedEvents, 200_000)
 
-	resolved = CollectResolvedRequestIDs(events, resolved)
-	pendingPrompts, _ := CollectPendingPrompts(events, resolved)
+	resolved = CollectResolvedRequestIDs(mergedEvents, resolved)
+	pendingPrompts, _ := CollectPendingPrompts(mergedEvents, resolved)
 	pendingPromptCount := len(pendingPrompts)
 	eventWorking := false
-	for _, ev := range events {
+	for _, ev := range mergedEvents {
 		if ev.Type == protocol.SessionEventTypeRunStart {
 			eventWorking = true
 		} else if ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
@@ -684,12 +683,12 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		}
 	}
 	// Newly created / empty resting sessions stay calm/idle unless actively streaming an in-flight turn.
-	working := eventWorking || localSendWorking || (liveWorking && len(events) > 0)
+	working := eventWorking || localSendWorking || (liveWorking && len(mergedEvents) > 0)
 
-	todos := ExtractChatTodos(events)
-	subagents := ExtractHudSubagents(events, working)
-	editedFiles := ExtractHudEditedFiles(events)
-	mentionedIssues := ExtractMentionedIssueNumbers(events, st.ChatDraft.Peek(), 4)
+	todos := ExtractChatTodos(mergedEvents)
+	subagents := ExtractHudSubagents(mergedEvents, working)
+	editedFiles := ExtractHudEditedFiles(mergedEvents)
+	mentionedIssues := ExtractMentionedIssueNumbers(mergedEvents, st.ChatDraft.Peek(), 4)
 	hudIssues := ResolveHudIssues(issues, activeSessionID, mentionedIssues, 4)
 	hudSummary := SummarizeTaskHud(todos, subagents, swarm, hudIssues, editedFiles, pendingPromptCount, working)
 
@@ -738,13 +737,14 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		SessionID:         activeSessionID,
 		Repo:              repo,
 		ActiveRuntime:     activeRuntime,
-		Events:            events,
+		Events:            mergedEvents,
+		EventsLoaded:      eventsLoaded,
 		ResolvedRequests:  resolved,
 		ExpandedKeys:      expanded,
 		CopiedKeys:        copiedKeys,
 		DeniedToolSeqs:    deniedSeqs,
 		TurnDurations:     turnDurations,
-		StepDurations:     ComputeStepDurations(events),
+		StepDurations:     ComputeStepDurations(mergedEvents),
 		ActiveChildConvID: activeChildID,
 		ChildSteps:        childSteps,
 		FollowTail:        followTail,
@@ -849,10 +849,8 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, st *projects
 					})
 				})
 
-			// Composer-seated Prompt Dock for pending Plan / Permission / Ask-User cards
+			renderChatContextTelemetryDock(p, s, st)
 			ChatPromptDock(p, s, st)
-
-			// Persistent Unified 1:1 ChatComposer Card + Footer Row below it
 			ChatComposer(p, s, st)
 		})
 }
@@ -982,6 +980,17 @@ func renderProjectTerminalPane(
 								st.mu.Unlock()
 								st.bump(s)
 							})
+						components.IconButton("close", locales.CommonClose(), false, p).
+							Label("projects-term-close").
+							OnClick(func() {
+								st.closeRightTerminal(s, termID)
+								st.mu.Lock()
+								if st.ActiveRightTab == rightTabTerminal {
+									st.ActiveRightTab = rightTabFiles
+								}
+								st.mu.Unlock()
+								st.bump(s)
+							})
 					})
 				})
 				if ptyHandle != nil {
@@ -1026,13 +1035,11 @@ func renderProjectTerminalPane(
 										)
 									}
 								})
-								components.ActionButton("↑", components.ButtonGhost, p).
+								components.CompactIconButton("moveUp", "Previous match", components.CompactToneDefault, p).
 									Label("projects-term-search-prev").
-									Style(style.Height(22), style.PaddingX(6)).
 									OnClick(func() { ptyHandle.SearchNext() })
-								components.ActionButton("↓", components.ButtonGhost, p).
+								components.CompactIconButton("moveDown", "Next match", components.CompactToneDefault, p).
 									Label("projects-term-search-next").
-									Style(style.Height(22), style.PaddingX(6)).
 									OnClick(func() { ptyHandle.SearchPrevious() })
 								components.IconButton("close", locales.CommonClose(), false, p).
 									Label("projects-term-search-close").
@@ -1246,12 +1253,11 @@ func renderRightHubPane(
 				if repo != nil {
 					changedCount = len(repo.Changes)
 				}
-				termCount := len(st.RightTerminals)
 				st.mu.Unlock()
 				if repo == nil {
 					return
 				}
-				renderRightHubTabBar(p, s, st, repo, activeTab, changedCount, termCount)
+				renderRightHubTabBar(p, s, st, repo, activeTab, changedCount)
 			})
 
 			myui.DynamicOn(func() rightHubTab {
@@ -1295,12 +1301,16 @@ func renderRightHubPane(
 						return
 					}
 					switch tab {
-					case rightTabChanges:
-						renderCompanionGitDiff(p, s, st, repo, diffMode, selectedDiffPath, selectedDiffStaged, diffOldText, diffNewText, commitNotice, prNotice)
-					case rightTabBranches:
-						renderRightBranchesTab(p, s, st, repo, branchNotice)
-					case rightTabCommits:
-						renderRightCommitsTab(p, s, st, repo)
+					case rightTabChanges, rightTabBranches, rightTabCommits:
+						renderRightGitSubBar(p, s, st, repo, tab)
+						switch tab {
+						case rightTabBranches:
+							renderRightBranchesTab(p, s, st, repo, branchNotice)
+						case rightTabCommits:
+							renderRightCommitsTab(p, s, st, repo)
+						default:
+							renderCompanionGitDiff(p, s, st, repo, diffMode, selectedDiffPath, selectedDiffStaged, diffOldText, diffNewText, commitNotice, prNotice)
+						}
 					case rightTabTrajectory:
 						renderCompanionTrajectoryMinimap(p, s, st, repo)
 					default:
@@ -1311,6 +1321,37 @@ func renderRightHubPane(
 		})
 }
 
+func renderRightGitSubBar(
+	p components.Palette,
+	s *shell.Shell,
+	st *projectsViewState,
+	repo *projectRepoEntry,
+	activeTab rightHubTab,
+) {
+	myui.Row().
+		Label("projects-git-subbar").
+		Style(
+			style.Height(34),
+			style.Width(style.Percent(100)),
+			style.NoShrink(true),
+			style.PaddingX(10),
+			style.Align(style.Center),
+			style.Background(p.Side),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			components.SegmentedControl([]components.SegmentedOption{
+				{ID: string(rightTabChanges), TestLabel: "right-tab-git-changes", Label: locales.ProjectsChanges()},
+				{ID: string(rightTabBranches), TestLabel: "right-tab-branches", Label: locales.ProjectsBranches()},
+				{ID: string(rightTabCommits), TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
+			}, string(activeTab), func(id string) {
+				st.switchRightHubTab(s, rightHubTab(id), false)
+				st.scheduleRepoDiskRefresh(s, repo)
+			}, p)
+		})
+}
+
 func renderRightHubTabBar(
 	p components.Palette,
 	s *shell.Shell,
@@ -1318,23 +1359,22 @@ func renderRightHubTabBar(
 	repo *projectRepoEntry,
 	activeTab rightHubTab,
 	changedCount int,
-	termCount int,
 ) {
 	tabIDs := []rightHubTab{
-		rightTabFiles, rightTabChanges, rightTabBranches,
-		rightTabCommits, rightTabTerminal, rightTabTrajectory,
+		rightTabFiles, rightTabChanges, rightTabTerminal,
 	}
 	items := []components.TabItem{
 		{ID: string(rightTabFiles), TestLabel: "right-tab-files", Label: locales.CommonFiles()},
 		{ID: string(rightTabChanges), TestLabel: "right-tab-changes", Label: locales.ProjectsChanges(), Count: changedCount},
-		{ID: string(rightTabBranches), TestLabel: "right-tab-branches", Label: locales.ProjectsBranches()},
-		{ID: string(rightTabCommits), TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
-		{ID: string(rightTabTerminal), TestLabel: "right-tab-terminal", Label: locales.CommonTerminal(), Count: termCount},
-		{ID: string(rightTabTrajectory), TestLabel: "right-tab-trajectory", Label: locales.ProjectsTrace()},
+		{ID: string(rightTabTerminal), TestLabel: "right-tab-terminal", Label: locales.CommonTerminal()},
+	}
+	displayTab := activeTab
+	if activeTab == rightTabBranches || activeTab == rightTabCommits {
+		displayTab = rightTabChanges
 	}
 	activeIdx := 0
 	for i, id := range tabIDs {
-		if id == activeTab {
+		if id == displayTab {
 			activeIdx = i
 			break
 		}
@@ -1351,23 +1391,11 @@ func renderRightHubTabBar(
 		}
 		picked := tabIDs[idx]
 		switch picked {
-		case rightTabChanges, rightTabBranches, rightTabCommits, rightTabFiles:
+		case rightTabChanges, rightTabFiles:
 			st.switchRightHubTab(s, picked, false)
 			st.scheduleRepoDiskRefresh(s, repo)
 		case rightTabTerminal:
 			st.openOrFocusRightTerminal(p, s, repo)
-		case rightTabTrajectory:
-			st.switchRightHubTab(s, picked, false)
-			st.mu.Lock()
-			var sid string
-			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-				sid = sw.SessionID()
-			}
-			st.mu.Unlock()
-			if sid != "" {
-				st.loadSessionEventsRPC(s, sid)
-			}
-			st.bump(s)
 		}
 	})
 

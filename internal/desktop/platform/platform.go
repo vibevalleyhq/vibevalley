@@ -639,3 +639,36 @@ func SaveFileDialog(title, defaultPath string) (string, error) {
 		DefaultPath: defaultPath,
 	})
 }
+
+// OpenIslandFlyout creates a frameless, always-on-top native MyGo flyout window
+// used on Windows/Linux and on macOS when VibeValleyIsland helper is not present.
+func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
+	h.mu.Lock()
+	if h.islandWin != nil && !h.islandWin.IsDestroyed() {
+		win := h.islandWin
+		h.mu.Unlock()
+		return win
+	}
+	tray := h.tray
+	parent := h.mainWin
+	h.mu.Unlock()
+
+	if tray == nil && (parent == nil || parent.IsDestroyed()) {
+		return nil
+	}
+	opts := mygo.FlyoutOptions{
+		Width:   440,
+		Height:  46*3 + 64,
+		Content: myui.View(render),
+	}
+	if tray != nil {
+		opts.Tray = tray
+	} else {
+		opts.Parent = parent
+	}
+	win := mygo.NewFlyout(opts)
+	h.mu.Lock()
+	h.islandWin = win
+	h.mu.Unlock()
+	return win
+}

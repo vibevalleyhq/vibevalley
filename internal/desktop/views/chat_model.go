@@ -1438,12 +1438,12 @@ type ToolPreviewData struct {
 }
 
 var (
-	reExitCodeLine  = regexp.MustCompile(`(?i)(?:exit\s+code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)`)
-	reMarkdownLink  = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
-	reBareHTTPURL   = regexp.MustCompile(`https?://[^\s)\]>,"']+`)
-	reGrepMatchRow  = regexp.MustCompile(`^([^:\s][^:]*?):(\d+):(.*)$`)
-	reANSIEscape    = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
-	reSystemRemind  = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>\s*`)
+	reExitCodeLine = regexp.MustCompile(`(?i)(?:exit\s+code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)`)
+	reMarkdownLink = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	reBareHTTPURL  = regexp.MustCompile(`https?://[^\s)\]>,"']+`)
+	reGrepMatchRow = regexp.MustCompile(`^([^:\s][^:]*?):(\d+):(.*)$`)
+	reANSIEscape   = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
+	reSystemRemind = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>\s*`)
 )
 
 // StripANSI removes terminal ANSI color/cursor escape sequences for clean chat display.
@@ -2341,108 +2341,6 @@ func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) s
 		}
 	}
 	return ""
-}
-
-// BuildChatFeedEntries projects raw SessionEvents into DeepSeek Harness-style ChatFeedEntries:
-// - Standalone leading thinking blocks remain independent collapsible narratives.
-// - Consecutive tool calls (>=2) and any interleaved mid-turn thinking+tool chains
-//   (e.g. Tool -> Thinking -> Tool -> ...) fold into a unified TurnProcess ChatActivityGroup.
-func BuildChatFeedEntries(events []protocol.SessionEvent) []ChatFeedEntry {
-	presentToolSeqs := make(map[int64]bool)
-	for _, ev := range events {
-		if ev.Type == protocol.SessionEventTypeToolCall && ev.Seq > 0 {
-			presentToolSeqs[ev.Seq] = true
-		}
-	}
-	var out []ChatFeedEntry
-	var run []protocol.SessionEvent
-
-	flush := func(nextTime int64) {
-		if len(run) == 0 {
-			return
-		}
-		if len(run) == 1 {
-			cp := run[0]
-			out = append(out, ChatFeedEntry{Step: &cp})
-			run = nil
-			return
-		}
-		g := &ChatActivityGroup{
-			Key:   fmt.Sprintf("act:%d", run[0].Seq),
-			Steps: append([]protocol.SessionEvent(nil), run...),
-		}
-		for _, ev := range run {
-			if ev.Type == protocol.SessionEventTypeAssistantThinking {
-				g.ThinkingCount++
-				continue
-			}
-			pv := BuildToolPreview(ev)
-			switch pv.Kind {
-			case ToolPreviewRead:
-				g.ReadCount++
-			case ToolPreviewSearch:
-				g.SearchCount++
-			case ToolPreviewEdit:
-				g.EditCount++
-			case ToolPreviewBash:
-				g.CommandCount++
-			case ToolPreviewWeb:
-				g.WebCount++
-			case ToolPreviewSubagent:
-				g.SubagentCount++
-			case ToolPreviewTodo:
-				g.TodoCount++
-			default:
-				g.OtherCount++
-			}
-		}
-		endTime := max(run[len(run)-1].Time, nextTime)
-		if endTime >= run[0].Time {
-			g.DurationMs = endTime - run[0].Time
-		}
-		out = append(out, ChatFeedEntry{Group: g})
-		run = nil
-	}
-
-	for i, ev := range events {
-		if ev.Type == protocol.SessionEventTypeToolCall && ev.Under != nil && presentToolSeqs[*ev.Under] {
-			// Rendered inside its parent's ToolCallTree indentation block.
-			continue
-		}
-		if ev.Type == protocol.SessionEventTypeToolCall {
-			run = append(run, ev)
-			continue
-		}
-		// Fold mid-turn thinking blocks that occur inside an active tool chain (after a tool call)
-		// so interleaved "Read -> Think -> Edit -> Think -> Test" collapses cleanly into one TurnProcess group.
-		if ev.Type == protocol.SessionEventTypeAssistantThinking && len(run) > 0 {
-			// Look ahead: if followed by another tool call or thinking step in the same turn, fold into the TurnProcess group.
-			hasMoreProcess := false
-			for j := i + 1; j < len(events); j++ {
-				t := events[j].Type
-				if t == protocol.SessionEventTypeToolCall || t == protocol.SessionEventTypeAssistantThinking {
-					hasMoreProcess = true
-					break
-				}
-				if t == protocol.SessionEventTypeUserMessage || t == protocol.SessionEventTypeAssistantMessage || t == protocol.SessionEventTypeRunEnd {
-					break
-				}
-			}
-			if hasMoreProcess {
-				run = append(run, ev)
-				continue
-			}
-		}
-		nextTime := int64(0)
-		if ev.Type != protocol.SessionEventTypeUserMessage {
-			nextTime = ev.Time
-		}
-		flush(nextTime)
-		cp := ev
-		out = append(out, ChatFeedEntry{Step: &cp})
-	}
-	flush(0)
-	return out
 }
 
 // IsAntigravityRuntime returns true for any Antigravity runtime alias ("antigravity", "agy", "acp:antigravity").

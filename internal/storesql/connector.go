@@ -557,3 +557,76 @@ func (s *ConnectorService) Prune(ctx context.Context, before int64) error {
 		Delete(ctx, s.db.writer())
 	return wrapErr("connector.prune.outbox", err)
 }
+
+// DropPendingOutgoing marks undelivered (pending/processing) outbox rows for a connector as dropped.
+// When keepLatest <= 0, all pending rows are dropped; otherwise the newest keepLatest rows are preserved.
+func (s *ConnectorService) DropPendingOutgoing(ctx context.Context, id protocol.ConnectorID, keepLatest int64, reason string) (int64, error) {
+	if reason == "" {
+		reason = "cleared"
+	}
+	setter := db.NewSetter().
+		Set("state", db.TextVal(connectorStateDropped)).
+		Set("error", db.TextVal(reason)).
+		Set("locked_until", db.NullVal())
+	if keepLatest <= 0 {
+		q := db.From(tblConnectorOutbox).
+			WhereEq("connector", db.TextVal(string(id))).
+			WhereInStrings("state", []string{connectorStatePending, connectorStateProcessing})
+		n, err := db.ExecUpdate(ctx, s.db.writer(), q, setter)
+		return n, wrapErr("connector.drop_pending_outgoing", err)
+	}
+	rows, err := db.From(tblConnectorOutbox).
+		WhereEq("connector", db.TextVal(string(id))).
+		WhereInStrings("state", []string{connectorStatePending, connectorStateProcessing}).
+		OrderDesc("seq").
+		Limit(int(keepLatest)).
+		QueryRows(ctx, s.db.reader(), "seq")
+	if err != nil {
+		return 0, wrapErr("connector.drop_pending_outgoing.select", err)
+	}
+	defer rows.Close()
+	var (
+		count     int64
+		minKeptSq int64
+	)
+	for rows.Next() {
+		var seq int64
+		if err := rows.Scan(&seq); err != nil {
+			return 0, wrapErr("connector.drop_pending_outgoing.scan", err)
+		}
+		count++
+		minKeptSq = seq
+	}
+	if err := rows.Err(); err != nil {
+		return 0, wrapErr("connector.drop_pending_outgoing.rows", err)
+	}
+	if count < keepLatest || minKeptSq <= 0 {
+		return 0, nil
+	}
+	q := db.From(tblConnectorOutbox).
+		WhereEq("connector", db.TextVal(string(id))).
+		WhereInStrings("state", []string{connectorStatePending, connectorStateProcessing}).
+		WhereLt("seq", db.IntVal(minKeptSq))
+	n, err := db.ExecUpdate(ctx, s.db.writer(), q, setter)
+	return n, wrapErr("connector.drop_pending_outgoing.excess", err)
+}
+
+// DropStalePendingOutgoing marks pending/processing outbox rows older than olderThanMs as dropped.
+func (s *ConnectorService) DropStalePendingOutgoing(ctx context.Context, id protocol.ConnectorID, olderThanMs int64, reason string) (int64, error) {
+	if olderThanMs <= 0 {
+		return 0, nil
+	}
+	if reason == "" {
+		reason = "expired"
+	}
+	setter := db.NewSetter().
+		Set("state", db.TextVal(connectorStateDropped)).
+		Set("error", db.TextVal(reason)).
+		Set("locked_until", db.NullVal())
+	q := db.From(tblConnectorOutbox).
+		WhereEq("connector", db.TextVal(string(id))).
+		WhereInStrings("state", []string{connectorStatePending, connectorStateProcessing}).
+		WhereLt("created_at", db.IntVal(olderThanMs))
+	n, err := db.ExecUpdate(ctx, s.db.writer(), q, setter)
+	return n, wrapErr("connector.drop_stale_pending_outgoing", err)
+}

@@ -15,7 +15,7 @@
 
 ## 5.3 弹性分栏与 Note 笔记（3+1 原语）
 
-- **工作区分栏（`internal/workspace/{layout,store,projection}.go`）**：工作区左右栏默认 `280px`（范围 `180–560px`），窗宽 `< 1040px` 自动隐藏右检查器；主区递归切分窗格并持久化比例。
+- **工作区分栏（`internal/desktop/workspace/{layout,store,projection}.go`）**：工作区左右栏默认 `280px`（范围 `180–560px`），窗宽 `< 1040px` 自动隐藏右检查器；主区递归切分窗格并持久化比例。
 - **Note 工作台（`internal/desktop/views/notes*.go`、`internal/note/`、`kit/crdt/`、`kit/whiteboard/`）**：
   - `doc`：块级文档，支持 `/` 菜单、`[[` 双链、GFM、图表（`kit/chart`）、Mermaid（`kit/pele`）与沙箱预览（禁 `allow-same-origin`）。
   - `base`：`table`/`board`/`gallery`/`timeline` 四视图、行详情抽屉与批量派工。
@@ -27,4 +27,4 @@
 - **原生 Diff 与 Git（`internal/desktop/views/projects_git.go`）**：支持 Unified 与 Split 双视图、字符级差异高亮、文件折叠与逐 hunk `stage`/`unstage`/`discard`。
 - **文件查看器（`kit/ui/surfaces/viewer.go`）**：`8 MB` 硬阈值，超限或二进制仅提示；异步执行 `kit/shiki` 语法高亮，支持跳行、图片/Markdown 预览与外部编辑器打开（`internal/desktop/platform/editors.go`）。
 - **GPU 终端与链接引擎（`kit/pty/`、`kit/term/`、`kit/termvt/`、`internal/desktop/views/projects_pty.go`）**：底层经 `purego` 加载 `libghostty-vt.dylib`，支持宽字符/CJK/Emoji 对齐与增量行缓存；自动识别跨行折行 URL 与文件路径，点击直达文件查看器或浏览器。
-- **内嵌块（`internal/rich/`、`kit/ui/widgets/code*.go`）**：代码块语法着色并超 16 行折叠；Mermaid 由 `kit/pele` 布局渲染。
+- **内嵌块（`internal/client/rich/`、`kit/ui/widgets/code*.go`）**：代码块语法着色并超 16 行折叠；Mermaid 由 `kit/pele` 布局渲染。

@@ -3,6 +3,7 @@ package views_test
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -1269,7 +1270,7 @@ func TestWorkbenchActiveTerminalGridAndInputVDP(t *testing.T) {
 	}
 	tester.Frame()
 	t.Cleanup(func() {
-		_ = tester.Click("close-right-term-term-1")
+		_ = tester.Click("projects-term-close")
 	})
 
 	if err := wb.SendActiveTerminalInput([]byte("echo VDP_TERM_OK\r")); err != nil {
@@ -1386,7 +1387,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	}
 	tester.Frame()
 	t.Cleanup(func() {
-		_ = tester.Click("close-right-term-term-1")
+		_ = tester.Click("projects-term-close")
 	})
 
 	// Simulate unrelated background shell bump while terminal is focused.
@@ -1523,5 +1524,299 @@ func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
 	tester.Frame()
 	if got := platform.ClipboardReadImage(); !bytes.Equal(got, pngBytes) {
 		t.Fatalf("expected clicking image copy button to restore PNG to clipboard, got %d bytes", len(got))
+	}
+}
+
+func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T) {
+	var rawEvents []protocol.SessionEvent
+	seq := int64(1)
+	ts := int64(1_700_000_000_000)
+	okTrue := true
+	for turn := 1; turn <= 10; turn++ {
+		rawEvents = append(rawEvents, protocol.SessionEvent{
+			Seq:  seq,
+			Time: ts,
+			Type: protocol.SessionEventTypeUserMessage,
+			Text: fmt.Sprintf("turn-%02d prompt", turn),
+		})
+		seq++
+		ts += 100
+
+		rawEvents = append(rawEvents, protocol.SessionEvent{
+			Seq:  seq,
+			Time: ts,
+			Type: protocol.SessionEventTypeRunStart,
+		})
+		seq++
+		ts += 100
+
+		for k := 1; k <= 3; k++ {
+			callSeq := seq
+			toolName := "Read"
+			action := protocol.ToolActionReadFile
+			input := fmt.Sprintf(`{"path":"pkg/file_%d_%d.go"}`, turn, k)
+			rawEvents = append(rawEvents, protocol.SessionEvent{
+				Seq:    callSeq,
+				Time:   ts,
+				Type:   protocol.SessionEventTypeToolCall,
+				Tool:   &toolName,
+				Action: &action,
+				Input:  &input,
+			})
+			seq++
+			ts += 100
+
+			out := fmt.Sprintf("file contents %d-%d", turn, k)
+			callRef := callSeq
+			rawEvents = append(rawEvents, protocol.SessionEvent{
+				Seq:    seq,
+				Time:   ts,
+				Type:   protocol.SessionEventTypeToolResult,
+				Call:   &callRef,
+				Ok:     &okTrue,
+				Output: &out,
+			})
+			seq++
+			ts += 100
+
+			rawEvents = append(rawEvents, protocol.SessionEvent{
+				Seq:  seq,
+				Time: ts,
+				Type: protocol.SessionEventTypeLlmUsage,
+			})
+			seq++
+			ts += 50
+		}
+
+		rawEvents = append(rawEvents, protocol.SessionEvent{
+			Seq:  seq,
+			Time: ts,
+			Type: protocol.SessionEventTypeAssistantMessage,
+			Text: fmt.Sprintf("turn-%02d reply", turn),
+		})
+		seq++
+		ts += 100
+
+		rawEvents = append(rawEvents, protocol.SessionEvent{
+			Seq:  seq,
+			Time: ts,
+			Type: protocol.SessionEventTypeRunEnd,
+		})
+		seq++
+		ts += 100
+	}
+	if len(rawEvents) < 60 {
+		t.Fatalf("expected >= 60 raw events, got %d", len(rawEvents))
+	}
+
+	merged := views.MergeSessionToolResults(rawEvents)
+	toolCallsChecked := 0
+	for _, ev := range merged {
+		if ev.Type == protocol.SessionEventTypeToolCall {
+			toolCallsChecked++
+			if ev.Ok == nil || !*ev.Ok {
+				t.Fatalf("expected merged tool/call seq=%d to have Ok=true, got %v", ev.Seq, ev.Ok)
+			}
+			if ev.Output == nil || *ev.Output == "" {
+				t.Fatalf("expected merged tool/call seq=%d to have non-empty Output", ev.Seq)
+			}
+		}
+	}
+	if toolCallsChecked != 30 {
+		t.Fatalf("expected 30 merged tool/call events, got %d", toolCallsChecked)
+	}
+
+	entries := views.BuildChatFeedEntries(rawEvents)
+	groupCount := 0
+	standaloneToolCount := 0
+	for _, entry := range entries {
+		if entry.Group != nil {
+			groupCount++
+			if len(entry.Group.Steps) != 3 {
+				t.Fatalf("expected 3 consecutive tool calls folded per group, got %d", len(entry.Group.Steps))
+			}
+		} else if entry.Step != nil {
+			switch entry.Step.Type {
+			case protocol.SessionEventTypeToolResult,
+				protocol.SessionEventTypeLlmUsage,
+				protocol.SessionEventTypeRunStart,
+				protocol.SessionEventTypeRunEnd:
+				t.Fatalf("bookkeeping event %q must not appear as ChatFeed entry", entry.Step.Type)
+			case protocol.SessionEventTypeToolCall:
+				standaloneToolCount++
+			}
+		}
+	}
+	if groupCount != 10 || standaloneToolCount != 0 {
+		t.Fatalf("expected 10 folded activity groups and 0 standalone tools, got groups=%d standalone=%d", groupCount, standaloneToolCount)
+	}
+
+	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-real-1", rawEvents, nil, nil)
+	tester.Frame()
+
+	for _, txt := range tester.Texts() {
+		if strings.Contains(txt, "运行中") {
+			t.Fatalf("idle history must not render '运行中' badge, found text %q", txt)
+		}
+	}
+	if !tester.HasText("turn-01 prompt") {
+		t.Fatalf("expected earliest turn 'turn-01 prompt' mounted without viewport blank spacer")
+	}
+	if !tester.HasText("turn-10 reply") {
+		t.Fatalf("expected latest turn 'turn-10 reply' mounted without viewport blank spacer")
+	}
+}
+
+func TestChatUXPolishModelHelpers(t *testing.T) {
+	// #004 Activity group semantic summary.
+	entries := views.BuildChatFeedEntries([]protocol.SessionEvent{
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)},
+		{Seq: 2, Time: 1500, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"b.go"}`), Ok: new(true)},
+		{Seq: 3, Time: 2000, Type: protocol.SessionEventTypeToolCall, Tool: new("Edit"), Input: new(`{"file_path":"internal/desktop/views/chat_feed.go","old_string":"a","new_string":"b"}`), Ok: new(true)},
+		{Seq: 4, Time: 5200, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test ./internal/desktop/views/..."}`), Ok: new(true)},
+	})
+	if len(entries) != 1 || entries[0].Group == nil {
+		t.Fatalf("expected 1 folded activity group, got %+v", entries)
+	}
+	sem := views.BuildActivityGroupSemanticSummary(*entries[0].Group, true)
+	if !strings.Contains(sem, "读 2 个文件") || !strings.Contains(sem, "改 chat_feed.go") || !strings.Contains(sem, "跑测试通过") {
+		t.Fatalf("unexpected semantic activity summary: %q", sem)
+	}
+
+	// #013 Single tool natural language summary.
+	readEv := protocol.SessionEvent{Seq: 10, Type: protocol.SessionEventTypeToolCall, Tool: new("read_file"), Input: new(`{"path":"internal/desktop/views/projects.go","StartLine":120,"EndLine":200}`), Ok: new(true)}
+	v, h := views.FormatToolNaturalSummary(readEv, views.BuildToolPreview(readEv), true)
+	if v != "读取" || !strings.Contains(h, "120-200") {
+		t.Fatalf("unexpected natural tool summary: verb=%q head=%q", v, h)
+	}
+
+	// #014 Thinking tail lines & decimal duration.
+	tail, clipped := views.TailThinkingLines("L1\nL2\nL3\nL4\nL5\nL6", 4)
+	if !clipped || tail != "L3\nL4\nL5\nL6" {
+		t.Fatalf("unexpected TailThinkingLines: clipped=%v tail=%q", clipped, tail)
+	}
+	if d := views.FormatThinkingDuration(6300, true); d != "6.3s" {
+		t.Fatalf("expected 6.3s, got %q", d)
+	}
+
+	// #074 Safe text wrapping and 40-line folding.
+	longPlain := strings.Repeat("line\n", 45) + strings.Repeat("X", 160)
+	shown, total, folded := views.PrepareSafeDisplayText(longPlain, 40, false)
+	if !folded || total <= 45 || strings.Count(shown, "\n") != 39 {
+		t.Fatalf("expected 40-line fold on long text, folded=%v total=%d lines=%d", folded, total, strings.Count(shown, "\n")+1)
+	}
+
+	// #088 Language-aware code blocks.
+	blocks := views.ExtractAssistantCodeBlocks("```bash\ngo test ./...\n```\n\n```go\n// internal/desktop/views/chat_feed.go\npackage views\n```\n\n```diff\n-old\n+new\n```")
+	if len(blocks) != 3 || blocks[0].Lang != "bash" || blocks[1].FilePathHint != "internal/desktop/views/chat_feed.go" || blocks[2].Lang != "diff" {
+		t.Fatalf("unexpected ExtractAssistantCodeBlocks: %+v", blocks)
+	}
+
+	// #104 Clickable file:line extraction.
+	locs := views.ExtractOutputFileLocations("FAIL\n\tinternal/desktop/views/chat_feed.go:123: boom\n\tinternal/desktop/views/chat_feed.go:123: dup\n\tsrc/app.ts:42: err", 6)
+	if len(locs) != 2 || locs[0].Path != "internal/desktop/views/chat_feed.go" || locs[0].Line != 123 || locs[1].Line != 42 {
+		t.Fatalf("unexpected ExtractOutputFileLocations: %+v", locs)
+	}
+
+	// #097 Next step suggestions after edit turn.
+	next := views.SuggestNextStepActions(entries, protocol.SessionEvent{Type: protocol.SessionEventTypeAssistantMessage, Text: "Done"}, nil, true)
+	if len(next) < 2 || next[0].ID != "run-tests" || next[1].ID != "view-diff" {
+		t.Fatalf("unexpected SuggestNextStepActions: %+v", next)
+	}
+}
+
+func TestChatUXPolishFeedInteractions(t *testing.T) {
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	// #010 High context telemetry (>80%) + #088 code actions + #097 next steps + #104 output file:line chips + #077 quota error + #040/#059 permission Y shortcut.
+	events := []protocol.SessionEvent{
+		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeUserMessage, Text: "Fix bug"},
+		{
+			Seq: 2, Time: 1_500, Type: protocol.SessionEventTypeToolCall,
+			Tool: new("Edit"), Action: new(protocol.ToolActionEditFile),
+			Input: new(`{"file_path":"main.go","old_string":"a","new_string":"b"}`),
+			Ok:    new(true),
+		},
+		{
+			Seq: 3, Time: 2_000, Type: protocol.SessionEventTypeToolCall,
+			Tool: new("Bash"), Action: new(protocol.ToolActionRunCommand),
+			Input:  new(`{"command":"go test ./..."}`),
+			Output: new("FAIL\nmain.go:42: assertion failed"),
+			Ok:     new(false),
+		},
+		{
+			Seq: 4, Time: 2_500, Type: protocol.SessionEventTypeRunError,
+			Text: "Insufficient quota / billing limit exceeded",
+		},
+		{
+			Seq: 5, Time: 3_000, Type: protocol.SessionEventTypePermissionRequest,
+			Permission: &protocol.SessionPermissionRequest{
+				RequestId: "perm-y-key",
+				Tool:      "Bash",
+				Summary:   "go test ./...",
+			},
+		},
+		{
+			Seq: 6, Time: 3_500, Type: protocol.SessionEventTypeAssistantMessage,
+			Text: "Updated code:\n```bash\ngo test ./...\n```",
+		},
+		{
+			Seq: 7, Time: 4_000, Type: protocol.SessionEventTypeLlmUsage,
+			Tokens: &protocol.EventTokens{
+				Input: 100_000, CacheRead: 70_000, Output: 5_000,
+				ContextUsed: new(int64(175_000)), ContextWindow: new(int64(200_000)),
+			},
+		},
+	}
+	views.InjectProjectsChatStateForTest(wb, sh, "sess-ux-1", events, nil, nil)
+	tester.Frame()
+
+	// #010 Context >= 80% shows amber strip + one-click compact button.
+	if _, ok := tester.Find("chat-context-compact-now"); !ok {
+		t.Fatalf("expected chat-context-compact-now button when context >= 80%%")
+	}
+	// #088 Language-aware code block action button.
+	if _, ok := tester.Find("chat-code-run-6-0"); !ok {
+		t.Fatalf("expected chat-code-run-6-0 button for bash code block")
+	}
+	// #097 Next-step suggestion pills.
+	if _, ok := tester.Find("chat-next-step-0"); !ok {
+		t.Fatalf("expected chat-next-step-0 suggestion pill")
+	}
+	// #077 Quota error shows Provider Settings direct link.
+	if _, ok := tester.Find("chat-error-fix-4"); !ok {
+		t.Fatalf("expected chat-error-fix-4 direct settings link on quota error")
+	}
+
+	// #040 + #059 Pressing 'Y' resolves pending permission optimistically and shows compact strip.
+	tester.Key(0, myui.KeyY)
+	tester.Frame()
+	tr.mu.Lock()
+	permCalls := tr.ops[protocol.EndpointSessionRespondPermission.Op()]
+	tr.mu.Unlock()
+	if permCalls == 0 {
+		t.Fatalf("expected KeyY shortcut to invoke session.respondPermission")
+	}
+	if _, ok := tester.Find("chat-perm-optimistic-perm-y-key"); !ok {
+		t.Fatalf("expected optimistic permission resolved strip after KeyY")
+	}
+
+	// #098 Text selection floating intent toolbar -> Quote populates draft.
+	views.SetChatSelectionForTest(wb, sh, "sess-ux-1", "selected insight")
+	tester.Frame()
+	if _, ok := tester.Find("chat-selection-toolbar"); !ok {
+		t.Fatalf("expected chat-selection-toolbar when text is selected")
+	}
+	if err := tester.Click("chat-selection-quote"); err != nil {
+		t.Fatalf("click chat-selection-quote: %v", err)
+	}
+	tester.Frame()
+	if d := views.SnapshotProjectsChatUI(wb).Draft; !strings.Contains(d, "> selected insight") {
+		t.Fatalf("expected quote action to insert blockquote into draft, got %q", d)
 	}
 }

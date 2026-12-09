@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_treemap() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramTreemap,
 		Section: "treemap",

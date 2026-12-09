@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/core"
+	"vibevalley.dev/vibevalley/internal/game"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -113,7 +114,7 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 				changed := core.Reduce(&state, &fact) != 0
 				var effects []protocol.GameEffect
 				if changed {
-					effects = core.GameEffectsOf(&before, &fact)
+					effects = game.GameEffectsOf(&before, &fact)
 				}
 				if effects == nil {
 					effects = []protocol.GameEffect{}
@@ -150,7 +151,7 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 
 			// Verify farm view + achievements standings
 			gotView := bundleAny.(map[string]any)["farm"].(map[string]any)["view"].(map[string]any)
-			standings := core.StandingsOf(state.Progress)
+			standings := game.StandingsOf(state.Progress)
 			if standings == nil {
 				standings = []protocol.AchievementStanding{}
 			}

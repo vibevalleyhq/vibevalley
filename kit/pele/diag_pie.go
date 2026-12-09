@@ -8,7 +8,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_pie() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramPie,
 		Section: "pie",

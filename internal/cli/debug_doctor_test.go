@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/env"
-	"vibevalley.dev/vibevalley/internal/protocol"
+	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 	kitnet "vibevalley.dev/vibevalley/kit/net"
 )
 
@@ -130,7 +130,7 @@ func TestDoctorUnavailableRuntimeAndMetricsFlag(t *testing.T) {
 
 func TestDebugCommandsNoLiveVDPGate(t *testing.T) {
 	orig := discoverLocalVDPEndpoints
-	discoverLocalVDPEndpoints = func(_ []string) []protocol.VdpEndpointInfo { return nil }
+	discoverLocalVDPEndpoints = func(_ []string) []vdpproto.VdpEndpointInfo { return nil }
 	t.Cleanup(func() { discoverLocalVDPEndpoints = orig })
 
 	home := t.TempDir()
@@ -180,7 +180,7 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 				return
 			}
 			switch lastReq.Method {
-			case string(protocol.VdpCommandShellGetState):
+			case string(vdpproto.VdpCommandShellGetState):
 				_, _ = w.Write([]byte(`{"id":"cli-1","ok":true,"result":{"route":"/projects","loaded":true}}`))
 			case "Ui.query":
 				_, _ = w.Write([]byte(`{"id":"cli-1","ok":true,"result":{"matched":3,"params":` + string(lastReq.Params) + `}}`))
@@ -196,8 +196,8 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 	defer vdpSrv.Close()
 
 	home := t.TempDir()
-	info := protocol.VdpEndpointInfo{
-		ProtocolVersion: protocol.VdpProtocolVersion,
+	info := vdpproto.VdpEndpointInfo{
+		ProtocolVersion: vdpproto.VdpProtocolVersion,
 		Pid:             uint32(os.Getpid()),
 		Channel:         "dev",
 		AppVersion:      "0.9.0",
@@ -251,8 +251,8 @@ func TestDebugCommandsLiveVDPGate(t *testing.T) {
 	if code != ExitOK || !strings.Contains(out, `"/projects"`) {
 		t.Fatalf("debug state failed (%d): out=%s err=%s", code, out, errOut)
 	}
-	if lastReq.Method != string(protocol.VdpCommandShellGetState) {
-		t.Fatalf("debug state sent method %q, want %q", lastReq.Method, protocol.VdpCommandShellGetState)
+	if lastReq.Method != string(vdpproto.VdpCommandShellGetState) {
+		t.Fatalf("debug state sent method %q, want %q", lastReq.Method, vdpproto.VdpCommandShellGetState)
 	}
 
 	// 5. debug call forwards method and params verbatim.

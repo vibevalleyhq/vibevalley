@@ -689,7 +689,7 @@ func (m *IshikawaModel) drawVertical(ctx *RenderContext) Rendered {
 	return ctx.FinishPlain("ishikawa", totalWidth, totalHeight, size, Accessible{}, content)
 }
 
-func init() {
+func registerDiag_ishikawa() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramIshikawa,
 		Section: "ishikawa",

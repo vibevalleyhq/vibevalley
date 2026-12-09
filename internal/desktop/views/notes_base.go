@@ -392,10 +392,10 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							if !isAcceptance {
-								components.ActionButton(locales.NotesRow(), components.ButtonPrimary, p).Label("base-add-row").OnClick(func() {
+								components.ActionButtonWithIcon("add", locales.NotesRow(), components.ButtonPrimary, p).Label("base-add-row").OnClick(func() {
 									st.addBaseRowRPC(s, noteID)
 								})
-								components.ActionButton(locales.NotesCol(), components.ButtonSecondary, p).
+								components.ActionButtonWithIcon("add", locales.NotesCol(), components.ButtonSecondary, p).
 									Label("base-add-col-toggle").
 									OnClick(func() {
 										st.mu.Lock()
@@ -496,15 +496,16 @@ func renderNotesBaseView(p components.Palette, s *shell.Shell, st *notesViewStat
 						fIn.Style(style.Width(170), style.Height(26), style.PaddingX(8), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
 						fIn.Label("base-filter-input")
 
+						sortIcon := "filter"
 						sortLbl := locales.NotesSortDefault()
 						if sortColID != "" {
-							dir := "↑"
+							sortIcon = "moveUp"
 							if sortDesc {
-								dir = "↓"
+								sortIcon = "moveDown"
 							}
-							sortLbl = fmt.Sprintf("%s %s %s", locales.NotesSort(), sortColID, dir)
+							sortLbl = fmt.Sprintf("%s %s", locales.NotesSort(), sortColID)
 						}
-						components.ActionButton(sortLbl, components.ButtonSecondary, p).
+						components.ActionButtonWithIcon(sortIcon, sortLbl, components.ButtonSecondary, p).
 							Label("base-sort-cycle").
 							OnClick(func() {
 								st.cycleBaseSort(s, columns)
@@ -731,7 +732,7 @@ func renderBaseTableView(
 												style.TextColor(p.Ink),
 											)
 											inp.Label("base-cell-input")
-											components.ActionButton("✓", components.ButtonPrimary, p).
+											components.ActionButtonWithIcon("check", "", components.ButtonPrimary, p).
 												Label("base-cell-save").
 												OnClick(func() {
 													st.updateBaseCellRPC(s, noteID, cur.ID, colCur.ID, colCur.Kind, st.BaseEditDraft.Get())

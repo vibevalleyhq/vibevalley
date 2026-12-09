@@ -12,8 +12,9 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/updater"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
@@ -213,6 +214,8 @@ func (w *Workbench) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, ap
 		w.mu.Unlock()
 		if err != nil {
 			s.NotifyError(prov.Name, err)
+		} else {
+			w.markProviderSourceSettings(prov.ID)
 		}
 		s.Bump()
 	})
@@ -245,6 +248,8 @@ func (w *Workbench) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) er
 		w.mu.Unlock()
 		if err != nil {
 			s.NotifyError(prov.Name, err)
+		} else {
+			w.markProviderSourceSettings(prov.ID)
 		}
 		s.Bump()
 	})
@@ -726,6 +731,7 @@ func (w *Workbench) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId,
 		return nil
 	}
 	ex := getSettingsExtra(w)
+	removed, hadRemoved := w.snapshotHostMcpServer(host, name)
 	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
 		Host: host,
 		Name: name,
@@ -737,6 +743,9 @@ func (w *Workbench) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId,
 			ex.mcpServers[host] = res.Servers
 			settingsExtraMu.Unlock()
 		}
+	}
+	if err == nil && hadRemoved {
+		w.notifyMcpServerRemovedUndo(s, host, removed)
 	}
 	w.setSettingsNotice(s, err, locales.SettingsMcpRemovedServerMsg())
 	return err
@@ -840,6 +849,7 @@ func (w *Workbench) renderSettingsPageBody(s *shell.Shell, p components.Palette)
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
 				)
+				w.renderSettingsHighlightBanner(s, p, tab)
 				switch tab {
 				case "appearance":
 					w.renderAppearanceSettingsPanel(s, p)
@@ -943,99 +953,83 @@ func (w *Workbench) renderSettingsSidebar(s *shell.Shell, p components.Palette, 
 					style.NoShrink(true),
 				).
 				Children(func() {
-					myui.Row().
-						Style(
-							style.Width(style.Percent(100)),
-							style.Height(28),
-							style.PaddingX(8),
-							style.Gap(6),
-							style.Align(style.Center),
-							style.Radius(components.DefaultRadii.MD),
-							style.Background(p.Page),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-						).
-						Children(func() {
-							components.Icon("search", 13.5, p.Faint)
-							components.EllipsisText(locales.SettingsSearchSettings(),
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.FontWeight(400),
-								style.TextColor(p.Faint),
-							)
-						})
+					w.renderSettingsSearchBox(s, p)
 				})
 
-			// Grouped nav list
+			// Grouped nav list (or fuzzy search results when query is active)
+			ux := getSetupUX(w)
 			myui.Column().
 				Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(8, 8, 8, 8), style.Gap(10)).
 				Children(func() {
-					for _, g := range groups {
-						myui.Column().Style(style.Gap(2)).Children(func() {
-							if g.title != "" {
-								myui.Box().Style(style.PaddingX(10), style.PaddingTop(4), style.PaddingBottom(2)).Children(func() {
-									myui.Text(g.title).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.FontWeight(500),
-										style.TextColor(p.Faint),
-									)
-								})
-							}
-							for _, it := range g.items {
-								cur := it
-								isActive := (cur.label == "General" && activeTab == "general") ||
-									(cur.label == "settings-appearance" && activeTab == "appearance") ||
-									(cur.label == "Providers (13)" && activeTab == "providers") ||
-									(cur.label == "Remote Pairing" && activeTab == "remote") ||
-									(cur.label == "Updates" && activeTab == "updates")
-								bg := style.Transparent
-								fg := p.Muted
-								if isActive {
-									bg = p.Selected
-									fg = p.Ink
-								}
-								myui.ButtonBase().
-									Label(cur.label).
-									Style(
-										style.Direction(style.Horizontal),
-										style.Width(style.Percent(100)),
-										style.Height(32),
-										style.PaddingX(10),
-										style.Gap(10),
-										style.Align(style.Center),
-										style.Justify(style.Start),
-										style.Radius(components.DefaultRadii.MD),
-										style.Background(bg),
-										style.Hover(style.Background(p.Hover)),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										w.mu.Lock()
-										w.SettingsTab = cur.tab
-										w.mu.Unlock()
-										s.SubRoute = "/" + cur.tab
-										s.Bump()
-									}).
-									Children(func() {
-										if isActive {
-											myui.Box().Style(style.Width(2), style.Height(14), style.Radius(components.DefaultRadii.Full), style.Background(p.Accent), style.NoShrink(true))
-										}
-										components.Icon(cur.icon, 14, fg)
-										components.EllipsisText(cur.text,
-											style.Grow(1),
-											style.MinWidth(0),
+					myui.Dynamic(func() {
+						if w.renderSettingsSearchResults(s, p, ux.settingsSearch.Get()) {
+							return
+						}
+						for _, g := range groups {
+							myui.Column().Style(style.Gap(2)).Children(func() {
+								if g.title != "" {
+									myui.Box().Style(style.PaddingX(10), style.PaddingTop(4), style.PaddingBottom(2)).Children(func() {
+										myui.Text(g.title).Style(
 											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(13),
+											style.FontSize(11),
 											style.FontWeight(500),
-											style.TextColor(fg),
+											style.TextColor(p.Faint),
 										)
 									})
-							}
-						})
-					}
+								}
+								for _, it := range g.items {
+									cur := it
+									isActive := (cur.label == "General" && activeTab == "general") ||
+										(cur.label == "settings-appearance" && activeTab == "appearance") ||
+										(cur.label == "Providers (13)" && activeTab == "providers") ||
+										(cur.label == "Remote Pairing" && activeTab == "remote") ||
+										(cur.label == "Updates" && activeTab == "updates")
+									bg := style.Transparent
+									fg := p.Muted
+									if isActive {
+										bg = p.Selected
+										fg = p.Ink
+									}
+									myui.ButtonBase().
+										Label(cur.label).
+										Style(
+											style.Direction(style.Horizontal),
+											style.Width(style.Percent(100)),
+											style.Height(32),
+											style.PaddingX(10),
+											style.Gap(10),
+											style.Align(style.Center),
+											style.Justify(style.Start),
+											style.Radius(components.DefaultRadii.MD),
+											style.Background(bg),
+											style.Hover(style.Background(p.Hover)),
+											style.Cursor(style.CursorPointer),
+										).
+										OnClick(func() {
+											w.mu.Lock()
+											w.SettingsTab = cur.tab
+											w.mu.Unlock()
+											s.SubRoute = "/" + cur.tab
+											s.Bump()
+										}).
+										Children(func() {
+											if isActive {
+												myui.Box().Style(style.Width(2), style.Height(14), style.Radius(components.DefaultRadii.Full), style.Background(p.Accent), style.NoShrink(true))
+											}
+											components.Icon(cur.icon, 14, fg)
+											components.EllipsisText(cur.text,
+												style.Grow(1),
+												style.MinWidth(0),
+												style.Font(components.DefaultTypography.Sans),
+												style.FontSize(13),
+												style.FontWeight(500),
+												style.TextColor(fg),
+											)
+										})
+								}
+							})
+						}
+					})
 				})
 
 			// Bottom pinned 快捷键 row (clickable -> opens global shortcuts modal)
@@ -1345,10 +1339,12 @@ func (w *Workbench) renderGeneralSettingsPanel(s *shell.Shell, p components.Pale
 }
 
 func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, providers []ProviderConfig, selID string) {
+	w.ensureProviderSourcesLoaded(s)
 	myui.Column().
 		Label("settings-providers").
 		Style(style.Gap(14)).
 		Children(func() {
+			w.RenderNoProviderOnboardingBanner(s, p)
 			// Warm readiness notice matching settings-providers-light.png
 			myui.Column().
 				Style(
@@ -1411,7 +1407,7 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, p
 											imgSrc := iconImg
 											myui.Image(func() myui.ImageSource { return imgSrc }).
 												Fit(myui.Contain).
-												Label("provider-icon-" + prov.ID).
+												Label("provider-icon-"+prov.ID).
 												Style(style.Width(18), style.Height(18), style.Radius(4), style.NoShrink(true))
 										}
 										myui.Text(prov.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
@@ -1419,6 +1415,8 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, p
 										if prov.Configured {
 											components.Tag(locales.SettingsConnected(), components.TagToneOk, p)
 										}
+										srcLbl, srcTone := w.providerSourceBadge(s, prov)
+										components.Tag(srcLbl, srcTone, p).Label("provider-source-" + prov.ID)
 									})
 									myui.Textf("%s · %s", prov.Model, prov.BaseURL).Style(
 										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
@@ -1430,11 +1428,13 @@ func (w *Workbench) renderProvidersPanel(s *shell.Shell, p components.Palette, p
 									components.ActionButton(locales.CommonSave(), components.ButtonSecondary, p).Label("provider-save-" + prov.ID).OnClick(func() {
 										_ = w.UpdateProviderConfig(s, prov, ex.providerKeyInput.Get())
 									})
+									btnIcon := "plug"
 									btnText := locales.SettingsConnect()
 									if prov.Configured {
+										btnIcon = "check"
 										btnText = locales.SettingsVerify()
 									}
-									components.ActionButton(btnText, components.ButtonSecondary, p).Label("provider-verify-" + prov.ID).OnClick(func() {
+									components.ActionButtonWithIcon(btnIcon, btnText, components.ButtonSecondary, p).Label("provider-verify-" + prov.ID).OnClick(func() {
 										_ = w.VerifyProviderConfig(s, prov)
 									})
 								})
@@ -1566,6 +1566,7 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 						locales.SettingsPureGoAtomicSelf(),
 						locales.SettingsHttpRangeSha512(),
 					)
+					w.renderUpdateEnvBadges(s, p, st)
 					myui.Column().
 						Style(
 							style.Padding(12),
@@ -1590,10 +1591,10 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 						})
 
 					switch st.Phase {
-					case platform.UpdateChecking:
+					case updater.UpdateChecking:
 						myui.Text(locales.SettingsUpdateChecking()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
-					case platform.UpdateDownloading:
+					case updater.UpdateDownloading:
 						myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 							myui.Textf("%s %d%% (%s / %s)",
 								locales.SettingsUpdateDownloading(),
@@ -1618,13 +1619,13 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 								})
 						})
 
-					case platform.UpdateVerifying:
+					case updater.UpdateVerifying:
 						myui.Text(locales.SettingsUpdateVerifying()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
-					case platform.UpdateInstalling:
+					case updater.UpdateInstalling:
 						myui.Text(locales.SettingsUpdateInstalling()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 
-					case platform.UpdateReady:
+					case updater.UpdateReady:
 						myui.Text(locales.SettingsUpdateReadyHint()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 						if len(st.Notes) > 0 {
 							myui.Column().
@@ -1640,49 +1641,57 @@ func (w *Workbench) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 									myui.Text(locales.SettingsUpdateNotes()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 									limit := min(len(st.Notes), 8)
 									for i := range limit {
-										myui.Text("• "+st.Notes[i]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+										myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+											myui.Box().Style(style.PaddingTop(3), style.NoShrink(true)).Children(func() {
+												components.Icon("check", 11, p.Muted)
+											})
+											myui.Text(st.Notes[i]).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+										})
 									}
 								})
 						}
 
-					case platform.UpdateManual:
+					case updater.UpdateManual:
 						detail := locales.SettingsUpdateManualHint()
 						if st.ManualReason != "" {
 							detail = fmt.Sprintf("%s (%s)", detail, st.ManualReason)
 						}
 						myui.Text(detail).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.WarnInk))
 
-					case platform.UpdateError:
+					case updater.UpdateError:
 						errMsg := st.ErrorMessage
 						if errMsg == "" {
 							errMsg = "update check failed"
 						}
 						myui.Text(errMsg).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Berry))
 
-					case platform.UpdateIdle:
+					case updater.UpdateIdle:
 						if st.CheckedAt > 0 {
 							myui.Text(locales.SettingsUpdateUpToDate()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						}
 					}
 
+					w.renderUpdateChangelogHighlight(s, p, st)
+
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						if st.Phase == platform.UpdateReady {
+						if st.Phase == updater.UpdateReady {
 							components.ActionButtonWithIcon("refresh", locales.SettingsUpdateRestartInstall(), components.ButtonPrimary, p).Label("Restart to Update").OnClick(func() {
 								if err := s.InstallUpdateAndRestart(); err != nil {
 									s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
 								}
 								s.Bump()
 							})
-						} else if st.Phase != platform.UpdateDisabled &&
-							st.Phase != platform.UpdateChecking &&
-							st.Phase != platform.UpdateDownloading &&
-							st.Phase != platform.UpdateVerifying &&
-							st.Phase != platform.UpdateInstalling {
+						} else if st.Phase != updater.UpdateDisabled &&
+							st.Phase != updater.UpdateChecking &&
+							st.Phase != updater.UpdateDownloading &&
+							st.Phase != updater.UpdateVerifying &&
+							st.Phase != updater.UpdateInstalling {
 							components.ActionButtonWithIcon("refresh", locales.SettingsCheckForUpdates(), components.ButtonPrimary, p).Label("Check for Updates").OnClick(func() {
 								s.CheckForUpdates()
 								s.Bump()
 							})
 						}
+						w.renderUpdateChangelogButton(s, p, st)
 					})
 				})
 			})
@@ -1698,6 +1707,84 @@ func formatUpdateBytes(n int64) string {
 	default:
 		return fmt.Sprintf("%d B", max(0, n))
 	}
+}
+
+func detectReleaseChannel(st updater.UpdateSnapshot, zh bool) (string, components.TagTone, string, components.TagTone) {
+	isAlpha := strings.Contains(strings.ToLower(st.CurrentVersion), "alpha") || strings.Contains(strings.ToLower(st.BundlePath), "alpha")
+	chLbl, chTone := zhOr(zh, "Stable 正式通道", "Stable Channel"), components.TagToneOk
+	if isAlpha {
+		chLbl, chTone = zhOr(zh, "Alpha 预览通道", "Alpha Channel"), components.TagToneWait
+	}
+	switch {
+	case strings.HasPrefix(st.FeedURL, "file://"):
+		return chLbl, chTone, zhOr(zh, "本地 Feed (file://)", "Local Feed"), components.TagToneInfo
+	case strings.HasPrefix(st.FeedURL, "http://") || strings.HasPrefix(st.FeedURL, "https://"):
+		return chLbl, chTone, zhOr(zh, "远程 Feed 已就绪", "Remote Feed Active"), components.TagToneOk
+	default:
+		return chLbl, chTone, zhOr(zh, "本地 Feed 未配置", "Feed Unconfigured"), components.TagToneNeutral
+	}
+}
+
+func (w *Workbench) renderUpdateEnvBadges(s *shell.Shell, p components.Palette, st updater.UpdateSnapshot) {
+	chLbl, chTone, feedLbl, feedTone := detectReleaseChannel(st, isZhLocale(s))
+	ver := st.CurrentVersion
+	if ver == "" {
+		ver = "dev"
+	}
+	myui.Row().Label("settings-update-env-badges").
+		Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).
+		Children(func() {
+			components.Tag(chLbl, chTone, p)
+			components.PillBadge("v"+ver, p)
+			components.Tag(feedLbl, feedTone, p)
+		})
+}
+
+func (w *Workbench) renderUpdateChangelogButton(s *shell.Shell, p components.Palette, _ updater.UpdateSnapshot) {
+	ux := getSetupUX(w)
+	setupUXMu.Lock()
+	open := ux.updateNotesHighlighted
+	setupUXMu.Unlock()
+	lbl := zhOr(isZhLocale(s), "查看变更", "View Changes")
+	if open {
+		lbl = zhOr(isZhLocale(s), "收起变更", "Hide Changes")
+	}
+	components.ActionButtonWithIcon("info", lbl, components.ButtonSecondary, p).Label("settings-update-view-notes").OnClick(func() {
+		setupUXMu.Lock()
+		ux.updateNotesHighlighted = !ux.updateNotesHighlighted
+		setupUXMu.Unlock()
+		s.Bump()
+	})
+}
+
+func (w *Workbench) renderUpdateChangelogHighlight(s *shell.Shell, p components.Palette, st updater.UpdateSnapshot) {
+	ux := getSetupUX(w)
+	setupUXMu.Lock()
+	open := ux.updateNotesHighlighted
+	setupUXMu.Unlock()
+	if !open {
+		return
+	}
+	zh := isZhLocale(s)
+	notes := st.Notes
+	if len(notes) == 0 {
+		notes = []string{
+			zhOr(zh, "已启用当前通道环境识别与本地 Feed 状态校验", "Environment-aware release channel and local feed status detection"),
+			zhOr(zh, "支持原生 SHA-512 校验与断点续传原子热更新", "SHA-512 verified atomic self-update with range resume"),
+		}
+	}
+	myui.Column().Label("settings-update-notes-highlighted").
+		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(6), style.Radius(components.DefaultRadii.LG),
+			style.Background(p.Selected), style.BorderWidth(1, 1, 1, 3), style.BorderColor(p.Accent)).
+		Children(func() {
+			myui.Text(zhOr(zh, "本次修复与变更要点", "Highlighted Fix Notes")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+			for _, note := range notes {
+				myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
+					myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() { components.Icon("check", 11.5, p.Accent) })
+					myui.Text(note).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+				})
+			}
+		})
 }
 
 func connectorStateTag(st protocol.ConnectorState) (string, components.TagTone) {
@@ -1880,11 +1967,8 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 								style.FontSize(12),
 								style.TextColor(p.Muted),
 							)
-							myui.Textf("%s: %d", locales.SettingsWeixinPending(), wxStatus.Pending).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(12),
-								style.TextColor(p.Muted),
-							)
+							w.renderConnectorPendingRow(s, p, wxID, wxStatus.Pending, wxBusy)
+							w.renderConnectorPendingReason(s, p, wxStatus)
 						})
 
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -1919,6 +2003,10 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)
+					if w.effectiveConnectorPending(s, wxID, wxStatus.Pending) > 0 || w.hasLocalClearOverride(s, wxID) {
+						w.renderConnectorPendingRow(s, p, wxID, wxStatus.Pending, wxBusy)
+						w.renderConnectorPendingReason(s, p, wxStatus)
+					}
 					myui.Row().Style(style.Gap(8)).Children(func() {
 						components.ActionButton(locales.SettingsWeixinScanLogin(), components.ButtonPrimary, p).
 							Label("connector-login-weixin").
@@ -1931,78 +2019,10 @@ func (w *Workbench) renderConnectorsSettingsPanel(s *shell.Shell, p components.P
 			})
 		})
 
-		// Feishu & QQ bot connector card
-		otherConnectors := []struct {
-			id   protocol.ConnectorID
-			name string
-		}{
-			{protocol.ConnectorIDFeishu, locales.SettingsFeishuBot()},
-			{protocol.ConnectorIDQq, "QQ"},
-		}
-		settingsCard(p, func() {
-			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(p, locales.SettingsExternalChatConnectors(), locales.SettingsLoginVerifyCodeBind())
-				myui.Row().Style(style.Gap(8)).Children(func() {
-					appIn := myui.TextInput(ex.connectorAppID)
-					appIn.Placeholder("App ID")
-					appIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-					secIn := myui.TextInput(ex.connectorSecret)
-					secIn.Placeholder("Secret")
-					secIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-					codeIn := myui.TextInput(ex.connectorVerifyCode)
-					codeIn.Placeholder(locales.SettingsCode())
-					codeIn.Style(style.Width(96), style.Height(28), style.FontSize(12))
-					chIn := myui.TextInput(ex.connectorChannelID)
-					chIn.Placeholder("general")
-					chIn.Style(style.Width(110), style.Height(28), style.FontSize(12))
-				})
-				for _, cn := range otherConnectors {
-					cur := cn
-					cid := string(cur.id)
-					busy := ex.isConnectorBusy(cid)
-					st := statusByID[cur.id]
-					if st.Id == "" {
-						st = protocol.ConnectorStatus{Id: cur.id, State: protocol.ConnectorStateOff}
-					}
-					tagLabel, tagTone := connectorStateTag(st.State)
-					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.PaddingY(6)).Children(func() {
-						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
-							components.Tag(tagLabel, tagTone, p)
-						})
-						myui.Row().Style(style.Gap(6)).Children(func() {
-							components.ActionButton(locales.SettingsLogin(), components.ButtonSecondary, p).
-								Label("connector-login-" + cid).
-								Disabled(busy).
-								OnClick(func() {
-									_ = w.ConnectorLogin(s, cid, ex.connectorAppID.Get(), ex.connectorSecret.Get())
-								})
-							components.ActionButton(locales.SettingsVerify(), components.ButtonSecondary, p).
-								Label("connector-verify-" + cid).
-								Disabled(busy).
-								OnClick(func() {
-									_ = w.ConnectorVerify(s, cid, ex.connectorVerifyCode.Get())
-								})
-							components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).
-								Label("connector-channel-" + cid).
-								Disabled(busy).
-								OnClick(func() {
-									_ = w.ConnectorSetChannel(s, cid, ex.connectorChannelID.Get())
-								})
-							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
-								Label("connector-logout-" + cid).
-								Disabled(busy).
-								OnClick(func() {
-									_ = w.ConnectorLogout(s, cid)
-								})
-						})
-					})
-				}
-				if notice != "" {
-					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
-				}
-			})
-		})
+		// Feishu & QQ bot connector card (progressive disclosure by lifecycle stage)
+		w.renderExternalConnectorsCard(s, p, ex, statusByID, notice)
+
+		w.renderConnectorOutboxPolicyCard(s, p, statusByID)
 	})
 }
 

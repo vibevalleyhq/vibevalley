@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/kit/chart"
 	"vibevalley.dev/vibevalley/kit/crdt"
 	"vibevalley.dev/vibevalley/kit/dolly"
@@ -847,9 +848,9 @@ func (st *notesViewState) exportHTMLRPC(s *shell.Shell, noteID string) {
 	}
 
 	if s != nil {
-		_, _ = s.DispatchHostOp(context.Background(), protocol.HostOp{
-			Op: protocol.HostOpSaveFile,
-			SaveFile: &protocol.HostSaveFilePayload{
+		_, _ = s.DispatchHostOp(context.Background(), hostproto.HostOp{
+			Op: hostproto.HostOpSaveFile,
+			SaveFile: &hostproto.HostSaveFilePayload{
 				Path: res.Path,
 				Name: &res.Filename,
 			},

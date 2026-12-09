@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
 const (
@@ -460,14 +461,14 @@ func (g *DebugEndpointGuard) Close() error {
 	if err != nil {
 		return nil
 	}
-	var info protocol.VdpEndpointInfo
+	var info vdpproto.VdpEndpointInfo
 	if err := json.Unmarshal(data, &info); err == nil && info.Pid == g.pid {
 		_ = os.Remove(g.path)
 	}
 	return nil
 }
 
-func WriteDebugEndpoint(home string, info protocol.VdpEndpointInfo) (*DebugEndpointGuard, error) {
+func WriteDebugEndpoint(home string, info vdpproto.VdpEndpointInfo) (*DebugEndpointGuard, error) {
 	body, err := json.MarshalIndent(info, "", "  ")
 	if err != nil {
 		return nil, err
@@ -479,12 +480,12 @@ func WriteDebugEndpoint(home string, info protocol.VdpEndpointInfo) (*DebugEndpo
 	return &DebugEndpointGuard{path: DebugJSONPath(home), pid: info.Pid}, nil
 }
 
-func ReadDebugEndpoint(home string) (*protocol.VdpEndpointInfo, bool) {
+func ReadDebugEndpoint(home string) (*vdpproto.VdpEndpointInfo, bool) {
 	data, err := os.ReadFile(DebugJSONPath(home))
 	if err != nil {
 		return nil, false
 	}
-	var info protocol.VdpEndpointInfo
+	var info vdpproto.VdpEndpointInfo
 	if err := json.Unmarshal(data, &info); err != nil {
 		return nil, false
 	}
@@ -494,9 +495,9 @@ func ReadDebugEndpoint(home string) (*protocol.VdpEndpointInfo, bool) {
 	return &info, true
 }
 
-func DiscoverDebugEndpointsIn(homes []string) []protocol.VdpEndpointInfo {
+func DiscoverDebugEndpointsIn(homes []string) []vdpproto.VdpEndpointInfo {
 	seen := make(map[string]struct{}, len(homes))
-	var found []protocol.VdpEndpointInfo
+	var found []vdpproto.VdpEndpointInfo
 	for _, h := range homes {
 		key := h
 		if resolved, err := filepath.EvalSymlinks(h); err == nil {
@@ -513,7 +514,7 @@ func DiscoverDebugEndpointsIn(homes []string) []protocol.VdpEndpointInfo {
 	return found
 }
 
-func DiscoverLocalDebugEndpoints(extraHomes []string) []protocol.VdpEndpointInfo {
+func DiscoverLocalDebugEndpoints(extraHomes []string) []vdpproto.VdpEndpointInfo {
 	candidates := make([]string, 0, len(extraHomes)+5)
 	candidates = append(candidates, extraHomes...)
 	if envHome, ok := VarPath("VIBEVALLEY_HOME"); ok {

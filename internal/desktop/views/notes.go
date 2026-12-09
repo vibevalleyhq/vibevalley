@@ -26,10 +26,6 @@ import (
 	wb "vibevalley.dev/vibevalley/kit/whiteboard"
 )
 
-func init() {
-	RegisterNotesView(renderNotesView)
-}
-
 // notesTab identifies the active content pane tab inside /notes.
 type notesTab string
 
@@ -131,31 +127,31 @@ type notesViewState struct {
 	CoverCustom    string
 
 	// Server-synced metadata, version & real editable doc blocks
-	tasks               *kitcore.TaskGroup
-	bootstrapped        bool
-	loading             bool
-	lastSubRoute        string
-	ServerSynced        bool
-	ActiveNote          *protocol.Note
-	ActiveVersion       int64
-	DocBlocks           []protocol.DocBlock
-	lastPersistedBlocks []protocol.DocBlock
-	LoadedCustomDoc     bool
-	EditingBlockID      string
-	EditDraft           *myui.Signal[string]
-	pendingCaret        int
-	saveSeq             uint64
-	lastSavedSeq        uint64
-	savingInFlight      bool
-	editDirty           bool
-	lastEditError       string
-	editingTableCell    string
-	tableCellDraft      *myui.Signal[string]
-	NextBlockSeq        int
-	MentionMenuOpen     bool
-	MentionMenuIdx      int
-	BaseEmbedFilter     *myui.Signal[string]
-	MotionBlockPlaying  map[string]bool
+	tasks                             *kitcore.TaskGroup
+	bootstrapped                      bool
+	loading                           bool
+	lastSubRoute                      string
+	ServerSynced                      bool
+	ActiveNote                        *protocol.Note
+	ActiveVersion                     int64
+	DocBlocks                         []protocol.DocBlock
+	lastPersistedBlocks               []protocol.DocBlock
+	LoadedCustomDoc                   bool
+	EditingBlockID                    string
+	EditDraft                         *myui.Signal[string]
+	pendingCaret                      int
+	saveSeq                           uint64
+	lastSavedSeq                      uint64
+	savingInFlight                    bool
+	editDirty                         bool
+	lastEditError                     string
+	editingTableCell                  string
+	tableCellDraft                    *myui.Signal[string]
+	NextBlockSeq                      int
+	MentionMenuOpen, BlockActionsOpen bool
+	MentionMenuIdx                    int
+	BaseEmbedFilter                   *myui.Signal[string]
+	MotionBlockPlaying                map[string]bool
 
 	// Block-document Undo/Redo stacks (max 50 entries, VV-071)
 	docUndoStack [][]protocol.DocBlock
@@ -239,15 +235,13 @@ type notesViewState struct {
 	DollyPlaying  bool
 
 	// Notes Library Gallery ("全部最近") & Media-Note ("媒体记录") state
-	LibraryCategory      string
-	LibraryRepoFilter    string
-	MediaSubTab          string
-	MediaVideoPlaying    bool
-	MediaAudioPlaying    bool
-	MediaHideAnnotations bool
-	MediaUnresolvedOnly  bool
-	MediaBoxSelectMode   bool
-	MediaSelectedPin     int
+	LibraryCategory                                               string
+	LibraryRepoFilter                                             string
+	MediaSubTab                                                   string
+	MediaVideoPlaying, MediaAudioPlaying                          bool
+	MediaHideAnnotations, MediaUnresolvedOnly, MediaBoxSelectMode bool
+	MediaSelectedPin                                              int
+	ux                                                            *notesUXState
 }
 
 var notesStateMu sync.Mutex
@@ -281,10 +275,12 @@ func notesStateFor(w *Workbench) *notesViewState {
 	notesStateMu.Lock()
 	defer notesStateMu.Unlock()
 	if w != nil && w.notesState != nil {
+		w.notesState.setWorkbench(w)
 		return w.notesState
 	}
 	st := newDefaultNotesViewState()
 	if w != nil {
+		st.setWorkbench(w)
 		w.notesState = st
 	}
 	return st
@@ -883,6 +879,7 @@ func starterDocBlocksForCreatedNote(title string) []protocol.DocBlock {
 }
 
 func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType, parentID string) noteEntry {
+	prevNoteID := st.SelectedNoteID.Peek()
 	st.mu.Lock()
 	if strings.TrimSpace(title) == "" {
 		switch ty {
@@ -977,6 +974,7 @@ func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protoco
 			} else if ty == protocol.NoteTypeBase || ty == protocol.NoteTypeCanvas {
 				st.fetchNoteDetailAndContent(s, createdEntry)
 			}
+			st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
 			st.SelectedNoteID.Set(createdEntry.ID)
 			if platform.IsAppRunning() {
 				tg.Go("notes-post-create-"+createdEntry.ID, func(_ context.Context) {
@@ -1010,6 +1008,7 @@ func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protoco
 	st.editDirty = false
 	st.mu.Unlock()
 	st.EditDraft.Set("")
+	st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
 	st.SelectedNoteID.Set(createdEntry.ID)
 	st.emitPresenceRPC(s, createdEntry.ID, "b2", "editing")
 	st.bump(s)
@@ -1019,18 +1018,14 @@ func (st *notesViewState) createNoteRPC(s *shell.Shell, title string, ty protoco
 func (st *notesViewState) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
 	prevNoteID := st.SelectedNoteID.Get()
 	st.commitEditDraftIfDirty(s, prevNoteID, true)
+	st.saveAndRestoreNoteScroll(prevNoteID, entry.ID)
 	st.SelectedNoteID.Set(entry.ID)
+	st.scheduleNoteBacklinksLoad(s, entry.ID)
 	st.mu.Lock()
 	st.ActiveTab = entry.Default
-	st.EditingBlockID = ""
-	st.editingTableCell = ""
-	st.pendingCaret = -1
-	st.editDirty = false
-	st.lastEditError = ""
-	st.SlashMenuOpen = false
-	st.MentionMenuOpen = false
-	st.NewMenuOpen = false
-	st.MoreMenuOpen = false
+	st.EditingBlockID, st.editingTableCell, st.pendingCaret = "", "", -1
+	st.editDirty, st.lastEditError = false, ""
+	st.SlashMenuOpen, st.MentionMenuOpen, st.NewMenuOpen, st.MoreMenuOpen = false, false, false, false
 	st.HistoryPreview = nil
 	st.LastStatusMsg = "已打开 " + entry.Title
 	if entry.ID == "note-arch" && !st.ServerSynced {

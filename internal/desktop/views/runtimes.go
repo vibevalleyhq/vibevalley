@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"math"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -22,10 +23,6 @@ import (
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
-
-func init() {
-	RegisterRuntimesView(renderRuntimesView)
-}
 
 type runtimesViewState struct {
 	loaded           bool
@@ -98,9 +95,10 @@ func renderRuntimesMainBody(w *Workbench, s *shell.Shell, p components.Palette, 
 				Style(style.Width(style.Percent(100)), style.MaxWidth(780), style.Gap(24)).
 				Children(func() {
 					renderRuntimeHero(s, p, st, *selected)
+					renderRuntimeUnavailableDiagnostic(s, p, *selected)
 					renderRuntimeAccountCard(s, p, *selected)
 					renderRuntimeRunStatsCard(w, s, p, *selected)
-					renderRuntimeSettingsCard(s, p, st, *selected, modelPickerOpen)
+					renderRuntimeSettingsCard(w, s, p, st, *selected, modelPickerOpen)
 					renderRuntimeModelsCard(s, p, *selected)
 				})
 		})
@@ -145,137 +143,148 @@ func renderRuntimesSidebarHeader(s *shell.Shell, p components.Palette, st *runti
 
 func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *runtimesViewState, list []protocol.RuntimeInfo, selID string) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 8, 24, 8), style.Gap(2)).Children(func() {
-						// Machine header ("● Local ... 本机")
-						myui.Row().Style(
-							style.Width(style.Percent(100)),
-							style.Padding(6, 8, 6, 8),
-							style.Gap(6),
-							style.Align(style.Center),
-						).Children(func() {
-							components.StatusDot(6, p.Leaf)
-							myui.Text("Local").Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(p.Faint),
-								style.SingleLine(true),
-							)
-							myui.Box().Style(
-								style.Radius(999),
-								style.Background(p.Hover),
-								style.PaddingX(6),
-								style.PaddingY(1),
-							).Children(func() {
-								myui.Text(locales.RuntimesLocal()).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(10.5),
-									style.FontWeight(400),
-									style.TextColor(p.Faint),
-									style.SingleLine(true),
-								)
-							})
-						})
+		// Machine header ("● Local ... 本机")
+		myui.Row().Style(
+			style.Width(style.Percent(100)),
+			style.Padding(6, 8, 6, 8),
+			style.Gap(6),
+			style.Align(style.Center),
+		).Children(func() {
+			components.StatusDot(6, p.Leaf)
+			myui.Text("Local").Style(
+				style.Grow(1),
+				style.MinWidth(0),
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(11),
+				style.FontWeight(500),
+				style.TextColor(p.Faint),
+				style.SingleLine(true),
+			)
+			myui.Box().Style(
+				style.Radius(999),
+				style.Background(p.Hover),
+				style.PaddingX(6),
+				style.PaddingY(1),
+			).Children(func() {
+				myui.Text(locales.RuntimesLocal()).Style(
+					style.Font(components.DefaultTypography.Sans),
+					style.FontSize(10.5),
+					style.FontWeight(400),
+					style.TextColor(p.Faint),
+					style.SingleLine(true),
+				)
+			})
+		})
 
-						for _, rt := range list {
-							cur := rt
-							active := cur.Id == selID
-							rowAttrs := []style.Attr{
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Height(40),
-								style.PaddingX(10),
-								style.Gap(10),
-								style.Align(style.Center),
-								style.Radius(components.DefaultRadii.MD),
-								style.Cursor(style.CursorPointer),
-							}
-							fg := p.Muted
-							if active {
-								rowAttrs = append(rowAttrs, style.Background(p.Selected))
-								fg = p.Ink
-							} else {
-								rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
-							}
+		for _, rt := range list {
+			cur := rt
+			active := cur.Id == selID
+			rowAttrs := []style.Attr{
+				style.Direction(style.Horizontal),
+				style.Width(style.Percent(100)),
+				style.Height(40),
+				style.PaddingX(10),
+				style.Gap(10),
+				style.Align(style.Center),
+				style.Radius(components.DefaultRadii.MD),
+				style.Cursor(style.CursorPointer),
+			}
+			fg := p.Muted
+			if active {
+				rowAttrs = append(rowAttrs, style.Background(p.Selected))
+				fg = p.Ink
+			} else {
+				rowAttrs = append(rowAttrs, style.Hover(style.Background(p.Hover)))
+			}
 
-							ver := runtimeVersionString(cur)
-							dotColor := runtimeStatusDotColor(cur, p)
+			ver := runtimeVersionString(cur)
+			dotColor := runtimeStatusDotColor(cur, p)
 
-							myui.ButtonBase().
-								Label("Runtime " + cur.Preset.Label).
-								Style(rowAttrs...).
-								OnClick(func() {
-									selectRuntimeItem(st, cur)
-									s.Bump()
-								}).
-								Children(func() {
-									if active {
-										myui.Box().Style(
-											style.Position(style.Absolute),
-											style.Left(1),
-											style.Top(11),
-											style.Width(2),
-											style.Height(16),
-											style.Radius(2),
-											style.Background(p.Accent),
-										)
-									}
-									runtimeEmblem(cur.Id, 18, p)
-									myui.Text(cur.Preset.Label).Style(
-										style.Grow(1),
-										style.MinWidth(0),
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.FontWeight(500),
-										style.TextColor(fg),
-										style.SingleLine(true),
-									)
-									if ver != "" {
-										myui.Text(ver).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(11),
-											style.FontWeight(400),
-											style.TextColor(p.Faint),
-											style.SingleLine(true),
-										)
-									}
-									components.StatusDot(7, dotColor)
-
-									if cur.Quota != nil && cur.Quota.Left != nil {
-										pct := float32(cur.Quota.Left.Get())
-										if pct < 0 {
-											pct = 0
-										}
-										if pct > 100 {
-											pct = 100
-										}
-										barCol := p.Leaf
-										if pct < 15 {
-											barCol = p.Berry
-										} else if pct < 35 {
-											barCol = p.Wheat
-										}
-										myui.Box().Style(
-											style.Position(style.Absolute),
-											style.Left(10),
-											style.Right(10),
-											style.Bottom(2),
-											style.Height(2),
-											style.Radius(1),
-											style.Background(p.Hover),
-											style.Overflow(style.Clip),
-										).Children(func() {
-											myui.Box().Style(
-												style.Width(style.Percent(pct)),
-												style.Height(style.Percent(100)),
-												style.Background(barCol),
-											)
-										})
-									}
-								})
+			myui.ButtonBase().
+				Label("Runtime " + cur.Preset.Label).
+				Style(rowAttrs...).
+				OnClick(func() {
+					selectRuntimeItem(st, cur)
+					s.Bump()
+				}).
+				Children(func() {
+					if active {
+						myui.Box().Style(
+							style.Position(style.Absolute),
+							style.Left(1),
+							style.Top(11),
+							style.Width(2),
+							style.Height(16),
+							style.Radius(2),
+							style.Background(p.Accent),
+						)
+					}
+					runtimeEmblem(cur.Id, 18, p)
+					myui.Text(cur.Preset.Label).Style(
+						style.Grow(1),
+						style.MinWidth(0),
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13),
+						style.FontWeight(500),
+						style.TextColor(fg),
+						style.SingleLine(true),
+					)
+					if ver != "" {
+						myui.Text(ver).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.FontWeight(400),
+							style.TextColor(p.Faint),
+							style.SingleLine(true),
+						)
+					} else if cur.Installation.Status == protocol.InstallationStatusNotFound || cur.Installation.Status == protocol.InstallationStatusUnsupported {
+						hint := locales.RuntimesNotFound()
+						if cur.Installation.Status == protocol.InstallationStatusUnsupported {
+							hint = locales.RuntimesSignInRequired()
 						}
-					})
+						myui.Text(hint).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(10.5),
+							style.TextColor(p.WarnInk),
+							style.SingleLine(true),
+						)
+					}
+					components.StatusDot(7, dotColor)
+
+					if cur.Quota != nil && cur.Quota.Left != nil {
+						pct := float32(cur.Quota.Left.Get())
+						if pct < 0 {
+							pct = 0
+						}
+						if pct > 100 {
+							pct = 100
+						}
+						barCol := p.Leaf
+						if pct < 15 {
+							barCol = p.Berry
+						} else if pct < 35 {
+							barCol = p.Wheat
+						}
+						myui.Box().Style(
+							style.Position(style.Absolute),
+							style.Left(10),
+							style.Right(10),
+							style.Bottom(2),
+							style.Height(2),
+							style.Radius(1),
+							style.Background(p.Hover),
+							style.Overflow(style.Clip),
+						).Children(func() {
+							myui.Box().Style(
+								style.Width(style.Percent(pct)),
+								style.Height(style.Percent(100)),
+								style.Background(barCol),
+							)
+						})
+					}
+				})
+		}
+	})
 }
 
 func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *runtimesViewState, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
@@ -584,7 +593,7 @@ func renderRuntimeRunStatsCard(w *Workbench, s *shell.Shell, p components.Palett
 	})
 }
 
-func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtimesViewState, rt protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimeSettingsCard(w *Workbench, s *shell.Shell, p components.Palette, st *runtimesViewState, rt protocol.RuntimeInfo, modelPickerOpen bool) {
 	resolvedCmd := ""
 	if rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Installation.Available != nil {
 		resolvedCmd = rt.Installation.Available.Command
@@ -763,115 +772,8 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *runtime
 			},
 		)
 
-		// Row 5: 环境变量 (full-width stacked editor matching runtimes-light.png)
-		myui.Column().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 14, 16), style.Gap(10)).Children(func() {
-			myui.Column().Style(style.Gap(2)).Children(func() {
-				myui.Text(locales.RuntimesEnvironmentVariables()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-				)
-				myui.Text(locales.RuntimesAppliedToEverySession()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(400),
-					style.TextColor(p.Muted),
-				)
-			})
-
-			// Existing env entries
-			if len(rt.Settings.Env) > 0 {
-				keys := make([]string, 0, len(rt.Settings.Env))
-				for k := range rt.Settings.Env {
-					keys = append(keys, k)
-				}
-				slices.Sort(keys)
-				myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
-					for _, k := range keys {
-						envKey := k
-						envVal := rt.Settings.Env[k]
-						myui.Row().Style(
-							style.Height(24),
-							style.PaddingX(8),
-							style.Gap(6),
-							style.Align(style.Center),
-							style.Radius(components.DefaultRadii.SM),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-						).Children(func() {
-							myui.Text(envKey+"="+envVal).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(11.5),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							myui.ButtonBase().Label("Remove Env " + envKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
-								next := rt.Settings
-								nextEnv := map[string]string{}
-								maps.Copy(nextEnv, rt.Settings.Env)
-								delete(nextEnv, envKey)
-								next.Env = nextEnv
-								saveRuntimeSettings(s, st, rt.Id, next)
-								s.Bump()
-							}).Children(func() {
-								components.Icon("close", 10, p.Faint)
-							})
-						})
-					}
-				})
-			}
-
-			// Key + Value + Add button row
-			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				kInp := components.TextField(st.envKeyInput, locales.RuntimesName(), p)
-				kInp.Style(style.Width(168), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
-				vInp := components.TextField(st.envValInput, locales.RuntimesValue(), p)
-				vInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
-
-				myui.ButtonBase().
-					Label("Add Env Var").
-					Style(
-						style.Height(30),
-						style.PaddingX(12),
-						style.NoShrink(true),
-						style.Align(style.Center),
-						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD),
-						style.Background(p.Page),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Hover(style.Background(p.Hover)),
-						style.Cursor(style.CursorPointer),
-					).
-					OnClick(func() {
-						k := strings.TrimSpace(st.envKeyInput.Get())
-						if k == "" {
-							return
-						}
-						v := strings.TrimSpace(st.envValInput.Get())
-						next := rt.Settings
-						nextEnv := map[string]string{}
-						maps.Copy(nextEnv, rt.Settings.Env)
-						nextEnv[k] = v
-						next.Env = nextEnv
-						saveRuntimeSettings(s, st, rt.Id, next)
-						st.envKeyInput.Set("")
-						st.envValInput.Set("")
-						s.Bump()
-					}).
-					Children(func() {
-						myui.Text(locales.RuntimesAdd()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(400),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
-					})
-			})
-		})
+		// Row 5: 环境变量 (default collapsed & masked with 6s undo on remove)
+		renderRuntimeEnvSection(w, s, p, st, rt)
 	})
 }
 
@@ -1644,5 +1546,134 @@ func defaultLocalRuntimes() []protocol.RuntimeInfo {
 			Models:   &agyModels,
 			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
 		},
+	}
+}
+
+// runtimeInstallDiagnostic resolves missing binary name, install command, and PATH summary (#008).
+func runtimeInstallDiagnostic(rt protocol.RuntimeInfo) (binName, installCmd, pathSummary string) {
+	if rt.Installation.Unsupported != nil && rt.Installation.Unsupported.SignInCommand != nil {
+		installCmd = strings.TrimSpace(*rt.Installation.Unsupported.SignInCommand)
+	}
+	defaults := map[string][2]string{
+		"claude":      {"claude", "npm install -g @anthropic-ai/claude-code"},
+		"codex":       {"codex", "npm install -g @openai/codex"},
+		"opencode":    {"opencode", "brew install anomalyco/tap/opencode"},
+		"gemini-cli":  {"gemini", "npm install -g @google/gemini-cli"},
+		"qwen-code":   {"qwen", "npm install -g @qwen-code/qwen-code"},
+		"aider":       {"aider", "pip install aider-chat"},
+		"grok":        {"grok", "npm install -g @xai/grok-cli"},
+		"kimi":        {"kimi", "pip install kimi-cli"},
+		"cursor":      {"cursor-agent", "curl https://cursor.com/install -fsSL | bash"},
+		"antigravity": {"agy", "brew install antigravity"},
+	}
+	if pair, ok := defaults[rt.Id]; ok {
+		binName = pair[0]
+		if installCmd == "" {
+			installCmd = pair[1]
+		}
+	} else {
+		binName = rt.Id
+		if installCmd == "" {
+			installCmd = "which " + rt.Id
+		}
+	}
+	rawPath := os.Getenv("PATH")
+	parts := strings.Split(rawPath, string(os.PathListSeparator))
+	if len(parts) > 3 {
+		pathSummary = strings.Join(parts[:3], ":") + fmt.Sprintf(" (+%d)", len(parts)-3)
+	} else if rawPath != "" {
+		pathSummary = rawPath
+	} else {
+		pathSummary = "(empty PATH)"
+	}
+	return binName, installCmd, pathSummary
+}
+
+func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p components.Palette, rt protocol.RuntimeInfo) {
+	if rt.Installation.Status != protocol.InstallationStatusNotFound && rt.Installation.Status != protocol.InstallationStatusUnsupported {
+		return
+	}
+	zh := isZhLocale(s)
+	binName, installCmd, pathSummary := runtimeInstallDiagnostic(rt)
+	title := fmt.Sprintf("Missing executable: %s", binName)
+	copyLbl, copiedMsg := "Copy Install Command", "Copied install command"
+	if rt.Installation.Status == protocol.InstallationStatusUnsupported && rt.Installation.Unsupported != nil {
+		if title = rt.Installation.Unsupported.Reason; title == "" {
+			title = fmt.Sprintf("Runtime %s requires sign-in or setup", binName)
+		}
+		if zh {
+			copyLbl, copiedMsg = "复制修复命令", "已复制修复命令"
+		} else {
+			copyLbl = "Copy Fix Command"
+		}
+	} else if zh {
+		title = fmt.Sprintf("未在 PATH 中找到可执行文件：%s", binName)
+		copyLbl, copiedMsg = "复制安装命令", "已复制安装命令到剪贴板"
+	}
+	myui.Column().
+		Label("runtime-missing-diagnostic-"+rt.Id).
+		Style(style.Width(style.Percent(100)), style.Padding(12, 14, 12, 14), style.Gap(8),
+			style.Radius(components.DefaultRadii.LG), style.Background(p.WarnSoft),
+			style.BorderWidth(1), style.BorderColor(p.Wheat)).
+		Children(func() {
+			myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
+				components.Icon("warn", 13.5, p.WarnInk)
+				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
+			})
+			myui.Text("PATH: "+pathSummary).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10, 6, 10),
+					style.Radius(components.DefaultRadii.MD), style.Background(p.Page),
+					style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+					components.EllipsisText(installCmd, style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
+				})
+				cmdCopy := installCmd
+				components.ActionButtonWithIcon("copy", copyLbl, components.ButtonSecondary, p).
+					Label("runtime-copy-install-"+rt.Id).Style(style.Height(28), style.NoShrink(true)).
+					OnClick(func() {
+						platform.ClipboardWrite(cmdCopy)
+						if s != nil {
+							s.NotifyInfo(copiedMsg, cmdCopy)
+						}
+					})
+			})
+		})
+}
+
+func maskEnvValue(val string) string {
+	if val == "" {
+		return "(empty)"
+	}
+	runes := []rune(val)
+	if len(runes) <= 6 {
+		return "••••"
+	}
+	if len(runes) <= 10 {
+		return string(runes[:2]) + "••••" + string(runes[len(runes)-2:])
+	}
+	return string(runes[:3]) + "••••" + string(runes[len(runes)-4:])
+}
+
+func restoreRuntimeEnvVar(s *shell.Shell, st *runtimesViewState, runtimeID, key, val string) {
+	runtimesStateMu.Lock()
+	var current *protocol.RuntimeSettings
+	for i := range st.runtimes {
+		if st.runtimes[i].Id == runtimeID {
+			cp := st.runtimes[i].Settings
+			current = &cp
+			break
+		}
+	}
+	runtimesStateMu.Unlock()
+	if current == nil {
+		return
+	}
+	nextEnv := map[string]string{}
+	maps.Copy(nextEnv, current.Env)
+	nextEnv[key] = val
+	current.Env = nextEnv
+	saveRuntimeSettings(s, st, runtimeID, *current)
+	if s != nil {
+		s.Bump()
 	}
 }

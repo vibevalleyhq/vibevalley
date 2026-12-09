@@ -29,18 +29,21 @@ skills_total_max_bytes = 25600
 
 [layers]
 ring0_kit = ["kit/"]
-l0_pure = ["internal/protocol", "internal/core"]
+l0_pure = ["internal/protocol", "internal/game", "internal/core"]
 l1_domains = ["internal/note", "internal/media", "internal/agent"]
-l1_support = ["internal/env", "internal/rich", "internal/workspace"]
+l1_support = ["internal/env"]
 l2_storage = ["internal/storesql"]
 l3_server = ["internal/server"]
-l3_clients = ["internal/desktop", "internal/cli"]
+l3_clients = ["internal/client", "internal/desktop", "internal/mobile", "internal/cli"]
 
 [package_docs]
 "internal/core" = "docs/subsystems/core.md"
+"internal/game" = "docs/subsystems/game.md"
 "internal/server" = "docs/subsystems/core.md"
 "internal/storesql" = "docs/subsystems/foundation.md"
+"internal/client" = "docs/subsystems/app.md"
 "internal/desktop" = "docs/subsystems/app.md"
+"internal/mobile" = "docs/subsystems/app.md"
 "internal/note" = "docs/subsystems/note.md"
 "internal/media" = "docs/subsystems/media.md"
 "internal/agent" = "docs/subsystems/agent.md"

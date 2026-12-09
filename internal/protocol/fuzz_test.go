@@ -25,8 +25,5 @@ func FuzzProtocolUnmarshal(f *testing.F) {
 
 		var bundle SliceBundle
 		_ = json.Unmarshal(data, &bundle)
-
-		var vdpErr VdpError
-		_ = json.Unmarshal(data, &vdpErr)
 	})
 }

@@ -8,10 +8,10 @@ import (
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/client/rich"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/rich"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
@@ -82,38 +82,38 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 				_, _, sessions, _, _, activeTab, _, activeCount, _, _, _, _ := snapshotSessions()
 				// Single clean 44px Papertrails toolbar matching workspace/runs baseline.
 				components.Toolbar(p, func() {
-				myui.Text(locales.SessionsSessions()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
-				countPill(len(sessions), p)
-				if activeCount > 0 {
-					components.Tag(fmt.Sprintf("%d %s", activeCount, locales.SessionsActive()), components.TagToneOk, p)
-				}
-			}, func() {
-				// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
-				// so views_test.go passes seamlessly in both Chinese and English locales.
-				segmentedTabs([]labeledSegment{
-					{ID: "trajectory", Display: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
-					{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal"},
-					{ID: "files", Display: locales.CommonFiles(), TestLabel: "Files"},
-					{ID: "diff", Display: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
-				}, activeTab, false, func(next string) {
-					w.mu.Lock()
-					w.SessionTab = next
-					w.mu.Unlock()
-					s.Bump()
-				}, p)
-
-				components.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen, p).OnClick(func() {
-					if s.OnOpenTerminal != nil {
-						s.OnOpenTerminal("")
+					myui.Text(locales.SessionsSessions()).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(13),
+						style.FontWeight(600),
+						style.TextColor(p.Ink),
+						style.SingleLine(true),
+					)
+					countPill(len(sessions), p)
+					if activeCount > 0 {
+						components.Tag(fmt.Sprintf("%d %s", activeCount, locales.SessionsActive()), components.TagToneOk, p)
 					}
+				}, func() {
+					// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
+					// so views_test.go passes seamlessly in both Chinese and English locales.
+					segmentedTabs([]labeledSegment{
+						{ID: "trajectory", Display: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
+						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal"},
+						{ID: "files", Display: locales.CommonFiles(), TestLabel: "Files"},
+						{ID: "diff", Display: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
+					}, activeTab, false, func(next string) {
+						w.mu.Lock()
+						w.SessionTab = next
+						w.mu.Unlock()
+						s.Bump()
+					}, p)
+
+					components.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen, p).OnClick(func() {
+						if s.OnOpenTerminal != nil {
+							s.OnOpenTerminal("")
+						}
+					})
 				})
-			})
 			})
 
 			myui.Row().
@@ -299,52 +299,52 @@ func (w *Workbench) renderSessionsView(s *shell.Shell) {
 								_, _, _, selected, _, activeTab, _, _, files, filePath, content, oldContent := snapshotSessions()
 								myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
 									switch activeTab {
-							case "terminal":
-								w.renderSplitTerminalView(s, p)
-							case "files":
-								myui.Row().Style(style.Grow(1), style.Gap(12)).Children(func() {
-									myui.Column().Style(
-										style.Width(240),
-										style.NoShrink(true),
-										style.Background(p.Side),
-										style.BorderWidth(1),
-										style.BorderColor(p.ShellBorder),
-										style.Radius(10),
-										style.Padding(8),
-									).Children(func() {
-										widgets.TreeView(p, files, w.SelectedFileID, func(id string) {
-											w.mu.Lock()
-											w.ViewerFilePath = id
-											w.ViewerContent = sampleFileSource(id)
-											w.mu.Unlock()
-											s.Bump()
+									case "terminal":
+										w.renderSplitTerminalView(s, p)
+									case "files":
+										myui.Row().Style(style.Grow(1), style.Gap(12)).Children(func() {
+											myui.Column().Style(
+												style.Width(240),
+												style.NoShrink(true),
+												style.Background(p.Side),
+												style.BorderWidth(1),
+												style.BorderColor(p.ShellBorder),
+												style.Radius(10),
+												style.Padding(8),
+											).Children(func() {
+												widgets.TreeView(p, files, w.SelectedFileID, func(id string) {
+													w.mu.Lock()
+													w.ViewerFilePath = id
+													w.ViewerContent = sampleFileSource(id)
+													w.mu.Unlock()
+													s.Bump()
+												})
+											})
+											surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
+												FilePath:    filePath,
+												Language:    "go",
+												Content:     content,
+												OldContent:  oldContent,
+												DiffLines:   widgets.ComputeLineDiff(oldContent, content),
+												LayoutCache: s.Env.LayoutCache,
+												Highlight:   widgets.ShikiHighlight,
+												Width:       560,
+											})
 										})
-									})
-									surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
-										FilePath:    filePath,
-										Language:    "go",
-										Content:     content,
-										OldContent:  oldContent,
-										DiffLines:   widgets.ComputeLineDiff(oldContent, content),
-										LayoutCache: s.Env.LayoutCache,
-										Highlight:   widgets.ShikiHighlight,
-										Width:       560,
-									})
-								})
-							case "diff":
-								surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
-									FilePath:    filePath,
-									Language:    "go",
-									Content:     content,
-									OldContent:  oldContent,
-									DiffLines:   widgets.ComputeLineDiff(oldContent, content),
-									LayoutCache: s.Env.LayoutCache,
-									Highlight:   widgets.ShikiHighlight,
-									Width:       720,
-								})
-							default:
-								renderSessionTrajectory(p, s, selected)
-							}
+									case "diff":
+										surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
+											FilePath:    filePath,
+											Language:    "go",
+											Content:     content,
+											OldContent:  oldContent,
+											DiffLines:   widgets.ComputeLineDiff(oldContent, content),
+											LayoutCache: s.Env.LayoutCache,
+											Highlight:   widgets.ShikiHighlight,
+											Width:       720,
+										})
+									default:
+										renderSessionTrajectory(p, s, selected)
+									}
 								})
 							})
 						})
@@ -481,7 +481,7 @@ func renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protoco
 			Width:        680,
 			StreamEngine: rich.CachedStreamEngine(cacheKey, true, true),
 			Highlight:    widgets.ShikiHighlight,
-			Cache:       s.Env.LayoutCache,
+			Cache:        s.Env.LayoutCache,
 			OnIssuePress: func(_ rich.VvIssuePressEvent) {
 				s.Navigate(string(shell.RouteBoard))
 			},

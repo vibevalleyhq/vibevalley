@@ -9,11 +9,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/client/rich"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/rich"
-	"vibevalley.dev/vibevalley/internal/workspace"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -25,6 +25,7 @@ type ChatFeedOptions struct {
 	Repo              *projectRepoEntry
 	ActiveRuntime     string
 	Events            []protocol.SessionEvent
+	EventsLoaded      bool
 	ResolvedRequests  map[string]bool
 	ExpandedKeys      map[string]bool
 	CopiedKeys        map[string]bool
@@ -52,6 +53,11 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 		st.ChatScroll = myui.NewScrollState()
 	}
 	const awayThresholdPx float32 = 48
+	myui.Watch(st.ChatScroll.MaxY, func(newMaxY, _ float32) {
+		if targetY, ok := consumePrependScrollAnchor(st, newMaxY); ok {
+			st.ChatScroll.ScrollTo(0, targetY)
+		}
+	})
 
 	myui.Box().
 		Label("chat-feed").
@@ -64,179 +70,169 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 			style.Overflow(style.Clip),
 		).
 		Children(func() {
-	sv := components.ScrollContainer(p, func() {
-		myui.Dynamic(func() {
-			if s != nil {
-				trackSeqSig(s.SessionsSeq)
-				trackShellRev(s)
-			}
-			if st.rev != nil {
-				_ = st.rev.Get()
-			}
-			opts := st.snapshotChatFeedOptions(s)
+			sv := components.ScrollContainer(p, func() {
+				myui.Dynamic(func() {
+					if s != nil {
+						trackSeqSig(s.SessionsSeq)
+					}
+					if st.rev != nil {
+						_ = st.rev.Get()
+					}
+					opts := st.snapshotChatFeedOptions(s)
 
-			entries := st.cachedChatFeedEntries(opts)
-			hasVisibleContent := len(opts.Events) > 0
+					entries := st.cachedChatFeedEntries(opts)
+					optMsgs := optimisticMessagesSnapshot(st, opts.SessionID)
+					hasVisibleContent := len(entries) > 0 || len(optMsgs) > 0 || opts.Working
 
-			// Compute a compact tail signature so we only force-scroll to bottom when
-			// the session switches or new/streaming message content actually arrives.
-			tailSig := chatFeedTailSignature(opts.SessionID, opts.Events, 0, opts.Working)
-			st.mu.Lock()
-			sessionChanged := opts.SessionID != st.lastFeedScrollSession
-			contentChanged := tailSig != st.lastFeedScrollSig
-			if sessionChanged {
-				st.lastFeedScrollSession = opts.SessionID
-				st.ChatFollowTail = true
-			}
-			if contentChanged {
-				st.lastFeedScrollSig = tailSig
-			}
-			followTail := st.ChatFollowTail
-			st.mu.Unlock()
+					// Compute a compact tail signature so we only force-scroll to bottom when
+					// the session switches or new/streaming message content actually arrives.
+					tailSig := chatFeedTailSignature(opts.SessionID, opts.Events, len(optMsgs), opts.Working)
+					st.mu.Lock()
+					prevSess := st.lastFeedScrollSession
+					sessionChanged := opts.SessionID != prevSess
+					contentChanged := tailSig != st.lastFeedScrollSig
+					if sessionChanged {
+						st.lastFeedScrollSession = opts.SessionID
+					}
+					if contentChanged {
+						st.lastFeedScrollSig = tailSig
+					}
+					followTail := st.ChatFollowTail
+					st.mu.Unlock()
 
-			if hasVisibleContent && (sessionChanged || (contentChanged && followTail)) {
-				// Read scroll position untracked so scrolling never rebuilds the message list.
-				userAway := myui.Untrack(func() bool {
-					maxY := st.ChatScroll.MaxY()
-					curY := st.ChatScroll.Y()
-					return !sessionChanged && maxY > awayThresholdPx && (maxY-curY) > awayThresholdPx
-				})
-				if !userAway {
-					st.ChatScroll.ScrollTo(0, math.MaxFloat32)
-				}
-			}
+					if sessionChanged {
+						restored, targetY, nextFollow := applySessionScrollTransition(st, prevSess, opts.SessionID)
+						st.mu.Lock()
+						st.ChatFollowTail = nextFollow
+						st.mu.Unlock()
+						if hasVisibleContent {
+							if restored {
+								st.ChatScroll.ScrollTo(0, targetY)
+							} else {
+								st.ChatScroll.ScrollTo(0, math.MaxFloat32)
+							}
+						}
+					} else if hasVisibleContent && contentChanged && followTail {
+						// Read scroll position untracked so scrolling never rebuilds the message list.
+						userAwayOrScrolling := myui.Untrack(func() bool {
+							if st.ChatScroll.Scrolling() {
+								return true
+							}
+							maxY := st.ChatScroll.MaxY()
+							curY := st.ChatScroll.Y()
+							return maxY > 16 && (maxY-curY) > 16
+						})
+						if userAwayOrScrolling {
+							st.mu.Lock()
+							st.ChatFollowTail = false
+							st.mu.Unlock()
+						} else {
+							st.ChatScroll.ScrollTo(0, math.MaxFloat32)
+						}
+					}
 
-			padRight := float32(20)
-			if opts.HasTaskHud {
-				// Keep a clear right gutter so the floating Task Radar pill never overlaps
-				// right-aligned user message bubbles or action buttons.
-				padRight = 72
-			}
-			myui.Column().
-				Style(
-					style.Width(style.Percent(100)),
-					style.Align(style.Center),
-				).
-				Children(func() {
-					myui.Column().
+					padRight := float32(20)
+					if opts.HasTaskHud {
+						// Keep a clear right gutter so the floating Task Radar pill never overlaps
+						// right-aligned user message bubbles or action buttons.
+						padRight = 72
+					}
+					feedCol := myui.Column().
 						Style(
-							style.Padding(16, padRight, 20, 20),
-							style.Gap(12),
 							style.Width(style.Percent(100)),
-							style.MaxWidth(840),
+							style.Align(style.Center),
 						).
 						Children(func() {
-							if !hasVisibleContent {
-								renderChatFeedEmptyState(p, s, st, opts.Repo, opts.ActiveRuntime)
-								return
-							}
+							myui.Column().
+								Style(
+									style.Padding(16, padRight, 20, 20),
+									style.Gap(12),
+									style.Width(style.Percent(100)),
+									style.MaxWidth(840),
+								).
+								Children(func() {
+									if !hasVisibleContent {
+										if opts.SessionID != "" && !opts.EventsLoaded {
+											renderChatLoadingSkeleton(p, s)
+											return
+										}
+										renderChatFeedEmptyState(p, s, st, opts.Repo, opts.ActiveRuntime)
+										return
+									}
 
-							if opts.HasMore {
-								myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-									components.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), components.ButtonSecondary, p).
-										Label("chat-load-earlier").
-										Style(style.Height(26), style.PaddingX(10)).
-										OnClick(func() {
-											st.loadEarlierSessionEventsRPC(s, opts.SessionID)
+									if opts.HasMore {
+										myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
+											components.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), components.ButtonSecondary, p).
+												Label("chat-load-earlier").
+												Style(style.Height(26), style.PaddingX(10)).
+												OnClick(func() {
+													armPrependScrollAnchor(st, opts.SessionID)
+													st.loadEarlierSessionEventsRPC(s, opts.SessionID)
+												})
 										})
+									}
+
+									var lastTurnDuration int64
+									var lastUserEv *protocol.SessionEvent
+									for idx, entry := range entries {
+										isTrailing := idx == len(entries)-1
+										if entry.Group != nil {
+											renderActivityGroup(p, s, st, opts, *entry.Group, isTrailing)
+											continue
+										}
+										ev := *entry.Step
+										if ev.Type == protocol.SessionEventTypeUserMessage {
+											cp := ev
+											lastUserEv = &cp
+										}
+										if d, ok := opts.TurnDurations[ev.Seq]; ok && d > 0 {
+											lastTurnDuration = d
+										}
+										renderChatFeedStep(p, s, st, opts, ev, lastUserEv, lastTurnDuration, isTrailing)
+										if isTrailing && !opts.Working && ev.Type == protocol.SessionEventTypeAssistantMessage {
+											renderNextStepSuggestions(p, s, st, opts, entries, ev)
+										}
+									}
+									renderOptimisticUserBubbles(p, s, st, opts)
+
+									if opts.ActiveChildConvID != "" && len(opts.ChildSteps) > 0 {
+										renderSubagentTranscriptCard(p, s, st, opts.ActiveChildConvID, opts.ChildSteps)
+									}
+
+									// Live working/streaming indicator with active tool/thinking summary & elapsed time
+									if opts.Working && len(opts.Events) > 0 {
+										zh := s != nil && s.Locale == protocol.LocaleZh
+										workSummary := SummarizeActiveWork(opts.Events, zh, time.Now().UnixMilli())
+										if workSummary == "" {
+											workSummary = locales.ChatThinkingStreamingResponse()
+										}
+										myui.Row().
+											Label("chat-working-indicator").
+											Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6)).
+											Children(func() {
+												components.Icon("partly", 12, p.Water)
+												myui.Text(workSummary).Style(
+													style.Font(components.DefaultTypography.Sans),
+													style.FontSize(12),
+													style.FontWeight(500),
+													style.TextColor(p.Muted),
+												)
+											})
+									}
 								})
-							}
-
-							scrollY := myui.Untrack(func() float32 {
-								if st.ChatScroll == nil {
-									return 0
-								}
-								return st.ChatScroll.Y()
-							})
-							feedWin := widgets.ComputeViewportWindow(len(entries), scrollY, 720, 84, 6, true)
-							var lastTurnDuration int64
-							var lastUserEv *protocol.SessionEvent
-							for idx := 0; idx < feedWin.Start; idx++ {
-								entry := entries[idx]
-								if entry.Step != nil {
-									ev := *entry.Step
-									if ev.Type == protocol.SessionEventTypeUserMessage {
-										cp := ev
-										lastUserEv = &cp
-									}
-									if d, ok := opts.TurnDurations[ev.Seq]; ok && d > 0 {
-										lastTurnDuration = d
-									}
-								}
-							}
-							widgets.RenderViewportSpacer(feedWin.TopSpacerPx)
-							for idx := feedWin.Start; idx < feedWin.End; idx++ {
-								entry := entries[idx]
-								isTrailing := idx == len(entries)-1
-								if entry.Group != nil {
-									renderActivityGroup(p, s, st, opts, *entry.Group, isTrailing)
-									continue
-								}
-								ev := *entry.Step
-								if ev.Type == protocol.SessionEventTypeUserMessage {
-									cp := ev
-									lastUserEv = &cp
-								}
-								if d, ok := opts.TurnDurations[ev.Seq]; ok && d > 0 {
-									lastTurnDuration = d
-								}
-								renderChatFeedStep(p, s, st, opts, ev, lastUserEv, lastTurnDuration, isTrailing)
-							}
-							widgets.RenderViewportSpacer(feedWin.BottomSpacerPx)
-
-							if opts.ActiveChildConvID != "" && len(opts.ChildSteps) > 0 {
-								renderSubagentTranscriptCard(p, s, st, opts.ActiveChildConvID, opts.ChildSteps)
-							}
-
-							// Live working/streaming indicator with active tool/thinking summary & elapsed time
-							if opts.Working && len(opts.Events) > 0 {
-								zh := s != nil && s.Locale == protocol.LocaleZh
-								workSummary := SummarizeActiveWork(opts.Events, zh, time.Now().UnixMilli())
-								if workSummary == "" {
-									workSummary = locales.ChatThinkingStreamingResponse()
-								}
-								myui.Row().
-									Label("chat-working-indicator").
-									Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6)).
-									Children(func() {
-										components.StatusDot(6, p.Water)
-										myui.Text(workSummary).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(12),
-											style.FontWeight(500),
-											style.TextColor(p.Muted),
-										)
-									})
-							}
 						})
+					recordFeedContentElement(st, feedCol)
 				})
-		})
-	})
-	sv.TrackScroll(st.ChatScroll).Style(
-		style.Width(style.Percent(100)),
-		style.Height(style.Percent(100)),
-		style.Grow(1),
-		style.MinHeight(0),
-		style.Justify(func() style.Alignment {
-			if s != nil {
-				trackSeqSig(s.SessionsSeq)
-				trackShellRev(s)
-			}
-			if st.rev != nil {
-				_ = st.rev.Get()
-			}
-			if st.hasVisibleFeedContent() {
-				return style.End
-			}
-			return style.Center
-		}),
-	)
+			})
+			sv.TrackScroll(st.ChatScroll).Style(
+				style.Width(style.Percent(100)),
+				style.Height(style.Percent(100)),
+				style.Grow(1),
+				style.MinHeight(0),
+			)
 
 			// Right-edge minimalist TurnNavigator (DeepSeek Harness style) for multi-turn conversations.
 			myui.Dynamic(func() {
-				if s != nil && s.Rev != nil {
-					_ = s.Rev.Get()
-				}
 				if st.rev != nil {
 					_ = st.rev.Get()
 				}
@@ -286,11 +282,11 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 									style.Hover(style.Background(p.Hover)),
 								).
 								OnClick(func() {
-									maxY := st.ChatScroll.MaxY()
+									targetY := resolveTurnTargetY(st, opts.SessionID, t.Seq, ratio)
 									st.mu.Lock()
 									st.ChatFollowTail = false
 									st.mu.Unlock()
-									st.ChatScroll.ScrollTo(0, maxY*ratio)
+									st.ChatScroll.ScrollTo(0, targetY)
 									st.bump(s)
 								}).
 								Children(func() {
@@ -306,12 +302,12 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 			})
 
 			// Floating bottom-right "Jump to latest" pill shown whenever user scrolls up past 48px.
-			myui.Dynamic(func() {
+			// Uses myui.Show so the pill only mounts/unmounts on boolean transitions (zero rebuilds per scroll pixel).
+			myui.Show(func() bool {
 				maxY := st.ChatScroll.MaxY()
 				curY := st.ChatScroll.Y()
-				if maxY <= awayThresholdPx || (maxY-curY) <= awayThresholdPx {
-					return
-				}
+				return maxY > awayThresholdPx && (maxY-curY) > awayThresholdPx
+			}, func() {
 				zh := s != nil && s.Locale == protocol.LocaleZh
 				lbl := "Jump to latest"
 				if zh {
@@ -356,6 +352,12 @@ func ChatFeed(p components.Palette, s *shell.Shell, st *projectsViewState) {
 							})
 					})
 			})
+			myui.Dynamic(func() {
+				if st.rev != nil {
+					_ = st.rev.Get()
+				}
+				renderChatSelectionToolbar(p, s, st)
+			})
 		})
 }
 
@@ -372,18 +374,7 @@ func chatFeedTailSignature(sessionID string, events []protocol.SessionEvent, pen
 }
 
 func (st *projectsViewState) cachedChatFeedEntries(opts ChatFeedOptions) []ChatFeedEntry {
-	n := len(opts.Events)
-	var firstSeq, lastSeq int64
-	var lastLen int
-	var lastType protocol.SessionEventType
-	if n > 0 {
-		firstSeq = opts.Events[0].Seq
-		last := opts.Events[n-1]
-		lastSeq = last.Seq
-		lastLen = len(last.Text)
-		lastType = last.Type
-	}
-	sig := fmt.Sprintf("%s|%d|%d|%d|%d|%s", opts.SessionID, n, firstSeq, lastSeq, lastLen, lastType)
+	sig := opts.SessionID + "|" + sessionEventsSignature(opts.Events)
 	st.mu.Lock()
 	if st.cachedFeedSig == sig && st.cachedFeedEntries != nil {
 		out := st.cachedFeedEntries
@@ -404,11 +395,6 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 	rtLabel := activeRuntime
 	if rtLabel == "" {
 		rtLabel = "Claude"
-	}
-	examples := []string{
-		locales.ChatSummarizeThisRepositoryS(),
-		locales.ChatReviewUncommittedGitChanges(),
-		locales.ChatRunTheTestSuite(),
 	}
 
 	myui.Column().
@@ -469,22 +455,11 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, st *projects
 						})
 				})
 
-			// 3 clickable starter example prompt buttons
-			myui.Row().
-				Label("chat-empty-examples").
-				Style(style.Wrap(true), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(4, 0, 0, 0)).
-				Children(func() {
-					for idx, ex := range examples {
-						prompt := ex
-						components.ActionButton(prompt, components.ButtonSecondary, p).
-							Label(fmt.Sprintf("chat-empty-example-%d", idx)).
-							Style(style.Height(26), style.PaddingX(10)).
-							OnClick(func() {
-								st.ChatDraft.Set(prompt)
-								st.bump(s)
-							})
-					}
-				})
+			// 3 context-aware starter intent cards (#108)
+			renderContextStarterCards(p, s, st, repo)
+			if st.workbench != nil {
+				st.workbench.RenderNoProviderOnboardingBanner(s, p)
+			}
 		})
 }
 
@@ -539,7 +514,7 @@ func renderActivityGroup(
 		chev = "choose"
 	}
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	summary := group.SummaryLabel(zh)
+	summary := BuildActivityGroupSemanticSummary(group, zh)
 
 	myui.Column().
 		Label("chat-activity-group-"+group.Key).
@@ -674,10 +649,11 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 			shownText = projectsTruncateRunes(ev.Text, 420)
 		}
 	}
+	shownText, _, _ = PrepareSafeDisplayText(shownText, 0, true)
 	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
 	copied := opts.CopiedKeys[copyKey]
 
-	myui.Column().
+	userRow := myui.Column().
 		Label(fmt.Sprintf("chat-user-msg-%d", ev.Seq)).
 		Style(style.Width(style.Percent(100)), style.Align(style.End), style.Gap(4)).
 		Children(func() {
@@ -704,7 +680,7 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 									if opts.CopiedKeys[attCopyKey] {
 										attIcon = "check"
 									}
-									myui.Box().
+									attBox := myui.Box().
 										Label(fmt.Sprintf("chat-user-att-img-%d-%d", ev.Seq, aIdx)).
 										Tooltip(cached.Name).
 										Style(
@@ -736,6 +712,7 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 														})
 												})
 										})
+									attachImageWatermarkShareMenu(attBox, s, rawBytes, cached.Name, repoNameOf(opts.Repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
 								} else {
 									myui.Row().
 										Style(
@@ -845,6 +822,9 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, st *projectsView
 						})
 				})
 		})
+	recordTurnElement(st, opts.SessionID, ev.Seq, userRow)
+	attachChatSelectionCapture(userRow, s, st, opts, ev)
+	attachChatMessageShare(userRow, s, st, opts, ev)
 }
 
 // renderChatAssistantMessage renders borderless Markdown directly on p.Page (NO bordered card box, NO "助手" header)
@@ -863,7 +843,15 @@ func renderChatAssistantMessage(
 	ts := formatChatEventClock(ev.Time)
 	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
 	copied := opts.CopiedKeys[copyKey]
-	myui.Column().
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	assistantFoldKey := fmt.Sprintf("assistant-fold:%d", ev.Seq)
+	assistantExpanded := opts.ExpandedKeys[assistantFoldKey]
+	renderSource := ev.Text
+	assistantTotalLines, assistantFolded := 0, false
+	if !streaming && !strings.Contains(ev.Text, "```") {
+		renderSource, assistantTotalLines, assistantFolded = PrepareSafeDisplayText(ev.Text, 40, assistantExpanded)
+	}
+	msgEl := myui.Column().
 		Label(fmt.Sprintf("chat-assistant-msg-%d", ev.Seq)).
 		Style(style.Width(style.Percent(100)), style.Padding(2, 4, 2, 4), style.Gap(4)).
 		Children(func() {
@@ -872,7 +860,7 @@ func renderChatAssistantMessage(
 				baseDir = repo.Path
 			}
 			rich.VvMarkdown(p, rich.VvMarkdownProps{
-				Source:       ev.Text,
+				Source:       renderSource,
 				Size:         rich.MarkdownSizeBase,
 				BaseDir:      baseDir,
 				Mentions:     true,
@@ -886,8 +874,9 @@ func renderChatAssistantMessage(
 				OnCodeCopy: func(code string) {
 					platform.ClipboardWrite(code)
 				},
-				OnImageCopy: func(raw []byte) {
-					_ = platform.ClipboardWriteImage(raw)
+				OnImageCopy: func(raw []byte) { _ = platform.ClipboardWriteImage(raw) },
+				OnImageShare: func(raw []byte, alt string) {
+					openMarkdownImageShare(s, raw, alt, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
 				},
 				OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
 					if parsed, ok := rich.ParseFileURL(linkEv.URL); ok && repo != nil {
@@ -896,6 +885,9 @@ func renderChatAssistantMessage(
 							if r, err := filepath.Rel(repo.Path, parsed.Path); err == nil && !strings.HasPrefix(r, "..") {
 								rel = r
 							}
+						}
+						if parsed.LineStart != nil && *parsed.LineStart > 0 {
+							rel = fmt.Sprintf("%s:%d", rel, *parsed.LineStart)
 						}
 						st.openFileInPrimarySource(s, repo, rel)
 						return
@@ -918,8 +910,21 @@ func renderChatAssistantMessage(
 				},
 			})
 
+			if !streaming && (assistantFolded || (assistantExpanded && assistantTotalLines > 40)) {
+				foldLbl := chatPickLoc(zh, fmt.Sprintf("展开全文（共 %d 行）", assistantTotalLines), fmt.Sprintf("Show all (%d lines)", assistantTotalLines))
+				if assistantExpanded {
+					foldLbl = chatPickLoc(zh, "收起长文", "Show less")
+				}
+				myui.ButtonBase().
+					Label(fmt.Sprintf("chat-assistant-fold-%d", ev.Seq)).
+					Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
+					OnClick(func() { st.toggleChatExpandedKey(s, assistantFoldKey) }).
+					Children(func() {
+						myui.Text(foldLbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
+					})
+			}
 			if !streaming {
-				zh := s != nil && s.Locale == protocol.LocaleZh
+				renderAssistantCodeBlockActions(p, s, st, opts, ev)
 				copyIcon := "copy"
 				copyTone := components.CompactToneDefault
 				if copied {
@@ -939,6 +944,9 @@ func renderChatAssistantMessage(
 						components.CompactIconButton("reply", locales.ChatForwardToGeneral(), components.CompactToneDefault, p).
 							Label(fmt.Sprintf("chat-forward-%d", ev.Seq)).
 							OnClick(func() { st.forwardAssistantMessageRPC(s, ev.Text) })
+						components.CompactIconButton("upload", shareMenuLabel(s), components.CompactToneDefault, p).
+							Label(fmt.Sprintf("chat-share-%d", ev.Seq)).
+							OnClick(func() { openShareCardStudio(s, buildChatMessageShareConfig(opts, ev, "", nil, "")) })
 						if lastUserEv != nil {
 							retryEv := *lastUserEv
 							components.CompactIconButton("retry", locales.ChatRetry(), components.CompactToneDefault, p).
@@ -960,6 +968,8 @@ func renderChatAssistantMessage(
 					})
 			}
 		})
+	attachChatSelectionCapture(msgEl, s, st, opts, ev)
+	attachChatMessageShare(msgEl, s, st, opts, ev)
 }
 
 // renderThinkingBlock renders a DeepSeek-style collapsible reasoning narrative:
@@ -997,10 +1007,10 @@ func renderThinkingBlock(
 			heading = "Thinking..."
 		}
 	default:
-		dur := FormatChatDurationLocale(durationMs, zh)
+		dur := FormatThinkingDuration(durationMs, zh)
 		if zh {
 			if dur != "" {
-				heading = fmt.Sprintf("已深度思考（用时 %s）", dur)
+				heading = fmt.Sprintf("已深度思考（%s）", dur)
 			} else {
 				heading = "已深度思考"
 			}
@@ -1045,7 +1055,7 @@ func renderThinkingBlock(
 					}).
 					Children(func() {
 						if streaming {
-							components.StatusDot(6, p.Water)
+							components.Icon("idea", 12, p.Water)
 						} else {
 							components.Icon("idea", 12, p.Muted)
 						}
@@ -1076,21 +1086,34 @@ func renderThinkingBlock(
 				}
 			})
 			if open && body != "" {
-				myui.Box().
+				displayThink := body
+				thinkClipped := false
+				if streaming && !hasManual {
+					displayThink, thinkClipped = TailThinkingLines(body, 4)
+				}
+				myui.Column().
 					Style(
 						style.Width(style.Percent(100)),
 						style.Padding(4, 6, 4, 12),
+						style.Gap(4),
 						style.MarginLeft(6),
 						style.BorderWidth(0, 0, 0, 2),
 						style.BorderColor(p.Line),
 					).
 					Children(func() {
-						myui.Text(body).Style(
+						myui.Text(displayThink).Style(
 							style.Font(components.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FixedLineHeight(19.5),
 							style.TextColor(p.Muted),
 						).Selectable()
+						if thinkClipped {
+							myui.Text(chatPickLoc(zh, "仅展示最近 4 行 · 点击标题展开完整思考", "Showing last 4 lines · click header to expand")).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(10.5),
+								style.TextColor(p.Faint),
+							)
+						}
 					})
 			}
 		})
@@ -1141,12 +1164,8 @@ func ActivityWidgets(
 	}
 
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	verb := ToolOperationVerb(ev, pv, zh)
-	headline := pv.Title
-	if pv.Kind == ToolPreviewBash && pv.Description == "" && pv.Command != "" {
-		headline = "$ " + projectsTruncateRunes(pv.Command, 64)
-	}
-	running := ev.Ok == nil
+	verb, headline := FormatToolNaturalSummary(ev, pv, zh)
+	running := ev.Ok == nil && opts.Working
 	iconCol := p.Faint
 	if denied {
 		iconCol = p.WarnInk
@@ -1799,6 +1818,7 @@ func renderExpandableToolOutput(
 	myui.Column().
 		Style(boxStyle...).
 		Children(func() {
+			renderOutputFileLocationChips(p, s, st, opts, seq, cleaned)
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(6)).Children(func() {
 				myui.Text(shown).Style(
 					style.Grow(1),
@@ -1882,14 +1902,14 @@ func renderInlineTodoPreview(p components.Palette, pv ToolPreviewData, zh bool) 
 					components.Icon("ticked", 12, p.OkInk)
 					textCol = p.Muted
 				case "in_progress", "working", "running":
-					components.StatusDot(7, p.Water)
+					components.Icon("partly", 12, p.Water)
 					textCol = p.Ink
 					weight = 500
 				case "failed", "error":
 					components.Icon("warn", 12, p.Berry)
 					textCol = p.Berry
 				default:
-					components.StatusDot(6, p.LineStrong)
+					components.Icon("wait", 12, p.Faint)
 				}
 				myui.Text(item.Title).Style(
 					style.Grow(1),
@@ -2106,6 +2126,13 @@ func ChatPromptDock(p components.Palette, s *shell.Shell, st *projectsViewState)
 		opts := st.snapshotChatFeedOptions(s)
 		prompts, nonPlanPerms := CollectPendingPrompts(opts.Events, opts.ResolvedRequests)
 		if len(prompts) == 0 {
+			myui.Column().
+				Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(2, 12, 2, 12)).
+				Children(func() {
+					myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(800), style.Gap(4)).Children(func() {
+						renderOptimisticPermStrip(p, s, st, opts)
+					})
+				})
 			return
 		}
 		st.mu.Lock()
@@ -2136,6 +2163,7 @@ func ChatPromptDock(p components.Palette, s *shell.Shell, st *projectsViewState)
 						style.Gap(6),
 					).
 					Children(func() {
+						renderOptimisticPermStrip(p, s, st, opts)
 						if len(prompts) > 1 || len(nonPlanPerms) > 1 {
 							safe, _ := PartitionBatchPermissions(nonPlanPerms)
 							myui.Row().
@@ -2259,17 +2287,20 @@ func ChatPromptDock(p components.Palette, s *shell.Shell, st *projectsViewState)
 								}
 								if active.Permission != nil {
 									req := *active.Permission
-									if ev.Key == myui.KeyEnter {
-										return st.respondPermissionRPC(s, opts.SessionID, req.RequestId, protocol.SessionPermissionDecisionAllowOnce, "")
+									if ev.Key == myui.KeyEnter || (!active.IsPlan() && ev.Key == myui.KeyY) {
+										return st.respondPermissionOptimistic(s, opts.SessionID, req, protocol.SessionPermissionDecisionAllowOnce, "")
 									}
-									if ev.Key == myui.KeyEscape {
+									if !active.IsPlan() && ev.Key == myui.KeyA {
+										return st.respondPermissionOptimistic(s, opts.SessionID, req, protocol.SessionPermissionDecisionAllowAlways, "")
+									}
+									if ev.Key == myui.KeyEscape || (!active.IsPlan() && ev.Key == myui.KeyN) {
 										reason := ""
 										if active.IsPlan() {
 											reason = strings.TrimSpace(st.promptInputSignal("plan", req.RequestId).Peek())
 										} else {
 											reason = strings.TrimSpace(st.promptInputSignal("perm_deny", req.RequestId).Peek())
 										}
-										return st.respondPermissionRPC(s, opts.SessionID, req.RequestId, protocol.SessionPermissionDecisionDeny, reason)
+										return st.respondPermissionOptimistic(s, opts.SessionID, req, protocol.SessionPermissionDecisionDeny, reason)
 									}
 								}
 								return false
@@ -2278,6 +2309,7 @@ func ChatPromptDock(p components.Palette, s *shell.Shell, st *projectsViewState)
 								if active.IsPlan() {
 									PlanCard(p, s, st, opts.SessionID, *active.Permission, *active.Permission.Plan)
 								} else if active.Permission != nil {
+									registerPermissionShortcuts(s, st, opts.SessionID, *active.Permission)
 									PromptCards(p, s, st, opts.SessionID, active.Permission, nil, active.FallbackText)
 								} else if active.Interaction != nil {
 									PromptCards(p, s, st, opts.SessionID, nil, active.Interaction, "")
@@ -2597,7 +2629,7 @@ func renderPermissionPromptCard(
 			}
 			denyWithReason := func() {
 				reason := strings.TrimSpace(denySig.Get())
-				if st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionDeny, reason) {
+				if st.respondPermissionOptimistic(s, sessionID, req, protocol.SessionPermissionDecisionDeny, reason) {
 					denySig.Set("")
 				}
 			}
@@ -2606,25 +2638,24 @@ func renderPermissionPromptCard(
 				components.ActionButton(locales.ChatAllowOnce(), components.ButtonPrimary, p).
 					Label("chat-perm-allow-once-" + req.RequestId).
 					OnClick(func() {
-						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowOnce, "")
+						st.respondPermissionOptimistic(s, sessionID, req, protocol.SessionPermissionDecisionAllowOnce, "")
 					})
+				renderKeycapPill(p, "Y")
 				components.ActionButton(locales.ChatAllowAlways(), components.ButtonSecondary, p).
 					Label("chat-perm-allow-always-" + req.RequestId).
 					OnClick(func() {
-						st.respondPermissionRPC(s, sessionID, req.RequestId, protocol.SessionPermissionDecisionAllowAlways, "")
+						st.respondPermissionOptimistic(s, sessionID, req, protocol.SessionPermissionDecisionAllowAlways, "")
 					})
+				renderKeycapPill(p, "A")
 				components.ActionButton(locales.ChatDeny(), components.ButtonDanger, p).
 					Label("chat-perm-deny-" + req.RequestId).
 					OnClick(denyWithReason)
+				renderKeycapPill(p, "N")
 				denyInp := components.TextField(denySig, denyPlaceholder, p)
-				denyInp.Label("chat-perm-deny-reason-" + req.RequestId).Style(style.Grow(1), style.MinWidth(100))
+				denyInp.Label("chat-perm-deny-reason-"+req.RequestId).Style(style.Grow(1), style.MinWidth(100))
 				denyInp.OnSubmit(denyWithReason)
 			})
-			hint := "Enter Allow once · Esc Deny"
-			if zh {
-				hint = "Enter 本次允许 · Esc 拒绝"
-			}
-			myui.Text(hint).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
+			myui.Text(chatPickLoc(zh, "Y 本次允许 · A 总是允许 · N/Esc 拒绝", "Y Allow once · A Allow always · N/Esc Deny")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
 		})
 }
 
@@ -2921,71 +2952,7 @@ func renderSubagentTranscriptCard(
 }
 
 func renderChatErrorBanner(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
-	zh := s != nil && s.Locale == protocol.LocaleZh
-	kind := ClassifyChatError(ev.Text)
-	badge := string(kind)
-	if retrySecs, ok := ParseRetryAfterSeconds(ev.Text); ok {
-		badge = fmt.Sprintf("%s · %ds", badge, retrySecs)
-	}
-	myui.Column().
-		Label(fmt.Sprintf("chat-error-%d", ev.Seq)).
-		Style(
-			style.Width(style.Percent(100)),
-			style.Padding(8, 12, 8, 12),
-			style.Gap(6),
-			style.Radius(8),
-			style.Background(p.BadSoft),
-			style.BorderWidth(1),
-			style.BorderColor(p.Berry),
-		).
-		Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
-				components.Tag(badge, components.TagToneBad, p)
-				myui.Text(ev.Summary()).Style(
-					style.Grow(1),
-					style.MinWidth(0),
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Berry),
-				)
-				if ev.Fix != nil && s != nil {
-					fixLbl := "Settings"
-					if zh {
-						fixLbl = "前往设置"
-					}
-					components.ActionButton(fixLbl, components.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-error-fix-%d", ev.Seq)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(func() {
-							s.Navigate(string(shell.RouteSettings))
-						})
-				}
-				if lastUserEv != nil {
-					retryEv := *lastUserEv
-					components.ActionButtonWithIcon("retry", locales.ChatRetry(), components.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-error-retry-%d", ev.Seq)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(func() {
-							var atts []string
-							if retryEv.Attachments != nil {
-								atts = append(atts, (*retryEv.Attachments)...)
-							}
-							st.sendSessionPromptToSessionRPC(s, repo, sessionID, retryEv.Text, atts, false)
-						})
-				}
-			})
-			if ev.Connection != nil && ev.Connection.Server != "" {
-				connText := fmt.Sprintf("%s (%s)", ev.Connection.Server, string(ev.Connection.Status))
-				if ev.Connection.Reason != nil && strings.TrimSpace(*ev.Connection.Reason) != "" {
-					connText += " · " + strings.TrimSpace(*ev.Connection.Reason)
-				}
-				myui.Text(connText).Style(
-					style.Font(components.DefaultTypography.Mono),
-					style.FontSize(11),
-					style.TextColor(p.Muted),
-				)
-			}
-		})
+	renderEnhancedChatErrorBanner(p, s, st, repo, sessionID, ev, lastUserEv)
 }
 
 func renderInlinePartChip(p components.Palette, part DraftInlinePart, onRemove func()) {

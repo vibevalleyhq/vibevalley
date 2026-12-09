@@ -206,6 +206,33 @@ func TestPrimitivesRenderAndInteract(t *testing.T) {
 	}
 }
 
+func TestActiveIconButtonsDoNotPaintSolidAccent(t *testing.T) {
+	p := components.LightPalette
+	tester := myui.NewTester(func() {
+		components.ApplyTheme(p)
+		myui.Row().Style(style.Padding(12), style.Gap(12), style.Width(160), style.Height(64), style.Background(p.Page)).Children(func() {
+			components.IconButton("settings", "ActiveIconBtn", true, p)
+			components.IconToggleButton("sidebar", 14, "ActiveToggleBtn", true, p)
+		})
+	}, 160, 64)
+	defer tester.Close()
+	tester.Frame()
+
+	img := tester.Image()
+	accentR, accentG, accentB := uint8(0x4d), uint8(0x7a), uint8(0x2a)
+	for _, lbl := range []string{"ActiveIconBtn", "ActiveToggleBtn"} {
+		rect, ok := tester.Find(lbl)
+		if !ok {
+			t.Fatalf("expected %s to render", lbl)
+		}
+		// Sample corner/background inside the button (away from centered icon strokes).
+		px := img.RGBAAt(int(rect.X+3), int(rect.Y+3))
+		if px.R == accentR && px.G == accentG && px.B == accentB {
+			t.Fatalf("%s painted solid Accent (%02x%02x%02x) instead of subtle Selected surface", lbl, px.R, px.G, px.B)
+		}
+	}
+}
+
 func TestPapertrailsComponentsAndAvatars(t *testing.T) {
 	p := components.LightPalette
 	if p.Dark {

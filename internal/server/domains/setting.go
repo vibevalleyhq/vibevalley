@@ -24,13 +24,14 @@ type persistedMemorySource struct {
 }
 
 type persistedSettings struct {
-	Locale         protocol.Locale         `json:"locale,omitempty"`
-	DeepSeekAPIKey string                  `json:"deepseekApiKey,omitempty"`
-	GitHubToken    string                  `json:"githubToken,omitempty"`
-	Voice          protocol.VoiceSettings  `json:"voice"`
-	MemorySources  []persistedMemorySource `json:"memorySources,omitempty"`
-	Profile        *protocol.UserProfile   `json:"profile,omitempty"`
-	Providers      *persistedProviders     `json:"providers,omitempty"`
+	Locale          protocol.Locale                  `json:"locale,omitempty"`
+	DeepSeekAPIKey  string                           `json:"deepseekApiKey,omitempty"`
+	GitHubToken     string                           `json:"githubToken,omitempty"`
+	Voice           protocol.VoiceSettings           `json:"voice"`
+	MemorySources   []persistedMemorySource          `json:"memorySources,omitempty"`
+	Profile         *protocol.UserProfile            `json:"profile,omitempty"`
+	Providers       *persistedProviders              `json:"providers,omitempty"`
+	ConnectorOutbox protocol.ConnectorOutboxSettings `json:"connectorOutbox,omitzero"`
 }
 
 // SettingService owns settings.json persistence and feature readiness computation.
@@ -53,8 +54,9 @@ func OpenSetting(store *Store, envDeepSeekKey, envGitHubToken, storageBackendID 
 		envGitHubToken:   strings.TrimSpace(envGitHubToken),
 		storageBackendID: storageBackendID,
 		data: persistedSettings{
-			Locale: protocol.LocaleZh,
-			Voice:  defaultVoiceSettings(),
+			Locale:          protocol.LocaleZh,
+			Voice:           defaultVoiceSettings(),
+			ConnectorOutbox: defaultConnectorOutboxSettings(),
 		},
 	}
 	svc.loadFromDisk()
@@ -66,6 +68,28 @@ func defaultVoiceSettings() protocol.VoiceSettings {
 		Persona:  "Calm, concise engineering collaborator.",
 		Greeting: "Ready when you are.",
 	}
+}
+
+func defaultConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
+	return protocol.ConnectorOutboxSettings{
+		AutoDropExcess: false,
+		MaxPending:     50,
+		MaxAgeHours:    24,
+	}
+}
+
+func normalizeConnectorOutboxSettings(in protocol.ConnectorOutboxSettings) protocol.ConnectorOutboxSettings {
+	if in.MaxPending <= 0 {
+		in.MaxPending = 50
+	} else if in.MaxPending > 5000 {
+		in.MaxPending = 5000
+	}
+	if in.MaxAgeHours < 0 {
+		in.MaxAgeHours = 0
+	} else if in.MaxAgeHours > 720 {
+		in.MaxAgeHours = 720
+	}
+	return in
 }
 
 func (s *SettingService) loadFromDisk() {
@@ -83,6 +107,7 @@ func (s *SettingService) loadFromDisk() {
 	if loaded.Voice.Persona == "" && loaded.Voice.Greeting == "" {
 		loaded.Voice = defaultVoiceSettings()
 	}
+	loaded.ConnectorOutbox = normalizeConnectorOutboxSettings(loaded.ConnectorOutbox)
 	s.data = loaded
 }
 
@@ -184,6 +209,9 @@ func (s *SettingService) Update(upd protocol.SettingsUpdate) (protocol.SettingsS
 		cp := *upd.Profile
 		s.data.Profile = &cp
 	}
+	if upd.ConnectorOutbox != nil {
+		s.data.ConnectorOutbox = normalizeConnectorOutboxSettings(*upd.ConnectorOutbox)
+	}
 	if err := s.saveLocked(); err != nil {
 		return protocol.SettingsStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -208,6 +236,13 @@ func (s *SettingService) EffectiveDeepSeekKey() string {
 		return s.data.DeepSeekAPIKey
 	}
 	return s.envDeepSeekKey
+}
+
+// ConnectorOutboxSettings returns the active connector outbox auto-cleanup settings.
+func (s *SettingService) ConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return normalizeConnectorOutboxSettings(s.data.ConnectorOutbox)
 }
 
 func (s *SettingService) hasChatKeyLocked() bool {
@@ -278,18 +313,19 @@ func (s *SettingService) statusLocked() protocol.SettingsStatus {
 		backend = &b
 	}
 	return protocol.SettingsStatus{
-		File:           s.filePath,
-		Home:           s.store.Home,
-		Paths:          protocol.SpacePaths{Repos: filepath.Join(s.store.WorkRoot, "repos")},
-		Version:        s.store.Version,
-		Locale:         s.data.Locale,
-		DeepseekApiKey: KeyStatusFor(s.data.DeepSeekAPIKey, s.envDeepSeekKey),
-		GithubToken:    KeyStatusFor(s.data.GitHubToken, s.envGitHubToken),
-		Voice:          s.data.Voice,
-		VoiceDefaults:  defaultVoiceSettings(),
-		Readiness:      s.readinessLocked(),
-		MemorySources:  sources,
-		Profile:        s.data.Profile,
-		StorageBackend: backend,
+		File:            s.filePath,
+		Home:            s.store.Home,
+		Paths:           protocol.SpacePaths{Repos: filepath.Join(s.store.WorkRoot, "repos")},
+		Version:         s.store.Version,
+		Locale:          s.data.Locale,
+		DeepseekApiKey:  KeyStatusFor(s.data.DeepSeekAPIKey, s.envDeepSeekKey),
+		GithubToken:     KeyStatusFor(s.data.GitHubToken, s.envGitHubToken),
+		Voice:           s.data.Voice,
+		VoiceDefaults:   defaultVoiceSettings(),
+		Readiness:       s.readinessLocked(),
+		MemorySources:   sources,
+		Profile:         s.data.Profile,
+		StorageBackend:  backend,
+		ConnectorOutbox: normalizeConnectorOutboxSettings(s.data.ConnectorOutbox),
 	}
 }

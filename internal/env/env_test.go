@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
 )
 
 func TestEnvRegistryMatchesCanonicalVars(t *testing.T) {
@@ -227,8 +228,8 @@ func TestAnnounceLockAuthAndSettings(t *testing.T) {
 	}
 
 	// Debug endpoint
-	vdp := protocol.VdpEndpointInfo{
-		ProtocolVersion: protocol.VdpProtocolVersion,
+	vdp := vdpproto.VdpEndpointInfo{
+		ProtocolVersion: vdpproto.VdpProtocolVersion,
 		Pid:             uint32(os.Getpid()),
 		Channel:         "dev",
 		AppVersion:      "0.1.0",

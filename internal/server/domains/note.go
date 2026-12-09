@@ -15,6 +15,7 @@ import (
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/note"
+	"vibevalley.dev/vibevalley/internal/note/exporthtml"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/storesql"
@@ -1343,10 +1344,10 @@ func (n *NoteService) renderHTML(ctx context.Context, req protocol.NoteExportHtm
 			focalY = &v
 		}
 	}
-	assetURIs, coverDataURI := note.LoadNoteAssets(noteDir, coverPath)
+	assetURIs, coverDataURI := exporthtml.LoadNoteAssets(noteDir, coverPath)
 	includeNotes := req.IncludeSpeakerNotes != nil && *req.IncludeSpeakerNotes
 	printMode := req.Print != nil && *req.Print
-	html := note.RenderDocHTML(note.DocHTMLInput{
+	html := exporthtml.RenderDocHTML(exporthtml.DocHTMLInput{
 		Title:               item.Title,
 		Blocks:              blocks,
 		Assets:              assetURIs,
@@ -1369,13 +1370,13 @@ func (n *NoteService) ExportHtml(ctx context.Context, req protocol.NoteExportHtm
 	if err != nil {
 		return protocol.NoteExportHtmlResult{}, note.AsApiError(err)
 	}
-	filename := note.ExportHTMLFilename(req.ID, preset)
+	filename := exporthtml.ExportHTMLFilename(req.ID, preset)
 	targetPath := filepath.Join(noteDir, ".exports", filename)
-	res, err := note.WriteExportHTMLAtomic(targetPath, html)
+	res, err := exporthtml.WriteExportHTMLAtomic(targetPath, html)
 	if err != nil {
 		return protocol.NoteExportHtmlResult{}, note.AsApiError(err)
 	}
-	res.Url = note.ExportHTMLURL(req.ID, preset)
+	res.Url = exporthtml.ExportHTMLURL(req.ID, preset)
 	return res, nil
 }
 

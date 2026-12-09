@@ -926,7 +926,7 @@ func (m *CynefinModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	}, content.String()), nil
 }
 
-func init() {
+func registerDiag_cynefin() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramCynefin,
 		Section: "cynefin",

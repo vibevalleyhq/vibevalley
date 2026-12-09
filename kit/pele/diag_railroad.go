@@ -2475,7 +2475,7 @@ func (m *RailroadModel) draw(ctx *RenderContext, tight bool) Rendered {
 	}, content.String())
 }
 
-func init() {
+func registerDiag_railroad() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramRailroad,
 		Section: "railroad",

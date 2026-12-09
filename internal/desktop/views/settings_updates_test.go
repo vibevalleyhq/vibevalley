@@ -14,8 +14,9 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/updater"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 )
 
@@ -44,11 +45,11 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 	rawZip, _ := os.ReadFile(zipPath)
 	sum := sha512.Sum512(rawZip)
 	manifestPath := filepath.Join(feedDir, "release.json")
-	rawManifest, _ := json.Marshal(platform.ReleaseManifest{
+	rawManifest, _ := json.Marshal(updater.ReleaseManifest{
 		Version: "0.0.1-alpha.2",
 		Notes:   []string{"Working self-updater UI"},
-		Builds: []platform.ReleaseBuild{{
-			Arch:   platform.CurrentUpdateArch(),
+		Builds: []updater.ReleaseBuild{{
+			Arch:   updater.CurrentUpdateArch(),
 			File:   zipName,
 			Size:   int64(len(rawZip)),
 			SHA512: hex.EncodeToString(sum[:]),
@@ -57,7 +58,7 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 	_ = os.WriteFile(manifestPath, rawManifest, 0o644)
 
 	feedURL := (&url.URL{Scheme: "file", Path: filepath.ToSlash(manifestPath)}).String()
-	upd := platform.NewUpdater(platform.UpdaterConfig{
+	upd := updater.NewUpdater(updater.UpdaterConfig{
 		CurrentVersion: "0.0.1-alpha.1",
 		BundlePath:     bundleDir,
 		FeedURL:        feedURL,
@@ -86,12 +87,12 @@ func TestSettingsUpdatesPanelCheckAndRestart(t *testing.T) {
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
-		if sh.UpdateSnapshot().Phase == platform.UpdateReady {
+		if sh.UpdateSnapshot().Phase == updater.UpdateReady {
 			break
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if sh.UpdateSnapshot().Phase != platform.UpdateReady {
+	if sh.UpdateSnapshot().Phase != updater.UpdateReady {
 		t.Fatalf("expected UpdateReady after clicking Check for Updates, got %+v", sh.UpdateSnapshot())
 	}
 

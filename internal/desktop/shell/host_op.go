@@ -13,10 +13,11 @@ import (
 	"path/filepath"
 	"runtime"
 
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/island"
 	"vibevalley.dev/vibevalley/internal/env"
-	"vibevalley.dev/vibevalley/internal/protocol"
+	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/vfs"
 )
@@ -39,10 +40,10 @@ func okJSON(v any) (HostOpResult, error) {
 	return HostOpResult{OK: true, Payload: raw}, nil
 }
 
-// DispatchHostOp exhaustively handles all 55 closed protocol.HostOpName operations.
-func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpResult, error) {
+// DispatchHostOp exhaustively handles all 55 closed hostproto.HostOpName operations.
+func (s *Shell) DispatchHostOp(ctx context.Context, op hostproto.HostOp) (HostOpResult, error) {
 	switch op.Op {
-	case protocol.HostOpInfo:
+	case hostproto.HostOpInfo:
 		caps := platform.DetectCapabilities()
 		return okJSON(struct {
 			platform.HostCapabilities
@@ -54,38 +55,38 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 			Memory:           platform.CurrentProcessMemory(),
 		})
 
-	case protocol.HostOpUpdateState:
+	case hostproto.HostOpUpdateState:
 		return okJSON(s.UpdateSnapshot().ToProtocol())
 
-	case protocol.HostOpUpdateCheck:
+	case hostproto.HostOpUpdateCheck:
 		st := s.CheckForUpdates()
 		return okJSON(st.ToProtocol())
 
-	case protocol.HostOpUpdateInstall:
+	case hostproto.HostOpUpdateInstall:
 		if err := s.InstallUpdateAndRestart(); err != nil {
 			return HostOpResult{OK: false, Error: err.Error()}, nil
 		}
 		return okJSON(s.UpdateSnapshot().ToProtocol())
 
-	case protocol.HostOpCliState, protocol.HostOpCliInstall, protocol.HostOpCliRemove, protocol.HostOpCliReplace:
+	case hostproto.HostOpCliState, hostproto.HostOpCliInstall, hostproto.HostOpCliRemove, hostproto.HostOpCliReplace:
 		return okJSON(struct {
 			Installed bool   `json:"installed"`
 			OS        string `json:"os"`
 		}{Installed: true, OS: runtime.GOOS})
 
-	case protocol.HostOpFont:
+	case hostproto.HostOpFont:
 		return okJSON(components.DefaultTypography)
 
-	case protocol.HostOpNotify:
+	case hostproto.HostOpNotify:
 		if op.Notify != nil {
 			platform.Notify(op.Notify.Title, op.Notify.Body)
 		}
 		return okJSON(nil)
 
-	case protocol.HostOpTray:
+	case hostproto.HostOpTray:
 		return okJSON(nil)
 
-	case protocol.HostOpLocale:
+	case hostproto.HostOpLocale:
 		if op.Locale != nil {
 			s.mu.Lock()
 			s.Locale = *op.Locale
@@ -93,7 +94,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(s.Locale)
 
-	case protocol.HostOpReveal:
+	case hostproto.HostOpReveal:
 		if op.Reveal != nil && *op.Reveal != "" && platform.AppRunning() {
 			if err := platform.RevealInFileManager(*op.Reveal); err != nil {
 				return HostOpResult{OK: false, Error: err.Error()}, err
@@ -101,34 +102,34 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(nil)
 
-	case protocol.HostOpTheme:
+	case hostproto.HostOpTheme:
 		if op.Theme != nil {
 			s.SetTheme(string(*op.Theme))
 		}
 		return okJSON(s.ThemeChoice)
 
-	case protocol.HostOpMotion:
+	case hostproto.HostOpMotion:
 		if op.Motion != nil {
 			components.SetMotionDisabled(string(*op.Motion) == "off" || string(*op.Motion) == "reduced")
 		}
 		return okJSON(!components.MotionDisabled())
 
-	case protocol.HostOpIsland:
+	case hostproto.HostOpIsland:
 		if s.Island == nil {
-			return okJSON(platform.DefaultIslandSettings())
+			return okJSON(island.DefaultIslandSettings())
 		}
 		settings := s.Island.UpdateSettings(op.Island)
 		s.mu.Lock()
 		if !settings.IslandEnabled {
-			s.IslandMode = platform.IslandHidden
-		} else if s.IslandMode == platform.IslandHidden {
-			s.IslandMode = platform.IslandCompact
+			s.IslandMode = island.IslandHidden
+		} else if s.IslandMode == island.IslandHidden {
+			s.IslandMode = island.IslandCompact
 		}
 		s.mu.Unlock()
 		s.SyncIsland()
 		return okJSON(settings)
 
-	case protocol.HostOpOpenTerminal:
+	case hostproto.HostOpOpenTerminal:
 		cwd := ""
 		if op.OpenTerminal != nil {
 			cwd = op.OpenTerminal.Cwd
@@ -139,7 +140,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		s.SplitPaneOpen = true
 		return okJSON(nil)
 
-	case protocol.HostOpOpenUrl:
+	case hostproto.HostOpOpenUrl:
 		if op.OpenUrl != nil && op.OpenUrl.Url != "" && platform.AppRunning() {
 			if err := platform.OpenExternalURL(op.OpenUrl.Url); err != nil {
 				return HostOpResult{OK: false, Error: err.Error()}, err
@@ -147,7 +148,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(nil)
 
-	case protocol.HostOpOpenFile:
+	case hostproto.HostOpOpenFile:
 		if op.OpenFile != nil {
 			if s.OnOpenFile != nil {
 				s.OnOpenFile(op.OpenFile.Path, 0)
@@ -159,21 +160,21 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(nil)
 
-	case protocol.HostOpPickFile:
+	case hostproto.HostOpPickFile:
 		paths, err := platform.PickFiles("Select File", false)
 		if err != nil {
 			return HostOpResult{OK: false, Error: err.Error()}, err
 		}
 		return okJSON(paths)
 
-	case protocol.HostOpPickFolder:
+	case hostproto.HostOpPickFolder:
 		dir, err := platform.PickFolder("Select Folder")
 		if err != nil {
 			return HostOpResult{OK: false, Error: err.Error()}, err
 		}
 		return okJSON(dir)
 
-	case protocol.HostOpSaveFile:
+	case hostproto.HostOpSaveFile:
 		defaultPath := ""
 		if op.SaveFile != nil {
 			defaultPath = op.SaveFile.Path
@@ -187,59 +188,59 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(out)
 
-	case protocol.HostOpSpeechState:
+	case hostproto.HostOpSpeechState:
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpSpeechStart:
+	case hostproto.HostOpSpeechStart:
 		s.Voice.SetSpeechActive(true)
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpSpeechStop:
+	case hostproto.HostOpSpeechStop:
 		s.Voice.SetSpeechActive(false)
 		return okJSON(s.Voice.Snapshot())
 
-	case protocol.HostOpAsrState:
+	case hostproto.HostOpAsrState:
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpAsrStart:
+	case hostproto.HostOpAsrStart:
 		s.Voice.SetASRActive(true)
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpAsrStop:
+	case hostproto.HostOpAsrStop:
 		s.Voice.SetASRActive(false)
 		return okJSON(s.Voice.Snapshot())
 
-	case protocol.HostOpVoiceState:
+	case hostproto.HostOpVoiceState:
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpVoiceStart:
+	case hostproto.HostOpVoiceStart:
 		id := "live"
 		if op.IdPayload != nil && op.IdPayload.ID != nil && *op.IdPayload.ID != "" {
 			id = *op.IdPayload.ID
 		}
 		s.Voice.StartCall(id)
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpVoiceStop:
+	case hostproto.HostOpVoiceStop:
 		s.Voice.StopCall()
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpVoiceMute:
+	case hostproto.HostOpVoiceMute:
 		if op.VoiceMute != nil {
 			s.Voice.SetMuted(op.VoiceMute.Muted)
 		}
 		return okJSON(s.Voice.Snapshot())
-	case protocol.HostOpVoiceSay:
+	case hostproto.HostOpVoiceSay:
 		if op.VoiceSay != nil {
 			s.Voice.Say(op.VoiceSay.Text)
 		}
 		return okJSON(s.Voice.Snapshot())
 
-	case protocol.HostOpPlayAudio:
+	case hostproto.HostOpPlayAudio:
 		return okJSON(nil)
-	case protocol.HostOpPlaySound:
+	case hostproto.HostOpPlaySound:
 		if op.PlaySound != nil {
 			s.Voice.PlayUISound(string(op.PlaySound.Name))
 		}
 		return okJSON(nil)
-	case protocol.HostOpStopAudio:
+	case hostproto.HostOpStopAudio:
 		s.Voice.StopAllAudio()
 		return okJSON(nil)
 
-	case protocol.HostOpReadFile:
+	case hostproto.HostOpReadFile:
 		if op.ReadFile == nil || op.ReadFile.Path == "" {
 			return HostOpResult{OK: false, Error: "missing path"}, errors.New("host.readFile: missing path")
 		}
@@ -252,10 +253,10 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 			Bytes  int    `json:"bytes"`
 		}{Base64: base64.StdEncoding.EncodeToString(data), Bytes: len(data)})
 
-	case protocol.HostOpAssetsDir:
+	case hostproto.HostOpAssetsDir:
 		return okJSON(filepath.Join(env.Home(), "assets"))
 
-	case protocol.HostOpSha256:
+	case hostproto.HostOpSha256:
 		var input []byte
 		if op.Sha256 != nil {
 			input = []byte(op.Sha256.Text)
@@ -263,7 +264,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		sum := sha256.Sum256(input)
 		return okJSON(hex.EncodeToString(sum[:]))
 
-	case protocol.HostOpRandomBytes:
+	case hostproto.HostOpRandomBytes:
 		n := 32
 		if op.RandomBytes != nil && op.RandomBytes.Length > 0 {
 			n = min(int(op.RandomBytes.Length), 4096)
@@ -274,7 +275,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(hex.EncodeToString(buf))
 
-	case protocol.HostOpQr:
+	case hostproto.HostOpQr:
 		text := ""
 		if op.Qr != nil {
 			text = op.Qr.Text
@@ -283,9 +284,9 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 			Text string `json:"text"`
 		}{Text: text})
 
-	case protocol.HostOpAppletList:
+	case hostproto.HostOpAppletList:
 		return okJSON(s.Applets.List())
-	case protocol.HostOpAppletInstall:
+	case hostproto.HostOpAppletInstall:
 		if op.AppletInstall == nil {
 			return HostOpResult{OK: false, Error: "missing payload"}, errors.New("host.appletInstall: missing payload")
 		}
@@ -298,12 +299,12 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 			return HostOpResult{OK: false, Error: err.Error()}, err
 		}
 		return okJSON(s.Applets.List())
-	case protocol.HostOpAppletUninstall:
+	case hostproto.HostOpAppletUninstall:
 		if op.AppletId != nil {
 			s.Applets.Uninstall(op.AppletId.NoteId)
 		}
 		return okJSON(s.Applets.List())
-	case protocol.HostOpAppletOpen:
+	case hostproto.HostOpAppletOpen:
 		if op.AppletId == nil {
 			return HostOpResult{OK: false, Error: "missing applet id"}, errors.New("host.appletOpen: missing id")
 		}
@@ -313,15 +314,15 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(nil)
 
-	case protocol.HostOpCaptureWebView:
+	case hostproto.HostOpCaptureWebView:
 		return okJSON(nil)
 
-	case protocol.HostOpVdpDiscover:
+	case hostproto.HostOpVdpDiscover:
 		return okJSON(env.DiscoverLocalDebugEndpoints(nil))
-	case protocol.HostOpVdpCall:
+	case hostproto.HostOpVdpCall:
 		return okJSON(nil)
 
-	case protocol.HostOpName("host.connectionState"):
+	case hostproto.HostOpName("host.connectionState"):
 		status, errMsg := s.Bridge.Status()
 		return okJSON(struct {
 			Mode      string `json:"mode"`
@@ -334,7 +335,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 			RemoteURL: s.Bridge.RemoteURL(),
 			Error:     errMsg,
 		})
-	case protocol.HostOpName("host.connectionSave"):
+	case hostproto.HostOpName("host.connectionSave"):
 		status, errMsg := s.Bridge.Status()
 		return okJSON(struct {
 			Mode      string `json:"mode"`
@@ -347,7 +348,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 			RemoteURL: s.Bridge.RemoteURL(),
 			Error:     errMsg,
 		})
-	case protocol.HostOpName("host.connectionReset"):
+	case hostproto.HostOpName("host.connectionReset"):
 		s.Bridge.Close()
 		s.Bridge.SetStatus(bridge.ConnBooting, "")
 		return okJSON(struct {
@@ -358,10 +359,10 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 			Status: "booting",
 		})
 
-	case protocol.HostOpCodeCommitFiles:
+	case hostproto.HostOpCodeCommitFiles:
 		return okJSON([]string{})
 
-	case protocol.HostOpCodeSearchFiles:
+	case hostproto.HostOpCodeSearchFiles:
 		if op.CodeSearchFiles == nil || op.CodeSearchFiles.Query == "" {
 			return okJSON([]vfs.SearchHit{})
 		}
@@ -375,14 +376,14 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op protocol.HostOp) (HostOpR
 		}
 		return okJSON(hits)
 
-	case protocol.HostOpVideoDefaultRoot:
+	case hostproto.HostOpVideoDefaultRoot:
 		return okJSON(filepath.Join(env.Home(), "videos"))
-	case protocol.HostOpVideoScan,
-		protocol.HostOpVideoInit,
-		protocol.HostOpVideoReadFile,
-		protocol.HostOpVideoWriteFile,
-		protocol.HostOpVideoExportFrame,
-		protocol.HostOpVideoExportMp4:
+	case hostproto.HostOpVideoScan,
+		hostproto.HostOpVideoInit,
+		hostproto.HostOpVideoReadFile,
+		hostproto.HostOpVideoWriteFile,
+		hostproto.HostOpVideoExportFrame,
+		hostproto.HostOpVideoExportMp4:
 		return okJSON(nil)
 
 	default:

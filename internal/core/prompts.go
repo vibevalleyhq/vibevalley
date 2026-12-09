@@ -1,22 +1,17 @@
 package core
 
 import (
-	_ "embed"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
 
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // AcceptanceHead heads the acceptance table in a dispatch brief.
-//
-//go:embed assets/acceptance_head.txt
-var AcceptanceHead string
-
-//go:embed assets/prompts.json
-var promptsJSON []byte
+var AcceptanceHead = assets.MustReadServerText("seeds/acceptance_head.txt")
 
 type promptRowKindCopy struct {
 	Standard   string `json:"standard"`
@@ -90,7 +85,7 @@ var (
 
 func getPromptCatalog() *promptCatalog {
 	promptsOnce.Do(func() {
-		if err := json.Unmarshal(promptsJSON, &loadedPrompts); err != nil {
+		if err := json.Unmarshal(assets.MustReadServerFile("seeds/prompts.json"), &loadedPrompts); err != nil {
 			panic("invalid core prompts.json: " + err.Error())
 		}
 	})

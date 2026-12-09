@@ -305,21 +305,25 @@ func BoardDragDropOutcome(cur BoardDragFSMState, canDrop bool) BoardDropOutcome 
 
 // BoardKeyResult reports side-effects triggered by HandleBoardKey.
 type BoardKeyResult struct {
-	Handled      bool
-	MovedIssueID protocol.IssueId
-	MoveToStatus protocol.IssueStatus
-	OpenCreate   bool
-	OpenEdit     bool
-	ShowHelp     bool
+	Handled         bool
+	MovedIssueID    protocol.IssueId
+	MoveToStatus    protocol.IssueStatus
+	PriorityIssueID protocol.IssueId
+	NewPriority     protocol.Priority
+	OpenCreate      bool
+	OpenDetail      bool
+	OpenEdit        bool
+	ShowHelp        bool
 }
 
-// BoardKeyboardState tracks keyboard focus, overlays, and searchable status menu state on /board.
+// BoardKeyboardState tracks keyboard focus, overlays, and searchable status/priority menu state on /board.
 type BoardKeyboardState struct {
-	FocusedID      protocol.IssueId
-	Overlay        IssueOverlayState
-	StatusMenuOpen bool
-	EditMode       bool
-	HelpOpen       bool
+	FocusedID        protocol.IssueId
+	Overlay          IssueOverlayState
+	StatusMenuOpen   bool
+	PriorityMenuOpen bool
+	EditMode         bool
+	HelpOpen         bool
 }
 
 // OfferedStatusMoves returns canonical lane options available for an issue (preserving BoardLaneOrder).
@@ -352,10 +356,14 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 	k := strings.TrimSpace(key)
 	low := strings.ToLower(k)
 
-	// Escape always unwinds highest-priority transient UI cleanly (so subsequent 's' reopens without a click).
+	// Escape always unwinds highest-priority transient UI cleanly (so subsequent 's'/'p' reopens without a click).
 	if low == "escape" || low == "esc" {
 		if kb.HelpOpen {
 			kb.HelpOpen = false
+			return BoardKeyResult{Handled: true}
+		}
+		if kb.PriorityMenuOpen {
+			kb.PriorityMenuOpen = false
 			return BoardKeyResult{Handled: true}
 		}
 		if kb.StatusMenuOpen {
@@ -379,7 +387,7 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 		return BoardKeyResult{Handled: true, ShowHelp: kb.HelpOpen}
 	}
 
-	// Find focused issue for status/move operations.
+	// Find focused issue for status/move/priority operations.
 	var focused *protocol.Issue
 	focusedIdx := -1
 	for i := range issues {
@@ -387,6 +395,17 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 			focused = &issues[i]
 			focusedIdx = i
 			break
+		}
+	}
+
+	// Number selection inside open priority menu (1..4).
+	if kb.PriorityMenuOpen && focused != nil && len(k) == 1 && k[0] >= '1' && k[0] <= '4' {
+		prios := []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow}
+		kb.PriorityMenuOpen = false
+		return BoardKeyResult{
+			Handled:         true,
+			PriorityIssueID: focused.Id,
+			NewPriority:     prios[int(k[0]-'1')],
 		}
 	}
 
@@ -404,10 +423,33 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 		}
 	}
 
+	// Shift+H / Shift+L moves focused issue one lane left/right.
+	if k == "H" && focused != nil {
+		curLane := normalizeBoardStatus(focused.Status)
+		pos := slices.Index(BoardLaneOrder[:5], curLane)
+		if pos > 0 {
+			return BoardKeyResult{Handled: true, MovedIssueID: focused.Id, MoveToStatus: BoardLaneOrder[pos-1]}
+		}
+	}
+	if k == "L" && focused != nil {
+		curLane := normalizeBoardStatus(focused.Status)
+		pos := slices.Index(BoardLaneOrder[:5], curLane)
+		if pos >= 0 && pos+1 < 5 {
+			return BoardKeyResult{Handled: true, MovedIssueID: focused.Id, MoveToStatus: BoardLaneOrder[pos+1]}
+		}
+	}
+
 	switch low {
 	case "s":
 		if focused != nil {
+			kb.PriorityMenuOpen = false
 			kb.StatusMenuOpen = !kb.StatusMenuOpen
+			return BoardKeyResult{Handled: true}
+		}
+	case "p":
+		if focused != nil {
+			kb.StatusMenuOpen = false
+			kb.PriorityMenuOpen = !kb.PriorityMenuOpen
 			return BoardKeyResult{Handled: true}
 		}
 	case "c":
@@ -420,14 +462,24 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 			kb.EditMode = true
 			return BoardKeyResult{Handled: true, OpenEdit: true}
 		}
-	case " ", "space", "enter":
+	case " ", "space":
 		if focused != nil && kb.Overlay.Kind == OverlayNone {
 			kb.Overlay = IssueOverlayTransition(kb.Overlay, IssueOverlayEvent{Kind: "peek", IssueID: focused.Id})
 			return BoardKeyResult{Handled: true}
 		}
+	case "enter":
+		if focused != nil && kb.Overlay.Kind == OverlayNone {
+			return BoardKeyResult{Handled: true, OpenDetail: true}
+		}
 	case "j", "arrowdown":
 		if len(issues) == 0 {
 			return BoardKeyResult{}
+		}
+		if focused != nil {
+			if nextID, ok := stepBoardCardInLane(issues, focused, 1); ok {
+				kb.FocusedID = nextID
+				return BoardKeyResult{Handled: true}
+			}
 		}
 		nextIdx := focusedIdx + 1
 		if nextIdx >= len(issues) {
@@ -439,6 +491,12 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 		if len(issues) == 0 {
 			return BoardKeyResult{}
 		}
+		if focused != nil {
+			if prevID, ok := stepBoardCardInLane(issues, focused, -1); ok {
+				kb.FocusedID = prevID
+				return BoardKeyResult{Handled: true}
+			}
+		}
 		prevIdx := focusedIdx - 1
 		if prevIdx < 0 {
 			prevIdx = len(issues) - 1
@@ -446,31 +504,80 @@ func HandleBoardKey(kb *BoardKeyboardState, issues []protocol.Issue, key string)
 		kb.FocusedID = issues[prevIdx].Id
 		return BoardKeyResult{Handled: true}
 	case "h", "arrowleft":
-		if focused != nil {
-			curLane := normalizeBoardStatus(focused.Status)
-			pos := slices.Index(BoardLaneOrder[:5], curLane)
-			if pos > 0 {
-				return BoardKeyResult{
-					Handled:      true,
-					MovedIssueID: focused.Id,
-					MoveToStatus: BoardLaneOrder[pos-1],
-				}
-			}
+		if len(issues) == 0 {
+			return BoardKeyResult{}
 		}
+		if focused == nil {
+			kb.FocusedID = issues[0].Id
+			return BoardKeyResult{Handled: true}
+		}
+		if nextID, ok := switchBoardLaneFocus(issues, focused, -1); ok {
+			kb.FocusedID = nextID
+		}
+		return BoardKeyResult{Handled: true}
 	case "l", "arrowright":
-		if focused != nil {
-			curLane := normalizeBoardStatus(focused.Status)
-			pos := slices.Index(BoardLaneOrder[:5], curLane)
-			if pos >= 0 && pos+1 < 5 {
-				return BoardKeyResult{
-					Handled:      true,
-					MovedIssueID: focused.Id,
-					MoveToStatus: BoardLaneOrder[pos+1],
-				}
-			}
+		if len(issues) == 0 {
+			return BoardKeyResult{}
 		}
+		if focused == nil {
+			kb.FocusedID = issues[0].Id
+			return BoardKeyResult{Handled: true}
+		}
+		if nextID, ok := switchBoardLaneFocus(issues, focused, 1); ok {
+			kb.FocusedID = nextID
+		}
+		return BoardKeyResult{Handled: true}
 	}
 	return BoardKeyResult{}
+}
+
+func stepBoardCardInLane(issues []protocol.Issue, focused *protocol.Issue, delta int) (protocol.IssueId, bool) {
+	lane := normalizeBoardStatus(focused.Status)
+	var same []protocol.IssueId
+	curPos := -1
+	for _, iss := range issues {
+		if normalizeBoardStatus(iss.Status) != lane {
+			continue
+		}
+		if iss.Id == focused.Id {
+			curPos = len(same)
+		}
+		same = append(same, iss.Id)
+	}
+	if len(same) <= 1 || curPos < 0 {
+		return "", false
+	}
+	nextPos := (curPos + delta + len(same)) % len(same)
+	return same[nextPos], true
+}
+
+func switchBoardLaneFocus(issues []protocol.Issue, focused *protocol.Issue, dir int) (protocol.IssueId, bool) {
+	byLane := make(map[protocol.IssueStatus][]protocol.IssueId, len(BoardLaneOrder))
+	curLane := normalizeBoardStatus(focused.Status)
+	curRow := 0
+	for _, iss := range issues {
+		st := normalizeBoardStatus(iss.Status)
+		if iss.Id == focused.Id {
+			curRow = len(byLane[st])
+		}
+		byLane[st] = append(byLane[st], iss.Id)
+	}
+	curLaneIdx := max(slices.Index(BoardLaneOrder, curLane), 0)
+	for step := 1; step < len(BoardLaneOrder); step++ {
+		candIdx := curLaneIdx + dir*step
+		if candIdx < 0 || candIdx >= len(BoardLaneOrder) {
+			break
+		}
+		cards := byLane[BoardLaneOrder[candIdx]]
+		if len(cards) == 0 {
+			continue
+		}
+		if curRow >= len(cards) {
+			curRow = len(cards) - 1
+		}
+		return cards[curRow], true
+	}
+	return "", false
 }
 
 // ToggleMarkdownChecklistLine toggles the nth markdown checkbox (`- [ ]` <-> `- [x]`) in body text.

@@ -45,7 +45,7 @@ func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
 	}
-	el := myui.ButtonBase().Selected(active).AccessSelected(active).Style(attrs...)
+	el := myui.ButtonBase().AccessSelected(active).Style(attrs...)
 	if tooltip != "" {
 		el = el.Tooltip(tooltip).Label(tooltip)
 	}
@@ -181,7 +181,7 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 	}
 	iconColor := p.Muted
 	if active {
-		attrs = append(attrs, style.Background(p.Elevated), style.BorderColor(p.LineStrong), style.Hover(style.Background(p.Hover)))
+		attrs = append(attrs, style.Background(p.Selected), style.BorderColor(p.Line), style.Hover(style.Background(p.Selected)))
 		iconColor = p.Ink
 	} else {
 		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
@@ -189,7 +189,6 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 	el := myui.ButtonBase().
 		Role(myui.RoleToggleButton).
 		Checked(active).
-		Selected(active).
 		AccessSelected(active).
 		Style(attrs...)
 	if tooltip != "" {

@@ -635,7 +635,7 @@ func (m *InfoModel) Render(ctx *RenderContext) (Rendered, *PeleError) {
 	}, content), nil
 }
 
-func init() {
+func registerDiag_info() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramInfo,
 		Section: "info",

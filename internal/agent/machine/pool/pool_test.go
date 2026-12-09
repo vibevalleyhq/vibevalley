@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
 )
 
@@ -43,8 +44,8 @@ func TestMachineRegistryRoutingAndEvents(t *testing.T) {
 	local := NewLocalMachineFromRuntimes([]oarcore.Runtime{&fakeRuntime{id: "claude", name: "Claude"}})
 	reg.Register(local)
 
-	out := make(chan protocol.MachineWireFrame, 16)
-	remote := NewRemoteMachine(&protocol.MachineHello{
+	out := make(chan machineproto.MachineWireFrame, 16)
+	remote := NewRemoteMachine(&machineproto.MachineHello{
 		MachineId: "gpu-box",
 		Name:      "GPU Box",
 		Platform:  protocol.MachinePlatformLinux,
@@ -92,8 +93,8 @@ func TestMachineRegistryRoutingAndEvents(t *testing.T) {
 }
 
 func TestRemoteMachineSessionOpenReconnectAttachAndEphemeralDisconnect(t *testing.T) {
-	out := make(chan protocol.MachineWireFrame, 16)
-	hello := &protocol.MachineHello{
+	out := make(chan machineproto.MachineWireFrame, 16)
+	hello := &machineproto.MachineHello{
 		MachineId: "box-1",
 		Name:      "Box 1",
 		Platform:  protocol.MachinePlatformLinux,
@@ -126,10 +127,10 @@ func TestRemoteMachineSessionOpenReconnectAttachAndEphemeralDisconnect(t *testin
 	}()
 
 	openFrame := <-out
-	if openFrame.Type != protocol.MachineWireFrameTypeMachineSessionOpen || openFrame.MachineSessionOpen == nil {
+	if openFrame.Type != machineproto.MachineWireFrameTypeMachineSessionOpen || openFrame.MachineSessionOpen == nil {
 		t.Fatalf("expected session.open frame, got %+v", openFrame)
 	}
-	remote.HandleSessionOpened(protocol.MachineSessionOpened{
+	remote.HandleSessionOpened(machineproto.MachineSessionOpened{
 		RequestId: openFrame.MachineSessionOpen.RequestId,
 		SessionId: openFrame.MachineSessionOpen.SessionId,
 		Ok:        true,
@@ -144,7 +145,7 @@ func TestRemoteMachineSessionOpenReconnectAttachAndEphemeralDisconnect(t *testin
 
 	// Deliver an event and verify sequence tracking + reconnect attach replay.
 	evBytes, _ := json.Marshal(oarcore.EventKind{Type: oarcore.EventTextDelta, Text: "hello"})
-	remote.HandleSessionEvent(protocol.MachineSessionEvent{
+	remote.HandleSessionEvent(machineproto.MachineSessionEvent{
 		SessionId: sess.ID(),
 		Seq:       7,
 		At:        200,
@@ -156,15 +157,15 @@ func TestRemoteMachineSessionOpenReconnectAttachAndEphemeralDisconnect(t *testin
 		t.Fatalf("unexpected replayed event: %+v", ev)
 	}
 
-	out2 := make(chan protocol.MachineWireFrame, 16)
+	out2 := make(chan machineproto.MachineWireFrame, 16)
 	attaches := remote.Reconnect(hello, 2, out2, 300)
 	if len(attaches) != 1 || attaches[0].SessionId != sess.ID() || attaches[0].AfterSeq != 7 {
 		t.Fatalf("expected attach afterSeq=7, got %+v", attaches)
 	}
 
 	// Ephemeral sandbox disconnects should abruptly end active sessions.
-	ephOut := make(chan protocol.MachineWireFrame, 16)
-	eph := NewRemoteMachine(&protocol.MachineHello{
+	ephOut := make(chan machineproto.MachineWireFrame, 16)
+	eph := NewRemoteMachine(&machineproto.MachineHello{
 		MachineId: "sandbox-1",
 		Name:      "Sandbox",
 		Platform:  protocol.MachinePlatformContainer,
@@ -174,7 +175,7 @@ func TestRemoteMachineSessionOpenReconnectAttachAndEphemeralDisconnect(t *testin
 	ephRt := eph.Runtime("claude")
 	go func() {
 		f := <-ephOut
-		eph.HandleSessionOpened(protocol.MachineSessionOpened{
+		eph.HandleSessionOpened(machineproto.MachineSessionOpened{
 			RequestId: f.MachineSessionOpen.RequestId,
 			SessionId: f.MachineSessionOpen.SessionId,
 			Ok:        true,

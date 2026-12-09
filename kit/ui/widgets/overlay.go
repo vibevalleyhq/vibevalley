@@ -18,12 +18,14 @@ type ToastLabels struct {
 
 // ToastItem represents one notification toast managed by ToastStack.
 type ToastItem struct {
-	ID        string
-	Title     string
-	Body      string
-	Tone      components.TagTone
-	CreatedAt time.Time
-	Duration  time.Duration
+	ID          string
+	Title       string
+	Body        string
+	Tone        components.TagTone
+	CreatedAt   time.Time
+	Duration    time.Duration
+	ActionLabel string
+	OnAction    func()
 }
 
 // ToastStack manages transient notifications with reactive repaint and clock-based expiry.
@@ -92,20 +94,29 @@ func (ts *ToastStack) bumpUI() {
 
 // Push adds a toast notification and returns its assigned ID.
 func (ts *ToastStack) Push(now time.Time, title, body string, tone components.TagTone, duration time.Duration) string {
+	return ts.PushWithAction(now, title, body, tone, duration, "", nil)
+}
+
+// PushWithAction adds a toast notification with an optional inline action button (such as Undo)
+// and returns its assigned ID. Clicking the action button dismisses the toast and invokes onAction once.
+func (ts *ToastStack) PushWithAction(now time.Time, title, body string, tone components.TagTone, duration time.Duration, actionLabel string, onAction func()) string {
 	if duration <= 0 {
 		duration = 4 * time.Second
 	}
+	actionLabel = strings.TrimSpace(actionLabel)
 	ts.mu.Lock()
 	ts.ensureInitLocked()
 	ts.nextID++
 	id := "toast-" + itoa(ts.nextID)
 	ts.items = append(ts.items, ToastItem{
-		ID:        id,
-		Title:     title,
-		Body:      body,
-		Tone:      tone,
-		CreatedAt: now,
-		Duration:  duration,
+		ID:          id,
+		Title:       title,
+		Body:        body,
+		Tone:        tone,
+		CreatedAt:   now,
+		Duration:    duration,
+		ActionLabel: actionLabel,
+		OnAction:    onAction,
 	})
 	ts.timers[id] = time.AfterFunc(duration, func() {
 		ts.mu.Lock()
@@ -126,6 +137,34 @@ func (ts *ToastStack) Push(now time.Time, title, body string, tone components.Ta
 		cb()
 	}
 	return id
+}
+
+// TriggerAction removes the toast with id and invokes its OnAction callback at most once.
+func (ts *ToastStack) TriggerAction(id string) bool {
+	ts.mu.Lock()
+	ts.ensureInitLocked()
+	var fn func()
+	found := false
+	for i := range ts.items {
+		if ts.items[i].ID == id {
+			fn = ts.items[i].OnAction
+			ts.items = append(ts.items[:i], ts.items[i+1:]...)
+			found = true
+			break
+		}
+	}
+	if t, ok := ts.timers[id]; ok {
+		t.Stop()
+		delete(ts.timers, id)
+	}
+	ts.mu.Unlock()
+	if found {
+		ts.bumpUI()
+		if fn != nil {
+			fn()
+		}
+	}
+	return found
 }
 
 // Dismiss removes a toast by ID and triggers an immediate reactive repaint.
@@ -221,9 +260,22 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 			for _, item := range items {
 				it := item
 				_, fg := p.TagColors(it.Tone)
+				toastIcon := "info"
+				switch it.Tone {
+				case components.TagToneOk:
+					toastIcon = "ticked"
+				case components.TagToneBad:
+					toastIcon = "cross"
+				case components.TagToneWait:
+					toastIcon = "warn"
+				}
 				components.FloatingCard(p, func() {
-					myui.Row().Style(style.Padding(10), style.Gap(8), style.Width(320), style.Align(style.Center)).Children(func() {
-						components.StatusDot(8, fg)
+					cardWidth := float32(320)
+					if it.ActionLabel != "" && it.OnAction != nil {
+						cardWidth = 356
+					}
+					myui.Row().Style(style.Padding(10), style.Gap(8), style.Width(cardWidth), style.Align(style.Center)).Children(func() {
+						components.Icon(toastIcon, 14, fg)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 							myui.Text(it.Title).Style(
 								style.Font(components.DefaultTypography.Sans),
@@ -243,6 +295,36 @@ func (ts *ToastStack) Render(p components.Palette) myui.Element {
 								)
 							}
 						})
+						if it.ActionLabel != "" && it.OnAction != nil {
+							myui.ButtonBase().
+								Label(it.ActionLabel).
+								Style(
+									style.Height(24),
+									style.PaddingX(8),
+									style.NoShrink(true),
+									style.Align(style.Center),
+									style.Justify(style.Center),
+									style.Radius(components.DefaultRadii.SM),
+									style.Background(p.Accent.Alpha(0.10)),
+									style.BorderWidth(1),
+									style.BorderColor(p.Accent.Alpha(0.35)),
+									style.Cursor(style.CursorPointer),
+									style.Hover(style.Background(p.Accent.Alpha(0.18))),
+									style.Pressed(style.Opacity(0.86)),
+								).
+								OnClick(func() {
+									ts.TriggerAction(it.ID)
+								}).
+								Children(func() {
+									myui.Text(it.ActionLabel).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(components.DefaultTypography.SizeXS.Size),
+										style.FontWeight(components.FontWeightMedium),
+										style.TextColor(p.Accent),
+										style.SingleLine(true),
+									)
+								})
+						}
 						components.IconButton("close", dismissLabel, false, p).OnClick(func() {
 							ts.Dismiss(it.ID)
 						})
@@ -361,7 +443,7 @@ func PopoverHost(p components.Palette, stack *components.LayerStack, open *myui.
 				}
 				z = stack.ZIndexFor(opts.ID)
 			}
-			myui.Box().Label(opts.ID + "-backdrop").Style(
+			myui.Box().Label(opts.ID+"-backdrop").Style(
 				style.Position(style.Absolute),
 				style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
 				style.ZIndex(z),
@@ -650,7 +732,6 @@ func CommandPaletteWithLabels(p components.Palette, stack *components.LayerStack
 									for i, item := range filtered {
 										it := item
 										row := components.MenuRow(it.Icon, it.Title, it.Shortcut, false, p).
-											Selected(i == sel).
 											AccessSelected(i == sel).
 											OnClick(func() {
 												trigger(it)

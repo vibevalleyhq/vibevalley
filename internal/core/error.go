@@ -73,7 +73,6 @@ func Refused(code protocol.BizCode, text string) *protocol.ApiError {
 	return protocol.NewApiError(code, text)
 }
 
-
 func InternalErr(err error) *protocol.ApiError {
 	return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 }

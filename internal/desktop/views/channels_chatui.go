@@ -11,6 +11,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/internal/client/rich"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -171,7 +172,7 @@ func BuildChannelHashRefCandidates(issues []protocol.Issue) []ChannelNameable {
 }
 
 // QuickReactions mirrors apps/mac/ui/features/channel/views/EmojiPicker.tsx:16.
-var QuickReactions = []string{"👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🤔"}
+var QuickReactions = []string{"👍", "❤️", "😂", "🎉", "👀", "✅", "🙏", "🤔"} //ward:allow ui-glyph emoji reaction picker
 
 // EmojiGroup groups emojis by category inside EmojiPicker.
 type EmojiGroup struct {
@@ -199,7 +200,7 @@ func emojiGroupLabel(id string) string {
 var ChannelEmojiGroups = []EmojiGroup{
 	{ID: "faces", Label: "faces", Items: []string{"😀", "😄", "😅", "😂", "🙂", "😉", "😊", "🥰", "🤔", "😎", "🥳", "🤯"}},
 	{ID: "hands", Label: "hands", Items: []string{"👍", "👎", "👏", "🙌", "🤝", "🙏", "👌", "✌️", "💪", "🫡"}},
-	{ID: "work", Label: "work", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}},
+	{ID: "work", Label: "work", Items: []string{"🚀", "🔥", "⚡", "✨", "🐛", "🔧", "📌", "📝", "✅", "❌", "⚠️", "👀"}}, //ward:allow ui-glyph emoji reaction picker
 	{ID: "celebrate", Label: "celebrate", Items: []string{"🎉", "🎊", "🏆", "🥇", "❤️", "💚", "🌟", "💡"}},
 }
 
@@ -252,10 +253,34 @@ type QuickSwitchTarget struct {
 
 // FilterQuickSwitchTargets fuzzy-matches channels, threads, DMs, and local teammate profiles for QuickSwitcher (⌘J).
 func FilterQuickSwitchTargets(channels []protocol.Channel, sessions []protocol.SessionView, query string) []QuickSwitchTarget {
-	q := strings.ToLower(strings.TrimSpace(query))
+	return FilterQuickSwitchTargetsRanked(channels, sessions, query, nil)
+}
+
+// FilterQuickSwitchTargetsRanked matches by substring or Hanyu Pinyin (initials & full)
+// and sorts by Unread > Recently Visited > Alphabetical (#044).
+func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []protocol.SessionView, query string, recentIDs []string) []QuickSwitchTarget {
+	q := strings.TrimSpace(query)
+	qLow := strings.ToLower(q)
+	recentRank := make(map[string]int, len(recentIDs))
+	for i, id := range recentIDs {
+		if _, ok := recentRank[id]; !ok {
+			recentRank[id] = i
+		}
+	}
+	matchAny := func(vals ...string) bool {
+		if q == "" {
+			return true
+		}
+		for _, v := range vals {
+			if v != "" && (strings.Contains(strings.ToLower(v), qLow) || rich.MatchPinyin(v, q)) {
+				return true
+			}
+		}
+		return false
+	}
+
 	var out []QuickSwitchTarget
 	seen := make(map[string]bool)
-
 	for _, ch := range channels {
 		if ch.Archived != nil {
 			continue
@@ -267,20 +292,14 @@ func FilterQuickSwitchTargets(channels []protocol.Channel, sessions []protocol.S
 		} else if ch.Type == protocol.ChannelTypeThread {
 			kind = "thread"
 		}
-		if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(ch.Description), q) {
+		if !matchAny(name, ch.Description, ch.Id) {
 			continue
 		}
 		var unread int64
 		if ch.Unread != nil {
 			unread = *ch.Unread
 		}
-		out = append(out, QuickSwitchTarget{
-			Kind:   kind,
-			ID:     ch.Id,
-			Label:  name,
-			Detail: ch.Description,
-			Unread: unread,
-		})
+		out = append(out, QuickSwitchTarget{Kind: kind, ID: ch.Id, Label: name, Detail: ch.Description, Unread: unread})
 		seen[strings.ToLower(name)] = true
 	}
 
@@ -289,20 +308,42 @@ func FilterQuickSwitchTargets(channels []protocol.Channel, sessions []protocol.S
 		if name == "" {
 			name = string(sess.Id)
 		}
-		if seen[strings.ToLower(name)] {
+		if seen[strings.ToLower(name)] || !matchAny(name, sess.Runtime, string(sess.Id)) {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(sess.Runtime), q) {
-			continue
-		}
-		out = append(out, QuickSwitchTarget{
-			Kind:    "profile",
-			ID:      string(sess.Id),
-			Label:   name,
-			Detail:  sess.Runtime,
-			AgentID: string(sess.Id),
-		})
+		out = append(out, QuickSwitchTarget{Kind: "profile", ID: string(sess.Id), Label: name, Detail: sess.Runtime, AgentID: string(sess.Id)})
 	}
+
+	slices.SortStableFunc(out, func(a, b QuickSwitchTarget) int {
+		aU, bU := a.Unread > 0, b.Unread > 0
+		if aU != bU {
+			if aU {
+				return -1
+			}
+			return 1
+		}
+		if aU && bU && a.Unread != b.Unread {
+			if a.Unread > b.Unread {
+				return -1
+			}
+			return 1
+		}
+		aR, aHas := recentRank[a.ID]
+		bR, bHas := recentRank[b.ID]
+		if aHas != bHas {
+			if aHas {
+				return -1
+			}
+			return 1
+		}
+		if aHas && bHas && aR != bR {
+			if aR < bR {
+				return -1
+			}
+			return 1
+		}
+		return strings.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
+	})
 	return out
 }
 
@@ -394,7 +435,12 @@ func (w *Workbench) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, thre
 		cp := *threadRoot
 		ex.threadRootMsg = &cp
 	}
+	ux := getChannelUXLocked(ex)
+	openNow := ex.rightPanel != ChannelPanelNone
 	channelExtraMu.Unlock()
+	if ux.rightPanelOpenSig != nil {
+		ux.rightPanelOpenSig.Set(openNow)
+	}
 	if s != nil {
 		s.Bump()
 	}
@@ -679,7 +725,7 @@ func (w *Workbench) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 				})
 				for _, grp := range ChannelEmojiGroups {
 					g := grp
-					myui.ButtonBase().Label("emoji-cat-" + g.ID).Style(
+					myui.ButtonBase().Label("emoji-cat-"+g.ID).Style(
 						style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(components.DefaultRadii.SM),
 						style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
 					).OnClick(func() { ex.emojiSearchQuery.Set(g.ID) }).Children(func() {
@@ -740,11 +786,13 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 		if cur.Kind == "profile" {
 			_ = w.OpenDirectChannel(s, cur.AgentID)
 		} else {
-			w.mu.Lock()
-			w.SelectedChannelID = cur.ID
-			w.mu.Unlock()
-			s.Bump()
+			w.switchSelectedChannel(s, cur.ID)
 		}
+	}
+	recentIDs := func() []string {
+		channelExtraMu.Lock()
+		defer channelExtraMu.Unlock()
+		return append([]string(nil), getChannelUXLocked(ex).recentChannels...)
 	}
 
 	components.Dialog(ex.quickSwitcherOpenSig, components.DialogOptions{
@@ -765,7 +813,7 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 					inp.AutoFocus()
 					inp.OnTextKey(func(ev myui.TextKey) bool {
 						chs, sess := resolveTargets()
-						targets := FilterQuickSwitchTargets(chs, sess, ex.quickSwitchQuery.Peek())
+						targets := FilterQuickSwitchTargetsRanked(chs, sess, ex.quickSwitchQuery.Peek(), recentIDs())
 						limit := min(len(targets), 10)
 						switch ev.Key {
 						case myui.KeyEscape:
@@ -808,11 +856,20 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 								_ = s.Rev.Get()
 							}
 							chs, sess := resolveTargets()
-							targets := FilterQuickSwitchTargets(chs, sess, ex.quickSwitchQuery.Get())
+							recents := recentIDs()
+							targets := FilterQuickSwitchTargetsRanked(chs, sess, ex.quickSwitchQuery.Get(), recents)
 							if len(targets) == 0 {
 								myui.Text(locales.ChannelsNoMatchingChannelsOr()).Style(
 									style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeXS.Size), style.TextColor(p.Faint))
 								return
+							}
+							recentSet := make(map[string]bool, len(recents))
+							for _, id := range recents {
+								recentSet[id] = true
+							}
+							recentBadge := "最近"
+							if !isChannelZh(s) {
+								recentBadge = "Recent"
 							}
 							limit := min(len(targets), 10)
 							channelExtraMu.Lock()
@@ -859,6 +916,8 @@ func (w *Workbench) RenderQuickSwitcher(s *shell.Shell, p components.Palette, ch
 										})
 										if cur.Unread > 0 {
 											greenUnreadPill(int(cur.Unread), p)
+										} else if recentSet[cur.ID] {
+											components.Tag(recentBadge, components.TagToneNeutral, p)
 										}
 									})
 							}
@@ -909,7 +968,8 @@ func (w *Workbench) RenderChannelPanels(
 	myui.Column().
 		Label("channel-right-panel-"+string(kind)).
 		Style(
-			style.Width(340),
+			style.Width(320),
+			style.MinWidth(280),
 			style.NoShrink(true),
 			style.Height(style.Percent(100)),
 			style.Background(p.Side),
@@ -986,7 +1046,7 @@ func (w *Workbench) RenderChannelPanels(
 						}
 					}
 					if len(shownPins) == 0 {
-						myui.Text(locales.ChannelsNoPinnedMessages()).Style(style.FontSize(12), style.TextColor(p.Faint))
+						w.renderChannelPinsEmptyState(s, p)
 					}
 					for _, pm := range shownPins {
 						cur := pm
@@ -1007,14 +1067,16 @@ func (w *Workbench) RenderChannelPanels(
 						sIn.Placeholder(locales.ChannelsSearchMessages2())
 						sIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 						sIn.Label("channel-search-panel-input")
+						sIn.OnSubmit(func() { _ = w.SearchChannelMessages(s, activeID, ex.searchQuery.Get()) })
 						components.ActionButton(locales.ChannelsSearch(), components.ButtonPrimary, p).Label("channel-search-panel-submit").OnClick(func() {
 							_ = w.SearchChannelMessages(s, activeID, ex.searchQuery.Get())
 						})
 					})
 					myui.Dynamic(func() {
+						rawQ := ex.searchQuery.Get()
 						hits := searchHits
 						if len(hits) == 0 {
-							q := strings.ToLower(strings.TrimSpace(ex.searchQuery.Get()))
+							q := strings.ToLower(strings.TrimSpace(rawQ))
 							if q != "" {
 								for _, m := range chanMsgs {
 									if strings.Contains(strings.ToLower(m.Text), q) || strings.Contains(strings.ToLower(m.Name), q) {
@@ -1022,6 +1084,10 @@ func (w *Workbench) RenderChannelPanels(
 									}
 								}
 							}
+						}
+						if len(hits) == 0 {
+							w.renderChannelSearchEmptyState(s, p, ex, rawQ, chanMsgs)
+							return
 						}
 						for _, hit := range hits {
 							cur := hit
@@ -1441,266 +1507,160 @@ func floatingToolbarIconBtn(label, tooltip, icon string, iconSize float32, color
 		})
 }
 
-// RenderFloatingMessageToolbar renders the elevated top-right floating hover action pill matching
-// docs/images/native-chat.png and MessageParts.tsx:613-703:
-// React 😊 | Quote ↩ | Thread 💬 | Pin 📌 | Edit ✎ | More ⋯ | Delete 🗑
+// RenderFloatingMessageToolbar renders the progressive-disclosure hover pill (#019):
+// 4 primary icons (React, Thread, Share Card, More) with Pin/Edit/Quote/Promote/Delete tucked in More (#061/#099).
 func (w *Workbench) RenderFloatingMessageToolbar(s *shell.Shell, p components.Palette, msg channelMsgView) {
 	ex := getChannelExtra(w)
 	channelExtraMu.Lock()
 	quickReactOpen := ex.quickReactMsgID == msg.ID
 	moreOpen := ex.moreMenuMsgID == msg.ID
-	confirmDelMsg := ex.confirmDeleteMsgID == msg.ID
 	channelExtraMu.Unlock()
 
-	myui.Column().
-		Label("channel-msg-actions-"+string(msg.ID)).
-		Style(
-			style.Position(style.Absolute),
-			style.Top(-12),
-			style.Right(8),
-			style.ZIndex(20),
-			style.Align(style.End),
-			style.Gap(4),
-		).
-		Children(func() {
-			// Primary elevated pill matching docs/images/native-chat.png
-			myui.Row().
-				Label("message-tools-"+string(msg.ID)).
-				Style(
-					style.Align(style.Center),
-					style.Gap(2),
-					style.Padding(2),
-					style.Radius(8),
-					style.Background(p.Elevated),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
-				).
-				Children(func() {
-					// Optional inline quick-reaction strip matching MessageParts.tsx:619-655
-					if quickReactOpen {
-						myui.Row().Style(
-							style.Align(style.Center),
-							style.Gap(2),
-							style.PaddingRight(4),
-							style.BorderWidth(0, 1, 0, 0),
-							style.BorderColor(p.Line),
-						).Children(func() {
-							for i, em := range QuickReactions[:6] {
-								glyph := em
-								myui.ButtonBase().
-									Label(fmt.Sprintf("quick-react-%s-%d", msg.ID, i)).
-									Tooltip(glyph).
-									Style(
-										style.Width(26),
-										style.Height(26),
-										style.Align(style.Center),
-										style.Justify(style.Center),
-										style.Radius(5),
-										style.Hover(style.Background(p.Hover)),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										on := ChannelReactionNextOn(msg.Reactions, glyph, "user")
-										_ = w.ToggleMessageReaction(s, msg.ID, glyph, on)
-										channelExtraMu.Lock()
-										ex.quickReactMsgID = ""
-										channelExtraMu.Unlock()
-										bumpChannelUI(s, ex)
-									}).
-									Children(func() {
-										myui.Text(glyph).Style(style.FontSize(13.5))
-									})
-							}
-							floatingToolbarIconBtn("quick-react-more-"+string(msg.ID), locales.ChannelsMoreEmojis(), "add", 13, p.Muted, p.Hover, func() {
-								channelExtraMu.Lock()
-								ex.quickReactMsgID = ""
-								channelExtraMu.Unlock()
-								w.OpenEmojiPicker(s, msg.ID)
-							})
-						})
-					}
+	zh := isChannelZh(s)
+	shareTip, toChatLabel := "分享卡片", "转到项目对话"
+	if !zh {
+		shareTip, toChatLabel = "Share card", "Continue in Projects"
+	}
+	pinLabel := locales.ChannelsPinMessage()
+	if msg.Pinned {
+		pinLabel = locales.ChannelsUnpin()
+	}
 
-					// 1. React 😊
-					reactCol := p.Ink
-					if quickReactOpen {
-						reactCol = p.Accent
-					}
-					floatingToolbarIconBtn("msg-react-"+string(msg.ID), locales.ChannelsReact(), "react", 15, reactCol, p.Hover, func() {
-						channelExtraMu.Lock()
-						if ex.quickReactMsgID == msg.ID {
+	myui.Column().Label("channel-msg-actions-"+string(msg.ID)).Style(
+		style.Position(style.Absolute), style.Top(-12), style.Right(8), style.ZIndex(20), style.Align(style.End), style.Gap(4),
+	).Children(func() {
+		myui.Row().Label("message-tools-"+string(msg.ID)).Style(
+			style.Align(style.Center), style.Gap(2), style.Padding(2), style.Radius(8),
+			style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
+		).Children(func() {
+			if quickReactOpen {
+				myui.Row().Style(style.Align(style.Center), style.Gap(2), style.PaddingRight(4), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line)).Children(func() {
+					for i, em := range QuickReactions[:6] {
+						glyph := em
+						myui.ButtonBase().Label(fmt.Sprintf("quick-react-%s-%d", msg.ID, i)).Tooltip(glyph).Style(
+							style.Width(26), style.Height(26), style.Align(style.Center), style.Justify(style.Center),
+							style.Radius(5), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer),
+						).OnClick(func() {
+							on := ChannelReactionNextOn(msg.Reactions, glyph, "user")
+							_ = w.ToggleMessageReaction(s, msg.ID, glyph, on)
+							channelExtraMu.Lock()
 							ex.quickReactMsgID = ""
-						} else {
-							ex.quickReactMsgID = msg.ID
-							ex.moreMenuMsgID = ""
-						}
-						channelExtraMu.Unlock()
-						bumpChannelUI(s, ex)
-					})
-
-					// 2. Quote / Reply ↩
-					floatingToolbarIconBtn("msg-reply-"+string(msg.ID), locales.ChannelsQuoteReply(), "reply", 14, p.Ink, p.Hover, func() {
-						w.SetChannelReplyingMessage(s, &protocol.ChatMessage{
-							Id:      msg.ID,
-							Number:  msg.Number,
-							Channel: msg.ChannelID,
-							Name:    msg.Author,
-							Text:    msg.Text,
-							At:      msg.At,
+							channelExtraMu.Unlock()
+							bumpChannelUI(s, ex)
+						}).Children(func() {
+							myui.Text(glyph).Style(style.FontSize(13.5))
 						})
-					})
-
-					// 3. Thread 💬
-					floatingToolbarIconBtn("msg-thread-"+string(msg.ID), locales.ChannelsReplyInThread(), "thread", 15, p.Ink, p.Hover, func() {
-						_ = w.CreateMessageThread(s, msg.ID)
-						root := protocol.ChatMessage{Id: msg.ID, Channel: msg.ChannelID, Name: msg.Author, Text: msg.Text, At: msg.At}
-						w.OpenChannelPanel(s, ChannelPanelThread, &root)
-					})
-
-					// 4. Pin 📌
-					pinCol := p.Ink
-					if msg.Pinned {
-						pinCol = p.Accent
 					}
-					floatingToolbarIconBtn("msg-pin-"+string(msg.ID), locales.ChannelsPinMessage(), "pin", 15, pinCol, p.Hover, func() {
-						_ = w.SetMessagePinned(s, msg.ID, !msg.Pinned)
-					})
-
-					// 5. Edit ✎
-					floatingToolbarIconBtn("msg-edit-"+string(msg.ID), locales.ChannelsEditMessage(), "edit", 15, p.Ink, p.Hover, func() {
+					floatingToolbarIconBtn("quick-react-more-"+string(msg.ID), locales.ChannelsMoreEmojis(), "add", 13, p.Muted, p.Hover, func() {
 						channelExtraMu.Lock()
-						ex.editingMsgID = msg.ID
-						ex.editMsgDraft.Set(msg.Text)
-						ex.moreMenuMsgID = ""
 						ex.quickReactMsgID = ""
 						channelExtraMu.Unlock()
-						bumpChannelUI(s, ex)
+						w.OpenEmojiPicker(s, msg.ID)
 					})
-
-					// 6. More ⋯
-					moreCol := p.Ink
-					if moreOpen {
-						moreCol = p.Accent
-					}
-					floatingToolbarIconBtn("msg-more-"+string(msg.ID), locales.CommonMoreActions(), "more", 15, moreCol, p.Hover, func() {
-						channelExtraMu.Lock()
-						if ex.moreMenuMsgID == msg.ID {
-							ex.moreMenuMsgID = ""
-						} else {
-							ex.moreMenuMsgID = msg.ID
-							ex.quickReactMsgID = ""
-						}
-						channelExtraMu.Unlock()
-						bumpChannelUI(s, ex)
-					})
-
-					// 7. Delete 🗑 (two-step confirmation)
-					if confirmDelMsg {
-						components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).Label("msg-delete-confirm-" + string(msg.ID)).OnClick(func() {
-							err := w.DeleteChannelMessage(s, msg.ID)
-							channelExtraMu.Lock()
-							ex.confirmDeleteMsgID = ""
-							if err == nil {
-								ex.activeMsgID = ""
-								ex.hoveredMsgID = ""
-								ex.moreMenuMsgID = ""
-							}
-							channelExtraMu.Unlock()
-							bumpChannelUI(s, ex)
-						})
-						components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("msg-delete-cancel-" + string(msg.ID)).OnClick(func() {
-							channelExtraMu.Lock()
-							ex.confirmDeleteMsgID = ""
-							channelExtraMu.Unlock()
-							bumpChannelUI(s, ex)
-						})
-					} else {
-						floatingToolbarIconBtn("msg-delete-"+string(msg.ID), locales.ChannelsDeleteMessage(), "delete", 15, p.Ink, p.BadSoft, func() {
-							channelExtraMu.Lock()
-							ex.confirmDeleteMsgID = msg.ID
-							ex.moreMenuMsgID = ""
-							ex.quickReactMsgID = ""
-							channelExtraMu.Unlock()
-							bumpChannelUI(s, ex)
-						})
-					}
 				})
-
-			// Compact floating MoreMenu dropdown matching MessageParts.tsx:678-702
-			if moreOpen {
-				myui.Column().
-					Label("msg-more-menu-"+string(msg.ID)).
-					Style(
-						style.Width(176),
-						style.Padding(4),
-						style.Gap(1),
-						style.Radius(8),
-						style.Background(p.Elevated),
-						style.BorderWidth(1),
-						style.BorderColor(p.Line),
-						style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
-					).
-					Children(func() {
-						type moreItem struct {
-							label string
-							icon  string
-							text  string
-							fn    func()
-						}
-						items := []moreItem{
-							{"msg-to-issue-" + string(msg.ID), "issues", locales.ChannelsPromoteToIssue(), func() {
-								_ = w.CreateChannelIssue(s, truncateDisplayCols(msg.Text, 64), msg.Repo)
-							}},
-							{"msg-speak-" + string(msg.ID), "record", locales.ChannelsReadAloud(), func() {
-								_ = w.SpeakChannelMessage(s, string(msg.ID), msg.Text)
-							}},
-							{"msg-memory-" + string(msg.ID), "memory", locales.ChannelsSaveToMemory(), func() {
-								_ = w.SaveMessageMemory(s, msg.Author, msg.Text, msg.Repo)
-							}},
-							{"msg-copy-" + string(msg.ID), "copy", locales.ChannelsCopyText(), func() {
-								platform.ClipboardWrite(msg.Text)
-							}},
-							{"msg-unread-" + string(msg.ID), "show", locales.ChannelsMarkUnreadHere(), func() {
-								num := msg.Number
-								if num <= 0 {
-									num = 1
-								}
-								_ = w.MarkChannelUnread(s, msg.ChannelID, num)
-							}},
-						}
-						for _, it := range items {
-							cur := it
-							myui.ButtonBase().
-								Label(cur.label).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Width(style.Percent(100)),
-									style.Height(28),
-									style.PaddingX(8),
-									style.Gap(8),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Hover(style.Background(p.Hover)),
-									style.Cursor(style.CursorPointer),
-								).
-								OnClick(func() {
-									cur.fn()
-									channelExtraMu.Lock()
-									ex.moreMenuMsgID = ""
-									channelExtraMu.Unlock()
-									s.Bump()
-								}).
-								Children(func() {
-									components.Icon(cur.icon, 13.5, p.Muted)
-									myui.Text(cur.text).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
-								})
-						}
-					})
 			}
+
+			reactCol := p.Ink
+			if quickReactOpen {
+				reactCol = p.Accent
+			}
+			floatingToolbarIconBtn("msg-react-"+string(msg.ID), locales.ChannelsReact(), "react", 15, reactCol, p.Hover, func() {
+				channelExtraMu.Lock()
+				if ex.quickReactMsgID == msg.ID {
+					ex.quickReactMsgID = ""
+				} else {
+					ex.quickReactMsgID = msg.ID
+					ex.moreMenuMsgID = ""
+				}
+				channelExtraMu.Unlock()
+				bumpChannelUI(s, ex)
+			})
+			floatingToolbarIconBtn("msg-thread-"+string(msg.ID), locales.ChannelsReplyInThread(), "thread", 15, p.Ink, p.Hover, func() {
+				_ = w.CreateMessageThread(s, msg.ID)
+				root := protocol.ChatMessage{Id: msg.ID, Channel: msg.ChannelID, Name: msg.Author, Text: msg.Text, At: msg.At}
+				w.OpenChannelPanel(s, ChannelPanelThread, &root)
+			})
+			floatingToolbarIconBtn("msg-share-"+string(msg.ID), shareTip, "upload", 14, p.Ink, p.Hover, func() {
+				openChannelMessageShareCard(s, msg)
+			})
+			moreCol := p.Ink
+			if moreOpen {
+				moreCol = p.Accent
+			}
+			floatingToolbarIconBtn("msg-more-"+string(msg.ID), locales.CommonMoreActions(), "more", 15, moreCol, p.Hover, func() {
+				channelExtraMu.Lock()
+				if ex.moreMenuMsgID == msg.ID {
+					ex.moreMenuMsgID = ""
+				} else {
+					ex.moreMenuMsgID = msg.ID
+					ex.quickReactMsgID = ""
+				}
+				channelExtraMu.Unlock()
+				bumpChannelUI(s, ex)
+			})
 		})
+
+		if moreOpen {
+			type moreItem struct {
+				label, icon, text string
+				danger            bool
+				fn                func()
+			}
+			items := []moreItem{
+				{"msg-reply-" + string(msg.ID), "reply", locales.ChannelsQuoteReply(), false, func() {
+					w.SetChannelReplyingMessage(s, &protocol.ChatMessage{Id: msg.ID, Number: msg.Number, Channel: msg.ChannelID, Name: msg.Author, Text: msg.Text, At: msg.At})
+				}},
+				{"msg-pin-" + string(msg.ID), "pin", pinLabel, false, func() { _ = w.SetMessagePinned(s, msg.ID, !msg.Pinned) }},
+				{"msg-edit-" + string(msg.ID), "edit", locales.ChannelsEditMessage(), false, func() {
+					channelExtraMu.Lock()
+					ex.editingMsgID = msg.ID
+					ex.editMsgDraft.Set(msg.Text)
+					ex.moreMenuMsgID = ""
+					ex.quickReactMsgID = ""
+					channelExtraMu.Unlock()
+					bumpChannelUI(s, ex)
+				}},
+				{"msg-to-issue-" + string(msg.ID), "issues", locales.ChannelsPromoteToIssue(), false, func() { w.openPromoteChannelMessageIssue(s, msg) }},
+				{"msg-to-chat-" + string(msg.ID), "chat", toChatLabel, false, func() { w.continueChannelMessageInProjects(s, msg) }},
+				{"msg-speak-" + string(msg.ID), "record", locales.ChannelsReadAloud(), false, func() { _ = w.SpeakChannelMessage(s, string(msg.ID), msg.Text) }},
+				{"msg-memory-" + string(msg.ID), "memory", locales.ChannelsSaveToMemory(), false, func() { _ = w.SaveMessageMemory(s, msg.Author, msg.Text, msg.Repo) }},
+				{"msg-copy-" + string(msg.ID), "copy", locales.ChannelsCopyText(), false, func() { platform.ClipboardWrite(msg.Text) }},
+				{"msg-unread-" + string(msg.ID), "show", locales.ChannelsMarkUnreadHere(), false, func() {
+					_ = w.MarkChannelUnread(s, msg.ChannelID, max(msg.Number, 1))
+				}},
+				{"msg-delete-" + string(msg.ID), "delete", locales.ChannelsDeleteMessage(), true, func() { w.softDeleteChannelMessage(s, msg) }},
+			}
+			myui.Column().Label("msg-more-menu-"+string(msg.ID)).Style(
+				style.Width(188), style.Padding(4), style.Gap(1), style.Radius(8),
+				style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
+				style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
+			).Children(func() {
+				for _, it := range items {
+					cur := it
+					if cur.danger {
+						myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.MarginY(3), style.Background(p.Line))
+					}
+					fg, ic, hoverBg := p.Ink, p.Muted, p.Hover
+					if cur.danger {
+						fg, ic, hoverBg = p.Berry, p.Berry, p.BadSoft
+					}
+					myui.ButtonBase().Label(cur.label).Style(
+						style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28),
+						style.PaddingX(8), style.Gap(8), style.Align(style.Center), style.Radius(5),
+						style.Hover(style.Background(hoverBg)), style.Cursor(style.CursorPointer),
+					).OnClick(func() {
+						channelExtraMu.Lock()
+						ex.moreMenuMsgID = ""
+						channelExtraMu.Unlock()
+						cur.fn()
+						bumpChannelUI(s, ex)
+					}).Children(func() {
+						components.Icon(cur.icon, 13.5, ic)
+						myui.Text(cur.text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(fg), style.SingleLine(true))
+					})
+				}
+			})
+		}
+	})
 }

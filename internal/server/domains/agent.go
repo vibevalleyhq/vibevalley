@@ -17,6 +17,7 @@ import (
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/storesql"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -57,7 +58,7 @@ type AgentService struct {
 	mu          sync.Mutex
 	store       *Store
 	setting     *SettingService
-	fakeRuntime *FakeRuntime
+	fakeRuntime *servertest.FakeRuntime
 	liveRuntime LiveRuntimePort
 	startedAt   int64
 
@@ -122,7 +123,7 @@ func (a *AgentService) triggerRuntimeProbe() {
 }
 
 // OpenAgent initializes AgentService, loads embedded presets/templates/skills, and publishes SessionsSlice.
-func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeRuntime *FakeRuntime) *AgentService {
+func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeRuntime *servertest.FakeRuntime) *AgentService {
 	svc := &AgentService{
 		store:           store,
 		setting:         setting,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"archive/zip"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -194,11 +196,53 @@ func runPkgReleaseManifest(args []string) int {
 	return 0
 }
 
+func validateReleaseZip(zipPath string) error {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return fmt.Errorf("open release zip: %w", err)
+	}
+	defer r.Close()
+
+	var rootApp string
+	for _, f := range r.File {
+		if f.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("release archive contains symbolic link %q (rejected by self-updater)", f.Name)
+		}
+		name := f.Name
+		if name == "" || strings.HasPrefix(name, "/") || strings.Contains(name, "\\") || strings.Contains(name, "\x00") {
+			return fmt.Errorf("release archive contains unsafe path %q", name)
+		}
+		parts := strings.Split(name, "/")
+		if slices.Contains(parts, "..") {
+			return fmt.Errorf("release archive contains path traversal %q", name)
+		}
+		top := parts[0]
+		if top == "__MACOSX" {
+			continue
+		}
+		if !strings.HasSuffix(top, ".app") {
+			return fmt.Errorf("release archive contains path %q outside its .app bundle", name)
+		}
+		if rootApp == "" {
+			rootApp = top
+		} else if rootApp != top {
+			return fmt.Errorf("release archive contains multiple top-level bundles (%q, %q)", rootApp, top)
+		}
+	}
+	if rootApp == "" {
+		return fmt.Errorf("release archive contains no .app bundle")
+	}
+	return nil
+}
+
 func writeReleaseManifest(outDir, version, arch, zipName, page string) error {
 	if strings.TrimSpace(outDir) == "" || strings.TrimSpace(version) == "" || strings.TrimSpace(arch) == "" || strings.TrimSpace(zipName) == "" {
 		return fmt.Errorf("-out, -version, -arch, and -zip are required")
 	}
 	zipPath := filepath.Join(outDir, zipName)
+	if err := validateReleaseZip(zipPath); err != nil {
+		return err
+	}
 	f, err := os.Open(zipPath)
 	if err != nil {
 		return err

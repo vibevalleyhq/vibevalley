@@ -7,7 +7,7 @@
 | 模块 | 位置 | 机制 |
 | --- | --- | --- |
 | 桌面入口与窗口外壳 | `cmd/vibevalley/`、`internal/desktop/shell/` | 单一 `CGO_ENABLED=0` Go 二进制启动 MyGo GPU 窗口、挂载全局 Rail、快捷键、语音与 VDP 调试钩子 |
-| 进程内与远程桥 | `internal/desktop/bridge/`、`internal/server/gateway/{inproc,remote}.go` | 默认进程内直调 `App`/`Router` 零网络开销；远程模式走 Bearer + SSE；按 6 路切片推送不可变快照并由 `bridge/optimistic.go` 收敛乐观意图 |
+| 进程内与远程桥 | `internal/client/bridge/`、`internal/server/gateway/{inproc,remote}.go` | 默认进程内直调 `App`/`Router` 零网络开销；远程模式走 Bearer + SSE；按 6 路切片推送不可变快照并由 `bridge/optimistic.go` 收敛乐观意图 |
 | 宿主能力分发 | `internal/desktop/shell/host_op.go`、`internal/desktop/platform/` | 封闭强类型 `HostOp` 统一承接剪贴板、打开外链/编辑器、系统通知、灵动岛同步、音频设备与自更新 |
 
 ## 7.2 资产同步管线
@@ -24,7 +24,7 @@
 
 ## 7.3 多密级测试场景与自动化验收管线
 
-- **6 档密级生成器（`internal/core/scenario.go`）**：用真实核心投影构造 6 档密级（`Empty`/`Minimal`/`Typical`/`Dense`/`Extreme`/`Edge`），产出与生产同源的工单阶段、收件箱与农场视图数据，直接驱动单测与 UI 压测。
+- **6 档密级生成器（`internal/core/scenario/scenario.go`）**：用真实核心投影构造 6 档密级（`Empty`/`Minimal`/`Typical`/`Dense`/`Extreme`/`Edge`），产出与生产同源的工单阶段、收件箱与农场视图数据，直接驱动单测与 UI 压测。
 - **单测与 VDP 截图验收**：
-  - 单元测试：`go test ./kit/ui/... ./kit/pixel/... ./internal/core/... ./internal/desktop/...` 与 `just island-test`。
-  - 实机视觉验收：启动隔离实例开启 `VIBEVALLEY_DEBUG_PORT`，经 `internal/desktop/vdp/` 采集双主题（浅/深）与窄窗真实截图及视图树状态（流程见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）。
+  - 单元测试：`go test ./kit/ui/... ./kit/pixel/... ./internal/core/... ./internal/client/... ./internal/desktop/... ./internal/mobile/...` 与 `just island-test`。
+  - 实机视觉验收：启动隔离实例开启 `VIBEVALLEY_DEBUG_PORT`，经 `internal/client/vdp/` 采集双主题（浅/深）与窄窗真实截图及视图树状态（流程见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）。

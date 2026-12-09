@@ -10,7 +10,7 @@ import (
 	"unicode/utf8"
 )
 
-func init() {
+func registerDiag_git() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramGitGraph,
 		Section: "gitGraph",

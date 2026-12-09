@@ -143,7 +143,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 	}
 	realCfg := LoadGuardConfig(repoRoot)
 	realReport, err := RunGuard(repoRoot, []string{
-		"./kit/geom",
+		"./kit/audio",
 		"./kit/cache",
 		"./kit/core",
 		"./kit/telemetry",
@@ -157,7 +157,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 		t.Fatalf("Ring 0 packages have ward violations:\n%+v", realReport.Violations)
 	}
 
-	doc, err := RunDoctor(repoRoot, []string{"./kit/geom", "./kit/cache", "./kit/core", "./kit/telemetry", "./kit/net", "./cmd/ward"}, realCfg)
+	doc, err := RunDoctor(repoRoot, []string{"./kit/audio", "./kit/cache", "./kit/core", "./kit/telemetry", "./kit/net", "./cmd/ward"}, realCfg)
 	if err != nil {
 		t.Fatalf("RunDoctor failed: %v", err)
 	}
@@ -481,5 +481,85 @@ func TestWardDocsDetectsBrokenLinksAnchorsGhostDirsBudgetsAndLegacyTokens(t *tes
 
 	if code := runCLI([]string{"docs", "-root", dir, "-json"}); code != 1 {
 		t.Errorf("expected exit code 1 when findings exist, got %d", code)
+	}
+}
+
+func TestWardDetectsUIGlyphCharsInGoAndLocales(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/glyphtest\n\ngo 1.25\n")
+	writeTestFile(t, dir, "internal/desktop/views/bad_glyph.go", `package views
+
+func ActionButton(_ string) {}
+func Text(_ string) {}
+
+func renderBadGlyphs() {
+	_ = "✓"
+	ActionButton("+")
+	Text("[x]")
+	_ = []string{"✅"} //ward:allow ui-glyph emoji reaction picker
+	_ = "1920×1080 · clean"
+}
+`)
+	writeTestFile(t, dir, "locales/en.json", `{
+  "badArrow": "All ▾",
+  "badPlus": "+ New",
+  "clean": "Save"
+}
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/glyphtest"
+	report, err := RunGuard(dir, []string{"./internal/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+
+	var glyphViolations []Violation
+	for _, v := range report.Violations {
+		if v.Rule == "no-ui-glyph-chars" {
+			glyphViolations = append(glyphViolations, v)
+		}
+	}
+	if len(glyphViolations) != 5 {
+		t.Fatalf("expected 5 no-ui-glyph-chars violations (✓, +, [x], All ▾, + New), got %d: %+v", len(glyphViolations), glyphViolations)
+	}
+}
+
+func TestWardMobileClientAndHostIsolation(t *testing.T) {
+	dir := t.TempDir()
+	writeTestFile(t, dir, "go.mod", "module example.com/mobtest\n\ngo 1.25\n")
+	writeTestFile(t, dir, "internal/protocol/host/host.go", "package host\ntype Op struct{}\n")
+	writeTestFile(t, dir, "internal/desktop/shell/shell.go", "package shell\ntype Desktop struct{}\n")
+	writeTestFile(t, dir, "internal/server/app.go", "package server\ntype App struct{}\n")
+	writeTestFile(t, dir, "internal/core/core.go", "package core\ntype State struct{}\n")
+
+	// 1. internal/game importing internal/core -> forbidden
+	writeTestFile(t, dir, "internal/game/bad_game.go", `package game
+import "example.com/mobtest/internal/core"
+var _ core.State
+`)
+	// 2. internal/mobile importing internal/desktop and internal/protocol/host -> forbidden
+	writeTestFile(t, dir, "internal/mobile/bad_mobile.go", `package mobile
+import (
+	"example.com/mobtest/internal/desktop/shell"
+	"example.com/mobtest/internal/protocol/host"
+	"example.com/mobtest/internal/server"
+)
+var (
+	_ shell.Desktop
+	_ host.Op
+	_ server.App
+)
+`)
+
+	cfg := DefaultGuardConfig()
+	cfg.ModulePrefix = "example.com/mobtest"
+	report, err := RunGuard(dir, []string{"./internal/..."}, cfg)
+	if err != nil {
+		t.Fatalf("RunGuard failed: %v", err)
+	}
+	if len(report.Violations) < 4 {
+		t.Fatalf("expected >=4 layer-dag violations for game->core and mobile->desktop/host/server, got %d: %+v",
+			len(report.Violations), report.Violations)
 	}
 }

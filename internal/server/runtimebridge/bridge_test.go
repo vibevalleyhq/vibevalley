@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/storesql"
 	"vibevalley.dev/vibevalley/kit/agent/durable"
@@ -206,9 +207,9 @@ func TestMachineWSHandlerAuthAndHandshake(t *testing.T) {
 		t.Fatalf("DialWS with machine token: %v", err)
 	}
 
-	hello := protocol.MachineWireFrame{
-		Type: protocol.MachineWireFrameTypeMachineHello,
-		MachineHello: &protocol.MachineHello{
+	hello := machineproto.MachineWireFrame{
+		Type: machineproto.MachineWireFrameTypeMachineHello,
+		MachineHello: &machineproto.MachineHello{
 			MachineId: "runner-linux-01",
 			Name:      "Linux Runner 01",
 			Platform:  protocol.MachinePlatformLinux,
@@ -222,11 +223,11 @@ func TestMachineWSHandlerAuthAndHandshake(t *testing.T) {
 		t.Fatalf("WriteJSON hello: %v", err)
 	}
 
-	var ack protocol.MachineWireFrame
+	var ack machineproto.MachineWireFrame
 	if err := ws.ReadJSON(dialCtx, &ack); err != nil {
 		t.Fatalf("ReadJSON hello_ack: %v", err)
 	}
-	if ack.Type != protocol.MachineWireFrameTypeMachineHelloAck || ack.MachineHelloAck == nil {
+	if ack.Type != machineproto.MachineWireFrameTypeMachineHelloAck || ack.MachineHelloAck == nil {
 		t.Fatalf("expected machine.hello_ack, got %+v", ack)
 	}
 	if ack.MachineHelloAck.MachineId != "runner-linux-01" || ack.MachineHelloAck.ServerVersion != "0.2.0-test" {

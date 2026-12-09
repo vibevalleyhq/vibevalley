@@ -8,7 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/kit/pele/layout"
 )
 
-func init() {
+func registerDiag_class() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramClass,
 		Section: "class",

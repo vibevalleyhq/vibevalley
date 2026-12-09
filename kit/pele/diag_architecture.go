@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-func init() {
+func registerDiag_architecture() {
 	RegisterBuiltin(FuncDiagramSpec{
 		Type:    DiagramArchitecture,
 		Section: "architecture",

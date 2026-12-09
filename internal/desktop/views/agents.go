@@ -19,39 +19,35 @@ import (
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
-func init() {
-	RegisterAgentsView(renderAgentsView)
-}
-
 type agentsViewState struct {
-	loaded           bool
-	loading          bool
-	hasProbedModels  bool
-	lastSessionsSeq  int64
-	tasks            *kitcore.TaskGroup
-	agents           []protocol.Agent
-	templates        []protocol.AgentTemplate
-	runtimes         []protocol.RuntimeInfo
-	roleFilter       string // "all" | "orchestrator" | "worker"
-	search           *myui.Signal[string]
-	showUnavailable  bool
-	templatesOpen    bool
-	templateCategory string // "all" | "engineering" | "product" | "research" | "orchestration"
-	selectedAgentID  string
-	editSyncedID     string
-	editName         *myui.Signal[string]
-	editDuty         *myui.Signal[string]
-	evalWantInput    *myui.Signal[string]
-	issueCommentInp  *myui.Signal[string]
+	loaded               bool
+	loading              bool
+	hasProbedModels      bool
+	lastSessionsSeq      int64
+	tasks                *kitcore.TaskGroup
+	agents               []protocol.Agent
+	templates            []protocol.AgentTemplate
+	runtimes             []protocol.RuntimeInfo
+	roleFilter           string // "all" | "orchestrator" | "worker"
+	search               *myui.Signal[string]
+	showUnavailable      bool
+	templatesOpen        bool
+	templateCategory     string // "all" | "engineering" | "product" | "research" | "orchestration"
+	selectedAgentID      string
+	editSyncedID         string
+	editName             *myui.Signal[string]
+	editDuty             *myui.Signal[string]
+	evalWantInput        *myui.Signal[string]
+	issueCommentInp      *myui.Signal[string]
 	activeSessionByAgent map[string]string
 	confirmDeleteAgentID string
 	lastActionNotice     string
 	lastActionIsErr      bool
-	createRole       string // "" | "orchestrator" | "worker"
-	createName       *myui.Signal[string]
-	createDuty       *myui.Signal[string]
-	createRuntime    string
-	adoptedCount     int
+	createRole           string // "" | "orchestrator" | "worker"
+	createName           *myui.Signal[string]
+	createDuty           *myui.Signal[string]
+	createRuntime        string
+	adoptedCount         int
 }
 
 var agentsStateMu sync.Mutex
@@ -156,129 +152,129 @@ func renderAgentsScrollBody(w *Workbench, s *shell.Shell, p components.Palette, 
 	myui.Column().
 		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(24, 24, 40, 24)).
 		Children(func() {
-							myui.Column().
-								Style(style.Width(style.Percent(100)), style.MaxWidth(920), style.Gap(24)).
+			myui.Column().
+				Style(style.Width(style.Percent(100)), style.MaxWidth(920), style.Gap(24)).
+				Children(func() {
+					if createRole != "" {
+						renderAgentCreateCard(s, p, st, createRole, createRuntime, allRuntimes)
+					}
+
+					if selectedAgentID != "" {
+						for _, ag := range allAgents {
+							if ag.Id == selectedAgentID {
+								renderAgentQuickDetailCard(w, s, p, st, ag, runtimeByID[ag.Runtime])
+								break
+							}
+						}
+					}
+
+					if len(visibleOrch) == 0 && len(readyWorkers) == 0 && len(unavailableWorkers) == 0 && len(visibleTemplates) == 0 {
+						components.EmptyCard(
+							locales.AgentsNoMatchingTeammatesOr(),
+							locales.AgentsTryClearingYourSearch(),
+							locales.AgentsClearFilters(),
+							"",
+							func() {
+								agentsStateMu.Lock()
+								st.roleFilter = "all"
+								st.templateCategory = "all"
+								agentsStateMu.Unlock()
+								st.search.Set("")
+								s.Bump()
+							},
+							p,
+						)
+						return
+					}
+
+					// 1. 主助手 Section
+					if len(visibleOrch) > 0 {
+						renderAgentsGroupSection(locales.AgentsOrchestrators(), len(visibleOrch), nil, p, func() {
+							renderAgentListCard(p, func() {
+								for i, ag := range visibleOrch {
+									if i > 0 {
+										components.Divider(p)
+									}
+									renderOrchestratorRow(w, s, p, st, ag)
+								}
+							})
+						})
+					}
+
+					// 2. 执行角色 Section (Ready Workers)
+					if len(readyWorkers) > 0 {
+						renderAgentsGroupSection(locales.AgentsWorkers(), len(readyWorkers), nil, p, func() {
+							renderAgentListCard(p, func() {
+								for i, ag := range readyWorkers {
+									if i > 0 {
+										components.Divider(p)
+									}
+									renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], true)
+								}
+							})
+						})
+					}
+
+					// 3. Collapsible 未就绪环境 Section
+					if len(unavailableWorkers) > 0 {
+						expanded := showUnavailable || len(readyWorkers) == 0 || needle != ""
+						toggleLabel := locales.AgentsShow()
+						toggleIcon := "next"
+						if expanded {
+							toggleLabel = locales.AgentsHide()
+							toggleIcon = "collapse"
+						}
+						toggleBtn := func() {
+							myui.ButtonBase().
+								Label("Toggle Unavailable Runtimes").
+								Style(
+									style.Direction(style.Horizontal),
+									style.Height(24),
+									style.PaddingX(8),
+									style.Gap(4),
+									style.Align(style.Center),
+									style.Radius(components.DefaultRadii.MD),
+									style.Hover(style.Background(p.Hover)),
+									style.Cursor(style.CursorPointer),
+								).
+								OnClick(func() {
+									agentsStateMu.Lock()
+									st.showUnavailable = !st.showUnavailable
+									agentsStateMu.Unlock()
+									s.Bump()
+								}).
 								Children(func() {
-									if createRole != "" {
-										renderAgentCreateCard(s, p, st, createRole, createRuntime, allRuntimes)
-									}
+									components.Icon(toggleIcon, 11.5, p.Muted)
+									myui.Text(toggleLabel).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(12),
+										style.FontWeight(400),
+										style.TextColor(p.Ink),
+										style.SingleLine(true),
+									)
+								})
+						}
 
-									if selectedAgentID != "" {
-										for _, ag := range allAgents {
-											if ag.Id == selectedAgentID {
-												renderAgentQuickDetailCard(w, s, p, st, ag, runtimeByID[ag.Runtime])
-												break
-											}
+						renderAgentsGroupSection(locales.AgentsUnavailableRuntimes(), len(unavailableWorkers), toggleBtn, p, func() {
+							if expanded {
+								renderAgentListCard(p, func() {
+									for i, ag := range unavailableWorkers {
+										if i > 0 {
+											components.Divider(p)
 										}
-									}
-
-									if len(visibleOrch) == 0 && len(readyWorkers) == 0 && len(unavailableWorkers) == 0 && len(visibleTemplates) == 0 {
-										components.EmptyCard(
-											locales.AgentsNoMatchingTeammatesOr(),
-											locales.AgentsTryClearingYourSearch(),
-											locales.AgentsClearFilters(),
-											"",
-											func() {
-												agentsStateMu.Lock()
-												st.roleFilter = "all"
-												st.templateCategory = "all"
-												agentsStateMu.Unlock()
-												st.search.Set("")
-												s.Bump()
-											},
-											p,
-										)
-										return
-									}
-
-									// 1. 主助手 Section
-									if len(visibleOrch) > 0 {
-										renderAgentsGroupSection(locales.AgentsOrchestrators(), len(visibleOrch), nil, p, func() {
-											renderAgentListCard(p, func() {
-												for i, ag := range visibleOrch {
-													if i > 0 {
-														components.Divider(p)
-													}
-													renderOrchestratorRow(w, s, p, st, ag)
-												}
-											})
-										})
-									}
-
-									// 2. 执行角色 Section (Ready Workers)
-									if len(readyWorkers) > 0 {
-										renderAgentsGroupSection(locales.AgentsWorkers(), len(readyWorkers), nil, p, func() {
-											renderAgentListCard(p, func() {
-												for i, ag := range readyWorkers {
-													if i > 0 {
-														components.Divider(p)
-													}
-													renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], true)
-												}
-											})
-										})
-									}
-
-									// 3. Collapsible 未就绪环境 Section
-									if len(unavailableWorkers) > 0 {
-										expanded := showUnavailable || len(readyWorkers) == 0 || needle != ""
-										toggleLabel := locales.AgentsShow()
-										toggleIcon := "next"
-										if expanded {
-											toggleLabel = locales.AgentsHide()
-											toggleIcon = "collapse"
-										}
-										toggleBtn := func() {
-											myui.ButtonBase().
-												Label("Toggle Unavailable Runtimes").
-												Style(
-													style.Direction(style.Horizontal),
-													style.Height(24),
-													style.PaddingX(8),
-													style.Gap(4),
-													style.Align(style.Center),
-													style.Radius(components.DefaultRadii.MD),
-													style.Hover(style.Background(p.Hover)),
-													style.Cursor(style.CursorPointer),
-												).
-												OnClick(func() {
-													agentsStateMu.Lock()
-													st.showUnavailable = !st.showUnavailable
-													agentsStateMu.Unlock()
-													s.Bump()
-												}).
-												Children(func() {
-													components.Icon(toggleIcon, 11.5, p.Muted)
-													myui.Text(toggleLabel).Style(
-														style.Font(components.DefaultTypography.Sans),
-														style.FontSize(12),
-														style.FontWeight(400),
-														style.TextColor(p.Ink),
-														style.SingleLine(true),
-													)
-												})
-										}
-
-										renderAgentsGroupSection(locales.AgentsUnavailableRuntimes(), len(unavailableWorkers), toggleBtn, p, func() {
-											if expanded {
-												renderAgentListCard(p, func() {
-													for i, ag := range unavailableWorkers {
-														if i > 0 {
-															components.Divider(p)
-														}
-														renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], false)
-													}
-												})
-											}
-										})
-									}
-
-									// 4. Expandable 开箱即用的模板 14 Gallery
-									if len(allTemplates) > 0 {
-										renderTemplatesGallerySection(s, p, st, matchedTemplates, visibleTemplates, templatesOpen || needle != "", templateCategory, allRuntimes)
+										renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], false)
 									}
 								})
+							}
 						})
+					}
+
+					// 4. Expandable 开箱即用的模板 14 Gallery
+					if len(allTemplates) > 0 {
+						renderTemplatesGallerySection(s, p, st, matchedTemplates, visibleTemplates, templatesOpen || needle != "", templateCategory, allRuntimes)
+					}
+				})
+		})
 }
 
 func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *agentsViewState, roleFilter string, total, orchCount, workerCount int) {
@@ -456,16 +452,21 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 		summary = locales.AgentsAlwaysOn()
 	}
 
+	installing, highlighted := agentRowUXState(st, ag.Id)
+	rowStyle := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.MinHeight(56),
+		style.Padding(10, 16, 10, 16),
+		style.Gap(14),
+		style.Align(style.Center),
+		style.Hover(style.Background(p.Hover)),
+	}
+	if installing || highlighted {
+		rowStyle = append(rowStyle, style.Background(p.Selected))
+	}
 	myui.Row().
-		Label("agent-row-"+ag.Id).
-		Style(
-			style.Width(style.Percent(100)),
-			style.MinHeight(56),
-			style.Padding(10, 16, 10, 16),
-			style.Gap(14),
-			style.Align(style.Center),
-			style.Hover(style.Background(p.Hover)),
-		).
+		Label("agent-row-" + ag.Id).
+		Style(rowStyle...).
 		Children(func() {
 			// Clickable main identity section
 			myui.ButtonBase().
@@ -495,6 +496,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 								style.SingleLine(true),
 							)
 							renderAgentModeLabel(s, ag.Mode, p)
+							renderAgentStatusTag(s, p, st, ag.Id)
 							if isDefault {
 								myui.Box().Style(
 									style.Radius(999),
@@ -519,6 +521,7 @@ func renderOrchestratorRow(w *Workbench, s *shell.Shell, p components.Palette, s
 							style.TextColor(p.Muted),
 							style.SingleLine(true),
 						)
+						renderAgentCapabilityPills(s, p, ag)
 					})
 				})
 
@@ -576,16 +579,21 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 		duty = rtLabel
 	}
 
+	installing, highlighted := agentRowUXState(st, ag.Id)
+	rowStyle := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.MinHeight(56),
+		style.Padding(10, 16, 10, 16),
+		style.Gap(14),
+		style.Align(style.Center),
+		style.Hover(style.Background(p.Hover)),
+	}
+	if installing || highlighted {
+		rowStyle = append(rowStyle, style.Background(p.Selected))
+	}
 	myui.Row().
-		Label("agent-row-"+ag.Id).
-		Style(
-			style.Width(style.Percent(100)),
-			style.MinHeight(56),
-			style.Padding(10, 16, 10, 16),
-			style.Gap(14),
-			style.Align(style.Center),
-			style.Hover(style.Background(p.Hover)),
-		).
+		Label("agent-row-" + ag.Id).
+		Style(rowStyle...).
 		Children(func() {
 			myui.ButtonBase().
 				Label("Select Agent "+ag.Id).
@@ -614,6 +622,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 								style.SingleLine(true),
 							)
 							renderAgentModeLabel(s, ag.Mode, p)
+							renderAgentStatusTag(s, p, st, ag.Id)
 							if !ag.Enabled {
 								myui.Box().Style(
 									style.Radius(999),
@@ -637,6 +646,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *agentsViewState, 
 							style.TextColor(p.Muted),
 							style.SingleLine(true),
 						)
+						renderAgentCapabilityPills(s, p, ag)
 					})
 				})
 
@@ -779,6 +789,7 @@ func renderAgentQuickDetailCard(w *Workbench, s *shell.Shell, p components.Palet
 			})
 
 			// Live workspace session, approval, eval, and assigned-issue controls.
+			renderAgentCapabilityPills(s, p, ag)
 			renderAgentSessionAndIssueOps(w, s, p, st, ag)
 
 			if len(ag.Tags) > 0 {
@@ -1108,7 +1119,38 @@ func updateAgentProfile(s *shell.Shell, st *agentsViewState, updated protocol.Ag
 	agentsStateMu.Unlock()
 }
 
+func marshalAgentForUndo(ag protocol.Agent) []byte {
+	if ag.Role == "" {
+		ag.Role = protocol.AgentRoleWorker
+	}
+	if ag.Mode == "" {
+		ag.Mode = protocol.AgentExecutionModeManaged
+	}
+	if ag.PersonaMode == "" {
+		ag.PersonaMode = protocol.PersonaModeAppend
+	}
+	if ag.Look.Build == "" {
+		ag.Look.Build = protocol.BuildBiped
+	}
+	if ag.Look.Head == "" {
+		ag.Look.Head = protocol.HeadRounded
+	}
+	raw, _ := json.Marshal(ag)
+	return raw
+}
+
 func deleteAgentByID(s *shell.Shell, st *agentsViewState, id string) {
+	var cachedJSON []byte
+	var removedName string
+	agentsStateMu.Lock()
+	for _, ag := range st.agents {
+		if ag.Id == id {
+			removedName = ag.Name
+			cachedJSON = marshalAgentForUndo(ag)
+			break
+		}
+	}
+	agentsStateMu.Unlock()
 	if s.Bridge != nil {
 		if _, err := s.Bridge.Call(context.Background(), protocol.EndpointAgentDelete.Op(), protocol.AgentDeleteInput{Id: id}); err != nil {
 			agentsStateMu.Lock()
@@ -1133,6 +1175,7 @@ func deleteAgentByID(s *shell.Shell, st *agentsViewState, id string) {
 	}
 	st.lastActionIsErr = false
 	agentsStateMu.Unlock()
+	notifyAgentDeletedUndo(s, st, removedName, cachedJSON)
 }
 
 func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *agentsViewState, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
@@ -1661,45 +1704,7 @@ func createNewAgent(s *shell.Shell, st *agentsViewState, roleStr, name, duty, ru
 }
 
 func adoptAgentTemplate(s *shell.Shell, st *agentsViewState, tpl protocol.AgentTemplate, runtimeID string) {
-	req := protocol.AgentTemplateInstallInput{Id: tpl.Id}
-	if tpl.Role != protocol.AgentRoleOrchestrator && runtimeID != "" {
-		rtCopy := runtimeID
-		req.Runtime = &rtCopy
-	}
-	var created *protocol.Agent
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "agent.template.install", req); err == nil && len(reply.Payload) > 0 {
-			var got protocol.Agent
-			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
-				created = &got
-			}
-		}
-	}
-
-	agentsStateMu.Lock()
-	if created == nil {
-		n := len(st.agents) + 1
-		code := fmt.Sprintf("W-%02d", n)
-		if tpl.Role == protocol.AgentRoleOrchestrator {
-			code = fmt.Sprintf("O-%02d", n)
-		}
-		ag := protocol.Agent{
-			Id:      fmt.Sprintf("%s-%d", tpl.Id, n),
-			Code:    code,
-			Name:    tpl.Name,
-			Role:    tpl.Role,
-			Mode:    protocol.AgentExecutionModeManaged,
-			Duty:    tpl.Duty,
-			Enabled: true,
-			Runtime: runtimeID,
-			Tags:    slices.Clone(tpl.Tags),
-			Look:    tpl.Look,
-		}
-		created = &ag
-	}
-	st.agents = append(st.agents, *created)
-	st.adoptedCount++
-	agentsStateMu.Unlock()
+	adoptAgentTemplateOptimistic(s, st, tpl, runtimeID)
 }
 
 func mergeSessionAgents(s *shell.Shell, existing []protocol.Agent) []protocol.Agent {

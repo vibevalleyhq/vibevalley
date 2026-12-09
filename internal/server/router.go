@@ -1003,30 +1003,12 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 		return gateway.EncodeResult(r.d.channel.UnreadList(ctx))
 
 	// ── Connectors ───────────────────────────────────────────────────────────
-	case protocol.EndpointConnectorLogin:
-		req, err := gateway.DecodeInput[protocol.ConnectorLoginInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.Login(ctx, req))
-	case protocol.EndpointConnectorVerify:
-		req, err := gateway.DecodeInput[protocol.ConnectorVerifyInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.Verify(ctx, req))
-	case protocol.EndpointConnectorLogout:
-		req, err := gateway.DecodeInput[protocol.ConnectorLogoutInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.Logout(ctx, req))
-	case protocol.EndpointConnectorChannelSet:
-		req, err := gateway.DecodeInput[protocol.ConnectorChannelSetInput](payload)
-		if err != nil {
-			return nil, err
-		}
-		return encodePair(r.d.connector.SetChannel(ctx, req))
+	case protocol.EndpointConnectorLogin,
+		protocol.EndpointConnectorVerify,
+		protocol.EndpointConnectorLogout,
+		protocol.EndpointConnectorChannelSet,
+		protocol.EndpointConnectorOutboxClear:
+		return r.dispatchConnector(ctx, id, payload)
 
 	// ── Media / Library / Attachments / Voice ────────────────────────────────
 	case protocol.EndpointMediaDialogueCreate:
@@ -1578,7 +1560,11 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 		if err != nil {
 			return nil, err
 		}
-		return encodePair(r.d.setting.Update(req))
+		res, apiErr := r.d.setting.Update(req)
+		if apiErr == nil && req.ConnectorOutbox != nil && req.ConnectorOutbox.AutoDropExcess && r.d.connector != nil {
+			r.d.connector.EnforceOutboxPolicyAll(ctx)
+		}
+		return encodePair(res, apiErr)
 	case protocol.EndpointServerHealthGet:
 		return gateway.EncodeResult(protocol.Health{Ok: true, Version: r.d.store.Version})
 	case protocol.EndpointDebugSnapshot:

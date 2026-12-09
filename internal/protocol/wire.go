@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"slices"
 	"strconv"
@@ -81,7 +82,8 @@ func (e *WireEnumParseError) Error() string {
 	return fmt.Sprintf("invalid %s value: %q", e.Type, e.Value)
 }
 
-func unmarshalWireEnum[T ~string](data []byte, typeName string, parse func(string) (T, bool), dst *T) error {
+// UnmarshalWireEnum decodes a JSON string and validates it through parse.
+func UnmarshalWireEnum[T ~string](data []byte, typeName string, parse func(string) (T, bool), dst *T) error {
 	var raw string
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return err
@@ -92,6 +94,10 @@ func unmarshalWireEnum[T ~string](data []byte, typeName string, parse func(strin
 	}
 	*dst = v
 	return nil
+}
+
+func unmarshalWireEnum[T ~string](data []byte, typeName string, parse func(string) (T, bool), dst *T) error {
+	return UnmarshalWireEnum(data, typeName, parse, dst)
 }
 
 // NonNilSlice returns s if non-nil, otherwise an initialized empty slice so JSON marshals `[]` instead of `null`.
@@ -115,10 +121,14 @@ func NonNilMap[K comparable, V any](m map[K]V) map[K]V {
 //go:fix inline
 func Ptr[T any](v T) *T { return new(v) }
 
-// isNullJSON reports whether raw is empty or JSON null.
-func isNullJSON(raw []byte) bool {
+// IsNullJSON reports whether raw is empty or JSON null.
+func IsNullJSON(raw []byte) bool {
 	trimmed := bytes.TrimSpace(raw)
 	return len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null"))
+}
+
+func isNullJSON(raw []byte) bool {
+	return IsNullJSON(raw)
 }
 
 // Caller represents who may call an endpoint.
@@ -187,3 +197,65 @@ type SubscriptionSpec struct {
 func (s SubscriptionSpec) Allows(caller Caller) bool {
 	return slices.Contains(s.Can, caller)
 }
+
+// UnmarshalStrictObject decodes data into dst disallowing unknown JSON fields and trailing data.
+func UnmarshalStrictObject(data []byte, dst any) error {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(dst); err != nil {
+		return err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return fmt.Errorf("unexpected trailing JSON data")
+	}
+	return nil
+}
+
+// IsEmptyOrNullJSONObject reports whether raw is empty, null, or `{}`.
+func IsEmptyOrNullJSONObject(raw []byte) bool {
+	if IsNullJSON(raw) {
+		return true
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	tok, err := dec.Token()
+	if err != nil || tok != json.Delim('{') {
+		return false
+	}
+	tok, err = dec.Token()
+	if err != nil || tok != json.Delim('}') {
+		return false
+	}
+	_, err = dec.Token()
+	return err == io.EOF
+}
+
+// MergeJSONObjects concatenates the top-level fields of two JSON object byte slices.
+func MergeJSONObjects(a, b []byte) ([]byte, error) {
+	at := bytes.TrimSpace(a)
+	bt := bytes.TrimSpace(b)
+	if len(at) < 2 || at[0] != '{' || at[len(at)-1] != '}' {
+		return nil, fmt.Errorf("MergeJSONObjects: left value is not a JSON object")
+	}
+	if len(bt) < 2 || bt[0] != '{' || bt[len(bt)-1] != '}' {
+		return nil, fmt.Errorf("MergeJSONObjects: right value is not a JSON object")
+	}
+	aInner := bytes.TrimSpace(at[1 : len(at)-1])
+	bInner := bytes.TrimSpace(bt[1 : len(bt)-1])
+	if len(aInner) == 0 {
+		return bt, nil
+	}
+	if len(bInner) == 0 {
+		return at, nil
+	}
+	out := make([]byte, 0, len(aInner)+len(bInner)+3)
+	out = append(out, '{')
+	out = append(out, aInner...)
+	out = append(out, ',')
+	out = append(out, bInner...)
+	out = append(out, '}')
+	return out, nil
+}
+
+func unmarshalStrictObject(data []byte, dst any) error { return UnmarshalStrictObject(data, dst) }
+func isEmptyOrNullJSONObject(raw []byte) bool          { return IsEmptyOrNullJSONObject(raw) }
+func mergeJSONObjects(a, b []byte) ([]byte, error)     { return MergeJSONObjects(a, b) }

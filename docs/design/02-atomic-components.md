@@ -36,5 +36,5 @@
   - `kit/ui/components/avatar.go` & `internal/desktop/shell/avatars.go`：渲染 `assets/avatars/` 头像，缺图退回首字母色块。
   - `kit/ui/components/engine_logo.go`：渲染 `assets/engines/` 环境徽标，缺图退回默认图标。
   - `kit/ui/components/papertrails.go` & `kit/ui/components/qr.go`：Papertrails 装饰元素与矢量二维码（配对远程门）。
-  - `internal/rich/`：流式 Markdown、文件链接、工单芯片（`issue_chip.go`）、GenUI 与安全沙箱小部件。
+  - `internal/client/rich/`：流式 Markdown、文件链接、工单芯片（`issue_chip.go`）、GenUI 与安全沙箱小部件。
 - **原生富表面（`kit/ui/surfaces/`）**：`viewer.go` 与 `hosts.go` 统一承接文件查看、Diff 审阅、Markdown 预览与嵌入式终端宿主。

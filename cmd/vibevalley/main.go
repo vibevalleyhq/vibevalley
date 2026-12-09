@@ -25,10 +25,12 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/cli"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/client/vdp"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/island"
+	"vibevalley.dev/vibevalley/internal/desktop/platform/updater"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
-	"vibevalley.dev/vibevalley/internal/desktop/vdp"
 	"vibevalley.dev/vibevalley/internal/desktop/views"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -225,7 +227,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 
 		if os.Getenv("VIBEVALLEY_NO_ISLAND") != "1" &&
 			app.Shell.Island != nil &&
-			app.Shell.Island.Backend() == platform.IslandBackendMyGoFlyout {
+			app.Shell.Island.Backend() == island.IslandBackendMyGoFlyout {
 			app.Host.OpenIslandFlyout(func() {
 				app.Shell.Island.RenderMyGoFlyout(time.Now().UnixMilli(), float64(time.Now().UnixMilli())/1000.0)
 			})
@@ -365,7 +367,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		sh.WakeSliceFromBackground(mask)
 	})
 	sh = shell.NewShellWithOptions(b, host, opts.Dark, shell.Options{NativeLocale: opts.NativeApp})
-	sh.SetUpdater(platform.NewUpdaterFromEnv(opts.HomeDir))
+	sh.SetUpdater(updater.NewUpdaterFromEnv(opts.HomeDir))
 	if opts.NativeApp {
 		mygo.App.OnLocaleChanged(func(lang string) {
 			sh.SyncFromAppLocale(lang)
@@ -475,10 +477,10 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 		OnCommandPalette: func() { sh.ToggleCommandPalette() },
 		OnToggleSidebar:  func() { sh.SidebarOpen = !sh.SidebarOpen; sh.BumpChrome() },
 		OnToggleIsland: func() {
-			if sh.IslandMode == platform.IslandHidden {
-				sh.IslandMode = platform.IslandCompact
+			if sh.IslandMode == island.IslandHidden {
+				sh.IslandMode = island.IslandCompact
 			} else {
-				sh.IslandMode = platform.IslandHidden
+				sh.IslandMode = island.IslandHidden
 			}
 			sh.BumpChrome()
 		},

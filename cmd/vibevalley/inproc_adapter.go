@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	kitcore "vibevalley.dev/vibevalley/kit/core"

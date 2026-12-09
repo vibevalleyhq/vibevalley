@@ -179,12 +179,14 @@ func newGatedSession() *gatedSession {
 	}
 }
 
-func (s *gatedSession) ID() string                     { return "gated-sess" }
-func (s *gatedSession) RuntimeID() string              { return "gated-rt" }
-func (s *gatedSession) Status() oarcore.SessionStatus  { return oarcore.StatusIdle }
-func (s *gatedSession) Events() <-chan oarcore.Event   { return s.events }
-func (s *gatedSession) Dispose(_ context.Context)      { s.closeOnce.Do(func() { s.closed.Store(true); close(s.events) }) }
-func (s *gatedSession) Abort(_ context.Context) error  { s.abortCount.Add(1); return nil }
+func (s *gatedSession) ID() string                    { return "gated-sess" }
+func (s *gatedSession) RuntimeID() string             { return "gated-rt" }
+func (s *gatedSession) Status() oarcore.SessionStatus { return oarcore.StatusIdle }
+func (s *gatedSession) Events() <-chan oarcore.Event  { return s.events }
+func (s *gatedSession) Dispose(_ context.Context) {
+	s.closeOnce.Do(func() { s.closed.Store(true); close(s.events) })
+}
+func (s *gatedSession) Abort(_ context.Context) error { s.abortCount.Add(1); return nil }
 func (s *gatedSession) Prompt(_ context.Context, _ []oarcore.ContentBlock) error {
 	if s.failPrompt.Load() {
 		return errors.New("prompt boom")

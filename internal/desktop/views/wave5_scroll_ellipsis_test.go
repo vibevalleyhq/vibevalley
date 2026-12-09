@@ -7,7 +7,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -367,7 +367,11 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 		t.Fatalf("expected MiddlePathText to render full path for native truncation, texts=%v", tester.Texts())
 	}
 
-	// 2. components.Tabs in projects-companion-tabbar switches tabs cleanly.
+	// 2. components.Tabs in projects-companion-tabbar switches tabs cleanly, and Git sub-bar switches to commits.
+	if err := tester.Click("right-tab-changes"); err != nil {
+		t.Fatalf("click right-tab-changes: %v", err)
+	}
+	tester.Frame()
 	if err := tester.Click("right-tab-commits"); err != nil {
 		t.Fatalf("click right-tab-commits: %v", err)
 	}
@@ -376,7 +380,7 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 	gotTab := st.ActiveRightTab
 	st.mu.Unlock()
 	if gotTab != rightTabCommits {
-		t.Fatalf("expected ActiveRightTab=%q after clicking paper Tabs item, got %q", rightTabCommits, gotTab)
+		t.Fatalf("expected ActiveRightTab=%q after clicking Git sub-bar commits, got %q", rightTabCommits, gotTab)
 	}
 
 	// 3. components.EllipsisText keeps 120-char channel titles bounded inside channel-sidebar.

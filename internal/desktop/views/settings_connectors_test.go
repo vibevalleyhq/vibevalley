@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/internal/desktop/bridge"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -203,5 +203,61 @@ func TestSettingsConnectorsWeixinQRAndCanonicalIDs(t *testing.T) {
 
 	if untracked := tester.Untracked(); len(untracked) != 0 {
 		t.Fatalf("unexpected untracked signals: %+v", untracked)
+	}
+}
+
+func TestSettingsConnectorOutboxClearAndAutoDropToggle(t *testing.T) {
+	tr := &connectorRecordingTransport{}
+	b := bridge.NewBridge(nil)
+	if err := b.AttachEmbedded(tr); err != nil {
+		t.Fatalf("AttachEmbedded: %v", err)
+	}
+	user := "user@im.wechat"
+	ch := "general"
+	b.ApplyBundle(protocol.SliceMaskCollab, protocol.SliceBundle{
+		Seq: 1,
+		Collab: protocol.CollabSlice{
+			Seq: 1,
+			Connectors: []protocol.ConnectorStatus{
+				{Id: protocol.ConnectorIDWeixin, State: protocol.ConnectorStateConnected, User: &user, Channel: &ch, Pending: 42},
+				{Id: protocol.ConnectorIDFeishu, State: protocol.ConnectorStateOff},
+				{Id: protocol.ConnectorIDQq, State: protocol.ConnectorStateOff},
+			},
+		},
+	})
+
+	sh := shell.NewShell(b, platform.NewHost(), false)
+	wb := NewWorkbench()
+	wb.Bind(sh)
+	wb.SettingsTab = "connectors"
+	sh.Navigate(string(shell.RouteSettings))
+
+	tester := myui.NewTester(sh.View, 1280, 960)
+	tester.Frame()
+
+	if err := tester.Click("connector-clear-outbox-weixin"); err != nil {
+		t.Fatalf("click connector-clear-outbox-weixin: %v", err)
+	}
+	tester.Frame()
+	clearCall, ok := tr.lastCallFor(protocol.EndpointConnectorOutboxClear.Op())
+	if !ok {
+		t.Fatalf("expected connector.outbox.clear RPC")
+	}
+	var clearReq protocol.ConnectorOutboxClearInput
+	if err := json.Unmarshal(clearCall.Payload, &clearReq); err != nil || clearReq.Id != "weixin" {
+		t.Fatalf("expected connector.outbox.clear id=weixin, got %q", string(clearCall.Payload))
+	}
+
+	if err := tester.Click("connector-outbox-auto-drop-toggle"); err != nil {
+		t.Fatalf("click connector-outbox-auto-drop-toggle: %v", err)
+	}
+	tester.Frame()
+	updCall, ok := tr.lastCallFor(protocol.EndpointSettingUpdate.Op())
+	if !ok {
+		t.Fatalf("expected setting.update RPC on auto-drop toggle")
+	}
+	var updReq protocol.SettingsUpdate
+	if err := json.Unmarshal(updCall.Payload, &updReq); err != nil || updReq.ConnectorOutbox == nil || !updReq.ConnectorOutbox.AutoDropExcess {
+		t.Fatalf("expected setting.update with connectorOutbox.autoDropExcess=true, got %q", string(updCall.Payload))
 	}
 }
