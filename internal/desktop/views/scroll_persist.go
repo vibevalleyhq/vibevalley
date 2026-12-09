@@ -650,7 +650,7 @@ func (w *Workbench) renderBoardKanbanPersistent(s *shell.Shell, p components.Pal
 							}).
 							OnDrop(func(d boardCardDrag, _ myui.Point) {
 								w.clearBoardPointerDrag(s)
-								w.MoveOrPlaceIssue(s, d.ID, d.From, colStatus, "")
+								w.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), colStatus, "")
 							}).
 							Children(func() {
 								myui.Dynamic(func() {

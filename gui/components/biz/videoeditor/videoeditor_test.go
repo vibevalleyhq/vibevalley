@@ -142,3 +142,88 @@ func TestTimelineBarTransportAndKeyframeControls(t *testing.T) {
 		t.Fatalf("unexpected static effects: %v", s)
 	}
 }
+
+func TestInspectorPanelTabsNodeSelectionAndSteppers(t *testing.T) {
+	activeTab := myui.NewSignal("inspector")
+	searchSig := myui.NewSignal("")
+	fillSig := myui.NewSignal("#7B5CE8")
+	textSig := myui.NewSignal("Hero Title")
+
+	var selectedNode, appliedFill, appliedText string
+	var stepXDelta, seekSecs float64
+	evalHits := 0
+
+	rows := []videoeditor.InspectorOutlineRow{
+		{ID: "root", Kind: "group", Summary: "1280x720", Depth: 0, X: 0, Y: 0, W: 1280, H: 720, Opacity: 1.0},
+		{ID: "title", Kind: "txt", Summary: "Hero Title", Depth: 1, X: 40, Y: 80, W: 400, H: 60, Opacity: 0.9, FillHex: "#7B5CE8", TextOrLabel: "Hero Title"},
+	}
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			videoeditor.InspectorPanel(design.LightPalette, videoeditor.InspectorProps{
+				ActiveTab:      activeTab.Get(),
+				OnSelectTab:    func(next string) { activeTab.Set(next) },
+				OutlineSearch:  searchSig,
+				PropFillInput:  fillSig,
+				PropTextInput:  textSig,
+				ReadRows:       func() []videoeditor.InspectorOutlineRow { return rows },
+				SelectedNodeID: "title",
+				OnSelectNode:   func(row videoeditor.InspectorOutlineRow) { selectedNode = row.ID },
+				OnStepX:        func(_ videoeditor.InspectorOutlineRow, delta float64) { stepXDelta += delta },
+				OnApplyFill:    func(_ videoeditor.InspectorOutlineRow, hex string) { appliedFill = hex },
+				OnApplyText:    func(_ videoeditor.InspectorOutlineRow, text string) { appliedText = text },
+				ActiveFile:     "scenes/main.js",
+				ScriptLang:     "javascript",
+				ActiveScript:   "export default { duration: 4 };",
+				OnEvaluateScript: func() {
+					evalHits++
+				},
+				ExportDigest: "abcdef0123456789deadbeef",
+				ExportBytes:  4096,
+				ActivityLogs: []videoeditor.InspectorActivityEntry{
+					{Message: "Evaluated scene", AtSecs: 1.25},
+				},
+				OnSeekActivity: func(atSecs float64) { seekSecs = atSecs },
+			})
+		})
+	}, 360, 760)
+	defer tester.Close()
+	tester.Frame()
+
+	for _, lbl := range []string{"dolly-node-root", "video-prop-x-inc", "video-prop-apply-fill", "video-prop-apply-text"} {
+		if err := tester.Click(lbl); err != nil {
+			t.Fatalf("click %s: %v", lbl, err)
+		}
+	}
+	if selectedNode != "root" || stepXDelta != 1 || appliedFill != "#7B5CE8" || appliedText != "Hero Title" {
+		t.Fatalf("unexpected inspector callbacks: node=%q dx=%v fill=%q text=%q", selectedNode, stepXDelta, appliedFill, appliedText)
+	}
+
+	if err := tester.Click("Dolly Script"); err != nil {
+		t.Fatalf("click Dolly Script: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("video-eval-script"); err != nil {
+		t.Fatalf("click video-eval-script: %v", err)
+	}
+	if evalHits != 1 {
+		t.Fatalf("expected evalHits=1, got %d", evalHits)
+	}
+
+	if err := tester.Click("Dolly Activity"); err != nil {
+		t.Fatalf("click Dolly Activity: %v", err)
+	}
+	tester.Frame()
+	if err := tester.Click("video-activity-0"); err != nil {
+		t.Fatalf("click video-activity-0: %v", err)
+	}
+	if seekSecs != 1.25 {
+		t.Fatalf("expected seekSecs=1.25, got %v", seekSecs)
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}

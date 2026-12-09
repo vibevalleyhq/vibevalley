@@ -25,7 +25,6 @@ import (
 	"vibevalley.dev/vibevalley/kit/dolly"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/surfaces"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/kit/vfs"
 )
 
@@ -1334,376 +1333,152 @@ func renderDollyInspectorPanel(
 	exportBytes int,
 	logs []dollyActivityEntry,
 ) {
-	myui.Column().
-		Label("video-inspector-pane").
-		Style(
-			style.Width(332),
-			style.NoShrink(true),
-			style.Height(style.Percent(100)),
-			style.Background(p.Elevated),
-			style.BorderWidth(0, 0, 0, 1),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			myui.Row().
-				Style(
-					style.Height(40),
-					style.PaddingX(10),
-					style.Align(style.Center),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					segmentedTabs([]labeledSegment{
-						{ID: "inspector", Display: locales.VideoInspector(), TestLabel: "Dolly Inspector", Icon: "indent"},
-						{ID: "code", Display: locales.VideoScript(), TestLabel: "Dolly Script", Icon: "terminal"},
-						{ID: "activity", Display: locales.VideoActivity(), TestLabel: "Dolly Activity", Icon: "log"},
-					}, activeTab, true, func(next string) {
-						st.mu.Lock()
-						st.InspectorTab = next
-						st.mu.Unlock()
-						st.bump(s)
-					}, p)
-				})
-
-			switch activeTab {
-			case "code":
-				renderDollyScriptTab(p, s, st, proj, activeFile, activeScript)
-			case "activity":
-				renderDollyActivityTab(p, s, st, proj, exportDigest, exportBytes, logs)
-			default:
-				renderDollyNodesTab(p, s, st, proj, selectedNodeID)
-			}
+	actLogs := make([]bizvideo.InspectorActivityEntry, 0, len(logs))
+	for _, entry := range logs {
+		actLogs = append(actLogs, bizvideo.InspectorActivityEntry{
+			Message: entry.Message,
+			AtSecs:  entry.AtSecs,
 		})
-}
+	}
 
-func renderDollyNodesTab(p components.Palette, s *shell.Shell, st *videoViewState, proj *dollyCatalogEntry, selectedNodeID string) {
-	myui.Dynamic(func() {
-		q := strings.TrimSpace(strings.ToLower(st.OutlineSearch.Get()))
+	nodeMap := map[string]*dolly.DollyNode{}
+	readRows := func() []bizvideo.InspectorOutlineRow {
 		rows := flattenDollyOutline(&proj.Spec.Root, 0)
-		filtered := make([]dollyOutlineRow, 0, len(rows))
-		var selectedRow *dollyOutlineRow
-		for i := range rows {
-			r := rows[i]
-			if q != "" && !strings.Contains(strings.ToLower(r.ID+" "+r.Kind+" "+r.Summary), q) {
-				continue
+		clear(nodeMap)
+		out := make([]bizvideo.InspectorOutlineRow, 0, len(rows))
+		for _, r := range rows {
+			nodeMap[r.ID] = r.NodePtr
+			txt := ""
+			if r.NodePtr != nil {
+				txt = r.NodePtr.Text
+				if txt == "" {
+					txt = r.NodePtr.Label
+				}
 			}
-			filtered = append(filtered, r)
-			if r.ID == selectedNodeID {
-				cp := r
-				selectedRow = &cp
-			}
-		}
-		if selectedRow == nil && len(filtered) > 0 {
-			cp := filtered[0]
-			selectedRow = &cp
-		}
-
-		myui.Column().Label("video-inspector-nodes").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-			myui.Box().Style(style.Padding(8, 10, 8, 10), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
-				components.SearchField(st.OutlineSearch, locales.VideoFilterSceneNodes(), p)
+			out = append(out, bizvideo.InspectorOutlineRow{
+				ID:          r.ID,
+				Kind:        r.Kind,
+				Summary:     r.Summary,
+				Depth:       r.Depth,
+				X:           r.X,
+				Y:           r.Y,
+				W:           r.W,
+				H:           r.H,
+				Opacity:     r.Opacity,
+				Rotation:    r.Rotation,
+				FillHex:     r.FillHex,
+				TextOrLabel: txt,
 			})
+		}
+		return out
+	}
 
-			components.ScrollContainer(p, func() {
-				myui.Column().Style(style.Padding(8), style.Gap(2), style.Width(style.Percent(100))).Children(func() {
-					for _, row := range filtered {
-						r := row
-						isSel := selectedRow != nil && selectedRow.ID == r.ID
-						bg := style.Transparent
-						if isSel {
-							bg = p.Selected
-						}
-						myui.ButtonBase().
-							Label("dolly-node-"+r.ID).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Padding(5, 8, 5, float32(8+min(r.Depth, 5)*12)),
-								style.Gap(6),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-								style.Radius(5),
-								style.Background(bg),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								st.mu.Lock()
-								st.SelectedNodeID = r.ID
-								st.SyncedPropNodeID = r.ID
-								st.PropFillInput.Set(r.FillHex)
-								txt := ""
-								if r.NodePtr != nil {
-									txt = r.NodePtr.Text
-									if txt == "" {
-										txt = r.NodePtr.Label
-									}
-								}
-								st.PropTextInput.Set(txt)
-								st.mu.Unlock()
-								st.bump(s)
-							}).
-							Children(func() {
-								myui.Text(r.Kind+" · "+r.ID).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(11.5),
-									style.FontWeight(400),
-									style.TextColor(p.Ink),
-									style.SingleLine(true),
-								)
-								if r.Summary != "" {
-									myui.Text(r.Summary).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(10),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
-								}
-							})
-					}
-				})
-			}).Style(style.Grow(1), style.MinHeight(0))
+	applyProp := func(row bizvideo.InspectorOutlineRow, fn func(node *dolly.DollyNode)) {
+		node := nodeMap[row.ID]
+		if node == nil {
+			return
+		}
+		st.mu.Lock()
+		fn(node)
+		st.mu.Unlock()
+		st.bump(s)
+	}
 
-			// Live Node Property Editor updating the DollyHost stage immediately
-			if selectedRow != nil && selectedRow.NodePtr != nil {
-				node := selectedRow.NodePtr
-				myui.Column().
-					Label("video-selected-node-card").
-					Style(
-						style.NoShrink(true),
-						style.Padding(10, 12, 12, 12),
-						style.Gap(6),
-						style.Background(p.Page),
-						style.BorderWidth(1, 0, 0, 0),
-						style.BorderColor(p.Line),
-					).
-					Children(func() {
-						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Textf("%s (%s)", selectedRow.Kind, selectedRow.ID).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(12),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-							)
-							components.PillBadge(fmt.Sprintf("depth %d", selectedRow.Depth), p)
-						})
-
-						// Live numeric steppers wired via kit/dolly.ApplyPropertyOverride
-						renderNodePropStepper(p, s, st, "X", fmt.Sprintf("%.0f", selectedRow.X), "video-prop-x", func(delta float64) {
-							next := selectedRow.X + delta*10
-							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".x", next); err != nil {
-								node.X = dolly.StaticNum(next)
-							}
-						})
-						renderNodePropStepper(p, s, st, "Y", fmt.Sprintf("%.0f", selectedRow.Y), "video-prop-y", func(delta float64) {
-							next := selectedRow.Y + delta*10
-							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".y", next); err != nil {
-								node.Y = dolly.StaticNum(next)
-							}
-						})
-						renderNodePropStepper(p, s, st, "W / H", fmt.Sprintf("%.0f×%.0f", selectedRow.W, selectedRow.H), "video-prop-wh", func(delta float64) {
-							nw := math.Max(10, selectedRow.W+delta*10)
-							nh := math.Max(10, selectedRow.H+delta*10)
-							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".width", nw); err != nil {
-								node.Width = new(nw)
-							}
-							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".height", nh); err != nil {
-								node.Height = new(nh)
-							}
-						})
-						renderNodePropStepper(p, s, st, "Opacity", fmt.Sprintf("%.2f", selectedRow.Opacity), "video-prop-opacity", func(delta float64) {
-							next := math.Max(0.05, math.Min(1.0, selectedRow.Opacity+delta*0.1))
-							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".opacity", next); err != nil {
-								node.Opacity = dolly.StaticNum(next)
-							}
-						})
-						renderNodePropStepper(p, s, st, "Rotate", fmt.Sprintf("%.0f°", selectedRow.Rotation), "video-prop-rot", func(delta float64) {
-							next := selectedRow.Rotation + delta*15
-							if err := dolly.ApplyPropertyOverride(proj.Spec, selectedRow.ID+".rotation", next); err != nil {
-								node.Rotation = dolly.StaticNum(next)
-							}
-						})
-
-						// Live Fill Color & Text editor
-						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							myui.Text("Fill").Style(style.Width(48), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-							components.TextField(st.PropFillInput, "#7B5CE8", p).Label("video-prop-fill-input").Style(style.Grow(1), style.Height(24))
-							components.ActionButton(locales.VideoApply(), components.ButtonSecondary, p).
-								Label("video-prop-apply-fill").
-								Style(style.Height(24), style.PaddingX(8)).
-								OnClick(func() {
-									hex := strings.TrimSpace(st.PropFillInput.Get())
-									if hex != "" {
-										st.mu.Lock()
-										node.Fill = &dolly.DollyPaint{Color: hex}
-										st.mu.Unlock()
-										st.bump(s)
-									}
-								})
-						})
-
-						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							myui.Text("Text").Style(style.Width(48), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-							components.TextField(st.PropTextInput, locales.VideoNodeText(), p).Label("video-prop-text-input").Style(style.Grow(1), style.Height(24))
-							components.ActionButton(locales.VideoSet(), components.ButtonSecondary, p).
-								Label("video-prop-apply-text").
-								Style(style.Height(24), style.PaddingX(8)).
-								OnClick(func() {
-									val := st.PropTextInput.Get()
-									st.mu.Lock()
-									if node.Kind == "txt" {
-										node.Text = val
-									} else {
-										node.Label = val
-									}
-									st.mu.Unlock()
-									st.bump(s)
-								})
-						})
-					})
-			}
-		})
-	})
-}
-
-func renderNodePropStepper(
-	p components.Palette,
-	s *shell.Shell,
-	st *videoViewState,
-	label string,
-	valueText string,
-	baseID string,
-	apply func(delta float64),
-) {
-	bizvideo.PropStepper(p, bizvideo.PropStepperProps{
-		Label:     label,
-		ValueText: valueText,
-		BaseID:    baseID,
-		OnStep: func(delta float64) {
+	bizvideo.InspectorPanel(p, bizvideo.InspectorProps{
+		ActiveTab: activeTab,
+		OnSelectTab: func(next string) {
 			st.mu.Lock()
-			apply(delta)
+			st.InspectorTab = next
 			st.mu.Unlock()
 			st.bump(s)
 		},
-	})
-}
-
-func renderDollyScriptTab(p components.Palette, s *shell.Shell, st *videoViewState, proj *dollyCatalogEntry, activeFile, activeScript string) {
-	lang := detectShikiLanguage(activeFile)
-	if lang == "go" {
-		lang = "javascript"
-	}
-	myui.Column().Label("video-script-tab").Style(style.Grow(1), style.MinHeight(0)).Children(func() {
-		myui.Row().
-			Style(
-				style.NoShrink(true),
-				style.Padding(8, 10, 8, 10),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.BorderWidth(0, 0, 1, 0),
-				style.BorderColor(p.Line),
-			).
-			Children(func() {
-				myui.Text(activeFile).Style(
-					style.Font(components.DefaultTypography.Mono),
-					style.FontSize(11.5),
-					style.TextColor(p.Muted),
-				)
-				components.ActionButtonWithIcon("play", locales.VideoEvaluate(), components.ButtonSecondary, p).
-					Label("video-eval-script").
-					Style(style.Height(24), style.PaddingX(8)).
-					OnClick(func() {
-						st.evaluateProjectScript(s, proj, p.Dark)
-					})
-			})
-
-		components.ScrollContainer(p, func() {
-			myui.Box().Style(style.Padding(10)).Children(func() {
-				widgets.CodeBlock(p, widgets.CodeBlockOptions{
-					Language:        lang,
-					Code:            activeScript,
-					Highlight:       widgets.ShikiHighlight,
-					ShowLineNumbers: true,
-					OnCopy: func(code string) {
-						platform.ClipboardWrite(code)
-					},
-				})
-			})
-		}).Style(style.Grow(1), style.MinHeight(0))
-	})
-}
-
-func renderDollyActivityTab(
-	p components.Palette,
-	s *shell.Shell,
-	st *videoViewState,
-	proj *dollyCatalogEntry,
-	exportDigest string,
-	exportBytes int,
-	logs []dollyActivityEntry,
-) {
-	myui.Column().Label("video-activity-tab").Style(style.Grow(1), style.MinHeight(0), style.Padding(10), style.Gap(8)).Children(func() {
-		if exportDigest != "" {
-			components.Card(p, func() {
-				myui.Text(locales.VideoLatestExportDigest()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-				)
-				myui.Textf("SHA256: %s… (%d bytes)", exportDigest[:min(16, len(exportDigest))], exportBytes).Style(
-					style.Font(components.DefaultTypography.Mono),
-					style.FontSize(11),
-					style.TextColor(p.OkInk),
-				)
-			})
-		}
-
-		components.ScrollContainer(p, func() {
-			myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-				for idx, entry := range logs {
-					e := entry
-					myui.ButtonBase().
-						Label(fmt.Sprintf("video-activity-%d", idx)).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Width(style.Percent(100)),
-							style.Padding(8),
-							style.Gap(8),
-							style.Align(style.Center),
-							style.Justify(style.SpaceBetween),
-							style.Radius(6),
-							style.Background(p.Page),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Cursor(style.CursorPointer),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							st.seekTo(s, proj, e.AtSecs)
-						}).
-						Children(func() {
-							myui.Text(e.Message).Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.TextColor(p.Ink),
-							)
-							myui.Textf("t=%.2fs", e.AtSecs).Style(
-								style.Font(components.DefaultTypography.Mono),
-								style.FontSize(10.5),
-								style.TextColor(p.Faint),
-								style.SingleLine(true),
-							)
-						})
+		OutlineSearch:  st.OutlineSearch,
+		PropFillInput:  st.PropFillInput,
+		PropTextInput:  st.PropTextInput,
+		ReadRows:       readRows,
+		SelectedNodeID: selectedNodeID,
+		OnSelectNode: func(row bizvideo.InspectorOutlineRow) {
+			st.mu.Lock()
+			st.SelectedNodeID = row.ID
+			st.SyncedPropNodeID = row.ID
+			st.PropFillInput.Set(row.FillHex)
+			st.PropTextInput.Set(row.TextOrLabel)
+			st.mu.Unlock()
+			st.bump(s)
+		},
+		OnStepX: func(row bizvideo.InspectorOutlineRow, delta float64) {
+			applyProp(row, func(node *dolly.DollyNode) {
+				next := row.X + delta*10
+				if err := dolly.ApplyPropertyOverride(proj.Spec, row.ID+".x", next); err != nil {
+					node.X = dolly.StaticNum(next)
 				}
 			})
-		}).Style(style.Grow(1), style.MinHeight(0))
+		},
+		OnStepY: func(row bizvideo.InspectorOutlineRow, delta float64) {
+			applyProp(row, func(node *dolly.DollyNode) {
+				next := row.Y + delta*10
+				if err := dolly.ApplyPropertyOverride(proj.Spec, row.ID+".y", next); err != nil {
+					node.Y = dolly.StaticNum(next)
+				}
+			})
+		},
+		OnStepWH: func(row bizvideo.InspectorOutlineRow, delta float64) {
+			applyProp(row, func(node *dolly.DollyNode) {
+				nw := math.Max(10, row.W+delta*10)
+				nh := math.Max(10, row.H+delta*10)
+				if err := dolly.ApplyPropertyOverride(proj.Spec, row.ID+".width", nw); err != nil {
+					node.Width = new(nw)
+				}
+				if err := dolly.ApplyPropertyOverride(proj.Spec, row.ID+".height", nh); err != nil {
+					node.Height = new(nh)
+				}
+			})
+		},
+		OnStepOpacity: func(row bizvideo.InspectorOutlineRow, delta float64) {
+			applyProp(row, func(node *dolly.DollyNode) {
+				next := math.Max(0.05, math.Min(1.0, row.Opacity+delta*0.1))
+				if err := dolly.ApplyPropertyOverride(proj.Spec, row.ID+".opacity", next); err != nil {
+					node.Opacity = dolly.StaticNum(next)
+				}
+			})
+		},
+		OnStepRotation: func(row bizvideo.InspectorOutlineRow, delta float64) {
+			applyProp(row, func(node *dolly.DollyNode) {
+				next := row.Rotation + delta*15
+				if err := dolly.ApplyPropertyOverride(proj.Spec, row.ID+".rotation", next); err != nil {
+					node.Rotation = dolly.StaticNum(next)
+				}
+			})
+		},
+		OnApplyFill: func(row bizvideo.InspectorOutlineRow, hex string) {
+			applyProp(row, func(node *dolly.DollyNode) {
+				node.Fill = &dolly.DollyPaint{Color: hex}
+			})
+		},
+		OnApplyText: func(row bizvideo.InspectorOutlineRow, text string) {
+			applyProp(row, func(node *dolly.DollyNode) {
+				if node.Kind == "txt" {
+					node.Text = text
+				} else {
+					node.Label = text
+				}
+			})
+		},
+		ActiveFile:   activeFile,
+		ScriptLang:   detectShikiLanguage(activeFile),
+		ActiveScript: activeScript,
+		OnEvaluateScript: func() {
+			st.evaluateProjectScript(s, proj, p.Dark)
+		},
+		OnCopyScript: func(code string) {
+			platform.ClipboardWrite(code)
+		},
+		ExportDigest: exportDigest,
+		ExportBytes:  exportBytes,
+		ActivityLogs: actLogs,
+		OnSeekActivity: func(atSecs float64) {
+			st.seekTo(s, proj, atSecs)
+		},
 	})
 }
 

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
@@ -20,12 +21,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// boardCardDrag is the typed drag payload carried by mygo/ui Element.Drag / OnDrop
-// for native pointer drag-and-drop across Kanban lanes and intra-lane card slots.
-type boardCardDrag struct {
-	ID   protocol.IssueId
-	From protocol.IssueStatus
-}
+// boardCardDrag aliases the pure business drag payload carried by mygo/ui Element.Drag / OnDrop.
+type boardCardDrag = bizboard.CardDrag
 
 // MoveOrPlaceIssue dispatches an optimistic cross-lane status move (with optional slot
 // placement before `before`) or an intra-lane reorder via `issue.update{Before}`.

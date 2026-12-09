@@ -116,3 +116,79 @@ func TestSidebarKeyedReuseAndMenuZeroListRebuild(t *testing.T) {
 		t.Fatalf("unexpected static effects: %v", s)
 	}
 }
+
+func TestFilesPaneTreeAndOpenFileTabs(t *testing.T) {
+	var toggledDir, openedFile, selectedTab, closedTab string
+	collapseHits := 0
+	backHits := 0
+	activeFile := myui.NewSignal("")
+
+	tree := []workspace.FileTreeNode{
+		{
+			ID:        "src",
+			Slug:      "src",
+			Label:     "src",
+			IsDir:     true,
+			GitStatus: "M",
+			Children: []workspace.FileTreeNode{
+				{ID: "src/main.go", Slug: "src-main-go", Label: "main.go", GitStatus: "A"},
+			},
+		},
+	}
+	openFiles := []workspace.OpenFileTab{
+		{Path: "src/main.go", Title: "main.go", Slug: "main-go"},
+		{Path: "README.md", Title: "README.md", Slug: "readme-md"},
+	}
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			workspace.FilesPane(components.LightPalette, workspace.FilesPaneProps{
+				RepoName:       "vibevalley",
+				Tree:           tree,
+				ExpandedDirs:   map[string]bool{"src": true},
+				OpenFiles:      openFiles,
+				ActiveOpenFile: activeFile.Get(),
+				RenderOpenFile: func(tab workspace.OpenFileTab) {
+					myui.Text("viewer:" + tab.Path)
+				},
+				OnBackToTree:     func() { backHits++ },
+				OnSelectOpenFile: func(path string) { selectedTab = path },
+				OnCloseOpenFile:  func(path string) { closedTab = path },
+				OnCollapseAll:    func() { collapseHits++ },
+				OnToggleDir:      func(id string) { toggledDir = id },
+				OnOpenFile:       func(id string) { openedFile = id },
+			})
+		})
+	}, 420, 520)
+	defer tester.Close()
+	tester.Frame()
+
+	for _, lbl := range []string{"tree-node-src", "tree-node-src-main-go", "right-files-collapse-all"} {
+		if err := tester.Click(lbl); err != nil {
+			t.Fatalf("click %s: %v", lbl, err)
+		}
+	}
+	if toggledDir != "src" || openedFile != "src/main.go" || collapseHits != 1 {
+		t.Fatalf("unexpected tree callbacks: dir=%q file=%q collapse=%d", toggledDir, openedFile, collapseHits)
+	}
+
+	activeFile.Set("src/main.go")
+	tester.Frame()
+	if _, ok := tester.Find("viewer:src/main.go"); !ok {
+		t.Fatalf("expected RenderOpenFile slot for src/main.go")
+	}
+	for _, lbl := range []string{"open-file-tab-readme-md", "close-open-file-main-go", "right-files-back-tree"} {
+		if err := tester.Click(lbl); err != nil {
+			t.Fatalf("click %s: %v", lbl, err)
+		}
+	}
+	if selectedTab != "README.md" || closedTab != "src/main.go" || backHits != 1 {
+		t.Fatalf("unexpected open-file callbacks: select=%q close=%q back=%d", selectedTab, closedTab, backHits)
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}

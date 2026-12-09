@@ -14,6 +14,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -1101,117 +1102,44 @@ func (w *Workbench) renderBoardView(s *shell.Shell) {
 }
 
 func (w *Workbench) renderBoardTriageBanner(s *shell.Shell, p components.Palette, items []protocol.BacklogTriageSuggestion) {
-	myui.Column().
-		Label("board-triage-banner").
-		Style(
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			style.Padding(8, 16, 8, 16),
-			style.Gap(6),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			myui.Textf("%s (%d)", locales.BoardTriageSuggestions(), len(items)).Style(
-				style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
-			for _, item := range items {
-				it := item
-				myui.Row().
-					Label("board-triage-item-"+it.Id).
-					Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
-					Children(func() {
-						myui.Textf("#%d %s — %s", it.IssueNumber, it.IssueTitle, it.Summary).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							components.ActionButton(locales.BoardConfirmTriage(), components.ButtonPrimary, p).
-								Label("board-triage-confirm-" + it.Id).
-								OnClick(func() {
-									w.ConfirmBoardTriage(s, it.Id)
-								})
-							components.ActionButton(locales.BoardDismissTriage(), components.ButtonGhost, p).
-								Label("board-triage-dismiss-" + it.Id).
-								OnClick(func() {
-									w.DismissBoardTriage(s, it.Id)
-								})
-						})
-					})
-			}
-		})
+	triageItems := make([]bizboard.TriageItem, len(items))
+	for i, it := range items {
+		triageItems[i] = bizboard.TriageItem{
+			ID:          it.Id,
+			IssueNumber: it.IssueNumber,
+			IssueTitle:  it.IssueTitle,
+			Summary:     it.Summary,
+		}
+	}
+	bizboard.TriageBanner(p, bizboard.TriageBannerProps{
+		Items:     triageItems,
+		OnConfirm: func(id string) { w.ConfirmBoardTriage(s, id) },
+		OnDismiss: func(id string) { w.DismissBoardTriage(s, id) },
+	})
 }
 
 func (w *Workbench) renderBoardFilterBar(s *shell.Shell, p components.Palette, board *protocol.BoardSlice, scope, repoFilter string) {
-	repos := collectBoardRepos(board.Issues)
-	myui.Row().
-		Label("board-filter-bar").
-		Style(
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			style.PaddingX(16),
-			style.PaddingY(7),
-			style.Gap(10),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			segmentedTabs([]labeledSegment{
-				{ID: "all", Display: locales.CommonAll(), TestLabel: "Scope All"},
-				{ID: "active", Display: locales.BoardActive(), TestLabel: "Scope Active"},
-				{ID: "backlog", Display: locales.BoardBacklog(), TestLabel: "Scope Backlog"},
-				{ID: "closed", Display: locales.BoardClosed(), TestLabel: "Scope Closed"},
-			}, scope, false, func(next string) {
-				w.mu.Lock()
-				w.BoardScope = next
-				w.mu.Unlock()
-				s.Bump()
-			}, p)
-
-			if len(repos) > 0 {
-				myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line))
-				for _, rp := range repos {
-					repoName := rp
-					active := repoFilter == repoName
-					bg := p.Elevated
-					fg := p.Muted
-					border := p.ShellBorder
-					if active {
-						bg = p.OkSoft
-						fg = p.OkInk
-						border = p.Accent.Alpha(0.4)
-					}
-					myui.ButtonBase().Label("repo-filter-"+repoName).Style(
-						style.Height(24),
-						style.PaddingX(8),
-						style.Align(style.Center),
-						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.SM),
-						style.Background(bg),
-						style.BorderWidth(1),
-						style.BorderColor(border),
-						style.Cursor(style.CursorPointer),
-					).OnClick(func() {
-						w.mu.Lock()
-						if w.BoardRepoFilter == repoName {
-							w.BoardRepoFilter = ""
-						} else {
-							w.BoardRepoFilter = repoName
-						}
-						w.mu.Unlock()
-						s.Bump()
-					}).Children(func() {
-						myui.Text(repoName).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(500),
-							style.TextColor(fg),
-							style.SingleLine(true),
-						)
-					})
-				}
+	bizboard.FilterBar(p, bizboard.FilterBarProps{
+		Scope:      scope,
+		RepoFilter: repoFilter,
+		Repos:      collectBoardRepos(board.Issues),
+		OnChangeScope: func(next string) {
+			w.mu.Lock()
+			w.BoardScope = next
+			w.mu.Unlock()
+			s.Bump()
+		},
+		OnToggleRepo: func(repoName string) {
+			w.mu.Lock()
+			if w.BoardRepoFilter == repoName {
+				w.BoardRepoFilter = ""
+			} else {
+				w.BoardRepoFilter = repoName
 			}
-		})
+			w.mu.Unlock()
+			s.Bump()
+		},
+	})
 }
 
 func (w *Workbench) renderBoardDragBanner(s *shell.Shell, p components.Palette, drag BoardDragState) {
@@ -1219,32 +1147,12 @@ func (w *Workbench) renderBoardDragBanner(s *shell.Shell, p components.Palette, 
 	if drag.Phase == DragDropTarget {
 		phaseText = fmt.Sprintf("%s: %s", locales.BoardDropTarget(), issueStatusLabel(s, drag.HoverStatus))
 	}
-	myui.Row().
-		Label("board-drag-banner").
-		Style(
-			style.PaddingX(16),
-			style.PaddingY(7),
-			style.Gap(10),
-			style.Align(style.Center),
-			style.Justify(style.SpaceBetween),
-			style.Background(p.WarnSoft),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Wheat.Alpha(0.45)),
-		).
-		Children(func() {
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Icon("moveUp", 14, p.WarnInk)
-				myui.Textf("%s · %s (%s)", phaseText, drag.IssueID, issueStatusLabel(s, drag.FromStatus)).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.WarnInk),
-				)
-			})
-			components.ActionButton(locales.BoardCancelDrag(), components.ButtonSecondary, p).OnClick(func() {
-				w.CancelIssueDrag(s)
-			})
-		})
+	bizboard.DragBanner(p, bizboard.DragBannerProps{
+		PhaseText:       phaseText,
+		IssueID:         string(drag.IssueID),
+		FromStatusLabel: issueStatusLabel(s, drag.FromStatus),
+		OnCancelDrag:    func() { w.CancelIssueDrag(s) },
+	})
 }
 
 const (
@@ -1279,60 +1187,15 @@ func boardLaneWidth(availableWidth float32, laneCount int) float32 {
 }
 
 func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusColumn, dragged protocol.Issue) {
-	myui.Column().
-		Label("drop-placeholder-"+string(col.Status)).
-		Style(
-			style.Width(style.Percent(100)),
-			style.MinHeight(76),
-			style.Radius(components.DefaultRadii.LG),
-			style.Background(p.Leaf.Alpha(0.08)),
-			style.Padding(10, 12, 10, 12),
-			style.Justify(style.SpaceBetween),
-			style.Gap(6),
-			style.Overflow(style.Clip),
-		).
-		Draw(func(pt *myui.Painter, r myui.Rect) {
-			inner := myui.Rect{X: r.X + 0.75, Y: r.Y + 0.75, W: max(0, r.W-1.5), H: max(0, r.H-1.5)}
-			pt.StrokeDashed(inner, p.Leaf, 5, 1.2)
-		}).
-		Children(func() {
-			myui.Row().Style(
-				style.Width(style.Percent(100)),
-				style.Align(style.Center),
-				style.Justify(style.SpaceBetween),
-				style.Gap(8),
-				style.Opacity(0.75),
-			).Children(func() {
-				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
-					statusMark(col.Status, 12, p)
-					if dragged.Number > 0 {
-						myui.Textf("#%d", dragged.Number).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(500),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
-					}
-				})
-				myui.Text(boardColumnTitle(s, col)).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.FontWeight(500),
-					style.TextColor(p.OkInk),
-					style.SingleLine(true),
-				)
-			})
-			myui.Text(dragged.Title).Style(
-				style.Width(style.Percent(100)),
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(500),
-				style.LineHeight(1.46),
-				style.TextColor(p.Muted),
-				style.MaxLines(2),
-			)
-		})
+	bizboard.DropGhost(p, bizboard.DropGhostProps{
+		StatusKey:   string(col.Status),
+		ColumnTitle: boardColumnTitle(s, col),
+		IssueNumber: dragged.Number,
+		IssueTitle:  dragged.Title,
+		RenderStatusMark: func() {
+			statusMark(col.Status, 12, p)
+		},
+	})
 }
 
 func (w *Workbench) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette, col boardStatusColumn, snap boardRenderSnap) {
@@ -1429,36 +1292,25 @@ func (w *Workbench) renderBoardIssueCard(
 	selected bool,
 	isDragging bool,
 ) {
-	cardBg := p.Elevated
-	border := p.Line
-	if selected {
-		cardBg = p.Selected
-		border = p.Accent
-	} else if isDragging {
-		border = p.Wheat
-	}
-
 	issID := iss.Id
-	attrs := []style.Attr{
-		style.Direction(style.Vertical),
-		style.Align(style.Start),
-		style.Width(style.Percent(100)),
-		style.MinWidth(0),
-		style.Overflow(style.Clip),
-		style.Radius(components.DefaultRadii.LG),
-		style.Background(cardBg),
-		style.BorderWidth(1),
-		style.BorderColor(border),
-		style.Padding(10, 12, 10, 12),
-		style.Gap(6),
-		style.Cursor(style.CursorPointer),
-		style.Hover(style.BorderColor(p.LineStrong), style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise})),
-	}
+	cardLane := normalizeBoardStatus(iss.Status)
 
 	dateLabel := issueCompactDate(iss, board)
 	hasProgress := iss.Acceptance != nil && iss.Acceptance.Total > 0
-	liveLabel, liveBg, liveBorder, liveFg := issueLiveStatusChip(s, iss, p)
-	hasMetaRow := liveLabel != "" || hasProgress || dateLabel != ""
+	var progressDone, progressTotal int
+	if hasProgress {
+		progressDone = int(iss.Acceptance.Passed + iss.Acceptance.NotApplicable)
+		progressTotal = int(iss.Acceptance.Total)
+	}
+	var liveChip *bizboard.CardLiveChip
+	if liveLabel, liveBg, liveBorder, liveFg := issueLiveStatusChip(s, iss, p); liveLabel != "" {
+		liveChip = &bizboard.CardLiveChip{
+			Label:  liveLabel,
+			Bg:     liveBg,
+			Border: liveBorder,
+			Fg:     liveFg,
+		}
+	}
 
 	var parentNum string
 	if iss.Parent != nil && *iss.Parent != "" {
@@ -1477,200 +1329,75 @@ func (w *Workbench) renderBoardIssueCard(
 			blockerNum = string(bid)
 		}
 	}
-	hasAgent := iss.AssignedAgent != nil && *iss.AssignedAgent != ""
-	hasOwner := iss.Owner != nil && iss.Owner.Id != "" && (!hasAgent || iss.Owner.Id != *iss.AssignedAgent)
-	hasBottomRow := parentNum != "" || blockerNum != "" || len(iss.Tags) > 0 || hasAgent || hasOwner ||
-		normalizeBoardStatus(iss.Status) == protocol.IssueStatusBacklog ||
-		normalizeBoardStatus(iss.Status) == protocol.IssueStatusTodo ||
-		normalizeBoardStatus(iss.Status) == protocol.IssueStatusInProgress
+	var repoName string
+	if iss.Repo != nil {
+		repoName = *iss.Repo
+	}
+	var assignedAgent string
+	if iss.AssignedAgent != nil {
+		assignedAgent = *iss.AssignedAgent
+	}
+	var ownerID, ownerKind string
+	if iss.Owner != nil && iss.Owner.Id != "" && (assignedAgent == "" || iss.Owner.Id != assignedAgent) {
+		ownerID = iss.Owner.Id
+		ownerKind = string(iss.Owner.Kind)
+	}
+	var previewLabel string
+	if summary, ok := board.BoardSummary.ByIssue[iss.Id]; ok && summary.Preview != nil {
+		previewLabel = locales.BoardMediaPreview()
+		if summary.Preview.IsCompare {
+			previewLabel = locales.BoardComparePreview()
+		} else if summary.Preview.Url != nil && *summary.Preview.Url != "" {
+			previewLabel = *summary.Preview.Url
+		}
+	}
 
-	// TSX CardView.tsx:134-135: only show loud PriorityMark for urgent/high.
-	showPriority := iss.Priority == protocol.PriorityUrgent || iss.Priority == protocol.PriorityHigh
+	showStart := cardLane == protocol.IssueStatusBacklog ||
+		cardLane == protocol.IssueStatusTodo ||
+		cardLane == protocol.IssueStatusInProgress
+	issCopy := iss
 
-	cardLane := normalizeBoardStatus(iss.Status)
-	myui.ButtonBase().
-		Label(fmt.Sprintf("#%d %s", iss.Number, iss.Title)).
-		Style(attrs...).
-		Drag(boardCardDrag{ID: issID, From: cardLane}).
-		OnDragging(func(active bool) {
-			w.setBoardPointerDragging(s, issID, active)
-		}).
-		OnDragOver(func(_ boardCardDrag, over bool) {
-			w.setBoardPointerHoverCard(s, cardLane, issID, over)
-		}).
-		OnDrop(func(d boardCardDrag, _ myui.Point) {
-			w.clearBoardPointerDrag(s)
-			w.MoveOrPlaceIssue(s, d.ID, d.From, cardLane, issID)
-		}).
-		OnClick(func() {
+	bizboard.IssueCard(p, bizboard.IssueCardProps{
+		ID:                  issID,
+		LaneStatus:          string(cardLane),
+		Number:              iss.Number,
+		Title:               iss.Title,
+		Repo:                repoName,
+		Priority:            string(iss.Priority),
+		Selected:            selected,
+		IsDragging:          isDragging,
+		LiveChip:            liveChip,
+		HasProgress:         hasProgress,
+		ProgressDone:        progressDone,
+		ProgressTotal:       progressTotal,
+		DateLabel:           dateLabel,
+		ParentLabel:         parentNum,
+		BlockerLabel:        blockerNum,
+		Tags:                iss.Tags,
+		ShowStartInProjects: showStart,
+		StartTooltip:        uxText(s, "在 Projects 开工", "Start in Projects"),
+		StartLabel:          uxText(s, "开工", "Work"),
+		OwnerID:             ownerID,
+		OwnerKind:           ownerKind,
+		AssignedAgent:       assignedAgent,
+		PreviewLabel:        previewLabel,
+		OnClick: func() {
 			w.selectBoardIssue(s, issID)
-		}).
-		Children(func() {
-			// Row 1: #N · repo on left | PriorityBars on right (TSX CardView.tsx:254-265)
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
-					myui.Textf("#%d", iss.Number).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-						style.SingleLine(true),
-					)
-					if iss.Repo != nil && *iss.Repo != "" {
-						myui.Text("·").Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(400),
-							style.TextColor(p.Faint),
-							style.SingleLine(true),
-						)
-						components.EllipsisText(*iss.Repo,
-							style.MinWidth(0),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(400),
-							style.TextColor(p.Faint),
-						)
-					}
-				})
-				if showPriority {
-					components.PriorityBars(string(iss.Priority), p)
-				}
-			})
-
-			// Row 2: Crisp 13px issue title (TSX CardView.tsx:268: text-sm leading-[19px] font-medium text-ink)
-			myui.Text(iss.Title).Style(
-				style.Width(style.Percent(100)),
-				style.MinWidth(0),
-				style.MaxLines(2),
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(500),
-				style.LineHeight(1.46),
-				style.TextColor(p.Ink),
-			)
-
-			// Row 3: Live status chip + ProgressRing + Calendar date
-			if hasMetaRow {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-					if liveLabel != "" {
-						liveChip := myui.Row().Style(
-							style.NoShrink(true),
-							style.Align(style.Center),
-							style.Radius(components.DefaultRadii.SM),
-							style.Background(liveBg),
-							style.BorderWidth(1),
-							style.BorderColor(liveBorder),
-							style.PaddingX(6),
-							style.PaddingY(1),
-						).Children(func() {
-							myui.Text(liveLabel).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(liveFg),
-								style.SingleLine(true),
-							)
-						})
-						_ = liveChip
-					}
-					if hasProgress {
-						done := int(iss.Acceptance.Passed + iss.Acceptance.NotApplicable)
-						components.ProgressRing(done, int(iss.Acceptance.Total), p)
-					}
-					if dateLabel != "" {
-						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
-							components.Icon("calendar", 10, p.Muted)
-							myui.Text(dateLabel).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.FontWeight(400),
-								style.TextColor(p.Faint),
-								style.SingleLine(true),
-							)
-						})
-					}
-				})
-			}
-
-			// Row 4: Parent / Blocker / Tags on left | Real AgentAvatar(s) on bottom-right (TSX CardView.tsx:385-419)
-			if hasBottomRow {
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.End), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
-						if parentNum != "" {
-							softChip("> "+parentNum, p.Side, p.Line, p.Muted, "", p.Muted)
-						}
-						if blockerNum != "" {
-							softChip(blockerNum, p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk, "lock", p.WarnInk)
-						}
-						maxTags := 3
-						if parentNum != "" || blockerNum != "" {
-							maxTags = 2
-						}
-						shownTags := min(len(iss.Tags), maxTags)
-						for i := range shownTags {
-							softChip(iss.Tags[i], p.Side, p.Line, p.Muted, "", p.Muted)
-						}
-						if len(iss.Tags) > shownTags {
-							softChip(fmt.Sprintf("+%d", len(iss.Tags)-shownTags), p.Side, p.Line, p.Faint, "", p.Faint)
-						}
-					})
-					if hasAgent || hasOwner || cardLane == protocol.IssueStatusBacklog || cardLane == protocol.IssueStatusTodo || cardLane == protocol.IssueStatusInProgress {
-						issCopy := iss
-						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
-							if cardLane == protocol.IssueStatusBacklog || cardLane == protocol.IssueStatusTodo || cardLane == protocol.IssueStatusInProgress {
-								myui.ButtonBase().
-									Label("card-start-projects-"+issID).
-									Tooltip(uxText(s, "在 Projects 开工", "Start in Projects")).
-									Style(
-										style.Direction(style.Horizontal),
-										style.Height(20),
-										style.PaddingX(6),
-										style.Gap(3),
-										style.Align(style.Center),
-										style.Radius(components.DefaultRadii.SM),
-										style.Background(p.Side),
-										style.BorderWidth(1),
-										style.BorderColor(p.Line),
-										style.Hover(style.Background(p.Selected), style.BorderColor(p.Accent)),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										w.StartIssueInProjects(s, issCopy)
-									}).
-									Children(func() {
-										components.Icon("play", 9, p.Accent)
-										myui.Text(uxText(s, "开工", "Work")).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(10),
-											style.FontWeight(500),
-											style.TextColor(p.Ink),
-											style.SingleLine(true),
-										)
-									})
-							}
-							if hasOwner {
-								components.AgentAvatar(iss.Owner.Id, string(iss.Owner.Kind), 16, p)
-							}
-							if hasAgent {
-								components.AgentAvatar(*iss.AssignedAgent, "worker", 18, p)
-							}
-						})
-					}
-				})
-			}
-
-			// Optional media preview badge when BoardSummary carries one.
-			if summary, ok := board.BoardSummary.ByIssue[iss.Id]; ok && summary.Preview != nil {
-				previewLabel := locales.BoardMediaPreview()
-				if summary.Preview.IsCompare {
-					previewLabel = locales.BoardComparePreview()
-				} else if summary.Preview.Url != nil && *summary.Preview.Url != "" {
-					previewLabel = *summary.Preview.Url
-				}
-				softChip(previewLabel, p.Side, p.Line, p.Muted, "image", p.Muted)
-			}
-		})
+		},
+		OnStartInProjects: func() {
+			w.StartIssueInProjects(s, issCopy)
+		},
+		OnDragging: func(active bool) {
+			w.setBoardPointerDragging(s, issID, active)
+		},
+		OnDragOver: func(_ bizboard.CardDrag, over bool) {
+			w.setBoardPointerHoverCard(s, cardLane, issID, over)
+		},
+		OnDrop: func(d bizboard.CardDrag) {
+			w.clearBoardPointerDrag(s)
+			w.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), cardLane, issID)
+		},
+	})
 }
 
 func (w *Workbench) renderBoardList(

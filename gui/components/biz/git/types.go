@@ -26,6 +26,30 @@ type CommitItem struct {
 	RelTime   string
 }
 
+// ChangeItem is a strictly comparable Git working-tree file change entry.
+type ChangeItem struct {
+	Path    string
+	Status  string
+	Staged  bool
+	Added   int
+	Removed int
+}
+
+// PartitionChanges splits changes into Staged, Unstaged, and Untracked slices.
+func PartitionChanges(changes []ChangeItem) (staged, unstaged, untracked []ChangeItem) {
+	for _, ch := range changes {
+		switch {
+		case ch.Staged:
+			staged = append(staged, ch)
+		case ch.Status == "?" || ch.Status == "??":
+			untracked = append(untracked, ch)
+		default:
+			unstaged = append(unstaged, ch)
+		}
+	}
+	return staged, unstaged, untracked
+}
+
 func sanitizeSlug(s string) string {
 	var b strings.Builder
 	for _, r := range strings.ToLower(s) {

@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizgit "vibevalley.dev/vibevalley/gui/components/biz/git"
+	bizworkspace "vibevalley.dev/vibevalley/gui/components/biz/workspace"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
 	"vibevalley.dev/vibevalley/internal/desktop/workspace"
@@ -31,316 +32,76 @@ func renderRightFilesTab(p components.Palette, s *shell.Shell, st *projectsViewS
 	activeFile := st.ActiveOpenFile
 	st.mu.Unlock()
 
-	var currentOpen *rightOpenFile
-	if activeFile != "" {
-		for i := range openFiles {
-			if openFiles[i].Path == activeFile {
-				currentOpen = &openFiles[i]
-				break
-			}
-		}
-	}
-
-	// Open-file Code Viewer mode inside Right Column (with ← 文件树 + open-file sub-tabs)
-	if currentOpen != nil {
-		myui.Column().
-			Label("projects-right-file-viewer").
-			Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
-			Children(func() {
-				myui.Row().
-					Style(
-						style.Height(32),
-						style.Width(style.Percent(100)),
-						style.NoShrink(true),
-						style.PaddingX(8),
-						style.Gap(4),
-						style.Align(style.Center),
-						style.Background(p.Side),
-						style.BorderWidth(0, 0, 1, 0),
-						style.BorderColor(p.Line),
-					).
-					Children(func() {
-						myui.ButtonBase().
-							Label("right-files-back-tree").
-							Style(
-								style.Direction(style.Horizontal),
-								style.Height(22),
-								style.PaddingX(6),
-								style.Gap(4),
-								style.Align(style.Center),
-								style.Radius(5),
-								style.Cursor(style.CursorPointer),
-								style.NoShrink(true),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								st.mu.Lock()
-								st.ActiveOpenFile = ""
-								st.mu.Unlock()
-								st.bumpDomains(s, projDomainRightHub)
-							}).
-							Children(func() {
-								components.Icon("folder", 12, p.Muted)
-								myui.Text(locales.ProjectsTree()).Style(
-									style.Font(components.DefaultTypography.Sans),
-									style.FontSize(11.5),
-									style.FontWeight(500),
-									style.TextColor(p.Muted),
-									style.SingleLine(true),
-								)
-							})
-
-						myui.Box().Style(style.Width(1), style.Height(12), style.Background(p.Line), style.NoShrink(true))
-
-						for _, f := range openFiles {
-							of := f
-							isAct := of.Path == currentOpen.Path
-							bg := style.Transparent
-							fg := p.Muted
-							if isAct {
-								bg = p.Page
-								fg = p.Ink
-							}
-							myui.Row().
-								Style(
-									style.Height(22),
-									style.Padding(0, 4, 0, 7),
-									style.Gap(4),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Background(bg),
-									style.NoShrink(true),
-								).
-								Children(func() {
-									myui.ButtonBase().
-										Label("open-file-tab-" + sanitizeProjectSlug(of.Title)).
-										Style(style.Cursor(style.CursorPointer)).
-										OnClick(func() {
-											st.mu.Lock()
-											st.ActiveOpenFile = of.Path
-											st.mu.Unlock()
-											st.bumpDomains(s, projDomainRightHub)
-										}).
-										Children(func() {
-											myui.Text(of.Title).Style(
-												style.Font(components.DefaultTypography.Sans),
-												style.FontSize(11.5),
-												style.FontWeight(500),
-												style.TextColor(fg),
-												style.SingleLine(true),
-											)
-										})
-									myui.ButtonBase().
-										Label("close-open-file-"+sanitizeProjectSlug(of.Title)).
-										Style(
-											style.Width(14),
-											style.Height(14),
-											style.Align(style.Center),
-											style.Justify(style.Center),
-											style.Radius(3),
-											style.Cursor(style.CursorPointer),
-											style.Hover(style.Background(p.Hover)),
-										).
-										OnClick(func() {
-											st.closeOpenRightFile(s, of.Path)
-										}).
-										Children(func() {
-											components.Icon("close", 9, p.Faint)
-										})
-								})
-						}
-					})
-
-				renderProjectSourcePaneFocused(p, s, st, currentOpen)
-			})
-		return
-	}
-
-	// Default File Tree view matching uploaded_media_1796701917455.jpg right column 1:1
 	gitStatus := computeGitTreeStatus(changes)
-
-	myui.Column().
-		Label("projects-companion-files").
-		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
-		Children(func() {
-			// 32px sub-header: <repo.Name> on left | collapseAll (⤡) on right
-			myui.Row().
-				Style(
-					style.Height(32),
-					style.Width(style.Percent(100)),
-					style.NoShrink(true),
-					style.PaddingX(12),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Text(repo.Name).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12.5),
-						style.FontWeight(500),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
-					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-						if len(openFiles) > 0 {
-							myui.ButtonBase().
-								Label("right-files-resume-open").
-								Style(
-									style.Height(22),
-									style.PaddingX(6),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									st.mu.Lock()
-									st.ActiveOpenFile = openFiles[len(openFiles)-1].Path
-									st.mu.Unlock()
-									st.bumpDomains(s, projDomainRightHub)
-								}).
-								Children(func() {
-									myui.Text(openFiles[len(openFiles)-1].Title).Style(
-										style.Font(components.DefaultTypography.Mono),
-										style.FontSize(10.5),
-										style.TextColor(p.Accent),
-										style.SingleLine(true),
-									)
-								})
-						}
-						myui.ButtonBase().
-							Label("right-files-collapse-all").
-							Tooltip(locales.ProjectsCollapseAllFolders()).
-							Style(
-								style.Width(22),
-								style.Height(22),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.Radius(5),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								st.mu.Lock()
-								clear(st.ExpandedTreeDirs)
-								st.mu.Unlock()
-								st.bumpDomains(s, projDomainRightHub)
-							}).
-							Children(func() {
-								components.Icon("collapseAll", 12, p.Faint)
-							})
-					})
-				})
-
-			if len(tree) == 0 {
-				myui.Text(locales.ProjectsNoFilesFoundIn()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Faint),
-					style.Padding(12),
-				)
-				return
-			}
-
-			myui.Column().
-				Style(style.Padding(6, 8, 12, 8), style.Gap(1), style.Width(style.Percent(100))).
-				Children(func() {
-					renderGitFileTreeNodes(p, s, st, repo, tree, gitStatus, expandedDirs, 0)
-				})
+	openByPath := make(map[string]*rightOpenFile, len(openFiles))
+	openTabs := make([]bizworkspace.OpenFileTab, 0, len(openFiles))
+	for i := range openFiles {
+		of := openFiles[i]
+		openByPath[of.Path] = &openFiles[i]
+		openTabs = append(openTabs, bizworkspace.OpenFileTab{
+			Path:  of.Path,
+			Title: of.Title,
+			Slug:  sanitizeProjectSlug(of.Title),
 		})
+	}
+
+	bizworkspace.FilesPane(p, bizworkspace.FilesPaneProps{
+		RepoName:       repo.Name,
+		Tree:           mapFileTreeNodes(tree, gitStatus),
+		ExpandedDirs:   expandedDirs,
+		OpenFiles:      openTabs,
+		ActiveOpenFile: activeFile,
+		RenderOpenFile: func(tab bizworkspace.OpenFileTab) {
+			if cur := openByPath[tab.Path]; cur != nil {
+				renderProjectSourcePaneFocused(p, s, st, cur)
+			}
+		},
+		OnBackToTree: func() {
+			st.mu.Lock()
+			st.ActiveOpenFile = ""
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnSelectOpenFile: func(path string) {
+			st.mu.Lock()
+			st.ActiveOpenFile = path
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnCloseOpenFile: func(path string) {
+			st.closeOpenRightFile(s, path)
+		},
+		OnCollapseAll: func() {
+			st.mu.Lock()
+			clear(st.ExpandedTreeDirs)
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnToggleDir: func(id string) {
+			st.toggleTreeDir(s, repo, id)
+		},
+		OnOpenFile: func(id string) {
+			st.openFileInPrimarySource(s, repo, id)
+		},
+	})
 }
 
-func renderGitFileTreeNodes(
-	p components.Palette,
-	s *shell.Shell,
-	st *projectsViewState,
-	repo *projectRepoEntry,
-	nodes []widgets.TreeItemNode,
-	gitStatus map[string]string,
-	expandedDirs map[string]bool,
-	depth int,
-) {
-	for _, n := range nodes {
-		node := n
-		isDir := node.Icon == "folder" || len(node.Children) > 0
-		isExp := expandedDirs[node.ID]
-		gst := gitStatus[filepath.ToSlash(node.ID)]
-
-		textCol := p.Ink
-		iconCol := p.Muted
-		var dotCol style.Color
-		hasDot := false
-		switch gst {
-		case "M":
-			textCol = p.WarnInk
-			iconCol = p.WarnInk
-			dotCol = p.WarnInk
-			hasDot = true
-		case "A":
-			textCol = p.Leaf
-			iconCol = p.Leaf
-			dotCol = p.Leaf
-			hasDot = true
-		}
-
-		indent := float32(depth * 14)
-		if !isDir {
-			indent += 14
-		}
-
-		myui.ButtonBase().
-			Label("tree-node-"+sanitizeProjectSlug(node.ID)).
-			Style(
-				style.Direction(style.Horizontal),
-				style.Width(style.Percent(100)),
-				style.Height(26),
-				style.NoShrink(true),
-				style.Padding(0, 8, 0, 6+indent),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.Radius(5),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Hover)),
-			).
-			OnClick(func() {
-				if isDir {
-					st.toggleTreeDir(s, repo, node.ID)
-				} else {
-					st.openFileInPrimarySource(s, repo, node.ID)
-				}
-			}).
-			Children(func() {
-				if isDir {
-					chev := "expand"
-					if isExp {
-						chev = "choose"
-					}
-					components.Icon(chev, 10, p.Faint)
-					components.Icon("folder", 13.5, iconCol)
-				} else {
-					components.Icon("file", 13, iconCol)
-				}
-				myui.Text(node.Label).Style(
-					style.Grow(1),
-					style.MinWidth(0),
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(12.5),
-					style.FontWeight(400),
-					style.TextColor(textCol),
-					style.SingleLine(true),
-					style.Overflow(style.Clip),
-				)
-				if hasDot {
-					components.StatusDot(6, dotCol)
-				}
-			})
-
-		if isDir && isExp && len(node.Children) > 0 {
-			renderGitFileTreeNodes(p, s, st, repo, node.Children, gitStatus, expandedDirs, depth+1)
-		}
+func mapFileTreeNodes(nodes []widgets.TreeItemNode, gitStatus map[string]string) []bizworkspace.FileTreeNode {
+	if len(nodes) == 0 {
+		return nil
 	}
+	out := make([]bizworkspace.FileTreeNode, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, bizworkspace.FileTreeNode{
+			ID:        n.ID,
+			Slug:      sanitizeProjectSlug(n.ID),
+			Label:     n.Label,
+			IsDir:     n.Icon == "folder" || len(n.Children) > 0,
+			GitStatus: gitStatus[filepath.ToSlash(n.ID)],
+			Children:  mapFileTreeNodes(n.Children, gitStatus),
+		})
+	}
+	return out
 }
 
 func renderRightBranchesTab(
@@ -515,379 +276,168 @@ func renderCompanionGitDiff(
 	}
 	zh := s != nil && s.Locale == protocol.LocaleZh
 
-	stagedCount := 0
-	var activeChange *projectGitChange
-	for i := range changes {
-		if changes[i].Staged {
-			stagedCount++
-		}
-		if changes[i].Path == selectedDiffPath && changes[i].Staged == selectedDiffStaged {
-			activeChange = &changes[i]
+	changeItems := make([]bizgit.ChangeItem, len(changes))
+	for i, c := range changes {
+		changeItems[i] = bizgit.ChangeItem{
+			Path:    c.Path,
+			Status:  c.Status,
+			Staged:  c.Staged,
+			Added:   c.Added,
+			Removed: c.Removed,
 		}
 	}
-	if activeChange == nil && len(changes) > 0 {
-		activeChange = &changes[0]
+	toProjectChange := func(it bizgit.ChangeItem) projectGitChange {
+		return projectGitChange{Path: it.Path, Status: it.Status, Staged: it.Staged, Added: it.Added, Removed: it.Removed}
 	}
 
-	myui.Column().
-		Label("projects-companion-diff").
-		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
-		Children(func() {
-			// Real Git Commit & PR strip
-			myui.Column().
-				Style(
-					style.NoShrink(true),
-					style.Padding(10, 12, 10, 12),
-					style.Gap(8),
-					style.Background(p.Side),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-						components.TextField(st.CommitMsg, locales.ProjectsCommitMessage(), p).Style(style.Grow(1), style.MinWidth(0))
-						genTip := "Generate commit summary from staged diff"
-						if zh {
-							genTip = "根据已暂存改动生成 Commit 摘要"
-						}
-						components.IconButton("generate", genTip, false, p).
-							Label("projects-git-gen-commit-msg").
-							OnClick(func() {
-								summary := generateCommitMessageFromChanges(changes)
-								if summary == "" {
-									st.mu.Lock()
-									if zh {
-										st.CommitNotice = "暂无可用于生成摘要的改动"
-									} else {
-										st.CommitNotice = "No changes available to summarize"
-									}
-									st.mu.Unlock()
-									st.bump(s)
-									return
-								}
-								st.CommitMsg.Set(summary)
-								st.mu.Lock()
-								if zh {
-									st.CommitNotice = "已根据改动生成 Commit 摘要"
-								} else {
-									st.CommitNotice = "Generated commit summary from changes"
-								}
-								st.mu.Unlock()
-								st.bump(s)
-							})
-					})
-					myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-						components.ActionButtonWithIcon("check", fmt.Sprintf("%s (%d)", locales.ProjectsCommit(), stagedCount), components.ButtonPrimary, p).
-							Label("projects-git-commit").
-							Style(style.Height(26)).
-							OnClick(func() {
-								msg := strings.TrimSpace(st.CommitMsg.Get())
-								if msg == "" {
-									st.mu.Lock()
-									st.CommitNotice = locales.ProjectsEnterACommitMessage()
-									st.mu.Unlock()
-									st.bump(s)
-									return
-								}
-								if stagedCount == 0 {
-									st.mu.Lock()
-									st.CommitNotice = locales.ProjectsStageAtLeastOne()
-									st.mu.Unlock()
-									st.bump(s)
-									return
-								}
-								if _, err := gitCommitStaged(wt, msg); err != nil {
-									st.mu.Lock()
-									st.CommitNotice = err.Error()
-									st.mu.Unlock()
-								} else {
-									st.mu.Lock()
-									st.CommitNotice = fmt.Sprintf("%s: %s", locales.ProjectsCommitted(), msg)
-									st.mu.Unlock()
-									st.CommitMsg.Set("")
-									st.refreshRepoDiskState(repo)
-								}
-								st.bump(s)
-							})
-
-						components.ActionButton(locales.ProjectsStageAll(), components.ButtonSecondary, p).
-							Label("projects-git-stage-all").
-							Style(style.Height(26)).
-							OnClick(func() {
-								if err := gitStageAll(wt); err != nil {
-									st.mu.Lock()
-									st.CommitNotice = err.Error()
-									st.mu.Unlock()
-								} else {
-									st.mu.Lock()
-									st.CommitNotice = locales.ProjectsStagedAllChangesGit()
-									st.mu.Unlock()
-									st.refreshRepoDiskState(repo)
-								}
-								st.bump(s)
-							})
-
-						components.ActionButtonWithIcon("branch", locales.ProjectsCreatePr(), components.ButtonSecondary, p).
-							Label("projects-git-pr").
-							Style(style.Height(26)).
-							OnClick(func() {
-								notice := fmt.Sprintf("PR %s -> main", repo.Branch)
-								if s.Bridge != nil {
-									ctx, cancel := rpcTimeoutCtx()
-									defer cancel()
-									dry := true
-									if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoPrSubmit.Op(), protocol.SubmitBranch{
-										Cwd:    wt,
-										Branch: repo.Branch,
-										Base:   "main",
-										Title:  "feat(" + repo.Name + "): workspace updates",
-										DryRun: &dry,
-									}); err != nil {
-										notice = err.Error()
-									}
-								}
-								st.mu.Lock()
-								st.PRNotice = notice
-								st.mu.Unlock()
-								st.bump(s)
-							})
-
-						if len(changes) > 0 {
-							revLbl := "AI Review Diff"
-							if zh {
-								revLbl = "AI 审查变更"
-							}
-							components.ActionButtonWithIcon("understand", revLbl, components.ButtonSecondary, p).
-								Label("projects-git-ai-review").
-								Style(style.Height(26)).
-								OnClick(func() {
-									prompt := buildGitDiffReviewPrompt(wt, changes, zh)
-									st.jumpChatFeedToLatest()
-									st.sendSessionPromptRPC(s, repo, prompt)
-								})
-						}
-
-						components.IconButton("refresh", locales.ProjectsRefreshGit(), false, p).
-							Label("projects-git-refresh").
-							OnClick(func() {
-								st.refreshRepoDiskState(repo)
-								st.bump(s)
-							})
-					})
-					if commitNotice != "" {
-						myui.Text(commitNotice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.OkInk))
-					}
-					if prNotice != "" {
-						myui.Text(prNotice).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Water))
-					}
-				})
-
-			// Real changed files list (grouped by 已暂存 / 未暂存 / 未跟踪, collapsible #017) + real DiffView
-			stagedList, unstagedList, untrackedList := partitionGitChanges(changes)
-			hasTracked := len(stagedList) > 0 || len(unstagedList) > 0
-
-			renderChangeSection := func(groupKey, sectionTitle string, list []projectGitChange) {
-				if len(list) == 0 {
-					return
-				}
-				expanded := st.isChangeGroupExpanded(groupKey, hasTracked)
-				chev := "expand"
-				if expanded {
-					chev = "choose"
-				}
-				myui.Column().Style(style.Gap(4)).Children(func() {
-					myui.ButtonBase().
-						Label("changes-group-"+groupKey).
-						Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Padding(2, 4, 2, 2), style.Radius(4), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-						OnClick(func() {
-							st.mu.Lock()
-							if st.ux.ChangeGroupExpanded == nil {
-								st.ux.ChangeGroupExpanded = make(map[string]bool)
-							}
-							st.ux.ChangeGroupExpanded[groupKey] = !expanded
-							st.mu.Unlock()
-							st.bumpDomains(s, projDomainRightHub)
-						}).
-						Children(func() {
-							components.Icon(chev, 10, p.Faint)
-							myui.Textf("%s (%d)", sectionTitle, len(list)).Style(
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(p.Faint),
-							)
-						})
-					if !expanded {
-						return
-					}
-					for _, ch := range list {
-						cur := ch
-						isSel := activeChange != nil && activeChange.Path == cur.Path && activeChange.Staged == cur.Staged
-						bg := p.Elevated
-						border := p.Line
-						if isSel {
-							bg = p.Selected
-							border = p.Accent
-						}
-						statusCol := p.WarnInk
-						if cur.Status == "A" {
-							statusCol = p.Leaf
-						} else if cur.Status == "D" {
-							statusCol = p.Berry
-						}
-						myui.Row().
-							Style(
-								style.Width(style.Percent(100)),
-								style.Padding(5, 8, 5, 8),
-								style.Gap(6),
-								style.Align(style.Center),
-								style.Radius(6),
-								style.Background(bg),
-								style.BorderWidth(1),
-								style.BorderColor(border),
-							).
-							Children(func() {
-								myui.ButtonBase().
-									Label("diff-file-"+filepath.Base(cur.Path)).
-									Style(
-										style.Direction(style.Horizontal),
-										style.Grow(1),
-										style.MinWidth(0),
-										style.Gap(6),
-										style.Align(style.Center),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										st.mu.Lock()
-										st.SelectedDiffPath = cur.Path
-										st.SelectedDiffStaged = cur.Staged
-										repoID := repo.ID
-										st.mu.Unlock()
-										pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
-										if platform.IsAppRunning() {
-											st.bumpDomains(s, projDomainRightHub)
-											st.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
-												st.applyPendingDiffLoad(pending)
-												st.wakeDomainsFromBackground(s, projDomainRightHub)
-											})
-											return
-										}
-										st.applyPendingDiffLoad(pending)
-										st.bumpDomains(s, projDomainRightHub)
-									}).
-									Children(func() {
-										myui.Text(cur.Status).Style(
-											style.Width(12),
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(11),
-											style.FontWeight(500),
-											style.TextColor(statusCol),
-										)
-										myui.Text(cur.Path).Style(
-											style.Grow(1),
-											style.MinWidth(0),
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(11.5),
-											style.TextColor(p.Ink),
-											style.SingleLine(true),
-										)
-										myui.Textf("+%d -%d", cur.Added, cur.Removed).Style(
-											style.Font(components.DefaultTypography.Mono),
-											style.FontSize(10.5),
-											style.TextColor(p.Faint),
-											style.SingleLine(true),
-										)
-									})
-
-								if !cur.Staged {
-									discardTip := "Discard unstaged changes (undoable)"
-									if zh {
-										discardTip = "丢弃未暂存改动（可撤销）"
-									}
-									components.CompactIconButton("undo", discardTip, components.CompactToneDefault, p).
-										Label("discard-change-" + filepath.Base(cur.Path)).
-										OnClick(func() {
-											st.discardUnstagedFileWithUndo(s, repo, wt, cur)
-										})
-								}
-								stageLbl := locales.ProjectsStage()
-								stageIcon := "add"
-								if cur.Staged {
-									stageLbl = locales.ProjectsUnstage()
-									stageIcon = "minus"
-								}
-								components.CompactIconButton(stageIcon, stageLbl, components.CompactToneDefault, p).
-									Label("toggle-stage-" + filepath.Base(cur.Path)).
-									OnClick(func() {
-										st.toggleStageFileOptimistic(s, repo, wt, cur)
-									})
-							})
-					}
-				})
-			}
-
-			myui.Column().Style(style.Padding(10, 12, 12, 12), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-				untrackedTitle := "Untracked"
+	bizgit.ChangesPane(p, bizgit.ChangesPaneProps{
+		Zh:                 zh,
+		CommitMsg:          st.CommitMsg,
+		Changes:            changeItems,
+		CommitsCount:       int(repo.Commits),
+		DiffMode:           diffMode,
+		SelectedDiffPath:   selectedDiffPath,
+		SelectedDiffStaged: selectedDiffStaged,
+		DiffOldText:        diffOldText,
+		DiffNewText:        diffNewText,
+		CommitNotice:       commitNotice,
+		PRNotice:           prNotice,
+		IsGroupExpanded:    st.isChangeGroupExpanded,
+		OnGenerateCommitMsg: func() {
+			summary := generateCommitMessageFromChanges(changes)
+			if summary == "" {
+				st.mu.Lock()
 				if zh {
-					untrackedTitle = "未跟踪"
-				}
-				renderChangeSection("staged", locales.ProjectsStaged(), stagedList)
-				renderChangeSection("unstaged", locales.ProjectsUnstaged(), unstagedList)
-				renderChangeSection("untracked", untrackedTitle, untrackedList)
-
-				if activeChange != nil {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(activeChange.Path).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(11.5),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
-						modeID := "unified"
-						if diffMode == widgets.DiffSplit {
-							modeID = "split"
-						}
-						segmentedTabs([]labeledSegment{
-							{ID: "unified", Display: locales.ProjectsUnified(), TestLabel: "Unified Diff"},
-							{ID: "split", Display: locales.ProjectsSplit(), TestLabel: "Split Diff"},
-						}, modeID, false, func(next string) {
-							st.mu.Lock()
-							if next == "split" {
-								st.DiffMode = widgets.DiffSplit
-							} else {
-								st.DiffMode = widgets.DiffUnified
-							}
-							st.mu.Unlock()
-							st.bump(s)
-						}, p)
-					})
-
-					lines := widgets.ComputeLineDiff(diffOldText, diffNewText)
-					widgets.DiffView(p, widgets.DiffViewOptions{
-						Title:        activeChange.Path,
-						Mode:         diffMode,
-						Lines:        lines,
-						ContextLines: 3,
-					}).Label("projects-diff-view")
-				} else if repo.Commits == 0 {
-					emptyTitle := "Empty Git repository · No commits or changes yet"
-					if zh {
-						emptyTitle = "空 Git 仓库 · 尚无提交与未保存改动"
-					}
-					myui.Column().Label("projects-empty-git-repo").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20), style.Gap(6)).Children(func() {
-						components.Icon("branch", 18, p.Faint)
-						myui.Text(emptyTitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
-					})
+					st.CommitNotice = "暂无可用于生成摘要的改动"
 				} else {
-					myui.Text(locales.ProjectsWorkingTreeCleanNo()).Style(
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.TextColor(p.Faint),
-						style.Padding(12),
-					)
+					st.CommitNotice = "No changes available to summarize"
 				}
-			})
-		})
+				st.mu.Unlock()
+				st.bumpDomains(s, projDomainRightHub)
+				return
+			}
+			st.CommitMsg.Set(summary)
+			st.mu.Lock()
+			if zh {
+				st.CommitNotice = "已根据改动生成 Commit 摘要"
+			} else {
+				st.CommitNotice = "Generated commit summary from changes"
+			}
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnCommit: func(msg string, stagedCount int) {
+			if msg == "" {
+				st.mu.Lock()
+				st.CommitNotice = locales.ProjectsEnterACommitMessage()
+				st.mu.Unlock()
+				st.bumpDomains(s, projDomainRightHub)
+				return
+			}
+			if stagedCount == 0 {
+				st.mu.Lock()
+				st.CommitNotice = locales.ProjectsStageAtLeastOne()
+				st.mu.Unlock()
+				st.bumpDomains(s, projDomainRightHub)
+				return
+			}
+			if _, err := gitCommitStaged(wt, msg); err != nil {
+				st.mu.Lock()
+				st.CommitNotice = err.Error()
+				st.mu.Unlock()
+			} else {
+				st.mu.Lock()
+				st.CommitNotice = fmt.Sprintf("%s: %s", locales.ProjectsCommitted(), msg)
+				st.mu.Unlock()
+				st.CommitMsg.Set("")
+				st.refreshRepoDiskState(repo)
+			}
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnStageAll: func() {
+			if err := gitStageAll(wt); err != nil {
+				st.mu.Lock()
+				st.CommitNotice = err.Error()
+				st.mu.Unlock()
+			} else {
+				st.mu.Lock()
+				st.CommitNotice = locales.ProjectsStagedAllChangesGit()
+				st.mu.Unlock()
+				st.refreshRepoDiskState(repo)
+			}
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnCreatePR: func() {
+			notice := fmt.Sprintf("PR %s -> main", repo.Branch)
+			if s.Bridge != nil {
+				ctx, cancel := rpcTimeoutCtx()
+				defer cancel()
+				dry := true
+				if _, err := s.Bridge.Call(ctx, protocol.EndpointRepoPrSubmit.Op(), protocol.SubmitBranch{
+					Cwd:    wt,
+					Branch: repo.Branch,
+					Base:   "main",
+					Title:  "feat(" + repo.Name + "): workspace updates",
+					DryRun: &dry,
+				}); err != nil {
+					notice = err.Error()
+				}
+			}
+			st.mu.Lock()
+			st.PRNotice = notice
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnAIReview: func() {
+			prompt := buildGitDiffReviewPrompt(wt, changes, zh)
+			st.jumpChatFeedToLatest()
+			st.sendSessionPromptRPC(s, repo, prompt)
+		},
+		OnRefresh: func() {
+			st.refreshRepoDiskState(repo)
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnToggleGroup: func(groupKey string, nextExpanded bool) {
+			st.mu.Lock()
+			if st.ux.ChangeGroupExpanded == nil {
+				st.ux.ChangeGroupExpanded = make(map[string]bool)
+			}
+			st.ux.ChangeGroupExpanded[groupKey] = nextExpanded
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnSelectFile: func(it bizgit.ChangeItem) {
+			cur := toProjectChange(it)
+			st.mu.Lock()
+			st.SelectedDiffPath = cur.Path
+			st.SelectedDiffStaged = cur.Staged
+			repoID := repo.ID
+			st.mu.Unlock()
+			pending := &pendingDiffLoad{repoID: repoID, wt: wt, change: cur}
+			if platform.IsAppRunning() {
+				st.bumpDomains(s, projDomainRightHub)
+				st.runBackgroundTask("git-diff-"+cur.Path, func(context.Context) {
+					st.applyPendingDiffLoad(pending)
+					st.wakeDomainsFromBackground(s, projDomainRightHub)
+				})
+				return
+			}
+			st.applyPendingDiffLoad(pending)
+			st.bumpDomains(s, projDomainRightHub)
+		},
+		OnDiscardFile: func(it bizgit.ChangeItem) {
+			st.discardUnstagedFileWithUndo(s, repo, wt, toProjectChange(it))
+		},
+		OnToggleStageFile: func(it bizgit.ChangeItem) {
+			st.toggleStageFileOptimistic(s, repo, wt, toProjectChange(it))
+		},
+		OnSetDiffMode: func(mode widgets.DiffMode) {
+			st.mu.Lock()
+			st.DiffMode = mode
+			st.mu.Unlock()
+			st.bumpDomains(s, projDomainRightHub)
+		},
+	})
 }
 
 func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, st *projectsViewState, repo *projectRepoEntry) {

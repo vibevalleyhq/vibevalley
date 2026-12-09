@@ -6,6 +6,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	bizgit "vibevalley.dev/vibevalley/gui/components/biz/git"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func TestBranchesPaneCreateCheckoutAndWorktree(t *testing.T) {
@@ -108,6 +109,58 @@ func TestCommitsPaneListToDiffDrilldown(t *testing.T) {
 	}
 	if !backed {
 		t.Fatalf("expected OnBack called")
+	}
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked reads: %v", u)
+	}
+	if s := tester.StaticEffects(); len(s) > 0 {
+		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
+
+func TestChangesPaneStageDiscardCommitAndDiffMode(t *testing.T) {
+	commitMsg := myui.NewSignal("feat: extract changes pane")
+	var committedMsg, toggledGroup, selectedPath, discardedPath, stagedPath string
+	var diffMode widgets.DiffMode = widgets.DiffUnified
+
+	tester := myui.NewTester(func() {
+		bizgit.ChangesPane(design.LightPalette, bizgit.ChangesPaneProps{
+			Zh:           true,
+			CommitMsg:    commitMsg,
+			CommitsCount: 3,
+			DiffMode:     diffMode,
+			Changes: []bizgit.ChangeItem{
+				{Path: "src/staged.go", Status: "M", Staged: true, Added: 4, Removed: 1},
+				{Path: "src/unstaged.go", Status: "M", Staged: false, Added: 2, Removed: 0},
+			},
+			DiffOldText:      "old\n",
+			DiffNewText:      "new\n",
+			OnCommit:         func(msg string, _ int) { committedMsg = msg },
+			OnToggleGroup:    func(k string, _ bool) { toggledGroup = k },
+			OnSelectFile:     func(it bizgit.ChangeItem) { selectedPath = it.Path },
+			OnDiscardFile:    func(it bizgit.ChangeItem) { discardedPath = it.Path },
+			OnToggleStageFile: func(it bizgit.ChangeItem) { stagedPath = it.Path },
+			OnSetDiffMode:    func(m widgets.DiffMode) { diffMode = m },
+		})
+	}, 520, 760)
+	defer tester.Close()
+	tester.Frame()
+
+	for _, lbl := range []string{
+		"projects-git-commit",
+		"changes-group-staged",
+		"diff-file-unstaged.go",
+		"discard-change-unstaged.go",
+		"toggle-stage-unstaged.go",
+		"Split Diff",
+	} {
+		if err := tester.Click(lbl); err != nil {
+			t.Fatalf("click %s: %v", lbl, err)
+		}
+	}
+	if committedMsg != "feat: extract changes pane" || toggledGroup != "staged" || selectedPath != "src/unstaged.go" || discardedPath != "src/unstaged.go" || stagedPath != "src/unstaged.go" || diffMode != widgets.DiffSplit {
+		t.Fatalf("unexpected ChangesPane callback states: commit=%q group=%q sel=%q disc=%q stage=%q mode=%v",
+			committedMsg, toggledGroup, selectedPath, discardedPath, stagedPath, diffMode)
 	}
 	if u := tester.Untracked(); len(u) > 0 {
 		t.Fatalf("unexpected untracked reads: %v", u)
