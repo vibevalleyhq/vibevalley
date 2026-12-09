@@ -7,7 +7,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
@@ -108,13 +107,14 @@ func (pg *Page) renderIssueDetailRightRail(
 								myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
 									for idx, stOpt := range offered {
 										target := stOpt
+										issSnap := *iss
 										components.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), components.ButtonSecondary, p).
 											Label(fmt.Sprintf("status-opt-%d", idx+1)).
 											OnClick(func() {
 												pg.extraMu.Lock()
 												ex.kb.StatusMenuOpen = false
 												pg.extraMu.Unlock()
-												pg.MoveIssueStatus(s, curID, target)
+												pg.RequestMoveIssueStatus(s, issSnap, target)
 											})
 									}
 								})
@@ -142,8 +142,9 @@ func (pg *Page) renderIssueDetailRightRail(
 								for i := range limit {
 									mv := moves[i]
 									target := mv.To
+									issSnap := *iss
 									components.ActionButton(issueStatusLabel(s, target), components.ButtonSecondary, p).OnClick(func() {
-										pg.MoveIssueStatus(s, curID, target)
+										pg.RequestMoveIssueStatus(s, issSnap, target)
 									})
 								}
 							})
@@ -172,34 +173,8 @@ func (pg *Page) renderIssueDetailRightRail(
 							})
 						})
 
-						// Owner / Tags
-						if iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-							myui.Column().Style(style.Gap(4)).Children(func() {
-								myui.Text(locales.BoardAssignee()).Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-									components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
-									myui.Text(*iss.AssignedAgent).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(400),
-										style.TextColor(p.Ink),
-									)
-								})
-							})
-						}
-
-						if len(iss.Tags) > 0 {
-							myui.Column().Style(style.Gap(4)).Children(func() {
-								myui.Text(locales.BoardTags()).Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-								myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-									for _, tg := range iss.Tags {
-										ui.SoftChip(tg, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
-									}
-								})
-							})
-						}
+						// Interactive Owner, Tags, Dates, Relations & AttachmentStrip (I2)
+						pg.renderIssueRightRailMetaControls(s, p, ex, board, *iss)
 
 						// Linked Body Note (open existing or create & link new Doc note)
 						{
@@ -234,8 +209,9 @@ func (pg *Page) renderIssueDetailRightRail(
 										closeModal()
 									})
 							}
+							issSnap := *iss
 							components.ActionButton(locales.BoardDeleteIssue(), components.ButtonGhost, p).Label("issue-delete").OnClick(func() {
-								_ = pg.DeleteBoardIssue(s, curID)
+								_ = pg.PreviewDeleteIssue(s, issSnap)
 							})
 						})
 					})
@@ -246,11 +222,12 @@ func (pg *Page) renderIssueDetailRightRail(
 }
 
 // #016: Collapsible disclosure sections in Issue Detail Modal for Evidence, Dependencies, and Activity.
-func (pg *Page) renderIssueEvidenceCollapsible(_ *shell.Shell, p components.Palette, iss *protocol.Issue) {
+func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p components.Palette, iss *protocol.Issue) {
 	if iss == nil || (iss.DeliveryEvidence == nil && iss.PullRequest == nil) {
 		return
 	}
 	ux := pg.getUX()
+	ex := pg.ensureExtra()
 	badge := ""
 	if iss.PullRequest != nil {
 		badge = fmt.Sprintf("PR #%d", iss.PullRequest.Number)
@@ -261,18 +238,21 @@ func (pg *Page) renderIssueEvidenceCollapsible(_ *shell.Shell, p components.Pale
 		parts := components.Collapsible(ux.evidenceOpen, components.CollapsibleHeader{
 			Title: locales.BoardDeliveryEvidence(), Badge: badge, Icon: "diff",
 		}, func() {
-			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				if iss.PullRequest != nil {
-					components.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
-				}
-				if iss.DeliveryEvidence != nil {
-					if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
-						components.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
+			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+					if iss.PullRequest != nil {
+						components.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
 					}
-					if iss.DeliveryEvidence.Check != nil {
-						components.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
+					if iss.DeliveryEvidence != nil {
+						if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
+							components.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
+						}
+						if iss.DeliveryEvidence.Check != nil {
+							components.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
+						}
 					}
-				}
+				})
+				pg.renderManualEvidenceAttachRow(s, p, ex, *iss)
 			})
 		}, p)
 		parts.Trigger.Label("issue-section-evidence")
@@ -418,13 +398,7 @@ func (pg *Page) renderIssueActivityCollapsible(
 					}
 				}
 			}
-			for _, cm := range localComments {
-				myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10), style.Gap(2),
-					style.Radius(components.DefaultRadii.MD), style.Background(p.Side)).Children(func() {
-					myui.Text(cm.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-					myui.Text(cm.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-				})
-			}
+			pg.renderIssueActivityFeedPanel(s, p, pg.ensureExtra(), issID, localComments)
 		}, p)
 		parts.Trigger.Label("issue-section-activity")
 	})

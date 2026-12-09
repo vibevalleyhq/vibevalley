@@ -3,6 +3,7 @@ package board
 import (
 	"fmt"
 	"math"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -188,6 +189,13 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p components.Palette
 func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette, col boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
 	filtered, _ := pg.effectiveBoardSnap(s, snap.board)
+	ex := pg.ensureExtra()
+	pg.extraMu.Lock()
+	ext := ensureBoardExtLocked(ex)
+	cfg := ext.displayConfig
+	pulse := ext.pulseFilter
+	pg.extraMu.Unlock()
+	filtered = applyDisplayFilters(filtered, cfg, pulse, time.Now().UnixMilli())
 	total, blocked := LaneStats(filtered, colStatus)
 	tip := LaneRuleTooltip(s, colStatus, total, blocked)
 
@@ -235,6 +243,13 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette
 func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette, col boardStatusColumn, visibleCols []boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
 	effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
+	ex := pg.ensureExtra()
+	pg.extraMu.Lock()
+	ext := ensureBoardExtLocked(ex)
+	cfg := ext.displayConfig
+	pulse := ext.pulseFilter
+	pg.extraMu.Unlock()
+	effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
 	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
 	for _, iss := range effectiveFiltered {
 		st := normalizeBoardStatus(iss.Status)
@@ -251,7 +266,6 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette,
 			}
 		}
 	}
-	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	pointerDragActive := ex.pointerDragActive
 	pointerDragID := ex.pointerDragID
@@ -428,4 +442,68 @@ func (pg *Page) renderBoardIssueCard(
 			pg.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), cardLane, issID)
 		},
 	})
+}
+
+func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p components.Palette, ex *boardExtraState, groupBy string) {
+	myui.Box().
+		Label("board-kanban-grouped").
+		Style(
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Height(style.Percent(100)),
+			style.MinWidth(0),
+			style.Overflow(style.ScrollX),
+			style.Padding(16, boardPadX, 16, boardPadX),
+		).
+		Children(func() {
+			myui.Dynamic(func() {
+				snap := pg.snapshotBoardRender(s, ex)
+				effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
+				pg.extraMu.Lock()
+				ext := ensureBoardExtLocked(ex)
+				cfg := ext.displayConfig
+				pulse := ext.pulseFilter
+				pg.extraMu.Unlock()
+				effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
+				groups := groupBoardIssues(s, effectiveFiltered, groupBy)
+
+				myui.Row().
+					Style(style.Height(style.Percent(100)), style.MinHeight(0), style.Gap(boardLaneGap), style.Align(style.Stretch)).
+					Children(func() {
+						for _, grp := range groups {
+							g := grp
+							myui.Column().
+								Label("board-group-col-"+g.Key).
+								Style(
+									style.Width(boardLaneMin),
+									style.MinWidth(boardLaneMin),
+									style.NoShrink(true),
+									style.MinHeight(0),
+									style.Height(style.Percent(100)),
+									style.Radius(components.DefaultRadii.XL),
+									style.Background(p.Side),
+									style.Padding(10),
+									style.Gap(8),
+								).
+								Children(func() {
+									myui.Row().Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Gap(6)).Children(func() {
+										components.EllipsisText(g.Title, style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+										ui.CountPill(len(g.Issues), p)
+									})
+									components.ScrollContainer(p, func() {
+										myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+											for _, iss := range g.Issues {
+												pg.renderBoardIssueCard(
+													s, p, snap.board, iss, effectiveByID,
+													iss.Id == snap.selectedID || pg.isBoardIssueFocused(iss.Id),
+													false,
+												)
+											}
+										})
+									})
+								})
+						}
+					})
+			})
+		})
 }

@@ -11,6 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	mymobile "github.com/egoist/mygo/ui/mobile"
 	"vibevalley.dev/vibevalley/gui/components/biz/blocks"
+	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
 	"vibevalley.dev/vibevalley/gui/components/biz/rich"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
@@ -227,12 +228,27 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
 						)
+						// Metadata chips: Assignee, Start/Due dates, Tags
+						sc.renderIssueMetaChips(iss, p)
+						// 3-segment AcceptanceProgressMark
+						if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
+							myui.Box().Label("mobile-issue-acceptance").Style(
+								style.Width(style.Fill),
+								style.Padding(10),
+								style.Radius(components.DefaultRadii.LG),
+								style.Background(p.Side),
+							).Children(func() {
+								bizboard.AcceptanceProgressMark(p, *iss.Acceptance)
+							})
+						}
 						if strings.TrimSpace(iss.Description) != "" {
-							rich.RenderMarkdown(p, rich.VvMarkdownProps{
-								Source:    iss.Description,
-								Width:     330,
-								Cache:     s.Store.Env.LayoutCache,
-								Highlight: widgets.ShikiHighlight,
+							myui.Box().Label("mobile-issue-body-preview").Style(style.Width(style.Fill)).Children(func() {
+								rich.RenderMarkdown(p, rich.VvMarkdownProps{
+									Source:    iss.Description,
+									Width:     330,
+									Cache:     s.Store.Env.LayoutCache,
+									Highlight: widgets.ShikiHighlight,
+								})
 							})
 						}
 						nextSt := nextStatusFor(iss.Status)
@@ -246,6 +262,62 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 					})
 			})
 		})
+	})
+}
+
+func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p components.Palette) {
+	assignee := ""
+	if iss.Owner != nil && strings.TrimSpace(iss.Owner.Id) != "" {
+		assignee = strings.TrimSpace(iss.Owner.Id)
+	} else if iss.AssignedAgent != nil && strings.TrimSpace(*iss.AssignedAgent) != "" {
+		assignee = strings.TrimSpace(*iss.AssignedAgent)
+	}
+	var startStr, dueStr string
+	if iss.StartAt != nil && int64(*iss.StartAt) > 0 {
+		startStr = bizboard.FormatISODate(int64(*iss.StartAt))
+	}
+	if iss.DueAt != nil && int64(*iss.DueAt) > 0 {
+		dueStr = bizboard.FormatISODate(int64(*iss.DueAt))
+	}
+	if assignee == "" && startStr == "" && dueStr == "" && len(iss.Tags) == 0 {
+		return
+	}
+	myui.Column().Label("mobile-issue-meta").Style(style.Width(style.Fill), style.Gap(6)).Children(func() {
+		if assignee != "" || startStr != "" || dueStr != "" {
+			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				if assignee != "" {
+					myui.Row().Label("mobile-issue-assignee").Style(
+						style.Align(style.Center), style.Gap(5), style.PaddingX(8), style.PaddingY(3),
+						style.Radius(components.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+					).Children(func() {
+						components.AgentAvatar(assignee, "worker", 16, p)
+						myui.Text(assignee).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+					})
+				}
+				if startStr != "" || dueStr != "" {
+					dateLbl := startStr
+					if startStr != "" && dueStr != "" {
+						dateLbl = startStr + " → " + dueStr
+					} else if dueStr != "" {
+						dateLbl = "→ " + dueStr
+					}
+					myui.Row().Label("mobile-issue-dates").Style(
+						style.Align(style.Center), style.Gap(4), style.PaddingX(8), style.PaddingY(3),
+						style.Radius(components.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+					).Children(func() {
+						components.Icon("calendar", 11, p.Muted)
+						myui.Text(dateLbl).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+					})
+				}
+			})
+		}
+		if len(iss.Tags) > 0 {
+			myui.Row().Label("mobile-issue-tags").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				for _, tg := range iss.Tags {
+					components.PillBadge(tg, p)
+				}
+			})
+		}
 	})
 }
 

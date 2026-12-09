@@ -2,7 +2,6 @@ package board
 
 import (
 	"fmt"
-	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -288,45 +287,7 @@ func (pg *Page) renderIssueDetailLeftColumn(
 						)
 						titleIn.OnFocusLeave(autoSaveIssue)
 
-						myui.Dynamic(func() {
-							if previewMemo.Get() {
-								myui.Dynamic(func() {
-									previewBody := ex.editDesc.Get()
-									if strings.TrimSpace(previewBody) == "" {
-										previewBody = locales.BoardNoDescription()
-									}
-									myui.Box().Label("issue-body-preview").Style(
-										style.Width(style.Percent(100)),
-										style.Padding(6, 6),
-										style.Radius(components.DefaultRadii.MD),
-										style.Background(p.Side),
-									).Children(func() {
-										myui.Text(previewBody).Style(
-											style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.55), style.TextColor(p.Ink))
-									})
-								})
-								return
-							}
-							descIn := myui.TextAreaBase(ex.editDesc)
-							descIn.Label("issue-edit-desc")
-							descIn.Lines(3, 14)
-							descIn.Placeholder(locales.BoardMarkdownBodySupportsChecklists())
-							descIn.Style(
-								style.Width(style.Percent(100)),
-								style.MinHeight(64),
-								style.Padding(6, 6),
-								style.Radius(components.DefaultRadii.SM),
-								style.Background(style.Transparent),
-								style.BorderWidth(0),
-								style.Hover(style.Background(p.Hover.Alpha(0.5))),
-								style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
-								style.Font(components.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.LineHeight(1.55),
-								style.TextColor(p.Ink),
-							)
-							descIn.OnFocusLeave(autoSaveIssue)
-						})
+						pg.renderIssueBodySection(s, p, ex, lookupIssue, previewMemo, autoSaveIssue)
 
 						// Interactive markdown checklist items with instant progress bar (#053)
 						pg.renderIssueChecklistBlock(s, p, ex, lookupIssue)
@@ -434,6 +395,10 @@ func (pg *Page) renderIssueDetailLeftColumn(
 						ch := ex.diffByIssue[curID]
 						pg.extraMu.Unlock()
 
+						pg.renderIssueLightboxOverlay(s, p, ex)
+						if iss, _, _, _ := lookupIssue(); iss != nil {
+							pg.renderIssueGitHubAndRunsSection(s, p, ex, *iss)
+						}
 						if len(localAtts) > 0 {
 							myui.Row().Label("issue-attachments-strip").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 								for _, att := range localAtts {
@@ -481,98 +446,6 @@ func (pg *Page) renderIssueDetailLeftColumn(
 		})
 }
 
-func (pg *Page) renderIssueChecklistBlock(
-	s *shell.Shell,
-	p components.Palette,
-	ex *boardExtraState,
-	lookupIssue issueLookupFn,
-) {
-	myui.Dynamic(func() {
-		shell.TrackSeqSig(s.BoardSeq)
-		s.TrackRev()
-		checklist := ParseMarkdownChecklist(ex.editDesc.Get())
-		iss, _, _, _ := lookupIssue()
-		if len(checklist) == 0 || iss == nil {
-			return
-		}
-		checkedCount := 0
-		for _, it := range checklist {
-			if it.Checked {
-				checkedCount++
-			}
-		}
-		pct := float32(checkedCount) / float32(len(checklist)) * 100.0
-		myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(locales.BoardAcceptance()).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-				myui.Textf("%d/%d", checkedCount, len(checklist)).
-					Label("issue-checklist-progress").
-					Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
-			})
-			myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
-				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Accent))
-			})
-			issCopy := *iss
-			for _, item := range checklist {
-				cur := item
-				boxBg := p.Page
-				boxBorder := p.LineStrong
-				textCol := p.Ink
-				if cur.Checked {
-					boxBg = p.Accent
-					boxBorder = p.Accent
-					textCol = p.Muted
-				}
-				myui.ButtonBase().
-					Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
-					Style(
-						style.Direction(style.Horizontal),
-						style.Width(style.Percent(100)),
-						style.Padding(4, 6, 4, 6),
-						style.Gap(8),
-						style.Align(style.Center),
-						style.Justify(style.Start),
-						style.Radius(components.DefaultRadii.MD),
-						style.Cursor(style.CursorPointer),
-						style.Hover(style.Background(p.Hover)),
-					).
-					OnClick(func() {
-						pg.ToggleIssueChecklistItem(s, issCopy, cur.Index)
-					}).
-					Children(func() {
-						myui.Box().Style(
-							style.Width(15),
-							style.Height(15),
-							style.NoShrink(true),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-							style.Radius(components.DefaultRadii.SM),
-							style.Background(boxBg),
-							style.BorderWidth(1),
-							style.BorderColor(boxBorder),
-						).Children(func() {
-							if cur.Checked {
-								components.Icon("check", 10, p.OnAccent)
-							}
-						})
-						textAttrs := []style.Attr{
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.TextColor(textCol),
-						}
-						if cur.Checked {
-							textAttrs = append(textAttrs, style.Strikethrough(true))
-						}
-						myui.Text(cur.Text).Style(textAttrs...)
-					})
-			}
-		})
-	})
-}
-
 func (pg *Page) renderIssueMetaBlock(
 	s *shell.Shell,
 	p components.Palette,
@@ -592,7 +465,9 @@ func (pg *Page) renderIssueMetaBlock(
 		pg.extraMu.Unlock()
 
 		hasMeta := notice != "" ||
+			isClosedIssueStatus(iss.Status) ||
 			(iss.Acceptance != nil && iss.Acceptance.Total > 0) ||
+			(iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "") ||
 			len(iss.Findings) > 0 ||
 			len(iss.Questions) > 0 ||
 			iss.DeliveryEvidence != nil || iss.PullRequest != nil
@@ -601,6 +476,17 @@ func (pg *Page) renderIssueMetaBlock(
 		}
 
 		myui.Column().Style(style.Gap(12), style.Width(style.Percent(100))).Children(func() {
+			if isClosedIssueStatus(iss.Status) {
+				issCopy := *iss
+				bizboard.ReopenBanner(p, bizboard.ReopenBannerProps{
+					IssueTitle:  iss.Title,
+					ClosedLabel: issueStatusLabel(s, iss.Status),
+					OnRequestReopen: func() {
+						pg.RequestMoveIssueStatus(s, issCopy, protocol.IssueStatusTodo)
+					},
+				})
+			}
+
 			if notice != "" {
 				myui.Text(notice).Style(
 					style.Font(components.DefaultTypography.Sans),
@@ -609,33 +495,7 @@ func (pg *Page) renderIssueMetaBlock(
 				)
 			}
 
-			if iss.Acceptance != nil && iss.Acceptance.Total > 0 {
-				acc := iss.Acceptance
-				pct := float32(acc.Passed) / float32(acc.Total) * 100.0
-				myui.Column().Label("issue-acceptance-progress").Style(
-					style.Gap(6),
-					style.Padding(12),
-					style.Radius(components.DefaultRadii.LG),
-					style.Background(p.Well),
-				).Children(func() {
-					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						myui.Text(locales.BoardAcceptance()).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
-						myui.Textf("%d/%d", acc.Passed, acc.Total).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.TextColor(p.Muted),
-						)
-					})
-					myui.Box().Style(style.Width(style.Percent(100)), style.Height(6), style.Radius(components.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
-						myui.Box().Style(style.Width(style.Percent(pct)), style.Height(6), style.Radius(components.DefaultRadii.SM), style.Background(p.Accent))
-					})
-				})
-			}
+			pg.renderIssueAcceptanceCard(s, p, ex, *iss, "")
 
 			if len(iss.Findings) > 0 {
 				myui.Column().Label("issue-findings").Style(style.Gap(6)).Children(func() {

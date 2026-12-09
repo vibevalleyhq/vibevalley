@@ -5,7 +5,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
@@ -13,46 +12,7 @@ import (
 )
 
 func (pg *Page) renderBoardCreateBar(s *shell.Shell, p components.Palette, repoFilter string) {
-	ex := pg.ensureExtra()
-	targetStatus := pg.currentCreateStatus()
-	submitCreate := func() {
-		_ = pg.CreateBoardIssueWithContext(s, ex.createTitle.Peek(), ex.createDesc.Peek(), repoFilter, targetStatus, protocol.PriorityMedium)
-	}
-	myui.Row().
-		Label("board-create-bar").
-		Style(
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			style.PaddingX(16),
-			style.PaddingY(8),
-			style.Gap(8),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			tIn := myui.TextInput(ex.createTitle)
-			tIn.Placeholder(locales.BoardNewIssueTitle())
-			tIn.Style(style.Width(260), style.Height(28), style.FontSize(12))
-			tIn.AutoFocus(myui.FocusOptions{PreventScroll: true})
-			tIn.OnSubmit(submitCreate)
-			dIn := myui.TextInput(ex.createDesc)
-			dIn.Placeholder(locales.BoardOptionalDescription())
-			dIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-			dIn.OnSubmit(submitCreate)
-			if repoFilter != "" {
-				ui.SoftChip(repoFilter, p.OkSoft, p.Accent.Alpha(0.35), p.OkInk, "repos", p.OkInk)
-			}
-			ui.SoftChip(issueStatusLabel(s, targetStatus), p.Side, p.Line, p.Muted, "issues", p.Muted)
-			components.ActionButton(locales.BoardCreate(), components.ButtonPrimary, p).Label("board-create-submit").OnClick(submitCreate)
-			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
-				pg.extraMu.Lock()
-				ex.createOpen = false
-				pg.extraMu.Unlock()
-				ex.bumpChrome(s)
-			})
-		})
+	pg.renderRichNewIssueComposer(s, p, repoFilter)
 }
 
 func (pg *Page) renderIssuePeekModal(s *shell.Shell, p components.Palette, iss *protocol.Issue) {

@@ -165,6 +165,7 @@ type boardExtraState struct {
 	triageLoaded      bool
 	triageLoading     bool
 	ux                *boardUXState
+	ext               *boardExtState
 }
 
 // Page owns all desktop Board & Issues UI state, optimistic caches, and async RPC tasks.

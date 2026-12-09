@@ -205,6 +205,7 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 						ex.editTitle.Set(cand.Title)
 						ex.editDesc.Set(cand.Description)
 					}
+					pg.ensureIssueBodyDocLoaded(s, cand)
 					break
 				}
 			}
@@ -212,6 +213,7 @@ func (pg *Page) SelectIssue(s *shell.Shell, issID protocol.IssueId) {
 	}
 	pg.ensureBoardCommentsLoaded(s, issID)
 	pg.ensureBoardIssueDetailsLoaded(s, issID)
+	pg.ensureIssueExtraLoaded(s, issID)
 	ex.bumpModal(s)
 }
 

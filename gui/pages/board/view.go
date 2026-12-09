@@ -220,8 +220,14 @@ func (pg *Page) Render(s *shell.Shell) {
 						pg.SwitchBoardMode(s, next)
 					}, p)
 
+					pg.extraMu.Lock()
+					ext := ensureBoardExtLocked(ex)
+					dispOpen := ext.displayMenuOpen
+					dispActive := dispOpen || hideClosed || ext.displayConfig.GroupBy != "status" || ext.displayConfig.Hierarchy != "all"
+					pg.extraMu.Unlock()
+
 					dispBg := p.Page
-					if hideClosed {
+					if dispActive {
 						dispBg = p.Selected
 					}
 					myui.ButtonBase().
@@ -242,9 +248,10 @@ func (pg *Page) Render(s *shell.Shell) {
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() {
-							pg.mu.Lock()
-							pg.HideClosed = !pg.HideClosed
-							pg.mu.Unlock()
+							pg.extraMu.Lock()
+							e := ensureBoardExtLocked(ex)
+							e.displayMenuOpen = !e.displayMenuOpen
+							pg.extraMu.Unlock()
 							ex.bumpChrome(s)
 						}).
 						Children(func() {
@@ -295,6 +302,9 @@ func (pg *Page) Render(s *shell.Shell) {
 				pg.renderBoardFilterBar(s, p, board, scope, repoFilter)
 			})
 
+			pg.renderBoardDisplayMenuBar(s, p, ex)
+			pg.renderBoardPulseBar(s, p, ex)
+
 			myui.Dynamic(func() {
 				if !createBarMemo.Get() {
 					return
@@ -315,6 +325,7 @@ func (pg *Page) Render(s *shell.Shell) {
 				}
 				pg.renderIssueDetailModal(s, p)
 			})
+			pg.renderBoardGuardModals(s, p, ex)
 
 			// Quick-Peek modal (Space/Enter) & Keyboard Shortcuts help (?)
 			myui.Dynamic(func() {
@@ -508,13 +519,24 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p components.Palette,
 				mode := pg.Mode
 				hideClosed := pg.HideClosed
 				pg.mu.RUnlock()
+				pg.extraMu.Lock()
+				groupBy := ensureBoardExtLocked(ex).displayConfig.GroupBy
+				pg.extraMu.Unlock()
 				if mode == "" {
 					mode = "kanban"
 				}
-				return mode + "|" + strconv.FormatBool(hideClosed)
+				if groupBy == "" {
+					groupBy = "status"
+				}
+				return mode + "|" + strconv.FormatBool(hideClosed) + "|" + groupBy
 			}, func(modeKey string) {
-				mode, hideStr, _ := strings.Cut(modeKey, "|")
-				hideClosed := hideStr == "true"
+				parts := strings.Split(modeKey, "|")
+				mode := parts[0]
+				hideClosed := len(parts) > 1 && parts[1] == "true"
+				groupBy := "status"
+				if len(parts) > 2 && parts[2] != "" {
+					groupBy = parts[2]
+				}
 				switch mode {
 				case "list":
 					myui.Column().Label("board-list").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).Children(func() {
@@ -538,7 +560,11 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p components.Palette,
 						})
 					})
 				default:
-					pg.renderBoardKanbanPersistent(s, p, ex, hideClosed)
+					if groupBy != "status" {
+						pg.renderBoardKanbanGrouped(s, p, ex, groupBy)
+					} else {
+						pg.renderBoardKanbanPersistent(s, p, ex, hideClosed)
+					}
 				}
 			})
 		})
