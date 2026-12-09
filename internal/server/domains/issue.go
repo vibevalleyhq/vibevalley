@@ -78,10 +78,8 @@ func (s *IssueService) SetOnDone(fn func(ctx context.Context, iss protocol.Issue
 // List returns issues filtered by IssueFilter, newest first.
 func (s *IssueService) List(ctx context.Context, filter protocol.IssueFilter) []protocol.Issue {
 	includeClosed := filter.Closed != nil && *filter.Closed
-	var (
-		all []protocol.Issue
-		err error
-	)
+	var all []protocol.Issue
+	var err error
 	if includeClosed {
 		all, err = s.store.SQL.Issue.All(ctx)
 	} else {
@@ -96,7 +94,6 @@ func (s *IssueService) List(ctx context.Context, filter protocol.IssueFilter) []
 	}
 	out := make([]protocol.Issue, 0, len(all))
 	for _, iss := range slices.Backward(all) {
-
 		if !includeClosed && filter.Status == nil && (iss.Status == protocol.IssueStatusDone || iss.Status == protocol.IssueStatusCanceled) {
 			continue
 		}
