@@ -306,11 +306,24 @@ type ActLinesProps struct {
 	Runs          []ActRunRow
 	OnOpenSession func(sessionID string)
 	OnOpenChannel func(channelID string)
+
+	// Move and Words are what the user did that the frame does not show yet.
+	Move          *PendingMove
+	Words         []PendingWord
+	OnSayAgain    func(key string)
+	OnTakeBack    func(key string)
+	OnRetryMove   func(key string)
+	OnPutBackMove func(key string)
 }
 
 // ActLines renders live and past execution run rows with open-session and
 // open-linked-channel conversation callbacks.
 func ActLines(p design.Palette, props ActLinesProps) {
+	PendingActs(p, PendingActsProps{
+		Move: props.Move, Words: props.Words,
+		OnSayAgain: props.OnSayAgain, OnTakeBack: props.OnTakeBack,
+		OnRetryMove: props.OnRetryMove, OnPutBackMove: props.OnPutBackMove,
+	})
 	if len(props.Runs) == 0 {
 		return
 	}
