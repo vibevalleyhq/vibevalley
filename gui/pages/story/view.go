@@ -414,12 +414,6 @@ func (pg *Page) renderStage(p design.Palette, layers *design.LayerStack) {
 						})
 					})
 					myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
-						myui.Dynamic(func() {
-							spec := pg.activeSpec(pg.SelectedID.Get())
-							if spec.BoardUI != "" {
-								design.PillBadge("BoardUI: "+spec.ID, p)
-							}
-						})
 						design.IconButton("sidebarRight", "Toggle Inspector", false, p).
 							Label("story-inspector-toggle").
 							OnClick(func() { pg.InspectorOpen.Set(!pg.InspectorOpen.Get()) })

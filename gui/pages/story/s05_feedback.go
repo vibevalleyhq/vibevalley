@@ -16,7 +16,7 @@ func stories05Feedback() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "chip", Title: "Chip & Tag", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Chip", BoardUI: "https://www.boardui.com/components/chip",
+			GoPath: "gui/design.Chip",
 			Status: StatusReady, Summary: "Compact semantic pill badges with optional leading icons and soft/outlined styling.",
 			Keywords: []string{"标签", "徽章", "chip", "tag", "badge"},
 			Snippet:  "design.Chip(\"Passed\", design.ChipOptions{Tone: design.TagToneOk, Icon: \"check\", Soft: true}, p)",
@@ -43,7 +43,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "counter", Title: "Counter", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Counter", BoardUI: "https://www.boardui.com/components/counter",
+			GoPath: "gui/design.Counter",
 			Status: StatusReady, Summary: "Tabular-numeral count pill badges in neutral and active accent states.",
 			Keywords: []string{"计数", "角标", "数字", "counter", "count", "pill"},
 			Snippet:  "design.Counter(12, true, p)",
@@ -65,7 +65,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "status-dot", Title: "Status Dot", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.StatusDot", BoardUI: "https://www.boardui.com/components/status-dot",
+			GoPath: "gui/design.StatusDot",
 			Status: StatusReady, Summary: "Crisp circular presence and health indicator dots.",
 			Keywords: []string{"状态点", "在线", "status", "dot", "health"},
 			Snippet:  "design.StatusDot(8, p.Leaf)",
@@ -88,7 +88,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "kbd", Title: "Kbd KeyCap", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Kbd", BoardUI: "https://www.boardui.com/components/kbd",
+			GoPath: "gui/design.Kbd",
 			Status: StatusReady, Summary: "Tactile monospace keyboard shortcut keycap badges.",
 			Keywords: []string{"快捷键", "键盘", "kbd", "keycap", "shortcut"},
 			Snippet:  "design.Kbd(\"⌘K\", p)",
@@ -104,7 +104,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "progress", Title: "Progress Bar", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Progress", BoardUI: "https://www.boardui.com/components/progress",
+			GoPath: "gui/design.Progress",
 			Status: StatusReady, Summary: "Horizontal linear progress bar supporting determinate ratios and indeterminate motion.",
 			Keywords: []string{"进度条", "加载条", "progress", "bar", "loading"},
 			Snippet:  "design.Progress(0.68, false, p)",
@@ -136,7 +136,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "meter", Title: "Meter", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Meter", BoardUI: "https://www.boardui.com/components/meter",
+			GoPath: "gui/design.Meter",
 			Status: StatusReady, Summary: "Labeled horizontal gauge bar with semantic tone fill and tabular percentage.",
 			Keywords: []string{"仪表盘", "配额条", "meter", "gauge", "usage"},
 			Snippet:  "design.Meter(72, 100, \"Context Budget\", design.TagToneWarn, p)",
@@ -162,7 +162,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "announcement", Title: "Announcement", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Announcement", BoardUI: "https://www.boardui.com/components/announcement",
+			GoPath: "gui/design.Announcement",
 			Status: StatusReady, Summary: "Soft-tinted top-of-page announcement strip with optional CTA and dismiss button.",
 			Keywords: []string{"公告", "顶部横幅", "announcement", "banner", "release"},
 			Snippet:  "design.Announcement(\"v1.2 Ready\", \"Restart to apply\", \"Update\", onAction, onDismiss, p)",
@@ -183,7 +183,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "notification", Title: "Notification", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Notification", BoardUI: "https://www.boardui.com/components/notification",
+			GoPath: "gui/design.Notification",
 			Status: StatusReady, Summary: "Structured elevated notification card with tone icon, copy, action, and dismiss.",
 			Keywords: []string{"通知卡片", "提醒", "notification", "alert", "card"},
 			Snippet:  "design.Notification(design.NotificationOptions{Title: \"Build passed\", Body: \"All checks green\", Tone: design.TagToneOk}, p)",
@@ -209,7 +209,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "avatar", Title: "Avatar & Agent Pill", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.AgentAvatar / AvatarChip / AgentPill", BoardUI: "https://www.boardui.com/components/avatar",
+			GoPath: "gui/design.AgentAvatar / AvatarChip / AgentPill",
 			Status: StatusReady, Summary: "Role-tinted teammate avatars, monogram chips, and compact agent pills.",
 			Keywords: []string{"头像", "队友", "avatar", "agent", "pill"},
 			Snippet:  "design.AgentAvatar(\"沈括\", \"backend\", 32, p)",
@@ -232,7 +232,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "engine-logo", Title: "Engine Logo", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.EngineLogo", BoardUI: "https://www.boardui.com/components/avatar",
+			GoPath: "gui/design.EngineLogo",
 			Status: StatusReady, Summary: "VibeValley runtime engine badges (claude, codex, gemini, cursor, opencode).",
 			Keywords: []string{"引擎", "运行时", "engine", "runtime", "logo"},
 			Snippet:  "design.EngineLogo(\"claude\", 24, p)",
@@ -250,7 +250,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "toast", Title: "Toast Stack", Group: GroupFeedback, Ring: 1,
-			GoPath: "gui/widgets.ToastStack", BoardUI: "https://www.boardui.com/components/toast",
+			GoPath: "gui/widgets.ToastStack",
 			Status: StatusReady, Summary: "Non-blocking transient toast queue with dismiss actions.",
 			Keywords: []string{"轻提示", "通知", "toast", "snackbar"},
 			Snippet:  "toasts := widgets.NewToastStack()\ntoasts.PushInfo(\"Saved\", \"Settings updated\")",
@@ -274,7 +274,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "notice-strip", Title: "Notice Strip", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.NoticeStrip", BoardUI: "https://www.boardui.com/components/announcement",
+			GoPath: "gui/design.NoticeStrip",
 			Status: StatusConverge, Summary: "Inline announcement and warning banner with optional CTA button.",
 			Keywords: []string{"横幅", "公告", "提示条", "notice", "banner", "announcement"},
 			Snippet:  "design.NoticeStrip(\"info\", \"Update ready\", \"Restart\", design.TagToneInfo, onClick, p)",
@@ -290,7 +290,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "spinner", Title: "Spinner & Progress Ring", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Spinner / ProgressRing", BoardUI: "https://www.boardui.com/components/spinner",
+			GoPath: "gui/design.Spinner / ProgressRing",
 			Status: StatusReady, Summary: "Indeterminate spinner and determinate checklist progress ring.",
 			Keywords: []string{"加载", "进度环", "spinner", "progress", "loading"},
 			Snippet:  "design.ProgressRing(2, 5, p)",
@@ -311,7 +311,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "skeleton", Title: "Skeleton", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Skeleton", BoardUI: "https://www.boardui.com/components/skeleton",
+			GoPath: "gui/design.Skeleton",
 			Status: StatusReady, Summary: "Warm paper placeholder blocks for loading cards and lists.",
 			Keywords: []string{"骨架屏", "占位", "skeleton", "placeholder"},
 			Snippet:  "design.Skeleton(240, 14, 4, p)",
@@ -331,7 +331,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "empty-state", Title: "Empty State", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.EmptyCard", BoardUI: "https://www.boardui.com/components/empty-state",
+			GoPath: "gui/design.EmptyCard",
 			Status: StatusConverge, Summary: "Structured empty view with title, guidance, primary CTA, and shortcut.",
 			Keywords: []string{"空状态", "空白页", "empty", "zero"},
 			Snippet:  "design.EmptyCard(\"No issues yet\", \"Create your first issue\", \"New Issue\", \"C\", onNew, p)",
@@ -341,7 +341,7 @@ func stories05Feedback() []StorySpec {
 		},
 		{
 			ID: "status-mark", Title: "Issue Status Mark", Group: GroupFeedback, Ring: 2,
-			GoPath: "gui/components/blocks.IssueStatusMark", BoardUI: "https://www.boardui.com/components/status-dot",
+			GoPath: "gui/components/blocks.IssueStatusMark",
 			Status: StatusReady, Summary: "VibeValley issue lifecycle glyphs across all 6 workflow states.",
 			Keywords: []string{"工单状态", "状态图标", "issue", "status", "mark"},
 			Snippet:  "blocks.IssueStatusMark(protocol.IssueStatusInProgress, 16, p)",

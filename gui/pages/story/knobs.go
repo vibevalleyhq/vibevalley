@@ -268,7 +268,7 @@ func renderFloatKnob(p design.Palette, e KnobEntry) {
 		})
 		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.Width(style.Percent(100))).Children(func() {
 			design.CompactIconButton("minus", "Decrease "+e.Label, design.CompactToneDefault, p).
-				Label("story-knob-"+e.Key+"-dec").
+				Label("story-knob-" + e.Key + "-dec").
 				OnClick(func() {
 					next := design.ClampFloat32(e.FloatSig.Get()-e.FloatStep, e.FloatMin, e.FloatMax)
 					e.FloatSig.Set(next)
@@ -295,7 +295,7 @@ func renderFloatKnob(p design.Palette, e KnobEntry) {
 				)
 			})
 			design.CompactIconButton("add", "Increase "+e.Label, design.CompactToneDefault, p).
-				Label("story-knob-"+e.Key+"-inc").
+				Label("story-knob-" + e.Key + "-inc").
 				OnClick(func() {
 					next := design.ClampFloat32(e.FloatSig.Get()+e.FloatStep, e.FloatMin, e.FloatMax)
 					e.FloatSig.Set(next)

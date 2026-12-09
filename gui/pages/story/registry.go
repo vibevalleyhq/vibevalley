@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-// Group identifies one of the 8 Story sidebar categories aligned with BoardUI taxonomy.
+// Group identifies one of the 8 Story sidebar categories.
 type Group string
 
 const (
@@ -46,7 +46,7 @@ func AllGroups() []GroupMeta {
 	}
 }
 
-// Status indicates a component's alignment state against the BoardUI naming registry.
+// Status indicates a component's alignment state against the Go component registry.
 type Status uint8
 
 const (
@@ -102,12 +102,11 @@ type Variant struct {
 
 // StorySpec registers one interactive component story in the catalog.
 type StorySpec struct {
-	ID       string // BoardUI kebab-case ID (e.g. "segmented-control")
+	ID       string // kebab-case ID (e.g. "segmented-control")
 	Title    string
 	Group    Group
 	Ring     int    // 0=design, 1=widgets, 2=components/chart, 3=shell/page
 	GoPath   string // e.g. "gui/design.SegmentedControl"
-	BoardUI  string // e.g. "https://www.boardui.com/components/segmented-control"
 	Status   Status
 	Summary  string
 	Snippet  string
@@ -133,6 +132,7 @@ func initRegistry() {
 			stories05Feedback(),
 			stories06Data(),
 			stories07Agentic(),
+			stories07AgenticExisting(),
 			stories08Artifacts(),
 		}
 		total := 0
@@ -163,7 +163,7 @@ func All() []StorySpec {
 	return registryAll
 }
 
-// ByID looks up a registered story by its kebab-case BoardUI ID.
+// ByID looks up a registered story by its kebab-case ID.
 func ByID(id string) (StorySpec, bool) {
 	initRegistry()
 	spec, ok := registryByID[id]

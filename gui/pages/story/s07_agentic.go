@@ -15,7 +15,7 @@ func stories07Agentic() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "agent-thinking", Title: "Agent Thinking", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.AgentThinking", BoardUI: "https://www.boardui.com/components/agent-thinking",
+			GoPath: "gui/components/chat.AgentThinking",
 			Status: StatusReady, Summary: "Agent reasoning status block supporting 4 modes: wave, spin, stars, and timer.",
 			Keywords: []string{"思考中", "推理", "thinking", "wave", "spin", "stars", "timer"},
 			Snippet:  "chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingWave, Label: \"Reasoning...\", Active: true}, p)",
@@ -53,7 +53,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "composer-loader", Title: "Composer Loader", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.ComposerLoader", BoardUI: "https://www.boardui.com/components/composer-loader",
+			GoPath: "gui/components/chat.ComposerLoader",
 			Status: StatusReady, Summary: "Inline composer loading/progress strip with stage chip and stop action.",
 			Keywords: []string{"加载条", "生成中", "composer", "loader", "progress"},
 			Snippet:  "chat.ComposerLoader(chat.ComposerLoaderProps{Label: \"Streaming patch...\", Stage: \"Step 2/4\", Progress: 0.5, OnCancel: onStop}, p)",
@@ -81,7 +81,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "web-search-trail", Title: "Web Search Trail", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.WebSearchTrail", BoardUI: "https://www.boardui.com/components/web-search-trail",
+			GoPath: "gui/components/chat.WebSearchTrail",
 			Status: StatusReady, Summary: "Agent web-search status header and clickable retrieved source cards.",
 			Keywords: []string{"网页搜索", "来源", "web", "search", "sources", "trail"},
 			Snippet:  "chat.WebSearchTrail(chat.WebSearchTrailProps{Query: \"MyGo signals\", Sources: sources}, p)",
@@ -90,7 +90,7 @@ func stories07Agentic() []StorySpec {
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				searchSig := k.Bool("searching", "Searching", false)
-				query := "BoardUI component taxonomy & accessibility patterns"
+				query := "Agent component catalog & accessibility patterns"
 				if d == DataWorstCase {
 					query = FixtureTitle(d)
 				}
@@ -110,7 +110,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "questionnaire", Title: "Questionnaire", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.Questionnaire", BoardUI: "https://www.boardui.com/components/questionnaire",
+			GoPath: "gui/components/chat.Questionnaire",
 			Status: StatusReady, Summary: "Interactive agent clarification card using RadioCard choices and submit/skip actions.",
 			Keywords: []string{"问卷", "澄清", "选择", "questionnaire", "prompt", "clarify"},
 			Snippet:  "chat.Questionnaire(chat.QuestionnaireProps{Title: \"Choose strategy\", Options: opts, Selected: selSig, OnSubmit: onSubmit}, p)",
@@ -136,7 +136,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "composer", Title: "Composer Chrome", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.BranchChip / AttachmentStrip", BoardUI: "https://www.boardui.com/components/composer",
+			GoPath: "gui/components/chat.BranchChip / AttachmentStrip",
 			Status: StatusReady, Summary: "Agent prompt composer branch diff chip and attachment preview strip.",
 			Keywords: []string{"输入框", "对话输入", "composer", "prompt", "branch"},
 			Snippet:  "chat.BranchChip(p, \"feat/story\", 142, 18)",
@@ -156,7 +156,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "assistant-message", Title: "Assistant Message", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.AssistantMessage", BoardUI: "https://www.boardui.com/components/multi-agent-chat",
+			GoPath: "gui/components/chat.AssistantMessage",
 			Status: StatusReady, Summary: "Borderless assistant Markdown turn with copy, share, and retry chrome.",
 			Keywords: []string{"助手消息", "聊天", "assistant", "message", "chat"},
 			Snippet:  "chat.AssistantMessage(p, chat.AssistantMessageProps{Text: md, Zh: true})",
@@ -182,7 +182,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "task-list", Title: "Floating Task HUD", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.FloatingTaskHud", BoardUI: "https://www.boardui.com/components/task-list",
+			GoPath: "gui/components/chat.FloatingTaskHud",
 			Status: StatusReady, Summary: "Collapsible agent task radar showing todos, edited files, and telemetry.",
 			Keywords: []string{"任务列表", "进度", "task", "todo", "hud"},
 			Snippet:  "chat.FloatingTaskHud(p, chat.TaskHudProps{Open: true, Todos: todos})",
@@ -227,7 +227,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "tool-call", Title: "Tool Step & Compaction", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.ChildStepRow / CompactedMarker", BoardUI: "https://www.boardui.com/components/tool-call",
+			GoPath: "gui/components/chat.ChildStepRow / CompactedMarker",
 			Status: StatusReady, Summary: "Subagent tool transcript row and context compaction divider.",
 			Keywords: []string{"工具调用", "步骤", "tool", "step", "compacted"},
 			Snippet:  "chat.ChildStepRow(p, chat.ChildStep{StepIndex: 1, Kind: \"tool\", Content: \"go test ./...\"})",
@@ -253,7 +253,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "agent-limits-card", Title: "Agent Limits Card", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.AgentLimitsCard", BoardUI: "https://www.boardui.com/components/agent-limits-card",
+			GoPath: "gui/components/chat.AgentLimitsCard",
 			Status: StatusReady, Summary: "Quota and token-budget overview card with semantic Meter bars and reset timestamps.",
 			Keywords: []string{"上下文", "额度", "配额", "token", "telemetry", "limits"},
 			Snippet:  "chat.AgentLimitsCard(chat.AgentLimitsProps{Title: \"Usage & Limits\", PlanLabel: \"Pro\", Items: items}, p)",
@@ -276,7 +276,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "chat-error-banner", Title: "Chat Error & Empty State", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.ErrorBanner / EmptyState", BoardUI: "https://www.boardui.com/components/notification",
+			GoPath: "gui/components/chat.ErrorBanner / EmptyState",
 			Status: StatusReady, Summary: "Rate-limit / runtime error banner with retry & settings actions.",
 			Keywords: []string{"错误横幅", "重试", "error", "retry", "chat"},
 			Snippet:  "chat.ErrorBanner(p, chat.ErrorBannerProps{Badge: \"429\", Summary: \"Rate limited\", CanRetry: true})",
@@ -306,7 +306,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "agent-progress", Title: "Trajectory Saturation", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/trajectory.ContextSaturationMeter / CompactResultBanner", BoardUI: "https://www.boardui.com/components/agent-progress",
+			GoPath: "gui/components/trajectory.ContextSaturationMeter / CompactResultBanner",
 			Status: StatusConverge, Summary: "Trajectory context fill meter and compaction result summary banner.",
 			Keywords: []string{"轨迹", "饱和度", "trajectory", "saturation", "progress"},
 			Snippet:  "trajectory.ContextSaturationMeter(p, trajectory.ContextSaturationMeterProps{Saturation: sat})",
@@ -341,7 +341,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "project-board", Title: "Acceptance Table", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/board.AcceptanceTable / AcceptanceProgressMark", BoardUI: "https://www.boardui.com/components/project-board",
+			GoPath: "gui/components/board.AcceptanceTable / AcceptanceProgressMark",
 			Status: StatusReady, Summary: "Interactive issue acceptance checklist with pass/fail/NA progress bar.",
 			Keywords: []string{"验收", "看板", "board", "acceptance", "checklist"},
 			Snippet:  "board.AcceptanceTable(p, board.AcceptanceTableProps{Title: \"Acceptance\", Rows: rows})",
@@ -364,7 +364,7 @@ func stories07Agentic() []StorySpec {
 		},
 		{
 			ID: "connection-banner", Title: "Connection Banner", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/blocks.ConnectionBanner", BoardUI: "https://www.boardui.com/components/announcement",
+			GoPath: "gui/components/blocks.ConnectionBanner",
 			Status: StatusReady, Summary: "Server bridge reconnection and offline warning banner.",
 			Keywords: []string{"断线重连", "连接状态", "connection", "reconnect", "offline"},
 			Snippet:  "blocks.ConnectionBanner(blocks.ConnectionReconnecting, \"Retrying in 3s\", onRetry, \"Retry\", p)",

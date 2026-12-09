@@ -15,7 +15,7 @@ func stories08Artifacts() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "markdown", Title: "VvMarkdown", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/rich.VvMarkdown", BoardUI: "https://www.boardui.com/components/markdown",
+			GoPath: "gui/components/rich.VvMarkdown",
 			Status: StatusReady, Summary: "Rich Papertrails Markdown renderer with headings, lists, and code blocks.",
 			Keywords: []string{"文档", "富文本", "markdown", "rich"},
 			Snippet:  "rich.VvMarkdown(p, rich.VvMarkdownProps{Source: src, Width: 560})",
@@ -28,7 +28,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "code-block", Title: "Code Block", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.CodeBlock", BoardUI: "https://www.boardui.com/components/code-block",
+			GoPath: "gui/widgets.CodeBlock",
 			Status: StatusReady, Summary: "Syntax-highlighted Go/TS code block with line numbers and copy button.",
 			Keywords: []string{"代码块", "高亮", "code", "syntax", "shiki"},
 			Snippet:  "widgets.CodeBlock(p, widgets.CodeBlockOptions{Language: \"go\", Code: src, ShowLineNumbers: true})",
@@ -52,7 +52,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "diff-view", Title: "Diff View", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.DiffView", BoardUI: "https://www.boardui.com/components/diff-view",
+			GoPath: "gui/widgets.DiffView",
 			Status: StatusReady, Summary: "Unified and split code diff viewer with hunk collapsing.",
 			Keywords: []string{"差异", "对比", "diff", "git", "patch"},
 			Snippet:  "widgets.DiffView(p, widgets.DiffViewOptions{Title: \"shell.go\", Lines: lines})",
@@ -78,7 +78,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "block-editor", Title: "Block Editor", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.BlockEditor", BoardUI: "https://www.boardui.com/components/block-editor",
+			GoPath: "gui/widgets.BlockEditor",
 			Status: StatusReady, Summary: "Structured multi-block document editor primitive.",
 			Keywords: []string{"块编辑器", "笔记", "editor", "blocks", "notes"},
 			Snippet:  "widgets.BlockEditor(p, state, 560)",
@@ -93,7 +93,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "issue-chip", Title: "Issue Chip", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/rich.RenderIssueChip", BoardUI: "https://www.boardui.com/components/chip",
+			GoPath: "gui/components/rich.RenderIssueChip",
 			Status: StatusReady, Summary: "Inline clickable #issue reference pill resolved from IssueDirectory.",
 			Keywords: []string{"工单引用", "issue", "chip", "reference"},
 			Snippet:  "rich.RenderIssueChip(p, 42, false, dir, onClick)",
@@ -116,7 +116,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "file-link", Title: "File Link", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/rich.RenderFileLink", BoardUI: "https://www.boardui.com/components/link-button",
+			GoPath: "gui/components/rich.RenderFileLink",
 			Status: StatusReady, Summary: "Inline local source file link with line-range pill and icon.",
 			Keywords: []string{"文件链接", "源码", "file", "link", "path"},
 			Snippet:  "rich.RenderFileLink(p, parsed, \"view.go:1\", onClick)",
@@ -132,7 +132,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "share-card", Title: "Share Card", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/sharecard.RenderShareCardView", BoardUI: "https://www.boardui.com/components/share-card",
+			GoPath: "gui/components/sharecard.RenderShareCardView",
 			Status: StatusReady, Summary: "Exportable paper editorial share card preview.",
 			Keywords: []string{"分享卡", "海报", "share", "card", "export"},
 			Snippet:  "sharecard.RenderShareCardView(cfg, nil, 0, 0)",
@@ -149,7 +149,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "git-changes", Title: "Git Changes Pane", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/git.ChangesPane", BoardUI: "https://www.boardui.com/components/git-changes",
+			GoPath: "gui/components/git.ChangesPane",
 			Status: StatusReady, Summary: "Staged/unstaged Git change list paired with commit bar and DiffView.",
 			Keywords: []string{"变更", "提交", "git", "changes", "diff"},
 			Snippet:  "git.ChangesPane(p, git.ChangesPaneProps{Changes: items, CommitMsg: msgSig, ListWidth: wSig})",
@@ -174,7 +174,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "files-pane", Title: "Workspace Files Pane", Group: GroupArtifacts, Ring: 2,
-			GoPath: "gui/components/workspace.FilesPane", BoardUI: "https://www.boardui.com/components/files-pane",
+			GoPath: "gui/components/workspace.FilesPane",
 			Status: StatusReady, Summary: "Repository file tree + open file tabs workspace pane.",
 			Keywords: []string{"文件树", "工作区", "files", "workspace", "explorer"},
 			Snippet:  "workspace.FilesPane(p, workspace.FilesPaneProps{RepoName: \"vibevalley\", Tree: nodes})",
@@ -192,7 +192,7 @@ func stories08Artifacts() []StorySpec {
 						TreeVisible:    visSig,
 						RenderOpenFile: func(tab workspace.OpenFileTab) {
 							myui.Box().Style(style.Padding(12)).Children(func() {
-								myui.Text("Preview: " + tab.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+								myui.Text("Preview: "+tab.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 							})
 						},
 					})
@@ -201,7 +201,7 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "canvas-host", Title: "GPU Canvas Host", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.CanvasHost", BoardUI: "https://www.boardui.com/components/canvas-host",
+			GoPath: "gui/widgets.CanvasHost",
 			Status: StatusReady, Summary: "Direct mygo/ui GPU Painter surface for whiteboards, charts, and 2D/3D scenes.",
 			Keywords: []string{"画布", "白板", "canvas", "painter", "gpu"},
 			Snippet:  "widgets.CanvasHost(p, widgets.CanvasHostOptions{Label: \"demo\", Draw: drawFn})",

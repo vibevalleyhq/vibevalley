@@ -14,8 +14,8 @@ func stories02Inputs() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "button", Title: "Button", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.Button", BoardUI: "https://www.boardui.com/components/button",
-			Status: StatusReady, Summary: "Unified BoardUI button supporting Primary, Secondary, Ghost, and Danger tones, sizes, and icons.",
+			GoPath: "gui/design.Button",
+			Status: StatusReady, Summary: "Unified button supporting Primary, Secondary, Ghost, and Danger tones, sizes, and icons.",
 			Keywords: []string{"按钮", "提交", "操作", "action", "cta", "primary"},
 			Snippet:  "design.Button(\"Create Issue\", design.ButtonOptions{Tone: design.ButtonPrimary, Size: design.ControlSizeMD, LeadingIcon: \"add\"}, p)",
 			Knobs: func(k *Knobs) {
@@ -61,7 +61,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "icon-button", Title: "Icon Button", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.Button (IconOnly) / IconButton", BoardUI: "https://www.boardui.com/components/button",
+			GoPath: "gui/design.Button (IconOnly) / IconButton",
 			Status: StatusReady, Summary: "Square icon-only triggers including active toggle, compact, and danger tones.",
 			Keywords: []string{"图标按钮", "icon", "toggle", "compact"},
 			Snippet:  "design.Button(\"\", design.ButtonOptions{Tone: design.ButtonSecondary, LeadingIcon: \"refresh\", IconOnly: true, Tooltip: \"Refresh\"}, p)",
@@ -83,7 +83,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "close-button", Title: "Close Button", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.CloseButton", BoardUI: "https://www.boardui.com/components/close-button",
+			GoPath: "gui/design.CloseButton",
 			Status: StatusReady, Summary: "Compact ghost icon-only dismiss trigger for drawers, modals, cards, and banners.",
 			Keywords: []string{"关闭按钮", "dismiss", "close", "x"},
 			Snippet:  "design.CloseButton(\"Close\", p)",
@@ -101,7 +101,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "link-button", Title: "Link Button", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.LinkButton", BoardUI: "https://www.boardui.com/components/link-button",
+			GoPath: "gui/design.LinkButton",
 			Status: StatusReady, Summary: "Inline text-link action button with accent or subtle tone and optional icons.",
 			Keywords: []string{"链接按钮", "跳转", "link", "inline", "action"},
 			Snippet:  "design.LinkButton(\"View changelog\", design.LinkButtonOptions{TrailingIcon: \"next\"}, p)",
@@ -135,7 +135,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "button-group", Title: "Button Group", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.ButtonGroup", BoardUI: "https://www.boardui.com/components/button-group",
+			GoPath: "gui/design.ButtonGroup",
 			Status: StatusReady, Summary: "Fused horizontal group of action buttons with shared hairline borders.",
 			Keywords: []string{"按钮组", "工具条", "group", "pill"},
 			Snippet:  "design.ButtonGroup(items, activeID, onSelect, p)",
@@ -159,7 +159,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "input", Title: "Text Input", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.Input", BoardUI: "https://www.boardui.com/components/input",
+			GoPath: "gui/design.Input",
 			Status: StatusReady, Summary: "Single-line Papertrails input with leading icon, trailing unit, and invalid state.",
 			Keywords: []string{"输入框", "文本", "textfield", "input", "form"},
 			Snippet:  "design.Input(valSig, design.InputOptions{Placeholder: \"Enter email...\", LeadingIcon: \"search\"}, p)",
@@ -198,7 +198,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "textarea", Title: "Textarea", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.Textarea", BoardUI: "https://www.boardui.com/components/textarea",
+			GoPath: "gui/design.Textarea",
 			Status: StatusReady, Summary: "Multi-line Papertrails text area with focus and invalid border styling.",
 			Keywords: []string{"多行输入", "文本域", "textarea", "multiline"},
 			Snippet:  "design.Textarea(bodySig, design.TextareaOptions{Placeholder: \"Write notes...\", MinHeight: 96}, p)",
@@ -227,7 +227,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "number-field", Title: "Number Field", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.NumberField", BoardUI: "https://www.boardui.com/components/number-field",
+			GoPath: "gui/design.NumberField",
 			Status: StatusReady, Summary: "Numeric stepper with minus/plus buttons, min/max clamping, and optional unit.",
 			Keywords: []string{"数字输入", "步进器", "number", "stepper", "numeric"},
 			Snippet:  "design.NumberField(valSig, design.NumberFieldOptions{Min: 0, Max: 120, Step: 5, Unit: \"s\"}, p)",
@@ -255,7 +255,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "slider", Title: "Slider", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.Slider", BoardUI: "https://www.boardui.com/components/slider",
+			GoPath: "gui/design.Slider",
 			Status: StatusReady, Summary: "Range slider with custom painted Papertrails track, fill, and thumb.",
 			Keywords: []string{"滑块", "范围", "slider", "range"},
 			Snippet:  "design.Slider(valSig, 0, 100, 5, p)",
@@ -274,7 +274,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "input-otp", Title: "Input OTP", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.InputOTP", BoardUI: "https://www.boardui.com/components/input-otp",
+			GoPath: "gui/design.InputOTP",
 			Status: StatusReady, Summary: "Segmented N-digit one-time-passcode input backed by a reactive string signal.",
 			Keywords: []string{"验证码", "一次性密码", "otp", "pin", "code"},
 			Snippet:  "design.InputOTP(codeSig, 6, p)",
@@ -288,7 +288,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "file-upload", Title: "File Upload", Group: GroupInputs, Ring: 1,
-			GoPath: "gui/widgets.FileUpload", BoardUI: "https://www.boardui.com/components/file-upload",
+			GoPath: "gui/widgets.FileUpload",
 			Status: StatusReady, Summary: "Dropzone upload card with file picker trigger and removable attached file list.",
 			Keywords: []string{"文件上传", "附件", "upload", "dropzone", "file"},
 			Snippet:  "widgets.FileUpload(widgets.FileUploadOptions{Title: \"Drop assets\", Files: files, OnPick: onPick, OnRemove: onRemove}, p)",
@@ -333,7 +333,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "search-field", Title: "Search Field", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.SearchField / SearchFieldWithHint", BoardUI: "https://www.boardui.com/components/search-field",
+			GoPath: "gui/design.SearchField / SearchFieldWithHint",
 			Status: StatusReady, Summary: "Search input with magnifying glass icon, clear trigger, and shortcut hint.",
 			Keywords: []string{"搜索框", "过滤", "search", "query", "find"},
 			Snippet:  "design.SearchFieldWithHint(querySig, \"Search issues...\", \"⌘K\", p)",
@@ -354,7 +354,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "icon-caret-button", Title: "Caret Trigger", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.IconCaretButton", BoardUI: "https://www.boardui.com/components/dropdown",
+			GoPath: "gui/design.IconCaretButton",
 			Status: StatusReady, Summary: "Icon trigger with rotating caret indicator for menus and selectors.",
 			Keywords: []string{"下拉触发", "caret", "dropdown", "trigger"},
 			Snippet:  "design.IconCaretButton(\"filter\", \"Filter\", open, p)",
@@ -373,7 +373,7 @@ func stories02Inputs() []StorySpec {
 		},
 		{
 			ID: "token-input", Title: "Token Input Chips", Group: GroupInputs, Ring: 2,
-			GoPath: "gui/components/chat.InlinePartChip", BoardUI: "https://www.boardui.com/components/token-input",
+			GoPath: "gui/components/chat.InlinePartChip",
 			Status: StatusConverge, Summary: "Removable inline @mention, #issue, and file reference chips for composers.",
 			Keywords: []string{"标签输入", "提及", "token", "mention", "chip"},
 			Snippet:  "chat.InlinePartChip(p, chat.DraftInlinePart{Kind: \"file\", Label: \"view.go\"}, onRemove)",

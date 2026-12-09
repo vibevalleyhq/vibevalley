@@ -12,7 +12,7 @@ func stories01Foundations() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "color", Title: "Color Palette", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.Palette", BoardUI: "https://www.boardui.com/components/color",
+			GoPath: "gui/design.Palette",
 			Status: StatusReady, Summary: "Warm paper 4-surface elevation tokens and semantic accents.",
 			Keywords: []string{"颜色", "色板", "调色板", "palette", "surface", "accent"},
 			Snippet:  "p := design.LightPalette // or design.DarkPalette\nmyui.Box().Style(style.Background(p.Surface), style.BorderColor(p.Line))",
@@ -49,7 +49,7 @@ func stories01Foundations() []StorySpec {
 		},
 		{
 			ID: "typography", Title: "Typography Scale", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.TypographyTokens", BoardUI: "https://www.boardui.com/components/typography",
+			GoPath: "gui/design.TypographyTokens",
 			Status: StatusReady, Summary: "Sans, Mono, Tabular numerals, EllipsisText, and MiddlePathText.",
 			Keywords: []string{"字体", "排版", "字号", "text", "mono", "tabular"},
 			Snippet:  "myui.Text(\"42\").Style(design.TabularTextStyle(design.DefaultTypography.SizeLG, 600, p.Ink)...)",
@@ -85,7 +85,7 @@ func stories01Foundations() []StorySpec {
 		},
 		{
 			ID: "radius-shadow", Title: "Radii & Surfaces", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.RadiusTokens", BoardUI: "https://www.boardui.com/components/radius-shadow",
+			GoPath: "gui/design.RadiusTokens",
 			Status: StatusReady, Summary: "Corner radii tokens paired with Card, FloatingCard, SurfaceCard, and ColumnWell.",
 			Keywords: []string{"圆角", "阴影", "卡片", "card", "radius", "elevation"},
 			Snippet:  "design.Card(p, func() { myui.Text(\"Card body\") })",
@@ -112,7 +112,7 @@ func stories01Foundations() []StorySpec {
 		},
 		{
 			ID: "motion", Title: "Motion Tokens", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.MotionTokens", BoardUI: "https://www.boardui.com/components/motion",
+			GoPath: "gui/design.MotionTokens",
 			Status: StatusReady, Summary: "Animation durations and reduced-motion override policy.",
 			Keywords: []string{"动效", "动画", "motion", "reduced", "animation"},
 			Snippet:  "disabled := design.MotionDisabled()\nd := design.DefaultMotion.Quick",
@@ -140,7 +140,7 @@ func stories01Foundations() []StorySpec {
 		},
 		{
 			ID: "icon", Title: "Vector Icons", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.Icon", BoardUI: "https://www.boardui.com/components/icon",
+			GoPath: "gui/design.Icon",
 			Status: StatusReady, Summary: "114 crisp 24x24 vector glyphs with zero bitmap scaling artifacts.",
 			Keywords: []string{"图标", "矢量", "glyph", "svg", "icon"},
 			Snippet:  "design.Icon(\"catalog\", 20, p.Accent)",
@@ -176,7 +176,7 @@ func stories01Foundations() []StorySpec {
 		},
 		{
 			ID: "file-icon", Title: "File Icons", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.FileIcon", BoardUI: "https://www.boardui.com/components/file-icon",
+			GoPath: "gui/design.FileIcon",
 			Status: StatusReady, Summary: "Language-aware file and folder icons resolved from path extensions.",
 			Keywords: []string{"文件图标", "目录", "file", "folder", "extension"},
 			Snippet:  "design.FileIcon(\"view.go\", false, false, 18, p)",
@@ -206,7 +206,7 @@ func stories01Foundations() []StorySpec {
 		},
 		{
 			ID: "layer-stack", Title: "Layer Stack", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.LayerStack", BoardUI: "https://www.boardui.com/components/layer-stack",
+			GoPath: "gui/design.LayerStack",
 			Status: StatusReady, Summary: "Single dismissible overlay stack where Esc closes exactly one layer.",
 			Keywords: []string{"层栈", "浮层", "esc", "overlay", "stack"},
 			Snippet:  "layers.Push(design.LayerEntry{ID: \"demo\", Kind: design.LayerModal, Dismiss: closeFn})",
@@ -244,7 +244,7 @@ func stories01Foundations() []StorySpec {
 		},
 		{
 			ID: "layout", Title: "Layout Chrome", Group: GroupFoundations, Ring: 0,
-			GoPath: "gui/design.Toolbar / ViewHeader / SectionTitle", BoardUI: "https://www.boardui.com/components/layout",
+			GoPath: "gui/design.Toolbar / ViewHeader / SectionTitle",
 			Status: StatusReady, Summary: "Standard 44px ViewHeader, Toolbar, and SectionTitle scaffolding.",
 			Keywords: []string{"布局", "工具栏", "页头", "toolbar", "header", "pane"},
 			Snippet:  "design.ViewHeader(p, \"catalog\", \"Title\", \"Subtitle\", rightFn)",

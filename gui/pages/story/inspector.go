@@ -127,14 +127,6 @@ func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, lay
 									platform.ClipboardWrite(spec.Snippet)
 									pg.CopiedNotice.Set(true)
 								})
-							if spec.BoardUI != "" {
-								myui.Text(spec.BoardUI).Style(
-									style.Font(design.DefaultTypography.Mono),
-									style.FontSize(10),
-									style.TextColor(p.Faint),
-									style.Wrap(true),
-								)
-							}
 						})
 					})
 				})

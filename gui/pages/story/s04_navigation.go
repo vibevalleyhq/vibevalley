@@ -13,7 +13,7 @@ func stories04Navigation() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "breadcrumb", Title: "Breadcrumb", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Breadcrumb", BoardUI: "https://www.boardui.com/components/breadcrumb",
+			GoPath: "gui/design.Breadcrumb",
 			Status: StatusReady, Summary: "Horizontal ancestor navigation trail with clickable segments.",
 			Keywords: []string{"面包屑", "路径导航", "breadcrumb", "trail", "navigation"},
 			Snippet:  "design.Breadcrumb(items, p)",
@@ -37,7 +37,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "pagination", Title: "Pagination", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Pagination", BoardUI: "https://www.boardui.com/components/pagination",
+			GoPath: "gui/design.Pagination",
 			Status: StatusReady, Summary: "Previous/next navigation controls with numbered page window.",
 			Keywords: []string{"分页", "页码", "pagination", "pages"},
 			Snippet:  "design.Pagination(page, totalPages, onPage, p)",
@@ -65,7 +65,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "drawer", Title: "Drawer", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/widgets.Drawer", BoardUI: "https://www.boardui.com/components/drawer",
+			GoPath: "gui/widgets.Drawer",
 			Status: StatusReady, Summary: "Edge-anchored slide-over panel registered in LayerStack for Escape dismissal.",
 			Keywords: []string{"抽屉", "侧滑面板", "drawer", "sheet", "overlay"},
 			Snippet:  "widgets.Drawer(p, layers, openSig, widgets.DrawerOptions{ID: \"details\", Title: \"Inspector\", Side: widgets.DrawerRight, Body: bodyFn})",
@@ -121,7 +121,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "tabs", Title: "Tabs", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Tabs", BoardUI: "https://www.boardui.com/components/tabs",
+			GoPath: "gui/design.Tabs",
 			Status: StatusReady, Summary: "Underline and pill navigation tabs with optional icons and counters.",
 			Keywords: []string{"标签页", "选项卡", "tabs", "navigation"},
 			Snippet:  "design.Tabs(selectedSig, items, design.TabsUnderline, p)",
@@ -147,7 +147,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "accordion", Title: "Accordion", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Accordion", BoardUI: "https://www.boardui.com/components/accordion",
+			GoPath: "gui/design.Accordion",
 			Status: StatusReady, Summary: "Multi-section stacked disclosure panels.",
 			Keywords: []string{"手风琴", "折叠面板", "accordion", "disclosure"},
 			Snippet:  "design.Accordion(sections, p)",
@@ -183,7 +183,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "collapsible", Title: "Collapsible", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Collapsible", BoardUI: "https://www.boardui.com/components/accordion",
+			GoPath: "gui/design.Collapsible",
 			Status: StatusReady, Summary: "Single disclosure section backed by *myui.Signal[bool].",
 			Keywords: []string{"折叠", "展开", "collapsible", "disclosure"},
 			Snippet:  "design.Collapsible(openSig, header, bodyFn, p)",
@@ -203,7 +203,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "divider", Title: "Divider", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Divider / PillDivider", BoardUI: "https://www.boardui.com/components/divider",
+			GoPath: "gui/design.Divider / PillDivider",
 			Status: StatusReady, Summary: "1px hairline horizontal and inline toolbar separators.",
 			Keywords: []string{"分割线", "分隔", "divider", "separator"},
 			Snippet:  "design.Divider(p)",
@@ -217,7 +217,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "menu", Title: "Dropdown Menu", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.PopoverSurface / MenuRow / MenuDivider", BoardUI: "https://www.boardui.com/components/dropdown",
+			GoPath: "gui/design.PopoverSurface / MenuRow / MenuDivider",
 			Status: StatusConverge, Summary: "Floating menu surface with icon rows, shortcuts, dividers, and danger actions.",
 			Keywords: []string{"菜单", "下拉菜单", "右键菜单", "menu", "dropdown", "context"},
 			Snippet:  "design.PopoverSurface(220, p, func() { design.MenuRow(\"copy\", \"Copy\", \"⌘C\", false, p) })",
@@ -232,7 +232,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "popover", Title: "Popover", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Popover", BoardUI: "https://www.boardui.com/components/popover",
+			GoPath: "gui/design.Popover",
 			Status: StatusConverge, Summary: "Anchored floating popover with outside-click and Esc dismissal.",
 			Keywords: []string{"气泡", "浮层", "popover", "floating"},
 			Snippet:  "design.Popover(anchor, openSig, design.PopoverOptions{Width: 220}, bodyFn, p)",
@@ -251,7 +251,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "modal", Title: "Modal Dialog", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/design.Dialog / gui/widgets.ModalDialog", BoardUI: "https://www.boardui.com/components/modal",
+			GoPath: "gui/design.Dialog / gui/widgets.ModalDialog",
 			Status: StatusConverge, Summary: "Backdrop modal dialog registered in LayerStack for single-Esc dismissal.",
 			Keywords: []string{"弹窗", "对话框", "modal", "dialog"},
 			Snippet:  "widgets.ModalDialog(p, layers, openSig, widgets.ModalOptions{Title: \"Confirm\"}, bodyFn, footerFn)",
@@ -286,7 +286,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "tooltip", Title: "Tooltip", Group: GroupNavigation, Ring: 0,
-			GoPath: "gui/design.Tooltip / TooltipBox", BoardUI: "https://www.boardui.com/components/tooltip",
+			GoPath: "gui/design.Tooltip / TooltipBox",
 			Status: StatusConverge, Summary: "Compact hover tooltip with optional keyboard shortcut cap.",
 			Keywords: []string{"提示", "悬浮提示", "tooltip", "hint"},
 			Snippet:  "design.TooltipBox(\"Toggle Sidebar (⌘B)\", p)",
@@ -300,7 +300,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "command-palette", Title: "Command Palette", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/widgets.CommandPaletteWithLabels", BoardUI: "https://www.boardui.com/components/command-palette",
+			GoPath: "gui/widgets.CommandPaletteWithLabels",
 			Status: StatusReady, Summary: "Global Cmd+K fuzzy command launcher integrated with LayerStack.",
 			Keywords: []string{"命令面板", "快捷指令", "command", "palette", "cmdk"},
 			Snippet:  "widgets.CommandPaletteWithLabels(p, layers, state, items, labels)",
@@ -325,7 +325,7 @@ func stories04Navigation() []StorySpec {
 		},
 		{
 			ID: "tree-view", Title: "Tree View", Group: GroupNavigation, Ring: 1,
-			GoPath: "gui/widgets.TreeView", BoardUI: "https://www.boardui.com/components/tree-view",
+			GoPath: "gui/widgets.TreeView",
 			Status: StatusReady, Summary: "Expandable hierarchical file and outline tree view.",
 			Keywords: []string{"树形视图", "目录树", "tree", "hierarchy"},
 			Snippet:  "widgets.TreeView(p, roots, selectedSig, onToggle, onSelect)",

@@ -23,7 +23,7 @@ func stories06Data() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "stat-cards", Title: "Stat Cards", Group: GroupData, Ring: 2,
-			GoPath: "gui/components/charts.StatCards", BoardUI: "https://www.boardui.com/components/stat-cards",
+			GoPath: "gui/components/charts.StatCards",
 			Status: StatusReady, Summary: "Responsive horizontal row of KPI metric cards with tabular numerals and delta chips.",
 			Keywords: []string{"指标卡", "统计卡", "kpi", "stat", "metrics"},
 			Snippet:  "charts.StatCards(items, p)",
@@ -44,7 +44,7 @@ func stories06Data() []StorySpec {
 		},
 		{
 			ID: "data-table", Title: "Data Table", Group: GroupData, Ring: 1,
-			GoPath: "gui/widgets.DataTable", BoardUI: "https://www.boardui.com/components/data-table",
+			GoPath: "gui/widgets.DataTable",
 			Status: StatusReady, Summary: "Generic virtualized data table with typed row keys and selection.",
 			Keywords: []string{"数据表", "表格", "table", "grid", "list"},
 			Snippet:  "widgets.DataTable(p, widgets.DataTableOptions[Row, string]{Items: rows, Columns: cols, ...})",
@@ -85,7 +85,7 @@ func stories06Data() []StorySpec {
 		},
 		{
 			ID: "virtual-list", Title: "Virtual List", Group: GroupData, Ring: 1,
-			GoPath: "gui/widgets.VirtualList", BoardUI: "https://www.boardui.com/components/data-table",
+			GoPath: "gui/widgets.VirtualList",
 			Status: StatusReady, Summary: "Fixed-row-height virtualized list handling thousands of items smoothly.",
 			Keywords: []string{"虚拟列表", "滚动列表", "virtual", "list"},
 			Snippet:  "widgets.VirtualList(p, widgets.VirtualListOptions[string, int]{Items: items, RowHeight: 32, ...})",
@@ -116,15 +116,15 @@ func stories06Data() []StorySpec {
 				})
 			},
 		},
-		chartCardStory("area-chart-card", "Area Chart Card", "gui/components/charts.AreaChartCard", chart.ChartTypeArea, "https://www.boardui.com/components/area-chart-card", []string{"面积图", "流量", "area", "chart"}),
-		chartCardStory("line-chart-card", "Line Chart Card", "gui/components/charts.LineChartCard", chart.ChartTypeLine, "https://www.boardui.com/components/line-chart-card", []string{"折线图", "趋势", "line", "chart"}),
-		chartCardStory("bar-chart-card", "Bar Chart Card", "gui/components/charts.BarChartCard", chart.ChartTypeBar, "https://www.boardui.com/components/bar-chart-card", []string{"柱状图", "对比", "bar", "chart"}),
-		chartCardStory("combo-chart-card", "Combo Chart Card", "gui/components/charts.ComboChartCard", chart.ChartTypeCombo, "https://www.boardui.com/components/combo-chart-card", []string{"组合图", "双轴", "combo", "chart"}),
-		chartCardStory("scatter-chart-card", "Scatter Chart Card", "gui/components/charts.ScatterChartCard", chart.ChartTypeScatter, "https://www.boardui.com/components/scatter-chart-card", []string{"散点图", "分布", "scatter", "chart"}),
-		chartCardStory("heatmap-chart-card", "Heatmap Chart Card", "gui/components/charts.HeatmapChartCard", chart.ChartTypeHeatmap, "https://www.boardui.com/components/heatmap-chart-card", []string{"热力图", "矩阵", "heatmap", "chart"}),
+		chartCardStory("area-chart-card", "Area Chart Card", "gui/components/charts.AreaChartCard", chart.ChartTypeArea, []string{"面积图", "流量", "area", "chart"}),
+		chartCardStory("line-chart-card", "Line Chart Card", "gui/components/charts.LineChartCard", chart.ChartTypeLine, []string{"折线图", "趋势", "line", "chart"}),
+		chartCardStory("bar-chart-card", "Bar Chart Card", "gui/components/charts.BarChartCard", chart.ChartTypeBar, []string{"柱状图", "对比", "bar", "chart"}),
+		chartCardStory("combo-chart-card", "Combo Chart Card", "gui/components/charts.ComboChartCard", chart.ChartTypeCombo, []string{"组合图", "双轴", "combo", "chart"}),
+		chartCardStory("scatter-chart-card", "Scatter Chart Card", "gui/components/charts.ScatterChartCard", chart.ChartTypeScatter, []string{"散点图", "分布", "scatter", "chart"}),
+		chartCardStory("heatmap-chart-card", "Heatmap Chart Card", "gui/components/charts.HeatmapChartCard", chart.ChartTypeHeatmap, []string{"热力图", "矩阵", "heatmap", "chart"}),
 		{
 			ID: "contributions-card", Title: "Contributions Card", Group: GroupData, Ring: 2,
-			GoPath: "gui/components/charts.ContributionsCard", BoardUI: "https://www.boardui.com/components/contributions-card",
+			GoPath: "gui/components/charts.ContributionsCard",
 			Status: StatusReady, Summary: "GitHub-style 7-row contribution activity heatmap built on kit/chart.",
 			Keywords: []string{"贡献图", "活跃度", "contributions", "calendar", "heatmap"},
 			Snippet:  "charts.ContributionsCard(opts, 12, counts, p)",
@@ -148,7 +148,7 @@ func stories06Data() []StorySpec {
 		},
 		{
 			ID: "bar-list-card", Title: "Bar List Card", Group: GroupData, Ring: 2,
-			GoPath: "gui/components/charts.BarListCard", BoardUI: "https://www.boardui.com/components/bar-list-card",
+			GoPath: "gui/components/charts.BarListCard",
 			Status: StatusReady, Summary: "Ranked horizontal bar-list card with inline proportional fills and tabular values.",
 			Keywords: []string{"排行条", "条形列表", "barlist", "ranking", "breakdown"},
 			Snippet:  "charts.BarListCard(opts, items, p)",
@@ -169,7 +169,7 @@ func stories06Data() []StorySpec {
 		},
 		{
 			ID: "activity-rings-card", Title: "Activity Rings Card", Group: GroupData, Ring: 2,
-			GoPath: "gui/components/charts.ActivityRingsCard", BoardUI: "https://www.boardui.com/components/activity-rings-card",
+			GoPath: "gui/components/charts.ActivityRingsCard",
 			Status: StatusReady, Summary: "Concentric vector progress rings alongside a tabular completion legend.",
 			Keywords: []string{"活动环", "同心圆", "rings", "activity", "progress"},
 			Snippet:  "charts.ActivityRingsCard(opts, rings, p)",
@@ -189,16 +189,15 @@ func stories06Data() []StorySpec {
 	}
 }
 
-func chartCardStory(id, title, goPath string, kind chart.ChartType, boardURL string, keywords []string) StorySpec {
+func chartCardStory(id, title, goPath string, kind chart.ChartType, keywords []string) StorySpec {
 	return StorySpec{
 		ID:       id,
 		Title:    title,
 		Group:    GroupData,
 		Ring:     2,
 		GoPath:   goPath,
-		BoardUI:  boardURL,
 		Status:   StatusReady,
-		Summary:  "BoardUI chart card with KPI header, range switcher, and GPU-painted kit/chart surface.",
+		Summary:  "Chart card with KPI header, range switcher, and GPU-painted kit/chart surface.",
 		Keywords: keywords,
 		Snippet:  goPath + "(opts, spec, p)",
 		Knobs: func(k *Knobs) {

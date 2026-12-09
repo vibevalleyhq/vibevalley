@@ -11,7 +11,7 @@ func stories03Selection() []StorySpec {
 	return []StorySpec{
 		{
 			ID: "checkbox", Title: "Checkbox", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Checkbox", BoardUI: "https://www.boardui.com/components/checkbox",
+			GoPath: "gui/design.Checkbox",
 			Status: StatusReady, Summary: "Run-Once signal-bound checkbox with zero-rebuild checked styling.",
 			Keywords: []string{"复选框", "勾选", "checkbox", "toggle"},
 			Snippet:  "design.Checkbox(checkedSig, \"Enable telemetry\", p)",
@@ -29,7 +29,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "checkbox-card", Title: "Checkbox Card", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.CheckboxCard", BoardUI: "https://www.boardui.com/components/checkbox-card",
+			GoPath: "gui/design.CheckboxCard",
 			Status: StatusReady, Summary: "Selectable card row backed by CheckboxBase with title and description.",
 			Keywords: []string{"复选卡片", "卡片勾选", "checkbox", "card"},
 			Snippet:  "design.CheckboxCard(checkedSig, \"Auto-format\", \"Run gofmt on save\", p)",
@@ -45,7 +45,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "radio", Title: "Radio Group", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Radio", BoardUI: "https://www.boardui.com/components/radio",
+			GoPath: "gui/design.Radio",
 			Status: StatusReady, Summary: "Vertical radio option group backed by myui.RadioGroup and RadioBase.",
 			Keywords: []string{"单选框", "单选组", "radio", "choice"},
 			Snippet:  "design.Radio(selSig, options, p)",
@@ -66,7 +66,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "radio-card", Title: "Radio Card", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.RadioCard", BoardUI: "https://www.boardui.com/components/radio-card",
+			GoPath: "gui/design.RadioCard",
 			Status: StatusReady, Summary: "Card-styled mutually exclusive radio choices with active accent border.",
 			Keywords: []string{"单选卡片", "选项卡片", "radio", "card"},
 			Snippet:  "design.RadioCard(selSig, \"local\", \"Local SQLite\", \"Zero external deps\", p)",
@@ -83,7 +83,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "switch", Title: "Switch", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Switch / ToggleSwitch", BoardUI: "https://www.boardui.com/components/switch",
+			GoPath: "gui/design.Switch / ToggleSwitch",
 			Status: StatusReady, Summary: "Binary toggle switch bound directly to *myui.Signal[bool].",
 			Keywords: []string{"开关", "切换", "switch", "toggle"},
 			Snippet:  "design.Switch(onSig, \"Auto-update\", p)",
@@ -105,7 +105,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "switch-card", Title: "Switch Card", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.SwitchCard", BoardUI: "https://www.boardui.com/components/switch-card",
+			GoPath: "gui/design.SwitchCard",
 			Status: StatusReady, Summary: "Settings-style card with title, description, and trailing binary switch.",
 			Keywords: []string{"开关卡片", "设置行", "switch", "card", "settings"},
 			Snippet:  "design.SwitchCard(onSig, \"Reduced Motion\", \"Disable pulse and shimmer animations\", p)",
@@ -121,7 +121,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "select", Title: "Select", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Select", BoardUI: "https://www.boardui.com/components/select",
+			GoPath: "gui/design.Select",
 			Status: StatusReady, Summary: "Dropdown selector backed by SelectBaseOpen with anchored option popup.",
 			Keywords: []string{"下拉选择", "选择器", "select", "dropdown"},
 			Snippet:  "design.Select(selSig, openSig, options, \"Choose model...\", p)",
@@ -144,7 +144,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "segmented-control", Title: "Segmented Control", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Segmented / SegmentedControl / SegmentedControlBlock", BoardUI: "https://www.boardui.com/components/segmented-control",
+			GoPath: "gui/design.Segmented / SegmentedControl / SegmentedControlBlock",
 			Status: StatusConverge, Summary: "Mutually exclusive inline and block segmented view switchers.",
 			Keywords: []string{"分段控制", "切换器", "segmented", "tabs", "switch"},
 			Snippet:  "design.SegmentedControl(opts, activeID, onChange, p)",
@@ -177,7 +177,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "combobox", Title: "Combobox", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.Combobox", BoardUI: "https://www.boardui.com/components/combobox",
+			GoPath: "gui/design.Combobox",
 			Status: StatusReady, Summary: "Searchable paper dropdown backed by MyGo headless ComboboxBase.",
 			Keywords: []string{"组合框", "下拉搜索", "combobox", "autocomplete", "select"},
 			Snippet:  "design.Combobox(querySig, design.ComboboxOptions{Placeholder: \"Pick runtime...\"}, p)",
@@ -199,7 +199,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "tag-group", Title: "Tag Group", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.TagGroup", BoardUI: "https://www.boardui.com/components/tag-group",
+			GoPath: "gui/design.TagGroup",
 			Status: StatusReady, Summary: "Wrapping collection of interactive toggleable and removable tags.",
 			Keywords: []string{"标签组", "筛选标签", "tags", "chips", "filter"},
 			Snippet:  "design.TagGroup(items, onToggle, onRemove, \"No tags\", p)",
@@ -239,7 +239,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "date-calendar", Title: "Date Calendar", Group: GroupSelection, Ring: 1,
-			GoPath: "gui/widgets.DateCalendar", BoardUI: "https://www.boardui.com/components/date-calendar",
+			GoPath: "gui/widgets.DateCalendar",
 			Status: StatusReady, Summary: "Month calendar grid with previous/next navigation backed by YYYY-MM-DD signal.",
 			Keywords: []string{"日历", "日期选择", "calendar", "date", "month"},
 			Snippet:  "widgets.DateCalendar(dateSig, p)",
@@ -253,7 +253,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "date-picker", Title: "Date Picker", Group: GroupSelection, Ring: 1,
-			GoPath: "gui/widgets.DatePicker", BoardUI: "https://www.boardui.com/components/date-picker",
+			GoPath: "gui/widgets.DatePicker",
 			Status: StatusReady, Summary: "Date trigger button with an anchored DateCalendar popover.",
 			Keywords: []string{"日期选择器", "日期", "datepicker", "calendar", "popover"},
 			Snippet:  "widgets.DatePicker(dateSig, openSig, \"Pick a date\", p)",
@@ -269,7 +269,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "color-picker", Title: "Color Picker", Group: GroupSelection, Ring: 1,
-			GoPath: "gui/widgets.ColorPicker", BoardUI: "https://www.boardui.com/components/color-picker",
+			GoPath: "gui/widgets.ColorPicker",
 			Status: StatusReady, Summary: "Swatch grid, hex TextField, and synchronized RGB sliders.",
 			Keywords: []string{"取色器", "颜色选择", "color", "swatch", "hex", "rgb"},
 			Snippet:  "widgets.ColorPicker(hexSig, nil, p)",
@@ -283,7 +283,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "priority-bars", Title: "Priority Bars", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.PriorityBars", BoardUI: "https://www.boardui.com/components/meter",
+			GoPath: "gui/design.PriorityBars",
 			Status: StatusReady, Summary: "4-level issue priority signal bars (urgent, high, medium, low).",
 			Keywords: []string{"优先级", "priority", "bars", "urgent"},
 			Snippet:  "design.PriorityBars(\"high\", p)",
@@ -309,7 +309,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "channel-tile", Title: "Channel Tile", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.ChannelTile", BoardUI: "https://www.boardui.com/components/avatar",
+			GoPath: "gui/design.ChannelTile",
 			Status: StatusReady, Summary: "Deterministic warm monogram tile for channels and workspaces.",
 			Keywords: []string{"频道图标", "channel", "tile", "monogram"},
 			Snippet:  "design.ChannelTile(\"general\", 32, p)",
@@ -324,7 +324,7 @@ func stories03Selection() []StorySpec {
 		},
 		{
 			ID: "theme-toggle", Title: "Theme Toggle", Group: GroupSelection, Ring: 0,
-			GoPath: "gui/design.LightPalette / DarkPalette", BoardUI: "https://www.boardui.com/components/theme-toggle",
+			GoPath: "gui/design.LightPalette / DarkPalette",
 			Status: StatusConverge, Summary: "Papertrails Warm Light vs Warm Dark appearance preview toggle.",
 			Keywords: []string{"主题切换", "深色", "浅色", "theme", "dark", "light"},
 			Snippet:  "design.SegmentedControl(themeOpts, activeTheme, onThemeChange, p)",
