@@ -140,7 +140,7 @@ func OpenSQLite(ctx context.Context, cfg SQLiteConfig) (*SqlPool, error) {
 
 // OpenSQLiteFile opens a single-writer WAL-mode local SQLite file (default local store for CLI, machine node, desktop state.db).
 func OpenSQLiteFile(ctx context.Context, path string) (*SqlPool, error) {
-	cfg := WriterSQLiteConfig(path)
+	cfg := WriterSQLiteConfig(path).WithServerPragmas()
 	cfg.SlowQueryThreshold = 0
 	return OpenSQLite(ctx, cfg)
 }

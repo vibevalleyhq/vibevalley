@@ -61,9 +61,9 @@ func OpenSQLiteFile(ctx context.Context, path string) (*SqlStorage, error) {
 
 // OpenSQLiteFileWithClock opens a file-backed WAL SQLite SqlStorage with a custom clock.
 func OpenSQLiteFileWithClock(ctx context.Context, path string, clock func() int64) (*SqlStorage, error) {
-	wCfg := db.WriterSQLiteConfig(path)
+	wCfg := db.WriterSQLiteConfig(path).WithServerPragmas()
 	wCfg.SlowQueryThreshold = 0
-	rCfg := db.ReaderSQLiteConfig(path, 4)
+	rCfg := db.ReaderSQLiteConfig(path, 4).WithServerPragmas()
 	rCfg.SlowQueryThreshold = 0
 	pool, err := db.OpenSQLiteSplit(ctx, path, wCfg, rCfg)
 	if err != nil {

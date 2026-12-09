@@ -259,9 +259,7 @@ func (w *sessionStreamWriter) flushPending(markDirty bool) {
 		return
 	}
 	w.upsertBatch(events)
-	if markDirty && w.agent.store.Feed != nil {
-		w.agent.store.Feed.MarkDirty(protocol.SliceMaskSessions)
-	}
+	_ = markDirty
 }
 
 func (w *sessionStreamWriter) setWorkingAction(action protocol.SessionAction, summary string) {
@@ -275,7 +273,11 @@ func (w *sessionStreamWriter) setWorkingAction(action protocol.SessionAction, su
 	}
 	s.Phase = protocol.NewPhaseWorking(w.agent.store.NowMS(), action, summary)
 	_ = w.agent.store.SQL.Session.Put(ctx, s, false)
-	w.agent.PublishSessions(ctx)
+	if w.agent.store.Feed != nil {
+		w.agent.store.Feed.MarkDirty(protocol.SliceMaskSessions)
+	} else {
+		w.agent.PublishSessions(ctx)
+	}
 }
 
 func (w *sessionStreamWriter) onThinkingDelta(delta string) {

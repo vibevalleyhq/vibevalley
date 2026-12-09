@@ -70,6 +70,7 @@ func PlainCodeLines(code string, fg style.Color) []CodeLine {
 type CodeBlockOptions struct {
 	Language        string
 	Code            string
+	StateKey        string
 	Lines           []CodeLine
 	Highlight       LineHighlighter
 	ShowLineNumbers bool

@@ -26,7 +26,11 @@ func hashCodeBlockOptions(opts CodeBlockOptions) uint64 {
 	h.SetSeed(codeHashSeedA)
 	_, _ = h.WriteString(opts.Language)
 	_ = h.WriteByte(0)
-	_, _ = h.WriteString(opts.Code)
+	if opts.StateKey != "" {
+		_, _ = h.WriteString(opts.StateKey)
+	} else {
+		_, _ = h.WriteString(opts.Code)
+	}
 	_ = h.WriteByte(0)
 	var nums [16]byte
 	uStart := uint64(opts.StartLine)

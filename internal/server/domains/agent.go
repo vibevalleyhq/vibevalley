@@ -1305,7 +1305,7 @@ func (a *AgentService) SessionStop(ctx context.Context, id string) *protocol.Api
 
 // SessionEventList returns paginated persisted events for a session.
 func (a *AgentService) SessionEventList(ctx context.Context, req protocol.SessionEventListInput) (protocol.SessionEventPage, *protocol.ApiError) {
-	if _, apiErr := a.SessionGet(ctx, req.Id); apiErr != nil {
+	if apiErr := a.ensureSessionExists(ctx, req.Id); apiErr != nil {
 		return protocol.SessionEventPage{}, apiErr
 	}
 	runID := ""
@@ -1890,10 +1890,7 @@ func (a *AgentService) MachineList(ctx context.Context) []protocol.Machine {
 		plat = protocol.MachinePlatformLinux
 	}
 	st := protocol.MachineStatusOnline
-	host, _ := os.Hostname()
-	if strings.TrimSpace(host) == "" {
-		host = "local"
-	}
+	host := cachedLocalHost()
 	a.mu.Lock()
 	rts := append([]string(nil), a.presets.RuntimeIDs...)
 	remoteFn := a.remoteMachines

@@ -20,8 +20,8 @@ import (
 const (
 	DefaultSQLiteBusyTimeout           = 5 * time.Second
 	DefaultSQLiteAcquireTimeout        = 10 * time.Second
-	DefaultSQLiteCacheSizeKiB          = "-8000"
-	DefaultSQLiteReaderCacheSizeKiB    = "-4000"
+	DefaultSQLiteCacheSizeKiB          = "-16000"
+	DefaultSQLiteReaderCacheSizeKiB    = "-16000"
 	DefaultSQLiteTempStore             = "MEMORY"
 	DefaultSQLiteMmapSizeBytes         = "134217728"
 	DefaultSQLiteJournalSizeLimitBytes = "67108864"
@@ -202,7 +202,7 @@ func ReaderSQLiteConfig(path string, maxConns int) SQLiteConfig {
 		ForeignKeys:        false,
 		BusyTimeout:        DefaultSQLiteBusyTimeout,
 		MaxConnections:     maxConns,
-		MinConnections:     1,
+		MinConnections:     maxConns,
 		AcquireTimeout:     DefaultSQLiteAcquireTimeout,
 		KeepAlive:          true,
 		SlowQueryThreshold: DefaultSlowQueryThreshold,

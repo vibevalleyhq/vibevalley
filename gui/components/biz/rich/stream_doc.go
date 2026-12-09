@@ -169,6 +169,7 @@ type StreamDocEngine struct {
 	lastOpenFence     *markdown.TrailingOpenFence
 	hasDeferredRefs   bool
 	totalBytesParsed  int
+	hl                *streamHighlightState
 }
 
 // NewStreamDocEngine constructs a new incremental streaming Markdown engine.
@@ -200,6 +201,7 @@ func (e *StreamDocEngine) Reset() {
 	e.lastDoc = StreamDocument{}
 	e.lastOpenFence = nil
 	e.hasDeferredRefs = false
+	e.resetHighlightState()
 }
 
 // Configure updates mentions/allowGenUI flags, resetting frozen state only if they changed.

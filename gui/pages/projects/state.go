@@ -230,6 +230,7 @@ type Page struct {
 	cachedPaneSessionID, cachedPaneKey, cachedFeedSig                         string
 	cachedPaneSnap                                                            projectSessionPaneSnapshot
 	cachedFeedEntries                                                         []ChatFeedEntry
+	composerCache                                                             composerMemoCache
 	LastSessionsSeq                                                           int64
 	StreamTasks                                                               *kitcore.TaskGroup
 	StreamSessionID                                                           string

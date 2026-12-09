@@ -10,6 +10,7 @@ type sessionDerivedSnapshot struct {
 	sig           string
 	mergedEvents  []protocol.SessionEvent
 	feedEntries   []ChatFeedEntry
+	toolChildren  map[int64][]protocol.SessionEvent
 	deniedSeqs    map[int64]bool
 	turnDurations map[int64]int64
 	stepDurations map[int64]int64
@@ -26,6 +27,7 @@ func computeSessionDerivedSnapshot(events []protocol.SessionEvent, sig string) *
 	}
 	merged := MergeSessionToolResults(events)
 	feedEntries := BuildChatFeedEntries(merged)
+	toolChildren := BuildToolCallChildren(merged)
 	deniedSeqs := ComputeDeniedToolSeqs(merged)
 	turnDurations := ComputeTurnDurations(merged)
 	stepDurations := ComputeStepDurations(merged)
@@ -48,6 +50,7 @@ func computeSessionDerivedSnapshot(events []protocol.SessionEvent, sig string) *
 		sig:           sig,
 		mergedEvents:  merged,
 		feedEntries:   feedEntries,
+		toolChildren:  toolChildren,
 		deniedSeqs:    deniedSeqs,
 		turnDurations: turnDurations,
 		stepDurations: stepDurations,

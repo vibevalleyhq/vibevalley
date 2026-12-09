@@ -291,20 +291,11 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 	rtName := RuntimeDisplayName(opts.Runtimes, opts.ActiveRuntime)
 	models, efforts := runtimeModelsFor(opts.Runtimes, opts.ActiveRuntime)
 
-	var treeFiles []MentionFileItem
-	var changes []GitChange
 	var branch string
-	branchAdded, branchRemoved := 0, 0
 	if opts.Repo != nil {
-		treeFiles = FlattenTreeFiles(opts.Repo.Tree)
-		changes = opts.Repo.Changes
 		branch = opts.Repo.Branch
-		for _, ch := range changes {
-			branchAdded += ch.Added
-			branchRemoved += ch.Removed
-		}
 	}
-	rankedMentions, gitStatusMap := rankMentionFilesGitFirst(treeFiles, opts.OpenFileTabs, changes, opts.Agents)
+	rankedMentions, gitStatusMap, branchAdded, branchRemoved := pg.cachedComposerMentions(opts)
 
 	attachments := make([]chat.AttachmentView, 0, len(opts.PendingAttachName))
 	for idx, name := range opts.PendingAttachName {
@@ -339,7 +330,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		SlashCommands:         slashCommandInputs(opts.SlashCommands),
 		MentionFiles:          rankedMentions,
 		MentionGitStatus:      gitStatusMap,
-		HashRefs:              BuildHashRefItems(opts.Issues, opts.Notes),
+		HashRefs:              pg.cachedComposerHashRefs(opts.Issues, opts.Notes),
 		Attachments:           attachments,
 		PastedSnippets:        pg.activePastedSnippets(),
 		QueuedPrompts:         opts.QueuedPrompts,

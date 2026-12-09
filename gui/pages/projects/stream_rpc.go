@@ -248,10 +248,22 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(200)
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+	req := protocol.SessionEventListInput{
 		Id:    sessionID,
 		Limit: &limit,
-	})
+	}
+	pg.mu.Lock()
+	existingBefore := pg.SessionEvents[sessionID]
+	var usedAfterSeq bool
+	if len(existingBefore) > 4 {
+		anchorSeq := existingBefore[len(existingBefore)-4].Seq - 1
+		if anchorSeq > 0 {
+			req.AfterSeq = &anchorSeq
+			usedAfterSeq = true
+		}
+	}
+	pg.mu.Unlock()
+	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionEventList.Op(), req)
 	if err != nil {
 		return false, true
 	}
@@ -281,37 +293,39 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	pg.mu.Lock()
 	firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
 	wasWorking := pg.SessionWorking[sessionID]
-	prevSig := sessionEventsSignature(pg.SessionEvents[sessionID])
-	nextSig := sessionEventsSignature(page.Events)
+	existing := pg.SessionEvents[sessionID]
+	prevSig := sessionEventsSignature(existing)
+	var candidateEvents []protocol.SessionEvent
+	if usedAfterSeq && len(existing) > 0 {
+		candidateEvents = mergeSessionEventsBySeq(existing, page.Events)
+	} else if len(existing) > 0 && len(page.Events) > 0 && existing[0].Seq < page.Events[0].Seq {
+		firstTail := page.Events[0].Seq
+		prefix := make([]protocol.SessionEvent, 0, len(existing)+len(page.Events))
+		for _, ev := range existing {
+			if ev.Seq < firstTail {
+				prefix = append(prefix, ev)
+			}
+		}
+		candidateEvents = append(prefix, page.Events...)
+	} else {
+		candidateEvents = page.Events
+	}
+	nextSig := sessionEventsSignature(candidateEvents)
 	changed := prevSig != nextSig
 	var finalEvents []protocol.SessionEvent
 	var finalSig string
 	if changed {
-		// Preserve any older prepended history events beyond the 200-event tail window.
-		existing := pg.SessionEvents[sessionID]
-		if len(existing) > 0 && len(page.Events) > 0 && existing[0].Seq < page.Events[0].Seq {
-			firstTail := page.Events[0].Seq
-			prefix := make([]protocol.SessionEvent, 0, len(existing))
-			for _, ev := range existing {
-				if ev.Seq < firstTail {
-					prefix = append(prefix, ev)
-				}
-			}
-			mergedRaw := append(prefix, page.Events...)
-			pg.SessionEvents[sessionID] = mergedRaw
-			finalEvents = append([]protocol.SessionEvent(nil), mergedRaw...)
-			finalSig = sessionEventsSignature(mergedRaw)
-		} else {
-			pg.SessionEvents[sessionID] = page.Events
+		pg.SessionEvents[sessionID] = candidateEvents
+		if !usedAfterSeq && (len(existing) == 0 || len(page.Events) == 0 || existing[0].Seq >= page.Events[0].Seq) {
 			pg.SessionHasMore[sessionID] = page.HasMore
 			if page.OldestSeq != nil && *page.OldestSeq > 0 {
 				pg.SessionOldestSeq[sessionID] = *page.OldestSeq
 			} else if len(page.Events) > 0 {
 				pg.SessionOldestSeq[sessionID] = page.Events[0].Seq
 			}
-			finalEvents = append([]protocol.SessionEvent(nil), page.Events...)
-			finalSig = nextSig
 		}
+		finalEvents = append([]protocol.SessionEvent(nil), candidateEvents...)
+		finalSig = nextSig
 	}
 	justSettled := ended && (wasWorking || (changed && !firstLoad))
 	var nextQueued string

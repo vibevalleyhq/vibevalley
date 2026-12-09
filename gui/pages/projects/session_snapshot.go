@@ -281,6 +281,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		ExpandedKeys:      expanded,
 		CopiedKeys:        copiedKeys,
 		DeniedToolSeqs:    deniedSeqs,
+		ToolChildren:      derived.toolChildren,
 		TurnDurations:     turnDurations,
 		StepDurations:     derived.stepDurations,
 		ActiveChildConvID: activeChildID,

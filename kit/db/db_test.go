@@ -83,8 +83,8 @@ func TestSQLiteSplitPoolsWALConcurrencyAndPragmas(t *testing.T) {
 	var wCache, rCache int64
 	_ = pool.Writer().QueryRowVal(ctx, "PRAGMA cache_size;").Scan(&wCache)
 	_ = pool.Reader().QueryRowVal(ctx, "PRAGMA cache_size;").Scan(&rCache)
-	if wCache != -8000 || rCache != -4000 {
-		t.Fatalf("expected cache_size writer=-8000 reader=-4000, got %d / %d", wCache, rCache)
+	if wCache != -16000 || rCache != -16000 {
+		t.Fatalf("expected cache_size writer=-16000 reader=-16000, got %d / %d", wCache, rCache)
 	}
 	var queryOnly int64
 	if err := pool.Reader().QueryRowVal(ctx, "PRAGMA query_only;").Scan(&queryOnly); err != nil || queryOnly != 1 {

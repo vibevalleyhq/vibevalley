@@ -703,6 +703,9 @@ type mdRenderCtx struct {
 	inListItem   bool
 	inBlockquote bool
 	isFirstBlock bool
+	blockIdx     int
+	frozen       bool
+	streamEngine *StreamDocEngine
 }
 
 func renderMarkdownChunk(
@@ -725,6 +728,9 @@ func renderMarkdownChunk(
 		ctx := mdRenderCtx{
 			textColor:    p.Ink,
 			isFirstBlock: idx == 0,
+			blockIdx:     idx,
+			frozen:       sblk.Frozen,
+			streamEngine: eng,
 		}
 		renderStreamDocBlock(p, sblk, upd.OpenFence, props, dir, seenIssues, taskCounter, width, ctx)
 	}
@@ -748,12 +754,12 @@ func renderStreamDocBlock(
 			body = openFence.Body
 			lang = openFence.Language
 		}
-		renderFencedCustomOrCode(p, lang, body, true, props, width)
+		renderFencedCustomOrCode(p, lang, body, true, props, width, ctx)
 		return
 	}
 
 	if sblk.CustomKind != CustomNone {
-		renderFencedCustomOrCode(p, sblk.Block.Language, sblk.Block.Code, false, props, width)
+		renderFencedCustomOrCode(p, sblk.Block.Language, sblk.Block.Code, false, props, width, ctx)
 		return
 	}
 
@@ -813,14 +819,7 @@ func renderStreamDocBlock(
 			foldLines = 0
 		}
 		myui.Box().Style(style.Width(style.Percent(100)), style.MarginY(4)).Children(func() {
-			widgets.CodeBlock(p, widgets.CodeBlockOptions{
-				Language:        blk.Language,
-				Code:            strings.TrimSuffix(blk.Code, "\n"),
-				Highlight:       props.Highlight,
-				ShowLineNumbers: props.Size.IsDoc(),
-				FoldLines:       foldLines,
-				OnCopy:          props.OnCodeCopy,
-			})
+			renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, blk.Language, blk.Code, ctx.frozen, false, foldLines, props)
 		})
 
 	case markdown.BlockBlockquote:
@@ -899,6 +898,7 @@ func renderFencedCustomOrCode(
 	streaming bool,
 	props VvMarkdownProps,
 	width float32,
+	ctx mdRenderCtx,
 ) {
 	foldLines := 16
 	if streaming || props.DisableCodeFold {
@@ -944,14 +944,7 @@ func renderFencedCustomOrCode(
 			})
 			return
 		}
-		widgets.CodeBlock(p, widgets.CodeBlockOptions{
-			Language:        "genui",
-			Code:            strings.TrimSuffix(code, "\n"),
-			Highlight:       props.Highlight,
-			ShowLineNumbers: props.Size.IsDoc(),
-			FoldLines:       foldLines,
-			OnCopy:          props.OnCodeCopy,
-		})
+		renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, "genui", code, ctx.frozen, streaming, foldLines, props)
 	case "widget":
 		if props.AllowWidget && !streaming {
 			wProps := decodeFencedWidget(code, width, props)
@@ -962,23 +955,9 @@ func renderFencedCustomOrCode(
 			renderStreamingBlockPlaceholder(p, "Building interactive widget…")
 			return
 		}
-		widgets.CodeBlock(p, widgets.CodeBlockOptions{
-			Language:        "widget",
-			Code:            strings.TrimSuffix(code, "\n"),
-			Highlight:       props.Highlight,
-			ShowLineNumbers: props.Size.IsDoc(),
-			FoldLines:       foldLines,
-			OnCopy:          props.OnCodeCopy,
-		})
+		renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, "widget", code, ctx.frozen, streaming, foldLines, props)
 	default:
-		widgets.CodeBlock(p, widgets.CodeBlockOptions{
-			Language:        lang,
-			Code:            strings.TrimSuffix(code, "\n"),
-			Highlight:       props.Highlight,
-			ShowLineNumbers: props.Size.IsDoc(),
-			FoldLines:       foldLines,
-			OnCopy:          props.OnCodeCopy,
-		})
+		renderRichCodeBlock(p, ctx.streamEngine, ctx.blockIdx, lang, code, ctx.frozen, streaming, foldLines, props)
 	}
 }
 

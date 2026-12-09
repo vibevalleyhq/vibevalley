@@ -32,15 +32,18 @@ func chatEventContentSig(ev protocol.SessionEvent) uint64 {
 	h = fnvMix64(h, uint64(ev.Seq))
 	h = fnvMix64(h, uint64(ev.Revision))
 	h = fnvMixStr(h, string(ev.Type))
-	h = fnvMixStr(h, ev.Text)
+	h = fnvMix64(h, uint64(len(ev.Text)))
+	if len(ev.Text) > 0 {
+		h = fnvMix64(h, uint64(ev.Text[0])|(uint64(ev.Text[len(ev.Text)-1])<<8))
+	}
 	if ev.Tool != nil {
 		h = fnvMixStr(h, *ev.Tool)
 	}
 	if ev.Input != nil {
-		h = fnvMixStr(h, *ev.Input)
+		h = fnvMix64(h, uint64(len(*ev.Input))+1)
 	}
 	if ev.Output != nil {
-		h = fnvMixStr(h, *ev.Output)
+		h = fnvMix64(h, uint64(len(*ev.Output))+1)
 	}
 	if ev.Ok != nil {
 		if *ev.Ok {
@@ -50,9 +53,7 @@ func chatEventContentSig(ev protocol.SessionEvent) uint64 {
 		}
 	}
 	if ev.Attachments != nil {
-		for _, a := range *ev.Attachments {
-			h = fnvMixStr(h, a)
-		}
+		h = fnvMix64(h, uint64(len(*ev.Attachments)))
 	}
 	return h
 }

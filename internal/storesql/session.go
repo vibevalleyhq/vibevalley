@@ -1069,12 +1069,8 @@ func foldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelem
 
 func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []SessionEventBatch) error {
 	total := 0
-	var dirtySessions []string
 	for _, w := range writes {
-		if len(w.Events) > 0 {
-			total += len(w.Events)
-			dirtySessions = append(dirtySessions, w.SessionID)
-		}
+		total += len(w.Events)
 	}
 	if total == 0 {
 		return nil
@@ -1142,7 +1138,9 @@ func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []Session
 	if err != nil {
 		return err
 	}
-	s.telemetryCache.invalidateMany(dirtySessions)
+	if telDirty := telemetryDirtySessionIDs(writes); len(telDirty) > 0 {
+		s.telemetryCache.invalidateMany(telDirty)
+	}
 	return nil
 }
 

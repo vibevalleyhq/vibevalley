@@ -30,6 +30,7 @@ type ChatFeedOptions struct {
 	ExpandedKeys      map[string]bool
 	CopiedKeys        map[string]bool
 	DeniedToolSeqs    map[int64]bool
+	ToolChildren      map[int64][]protocol.SessionEvent
 	TurnDurations     map[int64]int64
 	StepDurations     map[int64]int64
 	ActiveChildConvID string

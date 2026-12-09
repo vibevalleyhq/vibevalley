@@ -11,7 +11,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/kit/chart"
-	"vibevalley.dev/vibevalley/kit/pele"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -987,15 +986,7 @@ func renderChartBlock(p components.Palette, specJSON string, title string, width
 }
 
 func renderDiagramBlock(p components.Palette, source string, width float32, onPress func(source string)) {
-	mode := pele.ThemeModeLight()
-	if p.Dark {
-		mode = pele.ThemeModeDark()
-	}
-	maxW := float64(max(width, 160))
-	res, perr := pele.Render(source, pele.RenderOptions{
-		ThemeMode: mode,
-		MaxWidth:  &maxW,
-	})
+	res, perr := cachedPeleRender(source, p.Dark, width)
 	if perr != nil || res == nil || res.SVG == "" {
 		msg := "Diagram render error"
 		if perr != nil {
@@ -1039,14 +1030,6 @@ func renderDiagramBlock(p components.Palette, source string, width float32, onPr
 		})
 	}
 	box.Children(func() {
-		if parsed, err := myui.ParseSVG([]byte(res.SVG)); err == nil && parsed != nil {
-			myui.Image(parsed).Style(style.Width(w), style.Height(h))
-		} else {
-			myui.Text("Diagram").Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.TextColor(p.Muted),
-			)
-		}
+		renderCachedDiagramCanvas(res, w, h)
 	})
 }

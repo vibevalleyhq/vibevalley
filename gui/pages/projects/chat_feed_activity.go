@@ -66,7 +66,12 @@ func ActivityWidgets(
 	if ev.ThreadId != nil {
 		threadID = *ev.ThreadId
 	}
-	childCalls := BuildToolCallChildren(opts.Events)[ev.Seq]
+	var childCalls []protocol.SessionEvent
+	if opts.ToolChildren != nil {
+		childCalls = opts.ToolChildren[ev.Seq]
+	} else {
+		childCalls = BuildToolCallChildren(opts.Events)[ev.Seq]
+	}
 	var renderChildren func()
 	if len(childCalls) > 0 {
 		renderChildren = func() {
