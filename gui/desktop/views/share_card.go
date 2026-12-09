@@ -157,86 +157,6 @@ func closeShareCardStudio(s *shell.Shell) {
 	s.Bump()
 }
 
-func buildChatMessageShareConfig(
-	opts ChatFeedOptions,
-	ev protocol.SessionEvent,
-	selectedText string,
-	imageRaw []byte,
-	imageName string,
-) ShareCardConfig {
-	text := strings.TrimSpace(selectedText)
-	if text == "" {
-		text = strings.TrimSpace(ev.Text)
-	}
-	source := ""
-	if opts.Repo != nil {
-		source = opts.Repo.Name
-	}
-	author := "User"
-	model := ""
-	if ev.Type != protocol.SessionEventTypeUserMessage {
-		author = RuntimeDisplayName(nil, opts.ActiveRuntime)
-		model = RuntimeDisplayName(nil, opts.ActiveRuntime)
-	}
-	ts := ""
-	if ev.Time > 0 {
-		ts = time.UnixMilli(ev.Time).Format("2006.01.02 15:04")
-	}
-	return InferShareCardContext(ShareCardConfig{
-		Text:        text,
-		ImageRaw:    imageRaw,
-		ImageName:   imageName,
-		SourceLabel: source,
-		AuthorLabel: author,
-		ModelLabel:  model,
-		Timestamp:   ts,
-	}, opts.Repo, opts.ActiveRuntime)
-}
-
-func attachChatMessageShare(el myui.Element, s *shell.Shell, st *projectsViewState, opts ChatFeedOptions, ev protocol.SessionEvent) {
-	attachShareContextMenu(el, s, func(selected string) ShareCardConfig {
-		var imgRaw []byte
-		var imgName string
-		if ev.Attachments != nil {
-			for _, id := range *ev.Attachments {
-				if cached := st.cachedAttachmentImage(id); cached != nil && len(cached.Raw) > 0 {
-					imgRaw = cached.Raw
-					imgName = cached.Name
-					break
-				}
-			}
-		}
-		return buildChatMessageShareConfig(opts, ev, selected, imgRaw, imgName)
-	})
-}
-
-func attachImageWatermarkShareMenu(el myui.Element, s *shell.Shell, rawBytes []byte, name, source, model string) {
-	if s == nil || len(rawBytes) == 0 {
-		return
-	}
-	el.ContextMenu(func(m *myui.Menu) {
-		m.Item(shareImageMenuLabel(s)).OnClick(func() {
-			openShareCardStudio(s, ShareCardConfig{
-				ImageRaw:    rawBytes,
-				ImageName:   name,
-				SourceLabel: source,
-				ModelLabel:  model,
-				Style:       ShareCardStyleCamera,
-			})
-		})
-		m.Item(locales.ChatCopy()).OnClick(func() {
-			_ = platform.ClipboardWriteImage(rawBytes)
-		})
-	})
-}
-
-func repoNameOf(repo *projectRepoEntry) string {
-	if repo == nil {
-		return ""
-	}
-	return repo.Name
-}
-
 func openMarkdownImageShare(s *shell.Shell, raw []byte, alt, source, model string) {
 	openShareCardStudio(s, ShareCardConfig{
 		ImageRaw:      raw,
@@ -245,29 +165,6 @@ func openMarkdownImageShare(s *shell.Shell, raw []byte, alt, source, model strin
 		SourceLabel:   source,
 		ModelLabel:    model,
 		Style:         ShareCardStyleCamera,
-	})
-}
-
-func attachChannelMessageShare(el myui.Element, s *shell.Shell, msg channelMsgView) {
-	attachShareContextMenu(el, s, func(selected string) ShareCardConfig {
-		text := strings.TrimSpace(selected)
-		if text == "" {
-			text = strings.TrimSpace(msg.Text)
-		}
-		ts := ""
-		if msg.At > 0 {
-			ts = time.UnixMilli(msg.At).Format("2006.01.02 15:04")
-		}
-		src := "#" + msg.ChannelID
-		if msg.ChannelID == "" {
-			src = "Channels"
-		}
-		return ShareCardConfig{
-			Text:        text,
-			SourceLabel: src,
-			AuthorLabel: msg.Author,
-			Timestamp:   ts,
-		}
 	})
 }
 

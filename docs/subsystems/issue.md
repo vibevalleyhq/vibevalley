@@ -50,7 +50,7 @@ stateDiagram-v2
 - **单轮结局只认 `issue_report`**：有效交回且无待答问题才进 `in_review`；提问/失败/中断保持 `in_progress`。
 - **只读协同不抢主会话**：空闲/未开工时评论 `@<agent>` 直接派为主 worker；已有运行中主 worker 时，评论 `@<other_agent>` 以只读协作者加入（避免同工作区写冲突），进 `in_review` 时可按配额自动派只读审查。
 - **隐藏验收表真源**：建单同步创建隐藏 `base` 验收表（`Issue.acceptanceNoteId`），派发后标准行锁定，`issue_report.checks` 按行 id 回写进度。
-- **看板交互状态机**：`gui/desktop/views/board_fsm.go` 与 `board_drag.go` 单向消费切片并管理拖拽状态。
+- **看板交互状态机**：`gui/pages/board/fsm.go` 与 `drag.go` 单向消费切片并管理拖拽状态。
 
 ## 怎么走
 
@@ -81,5 +81,5 @@ stateDiagram-v2
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/storesql/... ./internal/server/... ./gui/desktop/views/...`
+- `go test ./internal/core/... ./internal/storesql/... ./internal/server/... ./gui/pages/board/... ./gui/desktop/views/...`
 - `go run ./cmd/ward guard`、`go run ./cmd/ward doctor`

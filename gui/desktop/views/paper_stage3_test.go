@@ -8,6 +8,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -51,15 +52,11 @@ func TestPaperStage3BoardShortcutsDialog(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	ex := getBoardExtra(wb)
-	boardExtraMu.Lock()
-	ex.kb.HelpOpen = true
-	boardExtraMu.Unlock()
-	ex.helpOpenSig.Set(true)
+	wb.Board.SetHelpOpen(true)
 	sh.Bump()
 	tester.Frame()
 
-	if !ex.helpOpenSig.Get() {
+	if !wb.Board.HelpOpenSignal().Get() {
 		t.Fatalf("expected board shortcuts dialog open")
 	}
 	if _, ok := tester.Find("shortcuts"); !ok {
@@ -71,13 +68,10 @@ func TestPaperStage3BoardShortcutsDialog(t *testing.T) {
 	tester.Advance(300 * time.Millisecond)
 	tester.Frame()
 
-	if ex.helpOpenSig.Get() {
+	if wb.Board.HelpOpenSignal().Get() {
 		t.Fatalf("expected board shortcuts dialog signal closed after Escape")
 	}
-	boardExtraMu.Lock()
-	stillOpen := ex.kb.HelpOpen
-	boardExtraMu.Unlock()
-	if stillOpen {
+	if wb.Board.HelpOpen() {
 		t.Fatalf("expected board shortcuts HelpOpen synced to false after Escape")
 	}
 }
@@ -122,10 +116,7 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 		t.Fatalf("channel description overflowed viewport: rect=%+v", rect)
 	}
 
-	ex := getChannelExtra(wb)
-	channelExtraMu.Lock()
-	ex.replyingMsg = &protocol.ChatMessage{Id: "m1", Name: "沈括", Text: longReply}
-	channelExtraMu.Unlock()
+	wb.Channels.SetChannelReplyingMessage(sh, &protocol.ChatMessage{Id: "m1", Name: "沈括", Text: longReply})
 	sh.Bump()
 	tester.Frame()
 
@@ -149,20 +140,20 @@ func TestPaperStage3ChannelsEllipsisAndQuickSwitcherDialog(t *testing.T) {
 	tester.Frame()
 	tester.Advance(300 * time.Millisecond)
 	tester.Frame()
-	if ex.quickSwitcherOpen || ex.quickSwitcherOpenSig.Get() {
+	if wb.Channels.QuickSwitcherOpen() || wb.Channels.QuickSwitcherOpenSig().Get() {
 		t.Fatalf("expected channel-quick-switcher closed after Escape")
 	}
 }
 
 func TestPaperStage3ChatComposerAnchoredPopover(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	st := projectsStateFor(wb)
-	st.mu.Lock()
-	st.Repos = []*projectRepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
-	st.ActiveRepoID = "r1"
-	st.mu.Unlock()
+	st := wb.Projects
+	st.WithLock(func() {
+		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
+		st.ActiveRepoID = "r1"
+	})
 	sh.Navigate(string(shell.RouteProjects))
-	st.bump(sh)
+	st.Bump(sh)
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()

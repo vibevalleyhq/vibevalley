@@ -1,0 +1,408 @@
+package projects
+
+import (
+	"fmt"
+	"path/filepath"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+func renderRightHubPane(
+	p components.Palette,
+	s *shell.Shell,
+	pg *Page,
+) {
+	myui.Column().
+		Label("projects-companion-pane").
+		Style(
+			style.Width(style.Percent(100)),
+			style.Grow(1),
+			style.MinWidth(0),
+			style.MinHeight(0),
+			style.Height(style.Percent(100)),
+			style.Background(p.Page),
+			style.Overflow(style.Clip),
+		).
+		Children(func() {
+			myui.Dynamic(func() {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				if pg.domains != nil {
+					if pg.domains.RightHubRev != nil {
+						_ = pg.domains.RightHubRev.Get()
+					}
+					if pg.domains.ActiveRightTab != nil {
+						_ = pg.domains.ActiveRightTab.Get()
+					}
+				}
+				pg.mu.Lock()
+				repo := pg.activeRepoLocked()
+				activeTab := pg.ActiveRightTab
+				if activeTab == "" {
+					activeTab = RightTabFiles
+				}
+				changedCount := 0
+				if repo != nil {
+					changedCount = len(repo.Changes)
+				}
+				pg.mu.Unlock()
+				if repo == nil {
+					return
+				}
+				renderRightHubTabBar(p, s, pg, repo, activeTab, changedCount)
+			})
+
+			myui.DynamicOn(func() RightHubTab {
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				var tab RightHubTab
+				if pg.domains != nil && pg.domains.ActiveRightTab != nil {
+					tab = RightHubTab(pg.domains.ActiveRightTab.Get())
+				} else {
+					pg.mu.Lock()
+					tab = pg.ActiveRightTab
+					pg.mu.Unlock()
+				}
+				if tab == "" {
+					tab = RightTabFiles
+				}
+				return tab
+			}, func(tab RightHubTab) {
+				if tab == RightTabTerminal {
+					renderRightTerminalTab(p, s, pg)
+					return
+				}
+				renderTabBody := func() {
+					if s != nil && s.Rev != nil {
+						_ = s.Rev.Get()
+					}
+					if pg.domains != nil && pg.domains.RightHubRev != nil {
+						_ = pg.domains.RightHubRev.Get()
+					}
+					if tab == RightTabTrajectory && pg.domains != nil && pg.domains.FeedRev != nil {
+						_ = pg.domains.FeedRev.Get()
+					}
+					pg.mu.Lock()
+					repo := pg.activeRepoLocked()
+					diffMode := pg.DiffMode
+					selectedDiffPath := pg.SelectedDiffPath
+					selectedDiffStaged := pg.SelectedDiffStaged
+					diffOldText := pg.DiffOldText
+					diffNewText := pg.DiffNewText
+					commitNotice := pg.CommitNotice
+					prNotice := pg.PRNotice
+					branchNotice := pg.BranchNotice
+					pg.mu.Unlock()
+					if repo == nil {
+						return
+					}
+					switch tab {
+					case RightTabChanges, RightTabBranches, RightTabCommits:
+						renderRightGitSubBar(p, s, pg, repo, tab)
+						switch tab {
+						case RightTabBranches:
+							renderRightBranchesTab(p, s, pg, repo, branchNotice)
+						case RightTabCommits:
+							renderRightCommitsTab(p, s, pg, repo)
+						default:
+							renderCompanionGitDiff(p, s, pg, repo, diffMode, selectedDiffPath, selectedDiffStaged, diffOldText, diffNewText, commitNotice, prNotice)
+						}
+					case RightTabTrajectory:
+						renderCompanionTrajectoryMinimap(p, s, pg, repo)
+					default:
+						renderRightFilesTab(p, s, pg, repo)
+					}
+				}
+				if tab == RightTabChanges || tab == RightTabFiles {
+					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100)), style.Height(style.Percent(100))).Children(func() {
+						myui.Dynamic(renderTabBody)
+					})
+					return
+				}
+				s.PersistentScroll(p, "projects:right:"+string(tab), renderTabBody)
+			})
+		})
+}
+
+func renderRightGitSubBar(
+	p components.Palette,
+	s *shell.Shell,
+	pg *Page,
+	repo *RepoEntry,
+	activeTab RightHubTab,
+) {
+	myui.Row().
+		Label("projects-git-subbar").
+		Style(
+			style.Height(34),
+			style.Width(style.Percent(100)),
+			style.NoShrink(true),
+			style.PaddingX(10),
+			style.Align(style.Center),
+			style.Background(p.Side),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			components.SegmentedControl([]components.SegmentedOption{
+				{ID: string(RightTabChanges), TestLabel: "right-tab-git-changes", Label: locales.ProjectsChanges()},
+				{ID: string(RightTabBranches), TestLabel: "right-tab-branches", Label: locales.ProjectsBranches()},
+				{ID: string(RightTabCommits), TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
+			}, string(activeTab), func(id string) {
+				pg.switchRightHubTab(s, RightHubTab(id), false)
+				pg.scheduleRepoDiskRefresh(s, repo)
+			}, p)
+		})
+}
+
+func renderRightHubTabBar(
+	p components.Palette,
+	s *shell.Shell,
+	pg *Page,
+	repo *RepoEntry,
+	activeTab RightHubTab,
+	changedCount int,
+) {
+	tabIDs := []RightHubTab{
+		RightTabFiles, RightTabChanges, RightTabTerminal,
+	}
+	items := []components.TabItem{
+		{ID: string(RightTabFiles), TestLabel: "right-tab-files", Label: locales.CommonFiles()},
+		{ID: string(RightTabChanges), TestLabel: "right-tab-changes", Label: locales.ProjectsChanges(), Count: changedCount},
+		{ID: string(RightTabTerminal), TestLabel: "right-tab-terminal", Label: locales.CommonTerminal()},
+	}
+	displayTab := activeTab
+	if activeTab == RightTabBranches || activeTab == RightTabCommits {
+		displayTab = RightTabChanges
+	}
+	activeIdx := 0
+	for i, id := range tabIDs {
+		if id == displayTab {
+			activeIdx = i
+			break
+		}
+	}
+	tabSig := myui.NewSignal(activeIdx)
+	first := true
+	myui.Watch(tabSig.Get, func(idx, _ int) {
+		if first {
+			first = false
+			return
+		}
+		if idx < 0 || idx >= len(tabIDs) {
+			return
+		}
+		picked := tabIDs[idx]
+		switch picked {
+		case RightTabChanges, RightTabFiles:
+			pg.switchRightHubTab(s, picked, false)
+			pg.scheduleRepoDiskRefresh(s, repo)
+		case RightTabTerminal:
+			pg.openOrFocusRightTerminal(p, s, repo)
+		}
+	})
+
+	myui.Row().
+		Label("projects-companion-tabbar").
+		DragWindow().
+		Style(
+			style.Height(44),
+			style.Width(style.Percent(100)),
+			style.NoShrink(true),
+			style.PaddingX(8),
+			style.Gap(2),
+			style.Align(style.Center),
+			style.Background(p.Side),
+			style.BorderWidth(0, 0, 1, 0),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			components.Tabs(tabSig, items, components.TabVariantPill, p)
+
+			myui.Box().Style(style.Grow(1))
+
+			myui.ButtonBase().
+				Label("collapse-right-pane").
+				Tooltip(locales.ProjectsCollapseRightPanel()).
+				Style(
+					style.Width(24),
+					style.Height(24),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(6),
+					style.Cursor(style.CursorPointer),
+					style.NoShrink(true),
+					style.Hover(style.Background(p.Hover)),
+				).
+				OnClick(func() {
+					pg.mu.Lock()
+					pg.RightPaneOpen = false
+					pg.mu.Unlock()
+					pg.bumpDomains(s, DomainRightHub)
+				}).
+				Children(func() {
+					components.Icon("close", 12, p.Faint)
+				})
+		})
+}
+
+func (pg *Page) switchRightHubTab(s *shell.Shell, tab RightHubTab, toggleIfSame bool) {
+	pg.mu.Lock()
+	if toggleIfSame && pg.RightPaneOpen && pg.ActiveRightTab == tab {
+		pg.RightPaneOpen = false
+	} else {
+		pg.RightPaneOpen = true
+		pg.ActiveRightTab = tab
+	}
+	pg.markProjectsPersistDirtyLocked()
+	pg.mu.Unlock()
+	pg.schedulePersistProjectsState(s)
+	pg.bumpDomains(s, DomainRightHub)
+}
+
+func (pg *Page) openOrFocusRightTerminal(p components.Palette, s *shell.Shell, repo *RepoEntry) {
+	if repo == nil {
+		return
+	}
+	wt := repo.ActiveWorktree
+	if wt == "" {
+		wt = repo.Path
+	}
+	pg.mu.Lock()
+	pg.RightPaneOpen = true
+	pg.ActiveRightTab = RightTabTerminal
+	if len(pg.RightTerminals) == 0 {
+		seq := pg.NextTabSeq
+		pg.NextTabSeq++
+		tid := fmt.Sprintf("term-%d", seq)
+		pg.RightTerminals = append(pg.RightTerminals, RightTerminalTab{
+			TermID: tid,
+			Title:  fmt.Sprintf("%s %d", shell.ShellDisplayTitle(shell.ResolveLoginShell()), seq),
+		})
+		pg.ActiveRightTermID = tid
+		pg.ensurePTYLocked(s, tid, wt, p.Terminal)
+		repo.Layout.OpenCompanion(workspace.NewTerminalPane(tid))
+	} else if pg.ActiveRightTermID == "" {
+		pg.ActiveRightTermID = pg.RightTerminals[0].TermID
+	}
+	pg.mu.Unlock()
+	pg.bumpDomains(s, DomainRightHub)
+}
+
+func (pg *Page) openNewRightTerminal(p components.Palette, s *shell.Shell, repo *RepoEntry) {
+	pg.mu.Lock()
+	pg.SessionMenuOpenID = ""
+	pg.mu.Unlock()
+	pg.openOrFocusRightTerminal(p, s, repo)
+}
+
+func (pg *Page) closeRightTerminal(s *shell.Shell, termID string) {
+	pg.mu.Lock()
+	pg.closePTYLocked(termID)
+	next := make([]RightTerminalTab, 0, len(pg.RightTerminals))
+	for _, rt := range pg.RightTerminals {
+		if rt.TermID != termID {
+			next = append(next, rt)
+		}
+	}
+	pg.RightTerminals = next
+	if pg.ActiveRightTermID == termID {
+		if len(next) > 0 {
+			pg.ActiveRightTermID = next[len(next)-1].TermID
+		} else {
+			pg.ActiveRightTermID = ""
+		}
+	}
+	pg.mu.Unlock()
+	pg.bumpDomains(s, DomainRightHub)
+}
+
+func (pg *Page) closeOpenRightFile(s *shell.Shell, path string) {
+	pg.mu.Lock()
+	next := make([]RightOpenFile, 0, len(pg.OpenFiles))
+	for _, f := range pg.OpenFiles {
+		if f.Path != path {
+			next = append(next, f)
+		}
+	}
+	pg.OpenFiles = next
+	if pg.ActiveOpenFile == path {
+		if len(next) > 0 {
+			pg.ActiveOpenFile = next[len(next)-1].Path
+		} else {
+			pg.ActiveOpenFile = ""
+		}
+	}
+	pg.mu.Unlock()
+	pg.schedulePersistProjectsState(s)
+	pg.bumpDomains(s, DomainRightHub)
+}
+
+func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath string) {
+	cleanRel, focusLine := parseFilePathAndLine(relPath)
+	if cleanRel != "" {
+		relPath = cleanRel
+	}
+	wt := repo.ActiveWorktree
+	if wt == "" {
+		wt = repo.Path
+	}
+	content, err := readRealRepoFile(wt, relPath)
+	lang := detectShikiLanguage(relPath)
+
+	entry := RightOpenFile{
+		Path:  relPath,
+		Title: filepath.Base(relPath),
+		Lang:  lang,
+	}
+	if err != nil {
+		entry.ErrMsg = err.Error()
+	} else {
+		entry.Content = content
+	}
+
+	pg.mu.Lock()
+	pg.SelectedFilePath = relPath
+	pg.SelectedFileLang = lang
+	pg.SelectedFileContent = entry.Content
+	pg.SelectedFileError = entry.ErrMsg
+	pg.RightPaneOpen = true
+	pg.ActiveRightTab = RightTabFiles
+	pg.ActiveOpenFile = relPath
+
+	found := false
+	for i := range pg.OpenFiles {
+		if pg.OpenFiles[i].Path == relPath {
+			pg.OpenFiles[i] = entry
+			found = true
+			break
+		}
+	}
+	if !found {
+		pg.OpenFiles = append(pg.OpenFiles, entry)
+	}
+	repo.Layout.OpenCompanion(workspace.NewFilePane(relPath))
+	pg.markProjectsPersistDirtyLocked()
+	pg.mu.Unlock()
+	pg.markFileFocusHighlight(s, relPath, focusLine)
+	pg.ensureRightPaneWideForSplit(680)
+	if pg.FilesTreeVisible != nil {
+		pg.FilesTreeVisible.Set(true)
+	}
+	pg.SelectedFileID.Set(relPath)
+	pg.schedulePersistProjectsState(s)
+	pg.bumpDomains(s, DomainRightHub)
+}
+
+func (pg *Page) ensureRightPaneWideForSplit(minW float32) {
+	if pg != nil && pg.RightPaneWidth != nil && pg.RightPaneWidth.Peek() < minW {
+		pg.RightPaneWidth.Set(minW)
+	}
+}

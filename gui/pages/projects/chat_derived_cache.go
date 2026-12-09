@@ -1,0 +1,115 @@
+package projects
+
+import "vibevalley.dev/vibevalley/internal/protocol"
+
+// sessionDerivedSnapshot caches pure event-derived projections per session ID,
+// keyed by the raw events signature. Background RPC fetchers pre-compute it off
+// the UI thread so switching sessions or refreshing snapshots stays O(1) on the
+// UI thread.
+type sessionDerivedSnapshot struct {
+	sig           string
+	mergedEvents  []protocol.SessionEvent
+	feedEntries   []ChatFeedEntry
+	deniedSeqs    map[int64]bool
+	turnDurations map[int64]int64
+	stepDurations map[int64]int64
+	telemetry     ChatTelemetrySummary
+	lastTurnMs    int64
+	todos         *ChatTodoChecklist
+	editedFiles   []HudEditedFileItem
+	eventWorking  bool
+}
+
+func computeSessionDerivedSnapshot(events []protocol.SessionEvent, sig string) *sessionDerivedSnapshot {
+	if sig == "" {
+		sig = sessionEventsSignature(events)
+	}
+	merged := MergeSessionToolResults(events)
+	feedEntries := BuildChatFeedEntries(merged)
+	deniedSeqs := ComputeDeniedToolSeqs(merged)
+	turnDurations := ComputeTurnDurations(merged)
+	stepDurations := ComputeStepDurations(merged)
+	var lastTurnMs int64
+	for _, d := range turnDurations {
+		lastTurnMs = d
+	}
+	telemetry := ComputeChatTelemetry(merged, 200_000)
+	eventWorking := false
+	for _, ev := range merged {
+		if ev.Type == protocol.SessionEventTypeRunStart {
+			eventWorking = true
+		} else if ev.Type == protocol.SessionEventTypeRunEnd || ev.Type == protocol.SessionEventTypeRunError {
+			eventWorking = false
+		}
+	}
+	todos := ExtractChatTodos(merged)
+	editedFiles := ExtractHudEditedFiles(merged)
+	return &sessionDerivedSnapshot{
+		sig:           sig,
+		mergedEvents:  merged,
+		feedEntries:   feedEntries,
+		deniedSeqs:    deniedSeqs,
+		turnDurations: turnDurations,
+		stepDurations: stepDurations,
+		telemetry:     telemetry,
+		lastTurnMs:    lastTurnMs,
+		todos:         todos,
+		editedFiles:   editedFiles,
+		eventWorking:  eventWorking,
+	}
+}
+
+func (pg *Page) storeSessionDerivedLocked(sessionID string, derived *sessionDerivedSnapshot) {
+	if pg == nil || sessionID == "" || derived == nil {
+		return
+	}
+	if pg.SessionDerived == nil {
+		pg.SessionDerived = make(map[string]*sessionDerivedSnapshot)
+	}
+	pg.SessionDerived[sessionID] = derived
+}
+
+func (pg *Page) sessionDerivedForEvents(sessionID string, events []protocol.SessionEvent) *sessionDerivedSnapshot {
+	sig := sessionEventsSignature(events)
+	if pg != nil && sessionID != "" {
+		pg.mu.Lock()
+		if cached := pg.SessionDerived[sessionID]; cached != nil && cached.sig == sig {
+			pg.mu.Unlock()
+			return cached
+		}
+		pg.mu.Unlock()
+	}
+	derived := computeSessionDerivedSnapshot(events, sig)
+	if pg != nil && sessionID != "" {
+		pg.mu.Lock()
+		// Only store if raw events have not moved on while we computed outside the lock.
+		if sessionEventsSignature(pg.SessionEvents[sessionID]) == sig {
+			pg.storeSessionDerivedLocked(sessionID, derived)
+		}
+		pg.mu.Unlock()
+	}
+	return derived
+}
+
+func (pg *Page) sessionDerivedByID(sessionID string) *sessionDerivedSnapshot {
+	if pg == nil || sessionID == "" {
+		return computeSessionDerivedSnapshot(nil, "0")
+	}
+	pg.mu.Lock()
+	raw := pg.SessionEvents[sessionID]
+	sig := sessionEventsSignature(raw)
+	if cached := pg.SessionDerived[sessionID]; cached != nil && cached.sig == sig {
+		pg.mu.Unlock()
+		return cached
+	}
+	events := append([]protocol.SessionEvent(nil), raw...)
+	pg.mu.Unlock()
+
+	derived := computeSessionDerivedSnapshot(events, sig)
+	pg.mu.Lock()
+	if sessionEventsSignature(pg.SessionEvents[sessionID]) == sig {
+		pg.storeSessionDerivedLocked(sessionID, derived)
+	}
+	pg.mu.Unlock()
+	return derived
+}

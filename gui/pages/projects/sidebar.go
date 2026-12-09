@@ -1,0 +1,327 @@
+package projects
+
+import (
+	"fmt"
+	"path/filepath"
+
+	bizworkspace "vibevalley.dev/vibevalley/gui/components/biz/workspace"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+func (pg *Page) repoByID(repoID string) *RepoEntry {
+	pg.mu.Lock()
+	defer pg.mu.Unlock()
+	for _, r := range pg.Repos {
+		if r.ID == repoID {
+			return r
+		}
+	}
+	return nil
+}
+
+func renderProjectsSidebar(
+	p components.Palette,
+	s *shell.Shell,
+	pg *Page,
+	syncAndHydrate func() *RepoEntry,
+) {
+	bizworkspace.Sidebar(p, bizworkspace.SidebarProps{
+		ScrollState:      s.ScrollState("projects:sidebar"),
+		ActiveSessionSig: pg.domains.ActiveSession,
+		MenuOpenSig:      pg.domains.SessionMenuOpen,
+		MountOpenSig:     pg.mountOpenSig,
+		MountPathSig:     pg.MountPathInput,
+		FallbackActiveSession: func() string {
+			pg.mu.Lock()
+			defer pg.mu.Unlock()
+			return pg.activeSelectionKeyLocked()
+		},
+		ReadHeader: func() bizworkspace.SidebarHeaderState {
+			_ = syncAndHydrate()
+			pg.mu.Lock()
+			defer pg.mu.Unlock()
+			anyExpanded := false
+			for _, r := range pg.Repos {
+				if pg.ExpandedRepos[r.ID] {
+					anyExpanded = true
+					break
+				}
+			}
+			return bizworkspace.SidebarHeaderState{
+				RepoCount:     len(pg.Repos),
+				AnyExpanded:   anyExpanded,
+				MountFormOpen: pg.MountFormOpen,
+				MountError:    pg.MountError,
+			}
+		},
+		ReadRepos: func() []bizworkspace.RepoItem {
+			activeRepo := syncAndHydrate()
+			activeRepoID := ""
+			if activeRepo != nil {
+				activeRepoID = activeRepo.ID
+			}
+			pg.mu.Lock()
+			defer pg.mu.Unlock()
+			items := make([]bizworkspace.RepoItem, 0, len(pg.Repos))
+			for _, repo := range pg.Repos {
+				parentHint := filepath.Base(filepath.Dir(repo.Path))
+				if parentHint == "." || parentHint == "/" || parentHint == repo.Name {
+					parentHint = ""
+				}
+				items = append(items, bizworkspace.RepoItem{
+					ID:           repo.ID,
+					Name:         repo.Name,
+					Path:         repo.Path,
+					ParentHint:   parentHint,
+					Branch:       repo.Branch,
+					Expanded:     pg.ExpandedRepos[repo.ID],
+					IsActiveRepo: repo.ID == activeRepoID,
+				})
+			}
+			return items
+		},
+		ReadSessions: func(repoID string) []bizworkspace.SessionItem {
+			_ = syncAndHydrate()
+			if pg.domains != nil && pg.domains.NavRev != nil {
+				_ = pg.domains.NavRev.Get()
+			}
+			if s != nil {
+				shell.TrackSeqSig(s.SessionsSeq)
+				s.TrackRev()
+			}
+			repo := pg.repoByID(repoID)
+			if repo == nil {
+				return nil
+			}
+			zh := s != nil && s.Locale == protocol.LocaleZh
+			pg.mu.Lock()
+			sessions := make([]workspace.SessionWorkspace, len(repo.Layout.Sessions))
+			copy(sessions, repo.Layout.Sessions)
+			worktrees := make([]WorktreeItem, len(repo.Worktrees))
+			copy(worktrees, repo.Worktrees)
+			workingMap := make(map[string]bool, len(pg.SessionWorking))
+			for k, v := range pg.SessionWorking {
+				if v {
+					workingMap[k] = true
+				}
+			}
+			pg.mu.Unlock()
+
+			out := make([]bizworkspace.SessionItem, 0, len(sessions))
+			for idx, sw := range sessions {
+				chatTab := sw.Chat
+				sid := sw.SessionID()
+				rowKey := fmt.Sprintf("%s-%d", repo.ID, idx)
+				if sid != "" {
+					rowKey = sid
+				}
+				rt := chatTab.Kind.Runtime
+				title := "Antigravity"
+				if chatTab.Kind.Title != nil && *chatTab.Kind.Title != "" {
+					title = *chatTab.Kind.Title
+				} else if rt != "" && rt != "antigravity" && rt != "agy" {
+					title = rt
+				}
+				out = append(out, bizworkspace.SessionItem{
+					RowKey:     rowKey,
+					RepoID:     repo.ID,
+					RepoName:   repo.Name,
+					SessionIdx: idx,
+					TabID:      uint64(chatTab.ID),
+					SessionID:  sid,
+					CWD:        sw.CWD(),
+					Runtime:    rt,
+					Title:      title,
+					IsWorking:  workingMap[sid],
+					HasDraft:   pg.sessionHasUnsentDraft(repo, sid, chatTab.ID),
+					DiffBranch: resolveSessionDiffBranch(chatTab.Kind.CWD, repo.Branch, worktrees),
+					LocaleZh:   zh,
+				})
+			}
+			return out
+		},
+		OnToggleSidebar: func() {
+			pg.mu.Lock()
+			pg.SidebarVisible = false
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainNav)
+		},
+		OnFoldAll: func(nextExpanded bool) {
+			pg.mu.Lock()
+			for _, r := range pg.Repos {
+				pg.ExpandedRepos[r.ID] = nextExpanded
+			}
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainNav)
+		},
+		OnRefreshRepos: func() {
+			pg.fetchRepoListRPC(s)
+			pg.mu.Lock()
+			activeRepo := pg.activeRepoLocked()
+			pg.mu.Unlock()
+			if activeRepo != nil {
+				pg.refreshRepoDiskState(activeRepo)
+			}
+			pg.bumpDomains(s, DomainNav|DomainRightHub)
+		},
+		OnToggleMountForm: func() {
+			pg.mu.Lock()
+			pg.MountFormOpen = !pg.MountFormOpen
+			pg.MountError = ""
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainNav)
+		},
+		OnMountOpenChange: func(open bool) {
+			pg.mu.Lock()
+			changed := pg.MountFormOpen != open || (!open && pg.MountError != "")
+			pg.MountFormOpen = open
+			if !open {
+				pg.MountError = ""
+			}
+			pg.mu.Unlock()
+			if changed {
+				pg.bumpDomains(s, DomainNav)
+			}
+		},
+		OnPickMountFolder: func() {
+			if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+				if picked, err := platform.PickFolder(locales.ProjectsSelectLocalGitRepository()); err == nil && picked != "" {
+					pg.MountPathInput.Set(picked)
+					pg.bumpDomains(s, DomainNav)
+				}
+			}
+		},
+		OnCancelMount: func() {
+			pg.mu.Lock()
+			pg.MountFormOpen = false
+			pg.MountError = ""
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainNav)
+		},
+		OnConfirmMount: func(rawPath string) {
+			pg.mountRepoPath(s, rawPath)
+		},
+		OnClickRepo: func(repoID string) {
+			repo := pg.repoByID(repoID)
+			if repo == nil {
+				return
+			}
+			pg.mu.Lock()
+			isActive := pg.ActiveRepoID == repo.ID
+			if isActive {
+				pg.ExpandedRepos[repo.ID] = !pg.ExpandedRepos[repo.ID]
+			}
+			pg.mu.Unlock()
+			if isActive {
+				pg.bumpDomains(s, DomainNav)
+			} else {
+				pg.selectRepo(s, repo)
+			}
+		},
+		OnNewSession: func(repoID string) {
+			repo := pg.repoByID(repoID)
+			if repo == nil {
+				return
+			}
+			curDraft := pg.ChatDraft.Peek()
+			pg.mu.Lock()
+			pg.saveActiveSessionUILocked(curDraft)
+			pg.ActiveRepoID = repo.ID
+			pg.ExpandedRepos[repo.ID] = true
+			pg.mu.Unlock()
+			pg.openNewSessionOptimistic(s, repo)
+		},
+		OnSelectSession: func(item bizworkspace.SessionItem) {
+			repo := pg.repoByID(item.RepoID)
+			if repo == nil {
+				return
+			}
+			pg.activateSession(s, repo, workspace.TabID(item.TabID), item.SessionID, item.CWD, item.Runtime, false)
+		},
+		OnToggleSessionMenu: func(rowKey string) {
+			pg.mu.Lock()
+			if pg.SessionMenuOpenID == rowKey {
+				pg.SessionMenuOpenID = ""
+			} else {
+				pg.SessionMenuOpenID = rowKey
+			}
+			pg.mu.Unlock()
+			pg.bumpDomains(s, 0)
+		},
+		OnSessionMenuChange: func(rowKey string) {
+			pg.mu.Lock()
+			if rowKey != "" {
+				pg.SessionMenuOpenID = rowKey
+			} else if pg.domains == nil || pg.domains.SessionMenuOpen == nil || pg.domains.SessionMenuOpen.Peek() == "" {
+				pg.SessionMenuOpenID = ""
+			}
+			pg.mu.Unlock()
+		},
+		OnOpenTrajectory: func(item bizworkspace.SessionItem) {
+			repo := pg.repoByID(item.RepoID)
+			if repo == nil {
+				return
+			}
+			pg.mu.Lock()
+			repoChanged := pg.ActiveRepoID != repo.ID
+			pg.ActiveRepoID = repo.ID
+			pg.SessionMenuOpenID = ""
+			pg.RightPaneOpen = true
+			pg.ActiveRightTab = RightTabTrajectory
+			repo.Layout.Activate(workspace.TabID(item.TabID))
+			pg.mu.Unlock()
+			if item.SessionID != "" {
+				pg.loadSessionEventsRPC(s, item.SessionID)
+			}
+			mask := DomainFeed | DomainComposer | DomainRightHub
+			if repoChanged {
+				mask |= DomainNav
+			}
+			pg.bumpDomains(s, mask)
+		},
+		OnNewTerminal: func(item bizworkspace.SessionItem) {
+			if repo := pg.repoByID(item.RepoID); repo != nil {
+				pg.openNewRightTerminal(p, s, repo)
+			}
+		},
+		OnRevealInFinder: func(item bizworkspace.SessionItem) {
+			pg.mu.Lock()
+			pg.SessionMenuOpenID = ""
+			pg.mu.Unlock()
+			if repo := pg.repoByID(item.RepoID); repo != nil {
+				wt := repo.ActiveWorktree
+				if wt == "" {
+					wt = repo.Path
+				}
+				_ = platform.RevealInFileManager(wt)
+			}
+			pg.bumpDomains(s, 0)
+		},
+		OnCopyPath: func(item bizworkspace.SessionItem) {
+			pg.mu.Lock()
+			pg.SessionMenuOpenID = ""
+			pg.mu.Unlock()
+			if repo := pg.repoByID(item.RepoID); repo != nil {
+				wt := repo.ActiveWorktree
+				if wt == "" {
+					wt = repo.Path
+				}
+				platform.ClipboardWrite(wt)
+			}
+			pg.bumpDomains(s, 0)
+		},
+		OnCloseSession: func(item bizworkspace.SessionItem) {
+			pg.mu.Lock()
+			pg.SessionMenuOpenID = ""
+			pg.mu.Unlock()
+			if repo := pg.repoByID(item.RepoID); repo != nil {
+				pg.archiveSessionWithUndo(s, repo, workspace.TabID(item.TabID), item.SessionID)
+			}
+		},
+	})
+}

@@ -242,38 +242,38 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 		t.Fatalf("click issue card: %v", err)
 	}
 	tester.Frame()
-	if wb.SelectedIssueID != "iss-1" {
-		t.Fatalf("expected SelectedIssueID=iss-1, got %q", wb.SelectedIssueID)
+	if wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected SelectedIssueID=iss-1, got %q", wb.Board.SelectedIssue())
 	}
 	// Close modal via Close button, then re-open to verify drag dismissal.
 	if err := tester.Click("关闭详情"); err != nil {
 		t.Fatalf("close issue detail modal: %v", err)
 	}
 	tester.Frame()
-	if wb.SelectedIssueID != "" {
-		t.Fatalf("expected SelectedIssueID empty after closing modal, got %q", wb.SelectedIssueID)
+	if wb.Board.SelectedIssue() != "" {
+		t.Fatalf("expected SelectedIssueID empty after closing modal, got %q", wb.Board.SelectedIssue())
 	}
 	if err := tester.Click("#101 Implement native Kanban"); err != nil {
 		t.Fatalf("re-open issue card: %v", err)
 	}
 	tester.Frame()
-	if wb.SelectedIssueID != "iss-1" {
-		t.Fatalf("expected SelectedIssueID=iss-1 on reopen, got %q", wb.SelectedIssueID)
+	if wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected SelectedIssueID=iss-1 on reopen, got %q", wb.Board.SelectedIssue())
 	}
 
 	// Explicit Kanban Drag FSM: DragIdle -> DragDragging -> DragDropTarget -> Drop (optimistic RPC).
-	if wb.Drag.Phase != DragIdle {
-		t.Fatalf("expected DragIdle initially, got %d", wb.Drag.Phase)
+	if wb.Board.Drag.Phase != DragIdle {
+		t.Fatalf("expected DragIdle initially, got %d", wb.Board.Drag.Phase)
 	}
-	wb.BeginIssueDrag(sh, "iss-1", protocol.IssueStatusTodo)
+	wb.Board.BeginIssueDrag(sh, "iss-1", protocol.IssueStatusTodo)
 	tester.Frame()
-	if wb.Drag.Phase != DragDragging || wb.Drag.IssueID != "iss-1" {
-		t.Fatalf("expected DragDragging for iss-1, got %+v", wb.Drag)
+	if wb.Board.Drag.Phase != DragDragging || wb.Board.Drag.IssueID != "iss-1" {
+		t.Fatalf("expected DragDragging for iss-1, got %+v", wb.Board.Drag)
 	}
-	wb.HoverIssueDrag(sh, protocol.IssueStatusInReview)
+	wb.Board.HoverIssueDrag(sh, protocol.IssueStatusInReview)
 	tester.Frame()
-	if wb.Drag.Phase != DragDropTarget || wb.Drag.HoverStatus != protocol.IssueStatusInReview {
-		t.Fatalf("expected DragDropTarget on in_review, got %+v", wb.Drag)
+	if wb.Board.Drag.Phase != DragDropTarget || wb.Board.Drag.HoverStatus != protocol.IssueStatusInReview {
+		t.Fatalf("expected DragDropTarget on in_review, got %+v", wb.Board.Drag)
 	}
 	if _, ok := tester.Find("drop-placeholder-in_review"); !ok {
 		t.Fatalf("expected legacy Ghost card drop-placeholder-in_review while hovering in_review")
@@ -284,10 +284,10 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 	if cardDuringDrag, ok := tester.Find("#101 Implement native Kanban"); ok && cardDuringDrag.W != cardWBefore {
 		t.Fatalf("card width changed during drag: got %v, want fixed %v", cardDuringDrag.W, cardWBefore)
 	}
-	wb.DropIssueDrag(sh, protocol.IssueStatusInReview)
+	wb.Board.DropIssueDrag(sh, protocol.IssueStatusInReview)
 	tester.Frame()
-	if wb.Drag.Phase != DragIdle {
-		t.Fatalf("expected DragIdle after drop, got %+v", wb.Drag)
+	if wb.Board.Drag.Phase != DragIdle {
+		t.Fatalf("expected DragIdle after drop, got %+v", wb.Board.Drag)
 	}
 	ops := stub.CallOps()
 	if len(ops) == 0 || ops[0] != protocol.EndpointIssueStatusUpdate.Op() {
@@ -299,8 +299,8 @@ func TestBoardKanbanDragFSMScheduleAndDetail(t *testing.T) {
 		t.Fatalf("click Schedule toggle: %v", err)
 	}
 	tester.Frame()
-	if wb.BoardMode != "schedule" {
-		t.Fatalf("expected BoardMode=schedule, got %q", wb.BoardMode)
+	if wb.Board.Mode != "schedule" {
+		t.Fatalf("expected BoardMode=schedule, got %q", wb.Board.Mode)
 	}
 }
 
@@ -312,8 +312,8 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 	tester.Frame()
 
 	// Set draft + attach a NoteCard, then click Send.
-	wb.ChannelDraft.Set("Shipping native Go composer")
-	wb.SetPendingChannelNoteCard(sh, "note-release-1")
+	wb.Channels.ChannelDraft.Set("Shipping native Go composer")
+	wb.Channels.SetPendingChannelNoteCard(sh, "note-release-1")
 	tester.Frame()
 
 	if err := tester.Click("Send"); err != nil {
@@ -321,7 +321,7 @@ func TestChannelsComposerOptimisticSendAndNoteCardNav(t *testing.T) {
 	}
 	tester.Frame()
 
-	msgs := wb.LocalMessages["general"]
+	msgs := wb.Channels.LocalMessagesFor("general")
 	if len(msgs) != 1 || !msgs[0].Optimistic || msgs[0].NoteCardID != "note-release-1" {
 		t.Fatalf("expected 1 optimistic local message with NoteCard, got %+v", msgs)
 	}
@@ -388,8 +388,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click inbox item inb-2: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || wb.SelectedIssueID != "iss-1" {
-		t.Fatalf("expected RouteBoard + SelectedIssueID=iss-1, got route=%s issue=%q", sh.Route, wb.SelectedIssueID)
+	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected RouteBoard + SelectedIssueID=iss-1, got route=%s issue=%q", sh.Route, wb.Board.SelectedIssue())
 	}
 
 	// Navigate back to Inbox and run batch Mark All Read + Archive All.
@@ -575,10 +575,7 @@ func TestBoardAllModesAndChannelsRichTimelineVisualParity(t *testing.T) {
 
 		sh.SetTheme("dark")
 		sh.Navigate(string(shell.RouteBoard))
-		wb.mu.Lock()
-		wb.BoardFilterOpen = false
-		wb.BoardHideClosed = false
-		wb.mu.Unlock()
+		wb.Board.SetDisplayOptions(false, false)
 		sh.Bump()
 		tester.Frame()
 		buf.Reset()

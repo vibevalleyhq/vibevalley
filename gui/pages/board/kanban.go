@@ -1,0 +1,431 @@
+package board
+
+import (
+	"fmt"
+	"math"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
+	"vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+const (
+	boardPadX    float32 = 12
+	boardLaneGap float32 = 10
+	boardLaneMin float32 = 288
+	boardLaneMax float32 = 340
+)
+
+// boardLaneWidth mirrors legacy dragFsm.ts:boardLaneWidth so all 6 lanes keep a fixed,
+// consistent width without shrinking or jumping during drag, hover, or display toggles.
+func boardLaneWidth(availableWidth float32, laneCount int) float32 {
+	if availableWidth <= 0 {
+		return boardLaneMin
+	}
+	if laneCount <= 1 {
+		w := float32(math.Floor(float64(availableWidth)))
+		return min(boardLaneMax, max(boardLaneMin, w))
+	}
+	gaps := float32(laneCount-1) * boardLaneGap
+	if availableWidth >= float32(laneCount)*boardLaneMin+gaps {
+		w := float32(math.Floor(float64((availableWidth - gaps) / float32(laneCount))))
+		return min(boardLaneMax, w)
+	}
+	for cols := laneCount - 1; cols >= 2; cols-- {
+		cand := float32(math.Floor(float64((availableWidth - float32(cols-1)*boardLaneGap) / float32(cols))))
+		if cand >= boardLaneMin {
+			return min(boardLaneMax, cand)
+		}
+	}
+	return boardLaneMin
+}
+
+// LaneStats computes total and blocked/stuck issue counts for a Kanban lane (#007).
+func LaneStats(issues []protocol.Issue, status protocol.IssueStatus) (total int, blocked int) {
+	for _, iss := range issues {
+		if normalizeBoardStatus(iss.Status) != status {
+			continue
+		}
+		total++
+		if len(iss.BlockedBy) > 0 || iss.Stage.State == protocol.IssueStageKindStuck {
+			blocked++
+		}
+	}
+	return total, blocked
+}
+
+// LaneRuleTooltip formats the flow rule tooltip with total and blocked counts for a Kanban lane (#007).
+func LaneRuleTooltip(s *shell.Shell, status protocol.IssueStatus, total, blocked int) string {
+	var rule string
+	switch status {
+	case protocol.IssueStatusBacklog:
+		rule = uxText(s, "需求池：待细化或排期的想法与工单，拖拽到「待办」即可进入开发队列", "Backlog: unscheduled ideas. Drag to Todo when ready.")
+	case protocol.IssueStatusTodo:
+		rule = uxText(s, "待办队列：已明确验收标准，随时可派发给 Agent 或在 Projects 开工", "Todo: refined issues ready to dispatch or start in Projects.")
+	case protocol.IssueStatusInProgress:
+		rule = uxText(s, "进行中（建议 WIP <= 5）：正在开发或由 Agent 执行中，完成后流转至「待验收」", "In Progress (WIP <= 5): active work moving to In Review.")
+	case protocol.IssueStatusInReview:
+		rule = uxText(s, "待验收：等待人工检查 Diff、测试证据并点击「通过验收」或「要求修改」", "In Review: awaiting human review to Accept or Request Changes.")
+	case protocol.IssueStatusDone:
+		rule = uxText(s, "已完成：验收通过的交付成果，将纳入晨间简报与交付复盘统计", "Done: accepted deliveries included in Digest and Retro.")
+	case protocol.IssueStatusCanceled:
+		rule = uxText(s, "已取消：不再推进的工单，支持 Cmd+Z 或撤销恢复原列", "Canceled: stopped work. Supports Cmd+Z or Undo toast.")
+	default:
+		rule = string(status)
+	}
+	if blocked > 0 {
+		return fmt.Sprintf("%s (%s: %d, %s: %d)", rule, uxText(s, "总数", "Total"), total, uxText(s, "阻塞", "Blocked"), blocked)
+	}
+	return fmt.Sprintf("%s (%s: %d)", rule, uxText(s, "总数", "Total"), total)
+}
+
+func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
+	if id == "" {
+		return false
+	}
+	ex := pg.ensureExtra()
+	pg.extraMu.Lock()
+	focused := ex.kb.FocusedID
+	pg.extraMu.Unlock()
+	return focused == id
+}
+
+func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusColumn, dragged protocol.Issue) {
+	bizboard.DropGhost(p, bizboard.DropGhostProps{
+		StatusKey:   string(col.Status),
+		ColumnTitle: boardColumnTitle(s, col),
+		IssueNumber: dragged.Number,
+		IssueTitle:  dragged.Title,
+		RenderStatusMark: func() {
+			bizboard.StatusMark(string(col.Status), 12, p)
+		},
+	})
+}
+
+func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p components.Palette, ex *boardExtraState, hideClosed bool) {
+	visibleCols := boardColumns
+	if hideClosed {
+		visibleCols = boardColumns[:4]
+	}
+	availW := float32(960)
+	if c := myui.Current(); c != nil {
+		if sz := c.Size().Peek(); sz.Width > 0 {
+			railW := float32(76)
+			if sz.Width < 640 {
+				railW = 68
+			}
+			availW = max(240, sz.Width-railW-boardPadX*2)
+		}
+	}
+	laneWidth := boardLaneWidth(availW, len(boardColumns))
+
+	myui.Box().
+		Label("board-kanban").
+		Style(
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Height(style.Percent(100)),
+			style.MinWidth(0),
+			style.Overflow(style.ScrollX),
+			style.Padding(16, boardPadX, 16, boardPadX),
+		).
+		Children(func() {
+			myui.Row().
+				Style(
+					style.Height(style.Percent(100)),
+					style.MinHeight(0),
+					style.Gap(boardLaneGap),
+					style.Align(style.Stretch),
+				).
+				Children(func() {
+					for _, colSpec := range visibleCols {
+						col := colSpec
+						colStatus := col.Status
+						myui.Column().
+							Label("board-col-"+string(colStatus)).
+							Style(
+								style.Width(laneWidth),
+								style.MinWidth(laneWidth),
+								style.MaxWidth(laneWidth),
+								style.NoShrink(true),
+								style.MinHeight(0),
+								style.Height(style.Percent(100)),
+								style.Radius(components.DefaultRadii.XL),
+								style.Background(p.Side),
+								style.BorderWidth(1),
+								style.BorderColor(style.Transparent),
+								style.Padding(10),
+								style.Gap(6),
+							).
+							OnDragOver(func(_ boardCardDrag, over bool) {
+								pg.setBoardPointerHoverLane(s, colStatus, over)
+							}).
+							OnDrop(func(d boardCardDrag, _ myui.Point) {
+								pg.clearBoardPointerDrag(s)
+								pg.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), colStatus, "")
+							}).
+							Children(func() {
+								myui.Dynamic(func() {
+									snap := pg.snapshotBoardRender(s, ex)
+									pg.renderBoardKanbanLaneHeader(s, p, col, snap)
+								})
+								s.PersistentScroll(p, "board:lane:"+string(colStatus), func() {
+									snap := pg.snapshotBoardRender(s, ex)
+									pg.renderBoardKanbanLaneCards(s, p, col, visibleCols, snap)
+								})
+							})
+					}
+				})
+		})
+}
+
+func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette, col boardStatusColumn, snap boardRenderSnap) {
+	colStatus := col.Status
+	filtered, _ := pg.effectiveBoardSnap(s, snap.board)
+	total, blocked := LaneStats(filtered, colStatus)
+	tip := LaneRuleTooltip(s, colStatus, total, blocked)
+
+	myui.Row().
+		Label("board-lane-header-"+string(colStatus)).
+		Tooltip(tip).
+		Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).
+		Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(5), style.MinWidth(0)).Children(func() {
+				bizboard.StatusMark(string(colStatus), 14, p)
+				components.EllipsisText(boardColumnTitle(s, col),
+					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				ui.CountPill(total, p)
+				if blocked > 0 {
+					myui.Row().
+						Label("board-lane-blocked-"+string(colStatus)).
+						Tooltip(uxText(s, fmt.Sprintf("%d 个工单处于阻塞或卡住状态", blocked), fmt.Sprintf("%d blocked or stuck issues", blocked))).
+						Style(style.NoShrink(true), style.Align(style.Center), style.Gap(3), style.Height(18), style.PaddingX(5),
+							style.Radius(components.DefaultRadii.Full), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))).
+						Children(func() {
+							components.Icon("lock", 9.5, p.Berry)
+							myui.Textf("%d", blocked).Style(
+								style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
+						})
+				}
+			})
+			if snap.drag.Phase != DragIdle && snap.drag.FromStatus != colStatus {
+				myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
+					components.ActionButton("Hover "+col.EnLabel, components.ButtonGhost, p).OnClick(func() { pg.HoverIssueDrag(s, colStatus) })
+					components.ActionButton("Drop "+col.EnLabel, components.ButtonPrimary, p).OnClick(func() {
+						pg.HoverIssueDrag(s, colStatus)
+						pg.DropIssueDrag(s, colStatus)
+					})
+				})
+				return
+			}
+			if colStatus != protocol.IssueStatusCanceled {
+				components.IconButton("add", uxText(s, "在此列新建工单", "New issue in "+col.EnLabel), false, p).
+					Label("board-lane-add-" + string(colStatus)).
+					OnClick(func() { pg.TriggerNewIssueInLane(s, colStatus) })
+			}
+		})
+}
+
+func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette, col boardStatusColumn, visibleCols []boardStatusColumn, snap boardRenderSnap) {
+	colStatus := col.Status
+	effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
+	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
+	for _, iss := range effectiveFiltered {
+		st := normalizeBoardStatus(iss.Status)
+		grouped[st] = append(grouped[st], iss)
+	}
+	var primaryEmpty protocol.IssueStatus
+	if len(grouped[protocol.IssueStatusTodo]) == 0 {
+		primaryEmpty = protocol.IssueStatusTodo
+	} else {
+		for _, c := range visibleCols {
+			if len(grouped[c.Status]) == 0 {
+				primaryEmpty = c.Status
+				break
+			}
+		}
+	}
+	ex := pg.ensureExtra()
+	pg.extraMu.Lock()
+	pointerDragActive := ex.pointerDragActive
+	pointerDragID := ex.pointerDragID
+	hoverLane := ex.hoverLane
+	hoverBeforeID := ex.hoverBeforeID
+	pg.extraMu.Unlock()
+	var draggedIss protocol.Issue
+	hasDragged := false
+	if pointerDragActive && pointerDragID != "" {
+		draggedIss, hasDragged = effectiveByID[pointerDragID]
+	} else if snap.drag.Phase != DragIdle && snap.drag.IssueID != "" {
+		draggedIss, hasDragged = effectiveByID[snap.drag.IssueID]
+	}
+	colIssues := grouped[colStatus]
+	showLaneEndGhost := hasDragged &&
+		((pointerDragActive && hoverLane == colStatus && hoverBeforeID == "") ||
+			(snap.drag.Phase == DragDropTarget && snap.drag.HoverStatus == colStatus))
+
+	myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+		if len(colIssues) == 0 && !showLaneEndGhost {
+			if colStatus == primaryEmpty {
+				components.EmptyCard(
+					locales.BoardLaneEmpty(boardColumnTitle(s, col)),
+					locales.BoardPickARepoAnd(),
+					locales.BoardNewIssue(),
+					"C",
+					func() { pg.TriggerNewIssueInLane(s, colStatus) },
+					p,
+				)
+			} else {
+				myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
+					myui.Box().Style(style.Width(32), style.Height(1), style.Radius(components.DefaultRadii.Full), style.Background(p.Line))
+				})
+			}
+		}
+		renderedBeforeGhost := false
+		scrollY := myui.Untrack(func() float32 { return s.ScrollState("board:lane:" + string(colStatus)).Y() })
+		laneWin := widgets.ComputeViewportWindow(len(colIssues), scrollY, 720, 108, 4, false)
+		widgets.RenderViewportSpacer(laneWin.TopSpacerPx)
+		for i := laneWin.Start; i < laneWin.End; i++ {
+			iss := colIssues[i]
+			if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
+				renderBoardDropGhost(s, p, col, draggedIss)
+				renderedBeforeGhost = true
+			}
+			if pointerDragActive && pointerDragID == iss.Id {
+				continue
+			}
+			pg.renderBoardIssueCard(
+				s, p, snap.board, iss, effectiveByID,
+				iss.Id == snap.selectedID || pg.isBoardIssueFocused(iss.Id),
+				snap.drag.Phase != DragIdle && snap.drag.IssueID == iss.Id,
+			)
+		}
+		widgets.RenderViewportSpacer(laneWin.BottomSpacerPx)
+		if showLaneEndGhost && !renderedBeforeGhost {
+			renderBoardDropGhost(s, p, col, draggedIss)
+		}
+	})
+}
+
+func (pg *Page) renderBoardIssueCard(
+	s *shell.Shell,
+	p components.Palette,
+	board *protocol.BoardSlice,
+	iss protocol.Issue,
+	issueByID map[protocol.IssueId]protocol.Issue,
+	selected bool,
+	isDragging bool,
+) {
+	issID := iss.Id
+	cardLane := normalizeBoardStatus(iss.Status)
+
+	dateLabel := issueCompactDate(iss, board)
+	hasProgress := iss.Acceptance != nil && iss.Acceptance.Total > 0
+	var progressDone, progressTotal int
+	if hasProgress {
+		progressDone = int(iss.Acceptance.Passed + iss.Acceptance.NotApplicable)
+		progressTotal = int(iss.Acceptance.Total)
+	}
+	var liveChip *bizboard.CardLiveChip
+	if liveLabel, liveBg, liveBorder, liveFg := issueLiveStatusChip(s, iss, p); liveLabel != "" {
+		liveChip = &bizboard.CardLiveChip{
+			Label:  liveLabel,
+			Bg:     liveBg,
+			Border: liveBorder,
+			Fg:     liveFg,
+		}
+	}
+
+	var parentNum string
+	if iss.Parent != nil && *iss.Parent != "" {
+		if parentIss, ok := issueByID[*iss.Parent]; ok && parentIss.Number > 0 {
+			parentNum = fmt.Sprintf("#%d", parentIss.Number)
+		} else {
+			parentNum = *iss.Parent
+		}
+	}
+	var blockerNum string
+	if len(iss.BlockedBy) > 0 {
+		bid := iss.BlockedBy[0]
+		if bIss, ok := issueByID[bid]; ok && bIss.Number > 0 {
+			blockerNum = fmt.Sprintf("#%d", bIss.Number)
+		} else {
+			blockerNum = string(bid)
+		}
+	}
+	var repoName string
+	if iss.Repo != nil {
+		repoName = *iss.Repo
+	}
+	var assignedAgent string
+	if iss.AssignedAgent != nil {
+		assignedAgent = *iss.AssignedAgent
+	}
+	var ownerID, ownerKind string
+	if iss.Owner != nil && iss.Owner.Id != "" && (assignedAgent == "" || iss.Owner.Id != assignedAgent) {
+		ownerID = iss.Owner.Id
+		ownerKind = string(iss.Owner.Kind)
+	}
+	var previewLabel string
+	if summary, ok := board.BoardSummary.ByIssue[iss.Id]; ok && summary.Preview != nil {
+		previewLabel = locales.BoardMediaPreview()
+		if summary.Preview.IsCompare {
+			previewLabel = locales.BoardComparePreview()
+		} else if summary.Preview.Url != nil && *summary.Preview.Url != "" {
+			previewLabel = *summary.Preview.Url
+		}
+	}
+
+	showStart := cardLane == protocol.IssueStatusBacklog ||
+		cardLane == protocol.IssueStatusTodo ||
+		cardLane == protocol.IssueStatusInProgress
+	issCopy := iss
+
+	bizboard.IssueCard(p, bizboard.IssueCardProps{
+		ID:                  issID,
+		LaneStatus:          string(cardLane),
+		Number:              iss.Number,
+		Title:               iss.Title,
+		Repo:                repoName,
+		Priority:            string(iss.Priority),
+		Selected:            selected,
+		IsDragging:          isDragging,
+		LiveChip:            liveChip,
+		HasProgress:         hasProgress,
+		ProgressDone:        progressDone,
+		ProgressTotal:       progressTotal,
+		DateLabel:           dateLabel,
+		ParentLabel:         parentNum,
+		BlockerLabel:        blockerNum,
+		Tags:                iss.Tags,
+		ShowStartInProjects: showStart,
+		StartTooltip:        uxText(s, "在 Projects 开工", "Start in Projects"),
+		StartLabel:          uxText(s, "开工", "Work"),
+		OwnerID:             ownerID,
+		OwnerKind:           ownerKind,
+		AssignedAgent:       assignedAgent,
+		PreviewLabel:        previewLabel,
+		OnClick: func() {
+			pg.SelectIssue(s, issID)
+		},
+		OnStartInProjects: func() {
+			pg.StartIssueInProjects(s, issCopy)
+		},
+		OnDragging: func(active bool) {
+			pg.setBoardPointerDragging(s, issID, active)
+		},
+		OnDragOver: func(_ bizboard.CardDrag, over bool) {
+			pg.setBoardPointerHoverCard(s, cardLane, issID, over)
+		},
+		OnDrop: func(d bizboard.CardDrag) {
+			pg.clearBoardPointerDrag(s)
+			pg.MoveOrPlaceIssue(s, d.ID, protocol.IssueStatus(d.From), cardLane, issID)
+		},
+	})
+}

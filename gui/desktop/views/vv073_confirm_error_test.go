@@ -212,13 +212,11 @@ func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 
-	st := notesStateFor(wb)
-	st.mu.Lock()
-	st.FilesDrawerOpen = true
-	st.NoteFiles = []protocol.NoteFileMeta{{Path: "structure/spec.md", Mime: "text/markdown", Size: 42}}
-	st.SelectedFilePath = "structure/spec.md"
-	st.mu.Unlock()
-	st.FileEditorDraft.Set("important unsaved note content")
+	wb.Notes.OpenFilesDrawer(
+		[]protocol.NoteFileMeta{{Path: "structure/spec.md", Mime: "text/markdown", Size: 42}},
+		"structure/spec.md",
+		"important unsaved note content",
+	)
 
 	sh.Navigate(string(shell.RouteNotes))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -239,19 +237,15 @@ func TestVV073NotesFileDeleteTwoStepAndErrorPreservesDraft(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.mu.Lock()
-	fileCount := len(st.NoteFiles)
-	selPath := st.SelectedFilePath
-	opErr := st.FileOpError
-	st.mu.Unlock()
+	fileCount, selPath, opErr, draft := wb.Notes.FilesDrawerSnapshot()
 	if fileCount != 1 {
 		t.Fatalf("expected note file preserved on delete failure, got %d", fileCount)
 	}
 	if selPath != "structure/spec.md" {
 		t.Fatalf("expected SelectedFilePath preserved on delete failure, got %q", selPath)
 	}
-	if got := st.FileEditorDraft.Get(); got != "important unsaved note content" {
-		t.Fatalf("expected FileEditorDraft preserved on delete failure, got %q", got)
+	if draft != "important unsaved note content" {
+		t.Fatalf("expected FileEditorDraft preserved on delete failure, got %q", draft)
 	}
 	if opErr == "" {
 		t.Fatalf("expected FileOpError set on delete failure")
@@ -270,18 +264,13 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 
-	ex := getChannelExtra(wb)
-	channelExtraMu.Lock()
-	ex.crons = []protocol.Cron{{Id: "cron-1", Name: "Nightly Audit", Channel: "eng", Enabled: true}}
-	channelExtraMu.Unlock()
+	wb.Channels.SetCrons([]protocol.Cron{{Id: "cron-1", Name: "Nightly Audit", Channel: "eng", Enabled: true}})
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	wb.mu.Lock()
-	wb.ChannelTab = "crons"
-	wb.mu.Unlock()
+	wb.Channels.SetTab("crons")
 	sh.Bump()
 	tester.Frame()
 
@@ -300,10 +289,8 @@ func TestVV073ChannelCronDeleteTwoStepAndErrorPreservesList(t *testing.T) {
 	}
 	tester.Frame()
 
-	channelExtraMu.Lock()
-	remaining := len(ex.crons)
-	isErr := ex.statusNoticeIsErr
-	channelExtraMu.Unlock()
+	remaining := len(wb.Channels.Crons())
+	_, isErr := wb.Channels.StatusNotice()
 	if remaining != 1 {
 		t.Fatalf("expected cron preserved on delete error, got %d", remaining)
 	}

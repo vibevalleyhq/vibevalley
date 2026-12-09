@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 )
@@ -107,7 +108,7 @@ func shareCardLooksLikeCodeOrTerminal(text string) bool {
 
 // InferShareCardContext applies #087 context-aware defaults (style, repo/branch, model)
 // without overriding explicit user/caller choices.
-func InferShareCardContext(cfg ShareCardConfig, repo *projectRepoEntry, runtimeID string) ShareCardConfig {
+func InferShareCardContext(cfg ShareCardConfig, repo *pagesprojects.RepoEntry, runtimeID string) ShareCardConfig {
 	text := strings.TrimSpace(cfg.Text)
 	if cfg.Style == "" {
 		switch {
@@ -131,7 +132,7 @@ func InferShareCardContext(cfg ShareCardConfig, repo *projectRepoEntry, runtimeI
 		}
 	}
 	if strings.TrimSpace(cfg.ModelLabel) == "" && strings.TrimSpace(runtimeID) != "" {
-		cfg.ModelLabel = RuntimeDisplayName(nil, runtimeID)
+		cfg.ModelLabel = pagesprojects.RuntimeDisplayName(nil, runtimeID)
 	}
 	if cfg.ImageFit == "" {
 		cfg.ImageFit = ShareCardImageFitCover

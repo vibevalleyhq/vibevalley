@@ -1,0 +1,374 @@
+package projects
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
+)
+
+func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
+	ctx := context.Background()
+	memStore, err := workspace.OpenInMemoryStore(ctx)
+	if err != nil {
+		t.Fatalf("open in-memory workspace store: %v", err)
+	}
+	defer func() { _ = memStore.Close() }()
+
+	s, pg := newUXTestShellAndPage(t)
+	pg.AttachPersistence(ctx, memStore)
+
+	dir := initTempGitRepoUX(t)
+	if err := os.WriteFile(filepath.Join(dir, "alpha.go"), []byte("package main\nvar alpha = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo := BuildRepoEntry("demo", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
+	repo.Layout.OpenChatSession("sess-b", "antigravity", dir, new("Beta"))
+
+	pg.mu.Lock()
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	tabA, _ := repo.Layout.FindChatBySessionID("sess-a")
+	repo.Layout.Activate(tabA)
+	pg.restoreSessionUILocked("sess:sess-a", "antigravity")
+	pg.mu.Unlock()
+
+	// Configure Session A layout + composer draft.
+	pg.openFileInPrimarySource(s, repo, "alpha.go")
+	pg.switchRightHubTab(s, RightTabChanges, false)
+	pg.mu.Lock()
+	pg.DiffMode = widgets.DiffSplit
+	pg.mu.Unlock()
+	pg.RightPaneWidth.Set(460)
+	pg.ChatDraft.Set("draft only for session A")
+	pg.recordActiveDraftChanged(s, "draft only for session A")
+	_ = pg.snapshotSessionPane(s)
+
+	// Switch to Session B via cycleActiveRepoSession AND run snapshotSessionPane frames (regression: must NOT clobber A's draft!).
+	if !pg.cycleActiveRepoSession(s, 1) {
+		t.Fatalf("expected cycleActiveRepoSession to switch to sess-b")
+	}
+	_ = pg.snapshotSessionPane(s)
+
+	if got := pg.ChatDraft.Peek(); got != "" {
+		t.Fatalf("expected empty draft in sess-b, got %q", got)
+	}
+	pg.mu.Lock()
+	bTab := pg.ActiveRightTab
+	bOpenFiles := len(pg.OpenFiles)
+	pg.RightPaneOpen = false
+	pg.mu.Unlock()
+	if bTab != RightTabFiles || bOpenFiles != 0 {
+		t.Fatalf("expected fresh default layout on sess-b, got tab=%q openFiles=%d", bTab, bOpenFiles)
+	}
+	pg.ChatDraft.Set("draft only for session B")
+	pg.recordActiveDraftChanged(s, "draft only for session B")
+	_ = pg.snapshotSessionPane(s)
+
+	// Switch back to Session A -> exact layout (RightPaneOpen=true, Changes tab, DiffSplit, width=460, OpenFiles=[alpha.go]) and draft A restore!
+	if !pg.cycleActiveRepoSession(s, -1) {
+		t.Fatalf("expected cycleActiveRepoSession to switch back to sess-a")
+	}
+	_ = pg.snapshotSessionPane(s)
+
+	if got := pg.ChatDraft.Peek(); got != "draft only for session A" {
+		t.Fatalf("expected sess-a draft intact after round-trip, got %q", got)
+	}
+	pg.mu.Lock()
+	aOpen, aTab, aMode, aFiles := pg.RightPaneOpen, pg.ActiveRightTab, pg.DiffMode, len(pg.OpenFiles)
+	pg.mu.Unlock()
+	if !aOpen || aTab != RightTabChanges || aMode != widgets.DiffSplit || aFiles != 1 || pg.RightPaneWidth.Peek() != 460 {
+		t.Fatalf("expected sess-a layout restored, got open=%v tab=%q mode=%v files=%d width=%v", aOpen, aTab, aMode, aFiles, pg.RightPaneWidth.Peek())
+	}
+
+	// Persist to state.db and restore into a brand-new Page (simulating app restart).
+	if err := pg.FlushPersistedState(ctx); err != nil {
+		t.Fatalf("flush persisted state: %v", err)
+	}
+	_, pg2 := newUXTestShellAndPage(t)
+	repo2 := BuildRepoEntry("demo", dir, nil, nil)
+	pg2.mu.Lock()
+	pg2.Repos = []*RepoEntry{repo2}
+	pg2.ActiveRepoID = repo2.ID
+	pg2.mu.Unlock()
+	pg2.AttachPersistence(ctx, memStore)
+
+	if got := pg2.ChatDraft.Peek(); got != "draft only for session A" {
+		t.Fatalf("expected sess-a draft restored from state.db after restart, got %q", got)
+	}
+	pg2.mu.Lock()
+	rOpen, rTab, rMode, rFiles := pg2.RightPaneOpen, pg2.ActiveRightTab, pg2.DiffMode, len(pg2.OpenFiles)
+	pg2.mu.Unlock()
+	if !rOpen || rTab != RightTabChanges || rMode != widgets.DiffSplit || rFiles != 1 || pg2.RightPaneWidth.Peek() != 460 {
+		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, pg2.RightPaneWidth.Peek())
+	}
+
+	// Sending a prompt in Session A clears both SessionUI.Draft and DraftBySessionID so no ghost draft resurrects.
+	pg2.sendSessionPromptRPC(s, repo2, pg2.ChatDraft.Peek())
+	if pg2.sessionHasUnsentDraft(repo2, "sess-a", 0) {
+		t.Fatalf("expected no ghost unsent draft badge after sending prompt")
+	}
+	_ = pg2.cycleActiveRepoSession(s, 1)
+	if got := pg2.ChatDraft.Peek(); got != "draft only for session B" {
+		t.Fatalf("expected sess-b draft restored from state.db, got %q", got)
+	}
+	_ = pg2.cycleActiveRepoSession(s, -1)
+	if got := pg2.ChatDraft.Peek(); got != "" {
+		t.Fatalf("expected sent sess-a draft to remain empty on return, got %q", got)
+	}
+}
+
+func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
+	pg, sh, _ := newSeededProjectsHarness(t)
+	sh.Locale = protocol.LocaleZh
+
+	dir := initTempGitRepoUX(t)
+	relFile := filepath.Join("gui", "components", "biz", "rich", "file_link.go")
+	fullFile := filepath.Join(dir, relFile)
+	if err := os.MkdirAll(filepath.Dir(fullFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var baseSrc, modSrc strings.Builder
+	baseSrc.WriteString("package rich\n\n")
+	modSrc.WriteString("package rich\n\n")
+	for i := 1; i <= 780; i++ {
+		if i == 45 {
+			baseSrc.WriteString("func renderOldPreview() int { return 45 }\n")
+			modSrc.WriteString("func renderImageHoverCard() int { return 450 }\n")
+		} else if i == 720 {
+			baseSrc.WriteString("func openOldTarget() int { return 720 }\n")
+			modSrc.WriteString("func openPaperLightbox() int { return 7200 }\n")
+		} else {
+			row := "var lineItem_" + filepath.Base(dir) + "_" + string(rune('a'+(i%26))) + "_" + time.Unix(int64(i), 0).UTC().Format("150405") + " = 1\n"
+			baseSrc.WriteString(row)
+			modSrc.WriteString(row)
+		}
+	}
+	if err := os.WriteFile(fullFile, []byte(baseSrc.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmdAdd := exec.Command("git", "add", "-A")
+	cmdAdd.Dir = dir
+	if out, err := cmdAdd.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v (%s)", err, string(out))
+	}
+	cmdCommit := exec.Command("git", "commit", "-m", "add large file_link.go")
+	cmdCommit.Dir = dir
+	if out, err := cmdCommit.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v (%s)", err, string(out))
+	}
+	if err := os.WriteFile(fullFile, []byte(modSrc.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := BuildRepoEntry("vibevalley", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	repo.Layout.OpenChatSession("sess-ui-1", "antigravity", dir, new("Antigravity"))
+
+	pg.mu.Lock()
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	pg.RightPaneOpen = true
+	pg.ActiveRightTab = RightTabChanges
+	pg.SelectedDiffPath = filepath.ToSlash(relFile)
+	pg.VerboseProcess = true
+	pending := pg.syncActiveRepoSelectionLocked(repo)
+	pg.SessionEvents["sess-ui-1"] = []protocol.SessionEvent{
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "收敛工具卡片与 Diff 预览"},
+		{Seq: 2, Time: 1200, Type: protocol.SessionEventTypeToolCall, Tool: new("Read gui/components/biz/rich/file_link.go"), Input: new(`{"filePath":"gui/components/biz/rich/file_link.go","StartLine":1,"EndLine":80}`), Ok: new(true)},
+		{Seq: 3, Time: 1400, Type: protocol.SessionEventTypeToolCall, Tool: new("File gui/desktop/views/image_lightbox.go"), Input: new(`{"filePath":"gui/desktop/views/image_lightbox.go","kind":"write","content":"package views\n"}`), Ok: new(true)},
+		{Seq: 4, Time: 1600, Type: protocol.SessionEventTypeToolCall, Tool: new("File gui/pages/projects/chat_feed.go"), Input: new(`{"filePath":"gui/pages/projects/chat_feed.go","kind":"edit","oldText":"old","newText":"new\nline2"}`), Ok: new(true)},
+		{Seq: 5, Time: 1800, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete gui/desktop/views/legacy_stub.go"), Ok: new(true)},
+	}
+	pg.SessionEventsLoaded["sess-ui-1"] = true
+	pg.mu.Unlock()
+	pg.applyPendingDiffLoad(pending)
+
+	sh.Navigate(string(shell.RouteProjects))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
+	tester.Frame()
+
+	for _, txt := range tester.Texts() {
+		if strings.HasPrefix(txt, "File gui/") {
+			t.Fatalf("redundant 'File gui/...' label must not appear, got %q", txt)
+		}
+	}
+	for _, wantVerb := range []string{"读", "写", "改", "删"} {
+		if !tester.HasText(wantVerb) {
+			t.Fatalf("expected verb %q in rendered tool rows, got texts=%v", wantVerb, tester.Texts())
+		}
+	}
+	if !tester.HasText("func renderImageHoverCard() int { return 450 }") {
+		t.Fatalf("expected collapsed diff hunk around line 45 visible immediately without scrolling past 45 header lines")
+	}
+}
+
+func TestProjectsTitleSyncAndCloseFlushAcrossRestart(t *testing.T) {
+	ctx := context.Background()
+	memStore, err := workspace.OpenInMemoryStore(ctx)
+	if err != nil {
+		t.Fatalf("OpenInMemoryStore: %v", err)
+	}
+	defer func() { _ = memStore.Close() }()
+
+	dir := initTempGitRepoUX(t)
+	cwdCopy := dir
+
+	pg1, sh1, _ := newSeededProjectsHarness(t)
+	pg1.AttachPersistence(ctx, memStore)
+
+	sh1.Bridge.ApplyBundle(protocol.SliceMaskSessions, protocol.SliceBundle{
+		Seq: 10,
+		Sessions: protocol.SessionsSlice{
+			Seq: 10,
+			Sessions: []protocol.SessionView{
+				{Id: "sess-1", Name: "antigravity", Runtime: "antigravity", Cwd: &cwdCopy, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
+				{Id: "sess-2", Name: "antigravity", Runtime: "antigravity", Cwd: &cwdCopy, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
+			},
+		},
+	})
+
+	pg1.mu.Lock()
+	pg1.syncReposFromBridgeLocked(sh1)
+	repo1 := pg1.activeRepoLocked()
+	pg1.mu.Unlock()
+	if repo1 == nil {
+		t.Fatal("expected repo1 created from bridge sessions")
+	}
+	// Default active session without saved layout should be the newest session (sess-2).
+	if sw := repo1.Layout.ActiveSessionPtr(); sw == nil || sw.SessionID() != "sess-2" {
+		t.Fatalf("expected newest session sess-2 active by default, got %+v", sw)
+	}
+
+	// Backend updates session title in SessionsSlice -> syncReposFromBridgeLocked must refresh tab title in place.
+	sh1.Bridge.ApplyBundle(protocol.SliceMaskSessions, protocol.SliceBundle{
+		Seq: 11,
+		Sessions: protocol.SessionsSlice{
+			Seq: 11,
+			Sessions: []protocol.SessionView{
+				{Id: "sess-1", Name: "修复架构重排问题", Runtime: "antigravity", Cwd: &cwdCopy, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
+				{Id: "sess-2", Name: "继续上次聊天并更新标题", Runtime: "antigravity", Cwd: &cwdCopy, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
+			},
+		},
+	})
+
+	pg1.mu.Lock()
+	pg1.syncReposFromBridgeLocked(sh1)
+	tab1ID, ok1 := repo1.Layout.FindChatBySessionID("sess-1")
+	tab2ID, ok2 := repo1.Layout.FindChatBySessionID("sess-2")
+	var gotTitle1, gotTitle2 string
+	if ok1 {
+		if t1 := repo1.Layout.TabPtr(tab1ID); t1 != nil && t1.Kind.Title != nil {
+			gotTitle1 = *t1.Kind.Title
+		}
+	}
+	if ok2 {
+		if t2 := repo1.Layout.TabPtr(tab2ID); t2 != nil && t2.Kind.Title != nil {
+			gotTitle2 = *t2.Kind.Title
+		}
+	}
+	pg1.mu.Unlock()
+	if gotTitle1 != "修复架构重排问题" || gotTitle2 != "继续上次聊天并更新标题" {
+		t.Fatalf("expected updated session titles, got (%q, %q)", gotTitle1, gotTitle2)
+	}
+
+	// Switch to sess-1 and close Page without manually calling FlushPersistedState -> Close() must flush.
+	pg1.activateSession(sh1, repo1, tab1ID, "sess-1", dir, "antigravity", false)
+	pg1.Close()
+
+	// Restart into a new Page where bridge sessions sync BEFORE persisted state finishes loading.
+	pg2, sh2, _ := newSeededProjectsHarness(t)
+	sh2.Bridge.ApplyBundle(protocol.SliceMaskSessions, protocol.SliceBundle{
+		Seq: 20,
+		Sessions: protocol.SessionsSlice{
+			Seq: 20,
+			Sessions: []protocol.SessionView{
+				{Id: "sess-1", Name: "修复架构重排问题", Runtime: "antigravity", Cwd: &cwdCopy, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
+				{Id: "sess-2", Name: "继续上次聊天并更新标题", Runtime: "antigravity", Cwd: &cwdCopy, Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
+			},
+		},
+	})
+
+	pg2.mu.Lock()
+	pg2.syncReposFromBridgeLocked(sh2)
+	pg2.mu.Unlock()
+
+	// Persisted layout arrives after initial bridge sync -> must restore active session sess-1 cleanly.
+	pg2.AttachPersistence(ctx, memStore)
+
+	pg2.mu.Lock()
+	pg2.syncReposFromBridgeLocked(sh2)
+	repo2 := pg2.activeRepoLocked()
+	var activeSID, activeTitle string
+	if repo2 != nil {
+		if sw := repo2.Layout.ActiveSessionPtr(); sw != nil {
+			activeSID = sw.SessionID()
+			if sw.Chat.Kind.Title != nil {
+				activeTitle = *sw.Chat.Kind.Title
+			}
+		}
+	}
+	pg2.mu.Unlock()
+	if activeSID != "sess-1" {
+		t.Fatalf("expected restart to restore active session sess-1, got %q", activeSID)
+	}
+	if activeTitle != "修复架构重排问题" {
+		t.Fatalf("expected restored active session title, got %q", activeTitle)
+	}
+}
+
+func TestCompactToolCallVerticalCadenceAndNoTopStatusNotice(t *testing.T) {
+	pg, sh, _ := newSeededProjectsHarness(t)
+
+	dir := initTempGitRepoUX(t)
+	repo := BuildRepoEntry("vibevalley", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	repo.Layout.OpenChatSession("sess-compact-1", "antigravity", dir, new("Compact Tools"))
+
+	pg.mu.Lock()
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	pg.SessionStatusNotice = "Attached: pasted-image-175338.png"
+	pg.SessionEvents["sess-compact-1"] = []protocol.SessionEvent{
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "检查工具行紧凑间距"},
+		{Seq: 2, Time: 1100, Type: protocol.SessionEventTypeToolCall, Tool: new("Read README.md"), Input: new(`{"filePath":"README.md"}`), Ok: new(true)},
+		{Seq: 3, Time: 1200, Type: protocol.SessionEventTypeToolCall, Tool: new("run_command"), Input: new(`{"command":"go test ./..."}`), Ok: new(true)},
+		{Seq: 4, Time: 1300, Type: protocol.SessionEventTypeToolCall, Tool: new("Read go.mod"), Input: new(`{"filePath":"go.mod"}`), Ok: new(true)},
+	}
+	pg.SessionEventsLoaded["sess-compact-1"] = true
+	pg.mu.Unlock()
+
+	sh.Navigate(string(shell.RouteProjects))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
+	tester.Frame()
+
+	if tester.HasText("Attached: pasted-image-175338.png") {
+		t.Fatalf("top SessionStatusNotice strip must not render above chat feed")
+	}
+
+	r2, ok2 := tester.Find("chat-tool-2")
+	r3, ok3 := tester.Find("chat-tool-3")
+	r4, ok4 := tester.Find("chat-tool-4")
+	if !ok2 || !ok3 || !ok4 {
+		t.Fatalf("expected tool rows rendered: ok2=%v ok3=%v ok4=%v", ok2, ok3, ok4)
+	}
+	if pitch := r3.Y - r2.Y; pitch > 28 {
+		t.Fatalf("expected compact vertical pitch between consecutive tool rows (<=28px), got %.1fpx (r2=%+v r3=%+v)", pitch, r2, r3)
+	}
+	if pitch := r4.Y - r3.Y; pitch > 28 {
+		t.Fatalf("expected compact vertical pitch between consecutive tool rows (<=28px), got %.1fpx (r3=%+v r4=%+v)", pitch, r3, r4)
+	}
+}

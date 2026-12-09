@@ -19,8 +19,8 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 
 	revBefore := sh.Rev.Get()
 	chromeBefore := sh.ChromeRev.Get()
-	projState := projectsStateFor(wb)
-	projRevBefore := projState.rev.Get()
+	projState := wb.Projects
+	projRevBefore := projState.Rev().Get()
 
 	// Advance ONLY Farm slice -> must not trigger shell Rev, ChromeRev, or /projects rev.
 	stub.mu.Lock()
@@ -35,7 +35,7 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	if sh.ChromeRev.Get() != chromeBefore {
 		t.Fatalf("expected Farm slice update not to bump Shell.ChromeRev (%d -> %d)", chromeBefore, sh.ChromeRev.Get())
 	}
-	if projState.rev.Get() != projRevBefore {
+	if projState.Rev().Get() != projRevBefore {
 		t.Fatalf("expected Farm slice update not to bump projectsViewState.rev")
 	}
 
@@ -44,8 +44,7 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 	tester.Frame()
 	revBefore = sh.Rev.Get()
 	chromeBefore = sh.ChromeRev.Get()
-	notesSt := notesStateFor(wb)
-	notesSt.bumpDoc(sh)
+	wb.Notes.BumpDoc(sh)
 	tester.Frame()
 
 	if sh.Rev.Get() != revBefore || sh.ChromeRev.Get() != chromeBefore {
@@ -127,9 +126,7 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("re-attach embedded for 500 messages: %v", err)
 	}
-	wb.mu.Lock()
-	wb.SelectedChannelID = chID
-	wb.mu.Unlock()
+	wb.Channels.SetSelectedChannel(chID)
 	sh.BumpSlice(protocol.SliceMaskCollab)
 	sh.Navigate(string(shell.RouteChannels))
 	sh.Bump()
@@ -143,74 +140,6 @@ func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
 	}
 	if mountedMsgs == 0 || mountedMsgs >= 40 {
 		t.Fatalf("expected bounded mounted channel messages (1..39) for 500 messages, got %d", mountedMsgs)
-	}
-}
-
-func TestVV019ProjectsDiffLoadRunsLockFreeAndDropsStaleSelection(t *testing.T) {
-	origLoader := gitFileDiffLoader
-	entered := make(chan struct{})
-	release := make(chan struct{})
-	gitFileDiffLoader = func(_ string, ch projectGitChange) (string, string) {
-		close(entered)
-		<-release
-		return "old-" + ch.Path, "new-" + ch.Path
-	}
-	t.Cleanup(func() { gitFileDiffLoader = origLoader })
-
-	wb := NewWorkbench()
-	st := projectsStateFor(wb)
-	repo := &projectRepoEntry{
-		ID:   "repo-1",
-		Name: "demo",
-		Path: t.TempDir(),
-		Changes: []projectGitChange{
-			{Path: "a.go", Staged: false},
-			{Path: "b.go", Staged: false},
-		},
-	}
-
-	st.mu.Lock()
-	st.Repos = []*projectRepoEntry{repo}
-	st.ActiveRepoID = repo.ID
-	st.ActiveRightTab = rightTabChanges
-	st.SelectedDiffPath = "a.go"
-	pending := st.syncActiveRepoSelectionLocked(repo)
-	st.mu.Unlock()
-	if pending == nil {
-		t.Fatalf("expected pendingDiffLoad for a.go")
-	}
-
-	done := make(chan struct{})
-	go func() {
-		st.applyPendingDiffLoad(pending)
-		close(done)
-	}()
-
-	<-entered
-
-	// Verify st.mu is NOT held while gitFileDiffLoader is running, and change selection mid-flight.
-	locked := make(chan struct{})
-	go func() {
-		st.mu.Lock()
-		st.SelectedDiffPath = "b.go"
-		st.mu.Unlock()
-		close(locked)
-	}()
-	select {
-	case <-locked:
-	case <-time.After(500 * time.Millisecond):
-		t.Fatalf("st.mu was held while loadRealGitFileDiff was in flight")
-	}
-
-	close(release)
-	<-done
-
-	// Because selection moved to b.go mid-flight, stale diff for a.go must NOT overwrite DiffNewText.
-	st.mu.Lock()
-	gotNew := st.DiffNewText
-	st.mu.Unlock()
-	if gotNew != "" {
-		t.Fatalf("expected stale diff to be discarded after selection changed, got %q", gotNew)
 	}
 }
 

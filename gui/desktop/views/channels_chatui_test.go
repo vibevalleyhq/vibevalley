@@ -11,6 +11,8 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
+	pageschannels "vibevalley.dev/vibevalley/gui/pages/channels"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -18,35 +20,35 @@ import (
 )
 
 func TestChannelChatUIParseTypedTriggerAtAndHash(t *testing.T) {
-	m, ok := ParseTypedChannelTrigger("hello @orc", len("hello @orc"))
+	m, ok := pageschannels.ParseTypedChannelTrigger("hello @orc", len("hello @orc"))
 	if !ok || m.Trigger != '@' || m.Start != 6 || m.Query != "orc" {
 		t.Fatalf("expected @orc trigger, got %+v ok=%v", m, ok)
 	}
-	h, ok := ParseTypedChannelTrigger("see #12", len("see #12"))
+	h, ok := pageschannels.ParseTypedChannelTrigger("see #12", len("see #12"))
 	if !ok || h.Trigger != '#' || h.Start != 4 || h.Query != "12" {
 		t.Fatalf("expected #12 trigger, got %+v ok=%v", h, ok)
 	}
-	if _, ok := ParseTypedChannelTrigger("email@example.com", len("email@example.com")); ok {
+	if _, ok := pageschannels.ParseTypedChannelTrigger("email@example.com", len("email@example.com")); ok {
 		t.Fatalf("expected embedded email @ not to trigger mention autocomplete")
 	}
-	if _, ok := ParseTypedChannelTrigger("done @orc ", len("done @orc ")); ok {
+	if _, ok := pageschannels.ParseTypedChannelTrigger("done @orc ", len("done @orc ")); ok {
 		t.Fatalf("expected trailing space to close mention trigger")
 	}
 }
 
 func TestChannelChatUIInsertTokenAndSpellOutMentions(t *testing.T) {
-	next, caret := InsertChannelToken("check @sh", len("check @sh"), 6, "@沈括")
+	next, caret := pageschannels.InsertChannelToken("check @sh", len("check @sh"), 6, "@沈括")
 	if next != "check @沈括 " || caret != len("check @沈括 ") {
 		t.Fatalf("unexpected insert result: %q caret=%d", next, caret)
 	}
-	wire := SpellOutChannelMentions(next, []PickedChannelName{{Shown: "@沈括", Token: "@agent:ext-arch"}})
+	wire := pageschannels.SpellOutChannelMentions(next, []pageschannels.PickedChannelName{{Shown: "@沈括", Token: "@agent:ext-arch"}})
 	if wire != "check @agent:ext-arch " {
 		t.Fatalf("expected canonical mention spell-out, got %q", wire)
 	}
 }
 
 func TestChannelChatUIFilterNameablesCapsAtSixAndMatchesSubstrings(t *testing.T) {
-	all := []ChannelNameable{
+	all := []pageschannels.ChannelNameable{
 		{Token: "@orchestrator", Name: "全能主助手"},
 		{Token: "@w1", Name: "沈括"},
 		{Token: "@w2", Name: "林徽"},
@@ -55,11 +57,11 @@ func TestChannelChatUIFilterNameablesCapsAtSixAndMatchesSubstrings(t *testing.T)
 		{Token: "@w5", Name: "顾言"},
 		{Token: "@w6", Name: "周密"},
 	}
-	gotAll := FilterChannelNameables(all, "")
+	gotAll := pageschannels.FilterChannelNameables(all, "")
 	if len(gotAll) != 6 {
 		t.Fatalf("expected cap at 6 rows, got %d", len(gotAll))
 	}
-	gotLin := FilterChannelNameables(all, "林徽")
+	gotLin := pageschannels.FilterChannelNameables(all, "林徽")
 	if len(gotLin) != 1 || gotLin[0].Token != "@w2" {
 		t.Fatalf("expected single match @w2, got %+v", gotLin)
 	}
@@ -67,16 +69,16 @@ func TestChannelChatUIFilterNameablesCapsAtSixAndMatchesSubstrings(t *testing.T)
 
 func TestChannelChatUIEmojiPickerReactionNextOnAndSearch(t *testing.T) {
 	rx := []protocol.Reaction{{Emoji: "👍", By: []string{"user"}}}
-	if ChannelReactionNextOn(rx, "👍", "user") {
+	if pageschannels.ChannelReactionNextOn(rx, "👍", "user") {
 		t.Fatalf("expected existing user reaction to toggle OFF")
 	}
-	if !ChannelReactionNextOn(rx, "🎉", "user") {
+	if !pageschannels.ChannelReactionNextOn(rx, "🎉", "user") {
 		t.Fatalf("expected new emoji reaction to toggle ON")
 	}
-	if len(FilterChannelEmojis("")) != len(QuickReactions) {
+	if len(pageschannels.FilterChannelEmojis("")) != len(pageschannels.QuickReactions) {
 		t.Fatalf("expected quick reactions on empty query")
 	}
-	if got := FilterChannelEmojis("work"); len(got) < 8 {
+	if got := pageschannels.FilterChannelEmojis("work"); len(got) < 8 {
 		t.Fatalf("expected work emoji group hits, got %v", got)
 	}
 }
@@ -88,7 +90,7 @@ func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	tester.Frame()
 
 	// Open EmojiPicker for message msg-1 and pick first emoji -> dispatches channel.reaction.set.
-	wb.OpenEmojiPicker(sh, "msg-1")
+	wb.Channels.OpenEmojiPicker(sh, "msg-1")
 	tester.Frame()
 	if err := tester.Click("emoji-pick-0"); err != nil {
 		t.Fatalf("click emoji-pick-0: %v", err)
@@ -97,15 +99,15 @@ func TestChannelChatUIEmojiPickerPopoverUIAndRPC(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelReactionSet)
 
 	// Open composer EmojiPicker -> appends glyph into ChannelDraft.
-	wb.ChannelDraft.Set("Shipped ")
-	wb.OpenEmojiPicker(sh, "")
+	wb.Channels.ChannelDraft.Set("Shipped ")
+	wb.Channels.OpenEmojiPicker(sh, "")
 	tester.Frame()
 	if err := tester.Click("emoji-pick-0"); err != nil {
 		t.Fatalf("click composer emoji-pick-0: %v", err)
 	}
 	tester.Frame()
-	if !strings.Contains(wb.ChannelDraft.Get(), QuickReactions[0]) {
-		t.Fatalf("expected draft to contain %s, got %q", QuickReactions[0], wb.ChannelDraft.Get())
+	if !strings.Contains(wb.Channels.ChannelDraft.Get(), pageschannels.QuickReactions[0]) {
+		t.Fatalf("expected draft to contain %s, got %q", pageschannels.QuickReactions[0], wb.Channels.ChannelDraft.Get())
 	}
 }
 
@@ -118,7 +120,7 @@ func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 	wb.OpenQuickSwitcher(sh, true)
 	tester.Frame()
 
-	targets := FilterQuickSwitchTargets(sh.Bridge.Collab().Chat.Channels, sh.Bridge.Sessions().Sessions, "gen")
+	targets := pageschannels.FilterQuickSwitchTargets(sh.Bridge.Collab().Chat.Channels, sh.Bridge.Sessions().Sessions, "gen")
 	if len(targets) == 0 || targets[0].ID != "general" {
 		t.Fatalf("expected general match, got %+v", targets)
 	}
@@ -126,12 +128,12 @@ func TestChannelChatUIQuickSwitcherFuzzyJumpAndDirectCreate(t *testing.T) {
 		t.Fatalf("click switcher-item-channel-general: %v", err)
 	}
 	tester.Frame()
-	if getChannelExtra(wb).quickSwitcherOpen {
+	if wb.Channels.QuickSwitcherOpen() {
 		t.Fatalf("expected QuickSwitcher closed after selection")
 	}
 
 	// Open again and verify teammate profile click dispatches channel.direct.create.
-	allTargets := FilterQuickSwitchTargets(nil, sh.Bridge.Sessions().Sessions, "")
+	allTargets := pageschannels.FilterQuickSwitchTargets(nil, sh.Bridge.Sessions().Sessions, "")
 	if len(allTargets) > 0 && allTargets[0].Kind == "profile" {
 		wb.OpenQuickSwitcher(sh, true)
 		tester.Frame()
@@ -151,9 +153,9 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 
 	// 1. Thread panel -> send reply dispatches channel.thread.create + channel.message.send.
 	root := protocol.ChatMessage{Id: "msg-root", Name: "沈括", Text: "请核对 429 退避策略"}
-	wb.OpenChannelPanel(sh, ChannelPanelThread, &root)
+	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelThread, &root)
 	tester.Frame()
-	getChannelExtra(wb).threadReplyDraft.Set("已确认 150ms 阈值")
+	wb.Channels.ThreadReplyDraft().Set("已确认 150ms 阈值")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("channel-thread-reply-send"); err != nil {
@@ -163,7 +165,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelThreadCreate, protocol.EndpointChannelMessageSend)
 
 	// 2. Pins panel -> refresh dispatches channel.pin.list.
-	wb.OpenChannelPanel(sh, ChannelPanelPins, nil)
+	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelPins, nil)
 	tester.Frame()
 	if err := tester.Click("channel-pins-refresh"); err != nil {
 		t.Fatalf("click channel-pins-refresh: %v", err)
@@ -172,9 +174,9 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelPinList)
 
 	// 3. Search panel -> search dispatches channel.message.search.
-	wb.OpenChannelPanel(sh, ChannelPanelSearch, nil)
+	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelSearch, nil)
 	tester.Frame()
-	getChannelExtra(wb).searchQuery.Set("gateway")
+	wb.Channels.SearchQuery().Set("gateway")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("channel-search-panel-submit"); err != nil {
@@ -184,7 +186,7 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSearch)
 
 	// 4. Info/Settings panel -> save, notify, archive, previewDelete.
-	wb.OpenChannelPanel(sh, ChannelPanelInfo, nil)
+	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelInfo, nil)
 	tester.Frame()
 	if err := tester.Click("channel-panel-save"); err != nil {
 		t.Fatalf("click channel-panel-save: %v", err)
@@ -211,8 +213,8 @@ func TestChannelChatUIRightPanelsThreadPinsSearchAndInfo(t *testing.T) {
 		t.Fatalf("click channel-panel-close: %v", err)
 	}
 	tester.Frame()
-	if getChannelExtra(wb).rightPanel != ChannelPanelNone {
-		t.Fatalf("expected right panel closed, got %q", getChannelExtra(wb).rightPanel)
+	if wb.Channels.RightPanel() != pageschannels.ChannelPanelNone {
+		t.Fatalf("expected right panel closed, got %q", wb.Channels.RightPanel())
 	}
 }
 
@@ -222,27 +224,27 @@ func TestChannelChatUIComposerAutocompleteMentionAndHashRef(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 
 	// Type @ -> autocomplete menu renders and inserts picked mention.
-	wb.ChannelDraft.Set("请 @")
+	wb.Channels.ChannelDraft.Set("请 @")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("composer-ac-0"); err != nil {
 		t.Fatalf("click composer-ac-0 for @: %v", err)
 	}
 	tester.Frame()
-	if !strings.Contains(wb.ChannelDraft.Get(), "@全能主助手") {
-		t.Fatalf("expected @全能主助手 inserted, got %q", wb.ChannelDraft.Get())
+	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@全能主助手") {
+		t.Fatalf("expected @全能主助手 inserted, got %q", wb.Channels.ChannelDraft.Get())
 	}
 
 	// Type # -> issue ref autocomplete menu renders and inserts #N.
-	wb.ChannelDraft.Set("关联 #")
+	wb.Channels.ChannelDraft.Set("关联 #")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("composer-ac-0"); err != nil {
 		t.Fatalf("click composer-ac-0 for #: %v", err)
 	}
 	tester.Frame()
-	if !strings.Contains(wb.ChannelDraft.Get(), "#") {
-		t.Fatalf("expected #N issue ref inserted, got %q", wb.ChannelDraft.Get())
+	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "#") {
+		t.Fatalf("expected #N issue ref inserted, got %q", wb.Channels.ChannelDraft.Get())
 	}
 }
 
@@ -251,7 +253,7 @@ func TestChannelChatUIShikiCodeCardWrapAndCopy(t *testing.T) {
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			_ = sh.Rev.Get()
-			RenderShikiCodeCard(sh, sh.Env.Palette, wb, "blk-1", "go", "package main\nfunc main() {}")
+			wb.Channels.RenderShikiCodeCard(sh, sh.Env.Palette, "blk-1", "go", "package main\nfunc main() {}")
 		})
 	}, 800, 300)
 	tester.Frame()
@@ -260,7 +262,7 @@ func TestChannelChatUIShikiCodeCardWrapAndCopy(t *testing.T) {
 		t.Fatalf("click code-wrap-blk-1: %v", err)
 	}
 	tester.Frame()
-	if !getChannelExtra(wb).codeWrapMap["blk-1"] {
+	if !wb.Channels.CodeWrapped("blk-1") {
 		t.Fatalf("expected codeWrapMap[blk-1]=true after toggle")
 	}
 	if err := tester.Click("code-copy-blk-1"); err != nil {
@@ -275,7 +277,7 @@ func TestChannelChatUIPresenceStripTracksWorkingAndWaitingSessions(t *testing.T)
 		{Id: "s2", Name: "祖冲之", Phase: protocol.PhaseView{Tag: protocol.PhaseKindFailed}},
 		{Id: "s3", Name: "林徽", Phase: protocol.PhaseView{Tag: protocol.PhaseKindResting}},
 	}
-	presences := ActiveChannelPresences(sessions)
+	presences := pageschannels.ActiveChannelPresences(sessions)
 	if len(presences) != 2 {
 		t.Fatalf("expected 2 active/waiting presences, got %+v", presences)
 	}
@@ -290,7 +292,7 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
 			_ = sh.Rev.Get()
-			wb.renderChannelMessageInlineTokens(sh, sh.Env.Palette, "请查看 #1 与 @沈括 的评审意见")
+			wb.Channels.RenderMessageInlineTokens(sh, sh.Env.Palette, "请查看 #1 与 @沈括 的评审意见")
 		})
 	}, 800, 120)
 	tester.Frame()
@@ -305,7 +307,7 @@ func TestChannelChatUIInlineIssueChipNavigation(t *testing.T) {
 }
 
 func TestChannelChatUIBuildCandidatesIncludesEveryoneForMultiSession(t *testing.T) {
-	cands := BuildChannelMentionCandidates([]protocol.SessionView{
+	cands := pageschannels.BuildChannelMentionCandidates([]protocol.SessionView{
 		{Id: "s1", Name: "沈括", Runtime: "codex"},
 		{Id: "s2", Name: "林徽", Runtime: "claude"},
 	})
@@ -322,7 +324,7 @@ func TestChannelChatUIBuildCandidatesIncludesEveryoneForMultiSession(t *testing.
 }
 
 func TestChannelChatUIPartitionReactionsHandedReceipts(t *testing.T) {
-	part := PartitionChannelReactions([]protocol.Reaction{
+	part := pageschannels.PartitionChannelReactions([]protocol.Reaction{
 		{Emoji: "👀", By: []string{"orchestrator", "user"}},
 		{Emoji: "📌", By: []string{"user"}},
 	})
@@ -346,7 +348,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 		for _, m := range col.Chat.UserMentions {
 			if m.Message.Id != "" {
 				msgID = m.Message.Id
-				wb.SelectedChannelID = m.Channel
+				wb.Channels.SetSelectedChannel(m.Channel)
 				break
 			}
 		}
@@ -356,12 +358,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 
 	// Activate floating toolbar on message row (simulates hover/active state).
-	ex := getChannelExtra(wb)
-	channelExtraMu.Lock()
-	ex.activeMsgID = msgID
-	channelExtraMu.Unlock()
-	bumpIntSignal(ex.hoverRev)
-	bumpIntSignal(ex.timelineRev)
+	wb.Channels.SetActiveMessage(sh, msgID)
 	sh.Bump()
 	tester.Frame()
 
@@ -387,14 +384,14 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 		t.Fatalf("click msg-reply: %v", err)
 	}
 	tester.Frame()
-	if getChannelExtra(wb).replyingMsg == nil {
+	if wb.Channels.ReplyingMessage() == nil {
 		t.Fatalf("expected replyingMsg set after clicking quote-reply button")
 	}
 	if err := tester.Click("channel-cancel-reply"); err != nil {
 		t.Fatalf("click channel-cancel-reply: %v", err)
 	}
 	tester.Frame()
-	if getChannelExtra(wb).replyingMsg != nil {
+	if wb.Channels.ReplyingMessage() != nil {
 		t.Fatalf("expected replyingMsg cleared after cancel")
 	}
 
@@ -427,7 +424,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 		t.Fatalf("click msg-edit: %v", err)
 	}
 	tester.Frame()
-	getChannelExtra(wb).editMsgDraft.Set("Updated message body")
+	wb.Channels.EditMessageDraft().Set("Updated message body")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("msg-edit-save-" + string(msgID)); err != nil {
@@ -484,10 +481,7 @@ func TestChannelChatUIFloatingHoverToolbarActionsAndInlineEdit(t *testing.T) {
 	}
 
 	// Re-activate and delete again -> after 5s countdown without Undo, dispatches channel.message.delete.
-	channelExtraMu.Lock()
-	ex.activeMsgID = msgID
-	channelExtraMu.Unlock()
-	bumpChannelUI(sh, ex)
+	wb.Channels.SetActiveMessage(sh, msgID)
 	tester.Frame()
 	if err := tester.Click("msg-more-" + string(msgID)); err != nil {
 		t.Fatalf("click msg-more for final delete: %v", err)
@@ -519,26 +513,26 @@ func TestChannelChatUIComposerUnifiedToolbarButtons(t *testing.T) {
 		t.Fatalf("click channel-composer-mention: %v", err)
 	}
 	tester.Frame()
-	if !strings.Contains(wb.ChannelDraft.Get(), "@") {
-		t.Fatalf("expected @ inserted into composer draft, got %q", wb.ChannelDraft.Get())
+	if !strings.Contains(wb.Channels.ChannelDraft.Get(), "@") {
+		t.Fatalf("expected @ inserted into composer draft, got %q", wb.Channels.ChannelDraft.Get())
 	}
 
-	wb.ChannelDraft.Set("help")
+	wb.Channels.ChannelDraft.Set("help")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("channel-composer-command"); err != nil {
 		t.Fatalf("click channel-composer-command: %v", err)
 	}
 	tester.Frame()
-	if wb.ChannelDraft.Get() != "/help" {
-		t.Fatalf("expected /help after clicking command button, got %q", wb.ChannelDraft.Get())
+	if wb.Channels.ChannelDraft.Get() != "/help" {
+		t.Fatalf("expected /help after clicking command button, got %q", wb.Channels.ChannelDraft.Get())
 	}
 
 	if err := tester.Click("channel-composer-card"); err != nil {
 		t.Fatalf("click channel-composer-card: %v", err)
 	}
 	tester.Frame()
-	if getChannelExtra(wb).pendingNoteCardID == "" {
+	if wb.Channels.PendingNoteCardID() == "" {
 		t.Fatalf("expected pendingNoteCardID set after clicking card picker button")
 	}
 }
@@ -596,7 +590,7 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 		t.Fatalf("expected channel-load-earlier button to be mounted")
 	}
 
-	getChannelExtra(wb).scrollState.ScrollTo(0, 0)
+	wb.Channels.ScrollState().ScrollTo(0, 0)
 	tester.Frame()
 	if err := tester.Click("channel-load-earlier"); err != nil {
 		t.Fatalf("click channel-load-earlier: %v", err)
@@ -609,12 +603,12 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 
 func TestChatFeedLoadingStateBeforeEventsLoaded(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	st := projectsStateFor(wb)
+	st := wb.Projects
 	dir := t.TempDir()
 	var layout workspace.Layout
 	layout.OpenChatSession("sess-unloaded-1", "antigravity", dir, new("Antigravity"))
 	layout.ActiveSession = 0
-	st.Repos = []*projectRepoEntry{
+	st.Repos = []*pagesprojects.RepoEntry{
 		{
 			ID:             "repo-loading",
 			Name:           "loading-repo",
@@ -622,7 +616,7 @@ func TestChatFeedLoadingStateBeforeEventsLoaded(t *testing.T) {
 			Branch:         "main",
 			Layout:         layout,
 			ActiveWorktree: dir,
-			Worktrees:      []projectWorktreeItem{{Path: dir, Branch: "main", Main: true}},
+			Worktrees:      []pagesprojects.WorktreeItem{{Path: dir, Branch: "main", Main: true}},
 		},
 	}
 	st.ActiveRepoID = "repo-loading"
@@ -630,7 +624,7 @@ func TestChatFeedLoadingStateBeforeEventsLoaded(t *testing.T) {
 	sh.Bridge = nil
 
 	tester := myui.NewTester(func() {
-		ChatFeed(components.LightPalette, sh, st)
+		st.RenderChatFeed(components.LightPalette, sh)
 	}, 960, 640)
 	tester.Frame()
 
@@ -656,7 +650,7 @@ func TestChannelUXQuickSwitcherRankingAndPinyin(t *testing.T) {
 	}
 
 	// #044: Default order is Unread (desc) > Recently Visited > Alphabetical.
-	ranked := FilterQuickSwitchTargetsRanked(chs, sessions, "", []string{"zeta", "design"})
+	ranked := pageschannels.FilterQuickSwitchTargetsRanked(chs, sessions, "", []string{"zeta", "design"})
 	if len(ranked) < 5 {
 		t.Fatalf("expected at least 5 ranked targets, got %d", len(ranked))
 	}
@@ -671,10 +665,10 @@ func TestChannelUXQuickSwitcherRankingAndPinyin(t *testing.T) {
 	}
 
 	// #044: Pinyin initials & full pinyin fuzzy match via internal/rich/pinyin.go.
-	if hits := FilterQuickSwitchTargetsRanked(chs, sessions, "kftl", nil); len(hits) != 1 || hits[0].ID != "dev-cn" {
+	if hits := pageschannels.FilterQuickSwitchTargetsRanked(chs, sessions, "kftl", nil); len(hits) != 1 || hits[0].ID != "dev-cn" {
 		t.Fatalf("expected pinyin initials 'kftl' to match 开发讨论, got %+v", hits)
 	}
-	if hits := FilterQuickSwitchTargetsRanked(chs, sessions, "sk", nil); len(hits) != 1 || hits[0].ID != "s-sk" {
+	if hits := pageschannels.FilterQuickSwitchTargetsRanked(chs, sessions, "sk", nil); len(hits) != 1 || hits[0].ID != "s-sk" {
 		t.Fatalf("expected pinyin initials 'sk' to match 沈括, got %+v", hits)
 	}
 }
@@ -685,7 +679,7 @@ func TestChannelUXOptimisticReactionPinEditRollback(t *testing.T) {
 	for _, um := range sh.Bridge.Collab().Chat.UserMentions {
 		if um.Message.Id != "" {
 			msgID = um.Message.Id
-			wb.SelectedChannelID = um.Channel
+			wb.Channels.SetSelectedChannel(um.Channel)
 			break
 		}
 	}
@@ -694,16 +688,16 @@ func TestChannelUXOptimisticReactionPinEditRollback(t *testing.T) {
 	}
 
 	// 1. Optimistic reaction/pin/edit succeed -> reflected immediately in timeline snapshot.
-	if err := wb.ToggleMessageReaction(sh, msgID, "🎉", true); err != nil {
+	if err := wb.Channels.ToggleMessageReaction(sh, msgID, "🎉", true); err != nil {
 		t.Fatalf("ToggleMessageReaction: %v", err)
 	}
-	if err := wb.SetMessagePinned(sh, msgID, true); err != nil {
+	if err := wb.Channels.SetMessagePinned(sh, msgID, true); err != nil {
 		t.Fatalf("SetMessagePinned: %v", err)
 	}
-	if err := wb.UpdateChannelMessage(sh, msgID, "Optimistic body v2"); err != nil {
+	if err := wb.Channels.UpdateChannelMessage(sh, msgID, "Optimistic body v2"); err != nil {
 		t.Fatalf("UpdateChannelMessage: %v", err)
 	}
-	tl := wb.snapshotChannelTimeline(sh)
+	tl := wb.Channels.SnapshotTimeline(sh)
 	var found *protocol.ChatMessage
 	for i := range tl.ChanMsgs {
 		if tl.ChanMsgs[i].Id == msgID {
@@ -717,7 +711,7 @@ func TestChannelUXOptimisticReactionPinEditRollback(t *testing.T) {
 	if found.Text != "Optimistic body v2" || found.Pinned == nil || found.Edited == nil {
 		t.Fatalf("expected optimistic edit+pin applied, got text=%q pinned=%v edited=%v", found.Text, found.Pinned, found.Edited)
 	}
-	if ChannelReactionNextOn(found.Reactions, "🎉", "user") {
+	if pageschannels.ChannelReactionNextOn(found.Reactions, "🎉", "user") {
 		t.Fatalf("expected optimistic 🎉 reaction active for user, got %+v", found.Reactions)
 	}
 
@@ -730,19 +724,19 @@ func TestChannelUXOptimisticReactionPinEditRollback(t *testing.T) {
 		return bridge.CallReply{}, nil
 	}
 	stub.mu.Unlock()
-	if err := wb.ToggleMessageReaction(sh, msgID, "🚀", true); err == nil {
+	if err := wb.Channels.ToggleMessageReaction(sh, msgID, "🚀", true); err == nil {
 		t.Fatalf("expected reaction RPC error")
 	}
-	if err := wb.UpdateChannelMessage(sh, msgID, "Should rollback"); err == nil {
+	if err := wb.Channels.UpdateChannelMessage(sh, msgID, "Should rollback"); err == nil {
 		t.Fatalf("expected edit RPC error")
 	}
-	tl2 := wb.snapshotChannelTimeline(sh)
+	tl2 := wb.Channels.SnapshotTimeline(sh)
 	for i := range tl2.ChanMsgs {
 		if tl2.ChanMsgs[i].Id == msgID {
 			if tl2.ChanMsgs[i].Text != "Optimistic body v2" {
 				t.Fatalf("expected failed edit rolled back, got %q", tl2.ChanMsgs[i].Text)
 			}
-			if !ChannelReactionNextOn(tl2.ChanMsgs[i].Reactions, "🚀", "user") {
+			if !pageschannels.ChannelReactionNextOn(tl2.ChanMsgs[i].Reactions, "🚀", "user") {
 				t.Fatalf("expected failed 🚀 reaction rolled back, got %+v", tl2.ChanMsgs[i].Reactions)
 			}
 		}
@@ -788,10 +782,10 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 720)
 	tester.Frame()
 
-	ex := getChannelExtra(wb)
-	ex.scrollState.ScrollTo(0, 0)
+	scroll := wb.Channels.ScrollState()
+	scroll.ScrollTo(0, 0)
 	tester.Frame()
-	oldMaxY := ex.scrollState.MaxY()
+	oldMaxY := scroll.MaxY()
 
 	if err := tester.Click("channel-load-earlier"); err != nil {
 		t.Fatalf("click channel-load-earlier: %v", err)
@@ -799,8 +793,8 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	tester.Frame()
 	tester.Frame()
 
-	newMaxY := ex.scrollState.MaxY()
-	newY := ex.scrollState.Y()
+	newMaxY := scroll.MaxY()
+	newY := scroll.Y()
 	if newMaxY <= oldMaxY {
 		t.Fatalf("expected MaxY to grow after loading earlier messages: old=%v new=%v", oldMaxY, newMaxY)
 	}
@@ -811,18 +805,13 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 
 func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	ex := getChannelExtra(wb)
-	channelExtraMu.Lock()
-	ex.crons = []protocol.Cron{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}}
-	channelExtraMu.Unlock()
+	wb.Channels.SetCrons([]protocol.Cron{{Id: "cron-undo-1", Name: "Morning Digest", Channel: "general", Enabled: true}})
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	wb.mu.Lock()
-	wb.ChannelTab = "crons"
-	wb.mu.Unlock()
+	wb.Channels.SetTab("crons")
 	sh.Bump()
 	tester.Frame()
 
@@ -831,7 +820,7 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 		t.Fatalf("click cron-delete-cron-undo-1: %v", err)
 	}
 	tester.Frame()
-	if len(ex.crons) != 0 {
+	if len(wb.Channels.Crons()) != 0 {
 		t.Fatalf("expected cron removed immediately from active list (#062)")
 	}
 	if slices.Contains(stub.CallOps(), protocol.EndpointCronDelete.Op()) {
@@ -843,8 +832,9 @@ func TestChannelUXCronSoftDeleteUndoAndAutoCommit(t *testing.T) {
 		t.Fatalf("click cron-delete-undo: %v", err)
 	}
 	tester.Frame()
-	if len(ex.crons) != 1 || ex.crons[0].Name != "Morning Digest" || !ex.crons[0].Enabled {
-		t.Fatalf("expected cron restored with original params, got %+v", ex.crons)
+	crons := wb.Channels.Crons()
+	if len(crons) != 1 || crons[0].Name != "Morning Digest" || !crons[0].Enabled {
+		t.Fatalf("expected cron restored with original params, got %+v", crons)
 	}
 
 	// Delete again and let 5s timer expire -> auto-commits cron.delete.
@@ -871,11 +861,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 	}
 
 	// #075: Simulate in-flight initial fetch -> must show channel-loading skeleton, not empty state.
-	ex := getChannelExtra(wb)
-	channelExtraMu.Lock()
-	ex.channelMessagesLoading["general"] = true
-	ex.channelMessagesFetched["general"] = false
-	channelExtraMu.Unlock()
+	wb.Channels.SetChannelMessagesLoading("general", true, false)
 
 	sh.Navigate(string(shell.RouteChannels))
 	tester := myui.NewTester(sh.View, 1440, 900)
@@ -885,9 +871,9 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 	}
 
 	// #080 + #031: Open Pins & Search panels -> verify rich empty states & rightPanelOpenSig sync.
-	wb.OpenChannelPanel(sh, ChannelPanelPins, nil)
+	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelPins, nil)
 	tester.Frame()
-	if !getChannelUXLocked(ex).rightPanelOpenSig.Peek() {
+	if !wb.Channels.RightPanelOpenSig().Peek() {
 		t.Fatalf("expected rightPanelOpenSig=true when panel opens (#031)")
 	}
 	if _, ok := tester.Find("channel-pins-empty"); !ok {
@@ -897,16 +883,16 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 		t.Fatalf("click channel-pins-back-btn: %v", err)
 	}
 	tester.Frame()
-	if getChannelUXLocked(ex).rightPanelOpenSig.Peek() {
+	if wb.Channels.RightPanelOpenSig().Peek() {
 		t.Fatalf("expected rightPanelOpenSig=false after closing panel (#031)")
 	}
 
-	wb.OpenChannelPanel(sh, ChannelPanelSearch, nil)
+	wb.Channels.OpenChannelPanel(sh, pageschannels.ChannelPanelSearch, nil)
 	tester.Frame()
 	if _, ok := tester.Find("channel-search-hints"); !ok {
 		t.Fatalf("expected channel-search-hints when search query is empty (#080)")
 	}
-	ex.searchQuery.Set("nonexistent-xyz-token")
+	wb.Channels.SearchQuery().Set("nonexistent-xyz-token")
 	sh.Bump()
 	tester.Frame()
 	if _, ok := tester.Find("channel-search-empty"); !ok {
@@ -916,7 +902,7 @@ func TestChannelUXInitialLoadingSkeletonAndEmptyStates(t *testing.T) {
 		t.Fatalf("click channel-search-clear-btn: %v", err)
 	}
 	tester.Frame()
-	if ex.searchQuery.Peek() != "" {
+	if wb.Channels.SearchQuery().Peek() != "" {
 		t.Fatalf("expected search query cleared")
 	}
 }
@@ -927,7 +913,7 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	repo := "vibevalley"
 
 	// #090: Context-aware placeholder shows channel, repo, and responder.
-	ph := buildChannelComposerPlaceholder(sh, channelTimelineSnapshot{
+	ph := pageschannels.BuildComposerPlaceholder(sh, pageschannels.TimelineSnapshot{
 		DisplayName: "general",
 		RepoName:    repo,
 		ActiveCh:    &protocol.Channel{Id: "general", Type: protocol.ChannelTypeChannel, Orchestrator: &orch},
@@ -937,23 +923,20 @@ func TestChannelUXContextPlaceholderPromoteAndBacklogBanner(t *testing.T) {
 	}
 
 	// #099: Thread replies are carried into Promote-to-Issue context and Projects ChatDraft.
-	ex := getChannelExtra(wb)
-	channelExtraMu.Lock()
-	ex.threadReplies["m-ctx"] = []LocalChatMessage{{Author: "林徽", Body: "需要加 429 退避单测"}}
-	channelExtraMu.Unlock()
-	md := buildChannelMessageContextMarkdown(ex, channelMsgView{
+	wb.Channels.SetThreadReplies("m-ctx", []LocalChatMessage{{Author: "林徽", Body: "需要加 429 退避单测"}})
+	md := wb.Channels.BuildMessageContextMarkdown(pageschannels.MessageView{
 		ID: "m-ctx", ChannelID: "general", Author: "沈括", Repo: repo, Text: "请修复重试策略",
 	})
 	if !strings.Contains(md, "请修复重试策略") || !strings.Contains(md, "需要加 429 退避单测") {
 		t.Fatalf("expected message + thread context in promoted markdown, got %q", md)
 	}
-	wb.continueChannelMessageInProjects(sh, channelMsgView{
+	wb.Channels.ContinueMessageInProjects(sh, pageschannels.MessageView{
 		ID: "m-ctx", ChannelID: "general", Author: "沈括", Repo: repo, Text: "请修复重试策略",
 	})
 	if sh.Route != shell.RouteProjects {
 		t.Fatalf("expected RouteProjects after continueChannelMessageInProjects (#099)")
 	}
-	if got := projectsStateFor(wb).ChatDraft.Peek(); !strings.Contains(got, "需要加 429 退避单测") {
+	if got := wb.Projects.ChatDraft.Peek(); !strings.Contains(got, "需要加 429 退避单测") {
 		t.Fatalf("expected Projects ChatDraft prefilled with thread context, got %q", got)
 	}
 

@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -51,7 +52,7 @@ func TestWave5ScrollRetentionOnBoardKanbanSliceTick(t *testing.T) {
 		tester.Frame()
 	}
 
-	laneState := viewScrollState(sh, "board:lane:todo")
+	laneState := sh.ScrollState("board:lane:todo")
 	beforeY := laneState.Y()
 	if beforeY <= 0 {
 		t.Fatalf("expected todo kanban lane scrollY > 0 after scrolling down, got %v", beforeY)
@@ -115,7 +116,7 @@ func TestWave5ScrollRetentionOnInboxRouteSliceTick(t *testing.T) {
 		tester.Frame()
 	}
 
-	inboxScroll := viewScrollState(sh, "inbox:main")
+	inboxScroll := sh.ScrollState("inbox:main")
 	beforeY := inboxScroll.Y()
 	if beforeY <= 0 {
 		t.Fatalf("expected inbox scrollY > 0 after scrolling down, got %v", beforeY)
@@ -134,13 +135,13 @@ func TestWave5ScrollRetentionOnInboxRouteSliceTick(t *testing.T) {
 
 func TestWave5QueuedComposerCopyRemovedAndTruncated(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	st := projectsStateFor(wb)
+	st := wb.Projects
 	longPrompt := strings.Repeat("QueuedFollowUpPromptSegment_", 5) // 140 chars
-	st.mu.Lock()
-	st.QueuedPrompts = []string{longPrompt, "Second compact follow-up"}
-	st.Repos = []*projectRepoEntry{{ID: "repo-1", Name: "vibevalley", Path: "/tmp/vibevalley", Branch: "main"}}
-	st.ActiveRepoID = "repo-1"
-	st.mu.Unlock()
+	st.WithLock(func() {
+		st.QueuedPrompts = []string{longPrompt, "Second compact follow-up"}
+		st.Repos = []*pagesprojects.RepoEntry{{ID: "repo-1", Name: "vibevalley", Path: "/tmp/vibevalley", Branch: "main"}}
+		st.ActiveRepoID = "repo-1"
+	})
 
 	const boxW float32 = 360
 	tester := myui.NewTester(func() {
@@ -149,7 +150,7 @@ func TestWave5QueuedComposerCopyRemovedAndTruncated(t *testing.T) {
 			Label("composer-host").
 			Style(style.Width(boxW), style.Height(420), style.Padding(8), style.Background(p.Page)).
 			Children(func() {
-				ChatComposer(p, sh, st)
+				st.RenderChatComposer(p, sh)
 			})
 	}, 420, 460)
 	defer tester.Close()
@@ -234,21 +235,21 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 	}
 
 	// 2. Projects sidebar with 120+ char repo name stays within the 256px sidebar bounds.
-	pSt := projectsStateFor(wb)
-	pSt.mu.Lock()
-	pSt.Repos = []*projectRepoEntry{
-		{
-			ID:     "repo-long",
-			Name:   longRepo,
-			Path:   "/workspace/" + longRepo,
-			Branch: "main",
-		},
-	}
-	pSt.ActiveRepoID = "repo-long"
-	pSt.mu.Unlock()
+	pSt := wb.Projects
+	pSt.WithLock(func() {
+		pSt.Repos = []*pagesprojects.RepoEntry{
+			{
+				ID:     "repo-long",
+				Name:   longRepo,
+				Path:   "/workspace/" + longRepo,
+				Branch: "main",
+			},
+		}
+		pSt.ActiveRepoID = "repo-long"
+	})
 	projTester := myui.NewTester(func() {
 		p := sh.Env.Palette
-		renderProjectsSidebar(p, sh, pSt, func() *projectRepoEntry { return pSt.Repos[0] })
+		pSt.RenderSidebar(p, sh, func() *pagesprojects.RepoEntry { return pSt.Repos[0] })
 	}, 400, 600)
 	defer projTester.Close()
 	projTester.Frame()
@@ -269,21 +270,21 @@ func TestWave5Long120CharTitlesZeroOverflow(t *testing.T) {
 
 func TestWave5ProjectsRightHubDividerDragResizesTerminalPane(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	st := projectsStateFor(wb)
-	st.mu.Lock()
-	st.Repos = []*projectRepoEntry{
-		{
-			ID:     "repo-split-test",
-			Name:   "vibevalley",
-			Path:   "/tmp/vibevalley",
-			Branch: "main",
-		},
-	}
-	st.ActiveRepoID = "repo-split-test"
-	st.SidebarVisible = true
-	st.RightPaneOpen = true
-	st.ActiveRightTab = rightTabFiles
-	st.mu.Unlock()
+	st := wb.Projects
+	st.WithLock(func() {
+		st.Repos = []*pagesprojects.RepoEntry{
+			{
+				ID:     "repo-split-test",
+				Name:   "vibevalley",
+				Path:   "/tmp/vibevalley",
+				Branch: "main",
+			},
+		}
+		st.ActiveRepoID = "repo-split-test"
+		st.SidebarVisible = true
+		st.RightPaneOpen = true
+		st.ActiveRightTab = pagesprojects.RightTabFiles
+	})
 	sh.Navigate(string(shell.RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
@@ -338,23 +339,23 @@ func TestWave5ProjectsRightHubDividerDragResizesTerminalPane(t *testing.T) {
 
 func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	st := projectsStateFor(wb)
+	st := wb.Projects
 	longPath := "/Users/developer/workspace/organization/monorepo/services/payments/internal/ledger/v2/reconciler"
-	st.mu.Lock()
-	st.Repos = []*projectRepoEntry{
-		{
-			ID:             "repo-paper",
-			Name:           "payments-reconciler-service",
-			Path:           longPath,
-			ActiveWorktree: longPath,
-			Branch:         "main",
-		},
-	}
-	st.ActiveRepoID = "repo-paper"
-	st.SidebarVisible = true
-	st.RightPaneOpen = true
-	st.ActiveRightTab = rightTabFiles
-	st.mu.Unlock()
+	st.WithLock(func() {
+		st.Repos = []*pagesprojects.RepoEntry{
+			{
+				ID:             "repo-paper",
+				Name:           "payments-reconciler-service",
+				Path:           longPath,
+				ActiveWorktree: longPath,
+				Branch:         "main",
+			},
+		}
+		st.ActiveRepoID = "repo-paper"
+		st.SidebarVisible = true
+		st.RightPaneOpen = true
+		st.ActiveRightTab = pagesprojects.RightTabFiles
+	})
 	sh.Navigate(string(shell.RouteProjects))
 
 	tester := myui.NewTester(sh.View, 1440, 800)
@@ -376,11 +377,12 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 		t.Fatalf("click right-tab-commits: %v", err)
 	}
 	tester.Frame()
-	st.mu.Lock()
-	gotTab := st.ActiveRightTab
-	st.mu.Unlock()
-	if gotTab != rightTabCommits {
-		t.Fatalf("expected ActiveRightTab=%q after clicking Git sub-bar commits, got %q", rightTabCommits, gotTab)
+	var gotTab pagesprojects.RightHubTab
+	st.WithLock(func() {
+		gotTab = st.ActiveRightTab
+	})
+	if gotTab != pagesprojects.RightTabCommits {
+		t.Fatalf("expected ActiveRightTab=%q after clicking Git sub-bar commits, got %q", pagesprojects.RightTabCommits, gotTab)
 	}
 
 	// 3. components.EllipsisText keeps 120-char channel titles bounded inside channel-sidebar.

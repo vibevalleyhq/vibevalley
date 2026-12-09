@@ -17,21 +17,22 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/desktop/views"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func TestChatSlashQueryAndRanking(t *testing.T) {
-	if q, ok := views.SlashQuery("/"); !ok || q != "" {
+	if q, ok := pagesprojects.SlashQuery("/"); !ok || q != "" {
 		t.Fatalf("expected SlashQuery('/')=('',true), got (%q,%v)", q, ok)
 	}
-	if q, ok := views.SlashQuery("/comp"); !ok || q != "comp" {
+	if q, ok := pagesprojects.SlashQuery("/comp"); !ok || q != "comp" {
 		t.Fatalf("expected SlashQuery('/comp')=('comp',true), got (%q,%v)", q, ok)
 	}
-	if _, ok := views.SlashQuery("/deploy-check prod"); ok {
+	if _, ok := pagesprojects.SlashQuery("/deploy-check prod"); ok {
 		t.Fatalf("expected multi-word slash string to not match SlashQuery")
 	}
-	if _, ok := views.SlashQuery("say /compact"); ok {
+	if _, ok := pagesprojects.SlashQuery("say /compact"); ok {
 		t.Fatalf("expected non-leading slash to not match SlashQuery")
 	}
 
@@ -40,11 +41,11 @@ func TestChatSlashQueryAndRanking(t *testing.T) {
 		{Name: "deploy-check", Description: new("Run deploy checklist"), ArgumentHint: new("<env>")},
 		{Name: "recap", Description: new("Recap session")},
 	}
-	all := views.SlashItems(sessionCmds, "")
+	all := pagesprojects.SlashItems(sessionCmds, "")
 	if len(all) < 9 {
 		t.Fatalf("expected built-in + deduped session commands, got %d", len(all))
 	}
-	if all[0].Name != "compact" || all[0].Action != views.SlashActionCompact {
+	if all[0].Name != "compact" || all[0].Action != pagesprojects.SlashActionCompact {
 		t.Fatalf("expected built-in compact first, got %+v", all[0])
 	}
 	// Duplicate "compact" from session commands must be deduped.
@@ -58,11 +59,11 @@ func TestChatSlashQueryAndRanking(t *testing.T) {
 		t.Fatalf("expected single deduped compact command, got %d", compactCount)
 	}
 	// Prefix matches ("compact", "clear") must rank before substring matches ("deploy-check", "recap").
-	cMatches := views.SlashItems(sessionCmds, "c")
+	cMatches := pagesprojects.SlashItems(sessionCmds, "c")
 	if len(cMatches) < 4 || cMatches[0].Name != "compact" || cMatches[1].Name != "clear" {
 		t.Fatalf("expected prefix matches first for 'c', got %+v", cMatches)
 	}
-	if none := views.SlashItems(sessionCmds, "zzz"); len(none) != 0 {
+	if none := pagesprojects.SlashItems(sessionCmds, "zzz"); len(none) != 0 {
 		t.Fatalf("expected 0 matches for 'zzz', got %d", len(none))
 	}
 }
@@ -70,42 +71,42 @@ func TestChatSlashQueryAndRanking(t *testing.T) {
 func TestChatErrorClassificationAndRetrySeconds(t *testing.T) {
 	cases := []struct {
 		text string
-		want views.ChatErrorKind
+		want pagesprojects.ChatErrorKind
 	}{
-		{"HTTP 429: Too Many Requests, retry in 15s", views.ChatErrorRateLimit},
-		{"Insufficient quota / billing limit exceeded", views.ChatErrorQuota},
-		{"ECONNRESET: network socket timeout", views.ChatErrorNetwork},
-		{"Model overloaded (503) or context length exceeded", views.ChatErrorModel},
-		{"Something unexpected happened", views.ChatErrorOther},
+		{"HTTP 429: Too Many Requests, retry in 15s", pagesprojects.ChatErrorRateLimit},
+		{"Insufficient quota / billing limit exceeded", pagesprojects.ChatErrorQuota},
+		{"ECONNRESET: network socket timeout", pagesprojects.ChatErrorNetwork},
+		{"Model overloaded (503) or context length exceeded", pagesprojects.ChatErrorModel},
+		{"Something unexpected happened", pagesprojects.ChatErrorOther},
 	}
 	for _, tc := range cases {
-		if got := views.ClassifyChatError(tc.text); got != tc.want {
+		if got := pagesprojects.ClassifyChatError(tc.text); got != tc.want {
 			t.Errorf("ClassifyChatError(%q)=%q, want %q", tc.text, got, tc.want)
 		}
 	}
-	if secs, ok := views.ParseRetryAfterSeconds("Rate limited, retry in 12s"); !ok || secs != 12 {
+	if secs, ok := pagesprojects.ParseRetryAfterSeconds("Rate limited, retry in 12s"); !ok || secs != 12 {
 		t.Fatalf("expected 12s, got (%d,%v)", secs, ok)
 	}
-	if secs, ok := views.ParseRetryAfterSeconds("Please wait 30 seconds before retrying"); !ok || secs != 30 {
+	if secs, ok := pagesprojects.ParseRetryAfterSeconds("Please wait 30 seconds before retrying"); !ok || secs != 30 {
 		t.Fatalf("expected 30s, got (%d,%v)", secs, ok)
 	}
-	if _, ok := views.ParseRetryAfterSeconds("Transient failure"); ok {
+	if _, ok := pagesprojects.ParseRetryAfterSeconds("Transient failure"); ok {
 		t.Fatalf("expected no retry seconds")
 	}
 }
 
 func TestChatMentionPrioritizationAndApply(t *testing.T) {
-	if q, ok := views.MentionQuery("check @ChatP"); !ok || q != "ChatP" {
+	if q, ok := pagesprojects.MentionQuery("check @ChatP"); !ok || q != "ChatP" {
 		t.Fatalf("expected ChatP, got (%q,%v)", q, ok)
 	}
-	if _, ok := views.MentionQuery("email@example.com"); ok {
+	if _, ok := pagesprojects.MentionQuery("email@example.com"); ok {
 		t.Fatalf("email address must not trigger MentionQuery")
 	}
-	if got := views.ApplyMention("check @ChatP", "internal/desktop/views/chat_feed.go"); got != "check @internal/desktop/views/chat_feed.go " {
+	if got := pagesprojects.ApplyMention("check @ChatP", "internal/desktop/views/chat_feed.go"); got != "check @internal/desktop/views/chat_feed.go " {
 		t.Fatalf("unexpected ApplyMention result: %q", got)
 	}
 
-	tree := views.FlattenTreeFiles([]widgets.TreeItemNode{
+	tree := pagesprojects.FlattenTreeFiles([]widgets.TreeItemNode{
 		{
 			ID: "src", Label: "src",
 			Children: []widgets.TreeItemNode{
@@ -116,7 +117,7 @@ func TestChatMentionPrioritizationAndApply(t *testing.T) {
 			},
 		},
 	})
-	ranked := views.PrioritizeMentionFiles(tree, []views.MentionTabHint{
+	ranked := pagesprojects.PrioritizeMentionFiles(tree, []pagesprojects.MentionTabHint{
 		{Title: "d.go", Active: true, Kind: "source"},
 		{Title: "c.go", Active: false, Kind: "source"},
 		{Title: "zsh", Active: true, Kind: "terminal"},
@@ -139,51 +140,51 @@ func TestChatMentionPrioritizationAndApply(t *testing.T) {
 }
 
 func TestChatHashRefsAndDraftInlineParts(t *testing.T) {
-	if q, ok := views.HashQuery("fix #41"); !ok || q != "41" {
+	if q, ok := pagesprojects.HashQuery("fix #41"); !ok || q != "41" {
 		t.Fatalf("expected '41', got (%q,%v)", q, ok)
 	}
-	if got := views.ApplyHashReference("check #41", "#411"); got != "check #411 " {
+	if got := pagesprojects.ApplyHashReference("check #41", "#411"); got != "check #411 " {
 		t.Fatalf("unexpected ApplyHashReference: %q", got)
 	}
 
-	refs := views.BuildHashRefItems(
+	refs := pagesprojects.BuildHashRefItems(
 		[]protocol.Issue{{Id: "iss-1", Number: 411, Title: "Rich multi-part composer", Status: protocol.IssueStatusBacklog}},
 		[]protocol.Note{{ID: "note_123", Title: "Design Spec", NoteType: protocol.NoteTypeDoc}},
 	)
 	if len(refs) != 2 || refs[0].Token != "#411" || refs[1].Token != "[[note:note_123|Design Spec]]" {
 		t.Fatalf("unexpected BuildHashRefItems: %+v", refs)
 	}
-	if f := views.FilterHashRefs(refs, "design", 8); len(f) != 1 || f[0].Kind != "note" {
+	if f := pagesprojects.FilterHashRefs(refs, "design", 8); len(f) != 1 || f[0].Kind != "note" {
 		t.Fatalf("expected note filter match, got %+v", f)
 	}
 
 	draft := "/vv-pr review @apps/mac/src/main.rs @shot.png #411 and [[note:note_123|Design Spec]] please"
-	parts := views.ExtractDraftParts(draft)
+	parts := pagesprojects.ExtractDraftParts(draft)
 	if len(parts) != 5 {
 		t.Fatalf("expected 5 inline draft parts, got %+v", parts)
 	}
 	if parts[0].Kind != "skill" || parts[2].Kind != "file" || !parts[2].IsImage || parts[4].Label != "Design Spec" {
 		t.Fatalf("unexpected extracted parts: %+v", parts)
 	}
-	if trimmed := views.RemoveDraftPart(draft, "/vv-pr"); !strings.HasPrefix(trimmed, "review ") {
+	if trimmed := pagesprojects.RemoveDraftPart(draft, "/vv-pr"); !strings.HasPrefix(trimmed, "review ") {
 		t.Fatalf("unexpected RemoveDraftPart: %q", trimmed)
 	}
 }
 
 func TestChatPermissionRiskBatchAndFileLineURL(t *testing.T) {
-	if p, ln := views.ParseFileLineURL("file:///Users/a/my%20file.ts#L18-L24"); p != "/Users/a/my file.ts" || ln != 18 {
+	if p, ln := pagesprojects.ParseFileLineURL("file:///Users/a/my%20file.ts#L18-L24"); p != "/Users/a/my file.ts" || ln != 18 {
 		t.Fatalf("unexpected ParseFileLineURL: %q:%d", p, ln)
 	}
-	if p, ln := views.ParseFileLineURL("file:///Users/a/src/lib.rs:42:7"); p != "/Users/a/src/lib.rs" || ln != 42 {
+	if p, ln := pagesprojects.ParseFileLineURL("file:///Users/a/src/lib.rs:42:7"); p != "/Users/a/src/lib.rs" || ln != 42 {
 		t.Fatalf("unexpected ParseFileLineURL: %q:%d", p, ln)
 	}
-	if views.ClassifyPermissionRisk("Bash", "rm -rf /tmp/demo", "") != "high" {
+	if pagesprojects.ClassifyPermissionRisk("Bash", "rm -rf /tmp/demo", "") != "high" {
 		t.Fatalf("expected rm -rf to be high risk")
 	}
-	if views.ClassifyPermissionRisk("Bash", "git status", "") != "normal" {
+	if pagesprojects.ClassifyPermissionRisk("Bash", "git status", "") != "normal" {
 		t.Fatalf("expected git status to be normal risk")
 	}
-	safe, risky := views.PartitionBatchPermissions([]protocol.SessionPermissionRequest{
+	safe, risky := pagesprojects.PartitionBatchPermissions([]protocol.SessionPermissionRequest{
 		{Tool: "Read", Summary: "src/lib.rs"},
 		{Tool: "Bash", Summary: "rm -rf /tmp/build"},
 		{Tool: "ExitPlanMode", Plan: new("# Plan")},
@@ -229,26 +230,26 @@ func TestChatTaskHudModelAndTelemetry(t *testing.T) {
 		},
 	}
 
-	nums := views.ExtractMentionedIssueNumbers(steps, "draft #99", 4)
+	nums := pagesprojects.ExtractMentionedIssueNumbers(steps, "draft #99", 4)
 	if !slices.Equal(nums, []int64{99, 12, 415}) {
 		t.Fatalf("unexpected ExtractMentionedIssueNumbers: %v", nums)
 	}
-	todos := views.ExtractChatTodos(steps)
+	todos := pagesprojects.ExtractChatTodos(steps)
 	if todos == nil || todos.DoneCount != 1 || todos.InProgressCount != 1 || todos.TotalCount != 2 {
 		t.Fatalf("unexpected ExtractChatTodos: %+v", todos)
 	}
-	subs := views.ExtractHudSubagents(steps, true)
+	subs := pagesprojects.ExtractHudSubagents(steps, true)
 	if len(subs) != 1 || subs[0].Status != "running" {
 		t.Fatalf("expected 1 running subagent while working, got %+v", subs)
 	}
-	if idleSubs := views.ExtractHudSubagents(steps, false); idleSubs[0].Status != "done" {
+	if idleSubs := pagesprojects.ExtractHudSubagents(steps, false); idleSubs[0].Status != "done" {
 		t.Fatalf("expected subagent status 'done' when idle, got %+v", idleSubs)
 	}
-	edits := views.ExtractHudEditedFiles(steps)
+	edits := pagesprojects.ExtractHudEditedFiles(steps)
 	if len(edits) != 1 || edits[0].Added != 2 || edits[0].Removed != 0 {
 		t.Fatalf("unexpected ExtractHudEditedFiles: %+v", edits)
 	}
-	issues := views.ResolveHudIssues([]protocol.Issue{
+	issues := pagesprojects.ResolveHudIssues([]protocol.Issue{
 		{Id: "iss-2", Number: 415, Title: "Other", Status: protocol.IssueStatusBacklog},
 		{Id: "iss-1", Number: 12, Title: "Bound", Status: protocol.IssueStatusInProgress, Sessions: []string{"sess-1"}},
 	}, "sess-1", []int64{415, 12}, 4)
@@ -256,22 +257,22 @@ func TestChatTaskHudModelAndTelemetry(t *testing.T) {
 		t.Fatalf("expected bound issue #12 first, got %+v", issues)
 	}
 
-	hud := views.SummarizeTaskHud(todos, subs, nil, issues, edits, 1, true)
+	hud := pagesprojects.SummarizeTaskHud(todos, subs, nil, issues, edits, 1, true)
 	if !hud.HasContent || !hud.HasActiveWork || hud.TodoPct != 50 || hud.PendingCount != 1 {
 		t.Fatalf("unexpected SummarizeTaskHud: %+v", hud)
 	}
 
-	tel := views.ComputeChatTelemetry(steps, 200_000)
+	tel := pagesprojects.ComputeChatTelemetry(steps, 200_000)
 	if tel.Turns != 1 || tel.ContextPct != 32 || tel.TotalCostMicro != 45_000 {
 		t.Fatalf("unexpected ComputeChatTelemetry: %+v", tel)
 	}
-	if durs := views.ComputeTurnDurations(steps); durs[5] != 3_500 {
+	if durs := pagesprojects.ComputeTurnDurations(steps); durs[5] != 3_500 {
 		t.Fatalf("expected turn duration 3500ms, got %v", durs)
 	}
 }
 
 func TestChatDeniedToolSeqsAndBoardTokens(t *testing.T) {
-	denied := views.ComputeDeniedToolSeqs([]protocol.SessionEvent{
+	denied := pagesprojects.ComputeDeniedToolSeqs([]protocol.SessionEvent{
 		{
 			Seq: 1, Type: protocol.SessionEventTypePermissionResolved, Ok: new(false),
 			Permission: &protocol.SessionPermissionRequest{RequestId: "r1", Tool: "Bash", Summary: "rm"},
@@ -282,14 +283,14 @@ func TestChatDeniedToolSeqsAndBoardTokens(t *testing.T) {
 	if !denied[2] || denied[3] {
 		t.Fatalf("expected seq 2 denied and seq 3 not denied, got %v", denied)
 	}
-	if !views.ShouldRenderPreviewFailureOutput(true, true, "old_string not found") {
+	if !pagesprojects.ShouldRenderPreviewFailureOutput(true, true, "old_string not found") {
 		t.Fatalf("expected failed rich preview to surface raw output")
 	}
-	if views.ShouldRenderPreviewFailureOutput(false, true, "ok") {
+	if pagesprojects.ShouldRenderPreviewFailureOutput(false, true, "ok") {
 		t.Fatalf("expected non-failed rich preview to not duplicate output")
 	}
 
-	toks := views.ParseBoardTokens("@coordinator [done] finished #42 with [stall] note")
+	toks := pagesprojects.ParseBoardTokens("@coordinator [done] finished #42 with [stall] note")
 	kinds := make([]string, len(toks))
 	for i, tk := range toks {
 		kinds[i] = tk.Kind + ":" + tk.Value
@@ -310,7 +311,7 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 		t.Fatalf("click empty state example prompt: %v", err)
 	}
 	tester.Frame()
-	if views.SnapshotProjectsChatUI(wb).Draft == "" {
+	if wb.Projects.SnapshotChatUI().Draft == "" {
 		t.Fatalf("expected starter example click to populate draft")
 	}
 
@@ -347,7 +348,7 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 			},
 		},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-chat-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-chat-1", events, nil, nil)
 	tester.Frame()
 	// Expand the calm single-line ThinkingBlock!
 	if err := tester.Click("chat-thinking-toggle-2"); err != nil {
@@ -369,7 +370,7 @@ func TestChatUIFeedMarkdownThinkingAndToolPreviews(t *testing.T) {
 		tester.Frame()
 	}
 
-	snap := views.SnapshotProjectsChatUI(wb)
+	snap := wb.Projects.SnapshotChatUI()
 	if !snap.ExpandedKeys["think:2"] || !snap.ExpandedKeys["tool:3"] || !snap.ExpandedKeys["tool:4"] {
 		t.Fatalf("expected ThinkingBlock and tool previews expanded, got %v", snap.ExpandedKeys)
 	}
@@ -418,7 +419,7 @@ func TestChatUIPlanCardAndPromptCardsRPCs(t *testing.T) {
 			},
 		},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-prompts", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-prompts", events, nil, nil)
 	tester.Frame()
 
 	if err := tester.Click("chat-plan-approve-plan-req-1"); err != nil {
@@ -448,7 +449,7 @@ func TestChatUIPlanCardAndPromptCardsRPCs(t *testing.T) {
 	if askCalls < 1 {
 		t.Fatalf("expected >= 1 session.respondInteraction calls, got %d", askCalls)
 	}
-	if got := views.SnapshotProjectsChatUI(wb).ResolvedCount; got < 3 {
+	if got := wb.Projects.SnapshotChatUI().ResolvedCount; got < 3 {
 		t.Fatalf("expected 3 resolved prompt cards, got %d", got)
 	}
 }
@@ -458,7 +459,7 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-menus", nil, nil, []protocol.SessionSlashCommand{
+	wb.Projects.InjectChatStateForTest(sh, "sess-menus", nil, nil, []protocol.SessionSlashCommand{
 		{Name: "deploy", Description: new("Deploy build")},
 	})
 	tester.Frame()
@@ -491,7 +492,7 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 		t.Fatalf("click item 0 in MentionMenu: %v", err)
 	}
 	tester.Frame()
-	if d := views.SnapshotProjectsChatUI(wb).Draft; !strings.Contains(d, "@") {
+	if d := wb.Projects.SnapshotChatUI().Draft; !strings.Contains(d, "@") {
 		t.Fatalf("expected MentionMenu selection to insert @mention into draft, got %q", d)
 	}
 
@@ -509,10 +510,10 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	tester.Type("#")
 	tester.Frame()
 	if err := tester.Click("chat-hashref-item-0"); err != nil {
-		t.Fatalf("click item 0 in HashRefMenu (draft=%q): %v", views.SnapshotProjectsChatUI(wb).Draft, err)
+		t.Fatalf("click item 0 in HashRefMenu (draft=%q): %v", wb.Projects.SnapshotChatUI().Draft, err)
 	}
 	tester.Frame()
-	if d := views.SnapshotProjectsChatUI(wb).Draft; !strings.Contains(d, "#5") && !strings.Contains(d, "[[note:") {
+	if d := wb.Projects.SnapshotChatUI().Draft; !strings.Contains(d, "#5") && !strings.Contains(d, "[[note:") {
 		t.Fatalf("expected HashRefMenu selection in draft, got %q", d)
 	}
 
@@ -521,14 +522,14 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 		t.Fatalf("attach file: %v", err)
 	}
 	tester.Frame()
-	if views.SnapshotProjectsChatUI(wb).AttachCount != 1 {
+	if wb.Projects.SnapshotChatUI().AttachCount != 1 {
 		t.Fatalf("expected 1 attachment thumb")
 	}
 	if err := tester.Click("chat-remove-att-0"); err != nil {
 		t.Fatalf("remove attachment thumb: %v", err)
 	}
 	tester.Frame()
-	if views.SnapshotProjectsChatUI(wb).AttachCount != 0 {
+	if wb.Projects.SnapshotChatUI().AttachCount != 0 {
 		t.Fatalf("expected attachment thumb removed")
 	}
 }
@@ -553,7 +554,7 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 			},
 		},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-hud", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-hud", events, nil, nil)
 	tester.Frame()
 
 	// Expand middle-right FloatingTaskHud radar pill -> pin -> collapse.
@@ -561,7 +562,7 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 		t.Fatalf("expand FloatingTaskHud pill: %v", err)
 	}
 	tester.Frame()
-	if !views.SnapshotProjectsChatUI(wb).TaskHudOpen {
+	if !wb.Projects.SnapshotChatUI().TaskHudOpen {
 		t.Fatalf("expected FloatingTaskHud card open")
 	}
 	if err := tester.Click("chat-task-hud-pin"); err != nil {
@@ -611,7 +612,7 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 		t.Fatalf("open TelemetryPopover: %v", err)
 	}
 	tester.Frame()
-	if !views.SnapshotProjectsChatUI(wb).TelemetryOpen {
+	if !wb.Projects.SnapshotChatUI().TelemetryOpen {
 		t.Fatalf("expected TelemetryPopover open")
 	}
 	if err := tester.Click("chat-telemetry-compact"); err != nil {
@@ -625,7 +626,7 @@ func TestChatUIFloatingTaskHudTelemetryAndConfigPills(t *testing.T) {
 	}
 	tester.Frame()
 
-	snap := views.SnapshotProjectsChatUI(wb)
+	snap := wb.Projects.SnapshotChatUI()
 	if snap.ActiveModel != "claude-opus-4-6" || snap.ActiveEffort != "high" || !snap.VoiceRecording {
 		t.Fatalf("unexpected footer config state: model=%q effort=%q voice=%v", snap.ActiveModel, snap.ActiveEffort, snap.VoiceRecording)
 	}
@@ -665,7 +666,7 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 			{Seq: 2, Agent: "chat-lead", Text: "@coordinator [done] ChatUI ready", Time: "09:30:00"},
 		},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-swarm", nil, swarm, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-swarm", nil, swarm, nil)
 	tester.Frame()
 
 	// Open SwarmPanel via composer chat-swarm-pill.
@@ -673,7 +674,7 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 		t.Fatalf("open SwarmPanel: %v", err)
 	}
 	tester.Frame()
-	if !views.SnapshotProjectsChatUI(wb).SwarmOpen {
+	if !wb.Projects.SnapshotChatUI().SwarmOpen {
 		t.Fatalf("expected SwarmPanel open")
 	}
 
@@ -682,7 +683,7 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 		t.Fatalf("click chat-lead in overview: %v", err)
 	}
 	tester.Frame()
-	if snap := views.SnapshotProjectsChatUI(wb); snap.SwarmTab != "roster" || snap.SwarmMember != "chat-lead" {
+	if snap := wb.Projects.SnapshotChatUI(); snap.SwarmTab != "roster" || snap.SwarmMember != "chat-lead" {
 		t.Fatalf("expected roster tab & chat-lead selected, got tab=%q member=%q", snap.SwarmTab, snap.SwarmMember)
 	}
 	tr.mu.Lock()
@@ -705,7 +706,7 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 		t.Fatalf("close SwarmPanel: %v", err)
 	}
 	tester.Frame()
-	if views.SnapshotProjectsChatUI(wb).SwarmOpen {
+	if wb.Projects.SnapshotChatUI().SwarmOpen {
 		t.Fatalf("expected SwarmPanel closed")
 	}
 }
@@ -713,40 +714,40 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 	cases := []struct {
 		ev   protocol.SessionEvent
-		want views.ToolPreviewKind
+		want pagesprojects.ToolPreviewKind
 	}{
-		{protocol.SessionEvent{Tool: new("Bash"), Input: new(`{"command":"git status"}`)}, views.ToolPreviewBash},
-		{protocol.SessionEvent{Tool: new("read_file"), Input: new(`{"path":"go.mod"}`)}, views.ToolPreviewRead},
-		{protocol.SessionEvent{Tool: new("edit_file"), Input: new(`{"file_path":"a.go","old_string":"x","new_string":"y"}`)}, views.ToolPreviewEdit},
-		{protocol.SessionEvent{Tool: new("grep"), Input: new(`{"pattern":"ChatFeed"}`)}, views.ToolPreviewSearch},
-		{protocol.SessionEvent{Tool: new("web_search"), Input: new(`{"query":"mygo"}`)}, views.ToolPreviewWeb},
-		{protocol.SessionEvent{Tool: new("mcp_linear_list"), Connection: &protocol.ToolConnection{Server: "linear"}}, views.ToolPreviewMCP},
-		{protocol.SessionEvent{Tool: new("invoke_subagent"), ThreadId: new("c-1"), Input: new(`{"description":"Check"}`)}, views.ToolPreviewSubagent},
+		{protocol.SessionEvent{Tool: new("Bash"), Input: new(`{"command":"git status"}`)}, pagesprojects.ToolPreviewBash},
+		{protocol.SessionEvent{Tool: new("read_file"), Input: new(`{"path":"go.mod"}`)}, pagesprojects.ToolPreviewRead},
+		{protocol.SessionEvent{Tool: new("edit_file"), Input: new(`{"file_path":"a.go","old_string":"x","new_string":"y"}`)}, pagesprojects.ToolPreviewEdit},
+		{protocol.SessionEvent{Tool: new("grep"), Input: new(`{"pattern":"ChatFeed"}`)}, pagesprojects.ToolPreviewSearch},
+		{protocol.SessionEvent{Tool: new("web_search"), Input: new(`{"query":"mygo"}`)}, pagesprojects.ToolPreviewWeb},
+		{protocol.SessionEvent{Tool: new("mcp_linear_list"), Connection: &protocol.ToolConnection{Server: "linear"}}, pagesprojects.ToolPreviewMCP},
+		{protocol.SessionEvent{Tool: new("invoke_subagent"), ThreadId: new("c-1"), Input: new(`{"description":"Check"}`)}, pagesprojects.ToolPreviewSubagent},
 	}
 	for _, tc := range cases {
-		pv := views.BuildToolPreview(tc.ev)
+		pv := pagesprojects.BuildToolPreview(tc.ev)
 		if pv.Kind != tc.want {
 			t.Errorf("BuildToolPreview(%v)=%q, want %q", *tc.ev.Tool, pv.Kind, tc.want)
 		}
 	}
-	if views.FormatChatTokens(1_500_000) != "1.5M" || views.FormatChatTokens(12_400) != "12.4k" || views.FormatChatTokens(42) != "42" {
+	if pagesprojects.FormatChatTokens(1_500_000) != "1.5M" || pagesprojects.FormatChatTokens(12_400) != "12.4k" || pagesprojects.FormatChatTokens(42) != "42" {
 		t.Fatalf("unexpected FormatChatTokens formatting")
 	}
-	if views.FormatChatUSD(5_000) != "$0.0050" || views.FormatChatUSD(125_000) != "$0.12" {
-		t.Fatalf("unexpected FormatChatUSD formatting: %s / %s", views.FormatChatUSD(5_000), views.FormatChatUSD(125_000))
+	if pagesprojects.FormatChatUSD(5_000) != "$0.0050" || pagesprojects.FormatChatUSD(125_000) != "$0.12" {
+		t.Fatalf("unexpected FormatChatUSD formatting: %s / %s", pagesprojects.FormatChatUSD(5_000), pagesprojects.FormatChatUSD(125_000))
 	}
-	if views.FormatChatDuration(0) != "" || views.FormatChatDuration(800) != "" || views.FormatChatDuration(999) != "" {
-		t.Fatalf("expected sub-second durations to be hidden, got %q / %q", views.FormatChatDuration(800), views.FormatChatDuration(999))
+	if pagesprojects.FormatChatDuration(0) != "" || pagesprojects.FormatChatDuration(800) != "" || pagesprojects.FormatChatDuration(999) != "" {
+		t.Fatalf("expected sub-second durations to be hidden, got %q / %q", pagesprojects.FormatChatDuration(800), pagesprojects.FormatChatDuration(999))
 	}
-	if views.FormatChatDuration(1_000) != "1s" || views.FormatChatDuration(3_500) != "3s" || views.FormatChatDuration(125_000) != "2m05s" || views.FormatChatDuration(120_000) != "2m" {
-		t.Fatalf("unexpected FormatChatDuration formatting: %q / %q / %q", views.FormatChatDuration(3_500), views.FormatChatDuration(125_000), views.FormatChatDuration(120_000))
+	if pagesprojects.FormatChatDuration(1_000) != "1s" || pagesprojects.FormatChatDuration(3_500) != "3s" || pagesprojects.FormatChatDuration(125_000) != "2m05s" || pagesprojects.FormatChatDuration(120_000) != "2m" {
+		t.Fatalf("unexpected FormatChatDuration formatting: %q / %q / %q", pagesprojects.FormatChatDuration(3_500), pagesprojects.FormatChatDuration(125_000), pagesprojects.FormatChatDuration(120_000))
 	}
-	if views.FormatChatDurationLocale(800, true) != "" || views.FormatChatDurationLocale(12_800, true) != "12 秒" || views.FormatChatDurationLocale(125_000, true) != "2 分 5 秒" {
-		t.Fatalf("unexpected FormatChatDurationLocale(zh): %q / %q", views.FormatChatDurationLocale(12_800, true), views.FormatChatDurationLocale(125_000, true))
+	if pagesprojects.FormatChatDurationLocale(800, true) != "" || pagesprojects.FormatChatDurationLocale(12_800, true) != "12 秒" || pagesprojects.FormatChatDurationLocale(125_000, true) != "2 分 5 秒" {
+		t.Fatalf("unexpected FormatChatDurationLocale(zh): %q / %q", pagesprojects.FormatChatDurationLocale(12_800, true), pagesprojects.FormatChatDurationLocale(125_000, true))
 	}
 
 	// Parameter-aware tool preview parsing: Read line ranges, multi-edit & write, Search groups, Web sources, Todo, MCP KV.
-	readPv := views.BuildToolPreview(protocol.SessionEvent{
+	readPv := pagesprojects.BuildToolPreview(protocol.SessionEvent{
 		Tool:   new("read_file"),
 		Input:  new(`{"Path":"internal/rich/markdown.go","StartLine":10,"EndLine":25}`),
 		Output: new("Showing lines 10-25 of 100\n10: package rich\n11: import \"fmt\""),
@@ -755,11 +756,11 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 	if readPv.LineRange != "L10–25" || readPv.Language != "go" {
 		t.Fatalf("unexpected Read preview: %+v", readPv)
 	}
-	if code, startLn := views.CleanReadOutput(readPv.Output, readPv.StartLine); startLn != 10 || !strings.HasPrefix(code, "package rich\nimport") {
+	if code, startLn := pagesprojects.CleanReadOutput(readPv.Output, readPv.StartLine); startLn != 10 || !strings.HasPrefix(code, "package rich\nimport") {
 		t.Fatalf("unexpected CleanReadOutput: start=%d code=%q", startLn, code)
 	}
 
-	multiEditPv := views.BuildToolPreview(protocol.SessionEvent{
+	multiEditPv := pagesprojects.BuildToolPreview(protocol.SessionEvent{
 		Tool: new("edit_file"),
 		Input: new(`{"Path":"a.go","Edits":[
 			{"Target":"old1","Replacement":"new1\nnew2"},
@@ -767,11 +768,11 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 		]}`),
 		Ok: new(true),
 	})
-	if multiEditPv.Kind != views.ToolPreviewEdit || multiEditPv.Added != 3 || multiEditPv.Removed != 2 || len(multiEditPv.DiffLines) == 0 {
+	if multiEditPv.Kind != pagesprojects.ToolPreviewEdit || multiEditPv.Added != 3 || multiEditPv.Removed != 2 || len(multiEditPv.DiffLines) == 0 {
 		t.Fatalf("unexpected multi-edit preview: %+v", multiEditPv)
 	}
 
-	writePv := views.BuildToolPreview(protocol.SessionEvent{
+	writePv := pagesprojects.BuildToolPreview(protocol.SessionEvent{
 		Tool:  new("write_file"),
 		Input: new(`{"Path":"notes.md","Content":"# Title\nBody"}`),
 		Ok:    new(true),
@@ -780,7 +781,7 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 		t.Fatalf("unexpected write_file preview: %+v", writePv)
 	}
 
-	searchPv := views.BuildToolPreview(protocol.SessionEvent{
+	searchPv := pagesprojects.BuildToolPreview(protocol.SessionEvent{
 		Tool:   new("grep"),
 		Input:  new(`{"pattern":"FormatChatDuration","path":"internal/desktop","glob":"*.go"}`),
 		Output: new("internal/desktop/views/chat_model.go:1100:func FormatChatDuration(ms int64)\ninternal/desktop/views/chat_feed.go:431:FormatChatDuration(group.DurationMs)"),
@@ -790,7 +791,7 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 		t.Fatalf("unexpected search preview: %+v", searchPv)
 	}
 
-	webPv := views.BuildToolPreview(protocol.SessionEvent{
+	webPv := pagesprojects.BuildToolPreview(protocol.SessionEvent{
 		Tool:   new("web_search"),
 		Input:  new(`{"query":"DeepSeek UI"}`),
 		Output: new(`{"results":[{"title":"DeepSeek Design","url":"https://www.deepseek.com/chat","snippet":"Clean reasoning timeline"}]}`),
@@ -800,16 +801,16 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 		t.Fatalf("unexpected web preview: %+v", webPv)
 	}
 
-	todoPv := views.BuildToolPreview(protocol.SessionEvent{
+	todoPv := pagesprojects.BuildToolPreview(protocol.SessionEvent{
 		Tool:  new("update_steps"),
 		Input: new(`{"steps":[{"title":"Step A","status":"done"},{"title":"Step B","status":"in_progress"}]}`),
 		Ok:    new(true),
 	})
-	if todoPv.Kind != views.ToolPreviewTodo || todoPv.TodoDone != 1 || todoPv.TodoTotal != 2 || todoPv.TodoActiveTitle != "Step B" {
+	if todoPv.Kind != pagesprojects.ToolPreviewTodo || todoPv.TodoDone != 1 || todoPv.TodoTotal != 2 || todoPv.TodoActiveTitle != "Step B" {
 		t.Fatalf("unexpected todo preview: %+v", todoPv)
 	}
 
-	mcpPv := views.BuildToolPreview(protocol.SessionEvent{
+	mcpPv := pagesprojects.BuildToolPreview(protocol.SessionEvent{
 		Tool:       new("mcp_linear_issue"),
 		Connection: &protocol.ToolConnection{Server: "linear"},
 		Input:      new(`{"team":"ENG","limit":10,"url":"https://linear.app/vv"}`),
@@ -819,7 +820,7 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 		t.Fatalf("expected 3 structured KV params for MCP tool, got %+v", mcpPv.Params)
 	}
 
-	stepDurs := views.ComputeStepDurations([]protocol.SessionEvent{
+	stepDurs := pagesprojects.ComputeStepDurations([]protocol.SessionEvent{
 		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeAssistantThinking},
 		{Seq: 2, Time: 4_200, Type: protocol.SessionEventTypeToolCall},
 		{Seq: 3, Time: 4_800, Type: protocol.SessionEventTypeAssistantMessage},
@@ -846,7 +847,7 @@ func TestChatSkillIconMapping(t *testing.T) {
 		"doc":      "notes",
 	}
 	for name, want := range checks {
-		if got := views.SkillIconFor(name); got != want {
+		if got := pagesprojects.SkillIconFor(name); got != want {
 			t.Errorf("SkillIconFor(%q)=%q, want %q", name, got, want)
 		}
 	}
@@ -857,7 +858,7 @@ func TestChatUIPlanRevisionAndSlashPlanToggle(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-plan-rev", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh, "sess-plan-rev", []protocol.SessionEvent{
 		{
 			Seq: 1, Type: protocol.SessionEventTypePermissionRequest,
 			Permission: &protocol.SessionPermissionRequest{
@@ -891,7 +892,7 @@ func TestChatUIPlanRevisionAndSlashPlanToggle(t *testing.T) {
 	}
 	tester.Frame()
 
-	if got := views.SnapshotProjectsChatUI(wb).PermissionMode; got != protocol.SessionPermissionModePlan {
+	if got := wb.Projects.SnapshotChatUI().PermissionMode; got != protocol.SessionPermissionModePlan {
 		t.Fatalf("expected plan permission mode after /plan, got %q", got)
 	}
 	tr.mu.Lock()
@@ -918,7 +919,7 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-working", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh, "sess-working", []protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypeRunStart, Text: "start"},
 		{
 			Seq: 2, Type: protocol.SessionEventTypeInteractionRequest,
@@ -964,7 +965,7 @@ func TestChatUIMultiSelectInteractionAndStopButton(t *testing.T) {
 
 func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 	// 1. Verify CollectResolvedRequestIDs reconciles persisted resolved events from history.
-	resolved := views.CollectResolvedRequestIDs([]protocol.SessionEvent{
+	resolved := pagesprojects.CollectResolvedRequestIDs([]protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypePermissionRequest, Permission: &protocol.SessionPermissionRequest{RequestId: "p1", Tool: "Bash"}},
 		{Seq: 2, Type: protocol.SessionEventTypePermissionResolved, Ok: new(true), Permission: &protocol.SessionPermissionRequest{RequestId: "p1", Tool: "Bash"}},
 		{Seq: 3, Type: protocol.SessionEventTypeInteractionRequest, Interaction: &protocol.SessionInteractionRequest{RequestId: "i1", Question: "Q1"}},
@@ -980,7 +981,7 @@ func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-dock", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh, "sess-dock", []protocol.SessionEvent{
 		{
 			Seq: 1, Type: protocol.SessionEventTypeInteractionRequest,
 			Interaction: &protocol.SessionInteractionRequest{
@@ -1038,7 +1039,7 @@ func TestChatPromptDockPagerKeyboardAndReconciliation(t *testing.T) {
 		t.Fatalf("select readOnly permission mode: %v", err)
 	}
 	tester.Frame()
-	if got := views.SnapshotProjectsChatUI(wb).PermissionMode; got != protocol.SessionPermissionModeReadOnly {
+	if got := wb.Projects.SnapshotChatUI().PermissionMode; got != protocol.SessionPermissionModeReadOnly {
 		t.Fatalf("expected readOnly mode, got %q", got)
 	}
 }
@@ -1049,7 +1050,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 	tester.Frame()
 
 	longPrompt := strings.Repeat("Line of context for retry\n", 12) + "Final question?"
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-retry", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh, "sess-retry", []protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: longPrompt},
 		{Seq: 2, Type: protocol.SessionEventTypeAssistantMessage, Text: "Assistant response text that must NOT be re-sent"},
 		{Seq: 3, Type: protocol.SessionEventTypeRunError, Text: "429 rate limit retry after 5s"},
@@ -1079,7 +1080,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 	tester.Frame()
 
 	// Re-inject settled events after transport reloaded its mock list, then verify assistant retry.
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-retry-2", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh, "sess-retry-2", []protocol.SessionEvent{
 		{Seq: 1, Type: protocol.SessionEventTypeUserMessage, Text: longPrompt},
 		{Seq: 2, Type: protocol.SessionEventTypeAssistantMessage, Text: "Assistant response text that must NOT be re-sent"},
 	}, nil, nil)
@@ -1104,7 +1105,7 @@ func TestChatUIAssistantRetryLongFoldAndErrorRetry(t *testing.T) {
 
 func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
 	// 1. Interleaved Tool -> Thinking -> Tool stays 1-for-1 in stable chronological order without merging oscillation.
-	entries := views.BuildChatFeedEntries([]protocol.SessionEvent{
+	entries := pagesprojects.BuildChatFeedEntries([]protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "First turn"},
 		{Seq: 2, Time: 2000, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)},
 		{Seq: 3, Time: 3000, Type: protocol.SessionEventTypeAssistantThinking, Text: "Analyzing a.go before editing"},
@@ -1121,13 +1122,13 @@ func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
 			t.Fatalf("entry[%d] unexpected step: %+v", i, e.Step)
 		}
 	}
-	turns := views.ExtractChatTurns(entries)
+	turns := pagesprojects.ExtractChatTurns(entries)
 	if len(turns) != 2 {
 		t.Fatalf("expected 2 turn anchors, got %d", len(turns))
 	}
 
 	// 2. SummarizeActiveWork describes active in-flight tool with elapsed seconds.
-	activeLabel := views.SummarizeActiveWork([]protocol.SessionEvent{
+	activeLabel := pagesprojects.SummarizeActiveWork([]protocol.SessionEvent{
 		{Seq: 1, Time: 10_000, Type: protocol.SessionEventTypeToolCall, Tool: new("Bash"), Input: new(`{"command":"go test ./..."}`)},
 	}, true, 14_500)
 	if !strings.Contains(activeLabel, "go test") || !strings.Contains(activeLabel, "4 秒") {
@@ -1138,7 +1139,7 @@ func TestChatTurnProcessVerboseAndTurnNavigator(t *testing.T) {
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-nav", []protocol.SessionEvent{
+	wb.Projects.InjectChatStateForTest(sh, "sess-nav", []protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "Turn one question"},
 		{Seq: 2, Time: 2000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Answer one"},
 		{Seq: 3, Time: 3000, Type: protocol.SessionEventTypeUserMessage, Text: "Turn two question"},
@@ -1180,12 +1181,12 @@ func TestChatAntigravityRuntimePrioritizationAndRealModels(t *testing.T) {
 	}
 
 	// Automatically prioritizes available antigravity (agy) first.
-	rt, model := views.PickPreferredRuntime(runtimes, "claude", false)
+	rt, model := pagesprojects.PickPreferredRuntime(runtimes, "claude", false)
 	if rt != "antigravity" || model != "gemini-2.5-pro" {
 		t.Fatalf("expected antigravity/gemini-2.5-pro, got %q/%q", rt, model)
 	}
 	// Honors explicit user choice when userPicked is true.
-	rt2, model2 := views.PickPreferredRuntime(runtimes, "claude", true)
+	rt2, model2 := pagesprojects.PickPreferredRuntime(runtimes, "claude", true)
 	if rt2 != "claude" || model2 != "claude-sonnet-4-6" {
 		t.Fatalf("expected user-picked claude/claude-sonnet-4-6, got %q/%q", rt2, model2)
 	}
@@ -1211,7 +1212,7 @@ func TestChatAntigravityRuntimePrioritizationAndRealModels(t *testing.T) {
 	}
 	tester.Frame()
 
-	snap := views.SnapshotProjectsChatUI(wb)
+	snap := wb.Projects.SnapshotChatUI()
 	if snap.ActiveRuntime != "antigravity" || snap.ActiveModel != "gemini-3-pro" {
 		t.Fatalf("expected antigravity + gemini-3-pro, got runtime=%q model=%q", snap.ActiveRuntime, snap.ActiveModel)
 	}
@@ -1245,14 +1246,14 @@ func TestChatLiveStreamingPollAndAutoStop(t *testing.T) {
 	// Wait for the 200ms streaming poller to ingest all streamed events and auto-stop on run/end.
 	deadline := time.Now().Add(2 * time.Second)
 	for time.Now().Before(deadline) {
-		if views.SnapshotProjectsChatUI(wb).EventCount >= 4 {
+		if wb.Projects.SnapshotChatUI().EventCount >= 4 {
 			break
 		}
 		time.Sleep(30 * time.Millisecond)
 	}
 	tester.Frame()
 
-	if got := views.SnapshotProjectsChatUI(wb).EventCount; got < 4 {
+	if got := wb.Projects.SnapshotChatUI().EventCount; got < 4 {
 		t.Fatalf("expected live streaming poller to ingest >= 4 events, got %d", got)
 	}
 }
@@ -1334,7 +1335,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 		tester.Type(ch)
 		tester.Frame()
 	}
-	if got := views.SnapshotProjectsChatUI(wb).Draft; got != "hello world" {
+	if got := wb.Projects.SnapshotChatUI().Draft; got != "hello world" {
 		t.Fatalf("expected ChatDraft %q after char-by-char typing across sh.Bump(), got %q", "hello world", got)
 	}
 
@@ -1343,14 +1344,14 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	tester.Frame()
 	tester.Type("line2")
 	tester.Frame()
-	if got := views.SnapshotProjectsChatUI(wb).Draft; got != "hello world\nline2" {
+	if got := wb.Projects.SnapshotChatUI().Draft; got != "hello world\nline2" {
 		t.Fatalf("expected Shift+Enter to insert newline in ChatComposer, got %q", got)
 	}
 
 	// 3. Plain Enter submits the prompt and clears the draft.
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
-	if got := views.SnapshotProjectsChatUI(wb).Draft; got != "" {
+	if got := wb.Projects.SnapshotChatUI().Draft; got != "" {
 		t.Fatalf("expected Enter to submit and clear ChatDraft, got %q", got)
 	}
 	tr.mu.Lock()
@@ -1426,12 +1427,12 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	tester.Frame()
 	tester.Type("team")
 	tester.Frame()
-	if got := wb.ChannelDraft.Get(); got != "hi\nteam" {
+	if got := wb.Channels.ChannelDraft.Get(); got != "hi\nteam" {
 		t.Fatalf("expected ChannelDraft %q after Shift+Enter across sh.Bump(), got %q", "hi\nteam", got)
 	}
 	tester.Key(0, myui.KeyEnter)
 	tester.Frame()
-	if got := wb.ChannelDraft.Get(); got != "" {
+	if got := wb.Channels.ChannelDraft.Get(); got != "" {
 		t.Fatalf("expected Enter to send and clear ChannelDraft, got %q", got)
 	}
 
@@ -1477,7 +1478,7 @@ func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
 	if attCreates == 0 {
 		t.Fatalf("expected pasted image to invoke attachment.create RPC")
 	}
-	snap := views.SnapshotProjectsChatUI(wb)
+	snap := wb.Projects.SnapshotChatUI()
 	if snap.AttachCount != 1 || len(snap.AttachIDs) != 1 {
 		t.Fatalf("expected 1 pending image attachment, got count=%d ids=%+v", snap.AttachCount, snap.AttachIDs)
 	}
@@ -1495,7 +1496,7 @@ func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
 	if sendCalls == 0 {
 		t.Fatalf("expected image-only Enter submit to call session.send RPC")
 	}
-	if views.SnapshotProjectsChatUI(wb).AttachCount != 0 {
+	if wb.Projects.SnapshotChatUI().AttachCount != 0 {
 		t.Fatalf("expected pending attachments cleared after send")
 	}
 
@@ -1509,7 +1510,7 @@ func TestChatComposerPasteAndCopyImageEndToEnd(t *testing.T) {
 			Attachments: &[]string{attID},
 		},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-chat-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-chat-1", events, nil, nil)
 	tester.Frame()
 	if _, ok := tester.Find("chat-user-att-img-10-0"); !ok {
 		t.Fatalf("expected sent image thumbnail 'chat-user-att-img-10-0' in user bubble")
@@ -1606,7 +1607,7 @@ func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T)
 		t.Fatalf("expected >= 60 raw events, got %d", len(rawEvents))
 	}
 
-	merged := views.MergeSessionToolResults(rawEvents)
+	merged := pagesprojects.MergeSessionToolResults(rawEvents)
 	toolCallsChecked := 0
 	for _, ev := range merged {
 		if ev.Type == protocol.SessionEventTypeToolCall {
@@ -1623,7 +1624,7 @@ func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T)
 		t.Fatalf("expected 30 merged tool/call events, got %d", toolCallsChecked)
 	}
 
-	entries := views.BuildChatFeedEntries(rawEvents)
+	entries := pagesprojects.BuildChatFeedEntries(rawEvents)
 	standaloneToolCount := 0
 	for _, entry := range entries {
 		if entry.Step == nil {
@@ -1646,7 +1647,7 @@ func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T)
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-real-1", rawEvents, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-real-1", rawEvents, nil, nil)
 	tester.Frame()
 
 	for _, txt := range tester.Texts() {
@@ -1668,7 +1669,7 @@ func TestChatFeedMergesToolResultsFoldsConsecutiveAndNoBlankSpacer(t *testing.T)
 
 func TestChatUXPolishModelHelpers(t *testing.T) {
 	// Consecutive tool calls remain separate chronological rows (never folded into an oscillating activity group).
-	entries := views.BuildChatFeedEntries([]protocol.SessionEvent{
+	entries := pagesprojects.BuildChatFeedEntries([]protocol.SessionEvent{
 		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"a.go"}`), Ok: new(true)},
 		{Seq: 2, Time: 1500, Type: protocol.SessionEventTypeToolCall, Tool: new("Read"), Input: new(`{"file_path":"b.go"}`), Ok: new(true)},
 		{Seq: 3, Time: 2000, Type: protocol.SessionEventTypeToolCall, Tool: new("Edit"), Input: new(`{"file_path":"internal/desktop/views/chat_feed.go","old_string":"a","new_string":"b"}`), Ok: new(true)},
@@ -1680,36 +1681,36 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 
 	// #013 Single tool concise verb (`读`/`写`/`改`/`删`) + clean file path.
 	readEv := protocol.SessionEvent{Seq: 10, Type: protocol.SessionEventTypeToolCall, Tool: new("read_file"), Input: new(`{"path":"internal/desktop/views/projects.go","StartLine":120,"EndLine":200}`), Ok: new(true)}
-	readPV := views.BuildToolPreview(readEv)
-	v, h := views.FormatToolNaturalSummary(readEv, readPV, true)
+	readPV := pagesprojects.BuildToolPreview(readEv)
+	v, h := pagesprojects.FormatToolNaturalSummary(readEv, readPV, true)
 	if v != "读" || !strings.Contains(h, "projects.go") || readPV.LineRange != "L120–200" {
 		t.Fatalf("unexpected natural tool summary: verb=%q head=%q range=%q", v, h, readPV.LineRange)
 	}
 
 	// ACP "File <path>" / write / edit / delete titles collapse to 读/写/改/删 + clean path without repeating "File ...".
 	acpWriteEv := protocol.SessionEvent{Seq: 11, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/image_lightbox.go"), Input: new(`{"filePath":"internal/desktop/views/image_lightbox.go","kind":"write"}`), Ok: new(true)}
-	wv, wh := views.FormatToolNaturalSummary(acpWriteEv, views.BuildToolPreview(acpWriteEv), true)
+	wv, wh := pagesprojects.FormatToolNaturalSummary(acpWriteEv, pagesprojects.BuildToolPreview(acpWriteEv), true)
 	if wv != "写" || wh != "internal/desktop/views/image_lightbox.go" {
 		t.Fatalf("expected 写 + clean path, got verb=%q head=%q", wv, wh)
 	}
 	acpEditEv := protocol.SessionEvent{Seq: 12, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/chat_feed.go"), Ok: new(true)}
-	evVerb, evHead := views.FormatToolNaturalSummary(acpEditEv, views.BuildToolPreview(acpEditEv), true)
+	evVerb, evHead := pagesprojects.FormatToolNaturalSummary(acpEditEv, pagesprojects.BuildToolPreview(acpEditEv), true)
 	if evVerb != "改" || evHead != "internal/desktop/views/chat_feed.go" {
 		t.Fatalf("expected 改 + clean path for ACP File title, got verb=%q head=%q", evVerb, evHead)
 	}
 	acpDelEv := protocol.SessionEvent{Seq: 13, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete internal/desktop/views/old.go"), Ok: new(true)}
-	dv, dh := views.FormatToolNaturalSummary(acpDelEv, views.BuildToolPreview(acpDelEv), true)
+	dv, dh := pagesprojects.FormatToolNaturalSummary(acpDelEv, pagesprojects.BuildToolPreview(acpDelEv), true)
 	if dv != "删" || dh != "internal/desktop/views/old.go" {
 		t.Fatalf("expected 删 + clean path, got verb=%q head=%q", dv, dh)
 	}
 
-	if d := views.FormatThinkingDuration(6300, true); d != "6.3s" {
+	if d := pagesprojects.FormatThinkingDuration(6300, true); d != "6.3s" {
 		t.Fatalf("expected 6.3s, got %q", d)
 	}
 
 	// #074 Safe text wrapping helper.
 	longPlain := strings.Repeat("line\n", 45) + strings.Repeat("X", 160)
-	shown, total, folded := views.PrepareSafeDisplayText(longPlain, 40, false)
+	shown, total, folded := pagesprojects.PrepareSafeDisplayText(longPlain, 40, false)
 	if !folded || total <= 45 || strings.Count(shown, "\n") != 39 {
 		t.Fatalf("expected 40-line fold on PrepareSafeDisplayText when maxLines=40, folded=%v total=%d lines=%d", folded, total, strings.Count(shown, "\n")+1)
 	}
@@ -1735,7 +1736,7 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		{Seq: 2, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "Stream steps calmly"},
 		{Seq: 3, Time: 1200, Type: protocol.SessionEventTypeAssistantThinking, Text: "Hidden reasoning body line 1\nHidden reasoning body line 2"},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-calm", streamEvents, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-calm", streamEvents, nil, nil)
 	tester.Frame()
 	if tester.HasText("Hidden reasoning body line 1") {
 		t.Fatalf("streaming ThinkingBlock must stay collapsed by default (must not auto-expand)")
@@ -1748,7 +1749,7 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		protocol.SessionEvent{Seq: 7, Time: 2500, Type: protocol.SessionEventTypeAssistantMessage, Text: longAssistant.String()},
 		protocol.SessionEvent{Seq: 8, Time: 2600, Type: protocol.SessionEventTypeRunEnd},
 	)
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-calm", streamEvents, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-calm", streamEvents, nil, nil)
 	tester.Frame()
 
 	for _, txt := range tester.Texts() {
@@ -1761,19 +1762,19 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 	}
 
 	// #088 Language-aware code blocks.
-	blocks := views.ExtractAssistantCodeBlocks("```bash\ngo test ./...\n```\n\n```go\n// internal/desktop/views/chat_feed.go\npackage views\n```\n\n```diff\n-old\n+new\n```")
+	blocks := pagesprojects.ExtractAssistantCodeBlocks("```bash\ngo test ./...\n```\n\n```go\n// internal/desktop/views/chat_feed.go\npackage views\n```\n\n```diff\n-old\n+new\n```")
 	if len(blocks) != 3 || blocks[0].Lang != "bash" || blocks[1].FilePathHint != "internal/desktop/views/chat_feed.go" || blocks[2].Lang != "diff" {
 		t.Fatalf("unexpected ExtractAssistantCodeBlocks: %+v", blocks)
 	}
 
 	// #104 Clickable file:line extraction.
-	locs := views.ExtractOutputFileLocations("FAIL\n\tinternal/desktop/views/chat_feed.go:123: boom\n\tinternal/desktop/views/chat_feed.go:123: dup\n\tsrc/app.ts:42: err", 6)
+	locs := pagesprojects.ExtractOutputFileLocations("FAIL\n\tinternal/desktop/views/chat_feed.go:123: boom\n\tinternal/desktop/views/chat_feed.go:123: dup\n\tsrc/app.ts:42: err", 6)
 	if len(locs) != 2 || locs[0].Path != "internal/desktop/views/chat_feed.go" || locs[0].Line != 123 || locs[1].Line != 42 {
 		t.Fatalf("unexpected ExtractOutputFileLocations: %+v", locs)
 	}
 
 	// #097 Next step suggestions after edit turn.
-	next := views.SuggestNextStepActions(entries, protocol.SessionEvent{Type: protocol.SessionEventTypeAssistantMessage, Text: "Done"}, nil, true)
+	next := pagesprojects.SuggestNextStepActions(entries, protocol.SessionEvent{Type: protocol.SessionEventTypeAssistantMessage, Text: "Done"}, nil, true)
 	if len(next) < 2 || next[0].ID != "run-tests" || next[1].ID != "view-diff" {
 		t.Fatalf("unexpected SuggestNextStepActions: %+v", next)
 	}
@@ -1824,7 +1825,7 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 			},
 		},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-ux-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-ux-1", events, nil, nil)
 	tester.Frame()
 
 	// #010 Context >= 80% shows amber strip + one-click compact button.
@@ -1858,7 +1859,7 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 	}
 
 	// #098 Text selection floating intent toolbar -> Quote populates draft.
-	views.SetChatSelectionForTest(wb, sh, "sess-ux-1", "selected insight")
+	wb.Projects.SetChatSelectionForTest(sh, "sess-ux-1", "selected insight")
 	tester.Frame()
 	if _, ok := tester.Find("chat-selection-toolbar"); !ok {
 		t.Fatalf("expected chat-selection-toolbar when text is selected")
@@ -1867,7 +1868,7 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 		t.Fatalf("click chat-selection-quote: %v", err)
 	}
 	tester.Frame()
-	if d := views.SnapshotProjectsChatUI(wb).Draft; !strings.Contains(d, "> selected insight") {
+	if d := wb.Projects.SnapshotChatUI().Draft; !strings.Contains(d, "> selected insight") {
 		t.Fatalf("expected quote action to insert blockquote into draft, got %q", d)
 	}
 }
@@ -1896,7 +1897,7 @@ func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing
 	rawLine := "- 工单看板（含模拟器新建 `#2`）：[iphone-duo-board.png](" + fileURL + ")"
 
 	// 1. PrepareSafeDisplayText must preserve the entire Markdown link untouched even when >140 runes.
-	safe, _, folded := views.PrepareSafeDisplayText(rawLine, 40, false)
+	safe, _, folded := pagesprojects.PrepareSafeDisplayText(rawLine, 40, false)
 	if folded || safe != rawLine {
 		t.Fatalf("PrepareSafeDisplayText corrupted long Markdown file link:\n got: %q\nwant: %q", safe, rawLine)
 	}
@@ -1910,7 +1911,7 @@ func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing
 		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeUserMessage, Text: "Show iPhone Duo screenshot"},
 		{Seq: 2, Time: 2_000, Type: protocol.SessionEventTypeAssistantMessage, Text: rawLine},
 	}
-	views.InjectProjectsChatStateForTest(wb, sh, "sess-ux-1", events, nil, nil)
+	wb.Projects.InjectChatStateForTest(sh, "sess-ux-1", events, nil, nil)
 	tester.Frame()
 
 	for _, txt := range tester.Texts() {
@@ -1953,5 +1954,30 @@ func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing
 	}
 	if _, ok := tester.Find("image-lightbox-stage"); !ok {
 		t.Fatalf("expected image-lightbox-stage inside modal dialog")
+	}
+}
+
+func TestBuildChatFeedEntriesDeduplicatesFailedRunEndAfterRunError(t *testing.T) {
+	failed := protocol.OutcomeFailed
+	entries := pagesprojects.BuildChatFeedEntries([]protocol.SessionEvent{
+		// Turn 1: run/error followed by failed run/end -> only run/error stays.
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "first prompt"},
+		{Seq: 2, Time: 1010, Type: protocol.SessionEventTypeRunStart},
+		{Seq: 3, Time: 1020, Type: protocol.SessionEventTypeRunError, Text: "There was a network issue connecting to the server, please try again."},
+		{Seq: 4, Time: 1030, Type: protocol.SessionEventTypeLlmUsage},
+		{Seq: 5, Time: 1040, Type: protocol.SessionEventTypeRunEnd, Text: string(failed), Outcome: &failed},
+		// Turn 2: failed run/end with no preceding run/error -> fallback error banner stays.
+		{Seq: 6, Time: 2000, Type: protocol.SessionEventTypeUserMessage, Text: "second prompt"},
+		{Seq: 7, Time: 2010, Type: protocol.SessionEventTypeRunStart},
+		{Seq: 8, Time: 2020, Type: protocol.SessionEventTypeRunEnd, Text: string(failed), Outcome: &failed},
+	})
+	if len(entries) != 4 {
+		t.Fatalf("expected 4 feed entries (2 user + 1 run/error + 1 fallback run/end), got %d", len(entries))
+	}
+	if entries[1].Step.Type != protocol.SessionEventTypeRunError || entries[1].Step.Seq != 3 {
+		t.Fatalf("expected turn 1 error entry seq=3, got %+v", entries[1].Step)
+	}
+	if entries[3].Step.Type != protocol.SessionEventTypeRunEnd || entries[3].Step.Seq != 8 {
+		t.Fatalf("expected turn 2 fallback failed run/end seq=8, got %+v", entries[3].Step)
 	}
 }

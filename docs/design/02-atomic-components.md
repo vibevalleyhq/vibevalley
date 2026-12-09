@@ -1,6 +1,6 @@
 # 第二篇：基础原子组件与交互控件
 
-工作台 UI 原语集中沉淀在 `kit/ui/components/`、`kit/ui/widgets/` 与 `kit/ui/surfaces/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务视图位于 `gui/desktop/views/`，应复用原语而不各自重复造轮子。
+工作台 UI 原语集中沉淀在 `kit/ui/components/`、`kit/ui/widgets/` 与 `kit/ui/surfaces/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务页面位于 `gui/pages/`（由 `gui/desktop/views/registry.go` 装配），应复用原语而不各自重复造轮子。
 
 ## 2.1 按钮控件
 

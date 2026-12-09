@@ -19,7 +19,7 @@
 
 ## 8.3 状态、键盘与多语言
 
-- **状态只读与显式模型**：`gui/desktop/views/` 禁止直接导入 `internal/server/domains` 或 `internal/storesql`（由 `cmd/ward guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `board_fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
+- **状态只读与显式模型**：`gui/pages/` 与 `gui/desktop/views/` 禁止直接导入 `internal/server/domains` 或 `internal/storesql`（由 `cmd/ward guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `gui/pages/board/fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
 - **键盘与词典**：可点击元素配键盘焦点与快捷键；用户可见文案录入 `locales/{zh,en}/` 并经 `internal/core/i18n.go` 调用，视图禁硬编码业务文案。
 
 ## 8.4 提交前自查清单

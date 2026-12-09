@@ -162,8 +162,8 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 		t.Fatalf("click attention issue #5: %v", err)
 	}
 	tester.Frame()
-	if sh.Route != shell.RouteBoard || wb.SelectedIssueID != "iss-5" {
-		t.Fatalf("expected jump to /board iss-5, got route=%s selected=%q", sh.Route, wb.SelectedIssueID)
+	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-5" {
+		t.Fatalf("expected jump to /board iss-5, got route=%s selected=%q", sh.Route, wb.Board.SelectedIssue())
 	}
 }
 

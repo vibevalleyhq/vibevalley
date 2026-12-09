@@ -10,6 +10,7 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -209,7 +210,7 @@ func TestShareCardStudioModalInteractiveAndExport(t *testing.T) {
 
 func TestShareCardUXSwatchesPresetsCollapsibleShortcutsUndoAndContext(t *testing.T) {
 	// #087 Context-aware style & metadata inference.
-	repo := &projectRepoEntry{Name: "vibevalley", Branch: "feat/ux"}
+	repo := &pagesprojects.RepoEntry{Name: "vibevalley", Branch: "feat/ux"}
 	codeCfg := InferShareCardContext(ShareCardConfig{Text: "```go\nfunc main() { return }\n```"}, repo, "antigravity")
 	if codeCfg.Style != ShareCardStyleObsidian || !strings.Contains(codeCfg.SourceLabel, "feat/ux") || codeCfg.ModelLabel != "Antigravity" {
 		t.Fatalf("unexpected code context inference: %+v", codeCfg)

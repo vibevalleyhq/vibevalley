@@ -16,7 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -315,12 +314,7 @@ func renderImageLightboxModal(s *shell.Shell, p components.Palette) {
 // Plan Cards, and Sessions: image file links open in the in-app Paper Image Lightbox; code/text
 // file links open in the project/split source viewer; directories & binary files reveal in Finder;
 // and external http(s)/mailto links open in the system browser.
-func handleDesktopMarkdownLink(
-	s *shell.Shell,
-	st *projectsViewState,
-	repo *projectRepoEntry,
-	rawURL string,
-) {
+func handleDesktopMarkdownLink(s *shell.Shell, rawURL string) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return
@@ -343,29 +337,6 @@ func handleDesktopMarkdownLink(
 		line := 0
 		if parsed.LineStart != nil && *parsed.LineStart > 0 {
 			line = int(*parsed.LineStart)
-		}
-		if st != nil && repo == nil {
-			st.mu.Lock()
-			for _, rp := range st.Repos {
-				if rp != nil && rp.ID == st.ActiveRepoID {
-					repo = rp
-					break
-				}
-			}
-			st.mu.Unlock()
-		}
-		if st != nil && repo != nil {
-			target := parsed.Path
-			if repo.Path != "" {
-				if r, err := filepath.Rel(repo.Path, parsed.Path); err == nil && !strings.HasPrefix(r, "..") {
-					target = r
-				}
-			}
-			if line > 0 {
-				target = fmt.Sprintf("%s:%d", target, line)
-			}
-			st.openFileInPrimarySource(s, repo, target)
-			return
 		}
 		if s != nil && s.OnOpenFile != nil {
 			s.OnOpenFile(parsed.Path, line)
@@ -398,25 +369,5 @@ func openPathInSplitViewer(w *Workbench, s *shell.Shell, path string) {
 			loadedOK = true
 		}
 	}
-	w.mu.Lock()
-	w.SplitMode = "viewer"
-	if path != "" {
-		w.ViewerFilePath = path
-		if loadedOK {
-			w.ViewerContent = loaded
-			w.ViewerOldContent = ""
-			w.splitDiffComputed = false
-		}
-	}
-	w.mu.Unlock()
-	if loadedOK && w.ViewerState != nil && w.ViewerState.Mode != nil {
-		ext := strings.ToLower(filepath.Ext(path))
-		if ext == ".md" || ext == ".mdx" {
-			w.ViewerState.Mode.Set(surfaces.ViewerMarkdown)
-		} else {
-			w.ViewerState.Mode.Set(surfaces.ViewerSource)
-		}
-	}
-	s.SetSplitPaneOpen(true)
-	s.Bump()
+	w.Sessions.OpenFileInViewer(s, path, loaded, loadedOK)
 }

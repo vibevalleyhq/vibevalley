@@ -9,6 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
 	pagesdashboard "vibevalley.dev/vibevalley/gui/pages/dashboard"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -25,14 +26,14 @@ func TestBoardUX007LaneBlockedBadgeAndTooltip(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	total, blocked := boardLaneStats(board.Issues, protocol.IssueStatusTodo)
+	total, blocked := pagesboard.LaneStats(board.Issues, protocol.IssueStatusTodo)
 	if total != 1 || blocked != 1 {
 		t.Fatalf("expected todo total=1 blocked=1, got %d/%d", total, blocked)
 	}
 	if _, ok := tester.Find("board-lane-blocked-todo"); !ok {
 		t.Fatalf("expected red blocked badge board-lane-blocked-todo in Todo header")
 	}
-	tip := boardLaneRuleTooltip(sh, protocol.IssueStatusInProgress, 2, 1)
+	tip := pagesboard.LaneRuleTooltip(sh, protocol.IssueStatusInProgress, 2, 1)
 	if !strings.Contains(tip, "WIP") || !strings.Contains(tip, "1") {
 		t.Fatalf("expected informative lane flow rule tooltip, got %q", tip)
 	}
@@ -48,27 +49,26 @@ func TestBoardUX016ModalCollapsibleAccordions(t *testing.T) {
 	board.Issues[1].Parent = new(protocol.IssueId("iss-1"))
 
 	sh.Navigate(string(shell.RouteBoard))
-	wb.selectBoardIssue(sh, "iss-1")
+	wb.Board.SelectIssue(sh, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	ux := getBoardUX(wb)
-	if ux.evidenceOpen.Peek() || ux.activityOpen.Peek() || issueDepsSignal(ux, "iss-1", false).Peek() {
+	if wb.Board.EvidenceOpen() || wb.Board.ActivityOpen() || wb.Board.DepsOpen("iss-1", false) {
 		t.Fatalf("expected evidence/activity/non-blocked deps collapsed by default")
 	}
 	if err := tester.Click("issue-section-evidence"); err != nil {
 		t.Fatalf("click issue-section-evidence: %v", err)
 	}
 	tester.Frame()
-	if !ux.evidenceOpen.Peek() {
+	if !wb.Board.EvidenceOpen() {
 		t.Fatalf("expected evidence accordion to expand on click")
 	}
 	if err := tester.Click("issue-section-activity"); err != nil {
 		t.Fatalf("click issue-section-activity: %v", err)
 	}
 	tester.Frame()
-	if !ux.activityOpen.Peek() {
+	if !wb.Board.ActivityOpen() {
 		t.Fatalf("expected activity accordion to expand on click")
 	}
 }
@@ -80,17 +80,17 @@ func TestBoardUX028ModeSwitchPreservesSelectionAndScroll(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	wb.HandleBoardKeyInput(sh, "j")
-	wb.HandleBoardKeyInput(sh, "j")
-	focused := getBoardExtra(wb).kb.FocusedID
+	wb.Board.HandleBoardKeyInput(sh, "j")
+	wb.Board.HandleBoardKeyInput(sh, "j")
+	focused := wb.Board.FocusedIssue()
 	if focused == "" {
 		t.Fatalf("expected focused issue before mode switch")
 	}
 	for _, mode := range []string{"list", "schedule", "calendar", "kanban"} {
-		wb.SwitchBoardMode(sh, mode)
+		wb.Board.SwitchBoardMode(sh, mode)
 		tester.Frame()
-		if getBoardExtra(wb).kb.FocusedID != focused {
-			t.Fatalf("mode %s lost focused issue: got %q, want %q", mode, getBoardExtra(wb).kb.FocusedID, focused)
+		if wb.Board.FocusedIssue() != focused {
+			t.Fatalf("mode %s lost focused issue: got %q, want %q", mode, wb.Board.FocusedIssue(), focused)
 		}
 	}
 }
@@ -99,12 +99,12 @@ func TestBoardUX028ModeSwitchPreservesSelectionAndScroll(t *testing.T) {
 func TestBoardUX035ModalPrevNextScrollResetAndPosition(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
-	wb.selectBoardIssue(sh, "iss-1")
+	wb.Board.SelectIssue(sh, "iss-1")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	viewScrollState(sh, "board:modal:left").ScrollTo(0, 240)
+	sh.ScrollState("board:modal:left").ScrollTo(0, 240)
 	if _, ok := tester.Find("issue-modal-position"); !ok {
 		t.Fatalf("expected issue-modal-position indicator in modal header")
 	}
@@ -112,10 +112,10 @@ func TestBoardUX035ModalPrevNextScrollResetAndPosition(t *testing.T) {
 		t.Fatalf("click issue-modal-next: %v", err)
 	}
 	tester.Frame()
-	if wb.SelectedIssueID != "iss-2" {
-		t.Fatalf("expected SelectedIssueID=iss-2 after Next, got %q", wb.SelectedIssueID)
+	if wb.Board.SelectedIssue() != "iss-2" {
+		t.Fatalf("expected SelectedIssueID=iss-2 after Next, got %q", wb.Board.SelectedIssue())
 	}
-	if y := viewScrollState(sh, "board:modal:left").Y(); y != 0 {
+	if y := sh.ScrollState("board:modal:left").Y(); y != 0 {
 		t.Fatalf("expected left modal scroll reset to 0 on Next, got %v", y)
 	}
 }
@@ -128,41 +128,41 @@ func TestBoardUX041KeyboardNavigationColumnsEnterAndPriority(t *testing.T) {
 	tester.Frame()
 
 	// j focuses iss-1 (todo); l switches focus right to iss-2 (in_progress); h switches back to iss-1.
-	wb.HandleBoardKeyInput(sh, "j")
-	if got := getBoardExtra(wb).kb.FocusedID; got != "iss-1" {
+	wb.Board.HandleBoardKeyInput(sh, "j")
+	if got := wb.Board.FocusedIssue(); got != "iss-1" {
 		t.Fatalf("expected focus iss-1, got %q", got)
 	}
-	wb.HandleBoardKeyInput(sh, "l")
-	if got := getBoardExtra(wb).kb.FocusedID; got != "iss-2" {
+	wb.Board.HandleBoardKeyInput(sh, "l")
+	if got := wb.Board.FocusedIssue(); got != "iss-2" {
 		t.Fatalf("expected l to switch column focus to iss-2, got %q", got)
 	}
-	wb.HandleBoardKeyInput(sh, "h")
-	if got := getBoardExtra(wb).kb.FocusedID; got != "iss-1" {
+	wb.Board.HandleBoardKeyInput(sh, "h")
+	if got := wb.Board.FocusedIssue(); got != "iss-1" {
 		t.Fatalf("expected h to switch column focus back to iss-1, got %q", got)
 	}
 
 	// p opens priority menu, 1 sets urgent optimistically and dispatches issue.update.
-	wb.HandleBoardKeyInput(sh, "p")
+	wb.Board.HandleBoardKeyInput(sh, "p")
 	tester.Frame()
-	if !getBoardExtra(wb).kb.PriorityMenuOpen {
+	if !wb.Board.KeyboardState().PriorityMenuOpen {
 		t.Fatalf("expected PriorityMenuOpen=true after 'p'")
 	}
-	wb.HandleBoardKeyInput(sh, "1")
+	wb.Board.HandleBoardKeyInput(sh, "1")
 	tester.Frame()
-	if getBoardExtra(wb).kb.PriorityMenuOpen {
+	if wb.Board.KeyboardState().PriorityMenuOpen {
 		t.Fatalf("expected PriorityMenuOpen=false after picking '1'")
 	}
-	eff := wb.effectiveBoardIssues(sh.Bridge.Board())
-	if findIssueByID(eff, "iss-1").Priority != protocol.PriorityUrgent {
+	eff := wb.Board.EffectiveIssues(sh.Bridge.Board())
+	if pagesboard.FindIssueByID(eff, "iss-1").Priority != protocol.PriorityUrgent {
 		t.Fatalf("expected iss-1 optimistic priority=urgent")
 	}
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointIssueUpdate)
 
 	// Enter opens full Issue Detail Modal.
-	wb.HandleBoardKeyInput(sh, "Enter")
+	wb.Board.HandleBoardKeyInput(sh, "Enter")
 	tester.Frame()
-	if wb.SelectedIssueID != "iss-1" {
-		t.Fatalf("expected Enter to open detail modal for iss-1, got %q", wb.SelectedIssueID)
+	if wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected Enter to open detail modal for iss-1, got %q", wb.Board.SelectedIssue())
 	}
 }
 
@@ -174,12 +174,12 @@ func TestBoardUX052OptimisticDragAndConflictRollback(t *testing.T) {
 	tester.Frame()
 
 	// Move iss-1 from todo -> in_review: effective projection updates immediately.
-	wb.MoveOrPlaceIssue(sh, "iss-1", protocol.IssueStatusTodo, protocol.IssueStatusInReview, "")
-	eff := wb.effectiveBoardIssues(sh.Bridge.Board())
-	if got := findIssueByID(eff, "iss-1").Status; got != protocol.IssueStatusInReview {
+	wb.Board.MoveOrPlaceIssue(sh, "iss-1", protocol.IssueStatusTodo, protocol.IssueStatusInReview, "")
+	eff := wb.Board.EffectiveIssues(sh.Bridge.Board())
+	if got := pagesboard.FindIssueByID(eff, "iss-1").Status; got != protocol.IssueStatusInReview {
 		t.Fatalf("expected optimistic status=in_review immediately, got %s", got)
 	}
-	tot, _ := boardLaneStats(eff, protocol.IssueStatusInReview)
+	tot, _ := pagesboard.LaneStats(eff, protocol.IssueStatusInReview)
 	if tot != 1 {
 		t.Fatalf("expected in_review count=1 immediately, got %d", tot)
 	}
@@ -191,9 +191,9 @@ func TestBoardUX052OptimisticDragAndConflictRollback(t *testing.T) {
 		}
 		return bridge.CallReply{}, nil
 	}
-	wb.MoveOrPlaceIssue(sh, "iss-2", protocol.IssueStatusInProgress, protocol.IssueStatusDone, "")
-	eff = wb.effectiveBoardIssues(sh.Bridge.Board())
-	if got := findIssueByID(eff, "iss-2").Status; got != protocol.IssueStatusInProgress {
+	wb.Board.MoveOrPlaceIssue(sh, "iss-2", protocol.IssueStatusInProgress, protocol.IssueStatusDone, "")
+	eff = wb.Board.EffectiveIssues(sh.Bridge.Board())
+	if got := pagesboard.FindIssueByID(eff, "iss-2").Status; got != protocol.IssueStatusInProgress {
 		t.Fatalf("expected conflict rollback to in_progress, got %s", got)
 	}
 	if len(sh.Toasts.Items()) == 0 {
@@ -206,12 +206,12 @@ func TestBoardUX053OptimisticChecklistProgressAndPriority(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	board := sh.Bridge.Board()
 	board.Issues[0].Description = "- [x] A\n- [x] B\n- [x] C\n- [ ] D"
-	wb.selectBoardIssue(sh, "iss-1")
+	wb.Board.SelectIssue(sh, "iss-1")
 
-	if !wb.ToggleIssueChecklistItem(sh, board.Issues[0], 3) {
+	if !wb.Board.ToggleIssueChecklistItem(sh, board.Issues[0], 3) {
 		t.Fatalf("expected ToggleIssueChecklistItem to succeed")
 	}
-	eff := findIssueByID(wb.effectiveBoardIssues(board), "iss-1")
+	eff := pagesboard.FindIssueByID(wb.Board.EffectiveIssues(board), "iss-1")
 	if eff == nil || eff.Acceptance == nil || eff.Acceptance.Passed != 4 || eff.Acceptance.Total != 4 {
 		t.Fatalf("expected optimistic acceptance 4/4 immediately, got %+v", eff)
 	}
@@ -223,24 +223,24 @@ func TestBoardUX064BoardUndoToastAndCmdZ(t *testing.T) {
 	sh.Navigate(string(shell.RouteBoard))
 
 	// Move iss-1 todo -> done, then undo via Cmd+Z restores todo.
-	wb.MoveIssueStatus(sh, "iss-1", protocol.IssueStatusDone)
-	if got := findIssueByID(wb.effectiveBoardIssues(sh.Bridge.Board()), "iss-1").Status; got != protocol.IssueStatusDone {
+	wb.Board.MoveIssueStatus(sh, "iss-1", protocol.IssueStatusDone)
+	if got := pagesboard.FindIssueByID(wb.Board.EffectiveIssues(sh.Bridge.Board()), "iss-1").Status; got != protocol.IssueStatusDone {
 		t.Fatalf("expected iss-1 in done, got %s", got)
 	}
 	if len(sh.Toasts.Items()) == 0 {
 		t.Fatalf("expected Undo toast after move")
 	}
-	res := wb.HandleBoardKeyInput(sh, "Cmd+Z")
+	res := wb.Board.HandleBoardKeyInput(sh, "Cmd+Z")
 	if !res.Handled {
 		t.Fatalf("expected Cmd+Z to be handled")
 	}
-	if got := findIssueByID(wb.effectiveBoardIssues(sh.Bridge.Board()), "iss-1").Status; got != protocol.IssueStatusTodo {
+	if got := pagesboard.FindIssueByID(wb.Board.EffectiveIssues(sh.Bridge.Board()), "iss-1").Status; got != protocol.IssueStatusTodo {
 		t.Fatalf("expected Cmd+Z to restore iss-1 to todo, got %s", got)
 	}
 
 	// Delete iss-2 soft-hides it and pushes Undo toast; triggering toast action restores via issue.create.
-	_ = wb.DeleteBoardIssue(sh, "iss-2")
-	if findIssueByID(wb.effectiveBoardIssues(sh.Bridge.Board()), "iss-2") != nil {
+	_ = wb.Board.DeleteBoardIssue(sh, "iss-2")
+	if pagesboard.FindIssueByID(wb.Board.EffectiveIssues(sh.Bridge.Board()), "iss-2") != nil {
 		t.Fatalf("expected deleted iss-2 hidden optimistically")
 	}
 	items := sh.Toasts.Items()
@@ -255,7 +255,7 @@ func TestBoardUX064BoardUndoToastAndCmdZ(t *testing.T) {
 func TestBoardUX079FilteredZeroResultsAndClearButton(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
 	sh.Navigate(string(shell.RouteBoard))
-	wb.BoardFilter.Set("nonexistent-xyz-token")
+	wb.Board.Filter.Set("nonexistent-xyz-token")
 
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
@@ -270,8 +270,8 @@ func TestBoardUX079FilteredZeroResultsAndClearButton(t *testing.T) {
 		t.Fatalf("click board-clear-filters: %v", err)
 	}
 	tester.Frame()
-	if wb.BoardFilter.Peek() != "" {
-		t.Fatalf("expected BoardFilter cleared, got %q", wb.BoardFilter.Peek())
+	if wb.Board.Filter.Peek() != "" {
+		t.Fatalf("expected BoardFilter cleared, got %q", wb.Board.Filter.Peek())
 	}
 	if _, ok := tester.Find("board-col-todo"); !ok {
 		t.Fatalf("expected Kanban lanes restored after clearing filters")
@@ -288,12 +288,10 @@ func TestBoardUX091CreateInheritsRepoAndLaneStatus(t *testing.T) {
 		}
 		return bridge.CallReply{}, nil
 	}
-	wb.mu.Lock()
-	wb.BoardRepoFilter = "core-gateway"
-	wb.mu.Unlock()
+	wb.Board.SetRepoFilter("core-gateway")
 
-	wb.TriggerNewIssueInLane(sh, protocol.IssueStatusInProgress)
-	if err := wb.CreateBoardIssueWithContext(sh, "Inherited issue", "desc", "", wb.currentCreateStatus(), protocol.PriorityHigh); err != nil {
+	wb.Board.TriggerNewIssueInLane(sh, protocol.IssueStatusInProgress)
+	if err := wb.Board.CreateBoardIssueWithContext(sh, "Inherited issue", "desc", "", wb.Board.CurrentCreateStatus(), protocol.PriorityHigh); err != nil {
 		t.Fatalf("CreateBoardIssueWithContext: %v", err)
 	}
 
@@ -335,7 +333,7 @@ func TestBoardUX102StartIssueInProjects(t *testing.T) {
 	if sh.Route != shell.RouteProjects {
 		t.Fatalf("expected navigation to /projects, got %s", sh.Route)
 	}
-	pst := projectsStateFor(wb)
+	pst := wb.Projects
 	if !strings.Contains(pst.ChatDraft.Peek(), "#101") || !strings.Contains(pst.ChatDraft.Peek(), "Implement native Kanban") {
 		t.Fatalf("expected prefilled issue context in Projects ChatDraft, got %q", pst.ChatDraft.Peek())
 	}

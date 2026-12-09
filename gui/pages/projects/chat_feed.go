@@ -1,0 +1,526 @@
+package projects
+
+import (
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+// ChatFeedOptions configures the ChatFeed view assembly.
+type ChatFeedOptions struct {
+	SessionID         string
+	Repo              *RepoEntry
+	ActiveRuntime     string
+	Events            []protocol.SessionEvent
+	FeedEntries       []ChatFeedEntry
+	EventsLoaded      bool
+	ResolvedRequests  map[string]bool
+	ExpandedKeys      map[string]bool
+	CopiedKeys        map[string]bool
+	DeniedToolSeqs    map[int64]bool
+	TurnDurations     map[int64]int64
+	StepDurations     map[int64]int64
+	ActiveChildConvID string
+	ChildSteps        []protocol.SessionChildStep
+	FollowTail        bool
+	Working           bool
+	HasTaskHud        bool
+	VerboseProcess    bool
+	HasMore           bool
+}
+
+// ChatFeed renders the virtualized Agent conversation feed by assembling `gui/components/biz/chat` rows.
+func ChatFeed(p components.Palette, s *shell.Shell, pg *Page) {
+	readOpts := func() ChatFeedOptions {
+		if s != nil {
+			shell.TrackSeqSig(s.SessionsSeq)
+		}
+		if pg.domains != nil && pg.domains.FeedRev != nil {
+			_ = pg.domains.FeedRev.Get()
+		}
+		return pg.snapshotChatFeedOptions(s)
+	}
+
+	feedMode := myui.NewMemo(func() chatFeedViewMode {
+		opts := readOpts()
+		entries := pg.cachedChatFeedEntries(opts)
+		optMsgs := optimisticMessagesSnapshot(pg, opts.SessionID)
+		if len(entries) > 0 || len(optMsgs) > 0 || opts.Working {
+			return chatFeedModeList
+		}
+		if opts.SessionID != "" && !opts.EventsLoaded {
+			return chatFeedModeLoading
+		}
+		return chatFeedModeEmpty
+	})
+
+	feedRows := myui.NewMemoFunc(func() []chatFeedRowItem {
+		opts := readOpts()
+		entries := pg.cachedChatFeedEntries(opts)
+		optMsgs := optimisticMessagesSnapshot(pg, opts.SessionID)
+		if len(entries) == 0 && len(optMsgs) == 0 && !opts.Working {
+			return nil
+		}
+		rows, payload := buildChatFeedRows(s, opts, entries, optMsgs)
+		setChatFeedPayload(pg, payload)
+		return rows
+	}, slices.Equal)
+
+	myui.Box().
+		Label("chat-feed").
+		Style(
+			style.Position(style.Relative),
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Width(style.Percent(100)),
+			style.Height(style.Percent(100)),
+			style.Overflow(style.Clip),
+		).
+		Children(func() {
+			myui.DynamicOn(feedMode.Get, func(mode chatFeedViewMode) {
+				switch mode {
+				case chatFeedModeLoading:
+					components.ScrollContainer(p, func() {
+						myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
+							myui.Column().Style(style.Padding(16, 20, 20, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
+								chat.LoadingSkeleton(p, s != nil && s.Locale == protocol.LocaleZh)
+							})
+						})
+					}).Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Grow(1), style.MinHeight(0))
+
+				case chatFeedModeEmpty:
+					components.ScrollContainer(p, func() {
+						myui.Dynamic(func() {
+							opts := readOpts()
+							myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
+								myui.Column().Style(style.Padding(16, 20, 20, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
+									renderChatFeedEmptyState(p, s, pg, opts.Repo, opts.ActiveRuntime)
+								})
+							})
+						})
+					}).Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Grow(1), style.MinHeight(0))
+
+				default:
+					list := myui.List(feedRows, func(it chatFeedRowItem) string { return it.Key }, func(it chatFeedRowItem, _ myui.ListRow) {
+						renderChatFeedRow(p, s, pg, it)
+					}).
+						Label("chat-feed-list").
+						EstimatedRowHeight(96).
+						Overscan(4).
+						FollowEnd().
+						RowStyle(style.Radius(0)).
+						Style(
+							style.Width(style.Percent(100)),
+							style.Height(style.Percent(100)),
+							style.Grow(1),
+							style.MinHeight(0),
+							style.Padding(16, 0, 20, 0),
+							style.Gap(0),
+						)
+					setChatFeedList(pg, list)
+					myui.OnCleanup(func() {
+						clearChatFeedList(pg, list)
+					})
+					myui.Effect(func() {
+						rows := feedRows.Get()
+						applyChatListSessionTransition(pg, list, rows)
+					})
+
+					chat.JumpToLatestPill(p, func() bool {
+						return list.Valid() && !list.AtEnd()
+					}, s != nil && s.Locale == protocol.LocaleZh, func() {
+						pg.jumpChatFeedToLatest()
+					})
+				}
+			})
+
+			myui.Dynamic(func() {
+				if pg.domains != nil && pg.domains.FeedRev != nil {
+					_ = pg.domains.FeedRev.Get()
+				}
+				opts := pg.snapshotChatFeedOptions(s)
+				entries := pg.cachedChatFeedEntries(opts)
+				turns := ExtractChatTurns(entries)
+				chat.TurnNavigator(p, turns, len(entries), opts.HasTaskHud, func(t ChatTurnAnchor, _ float32) {
+					scrollChatFeedToTurn(pg, opts.SessionID, t.Seq, t.EntryIndex)
+				})
+			})
+
+			myui.Dynamic(func() {
+				if pg.domains != nil && pg.domains.FeedRev != nil {
+					_ = pg.domains.FeedRev.Get()
+				}
+				renderChatSelectionToolbar(p, s, pg)
+			})
+		})
+}
+
+func (pg *Page) cachedChatFeedEntries(opts ChatFeedOptions) []ChatFeedEntry {
+	if opts.FeedEntries != nil {
+		return opts.FeedEntries
+	}
+	if len(opts.Events) == 0 {
+		return nil
+	}
+	sig := opts.SessionID + "|" + sessionEventsSignature(opts.Events)
+	pg.mu.Lock()
+	if pg.cachedFeedSig == sig && pg.cachedFeedEntries != nil {
+		out := pg.cachedFeedEntries
+		pg.mu.Unlock()
+		return out
+	}
+	pg.mu.Unlock()
+
+	entries := BuildChatFeedEntries(opts.Events)
+	pg.mu.Lock()
+	pg.cachedFeedSig = sig
+	pg.cachedFeedEntries = entries
+	pg.mu.Unlock()
+	return entries
+}
+
+func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, activeRuntime string) {
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	pg.mu.Lock()
+	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
+	pg.mu.Unlock()
+	if len(issues) == 0 && s != nil && s.Bridge != nil {
+		issues = append(issues, s.Bridge.Board().Issues...)
+	}
+	var repoName, branch string
+	if repo != nil {
+		repoName = repo.Name
+		branch = repo.Branch
+	}
+	chat.EmptyState(p, chat.EmptyStateProps{
+		RepoName:     repoName,
+		Branch:       branch,
+		RuntimeLabel: activeRuntime,
+		StarterCards: BuildContextStarterPrompts(repo, issues, zh),
+		OnPickCard: func(prompt string) {
+			pg.ChatDraft.Set(prompt)
+			pg.bumpDomains(s, DomainComposer)
+		},
+		RenderExtra: func() {
+			if pg != nil && pg.RenderNoProviderBanner != nil {
+				pg.RenderNoProviderBanner(s, p)
+			}
+		},
+	})
+}
+
+func renderChatFeedStep(
+	p components.Palette,
+	s *shell.Shell,
+	pg *Page,
+	opts ChatFeedOptions,
+	ev protocol.SessionEvent,
+	lastUserEv *protocol.SessionEvent,
+	turnDurationMs int64,
+	trailing bool,
+) {
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	switch ev.Type {
+	case protocol.SessionEventTypeUserMessage:
+		renderChatUserBubble(p, s, pg, opts, ev)
+
+	case protocol.SessionEventTypeAssistantMessage:
+		renderChatAssistantMessage(p, s, pg, opts, ev, lastUserEv, turnDurationMs, trailing && opts.Working)
+
+	case protocol.SessionEventTypeAssistantThinking:
+		renderThinkingBlock(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], trailing)
+
+	case protocol.SessionEventTypeToolCall:
+		ActivityWidgets(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], false)
+
+	case protocol.SessionEventTypeContextCompacted:
+		chat.CompactedMarker(p, ev.Text)
+
+	case protocol.SessionEventTypeMemoryRecalled:
+		chat.NoticeRow(p, ev.Text)
+
+	case protocol.SessionEventTypeRunError:
+		renderEnhancedChatErrorBanner(p, s, pg, opts.Repo, opts.SessionID, ev, lastUserEv)
+
+	case protocol.SessionEventTypeHookNotice:
+		chat.NoticeRow(p, firstNonEmpty(ev.Text, locales.ChatHookNotice()))
+
+	case protocol.SessionEventTypeLlmRetry:
+		chat.NoticeRow(p, firstNonEmpty(ev.Text, locales.ChatLlmRetry()))
+
+	case protocol.SessionEventTypePermissionResolved:
+		approved := ev.Ok == nil || *ev.Ok
+		if strings.EqualFold(strings.TrimSpace(ev.Text), string(protocol.SessionPermissionDecisionDeny)) {
+			approved = false
+		}
+		detail := ""
+		if ev.Permission != nil {
+			switch {
+			case ev.Permission.Tool != "" && ev.Permission.Summary != "":
+				detail = ev.Permission.Tool + " · " + projectsTruncateRunes(ev.Permission.Summary, 48)
+			case ev.Permission.Tool != "":
+				detail = ev.Permission.Tool
+			case ev.Permission.Summary != "":
+				detail = projectsTruncateRunes(ev.Permission.Summary, 48)
+			}
+		}
+		if ev.Output != nil && strings.TrimSpace(*ev.Output) != "" {
+			note := projectsTruncateRunes(strings.TrimSpace(*ev.Output), 64)
+			if detail != "" {
+				detail += " — " + note
+			} else {
+				detail = note
+			}
+		}
+		chat.PermissionResolvedRow(p, ev.Seq, approved, detail, zh)
+
+	case protocol.SessionEventTypeInteractionResolved:
+		accepted := ev.Ok == nil || *ev.Ok
+		choice := ""
+		if ev.InteractionResolution != nil {
+			accepted = ev.InteractionResolution.Accepted
+			if ev.InteractionResolution.Choice != nil {
+				choice = strings.TrimSpace(*ev.InteractionResolution.Choice)
+			}
+		}
+		chat.InteractionResolvedRow(p, ev.Seq, accepted, choice, zh)
+
+	case protocol.SessionEventTypeRunEnd:
+		if ev.IsFailure() {
+			renderEnhancedChatErrorBanner(p, s, pg, opts.Repo, opts.SessionID, ev, lastUserEv)
+		}
+	}
+}
+
+func renderChatUserBubble(p components.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
+	repo := opts.Repo
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	foldKey := fmt.Sprintf("user-fold:%d", ev.Seq)
+	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
+
+	var attViews []chat.AttachmentView
+	if ev.Attachments != nil {
+		for aIdx, attID := range *ev.Attachments {
+			av := chat.AttachmentView{
+				ID:     attID,
+				Name:   attID,
+				Copied: opts.CopiedKeys[fmt.Sprintf("att-copy:%d:%d", ev.Seq, aIdx)],
+			}
+			if cached := pg.cachedAttachmentImage(attID); cached != nil && cached.Source != nil {
+				av.Name = cached.Name
+				av.Image = cached.Source
+				av.RawBytes = cached.Raw
+			}
+			attViews = append(attViews, av)
+		}
+	}
+
+	userRow := chat.UserBubble(p, chat.UserBubbleProps{
+		Seq:          ev.Seq,
+		TimeMs:       ev.Time,
+		Text:         ev.Text,
+		Attachments:  attViews,
+		Expanded:     opts.ExpandedKeys[foldKey],
+		Copied:       opts.CopiedKeys[copyKey],
+		Zh:           zh,
+		OnToggleFold: func() { pg.toggleChatExpandedKey(s, foldKey) },
+		OnCopyText: func() {
+			platform.ClipboardWrite(ev.Text)
+			pg.flashCopied(s, copyKey)
+		},
+		OnCopyAttachment: func(idx int, att chat.AttachmentView) {
+			_ = platform.ClipboardWriteImage(att.RawBytes)
+			pg.flashCopied(s, fmt.Sprintf("att-copy:%d:%d", ev.Seq, idx))
+		},
+		OnBindAttachImage: func(el myui.Element, att chat.AttachmentView) {
+			pg.attachImageWatermarkShareMenu(el, s, att.RawBytes, att.Name, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
+		},
+		OnRetry: func() {
+			var atts []string
+			if ev.Attachments != nil {
+				atts = append(atts, (*ev.Attachments)...)
+			}
+			pg.sendSessionPromptToSessionRPC(s, repo, opts.SessionID, ev.Text, atts, false)
+		},
+		OnEdit: func() {
+			pg.mu.Lock()
+			pg.EditingSeq = ev.Seq
+			pg.EditingPreview = projectsTruncateRunes(strings.ReplaceAll(strings.TrimSpace(ev.Text), "\n", " "), 56)
+			pg.mu.Unlock()
+			pg.ChatDraft.Set(ev.Text)
+			pg.bumpDomains(s, DomainComposer)
+		},
+	})
+	attachChatSelectionCapture(userRow, s, pg, opts, ev)
+	pg.attachChatMessageShare(userRow, s, opts, ev)
+}
+
+func renderChatAssistantMessage(
+	p components.Palette,
+	s *shell.Shell,
+	pg *Page,
+	opts ChatFeedOptions,
+	ev protocol.SessionEvent,
+	lastUserEv *protocol.SessionEvent,
+	turnDurationMs int64,
+	streaming bool,
+) {
+	repo := opts.Repo
+	copyKey := fmt.Sprintf("msg-copy:%d", ev.Seq)
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	baseDir := ""
+	if repo != nil {
+		baseDir = repo.Path
+	}
+
+	var onRetry func()
+	if lastUserEv != nil {
+		retryEv := *lastUserEv
+		onRetry = func() {
+			var atts []string
+			if retryEv.Attachments != nil {
+				atts = append(atts, (*retryEv.Attachments)...)
+			}
+			pg.sendSessionPromptToSessionRPC(s, repo, opts.SessionID, retryEv.Text, atts, false)
+		}
+	}
+
+	msgEl := chat.AssistantMessage(p, chat.AssistantMessageProps{
+		Seq:            ev.Seq,
+		TimeMs:         ev.Time,
+		Text:           ev.Text,
+		TurnDurationMs: turnDurationMs,
+		Streaming:      streaming,
+		Copied:         opts.CopiedKeys[copyKey],
+		HasWorkspace:   repo != nil,
+		CanRetry:       lastUserEv != nil,
+		Zh:             zh,
+		ShareLabel:     shareMenuLabel(s),
+		RenderMarkdown: func(source string, isStreaming bool) {
+			rich.VvMarkdown(p, rich.VvMarkdownProps{
+				Source:          source,
+				Size:            rich.MarkdownSizeBase,
+				BaseDir:         baseDir,
+				Mentions:        true,
+				Streaming:       isStreaming,
+				AllowGenUI:      true,
+				AllowWidget:     true,
+				Selectable:      true,
+				DisableCodeFold: true,
+				Width:           760,
+				StreamEngine:    rich.CachedStreamEngine(fmt.Sprintf("chat:%s:%d", opts.SessionID, ev.Seq), true, true),
+				Highlight:       widgets.ShikiHighlight,
+				OnCodeCopy:      func(code string) { platform.ClipboardWrite(code) },
+				OnImageCopy:     func(raw []byte) { _ = platform.ClipboardWriteImage(raw) },
+				OnImageShare: func(raw []byte, alt string) {
+					pg.openMarkdownImageShare(s, raw, alt, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
+				},
+				OnLinkPress: func(linkEv rich.VvLinkPressEvent) {
+					pg.handleMarkdownLink(s, repo, linkEv.URL)
+				},
+				OnIssuePress: func(_ rich.VvIssuePressEvent) {
+					if s != nil {
+						s.Navigate(string(shell.RouteBoard))
+					}
+				},
+				OnNotePress: func(_ rich.VvNotePressEvent) {
+					if s != nil {
+						s.Navigate(string(shell.RouteNotes))
+					}
+				},
+			})
+		},
+		OnCopy: func() {
+			platform.ClipboardWrite(ev.Text)
+			pg.flashCopied(s, copyKey)
+		},
+		OnForward: func() { pg.forwardAssistantMessageRPC(s, ev.Text) },
+		OnShare:   func() { pg.openShareCard(s, buildChatMessageShareRequest(opts, ev, "", nil, "")) },
+		OnRetry:   onRetry,
+		OnRunShellCode: func(code string) {
+			if repo == nil {
+				return
+			}
+			pg.openOrFocusRightTerminal(p, s, repo)
+			pg.mu.Lock()
+			pty := pg.PTYs[pg.ActiveRightTermID]
+			pg.mu.Unlock()
+			if pty != nil {
+				_ = pty.WriteInput([]byte(strings.TrimSpace(code) + "\r"))
+			}
+		},
+		OnCompareDiff: func() {
+			if repo != nil {
+				pg.refreshRepoDiskState(repo)
+				pg.switchRightHubTab(s, RightTabChanges, false)
+			}
+		},
+		OnOpenFile: func(fp string) {
+			openRepoFileTarget(s, pg, repo, fp)
+		},
+	})
+	attachChatSelectionCapture(msgEl, s, pg, opts, ev)
+	pg.attachChatMessageShare(msgEl, s, opts, ev)
+}
+
+func renderThinkingBlock(
+	p components.Palette,
+	s *shell.Shell,
+	pg *Page,
+	opts ChatFeedOptions,
+	ev protocol.SessionEvent,
+	durationMs int64,
+	trailing bool,
+) {
+	zh := s != nil && s.Locale == protocol.LocaleZh
+	streaming := trailing && opts.Working
+	key := fmt.Sprintf("think:%d", ev.Seq)
+	open, hasManual := opts.ExpandedKeys[key]
+	if !hasManual {
+		open = opts.VerboseProcess
+	}
+	copyKey := fmt.Sprintf("think-copy:%d", ev.Seq)
+	chat.ThinkingBlock(p, chat.ThinkingBlockProps{
+		Seq:        ev.Seq,
+		Text:       ev.Text,
+		DurationMs: durationMs,
+		Streaming:  streaming,
+		Open:       open,
+		Copied:     opts.CopiedKeys[copyKey],
+		Zh:         zh,
+		OnToggle:   func() { pg.toggleChatExpandedKey(s, key) },
+		OnCopy: func(body string) {
+			platform.ClipboardWrite(body)
+			pg.flashCopied(s, copyKey)
+		},
+	})
+}
+
+func openRepoFileTarget(s *shell.Shell, pg *Page, repo *RepoEntry, rawTarget string) {
+	if repo == nil || strings.TrimSpace(rawTarget) == "" {
+		return
+	}
+	parsedPath, line := ParseFileLineURL(rawTarget)
+	rel := parsedPath
+	if repo.Path != "" && filepath.IsAbs(rel) {
+		if r, err := filepath.Rel(repo.Path, rel); err == nil && !strings.HasPrefix(r, "..") {
+			rel = r
+		}
+	}
+	if line > 0 {
+		rel = fmt.Sprintf("%s:%d", rel, line)
+	}
+	pg.openFileInPrimarySource(s, repo, rel)
+}

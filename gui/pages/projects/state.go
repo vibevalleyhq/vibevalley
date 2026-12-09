@@ -1,0 +1,534 @@
+// Package projects implements the desktop Projects & Agent Chat workspace page
+// (left repository/session sidebar, virtualized agent chat feed, multi-line composer
+// with /@/# autocomplete and Task HUD, Swarm inspector, and right-hand Files/Git/Terminal/Trajectory hub).
+package projects
+
+import (
+	"context"
+	"fmt"
+	"maps"
+	"math"
+	"strings"
+	"sync"
+	"time"
+
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/host/platform"
+	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
+)
+
+// RightHubTab identifies the active tab inside the right-hand workspace hub.
+type RightHubTab string
+
+const (
+	RightTabFiles      RightHubTab = "files"
+	RightTabChanges    RightHubTab = "changes"
+	RightTabBranches   RightHubTab = "branches"
+	RightTabCommits    RightHubTab = "commits"
+	RightTabTerminal   RightHubTab = "terminal"
+	RightTabTrajectory RightHubTab = "trajectory"
+)
+
+// RightOpenFile represents one open source file tab inside the right Files pane.
+type RightOpenFile struct {
+	Path    string
+	Title   string
+	Content string
+	Lang    string
+	ErrMsg  string
+}
+
+// RightTerminalTab represents one live terminal tab inside the right Terminal pane.
+type RightTerminalTab struct {
+	TermID string
+	Title  string
+}
+
+// WorktreeItem represents a Git worktree discovered on disk for a repository.
+type WorktreeItem struct {
+	Path         string
+	ResolvedPath string
+	Branch       string
+	Main         bool
+	Changed      int
+	Ahead        int
+	Behind       int
+}
+
+// GitChange represents one staged, unstaged, or untracked working-tree change.
+type GitChange struct {
+	Path    string
+	Status  string // "M" | "A" | "D"
+	Added   int
+	Removed int
+	Staged  bool
+}
+
+// RepoEntry holds live disk, Git, file-tree, and workspace layout state for one repository.
+type RepoEntry struct {
+	ID                 string
+	Name               string
+	Path               string
+	IsGit              bool
+	Branch             string
+	Ahead              int
+	Behind             int
+	Commits            int64
+	GitError           string
+	Layout             workspace.Layout
+	Worktrees          []WorktreeItem
+	ActiveWorktree     string
+	Changes            []GitChange
+	Branches           []GitBranch
+	CommitsList        []GitCommit
+	Tree               []widgets.TreeItemNode
+	TreeLoadedDirs     map[string]bool
+	TreeLoaded         bool
+	GitLoaded          bool
+	DiskLoading        bool
+	DiskDirty          bool
+	LastSettledEditSeq int64
+}
+
+type cachedAttachmentImage struct {
+	Name   string
+	Mime   string
+	Raw    []byte
+	Source myui.ImageSource
+}
+
+// SessionUIState stores per-session layout, composer, and right-hub state so switching
+// sessions preserves each session's workspace context independently.
+type SessionUIState struct {
+	LayoutInitialized    bool
+	RightPaneOpen        bool
+	ActiveRightTab       RightHubTab
+	RightPaneWidth       float32
+	DiffMode             widgets.DiffMode
+	DiffOldText          string
+	DiffNewText          string
+	SelectedCommitHash   string
+	SelectedCommitDiff   string
+	ExpandedTreeDirs     map[string]bool
+	TaskHudOpen          bool
+	TaskHudPinned        bool
+	SwarmOpen            bool
+	SwarmTab             string
+	SwarmSelectedMember  string
+	Draft                string
+	QueuedPrompts        []string
+	PendingAttachments   []string
+	PendingAttachNames   []string
+	ActiveRuntime        string
+	ActiveAgentID        string
+	ActiveModel          string
+	ActiveEffort         string
+	ActivePermissionMode protocol.SessionPermissionMode
+	UserPickedRuntime    bool
+	ActiveChildConvID    string
+	CopiedKeys           map[string]bool
+	ChatExpandedKeys     map[string]bool
+	EditingSeq           int64
+	EditingPreview       string
+	HistoryIdx           int
+	HistorySavedDraft    string
+	RightTerminals       []RightTerminalTab
+	ActiveRightTermID    string
+	OpenFiles            []RightOpenFile
+	ActiveOpenFile       string
+	SelectedFilePath     string
+	SelectedFileLang     string
+	SelectedFileContent  string
+	SelectedFileError    string
+	SelectedDiffPath     string
+	SelectedDiffStaged   bool
+}
+
+// Page owns all reactive UI state, persistence, PTY handles, and streaming tasks
+// for the desktop Projects + Chat workspace route.
+type Page struct {
+	mu sync.Mutex
+
+	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
+	OnSelectSession        func(sessionID string)
+	OnOpenShareCard        func(s *shell.Shell, req ShareCardRequest)
+	OnOpenImageLightbox    func(s *shell.Shell, filePath, title string)
+	OnOpenMarkdownLink     func(s *shell.Shell, url string)
+	HasConfiguredProvider  func(s *shell.Shell) bool
+	RenderNoProviderBanner func(s *shell.Shell, p components.Palette)
+
+	rev                                                                       *myui.Signal[uint64]
+	domains                                                                   *DomainSignals
+	mountOpenSig                                                              *myui.Signal[bool]
+	MountPathInput                                                            *myui.Signal[string]
+	CommitMsg                                                                 *myui.Signal[string]
+	NewBranchInput                                                            *myui.Signal[string]
+	ChatDraft                                                                 *myui.Signal[string]
+	InteractionReplyInput                                                     *myui.Signal[string]
+	PlanRevisionInput                                                         *myui.Signal[string]
+	SwarmBoardQuery                                                           *myui.Signal[string]
+	ModelSearch                                                               *myui.Signal[string]
+	FileFilter                                                                *myui.Signal[string]
+	SelectedFileID                                                            *myui.Signal[string]
+	SidebarVisible                                                            bool
+	RightPaneOpen                                                             bool
+	ActiveRightTab                                                            RightHubTab
+	MountFormOpen                                                             bool
+	SessionMenuOpenID                                                         string
+	Repos                                                                     []*RepoEntry
+	ActiveRepoID                                                              string
+	ExpandedRepos                                                             map[string]bool
+	ExpandedTreeDirs                                                          map[string]bool
+	OpenFiles                                                                 []RightOpenFile
+	ActiveOpenFile                                                            string
+	RightTerminals                                                            []RightTerminalTab
+	ActiveRightTermID                                                         string
+	NextTabSeq                                                                int
+	NextSessionSeq                                                            int
+	DiffMode                                                                  widgets.DiffMode
+	SelectedDiffPath                                                          string
+	SelectedDiffStaged                                                        bool
+	DiffOldText                                                               string
+	DiffNewText                                                               string
+	SelectedCommitHash                                                        string
+	SelectedCommitDiff                                                        string
+	BranchNotice                                                              string
+	SelectedFilePath                                                          string
+	SelectedFileContent                                                       string
+	SelectedFileLang                                                          string
+	SelectedFileError                                                         string
+	PTYs                                                                      map[string]*shell.PTYHandle
+	PTYSpawning                                                               map[string]bool
+	CommitNotice                                                              string
+	PRNotice                                                                  string
+	MountError                                                                string
+	SessionStatusNotice                                                       string
+	SyncedRepoKeys                                                            string
+	RPCBootstrapped                                                           bool
+	Agents                                                                    []protocol.Agent
+	Runtimes                                                                  []protocol.RuntimeInfo
+	RuntimesProbed                                                            bool
+	RuntimesRefreshing                                                        bool
+	LastRuntimeSyncSeq                                                        int64
+	ActiveRuntime                                                             string
+	UserPickedRuntime                                                         bool
+	ActiveAgentID                                                             string
+	ActiveModel                                                               string
+	ActiveEffort                                                              string
+	ActivePermissionMode                                                      protocol.SessionPermissionMode
+	ActiveSessionUIKey                                                        string
+	SessionUI                                                                 map[string]*SessionUIState
+	knownBridgeSessions                                                       map[string]bool
+	cachedPaneHas                                                             bool
+	cachedPaneFeedRev, cachedPaneComposerRev, cachedShellRev                  uint64
+	cachedPaneSessionID, cachedPaneKey, cachedFeedSig                         string
+	cachedPaneSnap                                                            projectSessionPaneSnapshot
+	cachedFeedEntries                                                         []ChatFeedEntry
+	LastSessionsSeq                                                           int64
+	StreamTasks                                                               *kitcore.TaskGroup
+	StreamSessionID                                                           string
+	StreamCancel                                                              context.CancelFunc
+	StreamPollInterval                                                        time.Duration
+	SessionWorking                                                            map[string]bool
+	RepoIssues                                                                []protocol.Issue
+	RepoNotes                                                                 []protocol.Note
+	PendingAttachments, PendingAttachNames                                    []string
+	AttachmentCache                                                           map[string]*cachedAttachmentImage
+	SlashCommands                                                             []protocol.SessionSlashCommand
+	SessionEvents                                                             map[string][]protocol.SessionEvent
+	SessionDerived                                                            map[string]*sessionDerivedSnapshot
+	SessionEventsLoaded                                                       map[string]bool
+	SessionEventsLoading                                                      map[string]bool
+	SessionHasMore                                                            map[string]bool
+	SessionOldestSeq                                                          map[string]int64
+	SessionChildSteps                                                         map[string][]protocol.SessionChildStep
+	SessionSwarms                                                             map[string]*protocol.SessionSwarmState
+	ActiveChildConvID                                                         string
+	ResolvedRequests                                                          map[string]bool
+	PromptInputs                                                              map[string]*myui.Signal[string]
+	PromptErrors                                                              map[string]string
+	ActivePromptIndex                                                         int
+	CopiedKeys                                                                map[string]bool
+	EditingSeq                                                                int64
+	EditingPreview                                                            string
+	VerboseProcess                                                            bool
+	AutocompleteIdx                                                           int
+	AutocompleteDismissed, HistoryRecalled, HistorySavedDraft                 string
+	DraftBySessionID                                                          map[string]string
+	lastDraftSessionKey                                                       string
+	QueuedPrompts                                                             []string
+	HistoryIdx                                                                int
+	ChatExpandedKeys                                                          map[string]bool
+	InteractionChoices                                                        map[string]map[string]bool
+	ChatFollowTail                                                            bool
+	ChatScroll                                                                *myui.ScrollState
+	ComposerFocusedSig                                                        *myui.Signal[bool]
+	lastFeedScrollSession, lastFeedScrollSig                                  string
+	TelemetryOpen, ModelMenuOpen, ModeMenuOpen, ComposerFocused               bool
+	RightPaneWidth, SidebarWidth, ChangesListWidth, FilesTreeWidth            *myui.Signal[float32]
+	ModelMenuSig, ModeMenuSig, FilesTreeVisible                               *myui.Signal[bool]
+	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording bool
+	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                           string
+	pendingRightPaneWidth                                                     float32
+	persistStore                                                              workspace.Persistence
+	persistInitTried, persistLoaded, persistScheduled, persistOwned           bool
+	persistSeq                                                                uint64
+	savedLayoutsByPath                                                        map[string]workspace.Layout
+	savedActiveRepoPath                                                       string
+	ux                                                                        projectsUXState
+	chatUX                                                                    *chatUXState
+}
+
+// New initializes a standalone Projects + Chat workspace Page with Papertrails defaults.
+func New() *Page {
+	pg := &Page{
+		rev:                   myui.NewSignal(uint64(0)),
+		MountPathInput:        myui.NewSignal(""),
+		CommitMsg:             myui.NewSignal(""),
+		NewBranchInput:        myui.NewSignal(""),
+		ChatDraft:             myui.NewSignal(""),
+		InteractionReplyInput: myui.NewSignal(""),
+		PlanRevisionInput:     myui.NewSignal(""),
+		SwarmBoardQuery:       myui.NewSignal(""),
+		ModelSearch:           myui.NewSignal(""),
+		FileFilter:            myui.NewSignal(""),
+		SelectedFileID:        myui.NewSignal(""),
+		SidebarVisible:        true,
+		RightPaneOpen:         true,
+		SidebarWidth:          myui.NewSignal[float32](256),
+		RightPaneWidth:        myui.NewSignal[float32](376),
+		ChangesListWidth:      myui.NewSignal[float32](240),
+		FilesTreeWidth:        myui.NewSignal[float32](220),
+		FilesTreeVisible:      myui.NewSignal(true),
+		ModelMenuSig:          myui.NewSignal(false),
+		ModeMenuSig:           myui.NewSignal(false),
+		ActiveRightTab:        RightTabFiles,
+		ExpandedRepos:         make(map[string]bool),
+		ExpandedTreeDirs:      make(map[string]bool),
+		NextTabSeq:            1,
+		NextSessionSeq:        1,
+		DiffMode:              widgets.DiffUnified,
+		PTYs:                  make(map[string]*shell.PTYHandle),
+		PTYSpawning:           make(map[string]bool),
+		ActiveRuntime:         "antigravity",
+		ActiveModel:           "",
+		ActiveEffort:          "medium",
+		ActivePermissionMode:  protocol.SessionPermissionModeAsk,
+		SessionUI:             make(map[string]*SessionUIState),
+		knownBridgeSessions:   make(map[string]bool),
+		StreamTasks:           kitcore.NewTaskGroup(context.Background()),
+		StreamPollInterval:    200 * time.Millisecond,
+		SessionWorking:        make(map[string]bool),
+		SessionEvents:         make(map[string][]protocol.SessionEvent),
+		SessionDerived:        make(map[string]*sessionDerivedSnapshot),
+		SessionEventsLoaded:   make(map[string]bool),
+		SessionEventsLoading:  make(map[string]bool),
+		SessionHasMore:        make(map[string]bool),
+		SessionOldestSeq:      make(map[string]int64),
+		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
+		SessionSwarms:         make(map[string]*protocol.SessionSwarmState),
+		AttachmentCache:       make(map[string]*cachedAttachmentImage),
+		ResolvedRequests:      make(map[string]bool),
+		PromptInputs:          make(map[string]*myui.Signal[string]),
+		PromptErrors:          make(map[string]string),
+		CopiedKeys:            make(map[string]bool),
+		ChatExpandedKeys:      make(map[string]bool),
+		DraftBySessionID:      make(map[string]string),
+		InteractionChoices:    make(map[string]map[string]bool),
+		ChatFollowTail:        true,
+		ChatScroll:            myui.NewScrollState(),
+		ComposerFocusedSig:    myui.NewSignal(false),
+		SwarmTab:              "overview",
+		chatUX:                newChatUXState(),
+	}
+	pg.initDomainSignals()
+	return pg
+}
+
+// ── Internal Core Helpers ────────────────────────────────────────────────────
+
+func (pg *Page) bump(s *shell.Shell) {
+	pg.bumpDomains(s, DomainAll)
+}
+
+func (pg *Page) activeSessionTarget() (*RepoEntry, string) {
+	pg.mu.Lock()
+	defer pg.mu.Unlock()
+	repo := pg.activeRepoLocked()
+	var sid string
+	if repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			sid = sw.SessionID()
+		}
+	}
+	return repo, sid
+}
+
+func (pg *Page) ensureSessionUIMapLocked() {
+	if pg.SessionUI == nil {
+		pg.SessionUI = make(map[string]*SessionUIState)
+	}
+}
+
+func (pg *Page) notifySelectSession(sid string) {
+	if pg != nil && pg.OnSelectSession != nil {
+		pg.OnSelectSession(sid)
+	}
+}
+
+func (pg *Page) sessionKeyForRepoSessionLocked(repo *RepoEntry, sid string) string {
+	if sid != "" {
+		return "sess:" + sid
+	}
+	if repo == nil {
+		return ""
+	}
+	if sw := repo.Layout.ActiveSessionPtr(); sw != nil && sw.Chat.ID != 0 {
+		return "repo:" + repo.ID + ":tab:" + fmt.Sprintf("%d", sw.Chat.ID)
+	}
+	return "repo:" + repo.ID
+}
+
+func (pg *Page) activeSessionKeyLocked() string {
+	repo := pg.activeRepoLocked()
+	var sid string
+	if repo != nil {
+		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
+			sid = sw.SessionID()
+		}
+	}
+	return pg.sessionKeyForRepoSessionLocked(repo, sid)
+}
+
+func (pg *Page) repoForSessionLocked(sessionID string) *RepoEntry {
+	if sessionID != "" {
+		for _, r := range pg.Repos {
+			if _, ok := r.Layout.FindChatBySessionID(sessionID); ok {
+				return r
+			}
+		}
+	}
+	return pg.activeRepoLocked()
+}
+
+func (pg *Page) activeRepoLocked() *RepoEntry {
+	for _, r := range pg.Repos {
+		if r.ID == pg.ActiveRepoID {
+			return r
+		}
+	}
+	if len(pg.Repos) > 0 {
+		pg.ActiveRepoID = pg.Repos[0].ID
+		return pg.Repos[0]
+	}
+	return nil
+}
+
+func cloneBoolMap(src map[string]bool) map[string]bool {
+	out := make(map[string]bool, len(src))
+	maps.Copy(out, src)
+	return out
+}
+
+func (pg *Page) jumpChatFeedToLatest() {
+	pg.mu.Lock()
+	pg.ChatFollowTail = true
+	pg.mu.Unlock()
+	scrollChatListToEnd(pg)
+	if pg.ChatScroll != nil {
+		pg.ChatScroll.ScrollTo(0, math.MaxFloat32)
+	}
+}
+
+func (pg *Page) ensureTasksLocked() *kitcore.TaskGroup {
+	if pg.StreamTasks == nil {
+		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return pg.StreamTasks
+}
+
+// wakeFromBackground safely triggers a projects UI rebuild from any non-UI goroutine
+// without mutating MyGo reactive signals off the UI thread.
+func (pg *Page) wakeFromBackground(s *shell.Shell) {
+	pg.wakeDomainsFromBackground(s, DomainAll)
+}
+
+func rpcTimeoutCtx() (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.Background(), 2*time.Second)
+}
+
+func (pg *Page) ensurePTYLocked(s *shell.Shell, termID, cwd string, pal components.TerminalPalette) *shell.PTYHandle {
+	if h, ok := pg.PTYs[termID]; ok && h != nil {
+		h.SetTheme(pal)
+		return h
+	}
+	if !platform.IsAppRunning() {
+		h, _ := shell.SpawnTerminal(cwd, pal, func() {
+			if s != nil {
+				s.WakeFromBackground()
+			}
+		})
+		pg.PTYs[termID] = h
+		return h
+	}
+	if pg.PTYSpawning == nil {
+		pg.PTYSpawning = make(map[string]bool)
+	}
+	if pg.PTYSpawning[termID] {
+		return nil
+	}
+	pg.PTYSpawning[termID] = true
+	tg := pg.ensureTasksLocked()
+	tg.Go("projects-pty-"+termID, func(_ context.Context) {
+		h, _ := shell.SpawnTerminal(cwd, pal, func() {
+			if s != nil {
+				s.WakeFromBackground()
+			}
+		})
+		pg.mu.Lock()
+		delete(pg.PTYSpawning, termID)
+		pg.PTYs[termID] = h
+		pg.mu.Unlock()
+		pg.wakeFromBackground(s)
+	})
+	return nil
+}
+
+func (pg *Page) closePTYLocked(termID string) {
+	if h, ok := pg.PTYs[termID]; ok {
+		delete(pg.PTYs, termID)
+		if h != nil {
+			h.Close()
+		}
+	}
+}
+
+func sanitizeProjectSlug(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "repo"
+	}
+	return out
+}
+
+func projectsTruncateRunes(s string, maxLen int) string {
+	return ui.TruncateRunes(s, maxLen)
+}
+
+func detectShikiLanguage(path string) string {
+	return ui.DetectCodeLanguage(path)
+}

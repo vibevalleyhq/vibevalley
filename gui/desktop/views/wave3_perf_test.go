@@ -1,9 +1,6 @@
 package views
 
 import (
-	"bytes"
-	"os"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -14,51 +11,14 @@ import (
 
 func TestVV013ChannelTimelineSnapshotMemoizesSort(t *testing.T) {
 	wb, sh, _ := newSeededWorkbench(t)
-	ex := getChannelExtra(wb)
-	channelExtraMu.Lock()
-	ex.timelineSortCount = 0
-	ex.timelineCacheValid = false
-	channelExtraMu.Unlock()
+	wb.Channels.ResetTimelineCache()
 
 	for range 4 {
-		_ = wb.snapshotChannelTimeline(sh)
+		_ = wb.Channels.SnapshotTimeline(sh)
 	}
-	channelExtraMu.Lock()
-	sorts := ex.timelineSortCount
-	channelExtraMu.Unlock()
+	sorts := wb.Channels.TimelineSortCount()
 	if sorts != 1 {
 		t.Fatalf("expected 4 snapshotChannelTimeline calls at same collab.Seq to sort once, got %d", sorts)
-	}
-}
-
-func TestVV020CountFileLinesCapsSizeAndSkipsBinary(t *testing.T) {
-	dir := t.TempDir()
-
-	// 1. Regular text file
-	txtPath := filepath.Join(dir, "sample.txt")
-	if err := os.WriteFile(txtPath, []byte("line1\nline2\nline3"), 0o600); err != nil {
-		t.Fatalf("write sample.txt: %v", err)
-	}
-	if got := countFileLines(txtPath); got != 3 {
-		t.Fatalf("expected 3 lines, got %d", got)
-	}
-
-	// 2. Binary file containing NUL byte
-	binPath := filepath.Join(dir, "blob.bin")
-	if err := os.WriteFile(binPath, []byte("hello\x00world\nfoo\n"), 0o600); err != nil {
-		t.Fatalf("write blob.bin: %v", err)
-	}
-	if got := countFileLines(binPath); got != 0 {
-		t.Fatalf("expected 0 lines for binary file, got %d", got)
-	}
-
-	// 3. Oversized (>1 MiB) untracked file is skipped without reading into memory
-	bigPath := filepath.Join(dir, "huge.log")
-	if err := os.WriteFile(bigPath, bytes.Repeat([]byte("a\n"), (maxUntrackedLineCountBytes/2)+100), 0o600); err != nil {
-		t.Fatalf("write huge.log: %v", err)
-	}
-	if got := countFileLines(bigPath); got != 0 {
-		t.Fatalf("expected 0 lines for >1 MiB file, got %d", got)
 	}
 }
 
@@ -91,11 +51,11 @@ func TestVV023AndVV029RunRPCAsyncAndWorkbenchCloseIsolation(t *testing.T) {
 	wb2, _, _ := newSeededWorkbench(t)
 
 	// Per-Workbench view states are completely disjoint (no global map[*Workbench]).
-	if projectsStateFor(wb1) == projectsStateFor(wb2) {
-		t.Fatalf("expected distinct projectsViewState per Workbench")
+	if wb1.Projects == wb2.Projects {
+		t.Fatalf("expected distinct Projects page per Workbench")
 	}
-	if getChannelExtra(wb1) == getChannelExtra(wb2) {
-		t.Fatalf("expected distinct channelComposerExtra per Workbench")
+	if wb1.Channels == wb2.Channels {
+		t.Fatalf("expected distinct Channels page per Workbench")
 	}
 
 	called := false
@@ -116,17 +76,17 @@ func TestVV023AndVV029RunRPCAsyncAndWorkbenchCloseIsolation(t *testing.T) {
 
 func TestVV012StreamPollerPausesOffProjectsRoute(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	st := projectsStateFor(wb)
-	st.mu.Lock()
-	st.StreamPollInterval = 15 * time.Millisecond
-	st.mu.Unlock()
+	st := wb.Projects
+	st.WithLock(func() {
+		st.StreamPollInterval = 15 * time.Millisecond
+	})
 
 	// Navigate away to /settings before starting poller.
 	sh.Navigate(string(shell.RouteSettings))
 	revBefore := sh.Rev.Get()
 	callsBefore := len(stub.CallOps())
 
-	st.ensureStreamPoller(sh, "sess-bg-1")
+	st.EnsureStreamPoller(sh, "sess-bg-1")
 	time.Sleep(60 * time.Millisecond)
 	wb.Close()
 

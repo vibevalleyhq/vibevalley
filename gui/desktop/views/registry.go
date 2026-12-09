@@ -1,27 +1,29 @@
 // Package views is Layer 4 of VibeValley's native desktop client (platform <- bridge <- shell <- views).
-// It implements every workbench view in pure Go on github.com/egoist/mygo@v1.0.0-beta.4, kit/ui,
-// and lock-free StateFeed slices from internal/desktop/bridge.
+// It assembles extracted page packages under gui/pages/* into a unified Workbench wired to shell.Shell.
 package views
 
 import (
 	"context"
-	"fmt"
-	"math"
-	"slices"
+	"encoding/json"
+	"os"
+	"strings"
 	"sync"
 	"time"
-	"vibevalley.dev/vibevalley/locales"
 
-	"github.com/egoist/mygo/style"
-	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesagents "vibevalley.dev/vibevalley/gui/pages/agents"
+	pagesboard "vibevalley.dev/vibevalley/gui/pages/board"
+	pageschannels "vibevalley.dev/vibevalley/gui/pages/channels"
 	pagesdashboard "vibevalley.dev/vibevalley/gui/pages/dashboard"
 	pagesdevtools "vibevalley.dev/vibevalley/gui/pages/devtools"
 	pagesfarm "vibevalley.dev/vibevalley/gui/pages/farm"
 	pagesinbox "vibevalley.dev/vibevalley/gui/pages/inbox"
 	pagesmedia "vibevalley.dev/vibevalley/gui/pages/media"
+	pagesnotes "vibevalley.dev/vibevalley/gui/pages/notes"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
+	pagessessions "vibevalley.dev/vibevalley/gui/pages/sessions"
 	pagessettings "vibevalley.dev/vibevalley/gui/pages/settings"
 	pagesvideo "vibevalley.dev/vibevalley/gui/pages/video"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -29,82 +31,31 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 // RouteRenderer renders a full workbench route inside the Shell's main content pane.
 type RouteRenderer func(w *Workbench, s *shell.Shell)
 
-// DragPhase models the explicit finite-state machine for Kanban card drag-and-drop.
-type DragPhase uint8
+// Type aliases preserving public symbols moved into gui/pages/*.
+type DragPhase = pagesboard.DragPhase
 
 const (
-	DragIdle DragPhase = iota
-	DragDragging
-	DragDropTarget
+	DragIdle       = pagesboard.DragIdle
+	DragDragging   = pagesboard.DragDragging
+	DragDropTarget = pagesboard.DragDropTarget
 )
 
-// BoardDragState tracks active Kanban card dragging across status columns.
-type BoardDragState struct {
-	Phase       DragPhase
-	IssueID     protocol.IssueId
-	FromStatus  protocol.IssueStatus
-	HoverStatus protocol.IssueStatus
+type BoardDragState = pagesboard.BoardDragState
+type LocalChatMessage = pageschannels.LocalChatMessage
+
+// SpawnProjectTerminal spawns a real interactive OS shell PTY via shell.SpawnTerminal.
+func SpawnProjectTerminal(cwd string, pal components.TerminalPalette, onWake func()) (*shell.PTYHandle, error) {
+	return shell.SpawnTerminal(cwd, pal, onWake)
 }
 
-// LocalChatMessage represents a pending or locally appended message in a channel timeline.
-type LocalChatMessage struct {
-	ID         string
-	Author     string
-	Body       string
-	NoteCardID string
-	Optimistic bool
-}
-
-// Workbench owns view-layer UI state across all routes without mutating server truth.
+// Workbench assembles standalone page instances and cross-page callbacks without mutating server truth.
 type Workbench struct {
 	mu sync.RWMutex
-
-	// Board & Issues
-	BoardFilter     *myui.Signal[string]
-	BoardMode       string // "kanban" | "list" | "schedule" | "calendar"
-	BoardScope      string // "all" | "active" | "backlog" | "closed"
-	BoardRepoFilter string
-	BoardFilterOpen bool
-	BoardHideClosed bool
-	SelectedIssueID protocol.IssueId
-	Drag            BoardDragState
-
-	// Sessions, Trajectory & Code Review
-	SelectedSessionID  string
-	SessionTab         string // "trajectory" | "terminal" | "files" | "diff"
-	SessionScope       string // "all" | "active"
-	SessionSearch      *myui.Signal[string]
-	SplitTermCWD       string
-	SplitTermSessionID string
-	SplitTerm          *projectPTYHandle
-	ViewerState        *surfaces.ViewerSurfaceState
-	ViewerFilePath     string
-	ViewerContent      string
-	ViewerOldContent   string
-	splitDiffPath      string
-	splitDiffOld       string
-	splitDiffNew       string
-	splitDiffLines     []widgets.DiffLine
-	splitDiffComputed  bool
-	WorkspaceFiles     []widgets.TreeItemNode
-	SelectedFileID     *myui.Signal[string]
-	SplitMode          string // "terminal" | "viewer"
-
-	// Channels & Orchestrator
-	SelectedChannelID string
-	ChannelSearch     *myui.Signal[string]
-	ChannelFilter     string // "all" | "channel" | "direct"
-	ChannelTab        string // "chat" | "issues" | "crons"
-	ChannelDraft      *myui.Signal[string]
-	LocalMessages     map[string][]LocalChatMessage
-	NextLocalMsgSeq   int64
 
 	// Extracted standalone pages
 	Farm      *pagesfarm.Page
@@ -116,23 +67,21 @@ type Workbench struct {
 	Inbox     *pagesinbox.Page
 	Dashboard *pagesdashboard.Page
 	Settings  *pagessettings.Page
+	Sessions  *pagessessions.Page
+	Board     *pagesboard.Page
+	Notes     *pagesnotes.Page
+	Channels  *pageschannels.Page
+	Projects  *pagesprojects.Page
 
 	// Optional per-instance overrides for Notes & Media routes.
 	NotesOverride RouteRenderer
 	MediaOverride RouteRenderer
 
-	// Per-Workbench view-state slots (VV-029: no global map[*Workbench]*... leaks).
-	channelExtra   *channelComposerExtra
-	projectsState  *projectsViewState
-	notesState     *notesViewState
-	boardExtra *boardExtraState
-	rpcTasks   *kitcore.TaskGroup
+	rpcTasks *kitcore.TaskGroup
 }
 
 // RunRPCAsync executes a Bridge.Call on the Workbench's TaskGroup with an explicit timeout
 // when running as a native app, and delivers the result back on the UI thread via s.Host.Update.
-// In headless test mode (!platform.IsAppRunning()), it executes synchronously with the same timeout
-// so deterministic UI tests observe immediate results without flaky sleeps.
 func (w *Workbench) RunRPCAsync(
 	s *shell.Shell,
 	name string,
@@ -178,116 +127,158 @@ func (w *Workbench) RunRPCAsync(
 // NewWorkbench initializes a Workbench with defaults matching VibeValley's native desktop shell.
 func NewWorkbench() *Workbench {
 	w := &Workbench{
-		BoardFilter:      myui.NewSignal(""),
-		BoardMode:        "kanban",
-		BoardScope:       "all",
-		SessionTab:       "trajectory",
-		SessionScope:     "all",
-		SessionSearch:    myui.NewSignal(""),
-		ViewerState:      surfaces.NewViewerSurfaceState(surfaces.ViewerDiff),
-		ViewerFilePath:   "internal/desktop/shell/shell.go",
-		ViewerOldContent: "func (s *Shell) RouteTitle() string {\n\treturn \"Board\"\n}\n",
-		ViewerContent:    "func (s *Shell) RouteTitle() string {\n\treturn string(s.Route)\n}\n",
-		WorkspaceFiles:   defaultWorkspaceTree(),
-		SelectedFileID:   myui.NewSignal("internal/desktop/shell/shell.go"),
-		SplitMode:        "terminal",
-		ChannelSearch:    myui.NewSignal(""),
-		ChannelFilter:    "all",
-		ChannelTab:       "chat",
-		ChannelDraft:     myui.NewSignal(""),
-		LocalMessages:    make(map[string][]LocalChatMessage),
-		Farm:             pagesfarm.New(),
-		DevTools:         pagesdevtools.New(),
-		Media:            pagesmedia.New(),
-		Video:            pagesvideo.New(),
-		Runtimes:         pagesruntimes.New(),
-		Agents:           pagesagents.New(),
-		Inbox:            pagesinbox.New(),
-		Dashboard:        pagesdashboard.New(),
-		Settings:         pagessettings.New(),
+		Farm:      pagesfarm.New(),
+		DevTools:  pagesdevtools.New(),
+		Media:     pagesmedia.New(),
+		Video:     pagesvideo.New(),
+		Runtimes:  pagesruntimes.New(),
+		Agents:    pagesagents.New(),
+		Inbox:     pagesinbox.New(),
+		Dashboard: pagesdashboard.New(),
+		Settings:  pagessettings.New(),
+		Sessions:  pagessessions.New(),
+		Board:     pagesboard.New(),
+		Notes:     pagesnotes.New(),
+		Channels:  pageschannels.New(),
+		Projects:  pagesprojects.New(),
 	}
-	w.Farm.OnOpenIssue = func(issueID protocol.IssueId) {
-		w.mu.Lock()
-		w.SelectedIssueID = issueID
-		w.mu.Unlock()
+
+	openMarkdownLink := func(s *shell.Shell, url string) {
+		handleDesktopMarkdownLink(s, url)
 	}
+	selectIssue := func(issueID protocol.IssueId) {
+		w.Board.SetSelectedIssue(issueID)
+	}
+	selectChannel := func(channelID string) {
+		w.Channels.SetSelectedChannel(channelID)
+	}
+	selectSession := func(sessionID string) {
+		w.Sessions.SetSelectedSession(sessionID)
+	}
+	hasProvider := func(s *shell.Shell) bool {
+		return w.Settings.HasConfiguredAIProvider(s)
+	}
+	renderNoProvider := func(s *shell.Shell, p components.Palette) {
+		w.Settings.RenderNoProviderOnboardingBanner(s, p)
+	}
+
+	w.Sessions.OnOpenMarkdownLink = openMarkdownLink
+	w.Farm.OnOpenIssue = selectIssue
 	w.Runtimes.OnOpenDashboardTab = func(tab string) {
 		w.Dashboard.SetTab(tab)
 	}
 	w.Agents.OnOpenChat = func(s *shell.Shell, agentID string) {
 		w.Dashboard.OpenOrchestratorChat(s, agentID)
 	}
-	w.Agents.OnSelectChannel = func(channelID string) {
-		w.mu.Lock()
-		w.SelectedChannelID = channelID
-		w.mu.Unlock()
-	}
-	w.Agents.OnSelectIssue = func(issueID protocol.IssueId) {
-		w.mu.Lock()
-		w.SelectedIssueID = issueID
-		w.mu.Unlock()
-	}
-	w.Inbox.OnSelectIssue = w.Agents.OnSelectIssue
-	w.Inbox.OnSelectChannel = w.Agents.OnSelectChannel
-	w.Inbox.OnSelectSession = func(sessionID string) {
-		w.mu.Lock()
-		w.SelectedSessionID = sessionID
-		w.mu.Unlock()
-	}
+	w.Agents.OnSelectChannel = selectChannel
+	w.Agents.OnSelectIssue = selectIssue
+
+	w.Inbox.OnSelectIssue = selectIssue
+	w.Inbox.OnSelectChannel = selectChannel
+	w.Inbox.OnSelectSession = selectSession
 	w.Inbox.OnSendChannelMessage = func(s *shell.Shell, channelID, text, noteCardID string) {
-		w.SendChannelMessage(s, channelID, text, noteCardID)
+		w.Channels.SendChannelMessage(s, channelID, text, noteCardID)
 	}
 	w.Inbox.OnCommentIssue = func(s *shell.Shell, issueID protocol.IssueId, text string) error {
-		return w.CommentOnBoardIssue(s, issueID, text)
+		return w.Board.CommentOnBoardIssue(s, issueID, text)
 	}
-	w.Dashboard.OnSelectIssue = w.Agents.OnSelectIssue
-	w.Dashboard.OnSelectChannel = w.Agents.OnSelectChannel
-	w.Dashboard.OnSelectSession = w.Inbox.OnSelectSession
+
+	w.Dashboard.OnSelectIssue = selectIssue
+	w.Dashboard.OnSelectChannel = selectChannel
+	w.Dashboard.OnSelectSession = selectSession
 	w.Dashboard.OnFilterBoardRepo = func(repo string) {
-		w.mu.Lock()
-		w.BoardRepoFilter = repo
-		w.mu.Unlock()
+		w.Board.SetRepoFilter(repo)
 	}
 	w.Dashboard.OnSetBoardScope = func(scope string) {
-		w.mu.Lock()
-		w.BoardScope = scope
-		w.mu.Unlock()
+		w.Board.SetScope(scope)
 	}
 	w.Dashboard.OnNewIssue = func(s *shell.Shell, status protocol.IssueStatus) {
-		w.TriggerNewIssueInLane(s, status)
+		w.Board.TriggerNewIssueInLane(s, status)
 	}
 	w.Dashboard.ArchivedInbox = func() map[string]bool {
 		return w.Inbox.ArchivedSnapshot()
 	}
-	return w
-}
 
-func (w *Workbench) activeProjectContext() (*projectsViewState, *projectRepoEntry, string) {
-	st := projectsStateFor(w)
-	if st == nil {
-		return nil, nil, ""
-	}
-	w.mu.RLock()
-	sid := w.SelectedSessionID
-	w.mu.RUnlock()
-	st.mu.Lock()
-	defer st.mu.Unlock()
-	var repo *projectRepoEntry
-	for _, r := range st.Repos {
-		if r.ID == st.ActiveRepoID {
-			repo = r
-			break
+	w.Board.OnOpenMarkdownLink = openMarkdownLink
+	w.Board.OnStartIssueInProjects = func(s *shell.Shell, iss protocol.Issue) {
+		prompt := pagesboard.BuildStartInProjectsPrompt(s, iss)
+		if sid := w.Projects.StartIssueSession(s, iss, prompt); sid != "" {
+			w.Sessions.SetSelectedSession(sid)
 		}
 	}
-	if repo == nil && len(st.Repos) > 0 {
-		repo = st.Repos[0]
+
+	w.Notes.OnSelectIssue = selectIssue
+	w.Notes.OnSelectSession = selectSession
+	w.Notes.OnOpenMarkdownLink = openMarkdownLink
+	w.Notes.OnOpenImageLightbox = func(s *shell.Shell, filePath, title string) {
+		openImageLightbox(s, filePath, title)
 	}
-	if sid == "" && repo != nil {
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			sid = sw.SessionID()
+	w.Notes.OnOpenShareCard = func(s *shell.Shell, title, text string) {
+		openShareCardStudio(s, ShareCardConfig{
+			Text:        text,
+			SourceLabel: strings.TrimSpace(title),
+			AuthorLabel: "Notes",
+			Timestamp:   time.Now().Format("2006.01.02 15:04"),
+		})
+	}
+	w.Notes.OnDispatchToProjectAgent = func(s *shell.Shell, prompt string) {
+		w.Projects.SetChatDraft(prompt)
+	}
+
+	w.Channels.OnSelectIssue = selectIssue
+	w.Channels.OnSelectSession = selectSession
+	w.Channels.OnOpenMarkdownLink = openMarkdownLink
+	w.Channels.OnOpenShareCard = func(s *shell.Shell, text, sourceLabel, authorLabel, timestamp string) {
+		openShareCardStudio(s, ShareCardConfig{
+			Text:        text,
+			SourceLabel: sourceLabel,
+			AuthorLabel: authorLabel,
+			Timestamp:   timestamp,
+		})
+	}
+	w.Channels.OnOpenImageShare = func(s *shell.Shell, raw []byte, alt, source, model string) {
+		openMarkdownImageShare(s, raw, alt, source, model)
+	}
+	w.Channels.OnSelectProjectRepo = func(repoName string) {
+		w.Projects.SelectRepoByName(repoName)
+	}
+	w.Channels.OnOpenProjectPrompt = func(s *shell.Shell, prompt string) {
+		w.Projects.SetChatDraft(prompt)
+	}
+	w.Channels.HasConfiguredProvider = hasProvider
+	w.Channels.RenderNoProviderBanner = renderNoProvider
+	w.Channels.OnClearConnectorOutbox = func(s *shell.Shell, connectorID string, keepLatest int64) {
+		_, _ = w.Settings.ConnectorClearOutbox(s, connectorID, keepLatest)
+	}
+	w.Channels.OnUpdateConnectorOutbox = func(s *shell.Shell, cfg protocol.ConnectorOutboxSettings) {
+		_ = w.Settings.UpdateConnectorOutboxSettings(s, cfg)
+	}
+
+	w.Projects.OnSelectSession = selectSession
+	w.Projects.OnOpenMarkdownLink = openMarkdownLink
+	w.Projects.OnOpenImageLightbox = func(s *shell.Shell, filePath, title string) {
+		openImageLightbox(s, filePath, title)
+	}
+	w.Projects.OnOpenShareCard = func(s *shell.Shell, req pagesprojects.ShareCardRequest) {
+		cfg := ShareCardConfig{
+			Text:          req.Text,
+			SourceLabel:   req.SourceLabel,
+			AuthorLabel:   req.AuthorLabel,
+			ModelLabel:    req.ModelLabel,
+			Timestamp:     req.Timestamp,
+			ImageRaw:      req.ImageRaw,
+			ImageName:     req.ImageName,
+			CustomCaption: req.CustomCaption,
 		}
+		if req.UseCameraStyle {
+			cfg.Style = ShareCardStyleCamera
+		}
+		openShareCardStudio(s, InferShareCardContext(cfg, nil, ""))
 	}
-	return st, repo, sid
+	w.Projects.HasConfiguredProvider = hasProvider
+	w.Projects.RenderNoProviderBanner = renderNoProvider
+
+	return w
 }
 
 // Bind wires this Workbench into a Shell's main view and split-pane hooks.
@@ -295,14 +286,7 @@ func (w *Workbench) Bind(s *shell.Shell) {
 	if s == nil {
 		return
 	}
-	if st := projectsStateFor(w); st != nil {
-		if s.SidebarWidthSig != nil {
-			st.SidebarWidth = s.SidebarWidthSig
-		}
-		if s.RightPaneWidthSig != nil {
-			st.RightPaneWidth = s.RightPaneWidthSig
-		}
-	}
+	w.Projects.BindShellWidths(s.SidebarWidthSig, s.RightPaneWidthSig)
 	s.ReactiveMainView = true
 	s.RenderMainView = func(sh *shell.Shell) { w.RenderRoute(sh) }
 	s.RenderSplitPane = func(sh *shell.Shell) { w.RenderSplitPane(sh) }
@@ -310,49 +294,31 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		renderShareCardStudioModal(s, p)
 		renderImageLightboxModal(s, p)
 	}
-	s.OnOpenQuickSwitcher = func() { w.OpenQuickSwitcher(s, true) }
+	s.OnOpenQuickSwitcher = func() { w.Channels.OpenQuickSwitcher(s, true) }
 	s.OnRouteFocusRestore = func(route shell.RouteID, _ string) {
-		if route != shell.RouteProjects {
-			return
-		}
-		if st := projectsStateFor(w); st != nil {
-			st.mu.Lock()
-			st.ComposerFocused = true
-			sig := st.ComposerFocusedSig
-			st.mu.Unlock()
-			if sig != nil {
-				sig.Set(true)
-			}
+		if route == shell.RouteProjects {
+			w.Projects.FocusComposer()
 		}
 	}
 	s.OnNewChat = func() {
 		s.Navigate(string(shell.RouteProjects))
-		if st, repo, _ := w.activeProjectContext(); st != nil && repo != nil {
-			st.openWorkspaceSessionRPC(s, repo, "")
-		}
+		w.Projects.OpenNewSession(s)
 	}
 	s.OnCreateShareCard = func() {
-		cfg := ShareCardConfig{SourceLabel: "VibeValley", Style: ShareCardStylePaper}
-		if st, repo, sid := w.activeProjectContext(); st != nil {
-			if repo != nil && repo.Name != "" {
-				cfg.SourceLabel = repo.Name
-			}
-			st.mu.Lock()
-			for _, ev := range slices.Backward(st.SessionEvents[sid]) {
-				if ev.Type == protocol.SessionEventTypeAssistantMessage && ev.Text != "" {
-					cfg.Text = ev.Text
-					break
-				}
-			}
-			cfg.ModelLabel = st.ActiveModel
-			st.mu.Unlock()
+		text, source, model := w.Projects.ActiveShareContext(w.Sessions.SelectedSession())
+		if source == "" {
+			source = "VibeValley"
 		}
-		openShareCardStudio(s, cfg)
+		openShareCardStudio(s, ShareCardConfig{
+			Text:        text,
+			SourceLabel: source,
+			ModelLabel:  model,
+			Style:       ShareCardStylePaper,
+		})
 	}
 	s.OnClearOutbox = func() { _, _ = w.Settings.ConnectorClearOutbox(s, "all", 0) }
 	s.OnCompactContext = func() {
-		if st, _, sid := w.activeProjectContext(); st != nil && sid != "" {
-			st.compactSessionRPC(s, sid)
+		if w.Projects.CompactActiveSession(s) {
 			return
 		}
 		if s.LocaleCode() == "en" {
@@ -362,366 +328,239 @@ func (w *Workbench) Bind(s *shell.Shell) {
 		}
 	}
 	s.OnOpenTerminal = func(cwd string) {
-		w.mu.Lock()
-		w.SplitMode = "terminal"
-		needReset := (cwd != "" && cwd != w.SplitTermCWD) || (w.SelectedSessionID != "" && w.SplitTermSessionID != w.SelectedSessionID)
-		if cwd != "" {
-			w.SplitTermCWD = cwd
-		}
-		if needReset && w.SplitTerm != nil {
-			w.SplitTerm.Close()
-			w.SplitTerm, w.SplitTermSessionID = nil, ""
-		}
-		w.mu.Unlock()
-		s.SetSplitPaneOpen(true)
-		s.Bump()
+		w.Sessions.OpenTerminal(s, cwd)
 	}
 	s.OnOpenFile = func(path string, _ int) {
 		openPathInSplitViewer(w, s, path)
 	}
-}
-
-func windowWidthOf(ctx *myui.Context) float32 {
-	if ctx != nil {
-		return ctx.Size().Get().Width
-	}
-	return 0
-}
-
-func trackSeqSig(sig *myui.Signal[int64]) {
-	if sig != nil {
-		_ = sig.Get()
+	s.OnOpenIslandTarget = func(target island.IslandClickTarget) {
+		w.openIslandTarget(s, target)
 	}
 }
 
-func trackShellRev(s *shell.Shell) {
-	if s != nil {
-		if s.Rev != nil {
-			_ = s.Rev.Get()
+func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTarget) {
+	if w == nil || s == nil {
+		return
+	}
+	switch target.Kind {
+	case island.IslandTargetInbox:
+		s.Navigate(string(shell.RouteInbox))
+	case island.IslandTargetWorkspaceSession:
+		if !w.Projects.FocusWorkspaceSession(s, target.SessionID, target.Repo, target.Cwd, target.Runtime) {
+			if target.SessionID != "" {
+				w.Sessions.SetSelectedSession(target.SessionID)
+				s.Navigate(string(shell.RouteSessions) + "/" + target.SessionID)
+			} else {
+				s.Navigate(string(shell.RouteProjects))
+			}
 		}
-		if s.ChromeRev != nil {
-			_ = s.ChromeRev.Get()
+	case island.IslandTargetChannel:
+		if target.ChannelID != "" {
+			w.Channels.SetSelectedChannel(target.ChannelID)
+			s.Navigate(string(shell.RouteChannels) + "/" + target.ChannelID)
+		} else {
+			s.Navigate(string(shell.RouteChannels))
+		}
+	case island.IslandTargetOrchestrator:
+		agentID := strings.TrimSpace(target.AgentID)
+		if agentID == "" {
+			agentID = "orchestrator"
+		}
+		directCh := ""
+		if s.Bridge != nil {
+			if collab := s.Bridge.Collab(); collab != nil && collab.Chat != nil {
+				for _, ch := range collab.Chat.Channels {
+					peerMatch := ch.Peer != nil && (*ch.Peer == agentID || *ch.Peer == "agent:"+agentID)
+					orchMatch := ch.Orchestrator != nil && *ch.Orchestrator == agentID
+					idMatch := strings.HasSuffix(ch.Id, ":"+agentID) || ch.Id == "direct:"+agentID
+					if ch.Type == protocol.ChannelTypeDirect && (peerMatch || orchMatch || idMatch) {
+						directCh = ch.Id
+						break
+					}
+				}
+			}
+		}
+		if directCh != "" {
+			w.Channels.SetSelectedChannel(directCh)
+			s.Navigate(string(shell.RouteChannels) + "/" + directCh)
+		} else if !platform.IsAppRunning() {
+			w.Dashboard.OpenOrchestratorChat(s, agentID)
+		} else {
+			s.Navigate(string(shell.RouteChannels))
+			w.RunRPCAsync(s, "island-open-orchestrator", 5*time.Second, "channel.direct.create", protocol.ChannelDirectCreateInput{Agent: agentID}, func(reply bridge.CallReply, err error) {
+				if err != nil || len(reply.Payload) == 0 {
+					return
+				}
+				var chID string
+				if json.Unmarshal(reply.Payload, &chID) == nil && strings.TrimSpace(chID) != "" {
+					w.Channels.SetSelectedChannel(strings.TrimSpace(chID))
+					s.Navigate(string(shell.RouteChannels) + "/" + strings.TrimSpace(chID))
+					s.Bump()
+				}
+			})
+		}
+	case island.IslandTargetSessionRun:
+		if !w.Projects.FocusExistingSession(s, target.SessionID) {
+			w.Sessions.SetSelectedSession(target.SessionID)
+			s.Navigate(string(shell.RouteSessions) + "/" + target.SessionID)
+		}
+	default:
+		if target.IssueID != "" {
+			w.Board.SetSelectedIssue(protocol.IssueId(target.IssueID))
+			s.Navigate(string(shell.RouteBoard) + "/" + target.IssueID)
+		} else {
+			s.Navigate(string(shell.RouteBoard))
 		}
 	}
+	s.Bump()
+}
+
+// Close closes all live PTY sessions, releases transient pixel buffers, and cancels all
+// background TaskGroups owned by the Workbench (VV-029).
+func (w *Workbench) Close() {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	rpcTG := w.rpcTasks
+	w.rpcTasks = nil
+	sessionsPg := w.Sessions
+	projectsPg := w.Projects
+	notesPg := w.Notes
+	videoPg := w.Video
+	boardPg := w.Board
+	channelsPg := w.Channels
+	agentsPg := w.Agents
+	runtimesPg := w.Runtimes
+	settingsPg := w.Settings
+	farmPg := w.Farm
+	dashPg := w.Dashboard
+	w.mu.Unlock()
+
+	if sessionsPg != nil {
+		sessionsPg.Close()
+	}
+	if rpcTG != nil {
+		_ = rpcTG.Shutdown(time.Second)
+	}
+	if projectsPg != nil {
+		projectsPg.Close()
+	}
+	if notesPg != nil {
+		notesPg.Close()
+	}
+	if videoPg != nil {
+		videoPg.Close()
+	}
+	if boardPg != nil {
+		boardPg.Close()
+	}
+	if channelsPg != nil {
+		channelsPg.Close()
+	}
+	if agentsPg != nil {
+		agentsPg.Close()
+	}
+	if runtimesPg != nil {
+		runtimesPg.Close()
+	}
+	if settingsPg != nil {
+		settingsPg.Close()
+	}
+	if dashPg != nil {
+		dashPg.Close()
+	}
+	if farmPg != nil {
+		farmPg.Close()
+	}
+}
+
+// ActiveTerminalGrid returns the live PTY grid dimensions and text for the workbench's active
+// `/projects` companion terminal (for VDP `shell.getTerminalGrid` inspection).
+func (w *Workbench) ActiveTerminalGrid() (cols, rows int, text string, ok bool) {
+	if w == nil || w.Projects == nil {
+		return 0, 0, "", false
+	}
+	return w.Projects.ActiveTerminalGrid()
+}
+
+// SendActiveTerminalInput writes raw bytes to the workbench's active `/projects` companion PTY
+// (for VDP `shell.sendTerminalInput` automation).
+func (w *Workbench) SendActiveTerminalInput(data []byte) error {
+	if w == nil || len(data) == 0 {
+		return nil
+	}
+	if w.Projects == nil {
+		return os.ErrNotExist
+	}
+	return w.Projects.SendActiveTerminalInput(data)
 }
 
 // RenderRoute dispatches the active shell.RouteID to its pure-Go mygo/ui view.
-// Every route manages its own fine-grained reactive subtrees with persistent ScrollContainers
-// mounted outside myui.Dynamic so slice ticks never destroy/reset scroll offsets or live inputs.
 func (w *Workbench) RenderRoute(s *shell.Shell) {
 	switch s.Route {
 	case shell.RouteProjects:
-		w.dispatchProjects(s)
+		w.Projects.Render(s)
 	case shell.RouteChannels:
-		w.renderChannelsView(s)
+		w.Channels.Render(s)
 	case shell.RouteNotes:
-		w.dispatchNotes(s)
+		if w.NotesOverride != nil {
+			w.NotesOverride(w, s)
+			return
+		}
+		w.Notes.Render(s)
 	case shell.RouteBoard:
-		w.renderBoardView(s)
+		w.Board.Render(s)
 	case shell.RouteVideo:
-		w.dispatchVideo(s)
+		w.Video.Render(s)
 	case shell.RouteDashboard:
-		w.dispatchDashboard(s)
+		w.Dashboard.Render(s)
 	case shell.RouteSessions:
-		w.renderSessionsView(s)
+		w.Sessions.Render(s)
 	case shell.RouteInbox:
 		w.Inbox.Render(s)
 	case shell.RouteMedia:
-		w.dispatchMedia(s)
+		if w.MediaOverride != nil {
+			w.MediaOverride(w, s)
+			return
+		}
+		w.Media.Render(s)
 	case shell.RouteFarm:
 		w.Farm.Render(s)
 	case shell.RouteRuntimes:
-		w.dispatchRuntimes(s)
+		w.Runtimes.Render(s)
 	case shell.RouteAgents:
-		w.dispatchAgents(s)
+		w.Agents.Render(s)
 	case shell.RouteSettings:
 		w.Settings.Render(s)
 	case shell.RouteDevTools:
 		w.DevTools.Render(s)
 	default:
-		w.renderBoardView(s)
+		w.Board.Render(s)
 	}
-}
-
-func (w *Workbench) dispatchDashboard(s *shell.Shell) { w.Dashboard.Render(s) }
-func (w *Workbench) dispatchProjects(s *shell.Shell)  { renderProjectsView(w, s) }
-func (w *Workbench) dispatchVideo(s *shell.Shell)     { w.Video.Render(s) }
-func (w *Workbench) dispatchRuntimes(s *shell.Shell)  { w.Runtimes.Render(s) }
-func (w *Workbench) dispatchAgents(s *shell.Shell)    { w.Agents.Render(s) }
-func (w *Workbench) dispatchNotes(s *shell.Shell) {
-	if w.NotesOverride != nil {
-		w.NotesOverride(w, s)
-		return
-	}
-	renderNotesView(w, s)
-}
-func (w *Workbench) dispatchMedia(s *shell.Shell) {
-	if w.MediaOverride != nil {
-		w.MediaOverride(w, s)
-		return
-	}
-	w.Media.Render(s)
 }
 
 // RenderSplitPane renders the right-hand split pane (GPU Terminal or File/Diff Viewer).
-// Uses DynamicOn for the terminal mode so the interactive Ghostty terminal view stays
-// mounted across unrelated s.Bump() ticks.
 func (w *Workbench) RenderSplitPane(s *shell.Shell) {
-	p := s.Env.Palette
-
-	myui.Column().
-		Label("workbench-split-pane").
-		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
-		Children(func() {
-			myui.Dynamic(func() {
-				_ = s.Rev.Get()
-				w.mu.RLock()
-				mode := w.SplitMode
-				w.mu.RUnlock()
-				components.Toolbar(p, func() {
-					segmentedTabs([]labeledSegment{
-						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
-						{ID: "viewer", Display: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
-					}, mode, false, func(next string) {
-						w.mu.Lock()
-						w.SplitMode = next
-						w.mu.Unlock()
-						s.Bump()
-					}, p)
-				}, func() {
-					components.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
-						s.SetSplitPaneOpen(false)
-						s.Bump()
-					})
-				})
-			})
-
-			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Padding(10)).Children(func() {
-				myui.DynamicOn(func() bool {
-					_ = s.Rev.Get()
-					w.mu.RLock()
-					isTerm := w.SplitMode == "terminal"
-					w.mu.RUnlock()
-					return isTerm
-				}, func(isTerm bool) {
-					if isTerm {
-						w.renderSplitTerminalView(s, p)
-						return
-					}
-					myui.Dynamic(func() {
-						_ = s.Rev.Get()
-						w.mu.Lock()
-						filePath := w.ViewerFilePath
-						content := w.ViewerContent
-						oldContent := w.ViewerOldContent
-						var diffLines []widgets.DiffLine
-						if w.splitDiffComputed && w.splitDiffPath == filePath && w.splitDiffOld == oldContent && w.splitDiffNew == content {
-							diffLines = w.splitDiffLines
-						} else {
-							w.mu.Unlock()
-							computed := widgets.ComputeLineDiff(oldContent, content)
-							w.mu.Lock()
-							w.splitDiffPath = filePath
-							w.splitDiffOld = oldContent
-							w.splitDiffNew = content
-							w.splitDiffLines = computed
-							w.splitDiffComputed = true
-							diffLines = computed
-						}
-						w.mu.Unlock()
-						surfaces.ViewerSurface(p, w.ViewerState, surfaces.ViewerSurfaceOptions{
-							FilePath:    filePath,
-							Language:    detectShikiLanguage(filePath),
-							Content:     content,
-							OldContent:  oldContent,
-							DiffLines:   diffLines,
-							LayoutCache: s.Env.LayoutCache,
-							Highlight:   widgets.ShikiHighlight,
-							Width:       396,
-						})
-					})
-				})
-			})
-		})
+	w.Sessions.RenderSplitPane(s)
 }
 
-func renderPlaceholderRoute(s *shell.Shell, title, icon, subtitle string) {
-	p := s.Env.Palette
-	myui.Column().
-		Label("placeholder-"+icon).
-		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Background(p.Page)).
-		Children(func() {
-			components.Icon(icon, 24, p.Muted)
-			myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(16), style.FontWeight(600), style.TextColor(p.Ink))
-			myui.Text(subtitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
-		})
+// OpenNotesLibrary opens the Notes library view.
+func (w *Workbench) OpenNotesLibrary(s *shell.Shell) {
+	w.Notes.OpenLibrary(s)
 }
 
-// viewHeader renders a single Papertrails 44px toolbar shared across auxiliary workbench routes.
-func viewHeader(p components.Palette, icon, title, subtitle string, right func()) {
-	components.Toolbar(p, func() {
-		if icon != "" {
-			components.Icon(icon, 14, p.Muted)
-		}
-		myui.Text(title).Style(
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(13),
-			style.FontWeight(600),
-			style.TextColor(p.Ink),
-			style.SingleLine(true),
-		)
-		if subtitle != "" {
-			components.PillBadge(subtitle, p)
-		}
-	}, right)
+// OpenNotesMediaRecord opens the Notes media record view.
+func (w *Workbench) OpenNotesMediaRecord(s *shell.Shell) {
+	w.Notes.OpenMediaRecord(s)
 }
 
-func formatCount(n int) string {
-	return fmt.Sprintf("%d", n)
+// SendChannelMessage forwards a channel message send to the Channels page.
+func (w *Workbench) SendChannelMessage(s *shell.Shell, channelID, text, noteCardID string) {
+	w.Channels.SendChannelMessage(s, channelID, text, noteCardID)
 }
 
-// labeledSegment pairs a localized visible label with a stable accessibility/test label
-// so Papertrails Chinese UI and automated English label lookups both resolve cleanly.
-type labeledSegment struct {
-	ID        string
-	Display   string
-	TestLabel string
-	Icon      string
-	Count     int
-}
-
-func segmentedTabs(options []labeledSegment, activeID string, block bool, onChange func(id string), p components.Palette) myui.Element {
-	segOpts := make([]components.SegmentedOption, len(options))
-	for i, opt := range options {
-		lbl := opt.Display
-		if opt.Count > 0 {
-			lbl = fmt.Sprintf("%s %d", opt.Display, opt.Count)
-		}
-		segOpts[i] = components.SegmentedOption{
-			ID:        opt.ID,
-			Label:     lbl,
-			TestLabel: opt.TestLabel,
-			Icon:      opt.Icon,
-		}
-	}
-	if block {
-		return components.SegmentedControlBlock(segOpts, activeID, onChange, p)
-	}
-	return components.SegmentedControl(segOpts, activeID, onChange, p)
-}
-
-// statusMark paints VibeValley's Linear-inspired circular status ring/pie glyph
-// matching apps/mac/ui/features/issue/views/Marks.tsx 1:1.
-func statusMark(status protocol.IssueStatus, size float32, p components.Palette) myui.Element {
-	if size <= 0 {
-		size = 14
-	}
-	return myui.Box().Style(
-		style.Width(size),
-		style.Height(size),
-		style.NoShrink(true),
-	).Draw(func(pt *myui.Painter, r myui.Rect) {
-		cx := r.X + r.W*0.5
-		cy := r.Y + r.H*0.5
-		rad := min(r.W, r.H)*0.5 - 1.2
-		switch status {
-		case protocol.IssueStatusBacklog:
-			// Dashed circle (8 warm muted arcs).
-			const segs = 8
-			for i := range segs {
-				a0 := float64(i)*2*math.Pi/segs - math.Pi/2
-				a1 := a0 + (2*math.Pi/segs)*0.55
-				var arc myui.Path
-				arc.MoveTo(cx+rad*float32(math.Cos(a0)), cy+rad*float32(math.Sin(a0)))
-				arc.LineTo(cx+rad*float32(math.Cos((a0+a1)*0.5)), cy+rad*float32(math.Sin((a0+a1)*0.5)))
-				arc.LineTo(cx+rad*float32(math.Cos(a1)), cy+rad*float32(math.Sin(a1)))
-				pt.StrokePath(&arc, 1.4, p.Muted)
-			}
-		case protocol.IssueStatusTodo:
-			var ring myui.Path
-			ring.Circle(cx, cy, rad)
-			pt.StrokePath(&ring, 1.5, p.Muted)
-		case protocol.IssueStatusInProgress:
-			var ring myui.Path
-			ring.Circle(cx, cy, rad)
-			pt.StrokePath(&ring, 1.5, p.Water)
-			fillPieWedge(pt, cx, cy, rad-2.1, 0.5, p.Water)
-		case protocol.IssueStatusInReview:
-			var ring myui.Path
-			ring.Circle(cx, cy, rad)
-			pt.StrokePath(&ring, 1.5, p.Wheat)
-			fillPieWedge(pt, cx, cy, rad-2.1, 0.75, p.Wheat)
-		case protocol.IssueStatusDone:
-			var disc myui.Path
-			disc.Circle(cx, cy, rad+0.4)
-			pt.FillPath(&disc, p.Leaf)
-			u := rad * 0.48
-			var check myui.Path
-			check.MoveTo(cx-u, cy)
-			check.LineTo(cx-u*0.25, cy+u*0.72)
-			check.LineTo(cx+u, cy-u*0.62)
-			pt.StrokePath(&check, 1.5, p.Page)
-		default:
-			var disc myui.Path
-			disc.Circle(cx, cy, rad+0.4)
-			pt.FillPath(&disc, p.Muted)
-			u := rad * 0.42
-			var x1 myui.Path
-			x1.MoveTo(cx-u, cy-u)
-			x1.LineTo(cx+u, cy+u)
-			pt.StrokePath(&x1, 1.4, p.Page)
-			var x2 myui.Path
-			x2.MoveTo(cx+u, cy-u)
-			x2.LineTo(cx-u, cy+u)
-			pt.StrokePath(&x2, 1.4, p.Page)
-		}
-	})
-}
-
-func fillPieWedge(pt *myui.Painter, cx, cy, radius float32, frac float64, col style.Color) {
-	if radius <= 0 || frac <= 0 {
-		return
-	}
-	steps := max(10, int(frac*28))
-	var wedge myui.Path
-	wedge.MoveTo(cx, cy)
-	start := -math.Pi / 2
-	sweep := frac * 2 * math.Pi
-	for i := 0; i <= steps; i++ {
-		ang := start + sweep*float64(i)/float64(steps)
-		wedge.LineTo(cx+radius*float32(math.Cos(ang)), cy+radius*float32(math.Sin(ang)))
-	}
-	wedge.Close()
-	pt.FillPath(&wedge, col)
-}
-
-func softChip(text string, bg, border, fg style.Color, iconName string, iconColor style.Color) myui.Element {
-	attrs := []style.Attr{
-		style.NoShrink(true),
-		style.Align(style.Center),
-		style.Gap(3),
-		style.Radius(components.DefaultRadii.SM),
-		style.Background(bg),
-		style.PaddingX(6),
-		style.PaddingY(1),
-	}
-	if border.A > 0 {
-		attrs = append(attrs, style.BorderWidth(1), style.BorderColor(border))
-	}
-	return myui.Row().Style(attrs...).Children(func() {
-		if iconName != "" {
-			components.Icon(iconName, 10, iconColor)
-		}
-		myui.Text(text).Style(
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(11),
-			style.FontWeight(400),
-			style.TextColor(fg),
-			style.SingleLine(true),
-		)
-	})
-}
-
-func countPill(n int, p components.Palette) myui.Element {
-	return components.CountPill(fmt.Sprintf("%d", n), false, p)
+// OpenQuickSwitcher opens the Channels quick switcher.
+func (w *Workbench) OpenQuickSwitcher(s *shell.Shell, open bool) {
+	w.Channels.OpenQuickSwitcher(s, open)
 }

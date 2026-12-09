@@ -1,0 +1,689 @@
+package notes
+
+import (
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+// Render renders the 3-column Papertrails /notes workbench.
+func (st *Page) Render(s *shell.Shell) {
+	if st == nil || s == nil {
+		return
+	}
+	p := s.Env.Palette
+	st.ensureSignalsInitialized()
+	st.scheduleNotesBootstrap(s)
+
+	myui.Row().
+		Label("notes-workbench").
+		Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+		Children(func() {
+			// Column 1: Left 240px warm Papertrails sidebar (tracks chromeRev + shell.Rev; never remounts active block editor!)
+			myui.Dynamic(func() {
+				if st.chromeRev != nil {
+					_ = st.chromeRev.Get()
+				}
+				if s != nil && s.Rev != nil {
+					_ = s.Rev.Get()
+				}
+				st.scheduleNotesBootstrap(s)
+				snap := st.snapshotNotesChrome()
+				renderNotesSidebar(p, s, st, snap.entries, snap.activeEntry.ID, snap.activeTab, snap.favOnly, snap.searchOpen, snap.newMenuOpen, snap.collapsed)
+			})
+
+			// Columns 2 + 3: Top 44px document bar + content canvas & optional drawers/popovers
+			myui.Column().
+				Label("notes-main-pane").
+				Style(style.Grow(1), style.Height(style.Percent(100)), style.Background(p.Page)).
+				Children(func() {
+					// Top bar + popovers subscribe to chromeRev only.
+					myui.Dynamic(func() {
+						if st.chromeRev != nil {
+							_ = st.chromeRev.Get()
+						}
+						if s != nil && s.Rev != nil {
+							_ = s.Rev.Get()
+						}
+						snap := st.snapshotNotesChrome()
+						switch snap.activeTab {
+						case notesTabLibrary:
+							renderNotesLibraryTopBar(p, s, st)
+						case notesTabMedia:
+							renderNotesMediaTopBar(p, s, st, snap.activeEntry, snap.activeVersion)
+						default:
+							renderNotesTopBar(p, s, st, snap.activeEntry, snap.activeTab, snap.activeVersion, len(snap.pendingSugs))
+						}
+						if snap.moreMenuOpen {
+							renderNotesMorePopover(p, s, st, snap.activeEntry)
+						}
+						st.mu.Lock()
+						backlinksOpen := st.uxLocked().BacklinksOpen
+						st.mu.Unlock()
+						if backlinksOpen {
+							renderNotesBacklinksPopover(p, s, st, snap.activeEntry)
+						}
+						if snap.coverPickerOpen {
+							renderNotesCoverPicker(p, s, st, snap.activeEntry)
+						}
+						if snap.slashMenuOpen {
+							renderNotesSlashMenu(p, s, st, snap.activeEntry)
+						}
+						if snap.unfurlOpen {
+							renderNotesUnfurlBar(p, s, st, snap.activeEntry)
+						}
+						if snap.assetPanelOpen {
+							renderNotesAssetDrawer(p, s, st, snap.activeEntry)
+						}
+					})
+
+					// Main body + optional right drawer (Revisions History / Directory Files)
+					myui.Row().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100))).Children(func() {
+						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).Children(func() {
+							renderNotesTabBody(p, s, st)
+						})
+
+						myui.Dynamic(func() {
+							if st.chromeRev != nil {
+								_ = st.chromeRev.Get()
+							}
+							snap := st.snapshotNotesChrome()
+							if snap.historyOpen {
+								renderNotesHistoryDrawer(p, s, st, snap.activeEntry)
+							}
+							if snap.filesDrawerOpen {
+								renderNotesFilesDrawer(p, s, st, snap.activeEntry)
+							}
+						})
+					})
+				})
+		})
+}
+
+func renderNotesBasePersistent(p components.Palette, s *shell.Shell, st *Page) {
+	myui.DynamicOn(func() string {
+		if st.docRev != nil {
+			_ = st.docRev.Get()
+		}
+		snap := st.snapshotNotesDoc()
+		st.mu.Lock()
+		vk := st.BaseViewKind
+		st.mu.Unlock()
+		return snap.activeEntry.ID + "|" + string(vk)
+	}, func(key string) {
+		noteID, _, _ := strings.Cut(key, "|")
+		renderNotesBaseView(p, s, st, noteID)
+	})
+}
+
+func renderNotesTabBody(p components.Palette, s *shell.Shell, st *Page) {
+	myui.DynamicOn(func() notesTab {
+		if st.docRev != nil {
+			_ = st.docRev.Get()
+		}
+		return st.snapshotNotesDoc().activeTab
+	}, func(tab notesTab) {
+		if tab == notesTabMarkdown {
+			s.PersistentScroll(p, "notes:markdown", func() {
+				if st.docRev != nil {
+					_ = st.docRev.Get()
+				}
+				renderNotesMarkdownPane(p, s, st, st.snapshotNotesDoc().mdSource)
+			})
+			return
+		}
+		if tab == notesTabBase {
+			myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).Children(func() {
+				renderNotesBasePersistent(p, s, st)
+			})
+			return
+		}
+		myui.Dynamic(func() {
+			if st.docRev != nil {
+				_ = st.docRev.Get()
+			}
+			snap := st.snapshotNotesDoc()
+			switch tab {
+			case notesTabWhiteboard:
+				myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).Children(func() { renderNotesWhiteboardView(p, s, st) })
+			case notesTabChart:
+				renderNotesChartPane(p, s, snap.chartSpec)
+			case notesTabDolly:
+				renderNotesDollyPane(p, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
+			case notesTabLibrary:
+				renderNotesLibraryGallery(p, s, st, snap.entries)
+			case notesTabMedia:
+				renderNotesMediaView(p, s, st, snap.activeEntry)
+			default:
+				renderNotesDocWithOutline(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
+			}
+		})
+	})
+}
+
+func renderNotesSidebar(
+	p components.Palette,
+	s *shell.Shell,
+	st *Page,
+	entries []noteEntry,
+	selectedID string,
+	activeTab notesTab,
+	favOnly bool,
+	searchOpen bool,
+	newMenuOpen bool,
+	collapsed map[string]bool,
+) {
+	myui.Dynamic(func() {
+		q := strings.ToLower(strings.TrimSpace(st.SearchQuery.Get()))
+
+		// Build parent -> children map for hierarchical tree rendering
+		childrenByParent := make(map[string][]noteEntry)
+		var roots []noteEntry
+		for _, e := range entries {
+			if favOnly && !e.Favorite && e.ID != selectedID {
+				continue
+			}
+			if q != "" && !strings.Contains(strings.ToLower(e.Title), q) {
+				continue
+			}
+			if e.ParentID == "" {
+				roots = append(roots, e)
+			} else {
+				childrenByParent[e.ParentID] = append(childrenByParent[e.ParentID], e)
+			}
+		}
+
+		myui.Column().
+			Label("notes-pagetree-sidebar").
+			Style(
+				style.Width(240),
+				style.NoShrink(true),
+				style.Height(style.Percent(100)),
+				style.Background(p.Side),
+				style.BorderWidth(0, 1, 0, 0),
+				style.BorderColor(p.Line),
+			).
+			Children(func() {
+				// Top header row (44px, windowDrag)
+				myui.Row().
+					DragWindow().
+					Style(
+						style.Height(44),
+						style.PaddingX(10),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+						style.BorderWidth(0, 0, 1, 0),
+						style.BorderColor(p.Line),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							components.IconButton("sidebar", locales.NotesToggleSidebar(), false, p)
+							myui.Text(locales.NotesNotes()).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(13),
+								style.FontWeight(600),
+								style.TextColor(p.Ink),
+								style.SingleLine(true),
+							)
+						})
+						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+							components.IconButton("search", locales.NotesSearchNotes(), searchOpen, p).
+								OnClick(func() {
+									st.mu.Lock()
+									st.SearchOpen = !st.SearchOpen
+									st.mu.Unlock()
+									st.bump(s)
+								})
+							components.ActionButtonWithIcon("add", locales.NotesNew(), components.ButtonPrimary, p).Label("notes-new-note").OnClick(func() {
+								st.mu.Lock()
+								st.NewMenuOpen = !st.NewMenuOpen
+								st.mu.Unlock()
+								st.bump(s)
+							})
+						})
+					})
+
+				// Real + 新建 menu dropdown (Doc / Base / Whiteboard / Sub-page -> note.create)
+				if newMenuOpen {
+					myui.Column().
+						Label("notes-new-menu").
+						Style(
+							style.Padding(6),
+							style.Gap(2),
+							style.Background(p.Page),
+							style.BorderWidth(0, 0, 1, 0),
+							style.BorderColor(p.Line),
+							style.NoShrink(true),
+						).
+						Children(func() {
+							items := []struct {
+								label  string
+								text   string
+								icon   string
+								ty     protocol.NoteType
+								parent string
+							}{
+								{"notes-new-doc", locales.NotesNewDoc(), "notes", protocol.NoteTypeDoc, ""},
+								{"notes-new-base", locales.NotesNewBase(), "catalog", protocol.NoteTypeBase, ""},
+								{"notes-new-canvas", locales.NotesNewWhiteboard(), "idea", protocol.NoteTypeCanvas, ""},
+								{"notes-new-subpage", locales.NotesNewSubPage(), "add", protocol.NoteTypeDoc, selectedID},
+							}
+							for _, it := range items {
+								cur := it
+								myui.ButtonBase().
+									Label(cur.label).
+									Style(
+										style.Direction(style.Horizontal),
+										style.Width(style.Percent(100)),
+										style.Height(28),
+										style.PaddingX(8),
+										style.Gap(7),
+										style.Align(style.Center),
+										style.Justify(style.Start),
+										style.Radius(components.DefaultRadii.MD),
+										style.Hover(style.Background(p.Hover)),
+										style.Cursor(style.CursorPointer),
+									).
+									OnClick(func() {
+										st.createNoteRPC(s, "", cur.ty, cur.parent)
+									}).
+									Children(func() {
+										components.Icon(cur.icon, 13, p.Muted)
+										myui.Text(cur.text).Style(
+											style.Font(components.DefaultTypography.Sans),
+											style.FontSize(12),
+											style.FontWeight(500),
+											style.TextColor(p.Ink),
+											style.SingleLine(true),
+										)
+									})
+							}
+						})
+				}
+
+				// "全部最近" row + divider
+				myui.Column().
+					Style(
+						style.Padding(8, 8, 4, 8),
+						style.Gap(8),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						rowBg := style.Transparent
+						if favOnly || activeTab == notesTabLibrary {
+							rowBg = p.Selected
+						}
+						myui.ButtonBase().
+							Label("notes-filter-favorites").
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Height(32),
+								style.PaddingX(8),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.Justify(style.SpaceBetween),
+								style.Radius(components.DefaultRadii.MD),
+								style.Background(rowBg),
+								style.Hover(style.Background(p.Hover)),
+								style.Cursor(style.CursorPointer),
+							).
+							OnClick(func() {
+								st.mu.Lock()
+								st.FavoritesOnly = !st.FavoritesOnly
+								if st.ActiveTab == notesTabLibrary {
+									st.ActiveTab = notesTabEditor
+								} else {
+									st.ActiveTab = notesTabLibrary
+								}
+								st.mu.Unlock()
+								st.bump(s)
+							}).
+							Children(func() {
+								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+									components.Icon("catalog", 14, p.Muted)
+									lbl := locales.NotesAllRecent()
+									if favOnly && activeTab != notesTabLibrary {
+										lbl = locales.NotesStarred()
+									}
+									myui.Text(lbl).Style(
+										style.Font(components.DefaultTypography.Sans),
+										style.FontSize(13),
+										style.FontWeight(500),
+										style.TextColor(p.Muted),
+										style.SingleLine(true),
+									)
+								})
+							})
+						myui.Box().Style(style.Width(style.Percent(100)), style.Height(1), style.Background(p.Line))
+					})
+
+				// Inline search bar when opened
+				if searchOpen || q != "" {
+					myui.Box().Style(style.PaddingX(10), style.PaddingTop(6), style.NoShrink(true)).Children(func() {
+						components.SearchFieldWithHint(st.SearchQuery, locales.NotesFilterNotes(), "", p).Style(style.Width(style.Percent(100)))
+					})
+				}
+
+				// Collapsible 页面树 section header
+				myui.Row().
+					Style(
+						style.Height(36),
+						style.Padding(6, 12, 2, 15),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						myui.Text(locales.NotesPageTree()).Style(
+							style.Font(components.DefaultTypography.Sans),
+							style.FontSize(11),
+							style.FontWeight(500),
+							style.TextColor(p.Faint),
+							style.SingleLine(true),
+						)
+						components.IconButton("add", locales.NotesNewPage(), false, p).
+							Label("notes-tree-quick-add").
+							OnClick(func() {
+								st.createNoteRPC(s, "", protocol.NoteTypeDoc, "")
+							})
+					})
+
+				// Scrollable tree rows
+				myui.Column().
+					Style(style.Grow(1), style.Overflow(style.Scroll), style.Padding(0, 8, 16, 8), style.Gap(2)).
+					Children(func() {
+						for _, root := range roots {
+							r := root
+							kids := childrenByParent[r.ID]
+							renderNoteTreeRow(p, s, st, r, 0, len(kids) > 0, !collapsed[r.ID], r.ID == selectedID)
+							if len(kids) > 0 && !collapsed[r.ID] {
+								for _, kid := range kids {
+									k := kid
+									renderNoteTreeRow(p, s, st, k, 1, false, false, k.ID == selectedID)
+								}
+							}
+						}
+					})
+			})
+	})
+}
+
+func renderNoteTreeRow(p components.Palette, s *shell.Shell, st *Page, entry noteEntry, depth int, hasKids, expanded, active bool) {
+	st.mu.Lock()
+	ux := st.uxLocked()
+	isRenaming, isMoving, renameDraft := ux.RenamingNoteID == entry.ID, ux.MovingNoteID == entry.ID, ux.RenameDraft
+	entriesCopy := append([]noteEntry(nil), st.Entries...)
+	st.mu.Unlock()
+
+	padLeft := float32(11 + depth*12)
+	if isRenaming {
+		myui.Row().Label("note-tree-rename-row-"+entry.ID).Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingLeft(padLeft), style.PaddingRight(6), style.Gap(4), style.Align(style.Center)).Children(func() {
+			inp := myui.TextInput(renameDraft)
+			inp.Label("note-tree-rename-input-" + entry.ID)
+			inp.Style(style.Grow(1), style.Height(24), style.PaddingX(6), style.Radius(components.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Accent), style.FontSize(12), style.TextColor(p.Ink)).AutoFocus(myui.FocusOptions{PreventScroll: true})
+			inp.OnSubmit(func() { st.optimisticRenameNoteRPC(s, entry.ID, renameDraft.Get()) })
+			components.CompactIconButton("check", locales.CommonSave(), components.CompactToneDefault, p).Label("note-tree-rename-confirm-" + entry.ID).OnClick(func() { st.optimisticRenameNoteRPC(s, entry.ID, renameDraft.Get()) })
+			components.CompactIconButton("close", locales.CommonCancel(), components.CompactToneDefault, p).Label("note-tree-rename-cancel-" + entry.ID).OnClick(func() {
+				st.mu.Lock()
+				st.uxLocked().RenamingNoteID = ""
+				st.mu.Unlock()
+				st.bumpChrome(s)
+			})
+		})
+		return
+	}
+
+	bg, fg := style.Transparent, p.Muted
+	if active {
+		bg, fg = p.Selected, p.Ink
+	}
+	maxRunes := 16
+	if active {
+		maxRunes = 10
+	} else if depth == 0 && !hasKids {
+		maxRunes = 17
+	}
+	rowEl := myui.ButtonBase().Label("note-tree-"+entry.ID).
+		Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(28), style.PaddingLeft(padLeft), style.PaddingRight(6), style.Gap(4), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(components.DefaultRadii.MD), style.Background(bg), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+		OnClick(func() { st.selectAndLoadNoteRPC(s, entry) }).
+		Children(func() {
+			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+				components.Icon(noteEntryIconName(entry), 13, fg)
+				myui.Text(nfTruncateRunes(entry.Title, maxRunes)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+			})
+			if active {
+				myui.Row().Style(style.Gap(2), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+					components.CompactIconButton("edit", "重命名", components.CompactToneDefault, p).Label("note-tree-rename-" + entry.ID).OnClick(func() { st.beginRenameNote(s, entry) })
+					components.CompactIconButton("folder", "移动目录", components.CompactToneDefault, p).Label("note-tree-move-" + entry.ID).OnClick(func() {
+						st.mu.Lock()
+						ux := st.uxLocked()
+						if ux.MovingNoteID == entry.ID {
+							ux.MovingNoteID = ""
+						} else {
+							ux.MovingNoteID = entry.ID
+						}
+						st.mu.Unlock()
+						st.bumpChrome(s)
+					})
+					components.CompactIconButton("delete", locales.CommonDelete(), components.CompactToneDanger, p).Label("note-tree-delete-" + entry.ID).OnClick(func() { st.softDeleteNoteRPC(s, entry) })
+				})
+			}
+			if hasKids {
+				chevIcon := "next"
+				if expanded {
+					chevIcon = "choose"
+				}
+				myui.ButtonBase().Label("note-tree-toggle-"+entry.ID).Style(style.Width(16), style.Height(16), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+					OnClick(func() {
+						st.mu.Lock()
+						st.TreeCollapsed[entry.ID] = !st.TreeCollapsed[entry.ID]
+						st.mu.Unlock()
+						st.bump(s)
+					}).
+					Children(func() { components.Icon(chevIcon, 11, p.Faint) })
+			}
+		})
+	rowEl.ContextMenu(func(m *myui.Menu) {
+		renLbl, movLbl, delLbl := "重命名", "移动到目录...", "移至回收站"
+		if notesIsEn(s) {
+			renLbl, movLbl, delLbl = "Rename", "Move to folder...", "Move to Trash"
+		}
+		m.Item(renLbl).OnClick(func() { st.beginRenameNote(s, entry) })
+		m.Item(movLbl).OnClick(func() {
+			st.mu.Lock()
+			st.uxLocked().MovingNoteID = entry.ID
+			st.mu.Unlock()
+			st.bumpChrome(s)
+		})
+		m.Separator()
+		m.Item(delLbl).OnClick(func() { st.softDeleteNoteRPC(s, entry) })
+	})
+	if isMoving {
+		myui.Column().Label("note-tree-move-picker-"+entry.ID).Style(style.Padding(6), style.Gap(3), style.MarginLeft(padLeft), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+			rootLbl := "移至根目录"
+			if notesIsEn(s) {
+				rootLbl = "Move to root"
+			}
+			components.ActionButton(rootLbl, components.ButtonGhost, p).Label("note-tree-move-target-root").OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, "") })
+			for _, cand := range entriesCopy {
+				c := cand
+				if c.ID == entry.ID || c.ParentID != "" {
+					continue
+				}
+				components.ActionButton(nfTruncateRunes(c.Title, 14), components.ButtonGhost, p).Label("note-tree-move-target-" + c.ID).OnClick(func() { st.optimisticMoveNoteRPC(s, entry.ID, c.ID) })
+			}
+		})
+	}
+}
+
+func renderNotesTopBar(p components.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeTab notesTab, activeVersion int64, pendingCount int) {
+	st.mu.Lock()
+	outlineHidden := st.uxLocked().OutlineHidden
+	saveErr, savedSeq, isDirty, saving := st.lastEditError, st.lastSavedSeq, st.editDirty, st.savingInFlight
+	st.mu.Unlock()
+	backlinks := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
+
+	myui.Row().Label("notes-doc-topbar").DragWindow().Style(style.Width(style.Percent(100)), style.Height(44), style.PaddingX(16), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Background(p.Page), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
+		// #018 High-frequency items 1 & 2: Title + Save Status (with version history trigger)
+		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+			topIcon := noteEntryIconName(activeEntry)
+			if activeTab == notesTabWhiteboard {
+				topIcon = "idea"
+			}
+			components.Icon(topIcon, 15, p.Muted)
+			myui.Text(nfTruncateRunes(activeEntry.Title, 32)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+			verLabel := locales.NotesVersionLabel(int(activeVersion))
+			statusTxt, statusColor := verLabel, p.Faint
+			if saveErr != "" {
+				statusTxt, statusColor = nfTruncateRunes(saveErr, 28), p.Berry
+			} else if saving {
+				statusTxt = "保存中..."
+				if notesIsEn(s) {
+					statusTxt = "Saving..."
+				}
+			} else if isDirty {
+				statusTxt = "未保存 · " + verLabel
+				if notesIsEn(s) {
+					statusTxt = "Unsaved · " + verLabel
+				}
+			} else if savedSeq > 0 && activeTab == notesTabEditor {
+				statusTxt = locales.NotesSaved() + " · " + verLabel
+			}
+			myui.ButtonBase().Label("notes-history-trigger").Style(style.Direction(style.Horizontal), style.Height(22), style.PaddingX(6), style.Align(style.Center), style.Radius(components.DefaultRadii.SM), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.NoShrink(true)).
+				OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) }).
+				Children(func() {
+					myui.Text(statusTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(statusColor), style.SingleLine(true))
+				})
+		})
+
+		// #018 High-frequency items 3 & 4: Outline toggle + Share Card + More menu (+ #095 backlinks pill)
+		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+			if activeTab != notesTabEditor && activeTab != notesTabWhiteboard {
+				components.SegmentedControl([]components.SegmentedOption{
+					{ID: string(notesTabEditor), TestLabel: "notes-tab-editor", Label: locales.NotesDoc()},
+					{ID: string(notesTabBase), TestLabel: "notes-tab-base", Label: "Base"},
+					{ID: string(notesTabWhiteboard), TestLabel: "notes-tab-whiteboard", Label: locales.NotesCanvas()},
+					{ID: string(notesTabChart), TestLabel: "notes-tab-chart", Label: locales.NotesChart()},
+					{ID: string(notesTabMarkdown), TestLabel: "notes-tab-markdown", Label: "MD"},
+					{ID: string(notesTabDolly), TestLabel: "notes-tab-dolly", Label: "Dolly"},
+				}, string(activeTab), func(id string) {
+					st.mu.Lock()
+					st.ActiveTab = notesTab(id)
+					st.mu.Unlock()
+					st.bump(s)
+				}, p)
+			}
+			if len(backlinks) > 0 {
+				renderNotesBacklinksPill(p, s, st, backlinks)
+			}
+			if pendingCount > 0 && activeTab != notesTabWhiteboard {
+				myui.Row().Label("notes-suggestion-pill").Style(style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(components.DefaultRadii.MD), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat.Alpha(0.45)), style.NoShrink(true)).Children(func() {
+					components.Icon("edit", 11.5, p.WarnInk)
+					myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.WarnInk), style.SingleLine(true))
+				})
+			}
+			if activeTab == notesTabEditor {
+				components.IconButton("indent", locales.NotesOutline(), !outlineHidden, p).Label("notes-outline-toggle").OnClick(func() {
+					st.mu.Lock()
+					st.uxLocked().OutlineHidden = !st.uxLocked().OutlineHidden
+					st.mu.Unlock()
+					st.bump(s)
+				})
+			}
+			shareTip := "生成分享卡片"
+			if notesIsEn(s) {
+				shareTip = "Share Card"
+			}
+			components.IconButton("open", shareTip, false, p).Label("notes-share-card-btn").OnClick(func() {
+				st.openNotesShareCardStudio(s, activeEntry.Title, st.activeNoteExcerpt())
+			})
+			components.IconButton("more", locales.CommonMoreActions(), false, p).Label("notes-more-menu").OnClick(func() {
+				st.mu.Lock()
+				st.MoreMenuOpen = !st.MoreMenuOpen
+				st.uxLocked().BacklinksOpen = false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+		})
+	})
+}
+
+func renderNotesSuggestionCard(
+	p components.Palette,
+	s *shell.Shell,
+	st *Page,
+	sug noteSuggestionItem,
+) {
+	// Quiet floating suggestion review card at bottom of doc.
+	myui.Column().
+		Label("note-suggestion-"+sug.ID).
+		Style(
+			style.Width(style.Percent(100)),
+			style.Padding(12, 16, 12, 16),
+			style.Gap(6),
+			style.Radius(components.DefaultRadii.XL),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 16, Color: p.Float}),
+		).
+		Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+					components.Icon("diff", 13, p.Muted)
+					myui.Text(locales.NotesYourSuggestion()).Style(
+						style.Font(components.DefaultTypography.Sans),
+						style.FontSize(12),
+						style.FontWeight(500),
+						style.TextColor(p.Ink),
+						style.SingleLine(true),
+					)
+				})
+				myui.Row().Style(style.Gap(8), style.Align(style.Center), style.NoShrink(true)).Children(func() {
+					myui.ButtonBase().
+						Label("suggestion-reject-"+sug.ID).
+						Style(
+							style.Height(24),
+							style.PaddingX(8),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							style.Radius(components.DefaultRadii.MD),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, false)
+						}).
+						Children(func() {
+							myui.Text(locales.NotesWithdraw()).Style(
+								style.Font(components.DefaultTypography.Sans),
+								style.FontSize(12),
+								style.FontWeight(400),
+								style.TextColor(p.Muted),
+								style.SingleLine(true),
+							)
+						})
+					components.ActionButton(locales.NotesAccept(), components.ButtonPrimary, p).Label("suggestion-accept-" + sug.ID).OnClick(func() {
+						st.resolveSuggestionRPC(s, st.SelectedNoteID.Get(), sug.ID, true)
+					})
+				})
+			})
+			sugSummary := strings.TrimSpace(sug.Summary)
+			if sugSummary == "" {
+				sugSummary = locales.NotesFormatOrWhitespaceOnly()
+			}
+			myui.Text(sugSummary).Style(
+				style.Font(components.DefaultTypography.Sans),
+				style.FontSize(12),
+				style.FontWeight(400),
+				style.TextColor(p.Muted),
+			)
+		})
+}
