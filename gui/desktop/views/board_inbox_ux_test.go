@@ -9,6 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	pagesdashboard "vibevalley.dev/vibevalley/gui/pages/dashboard"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -349,47 +350,47 @@ func TestInboxUX034_042_054_063_106(t *testing.T) {
 	tester.Frame()
 
 	// #042: J moves focus to inb-1; U toggles read/unread.
-	if !wb.HandleInboxKeyInput(sh, "j") {
+	if !wb.Inbox.HandleKeyInput(sh, "j") {
 		t.Fatalf("expected j handled")
 	}
-	if wb.InboxFocusedID() != "inb-1" {
-		t.Fatalf("expected focused inb-1, got %q", wb.InboxFocusedID())
+	if wb.Inbox.FocusedID() != "inb-1" {
+		t.Fatalf("expected focused inb-1, got %q", wb.Inbox.FocusedID())
 	}
-	wb.HandleInboxKeyInput(sh, "u")
-	if !isInboxItemRead(wb, "inb-1") {
+	wb.Inbox.HandleKeyInput(sh, "u")
+	if !wb.Inbox.IsItemRead("inb-1") {
 		t.Fatalf("expected u to toggle inb-1 read state")
 	}
-	wb.HandleInboxKeyInput(sh, "u")
-	if isInboxItemRead(wb, "inb-1") {
+	wb.Inbox.HandleKeyInput(sh, "u")
+	if wb.Inbox.IsItemRead("inb-1") {
 		t.Fatalf("expected second u to mark inb-1 unread again")
 	}
 
 	// #106: R opens inline quick reply; sending posts to #general & marks read.
-	wb.HandleInboxKeyInput(sh, "r")
+	wb.Inbox.HandleKeyInput(sh, "r")
 	tester.Frame()
 	if _, ok := tester.Find("inbox-inline-reply-inb-1"); !ok {
 		t.Fatalf("expected inline reply bar for inb-1")
 	}
-	if !wb.SendInboxInlineReply(sh, sh.Bridge.Inbox().Items[0], "Looking at the PR now!") {
-		t.Fatalf("expected SendInboxInlineReply to succeed")
+	if !wb.Inbox.SendInlineReply(sh, sh.Bridge.Inbox().Items[0], "Looking at the PR now!") {
+		t.Fatalf("expected SendInlineReply to succeed")
 	}
-	if !isInboxItemRead(wb, "inb-1") {
+	if !wb.Inbox.IsItemRead("inb-1") {
 		t.Fatalf("expected inb-1 automatically marked read after inline reply")
 	}
 	assertOpsContain(t, stub.CallOps(), protocol.EndpointChannelMessageSend)
 
 	// #034 & #054: E archives focused item, advances focus smoothly to inb-2, and deducts sidebar badge count immediately.
-	wb.SetInboxFocusedID("inb-1")
-	wb.HandleInboxKeyInput(sh, "e")
-	if wb.InboxFocusedID() != "inb-2" {
-		t.Fatalf("expected focus to advance smoothly to inb-2 after archiving inb-1, got %q", wb.InboxFocusedID())
+	wb.Inbox.SetFocusedID("inb-1")
+	wb.Inbox.HandleKeyInput(sh, "e")
+	if wb.Inbox.FocusedID() != "inb-2" {
+		t.Fatalf("expected focus to advance smoothly to inb-2 after archiving inb-1, got %q", wb.Inbox.FocusedID())
 	}
 	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 1 {
 		t.Fatalf("expected sidebar inbox slice deducted immediately to 1 item, got %d", gotLen)
 	}
 
 	// #063: Archive All removes remaining items and pushes 6s Undo toast; clicking Undo restores unread state & slice items!
-	wb.ArchiveAllInbox(sh)
+	wb.Inbox.ArchiveAll(sh)
 	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 0 {
 		t.Fatalf("expected 0 inbox items after ArchiveAll, got %d", gotLen)
 	}
@@ -401,10 +402,10 @@ func TestInboxUX034_042_054_063_106(t *testing.T) {
 	if !sh.Toasts.TriggerAction(last.ID) {
 		t.Fatalf("expected ArchiveAll Undo action to execute")
 	}
-	if wb.InboxArchived["inb-2"] {
+	if wb.Inbox.Archived["inb-2"] {
 		t.Fatalf("expected inb-2 restored from archive after Undo")
 	}
-	if isInboxItemRead(wb, "inb-2") {
+	if wb.Inbox.IsItemRead("inb-2") {
 		t.Fatalf("expected inb-2 unread status restored after Undo")
 	}
 	if gotLen := len(sh.Bridge.Inbox().Items); gotLen != 1 {
@@ -432,18 +433,18 @@ func TestDashboardUX022_094ProgressiveDisclosureAndWorkStatePriority(t *testing.
 	tester.Frame()
 
 	// #094: Time-of-day greeting varies by hour.
-	morning, _ := dashboardTimeGreeting(sh, time.Date(2026, 5, 1, 9, 0, 0, 0, time.Local))
-	evening, _ := dashboardTimeGreeting(sh, time.Date(2026, 5, 1, 20, 0, 0, 0, time.Local))
+	morning, _ := pagesdashboard.TimeGreeting(sh, time.Date(2026, 5, 1, 9, 0, 0, 0, time.Local))
+	evening, _ := pagesdashboard.TimeGreeting(sh, time.Date(2026, 5, 1, 20, 0, 0, 0, time.Local))
 	if morning == evening {
 		t.Fatalf("expected distinct morning vs evening greeting, both %q", morning)
 	}
 
 	// #094: Stuck approval is pinned #1 in decision queue and sections put decisions first.
-	decisions := buildDashboardDecisionQueue(wb, sh, sh.Bridge.Board(), sh.Bridge.Sessions(), sh.Bridge.Inbox())
+	decisions := wb.Dashboard.BuildDecisionQueue(sh, sh.Bridge.Board(), sh.Bridge.Sessions(), sh.Bridge.Inbox())
 	if len(decisions) == 0 || decisions[0].Category != "approval" || decisions[0].Item.Title != "Approve shell.exec" {
 		t.Fatalf("expected stuck approval pinned #1, got %+v", decisions)
 	}
-	order := computeDashboardSectionOrder(decisions, nil)
+	order := pagesdashboard.ComputeSectionOrder(decisions, nil)
 	if !slices.Equal(order, []string{"decisions", "secondary", "digest"}) {
 		t.Fatalf("expected decisions pinned first, got %v", order)
 	}
@@ -455,15 +456,14 @@ func TestDashboardUX022_094ProgressiveDisclosureAndWorkStatePriority(t *testing.
 	if _, ok := tester.Find("dashboard-decision-card"); !ok {
 		t.Fatalf("expected dashboard-decision-card")
 	}
-	ux := getDashboardUX(wb)
-	if !ux.secondaryOpen.Peek() {
+	if !wb.Dashboard.SecondaryOpen() {
 		t.Fatalf("expected secondary metrics initially expanded")
 	}
 	if err := tester.Click("dashboard-toggle-metrics"); err != nil {
 		t.Fatalf("click dashboard-toggle-metrics: %v", err)
 	}
 	tester.Frame()
-	if ux.secondaryOpen.Peek() {
+	if wb.Dashboard.SecondaryOpen() {
 		t.Fatalf("expected secondary metrics collapsed after toggle")
 	}
 	if _, ok := tester.Find("dashboard-kpi-row"); ok {

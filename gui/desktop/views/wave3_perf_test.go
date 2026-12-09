@@ -64,12 +64,12 @@ func TestVV020CountFileLinesCapsSizeAndSkipsBinary(t *testing.T) {
 
 func TestVV021DashboardDigestAndRetroCacheOnBoardSeq(t *testing.T) {
 	wb, sh, stub := newSeededWorkbench(t)
-	st := getDashboardState(wb)
+	st := wb.Dashboard
 	board := sh.Bridge.Board()
 	sessions := sh.Bridge.Sessions()
 
-	_ = resolveMorningDigest(sh, st, board, sessions)
-	_ = resolveRetroReport(sh, st, board, protocol.RetroWindowDays7)
+	_ = st.ResolveMorningDigest(sh, board, sessions)
+	_ = st.ResolveRetroReport(sh, board, protocol.RetroWindowDays7)
 	callsAfterFirst := len(stub.CallOps())
 
 	// Advancing Farm slice (bumps Bridge.Epoch, NOT board.Seq) must NOT trigger new RPCs.
@@ -79,8 +79,8 @@ func TestVV021DashboardDigestAndRetroCacheOnBoardSeq(t *testing.T) {
 	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
 		t.Fatalf("re-attach embedded: %v", err)
 	}
-	_ = resolveMorningDigest(sh, st, sh.Bridge.Board(), sh.Bridge.Sessions())
-	_ = resolveRetroReport(sh, st, sh.Bridge.Board(), protocol.RetroWindowDays7)
+	_ = st.ResolveMorningDigest(sh, sh.Bridge.Board(), sh.Bridge.Sessions())
+	_ = st.ResolveRetroReport(sh, sh.Bridge.Board(), protocol.RetroWindowDays7)
 	if got := len(stub.CallOps()); got != callsAfterFirst {
 		t.Fatalf("expected non-Board slice change not to trigger digest/retro RPCs (%d -> %d)", callsAfterFirst, got)
 	}

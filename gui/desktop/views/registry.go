@@ -15,9 +15,13 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
+	pagesagents "vibevalley.dev/vibevalley/gui/pages/agents"
+	pagesdashboard "vibevalley.dev/vibevalley/gui/pages/dashboard"
 	pagesdevtools "vibevalley.dev/vibevalley/gui/pages/devtools"
 	pagesfarm "vibevalley.dev/vibevalley/gui/pages/farm"
+	pagesinbox "vibevalley.dev/vibevalley/gui/pages/inbox"
 	pagesmedia "vibevalley.dev/vibevalley/gui/pages/media"
+	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
 	pagesvideo "vibevalley.dev/vibevalley/gui/pages/video"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -112,15 +116,15 @@ type Workbench struct {
 	LocalMessages     map[string][]LocalChatMessage
 	NextLocalMsgSeq   int64
 
-	// Inbox
-	InboxFilter   string // "all" | "unread" | "mentions"
-	InboxArchived map[string]bool
-
 	// Extracted standalone pages
-	Farm     *pagesfarm.Page
-	DevTools *pagesdevtools.Page
-	Media    *pagesmedia.Page
-	Video    *pagesvideo.Page
+	Farm      *pagesfarm.Page
+	DevTools  *pagesdevtools.Page
+	Media     *pagesmedia.Page
+	Video     *pagesvideo.Page
+	Runtimes  *pagesruntimes.Page
+	Agents    *pagesagents.Page
+	Inbox     *pagesinbox.Page
+	Dashboard *pagesdashboard.Page
 
 	// Settings, 13 Providers & Remote Pairing
 	SettingsTab        string // "general" | "providers" | "remote" | "updates"
@@ -139,13 +143,9 @@ type Workbench struct {
 	channelExtra   *channelComposerExtra
 	projectsState  *projectsViewState
 	notesState     *notesViewState
-	boardExtra     *boardExtraState
-	runtimesState  *runtimesViewState
-	dashboardState *dashboardViewState
-	inboxRead      map[string]bool
-	agentsState    *agentsViewState
-	settingsExtra  *settingsExtraState
-	rpcTasks       *kitcore.TaskGroup
+	boardExtra    *boardExtraState
+	settingsExtra *settingsExtraState
+	rpcTasks      *kitcore.TaskGroup
 }
 
 // RunRPCAsync executes a Bridge.Call on the Workbench's TaskGroup with an explicit timeout
@@ -215,8 +215,6 @@ func NewWorkbench() *Workbench {
 		ChannelTab:       "chat",
 		ChannelDraft:     myui.NewSignal(""),
 		LocalMessages:    make(map[string][]LocalChatMessage),
-		InboxFilter:      "all",
-		InboxArchived:    make(map[string]bool),
 		Farm:             pagesfarm.New(),
 		SettingsTab:      "general",
 		RemoteURLInput:   myui.NewSignal("http://127.0.0.1:4193"),
@@ -226,6 +224,10 @@ func NewWorkbench() *Workbench {
 		DevTools:         pagesdevtools.New(),
 		Media:            pagesmedia.New(),
 		Video:            pagesvideo.New(),
+		Runtimes:         pagesruntimes.New(),
+		Agents:           pagesagents.New(),
+		Inbox:            pagesinbox.New(),
+		Dashboard:        pagesdashboard.New(),
 	}
 	if len(w.ProviderConfigs) > 0 {
 		w.SelectedProviderID = w.ProviderConfigs[0].ID
@@ -234,6 +236,54 @@ func NewWorkbench() *Workbench {
 		w.mu.Lock()
 		w.SelectedIssueID = issueID
 		w.mu.Unlock()
+	}
+	w.Runtimes.OnOpenDashboardTab = func(tab string) {
+		w.Dashboard.SetTab(tab)
+	}
+	w.Agents.OnOpenChat = func(s *shell.Shell, agentID string) {
+		w.Dashboard.OpenOrchestratorChat(s, agentID)
+	}
+	w.Agents.OnSelectChannel = func(channelID string) {
+		w.mu.Lock()
+		w.SelectedChannelID = channelID
+		w.mu.Unlock()
+	}
+	w.Agents.OnSelectIssue = func(issueID protocol.IssueId) {
+		w.mu.Lock()
+		w.SelectedIssueID = issueID
+		w.mu.Unlock()
+	}
+	w.Inbox.OnSelectIssue = w.Agents.OnSelectIssue
+	w.Inbox.OnSelectChannel = w.Agents.OnSelectChannel
+	w.Inbox.OnSelectSession = func(sessionID string) {
+		w.mu.Lock()
+		w.SelectedSessionID = sessionID
+		w.mu.Unlock()
+	}
+	w.Inbox.OnSendChannelMessage = func(s *shell.Shell, channelID, text, noteCardID string) {
+		w.SendChannelMessage(s, channelID, text, noteCardID)
+	}
+	w.Inbox.OnCommentIssue = func(s *shell.Shell, issueID protocol.IssueId, text string) error {
+		return w.CommentOnBoardIssue(s, issueID, text)
+	}
+	w.Dashboard.OnSelectIssue = w.Agents.OnSelectIssue
+	w.Dashboard.OnSelectChannel = w.Agents.OnSelectChannel
+	w.Dashboard.OnSelectSession = w.Inbox.OnSelectSession
+	w.Dashboard.OnFilterBoardRepo = func(repo string) {
+		w.mu.Lock()
+		w.BoardRepoFilter = repo
+		w.mu.Unlock()
+	}
+	w.Dashboard.OnSetBoardScope = func(scope string) {
+		w.mu.Lock()
+		w.BoardScope = scope
+		w.mu.Unlock()
+	}
+	w.Dashboard.OnNewIssue = func(s *shell.Shell, status protocol.IssueStatus) {
+		w.TriggerNewIssueInLane(s, status)
+	}
+	w.Dashboard.ArchivedInbox = func() map[string]bool {
+		return w.Inbox.ArchivedSnapshot()
 	}
 	return w
 }
@@ -401,7 +451,7 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	case shell.RouteSessions:
 		w.renderSessionsView(s)
 	case shell.RouteInbox:
-		w.renderInboxView(s)
+		w.Inbox.Render(s)
 	case shell.RouteMedia:
 		w.dispatchMedia(s)
 	case shell.RouteFarm:
@@ -419,11 +469,11 @@ func (w *Workbench) RenderRoute(s *shell.Shell) {
 	}
 }
 
-func (w *Workbench) dispatchDashboard(s *shell.Shell) { renderDashboardView(w, s) }
+func (w *Workbench) dispatchDashboard(s *shell.Shell) { w.Dashboard.Render(s) }
 func (w *Workbench) dispatchProjects(s *shell.Shell)  { renderProjectsView(w, s) }
 func (w *Workbench) dispatchVideo(s *shell.Shell)     { w.Video.Render(s) }
-func (w *Workbench) dispatchRuntimes(s *shell.Shell)  { renderRuntimesView(w, s) }
-func (w *Workbench) dispatchAgents(s *shell.Shell)    { renderAgentsView(w, s) }
+func (w *Workbench) dispatchRuntimes(s *shell.Shell)  { w.Runtimes.Render(s) }
+func (w *Workbench) dispatchAgents(s *shell.Shell)    { w.Agents.Render(s) }
 func (w *Workbench) dispatchNotes(s *shell.Shell) {
 	if w.NotesOverride != nil {
 		w.NotesOverride(w, s)

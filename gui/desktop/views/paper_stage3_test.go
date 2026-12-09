@@ -20,8 +20,8 @@ func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	st := getRuntimesState(wb)
-	if st.modelPickerSig.Get() {
+	st := wb.Runtimes
+	if st.ModelPickerOpen() {
 		t.Fatalf("expected runtime model picker menu closed initially")
 	}
 
@@ -29,7 +29,7 @@ func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 		t.Fatalf("click Default Model Selector: %v", err)
 	}
 	tester.Frame()
-	if !st.modelPickerSig.Get() {
+	if !st.ModelPickerOpen() {
 		t.Fatalf("expected runtime model picker menu open after trigger click")
 	}
 
@@ -37,7 +37,7 @@ func TestPaperStage3RuntimesModelMenu(t *testing.T) {
 		t.Fatalf("click runtime default menu item: %v", err)
 	}
 	tester.Frame()
-	if st.modelPickerSig.Get() {
+	if st.ModelPickerOpen() {
 		t.Fatalf("expected runtime model picker menu closed after selection")
 	}
 	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeSettingUpdate.Op()) {

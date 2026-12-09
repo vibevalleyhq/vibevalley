@@ -14,7 +14,7 @@ import (
 
 func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
-	st := getAgentsState(wb)
+	st := wb.Agents
 	failErr := errors.New("backend rejected request")
 
 	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
@@ -55,9 +55,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	}
 	tester.Frame()
 
-	agentsStateMu.Lock()
-	initialCount := len(st.agents)
-	agentsStateMu.Unlock()
+	initialCount := len(st.Agents())
 
 	// 1. First click on delete only arms confirmation, no RPC yet.
 	if err := tester.Click("agent-delete"); err != nil {
@@ -84,11 +82,9 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	}
 	tester.Frame()
 
-	agentsStateMu.Lock()
-	afterFailCount := len(st.agents)
-	isErr := st.lastActionIsErr
-	selectedAfterFail := st.selectedAgentID
-	agentsStateMu.Unlock()
+	afterFailCount := len(st.Agents())
+	isErr := st.LastActionIsErr()
+	selectedAfterFail := st.SelectedAgentID()
 	if afterFailCount != initialCount {
 		t.Fatalf("expected agent list preserved on delete failure (%d -> %d)", initialCount, afterFailCount)
 	}
@@ -108,21 +104,21 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 	}
 	tester.Frame()
 
-	st.evalWantInput.Set("keep my eval draft")
+	st.EvalWantInput.Set("keep my eval draft")
 	if err := tester.Click("新建评测"); err != nil {
 		t.Fatalf("click create eval: %v", err)
 	}
 	tester.Frame()
-	if got := st.evalWantInput.Get(); got != "keep my eval draft" {
+	if got := st.EvalWantInput.Get(); got != "keep my eval draft" {
 		t.Fatalf("expected evalWantInput preserved on RPC error, got %q", got)
 	}
 
-	st.issueCommentInp.Set("keep my issue comment")
+	st.IssueCommentInput.Set("keep my issue comment")
 	if err := tester.Click("留言"); err != nil {
 		t.Fatalf("click comment: %v", err)
 	}
 	tester.Frame()
-	if got := st.issueCommentInp.Get(); got != "keep my issue comment" {
+	if got := st.IssueCommentInput.Get(); got != "keep my issue comment" {
 		t.Fatalf("expected issueCommentInp preserved on RPC error, got %q", got)
 	}
 
@@ -130,9 +126,7 @@ func TestVV073AgentsDeleteTwoStepAndRPCErrorHandling(t *testing.T) {
 		t.Fatalf("click close workspace: %v", err)
 	}
 	tester.Frame()
-	agentsStateMu.Lock()
-	keptSess := st.activeSessionByAgent["worker-claude"]
-	agentsStateMu.Unlock()
+	keptSess := st.ActiveSessionFor("worker-claude")
 	if keptSess != "sess-err-1" {
 		t.Fatalf("expected activeSessionByAgent preserved on closeWorkspace failure, got %q", keptSess)
 	}

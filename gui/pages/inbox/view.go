@@ -1,151 +1,20 @@
-package views
+package inbox
 
 import (
-	"context"
-	"fmt"
-	"maps"
-	"sync"
-	"vibevalley.dev/vibevalley/locales"
-
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	guiui "vibevalley.dev/vibevalley/gui/components/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/locales"
 )
 
-var inboxReadMu sync.Mutex
-
-func inboxReadSet(w *Workbench) map[string]bool {
-	inboxReadMu.Lock()
-	defer inboxReadMu.Unlock()
-	if w != nil && w.inboxRead != nil {
-		return w.inboxRead
-	}
-	m := make(map[string]bool)
-	if w != nil {
-		w.inboxRead = m
-	}
-	return m
-}
-
-func isInboxItemRead(w *Workbench, id string) bool {
-	inboxReadMu.Lock()
-	defer inboxReadMu.Unlock()
-	if w == nil || w.inboxRead == nil {
-		return false
-	}
-	return w.inboxRead[id]
-}
-
-type inboxBatchPayload struct {
-	Ids []string `json:"ids"`
-}
-
-// MarkAllInboxRead marks all non-archived inbox items read locally and notifies Bridge.CallOptimistic.
-func (w *Workbench) MarkAllInboxRead(s *shell.Shell) {
-	if s == nil || s.Bridge == nil {
-		return
-	}
-	inbox := s.Bridge.Inbox()
-	if inbox == nil {
-		return
-	}
-	w.mu.RLock()
-	archived := make(map[string]bool, len(w.InboxArchived))
-	maps.Copy(archived, w.InboxArchived)
-	w.mu.RUnlock()
-
-	var ids []string
-	inboxReadMu.Lock()
-	readSet := w.inboxRead
-	if readSet == nil {
-		readSet = make(map[string]bool)
-		w.inboxRead = readSet
-	}
-	for _, item := range inbox.Items {
-		if archived[item.Id] {
-			continue
-		}
-		readSet[item.Id] = true
-		ids = append(ids, item.Id)
-	}
-	inboxReadMu.Unlock()
-
-	if len(ids) > 0 {
-		w.mu.Lock()
-		w.NextLocalMsgSeq++
-		seq := w.NextLocalMsgSeq
-		w.mu.Unlock()
-		_, _ = s.Bridge.CallOptimistic(
-			context.Background(),
-			protocol.SliceKindInbox,
-			fmt.Sprintf("inbox:read-all:%d", seq),
-			"Mark all inbox read",
-			"inbox.markRead",
-			inboxBatchPayload{Ids: ids},
-		)
-	}
-	s.Bump()
-}
-
-// ArchiveAllInbox archives all visible inbox items optimistically with an Undo toast (#054, #063).
-func (w *Workbench) ArchiveAllInbox(s *shell.Shell) {
-	w.archiveAllInboxWithUndo(s)
-}
-
-func (w *Workbench) navigateInboxTarget(s *shell.Shell, item protocol.InboxItem) {
-	inboxReadSet(w)
-	inboxReadMu.Lock()
-	w.inboxRead[item.Id] = true
-	inboxReadMu.Unlock()
-
-	switch item.Target.Kind {
-	case protocol.InboxTargetKindIssue:
-		if item.Target.Issue != nil {
-			w.mu.Lock()
-			w.SelectedIssueID = item.Target.Issue.Id
-			w.mu.Unlock()
-			s.Navigate("/board/" + item.Target.Issue.Id)
-			return
-		}
-		s.Navigate("/board")
-	case protocol.InboxTargetKindChat:
-		if item.Target.Chat != nil {
-			w.mu.Lock()
-			w.SelectedChannelID = item.Target.Chat.Channel
-			w.mu.Unlock()
-			s.Navigate("/channels/" + item.Target.Chat.Channel)
-			return
-		}
-		s.Navigate("/channels")
-	case protocol.InboxTargetKindSession:
-		if item.Target.Session != nil {
-			w.mu.Lock()
-			w.SelectedSessionID = item.Target.Session.Id
-			w.mu.Unlock()
-			s.Navigate("/sessions/" + item.Target.Session.Id)
-			return
-		}
-		s.Navigate("/sessions")
-	case protocol.InboxTargetKindRuntime:
-		if item.Target.Runtime != nil && item.Target.Runtime.SessionId != nil && *item.Target.Runtime.SessionId != "" {
-			w.mu.Lock()
-			w.SelectedSessionID = *item.Target.Runtime.SessionId
-			w.mu.Unlock()
-			s.Navigate("/sessions/" + *item.Target.Runtime.SessionId)
-			return
-		}
-		s.Navigate("/sessions")
-	default:
-		s.Navigate("/board")
-	}
-}
-
-func (w *Workbench) renderInboxView(s *shell.Shell) {
+// Render mounts the Inbox triage route inside the desktop Shell.
+func (pg *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
 	snapshotInbox := func() (*protocol.InboxSlice, string, int, int, []protocol.InboxItem) {
-		return w.visibleInboxItems(s)
+		return pg.visibleItems(s)
 	}
 
 	myui.Column().
@@ -155,7 +24,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 		OnKey(func(ev myui.KeyEvent) bool {
 			if c := myui.Current(); c != nil && c.FocusTakesText() {
 				if ev.Key == myui.KeyEscape {
-					return w.HandleInboxKeyInput(s, "Escape")
+					return pg.HandleKeyInput(s, "Escape")
 				}
 				return false
 			}
@@ -163,11 +32,11 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 			if key == "" {
 				return false
 			}
-			return w.HandleInboxKeyInput(s, key)
+			return pg.HandleKeyInput(s, key)
 		}).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackInboxSignals(s)
+				trackSignals(s)
 				_, filter, unreadCount, mentionCount, visible := snapshotInbox()
 				// Single clean 44px Papertrails toolbar matching dashboard/inbox baseline.
 				components.Toolbar(p, func() {
@@ -178,16 +47,16 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)
-					countPill(len(visible), p)
+					guiui.CountPill(len(visible), p)
 					myui.Box().Style(style.Width(4))
-					segmentedTabs([]labeledSegment{
+					guiui.SegmentedTabs([]guiui.LabeledSegment{
 						{ID: "all", Display: locales.CommonAll(), TestLabel: "All"},
 						{ID: "unread", Display: locales.InboxUnread(), TestLabel: "Unread", Count: unreadCount},
 						{ID: "mentions", Display: locales.InboxMentions(), TestLabel: "Mentions", Count: mentionCount},
 					}, filter, false, func(next string) {
-						w.mu.Lock()
-						w.InboxFilter = next
-						w.mu.Unlock()
+						pg.mu.Lock()
+						pg.Filter = next
+						pg.mu.Unlock()
 						s.Bump()
 					}, p)
 				}, func() {
@@ -208,7 +77,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 							style.Hover(style.Background(p.Hover)),
 							style.Cursor(style.CursorPointer),
 						).
-						OnClick(func() { w.MarkAllInboxRead(s) }).
+						OnClick(func() { pg.MarkAllRead(s) }).
 						Children(func() {
 							components.Icon("check", 14, p.Muted)
 							myui.Text(locales.InboxMarkAllRead()).Style(
@@ -235,7 +104,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 							style.Hover(style.Background(p.Hover)),
 							style.Cursor(style.CursorPointer),
 						).
-						OnClick(func() { w.ArchiveAllInbox(s) }).
+						OnClick(func() { pg.ArchiveAll(s) }).
 						Children(func() {
 							components.Icon("archive", 14, p.Muted)
 							myui.Text(locales.InboxArchiveAll()).Style(
@@ -250,14 +119,14 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 			})
 
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-				persistentScroll(p, s, "inbox:main", func() {
-					trackInboxSignals(s)
+				s.PersistentScroll(p, "inbox:main", func() {
+					trackSignals(s)
 					inbox, _, unreadCount, _, visible := snapshotInbox()
 					myui.Column().
 						Style(style.Width(style.Percent(100)), style.Padding(16, 24, 24, 24), style.Gap(14)).
 						Children(func() {
 							// Voice Call status card (sleek Papertrails card strip)
-							w.renderVoiceCallStatusBar(s, p, inbox)
+							pg.renderVoiceCallStatusBar(s, p, inbox)
 
 							// Main Inbox feed card ("工作台待关注" style from live VDP dashboard-light.png)
 							myui.Column().
@@ -287,10 +156,10 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
 											)
-											countPill(len(visible), p)
+											guiui.CountPill(len(visible), p)
 										})
 										myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-											w.renderInboxShortcutHints(s, p)
+											pg.renderShortcutHints(s, p)
 											if unreadCount > 0 {
 												myui.Textf("%d %s", unreadCount, locales.InboxUnread2()).Style(
 													style.Font(components.DefaultTypography.Sans),
@@ -314,7 +183,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 										if i > 0 {
 											components.Divider(p)
 										}
-										w.renderInboxItemRow(s, p, item, isInboxItemRead(w, item.Id))
+										pg.renderItemRow(s, p, item, pg.isItemRead(item.Id))
 									}
 								})
 						})
@@ -323,7 +192,7 @@ func (w *Workbench) renderInboxView(s *shell.Shell) {
 		})
 }
 
-func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, inbox *protocol.InboxSlice) {
+func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
 	dotColor := p.Idle
@@ -463,7 +332,7 @@ func (w *Workbench) renderVoiceCallStatusBar(s *shell.Shell, p components.Palett
 		})
 }
 
-func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, item protocol.InboxItem, read bool) {
+func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protocol.InboxItem, read bool) {
 	itemCopy := item
 	title := item.Words.Title
 	if title == "" {
@@ -484,11 +353,11 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 		dotCol = p.Accent
 	}
 
-	focused := w.InboxFocusedID() == item.Id
-	ux := getInboxUX(w)
-	dashboardStateMu.Lock()
+	focused := pg.FocusedID() == item.Id
+	ux := pg.ux
+	pg.mu.Lock()
 	replyOpen := ux.replyingID == item.Id
-	dashboardStateMu.Unlock()
+	pg.mu.Unlock()
 
 	rowAttrs := []style.Attr{
 		style.Width(style.Percent(100)),
@@ -517,8 +386,8 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 					Label("Open Inbox "+item.Id).
 					Style(style.Grow(1), style.MinWidth(0), style.Cursor(style.CursorPointer)).
 					OnClick(func() {
-						w.SetInboxFocusedID(itemCopy.Id)
-						w.navigateInboxTarget(s, itemCopy)
+						pg.SetFocusedID(itemCopy.Id)
+						pg.navigateTarget(s, itemCopy)
 					}).
 					Children(func() {
 						myui.Column().Style(style.Gap(3), style.Width(style.Percent(100))).Children(func() {
@@ -559,201 +428,63 @@ func (w *Workbench) renderInboxItemRow(s *shell.Shell, p components.Palette, ite
 						components.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), replyOpen, p).
 							Label("inbox-reply-toggle-" + itemCopy.Id).
 							OnClick(func() {
-								w.ToggleInboxInlineReply(s, itemCopy.Id)
+								pg.ToggleInlineReply(s, itemCopy.Id)
 							})
 					}
 					components.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() {
-						w.navigateInboxTarget(s, itemCopy)
+						pg.navigateTarget(s, itemCopy)
 					})
 					components.IconButton("archive", "Archive "+item.Id, false, p).OnClick(func() {
-						w.ArchiveInboxItem(s, itemCopy)
+						pg.ArchiveItem(s, itemCopy)
 					})
 				})
 			})
 		if replyOpen {
-			w.renderInboxInlineReplyBar(s, p, itemCopy)
+			pg.renderInlineReplyBar(s, p, itemCopy)
 		}
 	})
 }
 
-func inboxKindLabel(s *shell.Shell, k protocol.InboxKind, fallback string) string {
-	switch k {
-	case protocol.InboxKindReview:
-		return locales.InboxReview()
-	case protocol.InboxKindMention:
-		return locales.InboxMention()
-	case protocol.InboxKindAsk, protocol.InboxKindCronAsk:
-		return locales.CommonAsking()
-	case protocol.InboxKindFix, protocol.InboxKindConflict:
-		return locales.InboxFix()
-	case protocol.InboxKindBudgetReached:
-		return locales.InboxBudget()
-	case protocol.InboxKindInterrupted:
-		return locales.InboxInterrupted()
-	default:
-		if fallback != "" {
-			return fallback
+func (pg *Page) renderShortcutHints(s *shell.Shell, p components.Palette) {
+	myui.Row().Label("inbox-shortcut-hints").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+		for _, h := range [][2]string{
+			{"J/K", uxText(s, "移动", "Move")},
+			{"E", uxText(s, "归档", "Archive")},
+			{"Enter", uxText(s, "打开", "Open")},
+			{"U", uxText(s, "未读", "Unread")},
+			{"R", uxText(s, "回复", "Reply")},
+		} {
+			myui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
+				components.KeyCap(h[0], p)
+				myui.Text(h[1]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+			})
 		}
-		return string(k)
-	}
+	})
 }
 
-func inboxKindTone(k protocol.InboxKind) components.TagTone {
-	switch k {
-	case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindBudgetReached:
-		return components.TagToneBad
-	case protocol.InboxKindAsk, protocol.InboxKindQuiet, protocol.InboxKindInterrupted, protocol.InboxKindCronAsk:
-		return components.TagToneWait
-	case protocol.InboxKindReview, protocol.InboxKindMention:
-		return components.TagToneInfo
-	default:
-		return components.TagToneNeutral
+func (pg *Page) renderInlineReplyBar(s *shell.Shell, p components.Palette, item protocol.InboxItem) {
+	ux := pg.ux
+	itemCopy := item
+	placeholder := uxText(s, "输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
+	if item.Target.Kind == protocol.InboxTargetKindChat && item.Target.Chat != nil {
+		placeholder = uxText(s, "回复 #"+item.Target.Chat.Channel+"，回车即发送并已读…", "Reply in #"+item.Target.Chat.Channel+" (Enter to send)...")
 	}
+	submit := func() { pg.SendInlineReply(s, itemCopy, ux.replyDraft.Peek()) }
+	myui.Row().
+		Label("inbox-inline-reply-"+item.Id).
+		Style(style.Width(style.Percent(100)), style.Padding(8, 16, 10, 56), style.Gap(8), style.Align(style.Center), style.Background(p.Side)).
+		Children(func() {
+			in := myui.TextInput(ux.replyDraft)
+			in.Label("inbox-reply-input-" + item.Id)
+			in.Placeholder(placeholder)
+			in.Style(style.Grow(1), style.Height(28), style.FontSize(12))
+			in.AutoFocus(myui.FocusOptions{PreventScroll: true})
+			in.OnSubmit(submit)
+			components.ActionButtonWithIcon("send", uxText(s, "发送", "Send"), components.ButtonPrimary, p).
+				Label("inbox-reply-send-" + item.Id).OnClick(submit)
+			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
+				Label("inbox-reply-cancel-" + item.Id).OnClick(func() { pg.ToggleInlineReply(s, itemCopy.Id) })
+		})
 }
 
-func (w *Workbench) visibleInboxItems(s *shell.Shell) (*protocol.InboxSlice, string, int, int, []protocol.InboxItem) {
-	var inbox *protocol.InboxSlice
-	if s != nil && s.Bridge != nil {
-		inbox = s.Bridge.Inbox()
-	}
-	if inbox == nil {
-		inbox = &protocol.InboxSlice{Call: protocol.CallStateIdle}
-	}
-	w.mu.RLock()
-	filter := w.InboxFilter
-	archived := make(map[string]bool, len(w.InboxArchived))
-	maps.Copy(archived, w.InboxArchived)
-	w.mu.RUnlock()
-	if filter == "" {
-		filter = "all"
-	}
-	unreadCount, mentionCount := 0, 0
-	visible := make([]protocol.InboxItem, 0, len(inbox.Items))
-	for _, item := range inbox.Items {
-		if archived[item.Id] {
-			continue
-		}
-		read := isInboxItemRead(w, item.Id)
-		if !read {
-			unreadCount++
-		}
-		isMention := item.Kind == protocol.InboxKindMention || item.Target.Kind == protocol.InboxTargetKindChat
-		if isMention {
-			mentionCount++
-		}
-		if (filter == "unread" && read) || (filter == "mentions" && !isMention) {
-			continue
-		}
-		visible = append(visible, item)
-	}
-	return inbox, filter, unreadCount, mentionCount, visible
-}
-
-// #034: Compute the next focus target before removing an item so J/K triage never loses focus.
-func nextInboxFocusAfter(visible []protocol.InboxItem, removedID string) string {
-	idx := -1
-	for i, it := range visible {
-		if it.Id == removedID {
-			idx = i
-			break
-		}
-	}
-	if idx < 0 {
-		if len(visible) > 0 {
-			return visible[0].Id
-		}
-		return ""
-	}
-	if idx+1 < len(visible) {
-		return visible[idx+1].Id
-	}
-	if idx-1 >= 0 {
-		return visible[idx-1].Id
-	}
-	return ""
-}
-
-func (w *Workbench) InboxFocusedID() string {
-	ux := getInboxUX(w)
-	dashboardStateMu.Lock()
-	defer dashboardStateMu.Unlock()
-	return ux.focusedID
-}
-
-func (w *Workbench) SetInboxFocusedID(id string) {
-	ux := getInboxUX(w)
-	dashboardStateMu.Lock()
-	ux.focusedID = id
-	dashboardStateMu.Unlock()
-}
-
-// #054: Optimistically remove archived items from Bridge.Inbox() so sidebar unread badge drops at once.
-func applyOptimisticInboxRemove(s *shell.Shell, removeIDs map[string]bool) {
-	if s == nil || s.Bridge == nil || len(removeIDs) == 0 {
-		return
-	}
-	cur := s.Bridge.Inbox()
-	if cur == nil || len(cur.Items) == 0 {
-		return
-	}
-	next := *cur
-	filtered := make([]protocol.InboxItem, 0, len(cur.Items))
-	for _, it := range cur.Items {
-		if !removeIDs[it.Id] {
-			filtered = append(filtered, it)
-		}
-	}
-	next.Items = filtered
-	s.Bridge.ApplyBundle(protocol.SliceMaskInbox, protocol.SliceBundle{Seq: next.Seq, Inbox: next})
-}
-
-func applyOptimisticInboxRestore(s *shell.Shell, items []protocol.InboxItem) {
-	if s == nil || s.Bridge == nil || len(items) == 0 {
-		return
-	}
-	cur := s.Bridge.Inbox()
-	if cur == nil {
-		cur = &protocol.InboxSlice{Call: protocol.CallStateIdle}
-	}
-	existing := make(map[string]bool, len(cur.Items))
-	for _, it := range cur.Items {
-		existing[it.Id] = true
-	}
-	next := *cur
-	merged := make([]protocol.InboxItem, 0, len(cur.Items)+len(items))
-	for _, it := range items {
-		if !existing[it.Id] {
-			merged = append(merged, it)
-			existing[it.Id] = true
-		}
-	}
-	merged = append(merged, cur.Items...)
-	next.Items = merged
-	s.Bridge.ApplyBundle(protocol.SliceMaskInbox, protocol.SliceBundle{Seq: next.Seq, Inbox: next})
-}
-
-// ToggleInboxItemUnread flips an inbox item's read/unread state (key 'U').
-func (w *Workbench) ToggleInboxItemUnread(s *shell.Shell, id string) {
-	if id == "" {
-		return
-	}
-	inboxReadSet(w)
-	inboxReadMu.Lock()
-	if w.inboxRead[id] {
-		delete(w.inboxRead, id)
-	} else {
-		w.inboxRead[id] = true
-	}
-	inboxReadMu.Unlock()
-	if s != nil {
-		s.Bump()
-	}
-}
-
-// #106: Inline quick reply eligibility for channel mentions & issue notifications.
-func inboxCanInlineReply(item protocol.InboxItem) bool {
-	if item.Target.Kind == protocol.InboxTargetKindChat && item.Target.Chat != nil && item.Target.Chat.Channel != "" {
-		return true
-	}
-	return item.Target.Kind == protocol.InboxTargetKindIssue && item.Target.Issue != nil && item.Target.Issue.Id != ""
-}
+// ── Dashboard Overview UX (#022 Progressive Disclosure & #094 Work-State Awareness) ─

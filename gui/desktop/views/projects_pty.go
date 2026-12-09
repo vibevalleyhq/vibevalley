@@ -427,11 +427,11 @@ func (w *Workbench) Close() {
 	notesSt := w.notesState
 	videoPg := w.Video
 	boardEx := w.boardExtra
-	agentsSt := w.agentsState
-	runtimesSt := w.runtimesState
+	agentsPg := w.Agents
+	runtimesPg := w.Runtimes
 	settingsEx := w.settingsExtra
 	farmPg := w.Farm
-	dashSt := w.dashboardState
+	dashPg := w.Dashboard
 	w.mu.Unlock()
 
 	if splitTerm != nil {
@@ -483,23 +483,11 @@ func (w *Workbench) Close() {
 			_ = tg.Shutdown(time.Second)
 		}
 	}
-	if agentsSt != nil {
-		agentsStateMu.Lock()
-		tg := agentsSt.tasks
-		agentsSt.tasks = nil
-		agentsStateMu.Unlock()
-		if tg != nil {
-			_ = tg.Shutdown(time.Second)
-		}
+	if agentsPg != nil {
+		agentsPg.Close()
 	}
-	if runtimesSt != nil {
-		runtimesStateMu.Lock()
-		tg := runtimesSt.tasks
-		runtimesSt.tasks = nil
-		runtimesStateMu.Unlock()
-		if tg != nil {
-			_ = tg.Shutdown(time.Second)
-		}
+	if runtimesPg != nil {
+		runtimesPg.Close()
 	}
 	if settingsEx != nil {
 		settingsExtraMu.Lock()
@@ -510,14 +498,8 @@ func (w *Workbench) Close() {
 			_ = tg.Shutdown(time.Second)
 		}
 	}
-	if dashSt != nil {
-		dashboardStateMu.Lock()
-		tg := dashSt.tasks
-		dashSt.tasks = nil
-		dashboardStateMu.Unlock()
-		if tg != nil {
-			_ = tg.Shutdown(time.Second)
-		}
+	if dashPg != nil {
+		dashPg.Close()
 	}
 	if farmPg != nil {
 		farmPg.Close()

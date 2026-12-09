@@ -352,8 +352,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click Mentions filter: %v", err)
 	}
 	tester.Frame()
-	if wb.InboxFilter != "mentions" {
-		t.Fatalf("expected InboxFilter=mentions, got %q", wb.InboxFilter)
+	if wb.Inbox.Filter != "mentions" {
+		t.Fatalf("expected InboxFilter=mentions, got %q", wb.Inbox.Filter)
 	}
 	if err := tester.Click("All"); err != nil {
 		t.Fatalf("click All filter: %v", err)
@@ -406,8 +406,8 @@ func TestInboxFiltersBatchActionsVoiceBarAndNavigation(t *testing.T) {
 		t.Fatalf("click Archive All: %v", err)
 	}
 	tester.Frame()
-	if !wb.InboxArchived["inb-1"] || !wb.InboxArchived["inb-2"] {
-		t.Fatalf("expected all inbox items archived, got %+v", wb.InboxArchived)
+	if !wb.Inbox.Archived["inb-1"] || !wb.Inbox.Archived["inb-2"] {
+		t.Fatalf("expected all inbox items archived, got %+v", wb.Inbox.Archived)
 	}
 }
 

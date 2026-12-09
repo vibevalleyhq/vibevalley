@@ -132,16 +132,16 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 		t.Fatalf("click Retro tab: %v", err)
 	}
 	tester.Frame()
-	st := getDashboardState(wb)
-	if st.tab != "retro" {
-		t.Fatalf("expected tab=retro, got %q", st.tab)
+	st := wb.Dashboard
+	if st.Tab() != "retro" {
+		t.Fatalf("expected tab=retro, got %q", st.Tab())
 	}
 	if err := tester.Click("Retro 14d"); err != nil {
 		t.Fatalf("click Retro 14d: %v", err)
 	}
 	tester.Frame()
-	if st.retroWindow != protocol.RetroWindowDays14 {
-		t.Fatalf("expected retroWindow=14d, got %q", st.retroWindow)
+	if st.RetroWindow() != protocol.RetroWindowDays14 {
+		t.Fatalf("expected retroWindow=14d, got %q", st.RetroWindow())
 	}
 
 	// Switch to Runs tab and filter Active.
@@ -149,8 +149,8 @@ func TestDashboardViewTabsAndIssueJump(t *testing.T) {
 		t.Fatalf("click Runs tab: %v", err)
 	}
 	tester.Frame()
-	if st.tab != "runs" {
-		t.Fatalf("expected tab=runs, got %q", st.tab)
+	if st.Tab() != "runs" {
+		t.Fatalf("expected tab=runs, got %q", st.Tab())
 	}
 
 	// Return to Overview and click attention row -> navigates straight to issue #5 on /board.
@@ -174,9 +174,9 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	st := getRuntimesState(wb)
-	if st.selectedID != "claude" {
-		t.Fatalf("expected initial selectedID=claude, got %q", st.selectedID)
+	st := wb.Runtimes
+	if st.SelectedID() != "claude" {
+		t.Fatalf("expected initial selectedID=claude, got %q", st.SelectedID())
 	}
 
 	// Select Codex in the left sidebar.
@@ -184,8 +184,8 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 		t.Fatalf("click Runtime Codex: %v", err)
 	}
 	tester.Frame()
-	if st.selectedID != "codex" {
-		t.Fatalf("expected selectedID=codex, got %q", st.selectedID)
+	if st.SelectedID() != "codex" {
+		t.Fatalf("expected selectedID=codex, got %q", st.SelectedID())
 	}
 
 	// Toggle Codex enabled -> fires runtime.setting.update RPC.
@@ -198,8 +198,8 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	}
 
 	// Add an environment variable to Codex.
-	st.envKeyInput.Set("OPENAI_BASE_URL")
-	st.envValInput.Set("https://api.example.com/v1")
+	st.EnvKeyInput.Set("OPENAI_BASE_URL")
+	st.EnvValInput.Set("https://api.example.com/v1")
 	tester.Frame()
 	if err := tester.Click("Add Env Var"); err != nil {
 		t.Fatalf("click Add Env Var: %v", err)
@@ -207,7 +207,7 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 	tester.Frame()
 
 	foundEnv := false
-	for _, rt := range st.runtimes {
+	for _, rt := range st.Runtimes() {
 		if rt.Id == "codex" && rt.Settings.Env["OPENAI_BASE_URL"] == "https://api.example.com/v1" {
 			foundEnv = true
 		}
@@ -221,11 +221,11 @@ func TestRuntimesViewSelectionToggleAndEnvAdd(t *testing.T) {
 		t.Fatalf("click inspector toggle: %v", err)
 	}
 	tester.Frame()
-	if !st.inspectorOpen {
+	if !st.InspectorOpen() {
 		t.Fatalf("expected inspectorOpen=true")
 	}
-	st.mcpNameInput.Set("github")
-	st.mcpCmdInput.Set("npx -y @modelcontextprotocol/server-github")
+	st.MCPNameInput.Set("github")
+	st.MCPCmdInput.Set("npx -y @modelcontextprotocol/server-github")
 	tester.Frame()
 	if err := tester.Click("保存 MCP 服务器"); err != nil {
 		t.Fatalf("click Save MCP Server: %v", err)
@@ -352,9 +352,9 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	st := getAgentsState(wb)
-	if len(st.templates) != 14 {
-		t.Fatalf("expected 14 embedded templates, got %d", len(st.templates))
+	st := wb.Agents
+	if len(st.Templates()) != 14 {
+		t.Fatalf("expected 14 embedded templates, got %d", len(st.Templates()))
 	}
 
 	// Filter to Orchestrators only, then back to All.
@@ -362,8 +362,8 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 		t.Fatalf("click Role Orchestrators: %v", err)
 	}
 	tester.Frame()
-	if st.roleFilter != "orchestrator" {
-		t.Fatalf("expected roleFilter=orchestrator, got %q", st.roleFilter)
+	if st.RoleFilter() != "orchestrator" {
+		t.Fatalf("expected roleFilter=orchestrator, got %q", st.RoleFilter())
 	}
 	if err := tester.Click("Role All"); err != nil {
 		t.Fatalf("click Role All: %v", err)
@@ -384,12 +384,12 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 		t.Fatalf("click Toggle Templates Gallery: %v", err)
 	}
 	tester.Frame()
-	if !st.templatesOpen {
+	if !st.TemplatesOpen() {
 		t.Fatalf("expected templatesOpen=true")
 	}
 
 	// Narrow via search so the matching template card sits near the top of the viewport, then adopt it.
-	st.search.Set("系统架构师")
+	st.Search.Set("系统架构师")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Adopt Template architect"); err != nil {
@@ -401,14 +401,14 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	}
 
 	// Clear search and expand Unavailable Runtimes.
-	st.search.Set("")
+	st.Search.Set("")
 	sh.Bump()
 	tester.Frame()
 	if err := tester.Click("Toggle Unavailable Runtimes"); err != nil {
 		t.Fatalf("click Toggle Unavailable Runtimes: %v", err)
 	}
 	tester.Frame()
-	if !st.showUnavailable {
+	if !st.ShowUnavailable() {
 		t.Fatalf("expected showUnavailable=true")
 	}
 }

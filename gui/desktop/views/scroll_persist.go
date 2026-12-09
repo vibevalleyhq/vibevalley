@@ -1,7 +1,6 @@
 package views
 
 import (
-	"slices"
 	"strconv"
 	"strings"
 
@@ -22,35 +21,9 @@ func persistentScroll(p components.Palette, s *shell.Shell, name string, body fu
 	return s.PersistentScroll(p, name, body)
 }
 
-func trackDashboardSignals(s *shell.Shell) {
-	trackShellRev(s)
-	trackSeqSig(s.BoardSeq)
-	trackSeqSig(s.SessionsSeq)
-	trackSeqSig(s.CollabSeq)
-	trackSeqSig(s.InboxSeq)
-}
-
 func trackSessionsSignals(s *shell.Shell) {
 	trackShellRev(s)
 	trackSeqSig(s.SessionsSeq)
-}
-
-func trackInboxSignals(s *shell.Shell) {
-	trackShellRev(s)
-	trackSeqSig(s.InboxSeq)
-	trackSeqSig(s.CollabSeq)
-}
-
-func trackRuntimesSignals(s *shell.Shell) {
-	trackShellRev(s)
-	trackSeqSig(s.SessionsSeq)
-	trackSeqSig(s.OpsSeq)
-}
-
-func trackAgentsSignals(s *shell.Shell) {
-	trackShellRev(s)
-	trackSeqSig(s.SessionsSeq)
-	trackSeqSig(s.BoardSeq)
 }
 
 func trackSettingsSignals(s *shell.Shell) {
@@ -140,137 +113,6 @@ func (w *Workbench) renderSettingsView(s *shell.Shell) {
 						})
 					})
 				})
-		})
-}
-
-func renderAgentsView(w *Workbench, s *shell.Shell) {
-	p := s.Env.Palette
-	st := getAgentsState(w)
-	myui.Column().
-		Label("agents-view").
-		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
-		Children(func() {
-			myui.Dynamic(func() {
-				trackAgentsSignals(s)
-				ensureAgentsLoaded(s, st, false)
-				agentsStateMu.Lock()
-				allAgents := slices.Clone(st.agents)
-				roleFilter := st.roleFilter
-				if roleFilter == "" {
-					roleFilter = "all"
-				}
-				agentsStateMu.Unlock()
-				allAgents = mergeSessionAgents(s, allAgents)
-				orchCount, workerCount := 0, 0
-				for _, ag := range allAgents {
-					if ag.Role == protocol.AgentRoleOrchestrator {
-						orchCount++
-					} else {
-						workerCount++
-					}
-				}
-				renderAgentsToolbar(s, p, st, roleFilter, orchCount+workerCount, orchCount, workerCount)
-			})
-			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-				persistentScroll(p, s, "agents:main", func() {
-					trackAgentsSignals(s)
-					renderAgentsScrollBody(w, s, p, st)
-				})
-			})
-		})
-}
-
-func renderRuntimesView(w *Workbench, s *shell.Shell) {
-	p := s.Env.Palette
-	st := getRuntimesState(w)
-	snapSelected := func() ([]protocol.RuntimeInfo, string, *protocol.RuntimeInfo, bool, bool, bool) {
-		ensureRuntimesLoaded(s, st, false)
-		runtimesStateMu.Lock()
-		defer runtimesStateMu.Unlock()
-		list := slices.Clone(st.runtimes)
-		selID := st.selectedID
-		if selID == "" && len(list) > 0 {
-			selID = list[0].Id
-			st.selectedID = selID
-		}
-		var selected *protocol.RuntimeInfo
-		for i := range list {
-			if list[i].Id == selID {
-				cp := list[i]
-				selected = &cp
-				break
-			}
-		}
-		if selected == nil && len(list) > 0 {
-			cp := list[0]
-			selected = &cp
-			st.selectedID = cp.Id
-		}
-		return list, selID, selected, st.sidebarOpen, st.inspectorOpen, st.modelPickerOpen
-	}
-
-	myui.Row().
-		Label("runtimes-view").
-		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
-		Children(func() {
-			myui.DynamicOn(func() bool {
-				trackRuntimesSignals(s)
-				_, _, _, open, _, _ := snapSelected()
-				return open
-			}, func(open bool) {
-				if !open {
-					return
-				}
-				myui.Column().
-					Label("runtimes-sidebar").
-					Style(
-						style.Width(256),
-						style.NoShrink(true),
-						style.MinHeight(0),
-						style.Height(style.Percent(100)),
-						style.Background(p.Side),
-						style.BorderWidth(0, 1, 0, 0),
-						style.BorderColor(p.Line),
-					).
-					Children(func() {
-						myui.Dynamic(func() {
-							trackRuntimesSignals(s)
-							list, _, _, _, _, _ := snapSelected()
-							renderRuntimesSidebarHeader(s, p, st, len(list))
-						})
-						myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-							persistentScroll(p, s, "runtimes:sidebar", func() {
-								trackRuntimesSignals(s)
-								list, selID, _, _, _, _ := snapSelected()
-								renderRuntimesSidebarList(s, p, st, list, selID)
-							})
-						})
-					})
-			})
-			myui.Column().
-				Label("runtimes-main").
-				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
-				Children(func() {
-					myui.Dynamic(func() {
-						trackRuntimesSignals(s)
-						_, _, selected, sidebarOpen, inspectorOpen, _ := snapSelected()
-						renderRuntimesDetailTopBar(s, p, st, selected, sidebarOpen, inspectorOpen)
-					})
-					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-						persistentScroll(p, s, "runtimes:main", func() {
-							trackRuntimesSignals(s)
-							_, _, selected, _, _, modelPickerOpen := snapSelected()
-							renderRuntimesMainBody(w, s, p, st, selected, modelPickerOpen)
-						})
-					})
-				})
-			myui.Dynamic(func() {
-				trackRuntimesSignals(s)
-				_, _, selected, _, inspectorOpen, _ := snapSelected()
-				if inspectorOpen && selected != nil {
-					renderRuntimeInspector(s, p, st, *selected)
-				}
-			})
 		})
 }
 

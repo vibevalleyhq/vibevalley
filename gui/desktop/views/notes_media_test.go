@@ -247,7 +247,6 @@ func newTestNotesShell(t *testing.T) (*Workbench, *shell.Shell, *bridge.Bridge) 
 		BoardFilter:      myui.NewSignal(""),
 		ChannelDraft:     myui.NewSignal(""),
 		LocalMessages:    make(map[string][]LocalChatMessage),
-		InboxArchived:    make(map[string]bool),
 		RemoteURLInput:   myui.NewSignal(""),
 		RemoteTokenInput: myui.NewSignal(""),
 	}

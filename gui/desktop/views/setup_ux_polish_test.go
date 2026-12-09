@@ -9,6 +9,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
+	pagesagents "vibevalley.dev/vibevalley/gui/pages/agents"
+	pagesruntimes "vibevalley.dev/vibevalley/gui/pages/runtimes"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -202,10 +204,8 @@ func TestSetupUXSettingsSearchAndMcpUndoAndUpdatesEnv(t *testing.T) {
 func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	sh.Locale = protocol.LocaleZh
-	st := getRuntimesState(wb)
-	runtimesStateMu.Lock()
-	st.loaded = true
-	st.runtimes = []protocol.RuntimeInfo{
+	st := wb.Runtimes
+	st.SeedRuntimes([]protocol.RuntimeInfo{
 		{
 			Id:           "aider",
 			Preset:       protocol.RuntimePreset{Id: "aider", Label: "Aider", Blurb: "Git pair programmer"},
@@ -215,12 +215,10 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 				Env:     map[string]string{"OPENAI_API_KEY": "sk-123456789f2a"},
 			},
 		},
-	}
-	st.selectedID = "aider"
-	runtimesStateMu.Unlock()
+	}, "aider")
 
 	// #021 mask helper check
-	if got := maskEnvValue("sk-123456789f2a"); got != "sk-••••9f2a" {
+	if got := pagesruntimes.MaskEnvValue("sk-123456789f2a"); got != "sk-••••9f2a" {
 		t.Fatalf("expected sk-••••9f2a, got %q", got)
 	}
 
@@ -254,7 +252,7 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 		t.Fatalf("click Remove Env OPENAI_API_KEY: %v", err)
 	}
 	tester.Frame()
-	if _, exists := st.runtimes[0].Settings.Env["OPENAI_API_KEY"]; exists {
+	if _, exists := st.Runtimes()[0].Settings.Env["OPENAI_API_KEY"]; exists {
 		t.Fatalf("expected OPENAI_API_KEY removed")
 	}
 	toasts := sh.Toasts.Items()
@@ -271,7 +269,7 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 	if !sh.Toasts.TriggerAction(undoID) {
 		t.Fatalf("expected Undo action to succeed")
 	}
-	if got := st.runtimes[0].Settings.Env["OPENAI_API_KEY"]; got != "sk-123456789f2a" {
+	if got := st.Runtimes()[0].Settings.Env["OPENAI_API_KEY"]; got != "sk-123456789f2a" {
 		t.Fatalf("expected restored OPENAI_API_KEY=sk-123456789f2a, got %q", got)
 	}
 	if !slices.Contains(stub.CallOps(), protocol.EndpointRuntimeSettingUpdate.Op()) {
@@ -282,10 +280,10 @@ func TestSetupUXRuntimesDiagnosticMaskingAndEnvUndo(t *testing.T) {
 func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	sh.Locale = protocol.LocaleZh
-	st := getAgentsState(wb)
+	st := wb.Agents
 
 	// #011: Natural-language capability tags
-	reviewCaps := agentCapabilityLabels(true, protocol.Agent{
+	reviewCaps := pagesagents.CapabilityLabels(true, protocol.Agent{
 		Name:            "代码审查官",
 		Role:            protocol.AgentRoleWorker,
 		DisallowedTools: []string{"write_file"},
@@ -294,7 +292,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	if len(reviewCaps) == 0 || reviewCaps[0].Label != "仅只读审查" {
 		t.Fatalf("expected 仅只读审查 for read-only agent, got %+v", reviewCaps)
 	}
-	researchCaps := agentCapabilityLabels(true, protocol.Agent{
+	researchCaps := pagesagents.CapabilityLabels(true, protocol.Agent{
 		Name: "Scout",
 		Role: protocol.AgentRoleWorker,
 		Duty: "联网调研竞品",
@@ -314,7 +312,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	tester.Frame()
 
 	// #058: Adopting template highlights newly added agent
-	adoptAgentTemplate(sh, st, protocol.AgentTemplate{
+	st.AdoptTemplate(sh, protocol.AgentTemplate{
 		Id:      "qa-pro",
 		Name:    "测试专家",
 		Role:    protocol.AgentRoleWorker,
@@ -323,17 +321,17 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 	}, "claude")
 	sh.Bump()
 	tester.Frame()
-	ux := getAgentsUX(st)
-	if ux.highlightedAgentID == "" {
+	highlightedID := st.HighlightedAgentID()
+	if highlightedID == "" {
 		t.Fatalf("expected highlightedAgentID to be set after optimistic template adoption")
 	}
-	if _, ok := tester.Find("agent-highlighted-" + ux.highlightedAgentID); !ok {
-		t.Fatalf("expected highlighted badge for newly adopted agent %s", ux.highlightedAgentID)
+	if _, ok := tester.Find("agent-highlighted-" + highlightedID); !ok {
+		t.Fatalf("expected highlighted badge for newly adopted agent %s", highlightedID)
 	}
 
 	// #067: Deleting teammate caches JSON and 8s Undo rebuilds it via agent.create
-	targetID := ux.highlightedAgentID
-	deleteAgentByID(sh, st, targetID)
+	targetID := highlightedID
+	st.DeleteByID(sh, targetID)
 	sh.Bump()
 	tester.Frame()
 	toasts := sh.Toasts.Items()
@@ -344,7 +342,7 @@ func TestSetupUXAgentsCapabilitiesOptimisticAdoptAndDeleteUndo(t *testing.T) {
 		t.Fatalf("expected agent delete Undo action to run")
 	}
 	found := false
-	for _, ag := range st.agents {
+	for _, ag := range st.Agents() {
 		if ag.Id == targetID {
 			found = true
 			break
