@@ -3,14 +3,14 @@ package channels
 import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p components.Palette, repoName string) {
+func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoName string) {
 	board := s.Bridge.Board()
 	var issues []protocol.Issue
 	if board != nil {
@@ -26,12 +26,12 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p components.Palette, rep
 			tIn := myui.TextInput(ex.issueTitleDraft)
 			tIn.Placeholder(locales.ChannelsQuickCreateLinkedIssue())
 			tIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-			components.ActionButton(locales.ChannelsCreateIssue(), components.ButtonPrimary, p).Label("channel-issue-create").OnClick(func() {
+			design.ActionButton(locales.ChannelsCreateIssue(), design.ButtonPrimary, p).Label("channel-issue-create").OnClick(func() {
 				_ = pg.CreateChannelIssue(s, ex.issueTitleDraft.Get(), repoName)
 			})
 		})
 		if len(issues) == 0 {
-			components.EmptyCard(locales.ChannelsNoLinkedIssuesIn(), "", "", "", nil, p)
+			design.EmptyCard(locales.ChannelsNoLinkedIssuesIn(), "", "", "", nil, p)
 			return
 		}
 		for _, iss := range issues {
@@ -56,18 +56,18 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p components.Palette, rep
 				bizboard.StatusMark(string(normalizeBoardStatus(iss.Status)), 14, p)
 				myui.Textf("#%d %s", iss.Number, iss.Title).Style(
 					style.Grow(1),
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
-				components.Tag(issueStatusLabel(iss.Status), statusTone(iss.Status), p)
+				design.Tag(issueStatusLabel(iss.Status), statusTone(iss.Status), p)
 			})
 		}
 	})
 }
 
-func (pg *Page) renderChannelCronsTab(s *shell.Shell, p components.Palette, channelName string) {
+func (pg *Page) renderChannelCronsTab(s *shell.Shell, p design.Palette, channelName string) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	crons := append([]protocol.Cron(nil), ex.crons...)
@@ -94,7 +94,7 @@ func (pg *Page) renderChannelCronsTab(s *shell.Shell, p components.Palette, chan
 					style.BorderColor(p.Berry),
 				).
 				Children(func() {
-					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+					myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
 				})
 		}
 		for _, cr := range crons {
@@ -109,15 +109,15 @@ func (pg *Page) renderChannelCronsTab(s *shell.Shell, p components.Palette, chan
 				style.BorderWidth(1),
 				style.BorderColor(p.ShellBorder),
 			).Children(func() {
-				myui.Text(cur.Name).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+				myui.Text(cur.Name).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 				toggleLbl := locales.CommonPause()
 				if !cur.Enabled {
 					toggleLbl = locales.ChannelsEnable()
 				}
-				components.ActionButton(toggleLbl, components.ButtonSecondary, p).Label("cron-toggle-" + cur.Id).OnClick(func() {
+				design.ActionButton(toggleLbl, design.ButtonSecondary, p).Label("cron-toggle-" + cur.Id).OnClick(func() {
 					_ = pg.UpdateChannelCron(s, cur.Id, !cur.Enabled)
 				})
-				components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).Label("cron-delete-" + cur.Id).OnClick(func() {
+				design.ActionButton(locales.CommonDelete(), design.ButtonGhost, p).Label("cron-delete-" + cur.Id).OnClick(func() {
 					pg.softDeleteChannelCron(s, cur)
 				})
 			})
@@ -156,17 +156,17 @@ func issueStatusLabel(st protocol.IssueStatus) string {
 	}
 }
 
-func statusTone(st protocol.IssueStatus) components.TagTone {
+func statusTone(st protocol.IssueStatus) design.TagTone {
 	switch st {
 	case protocol.IssueStatusDone:
-		return components.TagToneOk
+		return design.TagToneOk
 	case protocol.IssueStatusCanceled:
-		return components.TagToneBad
+		return design.TagToneBad
 	case protocol.IssueStatusInReview:
-		return components.TagToneWait
+		return design.TagToneWait
 	case protocol.IssueStatusInProgress, protocol.IssueStatusTodo:
-		return components.TagToneInfo
+		return design.TagToneInfo
 	default:
-		return components.TagToneNeutral
+		return design.TagToneNeutral
 	}
 }

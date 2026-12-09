@@ -4,11 +4,11 @@ import (
 	"maps"
 	"strings"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/chart"
 	"vibevalley.dev/vibevalley/kit/dolly"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func newNotesCoverWorld() *engine.World {
@@ -19,7 +19,7 @@ func newNotesCoverWorld() *engine.World {
 }
 
 func noteEntryIconName(e noteEntry) string {
-	if e.Icon != "" && components.HasIcon(e.Icon) {
+	if e.Icon != "" && design.HasIcon(e.Icon) {
 		return e.Icon
 	}
 	switch e.NoteType {

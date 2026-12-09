@@ -11,10 +11,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -330,7 +330,7 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 	return err
 }
 
-func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 	pg.scheduleMcpSettingsLoad(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
@@ -356,7 +356,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
 					settingsSectionTitle(p, locales.SettingsMcpEndpointTitle(), locales.SettingsMcpEndpointDesc())
-					components.ActionButtonWithIcon("refresh", locales.SettingsMcpRefresh(), components.ButtonSecondary, p).
+					design.ActionButtonWithIcon("refresh", locales.SettingsMcpRefresh(), design.ButtonSecondary, p).
 						Label("settings-mcp-refresh").
 						OnClick(func() {
 							_ = pg.RefreshMcpSettings(s, ex.mcpRepoPath.Peek())
@@ -366,15 +366,15 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 				if mcpList != nil && mcpList.HttpUrl != nil && *mcpList.HttpUrl != "" {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						myui.Text(locales.SettingsMcpHttpUrl()).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
+							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
 						myui.Text(*mcpList.HttpUrl).Style(
-							style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Accent))
+							style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Accent))
 					})
 				}
 
 				myui.Row().Style(style.Gap(8), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
 					myui.Text(locales.SettingsMcpRepoScope()).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
 					repoIn := myui.TextInput(ex.mcpRepoPath)
 					repoIn.Label("settings-mcp-repo-input")
 					repoIn.Placeholder("/path/to/repo")
@@ -387,7 +387,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 						legacyNames = append(legacyNames, string(lh))
 					}
 					myui.Text(locales.SettingsMcpLegacyWarning()+": "+strings.Join(legacyNames, ", ")).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
 				}
 			})
 		})
@@ -423,12 +423,12 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 									myui.Text(h.Label).Style(
-										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
-									components.Tag(statusLbl, statusTone, p)
+										style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+									design.Tag(statusLbl, statusTone, p)
 								})
 								if h.ConfigPath != nil && strings.TrimSpace(*h.ConfigPath) != "" {
 									myui.Text(*h.ConfigPath).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+										style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 								}
 							})
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -437,7 +437,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 									if snippetHost == h.Id {
 										snipBtnLbl = locales.SettingsMcpHideSnippet()
 									}
-									components.ActionButton(snipBtnLbl, components.ButtonGhost, p).
+									design.ActionButton(snipBtnLbl, design.ButtonGhost, p).
 										Label("settings-mcp-snippet-" + string(h.Id)).
 										OnClick(func() {
 											pg.extraMu.Lock()
@@ -450,12 +450,12 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 											s.Bump()
 										})
 								}
-								components.ActionButton(installLbl, components.ButtonSecondary, p).
+								design.ActionButton(installLbl, design.ButtonSecondary, p).
 									Label("settings-mcp-install-" + string(h.Id)).
 									OnClick(func() {
 										_ = pg.InstallMcpHost(s, h.Id, ex.mcpRepoPath.Peek())
 									})
-								components.ActionButton(locales.SettingsUninstallMcp(), components.ButtonGhost, p).
+								design.ActionButton(locales.SettingsUninstallMcp(), design.ButtonGhost, p).
 									Label("settings-mcp-uninstall-" + string(h.Id)).
 									OnClick(func() {
 										_ = pg.UninstallMcpHost(s, h.Id)
@@ -467,13 +467,13 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 								style.Width(style.Percent(100)),
 								style.Padding(10),
 								style.MarginBottom(8),
-								style.Radius(components.DefaultRadii.LG),
+								style.Radius(design.DefaultRadii.LG),
 								style.Background(p.Side),
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
 							).Children(func() {
 								myui.Text(*h.HttpSnippet).Style(
-									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+									style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 							})
 						}
 					})
@@ -486,7 +486,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 			myui.Column().Style(style.Padding(16), style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12)).Children(func() {
 					settingsSectionTitle(p, locales.SettingsMcpServersTitle(), locales.SettingsMcpServersDesc())
-					components.ActionButtonWithIcon("add", locales.SettingsMcpAddServer(), components.ButtonSecondary, p).
+					design.ActionButtonWithIcon("add", locales.SettingsMcpAddServer(), design.ButtonSecondary, p).
 						Label("settings-mcp-server-add").
 						OnClick(func() {
 							pg.extraMu.Lock()
@@ -499,11 +499,11 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					for _, hid := range protocol.AllMcpHostIds {
 						h := hid
-						variant := components.ButtonGhost
+						variant := design.ButtonGhost
 						if selHost == h {
-							variant = components.ButtonSecondary
+							variant = design.ButtonSecondary
 						}
-						components.ActionButton(string(h), variant, p).
+						design.ActionButton(string(h), variant, p).
 							Label("settings-mcp-host-" + string(h)).
 							OnClick(func() {
 								_ = pg.SelectMcpHost(s, h)
@@ -513,28 +513,28 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 
 				if cfgPath != "" {
 					myui.Text(cfgPath).Style(
-						style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+						style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 				}
 
 				if formOpen {
 					myui.Column().Label("settings-mcp-server-form").Style(
 						style.Padding(12),
 						style.Gap(8),
-						style.Radius(components.DefaultRadii.LG),
+						style.Radius(design.DefaultRadii.LG),
 						style.Background(p.Side),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
 						style.Width(style.Percent(100)),
 					).Children(func() {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							stdioVar := components.ButtonGhost
-							httpVar := components.ButtonGhost
+							stdioVar := design.ButtonGhost
+							httpVar := design.ButtonGhost
 							if transport == protocol.McpServerTransportKindStdio {
-								stdioVar = components.ButtonSecondary
+								stdioVar = design.ButtonSecondary
 							} else {
-								httpVar = components.ButtonSecondary
+								httpVar = design.ButtonSecondary
 							}
-							components.ActionButton(locales.SettingsMcpTransportStdio(), stdioVar, p).
+							design.ActionButton(locales.SettingsMcpTransportStdio(), stdioVar, p).
 								Label("settings-mcp-transport-stdio").
 								OnClick(func() {
 									pg.extraMu.Lock()
@@ -542,7 +542,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 									pg.extraMu.Unlock()
 									s.Bump()
 								})
-							components.ActionButton(locales.SettingsMcpTransportHttp(), httpVar, p).
+							design.ActionButton(locales.SettingsMcpTransportHttp(), httpVar, p).
 								Label("settings-mcp-transport-http").
 								OnClick(func() {
 									pg.extraMu.Lock()
@@ -575,12 +575,12 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 						}
 
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							components.ActionButton(locales.SettingsMcpSaveServer(), components.ButtonPrimary, p).
+							design.ActionButton(locales.SettingsMcpSaveServer(), design.ButtonPrimary, p).
 								Label("settings-mcp-server-save").
 								OnClick(func() {
 									_ = pg.SaveHostMcpServer(s, selHost)
 								})
-							components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
+							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 								pg.extraMu.Lock()
 								ex.mcpFormOpen = false
 								pg.extraMu.Unlock()
@@ -592,7 +592,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 
 				if len(servers) == 0 {
 					myui.Text(locales.SettingsMcpNoServers()).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 				} else {
 					for i, srv := range servers {
 						item := srv
@@ -600,14 +600,14 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 									myui.Text(item.Name).Style(
-										style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+										style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 									stateLbl := locales.SettingsMcpDisabled()
-									stateTone := components.TagToneNeutral
+									stateTone := design.TagToneNeutral
 									if item.Enabled {
 										stateLbl = locales.SettingsMcpEnabled()
-										stateTone = components.TagToneOk
+										stateTone = design.TagToneOk
 									}
-									components.Tag(stateLbl, stateTone, p)
+									design.Tag(stateLbl, stateTone, p)
 								})
 								detail := string(item.Transport)
 								if item.Url != nil && *item.Url != "" {
@@ -619,7 +619,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 									}
 								}
 								myui.Text(detail).Style(
-									style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+									style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 							})
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								nextEnabled := !item.Enabled
@@ -627,12 +627,12 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 								if item.Enabled {
 									toggleLbl = locales.SettingsMcpDisabled()
 								}
-								components.ActionButton(toggleLbl, components.ButtonGhost, p).
+								design.ActionButton(toggleLbl, design.ButtonGhost, p).
 									Label("settings-mcp-server-toggle-" + item.Name).
 									OnClick(func() {
 										_ = pg.ToggleHostMcpServer(s, selHost, item.Name, nextEnabled)
 									})
-								components.ActionButton(locales.CommonDelete(), components.ButtonGhost, p).
+								design.ActionButton(locales.CommonDelete(), design.ButtonGhost, p).
 									Label("settings-mcp-server-remove-" + item.Name).
 									OnClick(func() {
 										_ = pg.RemoveHostMcpServer(s, selHost, item.Name)
@@ -643,23 +643,23 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p components.Palette) {
 				}
 
 				if notice != "" {
-					myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
+					myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 				}
 			})
 		})
 	})
 }
 
-func mcpHostStatusTag(st protocol.McpInstallStatus) (string, components.TagTone) {
+func mcpHostStatusTag(st protocol.McpInstallStatus) (string, design.TagTone) {
 	switch st.Kind {
 	case protocol.McpInstallStatusKindInstalled:
-		return locales.SettingsMcpStatusInstalled(), components.TagToneOk
+		return locales.SettingsMcpStatusInstalled(), design.TagToneOk
 	case protocol.McpInstallStatusKindOutdated:
-		return locales.SettingsMcpStatusOutdated(), components.TagToneWait
+		return locales.SettingsMcpStatusOutdated(), design.TagToneWait
 	case protocol.McpInstallStatusKindUnsupported:
-		return locales.SettingsMcpStatusUnsupported(), components.TagToneBad
+		return locales.SettingsMcpStatusUnsupported(), design.TagToneBad
 	default:
-		return locales.SettingsMcpStatusNotInstalled(), components.TagToneNeutral
+		return locales.SettingsMcpStatusNotInstalled(), design.TagToneNeutral
 	}
 }
 

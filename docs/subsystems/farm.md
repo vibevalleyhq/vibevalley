@@ -1,6 +1,6 @@
 # 农场的皮
 
-农场（`gui/pages/farm/farm.go`、`gui/components/biz/blocks/farm_canvas.go` + `gui/engine/`）在 MyGo GPU 桌面端与移动端按独立切片（`FarmFrame` 与 `board`/`sessions`/`inbox`/`collab`）渲染纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落，严格只读服务端状态。
+农场（`gui/pages/farm/farm.go`、`gui/components/blocks/farm_canvas.go` + `gui/engine/`）在 MyGo GPU 桌面端与移动端按独立切片（`FarmFrame` 与 `board`/`sessions`/`inbox`/`collab`）渲染纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落，严格只读服务端状态。
 
 ## 管什么，不管什么
 
@@ -17,7 +17,7 @@
 | `gui/engine/render/` | 背面剔除、Flat Shading 四档昼夜/点光源光照、分层画家算法深度排序、`mygo/ui.Painter` 硬件矢量绘制与动态水冷渠（正弦波、点击波纹、锦鲤惊散） |
 | `gui/engine/input/` | 屏幕到世界坐标反投影与多目标优先级等距拾取 |
 | `gui/engine/` | `World`（16×16 网格、Grid A* 过石拱桥寻路、小人状态机、细雨与浮标）与 `Surface`（统一 MyGo 绘制与点击入口） |
-| `gui/components/biz/blocks/farm_canvas.go`、`gui/pages/farm/farm.go` | `FarmFrame` 切片投影到 `engine.World`、MyGo 画布挂载、桌面/移动 HUD 与点击事件路由 |
+| `gui/components/blocks/farm_canvas.go`、`gui/pages/farm/farm.go` | `FarmFrame` 切片投影到 `engine.World`、MyGo 画布挂载、桌面/移动 HUD 与点击事件路由 |
 | `kit/audio/` | 实时程序化 WAV 音效合成器与 DSP 混音 |
 
 ## 渲染与交互主线
@@ -42,4 +42,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./gui/engine/... ./internal/core/... ./internal/client/... ./gui/desktop/views/...`；实机按 [应用验收](../../.agents/skills/vv-acceptance/references/app.md) 截图验收。
+- `go test ./gui/engine/... ./internal/core/... ./internal/client/... ./gui/desktop/...`；实机按 [应用验收](../../.agents/skills/vv-acceptance/references/app.md) 截图验收。

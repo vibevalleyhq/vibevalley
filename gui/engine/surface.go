@@ -11,6 +11,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/engine/render"
 )
 
+var surfaceTagTextStyle = style.Of(style.FontSize(11))
+
 // Surface binds a 3D Low-Poly render.Renderer, IsoCamera, and input.Picker to a MyGo UI element.
 // It replaces the legacy CPU pixel-buffer CanvasSurface with direct hardware-accelerated
 // Low-Poly vector face rendering via mygo/ui.Painter.
@@ -364,7 +366,7 @@ func (s *Surface) paintFloatingTags(p *myui.Painter, world *World, ox, oy float3
 	for i := range world.Tags {
 		tag := world.Tags[i]
 		sx, sy, _ := s.Camera.Project(math3d.V3(tag.X, tag.Y, tag.Z), ox, oy)
-		layout := p.ShapeText(tag.Text, style.Of(style.FontSize(11)), 220)
+		layout := p.ShapeText(tag.Text, surfaceTagTextStyle, 220)
 		if layout == nil {
 			continue
 		}

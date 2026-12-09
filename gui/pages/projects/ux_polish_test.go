@@ -183,14 +183,18 @@ func TestProjectsUXSessionSwitchOptimisticAndArchiveUndo(t *testing.T) {
 	pg.ActiveRepoID = repo.ID
 	pg.mu.Unlock()
 
-	// Set draft on sess-b and cycle back to sess-a (#045 + #096)
+	// Set draft on sess-b and cycle back to sess-a (#045), then verify draft restores on return.
 	pg.ChatDraft.Set("unfinished draft on beta")
 	if !pg.cycleActiveRepoSession(s, -1) {
 		t.Fatalf("expected cycleActiveRepoSession to switch sessions")
 	}
-	if !pg.sessionHasUnsentDraft(repo, "sess-b", 0) {
-		t.Fatalf("expected sess-b to report unsent draft badge after switching away")
+	if !pg.cycleActiveRepoSession(s, 1) {
+		t.Fatalf("expected cycleActiveRepoSession to return to sess-b")
 	}
+	if got := pg.ChatDraft.Peek(); got != "unfinished draft on beta" {
+		t.Fatalf("expected sess-b draft restored after cycling back, got %q", got)
+	}
+	_ = pg.cycleActiveRepoSession(s, -1)
 
 	// #056: Optimistic new session binds a real session immediately and subsequent calls append new sessions
 	newSID1 := pg.openNewSessionOptimistic(s, repo)

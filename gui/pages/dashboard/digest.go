@@ -8,14 +8,14 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, digest protocol.MorningDigest) {
+func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest protocol.MorningDigest) {
 	st.mu.Lock()
 	confirmed := make(map[string]bool, len(st.triageConfirmed))
 	dismissed := make(map[string]bool, len(st.triageDismissed))
@@ -54,13 +54,13 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 			).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					myui.Text(locales.DashboardMorningDigest()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
 					)
 					myui.Text(locales.DashboardOvernightProgressRepositoryHealth()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11.5),
 						style.FontWeight(400),
 						style.TextColor(p.Faint),
@@ -76,7 +76,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Page),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
@@ -91,9 +91,9 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 						s.Bump()
 					}).
 					Children(func() {
-						components.Icon("refresh", 12, p.Muted)
+						design.Icon("refresh", 12, p.Muted)
 						myui.Text(locales.CommonRefresh()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
@@ -107,7 +107,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 				// Part 1: Overnight Progress
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 					myui.Text(locales.Dashboard1OvernightProgressPending()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
@@ -121,7 +121,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 						runsSummary += fmt.Sprintf(" · %s tok", formatCompactTokens(prog.TokensSpent))
 					}
 					myui.Text(runsSummary).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(400),
 						style.TextColor(p.Muted),
@@ -145,7 +145,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 										style.PaddingX(8),
 										style.Gap(5),
 										style.Align(style.Center),
-										style.Radius(components.DefaultRadii.MD),
+										style.Radius(design.DefaultRadii.MD),
 										style.Background(p.OkSoft.Alpha(0.45)),
 										style.BorderWidth(1),
 										style.BorderColor(p.Line),
@@ -159,10 +159,10 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 										s.Navigate("/board/" + issueID)
 									}).
 									Children(func() {
-										components.Icon("check", 11, p.Leaf)
-										components.EllipsisText(labelText,
+										design.Icon("check", 11, p.Leaf)
+										design.EllipsisText(labelText,
 											style.MinWidth(0),
-											style.Font(components.DefaultTypography.Sans),
+											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(11),
 											style.FontWeight(500),
 											style.TextColor(p.Ink),
@@ -182,14 +182,14 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 					style.BorderColor(p.Line),
 				).Children(func() {
 					myui.Text(locales.Dashboard2RepositoryHealth()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 					if len(digest.RepoHealth) == 0 {
 						myui.Text(locales.DashboardNoRepositoryHealthData()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
 						)
@@ -199,7 +199,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 							for i, rh := range digest.RepoHealth {
 								repoItem := rh
 								if i > 0 {
-									components.Divider(p)
+									design.Divider(p)
 								}
 								badgeBg, badgeFg, badgeText := repoHealthBadgeStyle(s, repoItem.Status, p)
 								detail := repoHealthDetailText(s, repoItem, nowMs)
@@ -212,7 +212,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 										style.Gap(10),
 										style.Align(style.Center),
 										style.Justify(style.SpaceBetween),
-										style.Radius(components.DefaultRadii.MD),
+										style.Radius(design.DefaultRadii.MD),
 										style.Hover(style.Background(p.Hover)),
 										style.Cursor(style.CursorPointer),
 									).
@@ -225,20 +225,20 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 									Children(func() {
 										myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 											myui.Text(repoItem.Repo).Style(
-												style.Font(components.DefaultTypography.Sans),
+												style.Font(design.DefaultTypography.Sans),
 												style.FontSize(13),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
 												style.SingleLine(true),
 											)
 											myui.Box().Style(
-												style.Radius(components.DefaultRadii.SM),
+												style.Radius(design.DefaultRadii.SM),
 												style.Background(badgeBg),
 												style.PaddingX(6),
 												style.PaddingY(2),
 											).Children(func() {
 												myui.Text(badgeText).Style(
-													style.Font(components.DefaultTypography.Sans),
+													style.Font(design.DefaultTypography.Sans),
 													style.FontSize(11),
 													style.FontWeight(500),
 													style.TextColor(badgeFg),
@@ -247,7 +247,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 											})
 										})
 										myui.Text(detail).Style(
-											style.Font(components.DefaultTypography.Sans),
+											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.FontWeight(400),
 											style.TextColor(p.Muted),
@@ -270,12 +270,12 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 					).Children(func() {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							myui.Text(locales.Dashboard3BacklogTriageSuggestions()).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
-							guiui.CountPill(len(pendingTriage), p)
+							design.CountBadge(len(pendingTriage), p)
 						})
 						for _, item := range pendingTriage {
 							sug := item
@@ -290,19 +290,19 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 							).Children(func() {
 								myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 									myui.Text(sug.Summary).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(12.5),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
 									)
 									myui.Textf("#%d %s · %s", sug.IssueNumber, sug.IssueTitle, sug.Reason).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(11.5),
 										style.TextColor(p.Muted),
 									)
 								})
 								myui.Row().Style(style.NoShrink(true), style.Gap(6)).Children(func() {
-									components.ActionButton(locales.DashboardApply(), components.ButtonSecondary, p).OnClick(func() {
+									design.ActionButton(locales.DashboardApply(), design.ButtonSecondary, p).OnClick(func() {
 										if s.Bridge != nil {
 											_, _ = s.Bridge.Call(context.Background(), "issue.triage.confirm", protocol.BacklogTriageConfirmInput{Id: sug.Id})
 										}
@@ -311,7 +311,7 @@ func renderMorningDigestCard(s *shell.Shell, p components.Palette, st *Page, dig
 										st.mu.Unlock()
 										s.Bump()
 									})
-									components.ActionButton(locales.DashboardDismiss(), components.ButtonGhost, p).OnClick(func() {
+									design.ActionButton(locales.DashboardDismiss(), design.ButtonGhost, p).OnClick(func() {
 										if s.Bridge != nil {
 											_, _ = s.Bridge.Call(context.Background(), "issue.triage.dismiss", protocol.BacklogTriageDismissInput{Id: sug.Id})
 										}

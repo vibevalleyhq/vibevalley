@@ -12,15 +12,15 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, rt protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo, modelPickerOpen bool) {
 	resolvedCmd := ""
 	if rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Installation.Available != nil {
 		resolvedCmd = rt.Installation.Available.Command
@@ -59,8 +59,8 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 			p,
 			func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					inp := components.TextField(st.binPathInput, locales.RuntimesAutoDetect(), p)
-					inp.Style(style.Width(216), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
+					inp := design.TextField(st.binPathInput, locales.RuntimesAutoDetect(), p)
+					inp.Style(style.Width(216), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
 					inp.OnSubmit(func() {
 						next := rt.Settings
 						next.BinPath = strings.TrimSpace(st.binPathInput.Get())
@@ -68,7 +68,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 						s.Bump()
 					})
 					if resolvedCmd != "" {
-						components.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
+						design.IconButton("terminal", locales.RuntimesOpenTerminalInFolder(), false, p).OnClick(func() {
 							if s.OnOpenTerminal != nil {
 								s.OnOpenTerminal(filepath.Dir(resolvedCmd))
 							}
@@ -85,7 +85,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 			false,
 			p,
 			func() {
-				menu := components.Menu(st.modelPickerSig, p)
+				menu := design.Menu(st.modelPickerSig, p)
 				menu.Trigger.
 					Label("Default Model Selector").
 					Style(
@@ -96,7 +96,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 						style.Gap(6),
 						style.Align(style.Center),
 						style.Justify(style.SpaceBetween),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Elevated),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
@@ -104,15 +104,15 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 						style.Cursor(style.CursorPointer),
 					).
 					Children(func() {
-						components.EllipsisText(selectedModelLabel,
+						design.EllipsisText(selectedModelLabel,
 							style.Grow(1),
 							style.MinWidth(0),
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
 						)
-						components.Icon("choose", 12, p.Faint)
+						design.Icon("choose", 12, p.Faint)
 					})
 				if len(models) > 0 {
 					menu.Popup(216, func() {
@@ -157,17 +157,17 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 			func() {
 				if !hasEffort {
 					myui.Text("—").Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12.5),
 						style.TextColor(p.Faint),
 					)
 					return
 				}
-				opts := []guiui.LabeledSegment{{ID: "", Display: locales.CommonDefault(), TestLabel: "Effort Default"}}
+				opts := []design.LabeledSegment{{ID: "", Display: locales.CommonDefault(), TestLabel: "Effort Default"}}
 				for _, lv := range selectedModel.EffortLevels {
-					opts = append(opts, guiui.LabeledSegment{ID: lv, Display: lv, TestLabel: "Effort " + lv})
+					opts = append(opts, design.LabeledSegment{ID: lv, Display: lv, TestLabel: "Effort " + lv})
 				}
-				guiui.SegmentedTabs(opts, rt.Settings.DefaultEffort, false, func(nextEff string) {
+				design.SegmentedTabs(opts, rt.Settings.DefaultEffort, false, func(nextEff string) {
 					next := rt.Settings
 					next.DefaultEffort = nextEff
 					saveRuntimeSettings(s, st, rt.Id, next)
@@ -183,8 +183,8 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 			false,
 			p,
 			func() {
-				inp := components.TextField(st.maxWorkingInput, locales.RuntimesNoLimit(), p)
-				inp.Style(style.Width(148), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
+				inp := design.TextField(st.maxWorkingInput, locales.RuntimesNoLimit(), p)
+				inp.Style(style.Width(148), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
 				inp.OnSubmit(func() {
 					next := rt.Settings
 					trimmed := strings.TrimSpace(st.maxWorkingInput.Get())
@@ -204,7 +204,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p components.Palette, st *Page, r
 	})
 }
 
-func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
 	var models []protocol.ModelEntry
 	if rt.Models != nil {
 		models = *rt.Models
@@ -225,7 +225,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 		if len(models) == 0 {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
 				myui.Text(locales.RuntimesNoModelsReportedFor()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
 				)
@@ -241,14 +241,14 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 			style.BorderColor(p.Line),
 		).Children(func() {
 			myui.Text(locales.CommonModel()).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.FontWeight(500),
 				style.TextColor(p.Faint),
 			)
 			if hasEffort {
 				myui.Text(locales.RuntimesEffort()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.FontWeight(500),
 					style.TextColor(p.Faint),
@@ -258,7 +258,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 
 		for i, m := range models {
 			if i > 0 {
-				components.Divider(p)
+				design.Divider(p)
 			}
 			myui.Row().Style(
 				style.Width(style.Percent(100)),
@@ -269,9 +269,9 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 				style.Justify(style.SpaceBetween),
 			).Children(func() {
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-					components.EllipsisText(m.Id,
+					design.EllipsisText(m.Id,
 						style.MinWidth(0),
-						style.Font(components.DefaultTypography.Mono),
+						style.Font(design.DefaultTypography.Mono),
 						style.FontSize(12.5),
 						style.FontWeight(400),
 						style.TextColor(p.Ink),
@@ -284,7 +284,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 							style.PaddingY(1),
 						).Children(func() {
 							myui.Text(locales.CommonDefault()).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(10.5),
 								style.FontWeight(500),
 								style.TextColor(p.OkInk),
@@ -299,7 +299,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p components.Palette, rt protocol.R
 						effText = strings.Join(m.EffortLevels, " · ")
 					}
 					myui.Text(effText).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11.5),
 						style.TextColor(p.Muted),
 						style.SingleLine(true),
@@ -350,7 +350,7 @@ func runtimeInstallDiagnostic(rt protocol.RuntimeInfo) (binName, installCmd, pat
 	return binName, installCmd, pathSummary
 }
 
-func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p components.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
 	if rt.Installation.Status != protocol.InstallationStatusNotFound && rt.Installation.Status != protocol.InstallationStatusUnsupported {
 		return
 	}
@@ -374,22 +374,22 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p components.Palette, rt
 	myui.Column().
 		Label("runtime-missing-diagnostic-"+rt.Id).
 		Style(style.Width(style.Percent(100)), style.Padding(12, 14, 12, 14), style.Gap(8),
-			style.Radius(components.DefaultRadii.LG), style.Background(p.WarnSoft),
+			style.Radius(design.DefaultRadii.LG), style.Background(p.WarnSoft),
 			style.BorderWidth(1), style.BorderColor(p.Wheat)).
 		Children(func() {
 			myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-				components.Icon("warn", 13.5, p.WarnInk)
-				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Icon("warn", 13.5, p.WarnInk)
+				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
 			})
-			myui.Text("PATH: "+pathSummary).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+			myui.Text("PATH: "+pathSummary).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10, 6, 10),
-					style.Radius(components.DefaultRadii.MD), style.Background(p.Page),
+					style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
 					style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-					components.EllipsisText(installCmd, style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
+					design.EllipsisText(installCmd, style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
 				})
 				cmdCopy := installCmd
-				components.ActionButtonWithIcon("copy", copyLbl, components.ButtonSecondary, p).
+				design.ActionButtonWithIcon("copy", copyLbl, design.ButtonSecondary, p).
 					Label("runtime-copy-install-"+rt.Id).Style(style.Height(28), style.NoShrink(true)).
 					OnClick(func() {
 						platform.ClipboardWrite(cmdCopy)
@@ -403,7 +403,7 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p components.Palette, rt
 
 // --- #021 Runtime Env Var Masking / Collapsible Editor & #068 Undo Toast ---
 
-func renderRuntimeEnvSection(s *shell.Shell, p components.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	st.mu.Lock()
 	expanded, reveal := st.envExpanded[rt.Id], st.envReveal[rt.Id]
 	st.mu.Unlock()
@@ -419,8 +419,8 @@ func renderRuntimeEnvSection(s *shell.Shell, p components.Palette, st *Page, rt 
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 14, 16), style.Gap(10)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10)).Children(func() {
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Text(locales.RuntimesEnvironmentVariables()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
-				myui.Text(locales.RuntimesAppliedToEverySession()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+				myui.Text(locales.RuntimesEnvironmentVariables()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+				myui.Text(locales.RuntimesAppliedToEverySession()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 			})
 			if hasEnv {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
@@ -429,20 +429,20 @@ func renderRuntimeEnvSection(s *shell.Shell, p components.Palette, st *Page, rt 
 						if reveal {
 							revIcon, revLbl = "hide", zhOr(zh, "隐藏明文", "Mask Values")
 						}
-						components.ActionButtonWithIcon(revIcon, revLbl, components.ButtonGhost, p).Label("runtime-env-reveal-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
+						design.ActionButtonWithIcon(revIcon, revLbl, design.ButtonGhost, p).Label("runtime-env-reveal-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.mu.Lock()
 							st.envReveal[rt.Id] = !st.envReveal[rt.Id]
 							st.mu.Unlock()
 							s.Bump()
 						})
-						components.ActionButtonWithIcon("collapse", zhOr(zh, "收起", "Collapse"), components.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
+						design.ActionButtonWithIcon("collapse", zhOr(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.mu.Lock()
 							st.envExpanded[rt.Id], st.envReveal[rt.Id] = false, false
 							st.mu.Unlock()
 							s.Bump()
 						})
 					} else {
-						components.ActionButtonWithIcon("expand", zhOr(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), components.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
+						design.ActionButtonWithIcon("expand", zhOr(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
 							st.mu.Lock()
 							st.envExpanded[rt.Id] = true
 							st.mu.Unlock()
@@ -463,9 +463,9 @@ func renderRuntimeEnvSection(s *shell.Shell, p components.Palette, st *Page, rt 
 					}
 					myui.Row().Label("runtime-env-chip-"+envKey).
 						Style(style.Height(24), style.PaddingX(8), style.Gap(6), style.Align(style.Center),
-							style.Radius(components.DefaultRadii.SM), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
+							style.Radius(design.DefaultRadii.SM), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 						Children(func() {
-							myui.Text(envKey+"="+displayVal).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink), style.SingleLine(true))
+							myui.Text(envKey+"="+displayVal).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink), style.SingleLine(true))
 							if showEditor {
 								myui.ButtonBase().Label("Remove Env " + envKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 									next := rt.Settings
@@ -482,7 +482,7 @@ func renderRuntimeEnvSection(s *shell.Shell, p components.Palette, st *Page, rt 
 										)
 										s.Bump()
 									}
-								}).Children(func() { components.Icon("close", 10, p.Faint) })
+								}).Children(func() { design.Icon("close", 10, p.Faint) })
 							}
 						})
 				}
@@ -491,13 +491,13 @@ func renderRuntimeEnvSection(s *shell.Shell, p components.Palette, st *Page, rt 
 
 		if showEditor {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				kInp := components.TextField(st.EnvKeyInput, locales.RuntimesName(), p)
-				kInp.Style(style.Width(168), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
-				vInp := components.TextField(st.EnvValInput, locales.RuntimesValue(), p)
-				vInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(components.DefaultTypography.Mono), style.FontSize(12))
+				kInp := design.TextField(st.EnvKeyInput, locales.RuntimesName(), p)
+				kInp.Style(style.Width(168), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
+				vInp := design.TextField(st.EnvValInput, locales.RuntimesValue(), p)
+				vInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
 				myui.ButtonBase().Label("Add Env Var").
 					Style(style.Height(30), style.PaddingX(12), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
+						style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 						style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 					OnClick(func() {
 						k := strings.TrimSpace(st.EnvKeyInput.Get())
@@ -517,7 +517,7 @@ func renderRuntimeEnvSection(s *shell.Shell, p components.Palette, st *Page, rt 
 						st.EnvValInput.Set("")
 						s.Bump()
 					}).Children(func() {
-					myui.Text(locales.RuntimesAdd()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink), style.SingleLine(true))
+					myui.Text(locales.RuntimesAdd()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink), style.SingleLine(true))
 				})
 			})
 		}

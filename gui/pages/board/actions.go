@@ -11,9 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -425,7 +425,7 @@ func (pg *Page) triggerNewIssue(s *shell.Shell) {
 	ex.createOpen = !ex.createOpen
 	pg.extraMu.Unlock()
 	if s.Toasts != nil {
-		s.Toasts.Push(time.Now(), locales.BoardNewIssue(), locales.BoardNewIssueComposerReady(), components.TagToneInfo, 2500*time.Millisecond)
+		s.Toasts.Push(time.Now(), locales.BoardNewIssue(), locales.BoardNewIssueComposerReady(), design.TagToneInfo, 2500*time.Millisecond)
 	}
 	ex.bumpChrome(s)
 }

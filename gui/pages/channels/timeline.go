@@ -7,9 +7,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -205,7 +205,7 @@ func (pg *Page) snapshotChannelTimeline(s *shell.Shell) TimelineSnapshot {
 	return res
 }
 
-func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 	ex := pg.getExtra()
 	if ex.scrollState == nil {
 		ex.scrollState = myui.NewScrollState()
@@ -245,7 +245,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p components.Palette) 
 					myui.Column().Style(style.Grow(1), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {
 						// Persistent ScrollView centered to max-w-3xl (768px) with bottom anchoring and auto-follow.
 						myui.Box().Style(style.Position(style.Relative), style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
-							sv := components.ScrollContainer(p, func() {
+							sv := design.ScrollContainer(p, func() {
 								myui.Dynamic(func() {
 									trackChannelTimeline(s, ex.timelineRev)
 									tl := pg.snapshotChannelTimeline(s)
@@ -361,7 +361,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p components.Palette) 
 														if activeCh != nil && (!tl.MessagesFetched || tl.MessagesLoading) {
 															renderChannelTimelineSkeleton(p)
 														} else {
-															components.EmptyCard(
+															design.EmptyCard(
 																locales.ChannelsNoMessagesYet2(),
 																locales.ChannelsSaySomethingOrMention(),
 																"", "", nil, p,
@@ -422,13 +422,13 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p components.Palette) 
 											}).
 											Children(func() {
 												myui.Text(lbl).Style(
-													style.Font(components.DefaultTypography.Sans),
+													style.Font(design.DefaultTypography.Sans),
 													style.FontSize(11.5),
 													style.FontWeight(500),
 													style.TextColor(p.Ink),
 													style.SingleLine(true),
 												)
-												components.Icon("moveDown", 11, p.Muted)
+												design.Icon("moveDown", 11, p.Muted)
 											})
 									})
 							})
@@ -446,7 +446,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p components.Palette) 
 		})
 }
 
-func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex *channelComposerExtra, tl TimelineSnapshot) {
+func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *channelComposerExtra, tl TimelineSnapshot) {
 	activeCh := tl.ActiveCh
 	activeID := tl.ActiveID
 	chTab := tl.ChTab
@@ -454,21 +454,21 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 	aboutLine := tl.AboutLine
 	chanMsgs := tl.ChanMsgs
 
-	components.Toolbar(p, func() {
+	design.Toolbar(p, func() {
 		if activeCh != nil && activeCh.Type == protocol.ChannelTypeDirect {
-			components.AgentAvatar(displayName, "orchestrator", 22, p)
+			design.AgentAvatar(displayName, "orchestrator", 22, p)
 		} else {
 			myui.Box().Style(
 				style.Width(22),
 				style.Height(22),
 				style.NoShrink(true),
-				style.Radius(components.DefaultRadii.MD),
+				style.Radius(design.DefaultRadii.MD),
 				style.Background(p.Wheat.Alpha(0.16)),
 				style.Align(style.Center),
 				style.Justify(style.Center),
 			).Children(func() {
 				myui.Text("#").Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
 					style.TextColor(p.WarnInk),
@@ -477,17 +477,17 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 			})
 		}
 		myui.Text(displayName).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(13),
 			style.FontWeight(600),
 			style.TextColor(p.Ink),
 			style.SingleLine(true),
 		)
 		if aboutLine != "" {
-			components.EllipsisText(aboutLine,
+			design.EllipsisText(aboutLine,
 				style.Grow(1),
 				style.MinWidth(0),
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(400),
 				style.TextColor(p.Muted),
@@ -514,7 +514,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 				style.NoShrink(true),
 				style.Align(style.Center),
 				style.Justify(style.Center),
-				style.Radius(components.DefaultRadii.MD),
+				style.Radius(design.DefaultRadii.MD),
 				style.Cursor(style.CursorPointer),
 			}
 			fg := p.Muted
@@ -534,9 +534,9 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 				pg.mu.Unlock()
 				s.Bump()
 			}).Children(func() {
-				components.Icon(tb.icon, 12.5, fg)
+				design.Icon(tb.icon, 12.5, fg)
 				myui.Text(tb.label).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
 					style.TextColor(fg),
@@ -545,7 +545,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 			})
 		}
 
-		components.IconButton("record", locales.ChannelsVoiceMode(), s.Voice.Snapshot().Active, p).OnClick(func() {
+		design.IconButton("record", locales.ChannelsVoiceMode(), s.Voice.Snapshot().Active, p).OnClick(func() {
 			if s.Voice.Snapshot().Active {
 				s.Voice.StopCall()
 			} else {
@@ -553,10 +553,10 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 			}
 			s.Bump()
 		})
-		components.IconButton("search", locales.ChannelsSearchChannel(), false, p).Label("channel-search-toggle").OnClick(func() {
+		design.IconButton("search", locales.ChannelsSearchChannel(), false, p).Label("channel-search-toggle").OnClick(func() {
 			pg.OpenChannelPanel(s, ChannelPanelSearch, nil)
 		})
-		components.IconButton("more", locales.ChannelsChannelOptions(), false, p).Label("channel-options-toggle").OnClick(func() {
+		design.IconButton("more", locales.ChannelsChannelOptions(), false, p).Label("channel-options-toggle").OnClick(func() {
 			pg.extraMu.Lock()
 			if activeCh != nil {
 				ex.editChName.Set(channelDisplayName(*activeCh))
@@ -592,12 +592,12 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 			sIn := myui.TextInput(ex.searchQuery)
 			sIn.Placeholder(locales.ChannelsSearchMessagesInChannel())
 			sIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-			components.ActionButton(locales.ChannelsSearch(), components.ButtonSecondary, p).Label("channel-search-submit").OnClick(func() {
+			design.ActionButton(locales.ChannelsSearch(), design.ButtonSecondary, p).Label("channel-search-submit").OnClick(func() {
 				_ = pg.SearchChannelMessages(s, activeID, ex.searchQuery.Get())
 			})
 			if len(searchHits) > 0 {
 				myui.Textf("%d %s", len(searchHits), locales.ChannelsHits()).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 			}
 		})
 	}
@@ -620,38 +620,38 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 				dIn := myui.TextInput(ex.editChDesc)
 				dIn.Placeholder(locales.ChannelsDescription())
 				dIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-				components.ActionButton(locales.CommonSave(), components.ButtonPrimary, p).Label("channel-update-save").OnClick(func() {
+				design.ActionButton(locales.CommonSave(), design.ButtonPrimary, p).Label("channel-update-save").OnClick(func() {
 					_ = pg.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
 				})
 			})
 			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				components.ActionButton(locales.ChannelsMarkRead(), components.ButtonSecondary, p).Label("channel-mark-read").OnClick(func() {
+				design.ActionButton(locales.ChannelsMarkRead(), design.ButtonSecondary, p).Label("channel-mark-read").OnClick(func() {
 					var lastNum int64
 					if len(chanMsgs) > 0 {
 						lastNum = chanMsgs[len(chanMsgs)-1].Number
 					}
 					_ = pg.MarkChannelRead(s, activeID, lastNum)
 				})
-				components.ActionButton(locales.ChannelsMarkUnread(), components.ButtonSecondary, p).Label("channel-mark-unread").OnClick(func() {
+				design.ActionButton(locales.ChannelsMarkUnread(), design.ButtonSecondary, p).Label("channel-mark-unread").OnClick(func() {
 					var firstNum int64 = 1
 					if len(chanMsgs) > 0 {
 						firstNum = chanMsgs[0].Number
 					}
 					_ = pg.MarkChannelUnread(s, activeID, firstNum)
 				})
-				components.ActionButton(locales.ChannelsMentionsOnly(), components.ButtonSecondary, p).Label("channel-notify-mentions").OnClick(func() {
+				design.ActionButton(locales.ChannelsMentionsOnly(), design.ButtonSecondary, p).Label("channel-notify-mentions").OnClick(func() {
 					_ = pg.SetChannelNotify(s, activeID, protocol.NotifyMentions)
 				})
-				components.ActionButton(locales.ChannelsPins(), components.ButtonSecondary, p).Label("channel-pins-load").OnClick(func() {
+				design.ActionButton(locales.ChannelsPins(), design.ButtonSecondary, p).Label("channel-pins-load").OnClick(func() {
 					pg.extraMu.Lock()
 					ex.pinsOpen = !ex.pinsOpen
 					pg.extraMu.Unlock()
 					_ = pg.LoadChannelPins(s, activeID)
 				})
-				components.ActionButton(locales.ChannelsDirectDm(), components.ButtonSecondary, p).Label("channel-direct-create").OnClick(func() {
+				design.ActionButton(locales.ChannelsDirectDm(), design.ButtonSecondary, p).Label("channel-direct-create").OnClick(func() {
 					_ = pg.OpenDirectChannel(s, "orchestrator")
 				})
-				components.ActionButton(locales.ChannelsStopSession(), components.ButtonSecondary, p).Label("channel-session-stop").OnClick(func() {
+				design.ActionButton(locales.ChannelsStopSession(), design.ButtonSecondary, p).Label("channel-session-stop").OnClick(func() {
 					sessID := ""
 					if sess := s.Bridge.Sessions(); sess != nil {
 						chSessions := FilterSessionsForChannel(sess.Sessions, activeID)
@@ -674,27 +674,27 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p components.Palette, ex 
 				if archived {
 					archLbl = locales.ChannelsUnarchive()
 				}
-				components.ActionButton(archLbl, components.ButtonGhost, p).Label("channel-archive-toggle").OnClick(func() {
+				design.ActionButton(archLbl, design.ButtonGhost, p).Label("channel-archive-toggle").OnClick(func() {
 					_ = pg.SetChannelArchived(s, activeID, !archived)
 				})
-				components.ActionButton(locales.ChannelsPreviewDelete(), components.ButtonGhost, p).Label("channel-delete-preview").OnClick(func() {
+				design.ActionButton(locales.ChannelsPreviewDelete(), design.ButtonGhost, p).Label("channel-delete-preview").OnClick(func() {
 					_ = pg.PreviewDeleteChannel(s, activeID)
 				})
 				if previewDelInfo != "" {
-					components.ActionButton(locales.ChannelsConfirmDelete(), components.ButtonDanger, p).Label("channel-delete-confirm").OnClick(func() {
+					design.ActionButton(locales.ChannelsConfirmDelete(), design.ButtonDanger, p).Label("channel-delete-confirm").OnClick(func() {
 						_ = pg.DeleteChannel(s, activeID)
 					})
 				}
 			})
 			if pinsOpen {
 				myui.Textf("%s: %d", locales.ChannelsPinnedMessages2(), len(pinnedList)).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 			}
 			if previewDelInfo != "" {
-				myui.Text(previewDelInfo).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+				myui.Text(previewDelInfo).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
 			}
 			if statusNotice != "" {
-				myui.Text(statusNotice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Accent))
+				myui.Text(statusNotice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Accent))
 			}
 		})
 	}

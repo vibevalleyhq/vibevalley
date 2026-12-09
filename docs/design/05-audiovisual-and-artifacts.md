@@ -25,6 +25,6 @@
 ## 5.4 原生 Diff、文件查看、终端与内嵌代码图表
 
 - **原生 Diff 与 Git（`gui/pages/projects/git.go`）**：支持 Unified 与 Split 双视图、字符级差异高亮、文件折叠与逐 hunk `stage`/`unstage`/`discard`。
-- **文件查看器（`kit/ui/surfaces/viewer.go`）**：`8 MB` 硬阈值，超限或二进制仅提示；异步执行 `kit/shiki` 语法高亮，支持跳行、图片/Markdown 预览与外部编辑器打开（`gui/host/platform/editors.go`）。
+- **文件查看器（`gui/widgets/viewer.go`）**：`8 MB` 硬阈值，超限或二进制仅提示；异步执行 `kit/shiki` 语法高亮，支持跳行、图片/Markdown 预览与外部编辑器打开（`gui/host/platform/editors.go`）。
 - **GPU 终端与链接引擎（`gui/shell/desktop/pty.go`、`gui/pages/projects/terminal_pane.go`）**：底层经 `purego` 加载 `libghostty-vt.dylib`，支持宽字符/CJK/Emoji 对齐与增量行缓存；自动识别跨行折行 URL 与文件路径，点击直达文件查看器或浏览器。
-- **内嵌块（`gui/components/biz/rich/`、`kit/ui/widgets/code*.go`）**：代码块语法着色并超 16 行折叠；Mermaid 由 `kit/pele` 布局渲染。
+- **内嵌块（`gui/components/rich/`、`gui/widgets/code*.go`）**：代码块语法着色并超 16 行折叠；Mermaid 由 `kit/pele` 布局渲染。

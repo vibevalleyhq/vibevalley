@@ -9,10 +9,10 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 // ProviderConfig holds desktop UI state for one of VibeValley's 13 supported AI providers.
@@ -235,7 +235,7 @@ func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 	}
 	pg.extraMu.Unlock()
 
-	bmp, err := components.EncodeQRBitmap(text, 2, 6)
+	bmp, err := design.EncodeQRBitmap(text, 2, 6)
 	if err != nil {
 		return nil
 	}

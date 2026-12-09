@@ -9,10 +9,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -183,7 +183,7 @@ func (pg *Page) splitOlderSessions(list []protocol.SessionView, showOlder bool) 
 	return recent, len(older)
 }
 
-func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
+func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
 	myui.Column().
 		Label("sessions-sidebar").
 		Style(
@@ -198,12 +198,12 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 			style.Gap(8),
 		).
 		Children(func() {
-			components.SearchField(pg.SessionSearch, locales.SessionsFilterSessions(), p)
+			design.SearchField(pg.SessionSearch, locales.SessionsFilterSessions(), p)
 
 			myui.Dynamic(func() {
 				trackSessionsSignals(s)
 				snap := snapFn()
-				components.SegmentedControlBlock([]components.SegmentedOption{
+				design.SegmentedControlBlock([]design.SegmentedOption{
 					{ID: "all", Label: locales.CommonAll(), Count: len(snap.AllSessions)},
 					{ID: "active", Label: locales.CommonActive(), Count: snap.ActiveCount},
 					{ID: "attention", Label: "Attention", Count: snap.AttentionCount},
@@ -238,7 +238,7 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 								style.Height(24),
 								style.Align(style.Center),
 								style.Justify(style.Center),
-								style.Radius(components.DefaultRadii.SM),
+								style.Radius(design.DefaultRadii.SM),
 								style.Background(bg),
 								style.Cursor(style.CursorPointer),
 								style.Hover(style.Background(p.Hover)),
@@ -251,7 +251,7 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 							}).
 							Children(func() {
 								myui.Text(opt.label).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(10.5),
 									style.FontWeight(500),
 									style.TextColor(fg),
@@ -277,7 +277,7 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 				myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(visible) == 0 {
 						myui.Text(locales.SessionsNoActiveAgentSessions()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(p.Faint),
 							style.Padding(8),
@@ -295,7 +295,7 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 								style.PaddingX(6),
 								style.Align(style.Center),
 								style.Justify(style.SpaceBetween),
-								style.Radius(components.DefaultRadii.SM),
+								style.Radius(design.DefaultRadii.SM),
 								style.Cursor(style.CursorPointer),
 								style.Hover(style.Background(p.Hover)),
 							).
@@ -311,16 +311,16 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 									if isCollapsed {
 										icon = "expand"
 									}
-									components.Icon(icon, 10, p.Faint)
+									design.Icon(icon, 10, p.Faint)
 									myui.Text(grp.Name).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.FontWeight(600),
 										style.TextColor(p.Muted),
 										style.SingleLine(true),
 									)
 								})
-								components.CountPill(fmt.Sprintf("%d", len(grp.Sessions)), false, p)
+								design.CountPill(fmt.Sprintf("%d", len(grp.Sessions)), false, p)
 							})
 
 						if !isCollapsed {
@@ -335,7 +335,7 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 						if showOlder {
 							toggleText = fmt.Sprintf("Hide Older (%d)", olderCount)
 						}
-						components.ActionButton(toggleText, components.ButtonGhost, p).
+						design.ActionButton(toggleText, design.ButtonGhost, p).
 							Label("runs-toggle-older").
 							OnClick(func() {
 								pg.mu.Lock()
@@ -353,7 +353,7 @@ func (pg *Page) renderRunsSidebar(p components.Palette, s *shell.Shell, snapFn f
 		})
 }
 
-func (pg *Page) renderSidebarSessionRow(p components.Palette, s *shell.Shell, sess protocol.SessionView, isSel bool) {
+func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess protocol.SessionView, isSel bool) {
 	bg := p.Elevated
 	border := p.Line
 	if isSel {
@@ -373,7 +373,7 @@ func (pg *Page) renderSidebarSessionRow(p components.Palette, s *shell.Shell, se
 	myui.Column().
 		Style(
 			style.Width(style.Percent(100)),
-			style.Radius(components.DefaultRadii.LG),
+			style.Radius(design.DefaultRadii.LG),
 			style.Background(bg),
 			style.BorderWidth(1),
 			style.BorderColor(border),
@@ -396,26 +396,26 @@ func (pg *Page) renderSidebarSessionRow(p components.Palette, s *shell.Shell, se
 				}).
 				Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
-						components.AgentAvatar(name, sess.Runtime, 26, p)
+						design.AgentAvatar(name, sess.Runtime, 26, p)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(4)).Children(func() {
 								myui.Text(name).Style(
 									style.Grow(1),
 									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(12.5),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
 									style.SingleLine(true),
 								)
-								components.Tag(sessionPhaseLabel(sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
+								design.Tag(sessionPhaseLabel(sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
 							})
 							meta := fmt.Sprintf("%s · %d %s", sess.Runtime, sess.Runs, locales.SessionsRuns2())
 							if costText != "" {
 								meta += " · " + costText
 							}
 							myui.Text(meta).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(10.5),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),
@@ -424,7 +424,7 @@ func (pg *Page) renderSidebarSessionRow(p components.Palette, s *shell.Shell, se
 					})
 					if sess.PhaseText != "" {
 						myui.Text(sess.PhaseText).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
 							style.SingleLine(true),
@@ -448,8 +448,8 @@ func (pg *Page) renderSidebarSessionRow(p components.Palette, s *shell.Shell, se
 					style.Padding(0, 10, 6, 10),
 					style.Justify(style.End),
 				).Children(func() {
-					components.ActionButton("Stop", components.ButtonDanger, p).
-						Label("runs-stop-"+sid).
+					design.ActionButton("Stop", design.ButtonDanger, p).
+						Label("runs-stop-" + sid).
 						Disabled(stopBusy).
 						OnClick(func() {
 							pg.stopSessionRPC(s, sid)
@@ -484,21 +484,21 @@ func (pg *Page) selectSession(s *shell.Shell, sess protocol.SessionView) {
 	s.Bump()
 }
 
-func (pg *Page) renderSidebarMachines(p components.Palette, machines []protocol.Machine) {
+func (pg *Page) renderSidebarMachines(p design.Palette, machines []protocol.Machine) {
 	myui.Box().Style(style.Height(6))
 	myui.Text(locales.SessionsMachines()).Style(
-		style.Font(components.DefaultTypography.Sans),
+		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(10.5),
 		style.FontWeight(500),
 		style.TextColor(p.Faint),
 		style.PaddingX(4),
 	)
 	for _, m := range machines {
-		tone := components.TagToneNeutral
+		tone := design.TagToneNeutral
 		statusLabel := locales.SessionsOffline()
 		dotCol := p.Idle
 		if m.Online {
-			tone = components.TagToneOk
+			tone = design.TagToneOk
 			statusLabel = locales.SessionsOnline()
 			dotCol = p.Leaf
 		}
@@ -513,15 +513,15 @@ func (pg *Page) renderSidebarMachines(p components.Palette, machines []protocol.
 			style.BorderColor(p.ShellBorder),
 		).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-				components.StatusDot(6, dotCol)
+				design.StatusDot(6, dotCol)
 				myui.Text(m.Name).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
 			})
-			components.Tag(statusLabel, tone, p)
+			design.Tag(statusLabel, tone, p)
 		})
 	}
 }

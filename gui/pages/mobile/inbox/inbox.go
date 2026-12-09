@@ -8,11 +8,11 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymobile "github.com/egoist/mygo/ui/mobile"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	uimobile "vibevalley.dev/vibevalley/kit/ui/mobile"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -28,24 +28,25 @@ func New() *Screen {
 	}
 }
 
-// Render mounts the mobile Inbox list with SwipeRow gestures and pull-to-refresh.
+// Render mounts the mobile Inbox list with retained ScrollView, keyed ui.For rows,
+// SwipeRow gestures, and pull-to-refresh.
 func (sc *Screen) Render(s *shell.Shell) {
 	p := s.Store.Env.Palette
 
-	myui.Dynamic(func() {
+	itemsMemo := myui.NewMemoFunc(func() []protocol.InboxItem {
 		_ = s.Store.InboxSeq.Get()
 		_ = s.Store.Rev.Get()
 		slice := s.Store.Bridge.Inbox()
-		var items []protocol.InboxItem
-		if slice != nil {
-			items = slice.Items
+		if slice == nil {
+			return nil
 		}
+		return slice.Items
+	}, nil)
+	hasItems := myui.NewMemo(func() bool {
+		return len(itemsMemo.Get()) > 0
+	})
 
-		if len(items) == 0 {
-			uimobile.EmptyState("inbox", locales.MobileInboxEmpty(), p)
-			return
-		}
-
+	myui.Show(hasItems, func() {
 		myui.ScrollView().
 			Label("mobile-inbox-scroll").
 			Style(style.Grow(1), style.Width(style.Fill)).
@@ -64,16 +65,19 @@ func (sc *Screen) Render(s *shell.Shell) {
 					Label("mobile-inbox-list").
 					Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
 					Children(func() {
-						for i := range items {
-							item := items[i]
+						myui.For(itemsMemo, func(item protocol.InboxItem) string {
+							return item.Id
+						}, func(item protocol.InboxItem) {
 							sc.renderInboxRow(s, item, p)
-						}
+						})
 					})
 			})
+	}, func() {
+		shell.EmptyState("inbox", locales.MobileInboxEmpty(), p)
 	})
 }
 
-func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p components.Palette) {
+func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p design.Palette) {
 	onPrimary := func() {
 		sc.activateTarget(s, item)
 	}
@@ -96,7 +100,7 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p comp
 		sc.activateTarget(s, item)
 	}
 
-	uimobile.SwipeCard(
+	shell.SwipeCard(
 		nil,
 		nil,
 		[]mymobile.SwipeAction{
@@ -107,7 +111,7 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p comp
 			},
 		},
 		func() {
-			uimobile.TapCard("mobile-inbox-item-"+item.Id, p, func() {
+			shell.TapCard("mobile-inbox-item-"+item.Id, p, func() {
 				myui.Row().
 					Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
 					Children(func() {
@@ -116,13 +120,13 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p comp
 							who = string(item.Kind)
 						}
 						myui.Text(who).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(13),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
 							style.SingleLine(true),
 						)
-						components.Tag(string(item.Kind), components.TagToneWait, p)
+						design.Tag(string(item.Kind), design.TagToneWait, p)
 					})
 				headline := item.Words.Title
 				if headline == "" {
@@ -130,7 +134,7 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p comp
 				}
 				if headline != "" {
 					myui.Text(headline).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13.5),
 						style.FontWeight(400),
 						style.TextColor(p.Ink),
@@ -138,7 +142,7 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p comp
 				}
 				if item.Words.Body != "" {
 					myui.Text(item.Words.Body).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)

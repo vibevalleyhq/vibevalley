@@ -7,10 +7,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -199,7 +199,7 @@ func connectorPendingReasonText(zh bool, cs protocol.ConnectorStatus) string {
 	}
 }
 
-func (pg *Page) renderConnectorPendingReason(s *shell.Shell, p components.Palette, cs protocol.ConnectorStatus) {
+func (pg *Page) renderConnectorPendingReason(s *shell.Shell, p design.Palette, cs protocol.ConnectorStatus) {
 	effPending := pg.effectiveConnectorPending(s, string(cs.Id), cs.Pending)
 	if effPending <= 0 {
 		return
@@ -216,24 +216,24 @@ func (pg *Page) renderConnectorPendingReason(s *shell.Shell, p components.Palett
 			style.Padding(6, 10, 6, 10),
 			style.Gap(6),
 			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.MD),
+			style.Radius(design.DefaultRadii.MD),
 			style.Background(p.WarnSoft),
 			style.BorderWidth(1),
 			style.BorderColor(p.Wheat),
 		).
 		Children(func() {
-			components.Icon("warn", 12, p.WarnInk)
+			design.Icon("warn", 12, p.WarnInk)
 			myui.Text(reason).Style(
 				style.Grow(1),
 				style.MinWidth(0),
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11.5),
 				style.TextColor(p.WarnInk),
 			)
 		})
 }
 
-func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p components.Palette, connectorID string, pending int64, busy bool) {
+func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p design.Palette, connectorID string, pending int64, busy bool) {
 	zh := s == nil || s.Locale != protocol.LocaleEn
 	effPending := pg.effectiveConnectorPending(s, connectorID, pending)
 	wasCleared := pg.hasLocalClearOverride(s, connectorID)
@@ -245,12 +245,12 @@ func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p components.Palette, 
 		myui.Textf("%s: %d", locales.SettingsWeixinPending(), effPending).
 			Label("connector-pending-count-"+connectorID).
 			Style(
-				style.Font(components.DefaultTypography.Mono),
+				style.Font(design.DefaultTypography.Mono),
 				style.FontSize(12),
 				style.TextColor(p.Muted),
 			)
 		if effPending > 0 || wasCleared {
-			components.ActionButtonWithIcon("delete", clearLabel, components.ButtonSecondary, p).
+			design.ActionButtonWithIcon("delete", clearLabel, design.ButtonSecondary, p).
 				Label("connector-clear-outbox-"+connectorID).
 				Disabled(busy || effPending == 0).
 				Style(style.Height(24), style.PaddingX(8)).
@@ -261,7 +261,7 @@ func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p components.Palette, 
 	})
 }
 
-func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p components.Palette, connectorID string, pending int64, busy bool) {
+func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p design.Palette, connectorID string, pending int64, busy bool) {
 	effPending := pg.effectiveConnectorPending(s, connectorID, pending)
 	if effPending <= 0 {
 		return
@@ -271,7 +271,7 @@ func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p components.Palette
 	if zh {
 		clearLabel = fmt.Sprintf("清理待发 (%d)", effPending)
 	}
-	components.ActionButtonWithIcon("delete", clearLabel, components.ButtonSecondary, p).
+	design.ActionButtonWithIcon("delete", clearLabel, design.ButtonSecondary, p).
 		Label("connector-clear-outbox-"+connectorID).
 		Disabled(busy).
 		Style(style.Height(24), style.PaddingX(8)).
@@ -280,7 +280,7 @@ func (pg *Page) renderConnectorPendingBadge(s *shell.Shell, p components.Palette
 		})
 }
 
-func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
+func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette, statusByID map[protocol.ConnectorID]protocol.ConnectorStatus) {
 	pg.LoadConnectorOutboxSettings(s)
 	st := pg.outbox
 	pg.outboxMu.Lock()
@@ -322,7 +322,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 					style.Justify(style.SpaceBetween),
 					style.Gap(12),
 					style.Padding(10, 12, 10, 12),
-					style.Radius(components.DefaultRadii.MD),
+					style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Side),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -330,22 +330,22 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 				Children(func() {
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Text(toggleTitle).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
 						)
 						myui.Text(toggleDesc).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11.5),
 							style.TextColor(p.Muted),
 						)
 					})
 					toggleLabel := "OFF"
-					toggleTone := components.ButtonSecondary
+					toggleTone := design.ButtonSecondary
 					if cfg.AutoDropExcess {
 						toggleLabel = "ON"
-						toggleTone = components.ButtonPrimary
+						toggleTone = design.ButtonPrimary
 					}
 					if zh {
 						if cfg.AutoDropExcess {
@@ -354,7 +354,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 							toggleLabel = "已关闭"
 						}
 					}
-					components.ActionButton(toggleLabel, toggleTone, p).
+					design.ActionButton(toggleLabel, toggleTone, p).
 						Label("connector-outbox-auto-drop-toggle").
 						Disabled(saving).
 						Style(style.Height(28), style.PaddingX(12)).
@@ -368,14 +368,14 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 			// Preset cap & age controls
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.Gap(14)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(capLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					myui.Text(capLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 					for _, capVal := range []int64{20, 50, 100} {
 						v := capVal
-						tone := components.ButtonGhost
+						tone := design.ButtonGhost
 						if cfg.MaxPending == v {
-							tone = components.ButtonSecondary
+							tone = design.ButtonSecondary
 						}
-						components.ActionButton(fmt.Sprintf("%d", v), tone, p).
+						design.ActionButton(fmt.Sprintf("%d", v), tone, p).
 							Label(fmt.Sprintf("connector-outbox-cap-%d", v)).
 							Disabled(saving).
 							Style(style.Height(24), style.PaddingX(8)).
@@ -387,7 +387,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 					}
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(ageLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					myui.Text(ageLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 					ageOpts := []struct {
 						hours int64
 						label string
@@ -404,11 +404,11 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 					}
 					for _, opt := range ageOpts {
 						o := opt
-						tone := components.ButtonGhost
+						tone := design.ButtonGhost
 						if cfg.MaxAgeHours == o.hours {
-							tone = components.ButtonSecondary
+							tone = design.ButtonSecondary
 						}
-						components.ActionButton(o.label, tone, p).
+						design.ActionButton(o.label, tone, p).
 							Label(fmt.Sprintf("connector-outbox-age-%d", o.hours)).
 							Disabled(saving).
 							Style(style.Height(24), style.PaddingX(8)).
@@ -423,7 +423,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 
 			// One-click clear all pending button
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				components.ActionButtonWithIcon("delete", clearAllLabel, components.ButtonSecondary, p).
+				design.ActionButtonWithIcon("delete", clearAllLabel, design.ButtonSecondary, p).
 					Label("connector-clear-outbox-all").
 					Disabled(saving || totalPending == 0).
 					OnClick(func() {
@@ -437,7 +437,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p components.Pal
 // renderExternalConnectorsCard renders Feishu & QQ bot controls with progressive disclosure (#015).
 func (pg *Page) renderExternalConnectorsCard(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *settingsExtraState,
 	statusByID map[protocol.ConnectorID]protocol.ConnectorStatus,
 	notice string,
@@ -465,20 +465,20 @@ func (pg *Page) renderExternalConnectorsCard(
 				effPending := pg.effectiveConnectorPending(s, cid, st.Pending)
 
 				if i > 0 {
-					components.Divider(p)
+					design.Divider(p)
 				}
 				myui.Column().Label("connector-card-"+cid).Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingY(4)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(cur.name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
-							components.Tag(tagLabel, tagTone, p)
+							myui.Text(cur.name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+							design.Tag(tagLabel, tagTone, p)
 						})
 						if effPending > 0 {
 							pg.renderConnectorPendingBadge(s, p, cid, st.Pending, busy)
 						}
 					})
 					if st.Error != "" {
-						myui.Text(st.Error).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+						myui.Text(st.Error).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
 					}
 					pg.renderConnectorPendingReason(s, p, st)
 
@@ -489,10 +489,10 @@ func (pg *Page) renderExternalConnectorsCard(
 							codeIn.Label("connector-code-" + cid)
 							codeIn.Placeholder(locales.SettingsCode())
 							codeIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-							components.ActionButton(locales.SettingsVerify(), components.ButtonPrimary, p).
+							design.ActionButton(locales.SettingsVerify(), design.ButtonPrimary, p).
 								Label("connector-verify-" + cid).Disabled(busy).
 								OnClick(func() { _ = pg.ConnectorVerify(s, cid, ex.connectorVerifyCode.Get()) })
-							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
+							design.ActionButton(locales.SettingsLogout(), design.ButtonGhost, p).
 								Label("connector-logout-" + cid).Disabled(busy).
 								OnClick(func() { _ = pg.ConnectorLogout(s, cid) })
 						})
@@ -505,16 +505,16 @@ func (pg *Page) renderExternalConnectorsCard(
 						if zh {
 							hint = fmt.Sprintf("凭证已安全收起 · 当前绑定频道 #%s", bound)
 						}
-						myui.Text(hint).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 						myui.Row().Label("connector-stage-connected-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							chIn := myui.TextInput(ex.connectorChannelID)
 							chIn.Label("connector-channel-input-" + cid)
 							chIn.Placeholder("general")
 							chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-							components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).
+							design.ActionButton(locales.SettingsBindChannel(), design.ButtonSecondary, p).
 								Label("connector-channel-" + cid).Disabled(busy).
 								OnClick(func() { _ = pg.ConnectorSetChannel(s, cid, ex.connectorChannelID.Get()) })
-							components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
+							design.ActionButton(locales.SettingsLogout(), design.ButtonGhost, p).
 								Label("connector-logout-" + cid).Disabled(busy).
 								OnClick(func() { _ = pg.ConnectorLogout(s, cid) })
 						})
@@ -528,7 +528,7 @@ func (pg *Page) renderExternalConnectorsCard(
 							secIn.Label("connector-secret-" + cid)
 							secIn.Placeholder("Secret")
 							secIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
-							components.ActionButton(locales.SettingsLogin(), components.ButtonSecondary, p).
+							design.ActionButton(locales.SettingsLogin(), design.ButtonSecondary, p).
 								Label("connector-login-" + cid).Disabled(busy).
 								OnClick(func() { _ = pg.ConnectorLogin(s, cid, ex.connectorAppID.Get(), ex.connectorSecret.Get()) })
 						})
@@ -536,7 +536,7 @@ func (pg *Page) renderExternalConnectorsCard(
 				})
 			}
 			if notice != "" {
-				myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
+				myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 			}
 		})
 	})

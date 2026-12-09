@@ -9,11 +9,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -94,7 +94,7 @@ func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error 
 	return retErr
 }
 
-func (pg *Page) renderProvidersPanel(s *shell.Shell, p components.Palette, providers []ProviderConfig, selID string) {
+func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette, providers []ProviderConfig, selID string) {
 	pg.ensureProviderSourcesLoaded(s)
 	myui.Column().
 		Label("settings-providers").
@@ -107,16 +107,16 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p components.Palette, provi
 					style.PaddingX(14),
 					style.PaddingY(11),
 					style.Gap(6),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Side),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
 					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-						components.Icon("warn", 13.5, p.WarnInk)
+						design.Icon("warn", 13.5, p.WarnInk)
 						myui.Text(locales.SettingsOrchestratorDeepseekApiKey()).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 					})
 				})
 
@@ -131,7 +131,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p components.Palette, provi
 
 			myui.Column().
 				Style(
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -166,22 +166,22 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p components.Palette, provi
 												Label("provider-icon-"+prov.ID).
 												Style(style.Width(18), style.Height(18), style.Radius(4), style.NoShrink(true))
 										}
-										myui.Text(prov.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-										components.Tag(prov.Family, providerFamilyTone(prov.Family), p)
+										myui.Text(prov.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+										design.Tag(prov.Family, providerFamilyTone(prov.Family), p)
 										if prov.Configured {
-											components.Tag(locales.SettingsConnected(), components.TagToneOk, p)
+											design.Tag(locales.SettingsConnected(), design.TagToneOk, p)
 										}
 										srcLbl, srcTone := pg.providerSourceBadge(s, prov)
-										components.Tag(srcLbl, srcTone, p).Label("provider-source-" + prov.ID)
+										design.Tag(srcLbl, srcTone, p).Label("provider-source-" + prov.ID)
 									})
 									myui.Textf("%s · %s", prov.Model, prov.BaseURL).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+										style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 									if prov.StatusText != "" {
-										myui.Text(prov.StatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
+										myui.Text(prov.StatusText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 									}
 								})
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									components.ActionButton(locales.CommonSave(), components.ButtonSecondary, p).Label("provider-save-" + prov.ID).OnClick(func() {
+									design.ActionButton(locales.CommonSave(), design.ButtonSecondary, p).Label("provider-save-" + prov.ID).OnClick(func() {
 										_ = pg.UpdateProviderConfig(s, prov, ex.providerKeyInput.Get())
 									})
 									btnIcon := "plug"
@@ -190,7 +190,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p components.Palette, provi
 										btnIcon = "check"
 										btnText = locales.SettingsVerify()
 									}
-									components.ActionButtonWithIcon(btnIcon, btnText, components.ButtonSecondary, p).Label("provider-verify-" + prov.ID).OnClick(func() {
+									design.ActionButtonWithIcon(btnIcon, btnText, design.ButtonSecondary, p).Label("provider-verify-" + prov.ID).OnClick(func() {
 										_ = pg.VerifyProviderConfig(s, prov)
 									})
 								})
@@ -200,14 +200,14 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p components.Palette, provi
 		})
 }
 
-func providerFamilyTone(family string) components.TagTone {
+func providerFamilyTone(family string) design.TagTone {
 	switch family {
 	case "anthropic":
-		return components.TagToneWait
+		return design.TagToneWait
 	case "gemini":
-		return components.TagToneInfo
+		return design.TagToneInfo
 	default:
-		return components.TagToneOk
+		return design.TagToneOk
 	}
 }
 
@@ -266,7 +266,7 @@ func (pg *Page) markProviderSourceSettings(providerID string) {
 }
 
 // providerSourceBadge resolves the active config origin for a provider card (#005).
-func (pg *Page) providerSourceBadge(s *shell.Shell, prov ProviderConfig) (string, components.TagTone) {
+func (pg *Page) providerSourceBadge(s *shell.Shell, prov ProviderConfig) (string, design.TagTone) {
 	zh := isZhLocale(s)
 	ux := pg.ux
 	pg.uxMu.Lock()
@@ -281,11 +281,11 @@ func (pg *Page) providerSourceBadge(s *shell.Shell, prov ProviderConfig) (string
 	}
 	switch src {
 	case "settings":
-		return zhOr(zh, "来自 settings.json", "From settings.json"), components.TagToneInfo
+		return zhOr(zh, "来自 settings.json", "From settings.json"), design.TagToneInfo
 	case "env":
-		return zhOr(zh, "来自环境变量", "From env var"), components.TagToneWait
+		return zhOr(zh, "来自环境变量", "From env var"), design.TagToneWait
 	default:
-		return zhOr(zh, "未配置", "Unconfigured"), components.TagToneNeutral
+		return zhOr(zh, "未配置", "Unconfigured"), design.TagToneNeutral
 	}
 }
 
@@ -315,29 +315,29 @@ func (pg *Page) HasConfiguredAIProvider(s *shell.Shell) bool {
 }
 
 // RenderNoProviderOnboardingBanner renders a 1-step setup card when no AI provider is configured (#082).
-func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p components.Palette) {
+func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palette) {
 	if pg == nil || s == nil || pg.HasConfiguredAIProvider(s) {
 		return
 	}
 	zh := isZhLocale(s)
 	myui.Column().Label("no-provider-onboarding-banner").
 		Style(style.Width(style.Percent(100)), style.Padding(14, 16, 14, 16), style.Gap(10),
-			style.Radius(components.DefaultRadii.LG), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat)).
+			style.Radius(design.DefaultRadii.LG), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat)).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Icon("key", 14, p.WarnInk)
-				myui.Text(zhOr(zh, "尚未配置 AI 模型供应商", "No AI Provider Configured Yet")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Icon("key", 14, p.WarnInk)
+				myui.Text(zhOr(zh, "尚未配置 AI 模型供应商", "No AI Provider Configured Yet")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 			})
 			myui.Text(zhOr(zh, "一步完成配置：填入 API Key，或启用本机已安装的 CLI 运行时（Claude Code / Codex 等）即可开始对话。", "Add an API key or enable a local CLI runtime (Claude Code / Codex) to start chatting immediately.")).
-				Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+				Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				components.ActionButtonWithIcon("key", zhOr(zh, "配置 API Key", "Configure API Key"), components.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
+				design.ActionButtonWithIcon("key", zhOr(zh, "配置 API Key", "Configure API Key"), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
 					pg.mu.Lock()
 					pg.Tab = "providers"
 					pg.mu.Unlock()
 					s.Navigate("/settings/providers")
 				})
-				components.ActionButtonWithIcon("terminal", zhOr(zh, "启用本地 CLI", "Enable Local CLI"), components.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
+				design.ActionButtonWithIcon("terminal", zhOr(zh, "启用本地 CLI", "Enable Local CLI"), design.ButtonSecondary, p).Label("onboarding-go-runtimes").OnClick(func() { s.Navigate("/runtimes") })
 			})
 		})
 }

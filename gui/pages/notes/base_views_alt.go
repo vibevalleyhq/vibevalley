@@ -6,14 +6,14 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func renderBaseBoardView(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	noteID string,
@@ -56,12 +56,12 @@ func renderBaseBoardView(
 					style.Padding(12),
 					style.Gap(8),
 					style.Background(p.Side),
-					style.Radius(components.DefaultRadii.XL),
+					style.Radius(design.DefaultRadii.XL),
 				).
 				Children(func() {
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						components.Tag(baseStatusDisplay(bucket), baseSelectTone(bucket), p)
-						components.PillBadge(formatCount(len(items)), p)
+						design.Tag(baseStatusDisplay(bucket), baseSelectTone(bucket), p)
+						design.PillBadge(formatCount(len(items)), p)
 					})
 					for _, row := range items {
 						curRow := row
@@ -79,7 +79,7 @@ func renderBaseBoardView(
 								style.Background(p.Page),
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
-								style.Radius(components.DefaultRadii.LG),
+								style.Radius(design.DefaultRadii.LG),
 								style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 								style.Cursor(style.CursorPointer),
 							).
@@ -92,7 +92,7 @@ func renderBaseBoardView(
 							}).
 							Children(func() {
 								myui.Text(title).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(12),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
@@ -101,7 +101,7 @@ func renderBaseBoardView(
 									if col.Kind == protocol.BaseColumnKindFormula || col.Kind == protocol.BaseColumnKindDate {
 										if txt := note.CellAsText(curRow.Cells[col.ID]); txt != "" {
 											myui.Text(col.Name+": "+txt).Style(
-												style.Font(components.DefaultTypography.Mono),
+												style.Font(design.DefaultTypography.Mono),
 												style.FontSize(11),
 												style.TextColor(p.Muted),
 											)
@@ -115,9 +115,9 @@ func renderBaseBoardView(
 	})
 }
 
-func renderBaseGalleryView(p components.Palette, s *shell.Shell, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
+func renderBaseGalleryView(p design.Palette, s *shell.Shell, columns []protocol.BaseColumn, rows []protocol.BaseRow) {
 	titleCol := firstTitleColumn(columns)
-	components.ScrollContainer(p, func() {
+	design.ScrollContainer(p, func() {
 		myui.Row().Label("base-gallery-view").Style(style.Gap(12), style.Wrap(true)).Children(func() {
 			for _, row := range rows {
 				title := row.ID
@@ -133,7 +133,7 @@ func renderBaseGalleryView(p components.Palette, s *shell.Shell, columns []proto
 						style.Background(p.Page),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
-						style.Radius(components.DefaultRadii.LG),
+						style.Radius(design.DefaultRadii.LG),
 						style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 						style.Overflow(style.Clip),
 					).
@@ -141,7 +141,7 @@ func renderBaseGalleryView(p components.Palette, s *shell.Shell, columns []proto
 						myui.Box().Style(style.Height(22), style.Background(p.Side))
 						myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
 							myui.Text(title).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(600),
 								style.TextColor(p.Ink),
@@ -157,7 +157,7 @@ func renderBaseGalleryView(p components.Palette, s *shell.Shell, columns []proto
 								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 									myui.Text(col.Name).Style(style.FontSize(11), style.TextColor(p.Faint))
 									if col.Kind == protocol.BaseColumnKindSelect {
-										components.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
+										design.Tag(baseStatusDisplay(txt), baseSelectTone(txt), p)
 									} else {
 										myui.Text(txt).Style(style.FontSize(11), style.TextColor(p.Muted))
 									}
@@ -170,7 +170,7 @@ func renderBaseGalleryView(p components.Palette, s *shell.Shell, columns []proto
 	}).TrackScroll(s.ScrollState("notes:base:gallery")).Style(style.Grow(1), style.MinHeight(0))
 }
 
-func renderBaseCalendarView(p components.Palette, s *shell.Shell, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {
+func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID string, columns []protocol.BaseColumn, rows []protocol.BaseRow, isAcceptance bool) {
 	dateCol := firstColumnOfKind(columns, protocol.BaseColumnKindDate)
 	titleCol := firstTitleColumn(columns)
 
@@ -190,7 +190,7 @@ func renderBaseCalendarView(p components.Palette, s *shell.Shell, st *Page, note
 	}
 	sort.Strings(dates)
 
-	components.ScrollContainer(p, func() {
+	design.ScrollContainer(p, func() {
 		myui.Row().Label("base-calendar-view").Style(style.Gap(12), style.Wrap(true)).Children(func() {
 			for _, d := range dates {
 				items := byDate[d]
@@ -201,17 +201,17 @@ func renderBaseCalendarView(p components.Palette, s *shell.Shell, st *Page, note
 						style.Padding(12),
 						style.Gap(8),
 						style.Background(p.Side),
-						style.Radius(components.DefaultRadii.XL),
+						style.Radius(design.DefaultRadii.XL),
 					).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Text(d).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(12),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
-							components.PillBadge(formatCount(len(items)), p)
+							design.PillBadge(formatCount(len(items)), p)
 						})
 						for _, row := range items {
 							curRow := row
@@ -228,14 +228,14 @@ func renderBaseCalendarView(p components.Palette, s *shell.Shell, st *Page, note
 									style.Background(p.Page),
 									style.BorderWidth(1),
 									style.BorderColor(p.Line),
-									style.Radius(components.DefaultRadii.LG),
+									style.Radius(design.DefaultRadii.LG),
 									style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}),
 								).
 								Children(func() {
 									myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-										components.StatusDot(6, p.Accent)
+										design.StatusDot(6, p.Accent)
 										myui.Text(title).Style(
-											style.Font(components.DefaultTypography.Sans),
+											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.TextColor(p.Ink),
 										)
@@ -243,10 +243,10 @@ func renderBaseCalendarView(p components.Palette, s *shell.Shell, st *Page, note
 									if !isAcceptance && dateCol != nil {
 										dcID := dateCol.ID
 										myui.Row().Style(style.Gap(4), style.Justify(style.End)).Children(func() {
-											components.ActionButton("-1天", components.ButtonGhost, p).
+											design.ActionButton("-1天", design.ButtonGhost, p).
 												Label("base-shift-prev-" + curRow.ID).
 												OnClick(func() { st.shiftBaseRowDateRPC(s, noteID, curRow.ID, dcID, -1) })
-											components.ActionButton("+1天", components.ButtonGhost, p).
+											design.ActionButton("+1天", design.ButtonGhost, p).
 												Label("base-shift-next-" + curRow.ID).
 												OnClick(func() { st.shiftBaseRowDateRPC(s, noteID, curRow.ID, dcID, 1) })
 										})

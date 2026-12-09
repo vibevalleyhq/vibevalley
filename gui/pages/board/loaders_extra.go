@@ -7,7 +7,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"

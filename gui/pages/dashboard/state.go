@@ -12,12 +12,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -339,16 +339,16 @@ func ComputeSectionOrder(decisions []DecisionItem, working []protocol.SessionVie
 	return []string{"decisions", "secondary", "digest"}
 }
 
-func decisionCategoryLabel(s *shell.Shell, cat string) (string, components.TagTone) {
+func decisionCategoryLabel(s *shell.Shell, cat string) (string, design.TagTone) {
 	switch cat {
 	case "approval":
-		return uxText(s, "待审批", "Approval"), components.TagToneBad
+		return uxText(s, "待审批", "Approval"), design.TagToneBad
 	case "mention":
-		return uxText(s, "@提及", "Mention"), components.TagToneInfo
+		return uxText(s, "@提及", "Mention"), design.TagToneInfo
 	case "review":
-		return uxText(s, "待验收", "Review"), components.TagToneWait
+		return uxText(s, "待验收", "Review"), design.TagToneWait
 	default:
-		return uxText(s, "高优", "High"), components.TagToneWait
+		return uxText(s, "高优", "High"), design.TagToneWait
 	}
 }
 
@@ -631,7 +631,7 @@ func countDashboardIssues(board *protocol.BoardSlice) (openCount int, reviewCoun
 	return openCount, reviewCount
 }
 
-func repoHealthBadgeStyle(s *shell.Shell, status protocol.RepoHealthStatus, p components.Palette) (bg, fg style.Color, text string) {
+func repoHealthBadgeStyle(s *shell.Shell, status protocol.RepoHealthStatus, p design.Palette) (bg, fg style.Color, text string) {
 	switch status {
 	case protocol.RepoHealthStatusAtRisk:
 		return p.WarnSoft, p.WarnInk, locales.DashboardAtRisk()

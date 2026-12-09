@@ -6,14 +6,14 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // RenderEmojiPicker renders the interactive EmojiPicker popover (quick reactions + search + categorized groups).
-func (pg *Page) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
+func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	targetMsgID := ex.emojiPickerMsgID
@@ -37,8 +37,8 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 				myui.Text(locales.ChannelsEmojiPicker()).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-				components.IconButton("close", locales.ChannelsCloseEmojipicker(), false, p).Label("emoji-picker-close").OnClick(func() {
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.IconButton("close", locales.ChannelsCloseEmojipicker(), false, p).Label("emoji-picker-close").OnClick(func() {
 					pg.extraMu.Lock()
 					ex.emojiPickerOpen = false
 					pg.extraMu.Unlock()
@@ -57,18 +57,18 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 					allLabel = "常用"
 				}
 				myui.ButtonBase().Label("emoji-cat-quick").Style(
-					style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(components.DefaultRadii.SM),
+					style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),
 					style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
 				).OnClick(func() { ex.emojiSearchQuery.Set("") }).Children(func() {
-					myui.Text(allLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+					myui.Text(allLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 				})
 				for _, grp := range ChannelEmojiGroups {
 					g := grp
 					myui.ButtonBase().Label("emoji-cat-"+g.ID).Style(
-						style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(components.DefaultRadii.SM),
+						style.Height(20), style.PaddingX(6), style.Align(style.Center), style.Radius(design.DefaultRadii.SM),
 						style.Background(p.Side), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)),
 					).OnClick(func() { ex.emojiSearchQuery.Set(g.ID) }).Children(func() {
-						myui.Text(emojiGroupLabel(g.ID)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+						myui.Text(emojiGroupLabel(g.ID)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 					})
 				}
 			})
@@ -110,7 +110,7 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p components.Palette) {
 }
 
 // RenderQuickSwitcher renders the ⌘J QuickSwitcher fuzzy channel/thread/DM jump modal.
-func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
+func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p design.Palette, channels []protocol.Channel, sessions []protocol.SessionView) {
 	ex := pg.getExtra()
 	resolveTargets := func() ([]protocol.Channel, []protocol.SessionView) {
 		if channels != nil || sessions != nil {
@@ -134,7 +134,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channe
 		return append([]string(nil), getChannelUXLocked(ex).recentChannels...)
 	}
 
-	components.Dialog(ex.quickSwitcherOpenSig, components.DialogOptions{
+	design.Dialog(ex.quickSwitcherOpenSig, design.DialogOptions{
 		ID:         "channel-quick-switcher",
 		Title:      locales.ChannelsQuickSwitcherJ(),
 		CloseLabel: locales.CommonClose(),
@@ -186,7 +186,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channe
 						}
 						return false
 					})
-					inp.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(components.DefaultTypography.SizeSM.Size))
+					inp.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(design.DefaultTypography.SizeSM.Size))
 					inp.Label("switcher-input")
 
 					myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(4), style.MaxHeight(260), style.Overflow(style.Scroll)).Children(func() {
@@ -197,7 +197,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channe
 							targets := FilterQuickSwitchTargetsRanked(chs, sess, ex.quickSwitchQuery.Get(), recents)
 							if len(targets) == 0 {
 								myui.Text(locales.ChannelsNoMatchingChannelsOr()).Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeXS.Size), style.TextColor(p.Faint))
+									style.Font(design.DefaultTypography.Sans), style.FontSize(design.DefaultTypography.SizeXS.Size), style.TextColor(p.Faint))
 								return
 							}
 							recentSet := make(map[string]bool, len(recents))
@@ -232,7 +232,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channe
 										style.Gap(8),
 										style.Align(style.Center),
 										style.Justify(style.SpaceBetween),
-										style.Radius(components.DefaultRadii.SM),
+										style.Radius(design.DefaultRadii.SM),
 										style.Background(rowBg),
 										style.Hover(style.Background(p.Hover)),
 										style.Cursor(style.CursorPointer),
@@ -244,17 +244,17 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channe
 										myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
 											myui.Text(prefix+cur.Label).Style(
 												style.NoShrink(true),
-												style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeSM.Size), style.FontWeight(500), style.TextColor(p.Ink))
+												style.Font(design.DefaultTypography.Sans), style.FontSize(design.DefaultTypography.SizeSM.Size), style.FontWeight(500), style.TextColor(p.Ink))
 											if cur.Detail != "" {
-												components.EllipsisText(cur.Detail,
+												design.EllipsisText(cur.Detail,
 													style.Grow(1), style.MinWidth(0),
-													style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+													style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 											}
 										})
 										if cur.Unread > 0 {
 											greenUnreadPill(int(cur.Unread), p)
 										} else if recentSet[cur.ID] {
-											components.Tag(recentBadge, components.TagToneNeutral, p)
+											design.Tag(recentBadge, design.TagToneNeutral, p)
 										}
 									})
 							}
@@ -268,7 +268,7 @@ func (pg *Page) RenderQuickSwitcher(s *shell.Shell, p components.Palette, channe
 // RenderChannelPanels renders the toggleable Right Drawer (Thread / Pins / Search / Channel Info & Settings).
 func (pg *Page) RenderChannelPanels(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	activeCh *protocol.Channel,
 	activeID string,
 	chanMsgs []protocol.ChatMessage,
@@ -325,8 +325,8 @@ func (pg *Page) RenderChannelPanels(
 				style.NoShrink(true),
 			).Children(func() {
 				myui.Text(title).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-				components.IconButton("close", locales.ChannelsClosePanel(), false, p).Label("channel-panel-close").OnClick(func() {
+					style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				design.IconButton("close", locales.ChannelsClosePanel(), false, p).Label("channel-panel-close").OnClick(func() {
 					pg.OpenChannelPanel(s, ChannelPanelNone, nil)
 				})
 			})
@@ -336,14 +336,14 @@ func (pg *Page) RenderChannelPanels(
 				case ChannelPanelThread:
 					if threadRoot != nil {
 						myui.Column().Style(style.Padding(10), style.Gap(4), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-							myui.Text(threadRoot.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-							myui.Text(threadRoot.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.45), style.TextColor(p.Ink))
+							myui.Text(threadRoot.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+							myui.Text(threadRoot.Text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.LineHeight(1.45), style.TextColor(p.Ink))
 						})
 					}
 					for _, rep := range threadReplies {
 						myui.Column().Style(style.Padding(8), style.Gap(2), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-							myui.Text(rep.Author).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
-							myui.Text(rep.Body).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink))
+							myui.Text(rep.Author).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+							myui.Text(rep.Body).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink))
 						})
 					}
 					sendThreadReply := func() {
@@ -363,15 +363,15 @@ func (pg *Page) RenderChannelPanels(
 						}
 					}
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						tIn := components.TextField(ex.threadReplyDraft, locales.ChannelsReplyInThread2(), p)
+						tIn := design.TextField(ex.threadReplyDraft, locales.ChannelsReplyInThread2(), p)
 						tIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 						tIn.Label("channel-thread-reply-input")
 						tIn.OnSubmit(sendThreadReply)
-						components.ActionButton(locales.ChannelsReply(), components.ButtonPrimary, p).Label("channel-thread-reply-send").OnClick(sendThreadReply)
+						design.ActionButton(locales.ChannelsReply(), design.ButtonPrimary, p).Label("channel-thread-reply-send").OnClick(sendThreadReply)
 					})
 
 				case ChannelPanelPins:
-					components.ActionButton(locales.ChannelsRefreshPins(), components.ButtonSecondary, p).Label("channel-pins-refresh").OnClick(func() {
+					design.ActionButton(locales.ChannelsRefreshPins(), design.ButtonSecondary, p).Label("channel-pins-refresh").OnClick(func() {
 						_ = pg.LoadChannelPins(s, activeID)
 					})
 					shownPins := pinnedList
@@ -389,12 +389,12 @@ func (pg *Page) RenderChannelPanels(
 						cur := pm
 						myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(10), style.Gap(6), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-								myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-								components.ActionButton(locales.ChannelsUnpin(), components.ButtonGhost, p).Label("panel-unpin-" + string(cur.Id)).OnClick(func() {
+								myui.Text(cur.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+								design.ActionButton(locales.ChannelsUnpin(), design.ButtonGhost, p).Label("panel-unpin-" + string(cur.Id)).OnClick(func() {
 									_ = pg.SetMessagePinned(s, cur.Id, false)
 								})
 							})
-							components.EllipsisText(cur.Text, style.Width(style.Percent(100)), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							design.EllipsisText(cur.Text, style.Width(style.Percent(100)), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						})
 					}
 
@@ -405,7 +405,7 @@ func (pg *Page) RenderChannelPanels(
 						sIn.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 						sIn.Label("channel-search-panel-input")
 						sIn.OnSubmit(func() { _ = pg.SearchChannelMessages(s, activeID, ex.searchQuery.Get()) })
-						components.ActionButton(locales.ChannelsSearch(), components.ButtonPrimary, p).Label("channel-search-panel-submit").OnClick(func() {
+						design.ActionButton(locales.ChannelsSearch(), design.ButtonPrimary, p).Label("channel-search-panel-submit").OnClick(func() {
 							_ = pg.SearchChannelMessages(s, activeID, ex.searchQuery.Get())
 						})
 					})
@@ -439,8 +439,8 @@ func (pg *Page) RenderChannelPanels(
 									s.Bump()
 								}).
 								Children(func() {
-									myui.Text(cur.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-									components.EllipsisText(cur.Text, style.Width(style.Percent(100)), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+									myui.Text(cur.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+									design.EllipsisText(cur.Text, style.Width(style.Percent(100)), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 								})
 						}
 					})
@@ -453,17 +453,17 @@ func (pg *Page) RenderChannelPanels(
 					dIn := myui.TextInput(ex.editChDesc)
 					dIn.Placeholder(locales.ChannelsDescription())
 					dIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
-					components.ActionButton(locales.ChannelsSaveSettings(), components.ButtonPrimary, p).Label("channel-panel-save").OnClick(func() {
+					design.ActionButton(locales.ChannelsSaveSettings(), design.ButtonPrimary, p).Label("channel-panel-save").OnClick(func() {
 						_ = pg.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
 					})
 					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
-						components.ActionButton(locales.ChannelsAll(), components.ButtonSecondary, p).Label("panel-notify-all").OnClick(func() {
+						design.ActionButton(locales.ChannelsAll(), design.ButtonSecondary, p).Label("panel-notify-all").OnClick(func() {
 							_ = pg.SetChannelNotify(s, activeID, protocol.NotifyAll)
 						})
-						components.ActionButton(locales.ChannelsMentions(), components.ButtonSecondary, p).Label("panel-notify-mentions").OnClick(func() {
+						design.ActionButton(locales.ChannelsMentions(), design.ButtonSecondary, p).Label("panel-notify-mentions").OnClick(func() {
 							_ = pg.SetChannelNotify(s, activeID, protocol.NotifyMentions)
 						})
-						components.ActionButton(locales.CommonMute(), components.ButtonSecondary, p).Label("panel-notify-none").OnClick(func() {
+						design.ActionButton(locales.CommonMute(), design.ButtonSecondary, p).Label("panel-notify-none").OnClick(func() {
 							_ = pg.SetChannelNotify(s, activeID, protocol.NotifyNone)
 						})
 					})
@@ -472,14 +472,14 @@ func (pg *Page) RenderChannelPanels(
 						if archived {
 							archLbl = locales.ChannelsUnarchive()
 						}
-						components.ActionButton(archLbl, components.ButtonGhost, p).Label("panel-archive-toggle").OnClick(func() {
+						design.ActionButton(archLbl, design.ButtonGhost, p).Label("panel-archive-toggle").OnClick(func() {
 							_ = pg.SetChannelArchived(s, activeID, !archived)
 						})
-						components.ActionButton(locales.ChannelsPreviewDelete(), components.ButtonGhost, p).Label("panel-delete-preview").OnClick(func() {
+						design.ActionButton(locales.ChannelsPreviewDelete(), design.ButtonGhost, p).Label("panel-delete-preview").OnClick(func() {
 							_ = pg.PreviewDeleteChannel(s, activeID)
 						})
 						if previewDelInfo != "" {
-							components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).Label("panel-delete-confirm").OnClick(func() {
+							design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).Label("panel-delete-confirm").OnClick(func() {
 								_ = pg.DeleteChannel(s, activeID)
 							})
 						}
@@ -489,7 +489,7 @@ func (pg *Page) RenderChannelPanels(
 					}
 				}
 				if statusNotice != "" {
-					myui.Text(statusNotice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Accent))
+					myui.Text(statusNotice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Accent))
 				}
 			})
 		})

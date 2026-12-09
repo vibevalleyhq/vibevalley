@@ -7,11 +7,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -134,7 +134,7 @@ func (pg *Page) Render(s *shell.Shell) {
 
 func (pg *Page) renderBoardMainContent(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	createBarMemo *myui.Memo[bool],
 	modalOpenMemo *myui.Memo[bool],
@@ -177,9 +177,9 @@ func (pg *Page) renderBoardMainContent(
 		}).
 		Children(func() {
 			// Single clean 44px Papertrails toolbar: SearchField stays mounted permanently across ticks.
-			components.Toolbar(p, func() {
+			design.Toolbar(p, func() {
 				myui.Box().Style(style.Width(216), style.NoShrink(true)).Children(func() {
-					components.SearchField(pg.Filter, locales.BoardFilterIssues(), p)
+					design.SearchField(pg.Filter, locales.BoardFilterIssues(), p)
 				})
 
 				myui.Dynamic(func() {
@@ -218,7 +218,7 @@ func (pg *Page) renderBoardMainContent(
 							style.NoShrink(true),
 							style.Align(style.Center),
 							style.Justify(style.Center),
-							style.Radius(components.DefaultRadii.MD),
+							style.Radius(design.DefaultRadii.MD),
 							style.Background(filterBg),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
@@ -232,16 +232,16 @@ func (pg *Page) renderBoardMainContent(
 							ex.bumpChrome(s)
 						}).
 						Children(func() {
-							components.Icon("filter", 14, filterIconCol)
+							design.Icon("filter", 14, filterIconCol)
 							myui.Text(locales.BoardFilter()).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(400),
 								style.TextColor(p.Ink),
 								style.SingleLine(true),
 							)
 							if activeFilterCount > 0 {
-								ui.CountPill(activeFilterCount, p)
+								design.CountBadge(activeFilterCount, p)
 							}
 						})
 				})
@@ -256,7 +256,7 @@ func (pg *Page) renderBoardMainContent(
 					if mode == "" {
 						mode = "kanban"
 					}
-					ui.SegmentedTabs([]ui.LabeledSegment{
+					design.SegmentedTabs([]design.LabeledSegment{
 						{ID: "kanban", Display: locales.CommonBoard(), TestLabel: "Kanban"},
 						{ID: "list", Display: locales.CommonList(), TestLabel: "List"},
 						{ID: "schedule", Display: locales.BoardSchedule(), TestLabel: "Schedule"},
@@ -291,7 +291,7 @@ func (pg *Page) renderBoardMainContent(
 							style.NoShrink(true),
 							style.Align(style.Center),
 							style.Justify(style.Center),
-							style.Radius(components.DefaultRadii.MD),
+							style.Radius(design.DefaultRadii.MD),
 							style.Background(dispBg),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
@@ -300,18 +300,18 @@ func (pg *Page) renderBoardMainContent(
 						).
 						OnClick(func() { lookOpen.Set(!lookOpen.Peek()) }).
 						Children(func() {
-							components.Icon("settings", 14, p.Muted)
+							design.Icon("settings", 14, p.Muted)
 							myui.Text(locales.BoardDisplay()).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(p.Ink),
 								style.SingleLine(true),
 							)
 							if changed {
-								components.StatusDot(6, p.Leaf).Label("look-active-dot")
+								design.StatusDot(6, p.Leaf).Label("look-active-dot")
 							}
 						})
-					components.Popover(dispTrigger, lookOpen, components.PopoverOptions{}, func() {
+					design.Popover(dispTrigger, lookOpen, design.PopoverOptions{}, func() {
 						bizboard.BoardLookPanel(p, bizboard.BoardLookMenuProps{
 							Look: curLook,
 							OnChange: func(next bizboard.BoardLook) {
@@ -320,16 +320,16 @@ func (pg *Page) renderBoardMainContent(
 						})
 					}, p)
 
-					components.IconButton("refresh", locales.BoardRefreshBoard(), false, p).OnClick(func() {
+					design.IconButton("refresh", locales.BoardRefreshBoard(), false, p).OnClick(func() {
 						pg.LoadBoardTriage(s)
 						ex.bumpChrome(s)
 					})
-					components.IconButton("sidebarRight", locales.BoardToggleSplitPane(), s.SplitPaneOpen, p).OnClick(func() {
+					design.IconButton("sidebarRight", locales.BoardToggleSplitPane(), s.SplitPaneOpen, p).OnClick(func() {
 						s.SplitPaneOpen = !s.SplitPaneOpen
 						ex.bumpChrome(s)
 					})
 
-					components.ActionButtonWithIcon("add", locales.BoardNewIssue(), components.ButtonPrimary, p).OnClick(func() {
+					design.ActionButtonWithIcon("add", locales.BoardNewIssue(), design.ButtonPrimary, p).OnClick(func() {
 						pg.triggerNewIssue(s)
 					})
 				})
@@ -360,10 +360,7 @@ func (pg *Page) renderBoardMainContent(
 			pg.renderBoardDisplayMenuBar(s, p, ex)
 			pg.renderBoardPulseBar(s, p, ex)
 
-			myui.Dynamic(func() {
-				if !createBarMemo.Get() {
-					return
-				}
+			myui.Show(createBarMemo, func() {
 				pg.mu.RLock()
 				repoFilter := pg.RepoFilter
 				pg.mu.RUnlock()
@@ -374,10 +371,7 @@ func (pg *Page) renderBoardMainContent(
 			pg.renderBoardModesWithEmptyGuard(s, p, ex)
 
 			// Centered Issue Detail Modal overlay (keyed on modalOpenMemo so Prev/Next keeps frame mounted & resets scroll).
-			myui.Dynamic(func() {
-				if !modalOpenMemo.Get() {
-					return
-				}
+			myui.Show(modalOpenMemo, func() {
 				pg.renderIssueDetailModal(s, p)
 			})
 			pg.renderBoardGuardModals(s, p, ex)
@@ -404,7 +398,7 @@ func (pg *Page) renderBoardMainContent(
 		})
 }
 
-func (pg *Page) renderBoardTriageBanner(s *shell.Shell, p components.Palette, items []protocol.BacklogTriageSuggestion) {
+func (pg *Page) renderBoardTriageBanner(s *shell.Shell, p design.Palette, items []protocol.BacklogTriageSuggestion) {
 	triageItems := make([]bizboard.TriageItem, len(items))
 	for i, it := range items {
 		triageItems[i] = bizboard.TriageItem{
@@ -421,7 +415,7 @@ func (pg *Page) renderBoardTriageBanner(s *shell.Shell, p components.Palette, it
 	})
 }
 
-func (pg *Page) renderBoardFilterBar(s *shell.Shell, p components.Palette, board *protocol.BoardSlice, scope, repoFilter string) {
+func (pg *Page) renderBoardFilterBar(s *shell.Shell, p design.Palette, board *protocol.BoardSlice, scope, repoFilter string) {
 	bizboard.FilterBar(p, bizboard.FilterBarProps{
 		Scope:      scope,
 		RepoFilter: repoFilter,
@@ -445,7 +439,7 @@ func (pg *Page) renderBoardFilterBar(s *shell.Shell, p components.Palette, board
 	})
 }
 
-func (pg *Page) renderBoardDragBanner(s *shell.Shell, p components.Palette, drag BoardDragState) {
+func (pg *Page) renderBoardDragBanner(s *shell.Shell, p design.Palette, drag BoardDragState) {
 	phaseText := locales.BoardDragging()
 	if drag.Phase == DragDropTarget {
 		phaseText = fmt.Sprintf("%s: %s", locales.BoardDropTarget(), issueStatusLabel(s, drag.HoverStatus))
@@ -459,7 +453,7 @@ func (pg *Page) renderBoardDragBanner(s *shell.Shell, p components.Palette, drag
 }
 
 // #041: Floating/inline priority quick-picker menu toggled by 'P' key.
-func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		shell.TrackSeqSig(s.BoardSeq)
 		s.TrackRev()
@@ -476,7 +470,7 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p components.Palet
 				style.Gap(8), style.Align(style.Center), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 			Children(func() {
 				myui.Text(uxText(s, "快速修改优先级 (1-4):", "Quick Priority (1-4):")).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
 				for _, opt := range []struct {
 					key  string
 					prio protocol.Priority
@@ -488,7 +482,7 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p components.Palet
 					{"4", protocol.PriorityLow, uxText(s, "4. 低", "4. Low")},
 				} {
 					pr := opt.prio
-					components.ActionButton(opt.lbl, components.ButtonSecondary, p).
+					design.ActionButton(opt.lbl, design.ButtonSecondary, p).
 						Label("board-prio-opt-" + opt.key).
 						OnClick(func() {
 							pg.extraMu.Lock()
@@ -501,7 +495,7 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p components.Palet
 	})
 }
 
-func (pg *Page) renderBoardModesWithEmptyGuard(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardModesWithEmptyGuard(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.DynamicOn(func() bool {
 		snap := pg.snapshotBoardRender(s, ex)
 		effectiveAll := pg.effectiveBoardIssues(snap.board)
@@ -519,37 +513,37 @@ func (pg *Page) renderBoardModesWithEmptyGuard(s *shell.Shell, p components.Pale
 	})
 }
 
-func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p components.Palette, totalIssues int, tags []string) {
+func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, totalIssues int, tags []string) {
 	myui.Column().
 		Label("board-filtered-empty").
 		Style(style.Grow(1), style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
 		Children(func() {
 			myui.Column().
 				Style(style.MaxWidth(440), style.Padding(24), style.Gap(12), style.Align(style.Center),
-					style.Radius(components.DefaultRadii.XL), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
+					style.Radius(design.DefaultRadii.XL), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
-					components.Icon("search", 24, p.Muted)
+					design.Icon("search", 24, p.Muted)
 					myui.Text(uxText(s, "当前筛选条件下无匹配工单", "No issues match the current filters")).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
 					myui.Text(uxText(s,
 						fmt.Sprintf("共有 %d 条工单被当前筛选条件隐藏，数据并未丢失。", totalIssues),
 						fmt.Sprintf("%d issues are hidden by active filters.", totalIssues),
-					)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+					)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 					if len(tags) > 0 {
 						myui.Row().Label("board-active-filter-tags").Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 							for _, tg := range tags {
-								ui.SoftChip(tg, p.Side, p.Line, p.Ink, "filter", p.Accent)
+								design.SoftChip(tg, p.Side, p.Line, p.Ink, "filter", p.Accent)
 							}
 						})
 					}
-					components.ActionButtonWithIcon("close", uxText(s, "清空筛选", "Clear Filters"), components.ButtonPrimary, p).
+					design.ActionButtonWithIcon("close", uxText(s, "清空筛选", "Clear Filters"), design.ButtonPrimary, p).
 						Label("board-clear-filters").
 						OnClick(func() { pg.ClearBoardFilters(s) })
 				})
 		})
 }
 
-func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		snap := pg.snapshotBoardRender(s, ex)
 		pg.extraMu.Lock()

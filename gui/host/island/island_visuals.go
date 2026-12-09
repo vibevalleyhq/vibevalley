@@ -13,9 +13,9 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/shader"
+	"vibevalley.dev/vibevalley/gui/design"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/kit/cache"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 // Exact Dynamic Island color palette aligned with design/tokens.json & IslandVisuals.swift.
@@ -78,7 +78,7 @@ func parseIslandHexColor(raw string) (style.Color, bool) {
 	return style.RGB(uint8((v>>16)&0xFF), uint8((v>>8)&0xFF), uint8(v&0xFF)), true
 }
 
-// IslandActivityIcon maps HostIslandActivityKind to a kit/ui vector icon name.
+// IslandActivityIcon maps HostIslandActivityKind to a gui/design vector icon name.
 func IslandActivityIcon(kind hostproto.HostIslandActivityKind) string {
 	switch kind {
 	case hostproto.HostIslandActivityKindEditing:
@@ -456,7 +456,7 @@ func islandLeadAlertColor(g hostproto.HostIslandGlance) style.Color {
 // Kage obsidian aura shader, all 3 compact styles, living 3-bar waveforms, alert ripple dots,
 // Papertrails avatars, tactile expanded rows, overflow footer, and calm zen idle state).
 func RenderIslandGlanceView(vm IslandViewModel, actions IslandGlanceActions) myui.Element {
-	reduce := vm.ReduceMotion || vm.SnapshotMode || components.MotionDisabled()
+	reduce := vm.ReduceMotion || vm.SnapshotMode || design.MotionDisabled()
 	stripH := vm.StripHeight
 	if stripH < 24 {
 		stripH = 28
@@ -479,7 +479,7 @@ func RenderIslandGlanceView(vm IslandViewModel, actions IslandGlanceActions) myu
 	}
 
 	auraShader, _ := CompileObsidianAuraShader()
-	p := components.DarkPalette
+	p := design.DarkPalette
 
 	padL := earR + 2
 	padR := earR + 2
@@ -629,7 +629,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 					).
 					Children(func() {
 						myui.Textf("+%d", extra).Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(10),
 							style.FontWeight(600),
 							style.TextColor(IslandCream),
@@ -640,7 +640,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 		}
 		if vm.Glance.Waiting == 0 && vm.Glance.Strip.Working != "" {
 			myui.Text(vm.Glance.Strip.Working).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.FontWeight(500),
 				style.TextColor(IslandCream),
@@ -681,7 +681,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 							DrawAlertRippleDot(painter, r, alertColor, 5.5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
 						})
 					myui.Text(label).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.FontWeight(600),
 						style.TextColor(alertColor),
@@ -703,7 +703,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 			}
 			if detail != "" {
 				myui.Text(detail).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.TextColor(IslandDim),
 					style.NoWrap(true),
@@ -726,7 +726,7 @@ func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
 			}
 		}
 		myui.Text(vm.Glance.Strip.Working).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11),
 			style.FontWeight(500),
 			style.TextColor(IslandCream),
@@ -740,7 +740,7 @@ func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
 				DrawAlertRippleDot(painter, r, alertColor, 5, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
 			})
 			myui.Text(vm.Glance.Strip.Waiting).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.FontWeight(600),
 				style.TextColor(alertColor),
@@ -766,7 +766,7 @@ func renderMinimalBarStrip(vm IslandViewModel, reduce bool) {
 			myui.Box().Style(style.Width(14), style.Height(3.5), style.Radius(2), style.Background(leadColor))
 		}
 		myui.Textf("%d", vm.Glance.Working+vm.Glance.Waiting).Style(
-			style.Font(components.DefaultTypography.Mono),
+			style.Font(design.DefaultTypography.Mono),
 			style.FontSize(10.5),
 			style.FontWeight(600),
 			style.TextColor(IslandCream),
@@ -782,7 +782,7 @@ func renderMinimalBarStrip(vm IslandViewModel, reduce bool) {
 	}
 }
 
-func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce bool, actions IslandGlanceActions) {
+func renderIslandExpandedBody(vm IslandViewModel, p design.Palette, reduce bool, actions IslandGlanceActions) {
 	myui.Column().
 		Label("island-expanded-body").
 		Style(style.PaddingTop(4), style.PaddingX(8), style.PaddingBottom(6), style.Gap(5)).
@@ -805,9 +805,9 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 						style.Justify(style.Center),
 					).
 					Children(func() {
-						components.Icon("idea", 13, IslandLeaf)
+						design.Icon("idea", 13, IslandLeaf)
 						myui.Text(idleText).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(IslandDim),
 						)
@@ -842,7 +842,7 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 					Children(func() {
 						myui.Box().Style(style.Width(20), style.Height(1), style.Background(IslandDim.Alpha(0.30)))
 						myui.Text(IslandOverflowLabel(overflow, vm.Glance)).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(IslandDim),
 						)
@@ -852,7 +852,7 @@ func renderIslandExpandedBody(vm IslandViewModel, p components.Palette, reduce b
 		})
 }
 
-func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewModel, _ components.Palette, reduce bool, actions IslandGlanceActions) {
+func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewModel, _ design.Palette, reduce bool, actions IslandGlanceActions) {
 	accent := IslandRingColor(row)
 	railH := float32(6)
 	railAlpha := float32(0.25)
@@ -910,7 +910,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 				myui.Row().Style(style.Gap(5), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
 					if row.AgentName != nil && *row.AgentName != "" {
 						myui.Text(*row.AgentName).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(600),
 							style.TextColor(IslandCream),
@@ -925,7 +925,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 							style.Background(style.RGBA(255, 255, 255, 0.10)),
 						).Children(func() {
 							myui.Text(*row.AgentCode).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(9.5),
 								style.TextColor(IslandDim),
 								style.NoWrap(true),
@@ -934,7 +934,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 					}
 					if row.Number > 0 {
 						myui.Textf("#%d", row.Number).Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(10.5),
 							style.TextColor(IslandDim),
 							style.NoWrap(true),
@@ -945,7 +945,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 						maxTitleRunes = 14
 					}
 					myui.Text(truncateIslandRunes(row.Title, maxTitleRunes)).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(IslandCream.Alpha(0.92)),
 						style.NoWrap(true),
@@ -954,7 +954,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 
 				myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 					if row.NeedsHuman || row.Tone != "working" {
-						components.StatusDot(8, accent)
+						design.StatusDot(8, accent)
 					} else {
 						myui.Box().Style(style.Width(11), style.Height(9), style.NoShrink(true)).Draw(func(painter *myui.Painter, r myui.Rect) {
 							DrawLivingWaveform(painter, r, row.ActivityKind, accent, vm.AnimTimeSec, !vm.SnapshotMode, reduce)
@@ -969,7 +969,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 						detailColor = accent
 					}
 					myui.Text(detail).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(detailColor),
 						style.NoWrap(true),
@@ -977,7 +977,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 					if row.SinceMs != nil && *row.SinceMs > 0 && vm.NowMs > *row.SinceMs {
 						elapsed := int((vm.NowMs - *row.SinceMs) / 1000)
 						myui.Text(FormatElapsed(elapsed)).Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(10),
 							style.TextColor(IslandDim.Alpha(0.8)),
 							style.NoWrap(true),
@@ -1002,16 +1002,16 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 					).
 					Children(func() {
 						myui.Text(ctaText).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(600),
 							style.TextColor(IslandBarkDark),
 							style.NoWrap(true),
 						)
-						components.Icon("open", 11, IslandBarkDark)
+						design.Icon("open", 11, IslandBarkDark)
 					})
 			} else {
-				components.Icon("next", 12, IslandDim.Alpha(0.75))
+				design.Icon("next", 12, IslandDim.Alpha(0.75))
 			}
 		})
 }
@@ -1086,14 +1086,14 @@ func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRun
 			}
 			if mono := AgentMonogram(row); mono != "" {
 				myui.Text(mono).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(size*0.46),
 					style.FontWeight(600),
 					style.TextColor(IslandBarkDark),
 					style.NoWrap(true),
 				)
 			} else {
-				components.Icon(IslandActivityIcon(row.ActivityKind), size*0.44, ring)
+				design.Icon(IslandActivityIcon(row.ActivityKind), size*0.44, ring)
 			}
 		})
 }

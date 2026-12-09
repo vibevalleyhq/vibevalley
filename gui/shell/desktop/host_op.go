@@ -13,12 +13,12 @@ import (
 	"path/filepath"
 	"runtime"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/vfs"
 )
 
@@ -75,7 +75,7 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op hostproto.HostOp) (HostOp
 		}{Installed: true, OS: runtime.GOOS})
 
 	case hostproto.HostOpFont:
-		return okJSON(components.DefaultTypography)
+		return okJSON(design.DefaultTypography)
 
 	case hostproto.HostOpNotify:
 		if op.Notify != nil {
@@ -110,9 +110,9 @@ func (s *Shell) DispatchHostOp(ctx context.Context, op hostproto.HostOp) (HostOp
 
 	case hostproto.HostOpMotion:
 		if op.Motion != nil {
-			components.SetMotionDisabled(string(*op.Motion) == "off" || string(*op.Motion) == "reduced")
+			design.SetMotionDisabled(string(*op.Motion) == "off" || string(*op.Motion) == "reduced")
 		}
-		return okJSON(!components.MotionDisabled())
+		return okJSON(!design.MotionDisabled())
 
 	case hostproto.HostOpIsland:
 		if s.Island == nil {

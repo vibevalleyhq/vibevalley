@@ -8,16 +8,16 @@ import (
 
 	myi18n "github.com/egoist/mygo/i18n"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 // Store wraps a *bridge.Bridge and exposes fine-grained MyGo UI signals updated on the UI thread.
 type Store struct {
 	Bridge *bridge.Bridge
-	Env    *components.Environment
+	Env    *design.Environment
 
 	Rev        *myui.Signal[uint64]
 	BoardSeq   *myui.Signal[int64]
@@ -36,26 +36,79 @@ type Store struct {
 	postUI func(func())
 }
 
-// NewStore creates a reactive client Store wired to b (creating a fresh Bridge if nil).
+// NewStore creates a reactive client Store wired to a fresh Bridge.
 func NewStore(dark bool, postUI func(func())) *Store {
+	return NewStoreWithBridge(nil, dark, postUI)
+}
+
+// NewStoreWithBridge creates a reactive client Store over an existing Bridge (or allocates one if nil).
+// When b is nil, the Store automatically attaches its wake hook to the newly allocated Bridge;
+// when b is caller-owned (e.g. desktop Shell managing Host.Update wakeups), the caller retains wake control.
+func NewStoreWithBridge(b *bridge.Bridge, dark bool, postUI func(func())) *Store {
+	ownedBridge := b == nil
+	if b == nil {
+		b = bridge.NewBridge(nil)
+	}
+	connStatus, connErr := b.Status()
 	s := &Store{
-		Env:        components.NewEnvironment(dark),
+		Bridge:     b,
+		Env:        design.NewEnvironment(dark),
 		Rev:        myui.NewSignal[uint64](1),
-		BoardSeq:   myui.NewSignal[int64](0),
-		SessionSeq: myui.NewSignal[int64](0),
-		CollabSeq:  myui.NewSignal[int64](0),
-		InboxSeq:   myui.NewSignal[int64](0),
-		OpsSeq:     myui.NewSignal[int64](0),
-		FarmSeq:    myui.NewSignal[int64](0),
-		ConnStatus: myui.NewSignal(bridge.ConnBooting),
-		ConnError:  myui.NewSignal(""),
+		BoardSeq:   myui.NewSignal[int64](b.Board().Seq),
+		SessionSeq: myui.NewSignal[int64](b.Sessions().Seq),
+		CollabSeq:  myui.NewSignal[int64](b.Collab().Seq),
+		InboxSeq:   myui.NewSignal[int64](b.Inbox().Seq),
+		OpsSeq:     myui.NewSignal[int64](b.Ops().Seq),
+		FarmSeq:    myui.NewSignal[int64](b.Farm().Seq),
+		ConnStatus: myui.NewSignal(connStatus),
+		ConnError:  myui.NewSignal(connErr),
 		Dark:       myui.NewSignal(dark),
 		Locale:     myui.NewSignal(protocol.LocaleZh),
 		postUI:     postUI,
 	}
-	s.Bridge = bridge.NewBridge(nil)
-	s.Bridge.SetOnWakeSlice(s.onBridgeWake)
+	if ownedBridge {
+		s.Bridge.SetOnWakeSlice(s.onBridgeWake)
+	}
 	return s
+}
+
+func advanceSeqSignal(sig *myui.Signal[int64], next int64) {
+	if sig == nil {
+		return
+	}
+	cur := sig.Peek()
+	if next > cur {
+		sig.Set(next)
+		return
+	}
+	sig.Set(cur + 1)
+}
+
+// AdvanceSlice monotonically advances only the per-slice sequence signals named in mask
+// on the UI thread, guaranteeing downstream readers wake even when a local mutation did
+// not bump server sequence numbers.
+func (s *Store) AdvanceSlice(mask protocol.SliceMask) {
+	if s == nil || s.Bridge == nil {
+		return
+	}
+	if mask.Contains(protocol.SliceKindBoard) {
+		advanceSeqSignal(s.BoardSeq, s.Bridge.Board().Seq)
+	}
+	if mask.Contains(protocol.SliceKindSessions) {
+		advanceSeqSignal(s.SessionSeq, s.Bridge.Sessions().Seq)
+	}
+	if mask.Contains(protocol.SliceKindCollab) {
+		advanceSeqSignal(s.CollabSeq, s.Bridge.Collab().Seq)
+	}
+	if mask.Contains(protocol.SliceKindInbox) {
+		advanceSeqSignal(s.InboxSeq, s.Bridge.Inbox().Seq)
+	}
+	if mask.Contains(protocol.SliceKindOps) {
+		advanceSeqSignal(s.OpsSeq, s.Bridge.Ops().Seq)
+	}
+	if mask.Contains(protocol.SliceKindFarm) {
+		advanceSeqSignal(s.FarmSeq, s.Bridge.Farm().Seq)
+	}
 }
 
 // SetPostUI installs or replaces the main-thread dispatcher (e.g. win.Update).

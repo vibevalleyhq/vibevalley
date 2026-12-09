@@ -8,11 +8,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 // --- #033: Per-Note Scroll Position Persistence ---
@@ -183,7 +183,7 @@ func (st *Page) executeSlashCommand(s *shell.Shell, noteID, blockID string, cmd 
 	}
 }
 
-func renderNotesInlineSlashMenu(p components.Palette, s *shell.Shell, st *Page, noteID, blockID string, slashIdx int) {
+func renderNotesInlineSlashMenu(p design.Palette, s *shell.Shell, st *Page, noteID, blockID string, slashIdx int) {
 	_, items, _ := filterNotesSlashCommands(s, st.EditDraft.Peek())
 	if len(items) == 0 {
 		items = allNotesSlashCommands(s)
@@ -193,7 +193,7 @@ func renderNotesInlineSlashMenu(p components.Palette, s *shell.Shell, st *Page, 
 	if notesIsEn(s) {
 		hintTxt = "Up/Down select · Enter insert · Esc close"
 	}
-	myui.Column().Label("notes-inline-slash-bar").Style(style.Padding(6, 8), style.Gap(4), style.Radius(components.DefaultRadii.MD), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+	myui.Column().Label("notes-inline-slash-bar").Style(style.Padding(6, 8), style.Gap(4), style.Radius(design.DefaultRadii.MD), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 		myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			for i, sit := range items {
 				cur := sit
@@ -202,16 +202,16 @@ func renderNotesInlineSlashMenu(p components.Palette, s *shell.Shell, st *Page, 
 					bg, fg = p.Selected, p.Accent
 				}
 				myui.ButtonBase().Label("notes-inline-slash-"+cur.ID).
-					Style(style.Direction(style.Horizontal), style.Height(26), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(components.DefaultRadii.SM), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+					Style(style.Direction(style.Horizontal), style.Height(26), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 					OnClick(func() { st.executeSlashCommand(s, noteID, blockID, cur) }).
 					Children(func() {
-						components.Icon(cur.Icon, 12, fg)
-						myui.Text(cur.Command).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
-						myui.Text(cur.Label).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+						design.Icon(cur.Icon, 12, fg)
+						myui.Text(cur.Command).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+						myui.Text(cur.Label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 					})
 			}
 		})
-		myui.Text(hintTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+		myui.Text(hintTxt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
 	})
 }
 
@@ -280,7 +280,7 @@ func (st *Page) optimisticRenameNoteRPC(s *shell.Shell, noteID, rawTitle string)
 		applyUI := func() {
 			draft.Set(newTitle)
 			if s.Toasts != nil {
-				s.Toasts.Push(time.Now(), "重命名失败", err.Error(), components.TagToneBad, 4*time.Second)
+				s.Toasts.Push(time.Now(), "重命名失败", err.Error(), design.TagToneBad, 4*time.Second)
 			}
 			st.bump(s)
 		}
@@ -376,7 +376,7 @@ func (st *Page) optimisticMoveNoteRPC(s *shell.Shell, noteID, newParentID string
 		st.mu.Unlock()
 		applyUI := func() {
 			if s.Toasts != nil {
-				s.Toasts.Push(time.Now(), "移动目录失败", err.Error(), components.TagToneBad, 4*time.Second)
+				s.Toasts.Push(time.Now(), "移动目录失败", err.Error(), design.TagToneBad, 4*time.Second)
 			}
 			st.bump(s)
 		}

@@ -12,10 +12,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -352,7 +352,7 @@ func (s *Shell) NotifyError(title string, err error) {
 			title = "操作失败"
 		}
 	}
-	s.Toasts.Push(time.Now(), title, body, components.TagToneBad, 6*time.Second)
+	s.Toasts.Push(time.Now(), title, body, design.TagToneBad, 6*time.Second)
 	s.BumpChrome()
 }
 
@@ -361,7 +361,7 @@ func (s *Shell) NotifyInfo(title, body string) {
 	if s == nil || s.Toasts == nil {
 		return
 	}
-	s.Toasts.Push(time.Now(), strings.TrimSpace(title), strings.TrimSpace(body), components.TagToneNeutral, 4*time.Second)
+	s.Toasts.Push(time.Now(), strings.TrimSpace(title), strings.TrimSpace(body), design.TagToneNeutral, 4*time.Second)
 	s.BumpChrome()
 }
 
@@ -389,9 +389,9 @@ func (s *Shell) OpenShortcutsModal() {
 	}
 	s.ShortcutsOpen.Set(true)
 	if s.Env != nil && s.Env.Layers != nil {
-		s.Env.Layers.Push(components.LayerEntry{
+		s.Env.Layers.Push(design.LayerEntry{
 			ID:             shortcutsModalLayerID,
-			Kind:           components.LayerModal,
+			Kind:           design.LayerModal,
 			CloseOnEscape:  true,
 			CloseOnOutside: true,
 			OnDismiss:      func() { s.CloseShortcutsModal() },
@@ -561,7 +561,7 @@ func (s *Shell) routeShortcutSection(route RouteID) (string, []shortcutDocRow) {
 	}
 }
 
-func renderShortcutRows(rows []shortcutDocRow, p components.Palette) {
+func renderShortcutRows(rows []shortcutDocRow, p design.Palette) {
 	for _, row := range rows {
 		myui.Row().Style(
 			style.Align(style.Center),
@@ -572,20 +572,20 @@ func renderShortcutRows(rows []shortcutDocRow, p components.Palette) {
 			style.BorderWidth(0, 0, 1, 0),
 			style.BorderColor(p.Line),
 		).Children(func() {
-			components.EllipsisText(
+			design.EllipsisText(
 				row.Label,
 				style.Grow(1),
 				style.MinWidth(0),
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(components.DefaultTypography.SizeSM.Size),
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(design.DefaultTypography.SizeSM.Size),
 				style.TextColor(p.Ink),
 			)
-			components.KeyCap(row.Shortcut, p)
+			design.KeyCap(row.Shortcut, p)
 		})
 	}
 }
 
-func (s *Shell) renderShortcutsModal(p components.Palette) {
+func (s *Shell) renderShortcutsModal(p design.Palette) {
 	if s.ShortcutsOpen == nil {
 		return
 	}
@@ -596,7 +596,7 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 		title = "Keyboard Shortcuts"
 		globalHeading = "Global Shortcuts"
 	}
-	components.Dialog(s.ShortcutsOpen, components.DialogOptions{
+	design.Dialog(s.ShortcutsOpen, design.DialogOptions{
 		ID:         shortcutsModalLayerID,
 		Title:      title,
 		CloseLabel: locales.CommonClose(),
@@ -620,9 +620,9 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 								if len(pageRows) > 0 {
 									myui.Column().Label("shortcuts-section-current-page").Style(style.Gap(4), style.MinWidth(0), style.PaddingBottom(6)).Children(func() {
 										myui.Text(pageTitle).Style(
-											style.Font(components.DefaultTypography.Sans),
-											style.FontSize(components.DefaultTypography.SizeXS.Size),
-											style.FontWeight(components.FontWeightMedium),
+											style.Font(design.DefaultTypography.Sans),
+											style.FontSize(design.DefaultTypography.SizeXS.Size),
+											style.FontWeight(design.FontWeightMedium),
 											style.TextColor(p.Accent),
 											style.Padding(2, 4),
 										)
@@ -631,9 +631,9 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 								}
 								myui.Column().Label("shortcuts-section-global").Style(style.Gap(4), style.MinWidth(0)).Children(func() {
 									myui.Text(globalHeading).Style(
-										style.Font(components.DefaultTypography.Sans),
-										style.FontSize(components.DefaultTypography.SizeXS.Size),
-										style.FontWeight(components.FontWeightMedium),
+										style.Font(design.DefaultTypography.Sans),
+										style.FontSize(design.DefaultTypography.SizeXS.Size),
+										style.FontWeight(design.FontWeightMedium),
 										style.TextColor(p.Muted),
 										style.Padding(2, 4),
 									)
@@ -647,7 +647,7 @@ func (s *Shell) renderShortcutsModal(p components.Palette) {
 	}, p)
 }
 
-func (s *Shell) renderRailUpdateSlot(p components.Palette, compact bool) {
+func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
 	st := s.UpdateSnapshot()
 	slotW, slotH, iconSz := float32(64), float32(50), float32(20)
 	if compact {
@@ -671,7 +671,7 @@ func (s *Shell) renderRailUpdateSlot(p components.Palette, compact bool) {
 				style.Align(style.Center),
 				style.Justify(style.Center),
 				style.Gap(2),
-				style.Radius(components.DefaultRadii.LG),
+				style.Radius(design.DefaultRadii.LG),
 				style.Background(p.OkSoft),
 				style.BorderWidth(1),
 				style.BorderColor(p.Accent.Alpha(0.32)),
@@ -686,13 +686,13 @@ func (s *Shell) renderRailUpdateSlot(p components.Palette, compact bool) {
 				s.BumpChrome()
 			}).
 			Children(func() {
-				components.Icon("update", iconSz, p.OkInk)
+				design.Icon("update", iconSz, p.OkInk)
 				if !compact {
-					components.EllipsisText(
+					design.EllipsisText(
 						locales.ShellUpdateReady(),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(components.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(components.FontWeightMedium)),
+						style.Font(design.DefaultTypography.Sans),
+						style.FontSize(design.DefaultTypography.Size2XS.Size),
+						style.FontWeight(style.Weight(design.FontWeightMedium)),
 						style.TextColor(p.OkInk),
 						style.MaxWidth(60),
 					)
@@ -710,17 +710,17 @@ func (s *Shell) renderRailUpdateSlot(p components.Palette, compact bool) {
 				style.Align(style.Center),
 				style.Justify(style.Center),
 				style.Gap(2),
-				style.Radius(components.DefaultRadii.LG),
+				style.Radius(design.DefaultRadii.LG),
 				style.Background(p.Selected),
 			).
 			Children(func() {
-				components.Icon("update", iconSz, p.Muted)
+				design.Icon("update", iconSz, p.Muted)
 				if !compact {
-					components.EllipsisText(
+					design.EllipsisText(
 						locales.ShellUpdateInstalling(),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(components.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(components.FontWeightMedium)),
+						style.Font(design.DefaultTypography.Sans),
+						style.FontSize(design.DefaultTypography.Size2XS.Size),
+						style.FontWeight(style.Weight(design.FontWeightMedium)),
 						style.TextColor(p.Muted),
 						style.MaxWidth(60),
 					)
@@ -744,7 +744,7 @@ func (s *Shell) renderRailUpdateSlot(p components.Palette, compact bool) {
 				style.Align(style.Center),
 				style.Justify(style.Center),
 				style.Gap(2),
-				style.Radius(components.DefaultRadii.LG),
+				style.Radius(design.DefaultRadii.LG),
 				style.Background(p.WarnSoft),
 				style.BorderWidth(1),
 				style.BorderColor(p.Wheat.Alpha(0.45)),
@@ -756,13 +756,13 @@ func (s *Shell) renderRailUpdateSlot(p components.Palette, compact bool) {
 				s.Navigate(string(RouteSettings) + "/updates")
 			}).
 			Children(func() {
-				components.Icon("update", iconSz, p.WarnInk)
+				design.Icon("update", iconSz, p.WarnInk)
 				if !compact {
-					components.EllipsisText(
+					design.EllipsisText(
 						locales.ShellUpdateManual(),
-						style.Font(components.DefaultTypography.Sans),
-						style.FontSize(components.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(components.FontWeightMedium)),
+						style.Font(design.DefaultTypography.Sans),
+						style.FontSize(design.DefaultTypography.Size2XS.Size),
+						style.FontWeight(style.Weight(design.FontWeightMedium)),
 						style.TextColor(p.WarnInk),
 						style.MaxWidth(60),
 					)

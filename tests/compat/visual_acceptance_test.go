@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/desktop/views"
+	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -488,7 +488,7 @@ func TestCompatVisualAcceptanceWorkbenchRoutesAndDynamicIsland(t *testing.T) {
 	clock := int64(12000)
 	sh.DioramaClockMS = &clock
 
-	wb := views.NewWorkbench()
+	wb := desktop.NewWorkbench()
 	// Mark providers unconfigured for visual acceptance so Channels shows the readiness banner matching chat-channel-light.png.
 	for i := range wb.Settings.ProviderConfigs {
 		wb.Settings.ProviderConfigs[i].Configured = false

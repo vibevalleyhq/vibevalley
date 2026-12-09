@@ -8,10 +8,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -141,26 +141,26 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) error {
 
 // RefreshRemoteStatus dispatches remote.status to inspect LAN/Tailscale pairing daemon state.
 
-func connectorStateTag(st protocol.ConnectorState) (string, components.TagTone) {
+func connectorStateTag(st protocol.ConnectorState) (string, design.TagTone) {
 	switch st {
 	case protocol.ConnectorStateConnected:
-		return locales.SettingsConnectorStateConnected(), components.TagToneOk
+		return locales.SettingsConnectorStateConnected(), design.TagToneOk
 	case protocol.ConnectorStatePaused:
-		return locales.SettingsConnectorStatePaused(), components.TagToneBad
+		return locales.SettingsConnectorStatePaused(), design.TagToneBad
 	case protocol.ConnectorStateWaiting:
-		return locales.SettingsConnectorStateWaiting(), components.TagToneWait
+		return locales.SettingsConnectorStateWaiting(), design.TagToneWait
 	case protocol.ConnectorStateScanned:
-		return locales.SettingsConnectorStateScanned(), components.TagToneWait
+		return locales.SettingsConnectorStateScanned(), design.TagToneWait
 	case protocol.ConnectorStateVerify:
-		return locales.SettingsConnectorStateVerify(), components.TagToneWait
+		return locales.SettingsConnectorStateVerify(), design.TagToneWait
 	case protocol.ConnectorStatePairing:
-		return locales.SettingsConnectorStatePairing(), components.TagToneWait
+		return locales.SettingsConnectorStatePairing(), design.TagToneWait
 	default:
-		return locales.SettingsConnectorStateOff(), components.TagToneNeutral
+		return locales.SettingsConnectorStateOff(), design.TagToneNeutral
 	}
 }
 
-func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) {
 	ex := pg.extra
 	pg.extraMu.Lock()
 	notice := ex.statusNotice
@@ -189,17 +189,17 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 					myui.Text(locales.SettingsWechat()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
 					)
-					components.Tag(wxTagLabel, wxTagTone, p)
+					design.Tag(wxTagLabel, wxTagTone, p)
 				})
 
 				if wxStatus.Error != "" {
 					myui.Text(wxStatus.Error).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(p.Berry),
 					)
@@ -214,7 +214,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 								style.Width(196),
 								style.Height(196),
 								style.Padding(10),
-								style.Radius(components.DefaultRadii.LG),
+								style.Radius(design.DefaultRadii.LG),
 								style.Background(style.RGB(255, 255, 255)),
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
@@ -230,7 +230,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 										Label("connector-qr-weixin")
 								} else {
 									myui.Text(locales.SettingsWeixinGettingQr()).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.TextColor(style.RGB(0x2F, 0x2C, 0x28)),
 									)
@@ -246,7 +246,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 								prompt = locales.SettingsWeixinVerifyPrompt()
 							}
 							myui.Text(prompt).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(p.Ink),
 							)
@@ -256,7 +256,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 									codeIn := myui.TextInput(ex.connectorVerifyCode)
 									codeIn.Placeholder(locales.SettingsCode())
 									codeIn.Style(style.Width(120), style.Height(28), style.FontSize(12))
-									components.ActionButton(locales.SettingsVerify(), components.ButtonPrimary, p).
+									design.ActionButton(locales.SettingsVerify(), design.ButtonPrimary, p).
 										Label("connector-verify-weixin").
 										Disabled(wxBusy).
 										OnClick(func() {
@@ -268,20 +268,20 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 							myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 								if wxStatus.Qr != "" {
 									qrText := wxStatus.Qr
-									components.ActionButton(locales.SettingsWeixinCopyLink(), components.ButtonSecondary, p).
+									design.ActionButton(locales.SettingsWeixinCopyLink(), design.ButtonSecondary, p).
 										Label("connector-copy-qr-weixin").
 										OnClick(func() {
 											platform.ClipboardWrite(qrText)
 											pg.setSettingsNotice(s, nil, locales.SettingsWeixinCopyLink())
 										})
 								}
-								components.ActionButtonWithIcon("refresh", locales.SettingsWeixinRefreshQr(), components.ButtonSecondary, p).
+								design.ActionButtonWithIcon("refresh", locales.SettingsWeixinRefreshQr(), design.ButtonSecondary, p).
 									Label("connector-refresh-weixin").
 									Disabled(wxBusy).
 									OnClick(func() {
 										_ = pg.ConnectorLoginWithForce(s, wxID, "", "", true)
 									})
-								components.ActionButton(locales.SettingsWeixinCancel(), components.ButtonGhost, p).
+								design.ActionButton(locales.SettingsWeixinCancel(), design.ButtonGhost, p).
 									Label("connector-logout-weixin").
 									Disabled(wxBusy).
 									OnClick(func() {
@@ -305,19 +305,19 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 							style.Width(style.Percent(100)),
 							style.Padding(12),
 							style.Gap(6),
-							style.Radius(components.DefaultRadii.LG),
+							style.Radius(design.DefaultRadii.LG),
 							style.Background(p.Side),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
 							myui.Text(locales.SettingsWeixinAccount()+": "+userText).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(12),
 								style.TextColor(p.Ink),
 							)
 							myui.Text(locales.SettingsWeixinBoundChannel()+": #"+chName).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(12),
 								style.TextColor(p.Muted),
 							)
@@ -329,21 +329,21 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 						chIn := myui.TextInput(ex.connectorChannelID)
 						chIn.Placeholder("general")
 						chIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-						components.ActionButton(locales.SettingsBindChannel(), components.ButtonSecondary, p).
+						design.ActionButton(locales.SettingsBindChannel(), design.ButtonSecondary, p).
 							Label("connector-channel-weixin").
 							Disabled(wxBusy).
 							OnClick(func() {
 								_ = pg.ConnectorSetChannel(s, wxID, ex.connectorChannelID.Get())
 							})
 						if wxStatus.State == protocol.ConnectorStatePaused {
-							components.ActionButton(locales.SettingsWeixinReconnect(), components.ButtonPrimary, p).
+							design.ActionButton(locales.SettingsWeixinReconnect(), design.ButtonPrimary, p).
 								Label("connector-login-weixin").
 								Disabled(wxBusy).
 								OnClick(func() {
 									_ = pg.ConnectorLoginWithForce(s, wxID, "", "", true)
 								})
 						}
-						components.ActionButton(locales.SettingsLogout(), components.ButtonGhost, p).
+						design.ActionButton(locales.SettingsLogout(), design.ButtonGhost, p).
 							Label("connector-logout-weixin").
 							Disabled(wxBusy).
 							OnClick(func() {
@@ -353,7 +353,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 
 				default:
 					myui.Text(locales.SettingsWeixinIntro()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)
@@ -362,7 +362,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 						pg.renderConnectorPendingReason(s, p, wxStatus)
 					}
 					myui.Row().Style(style.Gap(8)).Children(func() {
-						components.ActionButton(locales.SettingsWeixinScanLogin(), components.ButtonPrimary, p).
+						design.ActionButton(locales.SettingsWeixinScanLogin(), design.ButtonPrimary, p).
 							Label("connector-login-weixin").
 							Disabled(wxBusy).
 							OnClick(func() {
@@ -380,7 +380,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p components.Palet
 	})
 }
 
-func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
 	ex := pg.extra
 	pg.extraMu.Lock()
 	ghSummary := ex.githubSummary
@@ -389,11 +389,11 @@ func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p components.Palette) 
 		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 				settingsSectionTitle(p, "GitHub CLI & PR Sync", locales.SettingsRefreshLocalGhAuthentication())
-				components.ActionButtonWithIcon("refresh", locales.SettingsRefreshGithub(), components.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
+				design.ActionButtonWithIcon("refresh", locales.SettingsRefreshGithub(), design.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
 					_ = pg.RefreshGitHubStatus(s)
 				})
 				if ghSummary != "" {
-					myui.Text(ghSummary).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
+					myui.Text(ghSummary).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 				}
 			})
 		})

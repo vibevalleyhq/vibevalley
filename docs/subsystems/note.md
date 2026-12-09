@@ -18,7 +18,7 @@ Note（`Note`）是 VibeValley 的知识、块级文档与多维数据子系统�
 | `internal/protocol/note.go` | `NoteType`、块/Base 契约与 `note.*` / `entity.link.*` 端点（清单见 [capabilities.md](../reference/capabilities.md)） |
 | `internal/note/`、`kit/crdt/`、`internal/core/rules_link.go` | 纯领域内核（`Doc`/`Base`/验收表/标注/公式/`CollabDoc`/`PresenceHub`/HTML 导出）与纯 Go CRDT |
 | `internal/server/domains/note.go`、`internal/store/{note,link}.go` | 服务端笔记域编排与双后端持久化 |
-| `gui/components/biz/blockeditor/` | 30 块全覆盖纯 UI 块编辑器内核（`DocContext`、`RenderBlockTree`、Option B 行内编辑器、34 项拼音 `SlashMenu`、`[[` `WikilinkMenu`、`BatchBar`、视觉审阅 `VisualReviewLightbox` 与 `/image` `AiImageCard`） |
+| `gui/components/blockeditor/` | 30 块全覆盖纯 UI 块编辑器内核（`DocContext`、`RenderBlockTree`、Option B 行内编辑器、34 项拼音 `SlashMenu`、`[[` `WikilinkMenu`、`BatchBar`、视觉审阅 `VisualReviewLightbox` 与 `/image` `AiImageCard`） |
 | `gui/pages/notes/`、`gui/pages/mobile/notes/` | MyGo 桌面端 `/notes`（薄适配层、Base 视图、白板与 `/present` 幻灯片模式）与移动端只读 30 块文档阅读器（优先读 `structure/doc.json`，缺省降级 Markdown） |
 
 ## 核心架构与协同主线
@@ -44,7 +44,7 @@ flowchart LR
 - **无环树与单向图谱**：`PageTree` 事务内拒成环，删父笔记提升直接子笔记而不级联删；`entity_link` 同事务刷新 `parsed` 边并保留 `explicit` / `agent` 边。
 - **统一 `NotePresence` 协同与画布导引**：`PresenceHub` 直接存储协议真源 `NotePresence`（30 秒 TTL，零镜像 DTO）；用户白板视口/多选集（`selected_ids`）与 Agent 镜头导引（`CanvasGuidance`：`focus` / `highlight`）共用同一协同流（`note.presence.update` / `note.presence.follow`）。
 - **预览强沙箱**：HTML `preview` 块禁 `allow-same-origin` 且 `connect-src 'none'`。
-- **共享 30 块编辑器与 Option B 行内编辑**：`gui/components/biz/blockeditor` 通过纯 Props+Callbacks 契约 `DocContext` 统一渲染全部 30 种 `BlockKindType`、递归 `children`、`toggle` 折叠、4 边拖拽分栏（`doc_ops_columns.go`）、表格排序/对齐/列宽与行列变更（`doc_ops_table.go`）及块级协同在线态；读态渲染富文本与 `[[note]]`/`[[issue]]`/`#num` 交互芯片，点击单块切入 Option B 行内 `TextAreaBase`（支持 `Cmd+B/I/E/K`、`Tab`/`Shift+Tab` 缩进、`/` 拼音命令菜单与 `[[` 双链选择器）。桌面端 `gui/pages/notes` 通过 `RenderBaseEmbed` 宿主钩子与 RPC 适配持久化、封面焦点偏移、`note.annotation.upsert` 审阅图钉、`/image` 生图及 `/present` 分页演示；移动端 `gui/pages/mobile/notes` 直接以 `ReadOnly: true, Compact: true` 复用 `RenderBlockTree` 渲染 `structure/doc.json`。
+- **共享 30 块编辑器与 Option B 行内编辑**：`gui/components/blockeditor` 通过纯 Props+Callbacks 契约 `DocContext` 统一渲染全部 30 种 `BlockKindType`、递归 `children`、`toggle` 折叠、4 边拖拽分栏（`doc_ops_columns.go`）、表格排序/对齐/列宽与行列变更（`doc_ops_table.go`）及块级协同在线态；读态渲染富文本与 `[[note]]`/`[[issue]]`/`#num` 交互芯片，点击单块切入 Option B 行内 `TextAreaBase`（支持 `Cmd+B/I/E/K`、`Tab`/`Shift+Tab` 缩进、`/` 拼音命令菜单与 `[[` 双链选择器）。桌面端 `gui/pages/notes` 通过 `RenderBaseEmbed` 宿主钩子与 RPC 适配持久化、封面焦点偏移、`note.annotation.upsert` 审阅图钉、`/image` 生图及 `/present` 分页演示；移动端 `gui/pages/mobile/notes` 直接以 `ReadOnly: true, Compact: true` 复用 `RenderBlockTree` 渲染 `structure/doc.json`。
 
 ## 为什么这样
 
@@ -59,4 +59,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./kit/crdt/... ./internal/note/... ./internal/store/... ./internal/server/domains/... ./gui/components/biz/blockeditor/... ./gui/pages/notes/... ./gui/pages/mobile/notes/...`
+- `go test ./kit/crdt/... ./internal/note/... ./internal/store/... ./internal/server/domains/... ./gui/components/blockeditor/... ./gui/pages/notes/... ./gui/pages/mobile/notes/...`

@@ -9,16 +9,15 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func (pg *Page) renderIssueInspectorExtendedFacts(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
@@ -59,7 +58,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 			Value: func() {
 				myui.Row().Label("issue-extra-projects").Style(style.Wrap(true), style.Gap(4)).Children(func() {
 					for _, proj := range iss.Projects {
-						ui.SoftChip(proj, p.Side, p.Line, p.Ink, "", p.Muted)
+						design.SoftChip(proj, p.Side, p.Line, p.Ink, "", p.Muted)
 					}
 				})
 			},
@@ -84,11 +83,11 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 			Value: func() {
 				myui.Row().Label("issue-helper-prop").Style(style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
 					if helperName != "" {
-						components.StatusDot(6, p.Leaf)
-						myui.Text(helperName).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+						design.StatusDot(6, p.Leaf)
+						myui.Text(helperName).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 					}
 					if modelName != "" {
-						components.PillBadge(modelName, p)
+						design.PillBadge(modelName, p)
 					}
 				})
 			},
@@ -109,7 +108,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 						if cur.Title != nil && strings.TrimSpace(*cur.Title) != "" {
 							lbl = strings.TrimSpace(*cur.Title)
 						}
-						components.ActionButton(lbl, components.ButtonGhost, p).
+						design.ActionButton(lbl, design.ButtonGhost, p).
 							Label("issue-backlink-" + cur.ID).
 							OnClick(func() {
 								pg.SetSelectedIssue("")
@@ -150,7 +149,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 	// 7. Open Workspace Terminal button.
 	if cwd != "" || s.OnOpenTerminal != nil {
 		targetCwd := cwd
-		components.ActionButtonWithIcon("terminal", uxText(s, "打开工作区终端", "Open Workspace Terminal"), components.ButtonSecondary, p).
+		design.ActionButtonWithIcon("terminal", uxText(s, "打开工作区终端", "Open Workspace Terminal"), design.ButtonSecondary, p).
 			Label("issue-open-terminal").
 			OnClick(func() {
 				if s != nil && s.OnOpenTerminal != nil {
@@ -177,8 +176,8 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 				Icon:  "folder",
 				Value: func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0)).Children(func() {
-						components.EllipsisText(cwd, style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Muted))
-						components.IconButton("copy", "Copy cwd", false, p).Label("issue-copy-cwd").OnClick(func() {
+						design.EllipsisText(cwd, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Muted))
+						design.IconButton("copy", "Copy cwd", false, p).Label("issue-copy-cwd").OnClick(func() {
 							pg.copyBoardText(s, cwd)
 						})
 					})
@@ -203,8 +202,8 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 					myui.Column().Label("issue-resolved-findings").Style(style.Gap(4)).Children(func() {
 						for _, rf := range resolved {
 							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-								components.Icon("check", 11, p.Leaf)
-								myui.Text(rf.Text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+								design.Icon("check", 11, p.Leaf)
+								myui.Text(rf.Text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						}
 					})
@@ -216,7 +215,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 
 func (pg *Page) renderIssueRepoPickerProperty(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	iss protocol.Issue,
 	repos []protocol.RepoSummary,
 ) {
@@ -232,16 +231,16 @@ func (pg *Page) renderIssueRepoPickerProperty(
 			myui.Column().Label("issue-repo-picker").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 					if curRepo != "" {
-						ui.SoftChip(curRepo, p.Selected, p.Accent, p.Ink, "repos", p.Accent)
+						design.SoftChip(curRepo, p.Selected, p.Accent, p.Ink, "repos", p.Accent)
 					} else {
-						myui.Text(uxText(s, "未绑定", "None")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+						myui.Text(uxText(s, "未绑定", "None")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
 					}
 					for _, r := range repos {
 						if r.Name == curRepo {
 							continue
 						}
 						rName := r.Name
-						components.ActionButton(rName, components.ButtonGhost, p).
+						design.ActionButton(rName, design.ButtonGhost, p).
 							Label("issue-repo-opt-" + rName).
 							OnClick(func() {
 								_ = pg.UpdateIssueRepo(s, iss.Id, rName)
@@ -249,7 +248,7 @@ func (pg *Page) renderIssueRepoPickerProperty(
 					}
 				})
 				myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
-					components.ActionButton(uxText(s, "加载仓库", "Repos"), components.ButtonGhost, p).
+					design.ActionButton(uxText(s, "加载仓库", "Repos"), design.ButtonGhost, p).
 						Label("issue-repo-refresh").
 						OnClick(func() { pg.LoadBoardRepos(s) })
 				})
@@ -258,12 +257,12 @@ func (pg *Page) renderIssueRepoPickerProperty(
 	})
 }
 
-func inspectorMonoProp(p components.Palette, label, val string) {
+func inspectorMonoProp(p design.Palette, label, val string) {
 	bizboard.Property(p, bizboard.PropertyProps{
 		Label: label,
 		Value: func() {
 			myui.Text(val).Label("prop-val-"+strings.ToLower(label)).Style(
-				style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+				style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 		},
 	})
 }

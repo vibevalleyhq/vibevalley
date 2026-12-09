@@ -6,15 +6,15 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderNotesDocWithOutline(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	activeEntry noteEntry,
@@ -193,7 +193,7 @@ func renderNotesDocWithOutline(
 		})
 }
 
-func renderNotesDocCoverBanner(p components.Palette, s *shell.Shell, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
+func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, coverPreset string, coverCleared bool, coverCustom string) {
 	st.mu.Lock()
 	focalY := st.uxLocked().CoverFocalY
 	if focalY == 0 {
@@ -211,7 +211,7 @@ func renderNotesDocCoverBanner(p components.Palette, s *shell.Shell, st *Page, c
 			style.Width(style.Percent(100)),
 			style.Height(160),
 			style.MarginBottom(10),
-			style.Radius(components.DefaultRadii.XL),
+			style.Radius(design.DefaultRadii.XL),
 			style.Overflow(style.Clip),
 			style.Cursor(style.CursorPointer),
 			style.NoShrink(true),
@@ -226,7 +226,7 @@ func renderNotesDocCoverBanner(p components.Palette, s *shell.Shell, st *Page, c
 		coverBox.Style(style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).
 			Children(func() {
 				myui.Text(locales.NotesPaperCoverClickTo()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
@@ -235,7 +235,7 @@ func renderNotesDocCoverBanner(p components.Palette, s *shell.Shell, st *Page, c
 		coverBox.Style(style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).
 			Children(func() {
 				myui.Text(locales.NotesCustomCover()+coverCustom).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
@@ -255,7 +255,7 @@ func renderNotesDocCoverBanner(p components.Palette, s *shell.Shell, st *Page, c
 }
 
 func renderNotesCustomDocBody(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	activeEntry noteEntry,
@@ -285,11 +285,11 @@ func renderNotesCustomDocBody(
 	}
 	myui.Box().
 		Label("notes-empty-doc-title").
-		Style(style.Width(style.Percent(100)), style.Padding(4, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
+		Style(style.Width(style.Percent(100)), style.Padding(4, 6), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 		OnClick(focusOrAppendTailBlock).
 		Children(func() {
 			myui.Text(titleText).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(28),
 				style.FontWeight(600),
 				style.LineHeight(1.2),
@@ -298,18 +298,18 @@ func renderNotesCustomDocBody(
 		})
 	myui.Box().
 		Label("notes-empty-doc-start").
-		Style(style.Width(style.Percent(100)), style.MinHeight(120), style.Padding(8, 6), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
+		Style(style.Width(style.Percent(100)), style.MinHeight(120), style.Padding(8, 6), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 		OnClick(focusOrAppendTailBlock).
 		Children(func() {
 			myui.Text(locales.NotesClickToWritePrompt()).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
 				style.TextColor(p.Faint),
 			)
 		})
 }
 
-func renderNotesOutlineRail(p components.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, outline []noteOutlineItem, activeOutline string) {
+func renderNotesOutlineRail(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, outline []noteOutlineItem, activeOutline string) {
 	st.mu.Lock()
 	outlineHidden := st.uxLocked().OutlineHidden
 	hasAgentOrig := st.LastAgentOrig != ""
@@ -322,7 +322,7 @@ func renderNotesOutlineRail(p components.Palette, s *shell.Shell, st *Page, acti
 		Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Width(192), style.Padding(40, 16, 16, 0)).
 		Children(func() {
 			myui.Column().Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.Gap(4), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line)).Children(func() {
-				myui.Text(locales.NotesOutline()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint), style.PaddingBottom(4))
+				myui.Text(locales.NotesOutline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint), style.PaddingBottom(4))
 				for _, item := range outline {
 					cur := item
 					fg := p.Faint
@@ -330,7 +330,7 @@ func renderNotesOutlineRail(p components.Palette, s *shell.Shell, st *Page, acti
 						fg = p.Accent
 					}
 					myui.ButtonBase().Label("outline-"+cur.ID).
-						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Justify(style.Start), style.PaddingLeft(float32(cur.Level*10)), style.PaddingY(2), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Justify(style.Start), style.PaddingLeft(float32(cur.Level*10)), style.PaddingY(2), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() {
 							st.mu.Lock()
 							st.ActiveOutline = cur.ID
@@ -339,7 +339,7 @@ func renderNotesOutlineRail(p components.Palette, s *shell.Shell, st *Page, acti
 							st.bump(s)
 						}).
 						Children(func() {
-							myui.Text(nfTruncateRunes(cur.Title, 14)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+							myui.Text(nfTruncateRunes(cur.Title, 14)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
 						})
 				}
 				myui.Column().Style(style.PaddingTop(8), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
@@ -348,18 +348,18 @@ func renderNotesOutlineRail(p components.Palette, s *shell.Shell, st *Page, acti
 						if notesIsEn(s) {
 							undoLbl = "Undo AI origin"
 						}
-						myui.ButtonBase().Label("notes-undo-origin").Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+						myui.ButtonBase().Label("notes-undo-origin").Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 							OnClick(func() { st.undoOriginRPC(s, activeEntry.ID) }).
 							Children(func() {
-								components.Icon("undo", 11, p.Faint)
-								myui.Text(undoLbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+								design.Icon("undo", 11, p.Faint)
+								myui.Text(undoLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 							})
 					}
 					mdLbl := "Markdown 视图"
 					if notesIsEn(s) {
 						mdLbl = "Markdown view"
 					}
-					myui.ButtonBase().Label("notes-tab-markdown").Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+					myui.ButtonBase().Label("notes-tab-markdown").Style(style.Direction(style.Horizontal), style.Gap(5), style.PaddingY(3), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() {
 							st.mu.Lock()
 							st.ActiveTab = notesTabMarkdown
@@ -367,8 +367,8 @@ func renderNotesOutlineRail(p components.Palette, s *shell.Shell, st *Page, acti
 							st.bump(s)
 						}).
 						Children(func() {
-							components.Icon("thread", 11, p.Faint)
-							myui.Text(mdLbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+							design.Icon("thread", 11, p.Faint)
+							myui.Text(mdLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 						})
 				})
 			})

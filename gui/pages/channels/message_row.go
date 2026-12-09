@@ -7,16 +7,16 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, msg MessageView) {
+func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg MessageView) {
 	author := msg.Author
 	if author == "" {
 		author = locales.ChannelsMember()
@@ -43,7 +43,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 			style.Position(style.Relative),
 			style.Width(style.Percent(100)),
 			style.Padding(6, 8, 6, 8),
-			style.Radius(components.DefaultRadii.MD),
+			style.Radius(design.DefaultRadii.MD),
 			style.Background(rowBg),
 			style.Hover(style.Background(p.Hover)),
 		).
@@ -62,6 +62,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 			nowHovered := ex.hoveredMsgID == msg.ID
 			pg.extraMu.Unlock()
 			if !pinnedOpen && wasHovered != nowHovered && ex.hoverRev != nil {
+				//ward:allow hover-signal lazy-mounts floating message action bar only on active/hovered row
 				ex.hoverRev.Set(ex.hoverRev.Get() + 1)
 			}
 		}).
@@ -69,7 +70,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Gap(12), style.Align(style.Start)).
 				Children(func() {
-					components.AgentAvatar(author, msg.Role, 36, p)
+					design.AgentAvatar(author, msg.Role, 36, p)
 
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 						// Header row: Author (13px 600) + Time (12px 400 muted) + Pinned + Optimistic (click header to toggle floating message toolbar)
@@ -95,7 +96,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 							}).
 							Children(func() {
 								myui.Text(author).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(13),
 									style.FontWeight(600),
 									style.TextColor(p.Ink),
@@ -103,7 +104,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 								)
 								if timeText != "" {
 									myui.Text(timeText).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.FontWeight(400),
 										style.TextColor(p.Muted),
@@ -112,7 +113,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 								}
 								if msg.Pinned {
 									myui.Text(locales.ChannelsPinned()).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.FontWeight(400),
 										style.TextColor(p.Faint),
@@ -125,7 +126,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 										edLbl = "(已编辑)"
 									}
 									myui.Text(edLbl).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.FontWeight(400),
 										style.TextColor(p.Faint),
@@ -134,9 +135,9 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 								}
 								if msg.ReplyTo != nil && *msg.ReplyTo > 0 {
 									myui.Row().Style(style.Align(style.Center), style.Gap(3), style.NoShrink(true)).Children(func() {
-										components.Icon("reply", 11, p.Faint)
+										design.Icon("reply", 11, p.Faint)
 										myui.Textf("#%d", *msg.ReplyTo).Style(
-											style.Font(components.DefaultTypography.Mono),
+											style.Font(design.DefaultTypography.Mono),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
 											style.SingleLine(true),
@@ -144,7 +145,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 									})
 								}
 								if msg.Optimistic {
-									components.Tag(locales.ChannelsSending(), components.TagToneWait, p)
+									design.Tag(locales.ChannelsSending(), design.TagToneWait, p)
 								}
 							})
 
@@ -165,9 +166,9 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 							part := PartitionChannelReactions(msg.Reactions)
 							if len(part.HandedBy) > 0 {
 								myui.Row().Label("message-handed-status").Style(style.Gap(4), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
-									components.Icon("check", 11, p.Faint)
+									design.Icon("check", 11, p.Faint)
 									myui.Textf("%s %s", strings.Join(part.HandedBy, "、"), locales.ChannelsReceived()).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
@@ -211,7 +212,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 											}).
 											Children(func() {
 												myui.Textf("%s %d", curRx.Emoji, count).Style(
-													style.Font(components.DefaultTypography.Sans),
+													style.Font(design.DefaultTypography.Sans),
 													style.FontSize(12),
 													style.FontWeight(400),
 													style.TextColor(p.Ink),
@@ -243,7 +244,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p components.Palette, ms
 	pg.attachChannelMessageShare(rowEl, s, msg)
 }
 
-func (pg *Page) renderChannelNoteCard(s *shell.Shell, p components.Palette, note *protocol.NoteCard) {
+func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *protocol.NoteCard) {
 	nid := note.ID
 	title := note.Title
 	if title == "" {
@@ -273,7 +274,7 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p components.Palette, note
 			style.Padding(10, 12, 10, 12),
 			style.Gap(12),
 			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.LG),
+			style.Radius(design.DefaultRadii.LG),
 			style.Background(p.Page),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
@@ -288,19 +289,19 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p components.Palette, note
 				style.Width(36),
 				style.Height(36),
 				style.NoShrink(true),
-				style.Radius(components.DefaultRadii.MD),
+				style.Radius(design.DefaultRadii.MD),
 				style.Background(p.Side),
 				style.Align(style.Center),
 				style.Justify(style.Center),
 			).Children(func() {
-				components.Icon("notes", 18, p.Muted)
+				design.Icon("notes", 18, p.Muted)
 			})
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					myui.Text(title).Style(
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
@@ -308,13 +309,13 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p components.Palette, note
 					)
 					myui.Box().Style(
 						style.NoShrink(true),
-						style.Radius(components.DefaultRadii.XS),
+						style.Radius(design.DefaultRadii.XS),
 						style.Background(p.Hover),
 						style.PaddingX(6),
 						style.PaddingY(1),
 					).Children(func() {
 						myui.Text(typeLabel).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
@@ -323,18 +324,18 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p components.Palette, note
 					})
 				})
 				myui.Textf("%s %d %s", locales.ChannelsV(), ver, locales.ChannelsLabel()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)
 			})
-			components.Icon("next", 12, p.Faint)
+			design.Icon("next", 12, p.Faint)
 		})
 }
 
-func (pg *Page) renderChannelRichBody(s *shell.Shell, p components.Palette, cacheKey, text string) {
+func (pg *Page) renderChannelRichBody(s *shell.Shell, p design.Palette, cacheKey, text string) {
 	rich.VvMarkdown(p, rich.VvMarkdownProps{
 		Source:       text,
 		Size:         rich.MarkdownSizeBase,

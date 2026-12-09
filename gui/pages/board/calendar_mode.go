@@ -7,10 +7,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func computePulseCounts(issues []protocol.Issue, nowMs int64) bizboard.PulseCounts {
@@ -177,7 +177,7 @@ func groupBoardIssues(s *shell.Shell, issues []protocol.Issue, groupBy string) [
 	}
 }
 
-func (pg *Page) renderBoardPulseBar(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardPulseBar(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		shell.TrackSeqSig(s.BoardSeq)
 		s.TrackRev()
@@ -206,7 +206,7 @@ func (pg *Page) renderBoardPulseBar(s *shell.Shell, p components.Palette, ex *bo
 	})
 }
 
-func (pg *Page) renderBoardDisplayMenuBar(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardDisplayMenuBar(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		_ = ex.chromeRev.Get()
 		pg.extraMu.Lock()
@@ -238,7 +238,7 @@ func (pg *Page) renderBoardDisplayMenuBar(s *shell.Shell, p components.Palette, 
 
 func (pg *Page) renderBoardCalendarGrid(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	board *protocol.BoardSlice,
 	issues []protocol.Issue,
@@ -338,7 +338,7 @@ func (pg *Page) shiftCalendarMonth(s *shell.Shell, delta int) {
 	ex.bumpChrome(s)
 }
 
-func (pg *Page) renderBoardGuardModals(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderBoardGuardModals(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		_ = ex.chromeRev.Get()
 		pg.extraMu.Lock()
@@ -353,7 +353,7 @@ func (pg *Page) renderBoardGuardModals(s *shell.Shell, p components.Palette, ex 
 				style.ZIndex(620), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Scrim),
 			).Children(func() {
 				myui.Box().Style(
-					style.Width(420), style.Padding(16), style.Radius(components.DefaultRadii.XL),
+					style.Width(420), style.Padding(16), style.Radius(design.DefaultRadii.XL),
 					style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 				).Children(func() {
 					bizboard.ReopenDialogBody(p, bizboard.ReopenDialogBodyProps{

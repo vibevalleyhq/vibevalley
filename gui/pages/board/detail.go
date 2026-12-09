@@ -3,15 +3,15 @@ package board
 import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 type issueLookupFn func() (*protocol.Issue, *protocol.BoardSlice, []protocol.Issue, int)
 
-func (pg *Page) renderIssueDetailModal(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 	ex := pg.ensureExtra()
 	currentIssID := func() protocol.IssueId {
 		pg.mu.RLock()
@@ -36,9 +36,9 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p components.Palette) {
 
 	modalZ := 500
 	if s != nil && s.Env != nil && s.Env.Layers != nil {
-		s.Env.Layers.Push(components.LayerEntry{
+		s.Env.Layers.Push(design.LayerEntry{
 			ID:             "board-issue-detail",
-			Kind:           components.LayerModal,
+			Kind:           design.LayerModal,
 			CloseOnEscape:  true,
 			CloseOnOutside: true,
 			TrapFocus:      true,
@@ -88,7 +88,7 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p components.Palette) {
 					style.Height(style.Percent(90)),
 					style.MaxHeight(820),
 					style.MinHeight(420),
-					style.Radius(components.DefaultRadii.XL),
+					style.Radius(design.DefaultRadii.XL),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -104,7 +104,7 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p components.Palette) {
 
 func (pg *Page) renderIssueMetaBlock(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 ) {
@@ -132,7 +132,7 @@ func (pg *Page) renderIssueMetaBlock(
 		myui.Column().Style(style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 			if notice != "" {
 				myui.Text(notice).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.TextColor(p.Accent),
 				)
@@ -145,7 +145,7 @@ func (pg *Page) renderIssueMetaBlock(
 			if len(iss.Findings) > 0 {
 				myui.Column().Label("issue-findings").Style(style.Gap(6)).Children(func() {
 					myui.Textf("%s (%d)", locales.BoardFindings(), len(iss.Findings)).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
@@ -155,9 +155,9 @@ func (pg *Page) renderIssueMetaBlock(
 							continue
 						}
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							components.Tag(locales.BoardOpen(), components.TagToneBad, p)
+							design.Tag(locales.BoardOpen(), design.TagToneBad, p)
 							myui.Text(f.Text).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(p.Ink),
 							)

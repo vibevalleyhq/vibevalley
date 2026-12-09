@@ -17,9 +17,9 @@
 |---|---|
 | `internal/client/{bridge,vdp}/` | 无头跨端客户端传输与调试内核（零 `mygo`）：进程内/远程桥与 `vibevalley://pair` 配对、`vdp.Target` 调试门 |
 | `gui/{state,components/biz/{rich,blocks}}/` | 跨端共享 6 路切片响应式 `Store`、原生富内容渲染（含 `file://` 代码/图片悬浮预览卡）与共享业务块 |
-| `cmd/vibevalley/`、`gui/shell/desktop/`、`gui/desktop/views/`、`gui/pages/` | 桌面端入口、窗口外壳、`HostOp` 分发与工作台全部视图（含分屏文件预览与全局图片灯箱） |
+| `cmd/vibevalley/`、`gui/shell/desktop/`、`gui/desktop/`、`gui/pages/` | 桌面端入口、窗口外壳、`HostOp` 分发与工作台全部视图（含分屏文件预览与全局图片灯箱） |
 | `gui/host/{platform,island,updater,workspace,device}/`、`apps/island/` | 唯一原生宿主收口：桌面系统集成（图标、音频、编辑器、断点自更新、多窗格布局持久化、Swift 刘海灵动岛桥接）与移动端设备凭据/触觉反馈 |
-| `cmd/vibevalley-mobile/`、`gui/mobile/`、`gui/shell/mobile/`、`gui/pages/mobile/`、`kit/ui/mobile/` | 移动端入口与 `mygo.json`、底部 5 标签触控外壳（`inbox`/`chat`/`board`/`notes`/`farm` + `pairing`）与 Paper 触控原语 |
+| `cmd/vibevalley-mobile/`、`gui/mobile/`、`gui/shell/mobile/`、`gui/pages/mobile/`、`gui/shell/mobile/` | 移动端入口与 `mygo.json`、底部 5 标签触控外壳（`inbox`/`chat`/`board`/`notes`/`farm` + `pairing`）与 Paper 触控原语 |
 
 ## 拓扑与数据流
 
@@ -27,7 +27,7 @@
 flowchart LR
   subgraph Desktop["cmd/vibevalley (Desktop GPU)"]
     Shell["Desktop Shell + PTY/Ghostty VT"]
-    Views["Desktop Views (gui/desktop/views + gui/pages)"]
+    Views["Desktop Views (gui/desktop + gui/pages)"]
     Bridge["internal/client/bridge"]
     LocalSrv["Embedded Server (InProc)"]
     Views <-->|"typed call / 6 slices"| Bridge
@@ -47,9 +47,9 @@ flowchart LR
 ## 模型和不变量
 
 - **内嵌 / 远程双模式与移动端严隔离**：桌面默认进程内起内置服务端（`internal/server/gateway/inproc.go`），也可切 `internal/client/bridge/remote.go` 远程模式；移动端（`gui/mobile`、`gui/shell/mobile`、`gui/pages/mobile`、`gui/host/device`、`cmd/vibevalley-mobile`）严禁导入桌面 `gui/{desktop,shell/desktop,host/{platform,island,updater,workspace}}`、`internal/server`、`internal/store`、`kit/oar`、`kit/db`、`mygo/plugins/terminal` 或自更新器（由 `cmd/ward` 静态强拦），仅作为远程控制面连接工作站。
-- **`paper` 设计系统组件化**：桌面外壳与视图消费 `kit/ui/components` 导出的 `paper` 主题与组件层；移动端在此基础上叠加 `kit/ui/mobile`（基于 `mygo/ui/mobile` 的 `BottomTabs`、`BottomSheet`、`SwipeCard`、`TapCard`），共享同一套令牌与矢量图标（详见 [基础组件包](kit.md)）。
+- **`paper` 设计系统组件化**：桌面外壳与视图消费 `gui/design` 导出的 `paper` 主题与组件层；移动端在此基础上叠加 `gui/shell/mobile`（基于 `mygo/ui/mobile` 的 `BottomTabs`、`BottomSheet`、`SwipeCard`、`TapCard`），共享同一套令牌与矢量图标（详见 [基础组件包](kit.md)）。
 - **无头 `internal/*` 与视图零业务状态折叠**：`internal/*` 禁止导入 `github.com/egoist/mygo` 或 `gui/*`；全部 `gui/` 与 `internal/client/` 禁止直接导入 `internal/server` 或 `internal/store`；页面只直读 `StateFeed` 6 路不可变切片并经 `bridge` 发命令。
-- **乐观意图与单一层栈**：乐观写入带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算防回弹；所有弹层/菜单登记到 `kit/ui/components/layer_stack.go`，仅栈顶收外部点击与 `Esc`（一次关一层）。
+- **乐观意图与单一层栈**：乐观写入带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算防回弹；所有弹层/菜单登记到 `gui/design/layer_stack.go`，仅栈顶收外部点击与 `Esc`（一次关一层）。
 - **封闭 `HostOp` 与动效收口**：全部桌面 `host.*`（`internal/protocol/host/`）在 `gui/shell/desktop/host_op.go` 强类型分发；`VIBEVALLEY_NO_ANIMATION=1` 强制静默动效；DevTools 仅 `VIBEVALLEY_DEBUG=1` 启用。
 - **UI 自动化与 VDP 领域门**：原生 UI 树、动作、输入、菜单与截图收敛到 MyGo 官方 `github.com/egoist/mygo/plugins/automation`（`MYGO_AUTOMATION` 环境变量启用，release 构建通过 `-tags mygo_noinspector` 剥离）；`internal/client/vdp/` 收敛为 11 条领域/PTY/指标/切片 HTTP 回环门，默认关闭，传入 `VIBEVALLEY_DEBUG_PORT` 启用并写 `0600` 随机令牌与 `automationSocket` 描述符。
 

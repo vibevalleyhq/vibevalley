@@ -4,10 +4,10 @@
 
 ## 3.1 会话消息流与 Composer
 
-- **组件与视图装配（`gui/components/biz/chat/`、`gui/pages/channels/`、`gui/pages/projects/`）**：
-  - 独立可复用的消息气泡、无框助手 Markdown、单行思考/工具行、审批/问答/方案卡片、任务雷达（`FloatingTaskHud`）、多代理面板（`SwarmPanel`）与多行输入器（`Composer`）沉淀在 `gui/components/biz/chat`；`gui/pages/` 仅做宏观布局装配、状态信号与 RPC 接线，`gui/desktop/views/` 仅保留极薄路由装配壳与全局浮层。
+- **组件与视图装配（`gui/components/chat/`、`gui/pages/channels/`、`gui/pages/projects/`）**：
+  - 独立可复用的消息气泡、无框助手 Markdown、单行思考/工具行、审批/问答/方案卡片、任务雷达（`FloatingTaskHud`）、多代理面板（`SwarmPanel`）与多行输入器（`Composer`）沉淀在 `gui/components/chat`；`gui/pages/` 仅做宏观布局装配、状态信号与 RPC 接线，`gui/desktop/` 仅保留极薄路由装配壳与全局浮层。
   - Agent 会话流按时序 1:1 稳定渲染步骤：思考与工具行默认保持单行折叠（点击或切换详细模式才展开，流式过程中不自动展开/合并跳变）；助手回复与代码块在会话流内完整直出，不截断或插入 `Show all` 折叠按钮。
-- **输入栏（`gui/components/biz/chat/composer.go`、`gui/pages/projects/chat_composer.go`）**：
+- **输入栏（`gui/components/chat/composer.go`、`gui/pages/projects/chat_composer.go`）**：
   - 行首 `/` 展开指令浮层（`z-20`）；`@` 提及规则与服务端 `internal/core/channel.go` 一致，邮箱不误触发、中文后直连 `@` 可触发。
   - 拖拽/粘贴附件经 SHA-256 去重挂载；`Enter` 发送、`Shift+Enter` 换行、空栏 `Up` 编辑上条、`Esc` 退出引用。
 

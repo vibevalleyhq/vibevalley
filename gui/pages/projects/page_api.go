@@ -12,10 +12,10 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 // Close flushes persisted state, cancels background stream pollers/tasks, closes owned
@@ -537,17 +537,17 @@ func (pg *Page) BumpDomains(s *shell.Shell, mask DomainMask) {
 }
 
 // RenderChatFeed renders the standalone virtualized ChatFeed component bound to this Page.
-func (pg *Page) RenderChatFeed(p components.Palette, s *shell.Shell) {
+func (pg *Page) RenderChatFeed(p design.Palette, s *shell.Shell) {
 	ChatFeed(p, s, pg)
 }
 
 // RenderChatComposer renders the standalone ChatComposer component bound to this Page.
-func (pg *Page) RenderChatComposer(p components.Palette, s *shell.Shell) {
+func (pg *Page) RenderChatComposer(p design.Palette, s *shell.Shell) {
 	ChatComposer(p, s, pg)
 }
 
 // RenderSidebar renders the standalone workspace Sidebar component bound to this Page.
-func (pg *Page) RenderSidebar(p components.Palette, s *shell.Shell, syncAndHydrate func() *RepoEntry) {
+func (pg *Page) RenderSidebar(p design.Palette, s *shell.Shell, syncAndHydrate func() *RepoEntry) {
 	renderProjectsSidebar(p, s, pg, syncAndHydrate)
 }
 

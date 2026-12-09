@@ -4,10 +4,10 @@ import (
 	"maps"
 	"strings"
 
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -81,9 +81,9 @@ func toChatSwarmView(swarm *protocol.SessionSwarmState) *chat.SwarmView {
 	return view
 }
 
-// SwarmPanel renders the multi-agent swarm inspection panel by assembling `gui/components/biz/chat.SwarmPanel`.
+// SwarmPanel renders the multi-agent swarm inspection panel by assembling `gui/components/chat.SwarmPanel`.
 func SwarmPanel(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	sessionID string,

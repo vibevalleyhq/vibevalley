@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 
-	bizvideo "vibevalley.dev/vibevalley/gui/components/biz/videoeditor"
 	"vibevalley.dev/vibevalley/kit/dolly"
 	"vibevalley.dev/vibevalley/kit/vfs"
 )
@@ -196,7 +195,7 @@ func formatDollyDuration(secs float64) string {
 }
 
 func formatTimecode(secs float64, fps int) string {
-	return bizvideo.FormatTimecode(secs, fps)
+	return FormatTimecode(secs, fps)
 }
 
 func defaultDollyScenes(dur float64) []dollySceneTrackItem {

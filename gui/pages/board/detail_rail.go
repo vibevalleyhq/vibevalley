@@ -7,15 +7,15 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) renderIssueInspectorSide(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 	closeModal func(),
@@ -53,24 +53,24 @@ func (pg *Page) renderIssueInspectorSide(
 			normStatus := normalizeBoardStatus(iss.Status)
 			myui.Row().Label("issue-review-dispatch-bar").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				issCopy := *iss
-				components.ActionButtonWithIcon("play", uxText(s, "在 Projects 开工", "Start in Projects"), components.ButtonPrimary, p).
+				design.ActionButtonWithIcon("play", uxText(s, "在 Projects 开工", "Start in Projects"), design.ButtonPrimary, p).
 					Label("issue-start-projects").
 					OnClick(func() {
 						pg.StartIssueInProjects(s, issCopy)
 					})
 				if normStatus == protocol.IssueStatusInReview {
-					components.ActionButton(locales.BoardAccept(), components.ButtonSecondary, p).Label("issue-accept").OnClick(func() {
+					design.ActionButton(locales.BoardAccept(), design.ButtonSecondary, p).Label("issue-accept").OnClick(func() {
 						pg.AcceptReviewIssue(s, issCopy)
 					})
-					components.ActionButton(locales.BoardRequestChanges(), components.ButtonGhost, p).Label("issue-request-changes").OnClick(func() {
+					design.ActionButton(locales.BoardRequestChanges(), design.ButtonGhost, p).Label("issue-request-changes").OnClick(func() {
 						pg.RequestChangesOnIssue(s, issCopy, ex.commentDraft.Peek())
 					})
 				} else if normStatus == protocol.IssueStatusTodo || normStatus == protocol.IssueStatusBacklog {
-					components.ActionButton(locales.BoardDispatchToAgent(), components.ButtonSecondary, p).Label("issue-dispatch-agent").OnClick(func() {
+					design.ActionButton(locales.BoardDispatchToAgent(), design.ButtonSecondary, p).Label("issue-dispatch-agent").OnClick(func() {
 						pg.DispatchIssueToAgent(s, issCopy)
 					})
 				}
-				components.ActionButton(locales.BoardStatusS(), components.ButtonGhost, p).Label("todo-status").OnClick(func() {
+				design.ActionButton(locales.BoardStatusS(), design.ButtonGhost, p).Label("todo-status").OnClick(func() {
 					pg.extraMu.Lock()
 					ex.kb.FocusedID = issCopy.Id
 					ex.kb.StatusMenuOpen = !ex.kb.StatusMenuOpen
@@ -85,18 +85,18 @@ func (pg *Page) renderIssueInspectorSide(
 				myui.Column().Label("todo-status-search").Style(
 					style.Padding(8),
 					style.Gap(4),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
 					myui.Text(locales.BoardPickTargetStatus1()).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 					myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
 						for idx, stOpt := range offered {
 							target := stOpt
 							issSnap := *iss
-							components.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), components.ButtonSecondary, p).
+							design.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), design.ButtonSecondary, p).
 								Label(fmt.Sprintf("status-opt-%d", idx+1)).
 								OnClick(func() {
 									pg.extraMu.Lock()
@@ -120,7 +120,7 @@ func (pg *Page) renderIssueInspectorSide(
 			}
 			myui.Column().Style(style.Gap(6)).Children(func() {
 				myui.Text(locales.BoardMoveStatus()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.FontWeight(500),
 					style.TextColor(p.Muted),
@@ -131,7 +131,7 @@ func (pg *Page) renderIssueInspectorSide(
 						mv := moves[i]
 						target := mv.To
 						issSnap := *iss
-						components.ActionButton(issueStatusLabel(s, target), components.ButtonSecondary, p).OnClick(func() {
+						design.ActionButton(issueStatusLabel(s, target), design.ButtonSecondary, p).OnClick(func() {
 							pg.RequestMoveIssueStatus(s, issSnap, target)
 						})
 					}
@@ -141,18 +141,18 @@ func (pg *Page) renderIssueInspectorSide(
 			// Priority selector (instant optimistic save #053)
 			myui.Column().Style(style.Gap(6)).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.PriorityBars(string(editPrio), p)
+					design.PriorityBars(string(editPrio), p)
 					myui.Text(locales.BoardPriority()).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 				})
 				myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
 						prVal := prOpt
-						variant := components.ButtonGhost
+						variant := design.ButtonGhost
 						if editPrio == prVal {
-							variant = components.ButtonSecondary
+							variant = design.ButtonSecondary
 						}
-						components.ActionButton(strings.ToUpper(string(prVal)), variant, p).
+						design.ActionButton(strings.ToUpper(string(prVal)), variant, p).
 							Label("issue-edit-prio-" + string(prVal)).
 							OnClick(func() {
 								pg.SetIssuePriorityOptimistic(s, curID, prVal)
@@ -168,13 +168,13 @@ func (pg *Page) renderIssueInspectorSide(
 			{
 				issCopy := *iss
 				if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-					components.ActionButtonWithIcon("notes", locales.BoardOpenBodyNote(), components.ButtonSecondary, p).
+					design.ActionButtonWithIcon("notes", locales.BoardOpenBodyNote(), design.ButtonSecondary, p).
 						Label("issue-body-note-open").
 						OnClick(func() {
 							_ = pg.OpenOrCreateIssueBodyNote(s, issCopy)
 						})
 				} else {
-					components.ActionButtonWithIcon("notes", locales.BoardCreateBodyNote(), components.ButtonSecondary, p).
+					design.ActionButtonWithIcon("notes", locales.BoardCreateBodyNote(), design.ButtonSecondary, p).
 						Label("issue-body-note-create").
 						OnClick(func() {
 							_ = pg.OpenOrCreateIssueBodyNote(s, issCopy)
@@ -188,12 +188,12 @@ func (pg *Page) renderIssueInspectorSide(
 			// Extended inspector facts: Deliverable, Repo, ExtraProjects, Helper+Model, Discusses, Lifecycle, Terminal, SheetMore
 			pg.renderIssueInspectorExtendedFacts(s, p, ex, *iss)
 
-			components.Divider(p)
+			design.Divider(p)
 
 			// Cancel / Delete issue with Undo toast over confirmation (#064)
 			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				if normStatus != protocol.IssueStatusCanceled {
-					components.ActionButton(uxText(s, "取消工单", "Cancel Issue"), components.ButtonGhost, p).
+					design.ActionButton(uxText(s, "取消工单", "Cancel Issue"), design.ButtonGhost, p).
 						Label("issue-cancel-btn").
 						OnClick(func() {
 							pg.MoveIssueStatus(s, curID, protocol.IssueStatusCanceled)
@@ -201,7 +201,7 @@ func (pg *Page) renderIssueInspectorSide(
 						})
 				}
 				issSnap := *iss
-				components.ActionButton(locales.BoardDeleteIssue(), components.ButtonGhost, p).Label("issue-delete").OnClick(func() {
+				design.ActionButton(locales.BoardDeleteIssue(), design.ButtonGhost, p).Label("issue-delete").OnClick(func() {
 					_ = pg.PreviewDeleteIssue(s, issSnap)
 				})
 			})
@@ -210,7 +210,7 @@ func (pg *Page) renderIssueInspectorSide(
 }
 
 // #016: Collapsible disclosure sections in Issue Detail Modal for Evidence, Dependencies, and Activity.
-func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p components.Palette, iss *protocol.Issue) {
+func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette, iss *protocol.Issue) {
 	if iss == nil || (iss.DeliveryEvidence == nil && iss.PullRequest == nil) {
 		return
 	}
@@ -223,20 +223,20 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p components.Pale
 		badge = string(iss.DeliveryEvidence.Check.Status)
 	}
 	myui.Column().Label("issue-delivery-evidence").Style(style.Width(style.Percent(100))).Children(func() {
-		parts := components.Collapsible(ux.evidenceOpen, components.CollapsibleHeader{
+		parts := design.Collapsible(ux.evidenceOpen, design.CollapsibleHeader{
 			Title: locales.BoardDeliveryEvidence(), Badge: badge, Icon: "diff",
 		}, func() {
 			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					if iss.PullRequest != nil {
-						components.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
+						design.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
 					}
 					if iss.DeliveryEvidence != nil {
 						if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
-							components.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
+							design.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
 						}
 						if iss.DeliveryEvidence.Check != nil {
-							components.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
+							design.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
 						}
 					}
 				})
@@ -248,7 +248,7 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p components.Pale
 }
 
 func (pg *Page) renderIssueDependenciesCollapsible(
-	s *shell.Shell, p components.Palette, board *protocol.BoardSlice,
+	s *shell.Shell, p design.Palette, board *protocol.BoardSlice,
 	iss *protocol.Issue, blocksIssues, subIssues []protocol.Issue,
 ) {
 	totalDeps := len(iss.BlockedBy) + len(blocksIssues) + len(subIssues)
@@ -257,21 +257,21 @@ func (pg *Page) renderIssueDependenciesCollapsible(
 	}
 	depsSig := pg.issueDepsSignal(iss.Id, len(iss.BlockedBy) > 0)
 
-	components.Divider(p)
+	design.Divider(p)
 	myui.Column().Label("issue-dependencies").Style(style.Width(style.Percent(100))).Children(func() {
-		parts := components.Collapsible(depsSig, components.CollapsibleHeader{
+		parts := design.Collapsible(depsSig, design.CollapsibleHeader{
 			Title: locales.BoardSubIssuesDependencies(), Badge: fmt.Sprintf("%d", totalDeps), Icon: "link",
 		}, func() {
 			if len(iss.BlockedBy) > 0 {
 				myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.BoardBlockedBy()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
+					myui.Text(locales.BoardBlockedBy()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
 					for _, bid := range iss.BlockedBy {
 						targetID := bid
 						lbl := string(bid)
 						if bIss := FindIssueByID(board.Issues, bid); bIss != nil {
 							lbl = fmt.Sprintf("#%d %s", bIss.Number, bIss.Title)
 						}
-						components.ActionButton(lbl, components.ButtonGhost, p).
+						design.ActionButton(lbl, design.ButtonGhost, p).
 							Label("dep-blockedby-" + string(targetID)).Style(style.MaxWidth(180)).
 							OnClick(func() { pg.SelectIssue(s, targetID) })
 					}
@@ -279,20 +279,20 @@ func (pg *Page) renderIssueDependenciesCollapsible(
 			}
 			if len(blocksIssues) > 0 {
 				myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.BoardBlocks()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
+					myui.Text(locales.BoardBlocks()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
 					for _, blk := range blocksIssues {
 						targetID := blk.Id
-						components.ActionButton(fmt.Sprintf("#%d", blk.Number), components.ButtonGhost, p).
+						design.ActionButton(fmt.Sprintf("#%d", blk.Number), design.ButtonGhost, p).
 							Label("dep-blocks-" + string(targetID)).OnClick(func() { pg.SelectIssue(s, targetID) })
 					}
 				})
 			}
 			if len(subIssues) > 0 {
 				myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.BoardSubIssues()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+					myui.Text(locales.BoardSubIssues()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 					for _, sub := range subIssues {
 						targetID := sub.Id
-						components.ActionButton(fmt.Sprintf("#%d", sub.Number), components.ButtonGhost, p).
+						design.ActionButton(fmt.Sprintf("#%d", sub.Number), design.ButtonGhost, p).
 							Label("dep-sub-" + string(targetID)).OnClick(func() { pg.SelectIssue(s, targetID) })
 					}
 				})
@@ -319,7 +319,7 @@ func (pg *Page) issueDepsSignal(id protocol.IssueId, defaultOpen bool) *myui.Sig
 }
 
 func (pg *Page) renderIssueActivityCollapsible(
-	s *shell.Shell, p components.Palette, issID protocol.IssueId,
+	s *shell.Shell, p design.Palette, issID protocol.IssueId,
 	tl *protocol.IssueTimeline, ch *protocol.Changes, localComments []boardCommentItem,
 ) {
 	ux := pg.getUX()
@@ -331,46 +331,46 @@ func (pg *Page) renderIssueActivityCollapsible(
 		count += len(ch.Files) + len(ch.Uncommitted)
 	}
 	myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
-		parts := components.Collapsible(ux.activityOpen, components.CollapsibleHeader{
+		parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
 			Title: locales.BoardActivityTrajectoryComments(), Badge: fmt.Sprintf("%d", count), Icon: "log",
 		}, func() {
 			if tl != nil && len(tl.Milestones) > 0 {
 				myui.Column().Label("issue-timeline-milestones").Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(locales.BoardTimeline()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+					myui.Text(locales.BoardTimeline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 					for _, m := range tl.Milestones {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(formatShortDay(m.At)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+							myui.Text(formatShortDay(m.At)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 							txt := m.Text
 							if m.Who != nil && *m.Who != "" {
 								txt = *m.Who + " · " + txt
 							}
-							myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+							myui.Text(txt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 						})
 					}
 				})
 			}
 			if ch != nil {
 				myui.Column().Label("issue-diff-panel").Style(
-					style.Gap(4), style.Padding(8, 10, 8, 10), style.Radius(components.DefaultRadii.MD),
+					style.Gap(4), style.Padding(8, 10, 8, 10), style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 				).Children(func() {
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						myui.Text(locales.BoardDiffFiles()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+						myui.Text(locales.BoardDiffFiles()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 						if ch.Branch != nil && *ch.Branch != "" {
-							components.PillBadge(*ch.Branch, p)
+							design.PillBadge(*ch.Branch, p)
 						}
 					})
 					if len(ch.Files) == 0 && len(ch.Uncommitted) == 0 {
-						myui.Text(locales.BoardNoDiffChanges()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+						myui.Text(locales.BoardNoDiffChanges()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
 					} else {
 						for _, cf := range ch.Files {
 							myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Text(cf.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
-								myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+								myui.Text(cf.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+								myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						}
 						for _, uc := range ch.Uncommitted {
-							myui.Textf("[%s] %s", uc.Status, uc.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+							myui.Textf("[%s] %s", uc.Status, uc.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
 						}
 					}
 				})
@@ -379,9 +379,9 @@ func (pg *Page) renderIssueActivityCollapsible(
 				for _, sess := range sessSlice.Sessions {
 					if sid, ok := sess.IssueId(); ok && protocol.IssueId(sid) == issID {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(6),
-							style.Align(style.Center), style.Radius(components.DefaultRadii.MD), style.Background(p.Side)).Children(func() {
-							components.StatusDot(6, p.Water)
-							myui.Textf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Ink))
+							style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side)).Children(func() {
+							design.StatusDot(6, p.Water)
+							myui.Textf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Ink))
 						})
 					}
 				}

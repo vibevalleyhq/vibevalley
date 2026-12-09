@@ -8,10 +8,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -217,7 +217,7 @@ func mergeChannelMessages(a, b []protocol.ChatMessage) []protocol.ChatMessage {
 
 func (pg *Page) renderChannelLoadEarlierControl(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *channelComposerExtra,
 	activeID string,
 	chanMsgs []protocol.ChatMessage,
@@ -239,7 +239,7 @@ func (pg *Page) renderChannelLoadEarlierControl(
 			oldestNum = chanMsgs[0].Number
 		}
 		myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-			components.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), components.ButtonSecondary, p).
+			design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonSecondary, p).
 				Label("channel-load-earlier").
 				Style(style.Height(26), style.PaddingX(10)).
 				OnClick(func() {

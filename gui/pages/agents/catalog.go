@@ -10,16 +10,16 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *Page, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
+func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role string, chosenRuntime string, runtimes []protocol.RuntimeInfo) {
 	title := locales.AgentsNewWorkerTeammate()
 	if role == "orchestrator" {
 		title = locales.AgentsNewOrchestrator2()
@@ -37,8 +37,8 @@ func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *Page, role 
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.Ink))
-				components.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
+				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.Ink))
+				design.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
 					st.mu.Lock()
 					st.createRole = ""
 					st.mu.Unlock()
@@ -46,19 +46,19 @@ func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *Page, role 
 				})
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
-				nameInp := components.TextField(st.createName, locales.AgentsTeammateName(), p)
+				nameInp := design.TextField(st.createName, locales.AgentsTeammateName(), p)
 				nameInp.Style(style.Width(220), style.Height(30))
-				dutyInp := components.TextField(st.createDuty, locales.AgentsDutyDescription(), p)
+				dutyInp := design.TextField(st.createDuty, locales.AgentsDutyDescription(), p)
 				dutyInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				if role == "worker" && len(runtimes) > 0 {
-					opts := make([]guiui.LabeledSegment, 0, min(len(runtimes), 5))
+					opts := make([]design.LabeledSegment, 0, min(len(runtimes), 5))
 					for i := range min(len(runtimes), 5) {
 						rt := runtimes[i]
-						opts = append(opts, guiui.LabeledSegment{ID: rt.Id, Display: rt.Preset.Label, TestLabel: "Create Runtime " + rt.Id})
+						opts = append(opts, design.LabeledSegment{ID: rt.Id, Display: rt.Preset.Label, TestLabel: "Create Runtime " + rt.Id})
 					}
-					guiui.SegmentedTabs(opts, chosenRuntime, false, func(next string) {
+					design.SegmentedTabs(opts, chosenRuntime, false, func(next string) {
 						st.mu.Lock()
 						st.createRuntime = next
 						st.mu.Unlock()
@@ -67,7 +67,7 @@ func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *Page, role 
 				} else {
 					myui.Box()
 				}
-				components.ActionButton(locales.AgentsCreateTeammate(), components.ButtonPrimary, p).OnClick(func() {
+				design.ActionButton(locales.AgentsCreateTeammate(), design.ButtonPrimary, p).OnClick(func() {
 					name := strings.TrimSpace(st.createName.Get())
 					if name == "" {
 						return
@@ -82,7 +82,7 @@ func renderAgentCreateCard(s *shell.Shell, p components.Palette, st *Page, role 
 
 func renderTemplatesGallerySection(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	st *Page,
 	matched []protocol.AgentTemplate,
 	visible []protocol.AgentTemplate,
@@ -111,15 +111,15 @@ func renderTemplatesGallerySection(
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						myui.Text(locales.AgentsReadyToUseTemplates()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(13.5),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
 						)
-						guiui.CountPill(len(matched), p)
+						design.CountBadge(len(matched), p)
 					})
 					myui.Text(locales.AgentsPickATemplateBy()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(400),
 						style.TextColor(p.Muted),
@@ -135,7 +135,7 @@ func renderTemplatesGallerySection(
 						style.Gap(4),
 						style.NoShrink(true),
 						style.Align(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Hover(style.Background(p.Hover)),
 						style.Cursor(style.CursorPointer),
 					).
@@ -146,9 +146,9 @@ func renderTemplatesGallerySection(
 						s.Bump()
 					}).
 					Children(func() {
-						components.Icon(toggleIcon, 11.5, p.Muted)
+						design.Icon(toggleIcon, 11.5, p.Muted)
 						myui.Text(toggleText).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
@@ -166,7 +166,7 @@ func renderTemplatesGallerySection(
 			for _, tpl := range matched {
 				counts[templateCategoryOf(tpl)]++
 			}
-			guiui.SegmentedTabs([]guiui.LabeledSegment{
+			design.SegmentedTabs([]design.LabeledSegment{
 				{ID: "all", Display: locales.CommonAll(), TestLabel: "Tpl All", Count: len(matched)},
 				{ID: string(protocol.TemplateCategoryEngineering), Display: locales.AgentsEngineering(), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
 				{ID: string(protocol.TemplateCategoryProduct), Display: locales.AgentsProduct(), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
@@ -195,7 +195,7 @@ func renderTemplatesGallerySection(
 		})
 }
 
-func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl protocol.AgentTemplate, runtimes []protocol.RuntimeInfo) {
+func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol.AgentTemplate, runtimes []protocol.RuntimeInfo) {
 	roleLabel := locales.AgentsWorker()
 	avatarHint := "avatar-" + tpl.Id
 	if tpl.Role == protocol.AgentRoleOrchestrator {
@@ -225,23 +225,23 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl prot
 		Children(func() {
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-					components.AgentAvatar(tpl.Name, avatarHint, 34, p)
+					design.AgentAvatar(tpl.Name, avatarHint, 34, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							myui.Text(tpl.Name).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13.5),
 								style.FontWeight(600),
 								style.TextColor(p.Ink),
 								style.SingleLine(true),
 							)
 							myui.Box().Style(style.Radius(999), style.Background(p.Hover), style.PaddingX(6), style.PaddingY(1)).Children(func() {
-								myui.Text(roleLabel).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+								myui.Text(roleLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 							})
 						})
 						if tpl.Style != nil && *tpl.Style != "" {
 							myui.Text(*tpl.Style).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),
@@ -251,7 +251,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl prot
 				})
 
 				myui.Text(tpl.Duty).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
@@ -260,7 +260,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl prot
 				if len(tpl.Tags) > 0 {
 					myui.Row().Style(style.Wrap(true), style.Gap(4)).Children(func() {
 						for i := range min(len(tpl.Tags), 3) {
-							components.PillBadge(tpl.Tags[i], p)
+							design.PillBadge(tpl.Tags[i], p)
 						}
 					})
 				}
@@ -268,7 +268,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl prot
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(targetRuntime).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.TextColor(p.Faint),
 					style.SingleLine(true),
@@ -281,7 +281,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl prot
 						style.PaddingX(10),
 						style.Align(style.Center),
 						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Page),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
@@ -294,7 +294,7 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl prot
 					}).
 					Children(func() {
 						myui.Text(locales.AgentsAdopt()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Ink),
@@ -305,12 +305,12 @@ func renderTemplateCard(s *shell.Shell, p components.Palette, st *Page, tpl prot
 		})
 }
 
-func renderAgentCodeMono(code string, p components.Palette) {
+func renderAgentCodeMono(code string, p design.Palette) {
 	if code == "" {
 		return
 	}
 	myui.Text(code).Style(
-		style.Font(components.DefaultTypography.Mono),
+		style.Font(design.DefaultTypography.Mono),
 		style.FontSize(11.5),
 		style.FontWeight(500),
 		style.TextColor(p.Muted),
@@ -318,13 +318,13 @@ func renderAgentCodeMono(code string, p components.Palette) {
 	)
 }
 
-func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p components.Palette) {
+func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p design.Palette) {
 	label := locales.AgentsManaged()
 	if mode == protocol.AgentExecutionModeExternal {
 		label = locales.AgentsExternal()
 	}
 	myui.Text(label).Style(
-		style.Font(components.DefaultTypography.Sans),
+		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(11),
 		style.FontWeight(400),
 		style.TextColor(p.Faint),
@@ -363,7 +363,7 @@ func agentAvatarHint(ag protocol.Agent) string {
 
 type CapabilityTag struct {
 	Label string
-	Tone  components.TagTone
+	Tone  design.TagTone
 }
 
 var toolsetCapLabels = map[protocol.Toolset][2]string{
@@ -376,7 +376,7 @@ var toolsetCapLabels = map[protocol.Toolset][2]string{
 
 func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 	var out []CapabilityTag
-	add := func(zhLbl, enLbl string, tone components.TagTone) {
+	add := func(zhLbl, enLbl string, tone design.TagTone) {
 		lbl := zhOr(zh, zhLbl, enLbl)
 		for _, existing := range out {
 			if existing.Label == lbl {
@@ -396,19 +396,19 @@ func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 		}
 	}
 	if ag.Role == protocol.AgentRoleOrchestrator {
-		add("任务规划与派发", "Plans & delegates", components.TagToneWait)
+		add("任务规划与派发", "Plans & delegates", design.TagToneWait)
 	} else if readOnly {
-		add("仅只读审查", "Read-only review", components.TagToneInfo)
+		add("仅只读审查", "Read-only review", design.TagToneInfo)
 	} else {
-		add("可改代码", "Can edit code", components.TagToneOk)
+		add("可改代码", "Can edit code", design.TagToneOk)
 	}
 	if strings.Contains(hay, "web") || strings.Contains(hay, "research") || strings.Contains(hay, "scout") ||
 		strings.Contains(hay, "search") || strings.Contains(hay, "调研") || strings.Contains(hay, "联网") || strings.Contains(hay, "检索") {
-		add("可联网检索", "Web research", components.TagToneInfo)
+		add("可联网检索", "Web research", design.TagToneInfo)
 	}
 	for _, ts := range ag.Toolsets {
 		if pair, ok := toolsetCapLabels[ts]; ok {
-			add(pair[0], pair[1], components.TagToneNeutral)
+			add(pair[0], pair[1], design.TagToneNeutral)
 		}
 		if len(out) >= 3 {
 			break
@@ -420,14 +420,14 @@ func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 	return out
 }
 
-func renderAgentCapabilityPills(s *shell.Shell, p components.Palette, ag protocol.Agent) {
+func renderAgentCapabilityPills(s *shell.Shell, p design.Palette, ag protocol.Agent) {
 	caps := CapabilityLabels((s == nil || s.Locale != protocol.LocaleEn), ag)
 	if len(caps) == 0 {
 		return
 	}
 	myui.Row().Label("agent-caps-"+ag.Id).Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 		for _, c := range caps {
-			components.Tag(c.Label, c.Tone, p)
+			design.Tag(c.Label, c.Tone, p)
 		}
 	})
 }
@@ -441,15 +441,15 @@ func agentRowUXState(st *Page, agentID string) (installing, highlighted bool) {
 	return installing, highlighted
 }
 
-func renderAgentStatusTag(s *shell.Shell, p components.Palette, st *Page, agentID string) {
+func renderAgentStatusTag(s *shell.Shell, p design.Palette, st *Page, agentID string) {
 	installing, highlighted := agentRowUXState(st, agentID)
 	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	if installing {
-		components.TagWithIcon("wait", zhOr(zh, "安装中…", "Installing..."), components.TagToneWait, p).Label("agent-installing-" + agentID)
+		design.TagWithIcon("wait", zhOr(zh, "安装中…", "Installing..."), design.TagToneWait, p).Label("agent-installing-" + agentID)
 		return
 	}
 	if highlighted {
-		components.Tag(zhOr(zh, "刚添加", "Ready"), components.TagToneOk, p).Label("agent-highlighted-" + agentID)
+		design.Tag(zhOr(zh, "刚添加", "Ready"), design.TagToneOk, p).Label("agent-highlighted-" + agentID)
 	}
 }
 

@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -102,7 +102,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		},
 		RightPaneVisible: func() bool {
 			activeRepo := syncAndHydrate()
-			winW := ui.WindowWidthOf(winCtx)
+			winW := design.WindowWidthOf(winCtx)
 			open := activeRepo != nil && pg.domains != nil && pg.domains.RightPaneOpen != nil && pg.domains.RightPaneOpen.Get()
 			return !(winW > 0 && winW < 1100) && open
 		},
@@ -149,7 +149,7 @@ func resolveSessionDiffBranch(sessCwd, primaryBranch string, worktrees []Worktre
 }
 
 func renderProjectsTopBar(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	activeRepo *RepoEntry,
@@ -198,7 +198,7 @@ func renderProjectsTopBar(
 			// Left: optional expand-sidebar + status dot + active session title + quiet repo·branch subtitle
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.MinWidth(0)).Children(func() {
 				if !sidebarVisible {
-					components.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
+					design.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
 						Label("expand-left-sidebar").
 						OnClick(func() {
 							pg.mu.Lock()
@@ -212,17 +212,17 @@ func renderProjectsTopBar(
 					if isWorking {
 						dotCol = p.Leaf
 					}
-					components.StatusDot(6, dotCol)
+					design.StatusDot(6, dotCol)
 				}
 				myui.Text(sessionTitle).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13.5),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 					style.SingleLine(true),
 				)
 				if repoSub != "" {
-					myui.Text(repoSub).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(400), style.TextColor(p.Faint), style.SingleLine(true))
+					myui.Text(repoSub).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(400), style.TextColor(p.Faint), style.SingleLine(true))
 				}
 				renderTopBarDiffStatPill(p, s, pg, activeRepo)
 				renderTopBarContextPctPill(p, s, pg, activeRepo)
@@ -231,7 +231,7 @@ func renderProjectsTopBar(
 			// Right: quick jump/toggle controls for the Right Hub (文件 / 变更 / 终端 | 切换右侧面板)
 			if activeRepo != nil {
 				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-					components.IconToggleButton("folder", 13.5, locales.CommonFiles(), rightPaneOpen && activeRightTab == RightTabFiles, p).
+					design.IconToggleButton("folder", 13.5, locales.CommonFiles(), rightPaneOpen && activeRightTab == RightTabFiles, p).
 						Label("header-toggle-files").
 						OnClick(func() {
 							pg.scheduleRepoDiskRefresh(s, activeRepo)
@@ -239,7 +239,7 @@ func renderProjectsTopBar(
 						})
 
 					isGitTab := activeRightTab == RightTabChanges || activeRightTab == RightTabBranches || activeRightTab == RightTabCommits
-					components.IconToggleButton("diff", 13.5, locales.ProjectsGitChanges(), rightPaneOpen && isGitTab, p).
+					design.IconToggleButton("diff", 13.5, locales.ProjectsGitChanges(), rightPaneOpen && isGitTab, p).
 						Label("header-toggle-diff").
 						OnClick(func() {
 							pg.scheduleRepoDiskRefresh(s, activeRepo)
@@ -249,7 +249,7 @@ func renderProjectsTopBar(
 							pg.switchRightHubTab(s, RightTabChanges, true)
 						})
 
-					components.IconToggleButton("terminal", 13.5, locales.CommonTerminal(), rightPaneOpen && activeRightTab == RightTabTerminal, p).
+					design.IconToggleButton("terminal", 13.5, locales.CommonTerminal(), rightPaneOpen && activeRightTab == RightTabTerminal, p).
 						Label("header-new-terminal").
 						OnClick(func() {
 							pg.openOrFocusRightTerminal(p, s, activeRepo)
@@ -263,7 +263,7 @@ func renderProjectsTopBar(
 						style.NoShrink(true),
 					)
 
-					components.IconToggleButton("sidebarRight", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
+					design.IconToggleButton("sidebarRight", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
 						Label("header-toggle-right-pane").
 						OnClick(func() {
 							pg.mu.Lock()
@@ -276,7 +276,7 @@ func renderProjectsTopBar(
 		})
 }
 
-func renderProjectSessionPane(p components.Palette, s *shell.Shell, pg *Page) {
+func renderProjectSessionPane(p design.Palette, s *shell.Shell, pg *Page) {
 	myui.Column().
 		Label("projects-session-pane").
 		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Background(p.Page), style.Overflow(style.Clip)).
@@ -332,14 +332,14 @@ func renderProjectSessionPane(p components.Palette, s *shell.Shell, pg *Page) {
 		})
 }
 
-func renderProjectsEmptyState(p components.Palette, _ *shell.Shell, _ *Page) {
+func renderProjectsEmptyState(p design.Palette, _ *shell.Shell, _ *Page) {
 	// Quiet centered muted text matching real pane_layout.rs:21-38 (zero giant card!)
 	myui.Column().
 		Label("projects-empty-state").
 		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
 		Children(func() {
 			myui.Text(locales.ProjectsNoProjectOpenYet()).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
 				style.FontWeight(400),
 				style.TextColor(p.Muted),

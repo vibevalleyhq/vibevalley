@@ -7,8 +7,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -94,18 +94,18 @@ func (pg *Page) activateSettingsSearchEntry(s *shell.Shell, entry settingsSearch
 	}
 }
 
-func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p design.Palette) {
 	ux := pg.ux
 	myui.Row().
 		Style(style.Width(style.Percent(100)), style.Height(28), style.PaddingX(8), style.Gap(6),
-			style.Align(style.Center), style.Radius(components.DefaultRadii.MD),
+			style.Align(style.Center), style.Radius(design.DefaultRadii.MD),
 			style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 		Children(func() {
-			components.Icon("search", 13.5, p.Faint)
+			design.Icon("search", 13.5, p.Faint)
 			inp := myui.TextInput(ux.settingsSearch)
 			inp.Label("settings-search-input")
 			inp.Placeholder(locales.SettingsSearchSettings())
-			inp.Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Font(components.DefaultTypography.Sans),
+			inp.Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12), style.TextColor(p.Ink), style.Background(style.Transparent), style.BorderWidth(0))
 			inp.OnSubmit(func() {
 				if matches := matchSettingsSearch(ux.settingsSearch.Peek()); len(matches) > 0 {
@@ -120,12 +120,12 @@ func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p components.Palette) {
 						ux.highlightSection, ux.highlightTitle = "", ""
 						pg.uxMu.Unlock()
 						s.Bump()
-					}).Children(func() { components.Icon("close", 11, p.Faint) })
+					}).Children(func() { design.Icon("close", 11, p.Faint) })
 			})
 		})
 }
 
-func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p components.Palette, rawQuery string) bool {
+func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, rawQuery string) bool {
 	q := strings.TrimSpace(rawQuery)
 	if q == "" {
 		return false
@@ -134,27 +134,27 @@ func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p components.Palette
 	myui.Column().Label("settings-search-results").Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 		if len(matches) == 0 {
 			myui.Text(zhOr(zh, "未找到匹配设置项", "No matching settings")).
-				Style(style.Padding(10), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+				Style(style.Padding(10), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 			return
 		}
 		for _, m := range matches {
 			entry := m
 			myui.ButtonBase().Label("settings-search-result-"+entry.ID).
 				Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.Padding(7, 10, 7, 10),
-					style.Gap(2), style.Radius(components.DefaultRadii.MD), style.Background(p.Page),
+					style.Gap(2), style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
 					style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)),
 					style.Cursor(style.CursorPointer)).
 				OnClick(func() { pg.activateSettingsSearchEntry(s, entry) }).
 				Children(func() {
-					myui.Text(zhOr(zh, entry.TitleZh, entry.TitleEn)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
-					myui.Text(zhOr(zh, entry.TabZh, entry.TabEn)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+					myui.Text(zhOr(zh, entry.TitleZh, entry.TitleEn)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+					myui.Text(zhOr(zh, entry.TabZh, entry.TabEn)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 				})
 		}
 	})
 	return true
 }
 
-func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p components.Palette, activeTab string) {
+func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, activeTab string) {
 	ux := pg.ux
 	pg.uxMu.Lock()
 	sec, title := ux.highlightSection, ux.highlightTitle
@@ -168,14 +168,14 @@ func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p components.Palet
 	msg := fmt.Sprintf(zhOr(isZhLocale(s), "已定位到设置项：%s", "Located setting: %s"), title)
 	myui.Row().Label("settings-search-highlight-"+sec).
 		Style(style.Width(style.Percent(100)), style.Padding(8, 12, 8, 12), style.Gap(8),
-			style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(components.DefaultRadii.MD),
+			style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(design.DefaultRadii.MD),
 			style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.Accent)).
 		Children(func() {
 			myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-				components.Icon("search", 13, p.Accent)
-				myui.Text(msg).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Icon("search", 13, p.Accent)
+				myui.Text(msg).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 			})
-			components.IconButton("close", locales.CommonCancel(), false, p).OnClick(func() {
+			design.IconButton("close", locales.CommonCancel(), false, p).OnClick(func() {
 				pg.uxMu.Lock()
 				ux.highlightSection, ux.highlightTitle = "", ""
 				pg.uxMu.Unlock()

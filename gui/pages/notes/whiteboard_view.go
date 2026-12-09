@@ -3,17 +3,17 @@ package notes
 import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	wb "vibevalley.dev/vibevalley/kit/whiteboard"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // renderNotesWhiteboardView mounts the embedded kit/whiteboard engine on a light Papertrails canvas
 // with a floating pure-white tool pill, template picker, undo/redo, zoom/reset pill, and CanvasGuidance.
-func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *Page) {
+func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
 	st.mu.Lock()
 	if st.WBCtrl == nil {
 		st.WBCtrl = newDefaultWhiteboardController()
@@ -53,14 +53,14 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *Page) {
 							bannerText = locales.NotesFollowingAgentViewport()
 						}
 						myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-							components.Tag(locales.NotesGuidance(), components.TagToneWait, p)
+							design.Tag(locales.NotesGuidance(), design.TagToneWait, p)
 							myui.Text(bannerText).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(p.Ink),
 							)
 						})
-						components.ActionButton(locales.NotesClear2(), components.ButtonGhost, p).
+						design.ActionButton(locales.NotesClear2(), design.ButtonGhost, p).
 							Label("wb-clear-guidance").
 							OnClick(func() {
 								st.mu.Lock()
@@ -72,9 +72,9 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *Page) {
 					})
 			}
 
-			surfaces.CanvasHost(p, surfaces.CanvasHostOptions{
+			widgets.CanvasHost(p, widgets.CanvasHostOptions{
 				Label:         "whiteboard-host",
-				Kind:          surfaces.HostWhiteboard,
+				Kind:          widgets.HostWhiteboard,
 				Camera:        &st.WBCamera,
 				EnablePanZoom: activeTool.Kind == wb.ToolHand,
 				OnPointer: func(ev myui.PointerEvent, _, _ float32) {
@@ -116,7 +116,7 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *Page) {
 						st.bump(s)
 					}
 				},
-				Draw: func(painter *myui.Painter, viewport myui.Rect, cam surfaces.CameraState) {
+				Draw: func(painter *myui.Painter, viewport myui.Rect, cam widgets.CameraState) {
 					st.mu.Lock()
 					ctrl := st.WBCtrl
 					ctrl.ViewportW = float64(viewport.W)
@@ -145,14 +145,14 @@ func renderNotesWhiteboardView(p components.Palette, s *shell.Shell, st *Page) {
 		})
 }
 
-func nfWhitePill(p components.Palette, fn func()) myui.Element {
+func nfWhitePill(p design.Palette, fn func()) myui.Element {
 	return myui.Row().
 		Style(
 			style.Gap(4),
 			style.PaddingX(7),
 			style.PaddingY(4),
 			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.XL),
+			style.Radius(design.DefaultRadii.XL),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
@@ -161,7 +161,7 @@ func nfWhitePill(p components.Palette, fn func()) myui.Element {
 		Children(fn)
 }
 
-func wbDockIconBtn(p components.Palette, label, tooltip, iconName string, active bool, onClick func()) {
+func wbDockIconBtn(p design.Palette, label, tooltip, iconName string, active bool, onClick func()) {
 	bg := style.Transparent
 	fg := p.Muted
 	if active {
@@ -176,7 +176,7 @@ func wbDockIconBtn(p components.Palette, label, tooltip, iconName string, active
 			style.Height(28),
 			style.Align(style.Center),
 			style.Justify(style.Center),
-			style.Radius(components.DefaultRadii.MD),
+			style.Radius(design.DefaultRadii.MD),
 			style.Background(bg),
 			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
@@ -184,12 +184,12 @@ func wbDockIconBtn(p components.Palette, label, tooltip, iconName string, active
 		).
 		OnClick(onClick).
 		Children(func() {
-			components.Icon(iconName, 14, fg)
+			design.Icon(iconName, 14, fg)
 		})
 }
 
 func renderWhiteboardHUD(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	ctrl *wb.WhiteboardController,
@@ -219,15 +219,15 @@ func renderWhiteboardHUD(
 					myui.ButtonBase().
 						Label("wb-undo").
 						Tooltip(locales.NotesUndo()).
-						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(components.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, false) }).
-						Children(func() { components.Icon("undo", 13.5, undoColor) })
+						Children(func() { design.Icon("undo", 13.5, undoColor) })
 					myui.ButtonBase().
 						Label("wb-redo").
 						Tooltip(locales.NotesRedo()).
-						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(components.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+						Style(style.Width(26), style.Height(24), style.Align(style.Center), style.Justify(style.Center), style.Radius(design.DefaultRadii.MD), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, true) }).
-						Children(func() { components.Icon("retry", 13.5, redoColor) })
+						Children(func() { design.Icon("retry", 13.5, redoColor) })
 				})
 
 				if templateOpen {
@@ -263,7 +263,7 @@ func renderWhiteboardHUD(
 							style.Width(172),
 							style.Height(112),
 							style.Padding(6),
-							style.Radius(components.DefaultRadii.XL),
+							style.Radius(design.DefaultRadii.XL),
 							style.Background(p.Elevated),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
@@ -390,7 +390,7 @@ func renderWhiteboardHUD(
 								style.PaddingX(11),
 								style.Align(style.Center),
 								style.Justify(style.Center),
-								style.Radius(components.DefaultRadii.Full),
+								style.Radius(design.DefaultRadii.Full),
 								style.Background(p.Accent),
 								style.Hover(style.Background(p.AccentHover)),
 								style.Cursor(style.CursorPointer),
@@ -411,7 +411,7 @@ func renderWhiteboardHUD(
 							}).
 							Children(func() {
 								myui.Text(locales.NotesAsk()).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11),
 									style.FontWeight(500),
 									style.TextColor(p.OnAccent),
@@ -433,7 +433,7 @@ func renderWhiteboardHUD(
 								style.Gap(5),
 								style.Align(style.Center),
 								style.Justify(style.Center),
-								style.Radius(components.DefaultRadii.Full),
+								style.Radius(design.DefaultRadii.Full),
 								style.Background(voiceBg),
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
@@ -468,9 +468,9 @@ func renderWhiteboardHUD(
 								st.bump(s)
 							}).
 							Children(func() {
-								components.StatusDot(5, p.Leaf)
+								design.StatusDot(5, p.Leaf)
 								myui.Text(locales.NotesLiveVoice()).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
@@ -491,7 +491,7 @@ func renderWhiteboardHUD(
 						myui.Textf("%d%%", zoomPct).
 							Label("wb-zoom-pct").
 							Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(11),
 								style.TextColor(p.Ink),
 								style.PaddingX(4),
@@ -529,7 +529,7 @@ func renderWhiteboardHUD(
 		})
 }
 
-func nfWhitePillBtn(p components.Palette, text, label, iconName string, active bool, onClick func()) {
+func nfWhitePillBtn(p design.Palette, text, label, iconName string, active bool, onClick func()) {
 	bg := style.Transparent
 	fg := p.Muted
 	weight := 500
@@ -547,7 +547,7 @@ func nfWhitePillBtn(p components.Palette, text, label, iconName string, active b
 			style.Gap(4),
 			style.Align(style.Center),
 			style.Justify(style.Center),
-			style.Radius(components.DefaultRadii.MD),
+			style.Radius(design.DefaultRadii.MD),
 			style.Background(bg),
 			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
@@ -556,11 +556,11 @@ func nfWhitePillBtn(p components.Palette, text, label, iconName string, active b
 		OnClick(onClick).
 		Children(func() {
 			if iconName != "" {
-				components.Icon(iconName, 13, fg)
+				design.Icon(iconName, 13, fg)
 			}
 			if text != "" {
 				myui.Text(text).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.FontWeight(weight),
 					style.TextColor(fg),

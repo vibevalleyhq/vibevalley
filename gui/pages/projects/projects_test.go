@@ -5,10 +5,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizchat "vibevalley.dev/vibevalley/gui/components/biz/chat"
-	bizworkspace "vibevalley.dev/vibevalley/gui/components/biz/workspace"
+	bizchat "vibevalley.dev/vibevalley/gui/components/chat"
+	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
+	"vibevalley.dev/vibevalley/gui/design"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func TestProjectsPageDomainSignalsIsolation(t *testing.T) {
@@ -58,13 +58,13 @@ func TestProjectsPageLayoutPreservesMainStageAcrossPaneToggles(t *testing.T) {
 	readSessionsCalls := 0
 
 	tester := myui.NewTester(func() {
-		pagesprojects.RenderLayout(components.LightPalette, pagesprojects.LayoutProps{
+		pagesprojects.RenderLayout(design.LightPalette, pagesprojects.LayoutProps{
 			SidebarVisible:   dom.SidebarVisible.Get,
 			RightPaneVisible: dom.RightPaneOpen.Get,
 			SidebarWidth:     sideW,
 			RightPaneWidth:   rightW,
 			RenderSidebar: func() {
-				bizworkspace.Sidebar(components.LightPalette, bizworkspace.SidebarProps{
+				bizworkspace.Sidebar(design.LightPalette, bizworkspace.SidebarProps{
 					ActiveSessionSig: dom.ActiveSession,
 					MenuOpenSig:      dom.SessionMenuOpen,
 					ReadHeader: func() bizworkspace.SidebarHeaderState {
@@ -91,7 +91,7 @@ func TestProjectsPageLayoutPreservesMainStageAcrossPaneToggles(t *testing.T) {
 			},
 			RenderMainStage: func() {
 				myui.Column().Label("projects-main-stage").Style(style.Grow(1), style.MinWidth(0), style.Height(style.Percent(100))).Children(func() {
-					bizchat.Composer(components.LightPalette, bizchat.ComposerProps{
+					bizchat.Composer(design.LightPalette, bizchat.ComposerProps{
 						DraftSig:       draft,
 						FocusedSig:     focused,
 						ModelMenuSig:   modelOpen,

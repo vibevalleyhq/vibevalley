@@ -8,11 +8,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
+	"vibevalley.dev/vibevalley/gui/components/blockeditor"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -68,7 +68,7 @@ func (pg *Page) collectOwnerOptions(s *shell.Shell, board *protocol.BoardSlice) 
 
 func (pg *Page) renderIssueRightRailMetaControls(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
@@ -138,7 +138,7 @@ func (pg *Page) renderIssueRightRailMetaControls(
 
 func (pg *Page) renderIssueRelationPicker(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
 ) {
@@ -210,7 +210,7 @@ func (pg *Page) renderIssueRelationPicker(
 
 func (pg *Page) renderIssueAttachmentStrip(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
@@ -268,7 +268,7 @@ func (pg *Page) renderIssueAttachmentStrip(
 
 func (pg *Page) renderIssueGitHubAndRunsSection(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
@@ -283,7 +283,7 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 	if len(ghRefs) > 0 {
 		myui.Column().Label("issue-github-cards").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 			myui.Textf("GitHub (%d)", len(ghRefs)).Style(
-				style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Muted))
+				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Muted))
 			for i, ref := range ghRefs {
 				cur := ref
 				bizboard.GitHubCard(p, bizboard.GitHubCardProps{
@@ -396,7 +396,7 @@ func (pg *Page) buildActRunRows(
 
 func (pg *Page) renderIssueActivityFeedPanel(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	issID protocol.IssueId,
 	localComments []boardCommentItem,
@@ -433,7 +433,7 @@ func (pg *Page) renderIssueActivityFeedPanel(
 
 func (pg *Page) renderManualEvidenceAttachRow(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
@@ -456,7 +456,7 @@ func (pg *Page) renderManualEvidenceAttachRow(
 		pIn.Style(style.Grow(1), style.MinWidth(120), style.Height(26), style.FontSize(11))
 
 		sideLbl := string(side)
-		components.ActionButton(sideLbl, components.ButtonGhost, p).Label("issue-evidence-side-toggle").OnClick(func() {
+		design.ActionButton(sideLbl, design.ButtonGhost, p).Label("issue-evidence-side-toggle").OnClick(func() {
 			pg.extraMu.Lock()
 			e := ensureBoardExtLocked(ex)
 			if e.evidenceSide == protocol.EvidenceSideBefore {
@@ -467,7 +467,7 @@ func (pg *Page) renderManualEvidenceAttachRow(
 			pg.extraMu.Unlock()
 			ex.bumpModalMeta(s)
 		})
-		components.ActionButtonWithIcon("attach", uxText(s, "附加证据", "Attach Evidence"), components.ButtonSecondary, p).
+		design.ActionButtonWithIcon("attach", uxText(s, "附加证据", "Attach Evidence"), design.ButtonSecondary, p).
 			Label("issue-evidence-attach-btn").
 			OnClick(func() {
 				rowID := strings.TrimSpace(rowDraft.Peek())
@@ -480,7 +480,7 @@ func (pg *Page) renderManualEvidenceAttachRow(
 	})
 }
 
-func (pg *Page) renderIssueLightboxOverlay(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderIssueLightboxOverlay(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	pg.extraMu.Lock()
 	lb := ensureBoardExtLocked(ex).lightbox
 	pg.extraMu.Unlock()

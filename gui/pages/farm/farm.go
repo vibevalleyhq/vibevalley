@@ -9,11 +9,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/blocks"
+	"vibevalley.dev/vibevalley/gui/components/blocks"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -192,10 +192,10 @@ type farmHudPalette struct {
 	activeFg style.Color
 }
 
-func resolveFarmHudPalette(p components.Palette, tod engine.TimeOfDay) farmHudPalette {
+func resolveFarmHudPalette(p design.Palette, tod engine.TimeOfDay) farmHudPalette {
 	base := p
 	if !base.Dark && tod == engine.TimeNight {
-		base = components.DarkPalette
+		base = design.DarkPalette
 	}
 	return farmHudPalette{
 		surface:  base.Elevated.Alpha(0.90),
@@ -262,7 +262,7 @@ func farmHudButton(hp farmHudPalette, text, label string, active bool, onClick f
 		OnClick(onClick).
 		Children(func() {
 			myui.Text(text).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11.5),
 				style.FontWeight(400),
 				style.TextColor(fg),
@@ -291,9 +291,9 @@ func farmIssueCalloutChip(hp farmHudPalette, dotColor style.Color, label string,
 		btn.OnClick(onClick)
 	}
 	btn.Children(func() {
-		components.StatusDot(6, dotColor)
+		design.StatusDot(6, dotColor)
 		myui.Text(label).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11.5),
 			style.FontWeight(400),
 			style.TextColor(hp.ink),
@@ -358,7 +358,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 		Draw(func(painter *myui.Painter, bounds myui.Rect) {
 			pg.mu.Lock()
 			active := pg.world.HasActiveMotion()
-			if !paused && !components.MotionDisabled() && s.DioramaClockMS == nil {
+			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
 				dt := float32(1.0 / 30.0)
 				if !active {
 					dt = float32(1.0 / 6.0)
@@ -367,7 +367,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 			}
 			pg.surface.Draw(painter, bounds, pg.world)
 			pg.mu.Unlock()
-			if !paused && !components.MotionDisabled() && s.DioramaClockMS == nil {
+			if !paused && !design.MotionDisabled() && s.DioramaClockMS == nil {
 				if active {
 					painter.AnimationFrameRate(30)
 				} else {
@@ -392,7 +392,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 						Children(func() {
 							farmHudPill(hp, func() {
 								myui.Textf("%d %s", coins, locales.FarmCoins()).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(400),
 									style.TextColor(hp.ink),
@@ -400,7 +400,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 								)
 								farmHudDivider(hp)
 								myui.Textf("%s %d/%d", locales.FarmToday(), min(harvests+2, 3), 3).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.FontWeight(400),
 									style.TextColor(hp.muted),
@@ -526,7 +526,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 							Children(func() {
 								myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 									myui.Text(locales.FarmCourtyardStall()).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.FontWeight(600),
 										style.TextColor(hp.ink),
@@ -539,11 +539,11 @@ func (pg *Page) renderBody(s *shell.Shell) {
 									it := item
 									myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 										myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-											myui.Text(it.Title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(hp.ink))
-											myui.Textf("%s · %d %s", it.Detail, it.Price, locales.FarmCoins()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+											myui.Text(it.Title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(hp.ink))
+											myui.Textf("%s · %d %s", it.Detail, it.Price, locales.FarmCoins()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
 										})
 										if it.Owned {
-											myui.Text(locales.FarmOwned()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+											myui.Text(locales.FarmOwned()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
 										} else {
 											farmHudButton(hp, locales.FarmBuy(), "farm-shop-buy-"+it.Id, true, func() {
 												_ = pg.BuyShopItem(s, it.Id)
@@ -561,14 +561,14 @@ func (pg *Page) renderBody(s *shell.Shell) {
 								})
 								if len(tpls) > 0 {
 									myui.Textf("%s: %v", locales.FarmTemplates(), tpls).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(hp.muted),
 									)
 								}
 								if lastMsg != "" {
 									myui.Text(lastMsg).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(11),
 										style.TextColor(hp.muted),
 									)

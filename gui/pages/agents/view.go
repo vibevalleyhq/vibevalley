@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -50,7 +50,7 @@ func (st *Page) Render(s *shell.Shell) {
 		})
 }
 
-func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
+func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
 	ensureAgentsLoaded(s, st, false)
 
 	st.mu.Lock()
@@ -142,7 +142,7 @@ func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
 					}
 
 					if len(visibleOrch) == 0 && len(readyWorkers) == 0 && len(unavailableWorkers) == 0 && len(visibleTemplates) == 0 {
-						components.EmptyCard(
+						design.EmptyCard(
 							locales.AgentsNoMatchingTeammatesOr(),
 							locales.AgentsTryClearingYourSearch(),
 							locales.AgentsClearFilters(),
@@ -166,7 +166,7 @@ func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
 							renderAgentListCard(p, func() {
 								for i, ag := range visibleOrch {
 									if i > 0 {
-										components.Divider(p)
+										design.Divider(p)
 									}
 									renderOrchestratorRow(s, p, st, ag)
 								}
@@ -180,7 +180,7 @@ func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
 							renderAgentListCard(p, func() {
 								for i, ag := range readyWorkers {
 									if i > 0 {
-										components.Divider(p)
+										design.Divider(p)
 									}
 									renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], true)
 								}
@@ -206,7 +206,7 @@ func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
 									style.PaddingX(8),
 									style.Gap(4),
 									style.Align(style.Center),
-									style.Radius(components.DefaultRadii.MD),
+									style.Radius(design.DefaultRadii.MD),
 									style.Hover(style.Background(p.Hover)),
 									style.Cursor(style.CursorPointer),
 								).
@@ -217,9 +217,9 @@ func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
 									s.Bump()
 								}).
 								Children(func() {
-									components.Icon(toggleIcon, 11.5, p.Muted)
+									design.Icon(toggleIcon, 11.5, p.Muted)
 									myui.Text(toggleLabel).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.FontWeight(400),
 										style.TextColor(p.Ink),
@@ -233,7 +233,7 @@ func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
 								renderAgentListCard(p, func() {
 									for i, ag := range unavailableWorkers {
 										if i > 0 {
-											components.Divider(p)
+											design.Divider(p)
 										}
 										renderWorkerRow(s, p, st, ag, runtimeByID[ag.Runtime], false)
 									}
@@ -250,7 +250,7 @@ func renderAgentsScrollBody(s *shell.Shell, p components.Palette, st *Page) {
 		})
 }
 
-func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *Page, roleFilter string, total, orchCount, workerCount int) {
+func renderAgentsToolbar(s *shell.Shell, p design.Palette, st *Page, roleFilter string, total, orchCount, workerCount int) {
 	myui.Row().
 		Label("agents-toolbar").
 		DragWindow().
@@ -270,14 +270,14 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *Page, roleFil
 			// Left: 队友 | 全部 N / 主助手 1 / 执行角色 M
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(10)).Children(func() {
 				myui.Text(locales.AgentsTeammates()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(14),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 					style.SingleLine(true),
 				)
 				myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line))
-				guiui.SegmentedTabs([]guiui.LabeledSegment{
+				design.SegmentedTabs([]design.LabeledSegment{
 					{ID: "all", Display: locales.CommonAll(), TestLabel: "Role All", Count: total},
 					{ID: "orchestrator", Display: locales.AgentsOrchestrators(), TestLabel: "Role Orchestrators", Count: orchCount},
 					{ID: "worker", Display: locales.AgentsWorkers(), TestLabel: "Role Workers", Count: workerCount},
@@ -292,7 +292,7 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *Page, roleFil
 			// Right: Search + 模板库 + 新建主助手 + 新建执行角色 (olive primary)
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Box().Style(style.Width(212)).Children(func() {
-					components.SearchField(st.Search, locales.AgentsSearchCodeNameDuty(), p)
+					design.SearchField(st.Search, locales.AgentsSearchCodeNameDuty(), p)
 				})
 
 				renderToolbarGhostButton("folder", locales.AgentsTemplates(), "Open Templates", p, func() {
@@ -321,7 +321,7 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *Page, roleFil
 						style.NoShrink(true),
 						style.Align(style.Center),
 						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Accent),
 						style.Hover(style.Background(p.AccentHover)),
 						style.Cursor(style.CursorPointer),
@@ -335,9 +335,9 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *Page, roleFil
 						s.Bump()
 					}).
 					Children(func() {
-						components.Icon("add", 13, p.OnAccent)
+						design.Icon("add", 13, p.OnAccent)
 						myui.Text(locales.AgentsNewWorker()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
@@ -348,7 +348,7 @@ func renderAgentsToolbar(s *shell.Shell, p components.Palette, st *Page, roleFil
 		})
 }
 
-func renderToolbarGhostButton(iconName, display, a11yLabel string, p components.Palette, onClick func()) {
+func renderToolbarGhostButton(iconName, display, a11yLabel string, p design.Palette, onClick func()) {
 	myui.ButtonBase().
 		Label(a11yLabel).
 		Style(
@@ -359,7 +359,7 @@ func renderToolbarGhostButton(iconName, display, a11yLabel string, p components.
 			style.NoShrink(true),
 			style.Align(style.Center),
 			style.Justify(style.Center),
-			style.Radius(components.DefaultRadii.MD),
+			style.Radius(design.DefaultRadii.MD),
 			style.Background(style.Transparent),
 			style.Hover(style.Background(p.Hover)),
 			style.Cursor(style.CursorPointer),
@@ -367,10 +367,10 @@ func renderToolbarGhostButton(iconName, display, a11yLabel string, p components.
 		OnClick(onClick).
 		Children(func() {
 			if iconName != "" {
-				components.Icon(iconName, 13, p.Muted)
+				design.Icon(iconName, 13, p.Muted)
 			}
 			myui.Text(display).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.FontWeight(400),
 				style.TextColor(p.Ink),
@@ -379,18 +379,18 @@ func renderToolbarGhostButton(iconName, display, a11yLabel string, p components.
 		})
 }
 
-func renderAgentsGroupSection(title string, count int, action func(), p components.Palette, body func()) {
+func renderAgentsGroupSection(title string, count int, action func(), p design.Palette, body func()) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(2), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Text(title).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(500),
 					style.TextColor(p.Muted),
 				)
 				if count > 0 {
-					guiui.CountPill(count, p)
+					design.CountBadge(count, p)
 				}
 			})
 			if action != nil {
@@ -403,7 +403,7 @@ func renderAgentsGroupSection(title string, count int, action func(), p componen
 	})
 }
 
-func renderAgentListCard(p components.Palette, body func()) {
+func renderAgentListCard(p design.Palette, body func()) {
 	myui.Column().Style(
 		style.Width(style.Percent(100)),
 		style.Radius(12),
@@ -414,7 +414,7 @@ func renderAgentListCard(p components.Palette, body func()) {
 	).Children(body)
 }
 
-func renderOrchestratorRow(s *shell.Shell, p components.Palette, st *Page, ag protocol.Agent) {
+func renderOrchestratorRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
 	isDefault := ag.Id == "orchestrator" || ag.Code == "O-01"
 	duty := ag.Duty
 	if duty == "" {
@@ -457,12 +457,12 @@ func renderOrchestratorRow(s *shell.Shell, p components.Palette, st *Page, ag pr
 					s.Bump()
 				}).
 				Children(func() {
-					components.AgentAvatar(ag.Code+" "+ag.Name, "avatar-orchestrator", 34, p)
+					design.AgentAvatar(ag.Code+" "+ag.Name, "avatar-orchestrator", 34, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							renderAgentCodeMono(ag.Code, p)
 							myui.Text(ag.Name).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
@@ -478,7 +478,7 @@ func renderOrchestratorRow(s *shell.Shell, p components.Palette, st *Page, ag pr
 									style.PaddingY(1),
 								).Children(func() {
 									myui.Text(locales.CommonDefault()).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(10.5),
 										style.FontWeight(400),
 										style.TextColor(p.Muted),
@@ -488,7 +488,7 @@ func renderOrchestratorRow(s *shell.Shell, p components.Palette, st *Page, ag pr
 							}
 						})
 						myui.Text(duty).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
@@ -505,14 +505,14 @@ func renderOrchestratorRow(s *shell.Shell, p components.Palette, st *Page, ag pr
 					style.PaddingX(8),
 					style.Gap(6),
 					style.Align(style.Center),
-					style.Radius(components.DefaultRadii.MD),
+					style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Side),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					components.StatusDot(6, p.Leaf)
+					design.StatusDot(6, p.Leaf)
 					myui.Text(summary).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11.5),
 						style.FontWeight(500),
 						style.TextColor(p.Muted),
@@ -523,15 +523,15 @@ func renderOrchestratorRow(s *shell.Shell, p components.Palette, st *Page, ag pr
 
 			// Right actions: chat + lock + chevron
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(6)).Children(func() {
-				components.IconButton("chat", locales.AgentsChatWithOrchestrator(), false, p).OnClick(func() {
+				design.IconButton("chat", locales.AgentsChatWithOrchestrator(), false, p).OnClick(func() {
 					if st.OnOpenChat != nil {
 						st.OnOpenChat(s, ag.Id)
 					}
 				})
 				myui.Box().Style(style.Width(24), style.Height(24), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					components.Icon("lock", 13, p.Faint)
+					design.Icon("lock", 13, p.Faint)
 				})
-				components.IconButton("next", locales.AgentsInspectOrchestrator(), false, p).OnClick(func() {
+				design.IconButton("next", locales.AgentsInspectOrchestrator(), false, p).OnClick(func() {
 					selectAgentItem(st, ag)
 					s.Bump()
 				})
@@ -539,7 +539,7 @@ func renderOrchestratorRow(s *shell.Shell, p components.Palette, st *Page, ag pr
 		})
 }
 
-func renderWorkerRow(s *shell.Shell, p components.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo, ready bool) {
+func renderWorkerRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo, ready bool) {
 	rtLabel := rt.Preset.Label
 	if rtLabel == "" {
 		rtLabel = ag.Runtime
@@ -585,12 +585,12 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *Page, ag protocol
 					s.Bump()
 				}).
 				Children(func() {
-					components.AgentAvatar(ag.Name, avatarHint, 34, p)
+					design.AgentAvatar(ag.Name, avatarHint, 34, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							renderAgentCodeMono(ag.Code, p)
 							myui.Text(ag.Name).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
@@ -606,7 +606,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *Page, ag protocol
 									style.PaddingY(1),
 								).Children(func() {
 									myui.Text(locales.CommonDisabled()).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(10.5),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
@@ -615,7 +615,7 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *Page, ag protocol
 							}
 						})
 						myui.Text(duty).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
@@ -633,14 +633,14 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *Page, ag protocol
 						style.PaddingX(8),
 						style.Gap(6),
 						style.Align(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Side),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
 					).Children(func() {
-						components.StatusDot(6, dotCol)
+						design.StatusDot(6, dotCol)
 						myui.Text(rtLabel).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11.5),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
@@ -652,11 +652,11 @@ func renderWorkerRow(s *shell.Shell, p components.Palette, st *Page, ag protocol
 
 			// Right actions: ToggleSwitch + > chevron
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(8)).Children(func() {
-				components.ToggleSwitch(ag.Enabled, "Toggle Agent "+ag.Id, func() {
+				design.ToggleSwitch(ag.Enabled, "Toggle Agent "+ag.Id, func() {
 					toggleAgentEnabled(s, st, ag.Id)
 					s.Bump()
 				}, p)
-				components.IconButton("next", locales.AgentsInspectAgent(), false, p).OnClick(func() {
+				design.IconButton("next", locales.AgentsInspectAgent(), false, p).OnClick(func() {
 					selectAgentItem(st, ag)
 					s.Bump()
 				})

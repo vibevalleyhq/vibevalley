@@ -12,8 +12,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
@@ -116,8 +116,8 @@ func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
 
 	// Sending a prompt in Session A clears both SessionUI.Draft and DraftBySessionID so no ghost draft resurrects.
 	pg2.sendSessionPromptRPC(s, repo2, pg2.ChatDraft.Peek())
-	if pg2.sessionHasUnsentDraft(repo2, "sess-a", 0) {
-		t.Fatalf("expected no ghost unsent draft badge after sending prompt")
+	if got := pg2.ChatDraft.Peek(); got != "" {
+		t.Fatalf("expected empty draft after sending prompt, got %q", got)
 	}
 	_ = pg2.cycleActiveRepoSession(s, 1)
 	if got := pg2.ChatDraft.Peek(); got != "draft only for session B" {

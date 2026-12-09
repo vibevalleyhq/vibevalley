@@ -5,12 +5,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *Page) {
+func renderNotesLibraryTopBar(p design.Palette, s *shell.Shell, st *Page) {
 	st.mu.Lock()
 	repoFilter := st.LibraryRepoFilter
 	st.mu.Unlock()
@@ -35,7 +35,7 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *Page) {
 		Children(func() {
 			myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 				myui.Text(locales.NotesAllRecent()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
@@ -46,12 +46,12 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *Page) {
 					style.PaddingX(8),
 					style.Gap(8),
 					style.Align(style.Center),
-					style.Radius(components.DefaultRadii.MD),
+					style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					components.Icon("filter", 12, p.Muted)
+					design.Icon("filter", 12, p.Muted)
 					myui.ButtonBase().Label("notes-lib-repo-filter").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 						st.mu.Lock()
 						if st.LibraryRepoFilter == "" {
@@ -72,10 +72,10 @@ func renderNotesLibraryTopBar(p components.Palette, s *shell.Shell, st *Page) {
 		})
 }
 
-func renderNotesFilterDropdownLabel(p components.Palette, label string, textColor style.Color) {
+func renderNotesFilterDropdownLabel(p design.Palette, label string, textColor style.Color) {
 	myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-		myui.Text(label).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(textColor), style.SingleLine(true))
-		components.Icon("choose", 10, p.Muted)
+		myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(textColor), style.SingleLine(true))
+		design.Icon("choose", 10, p.Muted)
 	})
 }
 
@@ -180,7 +180,7 @@ func defaultNotesLibraryCards() []libraryCardSpec {
 	}
 }
 
-func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *Page, entries []noteEntry) {
+func renderNotesLibraryGallery(p design.Palette, s *shell.Shell, st *Page, entries []noteEntry) {
 	st.mu.Lock()
 	cat := st.LibraryCategory
 	if cat == "" {
@@ -240,7 +240,7 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *Page, e
 								style.PaddingX(10),
 								style.Gap(5),
 								style.Align(style.Center),
-								style.Radius(components.DefaultRadii.MD),
+								style.Radius(design.DefaultRadii.MD),
 								style.Background(bg),
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
@@ -254,10 +254,10 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *Page, e
 							}).
 							Children(func() {
 								if cur.icon != "" {
-									components.Icon(cur.icon, 12, fg)
+									design.Icon(cur.icon, 12, fg)
 								}
 								myui.Text(cur.text).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(12),
 									style.FontWeight(500),
 									style.TextColor(fg),
@@ -272,7 +272,7 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *Page, e
 				Style(style.Padding(4, 16, 24, 16), style.Gap(14), style.Width(style.Percent(100))).
 				Children(func() {
 					if len(filtered) == 0 {
-						components.EmptyCard(locales.NotesNoItemsInThis(), "", "", "", nil, p)
+						design.EmptyCard(locales.NotesNoItemsInThis(), "", "", "", nil, p)
 						return
 					}
 					for rowStart := 0; rowStart < len(filtered); rowStart += 4 {
@@ -293,7 +293,7 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *Page, e
 										style.Padding(12),
 										style.Gap(9),
 										style.Align(style.Stretch),
-										style.Radius(components.DefaultRadii.LG),
+										style.Radius(design.DefaultRadii.LG),
 										style.Background(p.Side),
 										style.BorderWidth(1),
 										style.BorderColor(p.Line),
@@ -322,16 +322,16 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *Page, e
 										renderNotesLibraryCardPreview(p, st, card)
 										myui.Column().Style(style.Gap(3), style.Width(style.Percent(100))).Children(func() {
 											myui.Text(nfTruncateRunes(card.title, 20)).Style(
-												style.Font(components.DefaultTypography.Sans),
+												style.Font(design.DefaultTypography.Sans),
 												style.FontSize(12),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
 												style.SingleLine(true),
 											)
 											myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
-												components.Icon(card.icon, 11.5, p.Faint)
+												design.Icon(card.icon, 11.5, p.Faint)
 												myui.Text(card.kindText+" · 你 · 刚刚").Style(
-													style.Font(components.DefaultTypography.Sans),
+													style.Font(design.DefaultTypography.Sans),
 													style.FontSize(11),
 													style.TextColor(p.Muted),
 													style.SingleLine(true),
@@ -346,13 +346,13 @@ func renderNotesLibraryGallery(p components.Palette, s *shell.Shell, st *Page, e
 		})
 }
 
-func renderNotesLibraryCardPreview(p components.Palette, st *Page, card libraryCardSpec) {
+func renderNotesLibraryCardPreview(p design.Palette, st *Page, card libraryCardSpec) {
 	if card.isCover && st.CoverWorld != nil && st.CoverSurface != nil {
 		myui.Box().
 			Style(
 				style.Width(style.Percent(100)),
 				style.Height(156),
-				style.Radius(components.DefaultRadii.LG),
+				style.Radius(design.DefaultRadii.LG),
 				style.Overflow(style.Clip),
 				style.BorderWidth(1),
 				style.BorderColor(p.Line),
@@ -373,7 +373,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *Page, card libraryC
 			style.Padding(10),
 			style.Gap(6),
 			style.Justify(style.SpaceBetween),
-			style.Radius(components.DefaultRadii.LG),
+			style.Radius(design.DefaultRadii.LG),
 			style.Background(p.Page),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line.Alpha(0.75)),
@@ -401,7 +401,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *Page, card libraryC
 								myui.Text(cell).Style(
 									style.Grow(1),
 									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(10),
 									style.FontWeight(fw),
 									style.TextColor(col),
@@ -412,37 +412,37 @@ func renderNotesLibraryCardPreview(p components.Palette, st *Page, card libraryC
 					}
 				})
 				myui.Text(card.baseMeta).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(10),
 					style.TextColor(p.Faint),
 					style.SingleLine(true),
 				)
 			case card.isMedia:
 				myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
-					components.Icon("video", 18, p.Muted)
+					design.Icon("video", 18, p.Muted)
 					myui.Text(card.excerpt).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(10),
 						style.LineHeight(1.45),
 						style.TextColor(p.Muted),
 					)
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text("视频").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
-					myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text("视频").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text(card.footer).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			case card.isCanvas:
 				myui.Row().Style(style.Grow(1), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 					for _, nodeLbl := range card.chips {
 						myui.Box().Style(
 							style.Padding(4, 7, 4, 7),
-							style.Radius(components.DefaultRadii.MD),
+							style.Radius(design.DefaultRadii.MD),
 							style.Background(p.Side),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
 						).Children(func() {
 							myui.Text(nodeLbl).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(10),
 								style.TextColor(p.Muted),
 								style.SingleLine(true),
@@ -451,19 +451,19 @@ func renderNotesLibraryCardPreview(p components.Palette, st *Page, card libraryC
 					}
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
-					myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text(card.footer).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			default:
 				myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
 					myui.Text(nfTruncateRunes(card.title, 20)).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)
 					myui.Text(card.excerpt).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(10),
 						style.LineHeight(1.4),
 						style.TextColor(p.Muted),
@@ -472,13 +472,13 @@ func renderNotesLibraryCardPreview(p components.Palette, st *Page, card libraryC
 						myui.Box().Style(
 							style.Width(style.Percent(100)),
 							style.Padding(3, 6, 3, 6),
-							style.Radius(components.DefaultRadii.SM),
+							style.Radius(design.DefaultRadii.SM),
 							style.Background(p.Side),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line.Alpha(0.7)),
 						).Children(func() {
 							myui.Text(ch).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(10),
 								style.TextColor(p.Muted),
 								style.SingleLine(true),
@@ -488,7 +488,7 @@ func renderNotesLibraryCardPreview(p components.Palette, st *Page, card libraryC
 				})
 				if card.footer != "" {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
-						myui.Text(card.footer).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+						myui.Text(card.footer).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
 					})
 				}
 			}

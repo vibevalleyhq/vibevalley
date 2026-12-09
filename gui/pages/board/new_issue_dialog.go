@@ -14,11 +14,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -170,7 +170,7 @@ func (pg *Page) uploadDraftAttachment(s *shell.Shell, name, mimeType string, dat
 	ex.bumpChrome(s)
 }
 
-func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p components.Palette, repoFilter string) {
+func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, repoFilter string) {
 	ex := pg.ensureExtra()
 	var board *protocol.BoardSlice
 	if s != nil && s.Bridge != nil {
@@ -254,23 +254,23 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p components.Palette,
 				dIn.OnSubmit(submitCreate)
 
 				if rc.Repo != "" {
-					ui.SoftChip(rc.Repo, p.OkSoft, p.Accent.Alpha(0.35), p.OkInk, "repos", p.OkInk)
+					design.SoftChip(rc.Repo, p.OkSoft, p.Accent.Alpha(0.35), p.OkInk, "repos", p.OkInk)
 				}
-				ui.SoftChip(issueStatusLabel(s, rc.Status), p.Side, p.Line, p.Muted, "issues", p.Muted)
+				design.SoftChip(issueStatusLabel(s, rc.Status), p.Side, p.Line, p.Muted, "issues", p.Muted)
 
 				moreLbl := uxText(s, "更多属性", "More")
 				if rc.Expanded {
 					moreLbl = uxText(s, "收起属性", "Less")
 				}
-				components.ActionButton(moreLbl, components.ButtonGhost, p).Label("board-create-more-toggle").OnClick(func() {
+				design.ActionButton(moreLbl, design.ButtonGhost, p).Label("board-create-more-toggle").OnClick(func() {
 					pg.extraMu.Lock()
 					e := ensureBoardExtLocked(ex)
 					e.richCreate.Expanded = !e.richCreate.Expanded
 					pg.extraMu.Unlock()
 					ex.bumpChrome(s)
 				})
-				components.ActionButton(locales.BoardCreate(), components.ButtonPrimary, p).Label("board-create-submit").OnClick(submitCreate)
-				components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.BoardCreate(), design.ButtonPrimary, p).Label("board-create-submit").OnClick(submitCreate)
+				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 					pg.extraMu.Lock()
 					ex.createOpen = false
 					pg.extraMu.Unlock()
@@ -283,11 +283,11 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p components.Palette,
 				// Priority selector
 				for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
 					prVal := prOpt
-					variant := components.ButtonGhost
+					variant := design.ButtonGhost
 					if rc.Priority == prVal {
-						variant = components.ButtonSecondary
+						variant = design.ButtonSecondary
 					}
-					components.ActionButton(strings.ToUpper(string(prVal)), variant, p).
+					design.ActionButton(strings.ToUpper(string(prVal)), variant, p).
 						Label("create-prio-" + string(prVal)).
 						OnClick(func() {
 							pg.extraMu.Lock()
@@ -300,11 +300,11 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p components.Palette,
 				// Status selector
 				for _, stOpt := range []protocol.IssueStatus{protocol.IssueStatusBacklog, protocol.IssueStatusTodo, protocol.IssueStatusInProgress, protocol.IssueStatusInReview} {
 					stVal := stOpt
-					variant := components.ButtonGhost
+					variant := design.ButtonGhost
 					if rc.Status == stVal {
-						variant = components.ButtonSecondary
+						variant = design.ButtonSecondary
 					}
-					components.ActionButton(issueStatusLabel(s, stVal), variant, p).
+					design.ActionButton(issueStatusLabel(s, stVal), variant, p).
 						Label("create-status-" + string(stVal)).
 						OnClick(func() {
 							pg.extraMu.Lock()
@@ -317,11 +317,11 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p components.Palette,
 				// Repo pills
 				for _, rName := range repos {
 					rn := rName
-					variant := components.ButtonGhost
+					variant := design.ButtonGhost
 					if rc.Repo == rn {
-						variant = components.ButtonSecondary
+						variant = design.ButtonSecondary
 					}
-					components.ActionButton(rn, variant, p).Label("create-repo-" + rn).OnClick(func() {
+					design.ActionButton(rn, variant, p).Label("create-repo-" + rn).OnClick(func() {
 						pg.extraMu.Lock()
 						e := ensureBoardExtLocked(ex)
 						if e.richCreate.Repo == rn {
@@ -340,11 +340,11 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p components.Palette,
 					protocol.AcceptancePresetUiReview,
 				} {
 					pr := preset
-					variant := components.ButtonGhost
+					variant := design.ButtonGhost
 					if rc.AcceptancePreset == pr {
-						variant = components.ButtonSecondary
+						variant = design.ButtonSecondary
 					}
-					components.ActionButton("tpl:"+string(pr), variant, p).Label("create-template-" + string(pr)).OnClick(func() {
+					design.ActionButton("tpl:"+string(pr), variant, p).Label("create-template-" + string(pr)).OnClick(func() {
 						pg.extraMu.Lock()
 						e := ensureBoardExtLocked(ex)
 						if e.richCreate.AcceptancePreset == pr {
@@ -367,7 +367,7 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p components.Palette,
 
 func (pg *Page) renderRichNewIssueExpanded(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	board *protocol.BoardSlice,
 	allIssues []protocol.Issue,
@@ -455,15 +455,15 @@ func (pg *Page) renderRichNewIssueExpanded(
 		myui.Column().Style(style.Gap(6), style.MinWidth(180)).Children(func() {
 			if len(allIssues) > 0 {
 				myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(uxText(s, "父工单:", "Parent:")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+					myui.Text(uxText(s, "父工单:", "Parent:")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 					limit := min(len(allIssues), 4)
 					for i := range limit {
 						cand := allIssues[i]
-						variant := components.ButtonGhost
+						variant := design.ButtonGhost
 						if rc.Parent == cand.Id {
-							variant = components.ButtonSecondary
+							variant = design.ButtonSecondary
 						}
-						components.ActionButton(fmt.Sprintf("#%d", cand.Number), variant, p).
+						design.ActionButton(fmt.Sprintf("#%d", cand.Number), variant, p).
 							Label("create-parent-" + string(cand.Id)).
 							OnClick(func() {
 								pg.extraMu.Lock()
@@ -481,7 +481,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 			}
 
 			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				components.ActionButtonWithIcon("attach", locales.BoardAttach(), components.ButtonSecondary, p).
+				design.ActionButtonWithIcon("attach", locales.BoardAttach(), design.ButtonSecondary, p).
 					Label("create-attach-btn").
 					OnClick(func() {
 						if s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
@@ -497,7 +497,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 						pg.uploadDraftAttachment(s, "draft-spec.md", "text/markdown", []byte("# Draft\n"))
 					})
 				for _, name := range rc.AttachmentNames {
-					ui.SoftChip(name, p.Page, p.Line, p.Ink, "attach", p.Muted)
+					design.SoftChip(name, p.Page, p.Line, p.Ink, "attach", p.Muted)
 				}
 			})
 		})

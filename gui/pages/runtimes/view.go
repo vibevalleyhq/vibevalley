@@ -7,10 +7,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -108,10 +108,10 @@ func (st *Page) Render(s *shell.Shell) {
 		})
 }
 
-func renderRuntimesMainBody(s *shell.Shell, p components.Palette, st *Page, selected *protocol.RuntimeInfo, modelPickerOpen bool) {
+func renderRuntimesMainBody(s *shell.Shell, p design.Palette, st *Page, selected *protocol.RuntimeInfo, modelPickerOpen bool) {
 	if selected == nil {
 		myui.Box().Style(style.Grow(1), style.Padding(32)).Children(func() {
-			components.EmptyCard(
+			design.EmptyCard(
 				locales.RuntimesNoRuntimesDetected(),
 				locales.RuntimesInstallClaudeCodeCodex(),
 				locales.RuntimesRecheck(),
@@ -142,7 +142,7 @@ func renderRuntimesMainBody(s *shell.Shell, p components.Palette, st *Page, sele
 		})
 }
 
-func renderRuntimesSidebarHeader(s *shell.Shell, p components.Palette, st *Page, count int) {
+func renderRuntimesSidebarHeader(s *shell.Shell, p design.Palette, st *Page, count int) {
 	myui.Row().
 		DragWindow().
 		Style(
@@ -156,7 +156,7 @@ func renderRuntimesSidebarHeader(s *shell.Shell, p components.Palette, st *Page,
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
+			design.IconButton("sidebar", locales.RuntimesToggleSidebar(), true, p).OnClick(func() {
 				st.mu.Lock()
 				st.sidebarOpen = false
 				st.mu.Unlock()
@@ -165,21 +165,21 @@ func renderRuntimesSidebarHeader(s *shell.Shell, p components.Palette, st *Page,
 			myui.Text(locales.RuntimesRuntimes()).Style(
 				style.Grow(1),
 				style.MinWidth(0),
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13.5),
 				style.FontWeight(600),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
-			guiui.CountPill(count, p)
-			components.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
+			design.CountBadge(count, p)
+			design.IconButton("refresh", locales.RuntimesRefreshAllRuntimes(), false, p).OnClick(func() {
 				ensureRuntimesLoaded(s, st, true)
 				s.Bump()
 			})
 		})
 }
 
-func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, list []protocol.RuntimeInfo, selID string) {
+func renderRuntimesSidebarList(s *shell.Shell, p design.Palette, st *Page, list []protocol.RuntimeInfo, selID string) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(8, 8, 24, 8), style.Gap(2)).Children(func() {
 		// Machine header ("● Local ... 本机")
 		myui.Row().Style(
@@ -188,11 +188,11 @@ func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, l
 			style.Gap(6),
 			style.Align(style.Center),
 		).Children(func() {
-			components.StatusDot(6, p.Leaf)
+			design.StatusDot(6, p.Leaf)
 			myui.Text("Local").Style(
 				style.Grow(1),
 				style.MinWidth(0),
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.FontWeight(500),
 				style.TextColor(p.Faint),
@@ -205,7 +205,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, l
 				style.PaddingY(1),
 			).Children(func() {
 				myui.Text(locales.RuntimesLocal()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(10.5),
 					style.FontWeight(400),
 					style.TextColor(p.Faint),
@@ -224,7 +224,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, l
 				style.PaddingX(10),
 				style.Gap(10),
 				style.Align(style.Center),
-				style.Radius(components.DefaultRadii.MD),
+				style.Radius(design.DefaultRadii.MD),
 				style.Cursor(style.CursorPointer),
 			}
 			fg := p.Muted
@@ -261,7 +261,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, l
 					myui.Text(cur.Preset.Label).Style(
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(500),
 						style.TextColor(fg),
@@ -269,7 +269,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, l
 					)
 					if ver != "" {
 						myui.Text(ver).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(400),
 							style.TextColor(p.Faint),
@@ -281,13 +281,13 @@ func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, l
 							hint = locales.RuntimesSignInRequired()
 						}
 						myui.Text(hint).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(10.5),
 							style.TextColor(p.WarnInk),
 							style.SingleLine(true),
 						)
 					}
-					components.StatusDot(7, dotColor)
+					design.StatusDot(7, dotColor)
 
 					if cur.Quota != nil && cur.Quota.Left != nil {
 						pct := float32(cur.Quota.Left.Get())
@@ -325,7 +325,7 @@ func renderRuntimesSidebarList(s *shell.Shell, p components.Palette, st *Page, l
 	})
 }
 
-func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
+func renderRuntimesDetailTopBar(s *shell.Shell, p design.Palette, st *Page, selected *protocol.RuntimeInfo, sidebarOpen, inspectorOpen bool) {
 	myui.Row().
 		Label("runtimes-detail-header").
 		DragWindow().
@@ -344,7 +344,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, 
 		Children(func() {
 			myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 				if !sidebarOpen {
-					components.IconButton("sidebar", locales.RuntimesShowSidebar(), false, p).OnClick(func() {
+					design.IconButton("sidebar", locales.RuntimesShowSidebar(), false, p).OnClick(func() {
 						st.mu.Lock()
 						st.sidebarOpen = true
 						st.mu.Unlock()
@@ -354,7 +354,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, 
 				if selected != nil {
 					runtimeEmblem(selected.Id, 18, p)
 					myui.Text(selected.Preset.Label).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13.5),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
@@ -370,9 +370,9 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, 
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
 					).Children(func() {
-						components.StatusDot(6, p.Leaf)
+						design.StatusDot(6, p.Leaf)
 						myui.Text("Local").Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.FontWeight(500),
 							style.TextColor(p.Muted),
@@ -381,7 +381,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, 
 					})
 				} else {
 					myui.Text(locales.RuntimesRuntimes()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13.5),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
@@ -390,7 +390,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, 
 			})
 
 			myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-				components.IconButton("refresh", locales.RuntimesRecheckRuntime(), false, p).OnClick(func() {
+				design.IconButton("refresh", locales.RuntimesRecheckRuntime(), false, p).OnClick(func() {
 					if selected != nil {
 						refreshSingleRuntime(s, st, selected.Id)
 					} else {
@@ -398,7 +398,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, 
 					}
 					s.Bump()
 				})
-				components.IconButton("sidebarRight", locales.RuntimesToggleInspector(), inspectorOpen, p).OnClick(func() {
+				design.IconButton("sidebarRight", locales.RuntimesToggleInspector(), inspectorOpen, p).OnClick(func() {
 					st.mu.Lock()
 					st.inspectorOpen = !st.inspectorOpen
 					st.mu.Unlock()
@@ -408,7 +408,7 @@ func renderRuntimesDetailTopBar(s *shell.Shell, p components.Palette, st *Page, 
 		})
 }
 
-func renderRuntimeHero(s *shell.Shell, p components.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeHero(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	badgeBg, badgeFg, dotCol, badgeText := runtimeHeroBadge(s, rt, p)
 
 	myui.Row().
@@ -431,7 +431,7 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *Page, rt protoc
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						myui.Text(rt.Preset.Label).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(20),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
@@ -445,9 +445,9 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *Page, rt protoc
 							style.Radius(999),
 							style.Background(badgeBg),
 						).Children(func() {
-							components.StatusDot(6, dotCol)
+							design.StatusDot(6, dotCol)
 							myui.Text(badgeText).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(badgeFg),
@@ -457,7 +457,7 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *Page, rt protoc
 					})
 					if rt.Preset.Blurb != "" {
 						myui.Text(rt.Preset.Blurb).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
@@ -468,13 +468,13 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *Page, rt protoc
 
 			myui.Row().Style(style.NoShrink(true), style.PaddingTop(4), style.Gap(8), style.Align(style.Center)).Children(func() {
 				myui.Text(locales.RuntimesEnableRuntime()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)
-				components.ToggleSwitch(rt.Settings.Enabled, "Toggle Runtime "+rt.Id, func() {
+				design.ToggleSwitch(rt.Settings.Enabled, "Toggle Runtime "+rt.Id, func() {
 					next := rt.Settings
 					next.Enabled = !next.Enabled
 					saveRuntimeSettings(s, st, rt.Id, next)
@@ -484,12 +484,12 @@ func renderRuntimeHero(s *shell.Shell, p components.Palette, st *Page, rt protoc
 		})
 }
 
-func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.RuntimeInfo) {
+func renderRuntimeAccountCard(s *shell.Shell, p design.Palette, rt protocol.RuntimeInfo) {
 	renderRuntimeGroup(locales.RuntimesAccount(), "", nil, p, func() {
 		if rt.Usage == nil {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
 				myui.Text(locales.RuntimesUnableToReadAccount()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
 				)
@@ -501,20 +501,20 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 			if rt.Usage.Ok != nil && len(rt.Usage.Ok.Windows) > 0 {
 				for i, win := range rt.Usage.Ok.Windows {
 					if i > 0 {
-						components.Divider(p)
+						design.Divider(p)
 					}
 					used := win.UsedPercent.Get()
 					left := math.Max(0, math.Min(100, 100-used))
 					myui.Column().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(6)).Children(func() {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
 							myui.Text(win.Label).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12.5),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
 							myui.Textf(locales.Runtimes0fUsed0fLeft(), used, left).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.TextColor(p.Muted),
 							)
@@ -536,7 +536,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 			if rt.Usage.Balance != nil {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 					myui.Text(rt.Usage.Balance.Provider).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
@@ -546,15 +546,15 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 						b := rt.Usage.Balance.Balances[0]
 						balText = fmt.Sprintf("%s %.2f", b.Currency, b.Amount.Get())
 					}
-					components.PillBadge(balText, p)
+					design.PillBadge(balText, p)
 				})
 				return
 			}
 		case protocol.AccountUsageStatusLoginRequired:
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Icon("warn", 14, p.WarnInk)
+				design.Icon("warn", 14, p.WarnInk)
 				myui.Text(locales.RuntimesSignInToThis()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.WarnInk),
 				)
@@ -563,7 +563,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 		}
 		myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
 			myui.Text(locales.RuntimesUnableToReadAccount()).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.TextColor(p.Muted),
 			)
@@ -571,7 +571,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p components.Palette, rt protocol.
 	})
 }
 
-func renderRuntimeRunStatsCard(s *shell.Shell, p components.Palette, st *Page, rt protocol.RuntimeInfo) {
+func renderRuntimeRunStatsCard(s *shell.Shell, p design.Palette, st *Page, rt protocol.RuntimeInfo) {
 	sessionsSlice := s.Bridge.Sessions()
 	var matching []protocol.SessionView
 	var totalRuns int64
@@ -596,13 +596,13 @@ func renderRuntimeRunStatsCard(s *shell.Shell, p components.Palette, st *Page, r
 			}).
 			Children(func() {
 				myui.Text(locales.RuntimesViewAllRuns()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)
-				components.Icon("next", 11, p.Faint)
+				design.Icon("next", 11, p.Faint)
 			})
 	}
 
@@ -610,7 +610,7 @@ func renderRuntimeRunStatsCard(s *shell.Shell, p components.Palette, st *Page, r
 		if len(matching) == 0 {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
 				myui.Text(locales.RuntimesNoRecentRunsOn()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.TextColor(p.Muted),
 				)
@@ -619,22 +619,22 @@ func renderRuntimeRunStatsCard(s *shell.Shell, p components.Palette, st *Page, r
 		}
 		myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(24)).Children(func() {
 			myui.Column().Style(style.Gap(2)).Children(func() {
-				myui.Text(locales.RuntimesSessions()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
-				myui.Textf("%d", len(matching)).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
+				myui.Text(locales.RuntimesSessions()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+				myui.Textf("%d", len(matching)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 			myui.Column().Style(style.Gap(2)).Children(func() {
-				myui.Text(locales.RuntimesTotalRuns()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
-				myui.Textf("%d", totalRuns).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
+				myui.Text(locales.RuntimesTotalRuns()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+				myui.Textf("%d", totalRuns).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 		})
 	})
 }
 
-func renderRuntimeGroup(title, note string, action func(), p components.Palette, body func()) {
+func renderRuntimeGroup(title, note string, action func(), p design.Palette, body func()) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(2), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			myui.Text(title).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Muted),
@@ -643,7 +643,7 @@ func renderRuntimeGroup(title, note string, action func(), p components.Palette,
 				action()
 			} else if note != "" {
 				myui.Text(note).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
@@ -661,7 +661,7 @@ func renderRuntimeGroup(title, note string, action func(), p components.Palette,
 	})
 }
 
-func renderSettingLineRow(title, hint string, last bool, p components.Palette, control func()) {
+func renderSettingLineRow(title, hint string, last bool, p design.Palette, control func()) {
 	attrs := []style.Attr{
 		style.Width(style.Percent(100)),
 		style.MinHeight(54),
@@ -676,14 +676,14 @@ func renderSettingLineRow(title, hint string, last bool, p components.Palette, c
 	myui.Row().Style(attrs...).Children(func() {
 		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 			myui.Text(title).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
 			)
 			if hint != "" {
 				myui.Text(hint).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
@@ -696,6 +696,6 @@ func renderSettingLineRow(title, hint string, last bool, p components.Palette, c
 
 // runtimeEmblem draws the Papertrails cardstock engine logo PNG when available,
 // falling back cleanly to a crisp geometric brand mark.
-func runtimeEmblem(runtimeID string, size float32, p components.Palette) myui.Element {
-	return components.EngineLogo(runtimeID, size, p)
+func runtimeEmblem(runtimeID string, size float32, p design.Palette) myui.Element {
+	return design.EngineLogo(runtimeID, size, p)
 }

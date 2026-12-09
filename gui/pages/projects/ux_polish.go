@@ -7,14 +7,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -78,11 +76,11 @@ func (pg *Page) composerSentCount(opts ChatComposerOptions) int {
 	return max(local, opts.Telemetry.Turns)
 }
 
-func renderComposerShortcutHint(p components.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions, zh bool) {
+func renderComposerShortcutHint(p design.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions, zh bool) {
 	pg.mu.Lock()
 	hintOpen := pg.ux.ShortcutHintOpen
 	pg.mu.Unlock()
-	chat.ShortcutHint(p, opts.Working, pg.composerSentCount(opts), hintOpen, zh, func() {
+	chat.ShortcutHint(p, opts.Working, pg.composerSentCount(opts), hintOpen, nil, zh, func() {
 		pg.mu.Lock()
 		pg.ux.ShortcutHintOpen = !pg.ux.ShortcutHintOpen
 		pg.mu.Unlock()
@@ -463,91 +461,4 @@ func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
 		pg.ChatDraft.Set(snap.Draft)
 	}
 	pg.bump(s)
-}
-
-func (pg *Page) sessionHasUnsentDraft(repo *RepoEntry, sid string, tabID workspace.TabID) bool {
-	if repo == nil {
-		return false
-	}
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
-	if strings.TrimSpace(pg.DraftBySessionID[sessionDraftKey(repo, sid)]) != "" {
-		return true
-	}
-	key := "sess:" + sid
-	if sid == "" && tabID != 0 {
-		key = fmt.Sprintf("repo:%s:tab:%d", repo.ID, tabID)
-	}
-	if ui := pg.SessionUI[key]; ui != nil && strings.TrimSpace(ui.Draft) != "" {
-		return true
-	}
-	return len(pg.ux.PastedSnippets[key]) > 0
-}
-
-func (pg *Page) renderOtherDraftsPill(p components.Palette, s *shell.Shell, activeRepo *RepoEntry, activeSID string, zh bool) {
-	pg.mu.Lock()
-	activeKey := sessionDraftKey(activeRepo, activeSID)
-	count := 0
-	var tRepo *RepoEntry
-	var tTab workspace.TabID
-	var tSID, tRT string
-	for _, r := range pg.Repos {
-		for _, sw := range r.Layout.Sessions {
-			sid := sw.SessionID()
-			dk := sessionDraftKey(r, sid)
-			if dk == activeKey {
-				continue
-			}
-			has := strings.TrimSpace(pg.DraftBySessionID[dk]) != ""
-			if !has {
-				uiKey := "sess:" + sid
-				if sid == "" && sw.Chat.ID != 0 {
-					uiKey = fmt.Sprintf("repo:%s:tab:%d", r.ID, sw.Chat.ID)
-				}
-				if ui := pg.SessionUI[uiKey]; ui != nil && strings.TrimSpace(ui.Draft) != "" {
-					has = true
-				}
-			}
-			if has {
-				count++
-				if tRepo == nil {
-					tRepo, tTab, tSID, tRT = r, sw.Chat.ID, sid, sw.Chat.Kind.Runtime
-				}
-			}
-		}
-	}
-	pg.mu.Unlock()
-	if count == 0 || tRepo == nil {
-		return
-	}
-	lbl := fmt.Sprintf("%d draft", count)
-	if count > 1 {
-		lbl = fmt.Sprintf("%d drafts", count)
-	}
-	if zh {
-		lbl = fmt.Sprintf("%d 份草稿", count)
-	}
-	myui.ButtonBase().
-		Label("chat-other-drafts-badge").
-		Style(style.Direction(style.Horizontal), style.Height(20), style.PaddingX(6), style.Gap(4), style.Align(style.Center), style.Radius(5), style.Background(p.WarnSoft), style.Cursor(style.CursorPointer)).
-		OnClick(func() {
-			var cwd string
-			pg.mu.Lock()
-			if sw := tRepo.Layout.ActiveSessionPtr(); sw != nil && sw.Chat.ID == tTab {
-				cwd = sw.CWD()
-			} else {
-				for _, sw := range tRepo.Layout.Sessions {
-					if sw.Chat.ID == tTab {
-						cwd = sw.CWD()
-						break
-					}
-				}
-			}
-			pg.mu.Unlock()
-			pg.activateSession(s, tRepo, tTab, tSID, cwd, tRT, false)
-		}).
-		Children(func() {
-			components.Icon("edit", 10, p.WarnInk)
-			myui.Text(lbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10), style.FontWeight(500), style.TextColor(p.WarnInk), style.SingleLine(true))
-		})
 }

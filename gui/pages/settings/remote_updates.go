@@ -8,12 +8,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -97,7 +97,7 @@ func (pg *Page) RevokeRemoteDevice(s *shell.Shell, deviceID string) error {
 	return err
 }
 
-func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p components.Palette, tailscale bool, pairCode string) {
+func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette, tailscale bool, pairCode string) {
 	status, errMsg := s.Bridge.Status()
 	myui.Column().
 		Label("settings-remote").
@@ -110,17 +110,17 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p components.Palette, t
 							locales.SettingsRemoteServerLanTailscale(),
 							locales.SettingsLoopbackByDefaultPair(),
 						)
-						components.Tag(string(s.Bridge.Mode())+" · "+string(status), components.TagToneInfo, p)
+						design.Tag(string(s.Bridge.Mode())+" · "+string(status), design.TagToneInfo, p)
 					})
 
 					if errMsg != "" {
-						myui.Text(locales.SettingsLastError()+errMsg).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
+						myui.Text(locales.SettingsLastError()+errMsg).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
 					}
 
 					myui.Row().
 						Style(
 							style.Padding(12),
-							style.Radius(components.DefaultRadii.LG),
+							style.Radius(design.DefaultRadii.LG),
 							style.Background(p.Side),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
@@ -129,17 +129,17 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p components.Palette, t
 						).
 						Children(func() {
 							myui.Text(locales.SettingsPairingCode()+pairCode).Style(
-								style.Font(components.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Accent))
+								style.Font(design.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Accent))
 							tsText := locales.SettingsEnableTailscale()
 							if tailscale {
 								tsText = locales.SettingsTailscaleActive()
 							}
 							if tailscale {
-								components.ActionButton(tsText, components.ButtonPrimary, p).Label("Enable Tailscale").OnClick(func() {
+								design.ActionButton(tsText, design.ButtonPrimary, p).Label("Enable Tailscale").OnClick(func() {
 									_ = pg.DisableRemotePairing(s)
 								})
 							} else {
-								components.ActionButton(tsText, components.ButtonSecondary, p).
+								design.ActionButton(tsText, design.ButtonSecondary, p).
 									Label("Enable Tailscale").
 									OnClick(func() {
 										_ = pg.EnableRemotePairing(s, true)
@@ -152,35 +152,35 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p components.Palette, t
 					remoteStatusText := ex.remoteStatusText
 					pg.extraMu.Unlock()
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.ActionButton(locales.SettingsRefreshStatus(), components.ButtonSecondary, p).Label("remote-refresh-status").OnClick(func() {
+						design.ActionButton(locales.SettingsRefreshStatus(), design.ButtonSecondary, p).Label("remote-refresh-status").OnClick(func() {
 							_ = pg.RefreshRemoteStatus(s)
 						})
-						components.ActionButton(locales.SettingsNewPairCode(), components.ButtonSecondary, p).Label("remote-create-pair").OnClick(func() {
+						design.ActionButton(locales.SettingsNewPairCode(), design.ButtonSecondary, p).Label("remote-create-pair").OnClick(func() {
 							_ = pg.CreateRemotePairCode(s)
 						})
 						devIn := myui.TextInput(ex.remoteDeviceID)
 						devIn.Placeholder("device-id")
 						devIn.Style(style.Width(140), style.Height(28), style.FontSize(12))
-						components.ActionButton(locales.SettingsRevokeDevice(), components.ButtonGhost, p).Label("remote-revoke-device").OnClick(func() {
+						design.ActionButton(locales.SettingsRevokeDevice(), design.ButtonGhost, p).Label("remote-revoke-device").OnClick(func() {
 							_ = pg.RevokeRemoteDevice(s, ex.remoteDeviceID.Get())
 						})
 					})
 					if remoteStatusText != "" {
-						myui.Text(remoteStatusText).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
+						myui.Text(remoteStatusText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
 					}
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(locales.SettingsRemoteGatewayUrl()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
-						components.TextField(pg.RemoteURLInput, "http://127.0.0.1:4193", p)
+						myui.Text(locales.SettingsRemoteGatewayUrl()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.TextField(pg.RemoteURLInput, "http://127.0.0.1:4193", p)
 					})
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(locales.SettingsBearerToken()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
-						components.TextField(pg.RemoteTokenInput, "vv_...", p)
+						myui.Text(locales.SettingsBearerToken()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.TextField(pg.RemoteTokenInput, "vv_...", p)
 					})
 
 					myui.Row().Style(style.Gap(8)).Children(func() {
-						components.ActionButton(locales.SettingsConnectRemote(), components.ButtonPrimary, p).Label("Connect Remote").OnClick(func() {
+						design.ActionButton(locales.SettingsConnectRemote(), design.ButtonPrimary, p).Label("Connect Remote").OnClick(func() {
 							url := strings.TrimSpace(pg.RemoteURLInput.Get())
 							tok := strings.TrimSpace(pg.RemoteTokenInput.Get())
 							if url != "" {
@@ -190,7 +190,7 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p components.Palette, t
 								s.Bump()
 							}
 						})
-						components.ActionButton(locales.SettingsSwitchToEmbedded(), components.ButtonSecondary, p).OnClick(func() {
+						design.ActionButton(locales.SettingsSwitchToEmbedded(), design.ButtonSecondary, p).OnClick(func() {
 							s.Bridge.Close()
 							s.Bridge.SetStatus(bridge.ConnReady, "")
 							s.Bump()
@@ -201,7 +201,7 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p components.Palette, t
 		})
 }
 
-func (pg *Page) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 	st := s.UpdateSnapshot()
 	caps := platform.DetectCapabilities()
 	feedLabel := st.FeedURL
@@ -224,28 +224,28 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 						Style(
 							style.Padding(12),
 							style.Gap(6),
-							style.Radius(components.DefaultRadii.LG),
+							style.Radius(design.DefaultRadii.LG),
 							style.Background(p.Side),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(locales.SettingsCurrentVersion()+st.CurrentVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
-							myui.Text(locales.SettingsPhase()+string(st.Phase)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted))
-							myui.Text(locales.SettingsUpdateFeed()+feedLabel).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
-							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
-							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text(locales.SettingsCurrentVersion()+st.CurrentVersion).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+							myui.Text(locales.SettingsPhase()+string(st.Phase)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted))
+							myui.Text(locales.SettingsUpdateFeed()+feedLabel).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							if st.BundlePath != "" {
-								myui.Text("Bundle: "+st.BundlePath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+								myui.Text("Bundle: "+st.BundlePath).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							}
 							if st.NextVersion != "" {
-								myui.Text(locales.SettingsAvailable()+st.NextVersion).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Accent))
+								myui.Text(locales.SettingsAvailable()+st.NextVersion).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Accent))
 							}
 						})
 
 					switch st.Phase {
 					case updater.UpdateChecking:
-						myui.Text(locales.SettingsUpdateChecking()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						myui.Text(locales.SettingsUpdateChecking()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
 					case updater.UpdateDownloading:
 						myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
@@ -254,51 +254,51 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 								st.Percent,
 								formatUpdateBytes(st.DownloadedBytes),
 								formatUpdateBytes(st.TotalBytes),
-							).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+							).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
 							myui.Box().
 								Style(
 									style.Width(style.Percent(100)),
 									style.Height(6),
-									style.Radius(components.DefaultRadii.SM),
+									style.Radius(design.DefaultRadii.SM),
 									style.Background(p.Side),
 								).
 								Children(func() {
 									myui.Box().Style(
 										style.Width(style.Percent(float32(st.Percent))),
 										style.Height(6),
-										style.Radius(components.DefaultRadii.SM),
+										style.Radius(design.DefaultRadii.SM),
 										style.Background(p.Accent),
 									)
 								})
 						})
 
 					case updater.UpdateVerifying:
-						myui.Text(locales.SettingsUpdateVerifying()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						myui.Text(locales.SettingsUpdateVerifying()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
 					case updater.UpdateInstalling:
-						myui.Text(locales.SettingsUpdateInstalling()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
+						myui.Text(locales.SettingsUpdateInstalling()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 
 					case updater.UpdateReady:
-						myui.Text(locales.SettingsUpdateReadyHint()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
+						myui.Text(locales.SettingsUpdateReadyHint()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
 						if len(st.Notes) > 0 {
 							myui.Column().
 								Style(
 									style.Padding(10),
 									style.Gap(4),
-									style.Radius(components.DefaultRadii.LG),
+									style.Radius(design.DefaultRadii.LG),
 									style.Background(p.Side),
 									style.BorderWidth(1),
 									style.BorderColor(p.Line),
 								).
 								Children(func() {
-									myui.Text(locales.SettingsUpdateNotes()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+									myui.Text(locales.SettingsUpdateNotes()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 									limit := min(len(st.Notes), 8)
 									for i := range limit {
 										myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
 											myui.Box().Style(style.PaddingTop(3), style.NoShrink(true)).Children(func() {
-												components.Icon("check", 11, p.Muted)
+												design.Icon("check", 11, p.Muted)
 											})
-											myui.Text(st.Notes[i]).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+											myui.Text(st.Notes[i]).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 										})
 									}
 								})
@@ -309,18 +309,18 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 						if st.ManualReason != "" {
 							detail = fmt.Sprintf("%s (%s)", detail, st.ManualReason)
 						}
-						myui.Text(detail).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.WarnInk))
+						myui.Text(detail).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.WarnInk))
 
 					case updater.UpdateError:
 						errMsg := st.ErrorMessage
 						if errMsg == "" {
 							errMsg = "update check failed"
 						}
-						myui.Text(errMsg).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Berry))
+						myui.Text(errMsg).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Berry))
 
 					case updater.UpdateIdle:
 						if st.CheckedAt > 0 {
-							myui.Text(locales.SettingsUpdateUpToDate()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							myui.Text(locales.SettingsUpdateUpToDate()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						}
 					}
 
@@ -328,7 +328,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						if st.Phase == updater.UpdateReady {
-							components.ActionButtonWithIcon("refresh", locales.SettingsUpdateRestartInstall(), components.ButtonPrimary, p).Label("Restart to Update").OnClick(func() {
+							design.ActionButtonWithIcon("refresh", locales.SettingsUpdateRestartInstall(), design.ButtonPrimary, p).Label("Restart to Update").OnClick(func() {
 								if err := s.InstallUpdateAndRestart(); err != nil {
 									s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
 								}
@@ -339,7 +339,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p components.Palette) {
 							st.Phase != updater.UpdateDownloading &&
 							st.Phase != updater.UpdateVerifying &&
 							st.Phase != updater.UpdateInstalling {
-							components.ActionButtonWithIcon("refresh", locales.SettingsCheckForUpdates(), components.ButtonPrimary, p).Label("Check for Updates").OnClick(func() {
+							design.ActionButtonWithIcon("refresh", locales.SettingsCheckForUpdates(), design.ButtonPrimary, p).Label("Check for Updates").OnClick(func() {
 								s.CheckForUpdates()
 								s.Bump()
 							})
@@ -362,23 +362,23 @@ func formatUpdateBytes(n int64) string {
 	}
 }
 
-func detectReleaseChannel(st updater.UpdateSnapshot, zh bool) (string, components.TagTone, string, components.TagTone) {
+func detectReleaseChannel(st updater.UpdateSnapshot, zh bool) (string, design.TagTone, string, design.TagTone) {
 	isAlpha := strings.Contains(strings.ToLower(st.CurrentVersion), "alpha") || strings.Contains(strings.ToLower(st.BundlePath), "alpha")
-	chLbl, chTone := zhOr(zh, "Stable 正式通道", "Stable Channel"), components.TagToneOk
+	chLbl, chTone := zhOr(zh, "Stable 正式通道", "Stable Channel"), design.TagToneOk
 	if isAlpha {
-		chLbl, chTone = zhOr(zh, "Alpha 预览通道", "Alpha Channel"), components.TagToneWait
+		chLbl, chTone = zhOr(zh, "Alpha 预览通道", "Alpha Channel"), design.TagToneWait
 	}
 	switch {
 	case strings.HasPrefix(st.FeedURL, "file://"):
-		return chLbl, chTone, zhOr(zh, "本地 Feed (file://)", "Local Feed"), components.TagToneInfo
+		return chLbl, chTone, zhOr(zh, "本地 Feed (file://)", "Local Feed"), design.TagToneInfo
 	case strings.HasPrefix(st.FeedURL, "http://") || strings.HasPrefix(st.FeedURL, "https://"):
-		return chLbl, chTone, zhOr(zh, "远程 Feed 已就绪", "Remote Feed Active"), components.TagToneOk
+		return chLbl, chTone, zhOr(zh, "远程 Feed 已就绪", "Remote Feed Active"), design.TagToneOk
 	default:
-		return chLbl, chTone, zhOr(zh, "本地 Feed 未配置", "Feed Unconfigured"), components.TagToneNeutral
+		return chLbl, chTone, zhOr(zh, "本地 Feed 未配置", "Feed Unconfigured"), design.TagToneNeutral
 	}
 }
 
-func (pg *Page) renderUpdateEnvBadges(s *shell.Shell, p components.Palette, st updater.UpdateSnapshot) {
+func (pg *Page) renderUpdateEnvBadges(s *shell.Shell, p design.Palette, st updater.UpdateSnapshot) {
 	chLbl, chTone, feedLbl, feedTone := detectReleaseChannel(st, isZhLocale(s))
 	ver := st.CurrentVersion
 	if ver == "" {
@@ -387,13 +387,13 @@ func (pg *Page) renderUpdateEnvBadges(s *shell.Shell, p components.Palette, st u
 	myui.Row().Label("settings-update-env-badges").
 		Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).
 		Children(func() {
-			components.Tag(chLbl, chTone, p)
-			components.PillBadge("v"+ver, p)
-			components.Tag(feedLbl, feedTone, p)
+			design.Tag(chLbl, chTone, p)
+			design.PillBadge("v"+ver, p)
+			design.Tag(feedLbl, feedTone, p)
 		})
 }
 
-func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p components.Palette, _ updater.UpdateSnapshot) {
+func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p design.Palette, _ updater.UpdateSnapshot) {
 	ux := pg.ux
 	pg.uxMu.Lock()
 	open := ux.updateNotesHighlighted
@@ -402,7 +402,7 @@ func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p components.Palette
 	if open {
 		lbl = zhOr(isZhLocale(s), "收起变更", "Hide Changes")
 	}
-	components.ActionButtonWithIcon("info", lbl, components.ButtonSecondary, p).Label("settings-update-view-notes").OnClick(func() {
+	design.ActionButtonWithIcon("info", lbl, design.ButtonSecondary, p).Label("settings-update-view-notes").OnClick(func() {
 		pg.uxMu.Lock()
 		ux.updateNotesHighlighted = !ux.updateNotesHighlighted
 		pg.uxMu.Unlock()
@@ -410,7 +410,7 @@ func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p components.Palette
 	})
 }
 
-func (pg *Page) renderUpdateChangelogHighlight(s *shell.Shell, p components.Palette, st updater.UpdateSnapshot) {
+func (pg *Page) renderUpdateChangelogHighlight(s *shell.Shell, p design.Palette, st updater.UpdateSnapshot) {
 	ux := pg.ux
 	pg.uxMu.Lock()
 	open := ux.updateNotesHighlighted
@@ -427,14 +427,14 @@ func (pg *Page) renderUpdateChangelogHighlight(s *shell.Shell, p components.Pale
 		}
 	}
 	myui.Column().Label("settings-update-notes-highlighted").
-		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(6), style.Radius(components.DefaultRadii.LG),
+		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(6), style.Radius(design.DefaultRadii.LG),
 			style.Background(p.Selected), style.BorderWidth(1, 1, 1, 3), style.BorderColor(p.Accent)).
 		Children(func() {
-			myui.Text(zhOr(zh, "本次修复与变更要点", "Highlighted Fix Notes")).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+			myui.Text(zhOr(zh, "本次修复与变更要点", "Highlighted Fix Notes")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 			for _, note := range notes {
 				myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
-					myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() { components.Icon("check", 11.5, p.Accent) })
-					myui.Text(note).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+					myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() { design.Icon("check", 11.5, p.Accent) })
+					myui.Text(note).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 				})
 			}
 		})

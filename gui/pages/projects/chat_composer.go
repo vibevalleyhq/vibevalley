@@ -4,11 +4,11 @@ import (
 	"strings"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 // ChatComposerOptions parameterizes ChatComposer, Model/Mode Popovers, and FloatingTaskHud.
@@ -198,9 +198,9 @@ func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func
 		return
 	}
 	if open {
-		s.Env.Layers.Push(components.LayerEntry{
+		s.Env.Layers.Push(design.LayerEntry{
 			ID:             id,
-			Kind:           components.LayerPopover,
+			Kind:           design.LayerPopover,
 			CloseOnEscape:  true,
 			CloseOnOutside: true,
 			OnDismiss:      onClose,
@@ -210,8 +210,8 @@ func syncComposerPopoverLayer(s *shell.Shell, id string, open bool, onClose func
 	}
 }
 
-// FloatingTaskHud renders the top-right floating task radar pill or expanded card via `gui/components/biz/chat`.
-func FloatingTaskHud(p components.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions) {
+// FloatingTaskHud renders the top-right floating task radar pill or expanded card via `gui/components/chat`.
+func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatComposerOptions) {
 	if !opts.HudSummary.HasContent {
 		return
 	}
@@ -358,8 +358,8 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 	}
 }
 
-// ChatComposer renders the persistent multi-line composer card + footer by assembling `gui/components/biz/chat.Composer`.
-func ChatComposer(p components.Palette, s *shell.Shell, pg *Page) {
+// ChatComposer renders the persistent multi-line composer card + footer by assembling `gui/components/chat.Composer`.
+func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 	readOpts := func() ChatComposerOptions {
 		if s != nil && s.Rev != nil {
 			_ = s.Rev.Get()
@@ -610,10 +610,6 @@ func ChatComposer(p components.Palette, s *shell.Shell, pg *Page) {
 		},
 		OnArchiveSession: func() {
 			pg.archiveActiveSessionWithUndo(s)
-		},
-		RenderFooterLeftSlot: func() {
-			opts := readOpts()
-			pg.renderOtherDraftsPill(p, s, opts.Repo, opts.SessionID, s != nil && s.Locale == protocol.LocaleZh)
 		},
 	})
 }

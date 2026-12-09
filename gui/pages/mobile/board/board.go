@@ -11,15 +11,15 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymobile "github.com/egoist/mygo/ui/mobile"
-	"vibevalley.dev/vibevalley/gui/components/biz/blocks"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	"vibevalley.dev/vibevalley/gui/components/blocks"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	uimobile "vibevalley.dev/vibevalley/kit/ui/mobile"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -67,21 +67,18 @@ func (sc *Screen) Render(s *shell.Shell) {
 					style.NoShrink(true),
 				).
 				Children(func() {
-					components.TextField(sc.newIssueTitle, locales.MobileNewIssuePlaceholder(), p).
+					design.TextField(sc.newIssueTitle, locales.MobileNewIssuePlaceholder(), p).
 						OnSubmit(func() {
 							sc.createIssue(s)
 						}).
 						Label("mobile-new-issue-input").
 						Style(style.Grow(1))
-					myui.Dynamic(func() {
-						busy := sc.creating.Get()
-						components.ActionButton(locales.MobileCreateIssueAction(), components.ButtonPrimary, p).
-							Label("mobile-create-issue-btn").
-							Disabled(busy).
-							OnClick(func() {
-								sc.createIssue(s)
-							})
-					})
+					design.ActionButton(locales.MobileCreateIssueAction(), design.ButtonPrimary, p).
+						Label("mobile-create-issue-btn").
+						Disabled(sc.creating).
+						OnClick(func() {
+							sc.createIssue(s)
+						})
 				})
 
 			myui.Dynamic(func() {
@@ -107,12 +104,12 @@ func (sc *Screen) Render(s *shell.Shell) {
 						for idx, st := range boardLanes {
 							laneIdx := idx
 							count := countByStatus(allIssues, st)
-							variant := components.ButtonSecondary
+							variant := design.ButtonSecondary
 							if laneIdx == activeLaneIdx {
-								variant = components.ButtonPrimary
+								variant = design.ButtonPrimary
 							}
 							lbl := fmt.Sprintf("%s (%d)", blocks.IssueStatusLabel(st), count)
-							components.ActionButton(lbl, variant, p).
+							design.ActionButton(lbl, variant, p).
 								Label("mobile-lane-tab-" + string(st)).
 								OnClick(func() {
 									sc.lanePage.Set(laneIdx)
@@ -124,7 +121,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 
 			mymobile.PageView(sc.lanePage, len(boardLanes), func(pageIdx int) {
 				laneStatus := boardLanes[pageIdx]
-				myui.Dynamic(func() {
+				laneIssuesMemo := myui.NewMemoFunc(func() []protocol.Issue {
 					_ = s.Store.BoardSeq.Get()
 					_ = s.Store.Rev.Get()
 					boardSlice := s.Store.Bridge.Board()
@@ -136,21 +133,26 @@ func (sc *Screen) Render(s *shell.Shell) {
 							}
 						}
 					}
-					if len(laneIssues) == 0 {
-						uimobile.EmptyState("issues", locales.BoardLaneEmpty(blocks.IssueStatusLabel(laneStatus)), p)
-						return
-					}
-					components.ScrollContainer(p, func() {
+					return laneIssues
+				}, nil)
+				hasIssues := myui.NewMemo(func() bool {
+					return len(laneIssuesMemo.Get()) > 0
+				})
+				myui.Show(hasIssues, func() {
+					design.ScrollContainer(p, func() {
 						myui.Column().
 							Label("mobile-lane-list-"+string(laneStatus)).
 							Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
 							Children(func() {
-								for i := range laneIssues {
-									iss := laneIssues[i]
+								myui.For(laneIssuesMemo, func(iss protocol.Issue) protocol.IssueId {
+									return iss.Id
+								}, func(iss protocol.Issue) {
 									sc.renderIssueCard(s, iss, p)
-								}
+								})
 							})
 					})
+				}, func() {
+					shell.EmptyState("issues", locales.BoardLaneEmpty(blocks.IssueStatusLabel(laneStatus)), p)
 				})
 			}).Style(style.Grow(1), style.Width(style.Fill))
 
@@ -158,30 +160,30 @@ func (sc *Screen) Render(s *shell.Shell) {
 		})
 }
 
-func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p components.Palette) {
-	uimobile.TapCard("mobile-issue-card-"+iss.Id, p, func() {
+func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p design.Palette) {
+	shell.TapCard("mobile-issue-card-"+iss.Id, p, func() {
 		myui.Row().
 			Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					blocks.IssueStatusMark(iss.Status, 14, p)
 					myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
-						style.Font(components.DefaultTypography.Mono),
+						style.Font(design.DefaultTypography.Mono),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)
 				})
-				components.PillBadge(blocks.IssueStatusLabel(iss.Status), p)
+				design.PillBadge(blocks.IssueStatusLabel(iss.Status), p)
 			})
 		myui.Text(iss.Title).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(14),
 			style.FontWeight(600),
 			style.TextColor(p.Ink),
 		)
 		if iss.Repo != nil && *iss.Repo != "" {
 			myui.Text(*iss.Repo).Style(
-				style.Font(components.DefaultTypography.Mono),
+				style.Font(design.DefaultTypography.Mono),
 				style.FontSize(11.5),
 				style.TextColor(p.Muted),
 			)
@@ -191,26 +193,26 @@ func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p componen
 	})
 }
 
-func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
-	uimobile.BottomSheet(s.IssueDetailOpen, locales.MobileOpenIssueAction(), []float32{0.65, 0.92}, p, func() {
-		myui.Dynamic(func() {
-			_ = s.Store.BoardSeq.Get()
-			selID := s.SelectedIssueID.Get()
-			var found *protocol.Issue
-			if b := s.Store.Bridge.Board(); b != nil {
-				for i := range b.Issues {
-					if b.Issues[i].Id == selID {
-						found = &b.Issues[i]
-						break
+func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p design.Palette) {
+	shell.BottomSheet(s.IssueDetailOpen, locales.MobileOpenIssueAction(), []float32{0.65, 0.92}, p, func() {
+		design.ScrollContainer(p, func() {
+			myui.Dynamic(func() {
+				_ = s.Store.BoardSeq.Get()
+				selID := s.SelectedIssueID.Get()
+				var found *protocol.Issue
+				if b := s.Store.Bridge.Board(); b != nil {
+					for i := range b.Issues {
+						if b.Issues[i].Id == selID {
+							found = &b.Issues[i]
+							break
+						}
 					}
 				}
-			}
-			if found == nil {
-				uimobile.EmptyState("issues", locales.MobileOpenIssueAction(), p)
-				return
-			}
-			iss := *found
-			components.ScrollContainer(p, func() {
+				if found == nil {
+					shell.EmptyState("issues", locales.MobileOpenIssueAction(), p)
+					return
+				}
+				iss := *found
 				myui.Column().
 					Label("mobile-issue-detail").
 					Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
@@ -218,13 +220,13 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 						myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 							blocks.IssueStatusMark(iss.Status, 16, p)
 							myui.Text(fmt.Sprintf("#%d · %s", iss.Number, blocks.IssueStatusLabel(iss.Status))).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(12.5),
 								style.TextColor(p.Muted),
 							)
 						})
 						myui.Text(iss.Title).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(17),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
@@ -238,7 +240,7 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 							myui.Box().Label("mobile-issue-acceptance").Style(
 								style.Width(style.Fill),
 								style.Padding(10),
-								style.Radius(components.DefaultRadii.LG),
+								style.Radius(design.DefaultRadii.LG),
 								style.Background(p.Side),
 							).Children(func() {
 								bizboard.AcceptanceProgressMark(p, *iss.Acceptance)
@@ -254,7 +256,7 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 							myui.Box().Label("mobile-issue-answer").Style(
 								style.Width(style.Fill),
 								style.Padding(12),
-								style.Radius(components.DefaultRadii.LG),
+								style.Radius(design.DefaultRadii.LG),
 								style.Background(p.Side),
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
@@ -273,9 +275,9 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 							})
 						}
 						nextSt := nextStatusFor(iss.Status)
-						components.ActionButton(
+						design.ActionButton(
 							locales.MobileMoveNextStatus()+" · "+blocks.IssueStatusLabel(nextSt),
-							components.ButtonPrimary,
+							design.ButtonPrimary,
 							p,
 						).Label("mobile-advance-issue-btn").OnClick(func() {
 							sc.advanceIssue(s, iss.Id, nextSt)
@@ -286,7 +288,7 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p components.Palette) {
 	})
 }
 
-func (sc *Screen) renderIssueStageAndHero(iss protocol.Issue, p components.Palette) {
+func (sc *Screen) renderIssueStageAndHero(iss protocol.Issue, p design.Palette) {
 	nowMs := time.Now().UnixMilli()
 	var sinceMs int64
 	if iss.Stage.Since != nil {
@@ -321,23 +323,23 @@ func (sc *Screen) renderIssueStageAndHero(iss protocol.Issue, p components.Palet
 		return
 	}
 	var stageLabel string
-	var tone components.TagTone
+	var tone design.TagTone
 	switch iss.Stage.State {
 	case protocol.IssueStageKindAsking:
-		stageLabel, tone = locales.CommonAsking(), components.TagToneWait
+		stageLabel, tone = locales.CommonAsking(), design.TagToneWait
 	case protocol.IssueStageKindStuck:
-		stageLabel, tone = locales.BoardStuck(), components.TagToneBad
+		stageLabel, tone = locales.BoardStuck(), design.TagToneBad
 	case protocol.IssueStageKindReviewing:
-		stageLabel, tone = locales.SharedStatusInReview(), components.TagToneOk
+		stageLabel, tone = locales.SharedStatusInReview(), design.TagToneOk
 	}
 	if stageLabel != "" {
 		myui.Row().Label("mobile-issue-stage-status").Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-			components.Tag(stageLabel, tone, p)
+			design.Tag(stageLabel, tone, p)
 		})
 	}
 }
 
-func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p components.Palette) {
+func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p design.Palette) {
 	assignee := ""
 	if iss.Owner != nil && strings.TrimSpace(iss.Owner.Id) != "" {
 		assignee = strings.TrimSpace(iss.Owner.Id)
@@ -360,10 +362,10 @@ func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p components.Palette)
 				if assignee != "" {
 					myui.Row().Label("mobile-issue-assignee").Style(
 						style.Align(style.Center), style.Gap(5), style.PaddingX(8), style.PaddingY(3),
-						style.Radius(components.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+						style.Radius(design.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 					).Children(func() {
-						components.AgentAvatar(assignee, "worker", 16, p)
-						myui.Text(assignee).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+						design.AgentAvatar(assignee, "worker", 16, p)
+						myui.Text(assignee).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
 					})
 				}
 				if startStr != "" || dueStr != "" {
@@ -375,10 +377,10 @@ func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p components.Palette)
 					}
 					myui.Row().Label("mobile-issue-dates").Style(
 						style.Align(style.Center), style.Gap(4), style.PaddingX(8), style.PaddingY(3),
-						style.Radius(components.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+						style.Radius(design.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 					).Children(func() {
-						components.Icon("calendar", 11, p.Muted)
-						myui.Text(dateLbl).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+						design.Icon("calendar", 11, p.Muted)
+						myui.Text(dateLbl).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 					})
 				}
 			})
@@ -386,7 +388,7 @@ func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p components.Palette)
 		if len(iss.Tags) > 0 {
 			myui.Row().Label("mobile-issue-tags").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				for _, tg := range iss.Tags {
-					components.PillBadge(tg, p)
+					design.PillBadge(tg, p)
 				}
 			})
 		}

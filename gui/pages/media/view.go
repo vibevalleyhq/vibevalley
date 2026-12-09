@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -45,16 +45,16 @@ func (pg *Page) Render(s *shell.Shell) {
 		})
 }
 
-func (pg *Page) renderScrollBody(p components.Palette, s *shell.Shell) {
+func (pg *Page) renderScrollBody(p design.Palette, s *shell.Shell) {
 	mode, filtered, selectedRow := pg.snapshotRows(s)
 	if len(filtered) == 0 {
 		myui.Column().
 			Label("media-empty-state").
 			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.PaddingY(40)).
 			Children(func() {
-				components.Icon("media", 26, p.Faint)
+				design.Icon("media", 26, p.Faint)
 				myui.Text(locales.MediaNoMediaJobsMatch()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.TextColor(p.Muted),
 				)
@@ -74,19 +74,19 @@ type segOption struct {
 	Text  string
 }
 
-func renderSegmented(p components.Palette, activeID string, opts []segOption, onPick func(string)) {
-	segOpts := make([]components.SegmentedOption, len(opts))
+func renderSegmented(p design.Palette, activeID string, opts []segOption, onPick func(string)) {
+	segOpts := make([]design.SegmentedOption, len(opts))
 	for i, o := range opts {
-		segOpts[i] = components.SegmentedOption{
+		segOpts[i] = design.SegmentedOption{
 			ID:        o.ID,
 			Label:     o.Text,
 			TestLabel: o.Label,
 		}
 	}
-	components.SegmentedControl(segOpts, activeID, onPick, p)
+	design.SegmentedControl(segOpts, activeID, onPick, p)
 }
 
-func (pg *Page) renderHeaderAndBanners(p components.Palette, s *shell.Shell) {
+func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 	ops := s.Bridge.Ops()
 	summary := ops.MediaSummary
 	pg.mu.Lock()
@@ -112,9 +112,9 @@ func (pg *Page) renderHeaderAndBanners(p components.Palette, s *shell.Shell) {
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Icon("media", 14, p.Accent)
+				design.Icon("media", 14, p.Accent)
 				myui.Text(locales.MediaMediaLibrary()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
@@ -133,22 +133,22 @@ func (pg *Page) renderHeaderAndBanners(p components.Palette, s *shell.Shell) {
 					pg.bump(s)
 				})
 				myui.Box().Style(style.Width(190), style.NoShrink(true)).Children(func() {
-					components.SearchFieldWithHint(pg.Search, locales.MediaSearchMediaJobs(), "", p)
+					design.SearchFieldWithHint(pg.Search, locales.MediaSearchMediaJobs(), "", p)
 				})
 			})
 
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.ActionButtonWithIcon("add", locales.MediaCreateMedia(), components.ButtonPrimary, p).OnClick(func() {
+				design.ActionButtonWithIcon("add", locales.MediaCreateMedia(), design.ButtonPrimary, p).OnClick(func() {
 					pg.mu.Lock()
 					pg.StudioOpen = !studioOpen
 					pg.mu.Unlock()
 					pg.bump(s)
 				})
-				components.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButtonWithIcon("call", locales.MediaVerifyMoss(), design.ButtonSecondary, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointVoiceMossVerify.Op(), nil, locales.MediaMossVoiceVerificationRequested())
 				})
 				if summary.ActiveCount > 0 {
-					components.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, locales.MediaActive()), components.TagToneWait, p)
+					design.Tag(fmt.Sprintf("%d %s", summary.ActiveCount, locales.MediaActive()), design.TagToneWait, p)
 				}
 				renderSegmented(p, string(mode), []segOption{
 					{ID: string(ViewGrid), Label: "media-mode-grid", Text: locales.MediaGrid()},
@@ -166,7 +166,7 @@ func (pg *Page) renderHeaderAndBanners(p components.Palette, s *shell.Shell) {
 		pg.renderCreateStudio(p, s)
 	}
 	if lastStatus != "" {
-		components.NoticeStrip("info", lastStatus, locales.CommonDismiss(), components.TagToneInfo, func() {
+		design.NoticeStrip("info", lastStatus, locales.CommonDismiss(), design.TagToneInfo, func() {
 			pg.mu.Lock()
 			pg.LastStatus = ""
 			pg.mu.Unlock()
@@ -175,7 +175,7 @@ func (pg *Page) renderHeaderAndBanners(p components.Palette, s *shell.Shell) {
 	}
 }
 
-func (pg *Page) renderGrid(p components.Palette, s *shell.Shell, rows []jobViewRow, selected *jobViewRow) {
+func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, selected *jobViewRow) {
 	myui.Row().Label("media-grid").Style(style.Gap(12), style.Wrap(true)).Children(func() {
 		for _, row := range rows {
 			cur := row
@@ -194,7 +194,7 @@ func (pg *Page) renderGrid(p components.Palette, s *shell.Shell, rows []jobViewR
 					style.Background(p.Card),
 					style.BorderWidth(1),
 					style.BorderColor(border),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
 					style.Overflow(style.Clip),
 					style.Cursor(style.CursorPointer),
@@ -215,8 +215,8 @@ func (pg *Page) renderGrid(p components.Palette, s *shell.Shell, rows []jobViewR
 							style.Background(previewBg),
 						).
 						Children(func() {
-							components.Icon(cur.KindIcon, 22, p.Muted)
-							components.Tag(statusDisplay(badgeText), badgeTone, p)
+							design.Icon(cur.KindIcon, 22, p.Muted)
+							design.Tag(statusDisplay(badgeText), badgeTone, p)
 						})
 
 					myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
@@ -228,8 +228,8 @@ func (pg *Page) renderGrid(p components.Palette, s *shell.Shell, rows []jobViewR
 							style.Width(style.Percent(100)),
 							style.MinWidth(0),
 							style.MaxLines(2),
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(components.DefaultTypography.SizeSM.Size),
+							style.Font(design.DefaultTypography.Sans),
+							style.FontSize(design.DefaultTypography.SizeSM.Size),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
@@ -237,12 +237,12 @@ func (pg *Page) renderGrid(p components.Palette, s *shell.Shell, rows []jobViewR
 							myui.Text(cur.Model).Style(
 								style.Grow(1),
 								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(11),
 								style.TextColor(p.Muted),
 								style.SingleLine(true),
 							)
-							components.PillBadge(cur.KindLabel, p)
+							design.PillBadge(cur.KindLabel, p)
 						})
 					})
 				})
@@ -250,7 +250,7 @@ func (pg *Page) renderGrid(p components.Palette, s *shell.Shell, rows []jobViewR
 	})
 }
 
-func (pg *Page) renderList(p components.Palette, s *shell.Shell, rows []jobViewRow, selected *jobViewRow) {
+func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, selected *jobViewRow) {
 	myui.Column().Label("media-list").Style(style.Grow(1), style.Gap(8)).Children(func() {
 		for _, row := range rows {
 			cur := row
@@ -274,7 +274,7 @@ func (pg *Page) renderList(p components.Palette, s *shell.Shell, rows []jobViewR
 					style.Background(bg),
 					style.BorderWidth(1),
 					style.BorderColor(border),
-					style.Radius(components.DefaultRadii.MD),
+					style.Radius(design.DefaultRadii.MD),
 					style.Shadow(style.BoxShadow{X: 0, Y: 1, Blur: 3, Color: p.Float}),
 					style.Cursor(style.CursorPointer),
 				).
@@ -286,29 +286,29 @@ func (pg *Page) renderList(p components.Palette, s *shell.Shell, rows []jobViewR
 				}).
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						components.Icon(cur.KindIcon, 14, p.Muted)
-						components.PillBadge(cur.KindLabel, p)
+						design.Icon(cur.KindIcon, 14, p.Muted)
+						design.PillBadge(cur.KindLabel, p)
 						myui.Text(cur.Prompt).Style(
-							style.Font(components.DefaultTypography.Sans),
-							style.FontSize(components.DefaultTypography.SizeSM.Size),
+							style.Font(design.DefaultTypography.Sans),
+							style.FontSize(design.DefaultTypography.SizeSM.Size),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
 					})
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						myui.Text(cur.Model).Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(11),
 							style.TextColor(p.Faint),
 						)
-						components.Tag(statusDisplay(badgeText), badgeTone, p)
+						design.Tag(statusDisplay(badgeText), badgeTone, p)
 					})
 				})
 		}
 	})
 }
 
-func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
+func (pg *Page) renderCreateStudio(p design.Palette, s *shell.Shell) {
 	myui.Column().
 		Label("media-create-studio").
 		Style(
@@ -322,11 +322,11 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				pInp := components.TextField(pg.PromptInput, locales.MediaPromptSpeechScriptOr(), p)
+				pInp := design.TextField(pg.PromptInput, locales.MediaPromptSpeechScriptOr(), p)
 				pInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				vInp := components.TextField(pg.VoiceInput, locales.MediaVoiceId(), p)
+				vInp := design.TextField(pg.VoiceInput, locales.MediaVoiceId(), p)
 				vInp.Style(style.Width(116), style.Height(30))
-				fInp := components.TextField(pg.PathInput, locales.MediaFilePathOrAttachment(), p)
+				fInp := design.TextField(pg.PathInput, locales.MediaFilePathOrAttachment(), p)
 				fInp.Style(style.Width(210), style.Height(30))
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -349,7 +349,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					return "sample-input"
 				}
 
-				components.ActionButtonWithIcon("image", locales.MediaGenerateImage(), components.ButtonPrimary, p).OnClick(func() {
+				design.ActionButtonWithIcon("image", locales.MediaGenerateImage(), design.ButtonPrimary, p).OnClick(func() {
 					req := protocol.MediaImageRequest{
 						Id:     pg.nextID("img"),
 						Prompt: promptOf("Papertrails workshop illustration"),
@@ -360,7 +360,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaImageCreate.Op(), req, locales.MediaImageJobSubmitted())
 				})
 
-				components.ActionButtonWithIcon("call", locales.MediaGenerateSpeech(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButtonWithIcon("call", locales.MediaGenerateSpeech(), design.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaSpeechRequest{
 						Id:         pg.nextID("tts"),
 						Text:       promptOf("Hello from VibeValley"),
@@ -372,7 +372,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaSpeechCreate.Op(), req, locales.MediaSpeechJobSubmitted())
 				})
 
-				components.ActionButtonWithIcon("audio", locales.MediaDialogue(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButtonWithIcon("audio", locales.MediaDialogue(), design.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaSpeakersRequest{
 						Id:         pg.nextID("dlg"),
 						Connection: "default",
@@ -384,7 +384,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaDialogueCreate.Op(), req, locales.MediaDialogueJobSubmitted())
 				})
 
-				components.ActionButton(locales.MediaDesignVoice(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaDesignVoice(), design.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaVoiceDesignRequest{
 						Id:          pg.nextID("vd"),
 						Connection:  "default",
@@ -396,7 +396,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaVoiceDesignCreate.Op(), req, locales.MediaVoiceDesignJobSubmitted())
 				})
 
-				components.ActionButton(locales.MediaCloneVoice(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaCloneVoice(), design.ButtonSecondary, p).OnClick(func() {
 					name := voiceOf()
 					req := protocol.MediaCloneRequest{
 						Id:         pg.nextID("clone"),
@@ -408,7 +408,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaCloneCreate.Op(), req, locales.MediaVoiceCloneJobSubmitted())
 				})
 
-				components.ActionButton(locales.MediaTranscribe(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaTranscribe(), design.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaTranscriptionRequest{
 						Id:         pg.nextID("asr"),
 						Connection: "default",
@@ -418,7 +418,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaTranscriptionCreate.Op(), req, locales.MediaTranscriptionJobSubmitted())
 				})
 
-				components.ActionButtonWithIcon("understand", locales.MediaUnderstand(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButtonWithIcon("understand", locales.MediaUnderstand(), design.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaUnderstandingRequest{
 						Id:              pg.nextID("und"),
 						Prompt:          promptOf("Summarize key frames"),
@@ -430,7 +430,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaUnderstandingCreate.Op(), req, locales.MediaUnderstandingJobSubmitted())
 				})
 
-				components.ActionButton(locales.MediaAuthorizeUpload(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaAuthorizeUpload(), design.ButtonSecondary, p).OnClick(func() {
 					req := protocol.MediaUnderstandingAuthorizationRequest{
 						Id:              pg.nextID("und-auth"),
 						Prompt:          promptOf("Analyze uploaded media"),
@@ -443,13 +443,13 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 					pg.callOp(s, protocol.EndpointMediaUnderstandingAuthorize.Op(), req, locales.MediaUnderstandingUploadAuthorized())
 				})
 
-				components.ActionButton(locales.MediaAddToLibrary(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaAddToLibrary(), design.ButtonSecondary, p).OnClick(func() {
 					pth := pathOf()
 					req := protocol.LibraryAddRequest{Path: &pth}
 					pg.callOp(s, protocol.EndpointLibraryItemAdd.Op(), req, locales.MediaAddedToLibrary())
 				})
 
-				components.ActionButton(locales.MediaAdoptInput(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.MediaAdoptInput(), design.ButtonGhost, p).OnClick(func() {
 					req := protocol.MediaInputAdoptInput{Attachment: pathOf()}
 					pg.callOp(s, protocol.EndpointMediaInputAdopt.Op(), req, locales.MediaAttachmentAdoptedAsMedia())
 				})
@@ -457,7 +457,7 @@ func (pg *Page) renderCreateStudio(p components.Palette, s *shell.Shell) {
 		})
 }
 
-func (pg *Page) renderInspector(p components.Palette, s *shell.Shell, selected *jobViewRow) {
+func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobViewRow) {
 	myui.Column().
 		Label("media-inspector").
 		Style(
@@ -473,17 +473,17 @@ func (pg *Page) renderInspector(p components.Palette, s *shell.Shell, selected *
 		).
 		Children(func() {
 			myui.Text(locales.MediaInspector()).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(components.DefaultTypography.SizeBase.Size),
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(design.DefaultTypography.SizeBase.Size),
 				style.FontWeight(600),
 				style.TextColor(p.Ink),
 			)
-			components.Divider(p)
+			design.Divider(p)
 
 			if selected == nil {
 				myui.Text(locales.MediaSelectAMediaJob()).Style(
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(components.DefaultTypography.SizeXS.Size),
+					style.Font(design.DefaultTypography.Sans),
+					style.FontSize(design.DefaultTypography.SizeXS.Size),
 					style.TextColor(p.Faint),
 				)
 				return
@@ -491,15 +491,15 @@ func (pg *Page) renderInspector(p components.Palette, s *shell.Shell, selected *
 
 			badgeText, badgeTone := statusBadge(selected.Phase)
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				components.Tag(statusDisplay(badgeText), badgeTone, p)
-				components.PillBadge(selected.KindLabel, p)
+				design.Tag(statusDisplay(badgeText), badgeTone, p)
+				design.PillBadge(selected.KindLabel, p)
 			})
 
 			myui.Column().
 				Style(
 					style.Padding(12),
 					style.Gap(10),
-					style.Radius(components.DefaultRadii.MD),
+					style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Card),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -522,40 +522,40 @@ func (pg *Page) renderInspector(p components.Palette, s *shell.Shell, selected *
 				jobPrompt = jobID
 			}
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
-				components.ActionButton(locales.MediaDownload(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaDownload(), design.ButtonSecondary, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaJobDownload.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaDownloadTriggered())
 				})
-				components.ActionButton(locales.MediaCancelJob(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaCancelJob(), design.ButtonSecondary, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaJobCancel.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaJobCanceled())
 				})
-				components.ActionButton(locales.MediaPreviewRelease(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.MediaPreviewRelease(), design.ButtonGhost, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaJobPreviewRelease.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaReleasePreviewReady())
 				})
-				components.ActionButton(locales.MediaRelease(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.MediaRelease(), design.ButtonSecondary, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaJobRelease.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaJobReleased())
 				})
-				components.ActionButton(locales.MediaResumeAudio(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.MediaResumeAudio(), design.ButtonGhost, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaAudioResume.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioJobResumed())
 				})
-				components.ActionButton(locales.MediaPreviewAudioCleanup(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.MediaPreviewAudioCleanup(), design.ButtonGhost, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaAudioPreviewCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioCleanupPreviewReady())
 				})
-				components.ActionButton(locales.MediaCleanupAudio(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.MediaCleanupAudio(), design.ButtonGhost, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaAudioCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaAudioCleanedUp())
 				})
-				components.ActionButton(locales.MediaResumeSpeech(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.MediaResumeSpeech(), design.ButtonGhost, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaSpeechResume.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaSpeechResumed())
 				})
-				components.ActionButton(locales.MediaCleanupUnderstanding(), components.ButtonGhost, p).OnClick(func() {
+				design.ActionButton(locales.MediaCleanupUnderstanding(), design.ButtonGhost, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointMediaUnderstandingCleanup.Op(), protocol.MediaJobRequest{Id: jobID}, locales.MediaUnderstandingCleanedUp())
 				})
-				components.ActionButtonWithIcon("chat", locales.MediaShareToChannel(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButtonWithIcon("chat", locales.MediaShareToChannel(), design.ButtonSecondary, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointChannelMessageSend.Op(), protocol.SayRequest{
 						Id:   "general",
 						Text: fmt.Sprintf("分享媒体素材 %s：%s", jobID, jobPrompt),
 					}, locales.MediaSharedToGeneral())
 				})
-				components.ActionButtonWithIcon("notes", locales.MediaSaveNote(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButtonWithIcon("notes", locales.MediaSaveNote(), design.ButtonSecondary, p).OnClick(func() {
 					md := fmt.Sprintf("# %s\n\n- Job: `%s`\n- Summary: %s\n", jobPrompt, jobID, selected.DetailSummary)
 					pg.callOp(s, protocol.EndpointNoteCreate.Op(), protocol.NoteRequest{
 						Title:    jobPrompt,
@@ -563,33 +563,33 @@ func (pg *Page) renderInspector(p components.Palette, s *shell.Shell, selected *
 						Markdown: &md,
 					}, locales.MediaSavedAsMediaNote())
 				})
-				components.ActionButton(locales.MediaDeleteItem(), components.ButtonDanger, p).OnClick(func() {
+				design.ActionButton(locales.MediaDeleteItem(), design.ButtonDanger, p).OnClick(func() {
 					pg.callOp(s, protocol.EndpointLibraryItemDelete.Op(), protocol.LibraryItemDeleteInput{Id: jobID}, locales.MediaDeletedFromLibrary())
 				})
 			})
 
 			if selected.Problem != "" {
-				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(components.DefaultRadii.MD)).Children(func() {
-					myui.Text(locales.MediaProblem()).Style(style.FontSize(components.DefaultTypography.SizeXS.Size), style.FontWeight(500), style.TextColor(p.Berry))
-					myui.Text(selected.Problem).Style(style.FontSize(components.DefaultTypography.SizeXS.Size), style.TextColor(p.Ink))
+				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(design.DefaultRadii.MD)).Children(func() {
+					myui.Text(locales.MediaProblem()).Style(style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(500), style.TextColor(p.Berry))
+					myui.Text(selected.Problem).Style(style.FontSize(design.DefaultTypography.SizeXS.Size), style.TextColor(p.Ink))
 				})
 			}
 		})
 }
 
-func inspectorField(p components.Palette, label, value string) {
+func inspectorField(p design.Palette, label, value string) {
 	if value == "" {
 		value = "—"
 	}
 	myui.Column().Style(style.Gap(2)).Children(func() {
 		myui.Text(label).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11),
 			style.TextColor(p.Faint),
 		)
 		myui.Text(value).Style(
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(components.DefaultTypography.SizeXS.Size),
+			style.Font(design.DefaultTypography.Sans),
+			style.FontSize(design.DefaultTypography.SizeXS.Size),
 			style.TextColor(p.Ink),
 		)
 	})

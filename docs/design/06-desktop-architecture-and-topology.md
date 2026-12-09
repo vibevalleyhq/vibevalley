@@ -17,7 +17,7 @@ VibeValley 在原生桌面进程（`cmd/vibevalley`）中集成 MyGo GPU 窗口�
 - **三类角色**：用户（`Owner`）在工作台发需求/审批、在农场切视角与操控手机；助手（`Orchestrator`）置顶于档案与频道、在农场以江南像素小人现身；帮工（`Worker`）执行工单并输出轨迹、在农场化作像素小人穿梭于地块/书屋/工坊/信号塔。
 - **原生 3D Low-Poly 场景（`gui/pages/farm/farm.go`、`gui/engine/`）**：同步渲染动态 6..24 机架地块、4 档时光、细雨、动态水冷渠点击交互与小人过桥寻路。
 
-### 工作台全量视图（`gui/desktop/views/registry.go`）
+### 工作台全量视图（`gui/desktop/registry.go`）
 
 | 路由 | 视图文件 | 页面与功能 |
 | --- | --- | --- |

@@ -4,11 +4,11 @@ import (
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
@@ -137,19 +137,19 @@ func TestMediaLibraryViewsFiltersAnd11StatusBadges(t *testing.T) {
 	all11States := []struct {
 		phase string
 		label string
-		tone  components.TagTone
+		tone  design.TagTone
 	}{
-		{string(protocol.MediaUnderstandingPhaseAuthorized), "Authorized", components.TagToneInfo},
-		{string(protocol.MediaPhaseQueued), "Queued", components.TagToneNeutral},
-		{string(protocol.MediaUnderstandingPhaseUploading), "Uploading", components.TagToneInfo},
-		{string(protocol.MediaPhaseGenerating), "Generating", components.TagToneWait},
-		{string(protocol.MediaPhaseDownloading), "Downloading", components.TagToneInfo},
-		{string(protocol.MediaPhaseReady), "Ready", components.TagToneOk},
-		{string(protocol.MediaUnderstandingPhaseIncomplete), "Incomplete", components.TagToneWait},
-		{string(protocol.MediaPhaseFailed), "Failed", components.TagToneBad},
-		{string(protocol.MediaPhaseDownloadFailed), "Download Failed", components.TagToneBad},
-		{string(protocol.MediaPhaseCanceled), "Canceled", components.TagToneNeutral},
-		{string(protocol.MediaPhaseUnknown), "Unknown", components.TagToneWait},
+		{string(protocol.MediaUnderstandingPhaseAuthorized), "Authorized", design.TagToneInfo},
+		{string(protocol.MediaPhaseQueued), "Queued", design.TagToneNeutral},
+		{string(protocol.MediaUnderstandingPhaseUploading), "Uploading", design.TagToneInfo},
+		{string(protocol.MediaPhaseGenerating), "Generating", design.TagToneWait},
+		{string(protocol.MediaPhaseDownloading), "Downloading", design.TagToneInfo},
+		{string(protocol.MediaPhaseReady), "Ready", design.TagToneOk},
+		{string(protocol.MediaUnderstandingPhaseIncomplete), "Incomplete", design.TagToneWait},
+		{string(protocol.MediaPhaseFailed), "Failed", design.TagToneBad},
+		{string(protocol.MediaPhaseDownloadFailed), "Download Failed", design.TagToneBad},
+		{string(protocol.MediaPhaseCanceled), "Canceled", design.TagToneNeutral},
+		{string(protocol.MediaPhaseUnknown), "Unknown", design.TagToneWait},
 	}
 	for _, tc := range all11States {
 		gotLabel, gotTone := statusBadge(tc.phase)

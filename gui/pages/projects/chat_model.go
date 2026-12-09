@@ -8,9 +8,9 @@ import (
 	"strconv"
 	"strings"
 
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 // ChatErrorKind categorizes agent runtime failures for retry UX.

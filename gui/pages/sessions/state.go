@@ -10,12 +10,11 @@ import (
 	"sync"
 
 	myui "github.com/egoist/mygo/ui"
-	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 type sessionEventsState struct {
@@ -49,7 +48,7 @@ type Page struct {
 	SplitTermCWD       string
 	SplitTermSessionID string
 	SplitTerm          *shell.PTYHandle
-	ViewerState        *surfaces.ViewerSurfaceState
+	ViewerState        *widgets.ViewerSurfaceState
 	ViewerFilePath     string
 	ViewerContent      string
 	ViewerOldContent   string
@@ -98,7 +97,7 @@ func New() *Page {
 		SessionSort:       "recent",
 		SessionSearch:     myui.NewSignal(""),
 		CollapsedProjects: map[string]bool{},
-		ViewerState:       surfaces.NewViewerSurfaceState(surfaces.ViewerDiff),
+		ViewerState:       widgets.NewViewerSurfaceState(widgets.ViewerDiff),
 		ViewerFilePath:    "internal/desktop/shell/shell.go",
 		ViewerOldContent:  "func (s *Shell) RouteTitle() string {\n\treturn \"Board\"\n}\n",
 		ViewerContent:     "func (s *Shell) RouteTitle() string {\n\treturn string(s.Route)\n}\n",
@@ -209,9 +208,9 @@ func (pg *Page) OpenFileInViewer(s *shell.Shell, path, content string, loadedOK 
 	if loadedOK && viewerState != nil && viewerState.Mode != nil {
 		ext := strings.ToLower(filepath.Ext(path))
 		if ext == ".md" || ext == ".markdown" || ext == ".mdx" {
-			viewerState.Mode.Set(surfaces.ViewerMarkdown)
+			viewerState.Mode.Set(widgets.ViewerMarkdown)
 		} else {
-			viewerState.Mode.Set(surfaces.ViewerSource)
+			viewerState.Mode.Set(widgets.ViewerSource)
 		}
 	}
 	if s != nil {
@@ -245,9 +244,9 @@ func (pg *Page) openFileFromTrajectory(s *shell.Shell, path string, asDiff bool)
 	}
 	if viewerState != nil && viewerState.Mode != nil {
 		if asDiff {
-			viewerState.Mode.Set(surfaces.ViewerDiff)
+			viewerState.Mode.Set(widgets.ViewerDiff)
 		} else {
-			viewerState.Mode.Set(surfaces.ViewerSource)
+			viewerState.Mode.Set(widgets.ViewerSource)
 		}
 	}
 	if s != nil {
@@ -270,7 +269,7 @@ func (pg *Page) Close() {
 	}
 }
 
-func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal components.TerminalPalette) *shell.PTYHandle {
+func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) *shell.PTYHandle {
 	pg.mu.Lock()
 	h := pg.SplitTerm
 	cwd := pg.SplitTermCWD

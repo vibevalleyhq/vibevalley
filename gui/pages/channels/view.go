@@ -23,11 +23,7 @@ func (pg *Page) Render(s *shell.Shell) {
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Height(style.Percent(100))).
 				Children(func() {
-					myui.Dynamic(func() {
-						s.TrackRev()
-						snap := pg.snapshotChannelView(s)
-						pg.renderChannelSidebar(s, p, snap.Channels, snap.Collab.ChannelSummary, snap.MentionCountByChannel, snap.ActiveID, snap.ChFilter)
-					})
+					pg.renderChannelSidebar(s, p)
 					pg.renderChannelTimelinePane(s, p)
 				})
 

@@ -10,11 +10,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -70,7 +70,7 @@ func stageToneAndCopy(iss protocol.Issue) (tone, head, line string) {
 
 func (pg *Page) renderActiveLiveAndStage(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
@@ -226,7 +226,7 @@ func (pg *Page) renderActiveLiveAndStage(
 
 func (pg *Page) renderActiveMadeAndActivity(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
@@ -320,18 +320,18 @@ func (pg *Page) renderActiveMadeAndActivity(
 	}
 	actBadge := fmt.Sprintf("%d", len(comments)+diffCount)
 	myui.Column().Label("issue-activity-timeline").Style(style.Width(style.Percent(100))).Children(func() {
-		parts := components.Collapsible(ux.activityOpen, components.CollapsibleHeader{
+		parts := design.Collapsible(ux.activityOpen, design.CollapsibleHeader{
 			Title: locales.BoardActivityTrajectoryComments(), Badge: actBadge, Icon: "log",
 		}, func() {
 			if ch != nil && diffCount > 0 {
 				myui.Column().Label("issue-diff-panel").Style(
-					style.Gap(4), style.Padding(8, 10, 8, 10), style.Radius(components.DefaultRadii.MD),
+					style.Gap(4), style.Padding(8, 10, 8, 10), style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 				).Children(func() {
 					for _, cf := range ch.Files {
 						myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text(cf.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
-							myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text(cf.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+							myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 						})
 					}
 				})
@@ -376,7 +376,7 @@ func (pg *Page) renderActiveMadeAndActivity(
 	})
 }
 
-func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p components.Palette, board *protocol.BoardSlice, iss protocol.Issue) {
+func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, board *protocol.BoardSlice, iss protocol.Issue) {
 	if board == nil {
 		return
 	}
@@ -391,14 +391,14 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p components.Palett
 	}
 	myui.Column().Label("issue-sub-issues-section").Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 		myui.Textf("%s (%d)", locales.BoardSubIssues(), len(subs)).Style(
-			style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
+			style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
 		for _, sub := range subs {
 			subCopy := sub
 			myui.ButtonBase().
 				Label("sub-issue-row-"+string(subCopy.Id)).
 				Style(
 					style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10),
-					style.Gap(8), style.Align(style.Center), style.Radius(components.DefaultRadii.MD),
+					style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 					style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer),
 				).
@@ -406,9 +406,9 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p components.Palett
 				Children(func() {
 					bizboard.StatusMark(string(normalizeBoardStatus(subCopy.Status)), 13, p)
 					myui.Textf("#%d", subCopy.Number).Style(
-						style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.NoShrink(true))
-					components.EllipsisText(subCopy.Title,
-						style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+						style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.NoShrink(true))
+					design.EllipsisText(subCopy.Title,
+						style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 				})
 		}
 	})
@@ -416,7 +416,7 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p components.Palett
 
 func (pg *Page) renderInlineRunSteps(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	sessionID, runID string,
 	orchestrator bool,

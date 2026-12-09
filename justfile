@@ -43,6 +43,10 @@ mygo-vet:
     {{ mygo_cli }} vet cmd/vibevalley-mobile
 
 [group('check')]
+lint-ui:
+    ./scripts/lint-ui.sh
+
+[group('check')]
 test *args:
     go test {{ args }} ./...
 

@@ -3,10 +3,10 @@ package inbox
 import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -39,17 +39,17 @@ func (pg *Page) Render(s *shell.Shell) {
 				trackSignals(s)
 				_, filter, unreadCount, mentionCount, visible := snapshotInbox()
 				// Single clean 44px Papertrails toolbar matching dashboard/inbox baseline.
-				components.Toolbar(p, func() {
+				design.Toolbar(p, func() {
 					myui.Text(locales.InboxInbox()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)
-					guiui.CountPill(len(visible), p)
+					design.CountBadge(len(visible), p)
 					myui.Box().Style(style.Width(4))
-					guiui.SegmentedTabs([]guiui.LabeledSegment{
+					design.SegmentedTabs([]design.LabeledSegment{
 						{ID: "all", Display: locales.CommonAll(), TestLabel: "All"},
 						{ID: "unread", Display: locales.InboxUnread(), TestLabel: "Unread", Count: unreadCount},
 						{ID: "mentions", Display: locales.InboxMentions(), TestLabel: "Mentions", Count: mentionCount},
@@ -70,7 +70,7 @@ func (pg *Page) Render(s *shell.Shell) {
 							style.NoShrink(true),
 							style.Align(style.Center),
 							style.Justify(style.Center),
-							style.Radius(components.DefaultRadii.MD),
+							style.Radius(design.DefaultRadii.MD),
 							style.Background(p.Page),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
@@ -79,9 +79,9 @@ func (pg *Page) Render(s *shell.Shell) {
 						).
 						OnClick(func() { pg.MarkAllRead(s) }).
 						Children(func() {
-							components.Icon("check", 14, p.Muted)
+							design.Icon("check", 14, p.Muted)
 							myui.Text(locales.InboxMarkAllRead()).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(400),
 								style.TextColor(p.Ink),
@@ -99,16 +99,16 @@ func (pg *Page) Render(s *shell.Shell) {
 							style.NoShrink(true),
 							style.Align(style.Center),
 							style.Justify(style.Center),
-							style.Radius(components.DefaultRadii.MD),
+							style.Radius(design.DefaultRadii.MD),
 							style.Background(style.Transparent),
 							style.Hover(style.Background(p.Hover)),
 							style.Cursor(style.CursorPointer),
 						).
 						OnClick(func() { pg.ArchiveAll(s) }).
 						Children(func() {
-							components.Icon("archive", 14, p.Muted)
+							design.Icon("archive", 14, p.Muted)
 							myui.Text(locales.InboxArchiveAll()).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(400),
 								style.TextColor(p.Muted),
@@ -151,18 +151,18 @@ func (pg *Page) Render(s *shell.Shell) {
 									).Children(func() {
 										myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 											myui.Text(locales.InboxAttentionQueue()).Style(
-												style.Font(components.DefaultTypography.Sans),
+												style.Font(design.DefaultTypography.Sans),
 												style.FontSize(12.5),
 												style.FontWeight(500),
 												style.TextColor(p.Ink),
 											)
-											guiui.CountPill(len(visible), p)
+											design.CountBadge(len(visible), p)
 										})
 										myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 											pg.renderShortcutHints(s, p)
 											if unreadCount > 0 {
 												myui.Textf("%d %s", unreadCount, locales.InboxUnread2()).Style(
-													style.Font(components.DefaultTypography.Sans),
+													style.Font(design.DefaultTypography.Sans),
 													style.FontSize(11.5),
 													style.TextColor(p.Muted),
 												)
@@ -172,7 +172,7 @@ func (pg *Page) Render(s *shell.Shell) {
 
 									if len(visible) == 0 {
 										myui.Box().Style(style.Padding(20)).Children(func() {
-											components.EmptyCard(
+											design.EmptyCard(
 												locales.InboxInboxZero(),
 												locales.InboxAllMentionsReviewsAnd(),
 												"", "", nil, p,
@@ -181,7 +181,7 @@ func (pg *Page) Render(s *shell.Shell) {
 									}
 									for i, item := range visible {
 										if i > 0 {
-											components.Divider(p)
+											design.Divider(p)
 										}
 										pg.renderItemRow(s, p, item, pg.isItemRead(item.Id))
 									}
@@ -192,7 +192,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		})
 }
 
-func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, inbox *protocol.InboxSlice) {
+func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p design.Palette, inbox *protocol.InboxSlice) {
 	voiceSnap := s.Voice.Snapshot()
 	live := voiceSnap.Active || inbox.Call == protocol.CallStateLive
 	dotColor := p.Idle
@@ -235,19 +235,19 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.StatusDot(8, dotColor)
-				components.Icon("call", 14, p.Ink)
+				design.StatusDot(8, dotColor)
+				design.Icon("call", 14, p.Ink)
 				myui.Text(statusLabel).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
 				)
 				if inbox.CallReason != "" {
-					components.PillBadge(inbox.CallReason, p)
+					design.PillBadge(inbox.CallReason, p)
 				}
 				if voiceSnap.Muted {
-					components.Tag(locales.InboxMuted(), components.TagToneWait, p)
+					design.Tag(locales.InboxMuted(), design.TagToneWait, p)
 				}
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -263,7 +263,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 						style.PaddingX(10),
 						style.Align(style.Center),
 						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Elevated),
 						style.BorderWidth(1),
 						style.BorderColor(p.ShellBorder),
@@ -274,7 +274,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 						s.Bump()
 					}).Children(func() {
 						myui.Text(muteDisplay).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
@@ -287,7 +287,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 						style.PaddingX(10),
 						style.Align(style.Center),
 						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Berry),
 						style.Cursor(style.CursorPointer),
 					).OnClick(func() {
@@ -295,7 +295,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 						s.Bump()
 					}).Children(func() {
 						myui.Text(locales.InboxEndCall()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
@@ -310,7 +310,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 						style.Gap(5),
 						style.Align(style.Center),
 						style.Justify(style.Center),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Accent),
 						style.Hover(style.Background(p.AccentHover)),
 						style.Cursor(style.CursorPointer),
@@ -318,9 +318,9 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 						s.Voice.StartCall("voice-inbox")
 						s.Bump()
 					}).Children(func() {
-						components.Icon("call", 12.5, p.OnAccent)
+						design.Icon("call", 12.5, p.OnAccent)
 						myui.Text(locales.InboxStartCall()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.OnAccent),
@@ -332,7 +332,7 @@ func (pg *Page) renderVoiceCallStatusBar(s *shell.Shell, p components.Palette, i
 		})
 }
 
-func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protocol.InboxItem, read bool) {
+func (pg *Page) renderItemRow(s *shell.Shell, p design.Palette, item protocol.InboxItem, read bool) {
 	itemCopy := item
 	title := item.Words.Title
 	if title == "" {
@@ -379,8 +379,8 @@ func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protoco
 			Label("inbox-item-" + item.Id).
 			Style(rowAttrs...).
 			Children(func() {
-				components.StatusDot(7, dotCol)
-				components.AgentAvatar(item.Who, "worker", 30, p)
+				design.StatusDot(7, dotCol)
+				design.AgentAvatar(item.Who, "worker", 30, p)
 
 				myui.ButtonBase().
 					Label("Open Inbox "+item.Id).
@@ -392,10 +392,10 @@ func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protoco
 					Children(func() {
 						myui.Column().Style(style.Gap(3), style.Width(style.Percent(100))).Children(func() {
 							myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-								components.Tag(label, inboxKindTone(item.Kind), p)
+								design.Tag(label, inboxKindTone(item.Kind), p)
 								if item.Who != "" {
 									myui.Text(item.Who).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(12.5),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
@@ -405,7 +405,7 @@ func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protoco
 								myui.Text(title).Style(
 									style.Grow(1),
 									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(13),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
@@ -414,7 +414,7 @@ func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protoco
 							})
 							if body != "" && body != title {
 								myui.Text(body).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(12),
 									style.TextColor(p.Muted),
 									style.SingleLine(true),
@@ -425,16 +425,16 @@ func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protoco
 
 				myui.Row().Style(style.NoShrink(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 					if inboxCanInlineReply(itemCopy) {
-						components.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), replyOpen, p).
+						design.IconButton("reply", uxText(s, "快速回复 (R)", "Quick Reply (R)"), replyOpen, p).
 							Label("inbox-reply-toggle-" + itemCopy.Id).
 							OnClick(func() {
 								pg.ToggleInlineReply(s, itemCopy.Id)
 							})
 					}
-					components.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() {
+					design.IconButton("open", locales.InboxOpenTarget(), false, p).OnClick(func() {
 						pg.navigateTarget(s, itemCopy)
 					})
-					components.IconButton("archive", "Archive "+item.Id, false, p).OnClick(func() {
+					design.IconButton("archive", "Archive "+item.Id, false, p).OnClick(func() {
 						pg.ArchiveItem(s, itemCopy)
 					})
 				})
@@ -445,7 +445,7 @@ func (pg *Page) renderItemRow(s *shell.Shell, p components.Palette, item protoco
 	})
 }
 
-func (pg *Page) renderShortcutHints(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderShortcutHints(s *shell.Shell, p design.Palette) {
 	myui.Row().Label("inbox-shortcut-hints").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 		for _, h := range [][2]string{
 			{"J/K", uxText(s, "移动", "Move")},
@@ -455,14 +455,14 @@ func (pg *Page) renderShortcutHints(s *shell.Shell, p components.Palette) {
 			{"R", uxText(s, "回复", "Reply")},
 		} {
 			myui.Row().Style(style.Gap(3), style.Align(style.Center)).Children(func() {
-				components.KeyCap(h[0], p)
-				myui.Text(h[1]).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+				design.KeyCap(h[0], p)
+				myui.Text(h[1]).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
 			})
 		}
 	})
 }
 
-func (pg *Page) renderInlineReplyBar(s *shell.Shell, p components.Palette, item protocol.InboxItem) {
+func (pg *Page) renderInlineReplyBar(s *shell.Shell, p design.Palette, item protocol.InboxItem) {
 	ux := pg.ux
 	itemCopy := item
 	placeholder := uxText(s, "输入回复内容，回车发送…", "Write a quick reply, Enter to send...")
@@ -480,9 +480,9 @@ func (pg *Page) renderInlineReplyBar(s *shell.Shell, p components.Palette, item 
 			in.Style(style.Grow(1), style.Height(28), style.FontSize(12))
 			in.AutoFocus(myui.FocusOptions{PreventScroll: true})
 			in.OnSubmit(submit)
-			components.ActionButtonWithIcon("send", uxText(s, "发送", "Send"), components.ButtonPrimary, p).
+			design.ActionButtonWithIcon("send", uxText(s, "发送", "Send"), design.ButtonPrimary, p).
 				Label("inbox-reply-send-" + item.Id).OnClick(submit)
-			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
+			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
 				Label("inbox-reply-cancel-" + item.Id).OnClick(func() { pg.ToggleInlineReply(s, itemCopy.Id) })
 		})
 }

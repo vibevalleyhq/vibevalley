@@ -8,19 +8,19 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderSessionTrajectory(p components.Palette, s *shell.Shell, sess *protocol.SessionView) {
+func (pg *Page) renderSessionTrajectory(p design.Palette, s *shell.Shell, sess *protocol.SessionView) {
 	if sess == nil {
-		components.Card(p, func() {
+		design.Card(p, func() {
 			myui.Text(locales.SessionsSelectAnActiveSession()).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.TextColor(p.Muted),
 			)
@@ -94,7 +94,7 @@ func (pg *Page) renderSessionTrajectory(p components.Palette, s *shell.Shell, se
 }
 
 func (pg *Page) renderRunHeaderCard(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	sess *protocol.SessionView,
 	proj protocol.SessionTrajectoryProjection,
@@ -117,15 +117,15 @@ func (pg *Page) renderRunHeaderCard(
 		cwd = strings.TrimSpace(*sess.Cwd)
 	}
 
-	components.Card(p, func() {
+	design.Card(p, func() {
 		myui.Column().Label("sessions-run-header").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(10), style.Grow(1), style.MinWidth(0)).Children(func() {
-					components.StatusDot(8, dotCol)
-					components.AgentAvatar(title, sess.Runtime, 32, p)
+					design.StatusDot(8, dotCol)
+					design.AgentAvatar(title, sess.Runtime, 32, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Text(title).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(14.5),
 							style.FontWeight(600),
 							style.TextColor(p.Ink),
@@ -133,7 +133,7 @@ func (pg *Page) renderRunHeaderCard(
 						)
 						if sub != "" {
 							myui.Text(sub).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12),
 								style.TextColor(p.Muted),
 								style.SingleLine(true),
@@ -143,11 +143,11 @@ func (pg *Page) renderRunHeaderCard(
 				})
 
 				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
-					components.PillBadge(sess.Runtime, p)
+					design.PillBadge(sess.Runtime, p)
 					if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
-						components.PillBadge(strings.TrimSpace(*sess.Profile), p)
+						design.PillBadge(strings.TrimSpace(*sess.Profile), p)
 					}
-					components.Tag(sessionPhaseLabel(sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
+					design.Tag(sessionPhaseLabel(sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
 				})
 			})
 
@@ -171,7 +171,7 @@ func (pg *Page) renderRunHeaderCard(
 					metrics := buildRunMetricsLine(sess, proj)
 					if metrics != "" {
 						myui.Text(metrics).Label("sessions-header-metrics-text").Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
 							style.SingleLine(true),
@@ -181,25 +181,25 @@ func (pg *Page) renderRunHeaderCard(
 
 				myui.Row().Label("sessions-run-actions").Style(style.Align(style.Center), style.Wrap(true), style.Gap(6)).Children(func() {
 					if sess.Phase.Tag == protocol.PhaseKindWorking {
-						components.ActionButton("Stop", components.ButtonDanger, p).
+						design.ActionButton("Stop", design.ButtonDanger, p).
 							Label("sessions-action-stop").
 							Disabled(stopBusy).
 							OnClick(func() {
 								pg.stopSessionRPC(s, sid)
 							})
 					}
-					components.ActionButton("Compact", components.ButtonSecondary, p).
+					design.ActionButton("Compact", design.ButtonSecondary, p).
 						Label("sessions-action-compact").
 						Disabled(compactBusy).
 						OnClick(func() {
 							pg.compactSessionRPC(s, sid)
 						})
-					components.ActionButtonWithIcon("bolt", "Run Code", components.ButtonSecondary, p).
+					design.ActionButtonWithIcon("bolt", "Run Code", design.ButtonSecondary, p).
 						Label("sessions-action-run-code").
 						OnClick(func() {
 							pg.CodeModeOpen.Set(true)
 						})
-					components.ActionButtonWithIcon("shuffle", "Rerun", components.ButtonSecondary, p).
+					design.ActionButtonWithIcon("shuffle", "Rerun", design.ButtonSecondary, p).
 						Label("sessions-action-rerun").
 						OnClick(func() {
 							opts := pg.buildRerunOptions(s, sess)
@@ -212,13 +212,13 @@ func (pg *Page) renderRunHeaderCard(
 						})
 					if sess.Issue != nil && strings.TrimSpace(string(*sess.Issue)) != "" {
 						issueID := strings.TrimSpace(string(*sess.Issue))
-						components.ActionButton("Open Issue", components.ButtonGhost, p).
+						design.ActionButton("Open Issue", design.ButtonGhost, p).
 							Label("sessions-action-open-issue").
 							OnClick(func() {
 								s.Navigate(string(shell.RouteBoard) + "/" + issueID)
 							})
 					}
-					components.ActionButtonWithIcon("terminal", "Open Terminal", components.ButtonGhost, p).
+					design.ActionButtonWithIcon("terminal", "Open Terminal", design.ButtonGhost, p).
 						Label("sessions-action-open-terminal").
 						OnClick(func() {
 							if s.OnOpenTerminal != nil {
@@ -272,23 +272,23 @@ func buildRunMetricsLine(sess *protocol.SessionView, proj protocol.SessionTrajec
 	return strings.Join(parts, " · ")
 }
 
-func (pg *Page) renderApprovalsStrip(p components.Palette, s *shell.Shell, sid string, approvals []protocol.SessionApproval) {
+func (pg *Page) renderApprovalsStrip(p design.Palette, s *shell.Shell, sid string, approvals []protocol.SessionApproval) {
 	myui.Column().
 		Label("sessions-approvals-strip").
 		Style(
 			style.Width(style.Percent(100)),
 			style.Gap(8),
 			style.Padding(10, 12, 10, 12),
-			style.Radius(components.DefaultRadii.LG),
+			style.Radius(design.DefaultRadii.LG),
 			style.Background(p.WarnSoft),
 			style.BorderWidth(1),
 			style.BorderColor(p.Wheat),
 		).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				components.Icon("lock", 13, p.WarnInk)
+				design.Icon("lock", 13, p.WarnInk)
 				myui.Text(fmt.Sprintf("Pending Tool Approvals (%d)", len(approvals))).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.FontWeight(600),
 					style.TextColor(p.WarnInk),
@@ -309,7 +309,7 @@ func (pg *Page) renderApprovalsStrip(p components.Palette, s *shell.Shell, sid s
 						style.Justify(style.SpaceBetween),
 						style.Gap(10),
 						style.Padding(8, 10, 8, 10),
-						style.Radius(components.DefaultRadii.MD),
+						style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Elevated),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
@@ -317,7 +317,7 @@ func (pg *Page) renderApprovalsStrip(p components.Palette, s *shell.Shell, sid s
 					Children(func() {
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 							myui.Text(appr.ToolName).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(12),
 								style.FontWeight(600),
 								style.TextColor(p.Ink),
@@ -328,7 +328,7 @@ func (pg *Page) renderApprovalsStrip(p components.Palette, s *shell.Shell, sid s
 							}
 							if detail != "" {
 								myui.Text(detail).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11),
 									style.TextColor(p.Muted),
 									style.MaxLines(2),
@@ -336,14 +336,14 @@ func (pg *Page) renderApprovalsStrip(p components.Palette, s *shell.Shell, sid s
 							}
 						})
 						myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
-							components.ActionButton("Approve", components.ButtonPrimary, p).
-								Label("sessions-approval-approve-"+appr.ToolCallId).
+							design.ActionButton("Approve", design.ButtonPrimary, p).
+								Label("sessions-approval-approve-" + appr.ToolCallId).
 								Disabled(busy).
 								OnClick(func() {
 									pg.resolveSessionApprovalRPC(s, sid, appr, true)
 								})
-							components.ActionButton("Reject", components.ButtonDanger, p).
-								Label("sessions-approval-reject-"+appr.ToolCallId).
+							design.ActionButton("Reject", design.ButtonDanger, p).
+								Label("sessions-approval-reject-" + appr.ToolCallId).
 								Disabled(busy).
 								OnClick(func() {
 									pg.resolveSessionApprovalRPC(s, sid, appr, false)
@@ -355,14 +355,14 @@ func (pg *Page) renderApprovalsStrip(p components.Palette, s *shell.Shell, sid s
 }
 
 func (pg *Page) renderSubagentsSection(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	sid string,
 	sub protocol.SessionSubagents,
 	nowMs int64,
 	opened map[string]bool,
 ) {
-	components.Card(p, func() {
+	design.Card(p, func() {
 		biztrajectory.SubagentProgress(p, biztrajectory.SubagentProgressProps{
 			Session:  sid,
 			Progress: sub,
@@ -388,7 +388,7 @@ func (pg *Page) renderSubagentsSection(
 				pg.mu.RUnlock()
 				if tr == nil || tr.Loading {
 					myui.Text("Loading subagent transcript…").Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Faint),
 					)
@@ -396,7 +396,7 @@ func (pg *Page) renderSubagentsSection(
 				}
 				if tr.Err != "" {
 					myui.Text(tr.Err).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Berry),
 					)
@@ -404,7 +404,7 @@ func (pg *Page) renderSubagentsSection(
 				}
 				if len(tr.Steps) == 0 {
 					myui.Text("No transcript steps recorded.").Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.TextColor(p.Faint),
 					)
@@ -419,8 +419,8 @@ func (pg *Page) renderSubagentsSection(
 	})
 }
 
-func (pg *Page) renderSessionDialogs(p components.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
-	components.Dialog(pg.CodeModeOpen, components.DialogOptions{
+func (pg *Page) renderSessionDialogs(p design.Palette, s *shell.Shell, snapFn func() sessionsSnapshot) {
+	design.Dialog(pg.CodeModeOpen, design.DialogOptions{
 		ID:         "sessions-codemode-dialog",
 		Title:      "Run Code",
 		CloseLabel: "Close",
@@ -452,7 +452,7 @@ func (pg *Page) renderSessionDialogs(p components.Palette, s *shell.Shell, snapF
 		},
 	}, p)
 
-	components.Dialog(pg.RerunOpen, components.DialogOptions{
+	design.Dialog(pg.RerunOpen, design.DialogOptions{
 		ID:         "sessions-rerun-dialog",
 		Title:      "Rerun Session",
 		CloseLabel: "Close",
@@ -531,7 +531,7 @@ func (pg *Page) buildRerunOptions(s *shell.Shell, sess *protocol.SessionView) []
 	return opts
 }
 
-func sessionPhaseColor(p components.Palette, tag protocol.PhaseKind) style.Color {
+func sessionPhaseColor(p design.Palette, tag protocol.PhaseKind) style.Color {
 	switch tag {
 	case protocol.PhaseKindWorking:
 		return p.Water

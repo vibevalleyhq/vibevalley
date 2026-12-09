@@ -10,10 +10,10 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -577,9 +577,9 @@ func (pg *Page) OpenQuickSwitcher(s *shell.Shell, open bool) {
 	if s != nil && s.Env != nil && s.Env.Layers != nil {
 		if open {
 			if !s.Env.Layers.Contains("channel-quick-switcher-layer") {
-				s.Env.Layers.Push(components.LayerEntry{
+				s.Env.Layers.Push(design.LayerEntry{
 					ID:             "channel-quick-switcher-layer",
-					Kind:           components.LayerPopover,
+					Kind:           design.LayerPopover,
 					CloseOnEscape:  true,
 					CloseOnOutside: true,
 					OnDismiss: func() {

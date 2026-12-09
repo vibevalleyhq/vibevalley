@@ -13,14 +13,14 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 // RightHubTab identifies the active tab inside the right-hand workspace hub.
@@ -161,7 +161,7 @@ type Page struct {
 	OnOpenImageLightbox    func(s *shell.Shell, filePath, title string)
 	OnOpenMarkdownLink     func(s *shell.Shell, url string)
 	HasConfiguredProvider  func(s *shell.Shell) bool
-	RenderNoProviderBanner func(s *shell.Shell, p components.Palette)
+	RenderNoProviderBanner func(s *shell.Shell, p design.Palette)
 
 	rev                                                                       *myui.Signal[uint64]
 	domains                                                                   *DomainSignals
@@ -464,7 +464,7 @@ func rpcTimeoutCtx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), 2*time.Second)
 }
 
-func (pg *Page) ensurePTYLocked(s *shell.Shell, termID, cwd string, pal components.TerminalPalette) *shell.PTYHandle {
+func (pg *Page) ensurePTYLocked(s *shell.Shell, termID, cwd string, pal design.TerminalPalette) *shell.PTYHandle {
 	if h, ok := pg.PTYs[termID]; ok && h != nil {
 		h.SetTheme(pal)
 		return h
@@ -527,9 +527,9 @@ func sanitizeProjectSlug(s string) string {
 }
 
 func projectsTruncateRunes(s string, maxLen int) string {
-	return ui.TruncateRunes(s, maxLen)
+	return design.TruncateRunes(s, maxLen)
 }
 
 func detectShikiLanguage(path string) string {
-	return ui.DetectCodeLanguage(path)
+	return widgets.DetectCodeLanguage(path)
 }

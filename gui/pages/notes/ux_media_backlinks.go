@@ -11,12 +11,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -149,7 +149,7 @@ func (st *Page) revealBrokenImageInFinder(s *shell.Shell, rawPath string) string
 	return target
 }
 
-func renderNotesMediaDocBlock(p components.Palette, s *shell.Shell, st *Page, noteID string, cur protocol.DocBlock, beginEdit func(blockID, initialText string)) {
+func renderNotesMediaDocBlock(p design.Palette, s *shell.Shell, st *Page, noteID string, cur protocol.DocBlock, beginEdit func(blockID, initialText string)) {
 	src, capTxt, localPath := "", "", ""
 	if cur.Kind.Media != nil {
 		src = cur.Kind.Media.Src
@@ -169,20 +169,20 @@ func renderNotesMediaDocBlock(p components.Palette, s *shell.Shell, st *Page, no
 		renderBrokenImagePlaceholderCard(p, s, st, noteID, cur.ID, src, capTxt, health.Reason)
 		return
 	}
-	myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
+	myui.Row().Label("notes-block-"+cur.ID).Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer)).
 		OnClick(func() { beginEdit(cur.ID, capTxt) }).
 		Children(func() {
-			components.Icon("media", 14, p.Accent)
-			myui.Text(src+" "+capTxt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+			design.Icon("media", 14, p.Accent)
+			myui.Text(src+" "+capTxt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 		})
 }
 
-func renderNotesMediaFilesTabUX(p components.Palette, s *shell.Shell, st *Page, noteID string) {
+func renderNotesMediaFilesTabUX(p design.Palette, s *shell.Shell, st *Page, noteID string) {
 	st.mu.Lock()
 	atts := append([]noteAttachmentItem(nil), st.Attachments...)
 	st.mu.Unlock()
 	if len(atts) == 0 {
-		components.EmptyCard(locales.NotesNoAttachedFiles(), "", "", "", nil, p)
+		design.EmptyCard(locales.NotesNoAttachedFiles(), "", "", "", nil, p)
 		return
 	}
 	myui.Column().Label("notes-media-files-list").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
@@ -192,15 +192,15 @@ func renderNotesMediaFilesTabUX(p components.Palette, s *shell.Shell, st *Page, 
 				renderBrokenImagePlaceholderCard(p, s, st, noteID, fmt.Sprintf("att-%d", i), cur.LocalPath, cur.Name, health.Reason)
 				continue
 			}
-			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-				components.Icon("image", 14, p.Accent)
-				myui.Text(cur.Name+" · "+cur.AssetPath).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
+			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+				design.Icon("image", 14, p.Accent)
+				myui.Text(cur.Name+" · "+cur.AssetPath).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
 			})
 		}
 	})
 }
 
-func renderBrokenImagePlaceholderCard(p components.Palette, s *shell.Shell, st *Page, noteID, blockID, src, caption, reason string) {
+func renderBrokenImagePlaceholderCard(p design.Palette, s *shell.Shell, st *Page, noteID, blockID, src, caption, reason string) {
 	title, reselectLbl, finderLbl := "图片文件缺失或已损坏", "重新选择路径", "在 Finder 中定位"
 	if notesIsEn(s) {
 		title, reselectLbl, finderLbl = "Image missing or unreadable", "Reselect path", "Reveal in Finder"
@@ -209,23 +209,23 @@ func renderBrokenImagePlaceholderCard(p components.Palette, s *shell.Shell, st *
 	if pathDisp == "" {
 		pathDisp = "(empty path)"
 	}
-	myui.Column().Label("notes-broken-image-"+blockID).Style(style.Width(style.Percent(100)), style.Padding(14, 16), style.Gap(10), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.LineStrong)).Children(func() {
+	myui.Column().Label("notes-broken-image-"+blockID).Style(style.Width(style.Percent(100)), style.Padding(14, 16), style.Gap(10), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.LineStrong)).Children(func() {
 		myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-			myui.Box().Style(style.Width(36), style.Height(36), style.Radius(components.DefaultRadii.MD), style.Background(p.WarnSoft), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
-				components.Icon("image", 18, p.WarnInk)
+			myui.Box().Style(style.Width(36), style.Height(36), style.Radius(design.DefaultRadii.MD), style.Background(p.WarnSoft), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
+				design.Icon("image", 18, p.WarnInk)
 			})
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 				sub := reason
 				if caption != "" {
 					sub = caption + " · " + reason
 				}
-				myui.Text(sub).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-				myui.Text(nfTruncateRunes(pathDisp, 56)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
+				myui.Text(sub).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+				myui.Text(nfTruncateRunes(pathDisp, 56)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
 			})
 		})
 		myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			components.ActionButtonWithIcon("folder", reselectLbl, components.ButtonSecondary, p).Label("notes-broken-img-reselect-" + blockID).OnClick(func() {
+			design.ActionButtonWithIcon("folder", reselectLbl, design.ButtonSecondary, p).Label("notes-broken-img-reselect-" + blockID).OnClick(func() {
 				if s == nil {
 					return
 				}
@@ -242,7 +242,7 @@ func renderBrokenImagePlaceholderCard(p components.Palette, s *shell.Shell, st *
 					}
 				}
 			})
-			components.ActionButtonWithIcon("open", finderLbl, components.ButtonGhost, p).Label("notes-broken-img-reveal-" + blockID).OnClick(func() {
+			design.ActionButtonWithIcon("open", finderLbl, design.ButtonGhost, p).Label("notes-broken-img-reveal-" + blockID).OnClick(func() {
 				st.revealBrokenImageInFinder(s, src)
 			})
 		})
@@ -372,7 +372,7 @@ func (st *Page) navigateToNoteBacklink(s *shell.Shell, item noteBacklinkItem) {
 	s.Navigate(string(shell.RouteProjects))
 }
 
-func renderNotesBacklinksPill(p components.Palette, s *shell.Shell, st *Page, links []noteBacklinkItem) {
+func renderNotesBacklinksPill(p design.Palette, s *shell.Shell, st *Page, links []noteBacklinkItem) {
 	issCount, sessCount := 0, 0
 	for _, ln := range links {
 		if ln.Kind == noteBacklinkIssue {
@@ -402,7 +402,7 @@ func renderNotesBacklinksPill(p components.Palette, s *shell.Shell, st *Page, li
 		}
 	}
 	myui.ButtonBase().Label("notes-backlinks-pill").
-		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(components.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
+		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
 		OnClick(func() {
 			if len(links) == 1 {
 				st.navigateToNoteBacklink(s, links[0])
@@ -415,12 +415,12 @@ func renderNotesBacklinksPill(p components.Palette, s *shell.Shell, st *Page, li
 			st.bumpChrome(s)
 		}).
 		Children(func() {
-			components.Icon("link", 11.5, p.Accent)
-			myui.Text(label).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+			design.Icon("link", 11.5, p.Accent)
+			myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
 		})
 }
 
-func renderNotesBacklinksPopover(p components.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
+func renderNotesBacklinksPopover(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
 	links := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
 	if len(links) == 0 {
 		return
@@ -434,7 +434,7 @@ func renderNotesBacklinksPopover(p components.Palette, s *shell.Shell, st *Page,
 			} else if cur.Number > 0 {
 				pfx = fmt.Sprintf("#%d ", cur.Number)
 			}
-			components.ActionButtonWithIcon(ic, pfx+nfTruncateRunes(cur.Title, 28), components.ButtonSecondary, p).
+			design.ActionButtonWithIcon(ic, pfx+nfTruncateRunes(cur.Title, 28), design.ButtonSecondary, p).
 				Label(fmt.Sprintf("notes-backlink-item-%d", i)).
 				OnClick(func() { st.navigateToNoteBacklink(s, cur) })
 		}
@@ -494,7 +494,7 @@ func (st *Page) dispatchNoteParagraphToProjectAgent(s *shell.Shell, noteTitle, p
 			if notesIsEn(s) {
 				tTitle = "Sent to Project Assistant"
 			}
-			s.Toasts.Push(time.Now(), tTitle, nfTruncateRunes(clean, 48), components.TagToneOk, 3*time.Second)
+			s.Toasts.Push(time.Now(), tTitle, nfTruncateRunes(clean, 48), design.TagToneOk, 3*time.Second)
 		}
 		s.Navigate(string(shell.RouteProjects))
 	}
@@ -535,7 +535,7 @@ func attachNotesBlockContextMenu(el myui.Element, s *shell.Shell, st *Page, fall
 	})
 }
 
-func renderNotesBlockIntentButtons(p components.Palette, s *shell.Shell, st *Page, blockID string) {
+func renderNotesBlockIntentButtons(p design.Palette, s *shell.Shell, st *Page, blockID string) {
 	agentLbl, shareLbl := "派发给助手", "分享卡片"
 	if notesIsEn(s) {
 		agentLbl, shareLbl = "Send to Agent", "Share Card"
@@ -553,11 +553,11 @@ func renderNotesBlockIntentButtons(p components.Palette, s *shell.Shell, st *Pag
 		st.mu.Unlock()
 		return title, txt
 	}
-	components.ActionButtonWithIcon("send", agentLbl, components.ButtonGhost, p).Label("notes-block-send-agent-" + blockID).OnClick(func() {
+	design.ActionButtonWithIcon("send", agentLbl, design.ButtonGhost, p).Label("notes-block-send-agent-" + blockID).OnClick(func() {
 		title, txt := resolveText()
 		st.dispatchNoteParagraphToProjectAgent(s, title, txt)
 	})
-	components.ActionButtonWithIcon("open", shareLbl, components.ButtonGhost, p).Label("notes-block-share-card-" + blockID).OnClick(func() {
+	design.ActionButtonWithIcon("open", shareLbl, design.ButtonGhost, p).Label("notes-block-share-card-" + blockID).OnClick(func() {
 		title, txt := resolveText()
 		st.openNotesShareCardStudio(s, title, txt)
 	})

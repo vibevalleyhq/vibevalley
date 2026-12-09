@@ -3,16 +3,17 @@ package board
 import (
 	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -97,7 +98,7 @@ func (pg *Page) isBoardIssueFocused(id protocol.IssueId) bool {
 	return focused == id
 }
 
-func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusColumn, dragged protocol.Issue) {
+func renderBoardDropGhost(s *shell.Shell, p design.Palette, col boardStatusColumn, dragged protocol.Issue) {
 	bizboard.DropGhost(p, bizboard.DropGhostProps{
 		StatusKey:   string(col.Status),
 		ColumnTitle: boardColumnTitle(s, col),
@@ -109,7 +110,7 @@ func renderBoardDropGhost(s *shell.Shell, p components.Palette, col boardStatusC
 	})
 }
 
-func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p components.Palette, ex *boardExtraState, hideClosed bool) {
+func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState, hideClosed bool) {
 	visibleCols := boardColumns
 	if hideClosed {
 		visibleCols = boardColumns[:4]
@@ -157,7 +158,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p components.Palette
 								style.NoShrink(true),
 								style.MinHeight(0),
 								style.Height(style.Percent(100)),
-								style.Radius(components.DefaultRadii.XL),
+								style.Radius(design.DefaultRadii.XL),
 								style.Background(p.Side),
 								style.BorderWidth(1),
 								style.BorderColor(style.Transparent),
@@ -186,7 +187,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p components.Palette
 		})
 }
 
-func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette, col boardStatusColumn, snap boardRenderSnap) {
+func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, col boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
 	filtered, _ := pg.effectiveBoardSnap(s, snap.board)
 	ex := pg.ensureExtra()
@@ -209,26 +210,26 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(5), style.MinWidth(0)).Children(func() {
 				bizboard.StatusMark(string(colStatus), 14, p)
-				components.EllipsisText(boardColumnTitle(s, col),
-					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-				ui.CountPill(total, p)
+				design.EllipsisText(boardColumnTitle(s, col),
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.CountBadge(total, p)
 				if blocked > 0 {
 					myui.Row().
 						Label("board-lane-blocked-"+string(colStatus)).
 						Tooltip(uxText(s, fmt.Sprintf("%d 个工单处于阻塞或卡住状态", blocked), fmt.Sprintf("%d blocked or stuck issues", blocked))).
 						Style(style.NoShrink(true), style.Align(style.Center), style.Gap(3), style.Height(18), style.PaddingX(5),
-							style.Radius(components.DefaultRadii.Full), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))).
+							style.Radius(design.DefaultRadii.Full), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry.Alpha(0.35))).
 						Children(func() {
-							components.Icon("lock", 9.5, p.Berry)
+							design.Icon("lock", 9.5, p.Berry)
 							myui.Textf("%d", blocked).Style(
-								style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
+								style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
 						})
 				}
 			})
 			if snap.drag.Phase != DragIdle && snap.drag.FromStatus != colStatus {
 				myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
-					components.ActionButton("Hover "+col.EnLabel, components.ButtonGhost, p).OnClick(func() { pg.HoverIssueDrag(s, colStatus) })
-					components.ActionButton("Drop "+col.EnLabel, components.ButtonPrimary, p).OnClick(func() {
+					design.ActionButton("Hover "+col.EnLabel, design.ButtonGhost, p).OnClick(func() { pg.HoverIssueDrag(s, colStatus) })
+					design.ActionButton("Drop "+col.EnLabel, design.ButtonPrimary, p).OnClick(func() {
 						pg.HoverIssueDrag(s, colStatus)
 						pg.DropIssueDrag(s, colStatus)
 					})
@@ -236,14 +237,14 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p components.Palette
 				return
 			}
 			if colStatus != protocol.IssueStatusCanceled {
-				components.IconButton("add", uxText(s, "在此列新建工单", "New issue in "+col.EnLabel), false, p).
+				design.IconButton("add", uxText(s, "在此列新建工单", "New issue in "+col.EnLabel), false, p).
 					Label("board-lane-add-" + string(colStatus)).
 					OnClick(func() { pg.TriggerNewIssueInLane(s, colStatus) })
 			}
 		})
 }
 
-func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette, col boardStatusColumn, visibleCols []boardStatusColumn, snap boardRenderSnap) {
+func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p design.Palette, col boardStatusColumn, visibleCols []boardStatusColumn, snap boardRenderSnap) {
 	colStatus := col.Status
 	effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
 	ex := pg.ensureExtra()
@@ -303,7 +304,7 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette,
 	myui.Column().Style(style.Gap(cardGap), style.Width(style.Percent(100))).Children(func() {
 		if len(colIssues) == 0 && !showLaneEndGhost {
 			if colStatus == primaryEmpty {
-				components.EmptyCard(
+				design.EmptyCard(
 					locales.BoardLaneEmpty(boardColumnTitle(s, col)),
 					locales.BoardPickARepoAnd(),
 					locales.BoardNewIssue(),
@@ -313,7 +314,7 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette,
 				)
 			} else {
 				myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
-					myui.Box().Style(style.Width(32), style.Height(1), style.Radius(components.DefaultRadii.Full), style.Background(p.Line))
+					myui.Box().Style(style.Width(32), style.Height(1), style.Radius(design.DefaultRadii.Full), style.Background(p.Line))
 				})
 			}
 		}
@@ -357,7 +358,7 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p components.Palette,
 
 func (pg *Page) renderBoardIssueCard(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
 	issueByID map[protocol.IssueId]protocol.Issue,
@@ -507,7 +508,30 @@ func (pg *Page) renderBoardIssueCard(
 	})
 }
 
-func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p components.Palette, ex *boardExtraState, groupBy string) {
+func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *boardExtraState, groupBy string) {
+	computeGroups := func() (boardRenderSnap, map[protocol.IssueId]protocol.Issue, []boardIssueGroup) {
+		snap := pg.snapshotBoardRender(s, ex)
+		effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
+		pg.extraMu.Lock()
+		ext := ensureBoardExtLocked(ex)
+		ps := ensureBoardParityLocked(ex)
+		cfg := ext.displayConfig
+		pulse := ext.pulseFilter
+		look := ps.look
+		pg.extraMu.Unlock()
+		effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
+		effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)
+		return snap, effectiveByID, groupBoardIssues(s, effectiveFiltered, groupBy)
+	}
+	groupKeysMemo := myui.NewMemoFunc(func() []string {
+		_, _, groups := computeGroups()
+		keys := make([]string, len(groups))
+		for i, grp := range groups {
+			keys[i] = grp.Key
+		}
+		return keys
+	}, slices.Equal)
+
 	myui.Box().
 		Label("board-kanban-grouped").
 		Style(
@@ -519,46 +543,52 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p components.Palette, e
 			style.Padding(16, boardPadX, 16, boardPadX),
 		).
 		Children(func() {
-			myui.Dynamic(func() {
-				snap := pg.snapshotBoardRender(s, ex)
-				effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
-				pg.extraMu.Lock()
-				ext := ensureBoardExtLocked(ex)
-				ps := ensureBoardParityLocked(ex)
-				cfg := ext.displayConfig
-				pulse := ext.pulseFilter
-				look := ps.look
-				pg.extraMu.Unlock()
-				effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
-				effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)
-				groups := groupBoardIssues(s, effectiveFiltered, groupBy)
-
-				myui.Row().
-					Style(style.Height(style.Percent(100)), style.MinHeight(0), style.Gap(boardLaneGap), style.Align(style.Stretch)).
-					Children(func() {
-						for _, grp := range groups {
-							g := grp
-							myui.Column().
-								Label("board-group-col-"+g.Key).
-								Style(
-									style.Width(boardLaneMin),
-									style.MinWidth(boardLaneMin),
-									style.NoShrink(true),
-									style.MinHeight(0),
-									style.Height(style.Percent(100)),
-									style.Radius(components.DefaultRadii.XL),
-									style.Background(p.Side),
-									style.Padding(10),
-									style.Gap(8),
-								).
-								Children(func() {
+			myui.Row().
+				Style(style.Height(style.Percent(100)), style.MinHeight(0), style.Gap(boardLaneGap), style.Align(style.Stretch)).
+				Children(func() {
+					myui.For(groupKeysMemo, func(k string) string { return k }, func(groupKey string) {
+						myui.Column().
+							Label("board-group-col-"+groupKey).
+							Style(
+								style.Width(boardLaneMin),
+								style.MinWidth(boardLaneMin),
+								style.NoShrink(true),
+								style.MinHeight(0),
+								style.Height(style.Percent(100)),
+								style.Radius(design.DefaultRadii.XL),
+								style.Background(p.Side),
+								style.Padding(10),
+								style.Gap(8),
+							).
+							Children(func() {
+								myui.Dynamic(func() {
+									_, _, groups := computeGroups()
+									var title string
+									var count int
+									for _, grp := range groups {
+										if grp.Key == groupKey {
+											title = grp.Title
+											count = len(grp.Issues)
+											break
+										}
+									}
 									myui.Row().Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Gap(6)).Children(func() {
-										components.EllipsisText(g.Title, style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
-										ui.CountPill(len(g.Issues), p)
+										design.EllipsisText(title, style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+										design.CountBadge(count, p)
 									})
-									components.ScrollContainer(p, func() {
+								})
+								design.ScrollContainer(p, func() {
+									myui.Dynamic(func() {
+										snap, effectiveByID, groups := computeGroups()
+										var issues []protocol.Issue
+										for _, grp := range groups {
+											if grp.Key == groupKey {
+												issues = grp.Issues
+												break
+											}
+										}
 										myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-											for _, iss := range g.Issues {
+											for _, iss := range issues {
 												pg.renderBoardIssueCard(
 													s, p, snap.board, iss, effectiveByID,
 													iss.Id == snap.selectedID || pg.isBoardIssueFocused(iss.Id),
@@ -568,8 +598,8 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p components.Palette, e
 										})
 									})
 								})
-						}
+							})
 					})
-			})
+				})
 		})
 }

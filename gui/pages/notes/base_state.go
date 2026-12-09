@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func baseCellText(s string) protocol.BaseCellValue {
@@ -401,15 +401,15 @@ func baseStatusDisplay(label string) string {
 	}
 }
 
-func baseSelectTone(label string) components.TagTone {
+func baseSelectTone(label string) design.TagTone {
 	switch strings.ToLower(strings.TrimSpace(label)) {
 	case "done", "passed", "pass", "ready", "已完成":
-		return components.TagToneOk
+		return design.TagToneOk
 	case "doing", "in progress", "pending", "review", "进行中":
-		return components.TagToneWait
+		return design.TagToneWait
 	case "failed", "blocked", "rejected":
-		return components.TagToneBad
+		return design.TagToneBad
 	default:
-		return components.TagToneInfo
+		return design.TagToneInfo
 	}
 }

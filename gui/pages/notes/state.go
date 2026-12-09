@@ -11,17 +11,17 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/chart"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/crdt"
 	"vibevalley.dev/vibevalley/kit/dolly"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
 	wb "vibevalley.dev/vibevalley/kit/whiteboard"
 )
 
@@ -298,7 +298,7 @@ type Page struct {
 
 	// Embedded whiteboard state
 	WBCtrl           *wb.WhiteboardController
-	WBCamera         surfaces.CameraState
+	WBCamera         widgets.CameraState
 	WBGuidance       wb.CanvasGuidance
 	WBFollowActive   bool
 	WBTemplateOpen   bool
@@ -432,7 +432,7 @@ func New() *Page {
 		BaseNextColSeq:   1,
 		BaseFilterQuery:  myui.NewSignal(""),
 		WBCtrl:           newDefaultWhiteboardController(),
-		WBCamera:         surfaces.DefaultCameraState(),
+		WBCamera:         widgets.DefaultCameraState(),
 		WBNextElementSeq: 1,
 		ChartSpec:        defaultNotesChartSpec(),
 		DollySpec:        defaultNotesDollySpec(),

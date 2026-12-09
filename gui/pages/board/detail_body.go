@@ -7,14 +7,14 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/components/blockeditor"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -23,7 +23,7 @@ import (
 // - When unmaterialized: rich.RenderMarkdown + clickable NoteLinkPills + inline edit toggle + one-click materialize button.
 func (pg *Page) renderIssueBodySection(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
@@ -64,7 +64,7 @@ func (pg *Page) renderIssueBodySection(
 
 func (pg *Page) renderMaterializedBodyEditor(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 	board *protocol.BoardSlice,
@@ -87,10 +87,10 @@ func (pg *Page) renderMaterializedBodyEditor(
 
 		if len(blocks) == 0 {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center),
-				style.Radius(components.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+				style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 				myui.Text(uxText(s, "已关联正文文档，点击添加段落块。", "Linked body document — add a block to start editing.")).Style(
-					style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
-				components.ActionButtonWithIcon("add", uxText(s, "添加段落", "Add Paragraph"), components.ButtonSecondary, p).
+					style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+				design.ActionButtonWithIcon("add", uxText(s, "添加段落", "Add Paragraph"), design.ButtonSecondary, p).
 					Label("issue-body-add-first-block").
 					OnClick(func() {
 						blk := blockeditor.DefaultBlockForKind(protocol.BlockKindTypeProse)
@@ -213,7 +213,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 
 func (pg *Page) renderBodySuggestionsBanner(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	iss protocol.Issue,
 	sugs []protocol.Suggestion,
 ) {
@@ -221,27 +221,27 @@ func (pg *Page) renderBodySuggestionsBanner(
 		style.Width(style.Percent(100)),
 		style.Padding(10, 12),
 		style.Gap(8),
-		style.Radius(components.DefaultRadii.LG),
+		style.Radius(design.DefaultRadii.LG),
 		style.Background(p.WarnSoft),
 		style.BorderWidth(1),
 		style.BorderColor(p.Wheat.Alpha(0.45)),
 	).Children(func() {
 		myui.Textf("%s (%d)", uxText(s, "待处理正文修改建议", "Open Body Suggestions"), len(sugs)).Style(
-			style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.WarnInk))
+			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.WarnInk))
 		for _, sg := range sugs {
 			cur := sg
 			myui.Row().Label("issue-suggestion-"+string(cur.ID)).Style(
 				style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8),
 			).Children(func() {
 				myui.Textf("%s · %s", cur.Author, cur.Path).Style(
-					style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+					style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 				myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
-					components.ActionButton(uxText(s, "采纳", "Accept"), components.ButtonPrimary, p).
+					design.ActionButton(uxText(s, "采纳", "Accept"), design.ButtonPrimary, p).
 						Label("issue-suggestion-accept-" + string(cur.ID)).
 						OnClick(func() {
 							_ = pg.AcceptBodySuggestion(s, iss, cur.ID)
 						})
-					components.ActionButton(uxText(s, "拒绝", "Reject"), components.ButtonGhost, p).
+					design.ActionButton(uxText(s, "拒绝", "Reject"), design.ButtonGhost, p).
 						Label("issue-suggestion-reject-" + string(cur.ID)).
 						OnClick(func() {
 							_ = pg.RejectBodySuggestion(s, iss.BodyNoteId, cur.ID)
@@ -254,61 +254,59 @@ func (pg *Page) renderBodySuggestionsBanner(
 
 func (pg *Page) renderUnmaterializedBodyEditor(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 	previewMemo *myui.Memo[bool],
 	autoSaveIssue func(),
 ) {
 	myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-		myui.Dynamic(func() {
-			if previewMemo.Get() {
-				myui.Dynamic(func() {
-					previewBody := ex.editDesc.Get()
-					if strings.TrimSpace(previewBody) == "" {
-						previewBody = locales.BoardNoDescription()
-					}
-					myui.Column().Label("issue-body-preview").Style(
-						style.Width(style.Percent(100)),
-						style.Padding(8, 10),
-						style.Gap(8),
-						style.Radius(components.DefaultRadii.MD),
-						style.Background(p.Side),
-					).Children(func() {
-						rich.RenderMarkdown(p, rich.VvMarkdownProps{
-							Source:    previewBody,
-							Width:     560,
-							Cache:     s.Env.LayoutCache,
-							Highlight: widgets.ShikiHighlight,
-							OnLinkPress: func(ev rich.VvLinkPressEvent) {
-								if pg.OnOpenMarkdownLink != nil {
-									pg.OnOpenMarkdownLink(s, ev.URL)
-								}
-							},
-							OnNotePress: func(ev rich.VvNotePressEvent) {
-								if ev.ID != "" {
-									pg.SetSelectedIssue("")
-									s.Navigate("/notes/" + ev.ID)
-								}
-							},
-							OnIssuePress: func(ev rich.VvIssuePressEvent) {
-								if ev.Number > 0 && s.Bridge != nil {
-									if b := s.Bridge.Board(); b != nil {
-										for _, cand := range b.Issues {
-											if cand.Number == int64(ev.Number) {
-												pg.SelectIssue(s, cand.Id)
-												return
-											}
+		myui.Show(previewMemo, func() {
+			myui.Dynamic(func() {
+				previewBody := ex.editDesc.Get()
+				if strings.TrimSpace(previewBody) == "" {
+					previewBody = locales.BoardNoDescription()
+				}
+				myui.Column().Label("issue-body-preview").Style(
+					style.Width(style.Percent(100)),
+					style.Padding(8, 10),
+					style.Gap(8),
+					style.Radius(design.DefaultRadii.MD),
+					style.Background(p.Side),
+				).Children(func() {
+					rich.RenderMarkdown(p, rich.VvMarkdownProps{
+						Source:    previewBody,
+						Width:     560,
+						Cache:     s.Env.LayoutCache,
+						Highlight: widgets.ShikiHighlight,
+						OnLinkPress: func(ev rich.VvLinkPressEvent) {
+							if pg.OnOpenMarkdownLink != nil {
+								pg.OnOpenMarkdownLink(s, ev.URL)
+							}
+						},
+						OnNotePress: func(ev rich.VvNotePressEvent) {
+							if ev.ID != "" {
+								pg.SetSelectedIssue("")
+								s.Navigate("/notes/" + ev.ID)
+							}
+						},
+						OnIssuePress: func(ev rich.VvIssuePressEvent) {
+							if ev.Number > 0 && s.Bridge != nil {
+								if b := s.Bridge.Board(); b != nil {
+									for _, cand := range b.Issues {
+										if cand.Number == int64(ev.Number) {
+											pg.SelectIssue(s, cand.Id)
+											return
 										}
 									}
 								}
-							},
-						})
-						pg.renderNoteLinkPills(s, p, previewBody)
+							}
+						},
 					})
+					pg.renderNoteLinkPills(s, p, previewBody)
 				})
-				return
-			}
+			})
+		}, func() {
 			descIn := myui.TextAreaBase(ex.editDesc)
 			descIn.Label("issue-edit-desc")
 			descIn.Lines(3, 14)
@@ -317,12 +315,12 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 				style.Width(style.Percent(100)),
 				style.MinHeight(64),
 				style.Padding(6, 6),
-				style.Radius(components.DefaultRadii.SM),
+				style.Radius(design.DefaultRadii.SM),
 				style.Background(style.Transparent),
 				style.BorderWidth(0),
 				style.Hover(style.Background(p.Hover.Alpha(0.5))),
 				style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
 				style.LineHeight(1.55),
 				style.TextColor(p.Ink),
@@ -331,7 +329,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 		})
 
 		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			components.ActionButtonWithIcon("notes", uxText(s, "升级为块级文档", "Materialize Body Note"), components.ButtonSecondary, p).
+			design.ActionButtonWithIcon("notes", uxText(s, "升级为块级文档", "Materialize Body Note"), design.ButtonSecondary, p).
 				Label("issue-materialize-body-note").
 				OnClick(func() {
 					if curIss, _, _, _ := lookupIssue(); curIss != nil {
@@ -342,7 +340,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 	})
 }
 
-func (pg *Page) renderNoteLinkPills(s *shell.Shell, p components.Palette, markdown string) {
+func (pg *Page) renderNoteLinkPills(s *shell.Shell, p design.Palette, markdown string) {
 	tokens := rich.ScanInlineEntities(markdown, false)
 	var pills []rich.InlineEntityToken
 	for _, tk := range tokens {
@@ -372,7 +370,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p components.Palette, markdo
 					style.PaddingX(8),
 					style.Gap(4),
 					style.Align(style.Center),
-					style.Radius(components.DefaultRadii.Full),
+					style.Radius(design.DefaultRadii.Full),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -395,7 +393,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p components.Palette, markdo
 					}
 				}).
 				Children(func() {
-					ui.SoftChip(lbl, style.Transparent, style.Transparent, p.Accent, "notes", p.Accent)
+					design.SoftChip(lbl, style.Transparent, style.Transparent, p.Accent, "notes", p.Accent)
 				})
 		}
 	})
@@ -403,7 +401,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p components.Palette, markdo
 
 func (pg *Page) renderIssueAcceptanceCard(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 	embedNoteID protocol.NoteId,
@@ -420,7 +418,7 @@ func (pg *Page) renderIssueAcceptanceCard(
 
 	if len(rows) == 0 && iss.Acceptance != nil && iss.Acceptance.Total > 0 {
 		myui.Column().Label("issue-acceptance-progress").Style(
-			style.Gap(6), style.Padding(12), style.Radius(components.DefaultRadii.LG), style.Background(p.Well),
+			style.Gap(6), style.Padding(12), style.Radius(design.DefaultRadii.LG), style.Background(p.Well),
 		).Children(func() {
 			bizboard.AcceptanceProgressMark(p, *iss.Acceptance)
 		})
@@ -456,7 +454,7 @@ func (pg *Page) renderIssueAcceptanceCard(
 
 func (pg *Page) renderIssueChecklistBlock(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 ) {
@@ -478,13 +476,13 @@ func (pg *Page) renderIssueChecklistBlock(
 		myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(locales.BoardAcceptance()).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
 				myui.Textf("%d/%d", checkedCount, len(checklist)).
 					Label("issue-checklist-progress").
-					Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+					Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
 			})
-			myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
-				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(components.DefaultRadii.SM), style.Background(p.Accent))
+			myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(design.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
+				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(design.DefaultRadii.SM), style.Background(p.Accent))
 			})
 			issCopy := *iss
 			for _, item := range checklist {
@@ -497,16 +495,16 @@ func (pg *Page) renderIssueChecklistBlock(
 					Label(fmt.Sprintf("issue-checklist-%d", cur.Index)).
 					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(4, 6, 4, 6),
 						style.Gap(8), style.Align(style.Center), style.Justify(style.Start),
-						style.Radius(components.DefaultRadii.MD), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+						style.Radius(design.DefaultRadii.MD), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 					OnClick(func() { pg.ToggleIssueChecklistItem(s, issCopy, cur.Index) }).
 					Children(func() {
 						myui.Box().Style(style.Width(15), style.Height(15), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center),
-							style.Radius(components.DefaultRadii.SM), style.Background(boxBg), style.BorderWidth(1), style.BorderColor(boxBorder)).Children(func() {
+							style.Radius(design.DefaultRadii.SM), style.Background(boxBg), style.BorderWidth(1), style.BorderColor(boxBorder)).Children(func() {
 							if cur.Checked {
-								components.Icon("check", 10, p.OnAccent)
+								design.Icon("check", 10, p.OnAccent)
 							}
 						})
-						textAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(textCol)}
+						textAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(textCol)}
 						if cur.Checked {
 							textAttrs = append(textAttrs, style.Strikethrough(true))
 						}

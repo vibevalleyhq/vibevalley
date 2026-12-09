@@ -3,7 +3,6 @@ package projects
 import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/layouts"
 )
 
 // LayoutProps configures the persistent 3-pane Projects page shell.
@@ -17,9 +16,9 @@ type LayoutProps struct {
 	RenderRightPane  func()
 }
 
-// RenderLayout mounts the persistent 3-pane Projects layout via gui/layouts.ThreePane.
+// RenderLayout mounts the persistent 3-pane Projects layout via gui/design.ThreePane.
 func RenderLayout(p design.Palette, props LayoutProps) {
-	layouts.ThreePane(p, layouts.ThreePaneProps{
+	design.ThreePane(p, design.ThreePaneProps{
 		RootLabel:         "projects-view",
 		SidebarSplitLabel: "projects-sidebar-split",
 		RightSplitLabel:   "projects-right-split",

@@ -10,13 +10,13 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	uimobile "vibevalley.dev/vibevalley/kit/ui/mobile"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -48,73 +48,87 @@ func New() *Screen {
 func (sc *Screen) Render(s *shell.Shell) {
 	p := s.Store.Env.Palette
 
+	type loadKey struct {
+		channel string
+		seq     int64
+	}
+	myui.Watch(func() loadKey {
+		collabSeq := s.Store.CollabSeq.Get()
+		_ = s.Store.Rev.Get()
+		activeCh, _ := resolveActiveChannel(s, s.SelectedChannel.Get())
+		return loadKey{channel: activeCh, seq: collabSeq}
+	}, func(cur, _ loadKey) {
+		if cur.channel != "" && (sc.loadedChannel != cur.channel || sc.loadedSeq != cur.seq) {
+			sc.loadedChannel = cur.channel
+			sc.loadedSeq = cur.seq
+			sc.loadMessages(s, cur.channel)
+		}
+	})
+
+	hasMessages := myui.NewMemo(func() bool {
+		return len(sc.messages.Get()) > 0
+	})
+
 	myui.Column().
 		Label("mobile-chat-screen").
 		Style(style.Grow(1), style.Width(style.Fill), style.MinHeight(0)).
 		Children(func() {
 			myui.Dynamic(func() {
-				collabSeq := s.Store.CollabSeq.Get()
+				_ = s.Store.CollabSeq.Get()
 				_ = s.Store.Rev.Get()
 				activeCh, channels := resolveActiveChannel(s, s.SelectedChannel.Get())
-				if activeCh != "" && (sc.loadedChannel != activeCh || sc.loadedSeq != collabSeq) {
-					sc.loadedChannel = activeCh
-					sc.loadedSeq = collabSeq
-					sc.loadMessages(s, activeCh)
+				if len(channels) == 0 {
+					return
 				}
-
-				if len(channels) > 0 {
-					myui.Row().
-						Label("mobile-channel-pills").
-						Style(
-							style.Width(style.Fill),
-							style.PaddingX(12),
-							style.PaddingY(8),
-							style.Gap(6),
-							style.Background(p.Side),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.NoShrink(true),
-						).
-						Children(func() {
-							for i := range channels {
-								ch := channels[i]
-								variant := components.ButtonSecondary
-								if ch.Id == activeCh {
-									variant = components.ButtonPrimary
-								}
-								name := ch.Id
-								if ch.Name != nil && *ch.Name != "" {
-									name = *ch.Name
-								}
-								components.ActionButton(name, variant, p).
-									Label("mobile-channel-pill-" + ch.Id).
-									OnClick(func() {
-										s.SelectedChannel.Set(ch.Id)
-										device.HapticSelection()
-									})
+				myui.Row().
+					Label("mobile-channel-pills").
+					Style(
+						style.Width(style.Fill),
+						style.PaddingX(12),
+						style.PaddingY(8),
+						style.Gap(6),
+						style.Background(p.Side),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.NoShrink(true),
+					).
+					Children(func() {
+						for i := range channels {
+							ch := channels[i]
+							variant := design.ButtonSecondary
+							if ch.Id == activeCh {
+								variant = design.ButtonPrimary
 							}
-						})
-				}
-
-				messages := sc.messages.Get()
-				components.ScrollContainer(p, func() {
-					myui.Column().
-						Label("mobile-chat-messages").
-						Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
-						Children(func() {
-							if len(messages) == 0 {
-								uimobile.EmptyState("chat", locales.MobileChatPlaceholder(), p)
-								return
+							name := ch.Id
+							if ch.Name != nil && *ch.Name != "" {
+								name = *ch.Name
 							}
-							for i := range messages {
-								msg := messages[i]
-								uimobile.Card("mobile-msg-"+string(msg.Id), p, func() {
+							design.ActionButton(name, variant, p).
+								Label("mobile-channel-pill-" + ch.Id).
+								OnClick(func() {
+									s.SelectedChannel.Set(ch.Id)
+									device.HapticSelection()
+								})
+						}
+					})
+			})
+
+			design.ScrollContainer(p, func() {
+				myui.Column().
+					Label("mobile-chat-messages").
+					Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
+					Children(func() {
+						myui.Show(hasMessages, func() {
+							myui.For(sc.messages, func(msg protocol.ChatMessage) protocol.MessageId {
+								return msg.Id
+							}, func(msg protocol.ChatMessage) {
+								shell.Card("mobile-msg-"+string(msg.Id), p, func() {
 									sender := msg.Name
 									if sender == "" {
 										sender = msg.From
 									}
 									myui.Text(sender).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(12),
 										style.FontWeight(600),
 										style.TextColor(p.Muted),
@@ -127,9 +141,11 @@ func (sc *Screen) Render(s *shell.Shell) {
 										StreamEngine: sc.streamCache.Get("mobile-msg:"+string(msg.Id), false, false),
 									})
 								})
-							}
+							})
+						}, func() {
+							shell.EmptyState("chat", locales.MobileChatPlaceholder(), p)
 						})
-				})
+					})
 			})
 
 			myui.Row().
@@ -145,22 +161,19 @@ func (sc *Screen) Render(s *shell.Shell) {
 					style.NoShrink(true),
 				).
 				Children(func() {
-					components.TextField(sc.draft, locales.MobileChatPlaceholder(), p).
+					design.TextField(sc.draft, locales.MobileChatPlaceholder(), p).
 						ReturnKey(myui.ReturnSend).
 						OnSubmit(func() {
 							sc.sendMessage(s)
 						}).
 						Label("mobile-chat-input").
 						Style(style.Grow(1))
-					myui.Dynamic(func() {
-						busy := sc.sending.Get()
-						components.ActionButton(locales.MobileSendAction(), components.ButtonPrimary, p).
-							Label("mobile-chat-send").
-							Disabled(busy).
-							OnClick(func() {
-								sc.sendMessage(s)
-							})
-					})
+					design.ActionButton(locales.MobileSendAction(), design.ButtonPrimary, p).
+						Label("mobile-chat-send").
+						Disabled(sc.sending).
+						OnClick(func() {
+							sc.sendMessage(s)
+						})
 				})
 		})
 }

@@ -9,10 +9,10 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 const memoryScopeEverywhere = "*"
@@ -365,16 +365,16 @@ func memoryScopeLabel(mem protocol.Memory, zh bool) string {
 	return zhOr(zh, "全局 (*)", "Everywhere (*)")
 }
 
-func memoryKindTone(kind protocol.MemoryKind) components.TagTone {
+func memoryKindTone(kind protocol.MemoryKind) design.TagTone {
 	switch kind {
 	case protocol.MemoryKindIssue:
-		return components.TagToneOk
+		return design.TagToneOk
 	case protocol.MemoryKindProfile:
-		return components.TagToneInfo
+		return design.TagToneInfo
 	case protocol.MemoryKindEpisode:
-		return components.TagToneWait
+		return design.TagToneWait
 	default:
-		return components.TagToneNeutral
+		return design.TagToneNeutral
 	}
 }
 

@@ -6,14 +6,14 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func renderRightHubPane(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 ) {
@@ -132,7 +132,7 @@ func renderRightHubPane(
 }
 
 func renderRightGitSubBar(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	repo *RepoEntry,
@@ -151,7 +151,7 @@ func renderRightGitSubBar(
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.SegmentedControl([]components.SegmentedOption{
+			design.SegmentedControl([]design.SegmentedOption{
 				{ID: string(RightTabChanges), TestLabel: "right-tab-git-changes", Label: locales.ProjectsChanges()},
 				{ID: string(RightTabBranches), TestLabel: "right-tab-branches", Label: locales.ProjectsBranches()},
 				{ID: string(RightTabCommits), TestLabel: "right-tab-commits", Label: locales.ProjectsCommits()},
@@ -163,7 +163,7 @@ func renderRightGitSubBar(
 }
 
 func renderRightHubTabBar(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	repo *RepoEntry,
@@ -173,7 +173,7 @@ func renderRightHubTabBar(
 	tabIDs := []RightHubTab{
 		RightTabFiles, RightTabChanges, RightTabTerminal,
 	}
-	items := []components.TabItem{
+	items := []design.TabItem{
 		{ID: string(RightTabFiles), TestLabel: "right-tab-files", Label: locales.CommonFiles()},
 		{ID: string(RightTabChanges), TestLabel: "right-tab-changes", Label: locales.ProjectsChanges(), Count: changedCount},
 		{ID: string(RightTabTerminal), TestLabel: "right-tab-terminal", Label: locales.CommonTerminal()},
@@ -224,7 +224,7 @@ func renderRightHubTabBar(
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.Tabs(tabSig, items, components.TabVariantPill, p)
+			design.Tabs(tabSig, items, design.TabVariantPill, p)
 
 			myui.Box().Style(style.Grow(1))
 
@@ -248,7 +248,7 @@ func renderRightHubTabBar(
 					pg.bumpDomains(s, DomainRightHub)
 				}).
 				Children(func() {
-					components.Icon("close", 12, p.Faint)
+					design.Icon("close", 12, p.Faint)
 				})
 		})
 }
@@ -267,7 +267,7 @@ func (pg *Page) switchRightHubTab(s *shell.Shell, tab RightHubTab, toggleIfSame 
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) openOrFocusRightTerminal(p components.Palette, s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) openOrFocusRightTerminal(p design.Palette, s *shell.Shell, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
@@ -296,7 +296,7 @@ func (pg *Page) openOrFocusRightTerminal(p components.Palette, s *shell.Shell, r
 	pg.bumpDomains(s, DomainRightHub)
 }
 
-func (pg *Page) openNewRightTerminal(p components.Palette, s *shell.Shell, repo *RepoEntry) {
+func (pg *Page) openNewRightTerminal(p design.Palette, s *shell.Shell, repo *RepoEntry) {
 	pg.mu.Lock()
 	pg.SessionMenuOpenID = ""
 	pg.mu.Unlock()

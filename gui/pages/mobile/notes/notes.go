@@ -9,23 +9,23 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	uimobile "vibevalley.dev/vibevalley/kit/ui/mobile"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // Screen holds retained mobile Notes UI state.
 type Screen struct {
-	items         *myui.Signal[[]protocol.Note]
-	loaded        bool
-	newTitle      *myui.Signal[string]
-	creating      *myui.Signal[bool]
+	items          *myui.Signal[[]protocol.Note]
+	loaded         bool
+	newTitle       *myui.Signal[string]
+	creating       *myui.Signal[bool]
 	detailOpen     *myui.Signal[bool]
 	selectedNoteID *myui.Signal[string]
 	selectedTitle  *myui.Signal[string]
@@ -41,8 +41,8 @@ func New() *Screen {
 				return x.ID == y.ID && x.Version == y.Version && x.Title == y.Title
 			})
 		}),
-		newTitle:      myui.NewSignal(""),
-		creating:      myui.NewSignal(false),
+		newTitle:       myui.NewSignal(""),
+		creating:       myui.NewSignal(false),
 		detailOpen:     myui.NewSignal(false),
 		selectedNoteID: myui.NewSignal(""),
 		selectedTitle:  myui.NewSignal(""),
@@ -78,80 +78,78 @@ func (sc *Screen) Render(s *shell.Shell) {
 					style.NoShrink(true),
 				).
 				Children(func() {
-					components.TextField(sc.newTitle, locales.MobileNewNotePlaceholder(), p).
+					design.TextField(sc.newTitle, locales.MobileNewNotePlaceholder(), p).
 						OnSubmit(func() {
 							sc.createNote(s)
 						}).
 						Label("mobile-new-note-input").
 						Style(style.Grow(1))
-					myui.Dynamic(func() {
-						busy := sc.creating.Get()
-						components.ActionButton(locales.MobileCreateNoteAction(), components.ButtonPrimary, p).
-							Label("mobile-create-note-btn").
-							Disabled(busy).
-							OnClick(func() {
-								sc.createNote(s)
-							})
-					})
-					components.IconButton("refresh", locales.CommonRefresh(), false, p).
+					design.ActionButton(locales.MobileCreateNoteAction(), design.ButtonPrimary, p).
+						Label("mobile-create-note-btn").
+						Disabled(sc.creating).
+						OnClick(func() {
+							sc.createNote(s)
+						})
+					design.IconButton("refresh", locales.CommonRefresh(), false, p).
 						Label("mobile-refresh-notes-btn").
 						OnClick(func() {
 							sc.reload(s)
 						})
 				})
 
-			myui.Dynamic(func() {
-				notesList := sc.items.Get()
-				if len(notesList) == 0 {
-					uimobile.EmptyState("notes", locales.MobileNotesEmpty(), p)
-					return
-				}
-				components.ScrollContainer(p, func() {
+			hasNotes := myui.NewMemo(func() bool {
+				return len(sc.items.Get()) > 0
+			})
+			myui.Show(hasNotes, func() {
+				design.ScrollContainer(p, func() {
 					myui.Column().
 						Label("mobile-notes-list").
 						Style(style.Width(style.Fill), style.Padding(12), style.Gap(10)).
 						Children(func() {
-							for i := range notesList {
-								n := notesList[i]
-								uimobile.TapCard("mobile-note-"+string(n.ID), p, func() {
+							myui.For(sc.items, func(n protocol.Note) string {
+								return string(n.ID)
+							}, func(n protocol.Note) {
+								shell.TapCard("mobile-note-"+string(n.ID), p, func() {
 									myui.Row().
 										Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 										Children(func() {
 											myui.Text(n.Title).Style(
-												style.Font(components.DefaultTypography.Sans),
+												style.Font(design.DefaultTypography.Sans),
 												style.FontSize(14),
 												style.FontWeight(600),
 												style.TextColor(p.Ink),
 												style.SingleLine(true),
 											)
-											components.PillBadge(string(n.NoteType), p)
+											design.PillBadge(string(n.NoteType), p)
 										})
 								}).OnClick(func() {
 									sc.openNote(s, n)
 								})
-							}
+							})
 						})
 				})
+			}, func() {
+				shell.EmptyState("notes", locales.MobileNotesEmpty(), p)
 			})
 
-			uimobile.BottomSheet(sc.detailOpen, locales.MobileTabNotes(), []float32{0.7, 0.94}, p, func() {
-				myui.Dynamic(func() {
-					noteID := sc.selectedNoteID.Get()
-					title := sc.selectedTitle.Get()
-					body := sc.selectedBody.Get()
-					blocks := sc.selectedBlocks.Get()
-					var issues []protocol.Issue
-					if s.Store != nil && s.Store.Bridge != nil {
-						if brd := s.Store.Bridge.Board(); brd != nil {
-							issues = brd.Issues
+			shell.BottomSheet(sc.detailOpen, locales.MobileTabNotes(), []float32{0.7, 0.94}, p, func() {
+				design.ScrollContainer(p, func() {
+					myui.Dynamic(func() {
+						noteID := sc.selectedNoteID.Get()
+						title := sc.selectedTitle.Get()
+						body := sc.selectedBody.Get()
+						blocks := sc.selectedBlocks.Get()
+						var issues []protocol.Issue
+						if s.Store != nil && s.Store.Bridge != nil {
+							if brd := s.Store.Bridge.Board(); brd != nil {
+								issues = brd.Issues
+							}
 						}
-					}
-					components.ScrollContainer(p, func() {
 						myui.Column().
 							Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
 							Children(func() {
 								myui.Text(title).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(17),
 									style.FontWeight(600),
 									style.TextColor(p.Ink),

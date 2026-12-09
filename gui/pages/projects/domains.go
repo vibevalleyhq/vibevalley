@@ -2,7 +2,7 @@ package projects
 
 import (
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 // DomainMask selects which fine-grained Projects UI domains should invalidate.

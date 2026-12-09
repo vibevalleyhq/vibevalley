@@ -8,11 +8,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -78,7 +78,7 @@ func (pg *Page) SendIssueChatMessage(s *shell.Shell, channelID, text string) err
 	return err
 }
 
-func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p components.Palette, ex *boardExtraState, iss protocol.Issue) {
+func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	open := ps.chatDrawerOpen
@@ -112,26 +112,26 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p components.Palette, ex *
 				style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					components.Icon("chat", 13, p.Water)
+					design.Icon("chat", 13, p.Water)
 					myui.Text(uxText(s, "与编排器对话", "Chat with Orchestrator")).Style(
-						style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
-					components.KeyCap("⌘.", p)
+						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+					design.KeyCap("⌘.", p)
 				})
-				components.IconButton("close", locales.CommonClose(), false, p).
+				design.IconButton("close", locales.CommonClose(), false, p).
 					Label("issue-chat-drawer-close").
 					OnClick(func() { pg.ToggleChatDrawer(s) })
 			})
 
-			components.ScrollContainer(p, func() {
+			design.ScrollContainer(p, func() {
 				myui.Column().Label("issue-chat-messages").Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8)).Children(func() {
 					if loading && len(msgs) == 0 {
 						myui.Text(uxText(s, "加载消息中…", "Loading messages…")).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 						return
 					}
 					if len(msgs) == 0 {
 						myui.Text(uxText(s, "向编排器发送指令或询问此工单进度。", "Message the orchestrator about this issue.")).Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
+							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
 						return
 					}
 					for i, m := range msgs {
@@ -142,16 +142,16 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p components.Palette, ex *
 						if strings.TrimSpace(who) == "" {
 							who = "Orchestrator"
 						}
-						myui.Column().Label("issue-chat-msg-" + string(m.Id)).Style(
+						myui.Column().Label("issue-chat-msg-"+string(m.Id)).Style(
 							style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10), style.Gap(4),
-							style.Radius(components.DefaultRadii.MD), style.Background(p.Side),
+							style.Radius(design.DefaultRadii.MD), style.Background(p.Side),
 							style.BorderWidth(1), style.BorderColor(p.Line),
 						).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Text(who).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Ink))
+								myui.Text(who).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Ink))
 								if m.At > 0 {
 									myui.Text(bizboard.UnifiedShortMoment(m.At, nowMs, nil)).Style(
-										style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+										style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 								}
 							})
 							rich.VvMarkdown(p, rich.VvMarkdownProps{Source: m.Text, Size: rich.MarkdownSizeSm})
@@ -177,7 +177,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p components.Palette, ex *
 					_ = pg.SendIssueChatMessage(s, chID, draft.Peek())
 				}
 				inp.OnSubmit(send)
-				components.ActionButtonWithIcon("send", uxText(s, "发送", "Send"), components.ButtonPrimary, p).
+				design.ActionButtonWithIcon("send", uxText(s, "发送", "Send"), design.ButtonPrimary, p).
 					Label("issue-chat-send").
 					Disabled(sending).
 					OnClick(send)

@@ -14,7 +14,7 @@ import (
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
-// GatewayAdapter bridges internal/server/gateway.InProcBridge into internal/desktop/bridge.InProcTransport
+// GatewayAdapter bridges internal/server/gateway.InProcBridge into internal/client/bridge.InProcTransport
 // with zero HTTP overhead and zero JSON decoding on the 6 StateFeed slice reads.
 type GatewayAdapter struct {
 	inproc *gateway.InProcBridge

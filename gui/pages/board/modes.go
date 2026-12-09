@@ -6,18 +6,18 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 func (pg *Page) renderBoardList(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	board *protocol.BoardSlice,
 	issues []protocol.Issue,
 	issueByID map[protocol.IssueId]protocol.Issue,
@@ -63,7 +63,7 @@ func (pg *Page) renderBoardList(
 
 	myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
 		if len(issues) == 0 {
-			components.EmptyCard(
+			design.EmptyCard(
 				locales.BoardNoMatchingIssues(),
 				locales.BoardAdjustSearchOrFilters(),
 				locales.BoardNewIssue(),
@@ -91,16 +91,16 @@ func (pg *Page) renderBoardList(
 						bizboard.StatusMark(string(grp.Status), 14, p)
 					}
 					myui.Text(grp.Title).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
-					ui.CountPill(totalInGroup, p)
+					design.CountBadge(totalInGroup, p)
 				})
 				myui.Column().Style(
 					style.Width(style.Percent(100)),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Card),
 					style.BorderWidth(1),
 					style.BorderColor(p.ShellBorder),
@@ -131,12 +131,12 @@ func (pg *Page) renderBoardList(
 							}).
 							Children(func() {
 								if look.Fields.Shown("priority") {
-									components.PriorityBars(string(iss.Priority), p)
+									design.PriorityBars(string(iss.Priority), p)
 								}
 								if look.Fields.Shown("number") {
 									myui.Textf("#%d", iss.Number).Style(
 										style.Width(36),
-										style.Font(components.DefaultTypography.Mono),
+										style.Font(design.DefaultTypography.Mono),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
@@ -145,28 +145,28 @@ func (pg *Page) renderBoardList(
 								myui.Text(iss.Title).Style(
 									style.Grow(1),
 									style.MinWidth(0),
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(13),
 									style.FontWeight(500),
 									style.TextColor(p.Ink),
 									style.SingleLine(true),
 								)
 								if look.Fields.Shown("repo") && iss.Repo != nil && *iss.Repo != "" {
-									ui.SoftChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
+									design.SoftChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
 								}
 								if look.Fields.Shown("progress") && iss.Acceptance != nil && iss.Acceptance.Total > 0 {
-									components.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)
+									design.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)
 								}
 								if look.Fields.Shown("dates") && dt != "" {
 									myui.Text(dt).Style(
-										style.Font(components.DefaultTypography.Mono),
+										style.Font(design.DefaultTypography.Mono),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
 									)
 								}
 								if look.Fields.Shown("agent") && iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-									components.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
+									design.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
 								}
 							})
 					}
@@ -185,7 +185,7 @@ func (pg *Page) renderBoardList(
 					} else {
 						for i, iss := range colIssues {
 							if i > 0 {
-								components.Divider(p)
+								design.Divider(p)
 							}
 							renderIssueRow(iss)
 						}
@@ -211,7 +211,7 @@ func (pg *Page) renderBoardList(
 
 func (pg *Page) renderBoardSchedule(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	board *protocol.BoardSlice,
 	_ []protocol.Issue,
 	selectedID protocol.IssueId,
@@ -221,7 +221,7 @@ func (pg *Page) renderBoardSchedule(
 
 func (pg *Page) renderBoardCalendar(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	board *protocol.BoardSlice,
 	issues []protocol.Issue,
 	selectedID protocol.IssueId,

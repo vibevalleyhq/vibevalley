@@ -5,10 +5,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizsettings "vibevalley.dev/vibevalley/gui/components/biz/settings"
+
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -45,7 +45,7 @@ func (pg *Page) Render(s *shell.Shell) {
 							Children(func() {
 								myui.Row().Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 									myui.Text(pageTitle).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.FontWeight(600),
 										style.TextColor(p.Ink),
@@ -127,18 +127,18 @@ func (pg *Page) snapshotSettingsTab(s *shell.Shell) (string, string, string, []P
 	return tab, pageTitle, pageDesc, providers, selProvID, tailscale
 }
 
-func (pg *Page) renderSettingsPageBody(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 	tab, _, pageDesc, providers, selProvID, tailscale := pg.snapshotSettingsTab(s)
 	pg.mu.RLock()
 	pairCode := pg.PairingCode
 	pg.mu.RUnlock()
 
-	components.PageBody(components.PageWidthProse, p, func() {
+	design.PageBody(design.PageWidthProse, p, func() {
 		myui.Column().
 			Style(style.Width(style.Percent(100)), style.Gap(24)).
 			Children(func() {
 				myui.Text(pageDesc).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(400),
 					style.TextColor(p.Muted),
@@ -166,11 +166,11 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p components.Palette) {
 	})
 }
 
-func (pg *Page) renderSettingsSidebar(s *shell.Shell, p components.Palette, activeTab string) {
+func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTab string) {
 	ux := pg.ux
-	bizsettings.Sidebar(p, bizsettings.SidebarProps{
+	Sidebar(p, SidebarProps{
 		ActiveTab: activeTab,
-		Groups:    bizsettings.DefaultNavGroups(),
+		Groups:    DefaultNavGroups(),
 		RenderSearchBox: func() {
 			pg.renderSettingsSearchBox(s, p)
 		},
@@ -192,12 +192,12 @@ func (pg *Page) renderSettingsSidebar(s *shell.Shell, p components.Palette, acti
 	})
 }
 
-func settingsCard(p components.Palette, fn func()) {
+func settingsCard(p design.Palette, fn func()) {
 	// SettingsGroup card: rounded-xl (12), border-line, bg-elevated, rows handle px-4 py-3
 	myui.Column().
 		Style(
 			style.Width(style.Percent(100)),
-			style.Radius(components.DefaultRadii.XL),
+			style.Radius(design.DefaultRadii.XL),
 			style.Background(p.Elevated),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
@@ -206,7 +206,7 @@ func settingsCard(p components.Palette, fn func()) {
 		Children(fn)
 }
 
-func settingsCardRow(p components.Palette, last bool, fn func()) {
+func settingsCardRow(p design.Palette, last bool, fn func()) {
 	attrs := []style.Attr{
 		style.Width(style.Percent(100)),
 		style.MinHeight(52),
@@ -221,18 +221,18 @@ func settingsCardRow(p components.Palette, last bool, fn func()) {
 	myui.Row().Style(attrs...).Children(fn)
 }
 
-func settingsGroupHeader(p components.Palette, left, right string) {
+func settingsGroupHeader(p design.Palette, left, right string) {
 	// TSX SettingsGroup: heading 12px 600 text-muted, note 11px 400 text-faint
 	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
 		myui.Text(left).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(12),
 			style.FontWeight(500),
 			style.TextColor(p.Muted),
 		)
 		if right != "" {
 			myui.Text(right).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
 				style.FontWeight(400),
 				style.TextColor(p.Faint),
@@ -241,18 +241,18 @@ func settingsGroupHeader(p components.Palette, left, right string) {
 	})
 }
 
-func settingsSectionTitle(p components.Palette, title, hint string) {
+func settingsSectionTitle(p design.Palette, title, hint string) {
 	// TSX SettingRow: label 13px 500 text-ink, hint 12px 400 text-muted
 	myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 		myui.Text(title).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(13),
 			style.FontWeight(500),
 			style.TextColor(p.Ink),
 		)
 		if hint != "" {
 			myui.Text(hint).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(400),
 				style.TextColor(p.Muted),
@@ -261,8 +261,8 @@ func settingsSectionTitle(p components.Palette, title, hint string) {
 	})
 }
 
-func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p components.Palette) {
-	bizsettings.AppearancePanel(p, bizsettings.AppearancePanelProps{
+func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p design.Palette) {
+	AppearancePanel(p, AppearancePanelProps{
 		ThemeChoice: s.ThemeChoice,
 		OnSelectTheme: func(id string) {
 			s.SetTheme(id)
@@ -270,7 +270,7 @@ func (pg *Page) renderAppearanceSettingsPanel(s *shell.Shell, p components.Palet
 	})
 }
 
-func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 	ex := pg.extra
 	pg.extraMu.Lock()
 	startup := ex.startupLanding
@@ -283,7 +283,7 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette)
 		activeLang = "en"
 	}
 
-	bizsettings.GeneralPanel(p, bizsettings.GeneralPanelProps{
+	GeneralPanel(p, GeneralPanelProps{
 		Locale:             activeLang,
 		StartupLanding:     startup,
 		IslandEnabled:      ex.islandEnabled,
@@ -331,11 +331,11 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette)
 						style.Justify(style.SpaceBetween),
 					).
 					Children(func() {
-						myui.Text(locales.SettingsAgent()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+						myui.Text(locales.SettingsAgent()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
 						myui.Row().Style(style.Gap(28), style.Align(style.Center)).Children(func() {
-							myui.Text(locales.SettingsVisibility()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-							myui.Text(locales.SettingsRing()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
-							myui.Text(locales.SettingsBadge()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+							myui.Text(locales.SettingsVisibility()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+							myui.Text(locales.SettingsRing()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
+							myui.Text(locales.SettingsBadge()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(400), style.TextColor(p.Faint))
 						})
 					})
 				agentPolicies := []struct {
@@ -368,18 +368,18 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette)
 					}
 					myui.Row().Style(rowAttrs...).Children(func() {
 						myui.Row().Style(style.Gap(8), style.MinWidth(0), style.Align(style.Center)).Children(func() {
-							components.AgentAvatar(curAP.name, curAP.role, 24, p)
-							components.EllipsisText(curAP.name,
+							design.AgentAvatar(curAP.name, curAP.role, 24, p)
+							design.EllipsisText(curAP.name,
 								style.MinWidth(0),
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13),
 								style.FontWeight(500),
 								style.TextColor(p.Ink),
 							)
-							components.PillBadge(curAP.code, p)
+							design.PillBadge(curAP.code, p)
 						})
 						myui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-							components.SegmentedControl([]components.SegmentedOption{
+							design.SegmentedControl([]design.SegmentedOption{
 								{ID: "pin", Label: locales.SettingsPin()},
 								{ID: "standard", Label: locales.SettingsStandard()},
 								{ID: "alerts", Label: locales.SettingsAlerts()},
@@ -391,14 +391,14 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p components.Palette)
 								s.Bump()
 							}, p)
 							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-								components.StatusDot(10, p.Accent)
-								components.StatusDot(10, p.Leaf)
-								components.StatusDot(10, p.Wheat)
-								components.StatusDot(10, p.Berry)
-								components.StatusDot(10, p.Water)
+								design.StatusDot(10, p.Accent)
+								design.StatusDot(10, p.Leaf)
+								design.StatusDot(10, p.Wheat)
+								design.StatusDot(10, p.Berry)
+								design.StatusDot(10, p.Water)
 							})
 							if badgeSig != nil {
-								components.Switch(badgeSig, curAP.name, p)
+								design.Switch(badgeSig, curAP.name, p)
 							}
 						})
 					})

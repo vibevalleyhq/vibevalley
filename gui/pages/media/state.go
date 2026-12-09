@@ -11,9 +11,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -274,32 +274,32 @@ func (pg *Page) snapshotRows(s *shell.Shell) (ViewMode, []jobViewRow, *jobViewRo
 
 // statusBadge maps all 11 media job states (8 MediaPhase + 3 MediaUnderstandingPhase)
 // to canonical labels and semantic TagTones.
-func statusBadge(phase string) (string, components.TagTone) {
+func statusBadge(phase string) (string, design.TagTone) {
 	switch strings.ToLower(strings.TrimSpace(phase)) {
 	case string(protocol.MediaUnderstandingPhaseAuthorized):
-		return "Authorized", components.TagToneInfo
+		return "Authorized", design.TagToneInfo
 	case string(protocol.MediaPhaseQueued):
-		return "Queued", components.TagToneNeutral
+		return "Queued", design.TagToneNeutral
 	case string(protocol.MediaUnderstandingPhaseUploading):
-		return "Uploading", components.TagToneInfo
+		return "Uploading", design.TagToneInfo
 	case string(protocol.MediaPhaseGenerating):
-		return "Generating", components.TagToneWait
+		return "Generating", design.TagToneWait
 	case string(protocol.MediaPhaseDownloading):
-		return "Downloading", components.TagToneInfo
+		return "Downloading", design.TagToneInfo
 	case string(protocol.MediaPhaseReady):
-		return "Ready", components.TagToneOk
+		return "Ready", design.TagToneOk
 	case string(protocol.MediaUnderstandingPhaseIncomplete):
-		return "Incomplete", components.TagToneWait
+		return "Incomplete", design.TagToneWait
 	case string(protocol.MediaPhaseFailed):
-		return "Failed", components.TagToneBad
+		return "Failed", design.TagToneBad
 	case string(protocol.MediaPhaseDownloadFailed):
-		return "Download Failed", components.TagToneBad
+		return "Download Failed", design.TagToneBad
 	case string(protocol.MediaPhaseCanceled):
-		return "Canceled", components.TagToneNeutral
+		return "Canceled", design.TagToneNeutral
 	case string(protocol.MediaPhaseUnknown):
-		return "Unknown", components.TagToneWait
+		return "Unknown", design.TagToneWait
 	default:
-		return "Unknown", components.TagToneWait
+		return "Unknown", design.TagToneWait
 	}
 }
 
@@ -330,7 +330,7 @@ func statusDisplay(canonical string) string {
 	}
 }
 
-func cardAccent(p components.Palette, cat FilterKind) style.Color {
+func cardAccent(p design.Palette, cat FilterKind) style.Color {
 	switch cat {
 	case FilterImage:
 		return p.OkSoft

@@ -14,11 +14,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/dolly"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -296,9 +296,9 @@ func (st *Page) applyVideoAspectPreset(s *shell.Shell, proj *dollyCatalogEntry, 
 	st.bump(s)
 }
 
-func renderVideoResolutionButton(p components.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
+func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
 	myui.ButtonBase().Label("video-params-trigger").
-		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(4), style.Align(style.Center), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(4), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 		OnClick(func() {
 			st.mu.Lock()
 			st.ExportMenuOpen = !st.ExportMenuOpen
@@ -306,12 +306,12 @@ func renderVideoResolutionButton(p components.Palette, s *shell.Shell, st *Page,
 			st.bump(s)
 		}).
 		Children(func() {
-			myui.Textf("%dx%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
-			components.Icon("choose", 10, p.Faint)
+			myui.Textf("%dx%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
+			design.Icon("choose", 10, p.Faint)
 		})
 }
 
-func renderVideoExportMenu(p components.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
+func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
 	st.mu.Lock()
 	ux := *st.uxLocked()
 	st.mu.Unlock()
@@ -326,26 +326,26 @@ func renderVideoExportMenu(p components.Palette, s *shell.Shell, st *Page, proj 
 	myui.Column().Label("video-export-menu").Style(style.NoShrink(true), style.Padding(10, 16), style.Gap(8), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Wrap(true), style.Gap(8)).Children(func() {
 			myui.Row().Style(style.Gap(6), style.Align(style.Center), style.Wrap(true)).Children(func() {
-				myui.Text(presetTitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+				myui.Text(presetTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
 				for _, pr := range videoCommonPresets {
 					cur := pr
-					kind := components.ButtonSecondary
+					kind := design.ButtonSecondary
 					if ux.AspectPresetID == cur.ID {
-						kind = components.ButtonPrimary
+						kind = design.ButtonPrimary
 					}
-					components.ActionButton(cur.Label, kind, p).Label("video-preset-"+cur.ID).Style(style.Height(24), style.PaddingX(8)).OnClick(func() { st.applyVideoAspectPreset(s, proj, cur) })
+					design.ActionButton(cur.Label, kind, p).Label("video-preset-"+cur.ID).Style(style.Height(24), style.PaddingX(8)).OnClick(func() { st.applyVideoAspectPreset(s, proj, cur) })
 				}
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.VideoExportTarget()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
-				components.ActionButtonWithIcon("media", locales.VideoExportFrameSvg(), components.ButtonSecondary, p).Label("video-export-svg").Style(style.Height(26)).OnClick(func() { st.exportPosterFrame(s, proj, p.Dark) })
-				components.ActionButtonWithIcon("image", locales.VideoExportFramePng(), components.ButtonSecondary, p).Label("video-export-png").Style(style.Height(26)).OnClick(func() { st.exportFramePNG(s, proj, p.Dark) })
-				components.ActionButtonWithIcon("video", locales.VideoExportMp4Video(), components.ButtonPrimary, p).Label("video-export-mp4").Style(style.Height(26)).OnClick(func() { st.exportVideoMP4(s, proj, p.Dark) })
+				myui.Text(locales.VideoExportTarget()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+				design.ActionButtonWithIcon("media", locales.VideoExportFrameSvg(), design.ButtonSecondary, p).Label("video-export-svg").Style(style.Height(26)).OnClick(func() { st.exportPosterFrame(s, proj, p.Dark) })
+				design.ActionButtonWithIcon("image", locales.VideoExportFramePng(), design.ButtonSecondary, p).Label("video-export-png").Style(style.Height(26)).OnClick(func() { st.exportFramePNG(s, proj, p.Dark) })
+				design.ActionButtonWithIcon("video", locales.VideoExportMp4Video(), design.ButtonPrimary, p).Label("video-export-mp4").Style(style.Height(26)).OnClick(func() { st.exportVideoMP4(s, proj, p.Dark) })
 			})
 		})
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
 			myui.ButtonBase().Label("video-advanced-encoding-toggle").
-				Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(5), style.Align(style.Center), style.Radius(components.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+				Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 				OnClick(func() {
 					st.mu.Lock()
 					st.uxLocked().AdvancedOpen = !st.uxLocked().AdvancedOpen
@@ -353,22 +353,22 @@ func renderVideoExportMenu(p components.Palette, s *shell.Shell, st *Page, proj 
 					st.bump(s)
 				}).
 				Children(func() {
-					components.Icon(advIcon, 11, p.Muted)
-					myui.Text(advTitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
-					myui.Textf("%s · CRF %d · %d Mbps · %dkHz", ux.Codec, ux.CRF, ux.BitrateMbps, ux.AudioRateHz/1000).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+					design.Icon(advIcon, 11, p.Muted)
+					myui.Text(advTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
+					myui.Textf("%s · CRF %d · %d Mbps · %dkHz", ux.Codec, ux.CRF, ux.BitrateMbps, ux.AudioRateHz/1000).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
 				})
 		})
 		if ux.AdvancedOpen {
-			myui.Row().Label("video-advanced-encoding-panel").Style(style.Width(style.Percent(100)), style.Padding(8, 10), style.Gap(12), style.Wrap(true), style.Align(style.Center), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+			myui.Row().Label("video-advanced-encoding-panel").Style(style.Width(style.Percent(100)), style.Padding(8, 10), style.Gap(12), style.Wrap(true), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Text("Codec").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+					myui.Text("Codec").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
 					for _, c := range []string{"H.264", "HEVC", "ProRes"} {
 						codec := c
-						kind := components.ButtonGhost
+						kind := design.ButtonGhost
 						if ux.Codec == codec {
-							kind = components.ButtonSecondary
+							kind = design.ButtonSecondary
 						}
-						components.ActionButton(codec, kind, p).Label("video-codec-"+strings.ToLower(strings.ReplaceAll(codec, ".", ""))).Style(style.Height(22), style.PaddingX(6)).OnClick(func() {
+						design.ActionButton(codec, kind, p).Label("video-codec-"+strings.ToLower(strings.ReplaceAll(codec, ".", ""))).Style(style.Height(22), style.PaddingX(6)).OnClick(func() {
 							st.mu.Lock()
 							st.uxLocked().Codec = codec
 							st.mu.Unlock()
@@ -377,14 +377,14 @@ func renderVideoExportMenu(p components.Palette, s *shell.Shell, st *Page, proj 
 					}
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Textf("CRF %d", ux.CRF).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
-					components.CompactIconButton("minus", "CRF -", components.CompactToneDefault, p).Label("video-crf-dec").OnClick(func() {
+					myui.Textf("CRF %d", ux.CRF).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+					design.CompactIconButton("minus", "CRF -", design.CompactToneDefault, p).Label("video-crf-dec").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().CRF = max(14, st.uxLocked().CRF-2)
 						st.mu.Unlock()
 						st.bump(s)
 					})
-					components.CompactIconButton("add", "CRF +", components.CompactToneDefault, p).Label("video-crf-inc").OnClick(func() {
+					design.CompactIconButton("add", "CRF +", design.CompactToneDefault, p).Label("video-crf-inc").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().CRF = min(28, st.uxLocked().CRF+2)
 						st.mu.Unlock()
@@ -392,14 +392,14 @@ func renderVideoExportMenu(p components.Palette, s *shell.Shell, st *Page, proj 
 					})
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Textf("%d Mbps", ux.BitrateMbps).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
-					components.CompactIconButton("minus", "Bitrate -", components.CompactToneDefault, p).Label("video-bitrate-dec").OnClick(func() {
+					myui.Textf("%d Mbps", ux.BitrateMbps).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+					design.CompactIconButton("minus", "Bitrate -", design.CompactToneDefault, p).Label("video-bitrate-dec").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().BitrateMbps = max(4, st.uxLocked().BitrateMbps-2)
 						st.mu.Unlock()
 						st.bump(s)
 					})
-					components.CompactIconButton("add", "Bitrate +", components.CompactToneDefault, p).Label("video-bitrate-inc").OnClick(func() {
+					design.CompactIconButton("add", "Bitrate +", design.CompactToneDefault, p).Label("video-bitrate-inc").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().BitrateMbps = min(50, st.uxLocked().BitrateMbps+2)
 						st.mu.Unlock()
@@ -407,8 +407,8 @@ func renderVideoExportMenu(p components.Palette, s *shell.Shell, st *Page, proj 
 					})
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Text("Audio").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-					components.ActionButton(fmt.Sprintf("%dkHz / %dkbps", ux.AudioRateHz/1000, ux.AudioBitrateKbps), components.ButtonGhost, p).Label("video-audio-rate-toggle").Style(style.Height(22), style.PaddingX(6)).OnClick(func() {
+					myui.Text("Audio").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+					design.ActionButton(fmt.Sprintf("%dkHz / %dkbps", ux.AudioRateHz/1000, ux.AudioBitrateKbps), design.ButtonGhost, p).Label("video-audio-rate-toggle").Style(style.Height(22), style.PaddingX(6)).OnClick(func() {
 						st.mu.Lock()
 						u := st.uxLocked()
 						if u.AudioRateHz == 48000 {

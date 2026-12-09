@@ -226,7 +226,7 @@ type Attr struct{}
 func Font(_ string) Attr { return Attr{} }
 func FontWeight(_ int) Attr { return Attr{} }
 `)
-	writeTestFile(t, dir, "kit/ui/ui.go", `package ui
+	writeTestFile(t, dir, "fake/ui/ui.go", `package ui
 type Signal[T any] struct{ v T }
 func (s *Signal[T]) Set(v T) { s.v = v }
 func (s *Signal[T]) Update(fn func(T) T) { s.v = fn(s.v) }
@@ -255,21 +255,21 @@ func (s *Shell) Bump() {}
 func (s *Shell) L(zh, en string) string { return en }
 `)
 	// Bad tokens.go placing PingFang SC after system-ui.
-	writeTestFile(t, dir, "kit/ui/components/tokens.go", `package components
+	writeTestFile(t, dir, "gui/design/tokens.go", `package design
 type TypographyTokens struct{ Sans string }
 var DefaultTypography = TypographyTokens{
 	Sans: "system-ui, PingFang SC, sans-serif",
 }
 `)
 	// Bad view triggering all 4 rules, plus clean event-handler & Host.Update usages that must NOT trigger.
-	writeTestFile(t, dir, "gui/desktop/views/bad_view.go", `package views
+	writeTestFile(t, dir, "gui/desktop/bad_view.go", `package desktop
 import (
 	"context"
 	"os"
 	"example.com/uitest/gui/shell/desktop"
 	"example.com/uitest/kit/core"
 	"example.com/uitest/kit/style"
-	"example.com/uitest/kit/ui"
+	"example.com/uitest/fake/ui"
 )
 func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 	_ = style.Font("Helvetica")
@@ -301,7 +301,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/uitest"
-	report, err := RunGuard(dir, []string{"./kit/ui/components", "./gui/desktop/views"}, cfg)
+	report, err := RunGuard(dir, []string{"./gui/design", "./gui/desktop"}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
@@ -320,7 +320,7 @@ func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {
 
 	// Ensure clean OnClick and Host.Update lines were NOT flagged.
 	for _, v := range report.Violations {
-		if v.File == "gui/desktop/views/bad_view.go" && (v.Line >= 21 && v.Line <= 25 || v.Line >= 30 && v.Line <= 33) {
+		if v.File == "gui/desktop/bad_view.go" && (v.Line >= 21 && v.Line <= 25 || v.Line >= 30 && v.Line <= 33) {
 			t.Errorf("unexpected false positive on clean callback line: %s", v.String())
 		}
 	}
@@ -584,21 +584,21 @@ func (e Element) OnShortcut(mods Modifiers, key Key, fn func()) Element { return
 `)
 	writeTestFile(t, dir, "gui/shell/desktop/shell.go", "package shell\ntype Shell struct{}\n")
 	writeTestFile(t, dir, "internal/protocol/p.go", "package protocol\ntype ID string\n")
-	// 0. gui/design importing gui/layouts and gui/layouts importing gui/components/biz/chat -> both forbidden
-	writeTestFile(t, dir, "gui/layouts/bad_layout.go", `package layouts
-import "example.com/guitest/gui/components/biz/chat"
+	// 0. gui/design importing gui/widgets and gui/widgets importing gui/components/chat -> both forbidden
+	writeTestFile(t, dir, "gui/widgets/bad_widget.go", `package widgets
+import "example.com/guitest/gui/components/chat"
 var _ = chat.Bad
 `)
 	writeTestFile(t, dir, "gui/design/bad_design.go", `package design
-import _ "example.com/guitest/gui/layouts"
+import _ "example.com/guitest/gui/widgets"
 `)
-	// 1. gui/components/ui importing internal/protocol -> forbidden
-	writeTestFile(t, dir, "gui/components/ui/bad_ui.go", `package ui
+	// 1. gui/widgets importing internal/protocol -> forbidden
+	writeTestFile(t, dir, "gui/widgets/bad_proto.go", `package widgets
 import "example.com/guitest/internal/protocol"
 var _ protocol.ID
 `)
-	// 2. gui/components/biz/chat importing gui/shell/desktop + OnShortcut(0, KeySlash) -> both forbidden
-	writeTestFile(t, dir, "gui/components/biz/chat/bad_biz.go", `package chat
+	// 2. gui/components/chat importing gui/shell/desktop + OnShortcut(0, KeySlash) -> both forbidden
+	writeTestFile(t, dir, "gui/components/chat/bad_biz.go", `package chat
 import (
 	myui "example.com/guitest/fake/ui"
 	"example.com/guitest/gui/shell/desktop"
@@ -619,6 +619,12 @@ var _ board.Board
 	writeTestFile(t, dir, "gui/engine/bad_engine.go", `package engine
 import "example.com/guitest/internal/protocol"
 var _ protocol.ID
+`)
+	// 5. retired kit/ui import -> forbidden
+	writeTestFile(t, dir, "kit/ui/retired.go", "package ui\nvar X = 1\n")
+	writeTestFile(t, dir, "gui/design/bad_kitui.go", `package design
+import "example.com/guitest/kit/ui"
+var _ = ui.X
 `)
 
 	cfg := DefaultGuardConfig()

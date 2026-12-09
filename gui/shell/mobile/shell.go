@@ -13,14 +13,14 @@ import (
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/blocks"
+	"vibevalley.dev/vibevalley/gui/components/blocks"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	uimobile "vibevalley.dev/vibevalley/kit/ui/mobile"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -364,7 +364,7 @@ func (s *Shell) View() {
 				if srvName != "" && conn == bridge.ConnReady {
 					title = title + " · " + srvName
 				}
-				uimobile.TopBar(
+				TopBar(
 					title,
 					func() {
 						dotCol := p.WarnInk
@@ -373,10 +373,10 @@ func (s *Shell) View() {
 						} else if conn == bridge.ConnFailed {
 							dotCol = p.Berry
 						}
-						components.StatusDot(8, dotCol)
+						design.StatusDot(8, dotCol)
 					},
 					func() {
-						components.IconButton("settings", locales.MobileTabConnect(), s.PairingSheetOpen.Get(), p).
+						design.IconButton("settings", locales.MobileTabConnect(), s.PairingSheetOpen.Get(), p).
 							Label("mobile-open-workstation").
 							OnClick(func() {
 								s.PairingSheetOpen.Update(func(v bool) bool { return !v })
@@ -413,7 +413,7 @@ func (s *Shell) View() {
 
 				myui.Dynamic(func() {
 					unread := s.Store.UnreadInboxCount()
-					uimobile.BottomTabs(s.ActiveTab, []uimobile.TabSpec{
+					BottomTabs(s.ActiveTab, []TabSpec{
 						{ID: "inbox", Label: locales.MobileTabInbox(), Icon: "inbox", Badge: unread},
 						{ID: "chat", Label: locales.MobileTabChat(), Icon: "chat"},
 						{ID: "board", Label: locales.MobileTabBoard(), Icon: "issues"},
@@ -423,7 +423,7 @@ func (s *Shell) View() {
 				})
 
 				if s.RenderPairing != nil {
-					uimobile.BottomSheet(s.PairingSheetOpen, locales.MobileTabConnect(), []float32{0.72, 0.94}, p, func() {
+					BottomSheet(s.PairingSheetOpen, locales.MobileTabConnect(), []float32{0.72, 0.94}, p, func() {
 						s.RenderPairing(s)
 					})
 				}

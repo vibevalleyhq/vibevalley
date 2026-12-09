@@ -9,18 +9,24 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-var channelInlineRefRe = regexp.MustCompile(`(#[0-9]+|@[a-zA-Z0-9_\-\p{Han}]+)`)
+var (
+	channelInlineRefRe     = regexp.MustCompile(`(#[0-9]+|@[a-zA-Z0-9_\-\p{Han}]+)`)
+	shikiCodeSpanBaseStyle = style.Of(
+		style.Font(design.DefaultTypography.Mono),
+		style.FontSize(12.5),
+	)
+)
 
 // RenderMessageInlineTokens renders inline code pills, clickable #N IssueChips, and @agent mention pills.
-func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p components.Palette, line string) {
+func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line string) {
 	if strings.Contains(line, "`") || !channelInlineRefRe.MatchString(line) {
 		pg.renderChannelRichBody(s, p, "", line)
 		return
@@ -43,7 +49,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p components.Palette, 
 				seg := strings.TrimSpace(line[cursor:loc[0]])
 				if seg != "" {
 					myui.Text(seg).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(14),
 						style.LineHeight(1.57),
 						style.TextColor(p.Ink),
@@ -86,7 +92,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p components.Palette, 
 					}).
 					Children(func() {
 						myui.Text(tok).Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(12),
 							style.FontWeight(500),
 							style.TextColor(p.Accent),
@@ -103,7 +109,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p components.Palette, 
 					).
 					Children(func() {
 						myui.Text(tok).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(500),
 							style.TextColor(p.InfoInk),
@@ -117,7 +123,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p components.Palette, 
 			tail := strings.TrimSpace(line[cursor:])
 			if tail != "" {
 				myui.Text(tail).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(14),
 					style.LineHeight(1.57),
 					style.TextColor(p.Ink),
@@ -128,7 +134,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p components.Palette, 
 }
 
 // RenderShikiCodeCard renders a kit/shiki syntax-highlighted fenced code block with wrap toggle and copy button.
-func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockKey, lang, code string) {
+func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, lang, code string) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	wrapped := ex.codeWrapMap[blockKey]
@@ -145,7 +151,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockK
 		Label("channel-shiki-code-"+blockKey).
 		Style(
 			style.Width(style.Percent(100)),
-			style.Radius(components.DefaultRadii.LG),
+			style.Radius(design.DefaultRadii.LG),
 			style.Background(p.CodeBg),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
@@ -162,7 +168,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockK
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Textf("%s · %d %s", langLabel, len(codeLines), locales.ChannelsLines()).Style(
-					style.Font(components.DefaultTypography.Mono),
+					style.Font(design.DefaultTypography.Mono),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
@@ -179,7 +185,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockK
 						s.Bump()
 					}).Children(func() {
 						myui.Text(wrapLbl).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
 							style.SingleLine(true),
@@ -188,13 +194,13 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockK
 					myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 						platform.ClipboardWrite(code)
 						if s != nil && s.Toasts != nil {
-							s.Toasts.Push(time.Now(), locales.ChannelsCopiedCode(), fmt.Sprintf("%s (%d 行)", langLabel, len(codeLines)), components.TagToneOk, 1800*time.Millisecond)
+							s.Toasts.Push(time.Now(), locales.ChannelsCopiedCode(), fmt.Sprintf("%s (%d 行)", langLabel, len(codeLines)), design.TagToneOk, 1800*time.Millisecond)
 						}
 						if s != nil {
 							s.Bump()
 						}
 					}).Children(func() {
-						components.Icon("copy", 12, p.Muted)
+						design.Icon("copy", 12, p.Muted)
 					})
 				})
 			})
@@ -203,13 +209,10 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockK
 					for _, sl := range shikiLines {
 						spans := make([]myui.Span, 0, len(sl.Tokens))
 						for _, tok := range sl.Tokens {
+							attrs := []style.Attr{shikiCodeSpanBaseStyle, style.TextColor(tok.Color)}
 							spans = append(spans, myui.Span{
-								Text: tok.Text,
-								Style: style.Of(
-									style.Font(components.DefaultTypography.Mono),
-									style.FontSize(12.5),
-									style.TextColor(tok.Color),
-								),
+								Text:  tok.Text,
+								Style: style.Of(attrs...),
 							})
 						}
 						if len(spans) == 0 {
@@ -221,7 +224,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockK
 				} else {
 					for _, cl := range codeLines {
 						myui.Text(cl).Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(12.5),
 							style.LineHeight(1.55),
 							style.TextColor(p.Ink),
@@ -233,7 +236,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p components.Palette, blockK
 }
 
 // RenderChannelEditBox renders the inline message editor matching MessageParts.tsx:708-782.
-func (pg *Page) RenderChannelEditBox(s *shell.Shell, p components.Palette, msg MessageView) {
+func (pg *Page) RenderChannelEditBox(s *shell.Shell, p design.Palette, msg MessageView) {
 	ex := pg.getExtra()
 	myui.Column().
 		Label("channel-msg-edit-box-"+string(msg.ID)).
@@ -255,7 +258,7 @@ func (pg *Page) RenderChannelEditBox(s *shell.Shell, p components.Palette, msg M
 			myui.Box().Style(
 				style.Width(style.Percent(100)),
 				style.Padding(6, 10, 6, 10),
-				style.Radius(components.DefaultRadii.MD),
+				style.Radius(design.DefaultRadii.MD),
 				style.Background(p.Page),
 				style.BorderWidth(1),
 				style.BorderColor(p.Focus),
@@ -275,21 +278,21 @@ func (pg *Page) RenderChannelEditBox(s *shell.Shell, p components.Palette, msg M
 					style.Padding(0),
 					style.Background(style.Transparent),
 					style.BorderWidth(0),
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13.5),
 					style.TextColor(p.Ink),
 				)
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
 				myui.Text(locales.ChannelsEnterToSaveEsc()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("msg-edit-cancel-" + string(msg.ID)).OnClick(cancelEdit)
-					components.ActionButton(locales.CommonSave(), components.ButtonPrimary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(saveEdit)
+					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("msg-edit-cancel-" + string(msg.ID)).OnClick(cancelEdit)
+					design.ActionButton(locales.CommonSave(), design.ButtonPrimary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(saveEdit)
 				})
 			})
 		})
@@ -311,13 +314,13 @@ func floatingToolbarIconBtn(label, tooltip, icon string, iconSize float32, color
 		).
 		OnClick(onClick).
 		Children(func() {
-			components.Icon(icon, iconSize, color)
+			design.Icon(icon, iconSize, color)
 		})
 }
 
 // RenderFloatingMessageToolbar renders the progressive-disclosure hover pill (#019):
 // 4 primary icons (React, Thread, Share Card, More) with Pin/Edit/Quote/Promote/Delete tucked in More (#061/#099).
-func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p components.Palette, msg MessageView) {
+func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, msg MessageView) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	quickReactOpen := ex.quickReactMsgID == msg.ID
@@ -464,8 +467,8 @@ func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p components.Palett
 						cur.fn()
 						bumpChannelUI(s, ex)
 					}).Children(func() {
-						components.Icon(cur.icon, 13.5, ic)
-						myui.Text(cur.text).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(fg), style.SingleLine(true))
+						design.Icon(cur.icon, 13.5, ic)
+						myui.Text(cur.text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(fg), style.SingleLine(true))
 					})
 				}
 			})

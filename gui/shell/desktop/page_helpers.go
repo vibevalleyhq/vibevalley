@@ -2,13 +2,16 @@ package shell
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/layouts"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // ScrollState returns a persistent ScrollState scoped to this Shell instance and key name,
@@ -31,8 +34,8 @@ func (s *Shell) ScrollState(name string) *myui.ScrollState {
 }
 
 // PersistentScroll mounts a ScrollContainer outside myui.Dynamic backed by a Shell-scoped ScrollState.
-func (s *Shell) PersistentScroll(p components.Palette, name string, body func()) myui.Element {
-	return layouts.PersistentScroll(p, s.ScrollState(name), body)
+func (s *Shell) PersistentScroll(p design.Palette, name string, body func()) myui.Element {
+	return design.PersistentScroll(p, s.ScrollState(name), body)
 }
 
 // TrackRev reads Shell's Rev and ChromeRev signals so a Dynamic block subscribes to shell refreshes.
@@ -90,4 +93,100 @@ func (s *Shell) RunRPCAsync(
 			})
 		}
 	})
+}
+
+// OpenIslandTarget focuses the main window (dispatching onto the UI main thread when called
+// from the background island stdout reader goroutine) and navigates to the clicked Dynamic Island target.
+func (s *Shell) OpenIslandTarget(issueID string) {
+	if s == nil {
+		return
+	}
+	id := strings.TrimSpace(issueID)
+	if id == "" {
+		return
+	}
+	if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(func() {
+			s.openIslandTargetOnMain(id)
+		})
+		return
+	}
+	s.openIslandTargetOnMain(id)
+}
+
+func (s *Shell) openIslandTargetOnMain(id string) {
+	if s.Host != nil {
+		s.Host.FocusMainWindow()
+	}
+	target := s.resolveIslandClickTarget(id)
+	if s.OnOpenIslandTarget != nil {
+		s.OnOpenIslandTarget(target)
+		return
+	}
+	switch target.Kind {
+	case island.IslandTargetInbox:
+		s.Navigate(string(RouteInbox))
+	case island.IslandTargetWorkspaceSession:
+		s.Navigate(string(RouteProjects) + "/" + target.SessionID)
+	case island.IslandTargetChannel:
+		s.Navigate(string(RouteChannels) + "/" + target.ChannelID)
+	case island.IslandTargetOrchestrator:
+		s.Navigate(string(RouteChannels))
+	case island.IslandTargetSessionRun:
+		s.Navigate(string(RouteSessions) + "/" + target.SessionID)
+	default:
+		s.Navigate(string(RouteBoard) + "/" + target.IssueID)
+	}
+	s.Bump()
+}
+
+func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
+	if id == "inbox" || id == "voice:active" {
+		return island.IslandClickTarget{Kind: island.IslandTargetInbox}
+	}
+	if s.Island != nil {
+		if cached, ok := s.Island.ResolveTarget(id); ok {
+			return cached
+		}
+	}
+	if s.Bridge != nil {
+		if sessions := s.Bridge.Sessions(); sessions != nil {
+			for _, sess := range sessions.Sessions {
+				if string(sess.Id) == id {
+					return island.ClickTargetForSession(sess)
+				}
+			}
+		}
+		if board := s.Bridge.Board(); board != nil {
+			for _, iss := range board.Issues {
+				if string(iss.Id) == id || fmt.Sprintf("%d", iss.Number) == id || fmt.Sprintf("i%d", iss.Number) == id {
+					return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
+				}
+			}
+		}
+	}
+	if strings.HasPrefix(id, "sess") || strings.Contains(id, ":") {
+		return island.IslandClickTarget{Kind: island.IslandTargetSessionRun, SessionID: id}
+	}
+	return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: id}
+}
+
+// SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.
+func (s *Shell) SyncIsland() island.GlancePulse {
+	if s == nil || s.Island == nil || s.Bridge == nil {
+		return island.GlancePulse{Kind: island.PulseNone}
+	}
+	s.mu.RLock()
+	isEn := s.Locale == protocol.LocaleEn
+	s.mu.RUnlock()
+	glance, targets := island.BuildGlanceAndTargetsFromSlices(
+		s.Bridge.Board(),
+		s.Bridge.Sessions(),
+		s.Bridge.Inbox(),
+		s.Voice != nil && s.Voice.Snapshot().Active,
+		s.Island.Settings(),
+		isEn,
+	)
+	s.Island.RecordTargets(targets)
+	return s.Island.ApplyGlance(glance)
 }

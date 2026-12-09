@@ -9,9 +9,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -33,7 +33,7 @@ func (pg *Page) openChannelMessageShareCard(s *shell.Shell, msg MessageView) {
 }
 
 // #075: soft 3-row skeleton shown while initial channel.message.list is still loading.
-func renderChannelTimelineSkeleton(p components.Palette) {
+func renderChannelTimelineSkeleton(p design.Palette) {
 	rows := [3][3]float32{{96, 86, 62}, {124, 94, 48}, {84, 72, 54}}
 	myui.Column().Label("channel-loading").Style(style.Width(style.Percent(100)), style.Gap(20), style.PaddingY(8)).Children(func() {
 		for _, r := range rows {
@@ -53,7 +53,7 @@ func renderChannelTimelineSkeleton(p components.Palette) {
 }
 
 // #080: rich empty state for Pins right drawer with guidance and quick back button.
-func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
 	zh := isChannelZh(s)
 	hint := "在消息操作菜单中点击「置顶」，重要结论与关键链接会集中展示在这里。"
 	backLbl := "返回消息流"
@@ -66,11 +66,11 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p components.Palette
 		style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 	).Children(func() {
 		myui.Box().Style(style.Width(32), style.Height(32), style.Radius(8), style.Background(p.Side), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			components.Icon("pin", 15, p.Muted)
+			design.Icon("pin", 15, p.Muted)
 		})
-		myui.Text(locales.ChannelsNoPinnedMessages()).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
-		myui.Text(hint).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
-		components.ActionButtonWithIcon("back", backLbl, components.ButtonSecondary, p).
+		myui.Text(locales.ChannelsNoPinnedMessages()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
+		myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
+		design.ActionButtonWithIcon("back", backLbl, design.ButtonSecondary, p).
 			Label("channel-pins-back-btn").
 			Style(style.Height(26), style.PaddingX(10)).
 			OnClick(func() { pg.OpenChannelPanel(s, ChannelPanelNone, nil) })
@@ -78,7 +78,7 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p components.Palette
 }
 
 // #080: helpful discovery & no-results states for Search right drawer.
-func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p components.Palette, ex *channelComposerExtra, query string, chanMsgs []protocol.ChatMessage) {
+func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, ex *channelComposerExtra, query string, chanMsgs []protocol.ChatMessage) {
 	zh := isChannelZh(s)
 	trimmed := strings.TrimSpace(query)
 	if trimmed == "" {
@@ -105,10 +105,10 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p components.Palet
 			style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 		).Children(func() {
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				components.Icon("search", 13, p.Muted)
-				myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Icon("search", 13, p.Muted)
+				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
 			})
-			myui.Text(hint).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
+			myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
 			if len(authors) > 0 {
 				myui.Row().Style(style.Wrap(true), style.Gap(5)).Children(func() {
 					for _, author := range authors {
@@ -121,7 +121,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p components.Palet
 							ex.searchQuery.Set(cur)
 							s.Bump()
 						}).Children(func() {
-							myui.Text(cur).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+							myui.Text(cur).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 						})
 					}
 				})
@@ -144,11 +144,11 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p components.Palet
 		style.Width(style.Percent(100)), style.Padding(16), style.Gap(8), style.Align(style.Center),
 		style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 	).Children(func() {
-		components.Icon("search", 16, p.Faint)
-		myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
-		myui.Text(hint).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
+		design.Icon("search", 16, p.Faint)
+		myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
+		myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
 		myui.Row().Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
-			components.ActionButton(clearLbl, components.ButtonSecondary, p).Label("channel-search-clear-btn").
+			design.ActionButton(clearLbl, design.ButtonSecondary, p).Label("channel-search-clear-btn").
 				Style(style.Height(26), style.PaddingX(10)).
 				OnClick(func() {
 					pg.extraMu.Lock()
@@ -157,7 +157,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p components.Palet
 					ex.searchQuery.Set("")
 					s.Bump()
 				})
-			components.ActionButtonWithIcon("back", backLbl, components.ButtonGhost, p).Label("channel-search-back-btn").
+			design.ActionButtonWithIcon("back", backLbl, design.ButtonGhost, p).Label("channel-search-back-btn").
 				Style(style.Height(26), style.PaddingX(10)).
 				OnClick(func() { pg.OpenChannelPanel(s, ChannelPanelNone, nil) })
 		})
@@ -287,7 +287,7 @@ func (pg *Page) openPromoteChannelMessageIssue(s *shell.Shell, msg MessageView) 
 }
 
 // #099: editable modal card when promoting a channel message + Thread context to an Issue.
-func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
@@ -299,7 +299,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p components.Pal
 		dlgTitle, titleLbl, descLbl, repoLbl, submitLbl = "Promote to Issue (with Context)", "Issue Title", "Context & Description", "Linked Repository", "Create Issue"
 	}
 
-	components.Dialog(ux.promoteIssueOpenSig, components.DialogOptions{
+	design.Dialog(ux.promoteIssueOpenSig, design.DialogOptions{
 		ID:         "channel-promote-issue-dialog",
 		Title:      dlgTitle,
 		CloseLabel: locales.CommonClose(),
@@ -313,21 +313,21 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p components.Pal
 		Body: func() {
 			myui.Column().Label("channel-promote-issue-card").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-					myui.Text(titleLbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
-					tIn := components.TextField(ux.promoteIssueTitle, titleLbl, p)
+					myui.Text(titleLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+					tIn := design.TextField(ux.promoteIssueTitle, titleLbl, p)
 					tIn.Label("channel-promote-issue-title")
 					tIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12.5))
 				})
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-					myui.Text(repoLbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
-					rIn := components.TextField(ux.promoteIssueRepo, "repo", p)
+					myui.Text(repoLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+					rIn := design.TextField(ux.promoteIssueRepo, "repo", p)
 					rIn.Label("channel-promote-issue-repo")
 					rIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
 				})
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-					myui.Text(descLbl).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+					myui.Text(descLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
 					myui.Box().Style(
-						style.Width(style.Percent(100)), style.Padding(8), style.Radius(components.DefaultRadii.MD),
+						style.Width(style.Percent(100)), style.Padding(8), style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 					).Children(func() {
 						dIn := myui.TextAreaBase(ux.promoteIssueDesc)
@@ -336,18 +336,18 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p components.Pal
 						dIn.Style(
 							style.Width(style.Percent(100)), style.MinHeight(84), style.Padding(0),
 							style.Background(style.Transparent), style.BorderWidth(0),
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink),
+							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink),
 						)
 					})
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End), style.Gap(8)).Children(func() {
-					components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("channel-promote-issue-cancel").OnClick(func() {
+					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("channel-promote-issue-cancel").OnClick(func() {
 						ux.promoteIssueOpenSig.Set(false)
 						if s != nil {
 							s.Bump()
 						}
 					})
-					components.ActionButton(submitLbl, components.ButtonPrimary, p).Label("channel-promote-issue-submit").OnClick(func() {
+					design.ActionButton(submitLbl, design.ButtonPrimary, p).Label("channel-promote-issue-submit").OnClick(func() {
 						_ = pg.CreateChannelIssueWithDesc(s, ux.promoteIssueTitle.Peek(), ux.promoteIssueDesc.Peek(), ux.promoteIssueRepo.Peek())
 					})
 				})
@@ -450,7 +450,7 @@ func connectorDisplayLabel(s *shell.Shell, id protocol.ConnectorID) string {
 }
 
 // #103 + #082: render connector backlog alert (>100 pending) and 1-step AI provider onboarding banner.
-func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p components.Palette, collab *protocol.CollabSlice) {
+func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Palette, collab *protocol.CollabSlice) {
 	if !pg.hasConfiguredAIProvider(s) && pg.RenderNoProviderBanner != nil {
 		myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8, 14, 0, 14), style.NoShrink(true)).Children(func() {
 			pg.RenderNoProviderBanner(s, p)
@@ -504,12 +504,12 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p components
 		style.NoShrink(true),
 	).Children(func() {
 		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-			components.Icon("warn", 14, p.WarnInk)
-			components.EllipsisText(headline, style.Grow(1), style.MinWidth(0),
-				style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.WarnInk))
+			design.Icon("warn", 14, p.WarnInk)
+			design.EllipsisText(headline, style.Grow(1), style.MinWidth(0),
+				style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.WarnInk))
 		})
 		myui.Row().Style(style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-			components.ActionButtonWithIcon("delete", clearLbl, components.ButtonSecondary, p).
+			design.ActionButtonWithIcon("delete", clearLbl, design.ButtonSecondary, p).
 				Label("channel-backlog-clear-btn").Style(style.Height(24), style.PaddingX(8)).
 				OnClick(func() {
 					pg.extraMu.Lock()
@@ -530,7 +530,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p components
 					}
 					s.Bump()
 				})
-			components.ActionButtonWithIcon("check", autoLbl, components.ButtonPrimary, p).
+			design.ActionButtonWithIcon("check", autoLbl, design.ButtonPrimary, p).
 				Label("channel-backlog-autoclean-btn").Style(style.Height(24), style.PaddingX(8)).
 				OnClick(func() {
 					pg.extraMu.Lock()
@@ -553,7 +553,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p components
 					}
 					s.Bump()
 				})
-			components.IconButton("close", dismissTip, false, p).Label("channel-backlog-dismiss-btn").OnClick(func() {
+			design.IconButton("close", dismissTip, false, p).Label("channel-backlog-dismiss-btn").OnClick(func() {
 				pg.extraMu.Lock()
 				ux := getChannelUXLocked(ex)
 				for _, cs := range backlogged {
@@ -567,7 +567,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p components
 }
 
 // #062: render pending undo-delete notice rows inside Crons tab so users can undo or flush immediately.
-func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p components.Palette, ex *channelComposerExtra) {
+func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex *channelComposerExtra) {
 	pg.extraMu.Lock()
 	ux := getChannelUXLocked(ex)
 	var pending []protocol.Cron
@@ -599,12 +599,12 @@ func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p components.Palette,
 			style.Align(style.Center), style.Radius(8), style.Background(p.Side),
 			style.BorderWidth(1), style.BorderColor(p.Line),
 		).Children(func() {
-			components.Icon("undo", 13, p.Muted)
-			myui.Text(msg).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
-			components.ActionButton(undoLbl, components.ButtonSecondary, p).Label("cron-delete-undo-" + cur.Id).OnClick(func() {
+			design.Icon("undo", 13, p.Muted)
+			myui.Text(msg).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+			design.ActionButton(undoLbl, design.ButtonSecondary, p).Label("cron-delete-undo-" + cur.Id).OnClick(func() {
 				pg.undoPendingCronDelete(s, cur.Id)
 			})
-			components.ActionButton(confirmNowLbl, components.ButtonDanger, p).Label("cron-delete-confirm-" + cur.Id).OnClick(func() {
+			design.ActionButton(confirmNowLbl, design.ButtonDanger, p).Label("cron-delete-confirm-" + cur.Id).OnClick(func() {
 				pg.commitPendingCronDelete(s, cur.Id)
 			})
 		})

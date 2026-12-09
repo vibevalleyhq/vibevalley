@@ -9,7 +9,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"

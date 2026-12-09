@@ -9,12 +9,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func (st *Page) addMediaPinRPC(s *shell.Shell, noteID, blockID string, x, y float64, comment string) {
@@ -183,7 +183,7 @@ func splitDocBlocksIntoSlides(blocks []protocol.DocBlock) [][]protocol.DocBlock 
 	return slides
 }
 
-func renderNotesDocOverlays(p components.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, ctx *bizblock.DocContext) {
+func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, ctx *bizblock.DocContext) {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	selCount := len(ux.SelectedBlockIDs)
@@ -270,7 +270,7 @@ func renderNotesDocOverlays(p components.Palette, s *shell.Shell, st *Page, acti
 	}
 }
 
-func renderNotesPresentView(p components.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {
+func renderNotesPresentView(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {
 	st.mu.Lock()
 	ux := st.uxLocked()
 	present := ux.PresentMode
@@ -294,16 +294,16 @@ func renderNotesPresentView(p components.Palette, s *shell.Shell, st *Page, acti
 			style.Width(style.Percent(100)),
 			style.Padding(16),
 			style.Gap(12),
-			style.Radius(components.DefaultRadii.XL),
+			style.Radius(design.DefaultRadii.XL),
 			style.Background(p.Side),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				components.Tag(fmt.Sprintf("Slide %d / %d", slideIdx+1, len(slides)), components.TagToneInfo, p)
+				design.Tag(fmt.Sprintf("Slide %d / %d", slideIdx+1, len(slides)), design.TagToneInfo, p)
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					components.ActionButton("Prev", components.ButtonSecondary, p).
+					design.ActionButton("Prev", design.ButtonSecondary, p).
 						Label("notes-present-prev").
 						Disabled(slideIdx <= 0).
 						OnClick(func() {
@@ -314,7 +314,7 @@ func renderNotesPresentView(p components.Palette, s *shell.Shell, st *Page, acti
 							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
-					components.ActionButton("Next", components.ButtonSecondary, p).
+					design.ActionButton("Next", design.ButtonSecondary, p).
 						Label("notes-present-next").
 						Disabled(slideIdx >= len(slides)-1).
 						OnClick(func() {
@@ -325,7 +325,7 @@ func renderNotesPresentView(p components.Palette, s *shell.Shell, st *Page, acti
 							st.mu.Unlock()
 							st.bumpDoc(s)
 						})
-					components.ActionButton("Exit", components.ButtonGhost, p).
+					design.ActionButton("Exit", design.ButtonGhost, p).
 						Label("notes-present-exit").
 						OnClick(func() {
 							st.mu.Lock()

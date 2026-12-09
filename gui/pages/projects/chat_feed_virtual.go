@@ -7,10 +7,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -264,11 +264,7 @@ func buildChatFeedRows(
 	return rows, payload
 }
 
-func renderChatFeedRow(p components.Palette, s *shell.Shell, pg *Page, item chatFeedRowItem) {
-	padRight := float32(20)
-	if item.HasTaskHud {
-		padRight = 72
-	}
+func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeedRowItem) {
 	payload := getChatFeedPayload(pg)
 	padTop, padBottom := float32(5), float32(5)
 	if item.Kind == chatFeedRowStep && payload != nil {
@@ -285,12 +281,12 @@ func renderChatFeedRow(p components.Palette, s *shell.Shell, pg *Page, item chat
 		Style(style.Width(style.Percent(100)), style.Align(style.Center)).
 		Children(func() {
 			myui.Column().
-				Style(style.Padding(padTop, padRight, padBottom, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).
+				Style(style.Padding(padTop, 20, padBottom, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).
 				Children(func() {
 					switch item.Kind {
 					case chatFeedRowLoadEarlier:
 						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-							components.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), components.ButtonSecondary, p).
+							design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonSecondary, p).
 								Label("chat-load-earlier").
 								Style(style.Height(26), style.PaddingX(10)).
 								OnClick(func() {

@@ -49,7 +49,7 @@ func (a *App) Server() gateway.Server { return a.router }
 // Router returns the concrete Router.
 func (a *App) Router() *Router { return a.router }
 
-// InProc returns the zero-serialization in-process bridge for internal/desktop.
+// InProc returns the zero-serialization in-process bridge for the desktop client.
 func (a *App) InProc() *gateway.InProcBridge { return a.inproc }
 
 // Feed returns the lock-free 6-slice StateFeed.

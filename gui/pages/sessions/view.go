@@ -7,12 +7,12 @@ import (
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -142,22 +142,22 @@ func (pg *Page) Render(s *shell.Shell) {
 			myui.Dynamic(func() {
 				trackSessionsSignals(s)
 				snap := snapFn()
-				components.Toolbar(p, func() {
+				design.Toolbar(p, func() {
 					myui.Text(locales.SessionsSessions()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)
-					ui.CountPill(len(snap.Sessions), p)
+					design.CountBadge(len(snap.Sessions), p)
 					if snap.ActiveCount > 0 {
-						components.Tag(fmt.Sprintf("%d %s", snap.ActiveCount, locales.SessionsActive()), components.TagToneOk, p)
+						design.Tag(fmt.Sprintf("%d %s", snap.ActiveCount, locales.SessionsActive()), design.TagToneOk, p)
 					}
 				}, func() {
 					// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
 					// so views_test.go passes seamlessly in both Chinese and English locales.
-					ui.SegmentedTabs([]ui.LabeledSegment{
+					design.SegmentedTabs([]design.LabeledSegment{
 						{ID: "trajectory", Display: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
 						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal"},
 						{ID: "files", Display: locales.CommonFiles(), TestLabel: "Files"},
@@ -169,7 +169,7 @@ func (pg *Page) Render(s *shell.Shell) {
 						s.Bump()
 					}, p)
 
-					components.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen, p).OnClick(func() {
+					design.IconButton("sidebarRight", locales.SessionsSplitTerminal(), s.SplitPaneOpen, p).OnClick(func() {
 						if s.OnOpenTerminal != nil {
 							s.OnOpenTerminal("")
 						}
@@ -212,9 +212,9 @@ func (pg *Page) Render(s *shell.Shell) {
 													s.Bump()
 												})
 											})
-											surfaces.ViewerSurface(p, pg.ViewerState, surfaces.ViewerSurfaceOptions{
+											widgets.ViewerSurface(p, pg.ViewerState, widgets.ViewerSurfaceOptions{
 												FilePath:    snap.FilePath,
-												Language:    ui.DetectCodeLanguage(snap.FilePath),
+												Language:    widgets.DetectCodeLanguage(snap.FilePath),
 												Content:     snap.Content,
 												OldContent:  snap.OldContent,
 												DiffLines:   widgets.ComputeLineDiff(snap.OldContent, snap.Content),
@@ -224,9 +224,9 @@ func (pg *Page) Render(s *shell.Shell) {
 											})
 										})
 									case "diff":
-										surfaces.ViewerSurface(p, pg.ViewerState, surfaces.ViewerSurfaceOptions{
+										widgets.ViewerSurface(p, pg.ViewerState, widgets.ViewerSurfaceOptions{
 											FilePath:    snap.FilePath,
-											Language:    ui.DetectCodeLanguage(snap.FilePath),
+											Language:    widgets.DetectCodeLanguage(snap.FilePath),
 											Content:     snap.Content,
 											OldContent:  snap.OldContent,
 											DiffLines:   widgets.ComputeLineDiff(snap.OldContent, snap.Content),
@@ -261,8 +261,8 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 				pg.mu.RLock()
 				mode := pg.SplitMode
 				pg.mu.RUnlock()
-				components.Toolbar(p, func() {
-					ui.SegmentedTabs([]ui.LabeledSegment{
+				design.Toolbar(p, func() {
+					design.SegmentedTabs([]design.LabeledSegment{
 						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
 						{ID: "viewer", Display: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
 					}, mode, false, func(next string) {
@@ -272,7 +272,7 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						s.Bump()
 					}, p)
 				}, func() {
-					components.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
+					design.IconButton("close", locales.RegistryCloseSplitPane(), false, p).OnClick(func() {
 						s.SetSplitPaneOpen(false)
 						s.Bump()
 					})
@@ -313,9 +313,9 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 						}
 						viewerState := pg.ViewerState
 						pg.mu.Unlock()
-						surfaces.ViewerSurface(p, viewerState, surfaces.ViewerSurfaceOptions{
+						widgets.ViewerSurface(p, viewerState, widgets.ViewerSurfaceOptions{
 							FilePath:    filePath,
-							Language:    ui.DetectCodeLanguage(filePath),
+							Language:    widgets.DetectCodeLanguage(filePath),
 							Content:     content,
 							OldContent:  oldContent,
 							DiffLines:   diffLines,
@@ -349,22 +349,22 @@ func sessionPhaseLabel(tag protocol.PhaseKind) string {
 	}
 }
 
-func sessionPhaseTone(tag protocol.PhaseKind) components.TagTone {
+func sessionPhaseTone(tag protocol.PhaseKind) design.TagTone {
 	switch tag {
 	case protocol.PhaseKindWorking:
-		return components.TagToneInfo
+		return design.TagToneInfo
 	case protocol.PhaseKindDone:
-		return components.TagToneOk
+		return design.TagToneOk
 	case protocol.PhaseKindFailed:
-		return components.TagToneBad
+		return design.TagToneBad
 	case protocol.PhaseKindResting:
-		return components.TagToneWait
+		return design.TagToneWait
 	default:
-		return components.TagToneNeutral
+		return design.TagToneNeutral
 	}
 }
 
-func (pg *Page) renderSplitTerminalView(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderSplitTerminalView(s *shell.Shell, p design.Palette) {
 	myui.DynamicOn(func() *myterm.Terminal {
 		_ = s.Rev.Get()
 		h := pg.ensureSplitTerminal(s, p.Terminal)
@@ -401,7 +401,7 @@ func (pg *Page) renderSplitTerminalView(s *shell.Shell, p components.Palette) {
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Text(msg).Style(
-					style.Font(components.DefaultTypography.Mono),
+					style.Font(design.DefaultTypography.Mono),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)

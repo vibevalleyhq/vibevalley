@@ -13,12 +13,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -298,7 +298,7 @@ func (pg *Page) markFileFocusHighlight(s *shell.Shell, cleanPath string, line in
 	}
 }
 
-func renderProjectSourcePaneFocused(p components.Palette, s *shell.Shell, pg *Page, open *RightOpenFile) {
+func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, open *RightOpenFile) {
 	if open == nil {
 		renderProjectSourcePane(p, s, "", "", "", "")
 		return
@@ -328,15 +328,15 @@ func renderProjectSourcePaneFocused(p components.Palette, s *shell.Shell, pg *Pa
 			Style(style.Height(32), style.PaddingX(10), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(7), style.Background(p.Selected), style.BorderWidth(1), style.BorderColor(p.Accent), style.NoShrink(true)).
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					components.Icon("file", 13.5, p.Accent)
-					myui.Text(open.Path).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+					design.Icon("file", 13.5, p.Accent)
+					myui.Text(open.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 					if focusLine > 0 {
-						components.PillBadge(fmt.Sprintf("L%d", focusLine), p)
+						design.PillBadge(fmt.Sprintf("L%d", focusLine), p)
 					}
 				})
-				components.IconButton("copy", locales.ProjectsCopySource(), false, p).OnClick(func() { platform.ClipboardWrite(open.Content) })
+				design.IconButton("copy", locales.ProjectsCopySource(), false, p).OnClick(func() { platform.ClipboardWrite(open.Content) })
 			})
-		components.ScrollContainer(p, func() {
+		design.ScrollContainer(p, func() {
 			myui.Column().Style(style.Padding(6, 0, 6, 0), style.Width(style.Percent(100))).Children(func() {
 				const rowH = float32(18)
 				startIdx, endIdx := 0, len(codeLines)
@@ -368,8 +368,8 @@ func renderProjectSourcePaneFocused(p components.Palette, s *shell.Shell, pg *Pa
 						row.Label("source-line-highlighted")
 					}
 					row.Children(func() {
-						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(numCol))
-						myui.Text(b.String()).Style(style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.CodeInk))
+						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(numCol))
+						myui.Text(b.String()).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.CodeInk))
 					})
 				}
 				if rem := len(codeLines) - endIdx; rem > 0 {
@@ -500,7 +500,7 @@ func (pg *Page) discardUnstagedFileWithUndo(s *shell.Shell, repo *RepoEntry, wt 
 	}
 }
 
-func renderNonGitEmptyState(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, label, gitErr string) {
+func renderNonGitEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, label, gitErr string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	wt := repo.ActiveWorktree
 	if wt == "" {
@@ -519,11 +519,11 @@ func renderNonGitEmptyState(p components.Palette, s *shell.Shell, pg *Page, repo
 	}
 	myui.Column().Label(label).Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(24), style.Gap(10)).Children(func() {
 		myui.Box().Style(style.Width(42), style.Height(42), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-			components.Icon("branch", 20, p.Accent)
+			design.Icon("branch", 20, p.Accent)
 		})
-		myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-		myui.Text(desc).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted), style.MaxWidth(280))
-		components.ActionButtonWithIcon("add", btnText, components.ButtonPrimary, p).
+		myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+		myui.Text(desc).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted), style.MaxWidth(280))
+		design.ActionButtonWithIcon("add", btnText, design.ButtonPrimary, p).
 			Label("projects-git-init").
 			Style(style.Height(28)).
 			OnClick(func() {

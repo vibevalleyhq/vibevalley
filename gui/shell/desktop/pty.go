@@ -7,7 +7,7 @@ import (
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/gui/design"
 )
 
 // PTYHandle owns a real OS PTY terminal session backed by MyGo's official
@@ -20,7 +20,7 @@ type PTYHandle struct {
 	errMsg       string
 	exited       bool
 	closed       bool
-	lastPalette  components.TerminalPalette
+	lastPalette  design.TerminalPalette
 	hasPalette   bool
 	searchOpen   bool
 	searchQuery  *myui.Signal[string]
@@ -29,7 +29,7 @@ type PTYHandle struct {
 	onWake       func()
 }
 
-func papertrailsTerminalTheme(pal components.TerminalPalette) *myterm.Theme {
+func papertrailsTerminalTheme(pal design.TerminalPalette) *myterm.Theme {
 	return &myterm.Theme{
 		Foreground: pal.Foreground,
 		Background: pal.Background,
@@ -42,7 +42,7 @@ func papertrailsTerminalTheme(pal components.TerminalPalette) *myterm.Theme {
 // SpawnTerminal spawns a real interactive OS shell PTY in cwd via MyGo's official
 // Ghostty terminal plugin (libghostty-vt). Title/exit/search changes invoke onWake;
 // terminal cell output repaints natively on the GPU without rebuilding the surrounding view tree.
-func SpawnTerminal(cwd string, pal components.TerminalPalette, onWake func()) (*PTYHandle, error) {
+func SpawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYHandle, error) {
 	resolvedCWD := ResolveTerminalCWD(cwd)
 	shellBin := ResolveLoginShell()
 	th := papertrailsTerminalTheme(pal)
@@ -59,7 +59,7 @@ func SpawnTerminal(cwd string, pal components.TerminalPalette, onWake func()) (*
 		Dir:              resolvedCWD,
 		ShellIntegration: true,
 		Font: myterm.Font{
-			Family:     components.DefaultTypography.Mono,
+			Family:     design.DefaultTypography.Mono,
 			Size:       12.5,
 			LineHeight: 1.35,
 		},
@@ -230,7 +230,7 @@ func (h *PTYHandle) Resize(cols, rows int) error {
 }
 
 // SetTheme syncs the Ghostty terminal palette to VibeValley's active light/dark theme.
-func (h *PTYHandle) SetTheme(pal components.TerminalPalette) {
+func (h *PTYHandle) SetTheme(pal design.TerminalPalette) {
 	if h == nil {
 		return
 	}

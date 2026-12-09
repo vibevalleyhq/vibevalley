@@ -8,17 +8,17 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizgit "vibevalley.dev/vibevalley/gui/components/biz/git"
-	bizworkspace "vibevalley.dev/vibevalley/gui/components/biz/workspace"
+	bizgit "vibevalley.dev/vibevalley/gui/components/git"
+	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderRightFilesTab(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
+func renderRightFilesTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
 	pg.mu.Lock()
 	tree := repo.Tree
 	changes := append([]GitChange(nil), repo.Changes...)
@@ -103,7 +103,7 @@ func mapFileTreeNodes(nodes []widgets.TreeItemNode, gitStatus map[string]string)
 }
 
 func renderRightBranchesTab(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	repo *RepoEntry,
@@ -177,7 +177,7 @@ func renderRightBranchesTab(
 	})
 }
 
-func renderRightCommitsTab(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
+func renderRightCommitsTab(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
 	wt := repo.ActiveWorktree
 	if wt == "" {
 		wt = repo.Path
@@ -235,7 +235,7 @@ func renderRightCommitsTab(p components.Palette, s *shell.Shell, pg *Page, repo 
 	})
 }
 
-func renderRightTerminalTab(p components.Palette, s *shell.Shell, pg *Page) {
+func renderRightTerminalTab(p design.Palette, s *shell.Shell, pg *Page) {
 	myui.Column().
 		Label("projects-right-terminal").
 		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Page)).
@@ -245,7 +245,7 @@ func renderRightTerminalTab(p components.Palette, s *shell.Shell, pg *Page) {
 }
 
 func renderCompanionGitDiff(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	repo *RepoEntry,

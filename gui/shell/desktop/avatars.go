@@ -6,7 +6,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/assets"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+	"vibevalley.dev/vibevalley/gui/design"
 )
 
 var registerAvatarsOnce sync.Once
@@ -34,8 +34,8 @@ func init() {
 // portraits (assets/avatars/*.png) and engine logos (assets/engines/*.png) once per process.
 func RegisterEmbeddedAvatars() {
 	registerAvatarsOnce.Do(func() {
-		components.SetAvatarResolver(ResolveEmbeddedAvatarPNG)
-		components.SetEngineLogoResolver(assets.EngineLogoPNG)
+		design.SetAvatarResolver(ResolveEmbeddedAvatarPNG)
+		design.SetEngineLogoResolver(assets.EngineLogoPNG)
 	})
 }
 

@@ -5,14 +5,14 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderDashboardRetro(s *shell.Shell, p components.Palette, st *Page) {
+func renderDashboardRetro(s *shell.Shell, p design.Palette, st *Page) {
 	board := s.Bridge.Board()
 	if board == nil {
 		board = &protocol.BoardSlice{}
@@ -32,12 +32,12 @@ func renderDashboardRetro(s *shell.Shell, p components.Palette, st *Page) {
 			// Window Selector Bar
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(locales.DashboardDeliveryRetrospectiveCycleMetrics()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
 				)
-				guiui.SegmentedTabs([]guiui.LabeledSegment{
+				design.SegmentedTabs([]design.LabeledSegment{
 					{ID: string(protocol.RetroWindowDays7), Display: locales.Dashboard7d(), TestLabel: "Retro 7d"},
 					{ID: string(protocol.RetroWindowDays14), Display: locales.Dashboard14d(), TestLabel: "Retro 14d"},
 					{ID: string(protocol.RetroWindowDays30), Display: locales.Dashboard30d(), TestLabel: "Retro 30d"},
@@ -81,7 +81,7 @@ func renderDashboardRetro(s *shell.Shell, p components.Palette, st *Page) {
 	})
 }
 
-func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string, buckets []protocol.RetroBreakdownBucket, emptyKeyLabel string) {
+func renderRetroBreakdownCard(s *shell.Shell, p design.Palette, title string, buckets []protocol.RetroBreakdownBucket, emptyKeyLabel string) {
 	myui.Column().Style(
 		style.Grow(1),
 		style.MinWidth(0),
@@ -100,17 +100,17 @@ func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string
 			style.BorderColor(p.Line),
 		).Children(func() {
 			myui.Text(title).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.FontWeight(500),
 				style.TextColor(p.Muted),
 			)
-			guiui.CountPill(len(buckets), p)
+			design.CountBadge(len(buckets), p)
 		})
 		if len(buckets) == 0 {
 			myui.Box().Style(style.Padding(16)).Children(func() {
 				myui.Text(locales.DashboardNoIssueActivityIn()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
@@ -136,13 +136,13 @@ func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
 						myui.Text(name).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.FontWeight(500),
 							style.TextColor(p.Ink),
 						)
 						myui.Textf(locales.DashboardDDoneD(), b.CompletedCount, b.TotalCount).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11.5),
 							style.TextColor(p.Muted),
 						)
@@ -156,7 +156,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p components.Palette, title string
 	})
 }
 
-func renderDashboardRuns(s *shell.Shell, p components.Palette, st *Page, sessionsSlice *protocol.SessionsSlice) {
+func renderDashboardRuns(s *shell.Shell, p design.Palette, st *Page, sessionsSlice *protocol.SessionsSlice) {
 	st.mu.Lock()
 	filter := st.runsFilter
 	if filter == "" {
@@ -184,14 +184,14 @@ func renderDashboardRuns(s *shell.Shell, p components.Palette, st *Page, session
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					myui.Text(locales.DashboardSessionRunHistory()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
 					)
-					guiui.CountPill(len(filtered), p)
+					design.CountBadge(len(filtered), p)
 				})
-				guiui.SegmentedTabs([]guiui.LabeledSegment{
+				design.SegmentedTabs([]design.LabeledSegment{
 					{ID: "all", Display: locales.CommonAll(), TestLabel: "Runs All"},
 					{ID: "active", Display: locales.CommonActive(), TestLabel: "Runs Active"},
 					{ID: "ended", Display: locales.DashboardEnded(), TestLabel: "Runs Ended"},
@@ -214,7 +214,7 @@ func renderDashboardRuns(s *shell.Shell, p components.Palette, st *Page, session
 				if len(filtered) == 0 {
 					myui.Box().Style(style.Padding(20)).Children(func() {
 						myui.Text(locales.DashboardNoMatchingRunRecords()).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
 							style.TextColor(p.Muted),
 						)
@@ -224,7 +224,7 @@ func renderDashboardRuns(s *shell.Shell, p components.Palette, st *Page, session
 				for i, sess := range filtered {
 					cur := sess
 					if i > 0 {
-						components.Divider(p)
+						design.Divider(p)
 					}
 					dotCol := p.Leaf
 					statusText := locales.DashboardIdle()
@@ -258,35 +258,35 @@ func renderDashboardRuns(s *shell.Shell, p components.Palette, st *Page, session
 							s.Navigate("/sessions/" + cur.Id)
 						}).
 						Children(func() {
-							components.StatusDot(7, dotCol)
-							components.AgentAvatar(cur.Name, role, 28, p)
+							design.StatusDot(7, dotCol)
+							design.AgentAvatar(cur.Name, role, 28, p)
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 									myui.Text(cur.Name).Style(
-										style.Font(components.DefaultTypography.Sans),
+										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(13),
 										style.FontWeight(500),
 										style.TextColor(p.Ink),
 									)
-									components.PillBadge(cur.Runtime, p)
+									design.PillBadge(cur.Runtime, p)
 								})
 								detail := cur.PhaseText
 								if detail == "" {
 									detail = fmt.Sprintf(locales.DashboardDRunsS(), cur.Runs, statusText)
 								}
 								myui.Text(detail).Style(
-									style.Font(components.DefaultTypography.Sans),
+									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11.5),
 									style.TextColor(p.Muted),
 								)
 							})
 							myui.Text(statusText).Style(
-								style.Font(components.DefaultTypography.Sans),
+								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(11.5),
 								style.TextColor(p.Muted),
 								style.SingleLine(true),
 							)
-							components.Icon("next", 13, p.Faint)
+							design.Icon("next", 13, p.Faint)
 						})
 				}
 			})

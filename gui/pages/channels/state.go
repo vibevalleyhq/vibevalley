@@ -7,9 +7,9 @@ import (
 	"sync"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 // LocalChatMessage represents a pending or locally appended message in a channel timeline.
@@ -236,7 +236,7 @@ type Page struct {
 	OnOpenProjectPrompt     func(s *shell.Shell, prompt string)
 	OnSelectProjectRepo     func(repo string)
 	HasConfiguredProvider   func(s *shell.Shell) bool
-	RenderNoProviderBanner  func(s *shell.Shell, p components.Palette)
+	RenderNoProviderBanner  func(s *shell.Shell, p design.Palette)
 	OnClearConnectorOutbox  func(s *shell.Shell, connectorID string, keepLatest int64)
 	OnUpdateConnectorOutbox func(s *shell.Shell, cfg protocol.ConnectorOutboxSettings)
 }
@@ -591,4 +591,3 @@ func (pg *Page) hasConfiguredAIProvider(s *shell.Shell) bool {
 	}
 	return true
 }
-

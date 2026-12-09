@@ -81,5 +81,5 @@ stateDiagram-v2
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/store/... ./internal/server/... ./gui/pages/board/... ./gui/desktop/views/...`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/... ./gui/pages/board/... ./gui/desktop/...`
 - `go run ./cmd/ward guard`、`go run ./cmd/ward doctor`

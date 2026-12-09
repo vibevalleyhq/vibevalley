@@ -19,7 +19,7 @@ import (
 
 	"github.com/egoist/mygo"
 	"vibevalley.dev/vibevalley/assets"
-	"vibevalley.dev/vibevalley/gui/desktop/views"
+	"vibevalley.dev/vibevalley/gui/desktop"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
@@ -59,7 +59,7 @@ type DesktopApp struct {
 	Host       *platform.Host
 	Bridge     *bridge.Bridge
 	Shell      *shell.Shell
-	Workbench  *views.Workbench
+	Workbench  *desktop.Workbench
 	ServerApp  *server.App
 	Listener   *gateway.Listener
 	Announced  *env.Announced
@@ -364,7 +364,7 @@ func bootDesktopApp(ctx context.Context, opts DesktopOptions) (*DesktopApp, erro
 			sh.SyncFromAppLocale(lang)
 		})
 	}
-	wb := views.NewWorkbench()
+	wb := desktop.NewWorkbench()
 	wb.Bind(sh)
 	sh.SetTerminalHooks(
 		func(terminalID string) shell.TerminalGridSnapshot {

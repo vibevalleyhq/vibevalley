@@ -14,12 +14,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -434,7 +434,7 @@ func runtimeVersionString(rt protocol.RuntimeInfo) string {
 	return ""
 }
 
-func runtimeStatusDotColor(rt protocol.RuntimeInfo, p components.Palette) style.Color {
+func runtimeStatusDotColor(rt protocol.RuntimeInfo, p design.Palette) style.Color {
 	switch rt.Installation.Status {
 	case protocol.InstallationStatusAvailable:
 		if rt.Settings.Enabled {
@@ -453,7 +453,7 @@ func runtimeStatusDotColor(rt protocol.RuntimeInfo, p components.Palette) style.
 	}
 }
 
-func runtimeHeroBadge(s *shell.Shell, rt protocol.RuntimeInfo, p components.Palette) (bg, fg, dot style.Color, label string) {
+func runtimeHeroBadge(s *shell.Shell, rt protocol.RuntimeInfo, p design.Palette) (bg, fg, dot style.Color, label string) {
 	switch rt.Installation.Status {
 	case protocol.InstallationStatusAvailable:
 		if rt.Settings.Enabled {

@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func buildBenchFileTree3000() []widgets.TreeItemNode {

@@ -7,13 +7,13 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderAgentQuickDetailCard(s *shell.Shell, p components.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo) {
+func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent, rt protocol.RuntimeInfo) {
 	rtName := rt.Preset.Label
 	if rtName == "" {
 		rtName = ag.Runtime
@@ -36,21 +36,21 @@ func renderAgentQuickDetailCard(s *shell.Shell, p components.Palette, st *Page, 
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
-					components.AgentAvatar(ag.Name, agentAvatarHint(ag), 32, p)
+					design.AgentAvatar(ag.Name, agentAvatarHint(ag), 32, p)
 					myui.Column().Style(style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							renderAgentCodeMono(ag.Code, p)
-							myui.Text(ag.Name).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
-							components.PillBadge(rtName, p)
+							myui.Text(ag.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
+							design.PillBadge(rtName, p)
 						})
-						myui.Text(ag.Duty).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						myui.Text(ag.Duty).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 					})
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					components.ActionButtonWithIcon("chat", locales.AgentsChat(), components.ButtonSecondary, p).OnClick(func() {
+					design.ActionButtonWithIcon("chat", locales.AgentsChat(), design.ButtonSecondary, p).OnClick(func() {
 						openAgentDirectChannel(s, st, ag.Id)
 					})
-					components.ActionButtonWithIcon("refresh", locales.AgentsRefreshRuntime(), components.ButtonSecondary, p).OnClick(func() {
+					design.ActionButtonWithIcon("refresh", locales.AgentsRefreshRuntime(), design.ButtonSecondary, p).OnClick(func() {
 						var callErr error
 						if s.Bridge != nil && ag.Runtime != "" {
 							_, callErr = s.Bridge.Call(context.Background(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: ag.Runtime})
@@ -68,18 +68,18 @@ func renderAgentQuickDetailCard(s *shell.Shell, p components.Palette, st *Page, 
 					})
 					if !isDefaultOrch {
 						if confirmDel {
-							components.ActionButton(locales.CommonConfirmDelete(), components.ButtonDanger, p).Label("agent-delete-confirm").OnClick(func() {
+							design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).Label("agent-delete-confirm").OnClick(func() {
 								deleteAgentByID(s, st, ag.Id)
 								s.Bump()
 							})
-							components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
+							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("agent-delete-cancel").OnClick(func() {
 								st.mu.Lock()
 								st.confirmDeleteAgentID = ""
 								st.mu.Unlock()
 								s.Bump()
 							})
 						} else {
-							components.ActionButton(locales.CommonDelete(), components.ButtonDanger, p).Label("agent-delete").OnClick(func() {
+							design.ActionButton(locales.CommonDelete(), design.ButtonDanger, p).Label("agent-delete").OnClick(func() {
 								st.mu.Lock()
 								st.confirmDeleteAgentID = ag.Id
 								st.mu.Unlock()
@@ -87,7 +87,7 @@ func renderAgentQuickDetailCard(s *shell.Shell, p components.Palette, st *Page, 
 							})
 						}
 					}
-					components.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
+					design.IconButton("close", locales.AgentsCloseDetail(), false, p).OnClick(func() {
 						st.mu.Lock()
 						st.selectedAgentID = ""
 						st.confirmDeleteAgentID = ""
@@ -97,11 +97,11 @@ func renderAgentQuickDetailCard(s *shell.Shell, p components.Palette, st *Page, 
 				})
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-				nInp := components.TextField(st.editName, locales.AgentsName(), p)
+				nInp := design.TextField(st.editName, locales.AgentsName(), p)
 				nInp.Style(style.Width(200), style.Height(30))
-				dInp := components.TextField(st.editDuty, locales.AgentsDuty(), p)
+				dInp := design.TextField(st.editDuty, locales.AgentsDuty(), p)
 				dInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30))
-				components.ActionButton(locales.CommonSave2(), components.ButtonPrimary, p).OnClick(func() {
+				design.ActionButton(locales.CommonSave2(), design.ButtonPrimary, p).OnClick(func() {
 					updated := ag
 					if nm := strings.TrimSpace(st.editName.Get()); nm != "" {
 						updated.Name = nm
@@ -120,7 +120,7 @@ func renderAgentQuickDetailCard(s *shell.Shell, p components.Palette, st *Page, 
 			if len(ag.Tags) > 0 {
 				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 					for _, tag := range ag.Tags {
-						components.PillBadge(tag, p)
+						design.PillBadge(tag, p)
 					}
 				})
 			}
@@ -146,7 +146,7 @@ func openAgentDirectChannel(s *shell.Shell, st *Page, agentID string) {
 	s.Navigate("/channels")
 }
 
-func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Page, ag protocol.Agent) {
+func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, ag protocol.Agent) {
 	st.mu.Lock()
 	sessID := st.activeSessionByAgent[ag.Id]
 	notice := st.lastActionNotice
@@ -176,7 +176,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingTop(6), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
 		// Workspace session lifecycle + approval buttons
 		myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-			components.ActionButtonWithIcon("terminal", locales.AgentsOpenWorkspace(), components.ButtonSecondary, p).OnClick(func() {
+			design.ActionButtonWithIcon("terminal", locales.AgentsOpenWorkspace(), design.ButtonSecondary, p).OnClick(func() {
 				if s.Bridge != nil {
 					prof := ag.Id
 					title := ag.Name
@@ -210,14 +210,14 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 
 			if sessID != "" {
 				zh := s != nil && s.LocaleCode() == "zh"
-				components.ActionButtonWithIcon("clock", zhOr(zh, "查看轨迹", "Open Trajectory"), components.ButtonSecondary, p).
+				design.ActionButtonWithIcon("clock", zhOr(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
 					Label("agent-open-trajectory").
 					OnClick(func() {
 						s.Navigate("/sessions/" + sessID)
 					})
 			}
 
-			components.ActionButtonWithIcon("stop", locales.AgentsStopSession(), components.ButtonSecondary, p).OnClick(func() {
+			design.ActionButtonWithIcon("stop", locales.AgentsStopSession(), design.ButtonSecondary, p).OnClick(func() {
 				if sessID == "" {
 					return
 				}
@@ -237,7 +237,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 				s.Bump()
 			})
 
-			components.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), components.ButtonGhost, p).OnClick(func() {
+			design.ActionButtonWithIcon("close", locales.AgentsCloseWorkspace(), design.ButtonGhost, p).OnClick(func() {
 				if sessID == "" {
 					return
 				}
@@ -258,7 +258,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 				s.Bump()
 			})
 
-			components.ActionButtonWithIcon("check", locales.AgentsApproveTool(), components.ButtonSecondary, p).OnClick(func() {
+			design.ActionButtonWithIcon("check", locales.AgentsApproveTool(), design.ButtonSecondary, p).OnClick(func() {
 				if sessID == "" || s.Bridge == nil {
 					return
 				}
@@ -306,9 +306,9 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 
 		// Eval creation row
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-			eInp := components.TextField(st.EvalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
+			eInp := design.TextField(st.EvalWantInput, locales.AgentsRecordSessionEvalExpectation(), p)
 			eInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-			components.ActionButton(locales.AgentsCreateEval(), components.ButtonSecondary, p).OnClick(func() {
+			design.ActionButton(locales.AgentsCreateEval(), design.ButtonSecondary, p).OnClick(func() {
 				if sessID == "" {
 					return
 				}
@@ -344,9 +344,9 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 		// Quick issue comment & status transition row
 		if targetIssueID != "" {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
-				cInp := components.TextField(st.IssueCommentInput, locales.AgentsCommentOnAssignedIssue(), p)
+				cInp := design.TextField(st.IssueCommentInput, locales.AgentsCommentOnAssignedIssue(), p)
 				cInp.Style(style.Grow(1), style.MinWidth(0), style.Height(28), style.FontSize(12))
-				components.ActionButton(locales.AgentsComment(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.AgentsComment(), design.ButtonSecondary, p).OnClick(func() {
 					txt := strings.TrimSpace(st.IssueCommentInput.Get())
 					if txt == "" {
 						return
@@ -373,7 +373,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 					st.mu.Unlock()
 					s.Bump()
 				})
-				components.ActionButton(locales.AgentsMoveToReview(), components.ButtonSecondary, p).OnClick(func() {
+				design.ActionButton(locales.AgentsMoveToReview(), design.ButtonSecondary, p).OnClick(func() {
 					var callErr error
 					if s.Bridge != nil {
 						agID := ag.Id
@@ -416,10 +416,10 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p components.Palette, st *Pag
 						style.BorderColor(p.Berry),
 					).
 					Children(func() {
-						myui.Text(notice).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+						myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
 					})
 			} else {
-				myui.Text(notice).Label("agents-action-notice").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.OkInk))
+				myui.Text(notice).Label("agents-action-notice").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.OkInk))
 			}
 		}
 	})

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	coretraj "vibevalley.dev/vibevalley/internal/core/trajectory"

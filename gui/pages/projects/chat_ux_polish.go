@@ -9,10 +9,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 type chatFeedRowKind uint8
@@ -93,6 +93,7 @@ type chatUXState struct {
 	mu                 sync.Mutex
 	scrollBySession    map[string]sessionScrollMemo
 	chatList           *myui.ListElement[chatFeedRowItem, string]
+	feedWidth          float32
 	lastListSessionID  string
 	lastListRows       []chatFeedRowItem
 	payload            *chatFeedPayloadCache
@@ -148,6 +149,30 @@ func clearChatFeedList(pg *Page, list *myui.ListElement[chatFeedRowItem, string]
 		ux.chatList = nil
 	}
 	ux.mu.Unlock()
+}
+
+func setChatFeedWidth(pg *Page, w float32) {
+	if pg == nil || w <= 0 {
+		return
+	}
+	ux := chatUXFor(pg)
+	ux.mu.Lock()
+	ux.feedWidth = w
+	ux.mu.Unlock()
+}
+
+func chatFeedMarkdownWidth(pg *Page) float32 {
+	if pg == nil {
+		return 760
+	}
+	ux := chatUXFor(pg)
+	ux.mu.Lock()
+	w := ux.feedWidth
+	ux.mu.Unlock()
+	if w <= 0 {
+		return 760
+	}
+	return min(float32(760), max(float32(200), w-48))
 }
 
 func setChatFeedPayload(pg *Page, payload *chatFeedPayloadCache) {
@@ -420,7 +445,7 @@ func optimisticMessagesSnapshot(pg *Page, sessionID string) []optimisticUserMsg 
 	return append([]optimisticUserMsg(nil), src...)
 }
 
-func renderOptimisticUserBubble(p components.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, m optimisticUserMsg) {
+func renderOptimisticUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, m optimisticUserMsg) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	item := chat.OptimisticMessage{
 		LocalID:     m.localID,
@@ -518,7 +543,7 @@ func computeRepoDiffBreakdown(repo *RepoEntry) (stagedAdd, stagedDel, unstagedAd
 	return
 }
 
-func renderTopBarDiffStatPill(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
+func renderTopBarDiffStatPill(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
 	if repo == nil || len(repo.Changes) == 0 {
 		return
 	}
@@ -557,13 +582,13 @@ func renderTopBarDiffStatPill(p components.Palette, s *shell.Shell, pg *Page, re
 		Children(func() {
 			if totAdd > 0 || totDel > 0 {
 				if totAdd > 0 {
-					myui.Textf("+%d", totAdd).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.OkInk), style.SingleLine(true))
+					myui.Textf("+%d", totAdd).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.OkInk), style.SingleLine(true))
 				}
 				if totDel > 0 {
-					myui.Textf("-%d", totDel).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
+					myui.Textf("-%d", totDel).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
 				}
 			} else {
-				myui.Textf("%d", len(repo.Changes)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+				myui.Textf("%d", len(repo.Changes)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 			}
 		})
 }

@@ -12,9 +12,9 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -570,16 +570,16 @@ func inboxKindLabel(s *shell.Shell, k protocol.InboxKind, fallback string) strin
 	}
 }
 
-func inboxKindTone(k protocol.InboxKind) components.TagTone {
+func inboxKindTone(k protocol.InboxKind) design.TagTone {
 	switch k {
 	case protocol.InboxKindFix, protocol.InboxKindConflict, protocol.InboxKindBudgetReached:
-		return components.TagToneBad
+		return design.TagToneBad
 	case protocol.InboxKindAsk, protocol.InboxKindQuiet, protocol.InboxKindInterrupted, protocol.InboxKindCronAsk:
-		return components.TagToneWait
+		return design.TagToneWait
 	case protocol.InboxKindReview, protocol.InboxKindMention:
-		return components.TagToneInfo
+		return design.TagToneInfo
 	default:
-		return components.TagToneNeutral
+		return design.TagToneNeutral
 	}
 }
 

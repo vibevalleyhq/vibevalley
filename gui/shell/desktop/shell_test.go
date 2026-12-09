@@ -18,13 +18,13 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -219,71 +219,71 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 		query := myui.NewSignal("")
 		sh.RenderMainView = func(s *shell.Shell) {
 			p := s.Env.Palette
-			components.Toolbar(p, func() {
-				components.SearchField(query, "搜索工单", p)
-				components.ActionButtonWithIcon("filter", "筛选", components.ButtonSecondary, p)
+			design.Toolbar(p, func() {
+				design.SearchField(query, "搜索工单", p)
+				design.ActionButtonWithIcon("filter", "筛选", design.ButtonSecondary, p)
 			}, func() {
-				components.SegmentedControl([]components.SegmentedOption{
+				design.SegmentedControl([]design.SegmentedOption{
 					{ID: "kanban", Label: "看板"},
 					{ID: "list", Label: "列表"},
 					{ID: "gantt", Label: "甘特图"},
 					{ID: "cal", Label: "日历"},
 				}, "kanban", nil, p)
-				components.ActionButtonWithIcon("settings", "显示", components.ButtonSecondary, p)
-				components.IconButton("refresh", "刷新", false, p)
-				components.ActionButtonWithIcon("add", "新工单", components.ButtonPrimary, p)
+				design.ActionButtonWithIcon("settings", "显示", design.ButtonSecondary, p)
+				design.IconButton("refresh", "刷新", false, p)
+				design.ActionButtonWithIcon("add", "新工单", design.ButtonPrimary, p)
 			})
 			myui.Row().Style(style.Grow(1), style.Align(style.Start), style.Padding(12), style.Gap(12)).Children(func() {
-				components.ColumnWell(p, func() {
+				design.ColumnWell(p, func() {
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						components.Icon("clock", 14, p.Water)
+						design.Icon("clock", 14, p.Water)
 						myui.Text("进行中").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
-						components.CountPill("6", false, p)
+						design.CountPill("6", false, p)
 					})
-					components.Card(p, func() {
+					design.Card(p, func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Text("#4 · core-gateway").Style(style.FontSize(11), style.TextColor(p.Faint))
-							components.PriorityBars("high", p)
+							design.PriorityBars("high", p)
 						})
 						myui.Text("网关 OAuth2 PKCE 令牌轮换与多租户限流改造").Style(style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							components.Tag("执行中", components.TagToneInfo, p)
-							components.ProgressRing(1, 3, p)
+							design.Tag("执行中", design.TagToneInfo, p)
+							design.ProgressRing(1, 3, p)
 							myui.Text("12-11").Style(style.FontSize(11), style.TextColor(p.Faint))
 						})
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Row().Style(style.Gap(4)).Children(func() {
-								components.PillBadge("Backend", p)
-								components.PillBadge("Gateway", p)
-								components.PillBadge("Security", p)
+								design.PillBadge("Backend", p)
+								design.PillBadge("Gateway", p)
+								design.PillBadge("Security", p)
 							})
 							myui.Row().Style(style.Gap(4)).Children(func() {
-								components.AgentAvatar("沈括", "backend", 18, p)
-								components.AgentAvatar("林徽", "frontend", 18, p)
+								design.AgentAvatar("沈括", "backend", 18, p)
+								design.AgentAvatar("林徽", "frontend", 18, p)
 							})
 						})
 					})
-					components.Card(p, func() {
+					design.Card(p, func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Text("#7 · core-gateway").Style(style.FontSize(11), style.TextColor(p.Faint))
-							components.PriorityBars("urgent", p)
+							design.PriorityBars("urgent", p)
 						})
 						myui.Text("排查晚高峰 Webhook 投递队列偶发积压与死信重放死锁").Style(style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Row().Style(style.Gap(4)).Children(func() {
-								components.TagWithIcon("lock", "被 #5 阻塞", components.TagToneWait, p)
-								components.PillBadge("Outbox", p)
+								design.TagWithIcon("lock", "被 #5 阻塞", design.TagToneWait, p)
+								design.PillBadge("Outbox", p)
 							})
-							components.AgentAvatar("周密", "tester", 18, p)
+							design.AgentAvatar("周密", "tester", 18, p)
 						})
 					})
 				}).Style(style.Width(320))
-				components.ColumnWell(p, func() {
+				design.ColumnWell(p, func() {
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 						myui.Text("待办").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
-						components.CountPill("0", false, p)
+						design.CountPill("0", false, p)
 					})
-					components.EmptyCard("待办还是空的", "选好仓库和角色就能派发，或由外部 Agent 认领推进。", "新工单", "C", nil, p)
+					design.EmptyCard("待办还是空的", "选好仓库和角色就能派发，或由外部 Agent 认领推进。", "新工单", "C", nil, p)
 				}).Style(style.Width(300))
 			})
 		}

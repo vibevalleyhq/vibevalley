@@ -12,7 +12,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	bizvideo "vibevalley.dev/vibevalley/gui/components/biz/videoeditor"
+
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/dolly"
@@ -146,11 +146,11 @@ func (st *Page) Snapshot() StudioSnapshot {
 	return snap
 }
 
-type dollySceneTrackItem = bizvideo.SceneTrack
+type dollySceneTrackItem = SceneTrack
 
-type dollyAudioTrackItem = bizvideo.AudioTrack
+type dollyAudioTrackItem = AudioTrack
 
-type dollyKeyframeItem = bizvideo.KeyframeItem
+type dollyKeyframeItem = KeyframeItem
 
 type dollyActivityEntry struct {
 	Level   string // "info" | "warn" | "error"
@@ -456,7 +456,7 @@ func (st *Page) addKeyframeAtCurrentTime(s *shell.Shell, proj *dollyCatalogEntry
 		Value:    1.0,
 	}
 	proj.Keyframes = append(proj.Keyframes, kf)
-	bizvideo.SortKeyframes(proj.Keyframes)
+	SortKeyframes(proj.Keyframes)
 	syncProjectKeyframeTracksLocked(proj)
 	st.SelectedKFID = id
 	st.mu.Unlock()
@@ -465,7 +465,7 @@ func (st *Page) addKeyframeAtCurrentTime(s *shell.Shell, proj *dollyCatalogEntry
 
 func (st *Page) nudgeSelectedKeyframe(s *shell.Shell, proj *dollyCatalogEntry, delta float64) {
 	st.mu.Lock()
-	bizvideo.NudgeKeyframe(proj.Keyframes, st.SelectedKFID, delta)
+	NudgeKeyframe(proj.Keyframes, st.SelectedKFID, delta)
 	syncProjectKeyframeTracksLocked(proj)
 	st.mu.Unlock()
 	st.bump(s)
@@ -475,7 +475,7 @@ func syncProjectKeyframeTracksLocked(proj *dollyCatalogEntry) {
 	if proj == nil {
 		return
 	}
-	bizvideo.SyncDollyScaleTrack(proj.Spec, proj.Keyframes)
+	SyncDollyScaleTrack(proj.Spec, proj.Keyframes)
 }
 
 func (st *Page) createAndOpenProject(s *shell.Shell, name string) {

@@ -3,17 +3,17 @@ package board
 import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderBoardCreateBar(s *shell.Shell, p components.Palette, repoFilter string) {
+func (pg *Page) renderBoardCreateBar(s *shell.Shell, p design.Palette, repoFilter string) {
 	pg.renderRichNewIssueComposer(s, p, repoFilter)
 }
 
-func (pg *Page) renderIssuePeekModal(s *shell.Shell, p components.Palette, iss *protocol.Issue) {
+func (pg *Page) renderIssuePeekModal(s *shell.Shell, p design.Palette, iss *protocol.Issue) {
 	ex := pg.ensureExtra()
 	dismissPeek := func() {
 		pg.extraMu.Lock()
@@ -26,9 +26,9 @@ func (pg *Page) renderIssuePeekModal(s *shell.Shell, p components.Palette, iss *
 	}
 	peekZ := 500
 	if s != nil && s.Env != nil && s.Env.Layers != nil {
-		s.Env.Layers.Push(components.LayerEntry{
+		s.Env.Layers.Push(design.LayerEntry{
 			ID:             "board-issue-peek",
-			Kind:           components.LayerModal,
+			Kind:           design.LayerModal,
 			CloseOnEscape:  true,
 			CloseOnOutside: true,
 			OnDismiss:      dismissPeek,
@@ -75,7 +75,7 @@ func (pg *Page) renderIssuePeekModal(s *shell.Shell, p components.Palette, iss *
 					style.Height(style.Percent(88)),
 					style.MaxHeight(800),
 					style.MinHeight(420),
-					style.Radius(components.DefaultRadii.XL),
+					style.Radius(design.DefaultRadii.XL),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.LineStrong),
@@ -89,9 +89,9 @@ func (pg *Page) renderIssuePeekModal(s *shell.Shell, p components.Palette, iss *
 		})
 }
 
-func (pg *Page) renderBoardShortcutsModal(s *shell.Shell, p components.Palette) {
+func (pg *Page) renderBoardShortcutsModal(s *shell.Shell, p design.Palette) {
 	ex := pg.ensureExtra()
-	components.Dialog(ex.helpOpenSig, components.DialogOptions{
+	design.Dialog(ex.helpOpenSig, design.DialogOptions{
 		ID:         "board-shortcuts",
 		Title:      locales.BoardBoardShortcuts(),
 		CloseLabel: locales.CommonClose(),
@@ -114,14 +114,14 @@ func (pg *Page) renderBoardShortcutsModal(s *shell.Shell, p components.Palette) 
 					{"c / e / Esc", locales.BoardCreateEditClose()},
 				} {
 					myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(12), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						components.EllipsisText(pair[1],
+						design.EllipsisText(pair[1],
 							style.Grow(1),
 							style.MinWidth(0),
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
 						)
-						components.KeyCap(pair[0], p)
+						design.KeyCap(pair[0], p)
 					})
 				}
 			})

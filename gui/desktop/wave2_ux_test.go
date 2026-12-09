@@ -1,0 +1,220 @@
+package desktop
+
+import (
+	"slices"
+	"testing"
+
+	myui "github.com/egoist/mygo/ui"
+	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
+	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteBoard))
+	tester := myui.NewTester(sh.View, 1280, 800)
+	tester.Frame()
+
+	// 1. Cmd+J / TriggerQuickSwitcher navigates to /channels and opens QuickSwitcher in LayerStack.
+	sh.TriggerQuickSwitcher()
+	tester.Frame()
+	if sh.Route != shell.RouteChannels {
+		t.Fatalf("expected TriggerQuickSwitcher to navigate to /channels, got %q", sh.Route)
+	}
+	if _, ok := tester.Find("channel-quick-switcher"); !ok {
+		t.Fatalf("expected channel-quick-switcher to be visible")
+	}
+	if !sh.Env.Layers.Contains("channel-quick-switcher-layer") {
+		t.Fatalf("expected QuickSwitcher to register in LayerStack")
+	}
+	// Escape via LayerStack dismisses QuickSwitcher even when input lacks focus.
+	if !sh.Env.Layers.HandleEscape() {
+		t.Fatalf("expected LayerStack.HandleEscape to dismiss QuickSwitcher")
+	}
+	tester.Frame()
+	if _, ok := tester.Find("channel-quick-switcher"); ok {
+		t.Fatalf("expected QuickSwitcher closed after LayerStack.HandleEscape")
+	}
+
+	// 2. ChatComposer popovers register in LayerStack and dismiss on HandleEscape.
+	st := wb.Projects
+	st.WithLock(func() {
+		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
+		st.ActiveRepoID = "r1"
+		st.ModelMenuOpen = true
+	})
+	sh.Navigate(string(shell.RouteProjects))
+	st.Bump(sh)
+	tester.Frame()
+	if !sh.Env.Layers.Contains("chat-model-popover") {
+		t.Fatalf("expected chat-model-popover registered in LayerStack")
+	}
+	if !sh.Env.Layers.HandleEscape() {
+		t.Fatalf("expected HandleEscape to dismiss chat-model-popover")
+	}
+	tester.Frame()
+	var stillOpen bool
+	st.WithLock(func() {
+		stillOpen = st.ModelMenuOpen
+	})
+	if stillOpen {
+		t.Fatalf("expected ModelMenuOpen=false after LayerStack.HandleEscape")
+	}
+}
+
+func TestVV070ChannelAutocompleteEnterInsertsInsteadOfSending(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	sh.Navigate(string(shell.RouteChannels))
+	tester := myui.NewTester(sh.View, 1280, 800)
+	tester.Frame()
+
+	// Type "@" in channel composer; pressing Enter must complete the mention instead of calling channel.message.send.
+	wb.Channels.ChannelDraft.Set("@")
+	sh.Bump()
+	tester.Frame()
+
+	if _, ok := tester.Find("channel-composer-autocomplete"); !ok {
+		t.Fatalf("expected channel-composer-autocomplete popup to appear for '@'")
+	}
+	if err := tester.Focus("channel-composer-input"); err != nil {
+		t.Fatalf("focus channel-composer-input: %v", err)
+	}
+	tester.Key(0, myui.KeyEnter)
+	tester.Frame()
+
+	if slices.Contains(stub.CallOps(), protocol.EndpointChannelMessageSend.Op()) {
+		t.Fatalf("expected Enter while autocomplete is open NOT to send raw '@' message, ops=%v", stub.CallOps())
+	}
+	if got := wb.Channels.ChannelDraft.Get(); got == "@" || got == "" {
+		t.Fatalf("expected autocomplete candidate inserted into ChannelDraft, got %q", got)
+	}
+}
+
+func TestVV075CompactWindowAutoCollapsesRightPane(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	st := wb.Projects
+	st.WithLock(func() {
+		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
+		st.ActiveRepoID = "r1"
+		st.RightPaneOpen = true
+	})
+
+	sh.Navigate(string(shell.RouteProjects))
+	// At 1024x768 (< 1100px), secondary right hub pane auto-collapses.
+	tester := myui.NewTester(sh.View, 1024, 768)
+	tester.Frame()
+	if _, ok := tester.Find("projects-right-hub"); ok {
+		t.Fatalf("expected projects-right-hub to auto-collapse on 1024x768 compact window")
+	}
+}
+
+func TestDynamicIslandClickRoutingAcrossAllTargets(t *testing.T) {
+	wb, sh, stub := newSeededWorkbench(t)
+	repoDir := t.TempDir()
+	repoName := "vibevalley"
+	chName := "general"
+
+	stub.mu.Lock()
+	stub.bundle.Sessions = protocol.SessionsSlice{
+		Seq: 2,
+		Sessions: []protocol.SessionView{
+			{
+				Id:       "w15",
+				Name:     "Fix Dynamic Island jump",
+				Runtime:  "antigravity",
+				Cwd:      &repoDir,
+				Repo:     &repoName,
+				FreeUser: true,
+				Phase:    protocol.PhaseView{Tag: protocol.PhaseKindWorking},
+			},
+			{
+				Id:      "w16",
+				Name:    "Channel responder",
+				Runtime: "claude",
+				Channel: &chName,
+				Phase:   protocol.PhaseView{Tag: protocol.PhaseKindWorking},
+			},
+		},
+	}
+	stub.mu.Unlock()
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("re-attach stub: %v", err)
+	}
+	sh.SyncIsland()
+
+	sh.Navigate(string(shell.RouteBoard))
+	tester := myui.NewTester(sh.View, 1280, 800)
+	tester.Frame()
+
+	// 1. Clicking an issue on the Dynamic Island while already on /board must open its detail modal.
+	sh.OpenIslandTarget("iss-1")
+	tester.Frame()
+	if sh.Route != shell.RouteBoard || wb.Board.SelectedIssue() != "iss-1" {
+		t.Fatalf("expected RouteBoard + SelectedIssue=iss-1, got route=%s selected=%q", sh.Route, wb.Board.SelectedIssue())
+	}
+	if _, ok := tester.Find("issue-detail-modal-backdrop"); !ok {
+		t.Fatalf("expected issue-detail-modal-backdrop to open when clicking iss-1 from Dynamic Island while already on /board")
+	}
+
+	// 2. Overflow footer ("inbox") and live voice row ("voice:active") must route to /inbox, never /board/inbox.
+	sh.OpenIslandTarget("inbox")
+	tester.Frame()
+	if sh.Route != shell.RouteInbox {
+		t.Fatalf("expected overflow 'inbox' click to navigate to /inbox, got %s (sub=%s)", sh.Route, sh.SubRoute)
+	}
+	sh.OpenIslandTarget("voice:active")
+	tester.Frame()
+	if sh.Route != shell.RouteInbox {
+		t.Fatalf("expected 'voice:active' click to navigate to /inbox, got %s", sh.Route)
+	}
+
+	// 3. Clicking workspace coding session "w15" (no "sess" prefix) must route to /projects and focus session "w15".
+	sh.OpenIslandTarget("w15")
+	tester.Frame()
+	if sh.Route != shell.RouteProjects {
+		t.Fatalf("expected workspace session 'w15' click to route to /projects, got %s (sub=%s)", sh.Route, sh.SubRoute)
+	}
+	var activeSID string
+	wb.Projects.WithLock(func() {
+		for _, r := range wb.Projects.Repos {
+			if r != nil && r.ID == wb.Projects.ActiveRepoID {
+				if sw := r.Layout.ActiveSessionPtr(); sw != nil {
+					activeSID = sw.SessionID()
+				}
+			}
+		}
+	})
+	if activeSID != "w15" {
+		t.Fatalf("expected Projects active session tab to be 'w15', got %q", activeSID)
+	}
+
+	// 4. Clicking channel session "w16" must route to /channels and select channel "general".
+	sh.OpenIslandTarget("w16")
+	tester.Frame()
+	if sh.Route != shell.RouteChannels || wb.Channels.SelectedChannel() != "general" {
+		t.Fatalf("expected channel session 'w16' click to route to /channels (general), got route=%s ch=%q", sh.Route, wb.Channels.SelectedChannel())
+	}
+
+	// 5. Even after "w15" finishes and drops out of SessionsSlice, cached target in IslandController still routes to /projects.
+	stub.mu.Lock()
+	stub.bundle.Sessions = protocol.SessionsSlice{Seq: 3}
+	stub.mu.Unlock()
+	if err := sh.Bridge.AttachEmbedded(stub); err != nil {
+		t.Fatalf("re-attach empty sessions stub: %v", err)
+	}
+	sh.SyncIsland()
+
+	sh.OpenIslandTarget("w15")
+	tester.Frame()
+	if sh.Route != shell.RouteProjects {
+		t.Fatalf("expected completed session 'w15' click to still route to /projects via target cache, got %s", sh.Route)
+	}
+
+	if u := tester.Untracked(); len(u) > 0 {
+		t.Fatalf("unexpected untracked signal reads: %v", u)
+	}
+	if se := tester.StaticEffects(); len(se) > 0 {
+		t.Fatalf("unexpected static effects: %v", se)
+	}
+}

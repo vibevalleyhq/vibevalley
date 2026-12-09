@@ -434,6 +434,9 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 			}
 		}
 
+		// Retired UI path comments check across all non-test Go files (excluding cmd/ward).
+		checkRetiredUIPathComments(pkg, file, rp, rel, report)
+
 		// Map local import aliases to full import paths for fmt/log detection.
 		importAliases := make(map[string]string, len(file.Imports))
 		for _, impSpec := range file.Imports {
@@ -577,15 +580,6 @@ func isFmtPrint(name string) bool {
 func isOSFileIO(name string) bool {
 	switch name {
 	case "ReadFile", "WriteFile", "Open", "Create", "OpenFile", "Remove", "RemoveAll", "Mkdir", "MkdirAll":
-		return true
-	default:
-		return false
-	}
-}
-
-func isKnownAllowTag(tag string) bool {
-	switch tag {
-	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size", "ui-glyph":
 		return true
 	default:
 		return false

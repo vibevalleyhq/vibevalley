@@ -9,13 +9,13 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -82,7 +82,7 @@ func (s *Shell) NotifyUndo(title, body, undoLabel string, ttl time.Duration, onU
 	if ttl <= 0 {
 		ttl = 5 * time.Second
 	}
-	s.Toasts.PushWithAction(time.Now(), title, body, components.TagToneNeutral, ttl, undoLabel, onUndo)
+	s.Toasts.PushWithAction(time.Now(), title, body, design.TagToneNeutral, ttl, undoLabel, onUndo)
 	s.BumpChrome()
 }
 
@@ -564,7 +564,7 @@ func (s *Shell) heroTooltip(baseTitle string) string {
 	return buildNavTooltip(baseTitle, s.navBadgeForRoute(RouteBoard))
 }
 
-func renderRailBadge(info navBadgeInfo, compact bool, p components.Palette) {
+func renderRailBadge(info navBadgeInfo, compact bool, p design.Palette) {
 	topOff, rightOff := float32(2), float32(4)
 	if compact {
 		topOff, rightOff = 1, 1
@@ -587,7 +587,7 @@ func renderRailBadge(info navBadgeInfo, compact bool, p components.Palette) {
 			style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Rail),
 		).Children(func() {
 			myui.Text(badgeText).Style(
-				style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.Size2XS.Size),
+				style.Font(design.DefaultTypography.Sans), style.FontSize(design.DefaultTypography.Size2XS.Size),
 				style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(fg), style.SingleLine(true),
 			)
 		})
@@ -724,7 +724,7 @@ func (s *Shell) runReconnectCountdownLoop(ctx context.Context) {
 	}
 }
 
-func (s *Shell) renderReconnectBanner(p components.Palette) {
+func (s *Shell) renderReconnectBanner(p design.Palette) {
 	connStatus := s.ConnSig.Get()
 	if connStatus != bridge.ConnFailed && connStatus != bridge.ConnReconnecting {
 		return
@@ -748,19 +748,19 @@ func (s *Shell) renderReconnectBanner(p components.Palette) {
 		style.Width(style.Percent(100)), style.MinWidth(0), style.NoShrink(true),
 		style.Align(style.Center), style.Gap(10), style.Padding(8, 14),
 		style.Background(bg), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line),
-		components.DefaultMotion.Transition(components.MotionFast, components.DefaultMotion.Out, func(tr *myui.Transition) {
+		design.DefaultMotion.Transition(design.MotionFast, design.DefaultMotion.Out, func(tr *myui.Transition) {
 			tr.Opacity, tr.Position = true, true
 		}),
 	).Children(func() {
-		components.Icon(iconName, 14, fg)
-		components.EllipsisText(
+		design.Icon(iconName, 14, fg)
+		design.EllipsisText(
 			headline, style.Grow(1), style.MinWidth(0),
-			style.Font(components.DefaultTypography.Sans), style.FontSize(components.DefaultTypography.SizeXS.Size),
-			style.FontWeight(components.FontWeightMedium), style.TextColor(fg),
+			style.Font(design.DefaultTypography.Sans), style.FontSize(design.DefaultTypography.SizeXS.Size),
+			style.FontWeight(design.FontWeightMedium), style.TextColor(fg),
 		)
-		components.ActionButtonWithIcon("retry", retryNowLabel, components.ButtonSecondary, p).
+		design.ActionButtonWithIcon("retry", retryNowLabel, design.ButtonSecondary, p).
 			Label("reconnect-retry-now").OnClick(func() { s.Reconnect() })
-		components.ActionButton(locales.WebBasePlaceSettingsLabel(), components.ButtonGhost, p).
+		design.ActionButton(locales.WebBasePlaceSettingsLabel(), design.ButtonGhost, p).
 			OnClick(func() { s.Navigate(string(RouteSettings) + "/remote") })
 	})
 }

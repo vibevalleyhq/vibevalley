@@ -9,9 +9,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
@@ -304,7 +304,7 @@ func repoKnowsWorktreePathLocked(repo *RepoEntry, cleanCwd string) bool {
 }
 
 // activateSession is the unified entry point for switching the active Projects session
-// (from sidebar click, keyboard cycle, repo switch, or other-drafts pill).
+// (from sidebar click, keyboard cycle, or repo switch).
 // It deduplicates event fetches, avoids synchronous os.Stat on the UI thread, and uses
 // lightweight AfterSeq delta sync for already-loaded sessions.
 func (pg *Page) activateSession(
@@ -332,10 +332,9 @@ func (pg *Page) activateSession(
 	)
 
 	var (
-		wtChanged         bool
-		repoChanged       bool
-		draftBadgeChanged bool
-		rightHubChanged   bool
+		wtChanged       bool
+		repoChanged     bool
+		rightHubChanged bool
 		verifyWorktree    string
 		nextDraft         string
 		nextFile          string
@@ -345,16 +344,6 @@ func (pg *Page) activateSession(
 	)
 
 	pg.mu.Lock()
-	prevRepo := pg.activeRepoLocked()
-	var prevSID string
-	if prevRepo != nil {
-		if sw := prevRepo.Layout.ActiveSessionPtr(); sw != nil {
-			prevSID = sw.SessionID()
-		}
-	}
-	prevDraftKey := sessionDraftKey(prevRepo, prevSID)
-	prevHadDraft := prevRepo != nil && pg.DraftBySessionID[prevDraftKey] != ""
-	prevDraftCount := len(pg.DraftBySessionID)
 	prevRightFP := pg.rightHubFingerprintLocked()
 	repoChanged = pg.ActiveRepoID != repo.ID
 
@@ -396,8 +385,6 @@ func (pg *Page) activateSession(
 	}
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sid)
 	nextDraft, nextFile = pg.restoreSessionUILocked(targetKey, fallbackRuntime)
-	nextHadDraft := prevRepo != nil && pg.DraftBySessionID[prevDraftKey] != ""
-	draftBadgeChanged = nextHadDraft != prevHadDraft || len(pg.DraftBySessionID) != prevDraftCount
 	rightHubChanged = pg.rightHubFingerprintLocked() != prevRightFP || wtChanged || forceDiskRefresh
 	if sid != "" {
 		alreadyLoaded := pg.SessionEventsLoaded[sid]
@@ -478,7 +465,7 @@ func (pg *Page) activateSession(
 		}
 	}
 	mask := DomainFeed | DomainComposer
-	if repoChanged || draftBadgeChanged {
+	if repoChanged {
 		mask |= DomainNav
 	}
 	if rightHubChanged {

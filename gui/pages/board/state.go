@@ -13,10 +13,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -41,16 +41,16 @@ type boardStatusColumn struct {
 	Status  protocol.IssueStatus
 	EnLabel string
 	TitleFn func() string
-	Tone    components.TagTone
+	Tone    design.TagTone
 }
 
 var boardColumns = []boardStatusColumn{
-	{Status: protocol.IssueStatusBacklog, EnLabel: "Backlog", TitleFn: locales.SharedStatusBacklog, Tone: components.TagToneNeutral},
-	{Status: protocol.IssueStatusTodo, EnLabel: "Todo", TitleFn: locales.SharedStatusTodo, Tone: components.TagToneInfo},
-	{Status: protocol.IssueStatusInProgress, EnLabel: "In Progress", TitleFn: locales.SharedStatusInProgress, Tone: components.TagToneInfo},
-	{Status: protocol.IssueStatusInReview, EnLabel: "In Review", TitleFn: locales.SharedStatusInReview, Tone: components.TagToneWait},
-	{Status: protocol.IssueStatusDone, EnLabel: "Done", TitleFn: locales.SharedStatusDone, Tone: components.TagToneOk},
-	{Status: protocol.IssueStatusCanceled, EnLabel: "Canceled", TitleFn: locales.SharedStatusCanceled, Tone: components.TagToneBad},
+	{Status: protocol.IssueStatusBacklog, EnLabel: "Backlog", TitleFn: locales.SharedStatusBacklog, Tone: design.TagToneNeutral},
+	{Status: protocol.IssueStatusTodo, EnLabel: "Todo", TitleFn: locales.SharedStatusTodo, Tone: design.TagToneInfo},
+	{Status: protocol.IssueStatusInProgress, EnLabel: "In Progress", TitleFn: locales.SharedStatusInProgress, Tone: design.TagToneInfo},
+	{Status: protocol.IssueStatusInReview, EnLabel: "In Review", TitleFn: locales.SharedStatusInReview, Tone: design.TagToneWait},
+	{Status: protocol.IssueStatusDone, EnLabel: "Done", TitleFn: locales.SharedStatusDone, Tone: design.TagToneOk},
+	{Status: protocol.IssueStatusCanceled, EnLabel: "Canceled", TitleFn: locales.SharedStatusCanceled, Tone: design.TagToneBad},
 }
 
 func boardColumnTitle(_ *shell.Shell, col boardStatusColumn) string {
@@ -494,7 +494,7 @@ func filterOutTriage(items []protocol.BacklogTriageSuggestion, id string) []prot
 	return out
 }
 
-func issueLiveStatusChip(_ *shell.Shell, iss protocol.Issue, p components.Palette) (string, style.Color, style.Color, style.Color) {
+func issueLiveStatusChip(_ *shell.Shell, iss protocol.Issue, p design.Palette) (string, style.Color, style.Color, style.Color) {
 	switch iss.Stage.State {
 	case protocol.IssueStageKindWorking:
 		return locales.CommonWorking(), p.InfoSoft, p.Water.Alpha(0.24), p.InfoInk
@@ -597,29 +597,29 @@ func formatShortDay(ms int64) string {
 	return time.UnixMilli(ms).UTC().Format("01-02")
 }
 
-func statusTone(st protocol.IssueStatus) components.TagTone {
+func statusTone(st protocol.IssueStatus) design.TagTone {
 	switch st {
 	case protocol.IssueStatusDone:
-		return components.TagToneOk
+		return design.TagToneOk
 	case protocol.IssueStatusCanceled:
-		return components.TagToneBad
+		return design.TagToneBad
 	case protocol.IssueStatusInReview:
-		return components.TagToneWait
+		return design.TagToneWait
 	case protocol.IssueStatusInProgress, protocol.IssueStatusTodo:
-		return components.TagToneInfo
+		return design.TagToneInfo
 	default:
-		return components.TagToneNeutral
+		return design.TagToneNeutral
 	}
 }
 
-func checkTone(st protocol.ProjectCheckStatus) components.TagTone {
+func checkTone(st protocol.ProjectCheckStatus) design.TagTone {
 	switch st {
 	case protocol.ProjectCheckStatusPassed:
-		return components.TagToneOk
+		return design.TagToneOk
 	case protocol.ProjectCheckStatusFailed:
-		return components.TagToneBad
+		return design.TagToneBad
 	default:
-		return components.TagToneWait
+		return design.TagToneWait
 	}
 }
 

@@ -7,12 +7,12 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -28,9 +28,9 @@ type inlineBlockVisual struct {
 	placeholder        string
 }
 
-func resolveInlineBlockVisual(p components.Palette, kind protocol.BlockKindType, blockID string, activeBlk *protocol.DocBlock, fallbackPlaceholder string) inlineBlockVisual {
+func resolveInlineBlockVisual(p design.Palette, kind protocol.BlockKindType, blockID string, activeBlk *protocol.DocBlock, fallbackPlaceholder string) inlineBlockVisual {
 	v := inlineBlockVisual{
-		fontFam:     components.DefaultTypography.Sans,
+		fontFam:     design.DefaultTypography.Sans,
 		fontSize:    13.5,
 		lineH:       1.55,
 		fontWeight:  400,
@@ -60,7 +60,7 @@ func resolveInlineBlockVisual(p components.Palette, kind protocol.BlockKindType,
 		}
 		v.placeholder = locales.NotesDocumentTitle()
 	case protocol.BlockKindTypeCode, protocol.BlockKindTypeMath, protocol.BlockKindTypeDiagram:
-		v.fontFam, v.fontSize, v.lineH = components.DefaultTypography.Mono, 12.5, 1.5
+		v.fontFam, v.fontSize, v.lineH = design.DefaultTypography.Mono, 12.5, 1.5
 		v.minLines, v.maxLines, v.bgCol, v.padV, v.padH = 3, 24, p.CodeBg, 8, 10
 		v.placeholder = locales.NotesCodePlaceholder()
 	case protocol.BlockKindTypeQuote:
@@ -80,7 +80,7 @@ func resolveInlineBlockVisual(p components.Palette, kind protocol.BlockKindType,
 }
 
 func renderNotesInlineBlockEditor(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	noteID, blockID, placeholder string,
@@ -124,7 +124,7 @@ func renderNotesInlineBlockEditor(
 		style.Width(style.Percent(100)),
 		style.Padding(vis.padV, vis.padH),
 		style.Gap(4),
-		style.Radius(components.DefaultRadii.SM),
+		style.Radius(design.DefaultRadii.SM),
 		style.Background(vis.bgCol),
 	}, vis.borderAttr...)
 
@@ -178,7 +178,7 @@ func renderNotesInlineBlockEditor(
 
 				if allowDelete {
 					myui.Box().KeepFocus().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() {
-						components.CompactIconButton("more", locales.CommonMoreActions(), components.CompactToneDefault, p).
+						design.CompactIconButton("more", locales.CommonMoreActions(), design.CompactToneDefault, p).
 							Label("notes-block-actions-" + blockID).
 							OnClick(func() {
 								st.mu.Lock()
@@ -192,7 +192,7 @@ func renderNotesInlineBlockEditor(
 		})
 }
 
-func renderNotesInlineOverlayBar(p components.Palette, s *shell.Shell, st *Page, noteID, blockID string, allowDelete bool) {
+func renderNotesInlineOverlayBar(p design.Palette, s *shell.Shell, st *Page, noteID, blockID string, allowDelete bool) {
 	myui.Box().KeepFocus().Children(func() {
 		myui.Dynamic(func() {
 			if st.overlayRev != nil {
@@ -210,11 +210,11 @@ func renderNotesInlineOverlayBar(p components.Palette, s *shell.Shell, st *Page,
 				myui.Row().Label("notes-mention-menu").Style(style.Gap(4), style.Wrap(true), style.Align(style.Center), style.PaddingY(2)).Children(func() {
 					for i, ref := range notesMentionItems {
 						cur := ref
-						variant := components.ButtonSecondary
+						variant := design.ButtonSecondary
 						if i == mentionIdx {
-							variant = components.ButtonPrimary
+							variant = design.ButtonPrimary
 						}
-						components.ActionButton(cur.token, variant, p).
+						design.ActionButton(cur.token, variant, p).
 							Label("notes-mention-" + cur.id).
 							OnClick(func() { st.insertInlineMention(s, cur.token) })
 					}
@@ -226,16 +226,16 @@ func renderNotesInlineOverlayBar(p components.Palette, s *shell.Shell, st *Page,
 			if actionsOpen {
 				myui.Row().Label("notes-block-selection-bar").Style(
 					style.Gap(4), style.Wrap(true), style.Align(style.Center),
-					style.Padding(4, 6), style.Radius(components.DefaultRadii.MD),
+					style.Padding(4, 6), style.Radius(design.DefaultRadii.MD),
 					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 				).Children(func() {
-					components.CompactIconButton("moveUp", "Move up", components.CompactToneDefault, p).
+					design.CompactIconButton("moveUp", "Move up", design.CompactToneDefault, p).
 						Label("notes-block-up-" + blockID).
 						OnClick(func() { st.moveDocBlockRPC(s, noteID, blockID, -1) })
-					components.CompactIconButton("moveDown", "Move down", components.CompactToneDefault, p).
+					design.CompactIconButton("moveDown", "Move down", design.CompactToneDefault, p).
 						Label("notes-block-down-" + blockID).
 						OnClick(func() { st.moveDocBlockRPC(s, noteID, blockID, 1) })
-					components.CompactIconButton("copy", locales.NotesDuplicate(), components.CompactToneDefault, p).
+					design.CompactIconButton("copy", locales.NotesDuplicate(), design.CompactToneDefault, p).
 						Label("notes-block-dup-" + blockID).
 						OnClick(func() { st.duplicateDocBlockRPC(s, noteID, blockID) })
 					for _, conv := range []struct {
@@ -248,12 +248,12 @@ func renderNotesInlineOverlayBar(p components.Palette, s *shell.Shell, st *Page,
 						{"code", "Code", protocol.BlockKindTypeCode},
 					} {
 						cv := conv
-						components.ActionButton(cv.lbl, components.ButtonGhost, p).
+						design.ActionButton(cv.lbl, design.ButtonGhost, p).
 							Label("notes-convert-" + cv.id + "-" + blockID).
 							OnClick(func() { st.convertDocBlockTypeRPC(s, noteID, blockID, cv.kind) })
 					}
 					renderNotesBlockIntentButtons(p, s, st, blockID)
-					components.CompactIconButton("delete", locales.CommonDelete(), components.CompactToneDanger, p).
+					design.CompactIconButton("delete", locales.CommonDelete(), design.CompactToneDanger, p).
 						Label("notes-block-delete-" + blockID).
 						OnClick(func() {
 							st.mu.Lock()
@@ -267,17 +267,17 @@ func renderNotesInlineOverlayBar(p components.Palette, s *shell.Shell, st *Page,
 	})
 }
 
-func renderInlineBlockPrefix(p components.Palette, s *shell.Shell, st *Page, noteID, blockID string, kind protocol.BlockKindType, ordinal int, activeBlk *protocol.DocBlock) {
+func renderInlineBlockPrefix(p design.Palette, s *shell.Shell, st *Page, noteID, blockID string, kind protocol.BlockKindType, ordinal int, activeBlk *protocol.DocBlock) {
 	switch kind {
 	case protocol.BlockKindTypeBulleted:
-		myui.Text("•").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(14), style.TextColor(p.Muted), style.PaddingTop(4), style.NoShrink(true))
+		myui.Text("•").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.TextColor(p.Muted), style.PaddingTop(4), style.NoShrink(true))
 	case protocol.BlockKindTypeNumbered:
-		myui.Text(fmt.Sprintf("%d.", ordinal)).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted), style.PaddingTop(5), style.NoShrink(true))
+		myui.Text(fmt.Sprintf("%d.", ordinal)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted), style.PaddingTop(5), style.NoShrink(true))
 	case protocol.BlockKindTypeTodo:
 		checked := activeBlk != nil && activeBlk.Kind.Todo != nil && activeBlk.Kind.Todo.Checked
 		myui.Box().KeepFocus().Style(style.PaddingTop(4)).Children(func() {
 			myui.ButtonBase().
-				Style(style.Width(16), style.Height(16), style.Radius(components.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1.2), style.BorderColor(p.LineStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
+				Style(style.Width(16), style.Height(16), style.Radius(design.DefaultRadii.SM), style.Background(p.Page), style.BorderWidth(1.2), style.BorderColor(p.LineStrong), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).
 				OnClick(func() {
 					curTxt := st.EditDraft.Get()
 					st.updateDocBlockRPC(s, noteID, protocol.DocBlock{
@@ -287,20 +287,20 @@ func renderInlineBlockPrefix(p components.Palette, s *shell.Shell, st *Page, not
 				}).
 				Children(func() {
 					if checked {
-						components.Icon("check", 11, p.Accent)
+						design.Icon("check", 11, p.Accent)
 					}
 				})
 		})
 	}
 }
 
-func renderInlineBlockHeader(p components.Palette, kind protocol.BlockKindType, blockID string, activeBlk *protocol.DocBlock) {
+func renderInlineBlockHeader(p design.Palette, kind protocol.BlockKindType, blockID string, activeBlk *protocol.DocBlock) {
 	if kind == protocol.BlockKindTypeCode {
 		lang := "text"
 		if activeBlk != nil && activeBlk.Kind.Code != nil && activeBlk.Kind.Code.Language != nil && *activeBlk.Kind.Code.Language != "" {
 			lang = *activeBlk.Kind.Code.Language
 		}
-		myui.Text(lang).Style(style.Font(components.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+		myui.Text(lang).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 	} else if kind == protocol.BlockKindTypeCallout {
 		cTitle := locales.NotesCallout()
 		if blockID == "b2" {
@@ -308,7 +308,7 @@ func renderInlineBlockHeader(p components.Palette, kind protocol.BlockKindType, 
 		} else if activeBlk != nil && activeBlk.Kind.Callout != nil && activeBlk.Kind.Callout.Title != nil && *activeBlk.Kind.Callout.Title != "" {
 			cTitle = *activeBlk.Kind.Callout.Title
 		}
-		myui.Text(cTitle).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+		myui.Text(cTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
 	}
 }
 

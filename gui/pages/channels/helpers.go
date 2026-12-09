@@ -7,9 +7,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 )
 
 func trackChannelTimeline(s *shell.Shell, local *myui.Signal[int]) {
@@ -41,7 +41,7 @@ func isChannelZh(s *shell.Shell) bool {
 	return s == nil || s.Locale != protocol.LocaleEn
 }
 
-func channelAvatarTile(seed, display string, size float32, p components.Palette) myui.Element {
+func channelAvatarTile(seed, display string, size float32, p design.Palette) myui.Element {
 	// Exact TSX ChannelSidebar.tsx:42-59 deterministic tone hash.
 	key := seed
 	if key == "" {
@@ -77,13 +77,13 @@ func channelAvatarTile(seed, display string, size float32, p components.Palette)
 		style.Width(size),
 		style.Height(size),
 		style.NoShrink(true),
-		style.Radius(components.DefaultRadii.MD),
+		style.Radius(design.DefaultRadii.MD),
 		style.Background(tp.base.Alpha(0.16)),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 	).Children(func() {
 		myui.Text(glyph).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(fontSize),
 			style.FontWeight(600),
 			style.TextColor(tp.ink),
@@ -92,7 +92,7 @@ func channelAvatarTile(seed, display string, size float32, p components.Palette)
 	})
 }
 
-func greenUnreadPill(n int, p components.Palette) myui.Element {
+func greenUnreadPill(n int, p design.Palette) myui.Element {
 	return myui.Box().Style(
 		style.Height(18),
 		style.MinWidth(18),
@@ -104,7 +104,7 @@ func greenUnreadPill(n int, p components.Palette) myui.Element {
 		style.Justify(style.Center),
 	).Children(func() {
 		myui.Textf("%d", n).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(10.5),
 			style.FontWeight(500),
 			style.TextColor(p.OnAccent),

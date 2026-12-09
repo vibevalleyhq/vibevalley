@@ -1,7 +1,7 @@
 package projects
 
 import (
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 

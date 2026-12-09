@@ -12,17 +12,16 @@ import (
 )
 
 // checkDesktopUIAST enforces client UI render-thread purity, off-thread signal safety,
-// and typography SSOT across gui/..., internal/client/..., and kit/ui/... using type-checked ASTs.
+// and typography SSOT across gui/... and internal/client/... using type-checked ASTs.
 func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
 	isClient := isPkgOrSub(rp, "internal/client")
 	isGui := isPkgOrSub(rp, "gui")
 	isClientApp := isGui || isClient
-	isRenderSurface := isPkgOrSub(rp, "gui/desktop/views") || isPkgOrSub(rp, "gui/shell/desktop") ||
+	isRenderSurface := isPkgOrSub(rp, "gui/desktop") || isPkgOrSub(rp, "gui/shell/desktop") ||
 		isPkgOrSub(rp, "gui/shell/mobile") || isPkgOrSub(rp, "gui/pages") ||
-		isPkgOrSub(rp, "gui/components/biz")
-	isKitUI := isPkgOrSub(rp, "kit/ui")
-	if !isClientApp && !isKitUI {
+		isPkgOrSub(rp, "gui/components")
+	if !isClientApp {
 		return
 	}
 
@@ -98,6 +97,9 @@ func checkDesktopUIAST(pkg *packages.Package, root, modPrefix string, report *Gu
 
 		// 7. No unconditional Element.OnShortcut on bare/Shift printable typing keys.
 		checkNoSwallowedTypingShortcut(pkg, file, rel, importAliases, report)
+
+		// 8. MyGo 1.0 Run-Once component idioms (no Dynamic in design, no TextInput/Scroll in Dynamic, no local const style.Of, no OnHover signal writes).
+		checkMyGoIdioms(pkg, file, rp, rel, importAliases, allowLines, report)
 	}
 }
 
@@ -157,7 +159,7 @@ func checkNoSwallowedTypingShortcut(pkg *packages.Package, file *ast.File, rel s
 				File:    rel,
 				Line:    line,
 				Message: fmt.Sprintf("OnShortcut with bare/Shift modifier on printable key %s swallows text input while editing", keyName),
-				Fix:     "Use gui/components/ui.OnKeyOutsideText(...) or OnKey returning false when FocusTakesText() is true.",
+				Fix:     "Use gui/design.OnKeyOutsideText(...) or OnKey returning false when FocusTakesText() is true.",
 			})
 		}
 		return true
@@ -165,7 +167,7 @@ func checkNoSwallowedTypingShortcut(pkg *packages.Package, file *ast.File, rel s
 }
 
 func checkTypographySSOT(pkg *packages.Package, file *ast.File, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
-	isTokensFile := rel == "kit/ui/components/tokens.go"
+	isTokensFile := rel == "gui/design/tokens.go"
 	ast.Inspect(file, func(n ast.Node) bool {
 		if n == nil {
 			return false
@@ -196,7 +198,7 @@ func checkTypographySSOT(pkg *packages.Package, file *ast.File, rel string, impo
 								File:    rel,
 								Line:    line,
 								Message: fmt.Sprintf("raw font family literal %s bypasses DefaultTypography", lit.Value),
-								Fix:     "Use components.DefaultTypography.Sans / Mono / TerminalMono.",
+								Fix:     "Use design.DefaultTypography.Sans / Mono / TerminalMono.",
 							})
 						}
 					}
@@ -541,6 +543,16 @@ func isDesktopGUIPkg(rp string) bool {
 }
 
 func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLocal bool, report *GuardReport) {
+	// kit/ui is permanently retired: all MyGo UI packages live exclusively under gui/*.
+	if isPkgOrSub(rp, "kit/ui") || (isLocal && isPkgOrSub(impRel, "kit/ui")) {
+		report.Violations = append(report.Violations, Violation{
+			Rule:    "layer-dag",
+			Package: pkg.PkgPath,
+			Message: fmt.Sprintf("retired kit/ui package or import detected (%q -> %q)", rp, impRel),
+			Fix:     "Converge all UI tokens, controls, layouts, and widgets under gui/design and gui/widgets; kit/* must not contain kit/ui.",
+		})
+	}
+
 	// Headless internal/* invariant: zero github.com/egoist/mygo or gui/* imports anywhere under internal/.
 	if strings.HasPrefix(rp, "internal/") {
 		if imp == "github.com/egoist/mygo" || strings.HasPrefix(imp, "github.com/egoist/mygo/") {
@@ -600,7 +612,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 			Rule:    "layer-dag",
 			Package: pkg.PkgPath,
 			Message: fmt.Sprintf("%q must not import mobile package %q", rp, impRel),
-			Fix:     "Share cross-platform UI/state via gui/state, gui/components/biz/*, or internal/client instead.",
+			Fix:     "Share cross-platform UI/state via gui/state, gui/components/*, or internal/client instead.",
 		})
 	}
 
@@ -619,7 +631,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 	}
 
 	if isPkgOrSub(rp, "gui/design") {
-		if isPkgOrSub(impRel, "gui/layouts") || isPkgOrSub(impRel, "gui/components") ||
+		if isPkgOrSub(impRel, "gui/widgets") || isPkgOrSub(impRel, "gui/components") ||
 			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/engine") ||
 			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
 			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
@@ -628,13 +640,13 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/design package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/design as the Ring-0 design system with zero dependencies on engine, layouts, components, state, host, shell, pages, internal/*, or cmd/*.",
+				Fix:     "Keep gui/design as the Ring-0 design system with zero dependencies on widgets, engine, components, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
 	}
 	if isPkgOrSub(rp, "gui/engine") {
-		if isPkgOrSub(impRel, "gui/layouts") || isPkgOrSub(impRel, "gui/components") ||
+		if isPkgOrSub(impRel, "gui/widgets") || isPkgOrSub(impRel, "gui/components") ||
 			isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/state") ||
 			isPkgOrSub(impRel, "gui/host") || isPkgOrSub(impRel, "gui/shell") ||
 			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
@@ -643,40 +655,26 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/engine package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/engine as a self-contained 3D Low-Poly rendering/simulation engine with zero dependencies on layouts, components, state, host, shell, pages, internal/*, or cmd/*.",
+				Fix:     "Keep gui/engine as a self-contained 3D Low-Poly rendering/simulation engine with zero dependencies on widgets, components, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
 	}
-	if isPkgOrSub(rp, "gui/layouts") {
-		if isPkgOrSub(impRel, "gui/components/biz") || isPkgOrSub(impRel, "gui/pages") ||
+	if isPkgOrSub(rp, "gui/widgets") {
+		if isPkgOrSub(impRel, "gui/components") || isPkgOrSub(impRel, "gui/pages") ||
 			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
 			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("gui/layouts package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/layouts domain-agnostic with zero dependencies on biz, state, host, shell, pages, internal/*, or cmd/*.",
+				Message: fmt.Sprintf("gui/widgets package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/widgets domain-agnostic (depends only on gui/design and kit/*) with zero dependencies on components, state, host, shell, pages, internal/*, or cmd/*.",
 			})
 		}
 		return
 	}
-	if isPkgOrSub(rp, "gui/components/ui") {
-		if isPkgOrSub(impRel, "gui/components/biz") || isPkgOrSub(impRel, "gui/pages") ||
-			isPkgOrSub(impRel, "gui/state") || isPkgOrSub(impRel, "gui/host") ||
-			isPkgOrSub(impRel, "gui/shell") || isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
-			strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "cmd/") {
-			report.Violations = append(report.Violations, Violation{
-				Rule:    "layer-dag",
-				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("gui/components/ui package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/components/ui domain-agnostic with zero dependencies on biz, state, host, shell, pages, internal/*, or cmd/*.",
-			})
-		}
-		return
-	}
-	if isPkgOrSub(rp, "gui/components/biz") {
+	if isPkgOrSub(rp, "gui/components") {
 		if isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/shell") ||
 			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			isPkgOrSub(impRel, "gui/host") || isPkgOrSub(impRel, "gui/state") ||
@@ -685,14 +683,14 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("gui/components/biz package %q must not import %q", rp, impRel),
-				Fix:     "Keep gui/components/biz pure Props+Callbacks with no dependency on pages, shell, state, host, bridge, or vdp.",
+				Message: fmt.Sprintf("gui/components package %q must not import %q", rp, impRel),
+				Fix:     "Keep gui/components/* Run-Once & reactive (Signals/Memos/Callbacks) with no dependency on pages, shell, state, host, bridge, or vdp.",
 			})
 		}
 		return
 	}
 	if isPkgOrSub(rp, "gui/state") {
-		if isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/shell") ||
+		if isPkgOrSub(impRel, "gui/components") || isPkgOrSub(impRel, "gui/pages") || isPkgOrSub(impRel, "gui/shell") ||
 			isPkgOrSub(impRel, "gui/desktop") || isPkgOrSub(impRel, "gui/mobile") ||
 			isPkgOrSub(impRel, "gui/host") || strings.HasPrefix(impRel, "cmd/") {
 			report.Violations = append(report.Violations, Violation{
@@ -727,7 +725,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
 				Message: fmt.Sprintf("gui/pages/%s must not import sibling page gui/pages/%s", srcPage, dstPage),
-				Fix:     "Extract shared UI into gui/components/biz/* or coordinate navigation via shell.",
+				Fix:     "Extract shared UI into gui/components/* or coordinate navigation via shell.",
 			})
 		}
 	}

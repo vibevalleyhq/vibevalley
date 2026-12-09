@@ -7,15 +7,15 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	coretraj "vibevalley.dev/vibevalley/internal/core/trajectory"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
+func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry) {
 	pg.mu.Lock()
 	var sid string
 	if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
@@ -70,20 +70,20 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, pg *
 
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					components.CompactIconButton("back", locales.CommonFiles(), components.CompactToneDefault, p).
+					design.CompactIconButton("back", locales.CommonFiles(), design.CompactToneDefault, p).
 						Label("trajectory-back-files").
 						OnClick(func() {
 							pg.switchRightHubTab(s, RightTabFiles, false)
 						})
 					myui.Text(locales.ProjectsExecutionTrajectory()).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
 					)
 				})
 				if sid != "" {
-					components.IconButton("refresh", locales.ProjectsRefreshTrajectory(), false, p).OnClick(func() {
+					design.IconButton("refresh", locales.ProjectsRefreshTrajectory(), false, p).OnClick(func() {
 						pg.loadSessionEventsRPC(s, sid)
 						pg.bumpDomains(s, DomainRightHub|DomainFeed)
 					})
@@ -100,7 +100,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, pg *
 
 			if len(events) == 0 {
 				myui.Text(locales.ProjectsNoPersistedTrajectoryEvents()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
 					style.TextColor(p.Faint),
 					style.Padding(6),
@@ -185,7 +185,7 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, pg *
 			myui.Text(biztrajectory.SummaryText(proj.Summary)).
 				Label("projects-trajectory-summary").
 				Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(10.5),
 					style.TextColor(p.Faint),
 					style.SingleLine(true),
@@ -193,10 +193,10 @@ func renderCompanionTrajectoryMinimap(p components.Palette, s *shell.Shell, pg *
 		})
 }
 
-func renderCompanionEditedFiles(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, editedFiles []HudEditedFileItem) {
+func renderCompanionEditedFiles(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, editedFiles []HudEditedFileItem) {
 	myui.Column().Style(style.Gap(4)).Children(func() {
 		myui.Textf("%s (%d)", locales.ProjectsEditedFiles(), len(editedFiles)).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11),
 			style.FontWeight(500),
 			style.TextColor(p.Faint),
@@ -223,18 +223,18 @@ func renderCompanionEditedFiles(p components.Palette, s *shell.Shell, pg *Page, 
 					pg.openFileInPrimarySource(s, repo, item.Path)
 				}).
 				Children(func() {
-					components.Icon("file", 12, p.Accent)
+					design.Icon("file", 12, p.Accent)
 					myui.Text(item.Path).Style(
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Font(components.DefaultTypography.Mono),
+						style.Font(design.DefaultTypography.Mono),
 						style.FontSize(11.5),
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)
 					if item.Added > 0 || item.Removed > 0 {
 						myui.Textf("+%d -%d", item.Added, item.Removed).Style(
-							style.Font(components.DefaultTypography.Mono),
+							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(10.5),
 							style.TextColor(p.Faint),
 							style.SingleLine(true),

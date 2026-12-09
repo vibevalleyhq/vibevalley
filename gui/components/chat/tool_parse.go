@@ -1,0 +1,586 @@
+package chat
+
+import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+
+	"vibevalley.dev/vibevalley/gui/widgets"
+)
+
+type toolEditPair struct {
+	Target             string `json:"Target"`
+	Replacement        string `json:"Replacement"`
+	TargetContent      string `json:"TargetContent"`
+	ReplacementContent string `json:"ReplacementContent"`
+	OldString          string `json:"old_string"`
+	NewString          string `json:"new_string"`
+}
+
+type toolInputPayload struct {
+	Kind               string         `json:"kind"`
+	Command            string         `json:"command"`
+	CommandLine        string         `json:"CommandLine"`
+	Cmd                string         `json:"cmd"`
+	Cwd                string         `json:"cwd"`
+	WorkDir            string         `json:"workdir"`
+	WorkDirCap         string         `json:"WorkDir"`
+	Path               string         `json:"path"`
+	PathCap            string         `json:"Path"`
+	FilePath           string         `json:"file_path"`
+	FilePathCamel      string         `json:"filePath"`
+	TargetFile         string         `json:"TargetFile"`
+	AbsolutePath       string         `json:"AbsolutePath"`
+	AbsolutePathSnake  string         `json:"absolute_path"`
+	Directory          string         `json:"directory"`
+	DirectoryPath      string         `json:"DirectoryPath"`
+	SearchPath         string         `json:"SearchPath"`
+	SearchDirectory    string         `json:"SearchDirectory"`
+	StartLine          int            `json:"StartLine"`
+	StartLineSnake     int            `json:"start_line"`
+	Offset             int            `json:"offset"`
+	EndLine            int            `json:"EndLine"`
+	EndLineSnake       int            `json:"end_line"`
+	Limit              int            `json:"limit"`
+	Pattern            string         `json:"pattern"`
+	PatternCap         string         `json:"Pattern"`
+	Query              string         `json:"query"`
+	QueryCap           string         `json:"Query"`
+	Glob               string         `json:"glob"`
+	Include            string         `json:"include"`
+	URL                string         `json:"url"`
+	URLCap             string         `json:"Url"`
+	Domain             string         `json:"domain"`
+	OldString          string         `json:"old_string"`
+	NewString          string         `json:"new_string"`
+	OldText            string         `json:"oldText"`
+	NewText            string         `json:"newText"`
+	Target             string         `json:"Target"`
+	Replacement        string         `json:"Replacement"`
+	TargetContent      string         `json:"TargetContent"`
+	ReplacementContent string         `json:"ReplacementContent"`
+	Content            string         `json:"content"`
+	ContentCap         string         `json:"Content"`
+	CodeContent        string         `json:"CodeContent"`
+	Edits              []toolEditPair `json:"Edits"`
+	EditsLower         []toolEditPair `json:"edits"`
+	ReplacementChunks  []toolEditPair `json:"ReplacementChunks"`
+	Description        string         `json:"description"`
+	ToolSummary        string         `json:"toolSummary"`
+	Agent              string         `json:"agent"`
+	Subagent           string         `json:"subagent"`
+	Role               string         `json:"Role"`
+	RoleLower          string         `json:"role"`
+	Model              string         `json:"Model"`
+	ModelLower         string         `json:"model"`
+	TypeName           string         `json:"TypeName"`
+	Prompt             string         `json:"prompt"`
+	PromptCap          string         `json:"Prompt"`
+	Steps              []TodoItem     `json:"steps"`
+	Todos              []TodoItem     `json:"todos"`
+}
+
+var (
+	reExitCodeLine = regexp.MustCompile(`(?i)(?:exit\s+code|exited\s+with\s+code)\s*[:=]?\s*(-?\d+)`)
+	reMarkdownLink = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
+	reBareHTTPURL  = regexp.MustCompile(`https?://[^\s)\]>,"']+`)
+	reGrepMatchRow = regexp.MustCompile(`^([^:\s][^:]*?):(\d+):(.*)$`)
+	reSystemRemind = regexp.MustCompile(`(?s)<system-reminder>.*?</system-reminder>\s*`)
+)
+
+type toolPreviewCacheKey struct {
+	seq         int64
+	rev         int64
+	tool        string
+	inLen       int
+	outLen      int
+	okState     int8
+	textLen     int
+	hasAct      bool
+	fingerprint uint64
+}
+
+var (
+	toolPreviewCacheMu sync.Mutex
+	toolPreviewCache   = make(map[toolPreviewCacheKey]ToolPreviewData)
+)
+
+// SplitPrefixedFileToolTitle parses ACP-style titles like `File foo/bar.go`, `Read foo.go`, `Edit foo.go`.
+func SplitPrefixedFileToolTitle(title string) (op string, path string) {
+	t := strings.TrimSpace(title)
+	idx := strings.IndexByte(t, ' ')
+	if idx <= 0 {
+		return "", ""
+	}
+	head := strings.ToLower(strings.TrimSuffix(t[:idx], ":"))
+	rest := strings.Trim(strings.TrimSpace(t[idx+1:]), "`\"'")
+	if rest == "" || strings.ContainsAny(rest, "\n\r\t") {
+		return "", ""
+	}
+	switch head {
+	case "read", "view", "读", "读取":
+		op = "read"
+	case "write", "create", "写", "写入", "新建":
+		op = "write"
+	case "edit", "update", "modify", "patch", "改", "修改":
+		op = "edit"
+	case "delete", "remove", "unlink", "rm", "删", "删除":
+		op = "delete"
+	case "file":
+		op = "file"
+	default:
+		return "", ""
+	}
+	if !looksLikeFilePath(rest) {
+		return "", ""
+	}
+	return op, rest
+}
+
+func looksLikeFilePath(s string) bool {
+	if strings.Contains(s, "/") || strings.Contains(s, "\\") {
+		return !strings.Contains(s, "://") || strings.HasPrefix(s, "file://")
+	}
+	if dot := strings.LastIndexByte(s, '.'); dot > 0 && dot < len(s)-1 && !strings.ContainsAny(s, " ") {
+		return true
+	}
+	switch strings.ToLower(s) {
+	case "makefile", "dockerfile", "justfile", "license", "readme":
+		return true
+	}
+	return false
+}
+
+// InferFileToolOpAndPath classifies file operations into `"read"` | `"write"` | `"edit"` | `"delete"` with a clean path.
+func InferFileToolOpAndPath(toolName, actionText, rawKind, explicitPath, outText string) (op string, cleanPath string) {
+	cleanPath = strings.TrimSpace(explicitPath)
+	lowName := strings.ToLower(strings.TrimSpace(toolName))
+	lowKind := strings.ToLower(strings.TrimSpace(rawKind))
+
+	titleOp, titlePath := SplitPrefixedFileToolTitle(toolName)
+	if titleOp == "" && actionText != "" {
+		titleOp, titlePath = SplitPrefixedFileToolTitle(actionText)
+	}
+	if cleanPath == "" && titlePath != "" {
+		cleanPath = titlePath
+	}
+	if cleanPath != "" {
+		if _, stripped := SplitPrefixedFileToolTitle(cleanPath); stripped != "" {
+			cleanPath = stripped
+		}
+	}
+
+	switch lowKind {
+	case "read":
+		return "read", cleanPath
+	case "write", "create":
+		return "write", cleanPath
+	case "delete", "remove":
+		return "delete", cleanPath
+	case "edit", "append", "move":
+		if titleOp == "write" {
+			return "write", cleanPath
+		}
+		if titleOp == "delete" {
+			return "delete", cleanPath
+		}
+		return "edit", cleanPath
+	}
+
+	switch {
+	case lowName == "delete" || lowName == "remove" || lowName == "unlink" ||
+		strings.Contains(lowName, "delete_file") || strings.Contains(lowName, "remove_file") || titleOp == "delete":
+		return "delete", cleanPath
+	case lowName == "write" || strings.Contains(lowName, "write_file") || strings.Contains(lowName, "write_to_file") ||
+		strings.Contains(lowName, "create_file") || titleOp == "write":
+		return "write", cleanPath
+	case lowName == "read" || strings.Contains(lowName, "read_file") || strings.Contains(lowName, "view_file") ||
+		strings.Contains(lowName, "view_code") || titleOp == "read":
+		return "read", cleanPath
+	case lowName == "edit" || lowName == "multiedit" || lowName == "apply_patch" || lowName == "filechange" ||
+		strings.Contains(lowName, "edit_file") || strings.Contains(lowName, "replace_file") ||
+		strings.Contains(lowName, "patch") || titleOp == "edit":
+		return "edit", cleanPath
+	case titleOp == "file":
+		lowOut := strings.ToLower(strings.TrimSpace(outText))
+		switch {
+		case strings.Contains(lowOut, "deleted") || strings.Contains(lowOut, "removed"):
+			return "delete", cleanPath
+		case strings.HasPrefix(lowOut, "created file") || strings.Contains(lowOut, "file created"):
+			return "write", cleanPath
+		case strings.HasPrefix(lowOut, "showing lines "):
+			return "read", cleanPath
+		default:
+			return "edit", cleanPath
+		}
+	}
+	return "", cleanPath
+}
+
+// DeduplicateToolHeadline strips redundant leading verb prefixes from a tool headline.
+func DeduplicateToolHeadline(verb, headline string) string {
+	v := strings.TrimSpace(verb)
+	h := strings.TrimSpace(headline)
+	if h == "" {
+		return ""
+	}
+	if v != "" {
+		if strings.EqualFold(v, h) {
+			return ""
+		}
+		if len(h) > len(v)+1 && strings.EqualFold(h[:len(v)], v) && h[len(v)] == ' ' {
+			return strings.TrimSpace(h[len(v)+1:])
+		}
+	}
+	return h
+}
+
+func hashToolPayload(in ToolStepInput) uint64 {
+	h := fnv.New64a()
+	for _, s := range []string{in.Tool, in.Input, in.Output, in.Text, in.Action, in.ActionText} {
+		_, _ = h.Write([]byte(s))
+		_, _ = h.Write([]byte{0})
+	}
+	return h.Sum64()
+}
+
+// BuildToolPreview classifies a tool-call step into a rich parameter-aware ToolPreviewData.
+func BuildToolPreview(in ToolStepInput) ToolPreviewData {
+	toolName := strings.TrimSpace(in.Tool)
+	if toolName == "" {
+		toolName = "tool"
+	}
+	rawInput := strings.TrimSpace(in.Input)
+	outText := in.Output
+	var okState int8 = -1
+	if in.Ok != nil {
+		if *in.Ok {
+			okState = 1
+		} else {
+			okState = 0
+		}
+	}
+	cacheKey := toolPreviewCacheKey{
+		seq:         in.Seq,
+		rev:         in.Revision,
+		tool:        toolName,
+		inLen:       len(rawInput),
+		outLen:      len(outText),
+		okState:     okState,
+		textLen:     len(in.Text),
+		hasAct:      in.Action != "",
+		fingerprint: hashToolPayload(in),
+	}
+	if in.Seq > 0 {
+		toolPreviewCacheMu.Lock()
+		if cached, ok := toolPreviewCache[cacheKey]; ok {
+			toolPreviewCacheMu.Unlock()
+			return cached
+		}
+		toolPreviewCacheMu.Unlock()
+	}
+
+	low := strings.ToLower(toolName)
+	var payload toolInputPayload
+	if rawInput != "" {
+		_ = json.Unmarshal([]byte(rawInput), &payload)
+	}
+	outLines := 0
+	if strings.TrimSpace(outText) != "" {
+		outLines = strings.Count(strings.TrimRight(outText, "\n"), "\n") + 1
+	}
+	failed := in.Ok != nil && !*in.Ok
+	pv := ToolPreviewData{
+		Kind:        ToolPreviewOther,
+		ToolName:    toolName,
+		Title:       toolName,
+		Description: firstNonEmpty(payload.ToolSummary, payload.Description),
+		Output:      outText,
+		OutputLines: outLines,
+		Failed:      failed,
+	}
+	if in.ActionText != "" {
+		pv.Title = in.ActionText
+	}
+	fp := firstNonEmpty(payload.FilePath, payload.FilePathCamel, payload.AbsolutePath, payload.AbsolutePathSnake, payload.Path, payload.PathCap, payload.TargetFile)
+	fileOp, cleanFP := InferFileToolOpAndPath(toolName, in.ActionText, payload.Kind, fp, outText)
+	if cleanFP != "" {
+		fp = cleanFP
+	}
+	cmd := firstNonEmpty(payload.Command, payload.CommandLine, payload.Cmd)
+	cwd := firstNonEmpty(payload.Cwd, payload.WorkDir, payload.WorkDirCap)
+	oldStr := firstNonEmpty(payload.OldString, payload.OldText, payload.Target, payload.TargetContent)
+	newStr := firstNonEmpty(payload.NewString, payload.NewText, payload.Replacement, payload.ReplacementContent)
+	writeContent := firstNonEmpty(payload.Content, payload.ContentCap, payload.CodeContent)
+	edits := payload.Edits
+	if len(edits) == 0 {
+		edits = payload.EditsLower
+	}
+	if len(edits) == 0 {
+		edits = payload.ReplacementChunks
+	}
+	rawTodos := payload.Steps
+	if len(rawTodos) == 0 {
+		rawTodos = payload.Todos
+	}
+
+	switch {
+	case len(rawTodos) > 0 && (strings.Contains(low, "update_steps") || strings.Contains(low, "todo") || strings.Contains(low, "plan")):
+		pv.Kind = ToolPreviewTodo
+		pv.TodoItems = append([]TodoItem(nil), rawTodos...)
+		pv.TodoTotal = len(rawTodos)
+		for _, it := range rawTodos {
+			switch strings.ToLower(strings.TrimSpace(it.Status)) {
+			case "done", "completed":
+				pv.TodoDone++
+			case "in_progress", "working", "running":
+				if pv.TodoActiveTitle == "" {
+					pv.TodoActiveTitle = it.Title
+				}
+			}
+		}
+		if pv.TodoActiveTitle != "" {
+			pv.Title = fmt.Sprintf("%d/%d · %s", pv.TodoDone, pv.TodoTotal, pv.TodoActiveTitle)
+		} else {
+			pv.Title = fmt.Sprintf("%d/%d", pv.TodoDone, pv.TodoTotal)
+		}
+
+	case in.ThreadID != "" || strings.Contains(low, "subagent") || low == "task" || low == "agent":
+		pv.Kind = ToolPreviewSubagent
+		pv.SubagentRole = firstNonEmpty(payload.Role, payload.RoleLower, payload.Agent, payload.Subagent, payload.TypeName)
+		pv.SubagentModel = firstNonEmpty(payload.Model, payload.ModelLower)
+		pv.SubagentPrompt = firstNonEmpty(payload.Prompt, payload.PromptCap)
+		if payload.Description != "" {
+			pv.Title = payload.Description
+		} else if pv.SubagentRole != "" {
+			pv.Title = pv.SubagentRole
+		}
+		pv.Subtitle = pv.SubagentRole
+
+	case in.Action == "run_command" || low == "bash" || low == "run_command" || low == "shell" || low == "exec" || strings.Contains(low, "command") || (cmd != "" && fileOp == ""):
+		pv.Kind = ToolPreviewBash
+		pv.Command = firstNonEmpty(cmd, in.Text)
+		pv.Cwd = cwd
+		pv.ExitCode = parseExitCodeFromOutput(outText, failed)
+		if pv.Description != "" {
+			pv.Title = pv.Description
+		} else {
+			pv.Title = TruncateRunes(pv.Command, 64)
+		}
+
+	case fileOp == "write" || fileOp == "edit" || fileOp == "delete" || (in.Action == "edit_file" && fileOp != "read"):
+		pv.Kind = ToolPreviewEdit
+		pv.FilePath = fp
+		pv.Language = inferCodeLangFromPath(fp)
+		if fp != "" {
+			pv.Title = fp
+		}
+		if in.Ok == nil {
+			pv.StreamingBytes = max(len(writeContent), max(len(newStr), len(rawInput)))
+		}
+		if fileOp == "delete" {
+			pv.IsDelete = true
+			if oldStr != "" {
+				pv.Removed = strings.Count(strings.TrimRight(oldStr, "\n"), "\n") + 1
+			}
+		} else if len(edits) > 0 {
+			var allLines []widgets.DiffLine
+			for idx, ed := range edits {
+				o := firstNonEmpty(ed.OldString, ed.Target, ed.TargetContent)
+				n := firstNonEmpty(ed.NewString, ed.Replacement, ed.ReplacementContent)
+				if idx > 0 {
+					allLines = append(allLines, widgets.DiffLine{Kind: widgets.DiffHunkHeader, Text: fmt.Sprintf("── #%d ──", idx+1)})
+				}
+				hunk := widgets.ComputeLineDiff(o, n)
+				for _, dl := range hunk {
+					if dl.Kind == widgets.DiffAdded {
+						pv.Added++
+					} else if dl.Kind == widgets.DiffRemoved {
+						pv.Removed++
+					}
+				}
+				allLines = append(allLines, hunk...)
+			}
+			pv.DiffLines = allLines
+			if len(edits) == 1 {
+				pv.OldText = firstNonEmpty(edits[0].OldString, edits[0].Target, edits[0].TargetContent)
+				pv.NewText = firstNonEmpty(edits[0].NewString, edits[0].Replacement, edits[0].ReplacementContent)
+			}
+		} else if oldStr != "" || newStr != "" {
+			pv.OldText = oldStr
+			pv.NewText = newStr
+			pv.DiffLines = widgets.ComputeLineDiff(oldStr, newStr)
+			for _, dl := range pv.DiffLines {
+				if dl.Kind == widgets.DiffAdded {
+					pv.Added++
+				} else if dl.Kind == widgets.DiffRemoved {
+					pv.Removed++
+				}
+			}
+		} else if writeContent != "" || fileOp == "write" {
+			pv.IsWrite = true
+			pv.WriteContent = writeContent
+			pv.NewText = writeContent
+			if writeContent != "" {
+				pv.Added = strings.Count(strings.TrimRight(writeContent, "\n"), "\n") + 1
+			}
+		}
+
+	case fileOp == "read" || in.Action == "read_file":
+		pv.Kind = ToolPreviewRead
+		pv.FilePath = fp
+		pv.Language = inferCodeLangFromPath(fp)
+		if fp != "" {
+			pv.Title = fp
+		}
+		startLine := firstPositive(payload.StartLine, payload.StartLineSnake, payload.Offset)
+		endLine := firstPositive(payload.EndLine, payload.EndLineSnake)
+		if endLine == 0 && payload.Limit > 0 {
+			base := max(1, startLine)
+			endLine = base + payload.Limit - 1
+		}
+		pv.StartLine = startLine
+		pv.EndLine = endLine
+		switch {
+		case startLine > 0 && endLine > startLine:
+			pv.LineRange = fmt.Sprintf("L%d–%d", startLine, endLine)
+		case startLine > 0:
+			pv.LineRange = fmt.Sprintf("L%d", startLine)
+		case endLine > 0:
+			pv.LineRange = fmt.Sprintf("L1–%d", endLine)
+		}
+
+	case in.Action == "web" || strings.Contains(low, "web") || strings.Contains(low, "fetch"):
+		pv.Kind = ToolPreviewWeb
+		pv.WebURL = firstNonEmpty(payload.URL, payload.URLCap)
+		pv.WebDomain = firstNonEmpty(payload.Domain, extractURLDomain(pv.WebURL))
+		pv.Subtitle = firstNonEmpty(payload.Query, payload.QueryCap, pv.WebURL, in.Text)
+		if pv.Subtitle != "" {
+			pv.Title = pv.Subtitle
+		}
+		pv.WebSources = parseWebSourcesFromOutput(outText, pv.WebURL)
+
+	case in.Action == "search" || low == "grep" || low == "glob" || low == "rg" || low == "ripgrep" || low == "list_dir" || strings.Contains(low, "search") || strings.Contains(low, "find"):
+		pv.Kind = ToolPreviewSearch
+		pv.Subtitle = firstNonEmpty(payload.Pattern, payload.PatternCap, payload.Query, payload.QueryCap, in.Text)
+		pv.SearchDir = firstNonEmpty(payload.SearchPath, payload.SearchDirectory, payload.Directory, payload.DirectoryPath, payload.Path, payload.PathCap)
+		pv.SearchGlob = firstNonEmpty(payload.Glob, payload.Include)
+		if pv.Subtitle != "" {
+			pv.Title = pv.Subtitle
+		}
+		pv.SearchGroups, pv.SearchMatchCount = parseSearchMatchGroups(outText, 12, 4)
+
+	case in.Action == "mcp" || strings.HasPrefix(low, "mcp_") || strings.Contains(low, "mcp"):
+		pv.Kind = ToolPreviewMCP
+		if in.Server != "" {
+			pv.Subtitle = in.Server
+		}
+		pv.Params = parseStructuredToolParams(rawInput)
+		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
+			pv.Title = fmt.Sprintf("%s=%s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 40))
+		}
+
+	default:
+		pv.Params = parseStructuredToolParams(rawInput)
+		if pv.Title == toolName && len(pv.Params) > 0 && !pv.Params[0].Long {
+			pv.Title = fmt.Sprintf("%s: %s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 48))
+		}
+	}
+
+	if in.Seq > 0 {
+		toolPreviewCacheMu.Lock()
+		if len(toolPreviewCache) > 512 {
+			clear(toolPreviewCache)
+		}
+		toolPreviewCache[cacheKey] = pv
+		toolPreviewCacheMu.Unlock()
+	}
+	return pv
+}
+
+// ToolOperationVerb returns the short verb for a tool call (`读`/`改`/`写`/`删`/`搜`/`联网`/`计划`).
+func ToolOperationVerb(actionText string, pv ToolPreviewData, zh bool) string {
+	switch pv.Kind {
+	case ToolPreviewBash:
+		if pv.Description != "" {
+			return pickLoc(zh, "执行", "Run")
+		}
+		return ""
+	case ToolPreviewRead:
+		return pickLoc(zh, "读", "Read")
+	case ToolPreviewEdit:
+		if pv.IsDelete {
+			return pickLoc(zh, "删", "Delete")
+		}
+		if pv.IsWrite || (pv.OldText == "" && pv.NewText != "" && len(pv.DiffLines) == 0) {
+			return pickLoc(zh, "写", "Write")
+		}
+		return pickLoc(zh, "改", "Edit")
+	case ToolPreviewSearch:
+		return pickLoc(zh, "搜", "Search")
+	case ToolPreviewWeb:
+		return pickLoc(zh, "联网", "Web")
+	case ToolPreviewTodo:
+		return pickLoc(zh, "计划", "Plan")
+	case ToolPreviewMCP:
+		if pv.Subtitle != "" {
+			return pv.Subtitle + " · " + pv.ToolName
+		}
+		return pv.ToolName
+	case ToolPreviewSubagent:
+		return pickLoc(zh, "子代理", "Subagent")
+	default:
+		if actionText != "" {
+			return actionText
+		}
+		return pv.ToolName
+	}
+}
+
+// FormatToolNaturalSummary formats a single-line verb + target path/summary for collapsed tool rows.
+func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (string, string) {
+	verb := ToolOperationVerb(actionText, pv, zh)
+	switch pv.Kind {
+	case ToolPreviewRead, ToolPreviewEdit:
+		base := pv.Title
+		if pv.FilePath != "" {
+			base = MiddleTruncatePath(pv.FilePath, 56)
+		}
+		return verb, DeduplicateToolHeadline(verb, base)
+	case ToolPreviewSearch:
+		head := TruncateRunes(pv.Title, 44)
+		if pv.SearchDir != "" {
+			head = fmt.Sprintf("%s (%s)", head, filepath.Base(pv.SearchDir))
+		}
+		return pickLoc(zh, "搜索", "Search"), head
+	case ToolPreviewBash:
+		if pv.Description != "" {
+			return verb, DeduplicateToolHeadline(verb, TruncateRunes(pv.Description, 60))
+		}
+		cmd := strings.TrimSpace(pv.Command)
+		low := strings.ToLower(cmd)
+		if strings.HasPrefix(low, "go test") || strings.HasPrefix(low, "pytest") || strings.HasPrefix(low, "npm test") || strings.HasPrefix(low, "just check") {
+			return pickLoc(zh, "运行测试", "Test"), TruncateRunes(cmd, 56)
+		}
+		if strings.HasPrefix(low, "git ") {
+			return pickLoc(zh, "执行 Git", "Git"), TruncateRunes(cmd, 56)
+		}
+		return "", "$ " + TruncateRunes(cmd, 64)
+	case ToolPreviewMCP, ToolPreviewOther:
+		head := pv.Title
+		if strings.HasPrefix(strings.TrimSpace(head), "{") {
+			if len(pv.Params) > 0 {
+				head = fmt.Sprintf("%s=%s", pv.Params[0].Key, TruncateRunes(pv.Params[0].Value, 36))
+			} else {
+				head = pv.ToolName
+			}
+		}
+		return verb, DeduplicateToolHeadline(verb, TruncateRunes(head, 56))
+	default:
+		return verb, DeduplicateToolHeadline(verb, TruncateRunes(pv.Title, 64))
+	}
+}

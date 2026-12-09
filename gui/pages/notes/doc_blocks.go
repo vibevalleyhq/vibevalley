@@ -6,20 +6,20 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymd "github.com/egoist/mygo/ui/markdown"
-	bizblock "vibevalley.dev/vibevalley/gui/components/biz/blockeditor"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // renderNotesDocBlockTree renders the desktop document block tree by building a
 // blockeditor.DocContext and delegating all 30 block kinds, recursive children,
-// hover gutter, selection, presence, and overlays to gui/components/biz/blockeditor.
+// hover gutter, selection, presence, and overlays to gui/components/blockeditor.
 func renderNotesDocBlockTree(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	activeEntry noteEntry,
@@ -71,7 +71,7 @@ func renderNotesDocBlockTree(
 }
 
 func renderNotesBlockAdapter(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	ctx *bizblock.DocContext,
@@ -89,7 +89,7 @@ func renderNotesBlockAdapter(
 			blk.Kind.Type != protocol.BlockKindTypeColumn &&
 			blk.Kind.Type != protocol.BlockKindTypeToggle {
 			myui.Box().
-				Label("block-children-" + blk.ID).
+				Label("block-children-"+blk.ID).
 				Style(style.Width(style.Percent(100)), style.PaddingLeft(20), style.PaddingTop(2)).
 				Children(func() {
 					bizblock.RenderBlockList(p, ctx, *blk.Children, depth+1, "")
@@ -120,7 +120,7 @@ func renderNotesBlockAdapter(
 					cur.Kind.Type != protocol.BlockKindTypeColumn &&
 					cur.Kind.Type != protocol.BlockKindTypeToggle {
 					myui.Box().
-						Label("block-children-" + cur.ID).
+						Label("block-children-"+cur.ID).
 						Style(style.Width(style.Percent(100)), style.PaddingLeft(20), style.PaddingTop(2)).
 						Children(func() {
 							bizblock.RenderBlockList(p, ctx, *cur.Children, depth+1, "")
@@ -134,7 +134,7 @@ func renderNotesBlockAdapter(
 }
 
 func renderNotesExtraDocBlockWithOrd(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	noteID string,
@@ -155,7 +155,7 @@ func renderNotesExtraDocBlockWithOrd(
 	renderNotesBlockAdapter(p, s, st, ctx, noteID, blk, 0, ord, editingBlockID, beginEdit)
 }
 
-func renderNotesBaseEmbedDocBlock(p components.Palette, s *shell.Shell, st *Page, cur protocol.DocBlock) {
+func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cur protocol.DocBlock) {
 	targetID := "note-tracker"
 	if cur.Kind.BaseEmbed != nil && cur.Kind.BaseEmbed.NoteId != "" {
 		targetID = string(cur.Kind.BaseEmbed.NoteId)
@@ -164,18 +164,18 @@ func renderNotesBaseEmbedDocBlock(p components.Palette, s *shell.Shell, st *Page
 	baseDoc := st.activeBaseDocLocked(targetID)
 	st.mu.Unlock()
 
-	myui.Column().Label("notes-base-embed-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+	myui.Column().Label("notes-base-embed-"+cur.ID).Style(style.Padding(10), style.Gap(8), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-				components.Icon("catalog", 13, p.Accent)
-				myui.Text(locales.NotesEmbeddedBase()+targetID).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Icon("catalog", 13, p.Accent)
+				myui.Text(locales.NotesEmbeddedBase()+targetID).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				fIn := myui.TextInput(st.BaseEmbedFilter)
 				fIn.Placeholder(locales.NotesFilterRows2())
-				fIn.Style(style.Width(130), style.Height(24), style.PaddingX(6), style.Radius(components.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
+				fIn.Style(style.Width(130), style.Height(24), style.PaddingX(6), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
 				fIn.Label("notes-base-embed-filter-" + cur.ID)
-				components.ActionButton(locales.NotesOpenBase(), components.ButtonSecondary, p).
+				design.ActionButton(locales.NotesOpenBase(), design.ButtonSecondary, p).
 					Label("notes-open-base-embed-" + cur.ID).
 					OnClick(func() {
 						st.SelectedNoteID.Set(targetID)
@@ -217,7 +217,7 @@ func renderNotesBaseEmbedDocBlock(p components.Palette, s *shell.Shell, st *Page
 								style.Padding(6, 8, 6, 8),
 								style.Justify(style.SpaceBetween),
 								style.Align(style.Center),
-								style.Radius(components.DefaultRadii.MD),
+								style.Radius(design.DefaultRadii.MD),
 								style.Background(p.Page),
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
@@ -232,9 +232,9 @@ func renderNotesBaseEmbedDocBlock(p components.Palette, s *shell.Shell, st *Page
 								st.bump(s)
 							}).
 							Children(func() {
-								myui.Text(title).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+								myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 								if statusVal != "" {
-									components.Tag(baseStatusDisplay(statusVal), baseSelectTone(statusVal), p)
+									design.Tag(baseStatusDisplay(statusVal), baseSelectTone(statusVal), p)
 								}
 							})
 					}
@@ -244,13 +244,13 @@ func renderNotesBaseEmbedDocBlock(p components.Palette, s *shell.Shell, st *Page
 	})
 }
 
-func renderNotesRichInlineTextPlaceholder(p components.Palette, s *shell.Shell, st *Page, txt, placeholder string) {
+func renderNotesRichInlineTextPlaceholder(p design.Palette, s *shell.Shell, st *Page, txt, placeholder string) {
 	if strings.TrimSpace(txt) == "" && placeholder != "" {
-		myui.Text(placeholder).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Faint))
+		myui.Text(placeholder).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Faint))
 		return
 	}
 	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
-		opts := surfaces.PapertrailsMarkdownOptions(p)
+		opts := widgets.PapertrailsMarkdownOptions(p)
 		if st != nil && st.OnOpenMarkdownLink != nil {
 			cb := st.OnOpenMarkdownLink
 			opts.OnLink = func(url string) { cb(s, url) }
@@ -260,5 +260,5 @@ func renderNotesRichInlineTextPlaceholder(p components.Palette, s *shell.Shell, 
 			Style(style.Width(style.Percent(100)))
 		return
 	}
-	myui.Text(txt).Style(style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Ink))
+	myui.Text(txt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Ink))
 }

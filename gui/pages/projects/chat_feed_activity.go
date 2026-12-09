@@ -4,13 +4,13 @@ import (
 	"fmt"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func toChatChildSteps(steps []protocol.SessionChildStep) []chat.ChildStep {
@@ -41,9 +41,9 @@ func toChatChildSteps(steps []protocol.SessionChildStep) []chat.ChildStep {
 	return out
 }
 
-// ActivityWidgets renders a calm single-line parameter-aware ToolCallRow via gui/components/biz/chat.
+// ActivityWidgets renders a calm single-line parameter-aware ToolCallRow via gui/components/chat.
 func ActivityWidgets(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	opts ChatFeedOptions,
@@ -124,12 +124,12 @@ func ActivityWidgets(
 	})
 }
 
-func renderToolHeaderChips(p components.Palette, pv ToolPreviewData, zh bool) {
+func renderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 	chat.RenderToolHeaderChips(p, pv, zh)
 }
 
 func renderSubagentTranscriptCard(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	convID string,
@@ -188,8 +188,8 @@ func toChatInteractionPrompt(req protocol.SessionInteractionRequest) chat.Intera
 	return out
 }
 
-// ChatPromptDock renders pending Plan, Permission, and Ask-User cards via gui/components/biz/chat.
-func ChatPromptDock(p components.Palette, s *shell.Shell, pg *Page) {
+// ChatPromptDock renders pending Plan, Permission, and Ask-User cards via gui/components/chat.
+func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 	myui.Dynamic(func() {
 		if s != nil && s.Rev != nil {
 			_ = s.Rev.Get()
@@ -322,7 +322,7 @@ func ChatPromptDock(p components.Palette, s *shell.Shell, pg *Page) {
 					AllowWidget:     true,
 					Selectable:      true,
 					DisableCodeFold: true,
-					Width:           720,
+					Width:           min(float32(720), chatFeedMarkdownWidth(pg)),
 					StreamEngine:    rich.CachedStreamEngine("chat-plan:"+requestID, true, true),
 					Highlight:       widgets.ShikiHighlight,
 					OnCodeCopy:      func(code string) { platform.ClipboardWrite(code) },

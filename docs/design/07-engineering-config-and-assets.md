@@ -18,13 +18,13 @@
 | --- | --- | --- |
 | 3D Low-Poly 农场 | 纯 Go 程序化 `gui/engine/`（支持可选 `.obj` 加载） | `gui/engine` 实时绘制等距 3D Low-Poly 赛博江南机房庭院，零强制二进制资产包 |
 | 品牌与托盘图标 | `assets/icons/`、`assets/brand/` | 应用图标与通道托盘图标，由 `gui/host/platform/appicon*.go` 加载 |
-| 头像与引擎徽标 | `assets/avatars/`、`assets/engines/` | 角色/助手头像与环境徽标，由 `kit/ui/components/{avatar,engine_logo}.go` 渲染 |
-| 工作台线条图标 | `kit/ui/components/{icons,icons_data}.go` | 编译期内置矢量路径数据，零磁盘 I/O |
-| 设计令牌与静态护栏 | `design/tokens.json`、`kit/ui/components/tokens.go`、`cmd/ward/` | 语义色阶、圆角与字号常量；`go run ./cmd/ward guard` 守卫桌面视图与包边界 |
+| 头像与引擎徽标 | `assets/avatars/`、`assets/engines/` | 角色/助手头像与环境徽标，由 `gui/design/{avatar,engine_logo}.go` 渲染 |
+| 工作台线条图标 | `gui/design/{icons,icons_data}.go` | 编译期内置矢量路径数据，零磁盘 I/O |
+| 设计令牌与静态护栏 | `design/tokens.json`、`gui/design/tokens.go`、`cmd/ward/` | 语义色阶、圆角与字号常量；`go run ./cmd/ward guard` 守卫桌面视图与包边界 |
 
 ## 7.3 多密级测试场景与自动化验收管线
 
 - **6 档密级生成器（`internal/core/scenario/scenario.go`）**：用真实核心投影构造 6 档密级（`Empty`/`Minimal`/`Typical`/`Dense`/`Extreme`/`Edge`），产出与生产同源的工单阶段、收件箱与农场视图数据，直接驱动单测与 UI 压测。
 - **单测与 VDP 截图验收**：
-  - 单元测试：`go test ./kit/ui/... ./gui/engine/... ./internal/core/... ./internal/client/... ./gui/desktop/... ./gui/mobile/...` 与 `just island-test`。
+  - 单元测试：`go test ./gui/design/... ./gui/engine/... ./internal/core/... ./internal/client/... ./gui/desktop/... ./gui/mobile/...` 与 `just island-test`。
   - 实机视觉验收：启动隔离实例开启 `VIBEVALLEY_DEBUG_PORT`，经 `internal/client/vdp/` 采集双主题（浅/深）与窄窗真实截图及视图树状态（流程见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）。

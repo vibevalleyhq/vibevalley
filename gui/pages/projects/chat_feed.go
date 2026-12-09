@@ -8,17 +8,22 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
-	"vibevalley.dev/vibevalley/gui/components/biz/rich"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/components/rich"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // ChatFeedOptions configures the ChatFeed view assembly.
+var chatFeedRowStyle = style.Of(
+	style.Radius(0),
+	style.Width(style.Percent(100)),
+)
+
 type ChatFeedOptions struct {
 	SessionID         string
 	Repo              *RepoEntry
@@ -42,8 +47,8 @@ type ChatFeedOptions struct {
 	HasMore           bool
 }
 
-// ChatFeed renders the virtualized Agent conversation feed by assembling `gui/components/biz/chat` rows.
-func ChatFeed(p components.Palette, s *shell.Shell, pg *Page) {
+// ChatFeed renders the virtualized Agent conversation feed by assembling `gui/components/chat` rows.
+func ChatFeed(p design.Palette, s *shell.Shell, pg *Page) {
 	readOpts := func() ChatFeedOptions {
 		if s != nil {
 			shell.TrackSeqSig(s.SessionsSeq)
@@ -79,6 +84,8 @@ func ChatFeed(p components.Palette, s *shell.Shell, pg *Page) {
 		return rows
 	}, slices.Equal)
 
+	wideFeedSig := myui.NewSignal(true)
+
 	myui.Box().
 		Label("chat-feed").
 		Style(
@@ -93,7 +100,7 @@ func ChatFeed(p components.Palette, s *shell.Shell, pg *Page) {
 			myui.DynamicOn(feedMode.Get, func(mode chatFeedViewMode) {
 				switch mode {
 				case chatFeedModeLoading:
-					components.ScrollContainer(p, func() {
+					design.ScrollContainer(p, func() {
 						myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
 							myui.Column().Style(style.Padding(16, 20, 20, 20), style.Width(style.Percent(100)), style.MaxWidth(840)).Children(func() {
 								chat.LoadingSkeleton(p, s != nil && s.Locale == protocol.LocaleZh)
@@ -102,7 +109,7 @@ func ChatFeed(p components.Palette, s *shell.Shell, pg *Page) {
 					}).Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Grow(1), style.MinHeight(0))
 
 				case chatFeedModeEmpty:
-					components.ScrollContainer(p, func() {
+					design.ScrollContainer(p, func() {
 						myui.Dynamic(func() {
 							opts := readOpts()
 							myui.Column().Style(style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
@@ -121,7 +128,14 @@ func ChatFeed(p components.Palette, s *shell.Shell, pg *Page) {
 						EstimatedRowHeight(96).
 						Overscan(4).
 						FollowEnd().
-						RowStyle(style.Radius(0)).
+						RowStyle(chatFeedRowStyle).
+						OnWidth(func(w float32) {
+							setChatFeedWidth(pg, w)
+							wide := w <= 0 || w >= 480
+							if wideFeedSig.Peek() != wide {
+								wideFeedSig.Set(wide)
+							}
+						}).
 						Style(
 							style.Width(style.Percent(100)),
 							style.Height(style.Percent(100)),
@@ -147,15 +161,17 @@ func ChatFeed(p components.Palette, s *shell.Shell, pg *Page) {
 				}
 			})
 
-			myui.Dynamic(func() {
-				if pg.domains != nil && pg.domains.FeedRev != nil {
-					_ = pg.domains.FeedRev.Get()
-				}
-				opts := pg.snapshotChatFeedOptions(s)
-				entries := pg.cachedChatFeedEntries(opts)
-				turns := ExtractChatTurns(entries)
-				chat.TurnNavigator(p, turns, len(entries), opts.HasTaskHud, func(t ChatTurnAnchor, _ float32) {
-					scrollChatFeedToTurn(pg, opts.SessionID, t.Seq, t.EntryIndex)
+			myui.Show(wideFeedSig.Get, func() {
+				myui.Dynamic(func() {
+					if pg.domains != nil && pg.domains.FeedRev != nil {
+						_ = pg.domains.FeedRev.Get()
+					}
+					opts := pg.snapshotChatFeedOptions(s)
+					entries := pg.cachedChatFeedEntries(opts)
+					turns := ExtractChatTurns(entries)
+					chat.TurnNavigator(p, turns, len(entries), opts.HasTaskHud, func(t ChatTurnAnchor, _ float32) {
+						scrollChatFeedToTurn(pg, opts.SessionID, t.Seq, t.EntryIndex)
+					})
 				})
 			})
 
@@ -192,7 +208,7 @@ func (pg *Page) cachedChatFeedEntries(opts ChatFeedOptions) []ChatFeedEntry {
 	return entries
 }
 
-func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, activeRuntime string) {
+func renderChatFeedEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, activeRuntime string) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	pg.mu.Lock()
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
@@ -223,7 +239,7 @@ func renderChatFeedEmptyState(p components.Palette, s *shell.Shell, pg *Page, re
 }
 
 func renderChatFeedStep(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	opts ChatFeedOptions,
@@ -305,7 +321,7 @@ func renderChatFeedStep(
 	}
 }
 
-func renderChatUserBubble(p components.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
+func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatFeedOptions, ev protocol.SessionEvent) {
 	repo := opts.Repo
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	foldKey := fmt.Sprintf("user-fold:%d", ev.Seq)
@@ -369,7 +385,7 @@ func renderChatUserBubble(p components.Palette, s *shell.Shell, pg *Page, opts C
 }
 
 func renderChatAssistantMessage(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	opts ChatFeedOptions,
@@ -420,7 +436,7 @@ func renderChatAssistantMessage(
 				AllowWidget:     true,
 				Selectable:      true,
 				DisableCodeFold: true,
-				Width:           760,
+				Width:           chatFeedMarkdownWidth(pg),
 				StreamEngine:    rich.CachedStreamEngine(fmt.Sprintf("chat:%s:%d", opts.SessionID, ev.Seq), true, true),
 				Highlight:       widgets.ShikiHighlight,
 				OnCodeCopy:      func(code string) { platform.ClipboardWrite(code) },
@@ -477,7 +493,7 @@ func renderChatAssistantMessage(
 }
 
 func renderThinkingBlock(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	opts ChatFeedOptions,

@@ -8,11 +8,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
-	biztrajectory "vibevalley.dev/vibevalley/gui/components/biz/trajectory"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -44,7 +44,7 @@ func resolveIssueDetailMode(iss protocol.Issue) issueDetailMode {
 
 func (pg *Page) renderTodoDetailBannerAndTalk(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 	saveFn func(),
@@ -149,7 +149,7 @@ func (pg *Page) renderTodoDetailBannerAndTalk(
 
 func (pg *Page) renderOrchestratorDetailMain(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	iss protocol.Issue,
 ) {
@@ -168,12 +168,12 @@ func (pg *Page) renderOrchestratorDetailMain(
 		if iss.Cron != nil && strings.TrimSpace(*iss.Cron) != "" {
 			myui.Row().Label("orchestrator-cron-strip").Style(
 				style.Width(style.Percent(100)), style.Padding(8, 12, 8, 12), style.Gap(8), style.Align(style.Center),
-				style.Radius(components.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
+				style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 			).Children(func() {
-				components.Icon("clock", 13, p.Water)
+				design.Icon("clock", 13, p.Water)
 				myui.Text(uxText(s, "定时编排", "Orchestrator Schedule")).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
-				components.PillBadge(*iss.Cron, p)
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+				design.PillBadge(*iss.Cron, p)
 			})
 		}
 
@@ -197,12 +197,12 @@ func (pg *Page) renderOrchestratorDetailMain(
 		myui.Column().Label("orchestrator-runs-list").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Text(uxText(s, "执行记录", "Runs")).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
-				components.CountPill(fmt.Sprintf("%d", len(runs)), false, p)
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
+				design.CountPill(fmt.Sprintf("%d", len(runs)), false, p)
 			})
 			if len(runs) == 0 {
 				myui.Text(uxText(s, "暂无运行记录", "No runs recorded yet.")).Style(
-					style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
 				return
 			}
 			for _, r := range runs {
@@ -215,7 +215,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 
 				myui.Column().Label("orchestrator-run-"+runCopy.Id).Style(
 					style.Width(style.Percent(100)), style.Padding(12), style.Gap(8),
-					style.Radius(components.DefaultRadii.LG), style.Background(p.Side),
+					style.Radius(design.DefaultRadii.LG), style.Background(p.Side),
 					style.BorderWidth(1), style.BorderColor(p.Line),
 				).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
@@ -224,12 +224,12 @@ func (pg *Page) renderOrchestratorDetailMain(
 							title = "Run " + runCopy.Id
 						}
 						myui.Text(title).Style(
-							style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans),
+							style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans),
 							style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
 						myui.Text(bizboard.UnifiedRunMeta(runCopy, nowMs)).Style(
-							style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
+							style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
 						if sessID != "" {
-							components.ActionButton(locales.ProjectsOpenTrajectory(), components.ButtonGhost, p).
+							design.ActionButton(locales.ProjectsOpenTrajectory(), design.ButtonGhost, p).
 								Label("orchestrator-run-open-" + runCopy.Id).
 								OnClick(func() {
 									pg.SetSelectedIssue("")
@@ -253,7 +253,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 	})
 }
 
-func (pg *Page) renderClosedReopenBanner(s *shell.Shell, p components.Palette, iss protocol.Issue) {
+func (pg *Page) renderClosedReopenBanner(s *shell.Shell, p design.Palette, iss protocol.Issue) {
 	if !isClosedIssueStatus(iss.Status) {
 		return
 	}

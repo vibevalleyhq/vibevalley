@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"path/filepath"
 
-	bizworkspace "vibevalley.dev/vibevalley/gui/components/biz/workspace"
+	bizworkspace "vibevalley.dev/vibevalley/gui/components/workspace"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -26,7 +26,7 @@ func (pg *Page) repoByID(repoID string) *RepoEntry {
 }
 
 func renderProjectsSidebar(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	pg *Page,
 	syncAndHydrate func() *RepoEntry,
@@ -139,7 +139,6 @@ func renderProjectsSidebar(
 					Runtime:    rt,
 					Title:      title,
 					IsWorking:  workingMap[sid],
-					HasDraft:   pg.sessionHasUnsentDraft(repo, sid, chatTab.ID),
 					DiffBranch: resolveSessionDiffBranch(chatTab.Kind.CWD, repo.Branch, worktrees),
 					LocaleZh:   zh,
 				})

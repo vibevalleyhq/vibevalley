@@ -9,15 +9,15 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *channelComposerExtra) {
+func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *channelComposerExtra) {
 	// Bottom Composer Area matching Composer.tsx (max-w-3xl, 2-row unified rounded-xl card on bg-page)
 	// Persistent TextAreaBase survives draft edits & background s.Bump() refreshes.
 	pg.extraMu.Lock()
@@ -62,7 +62,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 				Style(
 					style.Width(style.Percent(100)),
 					style.MaxWidth(768),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(func() style.Color {
@@ -91,9 +91,9 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 								).
 								Children(func() {
 									myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-										components.Icon("warn", 14, p.Berry)
+										design.Icon("warn", 14, p.Berry)
 										myui.Text(locales.ChannelsCanTReplyYet()).Style(
-											style.Font(components.DefaultTypography.Sans),
+											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.FontWeight(500),
 											style.TextColor(p.Berry),
@@ -106,7 +106,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 										style.NoShrink(true),
 										style.Align(style.Center),
 										style.Justify(style.Center),
-										style.Radius(components.DefaultRadii.MD),
+										style.Radius(design.DefaultRadii.MD),
 										style.Background(p.Page),
 										style.BorderWidth(1),
 										style.BorderColor(p.Line),
@@ -115,7 +115,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 										s.Navigate("/settings/providers")
 									}).Children(func() {
 										myui.Text(locales.ChannelsSettings()).Style(
-											style.Font(components.DefaultTypography.Sans),
+											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(12),
 											style.FontWeight(500),
 											style.TextColor(p.Berry),
@@ -128,8 +128,8 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 						if tl.PendingNote != "" || tl.PendingAttach != "" {
 							myui.Row().Style(style.Padding(8, 12, 0, 12), style.Gap(6), style.Align(style.Center)).Children(func() {
 								if tl.PendingNote != "" {
-									ui.SoftChip("NoteCard: "+tl.PendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
-									components.IconButton("close", locales.ChannelsRemoveNotecard(), false, p).OnClick(func() {
+									design.SoftChip("NoteCard: "+tl.PendingNote, p.InfoSoft, p.Water.Alpha(0.25), p.InfoInk, "notes", p.InfoInk)
+									design.IconButton("close", locales.ChannelsRemoveNotecard(), false, p).OnClick(func() {
 										pg.SetPendingChannelNoteCard(s, "")
 									})
 								}
@@ -180,13 +180,13 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 																s.Bump()
 															}).
 															Children(func() {
-																components.Icon("close", 9, p.Ink)
+																design.Icon("close", 9, p.Ink)
 															})
 													})
 											})
 									} else {
-										ui.SoftChip(tl.PendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
-										components.IconButton("close", locales.CommonClose(), false, p).OnClick(func() {
+										design.SoftChip(tl.PendingAttach, p.Side, p.Line, p.Muted, "attach", p.Muted)
+										design.IconButton("close", locales.CommonClose(), false, p).OnClick(func() {
 											pg.extraMu.Lock()
 											ex.pendingAttachment = ""
 											ex.pendingAttachID = ""
@@ -331,7 +331,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 							style.Background(style.Transparent),
 							style.BorderWidth(0),
 							style.TextColor(p.Ink),
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(13.5),
 							style.LineHeight(1.45),
 						)
@@ -349,7 +349,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 							tl := pg.snapshotChannelTimeline(s)
 							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 								if tl.ActiveCh == nil || tl.ActiveCh.Type != protocol.ChannelTypeDirect {
-									components.IconButton("mention", locales.ChannelsMention(), false, p).Label("channel-composer-mention").OnClick(func() {
+									design.IconButton("mention", locales.ChannelsMention(), false, p).Label("channel-composer-mention").OnClick(func() {
 										if pg.ChannelDraft != nil {
 											cur := pg.ChannelDraft.Get()
 											if cur == "" || strings.HasSuffix(cur, " ") || strings.HasSuffix(cur, "\n") {
@@ -361,7 +361,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 										s.Bump()
 									})
 								}
-								components.IconButton("command", locales.ChannelsSlashCommand(), false, p).Label("channel-composer-command").OnClick(func() {
+								design.IconButton("command", locales.ChannelsSlashCommand(), false, p).Label("channel-composer-command").OnClick(func() {
 									if pg.ChannelDraft != nil {
 										cur := pg.ChannelDraft.Get()
 										if !strings.HasPrefix(cur, "/") {
@@ -379,7 +379,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 								s.TrackRev()
 								tl := pg.snapshotChannelTimeline(s)
 								voiceActive := s.Voice.Snapshot().Active
-								components.IconButton("record", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
+								design.IconButton("record", locales.ChannelsVoiceDictation(), voiceActive, p).Label("channel-composer-dictate").OnClick(func() {
 									if voiceActive {
 										s.Voice.StopCall()
 									} else {
@@ -387,7 +387,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 									}
 									s.Bump()
 								})
-								components.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
+								design.IconButton("attach", locales.ChannelsAttachFile(), tl.PendingAttach != "", p).Label("channel-attach-upload").OnClick(func() {
 									if tl.PendingAttach == "" {
 										if s.PickFilesAsync(locales.ChannelsAttachFile2(), false, func(paths []string) {
 											if len(paths) == 0 {
@@ -410,14 +410,14 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 										s.Bump()
 									}
 								})
-								components.IconButton("diff", locales.ChannelsAttachCompareNoteCard(), tl.PendingNote != "", p).Label("channel-composer-card").OnClick(func() {
+								design.IconButton("diff", locales.ChannelsAttachCompareNoteCard(), tl.PendingNote != "", p).Label("channel-composer-card").OnClick(func() {
 									if tl.PendingNote == "" {
 										pg.SetPendingChannelNoteCard(s, "note-spec-1")
 									} else {
 										pg.SetPendingChannelNoteCard(s, "")
 									}
 								})
-								components.IconButton("react", locales.ChannelsEmoji(), false, p).Label("channel-composer-emoji").OnClick(func() {
+								design.IconButton("react", locales.ChannelsEmoji(), false, p).Label("channel-composer-emoji").OnClick(func() {
 									pg.OpenEmojiPicker(s, "")
 								})
 							})
@@ -448,7 +448,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 											style.NoShrink(true),
 											style.Align(style.Center),
 											style.Justify(style.Center),
-											style.Radius(components.DefaultRadii.MD),
+											style.Radius(design.DefaultRadii.MD),
 											style.Background(p.Berry),
 											style.BorderWidth(1),
 											style.BorderColor(p.Berry),
@@ -458,7 +458,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 											_ = pg.StopChannelSession(s, stopID)
 										}).
 										Children(func() {
-											components.Icon("stop", 12, p.OnAccent)
+											design.Icon("stop", 12, p.OnAccent)
 										})
 								} else {
 									sendBg := p.Hover
@@ -480,7 +480,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 											style.NoShrink(true),
 											style.Align(style.Center),
 											style.Justify(style.Center),
-											style.Radius(components.DefaultRadii.MD),
+											style.Radius(design.DefaultRadii.MD),
 											style.Background(sendBg),
 											style.BorderWidth(1),
 											style.BorderColor(sendBorder),
@@ -491,7 +491,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p components.Palette, ex *
 											sendCurrentChannelDraft()
 										}).
 										Children(func() {
-											components.Icon("send", 14, sendFg)
+											design.Icon("send", 14, sendFg)
 										})
 								}
 							})
@@ -544,7 +544,7 @@ func (pg *Page) applyChannelAutocompleteCandidate(s *shell.Shell, draft string, 
 }
 
 // RenderComposerAutocomplete renders @mention or #issue autocomplete menu above the channel composer when triggered.
-func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p components.Palette) {
+func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p design.Palette) {
 	if pg.ChannelDraft == nil {
 		return
 	}
@@ -581,7 +581,7 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p components.Palette)
 				style.MaxWidth(768),
 				style.Padding(6),
 				style.Gap(2),
-				style.Radius(components.DefaultRadii.MD),
+				style.Radius(design.DefaultRadii.MD),
 				style.Background(p.Elevated),
 				style.BorderWidth(1),
 				style.BorderColor(p.LineStrong),
@@ -606,7 +606,7 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p components.Palette)
 							style.Gap(8),
 							style.Align(style.Center),
 							style.Justify(style.SpaceBetween),
-							style.Radius(components.DefaultRadii.SM),
+							style.Radius(design.DefaultRadii.SM),
 							style.Background(rowBg),
 							style.Hover(style.Background(p.Hover)),
 							style.Cursor(style.CursorPointer),
@@ -616,11 +616,11 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p components.Palette)
 						}).
 						Children(func() {
 							myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(6), style.Align(style.Center)).Children(func() {
-								myui.Text(insertTok).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
-								components.EllipsisText(cur.Name, style.Grow(1), style.MinWidth(0), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+								myui.Text(insertTok).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
+								design.EllipsisText(cur.Name, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 							})
 							if cur.Note != "" {
-								myui.Text(cur.Note).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+								myui.Text(cur.Note).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
 							}
 						})
 				}
@@ -629,7 +629,7 @@ func (pg *Page) RenderComposerAutocomplete(s *shell.Shell, p components.Palette)
 }
 
 // RenderChannelPresenceStrip renders the live typing / agent-working presence bar above the composer.
-func RenderChannelPresenceStrip(p components.Palette, sessions []protocol.SessionView) {
+func RenderChannelPresenceStrip(p design.Palette, sessions []protocol.SessionView) {
 	presences := ActiveChannelPresences(sessions)
 	if len(presences) == 0 {
 		return
@@ -643,9 +643,9 @@ func RenderChannelPresenceStrip(p components.Palette, sessions []protocol.Sessio
 				if !pr.Active {
 					dot = p.Wheat
 				}
-				components.StatusDot(6, dot)
+				design.StatusDot(6, dot)
 				myui.Text(pr.Name+" "+pr.Status).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11.5),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
@@ -655,7 +655,7 @@ func RenderChannelPresenceStrip(p components.Palette, sessions []protocol.Sessio
 }
 
 // RenderChannelReplyingBanner renders the quote-reply strip above the composer card matching Composer.tsx:471-491.
-func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p components.Palette) {
+func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p design.Palette) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
 	rep := ex.replyingMsg
@@ -677,17 +677,17 @@ func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p components.Palette
 			style.Padding(5, 8, 5, 10),
 			style.Gap(8),
 			style.Align(style.Center),
-			style.Radius(components.DefaultRadii.MD),
+			style.Radius(design.DefaultRadii.MD),
 			style.Background(p.Side),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.Icon("reply", 12, p.Muted)
-			components.EllipsisText(fmt.Sprintf("%s %s：%s", locales.ChannelsReplyingTo(), who, rep.Text),
+			design.Icon("reply", 12, p.Muted)
+			design.EllipsisText(fmt.Sprintf("%s %s：%s", locales.ChannelsReplyingTo(), who, rep.Text),
 				style.Grow(1),
 				style.MinWidth(0),
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.TextColor(p.Muted),
 			)
@@ -708,7 +708,7 @@ func (pg *Page) RenderChannelReplyingBanner(s *shell.Shell, p components.Palette
 					pg.SetChannelReplyingMessage(s, nil)
 				}).
 				Children(func() {
-					components.Icon("close", 11, p.Muted)
+					design.Icon("close", 11, p.Muted)
 				})
 		})
 }

@@ -5,10 +5,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	bizboard "vibevalley.dev/vibevalley/gui/components/biz/board"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -33,7 +33,7 @@ func (pg *Page) buildIssueLookup(s *shell.Shell, currentIssID func() protocol.Is
 	}
 }
 
-func (pg *Page) renderFullPageIssueView(s *shell.Shell, p components.Palette, ex *boardExtraState) {
+func (pg *Page) renderFullPageIssueView(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	currentIssID := func() protocol.IssueId { return pg.FullPageIssue() }
 	lookupIssue := pg.buildIssueLookup(s, currentIssID)
 	backToBoard := func() { pg.ExitFullPageIssue(s) }
@@ -64,7 +64,7 @@ func (pg *Page) renderFullPageIssueView(s *shell.Shell, p components.Palette, ex
 
 func (pg *Page) renderIssueTopBarParity(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	lookupIssue issueLookupFn,
 	isFullPage bool,
@@ -195,7 +195,7 @@ func (pg *Page) renderIssueTopBarParity(
 			).Children(func() {
 				if !isFullPage && posText != "" {
 					if len(filtered) > 1 {
-						components.IconButton("back", locales.BoardPreviousIssue(), false, p).
+						design.IconButton("back", locales.BoardPreviousIssue(), false, p).
 							Label("issue-modal-prev").
 							OnClick(func() {
 								if hasPrev {
@@ -205,9 +205,9 @@ func (pg *Page) renderIssueTopBarParity(
 					}
 					myui.Text(posText).
 						Label("issue-modal-position").
-						Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.PaddingX(2))
+						Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.PaddingX(2))
 					if len(filtered) > 1 {
-						components.IconButton("next", locales.BoardNextIssue(), false, p).
+						design.IconButton("next", locales.BoardNextIssue(), false, p).
 							Label("issue-modal-next").
 							OnClick(func() {
 								if hasNext {
@@ -217,15 +217,15 @@ func (pg *Page) renderIssueTopBarParity(
 					}
 				}
 				if !isFullPage {
-					components.ActionButtonWithIcon("enlarge", uxText(s, "展开", "Expand"), components.ButtonGhost, p).
+					design.ActionButtonWithIcon("enlarge", uxText(s, "展开", "Expand"), design.ButtonGhost, p).
 						Label("issue-peek-expand").
 						OnClick(func() { pg.ExpandIssueToFullPage(s, curID) })
 				}
-				components.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
+				design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
 					Label("issue-chat-drawer-toggle").
 					OnClick(func() { pg.ToggleChatDrawer(s) })
 				if !isFullPage {
-					components.IconButton("close", locales.BoardCloseIssueDetail(), false, p).
+					design.IconButton("close", locales.BoardCloseIssueDetail(), false, p).
 						OnClick(closeOrBack)
 				}
 			})
@@ -235,7 +235,7 @@ func (pg *Page) renderIssueTopBarParity(
 
 func (pg *Page) renderIssueSheetAndDrawer(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
@@ -340,7 +340,7 @@ func (pg *Page) renderIssueSheetAndDrawer(
 
 func (pg *Page) renderIssueSheetHeading(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	autoSaveIssue func(),
 ) {
@@ -351,12 +351,12 @@ func (pg *Page) renderIssueSheetHeading(
 		titleIn.Style(
 			style.Width(style.Percent(100)),
 			style.Padding(4, 6),
-			style.Radius(components.DefaultRadii.SM),
+			style.Radius(design.DefaultRadii.SM),
 			style.Background(style.Transparent),
 			style.BorderWidth(0),
 			style.Hover(style.Background(p.Hover)),
 			style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(18),
 			style.FontWeight(600),
 			style.TextColor(p.Ink),
@@ -367,7 +367,7 @@ func (pg *Page) renderIssueSheetHeading(
 
 func (pg *Page) renderIssueSheetMain(
 	s *shell.Shell,
-	p components.Palette,
+	p design.Palette,
 	ex *boardExtraState,
 	currentIssID func() protocol.IssueId,
 	lookupIssue issueLookupFn,
@@ -406,17 +406,17 @@ func (pg *Page) renderIssueSheetMain(
 					modeLbl = locales.CommonEdit()
 					modeIcon = "edit"
 				}
-				components.ActionButtonWithIcon(modeIcon, modeLbl, components.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
+				design.ActionButtonWithIcon(modeIcon, modeLbl, design.ButtonGhost, p).Label("issue-body-mode-toggle").OnClick(func() {
 					pg.extraMu.Lock()
 					ex.bodyPreviewMode = !ex.bodyPreviewMode
 					pg.extraMu.Unlock()
 					ex.bumpModalMeta(s)
 				})
 			})
-			components.ActionButtonWithIcon("generate", locales.BoardRefine(), components.ButtonGhost, p).Label("issue-refine").OnClick(func() {
+			design.ActionButtonWithIcon("generate", locales.BoardRefine(), design.ButtonGhost, p).Label("issue-refine").OnClick(func() {
 				_ = pg.RefineBoardIssue(s, currentIssID(), ex.editDesc.Peek())
 			})
-			components.ActionButtonWithIcon("attach", locales.BoardAttach(), components.ButtonGhost, p).Label("issue-attach").OnClick(func() {
+			design.ActionButtonWithIcon("attach", locales.BoardAttach(), design.ButtonGhost, p).Label("issue-attach").OnClick(func() {
 				curID := currentIssID()
 				if s.PickFilesAsync(locales.BoardAttachFiles(), true, func(paths []string) {
 					pg.attachPickedIssueFiles(s, curID, paths)
@@ -430,7 +430,7 @@ func (pg *Page) renderIssueSheetMain(
 				noteBody := fmt.Sprintf("# Issue #%d\n%s\n", issNum, ex.editTitle.Peek())
 				_ = pg.AttachIssueFile(s, curID, fmt.Sprintf("issue-%d-note.md", issNum), "text/markdown", []byte(noteBody))
 			})
-			components.ActionButtonWithIcon("add", locales.BoardSplitSubIssues(), components.ButtonGhost, p).Label("issue-split-toggle").OnClick(func() {
+			design.ActionButtonWithIcon("add", locales.BoardSplitSubIssues(), design.ButtonGhost, p).Label("issue-split-toggle").OnClick(func() {
 				pg.extraMu.Lock()
 				ex.splitOpen = !ex.splitOpen
 				pg.extraMu.Unlock()
@@ -440,7 +440,7 @@ func (pg *Page) renderIssueSheetMain(
 				shell.TrackSeqSig(s.BoardSeq)
 				s.TrackRev()
 				voiceActive := s.Voice != nil && s.Voice.Snapshot().Active
-				components.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
+				design.IconButton("record", locales.BoardVoiceDictate(), voiceActive, p).Label("issue-voice-dictate").OnClick(func() {
 					if s.Voice != nil {
 						if s.Voice.Snapshot().Active {
 							s.Voice.StopCall()
@@ -457,10 +457,7 @@ func (pg *Page) renderIssueSheetMain(
 		pg.renderIssueMetaBlock(s, p, ex, lookupIssue)
 
 		// 4. Split Sub-Issues inline composer (toggled via issue-split-toggle).
-		myui.Dynamic(func() {
-			if !splitMemo.Get() {
-				return
-			}
+		myui.Show(splitMemo, func() {
 			pg.renderIssueSplitForm(s, p, ex, currentIssID)
 		})
 
@@ -483,28 +480,28 @@ func (pg *Page) renderIssueSheetMain(
 	})
 }
 
-func (pg *Page) renderIssueSplitForm(s *shell.Shell, p components.Palette, ex *boardExtraState, currentIssID func() protocol.IssueId) {
+func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *boardExtraState, currentIssID func() protocol.IssueId) {
 	myui.Column().Label("issue-split-form").Style(
-		style.Gap(8), style.Padding(10), style.Radius(components.DefaultRadii.LG),
+		style.Gap(8), style.Padding(10), style.Radius(design.DefaultRadii.LG),
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 	).Children(func() {
 		myui.Text(locales.BoardSplitSubIssues()).Style(
-			style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
 		splitIn := myui.TextAreaBase(ex.splitDraft)
 		splitIn.Label("issue-split-input")
 		splitIn.Lines(3, 8)
 		splitIn.Placeholder(locales.BoardSplitTasksPlaceholder())
 		splitIn.Style(
 			style.Width(style.Percent(100)), style.MinHeight(64), style.Padding(8),
-			style.Radius(components.DefaultRadii.MD), style.Background(p.Page),
+			style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
 			style.BorderWidth(1), style.BorderColor(p.Line),
-			style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink),
+			style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink),
 		)
 		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-			components.ActionButton(locales.BoardSplitSubIssues(), components.ButtonPrimary, p).Label("issue-split-submit").OnClick(func() {
+			design.ActionButton(locales.BoardSplitSubIssues(), design.ButtonPrimary, p).Label("issue-split-submit").OnClick(func() {
 				_ = pg.SplitBoardIssue(s, currentIssID(), ex.splitDraft.Peek())
 			})
-			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).OnClick(func() {
+			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
 				pg.extraMu.Lock()
 				ex.splitOpen = false
 				pg.extraMu.Unlock()
@@ -514,7 +511,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p components.Palette, ex *b
 	})
 }
 
-func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p components.Palette, ex *boardExtraState, iss protocol.Issue) {
+func (pg *Page) renderIssueActLinesOnly(s *shell.Shell, p design.Palette, ex *boardExtraState, iss protocol.Issue) {
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	runs := append([]protocol.Run(nil), ext.runsByIssue[iss.Id]...)

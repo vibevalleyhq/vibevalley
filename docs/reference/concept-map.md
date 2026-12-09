@@ -8,7 +8,7 @@
 
 农场、桌面界面、协议和代表 HTTP 入口的对照：
 
-| 概念 | 农场里 | 桌面视图（`gui/desktop/views/`） | 协议（`internal/protocol/`） | HTTP |
+| 概念 | 农场里 | 桌面视图（`gui/desktop/`） | 协议（`internal/protocol/`） | HTTP |
 |---|---|---|---|---|
 | Host | — | — | `internal/env`（`$VIBEVALLEY_HOME`，不进协议） | — |
 | 空间 | 3D Low-Poly 农场（`farm.go` + `gui/engine`） | `/projects` | `SpaceState`、6 路切片（`SliceKind`） | `/api/v1/slice/{name}`、`/api/v1/live` |

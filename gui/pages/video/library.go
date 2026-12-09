@@ -6,11 +6,11 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/kit/dolly"
-	"vibevalley.dev/vibevalley/kit/ui/components"
+
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -18,23 +18,22 @@ import (
 func (st *Page) Render(s *shell.Shell) {
 	p := s.Env.Palette
 	winCtx := myui.Current()
-	myui.Dynamic(func() {
+	track := func() {
 		_ = st.rev.Get()
 		if s != nil && s.Rev != nil {
 			_ = s.Rev.Get()
 		}
-
+	}
+	myui.DynamicOn(func() string {
+		track()
 		st.mu.Lock()
-		activeProj := st.activeProjectLocked()
-		catalog := make([]*dollyCatalogEntry, len(st.Catalog))
-		copy(catalog, st.Catalog)
-		totalCount := max(st.CatalogTotalCount, len(st.Catalog))
-		visibleLimit := st.VisibleLimit
-		newDialogOpen := st.NewDialogOpen
-		openFolderOpen := st.OpenFolderOpen
-		statusMsg := st.StatusMessage
+		id := ""
+		if proj := st.activeProjectLocked(); proj != nil {
+			id = proj.ID
+		}
 		st.mu.Unlock()
-
+		return id
+	}, func(activeID string) {
 		myui.Column().
 			Label("video-view").
 			Style(
@@ -45,50 +44,87 @@ func (st *Page) Render(s *shell.Shell) {
 				style.Overflow(style.Clip),
 			).
 			Children(func() {
-				if activeProj == nil {
-					renderVideoGalleryTopBar(p, s, st, totalCount, newDialogOpen, openFolderOpen)
-					if newDialogOpen {
+				if activeID == "" {
+					renderVideoGalleryTopBar(p, s, st)
+					myui.Show(func() bool {
+						track()
+						st.mu.Lock()
+						v := st.NewDialogOpen
+						st.mu.Unlock()
+						return v
+					}, func() {
 						renderVideoNewProjectBar(p, s, st)
-					}
-					if openFolderOpen {
+					})
+					myui.Show(func() bool {
+						track()
+						st.mu.Lock()
+						v := st.OpenFolderOpen
+						st.mu.Unlock()
+						return v
+					}, func() {
 						renderVideoOpenFolderBar(p, s, st)
-					}
-					if statusMsg != "" {
-						components.NoticeStrip("info", statusMsg, locales.CommonDismiss(), components.TagToneOk, func() {
+					})
+					myui.Show(func() bool {
+						track()
+						st.mu.Lock()
+						v := st.StatusMessage != ""
+						st.mu.Unlock()
+						return v
+					}, func() {
+						myui.Dynamic(func() {
+							track()
 							st.mu.Lock()
-							st.StatusMessage = ""
+							statusMsg := st.StatusMessage
 							st.mu.Unlock()
-							st.bump(s)
-						}, p)
-					}
-					renderDollyGalleryGrid(p, s, st, catalog, visibleLimit)
+							if statusMsg != "" {
+								design.NoticeStrip("info", statusMsg, locales.CommonDismiss(), design.TagToneOk, func() {
+									st.mu.Lock()
+									st.StatusMessage = ""
+									st.mu.Unlock()
+									st.bump(s)
+								}, p)
+							}
+						})
+					})
+					renderDollyGalleryGrid(p, s, st)
 				} else {
-					renderDollyStudioView(p, s, st, activeProj, winCtx)
+					st.mu.Lock()
+					activeProj := st.activeProjectLocked()
+					st.mu.Unlock()
+					if activeProj != nil {
+						renderDollyStudioView(p, s, st, activeProj, winCtx)
+					}
 				}
 			})
 	})
 }
 
 func renderVideoGalleryTopBar(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
-	totalCount int,
-	newDialogOpen bool,
-	openFolderOpen bool,
 ) {
-	components.Toolbar(p, func() {
-		components.Icon("video", 15, p.Accent)
+	design.Toolbar(p, func() {
+		design.Icon("video", 15, p.Accent)
 		myui.Text(locales.VideoDollyProjects()).Style(
-			style.Font(components.DefaultTypography.Sans),
+			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(14),
 			style.FontWeight(500),
 			style.TextColor(p.Ink),
 			style.SingleLine(true),
 		)
-		if totalCount > 0 {
-			guiui.CountPill(totalCount, p)
-		}
+		myui.Dynamic(func() {
+			_ = st.rev.Get()
+			if s != nil && s.Rev != nil {
+				_ = s.Rev.Get()
+			}
+			st.mu.Lock()
+			totalCount := max(st.CatalogTotalCount, len(st.Catalog))
+			st.mu.Unlock()
+			if totalCount > 0 {
+				design.CountBadge(totalCount, p)
+			}
+		})
 	}, func() {
 		// Quiet search field matching video-light.png (w-48 = 192px)
 		myui.Row().
@@ -103,14 +139,14 @@ func renderVideoGalleryTopBar(
 				style.Hover(style.Background(p.Hover)),
 			).
 			Children(func() {
-				components.Icon("search", 13.5, p.Faint)
+				design.Icon("search", 13.5, p.Faint)
 				inp := myui.TextInputBase(st.GallerySearch)
 				inp.Placeholder(locales.VideoSearchProjects())
 				inp.Label("video-gallery-search").Style(
 					style.Grow(1),
 					style.MinWidth(0),
 					style.Height(24),
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
 					style.FontWeight(400),
 					style.TextColor(p.Ink),
@@ -118,7 +154,7 @@ func renderVideoGalleryTopBar(
 				)
 			})
 
-		components.IconButton("refresh", locales.VideoRefreshCatalog(), false, p).
+		design.IconButton("refresh", locales.VideoRefreshCatalog(), false, p).
 			Label("video-gallery-refresh").
 			OnClick(func() {
 				st.mu.Lock()
@@ -127,35 +163,46 @@ func renderVideoGalleryTopBar(
 				st.bump(s)
 			})
 
-		components.IconButton("folder", locales.VideoOpenFolder(), openFolderOpen, p).
-			Label("video-gallery-open-folder").
-			OnClick(func() {
-				if s.Host != nil && s.Host.MainWindow() != nil {
-					if picked, err := platform.PickFolder(locales.VideoSelectDollyProjectFolder()); err == nil && picked != "" {
-						st.openFolderProject(s, picked)
-						return
-					}
-				}
-				st.mu.Lock()
-				st.OpenFolderOpen = !st.OpenFolderOpen
-				st.NewDialogOpen = false
-				st.mu.Unlock()
-				st.bump(s)
-			})
+		myui.Dynamic(func() {
+			_ = st.rev.Get()
+			if s != nil && s.Rev != nil {
+				_ = s.Rev.Get()
+			}
+			st.mu.Lock()
+			openFolderOpen := st.OpenFolderOpen
+			newDialogOpen := st.NewDialogOpen
+			st.mu.Unlock()
 
-		components.IconButton("add", locales.VideoNewDollyProject(), newDialogOpen, p).
-			Label("video-gallery-new-project").
-			OnClick(func() {
-				st.mu.Lock()
-				st.NewDialogOpen = !st.NewDialogOpen
-				st.OpenFolderOpen = false
-				st.mu.Unlock()
-				st.bump(s)
-			})
+			design.IconButton("folder", locales.VideoOpenFolder(), openFolderOpen, p).
+				Label("video-gallery-open-folder").
+				OnClick(func() {
+					if s.Host != nil && s.Host.MainWindow() != nil {
+						if picked, err := platform.PickFolder(locales.VideoSelectDollyProjectFolder()); err == nil && picked != "" {
+							st.openFolderProject(s, picked)
+							return
+						}
+					}
+					st.mu.Lock()
+					st.OpenFolderOpen = !st.OpenFolderOpen
+					st.NewDialogOpen = false
+					st.mu.Unlock()
+					st.bump(s)
+				})
+
+			design.IconButton("add", locales.VideoNewDollyProject(), newDialogOpen, p).
+				Label("video-gallery-new-project").
+				OnClick(func() {
+					st.mu.Lock()
+					st.NewDialogOpen = !st.NewDialogOpen
+					st.OpenFolderOpen = false
+					st.mu.Unlock()
+					st.bump(s)
+				})
+		})
 	})
 }
 
-func renderVideoNewProjectBar(p components.Palette, s *shell.Shell, st *Page) {
+func renderVideoNewProjectBar(p design.Palette, s *shell.Shell, st *Page) {
 	myui.Row().
 		Label("video-new-project-bar").
 		Style(
@@ -168,18 +215,18 @@ func renderVideoNewProjectBar(p components.Palette, s *shell.Shell, st *Page) {
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.Icon("video", 14, p.Accent)
+			design.Icon("video", 14, p.Accent)
 			myui.Text(locales.VideoNewDollyProject()).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
-			components.TextField(st.NewProjectInput, locales.VideoProjectNameEG(), p).
+			design.TextField(st.NewProjectInput, locales.VideoProjectNameEG(), p).
 				Label("video-new-project-input").
 				Style(style.Width(280))
-			components.ActionButton(locales.VideoCreateOpen(), components.ButtonPrimary, p).
+			design.ActionButton(locales.VideoCreateOpen(), design.ButtonPrimary, p).
 				Label("video-create-confirm").
 				OnClick(func() {
 					name := strings.TrimSpace(st.NewProjectInput.Get())
@@ -188,7 +235,7 @@ func renderVideoNewProjectBar(p components.Palette, s *shell.Shell, st *Page) {
 					}
 					st.createAndOpenProject(s, name)
 				})
-			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
+			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
 				OnClick(func() {
 					st.mu.Lock()
 					st.NewDialogOpen = false
@@ -198,7 +245,7 @@ func renderVideoNewProjectBar(p components.Palette, s *shell.Shell, st *Page) {
 		})
 }
 
-func renderVideoOpenFolderBar(p components.Palette, s *shell.Shell, st *Page) {
+func renderVideoOpenFolderBar(p design.Palette, s *shell.Shell, st *Page) {
 	myui.Row().
 		Label("video-open-folder-bar").
 		Style(
@@ -211,18 +258,18 @@ func renderVideoOpenFolderBar(p components.Palette, s *shell.Shell, st *Page) {
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			components.Icon("folder", 14, p.Muted)
+			design.Icon("folder", 14, p.Muted)
 			myui.Text(locales.VideoOpenLocalDollyFolder()).Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12.5),
 				style.FontWeight(500),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
-			components.TextField(st.OpenFolderInput, locales.VideoPathToDollyProject(), p).
+			design.TextField(st.OpenFolderInput, locales.VideoPathToDollyProject(), p).
 				Label("video-open-folder-input").
 				Style(style.Width(300))
-			components.ActionButton(locales.VideoScanOpen(), components.ButtonPrimary, p).
+			design.ActionButton(locales.VideoScanOpen(), design.ButtonPrimary, p).
 				Label("video-open-folder-confirm").
 				OnClick(func() {
 					dir := strings.TrimSpace(st.OpenFolderInput.Get())
@@ -231,7 +278,7 @@ func renderVideoOpenFolderBar(p components.Palette, s *shell.Shell, st *Page) {
 					}
 					st.openFolderProject(s, dir)
 				})
-			components.ActionButton(locales.CommonCancel(), components.ButtonGhost, p).
+			design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
 				OnClick(func() {
 					st.mu.Lock()
 					st.OpenFolderOpen = false
@@ -242,14 +289,22 @@ func renderVideoOpenFolderBar(p components.Palette, s *shell.Shell, st *Page) {
 }
 
 func renderDollyGalleryGrid(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
-	catalog []*dollyCatalogEntry,
-	visibleLimit int,
 ) {
-	myui.Dynamic(func() {
+	filterCatalog := func() ([]*dollyCatalogEntry, int) {
+		_ = st.rev.Get()
+		if s != nil && s.Rev != nil {
+			_ = s.Rev.Get()
+		}
 		query := strings.TrimSpace(strings.ToLower(st.GallerySearch.Get()))
+		st.mu.Lock()
+		catalog := make([]*dollyCatalogEntry, len(st.Catalog))
+		copy(catalog, st.Catalog)
+		visibleLimit := st.VisibleLimit
+		st.mu.Unlock()
+
 		filtered := make([]*dollyCatalogEntry, 0, len(catalog))
 		for _, item := range catalog {
 			if query != "" {
@@ -260,82 +315,88 @@ func renderDollyGalleryGrid(
 			}
 			filtered = append(filtered, item)
 		}
+		return filtered, visibleLimit
+	}
 
-		if len(filtered) == 0 {
-			myui.Column().
-				Label("video-empty-state").
-				Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
-				Children(func() {
-					myui.Box().Style(style.Width(420)).Children(func() {
-						components.EmptyCard(
-							locales.VideoNoMatchingDollyProjects(),
-							locales.VideoClearYourSearchFilter(),
-							locales.VideoNewProject(),
-							"",
-							func() {
-								st.mu.Lock()
-								st.NewDialogOpen = true
-								st.mu.Unlock()
-								st.bump(s)
-							},
-							p,
-						)
+	myui.Show(func() bool {
+		filtered, _ := filterCatalog()
+		return len(filtered) > 0
+	}, func() {
+		design.ScrollContainer(p, func() {
+			myui.Dynamic(func() {
+				filtered, visibleLimit := filterCatalog()
+				if visibleLimit <= 0 {
+					visibleLimit = 12
+				}
+				visible := filtered
+				remaining := 0
+				if len(filtered) > visibleLimit {
+					visible = filtered[:visibleLimit]
+					remaining = len(filtered) - visibleLimit
+				}
+
+				myui.Column().
+					Label("video-gallery-grid").
+					Style(
+						style.Width(style.Percent(100)),
+						style.Padding(24),
+						style.Gap(16),
+					).
+					Children(func() {
+						const cols = 4
+						for rowStart := 0; rowStart < len(visible); rowStart += cols {
+							rowEnd := min(rowStart+cols, len(visible))
+							myui.Row().
+								Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).
+								Children(func() {
+									for i := rowStart; i < rowEnd; i++ {
+										renderDollyProjectCard(p, s, st, visible[i])
+									}
+								})
+						}
+
+						if remaining > 0 {
+							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center), style.PaddingTop(4)).Children(func() {
+								design.ActionButton(
+									fmt.Sprintf("%s (%d)", locales.VideoLoadMoreProjects(), remaining),
+									design.ButtonSecondary,
+									p,
+								).Label("video-gallery-load-more").OnClick(func() {
+									st.mu.Lock()
+									st.VisibleLimit += 12
+									st.mu.Unlock()
+									st.bump(s)
+								})
+							})
+						}
 					})
-				})
-			return
-		}
-
-		if visibleLimit <= 0 {
-			visibleLimit = 12
-		}
-		visible := filtered
-		remaining := 0
-		if len(filtered) > visibleLimit {
-			visible = filtered[:visibleLimit]
-			remaining = len(filtered) - visibleLimit
-		}
-
-		components.ScrollContainer(p, func() {
-			myui.Column().
-				Label("video-gallery-grid").
-				Style(
-					style.Width(style.Percent(100)),
-					style.Padding(24),
-					style.Gap(16),
-				).
-				Children(func() {
-					const cols = 4
-					for rowStart := 0; rowStart < len(visible); rowStart += cols {
-						rowEnd := min(rowStart+cols, len(visible))
-						myui.Row().
-							Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).
-							Children(func() {
-								for i := rowStart; i < rowEnd; i++ {
-									renderDollyProjectCard(p, s, st, visible[i])
-								}
-							})
-					}
-
-					if remaining > 0 {
-						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center), style.PaddingTop(4)).Children(func() {
-							components.ActionButton(
-								fmt.Sprintf("%s (%d)", locales.VideoLoadMoreProjects(), remaining),
-								components.ButtonSecondary,
-								p,
-							).Label("video-gallery-load-more").OnClick(func() {
-								st.mu.Lock()
-								st.VisibleLimit += 12
-								st.mu.Unlock()
-								st.bump(s)
-							})
-						})
-					}
-				})
+			})
 		}).Style(style.Grow(1), style.MinHeight(0))
+	}, func() {
+		myui.Column().
+			Label("video-empty-state").
+			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
+			Children(func() {
+				myui.Box().Style(style.Width(420)).Children(func() {
+					design.EmptyCard(
+						locales.VideoNoMatchingDollyProjects(),
+						locales.VideoClearYourSearchFilter(),
+						locales.VideoNewProject(),
+						"",
+						func() {
+							st.mu.Lock()
+							st.NewDialogOpen = true
+							st.mu.Unlock()
+							st.bump(s)
+						},
+						p,
+					)
+				})
+			})
 	})
 }
 
-func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *Page, entry *dollyCatalogEntry) {
+func renderDollyProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *dollyCatalogEntry) {
 	item := entry
 	cardAttrs := []style.Attr{
 		style.Width(288),
@@ -383,7 +444,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *Page, entr
 						).
 						Children(func() {
 							myui.Text(formatDollyDuration(item.DurationSecs)).Style(
-								style.Font(components.DefaultTypography.Mono),
+								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(11),
 								style.FontWeight(500),
 								style.TextColor(p.OnAccent),
@@ -401,7 +462,7 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *Page, entr
 				).
 				Children(func() {
 					myui.Text(item.Name).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13.5),
 						style.FontWeight(500),
 						style.TextColor(p.Ink),
@@ -409,14 +470,14 @@ func renderDollyProjectCard(p components.Palette, s *shell.Shell, st *Page, entr
 					)
 					myui.Box().Style(style.Height(34), style.Overflow(style.Clip)).Children(func() {
 						myui.Text(item.Blurb).Style(
-							style.Font(components.DefaultTypography.Sans),
+							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
 							style.FontWeight(400),
 							style.TextColor(p.Muted),
 						)
 					})
 					myui.Textf("%d×%d · %dfps", item.Width, item.Height, item.FPS).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
 						style.FontWeight(400),
 						style.TextColor(p.Faint),

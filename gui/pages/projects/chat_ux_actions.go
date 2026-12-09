@@ -8,15 +8,15 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/biz/chat"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderChatContextTelemetryDock(p components.Palette, s *shell.Shell, pg *Page) {
+func renderChatContextTelemetryDock(p design.Palette, s *shell.Shell, pg *Page) {
 	myui.Dynamic(func() {
 		if s != nil {
 			shell.TrackSeqSig(s.SessionsSeq)
@@ -33,7 +33,7 @@ func renderChatContextTelemetryDock(p components.Palette, s *shell.Shell, pg *Pa
 	})
 }
 
-func renderTopBarContextPctPill(p components.Palette, s *shell.Shell, pg *Page, activeRepo *RepoEntry) {
+func renderTopBarContextPctPill(p design.Palette, s *shell.Shell, pg *Page, activeRepo *RepoEntry) {
 	if activeRepo == nil {
 		return
 	}
@@ -85,7 +85,7 @@ func attachChatSelectionCapture(el myui.Element, s *shell.Shell, pg *Page, opts 
 	})
 }
 
-func renderChatSelectionToolbar(p components.Palette, s *shell.Shell, pg *Page) {
+func renderChatSelectionToolbar(p design.Palette, s *shell.Shell, pg *Page) {
 	ux := chatUXFor(pg)
 	ux.mu.Lock()
 	sel := ux.selectionText
@@ -159,7 +159,7 @@ func ensureRateLimitCountdown(s *shell.Shell, pg *Page, seq int64, secs int) int
 	return rem
 }
 
-func renderEnhancedChatErrorBanner(p components.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
+func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	kind := ClassifyChatError(ev.Text)
 	badge := string(kind)

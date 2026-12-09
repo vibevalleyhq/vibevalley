@@ -17,18 +17,18 @@ import (
 	myi18n "github.com/egoist/mygo/i18n"
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	guiui "vibevalley.dev/vibevalley/gui/components/ui"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
+	"vibevalley.dev/vibevalley/gui/state"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -75,13 +75,14 @@ var DefaultNavItems = []NavItem{
 	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", LabelFn: locales.WebBasePlaceSettingsLabel, Group: "bottom"},
 }
 
-// Shell owns reactive window-level workbench state without importing internal/desktop/views.
+// Shell owns reactive window-level workbench state without importing gui/desktop.
 type Shell struct {
 	mu sync.RWMutex
 
+	Store        *state.Store
 	Bridge       *bridge.Bridge
 	Host         *platform.Host
-	Env          *components.Environment
+	Env          *design.Environment
 	Applets      *platform.AppletRegistry
 	Updater      *updater.Updater
 	UpdateState  updater.UpdateSnapshot
@@ -89,7 +90,7 @@ type Shell struct {
 	Island       *island.IslandController
 	Toasts       *widgets.ToastStack
 	Workspace    *workspace.Layout
-	ExtraOverlay func(p components.Palette)
+	ExtraOverlay func(p design.Palette)
 	tasks        *kitcore.TaskGroup
 
 	// Reactive UI signals driving fine-grained updates in mygo@v1.0.0-beta.4.
@@ -199,28 +200,36 @@ func NewShellWithOptions(b *bridge.Bridge, host *platform.Host, dark bool, opts 
 		splitRatio = loadedPrefs.SplitRatio
 	}
 	connStatus, _ := b.Status()
+	st := state.NewStoreWithBridge(b, dark, func(fn func()) {
+		if host != nil && host.MainWindow() != nil {
+			host.Update(fn)
+			return
+		}
+		fn()
+	})
 	sh := &Shell{
+		Store:           st,
 		Bridge:          b,
 		Host:            host,
-		Env:             components.NewEnvironment(dark),
+		Env:             st.Env,
 		Applets:         platform.NewAppletRegistry(),
 		Voice:           NewVoiceController(),
 		Toasts:          widgets.NewToastStack(),
 		Workspace:       &workspace.Layout{},
 		tasks:           kitcore.NewTaskGroup(context.Background()),
-		Rev:             myui.NewSignal[uint64](1),
-		BoardSeq:        myui.NewSignal[int64](b.Board().Seq),
-		SessionsSeq:     myui.NewSignal[int64](b.Sessions().Seq),
-		CollabSeq:       myui.NewSignal[int64](b.Collab().Seq),
-		InboxSeq:        myui.NewSignal[int64](b.Inbox().Seq),
-		OpsSeq:          myui.NewSignal[int64](b.Ops().Seq),
-		FarmSeq:         myui.NewSignal[int64](b.Farm().Seq),
+		Rev:             st.Rev,
+		BoardSeq:        st.BoardSeq,
+		SessionsSeq:     st.SessionSeq,
+		CollabSeq:       st.CollabSeq,
+		InboxSeq:        st.InboxSeq,
+		OpsSeq:          st.OpsSeq,
+		FarmSeq:         st.FarmSeq,
 		RouteSig:        myui.NewSignal[RouteID](RouteBoard),
 		SidebarSig:      myui.NewSignal[bool](sidebarOpen),
 		SplitSig:        myui.NewSignal[bool](splitPaneOpen),
 		SplitRatioSig:   myui.NewSignal[float32](splitRatio),
 		SplitPercentSig: myui.NewSignal[float32](splitRatio * 100),
-		ConnSig:         myui.NewSignal[bridge.ConnectionStatus](connStatus),
+		ConnSig:         st.ConnStatus,
 		ChromeRev:       myui.NewSignal[uint64](1),
 		ShortcutsOpen:   myui.NewSignal[bool](false),
 		Route:           RouteBoard,
@@ -372,114 +381,6 @@ func (s *Shell) SyncFromAppLocale(tag string) {
 	}
 }
 
-// OpenIslandTarget focuses the main window (dispatching onto the UI main thread when called
-// from the background island stdout reader goroutine) and navigates to the clicked Dynamic Island target.
-func (s *Shell) OpenIslandTarget(issueID string) {
-	if s == nil {
-		return
-	}
-	id := strings.TrimSpace(issueID)
-	if id == "" {
-		return
-	}
-	if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil && myui.Current() == nil {
-		s.Host.Update(func() {
-			s.openIslandTargetOnMain(id)
-		})
-		return
-	}
-	s.openIslandTargetOnMain(id)
-}
-
-func (s *Shell) openIslandTargetOnMain(id string) {
-	if s.Host != nil {
-		s.Host.FocusMainWindow()
-	}
-	target := s.resolveIslandClickTarget(id)
-	if s.OnOpenIslandTarget != nil {
-		s.OnOpenIslandTarget(target)
-		return
-	}
-	switch target.Kind {
-	case island.IslandTargetInbox:
-		s.Navigate(string(RouteInbox))
-	case island.IslandTargetWorkspaceSession:
-		s.Navigate(string(RouteProjects) + "/" + target.SessionID)
-	case island.IslandTargetChannel:
-		s.Navigate(string(RouteChannels) + "/" + target.ChannelID)
-	case island.IslandTargetOrchestrator:
-		s.Navigate(string(RouteChannels))
-	case island.IslandTargetSessionRun:
-		s.Navigate(string(RouteSessions) + "/" + target.SessionID)
-	default:
-		s.Navigate(string(RouteBoard) + "/" + target.IssueID)
-	}
-	s.Bump()
-}
-
-func (s *Shell) resolveIslandClickTarget(id string) island.IslandClickTarget {
-	if id == "inbox" || id == "voice:active" {
-		return island.IslandClickTarget{Kind: island.IslandTargetInbox}
-	}
-	if s.Island != nil {
-		if cached, ok := s.Island.ResolveTarget(id); ok {
-			return cached
-		}
-	}
-	if s.Bridge != nil {
-		if sessions := s.Bridge.Sessions(); sessions != nil {
-			for _, sess := range sessions.Sessions {
-				if string(sess.Id) == id {
-					return island.ClickTargetForSession(sess)
-				}
-			}
-		}
-		if board := s.Bridge.Board(); board != nil {
-			for _, iss := range board.Issues {
-				if string(iss.Id) == id || fmt.Sprintf("%d", iss.Number) == id || fmt.Sprintf("i%d", iss.Number) == id {
-					return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: string(iss.Id)}
-				}
-			}
-		}
-	}
-	if strings.HasPrefix(id, "sess") || strings.Contains(id, ":") {
-		return island.IslandClickTarget{Kind: island.IslandTargetSessionRun, SessionID: id}
-	}
-	return island.IslandClickTarget{Kind: island.IslandTargetIssue, IssueID: id}
-}
-
-// SyncIsland projects the latest StateFeed slices and Voice state into the Dynamic Island controller.
-func (s *Shell) SyncIsland() island.GlancePulse {
-	if s == nil || s.Island == nil || s.Bridge == nil {
-		return island.GlancePulse{Kind: island.PulseNone}
-	}
-	s.mu.RLock()
-	isEn := s.Locale == protocol.LocaleEn
-	s.mu.RUnlock()
-	glance, targets := island.BuildGlanceAndTargetsFromSlices(
-		s.Bridge.Board(),
-		s.Bridge.Sessions(),
-		s.Bridge.Inbox(),
-		s.Voice != nil && s.Voice.Snapshot().Active,
-		s.Island.Settings(),
-		isEn,
-	)
-	s.Island.RecordTargets(targets)
-	return s.Island.ApplyGlance(glance)
-}
-
-func advanceSeqSignal(sig *myui.Signal[int64], next int64) {
-	if sig == nil {
-		return
-	}
-	cur := sig.Get()
-	if next > cur {
-		sig.Set(next)
-		return
-	}
-	sig.Set(cur + 1)
-}
-
 func (s *Shell) syncConnSignal() {
 	if s == nil || s.Bridge == nil || s.ConnSig == nil {
 		return
@@ -518,25 +419,8 @@ func (s *Shell) BumpSlice(mask protocol.SliceMask) {
 	if s == nil {
 		return
 	}
-	if s.Bridge != nil {
-		if mask.Contains(protocol.SliceKindBoard) {
-			advanceSeqSignal(s.BoardSeq, s.Bridge.Board().Seq)
-		}
-		if mask.Contains(protocol.SliceKindSessions) {
-			advanceSeqSignal(s.SessionsSeq, s.Bridge.Sessions().Seq)
-		}
-		if mask.Contains(protocol.SliceKindCollab) {
-			advanceSeqSignal(s.CollabSeq, s.Bridge.Collab().Seq)
-		}
-		if mask.Contains(protocol.SliceKindInbox) {
-			advanceSeqSignal(s.InboxSeq, s.Bridge.Inbox().Seq)
-		}
-		if mask.Contains(protocol.SliceKindOps) {
-			advanceSeqSignal(s.OpsSeq, s.Bridge.Ops().Seq)
-		}
-		if mask.Contains(protocol.SliceKindFarm) {
-			advanceSeqSignal(s.FarmSeq, s.Bridge.Farm().Seq)
-		}
+	if s.Store != nil {
+		s.Store.AdvanceSlice(mask)
 	}
 	s.syncConnSignal()
 	if mask == protocol.SliceMaskEmpty && s.ChromeRev != nil {
@@ -821,6 +705,9 @@ func (s *Shell) SetTheme(choice string) {
 		dark = platform.DetectCapabilities().SystemDark
 	}
 	s.Env.SetDark(dark)
+	if s.Store != nil && s.Store.Dark != nil {
+		s.Store.Dark.Set(dark)
+	}
 	s.mu.Unlock()
 	s.BumpChrome()
 }
@@ -992,7 +879,7 @@ func (s *Shell) View() {
 			OnShortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) }).
 			OnShortcut(myui.Cmd, myui.KeyJ, func() { s.TriggerQuickSwitcher() }).
 			OnShortcut(0, myui.KeyEscape, func() { s.Env.Layers.HandleEscape(); s.BumpChrome() })
-		guiui.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
+		design.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
 			Children(func() {
 				if ok.opening {
 					s.renderOpeningView(p)
@@ -1069,7 +956,7 @@ func (s *Shell) View() {
 											s.RenderSplitPane(s)
 										} else {
 											myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
-												components.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
+												design.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
 											})
 										}
 									})
@@ -1092,7 +979,7 @@ func (s *Shell) View() {
 								renderMainPane()
 								return
 							}
-							components.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
+							design.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
 								Limits(myui.SplitLimits{FirstMin: ResponsiveMinMainReadingWidth, SecondMin: 240}).
 								Reset(defaultSplitRatio * 100).
 								Label("shell-split-pane")
@@ -1132,7 +1019,7 @@ func (s *Shell) View() {
 	})
 }
 
-func (s *Shell) renderOpeningView(p components.Palette) {
+func (s *Shell) renderOpeningView(p design.Palette) {
 	myui.Column().
 		Label("opening-view").
 		Style(
@@ -1145,16 +1032,16 @@ func (s *Shell) renderOpeningView(p components.Palette) {
 			style.Background(p.Page),
 		).
 		Children(func() {
-			components.AgentAvatar("owner", "owner", 52, p)
+			design.AgentAvatar("owner", "owner", 52, p)
 			myui.Text("VibeValley").Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(components.DefaultTypography.Size2XL.Size),
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(design.DefaultTypography.Size2XL.Size),
 				style.FontWeight(600),
 				style.TextColor(p.Ink),
 			)
 			myui.Text(locales.ShellStartingNativeWorkspace()).Style(
-				style.Font(components.DefaultTypography.Sans),
-				style.FontSize(components.DefaultTypography.SizeSM.Size),
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(design.DefaultTypography.SizeSM.Size),
 				style.TextColor(p.Muted),
 			)
 		})
@@ -1191,7 +1078,7 @@ func (s *Shell) navItemTitle(it NavItem) string {
 	return it.Label
 }
 
-func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionStatus, compact bool) {
+func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
 	railW := fullRailWidth
 	if compact {
 		railW = compactRailWidth
@@ -1288,7 +1175,7 @@ func (s *Shell) renderRail(p components.Palette, connStatus bridge.ConnectionSta
 		})
 }
 
-func (s *Shell) renderRailDivider(p components.Palette, marginTop, marginBottom float32, compact bool) {
+func (s *Shell) renderRailDivider(p design.Palette, marginTop, marginBottom float32, compact bool) {
 	divW := float32(32)
 	if compact {
 		divW = 24
@@ -1308,7 +1195,7 @@ func (s *Shell) renderRailDivider(p components.Palette, marginTop, marginBottom 
 	myui.Box().Style(attrs...)
 }
 
-func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.ConnectionStatus, compact bool) {
+func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
 	active := s.Route == RouteDashboard || s.Route == RouteInbox
 	title := locales.WebBasePlaceDashboardLabel()
 	if title == "" {
@@ -1323,7 +1210,7 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 		style.Direction(style.Vertical),
 		style.Width(slotW), style.Height(slotH), style.PaddingX(2), style.NoShrink(true),
 		style.Align(style.Center), style.Justify(style.Center), style.Gap(2),
-		style.Radius(components.DefaultRadii.LG), style.Cursor(style.CursorPointer),
+		style.Radius(design.DefaultRadii.LG), style.Cursor(style.CursorPointer),
 	}
 	textColor := p.OnRail.Alpha(0.65)
 	if active {
@@ -1353,7 +1240,7 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 				)
 			}
 			myui.Box().Style(style.Width(avSz), style.Height(avSz), style.NoShrink(true)).Children(func() {
-				components.AgentAvatar("owner", "owner", avSz, p)
+				design.AgentAvatar("owner", "owner", avSz, p)
 				myui.Box().Style(
 					style.Position(style.Absolute), style.Right(-2), style.Bottom(-2),
 					style.Width(12), style.Height(12), style.Radius(6),
@@ -1361,10 +1248,10 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 				)
 			})
 			if !compact {
-				components.EllipsisText(
+				design.EllipsisText(
 					title,
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(components.DefaultTypography.Size2XS.Size),
+					style.Font(design.DefaultTypography.Sans),
+					style.FontSize(design.DefaultTypography.Size2XS.Size),
 					style.FontWeight(400),
 					style.TextColor(textColor),
 					style.MaxWidth(60),
@@ -1373,7 +1260,7 @@ func (s *Shell) renderRailHeroSlot(p components.Palette, connStatus bridge.Conne
 		})
 }
 
-func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, p components.Palette) {
+func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, p design.Palette) {
 	active := s.navItemActive(it)
 	title := s.navItemTitle(it)
 	targetPath := it.Path
@@ -1389,7 +1276,7 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 		style.Direction(style.Vertical),
 		style.Width(slotW), style.Height(slotH), style.PaddingX(2), style.NoShrink(true),
 		style.Align(style.Center), style.Justify(style.Center), style.Gap(2),
-		style.Radius(components.DefaultRadii.LG), style.Cursor(style.CursorPointer),
+		style.Radius(design.DefaultRadii.LG), style.Cursor(style.CursorPointer),
 	}
 	iconColor := p.OnRail.Alpha(0.65)
 	textColor := p.OnRail.Alpha(0.65)
@@ -1413,14 +1300,14 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 					style.Width(2), style.Height(16), style.Radius(1), style.Background(p.Accent),
 				)
 			}
-			components.Icon(it.Icon, iconSz, iconColor)
+			design.Icon(it.Icon, iconSz, iconColor)
 			if !compact {
 				// VV-058: Lock rail nav label to constant Medium weight to prevent layout shift on active switch.
-				components.EllipsisText(
+				design.EllipsisText(
 					title,
-					style.Font(components.DefaultTypography.Sans),
-					style.FontSize(components.DefaultTypography.Size2XS.Size),
-					style.FontWeight(style.Weight(components.FontWeightMedium)),
+					style.Font(design.DefaultTypography.Sans),
+					style.FontSize(design.DefaultTypography.Size2XS.Size),
+					style.FontWeight(style.Weight(design.FontWeightMedium)),
 					style.TextColor(textColor),
 					style.MaxWidth(60),
 				)
@@ -1429,11 +1316,11 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 		})
 }
 
-func (s *Shell) renderDefaultPlaceholder(p components.Palette) {
+func (s *Shell) renderDefaultPlaceholder(p design.Palette) {
 	myui.Box().Style(style.Grow(1), style.Padding(24)).Children(func() {
 		myui.Text(routeDisplayName(s.Route)).Style(
-			style.Font(components.DefaultTypography.Sans),
-			style.FontSize(components.DefaultTypography.SizeXL.Size),
+			style.Font(design.DefaultTypography.Sans),
+			style.FontSize(design.DefaultTypography.SizeXL.Size),
 			style.FontWeight(500),
 			style.TextColor(p.Ink),
 		)

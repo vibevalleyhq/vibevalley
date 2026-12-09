@@ -6,16 +6,16 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	mymd "github.com/egoist/mygo/ui/markdown"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/kit/chart"
 	"vibevalley.dev/vibevalley/kit/dolly"
-	"vibevalley.dev/vibevalley/kit/ui/components"
-	"vibevalley.dev/vibevalley/kit/ui/surfaces"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderNotesMarkdownPane(p components.Palette, s *shell.Shell, st *Page, source string) {
-	opts := surfaces.PapertrailsMarkdownOptions(p)
+func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source string) {
+	opts := widgets.PapertrailsMarkdownOptions(p)
 	if st != nil && st.OnOpenMarkdownLink != nil {
 		cb := st.OnOpenMarkdownLink
 		opts.OnLink = func(url string) { cb(s, url) }
@@ -33,16 +33,16 @@ func renderNotesMarkdownPane(p components.Palette, s *shell.Shell, st *Page, sou
 		})
 }
 
-func renderNotesChartPane(p components.Palette, _ *shell.Shell, spec chart.ChartSpec) {
+func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec) {
 	specCopy := spec
 	myui.Column().
 		Label("notes-chart-pane").
 		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(p.Page)).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Tag("kit/chart", components.TagToneInfo, p)
+				design.Tag("kit/chart", design.TagToneInfo, p)
 				myui.Text(locales.NotesInlineGpuChartPreview()).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(600),
 					style.TextColor(p.Ink),
@@ -51,14 +51,14 @@ func renderNotesChartPane(p components.Palette, _ *shell.Shell, spec chart.Chart
 			myui.Column().
 				Style(
 					style.Grow(1),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					surfaces.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ surfaces.CameraState) {
+					widgets.ChartHost(p, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
 						_, _ = chart.PaintSpec(painter, &specCopy, &chart.PainterOptions{
 							Viewport:       viewport,
 							Fit:            true,
@@ -71,7 +71,7 @@ func renderNotesChartPane(p components.Palette, _ *shell.Shell, spec chart.Chart
 }
 
 func renderNotesDollyPane(
-	p components.Palette,
+	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 	spec dolly.DollySceneSpec,
@@ -86,9 +86,9 @@ func renderNotesDollyPane(
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					components.Tag("kit/dolly", components.TagToneInfo, p)
+					design.Tag("kit/dolly", design.TagToneInfo, p)
 					myui.Textf("%s · t=%.2fs", locales.NotesDolly2dStage(), tSecs).Style(
-						style.Font(components.DefaultTypography.Sans),
+						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
 						style.FontWeight(600),
 						style.TextColor(p.Ink),
@@ -99,7 +99,7 @@ func renderNotesDollyPane(
 					if playing {
 						playLabel = locales.CommonPause()
 					}
-					components.ActionButton(playLabel, components.ButtonSecondary, p).
+					design.ActionButton(playLabel, design.ButtonSecondary, p).
 						Label("notes-dolly-toggle").
 						OnClick(func() {
 							st.mu.Lock()
@@ -107,7 +107,7 @@ func renderNotesDollyPane(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-					components.ActionButton(locales.NotesStep025s(), components.ButtonSecondary, p).
+					design.ActionButton(locales.NotesStep025s(), design.ButtonSecondary, p).
 						Label("notes-dolly-step").
 						OnClick(func() {
 							st.mu.Lock()
@@ -123,21 +123,21 @@ func renderNotesDollyPane(
 			myui.Column().
 				Style(
 					style.Grow(1),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Page),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					surfaces.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ surfaces.CameraState) {
+					widgets.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
 						dolly.PaintFrame(painter, viewport, &specCopy, tSecs, dark)
 					})
 				})
 		})
 }
 
-func renderNotesMediaTopBar(p components.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeVersion int64) {
+func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, activeVersion int64) {
 	myui.Row().
 		Label("notes-media-topbar").
 		DragWindow().
@@ -154,9 +154,9 @@ func renderNotesMediaTopBar(p components.Palette, s *shell.Shell, st *Page, acti
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				components.Icon("video", 14, p.Muted)
+				design.Icon("video", 14, p.Muted)
 				myui.Text(activeEntry.Title).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
 					style.FontWeight(500),
 					style.TextColor(p.Ink),
@@ -165,21 +165,21 @@ func renderNotesMediaTopBar(p components.Palette, s *shell.Shell, st *Page, acti
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				myui.Textf(locales.NotesVD(), activeVersion).Style(
-					style.Font(components.DefaultTypography.Sans),
+					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
 					style.TextColor(p.Faint),
 					style.SingleLine(true),
 				)
-				components.IconButton("clock", locales.NotesHistory(), false, p).OnClick(func() {
+				design.IconButton("clock", locales.NotesHistory(), false, p).OnClick(func() {
 					st.loadHistoryRPC(s, activeEntry.ID)
 				})
-				components.IconButton("thread", locales.NotesComments(), false, p).OnClick(func() {
+				design.IconButton("thread", locales.NotesComments(), false, p).OnClick(func() {
 					st.mu.Lock()
 					st.ActiveTab = notesTabMarkdown
 					st.mu.Unlock()
 					st.bump(s)
 				})
-				components.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
+				design.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
 					st.mu.Lock()
 					st.MoreMenuOpen = !st.MoreMenuOpen
 					st.mu.Unlock()
@@ -189,7 +189,7 @@ func renderNotesMediaTopBar(p components.Palette, s *shell.Shell, st *Page, acti
 		})
 }
 
-func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ noteEntry) {
+func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntry) {
 	st.mu.Lock()
 	subTab := st.MediaSubTab
 	if subTab == "" {
@@ -231,7 +231,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 		Children(func() {
 			// Sub-tabs row: "媒体记录 3 | 文件 0" on left, "02:22" on right
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				components.SegmentedControl([]components.SegmentedOption{
+				design.SegmentedControl([]design.SegmentedOption{
 					{ID: "records", TestLabel: "media-subtab-records", Label: locales.NotesMedia3()},
 					{ID: "files", TestLabel: "media-subtab-files", Label: locales.NotesFiles0()},
 				}, subTab, func(id string) {
@@ -241,7 +241,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 					st.bump(s)
 				}, p)
 				myui.Text("02:22").Style(
-					style.Font(components.DefaultTypography.Mono),
+					style.Font(design.DefaultTypography.Mono),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 				)
@@ -253,7 +253,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 			}
 
 			myui.Text("后端网关压测数据复盘、控制台请假流改版与 12 月集中入职行政筹备").Style(
-				style.Font(components.DefaultTypography.Sans),
+				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
 				style.TextColor(p.Muted),
 			)
@@ -263,7 +263,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 				Label("media-record-video-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Side),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -280,28 +280,28 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 					).Children(func() {
 						myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 							myui.Box().Style(
-								style.Width(28), style.Height(28), style.Radius(components.DefaultRadii.MD),
+								style.Width(28), style.Height(28), style.Radius(design.DefaultRadii.MD),
 								style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 								style.Align(style.Center), style.Justify(style.Center),
 							).Children(func() {
-								components.Icon("video", 13.5, p.Accent)
+								design.Icon("video", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
 								myui.Text("Q4 第八周研发与人事联合例会").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+									style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 								myui.Text("视频 · weekly-sync.mp4").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+									style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text("01:34").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text("01:34").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							playIcon := "play"
 							playLbl := locales.NotesPreview()
 							if vidPlaying {
 								playIcon = "stop"
 								playLbl = locales.NotesPause2()
 							}
-							components.ActionButtonWithIcon(playIcon, playLbl, components.ButtonSecondary, p).Label("media-video-play").OnClick(func() {
+							design.ActionButtonWithIcon(playIcon, playLbl, design.ButtonSecondary, p).Label("media-video-play").OnClick(func() {
 								st.mu.Lock()
 								st.MediaVideoPlaying = !st.MediaVideoPlaying
 								st.mu.Unlock()
@@ -312,9 +312,9 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(p.Page)).Children(func() {
 						for _, ln := range videoLines {
 							myui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
-								myui.Text(ln.text).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
+								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
+								myui.Text(ln.text).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
 							})
 						}
 					})
@@ -325,7 +325,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 				Label("media-record-audio-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Side),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -342,34 +342,34 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 					).Children(func() {
 						myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 							myui.Box().Style(
-								style.Width(28), style.Height(28), style.Radius(components.DefaultRadii.MD),
+								style.Width(28), style.Height(28), style.Radius(design.DefaultRadii.MD),
 								style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 								style.Align(style.Center), style.Justify(style.Center),
 							).Children(func() {
-								components.Icon("call", 13.5, p.Accent)
+								design.Icon("call", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
 								myui.Text("控制台审批体验走查语音片段").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+									style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 								myui.Text("音频 · console-review.m4a").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+									style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text("00:48").Style(style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text("00:48").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
 							playIcon := "play"
 							playLbl := locales.NotesPlay()
 							if audPlaying {
 								playIcon = "stop"
 								playLbl = locales.NotesPause()
 							}
-							components.ActionButtonWithIcon(playIcon, playLbl, components.ButtonSecondary, p).Label("media-audio-play").OnClick(func() {
+							design.ActionButtonWithIcon(playIcon, playLbl, design.ButtonSecondary, p).Label("media-audio-play").OnClick(func() {
 								st.mu.Lock()
 								st.MediaAudioPlaying = !st.MediaAudioPlaying
 								playingNow := st.MediaAudioPlaying
 								st.mu.Unlock()
 								if s != nil && s.Toasts != nil && playingNow {
-									s.Toasts.Push(time.Now(), locales.NotesAudioPreview(), "console-review.m4a (00:48)", components.TagToneInfo, 2*time.Second)
+									s.Toasts.Push(time.Now(), locales.NotesAudioPreview(), "console-review.m4a (00:48)", design.TagToneInfo, 2*time.Second)
 								}
 								st.bump(s)
 							})
@@ -378,9 +378,9 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(p.Page)).Children(func() {
 						for _, ln := range audioLines {
 							myui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(components.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
-								myui.Text(ln.text).Style(style.Grow(1), style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
+								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
+								myui.Text(ln.text).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
 							})
 						}
 					})
@@ -391,7 +391,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 				Label("media-record-image-card").
 				Style(
 					style.Width(style.Percent(100)),
-					style.Radius(components.DefaultRadii.LG),
+					style.Radius(design.DefaultRadii.LG),
 					style.Background(p.Side),
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
@@ -401,46 +401,46 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 					myui.Column().Style(style.Padding(12, 14, 10, 14), style.Gap(8)).Children(func() {
 						myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 							myui.Box().Style(
-								style.Width(28), style.Height(28), style.Radius(components.DefaultRadii.MD),
+								style.Width(28), style.Height(28), style.Radius(design.DefaultRadii.MD),
 								style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 								style.Align(style.Center), style.Justify(style.Center),
 							).Children(func() {
-								components.Icon("media", 13.5, p.Accent)
+								design.Icon("media", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
 								myui.Text("控制台审批台走查采样截图").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+									style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
 								myui.Text("图片").Style(
-									style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+									style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						})
 						myui.Text("归一化坐标批注层 (与控制台整改清单实时双向关联)").Style(
-							style.Font(components.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
 
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text("未解决 1/2").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text("未解决 1/2").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								hideLbl := locales.NotesHidePins()
 								if hideAnn {
 									hideLbl = locales.NotesShowPins()
 								}
-								components.ActionButton(hideLbl, components.ButtonGhost, p).Label("media-ann-hide").OnClick(func() {
+								design.ActionButton(hideLbl, design.ButtonGhost, p).Label("media-ann-hide").OnClick(func() {
 									st.mu.Lock()
 									st.MediaHideAnnotations = !st.MediaHideAnnotations
 									st.mu.Unlock()
 									st.bump(s)
 								})
-								components.ActionButton(locales.NotesUnresolved(), components.ButtonGhost, p).Label("media-ann-unresolved").OnClick(func() {
+								design.ActionButton(locales.NotesUnresolved(), design.ButtonGhost, p).Label("media-ann-unresolved").OnClick(func() {
 									st.mu.Lock()
 									st.MediaUnresolvedOnly = !st.MediaUnresolvedOnly
 									st.mu.Unlock()
 									st.bump(s)
 								})
-								boxBtnKind := components.ButtonGhost
+								boxBtnKind := design.ButtonGhost
 								if boxSelect {
-									boxBtnKind = components.ButtonSecondary
+									boxBtnKind = design.ButtonSecondary
 								}
-								components.ActionButton(locales.NotesBoxAnnotate(), boxBtnKind, p).Label("media-ann-box").OnClick(func() {
+								design.ActionButton(locales.NotesBoxAnnotate(), boxBtnKind, p).Label("media-ann-box").OnClick(func() {
 									st.mu.Lock()
 									st.MediaBoxSelectMode = !st.MediaBoxSelectMode
 									st.mu.Unlock()
@@ -514,7 +514,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 										p1Bg = p.Berry
 									}
 									myui.ButtonBase().Label("media-pin-1").Style(
-										style.Width(20), style.Height(20), style.Radius(components.DefaultRadii.LG),
+										style.Width(20), style.Height(20), style.Radius(design.DefaultRadii.LG),
 										style.Background(p1Bg), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
 									).OnClick(func() {
 										st.mu.Lock()
@@ -522,11 +522,11 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 										st.mu.Unlock()
 										st.bump(s)
 									}).Children(func() {
-										myui.Text("1").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
+										myui.Text("1").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
 									})
 									if !unresolvedOnly {
 										myui.ButtonBase().Label("media-pin-2").Style(
-											style.Width(20), style.Height(20), style.Radius(components.DefaultRadii.LG),
+											style.Width(20), style.Height(20), style.Radius(design.DefaultRadii.LG),
 											style.Background(p.Accent), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer),
 										).OnClick(func() {
 											st.mu.Lock()
@@ -534,7 +534,7 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 											st.mu.Unlock()
 											st.bump(s)
 										}).Children(func() {
-											myui.Text("2").Style(style.Font(components.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
+											myui.Text("2").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
 										})
 									}
 								})
@@ -543,14 +543,14 @@ func renderNotesMediaView(p components.Palette, s *shell.Shell, st *Page, _ note
 
 					// Bottom pin summary pills
 					myui.Row().Style(style.Padding(10, 14, 10, 14), style.Gap(10), style.Align(style.Center)).Children(func() {
-						components.ActionButton("1 侧栏部门切换高亮偏弱", components.ButtonGhost, p).Label("media-pin-legend-1").OnClick(func() {
+						design.ActionButton("1 侧栏部门切换高亮偏弱", design.ButtonGhost, p).Label("media-pin-legend-1").OnClick(func() {
 							st.mu.Lock()
 							st.MediaSelectedPin = 1
 							st.mu.Unlock()
 							st.bump(s)
 						})
 						if !unresolvedOnly {
-							components.ActionButton("2 顶部操作按钮尺寸协调", components.ButtonGhost, p).Label("media-pin-legend-2").OnClick(func() {
+							design.ActionButton("2 顶部操作按钮尺寸协调", design.ButtonGhost, p).Label("media-pin-legend-2").OnClick(func() {
 								st.mu.Lock()
 								st.MediaSelectedPin = 2
 								st.mu.Unlock()

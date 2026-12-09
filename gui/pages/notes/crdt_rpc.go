@@ -8,11 +8,11 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/crdt"
-	"vibevalley.dev/vibevalley/kit/ui/widgets"
 	wb "vibevalley.dev/vibevalley/kit/whiteboard"
 	"vibevalley.dev/vibevalley/locales"
 )
