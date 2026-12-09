@@ -1190,15 +1190,12 @@ func renderCompanionGitDiff(
 					})
 
 					lines := widgets.ComputeLineDiff(diffOldText, diffNewText)
-					if diffMode == widgets.DiffSplit {
-						renderSideBySideDiff(p, activeChange.Path, lines)
-					} else {
-						widgets.DiffView(p, widgets.DiffViewOptions{
-							Title: activeChange.Path,
-							Mode:  widgets.DiffUnified,
-							Lines: lines,
-						})
-					}
+					widgets.DiffView(p, widgets.DiffViewOptions{
+						Title:        activeChange.Path,
+						Mode:         diffMode,
+						Lines:        lines,
+						ContextLines: 3,
+					}).Label("projects-diff-view")
 				} else if repo.Commits == 0 {
 					emptyTitle := "Empty Git repository · No commits or changes yet"
 					if zh {
@@ -1217,70 +1214,6 @@ func renderCompanionGitDiff(
 					)
 				}
 			})
-		})
-}
-
-func renderSideBySideDiff(p components.Palette, title string, lines []widgets.DiffLine) {
-	myui.Column().
-		Label("projects-split-diff").
-		Style(
-			style.Background(p.Page),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Radius(components.DefaultRadii.MD),
-			style.Overflow(style.Clip),
-		).
-		Children(func() {
-			myui.Row().Style(style.Height(26), style.PaddingX(10), style.Align(style.Center), style.Background(p.Side)).Children(func() {
-				myui.Text(title+" · Split").Style(
-					style.Font(components.DefaultTypography.Mono),
-					style.FontSize(11),
-					style.TextColor(p.Muted),
-				)
-			})
-			components.Divider(p)
-			for _, line := range lines {
-				l := line
-				leftBg, rightBg := style.Transparent, style.Transparent
-				leftText, rightText := "", ""
-				switch l.Kind {
-				case widgets.DiffRemoved:
-					leftBg = p.RemovedBg
-					leftText = "- " + l.Text
-				case widgets.DiffAdded:
-					rightBg = p.AddedBg
-					rightText = "+ " + l.Text
-				default:
-					leftText = "  " + l.Text
-					rightText = "  " + l.Text
-				}
-				myui.Row().Style(style.Width(style.Percent(100))).Children(func() {
-					myui.Box().Style(
-						style.Width(style.Percent(50)),
-						style.Padding(2, 6, 2, 6),
-						style.Background(leftBg),
-						style.BorderWidth(0, 1, 0, 0),
-						style.BorderColor(p.Line),
-					).Children(func() {
-						myui.Text(leftText).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.TextColor(p.Ink),
-						)
-					})
-					myui.Box().Style(
-						style.Width(style.Percent(50)),
-						style.Padding(2, 6, 2, 6),
-						style.Background(rightBg),
-					).Children(func() {
-						myui.Text(rightText).Style(
-							style.Font(components.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.TextColor(p.Ink),
-						)
-					})
-				})
-			}
 		})
 }
 
@@ -1507,7 +1440,9 @@ func (st *projectsViewState) switchRightHubTab(s *shell.Shell, tab rightHubTab, 
 		st.RightPaneOpen = true
 		st.ActiveRightTab = tab
 	}
+	st.markProjectsPersistDirtyLocked()
 	st.mu.Unlock()
+	st.schedulePersistProjectsState(s)
 	st.bump(s)
 }
 
@@ -1585,6 +1520,7 @@ func (st *projectsViewState) closeOpenRightFile(s *shell.Shell, path string) {
 		}
 	}
 	st.mu.Unlock()
+	st.schedulePersistProjectsState(s)
 	st.bump(s)
 }
 
@@ -1625,12 +1561,9 @@ func (st *projectsViewState) selectRepo(s *shell.Shell, repo *projectRepoEntry) 
 	nextDraft, nextFile := st.restoreSessionUILocked(targetKey, rt)
 	st.mu.Unlock()
 	st.setWorkbenchSelectedSessionID(sid)
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(nextDraft)
-	}
-	if st.SelectedFileID != nil {
-		st.SelectedFileID.Set(nextFile)
-	}
+	st.applyRestoredSessionSignals(nextDraft, nextFile)
+	st.hydrateRestoredSessionFilesAsync(s, repo)
+	st.schedulePersistProjectsState(s)
 	st.scheduleRepoDiskRefresh(s, repo)
 	if sid != "" {
 		if platform.IsAppRunning() {
@@ -1750,9 +1683,11 @@ func (st *projectsViewState) openFileInPrimarySource(s *shell.Shell, repo *proje
 		st.OpenFiles = append(st.OpenFiles, entry)
 	}
 	repo.Layout.OpenCompanion(workspace.NewFilePane(relPath))
+	st.markProjectsPersistDirtyLocked()
 	st.mu.Unlock()
 	st.markFileFocusHighlight(s, relPath, focusLine)
 	st.SelectedFileID.Set(relPath)
+	st.schedulePersistProjectsState(s)
 	st.bump(s)
 }
 

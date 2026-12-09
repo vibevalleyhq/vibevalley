@@ -168,7 +168,7 @@ func ViewerSurface(p components.Palette, state *ViewerSurfaceState, opts ViewerS
 							if lines == nil {
 								lines = widgets.ComputeLineDiff(opts.OldContent, opts.Content)
 							}
-							widgets.DiffView(p, widgets.DiffViewOptions{Lines: lines})
+							widgets.DiffView(p, widgets.DiffViewOptions{Lines: lines, ContextLines: 3})
 						case ViewerMarkdown:
 							mymd.View(opts.Content, PapertrailsMarkdownOptions(p)).Style(
 								style.Width(style.Percent(100)),

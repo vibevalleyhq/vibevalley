@@ -2099,23 +2099,7 @@ func ChatComposer(p components.Palette, s *shell.Shell, st *projectsViewState) {
 								}
 							})
 							inp.OnChange(func() {
-								val := st.ChatDraft.Peek()
-								repo, sid := st.activeSessionTarget()
-								key := sessionDraftKey(repo, sid)
-								st.mu.Lock()
-								if st.DraftBySessionID == nil {
-									st.DraftBySessionID = make(map[string]string)
-								}
-								st.DraftBySessionID[key] = val
-								st.lastDraftSessionKey = key
-								if trimmed := strings.TrimSpace(val); trimmed != "" && !strings.HasPrefix(trimmed, "/") {
-									st.ux.LastNonSlashDraft = val
-								}
-								if st.HistoryIdx > 0 && val != st.HistoryRecalled {
-									st.HistoryIdx = 0
-									st.HistoryRecalled = ""
-								}
-								st.mu.Unlock()
+								st.recordActiveDraftChanged(s, st.ChatDraft.Peek())
 							})
 							inp.OnSubmit(func() {
 								if inp.Composing() {

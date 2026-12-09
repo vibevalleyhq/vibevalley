@@ -864,65 +864,6 @@ type toolEditPair struct {
 	NewString          string `json:"new_string"`
 }
 
-type toolInputPayload struct {
-	Command            string         `json:"command"`
-	CommandLine        string         `json:"CommandLine"`
-	Cmd                string         `json:"cmd"`
-	Cwd                string         `json:"cwd"`
-	WorkDir            string         `json:"workdir"`
-	WorkDirCap         string         `json:"WorkDir"`
-	Path               string         `json:"path"`
-	PathCap            string         `json:"Path"`
-	FilePath           string         `json:"file_path"`
-	TargetFile         string         `json:"TargetFile"`
-	AbsolutePath       string         `json:"AbsolutePath"`
-	AbsolutePathSnake  string         `json:"absolute_path"`
-	Directory          string         `json:"directory"`
-	DirectoryPath      string         `json:"DirectoryPath"`
-	SearchPath         string         `json:"SearchPath"`
-	SearchDirectory    string         `json:"SearchDirectory"`
-	StartLine          int            `json:"StartLine"`
-	StartLineSnake     int            `json:"start_line"`
-	Offset             int            `json:"offset"`
-	EndLine            int            `json:"EndLine"`
-	EndLineSnake       int            `json:"end_line"`
-	Limit              int            `json:"limit"`
-	Pattern            string         `json:"pattern"`
-	PatternCap         string         `json:"Pattern"`
-	Query              string         `json:"query"`
-	QueryCap           string         `json:"Query"`
-	Glob               string         `json:"glob"`
-	Include            string         `json:"include"`
-	URL                string         `json:"url"`
-	URLCap             string         `json:"Url"`
-	Domain             string         `json:"domain"`
-	OldString          string         `json:"old_string"`
-	NewString          string         `json:"new_string"`
-	Target             string         `json:"Target"`
-	Replacement        string         `json:"Replacement"`
-	TargetContent      string         `json:"TargetContent"`
-	ReplacementContent string         `json:"ReplacementContent"`
-	Content            string         `json:"content"`
-	ContentCap         string         `json:"Content"`
-	CodeContent        string         `json:"CodeContent"`
-	Edits              []toolEditPair `json:"Edits"`
-	EditsLower         []toolEditPair `json:"edits"`
-	ReplacementChunks  []toolEditPair `json:"ReplacementChunks"`
-	Description        string         `json:"description"`
-	ToolSummary        string         `json:"toolSummary"`
-	Agent              string         `json:"agent"`
-	Subagent           string         `json:"subagent"`
-	Role               string         `json:"Role"`
-	RoleLower          string         `json:"role"`
-	Model              string         `json:"Model"`
-	ModelLower         string         `json:"model"`
-	TypeName           string         `json:"TypeName"`
-	Prompt             string         `json:"prompt"`
-	PromptCap          string         `json:"Prompt"`
-	Steps              []ChatTodoItem `json:"steps"`
-	Todos              []ChatTodoItem `json:"todos"`
-}
-
 // ExtractChatTodos extracts the latest task checklist from `update_steps` or `TodoWrite` tool calls.
 func ExtractChatTodos(steps []protocol.SessionEvent) *ChatTodoChecklist {
 	var latest *ChatTodoChecklist
@@ -1412,6 +1353,7 @@ type ToolPreviewData struct {
 	OldText          string
 	NewText          string
 	IsWrite          bool
+	IsDelete         bool
 	WriteContent     string
 	DiffLines        []widgets.DiffLine
 	Added            int
@@ -1595,14 +1537,20 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 		OutputLines: outLines,
 		Failed:      failed,
 	}
+	actText := ""
 	if ev.ActionText != nil && *ev.ActionText != "" {
-		pv.Title = *ev.ActionText
+		actText = *ev.ActionText
+		pv.Title = actText
 	}
-	fp := firstNonEmpty(payload.FilePath, payload.AbsolutePath, payload.AbsolutePathSnake, payload.Path, payload.PathCap, payload.TargetFile)
+	fp := firstNonEmpty(payload.FilePath, payload.FilePathCamel, payload.AbsolutePath, payload.AbsolutePathSnake, payload.Path, payload.PathCap, payload.TargetFile)
+	fileOp, cleanFP := inferFileToolOpAndPath(toolName, actText, payload.Kind, fp, outText)
+	if cleanFP != "" {
+		fp = cleanFP
+	}
 	cmd := firstNonEmpty(payload.Command, payload.CommandLine, payload.Cmd)
 	cwd := firstNonEmpty(payload.Cwd, payload.WorkDir, payload.WorkDirCap)
-	oldStr := firstNonEmpty(payload.OldString, payload.Target, payload.TargetContent)
-	newStr := firstNonEmpty(payload.NewString, payload.Replacement, payload.ReplacementContent)
+	oldStr := firstNonEmpty(payload.OldString, payload.OldText, payload.Target, payload.TargetContent)
+	newStr := firstNonEmpty(payload.NewString, payload.NewText, payload.Replacement, payload.ReplacementContent)
 	writeContent := firstNonEmpty(payload.Content, payload.ContentCap, payload.CodeContent)
 	edits := payload.Edits
 	if len(edits) == 0 {
@@ -1660,7 +1608,7 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 			pv.Title = projectsTruncateRunes(pv.Command, 64)
 		}
 
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionEditFile) || low == "edit" || strings.Contains(low, "edit_file") || strings.Contains(low, "write_file") || strings.Contains(low, "write_to_file") || strings.Contains(low, "create_file") || strings.Contains(low, "replace_file") || strings.Contains(low, "patch"):
+	case fileOp == "write" || fileOp == "edit" || fileOp == "delete" || ((ev.Action != nil && *ev.Action == protocol.ToolActionEditFile) && fileOp != "read"):
 		pv.Kind = ToolPreviewEdit
 		pv.FilePath = fp
 		pv.Language = inferCodeLangFromPath(fp)
@@ -1670,7 +1618,12 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 		if ev.Ok == nil {
 			pv.StreamingBytes = max(len(writeContent), max(len(newStr), len(rawInput)))
 		}
-		if len(edits) > 0 {
+		if fileOp == "delete" {
+			pv.IsDelete = true
+			if oldStr != "" {
+				pv.Removed = strings.Count(strings.TrimRight(oldStr, "\n"), "\n") + 1
+			}
+		} else if len(edits) > 0 {
 			var allLines []widgets.DiffLine
 			for idx, ed := range edits {
 				o := firstNonEmpty(ed.OldString, ed.Target, ed.TargetContent)
@@ -1704,7 +1657,7 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 					pv.Removed++
 				}
 			}
-		} else if writeContent != "" || strings.Contains(low, "write") || strings.Contains(low, "create") {
+		} else if writeContent != "" || fileOp == "write" {
 			pv.IsWrite = true
 			pv.WriteContent = writeContent
 			pv.NewText = writeContent
@@ -1713,7 +1666,7 @@ func BuildToolPreview(ev protocol.SessionEvent) ToolPreviewData {
 			}
 		}
 
-	case (ev.Action != nil && *ev.Action == protocol.ToolActionReadFile) || low == "read" || strings.Contains(low, "read_file") || strings.Contains(low, "view_file") || strings.Contains(low, "view_code"):
+	case fileOp == "read" || (ev.Action != nil && *ev.Action == protocol.ToolActionReadFile):
 		pv.Kind = ToolPreviewRead
 		pv.FilePath = fp
 		pv.Language = inferCodeLangFromPath(fp)
@@ -2208,6 +2161,12 @@ func ToolOperationVerb(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) st
 		}
 		return "Read"
 	case ToolPreviewEdit:
+		if pv.IsDelete {
+			if zh {
+				return "删"
+			}
+			return "Delete"
+		}
 		if pv.IsWrite || (pv.OldText == "" && pv.NewText != "" && len(pv.DiffLines) == 0) {
 			if zh {
 				return "写"

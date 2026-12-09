@@ -46,12 +46,9 @@ func (st *projectsViewState) cycleActiveRepoSession(s *shell.Shell, delta int) b
 	st.mu.Unlock()
 
 	st.setWorkbenchSelectedSessionID(sid)
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(nextDraft)
-	}
-	if st.SelectedFileID != nil {
-		st.SelectedFileID.Set(nextFile)
-	}
+	st.applyRestoredSessionSignals(nextDraft, nextFile)
+	st.hydrateRestoredSessionFilesAsync(s, repo)
+	st.schedulePersistProjectsState(s)
 	if sid != "" {
 		if platform.IsAppRunning() {
 			st.mu.Lock()
@@ -105,12 +102,8 @@ func (st *projectsViewState) openNewSessionOptimistic(s *shell.Shell, repo *proj
 	st.mu.Unlock()
 
 	st.setWorkbenchSelectedSessionID("")
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(nextDraft)
-	}
-	if st.SelectedFileID != nil {
-		st.SelectedFileID.Set(nextFile)
-	}
+	st.applyRestoredSessionSignals(nextDraft, nextFile)
+	st.schedulePersistProjectsState(s)
 	st.focusComposerInput()
 	st.bump(s)
 
@@ -189,12 +182,9 @@ func (st *projectsViewState) archiveSessionWithUndo(s *shell.Shell, repo *projec
 	st.mu.Unlock()
 
 	st.setWorkbenchSelectedSessionID(nextSID)
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(nextDraft)
-	}
-	if st.SelectedFileID != nil {
-		st.SelectedFileID.Set(nextFile)
-	}
+	st.applyRestoredSessionSignals(nextDraft, nextFile)
+	st.hydrateRestoredSessionFilesAsync(s, repo)
+	st.schedulePersistProjectsState(s)
 	st.bump(s)
 
 	var undone atomic.Bool
@@ -271,12 +261,9 @@ func (st *projectsViewState) restoreArchivedSession(s *shell.Shell, snap archive
 	nextDraft, nextFile := st.restoreSessionUILocked(st.sessionKeyForRepoSessionLocked(repo, snap.SessionID), snap.Runtime)
 	st.mu.Unlock()
 	st.setWorkbenchSelectedSessionID(snap.SessionID)
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(nextDraft)
-	}
-	if st.SelectedFileID != nil {
-		st.SelectedFileID.Set(nextFile)
-	}
+	st.applyRestoredSessionSignals(nextDraft, nextFile)
+	st.hydrateRestoredSessionFilesAsync(s, repo)
+	st.schedulePersistProjectsState(s)
 	st.bump(s)
 }
 

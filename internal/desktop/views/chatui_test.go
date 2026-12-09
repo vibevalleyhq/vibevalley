@@ -1688,11 +1688,29 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		t.Fatalf("unexpected semantic activity summary: %q", sem)
 	}
 
-	// #013 Single tool natural language summary.
+	// #013 Single tool concise verb (`读`/`写`/`改`/`删`) + clean file path.
 	readEv := protocol.SessionEvent{Seq: 10, Type: protocol.SessionEventTypeToolCall, Tool: new("read_file"), Input: new(`{"path":"internal/desktop/views/projects.go","StartLine":120,"EndLine":200}`), Ok: new(true)}
-	v, h := views.FormatToolNaturalSummary(readEv, views.BuildToolPreview(readEv), true)
-	if v != "读取" || !strings.Contains(h, "120-200") {
-		t.Fatalf("unexpected natural tool summary: verb=%q head=%q", v, h)
+	readPV := views.BuildToolPreview(readEv)
+	v, h := views.FormatToolNaturalSummary(readEv, readPV, true)
+	if v != "读" || !strings.Contains(h, "projects.go") || readPV.LineRange != "L120–200" {
+		t.Fatalf("unexpected natural tool summary: verb=%q head=%q range=%q", v, h, readPV.LineRange)
+	}
+
+	// ACP "File <path>" / write / edit / delete titles collapse to 读/写/改/删 + clean path without repeating "File ...".
+	acpWriteEv := protocol.SessionEvent{Seq: 11, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/image_lightbox.go"), Input: new(`{"filePath":"internal/desktop/views/image_lightbox.go","kind":"write"}`), Ok: new(true)}
+	wv, wh := views.FormatToolNaturalSummary(acpWriteEv, views.BuildToolPreview(acpWriteEv), true)
+	if wv != "写" || wh != "internal/desktop/views/image_lightbox.go" {
+		t.Fatalf("expected 写 + clean path, got verb=%q head=%q", wv, wh)
+	}
+	acpEditEv := protocol.SessionEvent{Seq: 12, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/chat_feed.go"), Ok: new(true)}
+	evVerb, evHead := views.FormatToolNaturalSummary(acpEditEv, views.BuildToolPreview(acpEditEv), true)
+	if evVerb != "改" || evHead != "internal/desktop/views/chat_feed.go" {
+		t.Fatalf("expected 改 + clean path for ACP File title, got verb=%q head=%q", evVerb, evHead)
+	}
+	acpDelEv := protocol.SessionEvent{Seq: 13, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete internal/desktop/views/old.go"), Ok: new(true)}
+	dv, dh := views.FormatToolNaturalSummary(acpDelEv, views.BuildToolPreview(acpDelEv), true)
+	if dv != "删" || dh != "internal/desktop/views/old.go" {
+		t.Fatalf("expected 删 + clean path, got verb=%q head=%q", dv, dh)
 	}
 
 	// #014 Thinking tail lines & decimal duration.

@@ -71,13 +71,9 @@ func (st *projectsViewState) closeWorkspaceSessionRPC(s *shell.Shell, repo *proj
 	st.mu.Unlock()
 	if switched {
 		st.setWorkbenchSelectedSessionID(nextSID)
-		if st.ChatDraft != nil {
-			st.ChatDraft.Set(nextDraft)
-		}
-		if st.SelectedFileID != nil {
-			st.SelectedFileID.Set(nextFile)
-		}
+		st.applyRestoredSessionSignals(nextDraft, nextFile)
 	}
+	st.schedulePersistProjectsState(s)
 	st.bump(s)
 }
 
@@ -145,12 +141,7 @@ func (st *projectsViewState) sendSessionPromptToSessionRPC(s *shell.Shell, repo 
 		req.ContextFiles = &ctxFiles
 	}
 	clearComposerForTargetLocked := func() {
-		if ui := st.SessionUI[targetKey]; ui != nil {
-			ui.PendingAttachments, ui.PendingAttachNames, ui.EditingSeq, ui.EditingPreview, ui.Draft = nil, nil, 0, "", ""
-		}
-		if st.ActiveSessionUIKey == "" || st.ActiveSessionUIKey == targetKey {
-			st.PendingAttachments, st.PendingAttachNames, st.EditingSeq, st.EditingPreview = nil, nil, 0, ""
-		}
+		st.clearComposerForTargetLocked(repo, sid, targetKey)
 	}
 	sendOK := true
 	stillActiveTarget := false
@@ -187,6 +178,7 @@ func (st *projectsViewState) sendSessionPromptToSessionRPC(s *shell.Shell, repo 
 	_ = attachNames
 	if sendOK && consumeComposer && stillActiveTarget {
 		st.ChatDraft.Set("")
+		st.schedulePersistProjectsState(s)
 	}
 	st.bump(s)
 }
@@ -346,6 +338,7 @@ func (st *projectsViewState) fetchSessionEventsAndWake(s *shell.Shell, sessionID
 	}
 	st.mu.Unlock()
 	reconcileOptimisticMessages(st, sessionID, page.Events)
+	st.notifySessionEventsSettled(s, sessionID, page.Events, ended)
 	if nextQueued != "" && targetRepo != nil {
 		st.runBackgroundTask("chat-queue-drain-"+sessionID, func(context.Context) {
 			st.sendSessionPromptToSessionRPC(s, targetRepo, sessionID, nextQueued, nil, false)
@@ -467,6 +460,7 @@ func (st *projectsViewState) syncLiveSessionStreaming(s *shell.Shell, sessionID 
 	}
 
 	st.mu.Lock()
+	wasWorking := st.SessionWorking[sessionID]
 	seqChanged := sessSlice.Seq != st.LastSessionsSeq
 	if seqChanged {
 		st.LastSessionsSeq = sessSlice.Seq
@@ -474,6 +468,7 @@ func (st *projectsViewState) syncLiveSessionStreaming(s *shell.Shell, sessionID 
 			st.SessionWorking[sessionID] = false
 		}
 	}
+	settledTurn := wasWorking && bridgeFound && !bridgeWorking
 	needInitialLoad := !st.SessionEventsLoaded[sessionID] && !st.SessionEventsLoading[sessionID]
 	if needInitialLoad {
 		if st.SessionEventsLoading == nil {
@@ -497,6 +492,9 @@ func (st *projectsViewState) syncLiveSessionStreaming(s *shell.Shell, sessionID 
 		tg.Go("projects-sse-sync-"+sessionID, func(_ context.Context) {
 			_, _ = st.fetchSessionEventsAndWake(s, sessionID)
 		})
+	}
+	if settledTurn {
+		st.notifySessionEventsSettled(s, sessionID, nil, true)
 	}
 	if working {
 		st.ensureStreamPoller(s, sessionID)

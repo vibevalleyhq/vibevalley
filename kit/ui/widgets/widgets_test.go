@@ -1,6 +1,8 @@
 package widgets_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -159,6 +161,40 @@ func TestCodeBlockAndDiffView(t *testing.T) {
 	}
 	if copied != "fmt.Println(1)" {
 		t.Fatalf("unexpected copied code: %q", copied)
+	}
+
+	// Large (>500 lines) multi-hunk file preserves middle context via Patience anchors
+	// and folds unchanged lines cleanly so true hunks appear immediately with a single line-number column.
+	var oldB, newB strings.Builder
+	for i := 1; i <= 800; i++ {
+		line := fmt.Sprintf("func helper%03d() int { return %d }\n", i, i)
+		switch i {
+		case 42:
+			oldB.WriteString("func helper042() int { return 42 }\n")
+			newB.WriteString("func helper042() int { return 4200 }\n")
+		case 720:
+			oldB.WriteString("func helper720() int { return 720 }\n")
+			newB.WriteString("func helper720() int { return 7200 }\n")
+		default:
+			oldB.WriteString(line)
+			newB.WriteString(line)
+		}
+	}
+	largeDiff := widgets.ComputeLineDiff(strings.TrimSuffix(oldB.String(), "\n"), strings.TrimSuffix(newB.String(), "\n"))
+	addedCount, removedCount := 0, 0
+	for _, dl := range largeDiff {
+		if dl.Kind == widgets.DiffAdded {
+			addedCount++
+		} else if dl.Kind == widgets.DiffRemoved {
+			removedCount++
+		}
+	}
+	if addedCount != 2 || removedCount != 2 {
+		t.Fatalf("expected Patience anchor diff to report +2/-2 on 800-line file, got +%d/-%d", addedCount, removedCount)
+	}
+	collapsed := widgets.CollapseDiffContext(largeDiff, 3)
+	if len(collapsed) >= 30 {
+		t.Fatalf("expected collapsed 800-line diff < 30 rows, got %d", len(collapsed))
 	}
 }
 

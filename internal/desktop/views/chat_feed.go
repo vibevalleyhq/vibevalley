@@ -12,7 +12,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/rich"
 	"vibevalley.dev/vibevalley/internal/desktop/platform"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
-	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/ui/components"
 	"vibevalley.dev/vibevalley/kit/ui/widgets"
@@ -1133,7 +1132,14 @@ func ActivityWidgets(
 	case ToolPreviewRead:
 		iconName = "file"
 	case ToolPreviewEdit:
-		iconName = "edit"
+		switch {
+		case pv.IsDelete:
+			iconName = "delete"
+		case pv.IsWrite:
+			iconName = "add"
+		default:
+			iconName = "edit"
+		}
 	case ToolPreviewSearch:
 		iconName = "search"
 	case ToolPreviewWeb:
@@ -1228,16 +1234,18 @@ func ActivityWidgets(
 								headCol = p.Faint
 							}
 							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
-								displayHeadline := projectsTruncateRunes(headline, 64)
-								if pv.Kind == ToolPreviewRead || pv.Kind == ToolPreviewEdit {
-									displayHeadline = MiddleTruncatePath(headline, 64)
+								if headline != "" {
+									displayHeadline := projectsTruncateRunes(headline, 64)
+									if pv.Kind == ToolPreviewRead || pv.Kind == ToolPreviewEdit {
+										displayHeadline = MiddleTruncatePath(headline, 64)
+									}
+									myui.Text(displayHeadline).Style(
+										style.Font(headFont),
+										style.FontSize(12),
+										style.TextColor(headCol),
+										style.SingleLine(true),
+									)
 								}
-								myui.Text(displayHeadline).Style(
-									style.Font(headFont),
-									style.FontSize(12),
-									style.TextColor(headCol),
-									style.SingleLine(true),
-								)
 							})
 
 							// Parameter-aware right-side visual chips (compact, calm, high-signal)
@@ -1263,21 +1271,18 @@ func ActivityWidgets(
 					// Adjacent open-file / open-diff / subagent transcript action icons
 					if pv.FilePath != "" && opts.Repo != nil {
 						fp := pv.FilePath
-						components.CompactIconButton("file", locales.ChatOpenFile(), components.CompactToneDefault, p).
-							Label(fmt.Sprintf("chat-tool-open-file-%d", ev.Seq)).
-							OnClick(func() {
-								st.openFileInPrimarySource(s, opts.Repo, fp)
-							})
+						if !pv.IsDelete {
+							components.CompactIconButton("file", locales.ChatOpenFile(), components.CompactToneDefault, p).
+								Label(fmt.Sprintf("chat-tool-open-file-%d", ev.Seq)).
+								OnClick(func() {
+									st.openFileInPrimarySource(s, opts.Repo, fp)
+								})
+						}
 						if pv.Kind == ToolPreviewEdit {
 							components.CompactIconButton("diff", locales.ChatOpenDiff(), components.CompactToneDefault, p).
 								Label(fmt.Sprintf("chat-tool-open-diff-%d", ev.Seq)).
 								OnClick(func() {
-									st.mu.Lock()
-									opts.Repo.Layout.EnsureSession(opts.Repo.Path)
-									opts.Repo.Layout.OpenCompanion(workspace.NewDiffPane(workspace.DiffSpec{Type: workspace.DiffUncommitted}, fp, opts.Repo.Name))
-									st.SelectedDiffPath = fp
-									st.mu.Unlock()
-									st.bump(s)
+									st.openDiffInRightHub(s, opts.Repo, fp)
 								})
 						}
 					}

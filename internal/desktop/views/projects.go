@@ -67,26 +67,28 @@ type projectGitChange struct {
 }
 
 type projectRepoEntry struct {
-	ID             string
-	Name           string
-	Path           string
-	IsGit          bool
-	Branch         string
-	Ahead          int
-	Behind         int
-	Commits        int64
-	GitError       string
-	Layout         workspace.Layout
-	Worktrees      []projectWorktreeItem
-	ActiveWorktree string
-	Changes        []projectGitChange
-	Branches       []projectGitBranch
-	CommitsList    []projectGitCommit
-	Tree           []widgets.TreeItemNode
-	TreeLoadedDirs map[string]bool
-	TreeLoaded     bool
-	GitLoaded      bool
-	DiskLoading    bool
+	ID                 string
+	Name               string
+	Path               string
+	IsGit              bool
+	Branch             string
+	Ahead              int
+	Behind             int
+	Commits            int64
+	GitError           string
+	Layout             workspace.Layout
+	Worktrees          []projectWorktreeItem
+	ActiveWorktree     string
+	Changes            []projectGitChange
+	Branches           []projectGitBranch
+	CommitsList        []projectGitCommit
+	Tree               []widgets.TreeItemNode
+	TreeLoadedDirs     map[string]bool
+	TreeLoaded         bool
+	GitLoaded          bool
+	DiskLoading        bool
+	DiskDirty          bool
+	LastSettledEditSeq int64
 }
 
 type cachedAttachmentImage struct {
@@ -97,6 +99,21 @@ type cachedAttachmentImage struct {
 }
 
 type projectSessionUIState struct {
+	LayoutInitialized    bool
+	RightPaneOpen        bool
+	ActiveRightTab       rightHubTab
+	RightPaneWidth       float32
+	DiffMode             widgets.DiffMode
+	DiffOldText          string
+	DiffNewText          string
+	SelectedCommitHash   string
+	SelectedCommitDiff   string
+	ExpandedTreeDirs     map[string]bool
+	TaskHudOpen          bool
+	TaskHudPinned        bool
+	SwarmOpen            bool
+	SwarmTab             string
+	SwarmSelectedMember  string
 	Draft                string
 	QueuedPrompts        []string
 	PendingAttachments   []string
@@ -238,6 +255,12 @@ type projectsViewState struct {
 	ModelMenuSig, ModeMenuSig                                                 *myui.Signal[bool]
 	TaskHudOpen, TaskHudPinned, SwarmOpen, SwarmBoardReversed, VoiceRecording bool
 	SwarmTab, SwarmSelectedMember, SwarmAgentFilter                           string
+	pendingRightPaneWidth                                                     float32
+	persistStore                                                              workspace.Persistence
+	persistInitTried, persistLoaded, persistScheduled                         bool
+	persistSeq                                                                uint64
+	savedLayoutsByPath                                                        map[string]workspace.Layout
+	savedActiveRepoPath                                                       string
 	ux                                                                        projectsUXState
 }
 
@@ -390,162 +413,6 @@ func cloneBoolMap(src map[string]bool) map[string]bool {
 	return out
 }
 
-func (st *projectsViewState) defaultSessionUILocked(fallbackRuntime string) *projectSessionUIState {
-	rt := strings.TrimSpace(fallbackRuntime)
-	var defModel string
-	if rt == "" {
-		rt, defModel = PickPreferredRuntime(st.Runtimes, "", false)
-	} else {
-		for _, r := range st.Runtimes {
-			if strings.EqualFold(r.Id, rt) || (IsAntigravityRuntime(r.Id) && IsAntigravityRuntime(rt)) {
-				defModel = defaultModelForRuntimeInfo(r)
-				break
-			}
-		}
-	}
-	return &projectSessionUIState{
-		ActiveRuntime:        rt,
-		ActiveModel:          defModel,
-		ActiveEffort:         "medium",
-		ActivePermissionMode: protocol.SessionPermissionModeAsk,
-		CopiedKeys:           make(map[string]bool),
-		ChatExpandedKeys:     make(map[string]bool),
-	}
-}
-
-func (st *projectsViewState) saveActiveSessionUILocked(draft string) {
-	key := st.ActiveSessionUIKey
-	if key == "" {
-		key = st.activeSessionKeyLocked()
-	}
-	if key == "" {
-		return
-	}
-	st.ensureSessionUIMapLocked()
-	if repo := st.activeRepoLocked(); repo != nil {
-		var sid string
-		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-			sid = sw.SessionID()
-		}
-		if st.DraftBySessionID == nil {
-			st.DraftBySessionID = make(map[string]string)
-		}
-		st.DraftBySessionID[sessionDraftKey(repo, sid)] = draft
-	}
-	st.SessionUI[key] = &projectSessionUIState{
-		Draft:                draft,
-		QueuedPrompts:        append([]string(nil), st.QueuedPrompts...),
-		PendingAttachments:   append([]string(nil), st.PendingAttachments...),
-		PendingAttachNames:   append([]string(nil), st.PendingAttachNames...),
-		ActiveRuntime:        st.ActiveRuntime,
-		ActiveAgentID:        st.ActiveAgentID,
-		ActiveModel:          st.ActiveModel,
-		ActiveEffort:         st.ActiveEffort,
-		ActivePermissionMode: st.ActivePermissionMode,
-		UserPickedRuntime:    st.UserPickedRuntime,
-		ActiveChildConvID:    st.ActiveChildConvID,
-		CopiedKeys:           cloneBoolMap(st.CopiedKeys),
-		ChatExpandedKeys:     cloneBoolMap(st.ChatExpandedKeys),
-		EditingSeq:           st.EditingSeq,
-		EditingPreview:       st.EditingPreview,
-		HistoryIdx:           st.HistoryIdx,
-		HistorySavedDraft:    st.HistorySavedDraft,
-		RightTerminals:       append([]rightTerminalTab(nil), st.RightTerminals...),
-		ActiveRightTermID:    st.ActiveRightTermID,
-		OpenFiles:            append([]rightOpenFile(nil), st.OpenFiles...),
-		ActiveOpenFile:       st.ActiveOpenFile,
-		SelectedFilePath:     st.SelectedFilePath,
-		SelectedFileLang:     st.SelectedFileLang,
-		SelectedFileContent:  st.SelectedFileContent,
-		SelectedFileError:    st.SelectedFileError,
-		SelectedDiffPath:     st.SelectedDiffPath,
-		SelectedDiffStaged:   st.SelectedDiffStaged,
-	}
-}
-
-func (st *projectsViewState) restoreSessionUILocked(key, fallbackRuntime string) (string, string) {
-	st.ensureSessionUIMapLocked()
-	ui, ok := st.SessionUI[key]
-	if !ok || ui == nil {
-		ui = st.defaultSessionUILocked(fallbackRuntime)
-		if key != "" {
-			st.SessionUI[key] = ui
-		}
-	}
-	if fallbackRuntime != "" && ui.ActiveRuntime == "" && !ui.UserPickedRuntime {
-		ui.ActiveRuntime = fallbackRuntime
-	}
-	st.ActiveSessionUIKey = key
-	st.QueuedPrompts = append([]string(nil), ui.QueuedPrompts...)
-	st.PendingAttachments = append([]string(nil), ui.PendingAttachments...)
-	st.PendingAttachNames = append([]string(nil), ui.PendingAttachNames...)
-	st.ActiveRuntime = ui.ActiveRuntime
-	st.ActiveAgentID = ui.ActiveAgentID
-	st.ActiveModel = ui.ActiveModel
-	st.ActiveEffort = ui.ActiveEffort
-	if ui.ActivePermissionMode != "" {
-		st.ActivePermissionMode = ui.ActivePermissionMode
-	} else {
-		st.ActivePermissionMode = protocol.SessionPermissionModeAsk
-	}
-	st.UserPickedRuntime = ui.UserPickedRuntime
-	st.ActiveChildConvID = ui.ActiveChildConvID
-	st.CopiedKeys = cloneBoolMap(ui.CopiedKeys)
-	st.ChatExpandedKeys = cloneBoolMap(ui.ChatExpandedKeys)
-	st.EditingSeq = ui.EditingSeq
-	st.EditingPreview = ui.EditingPreview
-	st.HistoryIdx = ui.HistoryIdx
-	st.HistorySavedDraft = ui.HistorySavedDraft
-	st.RightTerminals = append([]rightTerminalTab(nil), ui.RightTerminals...)
-	st.ActiveRightTermID = ui.ActiveRightTermID
-	st.OpenFiles = append([]rightOpenFile(nil), ui.OpenFiles...)
-	st.ActiveOpenFile = ui.ActiveOpenFile
-	st.SelectedFilePath = ui.SelectedFilePath
-	st.SelectedFileLang = ui.SelectedFileLang
-	st.SelectedFileContent = ui.SelectedFileContent
-	st.SelectedFileError = ui.SelectedFileError
-	st.SelectedDiffPath = ui.SelectedDiffPath
-	st.SelectedDiffStaged = ui.SelectedDiffStaged
-	return ui.Draft, ui.SelectedFilePath
-}
-
-func (st *projectsViewState) migratePendingSessionUILocked(oldKey, newSessionID string) {
-	if oldKey == "" || newSessionID == "" || strings.HasPrefix(oldKey, "sess:") {
-		return
-	}
-	st.ensureSessionUIMapLocked()
-	newKey := "sess:" + newSessionID
-	if ui, ok := st.SessionUI[oldKey]; ok && ui != nil {
-		if _, exists := st.SessionUI[newKey]; !exists {
-			st.SessionUI[newKey] = ui
-		}
-		delete(st.SessionUI, oldKey)
-	}
-	if st.ActiveSessionUIKey == oldKey {
-		st.ActiveSessionUIKey = newKey
-	}
-}
-
-func (st *projectsViewState) switchActiveSessionWithDraft(s *shell.Shell, repo *projectRepoEntry, sid, fallbackRuntime string) {
-	curDraft := ""
-	if st.ChatDraft != nil {
-		curDraft = st.ChatDraft.Peek()
-	}
-	st.mu.Lock()
-	st.saveActiveSessionUILocked(curDraft)
-	targetKey := st.sessionKeyForRepoSessionLocked(repo, sid)
-	nextDraft, nextFile := st.restoreSessionUILocked(targetKey, fallbackRuntime)
-	st.mu.Unlock()
-
-	st.setWorkbenchSelectedSessionID(sid)
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(nextDraft)
-	}
-	if st.SelectedFileID != nil {
-		st.SelectedFileID.Set(nextFile)
-	}
-}
-
 func (st *projectsViewState) jumpChatFeedToLatest() {
 	st.mu.Lock()
 	st.ChatFollowTail = true
@@ -590,12 +457,14 @@ func (st *projectsViewState) scheduleBootstrap(s *shell.Shell) {
 	st.mu.Unlock()
 
 	if !platform.IsAppRunning() {
+		st.loadPersistedProjectsState(context.Background())
 		st.fetchRepoListRPC(s)
 		st.fetchCatalogMetadataRPCs(s)
 		return
 	}
 
-	tg.Go("projects-bootstrap", func(_ context.Context) {
+	tg.Go("projects-bootstrap", func(ctx context.Context) {
+		st.loadPersistedProjectsState(ctx)
 		st.fetchRepoListRPC(s)
 		st.wakeFromBackground(s)
 		st.mu.Lock()
@@ -643,19 +512,55 @@ func (st *projectsViewState) fetchRepoListRPC(s *shell.Shell) {
 			continue
 		}
 		entry := buildRealProjectRepoEntry(sum.Name, sum.Path, sum.Branch, sessions)
+		if savedL, ok := st.savedLayoutsByPath[filepath.Clean(entry.Path)]; ok && len(savedL.Sessions) > 0 {
+			entry.Layout = savedL
+			for _, sess := range sessions {
+				if sess.Cwd != nil && filepath.Clean(strings.TrimSpace(*sess.Cwd)) == entry.Path {
+					attachSessionToRepoLayout(entry, sess)
+				}
+			}
+		}
 		st.Repos = append(st.Repos, entry)
 		existing[entry.Path] = entry
 		existing[entry.Name] = entry
 		st.ExpandedRepos[entry.ID] = len(st.Repos) == 1
+		if st.savedActiveRepoPath != "" && filepath.Clean(entry.Path) == st.savedActiveRepoPath {
+			st.ActiveRepoID = entry.ID
+		}
 	}
 	if st.ActiveRepoID == "" && len(st.Repos) > 0 {
 		st.ActiveRepoID = st.Repos[0].ID
 	}
 	var pendingDiff *pendingDiffLoad
+	var nextDraft, nextFile string
+	hasInitialRestore := false
 	if active := st.activeRepoLocked(); active != nil {
+		if st.ActiveSessionUIKey == "" {
+			var sid, rt string
+			if sw := active.Layout.ActiveSessionPtr(); sw != nil {
+				sid = sw.SessionID()
+				rt = sw.Chat.Kind.Runtime
+			}
+			if key := st.sessionKeyForRepoSessionLocked(active, sid); key != "" {
+				if st.SessionUI[key] != nil {
+					nextDraft, nextFile = st.restoreSessionUILocked(key, rt)
+					hasInitialRestore = true
+				} else {
+					st.ActiveSessionUIKey = key
+					curDraft := ""
+					if st.ChatDraft != nil {
+						curDraft = st.ChatDraft.Peek()
+					}
+					st.saveActiveSessionUILocked(curDraft)
+				}
+			}
+		}
 		pendingDiff = st.syncActiveRepoSelectionLocked(active)
 	}
 	st.mu.Unlock()
+	if hasInitialRestore {
+		st.applyRestoredSessionSignals(nextDraft, nextFile)
+	}
 	st.applyPendingDiffLoad(pendingDiff)
 }
 
@@ -1007,34 +912,6 @@ func buildRealProjectRepoEntry(name, repoPath string, branchHint *string, sessio
 	entry.Tree, entry.TreeLoadedDirs = scanRealRepoFileTree(clean, nil)
 	entry.TreeLoaded = true
 	return entry
-}
-
-func (st *projectsViewState) scheduleRepoDiskRefresh(s *shell.Shell, repo *projectRepoEntry) {
-	if repo == nil {
-		return
-	}
-	if !platform.IsAppRunning() {
-		st.refreshRepoDiskState(repo)
-		return
-	}
-	st.mu.Lock()
-	if repo.DiskLoading {
-		st.mu.Unlock()
-		return
-	}
-	repo.DiskLoading = true
-	tg := st.ensureTasksLocked()
-	st.mu.Unlock()
-
-	tg.Go("projects-disk-"+repo.ID, func(_ context.Context) {
-		defer func() {
-			st.mu.Lock()
-			repo.DiskLoading = false
-			st.mu.Unlock()
-		}()
-		st.refreshRepoDiskState(repo)
-		st.wakeFromBackground(s)
-	})
 }
 
 func (st *projectsViewState) refreshRepoDiskState(repo *projectRepoEntry) {
@@ -1544,12 +1421,8 @@ func (st *projectsViewState) openWorkspaceSessionRPC(s *shell.Shell, repo *proje
 	st.mu.Unlock()
 
 	st.setWorkbenchSelectedSessionID(openedID)
-	if st.ChatDraft != nil {
-		st.ChatDraft.Set(nextDraft)
-	}
-	if st.SelectedFileID != nil {
-		st.SelectedFileID.Set(nextFile)
-	}
+	st.applyRestoredSessionSignals(nextDraft, nextFile)
+	st.schedulePersistProjectsState(s)
 
 	st.loadSessionEventsRPC(s, openedID)
 	st.bump(s)

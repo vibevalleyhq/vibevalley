@@ -344,8 +344,8 @@ func chatPickLoc(zh bool, cn, en string) string {
 
 // BuildActivityGroupSemanticSummary extracts key verbs, touched filenames, and test outcomes (#004).
 func BuildActivityGroupSemanticSummary(g ChatActivityGroup, zh bool) string {
-	var readFiles, editFiles []string
-	readSeen, editSeen := make(map[string]bool), make(map[string]bool)
+	var readFiles, writeFiles, editFiles, deleteFiles []string
+	readSeen, writeSeen, editSeen, deleteSeen := make(map[string]bool), make(map[string]bool), make(map[string]bool), make(map[string]bool)
 	var testStatus string
 	otherCmds := 0
 	for _, ev := range g.Steps {
@@ -363,9 +363,23 @@ func BuildActivityGroupSemanticSummary(g ChatActivityGroup, zh bool) string {
 			}
 		case ToolPreviewEdit:
 			if pv.FilePath != "" {
-				if b := filepath.Base(pv.FilePath); !editSeen[b] {
-					editSeen[b] = true
-					editFiles = append(editFiles, b)
+				b := filepath.Base(pv.FilePath)
+				switch {
+				case pv.IsDelete:
+					if !deleteSeen[b] {
+						deleteSeen[b] = true
+						deleteFiles = append(deleteFiles, b)
+					}
+				case pv.IsWrite:
+					if !writeSeen[b] {
+						writeSeen[b] = true
+						writeFiles = append(writeFiles, b)
+					}
+				default:
+					if !editSeen[b] {
+						editSeen[b] = true
+						editFiles = append(editFiles, b)
+					}
 				}
 			}
 		case ToolPreviewBash:
@@ -392,15 +406,21 @@ func BuildActivityGroupSemanticSummary(g ChatActivityGroup, zh bool) string {
 	if g.SearchCount > 0 {
 		parts = append(parts, chatPickLoc(zh, fmt.Sprintf("搜索 %d 次", g.SearchCount), fmt.Sprintf("%d searches", g.SearchCount)))
 	}
-	if g.EditCount > 0 {
-		switch len(editFiles) {
+	appendFileVerb := func(files []string, zhVerb, enVerb string) {
+		switch len(files) {
 		case 0:
-			parts = append(parts, chatPickLoc(zh, fmt.Sprintf("修改 %d 处", g.EditCount), fmt.Sprintf("%d edits", g.EditCount)))
 		case 1:
-			parts = append(parts, chatPickLoc(zh, "改 "+editFiles[0], "Edit "+editFiles[0]))
+			parts = append(parts, chatPickLoc(zh, zhVerb+" "+files[0], enVerb+" "+files[0]))
 		default:
-			parts = append(parts, chatPickLoc(zh, fmt.Sprintf("改 %s 等 %d 个文件", editFiles[0], len(editFiles)), fmt.Sprintf("Edit %s +%d", editFiles[0], len(editFiles)-1)))
+			parts = append(parts, chatPickLoc(zh, fmt.Sprintf("%s %s 等 %d 个文件", zhVerb, files[0], len(files)), fmt.Sprintf("%s %s +%d", enVerb, files[0], len(files)-1)))
 		}
+	}
+	if g.EditCount > 0 && len(writeFiles) == 0 && len(editFiles) == 0 && len(deleteFiles) == 0 {
+		parts = append(parts, chatPickLoc(zh, fmt.Sprintf("改 %d 处", g.EditCount), fmt.Sprintf("%d edits", g.EditCount)))
+	} else {
+		appendFileVerb(writeFiles, "写", "Write")
+		appendFileVerb(editFiles, "改", "Edit")
+		appendFileVerb(deleteFiles, "删", "Delete")
 	}
 	if testStatus == "pass" {
 		parts = append(parts, chatPickLoc(zh, "跑测试通过", "Tests passed"))
@@ -422,31 +442,22 @@ func BuildActivityGroupSemanticSummary(g ChatActivityGroup, zh bool) string {
 	return strings.Join(parts, " · ")
 }
 
-// FormatToolNaturalSummary formats a single-line natural-language verb + headline for collapsed tool cards (#013).
+// FormatToolNaturalSummary formats a single-line verb (`读`/`写`/`改`/`删`) + target path/summary for collapsed tool cards (#013).
 func FormatToolNaturalSummary(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) (string, string) {
 	verb := ToolOperationVerb(ev, pv, zh)
 	switch pv.Kind {
 	case ToolPreviewRead:
 		base := pv.Title
 		if pv.FilePath != "" {
-			base = MiddleTruncatePath(pv.FilePath, 44)
+			base = MiddleTruncatePath(pv.FilePath, 56)
 		}
-		if pv.StartLine > 0 && pv.EndLine > pv.StartLine {
-			return chatPickLoc(zh, "读取", "Read"), chatPickLoc(zh, fmt.Sprintf("%s 第 %d-%d 行", base, pv.StartLine, pv.EndLine), fmt.Sprintf("%s lines %d-%d", base, pv.StartLine, pv.EndLine))
-		}
-		if pv.StartLine > 0 {
-			return chatPickLoc(zh, "读取", "Read"), chatPickLoc(zh, fmt.Sprintf("%s 第 %d 行起", base, pv.StartLine), fmt.Sprintf("%s from line %d", base, pv.StartLine))
-		}
-		return chatPickLoc(zh, "读取", "Read"), base
+		return verb, deduplicateToolHeadline(verb, base)
 	case ToolPreviewEdit:
 		base := pv.Title
 		if pv.FilePath != "" {
-			base = MiddleTruncatePath(pv.FilePath, 48)
+			base = MiddleTruncatePath(pv.FilePath, 56)
 		}
-		if pv.IsWrite {
-			return chatPickLoc(zh, "写入", "Write"), base
-		}
-		return chatPickLoc(zh, "修改", "Edit"), base
+		return verb, deduplicateToolHeadline(verb, base)
 	case ToolPreviewSearch:
 		head := projectsTruncateRunes(pv.Title, 44)
 		if pv.SearchDir != "" {
@@ -455,7 +466,7 @@ func FormatToolNaturalSummary(ev protocol.SessionEvent, pv ToolPreviewData, zh b
 		return chatPickLoc(zh, "搜索", "Search"), head
 	case ToolPreviewBash:
 		if pv.Description != "" {
-			return verb, projectsTruncateRunes(pv.Description, 60)
+			return verb, deduplicateToolHeadline(verb, projectsTruncateRunes(pv.Description, 60))
 		}
 		cmd := strings.TrimSpace(pv.Command)
 		low := strings.ToLower(cmd)
@@ -475,9 +486,9 @@ func FormatToolNaturalSummary(ev protocol.SessionEvent, pv ToolPreviewData, zh b
 				head = pv.ToolName
 			}
 		}
-		return verb, projectsTruncateRunes(head, 56)
+		return verb, deduplicateToolHeadline(verb, projectsTruncateRunes(head, 56))
 	default:
-		return verb, projectsTruncateRunes(pv.Title, 64)
+		return verb, deduplicateToolHeadline(verb, projectsTruncateRunes(pv.Title, 64))
 	}
 }
 

@@ -411,141 +411,6 @@ func estimateDiffLinesBytes(lines []DiffLine) int {
 	return total
 }
 
-// ComputeLineDiff computes a clean deterministic line diff (LCS-based) between oldText and newText,
-// guarding against O(m*n) memory blowups on very large files and caching results in a bounded LRU.
-func ComputeLineDiff(oldText, newText string) []DiffLine {
-	key := diffCacheKey{
-		oldH1:  maphash.String(codeHashSeedA, oldText),
-		oldH2:  maphash.String(codeHashSeedB, oldText),
-		newH1:  maphash.String(codeHashSeedA, newText),
-		newH2:  maphash.String(codeHashSeedB, newText),
-		oldLen: len(oldText),
-		newLen: len(newText),
-	}
-	if cached, ok := diffLineCache.Get(key); ok {
-		return cached
-	}
-	out := computeLineDiffUncached(oldText, newText)
-	diffLineCache.Insert(key, out, estimateDiffLinesBytes(out))
-	return out
-}
-
-func computeLineDiffUncached(oldText, newText string) []DiffLine {
-	a := splitLinesKeepNonEmpty(oldText)
-	b := splitLinesKeepNonEmpty(newText)
-	m, n := len(a), len(b)
-
-	// Guard against O(m*n) memory spikes on huge files.
-	if m*n > 250_000 {
-		out := make([]DiffLine, 0, m+n)
-		common := 0
-		for common < m && common < n && a[common] == b[common] {
-			out = append(out, DiffLine{Kind: DiffContext, OldLine: common + 1, NewLine: common + 1, Text: a[common]})
-			common++
-		}
-		tail := 0
-		for tail < m-common && tail < n-common && a[m-1-tail] == b[n-1-tail] {
-			tail++
-		}
-		for i := common; i < m-tail; i++ {
-			out = append(out, DiffLine{Kind: DiffRemoved, OldLine: i + 1, Text: a[i]})
-		}
-		for j := common; j < n-tail; j++ {
-			out = append(out, DiffLine{Kind: DiffAdded, NewLine: j + 1, Text: b[j]})
-		}
-		for k := 0; k < tail; k++ {
-			oi := m - tail + k
-			ni := n - tail + k
-			out = append(out, DiffLine{Kind: DiffContext, OldLine: oi + 1, NewLine: ni + 1, Text: a[oi]})
-		}
-		return out
-	}
-
-	dp := make([][]int, m+1)
-	for i := range dp {
-		dp[i] = make([]int, n+1)
-	}
-	for i := m - 1; i >= 0; i-- {
-		for j := n - 1; j >= 0; j-- {
-			if a[i] == b[j] {
-				dp[i][j] = dp[i+1][j+1] + 1
-			} else if dp[i+1][j] >= dp[i][j+1] {
-				dp[i][j] = dp[i+1][j]
-			} else {
-				dp[i][j] = dp[i][j+1]
-			}
-		}
-	}
-
-	out := make([]DiffLine, 0, m+n)
-	i, j := 0, 0
-	for i < m && j < n {
-		if a[i] == b[j] {
-			out = append(out, DiffLine{Kind: DiffContext, OldLine: i + 1, NewLine: j + 1, Text: a[i]})
-			i++
-			j++
-		} else if dp[i+1][j] >= dp[i][j+1] {
-			out = append(out, DiffLine{Kind: DiffRemoved, OldLine: i + 1, Text: a[i]})
-			i++
-		} else {
-			out = append(out, DiffLine{Kind: DiffAdded, NewLine: j + 1, Text: b[j]})
-			j++
-		}
-	}
-	for i < m {
-		out = append(out, DiffLine{Kind: DiffRemoved, OldLine: i + 1, Text: a[i]})
-		i++
-	}
-	for j < n {
-		out = append(out, DiffLine{Kind: DiffAdded, NewLine: j + 1, Text: b[j]})
-		j++
-	}
-	return out
-}
-
-// CollapseDiffContext folds unchanged context stretches longer than 2*radius+2 lines
-// into compact hunk-separator lines so large file diffs stay scannable.
-func CollapseDiffContext(lines []DiffLine, radius int) []DiffLine {
-	if radius <= 0 || len(lines) <= radius*2+4 {
-		return lines
-	}
-	keep := make([]bool, len(lines))
-	for i, l := range lines {
-		if l.Kind != DiffContext {
-			lo := max(0, i-radius)
-			hi := min(len(lines)-1, i+radius)
-			for k := lo; k <= hi; k++ {
-				keep[k] = true
-			}
-		}
-	}
-	out := make([]DiffLine, 0, len(lines))
-	hidden := 0
-	flushHidden := func() {
-		if hidden > 0 {
-			out = append(out, DiffLine{Kind: DiffHunkHeader, Text: fmt.Sprintf("··· %d unchanged lines ···", hidden)})
-			hidden = 0
-		}
-	}
-	for i, l := range lines {
-		if keep[i] {
-			flushHidden()
-			out = append(out, l)
-		} else {
-			hidden++
-		}
-	}
-	flushHidden()
-	return out
-}
-
-func splitLinesKeepNonEmpty(s string) []string {
-	if s == "" {
-		return nil
-	}
-	return strings.Split(s, "\n")
-}
-
 // DiffView renders a GPU-accelerated unified or split side-by-side code diff widget.
 func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 	lines := opts.Lines
@@ -690,31 +555,28 @@ func DiffView(p components.Palette, opts DiffViewOptions) myui.Element {
 				style.Align(style.Start),
 				style.Background(rowBg),
 			).Children(func() {
-				oldStr, newStr := "", ""
-				if l.OldLine > 0 {
-					oldStr = itoa(uint64(l.OldLine))
+				numStr := ""
+				numColor := p.Faint
+				switch {
+				case l.Kind == DiffRemoved && l.OldLine > 0:
+					numStr = itoa(uint64(l.OldLine))
+					numColor = p.Berry.Alpha(0.75)
+				case l.NewLine > 0:
+					numStr = itoa(uint64(l.NewLine))
+					if l.Kind == DiffAdded {
+						numColor = p.OkInk.Alpha(0.8)
+					}
+				case l.OldLine > 0:
+					numStr = itoa(uint64(l.OldLine))
 				}
-				if l.NewLine > 0 {
-					newStr = itoa(uint64(l.NewLine))
-				}
-				myui.Text(oldStr).Style(
+				myui.Text(numStr).Style(
 					style.Width(gutterW),
 					style.NoShrink(true),
 					style.TextAlign(style.End),
 					style.Font(components.DefaultTypography.Mono),
 					style.FontSize(components.DefaultTypography.Size2XS.Size),
 					style.FixedLineHeight(17.5),
-					style.TextColor(p.Faint),
-					style.NoWrap(true),
-				)
-				myui.Text(newStr).Style(
-					style.Width(gutterW),
-					style.NoShrink(true),
-					style.TextAlign(style.End),
-					style.Font(components.DefaultTypography.Mono),
-					style.FontSize(components.DefaultTypography.Size2XS.Size),
-					style.FixedLineHeight(17.5),
-					style.TextColor(p.Faint),
+					style.TextColor(numColor),
 					style.NoWrap(true),
 				)
 				myui.Text(prefix).Style(

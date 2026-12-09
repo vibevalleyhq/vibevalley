@@ -132,12 +132,9 @@ func renderSidebarSessionsList(
 							nextDraft, nextFile := st.restoreSessionUILocked(targetKey, sw.Chat.Kind.Runtime)
 							st.mu.Unlock()
 							st.setWorkbenchSelectedSessionID(sid)
-							if st.ChatDraft != nil {
-								st.ChatDraft.Set(nextDraft)
-							}
-							if st.SelectedFileID != nil {
-								st.SelectedFileID.Set(nextFile)
-							}
+							st.applyRestoredSessionSignals(nextDraft, nextFile)
+							st.hydrateRestoredSessionFilesAsync(s, repo)
+							st.schedulePersistProjectsState(s)
 							if wtChanged {
 								st.scheduleRepoDiskRefresh(s, repo)
 							}
@@ -498,35 +495,6 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 			activeSessionID = sw.SessionID()
 		}
 	}
-	// Swap per-session draft when active (repo, session) changes (VV-069).
-	draftKey := sessionDraftKey(repo, activeSessionID)
-	var restoredDraft string
-	shouldRestoreDraft := false
-	if st.ChatDraft != nil && draftKey != st.lastDraftSessionKey {
-		if st.DraftBySessionID == nil {
-			st.DraftBySessionID = make(map[string]string)
-		}
-		if st.lastDraftSessionKey != "" {
-			st.DraftBySessionID[st.lastDraftSessionKey] = st.ChatDraft.Peek()
-		}
-		st.lastDraftSessionKey = draftKey
-		st.HistoryIdx = 0
-		st.HistoryRecalled = ""
-		restoredDraft = st.DraftBySessionID[draftKey]
-		shouldRestoreDraft = true
-	}
-	if shouldRestoreDraft {
-		st.mu.Unlock()
-		st.ChatDraft.Set(restoredDraft)
-		st.mu.Lock()
-		repo = st.activeRepoLocked()
-		activeSessionID = ""
-		if repo != nil {
-			if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
-				activeSessionID = sw.SessionID()
-			}
-		}
-	}
 	if repo != nil {
 		if sw := repo.Layout.ActiveSessionPtr(); sw != nil {
 			activeSessionID = sw.SessionID()
@@ -534,6 +502,29 @@ func (st *projectsViewState) snapshotSessionPane(s *shell.Shell) projectSessionP
 		}
 	}
 	paneKey := st.sessionKeyForRepoSessionLocked(repo, activeSessionID)
+	var restoredDraft, restoredFile string
+	shouldApplyRestored := false
+	if paneKey != "" && st.ActiveSessionUIKey != paneKey {
+		if st.ActiveSessionUIKey == "" && st.SessionUI[paneKey] == nil {
+			st.ActiveSessionUIKey = paneKey
+			curDraft := ""
+			if st.ChatDraft != nil {
+				curDraft = st.ChatDraft.Peek()
+			}
+			st.saveActiveSessionUILocked(curDraft)
+		} else {
+			if st.ActiveSessionUIKey != "" && st.ChatDraft != nil {
+				st.saveActiveSessionUILocked(st.ChatDraft.Peek())
+			}
+			restoredDraft, restoredFile = st.restoreSessionUILocked(paneKey, tabRuntime)
+			shouldApplyRestored = true
+		}
+	}
+	if shouldApplyRestored {
+		st.mu.Unlock()
+		st.applyRestoredSessionSignals(restoredDraft, restoredFile)
+		st.mu.Lock()
+	}
 	if st.cachedPaneHas && st.cachedPaneRev == curRev && st.cachedShellRev == shellRev && st.cachedPaneSessionID == activeSessionID && st.cachedPaneKey == paneKey {
 		cached := st.cachedPaneSnap
 		st.mu.Unlock()

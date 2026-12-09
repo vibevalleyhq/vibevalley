@@ -1,6 +1,8 @@
 package views
 
 import (
+	"context"
+	"image/png"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -10,7 +12,9 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/desktop/shell"
+	"vibevalley.dev/vibevalley/internal/desktop/workspace"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/ui/widgets"
 )
 
 func newUXTestShellAndState(t *testing.T) (*shell.Shell, *projectsViewState) {
@@ -435,5 +439,222 @@ func TestProjectsUXFileLineHighlightAndTerminalErrorExtract(t *testing.T) {
 	prompt := formatTerminalErrorPrompt(tail, true)
 	if !strings.Contains(prompt, "panic: boom") {
 		t.Fatalf("expected formatted terminal error prompt to contain error tail")
+	}
+}
+
+func TestPerSessionLayoutComposerDraftIsolationAndPersistence(t *testing.T) {
+	ctx := context.Background()
+	memStore, err := workspace.OpenInMemoryStore(ctx)
+	if err != nil {
+		t.Fatalf("open in-memory workspace store: %v", err)
+	}
+	defer func() { _ = memStore.Close() }()
+
+	s, st := newUXTestShellAndState(t)
+	st.AttachPersistence(ctx, memStore)
+
+	dir := initTempGitRepoUX(t)
+	if err := os.WriteFile(filepath.Join(dir, "alpha.go"), []byte("package main\nvar alpha = 1\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repo := buildRealProjectRepoEntry("demo", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	repo.Layout.OpenChatSession("sess-a", "antigravity", dir, new("Alpha"))
+	repo.Layout.OpenChatSession("sess-b", "antigravity", dir, new("Beta"))
+
+	st.mu.Lock()
+	st.Repos = []*projectRepoEntry{repo}
+	st.ActiveRepoID = repo.ID
+	tabA, _ := repo.Layout.FindChatBySessionID("sess-a")
+	repo.Layout.Activate(tabA)
+	st.restoreSessionUILocked("sess:sess-a", "antigravity")
+	st.mu.Unlock()
+
+	// Configure Session A layout + composer draft.
+	st.openFileInPrimarySource(s, repo, "alpha.go")
+	st.switchRightHubTab(s, rightTabChanges, false)
+	st.mu.Lock()
+	st.DiffMode = widgets.DiffSplit
+	st.mu.Unlock()
+	st.RightPaneWidth.Set(460)
+	st.ChatDraft.Set("draft only for session A")
+	st.recordActiveDraftChanged(s, "draft only for session A")
+	_ = st.snapshotSessionPane(s)
+
+	// Switch to Session B via cycleActiveRepoSession AND run snapshotSessionPane frames (regression: must NOT clobber A's draft!).
+	if !st.cycleActiveRepoSession(s, 1) {
+		t.Fatalf("expected cycleActiveRepoSession to switch to sess-b")
+	}
+	_ = st.snapshotSessionPane(s)
+
+	if got := st.ChatDraft.Peek(); got != "" {
+		t.Fatalf("expected empty draft in sess-b, got %q", got)
+	}
+	st.mu.Lock()
+	bTab := st.ActiveRightTab
+	bOpenFiles := len(st.OpenFiles)
+	st.RightPaneOpen = false
+	st.mu.Unlock()
+	if bTab != rightTabFiles || bOpenFiles != 0 {
+		t.Fatalf("expected fresh default layout on sess-b, got tab=%q openFiles=%d", bTab, bOpenFiles)
+	}
+	st.ChatDraft.Set("draft only for session B")
+	st.recordActiveDraftChanged(s, "draft only for session B")
+	_ = st.snapshotSessionPane(s)
+
+	// Switch back to Session A -> exact layout (RightPaneOpen=true, Changes tab, DiffSplit, width=460, OpenFiles=[alpha.go]) and draft A restore!
+	if !st.cycleActiveRepoSession(s, -1) {
+		t.Fatalf("expected cycleActiveRepoSession to switch back to sess-a")
+	}
+	_ = st.snapshotSessionPane(s)
+
+	if got := st.ChatDraft.Peek(); got != "draft only for session A" {
+		t.Fatalf("expected sess-a draft intact after round-trip, got %q", got)
+	}
+	st.mu.Lock()
+	aOpen, aTab, aMode, aFiles := st.RightPaneOpen, st.ActiveRightTab, st.DiffMode, len(st.OpenFiles)
+	st.mu.Unlock()
+	if !aOpen || aTab != rightTabChanges || aMode != widgets.DiffSplit || aFiles != 1 || st.RightPaneWidth.Peek() != 460 {
+		t.Fatalf("expected sess-a layout restored, got open=%v tab=%q mode=%v files=%d width=%v", aOpen, aTab, aMode, aFiles, st.RightPaneWidth.Peek())
+	}
+
+	//Persist to state.db and restore into a brand-new projectsViewState (simulating app restart).
+	if err := st.FlushPersistedState(ctx); err != nil {
+		t.Fatalf("flush persisted state: %v", err)
+	}
+	_, st2 := newUXTestShellAndState(t)
+	repo2 := buildRealProjectRepoEntry("demo", dir, nil, nil)
+	st2.mu.Lock()
+	st2.Repos = []*projectRepoEntry{repo2}
+	st2.ActiveRepoID = repo2.ID
+	st2.mu.Unlock()
+	st2.AttachPersistence(ctx, memStore)
+
+	if got := st2.ChatDraft.Peek(); got != "draft only for session A" {
+		t.Fatalf("expected sess-a draft restored from state.db after restart, got %q", got)
+	}
+	st2.mu.Lock()
+	rOpen, rTab, rMode, rFiles := st2.RightPaneOpen, st2.ActiveRightTab, st2.DiffMode, len(st2.OpenFiles)
+	st2.mu.Unlock()
+	if !rOpen || rTab != rightTabChanges || rMode != widgets.DiffSplit || rFiles != 1 || st2.RightPaneWidth.Peek() != 460 {
+		t.Fatalf("expected sess-a layout restored from state.db after restart, got open=%v tab=%q mode=%v files=%d width=%v", rOpen, rTab, rMode, rFiles, st2.RightPaneWidth.Peek())
+	}
+
+	// Sending a prompt in Session A clears both SessionUI.Draft and DraftBySessionID so no ghost draft resurrects.
+	st2.sendSessionPromptRPC(s, repo2, st2.ChatDraft.Peek())
+	if st2.sessionHasUnsentDraft(repo2, "sess-a", 0) {
+		t.Fatalf("expected no ghost unsent draft badge after sending prompt")
+	}
+	_ = st2.cycleActiveRepoSession(s, 1)
+	if got := st2.ChatDraft.Peek(); got != "draft only for session B" {
+		t.Fatalf("expected sess-b draft restored from state.db, got %q", got)
+	}
+	_ = st2.cycleActiveRepoSession(s, -1)
+	if got := st2.ChatDraft.Peek(); got != "" {
+		t.Fatalf("expected sent sess-a draft to remain empty on return, got %q", got)
+	}
+}
+
+func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
+	wb, sh, _ := newSeededWorkbench(t)
+	sh.Locale = protocol.LocaleZh
+	st := projectsStateFor(wb)
+
+	dir := initTempGitRepoUX(t)
+	relFile := filepath.Join("internal", "client", "rich", "file_link.go")
+	fullFile := filepath.Join(dir, relFile)
+	if err := os.MkdirAll(filepath.Dir(fullFile), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	var baseSrc, modSrc strings.Builder
+	baseSrc.WriteString("package rich\n\n")
+	modSrc.WriteString("package rich\n\n")
+	for i := 1; i <= 780; i++ {
+		if i == 45 {
+			baseSrc.WriteString("func renderOldPreview() int { return 45 }\n")
+			modSrc.WriteString("func renderImageHoverCard() int { return 450 }\n")
+		} else if i == 720 {
+			baseSrc.WriteString("func openOldTarget() int { return 720 }\n")
+			modSrc.WriteString("func openPaperLightbox() int { return 7200 }\n")
+		} else {
+			line := "func lineHelper" + strings.Repeat("0", max(0, 3-len(string(rune('0'+i%10))))) + "() {}\n"
+			_ = line
+			row := "var lineItem_" + filepath.Base(dir) + "_" + string(rune('a'+(i%26))) + "_" + time.Unix(int64(i), 0).UTC().Format("150405") + " = 1\n"
+			baseSrc.WriteString(row)
+			modSrc.WriteString(row)
+		}
+	}
+	if err := os.WriteFile(fullFile, []byte(baseSrc.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmdAdd := exec.Command("git", "add", "-A")
+	cmdAdd.Dir = dir
+	if out, err := cmdAdd.CombinedOutput(); err != nil {
+		t.Fatalf("git add: %v (%s)", err, string(out))
+	}
+	cmdCommit := exec.Command("git", "commit", "-m", "add large file_link.go")
+	cmdCommit.Dir = dir
+	if out, err := cmdCommit.CombinedOutput(); err != nil {
+		t.Fatalf("git commit: %v (%s)", err, string(out))
+	}
+	if err := os.WriteFile(fullFile, []byte(modSrc.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	repo := buildRealProjectRepoEntry("vibevalley", dir, nil, nil)
+	repo.Layout.Sessions = nil
+	repo.Layout.OpenChatSession("sess-ui-1", "antigravity", dir, new("Antigravity"))
+
+	st.mu.Lock()
+	st.Repos = []*projectRepoEntry{repo}
+	st.ActiveRepoID = repo.ID
+	st.RightPaneOpen = true
+	st.ActiveRightTab = rightTabChanges
+	st.SelectedDiffPath = "internal/client/rich/file_link.go"
+	st.VerboseProcess = true
+	pending := st.syncActiveRepoSelectionLocked(repo)
+	st.SessionEvents["sess-ui-1"] = []protocol.SessionEvent{
+		{Seq: 1, Time: 1000, Type: protocol.SessionEventTypeUserMessage, Text: "收敛工具卡片与 Diff 预览"},
+		{Seq: 2, Time: 1200, Type: protocol.SessionEventTypeToolCall, Tool: new("Read internal/client/rich/file_link.go"), Input: new(`{"filePath":"internal/client/rich/file_link.go","StartLine":1,"EndLine":80}`), Ok: new(true)},
+		{Seq: 3, Time: 1400, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/image_lightbox.go"), Input: new(`{"filePath":"internal/desktop/views/image_lightbox.go","kind":"write","content":"package views\n"}`), Ok: new(true)},
+		{Seq: 4, Time: 1600, Type: protocol.SessionEventTypeToolCall, Tool: new("File internal/desktop/views/chat_feed.go"), Input: new(`{"filePath":"internal/desktop/views/chat_feed.go","kind":"edit","oldText":"old","newText":"new\nline2"}`), Ok: new(true)},
+		{Seq: 5, Time: 1800, Type: protocol.SessionEventTypeToolCall, Tool: new("Delete internal/desktop/views/legacy_stub.go"), Ok: new(true)},
+	}
+	st.SessionEventsLoaded["sess-ui-1"] = true
+	st.mu.Unlock()
+	st.applyPendingDiffLoad(pending)
+
+	sh.Navigate(string(shell.RouteProjects))
+	tester := myui.NewTester(sh.View, 1440, 900)
+	defer tester.Close()
+	tester.Frame()
+
+	// Expand the folded activity group so all 4 individual 读/写/改/删 rows render visibly.
+	for _, txt := range tester.Texts() {
+		if strings.Contains(txt, "读 file_link.go") {
+			_ = tester.Click(txt)
+			break
+		}
+	}
+	tester.Frame()
+	if shotsDir := os.Getenv("VV_PV_SHOTS_DIR"); shotsDir != "" {
+		if f, err := os.Create(filepath.Join(shotsDir, "vdp-file-ops-and-diff.png")); err == nil {
+			_ = png.Encode(f, tester.Image())
+			_ = f.Close()
+		}
+	}
+
+	for _, txt := range tester.Texts() {
+		if strings.HasPrefix(txt, "File internal/") {
+			t.Fatalf("redundant 'File internal/...' label must not appear, got %q", txt)
+		}
+	}
+	for _, wantVerb := range []string{"读", "写", "改", "删"} {
+		if !tester.HasText(wantVerb) {
+			t.Fatalf("expected verb %q in rendered tool rows, got texts=%v", wantVerb, tester.Texts())
+		}
+	}
+	if !tester.HasText("func renderImageHoverCard() int { return 450 }") {
+		t.Fatalf("expected collapsed diff hunk around line 45 visible immediately without scrolling past 45 header lines")
 	}
 }
