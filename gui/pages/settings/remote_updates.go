@@ -114,7 +114,7 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette, tails
 					})
 
 					if errMsg != "" {
-						myui.Text(locales.SettingsLastError()+errMsg).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
+						design.Text(locales.SettingsLastError()+errMsg, design.RoleMuted, p, style.TextColor(p.Berry))
 					}
 
 					myui.Row().
@@ -128,8 +128,7 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette, tails
 							style.Justify(style.SpaceBetween),
 						).
 						Children(func() {
-							myui.Text(locales.SettingsPairingCode()+pairCode).Style(
-								style.Font(design.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Accent))
+							design.Text(locales.SettingsPairingCode()+pairCode, design.RoleCode, p, style.TextColor(p.Accent))
 							tsText := locales.SettingsEnableTailscale()
 							if tailscale {
 								tsText = locales.SettingsTailscaleActive()
@@ -166,16 +165,16 @@ func (pg *Page) renderRemotePairingPanel(s *shell.Shell, p design.Palette, tails
 						})
 					})
 					if remoteStatusText != "" {
-						myui.Text(remoteStatusText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
+						design.Text(remoteStatusText, design.RoleCaption, p, style.TextColor(p.Accent))
 					}
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(locales.SettingsRemoteGatewayUrl()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.Text(locales.SettingsRemoteGatewayUrl(), design.RoleMuted, p)
 						design.TextField(pg.RemoteURLInput, "http://127.0.0.1:4193", p)
 					})
 
 					myui.Column().Style(style.Gap(5)).Children(func() {
-						myui.Text(locales.SettingsBearerToken()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.Text(locales.SettingsBearerToken(), design.RoleMuted, p)
 						design.TextField(pg.RemoteTokenInput, "vv_...", p)
 					})
 
@@ -230,22 +229,22 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(locales.SettingsCurrentVersion()+st.CurrentVersion).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
-							myui.Text(locales.SettingsPhase()+string(st.Phase)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted))
-							myui.Text(locales.SettingsUpdateFeed()+feedLabel).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text(locales.SettingsCurrentVersion()+st.CurrentVersion, design.RoleCode, p)
+							design.Text(locales.SettingsPhase()+string(st.Phase), design.RoleCode, p, style.TextColor(p.Muted))
+							design.Text(locales.SettingsUpdateFeed()+feedLabel, design.RoleCode, p, style.TextColor(p.Muted))
 							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
-							myui.Text("Home Dir: "+caps.HomeDir).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text("Home Dir: "+caps.HomeDir, design.RoleCode, p, style.TextColor(p.Muted))
 							if st.BundlePath != "" {
-								myui.Text("Bundle: "+st.BundlePath).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+								design.Text("Bundle: "+st.BundlePath, design.RoleCode, p, style.TextColor(p.Muted))
 							}
 							if st.NextVersion != "" {
-								myui.Text(locales.SettingsAvailable()+st.NextVersion).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Accent))
+								design.Text(locales.SettingsAvailable()+st.NextVersion, design.RoleCode, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Accent))
 							}
 						})
 
 					switch st.Phase {
 					case updater.UpdateChecking:
-						myui.Text(locales.SettingsUpdateChecking()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.Text(locales.SettingsUpdateChecking(), design.RoleMuted, p)
 
 					case updater.UpdateDownloading:
 						myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
@@ -273,13 +272,13 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 						})
 
 					case updater.UpdateVerifying:
-						myui.Text(locales.SettingsUpdateVerifying()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.Text(locales.SettingsUpdateVerifying(), design.RoleMuted, p)
 
 					case updater.UpdateInstalling:
-						myui.Text(locales.SettingsUpdateInstalling()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
+						design.Text(locales.SettingsUpdateInstalling(), design.RoleMuted, p, style.TextColor(p.Accent))
 
 					case updater.UpdateReady:
-						myui.Text(locales.SettingsUpdateReadyHint()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
+						design.Text(locales.SettingsUpdateReadyHint(), design.RoleMuted, p, style.TextColor(p.Accent))
 						if len(st.Notes) > 0 {
 							myui.Column().
 								Style(
@@ -291,14 +290,14 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 									style.BorderColor(p.Line),
 								).
 								Children(func() {
-									myui.Text(locales.SettingsUpdateNotes()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+									design.Text(locales.SettingsUpdateNotes(), design.RoleHeading, p)
 									limit := min(len(st.Notes), 8)
 									for i := range limit {
 										myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
 											myui.Box().Style(style.PaddingTop(3), style.NoShrink(true)).Children(func() {
 												design.Icon("check", 11, p.Muted)
 											})
-											myui.Text(st.Notes[i]).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+											design.Text(st.Notes[i], design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
 										})
 									}
 								})
@@ -309,18 +308,18 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 						if st.ManualReason != "" {
 							detail = fmt.Sprintf("%s (%s)", detail, st.ManualReason)
 						}
-						myui.Text(detail).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.WarnInk))
+						design.Text(detail, design.RoleMuted, p, style.TextColor(p.WarnInk))
 
 					case updater.UpdateError:
 						errMsg := st.ErrorMessage
 						if errMsg == "" {
 							errMsg = "update check failed"
 						}
-						myui.Text(errMsg).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Berry))
+						design.Text(errMsg, design.RoleCode, p, style.TextColor(p.Berry))
 
 					case updater.UpdateIdle:
 						if st.CheckedAt > 0 {
-							myui.Text(locales.SettingsUpdateUpToDate()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							design.Text(locales.SettingsUpdateUpToDate(), design.RoleMuted, p)
 						}
 					}
 
@@ -389,7 +388,7 @@ func (pg *Page) renderUpdateEnvBadges(s *shell.Shell, p design.Palette, st updat
 		Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6), style.Align(style.Center)).
 		Children(func() {
 			design.Tag(chLbl, chTone, p)
-			design.PillBadge("v"+ver, p)
+			design.Tag("v"+ver, design.TagToneNeutral, p)
 			design.Tag(feedLbl, feedTone, p)
 		})
 }
@@ -431,11 +430,11 @@ func (pg *Page) renderUpdateChangelogHighlight(s *shell.Shell, p design.Palette,
 		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(6), style.Radius(design.DefaultRadii.LG),
 			style.Background(p.Selected), style.BorderWidth(1, 1, 1, 3), style.BorderColor(p.Accent)).
 		Children(func() {
-			myui.Text(zhOr(zh, "本次修复与变更要点", "Highlighted Fix Notes")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+			design.Text(zhOr(zh, "本次修复与变更要点", "Highlighted Fix Notes"), design.RoleHeading, p)
 			for _, note := range notes {
 				myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
 					myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() { design.Icon("check", 11.5, p.Accent) })
-					myui.Text(note).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+					design.Text(note, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 				})
 			}
 		})

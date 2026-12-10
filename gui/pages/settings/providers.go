@@ -561,10 +561,9 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon("key", 14, p.WarnInk)
-				myui.Text(zhOr(zh, "尚未配置 AI 模型供应商", "No AI Provider Configured Yet")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Text(zhOr(zh, "尚未配置 AI 模型供应商", "No AI Provider Configured Yet"), design.RoleHeading, p)
 			})
-			myui.Text(zhOr(zh, "一步完成配置：填入 API Key，或启用本机已安装的 CLI 运行时（Claude Code / Codex 等）即可开始对话。", "Add an API key or enable a local CLI runtime (Claude Code / Codex) to start chatting immediately.")).
-				Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+			design.Text(zhOr(zh, "一步完成配置：填入 API Key，或启用本机已安装的 CLI 运行时（Claude Code / Codex 等）即可开始对话。", "Add an API key or enable a local CLI runtime (Claude Code / Codex) to start chatting immediately."), design.RoleMuted, p)
 			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				design.ActionButtonWithIcon("key", zhOr(zh, "配置 API Key", "Configure API Key"), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
 					pg.mu.Lock()

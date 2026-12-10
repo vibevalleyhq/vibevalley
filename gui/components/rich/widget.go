@@ -249,7 +249,7 @@ func renderWidgetFaultBoundary(
 				myui.Text(headerTitle).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Berry),
 				)
 			})
@@ -390,7 +390,7 @@ func renderWidgetNode(
 						myui.Text(node.Title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(13.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					}
@@ -487,7 +487,7 @@ func renderWidgetNode(
 			myui.Text(node.Label).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
 				style.NoWrap(true),
 			)
@@ -621,7 +621,7 @@ func renderWidgetNode(
 							style.TextAlign(widgetTableAlign(col.Align)),
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					}
@@ -718,7 +718,7 @@ func renderWidgetNode(
 			myui.Text(node.ValueString()).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(18),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightSemibold),
 				style.TextColor(widgetToneColor(node.Tone, p)),
 			)
 			if node.Delta != "" {
@@ -741,7 +741,7 @@ func renderWidgetNode(
 			myui.Text(node.Label).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
 				style.NoWrap(true),
 			)
@@ -792,7 +792,7 @@ func renderWidgetNode(
 				myui.Text(pct).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11.5),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
@@ -835,7 +835,7 @@ func widgetPillButton(label string, bg, border, fg style.Color, onClick func()) 
 		myui.Text(label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(12),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(fg),
 			style.NoWrap(true),
 		)
@@ -977,7 +977,7 @@ func renderChartBlock(p design.Palette, specJSON string, title string, width flo
 			myui.Text(title).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 			)
 		}

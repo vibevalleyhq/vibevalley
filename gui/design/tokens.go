@@ -224,7 +224,9 @@ var DefaultControlHeights = ControlHeightTokens{
 }
 
 // Semantic font weights for desktop UI typography.
-// Reserve FontWeightSemibold (600) for primary headings/titles/KPIs; avoid >= 700 in chrome.
+// Under macOS CoreText font smoothing, Regular (400) is the default for body, nav,
+// buttons, tags, and form labels; Medium (500) is for headings, primary CTAs, and
+// active emphasis; reserve Semibold (600) strictly for XL+ page titles and large KPIs.
 const (
 	FontWeightRegular  = 400
 	FontWeightMedium   = 500
@@ -273,11 +275,6 @@ func TextStyle(scale TextScale, weight int, color style.Color) []style.Attr {
 func TabularTextStyle(scale TextScale, weight int, color style.Color) []style.Attr {
 	attrs := TextStyle(scale, weight, color)
 	return append(attrs, style.FontFeatures("tnum"))
-}
-
-// TextScaleAttrs builds a sans typography style slice including line height from scale.
-func TextScaleAttrs(scale TextScale, weight int, color style.Color) []style.Attr {
-	return TextStyle(scale, weight, color)
 }
 
 // TerminalPalette holds foreground, background, cursor, selection, and 16 ANSI colors.

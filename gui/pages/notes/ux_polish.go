@@ -206,12 +206,12 @@ func renderNotesInlineSlashMenu(p design.Palette, s *shell.Shell, st *Page, note
 					OnClick(func() { st.executeSlashCommand(s, noteID, blockID, cur) }).
 					Children(func() {
 						design.Icon(cur.Icon, 12, fg)
-						myui.Text(cur.Command).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
-						myui.Text(cur.Label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+						design.Text(cur.Command, design.RoleCode, p, style.TextColor(fg), style.SingleLine(true))
+						design.Text(cur.Label, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 					})
 			}
 		})
-		myui.Text(hintTxt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+		design.Text(hintTxt, design.RoleCaption, p)
 	})
 }
 

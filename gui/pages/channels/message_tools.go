@@ -48,12 +48,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 			if loc[0] > cursor {
 				seg := strings.TrimSpace(line[cursor:loc[0]])
 				if seg != "" {
-					myui.Text(seg).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(14),
-						style.LineHeight(1.57),
-						style.TextColor(p.Ink),
-					).Selectable()
+					design.Text(seg, design.RoleBody, p, style.LineHeight(1.57)).Selectable()
 				}
 			}
 			tok := line[loc[0]:loc[1]]
@@ -91,13 +86,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 						}
 					}).
 					Children(func() {
-						myui.Text(tok).Style(
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(12),
-							style.FontWeight(500),
-							style.TextColor(p.Accent),
-							style.SingleLine(true),
-						)
+						design.Text(tok, design.RoleCode, p, style.TextColor(p.Accent), style.SingleLine(true))
 					})
 			} else {
 				myui.Box().
@@ -108,13 +97,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 						style.Background(p.InfoSoft),
 					).
 					Children(func() {
-						myui.Text(tok).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(500),
-							style.TextColor(p.InfoInk),
-							style.SingleLine(true),
-						)
+						design.Text(tok, design.RoleBody, p, style.TextColor(p.InfoInk), style.SingleLine(true))
 					})
 			}
 			cursor = loc[1]
@@ -122,12 +105,7 @@ func (pg *Page) RenderMessageInlineTokens(s *shell.Shell, p design.Palette, line
 		if cursor < len(line) {
 			tail := strings.TrimSpace(line[cursor:])
 			if tail != "" {
-				myui.Text(tail).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(14),
-					style.LineHeight(1.57),
-					style.TextColor(p.Ink),
-				).Selectable()
+				design.Text(tail, design.RoleBody, p, style.LineHeight(1.57)).Selectable()
 			}
 		}
 	})
@@ -184,12 +162,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 						pg.extraMu.Unlock()
 						s.Bump()
 					}).Children(func() {
-						myui.Text(wrapLbl).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(wrapLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 					})
 					myui.ButtonBase().Label("code-copy-" + blockKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 						platform.ClipboardWrite(code)
@@ -223,12 +196,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 					}
 				} else {
 					for _, cl := range codeLines {
-						myui.Text(cl).Style(
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(12.5),
-							style.LineHeight(1.55),
-							style.TextColor(p.Ink),
-						)
+						design.Text(cl, design.RoleCode, p, style.LineHeight(1.55))
 					}
 				}
 			})
@@ -284,12 +252,7 @@ func (pg *Page) RenderChannelEditBox(s *shell.Shell, p design.Palette, msg Messa
 				)
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				myui.Text(locales.ChannelsEnterToSaveEsc()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(11.5),
-					style.TextColor(p.Muted),
-					style.SingleLine(true),
-				)
+				design.Text(locales.ChannelsEnterToSaveEsc(), design.RoleMuted, p, style.SingleLine(true))
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).Label("msg-edit-cancel-" + string(msg.ID)).OnClick(cancelEdit)
 					design.ActionButton(locales.CommonSave(), design.ButtonPrimary, p).Label("msg-edit-save-" + string(msg.ID)).OnClick(saveEdit)
@@ -468,7 +431,7 @@ func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, m
 						bumpChannelUI(s, ex)
 					}).Children(func() {
 						design.Icon(cur.icon, 13.5, ic)
-						myui.Text(cur.text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(fg), style.SingleLine(true))
+						design.Text(cur.text, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
 					})
 				}
 			})

@@ -198,7 +198,7 @@ func TreeView(p design.Palette, roots []TreeItemNode, selected *myui.Signal[stri
 					style.TextColor(p.Ink),
 				)
 				if n.Badge != "" {
-					design.PillBadge(n.Badge, p)
+					design.Tag(n.Badge, design.TagToneNeutral, p)
 				}
 			})
 			id := n.ID

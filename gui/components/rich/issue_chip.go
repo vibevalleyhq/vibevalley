@@ -217,7 +217,7 @@ func RenderIssueChip(
 		myui.Text(labelText).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Ink),
 			style.NoWrap(true),
 		)

@@ -275,7 +275,7 @@ func VvGenUi(p design.Palette, props VvGenUiProps) myui.Element {
 							myui.Text(*resolved.Title).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(15),
-								style.FontWeight(600),
+								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.Ink),
 							)
 						}
@@ -395,7 +395,7 @@ func renderGenUINode(
 						myui.Text(*k.Title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(13.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					}
@@ -498,7 +498,7 @@ func renderGenUINode(
 			myui.Text(k.ValueText).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(18),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightSemibold),
 				style.TextColor(p.Ink),
 			)
 			if k.Delta != nil && *k.Delta != "" {
@@ -521,7 +521,7 @@ func renderGenUINode(
 			myui.Text(k.Label).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11.5),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
 				style.NoWrap(true),
 			)
@@ -551,7 +551,7 @@ func renderGenUINode(
 				myui.Text(pct).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11.5),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
@@ -581,7 +581,7 @@ func renderGenUINode(
 					myui.Text(*k.Title).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12.5),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(titleFG),
 					)
 				}
@@ -608,7 +608,7 @@ func renderGenUINode(
 						style.TextAlign(genUITextAlign(col.Align)),
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 				}
@@ -666,7 +666,7 @@ func renderGenUINode(
 					myui.Text(displayVal).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)

@@ -104,14 +104,8 @@ func (pg *Page) Render(s *shell.Shell) {
 					Children(func() {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							design.Icon("bug", 14, p.Accent)
-							myui.Text(locales.DevtoolsDevtoolsInspector()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							design.PillBadge(fmt.Sprintf("epoch %d", s.Bridge.Epoch()), p)
+							design.Text(locales.DevtoolsDevtoolsInspector(), design.RoleHeading, p, style.SingleLine(true))
+							design.Tag(fmt.Sprintf("epoch %d", s.Bridge.Epoch()), design.TagToneNeutral, p)
 						})
 
 						design.SegmentedControl([]design.SegmentedOption{
@@ -142,7 +136,7 @@ func (pg *Page) Render(s *shell.Shell) {
 							Children(func() {
 								switch tab {
 								case "layers":
-									design.SurfaceCard(p, func() {
+									design.Card(p, func() {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
 											myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
@@ -155,7 +149,7 @@ func (pg *Page) Render(s *shell.Shell) {
 									})
 								case "cache":
 									stats := s.Env.LayoutCache.Stats()
-									design.SurfaceCard(p, func() {
+									design.Card(p, func() {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
 											myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
@@ -169,7 +163,7 @@ func (pg *Page) Render(s *shell.Shell) {
 									})
 								case "vdp":
 									eps := env.DiscoverLocalDebugEndpoints(nil)
-									design.SurfaceCard(p, func() {
+									design.Card(p, func() {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
 											myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
@@ -179,8 +173,7 @@ func (pg *Page) Render(s *shell.Shell) {
 												if ep.AutomationSocket != "" {
 													line += " · auto=" + ep.AutomationSocket
 												}
-												myui.Text(line).Style(
-													style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+												design.Text(line, design.RoleCode, p, style.TextColor(p.Muted))
 											}
 										})
 									})
@@ -196,7 +189,7 @@ func (pg *Page) Render(s *shell.Shell) {
 									} {
 										pending = append(pending, s.Bridge.Optimistic().PendingForSlice(kind)...)
 									}
-									design.SurfaceCard(p, func() {
+									design.Card(p, func() {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
 											myui.Textf("Pending optimistic intents: %d", len(pending)).Style(
@@ -246,13 +239,9 @@ func (pg *Page) Render(s *shell.Shell) {
 											Children(func() {
 												myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 													design.Tag(row.name, row.tone, p)
-													myui.Text(row.detail).Style(
-														style.Font(design.DefaultTypography.Mono),
-														style.FontSize(12),
-														style.TextColor(p.Ink),
-													)
+													design.Text(row.detail, design.RoleCode, p)
 												})
-												design.PillBadge(fmt.Sprintf("seq=%d", row.seq), p)
+												design.Tag(fmt.Sprintf("seq=%d", row.seq), design.TagToneNeutral, p)
 											})
 									}
 								}
@@ -283,7 +272,7 @@ func (pg *Page) renderRPCDiagnostics(s *shell.Shell, p design.Palette) {
 		return fallback
 	}
 
-	design.SurfaceCard(p, func() {
+	design.Card(p, func() {
 		myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 			design.SectionTitle(p, "服务端诊断、轨迹导出与故障注入", "直连嵌入式/远程 Server RPC，覆盖全部壳层与诊断接口")
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
@@ -443,11 +432,7 @@ func (pg *Page) renderRPCDiagnostics(s *shell.Shell, p design.Palette) {
 					style.BorderWidth(1),
 					style.BorderColor(p.Line),
 				).Children(func() {
-					myui.Text(lastOut).Style(
-						style.Font(design.DefaultTypography.Mono),
-						style.FontSize(11),
-						style.TextColor(p.CodeInk),
-					)
+					design.Text(lastOut, design.RoleCode, p, style.TextColor(p.CodeInk))
 				})
 			}
 		})

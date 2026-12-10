@@ -161,12 +161,7 @@ func IslandPreviewStrip(p design.Palette, props IslandPreviewStripProps) {
 								myui.Box().Style(style.Width(16), style.Height(16), style.Radius(design.DefaultRadii.Full), style.BorderWidth(2), style.BorderColor(p.Leaf))
 							}
 						})
-						design.EllipsisText(action,
-							style.MinWidth(0),
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.TextColor(islandCream),
-						)
+						design.Ellipsis(action, design.RoleCode, p, style.TextColor(islandCream), style.MinWidth(0))
 					}
 				})
 		})
@@ -210,15 +205,9 @@ func AgentPolicyRow(p design.Palette, props AgentPolicyRowProps) {
 	myui.Row().Label("settings-island-agent-" + a.ID).Style(attrs...).Children(func() {
 		myui.Row().Style(style.Grow(1), style.MinWidth(128), style.Gap(8), style.Align(style.Center)).Children(func() {
 			design.AgentAvatar(a.Name, a.Role, 24, p)
-			design.EllipsisText(a.Name,
-				style.MinWidth(0),
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-			)
+			design.Ellipsis(a.Name, design.RoleBody, p, style.MinWidth(0))
 			if a.Code != "" {
-				design.PillBadge(a.Code, p)
+				design.Tag(a.Code, design.TagToneNeutral, p)
 			}
 		})
 		opts := make([]design.SegmentedOption, 0, len(AgentVisibilities))
@@ -296,11 +285,11 @@ func AgentPolicyTable(p design.Palette, props GeneralPanelProps) {
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					caption(p, locales.SettingsAgent(), 11, 500, p.Muted)
+					caption(p, locales.SettingsAgent(), 11, design.FontWeightRegular, p.Muted)
 					myui.Row().Style(style.Gap(24)).Children(func() {
-						caption(p, locales.SettingsVisibility(), 11, 500, p.Muted)
-						caption(p, locales.SettingsRing(), 11, 500, p.Muted)
-						caption(p, locales.SettingsBadge(), 11, 500, p.Muted)
+						caption(p, locales.SettingsVisibility(), 11, design.FontWeightRegular, p.Muted)
+						caption(p, locales.SettingsRing(), 11, design.FontWeightRegular, p.Muted)
+						caption(p, locales.SettingsBadge(), 11, design.FontWeightRegular, p.Muted)
 					})
 				})
 			for i, a := range props.Agents {

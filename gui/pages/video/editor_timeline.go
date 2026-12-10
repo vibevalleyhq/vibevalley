@@ -243,7 +243,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 						myui.Textf("%s / %s", FormatTimecode(props.CurrentTime, fps), FormatTimecode(dur, fps)).Style(
 							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(11),
-							style.FontWeight(500),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
 							style.SingleLine(true),
 						)
@@ -260,14 +260,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 			myui.Column().Style(style.Padding(7, 12, 9, 12), style.Gap(5)).Children(func() {
 				// 1. Scene Track
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(locales.VideoScenes2()).Style(
-						style.Width(58),
-						style.NoShrink(true),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-					)
+					design.Text(locales.VideoScenes2(), design.RoleCaption, p, style.Width(58), style.NoShrink(true))
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 						for _, sc := range props.Scenes {
 							cur := sc
@@ -301,13 +294,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 								}).
 								Children(func() {
 									design.Icon("play", 10.5, iconCol)
-									myui.Text(cur.Label).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11.5),
-										style.FontWeight(500),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
+									design.Text(cur.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 									myui.Textf("%.1fs", cur.DurationSecs).Style(
 										style.Font(design.DefaultTypography.Mono),
 										style.FontSize(10.5),
@@ -321,14 +308,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 
 				// 2. Camera / Keyframe Track
 				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(locales.VideoKeyframes()).Style(
-						style.Width(58),
-						style.NoShrink(true),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-					)
+					design.Text(locales.VideoKeyframes(), design.RoleCaption, p, style.Width(58), style.NoShrink(true))
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center), style.Wrap(true)).Children(func() {
 						for _, kf := range props.Keyframes {
 							cur := kf
@@ -402,20 +382,9 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 
 				// 3. Audio Track
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(locales.VideoAudio()).Style(
-						style.Width(58),
-						style.NoShrink(true),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Faint),
-					)
+					design.Text(locales.VideoAudio(), design.RoleCaption, p, style.Width(58), style.NoShrink(true))
 					if len(props.AudioTracks) == 0 {
-						myui.Text(locales.VideoNoAudioTracks()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.TextColor(p.Faint),
-						)
+						design.Text(locales.VideoNoAudioTracks(), design.RoleCaption, p)
 					} else {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							for _, tr := range props.AudioTracks {
@@ -431,12 +400,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 									).
 									Children(func() {
 										design.Icon("audio", 11, p.Muted)
-										myui.Text(tr.Label).Style(
-											style.Font(design.DefaultTypography.Sans),
-											style.FontSize(11.5),
-											style.TextColor(p.Ink),
-											style.SingleLine(true),
-										)
+										design.Text(tr.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 										myui.Textf("%d%%", int(math.Round(tr.Gain*100))).Style(
 											style.Font(design.DefaultTypography.Mono),
 											style.FontSize(10.5),

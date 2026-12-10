@@ -8,13 +8,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 )
 
-// ChipOptions configures a Chip badge.
-type ChipOptions struct {
-	Tone TagTone
-	Icon string
-	Soft bool
-}
-
 // BreadcrumbItem describes one segment in a Breadcrumb trail.
 type BreadcrumbItem struct {
 	ID      string
@@ -33,25 +26,6 @@ type NotificationOptions struct {
 }
 
 var (
-	buiChipBase = style.Of(
-		style.Direction(style.Horizontal),
-		style.Height(22),
-		style.NoShrink(true),
-		style.MinWidth(0),
-		style.Align(style.Center),
-		style.Gap(4),
-		style.PaddingX(8),
-		style.Radius(DefaultRadii.Full),
-		style.BorderWidth(1),
-	)
-	buiCounterBase = style.Of(
-		style.NoShrink(true),
-		style.Radius(DefaultRadii.Full),
-		style.PaddingX(6),
-		style.PaddingY(1),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-	)
 	buiPageBtnBase = style.Of(
 		style.Height(DefaultControlHeights.Compact),
 		style.MinWidth(DefaultControlHeights.Compact),
@@ -76,65 +50,6 @@ var (
 	)
 )
 
-// Chip renders a compact semantic pill badge with optional leading icon and soft/outlined styling.
-func Chip(label string, opts ChipOptions, p Palette) myui.Element {
-	tone := opts.Tone
-	if tone == "" {
-		tone = TagToneNeutral
-	}
-	bg, fg := p.TagColors(tone)
-	border := style.Transparent
-	if !opts.Soft {
-		border = fg.Alpha(0.25)
-	}
-	return myui.Row().BaseStyle(
-		buiChipBase,
-		style.Background(bg),
-		style.BorderColor(border),
-	).Children(func() {
-		if opts.Icon != "" {
-			Icon(opts.Icon, IconSizeXS, fg)
-		}
-		myui.Text(label).Style(
-			style.Font(DefaultTypography.Sans),
-			style.FontSize(DefaultTypography.SizeXS.Size),
-			style.LineHeight(DefaultTypography.SizeXS.LineHeight),
-			style.FontWeight(FontWeightMedium),
-			style.TextColor(fg),
-			style.SingleLine(true),
-		)
-	})
-}
-
-// Counter renders a tabular-numeral count pill badge.
-func Counter(n int, active bool, p Palette) myui.Element {
-	bg := p.Hover
-	fg := p.Muted
-	if active {
-		bg = p.Accent.Alpha(0.14)
-		fg = p.Accent
-	}
-	return myui.Box().BaseStyle(
-		buiCounterBase,
-		style.Background(bg),
-	).Children(func() {
-		myui.Text(strconv.Itoa(n)).Style(
-			style.Font(DefaultTypography.Sans),
-			style.FontSize(DefaultTypography.Size2XS.Size),
-			style.LineHeight(DefaultTypography.Size2XS.LineHeight),
-			style.FontWeight(FontWeightMedium),
-			style.FontFeatures("tnum"),
-			style.TextColor(fg),
-			style.SingleLine(true),
-		)
-	})
-}
-
-// Kbd renders a tactile monospace keyboard shortcut cap.
-func Kbd(keys string, p Palette) myui.Element {
-	return KeyCap(keys, p)
-}
-
 // Breadcrumb renders a horizontal navigation trail with clickable ancestor items.
 func Breadcrumb(items []BreadcrumbItem, p Palette) myui.Element {
 	return myui.Row().Role(myui.RoleNavigation).Label("breadcrumb").Style(
@@ -156,15 +71,13 @@ func Breadcrumb(items []BreadcrumbItem, p Palette) myui.Element {
 			}
 			if isLast || it.OnClick == nil {
 				col := p.Muted
-				wt := style.Weight(FontWeightRegular)
 				if isLast {
 					col = p.Ink
-					wt = FontWeightMedium
 				}
 				myui.Text(it.Label).Style(
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeSM.Size),
-					style.FontWeight(wt),
+					style.FontWeight(FontWeightRegular),
 					style.TextColor(col),
 					style.SingleLine(true),
 				)
@@ -256,7 +169,7 @@ func Pagination(page, totalPages int, onPage func(int), p Palette) myui.Element 
 				myui.Text(strconv.Itoa(n)).Style(
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeXS.Size),
-					style.FontWeight(FontWeightMedium),
+					style.FontWeight(FontWeightRegular),
 					style.FontFeatures("tnum"),
 					style.TextColor(fg),
 					style.SingleLine(true),
@@ -368,7 +281,7 @@ func Meter(value, maxVal float32, label string, tone TagTone, p Palette) myui.El
 				style.MinWidth(0),
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
-				style.FontWeight(FontWeightMedium),
+				style.FontWeight(FontWeightRegular),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
@@ -376,7 +289,7 @@ func Meter(value, maxVal float32, label string, tone TagTone, p Palette) myui.El
 				style.NoShrink(true),
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
-				style.FontWeight(FontWeightMedium),
+				style.FontWeight(FontWeightRegular),
 				style.FontFeatures("tnum"),
 				style.TextColor(p.Muted),
 				style.SingleLine(true),

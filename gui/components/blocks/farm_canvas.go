@@ -196,13 +196,7 @@ func (f *FarmStage) Render(frame *protocol.FarmFrame, p design.Palette, onToggle
 						).
 						Children(func() {
 							design.Icon("farm", 14, p.Leaf)
-							myui.Text(fmt.Sprintf("Lv.%d · %d · %d", level, coins, plotCount)).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(fmt.Sprintf("Lv.%d · %d · %d", level, coins, plotCount), design.RoleHeading, p, style.SingleLine(true))
 						})
 
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {

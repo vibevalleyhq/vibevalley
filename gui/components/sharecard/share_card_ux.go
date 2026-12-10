@@ -68,7 +68,7 @@ func (st *Studio) renderRightControls(
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
 		// 1. Style templates with #012 10px dual-color swatch dots
 		myui.Column().Style(style.Gap(6)).Children(func() {
-			myui.Text(t("卡片风格", "Card Style")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+			myui.Text(t("卡片风格", "Card Style")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 			styles := []struct {
 				id    ShareCardStyle
 				label string
@@ -122,7 +122,7 @@ func (st *Studio) renderRightControls(
 								myui.Text(it.label).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11.5),
-									style.FontWeight(500),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(fg),
 									style.SingleLine(true),
 								)
@@ -134,7 +134,7 @@ func (st *Studio) renderRightControls(
 
 		// 2. Aspect ratios + #081 long text aspect guidance
 		myui.Column().Style(style.Gap(6)).Children(func() {
-			myui.Text(t("画幅比例", "Aspect Ratio")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+			myui.Text(t("画幅比例", "Aspect Ratio")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 			aspects := []struct {
 				id    ShareCardAspect
 				key   string
@@ -262,7 +262,7 @@ func (st *Studio) renderRightControls(
 		// 4. Text editor (kept mounted outside Dynamic to preserve focus/IME)
 		myui.Column().Style(style.Gap(6)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(t("分享文字", "Quote Text")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+				myui.Text(t("分享文字", "Quote Text")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				myui.Dynamic(func() {
 					_ = st.rev.Get()
 					cfg, _, _, _, _, _, _, _ := st.controlsSnapshot()
@@ -289,7 +289,7 @@ func (st *Studio) renderRightControls(
 			_ = st.rev.Get()
 			cfg, imgW, imgH, _, _, _, hasRemovedImg, hooks := st.controlsSnapshot()
 			myui.Column().Style(style.Gap(6)).Children(func() {
-				myui.Text(t("配图与相框", "Image & Frame")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+				myui.Text(t("配图与相框", "Image & Frame")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 					design.ActionButtonWithIcon("image", t("选择图片", "Pick Image"), design.ButtonSecondary, p).
 						Label("share-card-pick-image").
@@ -457,7 +457,7 @@ func (st *Studio) renderRightControls(
 					myui.Text(t("高级水印微调", "Advanced Watermark")).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11.5),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Ink),
 					)
 					myui.Show(advOpenCond, func() {

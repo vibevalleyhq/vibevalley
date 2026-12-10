@@ -86,35 +86,19 @@ func StatCards(items []StatCardItem, p design.Palette) myui.Element {
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(it.Label).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(design.DefaultTypography.SizeXS.Size),
-						style.FontWeight(design.FontWeightMedium),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
+					design.Text(it.Label, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					if it.Icon != "" {
 						design.Icon(it.Icon, design.IconSizeSM, p.Faint)
 					}
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(it.Value).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(design.DefaultTypography.SizeXL.Size),
-						style.LineHeight(design.DefaultTypography.SizeXL.LineHeight),
-						style.FontWeight(design.FontWeightSemibold),
-						style.FontFeatures("tnum"),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
+					design.Text(it.Value, design.RoleMetric, p, style.SingleLine(true))
 					if it.Delta != "" {
 						tone := it.Tone
 						if tone == "" {
 							tone = design.TagToneOk
 						}
-						design.Chip(it.Delta, design.ChipOptions{Tone: tone, Soft: true}, p)
+						design.Tag(it.Delta, tone, p)
 					}
 				})
 			})
@@ -139,41 +123,20 @@ func chartCardShell(label string, opts ChartCardOptions, p design.Palette, body 
 			).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					if opts.Title != "" {
-						myui.Text(opts.Title).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(design.DefaultTypography.SizeBase.Size),
-							style.LineHeight(design.DefaultTypography.SizeBase.LineHeight),
-							style.FontWeight(design.FontWeightSemibold),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
+						design.Text(opts.Title, design.RoleHeading, p, style.SingleLine(true))
 					}
 					if opts.Subtitle != "" {
-						myui.Text(opts.Subtitle).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(design.DefaultTypography.SizeXS.Size),
-							style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(opts.Subtitle, design.RoleMuted, p, style.SingleLine(true))
 					}
 					if opts.Value != "" {
 						myui.Row().Style(style.PaddingTop(4), style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(opts.Value).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(design.DefaultTypography.SizeXL.Size),
-								style.LineHeight(design.DefaultTypography.SizeXL.LineHeight),
-								style.FontWeight(design.FontWeightSemibold),
-								style.FontFeatures("tnum"),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(opts.Value, design.RoleMetric, p, style.SingleLine(true))
 							if opts.Delta != "" {
 								tone := opts.DeltaTone
 								if tone == "" {
 									tone = design.TagToneOk
 								}
-								design.Chip(opts.Delta, design.ChipOptions{Tone: tone, Soft: true}, p)
+								design.Tag(opts.Delta, tone, p)
 							}
 						})
 					}
@@ -354,24 +317,8 @@ func BarListCard(opts ChartCardOptions, items []BarListItem, p design.Palette) m
 						pt.Fill(myui.Rect{X: r.X, Y: r.Y, W: r.W * ratio, H: r.H}, barCol, design.DefaultRadii.SM)
 					}
 				}).Children(func() {
-					myui.Text(it.Label).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(design.DefaultTypography.SizeXS.Size),
-						style.FontWeight(design.FontWeightMedium),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
-					myui.Text(valLbl).Style(
-						style.NoShrink(true),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(design.DefaultTypography.SizeXS.Size),
-						style.FontWeight(design.FontWeightMedium),
-						style.FontFeatures("tnum"),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
+					design.Text(it.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					design.Text(valLbl, design.RoleMuted, p, style.NoShrink(true), style.FontFeatures("tnum"), style.SingleLine(true))
 				})
 			}
 		})
@@ -445,22 +392,9 @@ func ActivityRingsCard(opts ChartCardOptions, rings []ActivityRingItem, p design
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 							design.StatusDot(8, col)
-							myui.Text(ring.Label).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(design.DefaultTypography.SizeXS.Size),
-								style.FontWeight(design.FontWeightMedium),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(ring.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 						})
-						myui.Text(valLbl).Style(
-							style.NoShrink(true),
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(design.DefaultTypography.SizeXS.Size),
-							style.FontFeatures("tnum"),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(valLbl, design.RoleMuted, p, style.NoShrink(true), style.FontFeatures("tnum"), style.SingleLine(true))
 					})
 				}
 			})

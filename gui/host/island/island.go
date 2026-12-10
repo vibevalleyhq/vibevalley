@@ -537,7 +537,7 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 				myui.Text(title).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(pillInk),
 					style.NoWrap(true),
 				)
@@ -571,7 +571,7 @@ func RenderIslandView(snap IslandSnapshot, actions IslandActions) myui.Element {
 					myui.Text(snap.RunningTitle).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(pillInk),
 					)
 				})

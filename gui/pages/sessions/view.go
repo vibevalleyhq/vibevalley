@@ -143,26 +143,20 @@ func (pg *Page) Render(s *shell.Shell) {
 				trackSessionsSignals(s)
 				snap := snapFn()
 				design.Toolbar(p, func() {
-					myui.Text(locales.SessionsSessions()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
-					design.CountBadge(len(snap.Sessions), p)
+					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
+					design.CountPill(fmt.Sprintf("%d", len(snap.Sessions)), false, p)
 					if snap.ActiveCount > 0 {
 						design.Tag(fmt.Sprintf("%d %s", snap.ActiveCount, locales.SessionsActive()), design.TagToneOk, p)
 					}
 				}, func() {
 					// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
 					// so views_test.go passes seamlessly in both Chinese and English locales.
-					design.SegmentedTabs([]design.LabeledSegment{
-						{ID: "trajectory", Display: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
-						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal"},
-						{ID: "files", Display: locales.CommonFiles(), TestLabel: "Files"},
-						{ID: "diff", Display: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
-					}, snap.ActiveTab, false, func(next string) {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "trajectory", Label: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
+						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal"},
+						{ID: "files", Label: locales.CommonFiles(), TestLabel: "Files"},
+						{ID: "diff", Label: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
+					}, snap.ActiveTab, func(next string) {
 						pg.mu.Lock()
 						pg.SessionTab = next
 						pg.mu.Unlock()
@@ -262,10 +256,10 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 				mode := pg.SplitMode
 				pg.mu.RUnlock()
 				design.Toolbar(p, func() {
-					design.SegmentedTabs([]design.LabeledSegment{
-						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
-						{ID: "viewer", Display: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
-					}, mode, false, func(next string) {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
+						{ID: "viewer", Label: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
+					}, mode, func(next string) {
 						pg.mu.Lock()
 						pg.SplitMode = next
 						pg.mu.Unlock()
@@ -414,11 +408,7 @@ func (pg *Page) renderSplitTerminalView(s *shell.Shell, p design.Palette) {
 				style.BorderWidth(1),
 				style.BorderColor(p.Line),
 			).Children(func() {
-				myui.Text(msg).Style(
-					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(12.5),
-					style.TextColor(p.Muted),
-				)
+				design.Text(msg, design.RoleCode, p, style.TextColor(p.Muted))
 			})
 		})
 	})

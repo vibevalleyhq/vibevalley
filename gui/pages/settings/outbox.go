@@ -223,13 +223,7 @@ func (pg *Page) renderConnectorPendingReason(s *shell.Shell, p design.Palette, c
 		).
 		Children(func() {
 			design.Icon("warn", 12, p.WarnInk)
-			myui.Text(reason).Style(
-				style.Grow(1),
-				style.MinWidth(0),
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(11.5),
-				style.TextColor(p.WarnInk),
-			)
+			design.Text(reason, design.RoleMuted, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0))
 		})
 }
 
@@ -329,17 +323,8 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette
 				).
 				Children(func() {
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						myui.Text(toggleTitle).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-						)
-						myui.Text(toggleDesc).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.TextColor(p.Muted),
-						)
+						design.Text(toggleTitle, design.RoleHeading, p)
+						design.Text(toggleDesc, design.RoleMuted, p)
 					})
 					toggleLabel := "OFF"
 					toggleTone := design.ButtonSecondary
@@ -368,7 +353,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette
 			// Preset cap & age controls
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Align(style.Center), style.Gap(14)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(capLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					design.Text(capLabel, design.RoleMuted, p)
 					for _, capVal := range []int64{20, 50, 100} {
 						v := capVal
 						tone := design.ButtonGhost
@@ -387,7 +372,7 @@ func (pg *Page) renderConnectorOutboxPolicyCard(s *shell.Shell, p design.Palette
 					}
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(ageLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					design.Text(ageLabel, design.RoleMuted, p)
 					ageOpts := []struct {
 						hours int64
 						label string
@@ -470,7 +455,7 @@ func (pg *Page) renderExternalConnectorsCard(
 				myui.Column().Label("connector-card-"+cid).Style(style.Width(style.Percent(100)), style.Gap(8), style.PaddingY(4)).Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(cur.name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+							design.Text(cur.name, design.RoleBody, p)
 							design.Tag(tagLabel, tagTone, p)
 						})
 						if effPending > 0 {
@@ -478,7 +463,7 @@ func (pg *Page) renderExternalConnectorsCard(
 						}
 					})
 					if st.Error != "" {
-						myui.Text(st.Error).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+						design.Text(st.Error, design.RoleMuted, p, style.TextColor(p.Berry))
 					}
 					pg.renderConnectorPendingReason(s, p, st)
 
@@ -505,7 +490,7 @@ func (pg *Page) renderExternalConnectorsCard(
 						if zh {
 							hint = fmt.Sprintf("凭证已安全收起 · 当前绑定频道 #%s", bound)
 						}
-						myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						design.Text(hint, design.RoleMuted, p)
 						myui.Row().Label("connector-stage-connected-"+cid).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							chIn := myui.TextInput(ex.connectorChannelID)
 							chIn.Label("connector-channel-input-" + cid)
@@ -536,7 +521,7 @@ func (pg *Page) renderExternalConnectorsCard(
 				})
 			}
 			if notice != "" {
-				myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
+				design.Text(notice, design.RoleCaption, p, style.TextColor(p.Accent))
 			}
 		})
 	})

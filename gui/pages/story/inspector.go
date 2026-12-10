@@ -34,7 +34,7 @@ func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, lay
 				myui.Text("Inspector").Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(design.DefaultTypography.SizeSM.Size),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
 				)
 				design.IconButton("close", "Hide Inspector", false, p).
@@ -173,7 +173,7 @@ func renderPillGroup(p design.Palette, opts []pillOption) {
 					myui.Text(o.text).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.Dynamic(func() style.Attr {
 							if o.active() {
 								return style.TextColor(p.Accent)
@@ -193,7 +193,7 @@ func probeRow(p design.Palette, key, val string) {
 			style.FontSize(design.DefaultTypography.Size2XS.Size),
 			style.TextColor(p.Muted),
 		)
-		myui.Text(val).Style(design.TabularTextStyle(design.DefaultTypography.Size2XS, 600, p.Ink)...)
+		myui.Text(val).Style(design.TabularTextStyle(design.DefaultTypography.Size2XS, design.FontWeightMedium, p.Ink)...)
 	})
 }
 

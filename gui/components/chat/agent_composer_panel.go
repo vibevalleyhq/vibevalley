@@ -260,7 +260,7 @@ func ComposerAttachments(props ComposerAttachmentsProps, p design.Palette) myui.
 
 func contextPillLead(it ContextPill, p design.Palette) {
 	glyph := func(s string, c style.Color) {
-		myui.Text(s).Style(agentMonoAttrs, style.FontWeight(design.FontWeightSemibold), style.TextColor(c))
+		myui.Text(s).Style(agentMonoAttrs, style.FontWeight(design.FontWeightMedium), style.TextColor(c))
 	}
 	switch it.Kind {
 	case PillCommand:

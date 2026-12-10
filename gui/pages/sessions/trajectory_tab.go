@@ -19,11 +19,7 @@ import (
 func (pg *Page) renderSessionTrajectory(p design.Palette, s *shell.Shell, sess *protocol.SessionView) {
 	if sess == nil {
 		design.Card(p, func() {
-			myui.Text(locales.SessionsSelectAnActiveSession()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12.5),
-				style.TextColor(p.Muted),
-			)
+			design.Text(locales.SessionsSelectAnActiveSession(), design.RoleBody, p, style.TextColor(p.Muted))
 		})
 		return
 	}
@@ -124,28 +120,17 @@ func (pg *Page) renderRunHeaderCard(
 					design.StatusDot(8, dotCol)
 					design.AgentAvatar(title, sess.Runtime, 32, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-						myui.Text(title).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(14.5),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
+						design.Text(title, design.RoleHeading, p, style.SingleLine(true))
 						if sub != "" {
-							myui.Text(sub).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
+							design.Text(sub, design.RoleMuted, p, style.SingleLine(true))
 						}
 					})
 				})
 
 				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
-					design.PillBadge(sess.Runtime, p)
+					design.Tag(sess.Runtime, design.TagToneNeutral, p)
 					if sess.Profile != nil && strings.TrimSpace(*sess.Profile) != "" {
-						design.PillBadge(strings.TrimSpace(*sess.Profile), p)
+						design.Tag(strings.TrimSpace(*sess.Profile), design.TagToneNeutral, p)
 					}
 					design.Tag(sessionPhaseLabel(sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
 				})
@@ -287,12 +272,7 @@ func (pg *Page) renderApprovalsStrip(p design.Palette, s *shell.Shell, sid strin
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				design.Icon("lock", 13, p.WarnInk)
-				myui.Text(fmt.Sprintf("Pending Tool Approvals (%d)", len(approvals))).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(600),
-					style.TextColor(p.WarnInk),
-				)
+				design.Text(fmt.Sprintf("Pending Tool Approvals (%d)", len(approvals)), design.RoleHeading, p, style.TextColor(p.WarnInk))
 			})
 			for _, item := range approvals {
 				appr := item
@@ -316,23 +296,13 @@ func (pg *Page) renderApprovalsStrip(p design.Palette, s *shell.Shell, sid strin
 					).
 					Children(func() {
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							myui.Text(appr.ToolName).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(12),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-							)
+							design.Text(appr.ToolName, design.RoleCode, p, style.FontWeight(design.FontWeightMedium))
 							detail := strings.TrimSpace(appr.Reason)
 							if detail == "" {
 								detail = strings.TrimSpace(appr.ArgumentsJson)
 							}
 							if detail != "" {
-								myui.Text(detail).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Muted),
-									style.MaxLines(2),
-								)
+								design.Text(detail, design.RoleCaption, p, style.TextColor(p.Muted), style.MaxLines(2))
 							}
 						})
 						myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
@@ -387,27 +357,15 @@ func (pg *Page) renderSubagentsSection(
 				tr := pg.ChildTranscripts[trKey]
 				pg.mu.RUnlock()
 				if tr == nil || tr.Loading {
-					myui.Text("Loading subagent transcript…").Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(p.Faint),
-					)
+					design.Text("Loading subagent transcript…", design.RoleCaption, p)
 					return
 				}
 				if tr.Err != "" {
-					myui.Text(tr.Err).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(p.Berry),
-					)
+					design.Text(tr.Err, design.RoleCaption, p, style.TextColor(p.Berry))
 					return
 				}
 				if len(tr.Steps) == 0 {
-					myui.Text("No transcript steps recorded.").Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(p.Faint),
-					)
+					design.Text("No transcript steps recorded.", design.RoleCaption, p)
 					return
 				}
 				biztrajectory.WorkLog(p, biztrajectory.WorkLogProps{

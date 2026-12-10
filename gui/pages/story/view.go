@@ -153,7 +153,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 						myui.Text("Story").Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(design.DefaultTypography.SizeSM.Size),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					})
@@ -202,7 +202,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 								myui.Text(rf.label).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(design.DefaultTypography.Size2XS.Size),
-									style.FontWeight(600),
+									style.FontWeight(design.FontWeightMedium),
 									style.Dynamic(func() style.Attr {
 										if pg.RingFilter.Get() == ringVal {
 											return style.TextColor(p.Accent)
@@ -281,7 +281,7 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 						gm.Code+" "+gm.Title,
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Muted),
 					)
 				})
@@ -344,7 +344,7 @@ func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
 					spec.ID,
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(design.DefaultTypography.SizeXS.Size),
-					style.FontWeight(style.Weight(design.FontWeightMedium)),
+					style.FontWeight(design.FontWeightRegular),
 					style.Dynamic(func() style.Attr {
 						if pg.SelectedID.Get() == id {
 							return style.TextColor(p.Ink)
@@ -401,7 +401,7 @@ func (pg *Page) renderStage(p design.Palette, layers *design.LayerStack) {
 							myui.Text(spec.ID).Style(
 								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(design.DefaultTypography.SizeSM.Size),
-								style.FontWeight(600),
+								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.Ink),
 							)
 							design.Tag(fmt.Sprintf("R%d", spec.Ring), ringTagTone(spec.Ring), p)
@@ -528,7 +528,7 @@ func (pg *Page) renderStageContent(
 					myui.Text(label).Style(
 						style.Font(design.DefaultTypography.Mono),
 						style.FontSize(10),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(stageP.Faint),
 					)
 					myui.Text(fmt.Sprintf("%dpx · %s", vw, surfaceName(surf))).Style(
@@ -581,7 +581,7 @@ func (pg *Page) renderStageContent(
 						myui.Text(variant.Name).Style(
 							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(10),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(stageP.Faint),
 						)
 						if variant.Render != nil {

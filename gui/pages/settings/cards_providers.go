@@ -228,17 +228,18 @@ func ModelProvidersPanel(p design.Palette, props ModelProvidersPanelProps) {
 		})
 }
 
-// pmAddProvider renders the Add Provider button and its adapter picker.
+// pmAddProvider renders the Add Provider button and its anchored adapter Popover.
 func pmAddProvider(p design.Palette, props ModelProvidersPanelProps) {
 	picker := func() {
-		myui.Row().
+		myui.Column().
 			Label("provider-add-picker").
-			Style(style.Width(style.Percent(100)), style.Gap(6), style.Wrap(true)).
+			Style(style.Width(style.Percent(100)), style.Gap(2)).
 			Children(func() {
 				for _, a := range protocol.AllProviderConnectionAdapters {
 					adapter := a
 					design.ActionButton(ProviderAdapterName(adapter), design.ButtonGhost, p).
 						Label("provider-add-" + string(adapter)).
+						Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
 						OnClick(func() {
 							if props.AddOpen != nil {
 								props.AddOpen.Set(false)
@@ -253,19 +254,21 @@ func pmAddProvider(p design.Palette, props ModelProvidersPanelProps) {
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			caption(p, locales.SettingsConfigureApiKeysAcross(), 12, 400, p.Muted)
-			design.ActionButtonWithIcon("add", tr(props.Zh, "Add Provider", "添加服务商"), design.ButtonSecondary, p).
+			addBtn := design.ActionButtonWithIcon("add", tr(props.Zh, "Add Provider", "添加服务商"), design.ButtonSecondary, p).
 				Label("provider-add").
 				OnClick(func() {
 					if props.AddOpen != nil {
 						props.AddOpen.Set(!props.AddOpen.Peek())
 					}
 				})
+			if props.AddOpen != nil {
+				endPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+				design.Popover(addBtn, props.AddOpen, design.PopoverOptions{Width: 240, Placement: &endPlace}, picker, p)
+			}
 		})
 		if props.AddOpen == nil {
 			picker()
-			return
 		}
-		myui.Show(func() bool { return props.AddOpen.Get() }, picker)
 	})
 }
 
@@ -285,10 +288,7 @@ func pmConnectionCard(p design.Palette, props ModelProvidersPanelProps, c protoc
 		myui.Row().Style(
 			style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(8), style.Align(style.Center),
 		).Children(func() {
-			design.EllipsisText(pmConnTitle(c),
-				style.MinWidth(0),
-				style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink),
-			)
+			design.Ellipsis(pmConnTitle(c), design.RoleHeading, p, style.MinWidth(0))
 			design.Tag(ProviderAdapterName(c.Adapter), design.TagToneNeutral, p).Label("provider-adapter-" + id)
 			design.Tag(statusText, statusTone, p).Label("provider-status-" + id)
 			myui.Box().Style(style.Grow(1))

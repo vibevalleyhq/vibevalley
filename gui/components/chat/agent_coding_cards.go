@@ -134,7 +134,7 @@ func FileEditCard(props FileEditCardProps, p design.Palette) myui.Element {
 		myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
 			design.FileIcon(props.Path, false, false, 16, p)
 			design.MiddlePathText(props.Path, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono),
-				style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+				style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 			agentDiffStats(added, removed, p)
 			agentCodingStatusChip(props.Status, p)
 		})
@@ -170,11 +170,11 @@ func FileEditCard(props FileEditCardProps, p design.Palette) myui.Element {
 func agentCodingStatusChip(s FileEditStatus, p design.Palette) {
 	switch s {
 	case FileEditAccepted:
-		design.Chip("Accepted", design.ChipOptions{Tone: design.TagToneOk, Icon: "check", Soft: true}, p)
+		design.TagWithIcon("check", "Accepted", design.TagToneOk, p)
 	case FileEditRejected:
-		design.Chip("Rejected", design.ChipOptions{Tone: design.TagToneBad, Icon: "cross", Soft: true}, p)
+		design.TagWithIcon("cross", "Rejected", design.TagToneBad, p)
 	default:
-		design.Chip("Pending", design.ChipOptions{Tone: design.TagToneWait, Soft: true}, p)
+		design.Tag("Pending", design.TagToneWait, p)
 	}
 }
 
@@ -237,7 +237,7 @@ func TerminalCard(props TerminalCardProps, p design.Palette) myui.Element {
 	return agentCard("terminal-card", p, func() {
 		myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
 			design.Icon("terminal", 14, p.Muted)
-			myui.Text("$").Style(agentMonoAttrs, agentCodingMark, style.TextColor(p.Accent), style.FontWeight(design.FontWeightSemibold))
+			myui.Text("$").Style(agentMonoAttrs, agentCodingMark, style.TextColor(p.Accent), style.FontWeight(design.FontWeightMedium))
 			design.EllipsisText(props.Command, agentMonoAttrs, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
 			if props.Running {
 				design.Spinner(14, p.Accent)
@@ -286,7 +286,7 @@ func agentCodingExitBadge(code int, d time.Duration, p design.Palette) {
 		tone, icon = design.TagToneBad, "cross"
 	}
 	myui.Row().BaseStyle(agentCodingBadgeBase).Children(func() {
-		design.Chip(fmt.Sprintf("exit %d", code), design.ChipOptions{Tone: tone, Icon: icon, Soft: true}, p)
+		design.TagWithIcon(icon, fmt.Sprintf("exit %d", code), tone, p)
 		if d > 0 {
 			agentCaption(agentFmtDuration(d), p.Faint)
 		}

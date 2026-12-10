@@ -76,7 +76,7 @@ var (
 		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(design.DefaultTypography.SizeSM.Size),
 		style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
-		style.FontWeight(design.FontWeightMedium),
+		style.FontWeight(design.FontWeightRegular),
 		style.SingleLine(true),
 	)
 	agentFlowPillBase = style.Of(
@@ -92,7 +92,7 @@ var (
 	agentFlowPillText = style.Of(
 		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(design.DefaultTypography.Size2XS.Size),
-		style.FontWeight(design.FontWeightSemibold),
+		style.FontWeight(design.FontWeightMedium),
 		style.FontFeatures("tnum"),
 		style.SingleLine(true),
 	)
@@ -347,7 +347,7 @@ func agentFlowOptionRow(st QuestionStep, j int, o QuestionOption, answers *myui.
 		if st.Multi {
 			agentFlowMark(true, on, p)
 		} else {
-			design.Kbd(strconv.Itoa(j+1), p)
+			design.KeyCap(strconv.Itoa(j+1), p)
 		}
 		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 			myui.Text(o.Label).Style(agentFlowOptLabel, style.TextColor(p.Ink))
@@ -356,7 +356,7 @@ func agentFlowOptionRow(st QuestionStep, j int, o QuestionOption, answers *myui.
 			}
 		})
 		if st.Multi {
-			design.Kbd(strconv.Itoa(j+1), p)
+			design.KeyCap(strconv.Itoa(j+1), p)
 		} else {
 			myui.Box().Style(style.Width(14), style.Height(14), style.NoShrink(true)).Children(func() {
 				myui.Show(on, func() { design.Icon("check", design.IconSizeSM, p.Accent) })

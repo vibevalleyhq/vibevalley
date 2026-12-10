@@ -267,6 +267,9 @@ func (pg *Page) switchSelectedChannel(s *shell.Shell, nextID string) {
 	ex.pinsOpen = false
 	ex.emojiPickerOpen = false
 	ex.emojiPickerMsgID = ""
+	if ex.emojiPickerSig != nil {
+		ex.emojiPickerSig.Set(false)
+	}
 	ex.moreMenuMsgID = ""
 	ex.quickReactMsgID = ""
 	ex.editChName.Set("")
@@ -620,7 +623,7 @@ func (pg *Page) OpenChannelPanel(s *shell.Shell, kind ChannelPanelKind, threadRo
 	}
 }
 
-// OpenEmojiPicker opens the EmojiPicker popover anchored to a message (or composer when msgID == "").
+// OpenEmojiPicker opens the EmojiPicker popover anchored to the composer emoji trigger (or message target).
 func (pg *Page) OpenEmojiPicker(s *shell.Shell, msgID protocol.MessageId) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
@@ -631,7 +634,12 @@ func (pg *Page) OpenEmojiPicker(s *shell.Shell, msgID protocol.MessageId) {
 		ex.emojiPickerMsgID = msgID
 		ex.emojiSearchQuery.Set("")
 	}
+	next := ex.emojiPickerOpen
+	sig := ex.emojiPickerSig
 	pg.extraMu.Unlock()
+	if sig != nil {
+		sig.Set(next)
+	}
 	if s != nil {
 		s.Bump()
 	}

@@ -267,21 +267,17 @@ func inspectorTab(p design.Palette, t InspectorTab, hasContent bool, effective f
 		style.Hover(style.BorderColor(p.Line)),
 		style.FocusVisible(style.BorderColor(p.Focus)),
 	).OnClick(func() { tab.Set(t) }).Children(func() {
-		myui.Text(lblInspectorTab(t)).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.SingleLine(true),
-			style.FontWeight(func() style.Weight {
-				if active() {
-					return 500
-				}
-				return 400
-			}),
-			style.TextColor(func() style.Color {
-				if active() {
-					return p.Ink
-				}
-				return p.Muted
-			}),
-		)
+		design.Text(lblInspectorTab(t), design.RoleCaption, p, style.TextColor(func() style.Color {
+			if active() {
+				return p.Ink
+			}
+			return p.Muted
+		}), style.SingleLine(true), style.FontWeight(func() style.Weight {
+			if active() {
+				return 500
+			}
+			return 400
+		}))
 	})
 }
 

@@ -582,10 +582,10 @@ func renderTopBarDiffStatPill(p design.Palette, s *shell.Shell, pg *Page, repo *
 		Children(func() {
 			if totAdd > 0 || totDel > 0 {
 				if totAdd > 0 {
-					myui.Textf("+%d", totAdd).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.OkInk), style.SingleLine(true))
+					myui.Textf("+%d", totAdd).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.OkInk), style.SingleLine(true))
 				}
 				if totDel > 0 {
-					myui.Textf("-%d", totDel).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
+					myui.Textf("-%d", totDel).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry), style.SingleLine(true))
 				}
 			} else {
 				myui.Textf("%d", len(repo.Changes)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))

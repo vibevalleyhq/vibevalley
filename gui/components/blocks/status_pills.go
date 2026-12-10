@@ -154,14 +154,7 @@ func ConnectionBanner(status ConnectionBannerState, errText string, onAction fun
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			myui.Text(label).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(500),
-				style.TextColor(fg),
-				style.Grow(1),
-				style.SingleLine(true),
-			)
+			design.Text(label, design.RoleMuted, p, style.TextColor(fg), style.Grow(1), style.SingleLine(true))
 			if onAction != nil && actionLabel != "" {
 				design.ActionButton(actionLabel, design.ButtonSecondary, p).
 					Label("connection-banner-action").

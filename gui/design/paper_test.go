@@ -293,7 +293,7 @@ func TestPaperSegmentedAndTabsZeroRebuildBudget(t *testing.T) {
 				{ID: "t2", Label: "Timeline"},
 				{ID: "t3", Label: "Activity"},
 			}, design.TabVariantUnderline, p)
-			design.SurfaceCard(p, func() {
+			design.Card(p, func() {
 				design.SectionTitle(p, "Card Title", "Card Hint")
 			}).Label("test-surface-card").Style(style.Padding(8))
 		})

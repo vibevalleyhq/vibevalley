@@ -172,7 +172,7 @@ func renderBoolKnob(p design.Palette, e KnobEntry) {
 		myui.Text(e.Label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Ink),
 		)
 		design.Switch(e.BoolSig, "", p).Label("story-knob-" + e.Key)
@@ -184,7 +184,7 @@ func renderEnumKnob(p design.Palette, e KnobEntry) {
 		myui.Text(e.Label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Muted),
 		)
 		myui.Row().Style(style.Wrap(true), style.Gap(4), style.Width(style.Percent(100))).Children(func() {
@@ -218,7 +218,7 @@ func renderEnumKnob(p design.Palette, e KnobEntry) {
 						myui.Text(val).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(design.DefaultTypography.Size2XS.Size),
-							style.FontWeight(500),
+							style.FontWeight(design.FontWeightRegular),
 							style.Dynamic(func() style.Attr {
 								if e.EnumSig.Get() == val {
 									return style.TextColor(p.Accent)
@@ -237,7 +237,7 @@ func renderStringKnob(p design.Palette, e KnobEntry) {
 		myui.Text(e.Label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Muted),
 		)
 		design.TextField(e.StringSig, e.Label, p).Label("story-knob-" + e.Key)
@@ -254,7 +254,7 @@ func renderFloatKnob(p design.Palette, e KnobEntry) {
 			myui.Text(e.Label).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(design.DefaultTypography.SizeXS.Size),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
 			)
 			myui.Dynamic(func() {
@@ -263,7 +263,7 @@ func renderFloatKnob(p design.Palette, e KnobEntry) {
 				if math.Abs(float64(v-float32(int(v)))) < 0.01 {
 					txt = fmt.Sprintf("%.0f", v)
 				}
-				myui.Text(txt).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, 600, p.Ink)...)
+				myui.Text(txt).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, design.FontWeightMedium, p.Ink)...)
 			})
 		})
 		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.Width(style.Percent(100))).Children(func() {

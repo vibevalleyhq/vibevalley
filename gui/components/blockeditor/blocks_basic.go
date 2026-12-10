@@ -80,7 +80,7 @@ func renderBulletedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 			myui.Text(marker).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(14),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 				style.Width(16),
 				style.NoShrink(true),
@@ -109,7 +109,7 @@ func renderNumberedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 			myui.Text(marker).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13.5),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
 				style.MinWidth(20),
 				style.NoShrink(true),
@@ -248,7 +248,7 @@ func renderCalloutBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 							myui.Text(icon).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(10),
-								style.FontWeight(600),
+								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.OnAccent),
 							)
 						})
@@ -256,7 +256,7 @@ func renderCalloutBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 							myui.Text(title).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(13),
-								style.FontWeight(600),
+								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.Ink),
 							)
 						}

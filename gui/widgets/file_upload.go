@@ -54,7 +54,7 @@ func FileUpload(opts FileUploadOptions, p design.Palette) myui.Element {
 			myui.Text(title).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(design.DefaultTypography.SizeSM.Size),
-				style.FontWeight(design.FontWeightMedium),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)

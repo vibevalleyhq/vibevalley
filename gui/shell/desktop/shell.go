@@ -1042,7 +1042,7 @@ func (s *Shell) renderOpeningView(p design.Palette) {
 			myui.Text("VibeValley").Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(design.DefaultTypography.Size2XL.Size),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 			)
 			myui.Text(locales.ShellStartingNativeWorkspace()).Style(
@@ -1260,7 +1260,7 @@ func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.Connectio
 					title,
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(design.DefaultTypography.Size2XS.Size),
-					style.FontWeight(400),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(textColor),
 					style.MaxWidth(60),
 				)
@@ -1310,12 +1310,12 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 			}
 			design.Icon(it.Icon, iconSz, iconColor)
 			if !compact {
-				// VV-058: Lock rail nav label to constant Medium weight to prevent layout shift on active switch.
+				// VV-058: Lock rail nav label to constant Regular weight to prevent layout shift on active switch.
 				design.EllipsisText(
 					title,
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(design.DefaultTypography.Size2XS.Size),
-					style.FontWeight(style.Weight(design.FontWeightMedium)),
+					style.FontWeight(style.Weight(design.FontWeightRegular)),
 					style.TextColor(textColor),
 					style.MaxWidth(60),
 				)
@@ -1329,7 +1329,7 @@ func (s *Shell) renderDefaultPlaceholder(p design.Palette) {
 		myui.Text(routeDisplayName(s.Route)).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXL.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(p.Ink),
 		)
 	})

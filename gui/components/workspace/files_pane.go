@@ -130,13 +130,7 @@ func FilesPane(p design.Palette, props FilesPaneProps) {
 								}).
 								Children(func() {
 									design.Icon("folder", 12, p.Muted)
-									myui.Text(locales.ProjectsTree()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11.5),
-										style.FontWeight(500),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
+									design.Text(locales.ProjectsTree(), design.RoleMuted, p, style.SingleLine(true))
 								})
 
 							myui.Box().Style(style.Width(1), style.Height(12), style.Background(p.Line), style.NoShrink(true))
@@ -171,13 +165,7 @@ func FilesPane(p design.Palette, props FilesPaneProps) {
 											}).
 											Children(func() {
 												design.FileIcon(of.Path, false, false, 12, p)
-												myui.Text(of.Title).Style(
-													style.Font(design.DefaultTypography.Sans),
-													style.FontSize(11.5),
-													style.FontWeight(500),
-													style.TextColor(fg),
-													style.SingleLine(true),
-												)
+												design.Text(of.Title, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
 											})
 										myui.ButtonBase().
 											Label("close-open-file-"+of.Slug).
@@ -234,13 +222,7 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 					style.BorderColor(p.Line),
 				).
 				Children(func() {
-					myui.Text(props.RepoName).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12.5),
-						style.FontWeight(500),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
+					design.Text(props.RepoName, design.RoleBody, p, style.SingleLine(true))
 					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
 						if showResume && len(props.OpenFiles) > 0 {
 							lastOpen := props.OpenFiles[len(props.OpenFiles)-1]
@@ -292,12 +274,7 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 				})
 
 			if len(props.Tree) == 0 {
-				myui.Text(locales.ProjectsNoFilesFoundIn()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Faint),
-					style.Padding(12),
-				)
+				design.Text(locales.ProjectsNoFilesFoundIn(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12))
 				return
 			}
 
@@ -385,16 +362,7 @@ func renderFileTreeNodes(
 				} else {
 					design.FileIcon(node.Label, false, false, 13, p)
 				}
-				myui.Text(node.Label).Style(
-					style.Grow(1),
-					style.MinWidth(0),
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12.5),
-					style.FontWeight(400),
-					style.TextColor(textCol),
-					style.SingleLine(true),
-					style.Overflow(style.Clip),
-				)
+				design.Text(node.Label, design.RoleBody, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
 				if hasDot {
 					design.StatusDot(6, dotCol)
 				}

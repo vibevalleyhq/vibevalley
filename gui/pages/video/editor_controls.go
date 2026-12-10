@@ -17,18 +17,8 @@ type PropStepperProps struct {
 // PropStepper renders a pure inspector numeric stepper row with -/+ controls.
 func PropStepper(p design.Palette, props PropStepperProps) {
 	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-		myui.Text(props.Label).Style(
-			style.Width(52),
-			style.Font(design.DefaultTypography.Mono),
-			style.FontSize(11),
-			style.TextColor(p.Faint),
-		)
-		myui.Text(props.ValueText).Style(
-			style.Grow(1),
-			style.Font(design.DefaultTypography.Mono),
-			style.FontSize(11),
-			style.TextColor(p.Ink),
-		)
+		design.Text(props.Label, design.RoleCode, p, style.TextColor(p.Faint), style.Width(52))
+		design.Text(props.ValueText, design.RoleCode, p, style.Grow(1))
 		myui.Row().Style(style.Gap(3)).Children(func() {
 			design.CompactIconButton("minus", "-"+props.Label, design.CompactToneDefault, p).
 				Label(props.BaseID + "-dec").

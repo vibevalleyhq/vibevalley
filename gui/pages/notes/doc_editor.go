@@ -270,9 +270,9 @@ func renderNotesInlineOverlayBar(p design.Palette, s *shell.Shell, st *Page, not
 func renderInlineBlockPrefix(p design.Palette, s *shell.Shell, st *Page, noteID, blockID string, kind protocol.BlockKindType, ordinal int, activeBlk *protocol.DocBlock) {
 	switch kind {
 	case protocol.BlockKindTypeBulleted:
-		myui.Text("•").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.TextColor(p.Muted), style.PaddingTop(4), style.NoShrink(true))
+		design.Text("•", design.RoleBody, p, style.TextColor(p.Muted), style.PaddingTop(4), style.NoShrink(true))
 	case protocol.BlockKindTypeNumbered:
-		myui.Text(fmt.Sprintf("%d.", ordinal)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Muted), style.PaddingTop(5), style.NoShrink(true))
+		design.Text(fmt.Sprintf("%d.", ordinal), design.RoleCode, p, style.TextColor(p.Muted), style.PaddingTop(5), style.NoShrink(true))
 	case protocol.BlockKindTypeTodo:
 		checked := activeBlk != nil && activeBlk.Kind.Todo != nil && activeBlk.Kind.Todo.Checked
 		myui.Box().KeepFocus().Style(style.PaddingTop(4)).Children(func() {
@@ -308,7 +308,7 @@ func renderInlineBlockHeader(p design.Palette, kind protocol.BlockKindType, bloc
 		} else if activeBlk != nil && activeBlk.Kind.Callout != nil && activeBlk.Kind.Callout.Title != nil && *activeBlk.Kind.Callout.Title != "" {
 			cTitle = *activeBlk.Kind.Callout.Title
 		}
-		myui.Text(cTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+		design.Text(cTitle, design.RoleHeading, p)
 	}
 }
 

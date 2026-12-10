@@ -165,7 +165,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 					myui.Text(title).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 					inp := myui.TextInput(querySig)
@@ -229,7 +229,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 								myui.Text(slashGroupLabel(g)).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(10.5),
-									style.FontWeight(600),
+									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(p.Faint),
 									style.MinWidth(60),
 								)

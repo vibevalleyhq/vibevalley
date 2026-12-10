@@ -170,10 +170,10 @@ func TestUnifiedDisplay(t *testing.T) {
 		design.ApplyTheme(p)
 		myui.Column().Style(style.Padding(12), style.Gap(10), style.Width(640), style.Height(640)).Children(func() {
 			myui.Row().Style(style.Gap(8)).Children(func() {
-				design.Chip("Healthy", design.ChipOptions{Tone: design.TagToneOk, Icon: "ticked", Soft: true}, p)
-				design.Chip("Alert", design.ChipOptions{Tone: design.TagToneBad}, p)
-				design.Counter(42, true, p)
-				design.Kbd("⌘K", p)
+				design.TagWithIcon("ticked", "Healthy", design.TagToneOk, p)
+				design.Tag("Alert", design.TagToneBad, p)
+				design.CountPill("42", true, p)
+				design.KeyCap("⌘K", p)
 			})
 			design.Breadcrumb([]design.BreadcrumbItem{
 				{ID: "home", Label: "Home", OnClick: func() { crumbClicked = "home" }},

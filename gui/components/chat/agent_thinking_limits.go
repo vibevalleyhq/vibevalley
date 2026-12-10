@@ -417,7 +417,7 @@ func AgentLimitsCard(props AgentLimitsProps, p design.Palette) myui.Element {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0)).Children(func() {
 				agentTitle(title, p.Ink)
 				if props.PlanLabel != "" {
-					design.Chip(props.PlanLabel, design.ChipOptions{Tone: design.TagToneInfo, Soft: true}, p)
+					design.Tag(props.PlanLabel, design.TagToneInfo, p)
 				}
 			})
 			if props.OnUpgrade != nil {

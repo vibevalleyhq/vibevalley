@@ -143,10 +143,10 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 						})
 				})
 				if props.CommitNotice != "" {
-					myui.Text(props.CommitNotice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.OkInk))
+					design.Text(props.CommitNotice, design.RoleCaption, p, style.TextColor(p.OkInk))
 				}
 				if props.PRNotice != "" {
-					myui.Text(props.PRNotice).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Water))
+					design.Text(props.PRNotice, design.RoleCode, p, style.TextColor(p.Water))
 				}
 			})
 	}
@@ -173,15 +173,10 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							}
 							myui.Column().Label("projects-empty-git-repo").Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(20), style.Gap(6)).Children(func() {
 								design.Icon("branch", 18, p.Faint)
-								myui.Text(emptyTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+								design.Text(emptyTitle, design.RoleMuted, p)
 							})
 						} else {
-							myui.Text(locales.ProjectsWorkingTreeCleanNo()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Faint),
-								style.Padding(12),
-							)
+							design.Text(locales.ProjectsWorkingTreeCleanNo(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12))
 						}
 					})
 				}).Style(style.Grow(1), style.MinHeight(0))
@@ -217,7 +212,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 							myui.Textf("%s (%d)", sectionTitle, len(list)).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(11),
-								style.FontWeight(500),
+								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Faint),
 							)
 						})
@@ -267,23 +262,9 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 										}
 									}).
 									Children(func() {
-										myui.Text(cur.Status).Style(
-											style.Width(12),
-											style.Font(design.DefaultTypography.Mono),
-											style.FontSize(11),
-											style.FontWeight(500),
-											style.TextColor(statusCol),
-										)
+										design.Text(cur.Status, design.RoleCode, p, style.TextColor(statusCol), style.Width(12))
 										design.FileIcon(cur.Path, false, false, 12.5, p)
-										myui.Text(cur.Path).Style(
-											style.Grow(1),
-											style.MinWidth(0),
-											style.Font(design.DefaultTypography.Mono),
-											style.FontSize(11.5),
-											style.TextColor(p.Ink),
-											style.SingleLine(true),
-											style.Overflow(style.Clip),
-										)
+										design.Text(cur.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
 										myui.Textf("+%d -%d", cur.Added, cur.Removed).Style(
 											style.Font(design.DefaultTypography.Mono),
 											style.FontSize(10.5),
@@ -388,16 +369,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 								).
 								Children(func() {
 									design.FileIcon(activeChange.Path, false, false, 13, p)
-									myui.Text(activeChange.Path).Style(
-										style.Grow(1),
-										style.MinWidth(0),
-										style.Font(design.DefaultTypography.Mono),
-										style.FontSize(11.5),
-										style.FontWeight(500),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-										style.Overflow(style.Clip),
-									)
+									design.Text(activeChange.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
 									modeID := "unified"
 									if props.DiffMode == widgets.DiffSplit {
 										modeID = "split"

@@ -767,7 +767,7 @@ func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
 				myui.Text(badge).Style(
 					style.Font(design.DefaultTypography.Mono),
 					style.FontSize(9.5),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Muted),
 					style.NoWrap(true),
 				)
@@ -775,7 +775,7 @@ func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
 			myui.Text(truncateMiddle(fileName, 26)).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Ink),
 				style.NoWrap(true),
 			)

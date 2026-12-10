@@ -156,7 +156,7 @@ func TestResultsCard(props TestResultsCardProps, p design.Palette) myui.Element 
 			row.Children(func() {
 				myui.Row().BaseStyle(agentCodingHeaderRow, style.Gap(6)).Children(func() {
 					design.Icon("bug", 12, p.Berry)
-					design.EllipsisText(ft.Name, agentMonoAttrs, agentCodingFlexText, style.FontWeight(design.FontWeightSemibold), style.TextColor(p.Ink))
+					design.EllipsisText(ft.Name, agentMonoAttrs, agentCodingFlexText, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				})
 				if ft.Message != "" {
 					agentBody(ft.Message, p.Muted, 2)

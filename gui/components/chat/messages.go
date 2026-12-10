@@ -33,8 +33,8 @@ func EmptyState(p design.Palette, props EmptyStateProps) {
 		Children(func() {
 			design.Icon("chat", 24, p.Faint)
 			myui.Column().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-				myui.Text(locales.ChatStartANewConversation()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
-				myui.Text(locales.ChatAskTheWorkspaceAssistant()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+				design.Text(locales.ChatStartANewConversation(), design.RoleHeading, p)
+				design.Text(locales.ChatAskTheWorkspaceAssistant(), design.RoleMuted, p)
 			})
 			myui.Row().
 				Label("chat-empty-context").
@@ -115,7 +115,7 @@ func LoadingSkeleton(p design.Palette, zh bool) {
 				Style(style.Width(style.Percent(58)), style.Padding(12), style.Gap(8), style.Radius(12), style.Background(p.Side.Alpha(0.45)), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() { bar(90, 10, p.Hover); bar(68, 10, p.Hover) })
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-				myui.Text(loadingLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Faint))
+				design.Text(loadingLabel, design.RoleMuted, p, style.TextColor(p.Faint))
 			})
 		})
 }
@@ -212,7 +212,7 @@ func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
 								})
 							}
 							if strings.TrimSpace(shownText) != "" {
-								myui.Text(shownText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.68), style.LetterSpacing(0.25), style.TextColor(p.Ink)).Selectable()
+								design.Text(shownText, design.RoleBody, p, style.LineHeight(1.68), style.LetterSpacing(0.25)).Selectable()
 							}
 							if isLong && props.OnToggleFold != nil {
 								foldLbl := pickLoc(props.Zh, fmt.Sprintf("展开全文（共 %d 行）", len(lines)), fmt.Sprintf("Show more (%d lines)", len(lines)))
@@ -224,7 +224,7 @@ func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
 									Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
 									OnClick(props.OnToggleFold).
 									Children(func() {
-										myui.Text(foldLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
+										design.Text(foldLbl, design.RoleCaption, p, style.TextColor(p.Accent))
 									})
 							}
 						})
@@ -295,7 +295,7 @@ func AssistantMessage(p design.Palette, props AssistantMessageProps) myui.Elemen
 				props.RenderMarkdown(props.Text, props.Streaming)
 			} else {
 				renderSource, _, _ := PrepareSafeDisplayText(props.Text, 0, true)
-				myui.Text(renderSource).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.55), style.TextColor(p.Ink)).Selectable()
+				design.Text(renderSource, design.RoleBody, p, style.LineHeight(1.55)).Selectable()
 			}
 			if !props.Streaming {
 				renderCodeBlockActions(p, props)
@@ -332,7 +332,7 @@ func AssistantMessage(p design.Palette, props AssistantMessageProps) myui.Elemen
 								OnClick(props.OnRetry)
 						}
 						if dur := FormatDurationLocale(props.TurnDurationMs, props.Zh); dur != "" {
-							myui.Text(dur).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
+							design.Text(dur, design.RoleCaption, p)
 						}
 						if ts != "" {
 							myui.Text(ts).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
@@ -429,7 +429,7 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 							iconCol = p.Water
 						}
 						design.Icon("idea", 12, iconCol)
-						myui.Text(heading).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted), style.SingleLine(true))
+						design.Text(heading, design.RoleMuted, p, style.SingleLine(true))
 					})
 				myui.Box().Style(style.Grow(1))
 				if props.Open && body != "" && props.OnCopy != nil {
@@ -446,7 +446,7 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 				myui.Column().
 					Style(style.Width(style.Percent(100)), style.Padding(4, 6, 4, 12), style.Gap(4), style.MarginLeft(6), style.BorderWidth(0, 0, 0, 2), style.BorderColor(p.Line)).
 					Children(func() {
-						myui.Text(body).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FixedLineHeight(19.5), style.TextColor(p.Muted)).Selectable()
+						design.Text(body, design.RoleBody, p, style.TextColor(p.Muted), style.FixedLineHeight(19.5)).Selectable()
 					})
 			}
 		})
@@ -471,7 +471,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 							Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(9, 14, 9, 14), style.Gap(5), style.Radius(12), style.Background(bgCol), style.BorderWidth(1), style.BorderColor(borderCol)).
 							Children(func() {
 								if strings.TrimSpace(m.Text) != "" {
-									myui.Text(m.Text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.68), style.LetterSpacing(0.25), style.TextColor(p.Ink))
+									design.Text(m.Text, design.RoleBody, p, style.LineHeight(1.68), style.LetterSpacing(0.25))
 								}
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									if m.Failed {
@@ -480,7 +480,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 										if m.ErrMsg != "" {
 											errLabel += " · " + TruncateRunes(m.ErrMsg, 40)
 										}
-										myui.Text(errLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
+										design.Text(errLabel, design.RoleCaption, p, style.TextColor(p.Berry))
 										if onRetry != nil {
 											design.ActionButtonWithIcon("retry", pickLoc(zh, "重发", "Retry"), design.ButtonSecondary, p).
 												Label("chat-optimistic-retry-"+m.LocalID).
@@ -494,7 +494,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 										}
 									} else {
 										design.Icon("clock", 11, p.Faint)
-										myui.Text(pickLoc(zh, "发送中…", "Sending…")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+										design.Text(pickLoc(zh, "发送中…", "Sending…"), design.RoleCaption, p)
 									}
 								})
 							})
@@ -527,7 +527,7 @@ func ErrorBanner(p design.Palette, props ErrorBannerProps) {
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
 				design.Tag(props.Badge, design.TagToneBad, p)
-				myui.Text(props.Summary).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
+				design.Text(props.Summary, design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
 				if props.ShowSettings && props.OnOpenSettings != nil {
 					design.ActionButtonWithIcon("settings", props.SettingsLabel, design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-error-fix-%d", props.Seq)).
@@ -551,10 +551,10 @@ func ErrorBanner(p design.Palette, props ErrorBannerProps) {
 				guidance = pickLoc(props.Zh, "网络连接中断或超时，请确认网络与代理正常后点击重试。", "Network connection interrupted or timed out. Check network/proxy and retry.")
 			}
 			if guidance != "" {
-				myui.Text(guidance).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+				design.Text(guidance, design.RoleCaption, p, style.TextColor(p.Muted))
 			}
 			if props.ConnectionInfo != "" {
-				myui.Text(props.ConnectionInfo).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+				design.Text(props.ConnectionInfo, design.RoleCode, p, style.TextColor(p.Muted))
 			}
 		})
 }
@@ -572,7 +572,7 @@ func CompactedMarker(p design.Palette, detail string) {
 			myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
 			myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 				design.Icon("collapse", 11, p.Faint)
-				myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
+				design.Text(label, design.RoleCaption, p, style.SingleLine(true))
 			})
 			myui.Box().Style(style.Grow(1), style.Height(1), style.Background(p.Line))
 		})
@@ -586,7 +586,7 @@ func NoticeRow(p design.Palette, detail string) {
 	}
 	myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon("memory", 12, p.Faint)
-		myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Faint))
+		design.Text(label, design.RoleMuted, p, style.TextColor(p.Faint))
 	})
 }
 
@@ -602,7 +602,7 @@ func PermissionResolvedRow(p design.Palette, seq int64, approved bool, detail st
 	}
 	myui.Row().Label(fmt.Sprintf("chat-perm-resolved-%d", seq)).Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon(icon, 11.5, col)
-		myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Faint))
+		design.Text(label, design.RoleMuted, p, style.TextColor(p.Faint))
 	})
 }
 
@@ -616,7 +616,7 @@ func InteractionResolvedRow(p design.Palette, seq int64, accepted bool, choice s
 	}
 	myui.Row().Label(fmt.Sprintf("chat-interaction-resolved-%d", seq)).Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon(icon, 11.5, col)
-		myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Faint))
+		design.Text(label, design.RoleMuted, p, style.TextColor(p.Faint))
 	})
 }
 
@@ -629,17 +629,17 @@ func ChildStepRow(p design.Palette, step ChildStep) {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					myui.Textf("#%d", step.StepIndex).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
-					myui.Text(step.Kind).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+					design.Text(step.Kind, design.RoleCaption, p, style.TextColor(p.Muted))
 				})
 				if step.HasTokens {
 					myui.Textf("%s -> %s", FormatTokens(step.InputTokens), FormatTokens(step.OutputTokens)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 				}
 			})
 			if step.Content != "" {
-				myui.Text(step.Content).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+				design.Text(step.Content, design.RoleMuted, p, style.TextColor(p.Ink))
 			}
 			if step.Error != "" {
-				myui.Text(step.Error).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry))
+				design.Text(step.Error, design.RoleCode, p, style.TextColor(p.Berry))
 			}
 		})
 }
@@ -653,7 +653,7 @@ func SubagentTranscriptCard(p design.Palette, convID string, steps []ChildStep, 
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Icon("agents", 13, p.Accent)
-					myui.Text(locales.ChatSubagentTranscript2()+convID).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
+					design.Text(locales.ChatSubagentTranscript2()+convID, design.RoleCode, p)
 				})
 				if onClose != nil {
 					design.CompactIconButton("close", locales.CommonClose(), design.CompactToneDefault, p).
@@ -700,7 +700,7 @@ func WorkingIndicator(p design.Palette, summary string) {
 		Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6)).
 		Children(func() {
 			design.Icon("partly", 12, p.Water)
-			myui.Text(summary).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
+			design.Text(summary, design.RoleMuted, p)
 		})
 }
 

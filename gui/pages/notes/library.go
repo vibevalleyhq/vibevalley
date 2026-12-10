@@ -34,13 +34,7 @@ func renderNotesLibraryTopBar(p design.Palette, s *shell.Shell, st *Page) {
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.NotesAllRecent()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(locales.NotesAllRecent(), design.RoleHeading, p, style.SingleLine(true))
 				myui.Row().Style(
 					style.Height(28),
 					style.PaddingX(8),
@@ -74,7 +68,7 @@ func renderNotesLibraryTopBar(p design.Palette, s *shell.Shell, st *Page) {
 
 func renderNotesFilterDropdownLabel(p design.Palette, label string, textColor style.Color) {
 	myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-		myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(textColor), style.SingleLine(true))
+		design.Text(label, design.RoleMuted, p, style.TextColor(textColor), style.SingleLine(true))
 		design.Icon("choose", 10, p.Muted)
 	})
 }
@@ -256,13 +250,7 @@ func renderNotesLibraryGallery(p design.Palette, s *shell.Shell, st *Page, entri
 								if cur.icon != "" {
 									design.Icon(cur.icon, 12, fg)
 								}
-								myui.Text(cur.text).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.FontWeight(500),
-									style.TextColor(fg),
-									style.SingleLine(true),
-								)
+								design.Text(cur.text, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
 							})
 					}
 				})
@@ -321,21 +309,10 @@ func renderNotesLibraryGallery(p design.Palette, s *shell.Shell, st *Page, entri
 									Children(func() {
 										renderNotesLibraryCardPreview(p, st, card)
 										myui.Column().Style(style.Gap(3), style.Width(style.Percent(100))).Children(func() {
-											myui.Text(nfTruncateRunes(card.title, 20)).Style(
-												style.Font(design.DefaultTypography.Sans),
-												style.FontSize(12),
-												style.FontWeight(500),
-												style.TextColor(p.Ink),
-												style.SingleLine(true),
-											)
+											design.Text(nfTruncateRunes(card.title, 20), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 											myui.Row().Style(style.Gap(5), style.Align(style.Center)).Children(func() {
 												design.Icon(card.icon, 11.5, p.Faint)
-												myui.Text(card.kindText+" · 你 · 刚刚").Style(
-													style.Font(design.DefaultTypography.Sans),
-													style.FontSize(11),
-													style.TextColor(p.Muted),
-													style.SingleLine(true),
-												)
+												design.Text(card.kindText+" · 你 · 刚刚", design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 											})
 										})
 									})
@@ -398,37 +375,19 @@ func renderNotesLibraryCardPreview(p design.Palette, st *Page, card libraryCardS
 							style.BorderColor(p.Line.Alpha(0.6)),
 						).Children(func() {
 							for _, cell := range r {
-								myui.Text(cell).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(10),
-									style.FontWeight(fw),
-									style.TextColor(col),
-									style.SingleLine(true),
-								)
+								design.Text(cell, design.RoleCaption, p, style.TextColor(col), style.Grow(1), style.MinWidth(0), style.FontWeight(fw), style.SingleLine(true))
 							}
 						})
 					}
 				})
-				myui.Text(card.baseMeta).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(10),
-					style.TextColor(p.Faint),
-					style.SingleLine(true),
-				)
+				design.Text(card.baseMeta, design.RoleCaption, p, style.SingleLine(true))
 			case card.isMedia:
 				myui.Column().Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).Children(func() {
 					design.Icon("video", 18, p.Muted)
-					myui.Text(card.excerpt).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(10),
-						style.LineHeight(1.45),
-						style.TextColor(p.Muted),
-					)
+					design.Text(card.excerpt, design.RoleCaption, p, style.TextColor(p.Muted), style.LineHeight(1.45))
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text("视频").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+					design.Text("视频", design.RoleCaption, p)
 					myui.Text(card.footer).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			case card.isCanvas:
@@ -441,33 +400,17 @@ func renderNotesLibraryCardPreview(p design.Palette, st *Page, card libraryCardS
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
 						).Children(func() {
-							myui.Text(nodeLbl).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(10),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
+							design.Text(nodeLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
 					}
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
-					myui.Text(card.footer).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+					design.Text(card.footer, design.RoleCaption, p)
 				})
 			default:
 				myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(nfTruncateRunes(card.title, 20)).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.FontWeight(500),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
-					myui.Text(card.excerpt).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(10),
-						style.LineHeight(1.4),
-						style.TextColor(p.Muted),
-					)
+					design.Text(nfTruncateRunes(card.title, 20), design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
+					design.Text(card.excerpt, design.RoleCaption, p, style.TextColor(p.Muted), style.LineHeight(1.4))
 					for _, ch := range card.chips {
 						myui.Box().Style(
 							style.Width(style.Percent(100)),
@@ -477,18 +420,13 @@ func renderNotesLibraryCardPreview(p design.Palette, st *Page, card libraryCardS
 							style.BorderWidth(1),
 							style.BorderColor(p.Line.Alpha(0.7)),
 						).Children(func() {
-							myui.Text(ch).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(10),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
+							design.Text(ch, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
 					}
 				})
 				if card.footer != "" {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.End)).Children(func() {
-						myui.Text(card.footer).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Faint))
+						design.Text(card.footer, design.RoleCaption, p)
 					})
 				}
 			}

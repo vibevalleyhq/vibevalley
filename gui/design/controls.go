@@ -217,10 +217,14 @@ func Button(label string, opts ButtonOptions, p Palette) myui.Element {
 			Icon(opts.LeadingIcon, iconSize, fg)
 		}
 		if !opts.IconOnly && label != "" {
+			wt := FontWeightRegular
+			if opts.Tone == ButtonPrimary || opts.Tone == ButtonDanger {
+				wt = FontWeightMedium
+			}
 			myui.Text(label).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(fontSize),
-				style.FontWeight(FontWeightMedium),
+				style.FontWeight(style.Weight(wt)),
 				style.TextColor(fg),
 				style.SingleLine(true),
 			)
@@ -267,7 +271,7 @@ func LinkButton(label string, opts LinkButtonOptions, p Palette) myui.Element {
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
 			style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-			style.FontWeight(FontWeightMedium),
+			style.FontWeight(FontWeightRegular),
 			style.TextColor(fg),
 			style.SingleLine(true),
 		)
@@ -326,7 +330,7 @@ func ButtonGroup(items []ButtonGroupItem, activeID string, onSelect func(string)
 					myui.Text(it.Label).Style(
 						style.Font(DefaultTypography.Sans),
 						style.FontSize(DefaultTypography.SizeSM.Size),
-						style.FontWeight(FontWeightMedium),
+						style.FontWeight(FontWeightRegular),
 						style.TextColor(fg),
 						style.SingleLine(true),
 					)

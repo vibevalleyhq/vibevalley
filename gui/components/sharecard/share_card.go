@@ -392,7 +392,7 @@ func (st *Studio) RenderModal(p design.Palette) {
 									myui.Text(t("VibeValley 分享卡片工坊", "VibeValley Share Card Studio")).Style(
 										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(14),
-										style.FontWeight(600),
+										style.FontWeight(design.FontWeightMedium),
 										style.TextColor(p.Ink),
 									)
 								})

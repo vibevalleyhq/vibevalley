@@ -39,13 +39,7 @@ func Sidebar(p design.Palette, props SidebarProps) {
 			sv := design.ScrollContainer(p, func() {
 				myui.Column().Style(style.Padding(8, 8, 14, 8), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					myui.Show(func() bool { return len(repoItems.Get()) == 0 }, func() {
-						myui.Text(locales.ProjectsNoMountedRepositoriesClick()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(400),
-							style.TextColor(p.Faint),
-							style.Padding(10),
-						)
+						design.Text(locales.ProjectsNoMountedRepositoriesClick(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(10))
 					})
 					myui.For(repoItems, func(it RepoItem) string { return it.ID }, func(it RepoItem) {
 						renderSidebarRepoGroupRow(p, props, it)
@@ -93,13 +87,7 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 						props.OnToggleSidebar()
 					}
 				})
-			myui.Text(locales.ProjectsProjects()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(600),
-				style.TextColor(p.Ink),
-				style.SingleLine(true),
-			)
+			design.Text(locales.ProjectsProjects(), design.RoleHeading, p, style.SingleLine(true))
 		})
 		myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
 			myui.Dynamic(func() {
@@ -197,12 +185,7 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 				Style(style.Width(style.Percent(100)), style.Gap(8), style.Padding(4)).
 				Children(func() {
 					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						myui.Text(locales.ProjectsMountLocalGitRepository()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-						)
+						design.Text(locales.ProjectsMountLocalGitRepository(), design.RoleHeading, p)
 						design.CompactIconButton("folder", locales.ProjectsBrowseFolder(), design.CompactToneDefault, p).
 							Label("projects-pick-folder").
 							OnClick(func() {
@@ -222,11 +205,7 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 							hdr = props.ReadHeader()
 						}
 						if hdr.MountError != "" {
-							myui.Text(hdr.MountError).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.TextColor(p.Berry),
-							)
+							design.Text(hdr.MountError, design.RoleCaption, p, style.TextColor(p.Berry))
 						}
 					})
 					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Justify(style.End)).Children(func() {
@@ -293,20 +272,9 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 						})
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(5)).Children(func() {
-								design.EllipsisText(item.Name,
-									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(13),
-									style.FontWeight(600),
-									style.TextColor(p.Ink),
-								)
+								design.Ellipsis(item.Name, design.RoleHeading, p, style.MinWidth(0))
 								if item.ParentHint != "" {
-									design.EllipsisText(item.ParentHint,
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.FontWeight(400),
-										style.TextColor(p.Faint),
-									)
+									design.Ellipsis(item.ParentHint, design.RoleCaption, p)
 								}
 							})
 							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -315,7 +283,7 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 									style.MinWidth(0),
 									style.Font(design.DefaultTypography.Mono),
 									style.FontSize(10.5),
-									style.FontWeight(400),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(p.Faint),
 									style.SingleLine(true),
 									style.Overflow(style.Clip),
@@ -337,7 +305,7 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 											myui.Text(truncateRunes(item.Branch, 11)).Style(
 												style.Font(design.DefaultTypography.Mono),
 												style.FontSize(10),
-												style.FontWeight(400),
+												style.FontWeight(design.FontWeightRegular),
 												style.TextColor(p.Muted),
 												style.SingleLine(true),
 											)
@@ -457,12 +425,6 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 				}
 				return style.Transparent
 			}),
-			style.Shadow(func() style.BoxShadow {
-				if isSelected() {
-					return style.BoxShadow{X: 0, Y: 1, Blur: 2, Color: p.Raise}
-				}
-				return style.BoxShadow{}
-			}),
 			style.Hover(style.Background(p.Hover)),
 		).
 		Children(func() {
@@ -484,31 +446,20 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 				}).
 				Children(func() {
 					renderRuntimeEmblem(p, item.Runtime, item.IsWorking)
-					myui.Text(item.Title).Style(
+					design.Ellipsis(item.Title, design.RoleBody, p,
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13),
-						style.FontWeight(func() style.Weight {
-							if isSelected() {
-								return style.Weight(500)
-							}
-							return style.Weight(400)
-						}),
 						style.TextColor(func() style.Color {
 							if isSelected() {
 								return p.Ink
 							}
 							return p.Muted
 						}),
-						style.SingleLine(true),
-						style.Overflow(style.Clip),
 					)
 					if item.DiffBranch != "" {
 						myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
 							design.Icon("branch", 10, p.Faint)
-							myui.Text(truncateRunes(item.DiffBranch, 10)).Style(
-								style.Font(design.DefaultTypography.Mono),
+							design.Text(truncateRunes(item.DiffBranch, 10), design.RoleCode, p,
 								style.FontSize(10),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),

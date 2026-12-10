@@ -38,12 +38,12 @@ func SlashMenu(p design.Palette, items []SlashItem, activeIdx int, onSelect func
 					Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							design.Icon(SkillIconFor(item.Name), 12.5, p.Accent)
-							myui.Text("/"+item.Name).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+							design.Text("/"+item.Name, design.RoleCode, p)
 							if item.ArgumentHint != "" {
 								myui.Text(item.ArgumentHint).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
 							}
 						})
-						myui.Text(TruncateRunes(item.Description, 44)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						design.Text(TruncateRunes(item.Description, 44), design.RoleMuted, p)
 					})
 			}
 		})
@@ -79,12 +79,12 @@ func MentionMenu(p design.Palette, items []MentionFileItem, gitStatusMap map[str
 							} else {
 								design.FileIcon(cur.Path, false, false, 12.5, p)
 							}
-							myui.Text(MiddleTruncatePath(cur.Path, 52)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink), style.SingleLine(true))
+							design.Text(MiddleTruncatePath(cur.Path, 52), design.RoleCode, p, style.SingleLine(true))
 						})
 						if gitCode := gitStatusMap[filepath.ToSlash(cur.Path)]; gitCode != "" {
 							renderMentionGitBadge(p, gitCode)
 						} else if cur.Badge != MentionBadgeNone {
-							design.PillBadge(string(cur.Badge), p)
+							design.Tag(string(cur.Badge), design.TagToneNeutral, p)
 						}
 					})
 			}
@@ -103,7 +103,7 @@ func renderMentionGitBadge(p design.Palette, code string) {
 		Label("mention-git-badge-"+code).
 		Style(style.Padding(1, 5, 1, 5), style.Radius(4), style.Background(bg), style.NoShrink(true)).
 		Children(func() {
-			myui.Text(code).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(600), style.TextColor(fg), style.SingleLine(true))
+			myui.Text(code).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(fg), style.SingleLine(true))
 		})
 }
 
@@ -137,11 +137,11 @@ func HashRefMenu(p design.Palette, items []HashRefItem, activeIdx int, onSelect 
 					Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Grow(1), style.MinWidth(0)).Children(func() {
 							design.Icon(icon, 12, p.Accent)
-							myui.Text(cur.Token).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
-							myui.Text(TruncateRunes(cur.Title, 36)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(cur.Token, design.RoleCode, p, style.SingleLine(true))
+							design.Text(TruncateRunes(cur.Title, 36), design.RoleMuted, p, style.SingleLine(true))
 						})
 						if cur.Subtitle != "" {
-							design.PillBadge(cur.Subtitle, p)
+							design.Tag(cur.Subtitle, design.TagToneNeutral, p)
 						}
 					})
 			}
@@ -242,7 +242,7 @@ func PastedSnippetStrip(p design.Palette, snips []PastedSnippet, onToggle, onRem
 								}).
 								Children(func() {
 									design.Icon(icon, 11.5, iconCol)
-									myui.Text(cur.Title).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+									myui.Text(cur.Title).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
 								})
 							myui.ButtonBase().
 								Label(fmt.Sprintf("chat-remove-snippet-%d", i)).
@@ -263,7 +263,7 @@ func PastedSnippetStrip(p design.Palette, snips []PastedSnippet, onToggle, onRem
 				myui.Box().
 					Style(style.Width(style.Percent(100)), style.MaxHeight(120), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Scroll)).
 					Children(func() {
-						myui.Text(TruncateRunes(item.Content, 800)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FixedLineHeight(16), style.TextColor(p.Muted)).Selectable()
+						design.Text(TruncateRunes(item.Content, 800), design.RoleCode, p, style.TextColor(p.Muted), style.FixedLineHeight(16)).Selectable()
 					})
 			}
 		})
@@ -279,7 +279,7 @@ func BranchChip(p design.Palette, branch string, added, removed int) {
 		Style(style.Height(22), style.PaddingX(4), style.Gap(5), style.Align(style.Center), style.Shrink(1), style.MinWidth(0), style.Overflow(style.Clip)).
 		Children(func() {
 			design.Icon("branch", 11.5, p.Faint)
-			design.EllipsisText(branch, style.Shrink(1), style.MinWidth(0), style.MaxWidth(180), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+			design.Ellipsis(branch, design.RoleCode, p, style.TextColor(p.Muted), style.Shrink(1), style.MinWidth(0), style.MaxWidth(180))
 			if added > 0 {
 				myui.Textf("+%d", added).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.OkInk), style.SingleLine(true))
 			}
@@ -303,8 +303,8 @@ func TelemetryDrawer(p design.Palette, tel TelemetrySummary, lastTurnMs int64, z
 			Style(style.Width(320), style.NoShrink(true), style.Padding(10, 12, 10, 12), style.Gap(8), style.Radius(12), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line), style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float})).
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text(locales.ChatContextWindow()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
-					myui.Textf("%d%% · %s / %s", tel.ContextPct, FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+					design.Text(locales.ChatContextWindow(), design.RoleMuted, p)
+					myui.Textf("%d%% · %s / %s", tel.ContextPct, FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 				})
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
 					pct := max(2, min(100, tel.ContextPct))
@@ -347,8 +347,8 @@ func TelemetryDrawer(p design.Palette, tel TelemetrySummary, lastTurnMs int64, z
 
 func renderTelemetryMetric(p design.Palette, label, val string) {
 	myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
-		myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
-		myui.Text(val).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+		design.Text(label, design.RoleCaption, p)
+		design.Text(val, design.RoleCode, p)
 	})
 }
 
@@ -384,7 +384,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 					Style(style.Width(176), style.NoShrink(true), style.Padding(6), style.Gap(2), style.BorderWidth(0, 1, 0, 0), style.BorderColor(p.Line)).
 					Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Padding(2, 6, 4, 6)).Children(func() {
-							myui.Text(locales.ChatAgent()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Faint))
+							design.Text(locales.ChatAgent(), design.RoleCaption, p)
 							if props.OnRefreshAgents != nil {
 								design.CompactIconButton("refresh", locales.ChatRefreshRuntimes(), design.CompactToneDefault, p).
 									Label("projects-refresh-runtimes").
@@ -409,7 +409,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 								}).
 								Children(func() {
 									design.EngineLogo(cur.Runtime, 15, p)
-									myui.Text(cur.Name).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink), style.SingleLine(true))
+									design.Text(cur.Name, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 									if active {
 										design.Icon("check", 12, p.Accent)
 									}
@@ -443,7 +443,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 							}
 						}
 						renderModelGroup := func(header string, list []ModelOption) {
-							myui.Text(header).Style(style.Padding(2, 6, 2, 6), style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Faint))
+							design.Text(header, design.RoleCaption, p, style.Padding(2, 6, 2, 6))
 							for _, m := range list {
 								cur := m
 								active := props.ActiveModel == cur.ID
@@ -460,7 +460,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 										}
 									}).
 									Children(func() {
-										myui.Text(cur.Label).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink), style.SingleLine(true))
+										design.Text(cur.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 										if active {
 											design.Icon("check", 12, p.Accent)
 										}
@@ -478,7 +478,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 				})
 
 				myui.Column().Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 2, 0), style.Gap(4)).Children(func() {
-					myui.Text(locales.ChatThoughtLevel()).Style(style.Padding(0, 6, 0, 6), style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Faint))
+					design.Text(locales.ChatThoughtLevel(), design.RoleCaption, p, style.Padding(0, 6, 0, 6))
 					myui.Row().Style(style.Gap(4), style.PaddingX(4)).Children(func() {
 						for _, lvl := range props.EffortLevels {
 							cur := lvl
@@ -498,13 +498,13 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 									}
 								}).
 								Children(func() {
-									myui.Text(lbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
-									myui.Text(desc).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(9.5), style.TextColor(p.Faint), style.SingleLine(true))
+									design.Text(lbl, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
+									design.Text(desc, design.RoleCaption, p, style.SingleLine(true))
 								})
 						}
 					})
 					_, _, activeEffortTip := ThoughtLevelMeta(props.ActiveEffort, props.Zh)
-					myui.Text(activeEffortTip).Style(style.Padding(2, 6, 0, 6), style.Font(design.DefaultTypography.Sans), style.FontSize(10), style.TextColor(p.Muted))
+					design.Text(activeEffortTip, design.RoleCaption, p, style.TextColor(p.Muted), style.Padding(2, 6, 0, 6))
 				})
 			})
 		})
@@ -537,8 +537,8 @@ func PermissionModeMenu(p design.Palette, activeMode string, zh bool, onSelect f
 					Children(func() {
 						design.Icon(icon, 12.5, p.Muted)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-							myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted))
+							design.Text(label, design.RoleMuted, p, style.TextColor(p.Ink))
+							design.Text(hint, design.RoleCaption, p, style.TextColor(p.Muted))
 						})
 						if active {
 							design.Icon("check", 12, p.Accent)
@@ -565,11 +565,11 @@ func ShortcutHint(p design.Palette, working bool, sentCount int, hintOpen bool, 
 	)
 	if sentCount < 5 {
 		myui.Show(func() bool { return tier() == 0 }, func() {
-			design.EllipsisText(locales.ChatEnterToSendShift(), style.Shrink(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+			design.Ellipsis(locales.ChatEnterToSendShift(), design.RoleCaption, p, style.Shrink(1), style.MinWidth(0))
 		})
 	} else if hintOpen {
 		myui.Show(func() bool { return tier() == 0 }, func() {
-			design.EllipsisText(fullHint, style.Shrink(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted))
+			design.Ellipsis(fullHint, design.RoleCaption, p, style.TextColor(p.Muted), style.Shrink(1), style.MinWidth(0))
 		})
 	}
 	myui.Show(func() bool { return sentCount >= 5 || tier() >= 1 }, func() {

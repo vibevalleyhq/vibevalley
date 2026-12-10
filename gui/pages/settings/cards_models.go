@@ -217,7 +217,7 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 	myui.Column().Label("models-scene-" + sid).Style(attrs...).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				caption(p, SceneLabel(props.Zh, scene), 13, 500, p.Ink)
+				caption(p, SceneLabel(props.Zh, scene), 13, design.FontWeightRegular, p.Ink)
 				caption(p, modelsSceneHint(props.Zh, scene), 12, 400, p.Muted)
 			})
 			if bound {
@@ -225,9 +225,14 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 			} else {
 				design.Tag(tr(props.Zh, "Not set", "未设置"), design.TagToneNeutral, p).Label("models-binding-" + sid)
 			}
-			design.ActionButton(tr(props.Zh, "Choose", "选择"), design.ButtonSecondary, p).
+			pickBtn := design.ActionButton(tr(props.Zh, "Choose", "选择"), design.ButtonSecondary, p).
 				Label("models-pick-" + sid).
 				OnClick(func() { modelsTogglePicker(props.PickerOpen, sid+":bind") })
+			modelsPicker(pickBtn, p, props, scene, "bind", "models-option-", func(b protocol.ProviderBinding) {
+				if props.OnBind != nil {
+					props.OnBind(scene, b)
+				}
+			})
 			if bound {
 				design.ActionButton(tr(props.Zh, "Clear", "清除"), design.ButtonGhost, p).
 					Label("models-clear-" + sid).
@@ -238,16 +243,11 @@ func modelsSceneRow(p design.Palette, props ModelsPolicyPanelProps, scene protoc
 					})
 			}
 		})
-		modelsPicker(p, props, scene, "bind", "models-option-", func(b protocol.ProviderBinding) {
-			if props.OnBind != nil {
-				props.OnBind(scene, b)
-			}
-		})
 
 		if scene == protocol.ProviderSceneOrchestrator && props.WebSearchOn != nil {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					caption(p, tr(props.Zh, "Web search", "联网搜索"), 13, 500, p.Ink)
+					caption(p, tr(props.Zh, "Web search", "联网搜索"), 13, design.FontWeightRegular, p.Ink)
 					caption(p, tr(props.Zh, "Let the orchestrator search the web while answering.", "允许编排器在回答时联网搜索。"), 12, 400, p.Muted)
 				})
 				design.Switch(props.WebSearchOn, tr(props.Zh, "Web search", "联网搜索"), p).Label("models-websearch")
@@ -262,11 +262,16 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 	sid := string(scene)
 	myui.Column().Label("models-fallbacks-"+sid).Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
-			caption(p, tr(props.Zh, "Fallbacks", "备用模型"), 12, 500, p.Muted)
+			caption(p, tr(props.Zh, "Fallbacks", "备用模型"), 12, design.FontWeightRegular, p.Muted)
 			myui.Box().Style(style.Grow(1))
-			design.ActionButtonWithIcon("add", tr(props.Zh, "Add fallback", "添加备用"), design.ButtonGhost, p).
+			addFbBtn := design.ActionButtonWithIcon("add", tr(props.Zh, "Add fallback", "添加备用"), design.ButtonGhost, p).
 				Label("models-fallback-add-" + sid).
 				OnClick(func() { modelsTogglePicker(props.PickerOpen, sid+":fallback") })
+			modelsPicker(addFbBtn, p, props, scene, "fallback", "models-fb-option-", func(b protocol.ProviderBinding) {
+				if props.OnFallbackAdd != nil {
+					props.OnFallbackAdd(scene, b)
+				}
+			})
 		})
 		for i, b := range fb {
 			idx, bind := i, b
@@ -277,11 +282,8 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 					style.PaddingX(10), style.Height(30), style.Radius(design.DefaultRadii.MD), style.Background(p.Side),
 				).
 				Children(func() {
-					caption(p, fmt.Sprintf("%d", idx+1), 11, 500, p.Faint)
-					design.EllipsisText(modelsBindingText(props.Connections, bind),
-						style.Grow(1), style.MinWidth(0),
-						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink),
-					)
+					caption(p, fmt.Sprintf("%d", idx+1), 11, design.FontWeightRegular, p.Faint)
+					design.Ellipsis(modelsBindingText(props.Connections, bind), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 					if idx > 0 {
 						design.IconButton("moveUp", tr(props.Zh, "Move up", "上移"), false, p).
 							Label(fmt.Sprintf("models-fallback-up-%s-%d", sid, idx)).
@@ -309,11 +311,6 @@ func modelsFallbacks(p design.Palette, props ModelsPolicyPanelProps, scene proto
 						})
 				})
 		}
-		modelsPicker(p, props, scene, "fallback", "models-fb-option-", func(b protocol.ProviderBinding) {
-			if props.OnFallbackAdd != nil {
-				props.OnFallbackAdd(scene, b)
-			}
-		})
 	})
 }
 
@@ -323,9 +320,9 @@ func modelsTogglePicker(src BoolSource, key string) {
 	}
 }
 
-// modelsPicker renders the searchable (connection, model) option list for one scene and mode.
+// modelsPicker renders the searchable (connection, model) option list inside an anchored Popover.
 // Options are the models whose capabilities include the scene's required capability.
-func modelsPicker(p design.Palette, props ModelsPolicyPanelProps, scene protocol.ProviderScene, mode, labelPrefix string, pick func(protocol.ProviderBinding)) {
+func modelsPicker(anchor myui.Element, p design.Palette, props ModelsPolicyPanelProps, scene protocol.ProviderScene, mode, labelPrefix string, pick func(protocol.ProviderBinding)) {
 	key := string(scene) + ":" + mode
 	open := props.PickerOpen.Bind(key)
 	if open == nil {
@@ -333,14 +330,11 @@ func modelsPicker(p design.Palette, props ModelsPolicyPanelProps, scene protocol
 	}
 	all := pmModelsFor(props.Connections, scene)
 	query := props.PickerQuery.Bind(key)
-	myui.Show(func() bool { return open.Get() }, func() {
+	endPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+	design.Popover(anchor, open, design.PopoverOptions{Width: 340, Placement: &endPlace}, func() {
 		myui.Column().
 			Label("models-picker-"+key).
-			Style(
-				style.Width(style.Percent(100)), style.Padding(8, 8, 8, 8), style.Gap(6),
-				style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
-				style.BorderWidth(1), style.BorderColor(p.Line),
-			).
+			Style(style.Width(style.Percent(100)), style.Padding(2), style.Gap(6)).
 			Children(func() {
 				if query != nil {
 					design.TextField(query, tr(props.Zh, "Filter models…", "筛选模型…"), p).
@@ -366,11 +360,12 @@ func modelsPicker(p design.Palette, props ModelsPolicyPanelProps, scene protocol
 					if len(shown) > modelsPickerLimit {
 						shown = shown[:modelsPickerLimit]
 					}
-					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Wrap(true)).Children(func() {
+					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 						for _, m := range shown {
 							b := m
 							design.ActionButton(modelsBindingText(props.Connections, b), design.ButtonGhost, p).
 								Label(labelPrefix + string(scene) + "-" + b.Connection + "-" + b.Model).
+								Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
 								OnClick(func() {
 									open.Set(false)
 									pick(b)
@@ -382,7 +377,7 @@ func modelsPicker(p design.Palette, props ModelsPolicyPanelProps, scene protocol
 					})
 				})
 			})
-	})
+	}, p)
 }
 
 func modelsSearchGroup(p design.Palette, props ModelsPolicyPanelProps) {

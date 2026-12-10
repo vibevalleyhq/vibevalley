@@ -74,7 +74,7 @@ func NumberField(value *myui.Signal[float64], opts NumberFieldOptions, p Palette
 			}).Style(
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeSM.Size),
-				style.FontWeight(FontWeightMedium),
+				style.FontWeight(FontWeightRegular),
 				style.FontFeatures("tnum"),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
@@ -219,7 +219,7 @@ func InputOTP(code *myui.Signal[string], digits int, p Palette) myui.Element {
 					}).Style(
 						style.Font(DefaultTypography.Mono),
 						style.FontSize(DefaultTypography.SizeLG.Size),
-						style.FontWeight(FontWeightSemibold),
+						style.FontWeight(FontWeightMedium),
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)

@@ -282,7 +282,7 @@ func RenderTerminalHoverPill(p design.Palette, h *PTYHandle) {
 				myui.Text(shortcut).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(10.5),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Faint),
 					style.NoShrink(true),
 					style.SingleLine(true),

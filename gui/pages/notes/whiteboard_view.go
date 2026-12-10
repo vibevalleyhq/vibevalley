@@ -54,11 +54,7 @@ func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
 						}
 						myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 							design.Tag(locales.NotesGuidance(), design.TagToneWait, p)
-							myui.Text(bannerText).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Ink),
-							)
+							design.Text(bannerText, design.RoleMuted, p, style.TextColor(p.Ink))
 						})
 						design.ActionButton(locales.NotesClear2(), design.ButtonGhost, p).
 							Label("wb-clear-guidance").
@@ -161,14 +157,14 @@ func nfWhitePill(p design.Palette, fn func()) myui.Element {
 		Children(fn)
 }
 
-func wbDockIconBtn(p design.Palette, label, tooltip, iconName string, active bool, onClick func()) {
+func wbDockIconBtn(p design.Palette, label, tooltip, iconName string, active bool, onClick func()) myui.Element {
 	bg := style.Transparent
 	fg := p.Muted
 	if active {
 		bg = p.Selected
 		fg = p.Ink
 	}
-	myui.ButtonBase().
+	return myui.ButtonBase().
 		Label(label).
 		Tooltip(tooltip).
 		Style(
@@ -229,28 +225,6 @@ func renderWhiteboardHUD(
 						OnClick(func() { st.undoRedoWhiteboardRPC(s, true) }).
 						Children(func() { design.Icon("retry", 13.5, redoColor) })
 				})
-
-				if templateOpen {
-					myui.Row().Label("wb-template-picker").Style(style.Justify(style.Start)).Children(func() {
-						nfWhitePill(p, func() {
-							tpls := []struct {
-								id   protocol.WhiteboardMeetingTemplateId
-								text string
-							}{
-								{protocol.WhiteboardMeetingTemplateIdArchitecture, locales.NotesArchitecture()},
-								{protocol.WhiteboardMeetingTemplateIdKickoff, locales.NotesKickoff()},
-								{protocol.WhiteboardMeetingTemplateIdBrainstorm, locales.NotesBrainstorm()},
-								{protocol.WhiteboardMeetingTemplateIdRetro, locales.NotesRetro()},
-							}
-							for _, tpl := range tpls {
-								cur := tpl
-								nfWhitePillBtn(p, cur.text, "wb-template-"+string(cur.id), "", false, func() {
-									st.applyCanvasTemplateRPC(s, cur.id)
-								})
-							}
-						})
-					})
-				}
 			})
 
 			// Bottom section: Minimap floating above bottom-right zoom pill + centered icon tool dock
@@ -317,12 +291,37 @@ func renderWhiteboardHUD(
 							st.mu.Unlock()
 							st.bump(s)
 						})
-						wbDockIconBtn(p, "wb-template-menu", locales.NotesFrameTemplates(), "wbFrame", templateOpen, func() {
+						tplBtn := wbDockIconBtn(p, "wb-template-menu", locales.NotesFrameTemplates(), "wbFrame", templateOpen, func() {
+							next := !st.wbTemplateSig.Peek()
 							st.mu.Lock()
-							st.WBTemplateOpen = !st.WBTemplateOpen
+							st.WBTemplateOpen = next
 							st.mu.Unlock()
-							st.bump(s)
+							st.wbTemplateSig.Set(next)
 						})
+						tplPlace := myui.Placement{Side: myui.SideTop, Align: style.Center}
+						design.Popover(tplBtn, st.wbTemplateSig, design.PopoverOptions{Width: 180, Placement: &tplPlace}, func() {
+							myui.Column().Label("wb-template-picker").Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+								tpls := []struct {
+									id   protocol.WhiteboardMeetingTemplateId
+									text string
+								}{
+									{protocol.WhiteboardMeetingTemplateIdArchitecture, locales.NotesArchitecture()},
+									{protocol.WhiteboardMeetingTemplateIdKickoff, locales.NotesKickoff()},
+									{protocol.WhiteboardMeetingTemplateIdBrainstorm, locales.NotesBrainstorm()},
+									{protocol.WhiteboardMeetingTemplateIdRetro, locales.NotesRetro()},
+								}
+								for _, tpl := range tpls {
+									cur := tpl
+									design.ActionButton(cur.text, design.ButtonGhost, p).
+										Label("wb-template-" + string(cur.id)).
+										Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
+										OnClick(func() {
+											st.wbTemplateSig.Set(false)
+											st.applyCanvasTemplateRPC(s, cur.id)
+										})
+								}
+							})
+						}, p)
 						wbDockIconBtn(p, "wb-add-sticky", locales.NotesCardAddSticky(), "wbCard", activeTool.Kind == wb.ToolCard, func() {
 							st.addWhiteboardElementRPC(s, true)
 						})
@@ -410,13 +409,7 @@ func renderWhiteboardHUD(
 								st.bump(s)
 							}).
 							Children(func() {
-								myui.Text(locales.NotesAsk()).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.FontWeight(500),
-									style.TextColor(p.OnAccent),
-									style.SingleLine(true),
-								)
+								design.Text(locales.NotesAsk(), design.RoleCaption, p, style.TextColor(p.OnAccent), style.SingleLine(true))
 							})
 
 						// Subtle ● 实时语音 pill (also toggles CanvasGuidance follow)
@@ -469,13 +462,7 @@ func renderWhiteboardHUD(
 							}).
 							Children(func() {
 								design.StatusDot(5, p.Leaf)
-								myui.Text(locales.NotesLiveVoice()).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.FontWeight(500),
-									style.TextColor(p.Ink),
-									style.SingleLine(true),
-								)
+								design.Text(locales.NotesLiveVoice(), design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
 							})
 					})
 
@@ -559,13 +546,7 @@ func nfWhitePillBtn(p design.Palette, text, label, iconName string, active bool,
 				design.Icon(iconName, 13, fg)
 			}
 			if text != "" {
-				myui.Text(text).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.FontWeight(weight),
-					style.TextColor(fg),
-					style.SingleLine(true),
-				)
+				design.Text(text, design.RoleCaption, p, style.TextColor(fg), style.FontWeight(weight), style.SingleLine(true))
 			}
 		})
 }

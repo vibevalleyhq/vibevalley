@@ -15,38 +15,31 @@ import (
 func stories05Feedback() []StorySpec {
 	return []StorySpec{
 		{
-			ID: "chip", Title: "Chip & Tag", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Chip",
-			Status: StatusReady, Summary: "Compact semantic pill badges with optional leading icons and soft/outlined styling.",
+			ID: "chip", Title: "Tag", Group: GroupFeedback, Ring: 0,
+			GoPath: "gui/design.Tag",
+			Status: StatusReady, Summary: "Compact semantic tag badges with optional leading icons.",
 			Keywords: []string{"标签", "徽章", "chip", "tag", "badge"},
-			Snippet:  "design.Chip(\"Passed\", design.ChipOptions{Tone: design.TagToneOk, Icon: \"check\", Soft: true}, p)",
-			Knobs: func(k *Knobs) {
-				k.Bool("soft", "Soft Style", false)
-			},
-			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				softSig := k.Bool("soft", "Soft Style", false)
+			Snippet:  "design.TagWithIcon(\"check\", \"Passed\", design.TagToneOk, p)",
+			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				lbl := "Active"
 				if d == DataWorstCase {
-					lbl = "Extremely-Long-Chip-Label-99999🚀"
+					lbl = "Extremely-Long-Tag-Label-99999🚀"
 				}
-				myui.Dynamic(func() {
-					soft := softSig.Get()
-					myui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
-						design.Chip(lbl, design.ChipOptions{Tone: design.TagToneNeutral, Soft: soft}, p)
-						design.Chip("Info", design.ChipOptions{Tone: design.TagToneInfo, Icon: "info", Soft: soft}, p)
-						design.Chip("Passed", design.ChipOptions{Tone: design.TagToneOk, Icon: "check", Soft: soft}, p)
-						design.Chip("Pending", design.ChipOptions{Tone: design.TagToneWarn, Icon: "clock", Soft: soft}, p)
-						design.Chip("Failed", design.ChipOptions{Tone: design.TagToneBad, Icon: "cross", Soft: soft}, p)
-					})
+				myui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {
+					design.Tag(lbl, design.TagToneNeutral, p)
+					design.TagWithIcon("info", "Info", design.TagToneInfo, p)
+					design.TagWithIcon("check", "Passed", design.TagToneOk, p)
+					design.TagWithIcon("clock", "Pending", design.TagToneWarn, p)
+					design.TagWithIcon("cross", "Failed", design.TagToneBad, p)
 				})
 			},
 		},
 		{
-			ID: "counter", Title: "Counter", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Counter",
-			Status: StatusReady, Summary: "Tabular-numeral count pill badges in neutral and active accent states.",
+			ID: "counter", Title: "CountPill", Group: GroupFeedback, Ring: 0,
+			GoPath: "gui/design.CountPill",
+			Status: StatusReady, Summary: "Tabular-numeral count pill badges in neutral and active states.",
 			Keywords: []string{"计数", "角标", "数字", "counter", "count", "pill"},
-			Snippet:  "design.Counter(12, true, p)",
+			Snippet:  "design.CountPill(\"12\", true, p)",
 			Knobs: func(k *Knobs) {
 				k.Bool("active", "Active Accent", true)
 			},
@@ -56,9 +49,9 @@ func stories05Feedback() []StorySpec {
 				myui.Dynamic(func() {
 					act := actSig.Get()
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						design.Counter(n, act, p)
-						design.Counter(3, !act, p)
-						design.Counter(0, false, p)
+						design.CountPill(fmt.Sprintf("%d", n), act, p)
+						design.CountPill("3", !act, p)
+						design.CountPill("0", false, p)
 					})
 				})
 			},
@@ -87,18 +80,18 @@ func stories05Feedback() []StorySpec {
 			},
 		},
 		{
-			ID: "kbd", Title: "Kbd KeyCap", Group: GroupFeedback, Ring: 0,
-			GoPath: "gui/design.Kbd",
+			ID: "kbd", Title: "KeyCap", Group: GroupFeedback, Ring: 0,
+			GoPath: "gui/design.KeyCap",
 			Status: StatusReady, Summary: "Tactile monospace keyboard shortcut keycap badges.",
 			Keywords: []string{"快捷键", "键盘", "kbd", "keycap", "shortcut"},
-			Snippet:  "design.Kbd(\"⌘K\", p)",
+			Snippet:  "design.KeyCap(\"⌘K\", p)",
 			Render: func(p design.Palette, _ *Knobs, _ Dataset) {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					design.Kbd("⌘K", p)
-					design.Kbd("⌘B", p)
-					design.Kbd("⌘⇧Z", p)
-					design.Kbd("Esc", p)
-					design.Kbd("?", p)
+					design.KeyCap("⌘K", p)
+					design.KeyCap("⌘B", p)
+					design.KeyCap("⌘⇧Z", p)
+					design.KeyCap("Esc", p)
+					design.KeyCap("?", p)
 				})
 			},
 		},
@@ -121,7 +114,7 @@ func stories05Feedback() []StorySpec {
 					ind := indSig.Get()
 					myui.Column().Style(style.Gap(8), style.Width(style.Percent(100)), style.MaxWidth(360)).Children(func() {
 						design.Progress(ratio, ind, p)
-						myui.Text(fmt.Sprintf("%.0f%%", pct)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, 600, p.Muted)...)
+						myui.Text(fmt.Sprintf("%.0f%%", pct)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, design.FontWeightMedium, p.Muted)...)
 					})
 				})
 			},
@@ -304,7 +297,7 @@ func stories05Feedback() []StorySpec {
 					myui.Row().Style(style.Gap(16), style.Align(style.Center)).Children(func() {
 						design.Spinner(18, p.Accent)
 						design.ProgressRing(done, 5, p)
-						myui.Text(fmt.Sprintf("%d / 5", done)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, 600, p.Ink)...)
+						myui.Text(fmt.Sprintf("%d / 5", done)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, design.FontWeightMedium, p.Ink)...)
 					})
 				})
 			},

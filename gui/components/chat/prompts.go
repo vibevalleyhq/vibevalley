@@ -57,7 +57,7 @@ func OptimisticPermStrip(p design.Palette, items []OptimisticPermNotice, zh bool
 			Style(style.Width(style.Percent(100)), style.Padding(5, 10, 5, 10), style.Gap(6), style.Align(style.Center), style.Radius(7), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 			Children(func() {
 				design.Icon(icon, 12, col)
-				myui.Text(lbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted), style.SingleLine(true))
+				design.Text(lbl, design.RoleMuted, p, style.SingleLine(true))
 			})
 	}
 }
@@ -94,7 +94,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 									design.Icon("lock", 12, p.WarnInk)
 									if len(props.Prompts) > 1 {
 										pagerLabel := pickLoc(props.Zh, fmt.Sprintf("待处理 %d / %d", idx+1, len(props.Prompts)), fmt.Sprintf("Pending %d / %d", idx+1, len(props.Prompts)))
-										myui.Text(pagerLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+										design.Text(pagerLabel, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 										design.CompactIconButton("previous", "Previous", design.CompactToneDefault, p).
 											Label("chat-prompt-prev").
 											OnClick(func() {
@@ -110,7 +110,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 												}
 											})
 									} else {
-										myui.Textf("%s (%d)", locales.ChatPendingPermissions(), props.NonPlanPermCount).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+										myui.Textf("%s (%d)", locales.ChatPendingPermissions(), props.NonPlanPermCount).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 									}
 								})
 								if props.NonPlanPermCount > 1 {
@@ -257,7 +257,7 @@ func PlanCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				design.TagWithIcon("log", locales.ChatProposedPlan(), design.TagToneWait, p)
-				myui.Text(req.Summary).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+				design.Text(req.Summary, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
 			})
 			myui.Box().
 				Label("chat-plan-body-"+req.RequestID).
@@ -266,7 +266,7 @@ func PlanCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 					if props.RenderPlanMarkdown != nil {
 						props.RenderPlanMarkdown(req.RequestID, req.Plan)
 					} else {
-						myui.Text(req.Plan).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.5), style.TextColor(p.Ink)).Selectable()
+						design.Text(req.Plan, design.RoleBody, p, style.LineHeight(1.5)).Selectable()
 					}
 				})
 			if errText != "" {
@@ -288,7 +288,7 @@ func PlanCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 					})
 			})
 			hint := pickLoc(props.Zh, "Enter 批准方案 · Esc 继续修改", "Enter Approve · Esc Keep planning")
-			myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
+			design.Text(hint, design.RoleCaption, p)
 		})
 }
 
@@ -324,7 +324,7 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 				design.TagWithIcon("lock", riskLabel, riskTone, p)
-				myui.Text(FormatPermissionScope(req.Tool, req.Summary, req.Input)).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Text(FormatPermissionScope(req.Tool, req.Summary, req.Input), design.RoleCode, p, style.Grow(1), style.MinWidth(0))
 				if detail != "" && props.OnCopyDetail != nil {
 					copyIcon := "copy"
 					if copied {
@@ -341,7 +341,7 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 					boxStyle = append(boxStyle, style.MaxHeight(220), style.Overflow(style.Scroll))
 				}
 				myui.Column().Style(boxStyle...).Children(func() {
-					myui.Text(shownDetail).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FixedLineHeight(16.5), style.TextColor(p.Ink)).Selectable()
+					design.Text(shownDetail, design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 					if isLongDetail && props.OnToggleDetailExpand != nil {
 						toggleLbl := pickLoc(props.Zh, "展开完整命令", "Show full command")
 						if detailExpanded {
@@ -352,7 +352,7 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 							Style(style.Padding(3, 6, 2, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
 							OnClick(func() { props.OnToggleDetailExpand(req.RequestID) }).
 							Children(func() {
-								myui.Text(toggleLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
+								design.Text(toggleLbl, design.RoleCaption, p, style.TextColor(p.Accent))
 							})
 					}
 				})
@@ -391,7 +391,7 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 				denyInp.Label("chat-perm-deny-reason-"+req.RequestID).Style(style.Grow(1), style.MinWidth(100))
 				denyInp.OnSubmit(denyWithReason)
 			})
-			myui.Text(pickLoc(props.Zh, "Y 本次允许 · A 总是允许 · N/Esc 拒绝", "Y Allow once · A Allow always · N/Esc Deny")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
+			design.Text(pickLoc(props.Zh, "Y 本次允许 · A 总是允许 · N/Esc 拒绝", "Y Allow once · A Allow always · N/Esc Deny"), design.RoleCaption, p)
 		})
 }
 
@@ -437,10 +437,10 @@ func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockPr
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				design.TagWithIcon("chat", header, design.TagToneInfo, p)
 				if req.MultiSelect {
-					myui.Text(locales.ChatMultiSelect()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+					design.Text(locales.ChatMultiSelect(), design.RoleCaption, p)
 				}
 			})
-			myui.Text(req.Question).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.Ink))
+			design.Text(req.Question, design.RoleHeading, p)
 			if len(req.Options) > 0 {
 				myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
 					for idx, opt := range req.Options {
@@ -460,18 +460,18 @@ func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockPr
 							Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 									design.Icon(icon, 12, iconCol)
-									myui.Text(o.Label).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.Ink))
+									design.Text(o.Label, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
 									if idx < 9 {
 										myui.Textf("%d", idx+1).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 									}
 								})
 								if o.Description != "" {
-									myui.Text(o.Description).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+									design.Text(o.Description, design.RoleMuted, p)
 								}
 								if strings.TrimSpace(o.Warning) != "" {
 									myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Padding(3, 6, 3, 6), style.Radius(5), style.Background(p.WarnSoft)).Children(func() {
 										design.Icon("warn", 11, p.WarnInk)
-										myui.Text(strings.TrimSpace(o.Warning)).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
+										design.Text(strings.TrimSpace(o.Warning), design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0))
 									})
 								}
 							})
@@ -519,7 +519,7 @@ func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockPr
 				default:
 					caption = pickLoc(props.Zh, "Enter 提交 · Esc 取消", "Enter Submit · Esc Cancel")
 				}
-				myui.Text(caption).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint))
+				design.Text(caption, design.RoleCaption, p)
 			})
 		})
 }
@@ -529,7 +529,7 @@ func renderPromptError(p design.Palette, msg string) {
 		Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(p.BadSoft), style.BorderWidth(1), style.BorderColor(p.Berry)).
 		Children(func() {
 			design.Icon("warn", 12, p.Berry)
-			myui.Text(TruncateRunes(msg, 180)).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+			design.Text(TruncateRunes(msg, 180), design.RoleMuted, p, style.TextColor(p.Berry), style.Grow(1), style.MinWidth(0))
 		})
 }
 
@@ -537,7 +537,7 @@ func renderKeycapPill(p design.Palette, keyText string) {
 	myui.Box().
 		Style(style.Padding(1, 5, 1, 5), style.Radius(4), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.LineStrong), style.NoShrink(true)).
 		Children(func() {
-			myui.Text(keyText).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(500), style.TextColor(p.Muted), style.SingleLine(true))
+			myui.Text(keyText).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted), style.SingleLine(true))
 		})
 }
 

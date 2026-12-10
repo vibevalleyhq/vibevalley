@@ -121,7 +121,7 @@ func PlanApprovalCard(props PlanApprovalCardProps, p design.Palette) myui.Elemen
 			design.Icon("idea", design.IconSizeSM, p.Accent)
 			myui.Text(fmt.Sprintf("%s · %d %s", title, len(props.Steps), noun)).Style(agentTitleAttrs, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 			if props.Approved {
-				design.Chip("Approved", design.ChipOptions{Tone: design.TagToneOk, Icon: "check", Soft: true}, p).Label("plan-approved")
+				design.TagWithIcon("check", "Approved", design.TagToneOk, p).Label("plan-approved")
 			} else if done > 0 {
 				agentCaption(fmt.Sprintf("%d/%d done", done, len(props.Steps)), p.Faint)
 			}
@@ -231,7 +231,7 @@ func ConfirmationCard(props ConfirmationCardProps, p design.Palette) myui.Elemen
 			}
 			design.Icon(iconName, design.IconSizeSM, ink)
 			myui.Text(title).Style(agentTitleAttrs, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
-			design.Chip(riskText, design.ChipOptions{Tone: tone, Icon: icon, Soft: risk != RiskHigh}, p).Label("confirmation-risk")
+			design.TagWithIcon(icon, riskText, tone, p).Label("confirmation-risk")
 		})
 		if props.Description != "" {
 			agentBody(props.Description, p.Muted, 3)

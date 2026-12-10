@@ -41,14 +41,14 @@ var (
 		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(design.DefaultTypography.SizeSM.Size),
 		style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
-		style.FontWeight(design.FontWeightSemibold),
+		style.FontWeight(design.FontWeightMedium),
 		style.SingleLine(true),
 	)
 	agentLabelAttrs = style.Of(
 		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(design.DefaultTypography.SizeXS.Size),
 		style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
-		style.FontWeight(design.FontWeightMedium),
+		style.FontWeight(design.FontWeightRegular),
 		style.SingleLine(true),
 	)
 	agentBodyAttrs = style.Of(

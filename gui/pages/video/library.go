@@ -106,13 +106,7 @@ func renderVideoGalleryTopBar(
 ) {
 	design.Toolbar(p, func() {
 		design.Icon("video", 15, p.Accent)
-		myui.Text(locales.VideoDollyProjects()).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(14),
-			style.FontWeight(500),
-			style.TextColor(p.Ink),
-			style.SingleLine(true),
-		)
+		design.Text(locales.VideoDollyProjects(), design.RoleBody, p, style.SingleLine(true))
 		myui.Dynamic(func() {
 			_ = st.rev.Get()
 			if s != nil && s.Rev != nil {
@@ -122,7 +116,7 @@ func renderVideoGalleryTopBar(
 			totalCount := max(st.CatalogTotalCount, len(st.Catalog))
 			st.mu.Unlock()
 			if totalCount > 0 {
-				design.CountBadge(totalCount, p)
+				design.CountPill(fmt.Sprintf("%d", totalCount), false, p)
 			}
 		})
 	}, func() {
@@ -148,7 +142,7 @@ func renderVideoGalleryTopBar(
 					style.Height(24),
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
-					style.FontWeight(400),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 					style.Background(style.Transparent),
 				)
@@ -216,13 +210,7 @@ func renderVideoNewProjectBar(p design.Palette, s *shell.Shell, st *Page) {
 		).
 		Children(func() {
 			design.Icon("video", 14, p.Accent)
-			myui.Text(locales.VideoNewDollyProject()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12.5),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-				style.SingleLine(true),
-			)
+			design.Text(locales.VideoNewDollyProject(), design.RoleBody, p, style.SingleLine(true))
 			design.TextField(st.NewProjectInput, locales.VideoProjectNameEG(), p).
 				Label("video-new-project-input").
 				Style(style.Width(280))
@@ -259,13 +247,7 @@ func renderVideoOpenFolderBar(p design.Palette, s *shell.Shell, st *Page) {
 		).
 		Children(func() {
 			design.Icon("folder", 14, p.Muted)
-			myui.Text(locales.VideoOpenLocalDollyFolder()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12.5),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-				style.SingleLine(true),
-			)
+			design.Text(locales.VideoOpenLocalDollyFolder(), design.RoleBody, p, style.SingleLine(true))
 			design.TextField(st.OpenFolderInput, locales.VideoPathToDollyProject(), p).
 				Label("video-open-folder-input").
 				Style(style.Width(300))
@@ -443,13 +425,7 @@ func renderDollyProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *d
 							style.Background(p.Ink.Alpha(0.76)),
 						).
 						Children(func() {
-							myui.Text(formatDollyDuration(item.DurationSecs)).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(p.OnAccent),
-								style.SingleLine(true),
-							)
+							design.Text(formatDollyDuration(item.DurationSecs), design.RoleCode, p, style.TextColor(p.OnAccent), style.SingleLine(true))
 						})
 				})
 
@@ -461,25 +437,14 @@ func renderDollyProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *d
 					style.Background(p.Elevated),
 				).
 				Children(func() {
-					myui.Text(item.Name).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13.5),
-						style.FontWeight(500),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
+					design.Text(item.Name, design.RoleBody, p, style.SingleLine(true))
 					myui.Box().Style(style.Height(34), style.Overflow(style.Clip)).Children(func() {
-						myui.Text(item.Blurb).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(400),
-							style.TextColor(p.Muted),
-						)
+						design.Text(item.Blurb, design.RoleMuted, p)
 					})
 					myui.Textf("%d×%d · %dfps", item.Width, item.Height, item.FPS).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.FontWeight(400),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Faint),
 						style.PaddingTop(2),
 						style.SingleLine(true),

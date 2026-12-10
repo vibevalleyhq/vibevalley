@@ -114,12 +114,12 @@ func ViewerSurface(p design.Palette, state *ViewerSurfaceState, opts ViewerSurfa
 					myui.Text(title).Style(
 						style.Font(design.DefaultTypography.Mono),
 						style.FontSize(design.DefaultTypography.SizeXS.Size),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Ink),
 						style.NoWrap(true),
 					)
 					if opts.Language != "" {
-						design.PillBadge(opts.Language, p)
+						design.Tag(opts.Language, design.TagToneNeutral, p)
 					}
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {

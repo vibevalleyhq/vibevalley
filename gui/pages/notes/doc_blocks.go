@@ -168,7 +168,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 		myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				design.Icon("catalog", 13, p.Accent)
-				myui.Text(locales.NotesEmbeddedBase()+targetID).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Text(locales.NotesEmbeddedBase()+targetID, design.RoleMuted, p, style.TextColor(p.Ink))
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				fIn := myui.TextInput(st.BaseEmbedFilter)
@@ -232,7 +232,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 								st.bump(s)
 							}).
 							Children(func() {
-								myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+								design.Text(title, design.RoleMuted, p, style.TextColor(p.Ink))
 								if statusVal != "" {
 									design.Tag(baseStatusDisplay(statusVal), baseSelectTone(statusVal), p)
 								}
@@ -246,7 +246,7 @@ func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cu
 
 func renderNotesRichInlineTextPlaceholder(p design.Palette, s *shell.Shell, st *Page, txt, placeholder string) {
 	if strings.TrimSpace(txt) == "" && placeholder != "" {
-		myui.Text(placeholder).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Faint))
+		design.Text(placeholder, design.RoleBody, p, style.TextColor(p.Faint), style.LineHeight(1.6))
 		return
 	}
 	if strings.ContainsAny(txt, "*`[") || strings.Contains(txt, "\n") {
@@ -260,5 +260,5 @@ func renderNotesRichInlineTextPlaceholder(p design.Palette, s *shell.Shell, st *
 			Style(style.Width(style.Percent(100)))
 		return
 	}
-	myui.Text(txt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.6), style.TextColor(p.Ink))
+	design.Text(txt, design.RoleBody, p, style.LineHeight(1.6))
 }

@@ -113,14 +113,8 @@ func (sc *Screen) Render(s *shell.Shell) {
 									myui.Row().
 										Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 										Children(func() {
-											myui.Text(n.Title).Style(
-												style.Font(design.DefaultTypography.Sans),
-												style.FontSize(14),
-												style.FontWeight(600),
-												style.TextColor(p.Ink),
-												style.SingleLine(true),
-											)
-											design.PillBadge(string(n.NoteType), p)
+											design.Text(n.Title, design.RoleHeading, p, style.SingleLine(true))
+											design.Tag(string(n.NoteType), design.TagToneNeutral, p)
 										})
 								}).OnClick(func() {
 									sc.openNote(s, n)
@@ -148,12 +142,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 						myui.Column().
 							Style(style.Width(style.Fill), style.Padding(16), style.Gap(12)).
 							Children(func() {
-								myui.Text(title).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(17),
-									style.FontWeight(600),
-									style.TextColor(p.Ink),
-								)
+								design.Text(title, design.RoleTitle, p)
 								if len(blocks) > 0 {
 									bizblock.RenderBlockTree(p, &bizblock.DocContext{
 										NoteID:   noteID,

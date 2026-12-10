@@ -72,7 +72,7 @@ func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 						myui.Text(title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					})
@@ -149,7 +149,7 @@ func renderPreviewBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 					myui.Text(title).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 				})
@@ -247,7 +247,7 @@ func renderEmbedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 					myui.Text(title).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13.5),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 					if desc != "" {
@@ -428,7 +428,7 @@ func MediaAnnotationOverlay(p design.Palette, blockID string, pins []MediaPin, o
 						myui.Text(label).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.OnAccent),
 						)
 					})
@@ -526,7 +526,7 @@ func renderIssueCardBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 					myui.Text(fmt.Sprintf("#%d %s", iss.Number, iss.Title)).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13.5),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 				})
@@ -584,7 +584,7 @@ func renderIssueListBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 				myui.Text(fmt.Sprintf("Issues (%d)", len(filtered))).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
 				)
 				if il.Status != nil && *il.Status != "" {

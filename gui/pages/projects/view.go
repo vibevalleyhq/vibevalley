@@ -214,15 +214,9 @@ func renderProjectsTopBar(
 					}
 					design.StatusDot(6, dotCol)
 				}
-				myui.Text(sessionTitle).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13.5),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(sessionTitle, design.RoleHeading, p, style.SingleLine(true))
 				if repoSub != "" {
-					myui.Text(repoSub).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(400), style.TextColor(p.Faint), style.SingleLine(true))
+					design.Text(repoSub, design.RoleCode, p, style.TextColor(p.Faint), style.SingleLine(true))
 				}
 				renderTopBarDiffStatPill(p, s, pg, activeRepo)
 				renderTopBarContextPctPill(p, s, pg, activeRepo)
@@ -338,11 +332,6 @@ func renderProjectsEmptyState(p design.Palette, _ *shell.Shell, _ *Page) {
 		Label("projects-empty-state").
 		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
 		Children(func() {
-			myui.Text(locales.ProjectsNoProjectOpenYet()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(400),
-				style.TextColor(p.Muted),
-			)
+			design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
 		})
 }

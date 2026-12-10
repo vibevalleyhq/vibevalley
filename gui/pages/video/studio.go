@@ -19,6 +19,12 @@ import (
 )
 
 func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry, winCtx *myui.Context) {
+	exportSig := st.ensureExportMenuSig()
+	myui.Watch(exportSig.Get, func(open, _ bool) {
+		st.mu.Lock()
+		st.ExportMenuOpen = open
+		st.mu.Unlock()
+	})
 	track := func() {
 		_ = st.rev.Get()
 		if s != nil && s.Rev != nil {
@@ -37,7 +43,6 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 		zoomMode := st.ZoomMode
 		showBoxes := st.ShowBoxes
 		showSafe := st.ShowSafe
-		exportMenuOpen := st.ExportMenuOpen
 		exportRunning := st.ExportRunning
 		exportKind := st.ExportKind
 		exportProgress := st.ExportProgress
@@ -67,14 +72,8 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 					st.bump(s)
 				})
 			myui.Box().Style(style.Width(1), style.Height(14), style.Background(p.Line), style.NoShrink(true))
-			myui.Text(proj.Name).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(14),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-				style.SingleLine(true),
-			)
-			design.PillBadge(activeFile, p)
+			design.Text(proj.Name, design.RoleBody, p, style.SingleLine(true))
+			design.Tag(activeFile, design.TagToneNeutral, p)
 			renderVideoResolutionButton(p, s, st, proj)
 		}, func() {
 			design.ActionButtonWithIcon("wbFit", strings.ToUpper(zoomMode), design.ButtonSecondary, p).
@@ -115,15 +114,20 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 
 			myui.Box().Style(style.Width(1), style.Height(14), style.Background(p.Line), style.NoShrink(true))
 
-			design.ActionButtonWithIcon("download", locales.VideoExport(), design.ButtonPrimary, p).
+			exportBtn := design.ActionButtonWithIcon("download", locales.VideoExport(), design.ButtonPrimary, p).
 				Label("video-export-menu-btn").
 				Style(style.Height(28)).
 				OnClick(func() {
+					next := !exportSig.Peek()
 					st.mu.Lock()
-					st.ExportMenuOpen = !st.ExportMenuOpen
+					st.ExportMenuOpen = next
 					st.mu.Unlock()
-					st.bump(s)
+					exportSig.Set(next)
 				})
+			exportPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+			design.Popover(exportBtn, exportSig, design.PopoverOptions{Width: 420, Placement: &exportPlace}, func() {
+				renderVideoExportMenu(p, s, st, proj)
+			}, p)
 
 			design.IconToggleButton("sidebarRight", 14, locales.VideoToggleInspector(), inspectorOpen, p).
 				Label("video-toggle-inspector").
@@ -134,11 +138,6 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 					st.bump(s)
 				})
 		})
-
-		// Export Dropdown Bar: Common Aspect Presets + Collapsed Advanced Encoding (#020)
-		if exportMenuOpen {
-			renderVideoExportMenu(p, s, st, proj)
-		}
 
 		if exportRunning {
 			pct := int(math.Round(exportProgress * 100))
@@ -399,12 +398,7 @@ func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *dolly
 					myui.Column().Style(style.Padding(6, 0, 10, 0), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 						total := len(scenes) + len(manifests) + len(audios) + len(assets)
 						if total == 0 {
-							myui.Text(locales.VideoNoMatchingProjectFiles()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Faint),
-								style.Padding(12),
-							)
+							design.Text(locales.VideoNoMatchingProjectFiles(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12))
 							return
 						}
 						renderVideoFileSection(p, s, st, proj, locales.VideoScenes(), scenes, activeFile)
@@ -431,12 +425,7 @@ func renderVideoFileSection(
 	}
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 		myui.Row().Style(style.Padding(2, 10, 2, 10), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(10.5),
-				style.FontWeight(500),
-				style.TextColor(p.Faint),
-			)
+			design.Text(title, design.RoleCaption, p)
 			myui.Textf("%d", len(items)).Style(
 				style.Font(design.DefaultTypography.Mono),
 				style.FontSize(10),
@@ -486,13 +475,7 @@ func renderVideoFileSection(
 				Children(func() {
 					design.Icon(iconName, 12.5, iconCol)
 					myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
-						myui.Text(design.TruncateRunes(file.Path, 20)).Style(
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(11.5),
-							style.FontWeight(weight),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
+						design.Text(design.TruncateRunes(file.Path, 20), design.RoleCode, p, style.FontWeight(weight), style.SingleLine(true))
 					})
 					myui.Text(formatVideoBytes(file.Bytes)).Style(
 						style.NoShrink(true),

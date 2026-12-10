@@ -326,7 +326,7 @@ func renderNoteWikiChip(p design.Palette, ctx *DocContext, noteID, label string)
 			myui.Text(label).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Accent),
 			)
 		})
@@ -349,7 +349,7 @@ func renderEntityBadge(p design.Palette, label string, col style.Color, onClick 
 		myui.Text(label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(12),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(col),
 		)
 	})

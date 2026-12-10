@@ -264,7 +264,7 @@ func farmHudButton(hp farmHudPalette, text, label string, active bool, onClick f
 			myui.Text(text).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11.5),
-				style.FontWeight(400),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
 				style.SingleLine(true),
 			)
@@ -295,7 +295,7 @@ func farmIssueCalloutChip(hp farmHudPalette, dotColor style.Color, label string,
 		myui.Text(label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11.5),
-			style.FontWeight(400),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(hp.ink),
 			style.SingleLine(true),
 		)
@@ -394,7 +394,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 								myui.Textf("%d %s", coins, locales.FarmCoins()).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11.5),
-									style.FontWeight(400),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(hp.ink),
 									style.SingleLine(true),
 								)
@@ -402,7 +402,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 								myui.Textf("%s %d/%d", locales.FarmToday(), min(harvests+2, 3), 3).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11.5),
-									style.FontWeight(400),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(hp.muted),
 									style.SingleLine(true),
 								)
@@ -525,12 +525,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 							).
 							Children(func() {
 								myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-									myui.Text(locales.FarmCourtyardStall()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.FontWeight(600),
-										style.TextColor(hp.ink),
-									)
+									design.Text(locales.FarmCourtyardStall(), design.RoleHeading, p, style.TextColor(hp.ink))
 									farmHudButton(hp, locales.CommonRefresh(), "farm-shop-refresh", false, func() {
 										_ = pg.LoadShop(s)
 									})
@@ -539,11 +534,11 @@ func (pg *Page) renderBody(s *shell.Shell) {
 									it := item
 									myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 										myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
-											myui.Text(it.Title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(hp.ink))
+											design.Text(it.Title, design.RoleMuted, p, style.TextColor(hp.ink))
 											myui.Textf("%s · %d %s", it.Detail, it.Price, locales.FarmCoins()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
 										})
 										if it.Owned {
-											myui.Text(locales.FarmOwned()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+											design.Text(locales.FarmOwned(), design.RoleCaption, p, style.TextColor(hp.muted))
 										} else {
 											farmHudButton(hp, locales.FarmBuy(), "farm-shop-buy-"+it.Id, true, func() {
 												_ = pg.BuyShopItem(s, it.Id)
@@ -567,11 +562,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 									)
 								}
 								if lastMsg != "" {
-									myui.Text(lastMsg).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.TextColor(hp.muted),
-									)
+									design.Text(lastMsg, design.RoleCaption, p, style.TextColor(hp.muted))
 								}
 							})
 					} else {

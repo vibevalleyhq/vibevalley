@@ -50,13 +50,7 @@ func (pg *Page) Render(s *shell.Shell) {
 							).
 							Children(func() {
 								myui.Row().Style(style.Width(style.Percent(100)), style.MaxWidth(720), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-									myui.Text(pageTitle).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(13),
-										style.FontWeight(600),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
+									design.Text(pageTitle, design.RoleHeading, p, style.SingleLine(true))
 								})
 							})
 					})
@@ -385,12 +379,7 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 		myui.Column().
 			Style(style.Width(style.Percent(100)), style.Gap(24)).
 			Children(func() {
-				myui.Text(pageDesc).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(400),
-					style.TextColor(p.Muted),
-				)
+				design.Text(pageDesc, design.RoleBody, p, style.TextColor(p.Muted))
 				pg.renderSettingsHighlightBanner(s, p, tab)
 				switch tab {
 				case "profile":
@@ -476,38 +465,18 @@ func settingsCardRow(p design.Palette, last bool, fn func()) {
 
 func settingsGroupHeader(p design.Palette, left, right string) {
 	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
-		myui.Text(left).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(12),
-			style.FontWeight(500),
-			style.TextColor(p.Muted),
-		)
+		design.Text(left, design.RoleMuted, p)
 		if right != "" {
-			myui.Text(right).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(11),
-				style.FontWeight(400),
-				style.TextColor(p.Faint),
-			)
+			design.Text(right, design.RoleCaption, p)
 		}
 	})
 }
 
 func settingsSectionTitle(p design.Palette, title, hint string) {
 	myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-		myui.Text(title).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(13),
-			style.FontWeight(500),
-			style.TextColor(p.Ink),
-		)
+		design.Text(title, design.RoleBody, p)
 		if hint != "" {
-			myui.Text(hint).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(400),
-				style.TextColor(p.Muted),
-			)
+			design.Text(hint, design.RoleMuted, p)
 		}
 	})
 }

@@ -225,21 +225,12 @@ func renderNotesDocCoverBanner(p design.Palette, s *shell.Shell, st *Page, cover
 	if coverPreset == "preset:paper" && coverCustom == "" {
 		coverBox.Style(style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).
 			Children(func() {
-				myui.Text(locales.NotesPaperCoverClickTo()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Muted),
-				)
+				design.Text(locales.NotesPaperCoverClickTo(), design.RoleMuted, p)
 			})
 	} else if coverCustom != "" {
 		coverBox.Style(style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Line), style.Align(style.Center), style.Justify(style.Center)).
 			Children(func() {
-				myui.Text(locales.NotesCustomCover()+coverCustom).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-				)
+				design.Text(locales.NotesCustomCover()+coverCustom, design.RoleMuted, p, style.TextColor(p.Ink))
 			})
 	} else {
 		coverBox.Draw(func(painter *myui.Painter, bounds myui.Rect) {
@@ -288,24 +279,14 @@ func renderNotesCustomDocBody(
 		Style(style.Width(style.Percent(100)), style.Padding(4, 6), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 		OnClick(focusOrAppendTailBlock).
 		Children(func() {
-			myui.Text(titleText).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(28),
-				style.FontWeight(600),
-				style.LineHeight(1.2),
-				style.TextColor(p.Ink),
-			)
+			design.Text(titleText, design.RolePageTitle, p, style.LineHeight(1.2))
 		})
 	myui.Box().
 		Label("notes-empty-doc-start").
 		Style(style.Width(style.Percent(100)), style.MinHeight(120), style.Padding(8, 6), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorText)).
 		OnClick(focusOrAppendTailBlock).
 		Children(func() {
-			myui.Text(locales.NotesClickToWritePrompt()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.TextColor(p.Faint),
-			)
+			design.Text(locales.NotesClickToWritePrompt(), design.RoleBody, p, style.TextColor(p.Faint))
 		})
 }
 
@@ -322,7 +303,7 @@ func renderNotesOutlineRail(p design.Palette, s *shell.Shell, st *Page, activeEn
 		Style(style.Position(style.Absolute), style.Top(0), style.Right(0), style.Width(192), style.Padding(40, 16, 16, 0)).
 		Children(func() {
 			myui.Column().Style(style.Width(style.Percent(100)), style.PaddingLeft(12), style.Gap(4), style.BorderWidth(0, 0, 0, 1), style.BorderColor(p.Line)).Children(func() {
-				myui.Text(locales.NotesOutline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint), style.PaddingBottom(4))
+				design.Text(locales.NotesOutline(), design.RoleCaption, p, style.PaddingBottom(4))
 				for _, item := range outline {
 					cur := item
 					fg := p.Faint
@@ -339,7 +320,7 @@ func renderNotesOutlineRail(p design.Palette, s *shell.Shell, st *Page, activeEn
 							st.bump(s)
 						}).
 						Children(func() {
-							myui.Text(nfTruncateRunes(cur.Title, 14)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+							design.Text(nfTruncateRunes(cur.Title, 14), design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
 						})
 				}
 				myui.Column().Style(style.PaddingTop(8), style.Gap(4), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).Children(func() {
@@ -352,7 +333,7 @@ func renderNotesOutlineRail(p design.Palette, s *shell.Shell, st *Page, activeEn
 							OnClick(func() { st.undoOriginRPC(s, activeEntry.ID) }).
 							Children(func() {
 								design.Icon("undo", 11, p.Faint)
-								myui.Text(undoLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+								design.Text(undoLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 							})
 					}
 					mdLbl := "Markdown 视图"
@@ -368,7 +349,7 @@ func renderNotesOutlineRail(p design.Palette, s *shell.Shell, st *Page, activeEn
 						}).
 						Children(func() {
 							design.Icon("thread", 11, p.Faint)
-							myui.Text(mdLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(mdLbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
 				})
 			})

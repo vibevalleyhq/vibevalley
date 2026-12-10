@@ -162,7 +162,7 @@ func renderLocalImagePlaceholder(p design.Palette, alt string) {
 		style.BorderWidth(1),
 		style.BorderColor(p.Line),
 	).Children(func() {
-		design.PillBadge("IMG", p)
+		design.Tag("IMG", design.TagToneNeutral, p)
 		myui.Text(label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(12),

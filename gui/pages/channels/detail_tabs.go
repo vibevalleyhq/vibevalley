@@ -58,7 +58,7 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 					style.Grow(1),
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 				)
 				design.Tag(issueStatusLabel(iss.Status), statusTone(iss.Status), p)
@@ -94,7 +94,7 @@ func (pg *Page) renderChannelCronsTab(s *shell.Shell, p design.Palette, channelN
 					style.BorderColor(p.Berry),
 				).
 				Children(func() {
-					myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+					design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
 				})
 		}
 		for _, cr := range crons {
@@ -109,7 +109,7 @@ func (pg *Page) renderChannelCronsTab(s *shell.Shell, p design.Palette, channelN
 				style.BorderWidth(1),
 				style.BorderColor(p.ShellBorder),
 			).Children(func() {
-				myui.Text(cur.Name).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Text(cur.Name, design.RoleBody, p, style.Grow(1))
 				toggleLbl := locales.CommonPause()
 				if !cur.Enabled {
 					toggleLbl = locales.ChannelsEnable()

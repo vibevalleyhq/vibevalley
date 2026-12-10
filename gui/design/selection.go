@@ -119,7 +119,7 @@ func CheckboxCard(checked *myui.Signal[bool], title, desc string, p Palette) myu
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeSM.Size),
 				style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-				style.FontWeight(FontWeightMedium),
+				style.FontWeight(FontWeightRegular),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
@@ -209,7 +209,7 @@ func RadioCard(selected *myui.Signal[string], value, title, desc string, p Palet
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeSM.Size),
 				style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-				style.FontWeight(FontWeightMedium),
+				style.FontWeight(FontWeightRegular),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
@@ -271,7 +271,7 @@ func SwitchCard(on *myui.Signal[bool], title, desc string, p Palette) myui.Eleme
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeSM.Size),
 				style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-				style.FontWeight(FontWeightMedium),
+				style.FontWeight(FontWeightRegular),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
@@ -446,7 +446,7 @@ func TagGroup(items []TagGroupItem, onToggle, onRemove func(string), emptyText s
 					myui.Text(it.Label).Style(
 						style.Font(DefaultTypography.Sans),
 						style.FontSize(DefaultTypography.SizeXS.Size),
-						style.FontWeight(FontWeightMedium),
+						style.FontWeight(FontWeightRegular),
 						style.TextColor(fg),
 						style.SingleLine(true),
 					)

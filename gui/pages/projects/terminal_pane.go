@@ -300,11 +300,7 @@ func renderProjectTerminalPane(
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(statusMsg).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(12.5),
-								style.TextColor(p.Muted),
-							)
+							design.Text(statusMsg, design.RoleCode, p, style.TextColor(p.Muted))
 						})
 				})
 			})
@@ -318,11 +314,7 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.Padding(24)).
 			Children(func() {
 				design.Icon("file", 22, p.Faint)
-				myui.Text(locales.ProjectsSelectAFileFrom()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12.5),
-					style.TextColor(p.Muted),
-				)
+				design.Text(locales.ProjectsSelectAFileFrom(), design.RoleBody, p, style.TextColor(p.Muted))
 			})
 		return
 	}
@@ -348,20 +340,15 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Icon("file", 13.5, p.Muted)
-						myui.Text(filePath).Style(
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(12),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
-						design.PillBadge(lang, p)
+						design.Text(filePath, design.RoleCode, p)
+						design.Tag(lang, design.TagToneNeutral, p)
 					})
 					design.IconButton("copy", locales.ProjectsCopySource(), false, p).OnClick(func() {
 						platform.ClipboardWrite(content)
 					})
 				})
 			if errMsg != "" {
-				myui.Text(errMsg).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Berry))
+				design.Text(errMsg, design.RoleCode, p, style.TextColor(p.Berry))
 				return
 			}
 			design.ScrollContainer(p, func() {

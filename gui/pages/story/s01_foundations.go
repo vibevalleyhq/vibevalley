@@ -40,7 +40,7 @@ func stories01Foundations() []StorySpec {
 							)
 							myui.Text(sw.name).Style(
 								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(10), style.FontWeight(600), style.TextColor(p.Ink),
+								style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink),
 							)
 						})
 					}
@@ -73,7 +73,7 @@ func stories01Foundations() []StorySpec {
 								style.Width(36), style.Font(design.DefaultTypography.Mono),
 								style.FontSize(10), style.TextColor(p.Faint),
 							)
-							design.EllipsisText(FixtureTitle(d), design.TextStyle(s.sc, 500, p.Ink)...)
+							design.EllipsisText(FixtureTitle(d), design.TextStyle(s.sc, design.FontWeightRegular, p.Ink)...)
 						})
 					}
 					myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
@@ -92,19 +92,19 @@ func stories01Foundations() []StorySpec {
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				myui.Row().Style(style.Wrap(true), style.Gap(10), style.Width(style.Percent(100))).Children(func() {
 					design.Card(p, func() {
-						myui.Text("Card (MD)").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text("Card (MD)").Style(style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 						design.EllipsisText(FixtureSubtitle(d), style.FontSize(11), style.TextColor(p.Muted))
 					}).Style(style.Width(170))
 					design.FloatingCard(p, func() {
-						myui.Text("FloatingCard").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text("FloatingCard").Style(style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 						myui.Text("Elevated surface").Style(style.FontSize(11), style.TextColor(p.Muted))
 					}).Style(style.Width(170))
-					design.SurfaceCard(p, func() {
-						myui.Text("SurfaceCard").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+					design.Card(p, func() {
+						myui.Text("SurfaceCard").Style(style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 						myui.Text("Inline container").Style(style.FontSize(11), style.TextColor(p.Muted))
 					}).Style(style.Width(170))
 					design.ColumnWell(p, func() {
-						myui.Text("ColumnWell").Style(style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text("ColumnWell").Style(style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 						myui.Text("Kanban lane well").Style(style.FontSize(11), style.TextColor(p.Muted))
 					}).Style(style.Width(170))
 				})
@@ -131,9 +131,9 @@ func stories01Foundations() []StorySpec {
 						myui.Text(msg).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 					})
 					myui.Row().Style(style.Gap(8)).Children(func() {
-						design.PillBadge("Quick", p)
-						design.PillBadge("Base", p)
-						design.PillBadge("Slow", p)
+						design.Tag("Quick", design.TagToneNeutral, p)
+						design.Tag("Base", design.TagToneNeutral, p)
+						design.Tag("Slow", design.TagToneNeutral, p)
 					})
 				})
 			},

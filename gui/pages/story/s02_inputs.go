@@ -268,7 +268,7 @@ func stories02Inputs() []StorySpec {
 					design.Slider(valSig, 0, 100, 5, p)
 					myui.Text(func() string {
 						return fmt.Sprintf("Value: %.0f%%", valSig.Get())
-					}).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, 600, p.Ink)...)
+					}).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, design.FontWeightMedium, p.Ink)...)
 				})
 			},
 		},
@@ -353,19 +353,19 @@ func stories02Inputs() []StorySpec {
 			},
 		},
 		{
-			ID: "icon-caret-button", Title: "Caret Trigger", Group: GroupInputs, Ring: 0,
-			GoPath: "gui/design.IconCaretButton",
-			Status: StatusReady, Summary: "Icon trigger with rotating caret indicator for menus and selectors.",
-			Keywords: []string{"下拉触发", "caret", "dropdown", "trigger"},
-			Snippet:  "design.IconCaretButton(\"filter\", \"Filter\", open, p)",
+			ID: "icon-caret-button", Title: "Icon Button", Group: GroupInputs, Ring: 0,
+			GoPath: "gui/design.IconButton",
+			Status: StatusReady, Summary: "Standard 28x28 icon toggle button for toolbars and popovers.",
+			Keywords: []string{"下拉触发", "caret", "dropdown", "trigger", "icon"},
+			Snippet:  "design.IconButton(\"filter\", \"Filter\", open, p)",
 			Knobs: func(k *Knobs) {
-				k.Bool("open", "Open State", false)
+				k.Bool("open", "Active State", false)
 			},
 			Render: func(p design.Palette, k *Knobs, _ Dataset) {
-				openSig := k.Bool("open", "Open State", false)
+				openSig := k.Bool("open", "Active State", false)
 				myui.Dynamic(func() {
 					open := openSig.Get()
-					design.IconCaretButton("filter", "Filter options", open, p).
+					design.IconButton("filter", "Filter options", open, p).
 						Label("story-demo-caret").
 						OnClick(func() { openSig.Set(!open) })
 				})

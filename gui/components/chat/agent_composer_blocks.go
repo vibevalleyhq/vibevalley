@@ -112,7 +112,7 @@ func composerLoaderStrip(props ComposerLoaderProps, p design.Palette) myui.Eleme
 				design.Spinner(13, p.Accent)
 				agentShimmerText(label, agentLabelAttrs, p.Muted, p.Ink, true)
 				if props.Stage != "" {
-					design.Chip(props.Stage, design.ChipOptions{Tone: design.TagToneNeutral, Soft: true}, p)
+					design.Tag(props.Stage, design.TagToneNeutral, p)
 				}
 			})
 			if props.OnCancel != nil {

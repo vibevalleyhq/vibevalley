@@ -37,34 +37,16 @@ func Render(s *shell.Shell) {
 
 					if conn == bridge.ConnReady {
 						shell.Card("mobile-connected-card", p, func() {
-							myui.Text(locales.MobileConnectedTo()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.FontWeight(500),
-								style.TextColor(p.Leaf),
-							)
+							design.Text(locales.MobileConnectedTo(), design.RoleMuted, p, style.TextColor(p.Leaf))
 							hostLabel := srvName
 							if hostLabel == "" {
 								hostLabel = remURL
 							}
-							myui.Text(hostLabel).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(16),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-							)
+							design.Text(hostLabel, design.RoleTitle, p)
 							if remURL != "" {
-								myui.Text(remURL).Style(
-									style.Font(design.DefaultTypography.Mono),
-									style.FontSize(12),
-									style.TextColor(p.Muted),
-								)
+								design.Text(remURL, design.RoleCode, p, style.TextColor(p.Muted))
 							}
-							myui.Text(fmt.Sprintf("Seq · Board %d · Inbox %d", boardSeq, inboxSeq)).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(11.5),
-								style.TextColor(p.Muted),
-							)
+							design.Text(fmt.Sprintf("Seq · Board %d · Inbox %d", boardSeq, inboxSeq), design.RoleCode, p, style.TextColor(p.Muted))
 							myui.Row().Style(style.Gap(8), style.PaddingTop(4)).Children(func() {
 								design.ActionButton(locales.MobileReconnectAction(), design.ButtonSecondary, p).
 									Label("mobile-reconnect-btn").
@@ -86,17 +68,8 @@ func Render(s *shell.Shell) {
 				})
 
 				shell.Card("mobile-pair-form-card", p, func() {
-					myui.Text(locales.MobilePairTitle()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(17),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-					)
-					myui.Text(locales.MobilePairSubtitle()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12.5),
-						style.TextColor(p.Muted),
-					)
+					design.Text(locales.MobilePairTitle(), design.RoleTitle, p)
+					design.Text(locales.MobilePairSubtitle(), design.RoleBody, p, style.TextColor(p.Muted))
 
 					fieldLabel(locales.MobilePairServerUrl(), p)
 					design.TextField(s.PairServerURL, "http://127.0.0.1:7533", p).
@@ -118,11 +91,7 @@ func Render(s *shell.Shell) {
 					myui.Dynamic(func() {
 						notice := s.PairingNotice.Get()
 						if notice != "" {
-							myui.Text(notice).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Berry),
-							)
+							design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
 						}
 					})
 
@@ -192,10 +161,5 @@ func Render(s *shell.Shell) {
 }
 
 func fieldLabel(text string, p design.Palette) {
-	myui.Text(text).Style(
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(12),
-		style.FontWeight(500),
-		style.TextColor(p.Muted),
-	)
+	design.Text(text, design.RoleMuted, p)
 }

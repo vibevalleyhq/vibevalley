@@ -177,8 +177,7 @@ func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, ra
 	}
 	myui.Column().Label("settings-search-results").Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 		if len(matches) == 0 {
-			myui.Text(zhOr(zh, "未找到匹配设置项", "No matching settings")).
-				Style(style.Padding(10), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+			design.Text(zhOr(zh, "未找到匹配设置项", "No matching settings"), design.RoleMuted, p, style.Padding(10))
 			return
 		}
 		for i, m := range matches {
@@ -194,8 +193,8 @@ func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, ra
 					style.Cursor(style.CursorPointer)).
 				OnClick(func() { pg.activateSettingsSearchEntry(s, entry) }).
 				Children(func() {
-					myui.Text(zhOr(zh, entry.TitleZh, entry.TitleEn)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
-					myui.Text(zhOr(zh, entry.TabZh, entry.TabEn)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+					design.Text(zhOr(zh, entry.TitleZh, entry.TitleEn), design.RoleBody, p, style.SingleLine(true))
+					design.Text(zhOr(zh, entry.TabZh, entry.TabEn), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 				})
 		}
 	})
@@ -221,7 +220,7 @@ func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, 
 		Children(func() {
 			myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 				design.Icon("search", 13, p.Accent)
-				myui.Text(msg).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Text(msg, design.RoleMuted, p, style.TextColor(p.Ink))
 			})
 			design.IconButton("close", locales.CommonCancel(), false, p).OnClick(func() {
 				pg.uxMu.Lock()

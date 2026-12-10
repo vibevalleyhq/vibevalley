@@ -453,7 +453,7 @@ func BlockDocPresenceOverlay(p design.Palette, blockID string, presences []Block
 						myui.Text(name).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(10.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(barColor),
 						)
 					})

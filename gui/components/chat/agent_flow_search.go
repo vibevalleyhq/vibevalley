@@ -84,7 +84,7 @@ var (
 	agentFlowBadgeLetter = style.Of(
 		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(design.DefaultTypography.Size2XS.Size),
-		style.FontWeight(design.FontWeightSemibold),
+		style.FontWeight(design.FontWeightMedium),
 		style.SingleLine(true),
 	)
 )
@@ -145,7 +145,7 @@ func WebSearchTrail(props WebSearchTrailProps, p design.Palette) myui.Element {
 				}
 				agentShimmerText(title, agentTitleAttrs, p.Ink, p.Accent, running && len(props.Steps) > 0).Style(style.Grow(1))
 			})
-			design.Counter(total, !running, p)
+			design.CountPill(strconv.Itoa(total), !running, p)
 		})
 		if len(props.Steps) > 0 {
 			myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
@@ -281,7 +281,7 @@ func InlineCitation(props InlineCitationProps, p design.Palette) myui.Element {
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
 	).OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
-		myui.Text("["+num+"]").Style(agentCaptionAttrs, style.FontWeight(design.FontWeightSemibold), style.TextColor(p.Accent))
+		myui.Text("["+num+"]").Style(agentCaptionAttrs, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Accent))
 	})
 	design.Popover(chip, open, design.PopoverOptions{Width: 280}, func() {
 		myui.Column().Label("inline-citation-card-"+num).Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(6), style.Padding(4)).Children(func() {

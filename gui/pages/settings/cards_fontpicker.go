@@ -117,7 +117,7 @@ func FilterMonoFonts(opts []MonoFontOption, query string) []MonoFontOption {
 	return out
 }
 
-// MonoFontPicker renders the font row control: `mono-font-trigger` toggles an inline panel with
+// MonoFontPicker renders the font row control: `mono-font-trigger` opens an anchored Popover with
 // `mono-font-search` and `mono-font-option-<family>` rows. Focusing an option (keyboard navigation) previews it live
 // through props.PreviewFont (consumed by the specimen card) before it is chosen.
 func MonoFontPicker(p design.Palette, props AppearancePanelProps) {
@@ -126,80 +126,70 @@ func MonoFontPicker(p design.Palette, props AppearancePanelProps) {
 	}
 	opts := BuildMonoFontOptions(props.InstalledFonts, props.MonoFont)
 	hasHost := len(props.InstalledFonts) > 0
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-		myui.Dynamic(func() {
-			cur := props.MonoFont
-			if cur == "" {
-				cur = DefaultMonoFonts[0]
-			}
-			myui.ButtonBase().
-				Label("mono-font-trigger").
-				Style(
-					style.Direction(style.Horizontal),
-					style.Width(style.Percent(100)),
-					style.Height(design.DefaultControlHeights.Input),
-					style.PaddingX(10),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Radius(design.DefaultRadii.MD),
-					style.Background(p.Page),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Hover(style.BorderColor(p.Faint)),
-					style.FocusVisible(style.BorderColor(p.Focus)),
-					style.Cursor(style.CursorPointer),
-				).
-				OnClick(func() { props.FontPickerOpen.Set(!props.FontPickerOpen.Peek()) }).
-				Children(func() {
-					myui.Text(cur).Style(
-						style.Font(FontFamilyStack(cur)),
-						style.FontSize(13),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-						style.Grow(1),
-						style.MinWidth(0),
-					)
-					design.Icon("choose", 12, p.Muted)
-				})
+	cur := props.MonoFont
+	if cur == "" {
+		cur = DefaultMonoFonts[0]
+	}
+	trigger := myui.ButtonBase().
+		Label("mono-font-trigger").
+		Style(
+			style.Direction(style.Horizontal),
+			style.Width(style.Percent(100)),
+			style.Height(design.DefaultControlHeights.Input),
+			style.PaddingX(10),
+			style.Gap(8),
+			style.Align(style.Center),
+			style.Justify(style.SpaceBetween),
+			style.Radius(design.DefaultRadii.MD),
+			style.Background(p.Page),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Hover(style.BorderColor(p.Faint)),
+			style.FocusVisible(style.BorderColor(p.Focus)),
+			style.Cursor(style.CursorPointer),
+		).
+		OnClick(func() { props.FontPickerOpen.Set(!props.FontPickerOpen.Peek()) }).
+		Children(func() {
+			myui.Text(cur).Style(
+				style.Font(FontFamilyStack(cur)),
+				style.FontSize(13),
+				style.TextColor(p.Ink),
+				style.SingleLine(true),
+				style.Grow(1),
+				style.MinWidth(0),
+			)
+			design.Icon("choose", 12, p.Muted)
 		})
-		myui.Show(func() bool { return props.FontPickerOpen.Get() }, func() {
-			myui.Column().
-				Label("mono-font-panel").
-				Style(
-					style.Width(style.Percent(100)),
-					style.Radius(design.DefaultRadii.MD),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Background(p.Elevated),
-				).
-				Children(func() {
-					if props.FontQuery != nil {
-						myui.Box().Style(style.Padding(6)).Children(func() {
-							design.SearchField(props.FontQuery, tr(props.Zh, "Search fonts", "搜索字体"), p).Label("mono-font-search")
-						})
-					}
-					myui.Box().Style(style.Width(style.Percent(100)), style.Height(220)).Children(func() {
-						design.ScrollContainer(p, func() {
-							myui.Dynamic(func() {
-								q := ""
-								if props.FontQuery != nil {
-									q = props.FontQuery.Get()
-								}
-								shown := FilterMonoFonts(opts, q)
-								if len(shown) == 0 {
-									caption(p, tr(props.Zh, "No matching font", "没有匹配的字体"), 12, 400, p.Muted).Label("mono-font-empty")
-									return
-								}
-								for _, o := range shown {
-									monoFontOptionRow(p, props, o, hasHost && !o.Installed)
-								}
-							})
-						}).Style(style.Grow(1), style.MinHeight(0))
+	design.Popover(trigger, props.FontPickerOpen, design.PopoverOptions{Width: 320}, func() {
+		myui.Column().
+			Label("mono-font-panel").
+			Style(style.Width(style.Percent(100)), style.Gap(4)).
+			Children(func() {
+				if props.FontQuery != nil {
+					myui.Box().Style(style.Padding(2)).Children(func() {
+						design.SearchField(props.FontQuery, tr(props.Zh, "Search fonts", "搜索字体"), p).Label("mono-font-search")
 					})
+				}
+				myui.Box().Style(style.Width(style.Percent(100)), style.Height(220)).Children(func() {
+					design.ScrollContainer(p, func() {
+						myui.Dynamic(func() {
+							q := ""
+							if props.FontQuery != nil {
+								q = props.FontQuery.Get()
+							}
+							shown := FilterMonoFonts(opts, q)
+							if len(shown) == 0 {
+								caption(p, tr(props.Zh, "No matching font", "没有匹配的字体"), 12, 400, p.Muted).Label("mono-font-empty")
+								return
+							}
+							for _, o := range shown {
+								monoFontOptionRow(p, props, o, hasHost && !o.Installed)
+							}
+						})
+					}).Style(style.Grow(1), style.MinHeight(0))
 				})
-		})
-	})
+			})
+	}, p)
 }
 
 func monoFontOptionRow(p design.Palette, props AppearancePanelProps, o MonoFontOption, fallback bool) {
@@ -254,7 +244,7 @@ func monoFontOptionRow(p design.Palette, props AppearancePanelProps, o MonoFontO
 				style.MinWidth(0),
 			)
 			if fallback {
-				design.PillBadge(tr(props.Zh, "Not installed", "未安装"), p)
+				design.Tag(tr(props.Zh, "Not installed", "未安装"), design.TagToneNeutral, p)
 			}
 			if selected {
 				design.Icon("check", 12, p.Accent)
@@ -280,7 +270,7 @@ func FontSpecimen(p design.Palette, props AppearancePanelProps) {
 			Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 			Children(func() {
 				myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-					caption(p, tr(props.Zh, "Interface", "界面"), 11, 500, p.Faint)
+					caption(p, tr(props.Zh, "Interface", "界面"), 11, design.FontWeightRegular, p.Faint)
 					mono(p, strconv.Itoa(scale)+"% · "+strconv.FormatFloat(float64(uiSize), 'f', -1, 32)+"pt", 11, p.Muted).Label("specimen-ui-meta")
 				})
 				myui.Text(tr(props.Zh, "The quick brown fox jumps over the lazy dog. 1234567890", "敏捷的棕色狐狸跳过了懒狗。1234567890")).
@@ -301,7 +291,7 @@ func FontSpecimen(p design.Palette, props AppearancePanelProps) {
 					fam := FontFamilyStack(font)
 					sz := float32(term)
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						caption(p, tr(props.Zh, "Code", "代码"), 11, 500, p.Faint)
+						caption(p, tr(props.Zh, "Code", "代码"), 11, design.FontWeightRegular, p.Faint)
 						mono(p, font+" · "+strconv.Itoa(term)+"pt", 11, p.Muted).Label("specimen-code-meta")
 					})
 					myui.Column().

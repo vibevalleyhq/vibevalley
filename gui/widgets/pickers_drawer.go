@@ -179,7 +179,7 @@ func Drawer(p design.Palette, stack *design.LayerStack, open *myui.Signal[bool],
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(design.DefaultTypography.SizeLG.Size),
 						style.LineHeight(design.DefaultTypography.SizeLG.LineHeight),
-						style.FontWeight(design.FontWeightSemibold),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)
@@ -262,7 +262,7 @@ func DateCalendar(selected *myui.Signal[string], p design.Palette) myui.Element 
 			}).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(design.DefaultTypography.SizeSM.Size),
-				style.FontWeight(design.FontWeightMedium),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
@@ -285,7 +285,7 @@ func DateCalendar(selected *myui.Signal[string], p design.Palette) myui.Element 
 					myui.Text(wd).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(design.FontWeightMedium),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Faint),
 						style.SingleLine(true),
 					)
@@ -546,7 +546,7 @@ func colorChannelRow(channel string, sig *myui.Signal[float32], p design.Palette
 			style.NoShrink(true),
 			style.Font(design.DefaultTypography.Mono),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.FontWeight(design.FontWeightMedium),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Muted),
 		)
 		design.Slider(sig, 0, 255, 1, p).Label("color-slider-" + channel).Style(style.Grow(1))

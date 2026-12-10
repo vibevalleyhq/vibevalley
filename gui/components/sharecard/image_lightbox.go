@@ -297,7 +297,7 @@ func (lb *Lightbox) RenderModal(p design.Palette) {
 							Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
 									if metaText != "" {
-										design.PillBadge(metaText, p)
+										design.Tag(metaText, design.TagToneNeutral, p)
 									}
 									if filePath != "" {
 										design.MiddlePathText(

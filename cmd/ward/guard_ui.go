@@ -206,15 +206,19 @@ func checkTypographySSOT(pkg *packages.Package, file *ast.File, rel string, impo
 			case "FontWeight":
 				if len(node.Args) > 0 {
 					if lit, ok := node.Args[0].(*ast.BasicLit); ok && lit.Kind == token.INT {
-						if w, err := strconv.Atoi(lit.Value); err == nil && w >= 700 {
+						if w, err := strconv.Atoi(lit.Value); err == nil {
 							if !allowLines.allows(line, "font-weight") {
+								msg := fmt.Sprintf("raw style.FontWeight(%d) bypasses design typography tokens", w)
+								if w >= 700 {
+									msg = fmt.Sprintf("style.FontWeight(%d) exceeds desktop chrome cap (600)", w)
+								}
 								report.Violations = append(report.Violations, Violation{
 									Rule:    "ui-typography-ssot",
 									Package: pkg.PkgPath,
 									File:    rel,
 									Line:    line,
-									Message: fmt.Sprintf("style.FontWeight(%d) exceeds desktop chrome cap (600)", w),
-									Fix:     "Use 400/500/600 (or annotate //ward:allow font-weight for ANSI terminal bold).",
+									Message: msg,
+									Fix:     "Use design.Text/Ellipsis or design.FontWeightRegular/Medium/Semibold (or //ward:allow font-weight).",
 								})
 							}
 						}

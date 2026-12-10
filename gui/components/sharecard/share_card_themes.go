@@ -97,7 +97,7 @@ func renderShareCardPaper(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap, 
 										myui.Text("VV").Style(
 											style.Font(design.DefaultTypography.Mono),
 											style.FontSize(10),
-											style.FontWeight(600),
+											style.FontWeight(design.FontWeightMedium),
 											style.TextColor(shareCardHex(0xFFFDF9)),
 										)
 									})
@@ -105,7 +105,7 @@ func renderShareCardPaper(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap, 
 										myui.Text("VibeValley").Style(
 											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(12.5),
-											style.FontWeight(600),
+											style.FontWeight(design.FontWeightMedium),
 											style.TextColor(inkCol),
 										)
 										if strings.TrimSpace(cfg.CustomCaption) != "" {
@@ -249,14 +249,14 @@ func renderShareCardCamera(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 								myui.Text("VibeValley").Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(16),
-									style.FontWeight(600),
+									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(inkCol),
 								)
 								myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(accentCol))
 								myui.Text("EDITION").Style(
 									style.Font(design.DefaultTypography.Mono),
 									style.FontSize(9.5),
-									style.FontWeight(600),
+									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(accentCol),
 								)
 							})
@@ -276,7 +276,7 @@ func renderShareCardCamera(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 									myui.Text(specTop).Style(
 										style.Font(design.DefaultTypography.Mono),
 										style.FontSize(10.5),
-										style.FontWeight(600),
+										style.FontWeight(design.FontWeightMedium),
 										style.TextColor(inkCol),
 										style.SingleLine(true),
 									)
@@ -373,7 +373,7 @@ func renderShareCardAurora(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 										myui.Text("VibeValley").Style(
 											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(12.5),
-											style.FontWeight(600),
+											style.FontWeight(design.FontWeightMedium),
 											style.TextColor(inkCol),
 										)
 									})
@@ -480,7 +480,7 @@ func renderShareCardObsidian(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitma
 								myui.Text("VibeValley").Style(
 									style.Font(design.DefaultTypography.Mono),
 									style.FontSize(12),
-									style.FontWeight(600),
+									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(inkCol),
 								)
 							})

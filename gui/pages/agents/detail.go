@@ -40,10 +40,10 @@ func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag p
 					myui.Column().Style(style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							renderAgentCodeMono(ag.Code, p)
-							myui.Text(ag.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
-							design.PillBadge(rtName, p)
+							design.Text(ag.Name, design.RoleHeading, p)
+							design.Tag(rtName, design.TagToneNeutral, p)
 						})
-						myui.Text(ag.Duty).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.Text(ag.Duty, design.RoleMuted, p)
 					})
 				})
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -120,7 +120,7 @@ func renderAgentQuickDetailCard(s *shell.Shell, p design.Palette, st *Page, ag p
 			if len(ag.Tags) > 0 {
 				myui.Row().Style(style.Wrap(true), style.Gap(6)).Children(func() {
 					for _, tag := range ag.Tags {
-						design.PillBadge(tag, p)
+						design.Tag(tag, design.TagToneNeutral, p)
 					}
 				})
 			}
@@ -416,7 +416,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 						style.BorderColor(p.Berry),
 					).
 					Children(func() {
-						myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+						design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
 					})
 			} else {
 				myui.Text(notice).Label("agents-action-notice").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.OkInk))

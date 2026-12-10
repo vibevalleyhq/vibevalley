@@ -86,7 +86,7 @@ func SwarmPanel(p design.Palette, props SwarmPanelProps) {
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						design.Icon("agents", 13, p.Accent)
-						myui.Text(TruncateRunes(title, 28)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+						design.Text(TruncateRunes(title, 28), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 						renderSwarmTabs(p, activeTab, len(sw.Members), max(sw.TotalMessages, int64(len(sw.Messages))), props.OnSelectTab)
 					})
 					if props.OnClose != nil {
@@ -134,7 +134,7 @@ func renderSwarmTabs(p design.Palette, activeTab string, memberCount int, msgCou
 						}
 					}).
 					Children(func() {
-						myui.Text(t.display).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(weight), style.TextColor(fg), style.SingleLine(true))
+						design.Text(t.display, design.RoleCaption, p, style.TextColor(fg), style.FontWeight(weight), style.SingleLine(true))
 					})
 			}
 		})
@@ -146,10 +146,10 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 			if sw.GoalTitle != "" || sw.GoalLine != "" {
 				myui.Column().Style(style.Gap(2)).Children(func() {
 					if sw.GoalTitle != "" {
-						myui.Text(sw.GoalTitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(500), style.TextColor(p.Ink))
+						design.Text(sw.GoalTitle, design.RoleBody, p)
 					}
 					if sw.GoalLine != "" {
-						myui.Text(sw.GoalLine).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						design.Text(sw.GoalLine, design.RoleMuted, p)
 					}
 				})
 			}
@@ -157,9 +157,9 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 				for _, th := range sw.Threads {
 					thread := th
 					myui.Column().Label("swarm-thread-"+thread.ID).Style(style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10), style.Gap(5), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-						myui.Text(thread.Title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+						design.Text(thread.Title, design.RoleMuted, p, style.TextColor(p.Ink))
 						if thread.Goal != "" {
-							myui.Text(thread.Goal).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text(thread.Goal, design.RoleCaption, p, style.TextColor(p.Muted))
 						}
 						for _, memberName := range thread.Members {
 							name := memberName
@@ -178,9 +178,9 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 								}).
 								Children(func() {
 									design.StatusDot(6, swarmDotColor(m.State, p))
-									myui.Text(name).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+									design.Text(name, design.RoleCode, p, style.SingleLine(true))
 									if taskText != "" {
-										myui.Text(TruncateRunes(taskText, 48)).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+										design.Text(TruncateRunes(taskText, 48), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 									}
 									if m.HasDiff {
 										myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
@@ -209,10 +209,10 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 						}).
 						Children(func() {
 							design.StatusDot(6, swarmDotColor(m.State, p))
-							myui.Text(m.Name).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
+							design.Text(m.Name, design.RoleCode, p)
 							design.Tag(m.State, swarmTone(m.State), p)
 							if m.Task != "" {
-								myui.Text(TruncateRunes(m.Task, 52)).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+								design.Text(TruncateRunes(m.Task, 52), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
 							}
 						})
 				}
@@ -253,7 +253,7 @@ func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, m
 						Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
 								design.StatusDot(6, swarmDotColor(m.State, p))
-								myui.Text(m.Name).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+								design.Text(m.Name, design.RoleCode, p, style.SingleLine(true))
 							})
 							design.Tag(m.State, swarmTone(m.State), p)
 						})
@@ -265,18 +265,18 @@ func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, m
 			myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				sel, ok := memberMap[props.SelectedMember]
 				if !ok {
-					myui.Text(locales.ChatSelectASwarmMember()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Faint))
+					design.Text(locales.ChatSelectASwarmMember(), design.RoleMuted, p, style.TextColor(p.Faint))
 					return
 				}
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(sel.Name).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+					design.Text(sel.Name, design.RoleCode, p)
 					design.Tag(sel.State, swarmTone(sel.State), p)
 					if sel.Model != "" {
-						design.PillBadge(sel.Model, p)
+						design.Tag(sel.Model, design.TagToneNeutral, p)
 					}
 				})
 				if len(props.TranscriptSteps) == 0 {
-					myui.Text(locales.ChatNoTranscriptStepsRecorded()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Faint))
+					design.Text(locales.ChatNoTranscriptStepsRecorded(), design.RoleMuted, p, style.TextColor(p.Faint))
 					return
 				}
 				for _, step := range props.TranscriptSteps {
@@ -367,7 +367,7 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 				}
 				myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(filtered) == 0 {
-						myui.Text(pickLoc(props.Zh, "没有匹配的协作板消息", "No matching board messages")).Style(style.Padding(12, 4, 12, 4), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
+						design.Text(pickLoc(props.Zh, "没有匹配的协作板消息", "No matching board messages"), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12, 4, 12, 4))
 						return
 					}
 					for _, msg := range filtered {
@@ -377,7 +377,7 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									myui.Textf("#%d", m.Seq).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
-									myui.Text(m.Agent).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+									design.Text(m.Agent, design.RoleCode, p)
 								})
 								myui.Text(m.Time).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 							})
@@ -385,9 +385,9 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 								for _, tok := range tokens {
 									switch tok.Kind {
 									case "mention":
-										myui.Text(tok.Value).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Water))
+										design.Text(tok.Value, design.RoleCode, p, style.TextColor(p.Water))
 									case "seq":
-										myui.Text(tok.Value).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink))
+										design.Text(tok.Value, design.RoleCode, p)
 									case "tag":
 										tone := design.TagToneOk
 										if tok.Value == "[stall]" || tok.Value == "[blocked]" || tok.Value == "[warn]" {
@@ -395,7 +395,7 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 										}
 										design.Tag(tok.Value, tone, p)
 									default:
-										myui.Text(tok.Value).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+										design.Text(tok.Value, design.RoleMuted, p, style.TextColor(p.Ink))
 									}
 								}
 							})

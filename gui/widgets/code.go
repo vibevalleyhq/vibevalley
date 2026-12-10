@@ -148,7 +148,7 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 				style.MinWidth(0),
 				style.Font(design.DefaultTypography.Mono),
 				style.FontSize(11),
-				style.FontWeight(400),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
 				style.SingleLine(true),
 			)
@@ -273,7 +273,7 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 									style.TextColor(fg),
 								}
 								if tok.Bold {
-									attrs = append(attrs, style.FontWeight(600))
+									attrs = append(attrs, style.FontWeight(design.FontWeightSemibold))
 								}
 								if tok.Italic {
 									attrs = append(attrs, style.Italic(true))

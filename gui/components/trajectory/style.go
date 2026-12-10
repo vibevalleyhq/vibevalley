@@ -121,18 +121,12 @@ func toggleButton(id, text string, p design.Palette, selected func() bool, onCli
 		style.Hover(style.Background(p.Hover)),
 		style.FocusVisible(style.BorderColor(p.Focus)),
 	).OnClick(onClick).Children(func() {
-		myui.Text(text).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(11),
-			style.FontWeight(500),
-			style.SingleLine(true),
-			style.TextColor(func() style.Color {
-				if selected() {
-					return p.Ink
-				}
-				return p.Muted
-			}),
-		)
+		design.Text(text, design.RoleCaption, p, style.TextColor(func() style.Color {
+			if selected() {
+				return p.Ink
+			}
+			return p.Muted
+		}), style.SingleLine(true))
 	})
 }
 

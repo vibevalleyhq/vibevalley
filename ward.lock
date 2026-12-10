@@ -1,5 +1,6 @@
 {
   "maxFileLines": 800,
+  "uiRawFontMax": 640,
   "hotspots": {
     "cmd/ward/docs.go": 861,
     "cmd/ward/guard.go": 875,

@@ -254,9 +254,9 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 						})
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Row().Style(style.Gap(4)).Children(func() {
-								design.PillBadge("Backend", p)
-								design.PillBadge("Gateway", p)
-								design.PillBadge("Security", p)
+								design.Tag("Backend", design.TagToneNeutral, p)
+								design.Tag("Gateway", design.TagToneNeutral, p)
+								design.Tag("Security", design.TagToneNeutral, p)
 							})
 							myui.Row().Style(style.Gap(4)).Children(func() {
 								design.AgentAvatar("沈括", "backend", 18, p)
@@ -273,7 +273,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 							myui.Row().Style(style.Gap(4)).Children(func() {
 								design.TagWithIcon("lock", "被 #5 阻塞", design.TagToneWait, p)
-								design.PillBadge("Outbox", p)
+								design.Tag("Outbox", design.TagToneNeutral, p)
 							})
 							design.AgentAvatar("周密", "tester", 18, p)
 						})

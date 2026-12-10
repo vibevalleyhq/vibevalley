@@ -1023,7 +1023,7 @@ func renderKpiBlock(p design.Palette, raw string) {
 				myui.Text(it.Value).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(18),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightSemibold),
 					style.TextColor(p.Ink),
 				)
 				if strings.TrimSpace(it.Delta) != "" {
@@ -1079,7 +1079,7 @@ func renderCalloutBlock(p design.Palette, raw string) {
 				myui.Text(callout.Title).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(titleFG),
 				)
 			}
@@ -1159,7 +1159,7 @@ func renderBlockquoteOrAlert(
 					myui.Text(strings.ToUpper(alertKind)).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11.5),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(titleFG),
 					)
 				})
@@ -1724,7 +1724,7 @@ func renderMentionPill(p design.Palette, name string, onPress func(VvMentionPres
 		myui.Text(display).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeSM.Size),
-			style.FontWeight(600),
+			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(p.Accent),
 			style.NoWrap(true),
 		)
@@ -1764,7 +1764,7 @@ func renderNoteCardPill(
 		myui.Text(label).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Ink),
 			style.NoWrap(true),
 		)
@@ -1892,11 +1892,11 @@ func renderAttachmentImageStrip(
 				})
 			}
 			el.Children(func() {
-				design.PillBadge("IMG", p)
+				design.Tag("IMG", design.TagToneNeutral, p)
 				myui.Text(title).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12.5),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
@@ -1920,7 +1920,7 @@ func renderImageCardFallback(p design.Palette, alt, uri, badge string) {
 		style.BorderWidth(1),
 		style.BorderColor(p.Line),
 	).Children(func() {
-		design.PillBadge(badge, p)
+		design.Tag(badge, design.TagToneNeutral, p)
 		myui.Text(title).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(12.5),
@@ -1947,7 +1947,7 @@ func renderMissingImageBadge(p design.Palette, alt, raw string) {
 		myui.Text(title).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(12.5),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Muted),
 		)
 		if strings.TrimSpace(raw) != "" {

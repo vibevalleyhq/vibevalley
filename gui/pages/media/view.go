@@ -53,11 +53,7 @@ func (pg *Page) renderScrollBody(p design.Palette, s *shell.Shell) {
 			Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Gap(8), style.PaddingY(40)).
 			Children(func() {
 				design.Icon("media", 26, p.Faint)
-				myui.Text(locales.MediaNoMediaJobsMatch()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.TextColor(p.Muted),
-				)
+				design.Text(locales.MediaNoMediaJobsMatch(), design.RoleBody, p, style.TextColor(p.Muted))
 			})
 		return
 	}
@@ -113,13 +109,7 @@ func (pg *Page) renderHeaderAndBanners(p design.Palette, s *shell.Shell) {
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon("media", 14, p.Accent)
-				myui.Text(locales.MediaMediaLibrary()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(locales.MediaMediaLibrary(), design.RoleHeading, p, style.SingleLine(true))
 				renderSegmented(p, string(filter), []segOption{
 					{ID: string(FilterAll), Label: "media-filter-all", Text: locales.CommonAll()},
 					{ID: string(FilterImage), Label: "media-filter-image", Text: locales.MediaImage()},
@@ -224,25 +214,10 @@ func (pg *Page) renderGrid(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 						if prompt == "" {
 							prompt = cur.ID
 						}
-						myui.Text(prompt).Style(
-							style.Width(style.Percent(100)),
-							style.MinWidth(0),
-							style.MaxLines(2),
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(design.DefaultTypography.SizeSM.Size),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
+						design.Text(prompt, design.RoleBody, p, style.Width(style.Percent(100)), style.MinWidth(0), style.MaxLines(2))
 						myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-							myui.Text(cur.Model).Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(11),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
-							design.PillBadge(cur.KindLabel, p)
+							design.Text(cur.Model, design.RoleCode, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							design.Tag(cur.KindLabel, design.TagToneNeutral, p)
 						})
 					})
 				})
@@ -287,20 +262,11 @@ func (pg *Page) renderList(p design.Palette, s *shell.Shell, rows []jobViewRow, 
 				Children(func() {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						design.Icon(cur.KindIcon, 14, p.Muted)
-						design.PillBadge(cur.KindLabel, p)
-						myui.Text(cur.Prompt).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(design.DefaultTypography.SizeSM.Size),
-							style.FontWeight(500),
-							style.TextColor(p.Ink),
-						)
+						design.Tag(cur.KindLabel, design.TagToneNeutral, p)
+						design.Text(cur.Prompt, design.RoleBody, p)
 					})
 					myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-						myui.Text(cur.Model).Style(
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.TextColor(p.Faint),
-						)
+						design.Text(cur.Model, design.RoleCode, p, style.TextColor(p.Faint))
 						design.Tag(statusDisplay(badgeText), badgeTone, p)
 					})
 				})
@@ -472,27 +438,18 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 			style.Overflow(style.Scroll),
 		).
 		Children(func() {
-			myui.Text(locales.MediaInspector()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(design.DefaultTypography.SizeBase.Size),
-				style.FontWeight(600),
-				style.TextColor(p.Ink),
-			)
+			design.Text(locales.MediaInspector(), design.RoleHeading, p)
 			design.Divider(p)
 
 			if selected == nil {
-				myui.Text(locales.MediaSelectAMediaJob()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(design.DefaultTypography.SizeXS.Size),
-					style.TextColor(p.Faint),
-				)
+				design.Text(locales.MediaSelectAMediaJob(), design.RoleMuted, p, style.TextColor(p.Faint))
 				return
 			}
 
 			badgeText, badgeTone := statusBadge(selected.Phase)
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				design.Tag(statusDisplay(badgeText), badgeTone, p)
-				design.PillBadge(selected.KindLabel, p)
+				design.Tag(selected.KindLabel, design.TagToneNeutral, p)
 			})
 
 			myui.Column().
@@ -570,7 +527,7 @@ func (pg *Page) renderInspector(p design.Palette, s *shell.Shell, selected *jobV
 
 			if selected.Problem != "" {
 				myui.Column().Style(style.Gap(4), style.Padding(10), style.Background(p.BadSoft), style.Radius(design.DefaultRadii.MD)).Children(func() {
-					myui.Text(locales.MediaProblem()).Style(style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(500), style.TextColor(p.Berry))
+					myui.Text(locales.MediaProblem()).Style(style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry))
 					myui.Text(selected.Problem).Style(style.FontSize(design.DefaultTypography.SizeXS.Size), style.TextColor(p.Ink))
 				})
 			}
@@ -582,15 +539,7 @@ func inspectorField(p design.Palette, label, value string) {
 		value = "—"
 	}
 	myui.Column().Style(style.Gap(2)).Children(func() {
-		myui.Text(label).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(11),
-			style.TextColor(p.Faint),
-		)
-		myui.Text(value).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.TextColor(p.Ink),
-		)
+		design.Text(label, design.RoleCaption, p)
+		design.Text(value, design.RoleMuted, p, style.TextColor(p.Ink))
 	})
 }

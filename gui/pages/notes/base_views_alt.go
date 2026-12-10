@@ -61,7 +61,7 @@ func renderBaseBoardView(
 				Children(func() {
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 						design.Tag(baseStatusDisplay(bucket), baseSelectTone(bucket), p)
-						design.PillBadge(formatCount(len(items)), p)
+						design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
 					})
 					for _, row := range items {
 						curRow := row
@@ -91,20 +91,11 @@ func renderBaseBoardView(
 								}
 							}).
 							Children(func() {
-								myui.Text(title).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.FontWeight(500),
-									style.TextColor(p.Ink),
-								)
+								design.Text(title, design.RoleMuted, p, style.TextColor(p.Ink))
 								for _, col := range columns {
 									if col.Kind == protocol.BaseColumnKindFormula || col.Kind == protocol.BaseColumnKindDate {
 										if txt := note.CellAsText(curRow.Cells[col.ID]); txt != "" {
-											myui.Text(col.Name+": "+txt).Style(
-												style.Font(design.DefaultTypography.Mono),
-												style.FontSize(11),
-												style.TextColor(p.Muted),
-											)
+											design.Text(col.Name+": "+txt, design.RoleCode, p, style.TextColor(p.Muted))
 										}
 									}
 								}
@@ -140,12 +131,7 @@ func renderBaseGalleryView(p design.Palette, s *shell.Shell, columns []protocol.
 					Children(func() {
 						myui.Box().Style(style.Height(22), style.Background(p.Side))
 						myui.Column().Style(style.Padding(12), style.Gap(6)).Children(func() {
-							myui.Text(title).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-							)
+							design.Text(title, design.RoleHeading, p)
 							for _, col := range columns {
 								if titleCol != nil && col.ID == titleCol.ID {
 									continue
@@ -205,13 +191,8 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 					).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text(d).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(12),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-							)
-							design.PillBadge(formatCount(len(items)), p)
+							design.Text(d, design.RoleCode, p)
+							design.Tag(formatCount(len(items)), design.TagToneNeutral, p)
 						})
 						for _, row := range items {
 							curRow := row
@@ -234,11 +215,7 @@ func renderBaseCalendarView(p design.Palette, s *shell.Shell, st *Page, noteID s
 								Children(func() {
 									myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 										design.StatusDot(6, p.Accent)
-										myui.Text(title).Style(
-											style.Font(design.DefaultTypography.Sans),
-											style.FontSize(12),
-											style.TextColor(p.Ink),
-										)
+										design.Text(title, design.RoleMuted, p, style.TextColor(p.Ink))
 									})
 									if !isAcceptance && dateCol != nil {
 										dcID := dateCol.ID

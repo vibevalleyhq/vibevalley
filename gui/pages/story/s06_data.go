@@ -76,7 +76,7 @@ func stories06Data() []StorySpec {
 							case 2:
 								design.Tag(item.Status, design.TagToneInfo, p)
 							default:
-								myui.Text(fmt.Sprintf("%d", item.Count)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, 600, p.Ink)...)
+								myui.Text(fmt.Sprintf("%d", item.Count)).Style(design.TabularTextStyle(design.DefaultTypography.SizeXS, design.FontWeightMedium, p.Ink)...)
 							}
 						},
 					})

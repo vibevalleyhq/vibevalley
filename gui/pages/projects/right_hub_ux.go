@@ -329,9 +329,9 @@ func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, 
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Icon("file", 13.5, p.Accent)
-					myui.Text(open.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+					design.Text(open.Path, design.RoleCode, p)
 					if focusLine > 0 {
-						design.PillBadge(fmt.Sprintf("L%d", focusLine), p)
+						design.Tag(fmt.Sprintf("L%d", focusLine), design.TagToneNeutral, p)
 					}
 				})
 				design.IconButton("copy", locales.ProjectsCopySource(), false, p).OnClick(func() { platform.ClipboardWrite(open.Content) })
@@ -368,8 +368,8 @@ func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, 
 						row.Label("source-line-highlighted")
 					}
 					row.Children(func() {
-						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(numCol))
-						myui.Text(b.String()).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.CodeInk))
+						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(numCol))
+						design.Text(b.String(), design.RoleCode, p, style.TextColor(p.CodeInk), style.Grow(1), style.MinWidth(0))
 					})
 				}
 				if rem := len(codeLines) - endIdx; rem > 0 {
@@ -521,8 +521,8 @@ func renderNonGitEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *Re
 		myui.Box().Style(style.Width(42), style.Height(42), style.Radius(10), style.Align(style.Center), style.Justify(style.Center), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 			design.Icon("branch", 20, p.Accent)
 		})
-		myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-		myui.Text(desc).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted), style.MaxWidth(280))
+		design.Text(title, design.RoleHeading, p)
+		design.Text(desc, design.RoleMuted, p, style.MaxWidth(280))
 		design.ActionButtonWithIcon("add", btnText, design.ButtonPrimary, p).
 			Label("projects-git-init").
 			Style(style.Height(28)).

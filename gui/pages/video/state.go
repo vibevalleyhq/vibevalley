@@ -225,6 +225,7 @@ type Page struct {
 	ShowBoxes         bool
 	ShowSafe          bool
 	ExportMenuOpen    bool
+	exportMenuSig     *myui.Signal[bool]
 	InspectorOpen     bool
 	InspectorTab      string // "inspector" | "code" | "activity"
 	SelectedNodeID    string
@@ -252,6 +253,7 @@ func New() *Page {
 	catalog := defaultDollyCatalog()
 	return &Page{
 		rev:               myui.NewSignal(uint64(0)),
+		exportMenuSig:     myui.NewSignal(false),
 		GallerySearch:     myui.NewSignal(""),
 		FileFilter:        myui.NewSignal(""),
 		OutlineSearch:     myui.NewSignal(""),
@@ -311,7 +313,24 @@ func (st *Page) WaitExport() {
 	st.exportWG.Wait()
 }
 
+func (st *Page) ensureExportMenuSig() *myui.Signal[bool] {
+	st.mu.Lock()
+	if st.exportMenuSig == nil {
+		st.exportMenuSig = myui.NewSignal(st.ExportMenuOpen)
+	}
+	sig := st.exportMenuSig
+	st.mu.Unlock()
+	return sig
+}
+
 func (st *Page) bump(s *shell.Shell) {
+	sig := st.ensureExportMenuSig()
+	st.mu.Lock()
+	exportOpen := st.ExportMenuOpen
+	st.mu.Unlock()
+	if sig.Peek() != exportOpen {
+		sig.Set(exportOpen)
+	}
 	if st.rev != nil {
 		st.rev.Set(st.rev.Get() + 1)
 	}

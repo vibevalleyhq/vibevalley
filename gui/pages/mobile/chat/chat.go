@@ -127,12 +127,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 									if sender == "" {
 										sender = msg.From
 									}
-									myui.Text(sender).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(600),
-										style.TextColor(p.Muted),
-									)
+									design.Text(sender, design.RoleHeading, p, style.TextColor(p.Muted))
 									rich.RenderMarkdown(p, rich.VvMarkdownProps{
 										Source:       msg.Text,
 										Width:        320,
