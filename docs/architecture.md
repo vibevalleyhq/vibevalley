@@ -28,7 +28,7 @@ flowchart LR
 
 | 层 / 包 | 职责与边界 |
 |---|---|
-| `pkg/*`（零业务基础库） | 100% 零 `internal/` 依赖：`core`（`TaskGroup`、`Secret`、`RootedPath`、`PrefixedID` 与工具）、`db`（`modernc.org/sqlite` 零 CGO 底座 + `-tags team` 可选 `pgx` PostgreSQL）、`featureflags`（强类型本地 JSON 功能开关）、`net`（HTTP、SSE、WS、SSRF 安全客户端与 S3）、`cache`、`vfs`、`crdt`、`oar`（外部 Agent 驱动 + MCP 协议栈）、`agent`（自研 Durable Agent 构建块，[自研 agent](subsystems/brain.md)）、`dolly`（动效与视频导出）、`whiteboard`、`chart`、`canvas`、`genui`、`markdown`、`pele`（Mermaid 渲染）、`shiki`（高亮）、`audio`、`gfx`、`js`、`telemetry`、`voiceio`。 |
+| `pkg/*`（零业务基础库） | 100% 零 `internal/` 依赖：`core`（`TaskGroup`、`Secret`、`RootedPath`、`PrefixedID` 与工具）、`db`（`modernc.org/sqlite` 零 CGO 底座 + `-tags team` 可选 `pgx` PostgreSQL）、`featureflags`（强类型本地 JSON 功能开关）、`net`（HTTP、SSE、WS、SSRF 安全客户端与 S3）、`cache`、`vfs`、`crdt`、`oar`（外部 Agent 驱动 + MCP 协议栈）、`agent`（自研 Durable Agent 构建块，[自研 agent](subsystems/brain.md)）、`dolly`（动效与视频导出）、`chart`、`canvas`（统一无限白板与 JSON Canvas 无头引擎，GPU 渲染在 `canvas/paint`）、`genui`、`markdown`、`pele`（Mermaid 渲染）、`shiki`（高亮）、`audio`、`gfx`、`js`、`telemetry`、`voiceio`。 |
 | `internal/protocol` & `internal/env` | 强类型协议与契约单源（零 IO）：6 路切片、存储契约 `store_records.go`、端点注册表 `endpoints.go`、`vdp/`（调试协议）、`host/`（仅桌面宿主操作）、`machine/`（运行机线协议）与错误码；`internal/env` 负责家目录、发布通道、`server.json` 与 `debug.json` 发现。 |
 | `internal/game` & `internal/core` | 纯同步确定性规则（零文件/网络 IO）：`internal/game` 承载账本折叠、小摊、每日任务与 `FarmFrame` 派生；`internal/core`（含 `trajectory/` 与 `scenario/`）承载状态折叠、工单状态机、轨迹折叠、定时规则与 6 路切片投影。 |
 | `internal/note` · `media` · `agent` | 无 DB 独立领域引擎：`note`（3+1 原语 `doc/base/canvas/media`、URL Unfurl、目录化存储及 `exporthtml/` 独立导出，供桌面端与服务端共享）；`media`（媒体校验与语音/MOSS 管线）；`agent`（档案、记忆与运行机池）。 |

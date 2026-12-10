@@ -7,7 +7,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
+	canvaspaint "vibevalley.dev/vibevalley/pkg/canvas/paint"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -126,7 +127,7 @@ func renderNotesWhiteboardView(p design.Palette, s *shell.Shell, st *Page) {
 					interacting := st.WBInteracting
 					st.mu.Unlock()
 
-					wb.PaintBoardFrame(painter, &wb.FramePaintInput{
+					canvaspaint.PaintBoardFrame(painter, &canvaspaint.FramePaintInput{
 						Controller:  ctrl,
 						Viewport:    viewport,
 						Dark:        dark,
@@ -262,7 +263,7 @@ func renderWhiteboardHUD(
 								lookupCopy := curCtrl.Lookup
 								camCopy := curCtrl.Camera
 								st.mu.Unlock()
-								wb.PaintMinimap(painter, rect, &docCopy, lookupCopy, camCopy, vpW, vpH, dark)
+								canvaspaint.PaintMinimap(painter, rect, &docCopy, lookupCopy, camCopy, vpW, vpH, dark)
 							})
 						})
 				})

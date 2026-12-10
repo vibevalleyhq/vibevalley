@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
+	"vibevalley.dev/vibevalley/pkg/canvas"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -294,28 +295,28 @@ func (n *Service) CanvasAddSticky(ctx context.Context, req protocol.NoteCanvasAd
 	return res, nil
 }
 
-func (n *Service) loadCanvasBoard(ctx context.Context, id protocol.NoteId) (note.CanvasBoard, *protocol.ApiError) {
+func (n *Service) loadCanvasBoard(ctx context.Context, id protocol.NoteId) (canvas.BoardDoc, *protocol.ApiError) {
 	item, err := n.mgr.Get(ctx, id)
 	if err != nil {
-		return note.CanvasBoard{}, note.AsApiError(err)
+		return canvas.BoardDoc{}, note.AsApiError(err)
 	}
 	if item.NoteType != protocol.NoteTypeCanvas {
-		return note.CanvasBoard{}, protocol.NewApiError(protocol.BizCodeNoteRefused, "note is not a canvas note")
+		return canvas.BoardDoc{}, protocol.NewApiError(protocol.BizCodeNoteRefused, "note is not a canvas note")
 	}
 	entryPath := protocol.TypeSpec(protocol.NoteTypeCanvas).EntryPath
 	fc, err := n.mgr.GetFile(ctx, protocol.NoteFileGetRequest{ID: id, Path: entryPath})
 	if err != nil {
-		return note.DefaultCanvasBoard(), nil
+		return canvas.DefaultBoardDoc(), nil
 	}
-	board, parseErr := note.ParseCanvasBoard(fc.Content)
+	board, parseErr := canvas.ParseBoardJSON(fc.Content)
 	if parseErr != nil {
-		return note.DefaultCanvasBoard(), nil
+		return canvas.DefaultBoardDoc(), nil
 	}
 	return board, nil
 }
 
-func (n *Service) saveCanvasBoard(ctx context.Context, id protocol.NoteId, board *note.CanvasBoard, origin, summary *string) (int64, *protocol.ApiError) {
-	encoded, err := note.EncodeCanvasBoard(board)
+func (n *Service) saveCanvasBoard(ctx context.Context, id protocol.NoteId, board *canvas.BoardDoc, origin, summary *string) (int64, *protocol.ApiError) {
+	encoded, err := canvas.EncodeBoardJSON(board)
 	if err != nil {
 		return 0, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -377,7 +378,7 @@ func (n *Service) CanvasApplyTemplate(ctx context.Context, req protocol.NoteCanv
 	zones := []string{"Topics", "Decisions", "Risks", "Action Items"}
 	frameIDs := make([]string, 0, len(zones))
 	createdIDs := make([]string, 0, len(zones))
-	var union note.CanvasBounds
+	var union canvas.Rect2
 	for i, z := range zones {
 		w := protocol.JsNumber(480)
 		h := protocol.JsNumber(340)
@@ -469,7 +470,7 @@ func (n *Service) CanvasPatch(ctx context.Context, req protocol.NoteCanvasPatchR
 		return protocol.NoteCanvasMutationResult{}, apiErr
 	}
 	createdIDs := make([]string, 0)
-	var union note.CanvasBounds
+	var union canvas.Rect2
 	hasUnion := false
 	for _, op := range req.Ops {
 		switch op.Op {
@@ -477,18 +478,16 @@ func (n *Service) CanvasPatch(ctx context.Context, req protocol.NoteCanvasPatchR
 			if op.ValueJson == nil || strings.TrimSpace(*op.ValueJson) == "" {
 				continue
 			}
-			var el note.CanvasElement
-			if err := json.Unmarshal([]byte(*op.ValueJson), &el); err != nil {
+			fallbackID := core.PrefixedID("el")
+			if op.ElementId != nil && strings.TrimSpace(*op.ElementId) != "" {
+				fallbackID = strings.TrimSpace(*op.ElementId)
+			}
+			el, err := canvas.DecodeElement(fallbackID, 0, *op.ValueJson)
+			if err != nil {
 				return protocol.NoteCanvasMutationResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid canvas element json: "+err.Error())
 			}
-			if strings.TrimSpace(el.ID) == "" && op.ElementId != nil {
-				el.ID = strings.TrimSpace(*op.ElementId)
-			}
-			if strings.TrimSpace(el.ID) == "" {
-				el.ID = core.PrefixedID("el")
-			}
 			board.UpsertElement(el)
-			createdIDs = append(createdIDs, el.ID)
+			createdIDs = append(createdIDs, string(el.ID))
 			if r, ok := el.Rect(); ok {
 				if !hasUnion {
 					union = r
@@ -501,14 +500,7 @@ func (n *Service) CanvasPatch(ctx context.Context, req protocol.NoteCanvasPatchR
 			if op.ElementId == nil {
 				continue
 			}
-			targetID := *op.ElementId
-			next := make([]note.CanvasElement, 0, len(board.Elements))
-			for _, el := range board.Elements {
-				if el.ID != targetID {
-					next = append(next, el)
-				}
-			}
-			board.Elements = next
+			board.RemoveElement(*op.ElementId)
 		case protocol.CanvasPatchOpKindSetMeta:
 			if op.ValueJson == nil || strings.TrimSpace(*op.ValueJson) == "" {
 				continue
@@ -520,7 +512,7 @@ func (n *Service) CanvasPatch(ctx context.Context, req protocol.NoteCanvasPatchR
 			if json.Unmarshal([]byte(*op.ValueJson), &metaPatch) == nil {
 				if metaPatch.Background != nil {
 					bg := *metaPatch.Background
-					board.Background = &bg
+					board.Meta.Background = &bg
 				}
 				if metaPatch.Theme != nil {
 					t := *metaPatch.Theme

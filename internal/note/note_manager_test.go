@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/canvas"
 	"vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
 )
@@ -892,7 +893,7 @@ func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
 	}
 
 	// Verify Canvas frame + flowchart + sticky + CRDT round-trip.
-	board := DefaultCanvasBoard()
+	board := canvas.DefaultBoardDoc()
 	alloc, err := AllocateFrame(&board, protocol.NoteCanvasAllocateFrameRequest{Title: "Architecture"}, "frame_1")
 	if err != nil {
 		t.Fatalf("AllocateFrame: %v", err)
