@@ -133,7 +133,7 @@ func lowerCallout(body string) (string, bool) {
 			out.WriteString("**\n")
 		}
 	}
-	for _, line := range rustLines(c.Text) {
+	for _, line := range splitLines(c.Text) {
 		out.WriteString("> ")
 		out.WriteString(line)
 		out.WriteByte('\n')

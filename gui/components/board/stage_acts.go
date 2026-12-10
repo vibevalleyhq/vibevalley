@@ -190,9 +190,9 @@ func LiveHeroBanner(p design.Palette, props LiveHeroBannerProps) {
 				}
 				design.StatusDot(8, fg).Label(dotLabel)
 				myui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					myui.Text(h.Title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
+					myui.Text(h.Title).Style(design.FontSans(), style.FontSize(13), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
 					if h.Sub != "" {
-						myui.Text(h.Sub).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+						myui.Text(h.Sub).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 					}
 				})
 			})
@@ -246,7 +246,7 @@ func saTextArea(p design.Palette, value *myui.Signal[string], testID, placeholde
 	}
 	inp.Label(testID).Style(
 		style.Width(style.Percent(100)), style.Padding(8, 10, 8, 10),
-		style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.TextColor(p.Ink),
+		design.FontSans(), style.FontSize(13), style.TextColor(p.Ink),
 		style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
 		style.BorderWidth(1), style.BorderColor(p.Line),
 		style.FocusVisible(style.BorderColor(p.Focus)),
@@ -368,7 +368,7 @@ func IssueAskCard(p design.Palette, props IssueAskCardProps) {
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon(askIconOf(props.Tone), 15, fg)
-				myui.Text(props.Head).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+				myui.Text(props.Head).Style(style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				if props.SessionID != "" {
 					sid := props.SessionID
 					design.ActionButton(locales.ProjectsOpenTrajectory(), design.ButtonSecondary, p).Label("issue-ask-trajectory").OnClick(func() {
@@ -379,7 +379,7 @@ func IssueAskCard(p design.Palette, props IssueAskCardProps) {
 				}
 			})
 			if props.Line != "" {
-				myui.Text(props.Line).Label("issue-ask-line").Style(style.Width(style.Percent(100)), style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.LineHeight(1.5), style.TextColor(p.Ink), style.MaxLines(4))
+				myui.Text(props.Line).Label("issue-ask-line").Style(style.Width(style.Percent(100)), design.FontSans(), style.FontSize(13), style.LineHeight(1.5), style.TextColor(p.Ink), style.MaxLines(4))
 			}
 			if asking {
 				for _, q := range props.Questions {
@@ -420,7 +420,7 @@ func IssueAskCard(p design.Palette, props IssueAskCardProps) {
 // issueQuestion renders one agent question with one-click option chips.
 func issueQuestion(p design.Palette, q protocol.Question, busy bool, pick func(question, option string)) {
 	myui.Column().Label("issue-question").Style(style.Width(style.Percent(100)), style.Gap(6), style.MarginTop(8)).Children(func() {
-		myui.Text(q.Question).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.TextColor(p.Ink))
+		myui.Text(q.Question).Style(design.FontSans(), style.FontSize(13), style.TextColor(p.Ink))
 		if len(q.Options) == 0 {
 			return
 		}
@@ -513,7 +513,7 @@ func PendingActs(p design.Palette, props PendingActsProps) {
 				if failed {
 					fg = p.Berry
 				}
-				myui.Text(msg).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.TextColor(fg), style.SingleLine(true))
+				myui.Text(msg).Style(style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(13), style.TextColor(fg), style.SingleLine(true))
 			}, func() {
 				if !failed {
 					return
@@ -534,18 +534,18 @@ func PendingActs(p design.Palette, props PendingActsProps) {
 			word := w
 			row("issue-said", word.Failed, func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-					myui.Text(word.Text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.TextColor(p.Ink), style.MaxLines(3))
+					myui.Text(word.Text).Style(design.FontSans(), style.FontSize(13), style.TextColor(p.Ink), style.MaxLines(3))
 					if word.Failed {
 						reason := word.Reason
 						if reason == "" {
 							reason = "Not said"
 						}
-						myui.Text(reason).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
+						myui.Text(reason).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Berry))
 					}
 				})
 			}, func() {
 				if !word.Failed {
-					myui.Text("Sending…").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+					myui.Text("Sending…").Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted))
 					return
 				}
 				iconBtn("retry", "Say again", "said-retry", func() {

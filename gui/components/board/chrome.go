@@ -18,7 +18,7 @@ func TriagePanel(p design.Palette, props TriagePanelProps) {
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
 				myui.Textf("%s (%d)", locales.BoardTriageSuggestions(), len(props.Items)).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -36,7 +36,7 @@ func TriagePanel(p design.Palette, props TriagePanelProps) {
 
 			if len(props.Items) == 0 {
 				myui.Text(locales.BoardNoMatchingIssues()).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
@@ -59,14 +59,14 @@ func TriagePanel(p design.Palette, props TriagePanelProps) {
 						).
 						Children(func() {
 							myui.Textf("#%d %s", it.IssueNumber, it.IssueTitle).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(12),
 								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.Ink),
 							)
 							if it.Summary != "" {
 								myui.Text(it.Summary).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11),
 									style.TextColor(p.Muted),
 								)
@@ -119,7 +119,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(locales.BoardFilter()).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -133,7 +133,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
 				myui.Text("Scope").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 				)
@@ -151,7 +151,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
 				myui.Text("Status").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 				)
@@ -186,7 +186,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 							}).
 							Children(func() {
 								myui.Text(item.label).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(fg),
@@ -201,7 +201,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 			if len(props.Repos) > 0 {
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
 					myui.Text("Repository").Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(11),
 						style.TextColor(p.Muted),
 					)
@@ -233,7 +233,7 @@ func FilterPanel(p design.Palette, props FilterPanelProps) {
 								}
 							}).Children(func() {
 								myui.Text(repoName).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(fg),
@@ -265,7 +265,7 @@ func DragBanner(p design.Palette, props DragBannerProps) {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon("moveUp", 14, p.WarnInk)
 				myui.Textf("%s · %s (%s)", props.PhaseText, props.IssueID, props.FromStatusLabel).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.WarnInk),

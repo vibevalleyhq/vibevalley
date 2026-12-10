@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -201,12 +200,8 @@ func (pg *Page) StartIssueSession(s *shell.Shell, iss protocol.Issue, prompt str
 		if repoName != "" {
 			req.Repo = &repoName
 		}
-		reply, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionOpenWorkspace.Op(), req)
-		if err == nil && len(reply.Payload) > 0 {
-			var sw protocol.SessionWorkspace
-			if json.Unmarshal(reply.Payload, &sw) == nil && string(sw.Id) != "" {
-				sid = string(sw.Id)
-			}
+		if sw, err := shell.CallRPC[protocol.SessionWorkspace](context.Background(), s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
+			sid = string(sw.Id)
 		}
 	}
 	if sid != "" {

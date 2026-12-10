@@ -270,7 +270,7 @@ func (pg *Page) renderBoardMainContent(
 							}
 							design.Icon("filter", 14, iconCol)
 							myui.Text(locales.BoardFilter()).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(13),
 								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Ink),
@@ -379,7 +379,7 @@ func (pg *Page) renderBoardMainContent(
 								}
 								design.Icon("spark", 14, iconCol)
 								myui.Text(locales.BoardTriageSuggestions()).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(12),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(p.Ink),
@@ -492,7 +492,7 @@ func (pg *Page) renderBoardMainContent(
 					Children(func() {
 						design.Icon("settings", 14, p.Muted)
 						myui.Text(locales.BoardDisplay()).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.TextColor(p.Ink),
 							style.SingleLine(true),
@@ -615,7 +615,7 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, 
 			).
 			Children(func() {
 				myui.Text(uxText(s, "快速修改优先级 (1-4):", "Quick Priority (1-4):")).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 				for _, opt := range []struct {
 					key  string
 					prio protocol.Priority
@@ -669,11 +669,11 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 				Children(func() {
 					design.Icon("search", 24, p.Muted)
 					myui.Text(uxText(s, "当前筛选条件下无匹配工单", "No issues match the current filters")).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+						design.FontSans(), style.FontSize(14), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					myui.Text(uxText(s,
 						fmt.Sprintf("共有 %d 条工单被当前筛选条件隐藏，数据并未丢失。", totalIssues),
 						fmt.Sprintf("%d issues are hidden by active filters.", totalIssues),
-					)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+					)).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 					if len(tags) > 0 {
 						myui.Row().Label("board-active-filter-tags").Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 							for _, tg := range tags {

@@ -393,15 +393,15 @@ func (pg *Page) renderIssueActivityCollapsible(
 		}, func() {
 			if tl != nil && len(tl.Milestones) > 0 {
 				myui.Column().Label("issue-timeline-milestones").Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(locales.BoardTimeline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+					myui.Text(locales.BoardTimeline()).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 					for _, m := range tl.Milestones {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text(formatShortDay(m.At)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+							myui.Text(formatShortDay(m.At)).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Faint))
 							txt := m.Text
 							if m.Who != nil && *m.Who != "" {
 								txt = *m.Who + " · " + txt
 							}
-							myui.Text(txt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+							myui.Text(txt).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Ink))
 						})
 					}
 				})
@@ -412,22 +412,22 @@ func (pg *Page) renderIssueActivityCollapsible(
 					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 				).Children(func() {
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						myui.Text(locales.BoardDiffFiles()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+						myui.Text(locales.BoardDiffFiles()).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 						if ch.Branch != nil && *ch.Branch != "" {
 							design.Tag(*ch.Branch, design.TagToneNeutral, p)
 						}
 					})
 					if len(ch.Files) == 0 && len(ch.Uncommitted) == 0 {
-						myui.Text(locales.BoardNoDiffChanges()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+						myui.Text(locales.BoardNoDiffChanges()).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Faint))
 					} else {
 						for _, cf := range ch.Files {
 							myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Text(cf.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
-								myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+								myui.Text(cf.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
+								myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 							})
 						}
 						for _, uc := range ch.Uncommitted {
-							myui.Textf("[%s] %s", uc.Status, uc.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+							myui.Textf("[%s] %s", uc.Status, uc.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Accent))
 						}
 					}
 				})
@@ -438,7 +438,7 @@ func (pg *Page) renderIssueActivityCollapsible(
 						myui.Row().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(6),
 							style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side)).Children(func() {
 							design.StatusDot(6, p.Water)
-							myui.Textf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Ink))
+							myui.Textf("%s · %s (%s)", sess.Name, sess.Runtime, sess.Phase.Tag).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Ink))
 						})
 					}
 				}

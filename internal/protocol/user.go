@@ -14,12 +14,7 @@ const (
 var AllUserRoles = []UserRole{UserRoleOwner, UserRoleAdmin, UserRoleMember}
 
 func ParseUserRole(s string) (UserRole, bool) {
-	switch UserRole(s) {
-	case UserRoleOwner, UserRoleAdmin, UserRoleMember:
-		return UserRole(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllUserRoles)
 }
 
 func (r *UserRole) UnmarshalJSON(data []byte) error {
@@ -42,12 +37,7 @@ const (
 var AllUserStatuses = []UserStatus{UserStatusActive, UserStatusDisabled}
 
 func ParseUserStatus(s string) (UserStatus, bool) {
-	switch UserStatus(s) {
-	case UserStatusActive, UserStatusDisabled:
-		return UserStatus(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllUserStatuses)
 }
 
 func (s *UserStatus) UnmarshalJSON(data []byte) error {
@@ -65,12 +55,7 @@ const (
 var AllUserTokenKinds = []UserTokenKind{UserTokenKindSession, UserTokenKindPat}
 
 func ParseUserTokenKind(s string) (UserTokenKind, bool) {
-	switch UserTokenKind(s) {
-	case UserTokenKindSession, UserTokenKindPat:
-		return UserTokenKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllUserTokenKinds)
 }
 
 func (k *UserTokenKind) UnmarshalJSON(data []byte) error {
@@ -88,12 +73,7 @@ const (
 var AllChannelVisibilities = []ChannelVisibility{ChannelVisibilityPublic, ChannelVisibilityPrivate}
 
 func ParseChannelVisibility(s string) (ChannelVisibility, bool) {
-	switch ChannelVisibility(s) {
-	case ChannelVisibilityPublic, ChannelVisibilityPrivate:
-		return ChannelVisibility(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllChannelVisibilities)
 }
 
 func (v *ChannelVisibility) UnmarshalJSON(data []byte) error {

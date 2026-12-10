@@ -112,3 +112,12 @@ func Ellipsis(s string, role TextRole, p Palette, extra ...style.Attr) myui.Elem
 	}
 	return EllipsisText(s, attrs...)
 }
+
+// FontSans returns the canonical sans-serif font-family style attribute from DefaultTypography.
+func FontSans() style.Attr { return style.Font(DefaultTypography.Sans) }
+
+// FontMono returns the canonical monospace font-family style attribute from DefaultTypography.
+func FontMono() style.Attr { return style.Font(DefaultTypography.Mono) }
+
+// FontTerminalMono returns the canonical terminal monospace font-family style attribute.
+func FontTerminalMono() style.Attr { return style.Font(DefaultTypography.TerminalMono) }

@@ -74,7 +74,7 @@ func renderColumnBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 				RenderBlockList(p, ctx, *blk.Children, depth, "")
 			} else {
 				myui.Text(locales.NotesCol()).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Faint),
 				)
@@ -197,7 +197,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 												}
 												return hText
 											}).Style(
-												style.Font(design.DefaultTypography.Sans),
+												design.FontSans(),
 												style.FontSize(12),
 												style.FontWeight(design.FontWeightMedium),
 												style.TextColor(p.Ink),
@@ -278,7 +278,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 														display = " "
 													}
 													myui.Text(display).Style(
-														style.Font(design.DefaultTypography.Sans),
+														design.FontSans(),
 														style.FontSize(12.5),
 														style.TextColor(p.Ink),
 													)
@@ -379,21 +379,21 @@ func renderBookmarkBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 		}).
 		Children(func() {
 			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13.5),
 				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 			)
 			if desc != "" {
 				myui.Text(desc).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
 			}
 			if urlStr != "" {
 				myui.Text(urlStr).Style(
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(11),
 					style.TextColor(p.Accent),
 				)
@@ -423,14 +423,14 @@ func renderTocBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 		).
 		Children(func() {
 			myui.Text("Table of Contents").Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(11.5),
 				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 			)
 			if len(entries) == 0 {
 				myui.Text("No headings yet").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Faint),
 				)
@@ -453,7 +453,7 @@ func renderTocBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 					}).
 					Children(func() {
 						myui.Text(cur.Text).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12.5),
 							style.TextColor(p.Accent),
 						)
@@ -507,7 +507,7 @@ func renderPageBreakBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 				})
 			if notes != "" {
 				myui.Text(notes).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11.5),
 					style.TextColor(p.Muted),
 				)

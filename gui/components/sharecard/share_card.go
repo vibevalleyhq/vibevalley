@@ -389,7 +389,7 @@ func (st *Studio) RenderModal(p design.Palette) {
 								myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 									design.Icon("wbCard", 16, p.Accent)
 									myui.Text(t("VibeValley 分享卡片工坊", "VibeValley Share Card Studio")).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(14),
 										style.FontWeight(design.FontWeightMedium),
 										style.TextColor(p.Ink),

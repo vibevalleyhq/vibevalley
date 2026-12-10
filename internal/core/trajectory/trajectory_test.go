@@ -565,7 +565,7 @@ func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 		t.Fatalf("multi = %+v", mp)
 	}
 	var hunks []string
-	for _, l := range rustLines(mp.Edit.Patch) {
+	for _, l := range splitLines(mp.Edit.Patch) {
 		if strings.HasPrefix(l, "@@") {
 			hunks = append(hunks, l)
 		}

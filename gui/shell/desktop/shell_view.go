@@ -1,0 +1,670 @@
+package shell
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/egoist/mygo/style"
+	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/updater"
+	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/locales"
+)
+
+// View builds the root reactive mygo/ui tree for the VibeValley desktop shell.
+// Outer structure only remounts on opening/theme/locale switches; active routes
+// and split terminals stay mounted across s.Bump() refreshes so focused inputs
+// and interactive Ghostty terminals never lose focus or drop IME composition.
+func (s *Shell) View() {
+	// Replay any ConnReady / slice notifications that completed before MainWindow existed.
+	s.FlushPendingWake()
+
+	type shellOuterKey struct {
+		opening bool
+		dark    bool
+		locale  protocol.Locale
+	}
+
+	myui.DynamicOn(func() shellOuterKey {
+		_ = s.ChromeRev.Get()
+		connStatus := s.ConnSig.Get()
+		if connStatus == bridge.ConnReady && s.OpeningVisible {
+			s.OpeningVisible = false
+		}
+		return shellOuterKey{
+			opening: s.OpeningVisible && connStatus == bridge.ConnBooting,
+			dark:    s.Env.Palette.Dark,
+			locale:  s.Locale,
+		}
+	}, func(ok shellOuterKey) {
+		s.Env.BeginFrame()
+		p := s.Env.Palette
+		winSize := myui.Current().Size()
+
+		shellRow := myui.Row().
+			Label("vibevalley-shell").
+			Style(
+				style.Grow(1),
+				style.Width(style.Percent(100)),
+				style.Height(style.Percent(100)),
+				style.Background(p.Page),
+			).
+			OnShortcut(myui.Cmd, myui.KeyK, func() { s.ToggleCommandPalette() }).
+			OnShortcut(myui.Cmd, myui.KeyB, func() { s.ToggleSidebar() }).
+			OnShortcut(myui.Cmd, myui.KeyBackslash, func() { s.ToggleSplitPane() }).
+			OnShortcut(myui.Cmd, myui.KeyComma, func() { s.Navigate(string(RouteSettings)) }).
+			OnShortcut(myui.Cmd, myui.Key0, func() { s.Navigate(string(RouteDashboard)) }).
+			OnShortcut(myui.Cmd, myui.Key1, func() { s.Navigate(string(RouteChannels)) }).
+			OnShortcut(myui.Cmd, myui.Key2, func() { s.Navigate(string(RouteBoard)) }).
+			OnShortcut(myui.Cmd, myui.Key3, func() { s.Navigate(string(RouteProjects)) }).
+			OnShortcut(myui.Cmd, myui.Key4, func() { s.Navigate(string(RouteVideo)) }).
+			OnShortcut(myui.Cmd, myui.Key5, func() { s.Navigate(string(RouteNotes)) }).
+			OnShortcut(myui.Cmd, myui.Key6, func() { s.Navigate(string(RouteFarm)) }).
+			OnShortcut(myui.Cmd, myui.Key7, func() { s.Navigate(string(RouteRuntimes)) }).
+			OnShortcut(myui.Cmd, myui.Key8, func() { s.Navigate(string(RouteAgents)) }).
+			OnShortcut(myui.Cmd, myui.KeyI, func() { s.Navigate(string(RouteInbox)) }).
+			OnShortcut(myui.Cmd, myui.KeyJ, func() { s.TriggerQuickSwitcher() }).
+			OnKey(s.handleEscapeKey)
+		design.OnKeyOutsideText(shellRow, myui.Shift, myui.KeySlash, func() { s.ToggleShortcutsModal() }).
+			Children(func() {
+				if ok.opening {
+					s.renderOpeningView(p)
+					return
+				}
+
+				myui.Dynamic(func() {
+					_ = s.ChromeRev.Get()
+					_ = s.RouteSig.Get()
+					_ = s.InboxSeq.Get()
+					_ = s.CollabSeq.Get()
+					_ = s.SessionsSeq.Get()
+					connStatus := s.ConnSig.Get()
+					compactRail := isCompactRailWidth(readWindowWidth(winSize))
+					if s.SidebarSig.Get() {
+						s.renderRail(p, connStatus, compactRail)
+					}
+				})
+
+				// Main content area sits directly beside the Papertrails rail with NO
+				// redundant shell top bar — each view owns its own single clean 44px draggable header.
+				myui.Column().Style(
+					style.Grow(1), style.MinWidth(0), style.MinHeight(0),
+					style.Height(style.Percent(100)),
+					style.Background(p.Page),
+				).Children(func() {
+					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Width(style.Percent(100))).Children(func() {
+						renderMainPane := func() {
+							myui.Column().Style(
+								style.Grow(1),
+								style.MinWidth(0), style.MinHeight(0),
+								style.Width(style.Percent(100)),
+								style.Height(style.Percent(100)),
+								style.Overflow(style.Clip),
+							).Children(func() {
+								if s.ReactiveMainView && s.RenderMainView != nil {
+									myui.DynamicOn(func() RouteID {
+										return s.RouteSig.Get()
+									}, func(_ RouteID) {
+										s.RenderMainView(s)
+									})
+								} else {
+									myui.Dynamic(func() {
+										_ = s.RouteSig.Get()
+										_ = s.ChromeRev.Get()
+										_ = s.Rev.Get()
+										if s.RenderMainView != nil {
+											s.RenderMainView(s)
+										} else {
+											s.renderDefaultPlaceholder(p)
+										}
+									})
+								}
+							})
+						}
+						renderRightSplit := func() {
+							myui.Column().
+								Label("shell-right-split-pane").
+								Style(
+									style.Grow(1),
+									style.MinWidth(0), style.MinHeight(0),
+									style.Width(style.Percent(100)),
+									style.Height(style.Percent(100)),
+									style.Background(p.Side),
+									style.Overflow(style.Clip),
+								).Children(func() {
+								if s.ReactiveMainView && s.RenderSplitPane != nil {
+									s.RenderSplitPane(s)
+								} else {
+									myui.Dynamic(func() {
+										_ = s.ChromeRev.Get()
+										_ = s.Rev.Get()
+										if s.RenderSplitPane != nil {
+											s.RenderSplitPane(s)
+										} else {
+											myui.Box().Style(style.Padding(16), style.MinWidth(0)).Children(func() {
+												design.EllipsisText(locales.ShellSplitPane(), style.TextColor(p.Muted))
+											})
+										}
+									})
+								}
+							})
+						}
+						myui.Watch(s.SplitPercentSig.Get, func(pct, _ float32) {
+							s.syncSplitRatioFromPercent(pct)
+						})
+						if s.SidebarWidthSig != nil {
+							myui.Watch(s.SidebarWidthSig.Get, func(w, _ float32) { s.syncSidebarWidth(w) })
+						}
+						if s.RightPaneWidthSig != nil {
+							myui.Watch(s.RightPaneWidthSig.Get, func(w, _ float32) { s.syncRightPaneWidth(w) })
+						}
+						myui.DynamicOn(func() bool {
+							return s.SplitSig.Get() && !shouldAutoCollapseRightPane(readWindowWidth(winSize))
+						}, func(open bool) {
+							if !open {
+								renderMainPane()
+								return
+							}
+							design.SplitPercent(s.SplitPercentSig, renderMainPane, renderRightSplit).
+								Limits(myui.SplitLimits{FirstMin: ResponsiveMinMainReadingWidth, SecondMin: 240}).
+								Reset(defaultSplitRatio * 100).
+								Label("shell-split-pane")
+						})
+					})
+					myui.Dynamic(func() {
+						s.renderReconnectBanner(p)
+					})
+				})
+
+				paletteLabels := widgets.CommandPaletteLabels{
+					Placeholder: "搜索页面、工单、频道或命令…",
+					EmptyText:   "没有匹配的命令",
+					ClearLabel:  locales.CommonClose(),
+				}
+				if ok.locale == protocol.LocaleEn {
+					paletteLabels = widgets.CommandPaletteLabels{
+						Placeholder: "Search pages, issues, channels, or commands...",
+						EmptyText:   "No matching commands",
+						ClearLabel:  locales.CommonClose(),
+					}
+				}
+				widgets.CommandPaletteWithLabels(p, s.Env.Layers, s.PaletteState, s.Commands(), paletteLabels)
+				s.renderShortcutsModal(p)
+				if s.ExtraOverlay != nil {
+					s.ExtraOverlay(p)
+				}
+				if s.Toasts != nil {
+					s.Toasts.SetLabels(widgets.ToastLabels{DismissLabel: locales.CommonDismiss()})
+					s.Toasts.Render(p)
+				}
+			})
+	})
+}
+
+func (s *Shell) renderOpeningView(p design.Palette) {
+	myui.Column().
+		Label("opening-view").
+		Style(
+			style.Grow(1),
+			style.Width(style.Percent(100)),
+			style.Height(style.Percent(100)),
+			style.Align(style.Center),
+			style.Justify(style.Center),
+			style.Gap(12),
+			style.Background(p.Page),
+		).
+		Children(func() {
+			design.AgentAvatar("owner", "owner", 52, p)
+			myui.Text("VibeValley").Style(
+				design.FontSans(),
+				style.FontSize(design.DefaultTypography.Size2XL.Size),
+				style.FontWeight(design.FontWeightMedium),
+				style.TextColor(p.Ink),
+			)
+			myui.Text(locales.ShellStartingNativeWorkspace()).Style(
+				design.FontSans(),
+				style.FontSize(design.DefaultTypography.SizeSM.Size),
+				style.TextColor(p.Muted),
+			)
+		})
+}
+
+func (s *Shell) navItemActive(it NavItem) bool {
+	s.mu.RLock()
+	route := s.Route
+	sub := s.SubRoute
+	s.mu.RUnlock()
+
+	switch it.Route {
+	case RouteProjects:
+		return route == RouteProjects || route == RouteSessions
+	case RouteVideo:
+		return route == RouteVideo || route == RouteMedia
+	case RouteRuntimes:
+		return route == RouteRuntimes || (route == RouteSettings && strings.HasPrefix(sub, "/runtimes"))
+	case RouteAgents:
+		return route == RouteAgents || (route == RouteSettings && strings.HasPrefix(sub, "/agents"))
+	case RouteStory:
+		return route == RouteStory
+	case RouteSettings:
+		return route == RouteSettings && !strings.HasPrefix(sub, "/runtimes") && !strings.HasPrefix(sub, "/agents")
+	default:
+		return route == it.Route
+	}
+}
+
+func (s *Shell) navItemTitle(it NavItem) string {
+	if it.LabelFn != nil {
+		if translated := it.LabelFn(); translated != "" {
+			return translated
+		}
+	}
+	return it.Label
+}
+
+func (s *Shell) renderRail(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
+	railW := fullRailWidth
+	if compact {
+		railW = compactRailWidth
+	}
+
+	myui.Column().
+		Label("nav-rail").
+		Style(
+			style.Width(railW),
+			style.NoShrink(true),
+			style.Height(style.Percent(100)),
+			style.PaddingLeft(1),
+			style.Align(style.Center),
+			style.Background(p.Rail),
+			style.BorderWidth(0, 1, 0, 0),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			// Top 28px (h-7) draggable window titlebar strip aligning with macOS traffic lights at (12, 11).
+			myui.Box().DragWindow().Style(
+				style.Dynamic(func() style.Attr {
+					topSpacer := float32(28)
+					if bar := myui.Current().TitleBar().Get(); bar.Bottom+4 > topSpacer {
+						topSpacer = bar.Bottom + 4
+					}
+					return style.Height(topSpacer)
+				}),
+				style.Width(style.Percent(100)),
+				style.NoShrink(true),
+			)
+
+			// Hero owner avatar slot ("总览") with pt-1 pb-2 matching apps/mac/ui/app/Shell.tsx:317.
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.NoShrink(true),
+				style.PaddingTop(4),
+				style.PaddingBottom(8),
+				style.Align(style.Center),
+			).Children(func() {
+				s.renderRailHeroSlot(p, connStatus, compact)
+			})
+
+			s.renderRailDivider(p, 0, 0, compact)
+
+			// Primary work & setup navigation groups (py-2, gap-1 = 4px).
+			myui.Column().Style(
+				style.Grow(1),
+				style.MinHeight(0),
+				style.Width(style.Percent(100)),
+				style.PaddingY(8),
+				style.Gap(4),
+				style.Align(style.Center),
+			).Children(func() {
+				for _, item := range DefaultNavItems {
+					if item.Group != "work" {
+						continue
+					}
+					s.renderRailNavSlot(item, s.navBadgeForRoute(item.Route), compact, p)
+				}
+
+				s.renderRailDivider(p, 4, 4, compact)
+
+				for _, item := range DefaultNavItems {
+					if item.Group != "setup" {
+						continue
+					}
+					s.renderRailNavSlot(item, navBadgeInfo{}, compact, p)
+				}
+
+				if s.DebugEnabled {
+					s.renderRailNavSlot(NavItem{
+						Route: RouteDevTools, Path: string(RouteDevTools), Icon: "bug", Label: "DevTools",
+					}, navBadgeInfo{}, compact, p)
+				}
+			})
+
+			// Bottom pinned section: divider + optional update slot + Settings slot.
+			myui.Column().Style(
+				style.Width(style.Percent(100)),
+				style.NoShrink(true),
+				style.PaddingTop(8),
+				style.PaddingBottom(12),
+				style.Gap(4),
+				style.Align(style.Center),
+			).Children(func() {
+				s.renderRailDivider(p, 0, 4, compact)
+				s.renderRailUpdateSlot(p, compact)
+				for _, item := range DefaultNavItems {
+					if item.Group == "bottom" {
+						s.renderRailNavSlot(item, navBadgeInfo{}, compact, p)
+					}
+				}
+			})
+		})
+}
+
+func (s *Shell) renderRailDivider(p design.Palette, marginTop, marginBottom float32, compact bool) {
+	divW := float32(32)
+	if compact {
+		divW = 24
+	}
+	attrs := []style.Attr{
+		style.Height(1),
+		style.Width(divW),
+		style.NoShrink(true),
+		style.Background(p.OnRail.Alpha(0.10)),
+	}
+	if marginTop > 0 {
+		attrs = append(attrs, style.MarginTop(marginTop))
+	}
+	if marginBottom > 0 {
+		attrs = append(attrs, style.MarginBottom(marginBottom))
+	}
+	myui.Box().Style(attrs...)
+}
+
+func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.ConnectionStatus, compact bool) {
+	active := s.Route == RouteDashboard || s.Route == RouteInbox
+	title := locales.WebBasePlaceDashboardLabel()
+	if title == "" {
+		title = locales.ShellOverview()
+	}
+	slotW, slotH, avSz, barTop := float32(64), float32(64), float32(40), float32(24)
+	if compact {
+		slotW, slotH, avSz, barTop = 40, 40, 32, 12
+	}
+
+	attrs := []style.Attr{
+		style.Direction(style.Vertical),
+		style.Width(slotW), style.Height(slotH), style.PaddingX(2), style.NoShrink(true),
+		style.Align(style.Center), style.Justify(style.Center), style.Gap(2),
+		style.Radius(design.DefaultRadii.LG), style.Cursor(style.CursorPointer),
+	}
+	textColor := p.OnRail.Alpha(0.65)
+	if active {
+		attrs = append(attrs, style.Background(p.RailActive))
+		textColor = p.OnRail
+	} else {
+		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
+	}
+
+	dotColor := p.Leaf
+	if connStatus == bridge.ConnFailed {
+		dotColor = p.Berry
+	} else if connStatus == bridge.ConnReconnecting || connStatus == bridge.ConnBooting {
+		dotColor = p.Faint
+	}
+
+	myui.ButtonBase().
+		Label("Dashboard").
+		Tooltip(s.heroTooltip(title)).
+		Style(attrs...).
+		OnClick(func() { s.Navigate(string(RouteDashboard)) }).
+		Children(func() {
+			if active {
+				myui.Box().Style(
+					style.Position(style.Absolute), style.Left(0), style.Top(barTop),
+					style.Width(2), style.Height(16), style.Radius(1), style.Background(p.Accent),
+				)
+			}
+			myui.Box().Style(style.Width(avSz), style.Height(avSz), style.NoShrink(true)).Children(func() {
+				design.AgentAvatar("owner", "owner", avSz, p)
+				myui.Box().Style(
+					style.Position(style.Absolute), style.Right(-2), style.Bottom(-2),
+					style.Width(12), style.Height(12), style.Radius(6),
+					style.Background(dotColor), style.BorderWidth(2), style.BorderColor(p.Rail),
+				)
+			})
+			if !compact {
+				design.EllipsisText(
+					title,
+					design.FontSans(),
+					style.FontSize(design.DefaultTypography.Size2XS.Size),
+					style.FontWeight(design.FontWeightRegular),
+					style.TextColor(textColor),
+					style.MaxWidth(60),
+				)
+			}
+		})
+}
+
+func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, p design.Palette) {
+	active := s.navItemActive(it)
+	title := s.navItemTitle(it)
+	targetPath := it.Path
+	if targetPath == "" {
+		targetPath = string(it.Route)
+	}
+	slotW, slotH, iconSz, barTop := float32(64), float32(50), float32(24), float32(17)
+	if compact {
+		slotW, slotH, iconSz, barTop = 40, 40, 20, 12
+	}
+
+	attrs := []style.Attr{
+		style.Direction(style.Vertical),
+		style.Width(slotW), style.Height(slotH), style.PaddingX(2), style.NoShrink(true),
+		style.Align(style.Center), style.Justify(style.Center), style.Gap(2),
+		style.Radius(design.DefaultRadii.LG), style.Cursor(style.CursorPointer),
+	}
+	iconColor := p.OnRail.Alpha(0.65)
+	textColor := p.OnRail.Alpha(0.65)
+	if active {
+		attrs = append(attrs, style.Background(p.RailActive))
+		iconColor = p.OnRail
+		textColor = p.OnRail
+	} else {
+		attrs = append(attrs, style.Hover(style.Background(p.Hover)))
+	}
+
+	myui.ButtonBase().
+		Label(it.Label).
+		Tooltip(buildNavTooltip(title, badge)).
+		Style(attrs...).
+		OnClick(func() { s.Navigate(targetPath) }).
+		Children(func() {
+			if active {
+				myui.Box().Style(
+					style.Position(style.Absolute), style.Left(0), style.Top(barTop),
+					style.Width(2), style.Height(16), style.Radius(1), style.Background(p.Accent),
+				)
+			}
+			design.Icon(it.Icon, iconSz, iconColor)
+			if !compact {
+				// VV-058: Lock rail nav label to constant Regular weight to prevent layout shift on active switch.
+				design.EllipsisText(
+					title,
+					design.FontSans(),
+					style.FontSize(design.DefaultTypography.Size2XS.Size),
+					style.FontWeight(style.Weight(design.FontWeightRegular)),
+					style.TextColor(textColor),
+					style.MaxWidth(60),
+				)
+			}
+			renderRailBadge(badge, compact, p)
+		})
+}
+
+func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
+	st := s.UpdateSnapshot()
+	slotW, slotH, iconSz := float32(64), float32(50), float32(20)
+	if compact {
+		slotW, slotH, iconSz = 40, 40, 18
+	}
+	switch st.Phase {
+	case updater.UpdateReady:
+		tip := locales.ShellUpdateReadyTooltip()
+		if st.NextVersion != "" {
+			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
+		}
+		myui.ButtonBase().
+			Label("rail-update-ready").
+			Tooltip(tip).
+			Style(
+				style.Direction(style.Vertical),
+				style.Width(slotW),
+				style.Height(slotH),
+				style.PaddingX(2),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Gap(2),
+				style.Radius(design.DefaultRadii.LG),
+				style.Background(p.OkSoft),
+				style.BorderWidth(1),
+				style.BorderColor(p.Accent.Alpha(0.32)),
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(p.Accent.Alpha(0.18))),
+				style.Pressed(style.Opacity(0.86)),
+			).
+			OnClick(func() {
+				if err := s.InstallUpdateAndRestart(); err != nil {
+					s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
+				}
+				s.BumpChrome()
+			}).
+			Children(func() {
+				design.Icon("update", iconSz, p.OkInk)
+				if !compact {
+					design.EllipsisText(
+						locales.ShellUpdateReady(),
+						design.FontSans(),
+						style.FontSize(design.DefaultTypography.Size2XS.Size),
+						style.FontWeight(style.Weight(design.FontWeightRegular)),
+						style.TextColor(p.OkInk),
+						style.MaxWidth(60),
+					)
+				}
+			})
+
+	case updater.UpdateInstalling:
+		myui.Column().
+			Label("rail-update-installing").
+			Style(
+				style.Width(slotW),
+				style.Height(slotH),
+				style.PaddingX(2),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Gap(2),
+				style.Radius(design.DefaultRadii.LG),
+				style.Background(p.Selected),
+			).
+			Children(func() {
+				design.Icon("update", iconSz, p.Muted)
+				if !compact {
+					design.EllipsisText(
+						locales.ShellUpdateInstalling(),
+						design.FontSans(),
+						style.FontSize(design.DefaultTypography.Size2XS.Size),
+						style.FontWeight(style.Weight(design.FontWeightRegular)),
+						style.TextColor(p.Muted),
+						style.MaxWidth(60),
+					)
+				}
+			})
+
+	case updater.UpdateManual:
+		tip := locales.SettingsUpdateManualHint()
+		if st.NextVersion != "" {
+			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
+		}
+		myui.ButtonBase().
+			Label("rail-update-manual").
+			Tooltip(tip).
+			Style(
+				style.Direction(style.Vertical),
+				style.Width(slotW),
+				style.Height(slotH),
+				style.PaddingX(2),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Gap(2),
+				style.Radius(design.DefaultRadii.LG),
+				style.Background(p.WarnSoft),
+				style.BorderWidth(1),
+				style.BorderColor(p.Wheat.Alpha(0.45)),
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(p.Wheat.Alpha(0.22))),
+				style.Pressed(style.Opacity(0.86)),
+			).
+			OnClick(func() {
+				s.Navigate(string(RouteSettings) + "/updates")
+			}).
+			Children(func() {
+				design.Icon("update", iconSz, p.WarnInk)
+				if !compact {
+					design.EllipsisText(
+						locales.ShellUpdateManual(),
+						design.FontSans(),
+						style.FontSize(design.DefaultTypography.Size2XS.Size),
+						style.FontWeight(style.Weight(design.FontWeightRegular)),
+						style.TextColor(p.WarnInk),
+						style.MaxWidth(60),
+					)
+				}
+			})
+	}
+}
+
+func (s *Shell) renderDefaultPlaceholder(p design.Palette) {
+	myui.Box().Style(style.Grow(1), style.Padding(24)).Children(func() {
+		myui.Text(routeDisplayName(s.Route)).Style(
+			design.FontSans(),
+			style.FontSize(design.DefaultTypography.SizeXL.Size),
+			style.FontWeight(design.FontWeightMedium),
+			style.TextColor(p.Ink),
+		)
+	})
+}
+
+func routeDisplayName(r RouteID) string {
+	switch r {
+	case RouteDashboard, RouteInbox:
+		return "总览"
+	case RouteBoard:
+		return "工单"
+	case RouteProjects, RouteSessions:
+		return "项目"
+	case RouteChannels:
+		return "频道"
+	case RouteNotes:
+		return "笔记"
+	case RouteVideo, RouteMedia:
+		return "视频"
+	case RouteFarm:
+		return "农场"
+	case RouteRuntimes:
+		return "环境"
+	case RouteAgents:
+		return "队友"
+	case RouteStory:
+		return "组件"
+	case RouteSettings:
+		return "设置"
+	case RouteDevTools:
+		return "调试"
+	default:
+		return "VibeValley"
+	}
+}

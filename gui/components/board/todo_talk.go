@@ -102,9 +102,9 @@ func TodoTalkCard(p design.Palette, props TodoTalkCardProps) {
 						} else {
 							design.Icon("info", 14, fg)
 						}
-						myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+						myui.Text(title).Style(design.FontSans(), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					})
-					myui.Text(line).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.LineHeight(1.5), style.TextColor(p.Muted))
+					myui.Text(line).Style(design.FontSans(), style.FontSize(11), style.LineHeight(1.5), style.TextColor(p.Muted))
 				})
 			}
 			for _, q := range props.Questions {
@@ -151,7 +151,7 @@ func QueuedBanner(p design.Palette, props QueuedBannerProps) {
 			style.Radius(design.DefaultRadii.LG), style.Background(soft), style.BorderWidth(1), style.BorderColor(border),
 		).
 		Children(func() {
-			myui.Text(msg).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.TextColor(p.Ink))
+			myui.Text(msg).Style(design.FontSans(), style.FontSize(13), style.TextColor(p.Ink))
 			btn := design.ActionButton("Unqueue", design.ButtonSecondary, p).Label("issue-unqueue")
 			if props.Busy {
 				btn.Style(style.Opacity(0.5))
@@ -206,12 +206,12 @@ func TodoSaveBar(p design.Palette, props TodoSaveBarProps) {
 		case props.State == SaveSaving:
 			myui.Row().Label("issue-save-status").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 				design.Icon("wait", 12, p.Muted)
-				myui.Text("Saving…").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+				myui.Text("Saving…").Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted))
 			})
 		case props.State == SaveSaved && !props.Edited:
 			myui.Row().Label("issue-save-status").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 				design.Icon("check", 12, p.Leaf)
-				myui.Text("Saved").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Leaf))
+				myui.Text("Saved").Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Leaf))
 			})
 		}
 	})

@@ -7,8 +7,8 @@ package main
 import (
 	"context"
 	"errors"
-	"flag"
 	"fmt"
+	"io"
 	"log/slog"
 	"os"
 	"strconv"
@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/alecthomas/kong"
 	"github.com/egoist/mygo"
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/desktop"
@@ -268,27 +269,90 @@ func shouldRouteToCLI(args []string) bool {
 	return true
 }
 
+type desktopCLI struct {
+	Desktop     bool   `name:"desktop" help:"Launch the native desktop workbench."`
+	Channel     string `name:"channel" help:"Override release channel (dev, alpha, beta, release)."`
+	Home        string `name:"home" help:"Override VibeValley home directory."`
+	RemoteURL   string `name:"remote-url" help:"Connect to a remote VibeValley HTTP/SSE server."`
+	RemoteToken string `name:"remote-token" help:"Bearer token for remote server authentication."`
+	Route       string `name:"route" default:"/board" help:"Initial workbench route."`
+	Dark        bool   `name:"dark" help:"Start in dark theme."`
+	Fake        bool   `name:"fake" help:"Use offline fake runtime for the embedded server."`
+	Port        string `name:"port" help:"Override embedded loopback server port (0 for ephemeral)."`
+	VDPPort     string `name:"vdp-port" help:"Enable loopback VDP debug gate on this port (0 for ephemeral)."`
+}
+
+var desktopLegacyFlags = map[string]bool{
+	"desktop":      true,
+	"channel":      true,
+	"home":         true,
+	"remote-url":   true,
+	"remote-token": true,
+	"route":        true,
+	"dark":         true,
+	"fake":         true,
+	"port":         true,
+	"vdp-port":     true,
+}
+
+func normalizeDesktopArgs(args []string) []string {
+	norm := make([]string, 0, len(args))
+	stopFlags := false
+	for _, arg := range args {
+		if stopFlags {
+			norm = append(norm, arg)
+			continue
+		}
+		if arg == "--" {
+			stopFlags = true
+			norm = append(norm, arg)
+			continue
+		}
+		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && len(arg) > 2 {
+			name, rest, hasEq := strings.Cut(arg[1:], "=")
+			if desktopLegacyFlags[name] {
+				if hasEq {
+					norm = append(norm, "--"+name+"="+rest)
+				} else {
+					norm = append(norm, "--"+name)
+				}
+				continue
+			}
+		}
+		norm = append(norm, arg)
+	}
+	return norm
+}
+
 func parseDesktopFlags(args []string) (DesktopOptions, error) {
-	fs := flag.NewFlagSet("vibevalley", flag.ContinueOnError)
-	opts := DesktopOptions{NativeApp: true, AsyncBoot: true}
-	var desktopDummy bool
-	var vdpPortStr string
-	var serverPortStr string
-
-	fs.BoolVar(&desktopDummy, "desktop", false, "Launch the native desktop workbench")
-	fs.StringVar(&opts.Channel, "channel", "", "Override release channel (dev, alpha, beta, release)")
-	fs.StringVar(&opts.HomeDir, "home", "", "Override VibeValley home directory")
-	fs.StringVar(&opts.RemoteURL, "remote-url", "", "Connect to a remote VibeValley HTTP/SSE server")
-	fs.StringVar(&opts.RemoteToken, "remote-token", "", "Bearer token for remote server authentication")
-	fs.StringVar(&opts.InitialRoute, "route", "/board", "Initial workbench route")
-	fs.BoolVar(&opts.Dark, "dark", false, "Start in dark theme")
-	fs.BoolVar(&opts.FakeMode, "fake", false, "Use offline fake runtime for the embedded server")
-	fs.StringVar(&serverPortStr, "port", "", "Override embedded loopback server port (0 for ephemeral)")
-	fs.StringVar(&vdpPortStr, "vdp-port", "", "Enable loopback VDP debug gate on this port (0 for ephemeral)")
-
-	if err := fs.Parse(args); err != nil {
+	var cliCfg desktopCLI
+	parser, err := kong.New(&cliCfg,
+		kong.Name("vibevalley"),
+		kong.Description("Launch the VibeValley native desktop workbench."),
+		kong.Writers(io.Discard, io.Discard),
+		kong.Exit(func(int) {}),
+	)
+	if err != nil {
 		return DesktopOptions{}, err
 	}
+	if _, err := parser.Parse(normalizeDesktopArgs(args)); err != nil {
+		return DesktopOptions{}, err
+	}
+
+	opts := DesktopOptions{
+		Channel:      cliCfg.Channel,
+		HomeDir:      cliCfg.Home,
+		RemoteURL:    cliCfg.RemoteURL,
+		RemoteToken:  cliCfg.RemoteToken,
+		InitialRoute: cliCfg.Route,
+		Dark:         cliCfg.Dark,
+		FakeMode:     cliCfg.Fake,
+		NativeApp:    true,
+		AsyncBoot:    true,
+	}
+	serverPortStr := cliCfg.Port
+	vdpPortStr := cliCfg.VDPPort
+
 	if strings.TrimSpace(opts.Channel) != "" {
 		parsed, ok := env.ParseReleaseChannel(opts.Channel)
 		if !ok {

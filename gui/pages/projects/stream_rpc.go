@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -511,17 +510,14 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sessionID string) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionCompact.Op(), protocol.SessionCompactInput{Id: sessionID})
+	res, err := shell.CallRPC[protocol.SessionCompactResult](ctx, s, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sessionID})
 	pg.mu.Lock()
 	if err != nil {
 		pg.SessionStatusNotice = err.Error()
+	} else if res.Summary != nil && *res.Summary != "" {
+		pg.SessionStatusNotice = *res.Summary
 	} else {
-		var res protocol.SessionCompactResult
-		if json.Unmarshal(reply.Payload, &res) == nil && res.Summary != nil && *res.Summary != "" {
-			pg.SessionStatusNotice = *res.Summary
-		} else {
-			pg.SessionStatusNotice = locales.ProjectsSessionContextCompacted()
-		}
+		pg.SessionStatusNotice = locales.ProjectsSessionContextCompacted()
 	}
 	pg.mu.Unlock()
 	pg.loadSessionEventsRPC(s, sessionID)
@@ -534,21 +530,17 @@ func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeRefresh.Op(), nil)
-	if err == nil && len(reply.Payload) > 0 {
-		var runtimes []protocol.RuntimeInfo
-		if json.Unmarshal(reply.Payload, &runtimes) == nil {
-			pg.mu.Lock()
-			pg.Runtimes = runtimes
-			if rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime); rtID != "" {
-				pg.ActiveRuntime = rtID
-				if defModel != "" && !pg.UserPickedRuntime {
-					pg.ActiveModel = defModel
-				}
+	if runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, nil); err == nil {
+		pg.mu.Lock()
+		pg.Runtimes = runtimes
+		if rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime); rtID != "" {
+			pg.ActiveRuntime = rtID
+			if defModel != "" && !pg.UserPickedRuntime {
+				pg.ActiveModel = defModel
 			}
-			pg.SessionStatusNotice = fmt.Sprintf("%s (%d)", locales.ProjectsRefreshedRuntimes(), len(runtimes))
-			pg.mu.Unlock()
 		}
+		pg.SessionStatusNotice = fmt.Sprintf("%s (%d)", locales.ProjectsRefreshedRuntimes(), len(runtimes))
+		pg.mu.Unlock()
 	}
 	pg.bump(s)
 }

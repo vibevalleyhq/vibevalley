@@ -435,7 +435,7 @@ func (c *viewCtl) renderSearch() {
 		in.Label("trajectory-search")
 		in.Style(
 			style.Grow(1), style.MinWidth(0), style.Background(style.Transparent), style.TextColor(p.Ink),
-			style.Font(design.DefaultTypography.Sans), style.FontSize(12),
+			design.FontSans(), style.FontSize(12),
 		)
 		myui.Show(func() bool { return q.Get() != "" }, func() {
 			inspectorIconBtn(p, "trajectory-search-clear", "Clear search", staticIcon("close"), false, func() { q.Set("") })

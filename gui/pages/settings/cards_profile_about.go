@@ -338,7 +338,7 @@ func pathRow(p design.Palette, props DataAboutExtrasProps, dp DataPath, last boo
 		myui.Row().Style(style.Gap(6), style.Align(style.Center), style.MaxWidth(420), style.MinWidth(0)).Children(func() {
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				design.MiddlePathText(dp.Path,
-					style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted),
+					design.FontMono(), style.FontSize(11), style.TextColor(p.Muted),
 				).Label("data-path-" + key)
 			})
 			design.IconButton("copy", tr(props.Zh, "Copy path", "复制路径"), false, p).

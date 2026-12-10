@@ -186,7 +186,7 @@ func renderRichInlinesAligned(
 	}).Style(
 		style.Width(style.Percent(100)),
 		style.TextAlign(textAlign),
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(fontSize),
 		style.FixedLineHeight(lineHeight),
 		style.FontWeight(weight),

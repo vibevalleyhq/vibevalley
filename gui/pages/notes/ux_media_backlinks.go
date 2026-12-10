@@ -2,7 +2,6 @@ package notes
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -16,7 +15,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -229,17 +227,8 @@ func renderBrokenImagePlaceholderCard(p design.Palette, s *shell.Shell, st *Page
 				if s == nil {
 					return
 				}
-				if res, err := s.DispatchHostOp(context.Background(), hostproto.HostOp{Op: hostproto.HostOpPickFile}); err == nil && len(res.Payload) > 0 {
-					var paths []string
-					if json.Unmarshal(res.Payload, &paths) == nil && len(paths) > 0 {
-						st.relinkMediaBlockPathRPC(s, noteID, blockID, paths[0])
-						return
-					}
-				}
-				if platform.IsAppRunning() {
-					if picked, err := platform.PickFiles(reselectLbl, false); err == nil && len(picked) > 0 && picked[0] != "" {
-						st.relinkMediaBlockPathRPC(s, noteID, blockID, picked[0])
-					}
+				if picked, ok := s.PickFile(reselectLbl); ok {
+					st.relinkMediaBlockPathRPC(s, noteID, blockID, picked)
 				}
 			})
 			design.ActionButtonWithIcon("open", finderLbl, design.ButtonGhost, p).Label("notes-broken-img-reveal-" + blockID).OnClick(func() {
@@ -265,12 +254,8 @@ func (st *Page) scheduleNoteBacklinksLoad(s *shell.Shell, noteID string) {
 	tg := st.ensureTasksLocked()
 	st.mu.Unlock()
 	load := func() {
-		raw, err := st.callNoteRPC(s, protocol.EndpointNoteLinkList.Op(), protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
-		if err != nil || len(raw) == 0 {
-			return
-		}
-		var res protocol.EntityLinkListResult
-		if json.Unmarshal(raw, &res) != nil {
+		res, err := shell.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{EntityKind: protocol.EntityKindNote, EntityId: noteID})
+		if err != nil {
 			return
 		}
 		var items []noteBacklinkItem

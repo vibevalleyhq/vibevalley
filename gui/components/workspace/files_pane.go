@@ -243,7 +243,7 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 								}).
 								Children(func() {
 									myui.Text(lastOpen.Title).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10.5),
 										style.TextColor(p.Accent),
 										style.SingleLine(true),

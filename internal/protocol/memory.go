@@ -35,12 +35,7 @@ var AllMemoryKinds = []MemoryKind{
 }
 
 func ParseMemoryKind(s string) (MemoryKind, bool) {
-	switch MemoryKind(s) {
-	case MemoryKindNote, MemoryKindIssue, MemoryKindProfile, MemoryKindEpisode:
-		return MemoryKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMemoryKinds)
 }
 
 func (k *MemoryKind) UnmarshalJSON(data []byte) error {

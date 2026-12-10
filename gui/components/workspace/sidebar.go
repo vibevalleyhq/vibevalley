@@ -318,7 +318,7 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 									design.MiddlePathText(item.Path,
 										style.Grow(1),
 										style.MinWidth(0),
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10.5),
 										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(p.Faint),
@@ -344,7 +344,7 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 										Children(func() {
 											design.Icon("branch", 9.5, p.Faint)
 											myui.Text(truncateRunes(item.Branch, 11)).Style(
-												style.Font(design.DefaultTypography.Mono),
+												design.FontMono(),
 												style.FontSize(10),
 												style.FontWeight(design.FontWeightRegular),
 												style.TextColor(p.Muted),

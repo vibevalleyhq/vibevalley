@@ -5,7 +5,6 @@ import (
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
-	"flag"
 	"fmt"
 	"io"
 	"os"
@@ -17,26 +16,66 @@ import (
 	"strings"
 )
 
-func runPkgCLI(args []string) int {
-	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "ward pkg: expected subcommand (terminal-lib, channel-meta, next-alpha, release-manifest)")
-		return 2
+type wardPkgCmd struct {
+	TerminalLib     pkgTerminalLibCmd     `cmd:"" name:"terminal-lib" help:"Resolve terminal native library metadata from mygo-plugin.json."`
+	ChannelMeta     pkgChannelMetaCmd     `cmd:"" name:"channel-meta" help:"Resolve bundle name, bundle ID, and default version for a release channel."`
+	NextAlpha       pkgNextAlphaCmd       `cmd:"" name:"next-alpha" help:"Compute the next alpha version from an existing release.json feed."`
+	ReleaseManifest pkgReleaseManifestCmd `cmd:"" name:"release-manifest" help:"Validate a release zip and write release.json."`
+}
+
+type pkgTerminalLibCmd struct {
+	Manifest string `name:"manifest" help:"Path to mygo-plugin.json."`
+	Target   string `name:"target" help:"Target platform key (e.g. darwin-arm64)."`
+}
+
+func (c *pkgTerminalLibCmd) run() int {
+	name, sha, dlURL, err := resolveTerminalLib(c.Manifest, c.Target)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ward pkg terminal-lib: %v\n", err)
+		return 1
 	}
-	sub := args[0]
-	rest := args[1:]
-	switch sub {
-	case "terminal-lib":
-		return runPkgTerminalLib(rest)
-	case "channel-meta":
-		return runPkgChannelMeta(rest)
-	case "next-alpha":
-		return runPkgNextAlpha(rest)
-	case "release-manifest":
-		return runPkgReleaseManifest(rest)
-	default:
-		fmt.Fprintf(os.Stderr, "ward pkg: unknown subcommand %q\n", sub)
-		return 2
+	fmt.Printf("%s %s %s\n", name, sha, dlURL)
+	return 0
+}
+
+type pkgChannelMetaCmd struct {
+	MygoJSON string `name:"mygo-json" default:"mygo.json" help:"Path to mygo.json."`
+	Channel  string `name:"channel" default:"release" help:"Release channel (release|beta|alpha|dev)."`
+}
+
+func (c *pkgChannelMetaCmd) run() int {
+	meta, err := resolveChannelMeta(c.MygoJSON, c.Channel)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "ward pkg channel-meta: %v\n", err)
+		return 1
 	}
+	fmt.Printf("%s %s %s\n", meta.BundleName, meta.BundleID, meta.DefaultVersion)
+	return 0
+}
+
+type pkgNextAlphaCmd struct {
+	Feed string `name:"feed" help:"Path to existing release.json."`
+}
+
+func (c *pkgNextAlphaCmd) run() int {
+	fmt.Println(computeNextAlphaVersion(c.Feed))
+	return 0
+}
+
+type pkgReleaseManifestCmd struct {
+	Out     string `name:"out" help:"Output directory containing the zip and destination release.json."`
+	Version string `name:"version" help:"Release version."`
+	Arch    string `name:"arch" help:"Target architecture (e.g. arm64)."`
+	Zip     string `name:"zip" help:"Zip file basename inside --out."`
+	Page    string `name:"page" help:"Optional release page URL."`
+}
+
+func (c *pkgReleaseManifestCmd) run() int {
+	if err := writeReleaseManifest(c.Out, c.Version, c.Arch, c.Zip, c.Page); err != nil {
+		fmt.Fprintf(os.Stderr, "ward pkg release-manifest: %v\n", err)
+		return 1
+	}
+	return 0
 }
 
 type mygoPluginManifest struct {
@@ -47,22 +86,6 @@ type mygoPluginManifest struct {
 			URL    string `json:"url"`
 		} `json:"files"`
 	} `json:"libraries"`
-}
-
-func runPkgTerminalLib(args []string) int {
-	fs := flag.NewFlagSet("ward pkg terminal-lib", flag.ContinueOnError)
-	manifestPath := fs.String("manifest", "", "path to mygo-plugin.json")
-	target := fs.String("target", "", "target platform key (e.g. darwin-arm64)")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	name, sha, dlURL, err := resolveTerminalLib(*manifestPath, *target)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ward pkg terminal-lib: %v\n", err)
-		return 1
-	}
-	fmt.Printf("%s %s %s\n", name, sha, dlURL)
-	return 0
 }
 
 func resolveTerminalLib(manifestPath, target string) (name, sha256Hex, dlURL string, err error) {
@@ -93,22 +116,6 @@ type pkgChannelMeta struct {
 	DefaultVersion string
 }
 
-func runPkgChannelMeta(args []string) int {
-	fs := flag.NewFlagSet("ward pkg channel-meta", flag.ContinueOnError)
-	mygoJSONPath := fs.String("mygo-json", "mygo.json", "path to mygo.json")
-	channel := fs.String("channel", "release", "release channel (release|beta|alpha|dev)")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	meta, err := resolveChannelMeta(*mygoJSONPath, *channel)
-	if err != nil {
-		fmt.Fprintf(os.Stderr, "ward pkg channel-meta: %v\n", err)
-		return 1
-	}
-	fmt.Printf("%s %s %s\n", meta.BundleName, meta.BundleID, meta.DefaultVersion)
-	return 0
-}
-
 func resolveChannelMeta(mygoJSONPath, channel string) (pkgChannelMeta, error) {
 	base := "0.9.0"
 	if raw, err := os.ReadFile(mygoJSONPath); err == nil {
@@ -134,16 +141,6 @@ func resolveChannelMeta(mygoJSONPath, channel string) (pkgChannelMeta, error) {
 }
 
 var alphaVersionRe = regexp.MustCompile(`^(.+-alpha\.)(\d+)$`)
-
-func runPkgNextAlpha(args []string) int {
-	fs := flag.NewFlagSet("ward pkg next-alpha", flag.ContinueOnError)
-	feedPath := fs.String("feed", "", "path to existing release.json")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	fmt.Println(computeNextAlphaVersion(*feedPath))
-	return 0
-}
 
 func computeNextAlphaVersion(feedPath string) string {
 	const defaultAlpha = "0.0.1-alpha.1"
@@ -183,23 +180,6 @@ type pkgReleaseManifest struct {
 	Notes   []string          `json:"notes"`
 	Page    string            `json:"page"`
 	Builds  []pkgReleaseBuild `json:"builds"`
-}
-
-func runPkgReleaseManifest(args []string) int {
-	fs := flag.NewFlagSet("ward pkg release-manifest", flag.ContinueOnError)
-	outDir := fs.String("out", "", "output directory containing the zip and destination release.json")
-	version := fs.String("version", "", "release version")
-	arch := fs.String("arch", "", "target architecture (e.g. arm64)")
-	zipName := fs.String("zip", "", "zip file basename inside -out")
-	page := fs.String("page", "", "optional release page URL")
-	if err := fs.Parse(args); err != nil {
-		return 2
-	}
-	if err := writeReleaseManifest(*outDir, *version, *arch, *zipName, *page); err != nil {
-		fmt.Fprintf(os.Stderr, "ward pkg release-manifest: %v\n", err)
-		return 1
-	}
-	return 0
 }
 
 func validateReleaseZip(zipPath string) error {

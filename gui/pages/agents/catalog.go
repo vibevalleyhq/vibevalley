@@ -429,13 +429,8 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 	complete := func() {
 		final := placeholder
 		final.Id = fmt.Sprintf("%s-%d", tpl.Id, n)
-		if s != nil && s.Bridge != nil {
-			if reply, err := s.Bridge.Call(context.Background(), "agent.template.install", req); err == nil && len(reply.Payload) > 0 {
-				var got protocol.Agent
-				if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
-					final = got
-				}
-			}
+		if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentTemplateInstall, req); err == nil && got.Id != "" {
+			final = got
 		}
 		st.mu.Lock()
 		replaced := false
@@ -489,13 +484,8 @@ func restoreDeletedAgentFromJSON(s *shell.Shell, st *Page, cachedJSON []byte) {
 	if err := json.Unmarshal(cachedJSON, &ag); err != nil || ag.Id == "" {
 		return
 	}
-	if s != nil && s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointAgentCreate.Op(), ag); err == nil && len(reply.Payload) > 0 {
-			var got protocol.Agent
-			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
-				ag = got
-			}
-		}
+	if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentCreate, ag); err == nil && got.Id != "" {
+		ag = got
 	}
 	st.mu.Lock()
 	exists := false

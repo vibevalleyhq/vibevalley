@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"encoding/json"
 	"fmt"
 	"time"
 
@@ -9,7 +8,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -26,15 +24,13 @@ func (pg *Page) ConnectorClearOutbox(s *shell.Shell, connectorID string, keepLat
 	var out protocol.ConnectorOutboxClearResult
 	var retErr error
 	zh := s.Locale != protocol.LocaleEn
-	s.RunRPCAsync("connector-clear-outbox-"+connectorID, 5*time.Second, protocol.EndpointConnectorOutboxClear.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "connector-clear-outbox-"+connectorID, 5*time.Second, protocol.EndpointConnectorOutboxClear, req, func(res protocol.ConnectorOutboxClearResult, err error) {
 		if err != nil {
 			retErr = err
 			pg.setSettingsNotice(s, err, "")
 			return
 		}
-		if len(reply.Payload) > 0 {
-			_ = json.Unmarshal(reply.Payload, &out)
-		}
+		out = res
 		pg.recordClearedOutboxPending(s, connectorID, out.Pending)
 		okMsg := fmt.Sprintf("Cleared %d undelivered message(s)", out.Dropped)
 		if zh {
@@ -59,17 +55,12 @@ func (pg *Page) LoadConnectorOutboxSettings(s *shell.Shell) {
 	st.loading = true
 	pg.outboxMu.Unlock()
 
-	s.RunRPCAsync("connector-outbox-settings-load", 5*time.Second, protocol.EndpointSettingGet.Op(), nil, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "connector-outbox-settings-load", 5*time.Second, protocol.EndpointSettingGet, nil, func(status protocol.SettingsStatus, err error) {
 		pg.outboxMu.Lock()
 		st.loading = false
 		st.loaded = true
-		if err == nil && len(reply.Payload) > 0 {
-			var status protocol.SettingsStatus
-			if json.Unmarshal(reply.Payload, &status) == nil {
-				if status.ConnectorOutbox.MaxPending > 0 {
-					st.cfg = status.ConnectorOutbox
-				}
-			}
+		if err == nil && status.ConnectorOutbox.MaxPending > 0 {
+			st.cfg = status.ConnectorOutbox
 		}
 		pg.outboxMu.Unlock()
 		s.Bump()
@@ -92,16 +83,13 @@ func (pg *Page) UpdateConnectorOutboxSettings(s *shell.Shell, cfg protocol.Conne
 	zh := s.Locale != protocol.LocaleEn
 	var retErr error
 	cp := cfg
-	s.RunRPCAsync("connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
+	shell.CallRPCAsync(s, "connector-outbox-settings-save", 5*time.Second, protocol.EndpointSettingUpdate, protocol.SettingsUpdate{
 		ConnectorOutbox: &cp,
-	}, func(reply bridge.CallReply, err error) {
+	}, func(status protocol.SettingsStatus, err error) {
 		pg.outboxMu.Lock()
 		st.saving = false
-		if err == nil && len(reply.Payload) > 0 {
-			var status protocol.SettingsStatus
-			if json.Unmarshal(reply.Payload, &status) == nil && status.ConnectorOutbox.MaxPending > 0 {
-				st.cfg = status.ConnectorOutbox
-			}
+		if err == nil && status.ConnectorOutbox.MaxPending > 0 {
+			st.cfg = status.ConnectorOutbox
 		}
 		pg.outboxMu.Unlock()
 		retErr = err
@@ -239,7 +227,7 @@ func (pg *Page) renderConnectorPendingRow(s *shell.Shell, p design.Palette, conn
 		myui.Textf("%s: %d", locales.SettingsWeixinPending(), effPending).
 			Label("connector-pending-count-"+connectorID).
 			Style(
-				style.Font(design.DefaultTypography.Mono),
+				design.FontMono(),
 				style.FontSize(12),
 				style.TextColor(p.Muted),
 			)

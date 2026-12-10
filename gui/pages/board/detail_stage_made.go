@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"strings"
@@ -330,8 +329,8 @@ func (pg *Page) renderActiveMadeAndActivity(
 				).Children(func() {
 					for _, cf := range ch.Files {
 						myui.Row().Style(style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text(cf.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
-							myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text(cf.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
+							myui.Textf("+%d -%d", cf.Added, cf.Removed).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 						})
 					}
 				})
@@ -391,7 +390,7 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, b
 	}
 	myui.Column().Label("issue-sub-issues-section").Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 		myui.Textf("%s (%d)", locales.BoardSubIssues(), len(subs)).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+			design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 		for _, sub := range subs {
 			subCopy := sub
 			myui.ButtonBase().
@@ -406,9 +405,9 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, b
 				Children(func() {
 					bizboard.StatusMark(string(normalizeBoardStatus(subCopy.Status)), 13, p)
 					myui.Textf("#%d", subCopy.Number).Style(
-						style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.NoShrink(true))
+						design.FontMono(), style.FontSize(11), style.TextColor(p.Faint), style.NoShrink(true))
 					design.EllipsisText(subCopy.Title,
-						style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+						style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(p.Ink))
 				})
 		}
 	})
@@ -449,15 +448,11 @@ func (pg *Page) LoadRunEvents(s *shell.Shell, sessionID, runID string) {
 		r := runID
 		runPtr = &r
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+	page, err := shell.CallRPC[protocol.SessionEventPage](context.Background(), s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:  sessionID,
 		Run: runPtr,
 	})
-	if err != nil || len(raw.Payload) == 0 {
-		return
-	}
-	var page protocol.SessionEventPage
-	if json.Unmarshal(raw.Payload, &page) != nil {
+	if err != nil {
 		return
 	}
 	ex := pg.ensureExtra()

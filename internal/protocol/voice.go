@@ -19,12 +19,7 @@ var AllCallStates = []CallState{
 }
 
 func ParseCallState(s string) (CallState, bool) {
-	switch CallState(s) {
-	case CallStateIdle, CallStateConnecting, CallStateLive, CallStateEnding, CallStateError:
-		return CallState(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCallStates)
 }
 
 func (c *CallState) UnmarshalJSON(data []byte) error {

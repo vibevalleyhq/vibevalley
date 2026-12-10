@@ -398,7 +398,7 @@ func renderContextUsagePill(p design.Palette, props ContextUsageBarProps) {
 			if high {
 				design.Icon("warn", 11, fg)
 			}
-			myui.Textf("%d%%", pct).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(fg), style.SingleLine(true))
+			myui.Textf("%d%%", pct).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(fg), style.SingleLine(true))
 		})
 }
 

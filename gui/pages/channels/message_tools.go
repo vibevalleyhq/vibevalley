@@ -20,7 +20,7 @@ import (
 var (
 	channelInlineRefRe     = regexp.MustCompile(`(#[0-9]+|@[a-zA-Z0-9_\-\p{Han}]+)`)
 	shikiCodeSpanBaseStyle = style.Of(
-		style.Font(design.DefaultTypography.Mono),
+		design.FontMono(),
 		style.FontSize(12.5),
 	)
 )
@@ -146,7 +146,7 @@ func (pg *Page) RenderShikiCodeCard(s *shell.Shell, p design.Palette, blockKey, 
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Textf("%s · %d %s", langLabel, len(codeLines), locales.ChannelsLines()).Style(
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
@@ -246,7 +246,7 @@ func (pg *Page) RenderChannelEditBox(s *shell.Shell, p design.Palette, msg Messa
 					style.Padding(0),
 					style.Background(style.Transparent),
 					style.BorderWidth(0),
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13.5),
 					style.TextColor(p.Ink),
 				)

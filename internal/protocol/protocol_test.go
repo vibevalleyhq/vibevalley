@@ -289,12 +289,6 @@ func TestEndpointsNativeAndSubscriptionsExhaustive(t *testing.T) {
 			t.Fatalf("duplicate endpoint %s", ep.Op)
 		}
 		seen[ep.Op] = true
-		res := id.Resources()
-		for _, pat := range append(append([]string(nil), res.Reads...), res.Writes...) {
-			if _, err := ParseResourcePattern(pat); err != nil {
-				t.Fatalf("invalid resource pattern %q on %s: %v", pat, ep.Op, err)
-			}
-		}
 	}
 
 	if len(AllNativeEndpointIds) != len(NativeEndpoints) {

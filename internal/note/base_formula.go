@@ -186,11 +186,15 @@ type baseFormulaEnv struct {
 	row    *protocol.BaseRow
 }
 
-func (e *baseFormulaEnv) Num(n float64) formulaVal  { return formulaVal{kind: formulaValNumber, number: n} }
-func (e *baseFormulaEnv) Str(s string) formulaVal   { return formulaVal{kind: formulaValText, text: s} }
-func (e *baseFormulaEnv) Bool(b bool) formulaVal    { return formulaVal{kind: formulaValBool, boolV: b} }
-func (e *baseFormulaEnv) AsBool(v formulaVal) bool  { return v.asBool() }
-func (e *baseFormulaEnv) Not(v formulaVal) formulaVal { return formulaVal{kind: formulaValBool, boolV: !v.asBool()} }
+func (e *baseFormulaEnv) Num(n float64) formulaVal {
+	return formulaVal{kind: formulaValNumber, number: n}
+}
+func (e *baseFormulaEnv) Str(s string) formulaVal  { return formulaVal{kind: formulaValText, text: s} }
+func (e *baseFormulaEnv) Bool(b bool) formulaVal   { return formulaVal{kind: formulaValBool, boolV: b} }
+func (e *baseFormulaEnv) AsBool(v formulaVal) bool { return v.asBool() }
+func (e *baseFormulaEnv) Not(v formulaVal) formulaVal {
+	return formulaVal{kind: formulaValBool, boolV: !v.asBool()}
+}
 
 func (e *baseFormulaEnv) Col(key formulaVal) formulaVal {
 	return e.lookup.resolveCell(key.text, e.row)
@@ -246,12 +250,24 @@ func (e *baseFormulaEnv) arith(op string, a, b formulaVal) (formulaVal, error) {
 	return formulaVal{kind: formulaValNumber, number: out}, nil
 }
 
-func (e *baseFormulaEnv) Eq(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) == 0) }
-func (e *baseFormulaEnv) Neq(a, b formulaVal) formulaVal { return e.Bool(compareFormulaValues(a, b) != 0) }
-func (e *baseFormulaEnv) Lt(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) < 0) }
-func (e *baseFormulaEnv) Le(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) <= 0) }
-func (e *baseFormulaEnv) Gt(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) > 0) }
-func (e *baseFormulaEnv) Ge(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) >= 0) }
+func (e *baseFormulaEnv) Eq(a, b formulaVal) formulaVal {
+	return e.Bool(compareFormulaValues(a, b) == 0)
+}
+func (e *baseFormulaEnv) Neq(a, b formulaVal) formulaVal {
+	return e.Bool(compareFormulaValues(a, b) != 0)
+}
+func (e *baseFormulaEnv) Lt(a, b formulaVal) formulaVal {
+	return e.Bool(compareFormulaValues(a, b) < 0)
+}
+func (e *baseFormulaEnv) Le(a, b formulaVal) formulaVal {
+	return e.Bool(compareFormulaValues(a, b) <= 0)
+}
+func (e *baseFormulaEnv) Gt(a, b formulaVal) formulaVal {
+	return e.Bool(compareFormulaValues(a, b) > 0)
+}
+func (e *baseFormulaEnv) Ge(a, b formulaVal) formulaVal {
+	return e.Bool(compareFormulaValues(a, b) >= 0)
+}
 
 func (e *baseFormulaEnv) Concat(args ...formulaVal) formulaVal {
 	var sb strings.Builder

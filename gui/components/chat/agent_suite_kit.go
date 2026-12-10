@@ -38,33 +38,33 @@ var (
 		style.BorderWidth(1),
 	)
 	agentTitleAttrs = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(design.DefaultTypography.SizeSM.Size),
 		style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
 		style.FontWeight(design.FontWeightMedium),
 		style.SingleLine(true),
 	)
 	agentLabelAttrs = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(design.DefaultTypography.SizeXS.Size),
 		style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
 		style.FontWeight(design.FontWeightRegular),
 		style.SingleLine(true),
 	)
 	agentBodyAttrs = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(design.DefaultTypography.SizeXS.Size),
 		style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
 	)
 	agentCaptionAttrs = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(design.DefaultTypography.Size2XS.Size),
 		style.LineHeight(design.DefaultTypography.Size2XS.LineHeight),
 		style.FontFeatures("tnum"),
 		style.SingleLine(true),
 	)
 	agentMonoAttrs = style.Of(
-		style.Font(design.DefaultTypography.Mono),
+		design.FontMono(),
 		style.FontSize(design.DefaultTypography.Size2XS.Size),
 		style.LineHeight(design.DefaultTypography.Size2XS.LineHeight),
 		style.FontFeatures("tnum"),

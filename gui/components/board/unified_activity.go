@@ -58,7 +58,7 @@ type UnifiedActivityProps struct {
 
 func uaTxt(c style.Color, size float32, weight int) style.Attr {
 	attrs := []style.Attr{
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(size),
 		style.FontWeight(weight),
 		style.TextColor(c),
@@ -253,7 +253,7 @@ func uaFoldRow(p design.Palette, row UnifiedActivityRow, hasNext bool, expand fu
 
 func uaMomentText(props UnifiedActivityProps, at int64, p design.Palette) {
 	myui.Text(UnifiedShortMoment(at, props.NowMs, props.Loc)).Style(
-		style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true),
+		design.FontMono(), style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true),
 	)
 }
 
@@ -310,7 +310,7 @@ func uaMilestoneRow(p design.Palette, props UnifiedActivityProps, item UnifiedAc
 					if showSteps && item.Run != nil {
 						myui.Text(UnifiedRunMeta(*item.Run, props.NowMs)).
 							Label("issue-activity-run-meta-"+runID).
-							Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true))
+							Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true))
 					}
 					if showSteps && props.OnOpenRun != nil {
 						design.ActionButton("Open run", design.ButtonGhost, p).
@@ -429,7 +429,7 @@ func uaAttachments(p design.Palette, props UnifiedActivityProps, c protocol.Issu
 			isImage := strings.HasPrefix(a.Type, "image/")
 			myui.Column().Style(style.Gap(2)).Children(func() {
 				myui.Textf("%s · %s", a.Name, FormatHumanBytes(a.Size)).Style(
-					style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint),
+					design.FontMono(), style.FontSize(10), style.TextColor(p.Faint),
 				)
 				if isImage && props.AcceptanceEnabled && props.OnPickBeforeShot != nil {
 					myui.ButtonBase().

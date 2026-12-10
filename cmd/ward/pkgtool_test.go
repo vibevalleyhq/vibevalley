@@ -118,4 +118,27 @@ func TestPkgToolHelpers(t *testing.T) {
 	if _, statErr := os.Stat(filepath.Join(badDir, "release.json")); !os.IsNotExist(statErr) {
 		t.Fatalf("release.json must not be written when archive fails validation")
 	}
+
+	// 6. Kong CLI dispatch supports both legacy single-dash and standard double-dash flags.
+	if code := runCLI([]string{"pkg", "channel-meta", "-mygo-json", mygoJSON, "-channel", "release"}); code != 0 {
+		t.Fatalf("legacy pkg channel-meta failed with exit %d", code)
+	}
+	if code := runCLI([]string{"pkg", "channel-meta", "--mygo-json=" + mygoJSON, "--channel=beta"}); code != 0 {
+		t.Fatalf("double-dash pkg channel-meta failed with exit %d", code)
+	}
+	if code := runCLI([]string{"pkg", "terminal-lib", "-manifest", manifestPath, "-target", "darwin-arm64"}); code != 0 {
+		t.Fatalf("legacy pkg terminal-lib failed with exit %d", code)
+	}
+	if code := runCLI([]string{"pkg", "terminal-lib", "--manifest", manifestPath, "--target", "darwin-arm64"}); code != 0 {
+		t.Fatalf("double-dash pkg terminal-lib failed with exit %d", code)
+	}
+	if code := runCLI([]string{"pkg", "next-alpha", "-feed", feedPath}); code != 0 {
+		t.Fatalf("legacy pkg next-alpha failed with exit %d", code)
+	}
+	if code := runCLI([]string{"pkg"}); code != 2 {
+		t.Fatalf("expected exit 2 for missing pkg subcommand, got %d", code)
+	}
+	if code := runCLI([]string{"nonexistent-subcmd"}); code != 2 {
+		t.Fatalf("expected exit 2 for unknown subcommand, got %d", code)
+	}
 }

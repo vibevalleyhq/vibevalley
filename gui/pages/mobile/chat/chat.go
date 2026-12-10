@@ -4,7 +4,6 @@ package chat
 
 import (
 	"context"
-	"encoding/json"
 	"slices"
 	"strings"
 
@@ -14,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/gui/widgets"
@@ -175,14 +175,10 @@ func (sc *Screen) Render(s *shell.Shell) {
 
 func (sc *Screen) loadMessages(s *shell.Shell, channelID string) {
 	_ = s.Tasks.Go("mobile-chat-list", func(ctx context.Context) {
-		rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointChannelMessageList.Op(), protocol.ChannelMessageListInput{
+		list, err := bridge.CallEndpoint[[]protocol.ChatMessage](ctx, s.Store.Bridge, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
 			Id: channelID,
 		})
 		if err != nil {
-			return
-		}
-		var list []protocol.ChatMessage
-		if json.Unmarshal(rep.Payload, &list) != nil {
 			return
 		}
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI

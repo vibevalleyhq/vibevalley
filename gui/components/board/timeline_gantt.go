@@ -258,7 +258,7 @@ func (c *tgCtx) treeRow(r TimelineRow) {
 			}
 			StatusMark(r.Status, 13, p)
 			tgText(fmt.Sprintf("#%d", r.Number), 10, 400, p.Faint, false).Style(style.NoShrink(true))
-			design.EllipsisText(r.Title, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+			design.EllipsisText(r.Title, style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 			if len(r.BlockedBy) > 0 {
 				c.blockerLock(r)
 			}
@@ -420,7 +420,7 @@ func (c *tgCtx) lane(i int, r TimelineRow) {
 						if !lbl.ShowNumberInside {
 							tgText(fmt.Sprintf("#%d", r.Number), 10, 500, p.Faint, false).Style(style.NoShrink(true))
 						}
-						design.EllipsisText(r.Title, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+						design.EllipsisText(r.Title, style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 					})
 			}
 			myui.Show(func() bool { ds := c.drag.Get(); return ds.ID == r.ID && ds.Mode != "" }, func() {
@@ -437,7 +437,7 @@ func (c *tgCtx) lane(i int, r TimelineRow) {
 								return tgDateSpan(res.StartMs, res.EndMs)
 							}
 							return ""
-						}).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Ink), style.SingleLine(true))
+						}).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Ink), style.SingleLine(true))
 					})
 			})
 		})
@@ -554,7 +554,7 @@ func (c *tgCtx) bar(r TimelineRow, top float32, lbl TimelineBarLabel) {
 				tgText(fmt.Sprintf("#%d", r.Number), 10, 500, p.Ink, false).Style(style.NoShrink(true))
 			}
 			if lbl.ShowTitleInside {
-				design.EllipsisText(r.Title, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+				design.EllipsisText(r.Title, style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 			}
 			c.handle(r, d, TimelineDragResizeStart)
 			c.handle(r, d, TimelineDragResizeEnd)
@@ -621,7 +621,7 @@ func (c *tgCtx) drawerItem(it TimelineUnscheduledItem, startMs, dueMs int64) {
 				Children(func() {
 					StatusMark(it.Status, 13, p)
 					tgText(fmt.Sprintf("#%d", it.Number), 10, 400, p.Faint, false).Style(style.NoShrink(true))
-					design.EllipsisText(it.Title, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+					design.EllipsisText(it.Title, style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 				})
 			design.ActionButtonWithIcon("calendar", "Schedule Today", design.ButtonGhost, p).Label("timeline-schedule-today-" + it.ID).OnClick(func() {
 				if c.props.OnScheduleToday != nil {

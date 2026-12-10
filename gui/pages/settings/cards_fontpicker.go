@@ -275,7 +275,7 @@ func FontSpecimen(p design.Palette, props AppearancePanelProps) {
 				})
 				myui.Text(tr(props.Zh, "The quick brown fox jumps over the lazy dog. 1234567890", "敏捷的棕色狐狸跳过了懒狗。1234567890")).
 					Label("specimen-ui-text").
-					Style(style.Font(design.DefaultTypography.Sans), style.FontSize(uiSize), style.TextColor(p.Ink))
+					Style(design.FontSans(), style.FontSize(uiSize), style.TextColor(p.Ink))
 			})
 		myui.Column().
 			Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(6), style.Background(p.Side)).

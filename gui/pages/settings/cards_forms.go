@@ -44,7 +44,7 @@ func (bs BoolSource) Bind(key string) *myui.Signal[bool] {
 
 func caption(p design.Palette, text string, size float32, weight int, c style.Color) myui.Element {
 	return myui.Text(text).Style(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(size),
 		style.FontWeight(weight),
 		style.TextColor(c),
@@ -53,7 +53,7 @@ func caption(p design.Palette, text string, size float32, weight int, c style.Co
 
 func mono(p design.Palette, text string, size float32, c style.Color) myui.Element {
 	return myui.Text(text).Style(
-		style.Font(design.DefaultTypography.Mono),
+		design.FontMono(),
 		style.FontSize(size),
 		style.FontWeight(design.FontWeightRegular),
 		style.TextColor(c),
@@ -217,7 +217,7 @@ func KeyRow(p design.Palette, props KeyRowProps) {
 				design.TextField(props.Draft, props.Placeholder, p).
 					Password(true).
 					Label(id).
-					Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono))
+					Style(style.Grow(1), style.MinWidth(0), design.FontMono())
 			}
 			if has && props.OnRemove != nil {
 				txt := tr(props.Zh, "Remove", "移除")

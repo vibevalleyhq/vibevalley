@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -50,18 +49,12 @@ func (pg *Page) shiftIssueScheduleDays(s *shell.Shell, iss protocol.Issue, delta
 
 func (pg *Page) fetchIssueMeta(s *shell.Shell, issueID protocol.IssueId) (*protocol.IssueTimeline, *protocol.Changes) {
 	var tlPtr *protocol.IssueTimeline
-	if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTimelineGet.Op(), protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil && len(raw.Payload) > 0 {
-		var tl protocol.IssueTimeline
-		if json.Unmarshal(raw.Payload, &tl) == nil {
-			tlPtr = &tl
-		}
+	if tl, err := shell.CallRPC[protocol.IssueTimeline](context.Background(), s, protocol.EndpointIssueTimelineGet, protocol.IssueTimelineGetInput{Id: string(issueID)}); err == nil {
+		tlPtr = &tl
 	}
 	var chPtr *protocol.Changes
-	if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueDiffGet.Op(), protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil && len(raw.Payload) > 0 {
-		var ch protocol.Changes
-		if json.Unmarshal(raw.Payload, &ch) == nil {
-			chPtr = &ch
-		}
+	if ch, err := shell.CallRPC[protocol.Changes](context.Background(), s, protocol.EndpointIssueDiffGet, protocol.IssueDiffGetInput{Id: string(issueID)}); err == nil {
+		chPtr = &ch
 	}
 	return tlPtr, chPtr
 }
@@ -86,27 +79,24 @@ func (pg *Page) ensureBoardCommentsLoaded(s *shell.Shell, issueID protocol.Issue
 	tg.Go("board-comments-"+string(issueID), func(ctx context.Context) {
 		callCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		raw, err := s.Bridge.Call(callCtx, protocol.EndpointIssueCommentList.Op(), protocol.IssueCommentListInput{Id: string(issueID)})
+		items, err := shell.CallRPC[[]protocol.IssueComment](callCtx, s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
 		pg.extraMu.Lock()
 		delete(ex.commentsLoading, issueID)
 		ex.commentsLoaded[issueID] = true
-		if err == nil && len(raw.Payload) > 0 {
-			var items []protocol.IssueComment
-			if json.Unmarshal(raw.Payload, &items) == nil && len(items) > 0 {
-				merged := make([]boardCommentItem, 0, len(items))
-				for _, c := range items {
-					author := strings.TrimSpace(c.Author.Id)
-					if author == "" {
-						author = "user"
-					}
-					merged = append(merged, boardCommentItem{
-						Author: author,
-						Text:   c.Body,
-						At:     time.UnixMilli(c.CreatedAt),
-					})
+		if err == nil && len(items) > 0 {
+			merged := make([]boardCommentItem, 0, len(items))
+			for _, c := range items {
+				author := strings.TrimSpace(c.Author.Id)
+				if author == "" {
+					author = "user"
 				}
-				ex.localComments[issueID] = merged
+				merged = append(merged, boardCommentItem{
+					Author: author,
+					Text:   c.Body,
+					At:     time.UnixMilli(c.CreatedAt),
+				})
 			}
+			ex.localComments[issueID] = merged
 		}
 		pg.extraMu.Unlock()
 		s.WakeFromBackground()
@@ -179,16 +169,12 @@ func (pg *Page) LoadBoardTriage(s *shell.Shell) {
 		return
 	}
 	ex := pg.ensureExtra()
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTriageList.Op(), struct{}{})
-	if err == nil && len(raw.Payload) > 0 {
-		var items []protocol.BacklogTriageSuggestion
-		if json.Unmarshal(raw.Payload, &items) == nil {
-			pg.extraMu.Lock()
-			ex.triageItems = items
-			ex.triageLoaded = true
-			pg.extraMu.Unlock()
-			ex.bumpChrome(s)
-		}
+	if items, err := shell.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{}); err == nil {
+		pg.extraMu.Lock()
+		ex.triageItems = items
+		ex.triageLoaded = true
+		pg.extraMu.Unlock()
+		ex.bumpChrome(s)
 	}
 }
 
@@ -210,15 +196,12 @@ func (pg *Page) scheduleBoardTriageLoad(s *shell.Shell) {
 	pg.extraMu.Unlock()
 
 	tg.Go("board-triage-list", func(_ context.Context) {
-		raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueTriageList.Op(), struct{}{})
+		items, err := shell.CallRPC[[]protocol.BacklogTriageSuggestion](context.Background(), s, protocol.EndpointIssueTriageList, struct{}{})
 		pg.extraMu.Lock()
 		ex.triageLoading = false
 		ex.triageLoaded = true
-		if err == nil && len(raw.Payload) > 0 {
-			var items []protocol.BacklogTriageSuggestion
-			if json.Unmarshal(raw.Payload, &items) == nil {
-				ex.triageItems = items
-			}
+		if err == nil {
+			ex.triageItems = items
 		}
 		pg.extraMu.Unlock()
 		if s.Host != nil && s.Host.MainWindow() != nil {

@@ -98,7 +98,7 @@ func Preview(p design.Palette, props PreviewProps) {
 						Style(style.Width(style.Percent(100)), style.Padding(10)).
 						Children(func() {
 							myui.Text(body).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(11.5),
 								style.TextColor(col),
 							)

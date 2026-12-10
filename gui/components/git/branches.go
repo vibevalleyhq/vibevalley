@@ -76,7 +76,7 @@ func BranchesPane(p design.Palette, props BranchesPaneProps) {
 				myui.Column().Style(style.Gap(3)).Children(func() {
 					myui.Textf("%s (%d)", locales.ProjectsLocalBranches(), len(localBranches)).Style(
 						style.Padding(0, 4, 2, 4),
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(11),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Faint),
@@ -116,7 +116,7 @@ func BranchesPane(p design.Palette, props BranchesPaneProps) {
 								design.Text(b.Name, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 								if b.Upstream != "" {
 									myui.Text(b.Upstream).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10.5),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
@@ -131,7 +131,7 @@ func BranchesPane(p design.Palette, props BranchesPaneProps) {
 					myui.Column().Style(style.Gap(3)).Children(func() {
 						myui.Textf("%s (%d)", locales.ProjectsWorktrees(), len(props.Worktrees)).Style(
 							style.Padding(0, 4, 2, 4),
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Faint),
@@ -175,7 +175,7 @@ func BranchesPane(p design.Palette, props BranchesPaneProps) {
 									design.MiddlePathText(wItem.Path,
 										style.Width(style.Percent(100)),
 										style.MinWidth(0),
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10.5),
 										style.TextColor(p.Faint),
 									)
@@ -189,7 +189,7 @@ func BranchesPane(p design.Palette, props BranchesPaneProps) {
 					myui.Column().Style(style.Gap(2)).Children(func() {
 						myui.Textf("%s (%d)", locales.ProjectsRemoteBranches(), len(remoteBranches)).Style(
 							style.Padding(0, 4, 2, 4),
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Faint),

@@ -2,7 +2,6 @@ package shell_test
 
 import (
 	"archive/zip"
-	"context"
 	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
@@ -341,48 +340,7 @@ func TestPapertrailsDefaultLightShellAndRailNavigation(t *testing.T) {
 	}
 }
 
-func TestDispatchHostOpCoversAll55Ops(t *testing.T) {
-	sh := shell.NewShell(bridge.NewBridge(nil), platform.NewHost(), false)
-	ctx := context.Background()
-
-	res, err := sh.DispatchHostOp(ctx, hostproto.HostOp{
-		Op:     hostproto.HostOpSha256,
-		Sha256: &hostproto.HostSha256Payload{Text: "hello"},
-	})
-	if err != nil || !res.OK {
-		t.Fatalf("host.sha256 failed: %+v err=%v", res, err)
-	}
-
-	callID := "call-1"
-	res, err = sh.DispatchHostOp(ctx, hostproto.HostOp{
-		Op:        hostproto.HostOpVoiceStart,
-		IdPayload: &hostproto.HostIdPayload{ID: &callID},
-	})
-	if err != nil || !res.OK || !sh.Voice.Snapshot().Active {
-		t.Fatalf("host.voiceStart failed: %+v err=%v", res, err)
-	}
-
-	skipDialog := map[hostproto.HostOpName]bool{
-		hostproto.HostOpPickFile:      true,
-		hostproto.HostOpPickFolder:    true,
-		hostproto.HostOpSaveFile:      true,
-		hostproto.HostOpReadFile:      true,
-		hostproto.HostOpAppletInstall: true,
-		hostproto.HostOpAppletOpen:    true,
-	}
-	for _, ep := range protocol.HostEndpoints {
-		name := hostproto.HostOpName(ep.Op)
-		if skipDialog[name] {
-			continue
-		}
-		_, err := sh.DispatchHostOp(ctx, hostproto.HostOp{Op: name})
-		if err != nil {
-			t.Fatalf("DispatchHostOp(%s) returned error: %v", name, err)
-		}
-	}
-}
-
-func TestShellUpdaterCheckInstallAndHostOp(t *testing.T) {
+func TestShellUpdaterCheckAndInstall(t *testing.T) {
 	tmp := t.TempDir()
 	bundleDir := filepath.Join(tmp, "apps", "VibeValley-Alpha.app")
 	_ = os.MkdirAll(filepath.Join(bundleDir, "Contents"), 0o755)
@@ -435,11 +393,7 @@ func TestShellUpdaterCheckInstallAndHostOp(t *testing.T) {
 	var quitCalled atomic.Bool
 	sh.OnQuit = func() { quitCalled.Store(true) }
 
-	ctx := context.Background()
-	res, err := sh.DispatchHostOp(ctx, hostproto.HostOp{Op: hostproto.HostOpUpdateCheck})
-	if err != nil || !res.OK {
-		t.Fatalf("host.updateCheck failed: %+v err=%v", res, err)
-	}
+	sh.CheckForUpdates()
 
 	deadline := time.Now().Add(5 * time.Second)
 	for time.Now().Before(deadline) {
@@ -452,14 +406,7 @@ func TestShellUpdaterCheckInstallAndHostOp(t *testing.T) {
 		t.Fatalf("expected UpdateReady 0.0.1-alpha.2, got %+v", got)
 	}
 
-	stateRes, err := sh.DispatchHostOp(ctx, hostproto.HostOp{Op: hostproto.HostOpUpdateState})
-	if err != nil || !stateRes.OK {
-		t.Fatalf("host.updateState failed: %+v err=%v", stateRes, err)
-	}
-	var wire hostproto.UpdateState
-	if err := json.Unmarshal(stateRes.Payload, &wire); err != nil {
-		t.Fatalf("unmarshal hostproto.UpdateState: %v", err)
-	}
+	wire := sh.UpdateSnapshot().ToProtocol()
 	if wire.Tag != hostproto.UpdateStateTagReady || wire.Ready == nil || wire.Ready.Next != "0.0.1-alpha.2" {
 		t.Fatalf("unexpected wire state: %+v", wire)
 	}
@@ -469,14 +416,13 @@ func TestShellUpdaterCheckInstallAndHostOp(t *testing.T) {
 		t.Fatal(err)
 	}
 	upd.WaitPID = waiter.Process.Pid
-	installRes, err := sh.DispatchHostOp(ctx, hostproto.HostOp{Op: hostproto.HostOpUpdateInstall})
-	if err != nil || !installRes.OK {
+	if err := sh.InstallUpdateAndRestart(); err != nil {
 		_ = waiter.Process.Kill()
-		t.Fatalf("host.updateInstall failed: %+v err=%v", installRes, err)
+		t.Fatalf("InstallUpdateAndRestart failed: %v", err)
 	}
 	_ = waiter.Wait()
 	if !quitCalled.Load() {
-		t.Fatalf("expected host.updateInstall to invoke OnQuit for relaunch")
+		t.Fatalf("expected InstallUpdateAndRestart to invoke OnQuit for relaunch")
 	}
 }
 

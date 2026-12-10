@@ -30,43 +30,27 @@ func assertRoundTripRaw[T any](t *testing.T, label string, raw []byte) {
 	}
 }
 
-func TestHostActionsAndOpsRoundTrip(t *testing.T) {
-	actions := []string{
-		`{"type":"activate_project","id":3}`,
-		`{"type":"activate_path","path":"/tmp/repo"}`,
-		`{"type":"stage","paths":["a.rs","b/c.rs"]}`,
-		`{"type":"search","query":"fn"}`,
-		`{"type":"search","query":"fn","regex":true,"case_sensitive":true}`,
-		`{"type":"applied","topic":"rail","rev":4}`,
-		`{"type":"show_panel","panel":"git"}`,
-		`{"type":"openFarm","repo":"demo"}`,
-		`{"type":"openRepoMap"}`,
-		`{"type":"openTree"}`,
-		`{"type":"new_chat_at","path":"/tmp/repo","runtime":"antigravity"}`,
-		`{"type":"open_file_adjacent","path":"src/lib.rs","line":42}`,
-		`{"type":"open_diff_adjacent","path":"src/lib.rs","staged":true}`,
-		`{"type":"bind_chat_session","tab_id":7,"session_id":"s1","runtime":"claude"}`,
-		`{"type":"toggle_devtools"}`,
-		`{"type":"detach_devtools"}`,
-		`{"type":"close_devtools"}`,
+func TestHostIslandAndUpdaterRoundTrip(t *testing.T) {
+	assertRoundTripRaw[HostIslandSettings](t, "HostIslandSettings", []byte(
+		`{"islandEnabled":true,"islandTriggerMode":"activeOrWaiting","islandCompactStyle":"avatarsAndAction","islandRedactDetails":false,"islandAgentPolicies":{"a1":{"visibility":"pinned","ringTone":"amber","showRuntimeBadge":true}}}`,
+	))
+	assertRoundTripRaw[HostIslandGlance](t, "HostIslandGlance", []byte(
+		`{"working":1,"waiting":0,"strip":{"working":"1 working","waiting":"","idle":""},"rows":[],"compactStyle":"countDots","triggerMode":"always"}`,
+	))
+
+	states := []string{
+		`{"_tag":"disabled","version":"0.1.0"}`,
+		`{"_tag":"idle","version":"0.1.0","checkedAt":1700000000}`,
+		`{"_tag":"ready","version":"0.1.0","next":"0.2.0","notes":["fix"],"newFarm":false,"page":"https://vibevalley.dev"}`,
+		`{"_tag":"manual","version":"0.1.0","next":"0.2.0","why":"diskImage","page":"https://vibevalley.dev"}`,
+		`{"_tag":"failed","version":"0.1.0","why":"timeout","kind":"network"}`,
 	}
-	for _, s := range actions {
-		assertRoundTripRaw[HostAction](t, "HostAction", []byte(s))
+	for _, s := range states {
+		assertRoundTripRaw[UpdateState](t, "UpdateState", []byte(s))
 	}
 
-	var bad HostAction
-	if err := json.Unmarshal([]byte(`{"type":"show_panel","panel":"unknown"}`), &bad); err == nil {
-		t.Fatal("expected unknown panel to fail")
-	}
-
-	ops := []string{
-		`{"op":"host.info"}`,
-		`{"op":"host.locale","payload":"en"}`,
-		`{"op":"host.theme","payload":"dark"}`,
-		`{"op":"host.openFile","payload":{"path":"src/lib.rs","worktree":"/tmp/wt"}}`,
-		`{"op":"host.qr","payload":{"text":"https://vibevalley.dev","border":2}}`,
-	}
-	for _, s := range ops {
-		assertRoundTripRaw[HostOp](t, "HostOp", []byte(s))
+	var bad UpdateState
+	if err := json.Unmarshal([]byte(`{"_tag":"bogus"}`), &bad); err == nil {
+		t.Fatal("expected unknown UpdateState _tag to fail")
 	}
 }

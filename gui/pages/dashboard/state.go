@@ -3,7 +3,6 @@ package dashboard
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -158,17 +157,12 @@ func (st *Page) OpenOrchestratorChat(s *shell.Shell, agentID string) {
 	if agentID == "" {
 		agentID = "orchestrator"
 	}
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "channel.direct.create", protocol.ChannelDirectCreateInput{Agent: agentID}); err == nil && len(reply.Payload) > 0 {
-			var chID string
-			if json.Unmarshal(reply.Payload, &chID) == nil && strings.TrimSpace(chID) != "" {
-				if st.OnSelectChannel != nil {
-					st.OnSelectChannel(strings.TrimSpace(chID))
-				}
-				s.Navigate("/channels/" + strings.TrimSpace(chID))
-				return
-			}
+	if chID, err := shell.CallRPC[string](context.Background(), s, protocol.EndpointChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: agentID}); err == nil && strings.TrimSpace(chID) != "" {
+		if st.OnSelectChannel != nil {
+			st.OnSelectChannel(strings.TrimSpace(chID))
 		}
+		s.Navigate("/channels/" + strings.TrimSpace(chID))
+		return
 	}
 	s.Navigate("/channels")
 }
@@ -394,17 +388,14 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 		st.mu.Unlock()
 		tg.Go("dashboard-digest", func(parentCtx context.Context) {
 			ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
-			reply, err := s.Bridge.Call(ctx, "issue.digest.get", protocol.IssueDigestGetInput{})
+			got, err := shell.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
 			cancel()
 			st.mu.Lock()
 			st.digestLoading = false
-			if err == nil && len(reply.Payload) > 0 {
-				var got protocol.MorningDigest
-				if json.Unmarshal(reply.Payload, &got) == nil {
-					st.digest = &got
-					st.digestLoaded = true
-					st.digestBoardSeq = boardSeq
-				}
+			if err == nil {
+				st.digest = &got
+				st.digestLoaded = true
+				st.digestBoardSeq = boardSeq
 			}
 			st.mu.Unlock()
 			s.WakeSliceFromBackground(protocol.SliceMaskBoard)
@@ -422,18 +413,15 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		reply, err := s.Bridge.Call(ctx, "issue.digest.get", protocol.IssueDigestGetInput{})
+		got, err := shell.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
 		cancel()
-		if err == nil && len(reply.Payload) > 0 {
-			var got protocol.MorningDigest
-			if json.Unmarshal(reply.Payload, &got) == nil {
-				st.mu.Lock()
-				st.digest = &got
-				st.digestLoaded = true
-				st.digestBoardSeq = boardSeq
-				st.mu.Unlock()
-				return got
-			}
+		if err == nil {
+			st.mu.Lock()
+			st.digest = &got
+			st.digestLoaded = true
+			st.digestBoardSeq = boardSeq
+			st.mu.Unlock()
+			return got
 		}
 	}
 
@@ -536,17 +524,14 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 		wCopy := win
 		tg.Go("dashboard-retro", func(parentCtx context.Context) {
 			ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
-			reply, err := s.Bridge.Call(ctx, "issue.retro.get", protocol.IssueRetroGetInput{Window: &wCopy})
+			got, err := shell.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
 			cancel()
 			st.mu.Lock()
 			st.retroLoading = false
-			if err == nil && len(reply.Payload) > 0 {
-				var got protocol.IssueRetroReport
-				if json.Unmarshal(reply.Payload, &got) == nil {
-					st.retro = &got
-					st.retroWindowLoaded = win
-					st.retroBoardSeq = boardSeq
-				}
+			if err == nil {
+				st.retro = &got
+				st.retroWindowLoaded = win
+				st.retroBoardSeq = boardSeq
 			}
 			st.mu.Unlock()
 			s.WakeSliceFromBackground(protocol.SliceMaskBoard)
@@ -561,18 +546,15 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 	if s.Bridge != nil && !platform.IsAppRunning() {
 		wCopy := win
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		reply, err := s.Bridge.Call(ctx, "issue.retro.get", protocol.IssueRetroGetInput{Window: &wCopy})
+		got, err := shell.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
 		cancel()
-		if err == nil && len(reply.Payload) > 0 {
-			var got protocol.IssueRetroReport
-			if json.Unmarshal(reply.Payload, &got) == nil {
-				st.mu.Lock()
-				st.retro = &got
-				st.retroWindowLoaded = win
-				st.retroBoardSeq = boardSeq
-				st.mu.Unlock()
-				return got
-			}
+		if err == nil {
+			st.mu.Lock()
+			st.retro = &got
+			st.retroWindowLoaded = win
+			st.retroBoardSeq = boardSeq
+			st.mu.Unlock()
+			return got
 		}
 	}
 

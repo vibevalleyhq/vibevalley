@@ -19,12 +19,7 @@ var AllMcpHostIds = []McpHostId{
 }
 
 func ParseMcpHostId(s string) (McpHostId, bool) {
-	switch McpHostId(s) {
-	case McpHostIdAntigravity, McpHostIdClaude, McpHostIdCodex, McpHostIdCursor, McpHostIdPi:
-		return McpHostId(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMcpHostIds)
 }
 
 func (h *McpHostId) UnmarshalJSON(data []byte) error {

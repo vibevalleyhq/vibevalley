@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -257,7 +256,11 @@ func (pg *Page) CreateBoardIssueWithContext(s *shell.Shell, title, desc, repo st
 	if r := strings.TrimSpace(repo); r != "" {
 		req.Repo = &r
 	}
-	reply, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), req)
+	type createdIssueResp struct {
+		Id     protocol.IssueId     `json:"id"`
+		Status protocol.IssueStatus `json:"status"`
+	}
+	created, err := shell.CallRPC[createdIssueResp](context.Background(), s, protocol.EndpointIssueCreate, req)
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	if err != nil {
@@ -271,14 +274,8 @@ func (pg *Page) CreateBoardIssueWithContext(s *shell.Shell, title, desc, repo st
 		ex.createTitle.Set("")
 		ex.createDesc.Set("")
 	}
-	if err == nil && status != "" && status != protocol.IssueStatusBacklog && len(reply.Payload) > 0 {
-		var created struct {
-			Id     protocol.IssueId     `json:"id"`
-			Status protocol.IssueStatus `json:"status"`
-		}
-		if json.Unmarshal(reply.Payload, &created) == nil && created.Id != "" && created.Status != status {
-			pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
-		}
+	if err == nil && status != "" && status != protocol.IssueStatusBacklog && created.Id != "" && created.Status != status {
+		pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
 	}
 	s.Bump()
 	return err
@@ -357,7 +354,10 @@ func (pg *Page) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, mimeT
 	if s == nil || s.Bridge == nil || id == "" {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+	type uploadResp struct {
+		Id string `json:"id"`
+	}
+	uploaded, err := shell.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
@@ -369,12 +369,6 @@ func (pg *Page) AttachIssueFile(s *shell.Shell, id protocol.IssueId, name, mimeT
 		pg.extraMu.Unlock()
 		s.Bump()
 		return err
-	}
-	var uploaded struct {
-		Id string `json:"id"`
-	}
-	if len(raw.Payload) > 0 {
-		_ = json.Unmarshal(raw.Payload, &uploaded)
 	}
 	if uploaded.Id != "" {
 		var existing []string
@@ -543,7 +537,7 @@ func (pg *Page) OpenOrCreateIssueBodyNote(s *shell.Shell, iss protocol.Issue) er
 		if d := strings.TrimSpace(iss.Description); d != "" {
 			req.Markdown = &d
 		}
-		raw, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteCreate.Op(), req)
+		created, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
 		if err != nil {
 			pg.extraMu.Lock()
 			ex.statusNotice = locales.BoardUpdateFailed() + err.Error()
@@ -551,8 +545,7 @@ func (pg *Page) OpenOrCreateIssueBodyNote(s *shell.Shell, iss protocol.Issue) er
 			ex.bumpModalMeta(s)
 			return err
 		}
-		var created protocol.Note
-		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &created) == nil && created.ID != "" {
+		if created.ID != "" {
 			targetID = string(created.ID)
 		}
 	}

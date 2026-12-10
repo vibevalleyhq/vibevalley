@@ -3,7 +3,6 @@ package projects
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -76,8 +75,11 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 		targetKey = pg.activeSessionKeyLocked()
 	}
 	pg.mu.Unlock()
+	type uploadResp struct {
+		ID string `json:"id"`
+	}
 	ctx, cancel := rpcTimeoutCtx()
-	reply, callErr := s.Bridge.Call(ctx, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+	att, callErr := shell.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
@@ -87,10 +89,7 @@ func (pg *Page) attachBytesRPC(s *shell.Shell, name, mimeType string, raw []byte
 	if callErr != nil {
 		pg.SessionStatusNotice = callErr.Error()
 	} else {
-		var att struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
+		if att.ID != "" {
 			pg.ensureSessionUIMapLocked()
 			if pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey {
 				pg.PendingAttachments = append(pg.PendingAttachments, att.ID)
@@ -160,9 +159,12 @@ func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
 	if content == "" && repo != nil {
 		content = fmt.Sprintf("repo=%s branch=%s path=%s", repo.Name, repo.Branch, repo.Path)
 	}
+	type uploadResp struct {
+		ID string `json:"id"`
+	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+	att, err := shell.CallRPC[uploadResp](ctx, s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: "text/plain",
 		Data: base64.StdEncoding.EncodeToString([]byte(content)),
@@ -171,10 +173,7 @@ func (pg *Page) attachCurrentFileRPC(s *shell.Shell, repo *RepoEntry) {
 	if err != nil {
 		pg.SessionStatusNotice = err.Error()
 	} else {
-		var att struct {
-			ID string `json:"id"`
-		}
-		if json.Unmarshal(reply.Payload, &att) == nil && att.ID != "" {
+		if att.ID != "" {
 			pg.ensureSessionUIMapLocked()
 			if pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey {
 				pg.PendingAttachments = append(pg.PendingAttachments, att.ID)
@@ -203,16 +202,11 @@ func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sessionID, convID string)
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(50)
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionChildTranscript.Op(), protocol.SessionChildTranscriptInput{
+	if tr, err := shell.CallRPC[protocol.SessionChildTranscript](ctx, s, protocol.EndpointSessionChildTranscript, protocol.SessionChildTranscriptInput{
 		Id:             sessionID,
 		ConversationId: convID,
 		Limit:          &limit,
-	})
-	if err != nil || len(reply.Payload) == 0 {
-		return
-	}
-	var tr protocol.SessionChildTranscript
-	if json.Unmarshal(reply.Payload, &tr) == nil {
+	}); err == nil {
 		pg.mu.Lock()
 		pg.SessionChildSteps[convID] = tr.Steps
 		pg.ensureSessionUIMapLocked()

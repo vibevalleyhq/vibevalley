@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -24,16 +23,12 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(200)
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:       sessionID,
 		AfterSeq: &afterSeq,
 		Limit:    &limit,
 	})
-	if err != nil || len(reply.Payload) == 0 {
-		return
-	}
-	var page protocol.SessionEventPage
-	if json.Unmarshal(reply.Payload, &page) != nil || len(page.Events) == 0 {
+	if err != nil || len(page.Events) == 0 {
 		return
 	}
 	ended := sessionEndedByEvents(page.Events)

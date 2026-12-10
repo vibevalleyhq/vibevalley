@@ -140,7 +140,7 @@ func (pg *Page) Render(s *shell.Shell) {
 											pg.renderShortcutHints(s, p)
 											if unreadCount > 0 {
 												myui.Textf("%d %s", unreadCount, locales.InboxUnread2()).Style(
-													style.Font(design.DefaultTypography.Sans),
+													design.FontSans(),
 													style.FontSize(11.5),
 													style.TextColor(p.Muted),
 												)

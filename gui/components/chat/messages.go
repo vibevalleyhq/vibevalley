@@ -62,7 +62,7 @@ func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
 						BaseStyle(welcomeChipBase, style.Background(p.Side), style.BorderColor(p.Line)).
 						Children(func() {
 							design.StatusDot(6, p.Leaf)
-							myui.Textf("%s · %s", rtLabel, locales.CommonReady()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+							myui.Textf("%s · %s", rtLabel, locales.CommonReady()).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 						})
 				})
 			if len(props.StarterCards) > 0 {
@@ -213,7 +213,7 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 												Style(style.Height(24), style.Padding(0, 8, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 												Children(func() {
 													design.Icon("media", 12, p.Muted)
-													myui.Text(TruncateRunes(cur.ID, 18)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+													myui.Text(TruncateRunes(cur.ID, 18)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 												})
 										}
 									}
@@ -250,7 +250,7 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 				Style(style.Height(22), style.Align(style.Center), style.Gap(4), style.PaddingX(4)).
 				Children(func() {
 					if ts != "" {
-						myui.Text(ts).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+						myui.Text(ts).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 					}
 					myui.Row().BaseStyle(actionsStyle).Children(func() {
 						copyIcon, copyTone := "copy", design.CompactToneDefault
@@ -367,7 +367,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 							design.Text(dur, design.RoleCaption, p)
 						}
 						if ts != "" {
-							myui.Text(ts).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+							myui.Text(ts).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 						}
 					})
 			}
@@ -627,11 +627,11 @@ func ChildStepRow(p design.Palette, step ChildStep) {
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Textf("#%d", step.StepIndex).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Textf("#%d", step.StepIndex).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 					design.Text(step.Kind, design.RoleCaption, p, style.TextColor(p.Muted))
 				})
 				if step.HasTokens {
-					myui.Textf("%s -> %s", FormatTokens(step.InputTokens), FormatTokens(step.OutputTokens)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Textf("%s -> %s", FormatTokens(step.InputTokens), FormatTokens(step.OutputTokens)).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 				}
 			})
 			if step.Content != "" {
@@ -751,7 +751,7 @@ func InlinePartChip(p design.Palette, part DraftInlinePart, onRemove func()) {
 		Style(style.Height(24), style.Padding(0, 6, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(p.Line)).
 		Children(func() {
 			design.Icon(icon, 12, fg)
-			myui.Text(part.Label).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
+			myui.Text(part.Label).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
 			if onRemove != nil {
 				myui.ButtonBase().
 					Label("chat-remove-part-"+part.Key).

@@ -19,12 +19,7 @@ var AllCanvasGuidanceKinds = []CanvasGuidanceKind{
 }
 
 func ParseCanvasGuidanceKind(s string) (CanvasGuidanceKind, bool) {
-	switch CanvasGuidanceKind(s) {
-	case CanvasGuidanceKindFocus, CanvasGuidanceKindHighlight:
-		return CanvasGuidanceKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCanvasGuidanceKinds)
 }
 
 func (k *CanvasGuidanceKind) UnmarshalJSON(data []byte) error {
@@ -294,12 +289,7 @@ var AllEntityKinds = []EntityKind{
 }
 
 func ParseEntityKind(s string) (EntityKind, bool) {
-	switch EntityKind(s) {
-	case EntityKindChannel, EntityKindMessage, EntityKindIssue, EntityKindProject, EntityKindNote, EntityKindSession, EntityKindPull:
-		return EntityKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllEntityKinds)
 }
 
 // ParseEntityKindAlias parses canonical names and legacy aliases ("talk" -> channel, "repo" -> project).
@@ -355,20 +345,7 @@ var AllRelationKinds = []RelationKind{
 }
 
 func ParseRelationKind(s string) (RelationKind, bool) {
-	switch RelationKind(s) {
-	case RelationKindLink,
-		RelationKindEmbed,
-		RelationKindMentions,
-		RelationKindPrimaryThread,
-		RelationKindDiscusses,
-		RelationKindPrimaryProject,
-		RelationKindInProject,
-		RelationKindRelated,
-		RelationKindDuplicate:
-		return RelationKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllRelationKinds)
 }
 
 func (k *RelationKind) UnmarshalJSON(data []byte) error {
@@ -402,12 +379,7 @@ var AllLinkOrigins = []LinkOrigin{
 }
 
 func ParseLinkOrigin(s string) (LinkOrigin, bool) {
-	switch LinkOrigin(s) {
-	case LinkOriginParsed, LinkOriginExplicit, LinkOriginAgent:
-		return LinkOrigin(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllLinkOrigins)
 }
 
 func (o *LinkOrigin) UnmarshalJSON(data []byte) error {
@@ -574,10 +546,10 @@ type EntityLinkListResult struct {
 }
 
 func (r EntityLinkListResult) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Outgoing  []EntityLink `json:"outgoing"`
-		Backlinks []EntityLink `json:"backlinks"`
-	}{Outgoing: NonNilSlice(r.Outgoing), Backlinks: NonNilSlice(r.Backlinks)})
+	type alias EntityLinkListResult
+	r.Outgoing = NonNilSlice(r.Outgoing)
+	r.Backlinks = NonNilSlice(r.Backlinks)
+	return json.Marshal(alias(r))
 }
 
 type EntityLinkUpsertRequest struct {
@@ -615,12 +587,7 @@ var AllMediaAnnotationKinds = []MediaAnnotationKind{
 }
 
 func ParseMediaAnnotationKind(s string) (MediaAnnotationKind, bool) {
-	switch MediaAnnotationKind(s) {
-	case MediaAnnotationKindPin, MediaAnnotationKindRect, MediaAnnotationKindArrow, MediaAnnotationKindCallout:
-		return MediaAnnotationKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMediaAnnotationKinds)
 }
 
 func (k *MediaAnnotationKind) UnmarshalJSON(data []byte) error {

@@ -424,7 +424,7 @@ func renderRuntimeAccountCard(s *shell.Shell, p design.Palette, rt protocol.Runt
 						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
 							design.Text(win.Label, design.RoleBody, p)
 							myui.Textf(locales.Runtimes0fUsed0fLeft(), used, left).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(11.5),
 								style.TextColor(p.Muted),
 							)
@@ -507,11 +507,11 @@ func renderRuntimeRunStatsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 		myui.Row().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(24)).Children(func() {
 			myui.Column().Style(style.Gap(2)).Children(func() {
 				design.Text(locales.RuntimesSessions(), design.RoleMuted, p)
-				myui.Textf("%d", len(matching)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+				myui.Textf("%d", len(matching)).Style(design.FontSans(), style.FontSize(18), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 			})
 			myui.Column().Style(style.Gap(2)).Children(func() {
 				design.Text(locales.RuntimesTotalRuns(), design.RoleMuted, p)
-				myui.Textf("%d", totalRuns).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(18), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+				myui.Textf("%d", totalRuns).Style(design.FontSans(), style.FontSize(18), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 			})
 		})
 	})

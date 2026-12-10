@@ -592,7 +592,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 			if pendingCount > 0 && activeTab != notesTabWhiteboard {
 				myui.Row().Label("notes-suggestion-pill").Style(style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.WarnSoft), style.BorderWidth(1), style.BorderColor(p.Wheat.Alpha(0.45)), style.NoShrink(true)).Children(func() {
 					design.Icon("edit", 11.5, p.WarnInk)
-					myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.WarnInk), style.SingleLine(true))
+					myui.Textf("%s (%d)", locales.NotesSuggestions(), pendingCount).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.WarnInk), style.SingleLine(true))
 				})
 			}
 			if activeTab == notesTabEditor {

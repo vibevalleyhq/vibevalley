@@ -121,7 +121,7 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 				design.EllipsisText(headline,
 					style.Width(style.Percent(100)),
 					style.MinWidth(0),
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
@@ -133,7 +133,7 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 					Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).
 					Children(func() {
 						myui.Text(lead).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
 							style.SingleLine(true),
@@ -144,7 +144,7 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 							myui.Text(string(*item.State)).
 								Label(testID+"-state").
 								Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(iconColor),
@@ -167,7 +167,7 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 								).
 								Children(func() {
 									myui.Text(branches).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10),
 										style.TextColor(p.Muted),
 										style.SingleLine(true),
@@ -182,14 +182,14 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 								Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).
 								Children(func() {
 									myui.Textf("+%d", addCount).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(11),
 										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(p.OkInk),
 										style.SingleLine(true),
 									)
 									myui.Textf("-%d", delCount).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(11),
 										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(p.Berry),
@@ -233,7 +233,7 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 
 func metaSep(p design.Palette) {
 	myui.Text("·").Style(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(11),
 		style.TextColor(p.Faint),
 		style.SingleLine(true),
@@ -244,7 +244,7 @@ func checkCountBadge(iconName string, count uint32, tint style.Color, p design.P
 	myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
 		design.Icon(iconName, 10, tint)
 		myui.Textf("%d", count).Style(
-			style.Font(design.DefaultTypography.Mono),
+			design.FontMono(),
 			style.FontSize(10),
 			style.TextColor(p.Muted),
 			style.SingleLine(true),

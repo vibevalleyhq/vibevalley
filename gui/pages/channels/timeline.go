@@ -695,7 +695,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 			})
 			if len(searchHits) > 0 {
 				myui.Textf("%d %s", len(searchHits), locales.ChannelsHits()).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					design.FontSans(), style.FontSize(11.5), style.TextColor(p.Muted))
 			}
 		})
 	}
@@ -786,7 +786,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 			})
 			if pinsOpen {
 				myui.Textf("%s: %d", locales.ChannelsPinnedMessages2(), len(pinnedList)).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+					design.FontSans(), style.FontSize(11.5), style.TextColor(p.Muted))
 			}
 			if previewDelInfo != "" {
 				design.Text(previewDelInfo, design.RoleMuted, p, style.TextColor(p.Berry))

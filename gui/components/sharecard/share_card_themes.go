@@ -71,7 +71,7 @@ func renderShareCardPaper(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap, 
 								myui.Text(shareCardTrimText(cfg.Text, shareCardMaxTextRunes(cfg, 520))).Style(
 									style.Grow(1),
 									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(15),
 									style.LineHeight(25),
 									style.TextColor(inkCol),
@@ -95,7 +95,7 @@ func renderShareCardPaper(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap, 
 										style.Justify(style.Center),
 									).Children(func() {
 										myui.Text("VV").Style(
-											style.Font(design.DefaultTypography.Mono),
+											design.FontMono(),
 											style.FontSize(10),
 											style.FontWeight(design.FontWeightMedium),
 											style.TextColor(shareCardHex(0xFFFDF9)),
@@ -103,14 +103,14 @@ func renderShareCardPaper(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap, 
 									})
 									myui.Column().Style(style.Gap(1)).Children(func() {
 										myui.Text("VibeValley").Style(
-											style.Font(design.DefaultTypography.Sans),
+											design.FontSans(),
 											style.FontSize(12.5),
 											style.FontWeight(design.FontWeightMedium),
 											style.TextColor(inkCol),
 										)
 										if strings.TrimSpace(cfg.CustomCaption) != "" {
 											myui.Text(strings.TrimSpace(cfg.CustomCaption)).Style(
-												style.Font(design.DefaultTypography.Sans),
+												design.FontSans(),
 												style.FontSize(10),
 												style.TextColor(mutedCol),
 											)
@@ -119,7 +119,7 @@ func renderShareCardPaper(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap, 
 								})
 								if cfg.ShowMeta {
 									myui.Text(shareCardMetaLine(cfg)).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10),
 										style.TextColor(mutedCol),
 										style.SingleLine(true),
@@ -198,7 +198,7 @@ func renderShareCardCamera(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 							Children(func() {
 								myui.Text(shareCardTrimText(cfg.Text, shareCardMaxTextRunes(cfg, 360))).Style(
 									style.Width(style.Percent(100)),
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(13.5),
 									style.LineHeight(22),
 									style.TextColor(inkCol),
@@ -247,21 +247,21 @@ func renderShareCardCamera(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 						myui.Column().Style(style.Gap(2)).Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 								myui.Text("VibeValley").Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(16),
 									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(inkCol),
 								)
 								myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(accentCol))
 								myui.Text("EDITION").Style(
-									style.Font(design.DefaultTypography.Mono),
+									design.FontMono(),
 									style.FontSize(9.5),
 									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(accentCol),
 								)
 							})
 							myui.Text(subtitle).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(10.5),
 								style.TextColor(mutedCol),
 								style.SingleLine(true),
@@ -274,14 +274,14 @@ func renderShareCardCamera(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 								myui.Box().Style(style.Width(1), style.Height(26), style.Background(dividerCol))
 								myui.Column().Style(style.Align(style.End), style.Gap(2)).Children(func() {
 									myui.Text(specTop).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10.5),
 										style.FontWeight(design.FontWeightMedium),
 										style.TextColor(inkCol),
 										style.SingleLine(true),
 									)
 									myui.Text(specBottom).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(9.5),
 										style.TextColor(mutedCol),
 										style.SingleLine(true),
@@ -358,7 +358,7 @@ func renderShareCardAurora(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 								if cfg.ShowText && strings.TrimSpace(cfg.Text) != "" {
 									myui.Text(shareCardTrimText(cfg.Text, shareCardMaxTextRunes(cfg, 500))).Style(
 										style.Width(style.Percent(100)),
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(14.5),
 										style.LineHeight(24),
 										style.TextColor(inkCol),
@@ -371,7 +371,7 @@ func renderShareCardAurora(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 									myui.Row().Style(style.Align(style.Center), style.Gap(7)).Children(func() {
 										myui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.Background(accentCol))
 										myui.Text("VibeValley").Style(
-											style.Font(design.DefaultTypography.Sans),
+											design.FontSans(),
 											style.FontSize(12.5),
 											style.FontWeight(design.FontWeightMedium),
 											style.TextColor(inkCol),
@@ -379,7 +379,7 @@ func renderShareCardAurora(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitmap,
 									})
 									if cfg.ShowMeta {
 										myui.Text(shareCardMetaLine(cfg)).Style(
-											style.Font(design.DefaultTypography.Mono),
+											design.FontMono(),
 											style.FontSize(10),
 											style.TextColor(mutedCol),
 											style.SingleLine(true),
@@ -432,7 +432,7 @@ func renderShareCardObsidian(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitma
 						})
 						if cfg.ShowMeta && strings.TrimSpace(cfg.SourceLabel) != "" {
 							myui.Text(strings.TrimSpace(cfg.SourceLabel)).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(10.5),
 								style.TextColor(mutedCol),
 							)
@@ -465,7 +465,7 @@ func renderShareCardObsidian(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitma
 						if cfg.ShowText && strings.TrimSpace(cfg.Text) != "" {
 							myui.Text(shareCardTrimText(cfg.Text, shareCardMaxTextRunes(cfg, 520))).Style(
 								style.Width(style.Percent(100)),
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(14.5),
 								style.LineHeight(24),
 								style.TextColor(inkCol),
@@ -478,7 +478,7 @@ func renderShareCardObsidian(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitma
 							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 								myui.Box().Style(style.Width(6), style.Height(6), style.Radius(3), style.Background(accentCol))
 								myui.Text("VibeValley").Style(
-									style.Font(design.DefaultTypography.Mono),
+									design.FontMono(),
 									style.FontSize(12),
 									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(inkCol),
@@ -486,7 +486,7 @@ func renderShareCardObsidian(cfg ShareCardConfig, cw, ch int, imgBmp *myui.Bitma
 							})
 							if cfg.ShowMeta {
 								myui.Text(shareCardMetaLine(cfg)).Style(
-									style.Font(design.DefaultTypography.Mono),
+									design.FontMono(),
 									style.FontSize(10),
 									style.TextColor(mutedCol),
 									style.SingleLine(true),

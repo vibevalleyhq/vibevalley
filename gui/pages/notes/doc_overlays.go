@@ -2,7 +2,6 @@ package notes
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"strings"
@@ -108,21 +107,17 @@ func (st *Page) generateAIImageRPC(s *shell.Shell, noteID, blockID, prompt strin
 	run := func() {
 		src := fmt.Sprintf("asset/generated/%s.png", reqID)
 		if s != nil && s.Bridge != nil {
-			rep, err := st.callNoteRPC(s, protocol.EndpointMediaImageCreate.Op(), protocol.MediaImageRequest{
+			if job, err := shell.CallRPC[protocol.MediaImageJob](context.Background(), s, protocol.EndpointMediaImageCreate, protocol.MediaImageRequest{
 				Id:     reqID,
 				Prompt: prompt,
 				Format: protocol.MediaImageFormatText,
 				Width:  1024,
 				Height: 1024,
-			})
-			if err == nil && len(rep) > 0 {
-				var job protocol.MediaImageJob
-				if json.Unmarshal(rep, &job) == nil {
-					if job.Attachment != nil && strings.TrimSpace(job.Attachment.Id) != "" {
-						src = fmt.Sprintf("attachment://%s/%s", strings.TrimSpace(job.Attachment.Id), strings.TrimSpace(job.Attachment.Name))
-					} else if strings.TrimSpace(job.Id) != "" {
-						src = fmt.Sprintf("asset/generated/%s.png", strings.TrimSpace(job.Id))
-					}
+			}); err == nil {
+				if job.Attachment != nil && strings.TrimSpace(job.Attachment.Id) != "" {
+					src = fmt.Sprintf("attachment://%s/%s", strings.TrimSpace(job.Attachment.Id), strings.TrimSpace(job.Attachment.Name))
+				} else if strings.TrimSpace(job.Id) != "" {
+					src = fmt.Sprintf("asset/generated/%s.png", strings.TrimSpace(job.Id))
 				}
 			}
 		}

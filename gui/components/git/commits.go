@@ -102,7 +102,7 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 				).
 				Children(func() {
 					myui.Textf("%s · %d", props.Branch, len(props.Commits)).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(11.5),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Muted),

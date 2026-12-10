@@ -175,7 +175,7 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 			myui.Text(biztrajectory.SummaryText(proj.Summary)).
 				Label("projects-trajectory-summary").
 				Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(10.5),
 					style.TextColor(p.Faint),
 					style.SingleLine(true),
@@ -186,7 +186,7 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 func renderCompanionEditedFiles(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, editedFiles []HudEditedFileItem) {
 	myui.Column().Style(style.Gap(4)).Children(func() {
 		myui.Textf("%s (%d)", locales.ProjectsEditedFiles(), len(editedFiles)).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(11),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Faint),
@@ -217,7 +217,7 @@ func renderCompanionEditedFiles(p design.Palette, s *shell.Shell, pg *Page, repo
 					design.Text(item.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					if item.Added > 0 || item.Removed > 0 {
 						myui.Textf("+%d -%d", item.Added, item.Removed).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(10.5),
 							style.TextColor(p.Faint),
 							style.SingleLine(true),

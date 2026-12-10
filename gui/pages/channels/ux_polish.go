@@ -336,7 +336,7 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 						dIn.Style(
 							style.Width(style.Percent(100)), style.MinHeight(84), style.Padding(0),
 							style.Background(style.Transparent), style.BorderWidth(0),
-							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink),
+							design.FontSans(), style.FontSize(12), style.TextColor(p.Ink),
 						)
 					})
 				})

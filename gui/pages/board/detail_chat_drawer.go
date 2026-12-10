@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -26,13 +25,9 @@ func (pg *Page) LoadIssueChatMessages(s *shell.Shell, channelID string) {
 	ensureBoardParityLocked(ex).chatLoading = true
 	pg.extraMu.Unlock()
 
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageList.Op(), protocol.ChannelMessageListInput{
+	msgs, err := shell.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageList, protocol.ChannelMessageListInput{
 		Id: channelID,
 	})
-	var msgs []protocol.ChatMessage
-	if err == nil && len(raw.Payload) > 0 {
-		_ = json.Unmarshal(raw.Payload, &msgs)
-	}
 	pg.extraMu.Lock()
 	ps := ensureBoardParityLocked(ex)
 	ps.chatLoading = false
@@ -114,7 +109,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Icon("chat", 13, p.Water)
 					myui.Text(uxText(s, "与编排器对话", "Chat with Orchestrator")).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+						design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					design.KeyCap("⌘.", p)
 				})
 				design.IconButton("close", locales.CommonClose(), false, p).
@@ -126,12 +121,12 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 				myui.Column().Label("issue-chat-messages").Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8)).Children(func() {
 					if loading && len(msgs) == 0 {
 						myui.Text(uxText(s, "加载消息中…", "Loading messages…")).Style(
-							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+							design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 						return
 					}
 					if len(msgs) == 0 {
 						myui.Text(uxText(s, "向编排器发送指令或询问此工单进度。", "Message the orchestrator about this issue.")).Style(
-							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Faint))
+							design.FontSans(), style.FontSize(12), style.TextColor(p.Faint))
 						return
 					}
 					for i, m := range msgs {
@@ -148,10 +143,10 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 							style.BorderWidth(1), style.BorderColor(p.Line),
 						).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Text(who).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+								myui.Text(who).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 								if m.At > 0 {
 									myui.Text(bizboard.UnifiedShortMoment(m.At, nowMs, nil)).Style(
-										style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+										design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 								}
 							})
 							rich.VvMarkdown(p, rich.VvMarkdownProps{Source: m.Text, Size: rich.MarkdownSizeSm})

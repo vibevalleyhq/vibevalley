@@ -32,7 +32,7 @@ func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, lay
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Text("Inspector").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(design.DefaultTypography.SizeSM.Size),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -111,7 +111,7 @@ func (pg *Page) renderInspector(p design.Palette, layers *design.LayerStack, lay
 								style.Width(style.Percent(100)),
 							).Children(func() {
 								myui.Text(spec.Snippet).Style(
-									style.Font(design.DefaultTypography.Mono),
+									design.FontMono(),
 									style.FontSize(10),
 									style.TextColor(p.Ink),
 									style.Wrap(true),
@@ -171,7 +171,7 @@ func renderPillGroup(p design.Palette, opts []pillOption) {
 				OnClick(o.onClick).
 				Children(func() {
 					myui.Text(o.text).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
 						style.FontWeight(design.FontWeightMedium),
 						style.Dynamic(func() style.Attr {
@@ -189,7 +189,7 @@ func renderPillGroup(p design.Palette, opts []pillOption) {
 func probeRow(p design.Palette, key, val string) {
 	myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 		myui.Text(key).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.Size2XS.Size),
 			style.TextColor(p.Muted),
 		)

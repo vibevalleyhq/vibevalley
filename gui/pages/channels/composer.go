@@ -319,7 +319,7 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							style.Background(style.Transparent),
 							style.BorderWidth(0),
 							style.TextColor(p.Ink),
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(13.5),
 							style.LineHeight(1.45),
 						)

@@ -201,27 +201,21 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 	if !isSyntheticBodyNoteID(iss.Id, bodyID) {
 		var blocks []protocol.DocBlock
 		var hash string
-		if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteFileGet.Op(), protocol.NoteFileGetRequest{
+		if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 			ID:   bodyID,
 			Path: note.DocFilePath,
-		}); err == nil && len(raw.Payload) > 0 {
-			var fc protocol.NoteFileContent
-			if json.Unmarshal(raw.Payload, &fc) == nil {
-				doc := note.DocFromRaw(fc.Content)
-				blocks = doc.Blocks
-				hash = fc.Hash
-			}
+		}); err == nil {
+			doc := note.DocFromRaw(fc.Content)
+			blocks = doc.Blocks
+			hash = fc.Hash
 		}
 		var sugs []protocol.Suggestion
-		if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteSuggestionList.Op(), protocol.NoteSuggestionListInput{
+		if all, err := shell.CallRPC[[]protocol.Suggestion](context.Background(), s, protocol.EndpointNoteSuggestionList, protocol.NoteSuggestionListInput{
 			ID: bodyID,
-		}); err == nil && len(raw.Payload) > 0 {
-			var all []protocol.Suggestion
-			if json.Unmarshal(raw.Payload, &all) == nil {
-				for _, sg := range all {
-					if sg.Status == protocol.SuggestionStatusOpen {
-						sugs = append(sugs, sg)
-					}
+		}); err == nil {
+			for _, sg := range all {
+				if sg.Status == protocol.SuggestionStatusOpen {
+					sugs = append(sugs, sg)
 				}
 			}
 		}
@@ -236,20 +230,17 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 
 	if iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "" {
 		accID := *iss.AcceptanceNoteId
-		if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteFileGet.Op(), protocol.NoteFileGetRequest{
+		if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 			ID:   accID,
 			Path: note.BaseFilePath,
-		}); err == nil && len(raw.Payload) > 0 {
-			var fc protocol.NoteFileContent
-			if json.Unmarshal(raw.Payload, &fc) == nil {
-				if baseDoc, parseErr := note.ParseBaseDocument(fc.Content); parseErr == nil {
-					rows := extractAcceptanceRowsFromBase(baseDoc)
-					pg.extraMu.Lock()
-					ext := ensureBoardExtLocked(ex)
-					ext.acceptanceDocRaw[accID] = baseDoc
-					ext.acceptanceRows[accID] = rows
-					pg.extraMu.Unlock()
-				}
+		}); err == nil {
+			if baseDoc, parseErr := note.ParseBaseDocument(fc.Content); parseErr == nil {
+				rows := extractAcceptanceRowsFromBase(baseDoc)
+				pg.extraMu.Lock()
+				ext := ensureBoardExtLocked(ex)
+				ext.acceptanceDocRaw[accID] = baseDoc
+				ext.acceptanceRows[accID] = rows
+				pg.extraMu.Unlock()
 			}
 		}
 	}
@@ -315,15 +306,12 @@ func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 	}
 
 	var matchedHistory *protocol.IssueHistory
-	if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueHistoryList.Op(), struct{}{}); err == nil && len(raw.Payload) > 0 {
-		var list []protocol.IssueHistory
-		if json.Unmarshal(raw.Payload, &list) == nil {
-			for i := range list {
-				if list[i].Issue.Id == issueID {
-					h := list[i]
-					matchedHistory = &h
-					break
-				}
+	if list, err := shell.CallRPC[[]protocol.IssueHistory](context.Background(), s, protocol.EndpointIssueHistoryList, struct{}{}); err == nil {
+		for i := range list {
+			if list[i].Issue.Id == issueID {
+				h := list[i]
+				matchedHistory = &h
+				break
 			}
 		}
 	}
@@ -334,17 +322,11 @@ func (pg *Page) fetchIssueExtra(s *shell.Shell, issueID protocol.IssueId) {
 	}
 
 	var convID string
-	if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueConversationGet.Op(), protocol.IssueConversationGetInput{Id: string(issueID)}); err == nil && len(raw.Payload) > 0 {
-		var opt *string
-		if json.Unmarshal(raw.Payload, &opt) == nil && opt != nil {
-			convID = strings.TrimSpace(*opt)
-		}
+	if opt, err := shell.CallRPC[*string](context.Background(), s, protocol.EndpointIssueConversationGet, protocol.IssueConversationGetInput{Id: string(issueID)}); err == nil && opt != nil {
+		convID = strings.TrimSpace(*opt)
 	}
 
-	var rawComments []protocol.IssueComment
-	if raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCommentList.Op(), protocol.IssueCommentListInput{Id: string(issueID)}); err == nil && len(raw.Payload) > 0 {
-		_ = json.Unmarshal(raw.Payload, &rawComments)
-	}
+	rawComments, _ := shell.CallRPC[[]protocol.IssueComment](context.Background(), s, protocol.EndpointIssueCommentList, protocol.IssueCommentListInput{Id: string(issueID)})
 
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)

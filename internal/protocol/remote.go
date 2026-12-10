@@ -32,17 +32,7 @@ var AllRemotePlatforms = []RemotePlatform{
 }
 
 func ParseRemotePlatform(s string) (RemotePlatform, bool) {
-	switch RemotePlatform(s) {
-	case RemotePlatformIos,
-		RemotePlatformAndroid,
-		RemotePlatformCli,
-		RemotePlatformMachine,
-		RemotePlatformSandbox,
-		RemotePlatformOther:
-		return RemotePlatform(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllRemotePlatforms)
 }
 
 func (p *RemotePlatform) UnmarshalJSON(data []byte) error {

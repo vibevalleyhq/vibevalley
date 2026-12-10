@@ -1,0 +1,450 @@
+package protocol
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+type SessionStopInput struct {
+	Id string `json:"id"`
+}
+
+type SessionListInput struct {
+	Profile    *string            `json:"profile,omitempty"`
+	Controller *SessionController `json:"controller,omitempty"`
+	Limit      *int64             `json:"limit,omitempty"`
+}
+
+type SessionGetInput struct {
+	Id string `json:"id"`
+}
+
+type SessionEventListInput struct {
+	Id         string  `json:"id"`
+	Run        *string `json:"run,omitempty"`
+	BeforeSeq  *int64  `json:"beforeSeq,omitempty"`
+	AfterSeq   *int64  `json:"afterSeq,omitempty"`
+	Limit      *int64  `json:"limit,omitempty"`
+	RecentRuns *int64  `json:"recentRuns,omitempty"`
+}
+
+type TrajectoryRunView struct {
+	Run     *string           `json:"run,omitempty"`
+	Asked   *SessionEvent     `json:"asked,omitempty"`
+	Steps   []SessionEvent    `json:"steps"`
+	Summary TrajectorySummary `json:"summary"`
+}
+
+func (v TrajectoryRunView) MarshalJSON() ([]byte, error) {
+	type alias TrajectoryRunView
+	cp := alias(v)
+	cp.Steps = NonNilSlice(cp.Steps)
+	return json.Marshal(cp)
+}
+
+type TrajectoryWaterfallLane string
+
+const (
+	TrajectoryWaterfallLaneAsked TrajectoryWaterfallLane = "asked"
+	TrajectoryWaterfallLaneModel TrajectoryWaterfallLane = "model"
+	TrajectoryWaterfallLaneTool  TrajectoryWaterfallLane = "tool"
+)
+
+func ParseTrajectoryWaterfallLane(s string) (TrajectoryWaterfallLane, bool) {
+	switch TrajectoryWaterfallLane(s) {
+	case TrajectoryWaterfallLaneAsked, TrajectoryWaterfallLaneModel, TrajectoryWaterfallLaneTool:
+		return TrajectoryWaterfallLane(s), true
+	default:
+		return "", false
+	}
+}
+
+func (l *TrajectoryWaterfallLane) UnmarshalJSON(data []byte) error {
+	return unmarshalWireEnum(data, "TrajectoryWaterfallLane", ParseTrajectoryWaterfallLane, l)
+}
+
+type TrajectoryLaneSpan struct {
+	Lane  TrajectoryWaterfallLane `json:"lane"`
+	Start int64                   `json:"start"`
+	End   int64                   `json:"end"`
+	Seq   int64                   `json:"seq"`
+}
+
+type TrajectoryWaterfallRun struct {
+	Start int64   `json:"start"`
+	End   int64   `json:"end"`
+	Share float64 `json:"share"`
+}
+
+type TrajectoryWaterfall struct {
+	Runs  []TrajectoryWaterfallRun `json:"runs"`
+	Spans []TrajectoryLaneSpan     `json:"spans"`
+}
+
+func (w TrajectoryWaterfall) MarshalJSON() ([]byte, error) {
+	type alias TrajectoryWaterfall
+	cp := alias(w)
+	cp.Runs = NonNilSlice(cp.Runs)
+	cp.Spans = NonNilSlice(cp.Spans)
+	return json.Marshal(cp)
+}
+
+type TrajectorySummary struct {
+	Runs      int64 `json:"runs"`
+	Steps     int64 `json:"steps"`
+	ModelMs   int64 `json:"modelMs"`
+	ToolMs    int64 `json:"toolMs"`
+	Input     int64 `json:"input"`
+	CacheRead int64 `json:"cacheRead"`
+	Output    int64 `json:"output"`
+}
+
+type TrajectoryStepDuration struct {
+	Seq        int64 `json:"seq"`
+	DurationMs int64 `json:"durationMs"`
+}
+
+type TrajectoryStepMeta struct {
+	Seq              int64       `json:"seq"`
+	DurationMs       int64       `json:"durationMs"`
+	ReadableInput    *string     `json:"readableInput,omitempty"`
+	CollapsedSummary *string     `json:"collapsedSummary,omitempty"`
+	ToolName         *string     `json:"toolName,omitempty"`
+	ArgSummary       *string     `json:"argSummary,omitempty"`
+	ResultSummary    *string     `json:"resultSummary,omitempty"`
+	Target           *ToolTarget `json:"target,omitempty"`
+}
+
+type SessionTrajectoryProjection struct {
+	Shown         []SessionEvent           `json:"shown"`
+	Runs          []TrajectoryRunView      `json:"runs"`
+	Waterfall     TrajectoryWaterfall      `json:"waterfall"`
+	Summary       TrajectorySummary        `json:"summary"`
+	StepDurations []TrajectoryStepDuration `json:"stepDurations"`
+	StepMeta      []TrajectoryStepMeta     `json:"stepMeta"`
+	Telemetry     SessionTelemetry         `json:"telemetry"`
+}
+
+func (p SessionTrajectoryProjection) MarshalJSON() ([]byte, error) {
+	type alias SessionTrajectoryProjection
+	cp := alias(p)
+	cp.Shown = NonNilSlice(cp.Shown)
+	cp.Runs = NonNilSlice(cp.Runs)
+	cp.StepDurations = NonNilSlice(cp.StepDurations)
+	cp.StepMeta = NonNilSlice(cp.StepMeta)
+	return json.Marshal(cp)
+}
+
+type ToolTarget struct {
+	Path    string `json:"path"`
+	Line    *int64 `json:"line,omitempty"`
+	CanDiff bool   `json:"canDiff"`
+}
+
+type SessionEventPage struct {
+	Events     []SessionEvent              `json:"events"`
+	HasMore    bool                        `json:"hasMore"`
+	OldestSeq  *int64                      `json:"oldestSeq,omitempty"`
+	NewestSeq  *int64                      `json:"newestSeq,omitempty"`
+	Trajectory SessionTrajectoryProjection `json:"trajectory"`
+}
+
+func (p SessionEventPage) MarshalJSON() ([]byte, error) {
+	type alias SessionEventPage
+	cp := alias(p)
+	cp.Events = NonNilSlice(cp.Events)
+	return json.Marshal(cp)
+}
+
+type SessionContextFile struct {
+	Path      string `json:"path"`
+	StartLine *int64 `json:"startLine,omitempty"`
+	EndLine   *int64 `json:"endLine,omitempty"`
+}
+
+type SessionOpenWorkspaceInput struct {
+	SessionId      *string                `json:"sessionId,omitempty"`
+	ProjectId      *ProjectId             `json:"projectId,omitempty"`
+	Runtime        string                 `json:"runtime"`
+	Profile        *string                `json:"profile,omitempty"`
+	Cwd            *string                `json:"cwd,omitempty"`
+	Repository     *string                `json:"repository,omitempty"`
+	Repositories   []string               `json:"repositories,omitempty"`
+	Repo           *string                `json:"repo,omitempty"`
+	Model          *string                `json:"model,omitempty"`
+	Effort         *string                `json:"effort,omitempty"`
+	PermissionMode *SessionPermissionMode `json:"permissionMode,omitempty"`
+	Title          *string                `json:"title,omitempty"`
+}
+
+type SessionCloseWorkspaceInput struct {
+	Id string `json:"id"`
+}
+
+type SessionWorkspace struct {
+	Id             SessionId             `json:"id"`
+	Session        Session               `json:"session"`
+	Title          *string               `json:"title,omitempty"`
+	Model          *string               `json:"model,omitempty"`
+	Effort         *string               `json:"effort,omitempty"`
+	PermissionMode SessionPermissionMode `json:"permissionMode"`
+}
+
+type SessionSendInput struct {
+	Id           string                `json:"id"`
+	Text         string                `json:"text"`
+	Attachments  *[]string             `json:"attachments,omitempty"`
+	ContextFiles *[]SessionContextFile `json:"contextFiles,omitempty"`
+	SendKey      *string               `json:"sendKey,omitempty"`
+}
+
+type SessionRespondPermissionInput struct {
+	Id        string                    `json:"id"`
+	RequestId string                    `json:"requestId"`
+	Decision  SessionPermissionDecision `json:"decision"`
+	Message   *string                   `json:"message,omitempty"`
+}
+
+type SessionRespondInteractionInput struct {
+	Id        string    `json:"id"`
+	RequestId string    `json:"requestId"`
+	OptionId  *string   `json:"optionId,omitempty"`
+	OptionIds *[]string `json:"optionIds,omitempty"`
+	Text      *string   `json:"text,omitempty"`
+	Cancelled *bool     `json:"cancelled,omitempty"`
+}
+
+type SessionSetConfigInput struct {
+	Id             string                 `json:"id"`
+	Model          *string                `json:"model,omitempty"`
+	Effort         *string                `json:"effort,omitempty"`
+	PermissionMode *SessionPermissionMode `json:"permissionMode,omitempty"`
+}
+
+type SessionChildToolCall struct {
+	Name string  `json:"name"`
+	Args *string `json:"args,omitempty"`
+}
+
+type SessionChildStep struct {
+	StepIndex       int64                  `json:"stepIndex"`
+	Source          string                 `json:"source"`
+	Kind            string                 `json:"kind"`
+	Status          *string                `json:"status,omitempty"`
+	CreatedAt       *string                `json:"createdAt,omitempty"`
+	Model           *string                `json:"model,omitempty"`
+	Thinking        *string                `json:"thinking,omitempty"`
+	Content         *string                `json:"content,omitempty"`
+	Error           *string                `json:"error,omitempty"`
+	ToolCalls       []SessionChildToolCall `json:"toolCalls"`
+	InputTokens     *int64                 `json:"inputTokens,omitempty"`
+	CacheReadTokens *int64                 `json:"cacheReadTokens,omitempty"`
+	OutputTokens    *int64                 `json:"outputTokens,omitempty"`
+}
+
+func (s SessionChildStep) MarshalJSON() ([]byte, error) {
+	type alias SessionChildStep
+	cp := alias(s)
+	cp.ToolCalls = NonNilSlice(cp.ToolCalls)
+	return json.Marshal(cp)
+}
+
+type SessionChildTranscriptInput struct {
+	Id             string `json:"id"`
+	ConversationId string `json:"conversationId"`
+	Limit          *int64 `json:"limit,omitempty"`
+}
+
+type SessionChildTranscript struct {
+	ConversationId string             `json:"conversationId"`
+	Steps          []SessionChildStep `json:"steps"`
+}
+
+func (t SessionChildTranscript) MarshalJSON() ([]byte, error) {
+	type alias SessionChildTranscript
+	cp := alias(t)
+	cp.Steps = NonNilSlice(cp.Steps)
+	return json.Marshal(cp)
+}
+
+type SessionCompactInput struct {
+	Id string `json:"id"`
+}
+
+type SessionCompactResult struct {
+	Id        string  `json:"id"`
+	Compacted bool    `json:"compacted"`
+	Summary   *string `json:"summary,omitempty"`
+	Reason    *string `json:"reason,omitempty"`
+}
+
+type SessionRunCodeInput struct {
+	Id        string    `json:"id"`
+	Script    string    `json:"script"`
+	Seed      *JsNumber `json:"seed,omitempty"`
+	TimeoutMs *int64    `json:"timeoutMs,omitempty"`
+	MaxSteps  *int64    `json:"maxSteps,omitempty"`
+}
+
+type SessionRunCodeResult struct {
+	Id             string `json:"id"`
+	TaskId         string `json:"taskId"`
+	OutputJson     string `json:"outputJson"`
+	ExecutedSteps  int64  `json:"executedSteps"`
+	ReplayedCalls  int64  `json:"replayedCalls"`
+	ReplayedSleeps int64  `json:"replayedSleeps"`
+	VirtualNowMs   int64  `json:"virtualNowMs"`
+}
+
+type SessionEvalRequest struct {
+	Id   *string  `json:"id,omitempty"`
+	On   JsNumber `json:"on"`
+	Want string   `json:"want"`
+}
+
+type SessionEval struct {
+	Id   string `json:"id"`
+	File string `json:"file"`
+}
+
+type SessionApprovalListInput struct {
+	Id *string `json:"id,omitempty"`
+}
+
+type SessionApproval struct {
+	Id            string `json:"id"`
+	TaskId        string `json:"taskId"`
+	ToolCallId    string `json:"toolCallId"`
+	ToolName      string `json:"toolName"`
+	ArgumentsJson string `json:"argumentsJson"`
+	Reason        string `json:"reason"`
+	RequestedAtMs int64  `json:"requestedAtMs"`
+}
+
+type SessionApprovalResolveInput struct {
+	Id         string  `json:"id"`
+	TaskId     string  `json:"taskId"`
+	ToolCallId string  `json:"toolCallId"`
+	Approved   bool    `json:"approved"`
+	Reason     *string `json:"reason,omitempty"`
+}
+
+type SessionWatchPayload struct {
+	Id       string `json:"id"`
+	AfterSeq *int64 `json:"afterSeq,omitempty"`
+}
+
+type SessionWatchEventKind string
+
+const (
+	SessionWatchEventKindState   SessionWatchEventKind = "state"
+	SessionWatchEventKindHistory SessionWatchEventKind = "history"
+	SessionWatchEventKindEvent   SessionWatchEventKind = "event"
+	SessionWatchEventKindMissing SessionWatchEventKind = "missing"
+)
+
+type SessionWatchEventState struct {
+	Session             Session                     `json:"session"`
+	Title               *string                     `json:"title,omitempty"`
+	Model               *string                     `json:"model,omitempty"`
+	Effort              *string                     `json:"effort,omitempty"`
+	PermissionMode      SessionPermissionMode       `json:"permissionMode"`
+	PendingPermissions  []SessionPermissionRequest  `json:"pendingPermissions"`
+	PendingInteractions []SessionInteractionRequest `json:"pendingInteractions"`
+	Tokens              *EventTokens                `json:"tokens,omitempty"`
+	Swarm               json.RawMessage             `json:"swarm,omitempty"`
+	Commands            []json.RawMessage           `json:"commands"`
+}
+type SessionWatchEventHistory struct {
+	Session    SessionId       `json:"session"`
+	Projection json.RawMessage `json:"projection"`
+}
+type SessionWatchEventEvent struct {
+	Session SessionId       `json:"session"`
+	Event   SessionEvent    `json:"event"`
+	Delta   json.RawMessage `json:"delta"`
+}
+type SessionWatchEventMissing struct {
+	Session SessionId `json:"session"`
+}
+
+type SessionWatchEvent struct {
+	Kind    SessionWatchEventKind     `json:"kind"`
+	State   *SessionWatchEventState   `json:"-"`
+	History *SessionWatchEventHistory `json:"-"`
+	Event   *SessionWatchEventEvent   `json:"-"`
+	Missing *SessionWatchEventMissing `json:"-"`
+}
+
+func (e SessionWatchEvent) MarshalJSON() ([]byte, error) {
+	switch e.Kind {
+	case SessionWatchEventKindState:
+		if e.State == nil {
+			return nil, fmt.Errorf("SessionWatchEvent(state): nil")
+		}
+		cp := *e.State
+		cp.PendingPermissions = NonNilSlice(cp.PendingPermissions)
+		cp.PendingInteractions = NonNilSlice(cp.PendingInteractions)
+		cp.Commands = NonNilSlice(cp.Commands)
+		return json.Marshal(struct {
+			Kind SessionWatchEventKind `json:"kind"`
+			SessionWatchEventState
+		}{e.Kind, cp})
+	case SessionWatchEventKindHistory:
+		return json.Marshal(struct {
+			Kind SessionWatchEventKind `json:"kind"`
+			*SessionWatchEventHistory
+		}{e.Kind, e.History})
+	case SessionWatchEventKindEvent:
+		return json.Marshal(struct {
+			Kind SessionWatchEventKind `json:"kind"`
+			*SessionWatchEventEvent
+		}{e.Kind, e.Event})
+	case SessionWatchEventKindMissing:
+		return json.Marshal(struct {
+			Kind SessionWatchEventKind `json:"kind"`
+			*SessionWatchEventMissing
+		}{e.Kind, e.Missing})
+	default:
+		return nil, fmt.Errorf("SessionWatchEvent: invalid kind %q", e.Kind)
+	}
+}
+
+func (e *SessionWatchEvent) UnmarshalJSON(data []byte) error {
+	var tag struct {
+		Kind SessionWatchEventKind `json:"kind"`
+	}
+	if err := json.Unmarshal(data, &tag); err != nil {
+		return err
+	}
+	*e = SessionWatchEvent{Kind: tag.Kind}
+	switch tag.Kind {
+	case SessionWatchEventKindState:
+		var v SessionWatchEventState
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		e.State = &v
+	case SessionWatchEventKindHistory:
+		var v SessionWatchEventHistory
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		e.History = &v
+	case SessionWatchEventKindEvent:
+		var v SessionWatchEventEvent
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		e.Event = &v
+	case SessionWatchEventKindMissing:
+		var v SessionWatchEventMissing
+		if err := json.Unmarshal(data, &v); err != nil {
+			return err
+		}
+		e.Missing = &v
+	default:
+		return fmt.Errorf("SessionWatchEvent: invalid kind %q", tag.Kind)
+	}
+	return nil
+}

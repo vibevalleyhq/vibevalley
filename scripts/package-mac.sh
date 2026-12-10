@@ -14,7 +14,7 @@ if [ ! -x "${WARD_BIN}" ]; then
   CGO_ENABLED=0 go build -o "${WARD_BIN}" ./cmd/ward
 fi
 
-read -r BUNDLE_NAME BUNDLE_ID DEFAULT_VERSION < <("${WARD_BIN}" pkg channel-meta -mygo-json mygo.json -channel "${CHANNEL}")
+read -r BUNDLE_NAME BUNDLE_ID DEFAULT_VERSION < <("${WARD_BIN}" pkg channel-meta --mygo-json mygo.json --channel "${CHANNEL}")
 if [ -z "${VERSION}" ]; then
   VERSION="${DEFAULT_VERSION}"
 fi
@@ -57,7 +57,7 @@ ARCH="$(uname -m)"
 if [ "${ARCH}" = "x86_64" ]; then ARCH="amd64"; fi
 TARGET="darwin-${ARCH}"
 MANIFEST="${MYGO_DIR}/plugins/terminal/mygo-plugin.json"
-read -r LIB_NAME LIB_SHA LIB_URL < <("${WARD_BIN}" pkg terminal-lib -manifest "${MANIFEST}" -target "${TARGET}")
+read -r LIB_NAME LIB_SHA LIB_URL < <("${WARD_BIN}" pkg terminal-lib --manifest "${MANIFEST}" --target "${TARGET}")
 NATIVE_CACHE_DIR="${VIBEVALLEY_NATIVE_CACHE_DIR:-${HOME}/Library/Caches/mygo/natives}"
 CACHE_FILE="${NATIVE_CACHE_DIR}/${LIB_SHA}/${LIB_NAME}"
 if [ ! -f "${CACHE_FILE}" ]; then

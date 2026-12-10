@@ -232,10 +232,10 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 									if m.HasDiff {
 										myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
 											if m.DiffAdded > 0 {
-												myui.Textf("+%d", m.DiffAdded).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.OkInk), style.SingleLine(true))
+												myui.Textf("+%d", m.DiffAdded).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.OkInk), style.SingleLine(true))
 											}
 											if m.DiffRemoved > 0 {
-												myui.Textf("−%d", m.DiffRemoved).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Berry), style.SingleLine(true))
+												myui.Textf("−%d", m.DiffRemoved).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Berry), style.SingleLine(true))
 											}
 										})
 									}
@@ -408,7 +408,7 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 								}
 							}).
 							Children(func() {
-								myui.Text(lbl).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
+								myui.Text(lbl).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(fg), style.SingleLine(true))
 							})
 					}
 				})
@@ -441,10 +441,10 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 						myui.Column().Label(fmt.Sprintf("swarm-msg-%d", m.Seq)).Style(style.Width(style.Percent(100)), style.Padding(7, 9, 7, 9), style.Gap(4), style.Radius(7), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-									myui.Textf("#%d", m.Seq).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+									myui.Textf("#%d", m.Seq).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 									design.Text(m.Agent, design.RoleCode, p)
 								})
-								myui.Text(m.Time).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+								myui.Text(m.Time).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 							})
 							myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 								for _, tok := range tokens {

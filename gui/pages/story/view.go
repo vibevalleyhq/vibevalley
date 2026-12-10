@@ -151,7 +151,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 						design.Icon("catalog", 14, p.Accent)
 						myui.Text("Story").Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(design.DefaultTypography.SizeSM.Size),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
@@ -200,7 +200,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 							OnClick(func() { pg.RingFilter.Set(ringVal) }).
 							Children(func() {
 								myui.Text(rf.label).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(design.DefaultTypography.Size2XS.Size),
 									style.FontWeight(design.FontWeightMedium),
 									style.Dynamic(func() style.Attr {
@@ -229,7 +229,7 @@ func (pg *Page) renderSidebar(p design.Palette) {
 						if len(matched) == 0 {
 							myui.Box().Style(style.Padding(12)).Children(func() {
 								myui.Text("No matching stories").Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(design.DefaultTypography.SizeXS.Size),
 									style.TextColor(p.Faint),
 								)
@@ -279,7 +279,7 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 					design.Icon(iconName, 12, p.Faint)
 					design.EllipsisText(
 						gm.Code+" "+gm.Title,
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Muted),
@@ -342,7 +342,7 @@ func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
 				design.StatusDot(6, dotColor)
 				design.EllipsisText(
 					spec.ID,
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(design.DefaultTypography.SizeXS.Size),
 					style.FontWeight(design.FontWeightRegular),
 					style.Dynamic(func() style.Attr {
@@ -354,7 +354,7 @@ func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
 				)
 			})
 			myui.Text(fmt.Sprintf("R%d", spec.Ring)).Style(
-				style.Font(design.DefaultTypography.Mono),
+				design.FontMono(),
 				style.FontSize(10),
 				style.TextColor(p.Faint),
 			)
@@ -399,7 +399,7 @@ func (pg *Page) renderStage(p design.Palette, layers *design.LayerStack) {
 						spec := pg.activeSpec(pg.SelectedID.Get())
 						myui.Row().Style(style.Gap(8), style.Align(style.Center), style.MinWidth(0), style.Grow(1)).Children(func() {
 							myui.Text(spec.ID).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(design.DefaultTypography.SizeSM.Size),
 								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.Ink),
@@ -407,7 +407,7 @@ func (pg *Page) renderStage(p design.Palette, layers *design.LayerStack) {
 							design.Tag(fmt.Sprintf("R%d", spec.Ring), ringTagTone(spec.Ring), p)
 							design.EllipsisText(
 								spec.GoPath,
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(design.DefaultTypography.SizeXS.Size),
 								style.TextColor(p.Muted),
 							)
@@ -503,7 +503,7 @@ func (pg *Page) renderStageContent(
 ) {
 	if spec.Summary != "" {
 		myui.Text(spec.Summary).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
 			style.TextColor(hostP.Muted),
 		)
@@ -526,13 +526,13 @@ func (pg *Page) renderStageContent(
 			Children(func() {
 				myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 					myui.Text(label).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(10),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(stageP.Faint),
 					)
 					myui.Text(fmt.Sprintf("%dpx · %s", vw, surfaceName(surf))).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(10),
 						style.TextColor(stageP.Faint),
 					)
@@ -579,7 +579,7 @@ func (pg *Page) renderStageContent(
 						style.MinWidth(180),
 					).Children(func() {
 						myui.Text(variant.Name).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(10),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(stageP.Faint),

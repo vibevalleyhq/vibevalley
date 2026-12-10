@@ -26,12 +26,7 @@ var AllSliceKinds = []SliceKind{
 }
 
 func ParseSliceKind(s string) (SliceKind, bool) {
-	switch SliceKind(s) {
-	case SliceKindBoard, SliceKindSessions, SliceKindCollab, SliceKindInbox, SliceKindOps, SliceKindFarm:
-		return SliceKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllSliceKinds)
 }
 
 func (k *SliceKind) UnmarshalJSON(data []byte) error {
@@ -89,12 +84,7 @@ const (
 var AllNoticeLevels = []NoticeLevel{NoticeLevelInfo, NoticeLevelWarn, NoticeLevelError}
 
 func ParseNoticeLevel(s string) (NoticeLevel, bool) {
-	switch NoticeLevel(s) {
-	case NoticeLevelInfo, NoticeLevelWarn, NoticeLevelError:
-		return NoticeLevel(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllNoticeLevels)
 }
 
 func (l *NoticeLevel) UnmarshalJSON(data []byte) error {
@@ -142,9 +132,8 @@ type BoardSlice struct {
 
 func (s BoardSlice) MarshalJSON() ([]byte, error) {
 	type alias BoardSlice
-	cp := alias(s)
-	cp.Issues = NonNilSlice(cp.Issues)
-	return json.Marshal(cp)
+	s.Issues = NonNilSlice(s.Issues)
+	return json.Marshal(alias(s))
 }
 
 type SessionsSlice struct {
@@ -156,10 +145,9 @@ type SessionsSlice struct {
 
 func (s SessionsSlice) MarshalJSON() ([]byte, error) {
 	type alias SessionsSlice
-	cp := alias(s)
-	cp.Sessions = NonNilSlice(cp.Sessions)
-	cp.Machines = NonNilSlice(cp.Machines)
-	return json.Marshal(cp)
+	s.Sessions = NonNilSlice(s.Sessions)
+	s.Machines = NonNilSlice(s.Machines)
+	return json.Marshal(alias(s))
 }
 
 type CollabSlice struct {
@@ -172,9 +160,8 @@ type CollabSlice struct {
 
 func (s CollabSlice) MarshalJSON() ([]byte, error) {
 	type alias CollabSlice
-	cp := alias(s)
-	cp.Connectors = NonNilSlice(cp.Connectors)
-	return json.Marshal(cp)
+	s.Connectors = NonNilSlice(s.Connectors)
+	return json.Marshal(alias(s))
 }
 
 type InboxSlice struct {
@@ -186,9 +173,8 @@ type InboxSlice struct {
 
 func (s InboxSlice) MarshalJSON() ([]byte, error) {
 	type alias InboxSlice
-	cp := alias(s)
-	cp.Items = NonNilSlice(cp.Items)
-	return json.Marshal(cp)
+	s.Items = NonNilSlice(s.Items)
+	return json.Marshal(alias(s))
 }
 
 type OpsSlice struct {
@@ -200,9 +186,8 @@ type OpsSlice struct {
 
 func (s OpsSlice) MarshalJSON() ([]byte, error) {
 	type alias OpsSlice
-	cp := alias(s)
-	cp.Crons = NonNilSlice(cp.Crons)
-	return json.Marshal(cp)
+	s.Crons = NonNilSlice(s.Crons)
+	return json.Marshal(alias(s))
 }
 
 // FarmSlice is an alias for FarmFrame (the 6th slice in StateFeed).
@@ -672,12 +657,7 @@ const (
 var AllRetroWindows = []RetroWindow{RetroWindowDays7, RetroWindowDays14, RetroWindowDays30, RetroWindowAll}
 
 func ParseRetroWindow(s string) (RetroWindow, bool) {
-	switch RetroWindow(s) {
-	case RetroWindowDays7, RetroWindowDays14, RetroWindowDays30, RetroWindowAll:
-		return RetroWindow(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllRetroWindows)
 }
 
 func (w *RetroWindow) UnmarshalJSON(data []byte) error {

@@ -241,14 +241,14 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 								}
 							})
 						myui.Textf("%s / %s", FormatTimecode(props.CurrentTime, fps), FormatTimecode(dur, fps)).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
 							style.SingleLine(true),
 						)
 						myui.Textf("F %04d/%d · %dfps", curFrame, totalFrames, fps).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(10.5),
 							style.TextColor(p.Faint),
 							style.SingleLine(true),
@@ -296,7 +296,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 									design.Icon("play", 10.5, iconCol)
 									design.Text(cur.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 									myui.Textf("%.1fs", cur.DurationSecs).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10.5),
 										style.TextColor(p.Muted),
 										style.SingleLine(true),
@@ -342,7 +342,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 								Children(func() {
 									design.Icon("spark", 10, p.WarnInk)
 									myui.Textf("%s %.2f @%.1fs", shortTrack, cur.Value, cur.TimeSecs).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10.5),
 										style.TextColor(p.Ink),
 										style.SingleLine(true),
@@ -402,7 +402,7 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 										design.Icon("audio", 11, p.Muted)
 										design.Text(tr.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 										myui.Textf("%d%%", int(math.Round(tr.Gain*100))).Style(
-											style.Font(design.DefaultTypography.Mono),
+											design.FontMono(),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
 											style.SingleLine(true),

@@ -2,7 +2,6 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"hash/fnv"
 	"os"
@@ -58,12 +57,8 @@ func (pg *Page) fetchRepoListRPC(s *shell.Shell) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointRepoList.Op(), nil)
-	if err != nil || len(reply.Payload) == 0 {
-		return
-	}
-	var summaries []protocol.RepoSummary
-	if err := json.Unmarshal(reply.Payload, &summaries); err != nil {
+	summaries, err := shell.CallRPC[[]protocol.RepoSummary](ctx, s, protocol.EndpointRepoList, nil)
+	if err != nil {
 		return
 	}
 	sessions := s.Bridge.Sessions().Sessions
@@ -139,57 +134,45 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		reply, err := s.Bridge.Call(ctx, protocol.EndpointAgentList.Op(), nil)
+		agents, err := shell.CallRPC[[]protocol.Agent](ctx, s, protocol.EndpointAgentList, nil)
 		cancel()
-		if err == nil && len(reply.Payload) > 0 {
-			var agents []protocol.Agent
-			if json.Unmarshal(reply.Payload, &agents) == nil {
-				pg.mu.Lock()
-				pg.Agents = agents
-				pg.mu.Unlock()
-			}
+		if err == nil {
+			pg.mu.Lock()
+			pg.Agents = agents
+			pg.mu.Unlock()
 		}
 	}
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		reply, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeList.Op(), nil)
+		runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 		cancel()
-		if err == nil && len(reply.Payload) > 0 {
-			var runtimes []protocol.RuntimeInfo
-			if json.Unmarshal(reply.Payload, &runtimes) == nil && len(runtimes) > 0 {
-				pg.mu.Lock()
-				pg.applyRuntimesLocked(runtimes)
-				pg.mu.Unlock()
-			}
+		if err == nil && len(runtimes) > 0 {
+			pg.mu.Lock()
+			pg.applyRuntimesLocked(runtimes)
+			pg.mu.Unlock()
 		}
 	}
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		reply, err := s.Bridge.Call(ctx, protocol.EndpointIssueList.Op(), protocol.IssueFilter{})
+		issues, err := shell.CallRPC[[]protocol.Issue](ctx, s, protocol.EndpointIssueList, protocol.IssueFilter{})
 		cancel()
-		if err == nil && len(reply.Payload) > 0 {
-			var issues []protocol.Issue
-			if json.Unmarshal(reply.Payload, &issues) == nil {
-				pg.mu.Lock()
-				pg.RepoIssues = issues
-				pg.mu.Unlock()
-			}
+		if err == nil {
+			pg.mu.Lock()
+			pg.RepoIssues = issues
+			pg.mu.Unlock()
 		}
 	}
 
 	{
 		ctx, cancel := rpcTimeoutCtx()
-		reply, err := s.Bridge.Call(ctx, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
+		notes, err := shell.CallRPC[[]protocol.Note](ctx, s, protocol.EndpointNoteList, protocol.NoteListRequest{})
 		cancel()
-		if err == nil && len(reply.Payload) > 0 {
-			var notes []protocol.Note
-			if json.Unmarshal(reply.Payload, &notes) == nil {
-				pg.mu.Lock()
-				pg.RepoNotes = notes
-				pg.mu.Unlock()
-			}
+		if err == nil {
+			pg.mu.Lock()
+			pg.RepoNotes = notes
+			pg.mu.Unlock()
 		}
 	}
 }
@@ -234,13 +217,9 @@ func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
 			pg.mu.Unlock()
 		}()
 		ctx, cancel := rpcTimeoutCtx()
-		reply, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeList.Op(), nil)
+		runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil)
 		cancel()
-		if err != nil || len(reply.Payload) == 0 {
-			return
-		}
-		var runtimes []protocol.RuntimeInfo
-		if json.Unmarshal(reply.Payload, &runtimes) != nil || len(runtimes) == 0 {
+		if err != nil || len(runtimes) == 0 {
 			return
 		}
 		pg.mu.Lock()
@@ -482,7 +461,8 @@ func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		reply, err := s.Bridge.Call(ctx, protocol.EndpointProjectCreate.Op(), protocol.ProjectCreateInput{Name: name})
+		var err error
+		created, err = shell.CallRPC[protocol.Project](ctx, s, protocol.EndpointProjectCreate, protocol.ProjectCreateInput{Name: name})
 		if err != nil {
 			pg.mu.Lock()
 			pg.MountError = err.Error()
@@ -490,7 +470,6 @@ func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
 			pg.bumpDomains(s, DomainNav)
 			return
 		}
-		_ = json.Unmarshal(reply.Payload, &created)
 	}
 	if created.Id == "" {
 		created = protocol.Project{

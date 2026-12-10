@@ -27,7 +27,7 @@ func stories07AgenticExisting() []StorySpec {
 
 func lastDecision(sig *myui.Signal[string]) {
 	myui.Text(func() string { return sig.Get() }).Label("story-last-decision").Style(
-		style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.Wrap(true),
+		design.FontMono(), style.FontSize(11), style.Wrap(true),
 	)
 }
 
@@ -588,7 +588,7 @@ func agentSwarmPanelStory() StorySpec {
 						OnSelectAgentFilt: func(a string) { filter.Set(a) },
 					})
 				})
-				myui.Text(func() string { return "inspected: " + inspected.Get() }).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11))
+				myui.Text(func() string { return "inspected: " + inspected.Get() }).Style(design.FontMono(), style.FontSize(11))
 			})
 		},
 	}

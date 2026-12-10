@@ -156,7 +156,7 @@ func (pg *Page) renderRunHeaderCard(
 					metrics := buildRunMetricsLine(sess, proj)
 					if metrics != "" {
 						myui.Text(metrics).Label("sessions-header-metrics-text").Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
 							style.SingleLine(true),

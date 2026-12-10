@@ -1,7 +1,6 @@
 package channels
 
 import (
-	"encoding/json"
 	"slices"
 	"strings"
 	"time"
@@ -71,10 +70,9 @@ func (pg *Page) ensureChannelMessagesLoaded(s *shell.Shell, activeID string, act
 		before := *activeCh.LastNumber + 1
 		req.Before = &before
 	}
-	s.RunRPCAsync("channel-msg-list-"+activeID, 5*time.Second, protocol.EndpointChannelMessageList.Op(), req, func(raw bridge.CallReply, err error) {
-		var fetched []protocol.ChatMessage
-		if err == nil && len(raw.Payload) > 0 {
-			_ = json.Unmarshal(raw.Payload, &fetched)
+	shell.CallRPCAsync(s, "channel-msg-list-"+activeID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(fetched []protocol.ChatMessage, err error) {
+		if err != nil {
+			fetched = nil
 		}
 		changed := false
 		pg.extraMu.Lock()
@@ -154,10 +152,9 @@ func (pg *Page) loadEarlierChannelMessages(s *shell.Shell, channelID string, bef
 		Before: &before,
 		Limit:  &limit,
 	}
-	s.RunRPCAsync("channel-msg-earlier-"+channelID, 5*time.Second, protocol.EndpointChannelMessageList.Op(), req, func(raw bridge.CallReply, err error) {
-		var older []protocol.ChatMessage
-		if err == nil && len(raw.Payload) > 0 {
-			_ = json.Unmarshal(raw.Payload, &older)
+	shell.CallRPCAsync(s, "channel-msg-earlier-"+channelID, 5*time.Second, protocol.EndpointChannelMessageList, req, func(older []protocol.ChatMessage, err error) {
+		if err != nil {
+			older = nil
 		}
 		pg.extraMu.Lock()
 		delete(ex.channelMessagesLoading, channelID)

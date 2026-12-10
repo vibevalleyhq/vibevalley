@@ -159,7 +159,7 @@ var (
 		style.Width(style.Percent(100)),
 		style.MinHeight(44),
 		style.Padding(10, 14, 4, 14),
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(14),
 		style.LineHeight(1.45),
 		style.Background(style.Transparent),

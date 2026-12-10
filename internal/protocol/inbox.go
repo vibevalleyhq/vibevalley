@@ -32,13 +32,7 @@ var AllInboxKinds = []InboxKind{
 }
 
 func ParseInboxKind(s string) (InboxKind, bool) {
-	switch InboxKind(s) {
-	case InboxKindReview, InboxKindAsk, InboxKindFix, InboxKindInterrupted,
-		InboxKindConflict, InboxKindQuiet, InboxKindMention, InboxKindCronAsk, InboxKindBudgetReached:
-		return InboxKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllInboxKinds)
 }
 
 func (k *InboxKind) UnmarshalJSON(data []byte) error {

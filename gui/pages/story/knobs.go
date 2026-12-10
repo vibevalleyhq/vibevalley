@@ -139,7 +139,7 @@ func (k *Knobs) NotifyLayers() {
 func RenderInspectorKnobs(p design.Palette, k *Knobs) {
 	if k == nil || len(k.Entries) == 0 {
 		myui.Text("No configurable knobs for this story.").Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
 			style.TextColor(p.Faint),
 		)
@@ -170,7 +170,7 @@ func renderBoolKnob(p design.Palette, e KnobEntry) {
 		style.Gap(8),
 	).Children(func() {
 		myui.Text(e.Label).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Ink),
@@ -182,7 +182,7 @@ func renderBoolKnob(p design.Palette, e KnobEntry) {
 func renderEnumKnob(p design.Palette, e KnobEntry) {
 	myui.Column().Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 		myui.Text(e.Label).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Muted),
@@ -216,7 +216,7 @@ func renderEnumKnob(p design.Palette, e KnobEntry) {
 					OnClick(func() { e.EnumSig.Set(val) }).
 					Children(func() {
 						myui.Text(val).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(design.DefaultTypography.Size2XS.Size),
 							style.FontWeight(design.FontWeightRegular),
 							style.Dynamic(func() style.Attr {
@@ -235,7 +235,7 @@ func renderEnumKnob(p design.Palette, e KnobEntry) {
 func renderStringKnob(p design.Palette, e KnobEntry) {
 	myui.Column().Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
 		myui.Text(e.Label).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Muted),
@@ -252,7 +252,7 @@ func renderFloatKnob(p design.Palette, e KnobEntry) {
 			style.Align(style.Center),
 		).Children(func() {
 			myui.Text(e.Label).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(design.DefaultTypography.SizeXS.Size),
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),

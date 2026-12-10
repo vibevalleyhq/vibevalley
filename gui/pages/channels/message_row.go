@@ -95,7 +95,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 									myui.Row().Style(style.Align(style.Center), style.Gap(3), style.NoShrink(true)).Children(func() {
 										design.Icon("reply", 11, p.Faint)
 										myui.Textf("#%d", *msg.ReplyTo).Style(
-											style.Font(design.DefaultTypography.Mono),
+											design.FontMono(),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
 											style.SingleLine(true),
@@ -126,7 +126,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 								myui.Row().Label("message-handed-status").Style(style.Gap(4), style.Align(style.Center), style.PaddingTop(2)).Children(func() {
 									design.Icon("check", 11, p.Faint)
 									myui.Textf("%s %s", strings.Join(part.HandedBy, "、"), locales.ChannelsReceived()).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
@@ -170,7 +170,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 											}).
 											Children(func() {
 												myui.Textf("%s %d", curRx.Emoji, count).Style(
-													style.Font(design.DefaultTypography.Sans),
+													design.FontSans(),
 													style.FontSize(12),
 													style.FontWeight(design.FontWeightRegular),
 													style.TextColor(p.Ink),
@@ -259,7 +259,7 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 					})
 				})
 				myui.Textf("%s %d %s", locales.ChannelsV(), ver, locales.ChannelsLabel()).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Muted),

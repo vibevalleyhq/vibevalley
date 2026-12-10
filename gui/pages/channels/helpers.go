@@ -83,7 +83,7 @@ func channelAvatarTile(seed, display string, size float32, p design.Palette) myu
 		style.Justify(style.Center),
 	).Children(func() {
 		myui.Text(glyph).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(fontSize),
 			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(tp.ink),
@@ -104,7 +104,7 @@ func greenUnreadPill(n int, p design.Palette) myui.Element {
 		style.Justify(style.Center),
 	).Children(func() {
 		myui.Textf("%d", n).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(10.5),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.OnAccent),

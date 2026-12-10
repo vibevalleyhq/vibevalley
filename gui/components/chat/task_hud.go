@@ -62,7 +62,7 @@ var (
 	taskHudStepTextBaseStyle = style.Of(
 		style.Grow(1),
 		style.MinWidth(0),
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(11.5),
 		style.LineHeight(1.35),
 	)
@@ -96,7 +96,7 @@ func hudIssueColor(status string, p design.Palette) style.Color {
 func renderHudHeader(p design.Palette, title string, count int) {
 	myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
 		design.Text(title, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
-		myui.Textf("%d", count).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+		myui.Textf("%d", count).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 	})
 }
 
@@ -198,7 +198,7 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 						if sum.PendingCount > 0 {
 							myui.Row().Label("chat-task-hud-pill-pending").Style(style.Align(style.Center), style.Gap(3), style.Padding(2, 6, 2, 6), style.Radius(99), style.Background(p.WarnSoft)).Children(func() {
 								design.Icon("warn", 11, p.WarnInk)
-								myui.Textf("%d", sum.PendingCount).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
+								myui.Textf("%d", sum.PendingCount).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
 							})
 						}
 						if sum.TodoTotal > 0 {
@@ -213,7 +213,7 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 										col = p.Water
 									}
 									design.Icon(icon, 11, col)
-									myui.Textf("%d/%d", sum.TodoDone, sum.TodoTotal).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+									myui.Textf("%d/%d", sum.TodoDone, sum.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 								})
 								myui.Box().Style(style.Width(36), style.Height(3.5), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
 									pct := max(4, min(100, sum.TodoPct))
@@ -243,20 +243,20 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 								if activeAgents > 0 {
 									lbl = fmt.Sprintf("%d/%d", activeAgents, totalAgents)
 								}
-								myui.Text(lbl).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(txtCol))
+								myui.Text(lbl).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(txtCol))
 							})
 						}
 						if len(props.Issues) > 0 {
 							iss := props.Issues[0]
 							myui.Row().Style(style.Align(style.Center), style.Gap(3), style.Padding(1, 5, 1, 5), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 								design.StatusDot(5, hudIssueColor(iss.Status, p))
-								myui.Textf("#%d", iss.Number).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+								myui.Textf("#%d", iss.Number).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 							})
 						}
 						if len(props.EditedFiles) > 0 && sum.TodoTotal == 0 && totalAgents == 0 && len(props.Issues) == 0 {
 							myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
 								design.Icon("diff", 11, p.Muted)
-								myui.Textf("%d", len(props.EditedFiles)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+								myui.Textf("%d", len(props.EditedFiles)).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 							})
 						}
 					})
@@ -368,7 +368,7 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 								myui.Box().Style(style.Grow(1), style.MinWidth(40), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
 									myui.Box().Style(style.Width(style.Percent(float32(max(2, ctxPct)))), style.Height(4), style.Background(barCol))
 								})
-								myui.Textf("%d%% · %s", ctxPct, FormatTokens(props.Telemetry.ContextUsed)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+								myui.Textf("%d%% · %s", ctxPct, FormatTokens(props.Telemetry.ContextUsed)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 								if ctxPct >= 75 && props.SessionID != "" && props.OnCompactContext != nil {
 									myui.ButtonBase().
 										Label("chat-task-hud-compact").
@@ -402,7 +402,7 @@ func renderTaskHudBody(p design.Palette, props TaskHudProps) {
 							}).
 							Children(func() {
 								design.StatusDot(5.5, hudIssueColor(cur.Status, p))
-								myui.Textf("#%d", cur.Number).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink), style.SingleLine(true))
+								myui.Textf("#%d", cur.Number).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink), style.SingleLine(true))
 								design.Text(TruncateRunes(cur.Title, 24), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 								if cur.HasPR {
 									design.Tag("PR", design.TagToneNeutral, p)
@@ -433,7 +433,7 @@ func renderTaskHudBody(p design.Palette, props TaskHudProps) {
 			myui.Column().Style(style.Gap(4)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
 					design.Text(pickLoc(props.Zh, "执行步骤", "Steps"), design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
-					myui.Textf("%d/%d", props.Summary.TodoDone, props.Summary.TodoTotal).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+					myui.Textf("%d/%d", props.Summary.TodoDone, props.Summary.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 				})
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
 					pct := max(4, min(100, props.Summary.TodoPct))
@@ -503,7 +503,7 @@ func renderTaskHudBody(p design.Palette, props TaskHudProps) {
 							}
 							design.Text(TruncateRunes(cur.Title, 26), design.RoleCaption, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 							if cur.StepCount > 0 {
-								myui.Textf("%d", cur.StepCount).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint), style.SingleLine(true))
+								myui.Textf("%d", cur.StepCount).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint), style.SingleLine(true))
 							}
 						})
 					}
@@ -562,14 +562,14 @@ func renderTaskHudBody(p design.Palette, props TaskHudProps) {
 							}).
 							Children(func() {
 								design.Icon(iconName, 11, p.Muted)
-								myui.Text(TruncateRunes(filepath.Base(cur.Path), 22)).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+								myui.Text(TruncateRunes(filepath.Base(cur.Path), 22)).Style(style.Grow(1), style.MinWidth(0), design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 								if cur.Added > 0 || cur.Removed > 0 {
 									myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
 										if cur.Added > 0 {
-											myui.Textf("+%d", cur.Added).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.OkInk))
+											myui.Textf("+%d", cur.Added).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.OkInk))
 										}
 										if cur.Removed > 0 {
-											myui.Textf("−%d", cur.Removed).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry))
+											myui.Textf("−%d", cur.Removed).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry))
 										}
 									})
 								}

@@ -71,7 +71,7 @@ func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Tag("Widget", design.TagToneInfo, p)
 						myui.Text(title).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12.5),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
@@ -89,7 +89,7 @@ func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 				if showSource.Get() {
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8)).Children(func() {
 						myui.Text(src).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(11),
 							style.TextColor(p.CodeInk),
 						)
@@ -99,7 +99,7 @@ func renderWidgetBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 				if strings.TrimSpace(src) == "" {
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10)).Children(func() {
 						myui.Text("Widget: "+title).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
 						)
@@ -148,14 +148,14 @@ func renderPreviewBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Tag("Preview", design.TagToneInfo, p)
 					myui.Text(title).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(13),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 				})
 				myui.Text(heightLabel).Style(
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 				)
@@ -170,7 +170,7 @@ func renderPreviewBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 				}).
 				Children(func() {
 					myui.Text(pv.Entry).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(11.5),
 						style.TextColor(p.Accent),
 					)
@@ -229,7 +229,7 @@ func renderEmbedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 				})
 				if stats != "" {
 					myui.Text(stats).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(11),
 						style.TextColor(p.Muted),
 					)
@@ -246,27 +246,27 @@ func renderEmbedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 				}).
 				Children(func() {
 					myui.Text(title).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(13.5),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 					if desc != "" {
 						myui.Text(desc).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
 						)
 					}
 					if author != "" {
 						myui.Text(author).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11.5),
 							style.TextColor(p.Faint),
 						)
 					}
 					myui.Text(em.Url).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(11),
 						style.TextColor(p.Accent),
 					)
@@ -274,7 +274,7 @@ func renderEmbedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 
 			if em.Caption != nil && strings.TrimSpace(*em.Caption) != "" {
 				myui.Text(strings.TrimSpace(*em.Caption)).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11.5),
 					style.TextColor(p.Muted),
 				)
@@ -354,7 +354,7 @@ func renderMediaBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 					}).
 					Children(func() {
 						myui.Text(resolved).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(11.5),
 							style.TextColor(p.Ink),
 						)
@@ -366,7 +366,7 @@ func renderMediaBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 						label = "Video"
 					}
 					myui.Text(label+": "+resolved).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(11.5),
 						style.TextColor(p.Ink),
 					)
@@ -383,7 +383,7 @@ func renderMediaBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 
 			if caption != "" {
 				myui.Text(caption).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
@@ -427,7 +427,7 @@ func MediaAnnotationOverlay(p design.Palette, blockID string, pins []MediaPin, o
 							label = label + " " + pin.Title
 						}
 						myui.Text(label).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.OnAccent),
@@ -468,7 +468,7 @@ func renderBaseEmbedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 							lbl = locales.NotesBaseDocumentHasNo()
 						}
 						myui.Text(lbl).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12.5),
 							style.TextColor(p.Ink),
 						)
@@ -513,7 +513,7 @@ func renderIssueCardBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 		Children(func() {
 			if !found {
 				myui.Text("Issue "+string(issueID)).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.TextColor(p.Muted),
 				)
@@ -525,7 +525,7 @@ func renderIssueCardBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.StatusDot(8, dotCol)
 					myui.Text(fmt.Sprintf("#%d %s", iss.Number, iss.Title)).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(13.5),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
@@ -583,7 +583,7 @@ func renderIssueListBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(fmt.Sprintf("Issues (%d)", len(filtered))).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12.5),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -594,7 +594,7 @@ func renderIssueListBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 			})
 			if len(filtered) == 0 {
 				myui.Text("No matching issues").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Faint),
 				)
@@ -626,13 +626,13 @@ func renderIssueListBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlo
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							design.StatusDot(7, dotCol)
 							myui.Text(fmt.Sprintf("#%d %s", cur.Number, cur.Title)).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(12.5),
 								style.TextColor(p.Ink),
 							)
 						})
 						myui.Text(string(cur.Status)).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11),
 							style.TextColor(p.Muted),
 						)

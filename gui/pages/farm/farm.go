@@ -3,7 +3,6 @@ package farm
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"sync"
 
@@ -60,7 +59,7 @@ func (pg *Page) LoadShop(s *shell.Shell) error {
 	if pg == nil || s == nil || s.Bridge == nil {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopList.Op(), nil)
+	view, err := shell.CallRPC[protocol.FarmShopView](context.Background(), s, protocol.EndpointGameShopList, nil)
 	pg.mu.Lock()
 	if err != nil {
 		pg.lastMsg = locales.FarmShopSyncFailed() + err.Error()
@@ -70,11 +69,8 @@ func (pg *Page) LoadShop(s *shell.Shell) error {
 				{Id: "tea-pavilion", Kind: protocol.ShopItemKindDecoration, Title: "竹林茶亭", Detail: "提升团队每日休息士气", Price: 60},
 			}
 		}
-	} else if len(raw.Payload) > 0 {
-		var view protocol.FarmShopView
-		if json.Unmarshal(raw.Payload, &view) == nil {
-			pg.shopView = view
-		}
+	} else {
+		pg.shopView = view
 	}
 	pg.mu.Unlock()
 	s.Bump()
@@ -86,13 +82,12 @@ func (pg *Page) BuyShopItem(s *shell.Shell, itemID string) error {
 	if pg == nil || s == nil || s.Bridge == nil || itemID == "" {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointGameShopBuy.Op(), protocol.ShopPurchaseRequest{Id: itemID})
+	view, err := shell.CallRPC[protocol.FarmShopView](context.Background(), s, protocol.EndpointGameShopBuy, protocol.ShopPurchaseRequest{Id: itemID})
 	pg.mu.Lock()
 	if err != nil {
 		pg.lastMsg = locales.FarmPurchaseFailed() + err.Error()
 	} else {
-		var view protocol.FarmShopView
-		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &view) == nil {
+		if view.Coins != 0 || len(view.Items) > 0 {
 			pg.shopView = view
 		}
 		pg.lastMsg = locales.FarmPurchasedItem(itemID)
@@ -152,13 +147,12 @@ func (pg *Page) LoadRepoTemplates(s *shell.Shell, repoID string) error {
 			repoID = "core-gateway"
 		}
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRepoTemplateList.Op(), protocol.RepoTemplateListInput{Id: repoID})
+	templates, err := shell.CallRPC[[]protocol.IssueTemplate](context.Background(), s, protocol.EndpointRepoTemplateList, protocol.RepoTemplateListInput{Id: repoID})
 	pg.mu.Lock()
 	if err != nil {
 		pg.lastMsg = locales.FarmTemplateFetchFailed() + err.Error()
 	} else {
-		var templates []protocol.IssueTemplate
-		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &templates) == nil {
+		if len(templates) > 0 {
 			names := make([]string, 0, len(templates))
 			for _, t := range templates {
 				names = append(names, t.Title)
@@ -262,7 +256,7 @@ func farmHudButton(hp farmHudPalette, text, label string, active bool, onClick f
 		OnClick(onClick).
 		Children(func() {
 			myui.Text(text).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(11.5),
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
@@ -293,7 +287,7 @@ func farmIssueCalloutChip(hp farmHudPalette, dotColor style.Color, label string,
 	btn.Children(func() {
 		design.StatusDot(6, dotColor)
 		myui.Text(label).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(11.5),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(hp.ink),
@@ -392,7 +386,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 						Children(func() {
 							farmHudPill(hp, func() {
 								myui.Textf("%d %s", coins, locales.FarmCoins()).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11.5),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(hp.ink),
@@ -400,7 +394,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 								)
 								farmHudDivider(hp)
 								myui.Textf("%s %d/%d", locales.FarmToday(), min(harvests+2, 3), 3).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11.5),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(hp.muted),
@@ -535,7 +529,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 									myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(8)).Children(func() {
 										myui.Column().Style(style.Grow(1), style.Gap(2)).Children(func() {
 											design.Text(it.Title, design.RoleMuted, p, style.TextColor(hp.ink))
-											myui.Textf("%s · %d %s", it.Detail, it.Price, locales.FarmCoins()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(hp.muted))
+											myui.Textf("%s · %d %s", it.Detail, it.Price, locales.FarmCoins()).Style(design.FontSans(), style.FontSize(11), style.TextColor(hp.muted))
 										})
 										if it.Owned {
 											design.Text(locales.FarmOwned(), design.RoleCaption, p, style.TextColor(hp.muted))
@@ -556,7 +550,7 @@ func (pg *Page) renderBody(s *shell.Shell) {
 								})
 								if len(tpls) > 0 {
 									myui.Textf("%s: %v", locales.FarmTemplates(), tpls).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(11),
 										style.TextColor(hp.muted),
 									)

@@ -69,7 +69,7 @@ var (
 		style.BorderWidth(1),
 	)
 	agentFlowCmdText = style.Of(
-		style.Font(design.DefaultTypography.Mono),
+		design.FontMono(),
 		style.FontSize(design.DefaultTypography.SizeXS.Size),
 		style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
 		style.MaxLines(6),

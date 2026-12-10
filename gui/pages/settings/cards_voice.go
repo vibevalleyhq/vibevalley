@@ -62,7 +62,7 @@ func vmsTextArea(p design.Palette, value *myui.Signal[string], placeholder, labe
 		style.Hover(style.BorderColor(p.Faint)),
 		style.Focused(style.BorderColor(p.Focus)),
 		style.TextColor(p.Ink),
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(13),
 		style.FontWeight(design.FontWeightRegular),
 	)

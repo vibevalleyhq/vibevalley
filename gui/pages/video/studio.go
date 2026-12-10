@@ -347,7 +347,7 @@ func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *dolly
 						style.Background(p.Page),
 						style.BorderWidth(1),
 						style.BorderColor(p.Line),
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Ink),
 					)
@@ -427,7 +427,7 @@ func renderVideoFileSection(
 		myui.Row().Style(style.Padding(2, 10, 2, 10), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			design.Text(title, design.RoleCaption, p)
 			myui.Textf("%d", len(items)).Style(
-				style.Font(design.DefaultTypography.Mono),
+				design.FontMono(),
 				style.FontSize(10),
 				style.TextColor(p.Faint),
 			)
@@ -479,7 +479,7 @@ func renderVideoFileSection(
 					})
 					myui.Text(formatVideoBytes(file.Bytes)).Style(
 						style.NoShrink(true),
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(10),
 						style.TextColor(p.Faint),
 						style.SingleLine(true),

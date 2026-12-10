@@ -11,8 +11,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
-	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -257,61 +255,6 @@ func (s *Shell) onRouteNavigated(prevRoute, nextRoute RouteID) {
 	}
 	if target != "" && hook != nil {
 		hook(nextRoute, target)
-	}
-}
-
-// --- #037: Expanded Cmd+K Command Palette workbench actions ---
-
-func (s *Shell) workbenchActionCommands() []widgets.CommandItem {
-	isEn := s.LocaleCode() == "en"
-	pick := func(zh, en string) string {
-		if isEn {
-			return en
-		}
-		return zh
-	}
-	catAction, catApp := pick("动作", "Actions"), pick("应用", "App")
-	return []widgets.CommandItem{
-		{
-			ID: "action-new-chat", Title: pick("新建对话", "New Chat"), Category: catAction, Icon: "add",
-			Shortcut: FormatShortcut("Cmd+N"),
-			Keywords: []string{"new", "chat", "session", "conversation", "新建", "对话", "会话"},
-			Action: func() {
-				s.invokeHook(func() func() { return s.OnNewChat }, func() { s.Navigate(string(RouteProjects)) })
-			},
-		},
-		{
-			ID: "action-share-card", Title: pick("生成当前回复分享卡片", "Create Share Card"), Category: catAction, Icon: "image",
-			Keywords: []string{"share", "card", "watermark", "export", "png", "分享", "卡片", "水印"},
-			Action:   func() { s.invokeHook(func() func() { return s.OnCreateShareCard }, nil) },
-		},
-		{
-			ID: "action-clear-outbox", Title: pick("清理渠道未投递消息", "Clear Connector Outbox"), Category: catAction, Icon: "delete",
-			Keywords: []string{"clear", "outbox", "connector", "queue", "wechat", "feishu", "清理", "待发", "未投递", "渠道"},
-			Action: func() {
-				s.invokeHook(func() func() { return s.OnClearOutbox }, func() { s.Navigate(string(RouteSettings) + "/connectors") })
-			},
-		},
-		{
-			ID: "action-compact-context", Title: pick("压缩当前上下文", "Compact Context"), Category: catAction, Icon: "collapse",
-			Keywords: []string{"compact", "context", "token", "memory", "压缩", "上下文"},
-			Action:   func() { s.invokeHook(func() func() { return s.OnCompactContext }, nil) },
-		},
-		{
-			ID: "action-check-updates", Title: pick("检查更新", "Check for Updates"), Category: catApp, Icon: "update",
-			Keywords: []string{"update", "upgrade", "version", "release", "检查", "更新", "版本"},
-			Action: func() {
-				snap := s.CheckForUpdates()
-				switch snap.Phase {
-				case updater.UpdateReady:
-					s.NotifyInfo(pick("新版本已就绪", "Update ready"), fmt.Sprintf(pick("v%s 已下载，可随时重启安装", "v%s is ready to install"), snap.NextVersion))
-				case updater.UpdateDisabled:
-					s.NotifyInfo(pick("检查更新", "Updates"), pick("当前未配置更新源", "No update feed configured"))
-				default:
-					s.NotifyInfo(pick("正在检查更新", "Checking for updates"), fmt.Sprintf(pick("当前版本 v%s", "Current version v%s"), snap.CurrentVersion))
-				}
-			},
-		},
 	}
 }
 

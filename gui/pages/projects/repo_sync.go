@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -485,15 +484,11 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 	if s != nil && s.Bridge != nil {
 		ctx, cancel := rpcTimeoutCtx()
 		defer cancel()
-		reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionOpenWorkspace.Op(), req)
-		if err == nil && len(reply.Payload) > 0 {
-			var sw protocol.SessionWorkspace
-			if json.Unmarshal(reply.Payload, &sw) == nil && string(sw.Id) != "" {
-				openedSW = &sw
-				openedID = string(sw.Id)
-				if sw.Title != nil && *sw.Title != "" {
-					openedTitle = *sw.Title
-				}
+		if sw, err := shell.CallRPC[protocol.SessionWorkspace](ctx, s, protocol.EndpointSessionOpenWorkspace, req); err == nil && string(sw.Id) != "" {
+			openedSW = &sw
+			openedID = string(sw.Id)
+			if sw.Title != nil && *sw.Title != "" {
+				openedTitle = *sw.Title
 			}
 		}
 	}

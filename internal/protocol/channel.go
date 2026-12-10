@@ -22,12 +22,7 @@ var AllMessageKinds = []MessageKind{
 }
 
 func ParseMessageKind(s string) (MessageKind, bool) {
-	switch MessageKind(s) {
-	case MessageKindChat, MessageKindDispatch, MessageKindReport, MessageKindNotice:
-		return MessageKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMessageKinds)
 }
 
 func (k *MessageKind) UnmarshalJSON(data []byte) error {
@@ -49,12 +44,7 @@ var AllNotifies = []Notify{
 }
 
 func ParseNotify(s string) (Notify, bool) {
-	switch Notify(s) {
-	case NotifyAll, NotifyMentions, NotifyNone:
-		return Notify(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllNotifies)
 }
 
 func (n *Notify) UnmarshalJSON(data []byte) error {
@@ -136,12 +126,7 @@ var AllChannelTypes = []ChannelType{
 }
 
 func ParseChannelType(s string) (ChannelType, bool) {
-	switch ChannelType(s) {
-	case ChannelTypeChannel, ChannelTypeDirect, ChannelTypeThread:
-		return ChannelType(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllChannelTypes)
 }
 
 func (t *ChannelType) UnmarshalJSON(data []byte) error {
@@ -161,12 +146,7 @@ var AllSubjectKinds = []SubjectKind{
 }
 
 func ParseSubjectKind(s string) (SubjectKind, bool) {
-	switch SubjectKind(s) {
-	case SubjectKindIssue, SubjectKindTalk:
-		return SubjectKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllSubjectKinds)
 }
 
 func (k *SubjectKind) UnmarshalJSON(data []byte) error {

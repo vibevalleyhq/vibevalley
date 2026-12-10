@@ -70,7 +70,7 @@ func renderEmptyDocumentHint(p design.Palette, ctx *DocContext) {
 		).
 		Children(func() {
 			myui.Text(locales.NotesEmptyDocumentUseInsert()).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13),
 				style.TextColor(p.Muted),
 			)
@@ -492,7 +492,7 @@ func BlockDocPresenceOverlay(p design.Palette, blockID string, presences []Block
 					Children(func() {
 						design.StatusDot(6, barColor)
 						myui.Text(name).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(10.5),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(barColor),

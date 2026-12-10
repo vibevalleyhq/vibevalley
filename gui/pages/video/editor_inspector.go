@@ -194,7 +194,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 								design.Text(r.Kind+" · "+r.ID, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 								if r.Summary != "" {
 									myui.Text(r.Summary).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
@@ -229,7 +229,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 						sel := *selectedRow
 						myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 							myui.Textf("%s (%s)", sel.Kind, sel.ID).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(12),
 								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Ink),
@@ -378,7 +378,7 @@ func renderInspectorActivityTab(p design.Palette, props InspectorProps) {
 			design.Card(p, func() {
 				design.Text(locales.VideoLatestExportDigest(), design.RoleMuted, p, style.TextColor(p.Ink))
 				myui.Textf("SHA256: %s… (%d bytes)", props.ExportDigest[:min(16, len(props.ExportDigest))], props.ExportBytes).Style(
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(11),
 					style.TextColor(p.OkInk),
 				)
@@ -413,7 +413,7 @@ func renderInspectorActivityTab(p design.Palette, props InspectorProps) {
 						Children(func() {
 							design.Text(e.Message, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 							myui.Textf("t=%.2fs", e.AtSecs).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(10.5),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),

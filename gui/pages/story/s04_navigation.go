@@ -31,7 +31,7 @@ func stories04Navigation() []StorySpec {
 					}, p)
 					myui.Text(func() string {
 						return "Last clicked: " + active.Get()
-					}).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					}).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			},
 		},
@@ -57,7 +57,7 @@ func stories04Navigation() []StorySpec {
 							pageSig.Set(float32(next))
 						}, p)
 						myui.Text(fmt.Sprintf("Page %d of %d", cur, total)).Style(
-							style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint),
+							design.FontMono(), style.FontSize(10), style.TextColor(p.Faint),
 						)
 					})
 				})
@@ -99,7 +99,7 @@ func stories04Navigation() []StorySpec {
 						OnClose:    func() { k.NotifyLayers() },
 						Body: func() {
 							myui.Text(FixtureSubtitle(d)).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(design.DefaultTypography.SizeSM.Size),
 								style.TextColor(p.Muted),
 								style.Wrap(true),

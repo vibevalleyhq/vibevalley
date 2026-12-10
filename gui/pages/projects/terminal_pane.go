@@ -145,7 +145,7 @@ func renderProjectTerminalPane(
 							}
 							if searchSt.Total > 0 {
 								myui.Textf("%d/%d", searchSt.Selected, searchSt.Total).Style(
-									style.Font(design.DefaultTypography.Mono),
+									design.FontMono(),
 									style.FontSize(11),
 									style.TextColor(p.Muted),
 									style.SingleLine(true),

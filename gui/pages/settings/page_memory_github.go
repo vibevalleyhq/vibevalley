@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -9,7 +8,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -253,15 +251,13 @@ func (pg *Page) ensureGitHubLoaded(s *shell.Shell) {
 	pg.extra.ghLoading = true
 	pg.extraMu.Unlock()
 
-	s.RunRPCAsync("github-get", 5*time.Second, protocol.EndpointGithubGet.Op(), nil, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "github-get", 5*time.Second, protocol.EndpointGithubGet, nil, func(gs protocol.GitHubStatus, err error) {
 		pg.extraMu.Lock()
 		pg.extra.ghLoading = false
 		pg.extra.ghLoaded = true
-		if err == nil && len(reply.Payload) > 0 {
-			var gs protocol.GitHubStatus
-			if json.Unmarshal(reply.Payload, &gs) == nil {
-				pg.extra.ghStatus = &gs
-			}
+		if err == nil {
+			g := gs
+			pg.extra.ghStatus = &g
 		}
 		pg.extraMu.Unlock()
 		s.Bump()

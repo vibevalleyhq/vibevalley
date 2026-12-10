@@ -131,17 +131,12 @@ func openAgentDirectChannel(s *shell.Shell, st *Page, agentID string) {
 	if agentID == "" {
 		agentID = "orchestrator"
 	}
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelDirectCreate.Op(), protocol.ChannelDirectCreateInput{Agent: agentID}); err == nil && len(reply.Payload) > 0 {
-			var chID string
-			if json.Unmarshal(reply.Payload, &chID) == nil && strings.TrimSpace(chID) != "" {
-				if st.OnSelectChannel != nil {
-					st.OnSelectChannel(strings.TrimSpace(chID))
-				}
-				s.Navigate("/channels/" + strings.TrimSpace(chID))
-				return
-			}
+	if chID, err := shell.CallRPC[string](context.Background(), s, protocol.EndpointChannelDirectCreate, protocol.ChannelDirectCreateInput{Agent: agentID}); err == nil && strings.TrimSpace(chID) != "" {
+		if st.OnSelectChannel != nil {
+			st.OnSelectChannel(strings.TrimSpace(chID))
 		}
+		s.Navigate("/channels/" + strings.TrimSpace(chID))
+		return
 	}
 	s.Navigate("/channels")
 }
@@ -185,24 +180,21 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 						Profile: &prof,
 						Title:   &title,
 					}
-					reply, err := s.Bridge.Call(context.Background(), protocol.EndpointSessionOpenWorkspace.Op(), req)
+					ws, err := shell.CallRPC[protocol.SessionWorkspace](context.Background(), s, protocol.EndpointSessionOpenWorkspace, req)
 					if err != nil {
 						st.mu.Lock()
 						st.lastActionNotice = locales.ChannelsError() + ": " + err.Error()
 						st.lastActionIsErr = true
 						st.mu.Unlock()
-					} else if len(reply.Payload) > 0 {
-						var ws protocol.SessionWorkspace
-						if json.Unmarshal(reply.Payload, &ws) == nil && ws.Id != "" {
-							st.mu.Lock()
-							if st.activeSessionByAgent == nil {
-								st.activeSessionByAgent = make(map[string]string)
-							}
-							st.activeSessionByAgent[ag.Id] = ws.Id
-							st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
-							st.lastActionIsErr = false
-							st.mu.Unlock()
+					} else if ws.Id != "" {
+						st.mu.Lock()
+						if st.activeSessionByAgent == nil {
+							st.activeSessionByAgent = make(map[string]string)
 						}
+						st.activeSessionByAgent[ag.Id] = ws.Id
+						st.lastActionNotice = locales.AgentsOpenedSession() + ws.Id
+						st.lastActionIsErr = false
+						st.mu.Unlock()
 					}
 				}
 				s.Bump()
@@ -262,7 +254,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 				if sessID == "" || s.Bridge == nil {
 					return
 				}
-				listReply, listErr := s.Bridge.Call(context.Background(), protocol.EndpointSessionApprovalList.Op(), protocol.SessionApprovalListInput{Id: &sessID})
+				approvals, listErr := shell.CallRPC[[]protocol.SessionApproval](context.Background(), s, protocol.EndpointSessionApprovalList, protocol.SessionApprovalListInput{Id: &sessID})
 				if listErr != nil {
 					st.mu.Lock()
 					st.lastActionNotice = locales.ChannelsError() + ": " + listErr.Error()
@@ -271,8 +263,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 					s.Bump()
 					return
 				}
-				var approvals []protocol.SessionApproval
-				if err := json.Unmarshal(listReply.Payload, &approvals); err != nil || len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
+				if len(approvals) == 0 || approvals[0].TaskId == "" || approvals[0].ToolCallId == "" {
 					st.mu.Lock()
 					st.lastActionNotice = locales.ChannelsError()
 					st.lastActionIsErr = true
@@ -419,7 +410,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 						design.Text(notice, design.RoleMuted, p, style.TextColor(p.Berry))
 					})
 			} else {
-				myui.Text(notice).Label("agents-action-notice").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.OkInk))
+				myui.Text(notice).Label("agents-action-notice").Style(design.FontSans(), style.FontSize(11.5), style.TextColor(p.OkInk))
 			}
 		}
 	})
@@ -427,7 +418,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 
 func updateAgentProfile(s *shell.Shell, st *Page, updated protocol.Agent) {
 	if s.Bridge != nil {
-		reply, err := s.Bridge.Call(context.Background(), protocol.EndpointAgentUpdate.Op(), updated)
+		got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentUpdate, updated)
 		if err != nil {
 			st.mu.Lock()
 			st.lastActionNotice = locales.BoardUpdateFailed() + err.Error()
@@ -435,11 +426,8 @@ func updateAgentProfile(s *shell.Shell, st *Page, updated protocol.Agent) {
 			st.mu.Unlock()
 			return
 		}
-		if len(reply.Payload) > 0 {
-			var got protocol.Agent
-			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
-				updated = got
-			}
+		if got.Id != "" {
+			updated = got
 		}
 	}
 	st.mu.Lock()

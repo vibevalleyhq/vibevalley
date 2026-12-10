@@ -4,7 +4,6 @@ package farm
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 
@@ -13,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
 	"vibevalley.dev/vibevalley/locales"
@@ -72,7 +72,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 					myui.Text(func() string {
 						return fmt.Sprintf("%s · %d", locales.MobileFarmShopTitle(), sc.shopCoins.Get())
 					}).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(16),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
@@ -108,12 +108,8 @@ func (sc *Screen) Render(s *shell.Shell) {
 
 func (sc *Screen) loadShop(s *shell.Shell) {
 	_ = s.Tasks.Go("mobile-farm-shop-list", func(ctx context.Context) {
-		rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointGameShopList.Op(), nil)
+		view, err := bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopList, nil)
 		if err != nil {
-			return
-		}
-		var view protocol.FarmShopView
-		if json.Unmarshal(rep.Payload, &view) != nil {
 			return
 		}
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
@@ -126,12 +122,8 @@ func (sc *Screen) loadShop(s *shell.Shell) {
 
 func (sc *Screen) buyItem(s *shell.Shell, id string) {
 	_ = s.Tasks.Go("mobile-farm-shop-buy", func(ctx context.Context) {
-		rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointGameShopBuy.Op(), protocol.ShopPurchaseRequest{Id: id})
+		view, err := bridge.CallEndpoint[protocol.FarmShopView](ctx, s.Store.Bridge, protocol.EndpointGameShopBuy, protocol.ShopPurchaseRequest{Id: id})
 		if err != nil {
-			return
-		}
-		var view protocol.FarmShopView
-		if json.Unmarshal(rep.Payload, &view) != nil {
 			return
 		}
 		//ward:allow off-thread-signal dispatched onto UI loop via Store.DispatchUI
