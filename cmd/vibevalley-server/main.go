@@ -18,9 +18,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/kit/core"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
-	"vibevalley.dev/vibevalley/kit/telemetry"
+	"vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
+	"vibevalley.dev/vibevalley/pkg/telemetry"
 )
 
 const version = "0.1.0-go"

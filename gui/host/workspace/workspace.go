@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (

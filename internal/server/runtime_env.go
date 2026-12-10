@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // serverEnv holds the shared L4 server composition-root infrastructure (SQLite/PG, Clock,

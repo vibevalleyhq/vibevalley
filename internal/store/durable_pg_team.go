@@ -5,9 +5,9 @@ package store
 import (
 	"context"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	postgresgen "vibevalley.dev/vibevalley/pkg/db/postgres/generated"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	postgresgen "vibevalley.dev/vibevalley/internal/store/postgres/generated"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 func pgDurableUpsertConversation(ctx context.Context, exec db.Executor, p sqlitegen.DurableUpsertConversationParams) error {

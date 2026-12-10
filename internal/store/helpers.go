@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 const (

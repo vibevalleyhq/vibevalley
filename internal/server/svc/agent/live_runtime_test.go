@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func openTestAgentService(t *testing.T) (*Service, *store.Service, kitcore.Clock, *feed.StateFeed, string) {

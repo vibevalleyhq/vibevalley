@@ -8,7 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/shiki"
+	"vibevalley.dev/vibevalley/pkg/shiki"
 )
 
 func buildBenchmarkConversation() ([]string, []string) {

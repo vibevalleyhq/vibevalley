@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sort"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 func extraImpl(ctx context.Context, exec db.Executor, sessionID string) (*SessionExtra, error) {

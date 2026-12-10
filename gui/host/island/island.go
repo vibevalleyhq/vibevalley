@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // IslandMode selects the Dynamic Island flyout presentation state.

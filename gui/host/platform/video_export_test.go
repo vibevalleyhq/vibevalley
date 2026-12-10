@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 )
 
 func sampleExportSpec() *dolly.DollySceneSpec {

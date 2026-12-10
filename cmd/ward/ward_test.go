@@ -32,8 +32,8 @@ func TestWardDetectsAllForbiddenPatternsAndDAGViolations(t *testing.T) {
 type Item struct { ID string }
 `)
 
-	// 2. kit/bad imports internal/protocol (layer-dag violation) + bare go + fmt.Println.
-	writeTestFile(t, dir, "kit/bad/bad.go", `package bad
+	// 2. pkg/bad imports internal/protocol (layer-dag violation) + bare go + fmt.Println.
+	writeTestFile(t, dir, "pkg/bad/bad.go", `package bad
 
 import (
 	"fmt"
@@ -76,7 +76,7 @@ import _ "github.com/jackc/pgx/v5"
 `)
 
 	// 6. CGo import in build-tagged file (zero-cgo violation).
-	writeTestFile(t, dir, "kit/cgo_bad/cgo.go", `//go:build ignore
+	writeTestFile(t, dir, "pkg/cgo_bad/cgo.go", `//go:build ignore
 
 package cgo_bad
 
@@ -85,7 +85,7 @@ import "C"
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/testmod"
-	report, err := RunGuard(dir, []string{"./kit/bad", "./internal/...", "./gui/..."}, cfg)
+	report, err := RunGuard(dir, []string{"./pkg/bad", "./internal/...", "./gui/..."}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
@@ -97,7 +97,7 @@ import "C"
 	}
 
 	// Verify disk scanner catches zero-cgo even under build-ignored files.
-	cgoReport, err := RunGuard(dir, []string{"./kit/cgo_bad"}, cfg)
+	cgoReport, err := RunGuard(dir, []string{"./pkg/cgo_bad"}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard cgo_bad failed: %v", err)
 	}
@@ -109,11 +109,11 @@ import "C"
 func TestWardAllowsAnnotatedExemptionsAndCleanRing0(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, dir, "go.mod", "module example.com/cleanmod\n\ngo 1.25\n")
-	writeTestFile(t, dir, "kit/db/sqlite.go", `package db
+	writeTestFile(t, dir, "pkg/db/sqlite.go", `package db
 
 type Pool struct{}
 `)
-	writeTestFile(t, dir, "kit/db/pg_team.go", `//go:build team
+	writeTestFile(t, dir, "pkg/db/pg_team.go", `//go:build team
 
 package db
 
@@ -128,7 +128,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/cleanmod"
-	report, err := RunGuard(dir, []string{"./internal/server", "./kit/db"}, cfg)
+	report, err := RunGuard(dir, []string{"./internal/server", "./pkg/db"}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
@@ -143,11 +143,11 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 	}
 	realCfg := LoadGuardConfig(repoRoot)
 	realReport, err := RunGuard(repoRoot, []string{
-		"./kit/audio",
-		"./kit/cache",
-		"./kit/core",
-		"./kit/telemetry",
-		"./kit/net",
+		"./pkg/audio",
+		"./pkg/cache",
+		"./pkg/core",
+		"./pkg/telemetry",
+		"./pkg/net",
 		"./cmd/ward",
 	}, realCfg)
 	if err != nil {
@@ -157,7 +157,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 		t.Fatalf("Ring 0 packages have ward violations:\n%+v", realReport.Violations)
 	}
 
-	doc, err := RunDoctor(repoRoot, []string{"./kit/audio", "./kit/cache", "./kit/core", "./kit/telemetry", "./kit/net", "./cmd/ward"}, realCfg)
+	doc, err := RunDoctor(repoRoot, []string{"./pkg/audio", "./pkg/cache", "./pkg/core", "./pkg/telemetry", "./pkg/net", "./cmd/ward"}, realCfg)
 	if err != nil {
 		t.Fatalf("RunDoctor failed: %v", err)
 	}
@@ -169,7 +169,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 func TestWardModernizeCatchesLegacyAndDeprecatedAPIs(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, dir, "go.mod", "module example.com/modtest\n\ngo 1.27\n")
-	writeTestFile(t, dir, "kit/legacy/legacy.go", `package legacy
+	writeTestFile(t, dir, "pkg/legacy/legacy.go", `package legacy
 
 // OldHelper is obsolete.
 //
@@ -178,9 +178,9 @@ func OldHelper() int { return 1 }
 
 func NewHelper() int { return 2 }
 `)
-	writeTestFile(t, dir, "kit/caller/caller.go", `package caller
+	writeTestFile(t, dir, "pkg/caller/caller.go", `package caller
 
-import "example.com/modtest/kit/legacy"
+import "example.com/modtest/pkg/legacy"
 
 func Use(x interface{}) int {
 	total := 0
@@ -192,7 +192,7 @@ func Use(x interface{}) int {
 }
 `)
 
-	report, err := RunModernize(dir, []string{"./kit/..."})
+	report, err := RunModernize(dir, []string{"./pkg/..."})
 	if err != nil {
 		t.Fatalf("RunModernize failed: %v", err)
 	}
@@ -216,12 +216,12 @@ func TestWardDesktopUIRules(t *testing.T) {
 	writeTestFile(t, dir, "go.mod", "module example.com/uitest\n\ngo 1.25\n")
 
 	// Minimal stub packages matching real type signatures.
-	writeTestFile(t, dir, "kit/core/tasks.go", `package core
+	writeTestFile(t, dir, "pkg/core/tasks.go", `package core
 import "context"
 type TaskGroup struct{}
 func (t *TaskGroup) Go(_ string, fn func(context.Context)) { fn(context.Background()) }
 `)
-	writeTestFile(t, dir, "kit/style/style.go", `package style
+	writeTestFile(t, dir, "pkg/style/style.go", `package style
 type Attr struct{}
 func Font(_ string) Attr { return Attr{} }
 func FontWeight(_ int) Attr { return Attr{} }
@@ -267,8 +267,8 @@ import (
 	"context"
 	"os"
 	"example.com/uitest/gui/shell/desktop"
-	"example.com/uitest/kit/core"
-	"example.com/uitest/kit/style"
+	"example.com/uitest/pkg/core"
+	"example.com/uitest/pkg/style"
 	"example.com/uitest/fake/ui"
 )
 func renderBad(s *shell.Shell, sig *ui.Signal[string], tg *core.TaskGroup) {

@@ -12,8 +12,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/cache"
-	"vibevalley.dev/vibevalley/kit/markdown"
+	"vibevalley.dev/vibevalley/pkg/cache"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 	"vibevalley.dev/vibevalley/locales"
 )
 

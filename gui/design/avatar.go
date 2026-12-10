@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/kit/cache"
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 // AvatarResolver maps an agent/user (name, role) pair to raw PNG/JPEG portrait bytes

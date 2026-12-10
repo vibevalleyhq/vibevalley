@@ -7,8 +7,8 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 func pgIssueListCommentsLimited(_ context.Context, _ db.Executor, _ string, _ bool, _, _ int64) ([]protocol.IssueComment, error) {

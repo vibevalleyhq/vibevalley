@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 )
 
 func newTestVideoShell(t *testing.T) (*Page, *shell.Shell) {

@@ -9,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 const maxDocUndoDepth = 50

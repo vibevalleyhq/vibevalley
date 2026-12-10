@@ -10,8 +10,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/oar"
-	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
+	"vibevalley.dev/vibevalley/pkg/oar"
+	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 const mcpServerName = "vibevalley"

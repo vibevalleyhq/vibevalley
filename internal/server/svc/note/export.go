@@ -17,8 +17,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 func (n *Service) CoverSet(ctx context.Context, req protocol.NoteCoverSetRequest) (*protocol.NoteCover, *protocol.ApiError) {

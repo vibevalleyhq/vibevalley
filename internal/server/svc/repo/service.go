@@ -16,8 +16,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/vfs"
+	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 // Deps declares the explicit, immutable dependencies of the Repo service.

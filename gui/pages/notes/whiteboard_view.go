@@ -7,7 +7,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	wb "vibevalley.dev/vibevalley/kit/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
 	"vibevalley.dev/vibevalley/locales"
 )
 

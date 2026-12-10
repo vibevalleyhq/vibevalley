@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 
-	"vibevalley.dev/vibevalley/kit/telemetry"
+	"vibevalley.dev/vibevalley/pkg/telemetry"
 )
 
 // DesktopLogConfig configures structured rotating file + console + macOS os_log logging.

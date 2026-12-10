@@ -5,7 +5,7 @@ import (
 	"strconv"
 	"strings"
 
-	"vibevalley.dev/vibevalley/kit/markdown"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 // Pattern constants aligned with crates/rich/src/markdown_base.rs and markdown_ext.rs.

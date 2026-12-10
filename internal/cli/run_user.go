@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 func emitOut(c *Client, v any, render func() string) *Failure {

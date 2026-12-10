@@ -10,7 +10,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestSecondaryIndexesUsedByQueryPlanner(t *testing.T) {

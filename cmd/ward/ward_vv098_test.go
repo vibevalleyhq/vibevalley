@@ -101,7 +101,7 @@ func TestWardGuardClosedBlindSpots(t *testing.T) {
 	// 1. L1 support internal/env importing internal/server (layer-dag)
 	mustWrite("internal/env/env.go", "package env\nimport \"example.com/testmod/internal/server\"\nfunc E() { server.Srv() }\n")
 	// 2. kit/ using unannotated map[string]any (no-map-any) + unknown allow tag
-	mustWrite("kit/sample/sample.go", "package sample\nvar M map[string]any //ward:allow bogus-tag\n")
+	mustWrite("pkg/sample/sample.go", "package sample\nvar M map[string]any //ward:allow bogus-tag\n")
 	// 3. internal/core using time.Now() and os.ReadFile (core-purity)
 	mustWrite("internal/core/pure.go", "package core\nimport (\n\t\"os\"\n\t\"time\"\n)\nfunc Bad() (int64, []byte) {\n\tb, _ := os.ReadFile(\"x\")\n\treturn time.Now().Unix(), b\n}\n")
 	// 4. L3 service horizontal isolation: svc/a importing sibling svc/b and legacy domains
@@ -111,7 +111,7 @@ func TestWardGuardClosedBlindSpots(t *testing.T) {
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/testmod"
-	report, err := RunGuard(dir, []string{"./kit/...", "./internal/..."}, cfg)
+	report, err := RunGuard(dir, []string{"./pkg/...", "./internal/..."}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard: %v", err)
 	}
@@ -128,7 +128,7 @@ func TestWardGuardClosedBlindSpots(t *testing.T) {
 		t.Fatalf("expected layer-dag violation for internal/env, got %+v", report.Violations)
 	}
 	if !hasRule("no-map-any", "map[string]any") {
-		t.Fatalf("expected no-map-any violation in kit/, got %+v", report.Violations)
+		t.Fatalf("expected no-map-any violation in pkg/, got %+v", report.Violations)
 	}
 	if !hasRule("unknown-allow-tag", "bogus-tag") {
 		t.Fatalf("expected unknown-allow-tag violation, got %+v", report.Violations)

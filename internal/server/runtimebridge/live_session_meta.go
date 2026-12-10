@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 func copyOptString(s *string) *string {

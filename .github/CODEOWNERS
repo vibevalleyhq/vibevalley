@@ -6,9 +6,9 @@
 /cmd/vibevalley/ @vibevalleyhq/desktop
 /cmd/vibevalley-mobile/ @vibevalleyhq/desktop
 /gui/ @vibevalleyhq/desktop
-/kit/ui/ @vibevalleyhq/desktop
-/kit/dolly/ @vibevalleyhq/desktop
-/kit/whiteboard/ @vibevalleyhq/desktop
+/pkg/ui/ @vibevalleyhq/desktop
+/pkg/dolly/ @vibevalleyhq/desktop
+/pkg/whiteboard/ @vibevalleyhq/desktop
 /apps/island/ @vibevalleyhq/desktop
 
 # Server, Persistence, Protocol & Security Boundaries
@@ -19,9 +19,9 @@
 /internal/core/ @vibevalleyhq/backend
 /internal/note/ @vibevalleyhq/backend
 /internal/media/ @vibevalleyhq/backend
-/kit/db/ @vibevalleyhq/backend
-/kit/oar/ @vibevalleyhq/backend
-/kit/agent/ @vibevalleyhq/backend
+/pkg/db/ @vibevalleyhq/backend
+/pkg/oar/ @vibevalleyhq/backend
+/pkg/agent/ @vibevalleyhq/backend
 
 # CLI, Governance, CI & Docs
 /cmd/vibevalley-cli/ @vibevalleyhq/infra

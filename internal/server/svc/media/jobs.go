@@ -8,7 +8,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func mediaJobMeta(j protocol.MediaJob) (id, kind, phase string, createdAt, updatedAt int64) {

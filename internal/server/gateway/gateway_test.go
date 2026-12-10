@@ -17,8 +17,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
-	"vibevalley.dev/vibevalley/kit/core"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
+	"vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 // ── Test doubles ─────────────────────────────────────────────────────────────

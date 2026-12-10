@@ -12,8 +12,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	"vibevalley.dev/vibevalley/kit/oar"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 var _ svcagent.LiveRuntimePort = (*Bridge)(nil)

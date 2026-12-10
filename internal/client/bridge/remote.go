@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 const (

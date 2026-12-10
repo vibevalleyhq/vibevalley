@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/gui/design"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	"vibevalley.dev/vibevalley/kit/cache"
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 // Exact Dynamic Island color palette aligned with design/tokens.json & IslandVisuals.swift.

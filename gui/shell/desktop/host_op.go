@@ -19,7 +19,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	"vibevalley.dev/vibevalley/kit/vfs"
+	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 // HostOpResult is the JSON-encoded response returned by DispatchHostOp.

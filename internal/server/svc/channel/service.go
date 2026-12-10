@@ -15,8 +15,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/db"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 const localUserParticipant = "user:self"

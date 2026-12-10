@@ -15,8 +15,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/genui"
-	"vibevalley.dev/vibevalley/kit/js"
+	"vibevalley.dev/vibevalley/pkg/genui"
+	"vibevalley.dev/vibevalley/pkg/js"
 )
 
 func TestVvMarkdownHeadlessRenderAndInteractions(t *testing.T) {

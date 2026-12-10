@@ -9,7 +9,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // DefaultPresenceTTLMS is the default presence inactivity TTL in milliseconds (30 seconds).

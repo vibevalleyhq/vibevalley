@@ -10,8 +10,8 @@ import (
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 // NoteUserOrigin is the canonical origin/author string for local human edits.

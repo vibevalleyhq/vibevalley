@@ -9,8 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/chart"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/chart"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 	"vibevalley.dev/vibevalley/locales"
 )
 

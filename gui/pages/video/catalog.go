@@ -9,8 +9,8 @@ import (
 	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/kit/dolly"
-	"vibevalley.dev/vibevalley/kit/vfs"
+	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/vfs"
 )
 
 func scanDollyProjectAssetFiles(dir string) []dollyProjectAssetFile {

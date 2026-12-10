@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 // CollabDoc wraps kit/crdt.Doc with Note-specific 1:1 DocBlock projections,

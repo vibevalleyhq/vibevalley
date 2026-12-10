@@ -28,7 +28,7 @@ import (
 	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // TestOverrides allows tests and CLI flag overrides to inject storage, clock,

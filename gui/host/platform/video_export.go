@@ -23,8 +23,8 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/audio"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/audio"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 )
 
 // MaxExportFrames caps a single export at 5 minutes @ 30fps matching apps/mac/src/platform/video_export.rs.

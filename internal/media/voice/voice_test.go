@@ -14,7 +14,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/media/moss"
-	"vibevalley.dev/vibevalley/kit/voiceio"
+	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
 // ── Speech streaming tests ───────────────────────────────────────────────────

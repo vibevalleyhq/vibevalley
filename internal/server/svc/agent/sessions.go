@@ -11,7 +11,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (a *Service) SessionList(ctx context.Context, req protocol.SessionListInput) []protocol.Session {

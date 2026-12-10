@@ -27,7 +27,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (

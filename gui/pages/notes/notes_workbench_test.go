@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	wb "vibevalley.dev/vibevalley/kit/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
 )
 
 type recordedNoteCall struct {

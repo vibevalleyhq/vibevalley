@@ -11,9 +11,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/crdt"
-	wb "vibevalley.dev/vibevalley/kit/whiteboard"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/crdt"
+	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
 	"vibevalley.dev/vibevalley/locales"
 )
 

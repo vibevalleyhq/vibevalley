@@ -7,7 +7,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/kit/chart"
+	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
 func fptr(v float64) *float64 { return new(v) }

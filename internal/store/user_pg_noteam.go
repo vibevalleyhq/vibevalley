@@ -5,8 +5,8 @@ package store
 import (
 	"context"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 func pgUserEnsureSelf(_ context.Context, _ db.Executor, _ int64) error {

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // IslandHelperBinaryName is the native macOS Swift Dynamic Island companion binary name.

@@ -6,7 +6,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/pages/video"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 )
 
 func TestTimelineStatePureKeyframeAndSeekOperations(t *testing.T) {

@@ -6,7 +6,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 // Create initializes a new managed note directory, immutable v1 snapshot, CRDT snapshot, and host record.

@@ -13,7 +13,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 type manifestColumn struct {
@@ -545,8 +545,8 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 	}
 	defer func() { _ = migDB.Close() }()
 
-	// 2. Fresh SQLite DB initialized directly from pkg/db/sqlite/schema.sql.
-	schemaPath := filepath.Join("..", "..", "pkg", "db", "sqlite", "schema.sql")
+	// 2. Fresh SQLite DB initialized directly from internal/store/sqlite/schema.sql.
+	schemaPath := filepath.Join("sqlite", "schema.sql")
 	schemaSQL, err := os.ReadFile(schemaPath)
 	if err != nil {
 		t.Fatalf("read %s: %v", schemaPath, err)
@@ -557,7 +557,7 @@ func TestSqlcSchemaMatchesLiveMigratedDB(t *testing.T) {
 	}
 	defer func() { _ = sqlcPool.Close() }()
 	if err := sqlcPool.ExecScript(ctx, string(schemaSQL)); err != nil {
-		t.Fatalf("apply pkg/db/sqlite/schema.sql: %v", err)
+		t.Fatalf("apply internal/store/sqlite/schema.sql: %v", err)
 	}
 
 	ftsPrefixes := []string{"channel_message_fts", "memory_fts", "attachment_fts"}

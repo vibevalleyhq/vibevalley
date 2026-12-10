@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 func TestLayoutEnsureSessionCreatesOnceAndReuses(t *testing.T) {

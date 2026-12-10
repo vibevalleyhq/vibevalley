@@ -66,7 +66,7 @@ func DefaultGuardConfig() GuardConfig {
 			"github.com/aws/aws-sdk-go-v2",
 		},
 		TeamAllowedDirs: []string{
-			"kit/db",
+			"pkg/db",
 			"internal/store",
 			"internal/server",
 			"cmd/vibevalley-server",

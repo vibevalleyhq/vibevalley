@@ -6,7 +6,7 @@ import (
 	"slices"
 	"strings"
 
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 )
 
 // SceneTrack represents one video scene clip on the timeline.

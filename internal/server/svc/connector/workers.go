@@ -8,7 +8,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (c *Service) waitWeixinMoment(ctx context.Context, attempt uint64, progCh chan struct{}) {

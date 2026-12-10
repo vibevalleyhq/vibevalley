@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func openTestIssueService(t *testing.T, onDone func(context.Context, protocol.Issue)) (*Service, string, *protocol.SliceMask) {

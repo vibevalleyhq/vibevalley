@@ -6,7 +6,7 @@ import (
 	"sync"
 	"testing"
 
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestCompatKitDBAgainstReferenceServerDB(t *testing.T) {

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 var templateFiles = [...]string{"agent.json", "agent.en.json", "persona.md", "persona.en.md"}

@@ -19,7 +19,7 @@ import (
 
 	"github.com/google/uuid"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 func weixinHTTPFailure(label string, status int, body []byte) *connectorFailure {

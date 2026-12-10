@@ -8,7 +8,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/kit/markdown"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 type retainedStreamBlock struct {

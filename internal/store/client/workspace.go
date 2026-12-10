@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"unicode/utf8"
 
-	"vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/db"
-	sqliteclientdb "vibevalley.dev/vibevalley/pkg/db/sqlite/client"
-	sqliteclientgen "vibevalley.dev/vibevalley/pkg/db/sqlite/client/generated"
+	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqliteclientdb "vibevalley.dev/vibevalley/internal/store/sqlite/client"
+	sqliteclientgen "vibevalley.dev/vibevalley/internal/store/sqlite/client/generated"
 )
 
 const (

@@ -10,7 +10,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/chart"
+	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
 // StatCardItem describes one KPI metric card in StatCards.

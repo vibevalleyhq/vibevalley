@@ -6,8 +6,8 @@ import (
 	"context"
 	"database/sql"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 func pgSessionLatestSubagentsOne(_ context.Context, _ db.Executor, _ string) (sql.NullString, error) {

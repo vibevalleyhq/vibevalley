@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const defaultRegistryEventCapacity = 128

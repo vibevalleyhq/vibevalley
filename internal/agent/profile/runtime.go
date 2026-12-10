@@ -12,9 +12,9 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/agent/machine/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcache "vibevalley.dev/vibevalley/kit/cache"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	kitcache "vibevalley.dev/vibevalley/pkg/cache"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const (

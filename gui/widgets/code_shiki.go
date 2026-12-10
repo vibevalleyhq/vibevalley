@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/style"
-	"vibevalley.dev/vibevalley/kit/cache"
-	"vibevalley.dev/vibevalley/kit/shiki"
+	"vibevalley.dev/vibevalley/pkg/cache"
+	"vibevalley.dev/vibevalley/pkg/shiki"
 )
 
 const (

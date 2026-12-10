@@ -24,8 +24,8 @@ import (
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/cache"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/cache"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (

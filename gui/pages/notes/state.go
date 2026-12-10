@@ -17,12 +17,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/chart"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/crdt"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/chart"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/crdt"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 
-	wb "vibevalley.dev/vibevalley/kit/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
 )
 
 // notesTab identifies the active content pane tab inside /notes.

@@ -14,8 +14,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/agent/machine/pool"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 // Re-export pool types at package machine level (matching crates/agent/src/machine/mod.rs).

@@ -14,8 +14,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 	"vibevalley.dev/vibevalley/locales"
 )
 

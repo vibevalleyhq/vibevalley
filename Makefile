@@ -84,7 +84,7 @@ race: ## Run Go tests with race detector (CGO_ENABLED=1, pass ARGS=...)
 ward: $(WARD_BIN) ## Run cmd/ward with arbitrary arguments (pass ARGS=...)
 	$(WARD_BIN) $(ARGS)
 
-sqlc: ## Regenerate pkg/db/{sqlite,postgres}/generated sqlc code
+sqlc: ## Regenerate internal/store/{sqlite,postgres}/generated sqlc code
 	sqlc generate
 
 fmt: ## Format Go source files with gofmt

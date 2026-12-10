@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/media/moss"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // VoiceSessionErrorKind classifies voice call, dictation ASR, and streamed TTS errors.

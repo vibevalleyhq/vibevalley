@@ -5,7 +5,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/workspace"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/chart"
+	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
 // FixtureName returns a realistic or worst-case person/agent name.

@@ -11,8 +11,8 @@ import (
 	"sync"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/audio"
-	"vibevalley.dev/vibevalley/kit/voiceio"
+	"vibevalley.dev/vibevalley/pkg/audio"
+	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
 // AudioDevice describes one OS audio input/output endpoint.

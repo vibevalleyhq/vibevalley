@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/markdown"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 func TestIssueChipTruncationAndDirectoryRevision(t *testing.T) {

@@ -25,7 +25,7 @@ import (
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/gui/host/updater"
-	"vibevalley.dev/vibevalley/kit/audio"
+	"vibevalley.dev/vibevalley/pkg/audio"
 )
 
 func TestExternalEditorDetectionAndCommandBuilding(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcache "vibevalley.dev/vibevalley/kit/cache"
+	kitcache "vibevalley.dev/vibevalley/pkg/cache"
 )
 
 const (

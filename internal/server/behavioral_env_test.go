@@ -21,7 +21,7 @@ import (
 	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
 	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 type testEnv struct {

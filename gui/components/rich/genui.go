@@ -10,8 +10,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/canvas"
-	"vibevalley.dev/vibevalley/kit/genui"
+	"vibevalley.dev/vibevalley/pkg/canvas"
+	"vibevalley.dev/vibevalley/pkg/genui"
 )
 
 // VvGenUiActionEvent is emitted when an interactive control inside VvGenUi mutates state.

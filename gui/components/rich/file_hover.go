@@ -12,8 +12,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/kit/cache"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/cache"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // ParseMarkdownLocalFileURL parses either a `file://...` URL or an explicit local

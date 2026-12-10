@@ -1,6 +1,6 @@
 package rich
 
-import "vibevalley.dev/vibevalley/kit/markdown"
+import "vibevalley.dev/vibevalley/pkg/markdown"
 
 // AttachmentPrefix is the canonical VibeValley attachment HTTP path prefix.
 const AttachmentPrefix = "/api/v1/attachment/"

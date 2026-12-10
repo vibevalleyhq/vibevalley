@@ -14,7 +14,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
+	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 func newTestDebugApp(t *testing.T) *App {

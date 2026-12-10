@@ -8,7 +8,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/charts"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/chart"
+	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
 type storyTableRow struct {

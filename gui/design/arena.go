@@ -9,7 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"github.com/rivo/uniseg"
-	"vibevalley.dev/vibevalley/kit/cache"
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 // FrameArena is a reusable per-frame linear scratch allocator for GPU draw batches

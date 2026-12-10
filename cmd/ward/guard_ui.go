@@ -364,7 +364,7 @@ func checkRenderBody(pkg *packages.Package, body *ast.BlockStmt, rel string, imp
 									Fix:     "Read filesystem state asynchronously off the UI thread.",
 								})
 							}
-						case strings.HasSuffix(impPath, "/kit/vfs") && fun.Sel.Name == "Walk":
+						case strings.HasSuffix(impPath, "/pkg/vfs") && fun.Sel.Name == "Walk":
 							if !allowLines.allows(line, "sync-io-in-render") {
 								report.Violations = append(report.Violations, Violation{
 									Rule:    "no-sync-io-in-render",
@@ -596,7 +596,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 			imp == "github.com/egoist/mygo/plugins/updater" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/updater/") ||
 			(isLocal && (isDesktopGUIPkg(impRel) || isPkgOrSub(impRel, "internal/server") ||
 				isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/cli") ||
-				isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db"))) {
+				isPkgOrSub(impRel, "pkg/oar") || isPkgOrSub(impRel, "pkg/db"))) {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,

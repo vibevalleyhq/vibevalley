@@ -15,7 +15,7 @@ import (
 	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
 	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
-	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
+	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
 
 var (

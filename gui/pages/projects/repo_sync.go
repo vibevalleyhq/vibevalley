@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/vfs"
+	"vibevalley.dev/vibevalley/pkg/vfs"
 	"vibevalley.dev/vibevalley/locales"
 )
 

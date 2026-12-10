@@ -15,8 +15,8 @@ import (
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
-	"vibevalley.dev/vibevalley/kit/oar"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 func TestNormalizeRuntimeAliasAndEnsureUserToolPath(t *testing.T) {
