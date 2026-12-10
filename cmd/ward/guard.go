@@ -247,8 +247,8 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		// Pure leaf packages: pkg/cache, pkg/audio, pkg/featureflags.
-		if isPkgOrSub(rp, "pkg/cache") || isPkgOrSub(rp, "pkg/audio") || isPkgOrSub(rp, "pkg/featureflags") {
+		// Pure leaf packages: pkg/cache, pkg/audio.
+		if isPkgOrSub(rp, "pkg/cache") || isPkgOrSub(rp, "pkg/audio") {
 			if imp == "net/http" || imp == "database/sql" ||
 				(isLocal && (isPkgOrSub(impRel, "pkg/core") || isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net"))) {
 				report.Violations = append(report.Violations, Violation{

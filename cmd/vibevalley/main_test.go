@@ -75,6 +75,16 @@ func TestCLIRoutingHelpAndVersion(t *testing.T) {
 	if err != nil || alphaOpts.Channel != "alpha" {
 		t.Fatalf("expected --channel alpha, got %+v err=%v", alphaOpts, err)
 	}
+	legacyOpts, err := parseDesktopFlags([]string{"-desktop", "-channel=beta", "-dark", "-fake", "-route=/farm", "-port=0", "-vdp-port", "0"})
+	if err != nil {
+		t.Fatalf("parseDesktopFlags legacy single-dash failed: %v", err)
+	}
+	if legacyOpts.Channel != "beta" || !legacyOpts.Dark || !legacyOpts.FakeMode || legacyOpts.InitialRoute != "/farm" || !legacyOpts.ServerPortSet || !legacyOpts.VDPSet {
+		t.Fatalf("unexpected legacy desktop opts: %+v", legacyOpts)
+	}
+	if _, err := parseDesktopFlags([]string{"--unknown-desktop-flag"}); err == nil {
+		t.Fatalf("expected error for unknown desktop flag")
+	}
 }
 
 func TestBootDesktopAppWithGatewayInProcAndVDP(t *testing.T) {
