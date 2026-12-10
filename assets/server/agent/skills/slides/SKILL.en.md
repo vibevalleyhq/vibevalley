@@ -1,6 +1,6 @@
 ---
 name: Slides and presentation outlines
-description: When the user wants a presentation outline, briefing, or multi-section walkthrough: create a structured doc note (with divider pagination and chart/genui blocks) or a visual canvas note.
+description: "When the user wants a presentation outline, briefing, or multi-section walkthrough: create a structured doc note (with divider pagination and chart/genui blocks) or a visual canvas note."
 ---
 
 Deliver presentations cleanly as Notes:

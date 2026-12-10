@@ -1,6 +1,6 @@
 ---
 name: Pages and reports
-description: When the user wants a one-page report, dashboard, research with charts, or interactive summary: create a structured doc or canvas note via note_create.
+description: "When the user wants a one-page report, dashboard, research with charts, or interactive summary: create a structured doc or canvas note via note_create."
 ---
 
 Deliver a report or dashboard note via `note_create` with `noteType: "doc"` (embedding `chart` / `genui` blocks or tables) or `noteType: "canvas"` with self-contained files in `structure/`.
