@@ -232,11 +232,11 @@ func (s VvMarkdownSize) BodyPt() float32 {
 func (s VvMarkdownSize) LineHeightPt() float32 {
 	switch s {
 	case MarkdownSizeSm:
-		return 20.5
+		return 21.5
 	case MarkdownSizeDoc:
-		return 24.5
+		return 26.0
 	default:
-		return 23.0
+		return 24.5
 	}
 }
 
@@ -244,11 +244,11 @@ func (s VvMarkdownSize) LineHeightPt() float32 {
 func (s VvMarkdownSize) RootGapPt() float32 {
 	switch s {
 	case MarkdownSizeSm:
-		return 4.0
+		return 5.0
 	case MarkdownSizeDoc:
 		return 10.0
 	default:
-		return 6.0
+		return 7.0
 	}
 }
 
@@ -256,21 +256,23 @@ func (s VvMarkdownSize) RootGapPt() float32 {
 func (s VvMarkdownSize) ParagraphMyPt() float32 {
 	switch s {
 	case MarkdownSizeSm:
-		return 2.5
+		return 3.0
 	case MarkdownSizeDoc:
 		return 5.0
 	default:
-		return 3.0
+		return 3.5
 	}
 }
 
 // ListItemMyPt returns vertical margin around list items.
 func (s VvMarkdownSize) ListItemMyPt() float32 {
 	switch s {
+	case MarkdownSizeSm:
+		return 1.0
 	case MarkdownSizeDoc:
 		return 2.5
 	default:
-		return 0.5
+		return 1.5
 	}
 }
 
@@ -1282,13 +1284,13 @@ func renderListBlock(
 	}
 	isDoc := props.Size.IsDoc()
 	innerW := max(float32(100), width-36)
-	listMy := float32(3.0)
+	listMy := float32(4.0)
 	listPl := float32(0.0)
-	itemGap := float32(2.0)
+	itemGap := float32(3.0)
 	if isDoc {
-		listMy = 5.0
+		listMy = 6.0
 		listPl = 6.0
-		itemGap = 4.0
+		itemGap = 5.0
 	}
 
 	myui.Column().Style(
@@ -1516,14 +1518,15 @@ func markdownTableAlign(aligns []markdown.TableAlign, idx int) style.Alignment {
 }
 
 type inlineStyle struct {
-	fontSize   float32
-	lineHeight float32
-	weight     int
-	italic     bool
-	strike     bool
-	code       bool
-	isDoc      bool
-	color      style.Color
+	fontSize      float32
+	lineHeight    float32
+	letterSpacing float32
+	weight        int
+	italic        bool
+	strike        bool
+	code          bool
+	isDoc         bool
+	color         style.Color
 }
 
 // renderRichInlines renders a slice of kit/markdown.Inline nodes inside mygo/ui RichText so
@@ -1567,8 +1570,12 @@ func renderRichInlinesAligned(
 		isDoc:      props.Size.IsDoc(),
 		color:      color,
 	}
+	if weight < 600 {
+		baseStyle.letterSpacing = props.Size.BodyLetterSpacingPt()
+	}
 
 	rt := myui.RichText(func() {
+		var prevRune rune
 		var walk func(nodes []markdown.Inline, st inlineStyle)
 		walk = func(nodes []markdown.Inline, st inlineStyle) {
 			for _, n := range nodes {
@@ -1579,7 +1586,7 @@ func renderRichInlinesAligned(
 						switch tok.Kind {
 						case InlineEntityText:
 							if tok.Text != "" {
-								emitInlineText(tok.Text, st, p)
+								emitAutospacedText(tok.Text, st, p, &prevRune)
 							}
 						case InlineEntityIssue:
 							compact := seenIssues[tok.IssueNumber]
@@ -1589,10 +1596,13 @@ func renderRichInlinesAligned(
 									props.OnIssuePress(VvIssuePressEvent{Number: num})
 								}
 							})
+							prevRune = 0
 						case InlineEntityMention:
 							renderMentionPill(p, tok.MentionName, props.OnMentionPress)
+							prevRune = 0
 						case InlineEntityNote:
 							renderNoteCardPill(p, tok.NoteID, tok.NoteLabel, props.OnNotePress, props.OnLinkPress)
+							prevRune = 0
 						case InlineEntityFileLink:
 							if tok.FileURL != nil {
 								RenderFileLink(p, *tok.FileURL, "", func(u string) {
@@ -1601,21 +1611,23 @@ func renderRichInlinesAligned(
 									}
 								})
 							}
+							prevRune = 0
 						}
 					}
 
 				case markdown.InlineRawHTML:
 					rawTag := strings.ToLower(strings.TrimSpace(n.Text))
 					if rawTag == "<br>" || rawTag == "<br/>" || rawTag == "<br />" {
-						emitInlineText("\n", st, p)
+						emitInlineText("\n", st, p, 0)
+						prevRune = 0
 					} else if n.Text != "" {
-						emitInlineText(n.Text, st, p)
+						emitAutospacedText(n.Text, st, p, &prevRune)
 					}
 
 				case markdown.InlineCode, markdown.InlineMath:
 					cst := st
 					cst.code = true
-					emitInlineText(n.Text, cst, p)
+					emitAutospacedText(n.Text, cst, p, &prevRune)
 
 				case markdown.InlineStrong:
 					nst := st
@@ -1651,9 +1663,11 @@ func renderRichInlinesAligned(
 					} else {
 						renderStandardLink(p, label, n.URL, st, props.OnLinkPress)
 					}
+					prevRune = 0
 
 				case markdown.InlineImage:
 					renderMarkdownImageInline(p, n.Alt, n.URL, props.BaseDir, props.OnAttachmentPress, props.OnImageCopy, props.OnImageShare, props.OnLinkPress, width)
+					prevRune = 0
 
 				case markdown.InlineRefNode:
 					if n.Ref != nil {
@@ -1663,12 +1677,15 @@ func renderRichInlinesAligned(
 							renderStandardLink(p, n.Ref.Label, n.Ref.ID, st, props.OnLinkPress)
 						}
 					}
+					prevRune = 0
 
 				case markdown.InlineSoftBreak:
-					emitInlineText(" ", st, p)
+					emitInlineText(" ", st, p, 0)
+					prevRune = ' '
 
 				case markdown.InlineHardBreak:
-					emitInlineText("\n", st, p)
+					emitInlineText("\n", st, p, 0)
+					prevRune = 0
 				}
 			}
 		}
@@ -1686,39 +1703,6 @@ func renderRichInlinesAligned(
 	if props.Selectable {
 		rt.Selectable()
 	}
-}
-
-func emitInlineText(text string, st inlineStyle, p design.Palette) {
-	attrs := []style.Attr{
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(st.fontSize),
-		style.FontWeight(st.weight),
-		style.TextColor(st.color),
-	}
-	if st.lineHeight > 0 {
-		attrs = append(attrs, style.FixedLineHeight(st.lineHeight))
-	}
-	if st.italic {
-		attrs = append(attrs, style.Italic(true))
-	}
-	if st.strike {
-		attrs = append(attrs, style.Strikethrough(true))
-	}
-	if st.code {
-		px := float32(4.5)
-		if st.isDoc {
-			px = 5.5
-		}
-		attrs = append(attrs,
-			style.Font(design.DefaultTypography.Mono),
-			style.FontSize(max(11, st.fontSize-1)),
-			style.TextColor(p.Ink),
-			style.Background(p.InlineCode),
-			style.Radius(4),
-			style.Padding(1, px, 1, px),
-		)
-	}
-	myui.Text(text).Style(attrs...)
 }
 
 func renderMentionPill(p design.Palette, name string, onPress func(VvMentionPressEvent)) {

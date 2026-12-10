@@ -161,72 +161,72 @@ func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
 				Style(style.MaxWidth(style.Percent(100)), style.MinWidth(0)).
 				Children(func() {
 					myui.Column().
-						Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(8, 12, 8, 12), style.Gap(5), style.Radius(12), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
+						Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(9, 14, 9, 14), style.Gap(5), style.Radius(12), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 						Children(func() {
-					if len(props.Attachments) > 0 {
-						myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-							for aIdx, att := range props.Attachments {
-								idx, cur := aIdx, att
-								if cur.Image != nil {
-									imgSrc := cur.Image
-									attIcon := "copy"
-									if cur.Copied {
-										attIcon = "check"
-									}
-									attBox := myui.Box().
-										Label(fmt.Sprintf("chat-user-att-img-%d-%d", props.Seq, idx)).
-										Tooltip(cur.Name).
-										Style(style.Position(style.Relative), style.MinWidth(72), style.MinHeight(56), style.MaxWidth(220), style.MaxHeight(160), style.Align(style.Center), style.Justify(style.Center), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip)).
-										Children(func() {
-											myui.Image(func() myui.ImageSource { return imgSrc }).Fit(myui.Contain).
-												Style(style.MinWidth(72), style.MinHeight(56), style.MaxWidth(220), style.MaxHeight(160))
-											myui.Box().Style(style.Position(style.Absolute), style.Top(4), style.Right(4), style.ZIndex(5)).Children(func() {
-												design.CompactIconButton(attIcon, locales.ChatCopy(), design.CompactToneDefault, p).
-													Label(fmt.Sprintf("chat-user-att-copy-%d-%d", props.Seq, idx)).
-													OnClick(func() {
-														if props.OnCopyAttachment != nil {
-															props.OnCopyAttachment(idx, cur)
-														}
+							if len(props.Attachments) > 0 {
+								myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
+									for aIdx, att := range props.Attachments {
+										idx, cur := aIdx, att
+										if cur.Image != nil {
+											imgSrc := cur.Image
+											attIcon := "copy"
+											if cur.Copied {
+												attIcon = "check"
+											}
+											attBox := myui.Box().
+												Label(fmt.Sprintf("chat-user-att-img-%d-%d", props.Seq, idx)).
+												Tooltip(cur.Name).
+												Style(style.Position(style.Relative), style.MinWidth(72), style.MinHeight(56), style.MaxWidth(220), style.MaxHeight(160), style.Align(style.Center), style.Justify(style.Center), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip)).
+												Children(func() {
+													myui.Image(func() myui.ImageSource { return imgSrc }).Fit(myui.Contain).
+														Style(style.MinWidth(72), style.MinHeight(56), style.MaxWidth(220), style.MaxHeight(160))
+													myui.Box().Style(style.Position(style.Absolute), style.Top(4), style.Right(4), style.ZIndex(5)).Children(func() {
+														design.CompactIconButton(attIcon, locales.ChatCopy(), design.CompactToneDefault, p).
+															Label(fmt.Sprintf("chat-user-att-copy-%d-%d", props.Seq, idx)).
+															OnClick(func() {
+																if props.OnCopyAttachment != nil {
+																	props.OnCopyAttachment(idx, cur)
+																}
+															})
 													})
-											})
-										})
-									if props.OnBindAttachImage != nil {
-										props.OnBindAttachImage(attBox, cur)
+												})
+											if props.OnBindAttachImage != nil {
+												props.OnBindAttachImage(attBox, cur)
+											}
+										} else {
+											myui.Row().
+												Style(style.Height(24), style.Padding(0, 8, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
+												Children(func() {
+													design.Icon("media", 12, p.Muted)
+													myui.Text(TruncateRunes(cur.ID, 18)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+												})
+										}
 									}
-								} else {
-									myui.Row().
-										Style(style.Height(24), style.Padding(0, 8, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
-										Children(func() {
-											design.Icon("media", 12, p.Muted)
-											myui.Text(TruncateRunes(cur.ID, 18)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
-										})
+								})
+							}
+							if len(parts) > 0 {
+								myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
+									for _, part := range parts {
+										InlinePartChip(p, part, nil)
+									}
+								})
+							}
+							if strings.TrimSpace(shownText) != "" {
+								myui.Text(shownText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.68), style.LetterSpacing(0.25), style.TextColor(p.Ink)).Selectable()
+							}
+							if isLong && props.OnToggleFold != nil {
+								foldLbl := pickLoc(props.Zh, fmt.Sprintf("展开全文（共 %d 行）", len(lines)), fmt.Sprintf("Show more (%d lines)", len(lines)))
+								if props.Expanded {
+									foldLbl = pickLoc(props.Zh, "收起", "Show less")
 								}
+								myui.ButtonBase().
+									Label(fmt.Sprintf("chat-user-fold-%d", props.Seq)).
+									Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
+									OnClick(props.OnToggleFold).
+									Children(func() {
+										myui.Text(foldLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
+									})
 							}
-						})
-					}
-					if len(parts) > 0 {
-						myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-							for _, part := range parts {
-								InlinePartChip(p, part, nil)
-							}
-						})
-					}
-					if strings.TrimSpace(shownText) != "" {
-						myui.Text(shownText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.5), style.TextColor(p.Ink)).Selectable()
-					}
-					if isLong && props.OnToggleFold != nil {
-						foldLbl := pickLoc(props.Zh, fmt.Sprintf("展开全文（共 %d 行）", len(lines)), fmt.Sprintf("Show more (%d lines)", len(lines)))
-						if props.Expanded {
-							foldLbl = pickLoc(props.Zh, "收起", "Show less")
-						}
-						myui.ButtonBase().
-							Label(fmt.Sprintf("chat-user-fold-%d", props.Seq)).
-							Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
-							OnClick(props.OnToggleFold).
-							Children(func() {
-								myui.Text(foldLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
-							})
-					}
 						})
 				})
 
@@ -468,35 +468,35 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 					Style(style.MaxWidth(style.Percent(100)), style.MinWidth(0)).
 					Children(func() {
 						myui.Column().
-							Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(8, 12, 8, 12), style.Gap(5), style.Radius(12), style.Background(bgCol), style.BorderWidth(1), style.BorderColor(borderCol)).
+							Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(9, 14, 9, 14), style.Gap(5), style.Radius(12), style.Background(bgCol), style.BorderWidth(1), style.BorderColor(borderCol)).
 							Children(func() {
-						if strings.TrimSpace(m.Text) != "" {
-							myui.Text(m.Text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.5), style.TextColor(p.Ink))
-						}
-						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							if m.Failed {
-								design.Icon("warn", 11, p.Berry)
-								errLabel := pickLoc(zh, "发送失败", "Send failed")
-								if m.ErrMsg != "" {
-									errLabel += " · " + TruncateRunes(m.ErrMsg, 40)
+								if strings.TrimSpace(m.Text) != "" {
+									myui.Text(m.Text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.LineHeight(1.68), style.LetterSpacing(0.25), style.TextColor(p.Ink))
 								}
-								myui.Text(errLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
-								if onRetry != nil {
-									design.ActionButtonWithIcon("retry", pickLoc(zh, "重发", "Retry"), design.ButtonSecondary, p).
-										Label("chat-optimistic-retry-"+m.LocalID).
-										Style(style.Height(22), style.PaddingX(8)).
-										OnClick(func() { onRetry(m) })
-								}
-								if onDismiss != nil {
-									design.CompactIconButton("close", locales.CommonDismiss(), design.CompactToneDefault, p).
-										Label("chat-optimistic-dismiss-" + m.LocalID).
-										OnClick(func() { onDismiss(m) })
-								}
-							} else {
-								design.Icon("clock", 11, p.Faint)
-								myui.Text(pickLoc(zh, "发送中…", "Sending…")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
-							}
-						})
+								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
+									if m.Failed {
+										design.Icon("warn", 11, p.Berry)
+										errLabel := pickLoc(zh, "发送失败", "Send failed")
+										if m.ErrMsg != "" {
+											errLabel += " · " + TruncateRunes(m.ErrMsg, 40)
+										}
+										myui.Text(errLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
+										if onRetry != nil {
+											design.ActionButtonWithIcon("retry", pickLoc(zh, "重发", "Retry"), design.ButtonSecondary, p).
+												Label("chat-optimistic-retry-"+m.LocalID).
+												Style(style.Height(22), style.PaddingX(8)).
+												OnClick(func() { onRetry(m) })
+										}
+										if onDismiss != nil {
+											design.CompactIconButton("close", locales.CommonDismiss(), design.CompactToneDefault, p).
+												Label("chat-optimistic-dismiss-" + m.LocalID).
+												OnClick(func() { onDismiss(m) })
+										}
+									} else {
+										design.Icon("clock", 11, p.Faint)
+										myui.Text(pickLoc(zh, "发送中…", "Sending…")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+									}
+								})
 							})
 					})
 			})
