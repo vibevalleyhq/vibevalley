@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 )
 
 func encodePair[T any](v T, apiErr *protocol.ApiError) (json.RawMessage, *protocol.ApiError) {
@@ -42,7 +43,7 @@ func (r *Router) checkSubscribeAccess(ctx context.Context, id protocol.Subscript
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		if ch != nil {
-			ok, err := r.d.channel.CanAccessChannel(ctx, domains.ActorFrom(ctx), ch)
+			ok, err := r.d.channel.CanAccessChannel(ctx, actor.From(ctx), ch)
 			if err != nil {
 				return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 			}
@@ -55,7 +56,7 @@ func (r *Router) checkSubscribeAccess(ctx context.Context, id protocol.Subscript
 }
 
 type userAuthAdapter struct {
-	svc *domains.UserService
+	svc *svcuser.Service
 }
 
 func (a userAuthAdapter) AuthenticateUserToken(ctx context.Context, token string) (gateway.UserTokenIdentity, bool) {
@@ -77,7 +78,7 @@ func (a userAuthAdapter) AuthenticateUserToken(ctx context.Context, token string
 	}, true
 }
 
-func (r *Router) actorFromCaller(caller gateway.CallerContext) domains.ActorContext {
+func (r *Router) actorFromCaller(caller gateway.CallerContext) actor.Context {
 	isTeam := r.d.user != nil && r.d.user.IsTeamMode()
 	uid := caller.UserID()
 	handle := caller.Principal.UserHandle
@@ -88,7 +89,7 @@ func (r *Router) actorFromCaller(caller gateway.CallerContext) domains.ActorCont
 	if name == "" {
 		name = "You"
 	}
-	return domains.ActorContext{
+	return actor.Context{
 		UserID:      uid,
 		Handle:      handle,
 		DisplayName: name,

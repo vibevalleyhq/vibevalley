@@ -1,4 +1,6 @@
-package domains
+// Package voice implements the isolated live voice workflow service.
+// It has zero SQL table dependencies and communicates solely via explicit ports and callbacks.
+package voice
 
 import (
 	"context"
@@ -7,9 +9,17 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/media/moss"
-	"vibevalley.dev/vibevalley/internal/media/voice"
+	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
+
+// Deps declares the explicit, immutable dependencies of the Voice workflow service.
+type Deps struct {
+	Readiness  func() map[protocol.Feature]protocol.Readiness
+	Port       LiveVoicePort
+	NextSeq    func(ctx context.Context) int64
+	SyncSlices func(ctx context.Context, mask protocol.SliceMask)
+}
 
 // VoiceFastTool describes one of the 7 low-latency fast tools available during a live voice call.
 type VoiceFastTool struct {
@@ -40,51 +50,53 @@ type VoiceDelegationRunner interface {
 	ExecuteTool(ctx context.Context, toolName string, args json.RawMessage) (string, error)
 }
 
-// VoiceWorkflow coordinates live voice call state transitions and fast-tool delegation.
-type VoiceWorkflow struct {
-	mu      sync.Mutex
-	store   *Store
-	setting *SettingService
-	port    LiveVoicePort
-	runner  VoiceDelegationRunner
-	state   protocol.CallState
-	reason  string
-	agentID string
+// Service coordinates live voice call state transitions and fast-tool delegation.
+type Service struct {
+	mu         sync.Mutex
+	readiness  func() map[protocol.Feature]protocol.Readiness
+	port       LiveVoicePort
+	nextSeq    func(ctx context.Context) int64
+	syncSlices func(ctx context.Context, mask protocol.SliceMask)
+	runner     VoiceDelegationRunner
+	state      protocol.CallState
+	reason     string
+	agentID    string
 }
 
-// OpenVoice creates a VoiceWorkflow in Idle state.
-func OpenVoice(store *Store, setting *SettingService, port LiveVoicePort) *VoiceWorkflow {
-	return &VoiceWorkflow{
-		store:   store,
-		setting: setting,
-		port:    port,
-		state:   protocol.CallStateIdle,
+// New creates a Voice Service in Idle state.
+func New(deps Deps) *Service {
+	return &Service{
+		readiness:  deps.Readiness,
+		port:       deps.Port,
+		nextSeq:    deps.NextSeq,
+		syncSlices: deps.SyncSlices,
+		state:      protocol.CallStateIdle,
 	}
 }
 
 // SetRunner attaches the VoiceDelegationRunner for the 7 fast tools.
-func (v *VoiceWorkflow) SetRunner(r VoiceDelegationRunner) {
+func (v *Service) SetRunner(r VoiceDelegationRunner) {
 	v.mu.Lock()
 	v.runner = r
 	v.mu.Unlock()
 }
 
 // State returns the current CallState and reason.
-func (v *VoiceWorkflow) State() (protocol.CallState, string) {
+func (v *Service) State() (protocol.CallState, string) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	return v.state, v.reason
 }
 
 // FastTools returns the 7 canonical VoiceFastTools.
-func (v *VoiceWorkflow) FastTools() []VoiceFastTool {
+func (v *Service) FastTools() []VoiceFastTool {
 	cp := make([]VoiceFastTool, len(VoiceFastTools))
 	copy(cp, VoiceFastTools)
 	return cp
 }
 
 // Start transitions the call into Connecting -> Live via LiveVoicePort (if configured).
-func (v *VoiceWorkflow) Start(ctx context.Context, agentID string) *protocol.ApiError {
+func (v *Service) Start(ctx context.Context, agentID string) *protocol.ApiError {
 	v.mu.Lock()
 	if v.state == protocol.CallStateLive || v.state == protocol.CallStateConnecting {
 		v.mu.Unlock()
@@ -115,7 +127,7 @@ func (v *VoiceWorkflow) Start(ctx context.Context, agentID string) *protocol.Api
 }
 
 // Stop terminates an active voice call cleanly.
-func (v *VoiceWorkflow) Stop(ctx context.Context, reason string) error {
+func (v *Service) Stop(ctx context.Context, reason string) error {
 	v.mu.Lock()
 	port := v.port
 	v.state = protocol.CallStateEnding
@@ -132,7 +144,7 @@ func (v *VoiceWorkflow) Stop(ctx context.Context, reason string) error {
 }
 
 // DelegateTool invokes one of the 7 fast tools through VoiceDelegationRunner.
-func (v *VoiceWorkflow) DelegateTool(ctx context.Context, toolName string, args json.RawMessage) (string, error) {
+func (v *Service) DelegateTool(ctx context.Context, toolName string, args json.RawMessage) (string, error) {
 	v.mu.Lock()
 	runner := v.runner
 	v.mu.Unlock()
@@ -143,19 +155,21 @@ func (v *VoiceWorkflow) DelegateTool(ctx context.Context, toolName string, args 
 }
 
 // LiveSnapshot returns the current MOSS Live voice call state snapshot for owner.
-func (v *VoiceWorkflow) LiveSnapshot(owner string) voice.LiveVoiceState {
-	return voice.LiveState(owner)
+func (v *Service) LiveSnapshot(owner string) mediavoice.LiveVoiceState {
+	return mediavoice.LiveState(owner)
 }
 
 // TranscribeSnapshot returns the current voice ASR transcription state snapshot for owner.
-func (v *VoiceWorkflow) TranscribeSnapshot(owner string) voice.ASRState {
-	return voice.ASRStateOf(owner)
+func (v *Service) TranscribeSnapshot(owner string) mediavoice.ASRState {
+	return mediavoice.ASRStateOf(owner)
 }
 
 // VerifyMoss checks MOSS voice credentials and readiness (voice.moss.verify).
-func (v *VoiceWorkflow) VerifyMoss(_ context.Context) (protocol.Validation, *protocol.ApiError) {
-	st := v.setting.Get()
-	liveReady := st.Readiness[protocol.FeatureLive]
+func (v *Service) VerifyMoss(_ context.Context) (protocol.Validation, *protocol.ApiError) {
+	var liveReady protocol.Readiness
+	if v.readiness != nil {
+		liveReady = v.readiness()[protocol.FeatureLive]
+	}
 	if !liveReady.Ready {
 		return protocol.Validation{
 			Problem: "MOSS API key not configured",
@@ -169,7 +183,11 @@ func (v *VoiceWorkflow) VerifyMoss(_ context.Context) (protocol.Validation, *pro
 	return protocol.Validation{}, nil
 }
 
-func (v *VoiceWorkflow) emit(ctx context.Context, _ protocol.CallState, _ string) {
-	_ = v.store.NextSeq(ctx)
-	v.store.SyncSlices(ctx, protocol.SliceMaskInbox)
+func (v *Service) emit(ctx context.Context, _ protocol.CallState, _ string) {
+	if v.nextSeq != nil {
+		_ = v.nextSeq(ctx)
+	}
+	if v.syncSlices != nil {
+		v.syncSlices(ctx, protocol.SliceMaskInbox)
+	}
 }

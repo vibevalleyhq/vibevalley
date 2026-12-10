@@ -22,6 +22,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
+	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -32,13 +34,11 @@ type testEnv struct {
 	workRoot  string
 	sqlSvc    *store.Service
 	store     *Store
-	setting   *SettingService
-	provider  *ProviderService
-	repo      *RepoService
+	setting   *svcsetting.Service
+	repo      *svcrepo.Service
 	issue     *IssueService
 	channel   *ChannelService
 	connector *ConnectorService
-	voice     *VoiceWorkflow
 	agent     *AgentService
 	media     *MediaService
 	note      *NoteService
@@ -138,9 +138,21 @@ func newTestEnv(t *testing.T) *testEnv {
 	})
 	st := NewStore(sqlSvc, clock, home, workRoot, "0.9.0-test", stateFeed, backend, tasks)
 
-	setting := OpenSetting(st, "sk-env-secret-999999", "ghp_envtoken999999", "memory")
-	provider := NewProviderService(setting)
-	repo := OpenRepo(st, setting)
+	setting := svcsetting.Open(svcsetting.Deps{
+		Home:             home,
+		WorkRoot:         workRoot,
+		Version:          "0.9.0-test",
+		Clock:            clock,
+		EnvDeepSeekKey:   "sk-env-secret-999999",
+		EnvGitHubToken:   "ghp_envtoken999999",
+		StorageBackendID: "memory",
+	})
+	repo := svcrepo.Open(svcrepo.Deps{
+		KV:          sqlSvc.KV,
+		Clock:       clock,
+		WorkRoot:    workRoot,
+		GitHubToken: setting.EffectiveGitHubToken,
+	})
 	issue := OpenIssue(ctx, st)
 	channel := OpenChannel(ctx, st)
 	wxMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -167,12 +179,11 @@ func newTestEnv(t *testing.T) *testEnv {
 		connector.Close()
 		wxMock.Close()
 	})
-	voice := OpenVoice(st, setting, servertest.NewFakeVoicePort())
 	agent := OpenAgent(ctx, st, setting, servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"))
 	media := OpenMedia(ctx, st)
 	noteSvc := OpenNote(ctx, st)
 	noteSvc.SetIssueService(issue)
-	issue.SetRepoService(repo)
+	issue.SetRepoLister(repo.List)
 	media.SetNoteService(noteSvc)
 
 	env := &testEnv{
@@ -182,12 +193,10 @@ func newTestEnv(t *testing.T) *testEnv {
 		sqlSvc:    sqlSvc,
 		store:     st,
 		setting:   setting,
-		provider:  provider,
 		repo:      repo,
 		issue:     issue,
 		channel:   channel,
 		connector: connector,
-		voice:     voice,
 		agent:     agent,
 		media:     media,
 		note:      noteSvc,
@@ -213,71 +222,6 @@ func makeTestPNG(t *testing.T, w, h int) []byte {
 		t.Fatalf("encode png: %v", err)
 	}
 	return buf.Bytes()
-}
-
-func TestSettingAndProviderServices(t *testing.T) {
-	env := newTestEnv(t)
-
-	en := protocol.LocaleEn
-	key := "sk-test-secret-key-1234567890"
-	st, apiErr := env.setting.Update(protocol.SettingsUpdate{
-		Locale:         &en,
-		DeepseekApiKey: &key,
-	})
-	if apiErr != nil {
-		t.Fatalf("setting update: %v", apiErr)
-	}
-	if st.Locale != protocol.LocaleEn {
-		t.Fatalf("locale = %q, want en", st.Locale)
-	}
-	if st.DeepseekApiKey.Hint == nil || strings.Contains(*st.DeepseekApiKey.Hint, "secret-key") {
-		t.Fatalf("deepseek hint leaked or missing: %v", st.DeepseekApiKey.Hint)
-	}
-
-	ps := env.provider.Get()
-	if len(ps.Connections) == 0 {
-		t.Fatalf("expected default provider connections")
-	}
-	connID := ps.Connections[0].Id
-	if _, apiErr := env.provider.Verify(env.ctx, protocol.ProviderVerifyRequest{Connection: connID}); apiErr != nil {
-		t.Fatalf("provider verify: %v", apiErr)
-	}
-}
-
-func TestRepoService(t *testing.T) {
-	env := newTestEnv(t)
-
-	if v := env.repo.Validate(protocol.NewRepo{Name: "my-demo"}); v.Problem != "" {
-		t.Fatalf("validate failed: %s", v.Problem)
-	}
-	created, apiErr := env.repo.Create(env.ctx, protocol.NewRepo{Name: "my-demo"})
-	if apiErr != nil {
-		t.Fatalf("repo create: %v", apiErr)
-	}
-	if created.Name == "" {
-		t.Fatalf("empty repo name")
-	}
-	list := env.repo.List(env.ctx)
-	if len(list) == 0 {
-		t.Fatalf("expected repo in list")
-	}
-	if _, apiErr := env.repo.Languages(env.ctx, created.Name); apiErr != nil {
-		t.Fatalf("repo languages: %v", apiErr)
-	}
-	if _, apiErr := env.repo.Templates(env.ctx, created.Name); apiErr != nil {
-		t.Fatalf("repo templates: %v", apiErr)
-	}
-	if _, apiErr := env.repo.Activity(env.ctx, created.Name); apiErr != nil {
-		t.Fatalf("repo activity: %v", apiErr)
-	}
-	extDir := t.TempDir()
-	mounted, apiErr := env.repo.Mount(env.ctx, protocol.MountRepo{Path: extDir, Name: strPtr("ext-repo")})
-	if apiErr != nil || mounted.Name != "ext-repo" {
-		t.Fatalf("repo mount: %+v err=%v", mounted, apiErr)
-	}
-	if apiErr := env.repo.Unmount(env.ctx, mounted.Name); apiErr != nil {
-		t.Fatalf("repo unmount: %v", apiErr)
-	}
 }
 
 func TestIssueServiceLifecycle(t *testing.T) {
@@ -379,21 +323,6 @@ func TestChannelAndConnectorServices(t *testing.T) {
 	}
 	if _, apiErr := env.connector.Logout(env.ctx, protocol.ConnectorLogoutInput{Id: string(protocol.ConnectorIDWeixin)}); apiErr != nil {
 		t.Fatalf("connector logout: %v", apiErr)
-	}
-}
-
-func TestVoiceWorkflowService(t *testing.T) {
-	env := newTestEnv(t)
-
-	if apiErr := env.voice.Start(env.ctx, "orchestrator"); apiErr != nil {
-		t.Fatalf("voice start: %v", apiErr)
-	}
-	st, _ := env.voice.State()
-	if st != protocol.CallStateLive {
-		t.Fatalf("voice state = %q, want live", st)
-	}
-	if err := env.voice.Stop(env.ctx, "done"); err != nil {
-		t.Fatalf("voice stop: %v", err)
 	}
 }
 

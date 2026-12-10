@@ -9,6 +9,8 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
+	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
@@ -19,7 +21,7 @@ const localUserParticipant = "user:self"
 type ChannelService struct {
 	mu           sync.Mutex
 	store        *Store
-	users        *UserService
+	users        *svcuser.Service
 	onNewMessage func(ctx context.Context, msg protocol.ChatMessage)
 }
 
@@ -162,7 +164,7 @@ func (c *ChannelService) Create(ctx context.Context, req protocol.ChannelRequest
 	if name == "" {
 		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "channel name is required")
 	}
-	actor := ActorFrom(ctx)
+	caller := actor.From(ctx)
 	now := c.store.NowMS()
 	id := NewID("ch")
 	if err := c.store.SQL.Channel.CreateChannel(ctx, store.NewChannel{
@@ -176,7 +178,7 @@ func (c *ChannelService) Create(ctx context.Context, req protocol.ChannelRequest
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if req.Visibility != nil && *req.Visibility == protocol.ChannelVisibilityPrivate {
-		if err := c.store.SQL.User.SetChannelVisibility(ctx, id, protocol.ChannelVisibilityPrivate, actor.ParticipantString(), now); err != nil {
+		if err := c.store.SQL.User.SetChannelVisibility(ctx, id, protocol.ChannelVisibilityPrivate, caller.ParticipantString(), now); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		tx, err := c.store.SQL.BeginTx(ctx)
@@ -185,7 +187,7 @@ func (c *ChannelService) Create(ctx context.Context, req protocol.ChannelRequest
 		}
 		defer func() { _ = tx.Rollback() }()
 		_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-			ChannelID: id, ID: actor.ParticipantString(), Kind: protocol.ActorKindUser, Name: actor.DisplayName, JoinedAt: now,
+			ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
 		})
 		for _, m := range req.Members {
 			if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
@@ -256,11 +258,11 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if text == "" {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "message text is required")
 	}
-	actor := ActorFrom(ctx)
+	caller := actor.From(ctx)
 	now := c.store.NowMS()
-	sender := actor.ParticipantString()
+	sender := caller.ParticipantString()
 	senderKind := protocol.ActorKindUser
-	senderName := actor.DisplayName
+	senderName := caller.DisplayName
 	if req.From != nil {
 		sender = req.From.String()
 		if req.From.IsAgent() {
@@ -468,7 +470,7 @@ func (c *ChannelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
 	msg := msgRowToChatMessage(*row)
-	who := ActorFrom(ctx).ParticipantString()
+	who := actor.From(ctx).ParticipantString()
 	if req.From != nil {
 		who = req.From.String()
 	}
@@ -648,7 +650,7 @@ func (c *ChannelService) MarkRead(ctx context.Context, req protocol.ChannelMarkR
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
-	who := ActorFrom(ctx).ParticipantString()
+	who := actor.From(ctx).ParticipantString()
 	if req.From != nil {
 		who = req.From.String()
 	}
@@ -664,7 +666,7 @@ func (c *ChannelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
-	who := ActorFrom(ctx).ParticipantString()
+	who := actor.From(ctx).ParticipantString()
 	if req.From != nil {
 		who = req.From.String()
 	}

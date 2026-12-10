@@ -17,14 +17,14 @@ import (
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/note/exporthtml"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/crdt"
 )
 
-// NoteService owns directory-backed collaborative notes, CRDT history, Doc/Base/Canvas operations,
-// entity links, standalone HTML export, and cover streaming via internal/note.NoteManager + store.Service.
+// NoteService owns directory-backed collaborative notes, CRDT history, Doc/Base/Canvas ops, links, and exports.
 type NoteService struct {
 	mu     sync.Mutex
 	store  *Store
@@ -193,7 +193,7 @@ func (n *NoteService) EntityLinkUpsert(ctx context.Context, req protocol.EntityL
 		Target:    req.Target,
 		Origin:    origin,
 		Reason:    req.Reason,
-		CreatedBy: ActorFrom(ctx).ParticipantString(),
+		CreatedBy: actor.From(ctx).ParticipantString(),
 		CreatedAt: n.store.NowMS(),
 	})
 	if err != nil {

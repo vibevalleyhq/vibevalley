@@ -1,4 +1,4 @@
-package domains
+package setting
 
 import (
 	"context"
@@ -43,11 +43,11 @@ type persistedProviders struct {
 
 // ProviderService manages LLM / multimodal provider connections and bindings.
 type ProviderService struct {
-	setting *SettingService
+	setting *Service
 }
 
-// NewProviderService creates a ProviderService backed by SettingService's persisted settings.json.
-func NewProviderService(setting *SettingService) *ProviderService {
+// NewProvider creates a ProviderService backed by Service's persisted settings.json.
+func NewProvider(setting *Service) *ProviderService {
 	return &ProviderService{setting: setting}
 }
 
@@ -187,7 +187,7 @@ func (p *ProviderService) Verify(_ context.Context, req protocol.ProviderVerifyR
 	if req.Revision != 0 && req.Revision != prov.Revision {
 		return protocol.ProviderStatus{}, protocol.NewApiError(protocol.BizCodeProviderRefused, "provider revision conflict")
 	}
-	now := p.setting.store.NowMS()
+	now := p.setting.nowMS()
 	found := false
 	for i := range prov.Connections {
 		if prov.Connections[i].ID == req.Connection {

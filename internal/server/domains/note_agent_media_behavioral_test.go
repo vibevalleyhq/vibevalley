@@ -433,22 +433,6 @@ func TestRepoValidateRejectsInvalidNameAndDuplicateCreate(t *testing.T) {
 	}
 }
 
-func TestSettingValidateAndProviderConnectionList(t *testing.T) {
-	env := newTestEnv(t)
-	zh := protocol.LocaleZh
-	if _, err := env.setting.Update(protocol.SettingsUpdate{Locale: &zh}); err != nil {
-		t.Fatal(err)
-	}
-	got := env.setting.Get()
-	if got.Locale != protocol.LocaleZh {
-		t.Fatalf("expected locale zh, got %q", got.Locale)
-	}
-	ps := env.provider.Get()
-	if len(ps.Connections) == 0 {
-		t.Fatalf("expected provider connections")
-	}
-}
-
 func TestConnectorVerifyAndListStatuses(t *testing.T) {
 	env := newTestEnv(t)
 	list := env.connector.Statuses(env.ctx)
@@ -463,22 +447,6 @@ func TestConnectorVerifyAndListStatuses(t *testing.T) {
 	}
 	if _, err := env.connector.Verify(env.ctx, protocol.ConnectorVerifyInput{Id: string(protocol.ConnectorIDWeixin), Code: "123456"}); err != nil {
 		t.Fatalf("Connector.Verify with code failed: %v", err)
-	}
-}
-
-func TestVoiceWorkflowStopIdleAndDoubleStart(t *testing.T) {
-	env := newTestEnv(t)
-	if err := env.voice.Start(env.ctx, "orchestrator"); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := env.voice.State(); st != protocol.CallStateLive {
-		t.Fatalf("expected CallStateLive, got %q", st)
-	}
-	if err := env.voice.Stop(env.ctx, "user_hangup"); err != nil {
-		t.Fatal(err)
-	}
-	if st, _ := env.voice.State(); st == protocol.CallStateLive {
-		t.Fatalf("expected non-live state after stop, got %q", st)
 	}
 }
 

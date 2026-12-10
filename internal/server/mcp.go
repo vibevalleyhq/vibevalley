@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
 	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
 
@@ -26,7 +27,7 @@ type McpDeps struct {
 	Channels *domains.ChannelService
 	Notes    *domains.NoteService
 	Agents   *domains.AgentService
-	Setting  *domains.SettingService
+	Setting  *svcsetting.Service
 }
 
 // McpService implements the stateless Streamable HTTP JSON-RPC 2.0 MCP server (POST /mcp)
@@ -38,7 +39,7 @@ type McpService struct {
 	channels *domains.ChannelService
 	notes    *domains.NoteService
 	agents   *domains.AgentService
-	setting  *domains.SettingService
+	setting  *svcsetting.Service
 }
 
 // NewMcpService creates an McpService wired to live services and embedded skill catalog.

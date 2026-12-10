@@ -1,4 +1,6 @@
-package domains
+// Package setting implements the isolated settings.json and provider configuration service.
+// It depends solely on filesystem persistence under Home and kit/core.Clock — zero SQL tables.
+package setting
 
 import (
 	"encoding/json"
@@ -11,6 +13,17 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/core"
 )
+
+// Deps declares the explicit, immutable dependencies of the Setting service.
+type Deps struct {
+	Home             string
+	WorkRoot         string
+	Version          string
+	Clock            core.Clock
+	EnvDeepSeekKey   string
+	EnvGitHubToken   string
+	StorageBackendID string
+}
 
 type persistedMemorySource struct {
 	Kind       protocol.MemorySourceKind `json:"kind"`
@@ -34,10 +47,13 @@ type persistedSettings struct {
 	ConnectorOutbox protocol.ConnectorOutboxSettings `json:"connectorOutbox,omitzero"`
 }
 
-// SettingService owns settings.json persistence and feature readiness computation.
-type SettingService struct {
+// Service owns settings.json persistence and feature readiness computation.
+type Service struct {
 	mu               sync.RWMutex
-	store            *Store
+	home             string
+	workRoot         string
+	version          string
+	clock            core.Clock
 	filePath         string
 	envDeepSeekKey   string
 	envGitHubToken   string
@@ -45,14 +61,21 @@ type SettingService struct {
 	data             persistedSettings
 }
 
-// OpenSetting loads (or initializes) settings.json under store.Home.
-func OpenSetting(store *Store, envDeepSeekKey, envGitHubToken, storageBackendID string) *SettingService {
-	svc := &SettingService{
-		store:            store,
-		filePath:         filepath.Join(store.Home, env.SettingsFile),
-		envDeepSeekKey:   strings.TrimSpace(envDeepSeekKey),
-		envGitHubToken:   strings.TrimSpace(envGitHubToken),
-		storageBackendID: storageBackendID,
+// Open loads (or initializes) settings.json under deps.Home.
+func Open(deps Deps) *Service {
+	clk := deps.Clock
+	if clk == nil {
+		clk = core.SystemClock{}
+	}
+	svc := &Service{
+		home:             deps.Home,
+		workRoot:         deps.WorkRoot,
+		version:          deps.Version,
+		clock:            clk,
+		filePath:         filepath.Join(deps.Home, env.SettingsFile),
+		envDeepSeekKey:   strings.TrimSpace(deps.EnvDeepSeekKey),
+		envGitHubToken:   strings.TrimSpace(deps.EnvGitHubToken),
+		storageBackendID: deps.StorageBackendID,
 		data: persistedSettings{
 			Locale:          protocol.LocaleZh,
 			Voice:           defaultVoiceSettings(),
@@ -61,6 +84,10 @@ func OpenSetting(store *Store, envDeepSeekKey, envGitHubToken, storageBackendID 
 	}
 	svc.loadFromDisk()
 	return svc
+}
+
+func (s *Service) nowMS() int64 {
+	return s.clock.Now().UnixMilli()
 }
 
 func defaultVoiceSettings() protocol.VoiceSettings {
@@ -92,7 +119,7 @@ func normalizeConnectorOutboxSettings(in protocol.ConnectorOutboxSettings) proto
 	return in
 }
 
-func (s *SettingService) loadFromDisk() {
+func (s *Service) loadFromDisk() {
 	raw, err := os.ReadFile(s.filePath)
 	if err != nil {
 		return
@@ -111,7 +138,7 @@ func (s *SettingService) loadFromDisk() {
 	s.data = loaded
 }
 
-func (s *SettingService) saveLocked() error {
+func (s *Service) saveLocked() error {
 	if err := os.MkdirAll(filepath.Dir(s.filePath), 0o700); err != nil {
 		return err
 	}
@@ -124,14 +151,14 @@ func (s *SettingService) saveLocked() error {
 }
 
 // Get returns the current redacted SettingsStatus.
-func (s *SettingService) Get() protocol.SettingsStatus {
+func (s *Service) Get() protocol.SettingsStatus {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.statusLocked()
 }
 
 // Validate checks a SettingsUpdate without persisting it.
-func (s *SettingService) Validate(upd protocol.SettingsUpdate) protocol.Validation {
+func (s *Service) Validate(upd protocol.SettingsUpdate) protocol.Validation {
 	if upd.Locale != nil {
 		if _, ok := protocol.ParseLocale(string(*upd.Locale)); !ok {
 			return protocol.Validation{Problem: "unsupported locale"}
@@ -151,7 +178,7 @@ func (s *SettingService) Validate(upd protocol.SettingsUpdate) protocol.Validati
 }
 
 // Update validates and atomically persists a SettingsUpdate.
-func (s *SettingService) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, *protocol.ApiError) {
+func (s *Service) Update(upd protocol.SettingsUpdate) (protocol.SettingsStatus, *protocol.ApiError) {
 	if v := s.Validate(upd); v.Problem != "" {
 		return protocol.SettingsStatus{}, protocol.NewApiError(protocol.BizCodeSettingRefused, v.Problem)
 	}
@@ -219,7 +246,7 @@ func (s *SettingService) Update(upd protocol.SettingsUpdate) (protocol.SettingsS
 }
 
 // EffectiveGitHubToken returns the active GitHub token (settings > env).
-func (s *SettingService) EffectiveGitHubToken() string {
+func (s *Service) EffectiveGitHubToken() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.data.GitHubToken != "" {
@@ -229,7 +256,7 @@ func (s *SettingService) EffectiveGitHubToken() string {
 }
 
 // EffectiveDeepSeekKey returns the active DeepSeek key (settings > env).
-func (s *SettingService) EffectiveDeepSeekKey() string {
+func (s *Service) EffectiveDeepSeekKey() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if s.data.DeepSeekAPIKey != "" {
@@ -239,13 +266,13 @@ func (s *SettingService) EffectiveDeepSeekKey() string {
 }
 
 // ConnectorOutboxSettings returns the active connector outbox auto-cleanup settings.
-func (s *SettingService) ConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
+func (s *Service) ConnectorOutboxSettings() protocol.ConnectorOutboxSettings {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return normalizeConnectorOutboxSettings(s.data.ConnectorOutbox)
 }
 
-func (s *SettingService) hasChatKeyLocked() bool {
+func (s *Service) hasChatKeyLocked() bool {
 	if s.data.DeepSeekAPIKey != "" || s.envDeepSeekKey != "" {
 		return true
 	}
@@ -259,7 +286,7 @@ func (s *SettingService) hasChatKeyLocked() bool {
 	return false
 }
 
-func (s *SettingService) hasMossKeyLocked() bool {
+func (s *Service) hasMossKeyLocked() bool {
 	if s.data.Providers != nil {
 		for _, c := range s.data.Providers.Connections {
 			if c.Adapter == protocol.ProviderConnectionAdapterMoss && c.Enabled && strings.TrimSpace(c.Key) != "" {
@@ -270,7 +297,7 @@ func (s *SettingService) hasMossKeyLocked() bool {
 	return false
 }
 
-func (s *SettingService) readinessLocked() map[protocol.Feature]protocol.Readiness {
+func (s *Service) readinessLocked() map[protocol.Feature]protocol.Readiness {
 	chatReady := protocol.ReadinessNotReady(protocol.MissingDeepseekKey)
 	if s.hasChatKeyLocked() {
 		chatReady = protocol.ReadinessReady()
@@ -293,7 +320,7 @@ func (s *SettingService) readinessLocked() map[protocol.Feature]protocol.Readine
 	}
 }
 
-func (s *SettingService) statusLocked() protocol.SettingsStatus {
+func (s *Service) statusLocked() protocol.SettingsStatus {
 	sources := make([]protocol.MemorySource, 0, len(s.data.MemorySources))
 	for _, m := range s.data.MemorySources {
 		sources = append(sources, protocol.MemorySource{
@@ -314,9 +341,9 @@ func (s *SettingService) statusLocked() protocol.SettingsStatus {
 	}
 	return protocol.SettingsStatus{
 		File:            s.filePath,
-		Home:            s.store.Home,
-		Paths:           protocol.SpacePaths{Repos: filepath.Join(s.store.WorkRoot, "repos")},
-		Version:         s.store.Version,
+		Home:            s.home,
+		Paths:           protocol.SpacePaths{Repos: filepath.Join(s.workRoot, "repos")},
+		Version:         s.version,
 		Locale:          s.data.Locale,
 		DeepseekApiKey:  KeyStatusFor(s.data.DeepSeekAPIKey, s.envDeepSeekKey),
 		GithubToken:     KeyStatusFor(s.data.GitHubToken, s.envGitHubToken),
@@ -328,4 +355,31 @@ func (s *SettingService) statusLocked() protocol.SettingsStatus {
 		StorageBackend:  backend,
 		ConnectorOutbox: normalizeConnectorOutboxSettings(s.data.ConnectorOutbox),
 	}
+}
+
+// MaskSecretHint returns a safe redacted key hint without leaking secret material.
+func MaskSecretHint(raw string) *string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	if len(trimmed) <= 6 {
+		h := "****"
+		return &h
+	}
+	h := trimmed[:3] + "..." + trimmed[len(trimmed)-3:]
+	return &h
+}
+
+// KeyStatusFor builds a redacted KeyStatus from settings and fallback env keys.
+func KeyStatusFor(settingsKey, configKey string) protocol.KeyStatus {
+	if k := strings.TrimSpace(settingsKey); k != "" {
+		src := protocol.KeySourceSettings
+		return protocol.KeyStatus{Source: &src, Hint: MaskSecretHint(k)}
+	}
+	if k := strings.TrimSpace(configKey); k != "" {
+		src := protocol.KeySourceConfig
+		return protocol.KeyStatus{Source: &src, Hint: MaskSecretHint(k)}
+	}
+	return protocol.KeyStatus{}
 }

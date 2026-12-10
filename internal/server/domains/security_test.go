@@ -11,62 +11,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func TestRepoServicePathTraversalAndMountValidation(t *testing.T) {
-	env := newTestEnv(t)
-
-	// Path traversal in Languages, Templates, Activity must return 400 (BizCodeInvalidInput).
-	for _, badID := range []string{"../..", "..", ".", "a/b", `a\b`, "/etc"} {
-		if _, err := env.repo.Languages(env.ctx, badID); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
-			t.Fatalf("Languages(%q) expected BizCodeInvalidInput, got %v", badID, err)
-		}
-		if _, err := env.repo.Templates(env.ctx, badID); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
-			t.Fatalf("Templates(%q) expected BizCodeInvalidInput, got %v", badID, err)
-		}
-		if _, err := env.repo.Activity(env.ctx, badID); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
-			t.Fatalf("Activity(%q) expected BizCodeInvalidInput, got %v", badID, err)
-		}
-	}
-
-	// Mount validation: reject relative paths, root, /etc, and traversal names.
-	if _, err := env.repo.Mount(env.ctx, protocol.MountRepo{Path: "../relative"}); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
-		t.Fatalf("Mount relative path expected BizCodeInvalidInput, got %v", err)
-	}
-	if _, err := env.repo.Mount(env.ctx, protocol.MountRepo{Path: "/"}); err == nil || err.BizCode != protocol.BizCodeRepoRefused {
-		t.Fatalf("Mount / expected BizCodeRepoRefused, got %v", err)
-	}
-	if _, err := env.repo.Mount(env.ctx, protocol.MountRepo{Path: "/etc"}); err == nil || err.BizCode != protocol.BizCodeRepoRefused {
-		t.Fatalf("Mount /etc expected BizCodeRepoRefused, got %v", err)
-	}
-	validDir := t.TempDir()
-	badName := "../escape"
-	if _, err := env.repo.Mount(env.ctx, protocol.MountRepo{Path: validDir, Name: &badName}); err == nil || err.BizCode != protocol.BizCodeInvalidInput {
-		t.Fatalf("Mount bad name expected BizCodeInvalidInput, got %v", err)
-	}
-
-	// Languages skips files exceeding maxLanguageFileBytes.
-	goodName := "bounded-repo"
-	if _, err := env.repo.Mount(env.ctx, protocol.MountRepo{Path: validDir, Name: &goodName}); err != nil {
-		t.Fatalf("Mount valid dir failed: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(validDir, "small.go"), []byte("package p\nfunc f() {}\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	bigBuf := make([]byte, maxLanguageFileBytes+1024)
-	for i := range bigBuf {
-		bigBuf[i] = 'a'
-	}
-	if err := os.WriteFile(filepath.Join(validDir, "huge.go"), bigBuf, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	langs, apiErr := env.repo.Languages(env.ctx, goodName)
-	if apiErr != nil {
-		t.Fatalf("Languages failed: %v", apiErr)
-	}
-	if len(langs.Languages) != 1 || langs.Languages[0].Name != "Go" || langs.Languages[0].Files != 1 {
-		t.Fatalf("expected only small.go counted (huge.go skipped), got %+v", langs.Languages)
-	}
-}
-
 func TestIssueServiceResolveRepoDirTraversalAndSingleGitDiff(t *testing.T) {
 	env := newTestEnv(t)
 

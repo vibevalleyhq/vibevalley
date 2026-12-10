@@ -1,4 +1,7 @@
-package domains
+// Package repo implements the isolated Git repository & GitHub status service.
+// It explicitly depends only on store.KVService, WorkRoot, kit/core.Clock, and a
+// GitHub token provider — zero cross-service imports.
+package repo
 
 import (
 	"bytes"
@@ -12,9 +15,18 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/vfs"
 )
+
+// Deps declares the explicit, immutable dependencies of the Repo service.
+type Deps struct {
+	KV          *store.KVService
+	Clock       core.Clock
+	WorkRoot    string
+	GitHubToken func() string
+}
 
 const (
 	maxLanguageFileBytes int64 = 1 * 1024 * 1024 // 1 MiB per source file
@@ -29,32 +41,40 @@ type mountedRepo struct {
 	MaxSessions int64  `json:"maxSessions"`
 }
 
-// RepoService manages local/mounted Git repositories and GitHub status.
-// External mounts persist transactionally in storesql `domain_kv` (namespace "repo", key "mounted").
-type RepoService struct {
+// Service manages local/mounted Git repositories and GitHub status.
+// External mounts persist transactionally in `domain_kv` (namespace "repo", key "mounted").
+type Service struct {
 	mu             sync.RWMutex
-	store          *Store
-	setting        *SettingService
+	kv             *store.KVService
+	clock          core.Clock
+	workRoot       string
+	githubToken    func() string
 	mounted        map[string]mountedRepo
 	gh             protocol.GitHubStatus
 	summaryCache   []protocol.RepoSummary
 	summaryCacheAt int64
 }
 
-// OpenRepo creates a RepoService and ensures <workRoot>/repos exists.
-func OpenRepo(store *Store, setting *SettingService) *RepoService {
-	_ = os.MkdirAll(filepath.Join(store.WorkRoot, "repos"), 0o755)
-	svc := &RepoService{
-		store:   store,
-		setting: setting,
-		mounted: make(map[string]mountedRepo),
+// Open creates a Repo Service and ensures <workRoot>/repos exists.
+func Open(deps Deps) *Service {
+	clk := deps.Clock
+	if clk == nil {
+		clk = core.SystemClock{}
+	}
+	_ = os.MkdirAll(filepath.Join(deps.WorkRoot, "repos"), 0o755)
+	svc := &Service{
+		kv:          deps.KV,
+		clock:       clk,
+		workRoot:    deps.WorkRoot,
+		githubToken: deps.GitHubToken,
+		mounted:     make(map[string]mountedRepo),
 		gh: protocol.GitHubStatus{
 			AuthMode:  protocol.GitHubAuthModeNone,
-			CheckedAt: store.NowMS(),
+			CheckedAt: clk.Now().UnixMilli(),
 		},
 	}
-	if store != nil && store.SQL != nil && store.SQL.KV != nil {
-		if raw, ok, err := store.SQL.KV.Get(context.Background(), "repo", "mounted"); err == nil && ok {
+	if svc.kv != nil {
+		if raw, ok, err := svc.kv.Get(context.Background(), "repo", "mounted"); err == nil && ok {
 			var list []mountedRepo
 			if err := json.Unmarshal([]byte(raw), &list); err == nil {
 				for _, m := range list {
@@ -66,8 +86,19 @@ func OpenRepo(store *Store, setting *SettingService) *RepoService {
 	return svc
 }
 
-func (r *RepoService) saveMountedLocked() {
-	if r.store == nil || r.store.SQL == nil || r.store.SQL.KV == nil {
+func (r *Service) nowMS() int64 {
+	return r.clock.Now().UnixMilli()
+}
+
+func (r *Service) effectiveGitHubToken() string {
+	if r.githubToken == nil {
+		return ""
+	}
+	return r.githubToken()
+}
+
+func (r *Service) saveMountedLocked() {
+	if r.kv == nil {
 		return
 	}
 	list := make([]mountedRepo, 0, len(r.mounted))
@@ -75,28 +106,28 @@ func (r *RepoService) saveMountedLocked() {
 		list = append(list, m)
 	}
 	if raw, err := json.Marshal(list); err == nil {
-		_ = r.store.SQL.KV.Put(context.Background(), "repo", "mounted", string(raw), r.store.NowMS())
+		_ = r.kv.Put(context.Background(), "repo", "mounted", string(raw), r.nowMS())
 	}
 }
 
-func (r *RepoService) reposDir() string {
-	return filepath.Join(r.store.WorkRoot, "repos")
+func (r *Service) reposDir() string {
+	return filepath.Join(r.workRoot, "repos")
 }
 
 // GitHubGet returns cached GitHub CLI/token status.
-func (r *RepoService) GitHubGet() protocol.GitHubStatus {
+func (r *Service) GitHubGet() protocol.GitHubStatus {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return r.gh
 }
 
 // GitHubRefresh probes GITHUB_TOKEN / settings token / gh CLI availability.
-func (r *RepoService) GitHubRefresh(ctx context.Context) protocol.GitHubStatus {
+func (r *Service) GitHubRefresh(ctx context.Context) protocol.GitHubStatus {
 	st := protocol.GitHubStatus{
 		AuthMode:  protocol.GitHubAuthModeNone,
-		CheckedAt: r.store.NowMS(),
+		CheckedAt: r.nowMS(),
 	}
-	if tok := r.setting.EffectiveGitHubToken(); tok != "" {
+	if tok := r.effectiveGitHubToken(); tok != "" {
 		st.LoggedIn = true
 		st.AuthMode = protocol.GitHubAuthModeToken
 	}
@@ -113,15 +144,15 @@ func (r *RepoService) GitHubRefresh(ctx context.Context) protocol.GitHubStatus {
 	return st
 }
 
-func (r *RepoService) invalidateSummaryCacheLocked() {
+func (r *Service) invalidateSummaryCacheLocked() {
 	r.summaryCache = nil
 	r.summaryCacheAt = 0
 }
 
 // List returns all managed and mounted repositories (using a short TTL cache invalidated on mutations
 // so PublishBoard does not touch the filesystem on every issue RPC).
-func (r *RepoService) List(_ context.Context) []protocol.RepoSummary {
-	now := r.store.NowMS()
+func (r *Service) List(_ context.Context) []protocol.RepoSummary {
+	now := r.nowMS()
 	r.mu.RLock()
 	if r.summaryCache != nil && now-r.summaryCacheAt < repoSummaryCacheTTL {
 		cp := append([]protocol.RepoSummary(nil), r.summaryCache...)
@@ -219,7 +250,7 @@ func validateMountPath(rawPath string) (string, *protocol.ApiError) {
 }
 
 // Validate checks a NewRepo request before creation.
-func (r *RepoService) Validate(req protocol.NewRepo) protocol.Validation {
+func (r *Service) Validate(req protocol.NewRepo) protocol.Validation {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return protocol.Validation{Problem: "repository name is required"}
@@ -231,7 +262,7 @@ func (r *RepoService) Validate(req protocol.NewRepo) protocol.Validation {
 }
 
 // Create initializes a new local git repository under <workRoot>/repos/<name>.
-func (r *RepoService) Create(ctx context.Context, req protocol.NewRepo) (protocol.RepoSummary, *protocol.ApiError) {
+func (r *Service) Create(ctx context.Context, req protocol.NewRepo) (protocol.RepoSummary, *protocol.ApiError) {
 	if v := r.Validate(req); v.Problem != "" {
 		return protocol.RepoSummary{}, protocol.NewApiError(protocol.BizCodeRepoRefused, v.Problem)
 	}
@@ -251,7 +282,7 @@ func (r *RepoService) Create(ctx context.Context, req protocol.NewRepo) (protoco
 }
 
 // Mount attaches an existing local directory as an external repository.
-func (r *RepoService) Mount(ctx context.Context, req protocol.MountRepo) (protocol.RepoSummary, *protocol.ApiError) {
+func (r *Service) Mount(ctx context.Context, req protocol.MountRepo) (protocol.RepoSummary, *protocol.ApiError) {
 	cleanPath, apiErr := validateMountPath(req.Path)
 	if apiErr != nil {
 		return protocol.RepoSummary{}, apiErr
@@ -277,7 +308,7 @@ func (r *RepoService) Mount(ctx context.Context, req protocol.MountRepo) (protoc
 }
 
 // Unmount detaches a mounted repository.
-func (r *RepoService) Unmount(_ context.Context, id string) *protocol.ApiError {
+func (r *Service) Unmount(_ context.Context, id string) *protocol.ApiError {
 	name := strings.TrimSpace(id)
 	r.mu.Lock()
 	_, ok := r.mounted[name]
@@ -294,7 +325,7 @@ func (r *RepoService) Unmount(_ context.Context, id string) *protocol.ApiError {
 }
 
 // Languages computes simple file extension language counts for a repo.
-func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLanguages, *protocol.ApiError) {
+func (r *Service) Languages(_ context.Context, id string) (protocol.RepoLanguages, *protocol.ApiError) {
 	path, apiErr := r.resolvePath(id)
 	if apiErr != nil {
 		return protocol.RepoLanguages{}, apiErr
@@ -355,11 +386,11 @@ func (r *RepoService) Languages(_ context.Context, id string) (protocol.RepoLang
 	for _, lc := range counts {
 		langs = append(langs, *lc)
 	}
-	return protocol.RepoLanguages{Repo: id, At: r.store.NowMS(), Languages: langs}, nil
+	return protocol.RepoLanguages{Repo: id, At: r.nowMS(), Languages: langs}, nil
 }
 
 // Templates returns detected stack & issue templates for a repo.
-func (r *RepoService) Templates(_ context.Context, id string) (protocol.RepoTemplates, *protocol.ApiError) {
+func (r *Service) Templates(_ context.Context, id string) (protocol.RepoTemplates, *protocol.ApiError) {
 	path, apiErr := r.resolvePath(id)
 	if apiErr != nil {
 		return protocol.RepoTemplates{}, apiErr
@@ -390,15 +421,15 @@ func (r *RepoService) Templates(_ context.Context, id string) (protocol.RepoTemp
 }
 
 // Activity returns commit activity statistics for a repository.
-func (r *RepoService) Activity(_ context.Context, id string) (protocol.RepoActivity, *protocol.ApiError) {
+func (r *Service) Activity(_ context.Context, id string) (protocol.RepoActivity, *protocol.ApiError) {
 	if _, apiErr := r.resolvePath(id); apiErr != nil {
 		return protocol.RepoActivity{}, apiErr
 	}
-	return protocol.RepoActivity{Repo: id, At: r.store.NowMS()}, nil
+	return protocol.RepoActivity{Repo: id, At: r.nowMS()}, nil
 }
 
 // SubmitPR previews or publishes a branch PR.
-func (r *RepoService) SubmitPR(_ context.Context, req protocol.SubmitBranch) (protocol.BranchPublication, *protocol.ApiError) {
+func (r *Service) SubmitPR(_ context.Context, req protocol.SubmitBranch) (protocol.BranchPublication, *protocol.ApiError) {
 	if strings.TrimSpace(req.Branch) == "" {
 		return protocol.BranchPublication{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "branch is required")
 	}
@@ -420,7 +451,7 @@ func (r *RepoService) SubmitPR(_ context.Context, req protocol.SubmitBranch) (pr
 	}, nil
 }
 
-func (r *RepoService) resolvePath(id string) (string, *protocol.ApiError) {
+func (r *Service) resolvePath(id string) (string, *protocol.ApiError) {
 	trimmed := strings.TrimSpace(id)
 	if !isValidRepoName(trimmed) {
 		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid repository id")
@@ -445,7 +476,7 @@ func (r *RepoService) resolvePath(id string) (string, *protocol.ApiError) {
 	return "", protocol.NewApiError(protocol.BizCodeRepoNotFound, "repository not found")
 }
 
-func (r *RepoService) summarize(name, path string, external bool, maxSessions int64) protocol.RepoSummary {
+func (r *Service) summarize(name, path string, external bool, maxSessions int64) protocol.RepoSummary {
 	if maxSessions <= 0 {
 		maxSessions = 4
 	}
@@ -468,7 +499,7 @@ func (r *RepoService) summarize(name, path string, external bool, maxSessions in
 		Branch:      branch,
 		MaxSessions: maxSessions,
 		PullRequest: protocol.PullRequestCapability{
-			Available: isGit && r.setting.EffectiveGitHubToken() != "",
+			Available: isGit && r.effectiveGitHubToken() != "",
 		},
 	}
 }

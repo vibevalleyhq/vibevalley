@@ -10,36 +10,10 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
-	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
-	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
 )
-
-type routerDeps struct {
-	store     *domains.Store
-	meta      *gateway.GatewayMeta
-	setting   *domains.SettingService
-	provider  *domains.ProviderService
-	repo      *domains.RepoService
-	project   *svcproject.Service
-	issue     *domains.IssueService
-	channel   *domains.ChannelService
-	connector *domains.ConnectorService
-	cron      *svccron.Service
-	voice     *domains.VoiceWorkflow
-	game      *svcgame.Service
-	debug     *DebugService
-	agent     *domains.AgentService
-	note      *domains.NoteService
-	media     *domains.MediaService
-	user      *domains.UserService
-	remote    *gateway.RemoteManager
-	projector *Projector
-	orch      *Orchestration
-}
 
 // Router implements gateway.Server with exhaustive dispatch across all
 // 232 protocol.EndpointId ops, 3 NativeEndpointId ops, and 7 SubscriptionId streams.
@@ -64,7 +38,7 @@ func (r *Router) Feed() *feed.StateFeed {
 
 // Call executes an RPC op through gateway.RunRPC (trace ID, observer, fault gate, RBAC, dispatch).
 func (r *Router) Call(ctx context.Context, caller gateway.CallerContext, op string, payload json.RawMessage) protocol.Envelope {
-	ctx = domains.WithActor(ctx, r.actorFromCaller(caller))
+	ctx = actor.With(ctx, r.actorFromCaller(caller))
 	return gateway.RunRPC(ctx, r.d.meta, caller, op, payload, r.dispatchEndpoint, r.dispatchNative)
 }
 
@@ -89,7 +63,7 @@ func (r *Router) Subscribe(ctx context.Context, caller gateway.CallerContext, na
 	if denied := gateway.CheckSubscribe(caller, name, spec.Can); denied != nil {
 		return nil, nil, denied.ApiErr()
 	}
-	ctx = domains.WithActor(ctx, r.actorFromCaller(caller))
+	ctx = actor.With(ctx, r.actorFromCaller(caller))
 
 	var filter subFilterPayload
 	if len(payload) > 0 {

@@ -6,18 +6,20 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
+	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
-// SetUserService wires UserService into ChannelService for handle resolution,
-// private channel membership, and CollabSlice.Users directory projection.
-func (c *ChannelService) SetUserService(u *UserService) {
+// SetUserService wires svc/user into ChannelService for handle resolution,
+// private channel membership, and visibility checks.
+func (c *ChannelService) SetUserService(u *svcuser.Service) {
 	c.mu.Lock()
 	c.users = u
 	c.mu.Unlock()
 }
 
-func (c *ChannelService) userService() *UserService {
+func (c *ChannelService) userService() *svcuser.Service {
 	c.mu.Lock()
 	u := c.users
 	c.mu.Unlock()
@@ -41,10 +43,8 @@ func (c *ChannelService) resolveParticipantInput(ctx context.Context, raw string
 		switch pid.Kind {
 		case protocol.ParticipantKindUser:
 			name := pid.ID
-			if uSvc := c.userService(); uSvc != nil {
-				if row, err := uSvc.store.SQL.User.GetUser(ctx, pid.ID); err == nil && row != nil {
-					name = row.DisplayName
-				}
+			if row, err := c.store.SQL.User.GetUser(ctx, pid.ID); err == nil && row != nil {
+				name = row.DisplayName
 			}
 			return pid.String(), protocol.ActorKindUser, name, nil
 		case protocol.ParticipantKindAgent, protocol.ParticipantKindSession:
@@ -60,8 +60,8 @@ func (c *ChannelService) resolveParticipantInput(ctx context.Context, raw string
 	return protocol.ParticipantAgent(s).String(), protocol.ActorKindAgent, s, nil
 }
 
-// CanAccessChannel reports whether actor is permitted to view/interact with ch.
-func (c *ChannelService) CanAccessChannel(ctx context.Context, actor ActorContext, ch *store.ChannelRow) (bool, error) {
+// CanAccessChannel reports whether caller is permitted to view/interact with ch.
+func (c *ChannelService) CanAccessChannel(ctx context.Context, caller actor.Context, ch *store.ChannelRow) (bool, error) {
 	if ch == nil {
 		return false, nil
 	}
@@ -71,20 +71,20 @@ func (c *ChannelService) CanAccessChannel(ctx context.Context, actor ActorContex
 		if err != nil || parent == nil {
 			return false, err
 		}
-		return c.CanAccessChannel(ctx, actor, parent)
+		return c.CanAccessChannel(ctx, caller, parent)
 	}
 	if ch.Type == protocol.ChannelTypeDirect {
-		if !actor.IsTeam && actor.UserID == "self" && !strings.HasPrefix(ch.ID, "dm_u_") {
+		if !caller.IsTeam && caller.UserID == "self" && !strings.HasPrefix(ch.ID, "dm_u_") {
 			return true, nil
 		}
-		return c.store.SQL.User.IsChannelMember(ctx, ch.ID, actor.ParticipantString())
+		return c.store.SQL.User.IsChannelMember(ctx, ch.ID, caller.ParticipantString())
 	}
 	vis, err := c.store.SQL.User.GetChannelVisibility(ctx, ch.ID)
 	if err != nil {
 		return false, err
 	}
 	if vis == protocol.ChannelVisibilityPrivate {
-		return c.store.SQL.User.IsChannelMember(ctx, ch.ID, actor.ParticipantString())
+		return c.store.SQL.User.IsChannelMember(ctx, ch.ID, caller.ParticipantString())
 	}
 	return true, nil
 }
@@ -97,7 +97,7 @@ func (c *ChannelService) requireChannelAccess(ctx context.Context, channelID str
 	if ch == nil {
 		return nil, protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
-	ok, err := c.CanAccessChannel(ctx, ActorFrom(ctx), ch)
+	ok, err := c.CanAccessChannel(ctx, actor.From(ctx), ch)
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -109,12 +109,12 @@ func (c *ChannelService) requireChannelAccess(ctx context.Context, channelID str
 
 // List returns channels visible to the calling actor with their own read/unread cursors.
 func (c *ChannelService) List(ctx context.Context) []protocol.Channel {
-	return c.ListForActor(ctx, ActorFrom(ctx))
+	return c.ListForActor(ctx, actor.From(ctx))
 }
 
-// ListForActor projects all channels visible to actor with actor's own read/unread cursors.
-func (c *ChannelService) ListForActor(ctx context.Context, actor ActorContext) []protocol.Channel {
-	participant := actor.ParticipantString()
+// ListForActor projects all channels visible to caller with caller's own read/unread cursors.
+func (c *ChannelService) ListForActor(ctx context.Context, caller actor.Context) []protocol.Channel {
+	participant := caller.ParticipantString()
 	rows, err := c.store.SQL.Channel.AllChannelsWithReadCursor(ctx, participant)
 	if err != nil {
 		return []protocol.Channel{}
@@ -133,7 +133,7 @@ func (c *ChannelService) ListForActor(ctx context.Context, actor ActorContext) [
 			}
 		}
 		if ch.Type == protocol.ChannelTypeDirect {
-			if !actor.IsTeam && actor.UserID == "self" && !strings.HasPrefix(ch.ID, "dm_u_") {
+			if !caller.IsTeam && caller.UserID == "self" && !strings.HasPrefix(ch.ID, "dm_u_") {
 				return true
 			}
 			_, ok := memberOf[ch.ID]
@@ -167,7 +167,7 @@ func (c *ChannelService) ListForActor(ctx context.Context, actor ActorContext) [
 
 // DirectCreate creates or returns a direct message channel with an agent or another team user.
 func (c *ChannelService) DirectCreate(ctx context.Context, req protocol.ChannelDirectCreateInput) (string, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
+	caller := actor.From(ctx)
 	rawPeer := strings.TrimSpace(req.Agent)
 	if req.Peer != nil && strings.TrimSpace(*req.Peer) != "" {
 		rawPeer = strings.TrimSpace(*req.Peer)
@@ -178,7 +178,7 @@ func (c *ChannelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 
 	// Solo fast path for legacy agent DMs ("dm_<agent>").
 	isUserPeer := strings.HasPrefix(rawPeer, "@") || strings.HasPrefix(rawPeer, "user:")
-	if !isUserPeer && !actor.IsTeam {
+	if !isUserPeer && !caller.IsTeam {
 		id := "dm_" + rawPeer
 		if existing, _ := c.findChannel(ctx, id); existing != nil {
 			return id, nil
@@ -202,18 +202,18 @@ func (c *ChannelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	if apiErr != nil {
 		return "", apiErr
 	}
-	selfPID := actor.ParticipantString()
+	selfPID := caller.ParticipantString()
 	var dmID string
 	if peerKind == protocol.ActorKindUser {
 		peerUID := strings.TrimPrefix(peerPID, "user:")
-		a, b := actor.UserID, peerUID
+		a, b := caller.UserID, peerUID
 		if a > b {
 			a, b = b, a
 		}
 		dmID = "dm_u_" + a + "__u_" + b
 	} else {
 		agentID := strings.TrimPrefix(peerPID, "agent:")
-		dmID = "dm_u_" + actor.UserID + "__a_" + agentID
+		dmID = "dm_u_" + caller.UserID + "__a_" + agentID
 	}
 
 	now := c.store.NowMS()
@@ -228,7 +228,7 @@ func (c *ChannelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 		}
 	}
 	_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
-		ChannelID: dmID, ID: selfPID, Kind: protocol.ActorKindUser, Name: actor.DisplayName, JoinedAt: now,
+		ChannelID: dmID, ID: selfPID, Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
 	})
 	_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
 		ChannelID: dmID, ID: peerPID, Kind: peerKind, Name: peerName, JoinedAt: now,
@@ -242,9 +242,9 @@ func (c *ChannelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 
 // MemberAdd adds a user or agent participant to a private channel.
 func (c *ChannelService) MemberAdd(ctx context.Context, req protocol.ChannelMemberRequest) *protocol.ApiError {
-	actor := ActorFrom(ctx)
+	caller := actor.From(ctx)
 	ch, apiErr := c.requireChannelAccess(ctx, req.Id)
-	if apiErr != nil && !actor.Role.IsAdmin() {
+	if apiErr != nil && !caller.Role.IsAdmin() {
 		return apiErr
 	}
 	if ch == nil {
@@ -283,9 +283,9 @@ func (c *ChannelService) MemberAdd(ctx context.Context, req protocol.ChannelMemb
 
 // MemberRemove removes a participant from a private channel.
 func (c *ChannelService) MemberRemove(ctx context.Context, req protocol.ChannelMemberRequest) *protocol.ApiError {
-	actor := ActorFrom(ctx)
+	caller := actor.From(ctx)
 	ch, apiErr := c.requireChannelAccess(ctx, req.Id)
-	if apiErr != nil && !actor.Role.IsAdmin() {
+	if apiErr != nil && !caller.Role.IsAdmin() {
 		return apiErr
 	}
 	if ch == nil {

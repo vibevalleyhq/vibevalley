@@ -1,7 +1,11 @@
-package domains
+// Package user implements the isolated solo/team user account, auth, and invite service.
+// It explicitly depends only on store.UserService, kit/core.Clock, and a slice-invalidation hook.
+package user
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -9,8 +13,20 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/store"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
+
+// Deps declares the explicit, immutable dependencies of the User service.
+type Deps struct {
+	Repo       *store.UserService
+	Clock      kitcore.Clock
+	Version    string
+	Channel    string
+	TeamMode   bool
+	SyncSlices func(ctx context.Context, mask protocol.SliceMask)
+}
 
 const (
 	defaultSessionTTLMS     = int64(90 * 24 * 60 * 60 * 1000) // 90 days
@@ -43,38 +59,54 @@ type VerifiedUserToken struct {
 	Name        string
 }
 
-// UserService owns solo/team user accounts, self-hosted password + invite auth,
+// Service owns solo/team user accounts, self-hosted password + invite auth,
 // session/PAT bearer tokens, and active user directory lookups.
-type UserService struct {
-	store    *Store
-	teamMode bool
-	channel  string
+type Service struct {
+	repo       *store.UserService
+	clock      kitcore.Clock
+	version    string
+	channel    string
+	teamMode   bool
+	syncSlices func(ctx context.Context, mask protocol.SliceMask)
 
 	mu        sync.Mutex
 	lastTouch map[string]int64
 }
 
-// OpenUser initializes UserService and idempotently seeds the solo local owner ("self")
+// Open initializes User Service and idempotently seeds the solo local owner ("self")
 // so solo mode always works out of the box with zero setup.
-func OpenUser(ctx context.Context, st *Store, teamMode bool, channel string) (*UserService, error) {
-	if err := st.SQL.User.EnsureSelfOwner(ctx, st.NowMS()); err != nil {
+func Open(ctx context.Context, deps Deps) (*Service, error) {
+	clk := deps.Clock
+	if clk == nil {
+		clk = kitcore.SystemClock{}
+	}
+	if err := deps.Repo.EnsureSelfOwner(ctx, clk.Now().UnixMilli()); err != nil {
 		return nil, err
 	}
-	return &UserService{
-		store:     st,
-		teamMode:  teamMode,
-		channel:   channel,
-		lastTouch: make(map[string]int64),
+	return &Service{
+		repo:       deps.Repo,
+		clock:      clk,
+		version:    deps.Version,
+		channel:    deps.Channel,
+		teamMode:   deps.TeamMode,
+		syncSlices: deps.SyncSlices,
+		lastTouch:  make(map[string]int64),
 	}, nil
 }
 
+func (u *Service) nowMS() int64 {
+	return u.clock.Now().UnixMilli()
+}
+
 // IsTeamMode reports whether multi-user team mode is active.
-func (u *UserService) IsTeamMode() bool {
+func (u *Service) IsTeamMode() bool {
 	return u != nil && u.teamMode
 }
 
-func (u *UserService) notifyChange(ctx context.Context) {
-	u.store.SyncSlices(ctx, protocol.SliceMaskCollab)
+func (u *Service) notifyChange(ctx context.Context) {
+	if u.syncSlices != nil {
+		u.syncSlices(ctx, protocol.SliceMaskCollab)
+	}
 }
 
 func serverHostName() string {
@@ -144,10 +176,10 @@ func deviceLabel(raw *string, fallback string) string {
 }
 
 // AuthStatus returns solo/team mode and whether initial team owner bootstrap is still required.
-func (u *UserService) AuthStatus(ctx context.Context) (protocol.AuthStatus, *protocol.ApiError) {
+func (u *Service) AuthStatus(ctx context.Context) (protocol.AuthStatus, *protocol.ApiError) {
 	needsBootstrap := false
 	if u.teamMode {
-		cnt, err := u.store.SQL.User.CountActiveTeamOwners(ctx)
+		cnt, err := u.repo.CountActiveTeamOwners(ctx)
 		if err != nil {
 			return protocol.AuthStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
@@ -157,13 +189,13 @@ func (u *UserService) AuthStatus(ctx context.Context) (protocol.AuthStatus, *pro
 		TeamMode:       u.teamMode,
 		NeedsBootstrap: needsBootstrap,
 		ServerName:     serverHostName(),
-		Version:        u.store.Version,
+		Version:        u.version,
 		Channel:        u.channel,
 	}, nil
 }
 
 // Bootstrap creates the initial Team Owner account on an uninitialized team server and returns a session token.
-func (u *UserService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapRequest) (protocol.AuthLoginResult, *protocol.ApiError) {
+func (u *Service) Bootstrap(ctx context.Context, req protocol.AuthBootstrapRequest) (protocol.AuthLoginResult, *protocol.ApiError) {
 	if !u.teamMode {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeForbidden, "auth.bootstrap is only available in team mode")
 	}
@@ -178,14 +210,14 @@ func (u *UserService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapR
 	if err != nil {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 	}
-	now := u.store.NowMS()
+	now := u.nowMS()
 	exp := now + defaultSessionTTLMS
 	rawTok, tokHash, tokPref, err := store.GeneratePrefixedSecretToken(store.SessionTokenPrefix, 32)
 	if err != nil {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	user := store.UserRow{
-		ID:           NewID("usr"),
+		ID:           newID("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -196,7 +228,7 @@ func (u *UserService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapR
 		UpdatedAt:    now,
 	}
 	tok := store.UserTokenRow{
-		ID:          NewID("tok"),
+		ID:          newID("tok"),
 		UserID:      user.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "bootstrap"),
@@ -207,7 +239,7 @@ func (u *UserService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapR
 		CreatedAt:   now,
 		ExpiresAt:   &exp,
 	}
-	if err := u.store.SQL.User.BootstrapOwner(ctx, user, tok); err != nil {
+	if err := u.repo.BootstrapOwner(ctx, user, tok); err != nil {
 		if errors.Is(err, store.ErrAlreadyBootstrapped) {
 			return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeForbidden, "team owner already initialized")
 		}
@@ -220,31 +252,31 @@ func (u *UserService) Bootstrap(ctx context.Context, req protocol.AuthBootstrapR
 		TokenId:    tok.ID,
 		ExpiresAt:  &exp,
 		ServerName: serverHostName(),
-		Version:    u.store.Version,
+		Version:    u.version,
 	}, nil
 }
 
 // Login authenticates an active team user by handle or email + password and mints a vv_ses_ token.
-func (u *UserService) Login(ctx context.Context, req protocol.AuthLoginRequest) (protocol.AuthLoginResult, *protocol.ApiError) {
+func (u *Service) Login(ctx context.Context, req protocol.AuthLoginRequest) (protocol.AuthLoginResult, *protocol.ApiError) {
 	login := strings.TrimSpace(strings.TrimPrefix(req.User, "@"))
 	if login == "" || req.Password == "" {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "user and password are required")
 	}
-	row, err := u.store.SQL.User.GetByHandleOrEmail(ctx, login)
+	row, err := u.repo.GetByHandleOrEmail(ctx, login)
 	if err != nil {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if row == nil || row.Status != protocol.UserStatusActive || row.PasswordHash == nil || !store.VerifyPassword(req.Password, *row.PasswordHash) {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeUnauthorized, "invalid credentials")
 	}
-	now := u.store.NowMS()
+	now := u.nowMS()
 	exp := now + defaultSessionTTLMS
 	rawTok, tokHash, tokPref, err := store.GeneratePrefixedSecretToken(store.SessionTokenPrefix, 32)
 	if err != nil {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	tok := store.UserTokenRow{
-		ID:          NewID("tok"),
+		ID:          newID("tok"),
 		UserID:      row.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "session"),
@@ -255,7 +287,7 @@ func (u *UserService) Login(ctx context.Context, req protocol.AuthLoginRequest) 
 		CreatedAt:   now,
 		ExpiresAt:   &exp,
 	}
-	if err := u.store.SQL.User.CreateToken(ctx, tok); err != nil {
+	if err := u.repo.CreateToken(ctx, tok); err != nil {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return protocol.AuthLoginResult{
@@ -264,12 +296,12 @@ func (u *UserService) Login(ctx context.Context, req protocol.AuthLoginRequest) 
 		TokenId:    tok.ID,
 		ExpiresAt:  &exp,
 		ServerName: serverHostName(),
-		Version:    u.store.Version,
+		Version:    u.version,
 	}, nil
 }
 
 // Register redeems a team invite code, creates the user with the invite's bound role, and mints a vv_ses_ token.
-func (u *UserService) Register(ctx context.Context, req protocol.AuthRegisterRequest) (protocol.AuthLoginResult, *protocol.ApiError) {
+func (u *Service) Register(ctx context.Context, req protocol.AuthRegisterRequest) (protocol.AuthLoginResult, *protocol.ApiError) {
 	if !u.teamMode {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeForbidden, "auth.register is only available in team mode")
 	}
@@ -288,14 +320,14 @@ func (u *UserService) Register(ctx context.Context, req protocol.AuthRegisterReq
 	if err != nil {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 	}
-	now := u.store.NowMS()
+	now := u.nowMS()
 	exp := now + defaultSessionTTLMS
 	rawTok, tokHash, tokPref, err := store.GeneratePrefixedSecretToken(store.SessionTokenPrefix, 32)
 	if err != nil {
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	user := store.UserRow{
-		ID:           NewID("usr"),
+		ID:           newID("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -306,7 +338,7 @@ func (u *UserService) Register(ctx context.Context, req protocol.AuthRegisterReq
 		UpdatedAt:    now,
 	}
 	tok := store.UserTokenRow{
-		ID:          NewID("tok"),
+		ID:          newID("tok"),
 		UserID:      user.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "session"),
@@ -317,7 +349,7 @@ func (u *UserService) Register(ctx context.Context, req protocol.AuthRegisterReq
 		CreatedAt:   now,
 		ExpiresAt:   &exp,
 	}
-	created, err := u.store.SQL.User.RedeemInviteAndCreateUser(ctx, code, user, tok, now)
+	created, err := u.repo.RedeemInviteAndCreateUser(ctx, code, user, tok, now)
 	if err != nil {
 		if errors.Is(err, store.ErrInviteInvalid) {
 			return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeUnauthorized, err.Error())
@@ -331,29 +363,29 @@ func (u *UserService) Register(ctx context.Context, req protocol.AuthRegisterReq
 		TokenId:    tok.ID,
 		ExpiresAt:  &exp,
 		ServerName: serverHostName(),
-		Version:    u.store.Version,
+		Version:    u.version,
 	}, nil
 }
 
 // Logout revokes the caller's active session/PAT token (no-op for local owner).
-func (u *UserService) Logout(ctx context.Context) *protocol.ApiError {
-	actor := ActorFrom(ctx)
-	if actor.TokenID == "" {
+func (u *Service) Logout(ctx context.Context) *protocol.ApiError {
+	caller := actor.From(ctx)
+	if caller.TokenID == "" {
 		return nil
 	}
-	if _, err := u.store.SQL.User.RevokeToken(ctx, actor.UserID, actor.TokenID, u.store.NowMS()); err != nil {
+	if _, err := u.repo.RevokeToken(ctx, caller.UserID, caller.TokenID, u.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return nil
 }
 
 // ChangePassword rotates the caller's password and optionally revokes other active sessions.
-func (u *UserService) ChangePassword(ctx context.Context, req protocol.AuthPasswordChangeRequest) *protocol.ApiError {
-	actor := ActorFrom(ctx)
-	if actor.UserID == "self" {
+func (u *Service) ChangePassword(ctx context.Context, req protocol.AuthPasswordChangeRequest) *protocol.ApiError {
+	caller := actor.From(ctx)
+	if caller.UserID == "self" {
 		return protocol.NewApiError(protocol.BizCodeForbidden, "solo local user has no password")
 	}
-	row, err := u.store.SQL.User.GetUser(ctx, actor.UserID)
+	row, err := u.repo.GetUser(ctx, caller.UserID)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -374,16 +406,16 @@ func (u *UserService) ChangePassword(ctx context.Context, req protocol.AuthPassw
 	if req.RevokeOtherSessions != nil {
 		revokeOthers = *req.RevokeOtherSessions
 	}
-	if err := u.store.SQL.User.UpdatePasswordHash(ctx, actor.UserID, newHash, actor.TokenID, revokeOthers, u.store.NowMS()); err != nil {
+	if err := u.repo.UpdatePasswordHash(ctx, caller.UserID, newHash, caller.TokenID, revokeOthers, u.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return nil
 }
 
 // TokenList returns all sessions and PATs owned by the calling user.
-func (u *UserService) TokenList(ctx context.Context) ([]protocol.UserTokenSummary, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
-	rows, err := u.store.SQL.User.ListTokens(ctx, actor.UserID)
+func (u *Service) TokenList(ctx context.Context) ([]protocol.UserTokenSummary, *protocol.ApiError) {
+	caller := actor.From(ctx)
+	rows, err := u.repo.ListTokens(ctx, caller.UserID)
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -395,8 +427,8 @@ func (u *UserService) TokenList(ctx context.Context) ([]protocol.UserTokenSummar
 }
 
 // TokenCreate mints a Personal Access Token (`vv_pat_*`) for the calling user.
-func (u *UserService) TokenCreate(ctx context.Context, req protocol.UserTokenCreateRequest) (protocol.UserTokenCreateResult, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
+func (u *Service) TokenCreate(ctx context.Context, req protocol.UserTokenCreateRequest) (protocol.UserTokenCreateResult, *protocol.ApiError) {
+	caller := actor.From(ctx)
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return protocol.UserTokenCreateResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "token name is required")
@@ -405,7 +437,7 @@ func (u *UserService) TokenCreate(ctx context.Context, req protocol.UserTokenCre
 	if req.Scope != nil && strings.TrimSpace(*req.Scope) != "" {
 		scope = strings.TrimSpace(*req.Scope)
 	}
-	now := u.store.NowMS()
+	now := u.nowMS()
 	var exp *int64
 	if req.ExpiresInDays != nil && *req.ExpiresInDays > 0 {
 		v := now + (*req.ExpiresInDays)*24*60*60*1000
@@ -416,8 +448,8 @@ func (u *UserService) TokenCreate(ctx context.Context, req protocol.UserTokenCre
 		return protocol.UserTokenCreateResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	tok := store.UserTokenRow{
-		ID:          NewID("tok"),
-		UserID:      actor.UserID,
+		ID:          newID("tok"),
+		UserID:      caller.UserID,
 		Kind:        protocol.UserTokenKindPat,
 		Name:        name,
 		Platform:    string(protocol.RemotePlatformCli),
@@ -427,7 +459,7 @@ func (u *UserService) TokenCreate(ctx context.Context, req protocol.UserTokenCre
 		CreatedAt:   now,
 		ExpiresAt:   exp,
 	}
-	if err := u.store.SQL.User.CreateToken(ctx, tok); err != nil {
+	if err := u.repo.CreateToken(ctx, tok); err != nil {
 		return protocol.UserTokenCreateResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return protocol.UserTokenCreateResult{
@@ -437,9 +469,9 @@ func (u *UserService) TokenCreate(ctx context.Context, req protocol.UserTokenCre
 }
 
 // TokenRevoke revokes one of the caller's tokens by ID.
-func (u *UserService) TokenRevoke(ctx context.Context, id string) *protocol.ApiError {
-	actor := ActorFrom(ctx)
-	ok, err := u.store.SQL.User.RevokeToken(ctx, actor.UserID, strings.TrimSpace(id), u.store.NowMS())
+func (u *Service) TokenRevoke(ctx context.Context, id string) *protocol.ApiError {
+	caller := actor.From(ctx)
+	ok, err := u.repo.RevokeToken(ctx, caller.UserID, strings.TrimSpace(id), u.nowMS())
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -450,19 +482,19 @@ func (u *UserService) TokenRevoke(ctx context.Context, id string) *protocol.ApiE
 }
 
 // Me returns the calling user's profile summary.
-func (u *UserService) Me(ctx context.Context) (protocol.UserSummary, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
-	row, err := u.store.SQL.User.GetUser(ctx, actor.UserID)
+func (u *Service) Me(ctx context.Context) (protocol.UserSummary, *protocol.ApiError) {
+	caller := actor.From(ctx)
+	row, err := u.repo.GetUser(ctx, caller.UserID)
 	if err != nil {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if row == nil {
 		return protocol.UserSummary{
-			Id:            actor.UserID,
-			ParticipantId: actor.ParticipantString(),
-			Handle:        actor.Handle,
-			DisplayName:   actor.DisplayName,
-			Role:          actor.Role,
+			Id:            caller.UserID,
+			ParticipantId: caller.ParticipantString(),
+			Handle:        caller.Handle,
+			DisplayName:   caller.DisplayName,
+			Role:          caller.Role,
 			Status:        protocol.UserStatusActive,
 		}, nil
 	}
@@ -470,8 +502,8 @@ func (u *UserService) Me(ctx context.Context) (protocol.UserSummary, *protocol.A
 }
 
 // List returns all team users (excluding solo "self" in team mode unless it's the only user).
-func (u *UserService) List(ctx context.Context) ([]protocol.UserSummary, *protocol.ApiError) {
-	rows, err := u.store.SQL.User.ListUsers(ctx)
+func (u *Service) List(ctx context.Context) ([]protocol.UserSummary, *protocol.ApiError) {
+	rows, err := u.repo.ListUsers(ctx)
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -486,7 +518,7 @@ func (u *UserService) List(ctx context.Context) ([]protocol.UserSummary, *protoc
 }
 
 // ListActiveSummaries returns active user summaries for CollabSlice.Users.
-func (u *UserService) ListActiveSummaries(ctx context.Context) []protocol.UserSummary {
+func (u *Service) ListActiveSummaries(ctx context.Context) []protocol.UserSummary {
 	all, apiErr := u.List(ctx)
 	if apiErr != nil {
 		return nil
@@ -501,12 +533,12 @@ func (u *UserService) ListActiveSummaries(ctx context.Context) []protocol.UserSu
 }
 
 // ResolveHandle resolves a handle (with or without leading '@') to an active UserRow.
-func (u *UserService) ResolveHandle(ctx context.Context, raw string) (*store.UserRow, error) {
+func (u *Service) ResolveHandle(ctx context.Context, raw string) (*store.UserRow, error) {
 	h := strings.TrimSpace(strings.TrimPrefix(raw, "@"))
 	if h == "" {
 		return nil, nil
 	}
-	row, err := u.store.SQL.User.GetByHandle(ctx, h)
+	row, err := u.repo.GetByHandle(ctx, h)
 	if err != nil || row == nil || row.Status != protocol.UserStatusActive {
 		return nil, err
 	}
@@ -514,13 +546,13 @@ func (u *UserService) ResolveHandle(ctx context.Context, raw string) (*store.Use
 }
 
 // Create creates a team user directly (owner/admin only; only owner can create owner/admin).
-func (u *UserService) Create(ctx context.Context, req protocol.UserCreateRequest) (protocol.UserSummary, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
+func (u *Service) Create(ctx context.Context, req protocol.UserCreateRequest) (protocol.UserSummary, *protocol.ApiError) {
+	caller := actor.From(ctx)
 	role := protocol.UserRoleMember
 	if req.Role != nil {
 		role = *req.Role
 	}
-	if role.IsAdmin() && actor.Role != protocol.UserRoleOwner {
+	if role.IsAdmin() && caller.Role != protocol.UserRoleOwner {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeForbidden, "only owner can create owner or admin accounts")
 	}
 	handle, apiErr := validateHandle(req.Handle, false)
@@ -538,9 +570,9 @@ func (u *UserService) Create(ctx context.Context, req protocol.UserCreateRequest
 		}
 		pwHash = &h
 	}
-	now := u.store.NowMS()
+	now := u.nowMS()
 	row := store.UserRow{
-		ID:           NewID("usr"),
+		ID:           newID("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -550,7 +582,7 @@ func (u *UserService) Create(ctx context.Context, req protocol.UserCreateRequest
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	}
-	if err := u.store.SQL.User.CreateUser(ctx, row); err != nil {
+	if err := u.repo.CreateUser(ctx, row); err != nil {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeRefused, err.Error())
 	}
 	u.notifyChange(ctx)
@@ -558,9 +590,9 @@ func (u *UserService) Create(ctx context.Context, req protocol.UserCreateRequest
 }
 
 // Update modifies a user's role, status, displayName, or email (owner/admin only).
-func (u *UserService) Update(ctx context.Context, req protocol.UserUpdateRequest) (protocol.UserSummary, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
-	target, err := u.store.SQL.User.GetUser(ctx, strings.TrimSpace(req.Id))
+func (u *Service) Update(ctx context.Context, req protocol.UserUpdateRequest) (protocol.UserSummary, *protocol.ApiError) {
+	caller := actor.From(ctx)
+	target, err := u.repo.GetUser(ctx, strings.TrimSpace(req.Id))
 	if err != nil {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -575,7 +607,7 @@ func (u *UserService) Update(ctx context.Context, req protocol.UserUpdateRequest
 	if req.Status != nil {
 		nextStatus = *req.Status
 	}
-	if (target.Role.IsAdmin() || nextRole.IsAdmin()) && actor.Role != protocol.UserRoleOwner {
+	if (target.Role.IsAdmin() || nextRole.IsAdmin()) && caller.Role != protocol.UserRoleOwner {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeForbidden, "only owner can modify owner or admin accounts")
 	}
 	nextName := target.DisplayName
@@ -586,7 +618,7 @@ func (u *UserService) Update(ctx context.Context, req protocol.UserUpdateRequest
 	if req.Email != nil {
 		nextEmail = normalizeEmail(req.Email)
 	}
-	ok, err := u.store.SQL.User.UpdateRoleStatus(ctx, target.ID, nextRole, nextStatus, nextName, nextEmail, u.store.NowMS())
+	ok, err := u.repo.UpdateRoleStatus(ctx, target.ID, nextRole, nextStatus, nextName, nextEmail, u.nowMS())
 	if err != nil {
 		if errors.Is(err, store.ErrLastOwner) {
 			return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeForbidden, err.Error())
@@ -596,7 +628,7 @@ func (u *UserService) Update(ctx context.Context, req protocol.UserUpdateRequest
 	if !ok {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeNotFound, "user not found")
 	}
-	updated, _ := u.store.SQL.User.GetUser(ctx, target.ID)
+	updated, _ := u.repo.GetUser(ctx, target.ID)
 	u.notifyChange(ctx)
 	if updated == nil {
 		return target.Summary(), nil
@@ -605,9 +637,9 @@ func (u *UserService) Update(ctx context.Context, req protocol.UserUpdateRequest
 }
 
 // UpdateProfile updates the caller's own displayName, email, or avatarUrl.
-func (u *UserService) UpdateProfile(ctx context.Context, req protocol.UserProfileUpdateRequest) (protocol.UserSummary, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
-	cur, err := u.store.SQL.User.GetUser(ctx, actor.UserID)
+func (u *Service) UpdateProfile(ctx context.Context, req protocol.UserProfileUpdateRequest) (protocol.UserSummary, *protocol.ApiError) {
+	caller := actor.From(ctx)
+	cur, err := u.repo.GetUser(ctx, caller.UserID)
 	if err != nil {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -631,10 +663,10 @@ func (u *UserService) UpdateProfile(ctx context.Context, req protocol.UserProfil
 			nextAvatar = &s
 		}
 	}
-	if _, err := u.store.SQL.User.UpdateProfile(ctx, cur.ID, nextName, nextEmail, nextAvatar, u.store.NowMS()); err != nil {
+	if _, err := u.repo.UpdateProfile(ctx, cur.ID, nextName, nextEmail, nextAvatar, u.nowMS()); err != nil {
 		return protocol.UserSummary{}, protocol.NewApiError(protocol.BizCodeRefused, err.Error())
 	}
-	updated, _ := u.store.SQL.User.GetUser(ctx, cur.ID)
+	updated, _ := u.repo.GetUser(ctx, cur.ID)
 	u.notifyChange(ctx)
 	if updated == nil {
 		return cur.Summary(), nil
@@ -643,8 +675,8 @@ func (u *UserService) UpdateProfile(ctx context.Context, req protocol.UserProfil
 }
 
 // InviteCreate issues a new team invite code (owner/admin only; only owner can invite admin).
-func (u *UserService) InviteCreate(ctx context.Context, req protocol.UserInviteCreateRequest) (protocol.UserInviteSummary, *protocol.ApiError) {
-	actor := ActorFrom(ctx)
+func (u *Service) InviteCreate(ctx context.Context, req protocol.UserInviteCreateRequest) (protocol.UserInviteSummary, *protocol.ApiError) {
+	caller := actor.From(ctx)
 	role := protocol.UserRoleMember
 	if req.Role != nil {
 		role = *req.Role
@@ -652,14 +684,14 @@ func (u *UserService) InviteCreate(ctx context.Context, req protocol.UserInviteC
 	if role == protocol.UserRoleOwner {
 		return protocol.UserInviteSummary{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invite role must be member or admin")
 	}
-	if role == protocol.UserRoleAdmin && actor.Role != protocol.UserRoleOwner {
+	if role == protocol.UserRoleAdmin && caller.Role != protocol.UserRoleOwner {
 		return protocol.UserInviteSummary{}, protocol.NewApiError(protocol.BizCodeForbidden, "only owner can create admin invites")
 	}
 	maxUses := int64(1)
 	if req.MaxUses != nil && *req.MaxUses >= 0 {
 		maxUses = *req.MaxUses
 	}
-	now := u.store.NowMS()
+	now := u.nowMS()
 	exp := now + defaultInviteTTLMS
 	if req.ExpiresInHours != nil && *req.ExpiresInHours > 0 {
 		exp = now + (*req.ExpiresInHours)*60*60*1000
@@ -671,20 +703,20 @@ func (u *UserService) InviteCreate(ctx context.Context, req protocol.UserInviteC
 	inv := store.UserInviteRow{
 		Code:      code,
 		Role:      role,
-		CreatedBy: actor.UserID,
+		CreatedBy: caller.UserID,
 		MaxUses:   maxUses,
 		ExpiresAt: &exp,
 		CreatedAt: now,
 	}
-	if err := u.store.SQL.User.CreateInvite(ctx, inv); err != nil {
+	if err := u.repo.CreateInvite(ctx, inv); err != nil {
 		return protocol.UserInviteSummary{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return inv.Summary(), nil
 }
 
 // InviteList returns all team invites.
-func (u *UserService) InviteList(ctx context.Context) ([]protocol.UserInviteSummary, *protocol.ApiError) {
-	rows, err := u.store.SQL.User.ListInvites(ctx)
+func (u *Service) InviteList(ctx context.Context) ([]protocol.UserInviteSummary, *protocol.ApiError) {
+	rows, err := u.repo.ListInvites(ctx)
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -696,8 +728,8 @@ func (u *UserService) InviteList(ctx context.Context) ([]protocol.UserInviteSumm
 }
 
 // InviteRevoke revokes an invite code.
-func (u *UserService) InviteRevoke(ctx context.Context, code string) *protocol.ApiError {
-	ok, err := u.store.SQL.User.RevokeInvite(ctx, strings.TrimSpace(code), u.store.NowMS())
+func (u *Service) InviteRevoke(ctx context.Context, code string) *protocol.ApiError {
+	ok, err := u.repo.RevokeInvite(ctx, strings.TrimSpace(code), u.nowMS())
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -708,12 +740,12 @@ func (u *UserService) InviteRevoke(ctx context.Context, code string) *protocol.A
 }
 
 // AuthenticateBearerToken verifies a vv_ses_ or vv_pat_ bearer token and throttles last_used_at updates.
-func (u *UserService) AuthenticateBearerToken(ctx context.Context, rawToken string) (VerifiedUserToken, bool) {
+func (u *Service) AuthenticateBearerToken(ctx context.Context, rawToken string) (VerifiedUserToken, bool) {
 	if !strings.HasPrefix(rawToken, store.SessionTokenPrefix) && !strings.HasPrefix(rawToken, store.PATTokenPrefix) {
 		return VerifiedUserToken{}, false
 	}
-	now := u.store.NowMS()
-	authed, err := u.store.SQL.User.AuthenticateTokenHash(ctx, store.HashBearerToken(rawToken), now)
+	now := u.nowMS()
+	authed, err := u.repo.AuthenticateTokenHash(ctx, store.HashBearerToken(rawToken), now)
 	if err != nil || authed == nil {
 		return VerifiedUserToken{}, false
 	}
@@ -725,7 +757,7 @@ func (u *UserService) AuthenticateBearerToken(ctx context.Context, rawToken stri
 	}
 	u.mu.Unlock()
 	if shouldTouch {
-		_ = u.store.SQL.User.TouchTokenLastUsed(ctx, authed.TokenID, now)
+		_ = u.repo.TouchTokenLastUsed(ctx, authed.TokenID, now)
 	}
 	return VerifiedUserToken{
 		TokenID:     authed.TokenID,
@@ -736,4 +768,10 @@ func (u *UserService) AuthenticateBearerToken(ctx context.Context, rawToken stri
 		Scope:       authed.Scope,
 		Name:        authed.Name,
 	}, true
+}
+
+func newID(prefix string) string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	return prefix + "_" + hex.EncodeToString(buf[:])
 }

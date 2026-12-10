@@ -5,21 +5,25 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/domains"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
 	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
+	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
+	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
+	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 )
 
 type projectorDeps struct {
 	store     *domains.Store
 	issues    *domains.IssueService
-	repos     *domains.RepoService
+	repos     *svcrepo.Service
 	projects  *svcproject.Service
 	channels  *domains.ChannelService
-	users     *domains.UserService
+	users     *svcuser.Service
 	connector *domains.ConnectorService
-	voice     *domains.VoiceWorkflow
+	voice     *svcvoice.Service
 	crons     *svccron.Service
 	media     *domains.MediaService
 	agents    *domains.AgentService
@@ -90,12 +94,12 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 	}
 
 	if mask&protocol.SliceMaskCollab != 0 && p.d.channels != nil {
-		slice := p.BuildCollabSliceForActor(ctx, domains.SoloOwnerActor(), p.d.store.NextSliceSeq())
+		slice := p.BuildCollabSliceForActor(ctx, actor.SoloOwner(), p.d.store.NextSliceSeq())
 		p.d.store.Feed.PublishCollab(slice)
 	}
 
 	if mask&protocol.SliceMaskInbox != 0 && p.d.channels != nil {
-		slice := p.BuildInboxSliceForActor(ctx, domains.SoloOwnerActor(), p.d.store.NextSliceSeq())
+		slice := p.BuildInboxSliceForActor(ctx, actor.SoloOwner(), p.d.store.NextSliceSeq())
 		p.d.store.Feed.PublishInbox(slice)
 	}
 
@@ -110,10 +114,10 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 
 // BuildCollabSliceForActor projects a CollabSlice tailored to actor's visible channels,
 // unread cursors, live connector statuses, and active team user directory.
-func (p *Projector) BuildCollabSliceForActor(ctx context.Context, actor domains.ActorContext, seq int64) protocol.CollabSlice {
+func (p *Projector) BuildCollabSliceForActor(ctx context.Context, caller actor.Context, seq int64) protocol.CollabSlice {
 	var channels []protocol.Channel
 	if p.d.channels != nil {
-		channels = p.d.channels.ListForActor(ctx, actor)
+		channels = p.d.channels.ListForActor(ctx, caller)
 	}
 	var unreadTotal int64
 	unreadUnder := map[string]int64{}
@@ -144,7 +148,7 @@ func (p *Projector) BuildCollabSliceForActor(ctx context.Context, actor domains.
 }
 
 // BuildInboxSliceForActor projects an InboxSlice including live voice call state.
-func (p *Projector) BuildInboxSliceForActor(_ context.Context, _ domains.ActorContext, seq int64) protocol.InboxSlice {
+func (p *Projector) BuildInboxSliceForActor(_ context.Context, _ actor.Context, seq int64) protocol.InboxSlice {
 	call := protocol.CallStateIdle
 	reason := ""
 	if p.d.voice != nil {

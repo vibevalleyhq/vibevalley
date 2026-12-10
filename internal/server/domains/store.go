@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"strings"
 	"sync/atomic"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -129,30 +128,3 @@ func int64Ptr(v int64) *int64 { return new(v) }
 
 //go:fix inline
 func boolPtr(v bool) *bool { return new(v) }
-
-// MaskSecretHint returns a safe redacted key hint without leaking secret material.
-func MaskSecretHint(raw string) *string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return nil
-	}
-	if len(trimmed) <= 6 {
-		h := "****"
-		return &h
-	}
-	h := trimmed[:3] + "..." + trimmed[len(trimmed)-3:]
-	return &h
-}
-
-// KeyStatusFor builds a redacted KeyStatus from settings and fallback env keys.
-func KeyStatusFor(settingsKey, configKey string) protocol.KeyStatus {
-	if k := strings.TrimSpace(settingsKey); k != "" {
-		src := protocol.KeySourceSettings
-		return protocol.KeyStatus{Source: &src, Hint: MaskSecretHint(k)}
-	}
-	if k := strings.TrimSpace(configKey); k != "" {
-		src := protocol.KeySourceConfig
-		return protocol.KeyStatus{Source: &src, Hint: MaskSecretHint(k)}
-	}
-	return protocol.KeyStatus{}
-}

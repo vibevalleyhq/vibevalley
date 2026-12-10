@@ -18,6 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
+	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -57,7 +58,7 @@ type persistedMcpHostState struct {
 type AgentService struct {
 	mu          sync.Mutex
 	store       *Store
-	setting     *SettingService
+	setting     *svcsetting.Service
 	fakeRuntime *servertest.FakeRuntime
 	liveRuntime LiveRuntimePort
 	startedAt   int64
@@ -124,7 +125,7 @@ func (a *AgentService) triggerRuntimeProbe() {
 }
 
 // OpenAgent initializes AgentService, loads embedded presets/templates/skills, and publishes SessionsSlice.
-func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeRuntime *servertest.FakeRuntime) *AgentService {
+func OpenAgent(ctx context.Context, store *Store, setting *svcsetting.Service, fakeRuntime *servertest.FakeRuntime) *AgentService {
 	svc := &AgentService{
 		store:           store,
 		setting:         setting,

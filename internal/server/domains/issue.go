@@ -15,6 +15,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/db"
@@ -25,7 +26,7 @@ import (
 type IssueService struct {
 	mu              sync.Mutex
 	store           *Store
-	repos           *RepoService
+	listRepos       func(ctx context.Context) []protocol.RepoSummary
 	nextNum         atomic.Int64
 	triage          map[string]protocol.BacklogTriageSuggestion
 	dismissedTriage map[string]bool
@@ -44,10 +45,10 @@ func OpenIssue(ctx context.Context, store *Store) *IssueService {
 	return svc
 }
 
-// SetRepoService injects RepoService for repo health digest and git diff inspection.
-func (s *IssueService) SetRepoService(r *RepoService) {
+// SetRepoLister injects a repository summary provider for repo health digest and git diff inspection.
+func (s *IssueService) SetRepoLister(fn func(ctx context.Context) []protocol.RepoSummary) {
 	s.mu.Lock()
-	s.repos = r
+	s.listRepos = fn
 	s.mu.Unlock()
 }
 
@@ -548,7 +549,7 @@ func (s *IssueService) Review(ctx context.Context, req protocol.IssueReviewInput
 		_, _, _ = s.store.SQL.Issue.CreateComment(ctx, store.NewIssueComment{
 			ID:        NewID("icm"),
 			IssueID:   iss.Id,
-			Author:    ActorFrom(ctx).ActorRef(),
+			Author:    actor.From(ctx).ActorRef(),
 			Body:      "Review findings:\n- " + strings.Join(cleanFindings, "\n- "),
 			CreatedAt: now,
 		})
@@ -655,7 +656,7 @@ func (s *IssueService) CommentCreate(ctx context.Context, req protocol.IssueComm
 	_, _, err := s.store.SQL.Issue.CreateComment(ctx, store.NewIssueComment{
 		ID:        NewID("icm"),
 		IssueID:   iss.Id,
-		Author:    ActorFrom(ctx).ActorRef(),
+		Author:    actor.From(ctx).ActorRef(),
 		Body:      strings.TrimSpace(req.Text),
 		SendKey:   req.SendKey,
 		CreatedAt: s.store.NowMS(),
@@ -881,7 +882,7 @@ func (s *IssueService) TriageDismiss(_ context.Context, id string) *protocol.Api
 }
 
 func (s *IssueService) recordActivities(ctx context.Context, was, now protocol.Issue) {
-	acts := core.DiffIssueActivities(was, now, ActorFrom(ctx).ActorRef(), s.store.NowMS(), func() string {
+	acts := core.DiffIssueActivities(was, now, actor.From(ctx).ActorRef(), s.store.NowMS(), func() string {
 		return NewID("act")
 	})
 	if len(acts) == 0 {
@@ -911,12 +912,12 @@ func (s *IssueService) runsAndSessionsForIssue(ctx context.Context, iss protocol
 
 func (s *IssueService) repoHealthInputs(ctx context.Context) []core.RepoHealthInput {
 	s.mu.Lock()
-	r := s.repos
+	fn := s.listRepos
 	s.mu.Unlock()
-	if r == nil {
+	if fn == nil {
 		return nil
 	}
-	list := r.List(ctx)
+	list := fn(ctx)
 	out := make([]core.RepoHealthInput, 0, len(list))
 	for _, item := range list {
 		out = append(out, core.RepoHealthInput{Name: item.Name, LastCommitAt: item.Last})
@@ -930,16 +931,16 @@ func (s *IssueService) resolveRepoDir(ctx context.Context, repoName string) stri
 		return ""
 	}
 	s.mu.Lock()
-	r := s.repos
+	fn := s.listRepos
 	s.mu.Unlock()
-	if r != nil {
-		for _, item := range r.List(ctx) {
+	if fn != nil {
+		for _, item := range fn(ctx) {
 			if item.Name == name || item.Path == name {
 				return item.Path
 			}
 		}
 	}
-	if !isValidRepoName(name) {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
 		return ""
 	}
 	rooted, err := kitcore.NewRootedPath(filepath.Join(s.store.WorkRoot, "repos"))

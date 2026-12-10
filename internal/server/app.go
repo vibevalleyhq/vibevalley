@@ -17,6 +17,10 @@ import (
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
 	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
+	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
+	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
+	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
+	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -26,7 +30,7 @@ import (
 type TestOverrides struct {
 	Storage          *storage.Config
 	Clock            core.Clock
-	VoicePort        domains.LiveVoicePort
+	VoicePort        svcvoice.LiveVoicePort
 	FakeRuntime      *servertest.FakeRuntime
 	ConnectorOptions *domains.ConnectorOptions
 	SkipHomeLock     bool
@@ -179,16 +183,36 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if cfg.GitHubToken != nil {
 		ghTok = cfg.GitHubToken.Expose()
 	}
-	settingSvc := domains.OpenSetting(store, cfg.DeepSeekAPIKey.Expose(), ghTok, string(backend.Kind()))
-	providerSvc := domains.NewProviderService(settingSvc)
-	repoSvc := domains.OpenRepo(store, settingSvc)
+	settingSvc := svcsetting.Open(svcsetting.Deps{
+		Home:             cfg.Home,
+		WorkRoot:         cfg.WorkRoot,
+		Version:          cfg.Version,
+		Clock:            clock,
+		EnvDeepSeekKey:   cfg.DeepSeekAPIKey.Expose(),
+		EnvGitHubToken:   ghTok,
+		StorageBackendID: string(backend.Kind()),
+	})
+	providerSvc := svcsetting.NewProvider(settingSvc)
+	repoSvc := svcrepo.Open(svcrepo.Deps{
+		KV:          sqlSvc.KV,
+		Clock:       clock,
+		WorkRoot:    cfg.WorkRoot,
+		GitHubToken: settingSvc.EffectiveGitHubToken,
+	})
 	projectSvc := svcproject.New(svcproject.Deps{
 		KV:         sqlSvc.KV,
 		Clock:      clock,
 		ListRepos:  repoSvc.List,
 		SyncSlices: store.SyncSlices,
 	})
-	userSvc, err := domains.OpenUser(ctx, store, cfg.TeamMode, cfg.Channel)
+	userSvc, err := svcuser.Open(ctx, svcuser.Deps{
+		Repo:       sqlSvc.User,
+		Clock:      clock,
+		Version:    cfg.Version,
+		Channel:    cfg.Channel,
+		TeamMode:   cfg.TeamMode,
+		SyncSlices: store.SyncSlices,
+	})
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
 		_ = sqlSvc.Close()
@@ -198,7 +222,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	issueSvc := domains.OpenIssue(ctx, store)
 	channelSvc := domains.OpenChannel(ctx, store)
 	channelSvc.SetUserService(userSvc)
-	issueSvc.SetRepoService(repoSvc)
+	issueSvc.SetRepoLister(repoSvc.List)
 	connOpts := domains.DefaultConnectorOptions()
 	if cfg.WeixinBaseURL != "" {
 		connOpts.WeixinBaseURL = cfg.WeixinBaseURL
@@ -227,7 +251,12 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	if voicePort == nil && cfg.FakeMode {
 		voicePort = servertest.NewFakeVoicePort()
 	}
-	voiceSvc := domains.OpenVoice(store, settingSvc, voicePort)
+	voiceSvc := svcvoice.New(svcvoice.Deps{
+		Readiness:  func() map[protocol.Feature]protocol.Readiness { return settingSvc.Get().Readiness },
+		Port:       voicePort,
+		NextSeq:    store.NextSeq,
+		SyncSlices: store.SyncSlices,
+	})
 
 	fakeRT := overrides.FakeRuntime
 	if fakeRT == nil && cfg.FakeMode {
