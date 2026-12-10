@@ -91,7 +91,7 @@ func AcceptanceProgressMark(p design.Palette, progress protocol.AcceptanceProgre
 			myui.Text(strings.Join(parts, " · ")).
 				Label("acceptance-progress-summary").
 				Style(
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(11),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(summaryColor),
@@ -168,7 +168,7 @@ func AcceptanceTable(p design.Palette, props AcceptanceTableProps) {
 				).
 				Children(func() {
 					myui.Text(title).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Muted),
@@ -230,7 +230,7 @@ func AcceptanceTable(p design.Palette, props AcceptanceTableProps) {
 							}).
 							Children(func() {
 								myui.Textf("%s (%d)", o.label, o.count).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(fg),
@@ -276,7 +276,7 @@ func AcceptanceTable(p design.Palette, props AcceptanceTableProps) {
 							Style(style.Width(style.Percent(100)), style.Padding(12, 12, 12, 12), style.Justify(style.Center)).
 							Children(func() {
 								myui.Text(locales.BoardNoMatchingIssues()).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(12),
 									style.TextColor(p.Faint),
 								)
@@ -315,7 +315,7 @@ func renderAcceptanceRow(
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
 						acceptanceResultDot(p, res)
 						myui.Text(row.Title).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
@@ -366,7 +366,7 @@ func renderAcceptanceRow(
 								}).
 								Children(func() {
 									myui.Text(c.label).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(10),
 										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(fg),
@@ -379,7 +379,7 @@ func renderAcceptanceRow(
 			if strings.TrimSpace(row.Proof) != "" {
 				myui.Text(row.Proof).Style(
 					style.Width(style.Percent(100)),
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11),
 					style.TextColor(p.Muted),
 				)

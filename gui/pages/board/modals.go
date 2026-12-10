@@ -117,7 +117,7 @@ func (pg *Page) renderBoardShortcutsModal(s *shell.Shell, p design.Palette) {
 						design.EllipsisText(pair[1],
 							style.Grow(1),
 							style.MinWidth(0),
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
 						)

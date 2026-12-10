@@ -102,7 +102,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 							nInp := design.TextField(st.MCPNameInput, locales.RuntimesMcpServerName(), p)
 							nInp.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
 							cInp := design.TextField(st.MCPCmdInput, locales.RuntimesCommandOrUrl(), p)
-							cInp.Style(style.Width(style.Percent(100)), style.Height(28), style.Font(design.DefaultTypography.Mono), style.FontSize(11.5))
+							cInp.Style(style.Width(style.Percent(100)), style.Height(28), design.FontMono(), style.FontSize(11.5))
 							design.ActionButton(locales.RuntimesSaveMcpServer(), design.ButtonSecondary, p).OnClick(func() {
 								name := strings.TrimSpace(st.MCPNameInput.Get())
 								cmdOrURL := strings.TrimSpace(st.MCPCmdInput.Get())

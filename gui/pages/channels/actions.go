@@ -12,7 +12,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -361,14 +360,11 @@ func (pg *Page) SearchChannelMessages(s *shell.Shell, channelID, query string) e
 	if channelID != "" {
 		req.Channel = &channelID
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelMessageSearch.Op(), req)
+	hits, err := shell.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelMessageSearch, req)
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
-	if err == nil && len(raw.Payload) > 0 {
-		var hits []protocol.ChatMessage
-		if json.Unmarshal(raw.Payload, &hits) == nil {
-			ex.searchResults = hits
-		}
+	if err == nil {
+		ex.searchResults = hits
 	}
 	pg.extraMu.Unlock()
 	pg.setChannelNotice(s, err, locales.ChannelsNoticeSearchDone())
@@ -380,14 +376,11 @@ func (pg *Page) LoadChannelPins(s *shell.Shell, channelID string) error {
 	if s == nil || s.Bridge == nil || channelID == "" {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointChannelPinList.Op(), protocol.ChannelPinListInput{Id: channelID})
+	pins, err := shell.CallRPC[[]protocol.ChatMessage](context.Background(), s, protocol.EndpointChannelPinList, protocol.ChannelPinListInput{Id: channelID})
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
-	if err == nil && len(raw.Payload) > 0 {
-		var pins []protocol.ChatMessage
-		if json.Unmarshal(raw.Payload, &pins) == nil {
-			ex.pinnedMessages = pins
-		}
+	if err == nil {
+		ex.pinnedMessages = pins
 	}
 	pg.extraMu.Unlock()
 	pg.setChannelNotice(s, err, locales.ChannelsNoticePinsRefreshed())
@@ -431,19 +424,17 @@ func (pg *Page) UploadChannelAttachment(s *shell.Shell, name, mimeType string, d
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
 	}
-	s.RunRPCAsync("channel-attachment-upload", 15*time.Second, protocol.EndpointAttachmentCreate.Op(), req, func(raw bridge.CallReply, err error) {
+	type uploadResp struct {
+		Id string `json:"id"`
+	}
+	shell.CallRPCAsync(s, "channel-attachment-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(up uploadResp, err error) {
 		retErr = err
 		ex := pg.getExtra()
 		pg.extraMu.Lock()
 		ex.pendingAttachment = name
 		ex.pendingAttachImg = thumb
-		if err == nil && len(raw.Payload) > 0 {
-			var up struct {
-				Id string `json:"id"`
-			}
-			if json.Unmarshal(raw.Payload, &up) == nil && up.Id != "" {
-				ex.pendingAttachID = up.Id
-			}
+		if err == nil && up.Id != "" {
+			ex.pendingAttachID = up.Id
 		}
 		pg.extraMu.Unlock()
 		pg.setChannelNotice(s, err, locales.ChannelsNoticeAttachmentReady()+name)

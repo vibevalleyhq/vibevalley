@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -32,27 +31,24 @@ func (pg *Page) ensureSkillsLoaded(s *shell.Shell) {
 	pg.extra.skillsLoading = true
 	pg.extraMu.Unlock()
 
-	s.RunRPCAsync("skill-list", 5*time.Second, protocol.EndpointSkillList.Op(), nil, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "skill-list", 5*time.Second, protocol.EndpointSkillList, nil, func(list []protocol.Skill, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		pg.extra.skillsLoading = false
 		pg.extra.skillsLoaded = true
-		if err == nil && len(reply.Payload) > 0 {
-			var list []protocol.Skill
-			if json.Unmarshal(reply.Payload, &list) == nil {
-				items := make([]SkillItem, 0, len(list))
-				for _, sk := range list {
-					it := SkillItemFromProtocol(sk)
-					if pg.extra.skillsDisabled[it.ID] {
-						it.Enabled = false
-					}
-					items = append(items, it)
+		if err == nil && len(list) > 0 {
+			items := make([]SkillItem, 0, len(list))
+			for _, sk := range list {
+				it := SkillItemFromProtocol(sk)
+				if pg.extra.skillsDisabled[it.ID] {
+					it.Enabled = false
 				}
-				pg.extra.skills = items
-				pg.attachSkillUsersLocked()
-				if pg.extra.skillsSelectedID == "" && len(items) > 0 && !pg.extra.skillsCreating {
-					writes = pg.selectSkillLocked(items[0].ID)
-				}
+				items = append(items, it)
+			}
+			pg.extra.skills = items
+			pg.attachSkillUsersLocked()
+			if pg.extra.skillsSelectedID == "" && len(items) > 0 && !pg.extra.skillsCreating {
+				writes = pg.selectSkillLocked(items[0].ID)
 			}
 		}
 		pg.extraMu.Unlock()
@@ -132,21 +128,20 @@ func (pg *Page) saveSkill(s *shell.Shell) {
 		return
 	}
 
-	op := protocol.EndpointSkillUpdate.Op()
+	ep := protocol.EndpointSkillUpdate
 	req := protocol.Skill{Id: selID, Name: name, Description: desc, Body: body}
 	if creating {
-		op = protocol.EndpointSkillCreate.Op()
+		ep = protocol.EndpointSkillCreate
 		req.Id = ""
 	}
-	s.RunRPCAsync("skill-save", 10*time.Second, op, req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "skill-save", 10*time.Second, ep, req, func(saved protocol.Skill, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.skillsBusy = false
 		if err != nil {
 			ex.skillsErr = err.Error()
 		} else {
-			var saved protocol.Skill
-			if len(reply.Payload) > 0 && json.Unmarshal(reply.Payload, &saved) == nil && saved.Id != "" {
+			if saved.Id != "" {
 				item := SkillItemFromProtocol(saved)
 				if creating {
 					ex.skills = append(ex.skills, item)

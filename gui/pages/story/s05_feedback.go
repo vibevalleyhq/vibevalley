@@ -235,7 +235,7 @@ func stories05Feedback() []StorySpec {
 					for _, rt := range runtimes {
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							design.EngineLogo(rt, 22, p)
-							myui.Text(rt).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Text(rt).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 						})
 					}
 				})

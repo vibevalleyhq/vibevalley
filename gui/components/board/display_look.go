@@ -172,7 +172,7 @@ func lookNotes(l BoardLook) []string {
 func lookRowLabel(p design.Palette, text string) {
 	myui.Text(text).Style(
 		style.Width(80), style.NoShrink(true),
-		style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
+		design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
 		style.TextColor(p.Muted), style.SingleLine(true))
 }
 
@@ -205,7 +205,7 @@ func lookChip(p design.Palette, testID, text string, active bool, onClick func()
 		OnClick(onClick).
 		Children(func() {
 			myui.Text(text).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
+				design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg), style.SingleLine(true))
 		})
 }
@@ -273,7 +273,7 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 			})
 
 			sectionRule()
-			myui.Text("Fields").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+			myui.Text("Fields").Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			myui.Row().Label("look-fields").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 				for _, k := range IssueFieldKeys {
 					key := k
@@ -284,13 +284,13 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 			})
 
 			sectionRule()
-			myui.Text("Keys").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+			myui.Text("Keys").Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			myui.Row().Label("look-keys").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 				for _, k := range lookKeys {
 					hint := k
 					myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 						design.KeyCap(hint.caps, p)
-						myui.Text(hint.say).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+						myui.Text(hint.say).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 					})
 				}
 			})
@@ -299,7 +299,7 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 				sectionRule()
 				myui.Column().Label("look-notes").Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 					for _, n := range notes {
-						myui.Text(n).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+						myui.Text(n).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted))
 					}
 				})
 			}
@@ -327,7 +327,7 @@ func BoardLookMenu(p design.Palette, props BoardLookMenuProps) {
 		OnClick(func() { open.Set(!open.Peek()) }).
 		Children(func() {
 			design.Icon("settings", 14, p.Muted)
-			myui.Text(locales.BoardDisplay()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink), style.SingleLine(true))
+			myui.Text(locales.BoardDisplay()).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Ink), style.SingleLine(true))
 			if changed {
 				design.StatusDot(6, p.Leaf).Label("look-active-dot")
 			}
@@ -363,7 +363,7 @@ func OlderLink(p design.Palette, props OlderLinkProps) {
 		}).
 		Children(func() {
 			myui.Text(text).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
+				design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted), style.Underline(true), style.SingleLine(true))
 		})
 }

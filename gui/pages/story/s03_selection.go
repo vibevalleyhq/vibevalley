@@ -296,7 +296,7 @@ func stories03Selection() []StorySpec {
 					prio := prioSig.Get()
 					myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
 						design.PriorityBars(prio, p)
-						myui.Text(prio).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+						myui.Text(prio).Style(design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 					})
 				})
 			},

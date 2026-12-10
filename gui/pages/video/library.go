@@ -140,7 +140,7 @@ func renderVideoGalleryTopBar(
 					style.Grow(1),
 					style.MinWidth(0),
 					style.Height(24),
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12.5),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
@@ -442,7 +442,7 @@ func renderDollyProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *d
 						design.Text(item.Blurb, design.RoleMuted, p)
 					})
 					myui.Textf("%d×%d · %dfps", item.Width, item.Height, item.FPS).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(11),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Faint),

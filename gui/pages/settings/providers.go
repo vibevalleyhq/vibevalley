@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"os"
@@ -13,7 +12,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -41,10 +39,10 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 		conn.Key = protocol.SetString(k)
 	}
 	var retErr error
-	s.RunRPCAsync("provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
+	shell.CallRPCAsync(s, "provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate, protocol.ProviderUpdate{
 		Revision:    rev,
 		Connections: []protocol.ProviderConnectionUpdate{conn},
-	}, func(reply bridge.CallReply, err error) {
+	}, func(ps protocol.ProviderStatus, err error) {
 		retErr = err
 		pg.mu.Lock()
 		pg.SelectedProviderID = prov.ID
@@ -63,14 +61,11 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 			s.NotifyError(prov.Name, err)
 		} else {
 			pg.markProviderSourceSettings(prov.ID)
-			if len(reply.Payload) > 0 {
-				var ps protocol.ProviderStatus
-				if json.Unmarshal(reply.Payload, &ps) == nil {
-					pg.extraMu.Lock()
-					writes := pg.applyProviderStatusLocked(&ps, true)
-					pg.extraMu.Unlock()
-					flushWrites(writes)
-				}
+			if ps.Revision != 0 || len(ps.Connections) > 0 {
+				pg.extraMu.Lock()
+				writes := pg.applyProviderStatusLocked(&ps, true)
+				pg.extraMu.Unlock()
+				flushWrites(writes)
 			}
 		}
 		s.Bump()
@@ -91,10 +86,10 @@ func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error 
 	pg.extraMu.Unlock()
 
 	var retErr error
-	s.RunRPCAsync("provider-verify-"+prov.ID, 15*time.Second, protocol.EndpointProviderVerify.Op(), protocol.ProviderVerifyRequest{
+	shell.CallRPCAsync(s, "provider-verify-"+prov.ID, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
 		Connection: prov.ID,
 		Revision:   rev,
-	}, func(reply bridge.CallReply, err error) {
+	}, func(ps protocol.ProviderStatus, err error) {
 		retErr = err
 		pg.mu.Lock()
 		pg.SelectedProviderID = prov.ID
@@ -113,14 +108,11 @@ func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error 
 			s.NotifyError(prov.Name, err)
 		} else {
 			pg.markProviderSourceSettings(prov.ID)
-			if len(reply.Payload) > 0 {
-				var ps protocol.ProviderStatus
-				if json.Unmarshal(reply.Payload, &ps) == nil {
-					pg.extraMu.Lock()
-					writes := pg.applyProviderStatusLocked(&ps, true)
-					pg.extraMu.Unlock()
-					flushWrites(writes)
-				}
+			if ps.Revision != 0 || len(ps.Connections) > 0 {
+				pg.extraMu.Lock()
+				writes := pg.applyProviderStatusLocked(&ps, true)
+				pg.extraMu.Unlock()
+				flushWrites(writes)
 			}
 		}
 		s.Bump()
@@ -193,19 +185,16 @@ func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
 	ux.providerLoading = true
 	pg.uxMu.Unlock()
 
-	s.RunRPCAsync("provider-source-load", 5*time.Second, protocol.EndpointProviderGet.Op(), nil, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "provider-source-load", 5*time.Second, protocol.EndpointProviderGet, nil, func(ps protocol.ProviderStatus, err error) {
 		pg.uxMu.Lock()
 		ux.providerLoading = false
 		ux.providerLoaded = true
 		pg.uxMu.Unlock()
-		if err == nil && len(reply.Payload) > 0 {
-			var ps protocol.ProviderStatus
-			if json.Unmarshal(reply.Payload, &ps) == nil {
-				pg.extraMu.Lock()
-				writes := pg.applyProviderStatusLocked(&ps, false)
-				pg.extraMu.Unlock()
-				flushWrites(writes)
-			}
+		if err == nil && (ps.Revision != 0 || len(ps.Connections) > 0) {
+			pg.extraMu.Lock()
+			writes := pg.applyProviderStatusLocked(&ps, false)
+			pg.extraMu.Unlock()
+			flushWrites(writes)
 		}
 		s.Bump()
 	})
@@ -307,18 +296,15 @@ func (pg *Page) saveProviders(s *shell.Shell, onSaved func()) {
 		}
 		return
 	}
-	s.RunRPCAsync("provider-save", 10*time.Second, protocol.EndpointProviderUpdate.Op(), upd, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "provider-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.providerBusy = false
 		if err != nil {
 			ex.providerErr = err.Error()
 		} else {
-			if len(reply.Payload) > 0 {
-				var ps protocol.ProviderStatus
-				if json.Unmarshal(reply.Payload, &ps) == nil {
-					writes = pg.applyProviderStatusLocked(&ps, true)
-				}
+			if ps.Revision != 0 || len(ps.Connections) > 0 {
+				writes = pg.applyProviderStatusLocked(&ps, true)
 			} else {
 				ex.providerRemovingKeys = make(map[string]bool)
 				writes = append(writes, func() { ex.providerDirtySig.Set(false) })
@@ -355,20 +341,17 @@ func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
 	pg.extraMu.Unlock()
 	s.Bump()
 
-	s.RunRPCAsync("provider-verify-"+id, 15*time.Second, protocol.EndpointProviderVerify.Op(), protocol.ProviderVerifyRequest{
+	shell.CallRPCAsync(s, "provider-verify-"+id, 15*time.Second, protocol.EndpointProviderVerify, protocol.ProviderVerifyRequest{
 		Connection: id,
 		Revision:   rev,
-	}, func(reply bridge.CallReply, err error) {
+	}, func(ps protocol.ProviderStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.providerVerifyingID = ""
 		if err != nil {
 			ex.providerErr = err.Error()
-		} else if len(reply.Payload) > 0 {
-			var ps protocol.ProviderStatus
-			if json.Unmarshal(reply.Payload, &ps) == nil {
-				writes = pg.applyProviderStatusLocked(&ps, true)
-			}
+		} else if ps.Revision != 0 || len(ps.Connections) > 0 {
+			writes = pg.applyProviderStatusLocked(&ps, true)
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)

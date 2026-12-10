@@ -227,7 +227,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 								myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 									design.Text(sug.Summary, design.RoleBody, p)
 									myui.Textf("#%d %s · %s", sug.IssueNumber, sug.IssueTitle, sug.Reason).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(11.5),
 										style.TextColor(p.Muted),
 									)

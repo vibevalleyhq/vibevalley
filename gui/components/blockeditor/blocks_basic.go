@@ -78,7 +78,7 @@ func renderBulletedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8), style.PaddingY(1)).
 		Children(func() {
 			myui.Text(marker).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(14),
 				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
@@ -107,7 +107,7 @@ func renderNumberedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8), style.PaddingY(1)).
 		Children(func() {
 			myui.Text(marker).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13.5),
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
@@ -246,7 +246,7 @@ func renderCalloutBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 							style.Background(accent),
 						).Children(func() {
 							myui.Text(icon).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(10),
 								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.OnAccent),
@@ -254,7 +254,7 @@ func renderCalloutBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 						})
 						if title != "" {
 							myui.Text(title).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(13),
 								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.Ink),
@@ -335,7 +335,7 @@ func renderQuoteBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 			})
 			if attr != "" {
 				myui.Text("— "+attr).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
@@ -409,7 +409,7 @@ func renderCodeBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 				inp.Placeholder(locales.NotesCodePlaceholder())
 				inp.Style(
 					style.Width(style.Percent(100)),
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(12),
 					style.TextColor(p.CodeInk),
 					style.Background(p.Side),
@@ -506,7 +506,7 @@ func renderToggleBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 			myui.Show(func() bool { return !collapsedSig.Get() }, func() {
 				if blk.Children == nil || len(*blk.Children) == 0 {
 					myui.Text(locales.NotesCollapsedContent()).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Faint),
 						style.PaddingLeft(24),

@@ -60,7 +60,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 			func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 					inp := design.TextField(st.binPathInput, locales.RuntimesAutoDetect(), p)
-					inp.Style(style.Width(216), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
+					inp.Style(style.Width(216), style.Height(30), design.FontMono(), style.FontSize(12))
 					inp.OnSubmit(func() {
 						next := rt.Settings
 						next.BinPath = strings.TrimSpace(st.binPathInput.Get())
@@ -173,7 +173,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 			p,
 			func() {
 				inp := design.TextField(st.maxWorkingInput, locales.RuntimesNoLimit(), p)
-				inp.Style(style.Width(148), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
+				inp.Style(style.Width(148), style.Height(30), design.FontMono(), style.FontSize(12))
 				inp.OnSubmit(func() {
 					next := rt.Settings
 					trimmed := strings.TrimSpace(st.maxWorkingInput.Get())
@@ -450,9 +450,9 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 		if showEditor {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				kInp := design.TextField(st.EnvKeyInput, locales.RuntimesName(), p)
-				kInp.Style(style.Width(168), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
+				kInp.Style(style.Width(168), style.Height(30), design.FontMono(), style.FontSize(12))
 				vInp := design.TextField(st.EnvValInput, locales.RuntimesValue(), p)
-				vInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
+				vInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), design.FontMono(), style.FontSize(12))
 				myui.ButtonBase().Label("Add Env Var").
 					Style(style.Height(30), style.PaddingX(12), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center),
 						style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),

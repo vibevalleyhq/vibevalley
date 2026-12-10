@@ -40,7 +40,7 @@ func SlashMenu(p design.Palette, items []SlashItem, activeIdx int, onSelect func
 							design.Icon(SkillIconFor(item.Name), 12.5, p.Accent)
 							design.Text("/"+item.Name, design.RoleCode, p)
 							if item.ArgumentHint != "" {
-								myui.Text(item.ArgumentHint).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+								myui.Text(item.ArgumentHint).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 							}
 						})
 						design.Text(TruncateRunes(item.Description, 44), design.RoleMuted, p)
@@ -103,7 +103,7 @@ func renderMentionGitBadge(p design.Palette, code string) {
 		Label("mention-git-badge-"+code).
 		Style(style.Padding(1, 5, 1, 5), style.Radius(4), style.Background(bg), style.NoShrink(true)).
 		Children(func() {
-			myui.Text(code).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(fg), style.SingleLine(true))
+			myui.Text(code).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(fg), style.SingleLine(true))
 		})
 }
 
@@ -194,7 +194,7 @@ func AttachmentStrip(p design.Palette, attachments []AttachmentView, draft strin
 					Style(style.Height(24), style.Padding(0, 6, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
 						design.FileIcon(cur.Name, false, false, 12.5, p)
-						myui.Text(cur.Name).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink))
+						myui.Text(cur.Name).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink))
 						myui.ButtonBase().
 							Label(fmt.Sprintf("chat-remove-att-%d", i)).
 							Style(style.Cursor(style.CursorPointer), style.Padding(2), style.Radius(3), style.Hover(style.Background(p.Hover))).
@@ -242,7 +242,7 @@ func PastedSnippetStrip(p design.Palette, snips []PastedSnippet, onToggle, onRem
 								}).
 								Children(func() {
 									design.Icon(icon, 11.5, iconCol)
-									myui.Text(cur.Title).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
+									myui.Text(cur.Title).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
 								})
 							myui.ButtonBase().
 								Label(fmt.Sprintf("chat-remove-snippet-%d", i)).
@@ -281,10 +281,10 @@ func BranchChip(p design.Palette, branch string, added, removed int) {
 			design.Icon("branch", 11.5, p.Faint)
 			design.Ellipsis(branch, design.RoleCode, p, style.TextColor(p.Muted), style.Shrink(1), style.MinWidth(0), style.MaxWidth(180))
 			if added > 0 {
-				myui.Textf("+%d", added).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.OkInk), style.SingleLine(true))
+				myui.Textf("+%d", added).Style(style.NoShrink(true), design.FontMono(), style.FontSize(10.5), style.TextColor(p.OkInk), style.SingleLine(true))
 			}
 			if removed > 0 {
-				myui.Textf("−%d", removed).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Berry), style.SingleLine(true))
+				myui.Textf("−%d", removed).Style(style.NoShrink(true), design.FontMono(), style.FontSize(10.5), style.TextColor(p.Berry), style.SingleLine(true))
 			}
 		})
 }
@@ -304,7 +304,7 @@ func TelemetryDrawer(p design.Palette, tel TelemetrySummary, lastTurnMs int64, z
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 					design.Text(locales.ChatContextWindow(), design.RoleMuted, p)
-					myui.Textf("%d%% · %s / %s", tel.ContextPct, FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+					myui.Textf("%d%% · %s / %s", tel.ContextPct, FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow)).Style(design.FontMono(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 				})
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
 					pct := max(2, min(100, tel.ContextPct))
@@ -331,7 +331,7 @@ func TelemetryDrawer(p design.Palette, tel TelemetrySummary, lastTurnMs int64, z
 					}
 				})
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line), style.Padding(6, 0, 0, 0)).Children(func() {
-					myui.Textf("%d %s", tel.Turns, locales.ChatTurns()).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+					myui.Textf("%d %s", tel.Turns, locales.ChatTurns()).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 					cBtn := design.ActionButtonWithIcon("collapse", locales.ChatCompactCompact(), design.ButtonSecondary, p).
 						Label("chat-telemetry-compact").
 						Style(style.Height(24), style.PaddingX(8))
@@ -425,7 +425,7 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 						design.Icon("search", 12, p.Faint)
 						inp := myui.TextInputBase(searchSig)
 						inp.Placeholder(locales.ChatSearchModels())
-						inp.Label("chat-model-search").Style(style.Grow(1), style.MinWidth(0), style.Height(22), style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink), style.Background(style.Transparent))
+						inp.Label("chat-model-search").Style(style.Grow(1), style.MinWidth(0), style.Height(22), design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink), style.Background(style.Transparent))
 					})
 
 				myui.Column().Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Gap(2)).Children(func() {

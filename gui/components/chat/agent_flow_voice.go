@@ -58,7 +58,7 @@ var (
 		style.BorderWidth(1),
 	)
 	agentFlowVoiceCaption = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(design.DefaultTypography.SizeXS.Size),
 		style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
 		style.MaxLines(2),

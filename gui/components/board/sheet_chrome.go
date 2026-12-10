@@ -121,7 +121,7 @@ func sheetDrawer(p design.Palette, props IssueSheetProps) {
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
-				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+				myui.Text(title).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 				design.IconButton("close", locales.CommonClose(), false, p).Label("issue-inspector-close").OnClick(func() {
 					if props.OnCloseDrawer != nil {
 						props.OnCloseDrawer()
@@ -250,7 +250,7 @@ func issueDangerDialog(p design.Palette, asking *myui.Signal[bool], d *IssueDang
 			}
 			myui.Column().Label(id+"-consequences").Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 				for _, c := range d.Consequences {
-					myui.Text("• "+c).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+					myui.Text("• "+c).Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 				}
 			})
 		},
@@ -419,7 +419,7 @@ func IssueNumberPill(p design.Palette, props IssueNumberPillProps) {
 		}).
 		Children(func() {
 			myui.Text(ref).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular),
+				design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular),
 				style.TextColor(func() style.Color {
 					if copied.Get() {
 						return p.Leaf
@@ -513,7 +513,7 @@ func IssueClosedBanner(p design.Palette, props IssueClosedBannerProps) {
 		).
 		Children(func() {
 			design.Icon("lock", 12, p.Muted)
-			myui.Text(note).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted), style.SingleLine(true))
+			myui.Text(note).Style(style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(p.Muted), style.SingleLine(true))
 			if props.Right != nil {
 				props.Right()
 			}
@@ -597,7 +597,7 @@ func SheetMore(p design.Palette, body func()) {
 						return "Less"
 					}
 					return "More"
-				}).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+				}).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			})
 		myui.Show(open, func() {
 			if body != nil {

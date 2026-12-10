@@ -151,7 +151,7 @@ func renderComposerFooter(
 											return pickLoc(zh, fmt.Sprintf("%d%% · 缓存 %d%%", pct, cacheHitPct), fmt.Sprintf("%d%% · %d%% hit", pct, cacheHitPct))
 										}
 										return fmt.Sprintf("%d%%", pct)
-									}).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(ringCol), style.SingleLine(true))
+									}).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(ringCol), style.SingleLine(true))
 								}
 							})
 					})

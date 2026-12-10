@@ -301,7 +301,7 @@ func (lb *Lightbox) RenderModal(p design.Palette) {
 									if filePath != "" {
 										design.MiddlePathText(
 											filePath,
-											style.Font(design.DefaultTypography.Mono),
+											design.FontMono(),
 											style.FontSize(11.5),
 											style.TextColor(p.Muted),
 										)
@@ -371,7 +371,7 @@ func (lb *Lightbox) RenderModal(p design.Palette) {
 										msg = locales.WebBaseRichImageMissing()
 									}
 									myui.Text(msg).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(12.5),
 										style.TextColor(p.Muted),
 									)

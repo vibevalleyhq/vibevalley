@@ -4,7 +4,6 @@ package runtimes
 
 import (
 	"context"
-	"encoding/json"
 	"maps"
 	"slices"
 	"strconv"
@@ -310,12 +309,7 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 }
 
 func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
-	var loaded []protocol.RuntimeInfo
-	if s != nil && s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeList.Op(), nil); err == nil && len(reply.Payload) > 0 {
-			_ = json.Unmarshal(reply.Payload, &loaded)
-		}
-	}
+	loaded, _ := shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
 	if len(loaded) == 0 {
 		loaded = state.DefaultLocalRuntimes()
 	}
@@ -372,22 +366,17 @@ func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
 }
 
 func refreshSingleRuntime(s *shell.Shell, st *Page, id string) {
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeRefresh.Op(), protocol.RuntimeRefreshInput{Id: id}); err == nil && len(reply.Payload) > 0 {
-			var updated protocol.RuntimeInfo
-			if json.Unmarshal(reply.Payload, &updated) == nil && updated.Id != "" {
-				st.mu.Lock()
-				for i := range st.runtimes {
-					if st.runtimes[i].Id == updated.Id {
-						st.runtimes[i] = updated
-						break
-					}
-				}
-				st.refreshCount++
-				st.mu.Unlock()
-				return
+	if updated, err := shell.CallRPC[protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: id}); err == nil && updated.Id != "" {
+		st.mu.Lock()
+		for i := range st.runtimes {
+			if st.runtimes[i].Id == updated.Id {
+				st.runtimes[i] = updated
+				break
 			}
 		}
+		st.refreshCount++
+		st.mu.Unlock()
+		return
 	}
 	ensureRuntimesLoaded(s, st, true)
 }
@@ -397,23 +386,17 @@ func saveRuntimeSettings(s *shell.Shell, st *Page, id string, next protocol.Runt
 		next.Env = map[string]string{}
 	}
 	var updated *protocol.RuntimeInfo
-	if s.Bridge != nil {
-		req := protocol.RuntimeSettingUpdateInput{
-			Id:            id,
-			Enabled:       next.Enabled,
-			BinPath:       next.BinPath,
-			DefaultModel:  next.DefaultModel,
-			DefaultEffort: next.DefaultEffort,
-			Env:           next.Env,
-			DailyBudget:   next.DailyBudget,
-			MaxWorking:    next.MaxWorking,
-		}
-		if reply, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeSettingUpdate.Op(), req); err == nil && len(reply.Payload) > 0 {
-			var got protocol.RuntimeInfo
-			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
-				updated = &got
-			}
-		}
+	if got, err := shell.CallRPC[protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeSettingUpdate, protocol.RuntimeSettingUpdateInput{
+		Id:            id,
+		Enabled:       next.Enabled,
+		BinPath:       next.BinPath,
+		DefaultModel:  next.DefaultModel,
+		DefaultEffort: next.DefaultEffort,
+		Env:           next.Env,
+		DailyBudget:   next.DailyBudget,
+		MaxWorking:    next.MaxWorking,
+	}); err == nil && got.Id != "" {
+		updated = &got
 	}
 	st.mu.Lock()
 	for i := range st.runtimes {

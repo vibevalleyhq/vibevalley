@@ -87,7 +87,7 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Tag(string(ch.Kind), design.TagToneInfo, p)
 						myui.Text(title).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12.5),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
@@ -127,7 +127,7 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 					inp.Lines(4, 12)
 					inp.Style(
 						style.Width(style.Percent(100)),
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(11.5),
 						style.TextColor(p.CodeInk),
 					)
@@ -156,7 +156,7 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.Padding(10)).Children(func() {
 					myui.Text(fmt.Sprintf("%s (%d series)", title, len(ch.Series))).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)
@@ -181,7 +181,7 @@ func renderDiagramBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 			if dg.Title != nil && strings.TrimSpace(*dg.Title) != "" {
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 					myui.Text(strings.TrimSpace(*dg.Title)).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(13),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
@@ -211,7 +211,7 @@ func renderDiagramBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 				inp.Lines(3, 12)
 				inp.Style(
 					style.Width(style.Percent(100)),
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(12),
 					style.TextColor(p.CodeInk),
 					style.Background(p.Side),
@@ -290,7 +290,7 @@ func renderMathBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 				inp.Lines(2, 6)
 				inp.Style(
 					style.Width(style.Percent(100)),
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(13),
 					style.TextColor(p.CodeInk),
 				)
@@ -303,7 +303,7 @@ func renderMathBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 					Style(style.Width(style.Percent(100)), style.PaddingY(6), style.Align(style.Center)).
 					Children(func() {
 						myui.Text(formatMathDisplay(expr)).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(fontSize),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
@@ -374,13 +374,13 @@ func renderKpiBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 					).
 					Children(func() {
 						myui.Text(it.Label).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11.5),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Muted),
 						)
 						myui.Text(it.Value).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(22),
 							style.FontWeight(design.FontWeightSemibold),
 							style.TextColor(p.Ink),
@@ -393,7 +393,7 @@ func renderKpiBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 								style.Background(toneBg),
 							).Children(func() {
 								myui.Text(strings.TrimSpace(*it.Delta)).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(11),
 									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(toneColor),
@@ -429,7 +429,7 @@ func renderCompareBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(title).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -476,7 +476,7 @@ func renderCompareSide(p design.Palette, ctx *DocContext, blockID, side, label, 
 				val = "No asset"
 			}
 			myui.Text(val).Style(
-				style.Font(design.DefaultTypography.Mono),
+				design.FontMono(),
 				style.FontSize(11),
 				style.TextColor(p.Muted),
 			)
@@ -520,7 +520,7 @@ func renderSvgArtifactBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Tag("SVG", design.TagToneInfo, p)
 						myui.Text(title).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12.5),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
@@ -536,7 +536,7 @@ func renderSvgArtifactBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 				if showSource.Get() {
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8)).Children(func() {
 						myui.Text(art.SvgMarkup).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(11),
 							style.TextColor(p.CodeInk),
 						)
@@ -550,14 +550,14 @@ func renderSvgArtifactBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 					}
 					if rgba, err := gfx.RenderSVGToRGBA(art.SvgMarkup, 320, 160); err == nil && rgba != nil {
 						myui.Text("SVG rasterized (320×160)").Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
 						)
 						return
 					}
 					myui.Text("SVG preview unavailable").Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)
@@ -622,14 +622,14 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Tag("Dolly", design.TagToneInfo, p)
 						myui.Text(title).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12.5),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 						if ms.DurationSecs != nil {
 							myui.Text(fmt.Sprintf("%.1fs", float64(*ms.DurationSecs))).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(11),
 								style.TextColor(p.Muted),
 							)
@@ -645,7 +645,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 				if showScript.Get() {
 					myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8)).Children(func() {
 						myui.Text(ms.Source).Style(
-							style.Font(design.DefaultTypography.Mono),
+							design.FontMono(),
 							style.FontSize(11),
 							style.TextColor(p.CodeInk),
 						)
@@ -664,7 +664,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 						msg = specErr.Error()
 					}
 					myui.Text(msg).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)

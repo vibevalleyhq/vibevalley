@@ -8,7 +8,7 @@ import (
 
 func sans(size float32, weight int, col style.Color) []style.Attr {
 	return []style.Attr{
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(size),
 		style.FontWeight(weight),
 		style.TextColor(col),
@@ -17,7 +17,7 @@ func sans(size float32, weight int, col style.Color) []style.Attr {
 
 func monoAttrs(size float32, weight int, col style.Color) []style.Attr {
 	return []style.Attr{
-		style.Font(design.DefaultTypography.Mono),
+		design.FontMono(),
 		style.FontSize(size),
 		style.FontWeight(weight),
 		style.TextColor(col),

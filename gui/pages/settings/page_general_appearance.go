@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"encoding/json"
 	"maps"
 	"time"
 
@@ -9,7 +8,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/island"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 )
@@ -103,31 +101,28 @@ func (pg *Page) ensureAgentsLoaded(s *shell.Shell) {
 	pg.extra.islandAgentsLoading = true
 	pg.extraMu.Unlock()
 
-	s.RunRPCAsync("settings-agent-list", 5*time.Second, protocol.EndpointAgentList.Op(), nil, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "settings-agent-list", 5*time.Second, protocol.EndpointAgentList, nil, func(agents []protocol.Agent, err error) {
 		pg.extraMu.Lock()
 		pg.extra.islandAgentsLoading = false
 		pg.extra.islandAgentsLoaded = true
-		if err == nil && len(reply.Payload) > 0 {
-			var agents []protocol.Agent
-			if json.Unmarshal(reply.Payload, &agents) == nil {
-				pg.extra.skillsAgents = agents
-				pg.attachSkillUsersLocked()
-				if len(agents) > 0 {
-					next := make([]IslandAgent, 0, len(agents))
-					for _, a := range agents {
-						code := a.Code
-						if code == "" {
-							code = a.Id
-						}
-						next = append(next, IslandAgent{
-							ID:   a.Id,
-							Name: a.Name,
-							Code: code,
-							Role: string(a.Role),
-						})
+		if err == nil {
+			pg.extra.skillsAgents = agents
+			pg.attachSkillUsersLocked()
+			if len(agents) > 0 {
+				next := make([]IslandAgent, 0, len(agents))
+				for _, a := range agents {
+					code := a.Code
+					if code == "" {
+						code = a.Id
 					}
-					pg.extra.islandAgents = next
+					next = append(next, IslandAgent{
+						ID:   a.Id,
+						Name: a.Name,
+						Code: code,
+						Role: string(a.Role),
+					})
 				}
+				pg.extra.islandAgents = next
 			}
 		}
 		pg.extraMu.Unlock()

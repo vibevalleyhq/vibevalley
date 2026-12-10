@@ -135,7 +135,7 @@ func (pg *Page) renderSettingsSearchBox(s *shell.Shell, p design.Palette) {
 			inp := myui.TextInput(ux.settingsSearch)
 			inp.Label("settings-search-input")
 			inp.Placeholder(locales.SettingsSearchSettings())
-			inp.Style(style.Grow(1), style.MinWidth(0), style.Height(24), style.Font(design.DefaultTypography.Sans),
+			inp.Style(style.Grow(1), style.MinWidth(0), style.Height(24), design.FontSans(),
 				style.FontSize(12), style.TextColor(p.Ink), style.Background(style.Transparent), style.BorderWidth(0))
 			inp.OnTextKey(func(k myui.TextKey) bool {
 				switch k.Key {

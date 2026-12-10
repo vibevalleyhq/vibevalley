@@ -168,7 +168,7 @@ func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p design.P
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					blocks.IssueStatusMark(iss.Status, 14, p)
 					myui.Text(fmt.Sprintf("#%d", iss.Number)).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(12),
 						style.TextColor(p.Muted),
 					)
@@ -176,14 +176,14 @@ func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p design.P
 				design.Tag(blocks.IssueStatusLabel(iss.Status), design.TagToneNeutral, p)
 			})
 		myui.Text(iss.Title).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(14),
 			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(p.Ink),
 		)
 		if iss.Repo != nil && *iss.Repo != "" {
 			myui.Text(*iss.Repo).Style(
-				style.Font(design.DefaultTypography.Mono),
+				design.FontMono(),
 				style.FontSize(11.5),
 				style.TextColor(p.Muted),
 			)
@@ -220,13 +220,13 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p design.Palette) {
 						myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 							blocks.IssueStatusMark(iss.Status, 16, p)
 							myui.Text(fmt.Sprintf("#%d · %s", iss.Number, blocks.IssueStatusLabel(iss.Status))).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(12.5),
 								style.TextColor(p.Muted),
 							)
 						})
 						myui.Text(iss.Title).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(17),
 							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
@@ -365,7 +365,7 @@ func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p design.Palette) {
 						style.Radius(design.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 					).Children(func() {
 						design.AgentAvatar(assignee, "worker", 16, p)
-						myui.Text(assignee).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Ink))
+						myui.Text(assignee).Style(design.FontSans(), style.FontSize(11.5), style.TextColor(p.Ink))
 					})
 				}
 				if startStr != "" || dueStr != "" {
@@ -380,7 +380,7 @@ func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p design.Palette) {
 						style.Radius(design.DefaultRadii.Full), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line),
 					).Children(func() {
 						design.Icon("calendar", 11, p.Muted)
-						myui.Text(dateLbl).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+						myui.Text(dateLbl).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 					})
 				}
 			})

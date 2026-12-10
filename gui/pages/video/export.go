@@ -308,7 +308,7 @@ func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, pro
 			sig.Set(next)
 		}).
 		Children(func() {
-			myui.Textf("%dx%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
+			myui.Textf("%dx%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
 			design.Icon("choose", 10, p.Faint)
 		})
 }
@@ -361,7 +361,7 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 				Children(func() {
 					design.Icon(advIcon, 11, p.Muted)
 					design.Text(advTitle, design.RoleMuted, p, style.TextColor(p.Ink))
-					myui.Textf("%s · CRF %d · %d Mbps · %dkHz", ux.Codec, ux.CRF, ux.BitrateMbps, ux.AudioRateHz/1000).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+					myui.Textf("%s · CRF %d · %d Mbps · %dkHz", ux.Codec, ux.CRF, ux.BitrateMbps, ux.AudioRateHz/1000).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
 				})
 		})
 		if ux.AdvancedOpen {
@@ -383,7 +383,7 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 					}
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Textf("CRF %d", ux.CRF).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+					myui.Textf("CRF %d", ux.CRF).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 					design.CompactIconButton("minus", "CRF -", design.CompactToneDefault, p).Label("video-crf-dec").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().CRF = max(14, st.uxLocked().CRF-2)
@@ -398,7 +398,7 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 					})
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Textf("%d Mbps", ux.BitrateMbps).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+					myui.Textf("%d Mbps", ux.BitrateMbps).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 					design.CompactIconButton("minus", "Bitrate -", design.CompactToneDefault, p).Label("video-bitrate-dec").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().BitrateMbps = max(4, st.uxLocked().BitrateMbps-2)

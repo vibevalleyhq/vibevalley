@@ -1,7 +1,6 @@
 package projects
 
 import (
-	"encoding/json"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -143,21 +142,11 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) {
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(200)
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:    sessionID,
 		Limit: &limit,
 	})
 	if err != nil {
-		return
-	}
-	if len(reply.Payload) == 0 {
-		pg.mu.Lock()
-		pg.markSessionEventsLoadedLocked(sessionID)
-		pg.mu.Unlock()
-		return
-	}
-	var page protocol.SessionEventPage
-	if json.Unmarshal(reply.Payload, &page) != nil {
 		return
 	}
 	pg.mu.Lock()
@@ -193,16 +182,12 @@ func (pg *Page) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
 	limit := int64(200)
-	reply, err := s.Bridge.Call(ctx, protocol.EndpointSessionEventList.Op(), protocol.SessionEventListInput{
+	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:        sessionID,
 		BeforeSeq: &oldest,
 		Limit:     &limit,
 	})
-	if err != nil || len(reply.Payload) == 0 {
-		return
-	}
-	var page protocol.SessionEventPage
-	if json.Unmarshal(reply.Payload, &page) != nil {
+	if err != nil {
 		return
 	}
 	pg.mu.Lock()

@@ -74,7 +74,7 @@ var (
 		style.Pressed(style.Opacity(0.9)),
 	)
 	agentFlowOptLabel = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(design.DefaultTypography.SizeSM.Size),
 		style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
 		style.FontWeight(design.FontWeightRegular),
@@ -91,7 +91,7 @@ var (
 		style.Cursor(style.CursorPointer),
 	)
 	agentFlowPillText = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(design.DefaultTypography.Size2XS.Size),
 		style.FontWeight(design.FontWeightMedium),
 		style.FontFeatures("tnum"),

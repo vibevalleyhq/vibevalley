@@ -72,7 +72,7 @@ func WikilinkMenu(p design.Palette, props WikilinkMenuProps) {
 				Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
 				Children(func() {
 					myui.Text("[[ Link Note / Issue").Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
@@ -105,7 +105,7 @@ func WikilinkMenu(p design.Palette, props WikilinkMenuProps) {
 				items := FilterWikilinkCandidates(props.Notes, props.Issues, querySig.Get())
 				if len(items) == 0 {
 					myui.Text("No matching notes or issues").Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Faint),
 					)
@@ -147,14 +147,14 @@ func WikilinkMenu(p design.Palette, props WikilinkMenuProps) {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									design.Tag(cur.Kind, design.TagToneInfo, p)
 									myui.Text(cur.Title).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(12.5),
 										style.TextColor(p.Ink),
 									)
 								})
 								if cur.Subtitle != "" {
 									myui.Text(cur.Subtitle).Style(
-										style.Font(design.DefaultTypography.Sans),
+										design.FontSans(),
 										style.FontSize(11),
 										style.TextColor(p.Muted),
 									)
@@ -275,7 +275,7 @@ func VisualReviewLightbox(p design.Palette, props LightboxProps) {
 					title = props.Caption
 				}
 				myui.Text(title).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(14),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -323,7 +323,7 @@ func VisualReviewLightbox(p design.Palette, props LightboxProps) {
 				}).
 				Children(func() {
 					myui.Text("Click to position pin · "+props.Src).Style(
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(11.5),
 						style.TextColor(p.Muted),
 					)
@@ -372,7 +372,7 @@ func VisualReviewLightbox(p design.Palette, props LightboxProps) {
 							Children(func() {
 								design.Tag(fmt.Sprintf("#%d", num), design.TagToneInfo, p)
 								myui.Text(fmt.Sprintf("(%.0f%%, %.0f%%) %s", pin.X*100, pin.Y*100, pin.Comment)).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(12),
 									style.TextColor(p.Ink),
 								)
@@ -419,7 +419,7 @@ func AiImageCard(p design.Palette, props AiImageCardProps) {
 			myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 				design.Tag("AI /image", design.TagToneInfo, p)
 				myui.Text(locales.NotesClickToWritePrompt()).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)

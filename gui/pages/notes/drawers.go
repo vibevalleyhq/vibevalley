@@ -1,8 +1,6 @@
 package notes
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -12,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -304,12 +301,9 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 					Label("notes-asset-pick").
 					OnClick(func() {
 						if s != nil {
-							if res, err := s.DispatchHostOp(context.Background(), hostproto.HostOp{Op: hostproto.HostOpPickFile}); err == nil && len(res.Payload) > 0 {
-								var paths []string
-								if json.Unmarshal(res.Payload, &paths) == nil && len(paths) > 0 {
-									st.AssetPathInput.Set(paths[0])
-									st.bump(s)
-								}
+							if picked, ok := s.PickFile(""); ok {
+								st.AssetPathInput.Set(picked)
+								st.bump(s)
 							}
 						}
 					})
@@ -345,10 +339,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 											return
 										}
 										if s != nil {
-											_, _ = s.DispatchHostOp(context.Background(), hostproto.HostOp{
-												Op:       hostproto.HostOpOpenFile,
-												OpenFile: &hostproto.HostOpenFilePayload{Path: cur.LocalPath},
-											})
+											_ = s.OpenLocalPath(cur.LocalPath)
 										}
 									})
 							}
@@ -571,7 +562,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 				myui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
 					design.Text(selectedPath, design.RoleCode, p, style.TextColor(p.Accent))
 					ed := myui.TextInput(st.FileEditorDraft).Label("notes-file-editor-input")
-					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 					design.ActionButton(locales.NotesSaveFile(), design.ButtonPrimary, p).Label("notes-file-save").OnClick(func() {
 						st.writeNoteFileRPC(s, activeEntry.ID, selectedPath, st.FileEditorDraft.Get(), "update "+selectedPath)
 					})

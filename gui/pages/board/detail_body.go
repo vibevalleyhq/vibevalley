@@ -89,7 +89,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center),
 				style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 				myui.Text(uxText(s, "已关联正文文档，点击添加段落块。", "Linked body document — add a block to start editing.")).Style(
-					style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+					style.Grow(1), design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 				design.ActionButtonWithIcon("add", uxText(s, "添加段落", "Add Paragraph"), design.ButtonSecondary, p).
 					Label("issue-body-add-first-block").
 					OnClick(func() {
@@ -228,14 +228,14 @@ func (pg *Page) renderBodySuggestionsBanner(
 		style.BorderColor(p.Wheat.Alpha(0.45)),
 	).Children(func() {
 		myui.Textf("%s (%d)", uxText(s, "待处理正文修改建议", "Open Body Suggestions"), len(sugs)).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
+			design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
 		for _, sg := range sugs {
 			cur := sg
 			myui.Row().Label("issue-suggestion-"+string(cur.ID)).Style(
 				style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8),
 			).Children(func() {
 				myui.Textf("%s · %s", cur.Author, cur.Path).Style(
-					style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+					style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(p.Ink))
 				myui.Row().Style(style.Gap(4), style.NoShrink(true)).Children(func() {
 					design.ActionButton(uxText(s, "采纳", "Accept"), design.ButtonPrimary, p).
 						Label("issue-suggestion-accept-" + string(cur.ID)).
@@ -321,7 +321,7 @@ func (pg *Page) renderUnmaterializedBodyEditor(
 				style.BorderWidth(0),
 				style.Hover(style.Background(p.Hover.Alpha(0.5))),
 				style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13),
 				style.LineHeight(1.55),
 				style.TextColor(p.Ink),
@@ -477,10 +477,10 @@ func (pg *Page) renderIssueChecklistBlock(
 		myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(locales.BoardAcceptance()).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
+					design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 				myui.Textf("%d/%d", checkedCount, len(checklist)).
 					Label("issue-checklist-progress").
-					Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+					Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Accent))
 			})
 			myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(design.DefaultRadii.SM), style.Background(p.Line)).Children(func() {
 				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(design.DefaultRadii.SM), style.Background(p.Accent))
@@ -505,7 +505,7 @@ func (pg *Page) renderIssueChecklistBlock(
 								design.Icon("check", 10, p.OnAccent)
 							}
 						})
-						textAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(textCol)}
+						textAttrs := []style.Attr{style.Grow(1), style.MinWidth(0), design.FontSans(), style.FontSize(12), style.TextColor(textCol)}
 						if cur.Checked {
 							textAttrs = append(textAttrs, style.Strikethrough(true))
 						}

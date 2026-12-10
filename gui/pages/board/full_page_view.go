@@ -330,7 +330,7 @@ func (pg *Page) renderIssueSheetHeading(
 				style.Background(p.Page),
 				style.BorderWidth(1),
 				style.BorderColor(p.Line),
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(22),
 				style.LineHeight(1.35),
 				style.FontWeight(design.FontWeightSemibold),
@@ -519,7 +519,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 	).Children(func() {
 		myui.Text(locales.BoardSplitSubIssues()).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+			design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 		splitIn := myui.TextAreaBase(ex.splitDraft)
 		splitIn.Label("issue-split-input")
 		splitIn.Lines(3, 8)
@@ -528,7 +528,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 			style.Width(style.Percent(100)), style.MinHeight(64), style.Padding(8),
 			style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
 			style.BorderWidth(1), style.BorderColor(p.Line),
-			style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink),
+			design.FontSans(), style.FontSize(12), style.TextColor(p.Ink),
 		)
 		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 			design.ActionButton(locales.BoardSplitSubIssues(), design.ButtonPrimary, p).Label("issue-split-submit").OnClick(func() {

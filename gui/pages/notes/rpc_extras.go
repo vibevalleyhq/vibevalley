@@ -3,7 +3,6 @@ package notes
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -14,7 +13,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -74,14 +72,10 @@ func (st *Page) setCoverRPC(s *shell.Shell, noteID, assetOrPreset string, clear 
 }
 
 func (st *Page) loadHistoryRPC(s *shell.Shell, noteID string) {
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteHistoryList.Op(), protocol.NoteHistoryListRequest{
+	entries, _ := shell.CallRPC[[]protocol.NoteHistoryEntry](context.Background(), s, protocol.EndpointNoteHistoryList, protocol.NoteHistoryListRequest{
 		ID:    protocol.NoteId(noteID),
 		Limit: new(int64(30)),
 	})
-	var entries []protocol.NoteHistoryEntry
-	if err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &entries)
-	}
 	st.mu.Lock()
 	if len(entries) == 0 {
 		// Provide local CRDT commit snapshots when offline so history drawer always shows revisions.
@@ -101,12 +95,10 @@ func (st *Page) loadHistoryRPC(s *shell.Shell, noteID string) {
 }
 
 func (st *Page) previewHistoryRPC(s *shell.Shell, noteID, frontiers string) {
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteHistoryPreview.Op(), protocol.NoteHistoryPreviewRequest{
+	if preview, err := shell.CallRPC[protocol.NoteHistoryPreviewResult](context.Background(), s, protocol.EndpointNoteHistoryPreview, protocol.NoteHistoryPreviewRequest{
 		ID:        protocol.NoteId(noteID),
 		Frontiers: frontiers,
-	})
-	var preview protocol.NoteHistoryPreviewResult
-	if err == nil && len(raw) > 0 && json.Unmarshal(raw, &preview) == nil && preview.Frontiers != "" {
+	}); err == nil && preview.Frontiers != "" {
 		st.mu.Lock()
 		st.HistorySelected = frontiers
 		st.HistoryPreview = &preview
@@ -152,14 +144,10 @@ func (st *Page) restoreHistoryRPC(s *shell.Shell, noteID, frontiers string) {
 
 func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
 	preset := protocol.NoteExportPresetDoc
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteExportHtml.Op(), protocol.NoteExportHtmlRequest{
+	res, _ := shell.CallRPC[protocol.NoteExportHtmlResult](context.Background(), s, protocol.EndpointNoteExportHtml, protocol.NoteExportHtmlRequest{
 		ID:     protocol.NoteId(noteID),
 		Preset: &preset,
 	})
-	var res protocol.NoteExportHtmlResult
-	if err == nil && len(raw) > 0 {
-		_ = json.Unmarshal(raw, &res)
-	}
 	if res.Filename == "" {
 		res.Filename = noteID + ".html"
 	}
@@ -168,13 +156,7 @@ func (st *Page) exportHTMLRPC(s *shell.Shell, noteID string) {
 	}
 
 	if s != nil {
-		_, _ = s.DispatchHostOp(context.Background(), hostproto.HostOp{
-			Op: hostproto.HostOpSaveFile,
-			SaveFile: &hostproto.HostSaveFilePayload{
-				Path: res.Path,
-				Name: &res.Filename,
-			},
-		})
+		_, _ = s.SaveExportFile(res.Path, res.Filename)
 	}
 
 	st.mu.Lock()
@@ -225,9 +207,8 @@ func (st *Page) unfurlURLRPC(s *shell.Shell, noteID, rawURL string) {
 	if u == "" {
 		return
 	}
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteEmbedUnfurl.Op(), protocol.NoteEmbedUnfurlRequest{Url: u})
-	var meta protocol.EmbedMeta
-	if err != nil || len(raw) == 0 || json.Unmarshal(raw, &meta) != nil || meta.CanonicalUrl == "" {
+	meta, err := shell.CallRPC[protocol.EmbedMeta](context.Background(), s, protocol.EndpointNoteEmbedUnfurl, protocol.NoteEmbedUnfurlRequest{Url: u})
+	if err != nil || meta.CanonicalUrl == "" {
 		title := u
 		site := "Web Link"
 		meta = protocol.EmbedMeta{
@@ -297,7 +278,7 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 	}
 
 	// 1. attachment.create
-	attRaw, attErr := st.callNoteRPC(s, protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+	decoded, attErr := shell.CallRPC[protocol.Attachment](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mime,
 		Data: base64.StdEncoding.EncodeToString(data),
@@ -308,11 +289,8 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		Type: mime,
 		Size: int64(len(data)),
 	}
-	if attErr == nil && len(attRaw) > 0 {
-		var decoded protocol.Attachment
-		if json.Unmarshal(attRaw, &decoded) == nil && decoded.Id != "" {
-			att = decoded
-		}
+	if attErr == nil && decoded.Id != "" {
+		att = decoded
 	}
 
 	// 2. attachment.file (NativeEndpointAttachmentFile)
@@ -321,11 +299,8 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		attFileOp = "attachment.file"
 	}
 	localPath := ""
-	if fileRaw, fileErr := st.callNoteRPC(s, attFileOp, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil && len(fileRaw) > 0 {
-		var af protocol.AttachmentFile
-		if json.Unmarshal(fileRaw, &af) == nil {
-			localPath = af.Path
-		}
+	if af, fileErr := shell.CallRPCOp[protocol.AttachmentFile](context.Background(), s, attFileOp, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
+		localPath = af.Path
 	}
 
 	// 3. note.asset.import
@@ -342,11 +317,8 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 		impReq.SourcePath = &p
 	}
 	assetPath := "asset/" + att.Name
-	if impRaw, impErr := st.callNoteRPC(s, protocol.EndpointNoteAssetImport.Op(), impReq); impErr == nil && len(impRaw) > 0 {
-		var impRes protocol.NoteAssetImportResult
-		if json.Unmarshal(impRaw, &impRes) == nil && impRes.AssetPath != "" {
-			assetPath = impRes.AssetPath
-		}
+	if impRes, impErr := shell.CallRPC[protocol.NoteAssetImportResult](context.Background(), s, protocol.EndpointNoteAssetImport, impReq); impErr == nil && impRes.AssetPath != "" {
+		assetPath = impRes.AssetPath
 	}
 
 	st.mu.Lock()
@@ -380,15 +352,11 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 }
 
 func (st *Page) listNoteFilesRPC(s *shell.Shell, noteID string) {
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteFileList.Op(), protocol.NoteFileListRequest{
-		ID: protocol.NoteId(noteID),
-	})
 	var files []protocol.NoteFileMeta
-	if err == nil && len(raw) > 0 {
-		var res protocol.NoteFileListResult
-		if json.Unmarshal(raw, &res) == nil {
-			files = res.Files
-		}
+	if res, err := shell.CallRPC[protocol.NoteFileListResult](context.Background(), s, protocol.EndpointNoteFileList, protocol.NoteFileListRequest{
+		ID: protocol.NoteId(noteID),
+	}); err == nil {
+		files = res.Files
 	}
 	st.mu.Lock()
 	if len(files) == 0 {
@@ -405,16 +373,12 @@ func (st *Page) listNoteFilesRPC(s *shell.Shell, noteID string) {
 }
 
 func (st *Page) getNoteFileRPC(s *shell.Shell, noteID, path string) {
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteFileGet.Op(), protocol.NoteFileGetRequest{
+	content := ""
+	if fc, err := shell.CallRPC[protocol.NoteFileContent](context.Background(), s, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 		ID:   protocol.NoteId(noteID),
 		Path: path,
-	})
-	content := ""
-	if err == nil && len(raw) > 0 {
-		var fc protocol.NoteFileContent
-		if json.Unmarshal(raw, &fc) == nil {
-			content = fc.Content
-		}
+	}); err == nil {
+		content = fc.Content
 	}
 	st.mu.Lock()
 	if content == "" && path == "structure/doc.json" {
@@ -444,7 +408,7 @@ func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary 
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteFileWrite.Op(), req)
+	wr, err := shell.CallRPC[protocol.NoteFileWriteResult](context.Background(), s, protocol.EndpointNoteFileWrite, req)
 	st.mu.Lock()
 	if err != nil {
 		st.FileOpError = locales.NotesSaveSyncFailed() + ": " + err.Error()
@@ -454,11 +418,8 @@ func (st *Page) writeNoteFileRPC(s *shell.Shell, noteID, path, content, summary 
 		return
 	}
 	st.FileOpError = ""
-	if len(raw) > 0 {
-		var wr protocol.NoteFileWriteResult
-		if json.Unmarshal(raw, &wr) == nil && len(wr.Files) > 0 {
-			st.NoteFiles = wr.Files
-		}
+	if len(wr.Files) > 0 {
+		st.NoteFiles = wr.Files
 	} else {
 		found := false
 		for i := range st.NoteFiles {

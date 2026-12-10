@@ -39,7 +39,7 @@ func stories01Foundations() []StorySpec {
 								style.BorderWidth(1), style.BorderColor(p.Line),
 							)
 							myui.Text(sw.name).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink),
 							)
 						})
@@ -70,15 +70,15 @@ func stories01Foundations() []StorySpec {
 					for _, s := range scales {
 						myui.Row().Style(style.Gap(10), style.Align(style.Center), style.Width(style.Percent(100))).Children(func() {
 							myui.Text(s.name).Style(
-								style.Width(36), style.Font(design.DefaultTypography.Mono),
+								style.Width(36), design.FontMono(),
 								style.FontSize(10), style.TextColor(p.Faint),
 							)
 							design.EllipsisText(FixtureTitle(d), design.TextStyle(s.sc, design.FontWeightRegular, p.Ink)...)
 						})
 					}
 					myui.Row().Style(style.Gap(10), style.Align(style.Center)).Children(func() {
-						myui.Text("PATH").Style(style.Width(36), style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
-						design.MiddlePathText("/Users/lucasay/orca/projects/vibevalley/gui/pages/story/view.go", style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+						myui.Text("PATH").Style(style.Width(36), design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
+						design.MiddlePathText("/Users/lucasay/orca/projects/vibevalley/gui/pages/story/view.go", design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 					})
 				})
 			},
@@ -128,7 +128,7 @@ func stories01Foundations() []StorySpec {
 						if red.Get() {
 							msg = "Motion Mode: Reduced (instant 0ms transitions)"
 						}
-						myui.Text(msg).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+						myui.Text(msg).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 					})
 					myui.Row().Style(style.Gap(8)).Children(func() {
 						design.Tag("Quick", design.TagToneNeutral, p)
@@ -167,7 +167,7 @@ func stories01Foundations() []StorySpec {
 								style.Radius(design.DefaultRadii.SM),
 							).Children(func() {
 								design.Icon(name, sz, p.Ink)
-								design.EllipsisText(name, style.Font(design.DefaultTypography.Mono), style.FontSize(9), style.TextColor(p.Faint), style.MaxWidth(60))
+								design.EllipsisText(name, design.FontMono(), style.FontSize(9), style.TextColor(p.Faint), style.MaxWidth(60))
 							})
 						}
 					})
@@ -198,7 +198,7 @@ func stories01Foundations() []StorySpec {
 							style.Radius(design.DefaultRadii.SM),
 						).Children(func() {
 							design.FileIcon(s.name, s.isDir, s.open, 16, p)
-							myui.Text(s.name).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+							myui.Text(s.name).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 						})
 					}
 				})

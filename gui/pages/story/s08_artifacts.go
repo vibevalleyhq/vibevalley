@@ -220,7 +220,7 @@ func stories08Artifacts() []StorySpec {
 						TreeVisible:    visSig,
 						RenderOpenFile: func(tab workspace.OpenFileTab) {
 							myui.Box().Style(style.Padding(12)).Children(func() {
-								myui.Text("Preview: "+tab.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+								myui.Text("Preview: "+tab.Path).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
 							})
 						},
 					})

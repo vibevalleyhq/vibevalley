@@ -165,7 +165,7 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(8)).
 		Children(func() {
 			myui.Text(locales.BoardActivityTrajectoryComments()).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(12),
 				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
@@ -209,14 +209,14 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 								design.Icon(iconName, 11, iconColor)
 							})
 						myui.Text(actor).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
 							style.SingleLine(true),
 						)
 						myui.Text(summary).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.TextColor(p.Muted),
 							style.Grow(1),
@@ -224,7 +224,7 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 						)
 						if ts := formatShortTime(r.CreatedAt); ts != "" {
 							myui.Text(ts).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(10),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),
@@ -254,14 +254,14 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 							myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 								design.AgentAvatar(author, string(c.Author.Kind), 16, p)
 								myui.Text(author).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(12),
 									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(p.Ink),
 								)
 								if ts := formatShortTime(c.CreatedAt); ts != "" {
 									myui.Text(ts).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(10),
 										style.TextColor(p.Faint),
 									)
@@ -275,14 +275,14 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 						})
 						myui.Text(c.Body).Style(
 							style.Width(style.Percent(100)),
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(12),
 							style.LineHeight(1.45),
 							style.TextColor(p.Ink),
 						)
 						if len(c.Attachments) > 0 {
 							myui.Textf("%d attachment(s)", len(c.Attachments)).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(10),
 								style.TextColor(p.Faint),
 							)
@@ -384,7 +384,7 @@ func ActLines(p design.Palette, props ActLinesProps) {
 						myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
 							design.StatusDot(7, dotCol)
 							myui.Text(title).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(12),
 								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Ink),
@@ -392,7 +392,7 @@ func ActLines(p design.Palette, props ActLinesProps) {
 							)
 							if meta != "" {
 								myui.Text(meta).Style(
-									style.Font(design.DefaultTypography.Mono),
+									design.FontMono(),
 									style.FontSize(11),
 									style.TextColor(p.Muted),
 									style.SingleLine(true),
@@ -448,7 +448,7 @@ func ReopenBanner(p design.Palette, props ReopenBannerProps) {
 			myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 				design.Icon("undo", 13, p.Muted)
 				myui.Textf("%s · %s", closedText, props.IssueTitle).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.TextColor(p.Muted),
 				)
@@ -485,7 +485,7 @@ func ReopenDialogBody(p design.Palette, props ReopenDialogBodyProps) {
 		Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(10)).
 		Children(func() {
 			myui.Textf("Reopen %s", props.IssueTitle).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13),
 				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
@@ -563,7 +563,7 @@ func ImpactPreviewCard(p design.Palette, props ImpactPreviewCardProps) {
 			myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 				design.Icon("warn", 13, fg)
 				myui.Text(props.Title).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(fg),
@@ -573,7 +573,7 @@ func ImpactPreviewCard(p design.Palette, props ImpactPreviewCardProps) {
 				myui.Textf("• %s", item).
 					Label(fmt.Sprintf("impact-preview-item-%d", idx)).
 					Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Ink),
 					)

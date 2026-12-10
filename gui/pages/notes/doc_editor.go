@@ -300,7 +300,7 @@ func renderInlineBlockHeader(p design.Palette, kind protocol.BlockKindType, bloc
 		if activeBlk != nil && activeBlk.Kind.Code != nil && activeBlk.Kind.Code.Language != nil && *activeBlk.Kind.Code.Language != "" {
 			lang = *activeBlk.Kind.Code.Language
 		}
-		myui.Text(lang).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+		myui.Text(lang).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 	} else if kind == protocol.BlockKindTypeCallout {
 		cTitle := locales.NotesCallout()
 		if blockID == "b2" {

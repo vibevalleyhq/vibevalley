@@ -2,7 +2,6 @@ package notes
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -183,12 +182,8 @@ func (st *Page) scheduleNotesBootstrap(s *shell.Shell) {
 }
 
 func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (noteEntry, bool) {
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
-	if err != nil || len(raw) == 0 {
-		return noteEntry{}, false
-	}
-	var notes []protocol.Note
-	if json.Unmarshal(raw, &notes) != nil {
+	notes, err := shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+	if err != nil {
 		return noteEntry{}, false
 	}
 	st.mu.Lock()
@@ -248,12 +243,8 @@ func (st *Page) refreshNoteTreeFromServer(s *shell.Shell, subRouteID string) (no
 }
 
 func (st *Page) refreshNoteTreeRPC(s *shell.Shell) {
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
-	if err != nil || len(raw) == 0 {
-		return
-	}
-	var notes []protocol.Note
-	if json.Unmarshal(raw, &notes) != nil || len(notes) == 0 {
+	notes, err := shell.CallRPC[[]protocol.Note](context.Background(), s, protocol.EndpointNoteList, protocol.NoteListRequest{})
+	if err != nil || len(notes) == 0 {
 		return
 	}
 	st.mu.Lock()
@@ -305,21 +296,16 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 		req.ParentId = &pid
 	}
 
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteCreate.Op(), req)
+	created, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
 	var createdEntry noteEntry
-	if err == nil && len(raw) > 0 {
-		var created protocol.Note
-		if json.Unmarshal(raw, &created) == nil && created.ID != "" {
-			createdEntry = noteEntryFromProtocol(created)
-			starterBlocks := starterDocBlocksForCreatedNote(created.Title)
-			if ty == protocol.NoteTypeDoc {
-				if dvRaw, dvErr := st.callNoteRPC(s, protocol.EndpointNoteDocView.Op(), protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dvRaw) > 0 {
-					var dv protocol.DocView
-					if json.Unmarshal(dvRaw, &dv) == nil && len(dv.Blocks) > 0 {
-						starterBlocks = dv.Blocks
-					}
-				}
+	if err == nil && created.ID != "" {
+		createdEntry = noteEntryFromProtocol(created)
+		starterBlocks := starterDocBlocksForCreatedNote(created.Title)
+		if ty == protocol.NoteTypeDoc {
+			if dv, dvErr := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocView, protocol.NoteDocViewRequest{ID: created.ID}); dvErr == nil && len(dv.Blocks) > 0 {
+				starterBlocks = dv.Blocks
 			}
+		}
 
 			editID := "b2"
 			editText := ""
@@ -384,8 +370,7 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 				st.emitPresenceRPC(s, createdEntry.ID, editID, "creating")
 				st.bump(s)
 			}
-			return createdEntry
-		}
+		return createdEntry
 	}
 
 	// Offline / standalone fallback keeps UI responsive.
@@ -452,60 +437,54 @@ func (st *Page) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
 func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
 	noteID := protocol.NoteId(entry.ID)
 	// 1. note.get
-	if raw, err := st.callNoteRPC(s, protocol.EndpointNoteGet.Op(), protocol.NoteGetInput{ID: noteID}); err == nil && len(raw) > 0 {
-		var loaded protocol.Note
-		if json.Unmarshal(raw, &loaded) == nil && loaded.ID != "" {
-			st.mu.Lock()
-			st.ActiveNote = &loaded
-			st.ActiveVersion = max(loaded.Version, 1)
-			for i := range st.Entries {
-				if st.Entries[i].ID == entry.ID {
-					st.Entries[i].Title = loaded.Title
-					break
-				}
+	if loaded, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteGet, protocol.NoteGetInput{ID: noteID}); err == nil && loaded.ID != "" {
+		st.mu.Lock()
+		st.ActiveNote = &loaded
+		st.ActiveVersion = max(loaded.Version, 1)
+		for i := range st.Entries {
+			if st.Entries[i].ID == entry.ID {
+				st.Entries[i].Title = loaded.Title
+				break
 			}
-			if loaded.Cover != nil && loaded.Cover.AssetPath != nil {
-				st.applyCoverPresetLocked(*loaded.Cover.AssetPath)
-			}
-			st.mu.Unlock()
 		}
+		if loaded.Cover != nil && loaded.Cover.AssetPath != nil {
+			st.applyCoverPresetLocked(*loaded.Cover.AssetPath)
+		}
+		st.mu.Unlock()
 	}
 
 	// 2. note.content.get
-	if raw, err := st.callNoteRPC(s, protocol.EndpointNoteContentGet.Op(), protocol.NoteReadRequest{ID: noteID}); err == nil && len(raw) > 0 {
-		var content protocol.NoteContent
-		if json.Unmarshal(raw, &content) == nil && strings.TrimSpace(content.Content) != "" {
-			st.mu.Lock()
-			if content.Version > 0 {
-				st.ActiveVersion = content.Version
-			}
-			switch entry.NoteType {
-			case protocol.NoteTypeBase:
-				if parsed, perr := note.ParseBaseDocument(content.Content); perr == nil && len(parsed.Sheets) > 0 {
-					docCopy := parsed
-					st.BaseDocs[entry.ID] = &docCopy
-				}
-			case protocol.NoteTypeCanvas:
-				if board, perr := wb.ParseBoardJSON(content.Content); perr == nil {
-					st.WBCtrl = wb.NewWhiteboardController(board)
-				}
-			default:
-				parsed, perr := note.ParseDocDocument(content.Content)
-				if perr != nil {
-					parsed = note.DocFromMarkdown(content.Content)
-				}
-				st.DocBlocks = parsed.Blocks
-				st.lastPersistedBlocks = cloneDocBlocksSlice(parsed.Blocks)
-				st.syncNextBlockSeqLocked(parsed.Blocks)
-				st.LoadedCustomDoc = true
-				if len(parsed.Blocks) > 0 {
-					if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
-						_ = st.CRDT.TextUpdateDiff("b0", first)
-					}
-				}
-			}
-			st.mu.Unlock()
+	if content, err := shell.CallRPC[protocol.NoteContent](context.Background(), s, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: noteID}); err == nil && strings.TrimSpace(content.Content) != "" {
+		st.mu.Lock()
+		if content.Version > 0 {
+			st.ActiveVersion = content.Version
 		}
+		switch entry.NoteType {
+		case protocol.NoteTypeBase:
+			if parsed, perr := note.ParseBaseDocument(content.Content); perr == nil && len(parsed.Sheets) > 0 {
+				docCopy := parsed
+				st.BaseDocs[entry.ID] = &docCopy
+			}
+		case protocol.NoteTypeCanvas:
+			if board, perr := wb.ParseBoardJSON(content.Content); perr == nil {
+				st.WBCtrl = wb.NewWhiteboardController(board)
+			}
+		default:
+			parsed, perr := note.ParseDocDocument(content.Content)
+			if perr != nil {
+				parsed = note.DocFromMarkdown(content.Content)
+			}
+			st.DocBlocks = parsed.Blocks
+			st.lastPersistedBlocks = cloneDocBlocksSlice(parsed.Blocks)
+			st.syncNextBlockSeqLocked(parsed.Blocks)
+			st.LoadedCustomDoc = true
+			if len(parsed.Blocks) > 0 {
+				if first, ok := parsed.Blocks[0].Kind.PrimaryText(); ok && strings.TrimSpace(first) != "" {
+					_ = st.CRDT.TextUpdateDiff("b0", first)
+				}
+			}
+		}
+		st.mu.Unlock()
 	}
 }
 
@@ -524,7 +503,7 @@ func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.
 		Origin:  &origin,
 		Summary: &summary,
 	}
-	raw, err := st.callNoteRPC(s, protocol.EndpointNoteDocApplyOps.Op(), req)
+	dv, err := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, req)
 	st.mu.Lock()
 	if err != nil {
 		st.lastEditError = locales.NotesSaveSyncFailed() + err.Error()
@@ -537,16 +516,13 @@ func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.
 		st.lastSavedSeq = st.saveSeq
 		st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
 	}
-	if len(raw) > 0 {
-		var dv protocol.DocView
-		if json.Unmarshal(raw, &dv) == nil && len(dv.Blocks) > 0 {
-			if seq == 0 || st.saveSeq == seq {
-				st.DocBlocks = dv.Blocks
-				st.lastPersistedBlocks = cloneDocBlocksSlice(dv.Blocks)
-				st.syncNextBlockSeqLocked(dv.Blocks)
-			}
-			st.LastStatusMsg = "已保存变更"
+	if len(dv.Blocks) > 0 {
+		if seq == 0 || st.saveSeq == seq {
+			st.DocBlocks = dv.Blocks
+			st.lastPersistedBlocks = cloneDocBlocksSlice(dv.Blocks)
+			st.syncNextBlockSeqLocked(dv.Blocks)
 		}
+		st.LastStatusMsg = "已保存变更"
 	}
 	st.mu.Unlock()
 	return nil

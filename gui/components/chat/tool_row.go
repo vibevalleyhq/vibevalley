@@ -13,7 +13,7 @@ import (
 )
 
 var toolCodeSpanBase = style.Of(
-	style.Font(design.DefaultTypography.Mono),
+	design.FontMono(),
 	style.FontSize(12),
 	style.FixedLineHeight(18),
 )
@@ -255,10 +255,10 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 		}
 	case ToolPreviewEdit:
 		if pv.Added > 0 {
-			myui.Textf("+%d", pv.Added).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.OkInk), style.SingleLine(true))
+			myui.Textf("+%d", pv.Added).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.OkInk), style.SingleLine(true))
 		}
 		if pv.Removed > 0 {
-			myui.Textf("−%d", pv.Removed).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Berry), style.SingleLine(true))
+			myui.Textf("−%d", pv.Removed).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Berry), style.SingleLine(true))
 		}
 		if pv.Added == 0 && pv.Removed == 0 && pv.StreamingBytes > 0 {
 			if sz := FormatByteSize(pv.StreamingBytes); sz != "" {
@@ -478,7 +478,7 @@ func renderHighlightedCodeLine(p design.Palette, l widgets.CodeLine) {
 			fg = p.CodeInk
 		}
 		attrs := []style.Attr{
-			style.Font(design.DefaultTypography.Mono),
+			design.FontMono(),
 			style.FontSize(12),
 			style.FixedLineHeight(18),
 			style.TextColor(fg),
@@ -509,7 +509,7 @@ func renderHighlightedCodeLine(p design.Palette, l widgets.CodeLine) {
 	}).Style(
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
-		style.Font(design.DefaultTypography.Mono),
+		design.FontMono(),
 		style.FontSize(12),
 		style.FixedLineHeight(18),
 	).PreserveSpaces().Selectable()
@@ -597,7 +597,7 @@ func renderOutputLocationChips(p design.Palette, seq int64, cleaned string, onOp
 					}).
 					Children(func() {
 						design.FileIcon(l.Path, false, false, 11.5, p)
-						myui.Text(l.Label).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+						myui.Text(l.Label).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 					})
 			}
 		})
@@ -668,15 +668,15 @@ func renderStructuredToolParams(p design.Palette, props ToolCallRowProps, params
 							}
 						}).
 						Children(func() {
-							myui.Text(item.Key+":").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(TruncateRunes(item.Value, 48)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
+							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+							myui.Text(TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.Underline(true), style.SingleLine(true))
 						})
 				} else {
 					myui.Row().
 						Style(style.Align(style.Center), style.Gap(4), style.Padding(2, 7, 2, 7), style.Radius(5), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 						Children(func() {
-							myui.Text(item.Key+":").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-							myui.Text(TruncateRunes(item.Value, 48)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+							myui.Text(item.Key+":").Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+							myui.Text(TruncateRunes(item.Value, 48)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 						})
 				}
 			}
@@ -684,7 +684,7 @@ func renderStructuredToolParams(p design.Palette, props ToolCallRowProps, params
 	}
 	for _, kv := range longParams {
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
-			myui.Text(kv.Key).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Faint))
+			myui.Text(kv.Key).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Faint))
 			myui.Box().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Side)).Children(func() {
 				design.Text(TruncateRunes(kv.Value, 420), design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 			})

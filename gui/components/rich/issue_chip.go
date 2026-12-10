@@ -238,7 +238,7 @@ func RenderIssueChip(
 			design.StatusDot(6, dotColor)
 		}
 		myui.Text(labelText).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Ink),

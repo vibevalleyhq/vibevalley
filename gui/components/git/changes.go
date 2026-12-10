@@ -210,7 +210,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 						Children(func() {
 							design.Icon(chev, 10, p.Faint)
 							myui.Textf("%s (%d)", sectionTitle, len(list)).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(11),
 								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Faint),
@@ -266,7 +266,7 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 										design.FileIcon(cur.Path, false, false, 12.5, p)
 										design.Text(cur.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
 										myui.Textf("+%d -%d", cur.Added, cur.Removed).Style(
-											style.Font(design.DefaultTypography.Mono),
+											design.FontMono(),
 											style.FontSize(10.5),
 											style.TextColor(p.Faint),
 											style.SingleLine(true),

@@ -612,7 +612,7 @@ func RenderFileLink(
 			design.Icon("image", 12, p.Muted)
 		}
 		myui.Text(display).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(design.DefaultTypography.SizeSM.Size),
 			style.TextColor(p.Ink),
 			style.Underline(true),
@@ -706,13 +706,13 @@ func renderFileHoverCardBody(
 						}
 						myui.Row().Style(attrs...).Children(func() {
 							myui.Textf("%3d", ln.Number).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(10.5),
 								style.TextColor(p.Faint),
 								style.NoWrap(true),
 							)
 							myui.Text(ln.Text).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(11),
 								style.TextColor(p.Ink),
 								style.NoWrap(true),
@@ -740,7 +740,7 @@ func renderFileHoverCardBody(
 
 			if shortDir != "" {
 				myui.Text(shortDir).Style(
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(10.5),
 					style.TextColor(p.Faint),
 					style.NoWrap(true),
@@ -765,7 +765,7 @@ func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Text(badge).Style(
-					style.Font(design.DefaultTypography.Mono),
+					design.FontMono(),
 					style.FontSize(9.5),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Muted),
@@ -773,7 +773,7 @@ func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
 				)
 			})
 			myui.Text(truncateMiddle(fileName, 26)).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(12),
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Ink),
@@ -782,7 +782,7 @@ func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
 		})
 		if meta != "" {
 			myui.Text(meta).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(11),
 				style.TextColor(p.Muted),
 				style.NoWrap(true),

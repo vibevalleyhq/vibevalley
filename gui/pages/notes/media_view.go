@@ -83,7 +83,7 @@ func renderNotesDollyPane(
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					design.Tag("kit/dolly", design.TagToneInfo, p)
 					myui.Textf("%s · t=%.2fs", locales.NotesDolly2dStage(), tSecs).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(13),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
@@ -154,7 +154,7 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				myui.Textf(locales.NotesVD(), activeVersion).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11),
 					style.TextColor(p.Faint),
 					style.SingleLine(true),

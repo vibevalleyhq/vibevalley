@@ -1,7 +1,6 @@
 package agents
 
 import (
-	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -100,7 +99,7 @@ func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fr
 	m.mu.Unlock()
 
 	inSyncCall := true
-	s.RunRPCAsync("memory-list-"+agentID, 10*time.Second, protocol.EndpointMemoryList.Op(), protocol.MemoryListInput{Agent: agentID}, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "memory-list-"+agentID, 10*time.Second, protocol.EndpointMemoryList, protocol.MemoryListInput{Agent: agentID}, func(res protocol.MemoryList, err error) {
 		m.mu.Lock()
 		if m.agentID != agentID {
 			m.mu.Unlock()
@@ -110,18 +109,9 @@ func ensureAgentMemoryLoaded(s *shell.Shell, st *Page, agentID string, force, fr
 		m.loaded = true
 		if err != nil {
 			m.listErr = err.Error()
-		} else if len(reply.Payload) > 0 {
-			var res protocol.MemoryList
-			if uErr := json.Unmarshal(reply.Payload, &res); uErr != nil {
-				m.listErr = uErr.Error()
-			} else {
-				m.memories = res.Memories
-				m.sources = res.Sources
-				m.listErr = ""
-			}
 		} else {
-			m.memories = nil
-			m.sources = nil
+			m.memories = res.Memories
+			m.sources = res.Sources
 			m.listErr = ""
 		}
 		m.mu.Unlock()
@@ -161,20 +151,16 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 
 	if mode == "recall" {
 		req := protocol.MemoryRecallInput{Agent: agentID, Repo: repoPtr, Text: textPtr}
-		s.RunRPCAsync("memory-recall-"+agentID, 10*time.Second, protocol.EndpointMemoryRecall.Op(), req, func(reply bridge.CallReply, err error) {
+		shell.CallRPCAsync(s, "memory-recall-"+agentID, 10*time.Second, protocol.EndpointMemoryRecall, req, func(res protocol.RecallPreview, err error) {
 			m.mu.Lock()
 			m.queryBusy = false
 			if err != nil {
 				m.queryErr = err.Error()
 				m.recallResult = nil
-			} else if len(reply.Payload) > 0 {
-				var res protocol.RecallPreview
-				if uErr := json.Unmarshal(reply.Payload, &res); uErr != nil {
-					m.queryErr = uErr.Error()
-				} else {
-					m.recallResult = &res
-					m.searchResult = nil
-				}
+			} else {
+				r := res
+				m.recallResult = &r
+				m.searchResult = nil
 			}
 			m.mu.Unlock()
 			s.Bump()
@@ -184,20 +170,16 @@ func runAgentMemoryQuery(s *shell.Shell, st *Page, agentID string) {
 
 	ag := agentID
 	req := protocol.MemorySearchInput{Agent: &ag, Repo: repoPtr, Text: textPtr}
-	s.RunRPCAsync("memory-search-"+agentID, 10*time.Second, protocol.EndpointMemorySearch.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "memory-search-"+agentID, 10*time.Second, protocol.EndpointMemorySearch, req, func(res protocol.MemorySearch, err error) {
 		m.mu.Lock()
 		m.queryBusy = false
 		if err != nil {
 			m.queryErr = err.Error()
 			m.searchResult = nil
-		} else if len(reply.Payload) > 0 {
-			var res protocol.MemorySearch
-			if uErr := json.Unmarshal(reply.Payload, &res); uErr != nil {
-				m.queryErr = uErr.Error()
-			} else {
-				m.searchResult = &res
-				m.recallResult = nil
-			}
+		} else {
+			r := res
+			m.searchResult = &r
+			m.recallResult = nil
 		}
 		m.mu.Unlock()
 		s.Bump()
@@ -236,7 +218,7 @@ func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
 		req.Repo = &repo
 	}
 
-	s.RunRPCAsync("memory-create-"+agentID, 10*time.Second, protocol.EndpointMemoryCreate.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "memory-create-"+agentID, 10*time.Second, protocol.EndpointMemoryCreate, req, func(created protocol.Memory, err error) {
 		m.mu.Lock()
 		m.createBusy = false
 		if err != nil {
@@ -245,8 +227,7 @@ func createAgentMemory(s *shell.Shell, st *Page, agentID string) {
 			s.Bump()
 			return
 		}
-		var created protocol.Memory
-		if len(reply.Payload) > 0 && json.Unmarshal(reply.Payload, &created) == nil && created.Id != "" {
+		if created.Id != "" {
 			m.memories = append([]protocol.Memory{created}, m.memories...)
 		}
 		m.createErr = ""
@@ -270,18 +251,14 @@ func previewDeleteAgentMemory(s *shell.Shell, st *Page, agentID, memID string) {
 	m.mu.Unlock()
 
 	req := protocol.MemoryDeleteInput{Agent: agentID, Memory: memID}
-	s.RunRPCAsync("memory-preview-delete-"+memID, 10*time.Second, protocol.EndpointMemoryPreviewDelete.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "memory-preview-delete-"+memID, 10*time.Second, protocol.EndpointMemoryPreviewDelete, req, func(prev protocol.Preview, err error) {
 		m.mu.Lock()
 		m.deleteBusy = false
 		if err != nil {
 			m.deleteErr = err.Error()
 		} else {
-			var prev protocol.Preview
-			if len(reply.Payload) > 0 && json.Unmarshal(reply.Payload, &prev) == nil {
-				m.confirmDeletePreview = &prev
-			} else {
-				m.confirmDeletePreview = &protocol.Preview{}
-			}
+			p := prev
+			m.confirmDeletePreview = &p
 		}
 		m.mu.Unlock()
 		s.Bump()

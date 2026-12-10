@@ -390,7 +390,7 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess p
 								meta += " · " + costText
 							}
 							myui.Text(meta).Style(
-								style.Font(design.DefaultTypography.Mono),
+								design.FontMono(),
 								style.FontSize(10.5),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),

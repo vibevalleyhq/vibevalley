@@ -15,6 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/device"
 	"vibevalley.dev/vibevalley/gui/shell/mobile"
 	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -64,12 +65,8 @@ func (sc *Screen) Render(s *shell.Shell) {
 		if s == nil || s.Store == nil || s.Store.Bridge == nil {
 			return nil, nil
 		}
-		rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointNoteList.Op(), protocol.NoteListRequest{})
+		list, err := bridge.CallEndpoint[[]protocol.Note](ctx, s.Store.Bridge, protocol.EndpointNoteList, protocol.NoteListRequest{})
 		if err != nil {
-			return nil, nil
-		}
-		var list []protocol.Note
-		if json.Unmarshal(rep.Payload, &list) != nil {
 			return nil, nil
 		}
 		return slices.Clone(list), nil
@@ -83,25 +80,17 @@ func (sc *Screen) Render(s *shell.Shell) {
 			return noteDetailData{}, nil
 		}
 		if key.NoteType == protocol.NoteTypeDoc {
-			rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointNoteFileGet.Op(), protocol.NoteFileGetRequest{
+			if file, err := bridge.CallEndpoint[protocol.NoteFileContent](ctx, s.Store.Bridge, protocol.EndpointNoteFileGet, protocol.NoteFileGetRequest{
 				ID:   key.ID,
 				Path: "structure/doc.json",
-			})
-			if err == nil {
-				var file protocol.NoteFileContent
-				if json.Unmarshal(rep.Payload, &file) == nil {
-					if blks := parseMobileDocBlocks(file.Content); len(blks) > 0 {
-						return noteDetailData{ID: string(key.ID), Blocks: blks}, nil
-					}
+			}); err == nil {
+				if blks := parseMobileDocBlocks(file.Content); len(blks) > 0 {
+					return noteDetailData{ID: string(key.ID), Blocks: blks}, nil
 				}
 			}
 		}
-		rep, err := s.Store.Bridge.Call(ctx, protocol.EndpointNoteContentGet.Op(), protocol.NoteReadRequest{ID: key.ID})
+		content, err := bridge.CallEndpoint[protocol.NoteContent](ctx, s.Store.Bridge, protocol.EndpointNoteContentGet, protocol.NoteReadRequest{ID: key.ID})
 		if err != nil {
-			return noteDetailData{ID: string(key.ID)}, nil
-		}
-		var content protocol.NoteContent
-		if json.Unmarshal(rep.Payload, &content) != nil {
 			return noteDetailData{ID: string(key.ID)}, nil
 		}
 		if blks := parseMobileDocBlocks(content.Content); len(blks) > 0 {

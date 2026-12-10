@@ -141,7 +141,7 @@ func (pg *Page) Render(s *shell.Shell) {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "LayerStack 弹层治理栈", "单一 Esc 关闭栈，确保右键菜单/抽屉/命令面板零残留")
 											myui.Textf("Active dismissible layers: %d", s.Env.Layers.Len()).Style(
-												style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											design.ActionButton("Dismiss Top Layer (Esc)", design.ButtonSecondary, p).OnClick(func() {
 												s.Env.Layers.HandleEscape()
 												s.Bump()
@@ -155,7 +155,7 @@ func (pg *Page) Render(s *shell.Shell) {
 											design.SectionTitle(p, "LayoutCache 文本排版缓存", "LRU 宽度量化缓存命中率监控")
 											myui.Textf("Entries: %d · Hits: %d · Misses: %d · Evictions: %d",
 												stats.Entries, stats.Hits, stats.Misses, stats.Evictions).Style(
-												style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											design.ActionButton("Clear LayoutCache", design.ButtonSecondary, p).OnClick(func() {
 												s.Env.LayoutCache.Clear()
 												s.Bump()
@@ -168,7 +168,7 @@ func (pg *Page) Render(s *shell.Shell) {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "VDP 实机探针端点", "本机隔离调试协议通道发现")
 											myui.Textf("Discovered local VDP endpoints: %d", len(eps)).Style(
-												style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											for _, ep := range eps {
 												line := fmt.Sprintf("PID %d · %s · channel=%s", ep.Pid, ep.HttpUrl, ep.Channel)
 												if ep.AutomationSocket != "" {
@@ -194,11 +194,11 @@ func (pg *Page) Render(s *shell.Shell) {
 										myui.Column().Style(style.Padding(16), style.Gap(10)).Children(func() {
 											design.SectionTitle(p, "Optimistic Queue 乐观更新队列", "等待服务端 Slice Seq 确认的待提交意图")
 											myui.Textf("Pending optimistic intents: %d", len(pending)).Style(
-												style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+												design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 											for _, intent := range pending {
 												myui.Textf("[%s] %s — %s (reply seq=%d)",
 													intent.Slice, intent.RequestKey, intent.Label, intent.ReplySeq).Style(
-													style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
+													design.FontMono(), style.FontSize(11), style.TextColor(p.Accent))
 											}
 										})
 									})
@@ -278,9 +278,9 @@ func (pg *Page) renderRPCDiagnostics(s *shell.Shell, p design.Palette) {
 			design.SectionTitle(p, "服务端诊断、轨迹导出与故障注入", "直连嵌入式/远程 Server RPC，覆盖全部壳层与诊断接口")
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 				idInp := design.TextField(pg.targetID, locales.DevtoolsTargetIdIssueSession(), p)
-				idInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
+				idInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), design.FontMono(), style.FontSize(12))
 				pInp := design.TextField(pg.pathInput, locales.DevtoolsLocalFilePathOr(), p)
-				pInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), style.Font(design.DefaultTypography.Mono), style.FontSize(12))
+				pInp.Style(style.Grow(1), style.MinWidth(0), style.Height(30), design.FontMono(), style.FontSize(12))
 			})
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {

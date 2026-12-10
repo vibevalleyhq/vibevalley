@@ -1,7 +1,6 @@
 package sessions
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -71,7 +70,7 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sid string, older bool) {
 		BeforeSeq:  beforeSeq,
 		RecentRuns: &recent,
 	}
-	s.RunRPCAsync("session-events-"+sid, defaultRPCTimeout, protocol.EndpointSessionEventList.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "session-events-"+sid, defaultRPCTimeout, protocol.EndpointSessionEventList, req, func(page protocol.SessionEventPage, err error) {
 		pg.mu.Lock()
 		cur := pg.EventPages[sid]
 		if cur == nil {
@@ -84,22 +83,19 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sid string, older bool) {
 			cur.Loading = false
 			cur.Loaded = true
 		}
-		if err == nil && len(reply.Payload) > 0 {
-			var page protocol.SessionEventPage
-			if uErr := json.Unmarshal(reply.Payload, &page); uErr == nil {
-				merged := page.Events
-				if older && len(cur.Events) > 0 {
-					merged = mergeSessionEvents(page.Events, cur.Events)
-				}
-				cur.Events = merged
-				cur.HasMore = page.HasMore
-				cur.OldestSeq = page.OldestSeq
-				if cur.OldestSeq == nil && len(merged) > 0 {
-					oldest := merged[0].Seq
-					cur.OldestSeq = &oldest
-				}
-				cur.Projection = coretraj.ProjectTrajectory(merged, time.Now().UnixMilli())
+		if err == nil {
+			merged := page.Events
+			if older && len(cur.Events) > 0 {
+				merged = mergeSessionEvents(page.Events, cur.Events)
 			}
+			cur.Events = merged
+			cur.HasMore = page.HasMore
+			cur.OldestSeq = page.OldestSeq
+			if cur.OldestSeq == nil && len(merged) > 0 {
+				oldest := merged[0].Seq
+				cur.OldestSeq = &oldest
+			}
+			cur.Projection = coretraj.ProjectTrajectory(merged, time.Now().UnixMilli())
 		}
 		pg.mu.Unlock()
 		s.Bump()
@@ -149,15 +145,12 @@ func (pg *Page) loadSessionApprovalsRPC(s *shell.Shell, sid string) {
 
 	idCopy := sid
 	req := protocol.SessionApprovalListInput{Id: &idCopy}
-	s.RunRPCAsync("session-approvals-"+sid, defaultRPCTimeout, protocol.EndpointSessionApprovalList.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "session-approvals-"+sid, defaultRPCTimeout, protocol.EndpointSessionApprovalList, req, func(list []protocol.SessionApproval, err error) {
 		pg.mu.Lock()
 		pg.ApprovalsLoading[sid] = false
 		pg.ApprovalsLoaded[sid] = true
-		if err == nil && len(reply.Payload) > 0 {
-			var list []protocol.SessionApproval
-			if uErr := json.Unmarshal(reply.Payload, &list); uErr == nil {
-				pg.Approvals[sid] = list
-			}
+		if err == nil {
+			pg.Approvals[sid] = list
 		}
 		pg.mu.Unlock()
 		s.Bump()
@@ -242,14 +235,12 @@ func (pg *Page) compactSessionRPC(s *shell.Shell, sid string) {
 	pg.mu.Unlock()
 	s.Bump()
 
-	s.RunRPCAsync("session-compact-"+sid, 30*time.Second, protocol.EndpointSessionCompact.Op(), protocol.SessionCompactInput{Id: sid}, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "session-compact-"+sid, 30*time.Second, protocol.EndpointSessionCompact, protocol.SessionCompactInput{Id: sid}, func(res protocol.SessionCompactResult, err error) {
 		pg.mu.Lock()
 		delete(pg.CompactBusy, sid)
-		if err == nil && len(reply.Payload) > 0 {
-			var res protocol.SessionCompactResult
-			if uErr := json.Unmarshal(reply.Payload, &res); uErr == nil {
-				pg.CompactResult[sid] = &res
-			}
+		if err == nil {
+			r := res
+			pg.CompactResult[sid] = &r
 		}
 		pg.mu.Unlock()
 		if err != nil {
@@ -273,14 +264,12 @@ func (pg *Page) runCodeSessionRPC(s *shell.Shell, sid, script string) {
 	s.Bump()
 
 	req := protocol.SessionRunCodeInput{Id: sid, Script: script}
-	s.RunRPCAsync("session-run-code-"+sid, 30*time.Second, protocol.EndpointSessionRunCode.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "session-run-code-"+sid, 30*time.Second, protocol.EndpointSessionRunCode, req, func(res protocol.SessionRunCodeResult, err error) {
 		pg.mu.Lock()
 		delete(pg.RunCodeBusy, sid)
-		if err == nil && len(reply.Payload) > 0 {
-			var res protocol.SessionRunCodeResult
-			if uErr := json.Unmarshal(reply.Payload, &res); uErr == nil {
-				pg.RunCodeResult[sid] = &res
-			}
+		if err == nil {
+			r := res
+			pg.RunCodeResult[sid] = &r
 		}
 		pg.mu.Unlock()
 		if err != nil {
@@ -379,7 +368,7 @@ func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sid, threadID string) {
 		Id:             sid,
 		ConversationId: threadID,
 	}
-	s.RunRPCAsync("session-child-"+threadID, defaultRPCTimeout, protocol.EndpointSessionChildTranscript.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "session-child-"+threadID, defaultRPCTimeout, protocol.EndpointSessionChildTranscript, req, func(tr protocol.SessionChildTranscript, err error) {
 		pg.mu.Lock()
 		cur := pg.ChildTranscripts[key]
 		if cur == nil {
@@ -390,12 +379,9 @@ func (pg *Page) loadChildTranscriptRPC(s *shell.Shell, sid, threadID string) {
 		cur.Loaded = true
 		if err != nil {
 			cur.Err = err.Error()
-		} else if len(reply.Payload) > 0 {
-			var tr protocol.SessionChildTranscript
-			if uErr := json.Unmarshal(reply.Payload, &tr); uErr == nil {
-				cur.Steps = tr.Steps
-				cur.Err = ""
-			}
+		} else {
+			cur.Steps = tr.Steps
+			cur.Err = ""
 		}
 		pg.mu.Unlock()
 		s.Bump()

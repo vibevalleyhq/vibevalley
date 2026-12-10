@@ -49,7 +49,7 @@ func renderNotesSeededDocBody(
 			OnClick(func() { beginEditBlock("b0", docTitle) }).
 			Children(func() {
 				myui.Text(docTitle).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(30),
 					style.FontWeight(design.FontWeightSemibold),
 					style.LineHeight(1.2),
@@ -61,7 +61,7 @@ func renderNotesSeededDocBody(
 
 	// Quiet subtitle (13px regular muted)
 	myui.Text("研发与人事协同总纲：网关高可用改造与 Q4 入职规范").Style(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(13),
 		style.FontWeight(design.FontWeightRegular),
 		style.TextColor(p.Muted),
@@ -102,7 +102,7 @@ func renderNotesSeededDocBody(
 				Children(func() {
 					design.Icon(tocIcon, 11, p.Faint)
 					myui.Text(locales.NotesTableOfContents()).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Faint),
@@ -121,7 +121,7 @@ func renderNotesSeededDocBody(
 						Style(style.PaddingLeft(float32(cur.Level * 12))).
 						Children(func() {
 							myui.Text(cur.Title).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(12),
 								style.FontWeight(wgt),
 								style.TextColor(col),
@@ -142,7 +142,7 @@ func renderNotesSeededDocBody(
 				OnClick(func() { beginEditBlock("b1", leadPara) }).
 				Children(func() {
 					myui.Text(leadPara).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(13),
 						style.FontWeight(design.FontWeightRegular),
 						style.LineHeight(1.54),
@@ -155,21 +155,21 @@ func renderNotesSeededDocBody(
 			Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).
 			Children(func() {
 				myui.Text("核心鉴权方案见").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 				)
 				renderInlineDocChip(p, "notes", "OAuth2 令牌轮换与接口限流设计规范")
 				myui.Text("，重点研发追踪见").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 				)
 				renderInlineIssueChip(p, p.Wheat, "#5")
 				myui.Text("，入职协同单见").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
@@ -193,7 +193,7 @@ func renderNotesSeededDocBody(
 			myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 				design.Icon("warn", 14, p.WarnInk)
 				myui.Text("本周封板与财务截单提醒").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -208,7 +208,7 @@ func renderNotesSeededDocBody(
 					OnClick(func() { beginEditBlock("b2", calloutBody) }).
 					Children(func() {
 						myui.Text(calloutBody).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(13),
 							style.FontWeight(design.FontWeightRegular),
 							style.LineHeight(1.54),
@@ -221,7 +221,7 @@ func renderNotesSeededDocBody(
 
 	// Section H2 heading
 	myui.Text("工程指标基线与人事服务 SLA").Style(
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(20),
 		style.FontWeight(design.FontWeightSemibold),
 		style.LineHeight(1.4),
@@ -239,7 +239,7 @@ func renderNotesSeededDocBody(
 		).
 		Children(func() {
 			myui.Text("让系统可观测、让流程少卡点——研发网关稳在毫秒级，新人第一天下午就能把代码跑起来。").Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13),
 				style.FontWeight(design.FontWeightRegular),
 				style.Italic(true),
@@ -247,7 +247,7 @@ func renderNotesSeededDocBody(
 				style.TextColor(p.Muted),
 			)
 			myui.Text("Q4 工程效率与 People Ops 联合复盘").Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(12),
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
@@ -306,7 +306,7 @@ func renderNotesSeededDocBody(
 								design.Icon("check", 11, p.OnAccent)
 							})
 						myui.Text(cur.Text).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(13),
 							style.TextColor(p.Faint),
 						)
@@ -322,7 +322,7 @@ func renderNotesSeededDocBody(
 								style.NoShrink(true),
 							)
 						myui.Text(cur.Text).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(13),
 							style.TextColor(p.Ink),
 						)
@@ -356,7 +356,7 @@ func renderNotesSeededDocBody(
 			Children(func() {
 				design.Icon(chevIcon, 11, p.Muted)
 				myui.Text("为什么把研发交付台账与入职筹备放在同一套多维 Base 协同？").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
@@ -365,7 +365,7 @@ func renderNotesSeededDocBody(
 		if toggleExpanded {
 			myui.Box().Style(style.PaddingLeft(18)).Children(func() {
 				myui.Text("新员工账号开通、门禁与开发机镜像直接依赖架构组、前端组与行政 IT 并行验收；单套台账与关联工单能直观暴露跨部门阻塞点。").Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.TextColor(p.Muted),
 				)
@@ -373,7 +373,7 @@ func renderNotesSeededDocBody(
 		} else {
 			myui.Box().Style(style.PaddingLeft(18)).Children(func() {
 				myui.Text(locales.NotesCollapsedContent()).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(12),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Faint),
@@ -419,7 +419,7 @@ func renderInlineDocChip(p design.Palette, iconName, title string) {
 		Children(func() {
 			design.Icon(iconName, 11.5, p.Muted)
 			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(12),
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Ink),
@@ -444,7 +444,7 @@ func renderInlineIssueChip(p design.Palette, dotColor style.Color, title string)
 		Children(func() {
 			design.StatusDot(7, dotColor)
 			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(12),
 				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Ink),

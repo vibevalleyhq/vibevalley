@@ -95,7 +95,7 @@ func stories02Inputs() []StorySpec {
 					})
 					myui.Text(func() string {
 						return fmt.Sprintf("Dismissed %d×", clicks.Get())
-					}).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+					}).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 				})
 			},
 		},
@@ -182,7 +182,7 @@ func stories02Inputs() []StorySpec {
 					}, p)
 					myui.Text(func() string {
 						return "Value: " + valSig.Get()
-					}).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					}).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			},
 			Variants: []Variant{
@@ -249,7 +249,7 @@ func stories02Inputs() []StorySpec {
 					}, p)
 					myui.Text(func() string {
 						return fmt.Sprintf("Current: %.0fs", valSig.Get())
-					}).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+					}).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 				})
 			},
 		},

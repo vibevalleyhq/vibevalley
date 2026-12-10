@@ -96,7 +96,7 @@ func (pg *Page) renderBoardList(
 						bizboard.StatusMark(string(grp.Status), 14, p)
 					}
 					myui.Text(grp.Title).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Ink),
@@ -141,7 +141,7 @@ func (pg *Page) renderBoardList(
 								if look.Fields.Shown("number") {
 									myui.Textf("#%d", iss.Number).Style(
 										style.Width(36),
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),
@@ -150,7 +150,7 @@ func (pg *Page) renderBoardList(
 								myui.Text(iss.Title).Style(
 									style.Grow(1),
 									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(13),
 									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(p.Ink),
@@ -164,7 +164,7 @@ func (pg *Page) renderBoardList(
 								}
 								if look.Fields.Shown("dates") && dt != "" {
 									myui.Text(dt).Style(
-										style.Font(design.DefaultTypography.Mono),
+										design.FontMono(),
 										style.FontSize(11),
 										style.TextColor(p.Faint),
 										style.SingleLine(true),

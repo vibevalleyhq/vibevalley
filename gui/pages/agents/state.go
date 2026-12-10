@@ -3,7 +3,6 @@ package agents
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -247,21 +246,9 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 }
 
 func fetchAgentsSync(s *shell.Shell, st *Page) {
-	var loadedAgents []protocol.Agent
-	var loadedTemplates []protocol.AgentTemplate
-	var loadedRuntimes []protocol.RuntimeInfo
-
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "agent.list", nil); err == nil && len(reply.Payload) > 0 {
-			_ = json.Unmarshal(reply.Payload, &loadedAgents)
-		}
-		if reply, err := s.Bridge.Call(context.Background(), "agent.template.list", nil); err == nil && len(reply.Payload) > 0 {
-			_ = json.Unmarshal(reply.Payload, &loadedTemplates)
-		}
-		if reply, err := s.Bridge.Call(context.Background(), "runtime.list", nil); err == nil && len(reply.Payload) > 0 {
-			_ = json.Unmarshal(reply.Payload, &loadedRuntimes)
-		}
-	}
+	loadedAgents, _ := shell.CallRPC[[]protocol.Agent](context.Background(), s, protocol.EndpointAgentList, nil)
+	loadedTemplates, _ := shell.CallRPC[[]protocol.AgentTemplate](context.Background(), s, protocol.EndpointAgentTemplateList, nil)
+	loadedRuntimes, _ := shell.CallRPC[[]protocol.RuntimeInfo](context.Background(), s, protocol.EndpointRuntimeList, nil)
 
 	if len(loadedRuntimes) == 0 {
 		loadedRuntimes = state.DefaultLocalRuntimes()
@@ -300,20 +287,15 @@ func toggleAgentEnabled(s *shell.Shell, st *Page, id string) {
 	st.agents[idx] = updated
 	st.mu.Unlock()
 
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "agent.update", updated); err == nil && len(reply.Payload) > 0 {
-			var got protocol.Agent
-			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
-				st.mu.Lock()
-				for i := range st.agents {
-					if st.agents[i].Id == got.Id {
-						st.agents[i] = got
-						break
-					}
-				}
-				st.mu.Unlock()
+	if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentUpdate, updated); err == nil && got.Id != "" {
+		st.mu.Lock()
+		for i := range st.agents {
+			if st.agents[i].Id == got.Id {
+				st.agents[i] = got
+				break
 			}
 		}
+		st.mu.Unlock()
 	}
 }
 
@@ -339,13 +321,8 @@ func createNewAgent(s *shell.Shell, st *Page, roleStr, name, duty, runtimeID str
 		Runtime: runtimeID,
 	}
 
-	if s.Bridge != nil {
-		if reply, err := s.Bridge.Call(context.Background(), "agent.create", draft); err == nil && len(reply.Payload) > 0 {
-			var got protocol.Agent
-			if json.Unmarshal(reply.Payload, &got) == nil && got.Id != "" {
-				draft = got
-			}
-		}
+	if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentCreate, draft); err == nil && got.Id != "" {
+		draft = got
 	}
 
 	st.mu.Lock()

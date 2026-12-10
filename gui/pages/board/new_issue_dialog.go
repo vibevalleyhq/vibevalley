@@ -3,7 +3,6 @@ package board
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -107,7 +106,11 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 		req.Attachments = &atts
 	}
 
-	reply, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueCreate.Op(), req)
+	type createdIssueResp struct {
+		Id     protocol.IssueId     `json:"id"`
+		Status protocol.IssueStatus `json:"status"`
+	}
+	created, err := shell.CallRPC[createdIssueResp](context.Background(), s, protocol.EndpointIssueCreate, req)
 	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	if err != nil {
@@ -126,14 +129,8 @@ func (pg *Page) CreateRichBoardIssue(s *shell.Shell, draft RichIssueDraft) error
 		ex.createTitle.Set("")
 		ex.createDesc.Set("")
 	}
-	if err == nil && status != "" && status != protocol.IssueStatusBacklog && len(reply.Payload) > 0 {
-		var created struct {
-			Id     protocol.IssueId     `json:"id"`
-			Status protocol.IssueStatus `json:"status"`
-		}
-		if json.Unmarshal(reply.Payload, &created) == nil && created.Id != "" && created.Status != status {
-			pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
-		}
+	if err == nil && status != "" && status != protocol.IssueStatusBacklog && created.Id != "" && created.Status != status {
+		pg.moveIssueOptimistic(s, created.Id, created.Status, status, "", false)
 	}
 	ex.bumpChrome(s)
 	s.Bump()
@@ -144,21 +141,15 @@ func (pg *Page) uploadDraftAttachment(s *shell.Shell, name, mimeType string, dat
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointAttachmentCreate.Op(), protocol.AttachmentUpload{
+	type uploadResp struct {
+		Id string `json:"id"`
+	}
+	uploaded, err := shell.CallRPC[uploadResp](context.Background(), s, protocol.EndpointAttachmentCreate, protocol.AttachmentUpload{
 		Name: name,
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(data),
 	})
-	if err != nil {
-		return
-	}
-	var uploaded struct {
-		Id string `json:"id"`
-	}
-	if len(raw.Payload) > 0 {
-		_ = json.Unmarshal(raw.Payload, &uploaded)
-	}
-	if uploaded.Id == "" {
+	if err != nil || uploaded.Id == "" {
 		return
 	}
 	ex := pg.ensureExtra()
@@ -455,7 +446,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 		myui.Column().Style(style.Gap(6), style.MinWidth(180)).Children(func() {
 			if len(allIssues) > 0 {
 				myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(uxText(s, "父工单:", "Parent:")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+					myui.Text(uxText(s, "父工单:", "Parent:")).Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Muted))
 					limit := min(len(allIssues), 4)
 					for i := range limit {
 						cand := allIssues[i]

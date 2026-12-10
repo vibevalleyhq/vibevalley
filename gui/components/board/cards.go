@@ -40,7 +40,7 @@ func DropGhost(p design.Palette, props DropGhostProps) {
 					}
 					if props.IssueNumber > 0 {
 						myui.Textf("#%d", props.IssueNumber).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Muted),
@@ -49,7 +49,7 @@ func DropGhost(p design.Palette, props DropGhostProps) {
 					}
 				})
 				myui.Text(props.ColumnTitle).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.OkInk),
@@ -58,7 +58,7 @@ func DropGhost(p design.Palette, props DropGhostProps) {
 			})
 			myui.Text(props.IssueTitle).Style(
 				style.Width(style.Percent(100)),
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13),
 				style.FontWeight(design.FontWeightRegular),
 				style.LineHeight(1.46),
@@ -133,7 +133,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4)).Children(func() {
 					myui.Textf("#%d", props.Number).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(11),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Faint),
@@ -141,7 +141,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 					)
 					if props.Repo != "" {
 						myui.Text("·").Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Faint),
@@ -149,7 +149,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 						)
 						design.EllipsisText(props.Repo,
 							style.MinWidth(0),
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11),
 							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Faint),
@@ -166,7 +166,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 				style.Width(style.Percent(100)),
 				style.MinWidth(0),
 				style.MaxLines(2),
-				style.Font(design.DefaultTypography.Sans),
+				design.FontSans(),
 				style.FontSize(13),
 				style.FontWeight(design.FontWeightRegular),
 				style.LineHeight(1.46),
@@ -188,7 +188,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 							style.PaddingY(1),
 						).Children(func() {
 							myui.Text(props.LiveChip.Label).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(11),
 								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(props.LiveChip.Fg),
@@ -203,7 +203,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 						myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(4)).Children(func() {
 							design.Icon("calendar", 10, p.Muted)
 							myui.Text(props.DateLabel).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(11),
 								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Faint),
@@ -263,7 +263,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 									Children(func() {
 										design.Icon("play", 9, p.Accent)
 										myui.Text(props.StartLabel).Style(
-											style.Font(design.DefaultTypography.Sans),
+											design.FontSans(),
 											style.FontSize(10),
 											style.FontWeight(design.FontWeightRegular),
 											style.TextColor(p.Ink),
@@ -304,7 +304,7 @@ func cardSoftChip(text string, bg, border, fg style.Color, icon string, iconColo
 			design.Icon(icon, 10, iconColor)
 		}
 		myui.Text(text).Style(
-			style.Font(design.DefaultTypography.Sans),
+			design.FontSans(),
 			style.FontSize(11),
 			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(fg),

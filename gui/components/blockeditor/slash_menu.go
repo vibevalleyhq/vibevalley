@@ -163,7 +163,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						title = "Turn into"
 					}
 					myui.Text(title).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
@@ -201,7 +201,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 				sel := activeIdx.Get()
 				if len(filtered) == 0 {
 					myui.Text("No matching blocks").Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(12),
 						style.TextColor(p.Faint),
 					)
@@ -227,7 +227,7 @@ func SlashMenu(p design.Palette, props SlashMenuProps) {
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Wrap(true)).Children(func() {
 							if g != "" {
 								myui.Text(slashGroupLabel(g)).Style(
-									style.Font(design.DefaultTypography.Sans),
+									design.FontSans(),
 									style.FontSize(10.5),
 									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(p.Faint),

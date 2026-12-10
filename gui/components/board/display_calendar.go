@@ -273,9 +273,9 @@ func renderCalendarHeader(p design.Palette, grid CalendarMonthGrid, props IssueC
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 				myui.Textf("%04d-%02d", grid.Year, int(grid.Month)).Label("calendar-month-label").
-					Style(style.Font(design.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+					Style(design.FontMono(), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				myui.Textf("%d %s", grid.ScheduledCount, locales.BoardScheduled()).
-					Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
+					Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Faint))
 			})
 			myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 				design.ActionButton("<", design.ButtonGhost, p).Label("calendar-prev").OnClick(func() {
@@ -309,7 +309,7 @@ func renderCalendarWeekdays(p design.Palette) {
 				myui.Row().Label("calendar-wd-"+strings.ToLower(wd)).
 					Style(style.Grow(1), style.MinWidth(0), style.PaddingX(6), style.Align(style.Center), style.BorderWidth(0, 0, 0, borderLeft), style.BorderColor(p.Line)).
 					Children(func() {
-						myui.Text(wd).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+						myui.Text(wd).Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 					})
 			}
 		})
@@ -336,10 +336,10 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 								myui.Row().Label("calendar-today-badge").
 									Style(style.Height(18), style.PaddingX(5), style.Align(style.Center), style.Radius(9), style.Background(p.Accent)).
 									Children(func() {
-										myui.Textf("%d", c.Day).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Page))
+										myui.Textf("%d", c.Day).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Page))
 									})
 							} else {
-								myui.Textf("%d", c.Day).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(dayFg))
+								myui.Textf("%d", c.Day).Style(design.FontMono(), style.FontSize(11), style.TextColor(dayFg))
 							}
 						})
 				}
@@ -377,7 +377,7 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 							Children(func() {
 								StatusMark(b.Issue.Status, 11, p)
 								design.EllipsisText(fmt.Sprintf("#%d %s", b.Issue.Number, b.Issue.Title),
-									style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans),
+									style.Grow(1), style.MinWidth(0), design.FontSans(),
 									style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(fg))
 							})
 						cursor = b.EndCol + 1
@@ -395,7 +395,7 @@ func renderCalendarUnscheduledTray(p design.Palette, unscheduled []CalendarIssue
 		Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Gap(6), style.Background(p.Side)).
 		Children(func() {
 			myui.Textf("%s (%d)", locales.BoardUnscheduledIssues(), len(unscheduled)).
-				Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+				Style(design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
 				for _, u := range unscheduled {
 					iss := u
@@ -413,7 +413,7 @@ func renderCalendarUnscheduledTray(p design.Palette, unscheduled []CalendarIssue
 						Children(func() {
 							StatusMark(iss.Status, 11, p)
 							myui.Textf("#%d %s", iss.Number, iss.Title).
-								Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Ink), style.SingleLine(true))
+								Style(design.FontSans(), style.FontSize(11), style.TextColor(p.Ink), style.SingleLine(true))
 						})
 				}
 			})

@@ -138,7 +138,7 @@ func emitAutospacedText(text string, st inlineStyle, p design.Palette, prevRune 
 
 func emitInlineText(text string, st inlineStyle, p design.Palette, padStart float32) {
 	attrs := []style.Attr{
-		style.Font(design.DefaultTypography.Sans),
+		design.FontSans(),
 		style.FontSize(st.fontSize),
 		style.FontWeight(st.weight),
 		style.TextColor(st.color),
@@ -161,7 +161,7 @@ func emitInlineText(text string, st inlineStyle, p design.Palette, padStart floa
 			px = 5.5
 		}
 		attrs = append(attrs,
-			style.Font(design.DefaultTypography.Mono),
+			design.FontMono(),
 			style.FontSize(max(11, st.fontSize-1.5)),
 			style.LetterSpacing(0),
 			style.TextColor(p.Ink),

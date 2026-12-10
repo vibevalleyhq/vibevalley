@@ -142,7 +142,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 												}
 											})
 									} else {
-										myui.Textf("%s (%d)", locales.ChatPendingPermissions(), props.NonPlanPermCount).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+										myui.Textf("%s (%d)", locales.ChatPendingPermissions(), props.NonPlanPermCount).Style(design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 									}
 								})
 								if props.NonPlanPermCount > 1 {
@@ -657,7 +657,7 @@ func renderKeycapPill(p design.Palette, keyText string) {
 	myui.Box().
 		BaseStyle(promptKeycapBaseStyle, style.Background(p.Side), style.BorderColor(p.LineStrong)).
 		Children(func() {
-			myui.Text(keyText).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted), style.SingleLine(true))
+			myui.Text(keyText).Style(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted), style.SingleLine(true))
 		})
 }
 

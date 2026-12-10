@@ -230,7 +230,7 @@ func renderInlineSpanText(p design.Palette, ctx *DocContext, sp rich.VvInlineSpa
 	if code {
 		// Restrained inline code run hugging glyphs cleanly inside myui.RichText.
 		myui.Text(sp.Text).Style(
-			style.Font(design.DefaultTypography.Mono),
+			design.FontMono(),
 			style.FontSize(max(11, base.FontSize-1.5)),
 			style.TextColor(p.CodeInk),
 			style.Background(p.Side),

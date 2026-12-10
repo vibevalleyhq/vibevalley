@@ -2,7 +2,6 @@ package settings
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -81,17 +80,11 @@ func (pg *Page) fetchMcpList(parentCtx context.Context, s *shell.Shell, repoPath
 		r := strings.TrimSpace(repoPath)
 		in.RepoPath = &r
 	}
-	raw, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeMcpList.Op(), in)
+	res, err := shell.CallRPC[protocol.McpListResult](ctx, s, protocol.EndpointRuntimeMcpList, in)
 	if err != nil {
 		return nil, err
 	}
-	if len(raw.Payload) > 0 {
-		var res protocol.McpListResult
-		if err := json.Unmarshal(raw.Payload, &res); err == nil {
-			return &res, nil
-		}
-	}
-	return nil, nil
+	return &res, nil
 }
 
 func (pg *Page) fetchMcpServers(parentCtx context.Context, s *shell.Shell, host protocol.McpHostId) (*protocol.McpServerListResult, error) {
@@ -100,17 +93,11 @@ func (pg *Page) fetchMcpServers(parentCtx context.Context, s *shell.Shell, host 
 	}
 	ctx, cancel := context.WithTimeout(parentCtx, 10*time.Second)
 	defer cancel()
-	raw, err := s.Bridge.Call(ctx, protocol.EndpointRuntimeMcpServerList.Op(), protocol.McpServerListInput{Host: host})
+	res, err := shell.CallRPC[protocol.McpServerListResult](ctx, s, protocol.EndpointRuntimeMcpServerList, protocol.McpServerListInput{Host: host})
 	if err != nil {
 		return nil, err
 	}
-	if len(raw.Payload) > 0 {
-		var res protocol.McpServerListResult
-		if err := json.Unmarshal(raw.Payload, &res); err == nil {
-			return &res, nil
-		}
-	}
-	return nil, nil
+	return &res, nil
 }
 
 // RefreshMcpSettings loads MCP host installation state and configured servers for the selected host.
@@ -260,18 +247,15 @@ func (pg *Page) SaveHostMcpServer(s *shell.Shell, host protocol.McpHostId) error
 			in.Url = &urlStr
 		}
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerSave.Op(), in)
+	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
 	if err == nil {
-		var res protocol.McpServerListResult
-		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &res) == nil {
-			pg.extraMu.Lock()
-			ex.mcpServers[host] = res.Servers
-			if res.ConfigPath != nil {
-				ex.mcpConfigPath[host] = *res.ConfigPath
-			}
-			ex.mcpFormOpen = false
-			pg.extraMu.Unlock()
+		pg.extraMu.Lock()
+		ex.mcpServers[host] = res.Servers
+		if res.ConfigPath != nil {
+			ex.mcpConfigPath[host] = *res.ConfigPath
 		}
+		ex.mcpFormOpen = false
+		pg.extraMu.Unlock()
 		ex.mcpServerName.Set("")
 		ex.mcpServerCommand.Set("")
 		ex.mcpServerArgs.Set("")
@@ -287,18 +271,15 @@ func (pg *Page) ToggleHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 		return nil
 	}
 	ex := pg.extra
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerToggle.Op(), protocol.McpServerToggleInput{
+	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerToggle, protocol.McpServerToggleInput{
 		Host:    host,
 		Name:    name,
 		Enabled: enabled,
 	})
-	if err == nil && len(raw.Payload) > 0 {
-		var res protocol.McpServerListResult
-		if json.Unmarshal(raw.Payload, &res) == nil {
-			pg.extraMu.Lock()
-			ex.mcpServers[host] = res.Servers
-			pg.extraMu.Unlock()
-		}
+	if err == nil {
+		pg.extraMu.Lock()
+		ex.mcpServers[host] = res.Servers
+		pg.extraMu.Unlock()
 	}
 	pg.setSettingsNotice(s, err, locales.SettingsMcpToggledServerMsg())
 	return err
@@ -311,17 +292,14 @@ func (pg *Page) RemoveHostMcpServer(s *shell.Shell, host protocol.McpHostId, nam
 	}
 	ex := pg.extra
 	removed, hadRemoved := pg.snapshotHostMcpServer(host, name)
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerRemove.Op(), protocol.McpServerRemoveInput{
+	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerRemove, protocol.McpServerRemoveInput{
 		Host: host,
 		Name: name,
 	})
-	if err == nil && len(raw.Payload) > 0 {
-		var res protocol.McpServerListResult
-		if json.Unmarshal(raw.Payload, &res) == nil {
-			pg.extraMu.Lock()
-			ex.mcpServers[host] = res.Servers
-			pg.extraMu.Unlock()
-		}
+	if err == nil {
+		pg.extraMu.Lock()
+		ex.mcpServers[host] = res.Servers
+		pg.extraMu.Unlock()
 	}
 	if err == nil && hadRemoved {
 		pg.notifyMcpServerRemovedUndo(s, host, removed)
@@ -696,12 +674,11 @@ func (pg *Page) restoreHostMcpServer(s *shell.Shell, host protocol.McpHostId, en
 	if in.Transport == "" {
 		in.Transport = protocol.McpServerTransportKindStdio
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRuntimeMcpServerSave.Op(), in)
+	res, err := shell.CallRPC[protocol.McpServerListResult](context.Background(), s, protocol.EndpointRuntimeMcpServerSave, in)
 	if err == nil {
 		ex := pg.extra
 		pg.extraMu.Lock()
-		var res protocol.McpServerListResult
-		if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &res) == nil && len(res.Servers) > 0 {
+		if len(res.Servers) > 0 {
 			ex.mcpServers[host] = res.Servers
 		} else {
 			ex.mcpServers[host] = append(ex.mcpServers[host], entry)

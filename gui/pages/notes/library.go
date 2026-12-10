@@ -388,7 +388,7 @@ func renderNotesLibraryCardPreview(p design.Palette, st *Page, card libraryCardS
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
 					design.Text("视频", design.RoleCaption, p)
-					myui.Text(card.footer).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Text(card.footer).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 				})
 			case card.isCanvas:
 				myui.Row().Style(style.Grow(1), style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {

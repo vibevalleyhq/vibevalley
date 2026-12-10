@@ -56,7 +56,7 @@ func (pg *Page) renderChannelIssuesTab(s *shell.Shell, p design.Palette, repoNam
 				bizboard.StatusMark(string(normalizeBoardStatus(iss.Status)), 14, p)
 				myui.Textf("#%d %s", iss.Number, iss.Title).Style(
 					style.Grow(1),
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(13),
 					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),

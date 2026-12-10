@@ -103,7 +103,7 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 			if deleteErr != "" {
 				myui.Text(deleteErr).
 					Label("memory-delete-error").
-					Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+					Style(design.FontSans(), style.FontSize(11.5), style.TextColor(p.Berry))
 			}
 
 			if listErr == "" {
@@ -114,7 +114,7 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 					}
 					myui.Text(emptyTxt).
 						Label("memory-empty").
-						Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Muted))
 				} else {
 					myui.Column().Label("memory-list").Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 						for _, mem := range filtered {
@@ -233,7 +233,7 @@ func renderMemoryQueryBar(
 		})
 
 		if queryErr != "" {
-			myui.Text(queryErr).Label("memory-query-error").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+			myui.Text(queryErr).Label("memory-query-error").Style(design.FontSans(), style.FontSize(11.5), style.TextColor(p.Berry))
 		}
 		if searchRes != nil {
 			myui.Column().
@@ -259,7 +259,7 @@ func renderMemoryQueryBar(
 					if len(recallRes.Lines) > 0 {
 						myui.Text(strings.Join(recallRes.Lines, "\n")).
 							Label("memory-recall-lines").
-							Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+							Style(design.FontSans(), style.FontSize(12), style.TextColor(p.Ink))
 					}
 				})
 		}
@@ -300,7 +300,7 @@ func renderMemoryComposer(s *shell.Shell, p design.Palette, st *Page, m *agentMe
 				}
 			})
 			if createErr != "" {
-				myui.Text(createErr).Label("memory-create-error").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+				myui.Text(createErr).Label("memory-create-error").Style(design.FontSans(), style.FontSize(11.5), style.TextColor(p.Berry))
 			}
 		})
 }

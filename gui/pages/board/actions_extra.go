@@ -54,19 +54,16 @@ func (pg *Page) ApplyIssueBodyOps(s *shell.Shell, noteID protocol.NoteId, ops []
 		return nil
 	}
 	origin := "board-editor"
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteDocApplyOps.Op(), protocol.NoteDocApplyOpsRequest{
+	dv, err := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, protocol.NoteDocApplyOpsRequest{
 		ID:     noteID,
 		Ops:    ops,
 		Origin: &origin,
 	})
 	ex := pg.ensureExtra()
-	if err == nil && len(raw.Payload) > 0 {
-		var dv protocol.DocView
-		if json.Unmarshal(raw.Payload, &dv) == nil && len(dv.Blocks) > 0 {
-			pg.extraMu.Lock()
-			ensureBoardExtLocked(ex).bodyDocBlocks[noteID] = dv.Blocks
-			pg.extraMu.Unlock()
-		}
+	if err == nil && len(dv.Blocks) > 0 {
+		pg.extraMu.Lock()
+		ensureBoardExtLocked(ex).bodyDocBlocks[noteID] = dv.Blocks
+		pg.extraMu.Unlock()
 	}
 	ex.bumpModalMeta(s)
 	return err
@@ -133,7 +130,7 @@ func (pg *Page) MaterializeIssueBodyNote(s *shell.Shell, iss protocol.Issue) (pr
 	if d := strings.TrimSpace(iss.Description); d != "" {
 		req.Markdown = &d
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteCreate.Op(), req)
+	created, err := shell.CallRPC[protocol.Note](context.Background(), s, protocol.EndpointNoteCreate, req)
 	ex := pg.ensureExtra()
 	if err != nil {
 		pg.extraMu.Lock()
@@ -142,8 +139,7 @@ func (pg *Page) MaterializeIssueBodyNote(s *shell.Shell, iss protocol.Issue) (pr
 		ex.bumpModalMeta(s)
 		return "", err
 	}
-	var created protocol.Note
-	if len(raw.Payload) > 0 && json.Unmarshal(raw.Payload, &created) == nil && created.ID != "" {
+	if created.ID != "" {
 		issCopy := iss
 		issCopy.BodyNoteId = created.ID
 		pg.LoadIssueBodyDoc(s, issCopy)
@@ -527,30 +523,26 @@ func (pg *Page) PreviewDeleteIssue(s *shell.Shell, iss protocol.Issue) error {
 	if s == nil || s.Bridge == nil || iss.Id == "" {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssuePreviewDelete.Op(), protocol.IssueDeleteInput{
+	if prev, err := shell.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssuePreviewDelete, protocol.IssueDeleteInput{
 		Id: string(iss.Id),
-	})
-	if err == nil && len(raw.Payload) > 0 {
-		var prev protocol.Preview
-		if json.Unmarshal(raw.Payload, &prev) == nil && len(prev.Does) > 0 {
-			ex := pg.ensureExtra()
-			issID := iss.Id
-			pg.extraMu.Lock()
-			ext := ensureBoardExtLocked(ex)
-			ext.impactPreview = boardImpactPreviewState{
-				Open:         true,
-				Title:        fmt.Sprintf("%s #%d", locales.BoardDeleteIssue(), iss.Number),
-				Danger:       true,
-				ConfirmLabel: locales.BoardDeleteIssue(),
-				Preview:      prev,
-				OnConfirm: func() {
-					_ = pg.DeleteBoardIssue(s, issID)
-				},
-			}
-			pg.extraMu.Unlock()
-			ex.bumpChrome(s)
-			return nil
+	}); err == nil && len(prev.Does) > 0 {
+		ex := pg.ensureExtra()
+		issID := iss.Id
+		pg.extraMu.Lock()
+		ext := ensureBoardExtLocked(ex)
+		ext.impactPreview = boardImpactPreviewState{
+			Open:         true,
+			Title:        fmt.Sprintf("%s #%d", locales.BoardDeleteIssue(), iss.Number),
+			Danger:       true,
+			ConfirmLabel: locales.BoardDeleteIssue(),
+			Preview:      prev,
+			OnConfirm: func() {
+				_ = pg.DeleteBoardIssue(s, issID)
+			},
 		}
+		pg.extraMu.Unlock()
+		ex.bumpChrome(s)
+		return nil
 	}
 	return pg.DeleteBoardIssue(s, iss.Id)
 }
@@ -576,32 +568,26 @@ func (pg *Page) RequestMoveIssueStatus(s *shell.Shell, iss protocol.Issue, to pr
 		ex.bumpChrome(s)
 		return
 	}
-	if s.Bridge != nil {
-		raw, err := s.Bridge.Call(context.Background(), protocol.EndpointIssueStatusPreviewUpdate.Op(), protocol.IssueStatusUpdateInput{
-			Id:     string(iss.Id),
-			Status: toNorm,
-		})
-		if err == nil && len(raw.Payload) > 0 {
-			var prev protocol.Preview
-			if json.Unmarshal(raw.Payload, &prev) == nil && len(prev.Does) > 0 {
-				ex := pg.ensureExtra()
-				issID := iss.Id
-				pg.extraMu.Lock()
-				ensureBoardExtLocked(ex).impactPreview = boardImpactPreviewState{
-					Open:         true,
-					Title:        fmt.Sprintf("#%d → %s", iss.Number, issueStatusLabel(s, toNorm)),
-					Danger:       toNorm == protocol.IssueStatusCanceled,
-					ConfirmLabel: issueStatusLabel(s, toNorm),
-					Preview:      prev,
-					OnConfirm: func() {
-						pg.MoveIssueStatus(s, issID, toNorm)
-					},
-				}
-				pg.extraMu.Unlock()
-				ex.bumpChrome(s)
-				return
-			}
+	if prev, err := shell.CallRPC[protocol.Preview](context.Background(), s, protocol.EndpointIssueStatusPreviewUpdate, protocol.IssueStatusUpdateInput{
+		Id:     string(iss.Id),
+		Status: toNorm,
+	}); err == nil && len(prev.Does) > 0 {
+		ex := pg.ensureExtra()
+		issID := iss.Id
+		pg.extraMu.Lock()
+		ensureBoardExtLocked(ex).impactPreview = boardImpactPreviewState{
+			Open:         true,
+			Title:        fmt.Sprintf("#%d → %s", iss.Number, issueStatusLabel(s, toNorm)),
+			Danger:       toNorm == protocol.IssueStatusCanceled,
+			ConfirmLabel: issueStatusLabel(s, toNorm),
+			Preview:      prev,
+			OnConfirm: func() {
+				pg.MoveIssueStatus(s, issID, toNorm)
+			},
 		}
+		pg.extraMu.Unlock()
+		ex.bumpChrome(s)
+		return
 	}
 	pg.MoveIssueStatus(s, iss.Id, toNorm)
 }

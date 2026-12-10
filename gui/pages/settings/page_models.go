@@ -1,14 +1,12 @@
 package settings
 
 import (
-	"encoding/json"
 	"maps"
 	"strings"
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -283,18 +281,15 @@ func (pg *Page) saveModels(s *shell.Shell, onSaved func()) {
 		}
 		return
 	}
-	s.RunRPCAsync("models-save", 10*time.Second, protocol.EndpointProviderUpdate.Op(), upd, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "models-save", 10*time.Second, protocol.EndpointProviderUpdate, upd, func(ps protocol.ProviderStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		ex.modelsBusy = false
 		if err != nil {
 			ex.modelsErr = err.Error()
 		} else {
-			if len(reply.Payload) > 0 {
-				var ps protocol.ProviderStatus
-				if json.Unmarshal(reply.Payload, &ps) == nil {
-					writes = pg.applyProviderStatusLocked(&ps, true)
-				}
+			if ps.Revision != 0 || len(ps.Connections) > 0 {
+				writes = pg.applyProviderStatusLocked(&ps, true)
 			} else {
 				ex.providerSearchKeyRemoving = false
 				writes = []func(){

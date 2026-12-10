@@ -2,7 +2,6 @@ package settings
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -70,16 +69,14 @@ func (pg *Page) CreateRemotePairCode(s *shell.Shell) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRemotePairCreate.Op(), nil)
-	if err == nil && len(raw.Payload) > 0 {
-		var resp struct {
-			Code string `json:"code"`
-		}
-		if json.Unmarshal(raw.Payload, &resp) == nil && resp.Code != "" {
-			pg.mu.Lock()
-			pg.PairingCode = resp.Code
-			pg.mu.Unlock()
-		}
+	type pairResp struct {
+		Code string `json:"code"`
+	}
+	resp, err := shell.CallRPC[pairResp](context.Background(), s, protocol.EndpointRemotePairCreate, nil)
+	if err == nil && resp.Code != "" {
+		pg.mu.Lock()
+		pg.PairingCode = resp.Code
+		pg.mu.Unlock()
 	}
 	pg.setSettingsNotice(s, err, "已签发新配对码")
 	return err
@@ -232,7 +229,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 							design.Text(locales.SettingsCurrentVersion()+st.CurrentVersion, design.RoleCode, p)
 							design.Text(locales.SettingsPhase()+string(st.Phase), design.RoleCode, p, style.TextColor(p.Muted))
 							design.Text(locales.SettingsUpdateFeed()+feedLabel, design.RoleCode, p, style.TextColor(p.Muted))
-							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							myui.Textf("Platform: %s/%s (CGO_ENABLED=0)", caps.GOOS, caps.GOARCH).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Muted))
 							design.Text("Home Dir: "+caps.HomeDir, design.RoleCode, p, style.TextColor(p.Muted))
 							if st.BundlePath != "" {
 								design.Text("Bundle: "+st.BundlePath, design.RoleCode, p, style.TextColor(p.Muted))
@@ -253,7 +250,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 								st.Percent,
 								formatUpdateBytes(st.DownloadedBytes),
 								formatUpdateBytes(st.TotalBytes),
-							).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Ink))
+							).Style(design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 							myui.Box().
 								Style(
 									style.Width(style.Percent(100)),

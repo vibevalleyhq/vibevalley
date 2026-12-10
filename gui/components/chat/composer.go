@@ -428,7 +428,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 							style.Width(style.Percent(100)),
 							style.MinHeight(48),
 							style.Padding(10, 12, 4, 12),
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(14),
 							style.LineHeight(1.45),
 							style.TextColor(p.Ink),
@@ -687,7 +687,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 							OnClick(props.OnToggleSwarm).
 							Children(func() {
 								design.StatusDot(6, dotCol)
-								myui.Textf("%d/%d", snap.Swarm.WorkingCount, max(snap.Swarm.ActiveCount, int64(len(snap.Swarm.Members)))).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
+								myui.Textf("%d/%d", snap.Swarm.WorkingCount, max(snap.Swarm.ActiveCount, int64(len(snap.Swarm.Members)))).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
 							})
 					}
 					micBg, micCol := style.Transparent, p.Muted

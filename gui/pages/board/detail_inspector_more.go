@@ -2,7 +2,6 @@ package board
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -423,12 +422,8 @@ func (pg *Page) LoadBoardRepos(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointRepoList.Op(), struct{}{})
-	if err != nil || len(raw.Payload) == 0 {
-		return
-	}
-	var repos []protocol.RepoSummary
-	if json.Unmarshal(raw.Payload, &repos) != nil {
+	repos, err := shell.CallRPC[[]protocol.RepoSummary](context.Background(), s, protocol.EndpointRepoList, struct{}{})
+	if err != nil {
 		return
 	}
 	ex := pg.ensureExtra()
@@ -469,15 +464,11 @@ func (pg *Page) LoadIssueBacklinks(s *shell.Shell, issueID protocol.IssueId) {
 	if s == nil || s.Bridge == nil || issueID == "" {
 		return
 	}
-	raw, err := s.Bridge.Call(context.Background(), protocol.EndpointNoteLinkList.Op(), protocol.EntityLinkListRequest{
+	res, err := shell.CallRPC[protocol.EntityLinkListResult](context.Background(), s, protocol.EndpointNoteLinkList, protocol.EntityLinkListRequest{
 		EntityKind: protocol.EntityKindIssue,
 		EntityId:   string(issueID),
 	})
-	if err != nil || len(raw.Payload) == 0 {
-		return
-	}
-	var res protocol.EntityLinkListResult
-	if json.Unmarshal(raw.Payload, &res) != nil {
+	if err != nil {
 		return
 	}
 	ex := pg.ensureExtra()

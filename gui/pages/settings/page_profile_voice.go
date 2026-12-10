@@ -2,7 +2,6 @@ package settings
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"mime"
 	"os"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -27,16 +25,13 @@ func (pg *Page) ensureSettingsStatusLoaded(s *shell.Shell) {
 	pg.extra.settingsLoading = true
 	pg.extraMu.Unlock()
 
-	s.RunRPCAsync("setting-get", 5*time.Second, protocol.EndpointSettingGet.Op(), nil, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "setting-get", 5*time.Second, protocol.EndpointSettingGet, nil, func(st protocol.SettingsStatus, err error) {
 		var writes []func()
 		pg.extraMu.Lock()
 		pg.extra.settingsLoading = false
 		pg.extra.settingsLoaded = true
-		if err == nil && len(reply.Payload) > 0 {
-			var st protocol.SettingsStatus
-			if json.Unmarshal(reply.Payload, &st) == nil {
-				writes = pg.applySettingsStatusLocked(&st, false)
-			}
+		if err == nil {
+			writes = pg.applySettingsStatusLocked(&st, false)
 		}
 		pg.extraMu.Unlock()
 		flushWrites(writes)
@@ -108,38 +103,28 @@ func (pg *Page) validateAndUpdateSettings(
 		}
 		return
 	}
-	s.RunRPCAsync(opName+"-validate", 5*time.Second, protocol.EndpointSettingValidate.Op(), upd, func(vReply bridge.CallReply, vErr error) {
+	shell.CallRPCAsync(s, opName+"-validate", 5*time.Second, protocol.EndpointSettingValidate, upd, func(v protocol.Validation, vErr error) {
 		if vErr != nil {
 			if onErr != nil {
 				onErr(vErr.Error())
 			}
 			return
 		}
-		if len(vReply.Payload) > 0 {
-			var v protocol.Validation
-			if json.Unmarshal(vReply.Payload, &v) == nil && strings.TrimSpace(v.Problem) != "" {
-				if onErr != nil {
-					onErr(v.Problem)
-				}
-				return
+		if strings.TrimSpace(v.Problem) != "" {
+			if onErr != nil {
+				onErr(v.Problem)
 			}
+			return
 		}
-		s.RunRPCAsync(opName+"-update", 10*time.Second, protocol.EndpointSettingUpdate.Op(), upd, func(uReply bridge.CallReply, uErr error) {
+		shell.CallRPCAsync(s, opName+"-update", 10*time.Second, protocol.EndpointSettingUpdate, upd, func(parsed protocol.SettingsStatus, uErr error) {
 			if uErr != nil {
 				if onErr != nil {
 					onErr(uErr.Error())
 				}
 				return
 			}
-			var st *protocol.SettingsStatus
-			if len(uReply.Payload) > 0 {
-				var parsed protocol.SettingsStatus
-				if json.Unmarshal(uReply.Payload, &parsed) == nil {
-					st = &parsed
-				}
-			}
 			if onOK != nil {
-				onOK(st)
+				onOK(&parsed)
 			}
 		})
 	})
@@ -273,17 +258,14 @@ func (pg *Page) uploadProfileAvatarBytes(s *shell.Shell, name, mimeType string, 
 		Type: mimeType,
 		Data: base64.StdEncoding.EncodeToString(raw),
 	}
-	s.RunRPCAsync("profile-avatar-upload", 15*time.Second, protocol.EndpointAttachmentCreate.Op(), req, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "profile-avatar-upload", 15*time.Second, protocol.EndpointAttachmentCreate, req, func(att protocol.Attachment, err error) {
 		pg.extraMu.Lock()
 		pg.extra.profileUploading = false
 		if err != nil {
 			pg.extra.profileErr = err.Error()
-		} else {
-			var att protocol.Attachment
-			if len(reply.Payload) > 0 && json.Unmarshal(reply.Payload, &att) == nil && att.Id != "" {
-				pg.extra.profileAvatarAttachID = att.Id
-				pg.extra.profileAvatarPNG = append([]byte(nil), raw...)
-			}
+		} else if att.Id != "" {
+			pg.extra.profileAvatarAttachID = att.Id
+			pg.extra.profileAvatarPNG = append([]byte(nil), raw...)
 		}
 		pg.extraMu.Unlock()
 		s.Bump()
@@ -440,26 +422,23 @@ func (pg *Page) ensureVoiceCatalogLoaded(s *shell.Shell) {
 	pg.extra.voiceCatalogLoading = true
 	pg.extraMu.Unlock()
 
-	s.RunRPCAsync("provider-voice-list", 5*time.Second, protocol.EndpointProviderVoiceList.Op(), protocol.ProviderVoiceRequest{
+	shell.CallRPCAsync(s, "provider-voice-list", 5*time.Second, protocol.EndpointProviderVoiceList, protocol.ProviderVoiceRequest{
 		Connection: connID,
 		Revision:   rev,
-	}, func(reply bridge.CallReply, err error) {
+	}, func(listing protocol.ProviderVoiceListing, err error) {
 		pg.extraMu.Lock()
 		pg.extra.voiceCatalogLoading = false
 		pg.extra.voiceCatalogLoaded = true
-		if err == nil && len(reply.Payload) > 0 {
-			var listing protocol.ProviderVoiceListing
-			if json.Unmarshal(reply.Payload, &listing) == nil {
-				names := make([]string, 0, len(listing.Voices))
-				for _, v := range listing.Voices {
-					if strings.TrimSpace(v.Name) != "" {
-						names = append(names, v.Name)
-					} else if v.Id != "" {
-						names = append(names, v.Id)
-					}
+		if err == nil && len(listing.Voices) > 0 {
+			names := make([]string, 0, len(listing.Voices))
+			for _, v := range listing.Voices {
+				if strings.TrimSpace(v.Name) != "" {
+					names = append(names, v.Name)
+				} else if v.Id != "" {
+					names = append(names, v.Id)
 				}
-				pg.extra.voiceCatalog = names
 			}
+			pg.extra.voiceCatalog = names
 		}
 		pg.extraMu.Unlock()
 		s.Bump()
@@ -475,17 +454,14 @@ func (pg *Page) verifyVoiceMoss(s *shell.Shell) {
 	pg.extraMu.Unlock()
 	s.Bump()
 
-	s.RunRPCAsync("voice-moss-verify", 15*time.Second, protocol.EndpointVoiceMossVerify.Op(), nil, func(reply bridge.CallReply, err error) {
+	shell.CallRPCAsync(s, "voice-moss-verify", 15*time.Second, protocol.EndpointVoiceMossVerify, nil, func(v protocol.Validation, err error) {
 		pg.extraMu.Lock()
 		if err != nil {
 			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: false, Error: err.Error()}
+		} else if strings.TrimSpace(v.Problem) != "" {
+			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: false, Error: v.Problem}
 		} else {
-			var v protocol.Validation
-			if len(reply.Payload) > 0 && json.Unmarshal(reply.Payload, &v) == nil && strings.TrimSpace(v.Problem) != "" {
-				pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: false, Error: v.Problem}
-			} else {
-				pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: true}
-			}
+			pg.extra.voiceMoss = MossVerifyState{Checked: true, OK: true}
 		}
 		pg.extraMu.Unlock()
 		s.Bump()
@@ -502,15 +478,12 @@ func (pg *Page) verifyVoiceCall(s *shell.Shell) {
 	s.Bump()
 
 	if s.Bridge != nil {
-		s.RunRPCAsync("voice-call-verify", 5*time.Second, protocol.EndpointSettingGet.Op(), nil, func(reply bridge.CallReply, err error) {
+		shell.CallRPCAsync(s, "voice-call-verify", 5*time.Second, protocol.EndpointSettingGet, nil, func(st protocol.SettingsStatus, err error) {
 			var writes []func()
 			pg.extraMu.Lock()
 			pg.extra.voiceCallBusy = false
-			if err == nil && len(reply.Payload) > 0 {
-				var st protocol.SettingsStatus
-				if json.Unmarshal(reply.Payload, &st) == nil {
-					writes = pg.applySettingsStatusLocked(&st, false)
-				}
+			if err == nil {
+				writes = pg.applySettingsStatusLocked(&st, false)
 			}
 			pg.extraMu.Unlock()
 			flushWrites(writes)

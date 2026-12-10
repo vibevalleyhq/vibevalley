@@ -368,7 +368,7 @@ func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, 
 						row.Label("source-line-highlighted")
 					}
 					row.Children(func() {
-						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(numCol))
+						myui.Textf("%4d", lineNum).Style(style.Width(32), style.NoShrink(true), design.FontMono(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(numCol))
 						design.Text(b.String(), design.RoleCode, p, style.TextColor(p.CodeInk), style.Grow(1), style.MinWidth(0))
 					})
 				}

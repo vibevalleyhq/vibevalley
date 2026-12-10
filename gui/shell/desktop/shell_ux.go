@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/updater"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -645,130 +644,6 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 				})
 		},
 	}, p)
-}
-
-func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
-	st := s.UpdateSnapshot()
-	slotW, slotH, iconSz := float32(64), float32(50), float32(20)
-	if compact {
-		slotW, slotH, iconSz = 40, 40, 18
-	}
-	switch st.Phase {
-	case updater.UpdateReady:
-		tip := locales.ShellUpdateReadyTooltip()
-		if st.NextVersion != "" {
-			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
-		}
-		myui.ButtonBase().
-			Label("rail-update-ready").
-			Tooltip(tip).
-			Style(
-				style.Direction(style.Vertical),
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.OkSoft),
-				style.BorderWidth(1),
-				style.BorderColor(p.Accent.Alpha(0.32)),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Accent.Alpha(0.18))),
-				style.Pressed(style.Opacity(0.86)),
-			).
-			OnClick(func() {
-				if err := s.InstallUpdateAndRestart(); err != nil {
-					s.NotifyError(locales.SettingsUpdateRestartInstall(), err)
-				}
-				s.BumpChrome()
-			}).
-			Children(func() {
-				design.Icon("update", iconSz, p.OkInk)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateReady(),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.OkInk),
-						style.MaxWidth(60),
-					)
-				}
-			})
-
-	case updater.UpdateInstalling:
-		myui.Column().
-			Label("rail-update-installing").
-			Style(
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.Selected),
-			).
-			Children(func() {
-				design.Icon("update", iconSz, p.Muted)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateInstalling(),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.Muted),
-						style.MaxWidth(60),
-					)
-				}
-			})
-
-	case updater.UpdateManual:
-		tip := locales.SettingsUpdateManualHint()
-		if st.NextVersion != "" {
-			tip = fmt.Sprintf("v%s · %s", st.NextVersion, tip)
-		}
-		myui.ButtonBase().
-			Label("rail-update-manual").
-			Tooltip(tip).
-			Style(
-				style.Direction(style.Vertical),
-				style.Width(slotW),
-				style.Height(slotH),
-				style.PaddingX(2),
-				style.NoShrink(true),
-				style.Align(style.Center),
-				style.Justify(style.Center),
-				style.Gap(2),
-				style.Radius(design.DefaultRadii.LG),
-				style.Background(p.WarnSoft),
-				style.BorderWidth(1),
-				style.BorderColor(p.Wheat.Alpha(0.45)),
-				style.Cursor(style.CursorPointer),
-				style.Hover(style.Background(p.Wheat.Alpha(0.22))),
-				style.Pressed(style.Opacity(0.86)),
-			).
-			OnClick(func() {
-				s.Navigate(string(RouteSettings) + "/updates")
-			}).
-			Children(func() {
-				design.Icon("update", iconSz, p.WarnInk)
-				if !compact {
-					design.EllipsisText(
-						locales.ShellUpdateManual(),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightRegular)),
-						style.TextColor(p.WarnInk),
-						style.MaxWidth(60),
-					)
-				}
-			})
-	}
 }
 
 func formatConnLostMessage(loc protocol.Locale, connErr string) string {

@@ -132,7 +132,7 @@ func (pg *Page) renderIssueMetaBlock(
 		myui.Column().Style(style.Gap(12), style.Width(style.Percent(100))).Children(func() {
 			if notice != "" {
 				myui.Text(notice).Style(
-					style.Font(design.DefaultTypography.Sans),
+					design.FontSans(),
 					style.FontSize(11),
 					style.TextColor(p.Accent),
 				)
@@ -145,7 +145,7 @@ func (pg *Page) renderIssueMetaBlock(
 			if len(iss.Findings) > 0 {
 				myui.Column().Label("issue-findings").Style(style.Gap(6)).Children(func() {
 					myui.Textf("%s (%d)", locales.BoardFindings(), len(iss.Findings)).Style(
-						style.Font(design.DefaultTypography.Sans),
+						design.FontSans(),
 						style.FontSize(11),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Muted),
@@ -157,7 +157,7 @@ func (pg *Page) renderIssueMetaBlock(
 						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 							design.Tag(locales.BoardOpen(), design.TagToneBad, p)
 							myui.Text(f.Text).Style(
-								style.Font(design.DefaultTypography.Sans),
+								design.FontSans(),
 								style.FontSize(12),
 								style.TextColor(p.Ink),
 							)

@@ -123,7 +123,7 @@ func renderRetroBreakdownCard(s *shell.Shell, p design.Palette, title string, bu
 					myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween)).Children(func() {
 						design.Text(name, design.RoleBody, p)
 						myui.Textf(locales.DashboardDDoneD(), b.CompletedCount, b.TotalCount).Style(
-							style.Font(design.DefaultTypography.Sans),
+							design.FontSans(),
 							style.FontSize(11.5),
 							style.TextColor(p.Muted),
 						)
