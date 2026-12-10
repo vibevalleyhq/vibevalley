@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
@@ -695,7 +696,7 @@ func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []Li
 		if err != nil || att == nil {
 			continue
 		}
-		data, _, ok, err := a.storage.Get(ctx, attachmentKey(id))
+		data, _, ok, err := a.storage.Get(ctx, storage.AttachmentKey(id))
 		if err != nil || !ok || len(data) == 0 {
 			continue
 		}

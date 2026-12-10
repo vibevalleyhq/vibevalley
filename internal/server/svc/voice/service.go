@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/media/moss"
 	mediavoice "vibevalley.dev/vibevalley/internal/media/voice"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 )
 
 // Deps declares the explicit, immutable dependencies of the Voice workflow service.
@@ -18,7 +19,7 @@ type Deps struct {
 	Readiness  func() map[protocol.Feature]protocol.Readiness
 	Port       LiveVoicePort
 	NextSeq    func(ctx context.Context) int64
-	SyncSlices func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices feed.SyncFunc
 }
 
 // VoiceFastTool describes one of the 7 low-latency fast tools available during a live voice call.
@@ -56,7 +57,7 @@ type Service struct {
 	readiness  func() map[protocol.Feature]protocol.Readiness
 	port       LiveVoicePort
 	nextSeq    func(ctx context.Context) int64
-	syncSlices func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices feed.SyncFunc
 	runner     VoiceDelegationRunner
 	state      protocol.CallState
 	reason     string
@@ -187,7 +188,5 @@ func (v *Service) emit(ctx context.Context, _ protocol.CallState, _ string) {
 	if v.nextSeq != nil {
 		_ = v.nextSeq(ctx)
 	}
-	if v.syncSlices != nil {
-		v.syncSlices(ctx, protocol.SliceMaskInbox)
-	}
+	v.syncSlices.Sync(ctx, protocol.SliceMaskInbox)
 }

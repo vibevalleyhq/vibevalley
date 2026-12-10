@@ -19,7 +19,7 @@ func TestProjectServiceIsolatedCRUDAndPersistence(t *testing.T) {
 
 	var synced protocol.SliceMask
 	clk := kitcore.NewManualClock(1_735_000_000_000)
-	svc := New(Deps{
+	svc := Open(ctx, Deps{
 		KV:    sqlSvc.KV,
 		Clock: clk,
 		ListRepos: func(_ context.Context) []protocol.RepoSummary {
@@ -63,7 +63,7 @@ func TestProjectServiceIsolatedCRUDAndPersistence(t *testing.T) {
 	if len(list) != 3 {
 		t.Fatalf("expected 3 projects (2 created + 1 seeded), got %d", len(list))
 	}
-	reloaded := New(Deps{KV: sqlSvc.KV, Clock: clk})
+	reloaded := Open(ctx, Deps{KV: sqlSvc.KV, Clock: clk})
 	if got, ok := reloaded.Get(multi.Id); !ok || got.Name != multi.Name {
 		t.Fatalf("expected KV persistence round-trip for %s, got ok=%v proj=%+v", multi.Id, ok, got)
 	}

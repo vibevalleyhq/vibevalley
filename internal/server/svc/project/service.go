@@ -5,8 +5,6 @@ package project
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"sort"
@@ -14,6 +12,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
@@ -28,7 +27,7 @@ type Deps struct {
 	KV         *store.KVService
 	Clock      kitcore.Clock
 	ListRepos  func(ctx context.Context) []protocol.RepoSummary
-	SyncSlices func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices feed.SyncFunc
 }
 
 // Service manages first-class logical Projects decoupled from local Git repositories.
@@ -38,13 +37,13 @@ type Service struct {
 	kv         *store.KVService
 	clock      kitcore.Clock
 	listRepos  func(ctx context.Context) []protocol.RepoSummary
-	syncSlices func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices feed.SyncFunc
 	projects   map[protocol.ProjectId]protocol.Project
 	seeded     bool
 }
 
-// New creates a Project Service and loads persisted logical Projects from store.KVService.
-func New(deps Deps) *Service {
+// Open loads persisted logical Projects from store.KVService using ctx.
+func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = kitcore.SystemClock{}
@@ -57,7 +56,7 @@ func New(deps Deps) *Service {
 		projects:   make(map[protocol.ProjectId]protocol.Project),
 	}
 	if svc.kv != nil {
-		if raw, ok, err := svc.kv.Get(context.Background(), kvNamespace, kvKey); err == nil && ok {
+		if raw, ok, err := svc.kv.Get(ctx, kvNamespace, kvKey); err == nil && ok {
 			var list []protocol.Project
 			if json.Unmarshal([]byte(raw), &list) == nil {
 				for _, proj := range list {
@@ -78,9 +77,7 @@ func (p *Service) nowMS() int64 {
 }
 
 func (p *Service) notifySessions(ctx context.Context) {
-	if p.syncSlices != nil {
-		p.syncSlices(ctx, protocol.SliceMaskSessions)
-	}
+	p.syncSlices.Sync(ctx, protocol.SliceMaskSessions)
 }
 
 func (p *Service) persistLocked(ctx context.Context) {
@@ -211,7 +208,7 @@ func (p *Service) Create(ctx context.Context, req protocol.ProjectCreateInput) (
 	if name == "" {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "project name is required")
 	}
-	id := newID("proj")
+	id := kitcore.PrefixedID("proj")
 	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
 		id = strings.TrimSpace(*req.Id)
 	}
@@ -331,8 +328,3 @@ func (p *Service) Delete(ctx context.Context, id protocol.ProjectId) *protocol.A
 	return nil
 }
 
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return prefix + "_" + hex.EncodeToString(buf[:])
-}

@@ -5,13 +5,12 @@ package cron
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
@@ -20,14 +19,14 @@ import (
 type Deps struct {
 	Repo       *store.CronService
 	Clock      kitcore.Clock
-	SyncSlices func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices feed.SyncFunc
 }
 
 // Service manages scheduled jobs persisted via store.CronService.
 type Service struct {
 	repo       *store.CronService
 	clock      kitcore.Clock
-	syncSlices func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices feed.SyncFunc
 }
 
 // New creates a Cron Service with explicit narrow dependencies.
@@ -48,9 +47,7 @@ func (s *Service) nowMS() int64 {
 }
 
 func (s *Service) notifyOps(ctx context.Context) {
-	if s.syncSlices != nil {
-		s.syncSlices(ctx, protocol.SliceMaskOps)
-	}
+	s.syncSlices.Sync(ctx, protocol.SliceMaskOps)
 }
 
 // Create validates and persists a new cron schedule via store.CronService.
@@ -73,7 +70,7 @@ func (s *Service) Create(ctx context.Context, req protocol.CronRequest) (protoco
 		tz = strings.TrimSpace(*req.Tz)
 	}
 	cron := protocol.Cron{
-		Id:      newID("cron"),
+		Id:      kitcore.PrefixedID("cron"),
 		Name:    strings.TrimSpace(req.Name),
 		Text:    strings.TrimSpace(req.Text),
 		Channel: ch,
@@ -170,8 +167,3 @@ func View(c protocol.Cron, nowMS int64) protocol.CronView {
 	}
 }
 
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return prefix + "_" + hex.EncodeToString(buf[:])
-}

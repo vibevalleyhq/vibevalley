@@ -8,6 +8,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
 func mediaJobMeta(j protocol.MediaJob) (id, kind, phase string, createdAt, updatedAt int64) {
@@ -101,7 +102,7 @@ func (m *Service) DialogueCreate(ctx context.Context, req protocol.MediaSpeakers
 		return protocol.MediaAudioJob{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "dialogue requires at least one segment")
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	fmtCopy := req.Format
@@ -134,7 +135,7 @@ func (m *Service) VoiceDesignCreate(ctx context.Context, req protocol.MediaVoice
 		return protocol.MediaAudioJob{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "voice design text is required")
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	fmtCopy := req.Format
@@ -168,7 +169,7 @@ func (m *Service) CloneCreate(ctx context.Context, req protocol.MediaCloneReques
 		return protocol.MediaAudioJob{}, apiErr
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	prompt := ref.Name
@@ -205,7 +206,7 @@ func (m *Service) TranscriptionCreate(ctx context.Context, req protocol.MediaTra
 		return protocol.MediaAudioJob{}, apiErr
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	reqCopy := req
@@ -286,7 +287,7 @@ func (m *Service) ImageCreate(ctx context.Context, req protocol.MediaImageReques
 		return protocol.MediaImageJob{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "image prompt is required")
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	job := protocol.MediaImageJob{
@@ -323,7 +324,7 @@ func (m *Service) UnderstandingCreate(ctx context.Context, req protocol.MediaUnd
 		refs = append(refs, *ref)
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	job := protocol.MediaUnderstandingJob{
@@ -363,7 +364,7 @@ func (m *Service) UnderstandingAuthorize(ctx context.Context, req protocol.Media
 		refs = append(refs, *ref)
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	job := protocol.MediaUnderstandingJob{
@@ -436,7 +437,7 @@ func (m *Service) SpeechCreate(ctx context.Context, req protocol.MediaSpeechRequ
 		return protocol.MediaSpeechJob{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "speech text is required")
 	}
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("mjob")
+		req.Id = kitcore.PrefixedID("mjob")
 	}
 	now := m.nowMS()
 	job := protocol.MediaSpeechJob{

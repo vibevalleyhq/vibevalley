@@ -4,8 +4,6 @@ package agent
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io/fs"
@@ -72,7 +70,7 @@ type Deps struct {
 	LiveRuntime    LiveRuntimePort
 	RemoteMachines func() []protocol.Machine
 	MCPURL         func() string
-	SyncSlices     func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices     feed.SyncFunc
 }
 
 // Service owns agent profiles, templates, skills, runtimes, host MCP config,
@@ -89,7 +87,7 @@ type Service struct {
 	version     string
 	tasks       *core.TaskGroup
 	feed        *feed.StateFeed
-	syncSlices  func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices  feed.SyncFunc
 	fakeRuntime *servertest.FakeRuntime
 	liveRuntime LiveRuntimePort
 	mcpURL      func() string
@@ -188,25 +186,8 @@ func (a *Service) nowMS() int64 {
 }
 
 func (a *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	if a.syncSlices != nil {
-		a.syncSlices(ctx, mask)
-	}
+	a.syncSlices.Sync(ctx, mask)
 }
-
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return prefix + "_" + hex.EncodeToString(buf[:])
-}
-
-func strPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-func attachmentKey(id string) string { return "attachments/" + id }
 
 func (a *Service) loadPresets() {
 	if p, err := assets.ReadServerJSON[runtimePresetsAsset]("agent/presets.json"); err == nil {
@@ -438,7 +419,7 @@ func (a *Service) Create(ctx context.Context, req protocol.Agent) (protocol.Agen
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if strings.TrimSpace(req.Id) == "" {
-		req.Id = newID("ag")
+		req.Id = core.PrefixedID("ag")
 	}
 	if !safeAgentFileID(req.Id) {
 		return protocol.Agent{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid agent id")
@@ -489,7 +470,7 @@ func (a *Service) Register(ctx context.Context, req protocol.AgentRegisterInput)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	id := newID("ext")
+	id := core.PrefixedID("ext")
 	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
 		id = strings.TrimSpace(*req.Id)
 	}

@@ -18,10 +18,9 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Game service.
 type Deps struct {
-	KV      *store.KVService
-	Clock   kitcore.Clock
-	Feed    *feed.StateFeed
-	NextSeq func() int64
+	KV         *store.KVService
+	Clock      kitcore.Clock
+	SyncSlices feed.SyncFunc
 }
 
 type gameLedger struct {
@@ -35,36 +34,30 @@ type gameLedger struct {
 	Decorations []protocol.YardDecoration       `json:"decorations"`
 }
 
-// Service manages farm plays, coin ledger, shop purchases, and FarmSlice publishing.
+// Service manages farm plays, coin ledger, and shop purchases.
 // Persists its ledger transactionally in `domain_kv` (namespace "game", key "ledger").
 type Service struct {
-	mu       sync.Mutex
-	kv       *store.KVService
-	clock    kitcore.Clock
-	feed     *feed.StateFeed
-	nextSeq  func() int64
-	ledger   gameLedger
-	rev      uint64
-	catalog  []protocol.ShopItem
-	saveMu   sync.Mutex
-	savedRev uint64
+	mu         sync.Mutex
+	kv         *store.KVService
+	clock      kitcore.Clock
+	syncSlices feed.SyncFunc
+	ledger     gameLedger
+	rev        uint64
+	catalog    []protocol.ShopItem
+	saveMu     sync.Mutex
+	savedRev   uint64
 }
 
-// Open initializes the farm ledger from store.KVService (or defaults) and publishes FarmSlice.
+// Open initializes the farm ledger from store.KVService (or defaults).
 func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = kitcore.SystemClock{}
 	}
-	nextSeq := deps.NextSeq
-	if nextSeq == nil && deps.Feed != nil {
-		nextSeq = deps.Feed.NextSeq
-	}
 	g := &Service{
-		kv:      deps.KV,
-		clock:   clk,
-		feed:    deps.Feed,
-		nextSeq: nextSeq,
+		kv:         deps.KV,
+		clock:      clk,
+		syncSlices: deps.SyncSlices,
 		ledger: gameLedger{
 			Coins:  100,
 			Counts: map[string]int64{},
@@ -86,10 +79,6 @@ func Open(ctx context.Context, deps Deps) *Service {
 			}
 		}
 	}
-	g.mu.Lock()
-	frame := g.buildFrameLocked()
-	g.mu.Unlock()
-	g.publishFrame(frame)
 	return g
 }
 
@@ -188,7 +177,7 @@ func (g *Service) ShopList() protocol.FarmShopView {
 }
 
 // ShopBuy purchases a catalog item if affordable and not yet owned.
-func (g *Service) ShopBuy(_ context.Context, req protocol.ShopPurchaseRequest) (protocol.FarmShopView, *protocol.ApiError) {
+func (g *Service) ShopBuy(ctx context.Context, req protocol.ShopPurchaseRequest) (protocol.FarmShopView, *protocol.ApiError) {
 	g.mu.Lock()
 	var item *protocol.ShopItem
 	for i := range g.catalog {
@@ -225,17 +214,16 @@ func (g *Service) ShopBuy(_ context.Context, req protocol.ShopPurchaseRequest) (
 	g.rev++
 	rev := g.rev
 	snap := g.cloneLedgerLocked()
-	frame := g.buildFrameLocked()
 	view := g.shopViewLocked()
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.publishFrame(frame)
+	g.syncSlices.Sync(ctx, protocol.SliceMaskFarm)
 	return view, nil
 }
 
-// AwardCoins grants coins/XP (e.g. when an issue completes) and updates FarmSlice.
-func (g *Service) AwardCoins(_ context.Context, coins, xp int64, counterKey string) {
+// AwardCoins grants coins/XP (e.g. when an issue completes) and notifies FarmSlice.
+func (g *Service) AwardCoins(ctx context.Context, coins, xp int64, counterKey string) {
 	g.mu.Lock()
 	g.ledger.Coins += coins
 	g.ledger.XP += xp
@@ -245,15 +233,14 @@ func (g *Service) AwardCoins(_ context.Context, coins, xp int64, counterKey stri
 	g.rev++
 	rev := g.rev
 	snap := g.cloneLedgerLocked()
-	frame := g.buildFrameLocked()
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.publishFrame(frame)
+	g.syncSlices.Sync(ctx, protocol.SliceMaskFarm)
 }
 
-// RecordPlay updates a session's farm play state and publishes FarmSlice.
-func (g *Service) RecordPlay(_ context.Context, sessionID string, action protocol.SessionAction, label string) {
+// RecordPlay updates a session's farm play state and notifies FarmSlice.
+func (g *Service) RecordPlay(ctx context.Context, sessionID string, action protocol.SessionAction, label string) {
 	g.mu.Lock()
 	play := g.ledger.Plays[sessionID]
 	if play.Counts == nil {
@@ -273,11 +260,10 @@ func (g *Service) RecordPlay(_ context.Context, sessionID string, action protoco
 	g.rev++
 	rev := g.rev
 	snap := g.cloneLedgerLocked()
-	frame := g.buildFrameLocked()
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.publishFrame(frame)
+	g.syncSlices.Sync(ctx, protocol.SliceMaskFarm)
 }
 
 func (g *Service) shopViewLocked() protocol.FarmShopView {
@@ -363,20 +349,9 @@ func (g *Service) buildFrameLocked() protocol.FarmFrame {
 	}
 }
 
-// PublishFarm projects the current farm ledger snapshot into StateFeed's FarmSlice.
-func (g *Service) PublishFarm(_ context.Context) {
+// SnapshotFrame returns a deeply-cloned FarmFrame snapshot for L4 Projector publishing.
+func (g *Service) SnapshotFrame() protocol.FarmFrame {
 	g.mu.Lock()
-	frame := g.buildFrameLocked()
-	g.mu.Unlock()
-	g.publishFrame(frame)
-}
-
-func (g *Service) publishFrame(frame protocol.FarmFrame) {
-	if g.feed == nil {
-		return
-	}
-	if g.nextSeq != nil {
-		frame.Seq = g.nextSeq()
-	}
-	g.feed.PublishFarm(frame)
+	defer g.mu.Unlock()
+	return g.buildFrameLocked()
 }

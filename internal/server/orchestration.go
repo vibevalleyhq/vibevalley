@@ -12,15 +12,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
-	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
 	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
-	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
-	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
-	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
-	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
-	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
-	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 )
 
 const (
@@ -49,63 +41,38 @@ type MaintenanceReport struct {
 }
 
 // Orchestration is the L4 cross-domain workflow coordinator.
-// Domain packages never import each other directly; cross-domain reactions
-// (issue completion -> game coins, voice fast tools -> issue/channel/note/session,
-// connector changes -> collab slice, outbox recovery) live here.
+// L3 services under internal/server/svc/* never import each other; cross-domain reactions
+// (voice fast tools -> issue/channel/note/session, connector <-> channel bridge, retention) live here.
 type Orchestration struct {
+	*serverServices
 	store         *serverEnv
 	projector     *Projector
-	issues        *svcissue.Service
-	channels      *svcchannel.Service
-	connector     *svcconnector.Service
-	crons         *svccron.Service
-	voice         *svcvoice.Service
-	game          *svcgame.Service
-	agents        *svcagent.Service
-	notes         *svcnote.Service
-	media         *svcmedia.Service
 	lastPruneAtMS atomic.Int64
 }
 
 // StartOrchestration wires cross-domain workflow hooks and starts background maintenance tasks.
 func StartOrchestration(
 	store *serverEnv,
+	svcs *serverServices,
 	projector *Projector,
-	issues *svcissue.Service,
-	channels *svcchannel.Service,
-	connector *svcconnector.Service,
-	crons *svccron.Service,
-	voice *svcvoice.Service,
-	game *svcgame.Service,
-	agents *svcagent.Service,
-	notes *svcnote.Service,
-	media *svcmedia.Service,
 	tickCrons bool,
 ) *Orchestration {
 	o := &Orchestration{
-		store:     store,
-		projector: projector,
-		issues:    issues,
-		channels:  channels,
-		connector: connector,
-		crons:     crons,
-		voice:     voice,
-		game:      game,
-		agents:    agents,
-		notes:     notes,
-		media:     media,
+		serverServices: svcs,
+		store:          store,
+		projector:      projector,
 	}
 
 	// Cross-domain workflow wiring:
 	// 1. Bidirectional channel <-> connector bridge.
-	connector.SetHost(o)
-	channels.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
-		connector.OfferChannelMessage(msgCtx, msg, channels.DefaultChannelID(msgCtx))
+	o.connector.SetHost(o)
+	o.channel.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
+		o.connector.OfferChannelMessage(msgCtx, msg, o.channel.DefaultChannelID(msgCtx))
 	})
-	connector.Start(context.Background())
+	o.connector.Start(context.Background())
 
 	// 2. Voice fast-tool delegation runner across all 7 canonical fast tools.
-	voice.SetRunner(o)
+	o.voice.SetRunner(o)
 
 	// 4. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
 	if store != nil && store.Feed != nil && store.Tasks != nil {
@@ -257,34 +224,34 @@ func sweepOldTurnAttachments(dir string, cutoff time.Time) int {
 	return removed
 }
 
-// ChannelName implements domains.ConnectorHost, resolving a bound channel id to its display title.
+// ChannelName implements svcconnector.ConnectorHost, resolving a bound channel id to its display title.
 func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) string {
 	target := ""
 	if channelID != nil {
 		target = strings.TrimSpace(*channelID)
 	}
 	if target == "" {
-		target = o.channels.DefaultChannelID(ctx)
+		target = o.channel.DefaultChannelID(ctx)
 	}
-	return o.channels.ChannelTitle(ctx, target)
+	return o.channel.ChannelTitle(ctx, target)
 }
 
 // HandleInbound implements svcconnector.ConnectorHost, posting inbound IM text idempotently to the bound channel.
 func (o *Orchestration) HandleInbound(ctx context.Context, req svcconnector.ConnectorInboundDispatch) (string, string, error) {
-	targetCh := o.channels.DefaultChannelID(ctx)
+	targetCh := o.channel.DefaultChannelID(ctx)
 	if req.BoundChannelID != nil && strings.TrimSpace(*req.BoundChannelID) != "" {
 		targetCh = strings.TrimSpace(*req.BoundChannelID)
 	}
 	sendKey := req.SendKey
-	msg, apiErr := o.channels.Send(ctx, protocol.SayRequest{
+	msg, apiErr := o.channel.Send(ctx, protocol.SayRequest{
 		Id:      targetCh,
 		Text:    req.Text,
 		SendKey: &sendKey,
 	})
 	if apiErr != nil && apiErr.BizCode == protocol.BizCodeChannelNotFound && req.BoundChannelID != nil {
-		fallback := o.channels.DefaultChannelID(ctx)
+		fallback := o.channel.DefaultChannelID(ctx)
 		if fallback != "" && fallback != targetCh {
-			msg, apiErr = o.channels.Send(ctx, protocol.SayRequest{
+			msg, apiErr = o.channel.Send(ctx, protocol.SayRequest{
 				Id:      fallback,
 				Text:    req.Text,
 				SendKey: &sendKey,
@@ -297,15 +264,15 @@ func (o *Orchestration) HandleInbound(ctx context.Context, req svcconnector.Conn
 	return msg.Id, "", nil
 }
 
-// ExecuteTool implements domains.VoiceDelegationRunner for the 7 live voice fast tools.
+// ExecuteTool implements svcvoice.VoiceDelegationRunner for the 7 live voice fast tools.
 func (o *Orchestration) ExecuteTool(ctx context.Context, toolName string, args json.RawMessage) (string, error) {
 	switch toolName {
 	case "status_summary":
-		openIssues := o.issues.List(ctx, protocol.IssueFilter{})
-		unread := o.channels.UnreadList(ctx)
+		openIssues := o.issue.List(ctx, protocol.IssueFilter{})
+		unread := o.channel.UnreadList(ctx)
 		return fmt.Sprintf("open_issues=%d unread_channels=%d", len(openIssues), len(unread)), nil
 	case "list_issues":
-		list := o.issues.List(ctx, protocol.IssueFilter{})
+		list := o.issue.List(ctx, protocol.IssueFilter{})
 		raw, err := json.Marshal(list)
 		return string(raw), err
 	case "create_issue":
@@ -313,7 +280,7 @@ func (o *Orchestration) ExecuteTool(ctx context.Context, toolName string, args j
 		if err := json.Unmarshal(args, &req); err != nil {
 			return "", err
 		}
-		res, apiErr := o.issues.Create(ctx, req)
+		res, apiErr := o.issue.Create(ctx, req)
 		if apiErr != nil {
 			return "", apiErr
 		}
@@ -327,45 +294,45 @@ func (o *Orchestration) ExecuteTool(ctx context.Context, toolName string, args j
 		if strings.TrimSpace(req.Id) == "" {
 			req.Id = "general"
 		}
-		msg, apiErr := o.channels.Send(ctx, req)
+		msg, apiErr := o.channel.Send(ctx, req)
 		if apiErr != nil {
 			return "", apiErr
 		}
 		raw, err := json.Marshal(msg)
 		return string(raw), err
 	case "list_notes":
-		if o.notes == nil {
+		if o.note == nil {
 			return "[]", nil
 		}
-		list, apiErr := o.notes.List(ctx, protocol.NoteListRequest{})
+		list, apiErr := o.note.List(ctx, protocol.NoteListRequest{})
 		if apiErr != nil {
 			return "", apiErr
 		}
 		raw, err := json.Marshal(list)
 		return string(raw), err
 	case "read_note":
-		if o.notes == nil {
+		if o.note == nil {
 			return "", fmt.Errorf("note service unavailable")
 		}
 		var req protocol.NoteReadRequest
 		if err := json.Unmarshal(args, &req); err != nil {
 			return "", err
 		}
-		content, apiErr := o.notes.ContentGet(ctx, req)
+		content, apiErr := o.note.ContentGet(ctx, req)
 		if apiErr != nil {
 			return "", apiErr
 		}
 		raw, err := json.Marshal(content)
 		return string(raw), err
 	case "stop_session":
-		if o.agents == nil {
+		if o.agent == nil {
 			return "", fmt.Errorf("agent service unavailable")
 		}
 		var req protocol.SessionStopInput
 		if err := json.Unmarshal(args, &req); err != nil {
 			return "", err
 		}
-		if apiErr := o.agents.SessionStop(ctx, req.Id); apiErr != nil {
+		if apiErr := o.agent.SessionStop(ctx, req.Id); apiErr != nil {
 			return "", apiErr
 		}
 		return `{"ok":true}`, nil

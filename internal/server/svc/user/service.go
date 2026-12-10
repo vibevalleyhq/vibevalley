@@ -4,8 +4,6 @@ package user
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -14,6 +12,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
@@ -25,7 +24,7 @@ type Deps struct {
 	Version    string
 	Channel    string
 	TeamMode   bool
-	SyncSlices func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices feed.SyncFunc
 }
 
 const (
@@ -67,7 +66,7 @@ type Service struct {
 	version    string
 	channel    string
 	teamMode   bool
-	syncSlices func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices feed.SyncFunc
 
 	mu        sync.Mutex
 	lastTouch map[string]int64
@@ -104,9 +103,7 @@ func (u *Service) IsTeamMode() bool {
 }
 
 func (u *Service) notifyChange(ctx context.Context) {
-	if u.syncSlices != nil {
-		u.syncSlices(ctx, protocol.SliceMaskCollab)
-	}
+	u.syncSlices.Sync(ctx, protocol.SliceMaskCollab)
 }
 
 func serverHostName() string {
@@ -217,7 +214,7 @@ func (u *Service) Bootstrap(ctx context.Context, req protocol.AuthBootstrapReque
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	user := store.UserRow{
-		ID:           newID("usr"),
+		ID:           kitcore.PrefixedID("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -228,7 +225,7 @@ func (u *Service) Bootstrap(ctx context.Context, req protocol.AuthBootstrapReque
 		UpdatedAt:    now,
 	}
 	tok := store.UserTokenRow{
-		ID:          newID("tok"),
+		ID:          kitcore.PrefixedID("tok"),
 		UserID:      user.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "bootstrap"),
@@ -276,7 +273,7 @@ func (u *Service) Login(ctx context.Context, req protocol.AuthLoginRequest) (pro
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	tok := store.UserTokenRow{
-		ID:          newID("tok"),
+		ID:          kitcore.PrefixedID("tok"),
 		UserID:      row.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "session"),
@@ -327,7 +324,7 @@ func (u *Service) Register(ctx context.Context, req protocol.AuthRegisterRequest
 		return protocol.AuthLoginResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	user := store.UserRow{
-		ID:           newID("usr"),
+		ID:           kitcore.PrefixedID("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -338,7 +335,7 @@ func (u *Service) Register(ctx context.Context, req protocol.AuthRegisterRequest
 		UpdatedAt:    now,
 	}
 	tok := store.UserTokenRow{
-		ID:          newID("tok"),
+		ID:          kitcore.PrefixedID("tok"),
 		UserID:      user.ID,
 		Kind:        protocol.UserTokenKindSession,
 		Name:        deviceLabel(req.DeviceName, "session"),
@@ -448,7 +445,7 @@ func (u *Service) TokenCreate(ctx context.Context, req protocol.UserTokenCreateR
 		return protocol.UserTokenCreateResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	tok := store.UserTokenRow{
-		ID:          newID("tok"),
+		ID:          kitcore.PrefixedID("tok"),
 		UserID:      caller.UserID,
 		Kind:        protocol.UserTokenKindPat,
 		Name:        name,
@@ -572,7 +569,7 @@ func (u *Service) Create(ctx context.Context, req protocol.UserCreateRequest) (p
 	}
 	now := u.nowMS()
 	row := store.UserRow{
-		ID:           newID("usr"),
+		ID:           kitcore.PrefixedID("usr"),
 		Handle:       handle,
 		DisplayName:  normalizeDisplayName(req.DisplayName, handle),
 		Email:        normalizeEmail(req.Email),
@@ -770,8 +767,3 @@ func (u *Service) AuthenticateBearerToken(ctx context.Context, rawToken string) 
 	}, true
 }
 
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return prefix + "_" + hex.EncodeToString(buf[:])
-}

@@ -20,7 +20,7 @@ func openTestRepoService(t *testing.T) *Service {
 		t.Fatalf("open store: %v", err)
 	}
 	t.Cleanup(func() { _ = sqlSvc.Close() })
-	return Open(Deps{
+	return Open(ctx, Deps{
 		KV:       sqlSvc.KV,
 		Clock:    kitcore.NewManualClock(1_735_000_000_000),
 		WorkRoot: filepath.Join(home, "work"),

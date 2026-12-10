@@ -82,7 +82,7 @@ func (n *Service) AssetImport(ctx context.Context, req protocol.NoteAssetImportR
 		if err != nil || att == nil {
 			return protocol.NoteAssetImportResult{}, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found")
 		}
-		b, _, ok, err := n.storage.Get(ctx, attachmentKey(att.Id))
+		b, _, ok, err := n.storage.Get(ctx, storage.AttachmentKey(att.Id))
 		if err != nil || !ok {
 			return protocol.NoteAssetImportResult{}, protocol.NewApiError(protocol.BizCodeNotFound, "attachment content missing")
 		}
@@ -110,7 +110,7 @@ func (n *Service) AssetImport(ctx context.Context, req protocol.NoteAssetImportR
 	// Encode base64 via standard encoding inside WriteFilesWithMeta
 	b64 := encodeBase64(data)
 	maker := noteMakerFromOrigin(req.Origin)
-	meta := note.CommitMetaForMaker(maker, strPtr("import asset"), n.nowMS())
+	meta := note.CommitMetaForMaker(maker, core.OptString("import asset"), n.nowMS())
 	wr, err := n.mgr.WriteFilesWithMeta(ctx, maker, protocol.NoteFileWriteRequest{
 		ID: req.ID,
 		Files: []protocol.NoteFileWriteItem{{
@@ -343,7 +343,7 @@ func toVersionRow(v store.VersionRow) note.VersionRow {
 		Version:   v.Version,
 		StorageID: v.StorageID,
 		Size:      v.Size,
-		Note:      strPtr(v.Note),
+		Note:      core.OptString(v.Note),
 		ByID:      v.ByID,
 		ByName:    v.ByName,
 		CreatedAt: v.CreatedAt,
@@ -643,7 +643,7 @@ func (h *storesqlNoteHost) ReadAttachmentForImport(ctx context.Context, attachme
 	if err != nil || att == nil {
 		return nil, err
 	}
-	data, _, ok, err := h.storage.Get(ctx, attachmentKey(attachmentID))
+	data, _, ok, err := h.storage.Get(ctx, storage.AttachmentKey(attachmentID))
 	if err != nil || !ok {
 		return nil, err
 	}

@@ -2,6 +2,8 @@ package core
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 
 	"github.com/google/uuid"
 )
@@ -13,6 +15,32 @@ func NewID() string {
 		return uuid.NewString()
 	}
 	return id.String()
+}
+
+// PrefixedID generates a random 16-hex-char identifier with an optional prefix (e.g. "iss_...").
+func PrefixedID(prefix string) string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	if prefix == "" {
+		return hex.EncodeToString(buf[:])
+	}
+	return prefix + "_" + hex.EncodeToString(buf[:])
+}
+
+// OptString returns nil for empty strings and a pointer to s otherwise.
+func OptString(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// DerefString returns the string pointed to by p, or "" when p is nil.
+func DerefString(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
 }
 
 // NewToken generates a random UUID v4 string.

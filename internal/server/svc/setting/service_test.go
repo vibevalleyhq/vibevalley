@@ -12,7 +12,7 @@ import (
 
 func TestSettingAndProviderIsolated(t *testing.T) {
 	home := t.TempDir()
-	svc := Open(Deps{
+	svc := Open(context.Background(), Deps{
 		Home:             home,
 		WorkRoot:         filepath.Join(home, "work"),
 		Version:          "0.9.0-test",
@@ -48,7 +48,7 @@ func TestSettingAndProviderIsolated(t *testing.T) {
 	}
 
 	// Reload from settings.json on disk.
-	reloaded := Open(Deps{Home: home, WorkRoot: filepath.Join(home, "work"), Version: "0.9.0-test"})
+	reloaded := Open(context.Background(), Deps{Home: home, WorkRoot: filepath.Join(home, "work"), Version: "0.9.0-test"})
 	if reloaded.Get().Locale != protocol.LocaleEn {
 		t.Fatalf("expected persisted locale en, got %q", reloaded.Get().Locale)
 	}

@@ -4,8 +4,6 @@ package connector
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -14,6 +12,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -100,7 +99,7 @@ type Deps struct {
 	Options        ConnectorOptions
 	Host           ConnectorHost
 	OutboxSettings func() protocol.ConnectorOutboxSettings
-	SyncSlices     func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices     feed.SyncFunc
 }
 
 // Service manages external IM bridges (Feishu, QQ, Weixin) persisted via store.ConnectorService.
@@ -110,7 +109,7 @@ type Service struct {
 	repo           *store.ConnectorService
 	clock          core.Clock
 	tasks          *core.TaskGroup
-	syncSlices     func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices     feed.SyncFunc
 	opts           ConnectorOptions
 	wx             *weixinClient
 	host           ConnectorHost
@@ -172,9 +171,7 @@ func (c *Service) notifyChange(ctx context.Context) {
 	if c.closing.Load() {
 		return
 	}
-	if c.syncSlices != nil {
-		c.syncSlices(ctx, protocol.SliceMaskCollab)
-	}
+	c.syncSlices.Sync(ctx, protocol.SliceMaskCollab)
 }
 
 func (c *Service) broadcastProgLocked() {
@@ -391,7 +388,7 @@ func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (
 			AppID  string `json:"appId"`
 			Secret string `json:"secret,omitempty"`
 		}
-		raw, _ := json.Marshal(creds{AppID: strings.TrimSpace(*req.AppId), Secret: derefStr(req.Secret)})
+		raw, _ := json.Marshal(creds{AppID: strings.TrimSpace(*req.AppId), Secret: core.DerefString(req.Secret)})
 		if err := c.repo.Connect(ctx, id, string(raw), strings.TrimSpace(*req.AppId), nil, now, "reconnected"); err != nil {
 			return protocol.ConnectorStatus{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
@@ -401,7 +398,7 @@ func (c *Service) Login(ctx context.Context, req protocol.ConnectorLoginInput) (
 		c.notifyChange(ctx)
 		return c.statusOf(ctx, id), nil
 	}
-	code := strings.ToUpper(newID("")[:6])
+	code := strings.ToUpper(core.PrefixedID("")[:6])
 	c.mu.Lock()
 	c.pairCodes[id] = code
 	c.mu.Unlock()
@@ -463,18 +460,3 @@ func (c *Service) loginWeixin(ctx context.Context, req protocol.ConnectorLoginIn
 	return c.statusOf(ctx, protocol.ConnectorIDWeixin), nil
 }
 
-func derefStr(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	if prefix == "" {
-		return hex.EncodeToString(buf[:])
-	}
-	return prefix + "_" + hex.EncodeToString(buf[:])
-}

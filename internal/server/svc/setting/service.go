@@ -3,6 +3,7 @@
 package setting
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -62,7 +63,7 @@ type Service struct {
 }
 
 // Open loads (or initializes) settings.json under deps.Home.
-func Open(deps Deps) *Service {
+func Open(_ context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = core.SystemClock{}

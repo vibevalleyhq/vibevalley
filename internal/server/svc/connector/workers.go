@@ -180,7 +180,7 @@ func (c *Service) runWeixinReceive(ctx context.Context) {
 			for _, m := range msgs {
 				extID := m.ID
 				if extID == "" {
-					extID = newID("wx")
+					extID = core.PrefixedID("wx")
 				}
 				rows = append(rows, store.ConnectorInboundRow{
 					ID:     extID,

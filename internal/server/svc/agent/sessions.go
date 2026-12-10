@@ -159,7 +159,7 @@ func (a *Service) SessionOpenWorkspace(ctx context.Context, req protocol.Session
 			return ws, nil
 		}
 	}
-	id := newID("sess")
+	id := core.PrefixedID("sess")
 	if req.SessionId != nil && strings.TrimSpace(*req.SessionId) != "" {
 		id = strings.TrimSpace(*req.SessionId)
 	}
@@ -249,7 +249,7 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	now := a.nowMS()
-	runID := newID("run")
+	runID := core.PrefixedID("run")
 	nextSeq := maxSeq + 1
 	userEv := protocol.NewSessionEvent(nextSeq, 1, now, protocol.SessionEventTypeUserMessage, req.Text)
 	userEv.Run = &runID
@@ -385,7 +385,7 @@ func (a *Service) SessionRespondPermission(ctx context.Context, req protocol.Ses
 	ev := protocol.NewSessionEvent(maxSeq+1, 1, a.nowMS(), protocol.SessionEventTypePermissionResolved, string(req.Decision))
 	ev.Ok = &approved
 	ev.Permission = &permMeta
-	ev.Input = strPtr(req.RequestId)
+	ev.Input = core.OptString(req.RequestId)
 	if req.Message != nil && strings.TrimSpace(*req.Message) != "" {
 		msg := strings.TrimSpace(*req.Message)
 		ev.Output = &msg
@@ -562,7 +562,7 @@ func (a *Service) SessionRunCode(ctx context.Context, req protocol.SessionRunCod
 	}
 	return protocol.SessionRunCodeResult{
 		Id:            req.Id,
-		TaskId:        newID("task"),
+		TaskId:        core.PrefixedID("task"),
 		OutputJson:    `{"ok":true}`,
 		ExecutedSteps: 1,
 		VirtualNowMs:  a.nowMS(),
@@ -572,7 +572,7 @@ func (a *Service) SessionRunCode(ctx context.Context, req protocol.SessionRunCod
 // SessionEvalCreate persists a session evaluation fixture to `<home>/evals/<id>.json`.
 func (a *Service) SessionEvalCreate(ctx context.Context, req protocol.SessionEvalRequest) (protocol.SessionEval, *protocol.ApiError) {
 	_ = ctx
-	id := newID("eval")
+	id := core.PrefixedID("eval")
 	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
 		id = strings.TrimSpace(*req.Id)
 	}

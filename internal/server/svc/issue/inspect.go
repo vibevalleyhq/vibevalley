@@ -43,7 +43,7 @@ func (s *Service) CommentCreate(ctx context.Context, req protocol.IssueCommentCr
 		return protocol.Applied{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "comment text is required")
 	}
 	_, _, err := s.issueRepo.CreateComment(ctx, store.NewIssueComment{
-		ID:        newID("icm"),
+		ID:        kitcore.PrefixedID("icm"),
 		IssueID:   iss.Id,
 		Author:    actor.From(ctx).ActorRef(),
 		Body:      strings.TrimSpace(req.Text),
@@ -217,7 +217,7 @@ func (s *Service) TriageSuggest(ctx context.Context, req protocol.BacklogTriageS
 		summary = strings.TrimSpace(*req.Summary)
 	}
 	item := protocol.BacklogTriageSuggestion{
-		Id:          newID("trg"),
+		Id:          kitcore.PrefixedID("trg"),
 		IssueId:     iss.Id,
 		IssueNumber: iss.Number,
 		IssueTitle:  iss.Title,
@@ -272,7 +272,7 @@ func (s *Service) TriageDismiss(_ context.Context, id string) *protocol.ApiError
 
 func (s *Service) recordActivities(ctx context.Context, was, now protocol.Issue) {
 	acts := core.DiffIssueActivities(was, now, actor.From(ctx).ActorRef(), s.nowMS(), func() string {
-		return newID("act")
+		return kitcore.PrefixedID("act")
 	})
 	if len(acts) == 0 {
 		return
@@ -522,13 +522,6 @@ func stageForStatus(st protocol.IssueStatus) protocol.IssueStageKind {
 	default:
 		return protocol.IssueStageKindDraft
 	}
-}
-
-func derefStr(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
 }
 
 func containsString(list []string, target string) bool {

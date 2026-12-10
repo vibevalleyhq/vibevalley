@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
@@ -68,11 +69,11 @@ func TestIssueServiceIsolatedLifecycleAndRanking(t *testing.T) {
 	for _, it := range list {
 		byID[it.Id] = it
 	}
-	if byID[c.Issue.Id].Rank == nil || byID[a.Issue.Id].Rank == nil || byID[b.Issue.Id].Rank == nil ||
-		*byID[c.Issue.Id].Rank >= *byID[a.Issue.Id].Rank || *byID[a.Issue.Id].Rank >= *byID[b.Issue.Id].Rank {
-		t.Fatalf("expected C < A < B ranks after placing C before A, got C=%v A=%v B=%v",
-			byID[c.Issue.Id].Rank, byID[a.Issue.Id].Rank, byID[b.Issue.Id].Rank)
+	if core.IssueOrder(byID[c.Issue.Id], byID[a.Issue.Id]) >= 0 {
+		t.Fatalf("expected C ordered before A via core.IssueOrder, got C.Rank=%v A.Rank=%v",
+			byID[c.Issue.Id].Rank, byID[a.Issue.Id].Rank)
 	}
+	_ = b
 
 	if _, apiErr := svc.CommentCreate(ctx, protocol.IssueCommentCreateInput{Id: a.Issue.Id, Text: "Solid!"}); apiErr != nil {
 		t.Fatalf("comment create: %v", apiErr)

@@ -23,11 +23,17 @@ func openTestGameService(t *testing.T) (*Service, *feed.StateFeed) {
 
 	stateFeed := feed.NewStateFeed()
 	t.Cleanup(stateFeed.Close)
-	svc := Open(ctx, Deps{
+	var svc *Service
+	svc = Open(ctx, Deps{
 		KV:    sqlSvc.KV,
 		Clock: kitcore.SystemClock{},
-		Feed:  stateFeed,
+		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
+			if mask&protocol.SliceMaskFarm != 0 && svc != nil {
+				stateFeed.PublishFarm(svc.SnapshotFrame())
+			}
+		},
 	})
+	stateFeed.PublishFarm(svc.SnapshotFrame())
 	return svc, stateFeed
 }
 

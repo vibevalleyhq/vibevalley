@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/kit/core"
 )
 
 func (n *Service) BaseView(ctx context.Context, req protocol.BaseViewRequest) (protocol.BaseViewSnapshot, *protocol.ApiError) {
@@ -27,7 +28,7 @@ func (n *Service) BaseUpsertRow(ctx context.Context, req protocol.BaseUpsertRowR
 	if apiErr != nil {
 		return protocol.BaseViewSnapshot{}, apiErr
 	}
-	sheetID, _, err := note.UpsertRow(&doc, req, n.nowMS(), newID("row"))
+	sheetID, _, err := note.UpsertRow(&doc, req, n.nowMS(), core.PrefixedID("row"))
 	if err != nil {
 		return protocol.BaseViewSnapshot{}, note.AsApiError(err)
 	}
@@ -59,7 +60,7 @@ func (n *Service) BaseColumnMutate(ctx context.Context, req protocol.BaseColumnM
 	if apiErr != nil {
 		return protocol.BaseViewSnapshot{}, apiErr
 	}
-	sheetID, err := note.ApplyBaseColumnMutation(&doc, req, newID)
+	sheetID, err := note.ApplyBaseColumnMutation(&doc, req, core.PrefixedID)
 	if err != nil {
 		return protocol.BaseViewSnapshot{}, note.AsApiError(err)
 	}
@@ -75,7 +76,7 @@ func (n *Service) BaseViewMutate(ctx context.Context, req protocol.BaseViewMutat
 	if apiErr != nil {
 		return protocol.BaseViewSnapshot{}, apiErr
 	}
-	sheetID, viewID, err := note.ApplyBaseViewMutation(&doc, req, newID)
+	sheetID, viewID, err := note.ApplyBaseViewMutation(&doc, req, core.PrefixedID)
 	if err != nil {
 		return protocol.BaseViewSnapshot{}, note.AsApiError(err)
 	}
@@ -91,7 +92,7 @@ func (n *Service) BaseRowMutate(ctx context.Context, req protocol.BaseRowMutateR
 	if apiErr != nil {
 		return protocol.BaseViewSnapshot{}, apiErr
 	}
-	sheetID, _, _, err := note.ApplyBaseRowMutation(&doc, req, n.nowMS(), newID)
+	sheetID, _, _, err := note.ApplyBaseRowMutation(&doc, req, n.nowMS(), core.PrefixedID)
 	if err != nil {
 		return protocol.BaseViewSnapshot{}, note.AsApiError(err)
 	}
@@ -197,7 +198,7 @@ func (n *Service) AnnotationDelete(ctx context.Context, req protocol.NoteAnnotat
 		return protocol.NoteAnnotationMutationResult{}, note.AsApiError(err)
 	}
 	maker := noteMakerFromOrigin(req.Origin)
-	meta := note.CommitMetaForMaker(maker, strPtr("delete annotation"), n.nowMS())
+	meta := note.CommitMetaForMaker(maker, core.OptString("delete annotation"), n.nowMS())
 	if item.NoteType == protocol.NoteTypeDoc {
 		if req.BlockId == nil || strings.TrimSpace(*req.BlockId) == "" {
 			return protocol.NoteAnnotationMutationResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "blockId is required for doc annotation delete")
@@ -306,7 +307,7 @@ func (n *Service) BaseSyncReview(ctx context.Context, req protocol.NoteReviewSyn
 	if req.Direction != nil && *req.Direction != "" {
 		dir = *req.Direction
 	}
-	outcome, err := note.ReconcileReviewChecklist(req.ID, dv.Blocks, &baseDoc, sheetID, dir, n.nowMS(), func() string { return newID("row") })
+	outcome, err := note.ReconcileReviewChecklist(req.ID, dv.Blocks, &baseDoc, sheetID, dir, n.nowMS(), func() string { return core.PrefixedID("row") })
 	if err != nil {
 		return protocol.NoteReviewSyncResult{}, note.AsApiError(err)
 	}
@@ -322,7 +323,7 @@ func (n *Service) BaseSyncReview(ctx context.Context, req protocol.NoteReviewSyn
 		}{SchemaVersion: 1, Blocks: dv.Blocks}, "", "  ")
 		if mErr == nil {
 			maker := noteMakerFromOrigin(req.Origin)
-			meta := note.CommitMetaForMaker(maker, strPtr("sync review annotations"), n.nowMS())
+			meta := note.CommitMetaForMaker(maker, core.OptString("sync review annotations"), n.nowMS())
 			_, _ = n.mgr.WriteFilesWithMeta(ctx, maker, protocol.NoteFileWriteRequest{
 				ID: req.ID,
 				Files: []protocol.NoteFileWriteItem{{

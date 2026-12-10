@@ -184,6 +184,16 @@ func (f *StateFeed) advanceSeq(seq int64) int64 {
 	}
 }
 
+// SyncFunc is a nil-safe synchronous slice invalidation callback passed to L3 services.
+type SyncFunc func(ctx context.Context, mask protocol.SliceMask)
+
+// Sync invokes fn when non-nil and mask is non-empty.
+func (fn SyncFunc) Sync(ctx context.Context, mask protocol.SliceMask) {
+	if fn != nil && !mask.IsEmpty() {
+		fn(ctx, mask)
+	}
+}
+
 // BindFlusher registers the L4 slice projector callback invoked by FlushSync.
 func (f *StateFeed) BindFlusher(fn func(ctx context.Context, mask protocol.SliceMask)) {
 	if f == nil {

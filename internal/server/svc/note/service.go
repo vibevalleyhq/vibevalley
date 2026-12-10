@@ -5,8 +5,6 @@ package note
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -82,20 +80,7 @@ func (n *Service) nowMS() int64 {
 	return n.clock.Now().UnixMilli()
 }
 
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return prefix + "_" + hex.EncodeToString(buf[:])
-}
 
-func strPtr(s string) *string {
-	if s == "" {
-		return nil
-	}
-	return &s
-}
-
-func attachmentKey(id string) string { return "attachments/" + id }
 
 // Manager exposes the underlying collaborative NoteManager for live change/suggestion/presence subscriptions.
 func (n *Service) Manager() *note.NoteManager {
@@ -361,7 +346,7 @@ func (n *Service) CanvasPinImage(ctx context.Context, req protocol.NoteCanvasPin
 	if resolvedURI == "" && req.AttachmentId != nil && *req.AttachmentId != "" {
 		resolvedURI = "/attachment/" + *req.AttachmentId
 	}
-	mut, err := note.PinImage(&board, req, resolvedURI, newID("img"))
+	mut, err := note.PinImage(&board, req, resolvedURI, core.PrefixedID("img"))
 	if err != nil {
 		return protocol.NoteCanvasMutationResult{}, note.AsApiError(err)
 	}
@@ -400,7 +385,7 @@ func (n *Service) CanvasApplyTemplate(ctx context.Context, req protocol.NoteCanv
 			Title:  z,
 			Width:  &w,
 			Height: &h,
-		}, newID("frame"))
+		}, core.PrefixedID("frame"))
 		if err != nil {
 			return protocol.NoteCanvasApplyTemplateResult{}, note.AsApiError(err)
 		}
@@ -503,7 +488,7 @@ func (n *Service) CanvasPatch(ctx context.Context, req protocol.NoteCanvasPatchR
 				el.ID = strings.TrimSpace(*op.ElementId)
 			}
 			if strings.TrimSpace(el.ID) == "" {
-				el.ID = newID("el")
+				el.ID = core.PrefixedID("el")
 			}
 			board.UpsertElement(el)
 			createdIDs = append(createdIDs, el.ID)
@@ -588,7 +573,7 @@ func (n *Service) saveBaseDoc(ctx context.Context, id protocol.NoteId, doc *note
 	}
 	entryPath := protocol.TypeSpec(protocol.NoteTypeBase).EntryPath
 	maker := noteMakerFromOrigin(origin)
-	meta := note.CommitMetaForMaker(maker, strPtr(summary), n.nowMS())
+	meta := note.CommitMetaForMaker(maker, core.OptString(summary), n.nowMS())
 	_, err = n.mgr.WriteFilesWithMeta(ctx, maker, protocol.NoteFileWriteRequest{
 		ID: id,
 		Files: []protocol.NoteFileWriteItem{{
@@ -596,7 +581,7 @@ func (n *Service) saveBaseDoc(ctx context.Context, id protocol.NoteId, doc *note
 			Content: encoded,
 		}},
 		Origin:  origin,
-		Summary: strPtr(summary),
+		Summary: core.OptString(summary),
 	}, meta)
 	if err != nil {
 		return note.AsApiError(err)

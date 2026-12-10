@@ -4,8 +4,6 @@ package channel
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -15,6 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/db"
@@ -29,7 +28,7 @@ type Deps struct {
 	BeginTx       func(ctx context.Context) (*db.Tx, error)
 	Clock         kitcore.Clock
 	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
-	SyncSlices    func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices    feed.SyncFunc
 }
 
 // Service owns collaboration channels, threads, messages, reactions, pins,
@@ -41,7 +40,7 @@ type Service struct {
 	beginTx       func(ctx context.Context) (*db.Tx, error)
 	clock         kitcore.Clock
 	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
-	syncSlices    func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices    feed.SyncFunc
 	onNewMessage  func(ctx context.Context, msg protocol.ChatMessage)
 }
 
@@ -78,9 +77,7 @@ func (c *Service) nowMS() int64 {
 }
 
 func (c *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	if c.syncSlices != nil {
-		c.syncSlices(ctx, mask)
-	}
+	c.syncSlices.Sync(ctx, mask)
 }
 
 // SetOnNewMessage registers an orchestration hook fired after a message is persisted.
@@ -129,7 +126,7 @@ func rowToChannelWithRead(r store.ChannelRow, read *int64) protocol.Channel {
 		Root:        r.RootID,
 		RootNumber:  r.RootNumber,
 		Name:        r.Name,
-		Description: derefStr(r.Description),
+		Description: kitcore.DerefString(r.Description),
 		Repo:        r.Repo,
 		LastNumber:  r.LastNumber,
 		Replies:     r.ReplyCount,
@@ -208,7 +205,7 @@ func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (stri
 	}
 	caller := actor.From(ctx)
 	now := c.nowMS()
-	id := newID("ch")
+	id := kitcore.PrefixedID("ch")
 	if err := c.chRepo.CreateChannel(ctx, store.NewChannel{
 		ID:          id,
 		IsDefault:   false,
@@ -314,7 +311,7 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 	if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
 		senderName = strings.TrimSpace(*req.FromName)
 	}
-	msgID := newID("msg")
+	msgID := kitcore.PrefixedID("msg")
 	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -476,7 +473,7 @@ func (c *Service) MessageSearch(ctx context.Context, req protocol.MessageSearch)
 	}
 	rows, err := c.chRepo.SearchMessages(ctx, store.SearchParams{
 		Text:    q,
-		Channel: derefStr(req.Channel),
+		Channel: kitcore.DerefString(req.Channel),
 		Before:  math.MaxInt64,
 		N:       50,
 	})
@@ -775,15 +772,3 @@ func (c *Service) PreviewDelete(ctx context.Context, id string) (protocol.Previe
 	return protocol.Preview{Does: []string{fmt.Sprintf("Delete channel %q", id)}}, nil
 }
 
-func derefStr(p *string) string {
-	if p == nil {
-		return ""
-	}
-	return *p
-}
-
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return prefix + "_" + hex.EncodeToString(buf[:])
-}

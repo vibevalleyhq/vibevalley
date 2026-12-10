@@ -4,8 +4,6 @@ package issue
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"fmt"
 	"slices"
 	"strings"
@@ -15,6 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
+	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/store"
 	kitcore "vibevalley.dev/vibevalley/kit/core"
 	"vibevalley.dev/vibevalley/kit/db"
@@ -31,7 +30,7 @@ type Deps struct {
 	ListRepos         func(ctx context.Context) []protocol.RepoSummary
 	OnDone            func(ctx context.Context, iss protocol.Issue)
 	NextSeq           func(ctx context.Context) int64
-	SyncSlices        func(ctx context.Context, mask protocol.SliceMask)
+	SyncSlices        feed.SyncFunc
 }
 
 // Service manages board issues, comments, reviews, splits, and triage
@@ -47,7 +46,7 @@ type Service struct {
 	listRepos         func(ctx context.Context) []protocol.RepoSummary
 	onDone            func(ctx context.Context, iss protocol.Issue)
 	nextSeqFn         func(ctx context.Context) int64
-	syncSlices        func(ctx context.Context, mask protocol.SliceMask)
+	syncSlices        feed.SyncFunc
 	nextNum           atomic.Int64
 	triage            map[string]protocol.BacklogTriageSuggestion
 	dismissedTriage   map[string]bool
@@ -90,15 +89,7 @@ func (s *Service) nextSeq(ctx context.Context) int64 {
 }
 
 func (s *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
-	if s.syncSlices != nil {
-		s.syncSlices(ctx, mask)
-	}
-}
-
-func newID(prefix string) string {
-	var buf [8]byte
-	_, _ = rand.Read(buf[:])
-	return prefix + "_" + hex.EncodeToString(buf[:])
+	s.syncSlices.Sync(ctx, mask)
 }
 
 // List returns issues filtered by IssueFilter, newest first.
@@ -162,7 +153,7 @@ func (s *Service) Create(ctx context.Context, req protocol.IssueRequest) (protoc
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "issue title is required")
 	}
 	now := s.nowMS()
-	id := newID("iss")
+	id := kitcore.PrefixedID("iss")
 	num := s.nextNum.Add(1)
 	desc := ""
 	if req.Description != nil {
@@ -562,7 +553,7 @@ func (s *Service) Review(ctx context.Context, req protocol.IssueReviewInput) (pr
 			}
 			cleanFindings = append(cleanFindings, trimmed)
 			iss.Findings = append(iss.Findings, protocol.Finding{
-				Id:   newID("fnd"),
+				Id:   kitcore.PrefixedID("fnd"),
 				Text: trimmed,
 				At:   now,
 			})
@@ -589,7 +580,7 @@ func (s *Service) Review(ctx context.Context, req protocol.IssueReviewInput) (pr
 	}
 	if len(cleanFindings) > 0 && iss.Status != protocol.IssueStatusDone && iss.Status != protocol.IssueStatusCanceled {
 		_, _, _ = s.issueRepo.CreateComment(ctx, store.NewIssueComment{
-			ID:        newID("icm"),
+			ID:        kitcore.PrefixedID("icm"),
 			IssueID:   iss.Id,
 			Author:    actor.From(ctx).ActorRef(),
 			Body:      "Review findings:\n- " + strings.Join(cleanFindings, "\n- "),

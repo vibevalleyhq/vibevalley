@@ -55,8 +55,8 @@ type Service struct {
 	summaryCacheAt int64
 }
 
-// Open creates a Repo Service and ensures <workRoot>/repos exists.
-func Open(deps Deps) *Service {
+// Open initializes Repo Service, ensures <workRoot>/repos exists, and loads mounted repos from KV.
+func Open(ctx context.Context, deps Deps) *Service {
 	clk := deps.Clock
 	if clk == nil {
 		clk = core.SystemClock{}
@@ -74,7 +74,7 @@ func Open(deps Deps) *Service {
 		},
 	}
 	if svc.kv != nil {
-		if raw, ok, err := svc.kv.Get(context.Background(), "repo", "mounted"); err == nil && ok {
+		if raw, ok, err := svc.kv.Get(ctx, "repo", "mounted"); err == nil && ok {
 			var list []mountedRepo
 			if err := json.Unmarshal([]byte(raw), &list); err == nil {
 				for _, m := range list {

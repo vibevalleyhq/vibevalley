@@ -76,7 +76,7 @@ func (a *Service) TemplateInstall(ctx context.Context, req protocol.AgentTemplat
 	}
 	id := tpl.Id
 	if _, exists := a.getAgentLocked(id); exists {
-		id = newID(tpl.Id)
+		id = core.PrefixedID(tpl.Id)
 	}
 	ag := protocol.Agent{
 		Id:          id,
@@ -264,7 +264,7 @@ func (a *Service) SkillCreate(ctx context.Context, req protocol.Skill) (protocol
 	_ = ctx
 	id := strings.TrimSpace(req.Id)
 	if id == "" {
-		id = newID("skill")
+		id = core.PrefixedID("skill")
 	}
 	if !safeAgentFileID(id) {
 		return protocol.Skill{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "invalid skill id")
@@ -558,7 +558,7 @@ func (a *Service) MemoryCreate(ctx context.Context, req protocol.MemoryCreateInp
 		importance = *req.Importance
 	}
 	now := a.nowMS()
-	id := newID("mem")
+	id := core.PrefixedID("mem")
 	entry := store.NewMemory{
 		ID:         id,
 		Agent:      strings.TrimSpace(req.Agent),
