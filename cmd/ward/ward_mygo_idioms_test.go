@@ -19,8 +19,12 @@ func (s *Signal[T]) Set(v T) { s.v = v }
 func (s *Signal[T]) Get() T { return s.v }
 type Elem struct{}
 func (e Elem) Children(fn func()) Elem { return e }
+func (e Elem) Label(_ string) Elem { return e }
 func (e Elem) OnClick(fn func()) Elem { return e }
 func (e Elem) OnHover(fn func(bool)) Elem { return e }
+type MenuParts struct { Trigger Elem }
+func Row() Elem { return Elem{} }
+func MenuBase(_ *Signal[bool]) *MenuParts { return &MenuParts{} }
 func Dynamic(fn func()) {}
 func Show(cond func() bool, then func(), els ...func()) {}
 func TextInput(_ *Signal[string]) Elem { return Elem{} }
@@ -45,6 +49,8 @@ import (
 	myui "example.com/mygoi/fake/ui"
 )
 var pkgBundle = style.Of(style.Padding(4), style.Opacity(1))
+type PaperMenu struct { Trigger myui.Elem }
+func Menu(open *myui.Signal[bool]) *PaperMenu { return &PaperMenu{Trigger: myui.MenuBase(open).Trigger} }
 func ScrollContainer(body func()) myui.Elem { return myui.ScrollView().Children(body) }
 func PersistentScroll(body func()) { myui.Dynamic(body) }
 func BadDesignDynamic() {
@@ -83,6 +89,18 @@ func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool
 	el.OnHover(func(h bool) {
 		hovered.Set(h)
 	})
+	// Bad: design.Menu mounted outside Row().Children, Trigger configured inside
+	badMenu := design.Menu(hovered)
+	myui.Row().Children(func() {
+		badMenu.Trigger.Label("bad")
+	})
+	// Clean: design.Menu mounted inside Row().Children in the same closure as Trigger
+	var okMenu *design.PaperMenu
+	myui.Row().Children(func() {
+		okMenu = design.Menu(hovered)
+		okMenu.Trigger.Label("ok")
+	})
+	_ = okMenu
 }
 `)
 
@@ -99,6 +117,7 @@ func Render(q *myui.Signal[string], hovered *myui.Signal[bool], open func() bool
 		"no-scroll-in-dynamic",
 		"no-local-const-style-of",
 		"no-hover-signal-write",
+		"no-menu-trigger-scope-mismatch",
 		"no-retired-ui-path",
 	}
 	for _, r := range wantRules {

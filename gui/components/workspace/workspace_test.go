@@ -300,6 +300,27 @@ func TestSidebarFloatingMountPopoverAndSessionMenuZeroLayoutShift(t *testing.T) 
 	if !ok {
 		t.Fatalf("expected sidebar-session-row-sess-2")
 	}
+	sess1Row, ok := tester.Find("sidebar-session-row-sess-1")
+	if !ok {
+		t.Fatalf("expected sidebar-session-row-sess-1")
+	}
+	sess1Btn, ok := tester.Find("project-session-demo-0")
+	if !ok {
+		t.Fatalf("expected project-session-demo-0")
+	}
+	sess1More, ok := tester.Find("sidebar-session-more-sess-1")
+	if !ok {
+		t.Fatalf("expected sidebar-session-more-sess-1")
+	}
+	if sess1More.Y < sess1Row.Y || sess1More.Y+sess1More.H > sess1Row.Y+sess1Row.H {
+		t.Fatalf("expected session more trigger %+v to sit vertically inside session row %+v", sess1More, sess1Row)
+	}
+	if sess1More.X < sess1Btn.X+sess1Btn.W {
+		t.Fatalf("expected session more trigger %+v to sit to the right of session title button %+v", sess1More, sess1Btn)
+	}
+	if gap := sess2Before.Y - (sess1Row.Y + sess1Row.H); gap < 0 || gap > 8 {
+		t.Fatalf("expected sess-2 directly below sess-1 (gap=%.1f, sess1=%+v, sess2=%+v)", gap, sess1Row, sess2Before)
+	}
 
 	// 1. Opening Mount Local Repo opens as a floating Popover without pushing repo rows down.
 	if err := tester.Click("sidebar-add-repo"); err != nil {

@@ -440,7 +440,7 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 		})
 	}
 
-	menu := design.Menu(rowMenuOpen, p)
+	var menu *design.PaperMenu
 
 	myui.Row().
 		Label("sidebar-session-row-"+rowKey).
@@ -517,6 +517,7 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 					}
 				})
 
+			menu = design.Menu(rowMenuOpen, p)
 			menu.Trigger.
 				Label("sidebar-session-more-"+rowKey).
 				Tooltip(locales.ProjectsSessionActions()).
