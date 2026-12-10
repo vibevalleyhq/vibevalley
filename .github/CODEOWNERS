@@ -29,7 +29,7 @@
 /cmd/ward/ @vibevalleyhq/infra
 /ward.toml @vibevalleyhq/infra
 /ward.lock @vibevalleyhq/infra
-/justfile @vibevalleyhq/infra
+/Makefile @vibevalleyhq/infra
 /.github/ @vibevalleyhq/infra
 /docs/ @vibevalleyhq/infra
 /.agents/skills/ @vibevalleyhq/infra

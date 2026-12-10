@@ -24,7 +24,7 @@ flowchart LR
 
 ## 分层
 
-目录总览见 [AGENTS.md](../AGENTS.md#目录)。仓库全部采用纯 Go 1.27 + MyGo（坚守零 `import "C"`，桌面/服务端/CLI `CGO_ENABLED=0`，系统调用统一走 `purego`）+ macOS Swift 灵动岛（`apps/island`），遵循清晰的分层无环 DAG（`kit/*` 零业务依赖 ← `internal/protocol` ← `internal/game` ← `internal/core` ← `internal/note`/`media`/`agent` ← `internal/store` ← `internal/server`；`internal/*` 100% 无头零 `mygo`/零 `gui/*` 依赖；全部 `gui/*`、`internal/client` 与 `internal/cli` 禁止直接导入 `internal/store`），由 `cmd/ward` 在 `just check` 中静态校验。
+目录总览见 [AGENTS.md](../AGENTS.md#目录)。仓库全部采用纯 Go 1.27 + MyGo（坚守零 `import "C"`，桌面/服务端/CLI `CGO_ENABLED=0`，系统调用统一走 `purego`）+ macOS Swift 灵动岛（`apps/island`），遵循清晰的分层无环 DAG（`kit/*` 零业务依赖 ← `internal/protocol` ← `internal/game` ← `internal/core` ← `internal/note`/`media`/`agent` ← `internal/store` ← `internal/server`；`internal/*` 100% 无头零 `mygo`/零 `gui/*` 依赖；全部 `gui/*`、`internal/client` 与 `internal/cli` 禁止直接导入 `internal/store`），由 `cmd/ward` 在 `make check` 中静态校验。
 
 | 层 / 包 | 职责与边界 |
 |---|---|

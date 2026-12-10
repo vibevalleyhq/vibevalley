@@ -23,16 +23,22 @@ func TestPkgToolHelpers(t *testing.T) {
 		t.Fatalf("resolveTerminalLib = (%q, %q, %q, %v)", name, sha, dlURL, err)
 	}
 
-	// 2. resolveDefaultChannelVersion reads mygo.json
+	// 2. resolveChannelMeta reads mygo.json and maps channel -> bundle/id/version
 	mygoJSON := filepath.Join(dir, "mygo.json")
 	if err := os.WriteFile(mygoJSON, []byte(`{"version":"1.2.3"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := resolveDefaultChannelVersion(mygoJSON, "release"); err != nil || v != "1.2.3" {
-		t.Fatalf("release version = %q, %v", v, err)
+	if m, err := resolveChannelMeta(mygoJSON, "release"); err != nil || m.BundleName != "VibeValley" || m.BundleID != "dev.vibevalley.app" || m.DefaultVersion != "1.2.3" {
+		t.Fatalf("release meta = %+v, %v", m, err)
 	}
-	if v, err := resolveDefaultChannelVersion(mygoJSON, "beta"); err != nil || v != "1.2.3-beta.1" {
-		t.Fatalf("beta version = %q, %v", v, err)
+	if m, err := resolveChannelMeta(mygoJSON, "beta"); err != nil || m.BundleName != "VibeValley-Beta" || m.BundleID != "dev.vibevalley.app.beta" || m.DefaultVersion != "1.2.3-beta.1" {
+		t.Fatalf("beta meta = %+v, %v", m, err)
+	}
+	if m, err := resolveChannelMeta(mygoJSON, "alpha"); err != nil || m.BundleName != "VibeValley-Alpha" || m.BundleID != "dev.vibevalley.app.alpha" || m.DefaultVersion != "0.0.1-alpha.1" {
+		t.Fatalf("alpha meta = %+v, %v", m, err)
+	}
+	if _, err := resolveChannelMeta(mygoJSON, "nightly"); err == nil {
+		t.Fatalf("expected error for unsupported channel")
 	}
 
 	// 3. computeNextAlphaVersion

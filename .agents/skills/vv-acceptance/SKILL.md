@@ -19,8 +19,8 @@ description: 改完 VibeValley 接口、服务、表结构、开机流程、桌�
 
 ## 准备
 
-1. 跑最窄门禁：`go test ./internal/<pkg>/...`、`just check`（改动灵动岛加 `just island-test`）。
-2. 构建待验二进制：`just build`（产出纯 Go `CGO_ENABLED=0` 二进制）。
+1. 跑最窄门禁：`go test ./internal/<pkg>/...`、`make check`（改动灵动岛加 `make island-test`）。
+2. 构建待验二进制：`make build`（产出纯 Go `CGO_ENABLED=0` 二进制）。
 3. 补齐目标分册「准备」中的前置项。
 
 ## 步骤
@@ -34,7 +34,7 @@ description: 改完 VibeValley 接口、服务、表结构、开机流程、桌�
 ## 出错时
 
 - **启动失败/端口冲突**：检查独立 `VIBEVALLEY_HOME` 与空闲端口 `VIBEVALLEY_PORT`，查看 `$VIBEVALLEY_HOME/logs/`。
-- **行为仍是旧的**：确认已重新执行 `just build` 或 `just island-build`。
+- **行为仍是旧的**：确认已重新执行 `make build` 或 `make island-build`。
 
 ## 收拾
 

@@ -17,17 +17,18 @@ assets/ · design/ · docs/ · locales/ · tests/ · .agents/skills/
 ## 命令
 
 ```bash
-just check                                 # go vet + mygo i18n/vet + ward guard/modernize/docs/doctor + go test ./...
-just sqlc                                  # 生成 pkg/db/{sqlite,postgres}/generated sqlc 代码
-just build                                 # 编译全部 Go 二进制（CGO_ENABLED=0）
-just dev                                   # 启动 MyGo 桌面端
-just dev-server                            # 启动独立服务端
-just mobile-build-sim                      # 构建 iOS Simulator 移动端 .app
-just mobile-dev                            # 在 iOS 模拟器（默认 iPhone Duo）运行移动端
-just island-build                          # 构建 macOS Swift 灵动岛
-just island-test                           # 运行灵动岛单元测试
+make check                                 # lint（go vet + mygo i18n/vet + ward all）+ team 构建 + go test ./...
+make lint                                  # 仅跑静态检查（不跑单测）
+make sqlc                                  # 生成 pkg/db/{sqlite,postgres}/generated sqlc 代码
+make build                                 # 编译全部 Go 二进制（CGO_ENABLED=0）
+make dev                                   # 启动 MyGo 桌面端
+make dev-server                            # 启动独立服务端
+make mobile-build-sim                      # 构建 iOS Simulator 移动端 .app
+make mobile-dev                            # 在 iOS 模拟器（默认 iPhone Duo）运行移动端
+make island-build                          # 构建 macOS Swift 灵动岛
+make island-test                           # 运行灵动岛单元测试
 go test ./internal/<pkg>/...               # 单跑受影响 Go 包测试
-just --list --unsorted                     # 查看全部命令
+make help                                  # 查看全部命令
 ```
 
 ## 红线（仅留机检拦不住的约束）
@@ -38,7 +39,7 @@ just --list --unsorted                     # 查看全部命令
 - **先有概念，再有皮**：代码和接口用真实业务概念，种地隐喻只留在农场皮肤与游戏模块（[用语表](docs/README.md#用语)）。
 - **本地安全与密钥**：服务端默认仅听 `127.0.0.1`，执行会话只在工作区开工；`settings.json` 与真实密钥不进仓库、日志或文档。
 - **两败验前提，先问边界再开工**：同一门禁基于同一前提连败 2 次强制停手证伪前提；失败策略、并发重复或规模上限不清时先问用户。
-- **分层验收与双层 SSOT**：先跑最窄 `go test` 与 `just check`；分支与 PR 照 [vv-pr](.agents/skills/vv-pr/SKILL.md)。未上线规划放 Issue 看板，改行为同改 `docs/subsystems/`。
+- **分层验收与双层 SSOT**：先跑最窄 `go test` 与 `make check`；分支与 PR 照 [vv-pr](.agents/skills/vv-pr/SKILL.md)。未上线规划放 Issue 看板，改行为同改 `docs/subsystems/`。
 
 ## 路由
 

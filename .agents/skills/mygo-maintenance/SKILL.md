@@ -32,5 +32,5 @@ Check the pinned MyGo version before changing APIs: locate its source with `go l
 ## Verification
 
 - Reproduce UI bugs with `ui.NewTester`: simulate clicks/keys/shortcuts, advance virtual time with `Advance` (never `time.Sleep`), test mount/unmount cycles, and assert `tt.Untracked()` and `tt.StaticEffects()` are empty.
-- Run targeted tests plus `just mygo-vet`, `just i18n-check`, and `CGO_ENABLED=0 go test ./...` (and `CGO_ENABLED=1 go test -race` when touching shared state).
-- For upgrades, preview with `mygo migrate-ui .`, apply with `-write`, resolve `// TODO(mygo 1.0)` markers, and rerun `just mygo-vet` and UI tests.
+- Run targeted tests plus `make mygo-vet`, `make i18n-check`, and `CGO_ENABLED=0 go test ./...` (and `CGO_ENABLED=1 go test -race` when touching shared state).
+- For upgrades, preview with `mygo migrate-ui .`, apply with `-write`, resolve `// TODO(mygo 1.0)` markers, and rerun `make mygo-vet` and UI tests.

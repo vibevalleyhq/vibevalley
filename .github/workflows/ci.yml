@@ -1,5 +1,5 @@
 # Fast Linux PR CI for the pure-Go codebase.
-# macOS Swift Island (`just island-test`) and full race-detector sweeps (`CGO_ENABLED=1 go test -race ./...`)
+# macOS Swift Island (`make island-test`) and full race-detector sweeps (`CGO_ENABLED=1 go test -race ./...`)
 # are verified locally on macOS so PR checks stay fast without waiting on macOS runner queues.
 name: ci
 

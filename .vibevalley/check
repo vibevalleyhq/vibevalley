@@ -11,4 +11,4 @@ for key in $(env | cut -d= -f1); do
     esac
 done
 
-just check && just island-test
+make check && make island-test

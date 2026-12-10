@@ -51,8 +51,6 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - uses: extractions/setup-just@v2
-
       - name: Determine version and channel
         id: meta
         env:
@@ -113,7 +111,7 @@ jobs:
 
       - name: Package macOS .app bundle
         run: |
-          just package-mac "${{ steps.meta.outputs.channel }}" "${{ steps.meta.outputs.version }}" "${{ steps.meta.outputs.update_feed }}"
+          make package-mac CHANNEL="${{ steps.meta.outputs.channel }}" VERSION="${{ steps.meta.outputs.version }}" UPDATE_FEED="${{ steps.meta.outputs.update_feed }}"
           APP_DIR="dist/${{ steps.meta.outputs.bundle_name }}.app"
           test -f "${APP_DIR}/Contents/Resources/libghostty-vt.dylib"
           codesign --verify --deep --strict "${APP_DIR}"
@@ -130,7 +128,7 @@ jobs:
           ZIP_PATH: dist/${{ steps.meta.outputs.zip_name }}
         run: |
           if [ -z "${APPLE_DEVELOPER_CERT_P12}" ] || [ -z "${APPLE_SIGNING_IDENTITY}" ]; then
-            echo "Developer ID signing secrets not configured; keeping ad-hoc signature from just package-mac."
+            echo "Developer ID signing secrets not configured; keeping ad-hoc signature from make package-mac."
             exit 0
           fi
 

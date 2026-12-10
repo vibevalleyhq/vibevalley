@@ -4,14 +4,14 @@
 
 ## 跑起来
 
-前置：Go `1.27.3`（照 `go.mod`）、[`just`](https://github.com/casey/just)（`brew install just`）；在 macOS 上构建灵动岛需 Xcode / Swift 6。执行会话使用本机已登录的环境（Claude Code、Codex、ACP），内置环境与主助手只需 DeepSeek 密钥。
+前置：Go `1.27.3`（照 `go.mod`）、GNU `make`（系统自带）；在 macOS 上构建灵动岛需 Xcode / Swift 6。执行会话使用本机已登录的环境（Claude Code、Codex、ACP），内置环境与主助手只需 DeepSeek 密钥。
 
 ```bash
 go mod download                             # 预拉取 Go 依赖（新 worktree 可直接跑 .vibevalley/setup）
-just dev                                    # 启动 MyGo 原生桌面端（内嵌服务端，dev 默认 127.0.0.1:8790）
-just dev-server                             # 独立服务端（dev 8790 / release 8787）
+make dev                                    # 启动 MyGo 原生桌面端（内嵌服务端，dev 默认 127.0.0.1:8790）
+make dev-server                             # 独立服务端（dev 8790 / release 8787）
 go run ./cmd/vibevalley-cli doctor          # 命令行检查服务端、切片流与环境
-just island-test                            # 运行 macOS Swift 灵动岛单元测试
+make island-test                            # 运行 macOS Swift 灵动岛单元测试
 ```
 
 - **通道与目录**：端口与数据目录按发布通道隔离：`release`（`8787` / `~/.vibevalley`）、`beta`（`8788` / `~/.vibevalley-beta`）、`alpha`（`8789` / `~/.vibevalley-alpha`）、`dev`（`8790` / `~/.vibevalley-dev`），可用 `VIBEVALLEY_CHANNEL`/`VIBEVALLEY_PORT`/`VIBEVALLEY_HOME` 覆盖。空间默认 `~/vibevalley-dev`（`VIBEVALLEY_WORK_ROOT`，含 `repos/` 与 `worktrees/`）（[客户端](subsystems/app.md)、[设置和配置](subsystems/setting.md)）。
@@ -23,35 +23,36 @@ just island-test                            # 运行 macOS Swift 灵动岛单元
 
 ```bash
 go test ./internal/<pkg>/...                # 单跑受影响 Go 包测试
-just check                                  # go vet + mygo i18n/vet + ward guard/modernize + go test ./...
+make check                                  # lint（go vet + mygo i18n/vet + ward all）+ team 构建 + go test ./...
+make lint                                   # 仅跑静态检查（不跑单测）
 go run ./cmd/ward docs                      # 校验文档链接、锚点、AGENTS.md 目录、Skill 预算与遗留词
-just race                                   # CGO_ENABLED=1 go test -race ./...
-just build                                  # CGO_ENABLED=0 编译全部 4 个 Go 二进制
-just island-build && just island-test       # 构建与测试 macOS Swift 灵动岛
+make race                                   # CGO_ENABLED=1 go test -race ./...
+make build                                  # CGO_ENABLED=0 编译全部 Go 二进制
+make island-build && make island-test       # 构建与测试 macOS Swift 灵动岛
 ```
 
 | 门禁 | 检查内容 |
 |---|---|
 | `go vet ./...` & `mygo vet .` | Go 静态分析与 MyGo UI 信号/视图规则检查 |
-| `mygo i18n check -generated .` | 校验 `locales/{en,zh-Hans}.json` 与 `locales/catalog_gen.go` 同步（修改词典后跑 `just i18n-gen`） |
+| `mygo i18n check -generated .` | 校验 `locales/{en,zh-Hans}.json` 与 `locales/catalog_gen.go` 同步（修改词典后跑 `make i18n-gen`） |
 | `go run ./cmd/ward guard` | 分层无环 DAG、`CGO_ENABLED=0`、边界强类型等架构护栏 |
 | `go run ./cmd/ward modernize` | Go 现代化写法检查（`strings.CutSuffix`、`maps.Copy`、`strings.SplitSeq` 等） |
 | `go run ./cmd/ward docs` | 本地 Markdown 断链与 `#anchor`、`AGENTS.md` 目录准确性、Skill 字节预算与文档遗留栈词禁令 |
-| `just race` & CI 矩阵 | `CGO_ENABLED=1 go test -race ./...`、`go build -tags team ./...`、`GOOS=linux go build ./...`、`govulncheck`（见 [ci.yml](../.github/workflows/ci.yml)） |
+| `make race` & CI 矩阵 | `CGO_ENABLED=1 go test -race ./...`、`go build -tags team ./...`、`GOOS=linux go build ./...`、`govulncheck`（见 [ci.yml](../.github/workflows/ci.yml)） |
 
-- **Worktree 自举脚本**：新开隔离 worktree 运行 [`.vibevalley/setup`](../.vibevalley/setup)（`go mod download`），交付前运行 [`.vibevalley/check`](../.vibevalley/check)（清理宿主机环境变量后执行 `just check && just island-test`）。
+- **Worktree 自举脚本**：新开隔离 worktree 运行 [`.vibevalley/setup`](../.vibevalley/setup)（`go mod download`），交付前运行 [`.vibevalley/check`](../.vibevalley/check)（清理宿主机环境变量后执行 `make check && make island-test`）。
 
 ## 发版与 macOS 打包
 
-`justfile` 提供统一的纯 Go + Swift `.app` 打包脚本（自动捆绑 `libghostty-vt.dylib`、生成 `AppIcon.icns` 与 `Info.plist`）：
+`Makefile` 与 `scripts/package-mac.sh` 提供统一的纯 Go + Swift `.app` 打包脚本（Go 与 Swift 并行编译，自动捆绑 `libghostty-vt.dylib`、生成 `AppIcon.icns` 与 `Info.plist`）：
 
 ```bash
-just package-mac release 0.9.0              # 打包 dist/VibeValley.app
-just install-mac alpha                      # 打包并安装 /Applications/VibeValley-Alpha.app
-just alpha                                  # 生成本地 alpha 包与 ~/.vibevalley-alpha/updates/release.json
+make package-mac CHANNEL=release VERSION=0.9.0  # 打包 dist/VibeValley.app
+make install-mac CHANNEL=alpha                  # 打包并安装 /Applications/VibeValley-Alpha.app
+make alpha                                      # 生成本地 alpha 包与 ~/.vibevalley-alpha/updates/release.json
 ```
 
-推送 `v*` 标签会触发 [release.yml](../.github/workflows/release.yml)：先跑 Go + Swift 测试，再经 `just package-mac` 打包 `.app`（包含 `libghostty-vt.dylib`），在配置 Developer ID 密钥时自动签名、Apple `notarytool` 公证并 `stapler` 装订，生成 `SHA512SUMS.txt` 与 `release.json` 后发布 GitHub Release。
+推送 `v*` 标签会触发 [release.yml](../.github/workflows/release.yml)：先跑 Go + Swift 测试，再打包 `.app`（包含 `libghostty-vt.dylib`），在配置 Developer ID 密钥时自动签名、Apple `notarytool` 公证并 `stapler` 装订，生成 `SHA512SUMS.txt` 与 `release.json` 后发布 GitHub Release。
 
 ## 分支、提交和 PR
 
@@ -65,7 +66,7 @@ just alpha                                  # 生成本地 alpha 包与 ~/.vibev
 - **协议契约**：修改 `internal/protocol/` 下的结构体与 `endpoints.go`，服务端 `internal/server/router.go` 保持穷尽分发，并同步 `tests/compat/` 契约测试。
 - **纯规则**：放 `internal/core/` 或所属领域包，在同包 `*_test.go` 覆盖边界与并发场景。
 - **数据库表与迁移**：统一修改 `internal/store/migrations.go` 与对应服务文件，禁止在业务域维护内存影子库或侧车 JSON。
-- **双语词典**：修改 `locales/en.json` 与 `locales/zh-Hans.json` 后执行 `just i18n-gen && just i18n-check`。
+- **双语词典**：修改 `locales/en.json` 与 `locales/zh-Hans.json` 后执行 `make i18n-gen && make i18n-check`。
 
 ## 命令行快速用法
 
@@ -84,4 +85,4 @@ go run ./cmd/vibevalley-cli debug call Shell.getState '{}' --json
 
 ## 素材与图标
 
-原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/`；3D Low-Poly 农场由纯 Go `gui/engine` 实时渲染，`AppIcon.icns` 在 `just package-mac` 时从 `assets/brand/appicon-<channel>.png` 生成。
+原始品牌与图标素材在独立仓库 `vibevalley-assets`（同级目录或 `VIBEVALLEY_ASSETS_REPO`），用 `design/sync-assets.sh`（`--all` / `--with-avatars`）同步轻量成品到 `assets/`；3D Low-Poly 农场由纯 Go `gui/engine` 实时渲染，`AppIcon.icns` 在 `make package-mac` 时从 `assets/brand/appicon-<channel>.png` 生成。

@@ -1328,7 +1328,7 @@
   "settingsUpdateChecking": "正在检查更新…",
   "settingsUpdateDownloading": "正在下载更新…",
   "settingsUpdateFeed": "更新源：",
-  "settingsUpdateFeedUnconfigured": "未配置（使用 just install-mac alpha 安装或设置 VIBEVALLEY_UPDATE_FEED）",
+  "settingsUpdateFeedUnconfigured": "未配置（使用 make install-mac CHANNEL=alpha 安装或设置 VIBEVALLEY_UPDATE_FEED）",
   "settingsUpdateInstalling": "正在准备重启安装…",
   "settingsUpdateManualHint": "当前安装位置无法原地替换，请手动更新。",
   "settingsUpdateNotes": "更新日志",

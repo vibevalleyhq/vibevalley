@@ -18,7 +18,7 @@
    ```bash
    go test -count=1 ./internal/media/... ./internal/note/... ./internal/server/domains/... ./internal/server/storage/...
    CGO_ENABLED=1 go test -race ./internal/note/... ./internal/server/domains/...
-   just check
+   make check
    ```
 
 2. **隔离接口链路**：按 [server.md](server.md) 启动隔离服务端，执行 `vibevalley-cli attachment upload <测试文件> --json` 与 `vibevalley-cli attachment get <id> -o /tmp/out.bin`，确认 SHA-256 一致且 `--dry-run` 不会真正上传。

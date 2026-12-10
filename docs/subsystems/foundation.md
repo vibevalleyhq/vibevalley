@@ -14,7 +14,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `go.mod`、`justfile`、`cmd/ward/`、`ward.toml` | Go 1.27 单模块配置、任务入口与静态治理引擎（`guard`/`doctor`/`modernize`/`docs`） |
+| `go.mod`、`Makefile`、`cmd/ward/`、`ward.toml` | Go 1.27 单模块配置、任务入口与静态治理引擎（`guard`/`doctor`/`modernize`/`docs`） |
 | `kit/`、`internal/protocol/`、`internal/store/` | Ring 0 通用框架（[kit](kit.md)）、强类型协议契约与双后端持久化服务 |
 | `internal/server/{app,router}.go`、`internal/core/` | 不可变组合根、薄路由与中英双语词典/纯投影 |
 | `locales/`、`assets/`、`apps/island/` | 中英翻译表、内置模板/音频/像素素材与 macOS Swift 灵动岛 |
@@ -64,6 +64,6 @@ flowchart TD
 
 ## 怎么验证
 
-- `just check`（涵盖 `go vet`、`go run ./cmd/ward guard`、`go test ./...`）
+- `make check`（涵盖 `go vet`、`mygo i18n/vet`、`ward all --strict`、`go build -tags team`、`go test ./...`）
 - `go run ./cmd/ward doctor`、`go run ./cmd/ward modernize`
-- `just build`、`just island-test`
+- `make build`、`make island-test`

@@ -24,7 +24,7 @@
 
 ## 8.4 提交前自查清单
 
-- [ ] **静态护栏与测试**：跑 `just check`（覆盖 `go vet`、`go run ./cmd/ward guard`、`go test ./...`）与受影响包窄测试 `go test ./gui/design/... ./gui/desktop/...`。
-- [ ] **构建与灵动岛**：跑 `just build`；改灵动岛同步跑 `just island-build` 与 `just island-test`。
+- [ ] **静态护栏与测试**：跑 `make check`（覆盖 `go vet`、`mygo vet`、`ward all --strict`、`go test ./...`）与受影响包窄测试 `go test ./gui/design/... ./gui/desktop/...`。
+- [ ] **构建与灵动岛**：跑 `make build`；改灵动岛同步跑 `make island-build` 与 `make island-test`。
 - [ ] **文档核对**：行为或视觉规则变更同步更新 `docs/subsystems/` 与 `docs/design/`，跑 `go run ./cmd/ward docs`。
 - [ ] **双主题 VDP 截图**：按 [应用验收](../../.agents/skills/vv-acceptance/references/app.md) 在隔离实例跑 VDP 截图，核验浅/深双主题与窄窗无截断、遮挡或表面失真。
