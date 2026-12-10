@@ -25,7 +25,7 @@
 flowchart TD
   Kit["kit/: core · net · db · vfs · term · oar · agent · ui · pixel · gfx · crdt · ..."] --> L0["L0 Pure Core: internal/protocol · internal/core · internal/env"]
   L0 --> L1["L1 Product Domains: internal/agent · media · note · rich · workspace"]
-  L1 --> L2["L2 Store: internal/store (SQLite WAL / PostgreSQL)"]
+  L1 --> L2["L2 Store: internal/store (SQLite WAL)"]
   L2 --> L3["L3 Hosts: internal/server · internal/cli · gui/* · cmd/*"]
 ```
 
@@ -39,7 +39,7 @@ flowchart TD
 ### 契约规则和数据库
 
 - **单一 Go 协议真源**：`internal/protocol/` 定义全部 HTTP/SSE/桥接/宿主请求响应结构体、端点表与统一 `Envelope`；进程内桥直传强类型结构零 JSON 往返，远程门与 CLI 共享同一套解码器；Swift 灵动岛仅消费极简局部状态协议。
-- **双后端 SQL（SQLite + PostgreSQL）**：`kit/db` + `internal/store` 共用 `Database`；默认内嵌纯 Go SQLite（WAL + 单写连接串行写），`-tags team` 并配置 `VIBEVALLEY_DATABASE_URL` 切 PostgreSQL；启动期 `verify.go` 核验表结构。
+- **SQLite 单库底座**：`pkg/db` + `internal/store` 共用 `Database`；内嵌纯 Go SQLite（WAL + 单写连接串行写 + 读连接池），可通过 `VIBEVALLEY_DATABASE_URL` 指定 SQLite 路径；启动期 `verify.go` 核验表结构。
 
 ### 测试金字塔
 
@@ -59,11 +59,11 @@ flowchart TD
 ## 为什么这样
 
 - **纯 Go 1.27 + `CGO_ENABLED=0` 单栈**：服务端、CLI、MyGo GPU 桌面端与治理工具共享同一套类型与编译器，消除跨语言 FFI/契约生成漂移，交叉编译与增量构建极快。
-- **单一 `internal/store` 独占表定义**：集中管迁移（`pkg/db/{sqlite,postgres}/migrations/*.up.sql`，含 `0009` 团队用户/令牌/邀请/私有频道策略表）、事务与 `sqlc` 强类型查询边界，杜绝业务域各自拼 SQL 导致的状态漂移。
+- **单一 `internal/store` 独占表定义**：集中管迁移（`internal/store/sqlite/migrations/*.up.sql`，含 `0009` 团队用户/令牌/邀请/私有频道策略表）、事务与 `sqlc` 强类型查询边界，杜绝业务域各自拼 SQL 导致的状态漂移。
 - **模型提示仅留中文**：省去双语提示调优与评测漂移。
 
 ## 怎么验证
 
-- `make check`（涵盖 `go vet`、`mygo i18n/vet`、`ward all --strict`、`go build -tags team`、`go test ./...`）
+- `make check`（涵盖 `go vet`、`mygo i18n/vet`、`ward all --strict`、`go test ./...`）
 - `go run ./cmd/ward doctor`、`go run ./cmd/ward modernize`
 - `make build`、`make island-test`

@@ -9,15 +9,6 @@ sql:
         out: "internal/store/sqlite/generated"
         sql_package: "database/sql"
         emit_empty_slices: true
-  - engine: "postgresql"
-    schema: "internal/store/postgres/schema.sql"
-    queries: "internal/store/postgres/queries"
-    gen:
-      go:
-        package: "postgresgen"
-        out: "internal/store/postgres/generated"
-        sql_package: "database/sql"
-        emit_empty_slices: true
   - engine: "sqlite"
     schema: "internal/store/sqlite/client/schema.sql"
     queries: "internal/store/sqlite/client/queries"

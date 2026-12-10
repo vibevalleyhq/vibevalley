@@ -24,4 +24,4 @@ VibeValley 全仓库为纯 Go 1.27 + MyGo，坚守 `CGO_ENABLED=0`（系统底�
 ## 4. `CGO_ENABLED=0` 与条件编译
 
 - 生产构建默认 `CGO_ENABLED=0`，由 `cmd/ward` 静态检查。
-- 仅在 `//go:build team` 下启用 `pgx` PostgreSQL 驱动；非 macOS 文件监听走 `fsnotify` 条件编译，CI 同步校验 `go build -tags team ./...` 与 `GOOS=linux go build ./...`。
+- 非 macOS 文件监听走 `fsnotify` 条件编译，CI 同步校验 `GOOS=linux go build ./...`。

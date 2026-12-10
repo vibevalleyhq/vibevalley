@@ -143,7 +143,7 @@ func (s *Store) emitTelemetry(ev TelemetryEvent) {
 	}
 }
 
-// BackendKind returns the backend identifier ("memory", "jsonl", "sqlite", "postgres", or custom).
+// BackendKind returns the backend identifier ("memory", "jsonl", "sqlite", or custom).
 func (s *Store) BackendKind() string { return s.backend.Kind() }
 
 // IsReadOnly reports whether the underlying backend is open read-only.

@@ -260,7 +260,7 @@ func TestDurableIDGenerationAndTypedErrors(t *testing.T) {
 	}
 }
 
-func TestSQLQueryBuilderRendersSQLiteAndPostgresDialects(t *testing.T) {
+func TestSQLQueryBuilderRendersSQLiteDialect(t *testing.T) {
 	spec := NewQuerySpec().
 		WhereEq("conversation_id", TextFilter("conv-1")).
 		WhereInStrings("status", []string{"pending", "running"}).
@@ -283,20 +283,6 @@ func TestSQLQueryBuilderRendersSQLiteAndPostgresDialects(t *testing.T) {
 	}
 	if !strings.HasSuffix(sqliteSQL.sql, `ORDER BY "created_at_ms" DESC, "id" DESC LIMIT 11`) {
 		t.Fatalf("unexpected sqlite suffix: %s", sqliteSQL.sql)
-	}
-
-	pgSQL, postPG, err := buildSQLQuery(&taskSchema, prepared, db.BackendPostgres)
-	if err != nil {
-		t.Fatalf("buildSQLQuery postgres: %v", err)
-	}
-	if postPG {
-		t.Fatalf("expected postPG=false")
-	}
-	if !strings.Contains(pgSQL.sql, `FROM "durable_task" WHERE "conversation_id" = $1 AND "status" IN ($2, $3)`) {
-		t.Fatalf("unexpected postgres sql: %s", pgSQL.sql)
-	}
-	if !strings.HasSuffix(pgSQL.sql, `ORDER BY "created_at_ms" DESC, "id" DESC LIMIT 11`) {
-		t.Fatalf("unexpected postgres suffix: %s", pgSQL.sql)
 	}
 
 	// Signal spec When toggle

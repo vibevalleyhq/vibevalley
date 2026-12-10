@@ -17,7 +17,7 @@
 | **Pkg** | 零业务、零 `internal/` 依赖的通用基础库 | `pkg/*`（`core`、`db`、`net`、`oar`、`agent`、`featureflags`、`crdt` 等） |
 | **Protocol** | 跨端与落盘的强类型数据结构、端点与错误契约（零 IO） | `internal/protocol` |
 | **Rule** | 零 DB、零 IO、纯确定性业务规则与投影算法（只写纯函数，不建 `*Service`） | `internal/core` · `internal/game` |
-| **Store** | 37 张 SQLite/PG 表的原子读写、迁移与事务（唯一持久化真源，不叫 `Repo`） | `internal/store`（含 `sqlite/`、`postgres/` 生成代码） |
+| **Store** | 37 张 SQLite 表的原子读写、迁移与事务（唯一持久化真源，不叫 `Repo`） | `internal/store`（含 `sqlite/` 生成代码） |
 | **Engine** | 封装文件、媒体、协议或运行机能力的无 DB 独立引擎 | `internal/{note,media,agent}` |
 | **Service** | 单域有状态业务服务（`New(deps)` 零 IO 纯构造；`Open(ctx, deps)` 打开外部状态/种子化；同层零互导） | `internal/server/svc/*` |
 | **Projector / App / Gateway** | 唯一的 L4 扇入层：6 路只读投影、组合根 `app.go`、跨域编排与 HTTP/SSE/MCP 门 | `internal/server/` + `gateway/` |

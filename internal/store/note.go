@@ -6,8 +6,8 @@ import (
 	"sort"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // NoteService provides dual-backend persistence for all 5 note tables
@@ -26,11 +26,7 @@ func getNoteImpl(ctx context.Context, exec db.Executor, id string) (*NoteRow, er
 		row sqlitegen.Note
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgNoteGet(ctx, exec, id)
-	} else {
-		row, err = sqliteQ(exec).NoteGet(ctx, id)
-	}
+	row, err = sqliteQ(exec).NoteGet(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -46,33 +42,21 @@ func getNoteImpl(ctx context.Context, exec db.Executor, id string) (*NoteRow, er
 
 func setNoteSeqExec(ctx context.Context, exec db.Executor, id string, seq, at int64) error {
 	arg := sqlitegen.NoteSetSeqParams{Seq: seq, UpdatedAt: at, ID: id}
-	if isPostgres(exec) {
-		return wrapErr("note.update.seq", pgNoteSetSeq(ctx, exec, arg))
-	}
 	return wrapErr("note.update.seq", sqliteQ(exec).NoteSetSeq(ctx, arg))
 }
 
 func setNoteTitleExec(ctx context.Context, exec db.Executor, id, title string, at int64) error {
 	arg := sqlitegen.NoteSetTitleParams{Title: title, UpdatedAt: at, ID: id}
-	if isPostgres(exec) {
-		return wrapErr("note.update.title", pgNoteSetTitle(ctx, exec, arg))
-	}
 	return wrapErr("note.update.title", sqliteQ(exec).NoteSetTitle(ctx, arg))
 }
 
 func setNoteVersionExec(ctx context.Context, exec db.Executor, id string, version, at int64) error {
 	arg := sqlitegen.NoteSetVersionParams{Version: version, UpdatedAt: at, ID: id}
-	if isPostgres(exec) {
-		return wrapErr("note.update.version", pgNoteSetVersion(ctx, exec, arg))
-	}
 	return wrapErr("note.update.version", sqliteQ(exec).NoteSetVersion(ctx, arg))
 }
 
 func setNoteInTreeExec(ctx context.Context, exec db.Executor, id string, inTree bool, at int64) error {
 	arg := sqlitegen.NoteSetInTreeParams{InTree: inTree, UpdatedAt: at, ID: id}
-	if isPostgres(exec) {
-		return wrapErr("note.update.in_tree", pgNoteSetInTree(ctx, exec, arg))
-	}
 	return wrapErr("note.update.in_tree", sqliteQ(exec).NoteSetInTree(ctx, arg))
 }
 
@@ -86,9 +70,6 @@ func setNotePreviewExec(ctx context.Context, exec db.Executor, id string, previe
 		previewNS = sql.NullString{String: encoded, Valid: true}
 	}
 	arg := sqlitegen.NoteSetPreviewParams{PreviewJson: previewNS, UpdatedAt: at, ID: id}
-	if isPostgres(exec) {
-		return wrapErr("note.update.preview_json", pgNoteSetPreview(ctx, exec, arg))
-	}
 	return wrapErr("note.update.preview_json", sqliteQ(exec).NoteSetPreview(ctx, arg))
 }
 
@@ -108,9 +89,6 @@ func addNoteImpl(ctx context.Context, exec db.Executor, params NewNote) error {
 		Version: params.Version, Seq: 0, HumanTouchedPaths: "[]",
 		CreatedAt: params.CreatedAt, UpdatedAt: params.CreatedAt,
 	}
-	if isPostgres(exec) {
-		return wrapErr("note.add", pgNoteInsert(ctx, exec, arg))
-	}
 	return wrapErr("note.add", sqliteQ(exec).NoteInsert(ctx, arg))
 }
 
@@ -120,17 +98,11 @@ func addNoteVersionImpl(ctx context.Context, exec db.Executor, params NewVersion
 		Note: sql.NullString{String: params.Note, Valid: true},
 		ByID: params.ByID, ByName: params.ByName, CreatedAt: params.CreatedAt,
 	}
-	if isPostgres(exec) {
-		return wrapErr("note.add_version", pgNoteInsertVersion(ctx, exec, arg))
-	}
 	return wrapErr("note.add_version", sqliteQ(exec).NoteInsertVersion(ctx, arg))
 }
 
 func upsertCollabSnapshotImpl(ctx context.Context, exec db.Executor, noteID string, snapshot []byte, updatedAt int64) error {
 	arg := sqlitegen.NoteUpsertCollabSnapshotParams{NoteID: noteID, Snapshot: snapshot, UpdatedAt: updatedAt}
-	if isPostgres(exec) {
-		return wrapErr("note.upsert_collab_snapshot", pgNoteUpsertCollabSnapshot(ctx, exec, arg))
-	}
 	return wrapErr("note.upsert_collab_snapshot", sqliteQ(exec).NoteUpsertCollabSnapshot(ctx, arg))
 }
 
@@ -153,9 +125,6 @@ func addFileChangeImpl(ctx context.Context, exec db.Executor, noteID string, seq
 		NoteID: noteID, Seq: seq, BatchID: nullString(frontiers),
 		Actor: actor, Targets: targetsStr, Payload: payloadStr, CreatedAt: createdAt,
 	}
-	if isPostgres(exec) {
-		return wrapErr("note.add_file_change", pgNoteInsertFileChange(ctx, exec, arg))
-	}
 	return wrapErr("note.add_file_change", sqliteQ(exec).NoteInsertFileChange(ctx, arg))
 }
 
@@ -166,9 +135,6 @@ func resolveSuggestionImpl(ctx context.Context, exec db.Executor, id string, sta
 		ResolvedBy: sql.NullString{String: by, Valid: true},
 		ID:         id,
 	}
-	if isPostgres(exec) {
-		return wrapErr("note.resolve_suggestion", pgNoteResolveSuggestion(ctx, exec, arg))
-	}
 	return wrapErr("note.resolve_suggestion", sqliteQ(exec).NoteResolveSuggestion(ctx, arg))
 }
 
@@ -178,11 +144,7 @@ func listLinkedNotesImpl(ctx context.Context, exec db.Executor, sourceKind proto
 		linkedIDs []string
 		err       error
 	)
-	if isPostgres(exec) {
-		linkedIDs, err = pgNoteListLinkedIDs(ctx, exec, arg)
-	} else {
-		linkedIDs, err = sqliteQ(exec).NoteListLinkedIDs(ctx, arg)
-	}
+	linkedIDs, err = sqliteQ(exec).NoteListLinkedIDs(ctx, arg)
 	if err != nil {
 		return nil, wrapErr("note.list_linked.ids", err)
 	}
@@ -191,9 +153,6 @@ func listLinkedNotesImpl(ctx context.Context, exec db.Executor, sourceKind proto
 	}
 
 	out, err := queryChunked(linkedIDs, func(chunk []string) ([]NoteRow, error) {
-		if isPostgres(exec) {
-			return pgNoteListByIDs(ctx, exec, chunk, noteType)
-		}
 		rows, err := sqliteQ(exec).NoteListByIDs(ctx, sqlitegen.NoteListByIDsParams{
 			Ids: chunk, NoteType: optNoteTypeAny(noteType),
 		})
@@ -235,11 +194,7 @@ func (s *NoteService) Versions(ctx context.Context, noteID string) ([]VersionRow
 		rows []sqlitegen.NoteVersion
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgNoteListVersions(ctx, exec, noteID)
-	} else {
-		rows, err = sqliteQ(exec).NoteListVersions(ctx, noteID)
-	}
+	rows, err = sqliteQ(exec).NoteListVersions(ctx, noteID)
 	if err != nil {
 		return nil, wrapErr("note.versions", err)
 	}
@@ -257,11 +212,7 @@ func (s *NoteService) Version(ctx context.Context, noteID string, version int64)
 		row sqlitegen.NoteVersion
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgNoteGetVersion(ctx, exec, arg)
-	} else {
-		row, err = sqliteQ(exec).NoteGetVersion(ctx, arg)
-	}
+	row, err = sqliteQ(exec).NoteGetVersion(ctx, arg)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -280,11 +231,7 @@ func (s *NoteService) VersionsByNoteIDs(ctx context.Context, noteIDs []string) (
 			rows []sqlitegen.NoteVersion
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgNoteListVersionsByNoteIDs(ctx, exec, chunk)
-		} else {
-			rows, err = sqliteQ(exec).NoteListVersionsByNoteIDs(ctx, chunk)
-		}
+		rows, err = sqliteQ(exec).NoteListVersionsByNoteIDs(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("note.versions_by_note_ids", err)
 		}
@@ -318,9 +265,6 @@ func (s *NoteService) AddSuggestion(ctx context.Context, sug StoredSuggestion) e
 		StartOffset: startOff, EndOffset: endOff, CreatedAt: sug.Wire.CreatedAt,
 	}
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return wrapErr("note.add_suggestion", pgNoteInsertSuggestion(ctx, exec, arg))
-	}
 	return wrapErr("note.add_suggestion", sqliteQ(exec).NoteInsertSuggestion(ctx, arg))
 }
 
@@ -334,11 +278,7 @@ func (s *NoteService) StoredSuggestion(ctx context.Context, id string) (*StoredS
 		row sqlitegen.NoteSuggestion
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgNoteGetSuggestion(ctx, exec, id)
-	} else {
-		row, err = sqliteQ(exec).NoteGetSuggestion(ctx, id)
-	}
+	row, err = sqliteQ(exec).NoteGetSuggestion(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -358,13 +298,9 @@ func (s *NoteService) StoredSuggestions(ctx context.Context, noteID string, limi
 		rows []sqlitegen.NoteSuggestion
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgNoteListSuggestions(ctx, exec, noteID, limit)
-	} else {
-		rows, err = sqliteQ(exec).NoteListSuggestions(ctx, sqlitegen.NoteListSuggestionsParams{
-			NoteID: noteID, Limit: int64(limit),
-		})
-	}
+	rows, err = sqliteQ(exec).NoteListSuggestions(ctx, sqlitegen.NoteListSuggestionsParams{
+		NoteID: noteID, Limit: int64(limit),
+	})
 	if err != nil {
 		return nil, wrapErr("note.stored_suggestions", err)
 	}
@@ -385,11 +321,7 @@ func (s *NoteService) CollabSnapshot(ctx context.Context, noteID string) ([]byte
 		snap []byte
 		err  error
 	)
-	if isPostgres(exec) {
-		snap, err = pgNoteGetCollabSnapshot(ctx, exec, noteID)
-	} else {
-		snap, err = sqliteQ(exec).NoteGetCollabSnapshot(ctx, noteID)
-	}
+	snap, err = sqliteQ(exec).NoteGetCollabSnapshot(ctx, noteID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -404,13 +336,6 @@ func (s *NoteService) ListCollabSnapshots(ctx context.Context, limit int) ([]Col
 		limit = 1
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		out, err := pgNoteListCollabSnapshots(ctx, exec, limit)
-		if err != nil {
-			return nil, wrapErr("note.list_collab_snapshots", err)
-		}
-		return out, nil
-	}
 	rows, err := sqliteQ(exec).NoteListCollabSnapshots(ctx, int64(limit))
 	if err != nil {
 		return nil, wrapErr("note.list_collab_snapshots", err)
@@ -440,13 +365,9 @@ func (s *NoteService) FileChangesAfter(ctx context.Context, noteID string, seq i
 		rows []sqlitegen.NoteListFileChangesAfterRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgNoteListFileChangesAfter(ctx, exec, noteID, seq, limit)
-	} else {
-		rows, err = sqliteQ(exec).NoteListFileChangesAfter(ctx, sqlitegen.NoteListFileChangesAfterParams{
-			NoteID: noteID, Seq: seq, Limit: int64(limit),
-		})
-	}
+	rows, err = sqliteQ(exec).NoteListFileChangesAfter(ctx, sqlitegen.NoteListFileChangesAfterParams{
+		NoteID: noteID, Seq: seq, Limit: int64(limit),
+	})
 	if err != nil {
 		return nil, wrapErr("note.file_changes_after", err)
 	}
@@ -477,9 +398,6 @@ func (s *NoteService) ListForIssue(ctx context.Context, issueID string, noteType
 
 func (s *NoteService) ListChildren(ctx context.Context, parentID *string, noteType *protocol.NoteType) ([]NoteRow, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgNoteListChildren(ctx, exec, parentID, noteType)
-	}
 	q := sqliteQ(exec)
 	var (
 		rows []sqlitegen.Note
@@ -501,9 +419,6 @@ func (s *NoteService) ListChildren(ctx context.Context, parentID *string, noteTy
 
 func (s *NoteService) List(ctx context.Context, noteType *protocol.NoteType, limit int) ([]NoteRow, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgNoteList(ctx, exec, noteType, limit)
-	}
 	q := sqliteQ(exec)
 	var (
 		rows []sqlitegen.Note
@@ -542,20 +457,11 @@ func (s *NoteService) SetPreviewInTx(ctx context.Context, tx *db.Tx, id string, 
 func (s *NoteService) Delete(ctx context.Context, id string) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		parentNS := sql.NullString{String: id, Valid: true}
-		if isPostgres(tx) {
-			if err := pgNoteReparentChildrenToRoot(ctx, tx, parentNS); err != nil {
-				return struct{}{}, wrapErr("note.delete.reparent", err)
-			}
-		} else {
-			if err := sqliteQ(tx).NoteReparentChildrenToRoot(ctx, parentNS); err != nil {
-				return struct{}{}, wrapErr("note.delete.reparent", err)
-			}
+		if err := sqliteQ(tx).NoteReparentChildrenToRoot(ctx, parentNS); err != nil {
+			return struct{}{}, wrapErr("note.delete.reparent", err)
 		}
 		if err := deleteForEntityExec(ctx, tx, protocol.EntityKindNote, id); err != nil {
 			return struct{}{}, err
-		}
-		if isPostgres(tx) {
-			return struct{}{}, wrapErr("note.delete", pgNoteDelete(ctx, tx, id))
 		}
 		return struct{}{}, wrapErr("note.delete", sqliteQ(tx).NoteDelete(ctx, id))
 	})
@@ -564,13 +470,6 @@ func (s *NoteService) Delete(ctx context.Context, id string) error {
 
 func (s *NoteService) PendingLegacyMarkdownSeeds(ctx context.Context) ([]LegacyMarkdownSeed, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		out, err := pgNoteListPendingLegacyMarkdownSeeds(ctx, exec)
-		if err != nil {
-			return nil, wrapErr("note.pending_legacy_markdown_seeds", err)
-		}
-		return out, nil
-	}
 	rows, err := sqliteQ(exec).NoteListPendingLegacyMarkdownSeeds(ctx)
 	if err != nil {
 		return nil, wrapErr("note.pending_legacy_markdown_seeds", err)
@@ -583,9 +482,6 @@ func (s *NoteService) PendingLegacyMarkdownSeeds(ctx context.Context) ([]LegacyM
 }
 
 func (s *NoteService) ClearLegacyMarkdownSeedInTx(ctx context.Context, tx *db.Tx, noteID string) error {
-	if isPostgres(tx) {
-		return wrapErr("note.clear_legacy_markdown_seed", pgNoteClearLegacyMarkdownSeed(ctx, tx, noteID))
-	}
 	return wrapErr("note.clear_legacy_markdown_seed", sqliteQ(tx).NoteClearLegacyMarkdownSeed(ctx, noteID))
 }
 
@@ -595,11 +491,7 @@ func (s *NoteService) ListAllNoteIDs(ctx context.Context) (map[string]struct{}, 
 		ids []string
 		err error
 	)
-	if isPostgres(exec) {
-		ids, err = pgNoteListAllIDs(ctx, exec)
-	} else {
-		ids, err = sqliteQ(exec).NoteListAllIDs(ctx)
-	}
+	ids, err = sqliteQ(exec).NoteListAllIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("note.list_all_note_ids", err)
 	}
@@ -619,13 +511,9 @@ func (s *NoteService) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNo
 			keys []sqlitegen.NoteListExcessChangeKeysRow
 			err  error
 		)
-		if isPostgres(tx) {
-			keys, err = pgNoteListExcessChangeKeys(ctx, tx, keepPerNote, limit)
-		} else {
-			keys, err = sqliteQ(tx).NoteListExcessChangeKeys(ctx, sqlitegen.NoteListExcessChangeKeysParams{
-				KeepPerNote: keepPerNote, BatchLimit: limit,
-			})
-		}
+		keys, err = sqliteQ(tx).NoteListExcessChangeKeys(ctx, sqlitegen.NoteListExcessChangeKeysParams{
+			KeepPerNote: keepPerNote, BatchLimit: limit,
+		})
 		if err != nil {
 			return 0, wrapErr("note.prune_excess_changes.select", err)
 		}
@@ -636,11 +524,7 @@ func (s *NoteService) PruneExcessNoteChangesBatch(ctx context.Context, keepPerNo
 				n   int64
 				err error
 			)
-			if isPostgres(tx) {
-				n, err = pgNoteDeleteChangeByKey(ctx, tx, arg)
-			} else {
-				n, err = sqliteQ(tx).NoteDeleteChangeByKey(ctx, arg)
-			}
+			n, err = sqliteQ(tx).NoteDeleteChangeByKey(ctx, arg)
 			if err != nil {
 				return 0, wrapErr("note.prune_excess_changes.delete", err)
 			}
@@ -688,9 +572,6 @@ func setNoteParentOrderConn(ctx context.Context, exec db.Executor, id string, pa
 	arg := sqlitegen.NoteSetParentOrderParams{
 		ParentID: nullString(parentID), SortOrder: sortOrder, UpdatedAt: at, ID: id,
 	}
-	if isPostgres(exec) {
-		return wrapErr("note.set_parent_order", pgNoteSetParentOrder(ctx, exec, arg))
-	}
 	return wrapErr("note.set_parent_order", sqliteQ(exec).NoteSetParentOrder(ctx, arg))
 }
 
@@ -708,11 +589,7 @@ func recordHumanTouchedPathsConn(ctx context.Context, exec db.Executor, noteID s
 		existingJSON string
 		err          error
 	)
-	if isPostgres(exec) {
-		existingJSON, err = pgNoteGetHumanTouchedPaths(ctx, exec, noteID)
-	} else {
-		existingJSON, err = sqliteQ(exec).NoteGetHumanTouchedPaths(ctx, noteID)
-	}
+	existingJSON, err = sqliteQ(exec).NoteGetHumanTouchedPaths(ctx, noteID)
 	if db.IsNotFound(err) {
 		return nil
 	}
@@ -741,8 +618,5 @@ func recordHumanTouchedPathsConn(ctx context.Context, exec db.Executor, noteID s
 		return wrapErr("note.human_touched.encode", err)
 	}
 	arg := sqlitegen.NoteSetHumanTouchedPathsParams{HumanTouchedPaths: encoded, ID: noteID}
-	if isPostgres(exec) {
-		return wrapErr("note.human_touched.update", pgNoteSetHumanTouchedPaths(ctx, exec, arg))
-	}
 	return wrapErr("note.human_touched.update", sqliteQ(exec).NoteSetHumanTouchedPaths(ctx, arg))
 }

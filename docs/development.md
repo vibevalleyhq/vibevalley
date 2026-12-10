@@ -23,7 +23,7 @@ make island-test                            # 运行 macOS Swift 灵动岛单元
 
 ```bash
 go test ./internal/<pkg>/...                # 单跑受影响 Go 包测试
-make check                                  # lint（go vet + mygo i18n/vet + ward all）+ team 构建 + go test ./...
+make check                                  # lint（go vet + mygo i18n/vet + ward all）+ go test ./...
 make lint                                   # 仅跑静态检查（不跑单测）
 go run ./cmd/ward docs                      # 校验文档链接、锚点、AGENTS.md 目录、Skill 预算与遗留词
 make race                                   # CGO_ENABLED=1 go test -race ./...
@@ -38,7 +38,7 @@ make island-build && make island-test       # 构建与测试 macOS Swift 灵动
 | `go run ./cmd/ward guard` | 分层无环 DAG、`CGO_ENABLED=0`、边界强类型等架构护栏 |
 | `go run ./cmd/ward modernize` | Go 现代化写法检查（`strings.CutSuffix`、`maps.Copy`、`strings.SplitSeq` 等） |
 | `go run ./cmd/ward docs` | 本地 Markdown 断链与 `#anchor`、`AGENTS.md` 目录准确性、Skill 字节预算与文档遗留栈词禁令 |
-| `make race` & CI 矩阵 | `CGO_ENABLED=1 go test -race ./...`、`go build -tags team ./...`、`GOOS=linux go build ./...`、`govulncheck`（见 [ci.yml](../.github/workflows/ci.yml)） |
+| `make race` & CI 矩阵 | `CGO_ENABLED=1 go test -race ./...`、`GOOS=linux go build ./...`、`govulncheck`（见 [ci.yml](../.github/workflows/ci.yml)） |
 
 - **Worktree 自举脚本**：新开隔离 worktree 运行 [`.vibevalley/setup`](../.vibevalley/setup)（`go mod download`），交付前运行 [`.vibevalley/check`](../.vibevalley/check)（清理宿主机环境变量后执行 `make check && make island-test`）。
 

@@ -117,7 +117,7 @@ func (h *bridgeMachineHost) ReadAttachmentBytes(ctx context.Context, id string) 
 }
 
 // Bridge integrates OAR runtimes, the built-in durable Vivian agent runtime,
-// SQLite/PostgreSQL durable storage, remote MachineBus WebSockets, and Chinese GSE
+// SQLite durable storage, remote MachineBus WebSockets, and Chinese GSE
 // memory recall for M3 Server.
 type Bridge struct {
 	Registry        *oar.Registry

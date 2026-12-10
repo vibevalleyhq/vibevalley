@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // MemoryService provides dual-backend persistence for agent memory rows (`memory`).
@@ -108,9 +108,6 @@ func sqliteMemoriesToProtocol(rows []sqlitegen.Memory) ([]protocol.Memory, error
 }
 
 func memoryInsertImpl(ctx context.Context, exec db.Executor, entry NewMemory, kind protocol.MemoryKind) error {
-	if isPostgres(exec) {
-		return pgMemoryInsert(ctx, exec, entry, kind)
-	}
 	return sqliteQ(exec).MemoryInsert(ctx, sqlitegen.MemoryInsertParams{
 		ID:         entry.ID,
 		Agent:      entry.Agent,
@@ -128,9 +125,6 @@ func memoryInsertImpl(ctx context.Context, exec db.Executor, entry NewMemory, ki
 }
 
 func listMemoryImpl(ctx context.Context, exec db.Executor, agent string, activeOnly bool) ([]protocol.Memory, error) {
-	if isPostgres(exec) {
-		return pgMemoryListByAgent(ctx, exec, agent, activeOnly)
-	}
 	var (
 		rows []sqlitegen.Memory
 		err  error
@@ -147,9 +141,6 @@ func listMemoryImpl(ctx context.Context, exec db.Executor, agent string, activeO
 }
 
 func listActiveScopeImpl(ctx context.Context, exec db.Executor, agent string, kind protocol.MemoryKind, scope string, repo *string) ([]protocol.Memory, error) {
-	if isPostgres(exec) {
-		return pgMemoryListActiveScope(ctx, exec, agent, kind, scope, repo)
-	}
 	var hasRepo int64
 	if repo != nil {
 		hasRepo = 1
@@ -170,9 +161,6 @@ func listActiveScopeImpl(ctx context.Context, exec db.Executor, agent string, ki
 func markReplacedByImpl(ctx context.Context, exec db.Executor, ids []string, replacedBy string, at int64) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
-	}
-	if isPostgres(exec) {
-		return pgMemoryMarkReplacedBy(ctx, exec, ids, replacedBy, at)
 	}
 	var affected int64
 	chunkSize := MaxSQLBindParams - 4
@@ -198,14 +186,10 @@ func (s *MemoryService) Get(ctx context.Context, id string) (*protocol.Memory, e
 		row memoryRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgMemoryGet(ctx, exec, id)
-	} else {
-		r, e := sqliteQ(exec).MemoryGet(ctx, id)
-		err = e
-		if err == nil {
-			row = memoryRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).MemoryGet(ctx, id)
+	err = e
+	if err == nil {
+		row = memoryRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -234,9 +218,6 @@ func (s *MemoryService) ListInTx(ctx context.Context, tx *db.Tx, agent string) (
 
 func (s *MemoryService) ListAllActive(ctx context.Context) ([]protocol.Memory, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgMemoryListAllActive(ctx, exec)
-	}
 	rows, err := sqliteQ(exec).MemoryListAllActive(ctx)
 	if err != nil {
 		return nil, wrapErr("memory.list_all_active", err)
@@ -246,9 +227,6 @@ func (s *MemoryService) ListAllActive(ctx context.Context) ([]protocol.Memory, e
 
 func (s *MemoryService) ListFarmProfiles(ctx context.Context) ([]protocol.Memory, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgMemoryListFarmProfiles(ctx, exec)
-	}
 	rows, err := sqliteQ(exec).MemoryListFarmProfiles(ctx)
 	if err != nil {
 		return nil, wrapErr("memory.list_farm_profiles", err)
@@ -287,11 +265,7 @@ func (s *MemoryService) InsertSuperseding(ctx context.Context, entry NewMemory, 
 func (s *MemoryService) RewriteAgentNotes(ctx context.Context, agent string, notes []NewMemory) (int, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int, error) {
 		var err error
-		if isPostgres(tx) {
-			err = pgMemoryDeleteNonUserNotes(ctx, tx, agent)
-		} else {
-			err = sqliteQ(tx).MemoryDeleteNonUserNotes(ctx, agent)
-		}
+		err = sqliteQ(tx).MemoryDeleteNonUserNotes(ctx, agent)
 		if err != nil {
 			return 0, wrapErr("memory.delete_agent_notes", err)
 		}
@@ -310,9 +284,6 @@ func (s *MemoryService) RecordRecalled(ctx context.Context, ids []string, at int
 		return 0, nil
 	}
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return pgMemoryRecordRecalled(ctx, exec, ids, at)
-	}
 	var affected int64
 	chunkSize := MaxSQLBindParams - 4
 	recAt := sql.NullInt64{Int64: at, Valid: true}
@@ -339,9 +310,6 @@ func (s *MemoryService) Search(ctx context.Context, agent, text string, limit in
 	}
 	exec := s.db.reader()
 	lower := strings.ToLower(trimmed)
-	if isPostgres(exec) {
-		return pgMemorySearchLike(ctx, exec, agent, lower, limit)
-	}
 	if phrase, ok := fts5TrigramPhrase(trimmed); ok {
 		rows, err := sqliteQ(exec).MemorySearchFTS(ctx, sqlitegen.MemorySearchFTSParams{
 			Agent:     agent,
@@ -370,23 +338,16 @@ func (s *MemoryService) Delete(ctx context.Context, agent, id string) (int64, er
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgMemoryDelete(ctx, exec, agent, id)
-	} else {
-		n, err = sqliteQ(exec).MemoryDelete(ctx, sqlitegen.MemoryDeleteParams{
-			Agent: agent,
-			ID:    id,
-		})
-	}
+	n, err = sqliteQ(exec).MemoryDelete(ctx, sqlitegen.MemoryDeleteParams{
+		Agent: agent,
+		ID:    id,
+	})
 	return n, wrapErr("memory.delete", err)
 }
 
 func (s *MemoryService) DeleteManyInTx(ctx context.Context, tx *db.Tx, agent string, ids []string) (int64, error) {
 	if len(ids) == 0 {
 		return 0, nil
-	}
-	if isPostgres(tx) {
-		return pgMemoryDeleteMany(ctx, tx, agent, ids)
 	}
 	var total int64
 	for start := 0; start < len(ids); start += defaultInChunkSize {
@@ -405,22 +366,18 @@ func (s *MemoryService) DeleteManyInTx(ctx context.Context, tx *db.Tx, agent str
 
 func (s *MemoryService) UpsertIssueMemoryInTx(ctx context.Context, tx *db.Tx, entry NewMemory) error {
 	var err error
-	if isPostgres(tx) {
-		err = pgMemoryUpsertIssue(ctx, tx, entry)
-	} else {
-		err = sqliteQ(tx).MemoryUpsertIssue(ctx, sqlitegen.MemoryUpsertIssueParams{
-			ID:         entry.ID,
-			Agent:      entry.Agent,
-			Scope:      entry.Scope,
-			Title:      nullString(entry.Title),
-			Body:       entry.Body,
-			Repo:       nullString(entry.Repo),
-			Session:    nullString(entry.Session),
-			Author:     string(entry.Author),
-			Importance: entry.Importance,
-			CreatedAt:  entry.CreatedAt,
-			UpdatedAt:  entry.CreatedAt,
-		})
-	}
+	err = sqliteQ(tx).MemoryUpsertIssue(ctx, sqlitegen.MemoryUpsertIssueParams{
+		ID:         entry.ID,
+		Agent:      entry.Agent,
+		Scope:      entry.Scope,
+		Title:      nullString(entry.Title),
+		Body:       entry.Body,
+		Repo:       nullString(entry.Repo),
+		Session:    nullString(entry.Session),
+		Author:     string(entry.Author),
+		Importance: entry.Importance,
+		CreatedAt:  entry.CreatedAt,
+		UpdatedAt:  entry.CreatedAt,
+	})
 	return wrapErr("memory.upsert_issue_memory", err)
 }

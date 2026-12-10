@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // IssueAutoReviewState holds per-issue auto-reviewer bookkeeping stored in `issue.auto_review`.
@@ -373,18 +373,12 @@ func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*p
 	for start := 0; start < len(noteIDs); start += MaxSQLBindParams {
 		end := min(start+MaxSQLBindParams, len(noteIDs))
 		chunk := noteIDs[start:end]
-		if isPostgres(exec) {
-			if err := pgIssueListNoteSeqByIDs(ctx, exec, chunk, existingSeq); err != nil {
-				return err
-			}
-		} else {
-			rows, err := sqliteQ(exec).IssueListNoteSeqByIDs(ctx, chunk)
-			if err != nil {
-				return wrapErr("issue.ensure_body_notes.select", err)
-			}
-			for _, r := range rows {
-				existingSeq[r.ID] = r.Seq
-			}
+		rows, err := sqliteQ(exec).IssueListNoteSeqByIDs(ctx, chunk)
+		if err != nil {
+			return wrapErr("issue.ensure_body_notes.select", err)
+		}
+		for _, r := range rows {
+			existingSeq[r.ID] = r.Seq
 		}
 	}
 
@@ -407,11 +401,7 @@ func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*p
 				UpdatedAt:         iss.CreatedAt,
 			}
 			var execErr error
-			if isPostgres(exec) {
-				execErr = pgIssueInsertBodyNote(ctx, exec, p)
-			} else {
-				execErr = sqliteQ(exec).IssueInsertBodyNote(ctx, p)
-			}
+			execErr = sqliteQ(exec).IssueInsertBodyNote(ctx, p)
 			if execErr != nil {
 				return wrapErr("issue.ensure_body_notes.insert", execErr)
 			}
@@ -426,11 +416,7 @@ func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*p
 				ID:          noteID,
 			}
 			var execErr error
-			if isPostgres(exec) {
-				execErr = pgIssueUpdateUntouchedBodyNote(ctx, exec, p)
-			} else {
-				execErr = sqliteQ(exec).IssueUpdateUntouchedBodyNote(ctx, p)
-			}
+			execErr = sqliteQ(exec).IssueUpdateUntouchedBodyNote(ctx, p)
 			if execErr != nil {
 				return wrapErr("issue.ensure_body_notes.update", execErr)
 			}
@@ -618,12 +604,8 @@ func getIssueWithRevisionImpl(ctx context.Context, exec db.Executor, id string) 
 		row issueSQLRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgIssueGetByID(ctx, exec, id)
-	} else {
-		r, e := sqliteQ(exec).IssueGetByID(ctx, id)
-		row, err = issueSQLRow(r), e
-	}
+	r, e := sqliteQ(exec).IssueGetByID(ctx, id)
+	row, err = issueSQLRow(r), e
 	if db.IsNotFound(err) {
 		return nil, 0, nil
 	}
@@ -646,12 +628,8 @@ func findIssueByNumberImpl(ctx context.Context, exec db.Executor, number int64) 
 		row issueSQLRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgIssueGetByNumber(ctx, exec, number)
-	} else {
-		r, e := sqliteQ(exec).IssueGetByNumber(ctx, number)
-		row, err = issueSQLRow(r), e
-	}
+	r, e := sqliteQ(exec).IssueGetByNumber(ctx, number)
+	row, err = issueSQLRow(r), e
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -678,11 +656,7 @@ func putIssueImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) erro
 	if err != nil {
 		return wrapErr("issue.put", err)
 	}
-	if isPostgres(exec) {
-		err = pgIssueUpsert(ctx, exec, params)
-	} else {
-		err = sqliteQ(exec).IssueUpsert(ctx, params)
-	}
+	err = sqliteQ(exec).IssueUpsert(ctx, params)
 	if err != nil {
 		return wrapErr("issue.put", err)
 	}
@@ -699,11 +673,7 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 		return 0, wrapErr("issue cas update", err)
 	}
 	var nextRev int64
-	if isPostgres(exec) {
-		nextRev, err = pgIssueUpdateChecked(ctx, exec, params)
-	} else {
-		nextRev, err = sqliteQ(exec).IssueUpdateChecked(ctx, params)
-	}
+	nextRev, err = sqliteQ(exec).IssueUpdateChecked(ctx, params)
 	if db.IsNotFound(err) {
 		return 0, wrapErr("issue cas update", &db.RevisionConflictError{
 			Table:    "issue",
@@ -721,9 +691,6 @@ func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issu
 }
 
 func listOpenIssuesRawImpl(ctx context.Context, exec db.Executor, errOp string) ([]issueWithRev, error) {
-	if isPostgres(exec) {
-		return pgIssueListOpen(ctx, exec, errOp)
-	}
 	rows, err := sqliteQ(exec).IssueListOpen(ctx)
 	if err != nil {
 		return nil, wrapErr(errOp, err)
@@ -746,21 +713,13 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	// 2. Latest keepClosed closed top-level issues.
 	if keepClosed > 0 {
 		var closedRaw []issueWithRev
-		if isPostgres(exec) {
-			var err error
-			closedRaw, err = pgIssueListClosedTopLevel(ctx, exec, keepClosed)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			rows, err := sqliteQ(exec).IssueListClosedTopLevel(ctx, int64(keepClosed))
-			if err != nil {
-				return nil, wrapErr("issue.board_window.closed", err)
-			}
-			closedRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListClosedTopLevelRow) issueSQLRow { return issueSQLRow(r) })
-			if err != nil {
-				return nil, err
-			}
+		rows, err := sqliteQ(exec).IssueListClosedTopLevel(ctx, int64(keepClosed))
+		if err != nil {
+			return nil, wrapErr("issue.board_window.closed", err)
+		}
+		closedRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListClosedTopLevelRow) issueSQLRow { return issueSQLRow(r) })
+		if err != nil {
+			return nil, err
 		}
 		for _, r := range closedRaw {
 			byID[r.issue.Id] = r.issue
@@ -780,21 +739,13 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 			end := min(start+MaxSQLBindParams, len(frontier))
 			chunk := frontier[start:end]
 			var descRaw []issueWithRev
-			if isPostgres(exec) {
-				var err error
-				descRaw, err = pgIssueListClosedByParents(ctx, exec, chunk)
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				rows, err := sqliteQ(exec).IssueListClosedByParents(ctx, issueNullStrings(chunk))
-				if err != nil {
-					return nil, wrapErr("issue.board_window.descendants", err)
-				}
-				descRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListClosedByParentsRow) issueSQLRow { return issueSQLRow(r) })
-				if err != nil {
-					return nil, err
-				}
+			rows, err := sqliteQ(exec).IssueListClosedByParents(ctx, issueNullStrings(chunk))
+			if err != nil {
+				return nil, wrapErr("issue.board_window.descendants", err)
+			}
+			descRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListClosedByParentsRow) issueSQLRow { return issueSQLRow(r) })
+			if err != nil {
+				return nil, err
 			}
 			for _, r := range descRaw {
 				if _, seen := expanded[r.issue.Id]; !seen {
@@ -820,21 +771,13 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 		end := min(start+MaxSQLBindParams, len(missing))
 		chunk := missing[start:end]
 		var incRaw []issueWithRev
-		if isPostgres(exec) {
-			var err error
-			incRaw, err = pgIssueListByIDs(ctx, exec, chunk)
-			if err != nil {
-				return nil, err
-			}
-		} else {
-			rows, err := sqliteQ(exec).IssueListByIDs(ctx, chunk)
-			if err != nil {
-				return nil, wrapErr("issue.board_window.include", err)
-			}
-			incRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListByIDsRow) issueSQLRow { return issueSQLRow(r) })
-			if err != nil {
-				return nil, err
-			}
+		rows, err := sqliteQ(exec).IssueListByIDs(ctx, chunk)
+		if err != nil {
+			return nil, wrapErr("issue.board_window.include", err)
+		}
+		incRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListByIDsRow) issueSQLRow { return issueSQLRow(r) })
+		if err != nil {
+			return nil, err
 		}
 		for _, r := range incRaw {
 			byID[r.issue.Id] = r.issue
@@ -858,15 +801,11 @@ func (s *IssueService) All(ctx context.Context) ([]protocol.Issue, error) {
 		raw []issueWithRev
 		err error
 	)
-	if isPostgres(exec) {
-		raw, err = pgIssueListAll(ctx, exec)
-	} else {
-		rows, e := sqliteQ(exec).IssueListAll(ctx)
-		if e != nil {
-			return nil, wrapErr("issue.all", e)
-		}
-		raw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListAllRow) issueSQLRow { return issueSQLRow(r) })
+	rows, e := sqliteQ(exec).IssueListAll(ctx)
+	if e != nil {
+		return nil, wrapErr("issue.all", e)
 	}
+	raw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListAllRow) issueSQLRow { return issueSQLRow(r) })
 	if err != nil {
 		return nil, err
 	}
@@ -946,15 +885,11 @@ func (s *IssueService) ListDescendants(ctx context.Context, rootID string) ([]pr
 				raw []issueWithRev
 				err error
 			)
-			if isPostgres(exec) {
-				raw, err = pgIssueListByParents(ctx, exec, chunk)
-			} else {
-				rows, e := sqliteQ(exec).IssueListByParents(ctx, issueNullStrings(chunk))
-				if e != nil {
-					return nil, wrapErr("issue.list_descendants", e)
-				}
-				raw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListByParentsRow) issueSQLRow { return issueSQLRow(r) })
+			rows, e := sqliteQ(exec).IssueListByParents(ctx, issueNullStrings(chunk))
+			if e != nil {
+				return nil, wrapErr("issue.list_descendants", e)
 			}
+			raw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListByParentsRow) issueSQLRow { return issueSQLRow(r) })
 			if err != nil {
 				return nil, err
 			}
@@ -1009,20 +944,12 @@ func (s *IssueService) ResolveIDOrNumber(ctx context.Context, rawRef string) (*s
 		err error
 	)
 	if num, parseErr := strconv.ParseInt(numStr, 10, 64); parseErr == nil {
-		if isPostgres(exec) {
-			id, err = pgIssueResolveIDOrNumber(ctx, exec, trimmed, num)
-		} else {
-			id, err = sqliteQ(exec).IssueResolveIDOrNumber(ctx, sqlitegen.IssueResolveIDOrNumberParams{
-				ID:     trimmed,
-				Number: num,
-			})
-		}
+		id, err = sqliteQ(exec).IssueResolveIDOrNumber(ctx, sqlitegen.IssueResolveIDOrNumberParams{
+			ID:     trimmed,
+			Number: num,
+		})
 	} else {
-		if isPostgres(exec) {
-			id, err = pgIssueResolveID(ctx, exec, trimmed)
-		} else {
-			id, err = sqliteQ(exec).IssueResolveID(ctx, trimmed)
-		}
+		id, err = sqliteQ(exec).IssueResolveID(ctx, trimmed)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -1038,12 +965,8 @@ func (s *IssueService) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, note
 		row issueSQLRow
 		err error
 	)
-	if isPostgres(tx) {
-		row, err = pgIssueFindByBodyNoteID(ctx, tx, noteID)
-	} else {
-		r, e := sqliteQ(tx).IssueFindByBodyNoteID(ctx, noteID)
-		row, err = issueSQLRow(r), e
-	}
+	r, e := sqliteQ(tx).IssueFindByBodyNoteID(ctx, noteID)
+	row, err = issueSQLRow(r), e
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1064,12 +987,8 @@ func (s *IssueService) FindByAcceptanceNoteID(ctx context.Context, noteID string
 		row issueSQLRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgIssueFindByAcceptanceNoteID(ctx, exec, arg)
-	} else {
-		r, e := sqliteQ(exec).IssueFindByAcceptanceNoteID(ctx, arg)
-		row, err = issueSQLRow(r), e
-	}
+	r, e := sqliteQ(exec).IssueFindByAcceptanceNoteID(ctx, arg)
+	row, err = issueSQLRow(r), e
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1093,11 +1012,7 @@ func (s *IssueService) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx,
 		AcceptanceNoteID: sql.NullString{String: noteID, Valid: true},
 	}
 	var n int64
-	if isPostgres(tx) {
-		n, err = pgIssueSetAcceptanceProgress(ctx, tx, p)
-	} else {
-		n, err = sqliteQ(tx).IssueSetAcceptanceProgress(ctx, p)
-	}
+	n, err = sqliteQ(tx).IssueSetAcceptanceProgress(ctx, p)
 	return n > 0, wrapErr("issue.set_acceptance_progress", err)
 }
 
@@ -1107,11 +1022,7 @@ func (s *IssueService) CountReferencingBodyNote(ctx context.Context, noteID stri
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgIssueCountReferencingBodyNote(ctx, exec, noteID)
-	} else {
-		n, err = sqliteQ(exec).IssueCountReferencingBodyNote(ctx, noteID)
-	}
+	n, err = sqliteQ(exec).IssueCountReferencingBodyNote(ctx, noteID)
 	return n, wrapErr("issue.count_referencing_body_note", err)
 }
 
@@ -1154,17 +1065,12 @@ func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) er
 		if err := ensureIssueBodyNotesImpl(ctx, tx, deduped); err != nil {
 			return struct{}{}, err
 		}
-		pg := isPostgres(tx)
 		for _, item := range deduped {
 			params, err := issueBuildUpsertParams(item)
 			if err != nil {
 				return struct{}{}, wrapErr("issue.put_batch", err)
 			}
-			if pg {
-				err = pgIssueUpsert(ctx, tx, params)
-			} else {
-				err = sqliteQ(tx).IssueUpsert(ctx, params)
-			}
+			err = sqliteQ(tx).IssueUpsert(ctx, params)
 			if err != nil {
 				return struct{}{}, wrapErr("issue.put_batch", err)
 			}
@@ -1177,11 +1083,7 @@ func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) er
 func (s *IssueService) Remove(ctx context.Context, id string) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgIssueDelete(ctx, exec, id)
-	} else {
-		err = sqliteQ(exec).IssueDelete(ctx, id)
-	}
+	err = sqliteQ(exec).IssueDelete(ctx, id)
 	return wrapErr("delete issue", err)
 }
 
@@ -1191,11 +1093,7 @@ func (s *IssueService) GetAutoReview(ctx context.Context, issueID string) (*Issu
 		raw sql.NullString
 		err error
 	)
-	if isPostgres(exec) {
-		raw, err = pgIssueGetAutoReview(ctx, exec, issueID)
-	} else {
-		raw, err = sqliteQ(exec).IssueGetAutoReview(ctx, issueID)
-	}
+	raw, err = sqliteQ(exec).IssueGetAutoReview(ctx, issueID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1222,10 +1120,6 @@ func (s *IssueService) SetAutoReview(ctx context.Context, issueID string, state 
 		AutoReview: raw,
 		ID:         issueID,
 	}
-	if isPostgres(exec) {
-		err = pgIssueSetAutoReview(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).IssueSetAutoReview(ctx, p)
-	}
+	err = sqliteQ(exec).IssueSetAutoReview(ctx, p)
 	return wrapErr("update issue.auto_review", err)
 }

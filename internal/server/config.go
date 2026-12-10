@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -85,10 +86,7 @@ func ConfigFromEnv(home, version string) (Config, error) {
 	if parsed.DatabaseURL != nil {
 		cfg.DatabaseURL = *parsed.DatabaseURL
 	}
-	dbLower := strings.ToLower(strings.TrimSpace(cfg.DatabaseURL))
-	cfg.TeamMode = env.VarFlag("VIBEVALLEY_TEAM") ||
-		strings.HasPrefix(dbLower, "postgres://") ||
-		strings.HasPrefix(dbLower, "postgresql://")
+	cfg.TeamMode = env.VarFlag("VIBEVALLEY_TEAM")
 	if ch, ok := env.VarTrimmed("VIBEVALLEY_CHANNEL"); ok {
 		cfg.Channel = ch
 	}
@@ -96,6 +94,17 @@ func ConfigFromEnv(home, version string) (Config, error) {
 		cfg.WeixinBaseURL = wxURL
 	}
 	return cfg, nil
+}
+
+func openSQLService(ctx context.Context, cfg Config) (*store.Service, string, error) {
+	rawURL := strings.TrimSpace(cfg.DatabaseURL)
+	if rawURL != "" {
+		svc, err := store.OpenServiceURL(ctx, rawURL)
+		return svc, rawURL, err
+	}
+	dbPath := filepath.Join(cfg.Home, "server.db")
+	svc, err := store.OpenService(ctx, cfg.Home)
+	return svc, dbPath, err
 }
 
 // StartErrorKind classifies fatal server startup failures.

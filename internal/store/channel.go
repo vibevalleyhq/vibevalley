@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // MessageLocation holds (ChannelID, Number) for a channel_message.
@@ -110,11 +110,7 @@ func createChannelOn(ctx context.Context, exec db.Executor, ch NewChannel) error
 		Repo:        nullString(ch.Repo),
 	}
 	var err error
-	if isPostgres(exec) {
-		err = pgChannelCreate(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).ChannelCreate(ctx, p)
-	}
+	err = sqliteQ(exec).ChannelCreate(ctx, p)
 	return wrapErr("channel.create", err)
 }
 
@@ -124,11 +120,7 @@ func (s *ChannelService) DefaultID(ctx context.Context) (*string, error) {
 		id  string
 		err error
 	)
-	if isPostgres(exec) {
-		id, err = pgChannelDefaultID(ctx, exec)
-	} else {
-		id, err = sqliteQ(exec).ChannelDefaultID(ctx)
-	}
+	id, err = sqliteQ(exec).ChannelDefaultID(ctx)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -149,31 +141,19 @@ func (s *ChannelService) CreateChannelInTx(ctx context.Context, tx *db.Tx, ch Ne
 func (s *ChannelService) CreateDirectInTx(ctx context.Context, tx *db.Tx, id string, at int64) error {
 	p := sqlitegen.ChannelCreateDirectParams{ID: id, CreatedAt: at}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelCreateDirect(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelCreateDirect(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelCreateDirect(ctx, p)
 	return wrapErr("channel.create_direct", err)
 }
 
 func (s *ChannelService) ClearDefaultInTx(ctx context.Context, tx *db.Tx) error {
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelClearDefault(ctx, tx)
-	} else {
-		err = sqliteQ(tx).ChannelClearDefault(ctx)
-	}
+	err = sqliteQ(tx).ChannelClearDefault(ctx)
 	return wrapErr("channel.clear_default", err)
 }
 
 func (s *ChannelService) MakeDefaultInTx(ctx context.Context, tx *db.Tx, id string) error {
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelMakeDefault(ctx, tx, id)
-	} else {
-		err = sqliteQ(tx).ChannelMakeDefault(ctx, id)
-	}
+	err = sqliteQ(tx).ChannelMakeDefault(ctx, id)
 	return wrapErr("channel.make_default", err)
 }
 
@@ -184,11 +164,7 @@ func (s *ChannelService) UpdateChannelInTx(ctx context.Context, tx *db.Tx, id st
 		ID:          id,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelUpdateMeta(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelUpdateMeta(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelUpdateMeta(ctx, p)
 	return wrapErr("channel.update", err)
 }
 
@@ -201,11 +177,7 @@ func (s *ChannelService) CreateThreadInTx(ctx context.Context, tx *db.Tx, thread
 		ParentID:   sql.NullString{String: thread.ParentID, Valid: true},
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelCreateThread(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelCreateThread(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelCreateThread(ctx, p)
 	return wrapErr("channel.create_thread", err)
 }
 
@@ -217,9 +189,6 @@ type ChannelWithReadRow struct {
 
 func (s *ChannelService) AllChannels(ctx context.Context) ([]ChannelRow, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListAll(ctx, exec)
-	}
 	rows, err := sqliteQ(exec).ChannelListAll(ctx)
 	if err != nil {
 		return nil, wrapErr("channel.all", err)
@@ -234,11 +203,7 @@ func (s *ChannelService) GetChannel(ctx context.Context, id string) (*ChannelRow
 		row sqlitegen.Channel
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgChannelGetByID(ctx, exec, id)
-	} else {
-		row, err = sqliteQ(exec).ChannelGetByID(ctx, id)
-	}
+	row, err = sqliteQ(exec).ChannelGetByID(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -256,18 +221,10 @@ func (s *ChannelService) GetChannel(ctx context.Context, id string) (*ChannelRow
 func (s *ChannelService) AllChannelsWithReadCursor(ctx context.Context, participant string) ([]ChannelWithReadRow, error) {
 	exec := s.db.reader()
 	var rows []sqlitegen.ChannelListAllWithReadCursorRow
-	if isPostgres(exec) {
-		var err error
-		rows, err = pgChannelListAllWithReadCursor(ctx, exec, participant)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		var err error
-		rows, err = sqliteQ(exec).ChannelListAllWithReadCursor(ctx, participant)
-		if err != nil {
-			return nil, wrapErr("channel.all_with_read", err)
-		}
+	var err error
+	rows, err = sqliteQ(exec).ChannelListAllWithReadCursor(ctx, participant)
+	if err != nil {
+		return nil, wrapErr("channel.all_with_read", err)
 	}
 	var out []ChannelWithReadRow
 	for _, r := range rows {
@@ -306,9 +263,6 @@ func (s *ChannelService) RecentChannels(ctx context.Context, n int64) ([]Channel
 		return nil, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListRecent(ctx, exec, n)
-	}
 	rows, err := sqliteQ(exec).ChannelListRecent(ctx, n)
 	if err != nil {
 		return nil, wrapErr("channel.recent", err)
@@ -318,14 +272,10 @@ func (s *ChannelService) RecentChannels(ctx context.Context, n int64) ([]Channel
 
 func (s *ChannelService) TouchChannelInTx(ctx context.Context, tx *db.Tx, id string, number int64) error {
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelTouch(ctx, tx, id, number)
-	} else {
-		err = sqliteQ(tx).ChannelTouch(ctx, sqlitegen.ChannelTouchParams{
-			Number: sql.NullInt64{Int64: number, Valid: true},
-			ID:     id,
-		})
-	}
+	err = sqliteQ(tx).ChannelTouch(ctx, sqlitegen.ChannelTouchParams{
+		Number: sql.NullInt64{Int64: number, Valid: true},
+		ID:     id,
+	})
 	return wrapErr("channel.touch", err)
 }
 
@@ -334,11 +284,7 @@ func (s *ChannelService) BumpRevisionInTx(ctx context.Context, tx *db.Tx, id str
 		rev int64
 		err error
 	)
-	if isPostgres(tx) {
-		rev, err = pgChannelBumpRevision(ctx, tx, id)
-	} else {
-		rev, err = sqliteQ(tx).ChannelBumpRevision(ctx, id)
-	}
+	rev, err = sqliteQ(tx).ChannelBumpRevision(ctx, id)
 	if db.IsNotFound(err) {
 		return 0, errNotFound("channel " + id + " not found")
 	}
@@ -351,63 +297,40 @@ func (s *ChannelService) BumpRevisionInTx(ctx context.Context, tx *db.Tx, id str
 func (s *ChannelService) RenameChannelInTx(ctx context.Context, tx *db.Tx, id string, name *string) error {
 	p := sqlitegen.ChannelRenameParams{Name: nullString(name), ID: id}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelRename(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelRename(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelRename(ctx, p)
 	return wrapErr("channel.rename", err)
 }
 
 func (s *ChannelService) SetCategoryInTx(ctx context.Context, tx *db.Tx, id string, category *string) error {
 	p := sqlitegen.ChannelSetCategoryParams{Category: nullString(category), ID: id}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelSetCategory(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelSetCategory(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelSetCategory(ctx, p)
 	return wrapErr("channel.set_category", err)
 }
 
 func (s *ChannelService) PlaceChannelInTx(ctx context.Context, tx *db.Tx, id string, position int64) error {
 	p := sqlitegen.ChannelSetPositionParams{Position: sql.NullInt64{Int64: position, Valid: true}, ID: id}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelSetPosition(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelSetPosition(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelSetPosition(ctx, p)
 	return wrapErr("update channel.position", err)
 }
 
 func (s *ChannelService) SetArchivedInTx(ctx context.Context, tx *db.Tx, id string, at *int64) error {
 	p := sqlitegen.ChannelSetArchivedParams{ArchivedAt: nullInt64(at), ID: id}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelSetArchived(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelSetArchived(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelSetArchived(ctx, p)
 	return wrapErr("channel.set_archived", err)
 }
 
 func (s *ChannelService) SetNotifyInTx(ctx context.Context, tx *db.Tx, id string, notify protocol.Notify) error {
 	p := sqlitegen.ChannelSetNotifyParams{Notify: string(notify), ID: id}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelSetNotify(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelSetNotify(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelSetNotify(ctx, p)
 	return wrapErr("update channel.notify", err)
 }
 
 func (s *ChannelService) DeleteChannelInTx(ctx context.Context, tx *db.Tx, id string) error {
 	nullID := sql.NullString{String: id, Valid: true}
-	if isPostgres(tx) {
-		return pgChannelDelete(ctx, tx, id)
-	}
 	q := sqliteQ(tx)
 	if err := q.ChannelDeleteInboxForChannelAndThreads(ctx, nullID); err != nil {
 		return wrapErr("channel.delete.inbox", err)
@@ -434,32 +357,20 @@ func (s *ChannelService) TopicThreadsIn(ctx context.Context, id string) (int64, 
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgChannelCountTopicThreads(ctx, exec, nullID)
-	} else {
-		n, err = sqliteQ(exec).ChannelCountTopicThreads(ctx, nullID)
-	}
+	n, err = sqliteQ(exec).ChannelCountTopicThreads(ctx, nullID)
 	return n, wrapErr("channel.topic_threads_in", err)
 }
 
 func (s *ChannelService) UnreadOf(ctx context.Context, participant, channelID string) ([]UnreadRow, error) {
 	exec := s.db.reader()
 	var rows []sqlitegen.ChannelListUnreadOfRow
-	if isPostgres(exec) {
-		var err error
-		rows, err = pgChannelListUnreadOf(ctx, exec, participant, channelID)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		var err error
-		rows, err = sqliteQ(exec).ChannelListUnreadOf(ctx, sqlitegen.ChannelListUnreadOfParams{
-			Participant: participant,
-			ChannelID:   channelID,
-		})
-		if err != nil {
-			return nil, wrapErr("channel.unread_of", err)
-		}
+	var err error
+	rows, err = sqliteQ(exec).ChannelListUnreadOf(ctx, sqlitegen.ChannelListUnreadOfParams{
+		Participant: participant,
+		ChannelID:   channelID,
+	})
+	if err != nil {
+		return nil, wrapErr("channel.unread_of", err)
 	}
 	var out []UnreadRow
 	for _, r := range rows {
@@ -524,11 +435,7 @@ func directoryParticipantRow(ctx context.Context, exec db.Executor, participantI
 		row sqlitegen.ChannelParticipant
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgChannelGetDirectoryParticipant(ctx, exec, participantID)
-	} else {
-		row, err = sqliteQ(exec).ChannelGetDirectoryParticipant(ctx, participantID)
-	}
+	row, err = sqliteQ(exec).ChannelGetDirectoryParticipant(ctx, participantID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -552,11 +459,7 @@ func upsertDirectoryAndOptionalRoomOn(ctx context.Context, exec db.Executor, p P
 		LeftAt:        nullInt64(p.LeftAt),
 	}
 	var err error
-	if isPostgres(exec) {
-		err = pgChannelUpsertDirectoryParticipant(ctx, exec, dirParams)
-	} else {
-		err = sqliteQ(exec).ChannelUpsertDirectoryParticipant(ctx, dirParams)
-	}
+	err = sqliteQ(exec).ChannelUpsertDirectoryParticipant(ctx, dirParams)
 	if err != nil {
 		return wrapErr("channel.upsert_participant.dir", err)
 	}
@@ -574,11 +477,7 @@ func upsertDirectoryAndOptionalRoomOn(ctx context.Context, exec db.Executor, p P
 			JoinedAt:      p.JoinedAt,
 			LeftAt:        nullInt64(p.LeftAt),
 		}
-		if isPostgres(exec) {
-			err = pgChannelUpsertRoomParticipant(ctx, exec, roomParams)
-		} else {
-			err = sqliteQ(exec).ChannelUpsertRoomParticipant(ctx, roomParams)
-		}
+		err = sqliteQ(exec).ChannelUpsertRoomParticipant(ctx, roomParams)
 		if err != nil {
 			return wrapErr("channel.upsert_participant.room", err)
 		}
@@ -602,11 +501,7 @@ func addMemberOn(ctx context.Context, exec db.Executor, channelID, participant s
 		FromNumber:    sql.NullInt64{Int64: from, Valid: true},
 		JoinedAt:      joinedAt,
 	}
-	if isPostgres(exec) {
-		err = pgChannelAddMember(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).ChannelAddMember(ctx, p)
-	}
+	err = sqliteQ(exec).ChannelAddMember(ctx, p)
 	return wrapErr("channel.upsert_room_participant", err)
 }
 
@@ -626,11 +521,7 @@ func setReadCursorOn(ctx context.Context, exec db.Executor, participant, channel
 		ReadAt:        sql.NullInt64{Int64: at, Valid: true},
 		JoinedAt:      joinedAt,
 	}
-	if isPostgres(exec) {
-		err = pgChannelSetReadCursor(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).ChannelSetReadCursor(ctx, p)
-	}
+	err = sqliteQ(exec).ChannelSetReadCursor(ctx, p)
 	return wrapErr("channel.upsert_room_participant", err)
 }
 
@@ -651,29 +542,17 @@ func (s *ChannelService) AddParticipant(ctx context.Context, id string, kind pro
 		JoinedAt:      at,
 	}
 	var err error
-	if isPostgres(exec) {
-		err = pgChannelAddParticipant(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).ChannelAddParticipant(ctx, p)
-	}
+	err = sqliteQ(exec).ChannelAddParticipant(ctx, p)
 	return wrapErr("channel.add_participant", err)
 }
 
 func (s *ChannelService) Participants(ctx context.Context) ([]ParticipantRow, error) {
 	exec := s.db.reader()
 	var rows []sqlitegen.ChannelParticipant
-	if isPostgres(exec) {
-		var err error
-		rows, err = pgChannelListParticipants(ctx, exec)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		var err error
-		rows, err = sqliteQ(exec).ChannelListParticipants(ctx)
-		if err != nil {
-			return nil, wrapErr("channel.participants", err)
-		}
+	var err error
+	rows, err = sqliteQ(exec).ChannelListParticipants(ctx)
+	if err != nil {
+		return nil, wrapErr("channel.participants", err)
 	}
 	var out []ParticipantRow
 	for _, r := range rows {
@@ -692,11 +571,7 @@ func (s *ChannelService) ParticipantLeftInTx(ctx context.Context, tx *db.Tx, id 
 		ParticipantID: id,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelMarkParticipantLeft(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelMarkParticipantLeft(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelMarkParticipantLeft(ctx, p)
 	return wrapErr("channel.participant_left", err)
 }
 
@@ -715,11 +590,7 @@ func (s *ChannelService) RemoveMemberInTx(ctx context.Context, tx *db.Tx, channe
 		ChannelID:     channelID,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelRemoveMember(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelRemoveMember(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelRemoveMember(ctx, p)
 	return wrapErr("channel.remove_member", err)
 }
 
@@ -729,32 +600,20 @@ func (s *ChannelService) RemoveFromAllInTx(ctx context.Context, tx *db.Tx, parti
 		ParticipantID: participant,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelRemoveMemberFromAll(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelRemoveMemberFromAll(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelRemoveMemberFromAll(ctx, p)
 	return wrapErr("channel.remove_from_all", err)
 }
 
 func (s *ChannelService) InsertMentionInTx(ctx context.Context, tx *db.Tx, message, target string) error {
 	p := sqlitegen.ChannelInsertMentionParams{MessageID: message, TargetID: target}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelInsertMention(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelInsertMention(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelInsertMention(ctx, p)
 	return wrapErr("channel.insert_mention", err)
 }
 
 func (s *ChannelService) DeleteMentionsForMessageInTx(ctx context.Context, tx *db.Tx, message string) error {
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelDeleteMentionsForMessage(ctx, tx, message)
-	} else {
-		err = sqliteQ(tx).ChannelDeleteMentionsForMessage(ctx, message)
-	}
+	err = sqliteQ(tx).ChannelDeleteMentionsForMessage(ctx, message)
 	return wrapErr("channel.delete_mentions", err)
 }
 
@@ -773,11 +632,7 @@ func (s *ChannelService) ReadCursor(ctx context.Context, participant, channelID 
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgChannelGetReadCursor(ctx, exec, p)
-	} else {
-		n, err = sqliteQ(exec).ChannelGetReadCursor(ctx, p)
-	}
+	n, err = sqliteQ(exec).ChannelGetReadCursor(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -803,11 +658,7 @@ func (s *ChannelService) MarkUnreadInTx(ctx context.Context, tx *db.Tx, particip
 		ReadAt:        sql.NullInt64{Int64: at, Valid: true},
 		JoinedAt:      joinedAt,
 	}
-	if isPostgres(tx) {
-		err = pgChannelMarkUnread(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelMarkUnread(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelMarkUnread(ctx, p)
 	return wrapErr("channel.upsert_room_participant", err)
 }
 
@@ -966,11 +817,6 @@ func decodePlacedRows[T any](rows []T, conv func(T) channelPlacedSQLRow) ([]Plac
 }
 
 func (s *ChannelService) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg NewMessage) (int64, error) {
-	if isPostgres(tx) {
-		if err := pgChannelLockForMessageInsert(ctx, tx, msg.ChannelID); err != nil {
-			return 0, err
-		}
-	}
 	hasFile, hasImage := metaAttachmentFlags(msg.Meta)
 	p := sqlitegen.ChannelInsertMessageParams{
 		ID:          msg.ID,
@@ -995,11 +841,7 @@ func (s *ChannelService) InsertMessageInTx(ctx context.Context, tx *db.Tx, msg N
 		num int64
 		err error
 	)
-	if isPostgres(tx) {
-		num, err = pgChannelInsertMessage(ctx, tx, p)
-	} else {
-		num, err = sqliteQ(tx).ChannelInsertMessage(ctx, p)
-	}
+	num, err = sqliteQ(tx).ChannelInsertMessage(ctx, p)
 	if err != nil {
 		return 0, wrapErr("channel.insert_message", err)
 	}
@@ -1015,11 +857,7 @@ func (s *ChannelService) MessageBySendKeyInTx(ctx context.Context, tx *db.Tx, se
 		row sqlitegen.ChannelMessage
 		err error
 	)
-	if isPostgres(tx) {
-		row, err = pgChannelGetMessageBySendKey(ctx, tx, p)
-	} else {
-		row, err = sqliteQ(tx).ChannelGetMessageBySendKey(ctx, p)
-	}
+	row, err = sqliteQ(tx).ChannelGetMessageBySendKey(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1042,11 +880,7 @@ func (s *ChannelService) EditMessageInTx(ctx context.Context, tx *db.Tx, id, bod
 		ID:       id,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelEditMessage(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelEditMessage(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelEditMessage(ctx, p)
 	return wrapErr("channel.edit_message", err)
 }
 
@@ -1056,11 +890,7 @@ func (s *ChannelService) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id st
 		hasCh bool
 		err   error
 	)
-	if isPostgres(tx) {
-		chID, err = pgChannelGetActiveMessageChannelID(ctx, tx, id)
-	} else {
-		chID, err = sqliteQ(tx).ChannelGetActiveMessageChannelID(ctx, id)
-	}
+	chID, err = sqliteQ(tx).ChannelGetActiveMessageChannelID(ctx, id)
 	if err == nil {
 		hasCh = true
 	} else if !db.IsNotFound(err) {
@@ -1072,20 +902,12 @@ func (s *ChannelService) DeleteMessageInTx(ctx context.Context, tx *db.Tx, id st
 		Revision:  revision,
 		ID:        id,
 	}
-	if isPostgres(tx) {
-		err = pgChannelSoftDeleteMessage(ctx, tx, delParams)
-	} else {
-		err = sqliteQ(tx).ChannelSoftDeleteMessage(ctx, delParams)
-	}
+	err = sqliteQ(tx).ChannelSoftDeleteMessage(ctx, delParams)
 	if err != nil {
 		return wrapErr("channel.delete_message.update", err)
 	}
 	if hasCh {
-		if isPostgres(tx) {
-			err = pgChannelDecrementThreadReplyCount(ctx, tx, chID)
-		} else {
-			err = sqliteQ(tx).ChannelDecrementThreadReplyCount(ctx, chID)
-		}
+		err = sqliteQ(tx).ChannelDecrementThreadReplyCount(ctx, chID)
 		if err != nil {
 			return wrapErr("channel.delete_message.dec_reply", err)
 		}
@@ -1100,11 +922,7 @@ func (s *ChannelService) SetReactionsInTx(ctx context.Context, tx *db.Tx, id str
 		ID:        id,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelSetMessageReactions(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelSetMessageReactions(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelSetMessageReactions(ctx, p)
 	return wrapErr("channel.set_reactions", err)
 }
 
@@ -1115,11 +933,7 @@ func (s *ChannelService) SetPinnedInTx(ctx context.Context, tx *db.Tx, id string
 		ID:       id,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelSetMessagePinned(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelSetMessagePinned(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelSetMessagePinned(ctx, p)
 	return wrapErr("channel.set_pinned", err)
 }
 
@@ -1133,11 +947,7 @@ func (s *ChannelService) SetMetaInTx(ctx context.Context, tx *db.Tx, id string, 
 		ID:       id,
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelSetMessageMeta(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelSetMessageMeta(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelSetMessageMeta(ctx, p)
 	return wrapErr("channel.set_meta", err)
 }
 
@@ -1147,11 +957,7 @@ func (s *ChannelService) MessageByID(ctx context.Context, id string) (*MsgRow, e
 		row sqlitegen.ChannelMessage
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgChannelGetMessageByID(ctx, exec, id)
-	} else {
-		row, err = sqliteQ(exec).ChannelGetMessageByID(ctx, id)
-	}
+	row, err = sqliteQ(exec).ChannelGetMessageByID(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1172,11 +978,7 @@ func (s *ChannelService) MessageByNumber(ctx context.Context, channelID string, 
 		row sqlitegen.ChannelMessage
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgChannelGetMessageByNumber(ctx, exec, p)
-	} else {
-		row, err = sqliteQ(exec).ChannelGetMessageByNumber(ctx, p)
-	}
+	row, err = sqliteQ(exec).ChannelGetMessageByNumber(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1192,9 +994,6 @@ func (s *ChannelService) MessageByNumber(ctx context.Context, channelID string, 
 
 func (s *ChannelService) UserMentions(ctx context.Context, viewer string) ([]PlacedRow, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListUserMentions(ctx, exec, viewer)
-	}
 	rows, err := sqliteQ(exec).ChannelListUserMentions(ctx, viewer)
 	if err != nil {
 		return nil, wrapErr("channel.user_mentions", err)
@@ -1207,9 +1006,6 @@ func (s *ChannelService) MessagesBefore(ctx context.Context, channelID string, n
 		return nil, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListMessagesBefore(ctx, exec, channelID, number, n)
-	}
 	rows, err := sqliteQ(exec).ChannelListMessagesBefore(ctx, sqlitegen.ChannelListMessagesBeforeParams{
 		ChannelID: channelID,
 		Number:    number,
@@ -1226,9 +1022,6 @@ func (s *ChannelService) MessagesAfter(ctx context.Context, channelID string, nu
 		return nil, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListMessagesAfter(ctx, exec, channelID, number, n)
-	}
 	rows, err := sqliteQ(exec).ChannelListMessagesAfter(ctx, sqlitegen.ChannelListMessagesAfterParams{
 		ChannelID: channelID,
 		Number:    number,
@@ -1245,9 +1038,6 @@ func (s *ChannelService) MessagesChangedAfter(ctx context.Context, channelID str
 		return nil, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListMessagesChangedAfter(ctx, exec, channelID, revision, n)
-	}
 	rows, err := sqliteQ(exec).ChannelListMessagesChangedAfter(ctx, sqlitegen.ChannelListMessagesChangedAfterParams{
 		ChannelID: channelID,
 		Revision:  revision,
@@ -1264,9 +1054,6 @@ func (s *ChannelService) RecentReports(ctx context.Context, n int) ([]MsgRow, er
 		return nil, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListRecentReports(ctx, exec, n)
-	}
 	rows, err := sqliteQ(exec).ChannelListRecentReports(ctx, int64(n))
 	if err != nil {
 		return nil, wrapErr("channel.recent_reports", err)
@@ -1279,9 +1066,6 @@ func (s *ChannelService) ReportsAfter(ctx context.Context, after string, n int) 
 		return nil, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListReportsAfter(ctx, exec, after, n)
-	}
 	rows, err := sqliteQ(exec).ChannelListReportsAfter(ctx, sqlitegen.ChannelListReportsAfterParams{
 		ID:    after,
 		Limit: int64(n),
@@ -1304,11 +1088,7 @@ func (s *ChannelService) RecentDuplicate(ctx context.Context, sender, channelID,
 		id  string
 		err error
 	)
-	if isPostgres(exec) {
-		id, err = pgChannelFindRecentDuplicate(ctx, exec, p)
-	} else {
-		id, err = sqliteQ(exec).ChannelFindRecentDuplicate(ctx, p)
-	}
+	id, err = sqliteQ(exec).ChannelFindRecentDuplicate(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1329,11 +1109,7 @@ func (s *ChannelService) UserUnread(ctx context.Context, channelID, viewer strin
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgChannelCountUserUnread(ctx, exec, p)
-	} else {
-		n, err = sqliteQ(exec).ChannelCountUserUnread(ctx, p)
-	}
+	n, err = sqliteQ(exec).ChannelCountUserUnread(ctx, p)
 	return n, wrapErr("channel.user_unread", err)
 }
 
@@ -1347,21 +1123,15 @@ func (s *ChannelService) UserUnreadBatch(ctx context.Context, channelIDs []strin
 	for start := 0; start < len(channelIDs); start += chunkSize {
 		end := min(start+chunkSize, len(channelIDs))
 		chunk := channelIDs[start:end]
-		if isPostgres(exec) {
-			if err := pgChannelListUserUnreadBatch(ctx, exec, viewer, chunk, out); err != nil {
-				return nil, err
-			}
-		} else {
-			rows, err := sqliteQ(exec).ChannelListUserUnreadBatch(ctx, sqlitegen.ChannelListUserUnreadBatchParams{
-				Viewer:     viewer,
-				ChannelIds: chunk,
-			})
-			if err != nil {
-				return nil, wrapErr("channel.user_unread_batch", err)
-			}
-			for _, r := range rows {
-				out[r.ChannelID] = r.UnreadCount
-			}
+		rows, err := sqliteQ(exec).ChannelListUserUnreadBatch(ctx, sqlitegen.ChannelListUserUnreadBatchParams{
+			Viewer:     viewer,
+			ChannelIds: chunk,
+		})
+		if err != nil {
+			return nil, wrapErr("channel.user_unread_batch", err)
+		}
+		for _, r := range rows {
+			out[r.ChannelID] = r.UnreadCount
 		}
 	}
 	return out, nil
@@ -1374,9 +1144,6 @@ func (s *ChannelService) MessageBodiesByIDs(ctx context.Context, ids []string) (
 	}
 	exec := s.db.reader()
 	_, err := queryChunked(ids, func(chunk []string) ([]struct{}, error) {
-		if isPostgres(exec) {
-			return nil, pgChannelListMessageBodiesByIDs(ctx, exec, chunk, out)
-		}
 		rows, err := sqliteQ(exec).ChannelListMessageBodiesByIDs(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("channel.message_bodies_by_ids", err)
@@ -1395,9 +1162,6 @@ func (s *ChannelService) MessagesByChannelNumbers(ctx context.Context, pairs []C
 		return out, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListMessagesByChannelNumbers(ctx, exec, pairs, out)
-	}
 	q := sqliteQ(exec)
 	for _, p := range pairs {
 		row, err := q.ChannelGetMessageByNumber(ctx, sqlitegen.ChannelGetMessageByNumberParams{
@@ -1434,11 +1198,7 @@ func (s *ChannelService) CallersOf(ctx context.Context, speaker, channelID, befo
 		out []string
 		err error
 	)
-	if isPostgres(exec) {
-		out, err = pgChannelListCallersOf(ctx, exec, p)
-	} else {
-		out, err = sqliteQ(exec).ChannelListCallersOf(ctx, p)
-	}
+	out, err = sqliteQ(exec).ChannelListCallersOf(ctx, p)
 	return out, wrapErr("channel.callers_of", err)
 }
 
@@ -1449,11 +1209,7 @@ func (s *ChannelService) UnseenIn(ctx context.Context, channelID, participant st
 		out []string
 		err error
 	)
-	if isPostgres(exec) {
-		out, err = pgChannelListUnseenIn(ctx, exec, p)
-	} else {
-		out, err = sqliteQ(exec).ChannelListUnseenIn(ctx, p)
-	}
+	out, err = sqliteQ(exec).ChannelListUnseenIn(ctx, p)
 	return out, wrapErr("channel.unseen_in", err)
 }
 
@@ -1463,14 +1219,10 @@ func (s *ChannelService) NoticeSinceUser(ctx context.Context, channelID, code st
 		count int64
 		err   error
 	)
-	if isPostgres(exec) {
-		count, err = pgChannelCountNoticeSinceUser(ctx, exec, channelID, code)
-	} else {
-		count, err = sqliteQ(exec).ChannelCountNoticeSinceUser(ctx, sqlitegen.ChannelCountNoticeSinceUserParams{
-			ChannelID: channelID,
-			Code:      sql.NullString{String: code, Valid: true},
-		})
-	}
+	count, err = sqliteQ(exec).ChannelCountNoticeSinceUser(ctx, sqlitegen.ChannelCountNoticeSinceUserParams{
+		ChannelID: channelID,
+		Code:      sql.NullString{String: code, Valid: true},
+	})
 	if err != nil {
 		return 0, wrapErr("channel.notice_since_user", err)
 	}
@@ -1479,9 +1231,6 @@ func (s *ChannelService) NoticeSinceUser(ctx context.Context, channelID, code st
 
 func (s *ChannelService) PinnedIn(ctx context.Context, channelID string) ([]MsgRow, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListPinnedIn(ctx, exec, channelID)
-	}
 	rows, err := sqliteQ(exec).ChannelListPinnedIn(ctx, channelID)
 	if err != nil {
 		return nil, wrapErr("channel.pinned_in", err)
@@ -1496,10 +1245,6 @@ func (s *ChannelService) SearchMessages(ctx context.Context, q SearchParams) ([]
 	exec := s.db.reader()
 	senderLower := strings.ToLower(q.Sender)
 	textLower := strings.ToLower(q.Text)
-
-	if isPostgres(exec) {
-		return pgChannelSearchMessagesLike(ctx, exec, q, senderLower, textLower)
-	}
 
 	if q.Text != "" {
 		if phrase, useFTS := fts5TrigramPhrase(q.Text); useFTS {
@@ -1552,11 +1297,7 @@ func (s *ChannelService) NotificationReceipt(ctx context.Context, id, viewer str
 		row sqlitegen.ChannelGetNotificationReceiptRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgChannelGetNotificationReceipt(ctx, exec, p)
-	} else {
-		row, err = sqliteQ(exec).ChannelGetNotificationReceipt(ctx, p)
-	}
+	row, err = sqliteQ(exec).ChannelGetNotificationReceipt(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -1576,9 +1317,6 @@ func (s *ChannelService) MessageLocations(ctx context.Context, ids []string) (ma
 	}
 	exec := s.db.reader()
 	_, err := queryChunked(ids, func(chunk []string) ([]struct{}, error) {
-		if isPostgres(exec) {
-			return nil, pgChannelListMessageLocations(ctx, exec, chunk, out)
-		}
 		rows, err := sqliteQ(exec).ChannelListMessageLocations(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("channel.message_locations", err)

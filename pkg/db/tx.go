@@ -137,15 +137,14 @@ func (h *PostCommitHooks) Discard() {
 
 // Tx wraps an active database/sql transaction with dialect awareness and PostCommitHooks.
 type Tx struct {
-	tx         *sql.Tx
-	backend    Backend
-	metrics    *QueryMetrics
-	hooks      *PostCommitHooks
-	pgTxExecFn func(ctx context.Context, tx *sql.Tx, script string) error
-	done       bool
+	tx      *sql.Tx
+	backend Backend
+	metrics *QueryMetrics
+	hooks   *PostCommitHooks
+	done    bool
 }
 
-// Backend returns BackendSQLite or BackendPostgres.
+// Backend returns BackendSQLite.
 func (t *Tx) Backend() Backend { return t.backend }
 
 // SQLTx returns the underlying *sql.Tx.
@@ -207,12 +206,7 @@ func (t *Tx) QueryRowVal(ctx context.Context, query string, args ...Val) *sql.Ro
 // ExecScript executes a multi-statement SQL script inside the transaction.
 func (t *Tx) ExecScript(ctx context.Context, script string) error {
 	start := time.Now()
-	var err error
-	if t.backend == BackendPostgres && t.pgTxExecFn != nil {
-		err = t.pgTxExecFn(ctx, t.tx, script)
-	} else {
-		_, err = t.tx.ExecContext(ctx, script)
-	}
+	_, err := t.tx.ExecContext(ctx, script)
 	t.metrics.Record("tx.script", script, time.Since(start))
 	return err
 }

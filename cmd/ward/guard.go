@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
 	"go/ast"
-	"go/build/constraint"
 	"go/parser"
 	"go/token"
 	"io/fs"
@@ -88,9 +86,8 @@ func RunGuardWithPackages(absRoot string, resolvedPatterns []string, pkgs []*pac
 		checkDesktopUIAST(pkg, absRoot, modPrefix, &report)
 	}
 
-	// Always run disk scan for build-tagged files (e.g. //go:build team) and raw CGO files
-	// so rules hold even when building without -tags team.
-	if err := scanDiskBuildTaggedFiles(absRoot, resolvedPatterns, cfg, &report); err != nil {
+	// Always run disk scan for build-tagged files so zero-CGO holds even on files excluded by default build tags.
+	if err := scanDiskBuildTaggedFiles(absRoot, resolvedPatterns, &report); err != nil {
 		return report, err
 	}
 	scanLocaleGlyphViolations(absRoot, &report)
@@ -633,8 +630,8 @@ func parseAllowComments(fset *token.FileSet, file *ast.File) allowSet {
 }
 
 // scanDiskBuildTaggedFiles walks Go source files under the targeted directories to enforce
-// team build-tag isolation and zero-CGO even on files excluded by default build tags.
-func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, report *GuardReport) error {
+// zero-CGO even on files excluded by default build tags.
+func scanDiskBuildTaggedFiles(root string, patterns []string, report *GuardReport) error {
 	dirs := collectScanDirs(root, patterns)
 	seen := make(map[string]struct{})
 	fset := token.NewFileSet()
@@ -664,8 +661,6 @@ func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, r
 				return nil
 			}
 			rel := relPath(root, path)
-			hasTeamChecked := false
-			hasTeamTag := false
 
 			for _, impSpec := range f.Imports {
 				impPath, err := strconv.Unquote(impSpec.Path.Value)
@@ -681,33 +676,6 @@ func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, r
 						Message: `import "C" is forbidden (including build-tagged files)`,
 						Fix:     "Remove CGo and use pure Go or github.com/ebitengine/purego.",
 					})
-				}
-				isPGDriver := impPath == "github.com/jackc/pgx" || strings.HasPrefix(impPath, "github.com/jackc/pgx/")
-				isPGPkg := cfg.ModulePrefix != "" && !strings.HasPrefix(rel, "internal/store/postgres/") &&
-					(impPath == cfg.ModulePrefix+"/internal/store/postgres" || strings.HasPrefix(impPath, cfg.ModulePrefix+"/internal/store/postgres/"))
-				if isPGDriver || isPGPkg {
-					if !hasTeamChecked {
-						hasTeamTag = fileHasTeamBuildTag(path)
-						hasTeamChecked = true
-					}
-					if !hasTeamTag {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "team-isolation",
-							File:    rel,
-							Line:    line,
-							Message: fmt.Sprintf("PostgreSQL dependency %q imported without //go:build team constraint", impPath),
-							Fix:     "Add `//go:build team` to isolate PostgreSQL from solo builds.",
-						})
-					}
-					if !isUnderAnyDir(rel, cfg.TeamAllowedDirs) || strings.HasPrefix(rel, "internal/store/client/") {
-						report.Violations = append(report.Violations, Violation{
-							Rule:    "team-isolation",
-							File:    rel,
-							Line:    line,
-							Message: fmt.Sprintf("PostgreSQL dependency %q imported outside allowed team server directories", impPath),
-							Fix:     fmt.Sprintf("Restrict PostgreSQL imports to %v (excluding internal/store/client).", cfg.TeamAllowedDirs),
-						})
-					}
 				}
 			}
 			return nil
@@ -734,42 +702,6 @@ func collectScanDirs(root string, patterns []string) []string {
 		}
 	}
 	return dirs
-}
-
-func isUnderAnyDir(rel string, allowed []string) bool {
-	for _, dir := range allowed {
-		d := strings.TrimSuffix(filepath.ToSlash(dir), "/")
-		if rel == d || strings.HasPrefix(rel, d+"/") {
-			return true
-		}
-	}
-	return false
-}
-
-func fileHasTeamBuildTag(path string) bool {
-	f, err := os.Open(path)
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		if strings.HasPrefix(line, "package ") {
-			break
-		}
-		if expr, err := constraint.Parse(line); err == nil {
-			// Check whether the constraint requires "team": it must evaluate false when "team" is absent
-			// and true when "team" is present (with other common tags allowed).
-			withoutTeam := expr.Eval(func(tag string) bool { return tag != "team" })
-			withTeam := expr.Eval(func(tag string) bool { return true })
-			if withTeam && !withoutTeam {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 // resolveGoToolchainRoot runs `go env GOROOT` in absRoot with stale inherited

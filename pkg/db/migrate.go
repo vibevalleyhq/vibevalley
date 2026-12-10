@@ -6,28 +6,19 @@ import (
 	"strings"
 )
 
-// Migration is a single versioned, idempotent SQL migration with optional SQLite vs PostgreSQL dialects.
+// Migration is a single versioned, idempotent SQLite migration.
 type Migration struct {
-	Version     string
-	SQLiteSQL   string
-	PostgresSQL string
+	Version   string
+	SQLiteSQL string
 }
 
-// SharedMigration creates a migration whose ANSI SQL runs identically on SQLite and PostgreSQL.
+// SharedMigration creates a SQLite migration.
 func SharedMigration(version, sqlScript string) Migration {
-	return Migration{Version: version, SQLiteSQL: sqlScript, PostgresSQL: sqlScript}
-}
-
-// DialectMigration creates a migration with separate SQLite and PostgreSQL scripts.
-func DialectMigration(version, sqliteSQL, postgresSQL string) Migration {
-	return Migration{Version: version, SQLiteSQL: sqliteSQL, PostgresSQL: postgresSQL}
+	return Migration{Version: version, SQLiteSQL: sqlScript}
 }
 
 // SQLFor returns the script for backend.
-func (m Migration) SQLFor(backend Backend) string {
-	if backend == BackendPostgres {
-		return m.PostgresSQL
-	}
+func (m Migration) SQLFor(_ Backend) string {
 	return m.SQLiteSQL
 }
 
@@ -142,9 +133,6 @@ func RunMigrations(ctx context.Context, pool *SqlPool, historyTable string, migr
 			}
 		}
 		recSQL := fmt.Sprintf(`INSERT INTO "%s" ("version", "applied_at") VALUES (?, ?)`, historyTable)
-		if backend == BackendPostgres {
-			recSQL = fmt.Sprintf(`INSERT INTO "%s" ("version", "applied_at") VALUES ($1, $2)`, historyTable)
-		}
 		if _, err := tx.ExecVal(ctx, recSQL, TextVal(m.Version), IntVal(nowSec)); err != nil {
 			_ = tx.Rollback()
 			return newlyApplied, fmt.Errorf("record migration %s: %w", m.Version, err)

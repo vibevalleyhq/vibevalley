@@ -1,1 +1,0 @@
-ALTER TABLE issue_comment ADD COLUMN IF NOT EXISTS mentions TEXT NOT NULL DEFAULT '[]';

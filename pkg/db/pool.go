@@ -28,11 +28,10 @@ type Executor interface {
 	ExecScript(ctx context.Context, script string) error
 }
 
-// SqlPool is the unified dual-backend connection pool handle:
+// SqlPool is the SQLite connection pool handle:
 //   - On SQLite (always built-in, modernc.org/sqlite, CGO_ENABLED=0): supports physically
 //     separated writePool (MaxOpenConns=1, _txlock=immediate, WAL) and readPool (query_only=ON,
 //     multi-reader concurrency).
-//   - On PostgreSQL (behind `//go:build team`, pgxpool): shared high-concurrency pool.
 type SqlPool struct {
 	backend    Backend
 	writeDB    *sql.DB
@@ -42,15 +41,12 @@ type SqlPool struct {
 	isSplit    bool
 	path       string
 	metrics    *QueryMetrics
-	pgCloser   func()
-	pgExecFn   func(ctx context.Context, script string) error
-	pgTxExecFn func(ctx context.Context, tx *sql.Tx, script string) error
 }
 
-// Backend returns BackendSQLite or BackendPostgres.
+// Backend returns BackendSQLite.
 func (p *SqlPool) Backend() Backend { return p.backend }
 
-// Path returns the local SQLite file path, or empty string for in-memory / PostgreSQL pools.
+// Path returns the local SQLite file path, or empty string for in-memory pools.
 func (p *SqlPool) Path() string { return p.path }
 
 // WriteDB returns the underlying writer *sql.DB pool.
@@ -75,7 +71,7 @@ func (p *SqlPool) Reader() Executor {
 	return &poolExec{pool: p, db: p.readDB, stmts: p.readStmts, op: "read"}
 }
 
-// OpenConfig opens a SQLite (split read/write by default for files) or PostgreSQL SqlPool.
+// OpenConfig opens a SQLite SqlPool (split read/write by default for files).
 func OpenConfig(ctx context.Context, cfg DatabaseConfig) (*SqlPool, error) {
 	switch cfg.Backend {
 	case BackendSQLite:
@@ -85,14 +81,12 @@ func OpenConfig(ctx context.Context, cfg DatabaseConfig) (*SqlPool, error) {
 		wCfg := WriterSQLiteConfig(cfg.Path).WithServerPragmas()
 		rCfg := ReaderSQLiteConfig(cfg.Path, DefaultSQLiteReaderConns()).WithServerPragmas()
 		return OpenSQLiteSplit(ctx, cfg.Path, wCfg, rCfg)
-	case BackendPostgres:
-		return OpenPostgres(ctx, cfg.Postgres)
 	default:
 		return nil, &EngineError{Kind: EngineErrConfig, Msg: fmt.Sprintf("unsupported backend %v", cfg.Backend)}
 	}
 }
 
-// OpenURL parses a sqlite:/postgres:// URL and opens the corresponding SqlPool.
+// OpenURL parses a sqlite: URL and opens the corresponding SqlPool.
 func OpenURL(ctx context.Context, rawURL string) (*SqlPool, error) {
 	cfg, err := ParseDatabaseURL(rawURL)
 	if err != nil {
@@ -109,11 +103,10 @@ func (p *SqlPool) BeginWrite(ctx context.Context) (*Tx, error) {
 		return nil, err
 	}
 	return &Tx{
-		tx:         sqlTx,
-		backend:    p.backend,
-		metrics:    p.metrics,
-		hooks:      NewPostCommitHooks(),
-		pgTxExecFn: p.pgTxExecFn,
+		tx:      sqlTx,
+		backend: p.backend,
+		metrics: p.metrics,
+		hooks:   NewPostCommitHooks(),
 	}, nil
 }
 
@@ -124,11 +117,10 @@ func (p *SqlPool) BeginRead(ctx context.Context) (*Tx, error) {
 		return nil, err
 	}
 	return &Tx{
-		tx:         sqlTx,
-		backend:    p.backend,
-		metrics:    p.metrics,
-		hooks:      NewPostCommitHooks(),
-		pgTxExecFn: p.pgTxExecFn,
+		tx:      sqlTx,
+		backend: p.backend,
+		metrics: p.metrics,
+		hooks:   NewPostCommitHooks(),
 	}, nil
 }
 
@@ -155,9 +147,6 @@ func (p *SqlPool) Close() error {
 		if err := p.writeDB.Close(); err != nil {
 			errs = append(errs, err)
 		}
-	}
-	if p.pgCloser != nil {
-		p.pgCloser()
 	}
 	return errors.Join(errs...)
 }
@@ -249,13 +238,8 @@ func (e *poolExec) QueryRowVal(ctx context.Context, query string, args ...Val) *
 
 func (e *poolExec) ExecScript(ctx context.Context, script string) error {
 	start := time.Now()
-	var err error
-	if e.pool.backend == BackendPostgres && e.pool.pgExecFn != nil {
-		err = e.pool.pgExecFn(ctx, script)
-	} else {
-		_, err = e.db.ExecContext(ctx, script)
-		e.pool.invalidateStmts()
-	}
+	_, err := e.db.ExecContext(ctx, script)
+	e.pool.invalidateStmts()
 	e.pool.metrics.Record(e.op+".script", script, time.Since(start))
 	return err
 }

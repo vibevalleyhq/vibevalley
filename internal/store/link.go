@@ -9,8 +9,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // CanonicalLink enforces subject-object direction locks, symmetric ordering, and agent governance
@@ -112,9 +112,6 @@ func syntheticLinkID(sourceKind, sourceID, kind, targetKind, targetID string) st
 
 func clearPrimarySlotExec(ctx context.Context, exec db.Executor, sourceKind, sourceID, kind string) error {
 	arg := sqlitegen.LinkClearPrimarySlotParams{SourceKind: sourceKind, SourceID: sourceID, Kind: kind}
-	if isPostgres(exec) {
-		return pgLinkClearPrimarySlot(ctx, exec, arg)
-	}
 	return sqliteQ(exec).LinkClearPrimarySlot(ctx, arg)
 }
 
@@ -131,11 +128,7 @@ func upsertLinkExec(ctx context.Context, exec db.Executor, link CanonicalLink) (
 		CreatedBy: link.CreatedBy, CreatedAt: link.CreatedAt,
 	}
 	var err error
-	if isPostgres(exec) {
-		err = pgLinkUpsert(ctx, exec, arg)
-	} else {
-		err = sqliteQ(exec).LinkUpsert(ctx, arg)
-	}
+	err = sqliteQ(exec).LinkUpsert(ctx, arg)
 	if err != nil {
 		return protocol.EntityLink{}, wrapErr("entity_link.upsert", err)
 	}
@@ -156,11 +149,7 @@ func upsertLinkExec(ctx context.Context, exec db.Executor, link CanonicalLink) (
 func deleteForEntityExec(ctx context.Context, exec db.Executor, kind protocol.EntityKind, id string) error {
 	arg := sqlitegen.LinkDeleteForEntityParams{EntityKind: string(kind), EntityID: id}
 	var err error
-	if isPostgres(exec) {
-		err = pgLinkDeleteForEntity(ctx, exec, arg)
-	} else {
-		err = sqliteQ(exec).LinkDeleteForEntity(ctx, arg)
-	}
+	err = sqliteQ(exec).LinkDeleteForEntity(ctx, arg)
 	return wrapErr("entity_link.delete_for_entity", err)
 }
 
@@ -186,11 +175,7 @@ func resolveIssueNumbersMap(ctx context.Context, exec db.Executor, ids []string)
 			rows []sqlitegen.LinkResolveIssueNumbersRow
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgLinkResolveIssueNumbers(ctx, exec, chunk)
-		} else {
-			rows, err = sqliteQ(exec).LinkResolveIssueNumbers(ctx, chunk)
-		}
+		rows, err = sqliteQ(exec).LinkResolveIssueNumbers(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("entity_link.resolve_issue_nums", err)
 		}
@@ -204,11 +189,7 @@ func resolveIssueNumbersMap(ctx context.Context, exec db.Executor, ids []string)
 func replaceParsedLinksConn(ctx context.Context, exec db.Executor, source protocol.EntityRef, links []protocol.NoteLinkRef, createdBy string, createdAt int64) error {
 	delArg := sqlitegen.LinkDeleteParsedBySourceParams{SourceKind: string(source.Kind), SourceID: source.ID}
 	var delErr error
-	if isPostgres(exec) {
-		delErr = pgLinkDeleteParsedBySource(ctx, exec, delArg)
-	} else {
-		delErr = sqliteQ(exec).LinkDeleteParsedBySource(ctx, delArg)
-	}
+	delErr = sqliteQ(exec).LinkDeleteParsedBySource(ctx, delArg)
 	if delErr != nil {
 		return wrapErr("entity_link.replace_parsed.delete", delErr)
 	}
@@ -268,11 +249,7 @@ func replaceParsedLinksConn(ctx context.Context, exec db.Executor, source protoc
 			Origin: string(link.Origin), Reason: nullString(link.Reason),
 			CreatedBy: link.CreatedBy, CreatedAt: link.CreatedAt,
 		}
-		if isPostgres(exec) {
-			err = pgLinkInsertIgnore(ctx, exec, arg)
-		} else {
-			err = sqliteQ(exec).LinkInsertIgnore(ctx, arg)
-		}
+		err = sqliteQ(exec).LinkInsertIgnore(ctx, arg)
 		if err != nil {
 			return wrapErr("entity_link.replace_parsed.insert", err)
 		}
@@ -283,11 +260,7 @@ func replaceParsedLinksConn(ctx context.Context, exec db.Executor, source protoc
 func setExplicitNoteOwner(ctx context.Context, exec db.Executor, ownerKind protocol.EntityKind, ownerID *string, noteID, createdBy string, at int64) error {
 	delArg := sqlitegen.LinkDeleteExplicitNoteOwnerParams{SourceKind: string(ownerKind), TargetID: noteID}
 	var delErr error
-	if isPostgres(exec) {
-		delErr = pgLinkDeleteExplicitNoteOwner(ctx, exec, delArg)
-	} else {
-		delErr = sqliteQ(exec).LinkDeleteExplicitNoteOwner(ctx, delArg)
-	}
+	delErr = sqliteQ(exec).LinkDeleteExplicitNoteOwner(ctx, delArg)
 	if delErr != nil {
 		return wrapErr("entity_link.set_explicit_note_owner.delete", delErr)
 	}
@@ -355,11 +328,7 @@ func syncPrimaryProjectConn(ctx context.Context, exec db.Executor, subject proto
 
 func replaceIssueRelationsConn(ctx context.Context, exec db.Executor, issueID string, relations []protocol.IssueRelation, createdBy string, at int64) error {
 	var delErr error
-	if isPostgres(exec) {
-		delErr = pgLinkDeleteExplicitIssueRelations(ctx, exec, issueID)
-	} else {
-		delErr = sqliteQ(exec).LinkDeleteExplicitIssueRelations(ctx, issueID)
-	}
+	delErr = sqliteQ(exec).LinkDeleteExplicitIssueRelations(ctx, issueID)
 	if delErr != nil {
 		return wrapErr("entity_link.replace_issue_relations.delete", delErr)
 	}
@@ -418,11 +387,7 @@ func (s *EntityLinkService) Delete(ctx context.Context, source protocol.EntityRe
 		Kind: string(kind), TargetKind: string(dst.Kind), TargetID: dst.ID,
 	}
 	var err error
-	if isPostgres(exec) {
-		err = pgLinkDelete(ctx, exec, arg)
-	} else {
-		err = sqliteQ(exec).LinkDelete(ctx, arg)
-	}
+	err = sqliteQ(exec).LinkDelete(ctx, arg)
 	return wrapErr("entity_link.delete", err)
 }
 
@@ -462,11 +427,7 @@ func (s *EntityLinkService) FindPrimarySource(ctx context.Context, targetKind pr
 		srcID string
 		err   error
 	)
-	if isPostgres(exec) {
-		srcID, err = pgLinkFindPrimarySource(ctx, exec, arg)
-	} else {
-		srcID, err = sqliteQ(exec).LinkFindPrimarySource(ctx, arg)
-	}
+	srcID, err = sqliteQ(exec).LinkFindPrimarySource(ctx, arg)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -482,11 +443,7 @@ func (s *EntityLinkService) ListLinksByKind(ctx context.Context, kind protocol.R
 		rows []sqlitegen.LinkListByKindRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgLinkListByKind(ctx, exec, string(kind))
-	} else {
-		rows, err = sqliteQ(exec).LinkListByKind(ctx, string(kind))
-	}
+	rows, err = sqliteQ(exec).LinkListByKind(ctx, string(kind))
 	if err != nil {
 		return nil, wrapErr("entity_link.list_by_kind", err)
 	}
@@ -515,9 +472,6 @@ func listLinkSourceIDsExec(ctx context.Context, exec db.Executor, sourceKind, ta
 	arg := sqlitegen.LinkListSourceIDsBySourceKindTargetParams{
 		SourceKind: sourceKind, TargetKind: targetKind, TargetID: targetID,
 	}
-	if isPostgres(exec) {
-		return pgLinkListSourceIDsBySourceKindTarget(ctx, exec, arg)
-	}
 	return sqliteQ(exec).LinkListSourceIDsBySourceKindTarget(ctx, arg)
 }
 
@@ -538,10 +492,6 @@ func (s *EntityLinkService) LinkedChannelIDsForNote(ctx context.Context, noteID 
 	}
 
 	chIDs, err := queryChunked(msgIDs, func(chunk []string) ([]string, error) {
-		if isPostgres(exec) {
-			part, err := pgLinkChannelIDsByMessageIDs(ctx, exec, chunk)
-			return part, wrapErr("entity_link.linked_channels.msg_ch", err)
-		}
 		part, err := sqliteQ(exec).LinkChannelIDsByMessageIDs(ctx, chunk)
 		return part, wrapErr("entity_link.linked_channels.msg_ch", err)
 	})
@@ -566,32 +516,25 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 		backlinkRaw []sqlitegen.EntityLink
 		err         error
 	)
-	if isPostgres(exec) {
-		outgoingRaw, backlinkRaw, err = pgLinkListForEntity(ctx, exec, req)
-		if err != nil {
-			return protocol.EntityLinkListResult{}, err
-		}
-	} else {
-		var kindAny, originAny any
-		if req.Kind != nil {
-			kindAny = string(*req.Kind)
-		}
-		if req.Origin != nil {
-			originAny = string(*req.Origin)
-		}
-		q := sqliteQ(exec)
-		outgoingRaw, err = q.LinkListOutgoing(ctx, sqlitegen.LinkListOutgoingParams{
-			SourceKind: string(req.EntityKind), SourceID: req.EntityId, Kind: kindAny, Origin: originAny,
-		})
-		if err != nil {
-			return protocol.EntityLinkListResult{}, wrapErr("entity_link.list.outgoing", err)
-		}
-		backlinkRaw, err = q.LinkListBacklinks(ctx, sqlitegen.LinkListBacklinksParams{
-			TargetKind: string(req.EntityKind), TargetID: req.EntityId, Kind: kindAny, Origin: originAny,
-		})
-		if err != nil {
-			return protocol.EntityLinkListResult{}, wrapErr("entity_link.list.backlinks", err)
-		}
+	var kindAny, originAny any
+	if req.Kind != nil {
+		kindAny = string(*req.Kind)
+	}
+	if req.Origin != nil {
+		originAny = string(*req.Origin)
+	}
+	q := sqliteQ(exec)
+	outgoingRaw, err = q.LinkListOutgoing(ctx, sqlitegen.LinkListOutgoingParams{
+		SourceKind: string(req.EntityKind), SourceID: req.EntityId, Kind: kindAny, Origin: originAny,
+	})
+	if err != nil {
+		return protocol.EntityLinkListResult{}, wrapErr("entity_link.list.outgoing", err)
+	}
+	backlinkRaw, err = q.LinkListBacklinks(ctx, sqlitegen.LinkListBacklinksParams{
+		TargetKind: string(req.EntityKind), TargetID: req.EntityId, Kind: kindAny, Origin: originAny,
+	})
+	if err != nil {
+		return protocol.EntityLinkListResult{}, wrapErr("entity_link.list.backlinks", err)
 	}
 
 	neededNotes := make(map[string]struct{})
@@ -630,11 +573,7 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 				rows []sqlitegen.LinkResolveNotesByIDsRow
 				err  error
 			)
-			if isPostgres(exec) {
-				rows, err = pgLinkResolveNotesByIDs(ctx, exec, chunk)
-			} else {
-				rows, err = sqliteQ(exec).LinkResolveNotesByIDs(ctx, chunk)
-			}
+			rows, err = sqliteQ(exec).LinkResolveNotesByIDs(ctx, chunk)
 			if err != nil {
 				return nil, wrapErr("entity_link.resolve_notes", err)
 			}
@@ -668,11 +607,7 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 				rows []sqlitegen.LinkResolveIssuesByIDsRow
 				err  error
 			)
-			if isPostgres(exec) {
-				rows, err = pgLinkResolveIssuesByIDs(ctx, exec, chunk)
-			} else {
-				rows, err = sqliteQ(exec).LinkResolveIssuesByIDs(ctx, chunk)
-			}
+			rows, err = sqliteQ(exec).LinkResolveIssuesByIDs(ctx, chunk)
 			if err != nil {
 				return nil, wrapErr("entity_link.resolve_issues", err)
 			}
@@ -698,11 +633,7 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 			rows []sqlitegen.LinkResolveIssuesByNumbersRow
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgLinkResolveIssuesByNumbers(ctx, exec, chunk)
-		} else {
-			rows, err = sqliteQ(exec).LinkResolveIssuesByNumbers(ctx, chunk)
-		}
+		rows, err = sqliteQ(exec).LinkResolveIssuesByNumbers(ctx, chunk)
 		if err != nil {
 			return protocol.EntityLinkListResult{}, wrapErr("entity_link.resolve_issue_nums", err)
 		}
@@ -718,11 +649,7 @@ func (s *EntityLinkService) ListForEntity(ctx context.Context, req protocol.Enti
 				rows []sqlitegen.LinkResolveChannelsByIDsRow
 				err  error
 			)
-			if isPostgres(exec) {
-				rows, err = pgLinkResolveChannelsByIDs(ctx, exec, chunk)
-			} else {
-				rows, err = sqliteQ(exec).LinkResolveChannelsByIDs(ctx, chunk)
-			}
+			rows, err = sqliteQ(exec).LinkResolveChannelsByIDs(ctx, chunk)
 			if err != nil {
 				return nil, wrapErr("entity_link.resolve_channels", err)
 			}
@@ -855,21 +782,14 @@ func hydrateIssueLinks(ctx context.Context, exec db.Executor, issues []protocol.
 			backRaw []sqlitegen.EntityLink
 			err     error
 		)
-		if isPostgres(exec) {
-			outRaw, backRaw, err = pgLinkHydrateIssues(ctx, exec, chunk)
-			if err != nil {
-				return err
-			}
-		} else {
-			q := sqliteQ(exec)
-			outRaw, err = q.LinkListIssueHydrateOutgoing(ctx, chunk)
-			if err != nil {
-				return wrapErr("entity_link.hydrate.out", err)
-			}
-			backRaw, err = q.LinkListIssueHydrateBacklinks(ctx, chunk)
-			if err != nil {
-				return wrapErr("entity_link.hydrate.back", err)
-			}
+		q := sqliteQ(exec)
+		outRaw, err = q.LinkListIssueHydrateOutgoing(ctx, chunk)
+		if err != nil {
+			return wrapErr("entity_link.hydrate.out", err)
+		}
+		backRaw, err = q.LinkListIssueHydrateBacklinks(ctx, chunk)
+		if err != nil {
+			return wrapErr("entity_link.hydrate.back", err)
 		}
 
 		for _, r := range outRaw {

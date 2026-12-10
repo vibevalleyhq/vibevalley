@@ -15,19 +15,20 @@ import (
 )
 
 func TestConfigURLParsingAndRedaction(t *testing.T) {
-	pg, err := db.ParseDatabaseURL("postgres://admin:supersecret@127.0.0.1:5432/vibevalley")
-	if err != nil {
-		t.Fatalf("parse postgres url: %v", err)
+	if _, err := db.ParseDatabaseURL("postgres://admin:supersecret@127.0.0.1:5432/vibevalley"); err == nil {
+		t.Fatalf("expected error for unsupported postgres url")
+	} else if strings.Contains(err.Error(), "supersecret") {
+		t.Fatalf("ParseDatabaseURL error leaked password: %v", err)
 	}
-	if pg.Backend != db.BackendPostgres {
-		t.Fatalf("expected postgres backend, got %v", pg.Backend)
+	if _, err := db.ParseDatabaseURL("postgresql://admin:supersecret@127.0.0.1:5432/vibevalley"); err == nil {
+		t.Fatalf("expected error for unsupported postgresql url")
 	}
-	s := pg.String()
-	if strings.Contains(s, "supersecret") {
-		t.Fatalf("String() leaked password: %s", s)
+	redacted := db.RedactDBURL("postgres://admin:supersecret@127.0.0.1:5432/vibevalley")
+	if strings.Contains(redacted, "supersecret") {
+		t.Fatalf("RedactDBURL leaked password: %s", redacted)
 	}
-	if !strings.Contains(s, "***") {
-		t.Fatalf("String() missing redaction marker: %s", s)
+	if !strings.Contains(redacted, "***") {
+		t.Fatalf("RedactDBURL missing redaction marker: %s", redacted)
 	}
 
 	sq, err := db.ParseDatabaseURL("sqlite:///tmp/test-server.db")

@@ -50,8 +50,7 @@ lint: $(MYGO_BIN) $(WARD_BIN) ## Run all static checks (go vet + mygo i18n/vet +
 	$(MYGO_BIN) vet cmd/vibevalley-mobile
 	$(WARD_BIN) all --strict
 
-check: lint ## Full local gate (lint + team build + go test)
-	go build -tags team ./...
+check: lint ## Full local gate (lint + go test)
 	go test -vet=off ./...
 
 setup: ## Download Go modules and verify local toolchain
@@ -84,7 +83,7 @@ race: ## Run Go tests with race detector (CGO_ENABLED=1, pass ARGS=...)
 ward: $(WARD_BIN) ## Run cmd/ward with arbitrary arguments (pass ARGS=...)
 	$(WARD_BIN) $(ARGS)
 
-sqlc: ## Regenerate internal/store/{sqlite,postgres}/generated sqlc code
+sqlc: ## Regenerate internal/store/sqlite generated sqlc code
 	sqlc generate
 
 fmt: ## Format Go source files with gofmt

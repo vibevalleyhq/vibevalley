@@ -4,16 +4,12 @@ import (
 	"database/sql"
 	"encoding/json"
 
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func sqliteQ(exec db.Executor) *sqlitegen.Queries {
 	return sqlitegen.New(exec)
-}
-
-func isPostgres(exec db.Executor) bool {
-	return exec.Backend() == db.BackendPostgres
 }
 
 func nullString(p *string) sql.NullString {
@@ -38,14 +34,6 @@ func nullBool(p *bool) sql.NullBool {
 }
 
 func mustJSONStringSlice(items []string) string {
-	if len(items) == 0 {
-		return "[]"
-	}
-	b, _ := json.Marshal(items)
-	return string(b)
-}
-
-func mustJSONInt64Slice(items []int64) string {
 	if len(items) == 0 {
 		return "[]"
 	}
