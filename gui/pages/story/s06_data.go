@@ -11,6 +11,11 @@ import (
 	"vibevalley.dev/vibevalley/pkg/chart"
 )
 
+var storyListRowStyle = style.Of(
+	style.Radius(6),
+	style.Width(style.Percent(100)),
+)
+
 type storyTableRow struct {
 	ID     string
 	Name   string
@@ -85,10 +90,10 @@ func stories06Data() []StorySpec {
 		},
 		{
 			ID: "virtual-list", Title: "Virtual List", Group: GroupData, Ring: 1,
-			GoPath: "gui/widgets.VirtualList",
+			GoPath: "github.com/egoist/mygo/ui.List",
 			Status: StatusReady, Summary: "Fixed-row-height virtualized list handling thousands of items smoothly.",
 			Keywords: []string{"虚拟列表", "滚动列表", "virtual", "list"},
-			Snippet:  "widgets.VirtualList(p, widgets.VirtualListOptions[string, int]{Items: items, RowHeight: 32, ...})",
+			Snippet:  "myui.List(items, keyFn, renderRow).RowHeight(30).Select(sel)",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
 				sel := myui.NewSignal(0)
 				count := 20
@@ -100,19 +105,16 @@ func stories06Data() []StorySpec {
 					items[i] = i + 1
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(160)).Children(func() {
-					widgets.VirtualList(p, widgets.VirtualListOptions[int, int]{
-						Items:     items,
-						Key:       func(v int) int { return v },
-						Selected:  sel,
-						RowHeight: 30,
-						EmptyText: "Empty list",
-						RenderRow: func(item int, _ myui.ListRow) {
+					myui.List(
+						items,
+						func(v int) int { return v },
+						func(item int, _ myui.ListRow) {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.PaddingX(8)).Children(func() {
 								myui.Text(fmt.Sprintf("Row #%d · %s", item, FixtureShortName(d))).Style(style.FontSize(12), style.TextColor(p.Ink))
 								design.CountPill(fmt.Sprintf("%d", item*3), false, p)
 							})
 						},
-					})
+					).RowHeight(30).RowStyle(storyListRowStyle).Select(sel).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 				})
 			},
 		},

@@ -12,8 +12,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
+)
+
+var boardListRowStyle = style.Of(
+	style.Radius(6),
+	style.Width(style.Percent(100)),
 )
 
 func (pg *Page) renderBoardList(
@@ -174,14 +178,13 @@ func (pg *Page) renderBoardList(
 					if len(colIssues) > 20 {
 						listH := min(float32(len(colIssues))*rowH, 480)
 						myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
-							widgets.VirtualList(p, widgets.VirtualListOptions[protocol.Issue, protocol.IssueId]{
-								Items:     colIssues,
-								Key:       func(it protocol.Issue) protocol.IssueId { return it.Id },
-								RowHeight: rowH,
-								RenderRow: func(it protocol.Issue, _ myui.ListRow) {
+							myui.List(
+								colIssues,
+								func(it protocol.Issue) protocol.IssueId { return it.Id },
+								func(it protocol.Issue, _ myui.ListRow) {
 									renderIssueRow(it)
 								},
-							})
+							).RowHeight(rowH).RowStyle(boardListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 						})
 					} else {
 						for i, iss := range colIssues {

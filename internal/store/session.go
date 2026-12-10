@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"math"
-	"sort"
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -19,12 +18,6 @@ const DefaultMailboxLeaseMs = 5 * 60 * 1000
 
 const telemetryCacheCap = 512
 
-// SessionEventBatch pairs a session ID with events to batch-upsert atomically.
-type SessionEventBatch struct {
-	SessionID string
-	Events    []protocol.SessionEvent
-}
-
 // SessionOwnerRef identifies a session's canonical (OwnerType, OwnerID) spine anchor.
 type SessionOwnerRef struct {
 	OwnerType string
@@ -35,12 +28,6 @@ type SessionOwnerRef struct {
 type SessionIssueOwner struct {
 	SessionID string
 	IssueID   string
-}
-
-// RunPgid pairs a session_run ID with its OS process group ID.
-type RunPgid struct {
-	RunID string
-	Pgid  uint32
 }
 
 type telemetryCache struct {
@@ -72,7 +59,7 @@ func (c *telemetryCache) invalidateMany(ids []string) {
 	c.mu.Unlock()
 }
 
-// SessionService provides dual-backend persistence for sessions, runs, trajectories, telemetry,
+// SessionService provides SQLite persistence for sessions, runs, trajectories, telemetry,
 // and unified session_inbox mailboxes.
 type SessionService struct {
 	db             *Database
@@ -189,12 +176,9 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 	if len(ids) == 0 {
 		return out, nil
 	}
+	q := sqliteQ(exec)
 	if len(ids) == 1 {
-		var (
-			raw sql.NullString
-			err error
-		)
-		raw, err = sqliteQ(exec).SessionLatestSubagentsOne(ctx, ids[0])
+		raw, err := q.SessionLatestSubagentsOne(ctx, ids[0])
 		if db.IsNotFound(err) {
 			return out, nil
 		}
@@ -213,11 +197,7 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 
 	for start := 0; start < len(ids); start += MaxSQLBindParams {
 		chunk := ids[start:min(start+MaxSQLBindParams, len(ids))]
-		var (
-			rows []sqlitegen.SessionLatestSubagentsBatchRow
-			err  error
-		)
-		rows, err = sqliteQ(exec).SessionLatestSubagentsBatch(ctx, chunk)
+		rows, err := q.SessionLatestSubagentsBatch(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("session.latest_subagents.batch", err)
 		}
@@ -236,12 +216,7 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 }
 
 func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string, departed bool, cache *subagentSummaryCache) (*protocol.Session, error) {
-	p := sqlitegen.SessionGetByDepartedParams{Departed: departed, ID: id}
-	var (
-		row sqlitegen.Session
-		err error
-	)
-	row, err = sqliteQ(exec).SessionGetByDeparted(ctx, p)
+	row, err := sqliteQ(exec).SessionGetByDeparted(ctx, sqlitegen.SessionGetByDepartedParams{Departed: departed, ID: id})
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -313,13 +288,11 @@ func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, 
 }
 
 func setSessionOwnerImpl(ctx context.Context, exec db.Executor, sessionID, ownerType, ownerID string) error {
-	p := sqlitegen.SessionSetOwnerParams{
+	err := sqliteQ(exec).SessionSetOwner(ctx, sqlitegen.SessionSetOwnerParams{
 		OwnerType: sql.NullString{String: ownerType, Valid: true},
 		OwnerID:   sql.NullString{String: ownerID, Valid: true},
 		ID:        sessionID,
-	}
-	var err error
-	err = sqliteQ(exec).SessionSetOwner(ctx, p)
+	})
 	return wrapErr("session.set_owner", err)
 }
 
@@ -327,12 +300,9 @@ func getManySessionsImpl(ctx context.Context, exec db.Executor, ids []string, de
 	if len(ids) == 0 {
 		return nil, nil
 	}
+	q := sqliteQ(exec)
 	raw, err := queryChunked(ids, func(chunk []string) ([]sqlitegen.Session, error) {
-		var (
-			rows []sqlitegen.Session
-			err  error
-		)
-		rows, err = sqliteQ(exec).SessionGetManyByDeparted(ctx, sqlitegen.SessionGetManyByDepartedParams{
+		rows, err := q.SessionGetManyByDeparted(ctx, sqlitegen.SessionGetManyByDepartedParams{
 			Departed: departed, Ids: chunk,
 		})
 		if err != nil {
@@ -346,96 +316,52 @@ func getManySessionsImpl(ctx context.Context, exec db.Executor, ids []string, de
 	return hydrateSessionRows(ctx, exec, raw)
 }
 
-func decodeSessionRunRow(r sqlitegen.SessionRun) (protocol.Run, error) {
-	trig, err := db.DecodeJSON[protocol.RunTrigger](r.TriggeredBy)
-	if err != nil {
-		return protocol.Run{}, errCustom("corrupt session_run.triggered_by JSON: " + err.Error())
-	}
-	heard, err := db.DecodeJSON[[]string](r.Heard)
-	if err != nil {
-		return protocol.Run{}, errCustom("corrupt session_run.heard JSON: " + err.Error())
-	}
-	var outcome *protocol.Outcome
-	if r.Outcome.Valid {
-		ov, err := parseEnum("session_run.outcome", r.Outcome.String, protocol.ParseOutcome)
-		if err != nil {
-			return protocol.Run{}, err
-		}
-		outcome = &ov
-	}
-	var spent *protocol.Spent
-	if r.Spent.Valid {
-		sp, err := db.DecodeJSON[protocol.Spent](r.Spent.String)
-		if err != nil {
-			return protocol.Run{}, errCustom("corrupt session_run.spent JSON: " + err.Error())
-		}
-		spent = &sp
-	}
-	var sub *protocol.SessionSubagents
-	if r.SubagentSummary.Valid {
-		sb, err := db.DecodeJSON[protocol.SessionSubagents](r.SubagentSummary.String)
-		if err != nil {
-			return protocol.Run{}, errCustom("corrupt session_run.subagent_summary JSON: " + err.Error())
-		}
-		sub = &sb
-	}
-	var fix *protocol.Missing
-	if r.Fix.Valid {
-		fv, err := parseEnum("session_run.fix", r.Fix.String, protocol.ParseMissing)
-		if err != nil {
-			return protocol.Run{}, err
-		}
-		fix = &fv
-	}
-	return protocol.Run{
-		NeedsReconciliation: r.NeedsReconciliation, Id: r.ID, Session: r.Session,
-		Subagents: sub, TriggeredBy: trig, Heard: heard, StartedAt: r.StartedAt,
-		EndedAt: optInt64Ptr(r.EndedAt), Outcome: outcome, Summary: r.Summary,
-		Spent: spent, Fix: fix,
-	}, nil
-}
-
 func (s *SessionService) All(ctx context.Context) ([]protocol.Session, error) {
 	return allSessionsImpl(ctx, s.db.reader(), s.subagentCache)
 }
+
 func (s *SessionService) AllInTx(ctx context.Context, tx *db.Tx) ([]protocol.Session, error) {
 	return allSessionsImpl(ctx, tx, nil)
 }
+
 func (s *SessionService) Get(ctx context.Context, id string) (*protocol.Session, error) {
 	return findSessionByDepartedImpl(ctx, s.db.reader(), id, false, s.subagentCache)
 }
+
 func (s *SessionService) GetInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Session, error) {
 	return findSessionByDepartedImpl(ctx, tx, id, false, nil)
 }
+
 func (s *SessionService) Past(ctx context.Context, id string) (*protocol.Session, error) {
 	return findSessionByDepartedImpl(ctx, s.db.reader(), id, true, s.subagentCache)
 }
+
 func (s *SessionService) GetMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
 	return getManySessionsImpl(ctx, s.db.reader(), ids, false)
 }
+
 func (s *SessionService) PastMany(ctx context.Context, ids []string) ([]protocol.Session, error) {
 	return getManySessionsImpl(ctx, s.db.reader(), ids, true)
 }
+
 func (s *SessionService) Put(ctx context.Context, sess *protocol.Session, departed bool) error {
 	return putSessionImpl(ctx, s.db.writer(), sess, departed)
 }
+
 func (s *SessionService) PutInTx(ctx context.Context, tx *db.Tx, sess *protocol.Session, departed bool) error {
 	return putSessionImpl(ctx, tx, sess, departed)
 }
+
 func (s *SessionService) SetOwner(ctx context.Context, sessionID, ownerType, ownerID string) error {
 	return setSessionOwnerImpl(ctx, s.db.writer(), sessionID, ownerType, ownerID)
 }
+
 func (s *SessionService) SetOwnerInTx(ctx context.Context, tx *db.Tx, sessionID, ownerType, ownerID string) error {
 	return setSessionOwnerImpl(ctx, tx, sessionID, ownerType, ownerID)
 }
 
 func (s *SessionService) OwnerOf(ctx context.Context, sessionID string) (*SessionOwnerRef, error) {
-	exec := s.db.reader()
-	var (
-		r   sqlitegen.SessionGetOwnerRow
-		err error
-	)
-	r, err = sqliteQ(exec).SessionGetOwner(ctx, sessionID)
+	r, err := sqliteQ(s.db.reader()).SessionGetOwner(ctx, sessionID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -449,12 +375,7 @@ func (s *SessionService) OwnerOf(ctx context.Context, sessionID string) (*Sessio
 }
 
 func (s *SessionService) ListIssueOwnedSessionIDs(ctx context.Context) ([]SessionIssueOwner, error) {
-	exec := s.db.reader()
-	var (
-		rows []sqlitegen.SessionListIssueOwnedIDsRow
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionListIssueOwnedIDs(ctx)
+	rows, err := sqliteQ(s.db.reader()).SessionListIssueOwnedIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.list_issue_owned_session_ids", err)
 	}
@@ -472,28 +393,23 @@ func (s *SessionService) IDsForIssueOwners(ctx context.Context, issueIDs []strin
 	if len(issueIDs) == 0 {
 		return nil, nil
 	}
-	exec := s.db.reader()
+	q := sqliteQ(s.db.reader())
 	return queryChunked(issueIDs, func(chunk []string) ([]string, error) {
 		nullIDs := make([]sql.NullString, len(chunk))
 		for i, id := range chunk {
 			nullIDs[i] = sql.NullString{String: id, Valid: true}
 		}
-		part, err := sqliteQ(exec).SessionIDsForIssueOwners(ctx, nullIDs)
+		part, err := q.SessionIDsForIssueOwners(ctx, nullIDs)
 		return part, wrapErr("session.ids_for_issue_owners", err)
 	})
 }
 
 func (s *SessionService) ListByOwner(ctx context.Context, ownerType, ownerID string) ([]protocol.Session, error) {
-	p := sqlitegen.SessionListByOwnerParams{
+	exec := s.db.reader()
+	raw, err := sqliteQ(exec).SessionListByOwner(ctx, sqlitegen.SessionListByOwnerParams{
 		OwnerType: sql.NullString{String: ownerType, Valid: true},
 		OwnerID:   sql.NullString{String: ownerID, Valid: true},
-	}
-	exec := s.db.reader()
-	var (
-		raw []sqlitegen.Session
-		err error
-	)
-	raw, err = sqliteQ(exec).SessionListByOwner(ctx, p)
+	})
 	if err != nil {
 		return nil, wrapErr("session.list_by_owner", err)
 	}
@@ -505,8 +421,10 @@ func (s *SessionService) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summar
 	if err != nil {
 		return wrapErr("session.put_subagents.encode", err)
 	}
-	p := sqlitegen.SessionPutSubagentsParams{SubagentSummary: sql.NullString{String: encoded, Valid: true}, ID: summary.Run}
-	err = sqliteQ(tx).SessionPutSubagents(ctx, p)
+	err = sqliteQ(tx).SessionPutSubagents(ctx, sqlitegen.SessionPutSubagentsParams{
+		SubagentSummary: sql.NullString{String: encoded, Valid: true},
+		ID:              summary.Run,
+	})
 	if err == nil {
 		s.subagentCache.clearAll()
 		tx.OnCommit(func() { s.subagentCache.clearAll() })
@@ -530,12 +448,7 @@ func decodeSessionConfig(title, model, effort, permStr sql.NullString) (SessionC
 }
 
 func (s *SessionService) Config(ctx context.Context, id string) (*SessionConfig, error) {
-	exec := s.db.reader()
-	var (
-		r   sqlitegen.SessionGetConfigRow
-		err error
-	)
-	r, err = sqliteQ(exec).SessionGetConfig(ctx, id)
+	r, err := sqliteQ(s.db.reader()).SessionGetConfig(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -550,12 +463,7 @@ func (s *SessionService) Config(ctx context.Context, id string) (*SessionConfig,
 }
 
 func (s *SessionService) Configs(ctx context.Context) (map[string]SessionConfig, error) {
-	exec := s.db.reader()
-	var (
-		rows []sqlitegen.SessionListConfigsRow
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionListConfigs(ctx)
+	rows, err := sqliteQ(s.db.reader()).SessionListConfigs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.configs", err)
 	}
@@ -578,22 +486,15 @@ func (s *SessionService) PutConfig(ctx context.Context, id string, cfg SessionCo
 		v := string(*cfg.PermissionMode)
 		pmStr = &v
 	}
-	p := sqlitegen.SessionPutConfigParams{
+	err := sqliteQ(s.db.writer()).SessionPutConfig(ctx, sqlitegen.SessionPutConfigParams{
 		Title: nullString(cfg.Title), Model: nullString(cfg.Model),
 		Effort: nullString(cfg.Effort), PermissionMode: nullString(pmStr), ID: id,
-	}
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).SessionPutConfig(ctx, p)
+	})
 	return wrapErr("session.put_config", err)
 }
 
 func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra, error) {
-	var (
-		rows []sqlitegen.SessionListExtrasRow
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionListExtras(ctx)
+	rows, err := sqliteQ(exec).SessionListExtras(ctx)
 	if err != nil {
 		return nil, wrapErr("session.extras", err)
 	}
@@ -607,834 +508,41 @@ func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra,
 func (s *SessionService) Extras(ctx context.Context) (map[string]SessionExtra, error) {
 	return extrasImpl(ctx, s.db.reader())
 }
+
 func (s *SessionService) ExtrasInTx(ctx context.Context, tx *db.Tx) (map[string]SessionExtra, error) {
 	return extrasImpl(ctx, tx)
 }
 
 func putExtraImpl(ctx context.Context, exec db.Executor, sessionID string, extra SessionExtra) error {
-	p := sqlitegen.SessionPutExtraParams{AgentSession: nullString(extra.AgentSession), Run: nullString(extra.Run), ID: sessionID}
-	var err error
-	err = sqliteQ(exec).SessionPutExtra(ctx, p)
+	err := sqliteQ(exec).SessionPutExtra(ctx, sqlitegen.SessionPutExtraParams{
+		AgentSession: nullString(extra.AgentSession), Run: nullString(extra.Run), ID: sessionID,
+	})
 	return wrapErr("session.put_extra", err)
 }
 
 func (s *SessionService) PutExtra(ctx context.Context, sessionID string, extra SessionExtra) error {
 	return putExtraImpl(ctx, s.db.writer(), sessionID, extra)
 }
+
 func (s *SessionService) PutExtraInTx(ctx context.Context, tx *db.Tx, sessionID string, extra SessionExtra) error {
 	return putExtraImpl(ctx, tx, sessionID, extra)
 }
 
 func removeExtraImpl(ctx context.Context, exec db.Executor, sessionID string) error {
-	var err error
-	err = sqliteQ(exec).SessionRemoveExtra(ctx, sessionID)
-	return wrapErr("session.remove_extra", err)
+	return wrapErr("session.remove_extra", sqliteQ(exec).SessionRemoveExtra(ctx, sessionID))
 }
 
 func (s *SessionService) RemoveExtra(ctx context.Context, sessionID string) error {
 	return removeExtraImpl(ctx, s.db.writer(), sessionID)
 }
+
 func (s *SessionService) RemoveExtraInTx(ctx context.Context, tx *db.Tx, sessionID string) error {
 	return removeExtraImpl(ctx, tx, sessionID)
 }
 
-func (s *SessionService) ClearRunInTx(ctx context.Context, tx *db.Tx, sessionID, runID string) error {
-	p := sqlitegen.SessionClearRunParams{ID: sessionID, Run: sql.NullString{String: runID, Valid: true}}
-	var err error
-	err = sqliteQ(tx).SessionClearRun(ctx, p)
-	return wrapErr("session.clear_run", err)
-}
-
-func (s *SessionService) ActiveRunInTx(ctx context.Context, tx *db.Tx, sessionID, runID, root string) (bool, error) {
-	p := sqlitegen.SessionHasActiveRunParams{
-		ID: sessionID, Run: sql.NullString{String: runID, Valid: true},
-		AgentSession: sql.NullString{String: root, Valid: true},
-	}
-	var err error
-	_, err = sqliteQ(tx).SessionHasActiveRun(ctx, p)
-	if db.IsNotFound(err) {
-		return false, nil
-	}
-	if err != nil {
-		return false, wrapErr("session.active_run", err)
-	}
-	return true, nil
-}
-
-func findRunImpl(ctx context.Context, exec db.Executor, id string) (*protocol.Run, error) {
-	var (
-		r   sqlitegen.SessionRun
-		err error
-	)
-	r, err = sqliteQ(exec).SessionGetRun(ctx, id)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("session.run", err)
-	}
-	run, err := decodeSessionRunRow(r)
-	if err != nil {
-		return nil, err
-	}
-	return &run, nil
-}
-
-func (s *SessionService) Run(ctx context.Context, id string) (*protocol.Run, error) {
-	return findRunImpl(ctx, s.db.reader(), id)
-}
-func (s *SessionService) RunInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.Run, error) {
-	return findRunImpl(ctx, tx, id)
-}
-
-func (s *SessionService) RunsForSessions(ctx context.Context, sessionIDs []string) ([]protocol.Run, error) {
-	if len(sessionIDs) == 0 {
-		return nil, nil
-	}
-	exec := s.db.reader()
-	all, err := queryChunked(sessionIDs, func(chunk []string) ([]protocol.Run, error) {
-		var (
-			rows []sqlitegen.SessionRun
-			err  error
-		)
-		rows, err = sqliteQ(exec).SessionListRunsForSessions(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("session.runs_for_sessions", err)
-		}
-		out := make([]protocol.Run, 0, len(rows))
-		for _, r := range rows {
-			run, err := decodeSessionRunRow(r)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, run)
-		}
-		return out, nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	sort.Slice(all, func(i, j int) bool {
-		if all[i].StartedAt != all[j].StartedAt {
-			return all[i].StartedAt < all[j].StartedAt
-		}
-		if len(all[i].Id) != len(all[j].Id) {
-			return len(all[i].Id) < len(all[j].Id)
-		}
-		return all[i].Id < all[j].Id
-	})
-	return all, nil
-}
-
-func (s *SessionService) PutRunInTx(ctx context.Context, tx *db.Tx, r protocol.Run) error {
-	heard := r.Heard
-	if heard == nil {
-		heard = []string{}
-	}
-	trigJSON, err := encodeJSONString(r.TriggeredBy)
-	if err != nil {
-		return wrapErr("session.put_run", err)
-	}
-	heardJSON, err := encodeJSONString(heard)
-	if err != nil {
-		return wrapErr("session.put_run", err)
-	}
-	spentJSON, err := encodeOptJSONNullString(r.Spent)
-	if err != nil {
-		return wrapErr("session.put_run", err)
-	}
-	var outcomeStr, fixStr *string
-	if r.Outcome != nil {
-		v := string(*r.Outcome)
-		outcomeStr = &v
-	}
-	if r.Fix != nil {
-		v := string(*r.Fix)
-		fixStr = &v
-	}
-	p := sqlitegen.SessionUpsertRunParams{
-		ID: r.Id, Session: r.Session, TriggeredBy: trigJSON, Heard: heardJSON,
-		StartedAt: r.StartedAt, EndedAt: nullInt64(r.EndedAt), Outcome: nullString(outcomeStr),
-		Summary: r.Summary, Spent: spentJSON, NeedsReconciliation: r.NeedsReconciliation,
-		Fix: nullString(fixStr),
-	}
-	err = sqliteQ(tx).SessionUpsertRun(ctx, p)
-	if err == nil {
-		s.subagentCache.invalidate(r.Session)
-		sid := r.Session
-		tx.OnCommit(func() { s.subagentCache.invalidate(sid) })
-	}
-	return wrapErr("session.put_run", err)
-}
-
-func (s *SessionService) SetRunPgid(ctx context.Context, runID string, pgid *uint32) error {
-	var val sql.NullInt64
-	if pgid != nil {
-		val = sql.NullInt64{Int64: int64(*pgid), Valid: true}
-	}
-	p := sqlitegen.SessionSetRunPgidParams{Pgid: val, ID: runID}
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).SessionSetRunPgid(ctx, p)
-	return wrapErr("update session_run.pgid", err)
-}
-
-func (s *SessionService) ActiveRunPgids(ctx context.Context) ([]RunPgid, error) {
-	exec := s.db.reader()
-	var (
-		rows []sqlitegen.SessionListActiveRunPgidsRow
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionListActiveRunPgids(ctx)
-	if err != nil {
-		return nil, wrapErr("session.active_run_pgids", err)
-	}
-	var out []RunPgid
-	for _, r := range rows {
-		if r.Pgid.Valid && r.Pgid.Int64 >= 0 && r.Pgid.Int64 <= math.MaxUint32 {
-			out = append(out, RunPgid{RunID: r.ID, Pgid: uint32(r.Pgid.Int64)})
-		}
-	}
-	return out, nil
-}
-
-// --- Trajectory events, telemetry folding & caching, and retention pruning ---
-
-func applySessionTelemetry(dst *protocol.SessionTelemetry, event *protocol.SessionEvent) bool {
-	touched := false
-	switch event.Type {
-	case protocol.SessionEventTypeLlmRetry:
-		dst.LlmRetries++
-		touched = true
-	case protocol.SessionEventTypeRunError:
-		dst.RunErrors++
-		touched = true
-	}
-	if tok := event.Tokens; tok != nil {
-		in := max(tok.Input, 0)
-		cr := max(tok.CacheRead, 0)
-		out := max(tok.Output, 0)
-		dst.InputTokens += in
-		dst.CacheReadTokens += cr
-		dst.OutputTokens += out
-		if tok.CacheWrite != nil && *tok.CacheWrite > 0 {
-			prev := int64(0)
-			if dst.CacheWriteTokens != nil {
-				prev = *dst.CacheWriteTokens
-			}
-			v := prev + *tok.CacheWrite
-			dst.CacheWriteTokens = &v
-		}
-		if tok.Reasoning != nil && *tok.Reasoning > 0 {
-			prev := int64(0)
-			if dst.ReasoningTokens != nil {
-				prev = *dst.ReasoningTokens
-			}
-			v := prev + *tok.Reasoning
-			dst.ReasoningTokens = &v
-		}
-		if tok.ContextUsed != nil && *tok.ContextUsed > 0 {
-			v := *tok.ContextUsed
-			dst.ContextUsed = &v
-		} else if fb := max(in, cr); fb > 0 {
-			v := fb
-			dst.ContextUsed = &v
-		}
-		if tok.ContextWindow != nil && *tok.ContextWindow > 0 {
-			v := *tok.ContextWindow
-			dst.ContextWindow = &v
-		}
-		touched = true
-	}
-	return touched
-}
-
-func foldSessionTelemetry(events []protocol.SessionEvent) *protocol.SessionTelemetry {
-	var dst protocol.SessionTelemetry
-	any := false
-	for i := range events {
-		if applySessionTelemetry(&dst, &events[i]) {
-			any = true
-		}
-	}
-	if !any {
-		return nil
-	}
-	return &dst
-}
-
-func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []SessionEventBatch) error {
-	total := 0
-	for _, w := range writes {
-		total += len(w.Events)
-	}
-	if total == 0 {
-		return nil
-	}
-
-	type eventKey struct {
-		sessionID string
-		seq       int64
-	}
-	indexByKey := make(map[eventKey]int, total)
-	rows := make([]sqlitegen.SessionUpsertEventParams, 0, total)
-	for _, w := range writes {
-		for _, ev := range w.Events {
-			pStr, err := encodeJSONString(ev)
-			if err != nil {
-				return wrapErr("session.upsert_events.encode", err)
-			}
-			key := eventKey{sessionID: w.SessionID, seq: ev.Seq}
-			if idx, ok := indexByKey[key]; ok {
-				if ev.Run != nil {
-					rows[idx].RunID = nullString(ev.Run)
-				}
-				rows[idx].EventType = sql.NullString{String: string(ev.Type), Valid: true}
-				rows[idx].Payload = pStr
-			} else {
-				indexByKey[key] = len(rows)
-				rows = append(rows, sqlitegen.SessionUpsertEventParams{
-					SessionID: w.SessionID,
-					Seq:       ev.Seq,
-					RunID:     nullString(ev.Run),
-					EventType: sql.NullString{String: string(ev.Type), Valid: true},
-					Payload:   pStr,
-				})
-			}
-		}
-	}
-
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		q := sqliteQ(tx)
-		for _, r := range rows {
-			if err := q.SessionUpsertEvent(ctx, r); err != nil {
-				return struct{}{}, wrapErr("session.upsert_events", err)
-			}
-		}
-		return struct{}{}, nil
-	})
-	if err != nil {
-		return err
-	}
-	if telDirty := telemetryDirtySessionIDs(writes); len(telDirty) > 0 {
-		s.telemetryCache.invalidateMany(telDirty)
-	}
-	return nil
-}
-
-func (s *SessionService) DeleteEvents(ctx context.Context, sessionID string) error {
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).SessionDeleteEvents(ctx, sessionID)
-	if err != nil {
-		return wrapErr("session.delete_events", err)
-	}
-	s.telemetryCache.invalidate(sessionID)
-	return nil
-}
-
-func (s *SessionService) MaxEventSeq(ctx context.Context, sessionID string) (int64, error) {
-	exec := s.db.reader()
-	var (
-		maxSeq int64
-		err    error
-	)
-	maxSeq, err = sqliteQ(exec).SessionMaxEventSeq(ctx, sessionID)
-	if err != nil {
-		return 0, wrapErr("session.max_event_seq", err)
-	}
-	return maxSeq, nil
-}
-
-func decodeSessionEventPayloads(payloads []string) ([]protocol.SessionEvent, error) {
-	if len(payloads) == 0 {
-		return nil, nil
-	}
-	out := make([]protocol.SessionEvent, 0, len(payloads))
-	for _, raw := range payloads {
-		ev, err := db.DecodeJSON[protocol.SessionEvent](raw)
-		if err != nil {
-			return nil, errCustom("corrupt session_event.payload JSON: " + err.Error())
-		}
-		out = append(out, ev)
-	}
-	return out, nil
-}
-
-func (s *SessionService) listEventsDesc(ctx context.Context, sessionID, runID string, beforeSeq *int64, limit int) ([]protocol.SessionEvent, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-	exec := s.db.reader()
-	var (
-		payloads []string
-		err      error
-	)
-	q := sqliteQ(exec)
-	lim := int64(limit)
-	switch {
-	case runID != "" && beforeSeq != nil:
-		payloads, err = q.SessionListEventsBeforeByRun(ctx, sqlitegen.SessionListEventsBeforeByRunParams{
-			SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Seq: *beforeSeq, Limit: lim,
-		})
-	case runID != "":
-		payloads, err = q.SessionListEventsTailByRun(ctx, sqlitegen.SessionListEventsTailByRunParams{
-			SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Limit: lim,
-		})
-	case beforeSeq != nil:
-		payloads, err = q.SessionListEventsBefore(ctx, sqlitegen.SessionListEventsBeforeParams{
-			SessionID: sessionID, Seq: *beforeSeq, Limit: lim,
-		})
-	default:
-		payloads, err = q.SessionListEventsTail(ctx, sqlitegen.SessionListEventsTailParams{SessionID: sessionID, Limit: lim})
-	}
-	if err != nil {
-		return nil, wrapErr("session.list_events_desc", err)
-	}
-	events, err := decodeSessionEventPayloads(payloads)
-	if err != nil {
-		return nil, err
-	}
-	for i, j := 0, len(events)-1; i < j; i, j = i+1, j-1 {
-		events[i], events[j] = events[j], events[i]
-	}
-	return events, nil
-}
-
-func (s *SessionService) ListEventsTail(ctx context.Context, sessionID, runID string, limit int) ([]protocol.SessionEvent, error) {
-	return s.listEventsDesc(ctx, sessionID, runID, nil, limit)
-}
-func (s *SessionService) ListEventsBefore(ctx context.Context, sessionID, runID string, beforeSeq int64, limit int) ([]protocol.SessionEvent, error) {
-	return s.listEventsDesc(ctx, sessionID, runID, &beforeSeq, limit)
-}
-
-func (s *SessionService) ListEventsAfter(ctx context.Context, sessionID, runID string, afterSeq int64, limit int) ([]protocol.SessionEvent, error) {
-	if limit <= 0 {
-		return nil, nil
-	}
-	exec := s.db.reader()
-	var (
-		payloads []string
-		err      error
-	)
-	q := sqliteQ(exec)
-	lim := int64(limit)
-	if runID != "" {
-		payloads, err = q.SessionListEventsAfterByRun(ctx, sqlitegen.SessionListEventsAfterByRunParams{
-			SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Seq: afterSeq, Limit: lim,
-		})
-	} else {
-		payloads, err = q.SessionListEventsAfter(ctx, sqlitegen.SessionListEventsAfterParams{
-			SessionID: sessionID, Seq: afterSeq, Limit: lim,
-		})
-	}
-	if err != nil {
-		return nil, wrapErr("session.list_events_after", err)
-	}
-	return decodeSessionEventPayloads(payloads)
-}
-
-// ListEventsRecentRuns returns all events covering the most recent recentRuns distinct non-empty turns
-// (optionally strictly before beforeSeq), bounded by maxEvents, together with whether earlier events exist.
-func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID string, beforeSeq *int64, recentRuns, maxEvents int) ([]protocol.SessionEvent, bool, error) {
-	exec := s.db.reader()
-	runCap := min(max(recentRuns, 1), 50)
-	eventCap := min(max(maxEvents, 1), 2000)
-
-	var spanMins []int64
-	q := sqliteQ(exec)
-	if beforeSeq != nil {
-		rows, err := q.SessionListRecentRunSpansBefore(ctx, sqlitegen.SessionListRecentRunSpansBeforeParams{
-			SessionID: sessionID, Seq: *beforeSeq, Limit: int64(runCap + 1),
-		})
-		if err != nil {
-			return nil, false, wrapErr("session.list_events_recent_runs.runs", err)
-		}
-		for _, r := range rows {
-			spanMins = append(spanMins, r.MinSeq)
-		}
-	} else {
-		rows, err := q.SessionListRecentRunSpans(ctx, sqlitegen.SessionListRecentRunSpansParams{
-			SessionID: sessionID, Limit: int64(runCap + 1),
-		})
-		if err != nil {
-			return nil, false, wrapErr("session.list_events_recent_runs.runs", err)
-		}
-		for _, r := range rows {
-			spanMins = append(spanMins, r.MinSeq)
-		}
-	}
-
-	if len(spanMins) == 0 {
-		fallback, err := s.listEventsDesc(ctx, sessionID, "", beforeSeq, eventCap+1)
-		if err != nil {
-			return nil, false, err
-		}
-		hasMore := len(fallback) > eventCap
-		if hasMore {
-			fallback = fallback[len(fallback)-eventCap:]
-		}
-		return fallback, hasMore, nil
-	}
-
-	hasOlderRuns := len(spanMins) > runCap
-	selected := min(len(spanMins), runCap)
-	minSeq := int64(math.MaxInt64)
-	for i := range selected {
-		if spanMins[i] < minSeq {
-			minSeq = spanMins[i]
-		}
-	}
-
-	var (
-		payloads []string
-		err      error
-	)
-	q = sqliteQ(exec)
-	if beforeSeq != nil {
-		payloads, err = q.SessionListEventsRangeDesc(ctx, sqlitegen.SessionListEventsRangeDescParams{
-			SessionID: sessionID, Seq: minSeq, Seq_2: *beforeSeq, Limit: int64(eventCap + 1),
-		})
-	} else {
-		payloads, err = q.SessionListEventsFromSeqDesc(ctx, sqlitegen.SessionListEventsFromSeqDescParams{
-			SessionID: sessionID, Seq: minSeq, Limit: int64(eventCap + 1),
-		})
-	}
-	if err != nil {
-		return nil, false, wrapErr("session.list_events_recent_runs.events", err)
-	}
-	events, err := decodeSessionEventPayloads(payloads)
-	if err != nil {
-		return nil, false, err
-	}
-	hitCap := len(events) > eventCap
-	if hitCap {
-		events = events[:eventCap]
-	}
-	for i, j := 0, len(events)-1; i < j; i, j = i+1, j-1 {
-		events[i], events[j] = events[j], events[i]
-	}
-
-	hasMore := hasOlderRuns || hitCap
-	if !hasMore && len(events) > 0 {
-		op := sqlitegen.SessionHasOlderEventParams{SessionID: sessionID, Seq: events[0].Seq}
-		var olderErr error
-		_, olderErr = sqliteQ(exec).SessionHasOlderEvent(ctx, op)
-		if olderErr == nil {
-			hasMore = true
-		} else if !db.IsNotFound(olderErr) {
-			return nil, false, wrapErr("session.list_events_recent_runs.older", olderErr)
-		}
-	}
-	return events, hasMore, nil
-}
-
-func (s *SessionService) TelemetryForSession(ctx context.Context, sessionID string) (*protocol.SessionTelemetry, error) {
-	s.telemetryCache.mu.Lock()
-	if hit, ok := s.telemetryCache.entries.Get(sessionID); ok {
-		s.telemetryCache.mu.Unlock()
-		if hit == nil {
-			return nil, nil
-		}
-		cp := *hit
-		return &cp, nil
-	}
-	readGen := s.telemetryCache.generation
-	s.telemetryCache.mu.Unlock()
-
-	exec := s.db.reader()
-	var (
-		payloads []string
-		err      error
-	)
-	payloads, err = sqliteQ(exec).SessionListTelemetryEvents(ctx, sessionID)
-	if err != nil {
-		return nil, wrapErr("session.telemetry_for_session", err)
-	}
-	events, err := decodeSessionEventPayloads(payloads)
-	if err != nil {
-		return nil, err
-	}
-	folded := foldSessionTelemetry(events)
-
-	s.telemetryCache.mu.Lock()
-	if s.telemetryCache.generation == readGen {
-		var stored *protocol.SessionTelemetry
-		if folded != nil {
-			cp := *folded
-			stored = &cp
-		}
-		s.telemetryCache.entries.Insert(sessionID, stored)
-	}
-	s.telemetryCache.mu.Unlock()
-	return folded, nil
-}
-
-func (s *SessionService) TelemetryBySessionFor(ctx context.Context, sessionIDs []string) (map[string]protocol.SessionTelemetry, error) {
-	out := make(map[string]protocol.SessionTelemetry)
-	if len(sessionIDs) == 0 {
-		return out, nil
-	}
-	var missing []string
-	s.telemetryCache.mu.Lock()
-	for _, id := range sessionIDs {
-		if hit, ok := s.telemetryCache.entries.Get(id); ok {
-			if hit != nil {
-				out[id] = *hit
-			}
-		} else {
-			missing = append(missing, id)
-		}
-	}
-	readGen := s.telemetryCache.generation
-	s.telemetryCache.mu.Unlock()
-
-	if len(missing) == 0 {
-		return out, nil
-	}
-
-	exec := s.db.reader()
-	fetched := make(map[string]*protocol.SessionTelemetry)
-	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		chunk := missing[start:min(start+MaxSQLBindParams, len(missing))]
-		var (
-			rows []sqlitegen.SessionListTelemetryEventsForSessionsRow
-			err  error
-		)
-		rows, err = sqliteQ(exec).SessionListTelemetryEventsForSessions(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("session.telemetry_by_session", err)
-		}
-		for _, r := range rows {
-			ev, err := db.DecodeJSON[protocol.SessionEvent](r.Payload)
-			if err != nil {
-				return nil, errCustom("corrupt session_event.payload JSON: " + err.Error())
-			}
-			if acc, ok := fetched[r.SessionID]; ok {
-				applySessionTelemetry(acc, &ev)
-			} else {
-				var cand protocol.SessionTelemetry
-				if applySessionTelemetry(&cand, &ev) {
-					fetched[r.SessionID] = &cand
-				}
-			}
-		}
-	}
-
-	s.telemetryCache.mu.Lock()
-	if s.telemetryCache.generation == readGen {
-		for _, id := range missing {
-			if tel, ok := fetched[id]; ok {
-				cp := *tel
-				s.telemetryCache.entries.Insert(id, &cp)
-			} else {
-				s.telemetryCache.entries.Insert(id, nil)
-			}
-		}
-	}
-	s.telemetryCache.mu.Unlock()
-
-	for sid, tel := range fetched {
-		out[sid] = *tel
-	}
-	return out, nil
-}
-
-func (s *SessionService) TelemetryBySession(ctx context.Context) (map[string]protocol.SessionTelemetry, error) {
-	exec := s.db.reader()
-	var (
-		activeIDs []string
-		err       error
-	)
-	activeIDs, err = sqliteQ(exec).SessionListActiveIDs(ctx)
-	if err != nil {
-		return nil, wrapErr("session.telemetry_by_session.ids", err)
-	}
-	return s.TelemetryBySessionFor(ctx, activeIDs)
-}
-
-func latestRunEndedBySession(ctx context.Context, exec db.Executor, sessionIDs []string) (map[string]int64, error) {
-	out := make(map[string]int64)
-	if len(sessionIDs) == 0 {
-		return out, nil
-	}
-	for start := 0; start < len(sessionIDs); start += MaxSQLBindParams {
-		chunk := sessionIDs[start:min(start+MaxSQLBindParams, len(sessionIDs))]
-		var (
-			rows []sqlitegen.SessionListRunTimestampsForSessionsRow
-			err  error
-		)
-		rows, err = sqliteQ(exec).SessionListRunTimestampsForSessions(ctx, chunk)
-		if err != nil {
-			return nil, wrapErr("session.latest_run_ended", err)
-		}
-		for _, r := range rows {
-			ts := r.StartedAt
-			if r.EndedAt.Valid {
-				ts = r.EndedAt.Int64
-			}
-			if prev, ok := out[r.Session]; !ok || ts > prev {
-				out[r.Session] = ts
-			}
-		}
-	}
-	return out, nil
-}
-
-func deleteEventsBySeqsChunked(ctx context.Context, tx *db.Tx, sid string, seqs []int64, errOp string) (int64, error) {
-	var total int64
-	for start := 0; start < len(seqs); start += defaultInChunkSize {
-		chunk := seqs[start:min(start+defaultInChunkSize, len(seqs))]
-		var (
-			n   int64
-			err error
-		)
-		n, err = sqliteQ(tx).SessionDeleteEventsBySeqs(ctx, sqlitegen.SessionDeleteEventsBySeqsParams{
-			SessionID: sid, Seqs: chunk,
-		})
-		if err != nil {
-			return total, wrapErr(errOp, err)
-		}
-		total += n
-	}
-	return total, nil
-}
-
-func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs, limit int64) (int64, error) {
-	if limit <= 0 {
-		return 0, nil
-	}
-	type pruneRes struct {
-		deleted  int64
-		sessions []string
-	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (pruneRes, error) {
-		var (
-			departed []sqlitegen.SessionListDepartedHiredAtRow
-			err      error
-		)
-		departed, err = sqliteQ(tx).SessionListDepartedHiredAt(ctx)
-		if err != nil {
-			return pruneRes{}, wrapErr("session.prune_departed.select", err)
-		}
-		if len(departed) == 0 {
-			return pruneRes{}, nil
-		}
-		depIDs := make([]string, len(departed))
-		for i, d := range departed {
-			depIDs[i] = d.ID
-		}
-		latestEnded, err := latestRunEndedBySession(ctx, tx, depIDs)
-		if err != nil {
-			return pruneRes{}, err
-		}
-		var expiredIDs []string
-		for _, d := range departed {
-			ts := d.HiredAt
-			if end, ok := latestEnded[d.ID]; ok {
-				ts = end
-			}
-			if ts < beforeMs {
-				expiredIDs = append(expiredIDs, d.ID)
-			}
-		}
-		if len(expiredIDs) == 0 {
-			return pruneRes{}, nil
-		}
-
-		remaining := limit
-		bySession := make(map[string][]int64)
-		chunkSize := MaxSQLBindParams - 1
-		for start := 0; start < len(expiredIDs) && remaining > 0; start += chunkSize {
-			chunk := expiredIDs[start:min(start+chunkSize, len(expiredIDs))]
-			var (
-				rows []sqlitegen.SessionListEventKeysForSessionsRow
-				err  error
-			)
-			rows, err = sqliteQ(tx).SessionListEventKeysForSessions(ctx, sqlitegen.SessionListEventKeysForSessionsParams{
-				SessionIds: chunk, Limit: remaining,
-			})
-			if err != nil {
-				return pruneRes{}, wrapErr("session.prune_departed.events", err)
-			}
-			for _, r := range rows {
-				bySession[r.SessionID] = append(bySession[r.SessionID], r.Seq)
-				remaining--
-			}
-		}
-		if len(bySession) == 0 {
-			return pruneRes{}, nil
-		}
-		var total int64
-		var prunedSessions []string
-		for sid, seqs := range bySession {
-			sidDel, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_departed.delete")
-			if err != nil {
-				return pruneRes{}, err
-			}
-			if sidDel > 0 {
-				total += sidDel
-				prunedSessions = append(prunedSessions, sid)
-			}
-		}
-		return pruneRes{deleted: total, sessions: prunedSessions}, nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	s.telemetryCache.invalidateMany(res.sessions)
-	return res.deleted, nil
-}
-
-func (s *SessionService) PruneExcessActiveEventsBatch(ctx context.Context, keepPerSession, limit int64) (int64, error) {
-	if keepPerSession < 0 || limit <= 0 {
-		return 0, nil
-	}
-	type pruneRes struct {
-		deleted  int64
-		sessions []string
-	}
-	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (pruneRes, error) {
-		bySession := make(map[string][]int64)
-		var (
-			rows []sqlitegen.SessionListExcessEventKeysRow
-			err  error
-		)
-		rows, err = sqliteQ(tx).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
-			KeepPerSession: keepPerSession, BatchLimit: limit,
-		})
-		if err != nil {
-			return pruneRes{}, wrapErr("session.prune_excess.select", err)
-		}
-		for _, r := range rows {
-			bySession[r.SessionID] = append(bySession[r.SessionID], r.Seq)
-		}
-		var total int64
-		var prunedSessions []string
-		for sid, seqs := range bySession {
-			n, err := deleteEventsBySeqsChunked(ctx, tx, sid, seqs, "session.prune_excess.delete")
-			if err != nil {
-				return pruneRes{}, err
-			}
-			total += n
-			prunedSessions = append(prunedSessions, sid)
-		}
-		return pruneRes{deleted: total, sessions: prunedSessions}, nil
-	})
-	if err != nil {
-		return 0, err
-	}
-	s.telemetryCache.invalidateMany(res.sessions)
-	return res.deleted, nil
-}
-
 func (s *SessionService) ListLiveOrRecentSessionIDs(ctx context.Context, cutoffMs int64) (map[string]struct{}, error) {
 	exec := s.db.reader()
-	var (
-		rows []sqlitegen.SessionListAllDepartedHiredAtRow
-		err  error
-	)
-	rows, err = sqliteQ(exec).SessionListAllDepartedHiredAt(ctx)
+	rows, err := sqliteQ(exec).SessionListAllDepartedHiredAt(ctx)
 	if err != nil {
 		return nil, wrapErr("session.list_live_or_recent", err)
 	}

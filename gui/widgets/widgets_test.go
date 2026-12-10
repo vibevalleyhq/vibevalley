@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
-func TestVirtualListTableAndTree(t *testing.T) {
+func TestDataTableAndTreeView(t *testing.T) {
 	p := design.DarkPalette
 	type item struct {
 		ID   string
@@ -44,13 +44,6 @@ func TestVirtualListTableAndTree(t *testing.T) {
 	tester := myui.NewTester(func() {
 		design.ApplyTheme(p)
 		myui.Row().Style(style.Width(600), style.Height(300), style.Gap(8), style.Padding(8)).Children(func() {
-			widgets.VirtualList(p, widgets.VirtualListOptions[item, string]{
-				Items: items,
-				Key:   func(it item) string { return it.ID },
-				RenderRow: func(it item, _ myui.ListRow) {
-					myui.Text(it.Name).Style(style.TextColor(p.Ink))
-				},
-			})
 			widgets.DataTable(p, widgets.DataTableOptions[item, string]{
 				Items:   items,
 				Key:     func(it item) string { return it.ID },
@@ -82,53 +75,6 @@ func TestVirtualListTableAndTree(t *testing.T) {
 	}
 	if clickedTree != "ui" {
 		t.Fatalf("expected clickedTree='ui', got %q", clickedTree)
-	}
-}
-
-func TestBlockEditorIME_Split_UndoRedo(t *testing.T) {
-	p := design.LightPalette
-	state := widgets.NewBlockEditorState([]widgets.EditorBlock{
-		{ID: "b1", Kind: widgets.BlockParagraph, Text: "Hello "},
-	}, nil)
-	state.SelStart = 6
-	state.SelEnd = 6
-
-	tester := myui.NewTester(func() {
-		design.ApplyTheme(p)
-		myui.Box().Style(style.Padding(8)).Children(func() {
-			widgets.BlockEditor(p, state, 400)
-		})
-	}, 440, 240)
-
-	tester.Frame()
-	if err := tester.Click("block-editor"); err != nil {
-		t.Fatalf("focus block-editor: %v", err)
-	}
-
-	tester.Compose("shijie", 6)
-	if !state.HasMark || state.Active().Text != "Hello shijie" {
-		t.Fatalf("unexpected marked state: hasMark=%v text=%q", state.HasMark, state.Active().Text)
-	}
-	tester.Type("世界")
-	if state.HasMark || state.Active().Text != "Hello 世界" {
-		t.Fatalf("unexpected committed text: hasMark=%v text=%q", state.HasMark, state.Active().Text)
-	}
-
-	state.SplitBlock()
-	if len(state.Blocks) != 2 || state.ActiveBlock != 1 {
-		t.Fatalf("expected 2 blocks after split, got %d (active=%d)", len(state.Blocks), state.ActiveBlock)
-	}
-
-	state.Backspace()
-	if len(state.Blocks) != 1 || state.Active().Text != "Hello 世界" {
-		t.Fatalf("expected merged single block, got len=%d text=%q", len(state.Blocks), state.Active().Text)
-	}
-
-	if !state.Undo() || len(state.Blocks) != 2 {
-		t.Fatalf("expected 2 blocks after Undo")
-	}
-	if !state.Redo() || len(state.Blocks) != 1 {
-		t.Fatalf("expected 1 block after Redo")
 	}
 }
 
@@ -254,86 +200,5 @@ func TestToastModalAndCommandPalette(t *testing.T) {
 	}
 	if !stack.HandleEscape() || modalOpen.Get() || stack.Len() != 0 {
 		t.Fatalf("expected modal dismissed on second Escape")
-	}
-}
-
-func TestBlockEditorPointerSelectionNavigationAndClipboard(t *testing.T) {
-	state := widgets.NewBlockEditorState([]widgets.EditorBlock{
-		{ID: "b0", Kind: widgets.BlockParagraph, Text: "Hello world"},
-		{ID: "b1", Kind: widgets.BlockParagraph, Text: "Second line"},
-	}, nil)
-
-	var clip string
-	state.ClipboardRead = func() string { return clip }
-	state.ClipboardWrite = func(s string) { clip = s }
-
-	// Render once to ensure layouts are shaped.
-	p := design.LightPalette
-	tester := myui.NewTester(func() {
-		design.ApplyTheme(p)
-		widgets.BlockEditor(p, state, 480)
-	}, 520, 240)
-	tester.Frame()
-
-	// Pointer press & drag on block 1 selects a range via IndexForPoint.
-	state.HandleBlockPointer(1, myui.Point{X: 0, Y: 4}, myui.PointerEvent{Kind: myui.PointerPress, Button: 0})
-	if state.ActiveBlock != 1 || state.SelStart != 0 || state.SelEnd != 0 {
-		t.Fatalf("after click block 1: active=%d sel=%d..%d", state.ActiveBlock, state.SelStart, state.SelEnd)
-	}
-	state.HandleBlockPointer(1, myui.Point{X: 400, Y: 4}, myui.PointerEvent{Kind: myui.PointerMove, Button: 0})
-	state.HandleBlockPointer(1, myui.Point{X: 400, Y: 4}, myui.PointerEvent{Kind: myui.PointerRelease, Button: 0})
-	if state.SelectedText() != "Second line" {
-		t.Fatalf("drag selected %q, want %q", state.SelectedText(), "Second line")
-	}
-
-	// Home / End + Shift+Arrow selection.
-	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyHome}) {
-		t.Fatal("KeyHome not handled")
-	}
-	if state.SelStart != 0 || state.SelEnd != 0 {
-		t.Fatalf("after Home: sel=%d..%d", state.SelStart, state.SelEnd)
-	}
-	for range 6 {
-		state.HandleKey(myui.KeyEvent{Key: myui.KeyRight, Mods: myui.Shift})
-	}
-	if got := state.SelectedText(); got != "Second" {
-		t.Fatalf("Shift+Right x6 selected %q, want %q", got, "Second")
-	}
-
-	// Cmd+C / Cmd+X / Cmd+V / Cmd+A.
-	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyC, Mods: myui.Cmd}) || clip != "Second" {
-		t.Fatalf("Cmd+C clip=%q, want %q", clip, "Second")
-	}
-	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyX, Mods: myui.Cmd}) {
-		t.Fatal("Cmd+X not handled")
-	}
-	if state.Active().Text != " line" {
-		t.Fatalf("after Cmd+X text=%q, want %q", state.Active().Text, " line")
-	}
-	// DeleteForward removes leading space.
-	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyDelete}) {
-		t.Fatal("KeyDelete not handled")
-	}
-	if state.Active().Text != "line" {
-		t.Fatalf("after Delete text=%q, want %q", state.Active().Text, "line")
-	}
-	// KeyUp moves to block 0; KeyEnd jumps to end; Cmd+V pastes "Second".
-	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyUp}) || state.ActiveBlock != 0 {
-		t.Fatalf("KeyUp active=%d, want 0", state.ActiveBlock)
-	}
-	state.HandleKey(myui.KeyEvent{Key: myui.KeyEnd})
-	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyV, Mods: myui.Cmd}) {
-		t.Fatal("Cmd+V not handled")
-	}
-	if state.Blocks[0].Text != "Hello worldSecond" {
-		t.Fatalf("after Cmd+V block 0 = %q, want %q", state.Blocks[0].Text, "Hello worldSecond")
-	}
-	// Cmd+A selects whole block 0; KeyDown moves back to block 1.
-	state.HandleKey(myui.KeyEvent{Key: myui.KeyA, Mods: myui.Cmd})
-	if state.SelectedText() != "Hello worldSecond" {
-		t.Fatalf("Cmd+A selected %q", state.SelectedText())
-	}
-	if !state.HandleKey(myui.KeyEvent{Key: myui.KeyDown}) || state.ActiveBlock != 1 {
-		t.Fatalf("KeyDown active=%d, want 1", state.ActiveBlock)
 	}
 }

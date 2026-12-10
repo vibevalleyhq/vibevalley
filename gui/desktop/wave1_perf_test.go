@@ -7,7 +7,6 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -53,24 +52,7 @@ func TestVV010FineGrainedSliceAndViewBumpIsolation(t *testing.T) {
 }
 
 func TestVV015ViewportWindowAnd500ItemBoundedMount(t *testing.T) {
-	// 1. Unit check ComputeViewportWindow bounds on 500 items.
-	topWin := widgets.ComputeViewportWindow(500, 0, 720, 72, 6, false)
-	if count := topWin.End - topWin.Start; count <= 0 || count >= 40 {
-		t.Fatalf("expected bounded top window (<40 items), got [%d,%d) = %d", topWin.Start, topWin.End, count)
-	}
-	if topWin.TopSpacerPx != 0 || topWin.BottomSpacerPx <= 0 {
-		t.Fatalf("unexpected top window spacers: top=%v bottom=%v", topWin.TopSpacerPx, topWin.BottomSpacerPx)
-	}
-
-	botWin := widgets.ComputeViewportWindow(500, 0, 720, 72, 6, true)
-	if count := botWin.End - botWin.Start; count <= 0 || count >= 40 {
-		t.Fatalf("expected bounded bottom window (<40 items), got [%d,%d) = %d", botWin.Start, botWin.End, count)
-	}
-	if botWin.End != 500 || botWin.TopSpacerPx <= 0 || botWin.BottomSpacerPx != 0 {
-		t.Fatalf("unexpected bottom window: %+v", botWin)
-	}
-
-	// 2. Render 500 issues on Board Kanban and verify bounded mounted cards (<40).
+	// 1. Render 500 issues on Board Kanban and verify bounded mounted cards (<40).
 	wb, sh, stub := newSeededWorkbench(t)
 	nowMs := time.Now().UnixMilli()
 	manyIssues := make([]protocol.Issue, 500)

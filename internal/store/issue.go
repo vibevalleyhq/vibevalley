@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"database/sql"
-	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -11,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
-	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 // IssueAutoReviewState holds per-issue auto-reviewer bookkeeping stored in `issue.auto_review`.
@@ -46,24 +44,13 @@ type BoardProjectionSnapshot struct {
 	Issues   []protocol.Issue
 }
 
-// IssueService provides dual-backend persistence for board issues (`issue`, `issue_comment`, `issue_activity`).
+// IssueService provides SQLite persistence for board issues (`issue`, `issue_comment`, `issue_activity`).
 type IssueService struct {
 	db *Database
 }
 
 func newIssueService(d *Database) *IssueService {
 	return &IssueService{db: d}
-}
-
-func issueEncodeOptJSON[T any](v *T) (sql.NullString, error) {
-	if v == nil {
-		return sql.NullString{}, nil
-	}
-	s, err := db.EncodeJSON(*v)
-	if err != nil {
-		return sql.NullString{}, err
-	}
-	return sql.NullString{String: s, Valid: true}, nil
 }
 
 func issueNullStrings(items []string) []sql.NullString {
@@ -96,31 +83,13 @@ func summaryFromNotePreview(p *protocol.NotePreview) string {
 	return ""
 }
 
-func previewForMarkdown(description string) protocol.NotePreview {
-	prev := markdown.ExtractPreview(description, 140)
-	var heading *string
-	if prev.Heading != "" {
-		h := prev.Heading
-		heading = &h
-	}
-	return protocol.NotePreview{
-		Tag: protocol.NotePreviewTagDoc,
-		Doc: &protocol.NotePreviewDoc{
-			Heading:    heading,
-			Excerpt:    prev.Excerpt,
-			BlockCount: uint32(prev.BlockCount),
-			SlideCount: 0,
-			Outline:    []protocol.NotePreviewOutlineItem{},
-		},
-	}
-}
-
 type issueWithRev struct {
 	issue protocol.Issue
 	rev   int64
 }
 
-type issueSQLRow struct {
+// issueRow unifies the distinct sqlitegen.Issue*Row structs produced by queries that LEFT JOIN note.
+type issueRow struct {
 	ID               string
 	Number           int64
 	Title            string
@@ -161,7 +130,7 @@ type issueSQLRow struct {
 	NotePreview      sql.NullString
 }
 
-func decodeIssueSQLRow(r issueSQLRow) (issueWithRev, error) {
+func decodeIssueRow(r issueRow) (issueWithRev, error) {
 	priority, err := parseEnum("issue.priority", r.Priority, protocol.ParsePriority)
 	if err != nil {
 		return issueWithRev{}, err
@@ -329,10 +298,10 @@ func decodeIssueSQLRow(r issueSQLRow) (issueWithRev, error) {
 	return issueWithRev{issue: item, rev: r.Revision}, nil
 }
 
-func decodeIssueSQLRows[T any](rows []T, conv func(T) issueSQLRow) ([]issueWithRev, error) {
+func decodeIssueRows[T any](rows []T, conv func(T) issueRow) ([]issueWithRev, error) {
 	out := make([]issueWithRev, 0, len(rows))
 	for _, r := range rows {
-		dec, err := decodeIssueSQLRow(conv(r))
+		dec, err := decodeIssueRow(conv(r))
 		if err != nil {
 			return nil, err
 		}
@@ -341,265 +310,15 @@ func decodeIssueSQLRows[T any](rows []T, conv func(T) issueSQLRow) ([]issueWithR
 	return out, nil
 }
 
-func ensureIssueBodyNotesImpl(ctx context.Context, exec db.Executor, issues []*protocol.Issue) error {
-	if len(issues) == 0 {
-		return nil
-	}
-	unique := make(map[string]*protocol.Issue, len(issues))
-	noteIDs := make([]string, 0, len(issues))
-	for _, iss := range issues {
-		if iss.BodyNoteId == "" {
-			iss.BodyNoteId = "issue-" + iss.Id
-		}
-		if _, ok := unique[iss.BodyNoteId]; !ok {
-			unique[iss.BodyNoteId] = iss
-			noteIDs = append(noteIDs, iss.BodyNoteId)
-		}
-	}
-	existingSeq := make(map[string]int64, len(noteIDs))
-	for start := 0; start < len(noteIDs); start += MaxSQLBindParams {
-		end := min(start+MaxSQLBindParams, len(noteIDs))
-		chunk := noteIDs[start:end]
-		rows, err := sqliteQ(exec).IssueListNoteSeqByIDs(ctx, chunk)
-		if err != nil {
-			return wrapErr("issue.ensure_body_notes.select", err)
-		}
-		for _, r := range rows {
-			existingSeq[r.ID] = r.Seq
-		}
-	}
-
-	emptyTouched := mustJSONStringSlice(nil)
-	for _, noteID := range noteIDs {
-		iss := unique[noteID]
-		seq, exists := existingSeq[noteID]
-		if !exists {
-			previewJSON, err := db.EncodeJSON(previewForMarkdown(iss.Description))
-			if err != nil {
-				return wrapErr("issue.ensure_body_notes.preview", err)
-			}
-			p := sqlitegen.IssueInsertBodyNoteParams{
-				ID:                noteID,
-				Title:             iss.Title,
-				NoteType:          string(protocol.NoteTypeDoc),
-				PreviewJson:       sql.NullString{String: previewJSON, Valid: true},
-				HumanTouchedPaths: emptyTouched,
-				CreatedAt:         iss.CreatedAt,
-				UpdatedAt:         iss.CreatedAt,
-			}
-			var execErr error
-			execErr = sqliteQ(exec).IssueInsertBodyNote(ctx, p)
-			if execErr != nil {
-				return wrapErr("issue.ensure_body_notes.insert", execErr)
-			}
-		} else if seq == 0 {
-			previewJSON, err := db.EncodeJSON(previewForMarkdown(iss.Description))
-			if err != nil {
-				return wrapErr("issue.ensure_body_notes.preview", err)
-			}
-			p := sqlitegen.IssueUpdateUntouchedBodyNoteParams{
-				Title:       iss.Title,
-				PreviewJson: sql.NullString{String: previewJSON, Valid: true},
-				ID:          noteID,
-			}
-			var execErr error
-			execErr = sqliteQ(exec).IssueUpdateUntouchedBodyNote(ctx, p)
-			if execErr != nil {
-				return wrapErr("issue.ensure_body_notes.update", execErr)
-			}
-		}
-	}
-	return nil
-}
-
-func issueBuildUpsertParams(t *protocol.Issue) (sqlitegen.IssueUpsertParams, error) {
-	var storedEv *storedDeliveryEvidence
-	if t.DeliveryEvidence != nil || t.DeliveryReceipt != nil {
-		ev := storedDeliveryEvidence{Receipt: t.DeliveryReceipt}
-		if t.DeliveryEvidence != nil {
-			ev.Reviews = t.DeliveryEvidence.Reviews
-			ev.Check = t.DeliveryEvidence.Check
-			ev.MergedCommit = t.DeliveryEvidence.MergedCommit
-		}
-		if ev.Reviews == nil {
-			ev.Reviews = []protocol.CodeReview{}
-		}
-		storedEv = &ev
-	}
-	var canceledStr, deliveredStr *string
-	if t.Canceled != nil {
-		v := string(*t.Canceled)
-		canceledStr = &v
-	}
-	if t.Delivered != nil {
-		v := string(*t.Delivered)
-		deliveredStr = &v
-	}
-	var startAt, dueAt *int64
-	if t.StartAt != nil {
-		v := int64(math.Round(float64(*t.StartAt)))
-		startAt = &v
-	}
-	if t.DueAt != nil {
-		v := int64(math.Round(float64(*t.DueAt)))
-		dueAt = &v
-	}
-
-	var firstErr error
-	enc := func(v any) string {
-		if firstErr != nil {
-			return ""
-		}
-		s, err := db.EncodeJSON(v)
-		if err != nil {
-			firstErr = err
-		}
-		return s
-	}
-	encOpt := func(s sql.NullString, err error) sql.NullString {
-		if err != nil && firstErr == nil {
-			firstErr = err
-		}
-		return s
-	}
-
-	mandateJSON := enc(t.Mandate)
-	constraintsJSON := encOpt(issueEncodeOptJSON(t.Constraints))
-	conflictJSON := encOpt(issueEncodeOptJSON(t.Conflict))
-	lastRunJSON := encOpt(issueEncodeOptJSON(t.LastRun))
-	answerJSON := encOpt(issueEncodeOptJSON(t.Answer))
-	delivEvJSON := encOpt(issueEncodeOptJSON(storedEv))
-	blockedByJSON := enc(protocol.NonNilSlice(t.BlockedBy))
-	findingsJSON := enc(protocol.NonNilSlice(t.Findings))
-	questionsJSON := enc(protocol.NonNilSlice(t.Questions))
-	assignmentsJSON := enc(protocol.NonNilSlice(t.Assignments))
-	attachmentsJSON := enc(protocol.NonNilSlice(t.Attachments))
-	tagsJSON := enc(protocol.NonNilSlice(t.Tags))
-	ownerJSON := encOpt(issueEncodeOptJSON(t.Owner))
-	refiningJSON := encOpt(issueEncodeOptJSON(t.Refining))
-	acceptanceJSON := encOpt(issueEncodeOptJSON(t.Acceptance))
-	if firstErr != nil {
-		return sqlitegen.IssueUpsertParams{}, firstErr
-	}
-
-	return sqlitegen.IssueUpsertParams{
-		ID:               t.Id,
-		Number:           t.Number,
-		Title:            t.Title,
-		Repo:             nullString(t.Repo),
-		MachineID:        nullString(t.MachineId),
-		Priority:         string(t.Priority),
-		Status:           string(t.Status),
-		Rank:             nullInt64(t.Rank),
-		Deliver:          string(t.Deliver),
-		Parent:           nullString(t.Parent),
-		CreatedAt:        t.CreatedAt,
-		QueuedAt:         nullInt64(t.QueuedAt),
-		ClosedAt:         nullInt64(t.ClosedAt),
-		ReviewedAt:       nullInt64(t.ReviewedAt),
-		Canceled:         nullString(canceledStr),
-		Delivered:        nullString(deliveredStr),
-		Mandate:          mandateJSON,
-		Constraints:      constraintsJSON,
-		Conflict:         conflictJSON,
-		LastRun:          lastRunJSON,
-		Answer:           answerJSON,
-		DeliveryEvidence: delivEvJSON,
-		BlockedBy:        blockedByJSON,
-		Findings:         findingsJSON,
-		Questions:        questionsJSON,
-		Assignments:      assignmentsJSON,
-		Attachments:      attachmentsJSON,
-		TagsJson:         tagsJSON,
-		StartAt:          nullInt64(startAt),
-		DueAt:            nullInt64(dueAt),
-		Owner:            ownerJSON,
-		BodyNoteID:       t.BodyNoteId,
-		Refining:         refiningJSON,
-		AcceptanceNoteID: nullString(t.AcceptanceNoteId),
-		Acceptance:       acceptanceJSON,
-	}, nil
-}
-
-func issueBuildUpdateCheckedParams(t *protocol.Issue, expectedRev int64) (sqlitegen.IssueUpdateCheckedParams, error) {
-	u, err := issueBuildUpsertParams(t)
-	if err != nil {
-		return sqlitegen.IssueUpdateCheckedParams{}, err
-	}
-	return sqlitegen.IssueUpdateCheckedParams{
-		Number:           u.Number,
-		Title:            u.Title,
-		Repo:             u.Repo,
-		MachineID:        u.MachineID,
-		Priority:         u.Priority,
-		Status:           u.Status,
-		Rank:             u.Rank,
-		Deliver:          u.Deliver,
-		Parent:           u.Parent,
-		CreatedAt:        u.CreatedAt,
-		QueuedAt:         u.QueuedAt,
-		ClosedAt:         u.ClosedAt,
-		ReviewedAt:       u.ReviewedAt,
-		Canceled:         u.Canceled,
-		Delivered:        u.Delivered,
-		Mandate:          u.Mandate,
-		Constraints:      u.Constraints,
-		Conflict:         u.Conflict,
-		LastRun:          u.LastRun,
-		Answer:           u.Answer,
-		DeliveryEvidence: u.DeliveryEvidence,
-		BlockedBy:        u.BlockedBy,
-		Findings:         u.Findings,
-		Questions:        u.Questions,
-		Assignments:      u.Assignments,
-		Attachments:      u.Attachments,
-		TagsJson:         u.TagsJson,
-		StartAt:          u.StartAt,
-		DueAt:            u.DueAt,
-		Owner:            u.Owner,
-		BodyNoteID:       u.BodyNoteID,
-		Refining:         u.Refining,
-		AcceptanceNoteID: u.AcceptanceNoteID,
-		Acceptance:       u.Acceptance,
-		ID:               u.ID,
-		Revision:         expectedRev,
-	}, nil
-}
-
-func syncIssueSessionOwnersImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) error {
-	var sessionIDs []string
-	for _, a := range t.Assignments {
-		for _, e := range a.Executions {
-			if e.Kind == protocol.ExecutionKindWorker {
-				sessionIDs = append(sessionIDs, e.Session)
-			}
-		}
-	}
-	if t.Refining != nil {
-		sessionIDs = append(sessionIDs, t.Refining.Session)
-	}
-	for _, sid := range sessionIDs {
-		if err := setSessionOwnerImpl(ctx, exec, sid, "issue", t.Id); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func getIssueWithRevisionImpl(ctx context.Context, exec db.Executor, id string) (*protocol.Issue, int64, error) {
-	var (
-		row issueSQLRow
-		err error
-	)
-	r, e := sqliteQ(exec).IssueGetByID(ctx, id)
-	row, err = issueSQLRow(r), e
+	r, err := sqliteQ(exec).IssueGetByID(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, 0, nil
 	}
 	if err != nil {
 		return nil, 0, wrapErr("issue.get", err)
 	}
-	dec, err := decodeIssueSQLRow(row)
+	dec, err := decodeIssueRow(issueRow(r))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -611,19 +330,14 @@ func getIssueWithRevisionImpl(ctx context.Context, exec db.Executor, id string) 
 }
 
 func findIssueByNumberImpl(ctx context.Context, exec db.Executor, number int64) (*protocol.Issue, error) {
-	var (
-		row issueSQLRow
-		err error
-	)
-	r, e := sqliteQ(exec).IssueGetByNumber(ctx, number)
-	row, err = issueSQLRow(r), e
+	r, err := sqliteQ(exec).IssueGetByNumber(ctx, number)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, wrapErr("issue.find_by_number", err)
 	}
-	dec, err := decodeIssueSQLRow(row)
+	dec, err := decodeIssueRow(issueRow(r))
 	if err != nil {
 		return nil, err
 	}
@@ -634,59 +348,17 @@ func findIssueByNumberImpl(ctx context.Context, exec db.Executor, number int64) 
 	return &items[0], nil
 }
 
-func putIssueImpl(ctx context.Context, exec db.Executor, t *protocol.Issue) error {
-	cp := *t
-	if err := ensureIssueBodyNotesImpl(ctx, exec, []*protocol.Issue{&cp}); err != nil {
-		return err
-	}
-	params, err := issueBuildUpsertParams(&cp)
-	if err != nil {
-		return wrapErr("issue.put", err)
-	}
-	err = sqliteQ(exec).IssueUpsert(ctx, params)
-	if err != nil {
-		return wrapErr("issue.put", err)
-	}
-	return syncIssueSessionOwnersImpl(ctx, exec, &cp)
-}
-
-func putIssueCheckedImpl(ctx context.Context, exec db.Executor, t *protocol.Issue, expectedRev int64) (int64, error) {
-	cp := *t
-	if err := ensureIssueBodyNotesImpl(ctx, exec, []*protocol.Issue{&cp}); err != nil {
-		return 0, err
-	}
-	params, err := issueBuildUpdateCheckedParams(&cp, expectedRev)
-	if err != nil {
-		return 0, wrapErr("issue cas update", err)
-	}
-	var nextRev int64
-	nextRev, err = sqliteQ(exec).IssueUpdateChecked(ctx, params)
-	if db.IsNotFound(err) {
-		return 0, wrapErr("issue cas update", &db.RevisionConflictError{
-			Table:    "issue",
-			ID:       cp.Id,
-			Expected: expectedRev,
-		})
-	}
-	if err != nil {
-		return 0, wrapErr("issue cas update", err)
-	}
-	if err := syncIssueSessionOwnersImpl(ctx, exec, &cp); err != nil {
-		return 0, err
-	}
-	return nextRev, nil
-}
-
 func listOpenIssuesRawImpl(ctx context.Context, exec db.Executor, errOp string) ([]issueWithRev, error) {
 	rows, err := sqliteQ(exec).IssueListOpen(ctx)
 	if err != nil {
 		return nil, wrapErr(errOp, err)
 	}
-	return decodeIssueSQLRows(rows, func(r sqlitegen.IssueListOpenRow) issueSQLRow { return issueSQLRow(r) })
+	return decodeIssueRows(rows, func(r sqlitegen.IssueListOpenRow) issueRow { return issueRow(r) })
 }
 
 func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, includeIDs []string) ([]protocol.Issue, error) {
 	byID := make(map[string]protocol.Issue)
+	q := sqliteQ(exec)
 
 	// 1. All non-closed issues.
 	openRaw, err := listOpenIssuesRawImpl(ctx, exec, "issue.board_window.open")
@@ -699,12 +371,11 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 
 	// 2. Latest keepClosed closed top-level issues.
 	if keepClosed > 0 {
-		var closedRaw []issueWithRev
-		rows, err := sqliteQ(exec).IssueListClosedTopLevel(ctx, int64(keepClosed))
+		rows, err := q.IssueListClosedTopLevel(ctx, int64(keepClosed))
 		if err != nil {
 			return nil, wrapErr("issue.board_window.closed", err)
 		}
-		closedRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListClosedTopLevelRow) issueSQLRow { return issueSQLRow(r) })
+		closedRaw, err := decodeIssueRows(rows, func(r sqlitegen.IssueListClosedTopLevelRow) issueRow { return issueRow(r) })
 		if err != nil {
 			return nil, err
 		}
@@ -723,14 +394,12 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 	for len(frontier) > 0 {
 		var next []string
 		for start := 0; start < len(frontier); start += MaxSQLBindParams {
-			end := min(start+MaxSQLBindParams, len(frontier))
-			chunk := frontier[start:end]
-			var descRaw []issueWithRev
-			rows, err := sqliteQ(exec).IssueListClosedByParents(ctx, issueNullStrings(chunk))
+			chunk := frontier[start:min(start+MaxSQLBindParams, len(frontier))]
+			rows, err := q.IssueListClosedByParents(ctx, issueNullStrings(chunk))
 			if err != nil {
 				return nil, wrapErr("issue.board_window.descendants", err)
 			}
-			descRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListClosedByParentsRow) issueSQLRow { return issueSQLRow(r) })
+			descRaw, err := decodeIssueRows(rows, func(r sqlitegen.IssueListClosedByParentsRow) issueRow { return issueRow(r) })
 			if err != nil {
 				return nil, err
 			}
@@ -755,14 +424,12 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 		}
 	}
 	for start := 0; start < len(missing); start += MaxSQLBindParams {
-		end := min(start+MaxSQLBindParams, len(missing))
-		chunk := missing[start:end]
-		var incRaw []issueWithRev
-		rows, err := sqliteQ(exec).IssueListByIDs(ctx, chunk)
+		chunk := missing[start:min(start+MaxSQLBindParams, len(missing))]
+		rows, err := q.IssueListByIDs(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("issue.board_window.include", err)
 		}
-		incRaw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListByIDsRow) issueSQLRow { return issueSQLRow(r) })
+		incRaw, err := decodeIssueRows(rows, func(r sqlitegen.IssueListByIDsRow) issueRow { return issueRow(r) })
 		if err != nil {
 			return nil, err
 		}
@@ -784,15 +451,11 @@ func listBoardWindowImpl(ctx context.Context, exec db.Executor, keepClosed int, 
 
 func (s *IssueService) All(ctx context.Context) ([]protocol.Issue, error) {
 	exec := s.db.reader()
-	var (
-		raw []issueWithRev
-		err error
-	)
-	rows, e := sqliteQ(exec).IssueListAll(ctx)
-	if e != nil {
-		return nil, wrapErr("issue.all", e)
+	rows, err := sqliteQ(exec).IssueListAll(ctx)
+	if err != nil {
+		return nil, wrapErr("issue.all", err)
 	}
-	raw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListAllRow) issueSQLRow { return issueSQLRow(r) })
+	raw, err := decodeIssueRows(rows, func(r sqlitegen.IssueListAllRow) issueRow { return issueRow(r) })
 	if err != nil {
 		return nil, err
 	}
@@ -860,23 +523,19 @@ func (s *IssueService) GetByRef(ctx context.Context, ref string) (*protocol.Issu
 
 func (s *IssueService) ListDescendants(ctx context.Context, rootID string) ([]protocol.Issue, error) {
 	exec := s.db.reader()
+	q := sqliteQ(exec)
 	var out []protocol.Issue
 	visited := map[string]struct{}{rootID: {}}
 	frontier := []string{rootID}
 	for len(frontier) > 0 {
 		var next []string
 		for start := 0; start < len(frontier); start += MaxSQLBindParams {
-			end := min(start+MaxSQLBindParams, len(frontier))
-			chunk := frontier[start:end]
-			var (
-				raw []issueWithRev
-				err error
-			)
-			rows, e := sqliteQ(exec).IssueListByParents(ctx, issueNullStrings(chunk))
-			if e != nil {
-				return nil, wrapErr("issue.list_descendants", e)
+			chunk := frontier[start:min(start+MaxSQLBindParams, len(frontier))]
+			rows, err := q.IssueListByParents(ctx, issueNullStrings(chunk))
+			if err != nil {
+				return nil, wrapErr("issue.list_descendants", err)
 			}
-			raw, err = decodeIssueSQLRows(rows, func(r sqlitegen.IssueListByParentsRow) issueSQLRow { return issueSQLRow(r) })
+			raw, err := decodeIssueRows(rows, func(r sqlitegen.IssueListByParentsRow) issueRow { return issueRow(r) })
 			if err != nil {
 				return nil, err
 			}
@@ -924,19 +583,19 @@ func (s *IssueService) ResolveIDOrNumber(ctx context.Context, rawRef string) (*s
 	if trimmed == "" {
 		return nil, nil
 	}
-	exec := s.db.reader()
+	q := sqliteQ(s.db.reader())
 	numStr := strings.TrimPrefix(trimmed, "#")
 	var (
 		id  string
 		err error
 	)
 	if num, parseErr := strconv.ParseInt(numStr, 10, 64); parseErr == nil {
-		id, err = sqliteQ(exec).IssueResolveIDOrNumber(ctx, sqlitegen.IssueResolveIDOrNumberParams{
+		id, err = q.IssueResolveIDOrNumber(ctx, sqlitegen.IssueResolveIDOrNumberParams{
 			ID:     trimmed,
 			Number: num,
 		})
 	} else {
-		id, err = sqliteQ(exec).IssueResolveID(ctx, trimmed)
+		id, err = q.IssueResolveID(ctx, trimmed)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -948,19 +607,14 @@ func (s *IssueService) ResolveIDOrNumber(ctx context.Context, rawRef string) (*s
 }
 
 func (s *IssueService) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, noteID string) (*protocol.Issue, error) {
-	var (
-		row issueSQLRow
-		err error
-	)
-	r, e := sqliteQ(tx).IssueFindByBodyNoteID(ctx, noteID)
-	row, err = issueSQLRow(r), e
+	r, err := sqliteQ(tx).IssueFindByBodyNoteID(ctx, noteID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, wrapErr("issue.find_by_body_note_id", err)
 	}
-	dec, err := decodeIssueSQLRow(row)
+	dec, err := decodeIssueRow(issueRow(r))
 	if err != nil {
 		return nil, err
 	}
@@ -968,145 +622,21 @@ func (s *IssueService) FindByBodyNoteIDInTx(ctx context.Context, tx *db.Tx, note
 }
 
 func (s *IssueService) FindByAcceptanceNoteID(ctx context.Context, noteID string) (*protocol.Issue, error) {
-	exec := s.db.reader()
-	arg := sql.NullString{String: noteID, Valid: true}
-	var (
-		row issueSQLRow
-		err error
-	)
-	r, e := sqliteQ(exec).IssueFindByAcceptanceNoteID(ctx, arg)
-	row, err = issueSQLRow(r), e
+	r, err := sqliteQ(s.db.reader()).IssueFindByAcceptanceNoteID(ctx, sql.NullString{String: noteID, Valid: true})
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, wrapErr("issue.find_by_acceptance_note_id", err)
 	}
-	dec, err := decodeIssueSQLRow(row)
+	dec, err := decodeIssueRow(issueRow(r))
 	if err != nil {
 		return nil, err
 	}
 	return &dec.issue, nil
 }
 
-func (s *IssueService) SetAcceptanceProgressInTx(ctx context.Context, tx *db.Tx, noteID string, progress protocol.AcceptanceProgress) (bool, error) {
-	raw, err := db.EncodeJSON(progress)
-	if err != nil {
-		return false, wrapErr("issue.set_acceptance_progress.encode", err)
-	}
-	p := sqlitegen.IssueSetAcceptanceProgressParams{
-		Acceptance:       sql.NullString{String: raw, Valid: true},
-		AcceptanceNoteID: sql.NullString{String: noteID, Valid: true},
-	}
-	var n int64
-	n, err = sqliteQ(tx).IssueSetAcceptanceProgress(ctx, p)
-	return n > 0, wrapErr("issue.set_acceptance_progress", err)
-}
-
 func (s *IssueService) CountReferencingBodyNote(ctx context.Context, noteID string) (int64, error) {
-	exec := s.db.reader()
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(exec).IssueCountReferencingBodyNote(ctx, noteID)
+	n, err := sqliteQ(s.db.reader()).IssueCountReferencingBodyNote(ctx, noteID)
 	return n, wrapErr("issue.count_referencing_body_note", err)
-}
-
-func (s *IssueService) Put(ctx context.Context, iss *protocol.Issue) error {
-	return putIssueImpl(ctx, s.db.writer(), iss)
-}
-
-func (s *IssueService) PutInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue) error {
-	return putIssueImpl(ctx, tx, iss)
-}
-
-func (s *IssueService) PutChecked(ctx context.Context, iss *protocol.Issue, expectedRevision int64) (int64, error) {
-	rev, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		return putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
-	})
-	return rev, err
-}
-
-func (s *IssueService) PutCheckedInTx(ctx context.Context, tx *db.Tx, iss *protocol.Issue, expectedRevision int64) (int64, error) {
-	return putIssueCheckedImpl(ctx, tx, iss, expectedRevision)
-}
-
-func (s *IssueService) PutBatch(ctx context.Context, issues []protocol.Issue) error {
-	if len(issues) == 0 {
-		return nil
-	}
-	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		// Deduplicate by id (last-write-wins) so PostgreSQL never sees duplicate conflict keys in one statement.
-		indexByID := make(map[string]int, len(issues))
-		deduped := make([]*protocol.Issue, 0, len(issues))
-		for i := range issues {
-			cp := issues[i]
-			if idx, ok := indexByID[cp.Id]; ok {
-				deduped[idx] = &cp
-			} else {
-				indexByID[cp.Id] = len(deduped)
-				deduped = append(deduped, &cp)
-			}
-		}
-		if err := ensureIssueBodyNotesImpl(ctx, tx, deduped); err != nil {
-			return struct{}{}, err
-		}
-		for _, item := range deduped {
-			params, err := issueBuildUpsertParams(item)
-			if err != nil {
-				return struct{}{}, wrapErr("issue.put_batch", err)
-			}
-			err = sqliteQ(tx).IssueUpsert(ctx, params)
-			if err != nil {
-				return struct{}{}, wrapErr("issue.put_batch", err)
-			}
-		}
-		return struct{}{}, nil
-	})
-	return err
-}
-
-func (s *IssueService) Remove(ctx context.Context, id string) error {
-	exec := s.db.writer()
-	var err error
-	err = sqliteQ(exec).IssueDelete(ctx, id)
-	return wrapErr("delete issue", err)
-}
-
-func (s *IssueService) GetAutoReview(ctx context.Context, issueID string) (*IssueAutoReviewState, error) {
-	exec := s.db.reader()
-	var (
-		raw sql.NullString
-		err error
-	)
-	raw, err = sqliteQ(exec).IssueGetAutoReview(ctx, issueID)
-	if db.IsNotFound(err) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, wrapErr("issue.get_auto_review", err)
-	}
-	if !raw.Valid {
-		return nil, nil
-	}
-	st, err := db.DecodeJSON[IssueAutoReviewState](raw.String)
-	if err != nil {
-		return nil, errCustom("corrupt issue.auto_review JSON: " + err.Error())
-	}
-	return &st, nil
-}
-
-func (s *IssueService) SetAutoReview(ctx context.Context, issueID string, state *IssueAutoReviewState) error {
-	raw, err := issueEncodeOptJSON(state)
-	if err != nil {
-		return wrapErr("issue.set_auto_review.encode", err)
-	}
-	exec := s.db.writer()
-	p := sqlitegen.IssueSetAutoReviewParams{
-		AutoReview: raw,
-		ID:         issueID,
-	}
-	err = sqliteQ(exec).IssueSetAutoReview(ctx, p)
-	return wrapErr("update issue.auto_review", err)
 }

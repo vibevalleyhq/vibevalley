@@ -1,0 +1,614 @@
+package oar
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"os"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"vibevalley.dev/vibevalley/pkg/oar/core"
+)
+
+type codexRPCOutcome struct {
+	ok    bool
+	value json.RawMessage
+	err   string
+}
+
+type codexPendingApproval struct {
+	nativeID json.RawMessage
+	method   string
+	params   json.RawMessage
+}
+
+type codexEarlyNotification struct {
+	method string
+	params json.RawMessage
+	line   string
+}
+
+type codexSessionState struct {
+	core         *SessionCore
+	projMu       sync.Mutex
+	projector    *CodexProjector
+	threadID     string
+	titleMu      sync.Mutex
+	sessionTitle *string
+	turnMu       sync.Mutex
+	turnID       *string
+	abortWanted  atomic.Bool
+	approvals    *core.PendingTable[codexPendingApproval]
+	cwd          string
+	outputSchema json.RawMessage
+	effort       *string
+}
+
+type codexShared struct {
+	proc      *ChildProcess
+	calls     *core.PendingRPCCalls[string, codexRPCOutcome]
+	timeout   time.Duration
+	sessionMu sync.Mutex
+	session   *codexSessionState
+	early     []codexEarlyNotification
+}
+
+func (s *codexShared) getSession() *codexSessionState {
+	s.sessionMu.Lock()
+	defer s.sessionMu.Unlock()
+	return s.session
+}
+
+func (s *codexShared) child() (*LineChild, error) {
+	return s.proc.Require(codexID)
+}
+
+func (s *codexShared) sendRequest(method string, params any) (<-chan codexRPCOutcome, func(), error) {
+	id := s.calls.NextSeq()
+	ch, cleanup := s.calls.Register(core.NumericJSONRPCIDKey(id))
+	child, err := s.child()
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	err = child.WriteJSON(core.JSONRPCRequest{
+		ID:     id,
+		Method: method,
+		Params: params,
+	})
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return ch, cleanup, nil
+}
+
+func (s *codexShared) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	ch, cleanup, err := s.sendRequest(method, params)
+	if err != nil {
+		return nil, err
+	}
+	defer cleanup()
+	timer := time.NewTimer(s.timeout)
+	defer timer.Stop()
+	select {
+	case res := <-ch:
+		if res.ok {
+			return res.value, nil
+		}
+		return nil, ProtocolError(fmt.Sprintf("codex %s: %s", method, res.err))
+	case <-timer.C:
+		return nil, ProtocolError(fmt.Sprintf("codex did not answer %s in time", method))
+	case <-ctx.Done():
+		return nil, ProtocolError(ctx.Err().Error())
+	}
+}
+
+func (s *codexShared) notify(method string, params any) error {
+	child, err := s.child()
+	if err != nil {
+		return err
+	}
+	return child.WriteJSON(core.JSONRPCNotification{
+		Method: method,
+		Params: params,
+	})
+}
+
+func (s *codexShared) replyOK(id json.RawMessage, result any) {
+	child, err := s.child()
+	if err != nil {
+		slog.Warn("codex JSON-RPC reply dropped: child process unavailable", "request_id", string(id), "error", err)
+		return
+	}
+	if result == nil {
+		result = json.RawMessage("null")
+	}
+	if err := child.WriteJSON(core.JSONRPCResponse{
+		ID:     id,
+		Result: result,
+	}); err != nil {
+		slog.Error("codex JSON-RPC reply write failed", "request_id", string(id), "error", err)
+	}
+}
+
+func (s *codexShared) replyErr(id json.RawMessage, code int64, msg string) {
+	child, err := s.child()
+	if err != nil {
+		slog.Warn("codex JSON-RPC reply dropped: child process unavailable", "request_id", string(id), "error", err)
+		return
+	}
+	if err := child.WriteJSON(core.JSONRPCResponse{
+		ID:    id,
+		Error: &core.JSONRPCError{Code: code, Message: msg},
+	}); err != nil {
+		slog.Error("codex JSON-RPC reply write failed", "request_id", string(id), "error", err)
+	}
+}
+
+func (s *codexShared) interrupt(sess *codexSessionState, turnID string) {
+	id := s.calls.NextSeq()
+	child, err := s.child()
+	if err == nil {
+		err = child.WriteJSON(core.JSONRPCRequest{
+			ID:     id,
+			Method: "turn/interrupt",
+			Params: struct {
+				ThreadID string `json:"threadId"`
+				TurnID   string `json:"turnId"`
+			}{ThreadID: sess.threadID, TurnID: turnID},
+		})
+	}
+	if err != nil {
+		slog.Warn("codex turn/interrupt call failed", "thread_id", sess.threadID, "turn_id", turnID, "error", err)
+	}
+}
+
+func (s *codexShared) onLine(line string) {
+	raw, ok := core.ParseStdoutJSON(codexID, line)
+	if !ok {
+		return
+	}
+	env, err := core.DecodeJSONRPCEnvelope(raw)
+	if err != nil {
+		return
+	}
+	switch {
+	case env.IsResponse():
+		key := core.CanonicalJSONRPCIDKey(env.ID)
+		if key == "" {
+			return
+		}
+		var out codexRPCOutcome
+		if rpcErr := env.DecodeError(); rpcErr != nil {
+			out = codexRPCOutcome{ok: false, err: rpcErr.Message}
+		} else {
+			out = codexRPCOutcome{ok: true, value: env.ResultOrNull()}
+		}
+		s.calls.Resolve(key, out)
+	case env.IsRequest():
+		s.onServerRequest(env.Method, env.ID, env.ParamsOrNull())
+	case env.IsNotification():
+		params := env.ParamsOrNull()
+		s.sessionMu.Lock()
+		sess := s.session
+		if sess == nil {
+			s.early = append(s.early, codexEarlyNotification{method: env.Method, params: params, line: line})
+			s.sessionMu.Unlock()
+			return
+		}
+		s.sessionMu.Unlock()
+		s.onNotification(sess, env.Method, params, line)
+	}
+}
+
+func (s *codexShared) onNotification(sess *codexSessionState, method string, params json.RawMessage, line string) {
+	sess.projMu.Lock()
+	projected, keep := sess.projector.project(method, params)
+	path := sess.projector.Path(params)
+	if keep {
+		for _, item := range projected {
+			if item.Kind.Type == EventSubagentSpawned {
+				if _, seen := sess.projector.recordedChildren[item.Kind.ThreadID]; !seen {
+					sess.projector.recordedChildren[item.Kind.ThreadID] = struct{}{}
+					sess.core.ChildSession(item.Kind.ParentThreadID, item.Kind.ThreadID, item.Path)
+				}
+			}
+		}
+		var relay struct {
+			ThreadID         string `json:"threadId"`
+			SubAgentActivity *struct {
+				AgentThreadID string `json:"agentThreadId"`
+			} `json:"subAgentActivity"`
+		}
+		if json.Unmarshal(params, &relay) == nil &&
+			relay.SubAgentActivity != nil && relay.SubAgentActivity.AgentThreadID != "" &&
+			relay.ThreadID != "" && relay.SubAgentActivity.AgentThreadID != relay.ThreadID &&
+			len(path) > 0 {
+			child := relay.SubAgentActivity.AgentThreadID
+			if _, seen := sess.projector.recordedChildren[child]; !seen {
+				sess.projector.recordedChildren[child] = struct{}{}
+				sess.core.ChildSession(relay.ThreadID, child, path)
+			}
+		}
+	}
+	sess.projMu.Unlock()
+
+	root := len(path) == 0
+	if root {
+		var nextTitle string
+		switch method {
+		case "thread/name/updated":
+			if t, ok := core.StrOf(params, "threadName"); ok {
+				nextTitle = t
+			} else if t, ok := core.StrOf(params, "name"); ok {
+				nextTitle = t
+			}
+		case "thread/started":
+			var p struct {
+				Thread struct {
+					Name string `json:"name"`
+				} `json:"thread"`
+			}
+			if json.Unmarshal(params, &p) == nil {
+				nextTitle = p.Thread.Name
+			}
+		}
+		if trimmed := strings.TrimSpace(nextTitle); trimmed != "" {
+			sess.titleMu.Lock()
+			t := trimmed
+			sess.sessionTitle = &t
+			sess.titleMu.Unlock()
+		}
+	}
+
+	guard := sess.core.RecordRaw(method, path, line, params)
+	if !keep {
+		guard.Close()
+		return
+	}
+
+	var interruptTurnID string
+	if root && method == "turn/started" {
+		var p struct {
+			Turn struct {
+				ID string `json:"id"`
+			} `json:"turn"`
+		}
+		_ = json.Unmarshal(params, &p)
+		if p.Turn.ID != "" {
+			tid := p.Turn.ID
+			sess.turnMu.Lock()
+			sess.turnID = &tid
+			sess.turnMu.Unlock()
+		} else {
+			sess.turnMu.Lock()
+			sess.turnID = nil
+			sess.turnMu.Unlock()
+		}
+		_ = sess.core.BeginTurn("")
+		if p.Turn.ID != "" && sess.abortWanted.Load() {
+			interruptTurnID = p.Turn.ID
+		}
+	}
+
+	for _, ev := range projected {
+		if len(ev.Path) == 0 && ev.Kind.Type == EventTurnFinished {
+			sess.turnMu.Lock()
+			sess.turnID = nil
+			sess.turnMu.Unlock()
+			sess.abortWanted.Store(false)
+			s.proc.OnTurnFinished()
+			sess.approvals.Clear()
+		}
+		guard.Emit(ev.Path, ev.Kind)
+	}
+
+	if method == "serverRequest/resolved" {
+		var p struct {
+			RequestID json.RawMessage `json:"requestId"`
+		}
+		if json.Unmarshal(params, &p) == nil && len(bytes.TrimSpace(p.RequestID)) > 0 && !bytes.Equal(bytes.TrimSpace(p.RequestID), []byte("null")) {
+			reqID := jsonIDToString(p.RequestID)
+			sess.approvals.WithdrawPermission(reqID, sess.core, func(codexPendingApproval) []string { return nil }, "withdrawn by codex")
+		}
+	}
+	guard.Close()
+
+	if interruptTurnID != "" {
+		s.interrupt(sess, interruptTurnID)
+	}
+}
+
+func (s *codexShared) onServerRequest(method string, id json.RawMessage, params json.RawMessage) {
+	sess := s.getSession()
+	if sess == nil {
+		s.replyErr(id, -32601, "method not found")
+		return
+	}
+	sess.projMu.Lock()
+	req := sess.projector.ServerRequest(method, params)
+	sess.projMu.Unlock()
+	switch req.Kind {
+	case CodexReqPermission:
+		reqID := jsonIDToString(id)
+		sess.approvals.Insert(reqID, codexPendingApproval{
+			nativeID: append(json.RawMessage(nil), id...),
+			method:   method,
+			params:   append(json.RawMessage(nil), params...),
+		})
+		sess.core.Emit(req.AgentPath, EventKind{
+			Type:      EventPermissionRequested,
+			RequestID: reqID,
+			Tool:      req.Tool,
+			Input:     req.Input,
+			Summary:   req.Summary,
+		})
+	case CodexReqQuestion:
+		sess.core.Emit(req.AgentPath, EventKind{Type: EventQuestion, Text: req.Text})
+		s.replyOK(id, struct {
+			Answers map[string]string `json:"answers"`
+		}{Answers: map[string]string{}})
+	default:
+		s.replyErr(id, -32601, "method not found")
+	}
+}
+
+func (s *codexShared) onExit(code *int, stderr string) {
+	msg := core.FormatExitMessage("codex app-server", code, stderr)
+	s.calls.ResolveAllWith(func(string) codexRPCOutcome {
+		return codexRPCOutcome{ok: false, err: msg}
+	})
+	s.proc.RecordExit(msg)
+	var sc *SessionCore
+	if sess := s.getSession(); sess != nil {
+		sc = sess.core
+	}
+	s.proc.FinishExit(sc, msg)
+}
+
+func codexUserInput(cwd string, content []ContentBlock) ([]json.RawMessage, error) {
+	out := make([]json.RawMessage, 0, len(content))
+	for _, blk := range content {
+		switch blk.Kind {
+		case ContentText:
+			out = append(out, mustMarshalRaw(struct {
+				Type         string   `json:"type"`
+				Text         string   `json:"text"`
+				TextElements []string `json:"text_elements"`
+			}{Type: "text", Text: blk.Text, TextElements: []string{}}))
+		case ContentFile:
+			text, err := core.FileAsText(cwd, blk.Path, blk.Lines)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, mustMarshalRaw(struct {
+				Type         string   `json:"type"`
+				Text         string   `json:"text"`
+				TextElements []string `json:"text_elements"`
+			}{Type: "text", Text: text, TextElements: []string{}}))
+		case ContentImage:
+			full := core.AbsolutePath(cwd, blk.Path)
+			info, err := os.Stat(full)
+			if err != nil || info.IsDir() {
+				return nil, Rejected(RejectionUnsupported, fmt.Sprintf("%s is not a file", full))
+			}
+			out = append(out, mustMarshalRaw(struct {
+				Type string `json:"type"`
+				Path string `json:"path"`
+			}{Type: "localImage", Path: full}))
+		}
+	}
+	return out, nil
+}
+
+type codexDriver struct {
+	BaseDriver
+	shared *codexShared
+}
+
+func (d *codexDriver) sess() *codexSessionState { return d.shared.getSession() }
+
+func (d *codexDriver) ProcessGroupID() *uint32 { return d.shared.proc.PID() }
+
+func (d *codexDriver) ReadSubagent(ctx context.Context, threadID string, turnID *string) (SubagentSnapshot, error) {
+	reply, err := d.shared.call(ctx, "thread/read", struct {
+		ThreadID     string `json:"threadId"`
+		IncludeTurns bool   `json:"includeTurns"`
+	}{ThreadID: threadID, IncludeTurns: turnID != nil})
+	if err != nil {
+		return SubagentSnapshot{}, err
+	}
+	return CodexReadSubagentSnapshot(reply, threadID, turnID)
+}
+
+func (d *codexDriver) SessionTitle() *string {
+	s := d.sess()
+	s.titleMu.Lock()
+	defer s.titleMu.Unlock()
+	return copyStringPtr(s.sessionTitle)
+}
+
+func (d *codexDriver) CheckContent(content []ContentBlock) error {
+	_, err := codexUserInput(d.sess().cwd, content)
+	return err
+}
+
+func (d *codexDriver) StartTurn(_ context.Context, content []ContentBlock) error {
+	sess := d.sess()
+	input, err := codexUserInput(sess.cwd, content)
+	if err != nil {
+		return err
+	}
+	params := struct {
+		ThreadID     string            `json:"threadId"`
+		Input        []json.RawMessage `json:"input"`
+		Effort       *string           `json:"effort,omitempty"`
+		OutputSchema json.RawMessage   `json:"outputSchema,omitempty"`
+	}{
+		ThreadID: sess.threadID,
+		Input:    input,
+		Effort:   sess.effort,
+	}
+	if len(bytes.TrimSpace(sess.outputSchema)) > 0 && !bytes.Equal(bytes.TrimSpace(sess.outputSchema), []byte("null")) {
+		params.OutputSchema = sess.outputSchema
+	}
+	ch, cleanup, err := d.shared.sendRequest("turn/start", params)
+	if err != nil {
+		return err
+	}
+	sess.core.Spawn(func() {
+		defer cleanup()
+		res, ok := <-ch
+		if !ok {
+			return
+		}
+		if res.ok {
+			var p struct {
+				Turn struct {
+					ID string `json:"id"`
+				} `json:"turn"`
+			}
+			if json.Unmarshal(res.value, &p) == nil && p.Turn.ID != "" {
+				sess.turnMu.Lock()
+				if sess.turnID == nil {
+					tid := p.Turn.ID
+					sess.turnID = &tid
+				}
+				sess.turnMu.Unlock()
+			}
+		} else {
+			sess.core.EmitRoot(EventKind{Type: EventError, Message: "codex refused the turn: " + res.err})
+			sess.core.EmitRoot(EventKind{Type: EventTurnFinished, Reason: StopError})
+		}
+	})
+	return nil
+}
+
+func (d *codexDriver) Steer(_ context.Context, content []ContentBlock) error {
+	sess := d.sess()
+	sess.turnMu.Lock()
+	tid := copyStringPtr(sess.turnID)
+	sess.turnMu.Unlock()
+	if tid == nil {
+		return Rejected(RejectionNoActiveTurn, "codex has not reported the running turn's id yet")
+	}
+	input, err := codexUserInput(sess.cwd, content)
+	if err != nil {
+		return err
+	}
+	ch, cleanup, err := d.shared.sendRequest("turn/steer", struct {
+		ThreadID       string            `json:"threadId"`
+		ExpectedTurnID string            `json:"expectedTurnId"`
+		Input          []json.RawMessage `json:"input"`
+	}{ThreadID: sess.threadID, ExpectedTurnID: *tid, Input: input})
+	if err != nil {
+		return err
+	}
+	sess.core.Spawn(func() {
+		defer cleanup()
+		res, ok := <-ch
+		if ok && !res.ok {
+			sess.core.EmitRoot(EventKind{Type: EventError, Message: "codex refused the steer: " + res.err})
+		}
+	})
+	return nil
+}
+
+func (d *codexDriver) Abort(_ context.Context) error {
+	sess := d.sess()
+	sess.abortWanted.Store(true)
+	sess.turnMu.Lock()
+	tid := copyStringPtr(sess.turnID)
+	sess.turnMu.Unlock()
+	if tid != nil {
+		d.shared.interrupt(sess, *tid)
+	}
+	d.shared.proc.ArmAbort(sess.core)
+	return nil
+}
+
+func (d *codexDriver) RespondPermission(_ context.Context, requestID string, decision PermissionDecision) error {
+	pending, err := d.sess().approvals.Take(requestID, codexID)
+	if err != nil {
+		return err
+	}
+	d.shared.replyOK(pending.nativeID, CodexDecisionReply(pending.method, pending.params, decision))
+	return nil
+}
+
+func (d *codexDriver) Compact(ctx context.Context) error {
+	_, err := d.shared.call(ctx, "thread/compact/start", struct {
+		ThreadID string `json:"threadId"`
+	}{ThreadID: d.sess().threadID})
+	return err
+}
+
+func (d *codexDriver) Dispose(ctx context.Context) {
+	d.shared.proc.Dispose(ctx, d.sess().core)
+}
+
+func (d *codexDriver) SignalDispose() {
+	d.shared.proc.SignalDispose(d.sess().core)
+}
+
+func connectCodex(ctx context.Context, binary, cwd string, opts *SessionOptions) (*codexShared, error) {
+	timeout := codexRPCTimeout
+	if opts != nil && opts.RequestTimeout != nil {
+		timeout = *opts.RequestTimeout
+	}
+	shared := &codexShared{
+		proc:    core.NewChildProcess(),
+		calls:   core.NewPendingRPCCalls[string, codexRPCOutcome](),
+		timeout: timeout,
+	}
+	var env []EnvVar
+	if opts != nil {
+		env = opts.Env
+	}
+	child, err := core.SpawnLineChild(SpawnSpec{
+		Label:   codexID,
+		Binary:  binary,
+		Args:    []string{"app-server", "--listen", "stdio://"},
+		Cwd:     cwd,
+		Env:     env,
+		Options: opts,
+	}, shared.onLine, shared.onExit)
+	if err != nil {
+		return nil, err
+	}
+	shared.proc.Attach(child)
+	_, err = shared.call(ctx, "initialize", struct {
+		ClientInfo struct {
+			Name    string `json:"name"`
+			Title   string `json:"title"`
+			Version string `json:"version"`
+		} `json:"clientInfo"`
+		Capabilities struct {
+			ExperimentalAPI bool `json:"experimentalApi"`
+		} `json:"capabilities"`
+	}{
+		ClientInfo: struct {
+			Name    string `json:"name"`
+			Title   string `json:"title"`
+			Version string `json:"version"`
+		}{Name: "vibevalley", Title: "VibeValley", Version: "0.1.0"},
+		Capabilities: struct {
+			ExperimentalAPI bool `json:"experimentalApi"`
+		}{ExperimentalAPI: true},
+	})
+	if err == nil {
+		err = shared.notify("initialized", struct{}{})
+	}
+	if err != nil {
+		child.Kill(ctx)
+		return nil, err
+	}
+	return shared, nil
+}
+

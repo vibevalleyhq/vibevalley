@@ -11,8 +11,12 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/pinyin"
 
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
+)
+
+var channelListRowStyle = style.Of(
+	style.Radius(6),
+	style.Width(style.Percent(100)),
 )
 
 func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
@@ -207,14 +211,13 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						if len(visible) > 24 {
 							listH := min(float32(len(visible))*36, 480)
 							myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
-								widgets.VirtualList(p, widgets.VirtualListOptions[protocol.Channel, string]{
-									Items:     visible,
-									Key:       func(it protocol.Channel) string { return it.Id },
-									RowHeight: 36,
-									RenderRow: func(it protocol.Channel, _ myui.ListRow) {
+								myui.List(
+									visible,
+									func(it protocol.Channel) string { return it.Id },
+									func(it protocol.Channel, _ myui.ListRow) {
 										pg.renderChannelListItem(s, p, it, summary, mentionsByChannel[it.Id], it.Id == activeID)
 									},
-								})
+								).RowHeight(36).RowStyle(channelListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 							})
 						} else {
 							for _, ch := range visible {

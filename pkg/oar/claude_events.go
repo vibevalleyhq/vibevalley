@@ -1,0 +1,744 @@
+package oar
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+)
+
+type ClaudeControlResult struct {
+	OK    bool
+	Value json.RawMessage
+	Err   string
+}
+
+// ClaudeOutKind classifies a decoded Claude stream-json output.
+type ClaudeOutKind uint8
+
+const (
+	ClaudeOutEvent ClaudeOutKind = iota + 1
+	ClaudeOutRootActivity
+	ClaudeOutControlResponse
+	ClaudeOutPermission
+	ClaudeOutAsk
+	ClaudeOutPlan
+	ClaudeOutPermissionCancelled
+)
+
+// AskQuestion is one question of an AskUserQuestion tool call.
+type AskQuestion struct {
+	Question    string
+	Header      *string
+	MultiSelect bool
+	Options     []InteractionOption
+}
+
+func (q *AskQuestion) labelOf(optionID string) (string, bool) {
+	for _, o := range q.Options {
+		if o.ID == optionID {
+			return o.Label, true
+		}
+	}
+	return "", false
+}
+
+// Answer maps an InteractionDecision into Claude's expected answer string.
+// Returns (text, answered, valid): answered==false means Cancel; valid==false means unknown option.
+func (q *AskQuestion) Answer(decision InteractionDecision) (string, bool, bool) {
+	switch decision.Kind {
+	case InteractionCancel:
+		return "", false, true
+	case InteractionSelect:
+		label, ok := q.labelOf(decision.OptionID)
+		if !ok {
+			return "", false, false
+		}
+		return label, true, true
+	case InteractionSelectMany:
+		labels := make([]string, 0, len(decision.OptionIDs))
+		for _, id := range decision.OptionIDs {
+			label, ok := q.labelOf(id)
+			if !ok {
+				return "", false, false
+			}
+			labels = append(labels, label)
+		}
+		return strings.Join(labels, ", "), true, true
+	case InteractionCustom:
+		return decision.Text, true, true
+	default:
+		return "", false, false
+	}
+}
+
+// ClaudeAnsweredInput injects the "answers" object into an AskUserQuestion input JSON.
+func ClaudeAnsweredInput(input json.RawMessage, questions []AskQuestion, answers []string) json.RawMessage {
+	obj := map[string]json.RawMessage{}
+	if len(input) > 0 {
+		_ = json.Unmarshal(input, &obj)
+	}
+	ansMap := make(map[string]string, len(questions))
+	for i := 0; i < len(questions) && i < len(answers); i++ {
+		ansMap[questions[i].Question] = answers[i]
+	}
+	ansBytes, _ := json.Marshal(ansMap)
+	obj["answers"] = ansBytes
+	out, _ := json.Marshal(obj)
+	return out
+}
+
+// ClaudeOut is one projected item emitted by ClaudeProjector.Feed.
+type ClaudeOut struct {
+	Kind          ClaudeOutKind
+	AgentPath     []string
+	Event         EventKind
+	RequestID     string
+	ControlResult ClaudeControlResult
+	Tool          string
+	Input         json.RawMessage
+	Summary       string
+	Suggestions   json.RawMessage
+	Questions     []AskQuestion
+	Plan          string
+}
+
+type claudeToolInfo struct {
+	name      string
+	input     json.RawMessage
+	agentPath []string
+}
+
+// ClaudeProjector folds Claude stream-json stdout lines into OAR events.
+type ClaudeProjector struct {
+	streamedMessages map[string]struct{}
+	tools            map[string]claudeToolInfo
+	lastTotalCost    float64
+	AbortRequested   bool
+}
+
+func NewClaudeProjector() *ClaudeProjector {
+	return &ClaudeProjector{
+		streamedMessages: make(map[string]struct{}),
+		tools:            make(map[string]claudeToolInfo),
+	}
+}
+
+func (p *ClaudeProjector) agentPath(parentToolUseID *string) []string {
+	if parentToolUseID == nil || *parentToolUseID == "" {
+		return nil
+	}
+	parent := *parentToolUseID
+	var path []string
+	if info, ok := p.tools[parent]; ok {
+		path = append(path, info.agentPath...)
+	}
+	path = append(path, parent)
+	return path
+}
+
+func claudeAskPartID(requestID string, index int) string {
+	return fmt.Sprintf("%s#%d", requestID, index)
+}
+
+func claudeAskPartOf(id string) (string, int, bool) {
+	before, after, ok := strings.CutLast(id, "#")
+	if !ok {
+		return "", 0, false
+	}
+	n, err := strconv.Atoi(after)
+	if err != nil || n < 0 {
+		return "", 0, false
+	}
+	return before, n, true
+}
+
+func claudeAskQuestions(input json.RawMessage) []AskQuestion {
+	var parsed struct {
+		Questions []struct {
+			Question    string `json:"question"`
+			Header      string `json:"header"`
+			MultiSelect bool   `json:"multiSelect"`
+			Options     []struct {
+				Label       string `json:"label"`
+				Description string `json:"description"`
+			} `json:"options"`
+		} `json:"questions"`
+	}
+	if json.Unmarshal(input, &parsed) != nil {
+		return nil
+	}
+	var out []AskQuestion
+	for _, q := range parsed.Questions {
+		if strings.TrimSpace(q.Question) == "" {
+			continue
+		}
+		opts := make([]InteractionOption, 0, len(q.Options))
+		for i, o := range q.Options {
+			var desc *string
+			if o.Description != "" {
+				d := o.Description
+				desc = &d
+			}
+			opts = append(opts, InteractionOption{
+				ID:          fmt.Sprintf("o%d", i),
+				Label:       o.Label,
+				Description: desc,
+			})
+		}
+		var hdr *string
+		if strings.TrimSpace(q.Header) != "" {
+			h := q.Header
+			hdr = &h
+		}
+		out = append(out, AskQuestion{
+			Question:    q.Question,
+			Header:      hdr,
+			MultiSelect: q.MultiSelect,
+			Options:     opts,
+		})
+	}
+	return out
+}
+
+func claudePermissionSummary(displayName, toolName, description string, input json.RawMessage) string {
+	tool := displayName
+	if tool == "" {
+		tool = toolName
+	}
+	if tool == "" {
+		tool = "tool"
+	}
+	var detailFields struct {
+		Command  string `json:"command"`
+		FilePath string `json:"file_path"`
+		URL      string `json:"url"`
+	}
+	_ = json.Unmarshal(input, &detailFields)
+	detail := detailFields.Command
+	if detail == "" {
+		detail = description
+	}
+	if detail == "" {
+		detail = detailFields.FilePath
+	}
+	if detail == "" {
+		detail = detailFields.URL
+	}
+	if detail == "" {
+		return tool
+	}
+	return fmt.Sprintf("%s: %s", tool, detail)
+}
+
+func claudeToolResultParts(raw json.RawMessage) (string, []ImageData) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return "", nil
+	}
+	if trimmed[0] == '"' {
+		var s string
+		if json.Unmarshal(trimmed, &s) == nil {
+			return s, nil
+		}
+	}
+	if trimmed[0] == '[' {
+		var blocks []json.RawMessage
+		if json.Unmarshal(trimmed, &blocks) == nil {
+			var parts []string
+			var images []ImageData
+			for _, blk := range blocks {
+				var typed struct {
+					Type   string `json:"type"`
+					Text   string `json:"text"`
+					Source *struct {
+						Type      string `json:"type"`
+						MediaType string `json:"media_type"`
+						Data      string `json:"data"`
+					} `json:"source"`
+				}
+				if json.Unmarshal(blk, &typed) == nil && typed.Type != "" {
+					if typed.Type == "text" {
+						parts = append(parts, typed.Text)
+					} else {
+						if typed.Type == "image" && typed.Source != nil &&
+							typed.Source.Type == "base64" && typed.Source.MediaType != "" && typed.Source.Data != "" {
+							images = append(images, ImageData{
+								MediaType: typed.Source.MediaType,
+								Data:      typed.Source.Data,
+							})
+						}
+						parts = append(parts, fmt.Sprintf("[%s]", typed.Type))
+					}
+				} else {
+					parts = append(parts, string(blk))
+				}
+			}
+			return strings.Join(parts, "\n"), images
+		}
+	}
+	return string(trimmed), nil
+}
+
+// Feed projects one Claude stream-json frame into ClaudeOut items.
+func (p *ClaudeProjector) Feed(raw json.RawMessage) []ClaudeOut {
+	var head struct {
+		Type            string  `json:"type"`
+		ParentToolUseID *string `json:"parent_tool_use_id"`
+	}
+	if json.Unmarshal(raw, &head) != nil {
+		return nil
+	}
+	var out []ClaudeOut
+	switch head.Type {
+	case "stream_event":
+		var msg struct {
+			ParentToolUseID *string `json:"parent_tool_use_id"`
+			Event           *struct {
+				Type    string `json:"type"`
+				Message *struct {
+					ID string `json:"id"`
+				} `json:"message"`
+				Delta *struct {
+					Type     string `json:"type"`
+					Text     string `json:"text"`
+					Thinking string `json:"thinking"`
+				} `json:"delta"`
+			} `json:"event"`
+		}
+		if json.Unmarshal(raw, &msg) != nil || msg.Event == nil {
+			return nil
+		}
+		path := p.agentPath(msg.ParentToolUseID)
+		switch msg.Event.Type {
+		case "message_start":
+			if msg.Event.Message != nil && msg.Event.Message.ID != "" {
+				p.streamedMessages[msg.Event.Message.ID] = struct{}{}
+			}
+			if len(path) == 0 {
+				out = append(out, ClaudeOut{Kind: ClaudeOutRootActivity})
+			}
+		case "content_block_delta":
+			if msg.Event.Delta != nil {
+				switch msg.Event.Delta.Type {
+				case "text_delta":
+					if msg.Event.Delta.Text != "" {
+						out = append(out, ClaudeOut{
+							Kind:      ClaudeOutEvent,
+							AgentPath: path,
+							Event:     EventKind{Type: EventTextDelta, Text: msg.Event.Delta.Text},
+						})
+					}
+				case "thinking_delta":
+					if msg.Event.Delta.Thinking != "" {
+						out = append(out, ClaudeOut{
+							Kind:      ClaudeOutEvent,
+							AgentPath: path,
+							Event:     EventKind{Type: EventThinkingDelta, Text: msg.Event.Delta.Thinking},
+						})
+					}
+				}
+			}
+		}
+
+	case "assistant":
+		var msg struct {
+			ParentToolUseID *string `json:"parent_tool_use_id"`
+			Message         *struct {
+				ID      string `json:"id"`
+				Content []struct {
+					Type     string          `json:"type"`
+					Text     string          `json:"text"`
+					Thinking string          `json:"thinking"`
+					ID       string          `json:"id"`
+					Name     string          `json:"name"`
+					Input    json.RawMessage `json:"input"`
+				} `json:"content"`
+			} `json:"message"`
+		}
+		if json.Unmarshal(raw, &msg) != nil {
+			return nil
+		}
+		path := p.agentPath(msg.ParentToolUseID)
+		if len(path) == 0 {
+			out = append(out, ClaudeOut{Kind: ClaudeOutRootActivity})
+		}
+		if msg.Message == nil {
+			return out
+		}
+		_, streamed := p.streamedMessages[msg.Message.ID]
+		for _, blk := range msg.Message.Content {
+			switch blk.Type {
+			case "text":
+				if !streamed && blk.Text != "" {
+					out = append(out, ClaudeOut{
+						Kind:      ClaudeOutEvent,
+						AgentPath: append([]string(nil), path...),
+						Event:     EventKind{Type: EventTextDelta, Text: blk.Text},
+					})
+				}
+			case "thinking":
+				if !streamed && blk.Thinking != "" {
+					out = append(out, ClaudeOut{
+						Kind:      ClaudeOutEvent,
+						AgentPath: append([]string(nil), path...),
+						Event:     EventKind{Type: EventThinkingDelta, Text: blk.Thinking},
+					})
+				}
+			case "tool_use":
+				in := blk.Input
+				if len(bytes.TrimSpace(in)) == 0 {
+					in = json.RawMessage("null")
+				}
+				p.tools[blk.ID] = claudeToolInfo{
+					name:      blk.Name,
+					input:     in,
+					agentPath: append([]string(nil), path...),
+				}
+				out = append(out, ClaudeOut{
+					Kind:      ClaudeOutEvent,
+					AgentPath: append([]string(nil), path...),
+					Event: EventKind{
+						Type:  EventToolCallStarted,
+						ID:    blk.ID,
+						Name:  blk.Name,
+						Input: in,
+					},
+				})
+			}
+		}
+
+	case "user":
+		var msg struct {
+			ParentToolUseID *string `json:"parent_tool_use_id"`
+			Message         *struct {
+				Content json.RawMessage `json:"content"`
+			} `json:"message"`
+			ToolUseResult json.RawMessage `json:"tool_use_result"`
+		}
+		if json.Unmarshal(raw, &msg) != nil {
+			return nil
+		}
+		path := p.agentPath(msg.ParentToolUseID)
+		var blocks []struct {
+			Type      string          `json:"type"`
+			ToolUseID string          `json:"tool_use_id"`
+			IsError   bool            `json:"is_error"`
+			Content   json.RawMessage `json:"content"`
+		}
+		if msg.Message != nil && len(msg.Message.Content) > 0 && bytes.TrimSpace(msg.Message.Content)[0] == '[' {
+			_ = json.Unmarshal(msg.Message.Content, &blocks)
+		}
+		var tur struct {
+			Type     string `json:"type"`
+			FilePath string `json:"filePath"`
+		}
+		if len(msg.ToolUseResult) > 0 && bytes.TrimSpace(msg.ToolUseResult)[0] == '{' {
+			_ = json.Unmarshal(msg.ToolUseResult, &tur)
+		}
+		for _, blk := range blocks {
+			if blk.Type != "tool_result" {
+				continue
+			}
+			ok := !blk.IsError
+			output, images := claudeToolResultParts(blk.Content)
+			out = append(out, ClaudeOut{
+				Kind:      ClaudeOutEvent,
+				AgentPath: append([]string(nil), path...),
+				Event: EventKind{
+					Type:   EventToolCallFinished,
+					ID:     blk.ToolUseID,
+					OK:     ok,
+					Output: output,
+				},
+			})
+			if len(images) > 0 {
+				out = append(out, ClaudeOut{
+					Kind:      ClaudeOutEvent,
+					AgentPath: append([]string(nil), path...),
+					Event: EventKind{
+						Type:   EventToolImages,
+						ID:     blk.ToolUseID,
+						Images: images,
+					},
+				})
+			}
+			toolInfo, exists := p.tools[blk.ToolUseID]
+			if !exists || !ok || !slices.Contains(claudeFileTools, toolInfo.name) {
+				continue
+			}
+			var fileIn struct {
+				FilePath     string `json:"file_path"`
+				NotebookPath string `json:"notebook_path"`
+			}
+			_ = json.Unmarshal(toolInfo.input, &fileIn)
+			file := tur.FilePath
+			if file == "" {
+				file = fileIn.FilePath
+			}
+			if file == "" {
+				file = fileIn.NotebookPath
+			}
+			if file != "" {
+				change := FileModified
+				if tur.Type == "create" {
+					change = FileCreated
+				}
+				out = append(out, ClaudeOut{
+					Kind:      ClaudeOutEvent,
+					AgentPath: append([]string(nil), path...),
+					Event: EventKind{
+						Type:   EventFileChanged,
+						Path:   file,
+						Change: change,
+					},
+				})
+			}
+		}
+
+	case "result":
+		var msg struct {
+			Subtype      string          `json:"subtype"`
+			IsError      bool            `json:"is_error"`
+			Result       json.RawMessage `json:"result"`
+			Errors       json.RawMessage `json:"errors"`
+			TotalCostUSD *float64        `json:"total_cost_usd"`
+			Usage        *struct {
+				InputTokens              *uint64 `json:"input_tokens"`
+				OutputTokens             *uint64 `json:"output_tokens"`
+				CacheReadInputTokens     uint64  `json:"cache_read_input_tokens"`
+				CacheCreationInputTokens uint64  `json:"cache_creation_input_tokens"`
+			} `json:"usage"`
+		}
+		if json.Unmarshal(raw, &msg) != nil {
+			return nil
+		}
+		aborted := p.AbortRequested
+		p.AbortRequested = false
+		var reason StopReason
+		switch {
+		case msg.Subtype == "success" && !msg.IsError:
+			reason = StopCompleted
+		case aborted:
+			reason = StopAborted
+		case msg.Subtype == "error_max_turns":
+			reason = StopMaxTurns
+		default:
+			reason = StopError
+		}
+		if reason == StopError {
+			var detail string
+			var resStr string
+			if len(msg.Result) > 0 && json.Unmarshal(msg.Result, &resStr) == nil {
+				detail = resStr
+			} else if len(bytes.TrimSpace(msg.Errors)) > 0 && !bytes.Equal(bytes.TrimSpace(msg.Errors), []byte("null")) {
+				detail = string(msg.Errors)
+			} else {
+				detail = msg.Subtype
+			}
+			out = append(out, ClaudeOut{
+				Kind:  ClaudeOutEvent,
+				Event: EventKind{Type: EventError, Message: detail},
+			})
+		}
+		var u Usage
+		if msg.Usage != nil {
+			if msg.Usage.InputTokens != nil {
+				tot := *msg.Usage.InputTokens + msg.Usage.CacheReadInputTokens + msg.Usage.CacheCreationInputTokens
+				u.InputTokens = &tot
+			}
+			u.OutputTokens = msg.Usage.OutputTokens
+		}
+		if msg.TotalCostUSD != nil {
+			turn := *msg.TotalCostUSD - p.lastTotalCost
+			if turn < 0 {
+				turn = 0
+			}
+			p.lastTotalCost = *msg.TotalCostUSD
+			u.CostUSD = &turn
+		}
+		out = append(out, ClaudeOut{
+			Kind:  ClaudeOutEvent,
+			Event: EventKind{Type: EventTurnFinished, Reason: reason, Usage: u},
+		})
+
+	case "control_response":
+		var msg struct {
+			Response *struct {
+				RequestID string          `json:"request_id"`
+				Subtype   string          `json:"subtype"`
+				Response  json.RawMessage `json:"response"`
+				Error     string          `json:"error"`
+			} `json:"response"`
+		}
+		if json.Unmarshal(raw, &msg) != nil {
+			return nil
+		}
+		if msg.Response == nil {
+			out = append(out, ClaudeOut{
+				Kind:          ClaudeOutControlResponse,
+				ControlResult: ClaudeControlResult{Err: "control request failed"},
+			})
+		} else if msg.Response.Subtype == "success" {
+			val := msg.Response.Response
+			if len(val) == 0 {
+				val = json.RawMessage("null")
+			}
+			out = append(out, ClaudeOut{
+				Kind:          ClaudeOutControlResponse,
+				RequestID:     msg.Response.RequestID,
+				ControlResult: ClaudeControlResult{OK: true, Value: val},
+			})
+		} else {
+			errMsg := msg.Response.Error
+			if errMsg == "" {
+				errMsg = "control request failed"
+			}
+			out = append(out, ClaudeOut{
+				Kind:          ClaudeOutControlResponse,
+				RequestID:     msg.Response.RequestID,
+				ControlResult: ClaudeControlResult{Err: errMsg},
+			})
+		}
+
+	case "control_request":
+		var msg struct {
+			RequestID string `json:"request_id"`
+			Request   *struct {
+				Subtype               string          `json:"subtype"`
+				ToolName              string          `json:"tool_name"`
+				DisplayName           string          `json:"display_name"`
+				Description           string          `json:"description"`
+				ToolUseID             string          `json:"tool_use_id"`
+				Input                 json.RawMessage `json:"input"`
+				PermissionSuggestions json.RawMessage `json:"permission_suggestions"`
+			} `json:"request"`
+		}
+		if json.Unmarshal(raw, &msg) != nil || msg.Request == nil || msg.Request.Subtype != "can_use_tool" {
+			return nil
+		}
+		req := msg.Request
+		var path []string
+		if req.ToolUseID != "" {
+			if info, ok := p.tools[req.ToolUseID]; ok {
+				path = append([]string(nil), info.agentPath...)
+			}
+		}
+		in := req.Input
+		if len(bytes.TrimSpace(in)) == 0 {
+			in = json.RawMessage("null")
+		}
+		switch req.ToolName {
+		case "AskUserQuestion":
+			out = append(out, ClaudeOut{
+				Kind:      ClaudeOutAsk,
+				RequestID: msg.RequestID,
+				AgentPath: path,
+				Input:     in,
+				Questions: claudeAskQuestions(in),
+			})
+		case claudeExitPlan:
+			var planIn struct {
+				Plan string `json:"plan"`
+			}
+			_ = json.Unmarshal(in, &planIn)
+			out = append(out, ClaudeOut{
+				Kind:      ClaudeOutPlan,
+				RequestID: msg.RequestID,
+				AgentPath: path,
+				Input:     in,
+				Plan:      planIn.Plan,
+			})
+		default:
+			summary := claudePermissionSummary(req.DisplayName, req.ToolName, req.Description, in)
+			out = append(out, ClaudeOut{
+				Kind:        ClaudeOutPermission,
+				RequestID:   msg.RequestID,
+				AgentPath:   path,
+				Tool:        req.ToolName,
+				Input:       in,
+				Summary:     summary,
+				Suggestions: req.PermissionSuggestions,
+			})
+		}
+
+	case "control_cancel_request":
+		var msg struct {
+			RequestID string `json:"request_id"`
+		}
+		if json.Unmarshal(raw, &msg) == nil {
+			out = append(out, ClaudeOut{
+				Kind:      ClaudeOutPermissionCancelled,
+				RequestID: msg.RequestID,
+			})
+		}
+
+	case "system":
+		var msg struct {
+			Subtype         string `json:"subtype"`
+			PermissionMode  string `json:"permissionMode"`
+			CompactMetadata *struct {
+				Trigger    string  `json:"trigger"`
+				PreTokens  *uint64 `json:"pre_tokens"`
+				PostTokens *uint64 `json:"post_tokens"`
+			} `json:"compact_metadata"`
+			HookName string `json:"hook_name"`
+			Outcome  string `json:"outcome"`
+			ExitCode *int64 `json:"exit_code"`
+			Stdout   string `json:"stdout"`
+			Stderr   string `json:"stderr"`
+		}
+		if json.Unmarshal(raw, &msg) != nil {
+			return nil
+		}
+		switch msg.Subtype {
+		case "hook_response":
+			if msg.Outcome != "success" || (msg.ExitCode != nil && *msg.ExitCode != 0) {
+				text := strings.TrimSpace(msg.Stderr)
+				if text == "" {
+					text = strings.TrimSpace(msg.Stdout)
+				}
+				blocked := msg.Outcome == "blocked" || (msg.ExitCode != nil && *msg.ExitCode == 2)
+				out = append(out, ClaudeOut{
+					Kind: ClaudeOutEvent,
+					Event: EventKind{
+						Type:    EventHookNotice,
+						Hook:    msg.HookName,
+						Blocked: blocked,
+						Message: text,
+					},
+				})
+			}
+		case "status":
+			if mode, ok := claudePermissionModeOf(msg.PermissionMode); ok {
+				out = append(out, ClaudeOut{
+					Kind:  ClaudeOutEvent,
+					Event: EventKind{Type: EventPermissionModeChanged, Mode: mode},
+				})
+			}
+		case "compact_boundary":
+			trigger := "auto"
+			var pre, post *uint64
+			if msg.CompactMetadata != nil {
+				if msg.CompactMetadata.Trigger != "" {
+					trigger = msg.CompactMetadata.Trigger
+				}
+				pre = msg.CompactMetadata.PreTokens
+				post = msg.CompactMetadata.PostTokens
+			}
+			out = append(out, ClaudeOut{
+				Kind: ClaudeOutEvent,
+				Event: EventKind{
+					Type:         EventContextCompacted,
+					Trigger:      trigger,
+					TokensBefore: pre,
+					TokensAfter:  post,
+				},
+			})
+		}
+	}
+	return out
+}
+

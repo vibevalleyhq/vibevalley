@@ -272,10 +272,9 @@ type Page struct {
 	LastPresenceBlock     string
 	PresenceUpdates       int
 
-	// Collaborative CRDT document + BlockEditor
+	// Collaborative CRDT document
 	CRDT          *crdt.Doc
 	BlockKeys     []string
-	Editor        *widgets.BlockEditorState
 	Peers         []notePeerCursor
 	Suggestions   []noteSuggestionItem
 	LastAgentOrig string
@@ -448,7 +447,6 @@ func New() *Page {
 		MediaSubTab:      "records",
 		MediaSelectedPin: 1,
 	}
-	st.syncEditorFromCRDTLocked()
 	return st
 }
 

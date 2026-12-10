@@ -8,7 +8,6 @@ import (
 	"math"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -278,66 +277,4 @@ func (t *PendingTable[V]) WithdrawPermission(requestID string, sc *SessionCore, 
 			PermissionDecision: &dec,
 		})
 	}
-}
-
-// PendingRPCCalls correlates outbound numbered RPC requests with their response channels.
-type PendingRPCCalls[K comparable, V any] struct {
-	nextID  atomic.Uint64
-	mu      sync.Mutex
-	waiters map[K]chan V
-}
-
-func NewPendingRPCCalls[K comparable, V any]() *PendingRPCCalls[K, V] {
-	return &PendingRPCCalls[K, V]{waiters: make(map[K]chan V)}
-}
-
-func (p *PendingRPCCalls[K, V]) NextSeq() uint64 {
-	return p.nextID.Add(1)
-}
-
-// Register creates a buffered response channel and returns it plus a cleanup function.
-func (p *PendingRPCCalls[K, V]) Register(key K) (<-chan V, func()) {
-	ch := make(chan V, 1)
-	p.mu.Lock()
-	p.waiters[key] = ch
-	p.mu.Unlock()
-	cleanup := func() {
-		p.mu.Lock()
-		if cur, ok := p.waiters[key]; ok && cur == ch {
-			delete(p.waiters, key)
-		}
-		p.mu.Unlock()
-	}
-	return ch, cleanup
-}
-
-func (p *PendingRPCCalls[K, V]) Resolve(key K, value V) bool {
-	p.mu.Lock()
-	ch, ok := p.waiters[key]
-	if ok {
-		delete(p.waiters, key)
-	}
-	p.mu.Unlock()
-	if !ok {
-		return false
-	}
-	select {
-	case ch <- value:
-	default:
-	}
-	return true
-}
-
-func (p *PendingRPCCalls[K, V]) ResolveAllWith(makeValue func(K) V) int {
-	p.mu.Lock()
-	all := p.waiters
-	p.waiters = make(map[K]chan V)
-	p.mu.Unlock()
-	for k, ch := range all {
-		select {
-		case ch <- makeValue(k):
-		default:
-		}
-	}
-	return len(all)
 }

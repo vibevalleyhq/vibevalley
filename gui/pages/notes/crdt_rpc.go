@@ -8,7 +8,6 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -16,29 +15,6 @@ import (
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
 	"vibevalley.dev/vibevalley/locales"
 )
-
-func (st *Page) syncEditorFromCRDTLocked() {
-	blocks := make([]widgets.EditorBlock, 0, len(st.BlockKeys))
-	for idx, key := range st.BlockKeys {
-		txt, ok := st.CRDT.TextGet(key)
-		if !ok {
-			continue
-		}
-		kind := widgets.BlockParagraph
-		if idx == 0 {
-			kind = widgets.BlockHeading1
-		}
-		blocks = append(blocks, widgets.EditorBlock{
-			ID:   key,
-			Kind: kind,
-			Text: txt,
-		})
-	}
-	if len(blocks) == 0 {
-		blocks = []widgets.EditorBlock{{ID: "b0", Kind: widgets.BlockParagraph, Text: ""}}
-	}
-	st.Editor = widgets.NewBlockEditorState(blocks, nil)
-}
 
 func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 	for i := range st.Suggestions {
@@ -62,7 +38,6 @@ func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 				})
 				sug.Status = "accepted"
 				st.LastAgentOrig = sug.Origin
-				st.syncEditorFromCRDTLocked()
 				st.LastStatusMsg = "已接受建议"
 				return true
 			}
@@ -82,7 +57,6 @@ func (st *Page) applySuggestionLocked(id string, accept bool) bool {
 		})
 		sug.Status = "accepted"
 		st.LastAgentOrig = sug.Origin
-		st.syncEditorFromCRDTLocked()
 		st.LastStatusMsg = "已接受建议"
 		return true
 	}
@@ -105,7 +79,6 @@ func (st *Page) undoLastAgentOriginLocked() int {
 		return 0
 	}
 	st.LastUndoCount = count
-	st.syncEditorFromCRDTLocked()
 	st.LastStatusMsg = fmt.Sprintf("已回退 %d 条操作", count)
 	return count
 }
@@ -530,7 +503,6 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
 						_ = st.CRDT.TextUpdateDiff("b0", first)
 					}
 				}
-				st.syncEditorFromCRDTLocked()
 			}
 			st.mu.Unlock()
 		}

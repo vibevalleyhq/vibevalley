@@ -429,7 +429,6 @@ func (st *Page) commitInlineBlockEditWithExitRPC(s *shell.Shell, noteID, blockID
 			Origin: "human:edit",
 			At:     st.nextClockLocked(),
 		})
-		st.syncEditorFromCRDTLocked()
 	}
 	if exitEdit && st.EditingBlockID == blockID {
 		st.EditingBlockID = ""
