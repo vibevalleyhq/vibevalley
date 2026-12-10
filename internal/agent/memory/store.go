@@ -8,7 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcache "vibevalley.dev/vibevalley/pkg/cache"
@@ -259,8 +259,7 @@ func buildMemoryEntry(w *WriteMemory, at int64) (NewMemory, protocol.Memory, *pr
 			session = &s
 		}
 	}
-	idObj, _ := uuid.NewV7()
-	id := idObj.String()
+	id := uuid.NewV7().String()
 	imp := w.Importance
 	scopeCopy := scope
 
@@ -539,8 +538,7 @@ func (s *Service) RecordEpisode(ctx context.Context, agent string, title *string
 		}
 	}
 	at := s.host.Now()
-	idObj, _ := uuid.NewV7()
-	id := idObj.String()
+	id := uuid.NewV7().String()
 	entry := NewMemory{
 		ID:         id,
 		Agent:      agent,
@@ -740,9 +738,8 @@ func (s *Service) Keep(ctx context.Context, run *FinishedRun) {
 			scope = scopeRepo
 		}
 		sess := run.Session
-		idObj, _ := uuid.NewV7()
 		entry = &NewMemory{
-			ID:         idObj.String(),
+			ID:         uuid.NewV7().String(),
 			Agent:      run.Agent,
 			Kind:       protocol.MemoryKindIssue,
 			Scope:      scope,

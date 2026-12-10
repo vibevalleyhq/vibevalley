@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/pkg/db"
 )
@@ -21,11 +20,7 @@ const (
 )
 
 func newUUIDv7() string {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return uuid.NewString()
-	}
-	return id.String()
+	return uuid.NewV7().String()
 }
 
 func optStringPtr(ns sql.NullString) *string {

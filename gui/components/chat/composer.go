@@ -175,10 +175,18 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 				props.OnArchiveSession()
 			}
 		}).
-		OnShortcut(0, myui.KeyEscape, func() {
-			if props.OnEscapeStop != nil {
-				props.OnEscapeStop()
+		OnKey(func(ev myui.KeyEvent) bool {
+			if ev.Mods != 0 || ev.Key != myui.KeyEscape {
+				return false
 			}
+			if (props.ModelMenuSig != nil && props.ModelMenuSig.Peek()) ||
+				(props.ModeMenuSig != nil && props.ModeMenuSig.Peek()) {
+				return false
+			}
+			if props.OnClosePopovers != nil && props.OnClosePopovers() {
+				return true
+			}
+			return props.OnEscapeStop != nil && props.OnEscapeStop()
 		})
 	design.OnKeyOutsideTextIf(col, 0, myui.KeySlash, props.IsInputFocused, props.OnFocusInput).
 		Style(style.NoShrink(true), style.Width(style.Percent(100)), style.Align(style.Center), style.Padding(6, 12, 10, 12), style.Background(p.Page)).

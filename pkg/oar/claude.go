@@ -15,7 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -1830,7 +1830,7 @@ func (r *ClaudeRuntime) Open(ctx context.Context, opts SessionOptions) (Session,
 	if err != nil {
 		return nil, err
 	}
-	sessionID := uuid.NewString()
+	sessionID := uuid.New().String()
 	if opts.Resume != nil {
 		sessionID = *opts.Resume
 	}

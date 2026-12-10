@@ -3,18 +3,14 @@ package protocol
 import (
 	"encoding/binary"
 	"strings"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 const crockfordAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 
 // NewTraceID generates a 26-character Crockford Base32 ULID string backed by UUIDv7.
 func NewTraceID() string {
-	u, err := uuid.NewV7()
-	if err != nil {
-		u = uuid.New()
-	}
+	u := uuid.NewV7()
 	hi := binary.BigEndian.Uint64(u[0:8])
 	lo := binary.BigEndian.Uint64(u[8:16])
 	return encodeULID(hi, lo)

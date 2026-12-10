@@ -5,7 +5,7 @@ import (
 	"os"
 	"strings"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 func remoteExtension(mime string) (string, bool) {
@@ -72,7 +72,7 @@ func (m *Media) upload(ctx context.Context, id string, input MediaInputReference
 	if err != nil || stop.Aborted() {
 		return "", OutcomeNotSubmitted
 	}
-	filename := "vv-" + strings.ReplaceAll(uuid.NewString(), "-", "") + "." + ext
+	filename := "vv-" + strings.ReplaceAll(uuid.New().String(), "-", "") + "." + ext
 	wrote, err := m.note(ctx, id, func(rec *Record) {
 		rec.Remote = append(rec.Remote, RemoteFile{
 			Input:    input.ID,

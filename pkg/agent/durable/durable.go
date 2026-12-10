@@ -6,13 +6,12 @@ package durable
 
 import (
 	"bytes"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
-	"sync"
-
-	"github.com/google/uuid"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -156,63 +155,10 @@ func NowMS() int64 {
 	return core.DefaultClock().NowMS()
 }
 
-var (
-	idMu     sync.Mutex
-	lastV7ID string
-)
-
 // NewID generates a strictly monotonic, lexicographically time-ordered lowercase
-// RFC 9562 UUID v7 identifier backed by kit/core.NewID.
+// RFC 9562 UUID v7 identifier using Go's stdlib uuid package.
 func NewID() string {
-	idMu.Lock()
-	defer idMu.Unlock()
-	for {
-		next := strings.ToLower(core.NewID())
-		if next > lastV7ID {
-			lastV7ID = next
-			return next
-		}
-		// Ensure strict monotonicity even when calls happen faster than clock resolution.
-		if parsed, err := uuid.Parse(lastV7ID); err == nil {
-			if bumped, ok := bumpUUIDv7(parsed); ok {
-				s := strings.ToLower(bumped.String())
-				lastV7ID = s
-				return s
-			}
-		}
-	}
-}
-
-// bumpUUIDv7 increments the random/sequence bits of a UUID v7 while preserving version (7)
-// and variant (RFC 4122) bits so the resulting UUID remains a valid strictly greater UUID v7.
-func bumpUUIDv7(u uuid.UUID) (uuid.UUID, bool) {
-	b := u
-	// Increment bytes [15..9] first (62-bit rand_b, preserving top 2 variant bits of byte 8).
-	for i := 15; i >= 9; i-- {
-		b[i]++
-		if b[i] != 0 {
-			return b, true
-		}
-	}
-	// Byte 8 lower 6 bits (top 2 bits must stay 0b10).
-	low6 := b[8] & 0x3f
-	if low6 < 0x3f {
-		b[8] = (b[8] & 0xc0) | (low6 + 1)
-		return b, true
-	}
-	b[8] = b[8] & 0xc0
-	// Byte 7 (all 8 bits of rand_a).
-	b[7]++
-	if b[7] != 0 {
-		return b, true
-	}
-	// Byte 6 lower 4 bits (top 4 bits must stay 0x70 for version 7).
-	low4 := b[6] & 0x0f
-	if low4 < 0x0f {
-		b[6] = 0x70 | (low4 + 1)
-		return b, true
-	}
-	return uuid.UUID{}, false
+	return uuid.NewV7().String()
 }
 
 // NewPrefixedID generates a prefixed monotonic UUID v7 identifier (`{prefix}_{uuid}`).
@@ -238,16 +184,10 @@ func V7TimestampMS(raw string) (int64, bool) {
 			return 0, false
 		}
 	}
-	if parsed.Version() != 7 {
+	if (parsed[6] >> 4) != 7 {
 		return 0, false
 	}
-	ms := (uint64(parsed[0]) << 40) |
-		(uint64(parsed[1]) << 32) |
-		(uint64(parsed[2]) << 24) |
-		(uint64(parsed[3]) << 16) |
-		(uint64(parsed[4]) << 8) |
-		uint64(parsed[5])
-	return int64(ms), true
+	return int64(binary.BigEndian.Uint64(parsed[:8]) >> 16), true
 }
 
 // normalizeJSON ensures raw is valid compact JSON, defaulting to fallback when empty.

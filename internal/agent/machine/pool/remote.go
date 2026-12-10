@@ -10,7 +10,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
@@ -275,7 +275,7 @@ func (m *remoteMachineInner) reconnect(hello *machineproto.MachineHello, connID 
 		sess.mu.Unlock()
 		if active {
 			attaches = append(attaches, machineproto.MachineSessionAttach{
-				RequestId: "att_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+				RequestId: "att_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
 				SessionId: id,
 				AfterSeq:  lastSeq,
 			})
@@ -694,11 +694,11 @@ func (r *RemoteRuntime) AccountUsage(_ context.Context) (oarcore.AccountUsage, e
 
 func (r *RemoteRuntime) Open(ctx context.Context, opts oarcore.SessionOptions) (oarcore.Session, error) {
 	meta := resolveDispatchMeta(opts.RemoteDispatch, opts.McpServers)
-	sessionID := "rs_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	sessionID := "rs_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	if meta.SessionID != nil {
 		sessionID = *meta.SessionID
 	}
-	requestID := "open_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	requestID := "open_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 
 	env := make(map[string]string, len(opts.Env))
 	for _, e := range opts.Env {
@@ -995,8 +995,8 @@ func (s *RemoteSession) Wait(ctx context.Context) error {
 }
 
 func (s *RemoteSession) sendInput(ctx context.Context, kind machineproto.MachineInputKind, text, model, effort *string) error {
-	reqID := "in_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	inputID := "inp_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	reqID := "in_" + strings.ReplaceAll(uuid.New().String(), "-", "")
+	inputID := "inp_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	frame := machineproto.MachineWireFrame{
 		Type: machineproto.MachineWireFrameTypeMachineSessionInput,
 		MachineSessionInput: &machineproto.MachineSessionInput{
@@ -1105,7 +1105,7 @@ func (s *RemoteSession) RespondInteraction(ctx context.Context, requestID string
 }
 
 func (s *RemoteSession) sendRespond(ctx context.Context, targetID string, payload machineproto.MachineRespondPayload) error {
-	reqID := "resp_" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	reqID := "resp_" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	frame := machineproto.MachineWireFrame{
 		Type: machineproto.MachineWireFrameTypeMachineSessionRespond,
 		MachineSessionRespond: &machineproto.MachineSessionRespond{
@@ -1146,9 +1146,9 @@ func (s *RemoteSession) SignalDispose() {
 	_ = s.inner.machine.trySendFrame(machineproto.MachineWireFrame{
 		Type: machineproto.MachineWireFrameTypeMachineSessionInput,
 		MachineSessionInput: &machineproto.MachineSessionInput{
-			RequestId: "disp_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+			RequestId: "disp_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
 			SessionId: s.inner.sessionID,
-			InputId:   "disp_" + strings.ReplaceAll(uuid.NewString(), "-", ""),
+			InputId:   "disp_" + strings.ReplaceAll(uuid.New().String(), "-", ""),
 			Kind:      machineproto.MachineInputKindDispose,
 		},
 	})
