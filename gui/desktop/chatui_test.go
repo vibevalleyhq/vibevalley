@@ -1756,7 +1756,16 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 			t.Fatalf("assistant message or code block must not render fold button, found %q", txt)
 		}
 	}
-	if !tester.HasText("Assistant prose line 55") || !tester.HasText("func step24() int { return 24 }") {
+	hasCodeLine := tester.HasText("func step24() int { return 24 }")
+	if !hasCodeLine {
+		for _, info := range tester.AccessAll() {
+			if strings.Contains(info.Value, "func step24() int { return 24 }") || strings.Contains(info.Name, "func step24() int { return 24 }") {
+				hasCodeLine = true
+				break
+			}
+		}
+	}
+	if !tester.HasText("Assistant prose line 55") || !hasCodeLine {
 		t.Fatalf("expected full 55-line assistant prose and 24-line code block rendered without folding")
 	}
 

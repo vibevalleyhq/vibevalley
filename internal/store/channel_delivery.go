@@ -7,8 +7,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func decodeDeliveryRow(r sqlitegen.SessionInbox) (DeliveryRow, error) {
@@ -81,11 +81,7 @@ func (s *ChannelService) InsertDeliveryInTx(ctx context.Context, tx *db.Tx, d Ne
 		id  int64
 		err error
 	)
-	if isPostgres(tx) {
-		id, err = pgChannelInsertDelivery(ctx, tx, p)
-	} else {
-		id, err = sqliteQ(tx).ChannelInsertDelivery(ctx, p)
-	}
+	id, err = sqliteQ(tx).ChannelInsertDelivery(ctx, p)
 	if err != nil {
 		return 0, wrapErr("channel.insert_delivery", err)
 	}
@@ -94,9 +90,6 @@ func (s *ChannelService) InsertDeliveryInTx(ctx context.Context, tx *db.Tx, d Ne
 
 func (s *ChannelService) PendingDeliveriesAll(ctx context.Context) ([]DeliveryRow, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgChannelListPendingDeliveriesAll(ctx, exec)
-	}
 	rows, err := sqliteQ(exec).ChannelListPendingDeliveriesAll(ctx)
 	if err != nil {
 		return nil, wrapErr("channel.pending_deliveries_all", err)
@@ -111,9 +104,6 @@ func (s *ChannelService) PendingDeliveriesForRecipient(ctx context.Context, reci
 		RecipientID:   recipient.RawId(),
 		ID:            maxID,
 	}
-	if isPostgres(exec) {
-		return pgChannelListPendingDeliveriesForRecipient(ctx, exec, p)
-	}
 	rows, err := sqliteQ(exec).ChannelListPendingDeliveriesForRecipient(ctx, p)
 	if err != nil {
 		return nil, wrapErr("channel.pending_deliveries_for_recipient", err)
@@ -124,11 +114,7 @@ func (s *ChannelService) PendingDeliveriesForRecipient(ctx context.Context, reci
 func (s *ChannelService) DeliveryIsPending(ctx context.Context, id int64) (bool, error) {
 	exec := s.db.reader()
 	var err error
-	if isPostgres(exec) {
-		err = pgChannelDeliveryIsPending(ctx, exec, id)
-	} else {
-		_, err = sqliteQ(exec).ChannelDeliveryIsPending(ctx, id)
-	}
+	_, err = sqliteQ(exec).ChannelDeliveryIsPending(ctx, id)
 	if db.IsNotFound(err) {
 		return false, nil
 	}
@@ -145,11 +131,7 @@ func (s *ChannelService) PendingDeliveriesForMessage(ctx context.Context, messag
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgChannelCountPendingDeliveriesForMessage(ctx, exec, arg)
-	} else {
-		n, err = sqliteQ(exec).ChannelCountPendingDeliveriesForMessage(ctx, arg)
-	}
+	n, err = sqliteQ(exec).ChannelCountPendingDeliveriesForMessage(ctx, arg)
 	return n, wrapErr("channel.pending_deliveries_for_message", err)
 }
 
@@ -159,11 +141,7 @@ func (s *ChannelService) WithdrawDeliveriesForMessageInTx(ctx context.Context, t
 		SourceMessageID: sql.NullString{String: messageID, Valid: true},
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelWithdrawDeliveriesForMessage(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelWithdrawDeliveriesForMessage(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelWithdrawDeliveriesForMessage(ctx, p)
 	return wrapErr("channel.withdraw_deliveries_for_message", err)
 }
 
@@ -174,11 +152,7 @@ func (s *ChannelService) WithdrawDeliveriesForRecipientInTx(ctx context.Context,
 		RecipientID:   recipient.RawId(),
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgChannelWithdrawDeliveriesForRecipient(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).ChannelWithdrawDeliveriesForRecipient(ctx, p)
-	}
+	err = sqliteQ(tx).ChannelWithdrawDeliveriesForRecipient(ctx, p)
 	return wrapErr("channel.withdraw_deliveries_for_recipient", err)
 }
 
@@ -190,11 +164,7 @@ func (s *ChannelService) SettleDelivery(ctx context.Context, id int64, status De
 			raw sqlitegen.SessionInbox
 			err error
 		)
-		if isPostgres(tx) {
-			raw, err = pgChannelGetDeliveryByID(ctx, tx, id)
-		} else {
-			raw, err = sqliteQ(tx).ChannelGetDeliveryByID(ctx, id)
-		}
+		raw, err = sqliteQ(tx).ChannelGetDeliveryByID(ctx, id)
 		if db.IsNotFound(err) {
 			return struct{}{}, nil
 		}
@@ -215,11 +185,7 @@ func (s *ChannelService) SettleDelivery(ctx context.Context, id int64, status De
 			ID:        id,
 		}
 		var affected int64
-		if isPostgres(tx) {
-			affected, err = pgChannelSettlePendingDelivery(ctx, tx, settleParams)
-		} else {
-			affected, err = sqliteQ(tx).ChannelSettlePendingDelivery(ctx, settleParams)
-		}
+		affected, err = sqliteQ(tx).ChannelSettlePendingDelivery(ctx, settleParams)
 		if err != nil {
 			return struct{}{}, wrapErr("channel.settle_delivery.update", err)
 		}
@@ -233,11 +199,7 @@ func (s *ChannelService) SettleDelivery(ctx context.Context, id int64, status De
 				msgNum int64
 				hasNum bool
 			)
-			if isPostgres(tx) {
-				msgNum, err = pgChannelGetMessageNumberByID(ctx, tx, deliv.MessageID)
-			} else {
-				msgNum, err = sqliteQ(tx).ChannelGetMessageNumberByID(ctx, deliv.MessageID)
-			}
+			msgNum, err = sqliteQ(tx).ChannelGetMessageNumberByID(ctx, deliv.MessageID)
 			if err == nil {
 				hasNum = true
 			} else if !db.IsNotFound(err) {
@@ -253,11 +215,7 @@ func (s *ChannelService) SettleDelivery(ctx context.Context, id int64, status De
 						AgentPrefixed: agentPrefixed,
 					}
 					var found string
-					if isPostgres(tx) {
-						found, err = pgChannelFindParticipantForDelivery(ctx, tx, findParams)
-					} else {
-						found, err = sqliteQ(tx).ChannelFindParticipantForDelivery(ctx, findParams)
-					}
+					found, err = sqliteQ(tx).ChannelFindParticipantForDelivery(ctx, findParams)
 					if err == nil {
 						target = found
 					} else if db.IsNotFound(err) {
@@ -282,18 +240,10 @@ func (s *ChannelService) RecentAgentWakesSinceUser(ctx context.Context, limit in
 	}
 	exec := s.db.reader()
 	var rows []sqlitegen.ChannelListRecentAgentWakesSinceUserRow
-	if isPostgres(exec) {
-		var err error
-		rows, err = pgChannelListRecentAgentWakesSinceUser(ctx, exec, limit)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		var err error
-		rows, err = sqliteQ(exec).ChannelListRecentAgentWakesSinceUser(ctx, limit)
-		if err != nil {
-			return nil, wrapErr("channel.recent_agent_wakes", err)
-		}
+	var err error
+	rows, err = sqliteQ(exec).ChannelListRecentAgentWakesSinceUser(ctx, limit)
+	if err != nil {
+		return nil, wrapErr("channel.recent_agent_wakes", err)
 	}
 	var out []AgentWakeRecord
 	for _, r := range rows {

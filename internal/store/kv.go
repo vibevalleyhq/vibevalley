@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // KVService provides namespaced JSON key-value persistence backed by the domain_kv table.
@@ -23,14 +23,10 @@ func (s *KVService) Get(ctx context.Context, namespace, key string) (string, boo
 		val string
 		err error
 	)
-	if isPostgres(exec) {
-		val, err = pgKVGet(ctx, exec, namespace, key)
-	} else {
-		val, err = sqliteQ(exec).GetDomainKV(ctx, sqlitegen.GetDomainKVParams{
-			Namespace: namespace,
-			Key:       key,
-		})
-	}
+	val, err = sqliteQ(exec).GetDomainKV(ctx, sqlitegen.GetDomainKVParams{
+		Namespace: namespace,
+		Key:       key,
+	})
 	if db.IsNotFound(err) {
 		return "", false, nil
 	}
@@ -44,16 +40,12 @@ func (s *KVService) Get(ctx context.Context, namespace, key string) (string, boo
 func (s *KVService) Put(ctx context.Context, namespace, key, valueJSON string, updatedAt int64) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgKVPut(ctx, exec, namespace, key, valueJSON, updatedAt)
-	} else {
-		err = sqliteQ(exec).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
-			Namespace: namespace,
-			Key:       key,
-			ValueJson: valueJSON,
-			UpdatedAt: updatedAt,
-		})
-	}
+	err = sqliteQ(exec).UpsertDomainKV(ctx, sqlitegen.UpsertDomainKVParams{
+		Namespace: namespace,
+		Key:       key,
+		ValueJson: valueJSON,
+		UpdatedAt: updatedAt,
+	})
 	return wrapErr("kv.put", err)
 }
 
@@ -61,14 +53,10 @@ func (s *KVService) Put(ctx context.Context, namespace, key, valueJSON string, u
 func (s *KVService) Delete(ctx context.Context, namespace, key string) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgKVDelete(ctx, exec, namespace, key)
-	} else {
-		err = sqliteQ(exec).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
-			Namespace: namespace,
-			Key:       key,
-		})
-	}
+	err = sqliteQ(exec).DeleteDomainKV(ctx, sqlitegen.DeleteDomainKVParams{
+		Namespace: namespace,
+		Key:       key,
+	})
 	return wrapErr("kv.delete", err)
 }
 
@@ -76,9 +64,6 @@ func (s *KVService) Delete(ctx context.Context, namespace, key string) error {
 func (s *KVService) ListNamespace(ctx context.Context, namespace string) (map[string]string, error) {
 	exec := s.db.reader()
 	out := make(map[string]string)
-	if isPostgres(exec) {
-		return pgKVListNamespace(ctx, exec, namespace)
-	}
 	rows, err := sqliteQ(exec).ListDomainKVNamespace(ctx, namespace)
 	if err != nil {
 		return nil, wrapErr("kv.list_namespace", err)

@@ -6,8 +6,8 @@ import (
 	"errors"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // ErrInviteInvalid is returned when a team invite code is missing, revoked, expired, or exhausted.
@@ -212,9 +212,6 @@ func policyFromSQLite(r sqlitegen.ChannelPolicy) ChannelPolicyRow {
 // EnsureSelfOwner idempotently seeds the solo local owner row (`id = "self"`).
 func (s *UserService) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return wrapErr("user.ensure_self", pgUserEnsureSelf(ctx, exec, nowMS))
-	}
 	return wrapErr("user.ensure_self", sqliteQ(exec).UserEnsureSelf(ctx, sqlitegen.UserEnsureSelfParams{
 		CreatedAt: nowMS,
 		UpdatedAt: nowMS,
@@ -224,10 +221,6 @@ func (s *UserService) EnsureSelfOwner(ctx context.Context, nowMS int64) error {
 // CountActiveTeamOwners returns the count of active owner accounts excluding solo `"self"`.
 func (s *UserService) CountActiveTeamOwners(ctx context.Context) (int64, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		n, err := pgUserCountActiveTeamOwners(ctx, exec)
-		return n, wrapErr("user.count_team_owners", err)
-	}
 	n, err := sqliteQ(exec).UserCountActiveTeamOwners(ctx)
 	return n, wrapErr("user.count_team_owners", err)
 }
@@ -239,11 +232,7 @@ func (s *UserService) BootstrapOwner(ctx context.Context, u UserRow, tok UserTok
 			cnt int64
 			err error
 		)
-		if isPostgres(tx) {
-			cnt, err = pgUserCountActiveTeamOwners(ctx, tx)
-		} else {
-			cnt, err = sqliteQ(tx).UserCountActiveTeamOwners(ctx)
-		}
+		cnt, err = sqliteQ(tx).UserCountActiveTeamOwners(ctx)
 		if err != nil {
 			return struct{}{}, wrapErr("user.bootstrap.count", err)
 		}
@@ -274,9 +263,6 @@ func insertUserExec(ctx context.Context, exec db.Executor, u UserRow) error {
 		CreatedAt:    u.CreatedAt,
 		UpdatedAt:    u.UpdatedAt,
 	}
-	if isPostgres(exec) {
-		return wrapErr("user.insert", pgUserInsert(ctx, exec, arg))
-	}
 	return wrapErr("user.insert", sqliteQ(exec).UserInsert(ctx, arg))
 }
 
@@ -295,9 +281,6 @@ func insertTokenExec(ctx context.Context, exec db.Executor, t UserTokenRow) erro
 		ExpiresAt:   nullInt64(t.ExpiresAt),
 		RevokedAt:   nullInt64(t.RevokedAt),
 	}
-	if isPostgres(exec) {
-		return wrapErr("user.insert_token", pgUserInsertToken(ctx, exec, arg))
-	}
 	return wrapErr("user.insert_token", sqliteQ(exec).UserInsertToken(ctx, arg))
 }
 
@@ -313,11 +296,7 @@ func (s *UserService) GetUser(ctx context.Context, id string) (*UserRow, error) 
 		r   sqlitegen.AppUser
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgUserGetByID(ctx, exec, id)
-	} else {
-		r, err = sqliteQ(exec).UserGetByID(ctx, id)
-	}
+	r, err = sqliteQ(exec).UserGetByID(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -335,11 +314,7 @@ func (s *UserService) GetByHandle(ctx context.Context, handle string) (*UserRow,
 		r   sqlitegen.AppUser
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgUserGetByHandle(ctx, exec, handle)
-	} else {
-		r, err = sqliteQ(exec).UserGetByHandle(ctx, handle)
-	}
+	r, err = sqliteQ(exec).UserGetByHandle(ctx, handle)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -357,11 +332,7 @@ func (s *UserService) GetByHandleOrEmail(ctx context.Context, login string) (*Us
 		r   sqlitegen.AppUser
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgUserGetByHandleOrEmail(ctx, exec, login)
-	} else {
-		r, err = sqliteQ(exec).UserGetByHandleOrEmail(ctx, login)
-	}
+	r, err = sqliteQ(exec).UserGetByHandleOrEmail(ctx, login)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -379,11 +350,7 @@ func (s *UserService) ListUsers(ctx context.Context) ([]UserRow, error) {
 		rows []sqlitegen.AppUser
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgUserListAll(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).UserListAll(ctx)
-	}
+	rows, err = sqliteQ(exec).UserListAll(ctx)
 	if err != nil {
 		return nil, wrapErr("user.list", err)
 	}
@@ -408,11 +375,7 @@ func (s *UserService) UpdateProfile(ctx context.Context, id, displayName string,
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgUserUpdateProfile(ctx, exec, arg)
-	} else {
-		n, err = sqliteQ(exec).UserUpdateProfile(ctx, arg)
-	}
+	n, err = sqliteQ(exec).UserUpdateProfile(ctx, arg)
 	return n > 0, wrapErr("user.update_profile", err)
 }
 
@@ -424,11 +387,7 @@ func (s *UserService) UpdateRoleStatus(ctx context.Context, id string, role prot
 			cur sqlitegen.AppUser
 			err error
 		)
-		if isPostgres(tx) {
-			cur, err = pgUserGetByID(ctx, tx, id)
-		} else {
-			cur, err = sqliteQ(tx).UserGetByID(ctx, id)
-		}
+		cur, err = sqliteQ(tx).UserGetByID(ctx, id)
 		if db.IsNotFound(err) {
 			return false, nil
 		}
@@ -439,11 +398,7 @@ func (s *UserService) UpdateRoleStatus(ctx context.Context, id string, role prot
 		willStayActiveOwner := role == protocol.UserRoleOwner && status == protocol.UserStatusActive
 		if wasActiveTeamOwner && !willStayActiveOwner {
 			var ownerCnt int64
-			if isPostgres(tx) {
-				ownerCnt, err = pgUserCountActiveTeamOwners(ctx, tx)
-			} else {
-				ownerCnt, err = sqliteQ(tx).UserCountActiveTeamOwners(ctx)
-			}
+			ownerCnt, err = sqliteQ(tx).UserCountActiveTeamOwners(ctx)
 			if err != nil {
 				return false, wrapErr("user.update_role.count", err)
 			}
@@ -461,23 +416,15 @@ func (s *UserService) UpdateRoleStatus(ctx context.Context, id string, role prot
 			ID:          id,
 		}
 		var n int64
-		if isPostgres(tx) {
-			n, err = pgUserUpdateRoleStatus(ctx, tx, arg)
-		} else {
-			n, err = sqliteQ(tx).UserUpdateRoleStatus(ctx, arg)
-		}
+		n, err = sqliteQ(tx).UserUpdateRoleStatus(ctx, arg)
 		if err != nil {
 			return false, wrapErr("user.update_role.exec", err)
 		}
 		if status == protocol.UserStatusDisabled {
-			if isPostgres(tx) {
-				_, err = pgUserRevokeAllUserTokens(ctx, tx, id, nowMS)
-			} else {
-				_, err = sqliteQ(tx).UserRevokeAllUserTokens(ctx, sqlitegen.UserRevokeAllUserTokensParams{
-					RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-					UserID:    id,
-				})
-			}
+			_, err = sqliteQ(tx).UserRevokeAllUserTokens(ctx, sqlitegen.UserRevokeAllUserTokensParams{
+				RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+				UserID:    id,
+			})
 			if err != nil {
 				return false, wrapErr("user.update_role.revoke_tokens", err)
 			}
@@ -491,28 +438,20 @@ func (s *UserService) UpdateRoleStatus(ctx context.Context, id string, role prot
 func (s *UserService) UpdatePasswordHash(ctx context.Context, userID, passwordHash, keepTokenID string, revokeOtherSessions bool, nowMS int64) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		var err error
-		if isPostgres(tx) {
-			_, err = pgUserUpdatePasswordHash(ctx, tx, userID, passwordHash, nowMS)
-		} else {
-			_, err = sqliteQ(tx).UserUpdatePasswordHash(ctx, sqlitegen.UserUpdatePasswordHashParams{
-				PasswordHash: sql.NullString{String: passwordHash, Valid: true},
-				UpdatedAt:    nowMS,
-				ID:           userID,
-			})
-		}
+		_, err = sqliteQ(tx).UserUpdatePasswordHash(ctx, sqlitegen.UserUpdatePasswordHashParams{
+			PasswordHash: sql.NullString{String: passwordHash, Valid: true},
+			UpdatedAt:    nowMS,
+			ID:           userID,
+		})
 		if err != nil {
 			return struct{}{}, wrapErr("user.update_password", err)
 		}
 		if revokeOtherSessions {
-			if isPostgres(tx) {
-				_, err = pgUserRevokeOtherSessions(ctx, tx, userID, keepTokenID, nowMS)
-			} else {
-				_, err = sqliteQ(tx).UserRevokeOtherSessions(ctx, sqlitegen.UserRevokeOtherSessionsParams{
-					RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-					UserID:    userID,
-					ID:        keepTokenID,
-				})
-			}
+			_, err = sqliteQ(tx).UserRevokeOtherSessions(ctx, sqlitegen.UserRevokeOtherSessionsParams{
+				RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+				UserID:    userID,
+				ID:        keepTokenID,
+			})
 			if err != nil {
 				return struct{}{}, wrapErr("user.revoke_other_sessions", err)
 			}
@@ -534,11 +473,7 @@ func (s *UserService) AuthenticateTokenHash(ctx context.Context, tokenHash strin
 		r   sqlitegen.UserGetTokenAuthByHashRow
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgUserGetTokenAuthByHash(ctx, exec, tokenHash)
-	} else {
-		r, err = sqliteQ(exec).UserGetTokenAuthByHash(ctx, tokenHash)
-	}
+	r, err = sqliteQ(exec).UserGetTokenAuthByHash(ctx, tokenHash)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -572,9 +507,6 @@ func (s *UserService) AuthenticateTokenHash(ctx context.Context, tokenHash strin
 // TouchTokenLastUsed updates last_used_at for tokenID.
 func (s *UserService) TouchTokenLastUsed(ctx context.Context, tokenID string, nowMS int64) error {
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return wrapErr("user.touch_token", pgUserTouchTokenLastUsed(ctx, exec, tokenID, nowMS))
-	}
 	return wrapErr("user.touch_token", sqliteQ(exec).UserTouchTokenLastUsed(ctx, sqlitegen.UserTouchTokenLastUsedParams{
 		LastUsedAt: sql.NullInt64{Int64: nowMS, Valid: true},
 		ID:         tokenID,
@@ -588,11 +520,7 @@ func (s *UserService) ListTokens(ctx context.Context, userID string) ([]UserToke
 		rows []sqlitegen.UserToken
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgUserListTokensByUser(ctx, exec, userID)
-	} else {
-		rows, err = sqliteQ(exec).UserListTokensByUser(ctx, userID)
-	}
+	rows, err = sqliteQ(exec).UserListTokensByUser(ctx, userID)
 	if err != nil {
 		return nil, wrapErr("user.list_tokens", err)
 	}
@@ -610,15 +538,11 @@ func (s *UserService) RevokeToken(ctx context.Context, userID, tokenID string, n
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgUserRevokeTokenByID(ctx, exec, userID, tokenID, nowMS)
-	} else {
-		n, err = sqliteQ(exec).UserRevokeTokenByID(ctx, sqlitegen.UserRevokeTokenByIDParams{
-			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-			ID:        tokenID,
-			UserID:    userID,
-		})
-	}
+	n, err = sqliteQ(exec).UserRevokeTokenByID(ctx, sqlitegen.UserRevokeTokenByIDParams{
+		RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+		ID:        tokenID,
+		UserID:    userID,
+	})
 	return n > 0, wrapErr("user.revoke_token", err)
 }
 
@@ -629,14 +553,10 @@ func (s *UserService) RevokeTokenByHash(ctx context.Context, tokenHash string, n
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgUserRevokeTokenByHash(ctx, exec, tokenHash, nowMS)
-	} else {
-		n, err = sqliteQ(exec).UserRevokeTokenByHash(ctx, sqlitegen.UserRevokeTokenByHashParams{
-			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-			TokenHash: tokenHash,
-		})
-	}
+	n, err = sqliteQ(exec).UserRevokeTokenByHash(ctx, sqlitegen.UserRevokeTokenByHashParams{
+		RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+		TokenHash: tokenHash,
+	})
 	return n > 0, wrapErr("user.revoke_token_hash", err)
 }
 
@@ -651,9 +571,6 @@ func (s *UserService) CreateInvite(ctx context.Context, inv UserInviteRow) error
 		CreatedAt: inv.CreatedAt,
 	}
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return wrapErr("user.create_invite", pgUserInsertInvite(ctx, exec, arg))
-	}
 	return wrapErr("user.create_invite", sqliteQ(exec).UserInsertInvite(ctx, arg))
 }
 
@@ -664,11 +581,7 @@ func (s *UserService) ListInvites(ctx context.Context) ([]UserInviteRow, error) 
 		rows []sqlitegen.UserInvite
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgUserListInvites(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).UserListInvites(ctx)
-	}
+	rows, err = sqliteQ(exec).UserListInvites(ctx)
 	if err != nil {
 		return nil, wrapErr("user.list_invites", err)
 	}
@@ -686,14 +599,10 @@ func (s *UserService) RevokeInvite(ctx context.Context, code string, nowMS int64
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgUserRevokeInvite(ctx, exec, code, nowMS)
-	} else {
-		n, err = sqliteQ(exec).UserRevokeInvite(ctx, sqlitegen.UserRevokeInviteParams{
-			RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
-			Code:      code,
-		})
-	}
+	n, err = sqliteQ(exec).UserRevokeInvite(ctx, sqlitegen.UserRevokeInviteParams{
+		RevokedAt: sql.NullInt64{Int64: nowMS, Valid: true},
+		Code:      code,
+	})
 	return n > 0, wrapErr("user.revoke_invite", err)
 }
 
@@ -705,11 +614,7 @@ func (s *UserService) RedeemInviteAndCreateUser(ctx context.Context, code string
 			inv sqlitegen.UserInvite
 			err error
 		)
-		if isPostgres(tx) {
-			inv, err = pgUserGetInvite(ctx, tx, code)
-		} else {
-			inv, err = sqliteQ(tx).UserGetInvite(ctx, code)
-		}
+		inv, err = sqliteQ(tx).UserGetInvite(ctx, code)
 		if db.IsNotFound(err) {
 			return UserRow{}, ErrInviteInvalid
 		}
@@ -718,14 +623,10 @@ func (s *UserService) RedeemInviteAndCreateUser(ctx context.Context, code string
 		}
 
 		var n int64
-		if isPostgres(tx) {
-			n, err = pgUserConsumeInvite(ctx, tx, code, nowMS)
-		} else {
-			n, err = sqliteQ(tx).UserConsumeInvite(ctx, sqlitegen.UserConsumeInviteParams{
-				Code:  code,
-				NowMs: sql.NullInt64{Int64: nowMS, Valid: true},
-			})
-		}
+		n, err = sqliteQ(tx).UserConsumeInvite(ctx, sqlitegen.UserConsumeInviteParams{
+			Code:  code,
+			NowMs: sql.NullInt64{Int64: nowMS, Valid: true},
+		})
 		if err != nil {
 			return UserRow{}, wrapErr("user.redeem_invite.consume", err)
 		}
@@ -759,8 +660,5 @@ func (s *UserService) UpsertIdentity(ctx context.Context, id UserIdentityRow) er
 		arg.ProfileJson = "{}"
 	}
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return wrapErr("user.upsert_identity", pgUserUpsertIdentity(ctx, exec, arg))
-	}
 	return wrapErr("user.upsert_identity", sqliteQ(exec).UserUpsertIdentity(ctx, arg))
 }

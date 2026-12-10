@@ -69,7 +69,7 @@ var EnvRegistry = []EnvSpec{
 	{Name: "VIBEVALLEY_CONTROL_PLANE_LABEL", Kind: EnvTypeString, Scopes: []EnvScope{EnvScopeMac}, Description: "Display label for desktop remote control-plane override."},
 	{Name: "VIBEVALLEY_CONTROL_PLANE_TOKEN", Kind: EnvTypeString, Secret: true, Scopes: []EnvScope{EnvScopeMac}, Description: "Bearer token for desktop remote control-plane override."},
 	{Name: "VIBEVALLEY_CONTROL_PLANE_URL", Kind: EnvTypeUrl, Scopes: []EnvScope{EnvScopeMac}, Description: "Base URL for desktop remote control-plane override."},
-	{Name: "VIBEVALLEY_DATABASE_URL", Kind: EnvTypeUrl, Secret: true, Scopes: []EnvScope{EnvScopeServer}, Description: "Database connection URL (SQLite or PostgreSQL)."},
+	{Name: "VIBEVALLEY_DATABASE_URL", Kind: EnvTypeUrl, Secret: true, Scopes: []EnvScope{EnvScopeServer}, Description: "Database connection URL (SQLite)."},
 	{Name: "VIBEVALLEY_DEBUG", Kind: EnvTypeBool, Default: new("0"), Scopes: []EnvScope{EnvScopeServer, EnvScopeMac}, Description: "Enables debug logging and devtools."},
 	{Name: "VIBEVALLEY_DEBUG_PORT", Kind: EnvTypePort, Scopes: []EnvScope{EnvScopeMac}, Description: "Explicit loopback port for the VDP devtools WebSocket server."},
 	{Name: "VIBEVALLEY_EMBED_UI", Kind: EnvTypeBool, Default: new("0"), Scopes: []EnvScope{EnvScopeMac}, Description: "Embeds compiled UI bundle into vibevalley-mac binary at build time."},

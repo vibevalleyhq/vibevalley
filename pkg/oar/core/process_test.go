@@ -7,6 +7,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"testing"
@@ -110,4 +111,21 @@ func TestSpawnLineChildOversizedLineNoLeak(t *testing.T) {
 		time.Sleep(20 * time.Millisecond)
 	}
 	t.Fatalf("possible goroutine leak: baseline=%d after=%d", baseGoroutines, runtime.NumGoroutine())
+}
+
+func TestRunOutputWithTimeoutTrappedSigterm(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("unix sh test")
+	}
+	cmd := exec.Command("/bin/sh", "-c", "trap '' TERM; echo started; sleep 30")
+	out, err := RunOutputWithTimeout(context.Background(), cmd, 80*time.Millisecond, 1024)
+	if err != nil {
+		t.Fatalf("RunOutputWithTimeout: %v", err)
+	}
+	if !out.TimedOut || out.Success() {
+		t.Fatalf("expected TimedOut=true Success=false, got %+v", out)
+	}
+	if !strings.Contains(out.StdoutLossy(), "started") {
+		t.Fatalf("expected partial stdout to contain 'started', got %q", out.StdoutLossy())
+	}
 }

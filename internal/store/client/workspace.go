@@ -10,10 +10,10 @@ import (
 	"path/filepath"
 	"unicode/utf8"
 
-	"vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqliteclientdb "vibevalley.dev/vibevalley/internal/store/sqlite/client"
 	sqliteclientgen "vibevalley.dev/vibevalley/internal/store/sqlite/client/generated"
+	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 const (
@@ -74,8 +74,7 @@ func DisplayProjectName(path string) string {
 	return base
 }
 
-// WorkspaceStore is the SQLite-only client persistence store for desktop `state.db`.
-// It never imports pkg/db/postgres or pgx even under `-tags team`.
+// WorkspaceStore is the SQLite client persistence store for desktop `state.db`.
 type WorkspaceStore struct {
 	pool  *db.SqlPool
 	clock core.Clock

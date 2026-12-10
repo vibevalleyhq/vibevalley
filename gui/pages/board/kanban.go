@@ -12,10 +12,31 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
+
+type boardLaneRowKind uint8
+
+const (
+	boardLaneRowEmptyPrimary boardLaneRowKind = iota
+	boardLaneRowEmptyMinimal
+	boardLaneRowDropGhost
+	boardLaneRowIssue
+	boardLaneRowOlderLink
+)
+
+type boardLaneRow struct {
+	key        string
+	kind       boardLaneRowKind
+	cardGap    float32
+	issue      *protocol.Issue
+	board      *protocol.BoardSlice
+	issueByID  *map[protocol.IssueId]protocol.Issue
+	selected   bool
+	isDragging bool
+	dragged    *protocol.Issue
+	hidden     int
+}
 
 const (
 	boardPadX    float32 = 12
@@ -177,10 +198,7 @@ func (pg *Page) renderBoardKanbanPersistent(s *shell.Shell, p design.Palette, ex
 									snap := pg.snapshotBoardRender(s, ex)
 									pg.renderBoardKanbanLaneHeader(s, p, col, snap)
 								})
-								s.PersistentScroll(p, "board:lane:"+string(colStatus), func() {
-									snap := pg.snapshotBoardRender(s, ex)
-									pg.renderBoardKanbanLaneCards(s, p, col, visibleCols, snap)
-								})
+								pg.renderBoardKanbanLaneList(s, p, ex, col, visibleCols)
 							})
 					}
 				})
@@ -244,10 +262,15 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 		})
 }
 
-func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p design.Palette, col boardStatusColumn, visibleCols []boardStatusColumn, snap boardRenderSnap) {
+func (pg *Page) buildBoardKanbanLaneRows(
+	s *shell.Shell,
+	ex *boardExtraState,
+	col boardStatusColumn,
+	visibleCols []boardStatusColumn,
+) []boardLaneRow {
+	snap := pg.snapshotBoardRender(s, ex)
 	colStatus := col.Status
 	effectiveFiltered, effectiveByID := pg.effectiveBoardSnap(s, snap.board)
-	ex := pg.ensureExtra()
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	ps := ensureBoardParityLocked(ex)
@@ -255,7 +278,12 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p design.Palette, col
 	pulse := ext.pulseFilter
 	look := ps.look
 	showOlder := ps.showOlderClosed[colStatus]
+	pointerDragActive := ex.pointerDragActive
+	pointerDragID := ex.pointerDragID
+	hoverLane := ex.hoverLane
+	hoverBeforeID := ex.hoverBeforeID
 	pg.extraMu.Unlock()
+
 	effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
 	effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)
 	grouped := make(map[protocol.IssueStatus][]protocol.Issue, len(boardColumns))
@@ -274,12 +302,6 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p design.Palette, col
 			}
 		}
 	}
-	pg.extraMu.Lock()
-	pointerDragActive := ex.pointerDragActive
-	pointerDragID := ex.pointerDragID
-	hoverLane := ex.hoverLane
-	hoverBeforeID := ex.hoverBeforeID
-	pg.extraMu.Unlock()
 	var draggedIss protocol.Issue
 	hasDragged := false
 	if pointerDragActive && pointerDragID != "" {
@@ -301,9 +323,80 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p design.Palette, col
 	if look.Density == "compact" {
 		cardGap = 4
 	}
-	myui.Column().Style(style.Gap(cardGap), style.Width(style.Percent(100))).Children(func() {
-		if len(colIssues) == 0 && !showLaneEndGhost {
-			if colStatus == primaryEmpty {
+	rows := make([]boardLaneRow, 0, len(colIssues)+3)
+	if len(colIssues) == 0 && !showLaneEndGhost {
+		if colStatus == primaryEmpty {
+			rows = append(rows, boardLaneRow{key: "empty-primary:" + string(colStatus), kind: boardLaneRowEmptyPrimary})
+		} else {
+			rows = append(rows, boardLaneRow{key: "empty-min:" + string(colStatus), kind: boardLaneRowEmptyMinimal})
+		}
+	}
+	renderedBeforeGhost := false
+	byIDPtr := &effectiveByID
+	for i := range colIssues {
+		iss := colIssues[i]
+		if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
+			dragCopy := draggedIss
+			rows = append(rows, boardLaneRow{
+				key:     "ghost-before:" + string(iss.Id),
+				kind:    boardLaneRowDropGhost,
+				cardGap: cardGap,
+				dragged: &dragCopy,
+			})
+			renderedBeforeGhost = true
+		}
+		if pointerDragActive && pointerDragID == iss.Id {
+			continue
+		}
+		issCopy := iss
+		rows = append(rows, boardLaneRow{
+			key:        "issue:" + string(iss.Id),
+			kind:       boardLaneRowIssue,
+			cardGap:    cardGap,
+			issue:      &issCopy,
+			board:      snap.board,
+			issueByID:  byIDPtr,
+			selected:   iss.Id == snap.selectedID || pg.isBoardIssueFocused(iss.Id),
+			isDragging: snap.drag.Phase != DragIdle && snap.drag.IssueID == iss.Id,
+		})
+	}
+	if showLaneEndGhost && !renderedBeforeGhost {
+		dragCopy := draggedIss
+		rows = append(rows, boardLaneRow{
+			key:     "ghost-end:" + string(colStatus),
+			kind:    boardLaneRowDropGhost,
+			cardGap: cardGap,
+			dragged: &dragCopy,
+		})
+	}
+	if isClosedIssueStatus(colStatus) && (hiddenOlder > 0 || (showOlder && len(grouped[colStatus]) > olderClosedVisibleLimit)) {
+		rows = append(rows, boardLaneRow{
+			key:    "older:" + string(colStatus),
+			kind:   boardLaneRowOlderLink,
+			hidden: hiddenOlder,
+		})
+	}
+	return rows
+}
+
+func (pg *Page) renderBoardKanbanLaneList(
+	s *shell.Shell,
+	p design.Palette,
+	ex *boardExtraState,
+	col boardStatusColumn,
+	visibleCols []boardStatusColumn,
+) {
+	colStatus := col.Status
+	rowsMemo := myui.NewMemoFunc(func() []boardLaneRow {
+		return pg.buildBoardKanbanLaneRows(s, ex, col, visibleCols)
+	}, nil)
+
+	laneList := myui.List(rowsMemo, func(r boardLaneRow) string {
+		return r.key
+	}, func(r boardLaneRow, _ myui.ListRow) {
+		myui.Box().Style(style.Width(style.Percent(100)), style.PaddingBottom(r.cardGap)).Children(func() {
+			switch r.kind {
+			case boardLaneRowEmptyPrimary:
 				design.EmptyCard(
 					locales.BoardLaneEmpty(boardColumnTitle(s, col)),
 					locales.BoardPickARepoAnd(),
@@ -312,48 +405,39 @@ func (pg *Page) renderBoardKanbanLaneCards(s *shell.Shell, p design.Palette, col
 					func() { pg.TriggerNewIssueInLane(s, colStatus) },
 					p,
 				)
-			} else {
+			case boardLaneRowEmptyMinimal:
 				myui.Row().Style(style.Width(style.Percent(100)), style.PaddingY(32), style.Justify(style.Center), style.Align(style.Center)).Children(func() {
 					myui.Box().Style(style.Width(32), style.Height(1), style.Radius(design.DefaultRadii.Full), style.Background(p.Line))
 				})
+			case boardLaneRowDropGhost:
+				if r.dragged != nil {
+					renderBoardDropGhost(s, p, col, *r.dragged)
+				}
+			case boardLaneRowIssue:
+				if r.issue != nil && r.issueByID != nil {
+					pg.renderBoardIssueCard(s, p, r.board, *r.issue, *r.issueByID, r.selected, r.isDragging)
+				}
+			case boardLaneRowOlderLink:
+				bizboard.OlderLink(p, bizboard.OlderLinkProps{
+					Hidden: r.hidden,
+					OnClick: func() {
+						pg.extraMu.Lock()
+						pSt := ensureBoardParityLocked(ex)
+						pSt.showOlderClosed[colStatus] = !pSt.showOlderClosed[colStatus]
+						pg.extraMu.Unlock()
+						ex.bumpChrome(s)
+					},
+				})
 			}
-		}
-		renderedBeforeGhost := false
-		scrollY := myui.Untrack(func() float32 { return s.ScrollState("board:lane:" + string(colStatus)).Y() })
-		laneWin := widgets.ComputeViewportWindow(len(colIssues), scrollY, 720, 108, 4, false)
-		widgets.RenderViewportSpacer(laneWin.TopSpacerPx)
-		for i := laneWin.Start; i < laneWin.End; i++ {
-			iss := colIssues[i]
-			if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
-				renderBoardDropGhost(s, p, col, draggedIss)
-				renderedBeforeGhost = true
-			}
-			if pointerDragActive && pointerDragID == iss.Id {
-				continue
-			}
-			pg.renderBoardIssueCard(
-				s, p, snap.board, iss, effectiveByID,
-				iss.Id == snap.selectedID || pg.isBoardIssueFocused(iss.Id),
-				snap.drag.Phase != DragIdle && snap.drag.IssueID == iss.Id,
-			)
-		}
-		widgets.RenderViewportSpacer(laneWin.BottomSpacerPx)
-		if showLaneEndGhost && !renderedBeforeGhost {
-			renderBoardDropGhost(s, p, col, draggedIss)
-		}
-		if isClosedIssueStatus(colStatus) && (hiddenOlder > 0 || (showOlder && len(grouped[colStatus]) > olderClosedVisibleLimit)) {
-			bizboard.OlderLink(p, bizboard.OlderLinkProps{
-				Hidden: hiddenOlder,
-				OnClick: func() {
-					pg.extraMu.Lock()
-					pSt := ensureBoardParityLocked(ex)
-					pSt.showOlderClosed[colStatus] = !pSt.showOlderClosed[colStatus]
-					pg.extraMu.Unlock()
-					ex.bumpChrome(s)
-				},
-			})
-		}
-	})
+		})
+	}).
+		Overscan(4).
+		Style(
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Width(style.Percent(100)),
+		)
+	laneList.Element.TrackScroll(s.ScrollState("board:lane:" + string(colStatus)))
 }
 
 func (pg *Page) renderBoardIssueCard(

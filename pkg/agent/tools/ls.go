@@ -72,20 +72,42 @@ func (l *Ls) ExecuteTyped(ctx context.Context, args LsArgs, tctx *ToolContext) (
 		maxEntries = *args.MaxEntries
 	}
 
-	var dir string
+	rawPath := "."
 	if args.Path != nil {
-		resolved, err := l.Workspace.ResolveConfined(*args.Path)
-		if err != nil {
-			return TypedToolOutput[LsDetails]{}, err
-		}
-		dir = resolved
-	} else {
-		dir = l.Workspace.Cwd
+		rawPath = *args.Path
 	}
 
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return TypedToolOutput[LsDetails]{}, pathIOError(dir, err)
+	var (
+		dir     string
+		entries []os.DirEntry
+		err     error
+	)
+	if l.Workspace.AllowOutside {
+		if args.Path != nil {
+			dir = l.Workspace.Resolve(strings.TrimSpace(*args.Path))
+		} else {
+			dir = l.Workspace.Cwd
+		}
+		entries, err = os.ReadDir(dir)
+		if err != nil {
+			return TypedToolOutput[LsDetails]{}, pathIOError(dir, err)
+		}
+	} else {
+		root, rel, displayPath, openErr := l.Workspace.openConfined(rawPath)
+		if openErr != nil {
+			return TypedToolOutput[LsDetails]{}, openErr
+		}
+		defer func() { _ = root.Close() }()
+		dir = displayPath
+		f, openDirErr := root.Open(rel)
+		if openDirErr != nil {
+			return TypedToolOutput[LsDetails]{}, l.Workspace.rootIOError(dir, rawPath, openDirErr)
+		}
+		entries, err = f.ReadDir(-1)
+		_ = f.Close()
+		if err != nil {
+			return TypedToolOutput[LsDetails]{}, l.Workspace.rootIOError(dir, rawPath, err)
+		}
 	}
 
 	items := make([]lsEntryItem, 0, len(entries))

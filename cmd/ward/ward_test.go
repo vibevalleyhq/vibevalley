@@ -67,15 +67,7 @@ func BadPure() {
 }
 `)
 
-	// 5. Build-tagged team file importing pgx in disallowed dir + untagged pgx import.
-	writeTestFile(t, dir, "gui/desktop/pg_leak.go", `//go:build ignore
-
-package desktop
-
-import _ "github.com/jackc/pgx/v5"
-`)
-
-	// 6. CGo import in build-tagged file (zero-cgo violation).
+	// 5. CGo import in build-tagged file (zero-cgo violation).
 	writeTestFile(t, dir, "pkg/cgo_bad/cgo.go", `//go:build ignore
 
 package cgo_bad
@@ -85,12 +77,12 @@ import "C"
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/testmod"
-	report, err := RunGuard(dir, []string{"./pkg/bad", "./internal/...", "./gui/..."}, cfg)
+	report, err := RunGuard(dir, []string{"./pkg/bad", "./internal/..."}, cfg)
 	if err != nil {
 		t.Fatalf("RunGuard failed: %v", err)
 	}
 
-	for _, rule := range []string{"layer-dag", "no-bare-go", "no-bare-print", "no-map-any", "core-purity", "team-isolation"} {
+	for _, rule := range []string{"layer-dag", "no-bare-go", "no-bare-print", "no-map-any", "core-purity"} {
 		if !hasRule(report.Violations, rule) {
 			t.Errorf("expected violation for rule %q; got: %+v", rule, report.Violations)
 		}
@@ -113,12 +105,6 @@ func TestWardAllowsAnnotatedExemptionsAndCleanRing0(t *testing.T) {
 
 type Pool struct{}
 `)
-	writeTestFile(t, dir, "pkg/db/pg_team.go", `//go:build team
-
-package db
-
-import _ "github.com/jackc/pgx/v5"
-`)
 	writeTestFile(t, dir, "internal/server/decoder.go", `package server
 
 func DecodeBoundary() map[string]any { //ward:allow map-any
@@ -133,7 +119,7 @@ func DecodeBoundary() map[string]any { //ward:allow map-any
 		t.Fatalf("RunGuard failed: %v", err)
 	}
 	if len(report.Violations) != 0 {
-		t.Fatalf("expected 0 violations on annotated/team-isolated code, got: %+v", report.Violations)
+		t.Fatalf("expected 0 violations on annotated code, got: %+v", report.Violations)
 	}
 
 	// Self-check against real repository Ring 0 packages + cmd/ward!

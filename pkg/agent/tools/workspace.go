@@ -1,14 +1,13 @@
 package tools
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 const defaultBashTimeout = 120 * time.Second
@@ -54,43 +53,92 @@ func (w Workspace) ResolveConfined(path string) (string, error) {
 		return w.Resolve(trimmed), nil
 	}
 
-	rooted, err := kitcore.NewRootedPath(w.Cwd)
+	root, rel, displayPath, err := w.openConfined(trimmed)
 	if err != nil {
-		return "", WrapToolError(ToolErrIO, fmt.Sprintf("invalid workspace root %q", w.Cwd), err)
+		return "", err
 	}
-	absRoot := rooted.Root()
+	defer func() { _ = root.Close() }()
+
+	if err := verifyRootConfinement(root, rel, trimmed, w.Cwd); err != nil {
+		return "", err
+	}
+	return displayPath, nil
+}
+
+// openConfined opens an os.Root anchored at canonical w.Cwd and maps path to a
+// clean relative path beneath that root. Callers MUST close the returned *os.Root.
+func (w Workspace) openConfined(path string) (*os.Root, string, string, error) {
+	if strings.TrimSpace(w.Cwd) == "" {
+		return nil, "", "", NewToolInvalidInputError("workspace cwd is empty")
+	}
+	absRoot, err := filepath.Abs(w.Cwd)
+	if err != nil {
+		return nil, "", "", WrapToolError(ToolErrIO, fmt.Sprintf("invalid workspace root %q", w.Cwd), err)
+	}
+	absRoot = filepath.Clean(absRoot)
 	canonRoot := canonicalizePath(absRoot)
 
-	var candidate string
+	root, err := os.OpenRoot(canonRoot)
+	if err != nil {
+		return nil, "", "", WrapToolError(ToolErrIO, fmt.Sprintf("invalid workspace root %q", w.Cwd), err)
+	}
+
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" || trimmed == "." {
+		return root, ".", absRoot, nil
+	}
+
+	var rel string
 	if filepath.IsAbs(trimmed) {
 		cleaned := filepath.Clean(trimmed)
-		rel, ok := relativeInside(absRoot, cleaned)
+		var ok bool
+		rel, ok = relativeInside(absRoot, cleaned)
 		if !ok && canonRoot != absRoot {
 			rel, ok = relativeInside(canonRoot, cleaned)
 		}
 		if !ok {
-			return "", NewToolPermissionDeniedError(fmt.Sprintf("path '%s' is outside workspace '%s'", trimmed, w.Cwd))
+			canonCandidate := canonicalizeExistingPrefix(cleaned)
+			rel, ok = relativeInside(canonRoot, canonCandidate)
+		}
+		if !ok {
+			_ = root.Close()
+			return nil, "", "", NewToolPermissionDeniedError(fmt.Sprintf("path '%s' is outside workspace '%s'", trimmed, w.Cwd))
 		}
 		if rel == "." || rel == "" {
-			return absRoot, nil
+			return root, ".", absRoot, nil
 		}
-		joined, joinErr := rooted.Join(rel)
-		if joinErr != nil {
-			return "", NewToolPermissionDeniedError(fmt.Sprintf("path '%s' is outside workspace '%s'", trimmed, w.Cwd))
-		}
-		candidate = joined
-	} else {
-		joined, joinErr := rooted.Join(trimmed)
-		if joinErr != nil {
-			return "", NewToolPermissionDeniedError(fmt.Sprintf("path '%s' escapes workspace '%s'", trimmed, w.Cwd))
-		}
-		candidate = joined
+		return root, rel, filepath.Join(absRoot, rel), nil
 	}
 
-	if err := verifySymlinkConfinement(candidate, canonRoot, trimmed, w.Cwd); err != nil {
-		return "", err
+	cleaned := filepath.Clean(trimmed)
+	if cleaned == "." {
+		return root, ".", absRoot, nil
 	}
-	return candidate, nil
+	if cleaned == ".." || strings.HasPrefix(cleaned, ".."+string(filepath.Separator)) || filepath.IsAbs(cleaned) {
+		_ = root.Close()
+		return nil, "", "", NewToolPermissionDeniedError(fmt.Sprintf("path '%s' escapes workspace '%s'", trimmed, w.Cwd))
+	}
+	return root, cleaned, filepath.Join(absRoot, cleaned), nil
+}
+
+func (w Workspace) rootIOError(displayPath, rawPath string, err error) *ToolError {
+	if isRootEscapeError(err) {
+		return NewToolPermissionDeniedError(fmt.Sprintf("path '%s' resolves outside workspace '%s'", rawPath, w.Cwd))
+	}
+	return pathIOError(displayPath, err)
+}
+
+func isRootEscapeError(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "escapes from parent")
+}
+
+func verifyRootConfinement(root *os.Root, rel, rawPath, displayRoot string) error {
+	if _, err := root.Stat(rel); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if isRootEscapeError(err) {
+			return NewToolPermissionDeniedError(fmt.Sprintf("path '%s' resolves outside workspace '%s'", rawPath, displayRoot))
+		}
+	}
+	return nil
 }
 
 func relativeInside(root, target string) (string, bool) {
@@ -116,68 +164,22 @@ func canonicalizePath(p string) string {
 	return cleaned
 }
 
-func verifySymlinkConfinement(candidate, canonRoot, rawPath, displayRoot string) error {
-	// Walk upward until we reach the deepest existing path segment, keeping non-existent tail components.
-	cur := candidate
+func canonicalizeExistingPrefix(p string) string {
+	cur := filepath.Clean(p)
 	var tail []string
 	for {
-		info, err := os.Lstat(cur)
-		if err == nil {
-			// If cur itself is a symlink (possibly dangling), inspect its target directly as well.
-			if info.Mode()&os.ModeSymlink != 0 {
-				if resolved, evalErr := filepath.EvalSymlinks(cur); evalErr == nil {
-					finalPath := appendTail(filepath.Clean(resolved), tail)
-					if _, ok := relativeInside(canonRoot, finalPath); !ok {
-						return NewToolPermissionDeniedError(fmt.Sprintf("path '%s' resolves outside workspace '%s' via symlink", rawPath, displayRoot))
-					}
-					return nil
-				}
-				// Dangling symlink: resolve link target manually against symlink's canonical parent.
-				target, readErr := os.Readlink(cur)
-				if readErr != nil {
-					return NewToolPermissionDeniedError(fmt.Sprintf("path '%s' resolves outside workspace '%s' via symlink", rawPath, displayRoot))
-				}
-				parentCanon := canonicalizePath(filepath.Dir(cur))
-				var linked string
-				if filepath.IsAbs(target) {
-					linked = filepath.Clean(target)
-				} else {
-					linked = filepath.Clean(filepath.Join(parentCanon, target))
-				}
-				finalPath := appendTail(linked, tail)
-				if _, ok := relativeInside(canonRoot, finalPath); !ok {
-					return NewToolPermissionDeniedError(fmt.Sprintf("path '%s' resolves outside workspace '%s' via symlink", rawPath, displayRoot))
-				}
-				return nil
+		if resolved, err := filepath.EvalSymlinks(cur); err == nil {
+			out := filepath.Clean(resolved)
+			for _, seg := range slices.Backward(tail) {
+				out = filepath.Join(out, seg)
 			}
-			resolved, evalErr := filepath.EvalSymlinks(cur)
-			if evalErr != nil {
-				resolved = cur
-			}
-			finalPath := appendTail(filepath.Clean(resolved), tail)
-			if _, ok := relativeInside(canonRoot, finalPath); !ok {
-				return NewToolPermissionDeniedError(fmt.Sprintf("path '%s' resolves outside workspace '%s' via symlink", rawPath, displayRoot))
-			}
-			return nil
-		}
-		if !os.IsNotExist(err) {
-			// Non-ENOENT errors (e.g. permission denied or invalid path) will be surfaced by the caller's IO op.
-			return nil
+			return filepath.Clean(out)
 		}
 		parent := filepath.Dir(cur)
 		if parent == cur {
-			break
+			return filepath.Clean(p)
 		}
 		tail = append(tail, filepath.Base(cur))
 		cur = parent
 	}
-	return nil
-}
-
-func appendTail(base string, reversedTail []string) string {
-	out := base
-	for _, r := range slices.Backward(reversedTail) {
-		out = filepath.Join(out, r)
-	}
-	return filepath.Clean(out)
 }

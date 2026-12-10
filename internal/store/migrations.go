@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 const (
@@ -23,29 +23,21 @@ const (
 	migCreateDurableTables      = "m20261124_000001_create_durable_tables"
 )
 
-func buildDialectMigrations(sqliteFiles []sqlitedb.MigrationFile, pgByVersion map[string]string) []db.Migration {
+func buildSQLiteMigrations(sqliteFiles []sqlitedb.MigrationFile) []db.Migration {
 	out := make([]db.Migration, len(sqliteFiles))
 	for i := range sqliteFiles {
-		pgSQL := ""
-		if pgByVersion != nil {
-			s, ok := pgByVersion[sqliteFiles[i].Version]
-			if !ok {
-				panic(fmt.Sprintf("store: missing postgres migration for version %s", sqliteFiles[i].Version))
-			}
-			pgSQL = s
-		}
-		out[i] = db.DialectMigration(sqliteFiles[i].Version, sqliteFiles[i].SQL, pgSQL)
+		out[i] = db.SharedMigration(sqliteFiles[i].Version, sqliteFiles[i].SQL)
 	}
 	return out
 }
 
 // ServerMigrations is the ordered list of forward-only server schema migrations loaded from
-// pkg/db/{sqlite,postgres}/migrations/*.up.sql.
-var ServerMigrations = buildDialectMigrations(sqlitedb.ServerMigrations(), pgServerMigrationSQLs())
+// internal/store/sqlite/migrations/*.up.sql.
+var ServerMigrations = buildSQLiteMigrations(sqlitedb.ServerMigrations())
 
 // DurableMigrations is the ordered list of durable execution table migrations loaded from
-// pkg/db/{sqlite,postgres}/migrations/0008_create_durable_tables.up.sql.
-var DurableMigrations = buildDialectMigrations(sqlitedb.DurableMigrations(), pgDurableMigrationSQLs())
+// internal/store/sqlite/migrations/0008_create_durable_tables.up.sql.
+var DurableMigrations = buildSQLiteMigrations(sqlitedb.DurableMigrations())
 
 func sqliteHasColumn(ctx context.Context, pool *db.SqlPool, table, column string) (bool, error) {
 	rows, err := pool.Writer().QueryVal(ctx, db.SQLiteTableInfoSQL(table))
@@ -186,17 +178,6 @@ func MigrationUp(ctx context.Context, pool *db.SqlPool) ([]string, error) {
 		return applied, wrapErr("run forward server migrations", err)
 	}
 	applied = append(applied, more...)
-
-	// Best-effort PostgreSQL pg_trgm indexes outside transaction.
-	if pool.Backend() == db.BackendPostgres {
-		if err := pool.ExecScript(ctx, "CREATE EXTENSION IF NOT EXISTS pg_trgm"); err == nil {
-			for _, idxSQL := range pgTrgmIndexSQLs() {
-				if err := pool.ExecScript(ctx, idxSQL); err != nil {
-					return applied, wrapErr("create pg_trgm index", err)
-				}
-			}
-		}
-	}
 
 	// 2. Apply durable agent migrations (6 tables).
 	durableApplied, err := db.RunMigrations(ctx, pool, DurableMigrationsTable, DurableMigrations, nowSec)

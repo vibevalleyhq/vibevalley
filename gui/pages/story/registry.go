@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
 // Group identifies one of the 8 Story sidebar categories.
@@ -183,7 +183,7 @@ func ByGroup(g Group) []StorySpec {
 	return out
 }
 
-// Filter returns stories matching query (substring, fuzzy subsequence, or rich.MatchPinyin)
+// Filter returns stories matching query (substring, fuzzy subsequence, or pinyin.Match)
 // and ringFilter (-1 for all rings, or 0/1/2/3).
 func Filter(query string, ringFilter int) []StorySpec {
 	initRegistry()
@@ -221,7 +221,7 @@ func matchesToken(haystack, query string) bool {
 	if strings.Contains(low, query) {
 		return true
 	}
-	if rich.MatchPinyin(haystack, query) {
+	if pinyin.Match(haystack, query) {
 		return true
 	}
 	return fuzzySubsequence(low, query)

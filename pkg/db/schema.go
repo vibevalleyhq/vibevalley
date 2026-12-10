@@ -92,11 +92,7 @@ func (r *SchemaMismatchReport) Error() string {
 // FormatDetail produces a multi-line diagnostic report suitable for logs and startup recovery UI.
 func (r *SchemaMismatchReport) FormatDetail() string {
 	var lines []string
-	backendName := "SQLite"
-	if r.Backend == BackendPostgres {
-		backendName = "PostgreSQL"
-	}
-	lines = append(lines, "Database backend: "+backendName)
+	lines = append(lines, "Database backend: SQLite")
 	if r.DBPath != "" {
 		lines = append(lines, "Database path: "+r.DBPath)
 	}
@@ -124,11 +120,7 @@ func (r *SchemaMismatchReport) FormatDetail() string {
 		lines = append(lines, fmt.Sprintf("  - %s: %s", d.Table, strings.Join(parts, "; ")))
 	}
 	lines = append(lines, "")
-	if r.Backend == BackendSQLite {
-		lines = append(lines, "Recovery: back up or move the SQLite database file (and any -wal/-shm files), then restart the application to recreate a clean schema.")
-	} else {
-		lines = append(lines, "Recovery: run or reset the PostgreSQL database schema to match the current release before restarting the application.")
-	}
+	lines = append(lines, "Recovery: back up or move the SQLite database file (and any -wal/-shm files), then restart the application to recreate a clean schema.")
 	return strings.Join(lines, "\n")
 }
 
@@ -142,17 +134,9 @@ func IsSQLiteFTSAuxiliaryTable(name string, prefixes []string) bool {
 	return false
 }
 
-// ListTablesSQL returns the introspection SQL listing user tables on backend.
-func ListTablesSQL(backend Backend) string {
-	if backend == BackendPostgres {
-		return "SELECT table_name FROM information_schema.tables WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'"
-	}
+// ListTablesSQL returns the introspection SQL listing user tables on SQLite.
+func ListTablesSQL(_ Backend) string {
 	return "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'"
-}
-
-// PostgresColumnsSQL returns the PostgreSQL information_schema.columns introspection query.
-func PostgresColumnsSQL() string {
-	return "SELECT table_name, column_name, is_nullable, column_default FROM information_schema.columns WHERE table_schema = current_schema()"
 }
 
 // SQLiteTableInfoSQL returns an escaped SQLite PRAGMA table_info(...) query for table.
@@ -239,26 +223,9 @@ func ListExistingTables(ctx context.Context, pool *SqlPool, ftsPrefixes []string
 	return tables, rows.Err()
 }
 
-// LoadActualColumns introspects all columns for existingTables on SQLite or PostgreSQL.
+// LoadActualColumns introspects all columns for existingTables on SQLite.
 func LoadActualColumns(ctx context.Context, pool *SqlPool, existingTables map[string]struct{}) (map[string][]ActualColumn, error) {
 	out := make(map[string][]ActualColumn, len(existingTables))
-	if pool.Backend() == BackendPostgres {
-		rows, err := pool.Reader().QueryVal(ctx, PostgresColumnsSQL())
-		if err != nil {
-			return nil, err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var tbl, col, isNullable string
-			var colDefault *string
-			if err := rows.Scan(&tbl, &col, &isNullable, &colDefault); err != nil {
-				return nil, err
-			}
-			req := strings.EqualFold(isNullable, "NO") && colDefault == nil
-			out[tbl] = append(out[tbl], ActualColumn{Name: col, RequiredWithoutDefault: req})
-		}
-		return out, rows.Err()
-	}
 
 	// Single-query SQLite column load via pragma_table_info table-valued function instead of N sequential PRAGMAs.
 	sqlAll := `SELECT m.name, p.cid, p.name, p.type, p."notnull", p.dflt_value, p.pk

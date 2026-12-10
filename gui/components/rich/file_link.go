@@ -223,12 +223,12 @@ func isTrailingURLPunct(r rune) bool {
 // or Windows `file:///C:/path` URL with optional `:line[:col]` or `#L10-L20` anchor.
 func ParseFileURL(rawURL string) (ParsedFileURL, bool) {
 	trimmed := strings.TrimSpace(rawURL)
-	if len(trimmed) <= len("file://") || !equalFoldASCII(trimmed[:7], "file://") {
+	if len(trimmed) <= len("file://") || !strings.EqualFold(trimmed[:7], "file://") {
 		return ParsedFileURL{}, false
 	}
 	afterScheme := trimmed[7:]
 	afterHost := afterScheme
-	if len(afterScheme) >= len("localhost/") && equalFoldASCII(afterScheme[:10], "localhost/") {
+	if len(afterScheme) >= len("localhost/") && strings.EqualFold(afterScheme[:10], "localhost/") {
 		afterHost = afterScheme[len("localhost"):]
 	}
 

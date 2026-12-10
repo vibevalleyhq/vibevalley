@@ -87,34 +87,56 @@ func (g *Grep) ExecuteTyped(ctx context.Context, args GrepArgs, tctx *ToolContex
 		glob = gm
 	}
 
-	var root string
+	rawPath := "."
 	if args.Path != nil {
-		resolved, resErr := g.Workspace.ResolveConfined(*args.Path)
-		if resErr != nil {
-			return TypedToolOutput[GrepDetails]{}, resErr
-		}
-		root = resolved
-	} else {
-		root = g.Workspace.Cwd
+		rawPath = *args.Path
 	}
 
-	info, err := os.Stat(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return TypedToolOutput[GrepDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", root))
+	var (
+		osRoot   *os.Root
+		walkBase string
+		display  string
+		info     os.FileInfo
+	)
+	if g.Workspace.AllowOutside {
+		if args.Path != nil {
+			display = g.Workspace.Resolve(strings.TrimSpace(*args.Path))
+		} else {
+			display = g.Workspace.Cwd
 		}
-		return TypedToolOutput[GrepDetails]{}, pathIOError(root, err)
+		walkBase = display
+		info, err = os.Stat(display)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return TypedToolOutput[GrepDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+			}
+			return TypedToolOutput[GrepDetails]{}, pathIOError(display, err)
+		}
+	} else {
+		var openErr error
+		osRoot, walkBase, display, openErr = g.Workspace.openConfined(rawPath)
+		if openErr != nil {
+			return TypedToolOutput[GrepDetails]{}, openErr
+		}
+		defer func() { _ = osRoot.Close() }()
+		info, err = osRoot.Stat(walkBase)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return TypedToolOutput[GrepDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+			}
+			return TypedToolOutput[GrepDetails]{}, g.Workspace.rootIOError(display, rawPath, err)
+		}
 	}
 
 	var lines []string
 	hitLimit := false
 
 	if !info.IsDir() {
-		display := filepath.Base(root)
-		grepSearchFile(root, display, re, glob, maxResults, &lines, &hitLimit)
+		baseName := filepath.Base(display)
+		grepSearchFile(osRoot, walkBase, baseName, re, glob, maxResults, &lines, &hitLimit)
 	} else {
-		walkErr := walkGitIgnored(ctx, tctx, root, func(absPath, relSlash string) bool {
-			return !grepSearchFile(absPath, relSlash, re, glob, maxResults, &lines, &hitLimit)
+		walkErr := walkGitIgnored(ctx, tctx, osRoot, walkBase, func(filePath, relSlash string) bool {
+			return !grepSearchFile(osRoot, filePath, relSlash, re, glob, maxResults, &lines, &hitLimit)
 		})
 		if walkErr != nil {
 			return TypedToolOutput[GrepDetails]{}, walkErr
@@ -141,7 +163,8 @@ func (g *Grep) ExecuteTyped(ctx context.Context, args GrepArgs, tctx *ToolContex
 }
 
 func grepSearchFile(
-	absPath string,
+	osRoot *os.Root,
+	filePath string,
 	displaySlash string,
 	re *regexp.Regexp,
 	glob *globMatcher,
@@ -152,7 +175,7 @@ func grepSearchFile(
 	if glob != nil && !glob.match(displaySlash) {
 		return false
 	}
-	raw, err := os.ReadFile(absPath)
+	raw, err := readFileMaybeRoot(osRoot, filePath)
 	if err != nil {
 		return false
 	}

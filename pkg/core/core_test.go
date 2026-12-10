@@ -346,6 +346,23 @@ func TestProcessAndGit(t *testing.T) {
 		t.Fatalf("expected ProcessErrTimeout, got %v", err)
 	}
 
+	// Process trapping SIGTERM in a process group is still reaped via WaitDelay + SIGKILL.
+	_, err = Command("sh", "-c", "trap '' TERM; sleep 5").ProcessGroup(true).Timeout(40 * time.Millisecond).Output(context.Background())
+	if !errors.As(err, &pe) || !pe.IsTimeout() {
+		t.Fatalf("expected ProcessErrTimeout for SIGTERM-trapping child, got %v", err)
+	}
+
+	// Context cancellation returns ProcessErrCancelled.
+	cancelCtx, cancel := context.WithCancel(context.Background())
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		cancel()
+	}()
+	_, err = Command("sh", "-c", "sleep 5").ProcessGroup(true).Output(cancelCtx)
+	if !errors.As(err, &pe) || !pe.IsCancelled() {
+		t.Fatalf("expected ProcessErrCancelled, got %v", err)
+	}
+
 	// Test porcelain v2 parser directly.
 	sample := "# branch.oid abc123\x00# branch.head main\x00# branch.upstream origin/main\x00# branch.ab +2 -1\x001 M. N... 100644 100644 100644 a b modified file.go\x00? untracked.txt\x00"
 	st, err := ParsePorcelainV2Z([]byte(sample))

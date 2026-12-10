@@ -50,17 +50,32 @@ func (w *WriteFile) ExecuteTyped(ctx context.Context, args WriteArgs, tctx *Tool
 		return TypedToolOutput[WriteDetails]{}, NewToolInvalidInputError("invalid arguments for `write`: path is required")
 	}
 
-	path, err := w.Workspace.ResolveConfined(args.Path)
-	if err != nil {
-		return TypedToolOutput[WriteDetails]{}, err
-	}
-	if parent := filepath.Dir(path); parent != "" && parent != "." {
-		if err := os.MkdirAll(parent, 0o755); err != nil {
-			return TypedToolOutput[WriteDetails]{}, pathIOError(parent, err)
+	var path string
+	if w.Workspace.AllowOutside {
+		path = w.Workspace.Resolve(strings.TrimSpace(args.Path))
+		if parent := filepath.Dir(path); parent != "" && parent != "." {
+			if err := os.MkdirAll(parent, 0o755); err != nil {
+				return TypedToolOutput[WriteDetails]{}, pathIOError(parent, err)
+			}
 		}
-	}
-	if err := os.WriteFile(path, []byte(args.Content), 0o644); err != nil {
-		return TypedToolOutput[WriteDetails]{}, pathIOError(path, err)
+		if err := os.WriteFile(path, []byte(args.Content), 0o644); err != nil {
+			return TypedToolOutput[WriteDetails]{}, pathIOError(path, err)
+		}
+	} else {
+		root, rel, displayPath, err := w.Workspace.openConfined(args.Path)
+		if err != nil {
+			return TypedToolOutput[WriteDetails]{}, err
+		}
+		defer func() { _ = root.Close() }()
+		path = displayPath
+		if parent := filepath.Dir(rel); parent != "" && parent != "." {
+			if err := root.MkdirAll(parent, 0o755); err != nil {
+				return TypedToolOutput[WriteDetails]{}, w.Workspace.rootIOError(filepath.Dir(path), args.Path, err)
+			}
+		}
+		if err := root.WriteFile(rel, []byte(args.Content), 0o644); err != nil {
+			return TypedToolOutput[WriteDetails]{}, w.Workspace.rootIOError(path, args.Path, err)
+		}
 	}
 	bytesWritten := len(args.Content)
 	return TypedOKWith(

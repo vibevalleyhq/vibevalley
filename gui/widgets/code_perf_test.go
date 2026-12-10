@@ -24,41 +24,42 @@ func buildLargeCodeAndDiff(n int) (string, string, []DiffLine) {
 	return oldStr, newStr, ComputeLineDiff(oldStr, newStr)
 }
 
+func accessContains(tester *myui.Tester, substr string) bool {
+	for _, info := range tester.AccessAll() {
+		if strings.Contains(info.Value, substr) || strings.Contains(info.Name, substr) {
+			return true
+		}
+	}
+	return false
+}
+
 func TestCodeBlockAndDiffView2000LinesBoundedWindow(t *testing.T) {
 	oldCode, _, diffLines := buildLargeCodeAndDiff(2000)
 
-	// Verify CodeBlock mounts <60 rows for a 2,000-line file.
-	codeWin := ComputeViewportWindow(2000, 0, defaultCodeViewportH, codeBlockEstRowH, codeViewportOverscan, false)
-	if mounted := codeWin.End - codeWin.Start; mounted >= 60 {
-		t.Fatalf("expected CodeBlock viewport window < 60 rows, got %d", mounted)
+	opts := CodeBlockOptions{
+		Language:        "go",
+		Code:            oldCode,
+		ShowLineNumbers: true,
 	}
-	if codeWin.BottomSpacerPx <= 0 {
-		t.Fatalf("expected non-zero bottom spacer for 2,000-line CodeBlock")
-	}
-
 	tester := myui.NewTester(func() {
-		CodeBlock(design.LightPalette, CodeBlockOptions{
-			Language:        "go",
-			Code:            oldCode,
-			ShowLineNumbers: true,
-		})
+		CodeBlock(design.LightPalette, opts)
 	}, 720, 640)
-	texts := tester.Texts()
-	if !tester.HasText("func line0001() int { return 0 }") && !tester.HasText("line0001") {
-		t.Fatalf("expected first line visible in top viewport window")
+	defer tester.Close()
+	tester.Frame()
+
+	_, _, edState := persistentCodeBlockState(opts, false)
+	first, last := edState.VisibleLines()
+	if mounted := last - first + 1; mounted <= 0 || mounted >= 60 {
+		t.Fatalf("expected CodeBlock editor visible lines in (0, 60), got [%d..%d] (%d)", first, last, mounted)
 	}
-	if tester.HasText("line1999") {
-		t.Fatalf("expected line 1999 to be unmounted outside top viewport window")
+	if !accessContains(tester, "line0001") {
+		t.Fatalf("expected first line exposed via AccessAll")
 	}
-	if len(texts) > 600 {
-		t.Fatalf("expected bounded mounted text nodes for 2,000-line CodeBlock, got %d", len(texts))
+	if texts := tester.Texts(); len(texts) > 60 {
+		t.Fatalf("expected bounded text nodes for 2,000-line editor CodeBlock, got %d", len(texts))
 	}
 
-	// Verify DiffView (unified & split) mounts <60 rows for a 2,000-line diff.
-	diffWin := ComputeViewportWindow(len(diffLines), 0, defaultCodeViewportH, diffViewEstRowH, codeViewportOverscan, false)
-	if mounted := diffWin.End - diffWin.Start; mounted >= 60 {
-		t.Fatalf("expected DiffView viewport window < 60 rows, got %d", mounted)
-	}
+	// Verify DiffView (unified & split) renders synchronously with bounded text nodes for a 2,000-line diff.
 	unifiedTester := myui.NewTester(func() {
 		DiffView(design.LightPalette, DiffViewOptions{
 			Title: "large.go",
@@ -66,8 +67,13 @@ func TestCodeBlockAndDiffView2000LinesBoundedWindow(t *testing.T) {
 			Lines: diffLines,
 		})
 	}, 720, 640)
-	if unifiedTester.HasText("func line1999() int { return 1998 }") {
-		t.Fatalf("expected line 1999 unmounted in unified DiffView")
+	defer unifiedTester.Close()
+	unifiedTester.Frame()
+	if len(unifiedTester.Texts()) > 60 {
+		t.Fatalf("expected bounded text nodes in unified editor.DiffView, got %d", len(unifiedTester.Texts()))
+	}
+	if !accessContains(unifiedTester, "line0001") {
+		t.Fatalf("expected unified DiffView content exposed via AccessAll on frame 1")
 	}
 
 	splitTester := myui.NewTester(func() {
@@ -77,8 +83,13 @@ func TestCodeBlockAndDiffView2000LinesBoundedWindow(t *testing.T) {
 			Lines: diffLines,
 		})
 	}, 960, 640)
-	if splitTester.HasText("func line1999() int { return 1998 }") {
-		t.Fatalf("expected line 1999 unmounted in split DiffView")
+	defer splitTester.Close()
+	splitTester.Frame()
+	if len(splitTester.Texts()) > 60 {
+		t.Fatalf("expected bounded text nodes in split editor.DiffView, got %d", len(splitTester.Texts()))
+	}
+	if !accessContains(splitTester, "line0001") {
+		t.Fatalf("expected split DiffView content exposed via AccessAll on frame 1")
 	}
 }
 
@@ -137,21 +148,21 @@ func TestCodeBlockInternalScrollUpdatesWindow(t *testing.T) {
 	tester := myui.NewTester(func() {
 		CodeBlock(design.LightPalette, opts)
 	}, 720, 640)
+	defer tester.Close()
 	tester.Frame()
 
-	if !tester.HasText("line0001") {
-		t.Fatalf("expected line0001 mounted on initial frame")
-	}
-	if tester.HasText("line0140") {
-		t.Fatalf("expected line0140 unmounted on initial bounded frame")
+	_, _, edState := persistentCodeBlockState(opts, false)
+	first0, last0 := edState.VisibleLines()
+	if first0 != 0 || last0 >= 140 {
+		t.Fatalf("expected initial visible lines near top [0..<140], got [%d..%d]", first0, last0)
 	}
 
-	_, _, sc := persistentCodeBlockState(opts, false)
-	sc.ScrollTo(0, 1800)
+	edState.SetScrollY(1800)
 	tester.Frame()
 
-	if !tester.HasText("line0100") && !tester.HasText("line0110") {
-		t.Fatalf("expected scrolled internal window to mount lines around line0100..line0110")
+	first1, last1 := edState.VisibleLines()
+	if first1 < 80 || last1 < 100 {
+		t.Fatalf("expected scrolled editor visible lines around 90..130, got [%d..%d]", first1, last1)
 	}
 }
 

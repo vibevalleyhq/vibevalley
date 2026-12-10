@@ -6,8 +6,8 @@ import (
 	"errors"
 	"math"
 
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // Domain value types for the 6 durable agent tables (`durable_conversation`,
@@ -123,11 +123,7 @@ func (s *DurableStore) UpsertConversation(ctx context.Context, c DurableConversa
 	}
 	exec := s.pool.Writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgDurableUpsertConversation(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).DurableUpsertConversation(ctx, p)
-	}
+	err = sqliteQ(exec).DurableUpsertConversation(ctx, p)
 	return wrapErr("upsert durable_conversation", err)
 }
 
@@ -137,11 +133,7 @@ func (s *DurableStore) GetConversation(ctx context.Context, id string) (*Durable
 		r   sqlitegen.DurableConversation
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgDurableGetConversation(ctx, exec, id)
-	} else {
-		r, err = sqliteQ(exec).DurableGetConversation(ctx, id)
-	}
+	r, err = sqliteQ(exec).DurableGetConversation(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -165,11 +157,7 @@ func (s *DurableStore) AppendEntry(ctx context.Context, e DurableEntryRecord) er
 	}
 	exec := s.pool.Writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgDurableInsertEntry(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).DurableInsertEntry(ctx, p)
-	}
+	err = sqliteQ(exec).DurableInsertEntry(ctx, p)
 	return wrapErr("append durable_entry", err)
 }
 
@@ -179,9 +167,7 @@ func (s *DurableStore) ListEntries(ctx context.Context, conversationID string, a
 		rows []sqlitegen.DurableEntry
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgDurableListEntries(ctx, exec, conversationID, afterSeq, limit)
-	} else if limit > 0 {
+	if limit > 0 {
 		rows, err = sqliteQ(exec).DurableListEntriesAfterLimit(ctx, sqlitegen.DurableListEntriesAfterLimitParams{
 			ConversationID: conversationID, Seq: afterSeq, Limit: int64(limit),
 		})
@@ -215,11 +201,7 @@ func (s *DurableStore) GetDocument(ctx context.Context, scopeKind, scopeID, docK
 		r   sqlitegen.DurableDocument
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgDurableGetDocument(ctx, exec, p)
-	} else {
-		r, err = sqliteQ(exec).DurableGetDocument(ctx, p)
-	}
+	r, err = sqliteQ(exec).DurableGetDocument(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -240,11 +222,7 @@ func (s *DurableStore) PutDocumentCAS(ctx context.Context, d DurableDocumentReco
 			StateJson: d.StateJSON, UpdatedAtMs: d.UpdatedAtMs,
 		}
 		var err error
-		if isPostgres(exec) {
-			err = pgDurableInsertDocument(ctx, exec, p)
-		} else {
-			err = sqliteQ(exec).DurableInsertDocument(ctx, p)
-		}
+		err = sqliteQ(exec).DurableInsertDocument(ctx, p)
 		if err != nil {
 			return 0, wrapErr("insert durable_document", err)
 		}
@@ -259,19 +237,11 @@ func (s *DurableStore) PutDocumentCAS(ctx context.Context, d DurableDocumentReco
 		nextRev int64
 		err     error
 	)
-	if isPostgres(exec) {
-		nextRev, err = pgDurableUpdateDocumentCAS(ctx, exec, p)
-	} else {
-		nextRev, err = sqliteQ(exec).DurableUpdateDocumentCAS(ctx, p)
-	}
+	nextRev, err = sqliteQ(exec).DurableUpdateDocumentCAS(ctx, p)
 	if errors.Is(err, sql.ErrNoRows) {
 		ep := sqlitegen.DurableDocumentExistsParams{ScopeKind: d.ScopeKind, ScopeID: d.ScopeID, DocKind: d.DocKind}
 		var existsErr error
-		if isPostgres(exec) {
-			existsErr = pgDurableDocumentExists(ctx, exec, ep)
-		} else {
-			_, existsErr = sqliteQ(exec).DurableDocumentExists(ctx, ep)
-		}
+		_, existsErr = sqliteQ(exec).DurableDocumentExists(ctx, ep)
 		if existsErr != nil && !errors.Is(existsErr, sql.ErrNoRows) {
 			return 0, wrapErr("cas update durable_document", existsErr)
 		}
@@ -298,11 +268,7 @@ func (s *DurableStore) UpsertSubmission(ctx context.Context, sub DurableSubmissi
 	}
 	exec := s.pool.Writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgDurableUpsertSubmission(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).DurableUpsertSubmission(ctx, p)
-	}
+	err = sqliteQ(exec).DurableUpsertSubmission(ctx, p)
 	return wrapErr("upsert durable_submission", err)
 }
 
@@ -313,11 +279,7 @@ func (s *DurableStore) GetSubmissionByRequest(ctx context.Context, conversationI
 		r   sqlitegen.DurableSubmission
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgDurableGetSubmissionByRequest(ctx, exec, p)
-	} else {
-		r, err = sqliteQ(exec).DurableGetSubmissionByRequest(ctx, p)
-	}
+	r, err = sqliteQ(exec).DurableGetSubmissionByRequest(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -337,18 +299,14 @@ func (s *DurableStore) GetSubmissionByRequest(ctx context.Context, conversationI
 func (s *DurableStore) UpsertTask(ctx context.Context, t DurableTaskRecord) error {
 	exec := s.pool.Writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgDurableUpsertTask(ctx, exec, t)
-	} else {
-		err = sqliteQ(exec).DurableUpsertTask(ctx, sqlitegen.DurableUpsertTaskParams{
-			ID: t.ID, ConversationID: t.ConversationID, OwnerTaskID: t.OwnerTaskID, DedupKey: t.DedupKey,
-			Kind: t.Kind, IsModelTask: t.IsModelTask, Status: t.Status, TerminalReason: t.TerminalReason,
-			RestartCount: int64(t.RestartCount), RestartLimit: int64(t.RestartLimit), PhaseName: t.PhaseName,
-			CheckpointJson: t.CheckpointJSON, WakeUntilMs: t.WakeUntilMs, WaitMode: t.WaitMode,
-			WaitTaskIdsJson: t.WaitTaskIDsJSON, WaitSignalName: t.WaitSignalName, MemoJson: t.MemoJSON,
-			ResultJson: t.ResultJSON, ErrorText: t.ErrorText, CreatedAtMs: t.CreatedAtMs, UpdatedAtMs: t.UpdatedAtMs,
-		})
-	}
+	err = sqliteQ(exec).DurableUpsertTask(ctx, sqlitegen.DurableUpsertTaskParams{
+		ID: t.ID, ConversationID: t.ConversationID, OwnerTaskID: t.OwnerTaskID, DedupKey: t.DedupKey,
+		Kind: t.Kind, IsModelTask: t.IsModelTask, Status: t.Status, TerminalReason: t.TerminalReason,
+		RestartCount: int64(t.RestartCount), RestartLimit: int64(t.RestartLimit), PhaseName: t.PhaseName,
+		CheckpointJson: t.CheckpointJSON, WakeUntilMs: t.WakeUntilMs, WaitMode: t.WaitMode,
+		WaitTaskIdsJson: t.WaitTaskIDsJSON, WaitSignalName: t.WaitSignalName, MemoJson: t.MemoJSON,
+		ResultJson: t.ResultJSON, ErrorText: t.ErrorText, CreatedAtMs: t.CreatedAtMs, UpdatedAtMs: t.UpdatedAtMs,
+	})
 	return wrapErr("upsert durable_task", err)
 }
 
@@ -369,14 +327,10 @@ func (s *DurableStore) GetTask(ctx context.Context, id string) (*DurableTaskReco
 		t   DurableTaskRecord
 		err error
 	)
-	if isPostgres(exec) {
-		t, err = pgDurableGetTask(ctx, exec, id)
-	} else {
-		r, e := sqliteQ(exec).DurableGetTask(ctx, id)
-		err = e
-		if err == nil {
-			t = durableTaskFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).DurableGetTask(ctx, id)
+	err = e
+	if err == nil {
+		t = durableTaskFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -389,9 +343,6 @@ func (s *DurableStore) GetTask(ctx context.Context, id string) (*DurableTaskReco
 
 func (s *DurableStore) ListTasksByStatus(ctx context.Context, status string) ([]DurableTaskRecord, error) {
 	exec := s.pool.Reader()
-	if isPostgres(exec) {
-		return pgDurableListTasksByStatus(ctx, exec, status)
-	}
 	rows, err := sqliteQ(exec).DurableListTasksByStatus(ctx, status)
 	if err != nil {
 		return nil, wrapErr("list durable_task", err)
@@ -416,11 +367,7 @@ func (s *DurableStore) InsertSignal(ctx context.Context, sig DurableSignalRecord
 	}
 	exec := s.pool.Writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgDurableInsertSignal(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).DurableInsertSignalExplicit(ctx, p)
-	}
+	err = sqliteQ(exec).DurableInsertSignalExplicit(ctx, p)
 	return wrapErr("insert durable_signal", err)
 }
 
@@ -431,11 +378,7 @@ func (s *DurableStore) ListPendingSignals(ctx context.Context, taskID, signalNam
 		rows []sqlitegen.DurableSignal
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgDurableListPendingSignals(ctx, exec, p)
-	} else {
-		rows, err = sqliteQ(exec).DurableListPendingSignals(ctx, p)
-	}
+	rows, err = sqliteQ(exec).DurableListPendingSignals(ctx, p)
 	if err != nil {
 		return nil, wrapErr("list durable_signal", err)
 	}
@@ -460,11 +403,7 @@ func (s *DurableStore) ConsumeSignal(ctx context.Context, id string, consumedAtM
 		aff int64
 		err error
 	)
-	if isPostgres(exec) {
-		aff, err = pgDurableConsumeSignal(ctx, exec, p)
-	} else {
-		aff, err = sqliteQ(exec).DurableConsumeSignal(ctx, p)
-	}
+	aff, err = sqliteQ(exec).DurableConsumeSignal(ctx, p)
 	if err != nil {
 		return false, wrapErr("consume durable_signal", err)
 	}

@@ -71,7 +71,7 @@ func OpenServiceAt(ctx context.Context, path string) (*Service, error) {
 	return newServiceFromDB(d), nil
 }
 
-// OpenServiceURL opens a SQLite or PostgreSQL (team build) database from a URL.
+// OpenServiceURL opens a SQLite database from a URL.
 func OpenServiceURL(ctx context.Context, rawURL string) (*Service, error) {
 	d, err := OpenURL(ctx, rawURL)
 	if err != nil {
@@ -92,7 +92,6 @@ func OpenServiceConfig(ctx context.Context, cfg db.DatabaseConfig) (*Service, er
 func (s *Service) Close() error              { return s.Database.Close() }
 func (s *Service) Pool() *db.SqlPool         { return s.Database.Pool() }
 func (s *Service) Backend() db.Backend       { return s.Database.Backend() }
-func (s *Service) IsPostgres() bool          { return s.Database.IsPostgres() }
 func (s *Service) Path() string              { return s.Database.Path() }
 func (s *Service) Metrics() *db.QueryMetrics { return s.Database.Metrics() }
 
@@ -288,13 +287,8 @@ func (s *Service) IssueForSession(ctx context.Context, sessionID string) (*proto
 
 	exec := s.Database.reader()
 	var candidateIDs []string
-	if isPostgres(exec) {
-		pattern := `%"` + db.EscapeLike(sessionID) + `"%`
-		candidateIDs, err = pgServiceFindIssueIDsBySessionPattern(ctx, exec, pattern)
-	} else {
-		pattern := `"` + sessionID + `"`
-		candidateIDs, err = sqliteQ(exec).ServiceFindIssueIDsBySessionPattern(ctx, pattern)
-	}
+	pattern := `"` + sessionID + `"`
+	candidateIDs, err = sqliteQ(exec).ServiceFindIssueIDsBySessionPattern(ctx, pattern)
 	if err != nil {
 		return nil, wrapErr("service.issue_for_session", err)
 	}
@@ -335,11 +329,7 @@ func (s *Service) SessionsForIssues(ctx context.Context, sessionIDs, issueIDs []
 				raws []sql.NullString
 				err  error
 			)
-			if isPostgres(exec) {
-				raws, err = pgServiceListIssueRefiningByIDs(ctx, exec, chunk)
-			} else {
-				raws, err = sqliteQ(exec).ServiceListIssueRefiningByIDs(ctx, chunk)
-			}
+			raws, err = sqliteQ(exec).ServiceListIssueRefiningByIDs(ctx, chunk)
 			if err != nil {
 				return nil, wrapErr("service.sessions_for_issues.refining", err)
 			}

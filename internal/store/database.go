@@ -21,10 +21,9 @@ const (
 	migrationBackupsKeep   = 5
 )
 
-// Database is the single shared dual-backend database handle:
-//   - On SQLite: physically separated writePool (MaxOpenConns=1, _txlock=immediate, WAL)
+// Database is the single shared SQLite database handle:
+//   - Physically separated writePool (MaxOpenConns=1, _txlock=immediate, WAL)
 //     and readPool (query_only=ON, max=6).
-//   - On PostgreSQL (team build): shared pgxpool-backed SqlPool.
 //   - Mechanism tables (`seq_counter`, `outbox_item`) run on kit/db SeqAllocator and SqlOutbox.
 //   - Durable execution tables (6 `durable_*` tables) run on DurableStore.
 type Database struct {
@@ -38,12 +37,7 @@ type Database struct {
 }
 
 func hasPreSquashServerMigrations(ctx context.Context, pool *db.SqlPool) (bool, error) {
-	var existsSQL string
-	if pool.Backend() == db.BackendPostgres {
-		existsSQL = `SELECT 1 FROM information_schema.tables WHERE table_schema = current_schema() AND table_name = 'seaql_server_migrations' LIMIT 1`
-	} else {
-		existsSQL = `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seaql_server_migrations' LIMIT 1`
-	}
+	const existsSQL = `SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'seaql_server_migrations' LIMIT 1`
 	var one int
 	err := pool.Writer().QueryRowVal(ctx, existsSQL).Scan(&one)
 	if db.IsNotFound(err) {
@@ -205,7 +199,7 @@ func OpenAt(ctx context.Context, path string) (*Database, error) {
 	return OpenConfig(ctx, db.SQLiteDatabaseConfig(path))
 }
 
-// OpenURL opens a SQLite or PostgreSQL database from a URL (`sqlite:...`, `postgres://...`).
+// OpenURL opens a SQLite database from a URL (`sqlite:...`).
 func OpenURL(ctx context.Context, rawURL string) (*Database, error) {
 	cfg, err := db.ParseDatabaseURL(rawURL)
 	if err != nil {
@@ -214,7 +208,7 @@ func OpenURL(ctx context.Context, rawURL string) (*Database, error) {
 	return OpenConfig(ctx, cfg)
 }
 
-// OpenConfig opens a SQLite (split pools) or PostgreSQL database, runs all migrations, and verifies all 38 tables.
+// OpenConfig opens a SQLite (split pools) database, runs all migrations, and verifies all 38 tables.
 func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 	var pool *db.SqlPool
 	var err error
@@ -245,15 +239,6 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 				return nil, err
 			}
 		}
-	case db.BackendPostgres:
-		pool, err = db.OpenPostgres(ctx, cfg.Postgres)
-		if err != nil {
-			return nil, wrapErr("open postgres pool", err)
-		}
-		if err := runMigrationsAndVerify(ctx, pool, ""); err != nil {
-			_ = pool.Close()
-			return nil, err
-		}
 	default:
 		return nil, errCustom(fmt.Sprintf("unsupported database backend: %v", cfg.Backend))
 	}
@@ -283,7 +268,6 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 
 func (d *Database) Pool() *db.SqlPool         { return d.pool }
 func (d *Database) Backend() db.Backend       { return d.pool.Backend() }
-func (d *Database) IsPostgres() bool          { return d.config.Backend == db.BackendPostgres }
 func (d *Database) Config() db.DatabaseConfig { return d.config }
 func (d *Database) Path() string              { return d.pool.Path() }
 func (d *Database) Metrics() *db.QueryMetrics { return d.pool.Metrics() }
@@ -328,12 +312,9 @@ func (d *Database) NextSeqInTx(ctx context.Context, tx *db.Tx, name string, atLe
 	return n, nil
 }
 
-// RunPragmaOptimize executes PRAGMA optimize on SQLite (no-op on PostgreSQL).
+// RunPragmaOptimize executes PRAGMA optimize on SQLite.
 func (d *Database) RunPragmaOptimize(ctx context.Context) error {
-	if d.pool.Backend() == db.BackendSQLite {
-		return wrapErr("pragma optimize", d.pool.ExecScript(ctx, "PRAGMA optimize;"))
-	}
-	return nil
+	return wrapErr("pragma optimize", d.pool.ExecScript(ctx, "PRAGMA optimize;"))
 }
 
 // Close stops background optimization and cleanly closes read and write pools.

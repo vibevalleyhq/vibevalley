@@ -20,7 +20,12 @@ const (
 	BlockThematicBreak
 	BlockHTML
 	BlockMath
+	BlockDetails
+	BlockColumns
 )
+
+// BlockMathBlock is an alias for BlockMath.
+const BlockMathBlock = BlockMath
 
 // String returns the canonical name of the block kind.
 func (k BlockKind) String() string {
@@ -43,6 +48,10 @@ func (k BlockKind) String() string {
 		return "html"
 	case BlockMath:
 		return "math"
+	case BlockDetails:
+		return "details"
+	case BlockColumns:
+		return "columns"
 	default:
 		return "unknown"
 	}
@@ -84,6 +93,19 @@ type Block struct {
 
 	// BlockMath.
 	Math string `json:"math,omitempty"`
+
+	// BlockDetails.
+	Open    bool   `json:"open,omitempty"`
+	Summary string `json:"summary,omitempty"`
+
+	// BlockColumns.
+	Columns []ColumnDef `json:"columns,omitempty"`
+}
+
+// ColumnDef describes a single column inside a BlockColumns container.
+type ColumnDef struct {
+	Width    float64 `json:"width,omitempty"`
+	Children []Block `json:"children,omitempty"`
 }
 
 // ListItem is one item inside a BlockList (ordered, unordered, or GFM task list).
@@ -181,6 +203,7 @@ type Inline struct {
 	Title    string     `json:"title,omitempty"`
 	Alt      string     `json:"alt,omitempty"`
 	Display  bool       `json:"display,omitempty"`
+	AutoLink bool       `json:"autoLink,omitempty"`
 	Ref      *InlineRef `json:"ref,omitempty"`
 	Children []Inline   `json:"children,omitempty"`
 }

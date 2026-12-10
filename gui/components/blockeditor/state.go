@@ -4,9 +4,9 @@ import (
 	"slices"
 	"strings"
 
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
 // BlockItem is a pure, UI-agnostic document block model for L1 state tests.
@@ -125,7 +125,7 @@ func FilterSlashCommands(items []SlashCommand, query string) []SlashCommand {
 	if q == "" {
 		return items
 	}
-	matcher := rich.NewPinyinMatcher()
+	matcher := pinyin.NewMatcher()
 	out := make([]SlashCommand, 0, len(items))
 	for _, it := range items {
 		candidates := make([]string, 0, 4+len(it.Keywords))

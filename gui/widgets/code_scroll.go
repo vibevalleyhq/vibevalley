@@ -5,13 +5,14 @@ import (
 	"sync"
 
 	myui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 type codeBlockUIState struct {
 	folded  *myui.Signal[bool]
 	wrapped *myui.Signal[bool]
-	scroll  *myui.ScrollState
+	edState *editor.State
 }
 
 const codeBlockStateCacheCap = 256
@@ -43,19 +44,19 @@ func hashCodeBlockOptions(opts CodeBlockOptions) uint64 {
 	return h.Sum64()
 }
 
-func persistentCodeBlockState(opts CodeBlockOptions, defaultFold bool) (folded, wrapped *myui.Signal[bool], scroll *myui.ScrollState) {
+func persistentCodeBlockState(opts CodeBlockOptions, defaultFold bool) (folded, wrapped *myui.Signal[bool], edState *editor.State) {
 	key := hashCodeBlockOptions(opts)
 
 	codeBlockStateMu.Lock()
 	defer codeBlockStateMu.Unlock()
 	if st, ok := codeBlockStateCache.Get(key); ok {
-		return st.folded, st.wrapped, st.scroll
+		return st.folded, st.wrapped, st.edState
 	}
 	st := codeBlockUIState{
 		folded:  myui.NewSignal(defaultFold),
 		wrapped: myui.NewSignal(opts.Wrap),
-		scroll:  myui.NewScrollState(),
+		edState: &editor.State{},
 	}
 	codeBlockStateCache.Insert(key, st)
-	return st.folded, st.wrapped, st.scroll
+	return st.folded, st.wrapped, st.edState
 }

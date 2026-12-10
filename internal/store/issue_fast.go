@@ -14,11 +14,7 @@ func (s *IssueService) MaxNumber(ctx context.Context) (int64, error) {
 		maxN int64
 		err  error
 	)
-	if isPostgres(exec) {
-		maxN, err = pgIssueMaxNumber(ctx, exec)
-	} else {
-		maxN, err = sqliteQ(exec).IssueMaxNumber(ctx)
-	}
+	maxN, err = sqliteQ(exec).IssueMaxNumber(ctx)
 	if err != nil {
 		return 0, wrapErr("issue.max_number", err)
 	}
@@ -50,24 +46,20 @@ func (d *Database) TableCount(ctx context.Context, table string) (uint32, error)
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgDatabaseTableCount(ctx, exec, table)
-	} else {
-		q := sqliteQ(exec)
-		switch table {
-		case "issue":
-			n, err = q.IssueCountTableIssue(ctx)
-		case "session":
-			n, err = q.IssueCountTableSession(ctx)
-		case "channel":
-			n, err = q.IssueCountTableChannel(ctx)
-		case "note":
-			n, err = q.IssueCountTableNote(ctx)
-		case "media_job":
-			n, err = q.IssueCountTableMediaJob(ctx)
-		default:
-			return 0, fmt.Errorf("storesql: unsupported count table %q", table)
-		}
+	q := sqliteQ(exec)
+	switch table {
+	case "issue":
+		n, err = q.IssueCountTableIssue(ctx)
+	case "session":
+		n, err = q.IssueCountTableSession(ctx)
+	case "channel":
+		n, err = q.IssueCountTableChannel(ctx)
+	case "note":
+		n, err = q.IssueCountTableNote(ctx)
+	case "media_job":
+		n, err = q.IssueCountTableMediaJob(ctx)
+	default:
+		return 0, fmt.Errorf("storesql: unsupported count table %q", table)
 	}
 	if err != nil {
 		return 0, wrapErr("db.table_count", err)
@@ -85,11 +77,7 @@ func (d *Database) MaxSeqValue(ctx context.Context) int64 {
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgIssueMaxSeqCounterValue(ctx, exec)
-	} else {
-		n, err = sqliteQ(exec).IssueMaxSeqCounterValue(ctx)
-	}
+	n, err = sqliteQ(exec).IssueMaxSeqCounterValue(ctx)
 	if err != nil {
 		return 0
 	}

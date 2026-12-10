@@ -37,7 +37,7 @@ flowchart LR
   subgraph server["Go 服务端 cmd/vibevalley-server（可内嵌，也可独立部署）"]
     gateway["internal/server/gateway<br/>bridge · http · remote"] --> router["internal/server/router.go<br/>EndpointId 穷尽分发"]
     router --> domains["internal/server/domains<br/>issue · note · channel · agent · runtime · cron · voice"]
-    domains -- "事务写入 + Outbox" --> db[("internal/store<br/>SQLite / PostgreSQL")]
+    domains -- "事务写入 + Outbox" --> db[("internal/store<br/>SQLite")]
     db -- "SliceMask" --> feed["StateFeed + internal/core<br/>6 路切片：board · sessions · collab · inbox · ops · farm"]
   end
   feed -- "进程内订阅 / SSE" --> desktop & cli
@@ -46,7 +46,7 @@ flowchart LR
   env --> repos[("你的仓库<br/>工作区或任务 worktree")]
 ```
 
-- **单一 Go 服务端**（`internal/server`）：采用 `gateway/` → `router.go` → `domains/` → `internal/store`（SQLite 默认内置，`-tags team` 可选 PostgreSQL）+ `Outbox` → `StateFeed` 架构；持久化状态以数据库为唯一真源。
+- **单一 Go 服务端**（`internal/server`）：采用 `gateway/` → `router.go` → `domains/` → `internal/store`（内置纯 Go SQLite WAL）+ `Outbox` → `StateFeed` 架构；持久化状态以数据库为唯一真源。
 - **纯规则与投影内核**（`internal/core`）：统一承担任务状态机、轨迹折叠、定时任务计算，以及 6 路域切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`）纯投影。
 - **强类型协议单源**（`internal/protocol`）：Go 结构体与端点表统一声明全部 `/api/v1`、SSE、VDP 与宿主契约，进门一次解码。详见 [docs/architecture.md](docs/architecture.md)。
 - **原生客户端与 CLI**（`cmd/vibevalley`、`cmd/vibevalley-cli`、`apps/island`）：桌面端、CLI 与独立服务端共用同一套强类型契约与 6 路切片流。
@@ -63,7 +63,7 @@ flowchart LR
 
 ```bash
 git clone https://github.com/vibevalleyhq/vibevalley.git && cd vibevalley
-make check                          # lint（go vet + mygo i18n/vet + ward all）+ team 构建 + go test ./...
+make check                          # lint（go vet + mygo i18n/vet + ward all）+ go test ./...
 make build                          # 编译全部纯 Go 二进制（CGO_ENABLED=0）
 make dev                            # 启动 MyGo 原生桌面端（内嵌服务端）
 ```

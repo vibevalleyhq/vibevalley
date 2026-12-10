@@ -694,9 +694,11 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 		for _, pureComp := range []string{
 			"gui/components/charts",
 			"gui/components/chat",
+			"gui/components/genui",
 			"gui/components/git",
 			"gui/components/rich",
 			"gui/components/sharecard",
+			"gui/components/widget",
 			"gui/components/workspace",
 		} {
 			if isPkgOrSub(rp, pureComp) && strings.HasPrefix(impRel, "internal/") {

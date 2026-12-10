@@ -2,16 +2,11 @@ package rich
 
 import (
 	"fmt"
-	"hash/maphash"
 	"strings"
-	"sync"
 	"sync/atomic"
 
-	"github.com/egoist/mygo/style"
-	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/pkg/pele"
 )
 
 var streamDocEngineIDSeq atomic.Uint64
@@ -65,7 +60,6 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 			return lines, stateKey
 		}
 		var lines []widgets.CodeLine
-		// If a live StreamCodeHighlighter already highlighted this block while streaming, finish it!
 		if sh, ok := st.live[blockIdx]; ok {
 			lines = sh.Update(lang, code, dark)
 			delete(st.live, blockIdx)
@@ -83,8 +77,6 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 		return lines, stateKey
 	}
 
-	// Live streaming code fence: highlight incrementally with shiki.StreamHighlighter
-	// without thrashing global shikiLineCache.
 	if lang != "" {
 		if st.live == nil {
 			st.live = make(map[int]*widgets.StreamCodeHighlighter, 2)
@@ -97,68 +89,6 @@ func (e *StreamDocEngine) HighlightCodeBlock(
 		return sh.Update(lang, code, dark), stateKey
 	}
 	return nil, stateKey
-}
-
-type richDiagramCacheKey struct {
-	h1    uint64
-	h2    uint64
-	n     int
-	dark  bool
-	width int
-}
-
-var (
-	richDiagSeedA = maphash.MakeSeed()
-	richDiagSeedB = maphash.MakeSeed()
-	richDiagMu    sync.RWMutex
-	richDiagCache = make(map[richDiagramCacheKey]*pele.RenderResult, 64)
-)
-
-func cachedPeleRender(source string, dark bool, width float32) (*pele.RenderResult, *pele.PeleError) {
-	maxW := int(max(width, 160))
-	key := richDiagramCacheKey{
-		h1:    maphash.String(richDiagSeedA, source),
-		h2:    maphash.String(richDiagSeedB, source),
-		n:     len(source),
-		dark:  dark,
-		width: maxW,
-	}
-	richDiagMu.RLock()
-	if res, ok := richDiagCache[key]; ok {
-		richDiagMu.RUnlock()
-		return res, nil
-	}
-	richDiagMu.RUnlock()
-
-	mode := pele.ThemeModeLight()
-	if dark {
-		mode = pele.ThemeModeDark()
-	}
-	maxWF := float64(maxW)
-	res, perr := pele.Render(source, pele.RenderOptions{
-		ThemeMode: mode,
-		MaxWidth:  &maxWF,
-	})
-	if perr != nil || res == nil || res.SVG == "" {
-		return res, perr
-	}
-	richDiagMu.Lock()
-	if len(richDiagCache) >= 128 {
-		clear(richDiagCache)
-	}
-	richDiagCache[key] = res
-	richDiagMu.Unlock()
-	return res, nil
-}
-
-func renderCachedDiagramCanvas(res *pele.RenderResult, w, h float32) {
-	// Pre-warm cached Scene once and paint directly onto GPU Painter without SVG XML round-tripping.
-	_ = res.Scene()
-	myui.Box().
-		Style(style.Width(style.Px(w)), style.Height(style.Px(h))).
-		Draw(func(painter *myui.Painter, bounds myui.Rect) {
-			res.Paint(painter, bounds, pele.PaintOptions{})
-		})
 }
 
 func renderRichCodeBlock(

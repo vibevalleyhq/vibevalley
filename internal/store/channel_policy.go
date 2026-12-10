@@ -5,8 +5,8 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // SetChannelVisibility persists public/private visibility for a channel.
@@ -19,9 +19,6 @@ func (s *UserService) SetChannelVisibility(ctx context.Context, channelID string
 		UpdatedAt:  nowMS,
 	}
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return wrapErr("channel_policy.upsert", pgChannelPolicyUpsert(ctx, exec, arg))
-	}
 	return wrapErr("channel_policy.upsert", sqliteQ(exec).ChannelPolicyUpsert(ctx, arg))
 }
 
@@ -32,11 +29,7 @@ func (s *UserService) GetChannelVisibility(ctx context.Context, channelID string
 		r   sqlitegen.ChannelPolicy
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgChannelPolicyGet(ctx, exec, channelID)
-	} else {
-		r, err = sqliteQ(exec).ChannelPolicyGet(ctx, channelID)
-	}
+	r, err = sqliteQ(exec).ChannelPolicyGet(ctx, channelID)
 	if db.IsNotFound(err) {
 		return protocol.ChannelVisibilityPublic, nil
 	}
@@ -53,11 +46,7 @@ func (s *UserService) ChannelPolicies(ctx context.Context) (map[string]ChannelPo
 		rows []sqlitegen.ChannelPolicy
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgChannelPolicyListAll(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).ChannelPolicyListAll(ctx)
-	}
+	rows, err = sqliteQ(exec).ChannelPolicyListAll(ctx)
 	if err != nil {
 		return nil, wrapErr("channel_policy.list", err)
 	}
@@ -72,14 +61,10 @@ func (s *UserService) ChannelPolicies(ctx context.Context) (map[string]ChannelPo
 func (s *UserService) IsChannelMember(ctx context.Context, channelID, participantID string) (bool, error) {
 	exec := s.db.reader()
 	var err error
-	if isPostgres(exec) {
-		_, err = pgChannelParticipantIsActive(ctx, exec, channelID, participantID)
-	} else {
-		_, err = sqliteQ(exec).ChannelParticipantIsActive(ctx, sqlitegen.ChannelParticipantIsActiveParams{
-			ChannelID:     channelID,
-			ParticipantID: participantID,
-		})
-	}
+	_, err = sqliteQ(exec).ChannelParticipantIsActive(ctx, sqlitegen.ChannelParticipantIsActiveParams{
+		ChannelID:     channelID,
+		ParticipantID: participantID,
+	})
 	if db.IsNotFound(err) {
 		return false, nil
 	}
@@ -96,11 +81,7 @@ func (s *UserService) ActiveChannelMembers(ctx context.Context, channelID string
 		ids []string
 		err error
 	)
-	if isPostgres(exec) {
-		ids, err = pgChannelParticipantListActiveByChannel(ctx, exec, channelID)
-	} else {
-		ids, err = sqliteQ(exec).ChannelParticipantListActiveByChannel(ctx, channelID)
-	}
+	ids, err = sqliteQ(exec).ChannelParticipantListActiveByChannel(ctx, channelID)
 	return ids, wrapErr("channel.list_members", err)
 }
 
@@ -111,11 +92,7 @@ func (s *UserService) ActiveChannelsForParticipant(ctx context.Context, particip
 		ids []string
 		err error
 	)
-	if isPostgres(exec) {
-		ids, err = pgChannelParticipantListActiveByParticipant(ctx, exec, participantID)
-	} else {
-		ids, err = sqliteQ(exec).ChannelParticipantListActiveByParticipant(ctx, participantID)
-	}
+	ids, err = sqliteQ(exec).ChannelParticipantListActiveByParticipant(ctx, participantID)
 	if err != nil {
 		return nil, wrapErr("channel.list_by_member", err)
 	}
@@ -133,14 +110,10 @@ func (s *UserService) RemoveChannelMember(ctx context.Context, channelID, partic
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgChannelParticipantLeave(ctx, exec, channelID, participantID, nowMS)
-	} else {
-		n, err = sqliteQ(exec).ChannelParticipantLeave(ctx, sqlitegen.ChannelParticipantLeaveParams{
-			LeftAt:        sql.NullInt64{Int64: nowMS, Valid: true},
-			ChannelID:     channelID,
-			ParticipantID: participantID,
-		})
-	}
+	n, err = sqliteQ(exec).ChannelParticipantLeave(ctx, sqlitegen.ChannelParticipantLeaveParams{
+		LeftAt:        sql.NullInt64{Int64: nowMS, Valid: true},
+		ChannelID:     channelID,
+		ParticipantID: participantID,
+	})
 	return n > 0, wrapErr("channel.remove_member", err)
 }

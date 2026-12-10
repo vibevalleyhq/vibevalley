@@ -27,24 +27,24 @@ const version = "0.1.0-go"
 
 type cliFlags struct {
 	ReadyJSON   bool   `name:"ready-json" help:"Print {\"url\",\"pid\"} JSON line on stdout once listening."`
-	DatabaseURL string `name:"database-url" help:"Override database URL (SQLite path or postgres:// with -tags team)."`
+	DatabaseURL string `name:"database-url" help:"Override SQLite database URL or path."`
 	StorageURL  string `name:"storage-url" help:"Override attachment storage URL (file:// or s3://)."`
 	Home        string `name:"home" help:"Override VibeValley home directory."`
 	Port        uint16 `name:"port" help:"Override loopback listen port (0 for ephemeral)."`
 	Debug       bool   `name:"debug" help:"Enable VIBEVALLEY_DEBUG diagnostics."`
 	Fake        bool   `name:"fake" help:"Enable scripted offline test runtime."`
-	Team        bool   `name:"team" help:"Enable multi-user team mode (auto-enabled with postgres:// database URL)."`
-	Version     bool   `name:"version" short:"v" help:"Print version and build mode and exit."`
+	Team        bool   `name:"team" help:"Enable multi-user team mode."`
+	Version     bool   `name:"version" short:"v" help:"Print version and exit."`
 }
 
 func main() {
 	var flags cliFlags
 	kong.Parse(&flags,
 		kong.Name("vibevalley-server"),
-		kong.Description("VibeValley headless server ("+teamModeLabel+")."),
+		kong.Description("VibeValley headless server (SQLite)."),
 	)
 	if flags.Version {
-		fmt.Printf("vibevalley-server %s [%s]\n", version, teamModeLabel)
+		fmt.Printf("vibevalley-server %s [SQLite]\n", version)
 		return
 	}
 	if err := run(flags); err != nil {
@@ -70,7 +70,6 @@ func run(flags cliFlags) error {
 		Level: logLevel,
 	}))
 	slog.SetDefault(logger)
-	logger.Info("vibevalley-server booting", "version", version, "mode", teamModeLabel, "home", home)
 
 	cfg, err := server.ConfigFromEnv(home, version)
 	if err != nil {
@@ -88,6 +87,11 @@ func run(flags cliFlags) error {
 	if flags.Team {
 		cfg.TeamMode = true
 	}
+	modeLabel := "solo (SQLite)"
+	if cfg.TeamMode {
+		modeLabel = "team (SQLite)"
+	}
+	logger.Info("vibevalley-server booting", "version", version, "mode", modeLabel, "home", home)
 
 	var overrides server.TestOverrides
 	storageURL := strings.TrimSpace(flags.StorageURL)
@@ -131,7 +135,7 @@ func run(flags cliFlags) error {
 		return fmt.Errorf("server.json: %w", err)
 	}
 
-	fmt.Fprintf(os.Stderr, "vibevalley: listening on %s (%s)\n", serverURL, teamModeLabel)
+	fmt.Fprintf(os.Stderr, "vibevalley: listening on %s (%s)\n", serverURL, modeLabel)
 	if flags.ReadyJSON {
 		type readyPayload struct {
 			URL string `json:"url"`

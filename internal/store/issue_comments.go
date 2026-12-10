@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // --- Comments ---
@@ -70,20 +70,16 @@ func (s *IssueService) ListComments(ctx context.Context, issueID string, limit *
 		err   error
 	)
 	if limit != nil {
-		if isPostgres(exec) {
-			items, err = pgIssueListCommentsLimited(ctx, exec, issueID, hasBefore, beforeTs, int64(*limit))
-		} else {
-			rows, e := sqliteQ(exec).IssueListCommentsLimited(ctx, sqlitegen.IssueListCommentsLimitedParams{
-				IssueID:   issueID,
-				HasBefore: hasBeforeInt,
-				BeforeTs:  beforeTs,
-				LimitN:    int64(*limit),
-			})
-			if e != nil {
-				return nil, wrapErr("issue.list_comments", e)
-			}
-			items, err = decodeIssueCommentRows(rows, func(r sqlitegen.IssueComment) sqlitegen.IssueComment { return r })
+		rows, e := sqliteQ(exec).IssueListCommentsLimited(ctx, sqlitegen.IssueListCommentsLimitedParams{
+			IssueID:   issueID,
+			HasBefore: hasBeforeInt,
+			BeforeTs:  beforeTs,
+			LimitN:    int64(*limit),
+		})
+		if e != nil {
+			return nil, wrapErr("issue.list_comments", e)
 		}
+		items, err = decodeIssueCommentRows(rows, func(r sqlitegen.IssueComment) sqlitegen.IssueComment { return r })
 		if err != nil {
 			return nil, err
 		}
@@ -93,9 +89,6 @@ func (s *IssueService) ListComments(ctx context.Context, issueID string, limit *
 		return items, nil
 	}
 
-	if isPostgres(exec) {
-		return pgIssueListCommentsAll(ctx, exec, issueID, hasBefore, beforeTs)
-	}
 	rows, e := sqliteQ(exec).IssueListCommentsAll(ctx, sqlitegen.IssueListCommentsAllParams{
 		IssueID:   issueID,
 		HasBefore: hasBeforeInt,
@@ -113,14 +106,10 @@ func (s *IssueService) GetComment(ctx context.Context, issueID, commentID string
 		row sqlitegen.IssueComment
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgIssueGetComment(ctx, exec, commentID, issueID)
-	} else {
-		row, err = sqliteQ(exec).IssueGetComment(ctx, sqlitegen.IssueGetCommentParams{
-			ID:      commentID,
-			IssueID: issueID,
-		})
-	}
+	row, err = sqliteQ(exec).IssueGetComment(ctx, sqlitegen.IssueGetCommentParams{
+		ID:      commentID,
+		IssueID: issueID,
+	})
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -148,14 +137,10 @@ func (s *IssueService) CreateCommentInTx(ctx context.Context, tx *db.Tx, input N
 			err error
 		)
 		sk := sql.NullString{String: *sendKey, Valid: true}
-		if isPostgres(tx) {
-			row, err = pgIssueGetCommentBySendKey(ctx, tx, input.IssueID, sk)
-		} else {
-			row, err = sqliteQ(tx).IssueGetCommentBySendKey(ctx, sqlitegen.IssueGetCommentBySendKeyParams{
-				IssueID: input.IssueID,
-				SendKey: sk,
-			})
-		}
+		row, err = sqliteQ(tx).IssueGetCommentBySendKey(ctx, sqlitegen.IssueGetCommentBySendKeyParams{
+			IssueID: input.IssueID,
+			SendKey: sk,
+		})
 		if err == nil {
 			existing, decErr := decodeIssueCommentRow(row)
 			if decErr != nil {
@@ -191,11 +176,7 @@ func (s *IssueService) CreateCommentInTx(ctx context.Context, tx *db.Tx, input N
 		SendKey:     nullString(sendKey),
 		CreatedAt:   input.CreatedAt,
 	}
-	if isPostgres(tx) {
-		err = pgIssueInsertComment(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).IssueInsertComment(ctx, p)
-	}
+	err = sqliteQ(tx).IssueInsertComment(ctx, p)
 	if err != nil {
 		return protocol.IssueComment{}, false, wrapErr("issue.create_comment.insert", err)
 	}
@@ -229,14 +210,10 @@ func (s *IssueService) DeleteComment(ctx context.Context, issueID, commentID str
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgIssueDeleteComment(ctx, exec, commentID, issueID)
-	} else {
-		n, err = sqliteQ(exec).IssueDeleteComment(ctx, sqlitegen.IssueDeleteCommentParams{
-			ID:      commentID,
-			IssueID: issueID,
-		})
-	}
+	n, err = sqliteQ(exec).IssueDeleteComment(ctx, sqlitegen.IssueDeleteCommentParams{
+		ID:      commentID,
+		IssueID: issueID,
+	})
 	return n > 0, wrapErr("issue.delete_comment", err)
 }
 
@@ -246,11 +223,7 @@ func (s *IssueService) DeleteCommentsForIssue(ctx context.Context, issueID strin
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgIssueDeleteCommentsForIssue(ctx, exec, issueID)
-	} else {
-		n, err = sqliteQ(exec).IssueDeleteCommentsForIssue(ctx, issueID)
-	}
+	n, err = sqliteQ(exec).IssueDeleteCommentsForIssue(ctx, issueID)
 	return n, wrapErr("issue.delete_comments_for_issue", err)
 }
 
@@ -260,11 +233,7 @@ func (s *IssueService) CountComments(ctx context.Context, issueID string) (int64
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgIssueCountComments(ctx, exec, issueID)
-	} else {
-		n, err = sqliteQ(exec).IssueCountComments(ctx, issueID)
-	}
+	n, err = sqliteQ(exec).IssueCountComments(ctx, issueID)
 	return n, wrapErr("issue.count_comments", err)
 }
 
@@ -273,18 +242,10 @@ func (s *IssueService) CountComments(ctx context.Context, issueID string) (int64
 func (s *IssueService) ListActivities(ctx context.Context, issueID string) ([]protocol.IssueActivityRecord, error) {
 	exec := s.db.reader()
 	var rows []sqlitegen.IssueListActivitiesRow
-	if isPostgres(exec) {
-		var err error
-		rows, err = pgIssueListActivities(ctx, exec, issueID)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		var err error
-		rows, err = sqliteQ(exec).IssueListActivities(ctx, issueID)
-		if err != nil {
-			return nil, wrapErr("issue.list_activities", err)
-		}
+	var err error
+	rows, err = sqliteQ(exec).IssueListActivities(ctx, issueID)
+	if err != nil {
+		return nil, wrapErr("issue.list_activities", err)
 	}
 	var out []protocol.IssueActivityRecord
 	for _, r := range rows {
@@ -312,7 +273,6 @@ func (s *IssueService) AppendActivities(ctx context.Context, records []protocol.
 		return nil
 	}
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		pg := isPostgres(tx)
 		for _, rec := range records {
 			actorJSON, err := db.EncodeJSON(rec.Actor)
 			if err != nil {
@@ -330,11 +290,7 @@ func (s *IssueService) AppendActivities(ctx context.Context, records []protocol.
 				Payload:   payloadJSON,
 				CreatedAt: rec.CreatedAt,
 			}
-			if pg {
-				err = pgIssueInsertActivity(ctx, tx, p)
-			} else {
-				err = sqliteQ(tx).IssueInsertActivity(ctx, p)
-			}
+			err = sqliteQ(tx).IssueInsertActivity(ctx, p)
 			if err != nil {
 				return struct{}{}, wrapErr("issue.append_activities", err)
 			}
@@ -350,10 +306,6 @@ func (s *IssueService) DeleteActivitiesForIssue(ctx context.Context, issueID str
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgIssueDeleteActivitiesForIssue(ctx, exec, issueID)
-	} else {
-		n, err = sqliteQ(exec).IssueDeleteActivitiesForIssue(ctx, issueID)
-	}
+	n, err = sqliteQ(exec).IssueDeleteActivitiesForIssue(ctx, issueID)
 	return n, wrapErr("issue.delete_activities_for_issue", err)
 }

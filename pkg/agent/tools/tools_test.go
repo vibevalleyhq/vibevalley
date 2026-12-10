@@ -206,6 +206,40 @@ func TestWorkspaceConfinement(t *testing.T) {
 		if _, err := ws.ResolveConfined("dangling_out"); err == nil {
 			t.Errorf("expected dangling symlink escaping root to be rejected")
 		}
+
+		// Verify actual file tools reject symlink escapes via *os.Root.
+		ctx := context.Background()
+		tctx := BackgroundToolContext()
+		if _, err := NewReadFile(ws).ExecuteTyped(ctx, ReadArgs{Path: "escape_link/secret.txt"}, tctx); err == nil {
+			t.Errorf("ReadFile should reject escaping symlink")
+		}
+		if _, err := NewWriteFile(ws).ExecuteTyped(ctx, WriteArgs{Path: "escape_link/pwn.txt", Content: "x"}, tctx); err == nil {
+			t.Errorf("WriteFile should reject escaping symlink")
+		}
+		if _, err := NewEditFile(ws).ExecuteTyped(ctx, EditArgs{Path: "escape_link/secret.txt", OldText: "top", NewText: "bot"}, tctx); err == nil {
+			t.Errorf("EditFile should reject escaping symlink")
+		}
+		escDir := "escape_link"
+		if _, err := NewLs(ws).ExecuteTyped(ctx, LsArgs{Path: &escDir}, tctx); err == nil {
+			t.Errorf("Ls should reject escaping symlink")
+		}
+		if _, err := NewFind(ws).ExecuteTyped(ctx, FindArgs{Pattern: "*", Path: &escDir}, tctx); err == nil {
+			t.Errorf("Find should reject escaping symlink")
+		}
+		if _, err := NewGrep(ws).ExecuteTyped(ctx, GrepArgs{Pattern: "secret", Path: &escDir}, tctx); err == nil {
+			t.Errorf("Grep should reject escaping symlink")
+		}
+
+		// Symlinked workspace root alias (like macOS /var <-> /private/var) still accepts in-workspace absolute paths.
+		aliasParent := t.TempDir()
+		aliasRoot := filepath.Join(aliasParent, "ws_alias")
+		if err := os.Symlink(root, aliasRoot); err != nil {
+			t.Fatal(err)
+		}
+		wsAlias := NewWorkspace(aliasRoot)
+		if _, err := wsAlias.ResolveConfined(filepath.Join(root, "nested", "new.txt")); err != nil {
+			t.Errorf("expected canonical in-workspace absolute path ok via symlinked root, got %v", err)
+		}
 	}
 
 	unconfined := NewWorkspace(root)

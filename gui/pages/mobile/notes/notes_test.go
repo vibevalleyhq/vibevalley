@@ -113,19 +113,23 @@ func TestMobileNotesDocJSONRenderAll30BlocksReadOnly(t *testing.T) {
 	}
 	sh := newTestMobileShell(t, tr)
 	sc := New()
-	sc.openNote(sh, tr.notes[0])
-
-	deadline := time.Now().Add(2 * time.Second)
-	for len(sc.selectedBlocks.Peek()) == 0 && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if got := len(sc.selectedBlocks.Peek()); got != 30 {
-		t.Fatalf("expected 30 blocks loaded from structure/doc.json, got %d", got)
-	}
-
 	tt := myui.NewTester(func() {
 		sc.Render(sh)
 	}, 390, 844)
+	defer tt.Close()
+	tt.Frame()
+
+	sc.openNote(sh, tr.notes[0])
+	tt.Frame()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for (sc.detailAsync == nil || len(sc.detailAsync.Peek().Blocks) == 0) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		tt.Frame()
+	}
+	if got := len(sc.detailAsync.Peek().Blocks); got != 30 {
+		t.Fatalf("expected 30 blocks loaded from structure/doc.json, got %d", got)
+	}
 	tt.Frame()
 
 	if len(tt.Untracked()) != 0 {
@@ -149,19 +153,24 @@ func TestMobileNotesMarkdownFallbackWhenDocJSONAbsent(t *testing.T) {
 	}
 	sh := newTestMobileShell(t, tr)
 	sc := New()
-	sc.openNote(sh, tr.notes[0])
-
-	deadline := time.Now().Add(2 * time.Second)
-	for sc.selectedBody.Peek() == "" && time.Now().Before(deadline) {
-		time.Sleep(5 * time.Millisecond)
-	}
-	if sc.selectedBody.Peek() == "" || len(sc.selectedBlocks.Peek()) != 0 {
-		t.Fatalf("expected markdown fallback body loaded and 0 blocks, body=%q blocks=%d", sc.selectedBody.Peek(), len(sc.selectedBlocks.Peek()))
-	}
-
 	tt := myui.NewTester(func() {
 		sc.Render(sh)
 	}, 390, 844)
+	defer tt.Close()
+	tt.Frame()
+
+	sc.openNote(sh, tr.notes[0])
+	tt.Frame()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for (sc.detailAsync == nil || sc.detailAsync.Peek().Body == "") && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+		tt.Frame()
+	}
+	detail := sc.detailAsync.Peek()
+	if detail.Body == "" || len(detail.Blocks) != 0 {
+		t.Fatalf("expected markdown fallback body loaded and 0 blocks, body=%q blocks=%d", detail.Body, len(detail.Blocks))
+	}
 	tt.Frame()
 
 	if len(tt.Untracked()) != 0 || len(tt.StaticEffects()) != 0 {

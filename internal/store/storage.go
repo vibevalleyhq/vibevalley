@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // StorageService provides dual-backend persistence for content-addressed attachments (`attachment`),
@@ -77,14 +77,10 @@ func findMediaInputImpl(ctx context.Context, exec db.Executor, id string) (*prot
 		row mediaInputRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgStorageFindMediaInput(ctx, exec, id)
-	} else {
-		r, e := sqliteQ(exec).StorageFindMediaInput(ctx, id)
-		err = e
-		if err == nil {
-			row = mediaInputRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).StorageFindMediaInput(ctx, id)
+	err = e
+	if err == nil {
+		row = mediaInputRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -92,11 +88,7 @@ func findMediaInputImpl(ctx context.Context, exec db.Executor, id string) (*prot
 	if err != nil {
 		return nil, wrapErr("storage.find_media_input", err)
 	}
-	if isPostgres(exec) {
-		err = pgStorageMediaInputPinExists(ctx, exec, id)
-	} else {
-		_, err = sqliteQ(exec).StorageMediaInputPinExists(ctx, id)
-	}
+	_, err = sqliteQ(exec).StorageMediaInputPinExists(ctx, id)
 	pinned := true
 	if db.IsNotFound(err) {
 		pinned = false
@@ -118,23 +110,15 @@ func listMediaInputsImpl(ctx context.Context, exec db.Executor) ([]protocol.Medi
 		pinIDs []string
 		err    error
 	)
-	if isPostgres(exec) {
-		raw, err = pgStorageListMediaInputs(ctx, exec)
-		if err != nil {
-			return nil, err
-		}
-		pinIDs, err = pgStorageListPinnedMediaInputIDs(ctx, exec)
-	} else {
-		rows, e := sqliteQ(exec).StorageListMediaInputs(ctx)
-		if e != nil {
-			return nil, wrapErr("storage.list_media_inputs", e)
-		}
-		raw = make([]mediaInputRow, len(rows))
-		for i, r := range rows {
-			raw[i] = mediaInputRowFromSQLite(r)
-		}
-		pinIDs, err = sqliteQ(exec).StorageListPinnedMediaInputIDs(ctx)
+	rows, e := sqliteQ(exec).StorageListMediaInputs(ctx)
+	if e != nil {
+		return nil, wrapErr("storage.list_media_inputs", e)
 	}
+	raw = make([]mediaInputRow, len(rows))
+	for i, r := range rows {
+		raw[i] = mediaInputRowFromSQLite(r)
+	}
+	pinIDs, err = sqliteQ(exec).StorageListPinnedMediaInputIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("storage.list_media_inputs.pins", err)
 	}
@@ -155,9 +139,6 @@ func listMediaInputsImpl(ctx context.Context, exec db.Executor) ([]protocol.Medi
 }
 
 func mediaInputQuotaImpl(ctx context.Context, exec db.Executor) (MediaInputQuota, error) {
-	if isPostgres(exec) {
-		return pgStorageMediaInputQuota(ctx, exec)
-	}
 	q, err := sqliteQ(exec).StorageMediaInputQuota(ctx)
 	if db.IsNotFound(err) {
 		return MediaInputQuota{}, nil
@@ -171,25 +152,18 @@ func mediaInputQuotaImpl(ctx context.Context, exec db.Executor) (MediaInputQuota
 func (s *StorageService) InsertAttachment(ctx context.Context, id, name, contentType string, size, createdAt int64) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgStorageInsertAttachment(ctx, exec, id, name, contentType, size, createdAt)
-	} else {
-		err = sqliteQ(exec).StorageInsertAttachment(ctx, sqlitegen.StorageInsertAttachmentParams{
-			ID:        id,
-			Name:      name,
-			Type:      contentType,
-			Size:      size,
-			CreatedAt: createdAt,
-		})
-	}
+	err = sqliteQ(exec).StorageInsertAttachment(ctx, sqlitegen.StorageInsertAttachmentParams{
+		ID:        id,
+		Name:      name,
+		Type:      contentType,
+		Size:      size,
+		CreatedAt: createdAt,
+	})
 	return wrapErr("storage.insert_attachment", err)
 }
 
 func (s *StorageService) FindAttachment(ctx context.Context, id string) (*protocol.Attachment, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgStorageFindAttachment(ctx, exec, id)
-	}
 	r, err := sqliteQ(exec).StorageFindAttachment(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -206,9 +180,6 @@ func (s *StorageService) FindAttachmentsMap(ctx context.Context, ids []string) (
 		return out, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgStorageFindAttachmentsByIDs(ctx, exec, ids)
-	}
 	items, err := queryChunked(ids, func(chunk []string) ([]protocol.Attachment, error) {
 		rows, err := sqliteQ(exec).StorageFindAttachmentsByIDs(ctx, chunk)
 		if err != nil {
@@ -264,18 +235,14 @@ func (s *StorageService) ReserveMediaInput(ctx context.Context, id string, req p
 		if err != nil {
 			return nil, wrapErr("storage.reserve_media_input.insert", err)
 		}
-		if isPostgres(tx) {
-			err = pgStorageInsertMediaInput(ctx, tx, id, metaJSON, req.Size, createdAt, expiresAt)
-		} else {
-			err = sqliteQ(tx).StorageInsertMediaInput(ctx, sqlitegen.StorageInsertMediaInputParams{
-				ID:        id,
-				Metadata:  metaJSON,
-				Size:      req.Size,
-				Phase:     string(protocol.MediaInputPhaseReserved),
-				CreatedAt: createdAt,
-				ExpiresAt: expiresAt,
-			})
-		}
+		err = sqliteQ(tx).StorageInsertMediaInput(ctx, sqlitegen.StorageInsertMediaInputParams{
+			ID:        id,
+			Metadata:  metaJSON,
+			Size:      req.Size,
+			Phase:     string(protocol.MediaInputPhaseReserved),
+			CreatedAt: createdAt,
+			ExpiresAt: expiresAt,
+		})
 		if err != nil {
 			return nil, wrapErr("storage.reserve_media_input.insert", err)
 		}
@@ -294,14 +261,10 @@ func (s *StorageService) ReserveMediaInput(ctx context.Context, id string, req p
 func (s *StorageService) SetMediaInputPhase(ctx context.Context, id string, phase protocol.MediaInputPhase) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgStorageSetMediaInputPhase(ctx, exec, phase, id)
-	} else {
-		err = sqliteQ(exec).StorageSetMediaInputPhase(ctx, sqlitegen.StorageSetMediaInputPhaseParams{
-			Phase: string(phase),
-			ID:    id,
-		})
-	}
+	err = sqliteQ(exec).StorageSetMediaInputPhase(ctx, sqlitegen.StorageSetMediaInputPhaseParams{
+		Phase: string(phase),
+		ID:    id,
+	})
 	return wrapErr("update media_input.phase", err)
 }
 
@@ -309,28 +272,20 @@ func (s *StorageService) SetMediaInputHash(ctx context.Context, id, hash string)
 	exec := s.db.writer()
 	ns := sql.NullString{String: hash, Valid: true}
 	var err error
-	if isPostgres(exec) {
-		err = pgStorageSetMediaInputHash(ctx, exec, ns, id)
-	} else {
-		err = sqliteQ(exec).StorageSetMediaInputHash(ctx, sqlitegen.StorageSetMediaInputHashParams{
-			Hash: ns,
-			ID:   id,
-		})
-	}
+	err = sqliteQ(exec).StorageSetMediaInputHash(ctx, sqlitegen.StorageSetMediaInputHashParams{
+		Hash: ns,
+		ID:   id,
+	})
 	return wrapErr("update media_input.hash", err)
 }
 
 func (s *StorageService) MarkMediaInputReady(ctx context.Context, id string, expiresAt int64) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgStorageMarkMediaInputReady(ctx, exec, expiresAt, id)
-	} else {
-		err = sqliteQ(exec).StorageMarkMediaInputReady(ctx, sqlitegen.StorageMarkMediaInputReadyParams{
-			ExpiresAt: expiresAt,
-			ID:        id,
-		})
-	}
+	err = sqliteQ(exec).StorageMarkMediaInputReady(ctx, sqlitegen.StorageMarkMediaInputReadyParams{
+		ExpiresAt: expiresAt,
+		ID:        id,
+	})
 	return wrapErr("storage.mark_media_input_ready", err)
 }
 
@@ -340,11 +295,7 @@ func (s *StorageService) FailUploadingMediaInputs(ctx context.Context) (int64, e
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgStorageFailUploadingMediaInputs(ctx, exec)
-	} else {
-		n, err = sqliteQ(exec).StorageFailUploadingMediaInputs(ctx)
-	}
+	n, err = sqliteQ(exec).StorageFailUploadingMediaInputs(ctx)
 	return n, wrapErr("storage.fail_uploading_media_inputs", err)
 }
 
@@ -354,22 +305,14 @@ func (s *StorageService) MarkMediaInputDeletingIfUnpinned(ctx context.Context, i
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgStorageMarkMediaInputDeletingIfUnpinned(ctx, exec, id)
-	} else {
-		n, err = sqliteQ(exec).StorageMarkMediaInputDeletingIfUnpinned(ctx, id)
-	}
+	n, err = sqliteQ(exec).StorageMarkMediaInputDeletingIfUnpinned(ctx, id)
 	return n > 0, wrapErr("storage.mark_media_input_deleting", err)
 }
 
 func (s *StorageService) DeleteMediaInput(ctx context.Context, id string) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgStorageDeleteMediaInput(ctx, exec, id)
-	} else {
-		err = sqliteQ(exec).StorageDeleteMediaInput(ctx, id)
-	}
+	err = sqliteQ(exec).StorageDeleteMediaInput(ctx, id)
 	return wrapErr("delete media_input", err)
 }
 
@@ -379,24 +322,16 @@ func (s *StorageService) ListSweepableMediaInputIDs(ctx context.Context, nowMs i
 		ids []string
 		err error
 	)
-	if isPostgres(exec) {
-		ids, err = pgStorageListSweepableMediaInputIDs(ctx, exec, nowMs)
-	} else {
-		ids, err = sqliteQ(exec).StorageListSweepableMediaInputIDs(ctx, nowMs)
-	}
+	ids, err = sqliteQ(exec).StorageListSweepableMediaInputIDs(ctx, nowMs)
 	return ids, wrapErr("storage.list_sweepable_media_input_ids", err)
 }
 
 func (s *StorageService) PinMediaInputInTx(ctx context.Context, tx *db.Tx, inputID, holder string) error {
 	var err error
-	if isPostgres(tx) {
-		err = pgStoragePinMediaInput(ctx, tx, inputID, holder)
-	} else {
-		err = sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
-			InputID: inputID,
-			Holder:  holder,
-		})
-	}
+	err = sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
+		InputID: inputID,
+		Holder:  holder,
+	})
 	return wrapErr("storage.pin_media_input", err)
 }
 
@@ -406,19 +341,12 @@ func (s *StorageService) ReleaseMediaInputPins(ctx context.Context, holder strin
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgStorageReleaseMediaInputPins(ctx, exec, holder)
-	} else {
-		n, err = sqliteQ(exec).StorageReleaseMediaInputPins(ctx, holder)
-	}
+	n, err = sqliteQ(exec).StorageReleaseMediaInputPins(ctx, holder)
 	return n, wrapErr("storage.release_media_input_pins", err)
 }
 
 func (s *StorageService) ListAttachmentsOlderThan(ctx context.Context, beforeMs int64) ([]AttachmentAgeRecord, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgStorageListAttachmentsOlderThan(ctx, exec, beforeMs)
-	}
 	rows, err := sqliteQ(exec).StorageListAttachmentsOlderThan(ctx, beforeMs)
 	if err != nil {
 		return nil, wrapErr("storage.list_attachments_older_than", err)
@@ -436,11 +364,7 @@ func (s *StorageService) ListAllAttachmentIDs(ctx context.Context) (map[string]s
 		ids []string
 		err error
 	)
-	if isPostgres(exec) {
-		ids, err = pgStorageListAllAttachmentIDs(ctx, exec)
-	} else {
-		ids, err = sqliteQ(exec).StorageListAllAttachmentIDs(ctx)
-	}
+	ids, err = sqliteQ(exec).StorageListAllAttachmentIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("storage.list_all_attachment_ids", err)
 	}
@@ -456,18 +380,13 @@ func (s *StorageService) ListAllAttachmentIDs(ctx context.Context) (map[string]s
 func (s *StorageService) ListReferencedAttachmentIDs(ctx context.Context) (map[string]struct{}, error) {
 	exec := s.db.reader()
 	referenced := make(map[string]struct{})
-	pg := isPostgres(exec)
 
 	var (
 		hashes []sql.NullString
 		libIDs []string
 		err    error
 	)
-	if pg {
-		hashes, err = pgStorageListMediaInputHashes(ctx, exec)
-	} else {
-		hashes, err = sqliteQ(exec).StorageListMediaInputHashes(ctx)
-	}
+	hashes, err = sqliteQ(exec).StorageListMediaInputHashes(ctx)
 	if err != nil {
 		return nil, wrapErr("storage.list_referenced.media_input", err)
 	}
@@ -477,11 +396,7 @@ func (s *StorageService) ListReferencedAttachmentIDs(ctx context.Context) (map[s
 		}
 	}
 
-	if pg {
-		libIDs, err = pgStorageListActiveLibraryAttachmentIDs(ctx, exec)
-	} else {
-		libIDs, err = sqliteQ(exec).StorageListActiveLibraryAttachmentIDs(ctx)
-	}
+	libIDs, err = sqliteQ(exec).StorageListActiveLibraryAttachmentIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("storage.list_referenced.library", err)
 	}
@@ -524,50 +439,34 @@ func (s *StorageService) ListReferencedAttachmentIDs(ctx context.Context) (map[s
 	}
 
 	if len(unreferenced) > 0 {
-		if pg {
-			if err := pgStorageScanIssueAttachmentRefs(ctx, exec, retainUnreferenced, func() bool { return len(unreferenced) == 0 }); err != nil {
-				return nil, err
-			}
-		} else {
-			rows, err := sqliteQ(exec).StorageListIssueAttachmentRefs(ctx)
-			if err != nil {
-				return nil, wrapErr("storage.list_referenced.issue", err)
-			}
-			for _, r := range rows {
-				retainUnreferenced(r.Attachments, r.Answer.String, r.DeliveryEvidence.String)
-				if len(unreferenced) == 0 {
-					break
-				}
+		rows, err := sqliteQ(exec).StorageListIssueAttachmentRefs(ctx)
+		if err != nil {
+			return nil, wrapErr("storage.list_referenced.issue", err)
+		}
+		for _, r := range rows {
+			retainUnreferenced(r.Attachments, r.Answer.String, r.DeliveryEvidence.String)
+			if len(unreferenced) == 0 {
+				break
 			}
 		}
 	}
 
 	if len(unreferenced) > 0 {
-		if pg {
-			if err := pgStorageScanIssueCommentAttachmentRefs(ctx, exec, retainUnreferenced, func() bool { return len(unreferenced) == 0 }); err != nil {
-				return nil, err
-			}
-		} else {
-			rows, err := sqliteQ(exec).StorageListIssueCommentAttachmentRefs(ctx)
-			if err != nil {
-				return nil, wrapErr("storage.list_referenced.issue_comment", err)
-			}
-			for _, r := range rows {
-				retainUnreferenced(r.Attachments, r.Body)
-				if len(unreferenced) == 0 {
-					break
-				}
+		rows, err := sqliteQ(exec).StorageListIssueCommentAttachmentRefs(ctx)
+		if err != nil {
+			return nil, wrapErr("storage.list_referenced.issue_comment", err)
+		}
+		for _, r := range rows {
+			retainUnreferenced(r.Attachments, r.Body)
+			if len(unreferenced) == 0 {
+				break
 			}
 		}
 	}
 
 	if len(unreferenced) > 0 {
 		var rows []string
-		if pg {
-			rows, err = pgStorageListMediaJobAttachmentRefs(ctx, exec)
-		} else {
-			rows, err = sqliteQ(exec).StorageListMediaJobAttachmentRefs(ctx)
-		}
+		rows, err = sqliteQ(exec).StorageListMediaJobAttachmentRefs(ctx)
 		if err != nil {
 			return nil, wrapErr("storage.list_referenced.media_job", err)
 		}
@@ -580,20 +479,14 @@ func (s *StorageService) ListReferencedAttachmentIDs(ctx context.Context) (map[s
 	}
 
 	if len(unreferenced) > 0 {
-		if pg {
-			if err := pgStorageScanChannelMessageAttachmentRefs(ctx, exec, retainUnreferenced, func() bool { return len(unreferenced) == 0 }); err != nil {
-				return nil, err
-			}
-		} else {
-			rows, err := sqliteQ(exec).StorageListChannelMessageAttachmentRefs(ctx)
-			if err != nil {
-				return nil, wrapErr("storage.list_referenced.channel_message", err)
-			}
-			for _, r := range rows {
-				retainUnreferenced(r.Meta.String, r.Body)
-				if len(unreferenced) == 0 {
-					break
-				}
+		rows, err := sqliteQ(exec).StorageListChannelMessageAttachmentRefs(ctx)
+		if err != nil {
+			return nil, wrapErr("storage.list_referenced.channel_message", err)
+		}
+		for _, r := range rows {
+			retainUnreferenced(r.Meta.String, r.Body)
+			if len(unreferenced) == 0 {
+				break
 			}
 		}
 	}
@@ -606,9 +499,6 @@ func (s *StorageService) DeleteAttachmentsBatch(ctx context.Context, ids []strin
 		return 0, nil
 	}
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		if isPostgres(tx) {
-			return pgStorageDeleteAttachmentsByIDs(ctx, tx, ids)
-		}
 		var total int64
 		for start := 0; start < len(ids); start += defaultInChunkSize {
 			end := min(start+defaultInChunkSize, len(ids))

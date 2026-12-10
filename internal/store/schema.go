@@ -1,5 +1,4 @@
-// Package storesql implements VibeValley's L2 dual-backend SQL persistence adapter
-// (SQLite default + optional PostgreSQL behind `-tags team`).
+// Package store implements VibeValley's L2 SQLite persistence adapter.
 //
 // All 38 SQL table definitions (30 business tables, 2 mechanism tables, 6 durable
 // agent tables) and internal row structures are kept private inside internal/store.

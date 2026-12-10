@@ -5,8 +5,8 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // RemoteService provides dual-backend persistence for paired remote device tokens (`remote_device`).
@@ -64,21 +64,17 @@ func (r remoteDeviceRow) toSummary() (protocol.RemoteDeviceSummary, error) {
 func (s *RemoteService) InsertDevice(ctx context.Context, device protocol.RemoteDeviceSummary, tokenHash string) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgRemoteInsertDevice(ctx, exec, device, tokenHash)
-	} else {
-		err = sqliteQ(exec).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
-			ID:         device.Id,
-			Name:       device.Name,
-			Platform:   string(device.Platform),
-			TokenHash:  tokenHash,
-			Scope:      device.Scope,
-			CreatedAt:  device.CreatedAt,
-			LastSeenAt: nullInt64(device.LastSeenAt),
-			ExpiresAt:  nullInt64(device.ExpiresAt),
-			RevokedAt:  nullInt64(device.RevokedAt),
-		})
-	}
+	err = sqliteQ(exec).RemoteInsertDevice(ctx, sqlitegen.RemoteInsertDeviceParams{
+		ID:         device.Id,
+		Name:       device.Name,
+		Platform:   string(device.Platform),
+		TokenHash:  tokenHash,
+		Scope:      device.Scope,
+		CreatedAt:  device.CreatedAt,
+		LastSeenAt: nullInt64(device.LastSeenAt),
+		ExpiresAt:  nullInt64(device.ExpiresAt),
+		RevokedAt:  nullInt64(device.RevokedAt),
+	})
 	return wrapErr("remote.insert_device", err)
 }
 
@@ -88,14 +84,10 @@ func (s *RemoteService) FindDeviceByTokenHash(ctx context.Context, tokenHash str
 		row remoteDeviceRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgRemoteFindDeviceByTokenHash(ctx, exec, tokenHash)
-	} else {
-		r, e := sqliteQ(exec).RemoteFindDeviceByTokenHash(ctx, tokenHash)
-		err = e
-		if err == nil {
-			row = remoteRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).RemoteFindDeviceByTokenHash(ctx, tokenHash)
+	err = e
+	if err == nil {
+		row = remoteRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -119,14 +111,10 @@ func findRemoteDeviceByID(ctx context.Context, exec db.Executor, id string) (*pr
 		row remoteDeviceRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgRemoteFindDeviceByID(ctx, exec, id)
-	} else {
-		r, e := sqliteQ(exec).RemoteFindDeviceByID(ctx, id)
-		err = e
-		if err == nil {
-			row = remoteRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).RemoteFindDeviceByID(ctx, id)
+	err = e
+	if err == nil {
+		row = remoteRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -144,21 +132,13 @@ func findRemoteDeviceByID(ctx context.Context, exec db.Executor, id string) (*pr
 func (s *RemoteService) ListDevices(ctx context.Context) ([]protocol.RemoteDeviceSummary, error) {
 	exec := s.db.reader()
 	var raw []remoteDeviceRow
-	if isPostgres(exec) {
-		var err error
-		raw, err = pgRemoteListDevices(ctx, exec)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		rows, err := sqliteQ(exec).RemoteListDevices(ctx)
-		if err != nil {
-			return nil, wrapErr("remote.list_devices", err)
-		}
-		raw = make([]remoteDeviceRow, len(rows))
-		for i, r := range rows {
-			raw[i] = remoteRowFromSQLite(r)
-		}
+	rows, err := sqliteQ(exec).RemoteListDevices(ctx)
+	if err != nil {
+		return nil, wrapErr("remote.list_devices", err)
+	}
+	raw = make([]remoteDeviceRow, len(rows))
+	for i, r := range rows {
+		raw[i] = remoteRowFromSQLite(r)
 	}
 	var out []protocol.RemoteDeviceSummary
 	for _, r := range raw {
@@ -175,14 +155,10 @@ func (s *RemoteService) TouchDeviceLastSeen(ctx context.Context, id string, at i
 	exec := s.db.writer()
 	ts := sql.NullInt64{Int64: at, Valid: true}
 	var err error
-	if isPostgres(exec) {
-		err = pgRemoteTouchDeviceLastSeen(ctx, exec, ts, id)
-	} else {
-		err = sqliteQ(exec).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
-			LastSeenAt: ts,
-			ID:         id,
-		})
-	}
+	err = sqliteQ(exec).RemoteTouchDeviceLastSeen(ctx, sqlitegen.RemoteTouchDeviceLastSeenParams{
+		LastSeenAt: ts,
+		ID:         id,
+	})
 	return wrapErr("remote.touch_last_seen", err)
 }
 
@@ -194,16 +170,12 @@ func (s *RemoteService) RotateDeviceToken(ctx context.Context, id, newTokenHash 
 		}
 		exp := sql.NullInt64{Int64: newExpiresAt, Valid: true}
 		seen := sql.NullInt64{Int64: at, Valid: true}
-		if isPostgres(tx) {
-			err = pgRemoteRotateDeviceToken(ctx, tx, newTokenHash, exp, seen, id)
-		} else {
-			err = sqliteQ(tx).RemoteRotateDeviceToken(ctx, sqlitegen.RemoteRotateDeviceTokenParams{
-				TokenHash:  newTokenHash,
-				ExpiresAt:  exp,
-				LastSeenAt: seen,
-				ID:         id,
-			})
-		}
+		err = sqliteQ(tx).RemoteRotateDeviceToken(ctx, sqlitegen.RemoteRotateDeviceTokenParams{
+			TokenHash:  newTokenHash,
+			ExpiresAt:  exp,
+			LastSeenAt: seen,
+			ID:         id,
+		})
 		if err != nil {
 			return nil, wrapErr("remote.rotate_token", err)
 		}
@@ -220,14 +192,10 @@ func (s *RemoteService) RevokeDevice(ctx context.Context, id string, at int64) (
 		}
 		if device.RevokedAt == nil {
 			revoked := sql.NullInt64{Int64: at, Valid: true}
-			if isPostgres(tx) {
-				err = pgRemoteRevokeDevice(ctx, tx, revoked, id)
-			} else {
-				err = sqliteQ(tx).RemoteRevokeDevice(ctx, sqlitegen.RemoteRevokeDeviceParams{
-					RevokedAt: revoked,
-					ID:        id,
-				})
-			}
+			err = sqliteQ(tx).RemoteRevokeDevice(ctx, sqlitegen.RemoteRevokeDeviceParams{
+				RevokedAt: revoked,
+				ID:        id,
+			})
 			if err != nil {
 				return false, wrapErr("remote.revoke_device", err)
 			}

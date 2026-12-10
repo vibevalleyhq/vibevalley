@@ -11,12 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -108,52 +110,69 @@ func Open(cfg Config, clock core.Clock) (Backend, error) {
 		if strings.TrimSpace(cfg.Root) == "" {
 			return nil, errors.New("local storage root must not be empty")
 		}
-		rooted, err := core.NewRootedPath(cfg.Root)
+		absRoot, err := filepath.Abs(cfg.Root)
 		if err != nil {
 			return nil, err
 		}
-		if err := os.MkdirAll(rooted.Root(), 0o755); err != nil {
+		absRoot = filepath.Clean(absRoot)
+		if err := os.MkdirAll(absRoot, 0o755); err != nil {
 			return nil, err
 		}
-		return &LocalFSBackend{root: rooted, clock: clock}, nil
+		canonRoot := absRoot
+		if resolved, err := filepath.EvalSymlinks(absRoot); err == nil {
+			canonRoot = filepath.Clean(resolved)
+		}
+		osRoot, err := os.OpenRoot(canonRoot)
+		if err != nil {
+			return nil, err
+		}
+		return &LocalFSBackend{rootDir: absRoot, root: osRoot, clock: clock}, nil
 	}
 }
 
 // ── LocalFS backend ──────────────────────────────────────────────────────────
 
 type LocalFSBackend struct {
-	root  core.RootedPath
-	clock core.Clock
+	rootDir string
+	root    *os.Root
+	clock   core.Clock
+	tmpSeq  atomic.Uint64
 }
 
 func (l *LocalFSBackend) Kind() Kind { return KindLocalFS }
 
+// Close releases the underlying os.Root directory handle.
+func (l *LocalFSBackend) Close() error {
+	if l == nil || l.root == nil {
+		return nil
+	}
+	return l.root.Close()
+}
+
 // LocalPath resolves key to its rooted on-disk path beneath LocalFSBackend's root directory.
 func (l *LocalFSBackend) LocalPath(key string) (string, error) {
-	_, full, err := l.resolve(key)
-	return full, err
+	_, rel, err := l.resolve(key)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(l.rootDir, rel), nil
 }
 
 // PutStream streams r into a temp file under the destination directory, computes SHA-256
 // on the fly without buffering the whole object in RAM, and atomically renames it into place.
 func (l *LocalFSBackend) PutStream(_ context.Context, key string, r io.Reader, contentType string) (ObjectMeta, error) {
-	norm, full, err := l.resolve(key)
+	norm, rel, err := l.resolve(key)
 	if err != nil {
 		return ObjectMeta{}, err
 	}
-	dir := filepath.Dir(full)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return ObjectMeta{}, err
-	}
-	tmp, err := os.CreateTemp(dir, ".upload-*.tmp")
+	tmp, tmpRel, err := l.createTempFor(rel)
 	if err != nil {
 		return ObjectMeta{}, err
 	}
-	tmpName := tmp.Name()
 	cleanup := true
 	defer func() {
 		if cleanup {
-			_ = os.Remove(tmpName)
+			_ = l.root.Remove(tmpRel)
 		}
 	}()
 
@@ -166,7 +185,7 @@ func (l *LocalFSBackend) PutStream(_ context.Context, key string, r io.Reader, c
 	if closeErr != nil {
 		return ObjectMeta{}, closeErr
 	}
-	if err := os.Rename(tmpName, full); err != nil {
+	if err := l.root.Rename(tmpRel, rel); err != nil {
 		return ObjectMeta{}, err
 	}
 	cleanup = false
@@ -179,26 +198,60 @@ func (l *LocalFSBackend) PutStream(_ context.Context, key string, r io.Reader, c
 	}, nil
 }
 
+func (l *LocalFSBackend) createTempFor(rel string) (*os.File, string, error) {
+	dir := filepath.Dir(rel)
+	if dir != "" && dir != "." {
+		if err := l.root.MkdirAll(dir, 0o755); err != nil {
+			return nil, "", err
+		}
+	}
+	name := fmt.Sprintf(".upload-%d-%d.tmp", os.Getpid(), l.tmpSeq.Add(1))
+	tmpRel := name
+	if dir != "" && dir != "." {
+		tmpRel = filepath.Join(dir, name)
+	}
+	f, err := l.root.OpenFile(tmpRel, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return nil, "", err
+	}
+	return f, tmpRel, nil
+}
+
 func (l *LocalFSBackend) resolve(key string) (string, string, error) {
 	norm, err := NormalizeKey(key)
 	if err != nil {
 		return "", "", err
 	}
-	full, err := l.root.Join(filepath.FromSlash(norm))
-	if err != nil {
-		return "", "", err
-	}
-	return norm, full, nil
+	return norm, filepath.FromSlash(norm), nil
 }
 
 func (l *LocalFSBackend) Put(_ context.Context, key string, data []byte, contentType string) (ObjectMeta, error) {
-	norm, full, err := l.resolve(key)
+	norm, rel, err := l.resolve(key)
 	if err != nil {
 		return ObjectMeta{}, err
 	}
-	if err := core.WriteAtomic(full, data); err != nil {
+	tmp, tmpRel, err := l.createTempFor(rel)
+	if err != nil {
 		return ObjectMeta{}, err
 	}
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = l.root.Remove(tmpRel)
+		}
+	}()
+	_, writeErr := tmp.Write(data)
+	closeErr := tmp.Close()
+	if writeErr != nil {
+		return ObjectMeta{}, writeErr
+	}
+	if closeErr != nil {
+		return ObjectMeta{}, closeErr
+	}
+	if err := l.root.Rename(tmpRel, rel); err != nil {
+		return ObjectMeta{}, err
+	}
+	cleanup = false
 	return ObjectMeta{
 		Key:            norm,
 		Size:           int64(len(data)),
@@ -209,18 +262,23 @@ func (l *LocalFSBackend) Put(_ context.Context, key string, data []byte, content
 }
 
 func (l *LocalFSBackend) Get(_ context.Context, key string) ([]byte, ObjectMeta, bool, error) {
-	norm, full, err := l.resolve(key)
+	norm, rel, err := l.resolve(key)
 	if err != nil {
 		return nil, ObjectMeta{}, false, err
 	}
-	data, err := os.ReadFile(full)
+	f, err := l.root.Open(rel)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ObjectMeta{}, false, nil
 		}
 		return nil, ObjectMeta{}, false, err
 	}
-	info, _ := os.Stat(full)
+	defer func() { _ = f.Close() }()
+	info, _ := f.Stat()
+	data, err := io.ReadAll(f)
+	if err != nil {
+		return nil, ObjectMeta{}, false, err
+	}
 	var lm int64
 	if info != nil {
 		lm = info.ModTime().UnixMilli()
@@ -234,11 +292,11 @@ func (l *LocalFSBackend) Get(_ context.Context, key string) ([]byte, ObjectMeta,
 }
 
 func (l *LocalFSBackend) Open(_ context.Context, key string) (io.ReadSeekCloser, ObjectMeta, bool, error) {
-	norm, full, err := l.resolve(key)
+	norm, rel, err := l.resolve(key)
 	if err != nil {
 		return nil, ObjectMeta{}, false, err
 	}
-	f, err := os.Open(full)
+	f, err := l.root.Open(rel)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil, ObjectMeta{}, false, nil
@@ -258,11 +316,11 @@ func (l *LocalFSBackend) Open(_ context.Context, key string) (io.ReadSeekCloser,
 }
 
 func (l *LocalFSBackend) Head(_ context.Context, key string) (ObjectMeta, bool, error) {
-	norm, full, err := l.resolve(key)
+	norm, rel, err := l.resolve(key)
 	if err != nil {
 		return ObjectMeta{}, false, err
 	}
-	info, err := os.Stat(full)
+	info, err := l.root.Stat(rel)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return ObjectMeta{}, false, nil
@@ -277,11 +335,11 @@ func (l *LocalFSBackend) Head(_ context.Context, key string) (ObjectMeta, bool, 
 }
 
 func (l *LocalFSBackend) Delete(_ context.Context, key string) (bool, error) {
-	_, full, err := l.resolve(key)
+	_, rel, err := l.resolve(key)
 	if err != nil {
 		return false, err
 	}
-	err = os.Remove(full)
+	err = l.root.Remove(rel)
 	if err == nil {
 		return true, nil
 	}
@@ -294,16 +352,11 @@ func (l *LocalFSBackend) Delete(_ context.Context, key string) (bool, error) {
 func (l *LocalFSBackend) List(_ context.Context, prefix string) ([]ObjectMeta, error) {
 	normPrefix := strings.Trim(strings.TrimSpace(strings.ReplaceAll(prefix, "\\", "/")), "/")
 	var out []ObjectMeta
-	err := filepath.WalkDir(l.root.Root(), func(p string, d os.DirEntry, walkErr error) error {
+	err := fs.WalkDir(l.root.FS(), ".", func(p string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil || d.IsDir() {
 			return walkErr
 		}
-		rel, err := filepath.Rel(l.root.Root(), p)
-		if err != nil {
-			return nil
-		}
-		key := filepath.ToSlash(rel)
-		if normPrefix != "" && !strings.HasPrefix(key, normPrefix) {
+		if normPrefix != "" && !strings.HasPrefix(p, normPrefix) {
 			return nil
 		}
 		info, err := d.Info()
@@ -311,7 +364,7 @@ func (l *LocalFSBackend) List(_ context.Context, prefix string) ([]ObjectMeta, e
 			return nil
 		}
 		out = append(out, ObjectMeta{
-			Key:            key,
+			Key:            p,
 			Size:           info.Size(),
 			LastModifiedMS: info.ModTime().UnixMilli(),
 		})

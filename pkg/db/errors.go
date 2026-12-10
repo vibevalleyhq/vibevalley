@@ -7,10 +7,9 @@ import (
 	"strings"
 )
 
-// Sentinel errors for kit/db operations.
+// Sentinel errors for pkg/db operations.
 var (
-	ErrRowNotFound    = errors.New("db: row not found")
-	ErrTeamNotEnabled = errors.New("db: PostgreSQL requires building with -tags team")
+	ErrRowNotFound = errors.New("db: row not found")
 )
 
 // EngineErrorKind classifies pool/configuration errors.
@@ -123,13 +122,9 @@ func IsRevisionConflict(err error) bool {
 	return errors.As(err, &rc)
 }
 
-// sqlStateProvider matches pgconn.PgError without importing pgx in non-team builds.
-type sqlStateProvider interface {
-	SQLState() string
-}
-
 // sqliteCodeProvider matches modernc.org/sqlite.Error without hard-coupling error checks.
 type sqliteCodeProvider interface {
+	error
 	Code() int
 }
 
@@ -141,17 +136,12 @@ const (
 	sqliteLocked               = 6    // SQLITE_LOCKED
 )
 
-// IsUniqueViolation reports whether err represents a SQLite or PostgreSQL unique/PK constraint violation.
+// IsUniqueViolation reports whether err represents a SQLite unique/PK constraint violation.
 func IsUniqueViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	var pg sqlStateProvider
-	if errors.As(err, &pg) && pg.SQLState() == "23505" {
-		return true
-	}
-	var sq sqliteCodeProvider
-	if errors.As(err, &sq) {
+	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
 		code := sq.Code()
 		if code == sqliteConstraintUnique || code == sqliteConstraintPrimaryKey {
 			return true
@@ -159,42 +149,27 @@ func IsUniqueViolation(err error) bool {
 	}
 	msg := strings.ToLower(err.Error())
 	return strings.Contains(msg, "unique constraint failed") ||
-		strings.Contains(msg, "primary key constraint failed") ||
-		strings.Contains(msg, "duplicate key value violates unique constraint")
+		strings.Contains(msg, "primary key constraint failed")
 }
 
-// IsForeignKeyViolation reports whether err represents a SQLite or PostgreSQL foreign key violation.
+// IsForeignKeyViolation reports whether err represents a SQLite foreign key violation.
 func IsForeignKeyViolation(err error) bool {
 	if err == nil {
 		return false
 	}
-	var pg sqlStateProvider
-	if errors.As(err, &pg) && pg.SQLState() == "23503" {
-		return true
-	}
-	var sq sqliteCodeProvider
-	if errors.As(err, &sq) && sq.Code() == sqliteConstraintForeignKey {
+	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok && sq.Code() == sqliteConstraintForeignKey {
 		return true
 	}
 	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "foreign key constraint failed") ||
-		strings.Contains(msg, "violates foreign key constraint")
+	return strings.Contains(msg, "foreign key constraint failed")
 }
 
-// IsBusyOrLocked reports whether err represents a transient SQLite BUSY/LOCKED or Postgres serialization failure.
+// IsBusyOrLocked reports whether err represents a transient SQLite BUSY/LOCKED error.
 func IsBusyOrLocked(err error) bool {
 	if err == nil {
 		return false
 	}
-	var pg sqlStateProvider
-	if errors.As(err, &pg) {
-		st := pg.SQLState()
-		if st == "40001" || st == "40P01" {
-			return true
-		}
-	}
-	var sq sqliteCodeProvider
-	if errors.As(err, &sq) {
+	if sq, ok := errors.AsType[sqliteCodeProvider](err); ok {
 		base := sq.Code() & 0xff
 		if base == sqliteBusy || base == sqliteLocked {
 			return true

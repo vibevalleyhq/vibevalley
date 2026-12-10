@@ -13,7 +13,7 @@ import (
 const (
 	// DefaultCASAttempts is the default retry budget for optimistic-locking CAS transactions.
 	DefaultCASAttempts = 8
-	// MaxSQLBindParams is the conservative SQL bind parameter ceiling shared across SQLite and PostgreSQL.
+	// MaxSQLBindParams is the conservative SQLite SQL bind parameter ceiling.
 	MaxSQLBindParams = db.MaxSQLBindParams
 	// defaultInChunkSize leaves generous headroom for fixed predicates alongside IN lists.
 	defaultInChunkSize = MaxSQLBindParams - 16
@@ -57,41 +57,7 @@ func int64Ptr(v int64) *int64 {
 	return &x
 }
 
-func boolFromDB(v any) (bool, error) {
-	switch x := v.(type) {
-	case bool:
-		return x, nil
-	case int64:
-		return x != 0, nil
-	case int:
-		return x != 0, nil
-	case []byte:
-		s := string(x)
-		return s == "1" || strings.EqualFold(s, "true") || strings.EqualFold(s, "t"), nil
-	case string:
-		return x == "1" || strings.EqualFold(x, "true") || strings.EqualFold(x, "t"), nil
-	default:
-		return false, errCustom(fmt.Sprintf("unexpected boolean SQL value type %T", v))
-	}
-}
-
-// sqlBool scans SQLite 0/1 integers or PostgreSQL booleans cleanly.
-type sqlBool bool
-
-func (b *sqlBool) Scan(src any) error {
-	if src == nil {
-		*b = false
-		return nil
-	}
-	v, err := boolFromDB(src)
-	if err != nil {
-		return err
-	}
-	*b = sqlBool(v)
-	return nil
-}
-
-// parseEnum fails loudly on any corrupt enum string read from SQLite or PostgreSQL.
+// parseEnum fails loudly on any corrupt enum string read from SQLite.
 func parseEnum[T any](kind, raw string, parse func(string) (T, bool)) (T, error) {
 	v, ok := parse(raw)
 	if !ok {

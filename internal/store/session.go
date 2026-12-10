@@ -9,9 +9,9 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/cache"
 	"vibevalley.dev/vibevalley/pkg/db"
-	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 // DefaultMailboxLeaseMs is the default crash-recovery lease duration for claimed session_inbox rows (5 minutes).
@@ -194,11 +194,7 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 			raw sql.NullString
 			err error
 		)
-		if isPostgres(exec) {
-			raw, err = pgSessionLatestSubagentsOne(ctx, exec, ids[0])
-		} else {
-			raw, err = sqliteQ(exec).SessionLatestSubagentsOne(ctx, ids[0])
-		}
+		raw, err = sqliteQ(exec).SessionLatestSubagentsOne(ctx, ids[0])
 		if db.IsNotFound(err) {
 			return out, nil
 		}
@@ -221,11 +217,7 @@ func latestSubagentsForSessionsImpl(ctx context.Context, exec db.Executor, ids [
 			rows []sqlitegen.SessionLatestSubagentsBatchRow
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgSessionLatestSubagentsBatch(ctx, exec, chunk)
-		} else {
-			rows, err = sqliteQ(exec).SessionLatestSubagentsBatch(ctx, chunk)
-		}
+		rows, err = sqliteQ(exec).SessionLatestSubagentsBatch(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("session.latest_subagents.batch", err)
 		}
@@ -249,11 +241,7 @@ func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string,
 		row sqlitegen.Session
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgSessionGetByDeparted(ctx, exec, p)
-	} else {
-		row, err = sqliteQ(exec).SessionGetByDeparted(ctx, p)
-	}
+	row, err = sqliteQ(exec).SessionGetByDeparted(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -316,9 +304,7 @@ func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, 
 		Machine: nullString(s.Machine), Phase: phaseJSON, Departed: departed,
 		Mode: nullString(modeStr), OwnerType: nullString(ownerType), OwnerID: nullString(ownerID),
 	}
-	if isPostgres(exec) {
-		err = pgSessionUpsert(ctx, exec, p, s.Subject != nil)
-	} else if s.Subject != nil {
+	if s.Subject != nil {
 		err = sqliteQ(exec).SessionUpsertWithOwner(ctx, sqlitegen.SessionUpsertWithOwnerParams(p))
 	} else {
 		err = sqliteQ(exec).SessionUpsert(ctx, p)
@@ -333,11 +319,7 @@ func setSessionOwnerImpl(ctx context.Context, exec db.Executor, sessionID, owner
 		ID:        sessionID,
 	}
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionSetOwner(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).SessionSetOwner(ctx, p)
-	}
+	err = sqliteQ(exec).SessionSetOwner(ctx, p)
 	return wrapErr("session.set_owner", err)
 }
 
@@ -350,13 +332,9 @@ func getManySessionsImpl(ctx context.Context, exec db.Executor, ids []string, de
 			rows []sqlitegen.Session
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgSessionGetManyByDeparted(ctx, exec, departed, chunk)
-		} else {
-			rows, err = sqliteQ(exec).SessionGetManyByDeparted(ctx, sqlitegen.SessionGetManyByDepartedParams{
-				Departed: departed, Ids: chunk,
-			})
-		}
+		rows, err = sqliteQ(exec).SessionGetManyByDeparted(ctx, sqlitegen.SessionGetManyByDepartedParams{
+			Departed: departed, Ids: chunk,
+		})
 		if err != nil {
 			return nil, wrapErr("session.get_many", err)
 		}
@@ -457,11 +435,7 @@ func (s *SessionService) OwnerOf(ctx context.Context, sessionID string) (*Sessio
 		r   sqlitegen.SessionGetOwnerRow
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgSessionGetOwner(ctx, exec, sessionID)
-	} else {
-		r, err = sqliteQ(exec).SessionGetOwner(ctx, sessionID)
-	}
+	r, err = sqliteQ(exec).SessionGetOwner(ctx, sessionID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -480,11 +454,7 @@ func (s *SessionService) ListIssueOwnedSessionIDs(ctx context.Context) ([]Sessio
 		rows []sqlitegen.SessionListIssueOwnedIDsRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionListIssueOwnedIDs(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).SessionListIssueOwnedIDs(ctx)
-	}
+	rows, err = sqliteQ(exec).SessionListIssueOwnedIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.list_issue_owned_session_ids", err)
 	}
@@ -504,10 +474,6 @@ func (s *SessionService) IDsForIssueOwners(ctx context.Context, issueIDs []strin
 	}
 	exec := s.db.reader()
 	return queryChunked(issueIDs, func(chunk []string) ([]string, error) {
-		if isPostgres(exec) {
-			part, err := pgSessionIDsForIssueOwners(ctx, exec, chunk)
-			return part, wrapErr("session.ids_for_issue_owners", err)
-		}
 		nullIDs := make([]sql.NullString, len(chunk))
 		for i, id := range chunk {
 			nullIDs[i] = sql.NullString{String: id, Valid: true}
@@ -527,11 +493,7 @@ func (s *SessionService) ListByOwner(ctx context.Context, ownerType, ownerID str
 		raw []sqlitegen.Session
 		err error
 	)
-	if isPostgres(exec) {
-		raw, err = pgSessionListByOwner(ctx, exec, p)
-	} else {
-		raw, err = sqliteQ(exec).SessionListByOwner(ctx, p)
-	}
+	raw, err = sqliteQ(exec).SessionListByOwner(ctx, p)
 	if err != nil {
 		return nil, wrapErr("session.list_by_owner", err)
 	}
@@ -544,11 +506,7 @@ func (s *SessionService) PutSubagentsInTx(ctx context.Context, tx *db.Tx, summar
 		return wrapErr("session.put_subagents.encode", err)
 	}
 	p := sqlitegen.SessionPutSubagentsParams{SubagentSummary: sql.NullString{String: encoded, Valid: true}, ID: summary.Run}
-	if isPostgres(tx) {
-		err = pgSessionPutSubagents(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).SessionPutSubagents(ctx, p)
-	}
+	err = sqliteQ(tx).SessionPutSubagents(ctx, p)
 	if err == nil {
 		s.subagentCache.clearAll()
 		tx.OnCommit(func() { s.subagentCache.clearAll() })
@@ -577,11 +535,7 @@ func (s *SessionService) Config(ctx context.Context, id string) (*SessionConfig,
 		r   sqlitegen.SessionGetConfigRow
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgSessionGetConfig(ctx, exec, id)
-	} else {
-		r, err = sqliteQ(exec).SessionGetConfig(ctx, id)
-	}
+	r, err = sqliteQ(exec).SessionGetConfig(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -601,11 +555,7 @@ func (s *SessionService) Configs(ctx context.Context) (map[string]SessionConfig,
 		rows []sqlitegen.SessionListConfigsRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionListConfigs(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).SessionListConfigs(ctx)
-	}
+	rows, err = sqliteQ(exec).SessionListConfigs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.configs", err)
 	}
@@ -634,11 +584,7 @@ func (s *SessionService) PutConfig(ctx context.Context, id string, cfg SessionCo
 	}
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionPutConfig(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).SessionPutConfig(ctx, p)
-	}
+	err = sqliteQ(exec).SessionPutConfig(ctx, p)
 	return wrapErr("session.put_config", err)
 }
 
@@ -647,11 +593,7 @@ func extrasImpl(ctx context.Context, exec db.Executor) (map[string]SessionExtra,
 		rows []sqlitegen.SessionListExtrasRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionListExtras(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).SessionListExtras(ctx)
-	}
+	rows, err = sqliteQ(exec).SessionListExtras(ctx)
 	if err != nil {
 		return nil, wrapErr("session.extras", err)
 	}
@@ -672,11 +614,7 @@ func (s *SessionService) ExtrasInTx(ctx context.Context, tx *db.Tx) (map[string]
 func putExtraImpl(ctx context.Context, exec db.Executor, sessionID string, extra SessionExtra) error {
 	p := sqlitegen.SessionPutExtraParams{AgentSession: nullString(extra.AgentSession), Run: nullString(extra.Run), ID: sessionID}
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionPutExtra(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).SessionPutExtra(ctx, p)
-	}
+	err = sqliteQ(exec).SessionPutExtra(ctx, p)
 	return wrapErr("session.put_extra", err)
 }
 
@@ -689,11 +627,7 @@ func (s *SessionService) PutExtraInTx(ctx context.Context, tx *db.Tx, sessionID 
 
 func removeExtraImpl(ctx context.Context, exec db.Executor, sessionID string) error {
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionRemoveExtra(ctx, exec, sessionID)
-	} else {
-		err = sqliteQ(exec).SessionRemoveExtra(ctx, sessionID)
-	}
+	err = sqliteQ(exec).SessionRemoveExtra(ctx, sessionID)
 	return wrapErr("session.remove_extra", err)
 }
 
@@ -707,11 +641,7 @@ func (s *SessionService) RemoveExtraInTx(ctx context.Context, tx *db.Tx, session
 func (s *SessionService) ClearRunInTx(ctx context.Context, tx *db.Tx, sessionID, runID string) error {
 	p := sqlitegen.SessionClearRunParams{ID: sessionID, Run: sql.NullString{String: runID, Valid: true}}
 	var err error
-	if isPostgres(tx) {
-		err = pgSessionClearRun(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).SessionClearRun(ctx, p)
-	}
+	err = sqliteQ(tx).SessionClearRun(ctx, p)
 	return wrapErr("session.clear_run", err)
 }
 
@@ -721,11 +651,7 @@ func (s *SessionService) ActiveRunInTx(ctx context.Context, tx *db.Tx, sessionID
 		AgentSession: sql.NullString{String: root, Valid: true},
 	}
 	var err error
-	if isPostgres(tx) {
-		err = pgSessionHasActiveRun(ctx, tx, p)
-	} else {
-		_, err = sqliteQ(tx).SessionHasActiveRun(ctx, p)
-	}
+	_, err = sqliteQ(tx).SessionHasActiveRun(ctx, p)
 	if db.IsNotFound(err) {
 		return false, nil
 	}
@@ -740,11 +666,7 @@ func findRunImpl(ctx context.Context, exec db.Executor, id string) (*protocol.Ru
 		r   sqlitegen.SessionRun
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgSessionGetRun(ctx, exec, id)
-	} else {
-		r, err = sqliteQ(exec).SessionGetRun(ctx, id)
-	}
+	r, err = sqliteQ(exec).SessionGetRun(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -775,11 +697,7 @@ func (s *SessionService) RunsForSessions(ctx context.Context, sessionIDs []strin
 			rows []sqlitegen.SessionRun
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgSessionListRunsForSessions(ctx, exec, chunk)
-		} else {
-			rows, err = sqliteQ(exec).SessionListRunsForSessions(ctx, chunk)
-		}
+		rows, err = sqliteQ(exec).SessionListRunsForSessions(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("session.runs_for_sessions", err)
 		}
@@ -840,11 +758,7 @@ func (s *SessionService) PutRunInTx(ctx context.Context, tx *db.Tx, r protocol.R
 		Summary: r.Summary, Spent: spentJSON, NeedsReconciliation: r.NeedsReconciliation,
 		Fix: nullString(fixStr),
 	}
-	if isPostgres(tx) {
-		err = pgSessionUpsertRun(ctx, tx, p)
-	} else {
-		err = sqliteQ(tx).SessionUpsertRun(ctx, p)
-	}
+	err = sqliteQ(tx).SessionUpsertRun(ctx, p)
 	if err == nil {
 		s.subagentCache.invalidate(r.Session)
 		sid := r.Session
@@ -861,11 +775,7 @@ func (s *SessionService) SetRunPgid(ctx context.Context, runID string, pgid *uin
 	p := sqlitegen.SessionSetRunPgidParams{Pgid: val, ID: runID}
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionSetRunPgid(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).SessionSetRunPgid(ctx, p)
-	}
+	err = sqliteQ(exec).SessionSetRunPgid(ctx, p)
 	return wrapErr("update session_run.pgid", err)
 }
 
@@ -875,11 +785,7 @@ func (s *SessionService) ActiveRunPgids(ctx context.Context) ([]RunPgid, error) 
 		rows []sqlitegen.SessionListActiveRunPgidsRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionListActiveRunPgids(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).SessionListActiveRunPgids(ctx)
-	}
+	rows, err = sqliteQ(exec).SessionListActiveRunPgids(ctx)
 	if err != nil {
 		return nil, wrapErr("session.active_run_pgids", err)
 	}
@@ -999,12 +905,6 @@ func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []Session
 	}
 
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
-		if isPostgres(tx) {
-			if err := pgSessionUpsertEvents(ctx, tx, rows); err != nil {
-				return struct{}{}, wrapErr("session.upsert_events", err)
-			}
-			return struct{}{}, nil
-		}
 		q := sqliteQ(tx)
 		for _, r := range rows {
 			if err := q.SessionUpsertEvent(ctx, r); err != nil {
@@ -1025,11 +925,7 @@ func (s *SessionService) UpsertEventsBatch(ctx context.Context, writes []Session
 func (s *SessionService) DeleteEvents(ctx context.Context, sessionID string) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionDeleteEvents(ctx, exec, sessionID)
-	} else {
-		err = sqliteQ(exec).SessionDeleteEvents(ctx, sessionID)
-	}
+	err = sqliteQ(exec).SessionDeleteEvents(ctx, sessionID)
 	if err != nil {
 		return wrapErr("session.delete_events", err)
 	}
@@ -1043,11 +939,7 @@ func (s *SessionService) MaxEventSeq(ctx context.Context, sessionID string) (int
 		maxSeq int64
 		err    error
 	)
-	if isPostgres(exec) {
-		maxSeq, err = pgSessionMaxEventSeq(ctx, exec, sessionID)
-	} else {
-		maxSeq, err = sqliteQ(exec).SessionMaxEventSeq(ctx, sessionID)
-	}
+	maxSeq, err = sqliteQ(exec).SessionMaxEventSeq(ctx, sessionID)
 	if err != nil {
 		return 0, wrapErr("session.max_event_seq", err)
 	}
@@ -1078,27 +970,23 @@ func (s *SessionService) listEventsDesc(ctx context.Context, sessionID, runID st
 		payloads []string
 		err      error
 	)
-	if isPostgres(exec) {
-		payloads, err = pgSessionListEventsDesc(ctx, exec, sessionID, runID, beforeSeq, limit)
-	} else {
-		q := sqliteQ(exec)
-		lim := int64(limit)
-		switch {
-		case runID != "" && beforeSeq != nil:
-			payloads, err = q.SessionListEventsBeforeByRun(ctx, sqlitegen.SessionListEventsBeforeByRunParams{
-				SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Seq: *beforeSeq, Limit: lim,
-			})
-		case runID != "":
-			payloads, err = q.SessionListEventsTailByRun(ctx, sqlitegen.SessionListEventsTailByRunParams{
-				SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Limit: lim,
-			})
-		case beforeSeq != nil:
-			payloads, err = q.SessionListEventsBefore(ctx, sqlitegen.SessionListEventsBeforeParams{
-				SessionID: sessionID, Seq: *beforeSeq, Limit: lim,
-			})
-		default:
-			payloads, err = q.SessionListEventsTail(ctx, sqlitegen.SessionListEventsTailParams{SessionID: sessionID, Limit: lim})
-		}
+	q := sqliteQ(exec)
+	lim := int64(limit)
+	switch {
+	case runID != "" && beforeSeq != nil:
+		payloads, err = q.SessionListEventsBeforeByRun(ctx, sqlitegen.SessionListEventsBeforeByRunParams{
+			SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Seq: *beforeSeq, Limit: lim,
+		})
+	case runID != "":
+		payloads, err = q.SessionListEventsTailByRun(ctx, sqlitegen.SessionListEventsTailByRunParams{
+			SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Limit: lim,
+		})
+	case beforeSeq != nil:
+		payloads, err = q.SessionListEventsBefore(ctx, sqlitegen.SessionListEventsBeforeParams{
+			SessionID: sessionID, Seq: *beforeSeq, Limit: lim,
+		})
+	default:
+		payloads, err = q.SessionListEventsTail(ctx, sqlitegen.SessionListEventsTailParams{SessionID: sessionID, Limit: lim})
 	}
 	if err != nil {
 		return nil, wrapErr("session.list_events_desc", err)
@@ -1129,20 +1017,16 @@ func (s *SessionService) ListEventsAfter(ctx context.Context, sessionID, runID s
 		payloads []string
 		err      error
 	)
-	if isPostgres(exec) {
-		payloads, err = pgSessionListEventsAfter(ctx, exec, sessionID, runID, afterSeq, limit)
+	q := sqliteQ(exec)
+	lim := int64(limit)
+	if runID != "" {
+		payloads, err = q.SessionListEventsAfterByRun(ctx, sqlitegen.SessionListEventsAfterByRunParams{
+			SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Seq: afterSeq, Limit: lim,
+		})
 	} else {
-		q := sqliteQ(exec)
-		lim := int64(limit)
-		if runID != "" {
-			payloads, err = q.SessionListEventsAfterByRun(ctx, sqlitegen.SessionListEventsAfterByRunParams{
-				SessionID: sessionID, RunID: sql.NullString{String: runID, Valid: true}, Seq: afterSeq, Limit: lim,
-			})
-		} else {
-			payloads, err = q.SessionListEventsAfter(ctx, sqlitegen.SessionListEventsAfterParams{
-				SessionID: sessionID, Seq: afterSeq, Limit: lim,
-			})
-		}
+		payloads, err = q.SessionListEventsAfter(ctx, sqlitegen.SessionListEventsAfterParams{
+			SessionID: sessionID, Seq: afterSeq, Limit: lim,
+		})
 	}
 	if err != nil {
 		return nil, wrapErr("session.list_events_after", err)
@@ -1154,39 +1038,30 @@ func (s *SessionService) ListEventsAfter(ctx context.Context, sessionID, runID s
 // (optionally strictly before beforeSeq), bounded by maxEvents, together with whether earlier events exist.
 func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID string, beforeSeq *int64, recentRuns, maxEvents int) ([]protocol.SessionEvent, bool, error) {
 	exec := s.db.reader()
-	pg := isPostgres(exec)
 	runCap := min(max(recentRuns, 1), 50)
 	eventCap := min(max(maxEvents, 1), 2000)
 
 	var spanMins []int64
-	if pg {
-		var err error
-		spanMins, err = pgSessionListRecentRunSpanMins(ctx, exec, sessionID, beforeSeq, int32(runCap+1))
+	q := sqliteQ(exec)
+	if beforeSeq != nil {
+		rows, err := q.SessionListRecentRunSpansBefore(ctx, sqlitegen.SessionListRecentRunSpansBeforeParams{
+			SessionID: sessionID, Seq: *beforeSeq, Limit: int64(runCap + 1),
+		})
 		if err != nil {
 			return nil, false, wrapErr("session.list_events_recent_runs.runs", err)
 		}
+		for _, r := range rows {
+			spanMins = append(spanMins, r.MinSeq)
+		}
 	} else {
-		q := sqliteQ(exec)
-		if beforeSeq != nil {
-			rows, err := q.SessionListRecentRunSpansBefore(ctx, sqlitegen.SessionListRecentRunSpansBeforeParams{
-				SessionID: sessionID, Seq: *beforeSeq, Limit: int64(runCap + 1),
-			})
-			if err != nil {
-				return nil, false, wrapErr("session.list_events_recent_runs.runs", err)
-			}
-			for _, r := range rows {
-				spanMins = append(spanMins, r.MinSeq)
-			}
-		} else {
-			rows, err := q.SessionListRecentRunSpans(ctx, sqlitegen.SessionListRecentRunSpansParams{
-				SessionID: sessionID, Limit: int64(runCap + 1),
-			})
-			if err != nil {
-				return nil, false, wrapErr("session.list_events_recent_runs.runs", err)
-			}
-			for _, r := range rows {
-				spanMins = append(spanMins, r.MinSeq)
-			}
+		rows, err := q.SessionListRecentRunSpans(ctx, sqlitegen.SessionListRecentRunSpansParams{
+			SessionID: sessionID, Limit: int64(runCap + 1),
+		})
+		if err != nil {
+			return nil, false, wrapErr("session.list_events_recent_runs.runs", err)
+		}
+		for _, r := range rows {
+			spanMins = append(spanMins, r.MinSeq)
 		}
 	}
 
@@ -1215,19 +1090,15 @@ func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID str
 		payloads []string
 		err      error
 	)
-	if pg {
-		payloads, err = pgSessionListEventsRangeOrFromDesc(ctx, exec, sessionID, minSeq, beforeSeq, int32(eventCap+1))
+	q = sqliteQ(exec)
+	if beforeSeq != nil {
+		payloads, err = q.SessionListEventsRangeDesc(ctx, sqlitegen.SessionListEventsRangeDescParams{
+			SessionID: sessionID, Seq: minSeq, Seq_2: *beforeSeq, Limit: int64(eventCap + 1),
+		})
 	} else {
-		q := sqliteQ(exec)
-		if beforeSeq != nil {
-			payloads, err = q.SessionListEventsRangeDesc(ctx, sqlitegen.SessionListEventsRangeDescParams{
-				SessionID: sessionID, Seq: minSeq, Seq_2: *beforeSeq, Limit: int64(eventCap + 1),
-			})
-		} else {
-			payloads, err = q.SessionListEventsFromSeqDesc(ctx, sqlitegen.SessionListEventsFromSeqDescParams{
-				SessionID: sessionID, Seq: minSeq, Limit: int64(eventCap + 1),
-			})
-		}
+		payloads, err = q.SessionListEventsFromSeqDesc(ctx, sqlitegen.SessionListEventsFromSeqDescParams{
+			SessionID: sessionID, Seq: minSeq, Limit: int64(eventCap + 1),
+		})
 	}
 	if err != nil {
 		return nil, false, wrapErr("session.list_events_recent_runs.events", err)
@@ -1248,11 +1119,7 @@ func (s *SessionService) ListEventsRecentRuns(ctx context.Context, sessionID str
 	if !hasMore && len(events) > 0 {
 		op := sqlitegen.SessionHasOlderEventParams{SessionID: sessionID, Seq: events[0].Seq}
 		var olderErr error
-		if pg {
-			olderErr = pgSessionHasOlderEvent(ctx, exec, op)
-		} else {
-			_, olderErr = sqliteQ(exec).SessionHasOlderEvent(ctx, op)
-		}
+		_, olderErr = sqliteQ(exec).SessionHasOlderEvent(ctx, op)
 		if olderErr == nil {
 			hasMore = true
 		} else if !db.IsNotFound(olderErr) {
@@ -1280,11 +1147,7 @@ func (s *SessionService) TelemetryForSession(ctx context.Context, sessionID stri
 		payloads []string
 		err      error
 	)
-	if isPostgres(exec) {
-		payloads, err = pgSessionListTelemetryEvents(ctx, exec, sessionID)
-	} else {
-		payloads, err = sqliteQ(exec).SessionListTelemetryEvents(ctx, sessionID)
-	}
+	payloads, err = sqliteQ(exec).SessionListTelemetryEvents(ctx, sessionID)
 	if err != nil {
 		return nil, wrapErr("session.telemetry_for_session", err)
 	}
@@ -1338,11 +1201,7 @@ func (s *SessionService) TelemetryBySessionFor(ctx context.Context, sessionIDs [
 			rows []sqlitegen.SessionListTelemetryEventsForSessionsRow
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgSessionListTelemetryEventsForSessions(ctx, exec, chunk)
-		} else {
-			rows, err = sqliteQ(exec).SessionListTelemetryEventsForSessions(ctx, chunk)
-		}
+		rows, err = sqliteQ(exec).SessionListTelemetryEventsForSessions(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("session.telemetry_by_session", err)
 		}
@@ -1387,11 +1246,7 @@ func (s *SessionService) TelemetryBySession(ctx context.Context) (map[string]pro
 		activeIDs []string
 		err       error
 	)
-	if isPostgres(exec) {
-		activeIDs, err = pgSessionListActiveIDs(ctx, exec)
-	} else {
-		activeIDs, err = sqliteQ(exec).SessionListActiveIDs(ctx)
-	}
+	activeIDs, err = sqliteQ(exec).SessionListActiveIDs(ctx)
 	if err != nil {
 		return nil, wrapErr("session.telemetry_by_session.ids", err)
 	}
@@ -1409,11 +1264,7 @@ func latestRunEndedBySession(ctx context.Context, exec db.Executor, sessionIDs [
 			rows []sqlitegen.SessionListRunTimestampsForSessionsRow
 			err  error
 		)
-		if isPostgres(exec) {
-			rows, err = pgSessionListRunTimestampsForSessions(ctx, exec, chunk)
-		} else {
-			rows, err = sqliteQ(exec).SessionListRunTimestampsForSessions(ctx, chunk)
-		}
+		rows, err = sqliteQ(exec).SessionListRunTimestampsForSessions(ctx, chunk)
 		if err != nil {
 			return nil, wrapErr("session.latest_run_ended", err)
 		}
@@ -1432,20 +1283,15 @@ func latestRunEndedBySession(ctx context.Context, exec db.Executor, sessionIDs [
 
 func deleteEventsBySeqsChunked(ctx context.Context, tx *db.Tx, sid string, seqs []int64, errOp string) (int64, error) {
 	var total int64
-	pg := isPostgres(tx)
 	for start := 0; start < len(seqs); start += defaultInChunkSize {
 		chunk := seqs[start:min(start+defaultInChunkSize, len(seqs))]
 		var (
 			n   int64
 			err error
 		)
-		if pg {
-			n, err = pgSessionDeleteEventsBySeqs(ctx, tx, sid, chunk)
-		} else {
-			n, err = sqliteQ(tx).SessionDeleteEventsBySeqs(ctx, sqlitegen.SessionDeleteEventsBySeqsParams{
-				SessionID: sid, Seqs: chunk,
-			})
-		}
+		n, err = sqliteQ(tx).SessionDeleteEventsBySeqs(ctx, sqlitegen.SessionDeleteEventsBySeqsParams{
+			SessionID: sid, Seqs: chunk,
+		})
 		if err != nil {
 			return total, wrapErr(errOp, err)
 		}
@@ -1463,16 +1309,11 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 		sessions []string
 	}
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (pruneRes, error) {
-		pg := isPostgres(tx)
 		var (
 			departed []sqlitegen.SessionListDepartedHiredAtRow
 			err      error
 		)
-		if pg {
-			departed, err = pgSessionListDepartedHiredAt(ctx, tx)
-		} else {
-			departed, err = sqliteQ(tx).SessionListDepartedHiredAt(ctx)
-		}
+		departed, err = sqliteQ(tx).SessionListDepartedHiredAt(ctx)
 		if err != nil {
 			return pruneRes{}, wrapErr("session.prune_departed.select", err)
 		}
@@ -1510,13 +1351,9 @@ func (s *SessionService) PruneDepartedEventsBatch(ctx context.Context, beforeMs,
 				rows []sqlitegen.SessionListEventKeysForSessionsRow
 				err  error
 			)
-			if pg {
-				rows, err = pgSessionListEventKeysForSessions(ctx, tx, chunk, remaining)
-			} else {
-				rows, err = sqliteQ(tx).SessionListEventKeysForSessions(ctx, sqlitegen.SessionListEventKeysForSessionsParams{
-					SessionIds: chunk, Limit: remaining,
-				})
-			}
+			rows, err = sqliteQ(tx).SessionListEventKeysForSessions(ctx, sqlitegen.SessionListEventKeysForSessionsParams{
+				SessionIds: chunk, Limit: remaining,
+			})
 			if err != nil {
 				return pruneRes{}, wrapErr("session.prune_departed.events", err)
 			}
@@ -1563,13 +1400,9 @@ func (s *SessionService) PruneExcessActiveEventsBatch(ctx context.Context, keepP
 			rows []sqlitegen.SessionListExcessEventKeysRow
 			err  error
 		)
-		if isPostgres(tx) {
-			rows, err = pgSessionListExcessEventKeys(ctx, tx, keepPerSession, limit)
-		} else {
-			rows, err = sqliteQ(tx).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
-				KeepPerSession: keepPerSession, BatchLimit: limit,
-			})
-		}
+		rows, err = sqliteQ(tx).SessionListExcessEventKeys(ctx, sqlitegen.SessionListExcessEventKeysParams{
+			KeepPerSession: keepPerSession, BatchLimit: limit,
+		})
 		if err != nil {
 			return pruneRes{}, wrapErr("session.prune_excess.select", err)
 		}
@@ -1601,11 +1434,7 @@ func (s *SessionService) ListLiveOrRecentSessionIDs(ctx context.Context, cutoffM
 		rows []sqlitegen.SessionListAllDepartedHiredAtRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionListAllDepartedHiredAt(ctx, exec)
-	} else {
-		rows, err = sqliteQ(exec).SessionListAllDepartedHiredAt(ctx)
-	}
+	rows, err = sqliteQ(exec).SessionListAllDepartedHiredAt(ctx)
 	if err != nil {
 		return nil, wrapErr("session.list_live_or_recent", err)
 	}

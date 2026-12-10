@@ -6,8 +6,8 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // MediaService provides dual-backend persistence for media library items (`media_library_item`)
@@ -57,9 +57,6 @@ func mediaBoolToInt64(b bool) int64 {
 }
 
 func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*MediaJobRow, error) {
-	if isPostgres(exec) {
-		return pgMediaFindJob(ctx, exec, id)
-	}
 	r, err := sqliteQ(exec).MediaFindJob(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -73,26 +70,19 @@ func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*MediaJ
 
 func saveMediaJobImpl(ctx context.Context, exec db.Executor, row MediaJobRow) error {
 	var err error
-	if isPostgres(exec) {
-		err = pgMediaSaveJob(ctx, exec, row)
-	} else {
-		err = sqliteQ(exec).MediaSaveJob(ctx, sqlitegen.MediaSaveJobParams{
-			ID:        row.ID,
-			Kind:      row.Kind,
-			Phase:     row.Phase,
-			Data:      row.Data,
-			CreatedAt: row.CreatedAt,
-			UpdatedAt: row.UpdatedAt,
-		})
-	}
+	err = sqliteQ(exec).MediaSaveJob(ctx, sqlitegen.MediaSaveJobParams{
+		ID:        row.ID,
+		Kind:      row.Kind,
+		Phase:     row.Phase,
+		Data:      row.Data,
+		CreatedAt: row.CreatedAt,
+		UpdatedAt: row.UpdatedAt,
+	})
 	return wrapErr("media.save_job", err)
 }
 
 func (s *MediaService) FindLibraryItem(ctx context.Context, attachmentID string) (*protocol.LibraryItem, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgMediaFindLibraryItem(ctx, exec, attachmentID)
-	}
 	r, err := sqliteQ(exec).MediaFindLibraryItem(ctx, attachmentID)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -114,17 +104,13 @@ func (s *MediaService) KeepLibraryItem(ctx context.Context, attachmentID string,
 		return wrapErr("media.keep_library_item", err)
 	}
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		err = pgMediaKeepLibraryItem(ctx, exec, attachmentID, string(origin.Kind), originJSON, at)
-	} else {
-		err = sqliteQ(exec).MediaKeepLibraryItem(ctx, sqlitegen.MediaKeepLibraryItemParams{
-			AttachmentID: attachmentID,
-			Kind:         string(origin.Kind),
-			Origin:       originJSON,
-			AddedAt:      at,
-			LastAt:       at,
-		})
-	}
+	err = sqliteQ(exec).MediaKeepLibraryItem(ctx, sqlitegen.MediaKeepLibraryItemParams{
+		AttachmentID: attachmentID,
+		Kind:         string(origin.Kind),
+		Origin:       originJSON,
+		AddedAt:      at,
+		LastAt:       at,
+	})
 	return wrapErr("media.keep_library_item", err)
 }
 
@@ -136,18 +122,14 @@ func (s *MediaService) RecordGeneratedLibraryItem(ctx context.Context, attachmen
 	}
 	exec := s.db.writer()
 	srcJob := sql.NullString{String: sourceJobID, Valid: true}
-	if isPostgres(exec) {
-		err = pgMediaRecordGeneratedLibraryItem(ctx, exec, attachmentID, string(origin.Kind), originJSON, at, srcJob)
-	} else {
-		err = sqliteQ(exec).MediaRecordGeneratedLibraryItem(ctx, sqlitegen.MediaRecordGeneratedLibraryItemParams{
-			AttachmentID: attachmentID,
-			Kind:         string(origin.Kind),
-			Origin:       originJSON,
-			AddedAt:      at,
-			LastAt:       at,
-			SourceJobID:  srcJob,
-		})
-	}
+	err = sqliteQ(exec).MediaRecordGeneratedLibraryItem(ctx, sqlitegen.MediaRecordGeneratedLibraryItemParams{
+		AttachmentID: attachmentID,
+		Kind:         string(origin.Kind),
+		Origin:       originJSON,
+		AddedAt:      at,
+		LastAt:       at,
+		SourceJobID:  srcJob,
+	})
 	return wrapErr("media.record_generated_library_item", err)
 }
 
@@ -177,10 +159,6 @@ func (s *MediaService) ListLibraryItems(ctx context.Context, req protocol.Librar
 	sortOrder := protocol.LibrarySortRecent
 	if req.Sort != nil {
 		sortOrder = *req.Sort
-	}
-
-	if isPostgres(exec) {
-		return pgMediaListLibraryItems(ctx, exec, filterOrigin, originStr, filterType, fileType, fileTypePrefix, text, sortOrder, limit)
 	}
 
 	if text != "" {
@@ -283,22 +261,14 @@ func (s *MediaService) RemoveLibraryItem(ctx context.Context, attachmentID strin
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		removedAt := sql.NullInt64{Int64: at, Valid: true}
 		var err error
-		if isPostgres(tx) {
-			err = pgMediaSoftRemoveLibraryItem(ctx, tx, removedAt, attachmentID)
-		} else {
-			err = sqliteQ(tx).MediaSoftRemoveLibraryItem(ctx, sqlitegen.MediaSoftRemoveLibraryItemParams{
-				RemovedAt:    removedAt,
-				AttachmentID: attachmentID,
-			})
-		}
+		err = sqliteQ(tx).MediaSoftRemoveLibraryItem(ctx, sqlitegen.MediaSoftRemoveLibraryItemParams{
+			RemovedAt:    removedAt,
+			AttachmentID: attachmentID,
+		})
 		if err != nil {
 			return struct{}{}, wrapErr("media.remove_library_item.soft", err)
 		}
-		if isPostgres(tx) {
-			err = pgMediaHardDeleteLibraryItem(ctx, tx, attachmentID)
-		} else {
-			err = sqliteQ(tx).MediaHardDeleteLibraryItem(ctx, attachmentID)
-		}
+		err = sqliteQ(tx).MediaHardDeleteLibraryItem(ctx, attachmentID)
 		return struct{}{}, wrapErr("media.remove_library_item.hard", err)
 	})
 	return err
@@ -320,19 +290,12 @@ func (s *MediaService) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, pha
 		n   int64
 		err error
 	)
-	if isPostgres(tx) {
-		n, err = pgMediaCountJobsInPhases(ctx, tx, phases)
-	} else {
-		n, err = sqliteQ(tx).MediaCountJobsInPhases(ctx, phases)
-	}
+	n, err = sqliteQ(tx).MediaCountJobsInPhases(ctx, phases)
 	return n, wrapErr("media.count_jobs_in_phases", err)
 }
 
 func (s *MediaService) ListRecentJobs(ctx context.Context, limit int) ([]MediaJobRow, error) {
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgMediaListRecentJobs(ctx, exec, limit)
-	}
 	rows, err := sqliteQ(exec).MediaListRecentJobs(ctx, int64(limit))
 	if err != nil {
 		return nil, wrapErr("media.list_recent_jobs", err)
@@ -349,9 +312,6 @@ func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, as
 		return nil, nil
 	}
 	exec := s.db.reader()
-	if isPostgres(exec) {
-		return pgMediaListJobsByPhases(ctx, exec, phases, ascending)
-	}
 	var (
 		rows []sqlitegen.MediaJob
 		err  error

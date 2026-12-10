@@ -6,8 +6,8 @@ import (
 	"math"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // DefaultConnectorOutboxLeaseMs is the default crash-recovery lease duration for claimed connector_outbox rows.
@@ -29,9 +29,6 @@ func forgetConnectorImpl(ctx context.Context, exec db.Executor, id protocol.Conn
 		Error:     sql.NullString{String: retired, Valid: true},
 		Connector: cid,
 	}
-	if isPostgres(exec) {
-		return pgConnectorForget(ctx, exec, cid, dropArg)
-	}
 	q := sqliteQ(exec)
 	if err := q.ConnectorDeleteInboundByConnector(ctx, cid); err != nil {
 		return wrapErr("connector.forget.inbound", err)
@@ -46,11 +43,7 @@ func (s *ConnectorService) Account(ctx context.Context, id protocol.ConnectorID)
 		row sqlitegen.ConnectorAccount
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgConnectorGetAccount(ctx, exec, string(id))
-	} else {
-		row, err = sqliteQ(exec).ConnectorGetAccount(ctx, string(id))
-	}
+	row, err = sqliteQ(exec).ConnectorGetAccount(ctx, string(id))
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -86,11 +79,7 @@ func (s *ConnectorService) Connect(ctx context.Context, id protocol.ConnectorID,
 			ConnectedAt: at,
 		}
 		var upsertErr error
-		if isPostgres(tx) {
-			upsertErr = pgConnectorUpsertAccount(ctx, tx, arg)
-		} else {
-			upsertErr = sqliteQ(tx).ConnectorUpsertAccount(ctx, arg)
-		}
+		upsertErr = sqliteQ(tx).ConnectorUpsertAccount(ctx, arg)
 		if upsertErr != nil {
 			return struct{}{}, wrapErr("connector.connect.upsert", upsertErr)
 		}
@@ -105,11 +94,7 @@ func (s *ConnectorService) Connect(ctx context.Context, id protocol.ConnectorID,
 func (s *ConnectorService) Disconnect(ctx context.Context, id protocol.ConnectorID, retired string) error {
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		var delErr error
-		if isPostgres(tx) {
-			delErr = pgConnectorDeleteAccount(ctx, tx, string(id))
-		} else {
-			delErr = sqliteQ(tx).ConnectorDeleteAccount(ctx, string(id))
-		}
+		delErr = sqliteQ(tx).ConnectorDeleteAccount(ctx, string(id))
 		if delErr != nil {
 			return struct{}{}, wrapErr("connector.disconnect.delete", delErr)
 		}
@@ -125,11 +110,7 @@ func (s *ConnectorService) Pause(ctx context.Context, id protocol.ConnectorID, u
 	exec := s.db.writer()
 	arg := sqlitegen.ConnectorSetPausedUntilParams{PausedUntil: nullInt64(until), Connector: string(id)}
 	var err error
-	if isPostgres(exec) {
-		err = pgConnectorSetPausedUntil(ctx, exec, arg)
-	} else {
-		err = sqliteQ(exec).ConnectorSetPausedUntil(ctx, arg)
-	}
+	err = sqliteQ(exec).ConnectorSetPausedUntil(ctx, arg)
 	return wrapErr("connector.pause", err)
 }
 
@@ -142,9 +123,6 @@ func (s *ConnectorService) Paired(ctx context.Context, id protocol.ConnectorID, 
 			Connector:    string(id),
 		}
 		inArg := sqlitegen.ConnectorMarkPairedInboundParams{Connector: string(id), ExtID: extID}
-		if isPostgres(tx) {
-			return struct{}{}, pgConnectorMarkPaired(ctx, tx, acctArg, inArg)
-		}
 		q := sqliteQ(tx)
 		if err := q.ConnectorMarkPairedAccount(ctx, acctArg); err != nil {
 			return struct{}{}, wrapErr("connector.paired.account", err)
@@ -162,11 +140,7 @@ func (s *ConnectorService) Replied(ctx context.Context, id protocol.ConnectorID,
 		Connector:    string(id),
 	}
 	var err error
-	if isPostgres(exec) {
-		err = pgConnectorMarkReplied(ctx, exec, arg)
-	} else {
-		err = sqliteQ(exec).ConnectorMarkReplied(ctx, arg)
-	}
+	err = sqliteQ(exec).ConnectorMarkReplied(ctx, arg)
 	return wrapErr("connector.replied", err)
 }
 
@@ -174,11 +148,7 @@ func (s *ConnectorService) SetChannel(ctx context.Context, id protocol.Connector
 	exec := s.db.writer()
 	arg := sqlitegen.ConnectorSetChannelParams{ChannelID: nullString(channel), Connector: string(id)}
 	var err error
-	if isPostgres(exec) {
-		err = pgConnectorSetChannel(ctx, exec, arg)
-	} else {
-		err = sqliteQ(exec).ConnectorSetChannel(ctx, arg)
-	}
+	err = sqliteQ(exec).ConnectorSetChannel(ctx, arg)
 	return wrapErr("connector.set_channel", err)
 }
 
@@ -189,11 +159,7 @@ func (s *ConnectorService) AccountsIn(ctx context.Context, channel string) (int6
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgConnectorCountAccountsInChannel(ctx, exec, chNS)
-	} else {
-		n, err = sqliteQ(exec).ConnectorCountAccountsInChannel(ctx, chNS)
-	}
+	n, err = sqliteQ(exec).ConnectorCountAccountsInChannel(ctx, chNS)
 	return n, wrapErr("connector.accounts_in", err)
 }
 
@@ -205,11 +171,7 @@ func (s *ConnectorService) Accept(ctx context.Context, id protocol.ConnectorID, 
 			cnt int64
 			err error
 		)
-		if isPostgres(tx) {
-			cnt, err = pgConnectorAccountExists(ctx, tx, cid)
-		} else {
-			cnt, err = sqliteQ(tx).ConnectorAccountExists(ctx, cid)
-		}
+		cnt, err = sqliteQ(tx).ConnectorAccountExists(ctx, cid)
 		if err != nil {
 			return false, wrapErr("connector.accept.exists", err)
 		}
@@ -221,22 +183,14 @@ func (s *ConnectorService) Accept(ctx context.Context, id protocol.ConnectorID, 
 				Connector: cid, ExtID: m.ID, FromID: m.From,
 				Body: m.Text, Reply: m.Reply, Quoted: m.Quoted, CreatedAt: at,
 			}
-			if isPostgres(tx) {
-				err = pgConnectorInsertInboundIgnore(ctx, tx, arg)
-			} else {
-				err = sqliteQ(tx).ConnectorInsertInboundIgnore(ctx, arg)
-			}
+			err = sqliteQ(tx).ConnectorInsertInboundIgnore(ctx, arg)
 			if err != nil {
 				return false, wrapErr("connector.accept.insert", err)
 			}
 		}
 		if cursor != "" {
 			arg := sqlitegen.ConnectorSetCursorParams{Cursor: cursor, Connector: cid}
-			if isPostgres(tx) {
-				err = pgConnectorSetCursor(ctx, tx, arg)
-			} else {
-				err = sqliteQ(tx).ConnectorSetCursor(ctx, arg)
-			}
+			err = sqliteQ(tx).ConnectorSetCursor(ctx, arg)
 			if err != nil {
 				return false, wrapErr("connector.accept.cursor", err)
 			}
@@ -252,11 +206,7 @@ func (s *ConnectorService) PendingInbound(ctx context.Context, id protocol.Conne
 		rows []sqlitegen.ConnectorListPendingInboundRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgConnectorListPendingInbound(ctx, exec, string(id))
-	} else {
-		rows, err = sqliteQ(exec).ConnectorListPendingInbound(ctx, string(id))
-	}
+	rows, err = sqliteQ(exec).ConnectorListPendingInbound(ctx, string(id))
 	if err != nil {
 		return nil, wrapErr("connector.pending_inbound", err)
 	}
@@ -271,11 +221,7 @@ func (s *ConnectorService) Delivered(ctx context.Context, id protocol.ConnectorI
 	exec := s.db.writer()
 	arg := sqlitegen.ConnectorMarkInboundDeliveredParams{MessageID: nullString(message), Connector: string(id), ExtID: ext}
 	var err error
-	if isPostgres(exec) {
-		err = pgConnectorMarkInboundDelivered(ctx, exec, arg)
-	} else {
-		err = sqliteQ(exec).ConnectorMarkInboundDelivered(ctx, arg)
-	}
+	err = sqliteQ(exec).ConnectorMarkInboundDelivered(ctx, arg)
 	return wrapErr("connector.delivered", err)
 }
 
@@ -291,11 +237,7 @@ func (s *ConnectorService) enqueueOutgoing(ctx context.Context, id protocol.Conn
 				cnt int64
 				err error
 			)
-			if isPostgres(tx) {
-				cnt, err = pgConnectorCountActiveOutgoingByMessage(ctx, tx, arg)
-			} else {
-				cnt, err = sqliteQ(tx).ConnectorCountActiveOutgoingByMessage(ctx, arg)
-			}
+			cnt, err = sqliteQ(tx).ConnectorCountActiveOutgoingByMessage(ctx, arg)
 			if err != nil {
 				return false, wrapErr("connector.enqueue.exists", err)
 			}
@@ -310,11 +252,7 @@ func (s *ConnectorService) enqueueOutgoing(ctx context.Context, id protocol.Conn
 				Meta: metaNS, CreatedAt: at, AvailableAt: availableAt,
 			}
 			var err error
-			if isPostgres(tx) {
-				err = pgConnectorInsertOutbox(ctx, tx, arg)
-			} else {
-				err = sqliteQ(tx).ConnectorInsertOutbox(ctx, arg)
-			}
+			err = sqliteQ(tx).ConnectorInsertOutbox(ctx, arg)
 			if err != nil {
 				return false, wrapErr("connector.enqueue.insert", err)
 			}
@@ -351,11 +289,7 @@ func (s *ConnectorService) PendingOutgoing(ctx context.Context, id protocol.Conn
 		rows []sqlitegen.ConnectorListPendingOutgoingRow
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgConnectorListPendingOutgoing(ctx, exec, string(id))
-	} else {
-		rows, err = sqliteQ(exec).ConnectorListPendingOutgoing(ctx, string(id))
-	}
+	rows, err = sqliteQ(exec).ConnectorListPendingOutgoing(ctx, string(id))
 	if err != nil {
 		return nil, wrapErr("connector.pending_outgoing", err)
 	}
@@ -365,13 +299,6 @@ func (s *ConnectorService) PendingOutgoing(ctx context.Context, id protocol.Conn
 func (s *ConnectorService) PendingOutgoingDue(ctx context.Context, id protocol.ConnectorID, nowMs int64) ([]ConnectorOutgoingRow, error) {
 	exec := s.db.reader()
 	arg := sqlitegen.ConnectorListPendingOutgoingDueParams{Connector: string(id), AvailableAt: nowMs}
-	if isPostgres(exec) {
-		rows, err := pgConnectorListPendingOutgoingDue(ctx, exec, arg)
-		if err != nil {
-			return nil, wrapErr("connector.pending_outgoing_due", err)
-		}
-		return mapOutgoingRows(rows), nil
-	}
 	dueRows, err := sqliteQ(exec).ConnectorListPendingOutgoingDue(ctx, arg)
 	if err != nil {
 		return nil, wrapErr("connector.pending_outgoing_due", err)
@@ -389,11 +316,7 @@ func (s *ConnectorService) NextPendingOutgoingAt(ctx context.Context, id protoco
 		v   int64
 		err error
 	)
-	if isPostgres(exec) {
-		v, err = pgConnectorNextPendingOutgoingAt(ctx, exec, string(id))
-	} else {
-		v, err = sqliteQ(exec).ConnectorNextPendingOutgoingAt(ctx, string(id))
-	}
+	v, err = sqliteQ(exec).ConnectorNextPendingOutgoingAt(ctx, string(id))
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -409,11 +332,7 @@ func (s *ConnectorService) CountPending(ctx context.Context, id protocol.Connect
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgConnectorCountPendingOutbox(ctx, exec, string(id))
-	} else {
-		n, err = sqliteQ(exec).ConnectorCountPendingOutbox(ctx, string(id))
-	}
+	n, err = sqliteQ(exec).ConnectorCountPendingOutbox(ctx, string(id))
 	return n, wrapErr("connector.count_pending", err)
 }
 
@@ -437,13 +356,9 @@ func (s *ConnectorService) ClaimOutgoing(ctx context.Context, rowSeqs []int64, a
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgConnectorClaimOutgoing(ctx, exec, lu, rowSeqs, atVal)
-	} else {
-		n, err = sqliteQ(exec).ConnectorClaimOutgoing(ctx, sqlitegen.ConnectorClaimOutgoingParams{
-			LockedUntil: lu, Seqs: rowSeqs, At: atVal,
-		})
-	}
+	n, err = sqliteQ(exec).ConnectorClaimOutgoing(ctx, sqlitegen.ConnectorClaimOutgoingParams{
+		LockedUntil: lu, Seqs: rowSeqs, At: atVal,
+	})
 	return n > 0, wrapErr("connector.claim_outgoing", err)
 }
 
@@ -454,11 +369,7 @@ func (s *ConnectorService) ReclaimExpiredOutbox(ctx context.Context, at int64) (
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgConnectorReclaimExpiredOutbox(ctx, exec, atVal)
-	} else {
-		n, err = sqliteQ(exec).ConnectorReclaimExpiredOutbox(ctx, atVal)
-	}
+	n, err = sqliteQ(exec).ConnectorReclaimExpiredOutbox(ctx, atVal)
 	return n, wrapErr("connector.reclaim_expired_outbox", err)
 }
 
@@ -468,22 +379,14 @@ func (s *ConnectorService) RecoverProcessingOutbox(ctx context.Context) (int64, 
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgConnectorRecoverProcessingOutbox(ctx, exec)
-	} else {
-		n, err = sqliteQ(exec).ConnectorRecoverProcessingOutbox(ctx)
-	}
+	n, err = sqliteQ(exec).ConnectorRecoverProcessingOutbox(ctx)
 	return n, wrapErr("connector.recover_processing_outbox", err)
 }
 
 func (s *ConnectorService) Withdraw(ctx context.Context, message string) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgConnectorWithdrawOutgoing(ctx, exec, message)
-	} else {
-		err = sqliteQ(exec).ConnectorWithdrawOutgoing(ctx, message)
-	}
+	err = sqliteQ(exec).ConnectorWithdrawOutgoing(ctx, message)
 	return wrapErr("connector.withdraw", err)
 }
 
@@ -496,15 +399,11 @@ func (s *ConnectorService) WithdrawByPrefix(ctx context.Context, id protocol.Con
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgConnectorWithdrawOutgoingByPrefix(ctx, exec, string(id), prefix)
-	} else {
-		n, err = sqliteQ(exec).ConnectorWithdrawOutgoingByPrefix(ctx, sqlitegen.ConnectorWithdrawOutgoingByPrefixParams{
-			Connector: string(id),
-			LENGTH:    prefix,
-			MessageID: prefix,
-		})
-	}
+	n, err = sqliteQ(exec).ConnectorWithdrawOutgoingByPrefix(ctx, sqlitegen.ConnectorWithdrawOutgoingByPrefixParams{
+		Connector: string(id),
+		LENGTH:    prefix,
+		MessageID: prefix,
+	})
 	return n, wrapErr("connector.withdraw_by_prefix", err)
 }
 
@@ -516,13 +415,9 @@ func (s *ConnectorService) Sent(ctx context.Context, rowSeqs []int64, at int64, 
 	sentAt := sql.NullInt64{Int64: at, Valid: true}
 	extNS := nullString(nonemptyPtr(ext))
 	var err error
-	if isPostgres(exec) {
-		err = pgConnectorMarkOutboxSent(ctx, exec, sentAt, extNS, rowSeqs)
-	} else {
-		err = sqliteQ(exec).ConnectorMarkOutboxSent(ctx, sqlitegen.ConnectorMarkOutboxSentParams{
-			SentAt: sentAt, ExtID: extNS, Seqs: rowSeqs,
-		})
-	}
+	err = sqliteQ(exec).ConnectorMarkOutboxSent(ctx, sqlitegen.ConnectorMarkOutboxSentParams{
+		SentAt: sentAt, ExtID: extNS, Seqs: rowSeqs,
+	})
 	return wrapErr("connector.sent", err)
 }
 
@@ -533,13 +428,9 @@ func (s *ConnectorService) NotSent(ctx context.Context, rowSeqs []int64, errMsg 
 	exec := s.db.writer()
 	errNS := nullString(nonemptyPtr(errMsg))
 	var err error
-	if isPostgres(exec) {
-		err = pgConnectorMarkOutboxNotSent(ctx, exec, errNS, rowSeqs)
-	} else {
-		err = sqliteQ(exec).ConnectorMarkOutboxNotSent(ctx, sqlitegen.ConnectorMarkOutboxNotSentParams{
-			Error: errNS, Seqs: rowSeqs,
-		})
-	}
+	err = sqliteQ(exec).ConnectorMarkOutboxNotSent(ctx, sqlitegen.ConnectorMarkOutboxNotSentParams{
+		Error: errNS, Seqs: rowSeqs,
+	})
 	return wrapErr("connector.not_sent", err)
 }
 
@@ -553,11 +444,7 @@ func (s *ConnectorService) MessageOfExt(ctx context.Context, id protocol.Connect
 		msgID string
 		err   error
 	)
-	if isPostgres(exec) {
-		msgID, err = pgConnectorFindOutboxMessageByExt(ctx, exec, outArg)
-	} else {
-		msgID, err = sqliteQ(exec).ConnectorFindOutboxMessageByExt(ctx, outArg)
-	}
+	msgID, err = sqliteQ(exec).ConnectorFindOutboxMessageByExt(ctx, outArg)
 	if err == nil {
 		return &msgID, nil
 	}
@@ -567,11 +454,7 @@ func (s *ConnectorService) MessageOfExt(ctx context.Context, id protocol.Connect
 
 	inArg := sqlitegen.ConnectorFindInboundMessageByExtParams{Connector: string(id), ExtID: ext}
 	var ns sql.NullString
-	if isPostgres(exec) {
-		ns, err = pgConnectorFindInboundMessageByExt(ctx, exec, inArg)
-	} else {
-		ns, err = sqliteQ(exec).ConnectorFindInboundMessageByExt(ctx, inArg)
-	}
+	ns, err = sqliteQ(exec).ConnectorFindInboundMessageByExt(ctx, inArg)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -583,9 +466,6 @@ func (s *ConnectorService) MessageOfExt(ctx context.Context, id protocol.Connect
 
 func (s *ConnectorService) Prune(ctx context.Context, before int64) error {
 	exec := s.db.writer()
-	if isPostgres(exec) {
-		return pgConnectorPrune(ctx, exec, before)
-	}
 	q := sqliteQ(exec)
 	if err := q.ConnectorPruneInbound(ctx, before); err != nil {
 		return wrapErr("connector.prune.inbound", err)
@@ -608,11 +488,7 @@ func (s *ConnectorService) DropPendingOutgoing(ctx context.Context, id protocol.
 			n   int64
 			err error
 		)
-		if isPostgres(exec) {
-			n, err = pgConnectorDropActiveOutbox(ctx, exec, arg)
-		} else {
-			n, err = sqliteQ(exec).ConnectorDropActiveOutbox(ctx, arg)
-		}
+		n, err = sqliteQ(exec).ConnectorDropActiveOutbox(ctx, arg)
 		return n, wrapErr("connector.drop_pending_outgoing", err)
 	}
 	reader := s.db.reader()
@@ -620,13 +496,9 @@ func (s *ConnectorService) DropPendingOutgoing(ctx context.Context, id protocol.
 		seqs []int64
 		err  error
 	)
-	if isPostgres(reader) {
-		seqs, err = pgConnectorListLatestActiveOutboxSeqs(ctx, reader, cid, keepLatest)
-	} else {
-		seqs, err = sqliteQ(reader).ConnectorListLatestActiveOutboxSeqs(ctx, sqlitegen.ConnectorListLatestActiveOutboxSeqsParams{
-			Connector: cid, Limit: keepLatest,
-		})
-	}
+	seqs, err = sqliteQ(reader).ConnectorListLatestActiveOutboxSeqs(ctx, sqlitegen.ConnectorListLatestActiveOutboxSeqsParams{
+		Connector: cid, Limit: keepLatest,
+	})
 	if err != nil {
 		return 0, wrapErr("connector.drop_pending_outgoing.select", err)
 	}
@@ -640,11 +512,7 @@ func (s *ConnectorService) DropPendingOutgoing(ctx context.Context, id protocol.
 	writer := s.db.writer()
 	arg := sqlitegen.ConnectorDropActiveOutboxBeforeSeqParams{Error: errNS, Connector: cid, Seq: minKeptSq}
 	var n int64
-	if isPostgres(writer) {
-		n, err = pgConnectorDropActiveOutboxBeforeSeq(ctx, writer, arg)
-	} else {
-		n, err = sqliteQ(writer).ConnectorDropActiveOutboxBeforeSeq(ctx, arg)
-	}
+	n, err = sqliteQ(writer).ConnectorDropActiveOutboxBeforeSeq(ctx, arg)
 	return n, wrapErr("connector.drop_pending_outgoing.excess", err)
 }
 
@@ -664,10 +532,6 @@ func (s *ConnectorService) DropStalePendingOutgoing(ctx context.Context, id prot
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgConnectorDropStaleActiveOutbox(ctx, exec, arg)
-	} else {
-		n, err = sqliteQ(exec).ConnectorDropStaleActiveOutbox(ctx, arg)
-	}
+	n, err = sqliteQ(exec).ConnectorDropStaleActiveOutbox(ctx, arg)
 	return n, wrapErr("connector.drop_stale_pending_outgoing", err)
 }

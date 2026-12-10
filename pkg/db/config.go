@@ -1,7 +1,6 @@
 // Package db provides VibeValley's domain-agnostic SQL database primitives:
-//   - Unified SqlPool with mandatory pure-Go SQLite (WAL, physically split
-//     single-writer and concurrent read-only pools) and optional PostgreSQL
-//     behind the `team` build tag.
+//   - Unified SqlPool with pure-Go SQLite (WAL, physically split
+//     single-writer and concurrent read-only pools).
 //   - Thin typed SQL query builder (qb) with 900-param batch chunking and CAS updates.
 //   - Transactional PostCommitHooks (FIFO on commit only), DirtyMask aggregation,
 //     and bounded CAS retry helpers.
@@ -25,12 +24,6 @@ const (
 	DefaultSQLiteTempStore             = "MEMORY"
 	DefaultSQLiteMmapSizeBytes         = "134217728"
 	DefaultSQLiteJournalSizeLimitBytes = "67108864"
-
-	DefaultPostgresMaxConnections = 16
-	DefaultPostgresMinConnections = 2
-	DefaultPostgresAcquireTimeout = 10 * time.Second
-	DefaultPostgresIdleTimeout    = 5 * time.Minute
-	DefaultPostgresMaxLifetime    = 30 * time.Minute
 )
 
 // Backend identifies the SQL dialect and driver backend.
@@ -38,34 +31,25 @@ type Backend uint8
 
 const (
 	BackendSQLite Backend = iota
-	BackendPostgres
 )
 
-// String returns the canonical lowercase backend name ("sqlite" or "postgres").
+// String returns the canonical lowercase backend name ("sqlite").
 func (b Backend) String() string {
 	switch b {
 	case BackendSQLite:
 		return "sqlite"
-	case BackendPostgres:
-		return "postgres"
 	default:
 		return "unknown"
 	}
 }
 
-// Placeholder formats a 1-based positional bind parameter placeholder for the dialect.
+// Placeholder formats a 1-based positional bind parameter placeholder for SQLite.
 func (b Backend) Placeholder(index1Based int) string {
-	if b == BackendPostgres {
-		return fmt.Sprintf("$%d", index1Based)
-	}
 	return "?"
 }
 
-// IndexedPlaceholder formats an explicitly numbered placeholder (?N for SQLite, $N for Postgres).
+// IndexedPlaceholder formats an explicitly numbered placeholder (?N for SQLite).
 func (b Backend) IndexedPlaceholder(index1Based int) string {
-	if b == BackendPostgres {
-		return fmt.Sprintf("$%d", index1Based)
-	}
 	return fmt.Sprintf("?%d", index1Based)
 }
 
@@ -238,74 +222,10 @@ func (c SQLiteConfig) WithServerPragmas() SQLiteConfig {
 	return c
 }
 
-// PostgresConfig holds tuning parameters for opening a PostgreSQL connection pool (team build only).
-type PostgresConfig struct {
-	URL                string
-	MaxConnections     int32
-	MinConnections     int32
-	AcquireTimeout     time.Duration
-	IdleTimeout        time.Duration
-	MaxLifetime        time.Duration
-	SlowQueryThreshold time.Duration
-}
-
-// NewPostgresConfig validates a postgres:// or postgresql:// URL and returns defaults.
-func NewPostgresConfig(rawURL string) (PostgresConfig, error) {
-	trimmed := strings.TrimSpace(rawURL)
-	if !strings.HasPrefix(trimmed, "postgres://") && !strings.HasPrefix(trimmed, "postgresql://") {
-		return PostgresConfig{}, &EngineError{
-			Kind: EngineErrConfig,
-			Msg:  fmt.Sprintf("expected postgres:// or postgresql:// URL: %s", RedactDBURL(trimmed)),
-		}
-	}
-	if _, err := url.Parse(trimmed); err != nil {
-		return PostgresConfig{}, &EngineError{
-			Kind:  EngineErrConfig,
-			Msg:   fmt.Sprintf("invalid postgres URL (%s)", RedactDBURL(trimmed)),
-			Cause: err,
-		}
-	}
-	return PostgresConfig{
-		URL:                trimmed,
-		MaxConnections:     DefaultPostgresMaxConnections,
-		MinConnections:     DefaultPostgresMinConnections,
-		AcquireTimeout:     DefaultPostgresAcquireTimeout,
-		IdleTimeout:        DefaultPostgresIdleTimeout,
-		MaxLifetime:        DefaultPostgresMaxLifetime,
-		SlowQueryThreshold: DefaultSlowQueryThreshold,
-	}, nil
-}
-
-// ClampedMaxConnections returns max(1, MaxConnections).
-func (c PostgresConfig) ClampedMaxConnections() int32 {
-	if c.MaxConnections < 1 {
-		return 1
-	}
-	return c.MaxConnections
-}
-
-// ClampedMinConnections returns min(max(0, MinConnections), ClampedMaxConnections()).
-func (c PostgresConfig) ClampedMinConnections() int32 {
-	maxC := c.ClampedMaxConnections()
-	if c.MinConnections < 0 {
-		return 0
-	}
-	if c.MinConnections > maxC {
-		return maxC
-	}
-	return c.MinConnections
-}
-
-// String redacts embedded credentials.
-func (c PostgresConfig) String() string {
-	return fmt.Sprintf("PostgresConfig{URL:%q, MaxConns:%d, MinConns:%d}", RedactDBURL(c.URL), c.MaxConnections, c.MinConnections)
-}
-
-// DatabaseConfig is the top-level dual-backend database configuration.
+// DatabaseConfig is the top-level SQLite database configuration.
 type DatabaseConfig struct {
-	Backend  Backend
-	Path     string         // populated for BackendSQLite
-	Postgres PostgresConfig // populated for BackendPostgres
+	Backend Backend
+	Path    string // populated for BackendSQLite
 }
 
 // SQLiteDatabaseConfig constructs a file-backed SQLite DatabaseConfig.
@@ -316,19 +236,9 @@ func SQLiteDatabaseConfig(path string) DatabaseConfig {
 	}
 }
 
-// ParseDatabaseURL parses sqlite:, postgres://, or postgresql:// URLs into DatabaseConfig.
+// ParseDatabaseURL parses sqlite: URLs into DatabaseConfig.
 func ParseDatabaseURL(rawURL string) (DatabaseConfig, error) {
 	trimmed := strings.TrimSpace(rawURL)
-	if strings.HasPrefix(trimmed, "postgres://") || strings.HasPrefix(trimmed, "postgresql://") {
-		pg, err := NewPostgresConfig(trimmed)
-		if err != nil {
-			return DatabaseConfig{}, err
-		}
-		return DatabaseConfig{
-			Backend:  BackendPostgres,
-			Postgres: pg,
-		}, nil
-	}
 	if strings.HasPrefix(trimmed, "sqlite:") {
 		p, err := ParseSQLiteURL(trimmed)
 		if err != nil {
@@ -341,14 +251,11 @@ func ParseDatabaseURL(rawURL string) (DatabaseConfig, error) {
 	}
 	return DatabaseConfig{}, &EngineError{
 		Kind: EngineErrConfig,
-		Msg:  fmt.Sprintf("unsupported database URL scheme: %s", RedactDBURL(trimmed)),
+		Msg:  fmt.Sprintf("unsupported database URL scheme (only sqlite: is supported): %s", RedactDBURL(trimmed)),
 	}
 }
 
 // String redacts credentials for safe diagnostic output.
 func (c DatabaseConfig) String() string {
-	if c.Backend == BackendPostgres {
-		return fmt.Sprintf("DatabaseConfig{Backend:postgres, %s}", c.Postgres.String())
-	}
 	return fmt.Sprintf("DatabaseConfig{Backend:sqlite, Path:%q}", c.Path)
 }

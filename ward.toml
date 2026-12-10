@@ -14,12 +14,7 @@ banned_imports = [
   "go.uber.org/zap",
   "github.com/rs/zerolog",
   "github.com/aws/aws-sdk-go-v2",
-]
-team_allowed_dirs = [
-  "pkg/db",
-  "internal/store",
-  "internal/server",
-  "cmd/vibevalley-server",
+  "github.com/jackc/pgx",
 ]
 
 [budgets]

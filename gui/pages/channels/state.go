@@ -50,6 +50,24 @@ type MessageView struct {
 	Optimistic bool
 }
 
+type chanRowKind uint8
+
+const (
+	chanRowLoadEarlier chanRowKind = iota
+	chanRowMessage
+	chanRowLoading
+	chanRowEmpty
+)
+
+type chanTimelineRow struct {
+	key              string
+	kind             chanRowKind
+	activeID         string
+	hasEarlierServer bool
+	oldestNum        int64
+	msg              *MessageView
+}
+
 // TimelineSnapshot holds the memoized render snapshot for the active channel timeline.
 type TimelineSnapshot struct {
 	Collab                *protocol.CollabSlice
@@ -111,10 +129,12 @@ type pendingUndoCron struct {
 
 type channelUXState struct {
 	// #026 scroll anchor compensation when prepending earlier messages
-	scrollAnchorActive  bool
-	scrollAnchorChannel string
-	scrollAnchorOldY    float32
-	scrollAnchorOldMaxY float32
+	scrollAnchorActive   bool
+	scrollAnchorChannel  string
+	scrollAnchorOldY     float32
+	scrollAnchorOldMaxY  float32
+	pendingAnchorKey     string
+	pendingAnchorChannel string
 
 	// #031 reactive right-panel state so reading column padding compresses without rebuilding rows
 	rightPanelOpenSig *myui.Signal[bool]

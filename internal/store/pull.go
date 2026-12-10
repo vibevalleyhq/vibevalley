@@ -5,8 +5,8 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // KnownPullEvent records a deduplicated webhook/polling event key for an open pull request.
@@ -159,26 +159,22 @@ func (s *PullService) Upsert(ctx context.Context, input UpsertPullInput) (PullRe
 		row pullRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgPullUpsert(ctx, exec, id, input)
-	} else {
-		r, e := sqliteQ(exec).PullUpsert(ctx, sqlitegen.PullUpsertParams{
-			ID:        id,
-			Platform:  string(input.Platform),
-			Repo:      input.Repo,
-			Number:    input.Number,
-			Url:       input.URL,
-			Branch:    input.Branch,
-			Base:      input.Base,
-			State:     string(input.State),
-			IssueID:   nullString(input.IssueID),
-			CreatedAt: input.At,
-			UpdatedAt: input.At,
-		})
-		err = e
-		if err == nil {
-			row = pullRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).PullUpsert(ctx, sqlitegen.PullUpsertParams{
+		ID:        id,
+		Platform:  string(input.Platform),
+		Repo:      input.Repo,
+		Number:    input.Number,
+		Url:       input.URL,
+		Branch:    input.Branch,
+		Base:      input.Base,
+		State:     string(input.State),
+		IssueID:   nullString(input.IssueID),
+		CreatedAt: input.At,
+		UpdatedAt: input.At,
+	})
+	err = e
+	if err == nil {
+		row = pullRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return PullRecord{}, errCustom("pull.upsert returned no row")
@@ -195,18 +191,14 @@ func (s *PullService) SetState(ctx context.Context, id string, state protocol.Pu
 		row pullRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgPullSetState(ctx, exec, state, at, id)
-	} else {
-		r, e := sqliteQ(exec).PullSetState(ctx, sqlitegen.PullSetStateParams{
-			State:     string(state),
-			UpdatedAt: at,
-			ID:        id,
-		})
-		err = e
-		if err == nil {
-			row = pullRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).PullSetState(ctx, sqlitegen.PullSetStateParams{
+		State:     string(state),
+		UpdatedAt: at,
+		ID:        id,
+	})
+	err = e
+	if err == nil {
+		row = pullRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return PullRecord{}, errNotFound("pull " + id + " not found")
@@ -223,19 +215,15 @@ func (s *PullService) ObserveChecks(ctx context.Context, id, fingerprint string,
 		row pullRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgPullObserveChecks(ctx, exec, fingerprint, revision, at, id)
-	} else {
-		r, e := sqliteQ(exec).PullObserveChecks(ctx, sqlitegen.PullObserveChecksParams{
-			CheckFingerprint: fingerprint,
-			CheckRevision:    revision,
-			UpdatedAt:        at,
-			ID:               id,
-		})
-		err = e
-		if err == nil {
-			row = pullRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).PullObserveChecks(ctx, sqlitegen.PullObserveChecksParams{
+		CheckFingerprint: fingerprint,
+		CheckRevision:    revision,
+		UpdatedAt:        at,
+		ID:               id,
+	})
+	err = e
+	if err == nil {
+		row = pullRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return PullRecord{}, errNotFound("pull " + id + " not found")
@@ -252,17 +240,13 @@ func (s *PullService) Find(ctx context.Context, repo string, number int64) (*Pul
 		row pullRow
 		err error
 	)
-	if isPostgres(exec) {
-		row, err = pgPullFind(ctx, exec, repo, number)
-	} else {
-		r, e := sqliteQ(exec).PullFind(ctx, sqlitegen.PullFindParams{
-			Repo:   repo,
-			Number: number,
-		})
-		err = e
-		if err == nil {
-			row = pullRowFromSQLite(r)
-		}
+	r, e := sqliteQ(exec).PullFind(ctx, sqlitegen.PullFindParams{
+		Repo:   repo,
+		Number: number,
+	})
+	err = e
+	if err == nil {
+		row = pullRowFromSQLite(r)
 	}
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -280,21 +264,13 @@ func (s *PullService) Find(ctx context.Context, repo string, number int64) (*Pul
 func (s *PullService) Open(ctx context.Context) ([]PullRecord, error) {
 	exec := s.db.reader()
 	var raw []pullRow
-	if isPostgres(exec) {
-		var err error
-		raw, err = pgPullListOpen(ctx, exec)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		rows, err := sqliteQ(exec).PullListOpen(ctx)
-		if err != nil {
-			return nil, wrapErr("pull.open", err)
-		}
-		raw = make([]pullRow, len(rows))
-		for i, r := range rows {
-			raw[i] = pullRowFromSQLite(r)
-		}
+	rows, err := sqliteQ(exec).PullListOpen(ctx)
+	if err != nil {
+		return nil, wrapErr("pull.open", err)
+	}
+	raw = make([]pullRow, len(rows))
+	for i, r := range rows {
+		raw[i] = pullRowFromSQLite(r)
 	}
 	return pullRowsToRecords(raw)
 }
@@ -303,21 +279,13 @@ func (s *PullService) ForIssue(ctx context.Context, issueID string) (*protocol.P
 	exec := s.db.reader()
 	ns := sql.NullString{String: issueID, Valid: true}
 	var raw []pullRow
-	if isPostgres(exec) {
-		var err error
-		raw, err = pgPullListByIssue(ctx, exec, ns)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		rows, err := sqliteQ(exec).PullListByIssue(ctx, ns)
-		if err != nil {
-			return nil, wrapErr("pull.for_issue", err)
-		}
-		raw = make([]pullRow, len(rows))
-		for i, r := range rows {
-			raw[i] = pullRowFromSQLite(r)
-		}
+	rows, err := sqliteQ(exec).PullListByIssue(ctx, ns)
+	if err != nil {
+		return nil, wrapErr("pull.for_issue", err)
+	}
+	raw = make([]pullRow, len(rows))
+	for i, r := range rows {
+		raw[i] = pullRowFromSQLite(r)
 	}
 	recs, err := pullRowsToRecords(raw)
 	if err != nil || len(recs) == 0 {
@@ -343,25 +311,21 @@ func (s *PullService) ByIssueMap(ctx context.Context, issueIDs []string) (map[st
 		recs []PullRecord
 		err  error
 	)
-	if isPostgres(exec) {
-		recs, err = pgPullListByIssueIDs(ctx, exec, issueIDs)
-	} else {
-		recs, err = queryChunked(issueIDs, func(chunk []string) ([]PullRecord, error) {
-			ns := make([]sql.NullString, len(chunk))
-			for i, id := range chunk {
-				ns[i] = sql.NullString{String: id, Valid: true}
-			}
-			rows, e := sqliteQ(exec).PullListByIssueIDs(ctx, ns)
-			if e != nil {
-				return nil, wrapErr("pull.by_issue_map", e)
-			}
-			raw := make([]pullRow, len(rows))
-			for i, r := range rows {
-				raw[i] = pullRowFromSQLite(r)
-			}
-			return pullRowsToRecords(raw)
-		})
-	}
+	recs, err = queryChunked(issueIDs, func(chunk []string) ([]PullRecord, error) {
+		ns := make([]sql.NullString, len(chunk))
+		for i, id := range chunk {
+			ns[i] = sql.NullString{String: id, Valid: true}
+		}
+		rows, e := sqliteQ(exec).PullListByIssueIDs(ctx, ns)
+		if e != nil {
+			return nil, wrapErr("pull.by_issue_map", e)
+		}
+		raw := make([]pullRow, len(rows))
+		for i, r := range rows {
+			raw[i] = pullRowFromSQLite(r)
+		}
+		return pullRowsToRecords(raw)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -384,21 +348,13 @@ func (s *PullService) ByIssueMap(ctx context.Context, issueIDs []string) (map[st
 func (s *PullService) List(ctx context.Context) ([]PullRecord, error) {
 	exec := s.db.reader()
 	var raw []pullRow
-	if isPostgres(exec) {
-		var err error
-		raw, err = pgPullList(ctx, exec)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		rows, err := sqliteQ(exec).PullList(ctx)
-		if err != nil {
-			return nil, wrapErr("pull.list", err)
-		}
-		raw = make([]pullRow, len(rows))
-		for i, r := range rows {
-			raw[i] = pullRowFromSQLite(r)
-		}
+	rows, err := sqliteQ(exec).PullList(ctx)
+	if err != nil {
+		return nil, wrapErr("pull.list", err)
+	}
+	raw = make([]pullRow, len(rows))
+	for i, r := range rows {
+		raw[i] = pullRowFromSQLite(r)
 	}
 	return pullRowsToRecords(raw)
 }
@@ -409,11 +365,7 @@ func (s *PullService) KnownEvents(ctx context.Context, pullID string) ([]KnownPu
 		raw string
 		err error
 	)
-	if isPostgres(exec) {
-		raw, err = pgPullGetKnownEvents(ctx, exec, pullID)
-	} else {
-		raw, err = sqliteQ(exec).PullGetKnownEvents(ctx, pullID)
-	}
+	raw, err = sqliteQ(exec).PullGetKnownEvents(ctx, pullID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -433,11 +385,7 @@ func (s *PullService) KeepEvent(ctx context.Context, pullID, key string, botRoun
 			raw string
 			err error
 		)
-		if isPostgres(tx) {
-			raw, err = pgPullGetKnownEvents(ctx, tx, pullID)
-		} else {
-			raw, err = sqliteQ(tx).PullGetKnownEvents(ctx, pullID)
-		}
+		raw, err = sqliteQ(tx).PullGetKnownEvents(ctx, pullID)
 		if db.IsNotFound(err) {
 			return struct{}{}, nil
 		}
@@ -462,14 +410,10 @@ func (s *PullService) KeepEvent(ctx context.Context, pullID, key string, botRoun
 		if err != nil {
 			return struct{}{}, wrapErr("pull.keep_event.encode", err)
 		}
-		if isPostgres(tx) {
-			err = pgPullSetKnownEvents(ctx, tx, encoded, pullID)
-		} else {
-			err = sqliteQ(tx).PullSetKnownEvents(ctx, sqlitegen.PullSetKnownEventsParams{
-				KnownEvents: encoded,
-				ID:          pullID,
-			})
-		}
+		err = sqliteQ(tx).PullSetKnownEvents(ctx, sqlitegen.PullSetKnownEventsParams{
+			KnownEvents: encoded,
+			ID:          pullID,
+		})
 		return struct{}{}, wrapErr("pull.keep_event.update", err)
 	})
 	return err

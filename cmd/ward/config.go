@@ -10,10 +10,9 @@ import (
 
 // GuardConfig holds configurable governance rules loaded from ward.toml (optional) merged with defaults.
 type GuardConfig struct {
-	ModulePrefix    string            `json:"modulePrefix"`
-	BannedImports   []string          `json:"bannedImports"`
-	TeamAllowedDirs []string          `json:"teamAllowedDirs"`
-	MaxFileLines    int               `json:"maxFileLines"`
+	ModulePrefix  string            `json:"modulePrefix"`
+	BannedImports []string          `json:"bannedImports"`
+	MaxFileLines  int               `json:"maxFileLines"`
 	Budgets         BudgetConfig      `json:"budgets"`
 	Layers          LayerConfig       `json:"layers"`
 	PackageDocs     map[string]string `json:"packageDocs,omitempty"`
@@ -39,10 +38,9 @@ type LayerConfig struct {
 
 type wardTomlFile struct {
 	GoGuard *struct {
-		ModulePrefix    string   `toml:"module_prefix"`
-		BannedImports   []string `toml:"banned_imports"`
-		TeamAllowedDirs []string `toml:"team_allowed_dirs"`
-		MaxFileLines    int      `toml:"max_file_lines"`
+		ModulePrefix  string   `toml:"module_prefix"`
+		BannedImports []string `toml:"banned_imports"`
+		MaxFileLines  int      `toml:"max_file_lines"`
 	} `toml:"go_guard"`
 	Budgets     *BudgetConfig     `toml:"budgets"`
 	Layers      *LayerConfig      `toml:"layers"`
@@ -64,12 +62,7 @@ func DefaultGuardConfig() GuardConfig {
 			"go.uber.org/zap",
 			"github.com/rs/zerolog",
 			"github.com/aws/aws-sdk-go-v2",
-		},
-		TeamAllowedDirs: []string{
-			"pkg/db",
-			"internal/store",
-			"internal/server",
-			"cmd/vibevalley-server",
+			"github.com/jackc/pgx",
 		},
 		MaxFileLines: 800,
 		Budgets: BudgetConfig{
@@ -102,9 +95,6 @@ func LoadGuardConfigStrict(root string) (GuardConfig, error) {
 		}
 		if len(g.BannedImports) > 0 {
 			cfg.BannedImports = g.BannedImports
-		}
-		if len(g.TeamAllowedDirs) > 0 {
-			cfg.TeamAllowedDirs = g.TeamAllowedDirs
 		}
 		if g.MaxFileLines > 0 {
 			cfg.MaxFileLines = g.MaxFileLines

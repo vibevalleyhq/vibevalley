@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 
@@ -16,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// SqlStorage is a SQL StorageBackend backed by kit/db.SqlPool (SQLite split WAL or PostgreSQL)
+// SqlStorage is a SQL StorageBackend backed by kit/db.SqlPool (SQLite split WAL)
 // or a raw *sql.DB, operating over the exact 6 durable tables.
 type SqlStorage struct {
 	mu       sync.Mutex // serializes write transactions and close
@@ -403,29 +402,6 @@ func valsToAny(vals []db.Val) []any {
 	return out
 }
 
-func isPG(exec db.Executor) bool { return exec.Backend() == db.BackendPostgres }
-
-// bindSQL rewrites '?' bind placeholders to PostgreSQL '$1..$N' when running on PostgreSQL.
-// Callers must only pass static SQL statements containing no literal '?' characters.
-func bindSQL(exec db.Executor, q string) string {
-	if !isPG(exec) {
-		return q
-	}
-	var b strings.Builder
-	b.Grow(len(q) + 16)
-	argIdx := 1
-	for i := 0; i < len(q); i++ {
-		if q[i] == '?' {
-			b.WriteByte('$')
-			b.WriteString(strconv.Itoa(argIdx))
-			argIdx++
-		} else {
-			b.WriteByte(q[i])
-		}
-	}
-	return b.String()
-}
-
 func inPlaceholders(n int) string {
 	if n <= 0 {
 		return ""
@@ -653,7 +629,7 @@ func queryOptRow[T any](
 	scan func(func(dest ...any) error) (T, error),
 	args ...any,
 ) (*T, error) {
-	v, err := scan(exec.QueryRowContext(ctx, bindSQL(exec, query), args...).Scan)
+	v, err := scan(exec.QueryRowContext(ctx, query, args...).Scan)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -663,7 +639,7 @@ func queryOptRow[T any](
 	return &v, nil
 }
 
-// Static SQL statements (parameterized with '?' and rebound for PostgreSQL via bindSQL).
+// Static SQL statements (parameterized with '?').
 const (
 	sqlGetDocument = `SELECT scope_kind, scope_id, doc_kind, rev, state_json, updated_at_ms
 FROM durable_document
@@ -976,7 +952,7 @@ func (v *sqlTxView) PutDocument(ctx context.Context, scope, id, kind string, sta
 	var rev int64
 	err = v.withSavepoint(ctx, func() error {
 		if err := v.exec.QueryRowContext(
-			ctx, bindSQL(v.exec, sqlUpsertDocument), scope, id, kind, string(norm), nowMS,
+			ctx, sqlUpsertDocument, scope, id, kind, string(norm), nowMS,
 		).Scan(&rev); err != nil {
 			return wrapSQLErr(err)
 		}
@@ -987,7 +963,7 @@ func (v *sqlTxView) PutDocument(ctx context.Context, scope, id, kind string, sta
 
 func (v *sqlTxView) DeleteDocument(ctx context.Context, scope, id, kind string) error {
 	return v.withSavepoint(ctx, func() error {
-		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlDeleteDocument), scope, id, kind)
+		_, err := v.exec.ExecContext(ctx, sqlDeleteDocument, scope, id, kind)
 		return wrapSQLErr(err)
 	})
 }
@@ -999,7 +975,7 @@ func (v *sqlTxView) InsertConversation(ctx context.Context, conv Conversation) e
 	}
 	return v.withSavepoint(ctx, func() error {
 		_, err := v.exec.ExecContext(
-			ctx, bindSQL(v.exec, sqlInsertConversation),
+			ctx, sqlInsertConversation,
 			conv.ID, conv.OwnerTaskID, conv.ParentID,
 			conv.ForkEntrySeq, conv.HeadSeq, conv.NextSeq,
 			conv.ProviderAffinity, string(meta),
@@ -1013,7 +989,7 @@ func (v *sqlTxView) AdvanceSequence(ctx context.Context, conv string, nowMS int6
 	var nextSeq int64
 	var found bool
 	err := v.withSavepoint(ctx, func() error {
-		err := v.exec.QueryRowContext(ctx, bindSQL(v.exec, sqlAdvanceConversationSeq), nowMS, conv).Scan(&nextSeq)
+		err := v.exec.QueryRowContext(ctx, sqlAdvanceConversationSeq, nowMS, conv).Scan(&nextSeq)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -1033,7 +1009,7 @@ func (v *sqlTxView) InsertEntry(ctx context.Context, entry Entry) error {
 	}
 	return v.withSavepoint(ctx, func() error {
 		_, err := v.exec.ExecContext(
-			ctx, bindSQL(v.exec, sqlInsertEntry),
+			ctx, sqlInsertEntry,
 			entry.ConversationID, entry.Seq, entry.Kind, string(payload), entry.CreatedAtMS,
 		)
 		return wrapSQLErr(err)
@@ -1042,14 +1018,14 @@ func (v *sqlTxView) InsertEntry(ctx context.Context, entry Entry) error {
 
 func (v *sqlTxView) SetHead(ctx context.Context, conv string, headSeq int64) error {
 	return v.withSavepoint(ctx, func() error {
-		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlSetConversationHead), headSeq, conv)
+		_, err := v.exec.ExecContext(ctx, sqlSetConversationHead, headSeq, conv)
 		return wrapSQLErr(err)
 	})
 }
 
 func (v *sqlTxView) ResetHead(ctx context.Context, conv string) error {
 	return v.withSavepoint(ctx, func() error {
-		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlResetConversationHead), conv)
+		_, err := v.exec.ExecContext(ctx, sqlResetConversationHead, conv)
 		return wrapSQLErr(err)
 	})
 }
@@ -1065,7 +1041,7 @@ func (v *sqlTxView) InsertSubmission(ctx context.Context, sub Submission) error 
 	}
 	return v.withSavepoint(ctx, func() error {
 		_, err := v.exec.ExecContext(
-			ctx, bindSQL(v.exec, sqlInsertSubmission),
+			ctx, sqlInsertSubmission,
 			sub.ID, sub.ConversationID, sub.RequestID, sub.Kind,
 			string(payload), sub.NotifyTaskID, string(result),
 			sub.CreatedAtMS, sub.CreatedAtMS,
@@ -1076,7 +1052,7 @@ func (v *sqlTxView) InsertSubmission(ctx context.Context, sub Submission) error 
 
 func (v *sqlTxView) SetSubmissionStatus(ctx context.Context, id string, status SubmissionStatus, nowMS int64) error {
 	return v.withSavepoint(ctx, func() error {
-		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlSetSubmissionStatus), string(status), nowMS, id)
+		_, err := v.exec.ExecContext(ctx, sqlSetSubmissionStatus, string(status), nowMS, id)
 		return wrapSQLErr(err)
 	})
 }
@@ -1087,7 +1063,7 @@ func (v *sqlTxView) SettleSubmission(ctx context.Context, id string, status Subm
 		return err
 	}
 	return v.withSavepoint(ctx, func() error {
-		_, err := v.exec.ExecContext(ctx, bindSQL(v.exec, sqlSettleSubmission), string(status), string(norm), nowMS, id)
+		_, err := v.exec.ExecContext(ctx, sqlSettleSubmission, string(status), string(norm), nowMS, id)
 		return wrapSQLErr(err)
 	})
 }
@@ -1126,7 +1102,7 @@ func (v *sqlTxView) InsertTask(ctx context.Context, t Task) error {
 	}
 	return v.withSavepoint(ctx, func() error {
 		_, err := v.exec.ExecContext(
-			ctx, bindSQL(v.exec, sqlInsertTask),
+			ctx, sqlInsertTask,
 			t.ID, t.ConversationID, t.OwnerTaskID, t.DedupKey,
 			t.Kind, t.IsModelTask, string(t.Status), t.TerminalReason,
 			int64(t.RestartCount), int64(t.RestartLimit), t.PhaseName,
@@ -1159,8 +1135,6 @@ func (v *sqlTxView) UpdateTask(ctx context.Context, t Task, nowMS int64) (bool, 
 	return affected > 0, err
 }
 
-const pgDurableSignalSeqLockKey int64 = 7382910451
-
 func (v *sqlTxView) InsertSignal(ctx context.Context, signal Signal) (Signal, error) {
 	payload, err := normalizeJSON(signal.Payload, "{}")
 	if err != nil {
@@ -1168,15 +1142,8 @@ func (v *sqlTxView) InsertSignal(ctx context.Context, signal Signal) (Signal, er
 	}
 	var saved Signal
 	err = v.withSavepoint(ctx, func() error {
-		if isPG(v.exec) {
-			// Serialize insert_seq allocation across concurrent PG READ COMMITTED transactions
-			// so MAX(insert_seq)+1 never races on durable_signal_order unique index.
-			if _, err := v.exec.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1::bigint)`, pgDurableSignalSeqLockKey); err != nil {
-				return wrapSQLErr(err)
-			}
-		}
 		ss, err := scanSequencedSignal(v.exec.QueryRowContext(
-			ctx, bindSQL(v.exec, sqlInsertSignalAutoSeq),
+			ctx, sqlInsertSignalAutoSeq,
 			signal.ID, signal.TaskID, signal.SignalName, signal.SignalKey, string(payload), signal.CreatedAtMS,
 		).Scan)
 		if err != nil {
@@ -1192,7 +1159,7 @@ func (v *sqlTxView) ConsumeFirstSignal(ctx context.Context, taskID, name string,
 	var consumed *Signal
 	err := v.withSavepoint(ctx, func() error {
 		ss, err := scanSequencedSignal(v.exec.QueryRowContext(
-			ctx, bindSQL(v.exec, sqlConsumeFirstSignal), nowMS, taskID, name,
+			ctx, sqlConsumeFirstSignal, nowMS, taskID, name,
 		).Scan)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
@@ -1212,7 +1179,7 @@ func (v *sqlTxView) ConsumeFirstSignal(ctx context.Context, taskID, name string,
 const maxPruneInParams = 500
 
 func execRowsAffected(ctx context.Context, exec db.Executor, query string, args ...any) (int64, error) {
-	res, err := exec.ExecContext(ctx, bindSQL(exec, query), args...)
+	res, err := exec.ExecContext(ctx, query, args...)
 	if err != nil {
 		return 0, err
 	}
@@ -1220,7 +1187,7 @@ func execRowsAffected(ctx context.Context, exec db.Executor, query string, args 
 }
 
 func queryStringCol(ctx context.Context, exec db.Executor, query string, args ...any) ([]string, error) {
-	rows, err := exec.QueryContext(ctx, bindSQL(exec, query), args...)
+	rows, err := exec.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -1237,7 +1204,7 @@ func queryStringCol(ctx context.Context, exec db.Executor, query string, args ..
 }
 
 func queryInt64Col(ctx context.Context, exec db.Executor, query string, args ...any) ([]int64, error) {
-	rows, err := exec.QueryContext(ctx, bindSQL(exec, query), args...)
+	rows, err := exec.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}

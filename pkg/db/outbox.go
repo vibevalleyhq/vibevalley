@@ -45,9 +45,6 @@ func EnsureOutboxTableSQL(backend Backend, table string) ([]string, error) {
 		return nil, err
 	}
 	pk := "INTEGER PRIMARY KEY AUTOINCREMENT"
-	if backend == BackendPostgres {
-		pk = "BIGSERIAL PRIMARY KEY"
-	}
 	return []string{
 		fmt.Sprintf(
 			`CREATE TABLE IF NOT EXISTS "%s" (`+
@@ -82,7 +79,7 @@ func EnqueueOutboxSQL(backend Backend, table string) (string, error) {
 	), nil
 }
 
-// SqlOutbox is a dual-backend parameterized SQL transactional outbox store.
+// SqlOutbox is a SQLite parameterized SQL transactional outbox store.
 type SqlOutbox struct {
 	pool  *SqlPool
 	table string
@@ -179,19 +176,15 @@ func (o *SqlOutbox) ClaimWithLease(ctx context.Context, nowMs int64, limit int, 
 
 	b := o.Backend()
 	p1, p2, p3 := b.IndexedPlaceholder(1), b.IndexedPlaceholder(2), b.IndexedPlaceholder(3)
-	forUpdate := ""
-	if b == BackendPostgres {
-		forUpdate = " FOR UPDATE SKIP LOCKED"
-	}
 	sqlStr := fmt.Sprintf(
 		`UPDATE "%s" SET status = '%s', attempts = attempts + 1, locked_until = %s `+
 			`WHERE id IN (`+
 			`SELECT id FROM "%s" WHERE status = '%s' AND available_at <= %s `+
-			`ORDER BY available_at ASC, id ASC LIMIT %s%s`+
+			`ORDER BY available_at ASC, id ASC LIMIT %s`+
 			`) AND status = '%s' RETURNING %s`,
 		o.table, OutboxStatusProcessing, p3,
 		o.table, OutboxStatusPending, p1,
-		p2, forUpdate,
+		p2,
 		OutboxStatusPending, outboxSelectCols,
 	)
 

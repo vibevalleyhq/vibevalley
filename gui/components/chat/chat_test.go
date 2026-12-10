@@ -91,7 +91,18 @@ func TestThinkingBlockAndToolCallRowStayCalmCollapsedUntilClicked(t *testing.T) 
 	if !tester.HasText("正在深度思考...") {
 		t.Fatalf("expected streaming heading '正在深度思考...'")
 	}
-	if tester.HasText("newLine") {
+	hasDiffLine := func(needle string) bool {
+		if tester.HasText(needle) {
+			return true
+		}
+		for _, n := range tester.AccessAll() {
+			if strings.Contains(n.Value, needle) || strings.Contains(n.Name, needle) {
+				return true
+			}
+		}
+		return false
+	}
+	if hasDiffLine("newLine") {
 		t.Fatalf("ToolCallRow diff preview must stay collapsed until clicked")
 	}
 
@@ -113,7 +124,7 @@ func TestThinkingBlockAndToolCallRowStayCalmCollapsedUntilClicked(t *testing.T) 
 	if !tester.HasText("Internal reasoning line A") {
 		t.Fatalf("expected ThinkingBlock body visible after click")
 	}
-	if !tester.HasText("newLine") {
+	if !hasDiffLine("newLine") {
 		t.Fatalf("expected ToolCallRow diff preview visible after click")
 	}
 }

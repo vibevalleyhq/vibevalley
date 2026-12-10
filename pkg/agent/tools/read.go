@@ -54,14 +54,28 @@ func (r *ReadFile) ExecuteTyped(ctx context.Context, args ReadArgs, tctx *ToolCo
 		return TypedToolOutput[ReadDetails]{}, NewToolInvalidInputError("invalid arguments for `read`: path is required")
 	}
 
-	path, err := r.Workspace.ResolveConfined(args.Path)
-	if err != nil {
-		return TypedToolOutput[ReadDetails]{}, err
-	}
-
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return TypedToolOutput[ReadDetails]{}, pathIOError(path, err)
+	var (
+		path string
+		raw  []byte
+		err  error
+	)
+	if r.Workspace.AllowOutside {
+		path = r.Workspace.Resolve(strings.TrimSpace(args.Path))
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return TypedToolOutput[ReadDetails]{}, pathIOError(path, err)
+		}
+	} else {
+		root, rel, displayPath, openErr := r.Workspace.openConfined(args.Path)
+		if openErr != nil {
+			return TypedToolOutput[ReadDetails]{}, openErr
+		}
+		defer func() { _ = root.Close() }()
+		path = displayPath
+		raw, err = root.ReadFile(rel)
+		if err != nil {
+			return TypedToolOutput[ReadDetails]{}, r.Workspace.rootIOError(path, args.Path, err)
+		}
 	}
 	text := string(raw)
 	totalBytes := len(text)

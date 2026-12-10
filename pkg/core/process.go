@@ -5,15 +5,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"time"
 )
 
-const defaultMaxOutputBytes = 16 * 1024 * 1024
+const (
+	defaultMaxOutputBytes = 16 * 1024 * 1024
+	processWaitDelay      = 200 * time.Millisecond
+)
 
 // ProcessOutput holds bounded subprocess execution output.
 type ProcessOutput struct {
@@ -245,7 +246,7 @@ func (b *CommandBuilder) Output(ctx context.Context) (ProcessOutput, error) {
 		defer cancel()
 	}
 
-	cmd := exec.Command(b.program, b.args...)
+	cmd := exec.CommandContext(runCtx, b.program, b.args...)
 	if b.dir != "" {
 		cmd.Dir = b.dir
 	}
@@ -259,45 +260,26 @@ func (b *CommandBuilder) Output(ctx context.Context) (ProcessOutput, error) {
 		configureProcessGroup(cmd)
 	}
 
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return ProcessOutput{}, &ProcessError{Kind: ProcessErrIO, Program: b.program, Cause: err}
+	outBuf := &boundedBuffer{limit: b.maxOutputBytes}
+	errBuf := &boundedBuffer{limit: b.maxOutputBytes}
+	cmd.Stdout = outBuf
+	cmd.Stderr = errBuf
+	cmd.Cancel = func() error {
+		return cancelProcessTree(cmd, b.processGroup)
 	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return ProcessOutput{}, &ProcessError{Kind: ProcessErrIO, Program: b.program, Cause: err}
-	}
+	cmd.WaitDelay = processWaitDelay
 
 	if err := cmd.Start(); err != nil {
 		return ProcessOutput{}, &ProcessError{Kind: ProcessErrSpawn, Program: b.program, Cause: err}
 	}
+	pid := 0
+	if cmd.Process != nil {
+		pid = cmd.Process.Pid
+	}
 
-	outBuf := &boundedBuffer{limit: b.maxOutputBytes}
-	errBuf := &boundedBuffer{limit: b.maxOutputBytes}
-
-	var readWG sync.WaitGroup
-	readWG.Add(2)
-	go func() { //ward:allow bare-go
-		defer readWG.Done()
-		_, _ = io.Copy(outBuf, stdoutPipe)
-	}()
-	go func() { //ward:allow bare-go
-		defer readWG.Done()
-		_, _ = io.Copy(errBuf, stderrPipe)
-	}()
-
-	waitCh := make(chan error, 1)
-	go func() { //ward:allow bare-go
-		readWG.Wait()
-		waitCh <- cmd.Wait()
-	}()
-
-	var waitErr error
-	select {
-	case waitErr = <-waitCh:
-	case <-runCtx.Done():
-		killProcessTree(cmd, b.processGroup)
-		<-waitCh
+	waitErr := cmd.Wait()
+	if runCtx.Err() != nil {
+		ensureProcessGroupDead(pid, b.processGroup)
 		if b.timeout > 0 && errors.Is(runCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 			return ProcessOutput{}, &ProcessError{
 				Kind:     ProcessErrTimeout,
@@ -317,7 +299,7 @@ func (b *CommandBuilder) Output(ctx context.Context) (ProcessOutput, error) {
 	if waitErr != nil {
 		if exitErr, ok := errors.AsType[*exec.ExitError](waitErr); ok {
 			exitCode = exitErr.ExitCode()
-		} else {
+		} else if !errors.Is(waitErr, exec.ErrWaitDelay) {
 			return ProcessOutput{}, &ProcessError{Kind: ProcessErrIO, Program: b.program, Cause: waitErr}
 		}
 	}

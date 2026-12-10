@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sort"
 
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func extraImpl(ctx context.Context, exec db.Executor, sessionID string) (*SessionExtra, error) {
@@ -15,12 +15,8 @@ func extraImpl(ctx context.Context, exec db.Executor, sessionID string) (*Sessio
 		agentSess, run sql.NullString
 		err            error
 	)
-	if isPostgres(exec) {
-		agentSess, run, err = pgSessionGetExtra(ctx, exec, sessionID)
-	} else {
-		row, e := sqliteQ(exec).SessionGetExtra(ctx, sessionID)
-		agentSess, run, err = row.AgentSession, row.Run, e
-	}
+	row, e := sqliteQ(exec).SessionGetExtra(ctx, sessionID)
+	agentSess, run, err = row.AgentSession, row.Run, e
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -83,15 +79,11 @@ func (s *SessionService) EnqueueMailbox(ctx context.Context, sessionID, idempote
 		r   sqlitegen.SessionInbox
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgSessionEnqueueMailbox(ctx, exec, p, idempotencyKey)
-	} else {
-		q := sqliteQ(exec)
-		if err := q.SessionInsertMailboxDoNothing(ctx, p); err != nil {
-			return MailboxEntry{}, wrapErr("session.enqueue_mailbox", err)
-		}
-		r, err = q.SessionGetMailboxByIdempotencyKey(ctx, idempotencyKey)
+	q := sqliteQ(exec)
+	if err := q.SessionInsertMailboxDoNothing(ctx, p); err != nil {
+		return MailboxEntry{}, wrapErr("session.enqueue_mailbox", err)
 	}
+	r, err = q.SessionGetMailboxByIdempotencyKey(ctx, idempotencyKey)
 	if db.IsNotFound(err) {
 		return MailboxEntry{}, errNotFound(fmt.Sprintf("inbox entry %s missing", idempotencyKey))
 	}
@@ -108,11 +100,7 @@ func (s *SessionService) WithdrawMailbox(ctx context.Context, idempotencyKey str
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgSessionWithdrawMailbox(ctx, exec, p)
-	} else {
-		n, err = sqliteQ(exec).SessionWithdrawMailbox(ctx, p)
-	}
+	n, err = sqliteQ(exec).SessionWithdrawMailbox(ctx, p)
 	return n > 0, wrapErr("session.withdraw_mailbox", err)
 }
 
@@ -123,11 +111,7 @@ func (s *SessionService) WithdrawMailboxByMessage(ctx context.Context, messageID
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgSessionWithdrawMailboxByMessage(ctx, exec, p)
-	} else {
-		n, err = sqliteQ(exec).SessionWithdrawMailboxByMessage(ctx, p)
-	}
+	n, err = sqliteQ(exec).SessionWithdrawMailboxByMessage(ctx, p)
 	return n, wrapErr("session.withdraw_mailbox_by_message", err)
 }
 
@@ -140,11 +124,7 @@ func (s *SessionService) ClaimMailboxByKey(ctx context.Context, idempotencyKey s
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgSessionClaimMailboxByKey(ctx, exec, p)
-	} else {
-		n, err = sqliteQ(exec).SessionClaimMailboxByKey(ctx, p)
-	}
+	n, err = sqliteQ(exec).SessionClaimMailboxByKey(ctx, p)
 	return n > 0, wrapErr("session.claim_mailbox_by_key", err)
 }
 
@@ -157,11 +137,7 @@ func (s *SessionService) ClaimNextMailbox(ctx context.Context, sessionID string,
 		r   sqlitegen.SessionInbox
 		err error
 	)
-	if isPostgres(exec) {
-		r, err = pgSessionClaimNextMailbox(ctx, exec, p)
-	} else {
-		r, err = sqliteQ(exec).SessionClaimNextMailbox(ctx, p)
-	}
+	r, err = sqliteQ(exec).SessionClaimNextMailbox(ctx, p)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -183,11 +159,7 @@ func (s *SessionService) SettleMailbox(ctx context.Context, id int64, ok bool, r
 	p := sqlitegen.SessionSettleMailboxParams{Status: string(status), Result: nullString(result), UpdatedAt: at, ID: id}
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionSettleMailbox(ctx, exec, p)
-	} else {
-		err = sqliteQ(exec).SessionSettleMailbox(ctx, p)
-	}
+	err = sqliteQ(exec).SessionSettleMailbox(ctx, p)
 	return wrapErr("session.settle_mailbox", err)
 }
 
@@ -197,11 +169,7 @@ func (s *SessionService) ListMailbox(ctx context.Context, sessionID string) ([]M
 		rows []sqlitegen.SessionInbox
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionListMailbox(ctx, exec, sessionID)
-	} else {
-		rows, err = sqliteQ(exec).SessionListMailbox(ctx, sessionID)
-	}
+	rows, err = sqliteQ(exec).SessionListMailbox(ctx, sessionID)
 	if err != nil {
 		return nil, wrapErr("session.list_mailbox", err)
 	}
@@ -215,11 +183,7 @@ func (s *SessionService) DrainPassiveContext(ctx context.Context, sessionID stri
 		rows []sqlitegen.SessionInbox
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionDrainPassiveContext(ctx, exec, p)
-	} else {
-		rows, err = sqliteQ(exec).SessionDrainPassiveContext(ctx, p)
-	}
+	rows, err = sqliteQ(exec).SessionDrainPassiveContext(ctx, p)
 	if err != nil {
 		return nil, wrapErr("session.drain_passive_context", err)
 	}
@@ -234,11 +198,7 @@ func (s *SessionService) DrainPassiveContext(ctx context.Context, sessionID stri
 func (s *SessionService) HasPendingIssueComments(ctx context.Context, sessionID string) (bool, error) {
 	exec := s.db.reader()
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionHasPendingIssueComments(ctx, exec, sessionID)
-	} else {
-		_, err = sqliteQ(exec).SessionHasPendingIssueComments(ctx, sessionID)
-	}
+	_, err = sqliteQ(exec).SessionHasPendingIssueComments(ctx, sessionID)
 	if db.IsNotFound(err) {
 		return false, nil
 	}
@@ -257,11 +217,7 @@ func (s *SessionService) ClaimPendingIssueComments(ctx context.Context, sessionI
 		rows []sqlitegen.SessionInbox
 		err  error
 	)
-	if isPostgres(exec) {
-		rows, err = pgSessionClaimPendingIssueComments(ctx, exec, p)
-	} else {
-		rows, err = sqliteQ(exec).SessionClaimPendingIssueComments(ctx, p)
-	}
+	rows, err = sqliteQ(exec).SessionClaimPendingIssueComments(ctx, p)
 	if err != nil {
 		return nil, wrapErr("session.claim_pending_issue_comments", err)
 	}
@@ -278,18 +234,13 @@ func (s *SessionService) RequeueClaimedMailboxes(ctx context.Context, ids []int6
 		return nil
 	}
 	exec := s.db.writer()
-	pg := isPostgres(exec)
 	chunkSize := MaxSQLBindParams - 4
 	for start := 0; start < len(ids); start += chunkSize {
 		chunk := ids[start:min(start+chunkSize, len(ids))]
 		var err error
-		if pg {
-			err = pgSessionRequeueClaimedMailboxes(ctx, exec, at, chunk)
-		} else {
-			err = sqliteQ(exec).SessionRequeueClaimedMailboxes(ctx, sqlitegen.SessionRequeueClaimedMailboxesParams{
-				At: at, Ids: chunk,
-			})
-		}
+		err = sqliteQ(exec).SessionRequeueClaimedMailboxes(ctx, sqlitegen.SessionRequeueClaimedMailboxesParams{
+			At: at, Ids: chunk,
+		})
 		if err != nil {
 			return wrapErr("session.requeue_claimed_mailboxes", err)
 		}
@@ -303,11 +254,7 @@ func (s *SessionService) RecoverClaimedMailboxes(ctx context.Context, at int64) 
 		n   int64
 		err error
 	)
-	if isPostgres(exec) {
-		n, err = pgSessionRecoverClaimedMailboxes(ctx, exec, at)
-	} else {
-		n, err = sqliteQ(exec).SessionRecoverClaimedMailboxes(ctx, at)
-	}
+	n, err = sqliteQ(exec).SessionRecoverClaimedMailboxes(ctx, at)
 	return n, wrapErr("session.recover_claimed_mailboxes", err)
 }
 
@@ -316,18 +263,13 @@ func (s *SessionService) PruneSettledInboxBatch(ctx context.Context, beforeMs, l
 		return 0, nil
 	}
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (int64, error) {
-		pg := isPostgres(tx)
 		var (
 			ids []int64
 			err error
 		)
-		if pg {
-			ids, err = pgSessionListPrunableSettledInboxIDs(ctx, tx, beforeMs, limit)
-		} else {
-			ids, err = sqliteQ(tx).SessionListPrunableSettledInboxIDs(ctx, sqlitegen.SessionListPrunableSettledInboxIDsParams{
-				UpdatedAt: beforeMs, Limit: limit,
-			})
-		}
+		ids, err = sqliteQ(tx).SessionListPrunableSettledInboxIDs(ctx, sqlitegen.SessionListPrunableSettledInboxIDsParams{
+			UpdatedAt: beforeMs, Limit: limit,
+		})
 		if err != nil {
 			return 0, wrapErr("session.prune_settled_inbox.select", err)
 		}
@@ -338,11 +280,7 @@ func (s *SessionService) PruneSettledInboxBatch(ctx context.Context, beforeMs, l
 		for start := 0; start < len(ids); start += defaultInChunkSize {
 			chunk := ids[start:min(start+defaultInChunkSize, len(ids))]
 			var n int64
-			if pg {
-				n, err = pgSessionDeleteInboxByIDs(ctx, tx, chunk)
-			} else {
-				n, err = sqliteQ(tx).SessionDeleteInboxByIDs(ctx, chunk)
-			}
+			n, err = sqliteQ(tx).SessionDeleteInboxByIDs(ctx, chunk)
 			if err != nil {
 				return total, wrapErr("session.prune_settled_inbox.delete", err)
 			}

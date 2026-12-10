@@ -2,7 +2,6 @@ package rich
 
 import (
 	"bytes"
-	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -557,57 +556,6 @@ func TestStreamDocEngineOpenFenceLifecycleAndClosure(t *testing.T) {
 	}
 	if !foundChart {
 		t.Fatalf("expected CustomChart block after closing fence: %+v", u2.Document.Blocks)
-	}
-}
-
-func TestWidgetCanvas2DSVGCompilationAndXMLEscaping(t *testing.T) {
-	svg := CompileCanvas2DSVG(200, 100, []WidgetCanvasCmd{
-		{Op: "rect", X: 10, Y: 10, W: 50, H: 30, Fill: "#4d7a2a"},
-		{Op: "circle", X: 80, Y: 50, R: 12, Stroke: "#111", StrokeWidth: new(float32(2))},
-		{Op: "line", X1: 0, Y1: 0, X2: 100, Y2: 100, Stroke: "#333"},
-		{Op: "text", X: 20, Y: 80, Text: `<script>&"safe"</script>`, Fill: "#222"},
-	}, "Inter")
-	if !strings.HasPrefix(svg, "<svg ") || !strings.HasSuffix(svg, "</svg>") {
-		t.Fatalf("invalid SVG wrapper: %s", svg)
-	}
-	if strings.Contains(svg, "<script>") {
-		t.Fatalf("SVG text failed XML escaping: %s", svg)
-	}
-	if !strings.Contains(svg, "&lt;script&gt;") || !strings.Contains(svg, "<rect") || !strings.Contains(svg, "<circle") {
-		t.Fatalf("expected escaped text + rect + circle in SVG: %s", svg)
-	}
-	if got := WidgetCollabEntryKey("counter"); got != "widget:counter" && !strings.Contains(got, "counter") {
-		t.Fatalf("unexpected WidgetCollabEntryKey: %q", got)
-	}
-}
-
-func TestWidgetFaultMetadataAndActionPayloadDecoding(t *testing.T) {
-	f := NewWidgetFault(FaultRuntime, "nil ref").WithLocation(12, 4)
-	if f.Kind.BadgeLabel() != "RuntimeError" || !strings.Contains(f.LocationHint(), "12") || !strings.Contains(f.Error(), "nil ref") {
-		t.Fatalf("unexpected fault metadata: badge=%q loc=%q err=%q", f.Kind.BadgeLabel(), f.LocationHint(), f.Error())
-	}
-	th := WidgetThemeForMode(true, true)
-	if !th.Dark || !th.ReduceMotion || th.Tokens["page"] == "" {
-		t.Fatalf("dark reduced-motion theme mismatch: %+v", th)
-	}
-	payload := DecodeWidgetActionPayload(json.RawMessage(`{"text":"copied!","href":"https://vibevalley.dev"}`))
-	if payload.Text != "copied!" || payload.Href != "https://vibevalley.dev" {
-		t.Fatalf("unexpected decoded action payload: %+v", payload)
-	}
-}
-
-func TestPinyinBoundaryRunesAndMultiReadingDisambiguation(t *testing.T) {
-	// Polyphone `长` (zhang/chang) should match both `zhang` and `chang`.
-	if !MatchPinyin("成长记录", "chengzhang") || !MatchPinyin("长城", "changcheng") {
-		t.Fatalf("polyphone 长 failed disambiguation")
-	}
-	// Tone-marked query normalization & whitespace tolerance.
-	if !MatchPinyin("绿茶", "lǜ chá") {
-		t.Fatalf("tone-marked pinyin query failed")
-	}
-	// Empty text with empty query matches; non-empty query on empty text does not.
-	if !MatchPinyin("", "") || MatchPinyin("", "a") {
-		t.Fatalf("empty string semantics violated")
 	}
 }
 

@@ -5,8 +5,8 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // Exists checks whether a session row exists via a lightweight 1-column PK lookup
@@ -14,11 +14,7 @@ import (
 func (s *SessionService) Exists(ctx context.Context, id string) (bool, error) {
 	exec := s.db.reader()
 	var err error
-	if isPostgres(exec) {
-		err = pgSessionExists(ctx, exec, id)
-	} else {
-		_, err = sqliteQ(exec).SessionExists(ctx, id)
-	}
+	_, err = sqliteQ(exec).SessionExists(ctx, id)
 	if db.IsNotFound(err) {
 		return false, nil
 	}
@@ -199,18 +195,10 @@ func hydrateSessionRowsCached(ctx context.Context, exec db.Executor, raw []sqlit
 
 func allSessionsImpl(ctx context.Context, exec db.Executor, cache *subagentSummaryCache) ([]protocol.Session, error) {
 	var raw []sqlitegen.Session
-	if isPostgres(exec) {
-		var err error
-		raw, err = pgSessionListActive(ctx, exec)
-		if err != nil {
-			return nil, wrapErr("session.all", err)
-		}
-	} else {
-		var err error
-		raw, err = sqliteQ(exec).SessionListActive(ctx)
-		if err != nil {
-			return nil, wrapErr("session.all", err)
-		}
+	var err error
+	raw, err = sqliteQ(exec).SessionListActive(ctx)
+	if err != nil {
+		return nil, wrapErr("session.all", err)
 	}
 	return hydrateSessionRowsCached(ctx, exec, raw, cache)
 }

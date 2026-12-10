@@ -5,8 +5,8 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/db"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // CronService provides dual-backend persistence for scheduled cron rows (`cron`).
@@ -87,9 +87,6 @@ func (r cronRow) toProtocol() (protocol.Cron, error) {
 }
 
 func cronGetImpl(ctx context.Context, exec db.Executor, id string) (*cronRow, error) {
-	if isPostgres(exec) {
-		return pgCronGet(ctx, exec, id)
-	}
 	r, err := sqliteQ(exec).CronGet(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -106,26 +103,22 @@ func cronUpsertImpl(ctx context.Context, exec db.Executor, c *protocol.Cron, iss
 	if err != nil {
 		return wrapErr("cron.upsert", err)
 	}
-	if isPostgres(exec) {
-		err = pgCronUpsert(ctx, exec, c, issueID, spec)
-	} else {
-		err = sqliteQ(exec).CronUpsert(ctx, sqlitegen.CronUpsertParams{
-			ID:        c.Id,
-			Name:      c.Name,
-			Body:      c.Text,
-			ChannelID: c.Channel,
-			Agent:     nullString(c.Agent),
-			Repo:      nullString(c.Repo),
-			IssueID:   nullString(issueID),
-			Spec:      spec,
-			Tz:        c.Tz,
-			Enabled:   c.Enabled,
-			CreatedAt: c.Created,
-			LastRun:   nullInt64(c.LastRun),
-			SetBy:     string(c.By),
-			Pending:   c.Pending,
-		})
-	}
+	err = sqliteQ(exec).CronUpsert(ctx, sqlitegen.CronUpsertParams{
+		ID:        c.Id,
+		Name:      c.Name,
+		Body:      c.Text,
+		ChannelID: c.Channel,
+		Agent:     nullString(c.Agent),
+		Repo:      nullString(c.Repo),
+		IssueID:   nullString(issueID),
+		Spec:      spec,
+		Tz:        c.Tz,
+		Enabled:   c.Enabled,
+		CreatedAt: c.Created,
+		LastRun:   nullInt64(c.LastRun),
+		SetBy:     string(c.By),
+		Pending:   c.Pending,
+	})
 	return wrapErr("cron.upsert", err)
 }
 
@@ -135,39 +128,8 @@ func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cr
 		if err != nil {
 			return 0, wrapErr("cron.insert_checked", err)
 		}
-		if isPostgres(exec) {
-			err = pgCronInsert(ctx, exec, c, issueID, spec)
-		} else {
-			err = sqliteQ(exec).CronInsert(ctx, sqlitegen.CronInsertParams{
-				ID:        c.Id,
-				Name:      c.Name,
-				Body:      c.Text,
-				ChannelID: c.Channel,
-				Agent:     nullString(c.Agent),
-				Repo:      nullString(c.Repo),
-				IssueID:   nullString(issueID),
-				Spec:      spec,
-				Tz:        c.Tz,
-				Enabled:   c.Enabled,
-				CreatedAt: c.Created,
-				LastRun:   nullInt64(c.LastRun),
-				SetBy:     string(c.By),
-				Pending:   c.Pending,
-			})
-		}
-		if err != nil {
-			return 0, wrapErr("cron.insert_checked", err)
-		}
-		return 1, nil
-	}
-	if err != nil {
-		return 0, wrapErr("cron cas update", err)
-	}
-	var nextRev int64
-	if isPostgres(exec) {
-		nextRev, err = pgCronUpdateCAS(ctx, exec, c, issueID, spec, *expectedRevision)
-	} else {
-		nextRev, err = sqliteQ(exec).CronUpdateCAS(ctx, sqlitegen.CronUpdateCASParams{
+		err = sqliteQ(exec).CronInsert(ctx, sqlitegen.CronInsertParams{
+			ID:        c.Id,
 			Name:      c.Name,
 			Body:      c.Text,
 			ChannelID: c.Channel,
@@ -181,10 +143,33 @@ func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cr
 			LastRun:   nullInt64(c.LastRun),
 			SetBy:     string(c.By),
 			Pending:   c.Pending,
-			ID:        c.Id,
-			Revision:  *expectedRevision,
 		})
+		if err != nil {
+			return 0, wrapErr("cron.insert_checked", err)
+		}
+		return 1, nil
 	}
+	if err != nil {
+		return 0, wrapErr("cron cas update", err)
+	}
+	var nextRev int64
+	nextRev, err = sqliteQ(exec).CronUpdateCAS(ctx, sqlitegen.CronUpdateCASParams{
+		Name:      c.Name,
+		Body:      c.Text,
+		ChannelID: c.Channel,
+		Agent:     nullString(c.Agent),
+		Repo:      nullString(c.Repo),
+		IssueID:   nullString(issueID),
+		Spec:      spec,
+		Tz:        c.Tz,
+		Enabled:   c.Enabled,
+		CreatedAt: c.Created,
+		LastRun:   nullInt64(c.LastRun),
+		SetBy:     string(c.By),
+		Pending:   c.Pending,
+		ID:        c.Id,
+		Revision:  *expectedRevision,
+	})
 	if db.IsNotFound(err) {
 		var actual *int64
 		if existing, getErr := cronGetImpl(ctx, exec, c.Id); getErr == nil && existing != nil {
@@ -207,21 +192,13 @@ func cronUpsertCheckedImpl(ctx context.Context, exec db.Executor, c *protocol.Cr
 func (s *CronService) List(ctx context.Context) ([]protocol.Cron, error) {
 	exec := s.db.reader()
 	var raw []cronRow
-	if isPostgres(exec) {
-		var err error
-		raw, err = pgCronList(ctx, exec)
-		if err != nil {
-			return nil, err
-		}
-	} else {
-		rows, err := sqliteQ(exec).CronList(ctx)
-		if err != nil {
-			return nil, wrapErr("cron.list", err)
-		}
-		raw = make([]cronRow, len(rows))
-		for i, r := range rows {
-			raw[i] = cronRowFromSQLite(r)
-		}
+	rows, err := sqliteQ(exec).CronList(ctx)
+	if err != nil {
+		return nil, wrapErr("cron.list", err)
+	}
+	raw = make([]cronRow, len(rows))
+	for i, r := range rows {
+		raw[i] = cronRowFromSQLite(r)
 	}
 	out := make([]protocol.Cron, 0, len(raw))
 	for _, r := range raw {
@@ -255,11 +232,7 @@ func (s *CronService) IssueOfCron(ctx context.Context, cronID string) (*string, 
 		ns  sql.NullString
 		err error
 	)
-	if isPostgres(exec) {
-		ns, err = pgCronIssueOfCron(ctx, exec, cronID)
-	} else {
-		ns, err = sqliteQ(exec).CronIssueOfCron(ctx, cronID)
-	}
+	ns, err = sqliteQ(exec).CronIssueOfCron(ctx, cronID)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -276,11 +249,7 @@ func (s *CronService) CronOfIssue(ctx context.Context, issueID string) (*string,
 		id  string
 		err error
 	)
-	if isPostgres(exec) {
-		id, err = pgCronOfIssue(ctx, exec, ns)
-	} else {
-		id, err = sqliteQ(exec).CronOfIssue(ctx, ns)
-	}
+	id, err = sqliteQ(exec).CronOfIssue(ctx, ns)
 	if db.IsNotFound(err) {
 		return nil, nil
 	}
@@ -293,9 +262,6 @@ func (s *CronService) CronOfIssue(ctx context.Context, issueID string) (*string,
 func (s *CronService) CronByIssueMap(ctx context.Context) (map[string]string, error) {
 	exec := s.db.reader()
 	out := make(map[string]string)
-	if isPostgres(exec) {
-		return pgCronByIssueMap(ctx, exec)
-	}
 	rows, err := sqliteQ(exec).CronByIssueMap(ctx)
 	if err != nil {
 		return nil, wrapErr("cron.by_issue_map", err)
@@ -356,27 +322,19 @@ func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) 
 	_, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (struct{}, error) {
 		if issueID != nil {
 			var err error
-			if isPostgres(tx) {
-				err = pgCronClearIssueOther(ctx, tx, issueID, id)
-			} else {
-				err = sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
-					IssueID: nullString(issueID),
-					ID:      id,
-				})
-			}
+			err = sqliteQ(tx).CronClearIssueOther(ctx, sqlitegen.CronClearIssueOtherParams{
+				IssueID: nullString(issueID),
+				ID:      id,
+			})
 			if err != nil {
 				return struct{}{}, wrapErr("cron.set_issue.clear", err)
 			}
 		}
 		var err error
-		if isPostgres(tx) {
-			err = pgCronSetIssue(ctx, tx, issueID, id)
-		} else {
-			err = sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
-				IssueID: nullString(issueID),
-				ID:      id,
-			})
-		}
+		err = sqliteQ(tx).CronSetIssue(ctx, sqlitegen.CronSetIssueParams{
+			IssueID: nullString(issueID),
+			ID:      id,
+		})
 		return struct{}{}, wrapErr("update cron.issue_id", err)
 	})
 	return err
@@ -385,10 +343,6 @@ func (s *CronService) SetIssue(ctx context.Context, id string, issueID *string) 
 func (s *CronService) Remove(ctx context.Context, id string) error {
 	exec := s.db.writer()
 	var err error
-	if isPostgres(exec) {
-		err = pgCronDelete(ctx, exec, id)
-	} else {
-		err = sqliteQ(exec).CronDelete(ctx, id)
-	}
+	err = sqliteQ(exec).CronDelete(ctx, id)
 	return wrapErr("delete cron", err)
 }

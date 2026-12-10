@@ -6,10 +6,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
@@ -185,7 +185,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 						}
 						dispName := channelDisplayName(ch)
 						name := strings.ToLower(dispName)
-						if query != "" && !strings.Contains(name, query) && !strings.Contains(strings.ToLower(ch.Description), query) && !rich.MatchPinyin(dispName, query) {
+						if query != "" && !strings.Contains(name, query) && !strings.Contains(strings.ToLower(ch.Description), query) && !pinyin.Match(dispName, query) {
 							continue
 						}
 						visible = append(visible, ch)

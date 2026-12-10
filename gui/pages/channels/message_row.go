@@ -39,6 +39,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 
 	rowEl := myui.Box().
 		Label("channel-msg-row-"+string(msg.ID)).
+		Group().
 		Style(
 			style.Position(style.Relative),
 			style.Width(style.Percent(100)),
@@ -47,25 +48,6 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 			style.Background(rowBg),
 			style.Hover(style.Background(p.Hover)),
 		).
-		OnHover(func(in bool) {
-			if msg.ID == "" {
-				return
-			}
-			pg.extraMu.Lock()
-			pinnedOpen := ex.activeMsgID == msg.ID || ex.quickReactMsgID == msg.ID || ex.moreMenuMsgID == msg.ID || ex.confirmDeleteMsgID == msg.ID
-			wasHovered := ex.hoveredMsgID == msg.ID
-			if in {
-				ex.hoveredMsgID = msg.ID
-			} else if wasHovered {
-				ex.hoveredMsgID = ""
-			}
-			nowHovered := ex.hoveredMsgID == msg.ID
-			pg.extraMu.Unlock()
-			if !pinnedOpen && wasHovered != nowHovered && ex.hoverRev != nil {
-				//ward:allow hover-signal lazy-mounts floating message action bar only on active/hovered row
-				ex.hoverRev.Set(ex.hoverRev.Get() + 1)
-			}
-		}).
 		Children(func() {
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Gap(12), style.Align(style.Start)).
@@ -202,19 +184,10 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 					})
 				})
 
-			// Floating Hover Message Action Pill anchored top-right (scoped Dynamic on hoverRev so hovering never rebuilds composer/sidebar)
+			// Floating Hover Message Action Pill anchored top-right (Group/GroupHover zero-binding reveal)
 			if msg.ID != "" {
-				myui.Dynamic(func() {
-					if ex.hoverRev != nil {
-						_ = ex.hoverRev.Get()
-					}
-					pg.extraMu.Lock()
-					hovered := ex.hoveredMsgID == msg.ID
-					pg.extraMu.Unlock()
-					if hovered || selected || menuOpen {
-						pg.RenderFloatingMessageToolbar(s, p, msg)
-					}
-				})
+				_ = menuOpen
+				pg.RenderFloatingMessageToolbar(s, p, msg)
 			}
 		})
 	pg.attachChannelMessageShare(rowEl, s, msg)
