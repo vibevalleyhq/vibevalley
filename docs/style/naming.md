@@ -8,21 +8,36 @@
 2. **调用处正好够用**：不重复包名前缀（Go 惯例：`store.NoteService` 而非 `store.StoreSQLNoteService`）。
 3. **一词一义**：全仓一词只指一物、一物只用一词。起不出名字说明职责过宽，应先拆再命名。
 
+## 架构词汇表（一词一义）
+
+全仓核心代码目录与组件只讲 7 个互不重名的词：
+
+| 词 | 唯一含义 | 落点 |
+|---|---|---|
+| **Pkg** | 零业务、零 `internal/` 依赖的通用基础库 | `pkg/*`（`core`、`db`、`net`、`oar`、`agent`、`featureflags`、`crdt` 等） |
+| **Protocol** | 跨端与落盘的强类型数据结构、端点与错误契约（零 IO） | `internal/protocol` |
+| **Rule** | 零 DB、零 IO、纯确定性业务规则与投影算法（只写纯函数，不建 `*Service`） | `internal/core` · `internal/game` |
+| **Store** | 37 张 SQLite/PG 表的原子读写、迁移与事务（唯一持久化真源，不叫 `Repo`） | `internal/store`（含 `sqlite/`、`postgres/` 生成代码） |
+| **Engine** | 封装文件、媒体、协议或运行机能力的无 DB 独立引擎 | `internal/{note,media,agent}` |
+| **Service** | 单域有状态业务服务（`New(deps)` 零 IO 纯构造；`Open(ctx, deps)` 打开外部状态/种子化；同层零互导） | `internal/server/svc/*` |
+| **Projector / App / Gateway** | 唯一的 L4 扇入层：6 路只读投影、组合根 `app.go`、跨域编排与 HTTP/SSE/MCP 门 | `internal/server/` + `gateway/` |
+
 ## 选词与禁用空词
 
-业务用业务词（`Issue`、`Session`、`Note`、`Channel`），技术机制用直白工程词（`App`、`Router`、`TaskGroup`、`Outbox`、`StateFeed`、`Storage`、`Bridge`、`Gate`）。避免 `utils.go`、`helpers.go`、`common.go`、`misc.go`、`XManager` 等空洞命名，按所管对象或职责直接命名。
+业务用业务词（`Issue`、`Session`、`Note`、`Channel`），技术机制用直白工程词（`App`、`Router`、`Projector`、`TaskGroup`、`Outbox`、`StateFeed`、`Storage`、`Bridge`、`Gate`）。避免 `utils.go`、`helpers.go`、`common.go`、`misc.go`、`XManager` 等空洞命名，按所管对象或职责直接命名。
 
 ## 单数和复数
 
-单个服务、包、目录与依赖字段一律用单数；复数仅用于集合、切片、多项选项或目录本身代表多类同级实现（如 `domains/`、`views/`）：
+单个服务、包、目录与依赖字段一律用单数；复数仅用于集合、切片、多项选项或目录本身代表多类同级实现（如 `pages/`、`components/`）：
 
-- **应单数**：`IssueService`、`Storage`、`Repo`、`internal/note/`、`internal/server/domains/issue.go`、`internal/store/note.go`。
-- **用复数**：`issues []protocol.Issue`、`issue.list`、`maxSessions`、`views/`、`domains/`。
+- **应单数**：`issue.Service`、`Storage`、`Repo`、`internal/note/`、`internal/server/svc/issue/service.go`、`internal/store/note.go`。
+- **用复数**：`issues []protocol.Issue`、`issue.list`、`maxSessions`、`pages/`、`components/`。
 
-## 查询、命令与单位
+## 查询、命令与构造
 
 | 意图 | 形状 | 例子 |
 |---|---|---|
+| 构造（纯内存 vs 外部状态） | 零 IO 纯构造用 `New(deps)`；触盘/读库/种子化用 `Open(ctx, deps)` | `cron.New`、`media.New` vs `issue.Open`、`project.Open` |
 | 查询 / 判定 / 解析 / 校验 / 预览 | `Get*`、`List*`、`Is/Has/Can*`、`Parse*`、`Validate*`、`Preview*` | `GetChannel`、`IsClosed`、`ParsePairURL`、`PreviewDelete` |
 | 变更 / 建删 / 持久化提交 | 动词、`Create`/`Delete`（与协议一致） | `issue.edit`、`channel.create`、`agent.delete` |
 
@@ -32,7 +47,7 @@
 
 | 对象 | 规则 | 例子 |
 |---|---|---|
-| Go 包与文件 | 小写包名、蛇形 `.go` 文件、测试紧邻 `*_test.go` | `internal/server/domains/issue.go`、`issue_test.go` |
+| Go 包与文件 | 小写包名、蛇形 `.go` 文件、测试紧邻 `*_test.go` | `internal/server/svc/issue/service.go`、`service_test.go` |
 | 协议类型与接口 | `internal/protocol/` 单源声明；接口名 `<模块>[.<名词>].<动词>`（`POST /api/v1/...`） | `channel.message.send`、`issue.refine` |
 | 数据库表 | `<模块>[_<概念>]` 单数蛇形（`internal/store/migrations.go`） | `channel_message`、`note_change`、`session_inbox` |
 | 词典与分支 | 词典位于 `locales/{en,zh-Hans}.json`；分支 `<类>/<主题>` | `chore/repo-health`、`fix/cli-doctor` |
