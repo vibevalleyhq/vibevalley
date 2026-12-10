@@ -58,6 +58,14 @@ func TrackSeqSig(sig *myui.Signal[int64]) {
 	}
 }
 
+func (s *Shell) handleEscapeKey(ev myui.KeyEvent) bool {
+	if ev.Mods == 0 && ev.Key == myui.KeyEscape && s.Env.Layers.HandleEscape() {
+		s.BumpChrome()
+		return true
+	}
+	return false
+}
+
 // RunRPCAsync executes a Bridge.Call on Shell's TaskGroup with an explicit timeout when running
 // as a native app, and delivers the result back on the UI thread via s.Host.Update.
 // In headless test mode (!platform.IsAppRunning()), it runs synchronously for deterministic tests.
