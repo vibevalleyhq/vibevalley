@@ -1041,21 +1041,6 @@ func (a *AgentService) RuntimeSettingUpdate(ctx context.Context, req protocol.Ru
 	return a.runtimeInfoLocked(normID), nil
 }
 
-func mcpHostLabel(h protocol.McpHostId) string {
-	switch h {
-	case protocol.McpHostIdAntigravity:
-		return "Antigravity"
-	case protocol.McpHostIdClaude:
-		return "Claude Code"
-	case protocol.McpHostIdCodex:
-		return "Codex"
-	case protocol.McpHostIdCursor:
-		return "Cursor"
-	default:
-		return string(h)
-	}
-}
-
 // --- Memories (SQL-backed via store.SQL.Memory) ---
 
 // MemoryList returns active memories for an agent from store.MemoryService.

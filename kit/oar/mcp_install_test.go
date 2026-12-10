@@ -421,3 +421,52 @@ func TestMcpHostInventoryCRUDAndEnableToggleAndProjectScope(t *testing.T) {
 		}
 	}
 }
+
+func TestMcpHostPiConfigPathsAndEnabledField(t *testing.T) {
+	for _, alias := range []string{"pi", "pi-agent", "pi-coding-agent"} {
+		got, ok := ParseMcpHostId(alias)
+		if !ok || got != McpHostPi {
+			t.Fatalf("ParseMcpHostId(%q) = (%q, %v), want %q", alias, got, ok, McpHostPi)
+		}
+	}
+
+	home := t.TempDir()
+	repo := t.TempDir()
+	if got := McpHostPi.ConfigPath(home); !strings.HasSuffix(filepath.ToSlash(got), "/.pi/agent/mcp.json") {
+		t.Fatalf("unexpected Pi user config path: %q", got)
+	}
+	if got := McpHostPi.ProjectConfigPath(repo); !strings.HasSuffix(filepath.ToSlash(got), "/.pi/mcp.json") {
+		t.Fatalf("unexpected Pi project config path: %q", got)
+	}
+
+	cfg := mcp.NewStreamableHTTPConfig("vibevalley", "http://127.0.0.1:8789/mcp", true).
+		WithHeader("Authorization", "!echo Bearer test")
+
+	rep, err := InstallProjectMcpHostIn(&home, repo, McpHostPi, &cfg, false, false)
+	if err != nil {
+		t.Fatalf("InstallProjectMcpHostIn(pi): %v", err)
+	}
+	if rep.State.Kind != McpStateInstalled {
+		t.Fatalf("expected installed, got %+v", rep.State)
+	}
+
+	// Verify user-level toggle writes Pi's native `"enabled": false` instead of `"disabled": true`.
+	if _, err := UpsertHostMcpServerIn(home, McpHostPi, nil, &cfg, true); err != nil {
+		t.Fatalf("UpsertHostMcpServerIn(pi): %v", err)
+	}
+	disabledSrv, err := SetHostMcpServerEnabledIn(home, McpHostPi, "vibevalley", false)
+	if err != nil || disabledSrv.Enabled {
+		t.Fatalf("SetHostMcpServerEnabledIn(pi, false): srv=%+v err=%v", disabledSrv, err)
+	}
+	rawBytes, err := os.ReadFile(McpHostPi.ConfigPath(home))
+	if err != nil {
+		t.Fatalf("read Pi mcp.json: %v", err)
+	}
+	raw := string(rawBytes)
+	if !strings.Contains(raw, `"enabled": false`) || strings.Contains(raw, `"disabled"`) {
+		t.Fatalf("Pi mcp.json must use enabled:false rather than disabled:true, got:\n%s", raw)
+	}
+	if !strings.Contains(raw, `"!echo Bearer test"`) {
+		t.Fatalf("Pi mcp.json must preserve dynamic !command header, got:\n%s", raw)
+	}
+}

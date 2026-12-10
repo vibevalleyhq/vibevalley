@@ -120,6 +120,11 @@ func ListProjectMcpHosts(repoRoot *string, desired *mcp.McpServerConfig) []McpHo
 	return ListProjectMcpHostsIn(optHomeDir(), repoRoot, desired, true)
 }
 
+func ProjectMcpStatus(repoRoot *string, host McpHostId, desired *mcp.McpServerConfig) McpHostReport {
+	hc := HostMcpConfigFromServerConfig(desired)
+	return projectMcpStore(optHomeDir(), repoRoot, true).probeReport(host, &hc)
+}
+
 func ListProjectMcpHostsIn(homeDir *string, repoRoot *string, desired *mcp.McpServerConfig, probeSystem bool) []McpHostReport {
 	return projectMcpStore(homeDir, repoRoot, probeSystem).listReports(desired)
 }

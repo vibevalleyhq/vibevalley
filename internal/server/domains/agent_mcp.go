@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 
+	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/kit/oar"
 	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
@@ -28,6 +29,23 @@ func defaultServerMCPPort() uint16 {
 	}
 }
 
+func mcpHostLabel(h protocol.McpHostId) string {
+	switch h {
+	case protocol.McpHostIdAntigravity:
+		return "Antigravity"
+	case protocol.McpHostIdClaude:
+		return "Claude Code"
+	case protocol.McpHostIdCodex:
+		return "Codex"
+	case protocol.McpHostIdCursor:
+		return "Cursor"
+	case protocol.McpHostIdPi:
+		return "Pi"
+	default:
+		return string(h)
+	}
+}
+
 func toOarMcpHostID(id protocol.McpHostId) oar.McpHostId {
 	switch id {
 	case protocol.McpHostIdAntigravity:
@@ -38,6 +56,8 @@ func toOarMcpHostID(id protocol.McpHostId) oar.McpHostId {
 		return oar.McpHostCodex
 	case protocol.McpHostIdCursor:
 		return oar.McpHostCursor
+	case protocol.McpHostIdPi:
+		return oar.McpHostPi
 	default:
 		return oar.McpHostId(id)
 	}
@@ -53,6 +73,8 @@ func fromOarMcpHostID(id oar.McpHostId) protocol.McpHostId {
 		return protocol.McpHostIdCodex
 	case oar.McpHostCursor:
 		return protocol.McpHostIdCursor
+	case oar.McpHostPi:
+		return protocol.McpHostIdPi
 	default:
 		return protocol.McpHostId(id)
 	}
@@ -184,16 +206,31 @@ func (a *AgentService) mcpHTTPURL() string {
 	return fmt.Sprintf("http://127.0.0.1:%d/mcp", defaultServerMCPPort())
 }
 
+func (a *AgentService) mcpHomeDir() string {
+	if a.store != nil && strings.TrimSpace(a.store.Home) != "" {
+		return a.store.Home
+	}
+	return env.Home()
+}
+
+func (a *AgentService) mcpHTTPConfigForHost(host oar.McpHostId) oarmcp.McpServerConfig {
+	cfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true)
+	if host == oar.McpHostPi {
+		cfg = cfg.WithHeader("Authorization", env.MCPAuthHeaderCommand(a.mcpHomeDir()))
+	}
+	return cfg
+}
+
 // McpList returns real installation status of the VibeValley MCP server across supported host clients.
 func (a *AgentService) McpList(ctx context.Context, req protocol.McpListInput) protocol.McpListResult {
 	_ = ctx
 	repoRoot, _ := a.resolveMcpRepoRoot(req.RepoPath)
 	httpURL := a.mcpHTTPURL()
-	httpCfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, httpURL, true)
-	reports := oar.ListProjectMcpHosts(repoRoot, &httpCfg)
-	hosts := make([]protocol.McpHostInfo, 0, len(reports))
-	for _, rep := range reports {
-		hosts = append(hosts, mapOarMcpHostReport(rep, &httpCfg))
+	hosts := make([]protocol.McpHostInfo, 0, len(oar.AllMcpHostIds))
+	for _, h := range oar.AllMcpHostIds {
+		cfg := a.mcpHTTPConfigForHost(h)
+		rep := oar.ProjectMcpStatus(repoRoot, h, &cfg)
+		hosts = append(hosts, mapOarMcpHostReport(rep, &cfg))
 	}
 	rawLegacy := oar.DetectLegacyGlobalMcpHosts(mcpServerName)
 	var legacy *[]protocol.McpHostId
@@ -225,9 +262,10 @@ func (a *AgentService) McpInstall(ctx context.Context, req protocol.McpInstallIn
 	if repoRoot == nil {
 		return protocol.McpListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "no repository selected for MCP install")
 	}
-	httpCfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true)
+	oarHost := toOarMcpHostID(req.Host)
+	httpCfg := a.mcpHTTPConfigForHost(oarHost)
 	gitExclude := req.GitExclude != nil && *req.GitExclude
-	if _, err := oar.InstallProjectMcpHost(*repoRoot, toOarMcpHostID(req.Host), &httpCfg, gitExclude); err != nil {
+	if _, err := oar.InstallProjectMcpHost(*repoRoot, oarHost, &httpCfg, gitExclude); err != nil {
 		return protocol.McpListResult{}, mapOarMcpError(err)
 	}
 	return a.McpList(ctx, protocol.McpListInput{RepoPath: repoRoot}), nil

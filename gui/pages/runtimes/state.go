@@ -138,6 +138,8 @@ func mcpHostForRuntime(id string) (protocol.McpHostId, bool) {
 		return protocol.McpHostIdAntigravity, true
 	case "cursor":
 		return protocol.McpHostIdCursor, true
+	case "pi":
+		return protocol.McpHostIdPi, true
 	default:
 		return "", false
 	}
