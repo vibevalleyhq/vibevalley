@@ -25,6 +25,7 @@ type PTYHandle struct {
 	searchOpen   bool
 	searchQuery  *myui.Signal[string]
 	searchStatus myterm.SearchStatus
+	hoveredLink  *myui.Signal[TerminalHoverLink]
 	onOpenLink   func(string) bool
 	onWake       func()
 }
@@ -52,6 +53,7 @@ func SpawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYH
 		lastPalette: pal,
 		hasPalette:  true,
 		searchQuery: myui.NewSignal(""),
+		hoveredLink: myui.NewSignal(TerminalHoverLink{}),
 		onWake:      onWake,
 	}
 
@@ -59,16 +61,24 @@ func SpawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYH
 		Dir:              resolvedCWD,
 		ShellIntegration: true,
 		Font: myterm.Font{
-			Family:     design.DefaultTypography.Mono,
-			Size:       12.5,
-			LineHeight: 1.35,
+			Family:     design.DefaultTypography.TerminalMono,
+			Size:       13,
+			LineHeight: 1.45,
+			Thicken:    true,
 		},
-		Theme:         th,
-		DarkTheme:     th,
-		Cursor:        myterm.CursorBar,
-		Padding:       myterm.Padding{X: 10, Y: 8},
-		PaddingColor:  myterm.PaddingExtend,
-		ClipboardRead: myterm.ClipboardAsk,
+		Theme:           th,
+		DarkTheme:       th,
+		MinimumContrast: 3.0,
+		Cursor:          myterm.CursorBar,
+		Padding:         myterm.Padding{X: 14, Y: 10},
+		PaddingColor:    myterm.PaddingExtend,
+		ClipboardRead:   myterm.ClipboardAsk,
+		OnHoverLink: func(link string, path bool, _ myui.Rect) {
+			next := TerminalHoverLink{Link: link, Path: path}
+			if handle.hoveredLink.Peek() != next {
+				handle.hoveredLink.Set(next)
+			}
+		},
 		OpenLink: func(link string) bool {
 			handle.mu.Lock()
 			fn := handle.onOpenLink
@@ -256,6 +266,14 @@ func (h *PTYHandle) SetOpenLink(fn func(string) bool) {
 	h.mu.Lock()
 	h.onOpenLink = fn
 	h.mu.Unlock()
+}
+
+// HoveredLink returns the reactive signal tracking the currently Cmd/Ctrl-hovered link.
+func (h *PTYHandle) HoveredLink() *myui.Signal[TerminalHoverLink] {
+	if h == nil {
+		return nil
+	}
+	return h.hoveredLink
 }
 
 // SearchOpen reports whether the terminal search bar is currently visible.

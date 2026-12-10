@@ -365,44 +365,58 @@ func sessionPhaseTone(tag protocol.PhaseKind) design.TagTone {
 }
 
 func (pg *Page) renderSplitTerminalView(s *shell.Shell, p design.Palette) {
-	myui.DynamicOn(func() *myterm.Terminal {
+	myui.DynamicOn(func() *shell.PTYHandle {
 		_ = s.Rev.Get()
 		h := pg.ensureSplitTerminal(s, p.Terminal)
-		if h == nil {
+		if h == nil || h.Terminal() == nil {
 			return nil
 		}
-		return h.Terminal()
-	}, func(term *myterm.Terminal) {
-		if term != nil {
-			myterm.View(term).Style(
-				style.Grow(1),
-				style.MinHeight(0),
-				style.Width(style.Percent(100)),
-				style.Radius(6),
-				style.Overflow(style.Clip),
-			).Focus()
+		return h
+	}, func(h *shell.PTYHandle) {
+		if h != nil && h.Terminal() != nil {
+			myui.Box().
+				Style(
+					style.Position(style.Relative),
+					style.Grow(1),
+					style.MinHeight(0),
+					style.Width(style.Percent(100)),
+					style.Radius(8),
+					style.Background(p.Terminal.Background),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					myterm.View(h.Terminal()).Style(
+						style.Grow(1),
+						style.MinHeight(0),
+						style.Width(style.Percent(100)),
+						style.Height(style.Percent(100)),
+					).Focus()
+					shell.RenderTerminalHoverPill(p, h)
+				})
 			return
 		}
 		myui.Dynamic(func() {
 			_ = s.Rev.Get()
-			h := pg.ensureSplitTerminal(s, p.Terminal)
+			cur := pg.ensureSplitTerminal(s, p.Terminal)
 			msg := locales.ProjectsStartingTerminal()
-			if h != nil && h.ErrMsg() != "" {
-				msg = h.ErrMsg()
+			if cur != nil && cur.ErrMsg() != "" {
+				msg = cur.ErrMsg()
 			}
 			myui.Box().Label("Terminal").Style(
 				style.Grow(1),
 				style.MinHeight(0),
 				style.Width(style.Percent(100)),
 				style.Padding(12),
-				style.Radius(6),
+				style.Radius(8),
 				style.Background(p.Terminal.Background),
 				style.BorderWidth(1),
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Text(msg).Style(
 					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(12),
+					style.FontSize(12.5),
 					style.TextColor(p.Muted),
 				)
 			})
