@@ -12,7 +12,7 @@ type projectSessionPaneSnapshot struct {
 	Notice          string
 	SwarmOpen       bool
 	ActiveSessionID string
-	Swarm           *protocol.SessionSwarmState
+	Swarm           *SessionSwarmState
 	FeedOpts        ChatFeedOptions
 	ComposerOpts    ChatComposerOptions
 }
@@ -171,7 +171,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	notice := pg.SessionStatusNotice
 	runtimes := append([]protocol.RuntimeInfo(nil), pg.Runtimes...)
 	agents := append([]protocol.Agent(nil), pg.Agents...)
-	slashCmds := append([]protocol.SessionSlashCommand(nil), pg.SlashCommands...)
+	slashCmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 	issues := append([]protocol.Issue(nil), pg.RepoIssues...)
 	if len(issues) == 0 && s != nil && s.Bridge != nil {
 		issues = append(issues, s.Bridge.Board().Issues...)

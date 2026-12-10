@@ -310,8 +310,8 @@ func (w *Workbench) Bind(s *shell.Shell) {
 			}
 			return nil
 		},
-		Locale: func() protocol.Locale {
-			return s.Locale
+		Locale: func() string {
+			return string(s.Locale)
 		},
 		HasLiveWindow: func() bool {
 			return platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil

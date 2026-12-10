@@ -128,7 +128,7 @@ func ensureDay(m map[string]*DayActivity, day string) *DayActivity {
 	return a
 }
 
-func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.ProgressNews) {
+func ProgressStep(folded Folded, entry LedgerEntry) (Folded, protocol.ProgressNews) {
 	p := CloneProgress(folded.Progress)
 	seen := folded.Seen.Clone()
 	if seen.Daily == nil {
@@ -144,7 +144,7 @@ func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.P
 	}
 
 	switch entry.Kind {
-	case protocol.LedgerEntryKindHarvested:
+	case LedgerEntryKindHarvested:
 		if e := entry.Harvested; e != nil {
 			p.Streak++
 			if p.Streak > p.BestStreak {
@@ -184,28 +184,28 @@ func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.P
 				ensureDay(seen.Daily, day).CleanHarvest["session:"+e.Session] = struct{}{}
 			}
 		}
-	case protocol.LedgerEntryKindFailed:
+	case LedgerEntryKindFailed:
 		if e := entry.Failed; e != nil {
 			p.Streak = 0
 			appendUnique(&seen.Failed, e.Session)
 		}
-	case protocol.LedgerEntryKindConflicted:
+	case LedgerEntryKindConflicted:
 		if e := entry.Conflicted; e != nil {
 			appendUnique(&seen.Conflicted, e.Session)
 		}
-	case protocol.LedgerEntryKindTold:
+	case LedgerEntryKindTold:
 		if e := entry.Told; e != nil {
 			appendUnique(&seen.Told, e.Session)
 			atLeastCount(counts, "s_tell", 1)
 		}
-	case protocol.LedgerEntryKindReviewed:
+	case LedgerEntryKindReviewed:
 		if e := entry.Reviewed; e != nil {
 			appendUnique(&seen.Reviewed, e.Session)
 			if day != "" {
 				ensureDay(seen.Daily, day).ReviewsCompleted["diff:"+e.Session] = struct{}{}
 			}
 		}
-	case protocol.LedgerEntryKindFamily:
+	case LedgerEntryKindFamily:
 		if e := entry.Family; e != nil {
 			coins += taskCoins(e.Merged)
 			atLeastCount(counts, "big_graph", e.Merged)
@@ -216,25 +216,25 @@ func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.P
 				ensureDay(seen.Daily, day).MilestoneDone["family:"+e.Issue] = struct{}{}
 			}
 		}
-	case protocol.LedgerEntryKindHandoff:
+	case LedgerEntryKindHandoff:
 		counts["handoff"]++
-	case protocol.LedgerEntryKindCalled:
+	case LedgerEntryKindCalled:
 		atLeastCount(counts, "s_call", 1)
-	case protocol.LedgerEntryKindHired:
+	case LedgerEntryKindHired:
 		atLeastCount(counts, "s_hire", 1)
-	case protocol.LedgerEntryKindOpened:
+	case LedgerEntryKindOpened:
 		atLeastCount(counts, "s_open", 1)
-	case protocol.LedgerEntryKindSplit:
+	case LedgerEntryKindSplit:
 		atLeastCount(counts, "s_split", 1)
-	case protocol.LedgerEntryKindVoice:
+	case LedgerEntryKindVoice:
 		atLeastCount(counts, "s_voice", 1)
-	case protocol.LedgerEntryKindBusy6:
+	case LedgerEntryKindBusy6:
 		atLeastCount(counts, "full_house", 1)
-	case protocol.LedgerEntryKindLevel:
+	case LedgerEntryKindLevel:
 		if e := entry.Level; e != nil {
 			atLeastCount(counts, "farm_level", e.Level)
 		}
-	case protocol.LedgerEntryKindTitled:
+	case LedgerEntryKindTitled:
 		if e := entry.Titled; e != nil {
 			p.Title = nil
 			var tier int64
@@ -243,19 +243,19 @@ func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.P
 			}
 			if e.Achievement != nil && tier != 0 {
 				for _, a := range Achievements() {
-					if a.Id == *e.Achievement && a.Category != protocol.AchievementCategoryStarter && tierOf(&p, a.Id) >= tier {
+					if a.Id == *e.Achievement && a.Category != AchievementCategoryStarter && tierOf(&p, a.Id) >= tier {
 						p.Title = &protocol.ProgressTitle{Id: a.Id, Tier: tier}
 						break
 					}
 				}
 			}
 		}
-	case protocol.LedgerEntryKindPurchased:
+	case LedgerEntryKindPurchased:
 		if e := entry.Purchased; e != nil {
 			p.Coins = max(p.Coins-e.Price, 0)
 			appendUnique(&p.Purchased, e.ItemId)
 		}
-	case protocol.LedgerEntryKindDailySettled:
+	case LedgerEntryKindDailySettled:
 		if e := entry.DailySettled; e != nil {
 			act := ensureDay(seen.Daily, e.Day)
 			if _, exists := act.Settled[e.TaskId]; !exists {
@@ -264,15 +264,15 @@ func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.P
 				coins += e.Coins
 			}
 		}
-	case protocol.LedgerEntryKindCheckPassed:
+	case LedgerEntryKindCheckPassed:
 		if e := entry.CheckPassed; e != nil && day != "" {
 			ensureDay(seen.Daily, day).TestsPassed[e.Key] = struct{}{}
 		}
-	case protocol.LedgerEntryKindReviewCompleted:
+	case LedgerEntryKindReviewCompleted:
 		if e := entry.ReviewCompleted; e != nil && day != "" {
 			ensureDay(seen.Daily, day).ReviewsCompleted["review:"+e.Key] = struct{}{}
 		}
-	case protocol.LedgerEntryKindDelivered:
+	case LedgerEntryKindDelivered:
 		if e := entry.Delivered; e != nil && day != "" {
 			act := ensureDay(seen.Daily, day)
 			act.MilestoneDone["delivered:"+e.Issue] = struct{}{}
@@ -297,15 +297,15 @@ func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.P
 	}
 
 	switch entry.Kind {
-	case protocol.LedgerEntryKindHired:
+	case LedgerEntryKindHired:
 		if entry.Hired != nil {
 			bumpAgentTally(&p, entry.Hired.Agent, func(t *protocol.AgentTally) { t.Hired++ })
 		}
-	case protocol.LedgerEntryKindHarvested:
+	case LedgerEntryKindHarvested:
 		if entry.Harvested != nil {
 			bumpAgentTally(&p, entry.Harvested.Agent, func(t *protocol.AgentTally) { t.Harvested++ })
 		}
-	case protocol.LedgerEntryKindFailed:
+	case LedgerEntryKindFailed:
 		if entry.Failed != nil {
 			bumpAgentTally(&p, entry.Failed.Agent, func(t *protocol.AgentTally) { t.Failed++ })
 		}
@@ -334,7 +334,7 @@ func ProgressStep(folded Folded, entry protocol.LedgerEntry) (Folded, protocol.P
 	}
 }
 
-func ProgressFold(entries []protocol.LedgerEntry) Folded {
+func ProgressFold(entries []LedgerEntry) Folded {
 	f := NewFolded()
 	for _, e := range entries {
 		f, _ = ProgressStep(f, e)
@@ -352,7 +352,7 @@ func workingHiredCount(state *protocol.SpaceState) int {
 	return n
 }
 
-func FamilyEntry(id string, children []*protocol.Issue) protocol.LedgerEntry {
+func FamilyEntry(id string, children []*protocol.Issue) LedgerEntry {
 	merged := make(map[string]bool)
 	nodes := make([]DagNode, 0, len(children))
 	for _, c := range children {
@@ -374,9 +374,9 @@ func FamilyEntry(id string, children []*protocol.Issue) protocol.LedgerEntry {
 			break
 		}
 	}
-	return protocol.LedgerEntry{
-		Kind: protocol.LedgerEntryKindFamily,
-		Family: &protocol.LedgerEntryFamily{
+	return LedgerEntry{
+		Kind: LedgerEntryKindFamily,
+		Family: &LedgerEntryFamily{
 			At:       0,
 			Issue:    id,
 			Merged:   int64(len(merged)),
@@ -385,8 +385,8 @@ func FamilyEntry(id string, children []*protocol.Issue) protocol.LedgerEntry {
 	}
 }
 
-func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protocol.SpaceState) []protocol.LedgerEntry {
-	var out []protocol.LedgerEntry
+func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protocol.SpaceState) []LedgerEntry {
+	var out []LedgerEntry
 	nonEmptyPtr := func(s *string) *string {
 		if s != nil && *s != "" {
 			v := *s
@@ -402,9 +402,9 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 				h = sessionOf(before, f.Id)
 			}
 			if h != nil && IsHired(*h) && f.Outcome == protocol.OutcomeFailed {
-				out = append(out, protocol.LedgerEntry{
-					Kind: protocol.LedgerEntryKindFailed,
-					Failed: &protocol.LedgerEntryFailed{
+				out = append(out, LedgerEntry{
+					Kind: LedgerEntryKindFailed,
+					Failed: &LedgerEntryFailed{
 						At:      0,
 						Session: f.Id,
 						Agent:   nonEmptyPtr(h.Profile),
@@ -414,16 +414,16 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 		}
 	case protocol.FactTypeCallChanged:
 		if f := fact.CallChanged; f != nil && f.State == protocol.CallStateLive {
-			out = append(out, protocol.LedgerEntry{
-				Kind:   protocol.LedgerEntryKindOpened,
-				Moment: &protocol.LedgerEntryMoment{At: 0},
+			out = append(out, LedgerEntry{
+				Kind:   LedgerEntryKindOpened,
+				Moment: &LedgerEntryMoment{At: 0},
 			})
 		}
 	case protocol.FactTypeSessionChanged:
 		if f := fact.SessionChanged; f != nil && IsHired(f.Session) {
-			out = append(out, protocol.LedgerEntry{
-				Kind: protocol.LedgerEntryKindHired,
-				Hired: &protocol.LedgerEntryHired{
+			out = append(out, LedgerEntry{
+				Kind: LedgerEntryKindHired,
+				Hired: &LedgerEntryHired{
 					At:      0,
 					Session: f.Session.Id,
 					Agent:   nonEmptyPtr(f.Session.Profile),
@@ -448,9 +448,9 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 					}
 				}
 				if !prevSame {
-					out = append(out, protocol.LedgerEntry{
-						Kind:       protocol.LedgerEntryKindConflicted,
-						Conflicted: &protocol.LedgerEntryConflicted{At: 0, Session: latest},
+					out = append(out, LedgerEntry{
+						Kind:       LedgerEntryKindConflicted,
+						Conflicted: &LedgerEntryConflicted{At: 0, Session: latest},
 					})
 				}
 			}
@@ -463,9 +463,9 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 					}
 				}
 				if !hadSibling {
-					out = append(out, protocol.LedgerEntry{
-						Kind:   protocol.LedgerEntryKindSplit,
-						Moment: &protocol.LedgerEntryMoment{At: 0},
+					out = append(out, LedgerEntry{
+						Kind:   LedgerEntryKindSplit,
+						Moment: &LedgerEntryMoment{At: 0},
 					})
 				}
 			}
@@ -489,9 +489,9 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 				if h.Spent != nil {
 					cny = h.Spent.Cny
 				}
-				out = append(out, protocol.LedgerEntry{
-					Kind: protocol.LedgerEntryKindHarvested,
-					Harvested: &protocol.LedgerEntryHarvested{
+				out = append(out, LedgerEntry{
+					Kind: LedgerEntryKindHarvested,
+					Harvested: &LedgerEntryHarvested{
 						At:      0,
 						Session: f.Id,
 						Agent:   nonEmptyPtr(h.Profile),
@@ -510,9 +510,9 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 			if actor.Kind == protocol.ActorKindUser {
 				if f.Thread != nil {
 					if h := sessionOnIssue(before, *f.Thread); h != nil {
-						out = append(out, protocol.LedgerEntry{
-							Kind: protocol.LedgerEntryKindTold,
-							Told: &protocol.LedgerEntryTold{At: 0, Session: h.Id},
+						out = append(out, LedgerEntry{
+							Kind: LedgerEntryKindTold,
+							Told: &LedgerEntryTold{At: 0, Session: h.Id},
 						})
 					}
 				}
@@ -524,16 +524,16 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 						continue
 					}
 					if h := sessionOf(before, named); h != nil {
-						out = append(out, protocol.LedgerEntry{
-							Kind:   protocol.LedgerEntryKindCalled,
-							Called: &protocol.LedgerEntryCalled{At: 0, Session: h.Id},
+						out = append(out, LedgerEntry{
+							Kind:   LedgerEntryKindCalled,
+							Called: &LedgerEntryCalled{At: 0, Session: h.Id},
 						})
 					}
 				}
 			} else if role := ActorRoleOf(actor); role != nil && *role == protocol.AgentRoleWorker && f.Answers != nil {
-				out = append(out, protocol.LedgerEntry{
-					Kind: protocol.LedgerEntryKindHandoff,
-					Handoff: &protocol.LedgerEntryHandoff{
+				out = append(out, LedgerEntry{
+					Kind: LedgerEntryKindHandoff,
+					Handoff: &LedgerEntryHandoff{
 						At:      0,
 						Session: *f.Answers,
 						To:      f.Message.From,
@@ -550,23 +550,23 @@ func EntriesFor(before *protocol.SpaceState, fact *protocol.Fact, after *protoco
 			}
 			was, _ := LevelForCommits(beforeTotal)
 			if lvl > was {
-				out = append(out, protocol.LedgerEntry{
-					Kind:  protocol.LedgerEntryKindLevel,
-					Level: &protocol.LedgerEntryLevel{At: 0, Level: lvl},
+				out = append(out, LedgerEntry{
+					Kind:  LedgerEntryKindLevel,
+					Level: &LedgerEntryLevel{At: 0, Level: lvl},
 				})
 			}
 		}
 	}
 	if workingHiredCount(before) < FullHouse && workingHiredCount(after) >= FullHouse {
-		out = append(out, protocol.LedgerEntry{
-			Kind:   protocol.LedgerEntryKindBusy6,
-			Moment: &protocol.LedgerEntryMoment{At: 0},
+		out = append(out, LedgerEntry{
+			Kind:   LedgerEntryKindBusy6,
+			Moment: &LedgerEntryMoment{At: 0},
 		})
 	}
 	return out
 }
 
-func CatchUp(state *protocol.SpaceState) []protocol.LedgerEntry {
+func CatchUp(state *protocol.SpaceState) []LedgerEntry {
 	var total int64
 	if state.Commits != nil {
 		total = state.Commits.Total
@@ -579,9 +579,9 @@ func CatchUp(state *protocol.SpaceState) []protocol.LedgerEntry {
 		}
 	}
 	if lvl > known {
-		return []protocol.LedgerEntry{{
-			Kind:  protocol.LedgerEntryKindLevel,
-			Level: &protocol.LedgerEntryLevel{At: 0, Level: lvl},
+		return []LedgerEntry{{
+			Kind:  LedgerEntryKindLevel,
+			Level: &LedgerEntryLevel{At: 0, Level: lvl},
 		}}
 	}
 	return nil

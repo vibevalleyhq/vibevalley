@@ -38,8 +38,8 @@ func resolveInlineBlockVisual(p design.Palette, kind protocol.BlockKindType, blo
 		bgCol:       style.Transparent,
 		minLines:    1,
 		maxLines:    14,
-		padV:        3,
-		padH:        6,
+		padV:        0,
+		padH:        0,
 		placeholder: fallbackPlaceholder,
 	}
 	switch kind {

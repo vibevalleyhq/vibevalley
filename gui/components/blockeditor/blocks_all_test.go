@@ -454,3 +454,71 @@ func TestRichTextMarkdownRoundTripPreservesRefs(t *testing.T) {
 		t.Fatalf("round-trip mismatch:\nwant: %q\ngot:  %q", src, got)
 	}
 }
+
+func TestInlineEditorMatchesReadHeightWithoutExtraWhitespace(t *testing.T) {
+	longItem := "当前 `crates/media/src/moss/` 内部存在两套未合拢的 MOSS 客户端（生产在用的 `live.rs + session.rs`，以及 0 生产调用的 `delegation_protocol.rs + bridge.rs`），应先合拢为单一 `moss::Session`（#388）。"
+	blocks := []protocol.DocBlock{
+		{ID: "li-1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: longItem}}},
+		{ID: "li-2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: "Next sibling item"}}},
+	}
+	editing := myui.NewSignal("")
+	draft := myui.NewSignal(longItem)
+	tt := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			ctx := &blockeditor.DocContext{
+				NoteID:         "n-iso",
+				Blocks:         blocks,
+				EditingBlockID: editing.Get(),
+				EditDraft:      draft,
+				OnStartEdit: func(blockID, initial string) {
+					draft.Set(initial)
+					editing.Set(blockID)
+				},
+			}
+			blockeditor.RenderBlockTree(design.LightPalette, ctx)
+		})
+	}, 900, 500)
+	defer tt.Close()
+	tt.Frame()
+
+	readRect, ok := tt.Find("block-read-li-1")
+	if !ok || readRect.H <= 0 {
+		t.Fatalf("expected block-read-li-1 rect, got ok=%v rect=%+v", ok, readRect)
+	}
+	nextBefore, ok := tt.Find("block-read-li-2")
+	if !ok {
+		t.Fatalf("expected block-read-li-2 rect before edit")
+	}
+
+	if err := tt.Click("block-read-li-1"); err != nil {
+		t.Fatalf("click block-read-li-1: %v", err)
+	}
+	tt.Frame()
+	tt.Frame()
+
+	editRect, ok := tt.Find("block-textarea-li-1")
+	if !ok || editRect.H <= 0 {
+		t.Fatalf("expected block-textarea-li-1 rect, got ok=%v rect=%+v", ok, editRect)
+	}
+	nextAfter, ok := tt.Find("block-read-li-2")
+	if !ok {
+		t.Fatalf("expected block-read-li-2 rect during edit")
+	}
+
+	// Edit height must stay tightly matched to read height (no ~45px overestimated blank tail).
+	diffH := editRect.H - readRect.H
+	if diffH < 0 {
+		diffH = -diffH
+	}
+	if diffH > 12 {
+		t.Fatalf("inline editor height drifted from read height: read=%.1f edit=%.1f (diff=%.1f)", readRect.H, editRect.H, diffH)
+	}
+	shiftY := nextAfter.Y - nextBefore.Y
+	if shiftY < 0 {
+		shiftY = -shiftY
+	}
+	if shiftY > 12 {
+		t.Fatalf("sibling block shifted vertically on enter-edit: beforeY=%.1f afterY=%.1f (shift=%.1f)", nextBefore.Y, nextAfter.Y, shiftY)
+	}
+	assertCleanTester(t, tt)
+}

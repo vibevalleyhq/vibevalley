@@ -24,7 +24,7 @@ type ChatWatch struct {
 	limit         int
 	defaultWindow int64
 	results       map[int64]protocol.SessionEvent
-	projection    protocol.ChatSessionProjection
+	projection    ChatSessionProjection
 	itemStarts    []int
 }
 
@@ -45,7 +45,7 @@ func NewChatWatch(events []protocol.SessionEvent, latestTokens *protocol.EventTo
 }
 
 // Projection returns the current folded chat projection.
-func (w *ChatWatch) Projection() *protocol.ChatSessionProjection {
+func (w *ChatWatch) Projection() *ChatSessionProjection {
 	return &w.projection
 }
 
@@ -56,7 +56,7 @@ func (w *ChatWatch) Events() []protocol.SessionEvent {
 
 // Apply folds event into the watcher and returns the incremental splice delta.
 // latestTokens is the session's snapshot tokens, which telemetry falls back on.
-func (w *ChatWatch) Apply(event *protocol.SessionEvent, latestTokens *protocol.EventTokens) protocol.ChatProjectionDelta {
+func (w *ChatWatch) Apply(event *protocol.SessionEvent, latestTokens *protocol.EventTokens) ChatProjectionDelta {
 	heldBy := -1
 	if at, ok := w.visibleIndex(event.Seq); ok && w.projection.VisibleSteps[at].Under != nil {
 		roots := subagentRoots(w.projection.VisibleSteps)
@@ -105,21 +105,21 @@ func (w *ChatWatch) Apply(event *protocol.SessionEvent, latestTokens *protocol.E
 
 	visSlice := make([]protocol.SessionEvent, len(w.projection.VisibleSteps)-dirty)
 	copy(visSlice, w.projection.VisibleSteps[dirty:])
-	feedSlice := make([]protocol.ChatFeedItem, len(w.projection.FeedItems)-feedFrom)
+	feedSlice := make([]ChatFeedItem, len(w.projection.FeedItems)-feedFrom)
 	copy(feedSlice, w.projection.FeedItems[feedFrom:])
-	toolsSlice := make([]protocol.ChatToolStepProjection, len(w.projection.ToolEntries)-toolsFrom)
+	toolsSlice := make([]ChatToolStepProjection, len(w.projection.ToolEntries)-toolsFrom)
 	copy(toolsSlice, w.projection.ToolEntries[toolsFrom:])
 
-	return protocol.ChatProjectionDelta{
-		Visible: protocol.ChatStepSplice{
+	return ChatProjectionDelta{
+		Visible: ChatStepSplice{
 			From:  uint32(dirty),
 			Steps: visSlice,
 		},
-		Feed: protocol.ChatFeedSplice{
+		Feed: ChatFeedSplice{
 			From:  uint32(feedFrom),
 			Items: feedSlice,
 		},
-		Tools: protocol.ChatToolSplice{
+		Tools: ChatToolSplice{
 			From:    uint32(toolsFrom),
 			Entries: toolsSlice,
 		},
@@ -280,7 +280,7 @@ func (w *ChatWatch) retool(dirty int) int {
 			from++
 		}
 	}
-	entries := make([]protocol.ChatToolStepProjection, 0)
+	entries := make([]ChatToolStepProjection, 0)
 	for i := limit; i < len(steps); i++ {
 		if steps[i].Type == protocol.SessionEventTypeToolCall {
 			entries = append(entries, chatToolEntry(&steps[i]))
@@ -290,13 +290,13 @@ func (w *ChatWatch) retool(dirty int) int {
 	return from
 }
 
-func itemStartsOf(projection *protocol.ChatSessionProjection) []int {
+func itemStartsOf(projection *ChatSessionProjection) []int {
 	_, starts := groupChatStepsFrom(projection.VisibleSteps, 0)
 	return starts
 }
 
 // ApplyChatDelta applies a ChatProjectionDelta onto a client's ChatSessionProjection.
-func ApplyChatDelta(projection *protocol.ChatSessionProjection, delta protocol.ChatProjectionDelta) {
+func ApplyChatDelta(projection *ChatSessionProjection, delta ChatProjectionDelta) {
 	vFrom := min(int(delta.Visible.From), len(projection.VisibleSteps))
 	projection.VisibleSteps = append(projection.VisibleSteps[:vFrom], delta.Visible.Steps...)
 

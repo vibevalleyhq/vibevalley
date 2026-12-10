@@ -1,6 +1,20 @@
-package protocol
+package debug
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
+)
+
+func init() {
+	protocol.RegisterResultChecker(protocol.EndpointDebugSnapshot, protocol.DecodeRelayPayload[DebugSnapshot])
+	protocol.RegisterResultChecker(protocol.EndpointDebugTimelineList, protocol.DecodeRelayPayload[DebugTimelinePage])
+	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryList, protocol.DecodeRelayPayload[[]DebugTrajectorySummary])
+	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryGet, protocol.DecodeRelayPayload[DebugTrajectoryDetail])
+	protocol.RegisterResultChecker(protocol.EndpointDebugTrajectoryExport, protocol.DecodeRelayPayload[DebugTrajectoryExportResult])
+	protocol.RegisterResultChecker(protocol.EndpointDebugOverrideSet, protocol.DecodeRelayPayload[DebugOverrideConfig])
+	protocol.RegisterResultChecker(protocol.EndpointDebugBundleExport, protocol.DecodeRelayPayload[DebugBundleResult])
+}
 
 type DebugTimelineLane string
 
@@ -31,7 +45,7 @@ func ParseDebugTimelineLane(s string) (DebugTimelineLane, bool) {
 }
 
 func (l *DebugTimelineLane) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "DebugTimelineLane", ParseDebugTimelineLane, l)
+	return protocol.UnmarshalWireEnum(data, "DebugTimelineLane", ParseDebugTimelineLane, l)
 }
 
 type DebugTimelineEvent struct {
@@ -62,7 +76,7 @@ type DebugTimelinePage struct {
 func (p DebugTimelinePage) MarshalJSON() ([]byte, error) {
 	type alias DebugTimelinePage
 	cp := alias(p)
-	cp.Events = NonNilSlice(cp.Events)
+	cp.Events = protocol.NonNilSlice(cp.Events)
 	return json.Marshal(cp)
 }
 
@@ -92,7 +106,7 @@ func ParseDebugTrajectoryKind(s string) (DebugTrajectoryKind, bool) {
 }
 
 func (k *DebugTrajectoryKind) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "DebugTrajectoryKind", ParseDebugTrajectoryKind, k)
+	return protocol.UnmarshalWireEnum(data, "DebugTrajectoryKind", ParseDebugTrajectoryKind, k)
 }
 
 type DebugTrajectorySummary struct {
@@ -105,7 +119,7 @@ type DebugTrajectorySummary struct {
 	EventCount      uint32              `json:"eventCount"`
 	HasVoyageRecord bool                `json:"hasVoyageRecord"`
 	HasSilentError  bool                `json:"hasSilentError"`
-	Tokens          *EventTokens        `json:"tokens,omitempty"`
+	Tokens          *protocol.EventTokens        `json:"tokens,omitempty"`
 }
 
 type DebugTrajectoryRawEntry struct {
@@ -124,7 +138,7 @@ type DebugTrajectoryRawEntry struct {
 func (e DebugTrajectoryRawEntry) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectoryRawEntry
 	cp := alias(e)
-	cp.AgentPath = NonNilSlice(cp.AgentPath)
+	cp.AgentPath = protocol.NonNilSlice(cp.AgentPath)
 	return json.Marshal(cp)
 }
 
@@ -134,9 +148,9 @@ type DebugTrajectoryTurn struct {
 	StartedAt    int64                     `json:"startedAt"`
 	EndedAt      *int64                    `json:"endedAt,omitempty"`
 	DurationMs   *int64                    `json:"durationMs,omitempty"`
-	Events       []SessionEvent            `json:"events"`
+	Events       []protocol.SessionEvent            `json:"events"`
 	RawEntries   []DebugTrajectoryRawEntry `json:"rawEntries"`
-	Tokens       *EventTokens              `json:"tokens,omitempty"`
+	Tokens       *protocol.EventTokens              `json:"tokens,omitempty"`
 	SilentErrors []string                  `json:"silentErrors"`
 	TraceIds     []string                  `json:"traceIds"`
 }
@@ -144,10 +158,10 @@ type DebugTrajectoryTurn struct {
 func (t DebugTrajectoryTurn) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectoryTurn
 	cp := alias(t)
-	cp.Events = NonNilSlice(cp.Events)
-	cp.RawEntries = NonNilSlice(cp.RawEntries)
-	cp.SilentErrors = NonNilSlice(cp.SilentErrors)
-	cp.TraceIds = NonNilSlice(cp.TraceIds)
+	cp.Events = protocol.NonNilSlice(cp.Events)
+	cp.RawEntries = protocol.NonNilSlice(cp.RawEntries)
+	cp.SilentErrors = protocol.NonNilSlice(cp.SilentErrors)
+	cp.TraceIds = protocol.NonNilSlice(cp.TraceIds)
 	return json.Marshal(cp)
 }
 
@@ -169,7 +183,7 @@ type DebugTrajectorySubagentNode struct {
 func (n DebugTrajectorySubagentNode) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectorySubagentNode
 	cp := alias(n)
-	cp.TraceIds = NonNilSlice(cp.TraceIds)
+	cp.TraceIds = protocol.NonNilSlice(cp.TraceIds)
 	return json.Marshal(cp)
 }
 
@@ -185,9 +199,9 @@ type DebugTrajectoryDetail struct {
 func (d DebugTrajectoryDetail) MarshalJSON() ([]byte, error) {
 	type alias DebugTrajectoryDetail
 	cp := alias(d)
-	cp.Turns = NonNilSlice(cp.Turns)
-	cp.SubagentPaths = NonNilSlice(cp.SubagentPaths)
-	cp.SubagentNodes = NonNilSlice(cp.SubagentNodes)
+	cp.Turns = protocol.NonNilSlice(cp.Turns)
+	cp.SubagentPaths = protocol.NonNilSlice(cp.SubagentPaths)
+	cp.SubagentNodes = protocol.NonNilSlice(cp.SubagentNodes)
 	return json.Marshal(cp)
 }
 
@@ -242,7 +256,7 @@ type DebugOverview struct {
 func (o DebugOverview) MarshalJSON() ([]byte, error) {
 	type alias DebugOverview
 	cp := alias(o)
-	cp.Runtimes = NonNilSlice(cp.Runtimes)
+	cp.Runtimes = protocol.NonNilSlice(cp.Runtimes)
 	return json.Marshal(cp)
 }
 
@@ -257,8 +271,8 @@ type DebugGraphClient struct {
 func (c DebugGraphClient) MarshalJSON() ([]byte, error) {
 	type alias DebugGraphClient
 	cp := alias(c)
-	cp.Watches = NonNilSlice(cp.Watches)
-	cp.Subscriptions = NonNilSlice(cp.Subscriptions)
+	cp.Watches = protocol.NonNilSlice(cp.Watches)
+	cp.Subscriptions = protocol.NonNilSlice(cp.Subscriptions)
 	return json.Marshal(cp)
 }
 
@@ -280,8 +294,8 @@ type DebugGraph struct {
 func (g DebugGraph) MarshalJSON() ([]byte, error) {
 	type alias DebugGraph
 	cp := alias(g)
-	cp.Clients = NonNilSlice(cp.Clients)
-	cp.Sessions = NonNilSlice(cp.Sessions)
+	cp.Clients = protocol.NonNilSlice(cp.Clients)
+	cp.Sessions = protocol.NonNilSlice(cp.Sessions)
 	return json.Marshal(cp)
 }
 
@@ -340,9 +354,9 @@ type DebugCollabNoteState struct {
 func (s DebugCollabNoteState) MarshalJSON() ([]byte, error) {
 	type alias DebugCollabNoteState
 	cp := alias(s)
-	cp.FrontierIds = NonNilSlice(cp.FrontierIds)
-	cp.VvEntries = NonNilSlice(cp.VvEntries)
-	cp.Presence = NonNilSlice(cp.Presence)
+	cp.FrontierIds = protocol.NonNilSlice(cp.FrontierIds)
+	cp.VvEntries = protocol.NonNilSlice(cp.VvEntries)
+	cp.Presence = protocol.NonNilSlice(cp.Presence)
 	return json.Marshal(cp)
 }
 
@@ -358,10 +372,10 @@ type DebugStateCache struct {
 func (c DebugStateCache) MarshalJSON() ([]byte, error) {
 	type alias DebugStateCache
 	cp := alias(c)
-	cp.SliceSeqs = NonNilMap(cp.SliceSeqs)
-	cp.SliceWatchers = NonNilMap(cp.SliceWatchers)
-	cp.Caches = NonNilSlice(cp.Caches)
-	cp.Collab = NonNilSlice(cp.Collab)
+	cp.SliceSeqs = protocol.NonNilMap(cp.SliceSeqs)
+	cp.SliceWatchers = protocol.NonNilMap(cp.SliceWatchers)
+	cp.Caches = protocol.NonNilSlice(cp.Caches)
+	cp.Collab = protocol.NonNilSlice(cp.Collab)
 	return json.Marshal(cp)
 }
 
@@ -382,7 +396,7 @@ type DebugBundleResult struct {
 func (r DebugBundleResult) MarshalJSON() ([]byte, error) {
 	type alias DebugBundleResult
 	cp := alias(r)
-	cp.Files = NonNilSlice(cp.Files)
+	cp.Files = protocol.NonNilSlice(cp.Files)
 	return json.Marshal(cp)
 }
 
@@ -469,7 +483,7 @@ func ParseDebugResponsivenessStatus(s string) (DebugResponsivenessStatus, bool) 
 }
 
 func (s *DebugResponsivenessStatus) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "DebugResponsivenessStatus", ParseDebugResponsivenessStatus, s)
+	return protocol.UnmarshalWireEnum(data, "DebugResponsivenessStatus", ParseDebugResponsivenessStatus, s)
 }
 
 type DebugResponsiveness struct {
@@ -489,7 +503,7 @@ func (r DebugResponsiveness) MarshalJSON() ([]byte, error) {
 	if cp.Status == "" {
 		cp.Status = DebugResponsivenessStatusHealthy
 	}
-	cp.RecentOffenders = NonNilSlice(cp.RecentOffenders)
+	cp.RecentOffenders = protocol.NonNilSlice(cp.RecentOffenders)
 	return json.Marshal(cp)
 }
 
@@ -519,6 +533,6 @@ type DebugSnapshot struct {
 func (s DebugSnapshot) MarshalJSON() ([]byte, error) {
 	type alias DebugSnapshot
 	cp := alias(s)
-	cp.RecentTimeline = NonNilSlice(cp.RecentTimeline)
+	cp.RecentTimeline = protocol.NonNilSlice(cp.RecentTimeline)
 	return json.Marshal(cp)
 }

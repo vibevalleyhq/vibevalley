@@ -456,27 +456,6 @@ func (k *AcceptanceRowKind) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "AcceptanceRowKind", ParseAcceptanceRowKind, k)
 }
 
-type VerifyMethod string
-
-const (
-	VerifyMethodTest   VerifyMethod = "test"
-	VerifyMethodVdp    VerifyMethod = "vdp"
-	VerifyMethodManual VerifyMethod = "manual"
-)
-
-func ParseVerifyMethod(s string) (VerifyMethod, bool) {
-	switch VerifyMethod(s) {
-	case VerifyMethodTest, VerifyMethodVdp, VerifyMethodManual:
-		return VerifyMethod(s), true
-	default:
-		return "", false
-	}
-}
-
-func (m *VerifyMethod) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "VerifyMethod", ParseVerifyMethod, m)
-}
-
 type AcceptanceRow struct {
 	Id       string
 	Standard string

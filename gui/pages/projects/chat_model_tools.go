@@ -99,7 +99,7 @@ type TaskHudSummary = chat.TaskHudSummary
 func SummarizeTaskHud(
 	todos *ChatTodoChecklist,
 	subagents []HudSubagentItem,
-	swarm *protocol.SessionSwarmState,
+	swarm *SessionSwarmState,
 	issues []HudIssueItem,
 	editedFiles []HudEditedFileItem,
 	pendingCount int,
@@ -126,7 +126,7 @@ func SummarizeTaskHud(
 	if swarm != nil {
 		totalSwarm = len(swarm.Members)
 		for _, m := range swarm.Members {
-			if m.State == protocol.SessionSwarmMemberStateWorking {
+			if m.State == SessionSwarmMemberStateWorking {
 				workingSwarm++
 			}
 		}

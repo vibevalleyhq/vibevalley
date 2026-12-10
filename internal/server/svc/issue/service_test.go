@@ -14,7 +14,7 @@ import (
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
-func openTestIssueService(t *testing.T, onDone func(context.Context, protocol.Issue)) (*Service, string, *protocol.SliceMask) {
+func openTestIssueService(t *testing.T, onDone func(context.Context, string)) (*Service, string, *protocol.SliceMask) {
 	t.Helper()
 	ctx := context.Background()
 	home := t.TempDir()
@@ -49,7 +49,7 @@ func openTestIssueService(t *testing.T, onDone func(context.Context, protocol.Is
 func TestIssueServiceIsolatedLifecycleAndRanking(t *testing.T) {
 	ctx := context.Background()
 	doneCalls := 0
-	svc, _, synced := openTestIssueService(t, func(_ context.Context, _ protocol.Issue) {
+	svc, _, synced := openTestIssueService(t, func(_ context.Context, _ string) {
 		doneCalls++
 	})
 

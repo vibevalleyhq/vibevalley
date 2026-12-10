@@ -240,7 +240,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Clock:             clock,
 		WorkRoot:          cfg.WorkRoot,
 		ListRepos:         repoSvc.List,
-		OnDone: func(c context.Context, _ protocol.Issue) {
+		OnDone: func(c context.Context, _ string) {
 			gameSvc.AwardCoins(c, 25, 30, "issues_done")
 		},
 		NextSeq:    store.NextSeq,
@@ -290,15 +290,29 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	})
 
 	noteSvc := svcnote.Open(ctx, svcnote.Deps{
-		SQL:              sqlSvc,
-		Storage:          backend,
-		Clock:            clock,
-		Home:             cfg.Home,
-		Tasks:            tasks,
-		Feed:             stateFeed,
-		GetIssue:         issueSvc.Get,
-		CreateIssue:      issueSvc.Create,
-		SetIssueBodyNote: issueSvc.SetBodyNote,
+		SQL:     sqlSvc,
+		Storage: backend,
+		Clock:   clock,
+		Home:    cfg.Home,
+		Tasks:   tasks,
+		Feed:    stateFeed,
+		IssueBodyNoteID: func(c context.Context, issueID string) (string, bool) {
+			iss, apiErr := issueSvc.Get(c, issueID)
+			if apiErr != nil {
+				return "", false
+			}
+			return iss.BodyNoteId, true
+		},
+		CreateWrapUpIssue: func(c context.Context, title string, repo *string) (string, int64, bool) {
+			applied, apiErr := issueSvc.Create(c, protocol.IssueRequest{Title: title, Repo: repo})
+			if apiErr != nil {
+				return "", 0, false
+			}
+			return applied.Issue.Id, applied.Issue.Number, true
+		},
+		SetIssueBodyNote: func(c context.Context, issueID, noteID string) {
+			_, _ = issueSvc.SetBodyNote(c, issueID, noteID)
+		},
 	})
 	mediaSvc := svcmedia.New(svcmedia.Deps{
 		MediaRepo:   sqlSvc.Media,

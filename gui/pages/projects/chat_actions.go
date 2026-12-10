@@ -14,7 +14,7 @@ func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID st
 	draft := strings.TrimSpace(pg.ChatDraft.Get())
 	if sq, ok := SlashQuery(draft); ok && sq != "" {
 		pg.mu.Lock()
-		cmds := append([]protocol.SessionSlashCommand(nil), pg.SlashCommands...)
+		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 		pg.mu.Unlock()
 		matches := SlashItems(cmds, sq)
 		if len(matches) > 0 && strings.EqualFold(matches[0].Name, sq) && matches[0].Action != "" {

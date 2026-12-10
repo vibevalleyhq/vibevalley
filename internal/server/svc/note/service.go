@@ -21,29 +21,29 @@ import (
 
 // Deps declares the explicit, immutable dependencies of the Note service.
 type Deps struct {
-	SQL              *store.Service
-	Storage          storage.Backend
-	Clock            core.Clock
-	Home             string
-	Tasks            *core.TaskGroup
-	Feed             *feed.StateFeed
-	GetIssue         func(ctx context.Context, id string) (protocol.Issue, *protocol.ApiError)
-	CreateIssue      func(ctx context.Context, req protocol.IssueRequest) (protocol.AppliedIssue, *protocol.ApiError)
-	SetIssueBodyNote func(ctx context.Context, id, noteID string) (protocol.Issue, *protocol.ApiError)
+	SQL               *store.Service
+	Storage           storage.Backend
+	Clock             core.Clock
+	Home              string
+	Tasks             *core.TaskGroup
+	Feed              *feed.StateFeed
+	IssueBodyNoteID   func(ctx context.Context, issueID string) (bodyNoteID string, ok bool)
+	CreateWrapUpIssue func(ctx context.Context, title string, repo *string) (id string, number int64, ok bool)
+	SetIssueBodyNote  func(ctx context.Context, issueID, noteID string)
 }
 
 // Service owns directory-backed collaborative notes, CRDT history, Doc/Base/Canvas ops, links, and exports.
 type Service struct {
-	mu               sync.Mutex
-	sql              *store.Service
-	storage          storage.Backend
-	clock            core.Clock
-	mgr              *note.NoteManager
-	host             *storesqlNoteHost
-	getIssue         func(ctx context.Context, id string) (protocol.Issue, *protocol.ApiError)
-	createIssue      func(ctx context.Context, req protocol.IssueRequest) (protocol.AppliedIssue, *protocol.ApiError)
-	setIssueBodyNote func(ctx context.Context, id, noteID string) (protocol.Issue, *protocol.ApiError)
-	subs             map[chan string]struct{}
+	mu                sync.Mutex
+	sql               *store.Service
+	storage           storage.Backend
+	clock             core.Clock
+	mgr               *note.NoteManager
+	host              *storesqlNoteHost
+	issueBodyNoteID   func(ctx context.Context, issueID string) (string, bool)
+	createWrapUpIssue func(ctx context.Context, title string, repo *string) (string, int64, bool)
+	setIssueBodyNote  func(ctx context.Context, issueID, noteID string)
+	subs              map[chan string]struct{}
 }
 
 // Open initializes Note Service backed by internal/note.NoteManager and store.Service.
@@ -62,15 +62,15 @@ func Open(_ context.Context, deps Deps) *Service {
 	ns := note.OpenNoteStorage(deps.Home, clk)
 	mgr := note.OpenNoteManager(host, ns)
 	svc := &Service{
-		sql:              deps.SQL,
-		storage:          deps.Storage,
-		clock:            clk,
-		mgr:              mgr,
-		host:             host,
-		getIssue:         deps.GetIssue,
-		createIssue:      deps.CreateIssue,
-		setIssueBodyNote: deps.SetIssueBodyNote,
-		subs:             make(map[chan string]struct{}),
+		sql:               deps.SQL,
+		storage:           deps.Storage,
+		clock:             clk,
+		mgr:               mgr,
+		host:              host,
+		issueBodyNoteID:   deps.IssueBodyNoteID,
+		createWrapUpIssue: deps.CreateWrapUpIssue,
+		setIssueBodyNote:  deps.SetIssueBodyNote,
+		subs:              make(map[chan string]struct{}),
 	}
 	host.onNotify = svc.notifyChange
 	return svc
@@ -134,10 +134,11 @@ func (n *Service) Create(ctx context.Context, req protocol.NoteRequest) (protoco
 	if err != nil {
 		return protocol.Note{}, note.AsApiError(err)
 	}
-	if req.Issue != nil && strings.TrimSpace(*req.Issue) != "" && res.NoteType == protocol.NoteTypeDoc && n.getIssue != nil && n.setIssueBodyNote != nil {
-		if iss, ierr := n.getIssue(ctx, strings.TrimSpace(*req.Issue)); ierr == nil {
-			if iss.BodyNoteId == "" || iss.BodyNoteId == "issue-"+iss.Id || iss.BodyNoteId == "note_iss_"+iss.Id {
-				_, _ = n.setIssueBodyNote(ctx, iss.Id, string(res.ID))
+	if req.Issue != nil && strings.TrimSpace(*req.Issue) != "" && res.NoteType == protocol.NoteTypeDoc && n.issueBodyNoteID != nil && n.setIssueBodyNote != nil {
+		issueID := strings.TrimSpace(*req.Issue)
+		if bodyNoteID, ok := n.issueBodyNoteID(ctx, issueID); ok {
+			if bodyNoteID == "" || bodyNoteID == "issue-"+issueID || bodyNoteID == "note_iss_"+issueID {
+				n.setIssueBodyNote(ctx, issueID, string(res.ID))
 			}
 		}
 	}
@@ -439,21 +440,17 @@ func (n *Service) CanvasMeetingWrapUp(ctx context.Context, req protocol.NoteCanv
 		return protocol.NoteCanvasMeetingWrapUpResult{}, apiErr
 	}
 	createdIssues := make([]protocol.NoteCanvasWrapUpIssue, 0)
-	if req.CreateIssues != nil && *req.CreateIssues && n.createIssue != nil {
+	if req.CreateIssues != nil && *req.CreateIssues && n.createWrapUpIssue != nil {
 		for _, todo := range summary.Todos {
 			title := strings.TrimSpace(todo.Title)
 			if title == "" {
 				continue
 			}
-			applied, err := n.createIssue(ctx, protocol.IssueRequest{
-				Title: title,
-				Repo:  req.Repo,
-			})
-			if err == nil {
+			if id, num, ok := n.createWrapUpIssue(ctx, title, req.Repo); ok {
 				createdIssues = append(createdIssues, protocol.NoteCanvasWrapUpIssue{
-					ID:     applied.Issue.Id,
-					Number: applied.Issue.Number,
-					Title:  applied.Issue.Title,
+					ID:     id,
+					Number: num,
+					Title:  title,
 				})
 			}
 		}

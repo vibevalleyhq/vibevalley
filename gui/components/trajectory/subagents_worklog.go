@@ -453,7 +453,7 @@ func WorkLogStep(p design.Palette, props WorkLogStepProps) {
 	tone := StepToneOf(step)
 	open := myui.NewSignal(false)
 	headline := row.CollapsedSummary()
-	var details protocol.ToolDetails
+	var details trajectory.ToolDetails
 	isTool := step.Type == protocol.SessionEventTypeToolCall || step.Type == protocol.SessionEventTypeToolResult
 	if isTool {
 		details = trajectory.FormatToolDetails(&step)
@@ -556,11 +556,11 @@ func terminalBlock(p design.Palette, raw string, keep int) {
 	})
 }
 
-func terminalColor(p design.Palette, c protocol.TerminalColor) style.Color {
-	idx := map[protocol.TerminalColor]int{
-		protocol.TerminalColorBlack: 0, protocol.TerminalColorRed: 1, protocol.TerminalColorGreen: 2,
-		protocol.TerminalColorYellow: 3, protocol.TerminalColorBlue: 4, protocol.TerminalColorMagenta: 5,
-		protocol.TerminalColorCyan: 6, protocol.TerminalColorWhite: 7, protocol.TerminalColorBrightBlack: 8,
+func terminalColor(p design.Palette, c trajectory.TerminalColor) style.Color {
+	idx := map[trajectory.TerminalColor]int{
+		trajectory.TerminalColorBlack: 0, trajectory.TerminalColorRed: 1, trajectory.TerminalColorGreen: 2,
+		trajectory.TerminalColorYellow: 3, trajectory.TerminalColorBlue: 4, trajectory.TerminalColorMagenta: 5,
+		trajectory.TerminalColorCyan: 6, trajectory.TerminalColorWhite: 7, trajectory.TerminalColorBrightBlack: 8,
 	}
 	if i, ok := idx[c]; ok {
 		return p.Terminal.ANSI[i]

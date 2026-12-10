@@ -1,26 +1,28 @@
-package protocol
+package store
 
-// NewMemory is the insert payload for a persisted agent memory entry.
+import "vibevalley.dev/vibevalley/internal/protocol"
+
+// NewMemory is the insert payload for a persisted agent memory row.
 type NewMemory struct {
 	ID         string
 	Agent      string
-	Kind       MemoryKind
+	Kind       protocol.MemoryKind
 	Scope      string
 	Title      *string
 	Body       string
 	Repo       *string
 	Session    *string
-	Author     ActorKind
+	Author     protocol.ActorKind
 	Importance int64
 	CreatedAt  int64
 }
 
 // SessionConfig holds per-session model/title/effort/permission preferences stored on `session`.
 type SessionConfig struct {
-	Title          *string                `json:"title,omitempty"`
-	Model          *string                `json:"model,omitempty"`
-	Effort         *string                `json:"effort,omitempty"`
-	PermissionMode *SessionPermissionMode `json:"permissionMode,omitempty"`
+	Title          *string                         `json:"title,omitempty"`
+	Model          *string                         `json:"model,omitempty"`
+	Effort         *string                         `json:"effort,omitempty"`
+	PermissionMode *protocol.SessionPermissionMode `json:"permissionMode,omitempty"`
 }
 
 // SessionExtra holds runtime session resumption pointers (`agentSession`, active `run`).

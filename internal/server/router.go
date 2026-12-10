@@ -10,6 +10,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
@@ -1545,7 +1546,7 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 	case protocol.EndpointDebugSnapshot:
 		return encodePair(r.d.debug.Snapshot(ctx))
 	case protocol.EndpointDebugTimelineList:
-		req, err := gateway.DecodeInput[protocol.DebugTimelineQuery](payload)
+		req, err := gateway.DecodeInput[debugproto.DebugTimelineQuery](payload)
 		if err != nil {
 			return nil, err
 		}
@@ -1555,19 +1556,19 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 	case protocol.EndpointDebugTrajectoryList:
 		return encodePair(r.d.debug.TrajectoryList(ctx))
 	case protocol.EndpointDebugTrajectoryGet:
-		req, err := gateway.DecodeInput[protocol.DebugTrajectoryGetRequest](payload)
+		req, err := gateway.DecodeInput[debugproto.DebugTrajectoryGetRequest](payload)
 		if err != nil {
 			return nil, err
 		}
 		return encodePair(r.d.debug.TrajectoryGet(ctx, req))
 	case protocol.EndpointDebugTrajectoryExport:
-		req, err := gateway.DecodeInput[protocol.DebugTrajectoryExportRequest](payload)
+		req, err := gateway.DecodeInput[debugproto.DebugTrajectoryExportRequest](payload)
 		if err != nil {
 			return nil, err
 		}
 		return encodePair(r.d.debug.TrajectoryExport(ctx, req))
 	case protocol.EndpointDebugOverrideSet:
-		req, err := gateway.DecodeInput[protocol.DebugOverrideConfig](payload)
+		req, err := gateway.DecodeInput[debugproto.DebugOverrideConfig](payload)
 		if err != nil {
 			return nil, err
 		}

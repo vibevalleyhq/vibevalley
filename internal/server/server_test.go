@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 )
@@ -361,7 +362,7 @@ func TestDebugGatingAndRedactedBundleExport(t *testing.T) {
 		t.Fatalf("issue.create failed: %v", apiErr)
 	}
 
-	bundle, apiErr := gateway.InvokeTyped[struct{}, protocol.DebugBundleResult](ctx, appOn.InProc(), "debug.bundle.export", struct{}{})
+	bundle, apiErr := gateway.InvokeTyped[struct{}, debugproto.DebugBundleResult](ctx, appOn.InProc(), "debug.bundle.export", struct{}{})
 	if apiErr != nil {
 		t.Fatalf("debug.bundle.export failed: %v", apiErr)
 	}

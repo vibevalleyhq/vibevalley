@@ -1074,6 +1074,9 @@ func EndpointByOp(op string) (Endpoint, bool) {
 // CheckResult decodes raw JSON as this endpoint's typed result.
 func (id EndpointId) CheckResult(raw json.RawMessage) error {
 	op := id.Op()
+	if fn := lookupResultChecker(id); fn != nil {
+		return fn(op, raw)
+	}
 	switch id {
 	case EndpointAgentList:
 		return decodeRelayPayload[[]Agent](op, raw)
@@ -1585,25 +1588,11 @@ func (id EndpointId) CheckResult(raw json.RawMessage) error {
 		return decodeRelayPayload[Attachment](op, raw)
 	case EndpointServerHealthGet:
 		return decodeRelayPayload[Health](op, raw)
-	case EndpointDebugSnapshot:
-		return decodeRelayPayload[DebugSnapshot](op, raw)
-	case EndpointDebugTimelineList:
-		return decodeRelayPayload[DebugTimelinePage](op, raw)
 	case EndpointDebugTimelineClear:
 		if isNullJSON(raw) {
 			return nil
 		}
 		return &RelayDecodeError{Kind: RelayDecodeErrorInvalidPayload, What: op, Cause: fmt.Errorf("expected null for void result")}
-	case EndpointDebugTrajectoryList:
-		return decodeRelayPayload[[]DebugTrajectorySummary](op, raw)
-	case EndpointDebugTrajectoryGet:
-		return decodeRelayPayload[DebugTrajectoryDetail](op, raw)
-	case EndpointDebugTrajectoryExport:
-		return decodeRelayPayload[DebugTrajectoryExportResult](op, raw)
-	case EndpointDebugOverrideSet:
-		return decodeRelayPayload[DebugOverrideConfig](op, raw)
-	case EndpointDebugBundleExport:
-		return decodeRelayPayload[DebugBundleResult](op, raw)
 	case EndpointRemoteStatus:
 		return decodeRelayPayload[RemoteStatus](op, raw)
 	case EndpointRemoteEnable:

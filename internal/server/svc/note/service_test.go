@@ -35,13 +35,12 @@ func TestNoteServiceIsolatedDocHistoryAndExport(t *testing.T) {
 		Home:    home,
 		Tasks:   tasks,
 		Feed:    stateFeed,
-		GetIssue: func(_ context.Context, id string) (protocol.Issue, *protocol.ApiError) {
-			return protocol.Issue{Id: id}, nil
+		IssueBodyNoteID: func(_ context.Context, _ string) (string, bool) {
+			return "", true
 		},
-		SetIssueBodyNote: func(_ context.Context, id, noteID string) (protocol.Issue, *protocol.ApiError) {
+		SetIssueBodyNote: func(_ context.Context, id, noteID string) {
 			linkedIssueID = id
 			linkedNoteID = noteID
-			return protocol.Issue{Id: id, BodyNoteId: noteID}, nil
 		},
 	})
 

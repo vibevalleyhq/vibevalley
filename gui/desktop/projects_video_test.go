@@ -309,7 +309,7 @@ func TestProjectsRealOSPTYEcho(t *testing.T) {
 }
 
 func TestProjectsViewWorkspaceInteractions(t *testing.T) {
-	sh, _, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
 	sh.Navigate("/projects")
 	tester.Frame()
 
@@ -417,14 +417,11 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	tester.Frame()
 	saveTestPNG(t, tester, "projects-dark.png")
 
-	if err := tester.Click("projects-term-close"); err != nil {
-		t.Fatalf("close right terminal: %v", err)
-	}
-	tester.Frame()
 	if err := tester.Click("collapse-right-pane"); err != nil {
 		t.Fatalf("collapse right pane: %v", err)
 	}
 	tester.Frame()
+	wb.Projects.Close()
 
 	tr.mu.Lock()
 	for _, wantOp := range []string{

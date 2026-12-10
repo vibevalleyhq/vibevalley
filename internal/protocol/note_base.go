@@ -770,17 +770,6 @@ type BaseTimeline struct {
 	Month BaseTimelineSpan `json:"month"`
 }
 
-type BaseDateBounds struct {
-	IsRange bool    `json:"isRange"`
-	Start   *string `json:"start,omitempty"`
-	End     *string `json:"end,omitempty"`
-}
-
-type BaseRatingRange struct {
-	Min JsNumber `json:"min"`
-	Max JsNumber `json:"max"`
-}
-
 type BaseGroupSnapshot struct {
 	Key           string         `json:"key"`
 	Label         string         `json:"label"`

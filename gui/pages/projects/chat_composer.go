@@ -22,7 +22,7 @@ type ChatComposerOptions struct {
 	PermissionMode        protocol.SessionPermissionMode
 	Runtimes              []protocol.RuntimeInfo
 	Agents                []protocol.Agent
-	SlashCommands         []protocol.SessionSlashCommand
+	SlashCommands         []SessionSlashCommand
 	Issues                []protocol.Issue
 	Notes                 []protocol.Note
 	PendingAttachIDs      []string
@@ -40,7 +40,7 @@ type ChatComposerOptions struct {
 	Working               bool
 	Todos                 *ChatTodoChecklist
 	Subagents             []HudSubagentItem
-	Swarm                 *protocol.SessionSwarmState
+	Swarm                 *SessionSwarmState
 	HudIssues             []HudIssueItem
 	EditedFiles           []HudEditedFileItem
 	HudSummary            TaskHudSummary

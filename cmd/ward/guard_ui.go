@@ -691,6 +691,23 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Fix:     "Keep gui/components/* Run-Once & reactive (Signals/Memos/Callbacks) with no dependency on pages, shell, state, host, bridge, or vdp.",
 			})
 		}
+		for _, pureComp := range []string{
+			"gui/components/charts",
+			"gui/components/chat",
+			"gui/components/git",
+			"gui/components/rich",
+			"gui/components/sharecard",
+			"gui/components/workspace",
+		} {
+			if isPkgOrSub(rp, pureComp) && strings.HasPrefix(impRel, "internal/") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "gui-components-zero-wire",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("pure UI component package %q must not import %q", rp, impRel),
+					Fix:     "Pass plain primitive Props/Callbacks into gui/components/* instead of coupling UI components to internal/* or wire packages.",
+				})
+			}
+		}
 		return
 	}
 	if isPkgOrSub(rp, "gui/state") {

@@ -14,6 +14,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
@@ -23,9 +24,9 @@ var secretRedactRe = regexp.MustCompile(`(?i)(sk-[A-Za-z0-9_-]{8,}|vv_(?:loc|dev
 
 // DebugSources supplies live server counts & runtime summaries for debug snapshots.
 type DebugSources struct {
-	Counts   func(ctx context.Context) protocol.DebugStateCounts
-	Runtimes func() []protocol.DebugRuntimeSummary
-	Sessions func() []protocol.DebugGraphSession
+	Counts   func(ctx context.Context) debugproto.DebugStateCounts
+	Runtimes func() []debugproto.DebugRuntimeSummary
+	Sessions func() []debugproto.DebugGraphSession
 }
 
 // DebugService implements VIBEVALLEY_DEBUG=1 gated diagnostics, fault injection,
@@ -37,8 +38,8 @@ type DebugService struct {
 	channel     string
 	dbPath      string
 	bootMS      int64
-	overrides   protocol.DebugOverrideConfig
-	events      []protocol.DebugTimelineEvent
+	overrides   debugproto.DebugOverrideConfig
+	events      []debugproto.DebugTimelineEvent
 	dropped     int64
 	nextEventID atomic.Int64
 	sources     DebugSources
@@ -52,7 +53,7 @@ func NewDebugService(store *serverEnv, enabled bool, channel, dbPath string, boo
 		channel: channel,
 		dbPath:  dbPath,
 		bootMS:  bootMS,
-		events:  make([]protocol.DebugTimelineEvent, 0, 64),
+		events:  make([]debugproto.DebugTimelineEvent, 0, 64),
 		sources: sources,
 	}
 }
@@ -98,10 +99,10 @@ func (d *DebugService) OnCallEnd(caller gateway.CallerContext, op string, bizCod
 	}
 	dur := int64(durationUS)
 	slow := durationUS > 100_000
-	ev := protocol.DebugTimelineEvent{
+	ev := debugproto.DebugTimelineEvent{
 		Id:         d.nextEventID.Add(1),
 		Time:       d.store.NowMS(),
-		Lane:       protocol.DebugTimelineLaneBridgeRpc,
+		Lane:       debugproto.DebugTimelineLaneBridgeRpc,
 		Kind:       op,
 		TraceId:    optionalStr(caller.TraceID),
 		DurationUs: &dur,
@@ -119,26 +120,26 @@ func (d *DebugService) OnCallEnd(caller gateway.CallerContext, op string, bizCod
 }
 
 // Snapshot returns a full DebugSnapshot (debug.snapshot).
-func (d *DebugService) Snapshot(ctx context.Context) (protocol.DebugSnapshot, *protocol.ApiError) {
+func (d *DebugService) Snapshot(ctx context.Context) (debugproto.DebugSnapshot, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {
-		return protocol.DebugSnapshot{}, err
+		return debugproto.DebugSnapshot{}, err
 	}
 	d.mu.RLock()
 	overrides := d.overrides
 	src := d.sources
-	recent := make([]protocol.DebugTimelineEvent, len(d.events))
+	recent := make([]debugproto.DebugTimelineEvent, len(d.events))
 	copy(recent, d.events)
 	d.mu.RUnlock()
 
-	var counts protocol.DebugStateCounts
+	var counts debugproto.DebugStateCounts
 	if src.Counts != nil {
 		counts = src.Counts(ctx)
 	}
-	var runtimes []protocol.DebugRuntimeSummary
+	var runtimes []debugproto.DebugRuntimeSummary
 	if src.Runtimes != nil {
 		runtimes = src.Runtimes()
 	}
-	var sessions []protocol.DebugGraphSession
+	var sessions []debugproto.DebugGraphSession
 	if src.Sessions != nil {
 		sessions = src.Sessions()
 	}
@@ -152,8 +153,8 @@ func (d *DebugService) Snapshot(ctx context.Context) (protocol.DebugSnapshot, *p
 		string(protocol.SliceKindFarm):     bundle.Farm.Seq,
 	}
 	boot := d.bootMS
-	return protocol.DebugSnapshot{
-		Overview: protocol.DebugOverview{
+	return debugproto.DebugSnapshot{
+		Overview: debugproto.DebugOverview{
 			Channel:        d.channel,
 			Version:        d.store.Version,
 			HomePath:       d.store.Home,
@@ -165,29 +166,29 @@ func (d *DebugService) Snapshot(ctx context.Context) (protocol.DebugSnapshot, *p
 			Runtimes:       runtimes,
 		},
 		Overrides: overrides,
-		Graph: protocol.DebugGraph{
+		Graph: debugproto.DebugGraph{
 			Sessions: sessions,
 		},
-		StateCache: protocol.DebugStateCache{
+		StateCache: debugproto.DebugStateCache{
 			Seq:       d.store.CurrentSeq(),
 			SliceSeqs: sliceSeqs,
 			Counts:    counts,
 		},
 		RecentTimeline: recent,
-		Responsiveness: &protocol.DebugResponsiveness{
-			Status: protocol.DebugResponsivenessStatusHealthy,
+		Responsiveness: &debugproto.DebugResponsiveness{
+			Status: debugproto.DebugResponsivenessStatusHealthy,
 		},
 	}, nil
 }
 
 // TimelineList queries timeline events (debug.timeline.list).
-func (d *DebugService) TimelineList(q protocol.DebugTimelineQuery) (protocol.DebugTimelinePage, *protocol.ApiError) {
+func (d *DebugService) TimelineList(q debugproto.DebugTimelineQuery) (debugproto.DebugTimelinePage, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {
-		return protocol.DebugTimelinePage{}, err
+		return debugproto.DebugTimelinePage{}, err
 	}
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-	out := make([]protocol.DebugTimelineEvent, 0, len(d.events))
+	out := make([]debugproto.DebugTimelineEvent, 0, len(d.events))
 	var latest int64
 	search := ""
 	if q.Search != nil {
@@ -211,7 +212,7 @@ func (d *DebugService) TimelineList(q protocol.DebugTimelineQuery) (protocol.Deb
 	if q.Limit != nil && int(*q.Limit) < len(out) {
 		out = out[len(out)-int(*q.Limit):]
 	}
-	return protocol.DebugTimelinePage{
+	return debugproto.DebugTimelinePage{
 		Events:   out,
 		LatestId: latest,
 		Dropped:  d.dropped,
@@ -231,9 +232,9 @@ func (d *DebugService) TimelineClear() *protocol.ApiError {
 }
 
 // OverrideSet updates fault injection settings (debug.override.set).
-func (d *DebugService) OverrideSet(cfg protocol.DebugOverrideConfig) (protocol.DebugOverrideConfig, *protocol.ApiError) {
+func (d *DebugService) OverrideSet(cfg debugproto.DebugOverrideConfig) (debugproto.DebugOverrideConfig, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {
-		return protocol.DebugOverrideConfig{}, err
+		return debugproto.DebugOverrideConfig{}, err
 	}
 	d.mu.Lock()
 	d.overrides = cfg
@@ -242,16 +243,16 @@ func (d *DebugService) OverrideSet(cfg protocol.DebugOverrideConfig) (protocol.D
 }
 
 // TrajectoryList lists recorded trajectories (debug.trajectory.list).
-func (d *DebugService) TrajectoryList(ctx context.Context) ([]protocol.DebugTrajectorySummary, *protocol.ApiError) {
+func (d *DebugService) TrajectoryList(ctx context.Context) ([]debugproto.DebugTrajectorySummary, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {
 		return nil, err
 	}
 	sessions, _ := d.store.SQL.Session.All(ctx)
-	out := make([]protocol.DebugTrajectorySummary, 0, len(sessions))
+	out := make([]debugproto.DebugTrajectorySummary, 0, len(sessions))
 	for _, s := range sessions {
-		out = append(out, protocol.DebugTrajectorySummary{
+		out = append(out, debugproto.DebugTrajectorySummary{
 			Id:        s.Id,
-			Kind:      protocol.DebugTrajectoryKindIssueSession,
+			Kind:      debugproto.DebugTrajectoryKindIssueSession,
 			Title:     s.Name,
 			Runtime:   s.Runtime,
 			Status:    string(s.Phase.Tag),
@@ -262,18 +263,18 @@ func (d *DebugService) TrajectoryList(ctx context.Context) ([]protocol.DebugTraj
 }
 
 // TrajectoryGet fetches a trajectory detail (debug.trajectory.get).
-func (d *DebugService) TrajectoryGet(ctx context.Context, req protocol.DebugTrajectoryGetRequest) (protocol.DebugTrajectoryDetail, *protocol.ApiError) {
+func (d *DebugService) TrajectoryGet(ctx context.Context, req debugproto.DebugTrajectoryGetRequest) (debugproto.DebugTrajectoryDetail, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {
-		return protocol.DebugTrajectoryDetail{}, err
+		return debugproto.DebugTrajectoryDetail{}, err
 	}
 	s, err := d.store.SQL.Session.Get(ctx, req.Id)
 	if err != nil || s == nil {
-		return protocol.DebugTrajectoryDetail{}, protocol.NewApiError(protocol.BizCodeNotFound, "trajectory not found")
+		return debugproto.DebugTrajectoryDetail{}, protocol.NewApiError(protocol.BizCodeNotFound, "trajectory not found")
 	}
-	return protocol.DebugTrajectoryDetail{
-		Summary: protocol.DebugTrajectorySummary{
+	return debugproto.DebugTrajectoryDetail{
+		Summary: debugproto.DebugTrajectorySummary{
 			Id:        s.Id,
-			Kind:      protocol.DebugTrajectoryKindIssueSession,
+			Kind:      debugproto.DebugTrajectoryKindIssueSession,
 			Title:     s.Name,
 			Runtime:   s.Runtime,
 			Status:    string(s.Phase.Tag),
@@ -283,27 +284,27 @@ func (d *DebugService) TrajectoryGet(ctx context.Context, req protocol.DebugTraj
 }
 
 // TrajectoryExport writes a trajectory replay directory (debug.trajectory.export).
-func (d *DebugService) TrajectoryExport(ctx context.Context, req protocol.DebugTrajectoryExportRequest) (protocol.DebugTrajectoryExportResult, *protocol.ApiError) {
+func (d *DebugService) TrajectoryExport(ctx context.Context, req debugproto.DebugTrajectoryExportRequest) (debugproto.DebugTrajectoryExportResult, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {
-		return protocol.DebugTrajectoryExportResult{}, err
+		return debugproto.DebugTrajectoryExportResult{}, err
 	}
-	detail, apiErr := d.TrajectoryGet(ctx, protocol.DebugTrajectoryGetRequest{Id: req.Id, Kind: req.Kind})
+	detail, apiErr := d.TrajectoryGet(ctx, debugproto.DebugTrajectoryGetRequest{Id: req.Id, Kind: req.Kind})
 	if apiErr != nil {
-		return protocol.DebugTrajectoryExportResult{}, apiErr
+		return debugproto.DebugTrajectoryExportResult{}, apiErr
 	}
 	outDir := filepath.Join(env.DebugBundlesPath(d.store.Home), "trajectory-"+req.Id)
 	if req.OutDir != nil && strings.TrimSpace(*req.OutDir) != "" {
 		outDir = strings.TrimSpace(*req.OutDir)
 	}
 	if err := os.MkdirAll(outDir, 0o700); err != nil {
-		return protocol.DebugTrajectoryExportResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return debugproto.DebugTrajectoryExportResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	specPath := filepath.Join(outDir, "replay.json")
 	raw, _ := json.MarshalIndent(detail, "", "  ")
 	if err := os.WriteFile(specPath, raw, 0o600); err != nil {
-		return protocol.DebugTrajectoryExportResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return debugproto.DebugTrajectoryExportResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	return protocol.DebugTrajectoryExportResult{
+	return debugproto.DebugTrajectoryExportResult{
 		Dir:                   outDir,
 		ReplaySpecPath:        specPath,
 		ConversationId:        req.Id,
@@ -315,23 +316,23 @@ func (d *DebugService) TrajectoryExport(ctx context.Context, req protocol.DebugT
 }
 
 // BundleExport writes a redacted debug-bundle-<ts>.zip archive (debug.bundle.export).
-func (d *DebugService) BundleExport(ctx context.Context) (protocol.DebugBundleResult, *protocol.ApiError) {
+func (d *DebugService) BundleExport(ctx context.Context) (debugproto.DebugBundleResult, *protocol.ApiError) {
 	if err := d.requireEnabled(); err != nil {
-		return protocol.DebugBundleResult{}, err
+		return debugproto.DebugBundleResult{}, err
 	}
 	snap, apiErr := d.Snapshot(ctx)
 	if apiErr != nil {
-		return protocol.DebugBundleResult{}, apiErr
+		return debugproto.DebugBundleResult{}, apiErr
 	}
 	dir := env.DebugBundlesPath(d.store.Home)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return protocol.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return debugproto.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	name := fmt.Sprintf("debug-bundle-%d.zip", d.store.NowMS())
 	zipPath := filepath.Join(dir, name)
 	f, err := os.OpenFile(zipPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
-		return protocol.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return debugproto.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	zw := zip.NewWriter(f)
 	var files []string
@@ -360,16 +361,16 @@ func (d *DebugService) BundleExport(ctx context.Context) (protocol.DebugBundleRe
 
 	if err := zw.Close(); err != nil {
 		_ = f.Close()
-		return protocol.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return debugproto.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if err := f.Close(); err != nil {
-		return protocol.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return debugproto.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	info, err := os.Stat(zipPath)
 	if err != nil {
-		return protocol.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+		return debugproto.DebugBundleResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	return protocol.DebugBundleResult{
+	return debugproto.DebugBundleResult{
 		Path:          zipPath,
 		SizeBytes:     info.Size(),
 		Files:         files,

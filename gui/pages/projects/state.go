@@ -246,7 +246,7 @@ type Page struct {
 	RepoNotes                                                                 []protocol.Note
 	PendingAttachments, PendingAttachNames                                    []string
 	AttachmentCache                                                           map[string]*cachedAttachmentImage
-	SlashCommands                                                             []protocol.SessionSlashCommand
+	SlashCommands                                                             []SessionSlashCommand
 	SessionEvents                                                             map[string][]protocol.SessionEvent
 	SessionDerived                                                            map[string]*sessionDerivedSnapshot
 	SessionEventsLoaded                                                       map[string]bool
@@ -254,7 +254,7 @@ type Page struct {
 	SessionHasMore                                                            map[string]bool
 	SessionOldestSeq                                                          map[string]int64
 	SessionChildSteps                                                         map[string][]protocol.SessionChildStep
-	SessionSwarms                                                             map[string]*protocol.SessionSwarmState
+	SessionSwarms                                                             map[string]*SessionSwarmState
 	ActiveChildConvID                                                         string
 	ResolvedRequests                                                          map[string]bool
 	PromptInputs                                                              map[string]*myui.Signal[string]
@@ -357,7 +357,7 @@ func New() *Page {
 		SessionHasMore:        make(map[string]bool),
 		SessionOldestSeq:      make(map[string]int64),
 		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
-		SessionSwarms:         make(map[string]*protocol.SessionSwarmState),
+		SessionSwarms:         make(map[string]*SessionSwarmState),
 		AttachmentCache:       make(map[string]*cachedAttachmentImage),
 		ResolvedRequests:      make(map[string]bool),
 		PromptInputs:          make(map[string]*myui.Signal[string]),

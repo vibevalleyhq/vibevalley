@@ -15,17 +15,30 @@ const (
 	vvRefTagIssuePrefix = "vvref:issue:"
 )
 
+func newRichIssueDirectory(issues []protocol.Issue) *rich.IssueDirectory {
+	if len(issues) == 0 {
+		return nil
+	}
+	entries := make([]rich.IssueEntry, len(issues))
+	for i, iss := range issues {
+		entries[i] = rich.IssueEntry{
+			Number: iss.Number,
+			Title:  iss.Title,
+			Status: string(iss.Status),
+		}
+	}
+	dir := rich.NewIssueDirectory()
+	dir.Set(entries)
+	return dir
+}
+
 // MarkdownToRichText converts a single block's inline Markdown (including `[[note:id|Label]]`
 // and `[[issue:num|Label]]` entity refs) into a MyGo richtext.Text for isomorphic WYSIWYG editing.
 func MarkdownToRichText(md string, issues []protocol.Issue) richtext.Text {
 	if md == "" {
 		return richtext.Text{}
 	}
-	var dir *rich.IssueDirectory
-	if len(issues) > 0 {
-		dir = rich.NewIssueDirectory()
-		dir.Set(issues)
-	}
+	dir := newRichIssueDirectory(issues)
 	var paras []richtext.Paragraph
 	var cur []richtext.Run
 

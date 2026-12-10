@@ -13,20 +13,19 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func TestIssueChipStatusTonesAndPaletteColors(t *testing.T) {
 	p := design.LightPalette
 	cases := []struct {
-		status protocol.IssueStatus
-		want   protocol.IssueStatusTone
+		status string
+		want   IssueStatusTone
 	}{
-		{protocol.IssueStatusTodo, protocol.IssueStatusToneMuted},
-		{protocol.IssueStatusInProgress, protocol.IssueStatusToneWater},
-		{protocol.IssueStatusInReview, protocol.IssueStatusToneWheat},
-		{protocol.IssueStatusDone, protocol.IssueStatusToneLeaf},
-		{protocol.IssueStatus("unknown"), protocol.IssueStatusToneFaint},
+		{"todo", IssueStatusToneMuted},
+		{"in_progress", IssueStatusToneWater},
+		{"in_review", IssueStatusToneWheat},
+		{"done", IssueStatusToneLeaf},
+		{"unknown", IssueStatusToneFaint},
 	}
 	for _, tc := range cases {
 		got := IssueStatusToneOf(tc.status)
@@ -41,15 +40,15 @@ func TestIssueChipStatusTonesAndPaletteColors(t *testing.T) {
 }
 
 func TestIssueChipGlobalDirectoryRevisionAndLookup(t *testing.T) {
-	rev1 := SetIssueDirectory([]protocol.Issue{
-		{Number: 101, Title: "Auth refresh", Status: protocol.IssueStatusInReview},
-		{Number: 102, Title: "Cache eviction", Status: protocol.IssueStatusDone},
+	rev1 := SetIssueDirectory([]IssueEntry{
+		{Number: 101, Title: "Auth refresh", Status: "in_review"},
+		{Number: 102, Title: "Cache eviction", Status: "done"},
 	})
 	if IssueDirectoryRevision() != rev1 {
 		t.Fatalf("expected revision %d, got %d", rev1, IssueDirectoryRevision())
 	}
 	chip, ok := LookupIssueChip(101)
-	if !ok || chip.Title != "Auth refresh" || chip.Status != protocol.IssueStatusInReview {
+	if !ok || chip.Title != "Auth refresh" || chip.Status != "in_review" {
 		t.Fatalf("unexpected global lookup #101: %+v ok=%v", chip, ok)
 	}
 	if _, ok := LookupIssueChip(9999); ok {

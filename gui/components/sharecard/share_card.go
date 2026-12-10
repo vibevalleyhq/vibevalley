@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -22,7 +21,7 @@ const shareCardModalLayerID = "global-share-card-studio-modal"
 // HostHooks decouples Share Card Studio and Image Lightbox from any concrete shell or platform package.
 type HostHooks struct {
 	Layers             func() *design.LayerStack
-	Locale             func() protocol.Locale
+	Locale             func() string
 	HasLiveWindow      func() bool
 	PostUI             func(func())
 	Bump               func()
@@ -87,12 +86,12 @@ func (st *Studio) getHooks() HostHooks {
 	return h
 }
 
-func (st *Studio) locale() protocol.Locale {
+func (st *Studio) locale() string {
 	h := st.getHooks()
 	if h.Locale != nil {
 		return h.Locale()
 	}
-	return protocol.LocaleZh
+	return "zh"
 }
 
 // Open opens the Share Card Studio modal with the given initial configuration.
@@ -230,7 +229,7 @@ func (st *Studio) runExportPNG(saveToDisk bool) {
 	st.mu.Unlock()
 	st.rev.Update(func(v int) int { return v + 1 })
 
-	zh := st.locale() != protocol.LocaleEn
+	zh := !strings.HasPrefix(strings.ToLower(st.locale()), "en")
 	finish := func(pngBytes []byte, pxW, pxH int, err error) {
 		if err != nil {
 			st.setExportResult(err.Error(), true, h)
@@ -324,7 +323,7 @@ func (st *Studio) RenderModal(p design.Palette) {
 		return
 	}
 	myui.Show(st.open, func() {
-		zh := st.locale() != protocol.LocaleEn
+		zh := !strings.HasPrefix(strings.ToLower(st.locale()), "en")
 		t := func(cn, en string) string {
 			if zh {
 				return cn

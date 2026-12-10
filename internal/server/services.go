@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
@@ -74,12 +75,12 @@ func remoteMachinesProvider(rtBridge *runtimebridge.Bridge) func() []protocol.Ma
 
 func buildDebugSources(ctx context.Context, sqlSvc *store.Service, agentSvc *svcagent.Service) DebugSources {
 	return DebugSources{
-		Counts: func(c context.Context) protocol.DebugStateCounts {
+		Counts: func(c context.Context) debugproto.DebugStateCounts {
 			cnt := func(tbl string) uint32 {
 				n, _ := sqlSvc.Database.TableCount(c, tbl)
 				return n
 			}
-			return protocol.DebugStateCounts{
+			return debugproto.DebugStateCounts{
 				Issues:    cnt("issue"),
 				Sessions:  cnt("session"),
 				Channels:  cnt("channel"),
@@ -89,16 +90,16 @@ func buildDebugSources(ctx context.Context, sqlSvc *store.Service, agentSvc *svc
 				MediaJobs: cnt("media_job"),
 			}
 		},
-		Runtimes: func() []protocol.DebugRuntimeSummary {
+		Runtimes: func() []debugproto.DebugRuntimeSummary {
 			rts := agentSvc.RuntimeList(ctx)
-			out := make([]protocol.DebugRuntimeSummary, 0, len(rts))
+			out := make([]debugproto.DebugRuntimeSummary, 0, len(rts))
 			for _, rt := range rts {
 				installed := rt.Installation.Status == protocol.InstallationStatusAvailable
 				var ver *string
 				if rt.Installation.Available != nil {
 					ver = rt.Installation.Available.Version
 				}
-				out = append(out, protocol.DebugRuntimeSummary{
+				out = append(out, debugproto.DebugRuntimeSummary{
 					Id:        rt.Id,
 					Name:      rt.Id,
 					Installed: installed,
@@ -108,17 +109,17 @@ func buildDebugSources(ctx context.Context, sqlSvc *store.Service, agentSvc *svc
 			}
 			return out
 		},
-		Sessions: func() []protocol.DebugGraphSession {
+		Sessions: func() []debugproto.DebugGraphSession {
 			ss := agentSvc.SessionList(ctx, protocol.SessionListInput{})
-			out := make([]protocol.DebugGraphSession, 0, len(ss))
+			out := make([]debugproto.DebugGraphSession, 0, len(ss))
 			for _, s := range ss {
-				out = append(out, protocol.DebugGraphSession{
+				out = append(out, debugproto.DebugGraphSession{
 					SessionId: s.Id,
 					Title:     s.Name,
 					Runtime:   s.Runtime,
 					Status:    string(s.Phase.Tag),
 					Cwd:       s.Cwd,
-					Kind:      protocol.DebugTrajectoryKindIssueSession,
+					Kind:      debugproto.DebugTrajectoryKindIssueSession,
 				})
 			}
 			return out

@@ -103,7 +103,11 @@ func stories08Artifacts() []StorySpec {
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
 				cmpSig := k.Bool("compact", "Compact Chip", false)
 				issues := FixtureSampleIssues(d)
-				rich.SetIssueDirectory(issues)
+				entries := make([]rich.IssueEntry, len(issues))
+				for i, iss := range issues {
+					entries[i] = rich.IssueEntry{Number: iss.Number, Title: iss.Title, Status: string(iss.Status)}
+				}
+				rich.SetIssueDirectory(entries)
 				myui.Dynamic(func() {
 					cmp := cmpSig.Get()
 					myui.Row().Style(style.Wrap(true), style.Gap(8)).Children(func() {

@@ -766,7 +766,7 @@ func IsQuietMilestoneKind(kind protocol.MilestoneKind) bool {
 }
 
 // IsQuietActivityEntry reports whether one activity entry qualifies as a foldable quiet milestone.
-func IsQuietActivityEntry(entry protocol.ActivityFoldEntry) bool {
+func IsQuietActivityEntry(entry ActivityFoldEntry) bool {
 	return !entry.IsMessage &&
 		entry.MilestoneKind != nil &&
 		IsQuietMilestoneKind(*entry.MilestoneKind) &&
@@ -776,14 +776,14 @@ func IsQuietActivityEntry(entry protocol.ActivityFoldEntry) bool {
 
 // FoldActivity groups merged issue activity entries by DayKey, filters to messages when commentsOnly is set,
 // and collapses runs of QuietMilestoneFoldMin (3+) consecutive quiet milestones unless their fold key is in expanded.
-func FoldActivity(entries []protocol.ActivityFoldEntry, commentsOnly bool, expanded []string) []protocol.ActivityFoldRow {
-	rows := make([]protocol.ActivityFoldRow, 0)
+func FoldActivity(entries []ActivityFoldEntry, commentsOnly bool, expanded []string) []ActivityFoldRow {
+	rows := make([]ActivityFoldRow, 0)
 	var day string
 	hasDay := false
 
 	type quietItem struct {
 		idx   uint32
-		entry protocol.ActivityFoldEntry
+		entry ActivityFoldEntry
 	}
 	var run []quietItem
 
@@ -797,15 +797,15 @@ func FoldActivity(entries []protocol.ActivityFoldEntry, commentsOnly bool, expan
 			for i, item := range run {
 				indices[i] = item.idx
 			}
-			rows = append(rows, protocol.ActivityFoldRow{
-				Kind:    protocol.ActivityFoldRowKindFold,
+			rows = append(rows, ActivityFoldRow{
+				Kind:    ActivityFoldRowKindFold,
 				Key:     foldKey,
 				Indices: indices,
 			})
 		} else {
 			for _, item := range run {
-				rows = append(rows, protocol.ActivityFoldRow{
-					Kind:  protocol.ActivityFoldRowKindItem,
+				rows = append(rows, ActivityFoldRow{
+					Kind:  ActivityFoldRowKindItem,
 					Key:   item.entry.Key,
 					Index: item.idx,
 					Quiet: true,
@@ -824,8 +824,8 @@ func FoldActivity(entries []protocol.ActivityFoldEntry, commentsOnly bool, expan
 			flush()
 			day = entry.DayKey
 			hasDay = true
-			rows = append(rows, protocol.ActivityFoldRow{
-				Kind: protocol.ActivityFoldRowKindDay,
+			rows = append(rows, ActivityFoldRow{
+				Kind: ActivityFoldRowKindDay,
 				Key:  "day:" + entry.DayKey,
 				At:   entry.At,
 			})
@@ -835,8 +835,8 @@ func FoldActivity(entries []protocol.ActivityFoldEntry, commentsOnly bool, expan
 			continue
 		}
 		flush()
-		rows = append(rows, protocol.ActivityFoldRow{
-			Kind:  protocol.ActivityFoldRowKindItem,
+		rows = append(rows, ActivityFoldRow{
+			Kind:  ActivityFoldRowKindItem,
 			Key:   entry.Key,
 			Index: idx,
 			Quiet: false,

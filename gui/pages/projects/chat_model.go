@@ -57,7 +57,7 @@ func SlashQuery(draft string) (string, bool) {
 	return chat.SlashQuery(draft)
 }
 
-func slashCommandInputs(commands []protocol.SessionSlashCommand) []chat.SlashCommandInput {
+func slashCommandInputs(commands []SessionSlashCommand) []chat.SlashCommandInput {
 	if len(commands) == 0 {
 		return nil
 	}
@@ -80,7 +80,7 @@ func slashCommandInputs(commands []protocol.SessionSlashCommand) []chat.SlashCom
 }
 
 // SlashItems lists built-in chat commands first, deduplicating matching session commands.
-func SlashItems(commands []protocol.SessionSlashCommand, query string) []SlashItem {
+func SlashItems(commands []SessionSlashCommand, query string) []SlashItem {
 	return chat.SlashItems(slashCommandInputs(commands), query)
 }
 

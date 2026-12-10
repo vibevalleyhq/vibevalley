@@ -28,7 +28,7 @@ type Deps struct {
 	Clock             kitcore.Clock
 	WorkRoot          string
 	ListRepos         func(ctx context.Context) []protocol.RepoSummary
-	OnDone            func(ctx context.Context, iss protocol.Issue)
+	OnDone            func(ctx context.Context, issueID string)
 	NextSeq           func(ctx context.Context) int64
 	SyncSlices        feed.SyncFunc
 }
@@ -44,7 +44,7 @@ type Service struct {
 	clock             kitcore.Clock
 	workRoot          string
 	listRepos         func(ctx context.Context) []protocol.RepoSummary
-	onDone            func(ctx context.Context, iss protocol.Issue)
+	onDone            func(ctx context.Context, issueID string)
 	nextSeqFn         func(ctx context.Context) int64
 	syncSlices        feed.SyncFunc
 	nextNum           atomic.Int64
@@ -391,7 +391,7 @@ func (s *Service) UpdateStatus(ctx context.Context, req protocol.IssueStatusUpda
 		cb := s.onDone
 		s.mu.Unlock()
 		if cb != nil {
-			cb(ctx, iss)
+			cb(ctx, iss.Id)
 		}
 	}
 	s.notifySlices(ctx, protocol.SliceMaskBoard)
@@ -593,7 +593,7 @@ func (s *Service) Review(ctx context.Context, req protocol.IssueReviewInput) (pr
 		cb := s.onDone
 		s.mu.Unlock()
 		if cb != nil {
-			cb(ctx, iss)
+			cb(ctx, iss.Id)
 		}
 	}
 	s.notifySlices(ctx, protocol.SliceMaskBoard)

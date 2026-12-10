@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 )
@@ -586,18 +587,18 @@ func TestIntegrationDebugTrajectoryListGetAndExport(t *testing.T) {
 		t.Fatal(apiErr)
 	}
 
-	list, apiErr := gateway.InvokeTyped[struct{}, []protocol.DebugTrajectorySummary](ctx, bridge, "debug.trajectory.list", struct{}{})
+	list, apiErr := gateway.InvokeTyped[struct{}, []debugproto.DebugTrajectorySummary](ctx, bridge, "debug.trajectory.list", struct{}{})
 	if apiErr != nil || len(list) == 0 {
 		t.Fatalf("debug.trajectory.list failed: len=%d err=%v", len(list), apiErr)
 	}
-	detail, apiErr := gateway.InvokeTyped[protocol.DebugTrajectoryGetRequest, protocol.DebugTrajectoryDetail](
-		ctx, bridge, "debug.trajectory.get", protocol.DebugTrajectoryGetRequest{Id: ws.Id},
+	detail, apiErr := gateway.InvokeTyped[debugproto.DebugTrajectoryGetRequest, debugproto.DebugTrajectoryDetail](
+		ctx, bridge, "debug.trajectory.get", debugproto.DebugTrajectoryGetRequest{Id: ws.Id},
 	)
 	if apiErr != nil || detail.Summary.Id != ws.Id {
 		t.Fatalf("debug.trajectory.get mismatch: %+v err=%v", detail, apiErr)
 	}
-	exp, apiErr := gateway.InvokeTyped[protocol.DebugTrajectoryExportRequest, protocol.DebugTrajectoryExportResult](
-		ctx, bridge, "debug.trajectory.export", protocol.DebugTrajectoryExportRequest{Id: ws.Id},
+	exp, apiErr := gateway.InvokeTyped[debugproto.DebugTrajectoryExportRequest, debugproto.DebugTrajectoryExportResult](
+		ctx, bridge, "debug.trajectory.export", debugproto.DebugTrajectoryExportRequest{Id: ws.Id},
 	)
 	if apiErr != nil || exp.Dir == "" {
 		t.Fatalf("debug.trajectory.export failed: %+v err=%v", exp, apiErr)
@@ -610,8 +611,8 @@ func TestIntegrationDebugTimelineRecordsAndClears(t *testing.T) {
 	bridge := app.InProc()
 
 	_ = bridge.Call(ctx, "issue.list", nil)
-	page, apiErr := gateway.InvokeTyped[protocol.DebugTimelineQuery, protocol.DebugTimelinePage](
-		ctx, bridge, "debug.timeline.list", protocol.DebugTimelineQuery{},
+	page, apiErr := gateway.InvokeTyped[debugproto.DebugTimelineQuery, debugproto.DebugTimelinePage](
+		ctx, bridge, "debug.timeline.list", debugproto.DebugTimelineQuery{},
 	)
 	if apiErr != nil || len(page.Events) == 0 {
 		t.Fatalf("expected recorded timeline events, got %+v err=%v", page, apiErr)

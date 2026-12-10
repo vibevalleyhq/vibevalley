@@ -249,12 +249,12 @@ func acceptanceColumns(preset protocol.AcceptancePreset, spawnIssueRepo *string)
 	resultDefault := string(protocol.AcceptanceResultPending)
 
 	methodColors := []struct {
-		method protocol.VerifyMethod
+		method VerifyMethod
 		color  string
 	}{
-		{protocol.VerifyMethodTest, "green"},
-		{protocol.VerifyMethodVdp, "water"},
-		{protocol.VerifyMethodManual, "stone"},
+		{VerifyMethodTest, "green"},
+		{VerifyMethodVdp, "water"},
+		{VerifyMethodManual, "stone"},
 	}
 	methodOpts := make([]protocol.BaseSelectOption, len(methodColors))
 	for i, mc := range methodColors {
@@ -784,7 +784,7 @@ func acceptanceRowMut(doc *BaseDocument, rowID string) (*protocol.BaseRow, error
 }
 
 // ApplyAcceptanceCheck writes a worker's verdict into its row: result, proof, and compare pairs.
-func ApplyAcceptanceCheck(doc *BaseDocument, check protocol.AcceptanceCheck, now int64) error {
+func ApplyAcceptanceCheck(doc *BaseDocument, check AcceptanceCheck, now int64) error {
 	row, err := acceptanceRowMut(doc, check.Row)
 	if err != nil {
 		return err

@@ -6,7 +6,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+	"sync"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -21,7 +21,33 @@ import (
 var (
 	reInlineIssueWiki = regexp.MustCompile(`\[\[issue:(\d+)(?:\|([^\]\n]+))?\]\]`)
 	emptyTagStyle     = style.Of()
+
+	readHeightMu    sync.Mutex
+	readHeightCache = make(map[string]float32)
 )
+
+func recordBlockReadHeight(bid string, h float32) {
+	if bid == "" || h <= 0 {
+		return
+	}
+	readHeightMu.Lock()
+	if len(readHeightCache) > 256 {
+		clear(readHeightCache)
+	}
+	readHeightCache[bid] = h
+	readHeightMu.Unlock()
+}
+
+func takeBlockReadHeight(bid string) (float32, bool) {
+	if bid == "" {
+		return 0, false
+	}
+	readHeightMu.Lock()
+	h, ok := readHeightCache[bid]
+	delete(readHeightCache, bid)
+	readHeightMu.Unlock()
+	return h, ok && h > 0
+}
 
 const inlineBodyLineHeight float32 = 1.6
 
@@ -89,6 +115,9 @@ func RenderEditableOrRichText(p design.Palette, ctx *DocContext, blk protocol.Do
 		)
 	if ctx != nil && !ctx.ReadOnly {
 		box = box.Style(style.Cursor(style.CursorText)).OnClick(func() {
+			if h := box.LayoutBounds().H; h > 0 {
+				recordBlockReadHeight(bid, h)
+			}
 			if ctx.OnStartEdit != nil {
 				ctx.OnStartEdit(bid, initial)
 			} else if ctx.OnBlockClick != nil {
@@ -127,8 +156,7 @@ func RenderInlineRichText(p design.Palette, ctx *DocContext, text string, st Inl
 
 	var dir *rich.IssueDirectory
 	if ctx != nil && len(ctx.Issues) > 0 {
-		dir = rich.NewIssueDirectory()
-		dir.Set(ctx.Issues)
+		dir = newRichIssueDirectory(ctx.Issues)
 	}
 
 	spans := rich.ParseInlineSpans(text)
@@ -365,18 +393,13 @@ func renderEntityBadge(p design.Palette, label string, col style.Color, onClick 
 	})
 }
 
-func estimateEditorHeight(text string, fontSize float32) float32 {
+func initialEditorHeight(bid, text string, fontSize float32) float32 {
 	lineH := float32(math.Ceil(float64(fontSize * inlineBodyLineHeight)))
-	if text == "" {
-		return lineH
+	if h, ok := takeBlockReadHeight(bid); ok && h >= lineH {
+		return float32(math.Ceil(float64(h)))
 	}
-	lines := strings.Split(text, "\n")
-	total := 0
-	for _, ln := range lines {
-		n := utf8.RuneCountInString(ln)
-		total += max(1, (n+44)/45)
-	}
-	return max(lineH, float32(total)*lineH)
+	lines := strings.Count(text, "\n") + 1
+	return max(lineH, float32(lines)*lineH)
 }
 
 // InlineEditor renders an isomorphic, borderless WYSIWYG block editor powered by MyGo's native
@@ -395,13 +418,13 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 	}
 	bid := blk.ID
 	initialMD := draft.Peek()
+	minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
 	doc := richtext.NewDocument(MarkdownToRichText(initialMD, ctx.Issues))
-	heightSig := myui.NewSignal(estimateEditorHeight(initialMD, st.FontSize))
+	heightSig := myui.NewSignal(initialEditorHeight(bid, initialMD, st.FontSize))
 
 	syncHeight := func() {
 		if ch, ok := doc.ContentHeight(); ok && ch > 0 {
-			minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
-			next := max(minH, ch+2)
+			next := max(minH, float32(math.Ceil(float64(ch))))
 			if math.Abs(float64(next-heightSig.Peek())) > 0.5 {
 				heightSig.Set(next)
 			}
@@ -445,9 +468,10 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 	wrapper := myui.Column().
 		Label("block-editor-"+bid).
 		Style(
+			style.Position(style.Relative),
 			style.Width(style.Percent(100)),
 			style.MinWidth(0),
-			style.Gap(4),
+			style.Padding(0),
 		).
 		OnFocusLeave(func() {
 			if ctx.isEditing(bid) {
@@ -462,6 +486,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 				Label("block-format-bar-"+bid).
 				Style(
 					style.AlignSelf(style.Start),
+					style.MarginBottom(4),
 					style.Padding(3, 6),
 					style.Gap(2),
 					style.Align(style.Center),
@@ -594,18 +619,22 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 				return false
 			},
 		})
-		minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
 		ed.AutoFocus().Style(
 			style.Grow(0),
 			style.NoShrink(true),
 			style.Width(style.Percent(100)),
 			style.MinWidth(0),
 			style.MinHeight(minH),
+			style.Padding(0),
+			style.Background(style.Transparent),
+			style.BorderWidth(0),
 			style.FontWeight(style.Weight(st.FontWeight)),
 			style.Dynamic(func() style.Attr {
 				return style.Height(heightSig.Get())
 			}),
 		)
+		edSize := ed.Size()
+		myui.Watch(edSize.Get, func(_, _ myui.Size) { syncHeight() })
 		myui.Watch(doc.Version, func(_, _ uint64) { syncHeight() })
 	})
 }

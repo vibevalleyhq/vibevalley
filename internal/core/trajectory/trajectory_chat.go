@@ -101,28 +101,28 @@ func ExtractToolTarget(action *protocol.ToolAction, tool *string, input *string,
 	}
 }
 
-func normalizeTodoStatus(raw string, ok bool) (protocol.TodoStepStatus, bool) {
+func normalizeTodoStatus(raw string, ok bool) (TodoStepStatus, bool) {
 	if !ok {
 		return "", false
 	}
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "done", "completed", "complete":
-		return protocol.TodoStepStatusDone, true
+		return TodoStepStatusDone, true
 	case "in_progress", "in-progress", "working", "running":
-		return protocol.TodoStepStatusInProgress, true
+		return TodoStepStatusInProgress, true
 	case "pending", "todo", "not_started":
-		return protocol.TodoStepStatusPending, true
+		return TodoStepStatusPending, true
 	case "skipped", "cancelled", "canceled":
-		return protocol.TodoStepStatusSkipped, true
+		return TodoStepStatusSkipped, true
 	case "failed", "error":
-		return protocol.TodoStepStatusFailed, true
+		return TodoStepStatusFailed, true
 	default:
 		return "", false
 	}
 }
 
 // ParseTodoChecklist parses update_steps, TodoWrite, or update_plan payloads into a structured checklist.
-func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *string, input *string) *protocol.TodoChecklist {
+func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *string, input *string) *TodoChecklist {
 	if eventType != protocol.SessionEventTypeToolCall || input == nil {
 		return nil
 	}
@@ -168,7 +168,7 @@ func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *st
 		return nil
 	}
 
-	steps := make([]protocol.TodoStep, 0, len(candidates))
+	steps := make([]TodoStep, 0, len(candidates))
 	for _, item := range candidates {
 		m, isObj := parseJSONObject(string(item))
 		if !isObj {
@@ -178,7 +178,7 @@ func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *st
 		if !hasTitle {
 			continue
 		}
-		status := protocol.TodoStepStatusPending
+		status := TodoStepStatusPending
 		if rawStatus, exists := m["status"]; exists {
 			if s, isStr := jsonStringValue(rawStatus); isStr {
 				if norm, valid := normalizeTodoStatus(s, true); valid {
@@ -186,7 +186,7 @@ func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *st
 				}
 			}
 		}
-		steps = append(steps, protocol.TodoStep{Title: title, Status: status})
+		steps = append(steps, TodoStep{Title: title, Status: status})
 	}
 	if len(steps) == 0 {
 		return nil
@@ -195,17 +195,17 @@ func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *st
 	var doneCount, inProgressCount, failedCount int64
 	for _, s := range steps {
 		switch s.Status {
-		case protocol.TodoStepStatusDone:
+		case TodoStepStatusDone:
 			doneCount++
-		case protocol.TodoStepStatusInProgress:
+		case TodoStepStatusInProgress:
 			inProgressCount++
-		case protocol.TodoStepStatusFailed:
+		case TodoStepStatusFailed:
 			failedCount++
 		}
 	}
-	var activeStep *protocol.TodoStep
+	var activeStep *TodoStep
 	for i := range steps {
-		if steps[i].Status == protocol.TodoStepStatusInProgress {
+		if steps[i].Status == TodoStepStatusInProgress {
 			cp := steps[i]
 			activeStep = &cp
 			break
@@ -213,7 +213,7 @@ func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *st
 	}
 	if activeStep == nil {
 		for i := range steps {
-			if steps[i].Status == protocol.TodoStepStatusPending {
+			if steps[i].Status == TodoStepStatusPending {
 				cp := steps[i]
 				activeStep = &cp
 				break
@@ -221,7 +221,7 @@ func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *st
 		}
 	}
 
-	return &protocol.TodoChecklist{
+	return &TodoChecklist{
 		Seq:             seq,
 		Steps:           steps,
 		DoneCount:       doneCount,
@@ -233,7 +233,7 @@ func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *st
 }
 
 // LatestSessionTodos returns the latest todo checklist present in a transcript.
-func LatestSessionTodos(steps []protocol.SessionEvent) *protocol.TodoChecklist {
+func LatestSessionTodos(steps []protocol.SessionEvent) *TodoChecklist {
 	for i := len(steps) - 1; i >= 0; i-- {
 		s := &steps[i]
 		if parsed := ParseTodoChecklist(s.Seq, s.Type, eventTool(s), eventInput(s)); parsed != nil {
@@ -303,7 +303,7 @@ func extractCommandText(step *protocol.SessionEvent) (string, bool) {
 	return fallback, true
 }
 
-func summarizeActivity(run []protocol.ActivityStep, endTime int64) protocol.ActivitySummary {
+func summarizeActivity(run []ActivityStep, endTime int64) ActivitySummary {
 	var (
 		thinkingCount  int64
 		readCount      int64
@@ -315,9 +315,9 @@ func summarizeActivity(run []protocol.ActivityStep, endTime int64) protocol.Acti
 		failedCount    int64
 	)
 	editedOrder := make([]string, 0)
-	editedByPath := make(map[string]protocol.ActivityEditedFile)
-	var latestRunningCmd *protocol.ActivityCommandPreview
-	var latestAnyCmd *protocol.ActivityCommandPreview
+	editedByPath := make(map[string]ActivityEditedFile)
+	var latestRunningCmd *ActivityCommandPreview
+	var latestAnyCmd *ActivityCommandPreview
 
 	for i := range run {
 		step := &run[i].Step
@@ -347,7 +347,7 @@ func summarizeActivity(run []protocol.ActivityStep, endTime int64) protocol.Acti
 			case protocol.ToolActionRunCommand:
 				commandCount++
 				if cmd, ok := extractCommandText(step); ok {
-					preview := protocol.ActivityCommandPreview{
+					preview := ActivityCommandPreview{
 						Seq:     step.Seq,
 						Command: cmd,
 						Running: okVal == nil,
@@ -381,7 +381,7 @@ func summarizeActivity(run []protocol.ActivityStep, endTime int64) protocol.Acti
 					v := *target.Line
 					lineCopy = &v
 				}
-				editedByPath[target.Path] = protocol.ActivityEditedFile{
+				editedByPath[target.Path] = ActivityEditedFile{
 					Path:    target.Path,
 					Line:    lineCopy,
 					CanDiff: true,
@@ -398,7 +398,7 @@ func summarizeActivity(run []protocol.ActivityStep, endTime int64) protocol.Acti
 			durationMs = d
 		}
 	}
-	editedFiles := make([]protocol.ActivityEditedFile, 0, len(editedOrder))
+	editedFiles := make([]ActivityEditedFile, 0, len(editedOrder))
 	for _, p := range editedOrder {
 		if ef, exists := editedByPath[p]; exists {
 			editedFiles = append(editedFiles, ef)
@@ -409,7 +409,7 @@ func summarizeActivity(run []protocol.ActivityStep, endTime int64) protocol.Acti
 		latestCmd = latestAnyCmd
 	}
 
-	return protocol.ActivitySummary{
+	return ActivitySummary{
 		TotalSteps:     int64(len(run)),
 		ThinkingCount:  thinkingCount,
 		ReadCount:      readCount,
@@ -428,20 +428,20 @@ func summarizeActivity(run []protocol.ActivityStep, endTime int64) protocol.Acti
 }
 
 // GroupChatSteps groups consecutive intermediate steps into an Activity cluster: a run of 2+, or a lone tool call.
-func GroupChatSteps(steps []protocol.SessionEvent) []protocol.ChatFeedItem {
+func GroupChatSteps(steps []protocol.SessionEvent) []ChatFeedItem {
 	items, _ := groupChatStepsFrom(steps, 0)
 	return items
 }
 
-func groupChatStepsFrom(steps []protocol.SessionEvent, start int) ([]protocol.ChatFeedItem, []int) {
+func groupChatStepsFrom(steps []protocol.SessionEvent, start int) ([]ChatFeedItem, []int) {
 	roots := subagentRoots(steps)
 	return groupChatStepsFromWithRoots(steps, start, roots)
 }
 
-func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots []int) ([]protocol.ChatFeedItem, []int) {
-	items := make([]protocol.ChatFeedItem, 0)
+func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots []int) ([]ChatFeedItem, []int) {
+	items := make([]ChatFeedItem, 0)
 	starts := make([]int, 0)
-	var buffer []protocol.ActivityStep
+	var buffer []ActivityStep
 	bufferStart := start
 
 	flush := func() {
@@ -454,9 +454,9 @@ func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots
 		trailing := endIdx+1 == len(steps)
 		starts = append(starts, bufferStart)
 		if len(buffer) == 1 && first.Step.Type != protocol.SessionEventTypeToolCall {
-			items = append(items, protocol.ChatFeedItem{
-				Kind: protocol.ChatFeedItemKindStep,
-				Step: &protocol.ChatFeedItemStep{
+			items = append(items, ChatFeedItem{
+				Kind: ChatFeedItemKindStep,
+				Step: &ChatFeedItemStep{
 					Key:        fmt.Sprintf("s:%d", first.Step.Seq),
 					Step:       first.Step,
 					DurationMs: first.DurationMs,
@@ -473,9 +473,9 @@ func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots
 			buffer = nil
 			firstSeq := moved[0].Step.Seq
 			summary := summarizeActivity(moved, endTime)
-			items = append(items, protocol.ChatFeedItem{
-				Kind: protocol.ChatFeedItemKindActivity,
-				Activity: &protocol.ChatFeedItemActivity{
+			items = append(items, ChatFeedItem{
+				Kind: ChatFeedItemKindActivity,
+				Activity: &ChatFeedItemActivity{
 					Key:      fmt.Sprintf("g:%d", firstSeq),
 					Steps:    moved,
 					Summary:  summary,
@@ -503,16 +503,16 @@ func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots
 			if len(buffer) == 0 {
 				bufferStart = i
 			}
-			buffer = append(buffer, protocol.ActivityStep{
+			buffer = append(buffer, ActivityStep{
 				Step:       cloneSessionEvent(*step),
 				DurationMs: durationMs,
 			})
 		} else {
 			flush()
 			starts = append(starts, i)
-			items = append(items, protocol.ChatFeedItem{
-				Kind: protocol.ChatFeedItemKindStep,
-				Step: &protocol.ChatFeedItemStep{
+			items = append(items, ChatFeedItem{
+				Kind: ChatFeedItemKindStep,
+				Step: &ChatFeedItemStep{
 					Key:        fmt.Sprintf("s:%d", step.Seq),
 					Step:       cloneSessionEvent(*step),
 					DurationMs: durationMs,
@@ -525,7 +525,7 @@ func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots
 	return items, starts
 }
 
-func subagentItem(steps []protocol.SessionEvent, roots []int, at int) protocol.ChatFeedItem {
+func subagentItem(steps []protocol.SessionEvent, roots []int, at int) ChatFeedItem {
 	task := &steps[at]
 	members := make([]int, 0)
 	for j := at + 1; j < len(steps); j++ {
@@ -544,14 +544,14 @@ func subagentItem(steps []protocol.SessionEvent, roots []int, at int) protocol.C
 		after = &t
 		endTime = t
 	}
-	children := make([]protocol.ActivityStep, len(members))
+	children := make([]ActivityStep, len(members))
 	for idx, j := range members {
 		var dur *int64
 		if j+1 < len(steps) {
 			d := max(steps[j+1].Time-steps[j].Time, 0)
 			dur = &d
 		}
-		children[idx] = protocol.ActivityStep{
+		children[idx] = ActivityStep{
 			Step:       cloneSessionEvent(steps[j]),
 			DurationMs: dur,
 		}
@@ -562,9 +562,9 @@ func subagentItem(steps []protocol.SessionEvent, roots []int, at int) protocol.C
 		d := max(*after-task.Time, 0)
 		taskDur = &d
 	}
-	return protocol.ChatFeedItem{
-		Kind: protocol.ChatFeedItemKindSubagent,
-		Subagent: &protocol.ChatFeedItemSubagent{
+	return ChatFeedItem{
+		Kind: ChatFeedItemKindSubagent,
+		Subagent: &ChatFeedItemSubagent{
 			Key:        fmt.Sprintf("t:%d", task.Seq),
 			Task:       cloneSessionEvent(*task),
 			DurationMs: taskDur,
@@ -593,7 +593,7 @@ func displayToolPath(path string) string {
 }
 
 // FormatToolDetails extracts scannable headline, formatted input, and output line count for a tool step.
-func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
+func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 	inp := eventInput(step)
 	raw := ""
 	if inp != nil {
@@ -636,13 +636,13 @@ func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
 	if IsSubagentCall(step) && hasObj {
 		if desc, ok := firstStringField(obj, []string{"description"}); ok {
 			headline = desc
-			return protocol.ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
 	if (toolName == "BashOutput" || toolName == "KillShell" || toolName == "KillBash") && hasObj {
 		if shell, ok := firstStringField(obj, []string{"bash_id", "shell_id"}); ok {
 			headline = shell
-			return protocol.ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
 	if todo := ParseTodoChecklist(step.Seq, step.Type, tool, inp); todo != nil {
@@ -651,7 +651,7 @@ func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
 		} else {
 			headline = fmt.Sprintf("%d/%d", todo.DoneCount, todo.TotalCount)
 		}
-		return protocol.ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+		return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 	}
 	if act != nil && *act == protocol.ToolActionRunCommand && hasObj {
 		if cmd, ok := firstStringField(obj, []string{"command", "CommandLine", "cmd"}); ok {
@@ -661,7 +661,7 @@ func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
 			} else {
 				formattedInput = "$ " + cmd
 			}
-			return protocol.ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
 	if act != nil && *act == protocol.ToolActionSearch && hasObj {
@@ -671,7 +671,7 @@ func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
 			} else {
 				headline = query
 			}
-			return protocol.ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
 	if act != nil && (*act == protocol.ToolActionReadFile || *act == protocol.ToolActionEditFile) && target != nil {
@@ -729,7 +729,7 @@ func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
 				formattedInput = ""
 			}
 		}
-		return protocol.ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+		return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 	}
 	if act != nil && *act == protocol.ToolActionWeb && hasObj {
 		if webTarget, ok := firstStringField(obj, []string{"url", "Url", "query", "Query"}); ok {
@@ -737,7 +737,7 @@ func FormatToolDetails(step *protocol.SessionEvent) protocol.ToolDetails {
 		}
 	}
 
-	return protocol.ToolDetails{
+	return ToolDetails{
 		Headline:       headline,
 		FormattedInput: formattedInput,
 		OutputLines:    outputLines,
@@ -1040,9 +1040,9 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 		return strPtr("failed")
 	}
 
-	if preview := ToolPreview(eventTool(step), eventInput(step), eventOutput(step), okPtr); preview != nil {
+	if preview := BuildToolPreview(eventTool(step), eventInput(step), eventOutput(step), okPtr); preview != nil {
 		switch preview.Kind {
-		case protocol.ToolPreviewKindEdit:
+		case ToolPreviewKindEdit:
 			e := preview.Edit
 			if e.Created && e.Removed == 0 {
 				if e.Added == 1 {
@@ -1054,7 +1054,7 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 				return strPtr(fmt.Sprintf("+%d -%d", e.Added, e.Removed))
 			}
 			return strPtr("updated")
-		case protocol.ToolPreviewKindCommand:
+		case ToolPreviewKindCommand:
 			c := preview.Command
 			hidden := max(c.HiddenLines, 0)
 			totalLines := len(c.Output) + int(hidden)
@@ -1276,7 +1276,7 @@ func SummarizeToolStep(step *protocol.SessionEvent) (toolName, argSummary, resul
 }
 
 // ComputeTelemetry aggregates token usage, context fill, turns, and tool counts across session steps.
-func ComputeTelemetry(steps []protocol.SessionEvent, latestTokens *protocol.EventTokens, defaultWindow int64) protocol.ChatTelemetry {
+func ComputeTelemetry(steps []protocol.SessionEvent, latestTokens *protocol.EventTokens, defaultWindow int64) ChatTelemetry {
 	var (
 		cachedRead         int64
 		totalInput         int64
@@ -1355,7 +1355,7 @@ func ComputeTelemetry(steps []protocol.SessionEvent, latestTokens *protocol.Even
 		cacheHitPct = min(int64(math.Round((float64(cachedRead)/float64(totalInput))*100.0)), 100)
 	}
 
-	return protocol.ChatTelemetry{
+	return ChatTelemetry{
 		CachedRead:         cachedRead,
 		UncachedInput:      uncachedInput,
 		TotalInput:         totalInput,
@@ -1374,65 +1374,65 @@ func ComputeTelemetry(steps []protocol.SessionEvent, latestTokens *protocol.Even
 }
 
 // ParseBoardTokens splits swarm message text into plain text, @mention, #seq, and [done]/[stall] tokens.
-func ParseBoardTokens(text string) []protocol.BoardTextToken {
+func ParseBoardTokens(text string) []BoardTextToken {
 	locs := boardTokenRe.FindAllStringIndex(text, -1)
-	tokens := make([]protocol.BoardTextToken, 0, len(locs)*2+1)
+	tokens := make([]BoardTextToken, 0, len(locs)*2+1)
 	cursor := 0
 	for _, loc := range locs {
 		if loc[0] > cursor {
-			tokens = append(tokens, protocol.BoardTextToken{
-				Kind:  protocol.BoardTextTokenKindText,
+			tokens = append(tokens, BoardTextToken{
+				Kind:  BoardTextTokenKindText,
 				Value: text[cursor:loc[0]],
 			})
 		}
 		hit := text[loc[0]:loc[1]]
-		kind := protocol.BoardTextTokenKindTag
+		kind := BoardTextTokenKindTag
 		if strings.HasPrefix(hit, "@") {
-			kind = protocol.BoardTextTokenKindMention
+			kind = BoardTextTokenKindMention
 		} else if strings.HasPrefix(hit, "#") {
-			kind = protocol.BoardTextTokenKindSeq
+			kind = BoardTextTokenKindSeq
 		}
-		tokens = append(tokens, protocol.BoardTextToken{Kind: kind, Value: hit})
+		tokens = append(tokens, BoardTextToken{Kind: kind, Value: hit})
 		cursor = loc[1]
 	}
 	if cursor < len(text) {
-		tokens = append(tokens, protocol.BoardTextToken{
-			Kind:  protocol.BoardTextTokenKindText,
+		tokens = append(tokens, BoardTextToken{
+			Kind:  BoardTextTokenKindText,
 			Value: text[cursor:],
 		})
 	}
 	if len(tokens) == 0 {
-		tokens = append(tokens, protocol.BoardTextToken{
-			Kind:  protocol.BoardTextTokenKindText,
+		tokens = append(tokens, BoardTextToken{
+			Kind:  BoardTextTokenKindText,
 			Value: text,
 		})
 	}
 	return tokens
 }
 
-func chatToolEntry(s *protocol.SessionEvent) protocol.ChatToolStepProjection {
-	return protocol.ChatToolStepProjection{
+func chatToolEntry(s *protocol.SessionEvent) ChatToolStepProjection {
+	return ChatToolStepProjection{
 		Seq:     s.Seq,
 		Target:  ExtractToolTarget(eventAction(s), eventTool(s), eventInput(s), s.Text),
 		Details: FormatToolDetails(s),
 		Todo:    ParseTodoChecklist(s.Seq, s.Type, eventTool(s), eventInput(s)),
-		Preview: ToolPreview(eventTool(s), eventInput(s), eventOutput(s), eventOk(s)),
+		Preview: BuildToolPreview(eventTool(s), eventInput(s), eventOutput(s), eventOk(s)),
 	}
 }
 
 // ProjectChatSession computes the complete workspace chat projection from event history and optional snapshot tokens.
-func ProjectChatSession(events []protocol.SessionEvent, latestTokens *protocol.EventTokens, defaultWindow int64) protocol.ChatSessionProjection {
+func ProjectChatSession(events []protocol.SessionEvent, latestTokens *protocol.EventTokens, defaultWindow int64) ChatSessionProjection {
 	visibleSteps := VisibleChatSteps(events)
 	feedItems := GroupChatSteps(visibleSteps)
 	latestTodos := LatestSessionTodos(visibleSteps)
 	telemetry := ComputeTelemetry(events, latestTokens, defaultWindow)
-	toolEntries := make([]protocol.ChatToolStepProjection, 0)
+	toolEntries := make([]ChatToolStepProjection, 0)
 	for i := range visibleSteps {
 		if visibleSteps[i].Type == protocol.SessionEventTypeToolCall {
 			toolEntries = append(toolEntries, chatToolEntry(&visibleSteps[i]))
 		}
 	}
-	return protocol.ChatSessionProjection{
+	return ChatSessionProjection{
 		VisibleSteps: visibleSteps,
 		FeedItems:    feedItems,
 		LatestTodos:  latestTodos,

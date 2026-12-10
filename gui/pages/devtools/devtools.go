@@ -16,6 +16,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -298,7 +299,7 @@ func (pg *Page) renderRPCDiagnostics(s *shell.Shell, p design.Palette) {
 					pg.rpcDelayMS = nextDelay
 					pg.sliceDelayM = nextDelay
 					pg.mu.Unlock()
-					pg.runRPC(s, protocol.EndpointDebugOverrideSet.Op(), protocol.DebugOverrideConfig{
+					pg.runRPC(s, protocol.EndpointDebugOverrideSet.Op(), debugproto.DebugOverrideConfig{
 						RpcDelayMs:   nextDelay,
 						SliceDelayMs: sliceDelay,
 					})
@@ -307,12 +308,12 @@ func (pg *Page) renderRPCDiagnostics(s *shell.Shell, p design.Palette) {
 					pg.runRPC(s, protocol.EndpointDebugTrajectoryList.Op(), nil)
 				})
 				design.ActionButton("Get Trajectory", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointDebugTrajectoryGet.Op(), protocol.DebugTrajectoryGetRequest{
+					pg.runRPC(s, protocol.EndpointDebugTrajectoryGet.Op(), debugproto.DebugTrajectoryGetRequest{
 						Id: targetID("sess-1"),
 					})
 				})
 				design.ActionButton("Export Trajectory", design.ButtonSecondary, p).OnClick(func() {
-					pg.runRPC(s, protocol.EndpointDebugTrajectoryExport.Op(), protocol.DebugTrajectoryExportRequest{
+					pg.runRPC(s, protocol.EndpointDebugTrajectoryExport.Op(), debugproto.DebugTrajectoryExportRequest{
 						Id: targetID("sess-1"),
 					})
 				})

@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	oarmcp "vibevalley.dev/vibevalley/pkg/oar/mcp"
 )
@@ -297,12 +298,12 @@ func TestDebugSnapshotTimelineOverrideAndTrajectoryExport(t *testing.T) {
 	if err != nil || snap.Overview.Version == "" {
 		t.Fatalf("Debug.Snapshot failed: %+v err=%v", snap, err)
 	}
-	page, err := dbg.TimelineList(protocol.DebugTimelineQuery{})
+	page, err := dbg.TimelineList(debugproto.DebugTimelineQuery{})
 	if err != nil || len(page.Events) < 2 {
 		t.Fatalf("TimelineList expected >= 2 events, got %+v err=%v", page, err)
 	}
 	filter := "issue."
-	cfg, err := dbg.OverrideSet(protocol.DebugOverrideConfig{
+	cfg, err := dbg.OverrideSet(debugproto.DebugOverrideConfig{
 		RpcDelayMs:   25,
 		TargetFilter: &filter,
 	})
@@ -315,7 +316,7 @@ func TestDebugSnapshotTimelineOverrideAndTrajectoryExport(t *testing.T) {
 	if err := dbg.TimelineClear(); err != nil {
 		t.Fatalf("TimelineClear failed: %v", err)
 	}
-	after, _ := dbg.TimelineList(protocol.DebugTimelineQuery{})
+	after, _ := dbg.TimelineList(debugproto.DebugTimelineQuery{})
 	if len(after.Events) != 0 {
 		t.Fatalf("expected 0 events after TimelineClear, got %d", len(after.Events))
 	}

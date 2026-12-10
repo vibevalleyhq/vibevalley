@@ -19,35 +19,6 @@ const DefaultMailboxLeaseMs = 5 * 60 * 1000
 
 const telemetryCacheCap = 512
 
-type SessionConfig = protocol.SessionConfig
-type SessionExtra = protocol.SessionExtra
-type MailboxSource = protocol.MailboxSource
-
-const (
-	MailboxSourceChannel             = protocol.MailboxSourceChannel
-	MailboxSourceWorkspaceUser       = protocol.MailboxSourceWorkspaceUser
-	MailboxSourceChannelDirect       = protocol.MailboxSourceChannelDirect
-	MailboxSourceChannelOrchestrator = protocol.MailboxSourceChannelOrchestrator
-	MailboxSourceIssueComment        = protocol.MailboxSourceIssueComment
-	MailboxSourcePassiveContext      = protocol.MailboxSourcePassiveContext
-)
-
-func ParseMailboxSource(s string) (MailboxSource, bool) { return protocol.ParseMailboxSource(s) }
-
-type MailboxStatus = protocol.MailboxStatus
-
-const (
-	MailboxStatusPending   = protocol.MailboxStatusPending
-	MailboxStatusClaimed   = protocol.MailboxStatusClaimed
-	MailboxStatusDone      = protocol.MailboxStatusDone
-	MailboxStatusWithdrawn = protocol.MailboxStatusWithdrawn
-	MailboxStatusFailed    = protocol.MailboxStatusFailed
-)
-
-func ParseMailboxStatus(s string) (MailboxStatus, bool) { return protocol.ParseMailboxStatus(s) }
-
-type MailboxEntry = protocol.MailboxEntry
-
 // SessionEventBatch pairs a session ID with events to batch-upsert atomically.
 type SessionEventBatch struct {
 	SessionID string

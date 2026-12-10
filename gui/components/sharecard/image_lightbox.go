@@ -14,7 +14,6 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -72,8 +71,8 @@ func (lb *Lightbox) getHooks() HostHooks {
 	return h
 }
 
-func shareImageMenuLabel(loc protocol.Locale) string {
-	if loc == protocol.LocaleEn {
+func shareImageMenuLabel(loc string) string {
+	if strings.HasPrefix(strings.ToLower(loc), "en") {
 		return "Create Watermark Share Card…"
 	}
 	return "生成 VibeValley 水印分享卡片…"
@@ -248,7 +247,7 @@ func (lb *Lightbox) RenderModal(p design.Palette) {
 	if title == "" {
 		title = locales.BoardMediaPreview()
 	}
-	loc := protocol.LocaleZh
+	loc := "zh"
 	if hooks.Locale != nil {
 		loc = hooks.Locale()
 	}

@@ -164,7 +164,7 @@ func TestChecksWriteByRowIDAndMergeComparePairsByLabel(t *testing.T) {
 			Annotations: []protocol.MediaAnnotation{},
 		}
 	}
-	check := protocol.AcceptanceCheck{
+	check := AcceptanceCheck{
 		Row:     "r1",
 		Result:  protocol.AcceptanceResultPass,
 		Proof:   "cargo test ok",
