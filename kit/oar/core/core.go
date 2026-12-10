@@ -497,7 +497,7 @@ func (c *SessionCore) MarkUnresumable() {
 
 func (c *SessionCore) external() bool {
 	switch c.runtimeID {
-	case "claude", "codex", "antigravity", "qwen", "qoder", "kimi", "grok", "opencode", "codebuddy":
+	case "claude", "codex", "antigravity", "pi", "qwen", "qoder", "kimi", "grok", "opencode", "codebuddy":
 		return true
 	}
 	return strings.HasPrefix(c.runtimeID, "acp:")

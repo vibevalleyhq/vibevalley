@@ -73,7 +73,7 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 		pg.ActiveRuntime = runtimeID
 		pg.UserPickedRuntime = true
 		for _, rt := range pg.Runtimes {
-			if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+			if sameRuntimeID(rt.Id, runtimeID) {
 				if dm := defaultModelForRuntimeInfo(rt); dm != "" {
 					pg.ActiveModel = dm
 				}

@@ -125,6 +125,8 @@ func renderProjectsSidebar(
 				title := "Antigravity"
 				if chatTab.Kind.Title != nil && *chatTab.Kind.Title != "" {
 					title = *chatTab.Kind.Title
+				} else if IsPiRuntime(rt) {
+					title = "Pi"
 				} else if rt != "" && rt != "antigravity" && rt != "agy" {
 					title = rt
 				}

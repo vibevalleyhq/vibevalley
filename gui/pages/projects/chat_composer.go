@@ -65,7 +65,7 @@ var defaultChatModels = []chatModelOption{
 
 func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chatModelOption, []string) {
 	for _, rt := range runtimes {
-		if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+		if sameRuntimeID(rt.Id, runtimeID) {
 			if rt.Models != nil && len(*rt.Models) > 0 {
 				opts := make([]chatModelOption, 0, len(*rt.Models))
 				var efforts []string
@@ -97,6 +97,13 @@ func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chat
 			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
 			{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
 		}, []string{"low", "medium", "high"}
+	}
+	if IsPiRuntime(runtimeID) {
+		return []chatModelOption{
+			{ID: "anthropic/claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
+			{ID: "anthropic/claude-opus-4-6", Label: "Claude Opus 4.6"},
+			{ID: "openai/gpt-5.4", Label: "GPT-5.4"},
+		}, []string{"off", "low", "medium", "high", "xhigh"}
 	}
 	return defaultChatModels, []string{"low", "medium", "high"}
 }
@@ -131,7 +138,7 @@ func chatPermissionModeDisplay(mode protocol.SessionPermissionMode, zh bool) (ic
 
 func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 	if len(opts.Runtimes) > 0 {
-		out := make([]chat.AgentOption, 0, len(opts.Runtimes))
+		var primary, secondary, rest []chat.AgentOption
 		for _, rt := range opts.Runtimes {
 			name := strings.TrimSpace(rt.Preset.Label)
 			if name == "" {
@@ -139,9 +146,20 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 			}
 			if IsAntigravityRuntime(rt.Id) {
 				name = "Antigravity (agy)"
+				primary = append(primary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
+				continue
 			}
-			out = append(out, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
+			if IsPiRuntime(rt.Id) {
+				name = "Pi"
+				secondary = append(secondary, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
+				continue
+			}
+			rest = append(rest, chat.AgentOption{ID: rt.Id, Name: name, Runtime: rt.Id})
 		}
+		out := make([]chat.AgentOption, 0, len(opts.Runtimes))
+		out = append(out, primary...)
+		out = append(out, secondary...)
+		out = append(out, rest...)
 		return out
 	}
 	if len(opts.Agents) > 0 {
@@ -157,6 +175,7 @@ func buildAgentOptions(opts ChatComposerOptions) []chat.AgentOption {
 	}
 	return []chat.AgentOption{
 		{ID: "antigravity", Name: "Antigravity (agy)", Runtime: "antigravity"},
+		{ID: "pi", Name: "Pi", Runtime: "pi"},
 		{ID: "claude", Name: "Claude Code", Runtime: "claude"},
 		{ID: "codex", Name: "Codex", Runtime: "codex"},
 		{ID: "opencode", Name: "OpenCode", Runtime: "opencode"},

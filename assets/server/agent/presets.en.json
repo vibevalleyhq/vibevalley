@@ -90,7 +90,7 @@
     {
       "id": "pi",
       "label": "Pi",
-      "blurb": "A coding agent SDK running inside the server process.",
+      "blurb": "Pi coding agent CLI, over JSONL RPC.",
       "look": {
         "species": null,
         "outfit": null,
@@ -193,8 +193,7 @@
     "pi": {
       "steer": true,
       "refused": {},
-      "capabilities": ["listModels", "skills", "tools"],
-      "inProcess": true
+      "capabilities": ["listModels", "skills", "mcpServers", "tools"]
     },
     "cursor": {
       "steer": true,
@@ -229,5 +228,5 @@
       "capabilities": ["listModels", "accountUsage", "checkUpdate", "mcpServers"]
     }
   },
-  "runtimeIds": ["claude", "codex", "opencode", "qwen", "qoder", "codebuddy", "vivian", "pi", "cursor", "grok", "kimi", "antigravity"]
+  "runtimeIds": ["antigravity", "pi", "claude", "codex", "opencode", "qwen", "qoder", "codebuddy", "vivian", "cursor", "grok", "kimi"]
 }

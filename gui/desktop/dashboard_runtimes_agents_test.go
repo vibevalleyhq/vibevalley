@@ -349,7 +349,7 @@ func TestAgentsViewFilterToggleAndTemplateExpand(t *testing.T) {
 	wb, sh, stub := newDashboardFixtureWorkbench(t, false)
 	sh.Route = shell.RouteID("/agents")
 
-	tester := myui.NewTester(sh.View, 1440, 900)
+	tester := myui.NewTester(sh.View, 1440, 1080)
 	tester.Frame()
 
 	st := wb.Agents

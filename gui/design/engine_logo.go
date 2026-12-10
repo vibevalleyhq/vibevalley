@@ -153,6 +153,16 @@ func fallbackEngineEmblem(id string, size float32, p Palette) myui.Element {
 			aPath.LineTo(cx, cy-rad*0.58)
 			aPath.LineTo(cx+rad*0.52, cy+rad*0.52)
 			pt.StrokePath(&aPath, max(1.5, size*0.11), style.RGB(0x42, 0x85, 0xf4))
+		case id == "pi" || id == "pi-agent" || id == "pi-coding-agent":
+			terra := style.RGB(0xc4, 0x5a, 0x47)
+			var piPath myui.Path
+			piPath.MoveTo(cx-rad*0.56, cy-rad*0.36)
+			piPath.LineTo(cx+rad*0.56, cy-rad*0.36)
+			piPath.MoveTo(cx-rad*0.26, cy-rad*0.36)
+			piPath.LineTo(cx-rad*0.26, cy+rad*0.50)
+			piPath.MoveTo(cx+rad*0.26, cy-rad*0.36)
+			piPath.LineTo(cx+rad*0.26, cy+rad*0.50)
+			pt.StrokePath(&piPath, max(1.4, size*0.11), terra)
 		default:
 			DrawIcon(pt, "runtimes", myui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}, p.Muted)
 		}

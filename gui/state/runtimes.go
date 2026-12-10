@@ -39,6 +39,7 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 	grokModels := []protocol.ModelEntry{{Id: "grok-3", Name: "Grok 3", IsDefault: true}}
 	kimiModels := []protocol.ModelEntry{{Id: "kimi-k2", Name: "Kimi K2", IsDefault: true}}
 	agyModels := []protocol.ModelEntry{{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true}}
+	piModels := []protocol.ModelEntry{{Id: "anthropic/claude-sonnet-4-6", Name: "Claude Sonnet 4.6 (anthropic)", IsDefault: true}}
 
 	codexLeft := protocol.JsNumber(92)
 	return []protocol.RuntimeInfo{
@@ -145,6 +146,21 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 				Version: new("1.5.25"),
 			}),
 			Models:   &agyModels,
+			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+		},
+		{
+			Id:     "pi",
+			Preset: protocol.RuntimePreset{Id: "pi", Label: "Pi", Blurb: "Pi 命令行编码 agent，走 JSONL RPC。"},
+			Support: protocol.RuntimeSupport{
+				Steer:        true,
+				Capabilities: []protocol.RuntimeCapability{protocol.RuntimeCapabilityListModels, protocol.RuntimeCapabilitySkills, protocol.RuntimeCapabilityMcpServers, protocol.RuntimeCapabilityTools},
+			},
+			Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{
+				Via:     protocol.ViaExecutable,
+				Command: "pi",
+				Version: new("1.9.0"),
+			}),
+			Models:   &piModels,
 			Settings: protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
 		},
 	}

@@ -90,6 +90,8 @@ func NormalizeRuntimeAlias(id string) string {
 	switch lower {
 	case "agy", "antigravity":
 		return "antigravity"
+	case "pi", "pi-agent", "pi-coding-agent":
+		return "pi"
 	default:
 		return strings.TrimPrefix(trimmed, "acp:")
 	}

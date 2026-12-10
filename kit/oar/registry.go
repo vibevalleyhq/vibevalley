@@ -72,14 +72,21 @@ func (r *Registry) RemoveHostMcpServer(host McpHostId, serverName string) error 
 }
 
 // DefaultRuntimes returns a Registry populated with every built-in runtime:
-// claude, codex, all acp:* runtimes (antigravity, grok, kimi, codebuddy, opencode),
-// qwen, qoder, and scripted.
+// antigravity (#1), pi (#2), claude, codex, remaining acp:* runtimes, qwen, qoder, and scripted.
 func DefaultRuntimes() *Registry {
 	reg := NewRegistry()
+	for _, spec := range acp.BuiltinAgents() {
+		if spec.ID == "antigravity" {
+			reg.Register(acp.NewAcpRuntime(spec))
+		}
+	}
+	reg.Register(NewPiRuntime())
 	reg.Register(NewClaudeRuntime())
 	reg.Register(NewCodexRuntime())
 	for _, spec := range acp.BuiltinAgents() {
-		reg.Register(acp.NewAcpRuntime(spec))
+		if spec.ID != "antigravity" {
+			reg.Register(acp.NewAcpRuntime(spec))
+		}
 	}
 	reg.Register(SdkQwen)
 	reg.Register(SdkQoder)

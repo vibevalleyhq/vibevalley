@@ -375,11 +375,17 @@ func sessionDisplayTitle(sess protocol.SessionView) string {
 		if strings.EqualFold(trimmed, "antigravity") || strings.EqualFold(trimmed, "agy") {
 			return "Antigravity"
 		}
+		if IsPiRuntime(trimmed) {
+			return "Pi"
+		}
 		return trimmed
 	}
 	if rt := strings.TrimSpace(sess.Runtime); rt != "" {
 		if strings.EqualFold(rt, "antigravity") || strings.EqualFold(rt, "agy") {
 			return "Antigravity"
+		}
+		if IsPiRuntime(rt) {
+			return "Pi"
 		}
 		return rt
 	}

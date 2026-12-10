@@ -258,6 +258,28 @@ var BuiltinRuntimeSpecs = []RuntimeSpec{
 			OptLaunchArgs,
 		},
 	},
+	{
+		ID:               "pi",
+		DisplayName:      "Pi",
+		Binary:           "pi",
+		HasBinary:        true,
+		InProcess:        false,
+		ManualCompaction: true,
+		Capabilities: Capabilities{
+			Resume:             true,
+			Steer:              true,
+			Queue:              true,
+			PermissionRequests: true,
+			ModelSelection:     true,
+			Subagents:          false,
+			Usage:              true,
+			ConfigOptions:      true,
+		},
+		RefusedOptions: []RefusableOption{
+			OptOutputSchema,
+			OptServiceTier,
+		},
+	},
 }
 
 // RuntimeTakesManualCompaction reports whether id (exact, without "acp:") takes manual compaction.

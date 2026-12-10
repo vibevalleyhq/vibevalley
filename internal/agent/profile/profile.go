@@ -111,6 +111,9 @@ func (p *Profile) ResolveExternalCaller(hint string) *protocol.Agent {
 	if lower == "agy" {
 		return p.Store.DefaultProfileForRuntime("antigravity")
 	}
+	if lower == "pi" || lower == "pi-agent" || lower == "pi-coding-agent" {
+		return p.Store.DefaultProfileForRuntime("pi")
+	}
 	aliases := [...]string{
 		"antigravity", "claude", "codex", "opencode",
 		"qwen", "qoder", "codebuddy", "grok", "kimi",
