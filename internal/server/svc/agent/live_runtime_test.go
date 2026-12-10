@@ -1,19 +1,59 @@
-package domains
+package agent
 
 import (
+	"context"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
+	"vibevalley.dev/vibevalley/internal/server/servertest"
+	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
+func openTestAgentService(t *testing.T) (*Service, *store.Service, kitcore.Clock, *feed.StateFeed, string) {
+	t.Helper()
+	ctx := context.Background()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	sqlSvc, err := store.OpenService(ctx, home)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlSvc.Close() })
+
+	clk := kitcore.NewManualClock(1_735_000_000_000)
+	tasks := kitcore.NewTaskGroup(ctx)
+	t.Cleanup(func() { tasks.Shutdown(time.Second) })
+	stateFeed := feed.NewStateFeed()
+	t.Cleanup(stateFeed.Close)
+
+	svc := Open(ctx, Deps{
+		SessionRepo: sqlSvc.Session,
+		MemoryRepo:  sqlSvc.Memory,
+		KVRepo:      sqlSvc.KV,
+		StorageRepo: sqlSvc.Storage,
+		Storage:     storage.NewMemoryBackend(clk),
+		Clock:       clk,
+		Home:        home,
+		Version:     "0.9.0-test",
+		Tasks:       tasks,
+		Feed:        stateFeed,
+		FakeRuntime: servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"),
+	})
+	return svc, sqlSvc, clk, stateFeed, home
+}
+
 func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
-	env := newTestEnv(t)
+	ctx := context.Background()
+	svc, sqlSvc, _, _, _ := openTestAgentService(t)
 
 	cwd1 := t.TempDir()
-	sess, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
+	sess, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{
 		Cwd: &cwd1,
 	})
 	if apiErr != nil {
@@ -21,10 +61,9 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 	}
 
 	var batchWrites atomic.Int64
-	w := newSessionStreamWriter(env.agent, sess.Session.Id, "run-coalesce-1", 0)
+	w := newSessionStreamWriter(svc, sess.Session.Id, "run-coalesce-1", 0)
 	w.onBatchWritten = func() { batchWrites.Add(1) }
 
-	// Stream 100 thinking deltas + 500 text deltas.
 	for range 100 {
 		w.onThinkingDelta("th ")
 	}
@@ -34,15 +73,11 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 	w.onTurnFinished(protocol.OutcomeCompleted, "done")
 
 	writes := batchWrites.Load()
-	if writes > 2 {
-		t.Fatalf("expected <=2 SQLite UpsertEventsBatch writes for 600 streaming deltas, got %d", writes)
-	}
-	if writes == 0 {
-		t.Fatalf("expected at least 1 SQLite write, got 0")
+	if writes > 2 || writes == 0 {
+		t.Fatalf("expected 1..2 SQLite UpsertEventsBatch writes for 600 streaming deltas, got %d", writes)
 	}
 
-	// Verify all 100 thinking tokens and 500 text tokens were persisted intact.
-	events, err := env.store.SQL.Session.ListEventsAfter(env.ctx, sess.Session.Id, "", 0, 100)
+	events, err := sqlSvc.Session.ListEventsAfter(ctx, sess.Session.Id, "", 0, 100)
 	if err != nil {
 		t.Fatalf("ListEventsAfter: %v", err)
 	}
@@ -68,16 +103,13 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 		t.Fatal("expected RunEnd event to be persisted")
 	}
 
-	// Verify mid-turn deltas are immediately visible via LiveState overlay with zero SQLite writes.
 	cwd2 := t.TempDir()
-	sess2, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
-		Cwd: &cwd2,
-	})
+	sess2, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{Cwd: &cwd2})
 	if apiErr != nil {
 		t.Fatalf("SessionOpenWorkspace 2: %v", apiErr)
 	}
 	var midWrites atomic.Int64
-	w2 := newSessionStreamWriter(env.agent, sess2.Session.Id, "run-coalesce-2", 0)
+	w2 := newSessionStreamWriter(svc, sess2.Session.Id, "run-coalesce-2", 0)
 	w2.onBatchWritten = func() { midWrites.Add(1) }
 	w2.onTextDelta("first ")
 	w2.onTextDelta("second")
@@ -85,7 +117,7 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 	if got := midWrites.Load(); got != 0 {
 		t.Fatalf("expected 0 SQLite writes during in-flight streaming deltas, got %d", got)
 	}
-	page2, apiErr := env.agent.SessionEventList(env.ctx, protocol.SessionEventListInput{Id: sess2.Session.Id})
+	page2, apiErr := svc.SessionEventList(ctx, protocol.SessionEventListInput{Id: sess2.Session.Id})
 	if apiErr != nil {
 		t.Fatalf("SessionEventList 2: %v", apiErr)
 	}
@@ -105,24 +137,24 @@ func TestSessionStreamWriterCoalesces500DeltasUnder30Writes(t *testing.T) {
 }
 
 func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
-	env := newTestEnv(t)
+	ctx := context.Background()
+	svc, sqlSvc, clk, stateFeed, home := openTestAgentService(t)
 	cwd := t.TempDir()
 
-	// 1. Default-named session derives title from first prompt, then upgrades when runtime provides one.
-	ws1, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
+	ws1, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{
 		Runtime: "antigravity",
 		Cwd:     &cwd,
 	})
 	if apiErr != nil {
 		t.Fatalf("SessionOpenWorkspace ws1: %v", apiErr)
 	}
-	if apiErr := env.agent.SessionSend(env.ctx, protocol.SessionSendInput{
+	if apiErr := svc.SessionSend(ctx, protocol.SessionSendInput{
 		Id:   ws1.Id,
 		Text: "\n  修复标题不更新的问题  \n详细说明第二行",
 	}); apiErr != nil {
 		t.Fatalf("SessionSend ws1: %v", apiErr)
 	}
-	got1, apiErr := env.agent.SessionGet(env.ctx, ws1.Id)
+	got1, apiErr := svc.SessionGet(ctx, ws1.Id)
 	if apiErr != nil {
 		t.Fatalf("SessionGet ws1: %v", apiErr)
 	}
@@ -130,19 +162,18 @@ func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
 		t.Fatalf("expected first-line prompt title, got %q", got1.Name)
 	}
 
-	env.agent.updateSessionTitleFromRuntime(env.ctx, ws1.Id, "Fix Session Title Sync")
-	got1, _ = env.agent.SessionGet(env.ctx, ws1.Id)
+	svc.updateSessionTitleFromRuntime(ctx, ws1.Id, "Fix Session Title Sync")
+	got1, _ = svc.SessionGet(ctx, ws1.Id)
 	if got1.Name != "Fix Session Title Sync" {
 		t.Fatalf("expected runtime title override, got %q", got1.Name)
 	}
-	cfg1, err := env.store.SQL.Session.Config(env.ctx, ws1.Id)
+	cfg1, err := sqlSvc.Session.Config(ctx, ws1.Id)
 	if err != nil || cfg1 == nil || cfg1.Title == nil || *cfg1.Title != "Fix Session Title Sync" {
 		t.Fatalf("expected persisted config title, got %+v (err=%v)", cfg1, err)
 	}
 
-	// 2. Explicit title must not be overwritten by first prompt fallback.
 	customTitle := "Manual Title"
-	ws2, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
+	ws2, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{
 		Runtime: "antigravity",
 		Cwd:     &cwd,
 		Title:   &customTitle,
@@ -150,40 +181,51 @@ func TestSessionTitleDerivationAndBootReconciliation(t *testing.T) {
 	if apiErr != nil {
 		t.Fatalf("SessionOpenWorkspace ws2: %v", apiErr)
 	}
-	if apiErr := env.agent.SessionSend(env.ctx, protocol.SessionSendInput{
+	if apiErr := svc.SessionSend(ctx, protocol.SessionSendInput{
 		Id:   ws2.Id,
 		Text: "should not overwrite manual title",
 	}); apiErr != nil {
 		t.Fatalf("SessionSend ws2: %v", apiErr)
 	}
-	got2, _ := env.agent.SessionGet(env.ctx, ws2.Id)
+	got2, _ := svc.SessionGet(ctx, ws2.Id)
 	if got2.Name != customTitle {
 		t.Fatalf("expected manual title %q preserved, got %q", customTitle, got2.Name)
 	}
 
-	// 3. Boot reconciliation settles orphaned Working sessions and backfills legacy default-named sessions.
-	ws3, apiErr := env.agent.SessionOpenWorkspace(env.ctx, protocol.SessionOpenWorkspaceInput{
+	ws3, apiErr := svc.SessionOpenWorkspace(ctx, protocol.SessionOpenWorkspaceInput{
 		Runtime: "antigravity",
 		Cwd:     &cwd,
 	})
 	if apiErr != nil {
 		t.Fatalf("SessionOpenWorkspace ws3: %v", apiErr)
 	}
-	legacySess, _ := env.store.SQL.Session.Get(env.ctx, ws3.Id)
-	legacySess.Phase = protocol.NewPhaseWorking(env.store.NowMS(), protocol.SessionActionThinking, "working")
+	now := clk.Now().UnixMilli()
+	legacySess, _ := sqlSvc.Session.Get(ctx, ws3.Id)
+	legacySess.Phase = protocol.NewPhaseWorking(now, protocol.SessionActionThinking, "working")
 	legacySess.Name = "antigravity"
-	if err := env.store.SQL.Session.Put(env.ctx, legacySess, false); err != nil {
+	if err := sqlSvc.Session.Put(ctx, legacySess, false); err != nil {
 		t.Fatalf("Put legacy session: %v", err)
 	}
-	if err := env.store.SQL.Session.UpsertEventsBatch(env.ctx, []store.SessionEventBatch{{
+	if err := sqlSvc.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: ws3.Id,
-		Events:    []protocol.SessionEvent{protocol.NewSessionEvent(1, 1, env.store.NowMS(), protocol.SessionEventTypeUserMessage, "历史会话首条提问")},
+		Events:    []protocol.SessionEvent{protocol.NewSessionEvent(1, 1, now, protocol.SessionEventTypeUserMessage, "历史会话首条提问")},
 	}}); err != nil {
 		t.Fatalf("UpsertEventsBatch ws3: %v", err)
 	}
 
-	reopened := OpenAgent(env.ctx, env.store, env.setting, env.agent.fakeRuntime)
-	got3, apiErr := reopened.SessionGet(env.ctx, ws3.Id)
+	reopened := Open(ctx, Deps{
+		SessionRepo: sqlSvc.Session,
+		MemoryRepo:  sqlSvc.Memory,
+		KVRepo:      sqlSvc.KV,
+		StorageRepo: sqlSvc.Storage,
+		Storage:     storage.NewMemoryBackend(clk),
+		Clock:       clk,
+		Home:        home,
+		Version:     "0.9.0-test",
+		Feed:        stateFeed,
+		FakeRuntime: svc.fakeRuntime,
+	})
+	got3, apiErr := reopened.SessionGet(ctx, ws3.Id)
 	if apiErr != nil {
 		t.Fatalf("SessionGet ws3 after boot: %v", apiErr)
 	}

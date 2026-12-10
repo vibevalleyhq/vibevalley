@@ -6,11 +6,12 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
-	"vibevalley.dev/vibevalley/internal/server/domains"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
 	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
 	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
 	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
 	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
@@ -19,8 +20,8 @@ import (
 )
 
 type projectorDeps struct {
-	store     *domains.Store
-	issues    *domains.IssueService
+	store     *serverEnv
+	issues    *svcissue.Service
 	repos     *svcrepo.Service
 	projects  *svcproject.Service
 	channels  *svcchannel.Service
@@ -29,7 +30,7 @@ type projectorDeps struct {
 	voice     *svcvoice.Service
 	crons     *svccron.Service
 	media     *svcmedia.Service
-	agents    *domains.AgentService
+	agents    *svcagent.Service
 	game      *svcgame.Service
 }
 
@@ -81,7 +82,7 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 		if wantSessions {
 			views := make([]protocol.SessionView, 0, len(rawSessions))
 			for _, s := range rawSessions {
-				views = append(views, domains.SessionToView(s))
+				views = append(views, svcagent.SessionToView(s))
 			}
 			var projects []protocol.Project
 			if p.d.projects != nil {

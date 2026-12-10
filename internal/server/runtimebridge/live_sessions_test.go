@@ -12,7 +12,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server"
-	"vibevalley.dev/vibevalley/internal/server/domains"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/kit/oar"
@@ -22,11 +22,11 @@ import (
 func TestNormalizeRuntimeAliasAndEnsureUserToolPath(t *testing.T) {
 	runtimebridge.EnsureUserToolPath()
 	for _, alias := range []string{"agy", "AGY", "acp:agy", "antigravity", "acp:antigravity"} {
-		if got := domains.NormalizeRuntimeAlias(alias); got != "antigravity" {
+		if got := svcagent.NormalizeRuntimeAlias(alias); got != "antigravity" {
 			t.Fatalf("NormalizeRuntimeAlias(%q) = %q, want antigravity", alias, got)
 		}
 	}
-	if got := domains.NormalizeRuntimeAlias("claude"); got != "claude" {
+	if got := svcagent.NormalizeRuntimeAlias("claude"); got != "claude" {
 		t.Fatalf("NormalizeRuntimeAlias(claude) = %q, want claude", got)
 	}
 }
@@ -239,7 +239,7 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 	bridge := app.RuntimeBridge()
 	bridge.RegisterRuntime(&gatedRuntime{sess: gs})
 
-	openReq := domains.LiveSessionOpen{
+	openReq := svcagent.LiveSessionOpen{
 		SessionID: "sess-concurrent",
 		RuntimeID: "gated-rt",
 		Cwd:       home,
@@ -251,11 +251,11 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 	var turn1Finishes atomic.Int32
 	turn1ErrCh := make(chan error, 1)
 	go func() {
-		turn1ErrCh <- bridge.SendTurn(ctx, domains.LiveTurnRequest{
+		turn1ErrCh <- bridge.SendTurn(ctx, svcagent.LiveTurnRequest{
 			Open:   openReq,
 			RunID:  "run-1",
 			Prompt: "first",
-		}, domains.LiveTurnSink{
+		}, svcagent.LiveTurnSink{
 			OnTextDelta: func(d string) {
 				turn1Mu.Lock()
 				turn1Text.WriteString(d)
@@ -280,11 +280,11 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 	var turn2Text strings.Builder
 	var turn2ErrMsg string
 	var turn2Finishes atomic.Int32
-	err2 := bridge.SendTurn(ctx, domains.LiveTurnRequest{
+	err2 := bridge.SendTurn(ctx, svcagent.LiveTurnRequest{
 		Open:   openReq,
 		RunID:  "run-2",
 		Prompt: "second",
-	}, domains.LiveTurnSink{
+	}, svcagent.LiveTurnSink{
 		OnTextDelta: func(d string) { turn2Text.WriteString(d) },
 		OnError:     func(msg string) { turn2ErrMsg = msg },
 		OnTurnFinished: func(_ protocol.Outcome, _ string) {
@@ -328,11 +328,11 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 	var turn3Finishes atomic.Int32
 	turn3ErrCh := make(chan error, 1)
 	go func() {
-		turn3ErrCh <- bridge.SendTurn(cancelCtx, domains.LiveTurnRequest{
+		turn3ErrCh <- bridge.SendTurn(cancelCtx, svcagent.LiveTurnRequest{
 			Open:   openReq,
 			RunID:  "run-3",
 			Prompt: "third",
-		}, domains.LiveTurnSink{
+		}, svcagent.LiveTurnSink{
 			OnTurnFinished: func(_ protocol.Outcome, _ string) {
 				turn3Finishes.Add(1)
 			},
@@ -358,11 +358,11 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 
 	// 4. Prompt error must also clear ms.active.
 	gs.failPrompt.Store(true)
-	err4 := bridge.SendTurn(ctx, domains.LiveTurnRequest{
+	err4 := bridge.SendTurn(ctx, svcagent.LiveTurnRequest{
 		Open:   openReq,
 		RunID:  "run-4",
 		Prompt: "fourth",
-	}, domains.LiveTurnSink{})
+	}, svcagent.LiveTurnSink{})
 	if err4 == nil || !strings.Contains(err4.Error(), "prompt boom") {
 		t.Fatalf("turn 4 err = %v, want prompt boom", err4)
 	}
@@ -371,11 +371,11 @@ func TestBridgeSendTurnConcurrentRejectAndCancelCleanup(t *testing.T) {
 	// 5. Subsequent turn 5 succeeds cleanly on the same session.
 	turn5ErrCh := make(chan error, 1)
 	go func() {
-		turn5ErrCh <- bridge.SendTurn(ctx, domains.LiveTurnRequest{
+		turn5ErrCh <- bridge.SendTurn(ctx, svcagent.LiveTurnRequest{
 			Open:   openReq,
 			RunID:  "run-5",
 			Prompt: "fifth",
-		}, domains.LiveTurnSink{})
+		}, svcagent.LiveTurnSink{})
 	}()
 	select {
 	case <-gs.promptEnter:

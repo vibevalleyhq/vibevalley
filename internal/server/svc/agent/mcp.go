@@ -1,4 +1,4 @@
-package domains
+package agent
 
 import (
 	"context"
@@ -173,7 +173,7 @@ func mapOarMcpHostReport(report oar.McpHostReport, httpCfg *oarmcp.McpServerConf
 	}
 }
 
-func (a *AgentService) resolveMcpRepoRoot(requested *string) (*string, *protocol.ApiError) {
+func (a *Service) resolveMcpRepoRoot(requested *string) (*string, *protocol.ApiError) {
 	if requested != nil && strings.TrimSpace(*requested) != "" {
 		root, err := oar.ResolveProjectRepoRoot(nil, requested)
 		if err != nil {
@@ -181,39 +181,30 @@ func (a *AgentService) resolveMcpRepoRoot(requested *string) (*string, *protocol
 		}
 		return root, nil
 	}
-	if a.store != nil && strings.TrimSpace(a.store.Home) != "" {
-		home := a.store.Home
+	if strings.TrimSpace(a.home) != "" {
+		home := a.home
 		return &home, nil
 	}
 	return nil, nil
 }
 
-// SetMCPHTTPURL records the actual bound loopback HTTP URL (e.g. http://127.0.0.1:43123/mcp)
-// so host installation configs and discovery endpoints reflect the active listener port.
-func (a *AgentService) SetMCPHTTPURL(url string) {
-	a.mu.Lock()
-	a.mcpURLOverride = strings.TrimSpace(url)
-	a.mu.Unlock()
-}
-
-func (a *AgentService) mcpHTTPURL() string {
-	a.mu.Lock()
-	override := a.mcpURLOverride
-	a.mu.Unlock()
-	if override != "" {
-		return override
+func (a *Service) mcpHTTPURL() string {
+	if a.mcpURL != nil {
+		if u := strings.TrimSpace(a.mcpURL()); u != "" {
+			return u
+		}
 	}
 	return fmt.Sprintf("http://127.0.0.1:%d/mcp", defaultServerMCPPort())
 }
 
-func (a *AgentService) mcpHomeDir() string {
-	if a.store != nil && strings.TrimSpace(a.store.Home) != "" {
-		return a.store.Home
+func (a *Service) mcpHomeDir() string {
+	if strings.TrimSpace(a.home) != "" {
+		return a.home
 	}
 	return env.Home()
 }
 
-func (a *AgentService) mcpHTTPConfigForHost(host oar.McpHostId) oarmcp.McpServerConfig {
+func (a *Service) mcpHTTPConfigForHost(host oar.McpHostId) oarmcp.McpServerConfig {
 	cfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true)
 	if host == oar.McpHostPi {
 		cfg = cfg.WithHeader("Authorization", env.MCPAuthHeaderCommand(a.mcpHomeDir()))
@@ -222,7 +213,7 @@ func (a *AgentService) mcpHTTPConfigForHost(host oar.McpHostId) oarmcp.McpServer
 }
 
 // McpList returns real installation status of the VibeValley MCP server across supported host clients.
-func (a *AgentService) McpList(ctx context.Context, req protocol.McpListInput) protocol.McpListResult {
+func (a *Service) McpList(ctx context.Context, req protocol.McpListInput) protocol.McpListResult {
 	_ = ctx
 	repoRoot, _ := a.resolveMcpRepoRoot(req.RepoPath)
 	httpURL := a.mcpHTTPURL()
@@ -251,7 +242,7 @@ func (a *AgentService) McpList(ctx context.Context, req protocol.McpListInput) p
 }
 
 // McpInstall installs VibeValley MCP into the target host's real project config file.
-func (a *AgentService) McpInstall(ctx context.Context, req protocol.McpInstallInput) (protocol.McpListResult, *protocol.ApiError) {
+func (a *Service) McpInstall(ctx context.Context, req protocol.McpInstallInput) (protocol.McpListResult, *protocol.ApiError) {
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}
@@ -272,7 +263,7 @@ func (a *AgentService) McpInstall(ctx context.Context, req protocol.McpInstallIn
 }
 
 // McpUninstall removes VibeValley MCP from the target host's real project (or legacy global) config file.
-func (a *AgentService) McpUninstall(ctx context.Context, req protocol.McpUninstallInput) (protocol.McpListResult, *protocol.ApiError) {
+func (a *Service) McpUninstall(ctx context.Context, req protocol.McpUninstallInput) (protocol.McpListResult, *protocol.ApiError) {
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}
@@ -297,7 +288,7 @@ func (a *AgentService) McpUninstall(ctx context.Context, req protocol.McpUninsta
 }
 
 // McpServerList returns configured third-party MCP servers directly from the host's real config file.
-func (a *AgentService) McpServerList(ctx context.Context, req protocol.McpServerListInput) (protocol.McpServerListResult, *protocol.ApiError) {
+func (a *Service) McpServerList(ctx context.Context, req protocol.McpServerListInput) (protocol.McpServerListResult, *protocol.ApiError) {
 	_ = ctx
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
@@ -326,7 +317,7 @@ func (a *AgentService) McpServerList(ctx context.Context, req protocol.McpServer
 }
 
 // McpServerSave creates or updates an MCP server entry in the host's real config file.
-func (a *AgentService) McpServerSave(ctx context.Context, req protocol.McpServerSaveInput) (protocol.McpServerListResult, *protocol.ApiError) {
+func (a *Service) McpServerSave(ctx context.Context, req protocol.McpServerSaveInput) (protocol.McpServerListResult, *protocol.ApiError) {
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}
@@ -378,7 +369,7 @@ func (a *AgentService) McpServerSave(ctx context.Context, req protocol.McpServer
 }
 
 // McpServerToggle toggles enabled state of a configured MCP server entry in the host's real config file.
-func (a *AgentService) McpServerToggle(ctx context.Context, req protocol.McpServerToggleInput) (protocol.McpServerListResult, *protocol.ApiError) {
+func (a *Service) McpServerToggle(ctx context.Context, req protocol.McpServerToggleInput) (protocol.McpServerListResult, *protocol.ApiError) {
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}
@@ -389,7 +380,7 @@ func (a *AgentService) McpServerToggle(ctx context.Context, req protocol.McpServ
 }
 
 // McpServerRemove removes a configured MCP server entry from the host's real config file.
-func (a *AgentService) McpServerRemove(ctx context.Context, req protocol.McpServerRemoveInput) (protocol.McpServerListResult, *protocol.ApiError) {
+func (a *Service) McpServerRemove(ctx context.Context, req protocol.McpServerRemoveInput) (protocol.McpServerListResult, *protocol.ApiError) {
 	if _, ok := protocol.ParseMcpHostId(string(req.Host)); !ok {
 		return protocol.McpServerListResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown mcp host")
 	}

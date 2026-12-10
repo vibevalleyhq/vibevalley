@@ -1,4 +1,4 @@
-package domains
+package agent
 
 import (
 	"context"
@@ -98,7 +98,7 @@ func NormalizeRuntimeAlias(id string) string {
 }
 
 type sessionStreamWriter struct {
-	agent     *AgentService
+	agent     *Service
 	sessionID string
 	runID     string
 
@@ -122,7 +122,7 @@ type sessionStreamWriter struct {
 	lastError      string
 }
 
-func newSessionStreamWriter(a *AgentService, sessionID, runID string, startSeq int64) *sessionStreamWriter {
+func newSessionStreamWriter(a *Service, sessionID, runID string, startSeq int64) *sessionStreamWriter {
 	return &sessionStreamWriter{
 		agent:         a,
 		sessionID:     sessionID,
@@ -159,7 +159,7 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 			normalized = &trimmed
 		}
 	}
-	extra, err := w.agent.store.SQL.Session.Extra(ctx, w.sessionID)
+	extra, err := w.agent.sessionRepo.Extra(ctx, w.sessionID)
 	if err != nil {
 		slog.Warn("agent.session.read_extra_failed", "session_id", w.sessionID, "err", err)
 		return
@@ -173,7 +173,7 @@ func (w *sessionStreamWriter) onResumeID(resumeID *string) {
 	if optStringEqual(prev, normalized) {
 		return
 	}
-	if err := w.agent.store.SQL.Session.PutExtra(ctx, w.sessionID, store.SessionExtra{
+	if err := w.agent.sessionRepo.PutExtra(ctx, w.sessionID, store.SessionExtra{
 		AgentSession: normalized,
 		Run:          run,
 	}); err != nil {
@@ -204,7 +204,7 @@ func (w *sessionStreamWriter) upsertBatch(events []protocol.SessionEvent) {
 		return
 	}
 	ctx := context.Background()
-	if err := w.agent.store.SQL.Session.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
+	if err := w.agent.sessionRepo.UpsertEventsBatch(ctx, []store.SessionEventBatch{{
 		SessionID: w.sessionID,
 		Events:    events,
 	}}); err != nil {
@@ -216,7 +216,7 @@ func (w *sessionStreamWriter) upsertBatch(events []protocol.SessionEvent) {
 
 func (w *sessionStreamWriter) takeDirtyStreamEventsLocked() []protocol.SessionEvent {
 	var events []protocol.SessionEvent
-	now := w.agent.store.NowMS()
+	now := w.agent.nowMS()
 	if w.thinkingDirty && w.thinkingSeq > 0 {
 		ev := protocol.NewSessionEvent(w.thinkingSeq, w.thinkingRev, now, protocol.SessionEventTypeAssistantThinking, w.thinkingBuf.String())
 		run := w.runID
@@ -266,19 +266,19 @@ func (w *sessionStreamWriter) flushPending(markDirty bool) {
 
 func (w *sessionStreamWriter) setWorkingAction(action protocol.SessionAction, summary string) {
 	ctx := context.Background()
-	s, err := w.agent.store.SQL.Session.Get(ctx, w.sessionID)
+	s, err := w.agent.sessionRepo.Get(ctx, w.sessionID)
 	if err != nil || s == nil {
 		return
 	}
 	if s.Phase.Tag == protocol.PhaseKindClosed {
 		return
 	}
-	s.Phase = protocol.NewPhaseWorking(w.agent.store.NowMS(), action, summary)
-	_ = w.agent.store.SQL.Session.Put(ctx, s, false)
-	if w.agent.store.Feed != nil {
-		w.agent.store.Feed.MarkDirty(protocol.SliceMaskSessions)
+	s.Phase = protocol.NewPhaseWorking(w.agent.nowMS(), action, summary)
+	_ = w.agent.sessionRepo.Put(ctx, s, false)
+	if w.agent.feed != nil {
+		w.agent.feed.MarkDirty(protocol.SliceMaskSessions)
 	} else {
-		w.agent.store.SyncSlices(ctx, protocol.SliceMaskSessions)
+		w.agent.notifySlices(ctx, protocol.SliceMaskSessions)
 	}
 }
 
@@ -301,7 +301,7 @@ func (w *sessionStreamWriter) onThinkingDelta(delta string) {
 	w.thinkingBuf.WriteString(delta)
 	w.thinkingDirty = true
 	isFirst := w.thinkingRev == 1
-	liveEv := protocol.NewSessionEvent(w.thinkingSeq, w.thinkingRev, w.agent.store.NowMS(), protocol.SessionEventTypeAssistantThinking, w.thinkingBuf.String())
+	liveEv := protocol.NewSessionEvent(w.thinkingSeq, w.thinkingRev, w.agent.nowMS(), protocol.SessionEventTypeAssistantThinking, w.thinkingBuf.String())
 	run := w.runID
 	liveEv.Run = &run
 	w.scheduleFlushLocked()
@@ -332,7 +332,7 @@ func (w *sessionStreamWriter) onTextDelta(delta string) {
 	w.textBuf.WriteString(delta)
 	w.textDirty = true
 	isFirst := w.textRev == 1
-	liveEv := protocol.NewSessionEvent(w.textSeq, w.textRev, w.agent.store.NowMS(), protocol.SessionEventTypeAssistantMessage, w.textBuf.String())
+	liveEv := protocol.NewSessionEvent(w.textSeq, w.textRev, w.agent.nowMS(), protocol.SessionEventTypeAssistantMessage, w.textBuf.String())
 	run := w.runID
 	liveEv.Run = &run
 	w.scheduleFlushLocked()
@@ -361,7 +361,7 @@ func (w *sessionStreamWriter) onToolCallStart(callID, name string, input json.Ra
 	if callID != "" {
 		w.toolSeqByCall[callID] = seq
 	}
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeToolCall, name)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeToolCall, name)
 	run := w.runID
 	ev.Run = &run
 	toolName := name
@@ -384,7 +384,7 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 	w.nextSeq++
 	seq := w.nextSeq
 	callSeq, hasCall := w.toolSeqByCall[callID]
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeToolResult, name)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeToolResult, name)
 	run := w.runID
 	ev.Run = &run
 	if hasCall {
@@ -405,7 +405,7 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
+	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, detail string) {
@@ -423,20 +423,20 @@ func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, de
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeHookNotice, text)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeHookNotice, text)
 	run := w.runID
 	ev.Run = &run
 	w.mu.Unlock()
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
+	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermissionRequest) {
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypePermissionRequest, req.Summary)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypePermissionRequest, req.Summary)
 	run := w.runID
 	ev.Run = &run
 	cp := req
@@ -452,7 +452,7 @@ func (w *sessionStreamWriter) onInteractionRequest(req protocol.SessionInteracti
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeInteractionRequest, req.Question)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeInteractionRequest, req.Question)
 	run := w.runID
 	ev.Run = &run
 	cp := req
@@ -481,21 +481,21 @@ func (w *sessionStreamWriter) onContextCompacted(summary string) {
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeContextCompacted, summary)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeContextCompacted, summary)
 	run := w.runID
 	ev.Run = &run
 	w.mu.Unlock()
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
+	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onUsage(tokens protocol.EventTokens) {
 	w.mu.Lock()
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeLlmUsage, "")
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeLlmUsage, "")
 	run := w.runID
 	ev.Run = &run
 	tokCopy := tokens
@@ -514,14 +514,14 @@ func (w *sessionStreamWriter) onError(message string) {
 	w.lastError = msg
 	w.nextSeq++
 	seq := w.nextSeq
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeRunError, msg)
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeRunError, msg)
 	run := w.runID
 	ev.Run = &run
 	w.mu.Unlock()
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
+	w.agent.notifySlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason string) {
@@ -548,7 +548,7 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	if summary == "" {
 		summary = reason
 	}
-	ev := protocol.NewSessionEvent(seq, 1, w.agent.store.NowMS(), protocol.SessionEventTypeRunEnd, string(outcome))
+	ev := protocol.NewSessionEvent(seq, 1, w.agent.nowMS(), protocol.SessionEventTypeRunEnd, string(outcome))
 	run := w.runID
 	ev.Run = &run
 	outVal := outcome
@@ -561,28 +561,28 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 	w.agent.notifySessionEvent(w.sessionID)
 
 	ctx := context.Background()
-	s, err := w.agent.store.SQL.Session.Get(ctx, w.sessionID)
+	s, err := w.agent.sessionRepo.Get(ctx, w.sessionID)
 	if err == nil && s != nil && s.Phase.Tag != protocol.PhaseKindClosed {
 		s.Phase = protocol.NewPhaseResting()
 		s.LastRun = &protocol.LastRun{
 			Outcome: outcome,
 			Summary: summary,
-			At:      w.agent.store.NowMS(),
+			At:      w.agent.nowMS(),
 		}
-		_ = w.agent.store.SQL.Session.Put(ctx, s, false)
+		_ = w.agent.sessionRepo.Put(ctx, s, false)
 	}
-	w.agent.store.SyncSlices(ctx, protocol.SliceMaskSessions)
+	w.agent.notifySlices(ctx, protocol.SliceMaskSessions)
 }
 
-func (a *AgentService) reconcileSessionsOnBoot(ctx context.Context) {
-	if a.store == nil || a.store.SQL == nil || a.store.SQL.Session == nil {
+func (a *Service) reconcileSessionsOnBoot(ctx context.Context) {
+	if a.sessionRepo == nil {
 		return
 	}
-	sessions, err := a.store.SQL.Session.All(ctx)
+	sessions, err := a.sessionRepo.All(ctx)
 	if err != nil {
 		return
 	}
-	configs, _ := a.store.SQL.Session.Configs(ctx)
+	configs, _ := a.sessionRepo.Configs(ctx)
 	for i := range sessions {
 		s := sessions[i]
 		changed := false
@@ -595,7 +595,7 @@ func (a *AgentService) reconcileSessionsOnBoot(ctx context.Context) {
 		cfg := configs[s.Id]
 		hasExplicitTitle := cfg.Title != nil && strings.TrimSpace(*cfg.Title) != ""
 		if s.Controller == protocol.SessionControllerUser && !hasExplicitTitle && isDefaultSessionName(s.Name, s.Runtime) {
-			if evs, evErr := a.store.SQL.Session.ListEventsAfter(ctx, s.Id, "", 0, 20); evErr == nil {
+			if evs, evErr := a.sessionRepo.ListEventsAfter(ctx, s.Id, "", 0, 20); evErr == nil {
 				for _, ev := range evs {
 					if ev.Type == protocol.SessionEventTypeUserMessage {
 						if derived := deriveSessionTitleFromPrompt(ev.Text); derived != "" {
@@ -608,7 +608,7 @@ func (a *AgentService) reconcileSessionsOnBoot(ctx context.Context) {
 			}
 		}
 		if changed {
-			_ = a.store.SQL.Session.Put(ctx, &s, false)
+			_ = a.sessionRepo.Put(ctx, &s, false)
 		}
 	}
 }
@@ -645,16 +645,16 @@ func deriveSessionTitleFromPrompt(prompt string) string {
 	return normalizeSessionTitle(prompt)
 }
 
-func (a *AgentService) updateSessionTitleFromRuntime(ctx context.Context, sessionID, rawTitle string) {
+func (a *Service) updateSessionTitleFromRuntime(ctx context.Context, sessionID, rawTitle string) {
 	clean := normalizeSessionTitle(rawTitle)
-	if clean == "" || a.store == nil || a.store.SQL == nil || a.store.SQL.Session == nil {
+	if clean == "" || a.sessionRepo == nil {
 		return
 	}
-	s, err := a.store.SQL.Session.Get(ctx, sessionID)
+	s, err := a.sessionRepo.Get(ctx, sessionID)
 	if err != nil || s == nil || s.Phase.Tag == protocol.PhaseKindClosed {
 		return
 	}
-	cfg, _ := a.store.SQL.Session.Config(ctx, sessionID)
+	cfg, _ := a.sessionRepo.Config(ctx, sessionID)
 	nextCfg := store.SessionConfig{}
 	if cfg != nil {
 		nextCfg = *cfg
@@ -667,22 +667,22 @@ func (a *AgentService) updateSessionTitleFromRuntime(ctx context.Context, sessio
 	if titleChanged {
 		tCopy := clean
 		nextCfg.Title = &tCopy
-		_ = a.store.SQL.Session.PutConfig(ctx, sessionID, nextCfg)
+		_ = a.sessionRepo.PutConfig(ctx, sessionID, nextCfg)
 	}
 	if nameChanged {
 		s.Name = clean
-		_ = a.store.SQL.Session.Put(ctx, s, false)
+		_ = a.sessionRepo.Put(ctx, s, false)
 	}
-	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
+	a.notifySlices(ctx, protocol.SliceMaskSessions)
 }
 
-func (a *AgentService) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
-	if len(ids) == 0 || a.store == nil || a.store.SQL == nil || a.store.Storage == nil {
+func (a *Service) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {
+	if len(ids) == 0 || a.storageRepo == nil || a.storage == nil {
 		return nil
 	}
 	cacheDir := filepath.Join(os.TempDir(), "vibevalley-turn-attachments")
-	if a.store.Home != "" {
-		cacheDir = filepath.Join(a.store.Home, "turn-attachments")
+	if a.home != "" {
+		cacheDir = filepath.Join(a.home, "turn-attachments")
 	}
 	_ = os.MkdirAll(cacheDir, 0o755)
 	out := make([]LiveAttachment, 0, len(ids))
@@ -691,11 +691,11 @@ func (a *AgentService) resolveLiveAttachments(ctx context.Context, ids []string)
 		if id == "" {
 			continue
 		}
-		att, err := a.store.SQL.Storage.FindAttachment(ctx, id)
+		att, err := a.storageRepo.FindAttachment(ctx, id)
 		if err != nil || att == nil {
 			continue
 		}
-		data, _, ok, err := a.store.Storage.Get(ctx, attachmentStorageKey(id))
+		data, _, ok, err := a.storage.Get(ctx, attachmentKey(id))
 		if err != nil || !ok || len(data) == 0 {
 			continue
 		}

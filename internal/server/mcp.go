@@ -9,9 +9,11 @@ import (
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
+	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
+	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
 	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
@@ -24,10 +26,10 @@ var (
 // McpDeps declares the explicit, immutable L4 adapter dependencies for McpService.
 type McpDeps struct {
 	Version  string
-	Issues   *domains.IssueService
+	Issues   *svcissue.Service
 	Channels *svcchannel.Service
-	Notes    *domains.NoteService
-	Agents   *domains.AgentService
+	Notes    *svcnote.Service
+	Agents   *svcagent.Service
 	Setting  *svcsetting.Service
 }
 
@@ -36,10 +38,10 @@ type McpDeps struct {
 // typed tools, live vv:// + vibevalley:// resources, and secret scrubbing).
 type McpService struct {
 	oarmcp.BaseMcpHandler
-	issues   *domains.IssueService
+	issues   *svcissue.Service
 	channels *svcchannel.Service
-	notes    *domains.NoteService
-	agents   *domains.AgentService
+	notes    *svcnote.Service
+	agents   *svcagent.Service
 	setting  *svcsetting.Service
 }
 
@@ -369,7 +371,7 @@ func buildMcpDocBlock(in mcpNoteAppendBlockArgs) (protocol.DocBlock, error) {
 	if strings.TrimSpace(string(in.ID)) == "" {
 		return protocol.DocBlock{}, fmt.Errorf("note id is required")
 	}
-	blk := protocol.DocBlock{ID: domains.NewID("blk")}
+	blk := protocol.DocBlock{ID: newServerID("blk")}
 	switch strings.TrimSpace(in.Kind) {
 	case "", "prose", "paragraph":
 		blk.Kind = protocol.BlockKind{

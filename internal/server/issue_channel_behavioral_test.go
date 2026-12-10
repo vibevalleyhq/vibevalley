@@ -1,4 +1,4 @@
-package domains
+package server
 
 import (
 	"context"
@@ -268,13 +268,8 @@ func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
 		t.Fatalf("expected populated commits/files/uncommitted in git Diff, got %+v", ch)
 	}
 
-	// Review pass=true transitions to Done, sets ClosedAt, invokes onDone, and records Timeline activity.
-	doneNotified := false
-	env.issue.SetOnDone(func(_ context.Context, iss protocol.Issue) {
-		if iss.Id == created.Issue.Id {
-			doneNotified = true
-		}
-	})
+	// Review pass=true transitions to Done, sets ClosedAt, invokes onDone (awarding farm coins), and records Timeline activity.
+	coinsBefore := env.app.router.d.game.ShopList().Coins
 	reviewed, err := env.issue.Review(env.ctx, protocol.IssueReviewInput{
 		Id:   created.Issue.Id,
 		Pass: true,
@@ -282,8 +277,9 @@ func TestIssueReviewPassDoneGitDiffAndBodyNoteLink(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Review(pass=true) failed: %v", err)
 	}
-	if reviewed.Status != protocol.IssueStatusDone || reviewed.ClosedAt == nil || !doneNotified {
-		t.Fatalf("expected Status=done, ClosedAt!=nil, and onDone invoked; got %+v notified=%v", reviewed, doneNotified)
+	coinsAfter := env.app.router.d.game.ShopList().Coins
+	if reviewed.Status != protocol.IssueStatusDone || reviewed.ClosedAt == nil || coinsAfter <= coinsBefore {
+		t.Fatalf("expected Status=done, ClosedAt!=nil, and farm coins awarded (%d -> %d); got %+v", coinsBefore, coinsAfter, reviewed)
 	}
 	tl, err := env.issue.Timeline(env.ctx, created.Issue.Id)
 	if err != nil || len(tl.Milestones) < 2 {

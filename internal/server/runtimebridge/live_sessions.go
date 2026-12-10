@@ -11,12 +11,12 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	"vibevalley.dev/vibevalley/kit/oar"
 	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
 )
 
-var _ domains.LiveRuntimePort = (*Bridge)(nil)
+var _ svcagent.LiveRuntimePort = (*Bridge)(nil)
 
 var ensurePathOnce sync.Once
 
@@ -84,7 +84,7 @@ type managedLiveSession struct {
 
 type activeTurnState struct {
 	runID string
-	sink  domains.LiveTurnSink
+	sink  svcagent.LiveTurnSink
 	done  chan struct{}
 	once  sync.Once
 }
@@ -113,7 +113,7 @@ func (t *activeTurnState) finishWith(outcome protocol.Outcome, detail string) {
 // NormalizeRuntimeID canonicalizes runtime aliases such as "agy" and "acp:antigravity"
 // to VibeValley's wire runtime ID ("antigravity").
 func (b *Bridge) NormalizeRuntimeID(id string) string {
-	return domains.NormalizeRuntimeAlias(id)
+	return svcagent.NormalizeRuntimeAlias(id)
 }
 
 // RegisterRuntime registers a runtime into the Bridge registry safely under registryMu.
@@ -205,12 +205,12 @@ func toOAREnv(envMap map[string]string) []oarcore.EnvVar {
 }
 
 // OpenSession opens or reuses a persistent live OAR session for req.SessionID.
-func (b *Bridge) OpenSession(ctx context.Context, req domains.LiveSessionOpen) error {
+func (b *Bridge) OpenSession(ctx context.Context, req svcagent.LiveSessionOpen) error {
 	_, err := b.getOrOpenManagedSession(ctx, req)
 	return err
 }
 
-func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req domains.LiveSessionOpen) (*managedLiveSession, error) {
+func (b *Bridge) getOrOpenManagedSession(ctx context.Context, req svcagent.LiveSessionOpen) (*managedLiveSession, error) {
 	EnsureUserToolPath()
 	b.liveMu.Lock()
 	if existing, ok := b.liveSessions[req.SessionID]; ok && existing != nil && !existing.isDead() {
@@ -500,7 +500,7 @@ func convertEventTokens(u oarcore.Usage) (protocol.EventTokens, bool) {
 
 // SendTurn ensures a persistent live session is open, sends the user prompt, and waits
 // until the streaming turn finishes (or ctx is cancelled).
-func (b *Bridge) SendTurn(ctx context.Context, req domains.LiveTurnRequest, sink domains.LiveTurnSink) error {
+func (b *Bridge) SendTurn(ctx context.Context, req svcagent.LiveTurnRequest, sink svcagent.LiveTurnSink) error {
 	ms, err := b.getOrOpenManagedSession(ctx, req.Open)
 	if err != nil {
 		if sink.OnError != nil {

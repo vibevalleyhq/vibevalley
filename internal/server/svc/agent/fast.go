@@ -1,4 +1,4 @@
-package domains
+package agent
 
 import (
 	"context"
@@ -17,8 +17,8 @@ var cachedLocalHost = sync.OnceValue(func() string {
 	return host
 })
 
-func (a *AgentService) ensureSessionExists(ctx context.Context, id string) *protocol.ApiError {
-	exists, err := a.store.SQL.Session.Exists(ctx, id)
+func (a *Service) ensureSessionExists(ctx context.Context, id string) *protocol.ApiError {
+	exists, err := a.sessionRepo.Exists(ctx, id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}

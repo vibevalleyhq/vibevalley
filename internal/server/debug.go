@@ -14,7 +14,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
@@ -33,7 +32,7 @@ type DebugSources struct {
 // invoke observation, trajectory inspection, and redacted debug-bundle-*.zip export.
 type DebugService struct {
 	mu          sync.RWMutex
-	store       *domains.Store
+	store       *serverEnv
 	enabled     bool
 	channel     string
 	dbPath      string
@@ -46,7 +45,7 @@ type DebugService struct {
 }
 
 // NewDebugService creates a DebugService gated by enabled with immutable live collectors.
-func NewDebugService(store *domains.Store, enabled bool, channel, dbPath string, bootMS int64, sources DebugSources) *DebugService {
+func NewDebugService(store *serverEnv, enabled bool, channel, dbPath string, bootMS int64, sources DebugSources) *DebugService {
 	return &DebugService{
 		store:   store,
 		enabled: enabled,

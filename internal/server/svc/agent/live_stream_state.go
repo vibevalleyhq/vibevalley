@@ -1,4 +1,4 @@
-package domains
+package agent
 
 import (
 	"slices"
@@ -21,7 +21,7 @@ type liveSessionStream struct {
 	text     *protocol.SessionEvent
 }
 
-func (a *AgentService) updateLiveStreamEvent(sessionID string, ev protocol.SessionEvent) {
+func (a *Service) updateLiveStreamEvent(sessionID string, ev protocol.SessionEvent) {
 	if a == nil || sessionID == "" {
 		return
 	}
@@ -46,7 +46,7 @@ func (a *AgentService) updateLiveStreamEvent(sessionID string, ev protocol.Sessi
 	a.notifySessionEvent(sessionID)
 }
 
-func (a *AgentService) clearLiveStream(sessionID string) {
+func (a *Service) clearLiveStream(sessionID string) {
 	if a == nil || sessionID == "" {
 		return
 	}
@@ -55,14 +55,14 @@ func (a *AgentService) clearLiveStream(sessionID string) {
 	a.liveStreams.mu.Unlock()
 }
 
-func (a *AgentService) notifySessionEvent(sessionID string) {
-	if a == nil || a.store == nil || a.store.Feed == nil || sessionID == "" {
+func (a *Service) notifySessionEvent(sessionID string) {
+	if a == nil || a.feed == nil || sessionID == "" {
 		return
 	}
-	a.store.Feed.NotifySessionEvent(sessionID)
+	a.feed.NotifySessionEvent(sessionID)
 }
 
-func (a *AgentService) overlayLiveStreamEvents(req protocol.SessionEventListInput, persisted []protocol.SessionEvent, limit int) []protocol.SessionEvent {
+func (a *Service) overlayLiveStreamEvents(req protocol.SessionEventListInput, persisted []protocol.SessionEvent, limit int) []protocol.SessionEvent {
 	if a == nil || req.BeforeSeq != nil {
 		return persisted
 	}

@@ -11,13 +11,15 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
 	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
 	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
 	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
+	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
 	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 )
 
@@ -51,32 +53,32 @@ type MaintenanceReport struct {
 // (issue completion -> game coins, voice fast tools -> issue/channel/note/session,
 // connector changes -> collab slice, outbox recovery) live here.
 type Orchestration struct {
-	store         *domains.Store
+	store         *serverEnv
 	projector     *Projector
-	issues        *domains.IssueService
+	issues        *svcissue.Service
 	channels      *svcchannel.Service
 	connector     *svcconnector.Service
 	crons         *svccron.Service
 	voice         *svcvoice.Service
 	game          *svcgame.Service
-	agents        *domains.AgentService
-	notes         *domains.NoteService
+	agents        *svcagent.Service
+	notes         *svcnote.Service
 	media         *svcmedia.Service
 	lastPruneAtMS atomic.Int64
 }
 
 // StartOrchestration wires cross-domain workflow hooks and starts background maintenance tasks.
 func StartOrchestration(
-	store *domains.Store,
+	store *serverEnv,
 	projector *Projector,
-	issues *domains.IssueService,
+	issues *svcissue.Service,
 	channels *svcchannel.Service,
 	connector *svcconnector.Service,
 	crons *svccron.Service,
 	voice *svcvoice.Service,
 	game *svcgame.Service,
-	agents *domains.AgentService,
-	notes *domains.NoteService,
+	agents *svcagent.Service,
+	notes *svcnote.Service,
 	media *svcmedia.Service,
 	tickCrons bool,
 ) *Orchestration {
@@ -95,19 +97,14 @@ func StartOrchestration(
 	}
 
 	// Cross-domain workflow wiring:
-	// 1. Issue Done -> award farm coins + XP.
-	issues.SetOnDone(func(ctx context.Context, _ protocol.Issue) {
-		game.AwardCoins(ctx, 25, 30, "issues_done")
-	})
-
-	// 2. Bidirectional channel <-> connector bridge.
+	// 1. Bidirectional channel <-> connector bridge.
 	connector.SetHost(o)
 	channels.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
 		connector.OfferChannelMessage(msgCtx, msg, channels.DefaultChannelID(msgCtx))
 	})
 	connector.Start(context.Background())
 
-	// 3. Voice fast-tool delegation runner across all 7 canonical fast tools.
+	// 2. Voice fast-tool delegation runner across all 7 canonical fast tools.
 	voice.SetRunner(o)
 
 	// 4. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
