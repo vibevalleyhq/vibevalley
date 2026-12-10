@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/goccy/go-yaml"
+
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -175,30 +177,23 @@ func (a *Service) TemplateDelete(ctx context.Context, id string) *protocol.ApiEr
 
 // --- Skills ---
 
+type skillDocFrontMatter struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description"`
+}
+
 func parseSkillDocument(id string, raw string, builtIn bool) protocol.Skill {
 	name := id
 	desc := ""
 	body := raw
-	if strings.HasPrefix(raw, "---\n") {
-		if idx := strings.Index(raw[4:], "\n---"); idx >= 0 {
-			fm := raw[4 : 4+idx]
-			body = strings.TrimLeft(raw[4+idx+4:], "\r\n")
-			for line := range strings.SplitSeq(fm, "\n") {
-				k, v, ok := strings.Cut(line, ":")
-				if !ok {
-					continue
-				}
-				k = strings.TrimSpace(k)
-				v = strings.Trim(strings.TrimSpace(v), `"'`)
-				switch k {
-				case "name":
-					if v != "" {
-						name = v
-					}
-				case "description":
-					desc = v
-				}
+	if header, rest, ok := core.SplitFrontMatter(raw); ok {
+		body = strings.TrimLeft(rest, "\r\n")
+		var fm skillDocFrontMatter
+		if err := yaml.Unmarshal([]byte(header), &fm); err == nil {
+			if n := strings.TrimSpace(fm.Name); n != "" {
+				name = n
 			}
+			desc = strings.TrimSpace(fm.Description)
 		}
 	}
 	return protocol.Skill{
@@ -211,10 +206,19 @@ func parseSkillDocument(id string, raw string, builtIn bool) protocol.Skill {
 }
 
 func formatSkillDocument(s protocol.Skill) string {
+	rawYAML, err := yaml.Marshal(skillDocFrontMatter{
+		Name:        s.Name,
+		Description: s.Description,
+	})
+	if err != nil {
+		rawYAML = []byte("name: \"\"\ndescription: \"\"\n")
+	}
 	var b strings.Builder
 	b.WriteString("---\n")
-	b.WriteString("name: " + s.Name + "\n")
-	b.WriteString("description: " + s.Description + "\n")
+	b.Write(rawYAML)
+	if len(rawYAML) > 0 && rawYAML[len(rawYAML)-1] != '\n' {
+		b.WriteByte('\n')
+	}
 	b.WriteString("---\n\n")
 	b.WriteString(s.Body)
 	if !strings.HasSuffix(s.Body, "\n") {

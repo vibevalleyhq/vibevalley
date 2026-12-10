@@ -5,7 +5,7 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 func newDefaultWhiteboardController() *wb.WhiteboardController {

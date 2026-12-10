@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/assets"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // Prompts holds the orchestrator & workplace prompt templates loaded from server/agent/prompts.json.
@@ -45,45 +46,13 @@ func BuiltInTemplateIDs() []string {
 	return ids
 }
 
-// ParseSkillFrontMatter parses simple YAML front matter (`--- ... ---`) at the top of a SKILL.md.
+// ParseSkillFrontMatter parses YAML front matter (`--- ... ---`) at the top of a SKILL.md.
 func ParseSkillFrontMatter(text string) (meta map[string]string, body string) {
-	meta = make(map[string]string)
-	normalized := strings.ReplaceAll(text, "\r\n", "\n")
-	if !strings.HasPrefix(normalized, "---\n") {
-		return meta, strings.TrimSpace(normalized)
+	header, rawBody, ok := core.SplitFrontMatter(text)
+	if !ok {
+		return make(map[string]string), strings.TrimSpace(rawBody)
 	}
-	rest := normalized[len("---\n"):]
-	end := strings.Index(rest, "\n---\n")
-	endLen := len("\n---\n")
-	if end < 0 {
-		if strings.HasSuffix(rest, "\n---") {
-			end = len(rest) - len("\n---")
-			endLen = len("\n---")
-		} else {
-			return meta, strings.TrimSpace(normalized)
-		}
-	}
-	header := rest[:end]
-	body = strings.TrimSpace(rest[end+endLen:])
-	for line := range strings.SplitSeq(header, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		k, v, ok := strings.Cut(line, ":")
-		if !ok {
-			continue
-		}
-		key := strings.TrimSpace(k)
-		val := strings.TrimSpace(v)
-		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
-			val = val[1 : len(val)-1]
-		}
-		if key != "" {
-			meta[key] = val
-		}
-	}
-	return meta, body
+	return core.ParseFrontMatterMap(header), strings.TrimSpace(rawBody)
 }
 
 // EmbeddedSkillEntry holds a parsed built-in skill definition.

@@ -1,6 +1,6 @@
 ---
 name: Collecting assets
-description: When the user wants you to find pictures, references or material and keep what you find: put it in the library and say where each piece came from.
+description: "When the user wants you to find pictures, references or material and keep what you find: put it in the library and say where each piece came from."
 ---
 
 What you find goes into the library (`library_item_add`). The user sees it on the Library page under "fetched by helpers", each item recording that you took it and from where.

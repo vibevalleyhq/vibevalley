@@ -750,7 +750,7 @@ func renderGenUINode(
 }
 
 func renderCanvasBlock(p design.Palette, data string, width float32) {
-	cv, err := canvas.ParseCanvas([]byte(data))
+	doc, err := canvas.ParseAnyBoardJSON([]byte(data))
 	if err != nil {
 		myui.Textf("Canvas error: %v", err).Style(
 			style.Font(design.DefaultTypography.Sans),
@@ -759,7 +759,7 @@ func renderCanvasBlock(p design.Palette, data string, width float32) {
 		)
 		return
 	}
-	svg := canvas.RenderSVGDefault(cv)
+	svg := canvas.ExportSVG(&doc, p.Dark)
 	renderSVGCard(p, svg, width, 240, "Canvas")
 }
 

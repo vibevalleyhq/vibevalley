@@ -45,7 +45,7 @@ func TestParseFrontmatterHandlesFlowListsUnindentedListsAndEOFClosing(t *testing
 		t.Fatalf("expected tags %v, got %v", wantFlowTags, parsedFlow.tags)
 	}
 
-	unindented := "---\nname: doc\ntags:\n- first\n- second\nother: value\n- ignored\n---\nBody line\n"
+	unindented := "---\nname: doc\ntags:\n- first\n- second\nother:\n- ignored\n---\nBody line\n"
 	parsedUnindented := parseSkillMarkdown(unindented)
 	if parsedUnindented.name != "doc" {
 		t.Fatalf("expected name %q, got %q", "doc", parsedUnindented.name)

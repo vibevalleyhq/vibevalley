@@ -22,7 +22,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/crdt"
 	"vibevalley.dev/vibevalley/pkg/dolly"
 
-	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 // notesTab identifies the active content pane tab inside /notes.

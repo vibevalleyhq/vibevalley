@@ -8,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 // DocView projects a Doc note into a typed protocol.DocView.
@@ -294,13 +295,13 @@ func (m *NoteManager) CanvasAddSticky(ctx context.Context, maker Maker, req prot
 	}, nil
 }
 
-func loadBoardFromDisk(diskFiles map[string][]byte) CanvasBoard {
+func loadBoardFromDisk(diskFiles map[string][]byte) canvas.BoardDoc {
 	if raw, ok := diskFiles[BoardFilePath]; ok && utf8.Valid(raw) {
-		if parsed, err := ParseCanvasBoard(string(raw)); err == nil {
+		if parsed, err := canvas.ParseBoardJSON(string(raw)); err == nil {
 			return parsed
 		}
 	}
-	return DefaultCanvasBoard()
+	return canvas.DefaultBoardDoc()
 }
 
 func (m *NoteManager) commitCanvasBoard(
@@ -309,7 +310,7 @@ func (m *NoteManager) commitCanvasBoard(
 	row *NoteRow,
 	doc *CollabDoc,
 	diskFiles map[string][]byte,
-	board *CanvasBoard,
+	board *canvas.BoardDoc,
 	changed []ElementPatch,
 	origin *string,
 	summary *string,
@@ -318,7 +319,7 @@ func (m *NoteManager) commitCanvasBoard(
 		m.invalidateCollabRoom(row.ID)
 		return 0, internalErr("sync canvas patches into collab doc", err)
 	}
-	encoded, err := EncodeCanvasBoard(board)
+	encoded, err := canvas.EncodeBoardJSON(board)
 	if err != nil {
 		return 0, internalErr("encode board.json", err)
 	}

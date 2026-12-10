@@ -7,11 +7,11 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	"vibevalley.dev/vibevalley/pkg/agent/core"
 	"vibevalley.dev/vibevalley/pkg/agent/prompts"
+	pkgcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // SkillInfo describes a discovered or inline agent skill.
@@ -50,97 +50,22 @@ func DefaultSkillDirs(cwd string) []string {
 	}
 }
 
-// FrontMatter parses simple YAML `key: value` front matter lines (including quotes and folded `>`/`|` blocks).
+// FrontMatter parses YAML front matter lines using goccy/go-yaml.
 func FrontMatter(text string) map[string]string {
-	out := make(map[string]string)
-	rest, ok := stripFrontMatterHeader(text)
+	header, _, ok := pkgcore.SplitFrontMatter(text)
 	if !ok {
-		return out
+		return make(map[string]string)
 	}
-	before, _, ok := strings.Cut(rest, "\n---")
-	if !ok {
-		return out
-	}
-	lines := splitLinesCompat(before)
-	i := 0
-	for i < len(lines) {
-		line := lines[i]
-		i++
-		key, val, hasColon := strings.Cut(line, ":")
-		if !hasColon {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		if key == "" || startsWithWhitespace(line) {
-			continue
-		}
-		value := strings.TrimSpace(val)
-		if value == ">" || value == "|" || value == ">-" || value == "|-" {
-			folded := strings.HasPrefix(value, ">")
-			var block []string
-			for i < len(lines) && startsWithWhitespace(lines[i]) && strings.TrimSpace(lines[i]) != "" {
-				block = append(block, strings.TrimSpace(lines[i]))
-				i++
-			}
-			sep := "\n"
-			if folded {
-				sep = " "
-			}
-			value = strings.Join(block, sep)
-		}
-		for _, q := range []byte{'"', '\''} {
-			if len(value) >= 2 && value[0] == q && value[len(value)-1] == q {
-				value = value[1 : len(value)-1]
-			}
-		}
-		out[key] = value
-	}
-	return out
+	return pkgcore.ParseFrontMatterMap(header)
 }
 
 // SkillBody returns the markdown body after YAML front matter, trimmed.
 func SkillBody(text string) string {
-	rest, ok := stripFrontMatterHeader(text)
+	_, body, ok := pkgcore.SplitFrontMatter(text)
 	if !ok {
 		return strings.TrimSpace(text)
 	}
-	_, after0, ok := strings.Cut(rest, "\n---")
-	if !ok {
-		return strings.TrimSpace(text)
-	}
-	after := after0
-	after = strings.TrimLeft(after, "\r\n")
-	return strings.TrimSpace(after)
-}
-
-func stripFrontMatterHeader(text string) (string, bool) {
-	if rest, ok := strings.CutPrefix(text, "---\n"); ok {
-		return rest, true
-	}
-	if rest, ok := strings.CutPrefix(text, "---\r\n"); ok {
-		return rest, true
-	}
-	return "", false
-}
-
-func startsWithWhitespace(s string) bool {
-	for _, r := range s {
-		return unicode.IsSpace(r)
-	}
-	return false
-}
-
-func splitLinesCompat(text string) []string {
-	if text == "" {
-		return nil
-	}
-	text = strings.TrimSuffix(text, "\n")
-	text = strings.TrimSuffix(text, "\r")
-	raw := strings.Split(text, "\n")
-	for i := range raw {
-		raw[i] = strings.TrimSuffix(raw[i], "\r")
-	}
-	return raw
+	return strings.TrimSpace(body)
 }
 
 // ScanSkills scans dirs for `<folder>/SKILL.md` entries.

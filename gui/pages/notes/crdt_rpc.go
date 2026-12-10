@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
-	wb "vibevalley.dev/vibevalley/pkg/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
 	"vibevalley.dev/vibevalley/locales"
 )
 

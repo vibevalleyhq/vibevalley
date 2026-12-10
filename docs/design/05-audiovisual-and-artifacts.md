@@ -16,10 +16,10 @@
 ## 5.3 弹性分栏与 Note 笔记（3+1 原语）
 
 - **工作区分栏（`gui/host/workspace/{layout,store,projection}.go`）**：工作区左右栏默认 `280px`（范围 `180–560px`），窗宽 `< 1040px` 自动隐藏右检查器；主区递归切分窗格并持久化比例。
-- **Note 工作台（`gui/pages/notes/`、`internal/note/`、`kit/crdt/`、`kit/whiteboard/`）**：
+- **Note 工作台（`gui/pages/notes/`、`internal/note/`、`pkg/crdt/`、`pkg/canvas/`）**：
   - `doc`：块级文档，支持 `/` 菜单、`[[` 双链、GFM、图表（`kit/chart`）、Mermaid（`kit/pele`）与沙箱预览（禁 `allow-same-origin`）。
   - `base`：`table`/`board`/`gallery`/`timeline` 四视图、行详情抽屉与批量派工。
-  - `canvas` / `media`：原生无限白板（`kit/whiteboard`）与音视频/转写/分镜视图，均支持目录视图与 `kit/crdt` 实时协同。
+  - `canvas` / `media`：原生无限白板（`pkg/canvas` + `pkg/canvas/paint`）与音视频/转写/分镜视图，均支持目录视图与 `pkg/crdt` 实时协同。
   - `/present` 按分页符全屏演示；`/notes` 与 `/library` 同属内容空间，侧栏并呈 `PageTree` 与频道侧栏。
 
 ## 5.4 原生 Diff、文件查看、终端与内嵌代码图表

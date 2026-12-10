@@ -7,8 +7,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
+
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // SkillURIScheme is the URI scheme for SEP-2640 Skills over MCP.
@@ -558,21 +562,56 @@ type parsedSkillMeta struct {
 	tags        []string
 }
 
+type skillTagsYAML []string
+
+func (t *skillTagsYAML) UnmarshalYAML(node ast.Node) error {
+	if node == nil {
+		return nil
+	}
+	switch n := node.(type) {
+	case *ast.SequenceNode:
+		var out []string
+		for _, item := range n.Values {
+			var s string
+			if err := yaml.NodeToValue(item, &s); err == nil {
+				if clean := strings.TrimSpace(s); clean != "" {
+					out = append(out, clean)
+				}
+			}
+		}
+		*t = out
+		return nil
+	case *ast.NullNode:
+		return nil
+	default:
+		var s string
+		if err := yaml.NodeToValue(node, &s); err != nil {
+			return err
+		}
+		if clean := strings.TrimSpace(s); clean != "" {
+			*t = []string{clean}
+		}
+		return nil
+	}
+}
+
+type skillFrontmatterYAML struct {
+	Name        string        `yaml:"name"`
+	Description string        `yaml:"description"`
+	Tags        skillTagsYAML `yaml:"tags"`
+}
+
 // parseSkillMarkdown parses optional YAML frontmatter (`name`, `description`, `tags`)
 // or falls back to the first Markdown heading / paragraph.
 func parseSkillMarkdown(raw string) parsedSkillMeta {
-	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
 	var meta parsedSkillMeta
-
-	body := normalized
-	if afterOpen, ok := strings.CutPrefix(normalized, "---\n"); ok {
-		if before, after, ok := strings.Cut(afterOpen, "\n---\n"); ok {
-			fm := before
-			parseFrontmatter(fm, &meta)
-			body = after
-		} else if fm, ok := strings.CutSuffix(afterOpen, "\n---"); ok {
-			parseFrontmatter(fm, &meta)
-			body = ""
+	header, body, hasFM := core.SplitFrontMatter(raw)
+	if hasFM && strings.TrimSpace(header) != "" {
+		var fm skillFrontmatterYAML
+		if err := yaml.Unmarshal([]byte(header), &fm); err == nil {
+			meta.name = strings.TrimSpace(fm.Name)
+			meta.description = strings.TrimSpace(fm.Description)
+			meta.tags = fm.Tags
 		}
 	}
 
@@ -596,169 +635,4 @@ func parseSkillMarkdown(raw string) parsedSkillMeta {
 	}
 
 	return meta
-}
-
-func stripUnquotedComment(raw string) string {
-	var quote rune
-	escaped := false
-	prevSpace := true
-	for idx, ch := range raw {
-		if quote != 0 {
-			if quote == '"' {
-				if escaped {
-					escaped = false
-				} else if ch == '\\' {
-					escaped = true
-				} else if ch == '"' {
-					quote = 0
-				}
-			} else if ch == '\'' {
-				quote = 0
-			}
-			prevSpace = false
-			continue
-		}
-		switch {
-		case ch == '"' || ch == '\'':
-			quote = ch
-			prevSpace = false
-		case ch == '#' && prevSpace:
-			return strings.TrimRightFunc(raw[:idx], unicode.IsSpace)
-		default:
-			prevSpace = unicode.IsSpace(ch)
-		}
-	}
-	return strings.TrimRightFunc(raw, unicode.IsSpace)
-}
-
-func unquoteYAMLScalar(raw string) string {
-	trimmed := strings.TrimSpace(stripUnquotedComment(strings.TrimSpace(raw)))
-	if len(trimmed) >= 2 && trimmed[0] == '"' && trimmed[len(trimmed)-1] == '"' {
-		inner := trimmed[1 : len(trimmed)-1]
-		var out strings.Builder
-		out.Grow(len(inner))
-		runes := []rune(inner)
-		for i := 0; i < len(runes); i++ {
-			if runes[i] == '\\' {
-				if i+1 < len(runes) {
-					i++
-					switch runes[i] {
-					case '"':
-						out.WriteRune('"')
-					case '\\':
-						out.WriteRune('\\')
-					case 'n':
-						out.WriteRune('\n')
-					case 't':
-						out.WriteRune('\t')
-					case 'r':
-						out.WriteRune('\r')
-					default:
-						out.WriteRune('\\')
-						out.WriteRune(runes[i])
-					}
-				} else {
-					out.WriteRune('\\')
-				}
-			} else {
-				out.WriteRune(runes[i])
-			}
-		}
-		return out.String()
-	}
-	if len(trimmed) >= 2 && trimmed[0] == '\'' && trimmed[len(trimmed)-1] == '\'' {
-		inner := trimmed[1 : len(trimmed)-1]
-		return strings.ReplaceAll(inner, "''", "'")
-	}
-	return trimmed
-}
-
-func parseFlowList(inner string) []string {
-	var items []string
-	start := 0
-	var quote rune
-	escaped := false
-
-	for idx, ch := range inner {
-		if quote != 0 {
-			if quote == '"' {
-				if escaped {
-					escaped = false
-				} else if ch == '\\' {
-					escaped = true
-				} else if ch == '"' {
-					quote = 0
-				}
-			} else if ch == '\'' {
-				quote = 0
-			}
-			continue
-		}
-		switch ch {
-		case '"', '\'':
-			quote = ch
-		case ',':
-			if clean := unquoteYAMLScalar(inner[start:idx]); clean != "" {
-				items = append(items, clean)
-			}
-			start = idx + 1
-		}
-	}
-	if clean := unquoteYAMLScalar(inner[start:]); clean != "" {
-		items = append(items, clean)
-	}
-	return items
-}
-
-func parseFrontmatter(fm string, meta *parsedSkillMeta) {
-	activeListKey := ""
-
-	for line := range strings.SplitSeq(fm, "\n") {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
-			continue
-		}
-
-		if rest, ok := strings.CutPrefix(trimmed, "-"); ok && (rest == "" || rest[0] == ' ' || rest[0] == '\t') {
-			if activeListKey == "tags" {
-				if item := unquoteYAMLScalar(rest); item != "" {
-					meta.tags = append(meta.tags, item)
-				}
-			}
-			continue
-		}
-
-		if (strings.HasPrefix(line, " ") || strings.HasPrefix(line, "\t")) && activeListKey != "" {
-			if !strings.Contains(trimmed, ":") {
-				continue
-			}
-		}
-		activeListKey = ""
-
-		rawKey, rawVal, found := strings.Cut(trimmed, ":")
-		if !found {
-			continue
-		}
-		key := strings.TrimSpace(rawKey)
-		valNoComment := strings.TrimSpace(stripUnquotedComment(strings.TrimSpace(rawVal)))
-
-		switch key {
-		case "name":
-			if clean := unquoteYAMLScalar(valNoComment); clean != "" {
-				meta.name = clean
-			}
-		case "description":
-			if clean := unquoteYAMLScalar(valNoComment); clean != "" {
-				meta.description = clean
-			}
-		case "tags":
-			if valNoComment == "" {
-				activeListKey = "tags"
-			} else if len(valNoComment) >= 2 && valNoComment[0] == '[' && valNoComment[len(valNoComment)-1] == ']' {
-				meta.tags = append(meta.tags, parseFlowList(valNoComment[1:len(valNoComment)-1])...)
-			} else if clean := unquoteYAMLScalar(valNoComment); clean != "" {
-				meta.tags = append(meta.tags, clean)
-			}
-		}
-	}
 }
