@@ -14,7 +14,7 @@
 
 | 词 | 唯一含义 | 落点 |
 |---|---|---|
-| **Pkg** | 零业务、零 `internal/` 依赖的通用基础库 | `pkg/*`（`core`、`db`、`net`、`oar`、`agent`、`featureflags`、`crdt` 等） |
+| **Pkg** | 零业务、零 `internal/` 依赖的通用基础库 | `pkg/*`（`core`、`db`、`net`、`oar`、`agent`、`crdt` 等） |
 | **Protocol** | 跨端与落盘的强类型数据结构、端点与错误契约（零 IO） | `internal/protocol` |
 | **Rule** | 零 DB、零 IO、纯确定性业务规则与投影算法（只写纯函数，不建 `*Service`） | `internal/core` · `internal/game` |
 | **Store** | 37 张 SQLite 表的原子读写、迁移与事务（唯一持久化真源，不叫 `Repo`） | `internal/store`（含 `sqlite/` 生成代码） |
