@@ -3,6 +3,7 @@ package story
 import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/editor"
 	"vibevalley.dev/vibevalley/gui/components/git"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/components/sharecard"
@@ -78,17 +79,40 @@ func stories08Artifacts() []StorySpec {
 		},
 		{
 			ID: "block-editor", Title: "Block Editor", Group: GroupArtifacts, Ring: 1,
-			GoPath: "gui/widgets.BlockEditor",
-			Status: StatusReady, Summary: "Structured multi-block document editor primitive.",
+			GoPath: "github.com/egoist/mygo/ui/editor.View",
+			Status: StatusReady, Summary: "Native mygo/ui/editor retained document editor primitive.",
 			Keywords: []string{"块编辑器", "笔记", "editor", "blocks", "notes"},
-			Snippet:  "widgets.BlockEditor(p, state, 560)",
+			Snippet:  "editor.View(&editor.State{Buffer: editor.NewBuffer(text), SoftWrap: true})",
 			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				st := widgets.NewBlockEditorState([]widgets.EditorBlock{
-					{ID: "b1", Kind: widgets.BlockHeading1, Text: FixtureTitle(d)},
-					{ID: "b2", Kind: widgets.BlockParagraph, Text: FixtureSubtitle(d)},
-					{ID: "b3", Kind: widgets.BlockListItem, Text: "Zero-rebuild Run-Once MyGo 1.0 primitives"},
-				}, nil)
-				widgets.BlockEditor(p, st, 520)
+				buf := editor.NewBuffer(FixtureTitle(d) + "\n\n" + FixtureSubtitle(d) + "\n- Zero-rebuild Run-Once MyGo 1.0 primitives")
+				st := &editor.State{
+					Buffer:          buf,
+					Font:            editor.Font{Family: design.DefaultTypography.Sans, Size: 13},
+					LineHeight:      1.5,
+					SoftWrap:        true,
+					LineNumbers:     editor.LineNumbersOff,
+					NoIndentGuides:  true,
+					NoFolding:       true,
+					NoScrollPastEnd: true,
+					Label:           "story-block-editor",
+					Theme: &editor.Theme{
+						Background: p.Page,
+						Text:       p.Ink,
+						LineNumber: p.Faint,
+						Selection:  p.Selected,
+					},
+				}
+				myui.Box().Style(
+					style.Width(520),
+					style.Height(180),
+					style.Background(p.Page),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.Radius(design.DefaultRadii.MD),
+					style.Overflow(style.Clip),
+				).Children(func() {
+					editor.View(st).Style(style.Width(style.Percent(100)), style.Height(style.Percent(100)), style.Padding(8))
+				})
 			},
 		},
 		{

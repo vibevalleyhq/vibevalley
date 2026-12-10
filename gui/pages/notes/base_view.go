@@ -10,10 +10,14 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+)
+
+var baseListRowStyle = style.Of(
+	style.Radius(6),
+	style.Width(style.Percent(100)),
 )
 
 type baseViewSnapshot struct {
@@ -533,14 +537,13 @@ func renderBaseTableView(
 							})
 					}
 					if len(rows) > 24 {
-						widgets.VirtualList(p, widgets.VirtualListOptions[protocol.BaseRow, string]{
-							Items:     rows,
-							Key:       func(r protocol.BaseRow) string { return r.ID },
-							RowHeight: 40,
-							RenderRow: func(r protocol.BaseRow, _ myui.ListRow) {
+						myui.List(
+							rows,
+							func(r protocol.BaseRow) string { return r.ID },
+							func(r protocol.BaseRow, _ myui.ListRow) {
 								renderBaseRow(r)
 							},
-						})
+						).RowHeight(40).RowStyle(baseListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
 					} else {
 						for _, row := range rows {
 							renderBaseRow(row)
