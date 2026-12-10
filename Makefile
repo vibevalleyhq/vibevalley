@@ -134,7 +134,8 @@ package-mac: $(WARD_BIN) ## Package macOS .app bundle (CHANNEL=release|beta|alph
 	WARD_BIN="$(WARD_BIN)" ./scripts/package-mac.sh "$(CHANNEL)" "$(VERSION)" "$(UPDATE_FEED)"
 
 install-mac: $(WARD_BIN) ## Package and install macOS .app into /Applications (CHANNEL=release|beta|alpha|dev)
-	@read -r bundle_name _ _ < <($(WARD_BIN) pkg channel-meta -mygo-json mygo.json -channel "$(CHANNEL)"); \
+	@set -euo pipefail; \
+	read -r bundle_name _ _ < <($(WARD_BIN) pkg channel-meta -mygo-json mygo.json -channel "$(CHANNEL)"); \
 	feed="$(UPDATE_FEED)"; \
 	if [ "$(CHANNEL)" = "alpha" ] && [ -z "$$feed" ]; then \
 		feed="file://$${HOME}/.vibevalley-alpha/updates/release.json"; \
@@ -145,7 +146,8 @@ install-mac: $(WARD_BIN) ## Package and install macOS .app into /Applications (C
 	echo "==> Installed /Applications/$${bundle_name}.app (launch via: open /Applications/$${bundle_name}.app)"
 
 alpha: $(WARD_BIN) ## Build local alpha .app, zip archive, and ~/.vibevalley-alpha/updates/release.json
-	@out_dir="$${HOME}/.vibevalley-alpha/updates"; \
+	@set -euo pipefail; \
+	out_dir="$${HOME}/.vibevalley-alpha/updates"; \
 	feed="file://$${out_dir}/release.json"; \
 	ver="$(VERSION)"; \
 	if [ -z "$$ver" ]; then \
