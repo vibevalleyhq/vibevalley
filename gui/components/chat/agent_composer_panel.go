@@ -81,6 +81,7 @@ type ComposerPanelProps struct {
 	Placeholder string
 
 	Queue       *QueuedPromptsBarProps
+	Quote       *ContextQuoteProps
 	Attachments ComposerAttachmentsProps
 	Pills       ContextPillsProps
 	Status      *ComposerStatusTabProps
@@ -436,6 +437,9 @@ func ComposerPanel(props ComposerPanelProps, p design.Palette) myui.Element {
 					style.Width(style.Percent(100)), style.MinWidth(0), style.Radius(16), style.BorderWidth(1),
 					style.Background(p.Elevated), style.BorderColor(p.Line), style.Focused(style.BorderColor(p.Focus)),
 				).Children(func() {
+					if props.Quote != nil && strings.TrimSpace(props.Quote.Text) != "" {
+						ContextQuote(p, *props.Quote)
+					}
 					if len(props.Attachments.Items) > 0 || len(props.Pills.Items) > 0 {
 						myui.Column().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 0, 12), style.Gap(8)).Children(func() {
 							if len(props.Attachments.Items) > 0 {
