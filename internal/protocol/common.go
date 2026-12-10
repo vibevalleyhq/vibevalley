@@ -104,12 +104,7 @@ const (
 var AllActorKinds = []ActorKind{ActorKindUser, ActorKindAgent, ActorKindSystem}
 
 func ParseActorKind(s string) (ActorKind, bool) {
-	switch ActorKind(s) {
-	case ActorKindUser, ActorKindAgent, ActorKindSystem:
-		return ActorKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllActorKinds)
 }
 
 func (k *ActorKind) UnmarshalJSON(data []byte) error {
@@ -126,12 +121,7 @@ const (
 var AllAgentRoles = []AgentRole{AgentRoleOrchestrator, AgentRoleWorker}
 
 func ParseAgentRole(s string) (AgentRole, bool) {
-	switch AgentRole(s) {
-	case AgentRoleOrchestrator, AgentRoleWorker:
-		return AgentRole(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllAgentRoles)
 }
 
 func (r *AgentRole) UnmarshalJSON(data []byte) error {
@@ -226,12 +216,7 @@ const (
 var AllOutcomes = []Outcome{OutcomeCompleted, OutcomeFailed, OutcomeInterrupted}
 
 func ParseOutcome(s string) (Outcome, bool) {
-	switch Outcome(s) {
-	case OutcomeCompleted, OutcomeFailed, OutcomeInterrupted:
-		return Outcome(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllOutcomes)
 }
 
 func (o *Outcome) UnmarshalJSON(data []byte) error {
@@ -253,9 +238,9 @@ type Preview struct {
 }
 
 func (p Preview) MarshalJSON() ([]byte, error) {
-	return json.Marshal(struct {
-		Does []string `json:"does"`
-	}{Does: NonNilSlice(p.Does)})
+	type alias Preview
+	p.Does = NonNilSlice(p.Does)
+	return json.Marshal(alias(p))
 }
 
 type Applied struct {
@@ -272,12 +257,7 @@ const (
 var AllKeySources = []KeySource{KeySourceSettings, KeySourceConfig}
 
 func ParseKeySource(s string) (KeySource, bool) {
-	switch KeySource(s) {
-	case KeySourceSettings, KeySourceConfig:
-		return KeySource(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllKeySources)
 }
 
 func (k *KeySource) UnmarshalJSON(data []byte) error {
@@ -300,12 +280,7 @@ const (
 var AllLocales = []Locale{LocaleZh, LocaleEn}
 
 func ParseLocale(s string) (Locale, bool) {
-	switch Locale(s) {
-	case LocaleZh, LocaleEn:
-		return Locale(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllLocales)
 }
 
 func (l *Locale) UnmarshalJSON(data []byte) error {
@@ -327,12 +302,7 @@ var AllCompareAnnotationSides = []CompareAnnotationSide{
 }
 
 func ParseCompareAnnotationSide(s string) (CompareAnnotationSide, bool) {
-	switch CompareAnnotationSide(s) {
-	case CompareAnnotationSideBefore, CompareAnnotationSideAfter, CompareAnnotationSideBoth:
-		return CompareAnnotationSide(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCompareAnnotationSides)
 }
 
 func (v *CompareAnnotationSide) UnmarshalJSON(data []byte) error {
@@ -354,12 +324,7 @@ var AllCompareAnnotationTones = []CompareAnnotationTone{
 }
 
 func ParseCompareAnnotationTone(s string) (CompareAnnotationTone, bool) {
-	switch CompareAnnotationTone(s) {
-	case CompareAnnotationToneIssue, CompareAnnotationToneFixed, CompareAnnotationToneNote:
-		return CompareAnnotationTone(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCompareAnnotationTones)
 }
 
 func (v *CompareAnnotationTone) UnmarshalJSON(data []byte) error {

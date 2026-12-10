@@ -15,12 +15,7 @@ var AllConnectorIDs = []ConnectorID{
 }
 
 func ParseConnectorID(s string) (ConnectorID, bool) {
-	switch ConnectorID(s) {
-	case ConnectorIDWeixin, ConnectorIDFeishu, ConnectorIDQq:
-		return ConnectorID(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllConnectorIDs)
 }
 
 func (c *ConnectorID) UnmarshalJSON(data []byte) error {
@@ -50,18 +45,7 @@ var AllConnectorStates = []ConnectorState{
 }
 
 func ParseConnectorState(s string) (ConnectorState, bool) {
-	switch ConnectorState(s) {
-	case ConnectorStateOff,
-		ConnectorStateWaiting,
-		ConnectorStateScanned,
-		ConnectorStateVerify,
-		ConnectorStatePairing,
-		ConnectorStateConnected,
-		ConnectorStatePaused:
-		return ConnectorState(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllConnectorStates)
 }
 
 func (s *ConnectorState) UnmarshalJSON(data []byte) error {

@@ -17,12 +17,7 @@ var AllCanvasFramePlacements = []CanvasFramePlacement{
 }
 
 func ParseCanvasFramePlacement(s string) (CanvasFramePlacement, bool) {
-	switch CanvasFramePlacement(s) {
-	case CanvasFramePlacementAuto, CanvasFramePlacementRightOf, CanvasFramePlacementBelow:
-		return CanvasFramePlacement(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCanvasFramePlacements)
 }
 
 func (p *CanvasFramePlacement) UnmarshalJSON(data []byte) error {
@@ -42,12 +37,7 @@ var AllCanvasFlowDirections = []CanvasFlowDirection{
 }
 
 func ParseCanvasFlowDirection(s string) (CanvasFlowDirection, bool) {
-	switch CanvasFlowDirection(s) {
-	case CanvasFlowDirectionLr, CanvasFlowDirectionTb:
-		return CanvasFlowDirection(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCanvasFlowDirections)
 }
 
 func (d *CanvasFlowDirection) UnmarshalJSON(data []byte) error {
@@ -71,12 +61,7 @@ var AllCanvasStickyCategories = []CanvasStickyCategory{
 }
 
 func ParseCanvasStickyCategory(s string) (CanvasStickyCategory, bool) {
-	switch CanvasStickyCategory(s) {
-	case CanvasStickyCategoryTopic, CanvasStickyCategoryDecision, CanvasStickyCategoryRisk, CanvasStickyCategoryTodo:
-		return CanvasStickyCategory(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCanvasStickyCategories)
 }
 
 func (c *CanvasStickyCategory) UnmarshalJSON(data []byte) error {
@@ -100,15 +85,7 @@ var AllWhiteboardMeetingTemplateIds = []WhiteboardMeetingTemplateId{
 }
 
 func ParseWhiteboardMeetingTemplateId(s string) (WhiteboardMeetingTemplateId, bool) {
-	switch WhiteboardMeetingTemplateId(s) {
-	case WhiteboardMeetingTemplateIdArchitecture,
-		WhiteboardMeetingTemplateIdKickoff,
-		WhiteboardMeetingTemplateIdBrainstorm,
-		WhiteboardMeetingTemplateIdRetro:
-		return WhiteboardMeetingTemplateId(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllWhiteboardMeetingTemplateIds)
 }
 
 func (id *WhiteboardMeetingTemplateId) UnmarshalJSON(data []byte) error {
@@ -128,12 +105,7 @@ var AllWhiteboardTemplateModes = []WhiteboardTemplateMode{
 }
 
 func ParseWhiteboardTemplateMode(s string) (WhiteboardTemplateMode, bool) {
-	switch WhiteboardTemplateMode(s) {
-	case WhiteboardTemplateModeApply, WhiteboardTemplateModeOrganize:
-		return WhiteboardTemplateMode(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllWhiteboardTemplateModes)
 }
 
 func (m *WhiteboardTemplateMode) UnmarshalJSON(data []byte) error {
@@ -338,12 +310,7 @@ var AllCanvasPatchOpKinds = []CanvasPatchOpKind{
 }
 
 func ParseCanvasPatchOpKind(s string) (CanvasPatchOpKind, bool) {
-	switch CanvasPatchOpKind(s) {
-	case CanvasPatchOpKindUpsertElement, CanvasPatchOpKindDeleteElement, CanvasPatchOpKindSetMeta:
-		return CanvasPatchOpKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCanvasPatchOpKinds)
 }
 
 func (k *CanvasPatchOpKind) UnmarshalJSON(data []byte) error {

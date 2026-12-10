@@ -17,12 +17,7 @@ var AllGitHubAuthModes = []GitHubAuthMode{
 }
 
 func ParseGitHubAuthMode(s string) (GitHubAuthMode, bool) {
-	switch GitHubAuthMode(s) {
-	case GitHubAuthModeToken, GitHubAuthModeGh, GitHubAuthModeNone:
-		return GitHubAuthMode(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllGitHubAuthModes)
 }
 
 func (m *GitHubAuthMode) UnmarshalJSON(data []byte) error {
@@ -180,12 +175,7 @@ var AllRepoHealthStatuses = []RepoHealthStatus{
 }
 
 func ParseRepoHealthStatus(s string) (RepoHealthStatus, bool) {
-	switch RepoHealthStatus(s) {
-	case RepoHealthStatusOnTrack, RepoHealthStatusAtRisk, RepoHealthStatusOffTrack:
-		return RepoHealthStatus(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllRepoHealthStatuses)
 }
 
 func (s *RepoHealthStatus) UnmarshalJSON(data []byte) error {
@@ -217,19 +207,7 @@ var AllRepoHealthReasons = []RepoHealthReason{
 }
 
 func ParseRepoHealthReason(s string) (RepoHealthReason, bool) {
-	switch RepoHealthReason(s) {
-	case RepoHealthReasonStuckIssues,
-		RepoHealthReasonFailedChecks,
-		RepoHealthReasonOverdueIssues,
-		RepoHealthReasonAskingUser,
-		RepoHealthReasonBlockedIssues,
-		RepoHealthReasonNoActiveProgress,
-		RepoHealthReasonStaleActivity,
-		RepoHealthReasonHealthy:
-		return RepoHealthReason(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllRepoHealthReasons)
 }
 
 func (r *RepoHealthReason) UnmarshalJSON(data []byte) error {
@@ -320,12 +298,7 @@ var AllPublishPlatforms = []PublishPlatform{
 }
 
 func ParsePublishPlatform(s string) (PublishPlatform, bool) {
-	switch PublishPlatform(s) {
-	case PublishPlatformGithub, PublishPlatformGitlab:
-		return PublishPlatform(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllPublishPlatforms)
 }
 
 func (p *PublishPlatform) UnmarshalJSON(data []byte) error {
@@ -347,12 +320,7 @@ var AllBranchChecks = []BranchCheck{
 }
 
 func ParseBranchCheck(s string) (BranchCheck, bool) {
-	switch BranchCheck(s) {
-	case BranchCheckPreview, BranchCheckPassed, BranchCheckNotRun:
-		return BranchCheck(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllBranchChecks)
 }
 
 func (c *BranchCheck) UnmarshalJSON(data []byte) error {
@@ -370,12 +338,7 @@ var AllBranchPublicationStates = []BranchPublicationState{
 }
 
 func ParseBranchPublicationState(s string) (BranchPublicationState, bool) {
-	switch BranchPublicationState(s) {
-	case BranchPublicationStateOpen:
-		return BranchPublicationState(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllBranchPublicationStates)
 }
 
 func (s *BranchPublicationState) UnmarshalJSON(data []byte) error {

@@ -28,12 +28,7 @@ var AllMemorySourceKinds = []MemorySourceKind{
 }
 
 func ParseMemorySourceKind(s string) (MemorySourceKind, bool) {
-	switch MemorySourceKind(s) {
-	case MemorySourceKindNowledge, MemorySourceKindEveros:
-		return MemorySourceKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMemorySourceKinds)
 }
 
 func (k *MemorySourceKind) UnmarshalJSON(data []byte) error {
@@ -74,12 +69,7 @@ var AllMissings = []Missing{
 }
 
 func ParseMissing(s string) (Missing, bool) {
-	switch Missing(s) {
-	case MissingDeepseekKey, MissingMossAccount, MissingMossKey, MissingMossOff, MissingBinding:
-		return Missing(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMissings)
 }
 
 func (m *Missing) UnmarshalJSON(data []byte) error {
@@ -178,21 +168,7 @@ var AllFeatures = []Feature{
 }
 
 func ParseFeature(s string) (Feature, bool) {
-	switch Feature(s) {
-	case FeatureOrchestrator,
-		FeatureImage,
-		FeatureUnderstanding,
-		FeatureSpeech,
-		FeatureSpeakers,
-		FeatureVoiceDesign,
-		FeatureTranscription,
-		FeatureLive,
-		FeatureVision,
-		FeatureCall:
-		return Feature(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllFeatures)
 }
 
 func (f *Feature) UnmarshalJSON(data []byte) error {

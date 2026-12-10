@@ -19,12 +19,7 @@ var AllAgentProblemLevels = []AgentProblemLevel{
 }
 
 func ParseAgentProblemLevel(s string) (AgentProblemLevel, bool) {
-	switch AgentProblemLevel(s) {
-	case AgentProblemLevelError, AgentProblemLevelWarn:
-		return AgentProblemLevel(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllAgentProblemLevels)
 }
 
 func (l *AgentProblemLevel) UnmarshalJSON(data []byte) error {
@@ -53,12 +48,7 @@ var AllPersonaModes = []PersonaMode{
 }
 
 func ParsePersonaMode(s string) (PersonaMode, bool) {
-	switch PersonaMode(s) {
-	case PersonaModeAppend, PersonaModeReplace, PersonaModePrompt:
-		return PersonaMode(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllPersonaModes)
 }
 
 func (m *PersonaMode) UnmarshalJSON(data []byte) error {
@@ -95,21 +85,7 @@ var AllToolsets = []Toolset{
 }
 
 func ParseToolset(s string) (Toolset, bool) {
-	switch Toolset(s) {
-	case ToolsetIssue,
-		ToolsetSession,
-		ToolsetChannel,
-		ToolsetRepo,
-		ToolsetCron,
-		ToolsetResource,
-		ToolsetMemory,
-		ToolsetMedia,
-		ToolsetLibrary,
-		ToolsetNote:
-		return Toolset(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllToolsets)
 }
 
 func (t *Toolset) UnmarshalJSON(data []byte) error {
@@ -273,12 +249,7 @@ var AllSpecies = []Species{
 }
 
 func ParseSpecies(s string) (Species, bool) {
-	switch Species(s) {
-	case SpeciesBear, SpeciesRabbit, SpeciesFox, SpeciesCat, SpeciesOwl, SpeciesHedgehog, SpeciesRaccoon:
-		return Species(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllSpecies)
 }
 
 func (s *Species) UnmarshalJSON(data []byte) error {
@@ -302,12 +273,7 @@ var AllOutfits = []Outfit{
 }
 
 func ParseOutfit(s string) (Outfit, bool) {
-	switch Outfit(s) {
-	case OutfitFarmer, OutfitGardener, OutfitRain, OutfitWinter:
-		return Outfit(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllOutfits)
 }
 
 func (o *Outfit) UnmarshalJSON(data []byte) error {
@@ -333,12 +299,7 @@ var AllBuilds = []Build{
 }
 
 func ParseBuild(s string) (Build, bool) {
-	switch Build(s) {
-	case BuildBiped, BuildTreads, BuildWheel, BuildHopper, BuildHover:
-		return Build(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllBuilds)
 }
 
 func (b *Build) UnmarshalJSON(data []byte) error {
@@ -364,12 +325,7 @@ var AllHeads = []Head{
 }
 
 func ParseHead(s string) (Head, bool) {
-	switch Head(s) {
-	case HeadRounded, HeadTerminal, HeadDome, HeadOrb, HeadSaucer:
-		return Head(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllHeads)
 }
 
 func (h *Head) UnmarshalJSON(data []byte) error {
@@ -397,17 +353,7 @@ var AllOrchestratorLooks = []OrchestratorLook{
 }
 
 func ParseOrchestratorLook(s string) (OrchestratorLook, bool) {
-	switch OrchestratorLook(s) {
-	case OrchestratorLookFarmer,
-		OrchestratorLookForeman,
-		OrchestratorLookAuntie,
-		OrchestratorLookGrandpa,
-		OrchestratorLookGardener,
-		OrchestratorLookRobot:
-		return OrchestratorLook(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllOrchestratorLooks)
 }
 
 func (l *OrchestratorLook) UnmarshalJSON(data []byte) error {
@@ -444,15 +390,7 @@ var AllTemplateCategories = []TemplateCategory{
 }
 
 func ParseTemplateCategory(s string) (TemplateCategory, bool) {
-	switch TemplateCategory(s) {
-	case TemplateCategoryEngineering,
-		TemplateCategoryProduct,
-		TemplateCategoryResearch,
-		TemplateCategoryOrchestration:
-		return TemplateCategory(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllTemplateCategories)
 }
 
 func (c *TemplateCategory) UnmarshalJSON(data []byte) error {
@@ -479,12 +417,7 @@ var AllAgentExecutionModes = []AgentExecutionMode{
 }
 
 func ParseAgentExecutionMode(s string) (AgentExecutionMode, bool) {
-	switch AgentExecutionMode(s) {
-	case AgentExecutionModeManaged, AgentExecutionModeExternal:
-		return AgentExecutionMode(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllAgentExecutionModes)
 }
 
 func (m *AgentExecutionMode) UnmarshalJSON(data []byte) error {
@@ -559,12 +492,7 @@ var AllAgentTemplateSources = []AgentTemplateSource{
 }
 
 func ParseAgentTemplateSource(s string) (AgentTemplateSource, bool) {
-	switch AgentTemplateSource(s) {
-	case AgentTemplateSourceBuiltIn, AgentTemplateSourceAdded:
-		return AgentTemplateSource(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllAgentTemplateSources)
 }
 
 func (s *AgentTemplateSource) UnmarshalJSON(data []byte) error {

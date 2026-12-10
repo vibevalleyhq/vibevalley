@@ -26,12 +26,7 @@ var AllMachinePlatforms = []MachinePlatform{
 }
 
 func ParseMachinePlatform(s string) (MachinePlatform, bool) {
-	switch MachinePlatform(s) {
-	case MachinePlatformMacos, MachinePlatformLinux, MachinePlatformContainer, MachinePlatformOther:
-		return MachinePlatform(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMachinePlatforms)
 }
 
 func (p *MachinePlatform) UnmarshalJSON(data []byte) error {
@@ -53,12 +48,7 @@ var AllMachineStatuses = []MachineStatus{
 }
 
 func ParseMachineStatus(s string) (MachineStatus, bool) {
-	switch MachineStatus(s) {
-	case MachineStatusOnline, MachineStatusOffline, MachineStatusDraining:
-		return MachineStatus(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMachineStatuses)
 }
 
 func (s *MachineStatus) UnmarshalJSON(data []byte) error {

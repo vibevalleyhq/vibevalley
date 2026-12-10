@@ -67,17 +67,7 @@ var AllModelCapabilities = []ModelCapability{
 }
 
 func ParseModelCapability(s string) (ModelCapability, bool) {
-	switch ModelCapability(s) {
-	case ModelCapabilityChat,
-		ModelCapabilityAsr,
-		ModelCapabilityTts,
-		ModelCapabilityRealtime,
-		ModelCapabilityVision,
-		ModelCapabilityImage:
-		return ModelCapability(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllModelCapabilities)
 }
 
 func (c *ModelCapability) UnmarshalJSON(data []byte) error {
@@ -137,25 +127,7 @@ var AllProviderConnectionAdapters = []ProviderConnectionAdapter{
 }
 
 func ParseProviderConnectionAdapter(s string) (ProviderConnectionAdapter, bool) {
-	switch ProviderConnectionAdapter(s) {
-	case ProviderConnectionAdapterDeepSeek,
-		ProviderConnectionAdapterMiniMax,
-		ProviderConnectionAdapterMoss,
-		ProviderConnectionAdapterKimi,
-		ProviderConnectionAdapterOpenRouter,
-		ProviderConnectionAdapterQwen,
-		ProviderConnectionAdapterZhipu,
-		ProviderConnectionAdapterSiliconFlow,
-		ProviderConnectionAdapterDoubao,
-		ProviderConnectionAdapterOpenAi,
-		ProviderConnectionAdapterAnthropic,
-		ProviderConnectionAdapterGemini,
-		ProviderConnectionAdapterGrok,
-		ProviderConnectionAdapterCustomOpenAi:
-		return ProviderConnectionAdapter(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllProviderConnectionAdapters)
 }
 
 func (a *ProviderConnectionAdapter) UnmarshalJSON(data []byte) error {
@@ -183,17 +155,7 @@ var AllWebSearchEngines = []WebSearchEngine{
 }
 
 func ParseWebSearchEngine(s string) (WebSearchEngine, bool) {
-	switch WebSearchEngine(s) {
-	case WebSearchEngineAuto,
-		WebSearchEngineTavily,
-		WebSearchEngineExa,
-		WebSearchEngineBrave,
-		WebSearchEngineBocha,
-		WebSearchEngineSearxng:
-		return WebSearchEngine(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllWebSearchEngines)
 }
 
 func (e *WebSearchEngine) UnmarshalJSON(data []byte) error {
@@ -271,14 +233,7 @@ var AllProviderVerificationStatuses = []ProviderVerificationStatus{
 }
 
 func ParseProviderVerificationStatus(s string) (ProviderVerificationStatus, bool) {
-	switch ProviderVerificationStatus(s) {
-	case ProviderVerificationStatusUnverified,
-		ProviderVerificationStatusVerified,
-		ProviderVerificationStatusFailed:
-		return ProviderVerificationStatus(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllProviderVerificationStatuses)
 }
 
 func (v *ProviderVerificationStatus) UnmarshalJSON(data []byte) error {
@@ -365,21 +320,7 @@ var AllProviderScenes = []ProviderScene{
 }
 
 func ParseProviderScene(s string) (ProviderScene, bool) {
-	switch ProviderScene(s) {
-	case ProviderSceneOrchestrator,
-		ProviderScenePolish,
-		ProviderSceneTranscription,
-		ProviderSceneSpeech,
-		ProviderSceneSpeakers,
-		ProviderSceneVoiceDesign,
-		ProviderSceneLive,
-		ProviderSceneVision,
-		ProviderSceneImage,
-		ProviderSceneUnderstanding:
-		return ProviderScene(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllProviderScenes)
 }
 
 func (s ProviderScene) I18nKey() string {

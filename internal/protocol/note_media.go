@@ -22,12 +22,7 @@ var AllMediaAnnotationSeverities = []MediaAnnotationSeverity{
 }
 
 func ParseMediaAnnotationSeverity(s string) (MediaAnnotationSeverity, bool) {
-	switch MediaAnnotationSeverity(s) {
-	case MediaAnnotationSeverityP0, MediaAnnotationSeverityP1, MediaAnnotationSeverityP2, MediaAnnotationSeverityUx:
-		return MediaAnnotationSeverity(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMediaAnnotationSeverities)
 }
 
 func ParseMediaAnnotationSeverityLoose(raw string) (MediaAnnotationSeverity, bool) {
@@ -51,12 +46,7 @@ var AllMediaAnnotationStatuses = []MediaAnnotationStatus{
 }
 
 func ParseMediaAnnotationStatus(s string) (MediaAnnotationStatus, bool) {
-	switch MediaAnnotationStatus(s) {
-	case MediaAnnotationStatusOpen, MediaAnnotationStatusResolved:
-		return MediaAnnotationStatus(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMediaAnnotationStatuses)
 }
 
 func ParseMediaAnnotationStatusLoose(raw string) (MediaAnnotationStatus, bool) {
@@ -87,12 +77,7 @@ var AllMediaAnnotationSides = []MediaAnnotationSide{
 }
 
 func ParseMediaAnnotationSide(s string) (MediaAnnotationSide, bool) {
-	switch MediaAnnotationSide(s) {
-	case MediaAnnotationSideBefore, MediaAnnotationSideAfter:
-		return MediaAnnotationSide(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllMediaAnnotationSides)
 }
 
 func (s *MediaAnnotationSide) UnmarshalJSON(data []byte) error {
@@ -161,12 +146,7 @@ var AllReviewSyncDirections = []ReviewSyncDirection{
 }
 
 func ParseReviewSyncDirection(s string) (ReviewSyncDirection, bool) {
-	switch ReviewSyncDirection(s) {
-	case ReviewSyncDirectionDocToBase, ReviewSyncDirectionBaseToDoc:
-		return ReviewSyncDirection(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllReviewSyncDirections)
 }
 
 func (d *ReviewSyncDirection) UnmarshalJSON(data []byte) error {
@@ -265,12 +245,7 @@ var AllEmbedKinds = []EmbedKind{
 }
 
 func ParseEmbedKind(s string) (EmbedKind, bool) {
-	switch EmbedKind(s) {
-	case EmbedKindYoutube, EmbedKindBilibili, EmbedKindTwitter, EmbedKindGithub, EmbedKindFigma, EmbedKindWeb:
-		return EmbedKind(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllEmbedKinds)
 }
 
 func (k *EmbedKind) UnmarshalJSON(data []byte) error {
@@ -290,12 +265,7 @@ var AllEmbedDisplayModes = []EmbedDisplayMode{
 }
 
 func ParseEmbedDisplayMode(s string) (EmbedDisplayMode, bool) {
-	switch EmbedDisplayMode(s) {
-	case EmbedDisplayModeCard, EmbedDisplayModePlayer:
-		return EmbedDisplayMode(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllEmbedDisplayModes)
 }
 
 func (m *EmbedDisplayMode) UnmarshalJSON(data []byte) error {
@@ -349,12 +319,7 @@ var AllCalloutTones = []CalloutTone{
 }
 
 func ParseCalloutTone(s string) (CalloutTone, bool) {
-	switch CalloutTone(s) {
-	case CalloutToneInfo, CalloutToneTip, CalloutToneWarn, CalloutToneDanger, CalloutToneNote:
-		return CalloutTone(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCalloutTones)
 }
 
 func (t *CalloutTone) UnmarshalJSON(data []byte) error {
@@ -378,12 +343,7 @@ var AllKpiTones = []KpiTone{
 }
 
 func ParseKpiTone(s string) (KpiTone, bool) {
-	switch KpiTone(s) {
-	case KpiToneInfo, KpiToneOk, KpiToneWarn, KpiToneBad:
-		return KpiTone(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllKpiTones)
 }
 
 func (t *KpiTone) UnmarshalJSON(data []byte) error {

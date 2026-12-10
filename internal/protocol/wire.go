@@ -82,6 +82,14 @@ func (e *WireEnumParseError) Error() string {
 	return fmt.Sprintf("invalid %s value: %q", e.Type, e.Value)
 }
 
+// ParseWireEnum validates s against a closed set of allowed wire enum values.
+func ParseWireEnum[E ~string](s string, allowed []E) (E, bool) {
+	if slices.Contains(allowed, E(s)) {
+		return E(s), true
+	}
+	return "", false
+}
+
 // UnmarshalWireEnum decodes a JSON string and validates it through parse.
 func UnmarshalWireEnum[T ~string](data []byte, typeName string, parse func(string) (T, bool), dst *T) error {
 	var raw string
@@ -149,12 +157,7 @@ var AllCallers = []Caller{
 }
 
 func ParseCaller(s string) (Caller, bool) {
-	switch Caller(s) {
-	case CallerUser, CallerRemote, CallerOrchestrator, CallerSession:
-		return Caller(s), true
-	default:
-		return "", false
-	}
+	return ParseWireEnum(s, AllCallers)
 }
 
 func (c Caller) Valid() bool {
