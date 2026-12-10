@@ -308,132 +308,104 @@ func (o *CommandOutput) StderrLossy() string {
 	return s
 }
 
-type pipeResult struct {
-	data      []byte
+type boundedPipeWriter struct {
+	maxBytes  int
+	buf       bytes.Buffer
 	truncated bool
 }
 
-func readPipeBounded(r io.Reader, maxBytes int) pipeResult {
-	var buf bytes.Buffer
-	chunk := make([]byte, 4096)
-	truncated := false
-	for {
-		n, err := r.Read(chunk)
-		if n > 0 {
-			if maxBytes >= 0 {
-				rem := maxBytes - buf.Len()
-				if rem > 0 {
-					take := min(n, rem)
-					buf.Write(chunk[:take])
-				}
-				if n > rem {
-					truncated = true
-				}
-			} else {
-				buf.Write(chunk[:n])
-			}
-		}
-		if err != nil {
-			break
-		}
+func (w *boundedPipeWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
 	}
-	return pipeResult{data: buf.Bytes(), truncated: truncated}
+	if w.maxBytes < 0 {
+		_, _ = w.buf.Write(p)
+		return len(p), nil
+	}
+	rem := w.maxBytes - w.buf.Len()
+	if rem > 0 {
+		take := min(len(p), rem)
+		_, _ = w.buf.Write(p[:take])
+	}
+	if len(p) > rem {
+		w.truncated = true
+	}
+	return len(p), nil
 }
 
 // RunOutputWithTimeout runs cmd in its own process group with a hard timeout and optional byte cap per stream (maxBytes < 0 means unlimited).
 func RunOutputWithTimeout(ctx context.Context, cmd *exec.Cmd, timeout time.Duration, maxBytes int) (*CommandOutput, error) {
-	cmd.Stdin = nil
-	stdoutPipe, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	stderrPipe, err := cmd.StderrPipe()
-	if err != nil {
-		return nil, err
+	if cmd.Err != nil {
+		return nil, cmd.Err
 	}
-	if err := SpawnInProcessGroup(cmd); err != nil {
+
+	runCtx := ctx
+	var cancel context.CancelFunc
+	if timeout > 0 {
+		runCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+
+	runCmd := exec.CommandContext(runCtx, cmd.Path)
+	if len(cmd.Args) > 0 {
+		runCmd.Args = cmd.Args
+	}
+	runCmd.Dir = cmd.Dir
+	runCmd.Env = cmd.Env
+	runCmd.Stdin = cmd.Stdin
+	runCmd.ExtraFiles = cmd.ExtraFiles
+	if cmd.SysProcAttr != nil {
+		attr := *cmd.SysProcAttr
+		runCmd.SysProcAttr = &attr
+	}
+	configureProcessGroup(runCmd)
+
+	outBuf := &boundedPipeWriter{maxBytes: maxBytes}
+	errBuf := &boundedPipeWriter{maxBytes: maxBytes}
+	runCmd.Stdout = outBuf
+	runCmd.Stderr = errBuf
+	runCmd.Cancel = func() error {
+		if runCmd.Process == nil {
+			return nil
+		}
+		return cancelProcessGroup(runCmd.Process.Pid)
+	}
+	runCmd.WaitDelay = captureKillGrace
+
+	if err := runCmd.Start(); err != nil {
 		return nil, err
 	}
 	pid := 0
-	if cmd.Process != nil {
-		pid = cmd.Process.Pid
+	if runCmd.Process != nil {
+		pid = runCmd.Process.Pid
 	}
 
-	tasks := kitcore.NewTaskGroup(ctx)
-	defer tasks.Shutdown(captureKillGrace)
-	outCh := make(chan pipeResult, 1)
-	errCh := make(chan pipeResult, 1)
-	tasks.Go("oar.run_output.stdout", func(context.Context) { outCh <- readPipeBounded(stdoutPipe, maxBytes) })
-	tasks.Go("oar.run_output.stderr", func(context.Context) { errCh <- readPipeBounded(stderrPipe, maxBytes) })
-
-	waitCh := make(chan *os.ProcessState, 1)
-	waitErrCh := make(chan error, 1)
-	tasks.Go("oar.run_output.wait", func(context.Context) {
-		wErr := cmd.Wait()
-		if cmd.ProcessState != nil {
-			waitCh <- cmd.ProcessState
-			waitErrCh <- nil
-		} else {
-			waitCh <- nil
-			waitErrCh <- wErr
-		}
-	})
-
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-
-	drainPipe := func(ch <-chan pipeResult, grace time.Duration) pipeResult {
-		t := time.NewTimer(grace)
-		defer t.Stop()
-		select {
-		case res := <-ch:
-			return res
-		case <-t.C:
-			return pipeResult{}
-		}
-	}
-
-	select {
-	case ps := <-waitCh:
-		wErr := <-waitErrCh
-		if ps == nil && wErr != nil {
-			return nil, wErr
-		}
-		outRes := drainPipe(outCh, captureKillGrace)
-		errRes := drainPipe(errCh, captureKillGrace)
-		return &CommandOutput{
-			ProcessState:    ps,
-			Stdout:          outRes.data,
-			Stderr:          errRes.data,
-			StdoutTruncated: outRes.truncated,
-			StderrTruncated: errRes.truncated,
-			TimedOut:        false,
-		}, nil
-	case <-timer.C:
-		_ = ReapProcessGroup(ctx, cmd, waitCh, pid, captureKillGrace)
-		outRes := drainPipe(outCh, captureKillGrace)
-		errRes := drainPipe(errCh, captureKillGrace)
+	waitErr := runCmd.Wait()
+	if runCtx.Err() != nil {
+		ensureProcessGroupDead(pid)
 		return &CommandOutput{
 			ProcessState:    nil,
-			Stdout:          outRes.data,
-			Stderr:          errRes.data,
-			StdoutTruncated: outRes.truncated,
-			StderrTruncated: errRes.truncated,
-			TimedOut:        true,
-		}, nil
-	case <-ctx.Done():
-		_ = ReapProcessGroup(context.Background(), cmd, waitCh, pid, captureKillGrace)
-		outRes := drainPipe(outCh, captureKillGrace)
-		errRes := drainPipe(errCh, captureKillGrace)
-		return &CommandOutput{
-			ProcessState:    nil,
-			Stdout:          outRes.data,
-			Stderr:          errRes.data,
-			StdoutTruncated: outRes.truncated,
-			StderrTruncated: errRes.truncated,
+			Stdout:          append([]byte(nil), outBuf.buf.Bytes()...),
+			Stderr:          append([]byte(nil), errBuf.buf.Bytes()...),
+			StdoutTruncated: outBuf.truncated,
+			StderrTruncated: errBuf.truncated,
 			TimedOut:        true,
 		}, nil
 	}
+	if runCmd.ProcessState == nil && waitErr != nil {
+		return nil, waitErr
+	}
+	return &CommandOutput{
+		ProcessState:    runCmd.ProcessState,
+		Stdout:          append([]byte(nil), outBuf.buf.Bytes()...),
+		Stderr:          append([]byte(nil), errBuf.buf.Bytes()...),
+		StdoutTruncated: outBuf.truncated,
+		StderrTruncated: errBuf.truncated,
+		TimedOut:        false,
+	}, nil
 }
 
 // RunCapture runs binary with args and returns stdout if exit code is 0.

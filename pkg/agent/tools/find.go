@@ -68,32 +68,54 @@ func (f *Find) ExecuteTyped(ctx context.Context, args FindArgs, tctx *ToolContex
 		return TypedToolOutput[FindDetails]{}, NewToolInvalidInputError(fmt.Sprintf("invalid glob pattern: %v", err))
 	}
 
-	var root string
+	rawPath := "."
 	if args.Path != nil {
-		resolved, resErr := f.Workspace.ResolveConfined(*args.Path)
-		if resErr != nil {
-			return TypedToolOutput[FindDetails]{}, resErr
-		}
-		root = resolved
-	} else {
-		root = f.Workspace.Cwd
+		rawPath = *args.Path
 	}
 
-	info, err := os.Stat(root)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return TypedToolOutput[FindDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", root))
+	var (
+		osRoot   *os.Root
+		walkBase string
+		display  string
+		info     os.FileInfo
+	)
+	if f.Workspace.AllowOutside {
+		if args.Path != nil {
+			display = f.Workspace.Resolve(strings.TrimSpace(*args.Path))
+		} else {
+			display = f.Workspace.Cwd
 		}
-		return TypedToolOutput[FindDetails]{}, pathIOError(root, err)
+		walkBase = display
+		info, err = os.Stat(display)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return TypedToolOutput[FindDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+			}
+			return TypedToolOutput[FindDetails]{}, pathIOError(display, err)
+		}
+	} else {
+		var openErr error
+		osRoot, walkBase, display, openErr = f.Workspace.openConfined(rawPath)
+		if openErr != nil {
+			return TypedToolOutput[FindDetails]{}, openErr
+		}
+		defer func() { _ = osRoot.Close() }()
+		info, err = osRoot.Stat(walkBase)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return TypedToolOutput[FindDetails]{}, NewToolNotFoundError(fmt.Sprintf("%s: not found", display))
+			}
+			return TypedToolOutput[FindDetails]{}, f.Workspace.rootIOError(display, rawPath, err)
+		}
 	}
 	if !info.IsDir() {
-		return TypedToolOutput[FindDetails]{}, NewToolInvalidInputError(fmt.Sprintf("%s: not a directory", root))
+		return TypedToolOutput[FindDetails]{}, NewToolInvalidInputError(fmt.Sprintf("%s: not a directory", display))
 	}
 
 	var found []string
 	hitLimit := false
 
-	walkErr := walkGitIgnored(ctx, tctx, root, func(absPath, relSlash string) bool {
+	walkErr := walkGitIgnored(ctx, tctx, osRoot, walkBase, func(_, relSlash string) bool {
 		if matcher.match(relSlash) {
 			if len(found) >= maxResults {
 				hitLimit = true
@@ -364,8 +386,27 @@ func (r gitignoreRule) matches(relSlash string, isDir bool) bool {
 	return r.re.MatchString(base)
 }
 
-func parseGitignoreFile(path, baseRel string) []gitignoreRule {
-	raw, err := os.ReadFile(path)
+func readFileMaybeRoot(osRoot *os.Root, path string) ([]byte, error) {
+	if osRoot != nil {
+		return osRoot.ReadFile(path)
+	}
+	return os.ReadFile(path)
+}
+
+func readDirMaybeRoot(osRoot *os.Root, dir string) ([]os.DirEntry, error) {
+	if osRoot != nil {
+		f, err := osRoot.Open(dir)
+		if err != nil {
+			return nil, err
+		}
+		defer func() { _ = f.Close() }()
+		return f.ReadDir(-1)
+	}
+	return os.ReadDir(dir)
+}
+
+func parseGitignoreFile(osRoot *os.Root, path, baseRel string) []gitignoreRule {
+	raw, err := readFileMaybeRoot(osRoot, path)
 	if err != nil {
 		return nil
 	}
@@ -430,38 +471,40 @@ func isIgnoredByRules(rules []gitignoreRule, relSlash string, isDir bool) bool {
 	return ignored
 }
 
-// walkGitIgnored traverses root lexicographically, skipping .git and respecting .gitignore files
+// walkGitIgnored traverses baseDir lexicographically, skipping .git and respecting .gitignore files
 // (even without an initialized .git directory) without following symlinks.
-// Calling visit(absPath, relSlash) for each regular file; returning false stops the walk early.
-func walkGitIgnored(ctx context.Context, tctx *ToolContext, root string, visit func(absPath, relSlash string) bool) error {
+// When osRoot is non-nil, baseDir and visited filePath values are relative to osRoot.
+// Calling visit(filePath, relSlash) for each regular file; returning false stops the walk early.
+func walkGitIgnored(ctx context.Context, tctx *ToolContext, osRoot *os.Root, baseDir string, visit func(filePath, relSlash string) bool) error {
 	var initialRules []gitignoreRule
 	// Load .git/info/exclude if present at root.
-	initialRules = append(initialRules, parseGitignoreFile(filepath.Join(root, ".git", "info", "exclude"), "")...)
-	_, err := walkDirRec(ctx, tctx, root, "", initialRules, visit)
+	initialRules = append(initialRules, parseGitignoreFile(osRoot, filepath.Join(baseDir, ".git", "info", "exclude"), "")...)
+	_, err := walkDirRec(ctx, tctx, osRoot, baseDir, "", initialRules, visit)
 	return err
 }
 
 func walkDirRec(
 	ctx context.Context,
 	tctx *ToolContext,
-	absDir string,
+	osRoot *os.Root,
+	dirPath string,
 	relDir string,
 	parentRules []gitignoreRule,
-	visit func(absPath, relSlash string) bool,
+	visit func(filePath, relSlash string) bool,
 ) (bool, error) {
 	if isCancelled(ctx, tctx) {
 		return false, NewToolCancelledError()
 	}
 
 	rules := parentRules
-	if local := parseGitignoreFile(filepath.Join(absDir, ".gitignore"), relDir); len(local) > 0 {
+	if local := parseGitignoreFile(osRoot, filepath.Join(dirPath, ".gitignore"), relDir); len(local) > 0 {
 		combined := make([]gitignoreRule, 0, len(parentRules)+len(local))
 		combined = append(combined, parentRules...)
 		combined = append(combined, local...)
 		rules = combined
 	}
 
-	entries, err := os.ReadDir(absDir)
+	entries, err := readDirMaybeRoot(osRoot, dirPath)
 	if err != nil {
 		// Unreadable subdirectories are skipped cleanly, matching ignore::WalkBuilder.
 		return true, nil
@@ -490,16 +533,16 @@ func walkDirRec(
 		if isIgnoredByRules(rules, relSlash, isDir) {
 			continue
 		}
-		absPath := filepath.Join(absDir, name)
+		childPath := filepath.Join(dirPath, name)
 		if isDir {
-			cont, walkErr := walkDirRec(ctx, tctx, absPath, relSlash, rules, visit)
+			cont, walkErr := walkDirRec(ctx, tctx, osRoot, childPath, relSlash, rules, visit)
 			if walkErr != nil || !cont {
 				return false, walkErr
 			}
 			continue
 		}
 		if mode.IsRegular() {
-			if !visit(absPath, relSlash) {
+			if !visit(childPath, relSlash) {
 				return false, nil
 			}
 		}

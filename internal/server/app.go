@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -125,6 +126,11 @@ func (a *App) Close(ctx context.Context) error {
 				firstErr = err
 			}
 		}
+		if closer, ok := a.ports.Storage.(io.Closer); ok {
+			if err := closer.Close(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
 		if a.homeLock != nil {
 			if err := a.homeLock.Close(); err != nil && firstErr == nil {
 				firstErr = err
@@ -223,6 +229,9 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	})
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
+		if closer, ok := backend.(io.Closer); ok {
+			_ = closer.Close()
+		}
 		_ = sqlSvc.Close()
 		releaseLock()
 		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}

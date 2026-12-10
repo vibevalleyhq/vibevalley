@@ -54,13 +54,29 @@ func (e *EditFile) ExecuteTyped(ctx context.Context, args EditArgs, tctx *ToolCo
 		return TypedToolOutput[EditDetails]{}, NewToolInvalidInputError("old_text must not be empty")
 	}
 
-	path, err := e.Workspace.ResolveConfined(args.Path)
-	if err != nil {
-		return TypedToolOutput[EditDetails]{}, err
-	}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return TypedToolOutput[EditDetails]{}, pathIOError(path, err)
+	var (
+		root *os.Root
+		rel  string
+		path string
+		raw  []byte
+		err  error
+	)
+	if e.Workspace.AllowOutside {
+		path = e.Workspace.Resolve(strings.TrimSpace(args.Path))
+		raw, err = os.ReadFile(path)
+		if err != nil {
+			return TypedToolOutput[EditDetails]{}, pathIOError(path, err)
+		}
+	} else {
+		root, rel, path, err = e.Workspace.openConfined(args.Path)
+		if err != nil {
+			return TypedToolOutput[EditDetails]{}, err
+		}
+		defer func() { _ = root.Close() }()
+		raw, err = root.ReadFile(rel)
+		if err != nil {
+			return TypedToolOutput[EditDetails]{}, e.Workspace.rootIOError(path, args.Path, err)
+		}
 	}
 	text := string(raw)
 	matches := strings.Count(text, args.OldText)
@@ -82,7 +98,11 @@ func (e *EditFile) ExecuteTyped(ctx context.Context, args EditArgs, tctx *ToolCo
 		)
 	}
 
-	if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
+	if root != nil {
+		if err := root.WriteFile(rel, []byte(next), 0o644); err != nil {
+			return TypedToolOutput[EditDetails]{}, e.Workspace.rootIOError(path, args.Path, err)
+		}
+	} else if err := os.WriteFile(path, []byte(next), 0o644); err != nil {
 		return TypedToolOutput[EditDetails]{}, pathIOError(path, err)
 	}
 	return TypedOKWith(

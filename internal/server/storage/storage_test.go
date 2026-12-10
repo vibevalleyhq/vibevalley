@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 
@@ -20,9 +23,13 @@ func TestLocalAndMemoryBackends(t *testing.T) {
 	}{
 		{"memory", NewMemoryBackend(clk)},
 	}
-	local, err := Open(LocalConfig(t.TempDir()), clk)
+	localDir := t.TempDir()
+	local, err := Open(LocalConfig(localDir), clk)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if closer, ok := local.(io.Closer); ok {
+		defer func() { _ = closer.Close() }()
 	}
 	backends = append(backends, struct {
 		name string
@@ -72,5 +79,23 @@ func TestLocalAndMemoryBackends(t *testing.T) {
 	swept, err := SweepOlderThan(ctx, mem, "staging", time.Hour, clk)
 	if err != nil || swept != 1 {
 		t.Fatalf("expected 1 swept object, got %d %v", swept, err)
+	}
+
+	// LocalFSBackend rejects symlinks escaping its *os.Root.
+	if runtime.GOOS != "windows" {
+		outside := t.TempDir()
+		secret := filepath.Join(outside, "secret.txt")
+		if err := os.WriteFile(secret, []byte("secret"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(secret, filepath.Join(localDir, "escape.txt")); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, _, err := local.Get(ctx, "escape.txt"); err == nil {
+			t.Fatalf("expected LocalFSBackend.Get to reject escaping symlink")
+		}
+		if _, _, err := local.Head(ctx, "escape.txt"); err == nil {
+			t.Fatalf("expected LocalFSBackend.Head to reject escaping symlink")
+		}
 	}
 }

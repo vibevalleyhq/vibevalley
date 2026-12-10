@@ -567,6 +567,12 @@ func TestLibraryIdempotentRecordRemoveAndWorkspaceConfinement(t *testing.T) {
 	if _, err := lib2.Add(ctx, LibraryAddRequest{Path: &escPath}, AddedByAgent("coder", nil, workDir)); err == nil {
 		t.Fatalf("path traversal escape was allowed")
 	}
+	if err := os.Symlink(outsideFile, filepath.Join(workDir, "escape_link.txt")); err == nil {
+		linkPath := "escape_link.txt"
+		if _, err := lib2.Add(ctx, LibraryAddRequest{Path: &linkPath}, AddedByAgent("coder", nil, workDir)); err == nil {
+			t.Fatalf("symlink escape was allowed")
+		}
+	}
 	okPath := "notes.txt"
 	added, err := lib2.Add(ctx, LibraryAddRequest{Path: &okPath}, AddedByAgent("coder", nil, workDir))
 	if err != nil || added.Origin.Kind != LibraryOriginFetched || added.Attachment.Name != "notes.txt" {
