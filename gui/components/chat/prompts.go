@@ -10,6 +10,38 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
+var (
+	promptCardBaseStyle = style.Of(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Padding(12),
+		style.Gap(8),
+		style.Radius(10),
+		style.BorderWidth(1),
+	)
+	promptOptionBtnBaseStyle = style.Of(
+		style.Direction(style.Vertical),
+		style.Width(style.Percent(100)),
+		style.Padding(8, 10, 8, 10),
+		style.Gap(3),
+		style.Radius(7),
+		style.BorderWidth(1),
+		style.Cursor(style.CursorPointer),
+	)
+	promptDetailBoxBaseStyle = style.Of(
+		style.Width(style.Percent(100)),
+		style.Padding(8),
+		style.Radius(6),
+		style.BorderWidth(1),
+	)
+	promptKeycapBaseStyle = style.Of(
+		style.Padding(1, 5, 1, 5),
+		style.Radius(4),
+		style.BorderWidth(1),
+		style.NoShrink(true),
+	)
+)
+
 // PromptDockProps configures the docked Plan, Permission, and Ask-User Interaction area above Composer.
 type PromptDockProps struct {
 	Prompts               []PendingPrompt
@@ -232,296 +264,384 @@ func handlePromptDockKey(ev myui.KeyEvent, idx int, active PendingPrompt, props 
 	return false
 }
 
-// PlanCard renders an interactive plan-mode proposal card inside PromptDock.
+// PlanReviewCardProps configures the pre-execution PlanReviewCard (both inside PromptDock and standalone).
+type PlanReviewCardProps struct {
+	RequestID          string
+	Title              string
+	Summary            string
+	Plan               string
+	Steps              []PlanStep
+	Approved           bool
+	Error              string
+	RevisionSig        *myui.Signal[string]
+	ApproveLabel       string
+	ReviseLabel        string
+	Zh                 bool
+	RenderPlanMarkdown func(requestID, markdown string)
+	OnApprove          func() bool
+	OnRevise           func(revision string) bool
+}
+
+// PlanReviewCard renders a pre-execution plan review card with rendered markdown or vertical-spine
+// steps, inline revision input, keyboard hints, and Approve & Execute / Revise actions.
+// Preserves labels: chat-plan-*, chat-plan-body-*, chat-plan-words-*, chat-plan-keep-*, chat-plan-approve-*.
+func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
+	reqID := props.RequestID
+	if reqID == "" {
+		reqID = "standalone"
+	}
+	planSig := props.RevisionSig
+	if planSig == nil {
+		planSig = myui.NewSignal("")
+	}
+	title := props.Title
+	if title == "" {
+		title = locales.ChatProposedPlan()
+	}
+	approveLbl := props.ApproveLabel
+	if approveLbl == "" {
+		approveLbl = locales.ChatApprovePlan()
+	}
+	reviseLbl := props.ReviseLabel
+	if reviseLbl == "" {
+		reviseLbl = locales.ChatKeepPlanning()
+	}
+	keepPlanning := func() {
+		words := strings.TrimSpace(planSig.Get())
+		if props.OnRevise != nil && props.OnRevise(words) {
+			planSig.Set("")
+		}
+	}
+	borderCol, tagTone := p.Wheat, design.TagToneWait
+	if props.Approved {
+		borderCol, tagTone = p.Leaf, design.TagToneOk
+	}
+
+	myui.Column().
+		Label("chat-plan-"+reqID).
+		BaseStyle(promptCardBaseStyle, style.Gap(10), style.Background(p.Elevated), style.BorderColor(borderCol), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
+		Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+				design.TagWithIcon("log", title, tagTone, p)
+				if props.Summary != "" {
+					design.Text(props.Summary, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
+				} else {
+					agentSpacer()
+				}
+				if props.Approved {
+					design.TagWithIcon("check", pickLoc(props.Zh, "已批准", "Approved"), design.TagToneOk, p)
+				} else if len(props.Steps) > 0 {
+					agentCaption(fmt.Sprintf("%d %s", len(props.Steps), pickLoc(props.Zh, "步", "steps")), p.Muted)
+				}
+			})
+			if props.Plan != "" || props.RenderPlanMarkdown != nil || len(props.Steps) > 0 {
+				myui.Box().
+					Label("chat-plan-body-"+reqID).
+					Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Padding(4, 4, 4, 4)).
+					Children(func() {
+						if props.RenderPlanMarkdown != nil && props.Plan != "" {
+							props.RenderPlanMarkdown(reqID, props.Plan)
+						} else if len(props.Steps) > 0 {
+							myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+								for i, st := range props.Steps {
+									agentFlowPlanRow(i, st, i == len(props.Steps)-1, p)
+								}
+							})
+						} else {
+							design.Text(props.Plan, design.RoleBody, p, style.LineHeight(1.5)).Selectable()
+						}
+					})
+			}
+			if props.Error != "" {
+				renderPromptError(p, props.Error)
+			}
+			if !props.Approved {
+				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
+					inp := design.TextField(planSig, locales.ChatAskForRevisions(), p)
+					inp.Label("chat-plan-words-" + reqID).Style(style.Grow(1))
+					inp.OnSubmit(keepPlanning)
+					design.ActionButton(reviseLbl, design.ButtonSecondary, p).
+						Label("chat-plan-keep-" + reqID).
+						OnClick(keepPlanning)
+					design.ActionButtonWithIcon("play", approveLbl, design.ButtonPrimary, p).
+						Label("chat-plan-approve-" + reqID).
+						OnClick(func() {
+							if props.OnApprove != nil {
+								props.OnApprove()
+							}
+						})
+				})
+				hint := pickLoc(props.Zh, "Enter 批准方案 · Esc 继续修改", "Enter Approve · Esc Revise")
+				design.Text(hint, design.RoleCaption, p)
+			}
+		})
+}
+
+// PlanCard renders an interactive plan-mode proposal card inside PromptDock by forwarding to PlanReviewCard.
 func PlanCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
 	var planSig *myui.Signal[string]
 	if props.PromptInputSignal != nil {
 		planSig = props.PromptInputSignal("plan", req.RequestID)
-	} else {
-		planSig = myui.NewSignal("")
 	}
 	errText := ""
 	if props.PromptError != nil {
 		errText = props.PromptError(req.RequestID)
 	}
-	keepPlanning := func() {
-		words := strings.TrimSpace(planSig.Get())
-		if props.OnRespondPlan != nil && props.OnRespondPlan(req, false, words) {
-			planSig.Set("")
-		}
-	}
-
-	myui.Column().
-		Label("chat-plan-"+req.RequestID).
-		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(10), style.Radius(10), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Wheat), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
-		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				design.TagWithIcon("log", locales.ChatProposedPlan(), design.TagToneWait, p)
-				design.Text(req.Summary, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
-			})
-			myui.Box().
-				Label("chat-plan-body-"+req.RequestID).
-				Style(style.Width(style.Percent(100)), style.MaxHeight(260), style.Overflow(style.Scroll), style.Padding(4, 4, 4, 4)).
-				Children(func() {
-					if props.RenderPlanMarkdown != nil {
-						props.RenderPlanMarkdown(req.RequestID, req.Plan)
-					} else {
-						design.Text(req.Plan, design.RoleBody, p, style.LineHeight(1.5)).Selectable()
-					}
-				})
-			if errText != "" {
-				renderPromptError(p, errText)
+	PlanReviewCard(p, PlanReviewCardProps{
+		RequestID:          req.RequestID,
+		Summary:            req.Summary,
+		Plan:               req.Plan,
+		Error:              errText,
+		RevisionSig:        planSig,
+		Zh:                 props.Zh,
+		RenderPlanMarkdown: props.RenderPlanMarkdown,
+		OnApprove: func() bool {
+			if props.OnRespondPlan != nil {
+				return props.OnRespondPlan(req, true, "")
 			}
-			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-				inp := design.TextField(planSig, locales.ChatAskForRevisions(), p)
-				inp.Label("chat-plan-words-" + req.RequestID).Style(style.Grow(1))
-				inp.OnSubmit(keepPlanning)
-				design.ActionButton(locales.ChatKeepPlanning(), design.ButtonSecondary, p).
-					Label("chat-plan-keep-" + req.RequestID).
-					OnClick(keepPlanning)
-				design.ActionButton(locales.ChatApprovePlan(), design.ButtonPrimary, p).
-					Label("chat-plan-approve-" + req.RequestID).
-					OnClick(func() {
-						if props.OnRespondPlan != nil {
-							props.OnRespondPlan(req, true, "")
-						}
-					})
-			})
-			hint := pickLoc(props.Zh, "Enter 批准方案 · Esc 继续修改", "Enter Approve · Esc Keep planning")
-			design.Text(hint, design.RoleCaption, p)
-		})
+			return false
+		},
+		OnRevise: func(revision string) bool {
+			if props.OnRespondPlan != nil {
+				return props.OnRespondPlan(req, false, revision)
+			}
+			return false
+		},
+	})
 }
 
-// PermissionCard renders an interactive tool permission approval card inside PromptDock.
-func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
-	risk := ClassifyPermissionRisk(req.Tool, req.Summary, req.Input)
-	borderCol, riskTone, riskLabel := p.Wheat, design.TagToneWait, locales.ChatPermission()
-	if risk == "high" {
-		borderCol, riskTone, riskLabel = p.Berry, design.TagToneBad, locales.ChatHighRisk()
+// ToolApprovalCardProps configures the risk-graded ToolApprovalCard (both inside PromptDock and standalone).
+type ToolApprovalCardProps struct {
+	RequestID      string
+	Tool           string
+	Summary        string
+	Input          string
+	FallbackText   string
+	Risk           RiskLevel
+	Reason         string
+	Error          string
+	DetailExpanded bool
+	DetailCopied   bool
+	DenyReasonSig  *myui.Signal[string]
+	Zh             bool
+	OnToggleExpand func()
+	OnCopyDetail   func(detail string)
+	OnRespond      func(decision string, reason string) bool
+}
+
+// ToolApprovalCard renders a risk-graded tool authorization card (Low / Medium / High risk)
+// with danger-tinted border on high-risk commands, monospace command/scope block, optional
+// deny-reason input, and Allow Once (Y) / Always Allow (A) / Deny (N) actions.
+// Preserves labels: chat-permission-*, chat-perm-*.
+func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
+	reqID := props.RequestID
+	if reqID == "" {
+		reqID = "standalone"
 	}
-	detail := firstNonEmpty(req.Input, req.FallbackText)
-	var denySig *myui.Signal[string]
-	if props.PromptInputSignal != nil {
-		denySig = props.PromptInputSignal("perm_deny", req.RequestID)
-	} else {
+	risk := props.Risk
+	if risk == "" {
+		switch ClassifyPermissionRisk(props.Tool, props.Summary, props.Input) {
+		case "high":
+			risk = RiskHigh
+		case "low":
+			risk = RiskLow
+		default:
+			risk = RiskMedium
+		}
+	}
+	cardBg, borderCol, riskTone, riskIcon, riskLabel := p.Elevated, p.Wheat, design.TagToneWait, "lock", pickLoc(props.Zh, "中风险 · "+locales.ChatPermission(), "Medium risk")
+	switch risk {
+	case RiskLow:
+		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.Elevated, p.LineStrong, design.TagToneOk, "check", pickLoc(props.Zh, "低风险", "Low risk")
+	case RiskHigh:
+		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.BadSoft, p.Berry, design.TagToneBad, "warn", locales.ChatHighRisk()
+	}
+
+	detail := firstNonEmpty(props.Input, props.FallbackText)
+	denySig := props.DenyReasonSig
+	if denySig == nil {
 		denySig = myui.NewSignal("")
-	}
-	detailExpanded := props.IsDetailExpanded != nil && props.IsDetailExpanded(req.RequestID)
-	copied := props.IsDetailCopied != nil && props.IsDetailCopied(req.RequestID)
-	errText := ""
-	if props.PromptError != nil {
-		errText = props.PromptError(req.RequestID)
 	}
 	isLongDetail := len([]rune(detail)) > 320 || strings.Count(detail, "\n") >= 6
 	shownDetail := detail
-	if isLongDetail && !detailExpanded {
+	if isLongDetail && !props.DetailExpanded {
 		shownDetail = TruncateRunes(detail, 320)
+	}
+	scopeText := FormatPermissionScope(props.Tool, props.Summary, props.Input)
+	denyWithReason := func() {
+		reason := strings.TrimSpace(denySig.Get())
+		if props.OnRespond != nil && props.OnRespond("deny", reason) {
+			denySig.Set("")
+		}
+	}
+	allowTone := design.ButtonPrimary
+	if risk == RiskHigh {
+		allowTone = design.ButtonDanger
 	}
 
 	myui.Column().
-		Label("chat-permission-"+req.RequestID).
-		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8), style.Radius(10), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(borderCol), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
+		Label("chat-permission-"+reqID).
+		BaseStyle(promptCardBaseStyle, style.Background(cardBg), style.BorderColor(borderCol), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-				design.TagWithIcon("lock", riskLabel, riskTone, p)
-				design.Text(FormatPermissionScope(req.Tool, req.Summary, req.Input), design.RoleCode, p, style.Grow(1), style.MinWidth(0))
+				design.TagWithIcon(riskIcon, riskLabel, riskTone, p)
+				design.Text(scopeText, design.RoleCode, p, style.Grow(1), style.MinWidth(0))
 				if detail != "" && props.OnCopyDetail != nil {
 					copyIcon := "copy"
-					if copied {
+					if props.DetailCopied {
 						copyIcon = "check"
 					}
 					design.CompactIconButton(copyIcon, locales.ChatCopy(), design.CompactToneDefault, p).
-						Label("chat-perm-copy-" + req.RequestID).
-						OnClick(func() { props.OnCopyDetail(req.RequestID, detail) })
+						Label("chat-perm-copy-" + reqID).
+						OnClick(func() { props.OnCopyDetail(detail) })
 				}
 			})
+			if props.Reason != "" {
+				reasonCol := p.Muted
+				if risk == RiskHigh {
+					reasonCol = p.Berry
+				} else if risk == RiskMedium {
+					reasonCol = p.WarnInk
+				}
+				design.Text(props.Reason, design.RoleCaption, p, style.TextColor(reasonCol))
+			}
 			if detail != "" {
-				boxStyle := []style.Attr{style.Width(style.Percent(100)), style.Padding(8), style.Radius(6), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)}
-				if detailExpanded {
+				boxStyle := []style.Attr{promptDetailBoxBaseStyle, style.Background(p.Side), style.BorderColor(p.Line)}
+				if props.DetailExpanded {
 					boxStyle = append(boxStyle, style.MaxHeight(220), style.Overflow(style.Scroll))
 				}
 				myui.Column().Style(boxStyle...).Children(func() {
 					design.Text(shownDetail, design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
-					if isLongDetail && props.OnToggleDetailExpand != nil {
+					if isLongDetail && props.OnToggleExpand != nil {
 						toggleLbl := pickLoc(props.Zh, "展开完整命令", "Show full command")
-						if detailExpanded {
+						if props.DetailExpanded {
 							toggleLbl = pickLoc(props.Zh, "收起", "Collapse")
 						}
 						myui.ButtonBase().
-							Label("chat-perm-expand-"+req.RequestID).
+							Label("chat-perm-expand-"+reqID).
 							Style(style.Padding(3, 6, 2, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
-							OnClick(func() { props.OnToggleDetailExpand(req.RequestID) }).
+							OnClick(props.OnToggleExpand).
 							Children(func() {
 								design.Text(toggleLbl, design.RoleCaption, p, style.TextColor(p.Accent))
 							})
 					}
 				})
 			}
-			if errText != "" {
-				renderPromptError(p, errText)
-			}
-			denyWithReason := func() {
-				reason := strings.TrimSpace(denySig.Get())
-				if props.OnRespondPermission != nil && props.OnRespondPermission(req, "deny", reason) {
-					denySig.Set("")
-				}
+			if props.Error != "" {
+				renderPromptError(p, props.Error)
 			}
 			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-				design.ActionButton(locales.ChatAllowOnce(), design.ButtonPrimary, p).
-					Label("chat-perm-allow-once-" + req.RequestID).
+				design.ActionButton(locales.ChatAllowOnce(), allowTone, p).
+					Label("chat-perm-allow-once-" + reqID).
 					OnClick(func() {
-						if props.OnRespondPermission != nil {
-							props.OnRespondPermission(req, "allow_once", "")
+						if props.OnRespond != nil {
+							props.OnRespond("allow_once", "")
 						}
 					})
 				renderKeycapPill(p, "Y")
 				design.ActionButton(locales.ChatAllowAlways(), design.ButtonSecondary, p).
-					Label("chat-perm-allow-always-" + req.RequestID).
+					Label("chat-perm-allow-always-" + reqID).
 					OnClick(func() {
-						if props.OnRespondPermission != nil {
-							props.OnRespondPermission(req, "allow_always", "")
+						if props.OnRespond != nil {
+							props.OnRespond("allow_always", "")
 						}
 					})
 				renderKeycapPill(p, "A")
 				design.ActionButton(locales.ChatDeny(), design.ButtonDanger, p).
-					Label("chat-perm-deny-" + req.RequestID).
+					Label("chat-perm-deny-" + reqID).
 					OnClick(denyWithReason)
 				renderKeycapPill(p, "N")
 				denyInp := design.TextField(denySig, pickLoc(props.Zh, "拒绝时可附原因（可选）...", "Optional reason if denying..."), p)
-				denyInp.Label("chat-perm-deny-reason-"+req.RequestID).Style(style.Grow(1), style.MinWidth(100))
+				denyInp.Label("chat-perm-deny-reason-"+reqID).Style(style.Grow(1), style.MinWidth(100))
 				denyInp.OnSubmit(denyWithReason)
 			})
 			design.Text(pickLoc(props.Zh, "Y 本次允许 · A 总是允许 · N/Esc 拒绝", "Y Allow once · A Allow always · N/Esc Deny"), design.RoleCaption, p)
 		})
 }
 
-// InteractionCard renders an interactive single/multi-select question card inside PromptDock.
-func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockProps) {
-	var replySig *myui.Signal[string]
+// PermissionCard renders an interactive tool permission approval card inside PromptDock by forwarding to ToolApprovalCard.
+func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProps) {
+	var denySig *myui.Signal[string]
 	if props.PromptInputSignal != nil {
-		replySig = props.PromptInputSignal("interaction", req.RequestID)
-	} else {
-		replySig = myui.NewSignal("")
-	}
-	picked := map[string]bool{}
-	var rawChoices map[string]bool
-	if props.InteractionChoices != nil {
-		rawChoices = props.InteractionChoices(req.RequestID)
-		for k, v := range rawChoices {
-			if v {
-				picked[k] = true
-			}
-		}
-	}
-	if len(picked) == 0 && !req.MultiSelect && len(req.Options) > 0 && rawChoices == nil {
-		picked[req.Options[0].ID] = true
+		denySig = props.PromptInputSignal("perm_deny", req.RequestID)
 	}
 	errText := ""
 	if props.PromptError != nil {
 		errText = props.PromptError(req.RequestID)
 	}
-	header := req.Header
-	if header == "" {
-		header = locales.ChatQuestion()
+	var onToggle func()
+	if props.OnToggleDetailExpand != nil {
+		onToggle = func() { props.OnToggleDetailExpand(req.RequestID) }
 	}
-	submitCurrent := func() {
-		if props.OnSubmitInteraction != nil {
-			props.OnSubmitInteraction(req, picked)
-		}
+	var onCopy func(string)
+	if props.OnCopyDetail != nil {
+		onCopy = func(detail string) { props.OnCopyDetail(req.RequestID, detail) }
 	}
+	ToolApprovalCard(p, ToolApprovalCardProps{
+		RequestID:      req.RequestID,
+		Tool:           req.Tool,
+		Summary:        req.Summary,
+		Input:          req.Input,
+		FallbackText:   req.FallbackText,
+		Error:          errText,
+		DetailExpanded: props.IsDetailExpanded != nil && props.IsDetailExpanded(req.RequestID),
+		DetailCopied:   props.IsDetailCopied != nil && props.IsDetailCopied(req.RequestID),
+		DenyReasonSig:  denySig,
+		Zh:             props.Zh,
+		OnToggleExpand: onToggle,
+		OnCopyDetail:   onCopy,
+		OnRespond: func(decision, reason string) bool {
+			if props.OnRespondPermission != nil {
+				return props.OnRespondPermission(req, decision, reason)
+			}
+			return false
+		},
+	})
+}
 
-	myui.Column().
-		Label("chat-interaction-"+req.RequestID).
-		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(8), style.Radius(10), style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Water), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
-		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				design.TagWithIcon("chat", header, design.TagToneInfo, p)
-				if req.MultiSelect {
-					design.Text(locales.ChatMultiSelect(), design.RoleCaption, p)
-				}
-			})
-			design.Text(req.Question, design.RoleHeading, p)
-			if len(req.Options) > 0 {
-				myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
-					for idx, opt := range req.Options {
-						o := opt
-						bg, border, icon, iconCol := p.Page, p.Line, "choose", p.Muted
-						if picked[o.ID] {
-							bg, border, icon, iconCol = p.OkSoft, p.Accent, "ticked", p.Accent
-						}
-						myui.ButtonBase().
-							Label("chat-interaction-option-"+o.ID).
-							Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.Padding(7, 10, 7, 10), style.Gap(3), style.Radius(7), style.Background(bg), style.BorderWidth(1), style.BorderColor(border), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-							OnClick(func() {
-								if props.OnToggleOption != nil {
-									props.OnToggleOption(req, o.ID)
-								}
-							}).
-							Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-									design.Icon(icon, 12, iconCol)
-									design.Text(o.Label, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
-									if idx < 9 {
-										myui.Textf("%d", idx+1).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
-									}
-								})
-								if o.Description != "" {
-									design.Text(o.Description, design.RoleMuted, p)
-								}
-								if strings.TrimSpace(o.Warning) != "" {
-									myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Padding(3, 6, 3, 6), style.Radius(5), style.Background(p.WarnSoft)).Children(func() {
-										design.Icon("warn", 11, p.WarnInk)
-										design.Text(strings.TrimSpace(o.Warning), design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0))
-									})
-								}
-							})
-					}
-				})
+// InteractionCard renders an interactive single/multi-select question card inside PromptDock by forwarding to AskUserCard.
+func InteractionCard(p design.Palette, req InteractionPrompt, props PromptDockProps) {
+	var replySig *myui.Signal[string]
+	if props.PromptInputSignal != nil {
+		replySig = props.PromptInputSignal("interaction", req.RequestID)
+	}
+	var rawChoices map[string]bool
+	if props.InteractionChoices != nil {
+		rawChoices = props.InteractionChoices(req.RequestID)
+	}
+	errText := ""
+	if props.PromptError != nil {
+		errText = props.PromptError(req.RequestID)
+	}
+	AskUserCard(p, AskUserCardProps{
+		RequestID:      req.RequestID,
+		Header:         req.Header,
+		Question:       req.Question,
+		MultiSelect:    req.MultiSelect,
+		AllowCustom:    req.AllowCustom,
+		Options:        req.Options,
+		Picked:         rawChoices,
+		CustomInputSig: replySig,
+		Error:          errText,
+		Zh:             props.Zh,
+		OnToggleOption: func(optionID string) {
+			if props.OnToggleOption != nil {
+				props.OnToggleOption(req, optionID)
 			}
-			if errText != "" {
-				renderPromptError(p, errText)
+		},
+		OnSubmit: func(picked map[string]bool, _ string) bool {
+			if props.OnSubmitInteraction != nil {
+				return props.OnSubmitInteraction(req, picked)
 			}
-			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-				if req.AllowCustom || len(req.Options) == 0 {
-					inp := design.TextField(replySig, locales.ChatCustomAnswer(), p)
-					inp.Label("chat-interaction-input-" + req.RequestID).Style(style.Grow(1))
-					inp.OnSubmit(submitCurrent)
-				} else {
-					myui.Box().Style(style.Grow(1))
-				}
-				design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).
-					Label("chat-interaction-cancel-" + req.RequestID).
-					OnClick(func() {
-						if props.OnCancelInteraction != nil {
-							props.OnCancelInteraction(req)
-						}
-					})
-				myui.Dynamic(func() {
-					customText := strings.TrimSpace(replySig.Get())
-					canSubmit := len(picked) > 0 || customText != ""
-					btn := design.ActionButton(locales.ChatSubmit(), design.ButtonPrimary, p).
-						Label("chat-interaction-submit-" + req.RequestID)
-					if !canSubmit {
-						btn.AccessDisabled(true).Style(style.Background(p.Hover), style.BorderColor(p.Line), style.TextColor(p.Faint), style.Cursor(style.CursorDefault))
-					} else {
-						btn.OnClick(submitCurrent)
-					}
-				})
-			})
-			myui.Dynamic(func() {
-				customText := strings.TrimSpace(replySig.Get())
-				var caption string
-				switch {
-				case customText != "" && len(picked) > 0:
-					caption = pickLoc(props.Zh, "将提交自定义回答（点击选项可切回选项）", "Will submit custom answer (click an option to switch back)")
-				case len(req.Options) > 0:
-					caption = pickLoc(props.Zh, "1-9 快速选择 · Enter 提交 · Esc 取消", "1-9 Select · Enter Submit · Esc Cancel")
-				default:
-					caption = pickLoc(props.Zh, "Enter 提交 · Esc 取消", "Enter Submit · Esc Cancel")
-				}
-				design.Text(caption, design.RoleCaption, p)
-			})
-		})
+			return false
+		},
+		OnSkip: func() bool {
+			if props.OnCancelInteraction != nil {
+				return props.OnCancelInteraction(req)
+			}
+			return false
+		},
+	})
 }
 
 func renderPromptError(p design.Palette, msg string) {
@@ -535,7 +655,7 @@ func renderPromptError(p design.Palette, msg string) {
 
 func renderKeycapPill(p design.Palette, keyText string) {
 	myui.Box().
-		Style(style.Padding(1, 5, 1, 5), style.Radius(4), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.LineStrong), style.NoShrink(true)).
+		BaseStyle(promptKeycapBaseStyle, style.Background(p.Side), style.BorderColor(p.LineStrong)).
 		Children(func() {
 			myui.Text(keyText).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted), style.SingleLine(true))
 		})
