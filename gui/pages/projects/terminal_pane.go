@@ -64,108 +64,28 @@ func renderProjectTerminalPane(
 		Label("projects-terminal-pane").
 		Style(style.Grow(1), style.MinHeight(0), style.Padding(8), style.Gap(6), style.Background(p.Page)).
 		Children(func() {
-			// Toolbar reacts to s.Rev/pg.rev independently of the search bar and Ghostty terminal view.
+			// Bind terminal link navigation without rendering a redundant top toolbar.
 			myui.Dynamic(func() {
-				repo, termID, ptyHandle := resolveActiveTerm()
-				if repo == nil {
+				repo, _, ptyHandle := resolveActiveTerm()
+				if repo == nil || ptyHandle == nil {
 					return
 				}
-				alive := ptyHandle != nil && ptyHandle.IsAlive()
-				cwd := repo.ActiveWorktree
-				if ptyHandle != nil && ptyHandle.CWD() != "" {
-					cwd = ptyHandle.CWD()
-				}
-				dotCol := p.Leaf
-				if !alive {
-					dotCol = p.Berry
-				}
-
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.NoShrink(true)).Children(func() {
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(5), style.Overflow(style.Clip)).Children(func() {
-						design.StatusDot(6, dotCol)
-						design.MiddlePathText(cwd,
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Font(design.DefaultTypography.Mono),
-							style.FontSize(11),
-							style.TextColor(p.Muted),
-							style.Overflow(style.Clip),
-						)
-					})
-					myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-						design.IconButton("search", locales.ProjectsSearchTerminal(), ptyHandle != nil && ptyHandle.SearchOpen(), p).
-							Label("projects-term-search-toggle").
-							OnClick(func() {
-								if ptyHandle == nil {
-									return
-								}
-								open := ptyHandle.ToggleSearchOpen()
-								if !open {
-									ptyHandle.EndSearch()
-								}
-								pg.bumpDomains(s, DomainRightHub)
-							})
-						design.ActionButton("Ctrl+C", design.ButtonSecondary, p).
-							Label("projects-term-ctrlc").
-							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() {
-								if ptyHandle != nil {
-									_ = ptyHandle.WriteInput([]byte{0x03})
-								}
-							})
-						design.ActionButton(locales.ProjectsClear(), design.ButtonSecondary, p).
-							Label("projects-term-clear").
-							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() {
-								if ptyHandle != nil && !ptyHandle.ClearScreen() {
-									_ = ptyHandle.WriteInput([]byte("clear\r"))
-								}
-							})
-						design.ActionButton(locales.ProjectsRestart(), design.ButtonSecondary, p).
-							Label("projects-term-restart").
-							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() {
-								wt := repo.ActiveWorktree
-								if wt == "" {
-									wt = repo.Path
-								}
-								pg.mu.Lock()
-								pg.closePTYLocked(termID)
-								pg.ensurePTYLocked(s, termID, wt, p.Terminal)
-								pg.mu.Unlock()
-								pg.bumpDomains(s, DomainRightHub)
-							})
-						design.IconButton("close", locales.CommonClose(), false, p).
-							Label("projects-term-close").
-							OnClick(func() {
-								pg.closeRightTerminal(s, termID)
-								pg.mu.Lock()
-								if pg.ActiveRightTab == RightTabTerminal {
-									pg.ActiveRightTab = RightTabFiles
-								}
-								pg.mu.Unlock()
-								pg.bumpDomains(s, DomainRightHub)
-							})
-					})
-				})
-				if ptyHandle != nil {
-					activeRepo := repo
-					activeHandle := ptyHandle
-					wt := activeRepo.ActiveWorktree
-					repoPath := activeRepo.Path
-					activeHandle.SetOpenLink(func(link string) bool {
-						res, ok := shell.ResolveTerminalFileLink(link, activeHandle.CWD(), wt, repoPath)
-						if !ok {
-							return false
-						}
-						if res.IsDir {
-							_ = platform.RevealInFileManager(res.AbsPath)
-							return true
-						}
-						pg.openFileInPrimarySource(s, activeRepo, res.TargetWithLine())
+				activeRepo := repo
+				activeHandle := ptyHandle
+				wt := activeRepo.ActiveWorktree
+				repoPath := activeRepo.Path
+				activeHandle.SetOpenLink(func(link string) bool {
+					res, ok := shell.ResolveTerminalFileLink(link, activeHandle.CWD(), wt, repoPath)
+					if !ok {
+						return false
+					}
+					if res.IsDir {
+						_ = platform.RevealInFileManager(res.AbsPath)
 						return true
-					})
-				}
+					}
+					pg.openFileInPrimarySource(s, activeRepo, res.TargetWithLine())
+					return true
+				})
 			})
 
 			// Terminal search bar is mounted via DynamicOn keyed on (termID, open) so TextInput stays retained while open.

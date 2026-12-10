@@ -303,27 +303,6 @@ func (pg *Page) openNewRightTerminal(p design.Palette, s *shell.Shell, repo *Rep
 	pg.openOrFocusRightTerminal(p, s, repo)
 }
 
-func (pg *Page) closeRightTerminal(s *shell.Shell, termID string) {
-	pg.mu.Lock()
-	pg.closePTYLocked(termID)
-	next := make([]RightTerminalTab, 0, len(pg.RightTerminals))
-	for _, rt := range pg.RightTerminals {
-		if rt.TermID != termID {
-			next = append(next, rt)
-		}
-	}
-	pg.RightTerminals = next
-	if pg.ActiveRightTermID == termID {
-		if len(next) > 0 {
-			pg.ActiveRightTermID = next[len(next)-1].TermID
-		} else {
-			pg.ActiveRightTermID = ""
-		}
-	}
-	pg.mu.Unlock()
-	pg.bumpDomains(s, DomainRightHub)
-}
-
 func (pg *Page) closeOpenRightFile(s *shell.Shell, path string) {
 	pg.mu.Lock()
 	next := make([]RightOpenFile, 0, len(pg.OpenFiles))

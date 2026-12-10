@@ -33,27 +33,6 @@ func renderChatContextTelemetryDock(p design.Palette, s *shell.Shell, pg *Page) 
 	})
 }
 
-func renderTopBarContextPctPill(p design.Palette, s *shell.Shell, pg *Page, activeRepo *RepoEntry) {
-	if activeRepo == nil {
-		return
-	}
-	sid := ""
-	if sw := activeRepo.Layout.ActiveSessionPtr(); sw != nil {
-		sid = sw.SessionID()
-	}
-	if sid == "" {
-		return
-	}
-	tel := pg.sessionDerivedByID(sid).telemetry
-	zh := s != nil && s.Locale == protocol.LocaleZh
-	chat.ContextPctPill(p, tel, zh, func() {
-		pg.mu.Lock()
-		pg.TelemetryOpen = !pg.TelemetryOpen
-		pg.mu.Unlock()
-		pg.bumpDomains(s, DomainComposer)
-	})
-}
-
 func (pg *Page) respondPermissionOptimistic(s *shell.Shell, sessionID string, req protocol.SessionPermissionRequest, decision protocol.SessionPermissionDecision, reason string) bool {
 	recordOptimisticPermission(pg, sessionID, req, decision)
 	ok := pg.respondPermissionRPC(s, sessionID, req.RequestId, decision, reason)

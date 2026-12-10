@@ -184,6 +184,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 		}
 		win := app.Host.OpenMainWindow(cfg)
 		app.MainWindow.Store(win)
+		app.Shell.FlushPendingWake()
 		if win != nil && app.Menu != nil {
 			win.SetMenu(app.Menu)
 		}

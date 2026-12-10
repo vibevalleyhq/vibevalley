@@ -62,6 +62,37 @@ func TestShellOpeningToWorkbenchNavigationAndShortcuts(t *testing.T) {
 	}
 }
 
+func TestShellOpeningExitsWhenBridgeReadyBeforeMainWindow(t *testing.T) {
+	b := bridge.NewBridge(nil)
+	sh := shell.NewShell(b, platform.NewHost(), false)
+	b.SetOnWakeSlice(func(mask protocol.SliceMask) {
+		sh.WakeSliceFromBackground(mask)
+	})
+
+	// Simulate AsyncBoot finishing before Host.OpenMainWindow creates MainWindow.
+	b.ApplyBundle(protocol.SliceMaskAll, protocol.SliceBundle{
+		Board:    protocol.BoardSlice{Seq: 7},
+		Sessions: protocol.SessionsSlice{Seq: 9},
+	})
+	b.SetStatus(bridge.ConnReady, "")
+
+	// Mounting Shell.View() must replay latched wakeups and exit OpeningView on the first frame.
+	tester := myui.NewTester(sh.View, 1024, 680)
+	tester.Frame()
+	if sh.OpeningVisible {
+		t.Fatalf("expected OpeningVisible=false when Bridge reached ConnReady before MainWindow")
+	}
+	if _, ok := tester.Find("opening-view"); ok {
+		t.Fatalf("expected opening-view not rendered once Bridge is ready")
+	}
+	if got := sh.BoardSeq.Peek(); got < 7 {
+		t.Fatalf("expected BoardSeq synced to >= 7, got %d", got)
+	}
+	if got := sh.SessionsSeq.Peek(); got < 9 {
+		t.Fatalf("expected SessionsSeq synced to >= 9, got %d", got)
+	}
+}
+
 func TestShellFineGrainedSliceSignalsDoNotRebuildUnrelatedViews(t *testing.T) {
 	b := bridge.NewBridge(nil)
 	b.SetStatus(bridge.ConnReady, "")

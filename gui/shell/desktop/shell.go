@@ -135,6 +135,8 @@ type Shell struct {
 	reconnectNextAt     time.Time
 	reconnectLoopActive bool
 	OpeningVisible      bool
+	pendingWakeMask     atomic.Uint32
+	pendingWakeFull     atomic.Bool
 	IslandMode          island.IslandMode
 	DebugEnabled        bool
 	PaletteState        *widgets.CommandPaletteState
@@ -388,7 +390,7 @@ func (s *Shell) syncConnSignal() {
 		return
 	}
 	status, _ := s.Bridge.Status()
-	if s.ConnSig.Get() != status {
+	if s.ConnSig.Peek() != status {
 		s.ConnSig.Set(status)
 		s.onConnStatusChanged(status)
 	}
@@ -403,13 +405,13 @@ func (s *Shell) syncChromeSignals() {
 	sidebar := s.SidebarOpen
 	split := s.SplitPaneOpen
 	s.mu.RUnlock()
-	if s.RouteSig != nil && s.RouteSig.Get() != route {
+	if s.RouteSig != nil && s.RouteSig.Peek() != route {
 		s.RouteSig.Set(route)
 	}
-	if s.SidebarSig != nil && s.SidebarSig.Get() != sidebar {
+	if s.SidebarSig != nil && s.SidebarSig.Peek() != sidebar {
 		s.SidebarSig.Set(sidebar)
 	}
-	if s.SplitSig != nil && s.SplitSig.Get() != split {
+	if s.SplitSig != nil && s.SplitSig.Peek() != split {
 		s.SplitSig.Set(split)
 	}
 	s.syncConnSignal()
@@ -466,22 +468,63 @@ func (s *Shell) Bump() {
 }
 
 // WakeFromBackground safely schedules a chrome/coarse UI rebuild from any non-UI goroutine
-// without mutating UI-thread reactive signals off-thread.
+// without mutating UI-thread reactive signals off-thread. If invoked before the main window
+// exists (e.g. AsyncBoot finishing ahead of mygo.App.OnReady), the wakeup is latched so
+// FlushPendingWake replays it as soon as the window mounts.
 func (s *Shell) WakeFromBackground() {
+	if s == nil {
+		return
+	}
 	if s.Host != nil && s.Host.MainWindow() != nil {
 		s.Host.Update(func() {
 			s.BumpChrome()
 		})
+		return
 	}
+	s.pendingWakeFull.Store(true)
 }
 
 // WakeSliceFromBackground safely schedules a targeted per-slice signal update from any
-// non-UI goroutine (e.g. StateFeed slice subscriptions or SSE streams).
+// non-UI goroutine (e.g. StateFeed slice subscriptions or SSE streams). If invoked before
+// the main window exists, the slice mask is latched for FlushPendingWake.
 func (s *Shell) WakeSliceFromBackground(mask protocol.SliceMask) {
+	if s == nil {
+		return
+	}
 	if s.Host != nil && s.Host.MainWindow() != nil {
 		s.Host.Update(func() {
 			s.BumpSlice(mask)
 		})
+		return
+	}
+	if mask == protocol.SliceMaskEmpty {
+		s.pendingWakeFull.Store(true)
+		return
+	}
+	for {
+		cur := s.pendingWakeMask.Load()
+		next := cur | uint32(mask)
+		if cur == next || s.pendingWakeMask.CompareAndSwap(cur, next) {
+			return
+		}
+	}
+}
+
+// FlushPendingWake replays any Bridge status/slice updates that arrived before MainWindow
+// was ready and ensures ConnSig reflects the live Bridge status. Must run on the UI thread.
+func (s *Shell) FlushPendingWake() {
+	if s == nil {
+		return
+	}
+	full := s.pendingWakeFull.Swap(false)
+	mask := protocol.SliceMask(s.pendingWakeMask.Swap(0))
+	if mask != protocol.SliceMaskEmpty {
+		s.BumpSlice(mask)
+	}
+	if full {
+		s.BumpChrome()
+	} else if mask == protocol.SliceMaskEmpty {
+		s.syncConnSignal()
 	}
 }
 
@@ -839,6 +882,9 @@ func (s *Shell) Commands() []widgets.CommandItem {
 // and split terminals stay mounted across s.Bump() refreshes so focused inputs
 // and interactive Ghostty terminals never lose focus or drop IME composition.
 func (s *Shell) View() {
+	// Replay any ConnReady / slice notifications that completed before MainWindow existed.
+	s.FlushPendingWake()
+
 	type shellOuterKey struct {
 		opening bool
 		dark    bool
