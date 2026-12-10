@@ -25,7 +25,7 @@ const (
 	PulseTriage   PulseFilter = "triage"
 )
 
-// PulseCounts holds issue counts for each PulseBar filter pill.
+// PulseCounts holds issue counts for each Pulse filter pill.
 type PulseCounts struct {
 	All      int
 	Active   int
@@ -35,229 +35,11 @@ type PulseCounts struct {
 	Triage   int
 }
 
-// PulseBarProps configures the pure PulseBar component.
-type PulseBarProps struct {
-	Active            PulseFilter
-	Counts            PulseCounts
-	ShowSuggestTriage bool
-	OnSelect          func(next PulseFilter)
-	OnSuggestTriage   func()
-}
-
-// PulseBar renders All/Active/Blocked/InReview/Overdue/Triage filter pills with counts
-// and an optional Suggest Triage action button.
-func PulseBar(p design.Palette, props PulseBarProps) {
-	active := props.Active
-	if active == "" {
-		active = PulseAll
-	}
-	pills := []struct {
-		id    PulseFilter
-		label string
-		count int
-		warn  bool
-	}{
-		{PulseAll, locales.CommonAll(), props.Counts.All, false},
-		{PulseActive, locales.BoardActive(), props.Counts.Active, false},
-		{PulseBlocked, "Blocked", props.Counts.Blocked, true},
-		{PulseInReview, "In Review", props.Counts.InReview, false},
-		{PulseOverdue, "Overdue", props.Counts.Overdue, true},
-		{PulseTriage, "Triage", props.Counts.Triage, false},
-	}
-
-	myui.Row().
-		Label("board-pulse-bar").
-		Style(
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			style.PaddingX(16),
-			style.PaddingY(7),
-			style.Align(style.Center),
-			style.Justify(style.SpaceBetween),
-			style.Gap(8),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-				for _, pl := range pills {
-					item := pl
-					selected := active == item.id
-					bg, border, fg := p.Page, p.Line, p.Muted
-					if selected {
-						bg, border, fg = p.Selected, p.Accent, p.Ink
-					} else if item.warn && item.count > 0 {
-						bg, border, fg = p.WarnSoft, p.Wheat.Alpha(0.45), p.WarnInk
-					}
-					myui.ButtonBase().
-						Label("pulse-pill-"+string(item.id)).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Height(24),
-							style.PaddingX(8),
-							style.Gap(5),
-							style.Align(style.Center),
-							style.Radius(design.DefaultRadii.SM),
-							style.Background(bg),
-							style.BorderWidth(1),
-							style.BorderColor(border),
-							style.Cursor(style.CursorPointer),
-						).
-						OnClick(func() {
-							if props.OnSelect != nil {
-								props.OnSelect(item.id)
-							}
-						}).
-						Children(func() {
-							myui.Text(item.label).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(fg),
-								style.SingleLine(true),
-							)
-							design.CountPill(fmt.Sprintf("%d", item.count), selected, p)
-						})
-				}
-			})
-
-			if props.ShowSuggestTriage || props.OnSuggestTriage != nil {
-				design.ActionButtonWithIcon("spark", locales.BoardTriageSuggestions(), design.ButtonSecondary, p).
-					Label("pulse-suggest-triage").
-					OnClick(func() {
-						if props.OnSuggestTriage != nil {
-							props.OnSuggestTriage()
-						}
-					})
-			}
-		})
-}
-
 // DisplayConfig stores Board/List display preferences.
 type DisplayConfig struct {
 	GroupBy    string // "status" | "priority" | "repo" | "assignee"
 	Hierarchy  string // "all" | "root"
 	ShowClosed bool
-}
-
-// DisplayMenuProps configures the pure DisplayMenu panel.
-type DisplayMenuProps struct {
-	Config   DisplayConfig
-	OnChange func(next DisplayConfig)
-}
-
-// DisplayMenu renders GroupBy (status/priority/repo/assignee), Hierarchy (all/root),
-// and ShowClosed toggle controls.
-func DisplayMenu(p design.Palette, props DisplayMenuProps) {
-	cfg := props.Config
-	if cfg.GroupBy == "" {
-		cfg.GroupBy = "status"
-	}
-	if cfg.Hierarchy == "" {
-		cfg.Hierarchy = "all"
-	}
-
-	emit := func(next DisplayConfig) {
-		if props.OnChange != nil {
-			props.OnChange(next)
-		}
-	}
-
-	groupByOpts := []struct {
-		id    string
-		label string
-	}{
-		{"status", "Status"},
-		{"priority", locales.BoardPriority()},
-		{"repo", "Repo"},
-		{"assignee", locales.BoardAssignee()},
-	}
-	hierarchyOpts := []design.SegmentedOption{
-		{ID: "all", Label: locales.CommonAll(), TestLabel: "display-hierarchy-all"},
-		{ID: "root", Label: "Root only", TestLabel: "display-hierarchy-root"},
-	}
-
-	myui.Column().
-		Label("display-menu").
-		Style(
-			style.Width(320),
-			style.Padding(12, 12, 12, 12),
-			style.Gap(10),
-			style.Radius(design.DefaultRadii.LG),
-			style.Background(p.Elevated),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			myui.Text(locales.BoardDisplay()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(600),
-				style.TextColor(p.Ink),
-			)
-
-			// GroupBy row
-			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-				myui.Text("Group by").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(4)).Children(func() {
-					for _, opt := range groupByOpts {
-						o := opt
-						active := cfg.GroupBy == o.id
-						bg, border, fg := p.Page, p.Line, p.Muted
-						if active {
-							bg, border, fg = p.Selected, p.Accent, p.Ink
-						}
-						myui.ButtonBase().
-							Label("display-groupby-"+o.id).
-							Style(
-								style.Height(24),
-								style.PaddingX(8),
-								style.Align(style.Center),
-								style.Radius(design.DefaultRadii.SM),
-								style.Background(bg),
-								style.BorderWidth(1),
-								style.BorderColor(border),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								next := cfg
-								next.GroupBy = o.id
-								emit(next)
-							}).
-							Children(func() {
-								myui.Text(o.label).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.FontWeight(500),
-									style.TextColor(fg),
-									style.SingleLine(true),
-								)
-							})
-					}
-				})
-			})
-
-			// Hierarchy row
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				myui.Text("Hierarchy").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-				design.SegmentedControl(hierarchyOpts, cfg.Hierarchy, func(nextID string) {
-					next := cfg
-					next.Hierarchy = nextID
-					emit(next)
-				}, p)
-			})
-
-			// Show closed toggle
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-				myui.Text("Show closed").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-				design.ToggleSwitch(cfg.ShowClosed, "display-show-closed", func() {
-					next := cfg
-					next.ShowClosed = !cfg.ShowClosed
-					emit(next)
-				}, p)
-			})
-		})
 }
 
 // CalendarIssue describes an issue positioned on the 7-column Mon–Sun calendar grid.
@@ -491,7 +273,7 @@ func renderCalendarHeader(p design.Palette, grid CalendarMonthGrid, props IssueC
 		Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(10)).Children(func() {
 				myui.Textf("%04d-%02d", grid.Year, int(grid.Month)).Label("calendar-month-label").
-					Style(style.Font(design.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+					Style(style.Font(design.DefaultTypography.Mono), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				myui.Textf("%d %s", grid.ScheduledCount, locales.BoardScheduled()).
 					Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
 			})
@@ -527,7 +309,7 @@ func renderCalendarWeekdays(p design.Palette) {
 				myui.Row().Label("calendar-wd-"+strings.ToLower(wd)).
 					Style(style.Grow(1), style.MinWidth(0), style.PaddingX(6), style.Align(style.Center), style.BorderWidth(0, 0, 0, borderLeft), style.BorderColor(p.Line)).
 					Children(func() {
-						myui.Text(wd).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Muted))
+						myui.Text(wd).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 					})
 			}
 		})
@@ -554,7 +336,7 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 								myui.Row().Label("calendar-today-badge").
 									Style(style.Height(18), style.PaddingX(5), style.Align(style.Center), style.Radius(9), style.Background(p.Accent)).
 									Children(func() {
-										myui.Textf("%d", c.Day).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(600), style.TextColor(p.Page))
+										myui.Textf("%d", c.Day).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Page))
 									})
 							} else {
 								myui.Textf("%d", c.Day).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(dayFg))
@@ -596,7 +378,7 @@ func renderCalendarWeekRow(p design.Palette, wIdx int, week CalendarWeekRow, sel
 								StatusMark(b.Issue.Status, 11, p)
 								design.EllipsisText(fmt.Sprintf("#%d %s", b.Issue.Number, b.Issue.Title),
 									style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans),
-									style.FontSize(11), style.FontWeight(500), style.TextColor(fg))
+									style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(fg))
 							})
 						cursor = b.EndCol + 1
 					}
@@ -613,7 +395,7 @@ func renderCalendarUnscheduledTray(p design.Palette, unscheduled []CalendarIssue
 		Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Gap(6), style.Background(p.Side)).
 		Children(func() {
 			myui.Textf("%s (%d)", locales.BoardUnscheduledIssues(), len(unscheduled)).
-				Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Muted))
+				Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
 				for _, u := range unscheduled {
 					iss := u

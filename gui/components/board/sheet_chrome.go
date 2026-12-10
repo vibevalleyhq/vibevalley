@@ -121,7 +121,7 @@ func sheetDrawer(p design.Palette, props IssueSheetProps) {
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.PaddingX(16), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
-				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
+				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 				design.IconButton("close", locales.CommonClose(), false, p).Label("issue-inspector-close").OnClick(func() {
 					if props.OnCloseDrawer != nil {
 						props.OnCloseDrawer()
@@ -313,7 +313,7 @@ func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 							}
 						}).
 						Children(func() {
-							myui.Text(crumb.Label()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted), style.SingleLine(true), style.MinWidth(0))
+							myui.Text(crumb.Label()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted), style.SingleLine(true), style.MinWidth(0))
 						})
 					design.Icon("next", 10, p.Faint)
 				})
@@ -324,7 +324,7 @@ func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 			if props.StatusLabel != "" {
 				myui.Row().Label("issue-status-pill").Style(style.Height(22), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(11), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 					StatusMark(props.StatusKey, 12, p)
-					myui.Text(props.StatusLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+					myui.Text(props.StatusLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
 				})
 			}
 			myui.Box().Style(style.Grow(1))
@@ -403,7 +403,7 @@ func IssueNumberPill(p design.Palette, props IssueNumberPillProps) {
 		}).
 		Children(func() {
 			myui.Text(ref).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500),
+				style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular),
 				style.TextColor(func() style.Color {
 					if copied.Get() {
 						return p.Leaf
@@ -554,7 +554,7 @@ func SheetLabel(p design.Palette, text string, first, divider bool) {
 		attrs = append(attrs, style.MarginTop(24))
 	}
 	myui.Row().Label("sheet-label-" + text).Style(attrs...).Children(func() {
-		myui.Text(text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
+		myui.Text(text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 	})
 }
 
@@ -577,7 +577,7 @@ func SheetMore(p design.Palette, body func()) {
 						return "Less"
 					}
 					return "More"
-				}).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
+				}).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			})
 		myui.Show(open, func() {
 			if body != nil {

@@ -102,7 +102,7 @@ func TodoTalkCard(p design.Palette, props TodoTalkCardProps) {
 						} else {
 							design.Icon("info", 14, fg)
 						}
-						myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+						myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					})
 					myui.Text(line).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.LineHeight(1.5), style.TextColor(p.Muted))
 				})

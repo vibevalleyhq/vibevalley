@@ -34,7 +34,6 @@ func (pg *Page) renderIssueInspectorSide(
 		if ex.editIssueID != iss.Id {
 			editPrio = iss.Priority
 		}
-		statusMenuOpen := ex.kb.StatusMenuOpen
 		pg.extraMu.Unlock()
 
 		var subIssues []protocol.Issue
@@ -70,44 +69,38 @@ func (pg *Page) renderIssueInspectorSide(
 						pg.DispatchIssueToAgent(s, issCopy)
 					})
 				}
-				design.ActionButton(locales.BoardStatusS(), design.ButtonGhost, p).Label("todo-status").OnClick(func() {
+				statusBtn := design.ActionButton(locales.BoardStatusS(), design.ButtonGhost, p).Label("todo-status").OnClick(func() {
+					next := !ex.statusMenuOpenSig.Peek()
 					pg.extraMu.Lock()
 					ex.kb.FocusedID = issCopy.Id
-					ex.kb.StatusMenuOpen = !ex.kb.StatusMenuOpen
+					ex.kb.StatusMenuOpen = next
 					pg.extraMu.Unlock()
-					ex.bumpModalMeta(s)
+					ex.statusMenuOpenSig.Set(next)
 				})
-			})
-
-			// Searchable / numbered status menu (toggled by S key or button)
-			if statusMenuOpen {
-				offered := OfferedStatusMoves(*iss)
-				myui.Column().Label("todo-status-search").Style(
-					style.Padding(8),
-					style.Gap(4),
-					style.Radius(design.DefaultRadii.LG),
-					style.Background(p.Page),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-				).Children(func() {
-					myui.Text(locales.BoardPickTargetStatus1()).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-					myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
-						for idx, stOpt := range offered {
-							target := stOpt
-							issSnap := *iss
-							design.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), design.ButtonSecondary, p).
-								Label(fmt.Sprintf("status-opt-%d", idx+1)).
-								OnClick(func() {
-									pg.extraMu.Lock()
-									ex.kb.StatusMenuOpen = false
-									pg.extraMu.Unlock()
-									pg.RequestMoveIssueStatus(s, issSnap, target)
-								})
-						}
+				statusPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+				design.Popover(statusBtn, ex.statusMenuOpenSig, design.PopoverOptions{Width: 240, Placement: &statusPlace}, func() {
+					offered := OfferedStatusMoves(issCopy)
+					myui.Column().Label("todo-status-search").Style(style.Width(style.Percent(100)), style.Gap(6), style.Padding(4)).Children(func() {
+						myui.Text(locales.BoardPickTargetStatus1()).Style(
+							style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
+							for idx, stOpt := range offered {
+								target := stOpt
+								design.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), design.ButtonGhost, p).
+									Label(fmt.Sprintf("status-opt-%d", idx+1)).
+									Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
+									OnClick(func() {
+										pg.extraMu.Lock()
+										ex.kb.StatusMenuOpen = false
+										pg.extraMu.Unlock()
+										ex.statusMenuOpenSig.Set(false)
+										pg.RequestMoveIssueStatus(s, issCopy, target)
+									})
+							}
+						})
 					})
-				})
-			}
+				}, p)
+			})
 
 			// Status Moves
 			moves := iss.Moves
@@ -122,7 +115,7 @@ func (pg *Page) renderIssueInspectorSide(
 				myui.Text(locales.BoardMoveStatus()).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Muted),
 				)
 				myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
@@ -143,7 +136,7 @@ func (pg *Page) renderIssueInspectorSide(
 				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					design.PriorityBars(string(editPrio), p)
 					myui.Text(locales.BoardPriority()).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 				})
 				myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
@@ -229,11 +222,11 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette,
 			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					if iss.PullRequest != nil {
-						design.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
+						design.Tag(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), design.TagToneNeutral, p)
 					}
 					if iss.DeliveryEvidence != nil {
 						if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
-							design.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
+							design.Tag("commit "+*iss.DeliveryEvidence.MergedCommit, design.TagToneNeutral, p)
 						}
 						if iss.DeliveryEvidence.Check != nil {
 							design.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
@@ -336,7 +329,7 @@ func (pg *Page) renderIssueActivityCollapsible(
 		}, func() {
 			if tl != nil && len(tl.Milestones) > 0 {
 				myui.Column().Label("issue-timeline-milestones").Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(locales.BoardTimeline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+					myui.Text(locales.BoardTimeline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 					for _, m := range tl.Milestones {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							myui.Text(formatShortDay(m.At)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
@@ -355,9 +348,9 @@ func (pg *Page) renderIssueActivityCollapsible(
 					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 				).Children(func() {
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						myui.Text(locales.BoardDiffFiles()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+						myui.Text(locales.BoardDiffFiles()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 						if ch.Branch != nil && *ch.Branch != "" {
-							design.PillBadge(*ch.Branch, p)
+							design.Tag(*ch.Branch, design.TagToneNeutral, p)
 						}
 					})
 					if len(ch.Files) == 0 && len(ch.Uncommitted) == 0 {

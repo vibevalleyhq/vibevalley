@@ -364,24 +364,41 @@ func TestI4PulseDisplayCalendarReopenAndPreviewGuards(t *testing.T) {
 	tt := myui.NewTester(func() { pg.Render(s) }, 1400, 900)
 	tt.Frame()
 
-	// 1. PulseBar & Triage Suggest
-	pg.SetPulseFilter(s, bizboard.PulseTriage)
+	// 1. Filter Popover (Pulse) & Triage Suggest Popover
+	if err := tt.Click("Filter"); err != nil {
+		t.Fatalf("click Filter: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("board-filter-panel"); !ok {
+		t.Fatal("expected board-filter-panel inside Filter popover")
+	}
+	if err := tt.Click("pulse-pill-triage"); err != nil {
+		t.Fatalf("click pulse-pill-triage: %v", err)
+	}
 	if err := pg.SuggestBoardTriage(s, "iss-3"); err != nil {
 		t.Fatalf("SuggestBoardTriage: %v", err)
 	}
 	pg.SetPulseFilter(s, bizboard.PulseAll)
 	tt.Frame()
+	if err := tt.Click("board-triage-trigger"); err != nil {
+		t.Fatalf("click board-triage-trigger: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("board-triage-panel"); !ok {
+		t.Fatal("expected board-triage-panel inside Triage popover")
+	}
 
-	// 2. DisplayMenu: GroupBy priority in Kanban & List, Hierarchy=root, ShowClosed=false
+	// 2. Display Popover & GroupBy priority in Kanban & List, Hierarchy=root, ShowClosed=false
 	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ensureBoardExtLocked(ex).displayMenuOpen = true
-	pg.extraMu.Unlock()
+	if err := tt.Click("Display"); err != nil {
+		t.Fatalf("click Display: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("look-menu"); !ok {
+		t.Fatal("expected look-menu inside Display popover")
+	}
 	pg.SetDisplayConfig(s, bizboard.DisplayConfig{GroupBy: "priority", Hierarchy: "root", ShowClosed: false})
 	tt.Frame()
-	if _, ok := tt.Find("board-display-menu-bar"); !ok {
-		t.Fatal("expected board-display-menu-bar")
-	}
 	if _, ok := tt.Find("board-kanban-grouped"); !ok {
 		t.Fatal("expected grouped kanban view when GroupBy=priority")
 	}

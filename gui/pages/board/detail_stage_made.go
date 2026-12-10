@@ -391,7 +391,7 @@ func (pg *Page) renderSubIssuesInlineSection(s *shell.Shell, p design.Palette, b
 	}
 	myui.Column().Label("issue-sub-issues-section").Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 		myui.Textf("%s (%d)", locales.BoardSubIssues(), len(subs)).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
+			style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 		for _, sub := range subs {
 			subCopy := sub
 			myui.ButtonBase().

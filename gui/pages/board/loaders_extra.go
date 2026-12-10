@@ -80,7 +80,6 @@ type boardExtState struct {
 	extraLoading        map[protocol.IssueId]bool
 
 	// I2 / I4: UI chrome & dialog state.
-	displayMenuOpen bool
 	displayConfig   bizboard.DisplayConfig
 	pulseFilter     bizboard.PulseFilter
 	calendarYear    int

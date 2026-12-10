@@ -114,7 +114,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 					design.Icon("chat", 13, p.Water)
 					myui.Text(uxText(s, "与编排器对话", "Chat with Orchestrator")).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					design.KeyCap("⌘.", p)
 				})
 				design.IconButton("close", locales.CommonClose(), false, p).
@@ -148,7 +148,7 @@ func (pg *Page) renderIssueChatDrawer(s *shell.Shell, p design.Palette, ex *boar
 							style.BorderWidth(1), style.BorderColor(p.Line),
 						).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-								myui.Text(who).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Ink))
+								myui.Text(who).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 								if m.At > 0 {
 									myui.Text(bizboard.UnifiedShortMoment(m.At, nowMs, nil)).Style(
 										style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))

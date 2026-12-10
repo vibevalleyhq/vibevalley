@@ -57,7 +57,7 @@ func IssueDeliverProperty(p design.Palette, props IssueDeliverPropertyProps) {
 				myui.Text("Deliver").Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)
@@ -103,7 +103,7 @@ func dmDeliverChip(p design.Palette, d protocol.Deliverable, active, disabled bo
 			myui.Text(DeliverableLabel(d)).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
 				style.SingleLine(true),
 			)
@@ -160,7 +160,7 @@ func DeliveryReceiptCard(p design.Palette, props DeliveryReceiptCardProps) {
 				myui.Text("Delivery receipt").Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)
@@ -265,7 +265,7 @@ func dmLinkChip(p design.Palette, label, icon string, onClick func(), parts ...s
 					myui.Text(part).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Ink),
 						style.SingleLine(true),
 					)
@@ -303,7 +303,7 @@ func dmCommitBody(p design.Palette, c protocol.DeliveryReceiptCommit, onCopy fun
 				myui.Text(DeliveryShortSha(sha)).Label("delivery-receipt-commit-sha").Style(
 					style.Font(design.DefaultTypography.Mono),
 					style.FontSize(12),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 					style.SingleLine(true),
 				)
@@ -342,7 +342,7 @@ func dmGallery(p design.Palette, images []DeliveryImage, onOpen func([]DeliveryI
 			myui.Text("Gallery").Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(10),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 			)
 			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(8)).Children(func() {
@@ -441,7 +441,7 @@ func dmAnswerList(p design.Palette, label, head string, lines []string, onOpenUR
 			myui.Text(head).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
 			)
 			for _, line := range lines {
@@ -556,7 +556,7 @@ func dmSection(p design.Palette, label, title string, body func()) {
 			myui.Text(title).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 				style.SingleLine(true),
 			)

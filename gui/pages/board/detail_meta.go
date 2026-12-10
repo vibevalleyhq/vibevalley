@@ -283,7 +283,7 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 	if len(ghRefs) > 0 {
 		myui.Column().Label("issue-github-cards").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 			myui.Textf("GitHub (%d)", len(ghRefs)).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Muted))
+				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 			for i, ref := range ghRefs {
 				cur := ref
 				bizboard.GitHubCard(p, bizboard.GitHubCardProps{

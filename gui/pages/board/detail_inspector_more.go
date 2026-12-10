@@ -58,7 +58,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 			Value: func() {
 				myui.Row().Label("issue-extra-projects").Style(style.Wrap(true), style.Gap(4)).Children(func() {
 					for _, proj := range iss.Projects {
-						design.SoftChip(proj, p.Side, p.Line, p.Ink, "", p.Muted)
+						design.Tag(proj, design.TagToneNeutral, p)
 					}
 				})
 			},
@@ -87,7 +87,7 @@ func (pg *Page) renderIssueInspectorExtendedFacts(
 						myui.Text(helperName).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
 					}
 					if modelName != "" {
-						design.PillBadge(modelName, p)
+						design.Tag(modelName, design.TagToneNeutral, p)
 					}
 				})
 			},
@@ -231,7 +231,7 @@ func (pg *Page) renderIssueRepoPickerProperty(
 			myui.Column().Label("issue-repo-picker").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
 					if curRepo != "" {
-						design.SoftChip(curRepo, p.Selected, p.Accent, p.Ink, "repos", p.Accent)
+						design.TagWithIcon("repos", curRepo, design.TagToneInfo, p)
 					} else {
 						myui.Text(uxText(s, "未绑定", "None")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Faint))
 					}

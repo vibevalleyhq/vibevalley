@@ -172,8 +172,8 @@ func (pg *Page) renderOrchestratorDetailMain(
 			).Children(func() {
 				design.Icon("clock", 13, p.Water)
 				myui.Text(uxText(s, "定时编排", "Orchestrator Schedule")).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
-				design.PillBadge(*iss.Cron, p)
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+				design.Tag(*iss.Cron, design.TagToneNeutral, p)
 			})
 		}
 
@@ -197,7 +197,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 		myui.Column().Label("orchestrator-runs-list").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 				myui.Text(uxText(s, "执行记录", "Runs")).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Muted))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 				design.CountPill(fmt.Sprintf("%d", len(runs)), false, p)
 			})
 			if len(runs) == 0 {
@@ -225,7 +225,7 @@ func (pg *Page) renderOrchestratorDetailMain(
 						}
 						myui.Text(title).Style(
 							style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans),
-							style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+							style.FontSize(13), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 						myui.Text(bizboard.UnifiedRunMeta(runCopy, nowMs)).Style(
 							style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.NoShrink(true))
 						if sessID != "" {

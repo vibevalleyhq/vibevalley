@@ -93,7 +93,7 @@ func AcceptanceProgressMark(p design.Palette, progress protocol.AcceptanceProgre
 				Style(
 					style.Font(design.DefaultTypography.Mono),
 					style.FontSize(11),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(summaryColor),
 					style.SingleLine(true),
 				)
@@ -170,7 +170,7 @@ func AcceptanceTable(p design.Palette, props AcceptanceTableProps) {
 					myui.Text(title).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Muted),
 						style.SingleLine(true),
 					)
@@ -232,7 +232,7 @@ func AcceptanceTable(p design.Palette, props AcceptanceTableProps) {
 								myui.Textf("%s (%d)", o.label, o.count).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11),
-									style.FontWeight(500),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(fg),
 									style.SingleLine(true),
 								)
@@ -317,7 +317,7 @@ func renderAcceptanceRow(
 						myui.Text(row.Title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(500),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
 							style.Grow(1),
 							style.MinWidth(0),
@@ -368,7 +368,7 @@ func renderAcceptanceRow(
 									myui.Text(c.label).Style(
 										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(10),
-										style.FontWeight(500),
+										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(fg),
 										style.SingleLine(true),
 									)

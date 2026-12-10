@@ -358,7 +358,7 @@ func (pg *Page) renderIssueSheetHeading(
 			style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(18),
-			style.FontWeight(600),
+			style.FontWeight(design.FontWeightSemibold),
 			style.TextColor(p.Ink),
 		)
 		titleIn.OnFocusLeave(autoSaveIssue)
@@ -486,7 +486,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 	).Children(func() {
 		myui.Text(locales.BoardSplitSubIssues()).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 		splitIn := myui.TextAreaBase(ex.splitDraft)
 		splitIn.Label("issue-split-input")
 		splitIn.Lines(3, 8)

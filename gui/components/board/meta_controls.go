@@ -37,7 +37,7 @@ func OwnerPicker(p design.Palette, props OwnerPickerProps) {
 			myui.Text(locales.BoardAssignee()).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 			)
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
@@ -99,7 +99,7 @@ func ownerChip(
 			myui.Text(name).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
 				style.SingleLine(true),
 			)
@@ -154,7 +154,7 @@ func TagEditor(p design.Palette, props TagEditorProps) {
 			myui.Text(locales.BoardTags()).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 			)
 			if len(props.Tags) > 0 {
@@ -266,7 +266,7 @@ func DatePropertyEditor(p design.Palette, props DatePropertyEditorProps) {
 				myui.Text(props.Label).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Muted),
 				)
 			}
@@ -363,7 +363,7 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 			myui.Text(locales.BoardSubIssuesDependencies()).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 			)
 
@@ -461,7 +461,7 @@ func RelationPicker(p design.Palette, props RelationPickerProps) {
 								myui.Text(kind.label).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(10),
-									style.FontWeight(500),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(p.Ink),
 									style.SingleLine(true),
 								)
@@ -570,7 +570,7 @@ func AttachmentStrip(p design.Palette, props AttachmentStripProps) {
 				myui.Text(locales.BoardAttachFiles()).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Muted),
 				)
 				if props.OnAttach != nil {
@@ -613,7 +613,7 @@ func AttachmentStrip(p design.Palette, props AttachmentStripProps) {
 										myui.Text(att.Name).Style(
 											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(11),
-											style.FontWeight(500),
+											style.FontWeight(design.FontWeightRegular),
 											style.TextColor(p.Ink),
 											style.SingleLine(true),
 										)

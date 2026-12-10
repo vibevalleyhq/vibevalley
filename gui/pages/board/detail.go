@@ -147,7 +147,7 @@ func (pg *Page) renderIssueMetaBlock(
 					myui.Textf("%s (%d)", locales.BoardFindings(), len(iss.Findings)).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Muted),
 					)
 					for _, f := range iss.Findings {

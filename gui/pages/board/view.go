@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -176,40 +177,171 @@ func (pg *Page) renderBoardMainContent(
 			return res.Handled
 		}).
 		Children(func() {
-			// Single clean 44px Papertrails toolbar: SearchField stays mounted permanently across ticks.
+			// Sync Filter popover dismissal back to pg.FilterOpen.
+			myui.Watch(ex.filterOpenSig.Get, func(open, _ bool) {
+				pg.mu.Lock()
+				pg.FilterOpen = open
+				pg.mu.Unlock()
+			})
+
+			hasTriageMemo := myui.NewMemo(func() bool {
+				shell.TrackSeqSig(s.BoardSeq)
+				s.TrackRev()
+				_ = ex.chromeRev.Get()
+				pg.extraMu.Lock()
+				hasItems := len(ex.triageItems) > 0
+				pg.extraMu.Unlock()
+				if hasItems {
+					return true
+				}
+				if s.Bridge != nil {
+					if b := s.Bridge.Board(); b != nil {
+						return computePulseCounts(pg.effectiveBoardIssues(b), time.Now().UnixMilli()).Triage > 0
+					}
+				}
+				return false
+			})
+
+			// Single clean 44px Papertrails toolbar: SearchField & Popover triggers stay mounted permanently across ticks.
 			design.Toolbar(p, func() {
 				myui.Box().Style(style.Width(216), style.NoShrink(true)).Children(func() {
 					design.SearchField(pg.Filter, locales.BoardFilterIssues(), p)
 				})
 
-				myui.Dynamic(func() {
+				// Filter button + anchored Popover (Scope + Pulse + Repository unified).
+				filterActiveCount := func() int {
 					shell.TrackSeqSig(s.BoardSeq)
 					s.TrackRev()
 					_ = ex.chromeRev.Get()
 					pg.mu.RLock()
 					scope := pg.Scope
 					repoFilter := pg.RepoFilter
-					filterOpen := pg.FilterOpen
 					pg.mu.RUnlock()
-					if scope == "" {
-						scope = "all"
+					pg.extraMu.Lock()
+					pulse := ensureBoardExtLocked(ex).pulseFilter
+					pg.extraMu.Unlock()
+					n := 0
+					if scope != "" && scope != "all" {
+						n++
 					}
-					activeFilterCount := 0
-					if scope != "all" {
-						activeFilterCount++
+					if pulse != "" && pulse != bizboard.PulseAll {
+						n++
 					}
 					if repoFilter != "" {
-						activeFilterCount++
+						n++
 					}
+					return n
+				}
+				filterTrigger := myui.ButtonBase().
+					Label("Filter").
+					Style(
+						style.Direction(style.Horizontal),
+						style.Height(28),
+						style.PaddingX(10),
+						style.Gap(6),
+						style.NoShrink(true),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(design.DefaultRadii.MD),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+						style.Dynamic(func() style.Attr {
+							if ex.filterOpenSig.Get() || filterActiveCount() > 0 {
+								return style.Background(p.Selected)
+							}
+							return style.Background(p.Page)
+						}),
+					).
+					OnClick(func() {
+						next := !ex.filterOpenSig.Peek()
+						ex.filterOpenSig.Set(next)
+						pg.mu.Lock()
+						pg.FilterOpen = next
+						pg.mu.Unlock()
+					}).
+					Children(func() {
+						myui.Dynamic(func() {
+							activeCount := filterActiveCount()
+							iconCol := p.Muted
+							if ex.filterOpenSig.Get() || activeCount > 0 {
+								iconCol = p.Accent
+							}
+							design.Icon("filter", 14, iconCol)
+							myui.Text(locales.BoardFilter()).Style(
+								style.Font(design.DefaultTypography.Sans),
+								style.FontSize(13),
+								style.FontWeight(design.FontWeightRegular),
+								style.TextColor(p.Ink),
+								style.SingleLine(true),
+							)
+							if activeCount > 0 {
+								design.CountPill(strconv.Itoa(activeCount), false, p)
+							}
+						})
+					})
+				design.Popover(filterTrigger, ex.filterOpenSig, design.PopoverOptions{Width: 360}, func() {
+					myui.Dynamic(func() {
+						shell.TrackSeqSig(s.BoardSeq)
+						s.TrackRev()
+						_ = ex.chromeRev.Get()
+						pg.mu.RLock()
+						scope := pg.Scope
+						repoFilter := pg.RepoFilter
+						pg.mu.RUnlock()
+						if scope == "" {
+							scope = "all"
+						}
+						pg.extraMu.Lock()
+						activePulse := ensureBoardExtLocked(ex).pulseFilter
+						pg.extraMu.Unlock()
+						board := s.Bridge.Board()
+						if board == nil {
+							board = &protocol.BoardSlice{}
+						}
+						allIssues := pg.effectiveBoardIssues(board)
+						counts := computePulseCounts(allIssues, time.Now().UnixMilli())
+						hasActive := scope != "all" || repoFilter != "" || (activePulse != "" && activePulse != bizboard.PulseAll)
+						bizboard.FilterPanel(p, bizboard.FilterPanelProps{
+							Scope:       scope,
+							Pulse:       activePulse,
+							PulseCounts: counts,
+							RepoFilter:  repoFilter,
+							Repos:       collectBoardRepos(board.Issues),
+							HasActive:   hasActive,
+							OnChangeScope: func(next string) {
+								pg.mu.Lock()
+								pg.Scope = next
+								pg.mu.Unlock()
+								ex.bumpChrome(s)
+								s.Bump()
+							},
+							OnSelectPulse: func(next bizboard.PulseFilter) {
+								pg.SetPulseFilter(s, next)
+							},
+							OnToggleRepo: func(repoName string) {
+								pg.mu.Lock()
+								if pg.RepoFilter == repoName {
+									pg.RepoFilter = ""
+								} else {
+									pg.RepoFilter = repoName
+								}
+								pg.mu.Unlock()
+								ex.bumpChrome(s)
+								s.Bump()
+							},
+							OnClear: func() {
+								pg.ClearBoardFilters(s)
+							},
+						})
+					})
+				}, p)
 
-					filterBg := p.Page
-					filterIconCol := p.Muted
-					if filterOpen || activeFilterCount > 0 {
-						filterBg = p.Selected
-						filterIconCol = p.Accent
-					}
-					myui.ButtonBase().
-						Label("Filter").
+				// Triage Suggestions Popover button (replaces stacked Pulse/Triage rows).
+				myui.Show(hasTriageMemo, func() {
+					triageTrigger := myui.ButtonBase().
+						Label("board-triage-trigger").
 						Style(
 							style.Direction(style.Horizontal),
 							style.Height(28),
@@ -219,31 +351,77 @@ func (pg *Page) renderBoardMainContent(
 							style.Align(style.Center),
 							style.Justify(style.Center),
 							style.Radius(design.DefaultRadii.MD),
-							style.Background(filterBg),
 							style.BorderWidth(1),
 							style.BorderColor(p.Line),
 							style.Hover(style.Background(p.Hover)),
 							style.Cursor(style.CursorPointer),
+							style.Dynamic(func() style.Attr {
+								if ex.triageOpenSig.Get() {
+									return style.Background(p.Selected)
+								}
+								return style.Background(p.Page)
+							}),
 						).
 						OnClick(func() {
-							pg.mu.Lock()
-							pg.FilterOpen = !pg.FilterOpen
-							pg.mu.Unlock()
-							ex.bumpChrome(s)
+							ex.triageOpenSig.Set(!ex.triageOpenSig.Peek())
 						}).
 						Children(func() {
-							design.Icon("filter", 14, filterIconCol)
-							myui.Text(locales.BoardFilter()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(400),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							if activeFilterCount > 0 {
-								design.CountBadge(activeFilterCount, p)
-							}
+							myui.Dynamic(func() {
+								shell.TrackSeqSig(s.BoardSeq)
+								s.TrackRev()
+								_ = ex.chromeRev.Get()
+								pg.extraMu.Lock()
+								itemCount := len(ex.triageItems)
+								pg.extraMu.Unlock()
+								iconCol := p.Muted
+								if itemCount > 0 || ex.triageOpenSig.Get() {
+									iconCol = p.Accent
+								}
+								design.Icon("spark", 14, iconCol)
+								myui.Text(locales.BoardTriageSuggestions()).Style(
+									style.Font(design.DefaultTypography.Sans),
+									style.FontSize(12),
+									style.FontWeight(design.FontWeightRegular),
+									style.TextColor(p.Ink),
+									style.SingleLine(true),
+								)
+								if itemCount > 0 {
+									design.CountPill(strconv.Itoa(itemCount), true, p)
+								}
+							})
 						})
+					design.Popover(triageTrigger, ex.triageOpenSig, design.PopoverOptions{Width: 420}, func() {
+						myui.Dynamic(func() {
+							shell.TrackSeqSig(s.BoardSeq)
+							s.TrackRev()
+							_ = ex.chromeRev.Get()
+							pg.extraMu.Lock()
+							rawItems := append([]protocol.BacklogTriageSuggestion(nil), ex.triageItems...)
+							pg.extraMu.Unlock()
+							var counts bizboard.PulseCounts
+							if s.Bridge != nil {
+								if b := s.Bridge.Board(); b != nil {
+									counts = computePulseCounts(pg.effectiveBoardIssues(b), time.Now().UnixMilli())
+								}
+							}
+							triageItems := make([]bizboard.TriageItem, len(rawItems))
+							for i, it := range rawItems {
+								triageItems[i] = bizboard.TriageItem{
+									ID:          it.Id,
+									IssueNumber: it.IssueNumber,
+									IssueTitle:  it.IssueTitle,
+									Summary:     it.Summary,
+								}
+							}
+							bizboard.TriagePanel(p, bizboard.TriagePanelProps{
+								Items:             triageItems,
+								ShowSuggestTriage: counts.Triage > 0,
+								OnConfirm:         func(id string) { pg.ConfirmBoardTriage(s, id) },
+								OnDismiss:         func(id string) { pg.DismissBoardTriage(s, id) },
+								OnSuggestTriage:   func() { _ = pg.SuggestBoardTriage(s, "") },
+							})
+						})
+					}, p)
 				})
 			}, func() {
 				myui.Dynamic(func() {
@@ -256,18 +434,29 @@ func (pg *Page) renderBoardMainContent(
 					if mode == "" {
 						mode = "kanban"
 					}
-					design.SegmentedTabs([]design.LabeledSegment{
-						{ID: "kanban", Display: locales.CommonBoard(), TestLabel: "Kanban"},
-						{ID: "list", Display: locales.CommonList(), TestLabel: "List"},
-						{ID: "schedule", Display: locales.BoardSchedule(), TestLabel: "Schedule"},
-						{ID: "calendar", Display: locales.CommonCalendar(), TestLabel: "Calendar"},
-					}, mode, false, func(next string) {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "kanban", Label: locales.CommonBoard(), TestLabel: "Kanban"},
+						{ID: "list", Label: locales.CommonList(), TestLabel: "List"},
+						{ID: "schedule", Label: locales.BoardSchedule(), TestLabel: "Schedule"},
+						{ID: "calendar", Label: locales.CommonCalendar(), TestLabel: "Calendar"},
+					}, mode, func(next string) {
 						pg.SwitchBoardMode(s, next)
 					}, p)
+				})
 
+				// Display button + anchored Popover stays mounted permanently so clicks inside do not close it.
+				currentBoardLook := func() bizboard.BoardLook {
+					shell.TrackSeqSig(s.BoardSeq)
+					s.TrackRev()
+					_ = ex.chromeRev.Get()
+					pg.mu.RLock()
+					mode := pg.Mode
+					pg.mu.RUnlock()
+					if mode == "" {
+						mode = "kanban"
+					}
 					pg.extraMu.Lock()
-					ps := ensureBoardParityLocked(ex)
-					curLook := ps.look
+					curLook := ensureBoardParityLocked(ex).look
 					pg.extraMu.Unlock()
 					curLook.View = mode
 					if mode == "kanban" {
@@ -275,90 +464,74 @@ func (pg *Page) renderBoardMainContent(
 					} else if mode == "schedule" {
 						curLook.View = "timeline"
 					}
-					lookOpen := myui.NewSignal(false)
-					changed := bizboard.IsLookCustomized(curLook)
-					dispBg := p.Page
-					if changed {
-						dispBg = p.Selected
-					}
-					dispTrigger := myui.ButtonBase().
-						Label("Display").
-						Style(
-							style.Direction(style.Horizontal),
-							style.Height(28),
-							style.PaddingX(10),
-							style.Gap(6),
-							style.NoShrink(true),
-							style.Align(style.Center),
-							style.Justify(style.Center),
-							style.Radius(design.DefaultRadii.MD),
-							style.Background(dispBg),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Hover(style.Background(p.Hover)),
-							style.Cursor(style.CursorPointer),
-						).
-						OnClick(func() { lookOpen.Set(!lookOpen.Peek()) }).
-						Children(func() {
-							design.Icon("settings", 14, p.Muted)
-							myui.Text(locales.BoardDisplay()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							if changed {
+					return curLook
+				}
+				dispTrigger := myui.ButtonBase().
+					Label("Display").
+					Style(
+						style.Direction(style.Horizontal),
+						style.Height(28),
+						style.PaddingX(10),
+						style.Gap(6),
+						style.NoShrink(true),
+						style.Align(style.Center),
+						style.Justify(style.Center),
+						style.Radius(design.DefaultRadii.MD),
+						style.BorderWidth(1),
+						style.BorderColor(p.Line),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+						style.Dynamic(func() style.Attr {
+							if ex.lookOpenSig.Get() || bizboard.IsLookCustomized(currentBoardLook()) {
+								return style.Background(p.Selected)
+							}
+							return style.Background(p.Page)
+						}),
+					).
+					OnClick(func() { ex.lookOpenSig.Set(!ex.lookOpenSig.Peek()) }).
+					Children(func() {
+						design.Icon("settings", 14, p.Muted)
+						myui.Text(locales.BoardDisplay()).Style(
+							style.Font(design.DefaultTypography.Sans),
+							style.FontSize(12),
+							style.TextColor(p.Ink),
+							style.SingleLine(true),
+						)
+						myui.Dynamic(func() {
+							if bizboard.IsLookCustomized(currentBoardLook()) {
 								design.StatusDot(6, p.Leaf).Label("look-active-dot")
 							}
 						})
-					design.Popover(dispTrigger, lookOpen, design.PopoverOptions{}, func() {
+					})
+				dispPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+				design.Popover(dispTrigger, ex.lookOpenSig, design.PopoverOptions{Placement: &dispPlace}, func() {
+					myui.Dynamic(func() {
 						bizboard.BoardLookPanel(p, bizboard.BoardLookMenuProps{
-							Look: curLook,
+							Look: currentBoardLook(),
 							OnChange: func(next bizboard.BoardLook) {
 								pg.SetBoardLook(s, next)
 							},
 						})
-					}, p)
-
-					design.IconButton("refresh", locales.BoardRefreshBoard(), false, p).OnClick(func() {
-						pg.LoadBoardTriage(s)
-						ex.bumpChrome(s)
 					})
+				}, p)
+
+				design.IconButton("refresh", locales.BoardRefreshBoard(), false, p).OnClick(func() {
+					pg.LoadBoardTriage(s)
+					ex.bumpChrome(s)
+				})
+				myui.Dynamic(func() {
+					s.TrackRev()
+					_ = ex.chromeRev.Get()
 					design.IconButton("sidebarRight", locales.BoardToggleSplitPane(), s.SplitPaneOpen, p).OnClick(func() {
 						s.SplitPaneOpen = !s.SplitPaneOpen
 						ex.bumpChrome(s)
 					})
+				})
 
-					design.ActionButtonWithIcon("add", locales.BoardNewIssue(), design.ButtonPrimary, p).OnClick(func() {
-						pg.triggerNewIssue(s)
-					})
+				design.ActionButtonWithIcon("add", locales.BoardNewIssue(), design.ButtonPrimary, p).OnClick(func() {
+					pg.triggerNewIssue(s)
 				})
 			})
-
-			myui.Dynamic(func() {
-				shell.TrackSeqSig(s.BoardSeq)
-				s.TrackRev()
-				_ = ex.chromeRev.Get()
-				pg.mu.RLock()
-				filterOpen := pg.FilterOpen
-				scope := pg.Scope
-				repoFilter := pg.RepoFilter
-				pg.mu.RUnlock()
-				if !filterOpen {
-					return
-				}
-				if scope == "" {
-					scope = "all"
-				}
-				board := s.Bridge.Board()
-				if board == nil {
-					board = &protocol.BoardSlice{}
-				}
-				pg.renderBoardFilterBar(s, p, board, scope, repoFilter)
-			})
-
-			pg.renderBoardDisplayMenuBar(s, p, ex)
-			pg.renderBoardPulseBar(s, p, ex)
 
 			myui.Show(createBarMemo, func() {
 				pg.mu.RLock()
@@ -398,47 +571,6 @@ func (pg *Page) renderBoardMainContent(
 		})
 }
 
-func (pg *Page) renderBoardTriageBanner(s *shell.Shell, p design.Palette, items []protocol.BacklogTriageSuggestion) {
-	triageItems := make([]bizboard.TriageItem, len(items))
-	for i, it := range items {
-		triageItems[i] = bizboard.TriageItem{
-			ID:          it.Id,
-			IssueNumber: it.IssueNumber,
-			IssueTitle:  it.IssueTitle,
-			Summary:     it.Summary,
-		}
-	}
-	bizboard.TriageBanner(p, bizboard.TriageBannerProps{
-		Items:     triageItems,
-		OnConfirm: func(id string) { pg.ConfirmBoardTriage(s, id) },
-		OnDismiss: func(id string) { pg.DismissBoardTriage(s, id) },
-	})
-}
-
-func (pg *Page) renderBoardFilterBar(s *shell.Shell, p design.Palette, board *protocol.BoardSlice, scope, repoFilter string) {
-	bizboard.FilterBar(p, bizboard.FilterBarProps{
-		Scope:      scope,
-		RepoFilter: repoFilter,
-		Repos:      collectBoardRepos(board.Issues),
-		OnChangeScope: func(next string) {
-			pg.mu.Lock()
-			pg.Scope = next
-			pg.mu.Unlock()
-			s.Bump()
-		},
-		OnToggleRepo: func(repoName string) {
-			pg.mu.Lock()
-			if pg.RepoFilter == repoName {
-				pg.RepoFilter = ""
-			} else {
-				pg.RepoFilter = repoName
-			}
-			pg.mu.Unlock()
-			s.Bump()
-		},
-	})
-}
-
 func (pg *Page) renderBoardDragBanner(s *shell.Shell, p design.Palette, drag BoardDragState) {
 	phaseText := locales.BoardDragging()
 	if drag.Phase == DragDropTarget {
@@ -452,7 +584,7 @@ func (pg *Page) renderBoardDragBanner(s *shell.Shell, p design.Palette, drag Boa
 	})
 }
 
-// #041: Floating/inline priority quick-picker menu toggled by 'P' key.
+// #041: Floating priority quick-picker overlay toggled by 'P' key (does not shift layout).
 func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		shell.TrackSeqSig(s.BoardSeq)
@@ -466,11 +598,24 @@ func (pg *Page) renderBoardPriorityMenuBanner(s *shell.Shell, p design.Palette, 
 		}
 		myui.Row().
 			Label("board-priority-menu").
-			Style(style.Width(style.Percent(100)), style.NoShrink(true), style.PaddingX(16), style.PaddingY(7),
-				style.Gap(8), style.Align(style.Center), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
+			Style(
+				style.Position(style.Absolute),
+				style.Top(52),
+				style.Left(16),
+				style.ZIndex(500),
+				style.PaddingX(14),
+				style.PaddingY(8),
+				style.Gap(8),
+				style.Align(style.Center),
+				style.Radius(design.DefaultRadii.LG),
+				style.Background(p.Elevated),
+				style.BorderWidth(1),
+				style.BorderColor(p.LineStrong),
+				style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}),
+			).
 			Children(func() {
 				myui.Text(uxText(s, "快速修改优先级 (1-4):", "Quick Priority (1-4):")).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 				for _, opt := range []struct {
 					key  string
 					prio protocol.Priority
@@ -524,7 +669,7 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 				Children(func() {
 					design.Icon("search", 24, p.Muted)
 					myui.Text(uxText(s, "当前筛选条件下无匹配工单", "No issues match the current filters")).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
+						style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 					myui.Text(uxText(s,
 						fmt.Sprintf("共有 %d 条工单被当前筛选条件隐藏，数据并未丢失。", totalIssues),
 						fmt.Sprintf("%d issues are hidden by active filters.", totalIssues),
@@ -532,7 +677,7 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 					if len(tags) > 0 {
 						myui.Row().Label("board-active-filter-tags").Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 							for _, tg := range tags {
-								design.SoftChip(tg, p.Side, p.Line, p.Ink, "filter", p.Accent)
+								design.TagWithIcon("filter", tg, design.TagToneNeutral, p)
 							}
 						})
 					}
@@ -546,12 +691,6 @@ func (pg *Page) renderBoardFilteredEmptyState(s *shell.Shell, p design.Palette, 
 func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState) {
 	myui.Dynamic(func() {
 		snap := pg.snapshotBoardRender(s, ex)
-		pg.extraMu.Lock()
-		triageItems := append([]protocol.BacklogTriageSuggestion(nil), ex.triageItems...)
-		pg.extraMu.Unlock()
-		if len(triageItems) > 0 {
-			pg.renderBoardTriageBanner(s, p, triageItems)
-		}
 		if snap.drag.Phase != DragIdle {
 			pg.renderBoardDragBanner(s, p, snap.drag)
 		}

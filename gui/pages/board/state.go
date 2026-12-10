@@ -134,6 +134,10 @@ type boardExtraState struct {
 	modalRev          *myui.Signal[uint64]
 	modalMetaRev      *myui.Signal[uint64]
 	helpOpenSig       *myui.Signal[bool]
+	filterOpenSig     *myui.Signal[bool]
+	triageOpenSig     *myui.Signal[bool]
+	lookOpenSig       *myui.Signal[bool]
+	statusMenuOpenSig *myui.Signal[bool]
 	createOpen        bool
 	createTitle       *myui.Signal[string]
 	createDesc        *myui.Signal[string]
@@ -202,10 +206,14 @@ func New() *Page {
 
 func newBoardExtraState() *boardExtraState {
 	return &boardExtraState{
-		chromeRev:        myui.NewSignal[uint64](1),
-		modalRev:         myui.NewSignal[uint64](1),
-		modalMetaRev:     myui.NewSignal[uint64](1),
-		helpOpenSig:      myui.NewSignal(false),
+		chromeRev:         myui.NewSignal[uint64](1),
+		modalRev:          myui.NewSignal[uint64](1),
+		modalMetaRev:      myui.NewSignal[uint64](1),
+		helpOpenSig:       myui.NewSignal(false),
+		filterOpenSig:     myui.NewSignal(false),
+		triageOpenSig:     myui.NewSignal(false),
+		lookOpenSig:       myui.NewSignal(false),
+		statusMenuOpenSig: myui.NewSignal(false),
 		createTitle:      myui.NewSignal(""),
 		createDesc:       myui.NewSignal(""),
 		editTitle:        myui.NewSignal(""),
@@ -325,7 +333,7 @@ func (pg *Page) SetScope(scope string) {
 	pg.mu.Unlock()
 }
 
-// SetDisplayOptions updates the filter bar and hide-closed toggles.
+// SetDisplayOptions updates the filter popover and hide-closed toggles.
 func (pg *Page) SetDisplayOptions(filterOpen, hideClosed bool) {
 	if pg == nil {
 		return
@@ -334,6 +342,9 @@ func (pg *Page) SetDisplayOptions(filterOpen, hideClosed bool) {
 	pg.FilterOpen = filterOpen
 	pg.HideClosed = hideClosed
 	pg.mu.Unlock()
+	if ex := pg.ensureExtra(); ex.filterOpenSig != nil {
+		ex.filterOpenSig.Set(filterOpen)
+	}
 }
 
 // KeyboardState returns a thread-safe snapshot of the board keyboard FSM state.

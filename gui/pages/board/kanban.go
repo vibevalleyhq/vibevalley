@@ -211,8 +211,8 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 			myui.Row().Style(style.Align(style.Center), style.Gap(5), style.MinWidth(0)).Children(func() {
 				bizboard.StatusMark(string(colStatus), 14, p)
 				design.EllipsisText(boardColumnTitle(s, col),
-					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
-				design.CountBadge(total, p)
+					style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+				design.CountPill(fmt.Sprintf("%d", total), false, p)
 				if blocked > 0 {
 					myui.Row().
 						Label("board-lane-blocked-"+string(colStatus)).
@@ -222,7 +222,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 						Children(func() {
 							design.Icon("lock", 9.5, p.Berry)
 							myui.Textf("%d", blocked).Style(
-								style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(500), style.TextColor(p.Berry), style.SingleLine(true))
+								style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Berry), style.SingleLine(true))
 						})
 				}
 			})
@@ -573,8 +573,8 @@ func (pg *Page) renderBoardKanbanGrouped(s *shell.Shell, p design.Palette, ex *b
 										}
 									}
 									myui.Row().Style(style.Height(24), style.PaddingX(4), style.Align(style.Center), style.Gap(6)).Children(func() {
-										design.EllipsisText(title, style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(600), style.TextColor(p.Ink))
-										design.CountBadge(count, p)
+										design.EllipsisText(title, style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+										design.CountPill(fmt.Sprintf("%d", count), false, p)
 									})
 								})
 								design.ScrollContainer(p, func() {

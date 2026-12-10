@@ -17,20 +17,27 @@ type TriageItem struct {
 	Summary     string
 }
 
-// TriageBannerProps configures the pure Board triage suggestions banner.
-type TriageBannerProps struct {
-	Items     []TriageItem
-	OnConfirm func(id string)
-	OnDismiss func(id string)
+// TriagePanelProps configures the Board triage suggestions popover panel.
+type TriagePanelProps struct {
+	Items             []TriageItem
+	ShowSuggestTriage bool
+	OnConfirm         func(id string)
+	OnDismiss         func(id string)
+	OnSuggestTriage   func()
 }
 
-// FilterBarProps configures the pure Board scope & repo filter bar.
-type FilterBarProps struct {
+// FilterPanelProps configures the Board unified filter popover panel (scope, pulse, repo).
+type FilterPanelProps struct {
 	Scope         string
+	Pulse         PulseFilter
+	PulseCounts   PulseCounts
 	RepoFilter    string
 	Repos         []string
+	HasActive     bool
 	OnChangeScope func(next string)
+	OnSelectPulse func(next PulseFilter)
 	OnToggleRepo  func(repoName string)
+	OnClear       func()
 }
 
 // DragBannerProps configures the pure Board active-drag indicator banner.

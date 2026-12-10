@@ -51,6 +51,7 @@ func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 	}
 	focusedID := ex.kb.FocusedID
 	helpOpen := ex.kb.HelpOpen
+	statusOpen := ex.kb.StatusMenuOpen
 	pg.extraMu.Unlock()
 
 	if clearSelected {
@@ -63,6 +64,9 @@ func (pg *Page) HandleBoardKeyInput(s *shell.Shell, key string) BoardKeyResult {
 	}
 	if ex.helpOpenSig != nil {
 		ex.helpOpenSig.Set(helpOpen)
+	}
+	if ex.statusMenuOpenSig != nil {
+		ex.statusMenuOpenSig.Set(statusOpen)
 	}
 
 	if res.OpenDetail && focusedID != "" {
