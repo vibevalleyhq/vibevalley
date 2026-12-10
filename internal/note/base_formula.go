@@ -1,11 +1,15 @@
 package note
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
 	"strings"
-	"unicode/utf8"
+
+	"github.com/expr-lang/expr"
+	"github.com/expr-lang/expr/ast"
+	"github.com/expr-lang/expr/vm"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -134,557 +138,384 @@ func formulaValToCell(v formulaVal) protocol.BaseCellValue {
 	switch v.kind {
 	case formulaValNumber:
 		if isFinite(v.number) {
-			return protocol.BaseCellValue{
-				Tag:    protocol.BaseCellValueTagNumber,
-				Number: protocol.JsNumber(v.number),
-			}
+			return protocol.BaseCellValue{Tag: protocol.BaseCellValueTagNumber, Number: protocol.JsNumber(v.number)}
 		}
 		return TextCell("—")
 	case formulaValBool:
-		return protocol.BaseCellValue{
-			Tag:  protocol.BaseCellValueTagBool,
-			Bool: v.boolV,
-		}
+		return protocol.BaseCellValue{Tag: protocol.BaseCellValueTagBool, Bool: v.boolV}
 	case formulaValText:
 		return TextCell(v.text)
 	case formulaValList:
-		return protocol.BaseCellValue{
-			Tag:     protocol.BaseCellValueTagStrings,
-			Strings: protocol.NonNilSlice(v.list),
-		}
+		return protocol.BaseCellValue{Tag: protocol.BaseCellValueTagStrings, Strings: protocol.NonNilSlice(v.list)}
 	default:
 		return TextCell("")
 	}
 }
 
-type formulaTokenKind uint8
-
-const (
-	fTokNum formulaTokenKind = iota
-	fTokStr
-	fTokBool
-	fTokRef
-	fTokIdent
-	fTokPlus
-	fTokMinus
-	fTokStar
-	fTokSlash
-	fTokBang
-	fTokEq
-	fTokNeq
-	fTokLt
-	fTokLe
-	fTokGt
-	fTokGe
-	fTokAnd
-	fTokOr
-	fTokLParen
-	fTokRParen
-	fTokComma
-)
-
-type formulaToken struct {
-	kind  formulaTokenKind
-	num   float64
-	str   string
-	boolV bool
-}
-
-func (t formulaToken) String() string {
-	switch t.kind {
-	case fTokNum:
-		return fmt.Sprintf("Num(%v)", t.num)
-	case fTokStr:
-		return fmt.Sprintf("Str(%q)", t.str)
-	case fTokBool:
-		return fmt.Sprintf("Bool(%v)", t.boolV)
-	case fTokRef:
-		return fmt.Sprintf("Ref(%q)", t.str)
-	case fTokIdent:
-		return fmt.Sprintf("Ident(%q)", t.str)
-	case fTokPlus:
-		return "Plus"
-	case fTokMinus:
-		return "Minus"
-	case fTokStar:
-		return "Star"
-	case fTokSlash:
-		return "Slash"
-	case fTokBang:
-		return "Bang"
-	case fTokEq:
-		return "Eq"
-	case fTokNeq:
-		return "Neq"
-	case fTokLt:
-		return "Lt"
-	case fTokLe:
-		return "Le"
-	case fTokGt:
-		return "Gt"
-	case fTokGe:
-		return "Ge"
-	case fTokAnd:
-		return "And"
-	case fTokOr:
-		return "Or"
-	case fTokLParen:
-		return "LParen"
-	case fTokRParen:
-		return "RParen"
-	case fTokComma:
-		return "Comma"
-	default:
-		return "Unknown"
+func compareFormulaValues(lhs, rhs formulaVal) int {
+	if lhs.kind == formulaValEmpty && rhs.kind == formulaValEmpty {
+		return 0
 	}
+	if lhs.kind == formulaValNumber || rhs.kind == formulaValNumber {
+		if na, errA := lhs.asNumber(); errA == nil {
+			if nb, errB := rhs.asNumber(); errB == nil {
+				return compareFloat(na, nb)
+			}
+		}
+	}
+	if lhs.kind == formulaValBool && rhs.kind == formulaValBool {
+		if lhs.boolV == rhs.boolV {
+			return 0
+		}
+		if !lhs.boolV && rhs.boolV {
+			return -1
+		}
+		return 1
+	}
+	return strings.Compare(lhs.intoText(), rhs.intoText())
 }
 
-func isASCIIWhitespace(b byte) bool {
-	return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == '\f'
+func isASCIIDigit(b byte) bool { return b >= '0' && b <= '9' }
+func isASCIIAlpha(b byte) bool { return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') }
+
+const maxFormulaDepth = 64
+
+// baseFormulaEnv is the strongly-typed expr-lang/expr evaluation environment.
+type baseFormulaEnv struct {
+	lookup *columnLookup
+	row    *protocol.BaseRow
 }
 
-func isASCIIDigit(b byte) bool {
-	return b >= '0' && b <= '9'
+func (e *baseFormulaEnv) Num(n float64) formulaVal  { return formulaVal{kind: formulaValNumber, number: n} }
+func (e *baseFormulaEnv) Str(s string) formulaVal   { return formulaVal{kind: formulaValText, text: s} }
+func (e *baseFormulaEnv) Bool(b bool) formulaVal    { return formulaVal{kind: formulaValBool, boolV: b} }
+func (e *baseFormulaEnv) AsBool(v formulaVal) bool  { return v.asBool() }
+func (e *baseFormulaEnv) Not(v formulaVal) formulaVal { return formulaVal{kind: formulaValBool, boolV: !v.asBool()} }
+
+func (e *baseFormulaEnv) Col(key formulaVal) formulaVal {
+	return e.lookup.resolveCell(key.text, e.row)
 }
 
-func isASCIIAlpha(b byte) bool {
-	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
+func (e *baseFormulaEnv) Neg(v formulaVal) (formulaVal, error) {
+	n, err := v.asNumber()
+	if err != nil {
+		return formulaVal{}, err
+	}
+	return formulaVal{kind: formulaValNumber, number: -n}, nil
 }
 
-func tokenizeFormula(input string) ([]formulaToken, error) {
-	n := len(input)
+func (e *baseFormulaEnv) Pos(v formulaVal) (formulaVal, error) {
+	n, err := v.asNumber()
+	if err != nil {
+		return formulaVal{}, err
+	}
+	return formulaVal{kind: formulaValNumber, number: n}, nil
+}
+
+func (e *baseFormulaEnv) Add(a, b formulaVal) (formulaVal, error) { return e.arith("+", a, b) }
+func (e *baseFormulaEnv) Sub(a, b formulaVal) (formulaVal, error) { return e.arith("-", a, b) }
+func (e *baseFormulaEnv) Mul(a, b formulaVal) (formulaVal, error) { return e.arith("*", a, b) }
+func (e *baseFormulaEnv) Div(a, b formulaVal) (formulaVal, error) { return e.arith("/", a, b) }
+
+func (e *baseFormulaEnv) arith(op string, a, b formulaVal) (formulaVal, error) {
+	na, err := a.asNumber()
+	if err != nil {
+		return formulaVal{}, err
+	}
+	nb, err := b.asNumber()
+	if err != nil {
+		return formulaVal{}, err
+	}
+	var out float64
+	switch op {
+	case "+":
+		out = na + nb
+	case "-":
+		out = na - nb
+	case "*":
+		out = na * nb
+	case "/":
+		if nb == 0.0 {
+			return formulaVal{}, invalidInputErr("division by zero", nil)
+		}
+		out = na / nb
+	}
+	if !isFinite(out) {
+		return formulaVal{}, invalidInputErr("non-finite result", nil)
+	}
+	return formulaVal{kind: formulaValNumber, number: out}, nil
+}
+
+func (e *baseFormulaEnv) Eq(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) == 0) }
+func (e *baseFormulaEnv) Neq(a, b formulaVal) formulaVal { return e.Bool(compareFormulaValues(a, b) != 0) }
+func (e *baseFormulaEnv) Lt(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) < 0) }
+func (e *baseFormulaEnv) Le(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) <= 0) }
+func (e *baseFormulaEnv) Gt(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) > 0) }
+func (e *baseFormulaEnv) Ge(a, b formulaVal) formulaVal  { return e.Bool(compareFormulaValues(a, b) >= 0) }
+
+func (e *baseFormulaEnv) Concat(args ...formulaVal) formulaVal {
+	var sb strings.Builder
+	for _, v := range args {
+		sb.WriteString(v.intoText())
+	}
+	return formulaVal{kind: formulaValText, text: sb.String()}
+}
+
+func (e *baseFormulaEnv) Count(args ...formulaVal) formulaVal {
+	total := 0
+	for _, v := range args {
+		total += v.countUnits()
+	}
+	return formulaVal{kind: formulaValNumber, number: float64(total)}
+}
+
+// normalizeBaseFormula rewrites Base formula surface syntax ({Col}, <>, =, .5,
+// case-insensitive booleans/functions) into clean expr-lang/expr source.
+func normalizeBaseFormula(src string) (string, error) {
+	var out strings.Builder
+	out.Grow(len(src) + 16)
+	n := len(src)
 	i := 0
-	var out []formulaToken
+	parenDepth := 0
+
 	for i < n {
-		b := input[i]
-		if isASCIIWhitespace(b) {
+		ch := src[i]
+		if ch == '"' || ch == '\'' {
+			quote := ch
+			out.WriteByte(quote)
 			i++
-			continue
-		}
-		if b == '{' {
-			start := i + 1
-			relEnd := strings.IndexByte(input[start:], '}')
-			if relEnd < 0 {
-				return nil, invalidInputErr("unclosed '{' reference", nil)
-			}
-			name := strings.TrimSpace(input[start : start+relEnd])
-			if name == "" {
-				return nil, invalidInputErr("empty '{}' reference", nil)
-			}
-			out = append(out, formulaToken{kind: fTokRef, str: name})
-			i = start + relEnd + 1
-			continue
-		}
-		if b == '"' || b == '\'' {
-			quote := rune(b)
-			j := i + 1
-			var sb strings.Builder
 			closed := false
-			for j < n {
-				r, size := utf8.DecodeRuneInString(input[j:])
-				j += size
-				if r == '\\' {
-					if j >= n {
-						return nil, invalidInputErr("unterminated escape in string", nil)
-					}
-					esc, escSize := utf8.DecodeRuneInString(input[j:])
-					j += escSize
-					switch esc {
-					case 'n':
-						sb.WriteByte('\n')
-					case 't':
-						sb.WriteByte('\t')
-					case 'r':
-						sb.WriteByte('\r')
-					default:
-						sb.WriteRune(esc)
-					}
-				} else if r == quote {
+			for i < n {
+				c := src[i]
+				out.WriteByte(c)
+				i++
+				if c == '\\' && i < n {
+					out.WriteByte(src[i])
+					i++
+					continue
+				}
+				if c == quote {
 					closed = true
 					break
-				} else {
-					sb.WriteRune(r)
 				}
 			}
 			if !closed {
-				return nil, invalidInputErr("unterminated string literal", nil)
+				return "", invalidInputErr("unterminated string literal", nil)
 			}
-			out = append(out, formulaToken{kind: fTokStr, str: sb.String()})
-			i = j
 			continue
 		}
-		if isASCIIDigit(b) || (b == '.' && i+1 < n && isASCIIDigit(input[i+1])) {
+		if ch == '{' {
+			i++
 			start := i
-			seenDot := false
-			for i < n {
-				if isASCIIDigit(input[i]) {
-					i++
-				} else if input[i] == '.' && !seenDot {
-					seenDot = true
-					i++
-				} else {
-					break
-				}
-			}
-			num, err := strconv.ParseFloat(input[start:i], 64)
-			if err != nil {
-				return nil, invalidInputErr("invalid number", err)
-			}
-			out = append(out, formulaToken{kind: fTokNum, num: num})
-			continue
-		}
-		if isASCIIAlpha(b) || b == '_' {
-			start := i
-			for i < n && (isASCIIAlnum(input[i]) || input[i] == '_') {
+			for i < n && src[i] != '}' {
 				i++
 			}
-			ident := input[start:i]
-			if strings.EqualFold(ident, "true") {
-				out = append(out, formulaToken{kind: fTokBool, boolV: true})
-			} else if strings.EqualFold(ident, "false") {
-				out = append(out, formulaToken{kind: fTokBool, boolV: false})
-			} else {
-				out = append(out, formulaToken{kind: fTokIdent, str: ident})
+			if i >= n {
+				return "", invalidInputErr("unterminated column reference", nil)
 			}
+			key := strings.TrimSpace(src[start:i])
+			if key == "" {
+				return "", invalidInputErr("empty column reference", nil)
+			}
+			i++
+			out.WriteString("__fn_col(")
+			out.WriteString(strconv.Quote(key))
+			out.WriteByte(')')
 			continue
 		}
-		if i+2 <= n {
-			var twoKind formulaTokenKind
-			matched := true
-			switch input[i : i+2] {
-			case "==":
-				twoKind = fTokEq
-			case "!=", "<>":
-				twoKind = fTokNeq
-			case "<=":
-				twoKind = fTokLe
-			case ">=":
-				twoKind = fTokGe
-			case "&&":
-				twoKind = fTokAnd
-			case "||":
-				twoKind = fTokOr
-			default:
-				matched = false
+		if ch == '(' {
+			parenDepth++
+			if parenDepth > maxFormulaDepth {
+				return "", invalidInputErr("formula nesting too deep", nil)
 			}
-			if matched {
-				out = append(out, formulaToken{kind: twoKind})
-				i += 2
+			out.WriteByte(ch)
+			i++
+			continue
+		}
+		if ch == ')' {
+			parenDepth--
+			out.WriteByte(ch)
+			i++
+			continue
+		}
+		if ch == '<' && i+1 < n && src[i+1] == '>' {
+			out.WriteString("!=")
+			i += 2
+			continue
+		}
+		if (ch == '=' || ch == '!' || ch == '<' || ch == '>') && i+1 < n && src[i+1] == '=' {
+			out.WriteByte(ch)
+			out.WriteByte('=')
+			i += 2
+			continue
+		}
+		if ch == '=' {
+			out.WriteString("==")
+			i++
+			continue
+		}
+		if ch == '.' && i+1 < n && isASCIIDigit(src[i+1]) && (i == 0 || !isASCIIDigit(src[i-1])) {
+			out.WriteString("0.")
+			i++
+			continue
+		}
+		if isASCIIAlpha(ch) || ch == '_' {
+			start := i
+			i++
+			for i < n && (isASCIIAlpha(src[i]) || isASCIIDigit(src[i]) || src[i] == '_') {
+				i++
+			}
+			ident := src[start:i]
+			lower := asciiLower(ident)
+			j := i
+			for j < n && (src[j] == ' ' || src[j] == '\t' || src[j] == '\r' || src[j] == '\n') {
+				j++
+			}
+			if j < n && src[j] == '(' {
+				out.WriteString("__fn_")
+				out.WriteString(lower)
 				continue
 			}
+			if lower == "true" || lower == "false" {
+				out.WriteString(lower)
+				continue
+			}
+			return "", invalidInputErr(fmt.Sprintf("unexpected identifier '%s'", ident), nil)
 		}
-		var oneKind formulaTokenKind
-		switch b {
-		case '+':
-			oneKind = fTokPlus
-		case '-':
-			oneKind = fTokMinus
-		case '*':
-			oneKind = fTokStar
-		case '/':
-			oneKind = fTokSlash
-		case '!':
-			oneKind = fTokBang
-		case '=':
-			oneKind = fTokEq
-		case '<':
-			oneKind = fTokLt
-		case '>':
-			oneKind = fTokGt
-		case '(':
-			oneKind = fTokLParen
-		case ')':
-			oneKind = fTokRParen
-		case ',':
-			oneKind = fTokComma
-		default:
-			return nil, invalidInputErr(fmt.Sprintf("unexpected character '%c'", b), nil)
-		}
-		out = append(out, formulaToken{kind: oneKind})
+		out.WriteByte(ch)
 		i++
 	}
-	return out, nil
+	return out.String(), nil
 }
 
-type formulaBinOp uint8
-
-const (
-	fBinOr formulaBinOp = iota
-	fBinAnd
-	fBinEq
-	fBinNeq
-	fBinLt
-	fBinLe
-	fBinGt
-	fBinGe
-	fBinAdd
-	fBinSub
-	fBinMul
-	fBinDiv
-)
-
-type formulaExprKind uint8
-
-const (
-	fExprNum formulaExprKind = iota
-	fExprStr
-	fExprBool
-	fExprRef
-	fExprNeg
-	fExprNot
-	fExprBin
-	fExprCall
-)
-
-type formulaExpr struct {
-	kind  formulaExprKind
-	num   float64
-	str   string
-	boolV bool
-	op    formulaBinOp
-	lhs   *formulaExpr
-	rhs   *formulaExpr
-	args  []*formulaExpr
+type baseFormulaPatcher struct {
+	err error
 }
 
-type formulaParser struct {
-	tokens []formulaToken
-	pos    int
-	depth  int
-}
-
-func (p *formulaParser) peek() (formulaToken, bool) {
-	if p.pos >= len(p.tokens) {
-		return formulaToken{}, false
-	}
-	return p.tokens[p.pos], true
-}
-
-func (p *formulaParser) next() (formulaToken, bool) {
-	if p.pos >= len(p.tokens) {
-		return formulaToken{}, false
-	}
-	tok := p.tokens[p.pos]
-	p.pos++
-	return tok, true
-}
-
-func (p *formulaParser) enter() error {
-	p.depth++
-	if p.depth > 64 {
-		return invalidInputErr("formula nesting too deep", nil)
-	}
-	return nil
-}
-
-func (p *formulaParser) leave() {
-	if p.depth > 0 {
-		p.depth--
+func bfCall(name string, args ...ast.Node) ast.Node {
+	return &ast.CallNode{
+		Callee:    &ast.IdentifierNode{Value: name},
+		Arguments: args,
 	}
 }
 
-func (p *formulaParser) parseExpr() (*formulaExpr, error) {
-	if err := p.enter(); err != nil {
-		return nil, err
+// Visit runs in post-order (children are already patched before their parent).
+func (p *baseFormulaPatcher) Visit(node *ast.Node) {
+	if p.err != nil || node == nil || *node == nil {
+		return
 	}
-	defer p.leave()
-	return p.parseOr()
-}
-
-func (p *formulaParser) parseBinLeft(
-	sub func() (*formulaExpr, error),
-	mapOp func(formulaToken) (formulaBinOp, bool),
-) (*formulaExpr, error) {
-	lhs, err := sub()
-	if err != nil {
-		return nil, err
-	}
-	for {
-		tok, ok := p.peek()
-		if !ok {
-			break
-		}
-		op, matched := mapOp(tok)
-		if !matched {
-			break
-		}
-		p.next()
-		rhs, err := sub()
-		if err != nil {
-			return nil, err
-		}
-		lhs = &formulaExpr{kind: fExprBin, op: op, lhs: lhs, rhs: rhs}
-	}
-	return lhs, nil
-}
-
-func (p *formulaParser) parseOr() (*formulaExpr, error) {
-	return p.parseBinLeft(p.parseAnd, func(t formulaToken) (formulaBinOp, bool) {
-		if t.kind == fTokOr {
-			return fBinOr, true
-		}
-		return 0, false
-	})
-}
-
-func (p *formulaParser) parseAnd() (*formulaExpr, error) {
-	return p.parseBinLeft(p.parseCmp, func(t formulaToken) (formulaBinOp, bool) {
-		if t.kind == fTokAnd {
-			return fBinAnd, true
-		}
-		return 0, false
-	})
-}
-
-func (p *formulaParser) parseCmp() (*formulaExpr, error) {
-	return p.parseBinLeft(p.parseAdd, func(t formulaToken) (formulaBinOp, bool) {
-		switch t.kind {
-		case fTokEq:
-			return fBinEq, true
-		case fTokNeq:
-			return fBinNeq, true
-		case fTokLt:
-			return fBinLt, true
-		case fTokLe:
-			return fBinLe, true
-		case fTokGt:
-			return fBinGt, true
-		case fTokGe:
-			return fBinGe, true
+	switch x := (*node).(type) {
+	case *ast.IntegerNode:
+		ast.Patch(node, bfCall("Num", &ast.FloatNode{Value: float64(x.Value)}))
+	case *ast.FloatNode:
+		ast.Patch(node, bfCall("Num", x))
+	case *ast.StringNode:
+		ast.Patch(node, bfCall("Str", x))
+	case *ast.BoolNode:
+		ast.Patch(node, bfCall("Bool", x))
+	case *ast.IdentifierNode:
+		// Callee identifiers are handled by their enclosing CallNode.
+	case *ast.UnaryNode:
+		switch x.Operator {
+		case "-":
+			ast.Patch(node, bfCall("Neg", x.Node))
+		case "+":
+			ast.Patch(node, bfCall("Pos", x.Node))
+		case "!":
+			ast.Patch(node, bfCall("Not", x.Node))
 		default:
-			return 0, false
+			p.err = invalidInputErr("unsupported unary operator "+x.Operator, nil)
 		}
-	})
-}
-
-func (p *formulaParser) parseAdd() (*formulaExpr, error) {
-	return p.parseBinLeft(p.parseMul, func(t formulaToken) (formulaBinOp, bool) {
-		switch t.kind {
-		case fTokPlus:
-			return fBinAdd, true
-		case fTokMinus:
-			return fBinSub, true
+	case *ast.BinaryNode:
+		switch x.Operator {
+		case "+":
+			ast.Patch(node, bfCall("Add", x.Left, x.Right))
+		case "-":
+			ast.Patch(node, bfCall("Sub", x.Left, x.Right))
+		case "*":
+			ast.Patch(node, bfCall("Mul", x.Left, x.Right))
+		case "/":
+			ast.Patch(node, bfCall("Div", x.Left, x.Right))
+		case "==":
+			ast.Patch(node, bfCall("Eq", x.Left, x.Right))
+		case "!=":
+			ast.Patch(node, bfCall("Neq", x.Left, x.Right))
+		case "<":
+			ast.Patch(node, bfCall("Lt", x.Left, x.Right))
+		case "<=":
+			ast.Patch(node, bfCall("Le", x.Left, x.Right))
+		case ">":
+			ast.Patch(node, bfCall("Gt", x.Left, x.Right))
+		case ">=":
+			ast.Patch(node, bfCall("Ge", x.Left, x.Right))
+		case "&&", "||":
+			ast.Patch(node, bfCall("Bool", &ast.BinaryNode{
+				Operator: x.Operator,
+				Left:     bfCall("AsBool", x.Left),
+				Right:    bfCall("AsBool", x.Right),
+			}))
 		default:
-			return 0, false
+			p.err = invalidInputErr("unsupported binary operator "+x.Operator, nil)
 		}
-	})
-}
-
-func (p *formulaParser) parseMul() (*formulaExpr, error) {
-	return p.parseBinLeft(p.parseUnary, func(t formulaToken) (formulaBinOp, bool) {
-		switch t.kind {
-		case fTokStar:
-			return fBinMul, true
-		case fTokSlash:
-			return fBinDiv, true
+	case *ast.CallNode:
+		ident, ok := x.Callee.(*ast.IdentifierNode)
+		if !ok || !strings.HasPrefix(ident.Value, "__fn_") {
+			p.err = invalidInputErr("unsupported call expression", nil)
+			return
+		}
+		fnName := strings.TrimPrefix(ident.Value, "__fn_")
+		switch fnName {
+		case "col":
+			if len(x.Arguments) != 1 {
+				p.err = invalidInputErr("invalid column reference", nil)
+				return
+			}
+			ast.Patch(node, bfCall("Col", x.Arguments[0]))
+		case "if":
+			if len(x.Arguments) != 3 {
+				p.err = invalidInputErr("if(cond, a, b) requires 3 arguments", nil)
+				return
+			}
+			ast.Patch(node, &ast.ConditionalNode{
+				Cond: bfCall("AsBool", x.Arguments[0]),
+				Exp1: x.Arguments[1],
+				Exp2: x.Arguments[2],
+			})
+		case "concat":
+			ast.Patch(node, bfCall("Concat", x.Arguments...))
+		case "count":
+			ast.Patch(node, bfCall("Count", x.Arguments...))
 		default:
-			return 0, false
+			p.err = invalidInputErr(fmt.Sprintf("unknown function '%s'", fnName), nil)
 		}
-	})
-}
-
-func (p *formulaParser) parseUnary() (*formulaExpr, error) {
-	tok, ok := p.peek()
-	if ok {
-		switch tok.kind {
-		case fTokMinus:
-			p.next()
-			inner, err := p.parseUnary()
-			if err != nil {
-				return nil, err
-			}
-			return &formulaExpr{kind: fExprNeg, lhs: inner}, nil
-		case fTokPlus:
-			p.next()
-			return p.parseUnary()
-		case fTokBang:
-			p.next()
-			inner, err := p.parseUnary()
-			if err != nil {
-				return nil, err
-			}
-			return &formulaExpr{kind: fExprNot, lhs: inner}, nil
-		}
-	}
-	return p.parsePrimary()
-}
-
-func (p *formulaParser) parsePrimary() (*formulaExpr, error) {
-	tok, ok := p.next()
-	if !ok {
-		return nil, invalidInputErr("unexpected end of formula", nil)
-	}
-	switch tok.kind {
-	case fTokNum:
-		return &formulaExpr{kind: fExprNum, num: tok.num}, nil
-	case fTokStr:
-		return &formulaExpr{kind: fExprStr, str: tok.str}, nil
-	case fTokBool:
-		return &formulaExpr{kind: fExprBool, boolV: tok.boolV}, nil
-	case fTokRef:
-		return &formulaExpr{kind: fExprRef, str: tok.str}, nil
-	case fTokIdent:
-		nextTok, hasNext := p.peek()
-		if !hasNext || nextTok.kind != fTokLParen {
-			return nil, invalidInputErr(fmt.Sprintf("unexpected identifier '%s'", tok.str), nil)
-		}
-		p.next()
-		var args []*formulaExpr
-		if peekTok, hasPeek := p.peek(); !hasPeek || peekTok.kind != fTokRParen {
-			for {
-				arg, err := p.parseExpr()
-				if err != nil {
-					return nil, err
-				}
-				args = append(args, arg)
-				if commaTok, hasComma := p.peek(); hasComma && commaTok.kind == fTokComma {
-					p.next()
-				} else {
-					break
-				}
-			}
-		}
-		closeTok, hasClose := p.next()
-		if !hasClose || closeTok.kind != fTokRParen {
-			return nil, invalidInputErr("expected ')' after function arguments", nil)
-		}
-		return &formulaExpr{kind: fExprCall, str: tok.str, args: args}, nil
-	case fTokLParen:
-		inner, err := p.parseExpr()
-		if err != nil {
-			return nil, err
-		}
-		closeTok, hasClose := p.next()
-		if !hasClose || closeTok.kind != fTokRParen {
-			return nil, invalidInputErr("expected ')'", nil)
-		}
-		return inner, nil
 	default:
-		return nil, invalidInputErr(fmt.Sprintf("unexpected token %s", tok.String()), nil)
+		p.err = invalidInputErr("unsupported formula syntax", nil)
 	}
 }
 
-func compileFormula(formula string) (*formulaExpr, error) {
+func compileFormula(formula string) (*vm.Program, error) {
 	trimmed := strings.TrimSpace(formula)
 	if trimmed == "" {
 		return nil, nil
 	}
-	tokens, err := tokenizeFormula(trimmed)
+	norm, err := normalizeBaseFormula(trimmed)
 	if err != nil {
 		return nil, err
 	}
-	if len(tokens) == 0 {
-		return nil, nil
+	patcher := &baseFormulaPatcher{}
+	prog, err := expr.Compile(
+		norm,
+		expr.Env(&baseFormulaEnv{}),
+		expr.DisableAllBuiltins(),
+		expr.Patch(patcher),
+	)
+	if patcher.err != nil {
+		return nil, patcher.err
 	}
-	p := formulaParser{tokens: tokens}
-	expr, err := p.parseExpr()
 	if err != nil {
 		return nil, err
 	}
-	if p.pos != len(tokens) {
-		return nil, invalidInputErr("unexpected trailing tokens", nil)
-	}
-	return expr, nil
+	return prog, nil
 }
 
 type columnLookup struct {
@@ -707,11 +538,7 @@ func newColumnLookup(columns []protocol.BaseColumn) columnLookup {
 			byLowerName[lower] = col.ID
 		}
 	}
-	return columnLookup{
-		byID:        byID,
-		byName:      byName,
-		byLowerName: byLowerName,
-	}
+	return columnLookup{byID: byID, byName: byName, byLowerName: byLowerName}
 }
 
 func (l *columnLookup) resolveCell(key string, row *protocol.BaseRow) formulaVal {
@@ -738,7 +565,7 @@ func (l *columnLookup) resolveCell(key string, row *protocol.BaseRow) formulaVal
 
 type compiledFormulaEntry struct {
 	colID string
-	expr  *formulaExpr
+	prog  *vm.Program
 	err   error
 }
 
@@ -756,195 +583,23 @@ func compileSheetFormulas(columns []protocol.BaseColumn) compiledSheetFormulas {
 			entries = append(entries, compiledFormulaEntry{colID: col.ID})
 			continue
 		}
-		expr, err := compileFormula(*col.Formula)
-		entries = append(entries, compiledFormulaEntry{
-			colID: col.ID,
-			expr:  expr,
-			err:   err,
-		})
+		prog, err := compileFormula(*col.Formula)
+		entries = append(entries, compiledFormulaEntry{colID: col.ID, prog: prog, err: err})
 	}
 	return compiledSheetFormulas{entries: entries}
 }
 
-func compareFormulaValues(lhs, rhs formulaVal) int {
-	if lhs.kind == formulaValEmpty && rhs.kind == formulaValEmpty {
-		return 0
+func runFormulaProg(machine *vm.VM, prog *vm.Program, lookup *columnLookup, row *protocol.BaseRow) (formulaVal, error) {
+	env := &baseFormulaEnv{lookup: lookup, row: row}
+	raw, err := machine.Run(prog, env)
+	if err != nil {
+		return formulaVal{}, err
 	}
-	if lhs.kind == formulaValNumber || rhs.kind == formulaValNumber {
-		na, errA := lhs.asNumber()
-		nb, errB := rhs.asNumber()
-		if errA == nil && errB == nil {
-			return compareFloat(na, nb)
-		}
-		return strings.Compare(lhs.intoText(), rhs.intoText())
+	val, ok := raw.(formulaVal)
+	if !ok {
+		return formulaVal{}, errors.New("unexpected formula result type")
 	}
-	if lhs.kind == formulaValBool && rhs.kind == formulaValBool {
-		if lhs.boolV == rhs.boolV {
-			return 0
-		}
-		if !lhs.boolV && rhs.boolV {
-			return -1
-		}
-		return 1
-	}
-	return strings.Compare(lhs.intoText(), rhs.intoText())
-}
-
-func evalExprIndexed(expr *formulaExpr, lookup *columnLookup, row *protocol.BaseRow) (formulaVal, error) {
-	switch expr.kind {
-	case fExprNum:
-		return formulaVal{kind: formulaValNumber, number: expr.num}, nil
-	case fExprStr:
-		return formulaVal{kind: formulaValText, text: expr.str}, nil
-	case fExprBool:
-		return formulaVal{kind: formulaValBool, boolV: expr.boolV}, nil
-	case fExprRef:
-		return lookup.resolveCell(expr.str, row), nil
-	case fExprNeg:
-		v, err := evalExprIndexed(expr.lhs, lookup, row)
-		if err != nil {
-			return formulaVal{}, err
-		}
-		n, err := v.asNumber()
-		if err != nil {
-			return formulaVal{}, err
-		}
-		return formulaVal{kind: formulaValNumber, number: -n}, nil
-	case fExprNot:
-		v, err := evalExprIndexed(expr.lhs, lookup, row)
-		if err != nil {
-			return formulaVal{}, err
-		}
-		return formulaVal{kind: formulaValBool, boolV: !v.asBool()}, nil
-	case fExprBin:
-		switch expr.op {
-		case fBinOr:
-			l, err := evalExprIndexed(expr.lhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			if l.asBool() {
-				return formulaVal{kind: formulaValBool, boolV: true}, nil
-			}
-			r, err := evalExprIndexed(expr.rhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			return formulaVal{kind: formulaValBool, boolV: r.asBool()}, nil
-		case fBinAnd:
-			l, err := evalExprIndexed(expr.lhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			if !l.asBool() {
-				return formulaVal{kind: formulaValBool, boolV: false}, nil
-			}
-			r, err := evalExprIndexed(expr.rhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			return formulaVal{kind: formulaValBool, boolV: r.asBool()}, nil
-		case fBinAdd, fBinSub, fBinMul, fBinDiv:
-			lv, err := evalExprIndexed(expr.lhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			a, err := lv.asNumber()
-			if err != nil {
-				return formulaVal{}, err
-			}
-			rv, err := evalExprIndexed(expr.rhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			b, err := rv.asNumber()
-			if err != nil {
-				return formulaVal{}, err
-			}
-			var res float64
-			switch expr.op {
-			case fBinAdd:
-				res = a + b
-			case fBinSub:
-				res = a - b
-			case fBinMul:
-				res = a * b
-			case fBinDiv:
-				if b == 0.0 {
-					return formulaVal{}, invalidInputErr("division by zero", nil)
-				}
-				res = a / b
-			}
-			if !isFinite(res) {
-				return formulaVal{}, invalidInputErr("non-finite arithmetic result", nil)
-			}
-			return formulaVal{kind: formulaValNumber, number: res}, nil
-		case fBinEq, fBinNeq, fBinLt, fBinLe, fBinGt, fBinGe:
-			l, err := evalExprIndexed(expr.lhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			r, err := evalExprIndexed(expr.rhs, lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			ord := compareFormulaValues(l, r)
-			var matched bool
-			switch expr.op {
-			case fBinEq:
-				matched = ord == 0
-			case fBinNeq:
-				matched = ord != 0
-			case fBinLt:
-				matched = ord < 0
-			case fBinLe:
-				matched = ord <= 0
-			case fBinGt:
-				matched = ord > 0
-			case fBinGe:
-				matched = ord >= 0
-			}
-			return formulaVal{kind: formulaValBool, boolV: matched}, nil
-		}
-	case fExprCall:
-		switch asciiLower(expr.str) {
-		case "concat":
-			var sb strings.Builder
-			for _, arg := range expr.args {
-				v, err := evalExprIndexed(arg, lookup, row)
-				if err != nil {
-					return formulaVal{}, err
-				}
-				sb.WriteString(v.intoText())
-			}
-			return formulaVal{kind: formulaValText, text: sb.String()}, nil
-		case "count":
-			total := 0
-			for _, arg := range expr.args {
-				v, err := evalExprIndexed(arg, lookup, row)
-				if err != nil {
-					return formulaVal{}, err
-				}
-				total += v.countUnits()
-			}
-			return formulaVal{kind: formulaValNumber, number: float64(total)}, nil
-		case "if":
-			if len(expr.args) != 3 {
-				return formulaVal{}, invalidInputErr("if(cond, a, b) requires 3 arguments", nil)
-			}
-			cond, err := evalExprIndexed(expr.args[0], lookup, row)
-			if err != nil {
-				return formulaVal{}, err
-			}
-			if cond.asBool() {
-				return evalExprIndexed(expr.args[1], lookup, row)
-			}
-			return evalExprIndexed(expr.args[2], lookup, row)
-		default:
-			return formulaVal{}, invalidInputErr(fmt.Sprintf("unknown function '%s'", expr.str), nil)
-		}
-	}
-	return formulaVal{kind: formulaValEmpty}, nil
+	return val, nil
 }
 
 func cloneBaseRow(row protocol.BaseRow) protocol.BaseRow {
@@ -1023,14 +678,15 @@ func evaluateRowFormulasCompiled(compiled *compiledSheetFormulas, lookup *column
 	if len(compiled.entries) == 0 {
 		return out
 	}
+	var machine vm.VM
 	for _, entry := range compiled.entries {
 		var val protocol.BaseCellValue
 		if entry.err != nil {
 			val = TextCell("—")
-		} else if entry.expr == nil {
+		} else if entry.prog == nil {
 			val = TextCell("")
 		} else {
-			res, err := evalExprIndexed(entry.expr, lookup, &out)
+			res, err := runFormulaProg(&machine, entry.prog, lookup, &out)
 			if err != nil {
 				val = TextCell("—")
 			} else {
@@ -1058,14 +714,15 @@ func EvaluateFormula(formula string, columns []protocol.BaseColumn, row *protoco
 		return TextCell("")
 	}
 	lookup := newColumnLookup(columns)
-	expr, err := compileFormula(trimmed)
+	prog, err := compileFormula(trimmed)
 	if err != nil {
 		return TextCell("—")
 	}
-	if expr == nil {
+	if prog == nil {
 		return TextCell("")
 	}
-	res, err := evalExprIndexed(expr, &lookup, row)
+	var machine vm.VM
+	res, err := runFormulaProg(&machine, prog, &lookup, row)
 	if err != nil {
 		return TextCell("—")
 	}
