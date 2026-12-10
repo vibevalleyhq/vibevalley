@@ -15,17 +15,15 @@ import (
 const localUserParticipant = "user:self"
 
 // ChannelService owns collaboration channels, threads, messages, reactions, pins,
-// unread tracking, and CollabSlice / InboxSlice projections backed by store.ChannelService.
+// and unread tracking backed by store.ChannelService.
 type ChannelService struct {
 	mu           sync.Mutex
 	store        *Store
 	users        *UserService
-	connectors   func(ctx context.Context) []protocol.ConnectorStatus
-	callState    func() (protocol.CallState, string)
 	onNewMessage func(ctx context.Context, msg protocol.ChatMessage)
 }
 
-// OpenChannel ensures the default "general" channel exists in store.ChannelService and publishes Collab & Inbox slices.
+// OpenChannel ensures the default "general" channel exists in store.ChannelService.
 func OpenChannel(ctx context.Context, st *Store) *ChannelService {
 	svc := &ChannelService{store: st}
 	_ = st.SQL.Channel.AddParticipant(ctx, localUserParticipant, protocol.ActorKindUser, "You", st.NowMS())
@@ -38,17 +36,7 @@ func OpenChannel(ctx context.Context, st *Store) *ChannelService {
 			At:        st.NowMS(),
 		})
 	}
-	svc.PublishCollab(ctx)
-	svc.PublishInbox(ctx)
 	return svc
-}
-
-// SetProviders wires connector statuses and voice call state into CollabSlice & InboxSlice.
-func (c *ChannelService) SetProviders(connectors func(ctx context.Context) []protocol.ConnectorStatus, callState func() (protocol.CallState, string)) {
-	c.mu.Lock()
-	c.connectors = connectors
-	c.callState = callState
-	c.mu.Unlock()
 }
 
 // SetOnNewMessage registers an orchestration hook fired after a message is persisted.
@@ -210,7 +198,7 @@ func (c *ChannelService) Create(ctx context.Context, req protocol.ChannelRequest
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
 }
 
@@ -255,7 +243,7 @@ func (c *ChannelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 	if _, err := tx.Commit(); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
@@ -335,8 +323,7 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if row != nil {
 		msg = msgRowToChatMessage(*row)
 	}
-	c.PublishCollab(ctx)
-	c.PublishInbox(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	c.mu.Lock()
 	cb := c.onNewMessage
 	c.mu.Unlock()
@@ -607,7 +594,7 @@ func (c *ChannelService) ThreadCreate(ctx context.Context, req protocol.ChannelT
 	if _, err := tx.Commit(); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
 }
 
@@ -634,7 +621,7 @@ func (c *ChannelService) ArchiveSet(ctx context.Context, req protocol.OnSet) *pr
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
@@ -652,7 +639,7 @@ func (c *ChannelService) NotifySet(ctx context.Context, req protocol.NotifyReque
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
@@ -668,8 +655,7 @@ func (c *ChannelService) MarkRead(ctx context.Context, req protocol.ChannelMarkR
 	if err := c.store.SQL.Channel.SetReadCursor(ctx, who, req.Id, req.Number, c.store.NowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishCollab(ctx)
-	c.PublishInbox(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
@@ -692,8 +678,7 @@ func (c *ChannelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.PublishCollab(ctx)
-	c.PublishInbox(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
@@ -730,7 +715,7 @@ func (c *ChannelService) Delete(ctx context.Context, id string) *protocol.ApiErr
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 

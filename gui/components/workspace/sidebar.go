@@ -171,53 +171,83 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 		}
 		props.OnConfirmMount(raw)
 	}
+	confirmCreateProject := func() {
+		if props.OnCreateProject == nil {
+			return
+		}
+		var name string
+		if props.ProjectNameSig != nil {
+			name = strings.TrimSpace(props.ProjectNameSig.Peek())
+		}
+		props.OnCreateProject(name)
+	}
 
 	design.Popover(
 		addBtn,
 		mountOpen,
 		design.PopoverOptions{
-			Width:     268,
+			Width:     280,
 			Placement: &myui.Placement{Side: myui.SideBottom, Align: style.End, Offset: 6},
 		},
 		func() {
 			myui.Column().
 				Label("projects-mount-form").
-				Style(style.Width(style.Percent(100)), style.Gap(8), style.Padding(4)).
+				Style(style.Width(style.Percent(100)), style.Gap(10), style.Padding(4)).
 				Children(func() {
-					myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-						design.Text(locales.ProjectsMountLocalGitRepository(), design.RoleHeading, p)
-						design.CompactIconButton("folder", locales.ProjectsBrowseFolder(), design.CompactToneDefault, p).
-							Label("projects-pick-folder").
-							OnClick(func() {
-								if props.OnPickMountFolder != nil {
-									props.OnPickMountFolder()
-								}
+					// 1. Create a lightweight logical Project (0 Repositories required).
+					if props.ProjectNameSig != nil && props.OnCreateProject != nil {
+						myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+							design.Text("New Logical Project", design.RoleHeading, p)
+							myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
+								inp := design.TextField(props.ProjectNameSig, "Project name (no repository required)", p)
+								inp.Label("projects-create-name-input")
+								inp.Style(style.Grow(1), style.MinWidth(0))
+								inp.OnSubmit(confirmCreateProject)
+								design.ActionButton("Create", design.ButtonSecondary, p).
+									Label("projects-create-confirm").
+									OnClick(confirmCreateProject)
 							})
-					})
-					if props.MountPathSig != nil {
-						inp := design.TextField(props.MountPathSig, locales.ProjectsAbsolutePathToRepo(), p)
-						inp.Style(style.Width(style.Percent(100)))
-						inp.OnSubmit(confirmMount)
+						})
+						design.Divider(p)
 					}
-					myui.Dynamic(func() {
-						var hdr SidebarHeaderState
-						if props.ReadHeader != nil {
-							hdr = props.ReadHeader()
+
+					// 2. Mount an optional local Git Repository carrier.
+					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+							design.Text(locales.ProjectsMountLocalGitRepository(), design.RoleHeading, p)
+							design.CompactIconButton("folder", locales.ProjectsBrowseFolder(), design.CompactToneDefault, p).
+								Label("projects-pick-folder").
+								OnClick(func() {
+									if props.OnPickMountFolder != nil {
+										props.OnPickMountFolder()
+									}
+								})
+						})
+						if props.MountPathSig != nil {
+							inp := design.TextField(props.MountPathSig, locales.ProjectsAbsolutePathToRepo(), p)
+							inp.Style(style.Width(style.Percent(100)))
+							inp.OnSubmit(confirmMount)
 						}
-						if hdr.MountError != "" {
-							design.Text(hdr.MountError, design.RoleCaption, p, style.TextColor(p.Berry))
-						}
-					})
-					myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Justify(style.End)).Children(func() {
-						design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
-							mountOpen.Set(false)
-							if props.OnCancelMount != nil {
-								props.OnCancelMount()
+						myui.Dynamic(func() {
+							var hdr SidebarHeaderState
+							if props.ReadHeader != nil {
+								hdr = props.ReadHeader()
+							}
+							if hdr.MountError != "" {
+								design.Text(hdr.MountError, design.RoleCaption, p, style.TextColor(p.Berry))
 							}
 						})
-						design.ActionButton(locales.ProjectsMount(), design.ButtonPrimary, p).
-							Label("projects-mount-confirm").
-							OnClick(confirmMount)
+						myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Justify(style.End)).Children(func() {
+							design.ActionButton(locales.CommonCancel(), design.ButtonGhost, p).OnClick(func() {
+								mountOpen.Set(false)
+								if props.OnCancelMount != nil {
+									props.OnCancelMount()
+								}
+							})
+							design.ActionButton(locales.ProjectsMount(), design.ButtonPrimary, p).
+								Label("projects-mount-confirm").
+								OnClick(confirmMount)
+						})
 					})
 				})
 		},
@@ -268,7 +298,11 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 							iconCol = p.Ink
 						}
 						myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() {
-							design.Icon("repos", 14, iconCol)
+							iconName := "repos"
+							if item.IsLogical {
+								iconName = "folder"
+							}
+							design.Icon(iconName, 14, iconCol)
 						})
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(5)).Children(func() {
@@ -278,16 +312,23 @@ func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoIt
 								}
 							})
 							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
-								design.MiddlePathText(item.Path,
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Mono),
-									style.FontSize(10.5),
-									style.FontWeight(design.FontWeightRegular),
-									style.TextColor(p.Faint),
-									style.SingleLine(true),
-									style.Overflow(style.Clip),
-								)
+								if item.IsLogical || item.Path == "" {
+									design.Ellipsis("Logical Project · No repository", design.RoleCaption, p, style.Grow(1), style.MinWidth(0))
+								} else {
+									design.MiddlePathText(item.Path,
+										style.Grow(1),
+										style.MinWidth(0),
+										style.Font(design.DefaultTypography.Mono),
+										style.FontSize(10.5),
+										style.FontWeight(design.FontWeightRegular),
+										style.TextColor(p.Faint),
+										style.SingleLine(true),
+										style.Overflow(style.Clip),
+									)
+								}
+								if item.RepositoryCount > 1 {
+									design.Text(fmt.Sprintf("%d repositories", item.RepositoryCount), design.RoleCaption, p, style.NoShrink(true))
+								}
 								if item.Branch != "" {
 									myui.Row().
 										Style(

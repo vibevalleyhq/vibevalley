@@ -392,7 +392,8 @@ func TestMultiSelectBatchBarLightboxAndInlineEditor(t *testing.T) {
 	assertCleanTester(t, tt2)
 	tt2.Close()
 
-	// 3. InlineEditor quick format bar & commit + TitleEchoBlockID suppression
+	// 3. Isomorphic InlineEditor (no permanent toolbar while caret is collapsed;
+	// selection reveals floating bubble bar, bold wraps selected text, Enter commits) + TitleEchoBlockID suppression.
 	draft := myui.NewSignal("Hello")
 	var committed string
 	blocks := []protocol.DocBlock{
@@ -416,15 +417,40 @@ func TestMultiSelectBatchBarLightboxAndInlineEditor(t *testing.T) {
 	if _, ok := tt3.Find("block-heading-h1-echo"); ok {
 		t.Fatalf("expected leading H1 echoing DocTitle to be suppressed")
 	}
+	if _, ok := tt3.Find("block-format-bar-p1"); ok {
+		t.Fatalf("expected floating format bar to stay hidden when no text is selected")
+	}
+	if rect, ok := tt3.Find("block-textarea-p1"); !ok || rect.W <= 0 || rect.H <= 0 {
+		t.Fatalf("expected non-zero block-textarea-p1 rect, got ok=%v rect=%+v", ok, rect)
+	}
+	if err := tt3.Focus("block-textarea-p1"); err != nil {
+		t.Fatalf("focus block-textarea-p1: %v", err)
+	}
+	tt3.Key(myui.Cmd, myui.KeyA)
+	tt3.Frame()
+	if _, ok := tt3.Find("block-format-bar-p1"); !ok {
+		t.Fatalf("expected floating format bar to appear when text is selected")
+	}
 	if err := tt3.Click("fmt-bold-p1"); err != nil {
 		t.Fatalf("click fmt-bold-p1: %v", err)
 	}
-	if err := tt3.Click("fmt-commit-p1"); err != nil {
-		t.Fatalf("click fmt-commit-p1: %v", err)
+	if err := tt3.Focus("block-textarea-p1"); err != nil {
+		t.Fatalf("refocus block-textarea-p1: %v", err)
 	}
-	if committed != "Hello****" {
-		t.Fatalf("expected committed 'Hello****', got %q", committed)
+	tt3.Key(0, myui.KeyEnter)
+	tt3.Frame()
+	if committed != "**Hello**" {
+		t.Fatalf("expected committed '**Hello**', got %q", committed)
 	}
 	assertCleanTester(t, tt3)
 	tt3.Close()
+}
+
+func TestRichTextMarkdownRoundTripPreservesRefs(t *testing.T) {
+	src := "See **bold** and `path/file.go` plus [[note:n1|Spec Doc]] and [[issue:42|#42]]"
+	tx := blockeditor.MarkdownToRichText(src, nil)
+	got := blockeditor.RichTextToMarkdown(tx)
+	if got != src {
+		t.Fatalf("round-trip mismatch:\nwant: %q\ngot:  %q", src, got)
+	}
 }

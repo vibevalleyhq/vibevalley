@@ -146,7 +146,7 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	pg.ExpandIssueToFullPage(s, "iss-1")
 	tt.Frame()
 	tt.Frame()
-	for _, want := range []string{"issue-live-hero", "issue-ask", "delivery-receipt", "issue-answer", "issue-activity", "issue-deliver"} {
+	for _, want := range []string{"issue-live-hero", "issue-ask", "delivery-receipt", "issue-answer", "issue-activity"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("active mode: expected %q to render", want)
 		}
@@ -166,7 +166,14 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 	_ = pg.SendIssueChatMessage(s, "issue-iss-1", "Please check PR status")
 	tt.Frame()
 
-	// Open Workspace Terminal callback (scroll inspector if below viewport fold).
+	// Expand SheetMore disclosure to verify secondary Deliverable & Workspace Terminal controls.
+	if err := tt.Click("sheet-more"); err != nil {
+		t.Fatalf("click sheet-more: %v", err)
+	}
+	tt.Frame()
+	if _, ok := tt.Find("issue-deliver"); !ok {
+		t.Fatalf("active mode: expected issue-deliver inside sheet-more")
+	}
 	if inspRect, ok := tt.Find("issue-inspector"); ok {
 		if termRect, ok := tt.Find("issue-open-terminal"); ok && termRect.Y+termRect.H > inspRect.Y+inspRect.H {
 			tt.Scroll(inspRect.Center(), 0, (termRect.Y+termRect.H)-(inspRect.Y+inspRect.H)+40)
@@ -179,10 +186,10 @@ func TestBoardThreeDetailModesActiveTodoAndOrchestrator(t *testing.T) {
 		t.Fatal("expected s.OnOpenTerminal to be called with workspace cwd")
 	}
 
-	// Verify Draft/Backlog Todo mode: QueuedBanner, TodoTriageActions, TodoTalkCard.
+	// Verify Draft/Backlog Todo mode: QueuedBanner, TodoTalkCard, and primary action split menu.
 	pg.ExpandIssueToFullPage(s, "iss-todo")
 	tt.Frame()
-	for _, want := range []string{"issue-queued-banner", "todo-triage-actions", "issue-talk-card"} {
+	for _, want := range []string{"issue-queued-banner", "issue-talk-card", "issue-primary-more"} {
 		if _, ok := tt.Find(want); !ok {
 			t.Fatalf("todo mode: expected %q to render", want)
 		}

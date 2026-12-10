@@ -278,7 +278,7 @@ func (w *sessionStreamWriter) setWorkingAction(action protocol.SessionAction, su
 	if w.agent.store.Feed != nil {
 		w.agent.store.Feed.MarkDirty(protocol.SliceMaskSessions)
 	} else {
-		w.agent.PublishSessions(ctx)
+		w.agent.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 	}
 }
 
@@ -405,7 +405,7 @@ func (w *sessionStreamWriter) onToolCallEnd(callID, name string, ok bool, output
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.PublishSessions(context.Background())
+	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, detail string) {
@@ -429,7 +429,7 @@ func (w *sessionStreamWriter) onSubagentActivity(threadID, agentName, status, de
 	w.mu.Unlock()
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.PublishSessions(context.Background())
+	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onPermissionRequest(req protocol.SessionPermissionRequest) {
@@ -488,7 +488,7 @@ func (w *sessionStreamWriter) onContextCompacted(summary string) {
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.PublishSessions(context.Background())
+	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onUsage(tokens protocol.EventTokens) {
@@ -521,7 +521,7 @@ func (w *sessionStreamWriter) onError(message string) {
 
 	w.upsert(ev)
 	w.agent.notifySessionEvent(w.sessionID)
-	w.agent.PublishSessions(context.Background())
+	w.agent.store.SyncSlices(context.Background(), protocol.SliceMaskSessions)
 }
 
 func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason string) {
@@ -571,7 +571,7 @@ func (w *sessionStreamWriter) onTurnFinished(outcome protocol.Outcome, reason st
 		}
 		_ = w.agent.store.SQL.Session.Put(ctx, s, false)
 	}
-	w.agent.PublishSessions(ctx)
+	w.agent.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 }
 
 func (a *AgentService) reconcileSessionsOnBoot(ctx context.Context) {
@@ -673,7 +673,7 @@ func (a *AgentService) updateSessionTitleFromRuntime(ctx context.Context, sessio
 		s.Name = clean
 		_ = a.store.SQL.Session.Put(ctx, s, false)
 	}
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 }
 
 func (a *AgentService) resolveLiveAttachments(ctx context.Context, ids []string) []LiveAttachment {

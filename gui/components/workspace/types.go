@@ -2,15 +2,18 @@ package workspace
 
 import myui "github.com/egoist/mygo/ui"
 
-// RepoItem is a strictly comparable value for keyed myui.For repo rows.
+// RepoItem is a strictly comparable value for keyed myui.For project/repository group rows.
 type RepoItem struct {
-	ID           string
-	Name         string
-	Path         string
-	ParentHint   string
-	Branch       string
-	Expanded     bool
-	IsActiveRepo bool
+	ID              string
+	ProjectID       string
+	Name            string
+	Path            string
+	ParentHint      string
+	Branch          string
+	RepositoryCount int
+	IsLogical       bool
+	Expanded        bool
+	IsActiveRepo    bool
 }
 
 // SessionItem is a strictly comparable value for keyed myui.For session rows.
@@ -46,6 +49,7 @@ type SidebarProps struct {
 	MenuOpenSig           *myui.Signal[string]
 	MountOpenSig          *myui.Signal[bool]
 	MountPathSig          *myui.Signal[string]
+	ProjectNameSig        *myui.Signal[string]
 	FallbackActiveSession func() string
 	ReadHeader            func() SidebarHeaderState
 	ReadRepos             func() []RepoItem
@@ -59,6 +63,7 @@ type SidebarProps struct {
 	OnPickMountFolder   func()
 	OnCancelMount       func()
 	OnConfirmMount      func(rawPath string)
+	OnCreateProject     func(name string)
 	OnClickRepo         func(repoID string)
 	OnNewSession        func(repoID string)
 	OnSelectSession     func(item SessionItem)

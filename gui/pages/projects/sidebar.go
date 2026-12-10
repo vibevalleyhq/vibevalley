@@ -37,6 +37,7 @@ func renderProjectsSidebar(
 		MenuOpenSig:      pg.domains.SessionMenuOpen,
 		MountOpenSig:     pg.mountOpenSig,
 		MountPathSig:     pg.MountPathInput,
+		ProjectNameSig:   pg.NewProjectNameInput,
 		FallbackActiveSession: func() string {
 			pg.mu.Lock()
 			defer pg.mu.Unlock()
@@ -70,18 +71,28 @@ func renderProjectsSidebar(
 			defer pg.mu.Unlock()
 			items := make([]bizworkspace.RepoItem, 0, len(pg.Repos))
 			for _, repo := range pg.Repos {
-				parentHint := filepath.Base(filepath.Dir(repo.Path))
-				if parentHint == "." || parentHint == "/" || parentHint == repo.Name {
-					parentHint = ""
+				parentHint := ""
+				if repo.Path != "" {
+					parentHint = filepath.Base(filepath.Dir(repo.Path))
+					if parentHint == "." || parentHint == "/" || parentHint == repo.Name {
+						parentHint = ""
+					}
+				}
+				repoCount := len(repo.Repositories)
+				if repoCount == 0 && !repo.IsLogical && repo.Path != "" {
+					repoCount = 1
 				}
 				items = append(items, bizworkspace.RepoItem{
-					ID:           repo.ID,
-					Name:         repo.Name,
-					Path:         repo.Path,
-					ParentHint:   parentHint,
-					Branch:       repo.Branch,
-					Expanded:     pg.ExpandedRepos[repo.ID],
-					IsActiveRepo: repo.ID == activeRepoID,
+					ID:              repo.ID,
+					ProjectID:       repo.ProjectID,
+					Name:            repo.Name,
+					Path:            repo.Path,
+					ParentHint:      parentHint,
+					Branch:          repo.Branch,
+					RepositoryCount: repoCount,
+					IsLogical:       repo.IsLogical || repo.Path == "",
+					Expanded:        pg.ExpandedRepos[repo.ID],
+					IsActiveRepo:    repo.ID == activeRepoID,
 				})
 			}
 			return items
@@ -166,12 +177,16 @@ func renderProjectsSidebar(
 				pg.fetchRepoListRPC(s)
 				pg.mu.Lock()
 				activeRepo := pg.activeRepoLocked()
+				needDisk := activeRepo != nil && (activeRepo.Path != "" || activeRepo.ActiveWorktree != "") && pg.rightHubNeedsDiskLocked()
 				pg.mu.Unlock()
-				if activeRepo != nil {
-					pg.refreshRepoDiskState(activeRepo)
+				if needDisk {
+					pg.scheduleRepoDiskRefresh(s, activeRepo)
 				}
 				pg.wakeDomainsFromBackground(s, DomainNav|DomainRightHub)
 			})
+		},
+		OnCreateProject: func(name string) {
+			pg.createLogicalProject(s, name)
 		},
 		OnToggleMountForm: func() {
 			pg.mu.Lock()

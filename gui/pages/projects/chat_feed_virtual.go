@@ -322,8 +322,8 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 							switch c.Action {
 							case "diff":
 								if opts.Repo != nil {
-									pg.refreshRepoDiskState(opts.Repo)
 									pg.switchRightHubTab(s, RightTabChanges, false)
+									pg.scheduleRepoDiskRefresh(s, opts.Repo)
 								}
 							case "draft":
 								pg.ChatDraft.Set(c.Prompt)

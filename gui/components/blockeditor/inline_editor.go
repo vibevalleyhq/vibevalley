@@ -2,23 +2,30 @@ package blockeditor
 
 import (
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/richtext"
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
-var reInlineIssueWiki = regexp.MustCompile(`\[\[issue:(\d+)(?:\|([^\]\n]+))?\]\]`)
+var (
+	reInlineIssueWiki = regexp.MustCompile(`\[\[issue:(\d+)(?:\|([^\]\n]+))?\]\]`)
+	emptyTagStyle     = style.Of()
+)
 
-// InlineTextStyle configures typography for Option B read/edit inline blocks.
+const inlineBodyLineHeight float32 = 1.6
+
+// InlineTextStyle configures typography for isomorphic read/edit inline blocks.
 type InlineTextStyle struct {
 	FontSize      float32
 	FontWeight    int
@@ -32,9 +39,22 @@ type InlineTextStyle struct {
 func defaultInlineStyle(p design.Palette) InlineTextStyle {
 	return InlineTextStyle{
 		FontSize:   14,
-		FontWeight: 400,
+		FontWeight: design.FontWeightRegular,
 		TextColor:  p.Ink,
 	}
+}
+
+func resolveInlineStyle(p design.Palette, st InlineTextStyle) InlineTextStyle {
+	if st.FontSize <= 0 {
+		st.FontSize = 14
+	}
+	if st.FontWeight <= 0 {
+		st.FontWeight = design.FontWeightRegular
+	}
+	if st.TextColor == (style.Color{}) {
+		st.TextColor = p.Ink
+	}
+	return st
 }
 
 // DetectWikilinkTrigger detects an unclosed `[[query` trigger at the end of text.
@@ -51,19 +71,21 @@ func DetectWikilinkTrigger(text string) (query string, startIdx int, ok bool) {
 }
 
 // RenderEditableOrRichText renders InlineEditor when blk is currently active for editing,
-// or RenderInlineRichText in read state (clicking enters edit mode when not ReadOnly).
+// or RenderInlineRichText in read state (clicking enters isomorphic edit mode when not ReadOnly).
 func RenderEditableOrRichText(p design.Palette, ctx *DocContext, blk protocol.DocBlock, text string, st InlineTextStyle) {
+	st = resolveInlineStyle(p, st)
 	if ctx != nil && ctx.isEditing(blk.ID) {
 		InlineEditor(p, ctx, blk, st)
 		return
 	}
 	bid := blk.ID
 	initial := text
+	minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
 	box := myui.Box().
 		Label("block-read-"+bid).
 		Style(
 			style.Width(style.Percent(100)),
-			style.MinHeight(22),
+			style.MinHeight(minH),
 		)
 	if ctx != nil && !ctx.ReadOnly {
 		box = box.Style(style.Cursor(style.CursorText)).OnClick(func() {
@@ -79,14 +101,14 @@ func RenderEditableOrRichText(p design.Palette, ctx *DocContext, blk protocol.Do
 	})
 }
 
-// RenderInlineRichText renders Option B read-state rich Markdown spans and interactive entity chips
-// (`[[note:id|Title]]`, `[[issue:num|Title]]`, `#num` via `rich.RenderIssueChip`, `@mention`, `file://`).
+// RenderInlineRichText renders read-state rich Markdown spans and interactive entity chips
+// inside a native MyGo `myui.RichText` paragraph so words, CJK punctuation, inline code,
+// and chips flow together with uniform line height (matching Rust `RichInlineRead.tsx`).
 func RenderInlineRichText(p design.Palette, ctx *DocContext, text string, st InlineTextStyle) {
-	if st.FontSize <= 0 {
-		st.FontSize = 14
-	}
-	if st.TextColor == (style.Color{}) {
-		st.TextColor = p.Ink
+	st = resolveInlineStyle(p, st)
+	font := design.DefaultTypography.Sans
+	if st.Monospace {
+		font = design.DefaultTypography.Mono
 	}
 	if strings.TrimSpace(text) == "" {
 		ph := st.Placeholder
@@ -94,8 +116,10 @@ func RenderInlineRichText(p design.Palette, ctx *DocContext, text string, st Inl
 			ph = locales.NotesEditParagraphOrType()
 		}
 		myui.Text(ph).Style(
-			style.Font(design.DefaultTypography.Sans),
+			style.Font(font),
 			style.FontSize(st.FontSize),
+			style.LineHeight(inlineBodyLineHeight),
+			style.FontWeight(st.FontWeight),
 			style.TextColor(p.Faint),
 		)
 		return
@@ -108,27 +132,34 @@ func RenderInlineRichText(p design.Palette, ctx *DocContext, text string, st Inl
 	}
 
 	spans := rich.ParseInlineSpans(text)
-	myui.Row().
-		Style(
-			style.Width(style.Percent(100)),
-			style.Wrap(true),
-			style.Align(style.Center),
-			style.Gap(2),
-		).
-		Children(func() {
-			for _, sp := range spans {
-				switch sp.Kind {
-				case "hardBreak":
-					myui.Box().Style(style.Width(style.Percent(100)), style.Height(4))
-				case "ref":
-					if sp.Target != nil {
-						renderInlineRefChip(p, ctx, sp.Target, dir)
-					}
-				case "text":
-					renderInlineSpanText(p, ctx, sp, st, dir)
+	rtAttrs := []style.Attr{
+		style.Width(style.Percent(100)),
+		style.Font(font),
+		style.FontSize(st.FontSize),
+		style.LineHeight(inlineBodyLineHeight),
+		style.FontWeight(style.Weight(st.FontWeight)),
+		style.TextColor(st.TextColor),
+	}
+	if st.Italic {
+		rtAttrs = append(rtAttrs, style.Italic(true))
+	}
+	if st.Strikethrough {
+		rtAttrs = append(rtAttrs, style.Strikethrough(true))
+	}
+	myui.RichText(func() {
+		for _, sp := range spans {
+			switch sp.Kind {
+			case "hardBreak":
+				myui.Text("\n")
+			case "ref":
+				if sp.Target != nil {
+					renderInlineRefChip(p, ctx, sp.Target, dir)
 				}
+			case "text":
+				renderInlineSpanText(p, ctx, sp, st, dir)
 			}
-		})
+		}
+	}).Style(rtAttrs...)
 }
 
 func renderInlineRefChip(p design.Palette, ctx *DocContext, ref *rich.VvInlineRef, dir *rich.IssueDirectory) {
@@ -141,16 +172,12 @@ func renderInlineRefChip(p design.Palette, ctx *DocContext, ref *rich.VvInlineRe
 		renderNoteWikiChip(p, ctx, ref.ID, lbl)
 	case "issue":
 		if num64, err := strconv.ParseUint(strings.TrimPrefix(ref.ID, "#"), 10, 32); err == nil {
-			var onPress func(uint32)
-			if ctx != nil {
-				onPress = ctx.OnNavigateIssue
-			}
-			rich.RenderIssueChip(p, uint32(num64), false, dir, onPress)
+			renderCompactIssueChip(p, ctx, uint32(num64), dir)
 			return
 		}
-		renderEntityBadge(p, ref.Raw, p.Accent, nil)
+		renderEntityBadge(p, ref.Raw, p.Muted, nil)
 	default:
-		renderEntityBadge(p, ref.Label, p.InfoInk, nil)
+		renderEntityBadge(p, ref.Label, p.Muted, nil)
 	}
 }
 
@@ -173,45 +200,33 @@ func renderInlineSpanText(p design.Palette, ctx *DocContext, sp rich.VvInlineSpa
 	}
 
 	if code {
-		myui.Box().Style(
-			style.PaddingX(5),
-			style.PaddingY(1),
-			style.Radius(4),
+		// Restrained inline code run hugging glyphs cleanly inside myui.RichText.
+		myui.Text(sp.Text).Style(
+			style.Font(design.DefaultTypography.Mono),
+			style.FontSize(max(11, base.FontSize-1.5)),
+			style.TextColor(p.CodeInk),
 			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		).Children(func() {
-			myui.Text(sp.Text).Style(
-				style.Font(design.DefaultTypography.Mono),
-				style.FontSize(max(11, base.FontSize-1.5)),
-				style.TextColor(p.CodeInk),
-			)
-		})
+			style.Padding(1, 4),
+			style.Radius(3),
+		)
 		return
 	}
 
 	if href != "" {
 		url := href
-		btn := myui.ButtonBase().
-			Style(style.Cursor(style.CursorPointer)).
-			Tooltip(url).
-			OnClick(func() {
-				if ctx != nil && ctx.OnOpenURL != nil {
-					ctx.OnOpenURL(url)
-				}
-			})
-		btn.Children(func() {
-			myui.Text(sp.Text).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(base.FontSize),
+		lnk := myui.Text(sp.Text).
+			Style(
 				style.TextColor(p.Accent),
 				style.Underline(true),
-			)
-		})
+				style.Cursor(style.CursorPointer),
+			).
+			Tooltip(url)
+		if ctx != nil && ctx.OnOpenURL != nil {
+			lnk.OnClick(func() { ctx.OnOpenURL(url) })
+		}
 		return
 	}
 
-	// Scan for [[issue:num|Title]] first, then delegate remaining runs to rich.ScanInlineEntities.
 	renderTextWithIssueWikilinks(p, ctx, sp.Text, base, bold, italic || base.Italic, strike || base.Strikethrough, dir)
 }
 
@@ -235,11 +250,7 @@ func renderTextWithIssueWikilinks(
 		}
 		numStr := text[loc[2]:loc[3]]
 		if num64, err := strconv.ParseUint(numStr, 10, 32); err == nil {
-			var onPress func(uint32)
-			if ctx != nil {
-				onPress = ctx.OnNavigateIssue
-			}
-			rich.RenderIssueChip(p, uint32(num64), false, dir, onPress)
+			renderCompactIssueChip(p, ctx, uint32(num64), dir)
 		}
 		pos = loc[1]
 	}
@@ -260,11 +271,7 @@ func renderEntitiesSegment(
 	for _, tok := range tokens {
 		switch tok.Kind {
 		case rich.InlineEntityIssue:
-			var onPress func(uint32)
-			if ctx != nil {
-				onPress = ctx.OnNavigateIssue
-			}
-			rich.RenderIssueChip(p, tok.IssueNumber, false, dir, onPress)
+			renderCompactIssueChip(p, ctx, tok.IssueNumber, dir)
 		case rich.InlineEntityNote:
 			renderNoteWikiChip(p, ctx, tok.NoteID, tok.NoteLabel)
 		case rich.InlineEntityMention:
@@ -277,28 +284,32 @@ func renderEntitiesSegment(
 				}
 			})
 		default:
-			font := design.DefaultTypography.Sans
-			if base.Monospace {
-				font = design.DefaultTypography.Mono
+			var attrs []style.Attr
+			if bold && base.FontWeight < design.FontWeightSemibold {
+				attrs = append(attrs, style.FontWeight(design.FontWeightSemibold))
 			}
-			weight := base.FontWeight
-			if bold && weight < 600 {
-				weight = 600
-			}
-			t := myui.Text(tok.Text).Style(
-				style.Font(font),
-				style.FontSize(base.FontSize),
-				style.FontWeight(weight),
-				style.TextColor(base.TextColor),
-			)
 			if italic {
-				t.Style(style.Italic(true))
+				attrs = append(attrs, style.Italic(true))
 			}
 			if strike {
-				t.Style(style.Strikethrough(true))
+				attrs = append(attrs, style.Strikethrough(true))
+			}
+			t := myui.Text(tok.Text)
+			if len(attrs) > 0 {
+				t.Style(attrs...)
 			}
 		}
 	}
+}
+
+// renderCompactIssueChip renders an issue ref strictly as its short `#N` pill (matching Rust
+// `vvRefDisplay`), with a full-title tooltip so inline prose never breaks around long titles.
+func renderCompactIssueChip(p design.Palette, ctx *DocContext, num uint32, dir *rich.IssueDirectory) {
+	var onPress func(uint32)
+	if ctx != nil {
+		onPress = ctx.OnNavigateIssue
+	}
+	rich.RenderIssueChip(p, num, true, dir, onPress)
 }
 
 func renderNoteWikiChip(p design.Palette, ctx *DocContext, noteID, label string) {
@@ -309,13 +320,18 @@ func renderNoteWikiChip(p design.Palette, ctx *DocContext, noteID, label string)
 	myui.ButtonBase().
 		Label("wikilink-note-"+id).
 		Style(
+			style.Direction(style.Horizontal),
+			style.Align(style.Center),
+			style.Gap(4),
 			style.PaddingX(6),
 			style.PaddingY(1),
-			style.Radius(4),
-			style.Background(p.InfoSoft),
+			style.MarginX(2),
+			style.Radius(design.DefaultRadii.SM),
+			style.Background(p.Side),
 			style.BorderWidth(1),
-			style.BorderColor(p.Accent),
+			style.BorderColor(p.Line),
 			style.Cursor(style.CursorPointer),
+			style.Hover(style.Background(p.Hover), style.BorderColor(p.LineStrong)),
 		).
 		OnClick(func() {
 			if ctx != nil && ctx.OnNavigateNote != nil {
@@ -323,190 +339,224 @@ func renderNoteWikiChip(p design.Palette, ctx *DocContext, noteID, label string)
 			}
 		}).
 		Children(func() {
-			myui.Text(label).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(design.FontWeightRegular),
-				style.TextColor(p.Accent),
-			)
+			design.Icon("notes", 11, p.Muted)
+			design.Text(label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 		})
 }
 
 func renderEntityBadge(p design.Palette, label string, col style.Color, onClick func()) {
 	btn := myui.ButtonBase().
 		Style(
+			style.Direction(style.Horizontal),
+			style.Align(style.Center),
 			style.PaddingX(5),
 			style.PaddingY(1),
-			style.Radius(4),
+			style.MarginX(2),
+			style.Radius(design.DefaultRadii.SM),
 			style.Background(p.Side),
 			style.BorderWidth(1),
 			style.BorderColor(p.Line),
 		)
 	if onClick != nil {
-		btn = btn.Style(style.Cursor(style.CursorPointer)).OnClick(onClick)
+		btn = btn.Style(style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).OnClick(onClick)
 	}
 	btn.Children(func() {
-		myui.Text(label).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(12),
-			style.FontWeight(design.FontWeightRegular),
-			style.TextColor(col),
-		)
+		design.Text(label, design.RoleMuted, p, style.TextColor(col), style.SingleLine(true))
 	})
 }
 
-// InlineEditor renders the Option B edit-state Markdown TextAreaBase with quick format toolbar,
-// Cmd+B/I/E/K formatting shortcuts, Tab/Shift+Tab indent/outdent, Enter split,
-// Markdown input rules, `/` SlashMenu trigger, and `[[` WikilinkMenu trigger.
+func estimateEditorHeight(text string, fontSize float32) float32 {
+	lineH := float32(math.Ceil(float64(fontSize * inlineBodyLineHeight)))
+	if text == "" {
+		return lineH
+	}
+	lines := strings.Split(text, "\n")
+	total := 0
+	for _, ln := range lines {
+		n := utf8.RuneCountInString(ln)
+		total += max(1, (n+44)/45)
+	}
+	return max(lineH, float32(total)*lineH)
+}
+
+// InlineEditor renders an isomorphic, borderless WYSIWYG block editor powered by MyGo's native
+// `ui/richtext` engine (matching Rust `RichInlineField.tsx`): 0px box shift from read mode,
+// selection-only floating format bar, live Markdown shortcuts, `/` SlashMenu, `[[` WikilinkMenu,
+// Enter split/commit, Tab indent/outdent, Escape cancel, and blur auto-commit.
 func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st InlineTextStyle) {
 	if ctx == nil {
 		return
 	}
+	st = resolveInlineStyle(p, st)
 	draft := ctx.EditDraft
 	if draft == nil {
 		initial, _ := blk.Kind.PrimaryText()
 		draft = myui.NewSignal(initial)
 	}
-	if st.FontSize <= 0 {
-		st.FontSize = 14
-	}
 	bid := blk.ID
+	initialMD := draft.Peek()
+	doc := richtext.NewDocument(MarkdownToRichText(initialMD, ctx.Issues))
+	heightSig := myui.NewSignal(estimateEditorHeight(initialMD, st.FontSize))
 
-	wrapSelection := func(prefix, suffix string) {
-		cur := draft.Peek()
-		draft.Set(cur + prefix + suffix)
+	syncHeight := func() {
+		if ch, ok := doc.ContentHeight(); ok && ch > 0 {
+			minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
+			next := max(minH, ch+2)
+			if math.Abs(float64(next-heightSig.Peek())) > 0.5 {
+				heightSig.Set(next)
+			}
+		}
 	}
 
-	myui.Column().
+	commitNow := func() {
+		md := RichTextToMarkdown(doc.Text())
+		draft.Set(md)
+		if ctx.OnCommitEdit != nil {
+			ctx.OnCommitEdit(bid, md)
+		}
+	}
+
+	font := design.DefaultTypography.Sans
+	if st.Monospace {
+		font = design.DefaultTypography.Mono
+	}
+	ph := st.Placeholder
+	if ph == "" {
+		ph = locales.NotesEditParagraphOrType()
+	}
+
+	editorTheme := &richtext.Theme{
+		Text:           st.TextColor,
+		Muted:          p.Faint,
+		Link:           p.Accent,
+		Caret:          p.Accent,
+		Selection:      p.Selected,
+		CodeFont:       design.DefaultTypography.Mono,
+		CodeSize:       0.88,
+		Code:           p.CodeInk,
+		CodeBackground: p.Side,
+	}
+
+	hasSelection := myui.NewMemo(func() bool {
+		a, b := doc.Selection()
+		return a != b
+	})
+
+	wrapper := myui.Column().
 		Label("block-editor-"+bid).
 		Style(
 			style.Width(style.Percent(100)),
+			style.MinWidth(0),
 			style.Gap(4),
-			style.Padding(6),
-			style.Radius(6),
-			style.Background(p.Page),
-			style.BorderWidth(1),
-			style.BorderColor(p.Accent),
 		).
-		Children(func() {
-			// Quick format toolbar: B, I, Code, Link, [[, /, Done
+		OnFocusLeave(func() {
+			if ctx.isEditing(bid) {
+				commitNow()
+			}
+		})
+
+	wrapper.Children(func() {
+		// Selection-only floating format bar: completely hidden while typing with a collapsed caret.
+		myui.Show(hasSelection.Get, func() {
 			myui.Row().
 				Label("block-format-bar-"+bid).
 				Style(
-					style.Gap(4),
+					style.AlignSelf(style.Start),
+					style.Padding(3, 6),
+					style.Gap(2),
 					style.Align(style.Center),
-					style.Wrap(true),
+					style.Radius(design.DefaultRadii.MD),
+					style.Background(p.Elevated),
+					style.BorderWidth(1),
+					style.BorderColor(p.LineStrong),
+					style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float}),
 				).
 				Children(func() {
-					formatButtons := []struct {
-						id, lbl, pre, suf string
-					}{
-						{"bold", "B", "**", "**"},
-						{"italic", "I", "_", "_"},
-						{"code", "Code", "`", "`"},
-						{"link", "Link", "[", "](https://)"},
-					}
-					for _, fb := range formatButtons {
-						cur := fb
-						design.ActionButton(cur.lbl, design.ButtonGhost, p).
-							Label("fmt-"+cur.id+"-"+bid).
+					formatAction := func(id, lbl string, fn func()) {
+						design.ActionButton(lbl, design.ButtonGhost, p).
+							Label("fmt-"+id+"-"+bid).
 							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() { wrapSelection(cur.pre, cur.suf) })
+							OnClick(func() {
+								fn()
+								draft.Set(RichTextToMarkdown(doc.Text()))
+							})
 					}
-					design.ActionButton("[[", design.ButtonGhost, p).
-						Label("fmt-wiki-"+bid).
-						Style(style.Height(22), style.PaddingX(6)).
-						OnClick(func() {
-							draft.Set(draft.Peek() + "[[")
-							if ctx.OnOpenWikilinkMenu != nil {
-								ctx.OnOpenWikilinkMenu(bid, "")
-							}
-						})
-					design.ActionButton("/", design.ButtonGhost, p).
-						Label("fmt-slash-"+bid).
-						Style(style.Height(22), style.PaddingX(6)).
-						OnClick(func() {
-							if ctx.OnOpenSlashMenu != nil {
-								ctx.OnOpenSlashMenu(bid, "")
-							}
-						})
-					design.ActionButton(locales.CommonSave(), design.ButtonPrimary, p).
-						Label("fmt-commit-"+bid).
-						Style(style.Height(22), style.PaddingX(8)).
-						OnClick(func() {
-							if ctx.OnCommitEdit != nil {
-								ctx.OnCommitEdit(bid, draft.Peek())
-							}
-						})
+					formatAction("bold", "B", doc.ToggleBold)
+					formatAction("italic", "I", doc.ToggleItalic)
+					formatAction("strike", "S", doc.ToggleStrikethrough)
+					formatAction("code", "Code", doc.ToggleCode)
 				})
+		})
 
-			font := design.DefaultTypography.Sans
-			if st.Monospace {
-				font = design.DefaultTypography.Mono
-			}
-			ph := st.Placeholder
-			if ph == "" {
-				ph = locales.NotesEditParagraphOrType()
-			}
-			inp := myui.TextAreaBase(draft)
-			inp.Label("block-textarea-" + bid)
-			inp.Lines(1, 10)
-			inp.Placeholder(ph)
-			inp.Style(
-				style.Width(style.Percent(100)),
-				style.Font(font),
-				style.FontSize(st.FontSize),
-				style.FontWeight(st.FontWeight),
-				style.TextColor(p.Ink),
-			)
-			inp.OnChange(func() {
-				val := draft.Peek()
-				// Markdown input rules (e.g. "# ", "- ", "[] ", "> ")
-				if res, ok := TryApplyInputRule(val, bid, false); ok && res.Block != nil && ctx.OnUpdateBlock != nil {
+		ed := richtext.EditorBase(doc, richtext.EditorOptions{
+			Label:       "block-textarea-" + bid,
+			Placeholder: ph,
+			Font:        font,
+			FontSize:    st.FontSize,
+			LineHeight:  inlineBodyLineHeight,
+			NoScrollbar: true,
+			NoMarkdown:  false,
+			Theme:       editorTheme,
+			TagStyle: func(tag string) style.Attr {
+				if strings.HasPrefix(tag, vvRefTagNotePrefix) || strings.HasPrefix(tag, vvRefTagIssuePrefix) {
+					tagAttrs := []style.Attr{
+						style.Background(p.Side),
+						style.TextColor(p.Ink),
+						style.Radius(design.DefaultRadii.SM),
+					}
+					return style.Of(tagAttrs...)
+				}
+				return emptyTagStyle
+			},
+			OnChange: func() {
+				md := RichTextToMarkdown(doc.Text())
+				draft.Set(md)
+				syncHeight()
+				if res, ok := TryApplyInputRule(md, bid, false); ok && res.Block != nil && ctx.OnUpdateBlock != nil {
 					ctx.OnUpdateBlock(*res.Block)
 					if pt, ok2 := res.Block.Kind.PrimaryText(); ok2 {
 						draft.Set(pt)
+						doc.SetText(MarkdownToRichText(pt, ctx.Issues))
 					}
 					return
 				}
-				// `/` SlashMenu trigger
-				if trig, ok := note.DetectSlashTrigger(val, nil); ok && ctx.OnOpenSlashMenu != nil {
+				if trig, ok := note.DetectSlashTrigger(md, nil); ok && ctx.OnOpenSlashMenu != nil {
 					ctx.OnOpenSlashMenu(bid, trig.Query)
 					return
 				}
-				// `[[` WikilinkMenu trigger
-				if q, _, ok := DetectWikilinkTrigger(val); ok && ctx.OnOpenWikilinkMenu != nil {
+				if q, _, ok := DetectWikilinkTrigger(md); ok && ctx.OnOpenWikilinkMenu != nil {
 					ctx.OnOpenWikilinkMenu(bid, q)
 				}
-			})
-			inp.OnKey(func(k myui.KeyEvent) bool {
-				cmd := k.Mods&(myui.Cmd|myui.Ctrl) != 0
+			},
+			OnKey: func(key myui.Key, mods myui.Modifiers) bool {
+				cmd := mods&(myui.Cmd|myui.Ctrl) != 0
 				switch {
-				case cmd && k.Key == myui.KeyB:
-					wrapSelection("**", "**")
+				case cmd && key == myui.KeyB:
+					doc.ToggleBold()
+					draft.Set(RichTextToMarkdown(doc.Text()))
 					return true
-				case cmd && k.Key == myui.KeyI:
-					wrapSelection("_", "_")
+				case cmd && key == myui.KeyI:
+					doc.ToggleItalic()
+					draft.Set(RichTextToMarkdown(doc.Text()))
 					return true
-				case cmd && k.Key == myui.KeyE:
-					wrapSelection("`", "`")
+				case cmd && key == myui.KeyE:
+					doc.ToggleCode()
+					draft.Set(RichTextToMarkdown(doc.Text()))
 					return true
-				case cmd && k.Key == myui.KeyK:
-					wrapSelection("[", "](https://)")
-					return true
-				case k.Key == myui.KeyTab && k.Mods&myui.Shift != 0:
+				case key == myui.KeyTab && mods&myui.Shift != 0:
 					if ctx.OnOutdentBlock != nil {
 						ctx.OnOutdentBlock(bid)
 						return true
 					}
-				case k.Key == myui.KeyTab && k.Mods == 0:
+				case key == myui.KeyTab && mods == 0:
 					if ctx.OnIndentBlock != nil {
 						ctx.OnIndentBlock(bid)
 						return true
 					}
-				case k.Key == myui.KeyEnter && k.Mods == 0:
-					val := draft.Peek()
-					if res, ok := TryApplyInputRule(val, bid, true); ok {
+				case key == myui.KeyEnter && mods == 0:
+					md := RichTextToMarkdown(doc.Text())
+					draft.Set(md)
+					if res, ok := TryApplyInputRule(md, bid, true); ok {
 						if res.Block != nil && ctx.OnUpdateBlock != nil {
 							ctx.OnUpdateBlock(*res.Block)
 							return true
@@ -519,22 +569,45 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 						}
 					}
 					if ctx.OnSplitBlock != nil {
-						ctx.OnSplitBlock(bid, val, "")
+						_, caret := doc.Selection()
+						tx := doc.Text()
+						n := tx.Len()
+						if caret < 0 {
+							caret = 0
+						}
+						if caret > n {
+							caret = n
+						}
+						beforeMD := RichTextToMarkdown(tx.Slice(0, caret))
+						afterMD := RichTextToMarkdown(tx.Slice(caret, n))
+						ctx.OnSplitBlock(bid, beforeMD, afterMD)
 						return true
 					}
-					if ctx.OnCommitEdit != nil {
-						ctx.OnCommitEdit(bid, val)
-						return true
-					}
-				case k.Key == myui.KeyEscape:
+					commitNow()
+					return true
+				case key == myui.KeyEscape:
 					if ctx.OnCancelEdit != nil {
 						ctx.OnCancelEdit(bid)
 						return true
 					}
 				}
 				return false
-			})
+			},
 		})
+		minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
+		ed.AutoFocus().Style(
+			style.Grow(0),
+			style.NoShrink(true),
+			style.Width(style.Percent(100)),
+			style.MinWidth(0),
+			style.MinHeight(minH),
+			style.FontWeight(style.Weight(st.FontWeight)),
+			style.Dynamic(func() style.Attr {
+				return style.Height(heightSig.Get())
+			}),
+		)
+		myui.Watch(doc.Version, func(_, _ uint64) { syncHeight() })
+	})
 }
 
 func formatNumberedOrdinal(depth int, ordinal uint32) string {

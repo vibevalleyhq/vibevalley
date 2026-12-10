@@ -42,15 +42,14 @@ type VoiceDelegationRunner interface {
 
 // VoiceWorkflow coordinates live voice call state transitions and fast-tool delegation.
 type VoiceWorkflow struct {
-	mu       sync.Mutex
-	store    *Store
-	setting  *SettingService
-	port     LiveVoicePort
-	runner   VoiceDelegationRunner
-	state    protocol.CallState
-	reason   string
-	agentID  string
-	onChange func(context.Context, protocol.CallState, string)
+	mu      sync.Mutex
+	store   *Store
+	setting *SettingService
+	port    LiveVoicePort
+	runner  VoiceDelegationRunner
+	state   protocol.CallState
+	reason  string
+	agentID string
 }
 
 // OpenVoice creates a VoiceWorkflow in Idle state.
@@ -67,13 +66,6 @@ func OpenVoice(store *Store, setting *SettingService, port LiveVoicePort) *Voice
 func (v *VoiceWorkflow) SetRunner(r VoiceDelegationRunner) {
 	v.mu.Lock()
 	v.runner = r
-	v.mu.Unlock()
-}
-
-// SetOnChange registers a callback invoked whenever CallState changes.
-func (v *VoiceWorkflow) SetOnChange(fn func(context.Context, protocol.CallState, string)) {
-	v.mu.Lock()
-	v.onChange = fn
 	v.mu.Unlock()
 }
 
@@ -177,12 +169,7 @@ func (v *VoiceWorkflow) VerifyMoss(_ context.Context) (protocol.Validation, *pro
 	return protocol.Validation{}, nil
 }
 
-func (v *VoiceWorkflow) emit(ctx context.Context, state protocol.CallState, reason string) {
+func (v *VoiceWorkflow) emit(ctx context.Context, _ protocol.CallState, _ string) {
 	_ = v.store.NextSeq(ctx)
-	v.mu.Lock()
-	cb := v.onChange
-	v.mu.Unlock()
-	if cb != nil {
-		cb(ctx, state, reason)
-	}
+	v.store.SyncSlices(ctx, protocol.SliceMaskInbox)
 }

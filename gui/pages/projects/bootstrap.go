@@ -41,8 +41,9 @@ func (pg *Page) scheduleBootstrap(s *shell.Shell) {
 		pg.wakeFromBackground(s)
 		pg.mu.Lock()
 		active := pg.activeRepoLocked()
+		needDisk := active != nil && (active.Path != "" || active.ActiveWorktree != "") && pg.rightHubNeedsDiskLocked()
 		pg.mu.Unlock()
-		if active != nil {
+		if needDisk {
 			pg.scheduleRepoDiskRefresh(s, active)
 		}
 		pg.fetchCatalogMetadataRPCs(s)
@@ -251,9 +252,22 @@ func (pg *Page) scheduleRuntimesSync(s *shell.Shell, force bool) {
 
 func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 	board := s.Bridge.Board()
-	sessions := s.Bridge.Sessions().Sessions
+	sessionsSlice := s.Bridge.Sessions()
+	sessions := sessionsSlice.Sessions
+	projects := sessionsSlice.Projects
 
 	var keyBuilder strings.Builder
+	for _, proj := range projects {
+		keyBuilder.WriteString(proj.Id)
+		keyBuilder.WriteByte('\x1f')
+		keyBuilder.WriteString(proj.Name)
+		keyBuilder.WriteByte('\x1f')
+		for _, r := range proj.Repositories {
+			keyBuilder.WriteString(r)
+			keyBuilder.WriteByte(';')
+		}
+		keyBuilder.WriteByte('|')
+	}
 	for _, sess := range sessions {
 		keyBuilder.WriteString(string(sess.Id))
 		keyBuilder.WriteByte('\x1f')
@@ -262,6 +276,10 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 		keyBuilder.WriteString(sess.Runtime)
 		keyBuilder.WriteByte('\x1f')
 		keyBuilder.WriteString(string(sess.Phase.Tag))
+		keyBuilder.WriteByte('\x1f')
+		if sess.ProjectId != nil {
+			keyBuilder.WriteString(*sess.ProjectId)
+		}
 		keyBuilder.WriteByte('\x1f')
 		if sess.Cwd != nil {
 			keyBuilder.WriteString(*sess.Cwd)
@@ -279,8 +297,56 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 	pg.SyncedRepoKeys = key
 
 	existingByPath := make(map[string]*RepoEntry, len(pg.Repos))
+	existingByProjectID := make(map[protocol.ProjectId]*RepoEntry, len(pg.Repos))
+	existingByName := make(map[string]*RepoEntry, len(pg.Repos))
 	for _, r := range pg.Repos {
-		existingByPath[filepath.Clean(r.Path)] = r
+		if r.Path != "" {
+			existingByPath[filepath.Clean(r.Path)] = r
+		}
+		if r.ProjectID != "" {
+			existingByProjectID[r.ProjectID] = r
+		}
+		if r.Name != "" {
+			existingByName[r.Name] = r
+		}
+	}
+
+	// Project logical Projects from SessionsSlice onto workspace entries (including 0-repository Projects).
+	for _, proj := range projects {
+		if proj.Archived {
+			continue
+		}
+		if cur, ok := existingByProjectID[proj.Id]; ok {
+			cur.Name = proj.Name
+			cur.Repositories = append([]string(nil), proj.Repositories...)
+			continue
+		}
+		// Match an existing repository-backed entry by DefaultRepository or first attached Repository.
+		var matched *RepoEntry
+		if proj.DefaultRepository != nil && *proj.DefaultRepository != "" {
+			matched = existingByName[*proj.DefaultRepository]
+		}
+		if matched == nil {
+			for _, rName := range proj.Repositories {
+				if cand, ok := existingByName[rName]; ok {
+					matched = cand
+					break
+				}
+			}
+		}
+		if matched != nil {
+			matched.ProjectID = proj.Id
+			matched.Name = proj.Name
+			matched.Repositories = append([]string(nil), proj.Repositories...)
+			existingByProjectID[proj.Id] = matched
+			continue
+		}
+		// Pure logical Project with 0 attached Repositories (zero disk/git I/O).
+		entry := BuildLogicalProjectEntry(proj, sessions)
+		pg.Repos = append(pg.Repos, entry)
+		existingByProjectID[proj.Id] = entry
+		existingByName[proj.Name] = entry
+		pg.ExpandedRepos[entry.ID] = len(pg.Repos) == 1
 	}
 
 	if pg.knownBridgeSessions == nil {
@@ -322,11 +388,20 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 		}
 	}
 
-	// Merge any real disk CWDs reported by live Bridge sessions.
+	// Merge live Bridge sessions: first attach by logical ProjectId (supports zero-repository sessions),
+	// then fall back to matching real disk CWD for legacy workspace sessions.
 	layoutDirty := false
 	for _, sess := range sessions {
 		if sess.Phase.Tag == protocol.PhaseKindClosed {
 			continue
+		}
+		if sess.ProjectId != nil && *sess.ProjectId != "" {
+			if entry, ok := existingByProjectID[*sess.ProjectId]; ok {
+				if attachSessionToRepoLayout(entry, sess) {
+					layoutDirty = true
+				}
+				continue
+			}
 		}
 		if sess.Cwd == nil || strings.TrimSpace(*sess.Cwd) == "" {
 			continue
@@ -367,6 +442,88 @@ func (pg *Page) syncReposFromBridgeLocked(s *shell.Shell) *pendingDiffLoad {
 		}
 	}
 	return nil
+}
+
+// BuildLogicalProjectEntry constructs a pure logical Project entry (0 attached Repositories,
+// zero disk/Git I/O) and attaches any live Sessions belonging to proj.Id.
+func BuildLogicalProjectEntry(proj protocol.Project, sessions []protocol.SessionView) *RepoEntry {
+	entry := &RepoEntry{
+		ID:           "project-" + sanitizeProjectSlug(proj.Id),
+		ProjectID:    proj.Id,
+		Name:         proj.Name,
+		Repositories: append([]string(nil), proj.Repositories...),
+		IsLogical:    len(proj.Repositories) == 0,
+		GitLoaded:    len(proj.Repositories) == 0,
+		TreeLoaded:   len(proj.Repositories) == 0,
+		Layout:       workspace.NewLayout(),
+	}
+	for _, sess := range sessions {
+		if sess.Phase.Tag == protocol.PhaseKindClosed {
+			continue
+		}
+		if sess.ProjectId != nil && *sess.ProjectId == proj.Id {
+			attachSessionToRepoLayout(entry, sess)
+		}
+	}
+	return entry
+}
+
+// createLogicalProject creates a new pure logical Project (0 Repositories required) via project.create.
+func (pg *Page) createLogicalProject(s *shell.Shell, rawName string) {
+	name := strings.TrimSpace(rawName)
+	if name == "" {
+		pg.mu.Lock()
+		pg.MountError = "Please enter a project name"
+		pg.mu.Unlock()
+		pg.bumpDomains(s, DomainNav)
+		return
+	}
+	var created protocol.Project
+	if s != nil && s.Bridge != nil {
+		ctx, cancel := rpcTimeoutCtx()
+		defer cancel()
+		reply, err := s.Bridge.Call(ctx, protocol.EndpointProjectCreate.Op(), protocol.ProjectCreateInput{Name: name})
+		if err != nil {
+			pg.mu.Lock()
+			pg.MountError = err.Error()
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainNav)
+			return
+		}
+		_ = json.Unmarshal(reply.Payload, &created)
+	}
+	if created.Id == "" {
+		created = protocol.Project{
+			Id:   "proj_" + sanitizeProjectSlug(name),
+			Name: name,
+		}
+	}
+
+	pg.mu.Lock()
+	var target *RepoEntry
+	for _, r := range pg.Repos {
+		if r.ProjectID == created.Id {
+			target = r
+			break
+		}
+	}
+	if target == nil {
+		target = BuildLogicalProjectEntry(created, nil)
+		pg.Repos = append(pg.Repos, target)
+	}
+	pg.ActiveRepoID = target.ID
+	pg.ExpandedRepos[target.ID] = true
+	pg.MountFormOpen = false
+	pg.MountError = ""
+	pg.mu.Unlock()
+
+	if pg.NewProjectNameInput != nil {
+		pg.NewProjectNameInput.Set("")
+	}
+	if pg.mountOpenSig != nil {
+		pg.mountOpenSig.Set(false)
+	}
+	pg.bumpDomains(s, DomainNav|DomainFeed|DomainRightHub)
 }
 
 func sessionDisplayTitle(sess protocol.SessionView) string {

@@ -564,6 +564,7 @@ const (
 	SessionSubjectKindIssue        SessionSubjectKind = "issue"
 	SessionSubjectKindChannel      SessionSubjectKind = "channel"
 	SessionSubjectKindWorkspace    SessionSubjectKind = "workspace"
+	SessionSubjectKindProject      SessionSubjectKind = "project"
 	SessionSubjectKindOrchestrator SessionSubjectKind = "orchestrator"
 )
 
@@ -589,7 +590,7 @@ func SessionSubjectOrchestrator(agentId string) SessionSubject {
 
 func (s SessionSubject) MarshalJSON() ([]byte, error) {
 	switch s.Kind {
-	case SessionSubjectKindIssue, SessionSubjectKindChannel:
+	case SessionSubjectKindIssue, SessionSubjectKindChannel, SessionSubjectKindProject:
 		return json.Marshal(struct {
 			Kind SessionSubjectKind `json:"kind"`
 			Id   string             `json:"id"`
@@ -620,7 +621,7 @@ func (s *SessionSubject) UnmarshalJSON(data []byte) error {
 		return err
 	}
 	switch raw.Kind {
-	case SessionSubjectKindIssue, SessionSubjectKindChannel:
+	case SessionSubjectKindIssue, SessionSubjectKindChannel, SessionSubjectKindProject:
 		*s = SessionSubject{Kind: raw.Kind, Id: raw.Id}
 	case SessionSubjectKindWorkspace:
 		*s = SessionSubject{Kind: raw.Kind, Repo: raw.Repo}
@@ -695,21 +696,6 @@ func (p *ExecutionPolicy) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-type ContextRefKind string
-
-const (
-	ContextRefKindChannel ContextRefKind = "channel"
-)
-
-type ContextRef struct {
-	Kind ContextRefKind `json:"kind"`
-	Id   string         `json:"id"`
-}
-
-func ContextRefChannel(id string) ContextRef {
-	return ContextRef{Kind: ContextRefKindChannel, Id: id}
-}
-
 type Session struct {
 	Id              SessionId         `json:"id"`
 	Controller      SessionController `json:"controller"`
@@ -766,7 +752,9 @@ type SessionView struct {
 	PhaseText       string            `json:"phaseText"`
 	Issue           *IssueId          `json:"issue,omitempty"`
 	Channel         *string           `json:"channel,omitempty"`
+	ProjectId       *ProjectId        `json:"projectId,omitempty"`
 	Repo            *string           `json:"repo,omitempty"`
+	Repositories    []string          `json:"repositories,omitempty"`
 	Orchestrator    bool              `json:"orchestrator,omitempty"`
 	FreeUser        bool              `json:"freeUser,omitempty"`
 }
@@ -2044,9 +2032,12 @@ type SessionContextFile struct {
 
 type SessionOpenWorkspaceInput struct {
 	SessionId      *string                `json:"sessionId,omitempty"`
+	ProjectId      *ProjectId             `json:"projectId,omitempty"`
 	Runtime        string                 `json:"runtime"`
 	Profile        *string                `json:"profile,omitempty"`
 	Cwd            *string                `json:"cwd,omitempty"`
+	Repository     *string                `json:"repository,omitempty"`
+	Repositories   []string               `json:"repositories,omitempty"`
 	Repo           *string                `json:"repo,omitempty"`
 	Model          *string                `json:"model,omitempty"`
 	Effort         *string                `json:"effort,omitempty"`

@@ -411,6 +411,15 @@
 | `user.invite.list` | 列出 user.invite 列表 | `/api/v1/user/invite/list` | ✓ | ✓ |   |   |
 | `user.invite.revoke` | 吊销 user.invite | `/api/v1/user/invite/revoke` | ✓ | ✓ |   |   |
 
+## project
+
+| 操作 | 做什么 | 路径（POST） | 用户 | 连进来的设备 | 主助手 | 执行会话 |
+|---|---|---|---|---|---|---|
+| `project.list` | 列出 project 列表 | `/api/v1/project/list` | ✓ | ✓ | ✓ |   |
+| `project.create` | 创建 project | `/api/v1/project/create` | ✓ | ✓ | ✓ |   |
+| `project.update` | 更新 project | `/api/v1/project/update` | ✓ | ✓ | ✓ |   |
+| `project.delete` | 删除 project | `/api/v1/project/delete` | ✓ | ✓ |   |   |
+
 ## subscriptions
 
 实时流订阅（SSE `GET /api/v1/subscribe/{name}`）

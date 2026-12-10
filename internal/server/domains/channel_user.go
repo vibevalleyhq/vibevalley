@@ -194,7 +194,7 @@ func (c *ChannelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 		if _, err := tx.Commit(); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
-		c.PublishCollab(ctx)
+		c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 		return id, nil
 	}
 
@@ -236,7 +236,7 @@ func (c *ChannelService) DirectCreate(ctx context.Context, req protocol.ChannelD
 	if _, err := tx.Commit(); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return dmID, nil
 }
 
@@ -277,7 +277,7 @@ func (c *ChannelService) MemberAdd(ctx context.Context, req protocol.ChannelMemb
 	if _, err := tx.Commit(); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
@@ -302,71 +302,6 @@ func (c *ChannelService) MemberRemove(ctx context.Context, req protocol.ChannelM
 	if _, err := c.store.SQL.User.RemoveChannelMember(ctx, ch.ID, pid, c.store.NowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishCollab(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 	return nil
-}
-
-// BuildCollabSliceForActor projects a CollabSlice tailored to actor's visible channels and unread cursors.
-func (c *ChannelService) BuildCollabSliceForActor(ctx context.Context, actor ActorContext, seq int64) protocol.CollabSlice {
-	channels := c.ListForActor(ctx, actor)
-	var unreadTotal int64
-	unreadUnder := map[string]int64{}
-	for _, ch := range channels {
-		if ch.Unread != nil && *ch.Unread > 0 {
-			unreadTotal += *ch.Unread
-			unreadUnder[ch.Id] = *ch.Unread
-		}
-	}
-	c.mu.Lock()
-	connFn := c.connectors
-	uSvc := c.users
-	c.mu.Unlock()
-	var conns []protocol.ConnectorStatus
-	if connFn != nil {
-		conns = connFn(ctx)
-	}
-	var users []protocol.UserSummary
-	if uSvc != nil && uSvc.IsTeamMode() {
-		users = uSvc.ListActiveSummaries(ctx)
-	}
-	return protocol.CollabSlice{
-		Seq:  seq,
-		Chat: &protocol.Chat{Channels: channels},
-		ChannelSummary: protocol.ChannelSummary{
-			UnreadTotal: unreadTotal,
-			UnreadUnder: unreadUnder,
-		},
-		Connectors: conns,
-		Users:      users,
-	}
-}
-
-// BuildInboxSliceForActor projects an InboxSlice tailored to actor.
-func (c *ChannelService) BuildInboxSliceForActor(ctx context.Context, _ ActorContext, seq int64) protocol.InboxSlice {
-	c.mu.Lock()
-	callFn := c.callState
-	c.mu.Unlock()
-	call := protocol.CallStateIdle
-	reason := ""
-	if callFn != nil {
-		call, reason = callFn()
-	}
-	return protocol.InboxSlice{
-		Seq:        seq,
-		Items:      []protocol.InboxItem{},
-		Call:       call,
-		CallReason: reason,
-	}
-}
-
-// PublishCollab publishes CollabSlice to StateFeed (solo owner view for zero-copy desktop reads + team wake signal).
-func (c *ChannelService) PublishCollab(ctx context.Context) {
-	slice := c.BuildCollabSliceForActor(ctx, SoloOwnerActor(), c.store.NextSliceSeq())
-	c.store.Feed.PublishCollab(slice)
-}
-
-// PublishInbox publishes InboxSlice (including call state) to StateFeed.
-func (c *ChannelService) PublishInbox(ctx context.Context) {
-	slice := c.BuildInboxSliceForActor(ctx, SoloOwnerActor(), c.store.NextSliceSeq())
-	c.store.Feed.PublishInbox(slice)
 }

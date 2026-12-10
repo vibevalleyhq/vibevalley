@@ -140,14 +140,17 @@ func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, d
 	})
 }
 
-// BlockFrame wraps a single block with left hover gutter (+ / ⋮⋮), action popover,
-// 4-edge drop indicators, multi-block selection highlight, and collaborator presence overlay.
+// BlockFrame wraps a single block with quiet hover-revealed left gutter (+ / ⋮⋮),
+// popover action menu, 4-edge drop indicators, multi-block selection highlight, and
+// collaborator presence overlay (matching Rust `BlockItem.tsx`).
 func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int, _ uint32, body func()) {
 	menuOpen := myui.NewSignal(false)
 	selected := ctx.isSelected(blk.ID)
+	editing := ctx.isEditing(blk.ID)
 	presences := ctx.presencesFor(blk.ID)
 	isDropTarget := ctx.DropTargetID != "" && ctx.DropTargetID == blk.ID
 	dropEdge := ctx.DropTargetEdge
+	embeddedRoot := ctx.Embedded && depth == 0
 
 	rowBg := style.Transparent
 	if selected {
@@ -155,8 +158,10 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 	}
 
 	outer := myui.Column().
+		Group().
 		Label("block-frame-"+blk.ID).
 		Style(
+			style.Position(style.Relative),
 			style.Width(style.Percent(100)),
 			style.Radius(6),
 			style.Background(rowBg),
@@ -166,6 +171,10 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 	outer.Children(func() {
 		if isDropTarget && dropEdge == DropEdgeTop {
 			renderDropBarHorizontal(p, blk.ID, "top")
+		}
+
+		if embeddedRoot && !ctx.ReadOnly && !ctx.Compact {
+			renderBlockGutter(p, ctx, blk, menuOpen, editing, true)
 		}
 
 		myui.Row().
@@ -179,8 +188,8 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 					renderDropBarVertical(p, blk.ID, "left")
 				}
 
-				if !ctx.ReadOnly && !ctx.Compact {
-					renderBlockGutter(p, ctx, blk, menuOpen)
+				if !embeddedRoot && !ctx.ReadOnly && !ctx.Compact {
+					renderBlockGutter(p, ctx, blk, menuOpen, editing, false)
 				}
 
 				// Main content + presence overlay wrapper.
@@ -206,9 +215,6 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 					if body != nil {
 						body()
 					}
-					myui.Show(menuOpen.Get, func() {
-						renderBlockActionMenu(p, ctx, blk, menuOpen)
-					})
 				})
 
 				if isDropTarget && dropEdge == DropEdgeRight {
@@ -222,23 +228,66 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 	})
 }
 
-func renderBlockGutter(p design.Palette, ctx *DocContext, blk protocol.DocBlock, menuOpen *myui.Signal[bool]) {
+func gutterTopOffset(blk protocol.DocBlock) float32 {
+	switch blk.Kind.Type {
+	case protocol.BlockKindTypeHeading:
+		if blk.Kind.Heading != nil && blk.Kind.Heading.Level == 1 {
+			return 12
+		}
+		return 8
+	case protocol.BlockKindTypeBulleted, protocol.BlockKindTypeNumbered, protocol.BlockKindTypeTodo:
+		return 3
+	default:
+		return 4
+	}
+}
+
+func renderBlockGutter(
+	p design.Palette,
+	ctx *DocContext,
+	blk protocol.DocBlock,
+	menuOpen *myui.Signal[bool],
+	editing bool,
+	floating bool,
+) {
 	bid := blk.ID
+	attrs := []style.Attr{
+		style.Align(style.Center),
+		style.Gap(2),
+		style.Opacity(func() float32 {
+			if menuOpen.Get() || editing {
+				return 1
+			}
+			return 0
+		}),
+		style.GroupHover(style.Opacity(1)),
+		style.FocusWithin(style.Opacity(1)),
+	}
+	if floating {
+		// Embedded root blocks keep prose flush with the document title; handles hang in the left margin.
+		attrs = append(attrs,
+			style.Position(style.Absolute),
+			style.Left(-34),
+			style.Top(gutterTopOffset(blk)),
+			style.ZIndex(5),
+		)
+	} else {
+		attrs = append(attrs,
+			style.Width(40),
+			style.NoShrink(true),
+			style.PaddingTop(gutterTopOffset(blk)-2),
+		)
+	}
+
 	myui.Row().
 		Label("block-gutter-"+bid).
-		Style(
-			style.Width(44),
-			style.NoShrink(true),
-			style.Align(style.Center),
-			style.Gap(2),
-			style.PaddingTop(2),
-		).
+		Style(attrs...).
 		Children(func() {
 			myui.ButtonBase().
 				Label("block-add-"+bid).
 				Tooltip(locales.NotesInsertBlock()).
 				Style(
-					style.Width(18),
+					style.Width(16),
 					style.Height(20),
 					style.Align(style.Center),
 					style.Justify(style.Center),
@@ -258,11 +307,11 @@ func renderBlockGutter(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 					design.Icon("add", design.IconSizeXS, p.Faint)
 				})
 
-			myui.ButtonBase().
+			handleBtn := myui.ButtonBase().
 				Label("block-handle-"+bid).
 				Tooltip(locales.CommonMoreActions()).
 				Style(
-					style.Width(20),
+					style.Width(16),
 					style.Height(20),
 					style.Align(style.Center),
 					style.Justify(style.Center),
@@ -274,12 +323,13 @@ func renderBlockGutter(p design.Palette, ctx *DocContext, blk protocol.DocBlock,
 					menuOpen.Set(!menuOpen.Peek())
 				}).
 				Children(func() {
-					myui.Text("⋮⋮").Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(p.Faint),
-					)
+					design.Text("⋮⋮", design.RoleCaption, p, style.TextColor(p.Faint))
 				})
+
+			place := myui.Placement{Side: myui.SideBottom, Align: style.Start}
+			design.Popover(handleBtn, menuOpen, design.PopoverOptions{Width: 212, Placement: &place}, func() {
+				renderBlockActionMenu(p, ctx, blk, menuOpen)
+			}, p)
 		})
 }
 
@@ -287,105 +337,96 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 	bid := blk.ID
 	closeMenu := func() { menuOpen.Set(false) }
 
-	myui.Row().
+	myui.Column().
 		Label("block-menu-"+bid).
-		Style(
-			style.PaddingX(8),
-			style.PaddingY(4),
-			style.Gap(4),
-			style.Wrap(true),
-			style.Align(style.Center),
-			style.Radius(6),
-			style.Background(p.Side),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-		).
+		Style(style.Width(style.Percent(100)), style.Gap(4)).
 		Children(func() {
-			turnTargets := []struct {
-				id    string
-				label string
-				kind  protocol.BlockKindType
-				level uint8
-			}{
-				{"prose", locales.NotesParagraph(), protocol.BlockKindTypeProse, 0},
-				{"h2", "H2", protocol.BlockKindTypeHeading, 2},
-				{"bulleted", "• List", protocol.BlockKindTypeBulleted, 0},
-				{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo, 0},
-				{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote, 0},
-				{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout, 0},
-			}
-			for _, t := range turnTargets {
-				cur := t
-				design.ActionButton(cur.label, design.ButtonGhost, p).
-					Label("block-turn-"+bid+"-"+cur.id).
-					Style(style.Height(22), style.PaddingX(6)).
+			design.Text(locales.NotesParagraph(), design.RoleCaption, p, style.PaddingX(6))
+			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(3)).Children(func() {
+				turnTargets := []struct {
+					id    string
+					label string
+					kind  protocol.BlockKindType
+					level uint8
+				}{
+					{"prose", locales.NotesParagraph(), protocol.BlockKindTypeProse, 0},
+					{"h2", "H2", protocol.BlockKindTypeHeading, 2},
+					{"bulleted", "• List", protocol.BlockKindTypeBulleted, 0},
+					{"todo", locales.NotesTodo(), protocol.BlockKindTypeTodo, 0},
+					{"quote", locales.NotesQuote(), protocol.BlockKindTypeQuote, 0},
+					{"callout", locales.NotesCallout2(), protocol.BlockKindTypeCallout, 0},
+				}
+				for _, t := range turnTargets {
+					cur := t
+					design.ActionButton(cur.label, design.ButtonGhost, p).
+						Label("block-turn-"+bid+"-"+cur.id).
+						Style(style.Height(24), style.PaddingX(6)).
+						OnClick(func() {
+							closeMenu()
+							if ctx.OnTurnInto != nil {
+								ctx.OnTurnInto(bid, cur.kind, cur.level)
+							}
+						})
+				}
+			})
+
+			design.Divider(p)
+
+			menuRow := func(labelID, text string, danger bool, onClick func()) {
+				variant := design.ButtonGhost
+				if danger {
+					variant = design.ButtonDanger
+				}
+				design.ActionButton(text, variant, p).
+					Label(labelID).
+					Style(style.Width(style.Percent(100)), style.Height(26), style.Justify(style.Start)).
 					OnClick(func() {
 						closeMenu()
-						if ctx.OnTurnInto != nil {
-							ctx.OnTurnInto(bid, cur.kind, cur.level)
+						onClick()
+					})
+			}
+
+			menuRow("block-dup-"+bid, locales.NotesDuplicate(), false, func() {
+				if ctx.OnDuplicateBlock != nil {
+					ctx.OnDuplicateBlock(bid)
+				}
+			})
+			menuRow("block-copymd-"+bid, "Copy Markdown", false, func() {
+				if ctx.OnCopyMarkdown != nil {
+					ctx.OnCopyMarkdown(BlocksToMarkdown([]protocol.DocBlock{blk}))
+				}
+			})
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+				design.ActionButton("Up", design.ButtonGhost, p).
+					Label("block-up-"+bid).
+					Style(style.Grow(1), style.Height(24)).
+					OnClick(func() {
+						closeMenu()
+						if ctx.OnMoveBlock != nil {
+							ctx.OnMoveBlock(bid, true)
 						}
 					})
-			}
-
-			design.ActionButton(locales.NotesDuplicate(), design.ButtonSecondary, p).
-				Label("block-dup-"+bid).
-				Style(style.Height(22), style.PaddingX(6)).
-				OnClick(func() {
-					closeMenu()
-					if ctx.OnDuplicateBlock != nil {
-						ctx.OnDuplicateBlock(bid)
-					}
-				})
-
-			design.ActionButton("Copy MD", design.ButtonSecondary, p).
-				Label("block-copymd-"+bid).
-				Style(style.Height(22), style.PaddingX(6)).
-				OnClick(func() {
-					closeMenu()
-					if ctx.OnCopyMarkdown != nil {
-						ctx.OnCopyMarkdown(BlocksToMarkdown([]protocol.DocBlock{blk}))
-					}
-				})
-
-			design.ActionButton("Up", design.ButtonGhost, p).
-				Label("block-up-"+bid).
-				Style(style.Height(22), style.PaddingX(6)).
-				OnClick(func() {
-					closeMenu()
-					if ctx.OnMoveBlock != nil {
-						ctx.OnMoveBlock(bid, true)
-					}
-				})
-
-			design.ActionButton("Down", design.ButtonGhost, p).
-				Label("block-down-"+bid).
-				Style(style.Height(22), style.PaddingX(6)).
-				OnClick(func() {
-					closeMenu()
-					if ctx.OnMoveBlock != nil {
-						ctx.OnMoveBlock(bid, false)
-					}
-				})
-
-			if ctx.OnToggleSelectBlock != nil {
-				design.ActionButton("Select", design.ButtonGhost, p).
-					Label("block-select-"+bid).
-					Style(style.Height(22), style.PaddingX(6)).
+				design.ActionButton("Down", design.ButtonGhost, p).
+					Label("block-down-"+bid).
+					Style(style.Grow(1), style.Height(24)).
 					OnClick(func() {
 						closeMenu()
-						ctx.OnToggleSelectBlock(bid)
+						if ctx.OnMoveBlock != nil {
+							ctx.OnMoveBlock(bid, false)
+						}
 					})
-			}
-
-			design.ActionButton(locales.CommonDelete(), design.ButtonDanger, p).
-				Label("block-del-"+bid).
-				Style(style.Height(22), style.PaddingX(6)).
-				OnClick(func() {
-					closeMenu()
-					if ctx.OnDeleteBlock != nil {
-						ctx.OnDeleteBlock(bid)
-					}
+			})
+			if ctx.OnToggleSelectBlock != nil {
+				menuRow("block-select-"+bid, "Select", false, func() {
+					ctx.OnToggleSelectBlock(bid)
 				})
+			}
+			design.Divider(p)
+			menuRow("block-del-"+bid, locales.CommonDelete(), true, func() {
+				if ctx.OnDeleteBlock != nil {
+					ctx.OnDeleteBlock(bid)
+				}
+			})
 		})
 }
 

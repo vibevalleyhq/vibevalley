@@ -101,7 +101,7 @@ func (r *Router) actorFromCaller(caller gateway.CallerContext) domains.ActorCont
 // UserSliceSnapshot implements gateway.UserSliceServer to project per-user CollabSlice
 // and InboxSlice for authenticated team users while preserving zero-copy global reads in solo mode.
 func (r *Router) UserSliceSnapshot(ctx context.Context, caller gateway.CallerContext, kind protocol.SliceKind) (feed.RawSliceSnapshot, bool) {
-	if r.d.channel == nil || r.d.store == nil || r.d.store.Feed == nil {
+	if r.d.projector == nil || r.d.store == nil || r.d.store.Feed == nil {
 		return feed.RawSliceSnapshot{}, false
 	}
 	actor := r.actorFromCaller(caller)
@@ -112,7 +112,7 @@ func (r *Router) UserSliceSnapshot(ctx context.Context, caller gateway.CallerCon
 		if base != nil {
 			seq = base.Seq
 		}
-		slice := r.d.channel.BuildCollabSliceForActor(ctx, actor, seq)
+		slice := r.d.projector.BuildCollabSliceForActor(ctx, actor, seq)
 		raw, err := json.Marshal(slice)
 		if err != nil {
 			return feed.RawSliceSnapshot{}, false
@@ -124,7 +124,7 @@ func (r *Router) UserSliceSnapshot(ctx context.Context, caller gateway.CallerCon
 		if base != nil {
 			seq = base.Seq
 		}
-		slice := r.d.channel.BuildInboxSliceForActor(ctx, actor, seq)
+		slice := r.d.projector.BuildInboxSliceForActor(ctx, actor, seq)
 		raw, err := json.Marshal(slice)
 		if err != nil {
 			return feed.RawSliceSnapshot{}, false

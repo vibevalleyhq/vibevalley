@@ -70,11 +70,15 @@ type GitChange struct {
 	Staged  bool
 }
 
-// RepoEntry holds live disk, Git, file-tree, and workspace layout state for one repository.
+// RepoEntry holds live workspace state for a logical Project and its optional attached Repository carrier.
+// When IsLogical is true (0 attached Repositories), Path is empty and no disk/Git I/O is ever performed.
 type RepoEntry struct {
 	ID                 string
+	ProjectID          protocol.ProjectId
 	Name               string
 	Path               string
+	Repositories       []string
+	IsLogical          bool
 	IsGit              bool
 	Branch             string
 	Ahead              int
@@ -167,6 +171,7 @@ type Page struct {
 	domains                                                                   *DomainSignals
 	mountOpenSig                                                              *myui.Signal[bool]
 	MountPathInput                                                            *myui.Signal[string]
+	NewProjectNameInput                                                       *myui.Signal[string]
 	CommitMsg                                                                 *myui.Signal[string]
 	NewBranchInput                                                            *myui.Signal[string]
 	ChatDraft                                                                 *myui.Signal[string]
@@ -286,11 +291,30 @@ type Page struct {
 	chatUX                                                                    *chatUXState
 }
 
+// rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently
+// displaying a disk or Git tab that requires local filesystem / git inspection.
+func (pg *Page) rightHubNeedsDiskLocked() bool {
+	if !pg.RightPaneOpen {
+		return false
+	}
+	tab := pg.ActiveRightTab
+	if tab == "" {
+		tab = RightTabFiles
+	}
+	switch tab {
+	case RightTabFiles, RightTabChanges, RightTabBranches, RightTabCommits:
+		return true
+	default:
+		return false
+	}
+}
+
 // New initializes a standalone Projects + Chat workspace Page with Papertrails defaults.
 func New() *Page {
 	pg := &Page{
 		rev:                   myui.NewSignal(uint64(0)),
 		MountPathInput:        myui.NewSignal(""),
+		NewProjectNameInput:   myui.NewSignal(""),
 		CommitMsg:             myui.NewSignal(""),
 		NewBranchInput:        myui.NewSignal(""),
 		ChatDraft:             myui.NewSignal(""),

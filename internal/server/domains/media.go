@@ -37,22 +37,15 @@ var _ gateway.MediaPort = (*MediaService)(nil)
 type MediaService struct {
 	mu             sync.Mutex
 	store          *Store
-	cron           *CronService
 	openNoteCover  func(ctx context.Context, id string) (*gateway.MediaFile, *protocol.ApiError)
 	exportNoteHTML func(ctx context.Context, id string) (string, *protocol.ApiError)
 }
 
-// OpenMedia initializes MediaService and wires its OpsSnapshot into CronService (if non-nil).
-func OpenMedia(ctx context.Context, store *Store, cron *CronService) *MediaService {
-	svc := &MediaService{
+// OpenMedia initializes MediaService.
+func OpenMedia(_ context.Context, store *Store) *MediaService {
+	return &MediaService{
 		store: store,
-		cron:  cron,
 	}
-	if cron != nil {
-		cron.SetMediaProvider(svc.OpsSnapshot)
-		cron.PublishOps(ctx)
-	}
-	return svc
 }
 
 // SetNoteCallbacks wires note cover streaming and HTML export callbacks for gateway.MediaPort.
@@ -75,9 +68,7 @@ func (m *MediaService) SetNoteService(notes *NoteService) {
 }
 
 func (m *MediaService) publishOps(ctx context.Context) {
-	if m.cron != nil {
-		m.cron.PublishOps(ctx)
-	}
+	m.store.SyncSlices(ctx, protocol.SliceMaskOps)
 }
 
 func attachmentStorageKey(id string) string { return "attachments/" + id }

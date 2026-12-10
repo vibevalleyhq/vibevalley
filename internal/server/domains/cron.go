@@ -4,32 +4,20 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
 )
 
-// CronService manages scheduled jobs persisted via store.CronService and publishes OpsSlice.
+// CronService manages scheduled jobs persisted via store.CronService.
 type CronService struct {
-	mu      sync.Mutex
-	store   *Store
-	onMedia func(ctx context.Context) ([]protocol.MediaJob, protocol.MediaSummary)
+	store *Store
 }
 
-// OpenCron creates a CronService backed by store.CronService and publishes initial OpsSlice.
-func OpenCron(ctx context.Context, store *Store) *CronService {
-	c := &CronService{store: store}
-	c.PublishOps(ctx)
-	return c
-}
-
-// SetMediaProvider connects MediaService for combined OpsSlice publishing.
-func (c *CronService) SetMediaProvider(fn func(ctx context.Context) ([]protocol.MediaJob, protocol.MediaSummary)) {
-	c.mu.Lock()
-	c.onMedia = fn
-	c.mu.Unlock()
+// OpenCron creates a CronService backed by store.CronService.
+func OpenCron(_ context.Context, store *Store) *CronService {
+	return &CronService{store: store}
 }
 
 // Create validates and persists a new cron schedule via store.CronService.
@@ -67,7 +55,7 @@ func (c *CronService) Create(ctx context.Context, req protocol.CronRequest) (pro
 	if err := c.store.SQL.Cron.Upsert(ctx, &cron, nil); err != nil {
 		return protocol.Cron{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishOps(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskOps)
 	return cron, nil
 }
 
@@ -96,7 +84,7 @@ func (c *CronService) Update(ctx context.Context, req protocol.CronUpdateInput) 
 	if updated == nil {
 		return protocol.NewApiError(protocol.BizCodeCronNotFound, "cron not found")
 	}
-	c.PublishOps(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskOps)
 	return nil
 }
 
@@ -112,7 +100,7 @@ func (c *CronService) Delete(ctx context.Context, id string) *protocol.ApiError 
 	if err := c.store.SQL.Cron.Remove(ctx, id); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.PublishOps(ctx)
+	c.store.SyncSlices(ctx, protocol.SliceMaskOps)
 	return nil
 }
 
@@ -128,33 +116,8 @@ func (c *CronService) PreviewDelete(ctx context.Context, id string) (protocol.Pr
 	return protocol.Preview{Does: []string{fmt.Sprintf("Delete scheduled task %q", cron.Name)}}, nil
 }
 
-// PublishOps publishes the current OpsSlice to StateFeed.
-func (c *CronService) PublishOps(ctx context.Context) {
-	items := c.List(ctx)
-	views := make([]protocol.CronView, 0, len(items))
-	now := c.store.NowMS()
-	for _, it := range items {
-		views = append(views, cronView(it, now))
-	}
-	c.mu.Lock()
-	mediaFn := c.onMedia
-	c.mu.Unlock()
-	var jobs *[]protocol.MediaJob
-	var summary protocol.MediaSummary
-	if mediaFn != nil {
-		j, s := mediaFn(ctx)
-		jobs = &j
-		summary = s
-	}
-	c.store.Feed.PublishOps(protocol.OpsSlice{
-		Seq:          c.store.NextSliceSeq(),
-		Crons:        views,
-		Media:        jobs,
-		MediaSummary: summary,
-	})
-}
-
-func cronView(c protocol.Cron, nowMS int64) protocol.CronView {
+// CronView projects a protocol.Cron into an OpsSlice CronView.
+func CronView(c protocol.Cron, nowMS int64) protocol.CronView {
 	return protocol.CronView{
 		Id:       c.Id,
 		Name:     c.Name,

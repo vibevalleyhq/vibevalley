@@ -96,7 +96,6 @@ type ConnectorService struct {
 	wx             *weixinClient
 	host           ConnectorHost
 	pairCodes      map[protocol.ConnectorID]string
-	onChange       func(context.Context)
 	outboxSettings func() protocol.ConnectorOutboxSettings
 
 	wxGen         *core.TaskGroup
@@ -142,23 +141,11 @@ func (c *ConnectorService) SetHost(host ConnectorHost) {
 	c.mu.Unlock()
 }
 
-// SetOnChange sets a callback invoked whenever connector statuses change.
-func (c *ConnectorService) SetOnChange(fn func(context.Context)) {
-	c.mu.Lock()
-	c.onChange = fn
-	c.mu.Unlock()
-}
-
 func (c *ConnectorService) notifyChange(ctx context.Context) {
 	if c.closing.Load() {
 		return
 	}
-	c.mu.Lock()
-	cb := c.onChange
-	c.mu.Unlock()
-	if cb != nil {
-		cb(ctx)
-	}
+	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 }
 
 func (c *ConnectorService) broadcastProgLocked() {

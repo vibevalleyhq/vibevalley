@@ -50,9 +50,8 @@ type UserService struct {
 	teamMode bool
 	channel  string
 
-	mu           sync.Mutex
-	onUserChange func(ctx context.Context)
-	lastTouch    map[string]int64
+	mu        sync.Mutex
+	lastTouch map[string]int64
 }
 
 // OpenUser initializes UserService and idempotently seeds the solo local owner ("self")
@@ -74,20 +73,8 @@ func (u *UserService) IsTeamMode() bool {
 	return u != nil && u.teamMode
 }
 
-// SetOnUserChange registers a callback fired whenever user accounts change (e.g. republish CollabSlice).
-func (u *UserService) SetOnUserChange(fn func(ctx context.Context)) {
-	u.mu.Lock()
-	u.onUserChange = fn
-	u.mu.Unlock()
-}
-
 func (u *UserService) notifyChange(ctx context.Context) {
-	u.mu.Lock()
-	fn := u.onUserChange
-	u.mu.Unlock()
-	if fn != nil {
-		fn(ctx)
-	}
+	u.store.SyncSlices(ctx, protocol.SliceMaskCollab)
 }
 
 func serverHostName() string {

@@ -99,6 +99,14 @@ func (s *Store) CurrentSeq() int64 {
 	return s.fallbackSeq.Load()
 }
 
+// SyncSlices notifies the bound L4 slice projector to synchronously republish all slices in mask.
+func (s *Store) SyncSlices(ctx context.Context, mask protocol.SliceMask) {
+	if s == nil || s.Feed == nil || mask.IsEmpty() {
+		return
+	}
+	s.Feed.FlushSync(ctx, mask)
+}
+
 // NewID generates a random prefixed identifier (e.g. "iss_...").
 func NewID(prefix string) string {
 	var buf [8]byte

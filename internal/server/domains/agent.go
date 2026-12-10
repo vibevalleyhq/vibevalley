@@ -53,7 +53,7 @@ type persistedMcpHostState struct {
 }
 
 // AgentService owns agent profiles, templates, skills, runtimes, host MCP config,
-// SQL-backed memories, SQL-backed sessions/events, approvals, evals, and SessionsSlice projection.
+// SQL-backed memories, SQL-backed sessions/events, approvals, and evals.
 type AgentService struct {
 	mu          sync.Mutex
 	store       *Store
@@ -119,7 +119,7 @@ func (a *AgentService) triggerRuntimeProbe() {
 		a.probedAll = true
 		a.probingAll = false
 		a.mu.Unlock()
-		a.PublishSessions(bgCtx)
+		a.store.SyncSlices(bgCtx, protocol.SliceMaskSessions)
 	})
 }
 
@@ -143,7 +143,6 @@ func OpenAgent(ctx context.Context, store *Store, setting *SettingService, fakeR
 	svc.loadMcpState()
 	svc.loadAddedTemplates()
 	svc.reconcileSessionsOnBoot(ctx)
-	svc.PublishSessions(ctx)
 	return svc
 }
 
@@ -1285,7 +1284,7 @@ func (a *AgentService) SessionStop(ctx context.Context, id string) *protocol.Api
 	if err := a.store.SQL.Session.Put(ctx, s, false); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -1387,11 +1386,7 @@ func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.Se
 	}
 	role := protocol.AgentRoleWorker
 	mode := protocol.SessionModeInteractive
-	repo := ""
-	if req.Repo != nil {
-		repo = *req.Repo
-	}
-	subj := protocol.SessionSubjectWorkspace(repo)
+	subj, bindings, primaryRepo := buildWorkspaceSessionSubject(req)
 	machine := protocol.LocalMachineId
 	sess := protocol.Session{
 		Id:         id,
@@ -1403,8 +1398,8 @@ func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.Se
 		Profile:    req.Profile,
 		Runtime:    rt,
 		Cwd:        req.Cwd,
-		Policy:     protocol.ExecutionPolicyDirectCwd(req.Repo, permMode),
-		Bindings:   []protocol.ContextRef{},
+		Policy:     protocol.ExecutionPolicyDirectCwd(primaryRepo, permMode),
+		Bindings:   bindings,
 		HiredAt:    a.store.NowMS(),
 		Machine:    &machine,
 		Phase:      protocol.NewPhaseResting(),
@@ -1418,7 +1413,7 @@ func (a *AgentService) SessionOpenWorkspace(ctx context.Context, req protocol.Se
 		Effort:         req.Effort,
 		PermissionMode: &permMode,
 	})
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 	return protocol.SessionWorkspace{
 		Id:             id,
 		Session:        sess,
@@ -1449,7 +1444,7 @@ func (a *AgentService) SessionCloseWorkspace(ctx context.Context, id string) *pr
 	if err := a.store.SQL.Session.Put(ctx, s, true); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -1517,7 +1512,7 @@ func (a *AgentService) SessionSend(ctx context.Context, req protocol.SessionSend
 	if err := a.store.SQL.Session.Put(ctx, s, false); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 
 	a.mu.Lock()
 	live := a.liveRuntime
@@ -1625,7 +1620,7 @@ func (a *AgentService) SessionRespondPermission(ctx context.Context, req protoco
 	if live != nil && fake == nil {
 		_ = live.RespondPermission(ctx, req.Id, req.RequestId, req.Decision, req.Message)
 	}
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -1676,7 +1671,7 @@ func (a *AgentService) SessionRespondInteraction(ctx context.Context, req protoc
 	if live != nil && fake == nil {
 		_ = live.RespondInteraction(ctx, req.Id, req.RequestId, req.OptionId, optionIDs, req.Text, !accepted)
 	}
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 	return nil
 }
 
@@ -1766,7 +1761,7 @@ func (a *AgentService) SessionCompact(ctx context.Context, id string) (protocol.
 	}}); err != nil {
 		return protocol.SessionCompactResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	a.PublishSessions(ctx)
+	a.store.SyncSlices(ctx, protocol.SliceMaskSessions)
 	return protocol.SessionCompactResult{
 		Id:        id,
 		Compacted: true,
@@ -1898,21 +1893,8 @@ func (a *AgentService) MachineList(ctx context.Context) []protocol.Machine {
 	return out
 }
 
-// PublishSessions projects all SQL sessions + machines into StateFeed's SessionsSlice.
-func (a *AgentService) PublishSessions(ctx context.Context) {
-	sessions := a.SessionList(ctx, protocol.SessionListInput{})
-	views := make([]protocol.SessionView, 0, len(sessions))
-	for _, s := range sessions {
-		views = append(views, sessionToView(s))
-	}
-	a.store.Feed.PublishSessions(protocol.SessionsSlice{
-		Seq:      a.store.NextSliceSeq(),
-		Sessions: views,
-		Machines: a.MachineList(ctx),
-	})
-}
-
-func sessionToView(s protocol.Session) protocol.SessionView {
+// SessionToView projects a persisted protocol.Session into a SessionsSlice SessionView.
+func SessionToView(s protocol.Session) protocol.SessionView {
 	pv := protocol.PhaseView{Tag: s.Phase.Tag}
 	switch s.Phase.Tag {
 	case protocol.PhaseKindWorking:
@@ -1963,6 +1945,7 @@ func sessionToView(s protocol.Session) protocol.SessionView {
 		PhaseText:       string(pv.Tag),
 		FreeUser:        s.Controller == protocol.SessionControllerUser,
 	}
+	populateSessionProjectView(&v, s)
 	if s.Subject != nil {
 		switch s.Subject.Kind {
 		case protocol.SessionSubjectKindIssue:
@@ -1972,9 +1955,12 @@ func sessionToView(s protocol.Session) protocol.SessionView {
 			id := s.Subject.Id
 			v.Channel = &id
 		case protocol.SessionSubjectKindWorkspace:
-			r := s.Subject.Repo
-			if r != "" {
+			if r := s.Subject.Repo; r != "" && v.Repo == nil {
 				v.Repo = &r
+			}
+		case protocol.SessionSubjectKindProject:
+			if id := s.Subject.Id; id != "" {
+				v.ProjectId = &id
 			}
 		case protocol.SessionSubjectKindOrchestrator:
 			v.Orchestrator = true

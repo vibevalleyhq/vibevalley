@@ -21,6 +21,7 @@ type routerDeps struct {
 	setting   *domains.SettingService
 	provider  *domains.ProviderService
 	repo      *domains.RepoService
+	project   *domains.ProjectService
 	issue     *domains.IssueService
 	channel   *domains.ChannelService
 	connector *domains.ConnectorService
@@ -33,6 +34,7 @@ type routerDeps struct {
 	media     *domains.MediaService
 	user      *domains.UserService
 	remote    *gateway.RemoteManager
+	projector *Projector
 	orch      *Orchestration
 }
 
@@ -561,6 +563,12 @@ func (r *Router) dispatchEndpoint(ctx context.Context, caller gateway.CallerCont
 			return nil, err
 		}
 		return encodePair(r.d.repo.Activity(ctx, req.Id))
+
+	case protocol.EndpointProjectList,
+		protocol.EndpointProjectCreate,
+		protocol.EndpointProjectUpdate,
+		protocol.EndpointProjectDelete:
+		return r.dispatchProjectEndpoint(ctx, id, payload)
 
 	// ── Sessions ─────────────────────────────────────────────────────────────
 	case protocol.EndpointSessionStop:

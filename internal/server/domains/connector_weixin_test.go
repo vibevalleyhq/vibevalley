@@ -250,7 +250,10 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 		OutboxPoll:    120 * time.Millisecond,
 	})
 	svc.SetHost(host)
-	svc.SetOnChange(func(_ context.Context) {
+	st.Feed.BindFlusher(func(_ context.Context, mask protocol.SliceMask) {
+		if mask&protocol.SliceMaskCollab == 0 {
+			return
+		}
 		select {
 		case changeCh <- struct{}{}:
 		default:

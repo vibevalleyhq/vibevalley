@@ -34,24 +34,24 @@ func renderHeadingBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 		}
 		text = blk.Kind.Heading.Text
 	}
-	size := float32(20)
-	weight := 600
-	padTop := float32(8)
+	size := float32(19)
+	weight := design.FontWeightSemibold
+	padTop := float32(10)
 	switch level {
 	case 1:
-		size = 26
-		padTop = 12
+		size = 24
+		padTop = 14
 	case 2:
-		size = 21
-		padTop = 10
+		size = 19
+		padTop = 12
 	case 3:
-		size = 17
-		weight = 600
-		padTop = 6
+		size = 16
+		weight = design.FontWeightSemibold
+		padTop = 8
 	default:
-		size = 15
-		weight = 600
-		padTop = 4
+		size = 14.5
+		weight = design.FontWeightMedium
+		padTop = 6
 	}
 	myui.Box().
 		Label("block-heading-"+blk.ID).
@@ -88,7 +88,7 @@ func renderBulletedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
 					FontSize:    14,
-					FontWeight:  400,
+					FontWeight:  design.FontWeightRegular,
 					TextColor:   p.Ink,
 					Placeholder: locales.NotesBulletedItemPlaceholder(),
 				})
@@ -117,7 +117,7 @@ func renderNumberedBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
 					FontSize:    14,
-					FontWeight:  400,
+					FontWeight:  design.FontWeightRegular,
 					TextColor:   p.Ink,
 					Placeholder: locales.NotesNumberedItemPlaceholder(),
 				})
@@ -181,7 +181,7 @@ func renderTodoBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 			myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 				RenderEditableOrRichText(p, ctx, blk, text, InlineTextStyle{
 					FontSize:      14,
-					FontWeight:    400,
+					FontWeight:    design.FontWeightRegular,
 					TextColor:     textColor,
 					Strikethrough: checked,
 					Placeholder:   locales.NotesTodo(),

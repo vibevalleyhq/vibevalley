@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -118,6 +119,15 @@ func (pg *Page) scheduleRepoDiskRefresh(s *shell.Shell, repo *RepoEntry) {
 	if repo == nil {
 		return
 	}
+	pg.mu.Lock()
+	hasDir := strings.TrimSpace(repo.ActiveWorktree) != "" || strings.TrimSpace(repo.Path) != ""
+	if !hasDir {
+		repo.GitLoaded = true
+		repo.TreeLoaded = true
+		pg.mu.Unlock()
+		return
+	}
+	pg.mu.Unlock()
 	if !platform.IsAppRunning() {
 		pg.refreshRepoDiskState(repo)
 		return
@@ -175,13 +185,19 @@ func (pg *Page) notifySessionEventsSettled(s *shell.Shell, sessionID string, eve
 
 	pg.mu.Lock()
 	repo := pg.repoForSessionLocked(sessionID)
-	if repo == nil {
+	if repo == nil || (repo.Path == "" && repo.ActiveWorktree == "") {
 		pg.mu.Unlock()
 		return
 	}
+	needsDisk := pg.rightHubNeedsDiskLocked()
 	if ended {
 		if maxCompletedMutationSeq > repo.LastSettledEditSeq {
 			repo.LastSettledEditSeq = maxCompletedMutationSeq
+		}
+		if !needsDisk {
+			repo.GitLoaded = false
+			pg.mu.Unlock()
+			return
 		}
 		pg.mu.Unlock()
 		pg.scheduleRepoDiskRefresh(s, repo)
@@ -192,6 +208,11 @@ func (pg *Page) notifySessionEventsSettled(s *shell.Shell, sessionID string, eve
 		return
 	}
 	repo.LastSettledEditSeq = maxCompletedMutationSeq
+	if !needsDisk {
+		repo.GitLoaded = false
+		pg.mu.Unlock()
+		return
+	}
 	expectedSeq := maxCompletedMutationSeq
 	tg := pg.ensureTasksLocked()
 	pg.mu.Unlock()

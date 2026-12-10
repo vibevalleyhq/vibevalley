@@ -20,21 +20,19 @@ import (
 	"vibevalley.dev/vibevalley/kit/db"
 )
 
-// IssueService manages board issues, comments, reviews, splits, triage, and BoardSlice projections
+// IssueService manages board issues, comments, reviews, splits, and triage
 // persisted directly through store.IssueService (the real `issue`, `issue_comment`, `issue_activity` tables).
 type IssueService struct {
 	mu              sync.Mutex
 	store           *Store
 	repos           *RepoService
-	channels        *ChannelService
-	notes           *NoteService
 	nextNum         atomic.Int64
 	triage          map[string]protocol.BacklogTriageSuggestion
 	dismissedTriage map[string]bool
 	onDone          func(ctx context.Context, iss protocol.Issue)
 }
 
-// OpenIssue initializes IssueService from store.IssueService and publishes BoardSlice.
+// OpenIssue initializes IssueService from store.IssueService.
 func OpenIssue(ctx context.Context, store *Store) *IssueService {
 	svc := &IssueService{
 		store:           store,
@@ -43,28 +41,13 @@ func OpenIssue(ctx context.Context, store *Store) *IssueService {
 	}
 	maxN, _ := store.SQL.Issue.MaxNumber(ctx)
 	svc.nextNum.Store(maxN)
-	svc.PublishBoard(ctx)
 	return svc
 }
 
-// SetRepoService injects RepoService for repo health projections and git diff inspection.
+// SetRepoService injects RepoService for repo health digest and git diff inspection.
 func (s *IssueService) SetRepoService(r *RepoService) {
 	s.mu.Lock()
 	s.repos = r
-	s.mu.Unlock()
-}
-
-// SetChannelService injects ChannelService for BoardSummary channel attention counts.
-func (s *IssueService) SetChannelService(c *ChannelService) {
-	s.mu.Lock()
-	s.channels = c
-	s.mu.Unlock()
-}
-
-// SetNoteService injects NoteService for linking body notes with issues.
-func (s *IssueService) SetNoteService(n *NoteService) {
-	s.mu.Lock()
-	s.notes = n
 	s.mu.Unlock()
 }
 
@@ -189,7 +172,7 @@ func (s *IssueService) Create(ctx context.Context, req protocol.IssueRequest) (p
 		return protocol.AppliedIssue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	seq := s.store.NextSeq(ctx)
-	s.PublishBoard(ctx)
+	s.store.SyncSlices(ctx, protocol.SliceMaskBoard)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
@@ -259,7 +242,7 @@ func (s *IssueService) Update(ctx context.Context, req protocol.IssueUpdateInput
 	}
 	s.recordActivities(ctx, was, iss)
 	seq := s.store.NextSeq(ctx)
-	s.PublishBoard(ctx)
+	s.store.SyncSlices(ctx, protocol.SliceMaskBoard)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
@@ -377,7 +360,7 @@ func (s *IssueService) UpdateStatus(ctx context.Context, req protocol.IssueStatu
 			cb(ctx, iss)
 		}
 	}
-	s.PublishBoard(ctx)
+	s.store.SyncSlices(ctx, protocol.SliceMaskBoard)
 	return protocol.AppliedIssue{Issue: iss, Seq: seq}, nil
 }
 
@@ -505,7 +488,7 @@ func (s *IssueService) Delete(ctx context.Context, id string) *protocol.ApiError
 	if err := s.store.SQL.Issue.Remove(ctx, iss.Id); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.PublishBoard(ctx)
+	s.store.SyncSlices(ctx, protocol.SliceMaskBoard)
 	return nil
 }
 
@@ -579,7 +562,7 @@ func (s *IssueService) Review(ctx context.Context, req protocol.IssueReviewInput
 			cb(ctx, iss)
 		}
 	}
-	s.PublishBoard(ctx)
+	s.store.SyncSlices(ctx, protocol.SliceMaskBoard)
 	return iss, nil
 }
 
@@ -624,7 +607,7 @@ func (s *IssueService) SetBodyNote(ctx context.Context, id, noteID string) (prot
 	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.PublishBoard(ctx)
+	s.store.SyncSlices(ctx, protocol.SliceMaskBoard)
 	return iss, nil
 }
 
@@ -640,7 +623,7 @@ func (s *IssueService) Refine(ctx context.Context, req protocol.IssueRefineInput
 	if err := s.store.SQL.Issue.Put(ctx, &iss); err != nil {
 		return protocol.Issue{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	s.PublishBoard(ctx)
+	s.store.SyncSlices(ctx, protocol.SliceMaskBoard)
 	return iss, nil
 }
 
@@ -895,29 +878,6 @@ func (s *IssueService) TriageDismiss(_ context.Context, id string) *protocol.Api
 		return protocol.NewApiError(protocol.BizCodeNotFound, "triage suggestion not found")
 	}
 	return nil
-}
-
-// PublishBoard computes BoardSlice via core.ProjectBoard (using bounded BoardWindow)
-// and publishes it to StateFeed.
-func (s *IssueService) PublishBoard(ctx context.Context) {
-	issues, _ := s.store.SQL.Issue.ListBoardWindow(ctx, 200, nil)
-	sessions, _ := s.store.SQL.Session.All(ctx)
-	var channels []protocol.Channel
-	s.mu.Lock()
-	chSvc := s.channels
-	s.mu.Unlock()
-	if chSvc != nil {
-		channels = chSvc.List(ctx)
-	}
-	now := s.store.NowMS()
-	slice := core.ProjectBoard(&core.BoardInput{
-		Issues:      issues,
-		Sessions:    sessions,
-		Channels:    channels,
-		Repos:       s.repoHealthInputs(ctx),
-		EvaluatedAt: &now,
-	}, nil, s.store.NextSliceSeq())
-	s.store.Feed.PublishBoard(slice)
 }
 
 func (s *IssueService) recordActivities(ctx context.Context, was, now protocol.Issue) {

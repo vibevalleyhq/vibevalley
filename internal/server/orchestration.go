@@ -46,6 +46,7 @@ type MaintenanceReport struct {
 // connector changes -> collab slice, outbox recovery) live here.
 type Orchestration struct {
 	store         *domains.Store
+	projector     *Projector
 	issues        *domains.IssueService
 	channels      *domains.ChannelService
 	connector     *domains.ConnectorService
@@ -58,9 +59,10 @@ type Orchestration struct {
 	lastPruneAtMS atomic.Int64
 }
 
-// StartOrchestration wires all cross-domain hooks and starts background maintenance tasks.
+// StartOrchestration wires cross-domain workflow hooks and starts background maintenance tasks.
 func StartOrchestration(
 	store *domains.Store,
+	projector *Projector,
 	issues *domains.IssueService,
 	channels *domains.ChannelService,
 	connector *domains.ConnectorService,
@@ -74,6 +76,7 @@ func StartOrchestration(
 ) *Orchestration {
 	o := &Orchestration{
 		store:     store,
+		projector: projector,
 		issues:    issues,
 		channels:  channels,
 		connector: connector,
@@ -85,36 +88,23 @@ func StartOrchestration(
 		media:     media,
 	}
 
-	// Cross-domain wiring:
+	// Cross-domain workflow wiring:
 	// 1. Issue Done -> award farm coins + XP.
 	issues.SetOnDone(func(ctx context.Context, _ protocol.Issue) {
 		game.AwardCoins(ctx, 25, 30, "issues_done")
 	})
 
-	// 2. Connector & Voice state -> CollabSlice & InboxSlice + bidirectional channel bridge.
-	channels.SetProviders(connector.Statuses, voice.State)
+	// 2. Bidirectional channel <-> connector bridge.
 	connector.SetHost(o)
-	connector.SetOnChange(func(ctx context.Context) {
-		channels.PublishCollab(ctx)
-	})
 	channels.SetOnNewMessage(func(msgCtx context.Context, msg protocol.ChatMessage) {
 		connector.OfferChannelMessage(msgCtx, msg, channels.DefaultChannelID(msgCtx))
 	})
 	connector.Start(context.Background())
-	channels.PublishCollab(context.Background())
-	voice.SetOnChange(func(ctx context.Context, _ protocol.CallState, _ string) {
-		channels.PublishInbox(ctx)
-	})
 
-	// 3. Media jobs -> OpsSlice.
-	if media != nil {
-		crons.SetMediaProvider(media.OpsSnapshot)
-	}
-
-	// 4. Voice fast-tool delegation runner across all 7 canonical fast tools.
+	// 3. Voice fast-tool delegation runner across all 7 canonical fast tools.
 	voice.SetRunner(o)
 
-	// 5. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
+	// 4. Debounced StateFeed projection flusher (coalesces MarkDirty bursts within 75ms).
 	if store != nil && store.Feed != nil && store.Tasks != nil {
 		store.Tasks.Go("orchestration.feed-flusher", func(ctx context.Context) {
 			o.runFeedFlusher(ctx)
@@ -160,7 +150,9 @@ func (o *Orchestration) runFeedFlusher(ctx context.Context) {
 }
 
 func (o *Orchestration) flushDirtySlices(ctx context.Context, mask protocol.SliceMask) {
-	o.flushDirtySlicesCoordinated(ctx, mask)
+	if o.projector != nil {
+		o.projector.Flush(ctx, mask)
+	}
 }
 
 func (o *Orchestration) tickOnce(ctx context.Context) {

@@ -157,6 +157,8 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 		return finish(r.d.agent.RuntimeList(ctx), nil)
 	case protocol.EndpointRepoList:
 		return finish(r.d.repo.List(ctx), nil)
+	case protocol.EndpointProjectList:
+		return finish(r.d.project.List(ctx), nil)
 	default:
 		return nil, nil, false
 	}
@@ -176,7 +178,8 @@ func isDirectEndpoint(id protocol.EndpointId) bool {
 		protocol.EndpointNoteGet,
 		protocol.EndpointAgentList,
 		protocol.EndpointRuntimeList,
-		protocol.EndpointRepoList:
+		protocol.EndpointRepoList,
+		protocol.EndpointProjectList:
 		return true
 	default:
 		return false

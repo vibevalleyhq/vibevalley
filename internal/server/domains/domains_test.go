@@ -50,6 +50,20 @@ type testEnv struct {
 	note      *NoteService
 	mcp       *McpService
 	debug     *DebugService
+	syncMu    sync.Mutex
+	synced    protocol.SliceMask
+}
+
+func (e *testEnv) resetSynced() {
+	e.syncMu.Lock()
+	e.synced = 0
+	e.syncMu.Unlock()
+}
+
+func (e *testEnv) syncedMask() protocol.SliceMask {
+	e.syncMu.Lock()
+	defer e.syncMu.Unlock()
+	return e.synced
 }
 
 func TestIssueBoardRankPlacementAndCrossLaneBefore(t *testing.T) {
@@ -165,18 +179,16 @@ func newTestEnv(t *testing.T) *testEnv {
 	voice := OpenVoice(st, setting, servertest.NewFakeVoicePort())
 	game := OpenGame(ctx, st)
 	agent := OpenAgent(ctx, st, setting, servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"))
-	media := OpenMedia(ctx, st, cron)
+	media := OpenMedia(ctx, st)
 	noteSvc := OpenNote(ctx, st)
 	noteSvc.SetIssueService(issue)
 	issue.SetRepoService(repo)
-	issue.SetChannelService(channel)
-	issue.SetNoteService(noteSvc)
 	media.SetNoteService(noteSvc)
 	mcp := NewMcpService(issue, channel, noteSvc, agent)
 	mcp.SetSettingService(setting)
 	debug := NewDebugService(st, true, "dev", sqlSvc.Path(), st.NowMS())
 
-	return &testEnv{
+	env := &testEnv{
 		ctx:       ctx,
 		home:      home,
 		workRoot:  workRoot,
@@ -197,6 +209,12 @@ func newTestEnv(t *testing.T) *testEnv {
 		mcp:       mcp,
 		debug:     debug,
 	}
+	st.Feed.BindFlusher(func(_ context.Context, mask protocol.SliceMask) {
+		env.syncMu.Lock()
+		env.synced |= mask
+		env.syncMu.Unlock()
+	})
+	return env
 }
 
 func makeTestPNG(t *testing.T, w, h int) []byte {
@@ -306,22 +324,19 @@ func TestIssueAndGameServices(t *testing.T) {
 		t.Fatalf("comment list: len=%d err=%v", len(comments), apiErr)
 	}
 
+	env.resetSynced()
 	if _, apiErr := env.issue.UpdateStatus(env.ctx, protocol.IssueStatusUpdateInput{
 		Id:     created.Issue.Id,
 		Status: protocol.IssueStatusDone,
 	}); apiErr != nil {
 		t.Fatalf("issue done: %v", apiErr)
 	}
-	board := env.store.Feed.Board()
-	if board == nil || board.Load() == nil {
-		t.Fatalf("expected BoardSlice published")
+	if env.syncedMask()&protocol.SliceMaskBoard == 0 {
+		t.Fatalf("expected UpdateStatus to trigger SliceMaskBoard sync")
 	}
-	boardData := board.Load().Data
-	if boardData.BoardSummary.LaneCounts.Done < 1 {
-		t.Fatalf("expected BoardSummary.LaneCounts.Done >= 1 via core.ProjectBoard, got %+v", boardData.BoardSummary.LaneCounts)
-	}
-	if _, ok := boardData.BoardSummary.ByIssue[created.Issue.Id]; !ok {
-		t.Fatalf("expected BoardSummary.ByIssue entry for %s", created.Issue.Id)
+	doneIss, apiErr := env.issue.Get(env.ctx, created.Issue.Id)
+	if apiErr != nil || doneIss.Status != protocol.IssueStatusDone {
+		t.Fatalf("expected issue status done, got %+v err=%v", doneIss, apiErr)
 	}
 	tl, apiErr := env.issue.Timeline(env.ctx, created.Issue.Id)
 	if apiErr != nil || len(tl.Milestones) < 2 {
@@ -586,12 +601,16 @@ func TestAgentService(t *testing.T) {
 	if apiErr := env.agent.SessionApprovalResolve(env.ctx, protocol.SessionApprovalResolveInput{Id: ws.Id, TaskId: "t1", ToolCallId: "tc1", Approved: true}); apiErr != nil {
 		t.Fatalf("approval resolve: %v", apiErr)
 	}
+	env.resetSynced()
 	if apiErr := env.agent.SessionCloseWorkspace(env.ctx, ws.Id); apiErr != nil {
 		t.Fatalf("close workspace: %v", apiErr)
 	}
-	sessSnap := env.store.Feed.Sessions().Load()
-	if sessSnap == nil || len(sessSnap.Data.Machines) == 0 || !sessSnap.Data.Machines[0].Here {
-		t.Fatalf("expected local machine in SessionsSlice")
+	if env.syncedMask()&protocol.SliceMaskSessions == 0 {
+		t.Fatalf("expected SessionCloseWorkspace to trigger SliceMaskSessions sync")
+	}
+	machines := env.agent.MachineList(env.ctx)
+	if len(machines) == 0 || !machines[0].Here {
+		t.Fatalf("expected local machine in MachineList")
 	}
 }
 
@@ -666,6 +685,7 @@ func TestMediaService(t *testing.T) {
 	if apiErr != nil {
 		t.Fatalf("image create: %v", apiErr)
 	}
+	env.resetSynced()
 	speechJob, apiErr := env.media.SpeechCreate(env.ctx, protocol.MediaSpeechRequest{
 		Text:       "Good morning, farmer!",
 		Voice:      "narrator",
@@ -676,9 +696,11 @@ func TestMediaService(t *testing.T) {
 	if apiErr != nil {
 		t.Fatalf("speech create: %v", apiErr)
 	}
-	ops := env.store.Feed.Ops().Load()
-	if ops == nil || ops.Data.MediaSummary.ActiveCount < 2 {
-		t.Fatalf("expected OpsSlice MediaSummary.ActiveCount >= 2, got %+v", ops)
+	if env.syncedMask()&protocol.SliceMaskOps == 0 {
+		t.Fatalf("expected SpeechCreate to trigger SliceMaskOps sync")
+	}
+	if _, summary := env.media.OpsSnapshot(env.ctx); summary.ActiveCount < 2 {
+		t.Fatalf("expected MediaService OpsSnapshot ActiveCount >= 2, got %+v", summary)
 	}
 	if _, apiErr := env.media.JobCancel(env.ctx, imgJob.Id); apiErr != nil {
 		t.Fatalf("job cancel: %v", apiErr)

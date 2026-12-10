@@ -108,6 +108,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 			NoteID:           string(bodyID),
 			DocTitle:         iss.Title,
 			Blocks:           blocks,
+			Embedded:         true,
 			EditingBlockID:   editID,
 			EditDraft:        editDraft,
 			SelectedBlockIDs: selMap,

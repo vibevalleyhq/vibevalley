@@ -370,7 +370,7 @@ func TestBoardDependencyNavigationUpdatesSelectedIssue(t *testing.T) {
 		wb.Board.SetSelectedIssue(board.Issues[0].Id)
 		tester := myui.NewTester(sh.View, 1440, 900)
 		tester.Frame()
-		if err := tester.Click("dep-blockedby-" + string(board.Issues[1].Id)); err != nil {
+		if err := tester.Click("relation-blockedby-" + string(board.Issues[1].Id) + "-open"); err != nil {
 			t.Fatalf("click dependency link: %v", err)
 		}
 		tester.Frame()
@@ -393,9 +393,15 @@ func TestBoardReviewSplitBodyNoteTimelineDiffAndFocusPreservation(t *testing.T) 
 	if _, ok := tester.Find("issue-edit-desc"); !ok {
 		t.Fatalf("expected multiline issue-edit-desc TextAreaBase inside modal")
 	}
-	if _, ok := tester.Find("issue-body-note-create"); !ok {
-		t.Fatalf("expected issue-body-note-create button when BodyNoteId is empty")
+	if err := tester.Click("issue-primary-more"); err != nil {
+		t.Fatalf("open primary overflow menu: %v", err)
 	}
+	tester.Frame()
+	if _, ok := tester.Find("issue-body-note-create"); !ok {
+		t.Fatalf("expected issue-body-note-create item inside primary overflow menu when BodyNoteId is empty")
+	}
+	tester.Key(0, myui.KeyEscape)
+	tester.Frame()
 	if err := tester.Focus("issue-edit-desc"); err != nil {
 		t.Fatalf("focus issue-edit-desc: %v", err)
 	}

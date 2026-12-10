@@ -261,6 +261,10 @@ const (
 	EndpointUserInviteRevoke
 	EndpointChannelMemberAdd
 	EndpointChannelMemberRemove
+	EndpointProjectList
+	EndpointProjectCreate
+	EndpointProjectUpdate
+	EndpointProjectDelete
 )
 
 var AllEndpointIds = []EndpointId{
@@ -516,6 +520,10 @@ var AllEndpointIds = []EndpointId{
 	EndpointUserInviteRevoke,
 	EndpointChannelMemberAdd,
 	EndpointChannelMemberRemove,
+	EndpointProjectList,
+	EndpointProjectCreate,
+	EndpointProjectUpdate,
+	EndpointProjectDelete,
 }
 
 var Endpoints = []Endpoint{
@@ -771,6 +779,10 @@ var Endpoints = []Endpoint{
 	{Op: "user.invite.revoke", Module: "user", About: []string{"code"}, Can: []Caller{CallerUser, CallerRemote}, Input: "UserInviteRevokeRequest"},
 	{Op: "channel.member.add", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ChannelMemberRequest"},
 	{Op: "channel.member.remove", Module: "channel", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ChannelMemberRequest"},
+	{Op: "project.list", Module: "project", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Result: "Vec<Project>"},
+	{Op: "project.create", Module: "project", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ProjectCreateInput", Result: "Project"},
+	{Op: "project.update", Module: "project", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ProjectUpdateInput", Result: "Project"},
+	{Op: "project.delete", Module: "project", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ProjectDeleteInput"},
 }
 
 var endpointIdByOp = map[string]EndpointId{
@@ -1026,6 +1038,10 @@ var endpointIdByOp = map[string]EndpointId{
 	"user.invite.revoke":            EndpointUserInviteRevoke,
 	"channel.member.add":            EndpointChannelMemberAdd,
 	"channel.member.remove":         EndpointChannelMemberRemove,
+	"project.list":                  EndpointProjectList,
+	"project.create":                EndpointProjectCreate,
+	"project.update":                EndpointProjectUpdate,
+	"project.delete":                EndpointProjectDelete,
 }
 
 func EndpointIdFromOp(op string) (EndpointId, bool) {
@@ -1137,19 +1153,15 @@ func (id EndpointId) CheckResult(raw json.RawMessage) error {
 		return decodeRelayPayload[Preview](op, raw)
 	case EndpointRepoPrSubmit:
 		return decodeRelayPayload[BranchPublication](op, raw)
-	case EndpointGithubGet:
-		return decodeRelayPayload[GitHubStatus](op, raw)
-	case EndpointGithubRefresh:
+	case EndpointGithubGet, EndpointGithubRefresh:
 		return decodeRelayPayload[GitHubStatus](op, raw)
 	case EndpointRepoList:
 		return decodeRelayPayload[[]RepoSummary](op, raw)
 	case EndpointRepoValidate:
 		return decodeRelayPayload[Validation](op, raw)
-	case EndpointRepoCreate:
+	case EndpointRepoCreate, EndpointRepoMount:
 		return decodeRelayPayload[RepoSummary](op, raw)
-	case EndpointRepoMount:
-		return decodeRelayPayload[RepoSummary](op, raw)
-	case EndpointRepoUnmount:
+	case EndpointRepoUnmount, EndpointProjectDelete:
 		if isNullJSON(raw) {
 			return nil
 		}
@@ -1160,6 +1172,10 @@ func (id EndpointId) CheckResult(raw json.RawMessage) error {
 		return decodeRelayPayload[RepoTemplates](op, raw)
 	case EndpointRepoActivityGet:
 		return decodeRelayPayload[RepoActivity](op, raw)
+	case EndpointProjectList:
+		return decodeRelayPayload[[]Project](op, raw)
+	case EndpointProjectCreate, EndpointProjectUpdate:
+		return decodeRelayPayload[Project](op, raw)
 	case EndpointSessionStop:
 		if isNullJSON(raw) {
 			return nil

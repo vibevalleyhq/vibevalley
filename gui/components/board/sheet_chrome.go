@@ -274,11 +274,16 @@ type IssueTopBarProps struct {
 	Parent      *IssueParentCrumb
 	// Position is "3 / 12" style stepper text; empty hides the J/K stepper.
 	Position         string
+	PositionLabel    string
 	HasPrev, HasNext bool
+	// ExpandLabel overrides the Expand button label (default "issue-expand").
+	ExpandLabel string
 	// ShowInspectorToggle shows the inspector button; InspectorVisible tints it.
 	ShowInspectorToggle bool
 	InspectorVisible    bool
 	Menu                IssueMoreMenuProps
+	// ExtraRight appends trailing controls (e.g. Chat toggle, modal Close button) inside the same bar.
+	ExtraRight func()
 
 	OnBack            func()
 	OnOpenParent      func(id string)
@@ -289,12 +294,12 @@ type IssueTopBarProps struct {
 }
 
 // IssueTopBar renders back, parent crumb, a copyable #number pill, status pill, J/K stepper,
-// an Expand button, the `⋯` menu and the inspector toggle.
+// an Expand button, the `⋯` menu, the inspector toggle, and optional trailing controls.
 func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 	myui.Row().
 		Label("issue-top-bar").
 		Style(
-			style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.PaddingX(12), style.Gap(8),
+			style.Width(style.Percent(100)), style.Height(40), style.NoShrink(true), style.PaddingX(12), style.Gap(6),
 			style.Align(style.Center), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.Background(p.Page),
 		).
 		Children(func() {
@@ -313,7 +318,7 @@ func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 							}
 						}).
 						Children(func() {
-							myui.Text(crumb.Label()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted), style.SingleLine(true), style.MinWidth(0))
+							design.Ellipsis(crumb.Label(), design.RoleMuted, p, style.MinWidth(0))
 						})
 					design.Icon("next", 10, p.Faint)
 				})
@@ -322,33 +327,44 @@ func IssueTopBar(p design.Palette, props IssueTopBarProps) {
 				IssueNumberPill(p, IssueNumberPillProps{Number: props.Number, OnCopy: props.OnCopyNumber})
 			}
 			if props.StatusLabel != "" {
-				myui.Row().Label("issue-status-pill").Style(style.Height(22), style.PaddingX(8), style.Gap(6), style.Align(style.Center), style.Radius(11), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
+				myui.Row().Label("issue-status-pill").Style(style.Height(22), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(11), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 					StatusMark(props.StatusKey, 12, p)
-					myui.Text(props.StatusLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
+					design.Text(props.StatusLabel, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
 				})
 			}
 			myui.Box().Style(style.Grow(1))
 			if props.Position != "" {
+				posLabel := props.PositionLabel
+				if posLabel == "" {
+					posLabel = "issue-step-position"
+				}
 				myui.Row().Label("issue-stepper").Style(style.Gap(2), style.Align(style.Center)).Children(func() {
 					stepButton(p, "previous", "issue-step-prev", props.HasPrev, props.OnPrev)
-					myui.Text(props.Position).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+					design.Text(props.Position, design.RoleCode, p, style.FontSize(11), style.TextColor(p.Muted), style.PaddingX(2), style.SingleLine(true)).Label(posLabel)
 					stepButton(p, "next", "issue-step-next", props.HasNext, props.OnNext)
 				})
 			}
 			if props.OnExpand != nil {
-				design.IconButton("enlarge", "Expand", false, p).Label("issue-expand").OnClick(props.OnExpand)
+				expLbl := props.ExpandLabel
+				if expLbl == "" {
+					expLbl = "issue-expand"
+				}
+				design.IconButton("enlarge", "Expand", false, p).Label(expLbl).OnClick(props.OnExpand)
+			}
+			if props.ShowInspectorToggle {
+				design.IconToggleButton("sidebarRight", 14, "Properties", props.InspectorVisible, p).Label("issue-inspector-toggle").OnClick(func() {
+					if props.OnToggleInspector != nil {
+						props.OnToggleInspector()
+					}
+				})
 			}
 			menu := props.Menu
 			if menu.IssueNumber == 0 {
 				menu.IssueNumber = props.Number
 			}
 			IssueMoreMenu(p, menu)
-			if props.ShowInspectorToggle {
-				design.IconToggleButton("show", 14, "Properties", props.InspectorVisible, p).Label("issue-inspector-toggle").OnClick(func() {
-					if props.OnToggleInspector != nil {
-						props.OnToggleInspector()
-					}
-				})
+			if props.ExtraRight != nil {
+				props.ExtraRight()
 			}
 		})
 }
@@ -513,27 +529,31 @@ type PropertyProps struct {
 	Value      func()
 }
 
-// Property is a fixed-width leading-icon field column aligned with a value column.
+// Property is a fixed-width leading-icon field column aligned cleanly with a quiet value column.
 func Property(p design.Palette, props PropertyProps) {
 	align := style.Center
 	if props.AlignStart {
 		align = style.Start
 	}
-	valuePad := float32(8)
+	valuePad := float32(6)
 	if props.Inset {
 		valuePad = 0
 	}
 	myui.Row().
 		Label("property-"+props.Label).
-		Style(style.Width(style.Percent(100)), style.MinHeight(32), style.PaddingY(2), style.Gap(8), style.Align(align)).
+		Style(style.Width(style.Percent(100)), style.MinHeight(30), style.PaddingY(2), style.Gap(6), style.Align(align)).
 		Children(func() {
-			myui.Row().Label("property-field").Style(style.Width(104), style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-				myui.Box().Style(style.Width(16), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+			fieldAttrs := []style.Attr{style.Width(88), style.NoShrink(true), style.Gap(6), style.Align(style.Center)}
+			if props.AlignStart {
+				fieldAttrs = append(fieldAttrs, style.Height(26))
+			}
+			myui.Row().Label("property-field").Style(fieldAttrs...).Children(func() {
+				myui.Box().Style(style.Width(14), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 					if props.Icon != "" {
 						design.Icon(props.Icon, 13, p.Muted)
 					}
 				})
-				myui.Text(props.Label).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted), style.SingleLine(true))
+				design.Ellipsis(props.Label, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
 			})
 			myui.Column().Label("property-value").Style(style.Grow(1), style.MinWidth(0), style.PaddingX(valuePad)).Children(func() {
 				if props.Value != nil {
@@ -545,16 +565,16 @@ func Property(p design.Palette, props PropertyProps) {
 
 // SheetLabel is an inspector section label; first drops the top gap, divider adds a rule.
 func SheetLabel(p design.Palette, text string, first, divider bool) {
-	attrs := []style.Attr{style.Width(style.Percent(100)), style.MarginBottom(10)}
+	attrs := []style.Attr{style.Width(style.Percent(100)), style.MarginBottom(8)}
 	switch {
 	case first:
 	case divider:
-		attrs = append(attrs, style.MarginTop(16), style.PaddingTop(16), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line))
+		attrs = append(attrs, style.MarginTop(12), style.PaddingTop(12), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line))
 	default:
-		attrs = append(attrs, style.MarginTop(24))
+		attrs = append(attrs, style.MarginTop(16))
 	}
-	myui.Row().Label("sheet-label-" + text).Style(attrs...).Children(func() {
-		myui.Text(text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
+	myui.Row().Label("sheet-label-"+text).Style(attrs...).Children(func() {
+		design.Text(text, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 	})
 }
 

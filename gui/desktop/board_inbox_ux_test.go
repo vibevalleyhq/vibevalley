@@ -108,8 +108,8 @@ func TestBoardUX035ModalPrevNextScrollResetAndPosition(t *testing.T) {
 	if _, ok := tester.Find("issue-modal-position"); !ok {
 		t.Fatalf("expected issue-modal-position indicator in modal header")
 	}
-	if err := tester.Click("issue-modal-next"); err != nil {
-		t.Fatalf("click issue-modal-next: %v", err)
+	if err := tester.Click("issue-step-next"); err != nil {
+		t.Fatalf("click issue-step-next: %v", err)
 	}
 	tester.Frame()
 	if wb.Board.SelectedIssue() != "iss-2" {

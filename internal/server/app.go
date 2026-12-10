@@ -179,6 +179,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	settingSvc := domains.OpenSetting(store, cfg.DeepSeekAPIKey.Expose(), ghTok, string(backend.Kind()))
 	providerSvc := domains.NewProviderService(settingSvc)
 	repoSvc := domains.OpenRepo(store, settingSvc)
+	projectSvc := domains.OpenProject(store, repoSvc)
 	userSvc, err := domains.OpenUser(ctx, store, cfg.TeamMode, cfg.Channel)
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
@@ -189,9 +190,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	issueSvc := domains.OpenIssue(ctx, store)
 	channelSvc := domains.OpenChannel(ctx, store)
 	channelSvc.SetUserService(userSvc)
-	userSvc.SetOnUserChange(channelSvc.PublishCollab)
 	issueSvc.SetRepoService(repoSvc)
-	issueSvc.SetChannelService(channelSvc)
 	connOpts := domains.DefaultConnectorOptions()
 	if cfg.WeixinBaseURL != "" {
 		connOpts.WeixinBaseURL = cfg.WeixinBaseURL
@@ -220,8 +219,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	agentSvc := domains.OpenAgent(ctx, store, settingSvc, fakeRT)
 	noteSvc := domains.OpenNote(ctx, store)
 	noteSvc.SetIssueService(issueSvc)
-	issueSvc.SetNoteService(noteSvc)
-	mediaSvc := domains.OpenMedia(ctx, store, cronSvc)
+	mediaSvc := domains.OpenMedia(ctx, store)
 	mediaSvc.SetNoteService(noteSvc)
 	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
 		Home:             cfg.Home,
@@ -274,8 +272,25 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	mcpSvc := domains.NewMcpService(issueSvc, channelSvc, noteSvc, agentSvc)
 	mcpSvc.SetSettingService(settingSvc)
 
+	projector := newProjector(projectorDeps{
+		store:     store,
+		issues:    issueSvc,
+		repos:     repoSvc,
+		projects:  projectSvc,
+		channels:  channelSvc,
+		users:     userSvc,
+		connector: connectorSvc,
+		voice:     voiceSvc,
+		crons:     cronSvc,
+		media:     mediaSvc,
+		agents:    agentSvc,
+		game:      gameSvc,
+	})
+	stateFeed.BindFlusher(projector.Flush)
+
 	orch := StartOrchestration(
 		store,
+		projector,
 		issueSvc,
 		channelSvc,
 		connectorSvc,
@@ -287,6 +302,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		mediaSvc,
 		cfg.TickCrons,
 	)
+	projector.Flush(ctx, protocol.SliceMaskAll)
 
 	bootMS := time.Since(bootStarted).Milliseconds()
 	debugSvc := domains.NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS)
@@ -364,6 +380,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		setting:   settingSvc,
 		provider:  providerSvc,
 		repo:      repoSvc,
+		project:   projectSvc,
 		issue:     issueSvc,
 		channel:   channelSvc,
 		connector: connectorSvc,
@@ -376,6 +393,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		media:     mediaSvc,
 		user:      userSvc,
 		remote:    remoteMgr,
+		projector: projector,
 		orch:      orch,
 	})
 	remoteMgr.SetServer(router, ports)
