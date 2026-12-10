@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 // IssueAutoReviewState holds per-issue auto-reviewer bookkeeping stored in `issue.auto_review`.
@@ -80,7 +81,12 @@ func summaryFromNotePreview(p *protocol.NotePreview) string {
 	switch p.Tag {
 	case protocol.NotePreviewTagDoc:
 		if p.Doc != nil {
-			return p.Doc.Excerpt
+			if p.Doc.Excerpt != "" {
+				return p.Doc.Excerpt
+			}
+			if p.Doc.Heading != nil {
+				return *p.Doc.Heading
+			}
 		}
 	case protocol.NotePreviewTagMedia:
 		if p.Media != nil && p.Media.Caption != nil {
@@ -91,37 +97,18 @@ func summaryFromNotePreview(p *protocol.NotePreview) string {
 }
 
 func previewForMarkdown(description string) protocol.NotePreview {
-	trimmed := strings.TrimSpace(description)
+	prev := markdown.ExtractPreview(description, 140)
 	var heading *string
-	var lines []string
-	for rawLine := range strings.SplitSeq(trimmed, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" {
-			continue
-		}
-		if heading == nil && strings.HasPrefix(line, "#") {
-			h := strings.TrimSpace(strings.TrimLeft(line, "#"))
-			if h != "" {
-				heading = &h
-				continue
-			}
-		}
-		lines = append(lines, line)
-	}
-	excerpt := strings.Join(lines, " ")
-	if excerpt == "" && heading != nil {
-		excerpt = *heading
-	}
-	blockCount := uint32(len(lines))
-	if heading != nil {
-		blockCount++
+	if prev.Heading != "" {
+		h := prev.Heading
+		heading = &h
 	}
 	return protocol.NotePreview{
 		Tag: protocol.NotePreviewTagDoc,
 		Doc: &protocol.NotePreviewDoc{
 			Heading:    heading,
-			Excerpt:    excerpt,
-			BlockCount: blockCount,
+			Excerpt:    prev.Excerpt,
+			BlockCount: uint32(prev.BlockCount),
 			SlideCount: 0,
 			Outline:    []protocol.NotePreviewOutlineItem{},
 		},

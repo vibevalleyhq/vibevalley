@@ -8,7 +8,9 @@ import (
 	gast "github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/extension"
 	extast "github.com/yuin/goldmark/extension/ast"
+	"github.com/yuin/goldmark/parser"
 	"github.com/yuin/goldmark/text"
+	"github.com/yuin/goldmark/util"
 )
 
 // ParserOption configures a Parser.
@@ -47,8 +49,18 @@ func NewParser(opts ...ParserOption) *Parser {
 			opt(&cfg)
 		}
 	}
+	var parserOpts []parser.Option
+	parserOpts = append(parserOpts, parser.WithInlineParsers(
+		util.Prioritized(mathInlineParser{}, 100),
+	))
+	if cfg.detectDisplayMath {
+		parserOpts = append(parserOpts, parser.WithBlockParsers(
+			util.Prioritized(mathBlockParser{}, 100),
+		))
+	}
 	md := goldmark.New(
 		goldmark.WithExtensions(extension.GFM),
+		goldmark.WithParserOptions(parserOpts...),
 	)
 	return &Parser{md: md, cfg: cfg}
 }
@@ -56,6 +68,11 @@ func NewParser(opts ...ParserOption) *Parser {
 // Parse parses GFM Markdown source using the default concurrency-safe Parser.
 func Parse(src string) *Document {
 	return defaultParser.Parse(src)
+}
+
+// ParseBlocks parses GFM Markdown source into a slice of typed Block nodes using the default Parser.
+func ParseBlocks(src string) []Block {
+	return defaultParser.ParseBlocks(src)
 }
 
 // ParseBytes parses GFM Markdown bytes using the default concurrency-safe Parser.
@@ -68,16 +85,29 @@ func (p *Parser) Parse(src string) *Document {
 	return p.ParseBytes([]byte(src))
 }
 
+// ParseBlocks parses GFM Markdown source into a slice of typed Block nodes.
+func (p *Parser) ParseBlocks(src string) []Block {
+	return p.ParseBytes([]byte(src)).Blocks
+}
+
 // ParseBytes parses GFM Markdown bytes into a typed Document AST.
 func (p *Parser) ParseBytes(src []byte) *Document {
 	if len(src) == 0 {
 		return &Document{}
 	}
-	reader := text.NewReader(src)
-	root := p.md.Parser().Parse(reader)
 	return &Document{
-		Blocks: p.convertBlocks(root, src),
+		Blocks: p.parseBlocksWithContainers(src, 0),
 	}
+}
+
+func (p *Parser) parseGoldmarkChunk(src []byte) []Block {
+	if len(bytes.TrimSpace(src)) == 0 {
+		return nil
+	}
+	prepped := escapePipesInTableCodeSpans(src)
+	reader := text.NewReader(prepped)
+	root := p.md.Parser().Parse(reader)
+	return p.convertBlocks(root, prepped)
 }
 
 func (p *Parser) convertBlocks(parent gast.Node, src []byte) []Block {
@@ -96,7 +126,7 @@ func (p *Parser) convertBlock(node gast.Node, src []byte) (Block, bool) {
 		return Block{
 			Kind:    BlockHeading,
 			Level:   n.Level,
-			Inlines: p.convertInlines(n, src),
+			Inlines: p.convertInlines(n, src, false),
 		}, true
 
 	case *gast.Paragraph:
@@ -108,7 +138,7 @@ func (p *Parser) convertBlock(node gast.Node, src []byte) (Block, bool) {
 				}, true
 			}
 		}
-		inlines := p.convertInlines(n, src)
+		inlines := p.convertInlines(n, src, false)
 		return Block{
 			Kind:    BlockParagraph,
 			Inlines: inlines,
@@ -117,7 +147,31 @@ func (p *Parser) convertBlock(node gast.Node, src []byte) (Block, bool) {
 	case *gast.TextBlock:
 		return Block{
 			Kind:    BlockParagraph,
-			Inlines: p.convertInlines(n, src),
+			Inlines: p.convertInlines(n, src, false),
+		}, true
+
+	case *mathBlockNode:
+		expr := n.Expr
+		if !n.singleLine {
+			raw := strings.Join(n.lines, "")
+			if n.extraPrefix != "" {
+				if raw != "" {
+					raw = n.extraPrefix + "\n" + raw
+				} else {
+					raw = n.extraPrefix
+				}
+			}
+			if n.extraSuffix != "" {
+				if raw != "" && !strings.HasSuffix(raw, "\n") {
+					raw += "\n"
+				}
+				raw += n.extraSuffix
+			}
+			expr = strings.TrimSpace(raw)
+		}
+		return Block{
+			Kind: BlockMath,
+			Math: expr,
 		}, true
 
 	case *gast.FencedCodeBlock:
@@ -242,7 +296,7 @@ func (p *Parser) convertTableRowCells(row gast.Node, defaultAligns []TableAlign,
 		}
 		cells = append(cells, TableCell{
 			Align:   align,
-			Inlines: p.convertInlines(cellNode, src),
+			Inlines: p.convertInlines(cellNode, src, true),
 		})
 		col++
 	}
@@ -262,15 +316,15 @@ func mapTableAlign(a extast.Alignment) TableAlign {
 	}
 }
 
-func (p *Parser) convertInlines(parent gast.Node, src []byte) []Inline {
+func (p *Parser) convertInlines(parent gast.Node, src []byte, inTableCell bool) []Inline {
 	var out []Inline
 	for child := parent.FirstChild(); child != nil; child = child.NextSibling() {
-		p.appendInline(&out, child, src)
+		p.appendInline(&out, child, src, inTableCell)
 	}
 	return out
 }
 
-func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte) {
+func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte, inTableCell bool) {
 	switch n := node.(type) {
 	case *gast.Text:
 		val := string(n.Segment.Value(src))
@@ -297,7 +351,18 @@ func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte) {
 				buf.Write(s.Value)
 			}
 		}
-		*out = append(*out, Inline{Kind: InlineCode, Text: buf.String()})
+		code := buf.String()
+		if inTableCell {
+			code = strings.ReplaceAll(code, `\|`, "|")
+		}
+		*out = append(*out, Inline{Kind: InlineCode, Text: code})
+
+	case *mathInlineNode:
+		*out = append(*out, Inline{
+			Kind:    InlineMath,
+			Text:    n.Expr,
+			Display: n.Display,
+		})
 
 	case *gast.Emphasis:
 		kind := InlineEmphasis
@@ -306,13 +371,13 @@ func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte) {
 		}
 		*out = append(*out, Inline{
 			Kind:     kind,
-			Children: p.convertInlines(n, src),
+			Children: p.convertInlines(n, src, inTableCell),
 		})
 
 	case *extast.Strikethrough:
 		*out = append(*out, Inline{
 			Kind:     InlineStrikethrough,
-			Children: p.convertInlines(n, src),
+			Children: p.convertInlines(n, src, inTableCell),
 		})
 
 	case *gast.Link:
@@ -320,7 +385,7 @@ func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte) {
 			Kind:     InlineLink,
 			URL:      string(n.Destination),
 			Title:    string(n.Title),
-			Children: p.convertInlines(n, src),
+			Children: p.convertInlines(n, src, inTableCell),
 		})
 
 	case *gast.AutoLink:
@@ -329,11 +394,12 @@ func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte) {
 		*out = append(*out, Inline{
 			Kind:     InlineLink,
 			URL:      urlStr,
+			AutoLink: true,
 			Children: []Inline{{Kind: InlineText, Text: labelStr}},
 		})
 
 	case *gast.Image:
-		children := p.convertInlines(n, src)
+		children := p.convertInlines(n, src, inTableCell)
 		*out = append(*out, Inline{
 			Kind:     InlineImage,
 			URL:      string(n.Destination),
@@ -348,11 +414,21 @@ func (p *Parser) appendInline(out *[]Inline, node gast.Node, src []byte) {
 			seg := n.Segments.At(i)
 			buf.Write(seg.Value(src))
 		}
-		*out = append(*out, Inline{Kind: InlineRawHTML, Text: buf.String()})
+		raw := buf.String()
+		if inTableCell && isHTMLBreakTag(raw) {
+			*out = append(*out, Inline{Kind: InlineHardBreak})
+			return
+		}
+		*out = append(*out, Inline{Kind: InlineRawHTML, Text: raw})
 
 	case *extast.TaskCheckBox:
 		// Consumed by convertListItem; do not emit duplicate inline text.
 	}
+}
+
+func isHTMLBreakTag(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	return s == "<br>" || s == "<br/>" || s == "<br />"
 }
 
 func appendMergedText(out *[]Inline, s string) {
@@ -399,9 +475,134 @@ func extractDisplayMathBlock(p *gast.Paragraph, src []byte) (string, bool) {
 		return "", false
 	}
 	inner := raw[2 : len(raw)-2]
-	// Reject if there's an unescaped `$$` inside (that would be two separate inline expressions).
 	if strings.Contains(inner, "$$") {
 		return "", false
 	}
 	return strings.TrimSpace(inner), true
 }
+
+// --- Custom Goldmark Math Parsers ---
+
+var (
+	kindMathInline = gast.NewNodeKind("VVMathInline")
+	kindMathBlock  = gast.NewNodeKind("VVMathBlock")
+)
+
+type mathInlineNode struct {
+	gast.BaseInline
+	Expr    string
+	Display bool
+}
+
+func (n *mathInlineNode) Dump(source []byte, level int) {
+	gast.DumpHelper(n, source, level, map[string]string{"Expr": n.Expr}, nil)
+}
+
+func (n *mathInlineNode) Kind() gast.NodeKind { return kindMathInline }
+
+type mathInlineParser struct{}
+
+func (mathInlineParser) Trigger() []byte { return []byte{'$'} }
+
+func (mathInlineParser) Parse(_ gast.Node, block text.Reader, _ parser.Context) gast.Node {
+	line, _ := block.PeekLine()
+	if len(line) == 0 || line[0] != '$' {
+		return nil
+	}
+	expr, display, endIdx, ok := tryParseInlineMath(string(line), 0)
+	if !ok {
+		return nil
+	}
+	block.Advance(endIdx)
+	return &mathInlineNode{Expr: expr, Display: display}
+}
+
+type mathBlockNode struct {
+	gast.BaseBlock
+	Expr        string
+	lines       []string
+	singleLine  bool
+	extraPrefix string
+	extraSuffix string
+}
+
+func (n *mathBlockNode) Dump(source []byte, level int) {
+	gast.DumpHelper(n, source, level, map[string]string{"Expr": n.Expr}, nil)
+}
+
+func (n *mathBlockNode) Kind() gast.NodeKind { return kindMathBlock }
+
+func (n *mathBlockNode) IsRaw() bool { return true }
+
+type mathBlockParser struct{}
+
+func (mathBlockParser) Trigger() []byte { return []byte{'$'} }
+
+func (mathBlockParser) Open(_ gast.Node, reader text.Reader, _ parser.Context) (gast.Node, parser.State) {
+	line, seg := reader.PeekLine()
+	trimmed := strings.TrimSpace(string(line))
+	if !strings.HasPrefix(trimmed, "$$") {
+		return nil, parser.NoChildren
+	}
+	// Ensure leading indentation is at most 3 spaces (standard CommonMark block rule).
+	indent := 0
+	for indent < len(line) && line[indent] == ' ' {
+		indent++
+	}
+	if indent > 3 {
+		return nil, parser.NoChildren
+	}
+	rest := trimmed[2:]
+	if strings.HasSuffix(rest, "$$") && len(rest) >= 2 {
+		inner := rest[:len(rest)-2]
+		if !strings.Contains(inner, "$$") {
+			advanceLineBeforeNewline(reader, line, seg)
+			return &mathBlockNode{
+				Expr:       strings.TrimSpace(inner),
+				singleLine: true,
+			}, parser.NoChildren
+		}
+	}
+	// Multi-line $$ block: open line is `$$` (optionally with trailing text).
+	advanceLineBeforeNewline(reader, line, seg)
+	return &mathBlockNode{
+		extraPrefix: strings.TrimSpace(rest),
+	}, parser.NoChildren
+}
+
+func (mathBlockParser) Continue(node gast.Node, reader text.Reader, _ parser.Context) parser.State {
+	n := node.(*mathBlockNode)
+	if n.singleLine {
+		return parser.Close
+	}
+	line, seg := reader.PeekLine()
+	trimmed := strings.TrimSpace(string(line))
+	if trimmed == "$$" {
+		advanceLineBeforeNewline(reader, line, seg)
+		return parser.Close
+	}
+	if strings.HasSuffix(trimmed, "$$") && !strings.Contains(trimmed[:len(trimmed)-2], "$$") {
+		n.extraSuffix = strings.TrimSpace(trimmed[:len(trimmed)-2])
+		advanceLineBeforeNewline(reader, line, seg)
+		return parser.Close
+	}
+	n.lines = append(n.lines, string(line))
+	advanceLineBeforeNewline(reader, line, seg)
+	return parser.Continue | parser.NoChildren
+}
+
+func advanceLineBeforeNewline(reader text.Reader, line []byte, seg text.Segment) {
+	n := seg.Len()
+	if len(line) > 0 && line[len(line)-1] == '\n' {
+		n--
+	}
+	if n > 0 {
+		reader.Advance(n)
+	}
+}
+
+func (mathBlockParser) Close(_ gast.Node, _ text.Reader, _ parser.Context) {}
+
+func (mathBlockParser) CanInterruptParagraph() bool { return true }
+
+func (mathBlockParser) CanAcceptIndentedLine() bool { return true }
