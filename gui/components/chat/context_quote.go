@@ -56,14 +56,13 @@ var (
 		style.NoShrink(true),
 	)
 	contextQuoteProseText = style.Of(
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(12),
+		agentBodyAttrs,
 		style.LineHeight(1.4),
 		style.MaxLines(2),
 	)
 	contextQuoteCodeText = style.Of(
-		style.Font(design.DefaultTypography.Mono),
-		style.FontSize(11),
+		agentMonoAttrs,
+		style.SingleLine(false),
 		style.LineHeight(1.4),
 		style.MaxLines(2),
 	)
@@ -278,15 +277,15 @@ func renderStarterPromptCard(p design.Palette, idx int, card StarterCard, onPick
 }
 
 func renderContextChip(p design.Palette, icon, text string, mono bool) {
-	fam := design.DefaultTypography.Sans
+	base := agentCaptionAttrs
 	if mono {
-		fam = design.DefaultTypography.Mono
+		base = agentMonoAttrs
 	}
 	myui.Row().
 		BaseStyle(welcomeChipBase, style.Background(p.Side), style.BorderColor(p.Line)).
 		Children(func() {
 			design.Icon(icon, 11, p.Muted)
-			myui.Text(text).Style(style.Font(fam), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+			myui.Text(text).Style(base, style.TextColor(p.Muted))
 		})
 }
 

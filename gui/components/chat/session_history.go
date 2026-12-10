@@ -62,11 +62,10 @@ var (
 		style.BorderWidth(1),
 	)
 	sessionSearchInput = style.Of(
+		agentLabelAttrs,
 		style.Grow(1),
 		style.MinWidth(0),
 		style.Height(22),
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(12),
 		style.Background(style.Transparent),
 	)
 	sessionGroupHeader = style.Of(

@@ -24,19 +24,15 @@ const (
 
 var (
 	toolTreeSansShimmer = style.Of(
-		style.Font(design.DefaultTypography.Sans),
+		agentLabelAttrs,
 		style.FontSize(12.5),
-		style.SingleLine(true),
 	)
 	toolTreeSans12Shimmer = style.Of(
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(12),
-		style.SingleLine(true),
+		agentLabelAttrs,
 	)
 	toolTreeMono12Shimmer = style.Of(
-		style.Font(design.DefaultTypography.Mono),
+		agentMonoAttrs,
 		style.FontSize(12),
-		style.SingleLine(true),
 	)
 )
 
@@ -481,10 +477,10 @@ func FileChangeTree(p design.Palette, props FileChangeTreeProps) {
 									})
 									myui.Row().Style(style.Align(style.Center), style.Gap(6), style.NoShrink(true)).Children(func() {
 										if totalAdded > 0 {
-											myui.Textf("+%d", totalAdded).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(p.OkInk), style.SingleLine(true))
+											myui.Textf("+%d", totalAdded).Style(agentMonoAttrs, style.TextColor(p.OkInk))
 										}
 										if totalRemoved > 0 {
-											myui.Textf("−%d", totalRemoved).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(p.Berry), style.SingleLine(true))
+											myui.Textf("−%d", totalRemoved).Style(agentMonoAttrs, style.TextColor(p.Berry))
 										}
 										if anyRunning {
 											design.Text(locales.ChatRunning(), design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
@@ -599,12 +595,7 @@ func renderEditGroupSubRow(p design.Palette, props ToolEditGroupProps, it ToolEd
 										if it.Running {
 											agentShimmerText(displayPath, toolTreeMono12Shimmer, p.Muted, p.Ink, true)
 										} else {
-											myui.Text(displayPath).Style(
-												style.Font(design.DefaultTypography.Mono),
-												style.FontSize(12),
-												style.TextColor(textCol),
-												style.SingleLine(true),
-											)
+											design.Text(displayPath, design.RoleCode, p, style.TextColor(textCol), style.SingleLine(true))
 										}
 									})
 									myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
@@ -694,10 +685,9 @@ func renderEditGroupMoreRow(p design.Palette, props ToolEditGroupProps, hidden [
 						}).
 						Children(func() {
 							myui.Text(label).Style(
-								style.Font(design.DefaultTypography.Sans),
+								agentCaptionAttrs,
 								style.FontSize(11.5),
 								style.TextColor(p.Faint),
-								style.SingleLine(true),
 							)
 						})
 				})

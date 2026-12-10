@@ -87,9 +87,8 @@ var (
 		style.Gap(6),
 	)
 	commandRunCwdText = style.Of(
-		style.Font(design.DefaultTypography.Mono),
+		agentMonoAttrs,
 		style.FontSize(10.5),
-		style.SingleLine(true),
 	)
 	commandRunLineRow = style.Of(
 		style.Width(style.Percent(100)),
@@ -311,7 +310,7 @@ func FileEditCard(props FileEditCardProps, p design.Palette) myui.Element {
 	return agentCard("file-edit-card", p, func() {
 		myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
 			design.FileIcon(props.Path, false, false, 16, p)
-			design.MiddlePathText(props.Path, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono),
+			design.MiddlePathText(props.Path, agentMonoAttrs, style.Grow(1), style.MinWidth(0),
 				style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 			agentDiffStats(added, removed, p)
 			agentCodingStatusChip(props.Status, p)

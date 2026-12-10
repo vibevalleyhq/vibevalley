@@ -102,10 +102,8 @@ var (
 		style.Radius(design.DefaultRadii.SM),
 	)
 	agentFlowBadgeLetter = style.Of(
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(design.DefaultTypography.Size2XS.Size),
+		agentCaptionAttrs,
 		style.FontWeight(design.FontWeightMedium),
-		style.SingleLine(true),
 	)
 	searchListRootStyle = style.Of(
 		style.Width(style.Percent(100)),
@@ -144,11 +142,10 @@ var (
 		style.Width(style.Percent(100)),
 	)
 	searchCodeLineNoStyle = style.Of(
+		agentMonoAttrs,
 		style.Width(36),
 		style.NoShrink(true),
-		style.Font(design.DefaultTypography.Mono),
 		style.FontSize(10.5),
-		style.SingleLine(true),
 	)
 	searchDomainPillStyle = style.Of(
 		style.Padding(1, 6, 1, 6),
@@ -253,7 +250,7 @@ func renderSearchCodeGroup(prefix string, idx int, g SearchMatchGroup, hasWorksp
 					design.FileIcon(g.FilePath, false, false, 12.5, p)
 					design.Text(g.FilePath, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					if len(g.Matches) > 0 {
-						myui.Textf("%d", len(g.Matches)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
+						myui.Textf("%d", len(g.Matches)).Style(agentMonoAttrs, style.FontSize(10.5), style.TextColor(p.Faint))
 					}
 				})
 			if len(g.Matches) > 0 {
