@@ -286,9 +286,12 @@ func floatingToolbarIconBtn(label, tooltip, icon string, iconSize float32, color
 func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, msg MessageView) {
 	ex := pg.getExtra()
 	pg.extraMu.Lock()
+	selected := ex.activeMsgID == msg.ID
 	quickReactOpen := ex.quickReactMsgID == msg.ID
 	moreOpen := ex.moreMenuMsgID == msg.ID
+	confirmDelOpen := ex.confirmDeleteMsgID == msg.ID
 	pg.extraMu.Unlock()
+	pinnedOpen := selected || quickReactOpen || moreOpen || confirmDelOpen
 
 	zh := isChannelZh(s)
 	shareTip, toChatLabel := "分享卡片", "转到项目对话"
@@ -300,9 +303,22 @@ func (pg *Page) RenderFloatingMessageToolbar(s *shell.Shell, p design.Palette, m
 		pinLabel = locales.ChannelsUnpin()
 	}
 
-	myui.Column().Label("channel-msg-actions-"+string(msg.ID)).Style(
-		style.Position(style.Absolute), style.Top(-12), style.Right(8), style.ZIndex(20), style.Align(style.End), style.Gap(4),
-	).Children(func() {
+	toolbarAttrs := []style.Attr{
+		style.Position(style.Absolute),
+		style.Top(-12),
+		style.Right(8),
+		style.ZIndex(20),
+		style.Align(style.End),
+		style.Gap(4),
+	}
+	if !pinnedOpen {
+		toolbarAttrs = append(toolbarAttrs,
+			style.Opacity(0),
+			style.GroupHover(style.Opacity(1)),
+		)
+	}
+
+	myui.Column().Label("channel-msg-actions-"+string(msg.ID)).Style(toolbarAttrs...).Children(func() {
 		myui.Row().Label("message-tools-"+string(msg.ID)).Style(
 			style.Align(style.Center), style.Gap(2), style.Padding(2), style.Radius(8),
 			style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),

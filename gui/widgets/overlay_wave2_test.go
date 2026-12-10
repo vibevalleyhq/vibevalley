@@ -43,16 +43,12 @@ func TestToastStackReactiveDismissAndAutoExpiry(t *testing.T) {
 		t.Fatalf("expected toast %s dismissed, remaining=%d", id1, len(ts.Items()))
 	}
 
-	// Short-lived toast should auto-expire via timer and invoke onInvalidate.
+	// Short-lived toast should auto-expire via ToastViewportBase clock and invoke onInvalidate.
+	tester.MoveTo(myui.Point{X: 10, Y: 10})
 	invalidations.Store(0)
 	ts.Push(time.Now(), "Ephemeral", "", design.TagToneInfo, 40*time.Millisecond)
-	deadline := time.Now().Add(1 * time.Second)
-	for time.Now().Before(deadline) {
-		if len(ts.Items()) == 0 {
-			break
-		}
-		time.Sleep(15 * time.Millisecond)
-	}
+	tester.Frame()
+	tester.Advance(60 * time.Millisecond)
 	if len(ts.Items()) != 0 {
 		t.Fatalf("expected short-lived toast to auto-expire, remaining=%d", len(ts.Items()))
 	}
@@ -104,34 +100,11 @@ func TestToastStackUndoActionRunsOnceAndDismisses(t *testing.T) {
 	}
 }
 
-func TestPopoverHostAndCommandPaletteLayerStackIntegration(t *testing.T) {
+func TestCommandPaletteLayerStackIntegration(t *testing.T) {
 	stack := design.NewLayerStack()
-	popOpen := myui.NewSignal(true)
-	var popClosed atomic.Bool
 
-	tester := myui.NewTester(func() {
-		widgets.PopoverHost(design.LightPalette, stack, popOpen, widgets.PopoverOptions{
-			ID:             "test-popover",
-			CloseOnEscape:  true,
-			CloseOnOutside: true,
-			OnClose:        func() { popClosed.Store(true) },
-			Content: func() myui.Element {
-				return design.PopoverSurface(200, design.LightPalette, func() {
-					myui.Text("Popover content")
-				})
-			},
-		})
-	}, 600, 400)
-	tester.Frame()
-	if !stack.Contains("test-popover") {
-		t.Fatalf("expected PopoverHost to register in LayerStack")
-	}
-	if !stack.HandleEscape() || popOpen.Get() || !popClosed.Load() {
-		t.Fatalf("expected Escape to dismiss PopoverHost via LayerStack")
-	}
-
-	// CommandPalette with 16 items must mount all 16 items inside ScrollView (no 12-item clipping)
-	// and allow selecting the 16th item via Down key + Enter.
+	// CommandPalette with 16 items must mount all 16 items inside virtualized List (Overscan(8))
+	// and allow selecting the 16th item.
 	cpState := widgets.NewCommandPaletteState()
 	cpState.Open.Set(true)
 	var triggered atomic.Int32

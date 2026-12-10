@@ -2,18 +2,17 @@ package rich
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/pkg/cache"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // ParseMarkdownLocalFileURL parses either a `file://...` URL or an explicit local
@@ -70,17 +69,13 @@ func looksLikeLocalOSAbsolutePath(p string) bool {
 const (
 	defaultFileHoverCacheEntries = 256
 	defaultFileHoverCacheBytes   = 4 << 20
-	fileHoverWorkerCount         = 2
 )
 
 var (
 	fileHoverCacheMu    sync.RWMutex
 	fileHoverCache      = cache.NewSyncByteWeightedLRU[string, FileHoverSnapshot](defaultFileHoverCacheEntries, defaultFileHoverCacheBytes)
-	fileHoverWorkerOnce sync.Once
-	fileHoverTasks      *kitcore.TaskGroup
-	fileHoverQueue      = make(chan ParsedFileURL, 128)
+	fileHoverInFlight   atomic.Int32
 	fileHoverInflightMu sync.Mutex
-	fileHoverInflight   = make(map[string][]func())
 	fileHoverDoneCond   = sync.NewCond(&fileHoverInflightMu)
 )
 
@@ -98,70 +93,50 @@ func getFileHoverCache() *cache.SyncByteWeightedLRU[string, FileHoverSnapshot] {
 	return c
 }
 
-func startFileHoverWorkers() {
-	fileHoverWorkerOnce.Do(func() {
-		fileHoverTasks = kitcore.NewTaskGroup(context.Background())
-		for i := range fileHoverWorkerCount {
-			name := fmt.Sprintf("file-hover-inspect-%d", i)
-			_ = fileHoverTasks.Go(name, func(_ context.Context) {
-				for parsed := range fileHoverQueue {
-					key := fileHoverCacheKey(parsed)
-					snap := InspectFilePreview(parsed)
-					weight := 128 + len(snap.Lines)*96
-					getFileHoverCache().Insert(key, snap, weight)
-
-					fileHoverInflightMu.Lock()
-					waiters := fileHoverInflight[key]
-					delete(fileHoverInflight, key)
-					fileHoverDoneCond.Broadcast()
-					fileHoverInflightMu.Unlock()
-
-					for _, fn := range waiters {
-						if fn != nil {
-							fn()
-						}
-					}
-				}
-			})
-		}
-	})
+type fileHoverLoadResult struct {
+	snap   FileHoverSnapshot
+	snapOK bool
+	img    cachedLocalImage
+	imgOK  bool
 }
 
-func enqueueFileHoverInspect(parsed ParsedFileURL, onDone func()) {
-	startFileHoverWorkers()
-	key := fileHoverCacheKey(parsed)
-
-	fileHoverInflightMu.Lock()
-	if waiters, exists := fileHoverInflight[key]; exists {
-		if onDone != nil {
-			fileHoverInflight[key] = append(waiters, onDone)
+func loadFileHoverOffThread(parsed ParsedFileURL) fileHoverLoadResult {
+	snapKey := fileHoverCacheKey(parsed)
+	snap, snapOK := getFileHoverCache().Get(snapKey)
+	if !snapOK {
+		snap = InspectFilePreview(parsed)
+		weight := 128 + len(snap.Lines)*96
+		getFileHoverCache().Insert(snapKey, snap, weight)
+		snapOK = true
+	}
+	var imgEntry cachedLocalImage
+	var imgOK bool
+	if parsed.Kind == FilePreviewImage {
+		imgKey := localImgCacheKey{rawSrc: parsed.Path}
+		imgEntry, imgOK = getLocalImgCache().Get(imgKey)
+		if !imgOK {
+			var weight int
+			imgEntry, weight = loadLocalImageOffThread(imgKey)
+			getLocalImgCache().Insert(imgKey, imgEntry, weight)
+			imgOK = true
 		}
-		fileHoverInflightMu.Unlock()
-		return
 	}
-	var waiters []func()
-	if onDone != nil {
-		waiters = []func(){onDone}
-	}
-	fileHoverInflight[key] = waiters
-	fileHoverInflightMu.Unlock()
-
-	select {
-	case fileHoverQueue <- parsed:
-	default:
-		fileHoverInflightMu.Lock()
-		delete(fileHoverInflight, key)
-		fileHoverDoneCond.Broadcast()
-		fileHoverInflightMu.Unlock()
+	return fileHoverLoadResult{
+		snap:   snap,
+		snapOK: snapOK,
+		img:    imgEntry,
+		imgOK:  imgOK,
 	}
 }
 
 func waitFileHoverLoadsForTest() {
 	fileHoverInflightMu.Lock()
-	for len(fileHoverInflight) > 0 {
+	for fileHoverInFlight.Load() > 0 {
 		fileHoverDoneCond.Wait()
 	}
 	fileHoverInflightMu.Unlock()
+	// Yield briefly so NewAsync's c.Post enqueues before the caller invokes tt.Frame().
+	time.Sleep(2 * time.Millisecond)
 	waitLocalImageLoadsForTest()
 }
 
@@ -177,26 +152,22 @@ func attachFileLinkPreviewCard(
 			style.Padding(0),
 			style.Background(style.Transparent),
 		)
-		revSig := myui.NewSignal(0)
-		uiCtx := currentUIContextSafe()
-		bump := func() {
-			if uiCtx != nil {
-				uiCtx.Post(func() {
-					revSig.Update(func(v int) int { return v + 1 })
-				})
-			}
-		}
 
 		snapKey := fileHoverCacheKey(parsed)
-		if _, ok := getFileHoverCache().Get(snapKey); !ok {
-			enqueueFileHoverInspect(parsed, bump)
-		}
 		imgKey := localImgCacheKey{rawSrc: parsed.Path}
-		if parsed.Kind == FilePreviewImage {
-			if _, ok := getLocalImgCache().Get(imgKey); !ok {
-				enqueueLocalImageLoad(imgKey, bump)
-			}
-		}
+
+		loader := myui.NewAsync(func() string {
+			return snapKey
+		}, func(_ context.Context, _ string) (fileHoverLoadResult, error) {
+			fileHoverInFlight.Add(1)
+			defer func() {
+				fileHoverInFlight.Add(-1)
+				fileHoverInflightMu.Lock()
+				fileHoverDoneCond.Broadcast()
+				fileHoverInflightMu.Unlock()
+			}()
+			return loadFileHoverOffThread(parsed), nil
+		})
 
 		var openCard func()
 		if onOpen != nil {
@@ -208,11 +179,13 @@ func attachFileLinkPreviewCard(
 		}
 
 		myui.Dynamic(func() {
-			_ = revSig.Get()
-			snap, snapOK := getFileHoverCache().Get(snapKey)
-			var imgEntry cachedLocalImage
-			var imgOK bool
-			if parsed.Kind == FilePreviewImage {
+			res := loader.Get()
+			snap, snapOK := res.snap, res.snapOK
+			imgEntry, imgOK := res.img, res.imgOK
+			if !snapOK {
+				snap, snapOK = getFileHoverCache().Get(snapKey)
+			}
+			if !imgOK && parsed.Kind == FilePreviewImage {
 				imgEntry, imgOK = getLocalImgCache().Get(imgKey)
 			}
 			renderFileHoverCardResolved(p, parsed, snap, snapOK, imgEntry, imgOK, openCard)

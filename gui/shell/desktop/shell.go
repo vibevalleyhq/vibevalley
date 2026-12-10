@@ -1059,14 +1059,10 @@ func (s *Shell) View() {
 				if s.ExtraOverlay != nil {
 					s.ExtraOverlay(p)
 				}
-				myui.Dynamic(func() {
-					_ = s.ChromeRev.Get()
-					if s.Toasts != nil {
-						_ = s.Toasts.Rev().Get()
-						s.Toasts.SetLabels(widgets.ToastLabels{DismissLabel: locales.CommonDismiss()})
-						s.Toasts.Render(p)
-					}
-				})
+				if s.Toasts != nil {
+					s.Toasts.SetLabels(widgets.ToastLabels{DismissLabel: locales.CommonDismiss()})
+					s.Toasts.Render(p)
+				}
 			})
 	})
 }

@@ -7,17 +7,15 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/pkg/cache"
+	"github.com/egoist/mygo/ui/editor"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 const (
 	diffLineCacheMaxEntry = 64
 	diffLineCacheMaxBytes = 16 << 20
 	defaultCodeViewportH  = 640
-	codeBlockEstRowH      = 18
-	diffViewEstRowH       = 21.5
-	codeViewportOverscan  = 8
 )
 
 type diffCacheKey struct {
@@ -33,11 +31,6 @@ var (
 	codeHashSeedA = maphash.MakeSeed()
 	codeHashSeedB = maphash.MakeSeed()
 	diffLineCache = cache.NewSyncByteWeightedLRU[diffCacheKey, []DiffLine](diffLineCacheMaxEntry, diffLineCacheMaxBytes)
-	codeSpanBase  = style.Of(
-		style.Font(design.DefaultTypography.Mono),
-		style.FontSize(12),
-		style.FixedLineHeight(18),
-	)
 )
 
 // CodeToken is one syntax-highlighted run inside a code line.
@@ -87,31 +80,67 @@ type CodeBlockOptions struct {
 	OnCopy          func(code string)
 }
 
-// CodeBlock renders a syntax-highlighted code block calibrated to VibeValley's original
-// VvCodeBlock: hairline header with `lang · N lines`, wrap toggle, copy button with feedback,
-// 12pt/18pt mono body, optional starting line offset, and collapsible fold for long blocks.
+func codeBlockSourceText(opts CodeBlockOptions) string {
+	if opts.Code != "" || len(opts.Lines) == 0 {
+		return opts.Code
+	}
+	var b strings.Builder
+	for i, line := range opts.Lines {
+		if i > 0 {
+			b.WriteByte('\n')
+		}
+		for _, tok := range line.Tokens {
+			b.WriteString(tok.Text)
+		}
+	}
+	return b.String()
+}
+
+func countSourceLines(code string) int {
+	if code == "" {
+		return 0
+	}
+	return strings.Count(code, "\n") + 1
+}
+
+func sliceFirstNLines(code string, n int) string {
+	if n <= 0 || code == "" {
+		return ""
+	}
+	idx := 0
+	lines := 0
+	for idx < len(code) {
+		nl := strings.IndexByte(code[idx:], '\n')
+		if nl < 0 {
+			return code
+		}
+		lines++
+		if lines >= n {
+			return code[:idx+nl]
+		}
+		idx += nl + 1
+	}
+	return code
+}
+
+func codeEditorTheme(p design.Palette, bg style.Color) *editor.Theme {
+	return &editor.Theme{
+		Background: bg,
+		Text:       p.CodeInk,
+		LineNumber: p.Faint,
+		Selection:  p.Selected,
+		Added:      p.OkInk,
+		Deleted:    p.Berry,
+		Modified:   p.Accent,
+	}
+}
+
+// CodeBlock renders a syntax-highlighted read-only code block backed by MyGo's native ui/editor.View:
+// hairline header with `lang · N lines`, wrap toggle, copy button with feedback,
+// 12pt/18pt mono body, and collapsible fold for long blocks.
 func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
-	lines := opts.Lines
-	if lines == nil {
-		if opts.Highlight != nil {
-			lines = opts.Highlight(opts.Language, opts.Code, p.Dark)
-		} else if opts.Language != "" {
-			lines = ShikiHighlight(opts.Language, opts.Code, p.Dark)
-		}
-		if len(lines) == 0 && opts.Code != "" {
-			lines = PlainCodeLines(opts.Code, p.CodeInk)
-		}
-	}
-	startLine := max(1, opts.StartLine)
-	totalLines := len(lines)
-	maxLineNum := startLine + max(0, totalLines-1)
-	gutterW := float32(32)
-	switch {
-	case maxLineNum >= 10000:
-		gutterW = 46
-	case maxLineNum >= 1000:
-		gutterW = 40
-	}
+	rawCode := codeBlockSourceText(opts)
+	totalLines := countSourceLines(rawCode)
 	langLabel := strings.TrimSpace(opts.Language)
 	headerText := fmt.Sprintf("%d lines", totalLines)
 	if totalLines == 1 {
@@ -122,7 +151,7 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 	}
 
 	canFold := opts.FoldLines > 0 && totalLines > opts.FoldLines
-	folded, wrapped, codeScroll := persistentCodeBlockState(opts, canFold)
+	folded, wrapped, edState := persistentCodeBlockState(opts, canFold)
 	copied := myui.NewSignal(false)
 
 	return myui.Column().Style(
@@ -133,7 +162,6 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 		style.Radius(design.DefaultRadii.LG),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		// Calibrated header bar with bottom hairline border (`lang · N lines`, Wrap toggle, Copy)
 		myui.Row().Style(
 			style.Width(style.Percent(100)),
 			style.Padding(5, 8, 4, 10),
@@ -196,7 +224,7 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 				OnClick(func() {
 					copied.Set(true)
 					if opts.OnCopy != nil {
-						opts.OnCopy(opts.Code)
+						opts.OnCopy(rawCode)
 					}
 				}).
 				Children(func() {
@@ -214,135 +242,65 @@ func CodeBlock(p design.Palette, opts CodeBlockOptions) myui.Element {
 				})
 		})
 
-		type codeScrollMode struct {
+		type codeViewMode struct {
 			folded  bool
 			wrapped bool
 		}
-		myui.DynamicOn(func() codeScrollMode {
-			return codeScrollMode{
+		myui.DynamicOn(func() codeViewMode {
+			return codeViewMode{
 				folded:  canFold && folded.Get(),
 				wrapped: wrapped.Get(),
 			}
-		}, func(mode codeScrollMode) {
-			isFolded := mode.folded
-			isWrapped := mode.wrapped
-			visible := lines
-			if isFolded && len(visible) > opts.FoldLines {
-				visible = visible[:opts.FoldLines]
+		}, func(mode codeViewMode) {
+			displayCode := rawCode
+			visibleCount := totalLines
+			if mode.folded && totalLines > opts.FoldLines {
+				displayCode = sliceFirstNLines(rawCode, opts.FoldLines)
+				visibleCount = opts.FoldLines
 			}
-			renderLinesRange := func(scrollY, viewportH float32, windowing bool) {
-				win := ViewportWindow{Start: 0, End: len(visible)}
-				if windowing {
-					win = ComputeViewportWindow(len(visible), scrollY, viewportH, codeBlockEstRowH, codeViewportOverscan, false)
+			buf := editor.NewBuffer(displayCode)
+			if langLabel != "" {
+				if lang := editor.LanguageNamed(langLabel); lang != nil {
+					buf.SetLanguage(lang)
 				}
-				myui.Column().Style(
-					style.Width(style.Percent(100)),
-					style.Padding(8, 10, 8, 10),
-					style.Gap(0),
-				).Children(func() {
-					RenderViewportSpacer(win.TopSpacerPx)
-					for idx := win.Start; idx < win.End; idx++ {
-						l := visible[idx]
-						lineNum := l.Number
-						if startLine > 1 {
-							lineNum = startLine + idx
-						}
-						myui.Row().Style(style.Gap(10), style.Align(style.Start), style.Width(style.Percent(100))).Children(func() {
-							if opts.ShowLineNumbers {
-								myui.Text(itoa(uint64(lineNum))).Style(
-									style.Width(gutterW),
-									style.NoShrink(true),
-									style.TextAlign(style.End),
-									style.Font(design.DefaultTypography.Mono),
-									style.FontSize(11.5),
-									style.FixedLineHeight(18),
-									style.TextColor(p.Faint),
-									style.NoWrap(true),
-								)
-							}
-							spans := make([]myui.Span, 0, len(l.Tokens))
-							for _, tok := range l.Tokens {
-								fg := tok.Color
-								if fg.A == 0 {
-									fg = p.CodeInk
-								}
-								attrs := []style.Attr{
-									style.Font(design.DefaultTypography.Mono),
-									style.FontSize(12),
-									style.FixedLineHeight(18),
-									style.TextColor(fg),
-								}
-								if tok.Bold {
-									attrs = append(attrs, style.FontWeight(design.FontWeightSemibold))
-								}
-								if tok.Italic {
-									attrs = append(attrs, style.Italic(true))
-								}
-								if tok.Underline {
-									attrs = append(attrs, style.Underline(true))
-								}
-								spans = append(spans, myui.Span{
-									Text:  tok.Text,
-									Style: style.Of(attrs...),
-								})
-							}
-							if len(spans) == 0 {
-								emptyAttrs := []style.Attr{codeSpanBase, style.TextColor(p.CodeInk)}
-								spans = append(spans, myui.Span{
-									Text:  " ",
-									Style: style.Of(emptyAttrs...),
-								})
-							}
-							rtAttrs := []style.Attr{
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(12),
-								style.FixedLineHeight(18),
-							}
-							if !isWrapped {
-								rtAttrs = append(rtAttrs, style.NoWrap(true))
-							}
-							myui.RichText(func() {
-								myui.Spans(spans)
-							}).Style(rtAttrs...).PreserveSpaces().Selectable()
-						})
-					}
-					RenderViewportSpacer(win.BottomSpacerPx)
-				})
 			}
 
-			useInternalScroll := opts.ScrollY == 0 && opts.ViewportHeight == 0 && len(visible) > 53
-			if useInternalScroll {
-				sv := myui.ScrollView().Style(
-					style.Width(style.Percent(100)),
-					style.MaxHeight(defaultCodeViewportH),
-					style.Overflow(style.Scroll),
-				).Children(func() {
-					myui.Dynamic(func() {
-						bucket := int(codeScroll.Y() / (codeBlockEstRowH * 4))
-						effScrollY := float32(bucket) * codeBlockEstRowH * 4
-						renderLinesRange(effScrollY, defaultCodeViewportH, true)
-					})
-				})
-				sv.TrackScroll(codeScroll)
-			} else {
-				viewportH := opts.ViewportHeight
-				if viewportH <= 0 {
-					viewportH = defaultCodeViewportH
-				}
-				windowing := opts.ScrollY > 0 || opts.ViewportHeight > 0
-				if isWrapped {
-					renderLinesRange(opts.ScrollY, viewportH, windowing)
-				} else {
-					myui.ScrollView().Style(
-						style.Width(style.Percent(100)),
-						style.Overflow(style.Scroll),
-					).Children(func() {
-						renderLinesRange(opts.ScrollY, viewportH, windowing)
-					})
-				}
+			viewportH := opts.ViewportHeight
+			useInternalScroll := (viewportH > 0) || (opts.ScrollY == 0 && visibleCount > 53)
+			if useInternalScroll && viewportH <= 0 {
+				viewportH = defaultCodeViewportH
 			}
+
+			edState.Buffer = buf
+			edState.Font = editor.Font{Family: design.DefaultTypography.Mono, Size: 12}
+			edState.LineHeight = 1.5
+			edState.ReadOnly = true
+			edState.SoftWrap = mode.wrapped
+			edState.NoIndentGuides = true
+			edState.NoFolding = true
+			edState.NoActiveLine = true
+			edState.NoScrollPastEnd = true
+			edState.CursorShape = editor.CursorNone
+			edState.FitContent = !useInternalScroll
+			edState.Theme = codeEditorTheme(p, p.CodeBg)
+			edState.Label = "code-block"
+			if opts.ShowLineNumbers {
+				edState.LineNumbers = editor.LineNumbersOn
+			} else {
+				edState.LineNumbers = editor.LineNumbersOff
+			}
+			if opts.ScrollY > 0 {
+				edState.SetScrollY(float64(opts.ScrollY))
+			}
+
+			viewAttrs := []style.Attr{
+				style.Width(style.Percent(100)),
+				style.Padding(6, 8, 6, 8),
+			}
+			if useInternalScroll {
+				viewAttrs = append(viewAttrs, style.Height(viewportH))
+			}
+			editor.View(edState).Style(viewAttrs...)
 		})
 
 		if canFold {
@@ -426,29 +384,77 @@ func estimateDiffLinesBytes(lines []DiffLine) int {
 	return total
 }
 
-// DiffView renders a GPU-accelerated unified or split side-by-side code diff widget.
+func diffLinesToFilePatch(title string, lines []DiffLine) editor.FilePatch {
+	patch := editor.FilePatch{
+		OldName: title,
+		NewName: title,
+	}
+	var cur *editor.PatchHunk
+	flush := func() {
+		if cur == nil || len(cur.Lines) == 0 {
+			cur = nil
+			return
+		}
+		if cur.OldStart <= 0 {
+			cur.OldStart = 1
+		}
+		if cur.NewStart <= 0 {
+			cur.NewStart = 1
+		}
+		patch.Hunks = append(patch.Hunks, *cur)
+		cur = nil
+	}
+	for _, l := range lines {
+		if l.Kind == DiffHunkHeader {
+			flush()
+			continue
+		}
+		if cur == nil {
+			cur = &editor.PatchHunk{}
+		}
+		switch l.Kind {
+		case DiffRemoved:
+			if cur.OldStart == 0 && l.OldLine > 0 {
+				cur.OldStart = l.OldLine
+			}
+			cur.OldLines++
+			cur.Lines = append(cur.Lines, "-"+l.Text)
+		case DiffAdded:
+			if cur.NewStart == 0 && l.NewLine > 0 {
+				cur.NewStart = l.NewLine
+			}
+			cur.NewLines++
+			cur.Lines = append(cur.Lines, "+"+l.Text)
+		default:
+			if cur.OldStart == 0 && l.OldLine > 0 {
+				cur.OldStart = l.OldLine
+			}
+			if cur.NewStart == 0 && l.NewLine > 0 {
+				cur.NewStart = l.NewLine
+			}
+			cur.OldLines++
+			cur.NewLines++
+			cur.Lines = append(cur.Lines, " "+l.Text)
+		}
+	}
+	flush()
+	return patch
+}
+
+// DiffView renders a GPU-accelerated unified or split side-by-side code diff widget
+// backed synchronously by MyGo's native ui/editor.DiffView via SetPatch.
 func DiffView(p design.Palette, opts DiffViewOptions) myui.Element {
 	lines := opts.Lines
 	if opts.ContextLines > 0 {
 		lines = CollapseDiffContext(lines, opts.ContextLines)
 	}
-	added, removed, maxNum := 0, 0, 0
+	added, removed := 0, 0
 	for _, l := range opts.Lines {
 		if l.Kind == DiffAdded {
 			added++
 		} else if l.Kind == DiffRemoved {
 			removed++
 		}
-		if l.OldLine > maxNum {
-			maxNum = l.OldLine
-		}
-		if l.NewLine > maxNum {
-			maxNum = l.NewLine
-		}
-	}
-	gutterW := float32(28)
-	if maxNum >= 1000 {
-		gutterW = 38
 	}
 	return myui.Column().Style(
 		style.Width(style.Percent(100)),
@@ -515,215 +521,36 @@ func DiffView(p design.Palette, opts DiffViewOptions) myui.Element {
 			design.Divider(p)
 		}
 
+		layout := editor.DiffUnified
+		if opts.Mode == DiffSplit {
+			layout = editor.DiffSplit
+		}
 		viewportH := opts.ViewportHeight
-		if viewportH <= 0 {
+		fitContent := viewportH <= 0 && len(lines) <= 40
+		if !fitContent && viewportH <= 0 {
 			viewportH = defaultCodeViewportH
 		}
-		if opts.Mode == DiffSplit {
-			renderSplitDiffRows(p, lines, gutterW, opts.ScrollY, viewportH)
-			return
+
+		diffState := &editor.DiffState{
+			Layout:          layout,
+			Indicators:      editor.DiffClassic,
+			ExpandUnchanged: opts.ContextLines <= 0,
+			FitContent:      fitContent,
+			Font:            editor.Font{Family: design.DefaultTypography.Mono, Size: 12},
+			LineHeight:      1.5,
+			Theme:           codeEditorTheme(p, p.Page),
+		}
+		diffState.SetPatch(diffLinesToFilePatch(opts.Title, lines))
+		if opts.ScrollY > 0 {
+			diffState.SetScrollY(float64(opts.ScrollY))
 		}
 
-		win := ComputeViewportWindow(len(lines), opts.ScrollY, viewportH, diffViewEstRowH, codeViewportOverscan, false)
-		RenderViewportSpacer(win.TopSpacerPx)
-		for _, line := range lines[win.Start:win.End] {
-			l := line
-			if l.Kind == DiffHunkHeader {
-				myui.Row().Style(
-					style.Width(style.Percent(100)),
-					style.Padding(3, 10, 3, 10),
-					style.Gap(6),
-					style.Align(style.Center),
-					style.Background(p.Side),
-				).Children(func() {
-					myui.Text(l.Text).Style(
-						style.Font(design.DefaultTypography.Mono),
-						style.FontSize(10.5),
-						style.TextColor(p.Water),
-						style.NoWrap(true),
-					)
-				})
-				continue
-			}
-			rowBg := style.Transparent
-			prefix := " "
-			prefixColor := p.Faint
-			switch l.Kind {
-			case DiffAdded:
-				rowBg = p.AddedBg
-				prefix = "+"
-				prefixColor = p.OkInk
-			case DiffRemoved:
-				rowBg = p.RemovedBg
-				prefix = "-"
-				prefixColor = p.Berry
-			}
-			txt := l.Text
-			if txt == "" {
-				txt = " "
-			}
-			myui.Row().Style(
-				style.Width(style.Percent(100)),
-				style.PaddingX(8),
-				style.PaddingY(2),
-				style.Gap(8),
-				style.Align(style.Start),
-				style.Background(rowBg),
-			).Children(func() {
-				numStr := ""
-				numColor := p.Faint
-				switch {
-				case l.Kind == DiffRemoved && l.OldLine > 0:
-					numStr = itoa(uint64(l.OldLine))
-					numColor = p.Berry.Alpha(0.75)
-				case l.NewLine > 0:
-					numStr = itoa(uint64(l.NewLine))
-					if l.Kind == DiffAdded {
-						numColor = p.OkInk.Alpha(0.8)
-					}
-				case l.OldLine > 0:
-					numStr = itoa(uint64(l.OldLine))
-				}
-				myui.Text(numStr).Style(
-					style.Width(gutterW),
-					style.NoShrink(true),
-					style.TextAlign(style.End),
-					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(design.DefaultTypography.Size2XS.Size),
-					style.FixedLineHeight(17.5),
-					style.TextColor(numColor),
-					style.NoWrap(true),
-				)
-				myui.Text(prefix).Style(
-					style.Width(12),
-					style.NoShrink(true),
-					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(design.DefaultTypography.SizeXS.Size),
-					style.FixedLineHeight(17.5),
-					style.TextColor(prefixColor),
-					style.NoWrap(true),
-				)
-				myui.Text(txt).Style(
-					style.Grow(1),
-					style.MinWidth(0),
-					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(design.DefaultTypography.SizeXS.Size),
-					style.FixedLineHeight(17.5),
-					style.TextColor(p.Ink),
-				).PreserveSpaces().Selectable()
-			})
+		diffAttrs := []style.Attr{
+			style.Width(style.Percent(100)),
 		}
-		RenderViewportSpacer(win.BottomSpacerPx)
+		if !fitContent {
+			diffAttrs = append(diffAttrs, style.Height(viewportH))
+		}
+		editor.DiffView(diffState).Style(diffAttrs...)
 	})
-}
-
-func renderSplitDiffRows(p design.Palette, lines []DiffLine, gutterW, scrollY, viewportH float32) {
-	type splitPair struct {
-		hunk  string
-		left  *DiffLine
-		right *DiffLine
-	}
-	var pairs []splitPair
-	for i := 0; i < len(lines); {
-		l := lines[i]
-		if l.Kind == DiffHunkHeader {
-			pairs = append(pairs, splitPair{hunk: l.Text})
-			i++
-			continue
-		}
-		if l.Kind == DiffContext {
-			cp := l
-			pairs = append(pairs, splitPair{left: &cp, right: &cp})
-			i++
-			continue
-		}
-		var rems, adds []DiffLine
-		for i < len(lines) && (lines[i].Kind == DiffRemoved || lines[i].Kind == DiffAdded) {
-			if lines[i].Kind == DiffRemoved {
-				rems = append(rems, lines[i])
-			} else {
-				adds = append(adds, lines[i])
-			}
-			i++
-		}
-		n := max(len(rems), len(adds))
-		for k := range n {
-			var lp, rp *DiffLine
-			if k < len(rems) {
-				cp := rems[k]
-				lp = &cp
-			}
-			if k < len(adds) {
-				cp := adds[k]
-				rp = &cp
-			}
-			pairs = append(pairs, splitPair{left: lp, right: rp})
-		}
-	}
-
-	renderHalf := func(dl *DiffLine, isRight bool) {
-		bg := style.Transparent
-		numStr, txt := "", " "
-		if dl != nil {
-			if dl.Kind == DiffRemoved {
-				bg = p.RemovedBg
-			} else if dl.Kind == DiffAdded {
-				bg = p.AddedBg
-			}
-			if isRight && dl.NewLine > 0 {
-				numStr = itoa(uint64(dl.NewLine))
-			} else if !isRight && dl.OldLine > 0 {
-				numStr = itoa(uint64(dl.OldLine))
-			}
-			if dl.Text != "" {
-				txt = dl.Text
-			}
-		} else {
-			bg = p.Side.Alpha(0.5)
-		}
-		myui.Row().Style(
-			style.Grow(1),
-			style.MinWidth(0),
-			style.Padding(2, 6, 2, 6),
-			style.Gap(6),
-			style.Align(style.Start),
-			style.Background(bg),
-		).Children(func() {
-			myui.Text(numStr).Style(
-				style.Width(gutterW),
-				style.NoShrink(true),
-				style.TextAlign(style.End),
-				style.Font(design.DefaultTypography.Mono),
-				style.FontSize(design.DefaultTypography.Size2XS.Size),
-				style.FixedLineHeight(17.5),
-				style.TextColor(p.Faint),
-				style.NoWrap(true),
-			)
-			myui.Text(txt).Style(
-				style.Grow(1),
-				style.MinWidth(0),
-				style.Font(design.DefaultTypography.Mono),
-				style.FontSize(design.DefaultTypography.SizeXS.Size),
-				style.FixedLineHeight(17.5),
-				style.TextColor(p.Ink),
-			).PreserveSpaces().Selectable()
-		})
-	}
-
-	win := ComputeViewportWindow(len(pairs), scrollY, viewportH, diffViewEstRowH, codeViewportOverscan, false)
-	RenderViewportSpacer(win.TopSpacerPx)
-	for _, pair := range pairs[win.Start:win.End] {
-		if pair.hunk != "" {
-			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(3, 10, 3, 10), style.Background(p.Side)).Children(func() {
-				myui.Text(pair.hunk).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Water), style.NoWrap(true))
-			})
-			continue
-		}
-		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Stretch)).Children(func() {
-			renderHalf(pair.left, false)
-			myui.Box().Style(style.Width(1), style.Background(p.Line), style.NoShrink(true))
-			renderHalf(pair.right, true)
-		})
-	}
-	RenderViewportSpacer(win.BottomSpacerPx)
 }

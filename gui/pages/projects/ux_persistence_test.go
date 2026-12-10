@@ -210,7 +210,16 @@ func TestFileToolVerbsAndCollapsedSingleColumnDiffUI(t *testing.T) {
 			t.Fatalf("expected verb %q in rendered tool rows, got texts=%v", wantVerb, tester.Texts())
 		}
 	}
-	if !tester.HasText("func renderImageHoverCard() int { return 450 }") {
+	hasDiffHunk := tester.HasText("func renderImageHoverCard() int { return 450 }")
+	if !hasDiffHunk {
+		for _, info := range tester.AccessAll() {
+			if strings.Contains(info.Value, "func renderImageHoverCard() int { return 450 }") || strings.Contains(info.Name, "func renderImageHoverCard() int { return 450 }") {
+				hasDiffHunk = true
+				break
+			}
+		}
+	}
+	if !hasDiffHunk {
 		t.Fatalf("expected collapsed diff hunk around line 45 visible immediately without scrolling past 45 header lines")
 	}
 }

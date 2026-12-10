@@ -4,6 +4,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -26,13 +27,14 @@ type ToastItem struct {
 	Duration    time.Duration
 	ActionLabel string
 	OnAction    func()
+	actionRan   *atomic.Bool
 }
 
-// ToastStack manages transient notifications with reactive repaint and clock-based expiry.
+// ToastStack manages transient notifications backed by MyGo's native ToastViewportBase
+// while preserving headless Items/Push/Dismiss/TriggerAction/Prune operations before mount.
 type ToastStack struct {
 	mu           sync.Mutex
 	items        []ToastItem
-	timers       map[string]*time.Timer
 	nextID       uint64
 	rev          *myui.Signal[uint64]
 	labels       ToastLabels
@@ -42,17 +44,13 @@ type ToastStack struct {
 // NewToastStack creates an empty reactive ToastStack.
 func NewToastStack() *ToastStack {
 	return &ToastStack{
-		rev:    myui.NewSignal[uint64](1),
-		timers: map[string]*time.Timer{},
+		rev: myui.NewSignal[uint64](1),
 	}
 }
 
 func (ts *ToastStack) ensureInitLocked() {
 	if ts.rev == nil {
 		ts.rev = myui.NewSignal[uint64](1)
-	}
-	if ts.timers == nil {
-		ts.timers = map[string]*time.Timer{}
 	}
 }
 
@@ -117,16 +115,7 @@ func (ts *ToastStack) PushWithAction(now time.Time, title, body string, tone des
 		Duration:    duration,
 		ActionLabel: actionLabel,
 		OnAction:    onAction,
-	})
-	ts.timers[id] = time.AfterFunc(duration, func() {
-		ts.mu.Lock()
-		delete(ts.timers, id)
-		removed := ts.pruneLocked(time.Now())
-		cb := ts.onInvalidate
-		ts.mu.Unlock()
-		if removed > 0 && cb != nil {
-			cb()
-		}
+		actionRan:   &atomic.Bool{},
 	})
 	rev := ts.rev
 	cb := ts.onInvalidate
@@ -144,23 +133,21 @@ func (ts *ToastStack) TriggerAction(id string) bool {
 	ts.mu.Lock()
 	ts.ensureInitLocked()
 	var fn func()
+	var ran *atomic.Bool
 	found := false
 	for i := range ts.items {
 		if ts.items[i].ID == id {
 			fn = ts.items[i].OnAction
+			ran = ts.items[i].actionRan
 			ts.items = append(ts.items[:i], ts.items[i+1:]...)
 			found = true
 			break
 		}
 	}
-	if t, ok := ts.timers[id]; ok {
-		t.Stop()
-		delete(ts.timers, id)
-	}
 	ts.mu.Unlock()
 	if found {
 		ts.bumpUI()
-		if fn != nil {
+		if fn != nil && (ran == nil || ran.CompareAndSwap(false, true)) {
 			fn()
 		}
 	}
@@ -179,10 +166,6 @@ func (ts *ToastStack) Dismiss(id string) bool {
 			break
 		}
 	}
-	if t, ok := ts.timers[id]; ok {
-		t.Stop()
-		delete(ts.timers, id)
-	}
 	ts.mu.Unlock()
 	if found {
 		ts.bumpUI()
@@ -197,10 +180,6 @@ func (ts *ToastStack) pruneLocked(now time.Time) int {
 	for _, item := range ts.items {
 		if item.Duration > 0 && now.Sub(item.CreatedAt) >= item.Duration {
 			removed++
-			if t, ok := ts.timers[item.ID]; ok {
-				t.Stop()
-				delete(ts.timers, item.ID)
-			}
 			continue
 		}
 		kept = append(kept, item)
@@ -210,7 +189,6 @@ func (ts *ToastStack) pruneLocked(now time.Time) int {
 }
 
 // Prune removes toasts whose Duration has elapsed relative to now.
-// Must be called on the UI thread (or in tests); background expiry timers use pruneLocked + onInvalidate.
 func (ts *ToastStack) Prune(now time.Time) int {
 	ts.mu.Lock()
 	removed := ts.pruneLocked(now)
@@ -231,112 +209,184 @@ func (ts *ToastStack) Items() []ToastItem {
 	return out
 }
 
-// Render renders active toasts stacked at the bottom-right corner of the window,
-// reactively subscribed to ToastStack's revision signal.
+func (ts *ToastStack) dismissLabel() string {
+	ts.mu.Lock()
+	lbl := ts.labels.DismissLabel
+	ts.mu.Unlock()
+	if lbl == "" {
+		return "Dismiss"
+	}
+	return lbl
+}
+
+func toastToneIcon(tone design.TagTone) string {
+	switch tone {
+	case design.TagToneOk:
+		return "ticked"
+	case design.TagToneBad:
+		return "cross"
+	case design.TagToneWait:
+		return "warn"
+	default:
+		return "info"
+	}
+}
+
+// Render mounts MyGo's native ToastViewportBase at the bottom-right corner and
+// synchronizes ToastStack items into the window's toast queue.
 func (ts *ToastStack) Render(p design.Palette) myui.Element {
 	rev := ts.Rev()
-	return myui.Column().Role(myui.RoleStatus).Style(
-		style.Position(style.Absolute),
-		style.Right(16),
-		style.Bottom(16),
-		style.Gap(8),
-		style.ZIndex(2000),
-	).Children(func() {
-		myui.Dynamic(func() {
-			_ = rev.Get()
-			now := myui.Current().Now()
-			ts.mu.Lock()
-			ts.pruneLocked(now)
-			items := make([]ToastItem, len(ts.items))
-			copy(items, ts.items)
-			dismissLabel := ts.labels.DismissLabel
-			ts.mu.Unlock()
-			if len(items) == 0 {
-				return
+	ctx := myui.Current()
+	synced := make(map[string]bool)
+
+	syncToasts := func() {
+		if ctx == nil {
+			return
+		}
+		items := ts.Items()
+		active := make(map[string]bool, len(items))
+		for _, item := range items {
+			it := item
+			active[it.ID] = true
+			if synced[it.ID] {
+				continue
 			}
-			if dismissLabel == "" {
-				dismissLabel = "Dismiss"
-			}
-			for _, item := range items {
-				it := item
-				_, fg := p.TagColors(it.Tone)
-				toastIcon := "info"
-				switch it.Tone {
-				case design.TagToneOk:
-					toastIcon = "ticked"
-				case design.TagToneBad:
-					toastIcon = "cross"
-				case design.TagToneWait:
-					toastIcon = "warn"
-				}
-				design.FloatingCard(p, func() {
-					cardWidth := float32(320)
-					if it.ActionLabel != "" && it.OnAction != nil {
-						cardWidth = 356
+			synced[it.ID] = true
+			var onAction func()
+			if it.ActionLabel != "" && it.OnAction != nil {
+				onAction = func() {
+					if !ts.TriggerAction(it.ID) && (it.actionRan == nil || it.actionRan.CompareAndSwap(false, true)) {
+						it.OnAction()
 					}
-					myui.Row().Style(style.Padding(10), style.Gap(8), style.Width(cardWidth), style.Align(style.Center)).Children(func() {
-						design.Icon(toastIcon, 14, fg)
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							myui.Text(it.Title).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(design.DefaultTypography.SizeSM.Size),
-								style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
-								style.FontWeight(design.FontWeightMedium),
-								style.SingleLine(true),
-								style.TextColor(p.Ink),
-							)
-							if it.Body != "" {
-								myui.Text(it.Body).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(design.DefaultTypography.SizeXS.Size),
-									style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
-									style.MaxLines(2),
-									style.TextColor(p.Muted),
-								)
-							}
-						})
-						if it.ActionLabel != "" && it.OnAction != nil {
-							myui.ButtonBase().
-								Label(it.ActionLabel).
-								Style(
-									style.Height(24),
-									style.PaddingX(8),
-									style.NoShrink(true),
-									style.Align(style.Center),
-									style.Justify(style.Center),
-									style.Radius(design.DefaultRadii.SM),
-									style.Background(p.Accent.Alpha(0.10)),
-									style.BorderWidth(1),
-									style.BorderColor(p.Accent.Alpha(0.35)),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Accent.Alpha(0.18))),
-									style.Pressed(style.Opacity(0.86)),
-								).
-								OnClick(func() {
-									ts.TriggerAction(it.ID)
-								}).
-								Children(func() {
-									myui.Text(it.ActionLabel).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(design.DefaultTypography.SizeXS.Size),
-										style.FontWeight(design.FontWeightRegular),
-										style.TextColor(p.Accent),
-										style.SingleLine(true),
-									)
-								})
-						}
-						design.IconButton("close", dismissLabel, false, p).OnClick(func() {
-							ts.Dismiss(it.ID)
-						})
-					})
-				}).Style(design.DefaultMotion.Transition(design.MotionNormal, design.DefaultMotion.Out, func(tr *myui.Transition) {
-					tr.Opacity = true
-					tr.Pose = true
-					tr.Position = true
-				}))
+				}
+			}
+			ctx.AddToast(myui.Toast{
+				ID:          it.ID,
+				Title:       it.Title,
+				Description: it.Body,
+				Type:        string(it.Tone),
+				Timeout:     it.Duration,
+				Action:      it.ActionLabel,
+				OnAction:    onAction,
+				OnClose: func() {
+					delete(synced, it.ID)
+					ts.Dismiss(it.ID)
+				},
+			})
+		}
+		for id := range synced {
+			if !active[id] {
+				delete(synced, id)
+				ctx.CloseToast(id)
+			}
+		}
+	}
+
+	syncToasts()
+	myui.Watch(rev.Get, func(_, _ uint64) {
+		syncToasts()
+	})
+
+	var viewportEl myui.Element
+	myui.ToastViewportBase(func(v myui.Element) {
+		viewportEl = v
+		v.Style(
+			style.Position(style.Absolute),
+			style.Right(16),
+			style.Bottom(16),
+			style.Gap(8),
+			style.ZIndex(2000),
+		)
+	}, func(t myui.ToastParts) {
+		tone := design.TagTone(t.Type)
+		_, fg := p.TagColors(tone)
+		cardWidth := float32(320)
+		if t.Action != "" {
+			cardWidth = 356
+		}
+		dismissLabel := ts.dismissLabel()
+		t.Root.Style(
+			style.Padding(10),
+			style.Gap(8),
+			style.Width(cardWidth),
+			style.Direction(style.Horizontal),
+			style.Align(style.Center),
+			style.Radius(design.DefaultRadii.XL),
+			style.Background(p.Elevated),
+			style.BorderWidth(1),
+			style.BorderColor(p.Line),
+			style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 32, Color: p.Float}),
+			design.DefaultMotion.Transition(design.MotionNormal, design.DefaultMotion.Out, func(tr *myui.Transition) {
+				tr.Opacity = true
+				tr.Pose = true
+				tr.Position = true
+			}),
+		)
+		design.Icon(toastToneIcon(tone), 14, fg)
+		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
+			myui.Text(t.Title).Style(
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(design.DefaultTypography.SizeSM.Size),
+				style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
+				style.FontWeight(design.FontWeightMedium),
+				style.SingleLine(true),
+				style.TextColor(p.Ink),
+			)
+			if t.Description != "" {
+				myui.Text(t.Description).Style(
+					style.Font(design.DefaultTypography.Sans),
+					style.FontSize(design.DefaultTypography.SizeXS.Size),
+					style.LineHeight(design.DefaultTypography.SizeXS.LineHeight),
+					style.MaxLines(2),
+					style.TextColor(p.Muted),
+				)
 			}
 		})
+		if t.Action != "" {
+			t.ActionButton().
+				Label(t.Action).
+				Style(
+					style.Height(24),
+					style.PaddingX(8),
+					style.NoShrink(true),
+					style.Align(style.Center),
+					style.Justify(style.Center),
+					style.Radius(design.DefaultRadii.SM),
+					style.Background(p.Accent.Alpha(0.10)),
+					style.BorderWidth(1),
+					style.BorderColor(p.Accent.Alpha(0.35)),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Accent.Alpha(0.18))),
+					style.Pressed(style.Opacity(0.86)),
+				).
+				Children(func() {
+					myui.Text(t.Action).Style(
+						style.Font(design.DefaultTypography.Sans),
+						style.FontSize(design.DefaultTypography.SizeXS.Size),
+						style.FontWeight(design.FontWeightRegular),
+						style.TextColor(p.Accent),
+						style.SingleLine(true),
+					)
+				})
+		}
+		t.CloseButton().
+			Label(dismissLabel).
+			Tooltip(dismissLabel).
+			Style(
+				style.Width(24),
+				style.Height(24),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Radius(design.DefaultRadii.SM),
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(p.Hover)),
+			).
+			Children(func() {
+				design.Icon("close", 13, p.Muted)
+			})
 	})
+	return viewportEl
 }
 
 // ModalOptions configures a ModalDialog registered in a LayerStack.
@@ -398,87 +448,6 @@ func ModalDialog(p design.Palette, stack *design.LayerStack, open *myui.Signal[b
 			Body:       opts.Body,
 			Footer:     opts.Footer,
 		}, p)
-	})
-}
-
-// PopoverOptions configures a PopoverHost registered in a LayerStack.
-type PopoverOptions struct {
-	ID             string
-	CloseOnEscape  bool
-	CloseOnOutside bool
-	OnClose        func()
-	Content        func() myui.Element
-}
-
-// PopoverHost coordinates a popover overlay with design.LayerStack so Escape and outside
-// pointer presses reliably dismiss even when focus leaves the trigger or text input.
-func PopoverHost(p design.Palette, stack *design.LayerStack, open *myui.Signal[bool], opts PopoverOptions) myui.Element {
-	if opts.ID == "" {
-		opts.ID = "popover-host"
-	}
-	return myui.Box().Children(func() {
-		myui.Dynamic(func() {
-			if open == nil || !open.Get() {
-				if stack != nil {
-					stack.Remove(opts.ID)
-				}
-				return
-			}
-			dismiss := func() {
-				open.Set(false)
-				if opts.OnClose != nil {
-					opts.OnClose()
-				}
-			}
-			z := 1000
-			if stack != nil {
-				if !stack.Contains(opts.ID) {
-					stack.Push(design.LayerEntry{
-						ID:             opts.ID,
-						Kind:           design.LayerPopover,
-						CloseOnEscape:  opts.CloseOnEscape,
-						CloseOnOutside: opts.CloseOnOutside,
-						OnDismiss:      dismiss,
-					})
-				}
-				z = stack.ZIndexFor(opts.ID)
-			}
-			myui.Box().Label(opts.ID+"-backdrop").Style(
-				style.Position(style.Absolute),
-				style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-				style.ZIndex(z),
-				style.Background(style.Transparent),
-			).OnPointer(func(ev myui.PointerEvent) {
-				if ev.Kind != myui.PointerPress || !opts.CloseOnOutside {
-					return
-				}
-				if stack != nil {
-					if !stack.HandleOutsideClick(ev.Window.X, ev.Window.Y) {
-						stack.DismissByID(opts.ID)
-					}
-					return
-				}
-				dismiss()
-			}).OnKey(func(ev myui.KeyEvent) bool {
-				if ev.Key == myui.KeyEscape {
-					if stack != nil {
-						return stack.HandleEscape()
-					}
-					if opts.CloseOnEscape {
-						dismiss()
-						return true
-					}
-				}
-				return false
-			}).Children(func() {
-				if opts.Content != nil {
-					el := opts.Content()
-					if stack != nil {
-						stack.UpdateBounds(opts.ID, el.Bounds())
-					}
-				}
-			})
-		})
 	})
 }
 
@@ -598,8 +567,8 @@ func CommandPalette(p design.Palette, stack *design.LayerStack, state *CommandPa
 	return CommandPaletteWithLabels(p, stack, state, items, CommandPaletteLabels{})
 }
 
-// CommandPaletteWithLabels renders CommandPalette with injectable localized labels,
-// AutoFocus + OnTextKey navigation, scrim outside-click dismissal, and scrollable results.
+// CommandPaletteWithLabels renders CommandPalette backed by MyGo's native DialogBase + virtualized List
+// with AutoFocus + OnTextKey navigation, LayerStack coordination, and keyboard selection.
 func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state *CommandPaletteState, items []CommandItem, labels CommandPaletteLabels) myui.Element {
 	const layerID = "command-palette"
 	placeholder := labels.Placeholder
@@ -610,34 +579,16 @@ func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state 
 	if emptyText == "" {
 		emptyText = "No matching commands"
 	}
-	openMemo := myui.NewMemo(func() bool {
-		return state != nil && state.Open != nil && state.Open.Get()
-	})
-	if stack != nil {
-		myui.Watch(openMemo.Get, func(open, _ bool) {
-			if !open {
-				stack.Remove(layerID)
-				return
-			}
-			if !stack.Contains(layerID) {
-				stack.Push(design.LayerEntry{
-					ID:             layerID,
-					Kind:           design.LayerCommandPalette,
-					CloseOnEscape:  true,
-					CloseOnOutside: true,
-					TrapFocus:      true,
-					OnDismiss:      func() { state.Open.Set(false) },
-				})
-			}
-		})
-	}
 	return myui.Box().Children(func() {
-		myui.Show(openMemo, func() {
-			dismiss := func() {
-				state.Open.Set(false)
-			}
-			z := 1200
-			if stack != nil {
+		if state == nil || state.Open == nil {
+			return
+		}
+		if stack != nil {
+			myui.Watch(func() bool { return state.Open.Get() }, func(open, _ bool) {
+				if !open {
+					stack.Remove(layerID)
+					return
+				}
 				if !stack.Contains(layerID) {
 					stack.Push(design.LayerEntry{
 						ID:             layerID,
@@ -645,10 +596,25 @@ func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state 
 						CloseOnEscape:  true,
 						CloseOnOutside: true,
 						TrapFocus:      true,
-						OnDismiss:      dismiss,
+						OnDismiss:      func() { state.Open.Set(false) },
 					})
 				}
-				z = stack.ZIndexFor(layerID)
+			})
+		}
+
+		myui.DialogBase(state.Open, func(backdrop, panel myui.Element) {
+			dismiss := func() {
+				state.Open.Set(false)
+			}
+			if stack != nil && !stack.Contains(layerID) {
+				stack.Push(design.LayerEntry{
+					ID:             layerID,
+					Kind:           design.LayerCommandPalette,
+					CloseOnEscape:  true,
+					CloseOnOutside: true,
+					TrapFocus:      true,
+					OnDismiss:      dismiss,
+				})
 			}
 
 			trigger := func(item CommandItem) {
@@ -661,8 +627,43 @@ func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state 
 				}
 			}
 
+			filteredMemo := myui.NewMemoFunc(func() []CommandItem {
+				return FilterCommands(items, state.Query.Get())
+			}, nil)
+			selID := myui.NewSignal("")
+			syncSelFromIdx := func() {
+				filtered := filteredMemo.Get()
+				idx := state.Selected.Get()
+				if len(filtered) == 0 {
+					selID.Set("")
+					return
+				}
+				if idx < 0 {
+					idx = 0
+				} else if idx >= len(filtered) {
+					idx = len(filtered) - 1
+				}
+				selID.Set(filtered[idx].ID)
+			}
+			syncSelFromIdx()
+			myui.Effect(syncSelFromIdx)
+			myui.Watch(selID.Get, func(id, _ string) {
+				if id == "" {
+					return
+				}
+				filtered := filteredMemo.Peek()
+				for i, it := range filtered {
+					if it.ID == id {
+						if state.Selected.Peek() != i {
+							state.Selected.Set(i)
+						}
+						return
+					}
+				}
+			})
+
 			handleNavKey := func(key myui.Key) bool {
-				filtered := FilterCommands(items, state.Query.Peek())
+				filtered := filteredMemo.Peek()
 				switch key {
 				case myui.KeyEscape:
 					if stack != nil {
@@ -690,91 +691,77 @@ func CommandPaletteWithLabels(p design.Palette, stack *design.LayerStack, state 
 				return false
 			}
 
-			myui.Box().Label("command-palette-scrim").Style(
-				style.Position(style.Absolute),
-				style.Top(0), style.Left(0), style.Right(0), style.Bottom(0),
-				style.ZIndex(z),
+			backdrop.Label("command-palette-scrim").Style(
 				style.Background(p.Scrim),
 				style.PaddingTop(72),
 				style.Align(style.Center),
+				style.Justify(style.Start),
 				design.DefaultMotion.Transition(design.MotionFast, design.DefaultMotion.Out, func(tr *myui.Transition) {
 					tr.Opacity = true
 				}),
-			).OnPointer(func(ev myui.PointerEvent) {
-				if ev.Kind != myui.PointerPress {
-					return
-				}
-				if stack != nil {
-					if !stack.HandleOutsideClick(ev.Window.X, ev.Window.Y) {
-						stack.DismissByID(layerID)
-					}
-					return
-				}
-				dismiss()
-			}).OnKey(func(ev myui.KeyEvent) bool {
+			)
+			panel.Style(
+				style.Width(520),
+				style.Background(p.Elevated),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Radius(design.DefaultRadii.XL),
+				style.Shadow(style.BoxShadow{X: 0, Y: 10, Blur: 32, Color: p.Float}),
+				style.Overflow(style.Clip),
+				design.DefaultMotion.Transition(design.MotionFast, design.DefaultMotion.Out, func(tr *myui.Transition) {
+					tr.Opacity = true
+					tr.Pose = true
+				}),
+			).OnKey(func(ev myui.KeyEvent) bool {
 				return handleNavKey(ev.Key)
-			}).Children(func() {
-				panel := design.FloatingCard(p, func() {
-					myui.Box().Style(style.Padding(10)).Children(func() {
-						design.SearchFieldWithOptions(state.Query, design.SearchFieldOptions{
-							Placeholder: placeholder,
-							AutoFocus:   true,
-							OnTextKey: func(tk myui.TextKey) bool {
-								return handleNavKey(tk.Key)
-							},
-							Labels: design.SearchFieldLabels{ClearLabel: labels.ClearLabel},
-						}, p)
-					})
-					design.Divider(p)
-					filteredMemo := myui.NewMemoFunc(func() []CommandItem {
-						return FilterCommands(items, state.Query.Get())
-					}, nil)
-					hasFiltered := myui.NewMemo(func() bool {
-						return len(filteredMemo.Get()) > 0
-					})
-					myui.Show(hasFiltered, func() {
-						myui.ScrollView().Style(style.MaxHeight(340), style.Width(style.Percent(100))).Children(func() {
-							myui.Dynamic(func() {
-								filtered := filteredMemo.Get()
-								sel := state.Selected.Get()
-								if sel >= len(filtered) {
-									sel = max(0, len(filtered)-1)
-								}
-								myui.Column().Style(style.Padding(6), style.Gap(2), style.Width(style.Percent(100))).Children(func() {
-									for i, item := range filtered {
-										it := item
-										row := design.MenuRow(it.Icon, it.Title, it.Shortcut, false, p).
-											AccessSelected(i == sel).
-											OnClick(func() {
-												trigger(it)
-											})
-										if i == sel {
-											row.Style(style.Background(p.Selected))
-										}
-									}
-								})
-							})
+			})
+
+			myui.Box().Style(style.Padding(10)).Children(func() {
+				design.SearchFieldWithOptions(state.Query, design.SearchFieldOptions{
+					Placeholder: placeholder,
+					AutoFocus:   true,
+					OnTextKey: func(tk myui.TextKey) bool {
+						return handleNavKey(tk.Key)
+					},
+					Labels: design.SearchFieldLabels{ClearLabel: labels.ClearLabel},
+				}, p)
+			})
+			design.Divider(p)
+			hasFiltered := myui.NewMemo(func() bool {
+				return len(filteredMemo.Get()) > 0
+			})
+			myui.Show(hasFiltered, func() {
+				myui.List(filteredMemo, func(it CommandItem) string {
+					return it.ID
+				}, func(it CommandItem, _ myui.ListRow) {
+					item := it
+					design.MenuRow(item.Icon, item.Title, item.Shortcut, false, p).
+						OnClick(func() {
+							trigger(item)
 						})
-					}, func() {
-						myui.Box().Style(style.Padding(20), style.Align(style.Center)).Children(func() {
-							myui.Text(emptyText).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(design.DefaultTypography.SizeSM.Size),
-								style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
-								style.TextColor(p.Faint),
-							)
-						})
-					})
-				}).Role(myui.RoleDialog).Style(
-					style.Width(520),
-					design.DefaultMotion.Transition(design.MotionFast, design.DefaultMotion.Out, func(tr *myui.Transition) {
-						tr.Opacity = true
-						tr.Pose = true
-					}),
-				).Modal()
-				if stack != nil {
-					stack.UpdateBounds(layerID, panel.Bounds())
-				}
+				}).
+					Select(selID).
+					SelectionColor(p.Selected).
+					SelectionTextColor(p.Ink).
+					KeepFocus().
+					Overscan(8).
+					OnActivate(func(item CommandItem) {
+						trigger(item)
+					}).
+					Style(
+						style.MaxHeight(340),
+						style.Width(style.Percent(100)),
+						style.Padding(6),
+					)
+			}, func() {
+				myui.Box().Style(style.Padding(20), style.Align(style.Center)).Children(func() {
+					myui.Text(emptyText).Style(
+						style.Font(design.DefaultTypography.Sans),
+						style.FontSize(design.DefaultTypography.SizeSM.Size),
+						style.LineHeight(design.DefaultTypography.SizeSM.LineHeight),
+						style.TextColor(p.Faint),
+					)
+				})
 			})
 		})
 	})
