@@ -18,9 +18,9 @@ var toolCodeSpanBase = style.Of(
 	style.FixedLineHeight(18),
 )
 
-// ToolCallRowProps configures a stable single-line collapsible tool-call row.
+// ToolUseBarProps configures a stable single-line collapsible tool-call row.
 // Never auto-expands or auto-merges during streaming; opens only on explicit user toggle or VerboseProcess.
-type ToolCallRowProps struct {
+type ToolUseBarProps struct {
 	Seq                 int64
 	ActionText          string
 	Preview             ToolPreviewData
@@ -29,6 +29,8 @@ type ToolCallRowProps struct {
 	Denied              bool
 	Embedded            bool
 	HasWorkspace        bool
+	WorkspaceRoot       string
+	Spine               TreeSpineProps
 	ThreadID            string
 	ActiveChildConvID   string
 	ChildSteps          []ChildStep
@@ -47,8 +49,17 @@ type ToolCallRowProps struct {
 	RenderChildToolRows func()
 }
 
-// ToolCallRow renders a calm parameter-aware single-line tool call with optional click-to-expand preview.
+// ToolCallRowProps is a compatibility alias for ToolUseBarProps.
+type ToolCallRowProps = ToolUseBarProps
+
+// ToolCallRow forwards to ToolUseBar until callers switch to the canonical name.
 func ToolCallRow(p design.Palette, props ToolCallRowProps) {
+	ToolUseBar(p, props)
+}
+
+// ToolUseBar renders a calm parameter-aware single-line tool call with curved branch gutter,
+// pulsing p.Water active node, hover-revealed actions, and click-to-expand preview.
+func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 	pv := props.Preview
 	open := props.Open
 
@@ -89,113 +100,136 @@ func ToolCallRow(p design.Palette, props ToolCallRowProps) {
 		iconCol = p.Water
 	}
 
-	myui.Column().
-		Label(fmt.Sprintf("chat-tool-%d", props.Seq)).
-		Style(style.Width(style.Percent(100)), style.Overflow(style.Clip)).
-		Children(func() {
-			myui.Row().
-				Style(style.MinHeight(22), style.Padding(0, 6, 0, 4), style.Gap(4), style.Align(style.Center), style.Width(style.Percent(100))).
-				Children(func() {
-					myui.ButtonBase().
-						Label(fmt.Sprintf("chat-tool-toggle-%d", props.Seq)).
-						Style(
-							style.Direction(style.Horizontal),
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Padding(1.5, 4, 1.5, 4),
-							style.Gap(6),
-							style.Align(style.Center),
-							style.Radius(5),
-							style.Cursor(style.CursorPointer),
-							style.Hover(style.Background(p.Hover)),
-						).
-						OnClick(func() {
-							if props.OnToggle != nil {
-								props.OnToggle()
-							}
-							if pv.Kind == ToolPreviewSubagent && props.ThreadID != "" && props.OnOpenSubagent != nil {
-								props.OnOpenSubagent(props.ThreadID)
-							}
-						}).
-						Children(func() {
-							design.Icon(iconName, 13, iconCol)
-							if verb != "" {
-								verbCol := p.Ink
+	renderBody := func() {
+		rowMinH := float32(22)
+		rowPad := style.Padding(0, 6, 0, 4)
+		if props.Spine.Enabled {
+			rowMinH = 26
+			rowPad = style.Padding(0.5, 6, 0.5, 0)
+		}
+		myui.Column().
+			Label(fmt.Sprintf("chat-tool-%d", props.Seq)).
+			Style(style.Grow(1), style.MinWidth(0), style.Width(style.Percent(100)), style.Overflow(style.Clip)).
+			Children(func() {
+				myui.Row().
+					Group().
+					Style(style.MinHeight(rowMinH), rowPad, style.Gap(4), style.Align(style.Center), style.Width(style.Percent(100))).
+					Children(func() {
+						myui.ButtonBase().
+							Label(fmt.Sprintf("chat-tool-toggle-%d", props.Seq)).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Grow(1),
+								style.MinWidth(0),
+								style.Padding(1.5, 4, 1.5, 4),
+								style.Gap(6),
+								style.Align(style.Center),
+								style.Radius(5),
+								style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								if props.OnToggle != nil {
+									props.OnToggle()
+								}
+								if pv.Kind == ToolPreviewSubagent && props.ThreadID != "" && props.OnOpenSubagent != nil {
+									props.OnOpenSubagent(props.ThreadID)
+								}
+							}).
+							Children(func() {
+								design.Icon(iconName, 13, iconCol)
+								if verb != "" {
+									verbCol := p.Ink
+									if pv.Failed {
+										verbCol = p.Muted
+									}
+									design.Text(verb, design.RoleMuted, p, style.TextColor(verbCol), style.SingleLine(true))
+								}
+								headFont := design.DefaultTypography.Mono
+								if pv.Kind == ToolPreviewWeb || pv.Kind == ToolPreviewTodo || pv.Kind == ToolPreviewSubagent || (pv.Kind == ToolPreviewBash && pv.Description != "") {
+									headFont = design.DefaultTypography.Sans
+								}
+								headCol := p.Muted
 								if pv.Failed {
-									verbCol = p.Muted
+									headCol = p.Faint
 								}
-								design.Text(verb, design.RoleMuted, p, style.TextColor(verbCol), style.SingleLine(true))
-							}
-							headFont := design.DefaultTypography.Mono
-							if pv.Kind == ToolPreviewWeb || pv.Kind == ToolPreviewTodo || pv.Kind == ToolPreviewSubagent || (pv.Kind == ToolPreviewBash && pv.Description != "") {
-								headFont = design.DefaultTypography.Sans
-							}
-							headCol := p.Muted
-							if pv.Failed {
-								headCol = p.Faint
-							}
-							myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
-								if headline != "" {
-									displayHeadline := TruncateRunes(headline, 64)
-									if pv.Kind == ToolPreviewRead || pv.Kind == ToolPreviewEdit {
-										displayHeadline = MiddleTruncatePath(headline, 64)
+								myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
+									if headline != "" {
+										displayHeadline := TruncateRunes(headline, 64)
+										if pv.Kind == ToolPreviewRead || pv.Kind == ToolPreviewEdit {
+											rawPath := headline
+											if pv.FilePath != "" {
+												rawPath = pv.FilePath
+											}
+											displayHeadline = MiddleTruncatePath(RelativizeWorkspacePath(rawPath, props.WorkspaceRoot), 64)
+										}
+										if props.Running {
+											shimmerAttr := toolTreeMono12Shimmer
+											if headFont == design.DefaultTypography.Sans {
+												shimmerAttr = toolTreeSans12Shimmer
+											}
+											agentShimmerText(displayHeadline, shimmerAttr, headCol, p.Ink, true)
+										} else {
+											myui.Text(displayHeadline).Style(
+												style.Font(headFont),
+												style.FontSize(12),
+												style.TextColor(headCol),
+												style.SingleLine(true),
+											)
+										}
 									}
-									myui.Text(displayHeadline).Style(
-										style.Font(headFont),
-										style.FontSize(12),
-										style.TextColor(headCol),
-										style.SingleLine(true),
-									)
-								}
+								})
+
+								myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
+									RenderToolHeaderChips(p, pv, props.Zh)
+									if props.DurationMs >= 2000 {
+										if dur := FormatDurationLocale(props.DurationMs, props.Zh); dur != "" {
+											design.Text(dur, design.RoleCaption, p, style.SingleLine(true))
+										}
+									}
+									if props.Running {
+										design.Text(locales.ChatRunning(), design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
+									} else if props.Denied {
+										design.Icon("lock", 11.5, p.WarnInk)
+										design.Text(locales.ChatDenied(), design.RoleCaption, p, style.TextColor(p.WarnInk), style.SingleLine(true))
+									} else if pv.Failed {
+										design.Icon("warn", 11.5, p.Berry)
+									}
+								})
 							})
 
-							myui.Row().Style(style.Align(style.Center), style.Gap(5), style.NoShrink(true)).Children(func() {
-								RenderToolHeaderChips(p, pv, props.Zh)
-								if props.DurationMs >= 2000 {
-									if dur := FormatDurationLocale(props.DurationMs, props.Zh); dur != "" {
-										design.Text(dur, design.RoleCaption, p, style.SingleLine(true))
-									}
-								}
-								if props.Running {
-									design.Text(locales.ChatRunning(), design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
-								} else if props.Denied {
-									design.Icon("lock", 11.5, p.WarnInk)
-									design.Text(locales.ChatDenied(), design.RoleCaption, p, style.TextColor(p.WarnInk), style.SingleLine(true))
-								} else if pv.Failed {
-									design.Icon("warn", 11.5, p.Berry)
-								}
-							})
-						})
+						renderToolQuickActions(p, props.Seq, pv, props.HasWorkspace, props.Spine.Enabled || props.Embedded, props.OnOpenFile, props.OnOpenDiff, props.ThreadID, props.OnOpenSubagent)
+					})
 
-					if pv.FilePath != "" && props.HasWorkspace {
-						fp := pv.FilePath
-						if !pv.IsDelete && props.OnOpenFile != nil {
-							design.CompactIconButton("file", locales.ChatOpenFile(), design.CompactToneDefault, p).
-								Label(fmt.Sprintf("chat-tool-open-file-%d", props.Seq)).
-								OnClick(func() { props.OnOpenFile(fp) })
-						}
-						if pv.Kind == ToolPreviewEdit && props.OnOpenDiff != nil {
-							design.CompactIconButton("diff", locales.ChatOpenDiff(), design.CompactToneDefault, p).
-								Label(fmt.Sprintf("chat-tool-open-diff-%d", props.Seq)).
-								OnClick(func() { props.OnOpenDiff(fp) })
-						}
-					}
-					if pv.Kind == ToolPreviewSubagent && props.ThreadID != "" && props.OnOpenSubagent != nil {
-						tid := props.ThreadID
-						design.CompactIconButton("log", locales.ChatSubagentTranscript(), design.CompactToneDefault, p).
-							Label(fmt.Sprintf("chat-subagent-open-%d", props.Seq)).
-							OnClick(func() { props.OnOpenSubagent(tid) })
-					}
-				})
+				if open {
+					ToolPreviewBody(p, props)
+				}
 
-			if open {
-				ToolPreviewBody(p, props)
-			}
+				if props.RenderChildToolRows != nil {
+					props.RenderChildToolRows()
+				}
+			})
+	}
 
-			if props.RenderChildToolRows != nil {
-				props.RenderChildToolRows()
-			}
-		})
+	if props.Spine.Enabled {
+		myui.Row().
+			Style(style.Width(style.Percent(100)), style.Align(style.Stretch), style.Overflow(style.Clip)).
+			Children(func() {
+				renderToolBranchGutter(p, props.Spine, pv.Kind, props.Running, pv.Failed, props.Denied)
+				renderBody()
+			})
+		return
+	}
+	if props.Embedded {
+		myui.Row().
+			Style(style.Width(style.Percent(100)), style.Align(style.Stretch), style.PaddingLeft(6), style.Overflow(style.Clip)).
+			Children(func() {
+				renderSubBranchGutter(p, props.Spine.ConnectBelow, props.Running, pv.Failed)
+				renderBody()
+			})
+		return
+	}
+	renderBody()
 }
 
 func renderToolMetaChip(p design.Palette, text string, mono bool, fg, bg style.Color) {
@@ -317,55 +351,16 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 
 			case ToolPreviewSearch:
 				hasRich = true
-				myui.Row().Style(style.Wrap(true), style.Align(style.Center), style.Gap(6)).Children(func() {
-					if pv.Subtitle != "" {
-						renderToolMetaChip(p, locales.ChatPattern()+pv.Subtitle, true, p.Ink, p.Side)
-					}
-					if pv.SearchDir != "" {
-						renderToolMetaChip(p, "dir: "+pv.SearchDir, true, p.Muted, p.Side)
-					}
-					if pv.SearchGlob != "" {
-						renderToolMetaChip(p, "glob: "+pv.SearchGlob, true, p.Muted, p.Side)
-					}
-				})
-				if len(pv.SearchGroups) > 0 {
-					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-						for _, grp := range pv.SearchGroups {
-							g := grp
-							myui.Column().
-								Style(style.Width(style.Percent(100)), style.Radius(6), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip)).
-								Children(func() {
-									myui.ButtonBase().
-										Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6), style.Padding(5, 8, 5, 8), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-										OnClick(func() {
-											if props.HasWorkspace && props.OnOpenFile != nil {
-												props.OnOpenFile(g.FilePath)
-											}
-										}).
-										Children(func() {
-											design.FileIcon(g.FilePath, false, false, 12.5, p)
-											design.Text(g.FilePath, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-											if len(g.Matches) > 0 {
-												myui.Textf("%d", len(g.Matches)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
-											}
-										})
-									if len(g.Matches) > 0 {
-										myui.Column().
-											Style(style.Width(style.Percent(100)), style.Padding(4, 8, 6, 8), style.Gap(3), style.Background(p.Page), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line)).
-											Children(func() {
-												for _, m := range g.Matches {
-													myui.Row().Style(style.Gap(8), style.Align(style.Start), style.Width(style.Percent(100))).Children(func() {
-														if m.Line > 0 {
-															myui.Textf("L%d", m.Line).Style(style.Width(36), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-														}
-														design.Text(TruncateRunes(m.Text, 120), design.RoleCode, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
-													})
-												}
-											})
-									}
-								})
-						}
-					})
+				if pv.Subtitle != "" || pv.SearchDir != "" || pv.SearchGlob != "" || len(pv.SearchGroups) > 0 {
+					SearchSourceList(SearchSourceListProps{
+						Query:        pv.Subtitle,
+						Dir:          pv.SearchDir,
+						Glob:         pv.SearchGlob,
+						CodeGroups:   pv.SearchGroups,
+						HasWorkspace: props.HasWorkspace,
+						OnOpenFile:   props.OnOpenFile,
+						LabelPrefix:  fmt.Sprintf("chat-tool-search-%d", props.Seq),
+					}, p)
 				} else if pv.Output != "" {
 					design.Text(TruncateRunes(pv.Output, 600), design.RoleCode, p, style.TextColor(p.Muted))
 				}
@@ -373,32 +368,20 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 			case ToolPreviewWeb:
 				hasRich = true
 				if len(pv.WebSources) > 0 {
-					myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
-						for idx, src := range pv.WebSources {
-							item := src
-							myui.ButtonBase().
-								Style(style.Direction(style.Vertical), style.Width(style.Percent(100)), style.Padding(7, 10, 7, 10), style.Gap(3), style.Radius(7), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
-								OnClick(func() {
-									if item.URL != "" {
-										if props.OnOpenURL != nil {
-											props.OnOpenURL(item.URL)
-										} else if c := myui.Current(); c != nil {
-											c.OpenURL(item.URL)
-										}
-									}
-								}).
-								Children(func() {
-									myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-										renderToolMetaChip(p, fmt.Sprintf("%d", idx+1), true, p.Muted, p.Page)
-										design.Text(item.Title, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-										myui.Text(item.Domain).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
-									})
-									if item.Snippet != "" {
-										design.Text(item.Snippet, design.RoleMuted, p, style.FixedLineHeight(17))
-									}
-								})
-						}
-					})
+					sources := make([]SearchSourceItem, 0, len(pv.WebSources))
+					for _, src := range pv.WebSources {
+						sources = append(sources, SearchSourceItem{
+							Title:   src.Title,
+							Domain:  src.Domain,
+							Snippet: src.Snippet,
+							URL:     src.URL,
+						})
+					}
+					SearchSourceList(SearchSourceListProps{
+						Sources:     sources,
+						OnOpenURL:   props.OnOpenURL,
+						LabelPrefix: fmt.Sprintf("chat-tool-web-%d", props.Seq),
+					}, p)
 				} else if pv.Output != "" {
 					design.Text(TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
 				}
@@ -452,79 +435,39 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 		})
 }
 
-func renderBashToolCard(p design.Palette, props ToolCallRowProps) {
+func renderBashToolCard(p design.Palette, props ToolUseBarProps) {
 	pv := props.Preview
-	rawCmd := strings.TrimRight(pv.Command, "\n")
-	cleanedOut := strings.TrimRight(StripANSI(pv.Output), "\n")
-	if rawCmd == "" && cleanedOut == "" {
-		return
+	if testRes, ok := ParseTestRunOutput(pv.Command, pv.Output); ok {
+		if props.HasWorkspace && props.OnOpenFile != nil {
+			testRes.OnOpenTest = func(ft FailedTest) {
+				if ft.File != "" {
+					props.OnOpenFile(ft.File)
+				}
+			}
+		}
+		TestResultCard(testRes, p)
 	}
-
-	myui.Column().
-		Label(fmt.Sprintf("chat-tool-bash-%d", props.Seq)).
-		Style(
-			style.Width(style.Percent(100)),
-			style.Radius(design.DefaultRadii.LG),
-			style.Background(p.CodeBg),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
-			style.Overflow(style.Clip),
-		).
-		Children(func() {
-			if rawCmd != "" {
-				lines := widgets.ShikiHighlight("bash", rawCmd, p.Dark)
-				if len(lines) == 0 {
-					lines = widgets.PlainCodeLines(rawCmd, p.CodeInk)
-				}
-				myui.Column().
-					Style(style.Width(style.Percent(100)), style.Padding(8, 10, 8, 12), style.Gap(4), style.Background(p.CodeBg)).
-					Children(func() {
-						if pv.Cwd != "" {
-							myui.Text(pv.Cwd).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(10.5),
-								style.TextColor(p.Faint),
-								style.SingleLine(true),
-							)
-						}
-						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(8)).Children(func() {
-							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
-								for _, l := range lines {
-									renderHighlightedCodeLine(p, l)
-								}
-							})
-							if props.OnCopyText != nil {
-								cmd := rawCmd
-								design.CompactIconButton("copy", locales.ChatCopy(), design.CompactToneDefault, p).
-									Label(fmt.Sprintf("chat-tool-cmd-copy-%d", props.Seq)).
-									OnClick(func() { props.OnCopyText(cmd) })
-							}
-						})
-					})
-			}
-
-			if cleanedOut != "" {
-				bg, fg := p.Page, p.Muted
-				if pv.Failed {
-					bg, fg = p.BadSoft, p.Berry
-				}
-				outAttrs := []style.Attr{
-					style.Width(style.Percent(100)),
-					style.Padding(8, 10, 8, 12),
-					style.Gap(6),
-					style.Background(bg),
-				}
-				if rawCmd != "" {
-					outAttrs = append(outAttrs, style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line))
-				}
-				if props.OutputExpanded {
-					outAttrs = append(outAttrs, style.MaxHeight(320), style.Overflow(style.Scroll))
-				}
-				myui.Column().Style(outAttrs...).Children(func() {
-					renderToolOutputContent(p, props, cleanedOut, fg, 1200)
-				})
-			}
-		})
+	CommandRunCard(CommandRunCardProps{
+		Label:          fmt.Sprintf("chat-tool-bash-%d", props.Seq),
+		CmdCopyLabel:   fmt.Sprintf("chat-tool-cmd-copy-%d", props.Seq),
+		OutCopyLabel:   fmt.Sprintf("chat-tool-out-copy-%d", props.Seq),
+		OutExpandLabel: fmt.Sprintf("chat-tool-out-expand-%d", props.Seq),
+		LocsSeq:        props.Seq,
+		Command:        pv.Command,
+		Cwd:            pv.Cwd,
+		Output:         pv.Output,
+		Failed:         pv.Failed,
+		Running:        props.Running,
+		HasWorkspace:   props.HasWorkspace,
+		OutputExpanded: props.OutputExpanded,
+		OutputCopied:   props.OutputCopied,
+		PreviewLimit:   1200,
+		Zh:             props.Zh,
+		OnCopyCommand:  props.OnCopyText,
+		OnCopyOutput:   props.OnCopyOutput,
+		OnToggleOutput: props.OnToggleOutput,
+		OnOpenFile:     props.OnOpenFile,
+	}, p)
 }
 
 func renderHighlightedCodeLine(p design.Palette, l widgets.CodeLine) {

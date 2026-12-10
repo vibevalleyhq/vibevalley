@@ -240,6 +240,31 @@ func MiddleTruncatePath(path string, maxRunes int) string {
 	return string(r[:headBudget]) + "…/" + base
 }
 
+// RelativizeWorkspacePath strips workspaceRoot from rawPath for cleaner display while preserving
+// external paths, relative paths, and non-matching prefixes intact.
+func RelativizeWorkspacePath(rawPath, workspaceRoot string) string {
+	cleaned := strings.TrimSpace(rawPath)
+	cleaned = strings.TrimPrefix(cleaned, "file://")
+	root := strings.TrimSpace(workspaceRoot)
+	if cleaned == "" || root == "" {
+		return cleaned
+	}
+	normPath := filepath.ToSlash(filepath.Clean(cleaned))
+	normRoot := strings.TrimRight(filepath.ToSlash(filepath.Clean(root)), "/")
+	if normRoot == "" {
+		return cleaned
+	}
+	if normPath == normRoot {
+		return filepath.Base(normRoot)
+	}
+	if rel, ok := strings.CutPrefix(normPath, normRoot+"/"); ok {
+		if rel != "" && !strings.HasPrefix(rel, "..") {
+			return rel
+		}
+	}
+	return cleaned
+}
+
 // PrepareSafeDisplayText safely wraps unbroken plain ASCII tokens >72 runes while
 // preserving Markdown links, URLs, paths, inline code, fenced code blocks, and CJK prose.
 func PrepareSafeDisplayText(raw string, maxLines int, expanded bool) (string, int, bool) {

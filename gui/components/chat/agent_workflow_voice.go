@@ -268,10 +268,10 @@ func ConfirmationCard(props ConfirmationCardProps, p design.Palette) myui.Elemen
 }
 
 // ---------------------------------------------------------------------------
-// CheckpointMarker
+// CheckpointBar + CheckpointMarker
 // ---------------------------------------------------------------------------
 
-// CheckpointScope selects what CheckpointMarker restores.
+// CheckpointScope selects what CheckpointBar / CheckpointMarker restores.
 type CheckpointScope string
 
 const (
@@ -280,7 +280,30 @@ const (
 	CheckpointBoth CheckpointScope = "both"
 )
 
-// CheckpointMarkerProps configures the R2 CheckpointMarker timeline rule.
+// CheckpointBarKind selects whether CheckpointBar renders a checkpoint or context-compaction divider.
+type CheckpointBarKind string
+
+const (
+	CheckpointBarCheckpoint CheckpointBarKind = "checkpoint"
+	CheckpointBarCompacted  CheckpointBarKind = "compacted"
+)
+
+// CheckpointBarProps configures CheckpointBar: a horizontal timeline checkpoint & context-compaction
+// divider with icon, summary/saved-tokens pill, timestamp, and hover-revealed Restore action(s).
+type CheckpointBarProps struct {
+	Kind         CheckpointBarKind
+	Title        string
+	Summary      string
+	Time         string
+	RestoreLabel string
+	OnRestore    func(CheckpointScope)
+	// ShowScopeActions renders all three Restore code / chat / both buttons (used by CheckpointMarker).
+	ShowScopeActions bool
+	// TestLabel overrides the default "checkpoint-bar" element label.
+	TestLabel string
+}
+
+// CheckpointMarkerProps configures the legacy CheckpointMarker timeline rule (forwarded to CheckpointBar).
 type CheckpointMarkerProps struct {
 	// Title replaces the default "Checkpoint" word.
 	Title string
@@ -289,43 +312,104 @@ type CheckpointMarkerProps struct {
 	OnRestore func(CheckpointScope)
 }
 
-var agentFlowRestoreActions = [...]struct {
-	scope CheckpointScope
-	label string
-}{{CheckpointCode, "Restore code"}, {CheckpointChat, "Restore chat"}, {CheckpointBoth, "Restore both"}}
+var (
+	agentFlowRestoreActions = [...]struct {
+		scope CheckpointScope
+		label string
+	}{{CheckpointCode, "Restore code"}, {CheckpointChat, "Restore chat"}, {CheckpointBoth, "Restore both"}}
 
-// CheckpointMarker draws a thin horizontal rule with a flag and restore actions that brighten on hover or focus.
-func CheckpointMarker(props CheckpointMarkerProps, p design.Palette) myui.Element {
+	checkpointBarRow = style.Of(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Align(style.Center),
+		style.Gap(8),
+		style.PaddingY(4),
+	)
+	checkpointBarActions = style.Of(
+		style.Gap(2),
+		style.NoShrink(true),
+		style.Opacity(0.4),
+		style.GroupHover(style.Opacity(1)),
+		style.FocusWithin(style.Opacity(1)),
+	)
+	checkpointBarSummaryPill = style.Of(
+		style.Padding(1, 7, 1, 7),
+		style.Radius(design.DefaultRadii.Full),
+		style.BorderWidth(1),
+		style.NoShrink(true),
+	)
+)
+
+// CheckpointBar renders a horizontal timeline checkpoint or context-compaction divider with icon,
+// optional summary/saved-tokens pill, timestamp, and hover-revealed Restore button(s).
+func CheckpointBar(props CheckpointBarProps, p design.Palette) myui.Element {
 	title := props.Title
 	if title == "" {
-		title = "Checkpoint"
+		if props.Kind == CheckpointBarCompacted {
+			title = "Context compacted"
+		} else {
+			title = "Checkpoint"
+		}
 	}
 	if props.Time != "" {
 		title += " · " + props.Time
 	}
+	elemLabel := props.TestLabel
+	if elemLabel == "" {
+		elemLabel = "checkpoint-bar"
+	}
 	rule := func() {
 		myui.Box().Style(style.Grow(1), style.MinWidth(12), style.Height(1), style.Background(p.Line))
 	}
-	return myui.Row().Group().Label("checkpoint-marker").Style(
-		style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(8), style.PaddingY(4),
-	).Children(func() {
+	return myui.Row().Group().Label(elemLabel).BaseStyle(checkpointBarRow).Children(func() {
 		rule()
-		agentFlowGlyph("flag", 12, p.Faint, false)
+		if props.Kind == CheckpointBarCompacted {
+			design.Icon("collapse", 12, p.Faint)
+		} else {
+			agentFlowGlyph("flag", 12, p.Faint, false)
+		}
 		myui.Text(title).Style(agentCaptionAttrs, style.TextColor(p.Muted), style.NoShrink(true))
-		myui.Row().Style(
-			style.Gap(2), style.NoShrink(true), style.Opacity(0.4),
-			style.GroupHover(style.Opacity(1)), style.FocusWithin(style.Opacity(1)),
-		).Children(func() {
-			for _, a := range agentFlowRestoreActions {
-				sc := a.scope
-				b := design.Button(a.label, design.ButtonOptions{Tone: design.ButtonGhost, Size: design.ControlSizeSM}, p).Label("checkpoint-restore-" + string(sc))
-				if props.OnRestore != nil {
-					b.OnClick(func() { props.OnRestore(sc) })
+		if props.Summary != "" {
+			myui.Box().BaseStyle(checkpointBarSummaryPill, style.Background(p.Side), style.BorderColor(p.Line)).Children(func() {
+				myui.Text(props.Summary).Style(agentCaptionAttrs, style.TextColor(p.Faint))
+			})
+		}
+		if props.ShowScopeActions {
+			myui.Row().BaseStyle(checkpointBarActions).Children(func() {
+				for _, a := range agentFlowRestoreActions {
+					sc := a.scope
+					b := design.Button(a.label, design.ButtonOptions{Tone: design.ButtonGhost, Size: design.ControlSizeSM}, p).Label("checkpoint-restore-" + string(sc))
+					if props.OnRestore != nil {
+						b.OnClick(func() { props.OnRestore(sc) })
+					}
 				}
+			})
+		} else if props.OnRestore != nil {
+			restoreLbl := props.RestoreLabel
+			if restoreLbl == "" {
+				restoreLbl = "Restore"
 			}
-		})
+			myui.Row().BaseStyle(checkpointBarActions).Children(func() {
+				design.Button(restoreLbl, design.ButtonOptions{Tone: design.ButtonGhost, Size: design.ControlSizeSM, LeadingIcon: "retry"}, p).
+					Label("checkpoint-bar-restore").
+					OnClick(func() { props.OnRestore(CheckpointBoth) })
+			})
+		}
 		rule()
 	})
+}
+
+// CheckpointMarker forwards to CheckpointBar while preserving the legacy "checkpoint-marker" label
+// and three-scope restore buttons.
+func CheckpointMarker(props CheckpointMarkerProps, p design.Palette) myui.Element {
+	return CheckpointBar(CheckpointBarProps{
+		Kind:             CheckpointBarCheckpoint,
+		Title:            props.Title,
+		Time:             props.Time,
+		OnRestore:        props.OnRestore,
+		ShowScopeActions: true,
+		TestLabel:        "checkpoint-marker",
+	}, p)
 }
 
 // ---------------------------------------------------------------------------

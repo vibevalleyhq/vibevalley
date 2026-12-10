@@ -9,8 +9,11 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-// ThinkingMode selects the visual indicator style for AgentThinking.
+// ThinkingMode selects the visual indicator style for AgentLoading / AgentThinking.
 type ThinkingMode string
+
+// AgentLoadingMode is the canonical alias for ThinkingMode.
+type AgentLoadingMode = ThinkingMode
 
 const (
 	ThinkingWave     ThinkingMode = "wave"
@@ -18,9 +21,29 @@ const (
 	ThinkingStars    ThinkingMode = "stars"
 	ThinkingInfinity ThinkingMode = "infinity"
 	ThinkingTimer    ThinkingMode = "timer"
+
+	AgentLoadingWave     AgentLoadingMode = ThinkingWave
+	AgentLoadingSpin     AgentLoadingMode = ThinkingSpin
+	AgentLoadingStars    AgentLoadingMode = ThinkingStars
+	AgentLoadingInfinity AgentLoadingMode = ThinkingInfinity
+	AgentLoadingTimer    AgentLoadingMode = ThinkingTimer
 )
 
-// AgentThinkingProps configures the frameless R2 AgentThinking status line.
+// AgentLoadingProps configures the canonical AgentLoading live indicator, converging
+// AgentThinking, ComposerLoader strip, and feed working indicator.
+type AgentLoadingProps struct {
+	Mode       AgentLoadingMode
+	Label      string
+	Stage      string
+	Detail     string
+	ElapsedSec int
+	Active     bool
+	// TestLabel overrides the default "agent-loading-<mode>" label (e.g. "chat-working-indicator").
+	TestLabel string
+	OnCancel  func()
+}
+
+// AgentThinkingProps configures the frameless AgentThinking status line (forwarded to AgentLoading).
 type AgentThinkingProps struct {
 	Mode       ThinkingMode
 	Label      string
@@ -120,12 +143,18 @@ var (
 		style.Wrap(true),
 		style.Gap(4),
 	)
+	agentLoadingRow = style.Of(
+		style.Gap(8),
+		style.Align(style.Center),
+		style.MinWidth(0),
+	)
 )
 
-// AgentThinking renders a frameless agent reasoning line: a GPU glyph (wave, spin, stars,
-// infinity or timer), a traveling text shimmer and a tabular 0:14 timer.
+// AgentLoading renders a frameless live loading indicator supporting Wave, Spin, Stars, Infinity,
+// and Timer modes with p.Water active glyph motion, agentShimmerText, optional stage badge,
+// tabular 0:14 elapsed timer, and configurable TestLabel (e.g. "chat-working-indicator").
 // Honors design.MotionDisabled().
-func AgentThinking(props AgentThinkingProps, p design.Palette) myui.Element {
+func AgentLoading(props AgentLoadingProps, p design.Palette) myui.Element {
 	mode := props.Mode
 	if mode == "" {
 		mode = ThinkingWave
@@ -134,13 +163,16 @@ func AgentThinking(props AgentThinkingProps, p design.Palette) myui.Element {
 	if label == "" {
 		label = "Thinking…"
 	}
-	return myui.Row().Role(myui.RoleStatus).Label("agent-thinking-"+string(mode)).Style(
-		style.Gap(8),
-		style.Align(style.Center),
-		style.MinWidth(0),
-	).Children(func() {
+	elemLabel := props.TestLabel
+	if elemLabel == "" {
+		elemLabel = "agent-loading-" + string(mode)
+	}
+	return myui.Row().Role(myui.RoleStatus).Label(elemLabel).BaseStyle(agentLoadingRow).Children(func() {
 		agentThinkingGlyph(mode, props.Active, p)
 		agentShimmerText(label, agentLabelAttrs, p.Muted, p.Ink, props.Active)
+		if props.Stage != "" {
+			design.Tag(props.Stage, design.TagToneInfo, p)
+		}
 		if props.Detail != "" {
 			agentCaption(props.Detail, p.Faint).Style(style.MinWidth(0))
 		}
@@ -150,7 +182,28 @@ func AgentThinking(props AgentThinkingProps, p design.Palette) myui.Element {
 				style.NoShrink(true), agentMonoAttrs, style.TextColor(p.Faint),
 			)
 		}
+		if props.OnCancel != nil {
+			design.CompactIconButton("stop", "Cancel", design.CompactToneDefault, p).
+				Label("agent-loading-cancel").
+				OnClick(props.OnCancel)
+		}
 	})
+}
+
+// AgentThinking forwards to AgentLoading while preserving the legacy "agent-thinking-<mode>" label.
+func AgentThinking(props AgentThinkingProps, p design.Palette) myui.Element {
+	mode := props.Mode
+	if mode == "" {
+		mode = ThinkingWave
+	}
+	return AgentLoading(AgentLoadingProps{
+		Mode:       mode,
+		Label:      props.Label,
+		Detail:     props.Detail,
+		ElapsedSec: props.ElapsedSec,
+		Active:     props.Active,
+		TestLabel:  "agent-thinking-" + string(mode),
+	}, p)
 }
 
 // ReasoningBlock renders the model's reasoning: open with a shimmering "Thinking…" header while
@@ -189,8 +242,12 @@ func ReasoningBlock(props ReasoningBlockProps, p design.Palette) myui.Element {
 			}
 		})
 		myui.Show(exp, func() {
+			ruleCol := p.Line
+			if props.Streaming {
+				ruleCol = p.Water.Alpha(0.55)
+			}
 			myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(10)).Children(func() {
-				myui.Box().Style(style.Width(2), style.NoShrink(true), style.Background(p.Line), style.Radius(1))
+				myui.Box().Style(style.Width(2), style.NoShrink(true), style.Background(ruleCol), style.Radius(1))
 				myui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 					switch {
 					case props.Body != nil:
