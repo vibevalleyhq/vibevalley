@@ -14,8 +14,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
+	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
 	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
 	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
@@ -32,7 +35,7 @@ type TestOverrides struct {
 	Clock            core.Clock
 	VoicePort        svcvoice.LiveVoicePort
 	FakeRuntime      *servertest.FakeRuntime
-	ConnectorOptions *domains.ConnectorOptions
+	ConnectorOptions *svcconnector.ConnectorOptions
 	SkipHomeLock     bool
 }
 
@@ -220,10 +223,16 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
 	}
 	issueSvc := domains.OpenIssue(ctx, store)
-	channelSvc := domains.OpenChannel(ctx, store)
-	channelSvc.SetUserService(userSvc)
+	channelSvc := svcchannel.Open(ctx, svcchannel.Deps{
+		ChannelRepo:   sqlSvc.Channel,
+		UserRepo:      sqlSvc.User,
+		BeginTx:       sqlSvc.BeginTx,
+		Clock:         clock,
+		ResolveHandle: userSvc.ResolveHandle,
+		SyncSlices:    store.SyncSlices,
+	})
 	issueSvc.SetRepoLister(repoSvc.List)
-	connOpts := domains.DefaultConnectorOptions()
+	connOpts := svcconnector.DefaultConnectorOptions()
 	if cfg.WeixinBaseURL != "" {
 		connOpts.WeixinBaseURL = cfg.WeixinBaseURL
 	}
@@ -233,8 +242,14 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			connOpts.WeixinBaseURL = cfg.WeixinBaseURL
 		}
 	}
-	connectorSvc := domains.OpenConnectorWithOptions(ctx, store, connOpts)
-	connectorSvc.SetOutboxSettingsProvider(settingSvc.ConnectorOutboxSettings)
+	connectorSvc := svcconnector.New(svcconnector.Deps{
+		Repo:           sqlSvc.Connector,
+		Clock:          clock,
+		Tasks:          tasks,
+		Options:        connOpts,
+		OutboxSettings: settingSvc.ConnectorOutboxSettings,
+		SyncSlices:     store.SyncSlices,
+	})
 	cronSvc := svccron.New(svccron.Deps{
 		Repo:       sqlSvc.Cron,
 		Clock:      clock,
@@ -265,8 +280,16 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	agentSvc := domains.OpenAgent(ctx, store, settingSvc, fakeRT)
 	noteSvc := domains.OpenNote(ctx, store)
 	noteSvc.SetIssueService(issueSvc)
-	mediaSvc := domains.OpenMedia(ctx, store)
-	mediaSvc.SetNoteService(noteSvc)
+	mediaSvc := svcmedia.New(svcmedia.Deps{
+		MediaRepo:      sqlSvc.Media,
+		StorageRepo:    sqlSvc.Storage,
+		Storage:        backend,
+		Clock:          clock,
+		Home:           cfg.Home,
+		SyncSlices:     store.SyncSlices,
+		OpenNoteCover:  noteSvc.OpenCover,
+		ExportNoteHTML: noteSvc.ExportHTMLContent,
+	})
 	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
 		Home:             cfg.Home,
 		Store:            sqlSvc,

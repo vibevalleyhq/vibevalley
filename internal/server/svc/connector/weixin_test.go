@@ -1,4 +1,4 @@
-package domains
+package connector
 
 import (
 	"context"
@@ -6,15 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/feed"
-	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -124,7 +121,6 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 	clock := core.NewManualClock(1_735_000_000_000)
 	tasks := core.NewTaskGroup(ctx)
 	t.Cleanup(func() { tasks.Shutdown(2 * time.Second) })
-	st := NewStore(sqlSvc, clock, home, filepath.Join(home, "work"), "0.9.0-test", feed.NewStateFeed(), storage.NewMemoryBackend(clock), tasks)
 
 	type capturedSend struct {
 		Auth         string
@@ -241,23 +237,28 @@ func TestWeixinConnectorEndToEndMockILink(t *testing.T) {
 
 	changeCh := make(chan struct{}, 32)
 	host := &fakeConnectorHost{channels: map[string]string{"general": "general", "ch-eng": "engineering"}}
-	svc := OpenConnectorWithOptions(ctx, st, ConnectorOptions{
-		WeixinBaseURL: srv.URL,
-		Moment:        250 * time.Millisecond,
-		Reconnect:     40 * time.Millisecond,
-		RetryFirst:    40 * time.Millisecond,
-		RetryMost:     160 * time.Millisecond,
-		OutboxPoll:    120 * time.Millisecond,
-	})
-	svc.SetHost(host)
-	st.Feed.BindFlusher(func(_ context.Context, mask protocol.SliceMask) {
-		if mask&protocol.SliceMaskCollab == 0 {
-			return
-		}
-		select {
-		case changeCh <- struct{}{}:
-		default:
-		}
+	svc := New(Deps{
+		Repo:  sqlSvc.Connector,
+		Clock: clock,
+		Tasks: tasks,
+		Options: ConnectorOptions{
+			WeixinBaseURL: srv.URL,
+			Moment:        250 * time.Millisecond,
+			Reconnect:     40 * time.Millisecond,
+			RetryFirst:    40 * time.Millisecond,
+			RetryMost:     160 * time.Millisecond,
+			OutboxPoll:    120 * time.Millisecond,
+		},
+		Host: host,
+		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
+			if mask&protocol.SliceMaskCollab == 0 {
+				return
+			}
+			select {
+			case changeCh <- struct{}{}:
+			default:
+			}
+		},
 	})
 	defer svc.Close()
 

@@ -1,0 +1,110 @@
+package media
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"io"
+	"testing"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/storage"
+	"vibevalley.dev/vibevalley/internal/store"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
+)
+
+func TestMediaServiceIsolatedCASInputsJobsAndLibrary(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	sqlSvc, err := store.OpenService(ctx, home)
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = sqlSvc.Close() })
+
+	clk := kitcore.NewManualClock(1_735_000_000_000)
+	var synced protocol.SliceMask
+	svc := New(Deps{
+		MediaRepo:   sqlSvc.Media,
+		StorageRepo: sqlSvc.Storage,
+		Storage:     storage.NewMemoryBackend(clk),
+		Clock:       clk,
+		Home:        home,
+		SyncSlices: func(_ context.Context, mask protocol.SliceMask) {
+			synced |= mask
+		},
+	})
+
+	// 1. CAS attachment deduplication + readback.
+	raw := []byte("hello isolated media service")
+	b64 := base64.StdEncoding.EncodeToString(raw)
+	att1, apiErr := svc.AttachmentCreate(ctx, protocol.AttachmentUpload{
+		Name: "hello.txt",
+		Type: "text/plain",
+		Data: b64,
+	})
+	if apiErr != nil {
+		t.Fatalf("attachment create 1: %v", apiErr)
+	}
+	att2, apiErr := svc.AttachmentCreate(ctx, protocol.AttachmentUpload{
+		Name: "hello-dup.txt",
+		Type: "text/plain",
+		Data: b64,
+	})
+	if apiErr != nil || att2.Id != att1.Id {
+		t.Fatalf("expected CAS dedup id=%s, got %s err=%v", att1.Id, att2.Id, apiErr)
+	}
+	mf, apiErr := svc.OpenAttachment(ctx, att1.Id)
+	if apiErr != nil {
+		t.Fatalf("open attachment: %v", apiErr)
+	}
+	rc, err := mf.Open()
+	if err != nil {
+		t.Fatalf("open reader: %v", err)
+	}
+	gotBytes, _ := io.ReadAll(rc)
+	_ = rc.Close()
+	if !bytes.Equal(gotBytes, raw) {
+		t.Fatalf("attachment payload mismatch: got %q", string(gotBytes))
+	}
+
+	// 2. Media input upload + jobs + SliceMaskOps sync + library.
+	inp, apiErr := svc.InputCreate(ctx, protocol.MediaInputRequest{
+		Kind: protocol.MediaInputKindAudio,
+		Name: "clip.wav",
+		Mime: "audio/wav",
+		Size: 12,
+	})
+	if apiErr != nil {
+		t.Fatalf("input create: %v", apiErr)
+	}
+	if _, apiErr := svc.UploadMediaInput(ctx, inp.Id, "audio/wav", bytes.NewReader([]byte("RIFF0000WAVE"))); apiErr != nil {
+		t.Fatalf("upload input: %v", apiErr)
+	}
+	synced = 0
+	job, apiErr := svc.SpeechCreate(ctx, protocol.MediaSpeechRequest{
+		Text:       "Good morning!",
+		Voice:      "narrator",
+		Format:     protocol.MediaAudioFormatMp3,
+		Connection: "moss",
+		Revision:   1,
+	})
+	if apiErr != nil {
+		t.Fatalf("speech create: %v", apiErr)
+	}
+	if synced&protocol.SliceMaskOps == 0 {
+		t.Fatalf("expected SpeechCreate to sync SliceMaskOps")
+	}
+	if _, summary := svc.OpsSnapshot(ctx); summary.ActiveCount < 1 {
+		t.Fatalf("expected ActiveCount >= 1, got %+v", summary)
+	}
+	if _, apiErr := svc.JobRelease(ctx, job.Id); apiErr != nil {
+		t.Fatalf("job release: %v", apiErr)
+	}
+	if _, apiErr := svc.LibraryAdd(ctx, protocol.LibraryAddRequest{Attachment: &att1.Id}); apiErr != nil {
+		t.Fatalf("library add: %v", apiErr)
+	}
+	if len(svc.LibraryList(ctx, protocol.LibraryListRequest{})) != 1 {
+		t.Fatalf("expected 1 library item")
+	}
+}

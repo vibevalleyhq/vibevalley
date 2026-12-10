@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
 	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
@@ -24,7 +25,7 @@ var (
 type McpDeps struct {
 	Version  string
 	Issues   *domains.IssueService
-	Channels *domains.ChannelService
+	Channels *svcchannel.Service
 	Notes    *domains.NoteService
 	Agents   *domains.AgentService
 	Setting  *svcsetting.Service
@@ -36,7 +37,7 @@ type McpDeps struct {
 type McpService struct {
 	oarmcp.BaseMcpHandler
 	issues   *domains.IssueService
-	channels *domains.ChannelService
+	channels *svcchannel.Service
 	notes    *domains.NoteService
 	agents   *domains.AgentService
 	setting  *svcsetting.Service

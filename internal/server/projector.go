@@ -7,8 +7,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/domains"
+	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
+	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
 	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
 	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
 	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
@@ -20,12 +23,12 @@ type projectorDeps struct {
 	issues    *domains.IssueService
 	repos     *svcrepo.Service
 	projects  *svcproject.Service
-	channels  *domains.ChannelService
+	channels  *svcchannel.Service
 	users     *svcuser.Service
-	connector *domains.ConnectorService
+	connector *svcconnector.Service
 	voice     *svcvoice.Service
 	crons     *svccron.Service
-	media     *domains.MediaService
+	media     *svcmedia.Service
 	agents    *domains.AgentService
 	game      *svcgame.Service
 }

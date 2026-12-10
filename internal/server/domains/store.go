@@ -128,3 +128,5 @@ func int64Ptr(v int64) *int64 { return new(v) }
 
 //go:fix inline
 func boolPtr(v bool) *bool { return new(v) }
+
+func attachmentStorageKey(id string) string { return "attachments/" + id }

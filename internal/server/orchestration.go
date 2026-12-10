@@ -13,8 +13,11 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
+	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
 	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
 	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
 	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 )
 
@@ -51,14 +54,14 @@ type Orchestration struct {
 	store         *domains.Store
 	projector     *Projector
 	issues        *domains.IssueService
-	channels      *domains.ChannelService
-	connector     *domains.ConnectorService
+	channels      *svcchannel.Service
+	connector     *svcconnector.Service
 	crons         *svccron.Service
 	voice         *svcvoice.Service
 	game          *svcgame.Service
 	agents        *domains.AgentService
 	notes         *domains.NoteService
-	media         *domains.MediaService
+	media         *svcmedia.Service
 	lastPruneAtMS atomic.Int64
 }
 
@@ -67,14 +70,14 @@ func StartOrchestration(
 	store *domains.Store,
 	projector *Projector,
 	issues *domains.IssueService,
-	channels *domains.ChannelService,
-	connector *domains.ConnectorService,
+	channels *svcchannel.Service,
+	connector *svcconnector.Service,
 	crons *svccron.Service,
 	voice *svcvoice.Service,
 	game *svcgame.Service,
 	agents *domains.AgentService,
 	notes *domains.NoteService,
-	media *domains.MediaService,
+	media *svcmedia.Service,
 	tickCrons bool,
 ) *Orchestration {
 	o := &Orchestration{
@@ -269,8 +272,8 @@ func (o *Orchestration) ChannelName(ctx context.Context, channelID *string) stri
 	return o.channels.ChannelTitle(ctx, target)
 }
 
-// HandleInbound implements domains.ConnectorHost, posting inbound IM text idempotently to the bound channel.
-func (o *Orchestration) HandleInbound(ctx context.Context, req domains.ConnectorInboundDispatch) (string, string, error) {
+// HandleInbound implements svcconnector.ConnectorHost, posting inbound IM text idempotently to the bound channel.
+func (o *Orchestration) HandleInbound(ctx context.Context, req svcconnector.ConnectorInboundDispatch) (string, string, error) {
 	targetCh := o.channels.DefaultChannelID(ctx)
 	if req.BoundChannelID != nil && strings.TrimSpace(*req.BoundChannelID) != "" {
 		targetCh = strings.TrimSpace(*req.BoundChannelID)

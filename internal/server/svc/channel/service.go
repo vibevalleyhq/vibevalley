@@ -1,55 +1,97 @@
-package domains
+// Package channel implements the isolated collaboration channel, thread, message, reaction, and pin service.
+// It explicitly depends only on store.ChannelService, store.UserService, TxBeginner, Clock, and callbacks.
+package channel
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
-	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
 	"vibevalley.dev/vibevalley/internal/store"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/kit/db"
 )
 
 const localUserParticipant = "user:self"
 
-// ChannelService owns collaboration channels, threads, messages, reactions, pins,
-// and unread tracking backed by store.ChannelService.
-type ChannelService struct {
-	mu           sync.Mutex
-	store        *Store
-	users        *svcuser.Service
-	onNewMessage func(ctx context.Context, msg protocol.ChatMessage)
+// Deps declares the explicit, immutable dependencies of the Channel service.
+type Deps struct {
+	ChannelRepo   *store.ChannelService
+	UserRepo      *store.UserService
+	BeginTx       func(ctx context.Context) (*db.Tx, error)
+	Clock         kitcore.Clock
+	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
+	SyncSlices    func(ctx context.Context, mask protocol.SliceMask)
 }
 
-// OpenChannel ensures the default "general" channel exists in store.ChannelService.
-func OpenChannel(ctx context.Context, st *Store) *ChannelService {
-	svc := &ChannelService{store: st}
-	_ = st.SQL.Channel.AddParticipant(ctx, localUserParticipant, protocol.ActorKindUser, "You", st.NowMS())
-	defID, _ := st.SQL.Channel.DefaultID(ctx)
+// Service owns collaboration channels, threads, messages, reactions, pins,
+// and unread tracking backed by store.ChannelService.
+type Service struct {
+	mu            sync.Mutex
+	chRepo        *store.ChannelService
+	userRepo      *store.UserService
+	beginTx       func(ctx context.Context) (*db.Tx, error)
+	clock         kitcore.Clock
+	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
+	syncSlices    func(ctx context.Context, mask protocol.SliceMask)
+	onNewMessage  func(ctx context.Context, msg protocol.ChatMessage)
+}
+
+// Open ensures the default "general" channel exists in store.ChannelService.
+func Open(ctx context.Context, deps Deps) *Service {
+	clk := deps.Clock
+	if clk == nil {
+		clk = kitcore.SystemClock{}
+	}
+	svc := &Service{
+		chRepo:        deps.ChannelRepo,
+		userRepo:      deps.UserRepo,
+		beginTx:       deps.BeginTx,
+		clock:         clk,
+		resolveHandle: deps.ResolveHandle,
+		syncSlices:    deps.SyncSlices,
+	}
+	now := svc.nowMS()
+	_ = svc.chRepo.AddParticipant(ctx, localUserParticipant, protocol.ActorKindUser, "You", now)
+	defID, _ := svc.chRepo.DefaultID(ctx)
 	if defID == nil {
-		_ = st.SQL.Channel.CreateChannel(ctx, store.NewChannel{
+		_ = svc.chRepo.CreateChannel(ctx, store.NewChannel{
 			ID:        "general",
 			IsDefault: true,
 			Name:      "general",
-			At:        st.NowMS(),
+			At:        now,
 		})
 	}
 	return svc
 }
 
+func (c *Service) nowMS() int64 {
+	return c.clock.Now().UnixMilli()
+}
+
+func (c *Service) notifySlices(ctx context.Context, mask protocol.SliceMask) {
+	if c.syncSlices != nil {
+		c.syncSlices(ctx, mask)
+	}
+}
+
 // SetOnNewMessage registers an orchestration hook fired after a message is persisted.
-func (c *ChannelService) SetOnNewMessage(fn func(ctx context.Context, msg protocol.ChatMessage)) {
+func (c *Service) SetOnNewMessage(fn func(ctx context.Context, msg protocol.ChatMessage)) {
 	c.mu.Lock()
 	c.onNewMessage = fn
 	c.mu.Unlock()
 }
 
-func (c *ChannelService) rowToChannel(ctx context.Context, r store.ChannelRow) protocol.Channel {
-	read, _ := c.store.SQL.Channel.ReadCursor(ctx, localUserParticipant, r.ID)
+func (c *Service) rowToChannel(ctx context.Context, r store.ChannelRow) protocol.Channel {
+	read, _ := c.chRepo.ReadCursor(ctx, localUserParticipant, r.ID)
 	return rowToChannelWithRead(r, read)
 }
 
@@ -137,13 +179,13 @@ func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
 	}
 }
 
-func (c *ChannelService) findChannel(ctx context.Context, id string) (*store.ChannelRow, error) {
-	return c.store.SQL.Channel.GetChannel(ctx, id)
+func (c *Service) findChannel(ctx context.Context, id string) (*store.ChannelRow, error) {
+	return c.chRepo.GetChannel(ctx, id)
 }
 
 // ChannelTitle resolves a channel id to its display title via a single PK lookup.
-func (c *ChannelService) ChannelTitle(ctx context.Context, id string) string {
-	row, err := c.store.SQL.Channel.GetChannel(ctx, id)
+func (c *Service) ChannelTitle(ctx context.Context, id string) string {
+	row, err := c.chRepo.GetChannel(ctx, id)
 	if err == nil && row != nil && row.Name != nil && *row.Name != "" {
 		return *row.Name
 	}
@@ -151,23 +193,23 @@ func (c *ChannelService) ChannelTitle(ctx context.Context, id string) string {
 }
 
 // DefaultChannelID returns the canonical default channel id ("general" fallback).
-func (c *ChannelService) DefaultChannelID(ctx context.Context) string {
-	if id, err := c.store.SQL.Channel.DefaultID(ctx); err == nil && id != nil && *id != "" {
+func (c *Service) DefaultChannelID(ctx context.Context) string {
+	if id, err := c.chRepo.DefaultID(ctx); err == nil && id != nil && *id != "" {
 		return *id
 	}
 	return "general"
 }
 
 // Create makes a new collaboration channel in store.ChannelService and returns its id.
-func (c *ChannelService) Create(ctx context.Context, req protocol.ChannelRequest) (string, *protocol.ApiError) {
+func (c *Service) Create(ctx context.Context, req protocol.ChannelRequest) (string, *protocol.ApiError) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return "", protocol.NewApiError(protocol.BizCodeInvalidInput, "channel name is required")
 	}
 	caller := actor.From(ctx)
-	now := c.store.NowMS()
-	id := NewID("ch")
-	if err := c.store.SQL.Channel.CreateChannel(ctx, store.NewChannel{
+	now := c.nowMS()
+	id := newID("ch")
+	if err := c.chRepo.CreateChannel(ctx, store.NewChannel{
 		ID:          id,
 		IsDefault:   false,
 		Name:        name,
@@ -178,20 +220,20 @@ func (c *ChannelService) Create(ctx context.Context, req protocol.ChannelRequest
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if req.Visibility != nil && *req.Visibility == protocol.ChannelVisibilityPrivate {
-		if err := c.store.SQL.User.SetChannelVisibility(ctx, id, protocol.ChannelVisibilityPrivate, caller.ParticipantString(), now); err != nil {
+		if err := c.userRepo.SetChannelVisibility(ctx, id, protocol.ChannelVisibilityPrivate, caller.ParticipantString(), now); err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
-		tx, err := c.store.SQL.BeginTx(ctx)
+		tx, err := c.beginTx(ctx)
 		if err != nil {
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 		defer func() { _ = tx.Rollback() }()
-		_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+		_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
 			ChannelID: id, ID: caller.ParticipantString(), Kind: protocol.ActorKindUser, Name: caller.DisplayName, JoinedAt: now,
 		})
 		for _, m := range req.Members {
 			if pid, kind, mName, apiErr := c.resolveParticipantInput(ctx, m); apiErr == nil {
-				_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+				_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
 					ChannelID: id, ID: pid, Kind: kind, Name: mName, JoinedAt: now,
 				})
 			}
@@ -200,12 +242,12 @@ func (c *ChannelService) Create(ctx context.Context, req protocol.ChannelRequest
 			return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
 }
 
 // Update modifies channel metadata in store.ChannelService.
-func (c *ChannelService) Update(ctx context.Context, req protocol.ChannelUpdateInput) *protocol.ApiError {
+func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateInput) *protocol.ApiError {
 	existing, err := c.findChannel(ctx, req.Id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -213,14 +255,14 @@ func (c *ChannelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 	if existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
 	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
 		n := strings.TrimSpace(*req.Name)
-		if err := c.store.SQL.Channel.RenameChannelInTx(ctx, tx, req.Id, &n); err != nil {
+		if err := c.chRepo.RenameChannelInTx(ctx, tx, req.Id, &n); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
@@ -233,24 +275,24 @@ func (c *ChannelService) Update(ctx context.Context, req protocol.ChannelUpdateI
 		if req.Repo != nil {
 			repo = req.Repo
 		}
-		if err := c.store.SQL.Channel.UpdateChannelInTx(ctx, tx, req.Id, desc, repo); err != nil {
+		if err := c.chRepo.UpdateChannelInTx(ctx, tx, req.Id, desc, repo); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
 	if req.Category != nil {
-		if err := c.store.SQL.Channel.SetCategoryInTx(ctx, tx, req.Id, req.Category); err != nil {
+		if err := c.chRepo.SetCategoryInTx(ctx, tx, req.Id, req.Category); err != nil {
 			return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 		}
 	}
 	if _, err := tx.Commit(); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
 // Send appends a new message into a channel via store.ChannelService.
-func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (protocol.ChatMessage, *protocol.ApiError) {
+func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.ChatMessage, *protocol.ApiError) {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return protocol.ChatMessage{}, apiErr
 	}
@@ -259,7 +301,7 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "message text is required")
 	}
 	caller := actor.From(ctx)
-	now := c.store.NowMS()
+	now := c.nowMS()
 	sender := caller.ParticipantString()
 	senderKind := protocol.ActorKindUser
 	senderName := caller.DisplayName
@@ -272,8 +314,8 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
 		senderName = strings.TrimSpace(*req.FromName)
 	}
-	msgID := NewID("msg")
-	tx, err := c.store.SQL.BeginTx(ctx)
+	msgID := newID("msg")
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -282,19 +324,19 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if req.SendKey != nil {
 		if sk := strings.TrimSpace(*req.SendKey); sk != "" {
 			sendKeyPtr = &sk
-			if existingMsg, err := c.store.SQL.Channel.MessageBySendKeyInTx(ctx, tx, sender, sk); err == nil && existingMsg != nil {
+			if existingMsg, err := c.chRepo.MessageBySendKeyInTx(ctx, tx, sender, sk); err == nil && existingMsg != nil {
 				return msgRowToChatMessage(*existingMsg), nil
 			}
 		}
 	}
-	_ = c.store.SQL.Channel.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
+	_ = c.chRepo.UpsertParticipantInTx(ctx, tx, store.ParticipantRow{
 		ID: sender, Kind: senderKind, Name: senderName, JoinedAt: now,
 	})
-	rev, err := c.store.SQL.Channel.BumpRevisionInTx(ctx, tx, req.Id)
+	rev, err := c.chRepo.BumpRevisionInTx(ctx, tx, req.Id)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	num, err := c.store.SQL.Channel.InsertMessageInTx(ctx, tx, store.NewMessage{
+	num, err := c.chRepo.InsertMessageInTx(ctx, tx, store.NewMessage{
 		ID:          msgID,
 		ChannelID:   req.Id,
 		Sender:      sender,
@@ -311,21 +353,21 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	if err := c.store.SQL.Channel.TouchChannelInTx(ctx, tx, req.Id, num); err != nil {
+	if err := c.chRepo.TouchChannelInTx(ctx, tx, req.Id, num); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if senderKind == protocol.ActorKindUser {
-		_ = c.store.SQL.Channel.SetReadCursorInTx(ctx, tx, sender, req.Id, num, now)
+		_ = c.chRepo.SetReadCursorInTx(ctx, tx, sender, req.Id, num, now)
 	}
 	if _, err := tx.Commit(); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	row, _ := c.store.SQL.Channel.MessageByID(ctx, msgID)
+	row, _ := c.chRepo.MessageByID(ctx, msgID)
 	var msg protocol.ChatMessage
 	if row != nil {
 		msg = msgRowToChatMessage(*row)
 	}
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	c.mu.Lock()
 	cb := c.onNewMessage
 	c.mu.Unlock()
@@ -336,7 +378,7 @@ func (c *ChannelService) Send(ctx context.Context, req protocol.SayRequest) (pro
 }
 
 // MessageList lists messages in a channel, oldest first.
-func (c *ChannelService) MessageList(ctx context.Context, req protocol.ChannelMessageListInput) ([]protocol.ChatMessage, *protocol.ApiError) {
+func (c *Service) MessageList(ctx context.Context, req protocol.ChannelMessageListInput) ([]protocol.ChatMessage, *protocol.ApiError) {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return nil, apiErr
 	}
@@ -347,9 +389,9 @@ func (c *ChannelService) MessageList(ctx context.Context, req protocol.ChannelMe
 	}
 	var rows []store.MsgRow
 	if req.Before != nil {
-		rows, err = c.store.SQL.Channel.MessagesBefore(ctx, req.Id, *req.Before, limit)
+		rows, err = c.chRepo.MessagesBefore(ctx, req.Id, *req.Before, limit)
 	} else {
-		rows, err = c.store.SQL.Channel.MessagesAfter(ctx, req.Id, 0, limit)
+		rows, err = c.chRepo.MessagesAfter(ctx, req.Id, 0, limit)
 	}
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -362,27 +404,27 @@ func (c *ChannelService) MessageList(ctx context.Context, req protocol.ChannelMe
 }
 
 // MessageUpdate edits a message's text in store.ChannelService.
-func (c *ChannelService) MessageUpdate(ctx context.Context, req protocol.MessageEdit) (protocol.ChatMessage, *protocol.ApiError) {
-	row, err := c.store.SQL.Channel.MessageByID(ctx, req.Id)
+func (c *Service) MessageUpdate(ctx context.Context, req protocol.MessageEdit) (protocol.ChatMessage, *protocol.ApiError) {
+	row, err := c.chRepo.MessageByID(ctx, req.Id)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if row == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.store.SQL.Channel.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.store.SQL.Channel.EditMessageInTx(ctx, tx, req.Id, req.Text, c.store.NowMS(), rev); err != nil {
+	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+	if err := c.chRepo.EditMessageInTx(ctx, tx, req.Id, req.Text, c.nowMS(), rev); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if _, err := tx.Commit(); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	updated, _ := c.store.SQL.Channel.MessageByID(ctx, req.Id)
+	updated, _ := c.chRepo.MessageByID(ctx, req.Id)
 	if updated == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
@@ -390,21 +432,21 @@ func (c *ChannelService) MessageUpdate(ctx context.Context, req protocol.Message
 }
 
 // MessageDelete soft-deletes a message preserving its sequence number.
-func (c *ChannelService) MessageDelete(ctx context.Context, id string) *protocol.ApiError {
-	row, err := c.store.SQL.Channel.MessageByID(ctx, id)
+func (c *Service) MessageDelete(ctx context.Context, id string) *protocol.ApiError {
+	row, err := c.chRepo.MessageByID(ctx, id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if row == nil {
 		return protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.store.SQL.Channel.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.store.SQL.Channel.DeleteMessageInTx(ctx, tx, id, c.store.NowMS(), rev); err != nil {
+	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+	if err := c.chRepo.DeleteMessageInTx(ctx, tx, id, c.nowMS(), rev); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, err = tx.Commit()
@@ -415,8 +457,8 @@ func (c *ChannelService) MessageDelete(ctx context.Context, id string) *protocol
 }
 
 // MessagePreviewDelete returns a dry-run preview for deleting a message.
-func (c *ChannelService) MessagePreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
-	row, err := c.store.SQL.Channel.MessageByID(ctx, id)
+func (c *Service) MessagePreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
+	row, err := c.chRepo.MessageByID(ctx, id)
 	if err != nil {
 		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -427,12 +469,12 @@ func (c *ChannelService) MessagePreviewDelete(ctx context.Context, id string) (p
 }
 
 // MessageSearch searches messages via store.ChannelService (FTS5/SQL).
-func (c *ChannelService) MessageSearch(ctx context.Context, req protocol.MessageSearch) []protocol.MessageHit {
+func (c *Service) MessageSearch(ctx context.Context, req protocol.MessageSearch) []protocol.MessageHit {
 	q := strings.TrimSpace(req.Text)
 	if q == "" {
 		return []protocol.MessageHit{}
 	}
-	rows, err := c.store.SQL.Channel.SearchMessages(ctx, store.SearchParams{
+	rows, err := c.chRepo.SearchMessages(ctx, store.SearchParams{
 		Text:    q,
 		Channel: derefStr(req.Channel),
 		Before:  math.MaxInt64,
@@ -461,8 +503,8 @@ func (c *ChannelService) MessageSearch(ctx context.Context, req protocol.Message
 }
 
 // ReactionSet toggles a reaction emoji on a message.
-func (c *ChannelService) ReactionSet(ctx context.Context, req protocol.ReactionSet) (protocol.ChatMessage, *protocol.ApiError) {
-	row, err := c.store.SQL.Channel.MessageByID(ctx, req.Id)
+func (c *Service) ReactionSet(ctx context.Context, req protocol.ReactionSet) (protocol.ChatMessage, *protocol.ApiError) {
+	row, err := c.chRepo.MessageByID(ctx, req.Id)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -480,7 +522,7 @@ func (c *ChannelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 		if r.Emoji == req.Emoji {
 			found = true
 			if req.On {
-				if !containsString(r.By, who) {
+				if !slices.Contains(r.By, who) {
 					r.By = append(r.By, who)
 				}
 				nextReactions = append(nextReactions, r)
@@ -506,13 +548,13 @@ func (c *ChannelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 	msg.Reactions = nextReactions
 	raw, _ := json.Marshal(msg.Reactions)
 	s := string(raw)
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.store.SQL.Channel.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.store.SQL.Channel.SetReactionsInTx(ctx, tx, req.Id, &s, rev); err != nil {
+	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+	if err := c.chRepo.SetReactionsInTx(ctx, tx, req.Id, &s, rev); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if _, err := tx.Commit(); err != nil {
@@ -522,8 +564,8 @@ func (c *ChannelService) ReactionSet(ctx context.Context, req protocol.ReactionS
 }
 
 // PinSet pins or unpins a message.
-func (c *ChannelService) PinSet(ctx context.Context, req protocol.ChannelPinSetInput) (protocol.ChatMessage, *protocol.ApiError) {
-	row, err := c.store.SQL.Channel.MessageByID(ctx, req.Id)
+func (c *Service) PinSet(ctx context.Context, req protocol.ChannelPinSetInput) (protocol.ChatMessage, *protocol.ApiError) {
+	row, err := c.chRepo.MessageByID(ctx, req.Id)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -532,22 +574,22 @@ func (c *ChannelService) PinSet(ctx context.Context, req protocol.ChannelPinSetI
 	}
 	var pinAt *int64
 	if req.On {
-		now := c.store.NowMS()
+		now := c.nowMS()
 		pinAt = &now
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	rev, _ := c.store.SQL.Channel.BumpRevisionInTx(ctx, tx, row.ChannelID)
-	if err := c.store.SQL.Channel.SetPinnedInTx(ctx, tx, req.Id, pinAt, rev); err != nil {
+	rev, _ := c.chRepo.BumpRevisionInTx(ctx, tx, row.ChannelID)
+	if err := c.chRepo.SetPinnedInTx(ctx, tx, req.Id, pinAt, rev); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if _, err := tx.Commit(); err != nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	updated, _ := c.store.SQL.Channel.MessageByID(ctx, req.Id)
+	updated, _ := c.chRepo.MessageByID(ctx, req.Id)
 	if updated == nil {
 		return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "message not found")
 	}
@@ -555,11 +597,11 @@ func (c *ChannelService) PinSet(ctx context.Context, req protocol.ChannelPinSetI
 }
 
 // PinList lists pinned messages in a channel.
-func (c *ChannelService) PinList(ctx context.Context, channelID string) ([]protocol.ChatMessage, *protocol.ApiError) {
+func (c *Service) PinList(ctx context.Context, channelID string) ([]protocol.ChatMessage, *protocol.ApiError) {
 	if _, apiErr := c.requireChannelAccess(ctx, channelID); apiErr != nil {
 		return nil, apiErr
 	}
-	rows, err := c.store.SQL.Channel.PinnedIn(ctx, channelID)
+	rows, err := c.chRepo.PinnedIn(ctx, channelID)
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -571,8 +613,8 @@ func (c *ChannelService) PinList(ctx context.Context, channelID string) ([]proto
 }
 
 // ThreadCreate creates or returns a thread channel under a message.
-func (c *ChannelService) ThreadCreate(ctx context.Context, req protocol.ChannelThreadCreateInput) (string, *protocol.ApiError) {
-	row, err := c.store.SQL.Channel.MessageByID(ctx, req.Id)
+func (c *Service) ThreadCreate(ctx context.Context, req protocol.ChannelThreadCreateInput) (string, *protocol.ApiError) {
+	row, err := c.chRepo.MessageByID(ctx, req.Id)
 	if err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -583,25 +625,25 @@ func (c *ChannelService) ThreadCreate(ctx context.Context, req protocol.ChannelT
 	if existing, _ := c.findChannel(ctx, id); existing != nil {
 		return id, nil
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := c.store.SQL.Channel.CreateThreadInTx(ctx, tx, store.NewThread{
-		ID: id, RootID: row.ID, RootNumber: row.Number, ParentID: row.ChannelID, At: c.store.NowMS(),
+	if err := c.chRepo.CreateThreadInTx(ctx, tx, store.NewThread{
+		ID: id, RootID: row.ID, RootNumber: row.Number, ParentID: row.ChannelID, At: c.nowMS(),
 	}); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if _, err := tx.Commit(); err != nil {
 		return "", protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return id, nil
 }
 
 // ArchiveSet archives or restores a channel.
-func (c *ChannelService) ArchiveSet(ctx context.Context, req protocol.OnSet) *protocol.ApiError {
+func (c *Service) ArchiveSet(ctx context.Context, req protocol.OnSet) *protocol.ApiError {
 	existing, _ := c.findChannel(ctx, req.Id)
 	if existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
@@ -611,42 +653,42 @@ func (c *ChannelService) ArchiveSet(ctx context.Context, req protocol.OnSet) *pr
 	}
 	var at *int64
 	if req.On {
-		now := c.store.NowMS()
+		now := c.nowMS()
 		at = &now
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := c.store.SQL.Channel.SetArchivedInTx(ctx, tx, req.Id, at); err != nil {
+	if err := c.chRepo.SetArchivedInTx(ctx, tx, req.Id, at); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
 // NotifySet updates a channel's notification preference.
-func (c *ChannelService) NotifySet(ctx context.Context, req protocol.NotifyRequest) *protocol.ApiError {
+func (c *Service) NotifySet(ctx context.Context, req protocol.NotifyRequest) *protocol.ApiError {
 	if existing, _ := c.findChannel(ctx, req.Id); existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := c.store.SQL.Channel.SetNotifyInTx(ctx, tx, req.Id, req.Notify); err != nil {
+	if err := c.chRepo.SetNotifyInTx(ctx, tx, req.Id, req.Notify); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
 // MarkRead advances a channel's read cursor.
-func (c *ChannelService) MarkRead(ctx context.Context, req protocol.ChannelMarkReadInput) *protocol.ApiError {
+func (c *Service) MarkRead(ctx context.Context, req protocol.ChannelMarkReadInput) *protocol.ApiError {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
@@ -654,15 +696,15 @@ func (c *ChannelService) MarkRead(ctx context.Context, req protocol.ChannelMarkR
 	if req.From != nil {
 		who = req.From.String()
 	}
-	if err := c.store.SQL.Channel.SetReadCursor(ctx, who, req.Id, req.Number, c.store.NowMS()); err != nil {
+	if err := c.chRepo.SetReadCursor(ctx, who, req.Id, req.Number, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
 // MarkUnread rewinds a channel's read cursor before a message number.
-func (c *ChannelService) MarkUnread(ctx context.Context, req protocol.ChannelMarkUnreadInput) *protocol.ApiError {
+func (c *Service) MarkUnread(ctx context.Context, req protocol.ChannelMarkUnreadInput) *protocol.ApiError {
 	if _, apiErr := c.requireChannelAccess(ctx, req.Id); apiErr != nil {
 		return apiErr
 	}
@@ -671,21 +713,21 @@ func (c *ChannelService) MarkUnread(ctx context.Context, req protocol.ChannelMar
 		who = req.From.String()
 	}
 	before := max(req.Number-1, 0)
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := c.store.SQL.Channel.MarkUnreadInTx(ctx, tx, who, req.Id, before, c.store.NowMS()); err != nil {
+	if err := c.chRepo.MarkUnreadInTx(ctx, tx, who, req.Id, before, c.nowMS()); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
+	c.notifySlices(ctx, protocol.SliceMaskCollab|protocol.SliceMaskInbox)
 	return nil
 }
 
 // UnreadList returns channels with unread messages.
-func (c *ChannelService) UnreadList(ctx context.Context) []protocol.ChannelUnread {
+func (c *Service) UnreadList(ctx context.Context) []protocol.ChannelUnread {
 	channels := c.List(ctx)
 	out := make([]protocol.ChannelUnread, 0)
 	for _, ch := range channels {
@@ -700,7 +742,7 @@ func (c *ChannelService) UnreadList(ctx context.Context) []protocol.ChannelUnrea
 }
 
 // Delete removes a non-default channel.
-func (c *ChannelService) Delete(ctx context.Context, id string) *protocol.ApiError {
+func (c *Service) Delete(ctx context.Context, id string) *protocol.ApiError {
 	existing, _ := c.findChannel(ctx, id)
 	if existing == nil {
 		return protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
@@ -708,21 +750,21 @@ func (c *ChannelService) Delete(ctx context.Context, id string) *protocol.ApiErr
 	if existing.IsDefault {
 		return protocol.NewApiError(protocol.BizCodeChannelRefused, "cannot delete default channel")
 	}
-	tx, err := c.store.SQL.BeginTx(ctx)
+	tx, err := c.beginTx(ctx)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if err := c.store.SQL.Channel.DeleteChannelInTx(ctx, tx, id); err != nil {
+	if err := c.chRepo.DeleteChannelInTx(ctx, tx, id); err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	_, _ = tx.Commit()
-	c.store.SyncSlices(ctx, protocol.SliceMaskCollab)
+	c.notifySlices(ctx, protocol.SliceMaskCollab)
 	return nil
 }
 
 // PreviewDelete previews channel deletion.
-func (c *ChannelService) PreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
+func (c *Service) PreviewDelete(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
 	existing, _ := c.findChannel(ctx, id)
 	if existing == nil {
 		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeChannelNotFound, "channel not found")
@@ -731,4 +773,17 @@ func (c *ChannelService) PreviewDelete(ctx context.Context, id string) (protocol
 		return protocol.Preview{}, protocol.NewApiError(protocol.BizCodeChannelRefused, "cannot delete default channel")
 	}
 	return protocol.Preview{Does: []string{fmt.Sprintf("Delete channel %q", id)}}, nil
+}
+
+func derefStr(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func newID(prefix string) string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	return prefix + "_" + hex.EncodeToString(buf[:])
 }

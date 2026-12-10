@@ -22,6 +22,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
+	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
+	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
 	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
 	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
 	"vibevalley.dev/vibevalley/internal/store"
@@ -37,10 +40,10 @@ type testEnv struct {
 	setting   *svcsetting.Service
 	repo      *svcrepo.Service
 	issue     *IssueService
-	channel   *ChannelService
-	connector *ConnectorService
+	channel   *svcchannel.Service
+	connector *svcconnector.Service
 	agent     *AgentService
-	media     *MediaService
+	media     *svcmedia.Service
 	note      *NoteService
 	syncMu    sync.Mutex
 	synced    protocol.SliceMask
@@ -154,7 +157,13 @@ func newTestEnv(t *testing.T) *testEnv {
 		GitHubToken: setting.EffectiveGitHubToken,
 	})
 	issue := OpenIssue(ctx, st)
-	channel := OpenChannel(ctx, st)
+	channel := svcchannel.Open(ctx, svcchannel.Deps{
+		ChannelRepo: sqlSvc.Channel,
+		UserRepo:    sqlSvc.User,
+		BeginTx:     sqlSvc.BeginTx,
+		Clock:       clock,
+		SyncSlices:  st.SyncSlices,
+	})
 	wxMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
@@ -170,21 +179,35 @@ func newTestEnv(t *testing.T) *testEnv {
 			http.NotFound(w, r)
 		}
 	}))
-	connector := OpenConnectorWithOptions(ctx, st, ConnectorOptions{
-		WeixinBaseURL: wxMock.URL,
-		Moment:        50 * time.Millisecond,
-		Reconnect:     50 * time.Millisecond,
+	connector := svcconnector.New(svcconnector.Deps{
+		Repo:  sqlSvc.Connector,
+		Clock: clock,
+		Tasks: tasks,
+		Options: svcconnector.ConnectorOptions{
+			WeixinBaseURL: wxMock.URL,
+			Moment:        50 * time.Millisecond,
+			Reconnect:     50 * time.Millisecond,
+		},
+		SyncSlices: st.SyncSlices,
 	})
 	t.Cleanup(func() {
 		connector.Close()
 		wxMock.Close()
 	})
 	agent := OpenAgent(ctx, st, setting, servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"))
-	media := OpenMedia(ctx, st)
 	noteSvc := OpenNote(ctx, st)
 	noteSvc.SetIssueService(issue)
 	issue.SetRepoLister(repo.List)
-	media.SetNoteService(noteSvc)
+	media := svcmedia.New(svcmedia.Deps{
+		MediaRepo:      sqlSvc.Media,
+		StorageRepo:    sqlSvc.Storage,
+		Storage:        backend,
+		Clock:          clock,
+		Home:           home,
+		SyncSlices:     st.SyncSlices,
+		OpenNoteCover:  noteSvc.OpenCover,
+		ExportNoteHTML: noteSvc.ExportHTMLContent,
+	})
 
 	env := &testEnv{
 		ctx:       ctx,

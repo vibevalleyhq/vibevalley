@@ -1,4 +1,4 @@
-package domains
+package connector
 
 import (
 	"context"
@@ -7,14 +7,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// SetOutboxSettingsProvider wires a live reader for persisted connector outbox cleanup settings.
-func (c *ConnectorService) SetOutboxSettingsProvider(fn func() protocol.ConnectorOutboxSettings) {
-	c.mu.Lock()
-	c.outboxSettings = fn
-	c.mu.Unlock()
-}
-
-func (c *ConnectorService) currentOutboxSettings() protocol.ConnectorOutboxSettings {
+func (c *Service) currentOutboxSettings() protocol.ConnectorOutboxSettings {
 	c.mu.Lock()
 	fn := c.outboxSettings
 	c.mu.Unlock()
@@ -40,8 +33,8 @@ func (c *ConnectorService) currentOutboxSettings() protocol.ConnectorOutboxSetti
 }
 
 // ClearOutbox drops pending/processing undelivered outbound messages for one connector or all connectors.
-func (c *ConnectorService) ClearOutbox(ctx context.Context, req protocol.ConnectorOutboxClearInput) (protocol.ConnectorOutboxClearResult, *protocol.ApiError) {
-	if c.store == nil || c.store.SQL == nil || c.store.SQL.Connector == nil {
+func (c *Service) ClearOutbox(ctx context.Context, req protocol.ConnectorOutboxClearInput) (protocol.ConnectorOutboxClearResult, *protocol.ApiError) {
+	if c.repo == nil {
 		return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInternalError, "connector store unavailable")
 	}
 	keepLatest := int64(0)
@@ -52,12 +45,12 @@ func (c *ConnectorService) ClearOutbox(ctx context.Context, req protocol.Connect
 	if rawID == "" || strings.EqualFold(rawID, "all") {
 		var totalDropped, totalPending int64
 		for _, id := range protocol.AllConnectorIDs {
-			n, err := c.store.SQL.Connector.DropPendingOutgoing(ctx, id, keepLatest, "cleared by user")
+			n, err := c.repo.DropPendingOutgoing(ctx, id, keepLatest, "cleared by user")
 			if err != nil {
 				return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 			}
 			totalDropped += n
-			if rem, err := c.store.SQL.Connector.CountPending(ctx, id); err == nil {
+			if rem, err := c.repo.CountPending(ctx, id); err == nil {
 				totalPending += rem
 			}
 		}
@@ -74,11 +67,11 @@ func (c *ConnectorService) ClearOutbox(ctx context.Context, req protocol.Connect
 	if !ok {
 		return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "unknown connector: "+rawID)
 	}
-	dropped, err := c.store.SQL.Connector.DropPendingOutgoing(ctx, id, keepLatest, "cleared by user")
+	dropped, err := c.repo.DropPendingOutgoing(ctx, id, keepLatest, "cleared by user")
 	if err != nil {
 		return protocol.ConnectorOutboxClearResult{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
-	pending, _ := c.store.SQL.Connector.CountPending(ctx, id)
+	pending, _ := c.repo.CountPending(ctx, id)
 	if dropped > 0 {
 		c.notifyChange(ctx)
 	}
@@ -90,8 +83,8 @@ func (c *ConnectorService) ClearOutbox(ctx context.Context, req protocol.Connect
 }
 
 // EnforceOutboxPolicy trims expired or excess pending outbox messages when AutoDropExcess is enabled.
-func (c *ConnectorService) EnforceOutboxPolicy(ctx context.Context, id protocol.ConnectorID) int64 {
-	if c.store == nil || c.store.SQL == nil || c.store.SQL.Connector == nil {
+func (c *Service) EnforceOutboxPolicy(ctx context.Context, id protocol.ConnectorID) int64 {
+	if c.repo == nil {
 		return 0
 	}
 	policy := c.currentOutboxSettings()
@@ -100,13 +93,13 @@ func (c *ConnectorService) EnforceOutboxPolicy(ctx context.Context, id protocol.
 	}
 	var total int64
 	if policy.MaxAgeHours > 0 {
-		cutoff := c.store.NowMS() - policy.MaxAgeHours*3600*1000
-		if n, err := c.store.SQL.Connector.DropStalePendingOutgoing(ctx, id, cutoff, "auto-dropped: expired"); err == nil {
+		cutoff := c.nowMS() - policy.MaxAgeHours*3600*1000
+		if n, err := c.repo.DropStalePendingOutgoing(ctx, id, cutoff, "auto-dropped: expired"); err == nil {
 			total += n
 		}
 	}
 	if policy.MaxPending > 0 {
-		if n, err := c.store.SQL.Connector.DropPendingOutgoing(ctx, id, policy.MaxPending, "auto-dropped: excess"); err == nil {
+		if n, err := c.repo.DropPendingOutgoing(ctx, id, policy.MaxPending, "auto-dropped: excess"); err == nil {
 			total += n
 		}
 	}
@@ -117,7 +110,7 @@ func (c *ConnectorService) EnforceOutboxPolicy(ctx context.Context, id protocol.
 }
 
 // EnforceOutboxPolicyAll enforces the configured auto-drop policy across every connector.
-func (c *ConnectorService) EnforceOutboxPolicyAll(ctx context.Context) int64 {
+func (c *Service) EnforceOutboxPolicyAll(ctx context.Context) int64 {
 	var total int64
 	for _, id := range protocol.AllConnectorIDs {
 		total += c.EnforceOutboxPolicy(ctx, id)
@@ -127,12 +120,12 @@ func (c *ConnectorService) EnforceOutboxPolicyAll(ctx context.Context) int64 {
 
 // PruneHistory removes delivered connector history older than the retention window
 // and enforces any configured undelivered outbox auto-drop policy.
-func (c *ConnectorService) PruneHistory(ctx context.Context) {
-	if c.store == nil || c.store.SQL == nil || c.store.SQL.Connector == nil {
+func (c *Service) PruneHistory(ctx context.Context) {
+	if c.repo == nil {
 		return
 	}
 	const keptMS = 30 * 24 * 60 * 60 * 1000
-	cutoff := c.store.NowMS() - keptMS
-	_ = c.store.SQL.Connector.Prune(ctx, cutoff)
+	cutoff := c.nowMS() - keptMS
+	_ = c.repo.Prune(ctx, cutoff)
 	c.EnforceOutboxPolicyAll(ctx)
 }
