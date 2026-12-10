@@ -5,9 +5,9 @@ import (
 	"slices"
 	"strings"
 
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
 // ChannelNameable represents an @mention or #reference autocomplete candidate matching mentions.ts.
@@ -252,7 +252,7 @@ func FilterQuickSwitchTargetsRanked(channels []protocol.Channel, sessions []prot
 			return true
 		}
 		for _, v := range vals {
-			if v != "" && (strings.Contains(strings.ToLower(v), qLow) || rich.MatchPinyin(v, q)) {
+			if v != "" && (strings.Contains(strings.ToLower(v), qLow) || pinyin.Match(v, q)) {
 				return true
 			}
 		}

@@ -6,9 +6,9 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -16,7 +16,7 @@ import (
 // FilterWikilinkCandidates filters notes & issues by Pinyin-aware fuzzy match.
 func FilterWikilinkCandidates(notes []LinkCandidate, issues []protocol.Issue, query string) []LinkCandidate {
 	q := strings.TrimSpace(query)
-	matcher := rich.NewPinyinMatcher()
+	matcher := pinyin.NewMatcher()
 	out := make([]LinkCandidate, 0, len(notes)+len(issues))
 
 	for _, n := range notes {

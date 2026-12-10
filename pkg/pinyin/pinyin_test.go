@@ -1,4 +1,4 @@
-package rich
+package pinyin
 
 import (
 	"strings"
@@ -55,7 +55,7 @@ func TestPinyinInitialsFullAndNormalize(t *testing.T) {
 }
 
 func TestMatchPinyinSemantics(t *testing.T) {
-	m := NewPinyinMatcher()
+	m := NewMatcher()
 
 	cases := []struct {
 		text  string
@@ -88,7 +88,7 @@ func TestMatchPinyinSemantics(t *testing.T) {
 
 	for _, tc := range cases {
 		if got := m.Match(tc.text, tc.query); got != tc.want {
-			t.Errorf("MatchPinyin(%q, %q) = %v, want %v", tc.text, tc.query, got, tc.want)
+			t.Errorf("Match(%q, %q) = %v, want %v", tc.text, tc.query, got, tc.want)
 		}
 	}
 
@@ -97,5 +97,17 @@ func TestMatchPinyinSemantics(t *testing.T) {
 	}
 	if m.MatchAny([]string{"登录页", "设置中心"}, "nomatch") {
 		t.Fatalf("expected MatchAny not to match 'nomatch'")
+	}
+}
+
+func TestPinyinBoundaryRunesAndMultiReadingDisambiguation(t *testing.T) {
+	if !Match("成长记录", "chengzhang") || !Match("长城", "changcheng") {
+		t.Fatalf("polyphone 长 failed disambiguation")
+	}
+	if !Match("绿茶", "lǜ chá") {
+		t.Fatalf("tone-marked pinyin query failed")
+	}
+	if !Match("", "") || Match("", "a") {
+		t.Fatalf("empty string semantics violated")
 	}
 }

@@ -1,4 +1,4 @@
-package rich
+package widget
 
 import (
 	"context"
@@ -14,20 +14,20 @@ import (
 )
 
 const (
-	// DefaultWidgetMaxMemoryBytes is the hard memory ceiling per isolated widget realm (16 MiB).
-	DefaultWidgetMaxMemoryBytes = 16 * 1024 * 1024
-	// DefaultWidgetMaxCallStack is the maximum JS call-stack depth per isolated widget realm.
-	DefaultWidgetMaxCallStack = 256
-	// DefaultWidgetTimeout is the default wall-clock budget per render or event handler (25 ms).
-	DefaultWidgetTimeout = 25 * time.Millisecond
-	// DefaultWidgetTaskTimeout is the opt-in task-mode execution budget (500 ms).
-	DefaultWidgetTaskTimeout = 500 * time.Millisecond
-	// DefaultWidgetMaxSourceBytes is the maximum source size accepted into the sandbox (512 KiB).
-	DefaultWidgetMaxSourceBytes = 512 * 1024
+	// DefaultMaxMemoryBytes is the hard memory ceiling per isolated widget realm (16 MiB).
+	DefaultMaxMemoryBytes = 16 * 1024 * 1024
+	// DefaultMaxCallStack is the maximum JS call-stack depth per isolated widget realm.
+	DefaultMaxCallStack = 256
+	// DefaultTimeout is the default wall-clock budget per render or event handler (25 ms).
+	DefaultTimeout = 25 * time.Millisecond
+	// DefaultTaskTimeout is the opt-in task-mode execution budget (500 ms).
+	DefaultTaskTimeout = 500 * time.Millisecond
+	// DefaultMaxSourceBytes is the maximum source size accepted into the sandbox (512 KiB).
+	DefaultMaxSourceBytes = 512 * 1024
 )
 
-// WidgetLimits configures CPU, memory, call-stack, and determinism limits for one sandbox turn.
-type WidgetLimits struct {
+// Limits configures CPU, memory, call-stack, and determinism limits for one sandbox turn.
+type Limits struct {
 	MaxMemoryBytes int
 	MaxCallStack   int
 	Timeout        time.Duration
@@ -35,67 +35,67 @@ type WidgetLimits struct {
 	Deterministic  *js.DeterministicConfig
 }
 
-// DefaultWidgetLimits returns the standard interactive widget sandbox limits.
-func DefaultWidgetLimits() WidgetLimits {
-	return WidgetLimits{
-		MaxMemoryBytes: DefaultWidgetMaxMemoryBytes,
-		MaxCallStack:   DefaultWidgetMaxCallStack,
-		Timeout:        DefaultWidgetTimeout,
+// DefaultLimits returns the standard interactive widget sandbox limits.
+func DefaultLimits() Limits {
+	return Limits{
+		MaxMemoryBytes: DefaultMaxMemoryBytes,
+		MaxCallStack:   DefaultMaxCallStack,
+		Timeout:        DefaultTimeout,
 		TaskMode:       false,
 	}
 }
 
-// TaskModeWidgetLimits returns the opt-in 500ms task-mode limits.
-func TaskModeWidgetLimits() WidgetLimits {
-	l := DefaultWidgetLimits()
-	l.Timeout = DefaultWidgetTaskTimeout
+// TaskModeLimits returns the opt-in 500ms task-mode limits.
+func TaskModeLimits() Limits {
+	l := DefaultLimits()
+	l.Timeout = DefaultTaskTimeout
 	l.TaskMode = true
 	return l
 }
 
 // EffectiveTimeout clamps Timeout into the valid budget for normal or task mode.
-func (l WidgetLimits) EffectiveTimeout() time.Duration {
+func (l Limits) EffectiveTimeout() time.Duration {
 	t := l.Timeout
 	if t <= 0 {
 		if l.TaskMode {
-			return DefaultWidgetTaskTimeout
+			return DefaultTaskTimeout
 		}
-		return DefaultWidgetTimeout
+		return DefaultTimeout
 	}
 	if l.TaskMode {
-		if t < DefaultWidgetTimeout {
-			return DefaultWidgetTimeout
+		if t < DefaultTimeout {
+			return DefaultTimeout
 		}
-		if t > DefaultWidgetTaskTimeout {
-			return DefaultWidgetTaskTimeout
+		if t > DefaultTaskTimeout {
+			return DefaultTaskTimeout
 		}
 		return t
 	}
 	if t < time.Millisecond {
 		return time.Millisecond
 	}
-	if t > DefaultWidgetTimeout {
-		return DefaultWidgetTimeout
+	if t > DefaultTimeout {
+		return DefaultTimeout
 	}
 	return t
 }
 
-// WidgetEvalOutcome holds the typed result of evaluating a sandboxed widget turn.
-type WidgetEvalOutcome struct {
-	Tree     WidgetNode                 `json:"tree"`
+// EvalOutcome holds the typed result of evaluating a sandboxed widget turn.
+type EvalOutcome struct {
+	Tree     Node                       `json:"tree"`
 	State    map[string]json.RawMessage `json:"state"`
-	StateOps []WidgetStateOp            `json:"ops"`
-	Actions  []WidgetAction             `json:"actions"`
+	StateOps []StateOp                  `json:"ops"`
+	Actions  []Action                   `json:"actions"`
 }
 
 type rawSandboxOutput struct {
 	Tree    json.RawMessage            `json:"tree"`
 	State   map[string]json.RawMessage `json:"state"`
-	Ops     []WidgetStateOp            `json:"ops"`
-	Actions []WidgetAction             `json:"actions"`
+	Ops     []StateOp                  `json:"ops"`
+	Actions []Action                   `json:"actions"`
 }
 
-const widgetSDKBootstrapJS = `
+const sdkBootstrapJS = `
 (function(global, initialState, ctxInfo) {
   const blockedNames = ["fs", "fetch", "XMLHttpRequest", "WebSocket", "process", "env", "require", "window", "document", "os", "std"];
   for (let i = 0; i < blockedNames.length; i++) {
@@ -273,50 +273,50 @@ var (
 	reExportDecl    = regexp.MustCompile(`(?m)^\s*export\s+(function|const|let|var)\s+`)
 )
 
-// EvalWidgetRender evaluates a widget's render(state, ctx) (or direct vv.ui node expression)
-// inside a fresh isolated kit/js goja sandbox realm.
-func EvalWidgetRender(
+// EvalRender evaluates a widget's render(state, ctx) (or direct vv.ui node expression)
+// inside a fresh isolated pkg/js goja sandbox realm.
+func EvalRender(
 	ctx context.Context,
 	source string,
 	state map[string]json.RawMessage,
-	contextInfo WidgetContextInfo,
-	limits WidgetLimits,
-) (*WidgetEvalOutcome, *WidgetFault) {
-	return runWidgetSandbox(ctx, source, state, contextInfo, "", nil, false, limits)
+	contextInfo ContextInfo,
+	limits Limits,
+) (*EvalOutcome, *Fault) {
+	return runSandbox(ctx, source, state, contextInfo, "", nil, false, limits)
 }
 
-// EvalWidgetWithEvent invokes handlerID with optional eventValue and runs a fresh render(state, ctx) pass.
-func EvalWidgetWithEvent(
+// EvalWithEvent invokes handlerID with optional eventValue and runs a fresh render(state, ctx) pass.
+func EvalWithEvent(
 	ctx context.Context,
 	source string,
 	state map[string]json.RawMessage,
-	contextInfo WidgetContextInfo,
+	contextInfo ContextInfo,
 	handlerID string,
 	eventValue json.RawMessage,
-	limits WidgetLimits,
-) (*WidgetEvalOutcome, *WidgetFault) {
-	return runWidgetSandbox(ctx, source, state, contextInfo, handlerID, eventValue, true, limits)
+	limits Limits,
+) (*EvalOutcome, *Fault) {
+	return runSandbox(ctx, source, state, contextInfo, handlerID, eventValue, true, limits)
 }
 
-func runWidgetSandbox(
+func runSandbox(
 	ctx context.Context,
 	source string,
 	state map[string]json.RawMessage,
-	contextInfo WidgetContextInfo,
+	contextInfo ContextInfo,
 	handlerID string,
 	eventValue json.RawMessage,
 	hasEvent bool,
-	limits WidgetLimits,
-) (*WidgetEvalOutcome, *WidgetFault) {
+	limits Limits,
+) (*EvalOutcome, *Fault) {
 	trimmed := strings.TrimSpace(source)
 	if trimmed == "" {
-		return nil, NewWidgetFault(FaultEmptySource, "Widget source is empty")
+		return nil, NewFault(FaultEmptySource, "Widget source is empty")
 	}
-	if len(trimmed) > DefaultWidgetMaxSourceBytes {
-		return nil, NewWidgetFault(FaultOutOfMemory, fmt.Sprintf("Widget source exceeds %d byte limit", DefaultWidgetMaxSourceBytes))
+	if len(trimmed) > DefaultMaxSourceBytes {
+		return nil, NewFault(FaultOutOfMemory, fmt.Sprintf("Widget source exceeds %d byte limit", DefaultMaxSourceBytes))
 	}
 	if reImportStmt.MatchString(trimmed) {
-		return nil, NewWidgetFault(FaultSecurity, "Module imports are disabled in the widget sandbox")
+		return nil, NewFault(FaultSecurity, "Module imports are disabled in the widget sandbox")
 	}
 
 	jsLim := js.WidgetLimits(limits.TaskMode)
@@ -342,10 +342,10 @@ func runWidgetSandbox(
 		ctxBytes = []byte("{}")
 	}
 
-	normalizedSource := normalizeWidgetESMSource(trimmed)
+	normalizedSource := normalizeESMSource(trimmed)
 
 	resVal, err := sb.Run(ctx, func(vm *goja.Runtime) (goja.Value, error) {
-		initVal, err := vm.RunScript("vv_sdk_bootstrap.js", widgetSDKBootstrapJS)
+		initVal, err := vm.RunScript("vv_sdk_bootstrap.js", sdkBootstrapJS)
 		if err != nil {
 			return nil, err
 		}
@@ -438,7 +438,7 @@ func runWidgetSandbox(
 		} else if evalVal != nil && !goja.IsUndefined(evalVal) && !goja.IsNull(evalVal) {
 			treeVal = evalVal
 		} else {
-			return nil, &widgetInvalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
+			return nil, &invalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
 		}
 
 		finishFn, ok := goja.AssertFunction(harness.Get("finish"))
@@ -448,31 +448,31 @@ func runWidgetSandbox(
 		return finishFn(goja.Undefined(), treeVal)
 	})
 	if err != nil {
-		if inv, ok := errors.AsType[*widgetInvalidOutputErr](err); ok {
-			return nil, NewWidgetFault(FaultInvalidOutput, inv.msg)
+		if inv, ok := errors.AsType[*invalidOutputErr](err); ok {
+			return nil, NewFault(FaultInvalidOutput, inv.msg)
 		}
 		return nil, mapJSErrorToFault(err)
 	}
 
 	if resVal == nil || goja.IsUndefined(resVal) || goja.IsNull(resVal) {
-		return nil, NewWidgetFault(FaultInvalidOutput, "Widget returned empty output")
+		return nil, NewFault(FaultInvalidOutput, "Widget returned empty output")
 	}
 
 	var raw rawSandboxOutput
 	if err := json.Unmarshal([]byte(resVal.String()), &raw); err != nil {
-		return nil, NewWidgetFault(FaultInvalidOutput, fmt.Sprintf("Invalid sandbox envelope: %v", err))
+		return nil, NewFault(FaultInvalidOutput, fmt.Sprintf("Invalid sandbox envelope: %v", err))
 	}
 	if len(raw.Tree) == 0 || string(raw.Tree) == "null" {
-		return nil, NewWidgetFault(FaultInvalidOutput, "render() must return a vv.ui node")
+		return nil, NewFault(FaultInvalidOutput, "render() must return a vv.ui node")
 	}
-	var tree WidgetNode
+	var tree Node
 	if err := json.Unmarshal(raw.Tree, &tree); err != nil {
-		return nil, NewWidgetFault(FaultInvalidOutput, fmt.Sprintf("render() must return a vv.ui node: %v", err))
+		return nil, NewFault(FaultInvalidOutput, fmt.Sprintf("render() must return a vv.ui node: %v", err))
 	}
 	if raw.State == nil {
 		raw.State = make(map[string]json.RawMessage)
 	}
-	return &WidgetEvalOutcome{
+	return &EvalOutcome{
 		Tree:     tree,
 		State:    raw.State,
 		StateOps: raw.Ops,
@@ -480,13 +480,13 @@ func runWidgetSandbox(
 	}, nil
 }
 
-type widgetInvalidOutputErr struct {
+type invalidOutputErr struct {
 	msg string
 }
 
-func (e *widgetInvalidOutputErr) Error() string { return e.msg }
+func (e *invalidOutputErr) Error() string { return e.msg }
 
-func normalizeWidgetESMSource(source string) string {
+func normalizeESMSource(source string) string {
 	s := reExportDefault.ReplaceAllString(source, "var __vv_default = ")
 	s = reExportDecl.ReplaceAllString(s, "$1 ")
 	return s
@@ -503,9 +503,9 @@ func marshalStateMap(state map[string]json.RawMessage) []byte {
 	return b
 }
 
-func mapJSErrorToFault(err error) *WidgetFault {
+func mapJSErrorToFault(err error) *Fault {
 	if je, ok := errors.AsType[*js.Error](err); ok {
-		var kind WidgetFaultKind
+		var kind FaultKind
 		switch je.Kind {
 		case js.ErrSyntax:
 			kind = FaultSyntax
@@ -518,7 +518,7 @@ func mapJSErrorToFault(err error) *WidgetFault {
 		default:
 			kind = FaultRuntime
 		}
-		return NewWidgetFault(kind, je.Message).WithLocation(je.Line, je.Col)
+		return NewFault(kind, je.Message).WithLocation(je.Line, je.Col)
 	}
-	return NewWidgetFault(FaultRuntime, err.Error())
+	return NewFault(FaultRuntime, err.Error())
 }

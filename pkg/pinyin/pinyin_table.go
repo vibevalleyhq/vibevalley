@@ -1,5 +1,5 @@
 // Code generated verbatim from crates/rich/src/engine/pinyin/table.rs. DO NOT EDIT.
-package rich
+package pinyin
 
 const (
 	pinyinCJKStart      = 0x4E00

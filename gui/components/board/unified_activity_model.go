@@ -7,9 +7,9 @@ import (
 	"time"
 	"unicode"
 
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/pinyin"
 )
 
 // Unified activity filter values.
@@ -395,7 +395,7 @@ func UnifiedFilterMentions(options []UnifiedMentionOption, query string) []Unifi
 		if q == "" ||
 			strings.HasPrefix(strings.ToLower(strings.TrimPrefix(o.Token, "@")), q) ||
 			(o.ActorKind == protocol.ActorRefKindAgent && strings.HasPrefix(strings.ToLower(o.ActorID), q)) ||
-			rich.MatchPinyin(o.Name, q) ||
+			pinyin.Match(o.Name, q) ||
 			strings.Contains(strings.ToLower(o.Note), q) {
 			out = append(out, o)
 			if len(out) == UnifiedMentionMenuMax {

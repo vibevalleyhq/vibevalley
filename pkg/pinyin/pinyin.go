@@ -1,4 +1,4 @@
-package rich
+package pinyin
 
 import (
 	"slices"
@@ -226,7 +226,7 @@ func FullPinyin(text string) string {
 // MatchPinyin reports whether query continuously matches text by case-insensitive
 // substring or Hanyu Pinyin (initials, full syllables, final-character prefixes,
 // polyphones, mixed Hanzi/ASCII, and tone-stripped Latin vowels with 'ü' -> 'v').
-func MatchPinyin(text, query string) bool {
+func Match(text, query string) bool {
 	if query == "" {
 		return true
 	}
@@ -452,22 +452,22 @@ func pinyinASCIIByte(r rune) (uint8, bool) {
 	}
 }
 
-// PinyinMatcher provides reusable Hanyu Pinyin matching and normalization methods.
-type PinyinMatcher struct{}
+// Matcher provides reusable Hanyu Pinyin matching and normalization methods.
+type Matcher struct{}
 
-// NewPinyinMatcher creates a new PinyinMatcher.
-func NewPinyinMatcher() PinyinMatcher { return PinyinMatcher{} }
+// NewMatcher creates a new Matcher.
+func NewMatcher() Matcher { return Matcher{} }
 
 // Match reports whether query continuously matches text.
-func (PinyinMatcher) Match(text, query string) bool { return MatchPinyin(text, query) }
+func (Matcher) Match(text, query string) bool { return Match(text, query) }
 
 // MatchAny reports whether query matches any candidate in texts.
-func (PinyinMatcher) MatchAny(texts []string, query string) bool {
+func (Matcher) MatchAny(texts []string, query string) bool {
 	if query == "" {
 		return true
 	}
 	for _, t := range texts {
-		if MatchPinyin(t, query) {
+		if Match(t, query) {
 			return true
 		}
 	}
@@ -475,10 +475,10 @@ func (PinyinMatcher) MatchAny(texts []string, query string) bool {
 }
 
 // Initials returns the primary pinyin initials for text.
-func (PinyinMatcher) Initials(text string) string { return Initials(text) }
+func (Matcher) Initials(text string) string { return Initials(text) }
 
 // FullPinyin returns the full tone-stripped primary pinyin for text.
-func (PinyinMatcher) FullPinyin(text string) string { return FullPinyin(text) }
+func (Matcher) FullPinyin(text string) string { return FullPinyin(text) }
 
 // NormalizeQuery returns the normalized search query.
-func (PinyinMatcher) NormalizeQuery(query string) string { return NormalizeQuery(query) }
+func (Matcher) NormalizeQuery(query string) string { return NormalizeQuery(query) }
