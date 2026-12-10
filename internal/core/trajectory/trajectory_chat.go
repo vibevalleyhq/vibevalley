@@ -14,30 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func firstStringField(obj jsonObject, keys []string) (string, bool) {
-	for _, key := range keys {
-		if raw, exists := obj[key]; exists {
-			if val, isStr := jsonStringValue(raw); isStr {
-				if trimmed := strings.TrimSpace(val); trimmed != "" {
-					return trimmed, true
-				}
-			}
-		}
-	}
-	return "", false
-}
-
-func firstPositiveInt(obj jsonObject, keys []string) (int64, bool) {
-	for _, key := range keys {
-		if raw, exists := obj[key]; exists {
-			if val, isNum := jsonFloat64Value(raw); isNum && val > 0.0 {
-				return int64(math.Floor(val)), true
-			}
-		}
-	}
-	return 0, false
-}
-
 // ExtractToolTarget extracts target file path, optional line number, and edit-diff capability from a tool step.
 func ExtractToolTarget(action *protocol.ToolAction, tool *string, input *string, text string) *protocol.ToolTarget {
 	foundPath := ""
@@ -46,22 +22,20 @@ func ExtractToolTarget(action *protocol.ToolAction, tool *string, input *string,
 	inputKind := ""
 
 	if obj, ok := inputObject(input); ok {
-		if p, has := firstStringField(obj, toolInputPathKeys); has {
+		if p, has := obj.trimmedString(toolInputPathKeys...); has {
 			foundPath = p
 			hasPath = true
 		}
-		if l, has := firstPositiveInt(obj, toolInputLineKeys); has {
-			v := l
-			foundLine = &v
+		if l, has := obj.posFloorInt(toolInputLineKeys...); has {
+			foundLine = &l
 		}
-		if k, has := firstStringField(obj, []string{"kind"}); has {
+		if k, has := obj.trimmedString("kind"); has {
 			inputKind = strings.ToLower(k)
 		}
 	}
 
 	if !hasPath && action != nil && (*action == protocol.ToolActionReadFile || *action == protocol.ToolActionEditFile) {
-		fields := strings.Fields(text)
-		if len(fields) > 0 {
+		if fields := strings.Fields(text); len(fields) > 0 {
 			token := fields[0]
 			if strings.ContainsRune(token, '/') || strings.ContainsRune(token, '.') {
 				rawPath, rawLine, hasColon := strings.Cut(token, ":")
@@ -70,9 +44,8 @@ func ExtractToolTarget(action *protocol.ToolAction, tool *string, input *string,
 					hasPath = true
 				}
 				if hasColon {
-					if n, err := strconv.ParseFloat(rawLine, 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n > 0.0 {
-						v := int64(math.Floor(n))
-						foundLine = &v
+					if n, err := strconv.ParseFloat(rawLine, 64); err == nil && !math.IsNaN(n) && !math.IsInf(n, 0) && n > 0 {
+						foundLine = new(int64(math.Floor(n)))
 					}
 				}
 			}
@@ -101,487 +74,12 @@ func ExtractToolTarget(action *protocol.ToolAction, tool *string, input *string,
 	}
 }
 
-func normalizeTodoStatus(raw string, ok bool) (TodoStepStatus, bool) {
-	if !ok {
-		return "", false
-	}
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "done", "completed", "complete":
-		return TodoStepStatusDone, true
-	case "in_progress", "in-progress", "working", "running":
-		return TodoStepStatusInProgress, true
-	case "pending", "todo", "not_started":
-		return TodoStepStatusPending, true
-	case "skipped", "cancelled", "canceled":
-		return TodoStepStatusSkipped, true
-	case "failed", "error":
-		return TodoStepStatusFailed, true
-	default:
-		return "", false
-	}
-}
-
-// ParseTodoChecklist parses update_steps, TodoWrite, or update_plan payloads into a structured checklist.
-func ParseTodoChecklist(seq int64, eventType protocol.SessionEventType, tool *string, input *string) *TodoChecklist {
-	if eventType != protocol.SessionEventTypeToolCall || input == nil {
-		return nil
-	}
-	raw := strings.TrimSpace(*input)
-	if raw == "" || !strings.HasPrefix(raw, "{") {
-		return nil
-	}
-	toolLower := ""
-	if tool != nil {
-		toolLower = strings.ToLower(*tool)
-	}
-	isTodoTool := strings.Contains(toolLower, "todo") || strings.Contains(toolLower, "plan") || strings.Contains(toolLower, "steps")
-	mayContainChecklist := strings.Contains(raw, `"steps"`) || (isTodoTool && (strings.Contains(raw, `"todos"`) || strings.Contains(raw, `"plan"`)))
-	if !mayContainChecklist {
-		return nil
-	}
-	obj, ok := parseJSONObject(raw)
-	if !ok {
-		return nil
-	}
-
-	var candidates []json.RawMessage
-	if v, exists := obj["steps"]; exists {
-		if arr, isArr := jsonArrayValue(v); isArr {
-			candidates = arr
-		}
-	}
-	if candidates == nil && isTodoTool {
-		if v, exists := obj["todos"]; exists {
-			if arr, isArr := jsonArrayValue(v); isArr {
-				candidates = arr
-			}
-		}
-	}
-	if candidates == nil && isTodoTool {
-		if v, exists := obj["plan"]; exists {
-			if arr, isArr := jsonArrayValue(v); isArr {
-				candidates = arr
-			}
-		}
-	}
-	if len(candidates) == 0 {
-		return nil
-	}
-
-	steps := make([]TodoStep, 0, len(candidates))
-	for _, item := range candidates {
-		m, isObj := parseJSONObject(string(item))
-		if !isObj {
-			continue
-		}
-		title, hasTitle := firstStringField(m, []string{"title", "content", "step", "label"})
-		if !hasTitle {
-			continue
-		}
-		status := TodoStepStatusPending
-		if rawStatus, exists := m["status"]; exists {
-			if s, isStr := jsonStringValue(rawStatus); isStr {
-				if norm, valid := normalizeTodoStatus(s, true); valid {
-					status = norm
-				}
-			}
-		}
-		steps = append(steps, TodoStep{Title: title, Status: status})
-	}
-	if len(steps) == 0 {
-		return nil
-	}
-
-	var doneCount, inProgressCount, failedCount int64
-	for _, s := range steps {
-		switch s.Status {
-		case TodoStepStatusDone:
-			doneCount++
-		case TodoStepStatusInProgress:
-			inProgressCount++
-		case TodoStepStatusFailed:
-			failedCount++
-		}
-	}
-	var activeStep *TodoStep
-	for i := range steps {
-		if steps[i].Status == TodoStepStatusInProgress {
-			cp := steps[i]
-			activeStep = &cp
-			break
-		}
-	}
-	if activeStep == nil {
-		for i := range steps {
-			if steps[i].Status == TodoStepStatusPending {
-				cp := steps[i]
-				activeStep = &cp
-				break
-			}
-		}
-	}
-
-	return &TodoChecklist{
-		Seq:             seq,
-		Steps:           steps,
-		DoneCount:       doneCount,
-		InProgressCount: inProgressCount,
-		FailedCount:     failedCount,
-		TotalCount:      int64(len(steps)),
-		ActiveStep:      activeStep,
-	}
-}
-
-// LatestSessionTodos returns the latest todo checklist present in a transcript.
-func LatestSessionTodos(steps []protocol.SessionEvent) *TodoChecklist {
-	for i := len(steps) - 1; i >= 0; i-- {
-		s := &steps[i]
-		if parsed := ParseTodoChecklist(s.Seq, s.Type, eventTool(s), eventInput(s)); parsed != nil {
-			return parsed
-		}
-	}
-	return nil
-}
-
-// IsSubagentCall reports whether step is a subagent call (`Task`, newer `Agent`).
-func IsSubagentCall(step *protocol.SessionEvent) bool {
-	if step.Type != protocol.SessionEventTypeToolCall {
-		return false
-	}
-	t := eventTool(step)
-	return t != nil && (*t == "Task" || *t == "Agent")
-}
-
-func isIntermediateStep(step *protocol.SessionEvent) bool {
-	return (step.Type == protocol.SessionEventTypeToolCall || step.Type == protocol.SessionEventTypeMemoryRecalled) && !IsSubagentCall(step)
-}
-
-// subagentRoots returns for each step the index of the outermost subagent call it runs under,
-// or -1 if none.
-func subagentRoots(steps []protocol.SessionEvent) []int {
-	indexOf := make(map[int64]int)
-	for i := range steps {
-		if IsSubagentCall(&steps[i]) {
-			indexOf[steps[i].Seq] = i
-		}
-	}
-	roots := make([]int, len(steps))
-	for i := range steps {
-		root := -1
-		if steps[i].Under != nil {
-			if parent, ok := indexOf[*steps[i].Under]; ok {
-				if parent < len(roots) && parent < i && roots[parent] >= 0 {
-					root = roots[parent]
-				} else {
-					root = parent
-				}
-			}
-		}
-		roots[i] = root
-	}
-	return roots
-}
-
-func extractCommandText(step *protocol.SessionEvent) (string, bool) {
-	act := eventAction(step)
-	if step.Type != protocol.SessionEventTypeToolCall || act == nil || *act != protocol.ToolActionRunCommand {
-		return "", false
-	}
-	if obj, ok := inputObject(eventInput(step)); ok {
-		if cmd, has := firstStringField(obj, []string{"command", "CommandLine", "cmd"}); has {
-			return strings.TrimSpace(collapseWhitespace(cmd)), true
-		}
-	}
-	collapsed := strings.TrimSpace(collapseWhitespace(step.Text))
-	fallback := collapsed
-	if rest, ok := strings.CutPrefix(collapsed, "$"); ok {
-		fallback = strings.TrimLeftFunc(rest, unicode.IsSpace)
-	}
-	if fallback == "" {
-		return "", false
-	}
-	return fallback, true
-}
-
-func summarizeActivity(run []ActivityStep, endTime int64) ActivitySummary {
-	var (
-		thinkingCount  int64
-		readCount      int64
-		searchCount    int64
-		editCount      int64
-		commandCount   int64
-		otherToolCount int64
-		runningCount   int64
-		failedCount    int64
-	)
-	editedOrder := make([]string, 0)
-	editedByPath := make(map[string]ActivityEditedFile)
-	var latestRunningCmd *ActivityCommandPreview
-	var latestAnyCmd *ActivityCommandPreview
-
-	for i := range run {
-		step := &run[i].Step
-		if step.Type == protocol.SessionEventTypeAssistantThinking {
-			thinkingCount++
-			continue
-		}
-		if step.Type != protocol.SessionEventTypeToolCall {
-			continue
-		}
-		okVal := eventOk(step)
-		if okVal == nil {
-			runningCount++
-		} else if !*okVal {
-			failedCount++
-		}
-
-		act := eventAction(step)
-		if act != nil {
-			switch *act {
-			case protocol.ToolActionReadFile:
-				readCount++
-			case protocol.ToolActionSearch, protocol.ToolActionWeb:
-				searchCount++
-			case protocol.ToolActionEditFile:
-				editCount++
-			case protocol.ToolActionRunCommand:
-				commandCount++
-				if cmd, ok := extractCommandText(step); ok {
-					preview := ActivityCommandPreview{
-						Seq:     step.Seq,
-						Command: cmd,
-						Running: okVal == nil,
-						Failed:  okVal != nil && !*okVal,
-					}
-					if preview.Running {
-						cp := preview
-						latestRunningCmd = &cp
-					}
-					cp := preview
-					latestAnyCmd = &cp
-				}
-			default:
-				otherToolCount++
-			}
-		} else {
-			otherToolCount++
-		}
-
-		if target := ExtractToolTarget(act, eventTool(step), eventInput(step), step.Text); target != nil && target.CanDiff {
-			if existing, exists := editedByPath[target.Path]; exists {
-				if target.Line != nil {
-					v := *target.Line
-					existing.Line = &v
-					editedByPath[target.Path] = existing
-				}
-			} else {
-				editedOrder = append(editedOrder, target.Path)
-				var lineCopy *int64
-				if target.Line != nil {
-					v := *target.Line
-					lineCopy = &v
-				}
-				editedByPath[target.Path] = ActivityEditedFile{
-					Path:    target.Path,
-					Line:    lineCopy,
-					CanDiff: true,
-				}
-			}
-		}
-	}
-
-	startedAt := endTime
-	var durationMs int64
-	if len(run) > 0 {
-		startedAt = run[0].Step.Time
-		if d := endTime - startedAt; d > 0 {
-			durationMs = d
-		}
-	}
-	editedFiles := make([]ActivityEditedFile, 0, len(editedOrder))
-	for _, p := range editedOrder {
-		if ef, exists := editedByPath[p]; exists {
-			editedFiles = append(editedFiles, ef)
-		}
-	}
-	latestCmd := latestRunningCmd
-	if latestCmd == nil {
-		latestCmd = latestAnyCmd
-	}
-
-	return ActivitySummary{
-		TotalSteps:     int64(len(run)),
-		ThinkingCount:  thinkingCount,
-		ReadCount:      readCount,
-		SearchCount:    searchCount,
-		EditCount:      editCount,
-		CommandCount:   commandCount,
-		OtherToolCount: otherToolCount,
-		TotalTools:     readCount + searchCount + editCount + commandCount + otherToolCount,
-		RunningCount:   runningCount,
-		FailedCount:    failedCount,
-		StartedAt:      startedAt,
-		DurationMs:     durationMs,
-		EditedFiles:    editedFiles,
-		LatestCommand:  latestCmd,
-	}
-}
-
-// GroupChatSteps groups consecutive intermediate steps into an Activity cluster: a run of 2+, or a lone tool call.
-func GroupChatSteps(steps []protocol.SessionEvent) []ChatFeedItem {
-	items, _ := groupChatStepsFrom(steps, 0)
-	return items
-}
-
-func groupChatStepsFrom(steps []protocol.SessionEvent, start int) ([]ChatFeedItem, []int) {
-	roots := subagentRoots(steps)
-	return groupChatStepsFromWithRoots(steps, start, roots)
-}
-
-func groupChatStepsFromWithRoots(steps []protocol.SessionEvent, start int, roots []int) ([]ChatFeedItem, []int) {
-	items := make([]ChatFeedItem, 0)
-	starts := make([]int, 0)
-	var buffer []ActivityStep
-	bufferStart := start
-
-	flush := func() {
-		if len(buffer) == 0 {
-			return
-		}
-		first := buffer[0]
-		last := buffer[len(buffer)-1]
-		endIdx := bufferStart + len(buffer) - 1
-		trailing := endIdx+1 == len(steps)
-		starts = append(starts, bufferStart)
-		if len(buffer) == 1 && first.Step.Type != protocol.SessionEventTypeToolCall {
-			items = append(items, ChatFeedItem{
-				Kind: ChatFeedItemKindStep,
-				Step: &ChatFeedItemStep{
-					Key:        fmt.Sprintf("s:%d", first.Step.Seq),
-					Step:       first.Step,
-					DurationMs: first.DurationMs,
-					Trailing:   trailing,
-				},
-			})
-			buffer = nil
-		} else {
-			endTime := last.Step.Time
-			if endIdx+1 < len(steps) {
-				endTime = steps[endIdx+1].Time
-			}
-			moved := buffer
-			buffer = nil
-			firstSeq := moved[0].Step.Seq
-			summary := summarizeActivity(moved, endTime)
-			items = append(items, ChatFeedItem{
-				Kind: ChatFeedItemKindActivity,
-				Activity: &ChatFeedItemActivity{
-					Key:      fmt.Sprintf("g:%d", firstSeq),
-					Steps:    moved,
-					Summary:  summary,
-					Trailing: trailing,
-				},
-			})
-		}
-	}
-
-	for i := start; i < len(steps); i++ {
-		if roots[i] >= 0 {
-			continue
-		}
-		step := &steps[i]
-		var durationMs *int64
-		if i+1 < len(steps) {
-			d := max(steps[i+1].Time-step.Time, 0)
-			durationMs = &d
-		}
-		if IsSubagentCall(step) {
-			flush()
-			starts = append(starts, i)
-			items = append(items, subagentItem(steps, roots, i))
-		} else if isIntermediateStep(step) {
-			if len(buffer) == 0 {
-				bufferStart = i
-			}
-			buffer = append(buffer, ActivityStep{
-				Step:       cloneSessionEvent(*step),
-				DurationMs: durationMs,
-			})
-		} else {
-			flush()
-			starts = append(starts, i)
-			items = append(items, ChatFeedItem{
-				Kind: ChatFeedItemKindStep,
-				Step: &ChatFeedItemStep{
-					Key:        fmt.Sprintf("s:%d", step.Seq),
-					Step:       cloneSessionEvent(*step),
-					DurationMs: durationMs,
-					Trailing:   i+1 == len(steps),
-				},
-			})
-		}
-	}
-	flush()
-	return items, starts
-}
-
-func subagentItem(steps []protocol.SessionEvent, roots []int, at int) ChatFeedItem {
-	task := &steps[at]
-	members := make([]int, 0)
-	for j := at + 1; j < len(steps); j++ {
-		if roots[j] == at {
-			members = append(members, j)
-		}
-	}
-	last := at
-	if len(members) > 0 {
-		last = members[len(members)-1]
-	}
-	var after *int64
-	endTime := steps[last].Time
-	if last+1 < len(steps) {
-		t := steps[last+1].Time
-		after = &t
-		endTime = t
-	}
-	children := make([]ActivityStep, len(members))
-	for idx, j := range members {
-		var dur *int64
-		if j+1 < len(steps) {
-			d := max(steps[j+1].Time-steps[j].Time, 0)
-			dur = &d
-		}
-		children[idx] = ActivityStep{
-			Step:       cloneSessionEvent(steps[j]),
-			DurationMs: dur,
-		}
-	}
-	summary := summarizeActivity(children, endTime)
-	var taskDur *int64
-	if after != nil {
-		d := max(*after-task.Time, 0)
-		taskDur = &d
-	}
-	return ChatFeedItem{
-		Kind: ChatFeedItemKindSubagent,
-		Subagent: &ChatFeedItemSubagent{
-			Key:        fmt.Sprintf("t:%d", task.Seq),
-			Task:       cloneSessionEvent(*task),
-			DurationMs: taskDur,
-			Steps:      children,
-			Summary:    summary,
-			Trailing:   last+1 == len(steps),
-		},
-	}
-}
-
 func displayToolPath(path string) string {
 	if !strings.HasPrefix(path, "/") {
 		return path
 	}
-	rawParts := strings.Split(path, "/")
-	parts := make([]string, 0, len(rawParts))
-	for _, p := range rawParts {
+	var parts []string
+	for p := range strings.SplitSeq(path, "/") {
 		if p != "" {
 			parts = append(parts, p)
 		}
@@ -604,28 +102,25 @@ func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 	tool := eventTool(step)
 	target := ExtractToolTarget(act, tool, inp, step.Text)
 
-	output := ""
-	if out := eventOutput(step); out != nil {
-		output = *out
-	}
 	var outputLines int64
-	if output != "" {
-		outputLines = int64(strings.Count(output, "\n") + 1)
+	if out := eventOutput(step); out != nil && *out != "" {
+		outputLines = int64(strings.Count(*out, "\n") + 1)
 	}
 
 	formattedInput := raw
 	if hasObj {
-		if pretty, ok := prettyJSONObject(obj); ok {
+		if pretty, ok := obj.pretty(); ok {
 			formattedInput = pretty
 		}
 	}
 
 	var headline string
-	if target != nil {
+	switch {
+	case target != nil:
 		headline = displayToolPath(target.Path)
-	} else if step.Text != "" {
+	case step.Text != "":
 		headline = step.Text
-	} else if tool != nil {
+	case tool != nil:
 		headline = *tool
 	}
 
@@ -634,15 +129,13 @@ func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 		toolName = *tool
 	}
 	if IsSubagentCall(step) && hasObj {
-		if desc, ok := firstStringField(obj, []string{"description"}); ok {
-			headline = desc
-			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+		if desc, ok := obj.trimmedString("description"); ok {
+			return ToolDetails{Headline: desc, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
 	if (toolName == "BashOutput" || toolName == "KillShell" || toolName == "KillBash") && hasObj {
-		if shell, ok := firstStringField(obj, []string{"bash_id", "shell_id"}); ok {
-			headline = shell
-			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
+		if shell, ok := obj.trimmedString("bash_id", "shell_id"); ok {
+			return ToolDetails{Headline: shell, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
 	if todo := ParseTodoChecklist(step.Seq, step.Type, tool, inp); todo != nil {
@@ -654,19 +147,19 @@ func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 		return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 	}
 	if act != nil && *act == protocol.ToolActionRunCommand && hasObj {
-		if cmd, ok := firstStringField(obj, []string{"command", "CommandLine", "cmd"}); ok {
+		if cmd, ok := obj.trimmedString("command", "CommandLine", "cmd"); ok {
 			headline = "$ " + cmd
-			if cwd, hasCwd := firstStringField(obj, []string{"cwd", "Cwd", "workdir", "WorkDir"}); hasCwd {
+			if cwd, hasCwd := obj.trimmedString("cwd", "Cwd", "workdir", "WorkDir"); hasCwd {
 				formattedInput = fmt.Sprintf("$ %s\ncwd: %s", cmd, cwd)
 			} else {
-				formattedInput = "$ " + cmd
+				formattedInput = headline
 			}
 			return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 		}
 	}
 	if act != nil && *act == protocol.ToolActionSearch && hasObj {
-		if query, ok := firstStringField(obj, []string{"query", "Query", "pattern", "Pattern"}); ok {
-			if inPath, hasPath := firstStringField(obj, []string{"path", "Path", "SearchPath", "SearchDirectory", "directory", "dir", "Directory"}); hasPath {
+		if query, ok := obj.trimmedString("query", "Query", "pattern", "Pattern"); ok {
+			if inPath, hasPath := obj.trimmedString("path", "Path", "SearchPath", "SearchDirectory", "directory", "dir", "Directory"); hasPath {
 				headline = fmt.Sprintf("%s in %s", query, displayToolPath(inPath))
 			} else {
 				headline = query
@@ -677,29 +170,26 @@ func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 	if act != nil && (*act == protocol.ToolActionReadFile || *act == protocol.ToolActionEditFile) && target != nil {
 		var startLine *int64
 		if target.Line != nil {
-			v := *target.Line
-			startLine = &v
+			startLine = new(*target.Line)
 		} else if hasObj {
-			if l, ok := firstPositiveInt(obj, toolInputLineKeys); ok {
+			if l, ok := obj.posFloorInt(toolInputLineKeys...); ok {
 				startLine = &l
 			}
 		}
 		var endLine *int64
 		if hasObj {
-			if e, ok := firstPositiveInt(obj, []string{"EndLine", "end_line", "endLine"}); ok {
+			if e, ok := obj.posFloorInt("EndLine", "end_line", "endLine"); ok {
 				endLine = &e
-			} else if limitVal, ok := firstPositiveInt(obj, []string{"limit"}); ok {
+			} else if limitVal, ok := obj.posFloorInt("limit"); ok {
 				start := int64(1)
 				if startLine != nil {
 					start = *startLine
 				}
 				limMinus := max(limitVal-1, 0)
 				if start > math.MaxInt64-limMinus {
-					e := int64(math.MaxInt64)
-					endLine = &e
+					endLine = new(int64(math.MaxInt64))
 				} else {
-					e := start + limMinus
-					endLine = &e
+					endLine = new(start + limMinus)
 				}
 			}
 		}
@@ -723,7 +213,7 @@ func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 			}
 			if len(extra) == 0 {
 				formattedInput = ""
-			} else if pretty, ok := prettyJSONObject(extra); ok {
+			} else if pretty, ok := extra.pretty(); ok {
 				formattedInput = pretty
 			} else {
 				formattedInput = ""
@@ -732,16 +222,12 @@ func FormatToolDetails(step *protocol.SessionEvent) ToolDetails {
 		return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 	}
 	if act != nil && *act == protocol.ToolActionWeb && hasObj {
-		if webTarget, ok := firstStringField(obj, []string{"url", "Url", "query", "Query"}); ok {
+		if webTarget, ok := obj.trimmedString("url", "Url", "query", "Query"); ok {
 			headline = webTarget
 		}
 	}
 
-	return ToolDetails{
-		Headline:       headline,
-		FormattedInput: formattedInput,
-		OutputLines:    outputLines,
-	}
+	return ToolDetails{Headline: headline, FormattedInput: formattedInput, OutputLines: outputLines}
 }
 
 func truncateSingleLine(raw string, maxChars int) string {
@@ -749,55 +235,32 @@ func truncateSingleLine(raw string, maxChars int) string {
 	if utf8.RuneCountInString(trimmed) <= maxChars {
 		return trimmed
 	}
-	keep := max(maxChars-1, 0)
-	return strings.TrimRightFunc(takeRunes(trimmed, keep), unicode.IsSpace) + "…"
+	return strings.TrimRightFunc(takeRunes(trimmed, max(maxChars-1, 0)), unicode.IsSpace) + "…"
 }
 
 func isOpaqueBraceNoise(s string) bool {
-	t := strings.TrimSpace(s)
-	return t == "" || t == "{" || t == "}" || t == "{}" || t == "[]" || t == "{...}" || t == "{..." || t == "{…}" || t == "{…"
+	switch strings.TrimSpace(s) {
+	case "", "{", "}", "{}", "[]", "{...}", "{...", "{…}", "{…":
+		return true
+	default:
+		return false
+	}
 }
 
 func firstMeaningfulLine(raw string) (string, bool) {
-	for _, l := range rustLines(raw) {
-		c := strings.TrimSpace(collapseWhitespace(l))
-		if c != "" && !isOpaqueBraceNoise(c) {
+	for _, l := range splitLines(raw) {
+		if c := strings.TrimSpace(collapseWhitespace(l)); c != "" && !isOpaqueBraceNoise(c) {
 			return c, true
 		}
 	}
 	return "", false
 }
 
-func stripAnsiSGR(raw string) string {
-	if !strings.ContainsRune(raw, '\x1b') {
-		return raw
-	}
-	var out strings.Builder
-	out.Grow(len(raw))
-	runes := []rune(raw)
-	for i := 0; i < len(runes); i++ {
-		if runes[i] == '\x1b' && i+1 < len(runes) && runes[i+1] == '[' {
-			i++
-			for i+1 < len(runes) {
-				i++
-				if runes[i] >= '@' && runes[i] <= '~' {
-					break
-				}
-			}
-			continue
-		}
-		out.WriteRune(runes[i])
-	}
-	return out.String()
-}
-
 func cleanErrorOutputLine(raw string) (string, bool) {
-	stripped := stripAnsiSGR(raw)
-	lines := rustLines(stripped)
+	lines := splitLines(stripAnsiSGR(raw))
 	candidates := make([]string, 0, len(lines))
 	for _, l := range lines {
-		trimmed := strings.TrimSpace(l)
-		untagged := strings.TrimSuffix(strings.TrimPrefix(trimmed, "<tool_use_error>"), "</tool_use_error>")
+		untagged := strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(l), "<tool_use_error>"), "</tool_use_error>")
 		cleaned := strings.TrimSpace(collapseWhitespace(untagged))
 		if cleaned == "" || isOpaqueBraceNoise(cleaned) ||
 			strings.HasPrefix(cleaned, "Exit code") ||
@@ -830,7 +293,7 @@ func canonicalToolName(step *protocol.SessionEvent, obj jsonObject, hasObj bool)
 		raw = strings.TrimSpace(*t)
 	}
 	if (raw == "" || strings.EqualFold(raw, "file")) && hasObj {
-		if kind, ok := textField(obj, []string{"kind"}); ok {
+		if kind, ok := obj.string("kind"); ok {
 			switch strings.ToLower(kind) {
 			case "read", "edit", "write", "delete", "move", "glob":
 				return strings.ToLower(kind)
@@ -872,11 +335,9 @@ func canonicalToolName(step *protocol.SessionEvent, obj jsonObject, hasObj bool)
 		return "shell"
 	}
 	if strings.HasPrefix(raw, "mcp__") || strings.HasPrefix(raw, "mcp_") {
-		trimmed := raw
-		if rest, ok := strings.CutPrefix(raw, "mcp__"); ok {
-			trimmed = rest
-		} else if rest, ok := strings.CutPrefix(raw, "mcp_"); ok {
-			trimmed = rest
+		trimmed := strings.TrimPrefix(raw, "mcp__")
+		if trimmed == raw {
+			trimmed = strings.TrimPrefix(raw, "mcp_")
 		}
 		normalized := strings.ReplaceAll(trimmed, "__", ".")
 		if utf8.RuneCountInString(normalized) <= 24 {
@@ -949,11 +410,10 @@ func compactJSONArgHint(obj jsonObject) (string, bool) {
 	for _, key := range priorityKeys {
 		if val, exists := obj[key]; exists {
 			if rendered, ok := compactScalar(val); ok {
-				compact := rendered
 				if strings.HasPrefix(rendered, "/") {
-					compact = displayToolPath(rendered)
+					rendered = displayToolPath(rendered)
 				}
-				parts = append(parts, compact)
+				parts = append(parts, rendered)
 				if len(parts) >= 2 {
 					break
 				}
@@ -961,7 +421,7 @@ func compactJSONArgHint(obj jsonObject) (string, bool) {
 		}
 	}
 	if len(parts) == 0 {
-		for _, k := range jsonSortedKeys(obj) {
+		for _, k := range obj.sortedKeys() {
 			if k == "toolSummary" || k == "kind" {
 				continue
 			}
@@ -980,13 +440,14 @@ func compactJSONArgHint(obj jsonObject) (string, bool) {
 }
 
 func formatByteSize(bytesLen int) string {
-	if bytesLen < 1024 {
+	switch {
+	case bytesLen < 1024:
 		return fmt.Sprintf("%d B", bytesLen)
-	}
-	if bytesLen < 1024*1024 {
+	case bytesLen < 1024*1024:
 		return fmt.Sprintf("%.1f KB", float64(bytesLen)/1024.0)
+	default:
+		return fmt.Sprintf("%.1f MB", float64(bytesLen)/(1024.0*1024.0))
 	}
-	return fmt.Sprintf("%.1f MB", float64(bytesLen)/(1024.0*1024.0))
 }
 
 func parseShowingLinesSummary(firstLine string) (string, bool) {
@@ -1008,11 +469,9 @@ func parseShowingLinesSummary(firstLine string) (string, bool) {
 	if err1 != nil || err2 != nil || err3 != nil {
 		return "", false
 	}
-	var count uint64
+	count := uint64(1)
 	if end >= start {
 		count = end - start + 1
-	} else {
-		count = 1
 	}
 	if start == 1 && end >= total {
 		return fmt.Sprintf("%d lines", total), true
@@ -1025,19 +484,15 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 	if okPtr == nil {
 		return nil
 	}
-	ok := *okPtr
 	output := ""
 	if out := eventOutput(step); out != nil {
 		output = strings.TrimSpace(*out)
 	}
-
-	strPtr := func(s string) *string { return &s }
-
-	if !ok {
+	if !*okPtr {
 		if first, found := cleanErrorOutputLine(output); found {
-			return strPtr(truncateSingleLine(first, 96))
+			return new(truncateSingleLine(first, 96))
 		}
-		return strPtr("failed")
+		return new("failed")
 	}
 
 	if preview := BuildToolPreview(eventTool(step), eventInput(step), eventOutput(step), okPtr); preview != nil {
@@ -1046,87 +501,82 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 			e := preview.Edit
 			if e.Created && e.Removed == 0 {
 				if e.Added == 1 {
-					return strPtr("created · 1 line")
+					return new("created · 1 line")
 				}
-				return strPtr(fmt.Sprintf("created · %d lines", e.Added))
+				return new(fmt.Sprintf("created · %d lines", e.Added))
 			}
 			if e.Added > 0 || e.Removed > 0 {
-				return strPtr(fmt.Sprintf("+%d -%d", e.Added, e.Removed))
+				return new(fmt.Sprintf("+%d -%d", e.Added, e.Removed))
 			}
-			return strPtr("updated")
+			return new("updated")
 		case ToolPreviewKindCommand:
 			c := preview.Command
-			hidden := max(c.HiddenLines, 0)
-			totalLines := len(c.Output) + int(hidden)
+			totalLines := len(c.Output) + int(max(c.HiddenLines, 0))
 			flatLines := make([]string, 0, len(c.Output))
 			for _, l := range c.Output {
-				flat := strings.TrimSpace(collapseWhitespace(termLinePlainText(l)))
-				if flat != "" {
+				if flat := strings.TrimSpace(collapseWhitespace(termLinePlainText(l))); flat != "" {
 					flatLines = append(flatLines, flat)
 				}
 			}
 			for _, l := range slices.Backward(flatLines) {
-
 				if strings.Contains(l, "test result:") ||
 					strings.HasPrefix(l, "PASS ") ||
 					strings.Contains(l, " passed, ") ||
 					strings.Contains(l, " passed;") ||
 					strings.Contains(l, "0 failed") {
-					return strPtr(truncateSingleLine(l, 88))
+					return new(truncateSingleLine(l, 88))
 				}
 			}
 			if totalLines == 1 && len(flatLines) > 0 {
-				return strPtr(truncateSingleLine(flatLines[0], 88))
+				return new(truncateSingleLine(flatLines[0], 88))
 			}
 			if c.ExitCode != nil {
 				code := *c.ExitCode
 				if code == 0 && totalLines > 0 {
-					return strPtr(fmt.Sprintf("%d lines", totalLines))
+					return new(fmt.Sprintf("%d lines", totalLines))
 				}
 				if totalLines > 0 {
-					return strPtr(fmt.Sprintf("exit %d · %d lines", code, totalLines))
+					return new(fmt.Sprintf("exit %d · %d lines", code, totalLines))
 				}
-				return strPtr(fmt.Sprintf("exit %d", code))
+				return new(fmt.Sprintf("exit %d", code))
 			}
 			if totalLines > 0 {
-				return strPtr(fmt.Sprintf("%d lines", totalLines))
+				return new(fmt.Sprintf("%d lines", totalLines))
 			}
-			return strPtr("exit 0")
+			return new("exit 0")
 		}
 	}
 
 	switch toolName {
 	case "read":
 		if output == "" {
-			return strPtr("empty")
+			return new("empty")
 		}
-		lines := rustLines(output)
+		lines := splitLines(output)
 		if len(lines) > 0 {
 			if summary, ok := parseShowingLinesSummary(strings.TrimSpace(lines[0])); ok {
-				return strPtr(summary)
+				return &summary
 			}
 		}
 		if len(lines) == 1 {
-			return strPtr("1 line")
+			return new("1 line")
 		}
-		return strPtr(fmt.Sprintf("%d lines", len(lines)))
+		return new(fmt.Sprintf("%d lines", len(lines)))
 	case "grep":
-		clean := stripAnsiSGR(output)
-		rawLines := rustLines(clean)
+		rawLines := splitLines(stripAnsiSGR(output))
 		lines := make([]string, 0, len(rawLines))
 		for _, l := range rawLines {
-			t := strings.TrimSpace(l)
-			if t != "" && t != "--" {
+			if t := strings.TrimSpace(l); t != "" && t != "--" {
 				lines = append(lines, t)
 			}
 		}
 		if len(lines) == 0 {
-			return strPtr("0 matches")
+			return new("0 matches")
 		}
 		if len(lines) == 1 {
 			low := strings.ToLower(lines[0])
 			if strings.Contains(low, "no matches") || strings.Contains(low, "no files found") || strings.Contains(low, "0 matches") {
-				return strPtr("0 matches")
+				return new("0 matches")
 			}
 		}
 		files := make(map[string]struct{})
@@ -1140,51 +590,48 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 				allBarePaths = false
 			}
 		}
-		if len(files) > 0 {
-			matchWord := "matches"
-			if len(lines) == 1 {
-				matchWord = "match"
-			}
-			fileWord := "files"
-			if len(files) == 1 {
-				fileWord = "file"
-			}
-			return strPtr(fmt.Sprintf("%d %s · %d %s", len(lines), matchWord, len(files), fileWord))
-		}
-		if allBarePaths {
-			if len(lines) == 1 {
-				return strPtr(truncateSingleLine(displayToolPath(lines[0]), 80))
-			}
-			return strPtr(fmt.Sprintf("%d files", len(lines)))
-		}
 		matchWord := "matches"
 		if len(lines) == 1 {
 			matchWord = "match"
 		}
-		return strPtr(fmt.Sprintf("%d %s", len(lines), matchWord))
+		if len(files) > 0 {
+			fileWord := "files"
+			if len(files) == 1 {
+				fileWord = "file"
+			}
+			return new(fmt.Sprintf("%d %s · %d %s", len(lines), matchWord, len(files), fileWord))
+		}
+		if allBarePaths {
+			if len(lines) == 1 {
+				return new(truncateSingleLine(displayToolPath(lines[0]), 80))
+			}
+			return new(fmt.Sprintf("%d files", len(lines)))
+		}
+		return new(fmt.Sprintf("%d %s", len(lines), matchWord))
 	case "glob", "ls":
-		rawLines := rustLines(output)
+		rawLines := splitLines(output)
 		lines := make([]string, 0, len(rawLines))
 		for _, l := range rawLines {
 			if t := strings.TrimSpace(l); t != "" {
 				lines = append(lines, t)
 			}
 		}
-		if len(lines) == 0 {
-			return strPtr("0 files")
+		switch len(lines) {
+		case 0:
+			return new("0 files")
+		case 1:
+			return new(truncateSingleLine(displayToolPath(lines[0]), 80))
+		default:
+			return new(fmt.Sprintf("%d files", len(lines)))
 		}
-		if len(lines) == 1 {
-			return strPtr(truncateSingleLine(displayToolPath(lines[0]), 80))
-		}
-		return strPtr(fmt.Sprintf("%d files", len(lines)))
 	case "edit", "write":
 		if first, found := firstMeaningfulLine(output); found {
-			return strPtr(truncateSingleLine(first, 80))
+			return new(truncateSingleLine(first, 80))
 		}
-		return strPtr("updated")
+		return new("updated")
 	default:
 		if output == "" {
-			return strPtr("ok")
+			return new("ok")
 		}
 		if (strings.HasPrefix(output, "{") && strings.HasSuffix(output, "}")) ||
 			(strings.HasPrefix(output, "[") && strings.HasSuffix(output, "]")) {
@@ -1192,28 +639,26 @@ func summarizeToolResult(toolName string, step *protocol.SessionEvent) *string {
 			if json.Valid(rawBytes) {
 				if output[0] == '[' {
 					if arr, isArr := jsonArrayValue(rawBytes); isArr {
-						return strPtr(fmt.Sprintf("%d items", len(arr)))
+						return new(fmt.Sprintf("%d items", len(arr)))
 					}
 				} else if obj, isObj := parseJSONObject(output); isObj {
-					if errMsg, has := firstStringField(obj, []string{"error", "message"}); has {
-						return strPtr(truncateSingleLine(errMsg, 88))
+					if errMsg, has := obj.trimmedString("error", "message"); has {
+						return new(truncateSingleLine(errMsg, 88))
 					}
 					for _, key := range []string{"items", "issues", "results", "files", "hits", "sessions"} {
-						if val, exists := obj[key]; exists {
-							if arr, isArr := jsonArrayValue(val); isArr {
-								return strPtr(fmt.Sprintf("%d %s", len(arr), key))
-							}
+						if arr, isArr := obj.array(key); isArr {
+							return new(fmt.Sprintf("%d %s", len(arr), key))
 						}
 					}
-					return strPtr("ok · " + formatByteSize(len(output)))
+					return new("ok · " + formatByteSize(len(output)))
 				}
-				return strPtr("ok")
+				return new("ok")
 			}
 		}
 		if first, found := firstMeaningfulLine(stripAnsiSGR(output)); found {
-			return strPtr(truncateSingleLine(first, 88))
+			return new(truncateSingleLine(first, 88))
 		}
-		return strPtr("ok")
+		return new("ok")
 	}
 }
 
@@ -1244,8 +689,8 @@ func SummarizeToolStep(step *protocol.SessionEvent) (toolName, argSummary, resul
 		}
 	}
 	if (name == "glob" || name == "ls") && hasObj {
-		if pat, ok := firstStringField(obj, []string{"pattern", "Pattern", "glob", "DirectoryPath", "SearchDirectory", "path", "Path"}); ok {
-			if dir, hasDir := firstStringField(obj, []string{"SearchDirectory", "path", "Path", "directory", "DirectoryPath"}); hasDir && dir != pat {
+		if pat, ok := obj.trimmedString("pattern", "Pattern", "glob", "DirectoryPath", "SearchDirectory", "path", "Path"); ok {
+			if dir, hasDir := obj.trimmedString("SearchDirectory", "path", "Path", "directory", "DirectoryPath"); hasDir && dir != pat {
 				arg = fmt.Sprintf("%s in %s", pat, displayToolPath(dir))
 			} else {
 				arg = displayToolPath(pat)
@@ -1268,175 +713,8 @@ func SummarizeToolStep(step *protocol.SessionEvent) (toolName, argSummary, resul
 		}
 	}
 	if arg != "" && !isOpaqueBraceNoise(arg) {
-		v := truncateSingleLine(arg, 140)
-		argSummary = &v
+		argSummary = new(truncateSingleLine(arg, 140))
 	}
 	resultSummary = summarizeToolResult(name, step)
 	return &name, argSummary, resultSummary
-}
-
-// ComputeTelemetry aggregates token usage, context fill, turns, and tool counts across session steps.
-func ComputeTelemetry(steps []protocol.SessionEvent, latestTokens *protocol.EventTokens, defaultWindow int64) ChatTelemetry {
-	var (
-		cachedRead         int64
-		totalInput         int64
-		output             int64
-		reasoning          int64
-		contextUsed        int64
-		contextWindow      = defaultWindow
-		turns              int64
-		toolCount          int64
-		hasData            bool
-		costMicros         int64
-		lastTurnCostMicros *int64
-	)
-
-	fold := func(tok *protocol.EventTokens) {
-		if tok.CacheRead > 0 {
-			cachedRead += tok.CacheRead
-		}
-		stepTotalIn := max(tok.CacheRead, tok.Input)
-		totalInput += stepTotalIn
-		if tok.Output > 0 {
-			output += tok.Output
-		}
-		if tok.Reasoning != nil && *tok.Reasoning > 0 {
-			reasoning += *tok.Reasoning
-		}
-		if tok.ContextUsed != nil && *tok.ContextUsed > 0 {
-			contextUsed = *tok.ContextUsed
-		} else {
-			contextUsed = stepTotalIn
-		}
-		if tok.ContextWindow != nil && *tok.ContextWindow > 0 {
-			contextWindow = *tok.ContextWindow
-		}
-	}
-
-	for i := range steps {
-		step := &steps[i]
-		if step.Type == protocol.SessionEventTypeUserMessage && step.Under == nil {
-			turns++
-		}
-		if step.Type == protocol.SessionEventTypeToolCall {
-			toolCount++
-		}
-		if tok := eventTokens(step); tok != nil {
-			hasData = true
-			fold(tok)
-			if tok.CostMicros != nil && *tok.CostMicros >= 0 {
-				cost := *tok.CostMicros
-				costMicros += cost
-				c := cost
-				lastTurnCostMicros = &c
-			}
-		}
-	}
-
-	if !hasData {
-		if latestTokens != nil {
-			hasData = true
-			fold(latestTokens)
-		}
-	} else if latestTokens != nil {
-		if latestTokens.ContextUsed != nil && *latestTokens.ContextUsed > 0 {
-			contextUsed = *latestTokens.ContextUsed
-		}
-		if latestTokens.ContextWindow != nil && *latestTokens.ContextWindow > 0 {
-			contextWindow = *latestTokens.ContextWindow
-		}
-	}
-
-	uncachedInput := max(totalInput-cachedRead, 0)
-	effectiveWindow := max(contextWindow, 1)
-	contextPct := min(int64(math.Round((float64(contextUsed)/float64(effectiveWindow))*100.0)), 100)
-	var cacheHitPct int64
-	if totalInput > 0 {
-		cacheHitPct = min(int64(math.Round((float64(cachedRead)/float64(totalInput))*100.0)), 100)
-	}
-
-	return ChatTelemetry{
-		CachedRead:         cachedRead,
-		UncachedInput:      uncachedInput,
-		TotalInput:         totalInput,
-		Output:             output,
-		Reasoning:          reasoning,
-		ContextUsed:        contextUsed,
-		ContextWindow:      effectiveWindow,
-		ContextPct:         contextPct,
-		CacheHitPct:        cacheHitPct,
-		Turns:              turns,
-		ToolCount:          toolCount,
-		HasData:            hasData,
-		CostMicros:         costMicros,
-		LastTurnCostMicros: lastTurnCostMicros,
-	}
-}
-
-// ParseBoardTokens splits swarm message text into plain text, @mention, #seq, and [done]/[stall] tokens.
-func ParseBoardTokens(text string) []BoardTextToken {
-	locs := boardTokenRe.FindAllStringIndex(text, -1)
-	tokens := make([]BoardTextToken, 0, len(locs)*2+1)
-	cursor := 0
-	for _, loc := range locs {
-		if loc[0] > cursor {
-			tokens = append(tokens, BoardTextToken{
-				Kind:  BoardTextTokenKindText,
-				Value: text[cursor:loc[0]],
-			})
-		}
-		hit := text[loc[0]:loc[1]]
-		kind := BoardTextTokenKindTag
-		if strings.HasPrefix(hit, "@") {
-			kind = BoardTextTokenKindMention
-		} else if strings.HasPrefix(hit, "#") {
-			kind = BoardTextTokenKindSeq
-		}
-		tokens = append(tokens, BoardTextToken{Kind: kind, Value: hit})
-		cursor = loc[1]
-	}
-	if cursor < len(text) {
-		tokens = append(tokens, BoardTextToken{
-			Kind:  BoardTextTokenKindText,
-			Value: text[cursor:],
-		})
-	}
-	if len(tokens) == 0 {
-		tokens = append(tokens, BoardTextToken{
-			Kind:  BoardTextTokenKindText,
-			Value: text,
-		})
-	}
-	return tokens
-}
-
-func chatToolEntry(s *protocol.SessionEvent) ChatToolStepProjection {
-	return ChatToolStepProjection{
-		Seq:     s.Seq,
-		Target:  ExtractToolTarget(eventAction(s), eventTool(s), eventInput(s), s.Text),
-		Details: FormatToolDetails(s),
-		Todo:    ParseTodoChecklist(s.Seq, s.Type, eventTool(s), eventInput(s)),
-		Preview: BuildToolPreview(eventTool(s), eventInput(s), eventOutput(s), eventOk(s)),
-	}
-}
-
-// ProjectChatSession computes the complete workspace chat projection from event history and optional snapshot tokens.
-func ProjectChatSession(events []protocol.SessionEvent, latestTokens *protocol.EventTokens, defaultWindow int64) ChatSessionProjection {
-	visibleSteps := VisibleChatSteps(events)
-	feedItems := GroupChatSteps(visibleSteps)
-	latestTodos := LatestSessionTodos(visibleSteps)
-	telemetry := ComputeTelemetry(events, latestTokens, defaultWindow)
-	toolEntries := make([]ChatToolStepProjection, 0)
-	for i := range visibleSteps {
-		if visibleSteps[i].Type == protocol.SessionEventTypeToolCall {
-			toolEntries = append(toolEntries, chatToolEntry(&visibleSteps[i]))
-		}
-	}
-	return ChatSessionProjection{
-		VisibleSteps: visibleSteps,
-		FeedItems:    feedItems,
-		LatestTodos:  latestTodos,
-		Telemetry:    telemetry,
-		ToolEntries:  toolEntries,
-	}
 }

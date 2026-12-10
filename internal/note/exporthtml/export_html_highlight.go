@@ -2,6 +2,7 @@ package exporthtml
 
 import (
 	"fmt"
+	"html"
 	"strings"
 	"sync"
 
@@ -61,7 +62,7 @@ func RenderCodeHTML(language *string, code string) string {
 	out.Grow(len(code) + 128)
 	out.WriteString(`<pre class="code">`)
 	if lang != "" && !strings.EqualFold(lang, "plaintext") {
-		fmt.Fprintf(&out, `<span class="lang">%s</span>`, escapeHTML(lang))
+		fmt.Fprintf(&out, `<span class="lang">%s</span>`, html.EscapeString(lang))
 	}
 	out.WriteString("<code>")
 
@@ -73,11 +74,11 @@ func RenderCodeHTML(language *string, code string) string {
 				out.WriteByte('\n')
 			}
 			if len(line.Tokens) == 0 {
-				out.WriteString(escapeHTML(line.Text))
+				out.WriteString(html.EscapeString(line.Text))
 				continue
 			}
 			for _, tok := range line.Tokens {
-				text := escapeHTML(tok.Text)
+				text := html.EscapeString(tok.Text)
 				if tok.HasColor && !tok.Color.IsZero() {
 					fmt.Fprintf(&out, `<span style="color:%s">%s</span>`, tok.Color.Hex(), text)
 				} else {
@@ -86,7 +87,7 @@ func RenderCodeHTML(language *string, code string) string {
 			}
 		}
 	} else {
-		out.WriteString(escapeHTML(code))
+		out.WriteString(html.EscapeString(code))
 	}
 
 	out.WriteString("</code></pre>")

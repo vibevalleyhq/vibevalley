@@ -159,7 +159,7 @@ func (w *ChatWatch) merge(event *protocol.SessionEvent) chatWatchMerged {
 		if ev.Revision < w.events[at].Revision {
 			return chatWatchMergedStale
 		}
-		if w.events[at].Type != ev.Type || !optInt64Equal(eventCallPtr(&w.events[at]), eventCallPtr(&ev)) {
+		if w.events[at].Type != ev.Type || !ptrEqual(eventCallPtr(&w.events[at]), eventCallPtr(&ev)) {
 			w.events[at] = ev
 			return chatWatchMergedReshaped
 		}

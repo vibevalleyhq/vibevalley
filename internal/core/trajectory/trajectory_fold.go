@@ -2,19 +2,17 @@ package trajectory
 
 import (
 	"encoding/json"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
-	"vibevalley.dev/vibevalley/assets"
 
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
-
-// DefaultStepLimit is the default maximum number of events retained when merging steps.
-const DefaultStepLimit = 240
 
 const (
 	waterfallRatioThreshold = 8.0
@@ -22,52 +20,6 @@ const (
 	// modelWaitLimitMs: a model turn that starts longer than this after it was asked was queued or paused;
 	// the wait is not model time.
 	modelWaitLimitMs int64 = 30 * 60_000
-)
-
-var (
-	toolInputPathKeys = []string{
-		"path",
-		"Path",
-		"file_path",
-		"filePath",
-		"TargetFile",
-		"targetFile",
-		"AbsolutePath",
-		"absolutePath",
-		"notebook_path",
-		"file",
-	}
-	toolInputLineKeys = []string{
-		"line",
-		"start_line",
-		"StartLine",
-		"startLine",
-		"lineNumber",
-		"offset",
-	}
-	readSchemaRedundantKeys = []string{
-		"path",
-		"Path",
-		"file_path",
-		"filePath",
-		"TargetFile",
-		"targetFile",
-		"AbsolutePath",
-		"absolutePath",
-		"notebook_path",
-		"file",
-		"StartLine",
-		"EndLine",
-		"start_line",
-		"end_line",
-		"startLine",
-		"endLine",
-		"line",
-		"lineNumber",
-		"offset",
-		"limit",
-		"kind",
-	}
 )
 
 type trajectoryScaffoldAsset struct {
@@ -125,315 +77,11 @@ func collapseWhitespace(s string) string {
 	return trajectoryWhitespaceRe.ReplaceAllString(s, " ")
 }
 
-// SessionEvent variant-aware accessors matching Rust's SessionEventKind methods.
-
-func eventCall(e *protocol.SessionEvent) (int64, bool) {
-	if e.Type == protocol.SessionEventTypeToolResult && e.Call != nil {
-		return *e.Call, true
-	}
-	return 0, false
-}
-
-func eventCallPtr(e *protocol.SessionEvent) *int64 {
-	if e.Type == protocol.SessionEventTypeToolResult {
-		return e.Call
-	}
-	return nil
-}
-
-func eventAction(e *protocol.SessionEvent) *protocol.ToolAction {
-	if e.Type == protocol.SessionEventTypeToolCall {
-		return e.Action
-	}
-	return nil
-}
-
-func eventTool(e *protocol.SessionEvent) *string {
-	switch e.Type {
-	case protocol.SessionEventTypeToolCall, protocol.SessionEventTypePermissionRequest, protocol.SessionEventTypeHookNotice:
-		return e.Tool
-	default:
-		return nil
-	}
-}
-
-func eventInput(e *protocol.SessionEvent) *string {
-	switch e.Type {
-	case protocol.SessionEventTypeToolCall, protocol.SessionEventTypePermissionRequest:
-		return e.Input
-	default:
-		return nil
-	}
-}
-
-func eventOutput(e *protocol.SessionEvent) *string {
-	switch e.Type {
-	case protocol.SessionEventTypeToolCall, protocol.SessionEventTypeToolResult:
-		return e.Output
-	default:
-		return nil
-	}
-}
-
-func eventOk(e *protocol.SessionEvent) *bool {
-	switch e.Type {
-	case protocol.SessionEventTypeToolCall, protocol.SessionEventTypeToolResult,
-		protocol.SessionEventTypePermissionResolved, protocol.SessionEventTypeInteractionResolved,
-		protocol.SessionEventTypeHookNotice:
-		return e.Ok
-	default:
-		return nil
-	}
-}
-
-func eventAttachments(e *protocol.SessionEvent) *[]string {
-	switch e.Type {
-	case protocol.SessionEventTypeUserMessage, protocol.SessionEventTypeToolCall, protocol.SessionEventTypeToolResult:
-		return e.Attachments
-	default:
-		return nil
-	}
-}
-
-func eventTokens(e *protocol.SessionEvent) *protocol.EventTokens {
-	switch e.Type {
-	case protocol.SessionEventTypeLlmUsage, protocol.SessionEventTypeContextCompacted:
-		return e.Tokens
-	default:
-		return nil
-	}
-}
-
-func cloneSessionEvent(e protocol.SessionEvent) protocol.SessionEvent {
-	if e.Attachments != nil {
-		cp := slices.Clone(*e.Attachments)
-		e.Attachments = &cp
-	}
-	return e
-}
-
-func mergeToolCallWithResult(call, res protocol.SessionEvent) protocol.SessionEvent {
-	merged := cloneSessionEvent(call)
-	if merged.Type != protocol.SessionEventTypeToolCall {
-		return merged
-	}
-	if out := eventOutput(&res); out != nil {
-		v := *out
-		merged.Output = &v
-	}
-	if ok := eventOk(&res); ok != nil {
-		v := *ok
-		merged.Ok = &v
-	}
-	if att := eventAttachments(&res); att != nil {
-		cp := slices.Clone(*att)
-		merged.Attachments = &cp
-	}
-	return merged
-}
-
-func isDefaultHidden(t protocol.SessionEventType) bool {
-	return t == protocol.SessionEventTypeToolResult ||
-		t == protocol.SessionEventTypeRunStart ||
-		t == protocol.SessionEventTypeRunEnd
-}
-
-func isChatHidden(t protocol.SessionEventType) bool {
-	switch t {
-	case protocol.SessionEventTypeRunStart,
-		protocol.SessionEventTypeToolResult,
-		protocol.SessionEventTypePermissionRequest,
-		protocol.SessionEventTypePermissionResolved,
-		protocol.SessionEventTypeInteractionRequest,
-		protocol.SessionEventTypeRunEnd:
-		return true
-	default:
-		return false
-	}
-}
-
-// MergeSteps merges incoming events into log by seq and revision, independent of
-// arrival order, capping to limit when provided.
-func MergeSteps(log []protocol.SessionEvent, incoming []protocol.SessionEvent, limit *int, replaceSameRevision bool) []protocol.SessionEvent {
-	if len(incoming) == 0 {
-		return log
-	}
-	if len(incoming) == 1 {
-		s := cloneSessionEvent(incoming[0])
-		if len(log) > 0 {
-			last := &log[len(log)-1]
-			if s.Seq > last.Seq {
-				if limit != nil && len(log) >= *limit {
-					drainN := min(len(log)-*limit+1, len(log))
-					log = append([]protocol.SessionEvent(nil), log[drainN:]...)
-				}
-				return append(log, s)
-			}
-			if s.Seq == last.Seq {
-				stale := s.Revision <= last.Revision
-				if replaceSameRevision {
-					stale = s.Revision < last.Revision
-				}
-				if !stale {
-					*last = s
-				}
-				return log
-			}
-		} else {
-			return []protocol.SessionEvent{s}
-		}
-	}
-
-	bySeq := make(map[int64]protocol.SessionEvent, len(log)+len(incoming))
-	for _, s := range log {
-		bySeq[s.Seq] = s
-	}
-	for _, s := range incoming {
-		before, exists := bySeq[s.Seq]
-		replace := !exists
-		if exists {
-			if replaceSameRevision {
-				replace = s.Revision >= before.Revision
-			} else {
-				replace = s.Revision > before.Revision
-			}
-		}
-		if replace {
-			bySeq[s.Seq] = cloneSessionEvent(s)
-		}
-	}
-	keys := make([]int64, 0, len(bySeq))
-	for k := range bySeq {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
-	all := make([]protocol.SessionEvent, len(keys))
-	for i, k := range keys {
-		all[i] = bySeq[k]
-	}
-	if limit != nil && len(all) > *limit {
-		all = append([]protocol.SessionEvent(nil), all[len(all)-*limit:]...)
-	}
-	return all
-}
-
-func filterShownEvents(log []protocol.SessionEvent, hidden func(protocol.SessionEventType) bool) []protocol.SessionEvent {
-	results := make(map[int64]*protocol.SessionEvent)
-	for i := range log {
-		if callSeq, ok := eventCall(&log[i]); ok {
-			results[callSeq] = &log[i]
-		}
-	}
-	out := make([]protocol.SessionEvent, 0, len(log))
-	for i := range log {
-		e := &log[i]
-		if hidden(e.Type) {
-			continue
-		}
-		if e.Type == protocol.SessionEventTypeToolCall {
-			if res, ok := results[e.Seq]; ok {
-				out = append(out, mergeToolCallWithResult(*e, *res))
-				continue
-			}
-		}
-		out = append(out, cloneSessionEvent(*e))
-	}
-	return out
-}
-
-// ShownEvents folds tool/result onto its matching tool/call (call == seq) and drops run/result wrappers.
-func ShownEvents(log []protocol.SessionEvent) []protocol.SessionEvent {
-	return filterShownEvents(log, isDefaultHidden)
-}
-
-// VisibleChatSteps folds tool/result onto its matching tool/call and drops non-chat lifecycle/prompt wrappers.
-func VisibleChatSteps(steps []protocol.SessionEvent) []protocol.SessionEvent {
-	return filterShownEvents(steps, isChatHidden)
-}
-
-func optStrEqual(a, b *string) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
-}
-
-func optInt64Equal(a, b *int64) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
-}
-
-type optStrKey struct {
-	valid bool
-	val   string
-}
-
-func makeOptStrKey(p *string) optStrKey {
-	if p == nil {
-		return optStrKey{}
-	}
-	return optStrKey{valid: true, val: *p}
-}
-
-// RunsOf splits steps where run changes; the first top-level user/message becomes Asked.
-func RunsOf(steps []protocol.SessionEvent) []protocol.TrajectoryRunView {
-	views := make([]protocol.TrajectoryRunView, 0)
-	for i := range steps {
-		s := &steps[i]
-		sameRun := len(views) > 0 && optStrEqual(views[len(views)-1].Run, s.Run)
-		if !sameRun {
-			var runCopy *string
-			if s.Run != nil {
-				v := *s.Run
-				runCopy = &v
-			}
-			views = append(views, protocol.TrajectoryRunView{
-				Run:     runCopy,
-				Asked:   nil,
-				Steps:   []protocol.SessionEvent{},
-				Summary: protocol.TrajectorySummary{},
-			})
-		}
-		view := &views[len(views)-1]
-		if view.Asked == nil && len(view.Steps) == 0 && s.Type == protocol.SessionEventTypeUserMessage && s.Under == nil {
-			cp := cloneSessionEvent(*s)
-			view.Asked = &cp
-		} else {
-			view.Steps = append(view.Steps, cloneSessionEvent(*s))
-		}
-	}
-	return views
-}
-
-func allEventsOfRun(r *protocol.TrajectoryRunView) []*protocol.SessionEvent {
-	n := len(r.Steps)
-	if r.Asked != nil {
-		n++
-	}
-	all := make([]*protocol.SessionEvent, 0, n)
-	if r.Asked != nil {
-		all = append(all, r.Asked)
-	}
-	for i := range r.Steps {
-		all = append(all, &r.Steps[i])
-	}
-	return all
-}
-
 // StepDurationsOf computes per-step duration in milliseconds: pairs tool/call with tool/result
 // (or endMs while running) and measures other steps until the next event in their run.
 func StepDurationsOf(log []protocol.SessionEvent, endMs int64) []protocol.TrajectoryStepDuration {
 	durations := make(map[int64]int64)
-	shown := ShownEvents(log)
-	views := RunsOf(shown)
+	views := RunsOf(ShownEvents(log))
 
 	for idx := range views {
 		all := allEventsOfRun(&views[idx])
@@ -455,8 +103,7 @@ func StepDurationsOf(log []protocol.SessionEvent, endMs int64) []protocol.Trajec
 			if i+1 < len(all) {
 				until = all[i+1].Time
 			}
-			d := max(until-step.Time, 0)
-			durations[step.Seq] = d
+			durations[step.Seq] = max(until-step.Time, 0)
 		}
 	}
 
@@ -480,8 +127,7 @@ func StepDurationsOf(log []protocol.SessionEvent, endMs int64) []protocol.Trajec
 		} else if callSeq, ok := eventCall(e); ok {
 			if oc, exists := openCalls[callSeq]; exists {
 				delete(openCalls, callSeq)
-				d := max(e.Time-oc.callTime, 0)
-				durations[callSeq] = d
+				durations[callSeq] = max(e.Time-oc.callTime, 0)
 			}
 		}
 	}
@@ -499,15 +145,10 @@ func StepDurationsOf(log []protocol.SessionEvent, endMs int64) []protocol.Trajec
 		if oc.runKey == lastRun && endMs > observedEnd {
 			fallbackEnd = endMs
 		}
-		d := max(fallbackEnd-oc.callTime, 0)
-		durations[seq] = d
+		durations[seq] = max(fallbackEnd-oc.callTime, 0)
 	}
 
-	keys := make([]int64, 0, len(durations))
-	for k := range durations {
-		keys = append(keys, k)
-	}
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(durations))
 	out := make([]protocol.TrajectoryStepDuration, len(keys))
 	for i, k := range keys {
 		out[i] = protocol.TrajectoryStepDuration{Seq: k, DurationMs: durations[k]}
@@ -528,52 +169,42 @@ func WaterfallShares(durations []float64) []float64 {
 	minPos := math.Inf(1)
 	maxPos := 0.0
 	for i, d := range durations {
-		if !math.IsNaN(d) && !math.IsInf(d, 0) && d > 0.0 {
+		if !math.IsNaN(d) && !math.IsInf(d, 0) && d > 0 {
 			safe[i] = d
 			total += d
 			positiveCount++
-			if d < minPos {
-				minPos = d
-			}
-			if d > maxPos {
-				maxPos = d
-			}
+			minPos = min(minPos, d)
+			maxPos = max(maxPos, d)
 		}
 	}
-	if total <= 0.0 {
-		out := make([]float64, len(safe))
+	out := make([]float64, len(safe))
+	if total <= 0 {
 		share := 1.0 / n
 		for i := range out {
 			out[i] = share
 		}
 		return out
 	}
-
 	if maxPos/minPos <= waterfallRatioThreshold {
-		out := make([]float64, len(safe))
 		for i, d := range safe {
 			out[i] = d / total
 		}
 		return out
 	}
 
-	minShare := waterfallMinRunShare
-	if inv := 1.0 / n; inv < minShare {
-		minShare = inv
-	}
+	minShare := min(waterfallMinRunShare, 1.0/n)
 	extra := 1.0 - float64(positiveCount)*minShare
 	weights := make([]float64, len(safe))
 	weightTotal := 0.0
 	for i, d := range safe {
-		if d > 0.0 {
+		if d > 0 {
 			w := math.Sqrt(d)
 			weights[i] = w
 			weightTotal += w
 		}
 	}
-	out := make([]float64, len(safe))
 	for i, d := range safe {
-		if d > 0.0 {
+		if d > 0 {
 			out[i] = minShare + (extra*weights[i])/weightTotal
 		}
 	}
@@ -598,11 +229,9 @@ func WaterfallOf(log []protocol.SessionEvent, endMs int64) protocol.TrajectoryWa
 		if len(steps) == 0 {
 			continue
 		}
-		first := steps[0]
-		last := steps[len(steps)-1]
-		from := first.Time
-		to := last.Time
-		if g+1 == len(views) && endMs > last.Time {
+		from := steps[0].Time
+		to := steps[len(steps)-1].Time
+		if g+1 == len(views) && endMs > to {
 			to = endMs
 		}
 		ranges = append(ranges, [2]int64{from, to})
@@ -617,11 +246,10 @@ func WaterfallOf(log []protocol.SessionEvent, endMs int64) protocol.TrajectoryWa
 			if !hasOpen {
 				return
 			}
-			end := max(at, openStart)
 			spans = append(spans, protocol.TrajectoryLaneSpan{
 				Lane:  protocol.TrajectoryWaterfallLaneModel,
 				Start: openStart,
-				End:   end,
+				End:   max(at, openStart),
 				Seq:   openSeq,
 			})
 			hasOpen = false
@@ -680,20 +308,13 @@ func WaterfallOf(log []protocol.SessionEvent, endMs int64) protocol.TrajectoryWa
 			prev = e.Time
 		}
 		closeOpen(to)
-		if len(calls) > 0 {
-			callKeys := make([]int64, 0, len(calls))
-			for seq := range calls {
-				callKeys = append(callKeys, seq)
-			}
-			slices.Sort(callKeys)
-			for _, seq := range callKeys {
-				spans = append(spans, protocol.TrajectoryLaneSpan{
-					Lane:  protocol.TrajectoryWaterfallLaneTool,
-					Start: calls[seq],
-					End:   to,
-					Seq:   seq,
-				})
-			}
+		for _, seq := range slices.Sorted(maps.Keys(calls)) {
+			spans = append(spans, protocol.TrajectoryLaneSpan{
+				Lane:  protocol.TrajectoryWaterfallLaneTool,
+				Start: calls[seq],
+				End:   to,
+				Seq:   seq,
+			})
 		}
 	}
 
@@ -704,11 +325,7 @@ func WaterfallOf(log []protocol.SessionEvent, endMs int64) protocol.TrajectoryWa
 	shares := WaterfallShares(took)
 	runs := make([]protocol.TrajectoryWaterfallRun, len(ranges))
 	for i, r := range ranges {
-		runs[i] = protocol.TrajectoryWaterfallRun{
-			Start: r[0],
-			End:   r[1],
-			Share: shares[i],
-		}
+		runs[i] = protocol.TrajectoryWaterfallRun{Start: r[0], End: r[1], Share: shares[i]}
 	}
 	return protocol.TrajectoryWaterfall{Runs: runs, Spans: spans}
 }
@@ -763,23 +380,21 @@ func ReadableInput(step *protocol.SessionEvent) string {
 		return ""
 	}
 	if obj, ok := parseJSONObject(raw); ok {
-		if cmd, hasCmd := firstStringField(obj, []string{"command", "CommandLine", "cmd"}); hasCmd {
+		if cmd, hasCmd := obj.trimmedString("command", "CommandLine", "cmd"); hasCmd {
 			return "$ " + cmd
 		}
-		if rawCmd, exists := obj["command"]; exists {
-			if arr, isArr := jsonArrayValue(rawCmd); isArr {
-				parts := make([]string, 0, len(arr))
-				for _, item := range arr {
-					if s, isStr := jsonStringValue(item); isStr {
-						parts = append(parts, s)
-					}
-				}
-				if len(parts) > 0 {
-					return "$ " + strings.Join(parts, " ")
+		if arr, isArr := obj.array("command"); isArr {
+			parts := make([]string, 0, len(arr))
+			for _, item := range arr {
+				if s, isStr := jsonStringValue(item); isStr {
+					parts = append(parts, s)
 				}
 			}
+			if len(parts) > 0 {
+				return "$ " + strings.Join(parts, " ")
+			}
 		}
-		if pretty, ok := prettyJSONObject(obj); ok {
+		if pretty, ok := obj.pretty(); ok {
 			return pretty
 		}
 	}
@@ -788,8 +403,7 @@ func ReadableInput(step *protocol.SessionEvent) string {
 
 func cleanEnvelopeLine(line string) string {
 	trimmed := strings.TrimSpace(line)
-	sc := getTrajectoryScaffold()
-	if m := sc.envelopeLineRe.FindStringSubmatch(trimmed); len(m) == 3 {
+	if m := getTrajectoryScaffold().envelopeLineRe.FindStringSubmatch(trimmed); len(m) == 3 {
 		from := strings.TrimSpace(m[1])
 		text := strings.TrimSpace(m[2])
 		if from != "" && text != "" {
@@ -814,8 +428,7 @@ func firstPayloadLine(block string) string {
 }
 
 func isScaffoldBlockStart(line string) bool {
-	sc := getTrajectoryScaffold()
-	for _, p := range sc.asset.ScaffoldBlockStarts {
+	for _, p := range getTrajectoryScaffold().asset.ScaffoldBlockStarts {
 		if strings.HasPrefix(line, p) {
 			return true
 		}
@@ -824,8 +437,7 @@ func isScaffoldBlockStart(line string) bool {
 }
 
 func isSituationLine(line string) bool {
-	sc := getTrajectoryScaffold()
-	for _, p := range sc.asset.SituationPrefixes {
+	for _, p := range getTrajectoryScaffold().asset.SituationPrefixes {
 		if strings.HasPrefix(line, p) {
 			return true
 		}
@@ -841,7 +453,7 @@ func stripMarkdownSummary(body string) string {
 	if !strings.Contains(body, "```") {
 		return core.RulesPlainText(body)
 	}
-	lines := rustLines(body)
+	lines := splitLines(body)
 	kept := make([]string, 0, len(lines))
 	for _, line := range lines {
 		if !strings.HasPrefix(strings.TrimLeft(line, " \t\r\n"), "```") {
@@ -849,8 +461,7 @@ func stripMarkdownSummary(body string) string {
 		}
 	}
 	withoutFences := strings.Join(kept, "\n")
-	plain := core.RulesPlainText(withoutFences)
-	if plain != "" {
+	if plain := core.RulesPlainText(withoutFences); plain != "" {
 		return plain
 	}
 	return strings.TrimSpace(collapseWhitespace(withoutFences))
@@ -864,15 +475,13 @@ func CollapsedStepSummaryRaw(stepType protocol.SessionEventType, body string) st
 		return stripMarkdownSummary(body)
 	}
 	if pos := strings.LastIndex(body, sc.asset.UserSaidMarker); pos >= 0 {
-		after := body[pos+len(sc.asset.UserSaidMarker):]
-		if said := stripMarkdownSummary(after); said != "" {
+		if said := stripMarkdownSummary(body[pos+len(sc.asset.UserSaidMarker):]); said != "" {
 			return said
 		}
 	}
 	if m := sc.chatBlockRe.FindStringSubmatch(body); len(m) == 3 {
 		target := strings.TrimSpace(m[1])
-		first := firstPayloadLine(m[2])
-		if first != "" {
+		if first := firstPayloadLine(m[2]); first != "" {
 			if one := stripMarkdownSummary(first); one != "" {
 				if target == "" {
 					return one
@@ -882,8 +491,7 @@ func CollapsedStepSummaryRaw(stepType protocol.SessionEventType, body string) st
 		}
 	}
 	if m := sc.eventBlockRe.FindStringSubmatch(body); len(m) == 2 {
-		first := firstPayloadLine(m[1])
-		if first != "" {
+		if first := firstPayloadLine(m[1]); first != "" {
 			if one := stripMarkdownSummary(first); one != "" {
 				return one
 			}
@@ -896,9 +504,7 @@ func CollapsedStepSummaryRaw(stepType protocol.SessionEventType, body string) st
 	for rawLine := range strings.SplitSeq(body, "\n") {
 		line := strings.TrimSpace(rawLine)
 		if line == "" {
-			if skippingBlock {
-				skippingBlock = false
-			}
+			skippingBlock = false
 			continue
 		}
 		if strings.HasPrefix(line, sc.asset.NowPrefix) {
@@ -928,8 +534,7 @@ func CollapsedStepSummaryRaw(stepType protocol.SessionEventType, body string) st
 		kept = append(kept, cleanEnvelopeLine(line))
 	}
 
-	summary := stripMarkdownSummary(strings.Join(kept, " "))
-	if summary != "" {
+	if summary := stripMarkdownSummary(strings.Join(kept, " ")); summary != "" {
 		if sourceLabel == "" {
 			return summary
 		}
@@ -984,11 +589,9 @@ func ProjectTrajectory(events []protocol.SessionEvent, endMs int64) protocol.Ses
 	stepMeta := make([]protocol.TrajectoryStepMeta, len(shown))
 	for i := range shown {
 		s := &shown[i]
-		readable := ReadableInput(s)
 		var readablePtr *string
-		if readable != "" {
-			v := readable
-			readablePtr = &v
+		if readable := ReadableInput(s); readable != "" {
+			readablePtr = &readable
 		}
 		var collapsed *string
 		switch s.Type {
@@ -996,8 +599,7 @@ func ProjectTrajectory(events []protocol.SessionEvent, endMs int64) protocol.Ses
 			protocol.SessionEventTypeAssistantMessage,
 			protocol.SessionEventTypeAssistantThinking,
 			protocol.SessionEventTypeRunError:
-			c := CollapsedStepSummaryRaw(s.Type, s.Text)
-			collapsed = &c
+			collapsed = new(CollapsedStepSummaryRaw(s.Type, s.Text))
 		}
 		toolName, argSummary, resultSummary := SummarizeToolStep(s)
 		var target *protocol.ToolTarget
