@@ -61,20 +61,21 @@ func agentComposerStory() StorySpec {
 		k.Enum("mode", "Permission Mode", "ask", "ask", "acceptEdits", "plan", "readOnly", "bypass")
 		k.Bool("telemetry", "Telemetry Drawer", false)
 		k.Bool("queued", "Queued Prompts", false)
+		k.Bool("quote", "Context Quote", true)
 		k.Bool("swarm", "Swarm Chip", true)
 	}
 	return StorySpec{
-		ID: "agent-composer", Title: "Agent Composer", Group: GroupAgentic, Ring: 2,
-		GoPath: "gui/components/chat.Composer",
-		Status: StatusReady, Summary: "Interactive agent composer: autocomplete (/ @ #), model and permission menus, queue, telemetry drawer, swarm chip and stop.",
-		Keywords: []string{"输入框", "编辑器", "智能体", "斜杠命令", "composer", "agent", "slash", "mention", "model", "permission"},
-		Snippet:  "chat.Composer(p, chat.ComposerProps{DraftSig: draft, FocusedSig: focused, ReadSnapshot: snap, OnSubmit: send, OnStop: stop, OnSelectModel: pickModel})",
+		ID: "prompt-input", Title: "Prompt Input", Group: GroupAgentic, Ring: 2,
+		GoPath: "gui/components/chat.PromptInput",
+		Status: StatusReady, Summary: "Interactive multi-line prompt input: live ContextQuote bar, autocomplete (/ @ #), model and permission menus, queue, telemetry drawer, swarm chip and stop.",
+		Keywords: []string{"输入框", "编辑器", "智能体", "斜杠命令", "prompt", "input", "composer", "agent", "slash", "mention", "model", "permission", "quote"},
+		Snippet:  "chat.PromptInput(p, chat.PromptInputProps{DraftSig: draft, FocusedSig: focused, ReadSnapshot: snap, OnSubmit: send, OnStop: stop, OnClearQuote: clearQuote})",
 		Knobs:    declare,
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
 			working, zh := k.Bool("working", "Agent Working", false), k.Bool("zh", "Chinese UI", true)
 			mode := k.Enum("mode", "Permission Mode", "ask", "ask", "acceptEdits", "plan", "readOnly", "bypass")
-			telemetry, queued, swarmChip := k.Bool("telemetry", "Telemetry Drawer", false), k.Bool("queued", "Queued Prompts", false), k.Bool("swarm", "Swarm Chip", true)
+			telemetry, queued, quoteOn, swarmChip := k.Bool("telemetry", "Telemetry Drawer", false), k.Bool("queued", "Queued Prompts", false), k.Bool("quote", "Context Quote", true), k.Bool("swarm", "Swarm Chip", true)
 
 			draftInit := "请把 #128 的限流改造拆成两步，先看 @internal/server/gateway/limiter.go 再补测试"
 			if d == DataWorstCase {
@@ -136,6 +137,10 @@ func agentComposerStory() StorySpec {
 				if b(queued) {
 					snap.QueuedPrompts = []string{"补一条 Worst-Case 契约测试", FixtureSubtitle(d)}
 				}
+				if b(quoteOn) {
+					snap.QuoteText = "StateFeed delivers 6 immutable slices directly to desktop views."
+					snap.QuoteSource = "Assistant · #4"
+				}
 				if b(swarmChip) {
 					snap.Swarm = agentSwarmFixture(d)
 				}
@@ -145,13 +150,14 @@ func agentComposerStory() StorySpec {
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
 				myui.Dynamic(func() {
 					if swarmOpen.Get() {
-						chat.SwarmPanel(p, chat.SwarmPanelProps{Swarm: agentSwarmFixture(d), Zh: zh.Get(), OnClose: func() { swarmOpen.Set(false) }})
+						chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{Swarm: agentSwarmFixture(d), Zh: zh.Get(), OnClose: func() { swarmOpen.Set(false) }})
 					}
 				})
-				chat.Composer(p, chat.ComposerProps{
+				chat.PromptInput(p, chat.PromptInputProps{
 					DraftSig: draft, FocusedSig: focused, ModelMenuSig: modelMenu, ModeMenuSig: modeMenu, ModelSearchSig: modelSearch,
 					ReadSnapshot:   func() chat.ComposerSnapshot { return snapshot(true) },
 					PeekSnapshot:   func() chat.ComposerSnapshot { return snapshot(false) },
+					OnClearQuote:   func() { quoteOn.Set(false); last.Set("quote cleared") },
 					IsInputFocused: focused.Peek,
 					OnSubmit: func() {
 						sent.Update(func(v int) int { return v + 1 })
@@ -186,7 +192,7 @@ func agentComposerStory() StorySpec {
 		Variants: []Variant{
 			{Name: "Narrow 360", Render: func(p design.Palette, k *Knobs, d Dataset) {
 				myui.Box().Style(style.Width(360)).Children(func() {
-					chat.Composer(p, chat.ComposerProps{
+					chat.PromptInput(p, chat.PromptInputProps{
 						DraftSig: myui.NewSignal(FixtureSubtitle(d)), FocusedSig: myui.NewSignal(false), ModelMenuSig: myui.NewSignal(false), ModeMenuSig: myui.NewSignal(false), ModelSearchSig: myui.NewSignal(""),
 						ReadSnapshot: func() chat.ComposerSnapshot {
 							return chat.ComposerSnapshot{SessionID: "sess_narrow", ModelTriggerLabel: FixtureShortName(d), PermissionMode: "plan", Branch: "main", Working: true, Zh: false}
@@ -397,7 +403,7 @@ func agentToolRow(p design.Palette, seq int64, kind, state string, d Dataset, op
 	case "running":
 		pv.Output, pv.OutputLines, pv.ExitCode = "", 0, nil
 	}
-	chat.ToolCallRow(p, chat.ToolCallRowProps{
+	chat.ToolUseBar(p, chat.ToolUseBarProps{
 		Seq: seq, Preview: pv, DurationMs: 4200, Running: state == "running", Denied: state == "denied", HasWorkspace: true, Zh: zh,
 		Open: open.Get(), OutputExpanded: outOpen.Get(),
 		OnToggle:       func() { open.Set(!open.Peek()) },
@@ -431,11 +437,11 @@ func agentToolCallRowStory() StorySpec {
 		}})
 	}
 	return StorySpec{
-		ID: "agent-tool-call-row", Title: "Tool Call Row", Group: GroupAgentic, Ring: 2,
-		GoPath: "gui/components/chat.ToolCallRow",
-		Status: StatusReady, Summary: "Stable single-line tool call row for bash, read, edit, search, web and MCP with expandable preview, output copy and running, denied and failed states.",
-		Keywords: []string{"工具调用", "命令", "终端", "差异", "tool", "call", "bash", "read", "edit", "search", "web", "mcp", "denied", "failed"},
-		Snippet:  "chat.ToolCallRow(p, chat.ToolCallRowProps{Seq: 1, Preview: chat.BuildToolPreview(step), Running: false, Open: open.Get(), OnToggle: toggle})",
+		ID: "tool-use-bar", Title: "Tool Use Bar", Group: GroupAgentic, Ring: 2,
+		GoPath: "gui/components/chat.ToolUseBar",
+		Status: StatusReady, Summary: "Stable single-line tool use bar for bash, read, edit, search, web and MCP with expandable preview, output copy and running, denied and failed states.",
+		Keywords: []string{"工具调用", "命令", "终端", "差异", "tool", "use", "bar", "call", "bash", "read", "edit", "search", "web", "mcp", "denied", "failed"},
+		Snippet:  "chat.ToolUseBar(p, chat.ToolUseBarProps{Seq: 1, Preview: chat.BuildToolPreview(step), Running: false, Open: open.Get(), OnToggle: toggle})",
 		Knobs:    declare,
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
@@ -560,11 +566,11 @@ func agentSwarmPanelStory() StorySpec {
 		k.Bool("zh", "Chinese UI", false)
 	}
 	return StorySpec{
-		ID: "agent-swarm-panel", Title: "Swarm Panel", Group: GroupAgentic, Ring: 2,
-		GoPath: "gui/components/chat.SwarmPanel",
-		Status: StatusReady, Summary: "Multi-agent swarm drawer: overview threads, roster with live state and diff stats, and a filterable message board.",
-		Keywords: []string{"蜂群", "多智能体", "花名册", "留言板", "swarm", "panel", "roster", "board", "multi-agent", "coordinator"},
-		Snippet:  "chat.SwarmPanel(p, chat.SwarmPanelProps{Swarm: view, ActiveTab: tab.Get(), OnSelectTab: tab.Set, OnInspectMember: inspect, OnClose: close})",
+		ID: "agent-team-panel", Title: "Agent Team Panel", Group: GroupAgentic, Ring: 2,
+		GoPath: "gui/components/chat.AgentTeamPanel",
+		Status: StatusReady, Summary: "Multi-agent team drawer: overview threads, roster with live pulsing state and diff stats, and a filterable message board.",
+		Keywords: []string{"蜂群", "多智能体", "花名册", "留言板", "agent", "team", "panel", "swarm", "roster", "board", "multi-agent", "coordinator"},
+		Snippet:  "chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{Swarm: view, ActiveTab: tab.Get(), OnSelectTab: tab.Set, OnInspectMember: inspect, OnClose: close})",
 		Knobs:    declare,
 		Render: func(p design.Palette, k *Knobs, d Dataset) {
 			declare(k)
@@ -572,7 +578,7 @@ func agentSwarmPanelStory() StorySpec {
 			query, inspected := myui.NewSignal(""), myui.NewSignal("")
 			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 				myui.Dynamic(func() {
-					chat.SwarmPanel(p, chat.SwarmPanelProps{
+					chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{
 						Swarm: agentSwarmFixture(d), ActiveTab: tab.Get(), SelectedMember: inspected.Get(), AgentFilter: filter.Get(), BoardReversed: reversed.Get(), BoardQuerySig: query, Zh: zh.Get(),
 						TranscriptSteps:   []chat.ChildStep{{StepIndex: 1, Kind: "assistant", Content: "Mounting Composer story", HasTokens: true, InputTokens: 1200, OutputTokens: 340}},
 						OnSelectTab:       func(t string) { tab.Set(t) },

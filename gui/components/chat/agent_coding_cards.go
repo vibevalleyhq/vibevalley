@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/widgets"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // Coding cards: pure Props+Callbacks blocks for file edits and terminal runs. Companion cards
@@ -68,7 +70,182 @@ var (
 		style.Width(style.Percent(100)),
 		style.MinWidth(0),
 	)
+	commandRunCardRoot = style.Of(
+		style.Width(style.Percent(100)),
+		style.Radius(design.DefaultRadii.LG),
+		style.BorderWidth(1),
+		style.Overflow(style.Clip),
+	)
+	commandRunCmdPane = style.Of(
+		style.Width(style.Percent(100)),
+		style.Padding(8, 10, 8, 12),
+		style.Gap(4),
+	)
+	commandRunOutPane = style.Of(
+		style.Width(style.Percent(100)),
+		style.Padding(8, 10, 8, 12),
+		style.Gap(6),
+	)
+	commandRunCwdText = style.Of(
+		agentMonoAttrs,
+		style.FontSize(10.5),
+	)
+	commandRunLineRow = style.Of(
+		style.Width(style.Percent(100)),
+		style.Align(style.Start),
+		style.Gap(8),
+	)
 )
+
+// CommandRunCardProps configures CommandRunCard: a unified command + output execution card.
+// Never renders an "exit 0" chip or "bash ·" language header.
+type CommandRunCardProps struct {
+	Label          string
+	CmdCopyLabel   string
+	OutCopyLabel   string
+	OutExpandLabel string
+	LocsSeq        int64
+	Command        string
+	Cwd            string
+	Output         string
+	Failed         bool
+	Running        bool
+	HasWorkspace   bool
+	OutputExpanded bool
+	OutputCopied   bool
+	PreviewLimit   int
+	Zh             bool
+	OnCopyCommand  func(string)
+	OnCopyOutput   func(string)
+	OnToggleOutput func()
+	OnOpenFile     func(string)
+}
+
+// CommandRunCard renders a single unified shell command + output card with Shiki bash highlighting,
+// copy actions, file-location chips, and expandable output without "exit 0" or "bash ·" headers.
+func CommandRunCard(props CommandRunCardProps, p design.Palette) myui.Element {
+	rawCmd := strings.TrimRight(props.Command, "\n")
+	cleanedOut := strings.TrimRight(StripANSI(props.Output), "\n")
+	if rawCmd == "" && cleanedOut == "" {
+		return myui.Box()
+	}
+	cardLabel := props.Label
+	if cardLabel == "" {
+		cardLabel = "command-run-card"
+	}
+	cmdCopyLabel := props.CmdCopyLabel
+	if cmdCopyLabel == "" {
+		cmdCopyLabel = "command-run-cmd-copy"
+	}
+	outCopyLabel := props.OutCopyLabel
+	if outCopyLabel == "" {
+		outCopyLabel = "command-run-out-copy"
+	}
+	outExpandLabel := props.OutExpandLabel
+	if outExpandLabel == "" {
+		outExpandLabel = "command-run-out-expand"
+	}
+	limit := props.PreviewLimit
+	if limit <= 0 {
+		limit = 1200
+	}
+	return myui.Column().
+		Label(cardLabel).
+		BaseStyle(commandRunCardRoot, style.Background(p.CodeBg), style.BorderColor(p.Line)).
+		Children(func() {
+			if rawCmd != "" {
+				lines := widgets.ShikiHighlight("bash", rawCmd, p.Dark)
+				if len(lines) == 0 {
+					lines = widgets.PlainCodeLines(rawCmd, p.CodeInk)
+				}
+				myui.Column().
+					BaseStyle(commandRunCmdPane, style.Background(p.CodeBg)).
+					Children(func() {
+						if props.Cwd != "" {
+							myui.Text(props.Cwd).Style(commandRunCwdText, style.TextColor(p.Faint))
+						}
+						myui.Row().BaseStyle(commandRunLineRow).Children(func() {
+							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(0)).Children(func() {
+								for _, l := range lines {
+									renderHighlightedCodeLine(p, l)
+								}
+							})
+							if props.OnCopyCommand != nil {
+								cmd := rawCmd
+								design.CompactIconButton("copy", locales.ChatCopy(), design.CompactToneDefault, p).
+									Label(cmdCopyLabel).
+									OnClick(func() { props.OnCopyCommand(cmd) })
+							}
+						})
+					})
+			}
+
+			if cleanedOut != "" {
+				bg, fg := p.Page, p.Muted
+				if props.Failed {
+					bg, fg = p.BadSoft, p.Berry
+				}
+				outAttrs := []style.Attr{commandRunOutPane, style.Background(bg)}
+				if rawCmd != "" {
+					outAttrs = append(outAttrs, style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Line))
+				}
+				if props.OutputExpanded {
+					outAttrs = append(outAttrs, style.MaxHeight(320), style.Overflow(style.Scroll))
+				}
+				myui.Column().Style(outAttrs...).Children(func() {
+					renderCommandOutputContent(p, props, cleanedOut, fg, limit, outCopyLabel, outExpandLabel)
+				})
+			}
+		})
+}
+
+func renderCommandOutputContent(
+	p design.Palette,
+	props CommandRunCardProps,
+	cleaned string,
+	fg style.Color,
+	previewLimit int,
+	outCopyLabel string,
+	outExpandLabel string,
+) {
+	isLong := len([]rune(cleaned)) > previewLimit
+	shown := cleaned
+	if isLong && !props.OutputExpanded {
+		shown = TruncateRunes(cleaned, previewLimit)
+	}
+	if props.HasWorkspace && props.OnOpenFile != nil {
+		renderOutputLocationChips(p, props.LocsSeq, cleaned, props.OnOpenFile)
+	}
+	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(6)).Children(func() {
+		design.Text(shown, design.RoleCode, p, style.TextColor(fg), style.Grow(1), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
+		copyIcon, copyTone := "copy", design.CompactToneDefault
+		if props.OutputCopied {
+			copyIcon, copyTone = "check", design.CompactToneAccent
+		}
+		design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
+			Label(outCopyLabel).
+			OnClick(func() {
+				if props.OnCopyOutput != nil {
+					props.OnCopyOutput(cleaned)
+				} else if props.OnCopyCommand != nil {
+					props.OnCopyCommand(cleaned)
+				}
+			})
+	})
+	if isLong && props.OnToggleOutput != nil {
+		lbl := pickLoc(props.Zh, "展开全部输出", "Show full output")
+		if props.OutputExpanded {
+			lbl = pickLoc(props.Zh, "收起", "Show less")
+		}
+		myui.ButtonBase().
+			Label(outExpandLabel).
+			Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
+			OnClick(props.OnToggleOutput).
+			Children(func() {
+				design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Accent))
+			})
+	}
+}
 
 // DiffLineKind classifies one preview line of a file edit.
 type DiffLineKind string
@@ -133,7 +310,7 @@ func FileEditCard(props FileEditCardProps, p design.Palette) myui.Element {
 	return agentCard("file-edit-card", p, func() {
 		myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
 			design.FileIcon(props.Path, false, false, 16, p)
-			design.MiddlePathText(props.Path, style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono),
+			design.MiddlePathText(props.Path, agentMonoAttrs, style.Grow(1), style.MinWidth(0),
 				style.FontSize(design.DefaultTypography.SizeXS.Size), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 			agentDiffStats(added, removed, p)
 			agentCodingStatusChip(props.Status, p)

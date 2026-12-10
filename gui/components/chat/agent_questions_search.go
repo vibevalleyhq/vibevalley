@@ -9,6 +9,7 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
 
 // QuestionOption describes one selectable answer inside Questionnaire.
@@ -435,4 +436,182 @@ func agentFlowCloneText(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m)+1)
 	maps.Copy(out, m)
 	return out
+}
+
+// AskUserCardProps configures the interactive AskUserCard (converging InteractionCard and Questionnaire).
+type AskUserCardProps struct {
+	RequestID      string
+	Header         string
+	Question       string
+	MultiSelect    bool
+	AllowCustom    bool
+	Options        []PromptOption
+	Steps          []QuestionStep
+	StepSig        *myui.Signal[int]
+	AnswersSig     *myui.Signal[map[string][]string]
+	OtherTextSig   *myui.Signal[map[string]string]
+	Picked         map[string]bool
+	CustomInputSig *myui.Signal[string]
+	Error          string
+	SubmitLabel    string
+	SkipLabel      string
+	Zh             bool
+	OnToggleOption func(optionID string)
+	OnSubmit       func(picked map[string]bool, custom string) bool
+	OnSubmitSteps  func(map[string][]string)
+	OnSkip         func() bool
+}
+
+// AskUserCard renders tactile single/multi-select option cards with 1-9 key badges,
+// descriptions, custom answer input, and Submit / Skip actions. When Steps is non-empty,
+// it delegates to the multi-step wizard in Questionnaire.
+// Preserves labels: chat-interaction-*, chat-interaction-option-*, chat-interaction-input-*,
+// chat-interaction-cancel-*, chat-interaction-submit-*.
+func AskUserCard(p design.Palette, props AskUserCardProps) {
+	if len(props.Steps) > 0 {
+		var onSkip func()
+		if props.OnSkip != nil {
+			onSkip = func() { props.OnSkip() }
+		}
+		Questionnaire(QuestionnaireProps{
+			Title:           props.Header,
+			Prompt:          props.Question,
+			Steps:           props.Steps,
+			Step:            props.StepSig,
+			Answers:         props.AnswersSig,
+			OtherText:       props.OtherTextSig,
+			SubmitLabel:     props.SubmitLabel,
+			OnSubmitAnswers: props.OnSubmitSteps,
+			OnSkip:          onSkip,
+		}, p)
+		return
+	}
+
+	reqID := props.RequestID
+	if reqID == "" {
+		reqID = "standalone"
+	}
+	replySig := props.CustomInputSig
+	if replySig == nil {
+		replySig = myui.NewSignal("")
+	}
+	picked := map[string]bool{}
+	for k, v := range props.Picked {
+		if v {
+			picked[k] = true
+		}
+	}
+	if len(picked) == 0 && !props.MultiSelect && len(props.Options) > 0 && props.Picked == nil {
+		picked[props.Options[0].ID] = true
+	}
+	header := props.Header
+	if header == "" {
+		header = locales.ChatQuestion()
+	}
+	submitLbl := props.SubmitLabel
+	if submitLbl == "" {
+		submitLbl = locales.ChatSubmit()
+	}
+	skipLbl := props.SkipLabel
+	if skipLbl == "" {
+		skipLbl = locales.CommonCancel()
+	}
+	submitCurrent := func() {
+		if props.OnSubmit != nil {
+			props.OnSubmit(picked, strings.TrimSpace(replySig.Peek()))
+		}
+	}
+
+	myui.Column().
+		Label("chat-interaction-"+reqID).
+		BaseStyle(promptCardBaseStyle, style.Background(p.Elevated), style.BorderColor(p.Water), style.Shadow(style.BoxShadow{X: 0, Y: 4, Blur: 14, Color: p.Float})).
+		Children(func() {
+			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				design.TagWithIcon("chat", header, design.TagToneInfo, p)
+				if props.MultiSelect {
+					design.Text(locales.ChatMultiSelect(), design.RoleCaption, p)
+				}
+			})
+			design.Text(props.Question, design.RoleHeading, p)
+			if len(props.Options) > 0 {
+				myui.Column().Style(style.Gap(5), style.Width(style.Percent(100))).Children(func() {
+					for idx, opt := range props.Options {
+						o := opt
+						bg, border, icon, iconCol := p.Page, p.Line, "choose", p.Muted
+						if picked[o.ID] {
+							bg, border, icon, iconCol = p.OkSoft, p.Accent, "ticked", p.Accent
+						}
+						myui.ButtonBase().
+							Label("chat-interaction-option-"+o.ID).
+							BaseStyle(promptOptionBtnBaseStyle, style.Background(bg), style.BorderColor(border), style.Hover(style.Background(p.Hover))).
+							OnClick(func() {
+								if props.OnToggleOption != nil {
+									props.OnToggleOption(o.ID)
+								}
+							}).
+							Children(func() {
+								myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+									design.Icon(icon, 12, iconCol)
+									design.Text(o.Label, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
+									if idx < 9 {
+										renderKeycapPill(p, strconv.Itoa(idx+1))
+									}
+								})
+								if o.Description != "" {
+									design.Text(o.Description, design.RoleMuted, p)
+								}
+								if strings.TrimSpace(o.Warning) != "" {
+									myui.Row().Style(style.Align(style.Center), style.Gap(5), style.Padding(3, 6, 3, 6), style.Radius(5), style.Background(p.WarnSoft)).Children(func() {
+										design.Icon("warn", 11, p.WarnInk)
+										design.Text(strings.TrimSpace(o.Warning), design.RoleCaption, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0))
+									})
+								}
+							})
+					}
+				})
+			}
+			if props.Error != "" {
+				renderPromptError(p, props.Error)
+			}
+			myui.Row().Style(style.Align(style.Center), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
+				if props.AllowCustom || len(props.Options) == 0 {
+					inp := design.TextField(replySig, locales.ChatCustomAnswer(), p)
+					inp.Label("chat-interaction-input-" + reqID).Style(style.Grow(1))
+					inp.OnSubmit(submitCurrent)
+				} else {
+					myui.Box().Style(style.Grow(1))
+				}
+				design.ActionButton(skipLbl, design.ButtonGhost, p).
+					Label("chat-interaction-cancel-" + reqID).
+					OnClick(func() {
+						if props.OnSkip != nil {
+							props.OnSkip()
+						}
+					})
+				myui.Dynamic(func() {
+					customText := strings.TrimSpace(replySig.Get())
+					canSubmit := len(picked) > 0 || customText != ""
+					btn := design.ActionButton(submitLbl, design.ButtonPrimary, p).
+						Label("chat-interaction-submit-" + reqID)
+					if !canSubmit {
+						btn.AccessDisabled(true).Style(style.Background(p.Hover), style.BorderColor(p.Line), style.TextColor(p.Faint), style.Cursor(style.CursorDefault))
+					} else {
+						btn.OnClick(submitCurrent)
+					}
+				})
+			})
+			myui.Dynamic(func() {
+				customText := strings.TrimSpace(replySig.Get())
+				var caption string
+				switch {
+				case customText != "" && len(picked) > 0:
+					caption = pickLoc(props.Zh, "将提交自定义回答（点击选项可切回选项）", "Will submit custom answer (click an option to switch back)")
+				case len(props.Options) > 0:
+					caption = pickLoc(props.Zh, "1-9 快速选择 · Enter 提交 · Esc 取消", "1-9 Select · Enter Submit · Esc Cancel")
+				default:
+					caption = pickLoc(props.Zh, "Enter 提交 · Esc 取消", "Enter Submit · Esc Cancel")
+				}
+				design.Text(caption, design.RoleCaption, p)
+			})
+		})
 }

@@ -240,7 +240,7 @@ func FloatingTaskHud(p design.Palette, s *shell.Shell, pg *Page, opts ChatCompos
 		pg.mu.Unlock()
 		pg.bumpDomains(s, DomainComposer|DomainFeed)
 	})
-	chat.FloatingTaskHud(p, chat.TaskHudProps{
+	chat.AgentTaskList(p, chat.AgentTaskListProps{
 		SessionID:   opts.SessionID,
 		Summary:     opts.HudSummary,
 		Todos:       opts.Todos,
@@ -333,6 +333,7 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 	pg.mu.Lock()
 	hintOpen := pg.ux.ShortcutHintOpen
 	pg.mu.Unlock()
+	quoteText, quoteSource := getComposerQuote(pg, opts.SessionID)
 
 	return chat.ComposerSnapshot{
 		SessionID:             opts.SessionID,
@@ -365,6 +366,8 @@ func buildComposerSnapshot(s *shell.Shell, pg *Page, opts ChatComposerOptions) c
 		EscStopArmed:          pg.isEscStopArmed(),
 		EditingSeq:            opts.EditingSeq,
 		EditingPreview:        opts.EditingPreview,
+		QuoteText:             quoteText,
+		QuoteSource:           quoteSource,
 		VerboseProcess:        opts.VerboseProcess,
 		AutocompleteIdx:       opts.AutocompleteIdx,
 		AutocompleteDismissed: opts.AutocompleteDismissed,
@@ -394,7 +397,7 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		return pg.snapshotComposerOptions(s)
 	}
 
-	chat.Composer(p, chat.ComposerProps{
+	chat.PromptInput(p, chat.PromptInputProps{
 		DraftSig:       pg.ChatDraft,
 		FocusedSig:     pg.ComposerFocusedSig,
 		ModelMenuSig:   pg.ModelMenuSig,
@@ -405,6 +408,10 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 		},
 		PeekSnapshot: func() chat.ComposerSnapshot {
 			return buildComposerSnapshot(s, pg, pg.snapshotComposerOptions(s))
+		},
+		OnClearQuote: func() {
+			clearComposerQuote(pg)
+			pg.bumpDomains(s, DomainComposer)
 		},
 		OnBindInput: func(el myui.Element) {
 			pg.mu.Lock()

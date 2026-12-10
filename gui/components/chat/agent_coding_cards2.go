@@ -2,6 +2,8 @@ package chat
 
 import (
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,27 +78,40 @@ var (
 	agentCodingFlexText = style.Of(style.Grow(1), style.MinWidth(0))
 )
 
-// FailedTest is one failing test in a TestResultsCard.
+// FailedTest is one failing test in a TestResultCard.
 type FailedTest struct {
 	Name    string
 	Message string
 	File    string
 }
 
-// TestResultsCardProps configures TestResultsCard. MaxFailures <= 0 means 5.
-type TestResultsCardProps struct {
+// TestResultCardProps configures TestResultCard (converging TestResultsCard + optional StackTrace frames).
+// MaxFailures <= 0 means 5; MaxFrames <= 0 means 6.
+type TestResultCardProps struct {
+	Framework   string
 	Passed      int
 	Failed      int
 	Skipped     int
 	Duration    time.Duration
 	Failures    []FailedTest
+	Frames      []StackFrame
 	MaxFailures int
+	MaxFrames   int
 	OnOpenTest  func(FailedTest)
+	OnOpenFrame func(StackFrame)
 }
 
-// TestResultsCard shows pass/fail/skip totals, a stacked mini bar and the failing tests.
-// Labels: test-results-card, test-failure-N.
+// TestResultsCardProps is a compatibility alias for TestResultCardProps.
+type TestResultsCardProps = TestResultCardProps
+
+// TestResultsCard forwards to TestResultCard.
 func TestResultsCard(props TestResultsCardProps, p design.Palette) myui.Element {
+	return TestResultCard(props, p)
+}
+
+// TestResultCard shows pass/fail/skip totals, a stacked mini bar, failing tests, and optional stack frames.
+// Labels: test-results-card, test-failure-N, stack-frame-N.
+func TestResultCard(props TestResultCardProps, p design.Palette) myui.Element {
 	total := props.Passed + props.Failed + props.Skipped
 	limit := props.MaxFailures
 	if limit <= 0 {
@@ -104,6 +119,12 @@ func TestResultsCard(props TestResultsCardProps, p design.Palette) myui.Element 
 	}
 	shown := props.Failures[:min(len(props.Failures), limit)]
 	hidden := len(props.Failures) - len(shown)
+	frameLimit := props.MaxFrames
+	if frameLimit <= 0 {
+		frameLimit = 6
+	}
+	shownFrames := props.Frames[:min(len(props.Frames), frameLimit)]
+	hiddenFrames := len(props.Frames) - len(shownFrames)
 	return agentCard("test-results-card", p, func() {
 		myui.Row().BaseStyle(agentCodingHeaderRow).Children(func() {
 			if props.Failed > 0 {
@@ -112,6 +133,9 @@ func TestResultsCard(props TestResultsCardProps, p design.Palette) myui.Element 
 			} else {
 				design.Icon("check", 14, p.OkInk)
 				agentTitle("Tests passed", p.Ink)
+			}
+			if props.Framework != "" {
+				design.Tag(props.Framework, design.TagToneNeutral, p)
 			}
 			agentSpacer()
 			if props.Duration > 0 {
@@ -157,6 +181,9 @@ func TestResultsCard(props TestResultsCardProps, p design.Palette) myui.Element 
 				myui.Row().BaseStyle(agentCodingHeaderRow, style.Gap(6)).Children(func() {
 					design.Icon("bug", 12, p.Berry)
 					design.EllipsisText(ft.Name, agentMonoAttrs, agentCodingFlexText, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
+					if ft.File != "" {
+						myui.Text(agentCodingShortPath(ft.File)).Style(agentMonoAttrs, style.NoShrink(true), style.TextColor(p.Link))
+					}
 				})
 				if ft.Message != "" {
 					agentBody(ft.Message, p.Muted, 2)
@@ -166,7 +193,240 @@ func TestResultsCard(props TestResultsCardProps, p design.Palette) myui.Element 
 		if hidden > 0 {
 			agentCaption(fmt.Sprintf("… %d more failing", hidden), p.Faint)
 		}
+		if len(shownFrames) > 0 {
+			myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+				for i, f := range shownFrames {
+					agentCodingFrameRow(i, f, props.OnOpenFrame, p)
+				}
+			})
+			if hiddenFrames > 0 {
+				agentCaption(fmt.Sprintf("… %d more frames", hiddenFrames), p.Faint)
+			}
+		}
 	})
+}
+
+var (
+	reGoTestCase   = regexp.MustCompile(`^---\s+(PASS|FAIL|SKIP):\s+(\S+)\s+\(([0-9.]+)s\)`)
+	reGoPkgSummary = regexp.MustCompile(`^(ok|FAIL)\s+\S+\s+(?:([0-9.]+)s|\(cached\))`)
+	reGoFailLoc    = regexp.MustCompile(`^\s+([A-Za-z0-9_./-]+\.go:\d+):\s*(.*)$`)
+	rePytestCount  = regexp.MustCompile(`(\d+)\s+(passed|failed|skipped|errors?)`)
+	rePytestDur    = regexp.MustCompile(`\bin\s+([0-9.]+)s\b`)
+	rePytestFail   = regexp.MustCompile(`^FAILED\s+([^\s]+::[^\s]+)(?:\s+-\s+(.*))?$`)
+	reVitestLine   = regexp.MustCompile(`(?i)^\s*Tests:?\s+(.+)$`)
+	reVitestDur    = regexp.MustCompile(`(?i)(?:Duration|Time:)\s+([0-9.]+)\s*(ms|s)\b`)
+	reVitestFail   = regexp.MustCompile(`^FAIL\s+([^\s]+\.(?:test|spec)\.[jt]sx?)\s*(.*)$`)
+)
+
+// ParseTestRunOutput parses go test, pytest, and vitest/jest command outputs into structured
+// TestResultCardProps. Returns (_, false) when output does not contain recognized test results.
+func ParseTestRunOutput(command, output string) (TestResultCardProps, bool) {
+	cleaned := strings.TrimSpace(StripANSI(output))
+	if cleaned == "" {
+		return TestResultCardProps{}, false
+	}
+	cmdLower := strings.ToLower(strings.TrimSpace(command))
+	lines := strings.Split(cleaned, "\n")
+
+	if res, ok := parseGoTestOutput(cmdLower, lines); ok {
+		return res, true
+	}
+	if res, ok := parsePytestOutput(cmdLower, lines); ok {
+		return res, true
+	}
+	if res, ok := parseVitestOutput(cmdLower, lines); ok {
+		return res, true
+	}
+	return TestResultCardProps{}, false
+}
+
+func parseGoTestOutput(cmdLower string, lines []string) (TestResultCardProps, bool) {
+	var res TestResultCardProps
+	var pkgPassed, pkgFailed int
+	var caseDur, pkgDur float64
+	var curFail *FailedTest
+	seenGoSignal := strings.Contains(cmdLower, "go test")
+
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if m := reGoTestCase.FindStringSubmatch(trimmed); len(m) == 4 {
+			seenGoSignal = true
+			curFail = nil
+			if sec, err := strconv.ParseFloat(m[3], 64); err == nil {
+				caseDur += sec
+			}
+			switch m[1] {
+			case "PASS":
+				res.Passed++
+			case "SKIP":
+				res.Skipped++
+			case "FAIL":
+				res.Failed++
+				res.Failures = append(res.Failures, FailedTest{Name: m[2]})
+				curFail = &res.Failures[len(res.Failures)-1]
+			}
+			continue
+		}
+		if curFail != nil {
+			if m := reGoFailLoc.FindStringSubmatch(raw); len(m) == 3 {
+				if curFail.File == "" {
+					curFail.File = m[1]
+				}
+				if curFail.Message == "" {
+					curFail.Message = strings.TrimSpace(m[2])
+				}
+				continue
+			}
+		}
+		if m := reGoPkgSummary.FindStringSubmatch(trimmed); len(m) == 3 {
+			seenGoSignal = true
+			curFail = nil
+			if m[1] == "ok" {
+				pkgPassed++
+			} else {
+				pkgFailed++
+			}
+			if m[2] != "" {
+				if sec, err := strconv.ParseFloat(m[2], 64); err == nil {
+					pkgDur += sec
+				}
+			}
+		}
+	}
+	if !seenGoSignal {
+		return TestResultCardProps{}, false
+	}
+	if res.Passed == 0 && res.Failed == 0 && res.Skipped == 0 {
+		res.Passed = pkgPassed
+		res.Failed = pkgFailed
+	}
+	if res.Passed+res.Failed+res.Skipped == 0 {
+		return TestResultCardProps{}, false
+	}
+	dur := pkgDur
+	if dur == 0 {
+		dur = caseDur
+	}
+	res.Framework = "go test"
+	res.Duration = time.Duration(dur * float64(time.Second))
+	return res, true
+}
+
+func parsePytestOutput(cmdLower string, lines []string) (TestResultCardProps, bool) {
+	var res TestResultCardProps
+	seenPytest := strings.Contains(cmdLower, "pytest")
+	var foundSummary bool
+
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if m := rePytestFail.FindStringSubmatch(trimmed); len(m) == 3 {
+			seenPytest = true
+			file, _, _ := strings.Cut(m[1], "::")
+			res.Failures = append(res.Failures, FailedTest{
+				Name:    m[1],
+				File:    file,
+				Message: strings.TrimSpace(m[2]),
+			})
+			continue
+		}
+		if strings.HasPrefix(trimmed, "==") && strings.HasSuffix(trimmed, "==") {
+			matches := rePytestCount.FindAllStringSubmatch(trimmed, -1)
+			if len(matches) > 0 {
+				seenPytest = true
+				foundSummary = true
+				for _, m := range matches {
+					n, _ := strconv.Atoi(m[1])
+					switch {
+					case m[2] == "passed":
+						res.Passed = n
+					case m[2] == "skipped":
+						res.Skipped = n
+					default:
+						res.Failed += n
+					}
+				}
+				if dm := rePytestDur.FindStringSubmatch(trimmed); len(dm) == 2 {
+					if sec, err := strconv.ParseFloat(dm[1], 64); err == nil {
+						res.Duration = time.Duration(sec * float64(time.Second))
+					}
+				}
+			}
+		}
+	}
+	if !seenPytest || (!foundSummary && len(res.Failures) == 0) {
+		return TestResultCardProps{}, false
+	}
+	if res.Failed == 0 && len(res.Failures) > 0 {
+		res.Failed = len(res.Failures)
+	}
+	if res.Passed+res.Failed+res.Skipped == 0 {
+		return TestResultCardProps{}, false
+	}
+	res.Framework = "pytest"
+	return res, true
+}
+
+func parseVitestOutput(cmdLower string, lines []string) (TestResultCardProps, bool) {
+	var res TestResultCardProps
+	seenVitest := strings.Contains(cmdLower, "vitest") || strings.Contains(cmdLower, "jest")
+	var foundTests bool
+
+	for _, raw := range lines {
+		trimmed := strings.TrimSpace(raw)
+		if m := reVitestFail.FindStringSubmatch(trimmed); len(m) == 3 {
+			seenVitest = true
+			name := strings.TrimSpace(m[2])
+			if name == "" {
+				name = m[1]
+			}
+			res.Failures = append(res.Failures, FailedTest{
+				Name: name,
+				File: m[1],
+			})
+			continue
+		}
+		if m := reVitestLine.FindStringSubmatch(trimmed); len(m) == 2 {
+			counts := rePytestCount.FindAllStringSubmatch(m[1], -1)
+			if len(counts) > 0 {
+				foundTests = true
+				for _, c := range counts {
+					n, _ := strconv.Atoi(c[1])
+					switch c[2] {
+					case "passed":
+						res.Passed = n
+					case "failed":
+						res.Failed = n
+					case "skipped":
+						res.Skipped = n
+					}
+				}
+			}
+			continue
+		}
+		if dm := reVitestDur.FindStringSubmatch(trimmed); len(dm) == 3 {
+			if val, err := strconv.ParseFloat(dm[1], 64); err == nil {
+				if strings.EqualFold(dm[2], "ms") {
+					res.Duration = time.Duration(val * float64(time.Millisecond))
+				} else {
+					res.Duration = time.Duration(val * float64(time.Second))
+				}
+			}
+		}
+	}
+	if !foundTests && !(seenVitest && len(res.Failures) > 0) {
+		return TestResultCardProps{}, false
+	}
+	if res.Failed == 0 && len(res.Failures) > 0 {
+		res.Failed = len(res.Failures)
+	}
+	if res.Passed+res.Failed+res.Skipped == 0 {
+		return TestResultCardProps{}, false
+	}
+	res.Framework = "vitest"
+	if strings.Contains(cmdLower, "jest") && !strings.Contains(cmdLower, "vitest") {
+		res.Framework = "jest"
+	}
+	return res, true
 }
 
 func agentCodingCount(n int, word string, dot, ink style.Color, p design.Palette) {

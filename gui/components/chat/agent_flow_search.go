@@ -10,7 +10,27 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/locales"
 )
+
+// SearchSourceItem is the canonical alias for one retrieved source in SearchSourceList.
+type SearchSourceItem = WebSearchSource
+
+// SearchSourceListProps configures SearchSourceList: clickable web source cards (with domain pill,
+// title, and snippet) and/or grouped workspace code-match cards.
+type SearchSourceListProps struct {
+	Query        string
+	Dir          string
+	Glob         string
+	Sources      []SearchSourceItem
+	CodeGroups   []SearchMatchGroup
+	HasWorkspace bool
+	OnOpenURL    func(url string)
+	OnOpenSource func(SearchSourceItem)
+	OnOpenFile   func(path string)
+	// LabelPrefix overrides the default "search-source" element label prefix.
+	LabelPrefix string
+}
 
 // WebSearchSource describes one retrieved source in WebSearchTrail and InlineCitation.
 type WebSearchSource struct {
@@ -82,12 +102,173 @@ var (
 		style.Radius(design.DefaultRadii.SM),
 	)
 	agentFlowBadgeLetter = style.Of(
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(design.DefaultTypography.Size2XS.Size),
+		agentCaptionAttrs,
 		style.FontWeight(design.FontWeightMedium),
-		style.SingleLine(true),
+	)
+	searchListRootStyle = style.Of(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Gap(6),
+	)
+	searchMetaChipRowStyle = style.Of(
+		style.Wrap(true),
+		style.Align(style.Center),
+		style.Gap(6),
+	)
+	searchCodeGroupCard = style.Of(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Radius(6),
+		style.BorderWidth(1),
+		style.Overflow(style.Clip),
+	)
+	searchCodeGroupHeader = style.Of(
+		style.Direction(style.Horizontal),
+		style.Width(style.Percent(100)),
+		style.Align(style.Center),
+		style.Gap(6),
+		style.Padding(5, 8, 5, 8),
+		style.Cursor(style.CursorPointer),
+	)
+	searchCodeMatchBody = style.Of(
+		style.Width(style.Percent(100)),
+		style.Padding(4, 8, 6, 8),
+		style.Gap(3),
+		style.BorderWidth(1, 0, 0, 0),
+	)
+	searchCodeMatchRow = style.Of(
+		style.Gap(8),
+		style.Align(style.Start),
+		style.Width(style.Percent(100)),
+	)
+	searchCodeLineNoStyle = style.Of(
+		agentMonoAttrs,
+		style.Width(36),
+		style.NoShrink(true),
+		style.FontSize(10.5),
+	)
+	searchDomainPillStyle = style.Of(
+		style.Padding(1, 6, 1, 6),
+		style.Radius(4),
+		style.BorderWidth(1),
+		style.NoShrink(true),
 	)
 )
+
+// SearchSourceList renders clean domain-pill web source cards and/or grouped workspace code matches.
+func SearchSourceList(props SearchSourceListProps, p design.Palette) myui.Element {
+	prefix := props.LabelPrefix
+	if prefix == "" {
+		prefix = "search-source"
+	}
+	return myui.Column().Label(prefix + "-list").BaseStyle(searchListRootStyle).Children(func() {
+		if props.Query != "" || props.Dir != "" || props.Glob != "" {
+			myui.Row().BaseStyle(searchMetaChipRowStyle).Children(func() {
+				if props.Query != "" {
+					renderToolMetaChip(p, locales.ChatPattern()+props.Query, true, p.Ink, p.Side)
+				}
+				if props.Dir != "" {
+					renderToolMetaChip(p, "dir: "+props.Dir, true, p.Muted, p.Side)
+				}
+				if props.Glob != "" {
+					renderToolMetaChip(p, "glob: "+props.Glob, true, p.Muted, p.Side)
+				}
+			})
+		}
+		if len(props.Sources) > 0 {
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
+				for idx, src := range props.Sources {
+					item := src
+					renderSearchSourceCard(prefix, idx, item, props.OnOpenSource, props.OnOpenURL, p)
+				}
+			})
+		}
+		if len(props.CodeGroups) > 0 {
+			myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+				for idx, grp := range props.CodeGroups {
+					g := grp
+					renderSearchCodeGroup(prefix, idx, g, props.HasWorkspace, props.OnOpenFile, p)
+				}
+			})
+		}
+	})
+}
+
+func renderSearchSourceCard(prefix string, idx int, s SearchSourceItem, onOpenSource func(SearchSourceItem), onOpenURL func(string), p design.Palette) {
+	row := myui.ButtonBase().Label(fmt.Sprintf("%s-item-%d", prefix, idx)).BaseStyle(
+		agentFlowSourceCard,
+		style.Background(p.Side),
+		style.BorderColor(p.Line),
+		style.Hover(style.BorderColor(p.LineStrong)),
+		style.FocusVisible(style.BorderColor(p.Focus)),
+	).OnClick(func() {
+		if onOpenSource != nil {
+			onOpenSource(s)
+			return
+		}
+		if s.URL != "" {
+			if onOpenURL != nil {
+				onOpenURL(s.URL)
+			} else if c := myui.Current(); c != nil {
+				c.OpenURL(s.URL)
+			}
+		}
+	})
+	row.Children(func() {
+		myui.Row().BaseStyle(agentFlowHeaderRow).Style(style.Gap(6)).Children(func() {
+			if s.Domain != "" {
+				agentFlowSiteBadge(s.Domain, 16, p)
+			} else {
+				renderToolMetaChip(p, strconv.Itoa(idx+1), true, p.Muted, p.Page)
+			}
+			myui.Text(s.Title).Style(agentLabelAttrs, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+			if s.Domain != "" {
+				myui.Box().BaseStyle(searchDomainPillStyle, style.Background(p.Page), style.BorderColor(p.Line)).Children(func() {
+					myui.Text(s.Domain).Style(agentMonoAttrs, style.TextColor(p.Faint))
+				})
+			}
+		})
+		if s.Snippet != "" {
+			agentBody(s.Snippet, p.Muted, 2)
+		}
+	})
+}
+
+func renderSearchCodeGroup(prefix string, idx int, g SearchMatchGroup, hasWorkspace bool, onOpenFile func(string), p design.Palette) {
+	myui.Column().
+		Label(fmt.Sprintf("%s-group-%d", prefix, idx)).
+		BaseStyle(searchCodeGroupCard, style.Background(p.Side), style.BorderColor(p.Line)).
+		Children(func() {
+			myui.ButtonBase().
+				BaseStyle(searchCodeGroupHeader, style.Hover(style.Background(p.Hover))).
+				OnClick(func() {
+					if hasWorkspace && onOpenFile != nil {
+						onOpenFile(g.FilePath)
+					}
+				}).
+				Children(func() {
+					design.FileIcon(g.FilePath, false, false, 12.5, p)
+					design.Text(g.FilePath, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+					if len(g.Matches) > 0 {
+						myui.Textf("%d", len(g.Matches)).Style(agentMonoAttrs, style.FontSize(10.5), style.TextColor(p.Faint))
+					}
+				})
+			if len(g.Matches) > 0 {
+				myui.Column().
+					BaseStyle(searchCodeMatchBody, style.Background(p.Page), style.BorderColor(p.Line)).
+					Children(func() {
+						for _, m := range g.Matches {
+							myui.Row().BaseStyle(searchCodeMatchRow).Children(func() {
+								if m.Line > 0 {
+									myui.Textf("L%d", m.Line).Style(searchCodeLineNoStyle, style.TextColor(p.Faint))
+								}
+								design.Text(TruncateRunes(m.Text, 120), design.RoleCode, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
+							})
+						}
+					})
+			}
+		})
+}
 
 // agentFlowSiteBadge draws a rounded colored square with the first letter of domain; the color is a stable hash.
 func agentFlowSiteBadge(domain string, size float32, p design.Palette) myui.Element {

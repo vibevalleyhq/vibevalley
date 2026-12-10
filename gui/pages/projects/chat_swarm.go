@@ -113,7 +113,7 @@ func SwarmPanel(
 	}
 	pg.mu.Unlock()
 
-	chat.SwarmPanel(p, chat.SwarmPanelProps{
+	chat.AgentTeamPanel(p, chat.AgentTeamPanelProps{
 		Swarm:           toChatSwarmView(swarm),
 		ActiveTab:       activeTab,
 		SelectedMember:  selectedMember,

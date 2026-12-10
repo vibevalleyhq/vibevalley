@@ -43,6 +43,8 @@ type ComposerSnapshot struct {
 	EscStopArmed          bool
 	EditingSeq            int64
 	EditingPreview        string
+	QuoteText             string
+	QuoteSource           string
 	VerboseProcess        bool
 	AutocompleteIdx       int
 	AutocompleteDismissed string
@@ -54,8 +56,8 @@ type ComposerSnapshot struct {
 	Zh                    bool
 }
 
-// ComposerProps configures the persistent multi-line ChatUI Composer card and footer.
-type ComposerProps struct {
+// PromptInputProps configures the persistent multi-line ChatUI prompt entry card and footer.
+type PromptInputProps struct {
 	DraftSig             *myui.Signal[string]
 	FocusedSig           *myui.Signal[bool]
 	ModelMenuSig         *myui.Signal[bool]
@@ -63,6 +65,9 @@ type ComposerProps struct {
 	ModelSearchSig       *myui.Signal[string]
 	ReadSnapshot         func() ComposerSnapshot
 	PeekSnapshot         func() ComposerSnapshot
+	QuoteText            string
+	QuoteSource          string
+	OnClearQuote         func()
 	OnBindInput          func(el myui.Element)
 	OnFocusInput         func()
 	IsInputFocused       func() bool
@@ -106,9 +111,17 @@ type ComposerProps struct {
 	OnArchiveSession     func()
 }
 
-// Composer renders the unified rounded-xl floating composer card + footer row.
-// TextAreaBase stays mounted outside Dynamic blocks so typing, caret, undo, and IME survive updates.
+// ComposerProps is a backward-compatible alias for PromptInputProps.
+type ComposerProps = PromptInputProps
+
+// Composer forwards to PromptInput for existing callers.
 func Composer(p design.Palette, props ComposerProps) {
+	PromptInput(p, props)
+}
+
+// PromptInput renders the unified rounded-xl floating prompt composer card + footer row.
+// TextAreaBase stays mounted outside Dynamic blocks so typing, caret, undo, and IME survive updates.
+func PromptInput(p design.Palette, props PromptInputProps) {
 	readSnap := props.ReadSnapshot
 	peekSnap := props.PeekSnapshot
 	if peekSnap == nil {
@@ -293,6 +306,26 @@ func Composer(p design.Palette, props ComposerProps) {
 						style.Overflow(style.Clip),
 					).
 					Children(func() {
+						// Quoted prose/code/file-range reference strip
+						myui.Dynamic(func() {
+							snap := readSnap()
+							qText := strings.TrimSpace(snap.QuoteText)
+							qSource := snap.QuoteSource
+							if qText == "" {
+								qText = strings.TrimSpace(props.QuoteText)
+								qSource = props.QuoteSource
+							}
+							if qText == "" {
+								return
+							}
+							ContextQuote(p, ContextQuoteProps{
+								Text:    qText,
+								Source:  qSource,
+								Zh:      snap.Zh,
+								OnClear: props.OnClearQuote,
+							})
+						})
+
 						// Editing message banner
 						myui.Dynamic(func() {
 							snap := readSnap()

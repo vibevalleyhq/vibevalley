@@ -50,6 +50,7 @@ func ActivityWidgets(
 	ev protocol.SessionEvent,
 	durationMs int64,
 	embedded bool,
+	spine chat.TreeSpineProps,
 ) {
 	pv := BuildToolPreview(ev)
 	key := fmt.Sprintf("tool:%d", ev.Seq)
@@ -75,13 +76,19 @@ func ActivityWidgets(
 	var renderChildren func()
 	if len(childCalls) > 0 {
 		renderChildren = func() {
-			for _, childEv := range childCalls {
-				ActivityWidgets(p, s, pg, opts, childEv, opts.StepDurations[childEv.Seq], true)
+			for i, childEv := range childCalls {
+				childSpine := chat.TreeSpineProps{ConnectBelow: i < len(childCalls)-1}
+				ActivityWidgets(p, s, pg, opts, childEv, opts.StepDurations[childEv.Seq], true, childSpine)
 			}
 		}
 	}
 
-	chat.ToolCallRow(p, chat.ToolCallRowProps{
+	wsRoot := ""
+	if opts.Repo != nil {
+		wsRoot = opts.Repo.Path
+	}
+
+	chat.ToolUseBar(p, chat.ToolUseBarProps{
 		Seq:               ev.Seq,
 		ActionText:        actText,
 		Preview:           pv,
@@ -90,6 +97,8 @@ func ActivityWidgets(
 		Denied:            opts.DeniedToolSeqs[ev.Seq],
 		Embedded:          embedded,
 		HasWorkspace:      opts.Repo != nil,
+		WorkspaceRoot:     wsRoot,
+		Spine:             spine,
 		ThreadID:          threadID,
 		ActiveChildConvID: opts.ActiveChildConvID,
 		ChildSteps:        toChatChildSteps(opts.ChildSteps),
@@ -135,16 +144,21 @@ func renderSubagentTranscriptCard(
 	convID string,
 	steps []protocol.SessionChildStep,
 ) {
-	chat.SubagentTranscriptCard(p, convID, toChatChildSteps(steps), func() {
-		pg.mu.Lock()
-		pg.ActiveChildConvID = ""
-		if activeKey := pg.ActiveSessionUIKey; activeKey != "" {
-			if ui := pg.SessionUI[activeKey]; ui != nil {
-				ui.ActiveChildConvID = ""
+	chat.SubagentTraceCard(p, chat.SubagentTraceCardProps{
+		ConversationID: convID,
+		Steps:          toChatChildSteps(steps),
+		Zh:             s != nil && s.Locale == protocol.LocaleZh,
+		OnClose: func() {
+			pg.mu.Lock()
+			pg.ActiveChildConvID = ""
+			if activeKey := pg.ActiveSessionUIKey; activeKey != "" {
+				if ui := pg.SessionUI[activeKey]; ui != nil {
+					ui.ActiveChildConvID = ""
+				}
 			}
-		}
-		pg.mu.Unlock()
-		pg.bumpDomains(s, DomainFeed)
+			pg.mu.Unlock()
+			pg.bumpDomains(s, DomainFeed)
+		},
 	})
 }
 

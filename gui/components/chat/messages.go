@@ -2,7 +2,6 @@ package chat
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -11,8 +10,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// EmptyStateProps configures the empty conversation landing card.
-type EmptyStateProps struct {
+// WelcomePromptsProps configures the empty conversation landing stage with readiness chips and starter cards.
+type WelcomePromptsProps struct {
 	RepoName     string
 	Branch       string
 	RuntimeLabel string
@@ -21,24 +20,37 @@ type EmptyStateProps struct {
 	RenderExtra  func()
 }
 
-// EmptyState renders the empty conversation welcome screen with workspace context chips and starter cards.
+// EmptyStateProps is a backward-compatible alias for WelcomePromptsProps.
+type EmptyStateProps = WelcomePromptsProps
+
+// EmptyState forwards to WelcomePrompts for existing callers.
 func EmptyState(p design.Palette, props EmptyStateProps) {
+	WelcomePrompts(p, props)
+}
+
+// WelcomePrompts renders the empty conversation landing stage with workspace/branch/model
+// readiness chips and tactile 2-column starter prompt cards.
+func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
 	rtLabel := props.RuntimeLabel
 	if rtLabel == "" {
 		rtLabel = "Claude"
 	}
 	myui.Column().
 		Label("chat-empty").
-		Style(style.Width(style.Percent(100)), style.Padding(48, 24, 48, 24), style.Gap(12), style.Align(style.Center), style.Justify(style.Center)).
+		BaseStyle(welcomeRootStyle).
 		Children(func() {
-			design.Icon("chat", 24, p.Faint)
+			myui.Box().
+				BaseStyle(welcomeHeroBadge, style.Background(p.Side), style.BorderColor(p.Line)).
+				Children(func() {
+					design.Icon("chat", 20, p.Accent)
+				})
 			myui.Column().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 				design.Text(locales.ChatStartANewConversation(), design.RoleHeading, p)
 				design.Text(locales.ChatAskTheWorkspaceAssistant(), design.RoleMuted, p)
 			})
 			myui.Row().
 				Label("chat-empty-context").
-				Style(style.Wrap(true), style.Align(style.Center), style.Justify(style.Center), style.Gap(6)).
+				BaseStyle(welcomeContextRow).
 				Children(func() {
 					if props.RepoName != "" {
 						renderContextChip(p, "folder", props.RepoName, true)
@@ -47,46 +59,34 @@ func EmptyState(p design.Palette, props EmptyStateProps) {
 						renderContextChip(p, "branch", props.Branch, true)
 					}
 					myui.Row().
-						Style(style.Padding(3, 8, 3, 8), style.Gap(6), style.Align(style.Center), style.Radius(6), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
+						BaseStyle(welcomeChipBase, style.Background(p.Side), style.BorderColor(p.Line)).
 						Children(func() {
 							design.StatusDot(6, p.Leaf)
 							myui.Textf("%s · %s", rtLabel, locales.CommonReady()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 						})
 				})
 			if len(props.StarterCards) > 0 {
-				myui.Row().
+				myui.Column().
 					Label("chat-empty-examples").
-					Style(style.Wrap(true), style.Align(style.Center), style.Justify(style.Center), style.Gap(6), style.Padding(4, 0, 0, 0)).
+					BaseStyle(welcomeGridCol).
 					Children(func() {
-						for idx, card := range props.StarterCards {
-							c := card
-							design.ActionButtonWithIcon(c.Icon, c.Title, design.ButtonSecondary, p).
-								Label(fmt.Sprintf("chat-empty-example-%d", idx)).
-								Style(style.Height(28), style.PaddingX(10)).
-								OnClick(func() {
-									if props.OnPickCard != nil {
-										props.OnPickCard(c.Prompt)
-									}
-								})
+						for i := 0; i < len(props.StarterCards); i += 2 {
+							idx0, c0 := i, props.StarterCards[i]
+							hasSecond := i+1 < len(props.StarterCards)
+							myui.Row().BaseStyle(welcomeGridRow).Children(func() {
+								renderStarterPromptCard(p, idx0, c0, props.OnPickCard)
+								if hasSecond {
+									renderStarterPromptCard(p, i+1, props.StarterCards[i+1], props.OnPickCard)
+								} else if len(props.StarterCards) > 1 {
+									myui.Box().Style(style.Grow(1), style.Basis(0), style.MinWidth(0))
+								}
+							})
 						}
 					})
 			}
 			if props.RenderExtra != nil {
 				props.RenderExtra()
 			}
-		})
-}
-
-func renderContextChip(p design.Palette, icon, text string, mono bool) {
-	fam := design.DefaultTypography.Sans
-	if mono {
-		fam = design.DefaultTypography.Mono
-	}
-	myui.Row().
-		Style(style.Padding(3, 8, 3, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
-		Children(func() {
-			design.Icon(icon, 11, p.Muted)
-			myui.Text(text).Style(style.Font(fam), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 		})
 }
 
@@ -120,8 +120,8 @@ func LoadingSkeleton(p design.Palette, zh bool) {
 		})
 }
 
-// UserBubbleProps configures a right-aligned user prompt bubble.
-type UserBubbleProps struct {
+// MessageBubbleProps configures a right-aligned user prompt bubble.
+type MessageBubbleProps struct {
 	Seq               int64
 	TimeMs            int64
 	Text              string
@@ -137,8 +137,17 @@ type UserBubbleProps struct {
 	OnEdit            func()
 }
 
-// UserBubble renders a user prompt bubble and returns its root element for turn-anchor/selection binding.
+// UserBubbleProps is a backward-compatible alias for MessageBubbleProps.
+type UserBubbleProps = MessageBubbleProps
+
+// UserBubble forwards to MessageBubble for existing callers.
 func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
+	return MessageBubble(p, props)
+}
+
+// MessageBubble renders a refined user prompt bubble with crisp 1px p.Line border, inline chips,
+// attachment thumbnails, and zero-shift hover action chrome.
+func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 	parts := ExtractDraftParts(props.Text)
 	ts := FormatEventClock(props.TimeMs)
 	lines := strings.Split(props.Text, "\n")
@@ -153,7 +162,13 @@ func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
 	}
 	shownText, _, _ = PrepareSafeDisplayText(shownText, 0, true)
 
+	actionsStyle := msgActionsChromeHidden
+	if props.Copied {
+		actionsStyle = msgActionsChromeVisible
+	}
+
 	return myui.Column().
+		Group().
 		Label(fmt.Sprintf("chat-user-msg-%d", props.Seq)).
 		Style(style.Width(style.Percent(100)), style.Align(style.End), style.Gap(4)).
 		Children(func() {
@@ -161,7 +176,7 @@ func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
 				Style(style.MaxWidth(style.Percent(100)), style.MinWidth(0)).
 				Children(func() {
 					myui.Column().
-						Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(9, 14, 9, 14), style.Gap(5), style.Radius(12), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
+						Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(9, 14, 9, 14), style.Gap(5), style.Radius(12), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.BorderColor(p.LineStrong))).
 						Children(func() {
 							if len(props.Attachments) > 0 {
 								myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -232,37 +247,39 @@ func UserBubble(p design.Palette, props UserBubbleProps) myui.Element {
 
 			myui.Row().
 				Label(fmt.Sprintf("chat-msg-actions-%d", props.Seq)).
-				Style(style.Align(style.Center), style.Gap(3), style.PaddingX(4)).
+				Style(style.Height(22), style.Align(style.Center), style.Gap(4), style.PaddingX(4)).
 				Children(func() {
 					if ts != "" {
 						myui.Text(ts).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.TextColor(p.Faint))
 					}
-					copyIcon, copyTone := "copy", design.CompactToneDefault
-					if props.Copied {
-						copyIcon, copyTone = "check", design.CompactToneAccent
-					}
-					if props.OnCopyText != nil {
-						design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
-							Label(fmt.Sprintf("chat-copy-%d", props.Seq)).
-							OnClick(props.OnCopyText)
-					}
-					if props.OnRetry != nil {
-						design.CompactIconButton("retry", locales.ChatRetry(), design.CompactToneDefault, p).
-							Label(fmt.Sprintf("chat-retry-%d", props.Seq)).
-							OnClick(props.OnRetry)
-					}
-					if props.OnEdit != nil {
-						design.CompactIconButton("edit", locales.CommonEdit(), design.CompactToneDefault, p).
-							Label(fmt.Sprintf("chat-edit-%d", props.Seq)).
-							OnClick(props.OnEdit)
-					}
+					myui.Row().BaseStyle(actionsStyle).Children(func() {
+						copyIcon, copyTone := "copy", design.CompactToneDefault
+						if props.Copied {
+							copyIcon, copyTone = "check", design.CompactToneAccent
+						}
+						if props.OnCopyText != nil {
+							design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
+								Label(fmt.Sprintf("chat-copy-%d", props.Seq)).
+								OnClick(props.OnCopyText)
+						}
+						if props.OnRetry != nil {
+							design.CompactIconButton("retry", locales.ChatRetry(), design.CompactToneDefault, p).
+								Label(fmt.Sprintf("chat-retry-%d", props.Seq)).
+								OnClick(props.OnRetry)
+						}
+						if props.OnEdit != nil {
+							design.CompactIconButton("edit", locales.CommonEdit(), design.CompactToneDefault, p).
+								Label(fmt.Sprintf("chat-edit-%d", props.Seq)).
+								OnClick(props.OnEdit)
+						}
+					})
 				})
 		})
 }
 
-// AssistantMessageProps configures a borderless assistant Markdown message.
+// StreamingReplyProps configures a borderless streaming assistant Markdown reply.
 // Full content is rendered directly without 40-line cutoff or "Show all (xxx lines)" folding.
-type AssistantMessageProps struct {
+type StreamingReplyProps struct {
 	Seq            int64
 	TimeMs         int64
 	Text           string
@@ -283,11 +300,25 @@ type AssistantMessageProps struct {
 	OnOpenFile     func(path string)
 }
 
-// AssistantMessage renders borderless Markdown directly on p.Page with code actions and footer bar.
+// AssistantMessageProps is a backward-compatible alias for StreamingReplyProps.
+type AssistantMessageProps = StreamingReplyProps
+
+// AssistantMessage forwards to StreamingReply for existing callers.
 func AssistantMessage(p design.Palette, props AssistantMessageProps) myui.Element {
+	return StreamingReply(p, props)
+}
+
+// StreamingReply renders borderless Markdown directly on p.Page with code-block action pills
+// and calm hover-revealed metadata/actions.
+func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 	ts := FormatEventClock(props.TimeMs)
+	actionsStyle := msgActionsChromeHidden
+	if props.Copied {
+		actionsStyle = msgActionsChromeVisible
+	}
 
 	return myui.Column().
+		Group().
 		Label(fmt.Sprintf("chat-assistant-msg-%d", props.Seq)).
 		Style(style.Width(style.Percent(100)), style.Padding(2, 4, 2, 4), style.Gap(4)).
 		Children(func() {
@@ -305,7 +336,8 @@ func AssistantMessage(p design.Palette, props AssistantMessageProps) myui.Elemen
 				}
 				myui.Row().
 					Label(fmt.Sprintf("chat-msg-actions-%d", props.Seq)).
-					Style(style.Align(style.Center), style.Gap(3), style.Padding(2, 0, 0, 0)).
+					BaseStyle(actionsStyle).
+					Style(style.Height(24), style.Padding(2, 0, 0, 0)).
 					Children(func() {
 						if props.OnCopy != nil {
 							design.CompactIconButton(copyIcon, locales.ChatCopy(), copyTone, p).
@@ -342,45 +374,6 @@ func AssistantMessage(p design.Palette, props AssistantMessageProps) myui.Elemen
 		})
 }
 
-func renderCodeBlockActions(p design.Palette, props AssistantMessageProps) {
-	if !props.HasWorkspace {
-		return
-	}
-	blocks := ExtractCodeBlocks(props.Text)
-	if len(blocks) == 0 {
-		return
-	}
-	myui.Row().
-		Label(fmt.Sprintf("chat-code-actions-%d", props.Seq)).
-		Style(style.Wrap(true), style.Align(style.Center), style.Gap(6), style.Padding(2, 0, 2, 0)).
-		Children(func() {
-			for _, blk := range blocks {
-				b := blk
-				isShell := b.Lang == "bash" || b.Lang == "sh" || b.Lang == "zsh" || b.Lang == "shell"
-				isDiff := b.Lang == "diff" || b.Lang == "patch"
-				if isShell && props.OnRunShellCode != nil {
-					design.ActionButtonWithIcon("terminal", pickLoc(props.Zh, "在终端运行", "Run in Terminal"), design.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-code-run-%d-%d", props.Seq, b.Index)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(func() { props.OnRunShellCode(b.Code) })
-				}
-				if isDiff && props.OnCompareDiff != nil {
-					design.ActionButtonWithIcon("diff", pickLoc(props.Zh, "应用 / 对比变更", "Compare / Diff"), design.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-code-diff-%d-%d", props.Seq, b.Index)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(props.OnCompareDiff)
-				}
-				if b.FilePathHint != "" && props.OnOpenFile != nil {
-					fp := b.FilePathHint
-					design.ActionButtonWithIcon("file", pickLoc(props.Zh, "打开 ", "Open ")+filepath.Base(fp), design.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-code-open-%d-%d", props.Seq, b.Index)).
-						Style(style.Height(24), style.PaddingX(8)).
-						OnClick(func() { props.OnOpenFile(fp) })
-				}
-			}
-		})
-}
-
 // ThinkingBlockProps configures a single-line collapsible reasoning row.
 // Never auto-expands while streaming and never snaps shut when finished.
 type ThinkingBlockProps struct {
@@ -391,6 +384,7 @@ type ThinkingBlockProps struct {
 	Open       bool
 	Copied     bool
 	Zh         bool
+	Spine      TreeSpineProps
 	OnToggle   func()
 	OnCopy     func(body string)
 }
@@ -408,6 +402,11 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 		} else {
 			heading = pickLoc(props.Zh, "已深度思考", "Thought")
 		}
+	}
+
+	if props.Spine.Enabled {
+		renderSpineThinkingBlock(p, props, heading, body)
+		return
 	}
 
 	myui.Column().
@@ -667,25 +666,54 @@ func SubagentTranscriptCard(p design.Palette, convID string, steps []ChildStep, 
 		})
 }
 
-// NextStepPills renders contextual follow-up action pills after a settled assistant turn.
+// FollowUpListProps configures post-reply follow-up suggestion pills/cards.
+type FollowUpListProps struct {
+	Items    []NextStepSuggestion
+	OnSelect func(NextStepSuggestion)
+	Zh       bool
+}
+
+// NextStepPills forwards to FollowUpList for existing callers.
 func NextStepPills(p design.Palette, chips []NextStepSuggestion, onSelect func(NextStepSuggestion)) {
-	if len(chips) == 0 {
+	FollowUpList(p, FollowUpListProps{Items: chips, OnSelect: onSelect})
+}
+
+// FollowUpList renders contextual follow-up suggestion pills with intent icons and refined hover borders.
+func FollowUpList(p design.Palette, props FollowUpListProps) {
+	if len(props.Items) == 0 {
 		return
 	}
 	myui.Row().
 		Label("chat-next-steps").
-		Style(style.Wrap(true), style.Align(style.Center), style.Gap(6), style.Padding(4, 0, 2, 0)).
+		BaseStyle(followUpRowStyle).
 		Children(func() {
-			for idx, chip := range chips {
+			for idx, chip := range props.Items {
 				c := chip
-				design.ActionButtonWithIcon(c.Icon, c.Label, design.ButtonSecondary, p).
+				icon := c.Icon
+				if icon == "" {
+					icon = "send"
+				}
+				btn := myui.ButtonBase().
 					Label(fmt.Sprintf("chat-next-step-%d", idx)).
-					Style(style.Height(26), style.PaddingX(10)).
+					BaseStyle(
+						followUpPillBase,
+						style.Background(p.Side),
+						style.BorderColor(p.Line),
+						style.Hover(style.BorderColor(p.LineStrong), style.Background(p.Hover)),
+						style.FocusVisible(style.BorderColor(p.Focus)),
+					).
 					OnClick(func() {
-						if onSelect != nil {
-							onSelect(c)
+						if props.OnSelect != nil {
+							props.OnSelect(c)
 						}
 					})
+				if c.Prompt != "" && c.Prompt != c.Label {
+					btn.Tooltip(TruncateRunes(c.Prompt, 120))
+				}
+				btn.Children(func() {
+					design.Icon(icon, 12, p.Accent)
+					design.Text(c.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+				})
 			}
 		})
 }

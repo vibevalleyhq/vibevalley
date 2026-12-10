@@ -352,6 +352,20 @@ func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID 
 	}
 	pg.mu.Unlock()
 
+	quoteText, quoteSource := consumeComposerQuote(pg, sessionID)
+	if quoteText != "" {
+		quoted := "> " + strings.ReplaceAll(quoteText, "\n", "\n> ")
+		if quoteSource != "" {
+			quoted = fmt.Sprintf("> [%s]\n%s", quoteSource, quoted)
+		}
+		if rawDraft != "" {
+			rawDraft = quoted + "\n\n" + rawDraft
+		} else {
+			rawDraft = quoted
+		}
+		pg.ChatDraft.Set(rawDraft)
+	}
+
 	if len(snips) > 0 {
 		var b strings.Builder
 		if rawDraft != "" {
@@ -424,6 +438,7 @@ func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
 	}
 	pg.SessionStatusNotice = locales.ChatClearedDraft()
 	pg.mu.Unlock()
+	clearComposerQuote(pg)
 
 	pg.ChatDraft.Set("")
 	if hasContent && s != nil {

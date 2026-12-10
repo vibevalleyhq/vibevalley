@@ -144,8 +144,196 @@ func SelectionToolbar(p design.Palette, selectedText string, zh bool, onQuote, o
 		})
 }
 
-// ContextTelemetryBanner renders the >=80% context-window amber warning strip with one-click /compact.
-func ContextTelemetryBanner(p design.Palette, tel TelemetrySummary, zh bool, canCompact bool, onCompact func()) {
+var (
+	contextUsageCardStyle = style.Of(
+		style.Width(style.Percent(100)),
+		style.MinWidth(0),
+		style.Padding(10, 12, 10, 12),
+		style.Gap(8),
+		style.Radius(design.DefaultRadii.LG),
+		style.BorderWidth(1),
+	)
+	contextUsageBannerOuterStyle = style.Of(
+		style.Width(style.Percent(100)),
+		style.Padding(3, 14, 3, 14),
+		style.Align(style.Center),
+		style.Justify(style.Center),
+		style.NoShrink(true),
+	)
+	contextUsageBannerInnerStyle = style.Of(
+		style.Width(style.Percent(100)),
+		style.MaxWidth(800),
+		style.Padding(4, 10, 4, 10),
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+		style.Radius(8),
+		style.BorderWidth(1),
+	)
+	contextUsagePillStyle = style.Of(
+		style.Direction(style.Horizontal),
+		style.Height(22),
+		style.PaddingX(7),
+		style.Gap(4),
+		style.Align(style.Center),
+		style.Radius(6),
+		style.BorderWidth(1),
+		style.Cursor(style.CursorPointer),
+		style.NoShrink(true),
+	)
+	contextUsageCacheBadgeStyle = style.Of(
+		style.Direction(style.Horizontal),
+		style.Align(style.Center),
+		style.Gap(4),
+		style.Padding(1, 6, 1, 6),
+		style.Radius(design.DefaultRadii.SM),
+		style.BorderWidth(1),
+		style.NoShrink(true),
+	)
+)
+
+// ContextUsageMode selects how ContextUsageBar renders.
+type ContextUsageMode string
+
+const (
+	// ContextUsageFull renders the segmented context-window usage meter with token counts,
+	// cache-hit %, optional quota segments, and >=80% amber /compact trigger.
+	ContextUsageFull ContextUsageMode = "full"
+	// ContextUsageBanner renders the compact >=80% amber warning strip above the composer.
+	ContextUsageBanner ContextUsageMode = "banner"
+	// ContextUsagePill renders the compact top-bar percentage pill.
+	ContextUsagePill ContextUsageMode = "pill"
+)
+
+// ContextUsageBarProps configures ContextUsageBar (converging ContextTelemetryBanner,
+// ContextPctPill, and stacked context-window usage segments).
+type ContextUsageBarProps struct {
+	Mode       ContextUsageMode
+	Title      string
+	Telemetry  TelemetrySummary
+	Segments   []AgentContextSegment
+	Quotas     []AgentQuota
+	Expanded   *myui.Signal[string]
+	CanCompact bool
+	Zh         bool
+	OnCompact  func()
+	OnToggle   func()
+}
+
+// ContextUsageBar renders a segmented context-window usage meter, amber >=80% warning banner,
+// or compact top-bar percentage pill depending on props.Mode.
+// Preserves labels: chat-context-telemetry-strip, chat-context-compact-now, chat-context-pct-pill.
+func ContextUsageBar(p design.Palette, props ContextUsageBarProps) {
+	switch props.Mode {
+	case ContextUsageBanner:
+		renderContextUsageBanner(p, props)
+	case ContextUsagePill:
+		renderContextUsagePill(p, props)
+	default:
+		renderContextUsageFull(p, props)
+	}
+}
+
+func renderContextUsageFull(p design.Palette, props ContextUsageBarProps) {
+	tel := props.Telemetry
+	pct := min(100, max(0, tel.ContextPct))
+	if pct == 0 && tel.ContextWindow > 0 && tel.ContextUsed > 0 {
+		pct = min(100, int(100*tel.ContextUsed/tel.ContextWindow))
+	}
+	high := pct >= 80
+	critical := pct >= 90
+	bg, border := p.Elevated, p.Line
+	if critical {
+		bg, border = p.BadSoft, p.Berry
+	} else if high {
+		bg, border = p.WarnSoft, p.Wheat
+	}
+	title := props.Title
+	if title == "" {
+		title = pickLoc(props.Zh, "上下文窗口", "Context window")
+	}
+	exp := props.Expanded
+	if exp == nil {
+		exp = myui.NewSignal("")
+	}
+
+	segs := props.Segments
+	if len(segs) == 0 && tel.ContextUsed > 0 {
+		if tel.CachedRead > 0 && tel.UncachedInput > 0 {
+			segs = []AgentContextSegment{
+				{ID: "cached", Label: pickLoc(props.Zh, "缓存命中", "Cached"), Tokens: int(tel.CachedRead), Color: p.Leaf},
+				{ID: "input", Label: pickLoc(props.Zh, "输入", "Input"), Tokens: int(tel.UncachedInput), Color: p.Water},
+			}
+			if tel.Output > 0 {
+				segs = append(segs, AgentContextSegment{ID: "output", Label: pickLoc(props.Zh, "输出", "Output"), Tokens: int(tel.Output), Color: p.Accent})
+			}
+		} else {
+			barCol := p.Accent
+			if critical {
+				barCol = p.Berry
+			} else if high {
+				barCol = p.Wheat
+			}
+			segs = []AgentContextSegment{
+				{ID: "used", Label: pickLoc(props.Zh, "已使用", "Used"), Tokens: int(tel.ContextUsed), Color: barCol},
+			}
+		}
+	}
+	limit := int(tel.ContextWindow)
+
+	myui.Column().
+		Label("chat-context-telemetry-strip").
+		BaseStyle(contextUsageCardStyle, style.Background(bg), style.BorderColor(border)).
+		Children(func() {
+			myui.Row().BaseStyle(agentFullRow).Children(func() {
+				if high {
+					ink := p.WarnInk
+					if critical {
+						ink = p.Berry
+					}
+					design.Icon("warn", 12, ink)
+				}
+				agentTitle(title, p.Ink)
+				if tel.ContextUsed > 0 {
+					usageTxt := FormatTokens(tel.ContextUsed)
+					if tel.ContextWindow > 0 {
+						usageTxt = fmt.Sprintf("%s / %s · %d%%", FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow), pct)
+					}
+					myui.Text(usageTxt).Style(agentMonoAttrs, style.TextColor(p.Muted))
+				}
+				if tel.CacheHitPct > 0 {
+					myui.Row().BaseStyle(contextUsageCacheBadgeStyle, style.Background(p.Page), style.BorderColor(p.Line)).Children(func() {
+						cacheLbl := pickLoc(props.Zh, fmt.Sprintf("缓存 %d%%", tel.CacheHitPct), fmt.Sprintf("Cache %d%%", tel.CacheHitPct))
+						myui.Text(cacheLbl).Style(agentMonoAttrs, style.TextColor(p.OkInk))
+					})
+				}
+				agentSpacer()
+				if high && props.CanCompact && props.OnCompact != nil {
+					design.ActionButtonWithIcon("collapse", pickLoc(props.Zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
+						Label("chat-context-compact-now").
+						Style(style.Height(22), style.PaddingX(8)).
+						OnClick(props.OnCompact)
+				}
+			})
+
+			if len(segs) > 0 {
+				agentContextBar(segs, limit, p)
+				if len(props.Segments) > 0 {
+					agentContextLegend(AgentLimitsProps{
+						ContextLimit:    limit,
+						ContextSegments: props.Segments,
+					}, exp, p)
+				}
+			}
+
+			for _, q := range props.Quotas {
+				agentQuotaMeter(q, p)
+			}
+		})
+}
+
+func renderContextUsageBanner(p design.Palette, props ContextUsageBarProps) {
+	tel := props.Telemetry
 	if tel.ContextUsed <= 0 && tel.Turns <= 0 {
 		return
 	}
@@ -155,39 +343,32 @@ func ContextTelemetryBanner(p design.Palette, tel TelemetrySummary, zh bool, can
 	}
 	myui.Row().
 		Label("chat-context-telemetry-strip").
-		Style(style.Width(style.Percent(100)), style.Padding(3, 14, 3, 14), style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).
+		BaseStyle(contextUsageBannerOuterStyle).
 		Children(func() {
 			myui.Row().
-				Style(
-					style.Width(style.Percent(100)),
-					style.MaxWidth(800),
-					style.Padding(4, 10, 4, 10),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.Radius(8),
-					style.Background(p.WarnSoft),
-					style.BorderWidth(1),
-					style.BorderColor(p.Wheat),
-				).
+				BaseStyle(contextUsageBannerInnerStyle, style.Background(p.WarnSoft), style.BorderColor(p.Wheat)).
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Icon("warn", 11.5, p.WarnInk)
-						summary := pickLoc(zh, fmt.Sprintf("上下文已达 %d%%，建议 /compact 压缩", pct), fmt.Sprintf("Context %d%% — /compact recommended", pct))
+						summary := pickLoc(props.Zh, fmt.Sprintf("上下文已达 %d%%，建议 /compact 压缩", pct), fmt.Sprintf("Context %d%% — /compact recommended", pct))
 						design.Text(summary, design.RoleCode, p, style.TextColor(p.WarnInk), style.SingleLine(true))
+						if tel.CacheHitPct > 0 {
+							cacheLbl := pickLoc(props.Zh, fmt.Sprintf("缓存 %d%%", tel.CacheHitPct), fmt.Sprintf("Cache %d%%", tel.CacheHitPct))
+							agentCaption(cacheLbl, p.WarnInk)
+						}
 					})
-					if canCompact && onCompact != nil {
-						design.ActionButtonWithIcon("collapse", pickLoc(zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
+					if props.CanCompact && props.OnCompact != nil {
+						design.ActionButtonWithIcon("collapse", pickLoc(props.Zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
 							Label("chat-context-compact-now").
 							Style(style.Height(22), style.PaddingX(8)).
-							OnClick(onCompact)
+							OnClick(props.OnCompact)
 					}
 				})
 		})
 }
 
-// ContextPctPill renders the top-bar context usage percentage pill.
-func ContextPctPill(p design.Palette, tel TelemetrySummary, zh bool, onToggle func()) {
+func renderContextUsagePill(p design.Palette, props ContextUsageBarProps) {
+	tel := props.Telemetry
 	if tel.ContextUsed <= 0 && tel.Turns <= 0 {
 		return
 	}
@@ -198,16 +379,19 @@ func ContextPctPill(p design.Palette, tel TelemetrySummary, zh bool, onToggle fu
 		bg, border, fg = p.WarnSoft, p.Wheat, p.WarnInk
 	}
 	tip := fmt.Sprintf("%s / %s", FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow))
+	if tel.CacheHitPct > 0 {
+		tip += fmt.Sprintf(" · %s %d%%", pickLoc(props.Zh, "缓存", "Cache"), tel.CacheHitPct)
+	}
 	if high {
-		tip = pickLoc(zh, fmt.Sprintf("上下文 %d%%（%s），建议 /compact 压缩", pct, tip), fmt.Sprintf("Context %d%% (%s) — /compact recommended", pct, tip))
+		tip = pickLoc(props.Zh, fmt.Sprintf("上下文 %d%%（%s），建议 /compact 压缩", pct, tip), fmt.Sprintf("Context %d%% (%s) — /compact recommended", pct, tip))
 	}
 	myui.ButtonBase().
 		Label("chat-context-pct-pill").
 		Tooltip(tip).
-		Style(style.Direction(style.Horizontal), style.Height(22), style.PaddingX(7), style.Gap(4), style.Align(style.Center), style.Radius(6), style.Background(bg), style.BorderWidth(1), style.BorderColor(border), style.Cursor(style.CursorPointer), style.NoShrink(true), style.Hover(style.Background(p.Hover))).
+		BaseStyle(contextUsagePillStyle, style.Background(bg), style.BorderColor(border), style.Hover(style.Background(p.Hover))).
 		OnClick(func() {
-			if onToggle != nil {
-				onToggle()
+			if props.OnToggle != nil {
+				props.OnToggle()
 			}
 		}).
 		Children(func() {
@@ -216,4 +400,25 @@ func ContextPctPill(p design.Palette, tel TelemetrySummary, zh bool, onToggle fu
 			}
 			myui.Textf("%d%%", pct).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(fg), style.SingleLine(true))
 		})
+}
+
+// ContextTelemetryBanner renders the >=80% context-window amber warning strip with one-click /compact.
+func ContextTelemetryBanner(p design.Palette, tel TelemetrySummary, zh bool, canCompact bool, onCompact func()) {
+	ContextUsageBar(p, ContextUsageBarProps{
+		Mode:       ContextUsageBanner,
+		Telemetry:  tel,
+		Zh:         zh,
+		CanCompact: canCompact,
+		OnCompact:  onCompact,
+	})
+}
+
+// ContextPctPill renders the top-bar context usage percentage pill.
+func ContextPctPill(p design.Palette, tel TelemetrySummary, zh bool, onToggle func()) {
+	ContextUsageBar(p, ContextUsageBarProps{
+		Mode:      ContextUsagePill,
+		Telemetry: tel,
+		Zh:        zh,
+		OnToggle:  onToggle,
+	})
 }

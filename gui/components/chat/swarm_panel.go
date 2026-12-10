@@ -11,8 +11,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// SwarmPanelProps configures the multi-agent SwarmPanel (Overview | Roster | Board).
-type SwarmPanelProps struct {
+// AgentTeamPanelProps configures the multi-agent AgentTeamPanel (Overview | Roster | Board).
+type AgentTeamPanelProps struct {
 	Swarm             *SwarmView
 	ActiveTab         string
 	SelectedMember    string
@@ -28,10 +28,39 @@ type SwarmPanelProps struct {
 	OnSelectAgentFilt func(agent string)
 }
 
+// SwarmPanelProps is a forwarding alias for AgentTeamPanelProps until callers switch directly.
+type SwarmPanelProps = AgentTeamPanelProps
+
+var (
+	teamPanelRootStyle = style.Of(
+		style.NoShrink(true),
+		style.Height(252),
+		style.Width(style.Percent(100)),
+		style.BorderWidth(0, 0, 1, 0),
+		style.Overflow(style.Clip),
+	)
+	teamPanelHeaderStyle = style.Of(
+		style.NoShrink(true),
+		style.Height(34),
+		style.PaddingX(12),
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+		style.BorderWidth(0, 0, 1, 0),
+	)
+	teamPanelGoalCardStyle = style.Of(
+		style.Width(style.Percent(100)),
+		style.Padding(7, 10, 7, 10),
+		style.Gap(2),
+		style.Radius(8),
+		style.BorderWidth(1),
+	)
+)
+
 func swarmDotColor(state string, p design.Palette) style.Color {
 	switch state {
 	case "working":
-		return p.Leaf
+		return p.Water
 	case "waiting":
 		return p.Wheat
 	case "killed":
@@ -44,7 +73,7 @@ func swarmDotColor(state string, p design.Palette) style.Color {
 func swarmTone(state string) design.TagTone {
 	switch state {
 	case "working":
-		return design.TagToneOk
+		return design.TagToneInfo
 	case "waiting":
 		return design.TagToneWait
 	case "killed":
@@ -54,8 +83,17 @@ func swarmTone(state string) design.TagTone {
 	}
 }
 
-// SwarmPanel renders the multi-agent swarm inspection drawer above ChatFeed.
+// SwarmPanel forwards to AgentTeamPanel until callers switch directly.
 func SwarmPanel(p design.Palette, props SwarmPanelProps) {
+	AgentTeamPanel(p, props)
+}
+
+// AgentTeamPanel renders the multi-agent team inspection panel with shared goal header,
+// outcome thread groups, per-agent +added -removed diff counters, roster transcript viewer,
+// and @mention / [done] / #seq board feed.
+// Preserves labels: chat-swarm-panel, chat-swarm-close, swarm-tab-*, swarm-thread-*,
+// swarm-overview-member-*, swarm-roster-member-*, swarm-board-*, swarm-msg-*.
+func AgentTeamPanel(p design.Palette, props AgentTeamPanelProps) {
 	if props.Swarm == nil {
 		return
 	}
@@ -79,19 +117,24 @@ func SwarmPanel(p design.Palette, props SwarmPanelProps) {
 
 	myui.Column().
 		Label("chat-swarm-panel").
-		Style(style.NoShrink(true), style.Height(252), style.Width(style.Percent(100)), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.Overflow(style.Clip)).
+		BaseStyle(teamPanelRootStyle, style.Background(p.Side), style.BorderColor(p.Line)).
 		Children(func() {
 			myui.Row().
-				Style(style.NoShrink(true), style.Height(34), style.PaddingX(12), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
+				BaseStyle(teamPanelHeaderStyle, style.BorderColor(p.Line)).
 				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						design.Icon("agents", 13, p.Accent)
-						design.Text(TruncateRunes(title, 28), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
+					myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Grow(1), style.MinWidth(0)).Children(func() {
+						if sw.WorkingCount > 0 {
+							waterPulseDot(6, true, p.Water)
+						} else {
+							design.Icon("agents", 13, p.Accent)
+						}
+						design.Text(TruncateRunes(title, 24), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true), style.MinWidth(0))
 						renderSwarmTabs(p, activeTab, len(sw.Members), max(sw.TotalMessages, int64(len(sw.Messages))), props.OnSelectTab)
 					})
 					if props.OnClose != nil {
 						design.CompactIconButton("close", locales.ChatCloseSwarmPanel(), design.CompactToneDefault, p).
 							Label("chat-swarm-close").
+							Style(style.NoShrink(true)).
 							OnClick(props.OnClose)
 					}
 				})
@@ -144,7 +187,7 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 	design.ScrollContainer(p, func() {
 		myui.Column().Style(style.Padding(10, 12, 10, 12), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 			if sw.GoalTitle != "" || sw.GoalLine != "" {
-				myui.Column().Style(style.Gap(2)).Children(func() {
+				myui.Column().BaseStyle(teamPanelGoalCardStyle, style.Background(p.Page), style.BorderColor(p.Line)).Children(func() {
 					if sw.GoalTitle != "" {
 						design.Text(sw.GoalTitle, design.RoleBody, p)
 					}
@@ -177,7 +220,11 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 									}
 								}).
 								Children(func() {
-									design.StatusDot(6, swarmDotColor(m.State, p))
+									if m.State == "working" {
+										waterPulseDot(6, true, p.Water)
+									} else {
+										design.StatusDot(6, swarmDotColor(m.State, p))
+									}
 									design.Text(name, design.RoleCode, p, style.SingleLine(true))
 									if taskText != "" {
 										design.Text(TruncateRunes(taskText, 48), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
@@ -208,11 +255,25 @@ func renderSwarmOverview(p design.Palette, props SwarmPanelProps, sw *SwarmView,
 							}
 						}).
 						Children(func() {
-							design.StatusDot(6, swarmDotColor(m.State, p))
+							if m.State == "working" {
+								waterPulseDot(6, true, p.Water)
+							} else {
+								design.StatusDot(6, swarmDotColor(m.State, p))
+							}
 							design.Text(m.Name, design.RoleCode, p)
 							design.Tag(m.State, swarmTone(m.State), p)
 							if m.Task != "" {
 								design.Text(TruncateRunes(m.Task, 52), design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
+							}
+							if m.HasDiff {
+								myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+									if m.DiffAdded > 0 {
+										myui.Textf("+%d", m.DiffAdded).Style(agentMonoAttrs, style.TextColor(p.OkInk))
+									}
+									if m.DiffRemoved > 0 {
+										myui.Textf("−%d", m.DiffRemoved).Style(agentMonoAttrs, style.TextColor(p.Berry))
+									}
+								})
 							}
 						})
 				}
@@ -252,7 +313,11 @@ func renderSwarmRoster(p design.Palette, props SwarmPanelProps, sw *SwarmView, m
 						}).
 						Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Gap(6), style.MinWidth(0)).Children(func() {
-								design.StatusDot(6, swarmDotColor(m.State, p))
+								if m.State == "working" {
+									waterPulseDot(6, true, p.Water)
+								} else {
+									design.StatusDot(6, swarmDotColor(m.State, p))
+								}
 								design.Text(m.Name, design.RoleCode, p, style.SingleLine(true))
 							})
 							design.Tag(m.State, swarmTone(m.State), p)

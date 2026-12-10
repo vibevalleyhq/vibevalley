@@ -73,12 +73,13 @@ func buildChatFeedRows(
 	capHint := len(entries) + len(optMsgs) + 4
 	rows := make([]chatFeedRowItem, 0, capHint)
 	payload := &chatFeedPayloadCache{
-		opts:          opts,
-		entries:       entries,
-		entryByKey:    make(map[string]ChatFeedEntry, len(entries)),
-		lastUserBySeq: make(map[int64]*protocol.SessionEvent),
-		optByID:       make(map[string]optimisticUserMsg, len(optMsgs)),
-		rowIndexBySeq: make(map[int64]int, len(entries)),
+		opts:            opts,
+		entries:         entries,
+		entryByKey:      make(map[string]ChatFeedEntry, len(entries)),
+		editGroupsByKey: make(map[string][]ChatFeedEntry),
+		lastUserBySeq:   make(map[int64]*protocol.SessionEvent),
+		optByID:         make(map[string]optimisticUserMsg, len(optMsgs)),
+		rowIndexBySeq:   make(map[int64]int, len(entries)),
 	}
 
 	if opts.HasMore {
@@ -93,8 +94,21 @@ func buildChatFeedRows(
 
 	var lastTurnDuration int64
 	var lastUserEv *protocol.SessionEvent
-	for idx, entry := range entries {
+	for idx := 0; idx < len(entries); idx++ {
+		entry := entries[idx]
 		if entry.Step == nil {
+			continue
+		}
+		// Group 2+ consecutive top-level file-edit steps into a 2-level Edit subtree branch.
+		if isGroupableEditEntry(entry, opts) && idx+1 < len(entries) && isGroupableEditEntry(entries[idx+1], opts) {
+			endIdx := idx + 1
+			for endIdx+1 < len(entries) && isGroupableEditEntry(entries[endIdx+1], opts) {
+				endIdx++
+			}
+			groupEntries := entries[idx : endIdx+1]
+			isTrailing := endIdx == len(entries)-1
+			rows = append(rows, buildChatEditGroupRowItem(sid, repoID, zh, opts, groupEntries, len(rows), payload, isTrailing))
+			idx = endIdx
 			continue
 		}
 		isTrailing := idx == len(entries)-1
@@ -260,6 +274,7 @@ func buildChatFeedRows(
 		})
 	}
 
+	assignChatFeedSpineLinks(rows, payload)
 	payload.rows = rows
 	return rows, payload
 }
@@ -267,7 +282,18 @@ func buildChatFeedRows(
 func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeedRowItem) {
 	payload := getChatFeedPayload(pg)
 	padTop, padBottom := float32(5), float32(5)
-	if item.Kind == chatFeedRowStep && payload != nil {
+	if item.SpineEnabled {
+		if item.SpineAbove {
+			padTop = 0
+		} else {
+			padTop = 6
+		}
+		if item.SpineBelow {
+			padBottom = 0
+		} else {
+			padBottom = 8
+		}
+	} else if item.Kind == chatFeedRowStep && payload != nil {
 		if entry, ok := payload.entryByKey[item.Key]; ok && entry.Step != nil {
 			switch entry.Step.Type {
 			case protocol.SessionEventTypeToolCall:
@@ -305,7 +331,23 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 						}
 						ev := *entry.Step
 						lastUserEv := payload.lastUserBySeq[ev.Seq]
-						renderChatFeedStep(p, s, pg, payload.opts, ev, lastUserEv, item.DurationMs, item.Trailing)
+						spine := chat.TreeSpineProps{
+							Enabled:      item.SpineEnabled,
+							ConnectAbove: item.SpineAbove,
+							ConnectBelow: item.SpineBelow,
+							ActiveBranch: item.SpineActive,
+						}
+						renderChatFeedStep(p, s, pg, payload.opts, ev, lastUserEv, item.DurationMs, item.Trailing, spine)
+
+					case chatFeedRowEditGroup:
+						if payload == nil {
+							return
+						}
+						groupEntries := payload.editGroupsByKey[item.Key]
+						if len(groupEntries) == 0 {
+							return
+						}
+						renderChatEditGroupRow(p, s, pg, payload.opts, item, groupEntries)
 
 					case chatFeedRowNextSteps:
 						if payload == nil {
@@ -318,19 +360,22 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 						opts := payload.opts
 						zh := s != nil && s.Locale == protocol.LocaleZh
 						chips := SuggestNextStepActions(payload.entries, *entry.Step, opts.Repo, zh)
-						chat.NextStepPills(p, chips, func(c NextStepSuggestion) {
-							switch c.Action {
-							case "diff":
-								if opts.Repo != nil {
-									pg.switchRightHubTab(s, RightTabChanges, false)
-									pg.scheduleRepoDiskRefresh(s, opts.Repo)
+						chat.FollowUpList(p, chat.FollowUpListProps{
+							Items: chips,
+							OnSelect: func(c NextStepSuggestion) {
+								switch c.Action {
+								case "diff":
+									if opts.Repo != nil {
+										pg.switchRightHubTab(s, RightTabChanges, false)
+										pg.scheduleRepoDiskRefresh(s, opts.Repo)
+									}
+								case "draft":
+									pg.ChatDraft.Set(c.Prompt)
+									pg.bumpDomains(s, DomainComposer)
+								default:
+									pg.sendSessionPromptToSessionRPC(s, opts.Repo, opts.SessionID, c.Prompt, nil, false)
 								}
-							case "draft":
-								pg.ChatDraft.Set(c.Prompt)
-								pg.bumpDomains(s, DomainComposer)
-							default:
-								pg.sendSessionPromptToSessionRPC(s, opts.Repo, opts.SessionID, c.Prompt, nil, false)
-							}
+							},
 						})
 
 					case chatFeedRowOptimisticMsg:
@@ -348,7 +393,12 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 						renderSubagentTranscriptCard(p, s, pg, item.LocalID, payload.opts.ChildSteps)
 
 					case chatFeedRowWorking:
-						chat.WorkingIndicator(p, item.WorkSummaryText)
+						chat.AgentLoading(chat.AgentLoadingProps{
+							Mode:      chat.AgentLoadingWave,
+							Label:     item.WorkSummaryText,
+							Active:    true,
+							TestLabel: "chat-working-indicator",
+						}, p)
 					}
 				})
 		})

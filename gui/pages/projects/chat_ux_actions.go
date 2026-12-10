@@ -27,8 +27,14 @@ func renderChatContextTelemetryDock(p design.Palette, s *shell.Shell, pg *Page) 
 		snap := pg.snapshotSessionPane(s)
 		zh := s != nil && s.Locale == protocol.LocaleZh
 		sid := snap.ActiveSessionID
-		chat.ContextTelemetryBanner(p, snap.ComposerOpts.Telemetry, zh, sid != "", func() {
-			pg.compactSessionRPC(s, sid)
+		chat.ContextUsageBar(p, chat.ContextUsageBarProps{
+			Mode:       chat.ContextUsageBanner,
+			Telemetry:  snap.ComposerOpts.Telemetry,
+			CanCompact: sid != "",
+			Zh:         zh,
+			OnCompact: func() {
+				pg.compactSessionRPC(s, sid)
+			},
 		})
 	})
 }
@@ -55,7 +61,14 @@ func attachChatSelectionCapture(el myui.Element, s *shell.Shell, pg *Page, opts 
 		ux.selectionText = sel
 		ux.selectionSessionID = opts.SessionID
 		if sel != "" {
+			if ev.Type == protocol.SessionEventTypeUserMessage {
+				ux.selectionSource = fmt.Sprintf("User · #%d", ev.Seq)
+			} else {
+				ux.selectionSource = fmt.Sprintf("Assistant · #%d", ev.Seq)
+			}
 			ux.selectionShareReq = buildChatMessageShareRequest(opts, ev, sel, nil, "")
+		} else {
+			ux.selectionSource = ""
 		}
 		ux.mu.Unlock()
 		if changed {
@@ -68,6 +81,8 @@ func renderChatSelectionToolbar(p design.Palette, s *shell.Shell, pg *Page) {
 	ux := chatUXFor(pg)
 	ux.mu.Lock()
 	sel := ux.selectionText
+	selSource := ux.selectionSource
+	selSessionID := ux.selectionSessionID
 	shareReq := ux.selectionShareReq
 	ux.mu.Unlock()
 	if sel == "" {
@@ -77,17 +92,18 @@ func renderChatSelectionToolbar(p design.Palette, s *shell.Shell, pg *Page) {
 	clearSel := func() {
 		ux.mu.Lock()
 		ux.selectionText = ""
+		ux.selectionSource = ""
 		ux.mu.Unlock()
 		pg.bumpDomains(s, DomainFeed)
 	}
 	chat.SelectionToolbar(p, sel, zh, func() {
-		quoted := "> " + strings.ReplaceAll(sel, "\n", "\n> ") + "\n\n"
-		cur := pg.ChatDraft.Peek()
-		if strings.TrimSpace(cur) != "" {
-			quoted = cur + "\n\n" + quoted
-		}
-		pg.ChatDraft.Set(quoted)
-		clearSel()
+		setComposerQuote(pg, selSessionID, sel, selSource)
+		ux.mu.Lock()
+		ux.selectionText = ""
+		ux.selectionSource = ""
+		ux.mu.Unlock()
+		pg.bumpDomains(s, DomainComposer|DomainFeed)
+		pg.focusComposerInput()
 	}, func() {
 		req := shareReq
 		req.Text = sel
@@ -178,12 +194,13 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, r
 			pg.sendSessionPromptToSessionRPC(s, repo, sessionID, retryEv.Text, atts, false)
 		}
 	}
-	chat.ErrorBanner(p, chat.ErrorBannerProps{
+	chat.RunStatusAlert(p, chat.RunStatusAlertProps{
 		Seq:            ev.Seq,
 		Kind:           kind,
 		Badge:          badge,
 		Summary:        ev.Summary(),
 		ConnectionInfo: connText,
+		RetryAfterSec:  retryRem,
 		ShowSettings:   showSettings,
 		SettingsLabel:  fixLbl,
 		CanRetry:       lastUserEv != nil,
