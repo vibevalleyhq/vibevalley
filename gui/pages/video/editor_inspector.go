@@ -36,8 +36,8 @@ type InspectorActivityEntry struct {
 
 // InspectorProps configures the pure business videoeditor InspectorPanel component.
 type InspectorProps struct {
-	ActiveTab      string // "inspector" | "code" | "activity"
-	OnSelectTab    func(next string)
+	ActiveTab          string // "inspector" | "code" | "activity"
+	OnSelectTab        func(next string)
 	OutlineSearch      *myui.Signal[string]
 	PropFillInput      *myui.Signal[string]
 	PropTextInput      *myui.Signal[string]
@@ -191,15 +191,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 								}
 							}).
 							Children(func() {
-								myui.Text(r.Kind+" · "+r.ID).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Mono),
-									style.FontSize(11.5),
-									style.FontWeight(400),
-									style.TextColor(p.Ink),
-									style.SingleLine(true),
-								)
+								design.Text(r.Kind+" · "+r.ID, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 								if r.Summary != "" {
 									myui.Text(r.Summary).Style(
 										style.Font(design.DefaultTypography.Mono),
@@ -239,10 +231,10 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 							myui.Textf("%s (%s)", sel.Kind, sel.ID).Style(
 								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(12),
-								style.FontWeight(500),
+								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Ink),
 							)
-							design.PillBadge(fmt.Sprintf("depth %d", sel.Depth), p)
+							design.Tag(fmt.Sprintf("depth %d", sel.Depth), design.TagToneNeutral, p)
 						})
 
 						PropStepper(p, PropStepperProps{
@@ -299,7 +291,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 
 					if props.PropFillInput != nil {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							myui.Text("Fill").Style(style.Width(48), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+							design.Text("Fill", design.RoleCode, p, style.TextColor(p.Faint), style.Width(48))
 							design.TextField(props.PropFillInput, "#7B5CE8", p).Label("video-prop-fill-input").Style(style.Grow(1), style.Height(24))
 							design.ActionButton(locales.VideoApply(), design.ButtonSecondary, p).
 								Label("video-prop-apply-fill").
@@ -316,7 +308,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 
 					if props.PropTextInput != nil {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							myui.Text("Text").Style(style.Width(48), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+							design.Text("Text", design.RoleCode, p, style.TextColor(p.Faint), style.Width(48))
 							design.TextField(props.PropTextInput, locales.VideoNodeText(), p).Label("video-prop-text-input").Style(style.Grow(1), style.Height(24))
 							design.ActionButton(locales.VideoSet(), design.ButtonSecondary, p).
 								Label("video-prop-apply-text").
@@ -351,11 +343,7 @@ func renderInspectorScriptTab(p design.Palette, props InspectorProps) {
 				style.BorderColor(p.Line),
 			).
 			Children(func() {
-				myui.Text(props.ActiveFile).Style(
-					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(11.5),
-					style.TextColor(p.Muted),
-				)
+				design.Text(props.ActiveFile, design.RoleCode, p, style.TextColor(p.Muted))
 				design.ActionButtonWithIcon("play", locales.VideoEvaluate(), design.ButtonSecondary, p).
 					Label("video-eval-script").
 					Style(style.Height(24), style.PaddingX(8)).
@@ -388,12 +376,7 @@ func renderInspectorActivityTab(p design.Palette, props InspectorProps) {
 	myui.Column().Label("video-activity-tab").Style(style.Grow(1), style.MinHeight(0), style.Padding(10), style.Gap(8)).Children(func() {
 		if props.ExportDigest != "" {
 			design.Card(p, func() {
-				myui.Text(locales.VideoLatestExportDigest()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-				)
+				design.Text(locales.VideoLatestExportDigest(), design.RoleMuted, p, style.TextColor(p.Ink))
 				myui.Textf("SHA256: %s… (%d bytes)", props.ExportDigest[:min(16, len(props.ExportDigest))], props.ExportBytes).Style(
 					style.Font(design.DefaultTypography.Mono),
 					style.FontSize(11),
@@ -428,13 +411,7 @@ func renderInspectorActivityTab(p design.Palette, props InspectorProps) {
 							}
 						}).
 						Children(func() {
-							myui.Text(e.Message).Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.TextColor(p.Ink),
-							)
+							design.Text(e.Message, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
 							myui.Textf("t=%.2fs", e.AtSecs).Style(
 								style.Font(design.DefaultTypography.Mono),
 								style.FontSize(10.5),

@@ -5,7 +5,7 @@
 // agent tables) and internal row structures are kept private inside internal/store.
 package store
 
-import "vibevalley.dev/vibevalley/kit/db"
+import "vibevalley.dev/vibevalley/pkg/db"
 
 // SchemaTable is the exhaustive catalog of every server & kit SQL table in server.db
 // (excluding the 6 durable_* tables, which live in DurableTable).

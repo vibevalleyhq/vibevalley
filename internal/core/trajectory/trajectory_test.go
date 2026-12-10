@@ -77,12 +77,12 @@ func canonicalJSON(t *testing.T, v any) string {
 	return strings.TrimSuffix(buf.String(), "\n")
 }
 
-func cloneProjection(p *protocol.ChatSessionProjection) protocol.ChatSessionProjection {
+func cloneProjection(p *ChatSessionProjection) ChatSessionProjection {
 	b, err := json.Marshal(p)
 	if err != nil {
 		panic(err)
 	}
-	var out protocol.ChatSessionProjection
+	var out ChatSessionProjection
 	if err := json.Unmarshal(b, &out); err != nil {
 		panic(err)
 	}
@@ -328,14 +328,14 @@ func TestToolTargetsTelemetryBoardTokensAndGrouping(t *testing.T) {
 	}
 
 	tokens := ParseBoardTokens("@verifier [done] Verified #185 with @all")
-	wantTokens := []protocol.BoardTextToken{
-		{Kind: protocol.BoardTextTokenKindMention, Value: "@verifier"},
-		{Kind: protocol.BoardTextTokenKindText, Value: " "},
-		{Kind: protocol.BoardTextTokenKindTag, Value: "[done]"},
-		{Kind: protocol.BoardTextTokenKindText, Value: " Verified "},
-		{Kind: protocol.BoardTextTokenKindSeq, Value: "#185"},
-		{Kind: protocol.BoardTextTokenKindText, Value: " with "},
-		{Kind: protocol.BoardTextTokenKindMention, Value: "@all"},
+	wantTokens := []BoardTextToken{
+		{Kind: BoardTextTokenKindMention, Value: "@verifier"},
+		{Kind: BoardTextTokenKindText, Value: " "},
+		{Kind: BoardTextTokenKindTag, Value: "[done]"},
+		{Kind: BoardTextTokenKindText, Value: " Verified "},
+		{Kind: BoardTextTokenKindSeq, Value: "#185"},
+		{Kind: BoardTextTokenKindText, Value: " with "},
+		{Kind: BoardTextTokenKindMention, Value: "@all"},
 	}
 	if !reflect.DeepEqual(tokens, wantTokens) {
 		t.Fatalf("tokens = %+v", tokens)
@@ -361,11 +361,11 @@ func TestGroupsChatStepsAndTodos(t *testing.T) {
 	if len(items) != 6 {
 		t.Fatalf("items len = %d", len(items))
 	}
-	if items[4].Kind != protocol.ChatFeedItemKindStep || items[4].Step.Key != "s:5" {
+	if items[4].Kind != ChatFeedItemKindStep || items[4].Step.Key != "s:5" {
 		t.Fatalf("items[4] = %+v", items[4])
 	}
 	act := items[5].Activity
-	if items[5].Kind != protocol.ChatFeedItemKindActivity || act == nil {
+	if items[5].Kind != ChatFeedItemKindActivity || act == nil {
 		t.Fatalf("items[5] = %+v", items[5])
 	}
 	if act.Key != "g:6" || !act.Trailing || act.Summary.TotalSteps != 5 || act.Summary.ThinkingCount != 0 ||
@@ -453,8 +453,8 @@ func TestSubagentGroupsAndNestedSubagents(t *testing.T) {
 		m6,
 	}
 	items := GroupChatSteps(steps)
-	if len(items) != 3 || items[0].Kind != protocol.ChatFeedItemKindStep ||
-		items[1].Kind != protocol.ChatFeedItemKindSubagent || items[2].Kind != protocol.ChatFeedItemKindStep {
+	if len(items) != 3 || items[0].Kind != ChatFeedItemKindStep ||
+		items[1].Kind != ChatFeedItemKindSubagent || items[2].Kind != ChatFeedItemKindStep {
 		t.Fatalf("unexpected kinds: %+v", items)
 	}
 	sub := items[1].Subagent
@@ -464,7 +464,7 @@ func TestSubagentGroupsAndNestedSubagents(t *testing.T) {
 		t.Fatalf("subagent = %+v", sub)
 	}
 	entry := chatToolEntry(&steps[1])
-	if entry.Details.Headline != "Find callers" || entry.Preview == nil || entry.Preview.Kind != protocol.ToolPreviewKindSubagent {
+	if entry.Details.Headline != "Find callers" || entry.Preview == nil || entry.Preview.Kind != ToolPreviewKindSubagent {
 		t.Fatalf("entry = %+v", entry)
 	}
 
@@ -475,8 +475,8 @@ func TestSubagentGroupsAndNestedSubagents(t *testing.T) {
 		mkToolCall(4, nil, new("Read"), new(`{"file_path":"b"}`), nil, new(int64(-1))),
 	}
 	nItems := GroupChatSteps(nested)
-	if len(nItems) != 2 || nItems[0].Kind != protocol.ChatFeedItemKindSubagent || len(nItems[0].Subagent.Steps) != 2 ||
-		nItems[1].Kind != protocol.ChatFeedItemKindActivity || len(nItems[1].Activity.Steps) != 1 || nItems[1].Activity.Steps[0].Step.Seq != 4 {
+	if len(nItems) != 2 || nItems[0].Kind != ChatFeedItemKindSubagent || len(nItems[0].Subagent.Steps) != 2 ||
+		nItems[1].Kind != ChatFeedItemKindActivity || len(nItems[1].Activity.Steps) != 1 || nItems[1].Activity.Steps[0].Step.Seq != 4 {
 		t.Fatalf("nested items = %+v", nItems)
 	}
 }
@@ -540,7 +540,7 @@ func TestPascalCaseReadAndSummarizeToolStep(t *testing.T) {
 // tool_preview.go unit tests
 // ---------------------------------------------------------------------------
 
-func plainTermLines(lines []protocol.TerminalLine) []string {
+func plainTermLines(lines []TerminalLine) []string {
 	out := make([]string, len(lines))
 	for i, l := range lines {
 		out[i] = termLinePlainText(l)
@@ -550,8 +550,8 @@ func plainTermLines(lines []protocol.TerminalLine) []string {
 
 func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 	input := `{"file_path":"/repo/src/lib.rs","old_string":"fn a() {\n    1\n}","new_string":"fn a() {\n    2\n}","replace_all":false}`
-	p := ToolPreview(new("Edit"), new(input), nil, nil)
-	if p == nil || p.Kind != protocol.ToolPreviewKindEdit || p.Edit == nil {
+	p := BuildToolPreview(new("Edit"), new(input), nil, nil)
+	if p == nil || p.Kind != ToolPreviewKindEdit || p.Edit == nil {
 		t.Fatalf("expected edit preview, got %+v", p)
 	}
 	wantPatch := "--- a//repo/src/lib.rs\n+++ b//repo/src/lib.rs\n@@ -1,3 +1,3 @@\n fn a() {\n-    1\n+    2\n }\n"
@@ -560,8 +560,8 @@ func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 	}
 
 	multi := `{"file_path":"src/a.ts","edits":[{"old_string":"const a = 1;","new_string":"const a = 2;"},{"old_string":"b()","new_string":"b();\nc();","replace_all":true}]}`
-	mp := ToolPreview(new("MultiEdit"), new(multi), nil, nil)
-	if mp == nil || mp.Kind != protocol.ToolPreviewKindEdit || mp.Edit.Added != 3 || mp.Edit.Removed != 2 {
+	mp := BuildToolPreview(new("MultiEdit"), new(multi), nil, nil)
+	if mp == nil || mp.Kind != ToolPreviewKindEdit || mp.Edit.Added != 3 || mp.Edit.Removed != 2 {
 		t.Fatalf("multi = %+v", mp)
 	}
 	var hunks []string
@@ -583,9 +583,9 @@ func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 	}
 
 	writeIn := `{"file_path":"notes/todo.md","content":"# Todo\n\n- one\n"}`
-	wp := ToolPreview(new("Write"), new(writeIn), nil, nil)
+	wp := BuildToolPreview(new("Write"), new(writeIn), nil, nil)
 	wantWritePatch := "--- /dev/null\n+++ b/notes/todo.md\n@@ -0,0 +1,3 @@\n+# Todo\n+\n+- one\n"
-	if wp == nil || wp.Kind != protocol.ToolPreviewKindEdit || wp.Edit.Added != 3 || wp.Edit.Removed != 0 || !wp.Edit.Created || wp.Edit.Patch != wantWritePatch {
+	if wp == nil || wp.Kind != ToolPreviewKindEdit || wp.Edit.Added != 3 || wp.Edit.Removed != 0 || !wp.Edit.Created || wp.Edit.Patch != wantWritePatch {
 		t.Fatalf("write = %+v", wp)
 	}
 }
@@ -593,8 +593,8 @@ func TestToolPreviewEditsAndMultiHunkDiff(t *testing.T) {
 func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 	input := `{"command":"cargo test -p demo","description":"Run tests","timeout":120000}`
 	output := "\x1b[1m\x1b[32m   Compiling\x1b[0m demo v0.1.0\n\x1b[31merror\x1b[0m: test failed\nExit code 101"
-	p := ToolPreview(new("Bash"), new(input), new(output), new(false))
-	if p == nil || p.Kind != protocol.ToolPreviewKindCommand || p.Command == nil {
+	p := BuildToolPreview(new("Bash"), new(input), new(output), new(false))
+	if p == nil || p.Kind != ToolPreviewKindCommand || p.Command == nil {
 		t.Fatalf("expected command preview")
 	}
 	c := p.Command
@@ -606,23 +606,23 @@ func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 		t.Fatalf("plain = %v", plainTermLines(c.Output))
 	}
 	sp0 := c.Output[0].Spans[0]
-	if sp0.Text != "   Compiling" || sp0.Color == nil || *sp0.Color != protocol.TerminalColorGreen || !sp0.Bold || sp0.Dim {
+	if sp0.Text != "   Compiling" || sp0.Color == nil || *sp0.Color != TerminalColorGreen || !sp0.Bold || sp0.Dim {
 		t.Fatalf("sp0 = %+v", sp0)
 	}
-	if c.Output[1].Spans[0].Color == nil || *c.Output[1].Spans[0].Color != protocol.TerminalColorRed || c.Output[1].Spans[1].Color != nil {
+	if c.Output[1].Spans[0].Color == nil || *c.Output[1].Spans[0].Color != TerminalColorRed || c.Output[1].Spans[1].Color != nil {
 		t.Fatalf("line1 spans = %+v", c.Output[1].Spans)
 	}
 
-	p2 := ToolPreview(new("Bash"), new(`{"command":"npm install"}`), new("10%\r50%\r100%\ndone\n\n"), new(true))
+	p2 := BuildToolPreview(new("Bash"), new(`{"command":"npm install"}`), new("10%\r50%\r100%\ndone\n\n"), new(true))
 	if p2.Command.ExitCode == nil || *p2.Command.ExitCode != 0 || !reflect.DeepEqual(plainTermLines(p2.Command.Output), []string{"100%", "done"}) {
 		t.Fatalf("p2 = %+v", p2.Command)
 	}
 
-	bg := ToolPreview(new("Bash"), new(`{"command":"npm run dev","run_in_background":true}`), new("Command running in background with ID: bash_3"), new(true))
+	bg := BuildToolPreview(new("Bash"), new(`{"command":"npm run dev","run_in_background":true}`), new("Command running in background with ID: bash_3"), new(true))
 	if !bg.Command.Background || bg.Command.Shell == nil || *bg.Command.Shell != "bash_3" || bg.Command.ExitCode != nil {
 		t.Fatalf("bg = %+v", bg.Command)
 	}
-	sh := ToolPreview(new("BashOutput"), new(`{"bash_id":"bash_3"}`), new("ready on :3000"), new(true))
+	sh := BuildToolPreview(new("BashOutput"), new(`{"bash_id":"bash_3"}`), new("ready on :3000"), new(true))
 	if sh.Command.Shell == nil || *sh.Command.Shell != "bash_3" || sh.Command.Command != "" {
 		t.Fatalf("sh = %+v", sh.Command)
 	}
@@ -630,9 +630,9 @@ func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 	diffRaw := " a.rs | 2 +-\n 1 file changed\ndiff --git a/a.rs b/a.rs\nindex 1..2 100644\n--- a/a.rs\n+++ b/a.rs\n@@ -1,2 +1,2 @@ fn x\n keep\n-old\n+new\n"
 	dLines, _ := TerminalLines(diffRaw, CommandOutputLines)
 	if len(dLines) != 10 || dLines[0].Spans[0].Bold || !dLines[2].Spans[0].Bold ||
-		dLines[6].Spans[0].Color == nil || *dLines[6].Spans[0].Color != protocol.TerminalColorCyan ||
-		dLines[8].Spans[0].Color == nil || *dLines[8].Spans[0].Color != protocol.TerminalColorRed ||
-		dLines[9].Spans[0].Color == nil || *dLines[9].Spans[0].Color != protocol.TerminalColorGreen {
+		dLines[6].Spans[0].Color == nil || *dLines[6].Spans[0].Color != TerminalColorCyan ||
+		dLines[8].Spans[0].Color == nil || *dLines[8].Spans[0].Color != TerminalColorRed ||
+		dLines[9].Spans[0].Color == nil || *dLines[9].Spans[0].Color != TerminalColorGreen {
 		t.Fatalf("diff colors = %+v", dLines)
 	}
 	coloured := "\x1b[32m+new\x1b[0m\ndiff --git a/a b/a\n-old\n"
@@ -653,36 +653,36 @@ func TestToolPreviewCommandsAndTerminalLines(t *testing.T) {
 
 func TestToolPreviewPlansWebMcpPermissionsAndCodePrep(t *testing.T) {
 	planIn := new(`{"plan":"# Plan\n\n1. Write hello.txt","planFilePath":"/x.md"}`)
-	if w := ToolPreview(new("ExitPlanMode"), planIn, nil, nil); w == nil || w.Plan.Outcome != protocol.PlanOutcomeWaiting {
+	if w := BuildToolPreview(new("ExitPlanMode"), planIn, nil, nil); w == nil || w.Plan.Outcome != PlanOutcomeWaiting {
 		t.Fatalf("waiting plan = %+v", w)
 	}
-	if a := ToolPreview(new("ExitPlanMode"), planIn, new("User has approved your plan."), new(true)); a == nil || a.Plan.Outcome != protocol.PlanOutcomeApproved || a.Plan.Feedback != nil {
+	if a := BuildToolPreview(new("ExitPlanMode"), planIn, new("User has approved your plan."), new(true)); a == nil || a.Plan.Outcome != PlanOutcomeApproved || a.Plan.Feedback != nil {
 		t.Fatalf("approved plan = %+v", a)
 	}
-	kept := ToolPreview(new("ExitPlanMode"), planIn, new("Error: also add bye.txt"), new(false))
-	if kept == nil || kept.Plan.Outcome != protocol.PlanOutcomeKeptPlanning || kept.Plan.Feedback == nil || *kept.Plan.Feedback != "also add bye.txt" {
+	kept := BuildToolPreview(new("ExitPlanMode"), planIn, new("Error: also add bye.txt"), new(false))
+	if kept == nil || kept.Plan.Outcome != PlanOutcomeKeptPlanning || kept.Plan.Feedback == nil || *kept.Plan.Feedback != "also add bye.txt" {
 		t.Fatalf("kept plan = %+v", kept)
 	}
 
-	fetched := ToolPreview(new("WebFetch"), new(`{"url":"https://example.com","prompt":"title?"}`), new("Example Domain\n"), new(true))
-	if fetched == nil || fetched.Kind != protocol.ToolPreviewKindWeb || fetched.Web.Url == nil || *fetched.Web.Url != "https://example.com" ||
+	fetched := BuildToolPreview(new("WebFetch"), new(`{"url":"https://example.com","prompt":"title?"}`), new("Example Domain\n"), new(true))
+	if fetched == nil || fetched.Kind != ToolPreviewKindWeb || fetched.Web.Url == nil || *fetched.Web.Url != "https://example.com" ||
 		fetched.Web.Excerpt == nil || *fetched.Web.Excerpt != "Example Domain" {
 		t.Fatalf("fetched = %+v", fetched)
 	}
-	mcp := ToolPreview(new("mcp__vibevalley__vv_issue_get"), new(`{"id":"263"}`), nil, nil)
-	if mcp == nil || mcp.Kind != protocol.ToolPreviewKindMcp || mcp.Mcp.Server != "vibevalley" || mcp.Mcp.Tool != "vv_issue_get" || len(mcp.Mcp.Fields) != 1 {
+	mcp := BuildToolPreview(new("mcp__vibevalley__vv_issue_get"), new(`{"id":"263"}`), nil, nil)
+	if mcp == nil || mcp.Kind != ToolPreviewKindMcp || mcp.Mcp.Server != "vibevalley" || mcp.Mcp.Tool != "vv_issue_get" || len(mcp.Mcp.Fields) != 1 {
 		t.Fatalf("mcp = %+v", mcp)
 	}
-	if ToolPreview(new("Grep"), new(`{"pattern":"x"}`), nil, nil) != nil {
+	if BuildToolPreview(new("Grep"), new(`{"pattern":"x"}`), nil, nil) != nil {
 		t.Fatalf("expected nil for Grep")
 	}
 
-	if perm := PermissionPreview("Read", new(`{"file_path":"/etc/hosts","offset":10}`)); perm == nil || perm.Kind != protocol.ToolPreviewKindRead ||
+	if perm := PermissionPreview("Read", new(`{"file_path":"/etc/hosts","offset":10}`)); perm == nil || perm.Kind != ToolPreviewKindRead ||
 		perm.Read.Path != "/etc/hosts" || perm.Read.Line == nil || *perm.Read.Line != 10 {
 		t.Fatalf("read perm = %+v", perm)
 	}
 	webPerm := PermissionPreview("WebFetch", new(`{"url":"https://example.com","prompt":"summarize"}`))
-	if webPerm == nil || webPerm.Kind != protocol.ToolPreviewKindFields || len(webPerm.Fields.Fields) != 2 ||
+	if webPerm == nil || webPerm.Kind != ToolPreviewKindFields || len(webPerm.Fields.Fields) != 2 ||
 		webPerm.Fields.Fields[0].Key != "prompt" || webPerm.Fields.Fields[1].Key != "url" {
 		t.Fatalf("web perm = %+v", webPerm)
 	}
@@ -945,9 +945,9 @@ func TestGoldenChatWatchParity(t *testing.T) {
 	}
 
 	type chatWatchGolden struct {
-		Snapshot protocol.ChatSessionProjection `json:"snapshot"`
-		Deltas   []protocol.ChatProjectionDelta `json:"deltas"`
-		Final    protocol.ChatSessionProjection `json:"final"`
+		Snapshot ChatSessionProjection `json:"snapshot"`
+		Deltas   []ChatProjectionDelta `json:"deltas"`
+		Final    ChatSessionProjection `json:"final"`
 	}
 	var golden chatWatchGolden
 	if err := json.Unmarshal(raw, &golden); err != nil {
@@ -974,7 +974,7 @@ func TestGoldenChatWatchParity(t *testing.T) {
 	}
 	watch := NewChatWatch(kept, nil, 240, 200_000)
 	snapshot := cloneProjection(watch.Projection())
-	deltas := make([]protocol.ChatProjectionDelta, 0, 40)
+	deltas := make([]ChatProjectionDelta, 0, 40)
 	for range 40 {
 		e := watchArriving(&rng, &nextSeq, kept)
 		kept = MergeSteps(kept, []protocol.SessionEvent{e}, &lim, true)

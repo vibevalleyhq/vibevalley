@@ -4,8 +4,8 @@ import (
 	"database/sql"
 	"encoding/json"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 func sqliteQ(exec db.Executor) *sqlitegen.Queries {

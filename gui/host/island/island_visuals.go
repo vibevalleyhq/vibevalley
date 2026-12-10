@@ -15,7 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/shader"
 	"vibevalley.dev/vibevalley/gui/design"
 	hostproto "vibevalley.dev/vibevalley/internal/protocol/host"
-	"vibevalley.dev/vibevalley/kit/cache"
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 // Exact Dynamic Island color palette aligned with design/tokens.json & IslandVisuals.swift.
@@ -631,7 +631,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 						myui.Textf("+%d", extra).Style(
 							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(10),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(IslandCream),
 							style.NoWrap(true),
 						)
@@ -642,7 +642,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 			myui.Text(vm.Glance.Strip.Working).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(IslandCream),
 				style.NoWrap(true),
 			)
@@ -683,7 +683,7 @@ func renderAvatarsAndActionStrip(vm IslandViewModel, isExpanded, reduce bool) {
 					myui.Text(label).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(alertColor),
 						style.NoWrap(true),
 					)
@@ -728,7 +728,7 @@ func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
 		myui.Text(vm.Glance.Strip.Working).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(IslandCream),
 			style.NoWrap(true),
 		)
@@ -742,7 +742,7 @@ func renderCountDotsStrip(vm IslandViewModel, reduce bool) {
 			myui.Text(vm.Glance.Strip.Waiting).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(alertColor),
 				style.NoWrap(true),
 			)
@@ -768,7 +768,7 @@ func renderMinimalBarStrip(vm IslandViewModel, reduce bool) {
 		myui.Textf("%d", vm.Glance.Working+vm.Glance.Waiting).Style(
 			style.Font(design.DefaultTypography.Mono),
 			style.FontSize(10.5),
-			style.FontWeight(600),
+			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(IslandCream),
 		)
 	})
@@ -912,7 +912,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 						myui.Text(*row.AgentName).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(IslandCream),
 							style.NoWrap(true),
 						)
@@ -1004,7 +1004,7 @@ func renderIslandExpandedRow(row hostproto.HostIslandGlanceRow, vm IslandViewMod
 						myui.Text(ctaText).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(IslandBarkDark),
 							style.NoWrap(true),
 						)
@@ -1088,7 +1088,7 @@ func renderIslandAvatar(row hostproto.HostIslandGlanceRow, size float32, showRun
 				myui.Text(mono).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(size*0.46),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(IslandBarkDark),
 					style.NoWrap(true),
 				)

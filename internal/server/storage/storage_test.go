@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 func TestLocalAndMemoryBackends(t *testing.T) {

@@ -99,7 +99,7 @@ type TaskHudSummary = chat.TaskHudSummary
 func SummarizeTaskHud(
 	todos *ChatTodoChecklist,
 	subagents []HudSubagentItem,
-	swarm *protocol.SessionSwarmState,
+	swarm *SessionSwarmState,
 	issues []HudIssueItem,
 	editedFiles []HudEditedFileItem,
 	pendingCount int,
@@ -126,7 +126,7 @@ func SummarizeTaskHud(
 	if swarm != nil {
 		totalSwarm = len(swarm.Members)
 		for _, m := range swarm.Members {
-			if m.State == protocol.SessionSwarmMemberStateWorking {
+			if m.State == SessionSwarmMemberStateWorking {
 				workingSwarm++
 			}
 		}
@@ -414,10 +414,26 @@ func IsAntigravityRuntime(id string) bool {
 	}
 }
 
+// IsPiRuntime returns true for any Pi runtime alias ("pi", "pi-agent", "pi-coding-agent").
+func IsPiRuntime(id string) bool {
+	switch strings.ToLower(strings.TrimSpace(id)) {
+	case "pi", "pi-agent", "pi-coding-agent":
+		return true
+	default:
+		return false
+	}
+}
+
+func sameRuntimeID(a, b string) bool {
+	return strings.EqualFold(a, b) ||
+		(IsAntigravityRuntime(a) && IsAntigravityRuntime(b)) ||
+		(IsPiRuntime(a) && IsPiRuntime(b))
+}
+
 // RuntimeDisplayName returns the human-friendly label for a runtime ID.
 func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 	for _, rt := range runtimes {
-		if strings.EqualFold(rt.Id, id) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(id)) {
+		if sameRuntimeID(rt.Id, id) {
 			if strings.TrimSpace(rt.Preset.Label) != "" {
 				return rt.Preset.Label
 			}
@@ -426,6 +442,9 @@ func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 	}
 	if IsAntigravityRuntime(id) || id == "" {
 		return "Antigravity"
+	}
+	if IsPiRuntime(id) {
+		return "Pi"
 	}
 	if strings.EqualFold(id, "claude") {
 		return "Claude"
@@ -451,10 +470,11 @@ func defaultModelForRuntimeInfo(rt protocol.RuntimeInfo) string {
 }
 
 // PickPreferredRuntime selects the active runtime for /projects ChatPane.
+// Harness priority order: #1 Antigravity -> #2 Pi -> other available runtimes.
 func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userPicked bool) (runtimeID, defaultModel string) {
 	if userPicked && strings.TrimSpace(current) != "" {
 		for _, rt := range runtimes {
-			if strings.EqualFold(rt.Id, current) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(current)) {
+			if sameRuntimeID(rt.Id, current) {
 				return rt.Id, defaultModelForRuntimeInfo(rt)
 			}
 		}
@@ -462,6 +482,11 @@ func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userP
 	}
 	for _, rt := range runtimes {
 		if IsAntigravityRuntime(rt.Id) && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
+			return rt.Id, defaultModelForRuntimeInfo(rt)
+		}
+	}
+	for _, rt := range runtimes {
+		if IsPiRuntime(rt.Id) && rt.Installation.Status == protocol.InstallationStatusAvailable && rt.Settings.Enabled {
 			return rt.Id, defaultModelForRuntimeInfo(rt)
 		}
 	}
@@ -475,13 +500,18 @@ func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userP
 			return rt.Id, defaultModelForRuntimeInfo(rt)
 		}
 	}
+	for _, rt := range runtimes {
+		if IsPiRuntime(rt.Id) {
+			return rt.Id, defaultModelForRuntimeInfo(rt)
+		}
+	}
 	if strings.TrimSpace(current) != "" {
 		return current, ""
 	}
 	if len(runtimes) > 0 && runtimes[0].Id != "" {
 		return runtimes[0].Id, defaultModelForRuntimeInfo(runtimes[0])
 	}
-	return "claude", ""
+	return "antigravity", ""
 }
 
 // RuntimesHaveLiveModels reports whether at least one available runtime has probed models.
@@ -500,7 +530,7 @@ func RuntimeHasModel(runtimes []protocol.RuntimeInfo, runtimeID, modelID string)
 		return false
 	}
 	for _, rt := range runtimes {
-		if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+		if sameRuntimeID(rt.Id, runtimeID) {
 			if rt.Models == nil {
 				return false
 			}

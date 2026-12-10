@@ -7,7 +7,7 @@ import (
 	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // UnderstandingApprovalMillis is the 15-minute authorization window for orchestrator understanding jobs.

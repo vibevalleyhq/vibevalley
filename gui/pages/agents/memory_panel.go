@@ -61,8 +61,8 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(locales.SettingsMemory()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-					design.PillBadge(fmt.Sprintf("%d", len(memories)), p)
+					design.Text(locales.SettingsMemory(), design.RoleHeading, p)
+					design.Tag(fmt.Sprintf("%d", len(memories)), design.TagToneNeutral, p)
 				})
 				design.ActionButtonWithIcon("refresh", zhOr(zh, "刷新", "Refresh"), design.ButtonGhost, p).
 					Label("memory-refresh").
@@ -84,8 +84,7 @@ func renderAgentMemoryPanel(s *shell.Shell, p design.Palette, st *Page, ag proto
 						style.BorderColor(p.Berry),
 					).
 					Children(func() {
-						myui.Text(zhOr(zh, "记忆暂不可用：", "Memory unavailable: ")+listErr).
-							Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Berry))
+						design.Text(zhOr(zh, "记忆暂不可用：", "Memory unavailable: ")+listErr, design.RoleMuted, p, style.TextColor(p.Berry))
 						myui.Row().Children(func() {
 							design.ActionButtonWithIcon("refresh", zhOr(zh, "重试", "Retry"), design.ButtonSecondary, p).
 								Label("memory-retry").
@@ -155,7 +154,7 @@ func renderMemoryScopePills(s *shell.Shell, p design.Palette, m *agentMemoryStat
 				s.Bump()
 			}).
 			Children(func() {
-				myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(fg))
+				design.Text(label, design.RoleCaption, p, style.TextColor(fg))
 			})
 	}
 	myui.Row().Label("memory-scope-pills").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
@@ -241,13 +240,12 @@ func renderMemoryQueryBar(
 				Label("memory-search-results").
 				Style(style.Width(style.Percent(100)), style.Gap(4), style.Padding(8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
-					myui.Text(fmt.Sprintf(zhOr(zh, "检索命中 %d 条", "Search matches (%d)"), len(searchRes.Found))).
-						Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Muted))
+					design.Text(fmt.Sprintf(zhOr(zh, "检索命中 %d 条", "Search matches (%d)"), len(searchRes.Found)), design.RoleHeading, p, style.TextColor(p.Muted))
 					for _, hit := range searchRes.Found {
 						myui.Row().Label("memory-hit-"+hit.Id).Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
 							design.Tag(string(hit.Kind), memoryKindTone(hit.Kind), p)
-							myui.Text(hit.Text).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-							myui.Text(fmt.Sprintf("%.2f", float64(hit.Score))).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text(hit.Text, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1))
+							design.Text(fmt.Sprintf("%.2f", float64(hit.Score)), design.RoleCode, p, style.TextColor(p.Muted))
 						})
 					}
 				})
@@ -257,8 +255,7 @@ func renderMemoryQueryBar(
 				Label("memory-recall-results").
 				Style(style.Width(style.Percent(100)), style.Gap(4), style.Padding(8), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
-					myui.Text(fmt.Sprintf(zhOr(zh, "召回预览：%d 条 · %d/%d 字符", "Recall preview: %d lines · %d/%d chars"), len(recallRes.Lines), recallRes.Chars, recallRes.Limit)).
-						Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(600), style.TextColor(p.Muted))
+					design.Text(fmt.Sprintf(zhOr(zh, "召回预览：%d 条 · %d/%d 字符", "Recall preview: %d lines · %d/%d chars"), len(recallRes.Lines), recallRes.Chars, recallRes.Limit), design.RoleHeading, p, style.TextColor(p.Muted))
 					if len(recallRes.Lines) > 0 {
 						myui.Text(strings.Join(recallRes.Lines, "\n")).
 							Label("memory-recall-lines").
@@ -346,11 +343,11 @@ func renderMemoryCard(
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Start), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
-					myui.Text(mem.Text).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(textColor))
+					design.Text(mem.Text, design.RoleBody, p, style.TextColor(textColor))
 					myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 						design.Tag(string(mem.Kind), memoryKindTone(mem.Kind), p)
-						design.PillBadge(scopeLabel, p)
-						myui.Text(recallLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+						design.Tag(scopeLabel, design.TagToneNeutral, p)
+						design.Text(recallLabel, design.RoleCaption, p, style.TextColor(p.Muted))
 					})
 				})
 				if canForget && confirmDelID != mem.Id {
@@ -369,11 +366,10 @@ func renderMemoryCard(
 					Children(func() {
 						if confirmPreview != nil && len(confirmPreview.Does) > 0 {
 							for _, line := range confirmPreview.Does {
-								myui.Text(line).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+								design.Text(line, design.RoleMuted, p, style.TextColor(p.Berry))
 							}
 						} else {
-							myui.Text(zhOr(zh, "确认删除该条记忆？", "Confirm forgetting this memory?")).
-								Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+							design.Text(zhOr(zh, "确认删除该条记忆？", "Confirm forgetting this memory?"), design.RoleMuted, p, style.TextColor(p.Berry))
 						}
 						myui.Row().Style(style.Gap(6)).Children(func() {
 							design.ActionButton(locales.CommonConfirmDelete(), design.ButtonDanger, p).

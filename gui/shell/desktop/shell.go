@@ -28,7 +28,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -48,6 +48,7 @@ const (
 	RouteFarm      RouteID = "/farm"
 	RouteRuntimes  RouteID = "/runtimes"
 	RouteAgents    RouteID = "/agents"
+	RouteStory     RouteID = "/story"
 	RouteSettings  RouteID = "/settings"
 	RouteDevTools  RouteID = "/devtools"
 )
@@ -72,6 +73,7 @@ var DefaultNavItems = []NavItem{
 	{Route: RouteFarm, Path: "/farm", Icon: "farm", Label: "Farm", LabelFn: locales.WebBasePlaceFarmLabel, Group: "work"},
 	{Route: RouteRuntimes, Path: "/runtimes", Icon: "runtimes", Label: "Runtimes", LabelFn: locales.WebBasePlaceRuntimesLabel, Group: "setup"},
 	{Route: RouteAgents, Path: "/agents", Icon: "agents", Label: "Teammates", LabelFn: locales.WebBasePlaceTeamLabel, Group: "setup"},
+	{Route: RouteStory, Path: "/story", Icon: "catalog", Label: "Story", LabelFn: func() string { return "Story" }, Group: "setup"},
 	{Route: RouteSettings, Path: "/settings", Icon: "settings", Label: "Settings", LabelFn: locales.WebBasePlaceSettingsLabel, Group: "bottom"},
 }
 
@@ -133,6 +135,8 @@ type Shell struct {
 	reconnectNextAt     time.Time
 	reconnectLoopActive bool
 	OpeningVisible      bool
+	pendingWakeMask     atomic.Uint32
+	pendingWakeFull     atomic.Bool
 	IslandMode          island.IslandMode
 	DebugEnabled        bool
 	PaletteState        *widgets.CommandPaletteState
@@ -386,7 +390,7 @@ func (s *Shell) syncConnSignal() {
 		return
 	}
 	status, _ := s.Bridge.Status()
-	if s.ConnSig.Get() != status {
+	if s.ConnSig.Peek() != status {
 		s.ConnSig.Set(status)
 		s.onConnStatusChanged(status)
 	}
@@ -401,13 +405,13 @@ func (s *Shell) syncChromeSignals() {
 	sidebar := s.SidebarOpen
 	split := s.SplitPaneOpen
 	s.mu.RUnlock()
-	if s.RouteSig != nil && s.RouteSig.Get() != route {
+	if s.RouteSig != nil && s.RouteSig.Peek() != route {
 		s.RouteSig.Set(route)
 	}
-	if s.SidebarSig != nil && s.SidebarSig.Get() != sidebar {
+	if s.SidebarSig != nil && s.SidebarSig.Peek() != sidebar {
 		s.SidebarSig.Set(sidebar)
 	}
-	if s.SplitSig != nil && s.SplitSig.Get() != split {
+	if s.SplitSig != nil && s.SplitSig.Peek() != split {
 		s.SplitSig.Set(split)
 	}
 	s.syncConnSignal()
@@ -464,22 +468,63 @@ func (s *Shell) Bump() {
 }
 
 // WakeFromBackground safely schedules a chrome/coarse UI rebuild from any non-UI goroutine
-// without mutating UI-thread reactive signals off-thread.
+// without mutating UI-thread reactive signals off-thread. If invoked before the main window
+// exists (e.g. AsyncBoot finishing ahead of mygo.App.OnReady), the wakeup is latched so
+// FlushPendingWake replays it as soon as the window mounts.
 func (s *Shell) WakeFromBackground() {
+	if s == nil {
+		return
+	}
 	if s.Host != nil && s.Host.MainWindow() != nil {
 		s.Host.Update(func() {
 			s.BumpChrome()
 		})
+		return
 	}
+	s.pendingWakeFull.Store(true)
 }
 
 // WakeSliceFromBackground safely schedules a targeted per-slice signal update from any
-// non-UI goroutine (e.g. StateFeed slice subscriptions or SSE streams).
+// non-UI goroutine (e.g. StateFeed slice subscriptions or SSE streams). If invoked before
+// the main window exists, the slice mask is latched for FlushPendingWake.
 func (s *Shell) WakeSliceFromBackground(mask protocol.SliceMask) {
+	if s == nil {
+		return
+	}
 	if s.Host != nil && s.Host.MainWindow() != nil {
 		s.Host.Update(func() {
 			s.BumpSlice(mask)
 		})
+		return
+	}
+	if mask == protocol.SliceMaskEmpty {
+		s.pendingWakeFull.Store(true)
+		return
+	}
+	for {
+		cur := s.pendingWakeMask.Load()
+		next := cur | uint32(mask)
+		if cur == next || s.pendingWakeMask.CompareAndSwap(cur, next) {
+			return
+		}
+	}
+}
+
+// FlushPendingWake replays any Bridge status/slice updates that arrived before MainWindow
+// was ready and ensures ConnSig reflects the live Bridge status. Must run on the UI thread.
+func (s *Shell) FlushPendingWake() {
+	if s == nil {
+		return
+	}
+	full := s.pendingWakeFull.Swap(false)
+	mask := protocol.SliceMask(s.pendingWakeMask.Swap(0))
+	if mask != protocol.SliceMaskEmpty {
+		s.BumpSlice(mask)
+	}
+	if full {
+		s.BumpChrome()
+	} else if mask == protocol.SliceMaskEmpty {
+		s.syncConnSignal()
 	}
 }
 
@@ -680,6 +725,9 @@ func (s *Shell) Navigate(path string) {
 	case strings.HasPrefix(p, "/agents"), strings.HasPrefix(p, "/team"):
 		s.Route = RouteAgents
 		s.SubRoute = strings.TrimPrefix(strings.TrimPrefix(p, "/agents"), "/team")
+	case strings.HasPrefix(p, "/story"):
+		s.Route = RouteStory
+		s.SubRoute = strings.TrimPrefix(p, "/story")
 	case strings.HasPrefix(p, "/settings"):
 		s.Route = RouteSettings
 		s.SubRoute = strings.TrimPrefix(p, "/settings")
@@ -737,13 +785,13 @@ func (s *Shell) Commands() []widgets.CommandItem {
 	isEn := s.LocaleCode() == "en"
 	catNav, catApp, catView, catAppearance, catDebug := "导航", "应用", "视图", "外观", "调试"
 	catIssue, catChannel, catRepo := "工单", "频道", "项目"
-	titleInbox, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools :=
-		"收件箱", "切换浅色 / 深色主题", "切换左侧栏", "快捷键一览", "快切频道 / 会话", "开发者工具"
+	titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools :=
+		"收件箱", "组件", "切换浅色 / 深色主题", "切换左侧栏", "快捷键一览", "快切频道 / 会话", "开发者工具"
 	if isEn {
 		catNav, catApp, catView, catAppearance, catDebug = "Navigate", "App", "View", "Appearance", "Debug"
 		catIssue, catChannel, catRepo = "Issue", "Channel", "Project"
-		titleInbox, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools =
-			"Inbox", "Toggle Light / Dark Theme", "Toggle Sidebar", "Keyboard Shortcuts", "Quick Switcher", "Open DevTools"
+		titleInbox, titleStory, titleTheme, titleSidebar, titleShortcuts, titleQuickSwitch, titleDevTools =
+			"Inbox", "Story", "Toggle Light / Dark Theme", "Toggle Sidebar", "Keyboard Shortcuts", "Quick Switcher", "Open DevTools"
 	}
 
 	items := []widgets.CommandItem{
@@ -756,6 +804,7 @@ func (s *Shell) Commands() []widgets.CommandItem {
 		{ID: "nav-farm", Title: locales.WebBasePlaceFarmLabel(), Category: catNav, Icon: "farm", Shortcut: FormatShortcut("Cmd+6"), Action: func() { s.Navigate(string(RouteFarm)) }},
 		{ID: "nav-runtimes", Title: locales.WebBasePlaceRuntimesLabel(), Category: catNav, Icon: "runtimes", Shortcut: FormatShortcut("Cmd+7"), Action: func() { s.Navigate(string(RouteRuntimes)) }},
 		{ID: "nav-agents", Title: locales.WebBasePlaceTeamLabel(), Category: catNav, Icon: "agents", Shortcut: FormatShortcut("Cmd+8"), Action: func() { s.Navigate(string(RouteAgents)) }},
+		{ID: "nav-story", Title: titleStory, Category: catNav, Icon: "catalog", Keywords: []string{"story", "storybook", "components", "组件", "设计系统"}, Action: func() { s.Navigate(string(RouteStory)) }},
 		{ID: "nav-inbox", Title: titleInbox, Category: catNav, Icon: "inbox", Shortcut: FormatShortcut("Cmd+I"), Action: func() { s.Navigate(string(RouteInbox)) }},
 		{ID: "nav-settings", Title: locales.WebBasePlaceSettingsLabel(), Category: catApp, Icon: "settings", Shortcut: FormatShortcut("Cmd+,"), Action: func() { s.Navigate(string(RouteSettings)) }},
 		{ID: "open-quick-switcher", Title: titleQuickSwitch, Category: catNav, Icon: "search", Shortcut: FormatShortcut("Cmd+J"), Action: func() { s.TriggerQuickSwitcher() }},
@@ -833,6 +882,9 @@ func (s *Shell) Commands() []widgets.CommandItem {
 // and split terminals stay mounted across s.Bump() refreshes so focused inputs
 // and interactive Ghostty terminals never lose focus or drop IME composition.
 func (s *Shell) View() {
+	// Replay any ConnReady / slice notifications that completed before MainWindow existed.
+	s.FlushPendingWake()
+
 	type shellOuterKey struct {
 		opening bool
 		dark    bool
@@ -1036,7 +1088,7 @@ func (s *Shell) renderOpeningView(p design.Palette) {
 			myui.Text("VibeValley").Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(design.DefaultTypography.Size2XL.Size),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 			)
 			myui.Text(locales.ShellStartingNativeWorkspace()).Style(
@@ -1062,6 +1114,8 @@ func (s *Shell) navItemActive(it NavItem) bool {
 		return route == RouteRuntimes || (route == RouteSettings && strings.HasPrefix(sub, "/runtimes"))
 	case RouteAgents:
 		return route == RouteAgents || (route == RouteSettings && strings.HasPrefix(sub, "/agents"))
+	case RouteStory:
+		return route == RouteStory
 	case RouteSettings:
 		return route == RouteSettings && !strings.HasPrefix(sub, "/runtimes") && !strings.HasPrefix(sub, "/agents")
 	default:
@@ -1252,7 +1306,7 @@ func (s *Shell) renderRailHeroSlot(p design.Palette, connStatus bridge.Connectio
 					title,
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(design.DefaultTypography.Size2XS.Size),
-					style.FontWeight(400),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(textColor),
 					style.MaxWidth(60),
 				)
@@ -1302,12 +1356,12 @@ func (s *Shell) renderRailNavSlot(it NavItem, badge navBadgeInfo, compact bool, 
 			}
 			design.Icon(it.Icon, iconSz, iconColor)
 			if !compact {
-				// VV-058: Lock rail nav label to constant Medium weight to prevent layout shift on active switch.
+				// VV-058: Lock rail nav label to constant Regular weight to prevent layout shift on active switch.
 				design.EllipsisText(
 					title,
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(design.DefaultTypography.Size2XS.Size),
-					style.FontWeight(style.Weight(design.FontWeightMedium)),
+					style.FontWeight(style.Weight(design.FontWeightRegular)),
 					style.TextColor(textColor),
 					style.MaxWidth(60),
 				)
@@ -1321,7 +1375,7 @@ func (s *Shell) renderDefaultPlaceholder(p design.Palette) {
 		myui.Text(routeDisplayName(s.Route)).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXL.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(p.Ink),
 		)
 	})
@@ -1347,6 +1401,8 @@ func routeDisplayName(r RouteID) string {
 		return "环境"
 	case RouteAgents:
 		return "队友"
+	case RouteStory:
+		return "组件"
 	case RouteSettings:
 		return "设置"
 	case RouteDevTools:

@@ -14,7 +14,7 @@
 
 | 位置 | 职责 |
 |---|---|
-| `justfile`、`cmd/ward/`、`ward.toml` | 门禁编排（`just check`）、零 CGO 守卫、包依赖边界、热点体量统计与文档链接检查 |
+| `Makefile`、`cmd/ward/`、`ward.toml` | 门禁编排（`make check`）、零 CGO 守卫、包依赖边界、热点体量统计与文档链接检查 |
 | `.agents/skills/`、`design/` | 仓库 skills 与素材同步脚本 |
 
 ## 工程防线与文档闭环
@@ -36,7 +36,7 @@ flowchart LR
 
 ## 怎么走
 
-1. **非平凡改动**：Issue 定边界与 `criteria` → 代码与窄 `go test` 过 `just check` → 清理冗余新注释与死代码 → 沉淀现状进 `docs/subsystems/` 并关闭 Issue → 按 [vv-pr](../../.agents/skills/vv-pr/SKILL.md) 提交 PR 与跑 [vv-acceptance](../../.agents/skills/vv-acceptance/SKILL.md)。
+1. **非平凡改动**：Issue 定边界与 `criteria` → 代码与窄 `go test` 过 `make check` → 清理冗余新注释与死代码 → 沉淀现状进 `docs/subsystems/` 并关闭 Issue → 按 [vv-pr](../../.agents/skills/vv-pr/SKILL.md) 提交 PR 与跑 [vv-acceptance](../../.agents/skills/vv-acceptance/SKILL.md)。
 2. **防复发**：优先 Go 类型系统与 `cmd/ward` 静态门禁，机检上线同批删掉 `AGENTS.md` 旧文字。
 3. **同步素材**：在同级仓更新原素材后仅同步轻量成品至 `assets/`。
 
@@ -48,4 +48,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `just check`、`go run ./cmd/ward guard`、`go run ./cmd/ward doctor`、`go run ./cmd/ward modernize`
+- `make check`、`make lint`、`go run ./cmd/ward guard`、`go run ./cmd/ward doctor`、`go run ./cmd/ward modernize`

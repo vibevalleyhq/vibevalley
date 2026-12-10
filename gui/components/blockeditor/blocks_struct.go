@@ -199,7 +199,7 @@ func renderTableBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 											}).Style(
 												style.Font(design.DefaultTypography.Sans),
 												style.FontSize(12),
-												style.FontWeight(600),
+												style.FontWeight(design.FontWeightMedium),
 												style.TextColor(p.Ink),
 											)
 										})
@@ -381,7 +381,7 @@ func renderBookmarkBlock(p design.Palette, ctx *DocContext, blk protocol.DocBloc
 			myui.Text(title).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13.5),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 			)
 			if desc != "" {
@@ -425,7 +425,7 @@ func renderTocBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 			myui.Text("Table of Contents").Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11.5),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 			)
 			if len(entries) == 0 {

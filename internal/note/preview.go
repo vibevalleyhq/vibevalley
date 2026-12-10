@@ -1,7 +1,6 @@
 package note
 
 import (
-	"encoding/json"
 	"fmt"
 	"math"
 	"sort"
@@ -9,6 +8,7 @@ import (
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 const (
@@ -600,63 +600,43 @@ func extractCanvasPreview(files map[string][]byte) protocol.NotePreview {
 		Canvas: &protocol.NotePreviewCanvas{Shapes: []protocol.NotePreviewMinimapShape{}},
 	}
 	raw, ok := readPreviewText(files, "structure/board.json")
-	if !ok {
+	if !ok || strings.TrimSpace(raw) == "" {
 		return empty
 	}
-	var board struct {
-		Theme    *string                    `json:"theme"`
-		Elements map[string]json.RawMessage `json:"elements"`
-	}
-	if err := json.Unmarshal([]byte(raw), &board); err != nil {
+	board, err := canvas.ParseBoardJSON(raw)
+	if err != nil {
 		return empty
 	}
 	theme := cleanPreviewOpt(board.Theme, 32)
-	keys := make([]string, 0, len(board.Elements))
-	for k := range board.Elements {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
+	elems := append([]canvas.ElementRecord(nil), board.Elements...)
+	sort.Slice(elems, func(i, j int) bool { return elems[i].ID < elems[j].ID })
 
-	shapes := make([]protocol.NotePreviewMinimapShape, 0, min(len(keys), canvasMaxShapes))
-	for _, k := range keys {
+	shapes := make([]protocol.NotePreviewMinimapShape, 0, min(len(elems), canvasMaxShapes))
+	for i := range elems {
 		if len(shapes) >= canvasMaxShapes {
 			break
 		}
-		var el struct {
-			X     float64 `json:"x"`
-			Y     float64 `json:"y"`
-			W     float64 `json:"w"`
-			H     float64 `json:"h"`
-			Type  string  `json:"type"`
-			Label *string `json:"label"`
-			Title *string `json:"title"`
-			Text  *string `json:"text"`
-		}
-		if json.Unmarshal(board.Elements[k], &el) != nil {
-			continue
-		}
-		w := el.W
+		el := &elems[i]
+		rect, _ := el.Rect()
+		w := rect.W
 		if w <= 0 {
 			w = 40
 		}
-		h := el.H
+		h := rect.H
 		if h <= 0 {
 			h = 24
 		}
-		kind := el.Type
-		if kind == "" {
-			kind = "rect"
+		kind := "rect"
+		if el.Kind != nil && el.Kind.KindName() != "" {
+			kind = el.Kind.KindName()
 		}
 		var label *string
-		for _, cand := range []*string{el.Label, el.Title, el.Text} {
-			if l := cleanPreviewOpt(cand, 40); l != nil {
-				label = l
-				break
-			}
+		if title := strings.TrimSpace(el.DisplayTitle()); title != "" {
+			label = cleanPreviewOpt(&title, 40)
 		}
 		shapes = append(shapes, protocol.NotePreviewMinimapShape{
-			X:     round3JS(el.X),
-			Y:     round3JS(el.Y),
+			X:     round3JS(rect.X),
+			Y:     round3JS(rect.Y),
 			W:     round3JS(w),
 			H:     round3JS(h),
 			Kind:  kind,

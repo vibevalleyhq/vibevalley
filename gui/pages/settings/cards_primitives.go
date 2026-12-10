@@ -7,73 +7,14 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Group renders a titled Settings section card (header + rounded-XL elevated card).
+// Group renders a titled Settings section card using the canonical design.SectionGroup.
 func Group(p design.Palette, title, note string, body func()) {
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
-		myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.PaddingX(2)).Children(func() {
-			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(500),
-				style.TextColor(p.Muted),
-			)
-			if note != "" {
-				myui.Text(note).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.FontWeight(400),
-					style.TextColor(p.Faint),
-				)
-			}
-		})
-		myui.Column().
-			Style(
-				style.Width(style.Percent(100)),
-				style.Radius(design.DefaultRadii.XL),
-				style.Background(p.Elevated),
-				style.BorderWidth(1),
-				style.BorderColor(p.Line),
-				style.Overflow(style.Clip),
-			).
-			Children(body)
-	})
+	design.SectionGroup(title, note, p, body)
 }
 
-// Row renders one horizontal setting row inside a Group card with title/hint on the left
-// and a right-aligned control slot.
+// Row renders one horizontal setting row inside a Group card using design.SettingRow.
 func Row(p design.Palette, title, hint string, last bool, control func()) {
-	attrs := []style.Attr{
-		style.Width(style.Percent(100)),
-		style.MinHeight(52),
-		style.Padding(12, 16, 12, 16),
-		style.Gap(16),
-		style.Align(style.Center),
-		style.Justify(style.SpaceBetween),
-	}
-	if !last {
-		attrs = append(attrs, style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line))
-	}
-	myui.Row().Style(attrs...).Children(func() {
-		myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-			)
-			if hint != "" {
-				myui.Text(hint).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(400),
-					style.TextColor(p.Muted),
-				)
-			}
-		})
-		if control != nil {
-			control()
-		}
-	})
+	design.SettingRow(title, hint, last, p, control)
 }
 
 // Sidebar renders the 224px Settings navigation sidebar with exact 1-to-1 active highlighting,
@@ -122,57 +63,22 @@ func Sidebar(p design.Palette, props SidebarProps) {
 								myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 									if grp.Title != "" {
 										myui.Box().Style(style.PaddingX(10), style.PaddingTop(4), style.PaddingBottom(2)).Children(func() {
-											myui.Text(grp.Title).Style(
-												style.Font(design.DefaultTypography.Sans),
-												style.FontSize(11),
-												style.FontWeight(500),
-												style.TextColor(p.Faint),
-											)
+											design.Text(grp.Title, design.RoleCaption, p)
 										})
 									}
 									for _, it := range grp.Items {
 										cur := it
-										isActive := cur.ID == props.ActiveTab
-										bg := style.Transparent
-										fg := p.Muted
-										if isActive {
-											bg = p.Selected
-											fg = p.Ink
-										}
-										myui.ButtonBase().
-											Label(cur.Label).
-											Style(
-												style.Direction(style.Horizontal),
-												style.Width(style.Percent(100)),
-												style.Height(32),
-												style.PaddingX(10),
-												style.Gap(10),
-												style.Align(style.Center),
-												style.Justify(style.Start),
-												style.Radius(design.DefaultRadii.MD),
-												style.Background(bg),
-												style.Hover(style.Background(p.Hover)),
-												style.Cursor(style.CursorPointer),
-											).
-											OnClick(func() {
+										design.NavRow(design.NavRowProps{
+											Label:  cur.Label,
+											Icon:   cur.Icon,
+											Text:   cur.Text,
+											Active: cur.ID == props.ActiveTab,
+											OnClick: func() {
 												if props.OnSelectTab != nil {
 													props.OnSelectTab(cur.ID)
 												}
-											}).
-											Children(func() {
-												if isActive {
-													myui.Box().Style(style.Width(2), style.Height(14), style.Radius(design.DefaultRadii.Full), style.Background(p.Accent), style.NoShrink(true))
-												}
-												design.Icon(cur.Icon, 14, fg)
-												design.EllipsisText(cur.Text,
-													style.Grow(1),
-													style.MinWidth(0),
-													style.Font(design.DefaultTypography.Sans),
-													style.FontSize(13),
-													style.FontWeight(500),
-													style.TextColor(fg),
-												)
-											})
+											},
+										}, p)
 									}
 								})
 							}
@@ -205,11 +111,7 @@ func Sidebar(p design.Palette, props SidebarProps) {
 				Children(func() {
 					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 						design.Icon("info", 13.5, p.Muted)
-						myui.Text(locales.SettingsShortcuts()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.TextColor(p.Muted),
-						)
+						design.Text(locales.SettingsShortcuts(), design.RoleMuted, p)
 					})
 					design.KeyCap("?", p)
 				})

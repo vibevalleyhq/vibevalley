@@ -2,11 +2,11 @@ package board
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -34,178 +34,290 @@ func (pg *Page) renderIssueInspectorSide(
 		if ex.editIssueID != iss.Id {
 			editPrio = iss.Priority
 		}
-		statusMenuOpen := ex.kb.StatusMenuOpen
+		ps := ensureBoardParityLocked(ex)
+		repos := append([]protocol.RepoSummary(nil), ps.repos...)
 		pg.extraMu.Unlock()
 
-		var subIssues []protocol.Issue
-		var blocksIssues []protocol.Issue
-		for _, other := range pg.effectiveBoardIssues(board) {
-			if other.Parent != nil && *other.Parent == iss.Id {
-				subIssues = append(subIssues, other)
-			}
-			if slices.Contains(other.BlockedBy, iss.Id) {
-				blocksIssues = append(blocksIssues, other)
-			}
-		}
+		normStatus := normalizeBoardStatus(iss.Status)
+		issCopy := *iss
 
-		myui.Column().Style(style.Gap(12), style.Width(style.Percent(100))).Children(func() {
-			// Action bar: Start in Projects (#102), Accept / Request Changes, Dispatch, Status
-			normStatus := normalizeBoardStatus(iss.Status)
-			myui.Row().Label("issue-review-dispatch-bar").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				issCopy := *iss
-				design.ActionButtonWithIcon("play", uxText(s, "在 Projects 开工", "Start in Projects"), design.ButtonPrimary, p).
-					Label("issue-start-projects").
-					OnClick(func() {
-						pg.StartIssueInProjects(s, issCopy)
-					})
-				if normStatus == protocol.IssueStatusInReview {
-					design.ActionButton(locales.BoardAccept(), design.ButtonSecondary, p).Label("issue-accept").OnClick(func() {
-						pg.AcceptReviewIssue(s, issCopy)
-					})
-					design.ActionButton(locales.BoardRequestChanges(), design.ButtonGhost, p).Label("issue-request-changes").OnClick(func() {
-						pg.RequestChangesOnIssue(s, issCopy, ex.commentDraft.Peek())
-					})
-				} else if normStatus == protocol.IssueStatusTodo || normStatus == protocol.IssueStatusBacklog {
-					design.ActionButton(locales.BoardDispatchToAgent(), design.ButtonSecondary, p).Label("issue-dispatch-agent").OnClick(func() {
-						pg.DispatchIssueToAgent(s, issCopy)
-					})
-				}
-				design.ActionButton(locales.BoardStatusS(), design.ButtonGhost, p).Label("todo-status").OnClick(func() {
-					pg.extraMu.Lock()
-					ex.kb.FocusedID = issCopy.Id
-					ex.kb.StatusMenuOpen = !ex.kb.StatusMenuOpen
-					pg.extraMu.Unlock()
-					ex.bumpModalMeta(s)
-				})
+		myui.Column().Style(style.Gap(12), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+			// Section 1: Single contextual primary CTA + overflow workflow split menu.
+			pg.renderInspectorPrimaryAction(s, p, ex, issCopy, normStatus, closeModal)
+
+			// Section 2: Quiet borderless-at-rest core property grid.
+			myui.Column().Label("issue-core-properties").Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(2)).Children(func() {
+				pg.renderInspectorStatusProperty(s, p, ex, issCopy)
+				pg.renderInspectorPriorityProperty(s, p, curID, editPrio)
+				pg.renderIssueRightRailCoreProperties(s, p, board, issCopy)
+				pg.renderIssueRepoPickerProperty(s, p, issCopy, repos)
+				pg.renderIssueRightRailDateAndTagProperties(s, p, issCopy)
 			})
-
-			// Searchable / numbered status menu (toggled by S key or button)
-			if statusMenuOpen {
-				offered := OfferedStatusMoves(*iss)
-				myui.Column().Label("todo-status-search").Style(
-					style.Padding(8),
-					style.Gap(4),
-					style.Radius(design.DefaultRadii.LG),
-					style.Background(p.Page),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-				).Children(func() {
-					myui.Text(locales.BoardPickTargetStatus1()).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-					myui.Row().Style(style.Gap(4), style.Wrap(true)).Children(func() {
-						for idx, stOpt := range offered {
-							target := stOpt
-							issSnap := *iss
-							design.ActionButton(fmt.Sprintf("%d. %s", idx+1, issueStatusLabel(s, target)), design.ButtonSecondary, p).
-								Label(fmt.Sprintf("status-opt-%d", idx+1)).
-								OnClick(func() {
-									pg.extraMu.Lock()
-									ex.kb.StatusMenuOpen = false
-									pg.extraMu.Unlock()
-									pg.RequestMoveIssueStatus(s, issSnap, target)
-								})
-						}
-					})
-				})
-			}
-
-			// Status Moves
-			moves := iss.Moves
-			if len(moves) == 0 {
-				for _, col := range boardColumns[:4] {
-					if col.Status != iss.Status {
-						moves = append(moves, protocol.IssueMoveOption{To: col.Status, Does: protocol.IssueMoveTrack})
-					}
-				}
-			}
-			myui.Column().Style(style.Gap(6)).Children(func() {
-				myui.Text(locales.BoardMoveStatus()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.FontWeight(500),
-					style.TextColor(p.Muted),
-				)
-				myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
-					limit := min(len(moves), 3)
-					for i := range limit {
-						mv := moves[i]
-						target := mv.To
-						issSnap := *iss
-						design.ActionButton(issueStatusLabel(s, target), design.ButtonSecondary, p).OnClick(func() {
-							pg.RequestMoveIssueStatus(s, issSnap, target)
-						})
-					}
-				})
-			})
-
-			// Priority selector (instant optimistic save #053)
-			myui.Column().Style(style.Gap(6)).Children(func() {
-				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					design.PriorityBars(string(editPrio), p)
-					myui.Text(locales.BoardPriority()).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
-				})
-				myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
-						prVal := prOpt
-						variant := design.ButtonGhost
-						if editPrio == prVal {
-							variant = design.ButtonSecondary
-						}
-						design.ActionButton(strings.ToUpper(string(prVal)), variant, p).
-							Label("issue-edit-prio-" + string(prVal)).
-							OnClick(func() {
-								pg.SetIssuePriorityOptimistic(s, curID, prVal)
-							})
-					}
-				})
-			})
-
-			// Sub-issues & Dependency Links kept near top so blockers stay visible above the fold (#016)
-			pg.renderIssueDependenciesCollapsible(s, p, board, iss, blocksIssues, subIssues)
-
-			// Linked Body Note (open existing or create & link new Doc note)
-			{
-				issCopy := *iss
-				if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
-					design.ActionButtonWithIcon("notes", locales.BoardOpenBodyNote(), design.ButtonSecondary, p).
-						Label("issue-body-note-open").
-						OnClick(func() {
-							_ = pg.OpenOrCreateIssueBodyNote(s, issCopy)
-						})
-				} else {
-					design.ActionButtonWithIcon("notes", locales.BoardCreateBodyNote(), design.ButtonSecondary, p).
-						Label("issue-body-note-create").
-						OnClick(func() {
-							_ = pg.OpenOrCreateIssueBodyNote(s, issCopy)
-						})
-				}
-			}
-
-			// Interactive Owner, Tags, Dates, Relations & AttachmentStrip (I2)
-			pg.renderIssueRightRailMetaControls(s, p, ex, board, *iss)
-
-			// Extended inspector facts: Deliverable, Repo, ExtraProjects, Helper+Model, Discusses, Lifecycle, Terminal, SheetMore
-			pg.renderIssueInspectorExtendedFacts(s, p, ex, *iss)
 
 			design.Divider(p)
 
-			// Cancel / Delete issue with Undo toast over confirmation (#064)
-			myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-				if normStatus != protocol.IssueStatusCanceled {
-					design.ActionButton(uxText(s, "取消工单", "Cancel Issue"), design.ButtonGhost, p).
-						Label("issue-cancel-btn").
-						OnClick(func() {
-							pg.MoveIssueStatus(s, curID, protocol.IssueStatusCanceled)
-							closeModal()
-						})
-				}
-				issSnap := *iss
-				design.ActionButton(locales.BoardDeleteIssue(), design.ButtonGhost, p).Label("issue-delete").OnClick(func() {
-					_ = pg.PreviewDeleteIssue(s, issSnap)
-				})
-			})
+			// Section 3: Relations & Attachments (vertical zero-overlap lists).
+			pg.renderIssueRelationPicker(s, p, board, issCopy)
+			pg.renderIssueAttachmentStrip(s, p, ex, issCopy)
+
+			// Secondary facts (Deliverable, Projects, Helper, Discusses, Lifecycle, Terminal, Delete) folded in More.
+			pg.renderIssueInspectorExtendedFacts(s, p, ex, issCopy, closeModal)
 		})
+	})
+}
+
+func (pg *Page) renderInspectorPrimaryAction(
+	s *shell.Shell,
+	p design.Palette,
+	ex *boardExtraState,
+	iss protocol.Issue,
+	normStatus protocol.IssueStatus,
+	closeModal func(),
+) {
+	moreOpen := myui.NewSignal(false)
+	myui.Row().Label("issue-review-dispatch-bar").Style(style.Width(style.Percent(100)), style.Gap(4), style.Align(style.Center)).Children(func() {
+		if normStatus == protocol.IssueStatusInReview {
+			design.ActionButtonWithIcon("check", locales.BoardAccept(), design.ButtonPrimary, p).
+				Label("issue-accept").
+				Style(style.Grow(1), style.MinWidth(0)).
+				OnClick(func() {
+					pg.AcceptReviewIssue(s, iss)
+				})
+		} else {
+			design.ActionButtonWithIcon("play", uxText(s, "在 Projects 开工", "Start in Projects"), design.ButtonPrimary, p).
+				Label("issue-start-projects").
+				Style(style.Grow(1), style.MinWidth(0)).
+				OnClick(func() {
+					pg.StartIssueInProjects(s, iss)
+				})
+		}
+
+		menu := design.Menu(moreOpen, p)
+		menu.Trigger.
+			Label("issue-primary-more").
+			Style(
+				style.Width(30),
+				style.Height(30),
+				style.NoShrink(true),
+				style.Align(style.Center),
+				style.Justify(style.Center),
+				style.Radius(design.DefaultRadii.MD),
+				style.Background(p.Page),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(p.Hover)),
+			).
+			Children(func() {
+				design.Icon("choose", 12, p.Muted)
+			})
+		menu.Popup(210, func() {
+			if normStatus == protocol.IssueStatusInReview {
+				menu.Item("edit", locales.BoardRequestChanges(), "", false, func() {
+					pg.RequestChangesOnIssue(s, iss, ex.commentDraft.Peek())
+				}).Label("issue-request-changes")
+			} else if normStatus == protocol.IssueStatusTodo || normStatus == protocol.IssueStatusBacklog {
+				menu.Item("agents", locales.BoardDispatchToAgent(), "", false, func() {
+					pg.DispatchIssueToAgent(s, iss)
+				}).Label("issue-dispatch-agent")
+			}
+			if normStatus == protocol.IssueStatusBacklog {
+				menu.Item("check", uxText(s, "标记就绪", "Mark ready"), "", false, func() {
+					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusTodo)
+				}).Label("todo-mark-ready")
+				menu.Item("generate", uxText(s, "AI 润色", "Polish"), "", false, func() {
+					pg.extraMu.Lock()
+					ensureBoardParityLocked(ex).refineOpen = true
+					pg.extraMu.Unlock()
+					ex.bumpModalMeta(s)
+				}).Label("issue-draft-toggle")
+			}
+			if !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
+				menu.Item("notes", locales.BoardOpenBodyNote(), "", false, func() {
+					_ = pg.OpenOrCreateIssueBodyNote(s, iss)
+				}).Label("issue-body-note-open")
+			} else {
+				menu.Item("notes", locales.BoardCreateBodyNote(), "", false, func() {
+					_ = pg.OpenOrCreateIssueBodyNote(s, iss)
+				}).Label("issue-body-note-create")
+			}
+			if normStatus != protocol.IssueStatusCanceled {
+				menu.Separator()
+				menu.Item("close", uxText(s, "取消工单", "Cancel Issue"), "", true, func() {
+					pg.MoveIssueStatus(s, iss.Id, protocol.IssueStatusCanceled)
+					closeModal()
+				}).Label("issue-cancel-btn")
+			}
+		}, myui.Placement{Side: myui.SideBottom, Align: style.End})
+	})
+}
+
+func (pg *Page) renderInspectorStatusProperty(
+	s *shell.Shell,
+	p design.Palette,
+	ex *boardExtraState,
+	iss protocol.Issue,
+) {
+	bizboard.Property(p, bizboard.PropertyProps{
+		Label: uxText(s, "状态", "Status"),
+		Icon:  "issues",
+		Inset: true,
+		Value: func() {
+			trigger := myui.ButtonBase().
+				Label("todo-status").
+				Style(
+					style.Direction(style.Horizontal),
+					style.Width(style.Percent(100)),
+					style.MinWidth(0),
+					style.MinHeight(28),
+					style.PaddingX(6),
+					style.PaddingY(4),
+					style.Gap(6),
+					style.Align(style.Center),
+					style.Justify(style.Start),
+					style.Radius(design.DefaultRadii.MD),
+					style.Background(style.Transparent),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Hover)),
+				).
+				OnClick(func() {
+					next := !ex.statusMenuOpenSig.Peek()
+					pg.extraMu.Lock()
+					ex.kb.FocusedID = iss.Id
+					ex.kb.StatusMenuOpen = next
+					pg.extraMu.Unlock()
+					ex.statusMenuOpenSig.Set(next)
+				}).
+				Children(func() {
+					bizboard.StatusMark(string(normalizeBoardStatus(iss.Status)), 13, p)
+					design.Ellipsis(issueStatusLabel(s, iss.Status), design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
+					design.Text("S", design.RoleCaption, p, style.TextColor(p.Faint))
+				})
+
+			statusPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+			design.Popover(trigger, ex.statusMenuOpenSig, design.PopoverOptions{Width: 224, Placement: &statusPlace}, func() {
+				offered := OfferedStatusMoves(iss)
+				myui.Column().Label("todo-status-search").Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
+					design.Text(locales.BoardPickTargetStatus1(), design.RoleCaption, p, style.PaddingX(6), style.PaddingBottom(2))
+					for idx, stOpt := range offered {
+						target := stOpt
+						num := idx + 1
+						myui.ButtonBase().
+							Label(fmt.Sprintf("status-opt-%d", num)).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Height(28),
+								style.PaddingX(8),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.Justify(style.Start),
+								style.Radius(design.DefaultRadii.MD),
+								style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								pg.extraMu.Lock()
+								ex.kb.StatusMenuOpen = false
+								pg.extraMu.Unlock()
+								ex.statusMenuOpenSig.Set(false)
+								pg.RequestMoveIssueStatus(s, iss, target)
+							}).
+							Children(func() {
+								bizboard.StatusMark(string(normalizeBoardStatus(target)), 13, p)
+								design.Ellipsis(issueStatusLabel(s, target), design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
+								design.Text(fmt.Sprintf("%d", num), design.RoleCaption, p, style.TextColor(p.Faint))
+							})
+					}
+				})
+			}, p)
+		},
+	})
+}
+
+func (pg *Page) renderInspectorPriorityProperty(
+	s *shell.Shell,
+	p design.Palette,
+	curID protocol.IssueId,
+	editPrio protocol.Priority,
+) {
+	open := myui.NewSignal(false)
+	prioLabel := func(pr protocol.Priority) string {
+		if pr == "" {
+			return "Medium"
+		}
+		raw := strings.ToLower(string(pr))
+		return strings.ToUpper(raw[:1]) + raw[1:]
+	}
+
+	bizboard.Property(p, bizboard.PropertyProps{
+		Label: locales.BoardPriority(),
+		Icon:  "bolt",
+		Inset: true,
+		Value: func() {
+			trigger := myui.ButtonBase().
+				Label("issue-priority-trigger").
+				Style(
+					style.Direction(style.Horizontal),
+					style.Width(style.Percent(100)),
+					style.MinWidth(0),
+					style.MinHeight(28),
+					style.PaddingX(6),
+					style.PaddingY(4),
+					style.Gap(6),
+					style.Align(style.Center),
+					style.Justify(style.Start),
+					style.Radius(design.DefaultRadii.MD),
+					style.Background(style.Transparent),
+					style.Cursor(style.CursorPointer),
+					style.Hover(style.Background(p.Hover)),
+				).
+				OnClick(func() { open.Set(!open.Peek()) }).
+				Children(func() {
+					design.PriorityBars(string(editPrio), p)
+					design.Ellipsis(prioLabel(editPrio), design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
+				})
+
+			place := myui.Placement{Side: myui.SideBottom, Align: style.End}
+			design.Popover(trigger, open, design.PopoverOptions{Width: 196, Placement: &place}, func() {
+				myui.Column().Label("issue-priority-popover").Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
+					for _, prOpt := range []protocol.Priority{protocol.PriorityUrgent, protocol.PriorityHigh, protocol.PriorityMedium, protocol.PriorityLow} {
+						prVal := prOpt
+						active := editPrio == prVal
+						bg := style.Transparent
+						if active {
+							bg = p.Selected
+						}
+						myui.ButtonBase().
+							Label("issue-edit-prio-"+string(prVal)).
+							Style(
+								style.Direction(style.Horizontal),
+								style.Width(style.Percent(100)),
+								style.Height(28),
+								style.PaddingX(8),
+								style.Gap(8),
+								style.Align(style.Center),
+								style.Justify(style.Start),
+								style.Radius(design.DefaultRadii.MD),
+								style.Background(bg),
+								style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								open.Set(false)
+								pg.SetIssuePriorityOptimistic(s, curID, prVal)
+							}).
+							Children(func() {
+								design.PriorityBars(string(prVal), p)
+								design.Ellipsis(prioLabel(prVal), design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.FontSize(12))
+								if active {
+									design.Icon("check", 12, p.Accent)
+								}
+							})
+					}
+				})
+			}, p)
+		},
 	})
 }
 
@@ -229,11 +341,11 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette,
 			myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
 				myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 					if iss.PullRequest != nil {
-						design.PillBadge(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), p)
+						design.Tag(fmt.Sprintf("PR #%d (%s)", iss.PullRequest.Number, iss.PullRequest.State), design.TagToneNeutral, p)
 					}
 					if iss.DeliveryEvidence != nil {
 						if iss.DeliveryEvidence.MergedCommit != nil && *iss.DeliveryEvidence.MergedCommit != "" {
-							design.PillBadge("commit "+*iss.DeliveryEvidence.MergedCommit, p)
+							design.Tag("commit "+*iss.DeliveryEvidence.MergedCommit, design.TagToneNeutral, p)
 						}
 						if iss.DeliveryEvidence.Check != nil {
 							design.Tag("checks: "+string(iss.DeliveryEvidence.Check.Status), checkTone(iss.DeliveryEvidence.Check.Status), p)
@@ -244,61 +356,6 @@ func (pg *Page) renderIssueEvidenceCollapsible(s *shell.Shell, p design.Palette,
 			})
 		}, p)
 		parts.Trigger.Label("issue-section-evidence")
-	})
-}
-
-func (pg *Page) renderIssueDependenciesCollapsible(
-	s *shell.Shell, p design.Palette, board *protocol.BoardSlice,
-	iss *protocol.Issue, blocksIssues, subIssues []protocol.Issue,
-) {
-	totalDeps := len(iss.BlockedBy) + len(blocksIssues) + len(subIssues)
-	if totalDeps == 0 {
-		return
-	}
-	depsSig := pg.issueDepsSignal(iss.Id, len(iss.BlockedBy) > 0)
-
-	design.Divider(p)
-	myui.Column().Label("issue-dependencies").Style(style.Width(style.Percent(100))).Children(func() {
-		parts := design.Collapsible(depsSig, design.CollapsibleHeader{
-			Title: locales.BoardSubIssuesDependencies(), Badge: fmt.Sprintf("%d", totalDeps), Icon: "link",
-		}, func() {
-			if len(iss.BlockedBy) > 0 {
-				myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.BoardBlockedBy()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
-					for _, bid := range iss.BlockedBy {
-						targetID := bid
-						lbl := string(bid)
-						if bIss := FindIssueByID(board.Issues, bid); bIss != nil {
-							lbl = fmt.Sprintf("#%d %s", bIss.Number, bIss.Title)
-						}
-						design.ActionButton(lbl, design.ButtonGhost, p).
-							Label("dep-blockedby-" + string(targetID)).Style(style.MaxWidth(180)).
-							OnClick(func() { pg.SelectIssue(s, targetID) })
-					}
-				})
-			}
-			if len(blocksIssues) > 0 {
-				myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.BoardBlocks()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
-					for _, blk := range blocksIssues {
-						targetID := blk.Id
-						design.ActionButton(fmt.Sprintf("#%d", blk.Number), design.ButtonGhost, p).
-							Label("dep-blocks-" + string(targetID)).OnClick(func() { pg.SelectIssue(s, targetID) })
-					}
-				})
-			}
-			if len(subIssues) > 0 {
-				myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.BoardSubIssues()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-					for _, sub := range subIssues {
-						targetID := sub.Id
-						design.ActionButton(fmt.Sprintf("#%d", sub.Number), design.ButtonGhost, p).
-							Label("dep-sub-" + string(targetID)).OnClick(func() { pg.SelectIssue(s, targetID) })
-					}
-				})
-			}
-		}, p)
-		parts.Trigger.Label("issue-section-deps")
 	})
 }
 
@@ -336,7 +393,7 @@ func (pg *Page) renderIssueActivityCollapsible(
 		}, func() {
 			if tl != nil && len(tl.Milestones) > 0 {
 				myui.Column().Label("issue-timeline-milestones").Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
-					myui.Text(locales.BoardTimeline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+					myui.Text(locales.BoardTimeline()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 					for _, m := range tl.Milestones {
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							myui.Text(formatShortDay(m.At)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
@@ -355,9 +412,9 @@ func (pg *Page) renderIssueActivityCollapsible(
 					style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 				).Children(func() {
 					myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-						myui.Text(locales.BoardDiffFiles()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+						myui.Text(locales.BoardDiffFiles()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 						if ch.Branch != nil && *ch.Branch != "" {
-							design.PillBadge(*ch.Branch, p)
+							design.Tag(*ch.Branch, design.TagToneNeutral, p)
 						}
 					})
 					if len(ch.Files) == 0 && len(ch.Uncommitted) == 0 {

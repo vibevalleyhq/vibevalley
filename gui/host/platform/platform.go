@@ -24,7 +24,7 @@ import (
 	"github.com/egoist/mygo"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/env"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 var (

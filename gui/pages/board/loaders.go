@@ -8,10 +8,11 @@ import (
 	"strings"
 	"time"
 
+	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 func (pg *Page) shiftIssueScheduleDays(s *shell.Shell, iss protocol.Issue, deltaDays int64) {
@@ -388,13 +389,16 @@ func (pg *Page) activeBoardFilterTags(s *shell.Shell) []string {
 	if scope != "" && scope != "all" {
 		tags = append(tags, uxText(s, "范围: "+scope, "Scope: "+scope))
 	}
+	if pulse := pg.PulseFilter(); pulse != "" && pulse != bizboard.PulseAll {
+		tags = append(tags, uxText(s, "状态: "+string(pulse), "Pulse: "+string(pulse)))
+	}
 	if repo != "" {
 		tags = append(tags, uxText(s, "仓库: "+repo, "Repo: "+repo))
 	}
 	return tags
 }
 
-// ClearBoardFilters resets search query, scope, and repository filter in one click (#079).
+// ClearBoardFilters resets search query, scope, pulse, and repository filter in one click (#079).
 func (pg *Page) ClearBoardFilters(s *shell.Shell) {
 	if pg.Filter != nil {
 		pg.Filter.Set("")
@@ -403,7 +407,11 @@ func (pg *Page) ClearBoardFilters(s *shell.Shell) {
 	pg.Scope = "all"
 	pg.RepoFilter = ""
 	pg.mu.Unlock()
-	pg.ensureExtra().bumpChrome(s)
+	ex := pg.ensureExtra()
+	pg.extraMu.Lock()
+	ensureBoardExtLocked(ex).pulseFilter = bizboard.PulseAll
+	pg.extraMu.Unlock()
+	ex.bumpChrome(s)
 	if s != nil {
 		s.Bump()
 	}

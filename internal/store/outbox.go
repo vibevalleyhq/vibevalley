@@ -3,7 +3,7 @@ package store
 import (
 	"context"
 
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // DefaultOutboxLeaseMs is the default crash-recovery lease duration for claimed outbox_item rows (5 minutes).

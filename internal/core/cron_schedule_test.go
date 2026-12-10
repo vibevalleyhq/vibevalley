@@ -548,7 +548,7 @@ func TestCompareParseFormatAndPreview(t *testing.T) {
 		t.Fatalf("empty should yield 0 segments")
 	}
 	plain := ParseCompareMarkdown("Plain **markdown** only.")
-	if len(plain) != 1 || plain[0].Kind != protocol.CompareMarkdownSegmentKindMarkdown || plain[0].Text != "Plain **markdown** only." {
+	if len(plain) != 1 || plain[0].Kind != CompareMarkdownSegmentKindMarkdown || plain[0].Text != "Plain **markdown** only." {
 		t.Fatalf("plain mismatch: %+v", plain)
 	}
 	title := "Header polish"
@@ -593,7 +593,7 @@ func TestCompareParseFormatAndPreview(t *testing.T) {
 	if len(segs) != 3 {
 		t.Fatalf("expected 3 segments, got %d: %+v", len(segs), segs)
 	}
-	if segs[0].Text != "Intro paragraph." || segs[1].Kind != protocol.CompareMarkdownSegmentKindCompare {
+	if segs[0].Text != "Intro paragraph." || segs[1].Kind != CompareMarkdownSegmentKindCompare {
 		t.Fatalf("unexpected segs[0..1]: %+v", segs[:2])
 	}
 	if !strings.Contains(segs[2].Text, "Middle notes.") || !strings.Contains(segs[2].Text, "Streaming unclosed") {
@@ -745,7 +745,7 @@ func TestChannelSidebarMergeFoldRankAndSummary(t *testing.T) {
 
 	// Feed folding + switcher ranking.
 	minMs := int64(60_000)
-	rows := FoldFeed([]protocol.FeedFoldEntry{
+	rows := FoldFeed([]FeedFoldEntry{
 		{Sender: "a", At: 0, DayKey: "d1"},
 		{Sender: "a", At: minMs, DayKey: "d1"},
 		{Sender: "a", At: 2 * minMs, DayKey: "d1", IsReply: true},
@@ -755,12 +755,12 @@ func TestChannelSidebarMergeFoldRankAndSummary(t *testing.T) {
 		t.Fatalf("FoldFeed mismatch: %+v", rows)
 	}
 
-	targets := []protocol.SwitchTarget{
-		{Kind: protocol.SwitchTargetKindChannel, Id: "c1", Label: "#design", Unread: 0, At: 10},
-		{Kind: protocol.SwitchTargetKindChannel, Id: "c2", Label: "#redesign", Unread: 3, At: 20},
-		{Kind: protocol.SwitchTargetKindDirect, Id: "d1", Label: "@Dana", Unread: 1, At: 5},
-		{Kind: protocol.SwitchTargetKindProfile, Id: "p1", Label: "@Desi", Unread: 0, At: 0},
-		{Kind: protocol.SwitchTargetKindThread, Id: "t1", Label: "Design review", Unread: 0, At: 30},
+	targets := []SwitchTarget{
+		{Kind: SwitchTargetKindChannel, Id: "c1", Label: "#design", Unread: 0, At: 10},
+		{Kind: SwitchTargetKindChannel, Id: "c2", Label: "#redesign", Unread: 3, At: 20},
+		{Kind: SwitchTargetKindDirect, Id: "d1", Label: "@Dana", Unread: 1, At: 5},
+		{Kind: SwitchTargetKindProfile, Id: "p1", Label: "@Desi", Unread: 0, At: 0},
+		{Kind: SwitchTargetKindThread, Id: "t1", Label: "Design review", Unread: 0, At: 30},
 	}
 	contains := func(text, q string) bool { return strings.Contains(strings.ToLower(text), q) }
 	ranked := func(q string) []string {

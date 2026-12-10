@@ -16,9 +16,10 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/feed"
-	"vibevalley.dev/vibevalley/kit/core"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
+	"vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 // ── Test doubles ─────────────────────────────────────────────────────────────
@@ -79,7 +80,7 @@ func (m *mockServer) Call(ctx context.Context, caller CallerContext, op string, 
 				_ = req
 				return nil, nil
 			case protocol.EndpointDebugSnapshot:
-				return EncodeResult(protocol.DebugSnapshot{})
+				return EncodeResult(debugproto.DebugSnapshot{})
 			case protocol.EndpointRemotePairExchange:
 				if rm == nil {
 					return nil, protocol.NewApiError(protocol.BizCodeServiceUnavailable, "no remote manager")

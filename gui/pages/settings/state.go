@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // ProviderConfig holds desktop UI state for one of VibeValley's 13 supported AI providers.
@@ -61,8 +61,127 @@ type settingsExtraState struct {
 	islandTriggerMode     string
 	islandCompactStyle    string
 	islandHidePaths       *myui.Signal[bool]
+	islandSynced          bool
+	islandAgents          []IslandAgent
+	islandAgentsLoaded    bool
+	islandAgentsLoading   bool
+	islandAgentPolicies   map[string]IslandAgentPolicy
 	agentPolicyVisibility map[string]string
 	agentPolicyBadge      map[string]*myui.Signal[bool]
+
+	// Unsaved switch dialog state.
+	unsavedOpen        *myui.Signal[bool]
+	unsavedTarget      string
+	unsavedTargetLabel string
+
+	// Appearance (device-local preferences).
+	motionChoice         string // "on" | "off" | "system"
+	uiScale              int    // 90 | 100 | 110 | 125
+	monoFont             string
+	terminalFontSize     int
+	installedFonts       []string
+	installedFontsLoaded bool
+	fontPickerOpen       *myui.Signal[bool]
+	fontQuery            *myui.Signal[string]
+	previewFont          *myui.Signal[string]
+	appearanceErr        string
+
+	// Shared SettingsStatus (setting.get).
+	settingsLoaded  bool
+	settingsLoading bool
+	settingsStatus  *protocol.SettingsStatus
+
+	// Profile drafts & state.
+	profileDisplayName      *myui.Signal[string]
+	profileTagline          *myui.Signal[string]
+	profileAvatarPreset     string
+	profileAvatarAttachID   string
+	profileAvatarPNG        []byte
+	profileSavedDisplayName string
+	profileSavedTagline     string
+	profileSavedPreset      string
+	profileSavedAttachID    string
+	profileBusy             bool
+	profileUploading        bool
+	profileErr              string
+	profileNotice           string
+
+	// Voice drafts & state.
+	voicePersona        *myui.Signal[string]
+	voiceGreeting       *myui.Signal[string]
+	voiceSavedPersona   string
+	voiceSavedGreeting  string
+	voiceBusy           bool
+	voiceErr            string
+	voiceNotice         string
+	voiceCallBusy       bool
+	voiceMoss           MossVerifyState
+	voiceCatalog        []string
+	voiceCatalogLoaded  bool
+	voiceCatalogLoading bool
+
+	// Memory drafts & state (fields/flags live in strFields/boolFlags).
+	memorySaved  map[protocol.MemorySourceKind]*protocol.MemorySource
+	memoryBusy   bool
+	memoryErr    string
+	memoryNotice string
+
+	// GitHub state.
+	ghLoaded        bool
+	ghLoading       bool
+	ghRefreshing    bool
+	ghStatus        *protocol.GitHubStatus
+	ghTokenDraft    *myui.Signal[string]
+	ghTokenRemoving *myui.Signal[bool]
+	ghBusy          bool
+	ghErr           string
+	ghNotice        string
+
+	// Full ProviderStatus & Models Policy state.
+	providerStatus             *protocol.ProviderStatus
+	providerRevision           int64
+	providerConns              []protocol.ProviderConnection
+	providerBindings           map[protocol.ProviderScene]protocol.ProviderBinding
+	providerPolicies           []protocol.ProviderScenePolicy
+	providerWebSearchOn        *myui.Signal[bool]
+	providerSearchEngine       protocol.WebSearchEngine
+	providerSearchKeyDraft     *myui.Signal[string]
+	providerSearchKeyRemoving  bool
+	providerSearchBaseURLDraft *myui.Signal[string]
+	providerAddOpen            *myui.Signal[bool]
+	providerRemovingKeys       map[string]bool
+	providerVerifyingID        string
+	providerDirtySig           *myui.Signal[bool]
+	modelsDirtySig             *myui.Signal[bool]
+	providerBusy               bool
+	providerErr                string
+	providerNotice             string
+	modelsBusy                 bool
+	modelsErr                  string
+	modelsNotice               string
+	providerDraftsSeeded       bool
+
+	// Skills catalog state.
+	skillsLoaded     bool
+	skillsLoading    bool
+	skills           []SkillItem
+	skillsAgents     []protocol.Agent
+	skillsFilter     string
+	skillsSearch     *myui.Signal[string]
+	skillsSelectedID string
+	skillsCreating   bool
+	skillsBusy       bool
+	skillsErr        string
+	skillsNotice     string
+	skillsDisabled   map[string]bool
+
+	// Data & About CLI shim state.
+	cliState   CommandLineState
+	cliChecked bool
+
+	// Stable signal pools keyed by field/flag name (owned by Page).
+	strFields map[string]*myui.Signal[string]
+	boolFlags map[string]*myui.Signal[bool]
 }
 
 type connectorPendingOverride struct {
@@ -80,6 +199,7 @@ type connectorOutboxUIState struct {
 
 type setupUXState struct {
 	settingsSearch         *myui.Signal[string]
+	searchIdx              *myui.Signal[int]
 	highlightSection       string
 	highlightTitle         string
 	providerLoaded         bool
@@ -92,7 +212,7 @@ type setupUXState struct {
 // Page owns all desktop Settings UI state, sub-panel caches, and async RPC tasks.
 type Page struct {
 	mu                 sync.RWMutex
-	Tab                string // "general" | "appearance" | "providers" | "remote" | "updates" | "connectors" | "github" | "mcp"
+	Tab                string // one of the 13 settings section IDs
 	RemoteURLInput     *myui.Signal[string]
 	RemoteTokenInput   *myui.Signal[string]
 	TailscaleEnabled   bool
@@ -139,11 +259,17 @@ func New() *Page {
 			mcpServerCommand:    myui.NewSignal(""),
 			mcpServerArgs:       myui.NewSignal(""),
 			mcpServerURL:        myui.NewSignal(""),
-			startupLanding:      "workbench",
-			islandEnabled:       myui.NewSignal(true),
-			islandTriggerMode:   "active",
-			islandCompactStyle:  "full",
-			islandHidePaths:     myui.NewSignal(false),
+			startupLanding:     "workbench",
+			islandEnabled:      myui.NewSignal(true),
+			islandTriggerMode:  "active",
+			islandCompactStyle: "full",
+			islandHidePaths:    myui.NewSignal(false),
+			islandAgents:       defaultIslandAgents(),
+			islandAgentPolicies: map[string]IslandAgentPolicy{
+				"O-01": {Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true},
+				"W-01": {Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true},
+				"W-02": {Visibility: "normal", RingTone: "auto", ShowRuntimeBadge: true},
+			},
 			agentPolicyVisibility: map[string]string{
 				"O-01": "standard",
 				"W-01": "standard",
@@ -154,6 +280,37 @@ func New() *Page {
 				"W-01": myui.NewSignal(true),
 				"W-02": myui.NewSignal(true),
 			},
+			unsavedOpen:                myui.NewSignal(false),
+			motionChoice:               "system",
+			uiScale:                    100,
+			terminalFontSize:           13,
+			fontPickerOpen:             myui.NewSignal(false),
+			fontQuery:                  myui.NewSignal(""),
+			previewFont:                myui.NewSignal(""),
+			profileDisplayName:         myui.NewSignal(""),
+			profileTagline:             myui.NewSignal(""),
+			profileAvatarPreset:        "user",
+			profileSavedPreset:         "user",
+			voicePersona:               myui.NewSignal(""),
+			voiceGreeting:              myui.NewSignal(""),
+			memorySaved:                make(map[protocol.MemorySourceKind]*protocol.MemorySource),
+			ghTokenDraft:               myui.NewSignal(""),
+			ghTokenRemoving:            myui.NewSignal(false),
+			providerRevision:           1,
+			providerBindings:           make(map[protocol.ProviderScene]protocol.ProviderBinding),
+			providerWebSearchOn:        myui.NewSignal(false),
+			providerSearchEngine:       protocol.WebSearchEngineAuto,
+			providerSearchKeyDraft:     myui.NewSignal(""),
+			providerSearchBaseURLDraft: myui.NewSignal(""),
+			providerAddOpen:            myui.NewSignal(false),
+			providerRemovingKeys:       make(map[string]bool),
+			providerDirtySig:           myui.NewSignal(false),
+			modelsDirtySig:             myui.NewSignal(false),
+			skillsFilter:               string(SkillSourceInstalled),
+			skillsSearch:               myui.NewSignal(""),
+			skillsDisabled:             make(map[string]bool),
+			strFields:                  initStrFields(provs),
+			boolFlags:                  initBoolFlags(provs),
 		},
 		outbox: &connectorOutboxUIState{
 			cfg: protocol.ConnectorOutboxSettings{
@@ -165,6 +322,7 @@ func New() *Page {
 		},
 		ux: &setupUXState{
 			settingsSearch:  myui.NewSignal(""),
+			searchIdx:       myui.NewSignal(0),
 			providerSources: make(map[string]string),
 		},
 	}
@@ -335,4 +493,126 @@ func DefaultProviderConfigs() []ProviderConfig {
 		{ID: "ollama", Name: "Ollama (本机)", Family: "openai", BaseURL: "http://127.0.0.1:11434/v1", Model: "qwen3:32b"},
 		{ID: "custom", Name: "Custom OpenAI/Anthropic", Family: "openai", BaseURL: "http://127.0.0.1:8080/v1", Model: "custom-model"},
 	}
+}
+
+func defaultIslandAgents() []IslandAgent {
+	return []IslandAgent{
+		{ID: "O-01", Name: "全能主助手", Code: "O-01", Role: "orchestrator"},
+		{ID: "W-01", Name: "Claude Code", Code: "W-01", Role: "backend"},
+		{ID: "W-02", Name: "Codex", Code: "W-02", Role: "fullstack"},
+	}
+}
+
+func initStrFields(provs []ProviderConfig) map[string]*myui.Signal[string] {
+	m := make(map[string]*myui.Signal[string], 64)
+	for _, k := range protocol.AllMemorySourceKinds {
+		m[MemorySourceKey(k, "url")] = myui.NewSignal("")
+		m[MemorySourceKey(k, "user")] = myui.NewSignal("")
+		m[MemorySourceKey(k, "key")] = myui.NewSignal("")
+	}
+	for _, s := range protocol.AllProviderScenes {
+		m[string(s)+":bind"] = myui.NewSignal("")
+		m[string(s)+":fallback"] = myui.NewSignal("")
+	}
+	for _, f := range []string{"skill:name", "skill:desc", "skill:body"} {
+		m[f] = myui.NewSignal("")
+	}
+	for _, prov := range provs {
+		m["prov:key:"+prov.ID] = myui.NewSignal("")
+		m["prov:url:"+prov.ID] = myui.NewSignal(prov.BaseURL)
+		m["prov:name:"+prov.ID] = myui.NewSignal(prov.Name)
+	}
+	return m
+}
+
+func initBoolFlags(provs []ProviderConfig) map[string]*myui.Signal[bool] {
+	m := make(map[string]*myui.Signal[bool], 48)
+	for _, k := range protocol.AllMemorySourceKinds {
+		m[MemorySourceKey(k, "enabled")] = myui.NewSignal(false)
+		m[MemorySourceKey(k, "read")] = myui.NewSignal(true)
+		m[MemorySourceKey(k, "write")] = myui.NewSignal(true)
+		m[MemorySourceKey(k, "everything")] = myui.NewSignal(false)
+		m[MemorySourceKey(k, "open")] = myui.NewSignal(false)
+		m[MemorySourceKey(k, "removeKey")] = myui.NewSignal(false)
+	}
+	for _, s := range protocol.AllProviderScenes {
+		m[string(s)+":bind"] = myui.NewSignal(false)
+		m[string(s)+":fallback"] = myui.NewSignal(false)
+	}
+	for _, prov := range provs {
+		m["prov:en:"+prov.ID] = myui.NewSignal(prov.Configured)
+	}
+	return m
+}
+
+func (pg *Page) fieldSig(key string) *myui.Signal[string] {
+	pg.extraMu.Lock()
+	defer pg.extraMu.Unlock()
+	if pg.extra.strFields == nil {
+		pg.extra.strFields = make(map[string]*myui.Signal[string])
+	}
+	sig, ok := pg.extra.strFields[key]
+	if !ok {
+		sig = myui.NewSignal("")
+		pg.extra.strFields[key] = sig
+	}
+	return sig
+}
+
+func (pg *Page) flagSig(key string) *myui.Signal[bool] {
+	pg.extraMu.Lock()
+	defer pg.extraMu.Unlock()
+	if pg.extra.boolFlags == nil {
+		pg.extra.boolFlags = make(map[string]*myui.Signal[bool])
+	}
+	sig, ok := pg.extra.boolFlags[key]
+	if !ok {
+		sig = myui.NewSignal(false)
+		pg.extra.boolFlags[key] = sig
+	}
+	return sig
+}
+
+func flushWrites(writes []func()) {
+	for _, fn := range writes {
+		if fn != nil {
+			fn()
+		}
+	}
+}
+
+func (pg *Page) ensureConnDraftSignalsLocked(c protocol.ProviderConnection) []func() {
+	if pg.extra.strFields == nil {
+		pg.extra.strFields = make(map[string]*myui.Signal[string])
+	}
+	if pg.extra.boolFlags == nil {
+		pg.extra.boolFlags = make(map[string]*myui.Signal[bool])
+	}
+	if _, ok := pg.extra.strFields["prov:key:"+c.Id]; !ok {
+		pg.extra.strFields["prov:key:"+c.Id] = myui.NewSignal("")
+	}
+	var writes []func()
+	baseURL := ""
+	if c.BaseUrl != nil {
+		baseURL = *c.BaseUrl
+	}
+	if sig, ok := pg.extra.strFields["prov:url:"+c.Id]; !ok {
+		pg.extra.strFields["prov:url:"+c.Id] = myui.NewSignal(baseURL)
+	} else if !pg.extra.providerDirtySig.Peek() {
+		s, v := sig, baseURL
+		writes = append(writes, func() { s.Set(v) })
+	}
+	if sig, ok := pg.extra.strFields["prov:name:"+c.Id]; !ok {
+		pg.extra.strFields["prov:name:"+c.Id] = myui.NewSignal(c.Name)
+	} else if !pg.extra.providerDirtySig.Peek() {
+		s, v := sig, c.Name
+		writes = append(writes, func() { s.Set(v) })
+	}
+	if sig, ok := pg.extra.boolFlags["prov:en:"+c.Id]; !ok {
+		pg.extra.boolFlags["prov:en:"+c.Id] = myui.NewSignal(c.Enabled)
+	} else if !pg.extra.providerDirtySig.Peek() {
+		s, v := sig, c.Enabled
+		writes = append(writes, func() { s.Set(v) })
+	}
+	return writes
 }

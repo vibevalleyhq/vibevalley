@@ -10,22 +10,30 @@ import (
 
 func TestBoardChromeBannersAndFilters(t *testing.T) {
 	var confirmed, dismissed, scope, toggledRepo string
-	canceled := false
+	var selectedPulse bizboard.PulseFilter
+	triageSuggested, cleared, canceled := false, false, false
 
 	tester := myui.NewTester(func() {
 		myui.Column().Children(func() {
-			bizboard.TriageBanner(design.LightPalette, bizboard.TriageBannerProps{
+			bizboard.TriagePanel(design.LightPalette, bizboard.TriagePanelProps{
 				Items: []bizboard.TriageItem{
 					{ID: "tr-1", IssueNumber: 42, IssueTitle: "Split board chrome", Summary: "Ready for active"},
 				},
-				OnConfirm: func(id string) { confirmed = id },
-				OnDismiss: func(id string) { dismissed = id },
+				ShowSuggestTriage: true,
+				OnConfirm:         func(id string) { confirmed = id },
+				OnDismiss:         func(id string) { dismissed = id },
+				OnSuggestTriage:   func() { triageSuggested = true },
 			})
-			bizboard.FilterBar(design.LightPalette, bizboard.FilterBarProps{
+			bizboard.FilterPanel(design.LightPalette, bizboard.FilterPanelProps{
 				Scope:         "all",
+				Pulse:         bizboard.PulseAll,
+				PulseCounts:   bizboard.PulseCounts{All: 12, Active: 5, Blocked: 2, InReview: 1, Overdue: 1, Triage: 3},
 				Repos:         []string{"vibevalley", "mygo"},
+				HasActive:     true,
 				OnChangeScope: func(next string) { scope = next },
+				OnSelectPulse: func(next bizboard.PulseFilter) { selectedPulse = next },
 				OnToggleRepo:  func(repo string) { toggledRepo = repo },
+				OnClear:       func() { cleared = true },
 			})
 			bizboard.DragBanner(design.LightPalette, bizboard.DragBannerProps{
 				PhaseText:       "Dragging",
@@ -34,24 +42,28 @@ func TestBoardChromeBannersAndFilters(t *testing.T) {
 				OnCancelDrag:    func() { canceled = true },
 			})
 		})
-	}, 960, 400)
+	}, 960, 640)
 	defer tester.Close()
 	tester.Frame()
 
 	for _, lbl := range []string{
 		"board-triage-confirm-tr-1",
 		"board-triage-dismiss-tr-1",
+		"pulse-suggest-triage",
 		"Scope Active",
+		"pulse-pill-blocked",
 		"repo-filter-vibevalley",
+		"board-filter-clear",
 		"board-cancel-drag",
 	} {
 		if err := tester.Click(lbl); err != nil {
 			t.Fatalf("click %s: %v", lbl, err)
 		}
 	}
-	if confirmed != "tr-1" || dismissed != "tr-1" || scope != "active" || toggledRepo != "vibevalley" || !canceled {
-		t.Fatalf("unexpected callbacks: confirm=%q dismiss=%q scope=%q repo=%q cancel=%v",
-			confirmed, dismissed, scope, toggledRepo, canceled)
+	if confirmed != "tr-1" || dismissed != "tr-1" || !triageSuggested || scope != "active" ||
+		selectedPulse != bizboard.PulseBlocked || toggledRepo != "vibevalley" || !cleared || !canceled {
+		t.Fatalf("unexpected callbacks: confirm=%q dismiss=%q suggest=%v scope=%q pulse=%q repo=%q clear=%v cancel=%v",
+			confirmed, dismissed, triageSuggested, scope, selectedPulse, toggledRepo, cleared, canceled)
 	}
 	if u := tester.Untracked(); len(u) > 0 {
 		t.Fatalf("unexpected untracked reads: %v", u)

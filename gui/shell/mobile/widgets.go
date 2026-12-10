@@ -74,7 +74,7 @@ func TopBar(title string, leading, trailing func(), p design.Palette) myui.Eleme
 			myui.Text(title).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(16),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 				style.SingleLine(true),
 			)
@@ -162,7 +162,7 @@ func EmptyState(icon, message string, p design.Palette) myui.Element {
 			myui.Text(message).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
-				style.FontWeight(400),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted),
 			)
 		})

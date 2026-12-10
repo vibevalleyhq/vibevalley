@@ -32,7 +32,7 @@ flowchart LR
 
 ## 模型和不变量
 
-- **统一 `AgentSession`**：工单（`Board`）、私聊（`Direct`）、工作区直连（`User`）与常驻主助手（`Daemon`，无目录）共用 `Session` 与 `session.*`/`session.watch`，零平行进程管理器；仅工单会话占并发槽位（全空间 6、单仓库 3、静默 240 s）、进收件箱与农场。
+- **统一 `AgentSession` 与逻辑项目归属**：工单（`Board`）、逻辑项目（`Project`，支持 `0..N` 个可选 `Repository` 载体与零仓库会话）、私聊（`Direct`）、工作区直连（`User`）与常驻主助手（`Daemon`，无目录）共用 `Session` 与 `session.*`/`session.watch`，零平行进程管理器；仅工单会话占并发槽位（全空间 6、单仓库 3、静默 240 s）、进收件箱与农场。
 - **统一持久收件箱**：所有频道投递、会话输入与 `PassiveContext` 统一落入 `session_inbox`，按 `idempotency_key` 去重、删消息按 `source_message_id` 同事务撤回；运行中插话，歇着开新轮。
 - **只读与权限隔离**：只读审查与只读协作者以 `Plan` 禁写模式运行且不占并发槽；本地工单默认 `Bypass`（但 `ExitPlanMode`/`AskUserQuestion`/`InteractionRequested` 永不自动放行）；强隔离路由至 `RemoteMachine` / `SandboxMachine`。
 - **统一落库与崩溃对账**：`session`/`session_run`/`session_inbox`/`session_event` 共用单调序号；重启将外部在途轮次记 `interrupted` 并标 `needsReconciliation`（主动叫停不标）。

@@ -18,7 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/storage"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // CallerPrincipalKind identifies how a caller authenticated at the gateway boundary.

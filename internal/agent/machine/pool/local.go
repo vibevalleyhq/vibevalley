@@ -4,7 +4,7 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 // LocalRuntimeProvider provides the list/lookup of in-process OAR runtimes

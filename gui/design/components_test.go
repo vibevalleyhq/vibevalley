@@ -176,14 +176,12 @@ func TestPrimitivesRenderAndInteract(t *testing.T) {
 				clicks++
 			})
 			design.IconButton("settings", "Settings", true, p)
-			design.IconButtonDanger("delete", "Delete", p)
 			design.CompactIconButton("check", "Approve", design.CompactToneAccent, p)
-			design.IconCaretButton("open", "Open in editor", false, p)
 			design.IconToggleButton("sidebar", 14, "Toggle sidebar", true, p)
 			design.TextField(query, "Enter text", p)
 			design.SearchField(query, "Search...", p)
 			myui.Row().Style(style.Gap(6)).Children(func() {
-				design.PillBadge("Go", p)
+				design.Tag("Go", design.TagToneNeutral, p)
 				design.Tag("Ready", design.TagToneOk, p)
 				design.StatusDot(8, p.Leaf)
 				design.AvatarChip("VV", 24, p.Accent, p.OnAccent)

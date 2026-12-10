@@ -123,7 +123,7 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 					style.MinWidth(0),
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 				).Label(testID + "-title")
 
@@ -146,7 +146,7 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 								Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11),
-									style.FontWeight(500),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(iconColor),
 									style.SingleLine(true),
 								)
@@ -184,14 +184,14 @@ func GitHubCard(p design.Palette, props GitHubCardProps) {
 									myui.Textf("+%d", addCount).Style(
 										style.Font(design.DefaultTypography.Mono),
 										style.FontSize(11),
-										style.FontWeight(500),
+										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(p.OkInk),
 										style.SingleLine(true),
 									)
 									myui.Textf("-%d", delCount).Style(
 										style.Font(design.DefaultTypography.Mono),
 										style.FontSize(11),
-										style.FontWeight(500),
+										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(p.Berry),
 										style.SingleLine(true),
 									)

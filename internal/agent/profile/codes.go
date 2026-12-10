@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
+
+	"github.com/goccy/go-yaml"
 )
 
 // WorkerRoleAvatars is the deterministic Papertrails avatar pool matching crates/agent.
@@ -212,16 +214,24 @@ func ValidSkillID(id string) bool {
 	return true
 }
 
+type skillFrontMatterOut struct {
+	Name        string `yaml:"name"`
+	Description string `yaml:"description,omitempty"`
+}
+
 // FormatSkillMarkdown renders a skill into YAML front-matter + Markdown body.
 func FormatSkillMarkdown(name, description, body string) string {
+	rawYAML, err := yaml.Marshal(skillFrontMatterOut{
+		Name:        strings.TrimSpace(name),
+		Description: strings.TrimSpace(description),
+	})
+	if err != nil {
+		rawYAML = []byte("name: \"\"\n")
+	}
 	var b strings.Builder
 	b.WriteString("---\n")
-	b.WriteString("name: ")
-	b.WriteString(yamlScalar(name))
-	b.WriteByte('\n')
-	if strings.TrimSpace(description) != "" {
-		b.WriteString("description: ")
-		b.WriteString(yamlScalar(description))
+	b.Write(rawYAML)
+	if len(rawYAML) > 0 && rawYAML[len(rawYAML)-1] != '\n' {
 		b.WriteByte('\n')
 	}
 	b.WriteString("---\n\n")
@@ -230,32 +240,4 @@ func FormatSkillMarkdown(name, description, body string) string {
 		b.WriteByte('\n')
 	}
 	return b.String()
-}
-
-func yamlScalar(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if strings.Contains(trimmed, "\n") {
-		lines := strings.Split(trimmed, "\n")
-		for i, l := range lines {
-			lines[i] = "  " + l
-		}
-		return "|\n" + strings.Join(lines, "\n")
-	}
-	if trimmed == "" {
-		return `""`
-	}
-	first := trimmed[0]
-	needsQuotes := strings.ContainsAny(trimmed, ":#") ||
-		first == '>' || first == '|' || first == '-' || first == '[' || first == '{' ||
-		first == '"' || first == '\'' || first == '*' || first == '&' || first == '!'
-	if !needsQuotes {
-		return trimmed
-	}
-	if !strings.Contains(trimmed, `"`) {
-		return `"` + trimmed + `"`
-	}
-	if !strings.Contains(trimmed, "'") {
-		return "'" + trimmed + "'"
-	}
-	return `"` + strings.ReplaceAll(trimmed, `"`, "") + `"`
 }

@@ -206,15 +206,19 @@ func checkTypographySSOT(pkg *packages.Package, file *ast.File, rel string, impo
 			case "FontWeight":
 				if len(node.Args) > 0 {
 					if lit, ok := node.Args[0].(*ast.BasicLit); ok && lit.Kind == token.INT {
-						if w, err := strconv.Atoi(lit.Value); err == nil && w >= 700 {
+						if w, err := strconv.Atoi(lit.Value); err == nil {
 							if !allowLines.allows(line, "font-weight") {
+								msg := fmt.Sprintf("raw style.FontWeight(%d) bypasses design typography tokens", w)
+								if w >= 700 {
+									msg = fmt.Sprintf("style.FontWeight(%d) exceeds desktop chrome cap (600)", w)
+								}
 								report.Violations = append(report.Violations, Violation{
 									Rule:    "ui-typography-ssot",
 									Package: pkg.PkgPath,
 									File:    rel,
 									Line:    line,
-									Message: fmt.Sprintf("style.FontWeight(%d) exceeds desktop chrome cap (600)", w),
-									Fix:     "Use 400/500/600 (or annotate //ward:allow font-weight for ANSI terminal bold).",
+									Message: msg,
+									Fix:     "Use design.Text/Ellipsis or design.FontWeightRegular/Medium/Semibold (or //ward:allow font-weight).",
 								})
 							}
 						}
@@ -360,7 +364,7 @@ func checkRenderBody(pkg *packages.Package, body *ast.BlockStmt, rel string, imp
 									Fix:     "Read filesystem state asynchronously off the UI thread.",
 								})
 							}
-						case strings.HasSuffix(impPath, "/kit/vfs") && fun.Sel.Name == "Walk":
+						case strings.HasSuffix(impPath, "/pkg/vfs") && fun.Sel.Name == "Walk":
 							if !allowLines.allows(line, "sync-io-in-render") {
 								report.Violations = append(report.Violations, Violation{
 									Rule:    "no-sync-io-in-render",
@@ -592,7 +596,7 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 			imp == "github.com/egoist/mygo/plugins/updater" || strings.HasPrefix(imp, "github.com/egoist/mygo/plugins/updater/") ||
 			(isLocal && (isDesktopGUIPkg(impRel) || isPkgOrSub(impRel, "internal/server") ||
 				isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/cli") ||
-				isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db"))) {
+				isPkgOrSub(impRel, "pkg/oar") || isPkgOrSub(impRel, "pkg/db"))) {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
@@ -686,6 +690,23 @@ func checkGUIPackageImports(pkg *packages.Package, rp, imp, impRel string, isLoc
 				Message: fmt.Sprintf("gui/components package %q must not import %q", rp, impRel),
 				Fix:     "Keep gui/components/* Run-Once & reactive (Signals/Memos/Callbacks) with no dependency on pages, shell, state, host, bridge, or vdp.",
 			})
+		}
+		for _, pureComp := range []string{
+			"gui/components/charts",
+			"gui/components/chat",
+			"gui/components/git",
+			"gui/components/rich",
+			"gui/components/sharecard",
+			"gui/components/workspace",
+		} {
+			if isPkgOrSub(rp, pureComp) && strings.HasPrefix(impRel, "internal/") {
+				report.Violations = append(report.Violations, Violation{
+					Rule:    "gui-components-zero-wire",
+					Package: pkg.PkgPath,
+					Message: fmt.Sprintf("pure UI component package %q must not import %q", rp, impRel),
+					Fix:     "Pass plain primitive Props/Callbacks into gui/components/* instead of coupling UI components to internal/* or wire packages.",
+				})
+			}
 		}
 		return
 	}

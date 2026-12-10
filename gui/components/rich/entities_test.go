@@ -10,21 +10,19 @@ import (
 	"strings"
 	"testing"
 	"vibevalley.dev/vibevalley/locales"
-
-	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/markdown"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 func TestIssueChipTruncationAndDirectoryRevision(t *testing.T) {
 	long := IssueChip{
-		Status: protocol.IssueStatusTodo,
+		Status: "todo",
 		Title:  "网关 OAuth2 PKCE 令牌轮换与多租户隔离",
 	}
 	if got := long.ShortTitle(); got != "网关 OAuth2 PKCE 令牌轮…" {
 		t.Fatalf("long ShortTitle = %q", got)
 	}
 	short := IssueChip{
-		Status: protocol.IssueStatusDone,
+		Status: "done",
 		Title:  " Fix login ",
 	}
 	if got := short.ShortTitle(); got != "Fix login" {
@@ -32,23 +30,23 @@ func TestIssueChipTruncationAndDirectoryRevision(t *testing.T) {
 	}
 
 	dir := NewIssueDirectory()
-	iss := protocol.Issue{
+	iss := IssueEntry{
 		Number: 7,
 		Title:  "Fix login timeout",
-		Status: protocol.IssueStatusInProgress,
+		Status: "in_progress",
 	}
-	r1 := dir.Set([]protocol.Issue{iss})
+	r1 := dir.Set([]IssueEntry{iss})
 	if r1 != 1 {
 		t.Fatalf("expected rev 1, got %d", r1)
 	}
-	if r2 := dir.Set([]protocol.Issue{iss}); r2 != r1 {
+	if r2 := dir.Set([]IssueEntry{iss}); r2 != r1 {
 		t.Fatalf("expected unchanged revision %d, got %d", r1, r2)
 	}
 	chip, ok := dir.Chip(7)
-	if !ok || chip.Status != protocol.IssueStatusInProgress || chip.Title != "Fix login timeout" {
+	if !ok || chip.Status != "in_progress" || chip.Title != "Fix login timeout" {
 		t.Fatalf("unexpected chip lookup: %+v, %v", chip, ok)
 	}
-	if chip.Tone() != protocol.IssueStatusToneWater {
+	if chip.Tone() != IssueStatusToneWater {
 		t.Fatalf("expected water tone for in_progress, got %q", chip.Tone())
 	}
 	if _, ok := dir.Chip(8); ok {

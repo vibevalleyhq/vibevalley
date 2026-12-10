@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 type stubProfileHost struct {

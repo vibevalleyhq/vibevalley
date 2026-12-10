@@ -173,7 +173,7 @@ func renderNotesMediaDocBlock(p design.Palette, s *shell.Shell, st *Page, noteID
 		OnClick(func() { beginEdit(cur.ID, capTxt) }).
 		Children(func() {
 			design.Icon("media", 14, p.Accent)
-			myui.Text(src+" "+capTxt).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+			design.Text(src+" "+capTxt, design.RoleMuted, p, style.TextColor(p.Ink))
 		})
 }
 
@@ -194,7 +194,7 @@ func renderNotesMediaFilesTabUX(p design.Palette, s *shell.Shell, st *Page, note
 			}
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10), style.Gap(8), style.Align(style.Center), style.Radius(design.DefaultRadii.LG), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
 				design.Icon("image", 14, p.Accent)
-				myui.Text(cur.Name+" · "+cur.AssetPath).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
+				design.Text(cur.Name+" · "+cur.AssetPath, design.RoleCode, p)
 			})
 		}
 	})
@@ -215,13 +215,13 @@ func renderBrokenImagePlaceholderCard(p design.Palette, s *shell.Shell, st *Page
 				design.Icon("image", 18, p.WarnInk)
 			})
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Text(title, design.RoleBody, p)
 				sub := reason
 				if caption != "" {
 					sub = caption + " · " + reason
 				}
-				myui.Text(sub).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
-				myui.Text(nfTruncateRunes(pathDisp, 56)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
+				design.Text(sub, design.RoleCaption, p, style.TextColor(p.Muted))
+				design.Text(nfTruncateRunes(pathDisp, 56), design.RoleCode, p, style.TextColor(p.Faint), style.SingleLine(true))
 			})
 		})
 		myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -401,31 +401,36 @@ func renderNotesBacklinksPill(p design.Palette, s *shell.Shell, st *Page, links 
 			label = fmt.Sprintf("被 %d 个对话引用", sessCount)
 		}
 	}
-	myui.ButtonBase().Label("notes-backlinks-pill").
+	pillBtn := myui.ButtonBase().Label("notes-backlinks-pill").
 		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(8), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer), style.NoShrink(true)).
 		OnClick(func() {
 			if len(links) == 1 {
 				st.navigateToNoteBacklink(s, links[0])
 				return
 			}
+			next := !st.backlinksSig.Peek()
 			st.mu.Lock()
-			st.uxLocked().BacklinksOpen = !st.uxLocked().BacklinksOpen
+			st.uxLocked().BacklinksOpen = next
 			st.MoreMenuOpen = false
 			st.mu.Unlock()
-			st.bumpChrome(s)
+			st.moreMenuSig.Set(false)
+			st.backlinksSig.Set(next)
 		}).
 		Children(func() {
 			design.Icon("link", 11.5, p.Accent)
-			myui.Text(label).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+			design.Text(label, design.RoleCaption, p, style.TextColor(p.Ink), style.SingleLine(true))
 		})
+	endPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+	design.Popover(pillBtn, st.backlinksSig, design.PopoverOptions{Width: 280, Placement: &endPlace}, func() {
+		renderNotesBacklinksPopoverItems(p, s, st, links)
+	}, p)
 }
 
-func renderNotesBacklinksPopover(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry) {
-	links := st.resolveNoteBacklinks(s, activeEntry.ID, activeEntry.Title)
+func renderNotesBacklinksPopoverItems(p design.Palette, s *shell.Shell, st *Page, links []noteBacklinkItem) {
 	if len(links) == 0 {
 		return
 	}
-	myui.Row().Label("notes-backlinks-popover").Style(style.Padding(8, 16), style.Gap(6), style.Wrap(true), style.Align(style.Center), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
+	myui.Column().Label("notes-backlinks-popover").Style(style.Width(style.Percent(100)), style.Padding(4), style.Gap(4)).Children(func() {
 		for i, ln := range links {
 			cur := ln
 			ic, pfx := "issues", "#"
@@ -434,9 +439,13 @@ func renderNotesBacklinksPopover(p design.Palette, s *shell.Shell, st *Page, act
 			} else if cur.Number > 0 {
 				pfx = fmt.Sprintf("#%d ", cur.Number)
 			}
-			design.ActionButtonWithIcon(ic, pfx+nfTruncateRunes(cur.Title, 28), design.ButtonSecondary, p).
+			design.ActionButtonWithIcon(ic, pfx+nfTruncateRunes(cur.Title, 28), design.ButtonGhost, p).
 				Label(fmt.Sprintf("notes-backlink-item-%d", i)).
-				OnClick(func() { st.navigateToNoteBacklink(s, cur) })
+				Style(style.Width(style.Percent(100)), style.Justify(style.Start)).
+				OnClick(func() {
+					st.backlinksSig.Set(false)
+					st.navigateToNoteBacklink(s, cur)
+				})
 		}
 	})
 }

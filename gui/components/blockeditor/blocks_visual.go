@@ -11,9 +11,9 @@ import (
 	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/chart"
-	"vibevalley.dev/vibevalley/kit/dolly"
-	"vibevalley.dev/vibevalley/kit/gfx"
+	"vibevalley.dev/vibevalley/pkg/chart"
+	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/gfx"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -89,7 +89,7 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 						myui.Text(title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					})
@@ -183,7 +183,7 @@ func renderDiagramBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 					myui.Text(strings.TrimSpace(*dg.Title)).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 					if !ctx.ReadOnly {
@@ -305,7 +305,7 @@ func renderMathBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 						myui.Text(formatMathDisplay(expr)).Style(
 							style.Font(design.DefaultTypography.Mono),
 							style.FontSize(fontSize),
-							style.FontWeight(500),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
 						)
 					})
@@ -376,13 +376,13 @@ func renderKpiBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 						myui.Text(it.Label).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11.5),
-							style.FontWeight(500),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Muted),
 						)
 						myui.Text(it.Value).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(22),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightSemibold),
 							style.TextColor(p.Ink),
 						)
 						if it.Delta != nil && strings.TrimSpace(*it.Delta) != "" {
@@ -395,7 +395,7 @@ func renderKpiBlock(p design.Palette, _ *DocContext, blk protocol.DocBlock) {
 								myui.Text(strings.TrimSpace(*it.Delta)).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(11),
-									style.FontWeight(600),
+									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(toneColor),
 								)
 							})
@@ -431,7 +431,7 @@ func renderCompareBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 				myui.Text(title).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(13),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
 				)
 				if len(pins) > 0 {
@@ -522,7 +522,7 @@ func renderSvgArtifactBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 						myui.Text(title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					})
@@ -624,7 +624,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 						myui.Text(title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 						if ms.DurationSecs != nil {

@@ -38,4 +38,4 @@ go run ./cmd/ward docs
 ## 4. 验算与门禁咬合
 
 1. 给出 Before/After 依赖图与量化对比（文件数、热点行数、公开符号数）。
-2. 运行 `just check && go run ./cmd/ward docs && just build` 确认全部门禁咬合通过，并按需补跑 [vv-acceptance](../vv-acceptance/SKILL.md)。
+2. 运行 `make check && go run ./cmd/ward docs && make build` 确认全部门禁咬合通过，并按需补跑 [vv-acceptance](../vv-acceptance/SKILL.md)。

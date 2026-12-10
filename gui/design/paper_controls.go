@@ -121,7 +121,7 @@ func Segmented(selected *myui.Signal[int], options []SegmentedOption, block bool
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeSM.Size),
 					style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-					style.FontWeight(FontWeightMedium),
+					style.FontWeight(FontWeightRegular),
 					style.TextColor(func() style.Color {
 						if isSel.Is(i) {
 							return p.Ink
@@ -135,7 +135,7 @@ func Segmented(selected *myui.Signal[int], options []SegmentedOption, block bool
 						style.Font(DefaultTypography.Sans),
 						style.FontSize(DefaultTypography.Size2XS.Size),
 						style.LineHeight(DefaultTypography.Size2XS.LineHeight),
-						style.FontWeight(FontWeightMedium),
+						style.FontWeight(FontWeightRegular),
 						style.FontFeatures("tnum"),
 						style.TextColor(func() style.Color {
 							if isSel.Is(i) {
@@ -212,7 +212,7 @@ func Tabs(selected *myui.Signal[int], items []TabItem, variant TabVariant, p Pal
 					style.Font(DefaultTypography.Sans),
 					style.FontSize(DefaultTypography.SizeSM.Size),
 					style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-					style.FontWeight(FontWeightMedium),
+					style.FontWeight(FontWeightRegular),
 					style.TextColor(func() style.Color {
 						if isSel.Is(i) {
 							return p.Ink
@@ -226,7 +226,7 @@ func Tabs(selected *myui.Signal[int], items []TabItem, variant TabVariant, p Pal
 						style.Font(DefaultTypography.Sans),
 						style.FontSize(DefaultTypography.Size2XS.Size),
 						style.LineHeight(DefaultTypography.Size2XS.LineHeight),
-						style.FontWeight(FontWeightMedium),
+						style.FontWeight(FontWeightRegular),
 						style.FontFeatures("tnum"),
 						style.TextColor(func() style.Color {
 							if isSel.Is(i) {

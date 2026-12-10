@@ -10,8 +10,8 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/canvas"
-	"vibevalley.dev/vibevalley/kit/genui"
+	"vibevalley.dev/vibevalley/pkg/canvas"
+	"vibevalley.dev/vibevalley/pkg/genui"
 )
 
 // VvGenUiActionEvent is emitted when an interactive control inside VvGenUi mutates state.
@@ -275,7 +275,7 @@ func VvGenUi(p design.Palette, props VvGenUiProps) myui.Element {
 							myui.Text(*resolved.Title).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(15),
-								style.FontWeight(600),
+								style.FontWeight(design.FontWeightMedium),
 								style.TextColor(p.Ink),
 							)
 						}
@@ -395,7 +395,7 @@ func renderGenUINode(
 						myui.Text(*k.Title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(13.5),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 					}
@@ -498,7 +498,7 @@ func renderGenUINode(
 			myui.Text(k.ValueText).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(18),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightSemibold),
 				style.TextColor(p.Ink),
 			)
 			if k.Delta != nil && *k.Delta != "" {
@@ -521,7 +521,7 @@ func renderGenUINode(
 			myui.Text(k.Label).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(11.5),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg),
 				style.NoWrap(true),
 			)
@@ -551,7 +551,7 @@ func renderGenUINode(
 				myui.Text(pct).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11.5),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Ink),
 					style.NoWrap(true),
 				)
@@ -581,7 +581,7 @@ func renderGenUINode(
 					myui.Text(*k.Title).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12.5),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(titleFG),
 					)
 				}
@@ -608,7 +608,7 @@ func renderGenUINode(
 						style.TextAlign(genUITextAlign(col.Align)),
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 				}
@@ -666,7 +666,7 @@ func renderGenUINode(
 					myui.Text(displayVal).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Muted),
 						style.NoWrap(true),
 					)
@@ -750,7 +750,7 @@ func renderGenUINode(
 }
 
 func renderCanvasBlock(p design.Palette, data string, width float32) {
-	cv, err := canvas.ParseCanvas([]byte(data))
+	doc, err := canvas.ParseAnyBoardJSON([]byte(data))
 	if err != nil {
 		myui.Textf("Canvas error: %v", err).Style(
 			style.Font(design.DefaultTypography.Sans),
@@ -759,7 +759,7 @@ func renderCanvasBlock(p design.Palette, data string, width float32) {
 		)
 		return
 	}
-	svg := canvas.RenderSVGDefault(cv)
+	svg := canvas.ExportSVG(&doc, p.Dark)
 	renderSVGCard(p, svg, width, 240, "Canvas")
 }
 

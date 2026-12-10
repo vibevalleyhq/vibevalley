@@ -421,13 +421,7 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 												ex.scrollState.ScrollTo(0, math.MaxFloat32)
 											}).
 											Children(func() {
-												myui.Text(lbl).Style(
-													style.Font(design.DefaultTypography.Sans),
-													style.FontSize(11.5),
-													style.FontWeight(500),
-													style.TextColor(p.Ink),
-													style.SingleLine(true),
-												)
+												design.Text(lbl, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 												design.Icon("moveDown", 11, p.Muted)
 											})
 									})
@@ -467,31 +461,12 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 				style.Align(style.Center),
 				style.Justify(style.Center),
 			).Children(func() {
-				myui.Text("#").Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.WarnInk),
-					style.SingleLine(true),
-				)
+				design.Text("#", design.RoleMuted, p, style.TextColor(p.WarnInk), style.SingleLine(true))
 			})
 		}
-		myui.Text(displayName).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(13),
-			style.FontWeight(600),
-			style.TextColor(p.Ink),
-			style.SingleLine(true),
-		)
+		design.Text(displayName, design.RoleHeading, p, style.SingleLine(true))
 		if aboutLine != "" {
-			design.EllipsisText(aboutLine,
-				style.Grow(1),
-				style.MinWidth(0),
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(400),
-				style.TextColor(p.Muted),
-			)
+			design.Ellipsis(aboutLine, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
 		}
 	}, func() {
 		// Mode pills: 频道 / 工单 / 定时任务
@@ -535,13 +510,7 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 				s.Bump()
 			}).Children(func() {
 				design.Icon(tb.icon, 12.5, fg)
-				myui.Text(tb.label).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(fg),
-					style.SingleLine(true),
-				)
+				design.Text(tb.label, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
 			})
 		}
 
@@ -691,10 +660,10 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 					style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
 			}
 			if previewDelInfo != "" {
-				myui.Text(previewDelInfo).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Berry))
+				design.Text(previewDelInfo, design.RoleMuted, p, style.TextColor(p.Berry))
 			}
 			if statusNotice != "" {
-				myui.Text(statusNotice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Accent))
+				design.Text(statusNotice, design.RoleMuted, p, style.TextColor(p.Accent))
 			}
 		})
 	}

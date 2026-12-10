@@ -221,22 +221,23 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 		impRel := relPkg(imp, modPrefix)
 		isLocal := modPrefix != "" && strings.HasPrefix(imp, modPrefix+"/")
 
-		// pkg/* packages are pure leaf schemas/migrations/generated code with zero upward imports.
+		// pkg/* packages are Ring 0 domain-agnostic foundation libraries with zero upward imports.
 		if isPkgOrSub(rp, "pkg") && isLocal && !isPkgOrSub(impRel, "pkg") {
 			report.Violations = append(report.Violations, Violation{
 				Rule:    "layer-dag",
 				Package: pkg.PkgPath,
-				Message: fmt.Sprintf("leaf pkg package %q must not import %q", rp, impRel),
-				Fix:     "Keep pkg/* free of dependencies on kit/*, internal/*, gui/*, or cmd/*.",
+				Message: fmt.Sprintf("Ring 0 pkg package %q must not import product package %q", rp, impRel),
+				Fix:     "Keep pkg/* domain-agnostic with zero dependencies on internal/*, gui/*, or cmd/*.",
 			})
 		}
 
-		// pkg/db/** may only be imported by internal/store (server) or internal/store/client (client SQLite only).
-		if isLocal && isPkgOrSub(impRel, "pkg/db") && !isPkgOrSub(rp, "pkg/db") {
+		// internal/store/{sqlite,postgres}/** may only be imported by internal/store (or internal/store/client for sqlite/client).
+		if isLocal && (isPkgOrSub(impRel, "internal/store/sqlite") || isPkgOrSub(impRel, "internal/store/postgres")) &&
+			!isPkgOrSub(rp, "internal/store/sqlite") && !isPkgOrSub(rp, "internal/store/postgres") {
 			allowed := false
 			if rp == "internal/store" {
 				allowed = true
-			} else if isPkgOrSub(rp, "internal/store/client") && isPkgOrSub(impRel, "pkg/db/sqlite/client") {
+			} else if isPkgOrSub(rp, "internal/store/client") && isPkgOrSub(impRel, "internal/store/sqlite/client") {
 				allowed = true
 			}
 			if !allowed {
@@ -249,39 +250,28 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
-		if strings.HasPrefix(rp, "kit/") {
-			if isLocal && (strings.HasPrefix(impRel, "pkg/") || strings.HasPrefix(impRel, "internal/") || strings.HasPrefix(impRel, "gui/") || strings.HasPrefix(impRel, "cmd/")) {
+		// Pure leaf packages: pkg/cache, pkg/audio, pkg/featureflags.
+		if isPkgOrSub(rp, "pkg/cache") || isPkgOrSub(rp, "pkg/audio") || isPkgOrSub(rp, "pkg/featureflags") {
+			if imp == "net/http" || imp == "database/sql" ||
+				(isLocal && (isPkgOrSub(impRel, "pkg/core") || isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net"))) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("Ring 0 kit package %q must not import product package %q", rp, impRel),
-					Fix:     "Keep kit/* domain-agnostic with zero dependencies on pkg/*, internal/*, gui/*, or cmd/*.",
+					Message: fmt.Sprintf("pure leaf package %q must not import %q", rp, imp),
+					Fix:     "Keep leaf pkg packages pure sync with zero runtime/HTTP/DB dependencies.",
 				})
 			}
 		}
 
-		// Pure leaf kits: kit/cache, kit/audio.
-		if isPkgOrSub(rp, "kit/cache") || isPkgOrSub(rp, "kit/audio") {
+		// pkg/core must stay below telemetry, db, net, http, sql.
+		if isPkgOrSub(rp, "pkg/core") {
 			if imp == "net/http" || imp == "database/sql" ||
-				(isLocal && (isPkgOrSub(impRel, "kit/core") || isPkgOrSub(impRel, "kit/db") || isPkgOrSub(impRel, "kit/net"))) {
+				(isLocal && (isPkgOrSub(impRel, "pkg/telemetry") || isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net"))) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("pure leaf kit %q must not import %q", rp, imp),
-					Fix:     "Keep leaf kit packages pure sync with zero runtime/HTTP/DB dependencies.",
-				})
-			}
-		}
-
-		// kit/core must stay below telemetry, db, net, http, sql.
-		if isPkgOrSub(rp, "kit/core") {
-			if imp == "net/http" || imp == "database/sql" ||
-				(isLocal && (isPkgOrSub(impRel, "kit/telemetry") || isPkgOrSub(impRel, "kit/db") || isPkgOrSub(impRel, "kit/net"))) {
-				report.Violations = append(report.Violations, Violation{
-					Rule:    "layer-dag",
-					Package: pkg.PkgPath,
-					Message: fmt.Sprintf("kit/core must not import %q", imp),
-					Fix:     "Keep kit/core below telemetry, net, and db layers.",
+					Message: fmt.Sprintf("pkg/core must not import %q", imp),
+					Fix:     "Keep pkg/core below telemetry, net, and db layers.",
 				})
 			}
 		}
@@ -289,7 +279,7 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 		// L0 pure packages: internal/protocol, internal/game, & internal/core.
 		if isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/game") || isPkgOrSub(rp, "internal/core") {
 			if imp == "net/http" || imp == "database/sql" || imp == "os/exec" ||
-				(isLocal && (isPkgOrSub(impRel, "kit/db") || isPkgOrSub(impRel, "kit/net") ||
+				(isLocal && (isPkgOrSub(impRel, "pkg/db") || isPkgOrSub(impRel, "pkg/net") ||
 					isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/server") ||
 					isPkgOrSub(impRel, "internal/note") || isPkgOrSub(impRel, "internal/media") ||
 					isPkgOrSub(impRel, "internal/agent") || isPkgOrSub(impRel, "internal/client") ||
@@ -358,6 +348,8 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
+		checkServerSvcIsolation(pkg.PkgPath, rp, impRel, isLocal, report)
+
 		// Headless clients (internal/cli, internal/client) must not import server store.
 		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client")) &&
 			isLocal && isPkgOrSub(impRel, "internal/store") {
@@ -373,7 +365,7 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 		if isPkgOrSub(rp, "internal/client") {
 			if isLocal && (isPkgOrSub(impRel, "internal/server") ||
 				isPkgOrSub(impRel, "internal/store") || isPkgOrSub(impRel, "internal/cli") ||
-				isPkgOrSub(impRel, "kit/oar") || isPkgOrSub(impRel, "kit/db")) {
+				isPkgOrSub(impRel, "pkg/oar") || isPkgOrSub(impRel, "pkg/db")) {
 				report.Violations = append(report.Violations, Violation{
 					Rule:    "layer-dag",
 					Package: pkg.PkgPath,
@@ -406,7 +398,7 @@ func isPkgOrSub(pkg, prefix string) bool {
 
 func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *GuardReport) {
 	rp := relPkg(pkg.PkgPath, modPrefix)
-	isDomainOrKit := strings.HasPrefix(rp, "internal/") || strings.HasPrefix(rp, "kit/")
+	isDomainOrKit := strings.HasPrefix(rp, "internal/") || strings.HasPrefix(rp, "pkg/")
 	isL0Pure := isPkgOrSub(rp, "internal/protocol") || isPkgOrSub(rp, "internal/game") || isPkgOrSub(rp, "internal/core")
 	isCLI := isPkgOrSub(rp, "cmd") || isPkgOrSub(rp, "internal/cli")
 
@@ -475,7 +467,7 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 							Package: pkg.PkgPath,
 							File:    rel,
 							Line:    line,
-							Message: "map[string]any / map[string]interface{} is forbidden inside internal/ and kit/ packages",
+							Message: "map[string]any / map[string]interface{} is forbidden inside internal/ and pkg/ packages",
 							Fix:     "Decode once at the boundary into a strongly typed struct.",
 						})
 					}
@@ -499,7 +491,7 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 						File:    rel,
 						Line:    line,
 						Message: "bare `go` statement bypasses TaskGroup cancellation and panic recovery",
-						Fix:     "Use kit/core.TaskGroup.Go(name, fn) instead.",
+						Fix:     "Use pkg/core.TaskGroup.Go(name, fn) instead.",
 					})
 				}
 
@@ -548,7 +540,7 @@ func checkPackageAST(pkg *packages.Package, root, modPrefix string, report *Guar
 							File:    rel,
 							Line:    line,
 							Message: fmt.Sprintf("bare %s.%s call in library package", impPath, sel.Sel.Name),
-							Fix:     "Use structured log/slog via kit/telemetry instead.",
+							Fix:     "Use structured log/slog via pkg/telemetry instead.",
 						})
 					}
 				}
@@ -691,8 +683,8 @@ func scanDiskBuildTaggedFiles(root string, patterns []string, cfg GuardConfig, r
 					})
 				}
 				isPGDriver := impPath == "github.com/jackc/pgx" || strings.HasPrefix(impPath, "github.com/jackc/pgx/")
-				isPGPkg := cfg.ModulePrefix != "" && !strings.HasPrefix(rel, "pkg/db/postgres/") &&
-					(impPath == cfg.ModulePrefix+"/pkg/db/postgres" || strings.HasPrefix(impPath, cfg.ModulePrefix+"/pkg/db/postgres/"))
+				isPGPkg := cfg.ModulePrefix != "" && !strings.HasPrefix(rel, "internal/store/postgres/") &&
+					(impPath == cfg.ModulePrefix+"/internal/store/postgres" || strings.HasPrefix(impPath, cfg.ModulePrefix+"/internal/store/postgres/"))
 				if isPGDriver || isPGPkg {
 					if !hasTeamChecked {
 						hasTeamTag = fileHasTeamBuildTag(path)

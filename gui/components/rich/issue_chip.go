@@ -10,16 +10,33 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
 // ShortTitleChars is the maximum number of runes shown in an issue chip before trailing off with an ellipsis.
 const ShortTitleChars = 18
 
+// IssueStatusTone maps an issue lifecycle status string onto a semantic palette tone.
+type IssueStatusTone string
+
+const (
+	IssueStatusToneFaint IssueStatusTone = "faint"
+	IssueStatusToneMuted IssueStatusTone = "muted"
+	IssueStatusToneWater IssueStatusTone = "water"
+	IssueStatusToneWheat IssueStatusTone = "wheat"
+	IssueStatusToneLeaf  IssueStatusTone = "leaf"
+)
+
+// IssueEntry is a primitive, protocol-agnostic summary of one issue for IssueDirectory.
+type IssueEntry struct {
+	Number int64
+	Title  string
+	Status string
+}
+
 // IssueChip holds the compact metadata rendered for an inline `#N` issue reference.
 type IssueChip struct {
-	Status protocol.IssueStatus
+	Status string
 	Title  string
 }
 
@@ -35,30 +52,36 @@ func (c IssueChip) ShortTitle() string {
 }
 
 // Tone returns the semantic IssueStatusTone for this chip's status.
-func (c IssueChip) Tone() protocol.IssueStatusTone {
+func (c IssueChip) Tone() IssueStatusTone {
 	return IssueStatusToneOf(c.Status)
 }
 
-// IssueStatusToneOf returns the semantic tone for an IssueStatus.
-func IssueStatusToneOf(status protocol.IssueStatus) protocol.IssueStatusTone {
-	for _, spec := range protocol.AllIssueStatusSpecs() {
-		if spec.Status == status {
-			return spec.Tone
-		}
+// IssueStatusToneOf returns the semantic tone for any issue status string.
+func IssueStatusToneOf[S ~string](status S) IssueStatusTone {
+	switch string(status) {
+	case "todo":
+		return IssueStatusToneMuted
+	case "in_progress":
+		return IssueStatusToneWater
+	case "in_review":
+		return IssueStatusToneWheat
+	case "done":
+		return IssueStatusToneLeaf
+	default:
+		return IssueStatusToneFaint
 	}
-	return protocol.IssueStatusToneFaint
 }
 
 // IssueStatusColor maps an IssueStatusTone to a palette color.
-func IssueStatusColor(tone protocol.IssueStatusTone, p design.Palette) style.Color {
+func IssueStatusColor(tone IssueStatusTone, p design.Palette) style.Color {
 	switch tone {
-	case protocol.IssueStatusToneMuted:
+	case IssueStatusToneMuted:
 		return p.Muted
-	case protocol.IssueStatusToneWater:
+	case IssueStatusToneWater:
 		return p.Water
-	case protocol.IssueStatusToneWheat:
+	case IssueStatusToneWheat:
 		return p.Wheat
-	case protocol.IssueStatusToneLeaf:
+	case IssueStatusToneLeaf:
 		return p.Leaf
 	default:
 		return p.Faint
@@ -80,11 +103,11 @@ func NewIssueDirectory() *IssueDirectory {
 	}
 }
 
-// Set replaces the directory contents from issues and returns the current revision
+// Set replaces the directory contents from entries and returns the current revision
 // (unchanged when the chip map is identical).
-func (d *IssueDirectory) Set(issues []protocol.Issue) uint32 {
-	next := make(map[uint32]IssueChip, len(issues))
-	for _, iss := range issues {
+func (d *IssueDirectory) Set(entries []IssueEntry) uint32 {
+	next := make(map[uint32]IssueChip, len(entries))
+	for _, iss := range entries {
 		if iss.Number < 0 || iss.Number > int64(^uint32(0)) {
 			continue
 		}
@@ -120,8 +143,8 @@ func (d *IssueDirectory) Chip(number uint32) (IssueChip, bool) {
 var defaultIssueDirectory = NewIssueDirectory()
 
 // SetIssueDirectory replaces the global issue chip directory and returns its revision.
-func SetIssueDirectory(issues []protocol.Issue) uint32 {
-	return defaultIssueDirectory.Set(issues)
+func SetIssueDirectory(entries []IssueEntry) uint32 {
+	return defaultIssueDirectory.Set(entries)
 }
 
 // IssueDirectoryRevision returns the global issue directory revision.
@@ -134,22 +157,22 @@ func LookupIssueChip(number uint32) (IssueChip, bool) {
 	return defaultIssueDirectory.Chip(number)
 }
 
-func issueStatusLabel(st protocol.IssueStatus) string {
+func issueStatusLabel(st string) string {
 	switch st {
-	case protocol.IssueStatusBacklog:
+	case "backlog":
 		return locales.SharedStatusBacklog()
-	case protocol.IssueStatusTodo:
+	case "todo":
 		return locales.SharedStatusTodo()
-	case protocol.IssueStatusInProgress:
+	case "in_progress":
 		return locales.SharedStatusInProgress()
-	case protocol.IssueStatusInReview:
+	case "in_review":
 		return locales.SharedStatusInReview()
-	case protocol.IssueStatusDone:
+	case "done":
 		return locales.SharedStatusDone()
-	case protocol.IssueStatusCanceled:
+	case "canceled":
 		return locales.SharedStatusCanceled()
 	default:
-		return string(st)
+		return st
 	}
 }
 
@@ -217,7 +240,7 @@ func RenderIssueChip(
 		myui.Text(labelText).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(design.DefaultTypography.SizeXS.Size),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Ink),
 			style.NoWrap(true),
 		)

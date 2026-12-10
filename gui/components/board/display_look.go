@@ -172,7 +172,7 @@ func lookNotes(l BoardLook) []string {
 func lookRowLabel(p design.Palette, text string) {
 	myui.Text(text).Style(
 		style.Width(80), style.NoShrink(true),
-		style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500),
+		style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
 		style.TextColor(p.Muted), style.SingleLine(true))
 }
 
@@ -205,7 +205,7 @@ func lookChip(p design.Palette, testID, text string, active bool, onClick func()
 		OnClick(onClick).
 		Children(func() {
 			myui.Text(text).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500),
+				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
 				style.TextColor(fg), style.SingleLine(true))
 		})
 }
@@ -273,7 +273,7 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 			})
 
 			sectionRule()
-			myui.Text("Fields").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+			myui.Text("Fields").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			myui.Row().Label("look-fields").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(6)).Children(func() {
 				for _, k := range IssueFieldKeys {
 					key := k
@@ -284,7 +284,7 @@ func BoardLookPanel(p design.Palette, props BoardLookMenuProps) {
 			})
 
 			sectionRule()
-			myui.Text("Keys").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+			myui.Text("Keys").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 			myui.Row().Label("look-keys").Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
 				for _, k := range lookKeys {
 					hint := k
@@ -363,7 +363,7 @@ func OlderLink(p design.Palette, props OlderLinkProps) {
 		}).
 		Children(func() {
 			myui.Text(text).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500),
+				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
 				style.TextColor(p.Muted), style.Underline(true), style.SingleLine(true))
 		})
 }

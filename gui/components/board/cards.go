@@ -42,7 +42,7 @@ func DropGhost(p design.Palette, props DropGhostProps) {
 						myui.Textf("#%d", props.IssueNumber).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.FontWeight(500),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Muted),
 							style.SingleLine(true),
 						)
@@ -51,7 +51,7 @@ func DropGhost(p design.Palette, props DropGhostProps) {
 				myui.Text(props.ColumnTitle).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(11),
-					style.FontWeight(500),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.OkInk),
 					style.SingleLine(true),
 				)
@@ -60,7 +60,7 @@ func DropGhost(p design.Palette, props DropGhostProps) {
 				style.Width(style.Percent(100)),
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.LineHeight(1.46),
 				style.TextColor(p.Muted),
 				style.MaxLines(2),
@@ -135,7 +135,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 					myui.Textf("#%d", props.Number).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Faint),
 						style.SingleLine(true),
 					)
@@ -143,7 +143,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 						myui.Text("·").Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.FontWeight(400),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Faint),
 							style.SingleLine(true),
 						)
@@ -151,7 +151,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 							style.MinWidth(0),
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(11),
-							style.FontWeight(400),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Faint),
 						)
 					}
@@ -168,7 +168,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 				style.MaxLines(2),
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
-				style.FontWeight(500),
+				style.FontWeight(design.FontWeightRegular),
 				style.LineHeight(1.46),
 				style.TextColor(p.Ink),
 			)
@@ -190,7 +190,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 							myui.Text(props.LiveChip.Label).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(11),
-								style.FontWeight(500),
+								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(props.LiveChip.Fg),
 								style.SingleLine(true),
 							)
@@ -205,7 +205,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 							myui.Text(props.DateLabel).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(11),
-								style.FontWeight(400),
+								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),
 							)
@@ -265,7 +265,7 @@ func IssueCard(p design.Palette, props IssueCardProps) {
 										myui.Text(props.StartLabel).Style(
 											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(10),
-											style.FontWeight(500),
+											style.FontWeight(design.FontWeightRegular),
 											style.TextColor(p.Ink),
 											style.SingleLine(true),
 										)
@@ -306,7 +306,7 @@ func cardSoftChip(text string, bg, border, fg style.Color, icon string, iconColo
 		myui.Text(text).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11),
-			style.FontWeight(400),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(fg),
 			style.SingleLine(true),
 		)

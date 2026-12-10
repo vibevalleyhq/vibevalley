@@ -32,7 +32,7 @@ import (
 	"vibevalley.dev/vibevalley/internal/server"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // DesktopOptions configures a desktop workbench session.
@@ -184,6 +184,7 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 		}
 		win := app.Host.OpenMainWindow(cfg)
 		app.MainWindow.Store(win)
+		app.Shell.FlushPendingWake()
 		if win != nil && app.Menu != nil {
 			win.SetMenu(app.Menu)
 		}

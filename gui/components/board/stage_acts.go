@@ -190,7 +190,7 @@ func LiveHeroBanner(p design.Palette, props LiveHeroBannerProps) {
 				}
 				design.StatusDot(8, fg).Label(dotLabel)
 				myui.Column().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-					myui.Text(h.Title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+					myui.Text(h.Title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink), style.SingleLine(true))
 					if h.Sub != "" {
 						myui.Text(h.Sub).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
 					}
@@ -368,7 +368,7 @@ func IssueAskCard(p design.Palette, props IssueAskCardProps) {
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon(askIconOf(props.Tone), 15, fg)
-				myui.Text(props.Head).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				myui.Text(props.Head).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 				if props.SessionID != "" {
 					sid := props.SessionID
 					design.ActionButton(locales.ProjectsOpenTrajectory(), design.ButtonSecondary, p).Label("issue-ask-trajectory").OnClick(func() {

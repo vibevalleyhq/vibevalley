@@ -6,8 +6,8 @@ import (
 	"errors"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 // ErrInviteInvalid is returned when a team invite code is missing, revoked, expired, or exhausted.

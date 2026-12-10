@@ -541,35 +541,6 @@ func (i RuntimeSettingUpdateInput) MarshalJSON() ([]byte, error) {
 	return json.Marshal(cp)
 }
 
-type McpHostId string
-
-const (
-	McpHostIdAntigravity McpHostId = "antigravity"
-	McpHostIdClaude      McpHostId = "claude"
-	McpHostIdCodex       McpHostId = "codex"
-	McpHostIdCursor      McpHostId = "cursor"
-)
-
-var AllMcpHostIds = []McpHostId{
-	McpHostIdAntigravity,
-	McpHostIdClaude,
-	McpHostIdCodex,
-	McpHostIdCursor,
-}
-
-func ParseMcpHostId(s string) (McpHostId, bool) {
-	switch McpHostId(s) {
-	case McpHostIdAntigravity, McpHostIdClaude, McpHostIdCodex, McpHostIdCursor:
-		return McpHostId(s), true
-	default:
-		return "", false
-	}
-}
-
-func (h *McpHostId) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "McpHostId", ParseMcpHostId, h)
-}
-
 type McpTransportKind string
 
 const (

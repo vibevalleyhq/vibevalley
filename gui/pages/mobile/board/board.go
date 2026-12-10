@@ -173,12 +173,12 @@ func (sc *Screen) renderIssueCard(s *shell.Shell, iss protocol.Issue, p design.P
 						style.TextColor(p.Muted),
 					)
 				})
-				design.PillBadge(blocks.IssueStatusLabel(iss.Status), p)
+				design.Tag(blocks.IssueStatusLabel(iss.Status), design.TagToneNeutral, p)
 			})
 		myui.Text(iss.Title).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(14),
-			style.FontWeight(600),
+			style.FontWeight(design.FontWeightMedium),
 			style.TextColor(p.Ink),
 		)
 		if iss.Repo != nil && *iss.Repo != "" {
@@ -228,7 +228,7 @@ func (sc *Screen) renderIssueDetailSheet(s *shell.Shell, p design.Palette) {
 						myui.Text(iss.Title).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(17),
-							style.FontWeight(600),
+							style.FontWeight(design.FontWeightMedium),
 							style.TextColor(p.Ink),
 						)
 						// Metadata chips: Assignee, Start/Due dates, Tags
@@ -388,7 +388,7 @@ func (sc *Screen) renderIssueMetaChips(iss protocol.Issue, p design.Palette) {
 		if len(iss.Tags) > 0 {
 			myui.Row().Label("mobile-issue-tags").Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				for _, tg := range iss.Tags {
-					design.PillBadge(tg, p)
+					design.Tag(tg, design.TagToneNeutral, p)
 				}
 			})
 		}

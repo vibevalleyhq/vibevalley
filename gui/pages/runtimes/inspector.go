@@ -32,12 +32,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 				style.BorderWidth(0, 0, 1, 0),
 				style.BorderColor(p.Line),
 			).Children(func() {
-				myui.Text(locales.RuntimesRuntimeInspector()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-				)
+				design.Text(locales.RuntimesRuntimeInspector(), design.RoleMuted, p, style.TextColor(p.Ink))
 				design.IconButton("close", locales.RuntimesCloseInspector(), false, p).OnClick(func() {
 					st.mu.Lock()
 					st.inspectorOpen = false
@@ -52,16 +47,16 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 						if !rt.Support.Steer {
 							steerText = locales.RuntimesNoLiveSteering()
 						}
-						myui.Text(steerText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
+						design.Text(steerText, design.RoleMuted, p, style.TextColor(p.Ink))
 						procText := locales.RuntimesRunsInDedicatedSubprocess()
 						if rt.Support.InProcess {
 							procText = locales.RuntimesRunsInProcessInside()
 						}
-						myui.Text(procText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						design.Text(procText, design.RoleMuted, p)
 						if len(rt.Support.Capabilities) > 0 {
 							myui.Row().Style(style.Wrap(true), style.Gap(4)).Children(func() {
 								for _, capID := range rt.Support.Capabilities {
-									design.PillBadge(string(capID), p)
+									design.Tag(string(capID), design.TagToneNeutral, p)
 								}
 							})
 						}
@@ -76,11 +71,7 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 					renderRuntimeGroup("MCP", fmt.Sprintf("%d", len(servers)), nil, p, func() {
 						if len(servers) == 0 {
 							myui.Box().Style(style.Padding(12)).Children(func() {
-								myui.Text(locales.RuntimesNoMcpServersConfigured()).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.TextColor(p.Muted),
-								)
+								design.Text(locales.RuntimesNoMcpServersConfigured(), design.RoleMuted, p)
 							})
 						}
 						for i, srv := range servers {
@@ -90,9 +81,9 @@ func renderRuntimeInspector(s *shell.Shell, p design.Palette, st *Page, rt proto
 							}
 							myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 12, 10, 12), style.Gap(8), style.Align(style.Center)).Children(func() {
 								myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-									myui.Text(curSrv.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+									design.Text(curSrv.Name, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 									if curSrv.Description != "" {
-										myui.Text(curSrv.Description).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+										design.Text(curSrv.Description, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 									}
 								})
 								design.ToggleSwitch(curSrv.Enabled, "Toggle MCP "+curSrv.Name, func() {

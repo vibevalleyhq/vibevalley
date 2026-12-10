@@ -1,6 +1,7 @@
 package channels
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -40,13 +41,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 				style.BorderWidth(0, 0, 1, 0),
 				style.BorderColor(p.Line),
 			).Children(func() {
-				myui.Text(locales.ChannelsChannels()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(locales.ChannelsChannels(), design.RoleHeading, p, style.SingleLine(true))
 				myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 					myui.Dynamic(func() {
 						s.TrackRev()
@@ -207,12 +202,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 
 					myui.Column().Style(style.Padding(2, 8, 12, 8), style.Gap(2), style.Width(style.Percent(100))).Children(func() {
 						if len(visible) == 0 {
-							myui.Text(locales.ChannelsNoMatchingChannels()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Faint),
-								style.Padding(10),
-							)
+							design.Text(locales.ChannelsNoMatchingChannels(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(10))
 						}
 						if len(visible) > 24 {
 							listH := min(float32(len(visible))*36, 480)
@@ -262,14 +252,9 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 										chev = "next"
 									}
 									design.Icon(chev, 10, p.Faint)
-									myui.Text(locales.ChannelsLocalTeammates()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11.5),
-										style.FontWeight(500),
-										style.TextColor(p.Muted),
-									)
+									design.Text(locales.ChannelsLocalTeammates(), design.RoleMuted, p)
 								})
-								design.CountBadge(len(sessions), p)
+								design.CountPill(strconv.Itoa(len(sessions)), false, p)
 							})
 
 							if teammatesOpen {
@@ -282,14 +267,7 @@ func (pg *Page) renderChannelSidebar(s *shell.Shell, p design.Palette) {
 
 						if len(archived) > 0 {
 							myui.Box().Style(style.Height(8))
-							myui.Text(locales.ChannelsArchived()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(10.5),
-								style.FontWeight(500),
-								style.TextColor(p.Faint),
-								style.PaddingX(8),
-								style.PaddingY(4),
-							)
+							design.Text(locales.ChannelsArchived(), design.RoleCaption, p, style.PaddingX(8), style.PaddingY(4))
 							for _, ch := range archived {
 								pg.renderChannelListItem(s, p, ch, summary, mentionsByChannel[ch.Id], ch.Id == activeID)
 							}
@@ -336,11 +314,11 @@ func (pg *Page) renderChannelListItem(
 	}
 
 	bg := style.Transparent
-	nameWeight := style.Weight(500)
+	nameWeight := style.Weight(design.FontWeightRegular)
 	if selected {
 		bg = p.Selected
 	} else if unread > 0 {
-		nameWeight = style.Weight(600)
+		nameWeight = style.Weight(design.FontWeightMedium)
 	}
 
 	myui.ButtonBase().
@@ -348,7 +326,7 @@ func (pg *Page) renderChannelListItem(
 		Style(
 			style.Direction(style.Horizontal),
 			style.Width(style.Percent(100)),
-			style.Padding(7, 8, 7, 6),
+			style.Padding(7, 10, 7, 10),
 			style.Gap(10),
 			style.Align(style.Center),
 			style.Radius(design.DefaultRadii.MD),
@@ -360,13 +338,6 @@ func (pg *Page) renderChannelListItem(
 			pg.switchSelectedChannel(s, chID)
 		}).
 		Children(func() {
-			// Active 2x14px olive left accent bar (TSX ActiveBar)
-			barCol := style.Transparent
-			if selected {
-				barCol = p.Accent
-			}
-			myui.Box().Style(style.Width(2), style.Height(14), style.NoShrink(true), style.Radius(999), style.Background(barCol))
-
 			if ch.Type == protocol.ChannelTypeDirect {
 				design.AgentAvatar(display, "orchestrator", 36, p)
 			} else {
@@ -375,34 +346,17 @@ func (pg *Page) renderChannelListItem(
 
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6)).Children(func() {
-					design.EllipsisText(display,
+					design.Ellipsis(display, design.RoleBody, p,
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13),
 						style.FontWeight(nameWeight),
-						style.TextColor(p.Ink),
 					)
 					if timeLabel != "" {
-						myui.Text(timeLabel).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(400),
-							style.TextColor(p.Faint),
-							style.SingleLine(true),
-						)
+						design.Text(timeLabel, design.RoleCaption, p, style.SingleLine(true))
 					}
 				})
 				myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(6), style.Overflow(style.Clip)).Children(func() {
-					design.EllipsisText(preview,
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.FontWeight(400),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
+					design.Ellipsis(preview, design.RoleMuted, p, style.Grow(1), style.MinWidth(0))
 					if unread > 0 {
 						greenUnreadPill(int(unread), p)
 					}
@@ -436,30 +390,14 @@ func (pg *Page) renderOrchestratorSidebarRow(s *shell.Shell, p design.Palette, s
 		Children(func() {
 			design.AgentAvatar(locales.ChannelsOrchestrator(), "orchestrator", 32, p)
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Text(locales.ChannelsOrchestrator()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(locales.ChannelsOrchestrator(), design.RoleBody, p, style.SingleLine(true))
 				if pg.hasConfiguredAIProvider(s) {
 					myui.Row().Style(style.Align(style.Center), style.Gap(5)).Children(func() {
 						design.StatusDot(6, p.Leaf)
-						myui.Text(locales.ChannelsListening()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(locales.ChannelsListening(), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 					})
 				} else {
-					myui.Text(locales.ChannelsUnavailable()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(p.Faint),
-						style.SingleLine(true),
-					)
+					design.Text(locales.ChannelsUnavailable(), design.RoleCaption, p, style.SingleLine(true))
 				}
 			})
 		})
@@ -507,21 +445,10 @@ func (pg *Page) renderTeammateRow(s *shell.Shell, p design.Palette, sess protoco
 		Children(func() {
 			design.AgentAvatar(name, sub, 28, p)
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(1)).Children(func() {
-				myui.Text(name).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12.5),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(name, design.RoleBody, p, style.SingleLine(true))
 				myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 					design.StatusDot(5, dotCol)
-					myui.Text(sub+" · "+statusText).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
+					design.Text(sub+" · "+statusText, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 				})
 			})
 		})

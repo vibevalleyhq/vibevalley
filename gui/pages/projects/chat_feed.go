@@ -480,8 +480,8 @@ func renderChatAssistantMessage(
 		},
 		OnCompareDiff: func() {
 			if repo != nil {
-				pg.refreshRepoDiskState(repo)
 				pg.switchRightHubTab(s, RightTabChanges, false)
+				pg.scheduleRepoDiskRefresh(s, repo)
 			}
 		},
 		OnOpenFile: func(fp string) {

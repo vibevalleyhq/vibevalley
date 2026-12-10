@@ -9,7 +9,8 @@ import (
 	"unicode/utf8"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/canvas"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 const assetSentinelPrefix = "__vvAssetSha256:"
@@ -91,7 +92,7 @@ func upsertSingleFileInDoc(doc *CollabDoc, path, mime string, data []byte) error
 				return doc.Raw().EntrySetMeta(path, "projected", mime)
 			}
 		case BoardFilePath:
-			if parsedBoard, err := ParseCanvasBoard(text); err == nil {
+			if parsedBoard, err := canvas.ParseBoardJSON(text); err == nil {
 				if err := SyncCanvasFullIntoDoc(doc, &parsedBoard); err != nil {
 					return internalErr("collab sync canvas elements", err)
 				}
@@ -298,12 +299,12 @@ func ExtractNoteParsedLinks(noteID protocol.NoteId, title string, ty protocol.No
 		}
 	case protocol.NoteTypeCanvas:
 		if raw, ok := files[BoardFilePath]; ok && utf8.Valid(raw) {
-			if board, err := ParseCanvasBoard(string(raw)); err == nil {
+			if board, err := canvas.ParseBoardJSON(string(raw)); err == nil {
 				for i := range board.Elements {
 					el := &board.Elements[i]
 					links = append(links, ExtractMarkdownLinks(el.DisplayTitle())...)
-					if el.Body != "" {
-						links = append(links, ExtractMarkdownLinks(el.Body)...)
+					if s, ok := el.Kind.(*canvas.ShapeElement); ok && s.Body != "" {
+						links = append(links, ExtractMarkdownLinks(s.Body)...)
 					}
 				}
 			}
@@ -363,7 +364,7 @@ func projectSnapshotToFiles(noteType protocol.NoteType, snap crdt.DocSnapshot, e
 	}
 	if noteType == protocol.NoteTypeCanvas {
 		if board, ok := ProjectCanvasFromSnapshot(snap); ok {
-			if encoded, err := EncodeCanvasBoard(board); err == nil {
+			if encoded, err := canvas.EncodeBoardJSON(board); err == nil {
 				files[BoardFilePath] = []byte(encoded)
 			}
 		}

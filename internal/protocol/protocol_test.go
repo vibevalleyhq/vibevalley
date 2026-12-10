@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -127,9 +126,6 @@ func TestGoldenChannelMessagesAndChatWatch(t *testing.T) {
 	if err := json.Unmarshal(loadGolden(t, "chat_watch"), &cw); err != nil {
 		t.Fatal(err)
 	}
-	for i, d := range cw.Deltas {
-		assertRoundTripRaw[ChatProjectionDelta](t, "chat_watch.deltas["+string(rune('0'+i%10))+"]", d)
-	}
 	for i, ev := range cw.Events {
 		assertRoundTripRaw[SessionEvent](t, "chat_watch.events["+string(rune('0'+i%10))+"]", ev)
 	}
@@ -222,7 +218,6 @@ func TestGoldenStateFrameAndSlices(t *testing.T) {
 	assertRoundTripRaw[[]SessionView](t, "state_frame.sessions", frame.State.Sessions)
 	assertRoundTripRaw[[]CronView](t, "state_frame.crons", frame.State.Crons)
 	assertRoundTripRaw[[]InboxItem](t, "state_frame.inbox", frame.Inbox)
-	assertRoundTripRaw[[]AchievementStanding](t, "state_frame.achievements", frame.View["achievements"])
 
 	delete(frame.View, "achievements")
 	viewRaw := mustMarshal(t, frame.View)
@@ -371,13 +366,6 @@ func TestIssueRefAndStatusSpecs(t *testing.T) {
 	}
 	if _, ok := ParseIssueRef(" # "); ok {
 		t.Fatal("expected blank # to fail")
-	}
-	specs := AllIssueStatusSpecs()
-	if len(specs) != len(AllIssueStatuses) {
-		t.Fatalf("status specs len mismatch")
-	}
-	if !reflect.DeepEqual(IssueScopeActive.Statuses(), []IssueStatus{IssueStatusBacklog, IssueStatusTodo, IssueStatusInProgress, IssueStatusInReview}) {
-		t.Fatalf("unexpected active scope: %v", IssueScopeActive.Statuses())
 	}
 }
 

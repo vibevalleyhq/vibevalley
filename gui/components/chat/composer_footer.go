@@ -85,7 +85,7 @@ func renderComposerFooter(
 							Children(func() {
 								design.Icon(verboseIcon, 11, verboseFg)
 								myui.Show(func() bool { return tier() < 3 }, func() {
-									myui.Text(verboseLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(verboseFg), style.SingleLine(true))
+									design.Text(verboseLbl, design.RoleCaption, p, style.TextColor(verboseFg), style.SingleLine(true))
 								})
 							})
 

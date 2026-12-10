@@ -622,7 +622,7 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 										myui.Text(pageTitle).Style(
 											style.Font(design.DefaultTypography.Sans),
 											style.FontSize(design.DefaultTypography.SizeXS.Size),
-											style.FontWeight(design.FontWeightMedium),
+											style.FontWeight(design.FontWeightRegular),
 											style.TextColor(p.Accent),
 											style.Padding(2, 4),
 										)
@@ -633,7 +633,7 @@ func (s *Shell) renderShortcutsModal(p design.Palette) {
 									myui.Text(globalHeading).Style(
 										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(design.DefaultTypography.SizeXS.Size),
-										style.FontWeight(design.FontWeightMedium),
+										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(p.Muted),
 										style.Padding(2, 4),
 									)
@@ -692,7 +692,7 @@ func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
 						locales.ShellUpdateReady(),
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightMedium)),
+						style.FontWeight(style.Weight(design.FontWeightRegular)),
 						style.TextColor(p.OkInk),
 						style.MaxWidth(60),
 					)
@@ -720,7 +720,7 @@ func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
 						locales.ShellUpdateInstalling(),
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightMedium)),
+						style.FontWeight(style.Weight(design.FontWeightRegular)),
 						style.TextColor(p.Muted),
 						style.MaxWidth(60),
 					)
@@ -762,7 +762,7 @@ func (s *Shell) renderRailUpdateSlot(p design.Palette, compact bool) {
 						locales.ShellUpdateManual(),
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(design.DefaultTypography.Size2XS.Size),
-						style.FontWeight(style.Weight(design.FontWeightMedium)),
+						style.FontWeight(style.Weight(design.FontWeightRegular)),
 						style.TextColor(p.WarnInk),
 						style.MaxWidth(60),
 					)

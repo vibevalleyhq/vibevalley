@@ -2,6 +2,7 @@ package agents
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -218,13 +219,7 @@ func renderAgentsScrollBody(s *shell.Shell, p design.Palette, st *Page) {
 								}).
 								Children(func() {
 									design.Icon(toggleIcon, 11.5, p.Muted)
-									myui.Text(toggleLabel).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(400),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
+									design.Text(toggleLabel, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 								})
 						}
 
@@ -269,19 +264,13 @@ func renderAgentsToolbar(s *shell.Shell, p design.Palette, st *Page, roleFilter 
 		Children(func() {
 			// Left: 队友 | 全部 N / 主助手 1 / 执行角色 M
 			myui.Row().Style(style.NoShrink(true), style.Align(style.Center), style.Gap(10)).Children(func() {
-				myui.Text(locales.AgentsTeammates()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(14),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(locales.AgentsTeammates(), design.RoleHeading, p, style.SingleLine(true))
 				myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line))
-				design.SegmentedTabs([]design.LabeledSegment{
-					{ID: "all", Display: locales.CommonAll(), TestLabel: "Role All", Count: total},
-					{ID: "orchestrator", Display: locales.AgentsOrchestrators(), TestLabel: "Role Orchestrators", Count: orchCount},
-					{ID: "worker", Display: locales.AgentsWorkers(), TestLabel: "Role Workers", Count: workerCount},
-				}, roleFilter, false, func(next string) {
+				design.SegmentedControl([]design.SegmentedOption{
+					{ID: "all", Label: locales.CommonAll(), TestLabel: "Role All", Count: total},
+					{ID: "orchestrator", Label: locales.AgentsOrchestrators(), TestLabel: "Role Orchestrators", Count: orchCount},
+					{ID: "worker", Label: locales.AgentsWorkers(), TestLabel: "Role Workers", Count: workerCount},
+				}, roleFilter, func(next string) {
 					st.mu.Lock()
 					st.roleFilter = next
 					st.mu.Unlock()
@@ -336,13 +325,7 @@ func renderAgentsToolbar(s *shell.Shell, p design.Palette, st *Page, roleFilter 
 					}).
 					Children(func() {
 						design.Icon("add", 13, p.OnAccent)
-						myui.Text(locales.AgentsNewWorker()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(500),
-							style.TextColor(p.OnAccent),
-							style.SingleLine(true),
-						)
+						design.Text(locales.AgentsNewWorker(), design.RoleBody, p, style.TextColor(p.OnAccent), style.SingleLine(true))
 					})
 			})
 		})
@@ -369,13 +352,7 @@ func renderToolbarGhostButton(iconName, display, a11yLabel string, p design.Pale
 			if iconName != "" {
 				design.Icon(iconName, 13, p.Muted)
 			}
-			myui.Text(display).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12.5),
-				style.FontWeight(400),
-				style.TextColor(p.Ink),
-				style.SingleLine(true),
-			)
+			design.Text(display, design.RoleBody, p, style.SingleLine(true))
 		})
 }
 
@@ -383,14 +360,9 @@ func renderAgentsGroupSection(title string, count int, action func(), p design.P
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.PaddingX(2), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-				myui.Text(title).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.Muted),
-				)
+				design.Text(title, design.RoleMuted, p)
 				if count > 0 {
-					design.CountBadge(count, p)
+					design.CountPill(strconv.Itoa(count), false, p)
 				}
 			})
 			if action != nil {
@@ -461,13 +433,7 @@ func renderOrchestratorRow(s *shell.Shell, p design.Palette, st *Page, ag protoc
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							renderAgentCodeMono(ag.Code, p)
-							myui.Text(ag.Name).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13.5),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(ag.Name, design.RoleBody, p, style.SingleLine(true))
 							renderAgentModeLabel(s, ag.Mode, p)
 							renderAgentStatusTag(s, p, st, ag.Id)
 							if isDefault {
@@ -477,23 +443,11 @@ func renderOrchestratorRow(s *shell.Shell, p design.Palette, st *Page, ag protoc
 									style.PaddingX(7),
 									style.PaddingY(1),
 								).Children(func() {
-									myui.Text(locales.CommonDefault()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(10.5),
-										style.FontWeight(400),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
+									design.Text(locales.CommonDefault(), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 								})
 							}
 						})
-						myui.Text(duty).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(400),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(duty, design.RoleMuted, p, style.SingleLine(true))
 						renderAgentCapabilityPills(s, p, ag)
 					})
 				})
@@ -511,13 +465,7 @@ func renderOrchestratorRow(s *shell.Shell, p design.Palette, st *Page, ag protoc
 					style.BorderColor(p.Line),
 				).Children(func() {
 					design.StatusDot(6, p.Leaf)
-					myui.Text(summary).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11.5),
-						style.FontWeight(500),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
+					design.Text(summary, design.RoleMuted, p, style.SingleLine(true))
 				})
 			})
 
@@ -589,13 +537,7 @@ func renderWorkerRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Age
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 							renderAgentCodeMono(ag.Code, p)
-							myui.Text(ag.Name).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13.5),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(ag.Name, design.RoleBody, p, style.SingleLine(true))
 							renderAgentModeLabel(s, ag.Mode, p)
 							renderAgentStatusTag(s, p, st, ag.Id)
 							if !ag.Enabled {
@@ -605,22 +547,11 @@ func renderWorkerRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Age
 									style.PaddingX(7),
 									style.PaddingY(1),
 								).Children(func() {
-									myui.Text(locales.CommonDisabled()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(10.5),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
+									design.Text(locales.CommonDisabled(), design.RoleCaption, p, style.SingleLine(true))
 								})
 							}
 						})
-						myui.Text(duty).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(400),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(duty, design.RoleMuted, p, style.SingleLine(true))
 						renderAgentCapabilityPills(s, p, ag)
 					})
 				})
@@ -639,13 +570,7 @@ func renderWorkerRow(s *shell.Shell, p design.Palette, st *Page, ag protocol.Age
 						style.BorderColor(p.Line),
 					).Children(func() {
 						design.StatusDot(6, dotCol)
-						myui.Text(rtLabel).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.FontWeight(500),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(rtLabel, design.RoleMuted, p, style.SingleLine(true))
 					})
 				}
 			})

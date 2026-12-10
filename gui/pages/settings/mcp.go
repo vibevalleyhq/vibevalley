@@ -365,16 +365,13 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 
 				if mcpList != nil && mcpList.HttpUrl != nil && *mcpList.HttpUrl != "" {
 					myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
-						myui.Text(locales.SettingsMcpHttpUrl()).Style(
-							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
-						myui.Text(*mcpList.HttpUrl).Style(
-							style.Font(design.DefaultTypography.Mono), style.FontSize(12), style.TextColor(p.Accent))
+						design.Text(locales.SettingsMcpHttpUrl(), design.RoleMuted, p)
+						design.Text(*mcpList.HttpUrl, design.RoleCode, p, style.TextColor(p.Accent))
 					})
 				}
 
 				myui.Row().Style(style.Gap(8), style.Width(style.Percent(100)), style.Align(style.Center)).Children(func() {
-					myui.Text(locales.SettingsMcpRepoScope()).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Muted))
+					design.Text(locales.SettingsMcpRepoScope(), design.RoleMuted, p)
 					repoIn := myui.TextInput(ex.mcpRepoPath)
 					repoIn.Label("settings-mcp-repo-input")
 					repoIn.Placeholder("/path/to/repo")
@@ -386,8 +383,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 					for _, lh := range *mcpList.LegacyGlobalHosts {
 						legacyNames = append(legacyNames, string(lh))
 					}
-					myui.Text(locales.SettingsMcpLegacyWarning()+": "+strings.Join(legacyNames, ", ")).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.WarnInk))
+					design.Text(locales.SettingsMcpLegacyWarning()+": "+strings.Join(legacyNames, ", "), design.RoleCaption, p, style.TextColor(p.WarnInk))
 				}
 			})
 		})
@@ -422,13 +418,11 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 						settingsCardRow(p, lastRow && snippetHost != h.Id, func() {
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									myui.Text(h.Label).Style(
-										style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+									design.Text(h.Label, design.RoleBody, p)
 									design.Tag(statusLbl, statusTone, p)
 								})
 								if h.ConfigPath != nil && strings.TrimSpace(*h.ConfigPath) != "" {
-									myui.Text(*h.ConfigPath).Style(
-										style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+									design.Text(*h.ConfigPath, design.RoleCode, p, style.TextColor(p.Faint))
 								}
 							})
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -472,8 +466,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 								style.BorderWidth(1),
 								style.BorderColor(p.Line),
 							).Children(func() {
-								myui.Text(*h.HttpSnippet).Style(
-									style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+								design.Text(*h.HttpSnippet, design.RoleCode, p)
 							})
 						}
 					})
@@ -512,8 +505,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 				})
 
 				if cfgPath != "" {
-					myui.Text(cfgPath).Style(
-						style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+					design.Text(cfgPath, design.RoleCode, p, style.TextColor(p.Faint))
 				}
 
 				if formOpen {
@@ -591,16 +583,14 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 				}
 
 				if len(servers) == 0 {
-					myui.Text(locales.SettingsMcpNoServers()).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+					design.Text(locales.SettingsMcpNoServers(), design.RoleMuted, p)
 				} else {
 					for i, srv := range servers {
 						item := srv
 						settingsCardRow(p, i == len(servers)-1, func() {
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-									myui.Text(item.Name).Style(
-										style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
+									design.Text(item.Name, design.RoleBody, p)
 									stateLbl := locales.SettingsMcpDisabled()
 									stateTone := design.TagToneNeutral
 									if item.Enabled {
@@ -618,8 +608,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 										detail += " " + strings.Join(item.Args, " ")
 									}
 								}
-								myui.Text(detail).Style(
-									style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
+								design.Text(detail, design.RoleCode, p, style.TextColor(p.Faint))
 							})
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								nextEnabled := !item.Enabled
@@ -643,7 +632,7 @@ func (pg *Page) renderMcpSettingsPanel(s *shell.Shell, p design.Palette) {
 				}
 
 				if notice != "" {
-					myui.Text(notice).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
+					design.Text(notice, design.RoleCaption, p, style.TextColor(p.Accent))
 				}
 			})
 		})

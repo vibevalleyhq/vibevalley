@@ -90,7 +90,7 @@
     {
       "id": "pi",
       "label": "Pi",
-      "blurb": "跑在 server 进程里的编码 agent SDK。",
+      "blurb": "Pi 命令行编码 agent，走 JSONL RPC。",
       "look": {
         "species": null,
         "outfit": null,
@@ -193,8 +193,7 @@
     "pi": {
       "steer": true,
       "refused": {},
-      "capabilities": ["listModels", "skills", "tools"],
-      "inProcess": true
+      "capabilities": ["listModels", "skills", "mcpServers", "tools"]
     },
     "cursor": {
       "steer": true,
@@ -229,5 +228,5 @@
       "capabilities": ["listModels", "accountUsage", "checkUpdate", "mcpServers"]
     }
   },
-  "runtimeIds": ["claude", "codex", "opencode", "qwen", "qoder", "codebuddy", "vivian", "pi", "cursor", "grok", "kimi", "antigravity"]
+  "runtimeIds": ["antigravity", "pi", "claude", "codex", "opencode", "qwen", "qoder", "codebuddy", "vivian", "cursor", "grok", "kimi"]
 }

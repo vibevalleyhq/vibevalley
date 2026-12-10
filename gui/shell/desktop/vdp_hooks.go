@@ -53,26 +53,6 @@ func (s *Shell) SetTerminalHooks(
 	vdpHooksMu.Unlock()
 }
 
-// SetTerminalGridProvider registers a callback returning the active PTY terminal grid for VDP.
-func (s *Shell) SetTerminalGridProvider(fn func(terminalID string) TerminalGridSnapshot) {
-	if s == nil {
-		return
-	}
-	vdpHooksMu.Lock()
-	getOrCreateVDPHooks(s).TerminalGridProvider = fn
-	vdpHooksMu.Unlock()
-}
-
-// SetTerminalInputSender registers a callback sending text/enter input to the active PTY terminal for VDP.
-func (s *Shell) SetTerminalInputSender(fn func(text string, enter bool) error) {
-	if s == nil {
-		return
-	}
-	vdpHooksMu.Lock()
-	getOrCreateVDPHooks(s).TerminalInputSender = fn
-	vdpHooksMu.Unlock()
-}
-
 // TerminalGrid queries the registered terminal grid provider, returning ok=false when none is registered.
 func (s *Shell) TerminalGrid(terminalID string) (TerminalGridSnapshot, bool) {
 	if s == nil {

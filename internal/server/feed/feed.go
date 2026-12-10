@@ -5,6 +5,7 @@
 package feed
 
 import (
+	"context"
 	"encoding/json"
 	"sync"
 	"sync/atomic"
@@ -148,6 +149,7 @@ type StateFeed struct {
 	farm          *WatchTopic[protocol.FarmSlice]
 	dirty         atomic.Uint32
 	dirtyCh       chan struct{}
+	flusher       atomic.Pointer[func(context.Context, protocol.SliceMask)]
 	sessionEvents sessionEventBus
 }
 
@@ -179,6 +181,38 @@ func (f *StateFeed) advanceSeq(seq int64) int64 {
 		if seq <= cur || f.seq.CompareAndSwap(cur, seq) {
 			return seq
 		}
+	}
+}
+
+// SyncFunc is a nil-safe synchronous slice invalidation callback passed to L3 services.
+type SyncFunc func(ctx context.Context, mask protocol.SliceMask)
+
+// Sync invokes fn when non-nil and mask is non-empty.
+func (fn SyncFunc) Sync(ctx context.Context, mask protocol.SliceMask) {
+	if fn != nil && !mask.IsEmpty() {
+		fn(ctx, mask)
+	}
+}
+
+// BindFlusher registers the L4 slice projector callback invoked by FlushSync.
+func (f *StateFeed) BindFlusher(fn func(ctx context.Context, mask protocol.SliceMask)) {
+	if f == nil {
+		return
+	}
+	if fn == nil {
+		f.flusher.Store(nil)
+		return
+	}
+	f.flusher.Store(&fn)
+}
+
+// FlushSync synchronously projects and publishes the slices in mask through the bound L4 projector.
+func (f *StateFeed) FlushSync(ctx context.Context, mask protocol.SliceMask) {
+	if f == nil || mask.IsEmpty() {
+		return
+	}
+	if fn := f.flusher.Load(); fn != nil && *fn != nil {
+		(*fn)(ctx, mask)
 	}
 }
 

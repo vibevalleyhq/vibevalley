@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 var sqliteFTSPrefixes = []string{

@@ -5,7 +5,7 @@ import (
 	"sync"
 
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/kit/cache"
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 type codeBlockUIState struct {

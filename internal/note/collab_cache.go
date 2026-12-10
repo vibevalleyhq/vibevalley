@@ -5,8 +5,8 @@ import (
 	"sort"
 	"sync"
 
-	"vibevalley.dev/vibevalley/kit/cache"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/cache"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 const (

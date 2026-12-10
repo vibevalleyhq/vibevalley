@@ -22,13 +22,13 @@ import (
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/agent/durable"
-	"vibevalley.dev/vibevalley/kit/agent/harness"
-	agentruntime "vibevalley.dev/vibevalley/kit/agent/runtime"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
-	"vibevalley.dev/vibevalley/kit/oar"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
+	"vibevalley.dev/vibevalley/pkg/agent/harness"
+	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
+	"vibevalley.dev/vibevalley/pkg/oar"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const (

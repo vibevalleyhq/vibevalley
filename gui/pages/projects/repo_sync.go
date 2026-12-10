@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/vfs"
+	"vibevalley.dev/vibevalley/pkg/vfs"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -26,6 +26,13 @@ func (pg *Page) refreshRepoDiskState(repo *RepoEntry) {
 	targetDir := repo.ActiveWorktree
 	if targetDir == "" {
 		targetDir = repo.Path
+	}
+	if strings.TrimSpace(targetDir) == "" {
+		repo.IsGit = false
+		repo.GitLoaded = true
+		repo.TreeLoaded = true
+		pg.mu.Unlock()
+		return
 	}
 	pg.mu.Unlock()
 	gitSnap := inspectRealGitRepo(targetDir)
@@ -437,13 +444,30 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 	if wt == "" {
 		wt = repo.Path
 	}
+	projID := repo.ProjectID
+	if projID == "" && repo.Name != "" {
+		projID = "proj_" + repo.Name
+	}
+	attachedRepos := append([]string(nil), repo.Repositories...)
+	if len(attachedRepos) == 0 && !repo.IsLogical && repo.Path != "" && repo.Name != "" {
+		attachedRepos = []string{repo.Name}
+	}
 	pg.mu.Unlock()
 
 	req := protocol.SessionOpenWorkspaceInput{
 		Runtime:        rt,
-		Cwd:            new(wt),
-		Repo:           new(repo.Name),
 		PermissionMode: new(permMode),
+	}
+	if projID != "" {
+		req.ProjectId = new(projID)
+	}
+	if wt != "" {
+		req.Cwd = new(wt)
+	}
+	if len(attachedRepos) > 0 {
+		req.Repositories = attachedRepos
+		req.Repository = new(attachedRepos[0])
+		req.Repo = new(attachedRepos[0])
 	}
 	if model != "" {
 		req.Model = new(model)

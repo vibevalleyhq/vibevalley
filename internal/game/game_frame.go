@@ -435,14 +435,14 @@ func FarmViewOf(
 }
 
 type AchievementDef struct {
-	Id         string                       `json:"id"`
-	Category   protocol.AchievementCategory `json:"category"`
-	Title      string                       `json:"title"`
-	TierTitles []string                     `json:"tierTitles,omitempty"`
-	Detail     string                       `json:"detail"`
-	Tiers      []int64                      `json:"tiers"`
-	Coins      []int64                      `json:"coins"`
-	Unit       *string                      `json:"unit,omitempty"`
+	Id         string              `json:"id"`
+	Category   AchievementCategory `json:"category"`
+	Title      string              `json:"title"`
+	TierTitles []string            `json:"tierTitles,omitempty"`
+	Detail     string              `json:"detail"`
+	Tiers      []int64             `json:"tiers"`
+	Coins      []int64             `json:"coins"`
+	Unit       *string             `json:"unit,omitempty"`
 }
 
 type seedsFile struct {
@@ -489,9 +489,9 @@ func tierTitle(a AchievementDef, tier int) string {
 
 func reachedText(a AchievementDef, tier int) string {
 	switch a.Category {
-	case protocol.AchievementCategoryStarter:
+	case AchievementCategoryStarter:
 		return coreMsgs().ServerGameReachedStarter()
-	case protocol.AchievementCategorySecret:
+	case AchievementCategorySecret:
 		return coreMsgs().ServerGameReachedSecret()
 	default:
 		switch tier {
@@ -505,27 +505,27 @@ func reachedText(a AchievementDef, tier int) string {
 	}
 }
 
-func AchievementInWords(a AchievementDef) protocol.Achievement {
-	tiers := make([]protocol.AchievementTier, len(a.Tiers))
+func AchievementInWords(a AchievementDef) Achievement {
+	tiers := make([]AchievementTier, len(a.Tiers))
 	for i, need := range a.Tiers {
 		var coins int64
 		if i < len(a.Coins) {
 			coins = a.Coins[i]
 		}
-		tiers[i] = protocol.AchievementTier{
+		tiers[i] = AchievementTier{
 			Need:    need,
 			Title:   tierTitle(a, i+1),
 			Coins:   coins,
 			Reached: reachedText(a, i+1),
 		}
 	}
-	return protocol.Achievement{
+	return Achievement{
 		Id:       a.Id,
 		Category: a.Category,
 		Title:    a.Title,
 		Detail:   a.Detail,
 		Unit:     a.Unit,
-		Wearable: a.Category != protocol.AchievementCategoryStarter,
+		Wearable: a.Category != AchievementCategoryStarter,
 		Tiers:    tiers,
 	}
 }
@@ -552,11 +552,11 @@ func achievementEffect(id string, tier int64) protocol.GameEffectAchievement {
 	return e
 }
 
-func StandingsOf(p *protocol.Progress) []protocol.AchievementStanding {
+func StandingsOf(p *protocol.Progress) []AchievementStanding {
 	defs := Achievements()
-	out := make([]protocol.AchievementStanding, len(defs))
+	out := make([]AchievementStanding, len(defs))
 	for i, a := range defs {
-		s := protocol.AchievementStanding{Id: a.Id}
+		s := AchievementStanding{Id: a.Id}
 		if p != nil {
 			s.Count = p.Counts[a.Id]
 			for _, u := range p.Unlocked {

@@ -60,16 +60,16 @@ func stripOuterBlankLines(text string) string {
 	return s
 }
 
-func appendCompareMarkdown(out *[]protocol.CompareMarkdownSegment, text string) {
+func appendCompareMarkdown(out *[]CompareMarkdownSegment, text string) {
 	normalized := stripOuterBlankLines(text)
 	if strings.TrimSpace(normalized) == "" {
 		return
 	}
-	if n := len(*out); n > 0 && (*out)[n-1].Kind == protocol.CompareMarkdownSegmentKindMarkdown {
+	if n := len(*out); n > 0 && (*out)[n-1].Kind == CompareMarkdownSegmentKindMarkdown {
 		(*out)[n-1].Text += "\n" + normalized
 	} else {
-		*out = append(*out, protocol.CompareMarkdownSegment{
-			Kind: protocol.CompareMarkdownSegmentKindMarkdown,
+		*out = append(*out, CompareMarkdownSegment{
+			Kind: CompareMarkdownSegmentKindMarkdown,
 			Text: normalized,
 		})
 	}
@@ -77,13 +77,13 @@ func appendCompareMarkdown(out *[]protocol.CompareMarkdownSegment, text string) 
 
 // ParseCompareMarkdown splits Markdown text around valid fenced ```compare blocks.
 // Unclosed blocks (e.g. while streaming) and malformed JSON blocks remain plain Markdown code fences.
-func ParseCompareMarkdown(text string) []protocol.CompareMarkdownSegment {
+func ParseCompareMarkdown(text string) []CompareMarkdownSegment {
 	if text == "" {
-		return []protocol.CompareMarkdownSegment{}
+		return []CompareMarkdownSegment{}
 	}
 	if !strings.Contains(text, "compare") {
-		return []protocol.CompareMarkdownSegment{{
-			Kind: protocol.CompareMarkdownSegmentKindMarkdown,
+		return []CompareMarkdownSegment{{
+			Kind: CompareMarkdownSegmentKindMarkdown,
 			Text: text,
 		}}
 	}
@@ -94,7 +94,7 @@ func ParseCompareMarkdown(text string) []protocol.CompareMarkdownSegment {
 		lines[i] = strings.TrimSuffix(l, "\r")
 	}
 
-	var segments []protocol.CompareMarkdownSegment
+	var segments []CompareMarkdownSegment
 	var mdLines []string
 
 	var fenceChar byte
@@ -119,8 +119,8 @@ func ParseCompareMarkdown(text string) []protocol.CompareMarkdownSegment {
 					if spec, ok := protocol.ParseCompareSpec(body); ok {
 						flushMarkdown()
 						s := spec
-						segments = append(segments, protocol.CompareMarkdownSegment{
-							Kind: protocol.CompareMarkdownSegmentKindCompare,
+						segments = append(segments, CompareMarkdownSegment{
+							Kind: CompareMarkdownSegmentKindCompare,
 							Raw:  body,
 							Spec: &s,
 						})
@@ -172,13 +172,13 @@ func ParseCompareMarkdown(text string) []protocol.CompareMarkdownSegment {
 	}
 	flushMarkdown()
 	if segments == nil {
-		return []protocol.CompareMarkdownSegment{}
+		return []CompareMarkdownSegment{}
 	}
 	return segments
 }
 
 // SplitMarkdownCompareBlocks is an alias for ParseCompareMarkdown matching Rust naming.
-func SplitMarkdownCompareBlocks(text string) []protocol.CompareMarkdownSegment {
+func SplitMarkdownCompareBlocks(text string) []CompareMarkdownSegment {
 	return ParseCompareMarkdown(text)
 }
 
@@ -243,7 +243,7 @@ func IsDualCompare(spec protocol.CompareSpec) bool {
 func CardPreview(description string, attachments []protocol.Attachment) *protocol.BoardCardPreview {
 	if strings.Contains(description, "compare") {
 		for _, seg := range ParseCompareMarkdown(description) {
-			if seg.Kind != protocol.CompareMarkdownSegmentKindCompare || seg.Spec == nil {
+			if seg.Kind != CompareMarkdownSegmentKindCompare || seg.Spec == nil {
 				continue
 			}
 			picked := seg.Spec.After

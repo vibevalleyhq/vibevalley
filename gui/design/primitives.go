@@ -49,20 +49,6 @@ var (
 		style.BorderColor(style.Transparent),
 		style.Pressed(style.Opacity(0.86)),
 	)
-	iconCaretBtnBase = style.Of(
-		style.Direction(style.Horizontal),
-		style.Height(DefaultControlHeights.Compact),
-		style.PaddingX(5),
-		style.Gap(2),
-		style.NoShrink(true),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-		style.Radius(DefaultRadii.SM),
-		style.BorderWidth(1),
-		style.BorderColor(style.Transparent),
-		style.Cursor(style.CursorPointer),
-		style.Pressed(style.Opacity(0.86)),
-	)
 	iconToggleBtnBase = style.Of(
 		style.Width(26),
 		style.Height(26),
@@ -72,20 +58,6 @@ var (
 		style.Radius(DefaultRadii.MD),
 		style.BorderWidth(1),
 		style.BorderColor(style.Transparent),
-		style.Cursor(style.CursorPointer),
-		style.Pressed(style.Opacity(0.86)),
-	)
-	actionBtnBase = style.Of(
-		style.Direction(style.Horizontal),
-		style.Height(DefaultControlHeights.Control),
-		style.PaddingX(10),
-		style.Gap(6),
-		style.NoShrink(true),
-		style.MinWidth(0),
-		style.Align(style.Center),
-		style.Justify(style.Center),
-		style.Radius(DefaultRadii.MD),
-		style.BorderWidth(1),
 		style.Cursor(style.CursorPointer),
 		style.Pressed(style.Opacity(0.86)),
 	)
@@ -112,21 +84,6 @@ func IconButton(iconName, tooltip string, active bool, p Palette) myui.Element {
 	}
 	return el.Children(func() {
 		Icon(iconName, 16, iconColor)
-	})
-}
-
-// IconButtonDanger renders a fixed 28x28 destructive toolbar icon button.
-func IconButtonDanger(iconName, tooltip string, p Palette) myui.Element {
-	el := myui.ButtonBase().BaseStyle(
-		iconBtnBase,
-		style.Hover(style.Background(p.BadSoft)),
-		style.FocusVisible(style.BorderColor(p.Focus)),
-	)
-	if tooltip != "" {
-		el = el.Tooltip(tooltip).Label(tooltip)
-	}
-	return el.Children(func() {
-		Icon(iconName, 16, p.Berry)
 	})
 }
 
@@ -166,30 +123,6 @@ func CompactIconButton(iconName, tooltip string, tone CompactIconTone, p Palette
 	})
 }
 
-// IconCaretButton renders an icon + downward caret trigger for toolbar popover menus.
-func IconCaretButton(iconName, tooltip string, open bool, p Palette) myui.Element {
-	attrs := []style.Attr{
-		iconCaretBtnBase,
-		style.Hover(style.Background(p.Hover)),
-		style.FocusVisible(style.BorderColor(p.Focus)),
-	}
-	if open {
-		attrs = append(attrs, style.Background(p.Selected), style.BorderColor(p.LineStrong))
-	}
-	el := myui.ButtonBase().Expanded(open).BaseStyle(attrs...)
-	if tooltip != "" {
-		el = el.Tooltip(tooltip).Label(tooltip)
-	}
-	mainColor, caretColor := p.Muted, p.Faint
-	if open {
-		mainColor, caretColor = p.Accent, p.Accent
-	}
-	return el.Children(func() {
-		Icon(iconName, 14, mainColor)
-		Icon("choose", 10, caretColor)
-	})
-}
-
 // IconToggleButton renders a 26x26 chrome/tab-bar toggle button.
 func IconToggleButton(iconName string, iconSize float32, tooltip string, active bool, p Palette) myui.Element {
 	if iconSize <= 0 {
@@ -219,51 +152,14 @@ func IconToggleButton(iconName string, iconSize float32, tooltip string, active 
 	})
 }
 
-// ActionButton renders a labeled button styled with VibeValley's Papertrails design tokens.
+// ActionButton renders a labeled button backed by the single canonical Button renderer.
 func ActionButton(label string, variant ButtonVariant, p Palette) myui.Element {
-	return ActionButtonWithIcon("", label, variant, p)
+	return Button(label, ButtonOptions{Tone: variant}, p)
 }
 
-// ActionButtonWithIcon renders a Papertrails button with an optional leading icon.
-// Matches apps/mac/ui/design/Button.tsx: h-7 (28px), px-2.5 (10px), gap-1.5 (6px),
-// rounded-md (6px), 14px icon, 400 regular for plain/quiet and 500 medium for primary/destructive, zero shadow.
+// ActionButtonWithIcon renders a button with a leading icon backed by the single canonical Button renderer.
 func ActionButtonWithIcon(iconName, label string, variant ButtonVariant, p Palette) myui.Element {
-	var bg, border, fg, hoverBg, hoverBorder style.Color
-	switch variant {
-	case ButtonPrimary:
-		bg, border, fg, hoverBg, hoverBorder = p.Accent, p.Accent, p.OnAccent, p.AccentHover, p.AccentHover
-	case ButtonDanger:
-		bg, border, fg, hoverBg, hoverBorder = p.Berry, p.Berry, p.OnAccent, p.Berry.Alpha(0.9), p.Berry.Alpha(0.9)
-	case ButtonGhost:
-		bg, border, fg, hoverBg, hoverBorder = style.Transparent, style.Transparent, p.Ink, p.Hover, style.Transparent
-	default:
-		bg, border, fg, hoverBg, hoverBorder = p.Page, p.Line, p.Ink, p.Hover, p.Faint
-	}
-	hoverAttrs := []style.Attr{style.Background(hoverBg)}
-	if hoverBorder.A > 0 {
-		hoverAttrs = append(hoverAttrs, style.BorderColor(hoverBorder))
-	}
-	weight := style.Weight(FontWeightMedium)
-	return myui.ButtonBase().Label(label).BaseStyle(
-		actionBtnBase,
-		style.BorderColor(border),
-		style.Background(bg),
-		style.Hover(hoverAttrs...),
-		style.FocusVisible(style.BorderColor(p.Focus)),
-	).Children(func() {
-		if iconName != "" {
-			Icon(iconName, 14, fg)
-		}
-		if label != "" {
-			myui.Text(label).Style(
-				style.Font(DefaultTypography.Sans),
-				style.FontSize(DefaultTypography.SizeSM.Size),
-				style.FontWeight(weight),
-				style.TextColor(fg),
-				style.SingleLine(true),
-			)
-		}
-	})
+	return Button(label, ButtonOptions{Tone: variant, LeadingIcon: iconName}, p)
 }
 
 // TextField renders a single-line Papertrails text input backed by a reactive *myui.Signal[string].
@@ -283,7 +179,7 @@ func TextField(value *myui.Signal[string], placeholder string, p Palette) *myui.
 		style.TextColor(p.Ink),
 		style.Font(DefaultTypography.Sans),
 		style.FontSize(DefaultTypography.SizeSM.Size),
-		style.FontWeight(400),
+		style.FontWeight(FontWeightRegular),
 		style.Overflow(style.Clip),
 	)
 	if placeholder != "" {
@@ -393,30 +289,7 @@ func SearchFieldWithOptions(value *myui.Signal[string], opts SearchFieldOptions,
 	})
 }
 
-// PillBadge renders a compact neutral rounded badge (e.g. issue tag pill, language tag, metadata pill).
-// Matches TSX TagPills: rounded-sm (4px), border-line, bg-side, px-1.5 py-px, 11px 400 regular text-muted.
-func PillBadge(label string, p Palette) myui.Element {
-	return myui.Box().Style(
-		style.NoShrink(true),
-		style.MinWidth(0),
-		style.Radius(DefaultRadii.SM),
-		style.Background(p.Side),
-		style.BorderWidth(1),
-		style.BorderColor(p.Line),
-		style.PaddingX(6),
-		style.PaddingY(1),
-	).Children(func() {
-		myui.Text(label).Style(
-			style.Font(DefaultTypography.Sans),
-			style.FontSize(DefaultTypography.Size2XS.Size),
-			style.FontWeight(400),
-			style.TextColor(p.Muted),
-			style.SingleLine(true),
-		)
-	})
-}
-
-// Tag renders a semantic status badge using Papertrails TagTone colors.
+// Tag renders a semantic status or metadata badge using Papertrails TagTone colors.
 func Tag(label string, tone TagTone, p Palette) myui.Element {
 	return TagWithIcon("", label, tone, p)
 }
@@ -443,7 +316,7 @@ func TagWithIcon(iconName, label string, tone TagTone, p Palette) myui.Element {
 		myui.Text(label).Style(
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeXS.Size),
-			style.FontWeight(FontWeightMedium),
+			style.FontWeight(FontWeightRegular),
 			style.TextColor(fg),
 			style.SingleLine(true),
 		)
@@ -470,7 +343,7 @@ func CountPill(count string, active bool, p Palette) myui.Element {
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.Size2XS.Size),
 			style.LineHeight(DefaultTypography.Size2XS.LineHeight),
-			style.FontWeight(FontWeightMedium),
+			style.FontWeight(FontWeightRegular),
 			style.FontFeatures("tnum"),
 			style.TextColor(fg),
 			style.SingleLine(true),
@@ -573,7 +446,7 @@ func MenuRow(iconName, label, shortcut string, danger bool, p Palette) myui.Elem
 			style.MinWidth(0),
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
-			style.FontWeight(400),
+			style.FontWeight(FontWeightRegular),
 			style.TextColor(fg),
 			style.SingleLine(true),
 		)

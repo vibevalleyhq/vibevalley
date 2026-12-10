@@ -336,7 +336,7 @@ func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID 
 	rawDraft := strings.TrimSpace(pg.ChatDraft.Peek())
 	if sq, ok := SlashQuery(rawDraft); ok && sq != "" {
 		pg.mu.Lock()
-		cmds := append([]protocol.SessionSlashCommand(nil), pg.SlashCommands...)
+		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 		pg.mu.Unlock()
 		matches := SlashItems(cmds, sq)
 		if len(matches) > 0 && strings.EqualFold(matches[0].Name, sq) && matches[0].Action != "" {

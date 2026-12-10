@@ -19,7 +19,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -138,6 +138,8 @@ func mcpHostForRuntime(id string) (protocol.McpHostId, bool) {
 		return protocol.McpHostIdAntigravity, true
 	case "cursor":
 		return protocol.McpHostIdCursor, true
+	case "pi":
+		return protocol.McpHostIdPi, true
 	default:
 		return "", false
 	}

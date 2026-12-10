@@ -153,7 +153,7 @@ func TestCompatCoreSixSliceProjectionGoldens(t *testing.T) {
 			gotView := bundleAny.(map[string]any)["farm"].(map[string]any)["view"].(map[string]any)
 			standings := game.StandingsOf(state.Progress)
 			if standings == nil {
-				standings = []protocol.AchievementStanding{}
+				standings = []game.AchievementStanding{}
 			}
 			gotView["achievements"] = mustMarshalValue(t, standings)
 			wantView := wantFrame.(map[string]any)["view"]

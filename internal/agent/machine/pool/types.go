@@ -4,7 +4,7 @@ import (
 	"runtime"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 // Re-export machine identity/status types from internal/protocol.

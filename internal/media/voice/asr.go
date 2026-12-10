@@ -13,7 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/media/moss"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (

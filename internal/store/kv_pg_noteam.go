@@ -5,7 +5,7 @@ package store
 import (
 	"context"
 
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func pgKVGet(_ context.Context, _ db.Executor, _, _ string) (string, error) {

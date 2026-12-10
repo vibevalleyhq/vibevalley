@@ -4,14 +4,14 @@
 
 ## 格式与静态检查
 
-- Go 格式交 `gofmt`（`just fmt`），静态检查交 `go vet ./...`、`mygo vet .`、`go run ./cmd/ward guard` 与 `go run ./cmd/ward modernize`（统一收口在 `just check`）。
+- Go 格式交 `gofmt`（`make fmt`），静态检查交 `go vet ./...`、`mygo vet .`、`go run ./cmd/ward guard` 与 `go run ./cmd/ward modernize`（统一收口在 `make check` / `make lint`）。
 - Markdown 表格写 `|---|`，本地链接使用相对当前文件的有效相对路径，由 `go run ./cmd/ward docs` 校验。
 - 坚守 `CGO_ENABLED=0`；系统底层桥接统一走 `purego`，不在生产包导入 `"testing"`。
 
 ## 叫法
 
 - 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](../concepts.md)），不用农场皮肤隐喻；种地隐喻只留在 `gui/pages/farm/farm.go`、`gui/engine/` 与 `internal/server/domains/game.go`。
-- 用户文案放 `locales/zh-Hans.json` 与 `locales/en.json`，改后跑 `just i18n-gen` 生成 `locales/catalog_gen.go` 并经 `just i18n-check` 校验；用语照 [用语表](../README.md#用语)；代码注释用英文。
+- 用户文案放 `locales/zh-Hans.json` 与 `locales/en.json`，改后跑 `make i18n-gen` 生成 `locales/catalog_gen.go` 并经 `make i18n-check` 校验；用语照 [用语表](../README.md#用语)；代码注释用英文。
 
 ## 空值与边界解码
 

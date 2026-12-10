@@ -30,11 +30,11 @@ func BuildRulesReport(cfg GuardConfig) RulesReport {
 		Rules: []RuleSpec{
 			{ID: "zero-cgo", Scope: "all packages + transitive deps", Description: `Forbids import "C" and CgoFiles across direct and transitive dependencies.`},
 			{ID: "banned-dep", Scope: "all packages", Description: "Forbids banned third-party dependencies listed in ward.toml."},
-			{ID: "layer-dag", Scope: "pkg/, kit/, internal/", Description: "Enforces acyclic layer boundaries across pkg, kit, L0 pure, L1 domains/support (env/rich/workspace), L2 store/store/client, and L3 server/clients."},
+			{ID: "layer-dag", Scope: "pkg/, internal/", Description: "Enforces acyclic layer boundaries across pkg, L0 pure, L1 domains/support (env/rich/workspace), L2 store/store/client, and L3 server/clients."},
 			{ID: "core-purity", Scope: "internal/protocol, internal/core", Description: "Forbids network/SQL/exec/file I/O, goroutines, and time.Now() in pure deterministic L0 packages."},
-			{ID: "no-map-any", Scope: "internal/, kit/", Description: "Forbids map[string]any / map[string]interface{} unless explicitly justified with //ward:allow map-any."},
-			{ID: "no-bare-go", Scope: "internal/, kit/", Description: "Requires kit/core.TaskGroup.Go instead of bare go statements."},
-			{ID: "no-bare-print", Scope: "internal/, kit/ (non-CLI)", Description: "Requires structured slog via kit/telemetry instead of fmt.Print*/log.Print*."},
+			{ID: "no-map-any", Scope: "internal/, pkg/", Description: "Forbids map[string]any / map[string]interface{} unless explicitly justified with //ward:allow map-any."},
+			{ID: "no-bare-go", Scope: "internal/, pkg/", Description: "Requires pkg/core.TaskGroup.Go instead of bare go statements."},
+			{ID: "no-bare-print", Scope: "internal/, pkg/ (non-CLI)", Description: "Requires structured slog via pkg/telemetry instead of fmt.Print*/log.Print*."},
 			{ID: "unknown-allow-tag", Scope: "all packages", Description: "Rejects unrecognized //ward:allow <tag> directives."},
 			{ID: "doctor-ratchet", Scope: "ward doctor --strict", Description: "Enforces ward.lock high-water marks: existing hotspots cannot grow and new files cannot exceed max_file_lines."},
 			{ID: "docs", Scope: "ward docs", Description: "Checks local Markdown links, #anchors, AGENTS.md directory accuracy, skill byte budgets, and legacy stack tokens."},
@@ -58,7 +58,7 @@ type GraphReport struct {
 // BuildGraphReport builds the local Go package import graph under root using `go list -json`.
 func BuildGraphReport(root string, patterns []string, cfg GuardConfig) (GraphReport, error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./pkg/...", "./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./pkg/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	args := append([]string{"list", "-json"}, patterns...)
 	cmd := exec.Command("go", args...)

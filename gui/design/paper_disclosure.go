@@ -67,7 +67,7 @@ func renderDisclosureHeader(parts *myui.CollapsibleParts, open *myui.Signal[bool
 			}
 		})
 		if header.Badge != "" {
-			PillBadge(header.Badge, p)
+			Tag(header.Badge, TagToneNeutral, p)
 		}
 	})
 }

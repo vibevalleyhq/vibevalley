@@ -2,7 +2,7 @@
 
 package store
 
-import postgresdb "vibevalley.dev/vibevalley/pkg/db/postgres"
+import postgresdb "vibevalley.dev/vibevalley/internal/store/postgres"
 
 func pgServerMigrationSQLs() map[string]string {
 	files := postgresdb.ServerMigrations()

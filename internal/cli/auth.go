@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 const (

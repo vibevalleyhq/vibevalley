@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitedb "vibevalley.dev/vibevalley/pkg/db/sqlite"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitedb "vibevalley.dev/vibevalley/internal/store/sqlite"
 )
 
 const (

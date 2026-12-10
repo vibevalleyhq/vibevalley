@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"sync"
 
-	"vibevalley.dev/vibevalley/kit/voiceio"
+	"vibevalley.dev/vibevalley/pkg/voiceio"
 )
 
 // AudioDeviceErrorKind classifies platform audio device errors.

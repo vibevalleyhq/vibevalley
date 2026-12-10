@@ -5,8 +5,8 @@ package store
 import (
 	"context"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	postgresgen "vibevalley.dev/vibevalley/pkg/db/postgres/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	postgresgen "vibevalley.dev/vibevalley/internal/store/postgres/generated"
 )
 
 func pgKVGet(ctx context.Context, exec db.Executor, namespace, key string) (string, error) {

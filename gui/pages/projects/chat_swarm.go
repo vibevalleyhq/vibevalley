@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func toChatSwarmView(swarm *protocol.SessionSwarmState) *chat.SwarmView {
+func toChatSwarmView(swarm *SessionSwarmState) *chat.SwarmView {
 	if swarm == nil {
 		return nil
 	}
@@ -87,7 +87,7 @@ func SwarmPanel(
 	s *shell.Shell,
 	pg *Page,
 	sessionID string,
-	swarm *protocol.SessionSwarmState,
+	swarm *SessionSwarmState,
 ) {
 	if swarm == nil {
 		return
@@ -103,7 +103,7 @@ func SwarmPanel(
 		agentFilter = "all"
 	}
 	boardReversed := pg.SwarmBoardReversed
-	memberMap := make(map[string]protocol.SessionSwarmMember, len(swarm.Members))
+	memberMap := make(map[string]SessionSwarmMember, len(swarm.Members))
 	for _, m := range swarm.Members {
 		memberMap[m.Name] = m
 	}
@@ -139,7 +139,7 @@ func SwarmPanel(
 				pg.inspectSwarmMember(s, sessionID, raw)
 				return
 			}
-			pg.inspectSwarmMember(s, sessionID, protocol.SessionSwarmMember{
+			pg.inspectSwarmMember(s, sessionID, SessionSwarmMember{
 				Name:           mv.Name,
 				ConversationId: mv.ConversationID,
 			})
@@ -159,7 +159,7 @@ func SwarmPanel(
 	})
 }
 
-func (pg *Page) inspectSwarmMember(s *shell.Shell, sessionID string, member protocol.SessionSwarmMember) {
+func (pg *Page) inspectSwarmMember(s *shell.Shell, sessionID string, member SessionSwarmMember) {
 	pg.mu.Lock()
 	pg.SwarmTab = "roster"
 	pg.SwarmSelectedMember = member.Name

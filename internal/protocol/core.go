@@ -151,6 +151,7 @@ type SessionsSlice struct {
 	Seq      int64         `json:"seq"`
 	Sessions []SessionView `json:"sessions"`
 	Machines []Machine     `json:"machines"`
+	Projects []Project     `json:"projects,omitempty"`
 }
 
 func (s SessionsSlice) MarshalJSON() ([]byte, error) {

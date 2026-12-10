@@ -118,21 +118,9 @@ func vmsSkillRow(p design.Palette, s SkillItem, selected bool, onSelect func(str
 			}
 		}).
 		Children(func() {
-			design.EllipsisText(s.Name,
-				style.Width(style.Percent(100)),
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(500),
-				style.TextColor(p.Ink),
-			)
+			design.Ellipsis(s.Name, design.RoleBody, p, style.Width(style.Percent(100)))
 			if s.Description != "" {
-				design.EllipsisText(s.Description,
-					style.Width(style.Percent(100)),
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(400),
-					style.TextColor(p.Muted),
-				)
+				design.Ellipsis(s.Description, design.RoleMuted, p, style.Width(style.Percent(100)))
 			}
 		})
 }
@@ -227,7 +215,7 @@ func vmsSkillHeader(p design.Palette, props SkillsCatalogPanelProps, s SkillItem
 		Style(style.Width(style.Percent(100)), style.Gap(10), style.Align(style.Center), style.Padding(12, 16, 12, 16), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
 		Children(func() {
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				caption(p, s.Name, 15, 600, p.Ink).Label("skill-title")
+				caption(p, s.Name, 15, design.FontWeightMedium, p.Ink).Label("skill-title")
 				if s.Description != "" {
 					caption(p, s.Description, 12, 400, p.Muted).Label("skill-description")
 				}

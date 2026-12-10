@@ -12,6 +12,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -312,6 +313,31 @@ func (pg *Page) ensureSplitTerminal(s *shell.Shell, pal design.TerminalPalette) 
 		}
 	}
 	pg.mu.Unlock()
+	if h != nil {
+		activeHandle := h
+		baseCWD := cwd
+		activeHandle.SetOpenLink(func(link string) bool {
+			res, ok := shell.ResolveTerminalFileLink(link, activeHandle.CWD(), baseCWD)
+			if !ok {
+				return false
+			}
+			if res.IsDir {
+				_ = platform.RevealInFileManager(res.AbsPath)
+				return true
+			}
+			raw, err := os.ReadFile(res.AbsPath)
+			if err != nil {
+				_ = platform.RevealInFileManager(res.AbsPath)
+				return true
+			}
+			content := string(raw)
+			if len(raw) > 64*1024 {
+				content = string(raw[:64*1024]) + "\n// ... truncated at 64 KiB ..."
+			}
+			pg.OpenFileInViewer(s, res.RelPath, content, true)
+			return true
+		})
+	}
 	return h
 }
 

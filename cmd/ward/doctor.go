@@ -31,22 +31,24 @@ func (v DoctorViolation) String() string {
 
 // DoctorReport summarizes Go codebase size metrics and file hotspots.
 type DoctorReport struct {
-	TotalFiles int               `json:"totalFiles"`
-	TotalLines int               `json:"totalLines"`
-	Hotspots   []FileLedger      `json:"hotspots,omitempty"`
-	Violations []DoctorViolation `json:"violations,omitempty"`
+	TotalFiles     int               `json:"totalFiles"`
+	TotalLines     int               `json:"totalLines"`
+	UIRawFontCalls int               `json:"uiRawFontCalls,omitempty"`
+	Hotspots       []FileLedger      `json:"hotspots,omitempty"`
+	Violations     []DoctorViolation `json:"violations,omitempty"`
 }
 
 // WardLock stores the per-file hotspot high-water mark ratchet in ward.lock.
 type WardLock struct {
 	MaxFileLines int            `json:"maxFileLines"`
+	UIRawFontMax int            `json:"uiRawFontMax,omitempty"`
 	Hotspots     map[string]int `json:"hotspots"`
 }
 
 // RunDoctor scans Go files under root and reports line counts and oversized hotspots.
 func RunDoctor(root string, patterns []string, cfg GuardConfig) (DoctorReport, error) {
 	if len(patterns) == 0 {
-		patterns = []string{"./pkg/...", "./kit/...", "./gui/...", "./internal/...", "./cmd/..."}
+		patterns = []string{"./pkg/...", "./gui/...", "./internal/...", "./cmd/..."}
 	}
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
@@ -79,12 +81,13 @@ func RunDoctor(root string, patterns []string, cfg GuardConfig) (DoctorReport, e
 			}
 			seen[path] = struct{}{}
 
-			lines, err := countLines(path)
+			lines, rawFonts, err := scanFileMetrics(path, isUIStyleScope(relPath(absRoot, path)))
 			if err != nil {
 				return err
 			}
 			report.TotalFiles++
 			report.TotalLines += lines
+			report.UIRawFontCalls += rawFonts
 			if cfg.MaxFileLines > 0 && lines > cfg.MaxFileLines {
 				report.Hotspots = append(report.Hotspots, FileLedger{
 					Path:  relPath(absRoot, path),
@@ -128,6 +131,7 @@ func LoadWardLock(root string) (WardLock, error) {
 func WriteWardLock(root string, cfg GuardConfig, report DoctorReport) error {
 	lock := WardLock{
 		MaxFileLines: cfg.MaxFileLines,
+		UIRawFontMax: report.UIRawFontCalls,
 		Hotspots:     make(map[string]int, len(report.Hotspots)),
 	}
 	for _, h := range report.Hotspots {
@@ -173,6 +177,14 @@ func CheckDoctorStrict(report *DoctorReport, cfg GuardConfig, lock WardLock) []D
 			})
 		}
 	}
+	if lock.UIRawFontMax > 0 && report.UIRawFontCalls > lock.UIRawFontMax {
+		violations = append(violations, DoctorViolation{
+			Path:    "gui/pages+components",
+			Lines:   report.UIRawFontCalls,
+			Allowed: lock.UIRawFontMax,
+			Message: fmt.Sprintf("raw style.Font(...) calls grew beyond ward.lock ratchet (%d -> %d); use design.Text/Ellipsis/TextAttrs", lock.UIRawFontMax, report.UIRawFontCalls),
+		})
+	}
 	report.Violations = violations
 	return violations
 }
@@ -196,16 +208,26 @@ func isGeneratedGoFile(path string) bool {
 	return false
 }
 
-func countLines(path string) (int, error) {
+func isUIStyleScope(rel string) bool {
+	return strings.HasPrefix(rel, "gui/pages/") || strings.HasPrefix(rel, "gui/components/")
+}
+
+func scanFileMetrics(path string, countRawFonts bool) (lines int, rawFonts int, err error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer f.Close()
-	n := 0
 	sc := bufio.NewScanner(f)
 	for sc.Scan() {
-		n++
+		lines++
+		if countRawFonts {
+			line := sc.Text()
+			if idx := strings.Index(line, "//"); idx >= 0 {
+				line = line[:idx]
+			}
+			rawFonts += strings.Count(line, "style.Font(")
+		}
 	}
-	return n, sc.Err()
+	return lines, rawFonts, sc.Err()
 }

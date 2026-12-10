@@ -250,13 +250,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 								s.Bump()
 							}).
 							Children(func() {
-								myui.Text(opt.label).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(10.5),
-									style.FontWeight(500),
-									style.TextColor(fg),
-									style.SingleLine(true),
-								)
+								design.Text(opt.label, design.RoleCaption, p, style.TextColor(fg), style.SingleLine(true))
 							})
 					}
 				})
@@ -276,12 +270,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 
 				myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(visible) == 0 {
-						myui.Text(locales.SessionsNoActiveAgentSessions()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.TextColor(p.Faint),
-							style.Padding(8),
-						)
+						design.Text(locales.SessionsNoActiveAgentSessions(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(8))
 					}
 					for _, grp := range groups {
 						gKey := grp.Key
@@ -312,13 +301,7 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 										icon = "expand"
 									}
 									design.Icon(icon, 10, p.Faint)
-									myui.Text(grp.Name).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.FontWeight(600),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
+									design.Text(grp.Name, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted), style.SingleLine(true))
 								})
 								design.CountPill(fmt.Sprintf("%d", len(grp.Sessions)), false, p)
 							})
@@ -399,15 +382,7 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess p
 						design.AgentAvatar(name, sess.Runtime, 26, p)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 							myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(4)).Children(func() {
-								myui.Text(name).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(12.5),
-									style.FontWeight(500),
-									style.TextColor(p.Ink),
-									style.SingleLine(true),
-								)
+								design.Text(name, design.RoleBody, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 								design.Tag(sessionPhaseLabel(sess.Phase.Tag), sessionPhaseTone(sess.Phase.Tag), p)
 							})
 							meta := fmt.Sprintf("%s · %d %s", sess.Runtime, sess.Runs, locales.SessionsRuns2())
@@ -423,12 +398,7 @@ func (pg *Page) renderSidebarSessionRow(p design.Palette, s *shell.Shell, sess p
 						})
 					})
 					if sess.PhaseText != "" {
-						myui.Text(sess.PhaseText).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(sess.PhaseText, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 					}
 					if sess.Telemetry != nil {
 						sat := biztrajectory.ContextSaturationOf(*sess.Telemetry)
@@ -486,13 +456,7 @@ func (pg *Page) selectSession(s *shell.Shell, sess protocol.SessionView) {
 
 func (pg *Page) renderSidebarMachines(p design.Palette, machines []protocol.Machine) {
 	myui.Box().Style(style.Height(6))
-	myui.Text(locales.SessionsMachines()).Style(
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(10.5),
-		style.FontWeight(500),
-		style.TextColor(p.Faint),
-		style.PaddingX(4),
-	)
+	design.Text(locales.SessionsMachines(), design.RoleCaption, p, style.PaddingX(4))
 	for _, m := range machines {
 		tone := design.TagToneNeutral
 		statusLabel := locales.SessionsOffline()
@@ -514,12 +478,7 @@ func (pg *Page) renderSidebarMachines(p design.Palette, machines []protocol.Mach
 		).Children(func() {
 			myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 				design.StatusDot(6, dotCol)
-				myui.Text(m.Name).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-				)
+				design.Text(m.Name, design.RoleMuted, p, style.TextColor(p.Ink))
 			})
 			design.Tag(statusLabel, tone, p)
 		})

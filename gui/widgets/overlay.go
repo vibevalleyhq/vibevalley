@@ -319,7 +319,7 @@ func (ts *ToastStack) Render(p design.Palette) myui.Element {
 									myui.Text(it.ActionLabel).Style(
 										style.Font(design.DefaultTypography.Sans),
 										style.FontSize(design.DefaultTypography.SizeXS.Size),
-										style.FontWeight(design.FontWeightMedium),
+										style.FontWeight(design.FontWeightRegular),
 										style.TextColor(p.Accent),
 										style.SingleLine(true),
 									)

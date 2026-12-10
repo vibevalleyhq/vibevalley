@@ -124,13 +124,7 @@ func ToolCallRow(p design.Palette, props ToolCallRowProps) {
 								if pv.Failed {
 									verbCol = p.Muted
 								}
-								myui.Text(verb).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(12),
-									style.FontWeight(500),
-									style.TextColor(verbCol),
-									style.SingleLine(true),
-								)
+								design.Text(verb, design.RoleMuted, p, style.TextColor(verbCol), style.SingleLine(true))
 							}
 							headFont := design.DefaultTypography.Mono
 							if pv.Kind == ToolPreviewWeb || pv.Kind == ToolPreviewTodo || pv.Kind == ToolPreviewSubagent || (pv.Kind == ToolPreviewBash && pv.Description != "") {
@@ -159,14 +153,14 @@ func ToolCallRow(p design.Palette, props ToolCallRowProps) {
 								RenderToolHeaderChips(p, pv, props.Zh)
 								if props.DurationMs >= 2000 {
 									if dur := FormatDurationLocale(props.DurationMs, props.Zh); dur != "" {
-										myui.Text(dur).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
+										design.Text(dur, design.RoleCaption, p, style.SingleLine(true))
 									}
 								}
 								if props.Running {
-									myui.Text(locales.ChatRunning()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Water), style.SingleLine(true))
+									design.Text(locales.ChatRunning(), design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
 								} else if props.Denied {
 									design.Icon("lock", 11.5, p.WarnInk)
-									myui.Text(locales.ChatDenied()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.WarnInk), style.SingleLine(true))
+									design.Text(locales.ChatDenied(), design.RoleCaption, p, style.TextColor(p.WarnInk), style.SingleLine(true))
 								} else if pv.Failed {
 									design.Icon("warn", 11.5, p.Berry)
 								}
@@ -350,7 +344,7 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 										}).
 										Children(func() {
 											design.FileIcon(g.FilePath, false, false, 12.5, p)
-											myui.Text(g.FilePath).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+											design.Text(g.FilePath, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 											if len(g.Matches) > 0 {
 												myui.Textf("%d", len(g.Matches)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
 											}
@@ -364,7 +358,7 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 														if m.Line > 0 {
 															myui.Textf("L%d", m.Line).Style(style.Width(36), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
 														}
-														myui.Text(TruncateRunes(m.Text, 120)).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+														design.Text(TruncateRunes(m.Text, 120), design.RoleCode, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0))
 													})
 												}
 											})
@@ -373,7 +367,7 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 						}
 					})
 				} else if pv.Output != "" {
-					myui.Text(TruncateRunes(pv.Output, 600)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+					design.Text(TruncateRunes(pv.Output, 600), design.RoleCode, p, style.TextColor(p.Muted))
 				}
 
 			case ToolPreviewWeb:
@@ -396,17 +390,17 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 								Children(func() {
 									myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
 										renderToolMetaChip(p, fmt.Sprintf("%d", idx+1), true, p.Muted, p.Page)
-										myui.Text(item.Title).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+										design.Text(item.Title, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 										myui.Text(item.Domain).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
 									})
 									if item.Snippet != "" {
-										myui.Text(item.Snippet).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FixedLineHeight(17), style.TextColor(p.Muted))
+										design.Text(item.Snippet, design.RoleMuted, p, style.FixedLineHeight(17))
 									}
 								})
 						}
 					})
 				} else if pv.Output != "" {
-					myui.Text(TruncateRunes(pv.Output, 600)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FixedLineHeight(18), style.TextColor(p.Muted)).Selectable()
+					design.Text(TruncateRunes(pv.Output, 600), design.RoleMuted, p, style.FixedLineHeight(18)).Selectable()
 				}
 
 			case ToolPreviewTodo:
@@ -429,7 +423,7 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 					myui.Box().
 						Style(style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10), style.Radius(6), style.Background(p.Side)).
 						Children(func() {
-							myui.Text(TruncateRunes(pv.SubagentPrompt, 280)).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FixedLineHeight(17), style.TextColor(p.Muted))
+							design.Text(TruncateRunes(pv.SubagentPrompt, 280), design.RoleMuted, p, style.FixedLineHeight(17))
 						})
 				}
 				if props.ThreadID != "" && props.ActiveChildConvID == props.ThreadID && len(props.ChildSteps) > 0 {
@@ -547,7 +541,7 @@ func renderHighlightedCodeLine(p design.Palette, l widgets.CodeLine) {
 			style.TextColor(fg),
 		}
 		if tok.Bold {
-			attrs = append(attrs, style.FontWeight(600))
+			attrs = append(attrs, style.FontWeight(design.FontWeightMedium))
 		}
 		if tok.Italic {
 			attrs = append(attrs, style.Italic(true))
@@ -606,7 +600,7 @@ func renderToolOutputContent(p design.Palette, props ToolCallRowProps, cleaned s
 		renderOutputLocationChips(p, props.Seq, cleaned, props.OnOpenFile)
 	}
 	myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Gap(6)).Children(func() {
-		myui.Text(shown).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FixedLineHeight(17), style.TextColor(fg)).Selectable()
+		design.Text(shown, design.RoleCode, p, style.TextColor(fg), style.Grow(1), style.MinWidth(0), style.FixedLineHeight(17)).Selectable()
 		copyIcon, copyTone := "copy", design.CompactToneDefault
 		if props.OutputCopied {
 			copyIcon, copyTone = "check", design.CompactToneAccent
@@ -631,7 +625,7 @@ func renderToolOutputContent(p design.Palette, props ToolCallRowProps, cleaned s
 			Style(style.Padding(2, 4, 0, 0), style.Cursor(style.CursorPointer), style.Align(style.Start)).
 			OnClick(props.OnToggleOutput).
 			Children(func() {
-				myui.Text(lbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
+				design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Accent))
 			})
 	}
 }
@@ -674,7 +668,7 @@ func renderInlineTodoPreview(p design.Palette, pv ToolPreviewData, zh bool) {
 				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(2), style.Background(p.Accent))
 			})
 			lbl := pickLoc(zh, fmt.Sprintf("已完成 %d/%d", pv.TodoDone, pv.TodoTotal), fmt.Sprintf("%d/%d done", pv.TodoDone, pv.TodoTotal))
-			myui.Text(lbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 		})
 	}
 	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
@@ -694,7 +688,7 @@ func renderInlineTodoPreview(p design.Palette, pv ToolPreviewData, zh bool) {
 				default:
 					design.Icon("wait", 12, p.Faint)
 				}
-				myui.Text(item.Title).Style(style.Grow(1), style.MinWidth(0), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(weight), style.TextColor(textCol))
+				design.Text(item.Title, design.RoleMuted, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.FontWeight(weight))
 			})
 		}
 	})
@@ -747,9 +741,9 @@ func renderStructuredToolParams(p design.Palette, props ToolCallRowProps, params
 	}
 	for _, kv := range longParams {
 		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
-			myui.Text(kv.Key).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(p.Faint))
+			myui.Text(kv.Key).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Faint))
 			myui.Box().Style(style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Radius(6), style.Background(p.Side)).Children(func() {
-				myui.Text(TruncateRunes(kv.Value, 420)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FixedLineHeight(16.5), style.TextColor(p.Ink)).Selectable()
+				design.Text(TruncateRunes(kv.Value, 420), design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 			})
 		})
 	}

@@ -14,7 +14,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -37,7 +37,7 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 		).
 		Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13.5), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Text(title, design.RoleHeading, p)
 				design.IconButton("close", locales.AgentsCancelCreate(), false, p).OnClick(func() {
 					st.mu.Lock()
 					st.createRole = ""
@@ -53,12 +53,12 @@ func renderAgentCreateCard(s *shell.Shell, p design.Palette, st *Page, role stri
 			})
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				if role == "worker" && len(runtimes) > 0 {
-					opts := make([]design.LabeledSegment, 0, min(len(runtimes), 5))
+					opts := make([]design.SegmentedOption, 0, min(len(runtimes), 5))
 					for i := range min(len(runtimes), 5) {
 						rt := runtimes[i]
-						opts = append(opts, design.LabeledSegment{ID: rt.Id, Display: rt.Preset.Label, TestLabel: "Create Runtime " + rt.Id})
+						opts = append(opts, design.SegmentedOption{ID: rt.Id, Label: rt.Preset.Label, TestLabel: "Create Runtime " + rt.Id})
 					}
-					design.SegmentedTabs(opts, chosenRuntime, false, func(next string) {
+					design.SegmentedControl(opts, chosenRuntime, func(next string) {
 						st.mu.Lock()
 						st.createRuntime = next
 						st.mu.Unlock()
@@ -110,20 +110,10 @@ func renderTemplatesGallerySection(
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
 				myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-						myui.Text(locales.AgentsReadyToUseTemplates()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(13.5),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-						)
-						design.CountBadge(len(matched), p)
+						design.Text(locales.AgentsReadyToUseTemplates(), design.RoleHeading, p)
+						design.CountPill(fmt.Sprintf("%d", len(matched)), false, p)
 					})
-					myui.Text(locales.AgentsPickATemplateBy()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.FontWeight(400),
-						style.TextColor(p.Muted),
-					)
+					design.Text(locales.AgentsPickATemplateBy(), design.RoleMuted, p)
 				})
 
 				myui.ButtonBase().
@@ -147,13 +137,7 @@ func renderTemplatesGallerySection(
 					}).
 					Children(func() {
 						design.Icon(toggleIcon, 11.5, p.Muted)
-						myui.Text(toggleText).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(400),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
+						design.Text(toggleText, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 					})
 			})
 
@@ -166,13 +150,13 @@ func renderTemplatesGallerySection(
 			for _, tpl := range matched {
 				counts[templateCategoryOf(tpl)]++
 			}
-			design.SegmentedTabs([]design.LabeledSegment{
-				{ID: "all", Display: locales.CommonAll(), TestLabel: "Tpl All", Count: len(matched)},
-				{ID: string(protocol.TemplateCategoryEngineering), Display: locales.AgentsEngineering(), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
-				{ID: string(protocol.TemplateCategoryProduct), Display: locales.AgentsProduct(), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
-				{ID: string(protocol.TemplateCategoryResearch), Display: locales.AgentsResearch(), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
-				{ID: string(protocol.TemplateCategoryOrchestration), Display: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
-			}, category, false, func(next string) {
+			design.SegmentedControl([]design.SegmentedOption{
+				{ID: "all", Label: locales.CommonAll(), TestLabel: "Tpl All", Count: len(matched)},
+				{ID: string(protocol.TemplateCategoryEngineering), Label: locales.AgentsEngineering(), TestLabel: "Tpl Engineering", Count: counts[protocol.TemplateCategoryEngineering]},
+				{ID: string(protocol.TemplateCategoryProduct), Label: locales.AgentsProduct(), TestLabel: "Tpl Product", Count: counts[protocol.TemplateCategoryProduct]},
+				{ID: string(protocol.TemplateCategoryResearch), Label: locales.AgentsResearch(), TestLabel: "Tpl Research", Count: counts[protocol.TemplateCategoryResearch]},
+				{ID: string(protocol.TemplateCategoryOrchestration), Label: locales.AgentsOrchestration(), TestLabel: "Tpl Orchestration", Count: counts[protocol.TemplateCategoryOrchestration]},
+			}, category, func(next string) {
 				st.mu.Lock()
 				st.templateCategory = next
 				st.mu.Unlock()
@@ -228,51 +212,30 @@ func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol
 					design.AgentAvatar(tpl.Name, avatarHint, 34, p)
 					myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 						myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-							myui.Text(tpl.Name).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13.5),
-								style.FontWeight(600),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(tpl.Name, design.RoleHeading, p, style.SingleLine(true))
 							myui.Box().Style(style.Radius(999), style.Background(p.Hover), style.PaddingX(6), style.PaddingY(1)).Children(func() {
-								myui.Text(roleLabel).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+								design.Text(roleLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 							})
 						})
 						if tpl.Style != nil && *tpl.Style != "" {
-							myui.Text(*tpl.Style).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(11),
-								style.TextColor(p.Faint),
-								style.SingleLine(true),
-							)
+							design.Text(*tpl.Style, design.RoleCaption, p, style.SingleLine(true))
 						}
 					})
 				})
 
-				myui.Text(tpl.Duty).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.FontWeight(400),
-					style.TextColor(p.Muted),
-				)
+				design.Text(tpl.Duty, design.RoleMuted, p)
 
 				if len(tpl.Tags) > 0 {
 					myui.Row().Style(style.Wrap(true), style.Gap(4)).Children(func() {
 						for i := range min(len(tpl.Tags), 3) {
-							design.PillBadge(tpl.Tags[i], p)
+							design.Tag(tpl.Tags[i], design.TagToneNeutral, p)
 						}
 					})
 				}
 			})
 
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-				myui.Text(targetRuntime).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.TextColor(p.Faint),
-					style.SingleLine(true),
-				)
+				design.Text(targetRuntime, design.RoleCaption, p, style.SingleLine(true))
 				tplCopy := tpl
 				myui.ButtonBase().
 					Label("Adopt Template "+tpl.Id).
@@ -293,13 +256,7 @@ func renderTemplateCard(s *shell.Shell, p design.Palette, st *Page, tpl protocol
 						s.Bump()
 					}).
 					Children(func() {
-						myui.Text(locales.AgentsAdopt()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12),
-							style.FontWeight(400),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
+						design.Text(locales.AgentsAdopt(), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 					})
 			})
 		})
@@ -309,13 +266,7 @@ func renderAgentCodeMono(code string, p design.Palette) {
 	if code == "" {
 		return
 	}
-	myui.Text(code).Style(
-		style.Font(design.DefaultTypography.Mono),
-		style.FontSize(11.5),
-		style.FontWeight(500),
-		style.TextColor(p.Muted),
-		style.SingleLine(true),
-	)
+	design.Text(code, design.RoleCode, p, style.TextColor(p.Muted), style.SingleLine(true))
 }
 
 func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p design.Palette) {
@@ -323,13 +274,7 @@ func renderAgentModeLabel(s *shell.Shell, mode protocol.AgentExecutionMode, p de
 	if mode == protocol.AgentExecutionModeExternal {
 		label = locales.AgentsExternal()
 	}
-	myui.Text(label).Style(
-		style.Font(design.DefaultTypography.Sans),
-		style.FontSize(11),
-		style.FontWeight(400),
-		style.TextColor(p.Faint),
-		style.SingleLine(true),
-	)
+	design.Text(label, design.RoleCaption, p, style.SingleLine(true))
 }
 
 func agentAvatarHint(ag protocol.Agent) string {

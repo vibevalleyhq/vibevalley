@@ -9,7 +9,7 @@
 
 ## 准备
 
-1. `just check` 与 `just island-test`。
+1. `make check` 与 `make island-test`。
 2. `go build -o /tmp/vv-bin/vibevalley ./cmd/vibevalley && go build -o /tmp/vv-bin/vibevalley-cli ./cmd/vibevalley-cli`。
 3. 如需命令行驱动 UI：`go install github.com/egoist/mygo/plugins/automation/cmd/mygo-automation`（版本与 `go.mod` 中 `github.com/egoist/mygo` 一致）。
 
@@ -48,7 +48,7 @@
 4. **打包与签名验证**（改了打包/发版链路时；`release` 通道自动带 `-tags mygo_noinspector` 剥离自动化插件）：
 
    ```bash
-   just package-mac alpha 0.0.1-alpha.1
+   make package-mac CHANNEL=alpha VERSION=0.0.1-alpha.1
    test -f dist/VibeValley-Alpha.app/Contents/Resources/libghostty-vt.dylib
    codesign --verify --deep --strict dist/VibeValley-Alpha.app
    ```
@@ -61,7 +61,7 @@
 
 - **`debug discover` 返回退出码 5**：确认启动时设置了 `VIBEVALLEY_DEBUG_PORT=0` 且 `VIBEVALLEY_HOME` 一致。
 - **`mygo-automation` 连不上 socket**：确认未用 `-tags mygo_noinspector` 构建且已设置 `MYGO_AUTOMATION`。
-- **页面空白/卡顿**：查 `$TMP/app.log` 并跑 `just mygo-vet`。
+- **页面空白/卡顿**：查 `$TMP/app.log` 并跑 `make mygo-vet`。
 
 ## 收拾
 

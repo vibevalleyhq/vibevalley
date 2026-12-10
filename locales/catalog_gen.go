@@ -15970,13 +15970,13 @@ func (msgs Messages) SettingsUpdateFeed() string {
 	return Catalog.Format(msgs.locale, "settingsUpdateFeed", nil)
 }
 
-// SettingsUpdateFeedUnconfigured says "Not configured (install via just install-mac alpha or set VIBEVALLEY_UPDATE_FEED)"
+// SettingsUpdateFeedUnconfigured says "Not configured (install via make install-mac CHANNEL=alpha or set VIBEVALLEY_UPDATE_FEED)"
 // in the language the app shows.
 func SettingsUpdateFeedUnconfigured() string {
 	return i18n.Say(func(l string) string { return In(l).SettingsUpdateFeedUnconfigured() })
 }
 
-// SettingsUpdateFeedUnconfigured says "Not configured (install via just install-mac alpha or set VIBEVALLEY_UPDATE_FEED)"
+// SettingsUpdateFeedUnconfigured says "Not configured (install via make install-mac CHANNEL=alpha or set VIBEVALLEY_UPDATE_FEED)"
 // in the language of msgs.
 func (msgs Messages) SettingsUpdateFeedUnconfigured() string {
 	return Catalog.Format(msgs.locale, "settingsUpdateFeedUnconfigured", nil)

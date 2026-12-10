@@ -96,20 +96,14 @@ func renderDashboardHeader(s *shell.Shell, p design.Palette, st *Page, tab strin
 				innerAttrs = append(innerAttrs, style.MaxWidth(maxW))
 			}
 			myui.Row().Style(innerAttrs...).Children(func() {
-				myui.Text(locales.DashboardOverview()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(14),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(locales.DashboardOverview(), design.RoleHeading, p, style.SingleLine(true))
 
 				myui.Row().Style(style.NoShrink(true), style.Gap(8), style.Align(style.Center)).Children(func() {
-					design.SegmentedTabs([]design.LabeledSegment{
-						{ID: "overview", Display: locales.CommonOverview(), TestLabel: "Overview"},
-						{ID: "retro", Display: locales.DashboardRetro(), TestLabel: "Retro"},
-						{ID: "runs", Display: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
-					}, tab, false, func(next string) {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "overview", Label: locales.CommonOverview(), TestLabel: "Overview"},
+						{ID: "retro", Label: locales.DashboardRetro(), TestLabel: "Retro"},
+						{ID: "runs", Label: locales.DashboardRuns(), TestLabel: "Runs", Count: activeCount},
+					}, tab, func(next string) {
 						st.mu.Lock()
 						st.tab = next
 						st.mu.Unlock()
@@ -140,13 +134,7 @@ func renderDashboardHeader(s *shell.Shell, p design.Palette, st *Page, tab strin
 						}).
 						Children(func() {
 							design.Icon("chat", 13.5, p.Muted)
-							myui.Text(locales.DashboardAskAssistant()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12.5),
-								style.FontWeight(400),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(locales.DashboardAskAssistant(), design.RoleBody, p, style.SingleLine(true))
 						})
 				})
 			})
@@ -205,23 +193,10 @@ func renderDashboardKpiCard(
 	}
 	btn.Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).Children(func() {
-			myui.Text(title).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.FontWeight(500),
-				style.TextColor(p.Muted),
-				style.SingleLine(true),
-			)
+			design.Text(title, design.RoleMuted, p, style.SingleLine(true))
 			design.Icon(iconName, 14, p.Muted)
 		})
-		myui.Text(value).Style(
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(22),
-			style.FontFeatures("tnum"),
-			style.FontWeight(600),
-			style.TextColor(valColor),
-			style.SingleLine(true),
-		)
+		design.Text(value, design.RolePageTitle, p, style.TextColor(valColor), style.FontFeatures("tnum"), style.SingleLine(true))
 	})
 }
 
@@ -258,14 +233,8 @@ func renderDashboardPulseCard(
 				style.BorderColor(p.Line),
 			).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(locales.DashboardActiveRuntimesExecutionPulse()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.FontWeight(500),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
-					design.CountBadge(len(working), p)
+					design.Text(locales.DashboardActiveRuntimesExecutionPulse(), design.RoleMuted, p, style.SingleLine(true))
+					design.CountPill(fmt.Sprintf("%d", len(working)), false, p)
 				})
 				if len(working) > 0 {
 					myui.ButtonBase().Label("Open Runs").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
@@ -274,25 +243,14 @@ func renderDashboardPulseCard(
 						st.mu.Unlock()
 						s.Bump()
 					}).Children(func() {
-						myui.Text(locales.DashboardRuns()).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11.5),
-							style.FontWeight(400),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(locales.DashboardRuns(), design.RoleMuted, p, style.SingleLine(true))
 					})
 				}
 			})
 
 			if len(working) == 0 {
 				myui.Box().Style(style.Padding(18, 16, 20, 16)).Children(func() {
-					myui.Text(locales.DashboardNoActiveExecutionSessions()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12.5),
-						style.FontWeight(400),
-						style.TextColor(p.Muted),
-					)
+					design.Text(locales.DashboardNoActiveExecutionSessions(), design.RoleBody, p, style.TextColor(p.Muted))
 				})
 				return
 			}
@@ -339,20 +297,8 @@ func renderDashboardPulseCard(
 					Children(func() {
 						design.AgentAvatar(sess.Name, role, 26, p)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							myui.Text(sess.Name).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(13),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
-							myui.Text(subtitle).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.FontWeight(400),
-								style.TextColor(p.Muted),
-								style.SingleLine(true),
-							)
+							design.Text(sess.Name, design.RoleBody, p, style.SingleLine(true))
+							design.Text(subtitle, design.RoleMuted, p, style.SingleLine(true))
 						})
 						design.StatusDot(7, p.Water)
 					})
@@ -432,8 +378,8 @@ func renderDashboardOverviewUX(s *shell.Shell, p design.Palette, st *Page) {
 					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(10), style.Align(style.Center)).Children(func() {
 						design.Icon(greetIcon, 18, p.Accent)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							myui.Text(greeting).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(14), style.FontWeight(600), style.TextColor(p.Ink))
-							myui.Text(ctaHeadline).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(greeting, design.RoleHeading, p)
+							design.Text(ctaHeadline, design.RoleMuted, p, style.SingleLine(true))
 						})
 					})
 					design.ActionButtonWithIcon(ctaIcon, ctaLabel, design.ButtonPrimary, p).
@@ -467,17 +413,16 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 			myui.Row().Style(style.Width(style.Percent(100)), style.Padding(10, 16, 10, 16), style.Align(style.Center),
 				style.Justify(style.SpaceBetween), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					myui.Text(uxText(s, "此刻需要你决策", "Needs Your Decision Now")).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink), style.SingleLine(true))
+					design.Text(uxText(s, "此刻需要你决策", "Needs Your Decision Now"), design.RoleHeading, p, style.SingleLine(true))
 					if len(items) > 0 {
-						design.CountBadge(len(items), p)
+						design.CountPill(fmt.Sprintf("%d", len(items)), false, p)
 					}
 				})
 				if len(items) > 0 {
 					myui.ButtonBase().Label("Open Inbox From Decision").Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 						s.Navigate("/inbox")
 					}).Children(func() {
-						myui.Text(locales.InboxInbox()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						design.Text(locales.InboxInbox(), design.RoleMuted, p)
 					})
 				}
 			})
@@ -485,8 +430,8 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 				myui.Row().Style(style.Padding(16), style.Gap(10), style.Align(style.Center)).Children(func() {
 					design.Icon("check", 16, p.Leaf)
 					myui.Column().Style(style.Gap(2)).Children(func() {
-						myui.Text(locales.DashboardAllClear()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
-						myui.Text(locales.DashboardReviewsAlertsAndMentions()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.Text(locales.DashboardAllClear(), design.RoleBody, p)
+						design.Text(locales.DashboardReviewsAlertsAndMentions(), design.RoleMuted, p)
 					})
 				})
 				return
@@ -512,8 +457,8 @@ func renderDashboardDecisionCard(s *shell.Shell, p design.Palette, st *Page, ite
 						design.StatusDot(7, dotColor)
 						design.Tag(catLabel, catTone, p)
 						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-							myui.Text(cur.Item.Title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
-							myui.Text(cur.Item.Subtitle).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(400), style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(cur.Item.Title, design.RoleBody, p, style.SingleLine(true))
+							design.Text(cur.Item.Subtitle, design.RoleMuted, p, style.SingleLine(true))
 						})
 						design.Icon("open", 13, p.Faint)
 					})
@@ -548,17 +493,16 @@ func renderDashboardSecondaryCollapsible(
 						toggleIcon = "collapse"
 					}
 					design.Icon(toggleIcon, 12, p.Muted)
-					myui.Text(uxText(s, "运行态指标与脉冲", "Secondary Metrics & Pulse")).Style(
-						style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+					design.Text(uxText(s, "运行态指标与脉冲", "Secondary Metrics & Pulse"), design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 					if !open {
-						design.EllipsisText(summary, style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted))
+						design.Ellipsis(summary, design.RoleMuted, p)
 					}
 				})
 				toggleText := uxText(s, "展开", "Expand")
 				if open {
 					toggleText = uxText(s, "收起", "Collapse")
 				}
-				myui.Text(toggleText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.TextColor(p.Muted), style.SingleLine(true))
+				design.Text(toggleText, design.RoleMuted, p, style.SingleLine(true))
 			})
 		if !open {
 			return

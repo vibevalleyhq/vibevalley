@@ -10,7 +10,7 @@ import (
 
 	agentprofile "vibevalley.dev/vibevalley/internal/agent/profile"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	oarcore "vibevalley.dev/vibevalley/kit/oar/core"
+	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
 const (

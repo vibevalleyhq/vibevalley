@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"vibevalley.dev/vibevalley/kit/agent/durable"
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
 )
 
 func TestCompatDurableReadsSeededReferenceServerDB(t *testing.T) {

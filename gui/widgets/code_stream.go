@@ -2,7 +2,7 @@ package widgets
 
 import (
 	"github.com/egoist/mygo/style"
-	"vibevalley.dev/vibevalley/kit/shiki"
+	"vibevalley.dev/vibevalley/pkg/shiki"
 )
 
 // ConvertShikiHighlightedCode converts a kit/shiki HighlightedCode into widget CodeLines.

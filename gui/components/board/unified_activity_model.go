@@ -136,9 +136,9 @@ func uaLoc(loc *time.Location) *time.Location {
 // UnifiedArrangeActivity groups items by local day, applies the All/Comments filter and folds
 // runs of consecutive quiet milestones (via core.FoldActivity) unless their fold key is expanded.
 func UnifiedArrangeActivity(items []UnifiedActivityItem, commentsOnly bool, expanded []string, loc *time.Location) []UnifiedActivityRow {
-	entries := make([]protocol.ActivityFoldEntry, len(items))
+	entries := make([]core.ActivityFoldEntry, len(items))
 	for i, it := range items {
-		e := protocol.ActivityFoldEntry{Key: it.Key, At: it.At, DayKey: UnifiedDayKey(it.At, loc)}
+		e := core.ActivityFoldEntry{Key: it.Key, At: it.At, DayKey: UnifiedDayKey(it.At, loc)}
 		if it.Kind == "comment" {
 			e.IsMessage = true
 		} else {
@@ -153,13 +153,13 @@ func UnifiedArrangeActivity(items []UnifiedActivityItem, commentsOnly bool, expa
 	rows := make([]UnifiedActivityRow, 0, len(folded))
 	for _, r := range folded {
 		switch r.Kind {
-		case protocol.ActivityFoldRowKindDay:
+		case core.ActivityFoldRowKindDay:
 			rows = append(rows, UnifiedActivityRow{Kind: "day", Key: r.Key, At: r.At})
-		case protocol.ActivityFoldRowKindItem:
+		case core.ActivityFoldRowKindItem:
 			if int(r.Index) < len(items) {
 				rows = append(rows, UnifiedActivityRow{Kind: "item", Key: r.Key, Item: items[r.Index], Quiet: r.Quiet})
 			}
-		case protocol.ActivityFoldRowKindFold:
+		case core.ActivityFoldRowKindFold:
 			group := make([]UnifiedActivityItem, 0, len(r.Indices))
 			for _, idx := range r.Indices {
 				if int(idx) < len(items) {

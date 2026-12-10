@@ -211,7 +211,7 @@ func ProgressRing(done, total int, p Palette) myui.Element {
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.Size2XS.Size),
 			style.LineHeight(DefaultTypography.Size2XS.LineHeight),
-			style.FontWeight(400),
+			style.FontWeight(FontWeightRegular),
 			style.FontFeatures("tnum"),
 			style.TextColor(p.Muted),
 			style.SingleLine(true),
@@ -261,7 +261,7 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 			style.Font(DefaultTypography.Sans),
 			style.FontSize(DefaultTypography.SizeSM.Size),
 			style.LineHeight(DefaultTypography.SizeSM.LineHeight),
-			style.FontWeight(500),
+			style.FontWeight(FontWeightMedium),
 			style.TextColor(p.Ink),
 			style.TextAlign(style.Center),
 		)
@@ -270,7 +270,7 @@ func EmptyCard(title, subtitle, actionLabel, shortcut string, onAction func(), p
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeXS.Size),
 				style.LineHeight(DefaultTypography.SizeXS.LineHeight),
-				style.FontWeight(400),
+				style.FontWeight(FontWeightRegular),
 				style.TextColor(p.Muted),
 				style.TextAlign(style.Center),
 			)

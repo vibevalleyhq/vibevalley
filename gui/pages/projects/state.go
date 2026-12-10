@@ -18,7 +18,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 
 	"vibevalley.dev/vibevalley/gui/widgets"
 )
@@ -70,11 +70,15 @@ type GitChange struct {
 	Staged  bool
 }
 
-// RepoEntry holds live disk, Git, file-tree, and workspace layout state for one repository.
+// RepoEntry holds live workspace state for a logical Project and its optional attached Repository carrier.
+// When IsLogical is true (0 attached Repositories), Path is empty and no disk/Git I/O is ever performed.
 type RepoEntry struct {
 	ID                 string
+	ProjectID          protocol.ProjectId
 	Name               string
 	Path               string
+	Repositories       []string
+	IsLogical          bool
 	IsGit              bool
 	Branch             string
 	Ahead              int
@@ -167,6 +171,7 @@ type Page struct {
 	domains                                                                   *DomainSignals
 	mountOpenSig                                                              *myui.Signal[bool]
 	MountPathInput                                                            *myui.Signal[string]
+	NewProjectNameInput                                                       *myui.Signal[string]
 	CommitMsg                                                                 *myui.Signal[string]
 	NewBranchInput                                                            *myui.Signal[string]
 	ChatDraft                                                                 *myui.Signal[string]
@@ -241,7 +246,7 @@ type Page struct {
 	RepoNotes                                                                 []protocol.Note
 	PendingAttachments, PendingAttachNames                                    []string
 	AttachmentCache                                                           map[string]*cachedAttachmentImage
-	SlashCommands                                                             []protocol.SessionSlashCommand
+	SlashCommands                                                             []SessionSlashCommand
 	SessionEvents                                                             map[string][]protocol.SessionEvent
 	SessionDerived                                                            map[string]*sessionDerivedSnapshot
 	SessionEventsLoaded                                                       map[string]bool
@@ -249,7 +254,7 @@ type Page struct {
 	SessionHasMore                                                            map[string]bool
 	SessionOldestSeq                                                          map[string]int64
 	SessionChildSteps                                                         map[string][]protocol.SessionChildStep
-	SessionSwarms                                                             map[string]*protocol.SessionSwarmState
+	SessionSwarms                                                             map[string]*SessionSwarmState
 	ActiveChildConvID                                                         string
 	ResolvedRequests                                                          map[string]bool
 	PromptInputs                                                              map[string]*myui.Signal[string]
@@ -286,11 +291,30 @@ type Page struct {
 	chatUX                                                                    *chatUXState
 }
 
+// rightHubNeedsDiskLocked reports whether the right-hand workspace hub is currently
+// displaying a disk or Git tab that requires local filesystem / git inspection.
+func (pg *Page) rightHubNeedsDiskLocked() bool {
+	if !pg.RightPaneOpen {
+		return false
+	}
+	tab := pg.ActiveRightTab
+	if tab == "" {
+		tab = RightTabFiles
+	}
+	switch tab {
+	case RightTabFiles, RightTabChanges, RightTabBranches, RightTabCommits:
+		return true
+	default:
+		return false
+	}
+}
+
 // New initializes a standalone Projects + Chat workspace Page with Papertrails defaults.
 func New() *Page {
 	pg := &Page{
 		rev:                   myui.NewSignal(uint64(0)),
 		MountPathInput:        myui.NewSignal(""),
+		NewProjectNameInput:   myui.NewSignal(""),
 		CommitMsg:             myui.NewSignal(""),
 		NewBranchInput:        myui.NewSignal(""),
 		ChatDraft:             myui.NewSignal(""),
@@ -333,7 +357,7 @@ func New() *Page {
 		SessionHasMore:        make(map[string]bool),
 		SessionOldestSeq:      make(map[string]int64),
 		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
-		SessionSwarms:         make(map[string]*protocol.SessionSwarmState),
+		SessionSwarms:         make(map[string]*SessionSwarmState),
 		AttachmentCache:       make(map[string]*cachedAttachmentImage),
 		ResolvedRequests:      make(map[string]bool),
 		PromptInputs:          make(map[string]*myui.Signal[string]),

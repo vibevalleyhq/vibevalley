@@ -3,24 +3,33 @@ package settings
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
 
+// UpdateProviderConfig dispatches provider.update with API key/base URL for a provider connection.
 func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey string) error {
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
+	pg.extraMu.Lock()
+	rev := pg.extra.providerRevision
+	if rev <= 0 {
+		rev = 1
+	}
+	pg.extraMu.Unlock()
+
 	conn := protocol.ProviderConnectionUpdate{
 		Id:      prov.ID,
 		Name:    prov.Name,
@@ -33,9 +42,9 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 	}
 	var retErr error
 	s.RunRPCAsync("provider-update-"+prov.ID, 10*time.Second, protocol.EndpointProviderUpdate.Op(), protocol.ProviderUpdate{
-		Revision:    1,
+		Revision:    rev,
 		Connections: []protocol.ProviderConnectionUpdate{conn},
-	}, func(_ bridge.CallReply, err error) {
+	}, func(reply bridge.CallReply, err error) {
 		retErr = err
 		pg.mu.Lock()
 		pg.SelectedProviderID = prov.ID
@@ -54,6 +63,15 @@ func (pg *Page) UpdateProviderConfig(s *shell.Shell, prov ProviderConfig, apiKey
 			s.NotifyError(prov.Name, err)
 		} else {
 			pg.markProviderSourceSettings(prov.ID)
+			if len(reply.Payload) > 0 {
+				var ps protocol.ProviderStatus
+				if json.Unmarshal(reply.Payload, &ps) == nil {
+					pg.extraMu.Lock()
+					writes := pg.applyProviderStatusLocked(&ps, true)
+					pg.extraMu.Unlock()
+					flushWrites(writes)
+				}
+			}
 		}
 		s.Bump()
 	})
@@ -65,11 +83,18 @@ func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error 
 	if s == nil || s.Bridge == nil {
 		return nil
 	}
+	pg.extraMu.Lock()
+	rev := pg.extra.providerRevision
+	if rev <= 0 {
+		rev = 1
+	}
+	pg.extraMu.Unlock()
+
 	var retErr error
 	s.RunRPCAsync("provider-verify-"+prov.ID, 15*time.Second, protocol.EndpointProviderVerify.Op(), protocol.ProviderVerifyRequest{
 		Connection: prov.ID,
-		Revision:   1,
-	}, func(_ bridge.CallReply, err error) {
+		Revision:   rev,
+	}, func(reply bridge.CallReply, err error) {
 		retErr = err
 		pg.mu.Lock()
 		pg.SelectedProviderID = prov.ID
@@ -88,140 +113,75 @@ func (pg *Page) VerifyProviderConfig(s *shell.Shell, prov ProviderConfig) error 
 			s.NotifyError(prov.Name, err)
 		} else {
 			pg.markProviderSourceSettings(prov.ID)
+			if len(reply.Payload) > 0 {
+				var ps protocol.ProviderStatus
+				if json.Unmarshal(reply.Payload, &ps) == nil {
+					pg.extraMu.Lock()
+					writes := pg.applyProviderStatusLocked(&ps, true)
+					pg.extraMu.Unlock()
+					flushWrites(writes)
+				}
+			}
 		}
 		s.Bump()
 	})
 	return retErr
 }
 
-func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette, providers []ProviderConfig, selID string) {
-	pg.ensureProviderSourcesLoaded(s)
-	myui.Column().
-		Label("settings-providers").
-		Style(style.Gap(14)).
-		Children(func() {
-			pg.RenderNoProviderOnboardingBanner(s, p)
-			// Warm readiness notice matching settings-providers-light.png
-			myui.Column().
-				Style(
-					style.PaddingX(14),
-					style.PaddingY(11),
-					style.Gap(6),
-					style.Radius(design.DefaultRadii.LG),
-					style.Background(p.Side),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
-						design.Icon("warn", 13.5, p.WarnInk)
-						myui.Text(locales.SettingsOrchestratorDeepseekApiKey()).Style(
-							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Ink))
-					})
-				})
-
-			settingsGroupHeader(p, locales.SettingsModelProviders(), fmt.Sprintf("%d %s", len(providers), locales.SettingsVendors()))
-
-			ex := pg.extra
-			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				keyIn := myui.TextInput(ex.providerKeyInput)
-				keyIn.Placeholder(locales.SettingsEnterApiKeyThen())
-				keyIn.Style(style.Grow(1), style.Height(30), style.FontSize(12))
-			})
-
-			myui.Column().
-				Style(
-					style.Radius(design.DefaultRadii.LG),
-					style.Background(p.Page),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.Overflow(style.Clip),
-				).
-				Children(func() {
-					for i := range providers {
-						prov := providers[i]
-						isSel := prov.ID == selID
-						rowBg := p.Page
-						if isSel {
-							rowBg = p.Side
-						}
-						myui.Row().
-							Label("provider-"+prov.ID).
-							Style(
-								style.PaddingX(14),
-								style.PaddingY(11),
-								style.Background(rowBg),
-								style.BorderWidth(0, 0, 1, 0),
-								style.BorderColor(p.Line.Alpha(0.7)),
-								style.Align(style.Center),
-								style.Justify(style.SpaceBetween),
-							).
-							Children(func() {
-								myui.Column().Style(style.Gap(2)).Children(func() {
-									myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-										if iconImg := providerBrandIcon(prov.ID); iconImg != nil {
-											imgSrc := iconImg
-											myui.Image(func() myui.ImageSource { return imgSrc }).
-												Fit(myui.Contain).
-												Label("provider-icon-"+prov.ID).
-												Style(style.Width(18), style.Height(18), style.Radius(4), style.NoShrink(true))
-										}
-										myui.Text(prov.Name).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-										design.Tag(prov.Family, providerFamilyTone(prov.Family), p)
-										if prov.Configured {
-											design.Tag(locales.SettingsConnected(), design.TagToneOk, p)
-										}
-										srcLbl, srcTone := pg.providerSourceBadge(s, prov)
-										design.Tag(srcLbl, srcTone, p).Label("provider-source-" + prov.ID)
-									})
-									myui.Textf("%s · %s", prov.Model, prov.BaseURL).Style(
-										style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
-									if prov.StatusText != "" {
-										myui.Text(prov.StatusText).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Accent))
-									}
-								})
-								myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									design.ActionButton(locales.CommonSave(), design.ButtonSecondary, p).Label("provider-save-" + prov.ID).OnClick(func() {
-										_ = pg.UpdateProviderConfig(s, prov, ex.providerKeyInput.Get())
-									})
-									btnIcon := "plug"
-									btnText := locales.SettingsConnect()
-									if prov.Configured {
-										btnIcon = "check"
-										btnText = locales.SettingsVerify()
-									}
-									design.ActionButtonWithIcon(btnIcon, btnText, design.ButtonSecondary, p).Label("provider-verify-" + prov.ID).OnClick(func() {
-										_ = pg.VerifyProviderConfig(s, prov)
-									})
-								})
-							})
-					}
-				})
+func (pg *Page) synthesizeFallbackConnections() []protocol.ProviderConnection {
+	pg.mu.RLock()
+	configs := append([]ProviderConfig(nil), pg.ProviderConfigs...)
+	pg.mu.RUnlock()
+	out := make([]protocol.ProviderConnection, 0, len(configs))
+	for _, cfg := range configs {
+		u := cfg.BaseURL
+		var key protocol.KeyStatus
+		if cfg.Configured {
+			src := protocol.KeySourceSettings
+			key = protocol.KeyStatus{Source: &src}
+		}
+		var models []protocol.ProviderModel
+		if cfg.Model != "" {
+			models = []protocol.ProviderModel{{
+				Id:           cfg.Model,
+				Owner:        cfg.ID,
+				Capabilities: []protocol.ModelCapability{protocol.ModelCapabilityChat},
+			}}
+		}
+		out = append(out, protocol.ProviderConnection{
+			Id:      cfg.ID,
+			Name:    cfg.Name,
+			Adapter: providerAdapterForID(cfg.ID),
+			Enabled: cfg.Configured,
+			Key:     key,
+			BaseUrl: &u,
+			Models:  models,
 		})
-}
-
-func providerFamilyTone(family string) design.TagTone {
-	switch family {
-	case "anthropic":
-		return design.TagToneWait
-	case "gemini":
-		return design.TagToneInfo
-	default:
-		return design.TagToneOk
 	}
+	return out
 }
 
-// --- #005 Provider Config Source Badge & #082 No-Provider Onboarding ---
+func (pg *Page) ensureProviderStatusLoaded(s *shell.Shell) {
+	pg.extraMu.Lock()
+	if !pg.extra.providerDraftsSeeded && len(pg.extra.providerConns) == 0 {
+		pg.extra.providerDraftsSeeded = true
+		pg.extraMu.Unlock()
+		fallback := pg.synthesizeFallbackConnections()
+		var writes []func()
+		pg.extraMu.Lock()
+		if len(pg.extra.providerConns) == 0 {
+			pg.extra.providerConns = fallback
+			for _, c := range fallback {
+				writes = append(writes, pg.ensureConnDraftSignalsLocked(c)...)
+			}
+		}
+		pg.extraMu.Unlock()
+		flushWrites(writes)
+	} else {
+		pg.extraMu.Unlock()
+	}
 
-var providerEnvVars = map[string]string{
-	"deepseek": "DEEPSEEK_API_KEY", "minimax": "MINIMAX_API_KEY", "moonshot": "MOONSHOT_API_KEY",
-	"openrouter": "OPENROUTER_API_KEY", "qwen": "DASHSCOPE_API_KEY", "zhipu": "ZHIPU_API_KEY",
-	"volcengine": "ARK_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
-	"gemini": "GEMINI_API_KEY", "xai": "XAI_API_KEY",
-}
-
-func (pg *Page) ensureProviderSourcesLoaded(s *shell.Shell) {
-	if s == nil || s.Bridge == nil || !platform.IsAppRunning() {
+	if s == nil || s.Bridge == nil {
 		return
 	}
 	ux := pg.ux
@@ -235,26 +195,301 @@ func (pg *Page) ensureProviderSourcesLoaded(s *shell.Shell) {
 
 	s.RunRPCAsync("provider-source-load", 5*time.Second, protocol.EndpointProviderGet.Op(), nil, func(reply bridge.CallReply, err error) {
 		pg.uxMu.Lock()
-		ux.providerLoading, ux.providerLoaded = false, true
+		ux.providerLoading = false
+		ux.providerLoaded = true
+		pg.uxMu.Unlock()
 		if err == nil && len(reply.Payload) > 0 {
 			var ps protocol.ProviderStatus
 			if json.Unmarshal(reply.Payload, &ps) == nil {
-				ux.providerChatReady = ps.Chat.Ready
-				for _, conn := range ps.Connections {
-					if conn.Key.Source == nil {
-						continue
-					}
-					if *conn.Key.Source == protocol.KeySourceSettings {
-						ux.providerSources[conn.Id] = "settings"
-					} else if *conn.Key.Source == protocol.KeySourceConfig {
-						ux.providerSources[conn.Id] = "env"
+				pg.extraMu.Lock()
+				writes := pg.applyProviderStatusLocked(&ps, false)
+				pg.extraMu.Unlock()
+				flushWrites(writes)
+			}
+		}
+		s.Bump()
+	})
+}
+
+func (pg *Page) isProvidersDirtyLocked(reactive bool) bool {
+	ex := pg.extra
+	dirty := false
+	if reactive {
+		dirty = ex.providerDirtySig.Get()
+	} else {
+		dirty = ex.providerDirtySig.Peek()
+	}
+	for _, rem := range ex.providerRemovingKeys {
+		if rem {
+			dirty = true
+		}
+	}
+	readStr := func(sig *myui.Signal[string]) string {
+		if sig == nil {
+			return ""
+		}
+		if reactive {
+			return sig.Get()
+		}
+		return sig.Peek()
+	}
+	readBool := func(sig *myui.Signal[bool]) bool {
+		if sig == nil {
+			return false
+		}
+		if reactive {
+			return sig.Get()
+		}
+		return sig.Peek()
+	}
+	for _, c := range ex.providerConns {
+		key := strings.TrimSpace(readStr(ex.strFields["prov:key:"+c.Id]))
+		url := strings.TrimSpace(readStr(ex.strFields["prov:url:"+c.Id]))
+		name := strings.TrimSpace(readStr(ex.strFields["prov:name:"+c.Id]))
+		en := readBool(ex.boolFlags["prov:en:"+c.Id])
+		savedURL := ""
+		if c.BaseUrl != nil {
+			savedURL = strings.TrimSpace(*c.BaseUrl)
+		}
+		if key != "" || url != savedURL || name != strings.TrimSpace(c.Name) || en != c.Enabled {
+			dirty = true
+		}
+	}
+	return dirty
+}
+
+func (pg *Page) undoProviders(s *shell.Shell) {
+	var writes []func()
+	pg.extraMu.Lock()
+	ex := pg.extra
+	ex.providerRemovingKeys = make(map[string]bool)
+	ex.providerErr = ""
+	ex.providerNotice = ""
+	writes = append(writes, func() { ex.providerDirtySig.Set(false) })
+	if ex.providerStatus != nil {
+		writes = append(writes, pg.applyProviderStatusLocked(ex.providerStatus, true)...)
+	} else {
+		pg.extraMu.Unlock()
+		fb := pg.synthesizeFallbackConnections()
+		pg.extraMu.Lock()
+		ex.providerConns = fb
+		for _, c := range fb {
+			writes = append(writes, pg.ensureConnDraftSignalsLocked(c)...)
+			sig := ex.strFields["prov:key:"+c.Id]
+			writes = append(writes, func() { sig.Set("") })
+		}
+	}
+	pg.extraMu.Unlock()
+	flushWrites(writes)
+	if s != nil {
+		s.Bump()
+	}
+}
+
+func (pg *Page) saveProviders(s *shell.Shell, onSaved func()) {
+	pg.extraMu.Lock()
+	ex := pg.extra
+	upd := pg.buildProviderUpdateLocked()
+	ex.providerBusy = true
+	ex.providerErr = ""
+	ex.providerNotice = ""
+	pg.extraMu.Unlock()
+	if s != nil {
+		s.Bump()
+	}
+	if s == nil || s.Bridge == nil {
+		pg.extraMu.Lock()
+		ex.providerBusy = false
+		pg.extraMu.Unlock()
+		ex.providerDirtySig.Set(false)
+		if onSaved != nil {
+			onSaved()
+		}
+		return
+	}
+	s.RunRPCAsync("provider-save", 10*time.Second, protocol.EndpointProviderUpdate.Op(), upd, func(reply bridge.CallReply, err error) {
+		var writes []func()
+		pg.extraMu.Lock()
+		ex.providerBusy = false
+		if err != nil {
+			ex.providerErr = err.Error()
+		} else {
+			if len(reply.Payload) > 0 {
+				var ps protocol.ProviderStatus
+				if json.Unmarshal(reply.Payload, &ps) == nil {
+					writes = pg.applyProviderStatusLocked(&ps, true)
+				}
+			} else {
+				ex.providerRemovingKeys = make(map[string]bool)
+				writes = append(writes, func() { ex.providerDirtySig.Set(false) })
+				for _, c := range ex.providerConns {
+					if sig := ex.strFields["prov:key:"+c.Id]; sig != nil {
+						ks := sig
+						writes = append(writes, func() { ks.Set("") })
 					}
 				}
 			}
+			ex.providerNotice = tr(isZhLocale(s), "Providers saved", "供应商配置已保存")
 		}
-		pg.uxMu.Unlock()
+		pg.extraMu.Unlock()
+		flushWrites(writes)
+		s.Bump()
+		if err == nil && onSaved != nil {
+			onSaved()
+		}
+	})
+}
+
+func (pg *Page) verifyProviderConn(s *shell.Shell, id string) {
+	if s == nil || s.Bridge == nil || id == "" {
+		return
+	}
+	pg.extraMu.Lock()
+	ex := pg.extra
+	rev := ex.providerRevision
+	if rev <= 0 {
+		rev = 1
+	}
+	ex.providerVerifyingID = id
+	ex.providerErr = ""
+	pg.extraMu.Unlock()
+	s.Bump()
+
+	s.RunRPCAsync("provider-verify-"+id, 15*time.Second, protocol.EndpointProviderVerify.Op(), protocol.ProviderVerifyRequest{
+		Connection: id,
+		Revision:   rev,
+	}, func(reply bridge.CallReply, err error) {
+		var writes []func()
+		pg.extraMu.Lock()
+		ex.providerVerifyingID = ""
+		if err != nil {
+			ex.providerErr = err.Error()
+		} else if len(reply.Payload) > 0 {
+			var ps protocol.ProviderStatus
+			if json.Unmarshal(reply.Payload, &ps) == nil {
+				writes = pg.applyProviderStatusLocked(&ps, true)
+			}
+		}
+		pg.extraMu.Unlock()
+		flushWrites(writes)
 		s.Bump()
 	})
+}
+
+func (pg *Page) addProviderConnection(s *shell.Shell, adapter protocol.ProviderConnectionAdapter) {
+	pg.extraMu.Lock()
+	ex := pg.extra
+	baseID := string(adapter)
+	id := baseID
+	for n := 2; slices.ContainsFunc(ex.providerConns, func(c protocol.ProviderConnection) bool { return c.Id == id }); n++ {
+		id = fmt.Sprintf("%s-%d", baseID, n)
+	}
+	name := ProviderAdapterName(adapter)
+	if id != baseID {
+		name = fmt.Sprintf("%s (%s)", name, id)
+	}
+	c := protocol.ProviderConnection{
+		Id:      id,
+		Name:    name,
+		Adapter: adapter,
+		Enabled: true,
+	}
+	ex.providerConns = append(ex.providerConns, c)
+	writes := pg.ensureConnDraftSignalsLocked(c)
+	ex.providerNotice = ""
+	pg.extraMu.Unlock()
+	flushWrites(writes)
+	ex.providerDirtySig.Set(true)
+	if s != nil {
+		s.Bump()
+	}
+}
+
+func (pg *Page) removeProviderConnection(s *shell.Shell, id string) {
+	pg.extraMu.Lock()
+	ex := pg.extra
+	next := make([]protocol.ProviderConnection, 0, len(ex.providerConns))
+	for _, c := range ex.providerConns {
+		if c.Id != id {
+			next = append(next, c)
+		}
+	}
+	ex.providerConns = next
+	delete(ex.providerRemovingKeys, id)
+	ex.providerNotice = ""
+	pg.extraMu.Unlock()
+	ex.providerDirtySig.Set(true)
+	if s != nil {
+		s.Bump()
+	}
+}
+
+func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
+	pg.ensureProviderStatusLoaded(s)
+	pg.ensureSettingsStatusLoaded(s)
+	zh := isZhLocale(s)
+
+	pg.extraMu.Lock()
+	ex := pg.extra
+	conns := append([]protocol.ProviderConnection(nil), ex.providerConns...)
+	var readiness map[protocol.Feature]protocol.Readiness
+	if ex.settingsStatus != nil {
+		readiness = ex.settingsStatus.Readiness
+	}
+	removing := make(map[string]bool, len(ex.providerRemovingKeys))
+	maps.Copy(removing, ex.providerRemovingKeys)
+	dirty := pg.isProvidersDirtyLocked(false)
+	props := ModelProvidersPanelProps{
+		Zh:            zh,
+		Connections:   conns,
+		Readiness:     readiness,
+		KeyDrafts:     func(id string) *myui.Signal[string] { return pg.fieldSig("prov:key:" + id) },
+		BaseURLDrafts: func(id string) *myui.Signal[string] { return pg.fieldSig("prov:url:" + id) },
+		NameDrafts:    func(id string) *myui.Signal[string] { return pg.fieldSig("prov:name:" + id) },
+		EnabledDrafts: func(id string) *myui.Signal[bool] { return pg.flagSig("prov:en:" + id) },
+		AddOpen:       ex.providerAddOpen,
+		RemovingKeys:  removing,
+		VerifyingID:   ex.providerVerifyingID,
+		Dirty:         dirty,
+		Busy:          ex.providerBusy,
+		Error:         ex.providerErr,
+		Notice:        ex.providerNotice,
+		OnAddProvider: func(a protocol.ProviderConnectionAdapter) {
+			pg.addProviderConnection(s, a)
+		},
+		OnAddConnection: func(a protocol.ProviderConnectionAdapter) {
+			pg.addProviderConnection(s, a)
+		},
+		OnRemoveConnection: func(id string) {
+			pg.removeProviderConnection(s, id)
+		},
+		OnRemoveKey: func(id string, rem bool) {
+			pg.extraMu.Lock()
+			ex.providerRemovingKeys[id] = rem
+			pg.extraMu.Unlock()
+			ex.providerDirtySig.Set(true)
+			s.Bump()
+		},
+		OnVerify: func(id string) { pg.verifyProviderConn(s, id) },
+		OnSave:   func() { pg.saveProviders(s, nil) },
+		OnUndo:   func() { pg.undoProviders(s) },
+		OnFix:    func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
+	}
+	pg.extraMu.Unlock()
+
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(14)).Children(func() {
+		pg.RenderNoProviderOnboardingBanner(s, p)
+		ModelProvidersPanel(p, props)
+	})
+}
+
+// --- #005 Provider Config Source Badge & #082 No-Provider Onboarding ---
+
+var providerEnvVars = map[string]string{
+	"deepseek": "DEEPSEEK_API_KEY", "minimax": "MINIMAX_API_KEY", "moonshot": "MOONSHOT_API_KEY",
+	"openrouter": "OPENROUTER_API_KEY", "qwen": "DASHSCOPE_API_KEY", "zhipu": "ZHIPU_API_KEY",
+	"volcengine": "ARK_API_KEY", "openai": "OPENAI_API_KEY", "anthropic": "ANTHROPIC_API_KEY",
+	"gemini": "GEMINI_API_KEY", "xai": "XAI_API_KEY",
 }
 
 func (pg *Page) markProviderSourceSettings(providerID string) {
@@ -298,8 +533,8 @@ func (pg *Page) HasConfiguredAIProvider(s *shell.Shell) bool {
 	pg.uxMu.Lock()
 	loaded, chatReady, hasSrc := ux.providerLoaded, ux.providerChatReady, len(ux.providerSources) > 0
 	pg.uxMu.Unlock()
-	if loaded {
-		return chatReady || hasSrc
+	if loaded && (chatReady || hasSrc) {
+		return true
 	}
 	pg.mu.RLock()
 	defer pg.mu.RUnlock()
@@ -326,10 +561,9 @@ func (pg *Page) RenderNoProviderOnboardingBanner(s *shell.Shell, p design.Palett
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon("key", 14, p.WarnInk)
-				myui.Text(zhOr(zh, "尚未配置 AI 模型供应商", "No AI Provider Configured Yet")).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Text(zhOr(zh, "尚未配置 AI 模型供应商", "No AI Provider Configured Yet"), design.RoleHeading, p)
 			})
-			myui.Text(zhOr(zh, "一步完成配置：填入 API Key，或启用本机已安装的 CLI 运行时（Claude Code / Codex 等）即可开始对话。", "Add an API key or enable a local CLI runtime (Claude Code / Codex) to start chatting immediately.")).
-				Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+			design.Text(zhOr(zh, "一步完成配置：填入 API Key，或启用本机已安装的 CLI 运行时（Claude Code / Codex 等）即可开始对话。", "Add an API key or enable a local CLI runtime (Claude Code / Codex) to start chatting immediately."), design.RoleMuted, p)
 			myui.Row().Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 				design.ActionButtonWithIcon("key", zhOr(zh, "配置 API Key", "Configure API Key"), design.ButtonPrimary, p).Label("onboarding-go-providers").OnClick(func() {
 					pg.mu.Lock()

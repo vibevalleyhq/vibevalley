@@ -1,6 +1,6 @@
-# 仓库
+# 代码库（Repository）与逻辑项目（Project）
 
-仓库（`Repo`）是 `$VIBEVALLEY_WORK_ROOT/repos/` 下的 git 仓库。`internal/server/domains/repo.go` 管新建/克隆、目录发现、只读 diff、代码统计与 `gh` 权限检测；服务端不代管工单分支或 worktree，由 Agent 自治。
+**Project（逻辑项目）** 是一等逻辑工作区容器（`internal/server/domains/project.go`、`project.{list,create,update,delete}`），独立存储于 `internal/store`，关联 `0..N` 个 **Repository**，读路径零磁盘/Git IO。**Repository（代码库）** 是 `$VIBEVALLEY_WORK_ROOT/repos/` 下或外部挂载的可选 Git/目录载体，由 `internal/server/domains/repo.go` 管新建/克隆、目录发现、只读 diff、代码统计与 `gh` 权限检测；桌面端按右侧面板可视性严格懒加载 Git 与文件树，不阻塞 Session 创建与切换；服务端不代管工单分支或 worktree，由 Agent 自治。
 
 ## 管什么，不管什么
 

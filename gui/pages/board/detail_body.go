@@ -108,6 +108,7 @@ func (pg *Page) renderMaterializedBodyEditor(
 			NoteID:           string(bodyID),
 			DocTitle:         iss.Title,
 			Blocks:           blocks,
+			Embedded:         true,
 			EditingBlockID:   editID,
 			EditDraft:        editDraft,
 			SelectedBlockIDs: selMap,
@@ -227,7 +228,7 @@ func (pg *Page) renderBodySuggestionsBanner(
 		style.BorderColor(p.Wheat.Alpha(0.45)),
 	).Children(func() {
 		myui.Textf("%s (%d)", uxText(s, "待处理正文修改建议", "Open Body Suggestions"), len(sugs)).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.WarnInk))
+			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.WarnInk))
 		for _, sg := range sugs {
 			cur := sg
 			myui.Row().Label("issue-suggestion-"+string(cur.ID)).Style(
@@ -393,7 +394,7 @@ func (pg *Page) renderNoteLinkPills(s *shell.Shell, p design.Palette, markdown s
 					}
 				}).
 				Children(func() {
-					design.SoftChip(lbl, style.Transparent, style.Transparent, p.Accent, "notes", p.Accent)
+					design.TagWithIcon("notes", lbl, design.TagToneInfo, p)
 				})
 		}
 	})
@@ -476,7 +477,7 @@ func (pg *Page) renderIssueChecklistBlock(
 		myui.Column().Label("issue-markdown-checklist").Style(style.Gap(4)).Children(func() {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Text(locales.BoardAcceptance()).Style(
-					style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Muted))
+					style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Muted))
 				myui.Textf("%d/%d", checkedCount, len(checklist)).
 					Label("issue-checklist-progress").
 					Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))

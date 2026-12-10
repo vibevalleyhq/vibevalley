@@ -518,7 +518,7 @@ func PickIssues(all []protocol.Issue, f protocol.IssueFilter, now int64) []proto
 			if item.Status != *f.Status {
 				continue
 			}
-		} else if (f.Closed == nil || !*f.Closed) && !protocol.IssueScopeActive.Contains(item.Status) {
+		} else if (f.Closed == nil || !*f.Closed) && !IssueScopeActive.Contains(item.Status) {
 			continue
 		}
 		if f.WantsUser != nil && *f.WantsUser && !item.Stage.State.WantsUser() {

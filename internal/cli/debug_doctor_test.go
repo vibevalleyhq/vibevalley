@@ -13,7 +13,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	vdpproto "vibevalley.dev/vibevalley/internal/protocol/vdp"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 func TestIsRuntimeInstallationAvailable(t *testing.T) {

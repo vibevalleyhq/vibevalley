@@ -167,7 +167,7 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 			myui.Text(locales.BoardActivityTrajectoryComments()).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(12),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Muted),
 			)
 
@@ -211,7 +211,7 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 						myui.Text(actor).Style(
 							style.Font(design.DefaultTypography.Sans),
 							style.FontSize(12),
-							style.FontWeight(500),
+							style.FontWeight(design.FontWeightRegular),
 							style.TextColor(p.Ink),
 							style.SingleLine(true),
 						)
@@ -256,7 +256,7 @@ func IssueActivityFeed(p design.Palette, props IssueActivityFeedProps) {
 								myui.Text(author).Style(
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(12),
-									style.FontWeight(600),
+									style.FontWeight(design.FontWeightMedium),
 									style.TextColor(p.Ink),
 								)
 								if ts := formatShortTime(c.CreatedAt); ts != "" {
@@ -386,7 +386,7 @@ func ActLines(p design.Palette, props ActLinesProps) {
 							myui.Text(title).Style(
 								style.Font(design.DefaultTypography.Sans),
 								style.FontSize(12),
-								style.FontWeight(500),
+								style.FontWeight(design.FontWeightRegular),
 								style.TextColor(p.Ink),
 								style.SingleLine(true),
 							)
@@ -487,7 +487,7 @@ func ReopenDialogBody(p design.Palette, props ReopenDialogBodyProps) {
 			myui.Textf("Reopen %s", props.IssueTitle).Style(
 				style.Font(design.DefaultTypography.Sans),
 				style.FontSize(13),
-				style.FontWeight(600),
+				style.FontWeight(design.FontWeightMedium),
 				style.TextColor(p.Ink),
 			)
 			design.TextField(reason, "Why reopen this issue?", p).
@@ -565,7 +565,7 @@ func ImpactPreviewCard(p design.Palette, props ImpactPreviewCardProps) {
 				myui.Text(props.Title).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(fg),
 				)
 			})

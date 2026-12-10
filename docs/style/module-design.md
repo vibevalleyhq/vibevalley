@@ -53,4 +53,4 @@
 
 ## 工具
 
-验收流程见 [开发](../development.md) 与 [vv-acceptance](../../.agents/skills/vv-acceptance/SKILL.md)，门禁工具统一收口于 `just check` 与 `go run ./cmd/ward`。
+验收流程见 [开发](../development.md) 与 [vv-acceptance](../../.agents/skills/vv-acceptance/SKILL.md)，门禁工具统一收口于 `make check` 与 `go run ./cmd/ward`。

@@ -32,7 +32,7 @@ func checkNoInlineBilingual(pkg *packages.Package, file *ast.File, rel string, a
 					File:    rel,
 					Line:    line,
 					Message: "inline bilingual helper nfTr(...) is forbidden",
-					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'just i18n-gen'.",
+					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'make i18n-gen'.",
 				})
 			}
 		case *ast.SelectorExpr:
@@ -43,7 +43,7 @@ func checkNoInlineBilingual(pkg *packages.Package, file *ast.File, rel string, a
 					File:    rel,
 					Line:    line,
 					Message: fmt.Sprintf("inline bilingual helper .%s(...) is forbidden", fn.Sel.Name),
-					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'just i18n-gen'.",
+					Fix:     "Use generated vibevalley.dev/vibevalley/locales accessors and run 'make i18n-gen'.",
 				})
 			}
 		}

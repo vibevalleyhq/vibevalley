@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 type boardLightboxState struct {
@@ -80,7 +80,6 @@ type boardExtState struct {
 	extraLoading        map[protocol.IssueId]bool
 
 	// I2 / I4: UI chrome & dialog state.
-	displayMenuOpen bool
 	displayConfig   bizboard.DisplayConfig
 	pulseFilter     bizboard.PulseFilter
 	calendarYear    int

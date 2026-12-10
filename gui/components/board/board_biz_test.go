@@ -209,6 +209,9 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 	defer tt.Close()
 	tt.Frame()
 
+	if err := tt.Click("owner-picker"); err != nil {
+		t.Fatalf("open owner popover: %v", err)
+	}
 	if err := tt.Click("owner-option-coder-1"); err != nil {
 		t.Fatalf("click owner: %v", err)
 	}
@@ -216,6 +219,9 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 		t.Fatalf("expected coder-1 owner, got %+v", pickedOwner)
 	}
 
+	if err := tt.Click("tag-editor"); err != nil {
+		t.Fatalf("open tag popover: %v", err)
+	}
 	if err := tt.Click("tag-remove-ui"); err != nil {
 		t.Fatalf("click tag remove: %v", err)
 	}
@@ -232,12 +238,20 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 	if addedTag != "perf" {
 		t.Fatalf("expected added tag perf, got %q", addedTag)
 	}
+	tt.Key(0, myui.KeyEscape)
+	tt.Frame()
 
+	if err := tt.Click("due-date"); err != nil {
+		t.Fatalf("open due date popover: %v", err)
+	}
 	if err := tt.Click("due-date-plus7d"); err != nil {
 		t.Fatalf("click +7d: %v", err)
 	}
 	if changedDate == nil || bizboard.FormatISODate(*changedDate) != "2026-12-16" {
 		t.Fatalf("expected 2026-12-16, got %v", changedDate)
+	}
+	if err := tt.Click("due-date"); err != nil {
+		t.Fatalf("reopen due date popover: %v", err)
 	}
 	if err := tt.Click("due-date-clear"); err != nil {
 		t.Fatalf("click clear date: %v", err)
@@ -270,6 +284,9 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 	if removedRelKind != "relates_to" || removedRelIssue != "iss-3" {
 		t.Fatalf("expected removed relates_to/iss-3, got %q/%q", removedRelKind, removedRelIssue)
 	}
+	if err := tt.Click("relation-add-trigger"); err != nil {
+		t.Fatalf("open relation popover: %v", err)
+	}
 	if err := tt.Click("relation-kind-blocks"); err != nil {
 		t.Fatalf("click relation kind blocks: %v", err)
 	}
@@ -300,66 +317,6 @@ func TestMetaControlsPickersAndAttachments(t *testing.T) {
 	}
 	if !attachClicked {
 		t.Fatalf("expected OnAttach callback")
-	}
-	assertCleanTester(t, tt)
-}
-
-func TestPulseBarAndDisplayMenu(t *testing.T) {
-	var selectedPulse bizboard.PulseFilter
-	triageSuggested := false
-	var lastCfg bizboard.DisplayConfig
-
-	tt := myui.NewTester(func() {
-		myui.Column().Children(func() {
-			bizboard.PulseBar(design.LightPalette, bizboard.PulseBarProps{
-				Active: bizboard.PulseAll,
-				Counts: bizboard.PulseCounts{All: 12, Active: 5, Blocked: 2, InReview: 1, Overdue: 1, Triage: 3},
-				OnSelect: func(next bizboard.PulseFilter) {
-					selectedPulse = next
-				},
-				OnSuggestTriage: func() { triageSuggested = true },
-			})
-			bizboard.DisplayMenu(design.LightPalette, bizboard.DisplayMenuProps{
-				Config: bizboard.DisplayConfig{GroupBy: "status", Hierarchy: "all", ShowClosed: false},
-				OnChange: func(next bizboard.DisplayConfig) {
-					lastCfg = next
-				},
-			})
-		})
-	}, 960, 400)
-	defer tt.Close()
-	tt.Frame()
-
-	if err := tt.Click("pulse-pill-blocked"); err != nil {
-		t.Fatalf("click pulse blocked: %v", err)
-	}
-	if selectedPulse != bizboard.PulseBlocked {
-		t.Fatalf("expected blocked pulse, got %q", selectedPulse)
-	}
-	if err := tt.Click("pulse-suggest-triage"); err != nil {
-		t.Fatalf("click suggest triage: %v", err)
-	}
-	if !triageSuggested {
-		t.Fatalf("expected OnSuggestTriage callback")
-	}
-
-	if err := tt.Click("display-groupby-priority"); err != nil {
-		t.Fatalf("click groupby priority: %v", err)
-	}
-	if lastCfg.GroupBy != "priority" {
-		t.Fatalf("expected groupby priority, got %+v", lastCfg)
-	}
-	if err := tt.Click("display-hierarchy-root"); err != nil {
-		t.Fatalf("click hierarchy root: %v", err)
-	}
-	if lastCfg.Hierarchy != "root" {
-		t.Fatalf("expected hierarchy root, got %+v", lastCfg)
-	}
-	if err := tt.Click("display-show-closed"); err != nil {
-		t.Fatalf("click show closed: %v", err)
-	}
-	if !lastCfg.ShowClosed {
-		t.Fatalf("expected ShowClosed=true, got %+v", lastCfg)
 	}
 	assertCleanTester(t, tt)
 }

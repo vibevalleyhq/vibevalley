@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // TreeEntry is one file or directory node in a projected workspace file tree.

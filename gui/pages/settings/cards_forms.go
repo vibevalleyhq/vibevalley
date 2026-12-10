@@ -55,7 +55,7 @@ func mono(p design.Palette, text string, size float32, c style.Color) myui.Eleme
 	return myui.Text(text).Style(
 		style.Font(design.DefaultTypography.Mono),
 		style.FontSize(size),
-		style.FontWeight(400),
+		style.FontWeight(design.FontWeightRegular),
 		style.TextColor(c),
 	)
 }
@@ -72,7 +72,7 @@ func FormBlock(p design.Palette, title, hint string, last bool, body func()) {
 	}
 	myui.Column().Style(attrs...).Children(func() {
 		if title != "" {
-			caption(p, title, 13, 500, p.Ink)
+			caption(p, title, 13, design.FontWeightRegular, p.Ink)
 		}
 		if hint != "" {
 			caption(p, hint, 12, 400, p.Muted)
@@ -191,7 +191,7 @@ func KeyRow(p design.Palette, props KeyRowProps) {
 	FormBlock(p, "", "", props.Last, func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if props.Title != "" {
-				caption(p, props.Title, 13, 500, p.Ink)
+				caption(p, props.Title, 13, design.FontWeightRegular, p.Ink)
 			}
 			myui.Box().Style(style.Grow(1))
 			switch {
@@ -397,7 +397,7 @@ func ReadinessCard(p design.Palette, props ReadinessCardProps) {
 							Style(style.Cursor(style.CursorPointer), style.PaddingX(4)).
 							OnClick(func() { props.OnFix(row.tab, row.miss) }).
 							Children(func() {
-								caption(p, tr(props.Zh, "Fix", "去修复"), 12, 500, p.Link)
+								caption(p, tr(props.Zh, "Fix", "去修复"), 12, design.FontWeightRegular, p.Link)
 							})
 					}
 				})

@@ -104,14 +104,7 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 						style.Cursor(style.CursorPointer),
 					).
 					Children(func() {
-						design.EllipsisText(selectedModelLabel,
-							style.Grow(1),
-							style.MinWidth(0),
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(12.5),
-							style.FontWeight(400),
-							style.TextColor(p.Ink),
-						)
+						design.Ellipsis(selectedModelLabel, design.RoleBody, p, style.Grow(1), style.MinWidth(0))
 						design.Icon("choose", 12, p.Faint)
 					})
 				if len(models) > 0 {
@@ -156,18 +149,14 @@ func renderRuntimeSettingsCard(s *shell.Shell, p design.Palette, st *Page, rt pr
 			p,
 			func() {
 				if !hasEffort {
-					myui.Text("—").Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12.5),
-						style.TextColor(p.Faint),
-					)
+					design.Text("—", design.RoleBody, p, style.TextColor(p.Faint))
 					return
 				}
-				opts := []design.LabeledSegment{{ID: "", Display: locales.CommonDefault(), TestLabel: "Effort Default"}}
+				opts := []design.SegmentedOption{{ID: "", Label: locales.CommonDefault(), TestLabel: "Effort Default"}}
 				for _, lv := range selectedModel.EffortLevels {
-					opts = append(opts, design.LabeledSegment{ID: lv, Display: lv, TestLabel: "Effort " + lv})
+					opts = append(opts, design.SegmentedOption{ID: lv, Label: lv, TestLabel: "Effort " + lv})
 				}
-				design.SegmentedTabs(opts, rt.Settings.DefaultEffort, false, func(nextEff string) {
+				design.SegmentedControl(opts, rt.Settings.DefaultEffort, func(nextEff string) {
 					next := rt.Settings
 					next.DefaultEffort = nextEff
 					saveRuntimeSettings(s, st, rt.Id, next)
@@ -224,11 +213,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 	renderRuntimeGroup(locales.CommonModels(), note, nil, p, func() {
 		if len(models) == 0 {
 			myui.Box().Style(style.Padding(14, 16, 14, 16)).Children(func() {
-				myui.Text(locales.RuntimesNoModelsReportedFor()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12.5),
-					style.TextColor(p.Muted),
-				)
+				design.Text(locales.RuntimesNoModelsReportedFor(), design.RoleBody, p, style.TextColor(p.Muted))
 			})
 			return
 		}
@@ -240,19 +225,9 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 			style.BorderWidth(0, 0, 1, 0),
 			style.BorderColor(p.Line),
 		).Children(func() {
-			myui.Text(locales.CommonModel()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(11),
-				style.FontWeight(500),
-				style.TextColor(p.Faint),
-			)
+			design.Text(locales.CommonModel(), design.RoleCaption, p)
 			if hasEffort {
-				myui.Text(locales.RuntimesEffort()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(11),
-					style.FontWeight(500),
-					style.TextColor(p.Faint),
-				)
+				design.Text(locales.RuntimesEffort(), design.RoleCaption, p)
 			}
 		})
 
@@ -269,13 +244,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 				style.Justify(style.SpaceBetween),
 			).Children(func() {
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-					design.EllipsisText(m.Id,
-						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Mono),
-						style.FontSize(12.5),
-						style.FontWeight(400),
-						style.TextColor(p.Ink),
-					)
+					design.Ellipsis(m.Id, design.RoleCode, p, style.MinWidth(0))
 					if m.IsDefault {
 						myui.Box().Style(
 							style.Radius(999),
@@ -283,13 +252,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 							style.PaddingX(7),
 							style.PaddingY(1),
 						).Children(func() {
-							myui.Text(locales.CommonDefault()).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(10.5),
-								style.FontWeight(500),
-								style.TextColor(p.OkInk),
-								style.SingleLine(true),
-							)
+							design.Text(locales.CommonDefault(), design.RoleCaption, p, style.TextColor(p.OkInk), style.SingleLine(true))
 						})
 					}
 				})
@@ -298,12 +261,7 @@ func renderRuntimeModelsCard(s *shell.Shell, p design.Palette, rt protocol.Runti
 					if len(m.EffortLevels) > 0 {
 						effText = strings.Join(m.EffortLevels, " · ")
 					}
-					myui.Text(effText).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(11.5),
-						style.TextColor(p.Muted),
-						style.SingleLine(true),
-					)
+					design.Text(effText, design.RoleMuted, p, style.SingleLine(true))
 				}
 			})
 		}
@@ -379,14 +337,14 @@ func renderRuntimeUnavailableDiagnostic(s *shell.Shell, p design.Palette, rt pro
 		Children(func() {
 			myui.Row().Style(style.Gap(7), style.Align(style.Center)).Children(func() {
 				design.Icon("warn", 13.5, p.WarnInk)
-				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Text(title, design.RoleHeading, p)
 			})
-			myui.Text("PATH: "+pathSummary).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+			design.Text("PATH: "+pathSummary, design.RoleCode, p, style.TextColor(p.Muted))
 			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Padding(6, 10, 6, 10),
 					style.Radius(design.DefaultRadii.MD), style.Background(p.Page),
 					style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-					design.EllipsisText(installCmd, style.MinWidth(0), style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink))
+					design.Ellipsis(installCmd, design.RoleCode, p, style.MinWidth(0))
 				})
 				cmdCopy := installCmd
 				design.ActionButtonWithIcon("copy", copyLbl, design.ButtonSecondary, p).
@@ -419,8 +377,8 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 	myui.Column().Style(style.Width(style.Percent(100)), style.Padding(12, 16, 14, 16), style.Gap(10)).Children(func() {
 		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(10)).Children(func() {
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-				myui.Text(locales.RuntimesEnvironmentVariables()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(500), style.TextColor(p.Ink))
-				myui.Text(locales.RuntimesAppliedToEverySession()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+				design.Text(locales.RuntimesEnvironmentVariables(), design.RoleBody, p)
+				design.Text(locales.RuntimesAppliedToEverySession(), design.RoleMuted, p)
 			})
 			if hasEnv {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
@@ -465,7 +423,7 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 						Style(style.Height(24), style.PaddingX(8), style.Gap(6), style.Align(style.Center),
 							style.Radius(design.DefaultRadii.SM), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 						Children(func() {
-							myui.Text(envKey+"="+displayVal).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.TextColor(p.Ink), style.SingleLine(true))
+							design.Text(envKey+"="+displayVal, design.RoleCode, p, style.SingleLine(true))
 							if showEditor {
 								myui.ButtonBase().Label("Remove Env " + envKey).Style(style.Cursor(style.CursorPointer)).OnClick(func() {
 									next := rt.Settings
@@ -517,7 +475,7 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 						st.EnvValInput.Set("")
 						s.Bump()
 					}).Children(func() {
-					myui.Text(locales.RuntimesAdd()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.TextColor(p.Ink), style.SingleLine(true))
+					design.Text(locales.RuntimesAdd(), design.RoleBody, p, style.SingleLine(true))
 				})
 			})
 		}

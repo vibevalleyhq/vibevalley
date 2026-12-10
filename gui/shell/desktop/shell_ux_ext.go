@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -588,7 +588,7 @@ func renderRailBadge(info navBadgeInfo, compact bool, p design.Palette) {
 		).Children(func() {
 			myui.Text(badgeText).Style(
 				style.Font(design.DefaultTypography.Sans), style.FontSize(design.DefaultTypography.Size2XS.Size),
-				style.FontWeight(500), style.FontFeatures("tnum"), style.TextColor(fg), style.SingleLine(true),
+				style.FontWeight(design.FontWeightRegular), style.FontFeatures("tnum"), style.TextColor(fg), style.SingleLine(true),
 			)
 		})
 		return

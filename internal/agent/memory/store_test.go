@@ -87,7 +87,7 @@ func (h *fakeMemoryHost) MemorySearch(_ context.Context, _, _ string, _ uint64) 
 	return nil, nil
 }
 
-func (h *fakeMemoryHost) MemoryInsertSuperseding(_ context.Context, entry *protocol.NewMemory, isSimilar func(existing *protocol.Memory) bool) error {
+func (h *fakeMemoryHost) MemoryInsertSuperseding(_ context.Context, entry *NewMemory, isSimilar func(existing *protocol.Memory) bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for i := range h.rows {
@@ -120,7 +120,7 @@ func (h *fakeMemoryHost) MemoryInsertSuperseding(_ context.Context, entry *proto
 	return nil
 }
 
-func (h *fakeMemoryHost) MemoryRewriteAgentNotes(_ context.Context, agent string, entries []protocol.NewMemory) (int, error) {
+func (h *fakeMemoryHost) MemoryRewriteAgentNotes(_ context.Context, agent string, entries []NewMemory) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	kept := h.rows[:0]
@@ -178,7 +178,7 @@ func (h *fakeMemoryHost) MemoryRecordRecalled(_ context.Context, ids []string, a
 	return nil
 }
 
-func (h *fakeMemoryHost) MemoryKeepIssueRun(_ context.Context, agent string, entry *protocol.NewMemory, nextForgotten ForgetSelector) error {
+func (h *fakeMemoryHost) MemoryKeepIssueRun(_ context.Context, agent string, entry *NewMemory, nextForgotten ForgetSelector) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if entry != nil {

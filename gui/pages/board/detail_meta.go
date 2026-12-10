@@ -66,15 +66,12 @@ func (pg *Page) collectOwnerOptions(s *shell.Shell, board *protocol.BoardSlice) 
 	return opts
 }
 
-func (pg *Page) renderIssueRightRailMetaControls(
+func (pg *Page) renderIssueRightRailCoreProperties(
 	s *shell.Shell,
 	p design.Palette,
-	ex *boardExtraState,
 	board *protocol.BoardSlice,
 	iss protocol.Issue,
 ) {
-	nowMs := time.Now().UnixMilli()
-
 	// OwnerPicker
 	curOwner := iss.Owner
 	if curOwner == nil && iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
@@ -85,6 +82,43 @@ func (pg *Page) renderIssueRightRailMetaControls(
 		Options: pg.collectOwnerOptions(s, board),
 		OnSelect: func(next *protocol.ActorRef) {
 			_ = pg.UpdateIssueOwner(s, iss.Id, next)
+		},
+	})
+}
+
+func (pg *Page) renderIssueRightRailDateAndTagProperties(
+	s *shell.Shell,
+	p design.Palette,
+	iss protocol.Issue,
+) {
+	nowMs := time.Now().UnixMilli()
+
+	// DatePropertyEditor (StartAt & DueAt)
+	var startPtr, duePtr *int64
+	if iss.StartAt != nil && int64(*iss.StartAt) > 0 {
+		v := int64(*iss.StartAt)
+		startPtr = &v
+	}
+	if iss.DueAt != nil && int64(*iss.DueAt) > 0 {
+		v := int64(*iss.DueAt)
+		duePtr = &v
+	}
+	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
+		Label:        uxText(s, "开始日期", "Start"),
+		Value:        startPtr,
+		NowMs:        nowMs,
+		TestIDPrefix: "issue-start",
+		OnChange: func(next *int64) {
+			_ = pg.UpdateIssueDates(s, iss.Id, next, nil, true, false)
+		},
+	})
+	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
+		Label:        uxText(s, "截止日期", "Due"),
+		Value:        duePtr,
+		NowMs:        nowMs,
+		TestIDPrefix: "issue-due",
+		OnChange: func(next *int64) {
+			_ = pg.UpdateIssueDates(s, iss.Id, nil, next, false, true)
 		},
 	})
 
@@ -99,41 +133,6 @@ func (pg *Page) renderIssueRightRailMetaControls(
 			_ = pg.RemoveIssueTag(s, iss, tag)
 		},
 	})
-
-	// DatePropertyEditor (StartAt & DueAt)
-	var startPtr, duePtr *int64
-	if iss.StartAt != nil && int64(*iss.StartAt) > 0 {
-		v := int64(*iss.StartAt)
-		startPtr = &v
-	}
-	if iss.DueAt != nil && int64(*iss.DueAt) > 0 {
-		v := int64(*iss.DueAt)
-		duePtr = &v
-	}
-	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-		Label:        uxText(s, "开始日期", "Start Date"),
-		Value:        startPtr,
-		NowMs:        nowMs,
-		TestIDPrefix: "issue-start",
-		OnChange: func(next *int64) {
-			_ = pg.UpdateIssueDates(s, iss.Id, next, nil, true, false)
-		},
-	})
-	bizboard.DatePropertyEditor(p, bizboard.DatePropertyEditorProps{
-		Label:        uxText(s, "截止日期", "Due Date"),
-		Value:        duePtr,
-		NowMs:        nowMs,
-		TestIDPrefix: "issue-due",
-		OnChange: func(next *int64) {
-			_ = pg.UpdateIssueDates(s, iss.Id, nil, next, false, true)
-		},
-	})
-
-	// RelationPicker (Parent, BlockedBy, Relations)
-	pg.renderIssueRelationPicker(s, p, board, iss)
-
-	// AttachmentStrip (with image lightbox preview & remove)
-	pg.renderIssueAttachmentStrip(s, p, ex, iss)
 }
 
 func (pg *Page) renderIssueRelationPicker(
@@ -283,7 +282,7 @@ func (pg *Page) renderIssueGitHubAndRunsSection(
 	if len(ghRefs) > 0 {
 		myui.Column().Label("issue-github-cards").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 			myui.Textf("GitHub (%d)", len(ghRefs)).Style(
-				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(600), style.TextColor(p.Muted))
+				style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted))
 			for i, ref := range ghRefs {
 				cur := ref
 				bizboard.GitHubCard(p, bizboard.GitHubCardProps{

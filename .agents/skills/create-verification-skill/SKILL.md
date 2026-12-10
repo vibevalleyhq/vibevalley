@@ -11,7 +11,7 @@ description: 为 VibeValley 一类尚无现成实机验收流程的改动编写 
 
 能通过以下手段解决的，直接做，不写分册：
 1. **改类型/边界**让错误无法编译；
-2. **补自动化测试/检查**进 `just check`（Go 单测与集成测试、`-race` 测试、`cmd/ward` 门禁或 `apps/island` Swift 测试）。
+2. **补自动化测试/检查**进 `make check`（Go 单测与集成测试、`-race` 测试、`cmd/ward` 门禁或 `apps/island` Swift 测试）。
 
 仅在必须启动真实程序观察画面、交互或真实外部行为时才写分册；已有分册能覆盖的直接改那份。
 
@@ -24,7 +24,7 @@ description: 为 VibeValley 一类尚无现成实机验收流程的改动编写 
 路径：`.agents/skills/vv-acceptance/references/<块>.md`（用真实概念或目录名，无 frontmatter）。开头一句链接回 [vv-acceptance](../vv-acceptance/SKILL.md)，正文包含 6 个固定 H2 标题：
 
 - `## 什么时候用`：覆盖路径与无需验收的例外。
-- `## 准备`：构建或凭据命令（如 `just build`、`just check`）。
+- `## 准备`：构建或凭据命令（如 `make build`、`make check`）。
 - `## 步骤`：编号命令，服务端用隔离 `vibevalley-server` + `vibevalley-cli`，桌面端用 `VIBEVALLEY_DEBUG_PORT=0` + `vibevalley-cli debug`。
 - `## 证据`：需附的日志、JSON 字段或截图。
 - `## 出错时`：本块专属排障。

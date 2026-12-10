@@ -584,8 +584,8 @@ func (pg *Page) InjectChatStateForTest(
 	s *shell.Shell,
 	sessionID string,
 	events []protocol.SessionEvent,
-	swarm *protocol.SessionSwarmState,
-	slashCmds []protocol.SessionSlashCommand,
+	swarm *SessionSwarmState,
+	slashCmds []SessionSlashCommand,
 ) {
 	if pg == nil {
 		return
@@ -605,7 +605,7 @@ func (pg *Page) InjectChatStateForTest(
 		pg.SessionSwarms[sessionID] = swarm
 	}
 	if slashCmds != nil {
-		pg.SlashCommands = append([]protocol.SessionSlashCommand(nil), slashCmds...)
+		pg.SlashCommands = append([]SessionSlashCommand(nil), slashCmds...)
 	}
 	pg.mu.Unlock()
 	pg.bump(s)

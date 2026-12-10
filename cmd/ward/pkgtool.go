@@ -19,7 +19,7 @@ import (
 
 func runPkgCLI(args []string) int {
 	if len(args) == 0 {
-		fmt.Fprintln(os.Stderr, "ward pkg: expected subcommand (terminal-lib, default-version, next-alpha, release-manifest)")
+		fmt.Fprintln(os.Stderr, "ward pkg: expected subcommand (terminal-lib, channel-meta, next-alpha, release-manifest)")
 		return 2
 	}
 	sub := args[0]
@@ -27,8 +27,8 @@ func runPkgCLI(args []string) int {
 	switch sub {
 	case "terminal-lib":
 		return runPkgTerminalLib(rest)
-	case "default-version":
-		return runPkgDefaultVersion(rest)
+	case "channel-meta":
+		return runPkgChannelMeta(rest)
 	case "next-alpha":
 		return runPkgNextAlpha(rest)
 	case "release-manifest":
@@ -87,23 +87,29 @@ func resolveTerminalLib(manifestPath, target string) (name, sha256Hex, dlURL str
 	return entry.Name, entry.SHA256, entry.URL, nil
 }
 
-func runPkgDefaultVersion(args []string) int {
-	fs := flag.NewFlagSet("ward pkg default-version", flag.ContinueOnError)
+type pkgChannelMeta struct {
+	BundleName     string
+	BundleID       string
+	DefaultVersion string
+}
+
+func runPkgChannelMeta(args []string) int {
+	fs := flag.NewFlagSet("ward pkg channel-meta", flag.ContinueOnError)
 	mygoJSONPath := fs.String("mygo-json", "mygo.json", "path to mygo.json")
 	channel := fs.String("channel", "release", "release channel (release|beta|alpha|dev)")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	ver, err := resolveDefaultChannelVersion(*mygoJSONPath, *channel)
+	meta, err := resolveChannelMeta(*mygoJSONPath, *channel)
 	if err != nil {
-		fmt.Fprintf(os.Stderr, "ward pkg default-version: %v\n", err)
+		fmt.Fprintf(os.Stderr, "ward pkg channel-meta: %v\n", err)
 		return 1
 	}
-	fmt.Println(ver)
+	fmt.Printf("%s %s %s\n", meta.BundleName, meta.BundleID, meta.DefaultVersion)
 	return 0
 }
 
-func resolveDefaultChannelVersion(mygoJSONPath, channel string) (string, error) {
+func resolveChannelMeta(mygoJSONPath, channel string) (pkgChannelMeta, error) {
 	base := "0.9.0"
 	if raw, err := os.ReadFile(mygoJSONPath); err == nil {
 		var cfg struct {
@@ -115,15 +121,15 @@ func resolveDefaultChannelVersion(mygoJSONPath, channel string) (string, error) 
 	}
 	switch channel {
 	case "release":
-		return base, nil
+		return pkgChannelMeta{BundleName: "VibeValley", BundleID: "dev.vibevalley.app", DefaultVersion: base}, nil
 	case "beta":
-		return base + "-beta.1", nil
+		return pkgChannelMeta{BundleName: "VibeValley-Beta", BundleID: "dev.vibevalley.app.beta", DefaultVersion: base + "-beta.1"}, nil
 	case "alpha":
-		return "0.0.1-alpha.1", nil
+		return pkgChannelMeta{BundleName: "VibeValley-Alpha", BundleID: "dev.vibevalley.app.alpha", DefaultVersion: "0.0.1-alpha.1"}, nil
 	case "dev":
-		return "0.0.0", nil
+		return pkgChannelMeta{BundleName: "VibeValley-Dev", BundleID: "dev.vibevalley.app.dev", DefaultVersion: "0.0.0"}, nil
 	default:
-		return "", fmt.Errorf("unsupported channel %q", channel)
+		return pkgChannelMeta{}, fmt.Errorf("unsupported channel %q (expected release, beta, alpha, or dev)", channel)
 	}
 }
 

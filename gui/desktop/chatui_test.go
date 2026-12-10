@@ -35,7 +35,7 @@ func TestChatSlashQueryAndRanking(t *testing.T) {
 		t.Fatalf("expected non-leading slash to not match SlashQuery")
 	}
 
-	sessionCmds := []protocol.SessionSlashCommand{
+	sessionCmds := []pagesprojects.SessionSlashCommand{
 		{Name: "compact", Description: new("Claude compact")},
 		{Name: "deploy-check", Description: new("Run deploy checklist"), ArgumentHint: new("<env>")},
 		{Name: "recap", Description: new("Recap session")},
@@ -458,7 +458,7 @@ func TestChatUISlashMentionHashMenusAndAttachments(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	wb.Projects.InjectChatStateForTest(sh, "sess-menus", nil, nil, []protocol.SessionSlashCommand{
+	wb.Projects.InjectChatStateForTest(sh, "sess-menus", nil, nil, []pagesprojects.SessionSlashCommand{
 		{Name: "deploy", Description: new("Deploy build")},
 	})
 	tester.Frame()
@@ -642,25 +642,25 @@ func TestChatUISwarmPanelOverviewRosterTranscriptAndBoard(t *testing.T) {
 	sh.Navigate("/projects")
 	tester.Frame()
 
-	swarm := &protocol.SessionSwarmState{
+	swarm := &pagesprojects.SessionSwarmState{
 		SwarmId:       "swarm-1",
 		Title:         new("ChatUI Swarm"),
 		WorkingCount:  1,
 		ActiveCount:   2,
 		TotalMessages: 2,
-		Members: []protocol.SessionSwarmMember{
-			{Name: "coordinator", ConversationId: "conv-coord", Role: protocol.SessionSwarmRoleCoordinator, State: protocol.SessionSwarmMemberStateWaiting},
-			{Name: "chat-lead", ConversationId: "conv-chat", Role: protocol.SessionSwarmRoleWorker, State: protocol.SessionSwarmMemberStateWorking, Model: new("claude-opus-4-6"), Task: new("Build ChatUI"), DiffAdded: new(int64(420)), DiffRemoved: new(int64(18))},
+		Members: []pagesprojects.SessionSwarmMember{
+			{Name: "coordinator", ConversationId: "conv-coord", Role: pagesprojects.SessionSwarmRoleCoordinator, State: pagesprojects.SessionSwarmMemberStateWaiting},
+			{Name: "chat-lead", ConversationId: "conv-chat", Role: pagesprojects.SessionSwarmRoleWorker, State: pagesprojects.SessionSwarmMemberStateWorking, Model: new("claude-opus-4-6"), Task: new("Build ChatUI"), DiffAdded: new(int64(420)), DiffRemoved: new(int64(18))},
 		},
-		Overview: &protocol.SessionSwarmOverview{
+		Overview: &pagesprojects.SessionSwarmOverview{
 			GoalTitle: new("Agent ChatUI Parity"),
 			GoalLine:  new("1:1 MyGo port of ChatFeed, ChatComposer, SwarmPanel"),
-			Threads: []protocol.SessionSwarmThread{
+			Threads: []pagesprojects.SessionSwarmThread{
 				{Id: "th-1", Title: "Workspace Chat", Goal: new("Feed + Composer"), Members: []string{"chat-lead"}},
 			},
 			Tasks: map[string]string{"chat-lead": "Build ChatFeed + ChatComposer"},
 		},
-		Messages: []protocol.SessionSwarmMessage{
+		Messages: []pagesprojects.SessionSwarmMessage{
 			{Seq: 1, Agent: "coordinator", Text: "@chat-lead start #10", Time: "09:18:54"},
 			{Seq: 2, Agent: "chat-lead", Text: "@coordinator [done] ChatUI ready", Time: "09:30:00"},
 		},
@@ -1267,7 +1267,7 @@ func TestWorkbenchActiveTerminalGridAndInputVDP(t *testing.T) {
 	}
 	tester.Frame()
 	t.Cleanup(func() {
-		_ = tester.Click("projects-term-close")
+		wb.Projects.Close()
 	})
 
 	if err := wb.SendActiveTerminalInput([]byte("echo VDP_TERM_OK\r")); err != nil {
@@ -1384,7 +1384,7 @@ func TestComposerMultilineFocusSurvivalAndTerminalStability(t *testing.T) {
 	}
 	tester.Frame()
 	t.Cleanup(func() {
-		_ = tester.Click("projects-term-close")
+		wb.Projects.Close()
 	})
 
 	// Simulate unrelated background shell bump while terminal is focused.

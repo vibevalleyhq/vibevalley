@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	debugproto "vibevalley.dev/vibevalley/internal/protocol/debug"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
 )
@@ -43,8 +44,8 @@ func TestAll232Endpoints3NativeAnd7SubscriptionsHandled(t *testing.T) {
 	ctx := context.Background()
 	owner := gateway.LocalOwnerContext()
 
-	if len(protocol.AllEndpointIds) != 252 {
-		t.Fatalf("expected 252 EndpointIds, got %d", len(protocol.AllEndpointIds))
+	if len(protocol.AllEndpointIds) != 256 {
+		t.Fatalf("expected 256 EndpointIds, got %d", len(protocol.AllEndpointIds))
 	}
 	for _, id := range protocol.AllEndpointIds {
 		op := id.Op()
@@ -361,7 +362,7 @@ func TestDebugGatingAndRedactedBundleExport(t *testing.T) {
 		t.Fatalf("issue.create failed: %v", apiErr)
 	}
 
-	bundle, apiErr := gateway.InvokeTyped[struct{}, protocol.DebugBundleResult](ctx, appOn.InProc(), "debug.bundle.export", struct{}{})
+	bundle, apiErr := gateway.InvokeTyped[struct{}, debugproto.DebugBundleResult](ctx, appOn.InProc(), "debug.bundle.export", struct{}{})
 	if apiErr != nil {
 		t.Fatalf("debug.bundle.export failed: %v", apiErr)
 	}

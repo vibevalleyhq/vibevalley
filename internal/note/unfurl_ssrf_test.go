@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/core"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
+	"vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 func TestNewUnfurlerUsesSSRFSafeClientAndBlocksResolvedLoopback(t *testing.T) {

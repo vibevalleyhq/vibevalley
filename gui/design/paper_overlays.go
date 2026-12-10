@@ -78,7 +78,7 @@ func Dialog(open *myui.Signal[bool], opts DialogOptions, p Palette) {
 				style.Font(DefaultTypography.Sans),
 				style.FontSize(DefaultTypography.SizeLG.Size),
 				style.LineHeight(DefaultTypography.SizeLG.LineHeight),
-				style.FontWeight(FontWeightSemibold),
+				style.FontWeight(FontWeightMedium),
 				style.SingleLine(true),
 				style.TextColor(p.Ink),
 			)

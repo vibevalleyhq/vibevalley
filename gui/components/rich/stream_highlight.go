@@ -11,7 +11,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/pele"
+	"vibevalley.dev/vibevalley/pkg/pele"
 )
 
 var streamDocEngineIDSeq atomic.Uint64

@@ -175,6 +175,7 @@ type channelComposerExtra struct {
 	threadReplyDraft     *myui.Signal[string]
 	threadReplies        map[string][]LocalChatMessage
 	emojiPickerOpen      bool
+	emojiPickerSig       *myui.Signal[bool]
 	emojiPickerMsgID     protocol.MessageId
 	emojiSearchQuery     *myui.Signal[string]
 	quickSwitcherOpen    bool
@@ -265,6 +266,7 @@ func newChannelExtra() *channelComposerExtra {
 		issueTitleDraft:        myui.NewSignal(""),
 		threadReplyDraft:       myui.NewSignal(""),
 		threadReplies:          make(map[string][]LocalChatMessage),
+		emojiPickerSig:         myui.NewSignal(false),
 		emojiSearchQuery:       myui.NewSignal(""),
 		quickSwitcherOpenSig:   myui.NewSignal(false),
 		quickSwitchQuery:       myui.NewSignal(""),

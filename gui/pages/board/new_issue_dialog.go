@@ -254,9 +254,9 @@ func (pg *Page) renderRichNewIssueComposer(s *shell.Shell, p design.Palette, rep
 				dIn.OnSubmit(submitCreate)
 
 				if rc.Repo != "" {
-					design.SoftChip(rc.Repo, p.OkSoft, p.Accent.Alpha(0.35), p.OkInk, "repos", p.OkInk)
+					design.TagWithIcon("repos", rc.Repo, design.TagToneOk, p)
 				}
-				design.SoftChip(issueStatusLabel(s, rc.Status), p.Side, p.Line, p.Muted, "issues", p.Muted)
+				design.TagWithIcon("issues", issueStatusLabel(s, rc.Status), design.TagToneNeutral, p)
 
 				moreLbl := uxText(s, "更多属性", "More")
 				if rc.Expanded {
@@ -497,7 +497,7 @@ func (pg *Page) renderRichNewIssueExpanded(
 						pg.uploadDraftAttachment(s, "draft-spec.md", "text/markdown", []byte("# Draft\n"))
 					})
 				for _, name := range rc.AttachmentNames {
-					design.SoftChip(name, p.Page, p.Line, p.Ink, "attach", p.Muted)
+					design.TagWithIcon("attach", name, design.TagToneNeutral, p)
 				}
 			})
 		})

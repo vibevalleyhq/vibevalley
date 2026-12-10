@@ -2,6 +2,7 @@ package settings
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -133,6 +134,13 @@ func (pg *Page) RefreshGitHubStatus(s *shell.Shell) error {
 	} else {
 		ex.githubSummary = "GitHub 状态已同步 (" + fmt.Sprintf("%dB", len(raw.Payload)) + ")"
 		ex.statusNotice = ex.githubSummary
+		if len(raw.Payload) > 0 {
+			var gs protocol.GitHubStatus
+			if json.Unmarshal(raw.Payload, &gs) == nil {
+				ex.ghStatus = &gs
+				ex.ghLoaded = true
+			}
+		}
 	}
 	pg.extraMu.Unlock()
 	s.Bump()
@@ -188,21 +196,12 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 		settingsCard(p, func() {
 			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
 				myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text(locales.SettingsWechat()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-					)
+					design.Text(locales.SettingsWechat(), design.RoleHeading, p)
 					design.Tag(wxTagLabel, wxTagTone, p)
 				})
 
 				if wxStatus.Error != "" {
-					myui.Text(wxStatus.Error).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.TextColor(p.Berry),
-					)
+					design.Text(wxStatus.Error, design.RoleMuted, p, style.TextColor(p.Berry))
 				}
 
 				switch wxStatus.State {
@@ -229,11 +228,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 										Style(style.Width(176), style.Height(176)).
 										Label("connector-qr-weixin")
 								} else {
-									myui.Text(locales.SettingsWeixinGettingQr()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.TextColor(style.RGB(0x2F, 0x2C, 0x28)),
-									)
+									design.Text(locales.SettingsWeixinGettingQr(), design.RoleMuted, p, style.TextColor(style.RGB(0x2F, 0x2C, 0x28)))
 								}
 							})
 
@@ -245,11 +240,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 							case protocol.ConnectorStateVerify:
 								prompt = locales.SettingsWeixinVerifyPrompt()
 							}
-							myui.Text(prompt).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12),
-								style.TextColor(p.Ink),
-							)
+							design.Text(prompt, design.RoleMuted, p, style.TextColor(p.Ink))
 
 							if wxStatus.State == protocol.ConnectorStateVerify {
 								myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -311,16 +302,8 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 							style.BorderColor(p.Line),
 						).
 						Children(func() {
-							myui.Text(locales.SettingsWeixinAccount()+": "+userText).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(12),
-								style.TextColor(p.Ink),
-							)
-							myui.Text(locales.SettingsWeixinBoundChannel()+": #"+chName).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(12),
-								style.TextColor(p.Muted),
-							)
+							design.Text(locales.SettingsWeixinAccount()+": "+userText, design.RoleCode, p)
+							design.Text(locales.SettingsWeixinBoundChannel()+": #"+chName, design.RoleCode, p, style.TextColor(p.Muted))
 							pg.renderConnectorPendingRow(s, p, wxID, wxStatus.Pending, wxBusy)
 							pg.renderConnectorPendingReason(s, p, wxStatus)
 						})
@@ -352,11 +335,7 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 					})
 
 				default:
-					myui.Text(locales.SettingsWeixinIntro()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.TextColor(p.Muted),
-					)
+					design.Text(locales.SettingsWeixinIntro(), design.RoleMuted, p)
 					if pg.effectiveConnectorPending(s, wxID, wxStatus.Pending) > 0 || pg.hasLocalClearOverride(s, wxID) {
 						pg.renderConnectorPendingRow(s, p, wxID, wxStatus.Pending, wxBusy)
 						pg.renderConnectorPendingReason(s, p, wxStatus)
@@ -377,25 +356,5 @@ func (pg *Page) renderConnectorsSettingsPanel(s *shell.Shell, p design.Palette) 
 		pg.renderExternalConnectorsCard(s, p, ex, statusByID, notice)
 
 		pg.renderConnectorOutboxPolicyCard(s, p, statusByID)
-	})
-}
-
-func (pg *Page) renderGitHubSettingsPanel(s *shell.Shell, p design.Palette) {
-	ex := pg.extra
-	pg.extraMu.Lock()
-	ghSummary := ex.githubSummary
-	pg.extraMu.Unlock()
-	myui.Column().Label("settings-github-panel").Style(style.Gap(14)).Children(func() {
-		settingsCard(p, func() {
-			myui.Column().Style(style.Padding(16), style.Gap(12)).Children(func() {
-				settingsSectionTitle(p, "GitHub CLI & PR Sync", locales.SettingsRefreshLocalGhAuthentication())
-				design.ActionButtonWithIcon("refresh", locales.SettingsRefreshGithub(), design.ButtonSecondary, p).Label("settings-github-refresh").OnClick(func() {
-					_ = pg.RefreshGitHubStatus(s)
-				})
-				if ghSummary != "" {
-					myui.Text(ghSummary).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Accent))
-				}
-			})
-		})
 	})
 }

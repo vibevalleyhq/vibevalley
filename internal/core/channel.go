@@ -297,8 +297,8 @@ func ForUser(m protocol.ChatMessage, notify protocol.Notify) bool {
 }
 
 // FoldFeed computes which feed entries continue the previous sender run and which start a new day.
-func FoldFeed(entries []protocol.FeedFoldEntry) []protocol.FeedFoldRow {
-	rows := make([]protocol.FeedFoldRow, len(entries))
+func FoldFeed(entries []FeedFoldEntry) []FeedFoldRow {
+	rows := make([]FeedFoldRow, len(entries))
 	hasDay := false
 	day := ""
 	for i, e := range entries {
@@ -316,7 +316,7 @@ func FoldFeed(entries []protocol.FeedFoldEntry) []protocol.FeedFoldRow {
 				e.At-before.At < feedRunMs &&
 				before.DayKey == e.DayKey
 		}
-		rows[i] = protocol.FeedFoldRow{
+		rows[i] = FeedFoldRow{
 			Continues: continues,
 			NewDay:    newDay,
 		}
@@ -325,7 +325,7 @@ func FoldFeed(entries []protocol.FeedFoldEntry) []protocol.FeedFoldRow {
 }
 
 // RankSwitchTargets ranks quick-switcher target indices for query, best first, truncated to max.
-func RankSwitchTargets(targets []protocol.SwitchTarget, query string, maxResults int, spelled func(text, q string) bool) []uint32 {
+func RankSwitchTargets(targets []SwitchTarget, query string, maxResults int, spelled func(text, q string) bool) []uint32 {
 	typed := strings.ToLower(strings.TrimSpace(query))
 	if rest, ok := strings.CutPrefix(typed, "＃"); ok {
 		typed = "#" + rest
@@ -339,7 +339,7 @@ func RankSwitchTargets(targets []protocol.SwitchTarget, query string, maxResults
 		only = typed[0]
 		words = typed[1:]
 	}
-	startsRank := func(t protocol.SwitchTarget) uint8 {
+	startsRank := func(t SwitchTarget) uint8 {
 		label := strings.ToLower(t.Label)
 		bare := label
 		if rest, ok := strings.CutPrefix(label, "#"); ok {
@@ -358,9 +358,9 @@ func RankSwitchTargets(targets []protocol.SwitchTarget, query string, maxResults
 		kindOK := true
 		switch only {
 		case '#':
-			kindOK = t.Kind == protocol.SwitchTargetKindChannel || t.Kind == protocol.SwitchTargetKindThread
+			kindOK = t.Kind == SwitchTargetKindChannel || t.Kind == SwitchTargetKindThread
 		case '@':
-			kindOK = t.Kind == protocol.SwitchTargetKindDirect || t.Kind == protocol.SwitchTargetKindProfile
+			kindOK = t.Kind == SwitchTargetKindDirect || t.Kind == SwitchTargetKindProfile
 		}
 		if kindOK && spelled(t.Label, words) {
 			kept = append(kept, uint32(i))

@@ -1436,7 +1436,7 @@
   "settingsUpdateChecking": "Checking for updates…",
   "settingsUpdateDownloading": "Downloading update…",
   "settingsUpdateFeed": "Update Feed: ",
-  "settingsUpdateFeedUnconfigured": "Not configured (install via just install-mac alpha or set VIBEVALLEY_UPDATE_FEED)",
+  "settingsUpdateFeedUnconfigured": "Not configured (install via make install-mac CHANNEL=alpha or set VIBEVALLEY_UPDATE_FEED)",
   "settingsUpdateInstalling": "Preparing restart…",
   "settingsUpdateManualHint": "Cannot replace this app in place; please update manually.",
   "settingsUpdateNotes": "Release Notes",

@@ -119,13 +119,7 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p desi
 						if who == "" {
 							who = string(item.Kind)
 						}
-						myui.Text(who).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(13),
-							style.FontWeight(600),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
+						design.Text(who, design.RoleHeading, p, style.SingleLine(true))
 						design.Tag(string(item.Kind), design.TagToneWait, p)
 					})
 				headline := item.Words.Title
@@ -133,19 +127,10 @@ func (sc *Screen) renderInboxRow(s *shell.Shell, item protocol.InboxItem, p desi
 					headline = item.Text
 				}
 				if headline != "" {
-					myui.Text(headline).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13.5),
-						style.FontWeight(400),
-						style.TextColor(p.Ink),
-					)
+					design.Text(headline, design.RoleBody, p)
 				}
 				if item.Words.Body != "" {
-					myui.Text(item.Words.Body).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.TextColor(p.Muted),
-					)
+					design.Text(item.Words.Body, design.RoleMuted, p)
 				}
 			}).OnClick(onPrimary)
 		},

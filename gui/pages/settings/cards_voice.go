@@ -34,7 +34,7 @@ func vmsBusyChip(p design.Palette, text, label string) {
 		).
 		Children(func() {
 			design.Spinner(12, p.Water)
-			caption(p, text, 12, 500, p.Water)
+			caption(p, text, 12, design.FontWeightRegular, p.Water)
 		})
 }
 
@@ -64,7 +64,7 @@ func vmsTextArea(p design.Palette, value *myui.Signal[string], placeholder, labe
 		style.TextColor(p.Ink),
 		style.Font(design.DefaultTypography.Sans),
 		style.FontSize(13),
-		style.FontWeight(400),
+		style.FontWeight(design.FontWeightRegular),
 	)
 }
 

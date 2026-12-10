@@ -143,26 +143,20 @@ func (pg *Page) Render(s *shell.Shell) {
 				trackSessionsSignals(s)
 				snap := snapFn()
 				design.Toolbar(p, func() {
-					myui.Text(locales.SessionsSessions()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
-					design.CountBadge(len(snap.Sessions), p)
+					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
+					design.CountPill(fmt.Sprintf("%d", len(snap.Sessions)), false, p)
 					if snap.ActiveCount > 0 {
 						design.Tag(fmt.Sprintf("%d %s", snap.ActiveCount, locales.SessionsActive()), design.TagToneOk, p)
 					}
 				}, func() {
 					// Preserve exact TestLabels ("Trajectory", "Terminal", "Files", "Diff Review")
 					// so views_test.go passes seamlessly in both Chinese and English locales.
-					design.SegmentedTabs([]design.LabeledSegment{
-						{ID: "trajectory", Display: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
-						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal"},
-						{ID: "files", Display: locales.CommonFiles(), TestLabel: "Files"},
-						{ID: "diff", Display: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
-					}, snap.ActiveTab, false, func(next string) {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "trajectory", Label: locales.SessionsTrajectory(), TestLabel: "Trajectory"},
+						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal"},
+						{ID: "files", Label: locales.CommonFiles(), TestLabel: "Files"},
+						{ID: "diff", Label: locales.SessionsDiffReview(), TestLabel: "Diff Review"},
+					}, snap.ActiveTab, func(next string) {
 						pg.mu.Lock()
 						pg.SessionTab = next
 						pg.mu.Unlock()
@@ -262,10 +256,10 @@ func (pg *Page) RenderSplitPane(s *shell.Shell) {
 				mode := pg.SplitMode
 				pg.mu.RUnlock()
 				design.Toolbar(p, func() {
-					design.SegmentedTabs([]design.LabeledSegment{
-						{ID: "terminal", Display: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
-						{ID: "viewer", Display: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
-					}, mode, false, func(next string) {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "terminal", Label: locales.CommonTerminal(), TestLabel: "Terminal", Icon: "terminal"},
+						{ID: "viewer", Label: locales.RegistryViewer(), TestLabel: "Viewer", Icon: "diff"},
+					}, mode, func(next string) {
 						pg.mu.Lock()
 						pg.SplitMode = next
 						pg.mu.Unlock()
@@ -365,46 +359,56 @@ func sessionPhaseTone(tag protocol.PhaseKind) design.TagTone {
 }
 
 func (pg *Page) renderSplitTerminalView(s *shell.Shell, p design.Palette) {
-	myui.DynamicOn(func() *myterm.Terminal {
+	myui.DynamicOn(func() *shell.PTYHandle {
 		_ = s.Rev.Get()
 		h := pg.ensureSplitTerminal(s, p.Terminal)
-		if h == nil {
+		if h == nil || h.Terminal() == nil {
 			return nil
 		}
-		return h.Terminal()
-	}, func(term *myterm.Terminal) {
-		if term != nil {
-			myterm.View(term).Style(
-				style.Grow(1),
-				style.MinHeight(0),
-				style.Width(style.Percent(100)),
-				style.Radius(6),
-				style.Overflow(style.Clip),
-			).Focus()
+		return h
+	}, func(h *shell.PTYHandle) {
+		if h != nil && h.Terminal() != nil {
+			myui.Box().
+				Style(
+					style.Position(style.Relative),
+					style.Grow(1),
+					style.MinHeight(0),
+					style.Width(style.Percent(100)),
+					style.Radius(8),
+					style.Background(p.Terminal.Background),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+					style.Overflow(style.Clip),
+				).
+				Children(func() {
+					myterm.View(h.Terminal()).Style(
+						style.Grow(1),
+						style.MinHeight(0),
+						style.Width(style.Percent(100)),
+						style.Height(style.Percent(100)),
+					).Focus()
+					shell.RenderTerminalHoverPill(p, h)
+				})
 			return
 		}
 		myui.Dynamic(func() {
 			_ = s.Rev.Get()
-			h := pg.ensureSplitTerminal(s, p.Terminal)
+			cur := pg.ensureSplitTerminal(s, p.Terminal)
 			msg := locales.ProjectsStartingTerminal()
-			if h != nil && h.ErrMsg() != "" {
-				msg = h.ErrMsg()
+			if cur != nil && cur.ErrMsg() != "" {
+				msg = cur.ErrMsg()
 			}
 			myui.Box().Label("Terminal").Style(
 				style.Grow(1),
 				style.MinHeight(0),
 				style.Width(style.Percent(100)),
 				style.Padding(12),
-				style.Radius(6),
+				style.Radius(8),
 				style.Background(p.Terminal.Background),
 				style.BorderWidth(1),
 				style.BorderColor(p.Line),
 			).Children(func() {
-				myui.Text(msg).Style(
-					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(12),
-					style.TextColor(p.Muted),
-				)
+				design.Text(msg, design.RoleCode, p, style.TextColor(p.Muted))
 			})
 		})
 	})

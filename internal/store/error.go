@@ -4,7 +4,7 @@ import (
 	"errors"
 	"fmt"
 
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 // DbErrorKind classifies opaque persistence errors exposed by internal/store.

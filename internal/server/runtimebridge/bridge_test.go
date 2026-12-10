@@ -12,9 +12,9 @@ import (
 	machineproto "vibevalley.dev/vibevalley/internal/protocol/machine"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/agent/durable"
-	agentruntime "vibevalley.dev/vibevalley/kit/agent/runtime"
-	kitnet "vibevalley.dev/vibevalley/kit/net"
+	"vibevalley.dev/vibevalley/pkg/agent/durable"
+	agentruntime "vibevalley.dev/vibevalley/pkg/agent/runtime"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 type stubRemoteAuth struct {

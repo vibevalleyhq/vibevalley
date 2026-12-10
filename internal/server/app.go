@@ -4,18 +4,31 @@ import (
 	"context"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svcagent "vibevalley.dev/vibevalley/internal/server/svc/agent"
+	svcchannel "vibevalley.dev/vibevalley/internal/server/svc/channel"
+	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
+	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
+	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcissue "vibevalley.dev/vibevalley/internal/server/svc/issue"
+	svcmedia "vibevalley.dev/vibevalley/internal/server/svc/media"
+	svcnote "vibevalley.dev/vibevalley/internal/server/svc/note"
+	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
+	svcrepo "vibevalley.dev/vibevalley/internal/server/svc/repo"
+	svcsetting "vibevalley.dev/vibevalley/internal/server/svc/setting"
+	svcuser "vibevalley.dev/vibevalley/internal/server/svc/user"
+	svcvoice "vibevalley.dev/vibevalley/internal/server/svc/voice"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // TestOverrides allows tests and CLI flag overrides to inject storage, clock,
@@ -23,9 +36,9 @@ import (
 type TestOverrides struct {
 	Storage          *storage.Config
 	Clock            core.Clock
-	VoicePort        domains.LiveVoicePort
+	VoicePort        svcvoice.LiveVoicePort
 	FakeRuntime      *servertest.FakeRuntime
-	ConnectorOptions *domains.ConnectorOptions
+	ConnectorOptions *svcconnector.ConnectorOptions
 	SkipHomeLock     bool
 }
 
@@ -35,11 +48,12 @@ type App struct {
 	inproc        *gateway.InProcBridge
 	homeLock      *env.HomeLock
 	sql           *store.Service
-	store         *domains.Store
+	store         *serverEnv
 	runtimeBridge *runtimebridge.Bridge
 	remote        *gateway.RemoteManager
 	tasks         *core.TaskGroup
 	ports         gateway.GatewayPorts
+	mcpURL        *atomic.Pointer[string]
 	closeOnce     sync.Once
 }
 
@@ -70,8 +84,9 @@ func (a *App) ServeLoopback(addr string) (*gateway.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if a.router != nil && a.router.d.agent != nil {
-		a.router.d.agent.SetMCPHTTPURL(ln.URL() + "/mcp")
+	if a.mcpURL != nil {
+		u := ln.URL() + "/mcp"
+		a.mcpURL.Store(&u)
 	}
 	return ln, nil
 }
@@ -170,29 +185,76 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 
 	stateFeed := feed.NewStateFeed()
 	tasks := core.NewTaskGroup(context.Background())
-	store := domains.NewStore(sqlSvc, clock, cfg.Home, cfg.WorkRoot, cfg.Version, stateFeed, backend, tasks)
+	store := newServerEnv(sqlSvc, clock, cfg.Home, cfg.WorkRoot, cfg.Version, stateFeed, backend, tasks)
 
 	ghTok := ""
 	if cfg.GitHubToken != nil {
 		ghTok = cfg.GitHubToken.Expose()
 	}
-	settingSvc := domains.OpenSetting(store, cfg.DeepSeekAPIKey.Expose(), ghTok, string(backend.Kind()))
-	providerSvc := domains.NewProviderService(settingSvc)
-	repoSvc := domains.OpenRepo(store, settingSvc)
-	userSvc, err := domains.OpenUser(ctx, store, cfg.TeamMode, cfg.Channel)
+	settingSvc := svcsetting.Open(ctx, svcsetting.Deps{
+		Home:             cfg.Home,
+		WorkRoot:         cfg.WorkRoot,
+		Version:          cfg.Version,
+		Clock:            clock,
+		EnvDeepSeekKey:   cfg.DeepSeekAPIKey.Expose(),
+		EnvGitHubToken:   ghTok,
+		StorageBackendID: string(backend.Kind()),
+	})
+	providerSvc := svcsetting.NewProvider(settingSvc)
+	repoSvc := svcrepo.Open(ctx, svcrepo.Deps{
+		KV:          sqlSvc.KV,
+		Clock:       clock,
+		WorkRoot:    cfg.WorkRoot,
+		GitHubToken: settingSvc.EffectiveGitHubToken,
+	})
+	projectSvc := svcproject.Open(ctx, svcproject.Deps{
+		KV:         sqlSvc.KV,
+		Clock:      clock,
+		ListRepos:  repoSvc.List,
+		SyncSlices: store.SyncSlices,
+	})
+	userSvc, err := svcuser.Open(ctx, svcuser.Deps{
+		Repo:       sqlSvc.User,
+		Clock:      clock,
+		Version:    cfg.Version,
+		Channel:    cfg.Channel,
+		TeamMode:   cfg.TeamMode,
+		SyncSlices: store.SyncSlices,
+	})
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
 		_ = sqlSvc.Close()
 		releaseLock()
 		return nil, &StartError{Kind: StartErrorKindDatabase, Message: err.Error(), Cause: err}
 	}
-	issueSvc := domains.OpenIssue(ctx, store)
-	channelSvc := domains.OpenChannel(ctx, store)
-	channelSvc.SetUserService(userSvc)
-	userSvc.SetOnUserChange(channelSvc.PublishCollab)
-	issueSvc.SetRepoService(repoSvc)
-	issueSvc.SetChannelService(channelSvc)
-	connOpts := domains.DefaultConnectorOptions()
+	gameSvc := svcgame.Open(ctx, svcgame.Deps{
+		KV:         sqlSvc.KV,
+		Clock:      clock,
+		SyncSlices: store.SyncSlices,
+	})
+	issueSvc := svcissue.Open(ctx, svcissue.Deps{
+		IssueRepo:         sqlSvc.Issue,
+		SessionRepo:       sqlSvc.Session,
+		Pool:              sqlSvc.Pool(),
+		SessionsForIssues: sqlSvc.SessionsForIssues,
+		Clock:             clock,
+		WorkRoot:          cfg.WorkRoot,
+		ListRepos:         repoSvc.List,
+		OnDone: func(c context.Context, _ string) {
+			gameSvc.AwardCoins(c, 25, 30, "issues_done")
+		},
+		NextSeq:    store.NextSeq,
+		SyncSlices: store.SyncSlices,
+	})
+	channelSvc := svcchannel.Open(ctx, svcchannel.Deps{
+		ChannelRepo:   sqlSvc.Channel,
+		UserRepo:      sqlSvc.User,
+		BeginTx:       sqlSvc.BeginTx,
+		Clock:         clock,
+		ResolveHandle: userSvc.ResolveHandle,
+		SyncSlices:    store.SyncSlices,
+	})
+	connOpts := svcconnector.DefaultConnectorOptions()
 	if cfg.WeixinBaseURL != "" {
 		connOpts.WeixinBaseURL = cfg.WeixinBaseURL
 	}
@@ -202,27 +264,65 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 			connOpts.WeixinBaseURL = cfg.WeixinBaseURL
 		}
 	}
-	connectorSvc := domains.OpenConnectorWithOptions(ctx, store, connOpts)
-	connectorSvc.SetOutboxSettingsProvider(settingSvc.ConnectorOutboxSettings)
-	cronSvc := domains.OpenCron(ctx, store)
-	gameSvc := domains.OpenGame(ctx, store)
+	connectorSvc := svcconnector.New(svcconnector.Deps{
+		Repo:           sqlSvc.Connector,
+		Clock:          clock,
+		Tasks:          tasks,
+		Options:        connOpts,
+		OutboxSettings: settingSvc.ConnectorOutboxSettings,
+		SyncSlices:     store.SyncSlices,
+	})
+	cronSvc := svccron.New(svccron.Deps{
+		Repo:       sqlSvc.Cron,
+		Clock:      clock,
+		SyncSlices: store.SyncSlices,
+	})
 
 	voicePort := overrides.VoicePort
 	if voicePort == nil && cfg.FakeMode {
 		voicePort = servertest.NewFakeVoicePort()
 	}
-	voiceSvc := domains.OpenVoice(store, settingSvc, voicePort)
+	voiceSvc := svcvoice.New(svcvoice.Deps{
+		Readiness:  func() map[protocol.Feature]protocol.Readiness { return settingSvc.Get().Readiness },
+		Port:       voicePort,
+		NextSeq:    store.NextSeq,
+		SyncSlices: store.SyncSlices,
+	})
 
-	fakeRT := overrides.FakeRuntime
-	if fakeRT == nil && cfg.FakeMode {
-		fakeRT = servertest.NewFakeRuntime()
-	}
-	agentSvc := domains.OpenAgent(ctx, store, settingSvc, fakeRT)
-	noteSvc := domains.OpenNote(ctx, store)
-	noteSvc.SetIssueService(issueSvc)
-	issueSvc.SetNoteService(noteSvc)
-	mediaSvc := domains.OpenMedia(ctx, store, cronSvc)
-	mediaSvc.SetNoteService(noteSvc)
+	noteSvc := svcnote.Open(ctx, svcnote.Deps{
+		SQL:     sqlSvc,
+		Storage: backend,
+		Clock:   clock,
+		Home:    cfg.Home,
+		Tasks:   tasks,
+		Feed:    stateFeed,
+		IssueBodyNoteID: func(c context.Context, issueID string) (string, bool) {
+			iss, apiErr := issueSvc.Get(c, issueID)
+			if apiErr != nil {
+				return "", false
+			}
+			return iss.BodyNoteId, true
+		},
+		CreateWrapUpIssue: func(c context.Context, title string, repo *string) (string, int64, bool) {
+			applied, apiErr := issueSvc.Create(c, protocol.IssueRequest{Title: title, Repo: repo})
+			if apiErr != nil {
+				return "", 0, false
+			}
+			return applied.Issue.Id, applied.Issue.Number, true
+		},
+		SetIssueBodyNote: func(c context.Context, issueID, noteID string) {
+			_, _ = issueSvc.SetBodyNote(c, issueID, noteID)
+		},
+	})
+	mediaSvc := svcmedia.New(svcmedia.Deps{
+		MediaRepo:   sqlSvc.Media,
+		StorageRepo: sqlSvc.Storage,
+		Storage:     backend,
+		Clock:       clock,
+		Home:        cfg.Home,
+		SyncSlices:  store.SyncSlices,
+	})
+
 	rtBridge, err := runtimebridge.OpenBridge(ctx, runtimebridge.Options{
 		Home:             cfg.Home,
 		Store:            sqlSvc,
@@ -242,114 +342,77 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		releaseLock()
 		return nil, &StartError{Kind: StartErrorKindBoot, Message: err.Error(), Cause: err}
 	}
-	agentSvc.SetLiveRuntime(rtBridge)
-	agentSvc.SetRemoteMachinesProvider(func() []protocol.Machine {
-		infos := rtBridge.MachineList()
-		out := make([]protocol.Machine, 0, len(infos))
-		for _, info := range infos {
-			if info.Here || info.Id == protocol.LocalMachineId {
-				continue
-			}
-			plat := info.Platform
-			st := info.Status
-			rts := make([]string, 0, len(info.Runtimes))
-			for _, rt := range info.Runtimes {
-				if rt.Available {
-					rts = append(rts, rt.Id)
-				}
-			}
-			out = append(out, protocol.Machine{
-				Id:       info.Id,
-				Name:     info.Name,
-				Here:     false,
-				Online:   info.Status == protocol.MachineStatusOnline,
-				JoinedAt: info.JoinedAt,
-				Platform: &plat,
-				Status:   &st,
-				Runtimes: rts,
-			})
-		}
-		return out
-	})
-	mcpSvc := domains.NewMcpService(issueSvc, channelSvc, noteSvc, agentSvc)
-	mcpSvc.SetSettingService(settingSvc)
 
-	orch := StartOrchestration(
-		store,
-		issueSvc,
-		channelSvc,
-		connectorSvc,
-		cronSvc,
-		voiceSvc,
-		gameSvc,
-		agentSvc,
-		noteSvc,
-		mediaSvc,
-		cfg.TickCrons,
-	)
+	fakeRT := overrides.FakeRuntime
+	if fakeRT == nil && cfg.FakeMode {
+		fakeRT = servertest.NewFakeRuntime()
+	}
+	mcpURL := &atomic.Pointer[string]{}
+	agentSvc := svcagent.Open(ctx, svcagent.Deps{
+		SessionRepo:    sqlSvc.Session,
+		MemoryRepo:     sqlSvc.Memory,
+		KVRepo:         sqlSvc.KV,
+		StorageRepo:    sqlSvc.Storage,
+		Storage:        backend,
+		Clock:          clock,
+		Home:           cfg.Home,
+		Version:        cfg.Version,
+		Tasks:          tasks,
+		Feed:           stateFeed,
+		FakeRuntime:    fakeRT,
+		LiveRuntime:    rtBridge,
+		RemoteMachines: remoteMachinesProvider(rtBridge),
+		MCPURL: func() string {
+			if p := mcpURL.Load(); p != nil {
+				return *p
+			}
+			return ""
+		},
+		SyncSlices: store.SyncSlices,
+	})
+
+	svcs := &serverServices{
+		setting:   settingSvc,
+		provider:  providerSvc,
+		repo:      repoSvc,
+		project:   projectSvc,
+		user:      userSvc,
+		game:      gameSvc,
+		issue:     issueSvc,
+		channel:   channelSvc,
+		connector: connectorSvc,
+		cron:      cronSvc,
+		voice:     voiceSvc,
+		note:      noteSvc,
+		media:     mediaSvc,
+		agent:     agentSvc,
+	}
+
+	mcpSvc := NewMcpService(McpDeps{
+		Version:  cfg.Version,
+		Issues:   svcs.issue,
+		Channels: svcs.channel,
+		Notes:    svcs.note,
+		Agents:   svcs.agent,
+		Setting:  svcs.setting,
+	})
+
+	projector := newProjector(store, svcs)
+	stateFeed.BindFlusher(projector.Flush)
+	orch := StartOrchestration(store, svcs, projector, cfg.TickCrons)
+	projector.Flush(ctx, protocol.SliceMaskAll)
 
 	bootMS := time.Since(bootStarted).Milliseconds()
-	debugSvc := domains.NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS)
-	debugSvc.SetSources(domains.DebugSources{
-		Counts: func(c context.Context) protocol.DebugStateCounts {
-			cnt := func(tbl string) uint32 {
-				n, _ := sqlSvc.Database.TableCount(c, tbl)
-				return n
-			}
-			return protocol.DebugStateCounts{
-				Issues:    cnt("issue"),
-				Sessions:  cnt("session"),
-				Channels:  cnt("channel"),
-				Agents:    cnt("agent"),
-				Repos:     cnt("repo"),
-				Notes:     cnt("note"),
-				MediaJobs: cnt("media_job"),
-			}
-		},
-		Runtimes: func() []protocol.DebugRuntimeSummary {
-			rts := agentSvc.RuntimeList(ctx)
-			out := make([]protocol.DebugRuntimeSummary, 0, len(rts))
-			for _, rt := range rts {
-				installed := rt.Installation.Status == protocol.InstallationStatusAvailable
-				var ver *string
-				if rt.Installation.Available != nil {
-					ver = rt.Installation.Available.Version
-				}
-				out = append(out, protocol.DebugRuntimeSummary{
-					Id:        rt.Id,
-					Name:      rt.Id,
-					Installed: installed,
-					Ready:     installed,
-					Version:   ver,
-				})
-			}
-			return out
-		},
-		Sessions: func() []protocol.DebugGraphSession {
-			ss := agentSvc.SessionList(ctx, protocol.SessionListInput{})
-			out := make([]protocol.DebugGraphSession, 0, len(ss))
-			for _, s := range ss {
-				out = append(out, protocol.DebugGraphSession{
-					SessionId: s.Id,
-					Title:     s.Name,
-					Runtime:   s.Runtime,
-					Status:    string(s.Phase.Tag),
-					Cwd:       s.Cwd,
-					Kind:      protocol.DebugTrajectoryKindIssueSession,
-				})
-			}
-			return out
-		},
-	})
+	debugSvc := NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS, buildDebugSources(ctx, sqlSvc, svcs.agent))
 
-	remoteStore := domains.NewSQLRemoteStore(sqlSvc.Remote, sqlSvc.KV)
+	remoteStore := NewSQLRemoteStore(sqlSvc.Remote, sqlSvc.KV)
 	remoteMgr := gateway.NewRemoteManager(clock, remoteStore, nil, gateway.GatewayPorts{}, cfg.Version)
 
 	ports := gateway.GatewayPorts{
 		MCP:        mcpSvc,
 		RemoteAuth: remoteMgr,
-		UserAuth:   userAuthAdapter{svc: userSvc},
-		Media:      mediaSvc,
+		UserAuth:   userAuthAdapter{svc: svcs.user},
+		Media:      mediaPortAdapter{media: svcs.media, note: svcs.note},
 		Storage:    backend,
 		MachineWS:  rtBridge.MachineWSHandler(remoteMgr),
 	}
@@ -359,24 +422,13 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 
 	router := newRouter(routerDeps{
-		store:     store,
-		meta:      meta,
-		setting:   settingSvc,
-		provider:  providerSvc,
-		repo:      repoSvc,
-		issue:     issueSvc,
-		channel:   channelSvc,
-		connector: connectorSvc,
-		cron:      cronSvc,
-		voice:     voiceSvc,
-		game:      gameSvc,
-		debug:     debugSvc,
-		agent:     agentSvc,
-		note:      noteSvc,
-		media:     mediaSvc,
-		user:      userSvc,
-		remote:    remoteMgr,
-		orch:      orch,
+		serverServices: svcs,
+		store:          store,
+		meta:           meta,
+		debug:          debugSvc,
+		remote:         remoteMgr,
+		projector:      projector,
+		orch:           orch,
 	})
 	remoteMgr.SetServer(router, ports)
 
@@ -390,6 +442,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		remote:        remoteMgr,
 		tasks:         tasks,
 		ports:         ports,
+		mcpURL:        mcpURL,
 	}, nil
 }
 

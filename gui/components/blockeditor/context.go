@@ -61,6 +61,7 @@ type DocContext struct {
 	Blocks           []protocol.DocBlock
 	ReadOnly         bool
 	Compact          bool
+	Embedded         bool
 	MaxDepth         int
 	EditingBlockID   string
 	EditDraft        *myui.Signal[string]

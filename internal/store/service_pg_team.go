@@ -7,7 +7,7 @@ import (
 	"database/sql"
 	"encoding/json"
 
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func pgServiceFindIssueIDsBySessionPattern(ctx context.Context, exec db.Executor, pattern string) ([]string, error) {

@@ -7,9 +7,9 @@ import (
 	"database/sql"
 	"encoding/json"
 
-	"vibevalley.dev/vibevalley/kit/db"
-	postgresgen "vibevalley.dev/vibevalley/pkg/db/postgres/generated"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	postgresgen "vibevalley.dev/vibevalley/internal/store/postgres/generated"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 func pgSessionUpsertEvents(ctx context.Context, exec db.Executor, rows []sqlitegen.SessionUpsertEventParams) error {

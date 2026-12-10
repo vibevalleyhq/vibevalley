@@ -95,43 +95,19 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 								bumpChannelUI(s, ex)
 							}).
 							Children(func() {
-								myui.Text(author).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(13),
-									style.FontWeight(600),
-									style.TextColor(p.Ink),
-									style.SingleLine(true),
-								)
+								design.Text(author, design.RoleHeading, p, style.SingleLine(true))
 								if timeText != "" {
-									myui.Text(timeText).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(400),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
+									design.Text(timeText, design.RoleMuted, p, style.SingleLine(true))
 								}
 								if msg.Pinned {
-									myui.Text(locales.ChannelsPinned()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.FontWeight(400),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
+									design.Text(locales.ChannelsPinned(), design.RoleCaption, p, style.SingleLine(true))
 								}
 								if msg.Edited {
 									edLbl := "(edited)"
 									if s != nil && s.Locale == protocol.LocaleZh {
 										edLbl = "(已编辑)"
 									}
-									myui.Text(edLbl).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(11),
-										style.FontWeight(400),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
+									design.Text(edLbl, design.RoleCaption, p, style.SingleLine(true))
 								}
 								if msg.ReplyTo != nil && *msg.ReplyTo > 0 {
 									myui.Row().Style(style.Align(style.Center), style.Gap(3), style.NoShrink(true)).Children(func() {
@@ -214,7 +190,7 @@ func (pg *Page) renderChannelMessageRow(s *shell.Shell, p design.Palette, msg Me
 												myui.Textf("%s %d", curRx.Emoji, count).Style(
 													style.Font(design.DefaultTypography.Sans),
 													style.FontSize(12),
-													style.FontWeight(400),
+													style.FontWeight(design.FontWeightRegular),
 													style.TextColor(p.Ink),
 													style.SingleLine(true),
 												)
@@ -298,15 +274,7 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 			})
 			myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-					myui.Text(title).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(13),
-						style.FontWeight(600),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
+					design.Text(title, design.RoleHeading, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					myui.Box().Style(
 						style.NoShrink(true),
 						style.Radius(design.DefaultRadii.XS),
@@ -314,19 +282,13 @@ func (pg *Page) renderChannelNoteCard(s *shell.Shell, p design.Palette, note *pr
 						style.PaddingX(6),
 						style.PaddingY(1),
 					).Children(func() {
-						myui.Text(typeLabel).Style(
-							style.Font(design.DefaultTypography.Sans),
-							style.FontSize(11),
-							style.FontWeight(500),
-							style.TextColor(p.Muted),
-							style.SingleLine(true),
-						)
+						design.Text(typeLabel, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 					})
 				})
 				myui.Textf("%s %d %s", locales.ChannelsV(), ver, locales.ChannelsLabel()).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(12),
-					style.FontWeight(400),
+					style.FontWeight(design.FontWeightRegular),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)

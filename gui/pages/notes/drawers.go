@@ -21,72 +21,84 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 	if notesIsEn(s) {
 		blkGroup, histGroup, expGroup = "Blocks", "History & CRDT", "Export & Views"
 	}
-	myui.Column().Label("notes-more-popover").Style(style.Padding(8, 16, 10, 16), style.Gap(8), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line), style.NoShrink(true)).Children(func() {
-		myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			myui.Text(blkGroup).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint))
-			design.ActionButton(locales.NotesCover(), design.ButtonSecondary, p).Label("notes-menu-cover").OnClick(func() {
-				st.mu.Lock()
-				st.CoverPickerOpen, st.MoreMenuOpen = !st.CoverPickerOpen, false
-				st.mu.Unlock()
-				st.bump(s)
-			})
-			design.ActionButton(locales.NotesSlashBlock(), design.ButtonSecondary, p).Label("notes-menu-slash").OnClick(func() {
-				st.mu.Lock()
-				st.SlashMenuOpen, st.MoreMenuOpen = !st.SlashMenuOpen, false
-				st.mu.Unlock()
-				st.bump(s)
-			})
-			design.ActionButton(locales.NotesUnfurlUrl(), design.ButtonSecondary, p).Label("notes-menu-unfurl").OnClick(func() {
-				st.mu.Lock()
-				st.UnfurlOpen, st.MoreMenuOpen = !st.UnfurlOpen, false
-				st.mu.Unlock()
-				st.bump(s)
-			})
-			design.ActionButton(locales.NotesImportAsset(), design.ButtonSecondary, p).Label("notes-menu-asset").OnClick(func() {
-				st.mu.Lock()
-				st.AssetPanelOpen, st.MoreMenuOpen = !st.AssetPanelOpen, false
-				st.mu.Unlock()
-				st.bump(s)
+	myui.Column().Label("notes-more-popover").Style(style.Width(style.Percent(100)), style.Padding(4), style.Gap(10)).Children(func() {
+		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+			design.Text(blkGroup, design.RoleCaption, p)
+			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				design.ActionButton(locales.NotesCover(), design.ButtonSecondary, p).Label("notes-menu-cover").OnClick(func() {
+					st.mu.Lock()
+					nextCover := !st.CoverPickerOpen
+					st.CoverPickerOpen, st.MoreMenuOpen = nextCover, false
+					st.mu.Unlock()
+					st.moreMenuSig.Set(false)
+					st.coverPickerSig.Set(nextCover)
+				})
+				design.ActionButton(locales.NotesSlashBlock(), design.ButtonSecondary, p).Label("notes-menu-slash").OnClick(func() {
+					st.mu.Lock()
+					st.SlashMenuOpen, st.MoreMenuOpen = !st.SlashMenuOpen, false
+					st.mu.Unlock()
+					st.bump(s)
+				})
+				design.ActionButton(locales.NotesUnfurlUrl(), design.ButtonSecondary, p).Label("notes-menu-unfurl").OnClick(func() {
+					st.mu.Lock()
+					st.UnfurlOpen, st.MoreMenuOpen = !st.UnfurlOpen, false
+					st.mu.Unlock()
+					st.bump(s)
+				})
+				design.ActionButton(locales.NotesImportAsset(), design.ButtonSecondary, p).Label("notes-menu-asset").OnClick(func() {
+					st.mu.Lock()
+					st.AssetPanelOpen, st.MoreMenuOpen = !st.AssetPanelOpen, false
+					st.mu.Unlock()
+					st.bump(s)
+				})
 			})
 		})
-		myui.Row().Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			myui.Text(histGroup).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint))
-			design.ActionButton(locales.NotesHistory(), design.ButtonSecondary, p).Label("notes-menu-history").OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) })
-			design.ActionButton(locales.NotesHistoryUndoAiOrigin(), design.ButtonSecondary, p).Label("notes-menu-undo-origin").OnClick(func() {
-				st.mu.Lock()
-				st.MoreMenuOpen = false
-				st.mu.Unlock()
-				st.undoOriginRPC(s, activeEntry.ID)
+		design.Divider(p)
+		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+			design.Text(histGroup, design.RoleCaption, p)
+			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				design.ActionButton(locales.NotesHistory(), design.ButtonSecondary, p).Label("notes-menu-history").OnClick(func() { st.loadHistoryRPC(s, activeEntry.ID) })
+				design.ActionButton(locales.NotesHistoryUndoAiOrigin(), design.ButtonSecondary, p).Label("notes-menu-undo-origin").OnClick(func() {
+					st.mu.Lock()
+					st.MoreMenuOpen = false
+					st.mu.Unlock()
+					st.undoOriginRPC(s, activeEntry.ID)
+				})
+				design.ActionButton(locales.NotesMarkdownComments(), design.ButtonSecondary, p).Label("notes-menu-markdown").OnClick(func() {
+					st.mu.Lock()
+					st.ActiveTab, st.MoreMenuOpen = notesTabMarkdown, false
+					st.mu.Unlock()
+					st.bump(s)
+				})
 			})
-			design.ActionButton(locales.NotesMarkdownComments(), design.ButtonSecondary, p).Label("notes-menu-markdown").OnClick(func() {
-				st.mu.Lock()
-				st.ActiveTab, st.MoreMenuOpen = notesTabMarkdown, false
-				st.mu.Unlock()
-				st.bump(s)
-			})
-			myui.Text(expGroup).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Faint), style.PaddingLeft(6))
-			design.ActionButton(locales.NotesExportHtml(), design.ButtonSecondary, p).Label("notes-menu-export-html").OnClick(func() { st.exportHTMLRPC(s, activeEntry.ID) })
-			design.ActionButton(locales.NotesDirectoryFiles(), design.ButtonSecondary, p).Label("notes-menu-files").OnClick(func() { st.listNoteFilesRPC(s, activeEntry.ID) })
-			design.ActionButton(locales.NotesChart(), design.ButtonGhost, p).Label("notes-tab-chart").OnClick(func() {
-				st.mu.Lock()
-				st.ActiveTab, st.MoreMenuOpen = notesTabChart, false
-				st.mu.Unlock()
-				st.bump(s)
-			})
-			design.ActionButton("Dolly", design.ButtonGhost, p).Label("notes-tab-dolly").OnClick(func() {
-				st.mu.Lock()
-				st.ActiveTab, st.MoreMenuOpen = notesTabDolly, false
-				st.mu.Unlock()
-				st.bump(s)
-			})
-			design.ActionButton("Present", design.ButtonGhost, p).Label("notes-menu-present").OnClick(func() {
-				st.mu.Lock()
-				ux := st.uxLocked()
-				ux.PresentMode = !ux.PresentMode
-				ux.PresentSlideIdx = 0
-				st.MoreMenuOpen = false
-				st.mu.Unlock()
-				st.bump(s)
+		})
+		design.Divider(p)
+		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+			design.Text(expGroup, design.RoleCaption, p)
+			myui.Row().Style(style.Gap(5), style.Wrap(true), style.Align(style.Center)).Children(func() {
+				design.ActionButton(locales.NotesExportHtml(), design.ButtonSecondary, p).Label("notes-menu-export-html").OnClick(func() { st.exportHTMLRPC(s, activeEntry.ID) })
+				design.ActionButton(locales.NotesDirectoryFiles(), design.ButtonSecondary, p).Label("notes-menu-files").OnClick(func() { st.listNoteFilesRPC(s, activeEntry.ID) })
+				design.ActionButton(locales.NotesChart(), design.ButtonGhost, p).Label("notes-tab-chart").OnClick(func() {
+					st.mu.Lock()
+					st.ActiveTab, st.MoreMenuOpen = notesTabChart, false
+					st.mu.Unlock()
+					st.bump(s)
+				})
+				design.ActionButton("Dolly", design.ButtonGhost, p).Label("notes-tab-dolly").OnClick(func() {
+					st.mu.Lock()
+					st.ActiveTab, st.MoreMenuOpen = notesTabDolly, false
+					st.mu.Unlock()
+					st.bump(s)
+				})
+				design.ActionButton("Present", design.ButtonGhost, p).Label("notes-menu-present").OnClick(func() {
+					st.mu.Lock()
+					ux := st.uxLocked()
+					ux.PresentMode = !ux.PresentMode
+					ux.PresentSlideIdx = 0
+					st.MoreMenuOpen = false
+					st.mu.Unlock()
+					st.bump(s)
+				})
 			})
 		})
 	})
@@ -97,21 +109,18 @@ func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEn
 	curPreset := st.CoverPreset
 	st.mu.Unlock()
 
-	myui.Row().
+	myui.Column().
 		Label("notes-cover-picker").
-		Style(
-			style.PaddingX(16),
-			style.PaddingY(8),
-			style.Gap(8),
-			style.Wrap(true),
-			style.Align(style.Center),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-			style.NoShrink(true),
-		).
+		Style(style.Width(style.Percent(100)), style.Padding(4), style.Gap(8)).
 		Children(func() {
-			myui.Text(locales.NotesCover2()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
+				design.Text(locales.NotesCover2(), design.RoleMuted, p, style.TextColor(p.Ink))
+				design.ActionButton(locales.NotesClear(), design.ButtonGhost, p).
+					Label("notes-cover-clear").
+					OnClick(func() {
+						st.setCoverRPC(s, activeEntry.ID, "", true)
+					})
+			})
 			presets := []struct {
 				key   string
 				id    string
@@ -123,36 +132,35 @@ func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEn
 				{"preset:night", "night", locales.NotesNight()},
 				{"preset:paper", "paper", locales.NotesPaper()},
 			}
-			for _, pr := range presets {
-				cur := pr
-				kind := design.ButtonSecondary
-				if curPreset == cur.key {
-					kind = design.ButtonPrimary
-				}
-				design.ActionButton(cur.label, kind, p).
-					Label("notes-cover-preset-" + cur.id).
-					OnClick(func() {
-						st.setCoverRPC(s, activeEntry.ID, cur.key, false)
-					})
-			}
-			inp := myui.TextInput(st.CoverCustomInput)
-			inp.Placeholder(locales.NotesAssetCustomPng())
-			inp.Style(style.Width(150), style.Height(26), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
-			inp.Label("notes-cover-custom-input")
-			design.ActionButton(locales.NotesApplyAsset(), design.ButtonSecondary, p).
-				Label("notes-cover-apply-custom").
-				OnClick(func() {
-					val := strings.TrimSpace(st.CoverCustomInput.Get())
-					if val == "" {
-						val = "asset/cover.png"
+			myui.Row().Style(style.Width(style.Percent(100)), style.Wrap(true), style.Gap(5)).Children(func() {
+				for _, pr := range presets {
+					cur := pr
+					kind := design.ButtonSecondary
+					if curPreset == cur.key {
+						kind = design.ButtonPrimary
 					}
-					st.setCoverRPC(s, activeEntry.ID, val, false)
-				})
-			design.ActionButton(locales.NotesClear(), design.ButtonGhost, p).
-				Label("notes-cover-clear").
-				OnClick(func() {
-					st.setCoverRPC(s, activeEntry.ID, "", true)
-				})
+					design.ActionButton(cur.label, kind, p).
+						Label("notes-cover-preset-" + cur.id).
+						OnClick(func() {
+							st.setCoverRPC(s, activeEntry.ID, cur.key, false)
+						})
+				}
+			})
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(6), style.Align(style.Center)).Children(func() {
+				inp := myui.TextInput(st.CoverCustomInput)
+				inp.Placeholder(locales.NotesAssetCustomPng())
+				inp.Style(style.Grow(1), style.MinWidth(0), style.Height(26), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(11), style.TextColor(p.Ink))
+				inp.Label("notes-cover-custom-input")
+				design.ActionButton(locales.NotesApplyAsset(), design.ButtonSecondary, p).
+					Label("notes-cover-apply-custom").
+					OnClick(func() {
+						val := strings.TrimSpace(st.CoverCustomInput.Get())
+						if val == "" {
+							val = "asset/cover.png"
+						}
+						st.setCoverRPC(s, activeEntry.ID, val, false)
+					})
+			})
 			adjustFocal := func(delta float32, reset bool) {
 				st.mu.Lock()
 				ux := st.uxLocked()
@@ -167,15 +175,17 @@ func renderNotesCoverPicker(p design.Palette, s *shell.Shell, st *Page, activeEn
 				st.mu.Unlock()
 				st.bumpDoc(s)
 			}
-			design.ActionButton("Focal Up", design.ButtonGhost, p).
-				Label("notes-cover-focal-up").
-				OnClick(func() { adjustFocal(-0.15, false) })
-			design.ActionButton("Center", design.ButtonGhost, p).
-				Label("notes-cover-focal-center").
-				OnClick(func() { adjustFocal(0, true) })
-			design.ActionButton("Focal Down", design.ButtonGhost, p).
-				Label("notes-cover-focal-down").
-				OnClick(func() { adjustFocal(0.15, false) })
+			myui.Row().Style(style.Width(style.Percent(100)), style.Gap(5), style.Align(style.Center)).Children(func() {
+				design.ActionButton("Focal Up", design.ButtonGhost, p).
+					Label("notes-cover-focal-up").
+					OnClick(func() { adjustFocal(-0.15, false) })
+				design.ActionButton("Center", design.ButtonGhost, p).
+					Label("notes-cover-focal-center").
+					OnClick(func() { adjustFocal(0, true) })
+				design.ActionButton("Focal Down", design.ButtonGhost, p).
+					Label("notes-cover-focal-down").
+					OnClick(func() { adjustFocal(0.15, false) })
+			})
 		})
 }
 
@@ -243,7 +253,7 @@ func renderNotesUnfurlBar(p design.Palette, s *shell.Shell, st *Page, activeEntr
 			style.NoShrink(true),
 		).
 		Children(func() {
-			myui.Text(locales.NotesUnfurlUrl2()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+			design.Text(locales.NotesUnfurlUrl2(), design.RoleMuted, p, style.TextColor(p.Ink))
 			inp := myui.TextInput(st.UnfurlURL)
 			inp.Placeholder("https://github.com/...")
 			inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
@@ -285,7 +295,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 		).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.NotesImportImageAttachment()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+				design.Text(locales.NotesImportImageAttachment(), design.RoleMuted, p, style.TextColor(p.Ink))
 				inp := myui.TextInput(st.AssetPathInput)
 				inp.Placeholder(locales.NotesLocalFilePathOptional())
 				inp.Style(style.Grow(1), style.Height(28), style.PaddingX(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.FontSize(12), style.TextColor(p.Ink))
@@ -320,7 +330,7 @@ func renderNotesAssetDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 					for i, att := range atts {
 						cur := att
 						myui.Row().Style(style.PaddingX(8), style.PaddingY(4), style.Gap(6), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-							myui.Text(cur.Name+" -> "+cur.AssetPath).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+							design.Text(cur.Name+" -> "+cur.AssetPath, design.RoleCode, p)
 							design.ActionButton(locales.NotesSetCover(), design.ButtonGhost, p).
 								Label(fmt.Sprintf("notes-asset-cover-%d", i)).
 								OnClick(func() {
@@ -370,7 +380,7 @@ func renderNotesHistoryDrawer(p design.Palette, s *shell.Shell, st *Page, active
 		).
 		Children(func() {
 			myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.NotesRevisionsHistory()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Text(locales.NotesRevisionsHistory(), design.RoleHeading, p)
 				design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).
 					Label("notes-history-close").
 					OnClick(func() {
@@ -409,8 +419,8 @@ func renderNotesHistoryDrawer(p design.Palette, s *shell.Shell, st *Page, active
 							st.previewHistoryRPC(s, activeEntry.ID, cur.Frontiers)
 						}).
 						Children(func() {
-							myui.Text(cur.Author+" · "+nfTruncateRunes(cur.Frontiers, 18)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
-							myui.Text(summary).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text(cur.Author+" · "+nfTruncateRunes(cur.Frontiers, 18), design.RoleCode, p)
+							design.Text(summary, design.RoleCaption, p, style.TextColor(p.Muted))
 						})
 				}
 			})
@@ -420,14 +430,14 @@ func renderNotesHistoryDrawer(p design.Palette, s *shell.Shell, st *Page, active
 					Style(style.Padding(8), style.Gap(6), style.Radius(design.DefaultRadii.LG), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 					Children(func() {
 						myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-							myui.Text(locales.NotesSnapshotPreview()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Ink))
+							design.Text(locales.NotesSnapshotPreview(), design.RoleMuted, p, style.TextColor(p.Ink))
 							design.ActionButton(locales.NotesRestore(), design.ButtonPrimary, p).Label("notes-history-restore").OnClick(func() {
 								st.restoreHistoryRPC(s, activeEntry.ID, preview.Frontiers)
 							})
 						})
 						if len(preview.Files) > 0 {
-							myui.Text(preview.Files[0].Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Accent))
-							myui.Text(nfTruncateRunes(preview.Files[0].Content, 160)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text(preview.Files[0].Path, design.RoleCode, p, style.TextColor(p.Accent))
+							design.Text(nfTruncateRunes(preview.Files[0].Content, 160), design.RoleCode, p, style.TextColor(p.Muted))
 						}
 					})
 			}
@@ -456,7 +466,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 		).
 		Children(func() {
 			myui.Row().Style(style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
-				myui.Text(locales.NotesNoteFiles()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Text(locales.NotesNoteFiles(), design.RoleHeading, p)
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					design.ActionButton(locales.CommonRefresh(), design.ButtonGhost, p).
 						Label("notes-files-refresh").
@@ -487,7 +497,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 						style.BorderColor(p.Berry),
 					).
 					Children(func() {
-						myui.Text(fileOpErr).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Berry))
+						design.Text(fileOpErr, design.RoleCaption, p, style.TextColor(p.Berry))
 					})
 			}
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
@@ -520,7 +530,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 								st.getNoteFileRPC(s, activeEntry.ID, cur.Path)
 							}).
 							Children(func() {
-								myui.Text(cur.Path).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
+								design.Text(cur.Path, design.RoleCode, p)
 							})
 						if confirmDelPath == cur.Path {
 							myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
@@ -559,7 +569,7 @@ func renderNotesFilesDrawer(p design.Palette, s *shell.Shell, st *Page, activeEn
 			})
 			if selectedPath != "" {
 				myui.Column().Style(style.Grow(1), style.Gap(6)).Children(func() {
-					myui.Text(selectedPath).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Accent))
+					design.Text(selectedPath, design.RoleCode, p, style.TextColor(p.Accent))
 					ed := myui.TextInput(st.FileEditorDraft).Label("notes-file-editor-input")
 					ed.Style(style.Grow(1), style.Height(140), style.Padding(8), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 					design.ActionButton(locales.NotesSaveFile(), design.ButtonPrimary, p).Label("notes-file-save").OnClick(func() {

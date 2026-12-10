@@ -17,12 +17,12 @@ import (
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/chart"
-	kitcore "vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/crdt"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/chart"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/crdt"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 
-	wb "vibevalley.dev/vibevalley/kit/whiteboard"
+	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 // notesTab identifies the active content pane tab inside /notes.
@@ -239,6 +239,13 @@ type Page struct {
 	NewMenuOpen           bool
 	MoreMenuOpen          bool
 	CoverPickerOpen       bool
+	newMenuSig            *myui.Signal[bool]
+	moreMenuSig           *myui.Signal[bool]
+	backlinksSig          *myui.Signal[bool]
+	coverPickerSig        *myui.Signal[bool]
+	rowPickerSig          *myui.Signal[bool]
+	baseAddColSig         *myui.Signal[bool]
+	wbTemplateSig         *myui.Signal[bool]
 	CoverCustomInput      *myui.Signal[string]
 	SlashMenuOpen         bool
 	SlashMenuIdx          int
@@ -552,7 +559,62 @@ func (st *Page) ensureSignalsInitialized() {
 	if st.tableCellDraft == nil {
 		st.tableCellDraft = myui.NewSignal("")
 	}
+	if st.newMenuSig == nil {
+		st.newMenuSig = myui.NewSignal(st.NewMenuOpen)
+	}
+	if st.moreMenuSig == nil {
+		st.moreMenuSig = myui.NewSignal(st.MoreMenuOpen)
+	}
+	if st.backlinksSig == nil {
+		st.backlinksSig = myui.NewSignal(st.uxLocked().BacklinksOpen)
+	}
+	if st.coverPickerSig == nil {
+		st.coverPickerSig = myui.NewSignal(st.CoverPickerOpen)
+	}
+	if st.rowPickerSig == nil {
+		st.rowPickerSig = myui.NewSignal(st.BaseRowPickerOpen)
+	}
+	if st.baseAddColSig == nil {
+		st.baseAddColSig = myui.NewSignal(st.BaseAddColOpen)
+	}
+	if st.wbTemplateSig == nil {
+		st.wbTemplateSig = myui.NewSignal(st.WBTemplateOpen)
+	}
 	st.mu.Unlock()
+}
+
+func (st *Page) syncPopoverSignals() {
+	st.ensureSignalsInitialized()
+	st.mu.Lock()
+	newOpen := st.NewMenuOpen
+	moreOpen := st.MoreMenuOpen
+	backOpen := st.uxLocked().BacklinksOpen
+	coverOpen := st.CoverPickerOpen
+	rowOpen := st.BaseRowPickerOpen
+	addColOpen := st.BaseAddColOpen
+	wbTplOpen := st.WBTemplateOpen
+	st.mu.Unlock()
+	if st.newMenuSig.Peek() != newOpen {
+		st.newMenuSig.Set(newOpen)
+	}
+	if st.moreMenuSig.Peek() != moreOpen {
+		st.moreMenuSig.Set(moreOpen)
+	}
+	if st.backlinksSig.Peek() != backOpen {
+		st.backlinksSig.Set(backOpen)
+	}
+	if st.coverPickerSig.Peek() != coverOpen {
+		st.coverPickerSig.Set(coverOpen)
+	}
+	if st.rowPickerSig.Peek() != rowOpen {
+		st.rowPickerSig.Set(rowOpen)
+	}
+	if st.baseAddColSig.Peek() != addColOpen {
+		st.baseAddColSig.Set(addColOpen)
+	}
+	if st.wbTemplateSig.Peek() != wbTplOpen {
+		st.wbTemplateSig.Set(wbTplOpen)
+	}
 }
 
 func (st *Page) uxLocked() *notesUXState {
@@ -580,6 +642,7 @@ func bumpSignal(sig *myui.Signal[uint64]) {
 }
 
 func (st *Page) bump(s *shell.Shell) {
+	st.syncPopoverSignals()
 	bumpSignal(st.rev)
 	bumpSignal(st.chromeRev)
 	bumpSignal(st.docRev)
@@ -590,6 +653,7 @@ func (st *Page) bump(s *shell.Shell) {
 }
 
 func (st *Page) bumpChrome(s *shell.Shell) {
+	st.syncPopoverSignals()
 	bumpSignal(st.chromeRev)
 	bumpSignal(st.rev)
 	if s != nil && s.Host != nil {

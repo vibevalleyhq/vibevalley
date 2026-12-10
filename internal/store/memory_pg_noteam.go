@@ -6,7 +6,7 @@ import (
 	"context"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func pgMemoryInsert(_ context.Context, _ db.Executor, _ NewMemory, _ protocol.MemoryKind) error {

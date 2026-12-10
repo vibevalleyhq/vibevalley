@@ -131,103 +131,72 @@ func (pg *Page) renderIssueTopBarParity(
 				}
 			}
 
-			topBarPos := posText
+			expandLabel := "issue-expand"
+			posLabel := "issue-step-position"
 			if !isFullPage {
-				topBarPos = ""
+				expandLabel = "issue-peek-expand"
+				posLabel = "issue-modal-position"
 			}
-			myui.Row().Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Height(40), style.Overflow(style.Clip)).Children(func() {
-				bizboard.IssueTopBar(p, bizboard.IssueTopBarProps{
-					Number:              iss.Number,
-					StatusKey:           string(normalizeBoardStatus(iss.Status)),
-					StatusLabel:         issueStatusLabel(s, iss.Status),
-					Parent:              parentCrumb,
-					Position:            topBarPos,
-					HasPrev:             hasPrev,
-					HasNext:             hasNext,
-					ShowInspectorToggle: true,
-					InspectorVisible:    inspectorVis,
-					OnBack: func() {
-						if closeOrBack != nil {
-							closeOrBack()
-						}
-					},
-					OnOpenParent: func(pid string) {
-						navigateSibling(protocol.IssueId(pid))
-					},
-					OnCopyNumber: func(ref string) {
-						pg.copyBoardText(s, ref)
-					},
-					OnPrev: func() {
-						if hasPrev {
-							navigateSibling(filtered[posIdx-1].Id)
-						}
-					},
-					OnNext: func() {
-						if hasNext {
-							navigateSibling(filtered[posIdx+1].Id)
-						}
-					},
-					OnExpand: onExpand,
-					OnToggleInspector: func() {
-						pg.ToggleInspector(s)
-					},
-					Menu: bizboard.IssueMoreMenuProps{
-						IssueNumber:      iss.Number,
-						OnExpand:         onExpand,
-						OnOpenBodyNote:   func() { _ = pg.OpenOrCreateIssueBodyNote(s, issCopy) },
-						OnOpenTrajectory: onOpenTraj,
-						OnCopyRef:        func(ref string) { pg.copyBoardText(s, ref) },
-						Danger: &bizboard.IssueDangerAction{
-							Label:        locales.BoardDeleteIssue(),
-							TestID:       "delete-issue",
-							Question:     uxText(s, "确定删除此工单？", "Delete this issue?"),
-							Consequences: []string{fmt.Sprintf("#%d %s", iss.Number, iss.Title)},
-							Run:          func() { _ = pg.PreviewDeleteIssue(s, issCopy) },
-						},
-					},
-				})
-			})
-			// Direct top-bar actions: modal stepper, Expand (issue-peek-expand), Chat with Orchestrator (Cmd+.), Close.
-			myui.Row().Style(
-				style.Height(40), style.NoShrink(true), style.PaddingRight(10), style.Gap(4),
-				style.Align(style.Center), style.Background(p.Page),
-				style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line),
-			).Children(func() {
-				if !isFullPage && posText != "" {
-					if len(filtered) > 1 {
-						design.IconButton("back", locales.BoardPreviousIssue(), false, p).
-							Label("issue-modal-prev").
-							OnClick(func() {
-								if hasPrev {
-									navigateSibling(filtered[posIdx-1].Id)
-								}
-							})
+			bizboard.IssueTopBar(p, bizboard.IssueTopBarProps{
+				Number:              iss.Number,
+				StatusKey:           string(normalizeBoardStatus(iss.Status)),
+				StatusLabel:         issueStatusLabel(s, iss.Status),
+				Parent:              parentCrumb,
+				Position:            posText,
+				PositionLabel:       posLabel,
+				HasPrev:             hasPrev,
+				HasNext:             hasNext,
+				ExpandLabel:         expandLabel,
+				ShowInspectorToggle: true,
+				InspectorVisible:    inspectorVis,
+				OnBack: func() {
+					if closeOrBack != nil {
+						closeOrBack()
 					}
-					myui.Text(posText).
-						Label("issue-modal-position").
-						Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted), style.PaddingX(2))
-					if len(filtered) > 1 {
-						design.IconButton("next", locales.BoardNextIssue(), false, p).
-							Label("issue-modal-next").
-							OnClick(func() {
-								if hasNext {
-									navigateSibling(filtered[posIdx+1].Id)
-								}
-							})
+				},
+				OnOpenParent: func(pid string) {
+					navigateSibling(protocol.IssueId(pid))
+				},
+				OnCopyNumber: func(ref string) {
+					pg.copyBoardText(s, ref)
+				},
+				OnPrev: func() {
+					if hasPrev {
+						navigateSibling(filtered[posIdx-1].Id)
 					}
-				}
-				if !isFullPage {
-					design.ActionButtonWithIcon("enlarge", uxText(s, "展开", "Expand"), design.ButtonGhost, p).
-						Label("issue-peek-expand").
-						OnClick(func() { pg.ExpandIssueToFullPage(s, curID) })
-				}
-				design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
-					Label("issue-chat-drawer-toggle").
-					OnClick(func() { pg.ToggleChatDrawer(s) })
-				if !isFullPage {
-					design.IconButton("close", locales.BoardCloseIssueDetail(), false, p).
-						OnClick(closeOrBack)
-				}
+				},
+				OnNext: func() {
+					if hasNext {
+						navigateSibling(filtered[posIdx+1].Id)
+					}
+				},
+				OnExpand: onExpand,
+				OnToggleInspector: func() {
+					pg.ToggleInspector(s)
+				},
+				Menu: bizboard.IssueMoreMenuProps{
+					IssueNumber:      iss.Number,
+					OnExpand:         onExpand,
+					OnOpenBodyNote:   func() { _ = pg.OpenOrCreateIssueBodyNote(s, issCopy) },
+					OnOpenTrajectory: onOpenTraj,
+					OnCopyRef:        func(ref string) { pg.copyBoardText(s, ref) },
+					Danger: &bizboard.IssueDangerAction{
+						Label:        locales.BoardDeleteIssue(),
+						TestID:       "delete-issue",
+						Question:     uxText(s, "确定删除此工单？", "Delete this issue?"),
+						Consequences: []string{fmt.Sprintf("#%d %s", iss.Number, iss.Title)},
+						Run:          func() { _ = pg.PreviewDeleteIssue(s, issCopy) },
+					},
+				},
+				ExtraRight: func() {
+					design.IconToggleButton("chat", 14, uxText(s, "与编排器对话 (⌘.)", "Chat with Orchestrator (⌘.)"), chatOpen, p).
+						Label("issue-chat-drawer-toggle").
+						OnClick(func() { pg.ToggleChatDrawer(s) })
+					if !isFullPage {
+						design.IconButton("close", locales.BoardCloseIssueDetail(), false, p).
+							OnClick(closeOrBack)
+					}
+				},
 			})
 		})
 	})
@@ -344,24 +313,84 @@ func (pg *Page) renderIssueSheetHeading(
 	ex *boardExtraState,
 	autoSaveIssue func(),
 ) {
-	myui.Column().Label("issue-edit-form").Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-		titleIn := myui.TextInput(ex.editTitle)
-		titleIn.Label("issue-edit-title")
-		titleIn.Placeholder(locales.BoardIssueTitle())
-		titleIn.Style(
-			style.Width(style.Percent(100)),
-			style.Padding(4, 6),
-			style.Radius(design.DefaultRadii.SM),
-			style.Background(style.Transparent),
-			style.BorderWidth(0),
-			style.Hover(style.Background(p.Hover)),
-			style.Focused(style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)),
-			style.Font(design.DefaultTypography.Sans),
-			style.FontSize(18),
-			style.FontWeight(600),
-			style.TextColor(p.Ink),
-		)
-		titleIn.OnFocusLeave(autoSaveIssue)
+	editing := myui.NewSignal(false)
+	var beforeEdit string
+
+	myui.Column().Label("issue-edit-form").Style(style.Gap(6), style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+		myui.Show(editing.Get, func() {
+			titleIn := myui.TextAreaBase(ex.editTitle)
+			titleIn.Label("issue-edit-title")
+			titleIn.Lines(1, 5)
+			titleIn.Placeholder(locales.BoardIssueTitle())
+			titleIn.AutoFocus().Style(
+				style.Width(style.Percent(100)),
+				style.Padding(4, 6),
+				style.MarginLeft(-6),
+				style.Radius(design.DefaultRadii.MD),
+				style.Background(p.Page),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Font(design.DefaultTypography.Sans),
+				style.FontSize(22),
+				style.LineHeight(1.35),
+				style.FontWeight(design.FontWeightSemibold),
+				style.TextColor(p.Ink),
+			)
+			titleIn.OnKey(func(ev myui.KeyEvent) bool {
+				switch ev.Key {
+				case myui.KeyEnter:
+					if ev.Mods == 0 {
+						editing.Set(false)
+						autoSaveIssue()
+						return true
+					}
+				case myui.KeyEscape:
+					ex.editTitle.Set(beforeEdit)
+					editing.Set(false)
+					return true
+				}
+				return false
+			})
+			titleIn.OnFocusLeave(func() {
+				editing.Set(false)
+				autoSaveIssue()
+			})
+		}, func() {
+			myui.ButtonBase().
+				Label("issue-title-trigger").
+				Style(
+					style.Width(style.Percent(100)),
+					style.MinWidth(0),
+					style.Padding(4, 6),
+					style.MarginLeft(-6),
+					style.Align(style.Start),
+					style.Justify(style.Start),
+					style.Radius(design.DefaultRadii.MD),
+					style.Background(style.Transparent),
+					style.Cursor(style.CursorText),
+					style.Hover(style.Background(p.Hover)),
+				).
+				OnClick(func() {
+					beforeEdit = ex.editTitle.Peek()
+					editing.Set(true)
+				}).
+				Children(func() {
+					myui.Dynamic(func() {
+						t := ex.editTitle.Get()
+						col := p.Ink
+						if t == "" {
+							t = locales.BoardIssueTitle()
+							col = p.Faint
+						}
+						design.Text(t, design.RolePageTitle, p,
+							style.Width(style.Percent(100)),
+							style.FontSize(22),
+							style.LineHeight(1.35),
+							style.TextColor(col),
+						)
+					})
+				})
+		})
 	})
 }
 
@@ -400,6 +429,10 @@ func (pg *Page) renderIssueSheetMain(
 
 		myui.Row().Style(style.Gap(4), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			myui.Dynamic(func() {
+				iss, _, _, _ := lookupIssue()
+				if iss == nil || !isSyntheticBodyNoteID(iss.Id, iss.BodyNoteId) {
+					return
+				}
 				modeLbl := locales.BoardPreview()
 				modeIcon := "show"
 				if previewMemo.Get() {
@@ -486,7 +519,7 @@ func (pg *Page) renderIssueSplitForm(s *shell.Shell, p design.Palette, ex *board
 		style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Width(style.Percent(100)),
 	).Children(func() {
 		myui.Text(locales.BoardSplitSubIssues()).Style(
-			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.Ink))
+			style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 		splitIn := myui.TextAreaBase(ex.splitDraft)
 		splitIn.Label("issue-split-input")
 		splitIn.Lines(3, 8)

@@ -74,7 +74,7 @@ func WikilinkMenu(p design.Palette, props WikilinkMenuProps) {
 					myui.Text("[[ Link Note / Issue").Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 					inp := myui.TextInput(querySig)
@@ -277,7 +277,7 @@ func VisualReviewLightbox(p design.Palette, props LightboxProps) {
 				myui.Text(title).Style(
 					style.Font(design.DefaultTypography.Sans),
 					style.FontSize(14),
-					style.FontWeight(600),
+					style.FontWeight(design.FontWeightMedium),
 					style.TextColor(p.Ink),
 				)
 				design.ActionButton(locales.CommonClose(), design.ButtonGhost, p).

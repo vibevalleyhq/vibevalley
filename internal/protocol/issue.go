@@ -306,45 +306,6 @@ type IssueMoveOption struct {
 	Does IssueMove   `json:"does"`
 }
 
-type IssueStatusTone string
-
-const (
-	IssueStatusToneFaint IssueStatusTone = "faint"
-	IssueStatusToneMuted IssueStatusTone = "muted"
-	IssueStatusToneWater IssueStatusTone = "water"
-	IssueStatusToneWheat IssueStatusTone = "wheat"
-	IssueStatusToneLeaf  IssueStatusTone = "leaf"
-)
-
-func ParseIssueStatusTone(s string) (IssueStatusTone, bool) {
-	switch IssueStatusTone(s) {
-	case IssueStatusToneFaint, IssueStatusToneMuted, IssueStatusToneWater, IssueStatusToneWheat, IssueStatusToneLeaf:
-		return IssueStatusTone(s), true
-	default:
-		return "", false
-	}
-}
-
-func (t *IssueStatusTone) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "IssueStatusTone", ParseIssueStatusTone, t)
-}
-
-type IssueStatusSpec struct {
-	Status IssueStatus     `json:"status"`
-	Closed bool            `json:"closed"`
-	Order  uint32          `json:"order"`
-	Tone   IssueStatusTone `json:"tone"`
-}
-
-var issueStatusSpecs = [6]IssueStatusSpec{
-	{Status: IssueStatusBacklog, Closed: false, Order: 3, Tone: IssueStatusToneFaint},
-	{Status: IssueStatusTodo, Closed: false, Order: 2, Tone: IssueStatusToneMuted},
-	{Status: IssueStatusInProgress, Closed: false, Order: 0, Tone: IssueStatusToneWater},
-	{Status: IssueStatusInReview, Closed: false, Order: 1, Tone: IssueStatusToneWheat},
-	{Status: IssueStatusDone, Closed: true, Order: 4, Tone: IssueStatusToneLeaf},
-	{Status: IssueStatusCanceled, Closed: true, Order: 5, Tone: IssueStatusToneFaint},
-}
-
 var IssueClosedStatuses = [2]IssueStatus{IssueStatusDone, IssueStatusCanceled}
 
 var IssueStatusOrder = [6]IssueStatus{
@@ -354,89 +315,6 @@ var IssueStatusOrder = [6]IssueStatus{
 	IssueStatusBacklog,
 	IssueStatusDone,
 	IssueStatusCanceled,
-}
-
-func AllIssueStatusSpecs() []IssueStatusSpec {
-	out := make([]IssueStatusSpec, len(issueStatusSpecs))
-	copy(out, issueStatusSpecs[:])
-	return out
-}
-
-func (s IssueStatus) Spec() IssueStatusSpec {
-	switch s {
-	case IssueStatusBacklog:
-		return issueStatusSpecs[0]
-	case IssueStatusTodo:
-		return issueStatusSpecs[1]
-	case IssueStatusInProgress:
-		return issueStatusSpecs[2]
-	case IssueStatusInReview:
-		return issueStatusSpecs[3]
-	case IssueStatusDone:
-		return issueStatusSpecs[4]
-	case IssueStatusCanceled:
-		return issueStatusSpecs[5]
-	default:
-		return issueStatusSpecs[0]
-	}
-}
-
-type IssueScope string
-
-const (
-	IssueScopeAll     IssueScope = "all"
-	IssueScopeActive  IssueScope = "active"
-	IssueScopeBacklog IssueScope = "backlog"
-	IssueScopeReview  IssueScope = "review"
-	IssueScopeClosed  IssueScope = "closed"
-)
-
-var AllIssueScopes = []IssueScope{
-	IssueScopeAll,
-	IssueScopeActive,
-	IssueScopeBacklog,
-	IssueScopeReview,
-	IssueScopeClosed,
-}
-
-func ParseIssueScope(s string) (IssueScope, bool) {
-	switch IssueScope(s) {
-	case IssueScopeAll, IssueScopeActive, IssueScopeBacklog, IssueScopeReview, IssueScopeClosed:
-		return IssueScope(s), true
-	default:
-		return "", false
-	}
-}
-
-func (s *IssueScope) UnmarshalJSON(data []byte) error {
-	return unmarshalWireEnum(data, "IssueScope", ParseIssueScope, s)
-}
-
-func (s IssueScope) Contains(status IssueStatus) bool {
-	switch s {
-	case IssueScopeAll:
-		return true
-	case IssueScopeActive:
-		return !status.IsClosed()
-	case IssueScopeBacklog:
-		return status == IssueStatusBacklog
-	case IssueScopeReview:
-		return status == IssueStatusInReview
-	case IssueScopeClosed:
-		return status.IsClosed()
-	default:
-		return false
-	}
-}
-
-func (s IssueScope) Statuses() []IssueStatus {
-	out := make([]IssueStatus, 0, len(AllIssueStatuses))
-	for _, st := range AllIssueStatuses {
-		if s.Contains(st) {
-			out = append(out, st)
-		}
-	}
-	return out
 }
 
 type IssueRef struct {
@@ -624,13 +502,6 @@ func ParseAcceptanceResult(s string) (AcceptanceResult, bool) {
 
 func (r *AcceptanceResult) UnmarshalJSON(data []byte) error {
 	return unmarshalWireEnum(data, "AcceptanceResult", ParseAcceptanceResult, r)
-}
-
-type AcceptanceCheck struct {
-	Row     string           `json:"row"`
-	Result  AcceptanceResult `json:"result"`
-	Proof   string           `json:"proof"`
-	Compare []ComparePair    `json:"compare,omitempty"`
 }
 
 type AcceptanceProgress struct {
@@ -1260,101 +1131,6 @@ func (t IssueTimeline) MarshalJSON() ([]byte, error) {
 	return json.Marshal(cp)
 }
 
-type ActivityFoldEntry struct {
-	Key            string         `json:"key"`
-	At             int64          `json:"at"`
-	DayKey         string         `json:"dayKey"`
-	IsMessage      bool           `json:"isMessage"`
-	MilestoneKind  *MilestoneKind `json:"milestoneKind,omitempty"`
-	HasSaid        bool           `json:"hasSaid"`
-	AttachRunSteps bool           `json:"attachRunSteps"`
-}
-
-type ActivityFoldRowKind string
-
-const (
-	ActivityFoldRowKindDay  ActivityFoldRowKind = "day"
-	ActivityFoldRowKindItem ActivityFoldRowKind = "item"
-	ActivityFoldRowKindFold ActivityFoldRowKind = "fold"
-)
-
-type ActivityFoldRow struct {
-	Kind    ActivityFoldRowKind `json:"kind"`
-	Key     string              `json:"key"`
-	At      int64               `json:"at,omitempty"`
-	Index   uint32              `json:"index,omitempty"`
-	Quiet   bool                `json:"quiet,omitempty"`
-	Indices []uint32            `json:"indices,omitempty"`
-}
-
-func (r ActivityFoldRow) MarshalJSON() ([]byte, error) {
-	switch r.Kind {
-	case ActivityFoldRowKindDay:
-		return json.Marshal(struct {
-			Kind ActivityFoldRowKind `json:"kind"`
-			Key  string              `json:"key"`
-			At   int64               `json:"at"`
-		}{r.Kind, r.Key, r.At})
-	case ActivityFoldRowKindItem:
-		return json.Marshal(struct {
-			Kind  ActivityFoldRowKind `json:"kind"`
-			Key   string              `json:"key"`
-			Index uint32              `json:"index"`
-			Quiet bool                `json:"quiet"`
-		}{r.Kind, r.Key, r.Index, r.Quiet})
-	case ActivityFoldRowKindFold:
-		return json.Marshal(struct {
-			Kind    ActivityFoldRowKind `json:"kind"`
-			Key     string              `json:"key"`
-			Indices []uint32            `json:"indices"`
-		}{r.Kind, r.Key, NonNilSlice(r.Indices)})
-	default:
-		return nil, fmt.Errorf("ActivityFoldRow: unknown kind %q", r.Kind)
-	}
-}
-
-func (r *ActivityFoldRow) UnmarshalJSON(data []byte) error {
-	var tag struct {
-		Kind ActivityFoldRowKind `json:"kind"`
-	}
-	if err := json.Unmarshal(data, &tag); err != nil {
-		return err
-	}
-	switch tag.Kind {
-	case ActivityFoldRowKindDay:
-		var v struct {
-			Key string `json:"key"`
-			At  int64  `json:"at"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*r = ActivityFoldRow{Kind: tag.Kind, Key: v.Key, At: v.At}
-	case ActivityFoldRowKindItem:
-		var v struct {
-			Key   string `json:"key"`
-			Index uint32 `json:"index"`
-			Quiet bool   `json:"quiet"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*r = ActivityFoldRow{Kind: tag.Kind, Key: v.Key, Index: v.Index, Quiet: v.Quiet}
-	case ActivityFoldRowKindFold:
-		var v struct {
-			Key     string   `json:"key"`
-			Indices []uint32 `json:"indices"`
-		}
-		if err := json.Unmarshal(data, &v); err != nil {
-			return err
-		}
-		*r = ActivityFoldRow{Kind: tag.Kind, Key: v.Key, Indices: v.Indices}
-	default:
-		return fmt.Errorf("ActivityFoldRow: unknown kind %q", tag.Kind)
-	}
-	return nil
-}
-
 type Deliverable string
 
 const (
@@ -1545,7 +1321,7 @@ type IssueReportMemory struct {
 type IssueReport struct {
 	Summary         string              `json:"summary"`
 	Questions       []Question          `json:"questions"`
-	Checks          []AcceptanceCheck   `json:"checks"`
+	Checks          []json.RawMessage   `json:"checks"`
 	Remember        []IssueReportMemory `json:"remember"`
 	PrSubmit        bool                `json:"prSubmit"`
 	Answer          *IssueAnswer        `json:"answer,omitempty"`

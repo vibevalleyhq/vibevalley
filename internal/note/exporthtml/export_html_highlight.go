@@ -5,7 +5,7 @@ import (
 	"strings"
 	"sync"
 
-	"vibevalley.dev/vibevalley/kit/shiki"
+	"vibevalley.dev/vibevalley/pkg/shiki"
 )
 
 const exportPrintThemeName = "vv-print-light"

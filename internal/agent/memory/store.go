@@ -11,7 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcache "vibevalley.dev/vibevalley/kit/cache"
+	kitcache "vibevalley.dev/vibevalley/pkg/cache"
 )
 
 const (
@@ -53,11 +53,11 @@ type MemoryHost interface {
 	MemoryListFarmProfiles(ctx context.Context) ([]protocol.Memory, error)
 	// Optional FTS5/trigram candidate prefilter; returning (nil, nil) falls back to MemoryList.
 	MemorySearch(ctx context.Context, agent, text string, limit uint64) ([]protocol.Memory, error)
-	MemoryInsertSuperseding(ctx context.Context, entry *protocol.NewMemory, isSimilar func(existing *protocol.Memory) bool) error
-	MemoryRewriteAgentNotes(ctx context.Context, agent string, entries []protocol.NewMemory) (int, error)
+	MemoryInsertSuperseding(ctx context.Context, entry *NewMemory, isSimilar func(existing *protocol.Memory) bool) error
+	MemoryRewriteAgentNotes(ctx context.Context, agent string, entries []NewMemory) (int, error)
 	MemoryDelete(ctx context.Context, agent, id string) error
 	MemoryRecordRecalled(ctx context.Context, ids []string, at int64) error
-	MemoryKeepIssueRun(ctx context.Context, agent string, entry *protocol.NewMemory, nextForgotten ForgetSelector) error
+	MemoryKeepIssueRun(ctx context.Context, agent string, entry *NewMemory, nextForgotten ForgetSelector) error
 	IssueIDForSession(ctx context.Context, sessionID string) (*string, error)
 }
 
@@ -226,14 +226,14 @@ func resolveScope(kind protocol.MemoryKind, repo *string, rawScope *string) (str
 	return scopeAgent, nil
 }
 
-func buildMemoryEntry(w *WriteMemory, at int64) (protocol.NewMemory, protocol.Memory, *protocol.ApiError) {
+func buildMemoryEntry(w *WriteMemory, at int64) (NewMemory, protocol.Memory, *protocol.ApiError) {
 	raw := w.Text
 	if w.By.Kind != ByUser {
 		raw = Redact(raw)
 	}
 	body := Clip(raw, maxCharsFor(w.Kind))
 	if body == "" {
-		return protocol.NewMemory{}, protocol.Memory{}, memoryRefused("memory text cannot be empty")
+		return NewMemory{}, protocol.Memory{}, memoryRefused("memory text cannot be empty")
 	}
 	var repo *string
 	if trimmed := strings.TrimSpace(w.Repo); trimmed != "" {
@@ -241,7 +241,7 @@ func buildMemoryEntry(w *WriteMemory, at int64) (protocol.NewMemory, protocol.Me
 	}
 	scope, apiErr := resolveScope(w.Kind, repo, w.Scope)
 	if apiErr != nil {
-		return protocol.NewMemory{}, protocol.Memory{}, apiErr
+		return NewMemory{}, protocol.Memory{}, apiErr
 	}
 	var title *string
 	if w.Title != nil {
@@ -264,7 +264,7 @@ func buildMemoryEntry(w *WriteMemory, at int64) (protocol.NewMemory, protocol.Me
 	imp := w.Importance
 	scopeCopy := scope
 
-	entry := protocol.NewMemory{
+	entry := NewMemory{
 		ID:         id,
 		Agent:      w.Agent,
 		Kind:       w.Kind,
@@ -541,7 +541,7 @@ func (s *Service) RecordEpisode(ctx context.Context, agent string, title *string
 	at := s.host.Now()
 	idObj, _ := uuid.NewV7()
 	id := idObj.String()
-	entry := protocol.NewMemory{
+	entry := NewMemory{
 		ID:         id,
 		Agent:      agent,
 		Kind:       protocol.MemoryKindEpisode,
@@ -602,7 +602,7 @@ func (s *Service) RecordCompactionEpisode(ctx context.Context, agent, sessionOrR
 
 // Rewrite atomically replaces an agent's own notes while preserving user-written notes.
 func (s *Service) Rewrite(ctx context.Context, agent string, texts []string, by By) (int, *protocol.ApiError) {
-	entries := make([]protocol.NewMemory, 0, len(texts))
+	entries := make([]NewMemory, 0, len(texts))
 	now := s.host.Now()
 	for _, txt := range texts {
 		entry, _, apiErr := buildMemoryEntry(&WriteMemory{
@@ -731,7 +731,7 @@ func (s *Service) Keep(ctx context.Context, run *FinishedRun) {
 	if run.Outcome == protocol.OutcomeInterrupted {
 		return
 	}
-	var entry *protocol.NewMemory
+	var entry *NewMemory
 	if run.Issue != nil {
 		var repo *string
 		scope := scopeAgent
@@ -741,7 +741,7 @@ func (s *Service) Keep(ctx context.Context, run *FinishedRun) {
 		}
 		sess := run.Session
 		idObj, _ := uuid.NewV7()
-		entry = &protocol.NewMemory{
+		entry = &NewMemory{
 			ID:         idObj.String(),
 			Agent:      run.Agent,
 			Kind:       protocol.MemoryKindIssue,

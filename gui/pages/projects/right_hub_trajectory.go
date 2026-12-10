@@ -75,12 +75,7 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 						OnClick(func() {
 							pg.switchRightHubTab(s, RightTabFiles, false)
 						})
-					myui.Text(locales.ProjectsExecutionTrajectory()).Style(
-						style.Font(design.DefaultTypography.Sans),
-						style.FontSize(12),
-						style.FontWeight(500),
-						style.TextColor(p.Ink),
-					)
+					design.Text(locales.ProjectsExecutionTrajectory(), design.RoleMuted, p, style.TextColor(p.Ink))
 				})
 				if sid != "" {
 					design.IconButton("refresh", locales.ProjectsRefreshTrajectory(), false, p).OnClick(func() {
@@ -99,12 +94,7 @@ func renderCompanionTrajectoryMinimap(p design.Palette, s *shell.Shell, pg *Page
 			}
 
 			if len(events) == 0 {
-				myui.Text(locales.ProjectsNoPersistedTrajectoryEvents()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Faint),
-					style.Padding(6),
-				)
+				design.Text(locales.ProjectsNoPersistedTrajectoryEvents(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(6))
 				return
 			}
 
@@ -198,7 +188,7 @@ func renderCompanionEditedFiles(p design.Palette, s *shell.Shell, pg *Page, repo
 		myui.Textf("%s (%d)", locales.ProjectsEditedFiles(), len(editedFiles)).Style(
 			style.Font(design.DefaultTypography.Sans),
 			style.FontSize(11),
-			style.FontWeight(500),
+			style.FontWeight(design.FontWeightRegular),
 			style.TextColor(p.Faint),
 		)
 		for _, fp := range editedFiles {
@@ -224,14 +214,7 @@ func renderCompanionEditedFiles(p design.Palette, s *shell.Shell, pg *Page, repo
 				}).
 				Children(func() {
 					design.Icon("file", 12, p.Accent)
-					myui.Text(item.Path).Style(
-						style.Grow(1),
-						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Mono),
-						style.FontSize(11.5),
-						style.TextColor(p.Ink),
-						style.SingleLine(true),
-					)
+					design.Text(item.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 					if item.Added > 0 || item.Removed > 0 {
 						myui.Textf("+%d -%d", item.Added, item.Removed).Style(
 							style.Font(design.DefaultTypography.Mono),

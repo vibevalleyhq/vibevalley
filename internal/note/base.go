@@ -369,7 +369,7 @@ func parseDateBounds(cell protocol.BaseCellValue) (*string, *string, error) {
 }
 
 // RatingRange returns a rating column's range of stars: ratingMax, else max, else 5; from min, else 0.
-func RatingRange(constraints *protocol.BaseColumnConstraints) protocol.BaseRatingRange {
+func RatingRange(constraints *protocol.BaseColumnConstraints) BaseRatingRange {
 	maxVal := 5.0
 	minVal := 0.0
 	if constraints != nil {
@@ -382,7 +382,7 @@ func RatingRange(constraints *protocol.BaseColumnConstraints) protocol.BaseRatin
 			minVal = float64(*constraints.Min)
 		}
 	}
-	return protocol.BaseRatingRange{
+	return BaseRatingRange{
 		Min: protocol.JsNumber(minVal),
 		Max: protocol.JsNumber(maxVal),
 	}
@@ -869,10 +869,10 @@ func CellItems(cell protocol.BaseCellValue) []string {
 }
 
 // DateBounds parses the days a date cell's text names.
-func DateBounds(text string) protocol.BaseDateBounds {
+func DateBounds(text string) BaseDateBounds {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {
-		return protocol.BaseDateBounds{}
+		return BaseDateBounds{}
 	}
 	day := func(raw string) *string {
 		if d, ok := datePrefix(raw); ok {
@@ -881,13 +881,13 @@ func DateBounds(text string) protocol.BaseDateBounds {
 		return nil
 	}
 	if start, end, ok := splitDateRange(trimmed); ok {
-		return protocol.BaseDateBounds{
+		return BaseDateBounds{
 			IsRange: true,
 			Start:   day(start),
 			End:     day(end),
 		}
 	}
-	return protocol.BaseDateBounds{
+	return BaseDateBounds{
 		IsRange: false,
 		Start:   day(trimmed),
 		End:     nil,

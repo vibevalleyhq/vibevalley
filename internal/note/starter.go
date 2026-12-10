@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/canvas"
 )
 
 // StarterFile is one initial file written when creating a note directory.
@@ -38,42 +39,7 @@ func cleanStarterTitle(title, fallback string) string {
 	return t
 }
 
-type starterBoardViewport struct {
-	X    float64 `json:"x"`
-	Y    float64 `json:"y"`
-	Zoom float64 `json:"zoom"`
-}
 
-type starterBoardTitleElement struct {
-	ID      string  `json:"id"`
-	Type    string  `json:"type"`
-	Variant string  `json:"variant"`
-	X       float64 `json:"x"`
-	Y       float64 `json:"y"`
-	W       float64 `json:"w"`
-	H       float64 `json:"h"`
-	Label   string  `json:"label"`
-}
-
-type starterBoardStickyElement struct {
-	ID    string  `json:"id"`
-	Type  string  `json:"type"`
-	Shape string  `json:"shape"`
-	X     float64 `json:"x"`
-	Y     float64 `json:"y"`
-	W     float64 `json:"w"`
-	H     float64 `json:"h"`
-	Title string  `json:"title"`
-	Body  string  `json:"body"`
-}
-
-type starterBoardDoc struct {
-	Version  int                        `json:"version"`
-	Grid     string                     `json:"grid"`
-	Theme    string                     `json:"theme"`
-	Viewport starterBoardViewport       `json:"viewport"`
-	Elements map[string]json.RawMessage `json:"elements"`
-}
 
 type starterMediaDoc struct {
 	Version     uint32              `json:"version"`
@@ -127,17 +93,20 @@ func StarterFilesForType(noteType protocol.NoteType, title string) []StarterFile
 
 	case protocol.NoteTypeCanvas:
 		label := cleanStarterTitle(title, "Untitled Canvas")
-		t1, _ := json.Marshal(starterBoardTitleElement{
-			ID: "t1", Type: "text", Variant: "title",
-			X: 80, Y: 40, W: 640, H: 54, Label: label,
-		})
-		return []StarterFile{starterJSONFile(BoardFilePath, starterBoardDoc{
-			Version:  1,
-			Grid:     "architectural",
-			Theme:    "warm",
-			Viewport: starterBoardViewport{X: 0, Y: 0, Zoom: 1},
-			Elements: map[string]json.RawMessage{"t1": t1},
-		})}
+		doc := canvas.DefaultBoardDoc()
+		doc.Theme = new("warm")
+		doc.Elements = []canvas.ElementRecord{
+			canvas.NewElementRecord("t1", &canvas.TextElement{
+				X: 80, Y: 40, W: 640, H: 54,
+				Label: label, Variant: canvas.TextTitle,
+			}),
+		}
+		enc, _ := canvas.EncodeBoardJSON(&doc)
+		return []StarterFile{{
+			Path:    BoardFilePath,
+			MIME:    "application/json",
+			Content: enc + "\n",
+		}}
 
 	case protocol.NoteTypeMedia:
 		label := cleanStarterTitle(title, "Untitled Media")
@@ -545,21 +514,21 @@ func MarkdownEntryContent(noteType protocol.NoteType, title, markdown string) st
 		enc, _ := SerializeBaseDocument(&doc)
 		return enc
 	case protocol.NoteTypeCanvas:
-		t1, _ := json.Marshal(starterBoardTitleElement{
-			ID: "t1", Type: "text", Variant: "title",
-			X: 80, Y: 40, W: 640, H: 54, Label: label,
-		})
-		c1, _ := json.Marshal(starterBoardStickyElement{
-			ID: "c1", Type: "shape", Shape: "sticky",
-			X: 80, Y: 120, W: 420, H: 220, Title: label, Body: markdown,
-		})
-		return starterJSONFile(BoardFilePath, starterBoardDoc{
-			Version:  1,
-			Grid:     "architectural",
-			Theme:    "warm",
-			Viewport: starterBoardViewport{X: 0, Y: 0, Zoom: 1},
-			Elements: map[string]json.RawMessage{"t1": t1, "c1": c1},
-		}).Content
+		doc := canvas.DefaultBoardDoc()
+		doc.Theme = new("warm")
+		doc.Elements = []canvas.ElementRecord{
+			canvas.NewElementRecord("t1", &canvas.TextElement{
+				X: 80, Y: 40, W: 640, H: 54,
+				Label: label, Variant: canvas.TextTitle,
+			}),
+			canvas.NewElementRecord("c1", &canvas.ShapeElement{
+				X: 80, Y: 120, W: 420, H: 220,
+				Shape: canvas.ShapeSticky, Title: label, Body: markdown,
+				Fill: canvas.FillSun, StrokeStyle: canvas.StrokeSolid, Align: canvas.TextAlignCenter,
+			}),
+		}
+		enc, _ := canvas.EncodeBoardJSON(&doc)
+		return enc + "\n"
 	case protocol.NoteTypeMedia:
 		return starterJSONFile(MediaFilePath, starterMediaDoc{
 			Version:   MediaSchemaVersion,

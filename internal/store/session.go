@@ -9,44 +9,15 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/cache"
-	"vibevalley.dev/vibevalley/kit/db"
-	sqlitegen "vibevalley.dev/vibevalley/pkg/db/sqlite/generated"
+	"vibevalley.dev/vibevalley/pkg/cache"
+	"vibevalley.dev/vibevalley/pkg/db"
+	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 )
 
 // DefaultMailboxLeaseMs is the default crash-recovery lease duration for claimed session_inbox rows (5 minutes).
 const DefaultMailboxLeaseMs = 5 * 60 * 1000
 
 const telemetryCacheCap = 512
-
-type SessionConfig = protocol.SessionConfig
-type SessionExtra = protocol.SessionExtra
-type MailboxSource = protocol.MailboxSource
-
-const (
-	MailboxSourceChannel             = protocol.MailboxSourceChannel
-	MailboxSourceWorkspaceUser       = protocol.MailboxSourceWorkspaceUser
-	MailboxSourceChannelDirect       = protocol.MailboxSourceChannelDirect
-	MailboxSourceChannelOrchestrator = protocol.MailboxSourceChannelOrchestrator
-	MailboxSourceIssueComment        = protocol.MailboxSourceIssueComment
-	MailboxSourcePassiveContext      = protocol.MailboxSourcePassiveContext
-)
-
-func ParseMailboxSource(s string) (MailboxSource, bool) { return protocol.ParseMailboxSource(s) }
-
-type MailboxStatus = protocol.MailboxStatus
-
-const (
-	MailboxStatusPending   = protocol.MailboxStatusPending
-	MailboxStatusClaimed   = protocol.MailboxStatusClaimed
-	MailboxStatusDone      = protocol.MailboxStatusDone
-	MailboxStatusWithdrawn = protocol.MailboxStatusWithdrawn
-	MailboxStatusFailed    = protocol.MailboxStatusFailed
-)
-
-func ParseMailboxStatus(s string) (MailboxStatus, bool) { return protocol.ParseMailboxStatus(s) }
-
-type MailboxEntry = protocol.MailboxEntry
 
 // SessionEventBatch pairs a session ID with events to batch-upsert atomically.
 type SessionEventBatch struct {
@@ -144,28 +115,6 @@ func clampInt64ToInt32(n int64) int32 {
 		return math.MinInt32
 	}
 	return int32(n)
-}
-
-func readSessionSubject(ownerType, ownerID sql.NullString) *protocol.SessionSubject {
-	if !ownerType.Valid || !ownerID.Valid {
-		return nil
-	}
-	switch ownerType.String {
-	case "issue":
-		s := protocol.SessionSubjectIssue(ownerID.String)
-		return &s
-	case "channel":
-		s := protocol.SessionSubjectChannel(ownerID.String)
-		return &s
-	case "workspace":
-		s := protocol.SessionSubjectWorkspace(ownerID.String)
-		return &s
-	case "orchestrator":
-		s := protocol.SessionSubjectOrchestrator(ownerID.String)
-		return &s
-	default:
-		return nil
-	}
 }
 
 func sessionRowToProtocol(r sqlitegen.Session, subagents *protocol.SessionSubagents) (protocol.Session, error) {
@@ -316,37 +265,6 @@ func findSessionByDepartedImpl(ctx context.Context, exec db.Executor, id string,
 		return nil, err
 	}
 	return &items[0], nil
-}
-
-func sessionOwnerParts(s *protocol.Session) (*string, *string) {
-	if s.Subject != nil {
-		switch s.Subject.Kind {
-		case protocol.SessionSubjectKindIssue:
-			return strPtr("issue"), strPtr(s.Subject.Id)
-		case protocol.SessionSubjectKindChannel:
-			return strPtr("channel"), strPtr(s.Subject.Id)
-		case protocol.SessionSubjectKindWorkspace:
-			return strPtr("workspace"), strPtr(s.Subject.Repo)
-		case protocol.SessionSubjectKindOrchestrator:
-			return strPtr("orchestrator"), strPtr(s.Subject.AgentId)
-		}
-	}
-	if s.Role != nil && *s.Role == protocol.AgentRoleOrchestrator {
-		if s.Profile != nil {
-			return strPtr("orchestrator"), strPtr(*s.Profile)
-		}
-		return strPtr("orchestrator"), strPtr(s.Id)
-	}
-	if len(s.Bindings) > 0 && s.Bindings[0].Kind == protocol.ContextRefKindChannel {
-		return strPtr("channel"), strPtr(s.Bindings[0].Id)
-	}
-	if s.Controller == protocol.SessionControllerUser {
-		if s.Cwd != nil {
-			return strPtr("workspace"), strPtr(*s.Cwd)
-		}
-		return strPtr("workspace"), strPtr(s.Id)
-	}
-	return nil, nil
 }
 
 func putSessionImpl(ctx context.Context, exec db.Executor, s *protocol.Session, departed bool) error {

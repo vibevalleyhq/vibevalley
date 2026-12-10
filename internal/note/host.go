@@ -4,7 +4,7 @@ import (
 	"context"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 // IssueAcceptanceNote links an issue's numeric number to its optional acceptance note ID.

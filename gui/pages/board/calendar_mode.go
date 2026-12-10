@@ -177,65 +177,6 @@ func groupBoardIssues(s *shell.Shell, issues []protocol.Issue, groupBy string) [
 	}
 }
 
-func (pg *Page) renderBoardPulseBar(s *shell.Shell, p design.Palette, ex *boardExtraState) {
-	myui.Dynamic(func() {
-		shell.TrackSeqSig(s.BoardSeq)
-		s.TrackRev()
-		_ = ex.chromeRev.Get()
-		var allIssues []protocol.Issue
-		if s.Bridge != nil {
-			if b := s.Bridge.Board(); b != nil {
-				allIssues = pg.effectiveBoardIssues(b)
-			}
-		}
-		pg.extraMu.Lock()
-		activePulse := ensureBoardExtLocked(ex).pulseFilter
-		pg.extraMu.Unlock()
-		counts := computePulseCounts(allIssues, time.Now().UnixMilli())
-		bizboard.PulseBar(p, bizboard.PulseBarProps{
-			Active:            activePulse,
-			Counts:            counts,
-			ShowSuggestTriage: counts.Triage > 0,
-			OnSelect: func(next bizboard.PulseFilter) {
-				pg.SetPulseFilter(s, next)
-			},
-			OnSuggestTriage: func() {
-				_ = pg.SuggestBoardTriage(s, "")
-			},
-		})
-	})
-}
-
-func (pg *Page) renderBoardDisplayMenuBar(s *shell.Shell, p design.Palette, ex *boardExtraState) {
-	myui.Dynamic(func() {
-		_ = ex.chromeRev.Get()
-		pg.extraMu.Lock()
-		ext := ensureBoardExtLocked(ex)
-		open := ext.displayMenuOpen
-		cfg := ext.displayConfig
-		pg.extraMu.Unlock()
-		if !open {
-			return
-		}
-		myui.Row().Label("board-display-menu-bar").Style(
-			style.Width(style.Percent(100)),
-			style.NoShrink(true),
-			style.PaddingX(16),
-			style.PaddingY(8),
-			style.Background(p.Side),
-			style.BorderWidth(0, 0, 1, 0),
-			style.BorderColor(p.Line),
-		).Children(func() {
-			bizboard.DisplayMenu(p, bizboard.DisplayMenuProps{
-				Config: cfg,
-				OnChange: func(next bizboard.DisplayConfig) {
-					pg.SetDisplayConfig(s, next)
-				},
-			})
-		})
-	})
-}
-
 func (pg *Page) renderBoardCalendarGrid(
 	s *shell.Shell,
 	p design.Palette,

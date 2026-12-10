@@ -11,8 +11,6 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
-
-	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 // CommandOutputLines is the number of output lines a command preview keeps (the tail; earlier lines are counted in HiddenLines).
@@ -263,7 +261,7 @@ func takeRunes(s string, n int) string {
 
 // ToolPreview computes the preview of a tool call named tool with JSON input, its output once it ran,
 // and whether it succeeded. Returns nil for calls the chat shows as their plain headline.
-func ToolPreview(tool *string, input *string, output *string, ok *bool) *protocol.ToolPreview {
+func BuildToolPreview(tool *string, input *string, output *string, ok *bool) *ToolPreview {
 	obj, valid := inputObject(input)
 	if !valid {
 		return nil
@@ -319,8 +317,8 @@ func ToolPreview(tool *string, input *string, output *string, ok *bool) *protoco
 
 // PermissionPreview describes what a permission request for tool with input asks to do:
 // a command line, patch, path, or input key/value lines; never raw JSON.
-func PermissionPreview(tool string, input *string) *protocol.ToolPreview {
-	if preview := ToolPreview(&tool, input, nil, nil); preview != nil && preview.Kind != protocol.ToolPreviewKindWeb {
+func PermissionPreview(tool string, input *string) *ToolPreview {
+	if preview := BuildToolPreview(&tool, input, nil, nil); preview != nil && preview.Kind != ToolPreviewKindWeb {
 		return preview
 	}
 	obj, valid := inputObject(input)
@@ -343,9 +341,9 @@ func PermissionPreview(tool string, input *string) *protocol.ToolPreview {
 					}
 				}
 			}
-			return &protocol.ToolPreview{
-				Kind: protocol.ToolPreviewKindRead,
-				Read: &protocol.ToolPreviewRead{Path: path, Line: line},
+			return &ToolPreview{
+				Kind: ToolPreviewKindRead,
+				Read: &ToolPreviewRead{Path: path, Line: line},
 			}
 		}
 	}
@@ -353,9 +351,9 @@ func PermissionPreview(tool string, input *string) *protocol.ToolPreview {
 	if len(fields) == 0 {
 		return nil
 	}
-	return &protocol.ToolPreview{
-		Kind:   protocol.ToolPreviewKindFields,
-		Fields: &protocol.ToolPreviewFields{Fields: fields},
+	return &ToolPreview{
+		Kind:   ToolPreviewKindFields,
+		Fields: &ToolPreviewFields{Fields: fields},
 	}
 }
 
@@ -417,7 +415,7 @@ func languageFromPath(raw *string) (string, bool) {
 
 // ParseCompactInputFields parses a compact JSON object (1..=6 flat scalar keys, strings <= 240 chars
 // without newlines) into key/value display rows for tool call cards.
-func ParseCompactInputFields(raw string) ([]protocol.ToolField, bool) {
+func ParseCompactInputFields(raw string) ([]ToolField, bool) {
 	trimmed := strings.TrimSpace(raw)
 	if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") {
 		return nil, false
@@ -427,7 +425,7 @@ func ParseCompactInputFields(raw string) ([]protocol.ToolField, bool) {
 		return nil, false
 	}
 	keys := jsonSortedKeys(obj)
-	fields := make([]protocol.ToolField, 0, len(keys))
+	fields := make([]ToolField, 0, len(keys))
 	for _, key := range keys {
 		val := bytes.TrimSpace(obj[key])
 		if len(val) == 0 {
@@ -455,7 +453,7 @@ func ParseCompactInputFields(raw string) ([]protocol.ToolField, bool) {
 			}
 			rendered = string(val)
 		}
-		fields = append(fields, protocol.ToolField{Key: key, Value: rendered})
+		fields = append(fields, ToolField{Key: key, Value: rendered})
 	}
 	return fields, true
 }
@@ -580,9 +578,9 @@ func PrepareToolOutputCode(raw, headline string, targetPath *string) *PreparedTo
 	}
 }
 
-func inputFields(obj jsonObject) []protocol.ToolField {
+func inputFields(obj jsonObject) []ToolField {
 	keys := jsonSortedKeys(obj)
-	fields := make([]protocol.ToolField, 0, len(keys))
+	fields := make([]ToolField, 0, len(keys))
 	for _, key := range keys {
 		val := bytes.TrimSpace(obj[key])
 		if len(val) == 0 || jsonIsNull(val) {
@@ -597,7 +595,7 @@ func inputFields(obj jsonObject) []protocol.ToolField {
 		if utf8.RuneCountInString(text) > fieldValueChars {
 			text = takeRunes(text, fieldValueChars) + "…"
 		}
-		fields = append(fields, protocol.ToolField{Key: key, Value: text})
+		fields = append(fields, ToolField{Key: key, Value: text})
 	}
 	return fields
 }
@@ -996,7 +994,7 @@ type editPairVal struct {
 	new string
 }
 
-func editPreviewOf(path string, pairs []editPairVal) *protocol.ToolPreview {
+func editPreviewOf(path string, pairs []editPairVal) *ToolPreview {
 	var hunks []diffHunk
 	oldBase, newBase := 1, 1
 	for _, pair := range pairs {
@@ -1009,9 +1007,9 @@ func editPreviewOf(path string, pairs []editPairVal) *protocol.ToolPreview {
 		return nil
 	}
 	patch, added, removed, rows := renderPatch(path, hunks, false)
-	return &protocol.ToolPreview{
-		Kind: protocol.ToolPreviewKindEdit,
-		Edit: &protocol.ToolPreviewEdit{
+	return &ToolPreview{
+		Kind: ToolPreviewKindEdit,
+		Edit: &ToolPreviewEdit{
 			Path:    path,
 			Patch:   patch,
 			Added:   added,
@@ -1049,7 +1047,7 @@ func editPath(obj jsonObject) (string, bool) {
 	return p, true
 }
 
-func editPreview(obj jsonObject) *protocol.ToolPreview {
+func editPreview(obj jsonObject) *ToolPreview {
 	path, ok := editPath(obj)
 	if !ok {
 		return nil
@@ -1061,7 +1059,7 @@ func editPreview(obj jsonObject) *protocol.ToolPreview {
 	return editPreviewOf(path, []editPairVal{pair})
 }
 
-func multiEditPreview(obj jsonObject) *protocol.ToolPreview {
+func multiEditPreview(obj jsonObject) *ToolPreview {
 	path, ok := editPath(obj)
 	if !ok {
 		return nil
@@ -1090,7 +1088,7 @@ func multiEditPreview(obj jsonObject) *protocol.ToolPreview {
 	return editPreviewOf(path, pairs)
 }
 
-func addedFilePreview(path, content string, created bool) *protocol.ToolPreview {
+func addedFilePreview(path, content string, created bool) *ToolPreview {
 	lines := textLines(content)
 	total := int64(len(lines))
 	shownCount := min(len(lines), writePreviewLines)
@@ -1104,9 +1102,9 @@ func addedFilePreview(path, content string, created bool) *protocol.ToolPreview 
 		lines:    shown,
 	}
 	patch, _, removed, rows := renderPatch(path, []diffHunk{hunk}, true)
-	return &protocol.ToolPreview{
-		Kind: protocol.ToolPreviewKindEdit,
-		Edit: &protocol.ToolPreviewEdit{
+	return &ToolPreview{
+		Kind: ToolPreviewKindEdit,
+		Edit: &ToolPreviewEdit{
 			Path:    path,
 			Patch:   patch,
 			Added:   total,
@@ -1117,7 +1115,7 @@ func addedFilePreview(path, content string, created bool) *protocol.ToolPreview 
 	}
 }
 
-func writePreview(obj jsonObject) *protocol.ToolPreview {
+func writePreview(obj jsonObject) *ToolPreview {
 	path, ok := editPath(obj)
 	if !ok {
 		return nil
@@ -1135,7 +1133,7 @@ func writePreview(obj jsonObject) *protocol.ToolPreview {
 	return addedFilePreview(path, content, !appendFlag)
 }
 
-func notebookPreview(obj jsonObject) *protocol.ToolPreview {
+func notebookPreview(obj jsonObject) *ToolPreview {
 	path, ok := editPath(obj)
 	if !ok {
 		return nil
@@ -1173,7 +1171,7 @@ func splitExitCode(output string) (*int64, string) {
 	return code, strings.Join(kept, "\n")
 }
 
-func commandPreview(obj jsonObject, output *string, ok *bool) *protocol.ToolPreview {
+func commandPreview(obj jsonObject, output *string, ok *bool) *ToolPreview {
 	var rawCmd json.RawMessage
 	for _, k := range []string{"command", "CommandLine", "cmd"} {
 		if v, exists := obj[k]; exists {
@@ -1221,7 +1219,7 @@ func commandPreview(obj jsonObject, output *string, ok *bool) *protocol.ToolPrev
 	return finishCommand(command, cwd, desc, background, shell, rawOut, ok)
 }
 
-func shellPreview(obj jsonObject, output *string, ok *bool) *protocol.ToolPreview {
+func shellPreview(obj jsonObject, output *string, ok *bool) *ToolPreview {
 	shell := nonEmptyPtr(textField(obj, []string{"bash_id", "shell_id", "id"}))
 	if shell == nil {
 		return nil
@@ -1233,7 +1231,7 @@ func shellPreview(obj jsonObject, output *string, ok *bool) *protocol.ToolPrevie
 	return finishCommand("", nil, nil, false, shell, rawOut, ok)
 }
 
-func finishCommand(command string, cwd, description *string, background bool, shell *string, raw string, ok *bool) *protocol.ToolPreview {
+func finishCommand(command string, cwd, description *string, background bool, shell *string, raw string, ok *bool) *ToolPreview {
 	stated, body := splitExitCode(raw)
 	exitCode := stated
 	if exitCode == nil && ok != nil && *ok && !background {
@@ -1241,9 +1239,9 @@ func finishCommand(command string, cwd, description *string, background bool, sh
 		exitCode = &zero
 	}
 	lines, hidden := TerminalLines(body, CommandOutputLines)
-	return &protocol.ToolPreview{
-		Kind: protocol.ToolPreviewKindCommand,
-		Command: &protocol.ToolPreviewCommand{
+	return &ToolPreview{
+		Kind: ToolPreviewKindCommand,
+		Command: &ToolPreviewCommand{
 			Command:     command,
 			Cwd:         cwd,
 			Description: description,
@@ -1260,16 +1258,16 @@ func finishCommand(command string, cwd, description *string, background bool, sh
 // Subagents, Plans, Web, MCP
 // ---------------------------------------------------------------------------
 
-func subagentPreview(obj jsonObject) *protocol.ToolPreview {
+func subagentPreview(obj jsonObject) *ToolPreview {
 	prompt, _ := textField(obj, []string{"prompt"})
 	description := nonEmptyPtr(textField(obj, []string{"description"}))
 	if prompt == "" && description == nil {
 		return nil
 	}
 	agent := nonEmptyPtr(textField(obj, []string{"subagent_type", "agent"}))
-	return &protocol.ToolPreview{
-		Kind: protocol.ToolPreviewKindSubagent,
-		Subagent: &protocol.ToolPreviewSubagent{
+	return &ToolPreview{
+		Kind: ToolPreviewKindSubagent,
+		Subagent: &ToolPreviewSubagent{
 			Description: description,
 			Prompt:      prompt,
 			Agent:       agent,
@@ -1277,18 +1275,18 @@ func subagentPreview(obj jsonObject) *protocol.ToolPreview {
 	}
 }
 
-func planPreview(obj jsonObject, output *string, ok *bool) *protocol.ToolPreview {
+func planPreview(obj jsonObject, output *string, ok *bool) *ToolPreview {
 	planPtr := nonEmptyPtr(textField(obj, []string{"plan"}))
 	if planPtr == nil {
 		return nil
 	}
-	outcome := protocol.PlanOutcomeWaiting
+	outcome := PlanOutcomeWaiting
 	var feedback *string
 	if ok != nil {
 		if *ok {
-			outcome = protocol.PlanOutcomeApproved
+			outcome = PlanOutcomeApproved
 		} else {
-			outcome = protocol.PlanOutcomeKeptPlanning
+			outcome = PlanOutcomeKeptPlanning
 			if output != nil {
 				cleaned := strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(*output), "Error:"))
 				if cleaned != "" {
@@ -1297,9 +1295,9 @@ func planPreview(obj jsonObject, output *string, ok *bool) *protocol.ToolPreview
 			}
 		}
 	}
-	return &protocol.ToolPreview{
-		Kind: protocol.ToolPreviewKindPlan,
-		Plan: &protocol.ToolPreviewPlan{
+	return &ToolPreview{
+		Kind: ToolPreviewKindPlan,
+		Plan: &ToolPreviewPlan{
 			Plan:     *planPtr,
 			Outcome:  outcome,
 			Feedback: feedback,
@@ -1319,7 +1317,7 @@ func textExcerpt(text string, chars int) *string {
 	return &t
 }
 
-func webPreview(obj jsonObject, output *string, ok *bool, search bool) *protocol.ToolPreview {
+func webPreview(obj jsonObject, output *string, ok *bool, search bool) *ToolPreview {
 	var urlPtr, queryPtr *string
 	if search {
 		queryPtr = nonEmptyPtr(textField(obj, []string{"query", "q", "search_term"}))
@@ -1333,9 +1331,9 @@ func webPreview(obj jsonObject, output *string, ok *bool, search bool) *protocol
 	if ok != nil && *ok && output != nil {
 		excerpt = textExcerpt(*output, webExcerptChars)
 	}
-	return &protocol.ToolPreview{
-		Kind: protocol.ToolPreviewKindWeb,
-		Web: &protocol.ToolPreviewWeb{
+	return &ToolPreview{
+		Kind: ToolPreviewKindWeb,
+		Web: &ToolPreviewWeb{
 			Url:     urlPtr,
 			Query:   queryPtr,
 			Excerpt: excerpt,
@@ -1343,7 +1341,7 @@ func webPreview(obj jsonObject, output *string, ok *bool, search bool) *protocol
 	}
 }
 
-func mcpPreview(name string, obj jsonObject) *protocol.ToolPreview {
+func mcpPreview(name string, obj jsonObject) *ToolPreview {
 	rest, ok := strings.CutPrefix(name, "mcp__")
 	if !ok {
 		return nil
@@ -1352,9 +1350,9 @@ func mcpPreview(name string, obj jsonObject) *protocol.ToolPreview {
 	if !ok || server == "" || tool == "" {
 		return nil
 	}
-	return &protocol.ToolPreview{
-		Kind: protocol.ToolPreviewKindMcp,
-		Mcp: &protocol.ToolPreviewMcp{
+	return &ToolPreview{
+		Kind: ToolPreviewKindMcp,
+		Mcp: &ToolPreviewMcp{
 			Server: server,
 			Tool:   tool,
 			Fields: inputFields(obj),
@@ -1368,34 +1366,34 @@ func mcpPreview(name string, obj jsonObject) *protocol.ToolPreview {
 
 type termStyle struct {
 	hasColor bool
-	color    protocol.TerminalColor
+	color    TerminalColor
 	bold     bool
 	dim      bool
 }
 
-var baseTermColors = [8]protocol.TerminalColor{
-	protocol.TerminalColorBlack,
-	protocol.TerminalColorRed,
-	protocol.TerminalColorGreen,
-	protocol.TerminalColorYellow,
-	protocol.TerminalColorBlue,
-	protocol.TerminalColorMagenta,
-	protocol.TerminalColorCyan,
-	protocol.TerminalColorWhite,
+var baseTermColors = [8]TerminalColor{
+	TerminalColorBlack,
+	TerminalColorRed,
+	TerminalColorGreen,
+	TerminalColorYellow,
+	TerminalColorBlue,
+	TerminalColorMagenta,
+	TerminalColorCyan,
+	TerminalColorWhite,
 }
 
-var brightTermColors = [8]protocol.TerminalColor{
-	protocol.TerminalColorBrightBlack,
-	protocol.TerminalColorBrightRed,
-	protocol.TerminalColorBrightGreen,
-	protocol.TerminalColorBrightYellow,
-	protocol.TerminalColorBrightBlue,
-	protocol.TerminalColorBrightMagenta,
-	protocol.TerminalColorBrightCyan,
-	protocol.TerminalColorBrightWhite,
+var brightTermColors = [8]TerminalColor{
+	TerminalColorBrightBlack,
+	TerminalColorBrightRed,
+	TerminalColorBrightGreen,
+	TerminalColorBrightYellow,
+	TerminalColorBrightBlue,
+	TerminalColorBrightMagenta,
+	TerminalColorBrightCyan,
+	TerminalColorBrightWhite,
 }
 
-func termPalette(n uint16) (protocol.TerminalColor, bool) {
+func termPalette(n uint16) (TerminalColor, bool) {
 	if n <= 7 {
 		return baseTermColors[n], true
 	}
@@ -1481,7 +1479,7 @@ func applySGR(style *termStyle, params string) {
 }
 
 type termLineBuilder struct {
-	spans []protocol.TerminalSpan
+	spans []TerminalSpan
 }
 
 func (lb *termLineBuilder) push(text string, style termStyle) {
@@ -1496,12 +1494,12 @@ func (lb *termLineBuilder) push(text string, style termStyle) {
 			return
 		}
 	}
-	var col *protocol.TerminalColor
+	var col *TerminalColor
 	if style.hasColor {
 		c := style.color
 		col = &c
 	}
-	lb.spans = append(lb.spans, protocol.TerminalSpan{
+	lb.spans = append(lb.spans, TerminalSpan{
 		Text:  text,
 		Color: col,
 		Bold:  style.bold,
@@ -1512,8 +1510,8 @@ func (lb *termLineBuilder) push(text string, style termStyle) {
 // TerminalLines parses raw command output into styled lines: SGR colours and weights are read,
 // other escape sequences dropped, and a bare \r starts its line over (progress bars).
 // Keeps the last keep lines and returns how many earlier ones were hidden.
-func TerminalLines(raw string, keep int) ([]protocol.TerminalLine, int64) {
-	lines := make([]protocol.TerminalLine, 0)
+func TerminalLines(raw string, keep int) ([]TerminalLine, int64) {
+	lines := make([]TerminalLine, 0)
 	var line termLineBuilder
 	var style termStyle
 	var text strings.Builder
@@ -1561,9 +1559,9 @@ func TerminalLines(raw string, keep int) ([]protocol.TerminalLine, int64) {
 			text.Reset()
 			spans := line.spans
 			if spans == nil {
-				spans = []protocol.TerminalSpan{}
+				spans = []TerminalSpan{}
 			}
-			lines = append(lines, protocol.TerminalLine{Spans: spans})
+			lines = append(lines, TerminalLine{Spans: spans})
 			line.spans = nil
 		case c == '\r':
 			if !(i+1 < len(runes) && runes[i+1] == '\n') {
@@ -1580,7 +1578,7 @@ func TerminalLines(raw string, keep int) ([]protocol.TerminalLine, int64) {
 	}
 	line.push(text.String(), style)
 	if len(line.spans) > 0 {
-		lines = append(lines, protocol.TerminalLine{Spans: line.spans})
+		lines = append(lines, TerminalLine{Spans: line.spans})
 	}
 	for len(lines) > 0 {
 		last := lines[len(lines)-1]
@@ -1601,12 +1599,12 @@ func TerminalLines(raw string, keep int) ([]protocol.TerminalLine, int64) {
 	if len(lines) > keep {
 		hidden = len(lines) - keep
 	}
-	kept := make([]protocol.TerminalLine, len(lines)-hidden)
+	kept := make([]TerminalLine, len(lines)-hidden)
 	copy(kept, lines[hidden:])
 	return kept, int64(hidden)
 }
 
-func termLinePlainText(l protocol.TerminalLine) string {
+func termLinePlainText(l TerminalLine) string {
 	var b strings.Builder
 	for _, s := range l.Spans {
 		b.WriteString(s.Text)
@@ -1614,7 +1612,7 @@ func termLinePlainText(l protocol.TerminalLine) string {
 	return b.String()
 }
 
-func paintPlainDiff(lines []protocol.TerminalLine) {
+func paintPlainDiff(lines []TerminalLine) {
 	for _, l := range lines {
 		for _, s := range l.Spans {
 			if s.Color != nil {
@@ -1635,24 +1633,24 @@ func paintPlainDiff(lines []protocol.TerminalLine) {
 	}
 	for i := start; i < len(lines); i++ {
 		t := termLinePlainText(lines[i])
-		var col *protocol.TerminalColor
+		var col *TerminalColor
 		bold := false
 		switch {
 		case strings.HasPrefix(t, "diff --git ") || strings.HasPrefix(t, "index ") || strings.HasPrefix(t, "--- ") || strings.HasPrefix(t, "+++ "):
 			bold = true
 		case strings.HasPrefix(t, "@@"):
-			c := protocol.TerminalColorCyan
+			c := TerminalColorCyan
 			col = &c
 		case strings.HasPrefix(t, "+"):
-			c := protocol.TerminalColorGreen
+			c := TerminalColorGreen
 			col = &c
 		case strings.HasPrefix(t, "-"):
-			c := protocol.TerminalColorRed
+			c := TerminalColorRed
 			col = &c
 		default:
 			continue
 		}
-		lines[i].Spans = []protocol.TerminalSpan{{
+		lines[i].Spans = []TerminalSpan{{
 			Text:  t,
 			Color: col,
 			Bold:  bold,

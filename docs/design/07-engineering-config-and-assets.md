@@ -26,5 +26,5 @@
 
 - **6 档密级生成器（`internal/core/scenario/scenario.go`）**：用真实核心投影构造 6 档密级（`Empty`/`Minimal`/`Typical`/`Dense`/`Extreme`/`Edge`），产出与生产同源的工单阶段、收件箱与农场视图数据，直接驱动单测与 UI 压测。
 - **单测与 VDP 截图验收**：
-  - 单元测试：`go test ./gui/design/... ./gui/engine/... ./internal/core/... ./internal/client/... ./gui/desktop/... ./gui/mobile/...` 与 `just island-test`。
+  - 单元测试：`go test ./gui/design/... ./gui/engine/... ./internal/core/... ./internal/client/... ./gui/desktop/... ./gui/mobile/...` 与 `make island-test`。
   - 实机视觉验收：启动隔离实例开启 `VIBEVALLEY_DEBUG_PORT`，经 `internal/client/vdp/` 采集双主题（浅/深）与窄窗真实截图及视图树状态（流程见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）。

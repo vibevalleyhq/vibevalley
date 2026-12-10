@@ -32,13 +32,12 @@ description: 在 VibeValley 开、改、合 PR：同批改动合一个 PR、分�
 1. 推送前运行本地全套门禁：
 
    ```bash
-   just check
-   go run ./cmd/ward docs
-   just build
-   just island-test
+   make check
+   make build
+   make island-test
    ```
 
-   涉及并发或存储改动时补跑 `just race`（`CGO_ENABLED=1 go test -race ./...`）。
+   涉及并发或存储改动时补跑 `make race`（`CGO_ENABLED=1 go test -race ./...`）。
 
 2. 推送并用 `--body-file` 开 PR：
 

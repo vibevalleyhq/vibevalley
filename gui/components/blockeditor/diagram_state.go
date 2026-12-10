@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"vibevalley.dev/vibevalley/kit/pele"
+	"vibevalley.dev/vibevalley/pkg/pele"
 )
 
 // ViewState holds pure, UI-agnostic state for an interactive Pele Mermaid diagram preview.

@@ -10,8 +10,8 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/store"
-	"vibevalley.dev/vibevalley/kit/core"
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/core"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
@@ -142,7 +142,7 @@ func TestOrchestrationMaintenanceAndDebouncedFeedFlusher(t *testing.T) {
 			t.Fatalf("Create channel %d: %v", i, apiErr)
 		}
 	}
-	app.router.d.channel.PublishCollab(ctx)
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskCollab)
 	collabSnap := app.store.Feed.Collab().Load()
 	if collabSnap == nil || collabSnap.Data.Chat == nil || len(collabSnap.Data.Chat.Channels) < 100 {
 		t.Fatalf("expected >=100 channels in CollabSlice")

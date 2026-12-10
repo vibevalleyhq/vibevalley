@@ -7,8 +7,8 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/db"
-	postgresgen "vibevalley.dev/vibevalley/pkg/db/postgres/generated"
+	"vibevalley.dev/vibevalley/pkg/db"
+	postgresgen "vibevalley.dev/vibevalley/internal/store/postgres/generated"
 )
 
 func remoteRowFromPostgres(r postgresgen.RemoteDevice) remoteDeviceRow {

@@ -1,6 +1,7 @@
 package board
 
 import (
+	"strconv"
 	"maps"
 	"time"
 
@@ -93,10 +94,10 @@ func (pg *Page) renderBoardList(
 					myui.Text(grp.Title).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(12),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Ink),
 					)
-					design.CountBadge(totalInGroup, p)
+					design.CountPill(strconv.Itoa(totalInGroup), false, p)
 				})
 				myui.Column().Style(
 					style.Width(style.Percent(100)),
@@ -147,12 +148,12 @@ func (pg *Page) renderBoardList(
 									style.MinWidth(0),
 									style.Font(design.DefaultTypography.Sans),
 									style.FontSize(13),
-									style.FontWeight(500),
+									style.FontWeight(design.FontWeightRegular),
 									style.TextColor(p.Ink),
 									style.SingleLine(true),
 								)
 								if look.Fields.Shown("repo") && iss.Repo != nil && *iss.Repo != "" {
-									design.SoftChip(*iss.Repo, p.TagNeutralBg, p.TagNeutralBorder, p.Muted, "", p.Muted)
+									design.Tag(*iss.Repo, design.TagToneNeutral, p)
 								}
 								if look.Fields.Shown("progress") && iss.Acceptance != nil && iss.Acceptance.Total > 0 {
 									design.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)

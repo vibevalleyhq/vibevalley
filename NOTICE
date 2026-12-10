@@ -11,7 +11,7 @@ This product includes software from other projects:
 
 - Ghostty / libghostty-vt (https://ghostty.org/), MIT License.
   Terminal emulation shared library bundled into macOS .app packages by
-  just package-mac for mygo/plugins/terminal.
+  make package-mac for mygo/plugins/terminal.
 
 - modernc.org/sqlite (https://gitlab.com/cznic/sqlite), BSD-3-Clause License.
   CGO-free SQLite engine powering internal/storesql and kit/db.

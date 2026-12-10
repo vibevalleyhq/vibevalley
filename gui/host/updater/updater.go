@@ -106,7 +106,7 @@ type ReleaseBuild struct {
 	SHA512 string `json:"sha512"`
 }
 
-// ReleaseManifest matches the release.json emitted by `just alpha` and release feeds.
+// ReleaseManifest matches the release.json emitted by `make alpha` and release feeds.
 type ReleaseManifest struct {
 	Version string         `json:"version"`
 	Notes   []string       `json:"notes,omitempty"`

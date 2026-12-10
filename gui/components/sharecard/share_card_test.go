@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func makeSyntheticPhotoPNG(t *testing.T, w, h int) []byte {
@@ -151,7 +150,7 @@ func TestShareCardStudioModalInteractiveAndExport(t *testing.T) {
 	var clipText string
 	var clipPNG []byte
 	st := NewStudio(HostHooks{
-		Locale: func() protocol.Locale { return protocol.LocaleZh },
+		Locale: func() string { return "zh" },
 		WriteClipboardText: func(s string) error {
 			clipText = s
 			return nil
@@ -251,7 +250,7 @@ func TestShareCardUXSwatchesPresetsCollapsibleShortcutsUndoAndContext(t *testing
 
 	var clipPNG []byte
 	st := NewStudio(HostHooks{
-		Locale: func() protocol.Locale { return protocol.LocaleZh },
+		Locale: func() string { return "zh" },
 		WriteClipboardPNG: func(b []byte) error {
 			clipPNG = append([]byte(nil), b...)
 			return nil
@@ -369,7 +368,7 @@ func TestLightboxOpenRenderAndClose(t *testing.T) {
 	}
 
 	lb := NewLightbox(HostHooks{
-		Locale: func() protocol.Locale { return protocol.LocaleZh },
+		Locale: func() string { return "zh" },
 	})
 	t.Cleanup(lb.Close)
 

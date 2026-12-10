@@ -7,7 +7,7 @@ import (
 	"database/sql"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/db"
+	"vibevalley.dev/vibevalley/pkg/db"
 )
 
 func pgMediaFindJob(_ context.Context, _ db.Executor, _ string) (*MediaJobRow, error) {

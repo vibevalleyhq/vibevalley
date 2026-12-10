@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 type fakeTerm struct {

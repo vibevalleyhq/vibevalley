@@ -9,8 +9,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/kit/chart"
-	"vibevalley.dev/vibevalley/kit/dolly"
+	"vibevalley.dev/vibevalley/pkg/chart"
+	"vibevalley.dev/vibevalley/pkg/dolly"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -41,12 +41,7 @@ func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Tag("kit/chart", design.TagToneInfo, p)
-				myui.Text(locales.NotesInlineGpuChartPreview()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-				)
+				design.Text(locales.NotesInlineGpuChartPreview(), design.RoleHeading, p)
 			})
 			myui.Column().
 				Style(
@@ -90,7 +85,7 @@ func renderNotesDollyPane(
 					myui.Textf("%s · t=%.2fs", locales.NotesDolly2dStage(), tSecs).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(13),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 				})
@@ -155,13 +150,7 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				design.Icon("video", 14, p.Muted)
-				myui.Text(activeEntry.Title).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13),
-					style.FontWeight(500),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
+				design.Text(activeEntry.Title, design.RoleBody, p, style.SingleLine(true))
 			})
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				myui.Textf(locales.NotesVD(), activeVersion).Style(
@@ -179,12 +168,17 @@ func renderNotesMediaTopBar(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.mu.Unlock()
 					st.bump(s)
 				})
-				design.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
+				moreBtn := design.IconButton("more", locales.NotesMore(), false, p).OnClick(func() {
+					next := !st.moreMenuSig.Peek()
 					st.mu.Lock()
-					st.MoreMenuOpen = !st.MoreMenuOpen
+					st.MoreMenuOpen = next
 					st.mu.Unlock()
-					st.bump(s)
+					st.moreMenuSig.Set(next)
 				})
+				endPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+				design.Popover(moreBtn, st.moreMenuSig, design.PopoverOptions{Width: 320, Placement: &endPlace}, func() {
+					renderNotesMorePopover(p, s, st, activeEntry)
+				}, p)
 			})
 		})
 }
@@ -240,11 +234,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 					st.mu.Unlock()
 					st.bump(s)
 				}, p)
-				myui.Text("02:22").Style(
-					style.Font(design.DefaultTypography.Mono),
-					style.FontSize(11),
-					style.TextColor(p.Muted),
-				)
+				design.Text("02:22", design.RoleCode, p, style.TextColor(p.Muted))
 			})
 
 			if subTab == "files" {
@@ -252,11 +242,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 				return
 			}
 
-			myui.Text("后端网关压测数据复盘、控制台请假流改版与 12 月集中入职行政筹备").Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(12),
-				style.TextColor(p.Muted),
-			)
+			design.Text("后端网关压测数据复盘、控制台请假流改版与 12 月集中入职行政筹备", design.RoleMuted, p)
 
 			// Card 1: Video recording + timestamped transcript rows
 			myui.Column().
@@ -287,14 +273,12 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 								design.Icon("video", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
-								myui.Text("Q4 第八周研发与人事联合例会").Style(
-									style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-								myui.Text("视频 · weekly-sync.mp4").Style(
-									style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+								design.Text("Q4 第八周研发与人事联合例会", design.RoleHeading, p)
+								design.Text("视频 · weekly-sync.mp4", design.RoleCaption, p, style.TextColor(p.Muted))
 							})
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text("01:34").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text("01:34", design.RoleCode, p, style.TextColor(p.Muted))
 							playIcon := "play"
 							playLbl := locales.NotesPreview()
 							if vidPlaying {
@@ -312,9 +296,9 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(p.Page)).Children(func() {
 						for _, ln := range videoLines {
 							myui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
-								myui.Text(ln.text).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
+								design.Text(ln.ts, design.RoleCode, p, style.TextColor(p.Faint), style.Width(42), style.NoShrink(true))
+								design.Text(ln.speaker, design.RoleMuted, p, style.TextColor(p.Accent), style.NoShrink(true))
+								design.Text(ln.text, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.LineHeight(1.45))
 							})
 						}
 					})
@@ -349,14 +333,12 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 								design.Icon("call", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
-								myui.Text("控制台审批体验走查语音片段").Style(
-									style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-								myui.Text("音频 · console-review.m4a").Style(
-									style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+								design.Text("控制台审批体验走查语音片段", design.RoleHeading, p)
+								design.Text("音频 · console-review.m4a", design.RoleCaption, p, style.TextColor(p.Muted))
 							})
 						})
 						myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-							myui.Text("00:48").Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text("00:48", design.RoleCode, p, style.TextColor(p.Muted))
 							playIcon := "play"
 							playLbl := locales.NotesPlay()
 							if audPlaying {
@@ -378,9 +360,9 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 					myui.Column().Style(style.Padding(12, 14, 12, 14), style.Gap(9), style.Background(p.Page)).Children(func() {
 						for _, ln := range audioLines {
 							myui.Row().Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-								myui.Text(ln.ts).Style(style.Width(42), style.NoShrink(true), style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint))
-								myui.Text(ln.speaker).Style(style.NoShrink(true), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.Accent))
-								myui.Text(ln.text).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.LineHeight(1.45), style.TextColor(p.Ink))
+								design.Text(ln.ts, design.RoleCode, p, style.TextColor(p.Faint), style.Width(42), style.NoShrink(true))
+								design.Text(ln.speaker, design.RoleMuted, p, style.TextColor(p.Accent), style.NoShrink(true))
+								design.Text(ln.text, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.LineHeight(1.45))
 							})
 						}
 					})
@@ -408,17 +390,14 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 								design.Icon("media", 13.5, p.Accent)
 							})
 							myui.Column().Style(style.Gap(2)).Children(func() {
-								myui.Text("控制台审批台走查采样截图").Style(
-									style.Font(design.DefaultTypography.Sans), style.FontSize(13), style.FontWeight(600), style.TextColor(p.Ink))
-								myui.Text("图片").Style(
-									style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+								design.Text("控制台审批台走查采样截图", design.RoleHeading, p)
+								design.Text("图片", design.RoleCaption, p, style.TextColor(p.Muted))
 							})
 						})
-						myui.Text("归一化坐标批注层 (与控制台整改清单实时双向关联)").Style(
-							style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+						design.Text("归一化坐标批注层 (与控制台整改清单实时双向关联)", design.RoleMuted, p)
 
 						myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-							myui.Text("未解决 1/2").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted))
+							design.Text("未解决 1/2", design.RoleCaption, p, style.TextColor(p.Muted))
 							myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 								hideLbl := locales.NotesHidePins()
 								if hideAnn {
@@ -522,7 +501,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 										st.mu.Unlock()
 										st.bump(s)
 									}).Children(func() {
-										myui.Text("1").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
+										design.Text("1", design.RoleCaption, p, style.TextColor(p.OnAccent))
 									})
 									if !unresolvedOnly {
 										myui.ButtonBase().Label("media-pin-2").Style(
@@ -534,7 +513,7 @@ func renderNotesMediaView(p design.Palette, s *shell.Shell, st *Page, _ noteEntr
 											st.mu.Unlock()
 											st.bump(s)
 										}).Children(func() {
-											myui.Text("2").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.FontWeight(500), style.TextColor(p.OnAccent))
+											design.Text("2", design.RoleCaption, p, style.TextColor(p.OnAccent))
 										})
 									}
 								})

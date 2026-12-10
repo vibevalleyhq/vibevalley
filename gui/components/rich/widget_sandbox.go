@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/dop251/goja"
-	"vibevalley.dev/vibevalley/kit/js"
+	"vibevalley.dev/vibevalley/pkg/js"
 )
 
 const (

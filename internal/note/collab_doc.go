@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/kit/crdt"
+	"vibevalley.dev/vibevalley/pkg/crdt"
 )
 
 // CollabDoc wraps kit/crdt.Doc with Note-specific 1:1 DocBlock projections,
@@ -540,11 +540,14 @@ func SeedCollabDocFromFiles(
 
 	if noteType == protocol.NoteTypeDoc && !docSeeded {
 		if mdBytes, ok := files["structure/note.md"]; ok {
-			blk := protocol.DocBlock{
-				ID:   "b1",
-				Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: string(mdBytes)}},
+			blocks := MarkdownToBlocks(string(mdBytes))
+			if len(blocks) == 0 {
+				blocks = []protocol.DocBlock{{
+					ID:   "b1",
+					Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: string(mdBytes)}},
+				}}
 			}
-			_ = cd.SyncDocBlocks([]protocol.DocBlock{blk})
+			_ = cd.SyncDocBlocks(blocks)
 		}
 	}
 

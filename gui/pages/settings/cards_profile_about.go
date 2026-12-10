@@ -107,12 +107,8 @@ func ProfilePanel(p design.Palette, props ProfilePanelProps) {
 						Children(func() {
 							profileAvatar(p, props, name, 44)
 							myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(2)).Children(func() {
-								design.EllipsisText(shownName,
-									style.Font(design.DefaultTypography.Sans), style.FontSize(15), style.FontWeight(600), style.TextColor(nameColor),
-								).Label("profile-preview-name")
-								design.EllipsisText(shownLine,
-									style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted),
-								).Label("profile-preview-tagline")
+								design.Ellipsis(shownName, design.RoleTitle, p, style.TextColor(nameColor)).Label("profile-preview-name")
+								design.Ellipsis(shownLine, design.RoleMuted, p).Label("profile-preview-tagline")
 							})
 						})
 				})
@@ -149,7 +145,7 @@ func ProfilePanel(p design.Palette, props ProfilePanelProps) {
 					})
 					myui.Row().Label("profile-preset-grid").Style(style.Width(style.Percent(100)), style.Gap(8), style.Wrap(true)).Children(func() {
 						avatarTile(p, props, "monogram", tr(props.Zh, "Monogram", "字母头像"), func() {
-							myui.Text("Aa").Style(style.Font(design.DefaultTypography.Sans), style.FontSize(16), style.FontWeight(600), style.TextColor(p.Ink))
+							design.Text("Aa", design.RoleTitle, p)
 						})
 						for _, preset := range AvatarPresets {
 							pr := preset

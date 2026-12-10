@@ -82,12 +82,12 @@ func (pg *Page) renderIssueDetailModal(s *shell.Shell, p design.Palette) {
 				Style(
 					style.Position(style.Relative),
 					style.ZIndex(1),
-					style.Width(style.Percent(90)),
-					style.MaxWidth(1060),
+					style.Width(style.Percent(88)),
+					style.MaxWidth(1260),
 					style.MinWidth(600),
-					style.Height(style.Percent(90)),
-					style.MaxHeight(820),
-					style.MinHeight(420),
+					style.Height(style.Percent(88)),
+					style.MaxHeight(940),
+					style.MinHeight(460),
 					style.Radius(design.DefaultRadii.XL),
 					style.Background(p.Page),
 					style.BorderWidth(1),
@@ -147,7 +147,7 @@ func (pg *Page) renderIssueMetaBlock(
 					myui.Textf("%s (%d)", locales.BoardFindings(), len(iss.Findings)).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(11),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Muted),
 					)
 					for _, f := range iss.Findings {

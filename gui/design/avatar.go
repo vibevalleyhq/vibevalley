@@ -9,7 +9,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/kit/cache"
+	"vibevalley.dev/vibevalley/pkg/cache"
 )
 
 // AvatarResolver maps an agent/user (name, role) pair to raw PNG/JPEG portrait bytes
@@ -510,7 +510,7 @@ func AgentPill(code, name, role string, p Palette) myui.Element {
 				myui.Text(code).Style(
 					style.Font(DefaultTypography.Mono),
 					style.FontSize(DefaultTypography.Size2XS.Size),
-					style.FontWeight(FontWeightMedium),
+					style.FontWeight(FontWeightRegular),
 					style.TextColor(p.Muted),
 					style.SingleLine(true),
 				)
@@ -578,7 +578,7 @@ func ChannelTile(name string, size float32, p Palette) myui.Element {
 		myui.Text("#"+initial).Style(
 			style.Font(DefaultTypography.Mono),
 			style.FontSize(fontSize),
-			style.FontWeight(600),
+			style.FontWeight(FontWeightMedium),
 			style.TextColor(fg),
 			style.SingleLine(true),
 		)

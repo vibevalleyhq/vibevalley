@@ -14,6 +14,13 @@ func (pg *Page) Render(s *shell.Shell) {
 	}
 	p := s.Env.Palette
 	ex := pg.getExtra()
+	if ex.emojiPickerSig != nil {
+		myui.Watch(ex.emojiPickerSig.Get, func(open, _ bool) {
+			pg.extraMu.Lock()
+			ex.emojiPickerOpen = open
+			pg.extraMu.Unlock()
+		})
+	}
 
 	// Mounted once per visit so the composer TextArea and timeline ScrollView survive s.Bump() refreshes.
 	myui.Box().
@@ -29,18 +36,5 @@ func (pg *Page) Render(s *shell.Shell) {
 
 			pg.RenderQuickSwitcher(s, p, nil, nil)
 			pg.renderChannelPromoteIssueDialog(s, p)
-
-			myui.DynamicOn(func() bool {
-				s.TrackRev()
-				pg.extraMu.Lock()
-				open := ex.emojiPickerOpen
-				pg.extraMu.Unlock()
-				return open
-			}, func(open bool) {
-				if !open {
-					return
-				}
-				pg.RenderEmojiPicker(s, p)
-			})
 		})
 }

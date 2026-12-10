@@ -14,7 +14,7 @@ func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID st
 	draft := strings.TrimSpace(pg.ChatDraft.Get())
 	if sq, ok := SlashQuery(draft); ok && sq != "" {
 		pg.mu.Lock()
-		cmds := append([]protocol.SessionSlashCommand(nil), pg.SlashCommands...)
+		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 		pg.mu.Unlock()
 		matches := SlashItems(cmds, sq)
 		if len(matches) > 0 && strings.EqualFold(matches[0].Name, sq) && matches[0].Action != "" {
@@ -73,7 +73,7 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 		pg.ActiveRuntime = runtimeID
 		pg.UserPickedRuntime = true
 		for _, rt := range pg.Runtimes {
-			if strings.EqualFold(rt.Id, runtimeID) || (IsAntigravityRuntime(rt.Id) && IsAntigravityRuntime(runtimeID)) {
+			if sameRuntimeID(rt.Id, runtimeID) {
 				if dm := defaultModelForRuntimeInfo(rt); dm != "" {
 					pg.ActiveModel = dm
 				}

@@ -4,7 +4,7 @@ import (
 	"slices"
 	"strings"
 
-	"vibevalley.dev/vibevalley/kit/markdown"
+	"vibevalley.dev/vibevalley/pkg/markdown"
 )
 
 // LiveFenceNodeName is the synthetic custom block name inserted at the tail of a

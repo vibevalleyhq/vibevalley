@@ -3,7 +3,33 @@ package protocol
 import (
 	"encoding/json"
 	"fmt"
+	"sync"
 )
+
+var (
+	resultCheckersMu sync.RWMutex
+	resultCheckers   = map[EndpointId]func(op string, raw json.RawMessage) error{}
+)
+
+// RegisterResultChecker registers a typed payload validator for an endpoint whose
+// schema lives in a domain subpackage under internal/protocol/*.
+func RegisterResultChecker(id EndpointId, fn func(op string, raw json.RawMessage) error) {
+	resultCheckersMu.Lock()
+	resultCheckers[id] = fn
+	resultCheckersMu.Unlock()
+}
+
+func lookupResultChecker(id EndpointId) func(op string, raw json.RawMessage) error {
+	resultCheckersMu.RLock()
+	fn := resultCheckers[id]
+	resultCheckersMu.RUnlock()
+	return fn
+}
+
+// DecodeRelayPayload validates that raw JSON decodes cleanly into T.
+func DecodeRelayPayload[T any](what string, raw json.RawMessage) error {
+	return decodeRelayPayload[T](what, raw)
+}
 
 type RelayDecodeErrorKind int
 

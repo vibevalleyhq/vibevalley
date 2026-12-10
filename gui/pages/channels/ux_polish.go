@@ -68,8 +68,8 @@ func (pg *Page) renderChannelPinsEmptyState(s *shell.Shell, p design.Palette) {
 		myui.Box().Style(style.Width(32), style.Height(32), style.Radius(8), style.Background(p.Side), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			design.Icon("pin", 15, p.Muted)
 		})
-		myui.Text(locales.ChannelsNoPinnedMessages()).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
-		myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
+		design.Text(locales.ChannelsNoPinnedMessages(), design.RoleHeading, p)
+		design.Text(hint, design.RoleMuted, p, style.LineHeight(1.45))
 		design.ActionButtonWithIcon("back", backLbl, design.ButtonSecondary, p).
 			Label("channel-pins-back-btn").
 			Style(style.Height(26), style.PaddingX(10)).
@@ -106,9 +106,9 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 		).Children(func() {
 			myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 				design.Icon("search", 13, p.Muted)
-				myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
+				design.Text(title, design.RoleHeading, p)
 			})
-			myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
+			design.Text(hint, design.RoleMuted, p, style.LineHeight(1.45))
 			if len(authors) > 0 {
 				myui.Row().Style(style.Wrap(true), style.Gap(5)).Children(func() {
 					for _, author := range authors {
@@ -121,7 +121,7 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 							ex.searchQuery.Set(cur)
 							s.Bump()
 						}).Children(func() {
-							myui.Text(cur).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11), style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(cur, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 						})
 					}
 				})
@@ -145,8 +145,8 @@ func (pg *Page) renderChannelSearchEmptyState(s *shell.Shell, p design.Palette, 
 		style.Radius(10), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
 	).Children(func() {
 		design.Icon("search", 16, p.Faint)
-		myui.Text(title).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(12.5), style.FontWeight(600), style.TextColor(p.Ink))
-		myui.Text(hint).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.LineHeight(1.45), style.TextColor(p.Muted))
+		design.Text(title, design.RoleHeading, p)
+		design.Text(hint, design.RoleMuted, p, style.LineHeight(1.45))
 		myui.Row().Style(style.Gap(6), style.Wrap(true), style.Justify(style.Center)).Children(func() {
 			design.ActionButton(clearLbl, design.ButtonSecondary, p).Label("channel-search-clear-btn").
 				Style(style.Height(26), style.PaddingX(10)).
@@ -313,19 +313,19 @@ func (pg *Page) renderChannelPromoteIssueDialog(s *shell.Shell, p design.Palette
 		Body: func() {
 			myui.Column().Label("channel-promote-issue-card").Style(style.Width(style.Percent(100)), style.Gap(10)).Children(func() {
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-					myui.Text(titleLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+					design.Text(titleLbl, design.RoleMuted, p)
 					tIn := design.TextField(ux.promoteIssueTitle, titleLbl, p)
 					tIn.Label("channel-promote-issue-title")
 					tIn.Style(style.Width(style.Percent(100)), style.Height(30), style.FontSize(12.5))
 				})
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-					myui.Text(repoLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+					design.Text(repoLbl, design.RoleMuted, p)
 					rIn := design.TextField(ux.promoteIssueRepo, "repo", p)
 					rIn.Label("channel-promote-issue-repo")
 					rIn.Style(style.Width(style.Percent(100)), style.Height(28), style.FontSize(12))
 				})
 				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
-					myui.Text(descLbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Muted))
+					design.Text(descLbl, design.RoleMuted, p)
 					myui.Box().Style(
 						style.Width(style.Percent(100)), style.Padding(8), style.Radius(design.DefaultRadii.MD),
 						style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line),
@@ -505,8 +505,7 @@ func (pg *Page) renderChannelConnectorBacklogBanner(s *shell.Shell, p design.Pal
 	).Children(func() {
 		myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 			design.Icon("warn", 14, p.WarnInk)
-			design.EllipsisText(headline, style.Grow(1), style.MinWidth(0),
-				style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.FontWeight(500), style.TextColor(p.WarnInk))
+			design.Ellipsis(headline, design.RoleMuted, p, style.TextColor(p.WarnInk), style.Grow(1), style.MinWidth(0))
 		})
 		myui.Row().Style(style.NoShrink(true), style.Gap(6), style.Align(style.Center)).Children(func() {
 			design.ActionButtonWithIcon("delete", clearLbl, design.ButtonSecondary, p).
@@ -600,7 +599,7 @@ func (pg *Page) renderPendingCronUndoStrip(s *shell.Shell, p design.Palette, ex 
 			style.BorderWidth(1), style.BorderColor(p.Line),
 		).Children(func() {
 			design.Icon("undo", 13, p.Muted)
-			myui.Text(msg).Style(style.Grow(1), style.Font(design.DefaultTypography.Sans), style.FontSize(12), style.TextColor(p.Muted))
+			design.Text(msg, design.RoleMuted, p, style.Grow(1))
 			design.ActionButton(undoLbl, design.ButtonSecondary, p).Label("cron-delete-undo-" + cur.Id).OnClick(func() {
 				pg.undoPendingCronDelete(s, cur.Id)
 			})

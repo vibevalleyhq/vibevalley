@@ -7,8 +7,9 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
-	"vibevalley.dev/vibevalley/kit/core"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 func directArg[T any](req any) (T, bool) {
@@ -34,10 +35,10 @@ func directArg[T any](req any) (T, bool) {
 // marshal/unmarshal passes on the in-process boundary.
 func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, op string, req any) (any, *protocol.ApiError, bool) {
 	epID, ok := protocol.EndpointIdFromOp(op)
-	if !ok {
+	if !ok || !isDirectEndpoint(epID) {
 		return nil, nil, false
 	}
-	if !isDirectEndpoint(epID) {
+	if int(epID) >= len(r.handlers) || r.handlers[epID].callDirect == nil {
 		return nil, nil, false
 	}
 
@@ -50,6 +51,7 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 	}
 	caller.TraceID = trimmedTrace
 	ctx = core.WithTraceID(ctx, trimmedTrace)
+	ctx = actor.With(ctx, r.actorFromCaller(caller))
 
 	isDebug := strings.HasPrefix(op, "debug.")
 	var obs gateway.InvokeObserver
@@ -92,74 +94,11 @@ func (r *Router) CallDirect(ctx context.Context, caller gateway.CallerContext, o
 		return finish(nil, denied.ApiErr())
 	}
 
-	switch epID {
-	case protocol.EndpointSessionEventList:
-		in, ok := directArg[protocol.SessionEventListInput](req)
-		if !ok {
-			return nil, nil, false
-		}
-		res, apiErr := r.d.agent.SessionEventList(ctx, in)
-		return finish(res, apiErr)
-	case protocol.EndpointSessionList:
-		in, ok := directArg[protocol.SessionListInput](req)
-		if !ok {
-			return nil, nil, false
-		}
-		return finish(r.d.agent.SessionList(ctx, in), nil)
-	case protocol.EndpointSessionGet:
-		in, ok := directArg[protocol.SessionGetInput](req)
-		if !ok {
-			return nil, nil, false
-		}
-		res, apiErr := r.d.agent.SessionGet(ctx, in.Id)
-		return finish(res, apiErr)
-	case protocol.EndpointIssueList:
-		in, ok := directArg[protocol.IssueFilter](req)
-		if !ok {
-			return nil, nil, false
-		}
-		return finish(r.d.issue.List(ctx, in), nil)
-	case protocol.EndpointIssueGet:
-		in, ok := directArg[protocol.IssueGetInput](req)
-		if !ok {
-			return nil, nil, false
-		}
-		res, apiErr := r.d.issue.Get(ctx, in.Id)
-		return finish(res, apiErr)
-	case protocol.EndpointChannelList:
-		return finish(r.d.channel.List(ctx), nil)
-	case protocol.EndpointChannelUnreadList:
-		return finish(r.d.channel.UnreadList(ctx), nil)
-	case protocol.EndpointChannelMessageList:
-		in, ok := directArg[protocol.ChannelMessageListInput](req)
-		if !ok {
-			return nil, nil, false
-		}
-		res, apiErr := r.d.channel.MessageList(ctx, in)
-		return finish(res, apiErr)
-	case protocol.EndpointNoteList:
-		in, ok := directArg[protocol.NoteListRequest](req)
-		if !ok {
-			return nil, nil, false
-		}
-		res, apiErr := r.d.note.List(ctx, in)
-		return finish(res, apiErr)
-	case protocol.EndpointNoteGet:
-		in, ok := directArg[protocol.NoteGetInput](req)
-		if !ok {
-			return nil, nil, false
-		}
-		res, apiErr := r.d.note.Get(ctx, in.ID)
-		return finish(res, apiErr)
-	case protocol.EndpointAgentList:
-		return finish(r.d.agent.List(ctx), nil)
-	case protocol.EndpointRuntimeList:
-		return finish(r.d.agent.RuntimeList(ctx), nil)
-	case protocol.EndpointRepoList:
-		return finish(r.d.repo.List(ctx), nil)
-	default:
+	res, apiErr, handled := r.handlers[epID].callDirect(ctx, caller, req)
+	if !handled {
 		return nil, nil, false
 	}
+	return finish(res, apiErr)
 }
 
 func isDirectEndpoint(id protocol.EndpointId) bool {
@@ -176,7 +115,8 @@ func isDirectEndpoint(id protocol.EndpointId) bool {
 		protocol.EndpointNoteGet,
 		protocol.EndpointAgentList,
 		protocol.EndpointRuntimeList,
-		protocol.EndpointRepoList:
+		protocol.EndpointRepoList,
+		protocol.EndpointProjectList:
 		return true
 	default:
 		return false

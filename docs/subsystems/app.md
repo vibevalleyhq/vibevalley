@@ -76,4 +76,4 @@ flowchart LR
 ## 怎么验证
 
 - `go test ./internal/client/... ./gui/...`
-- `just check`、`just build`、`just mobile-build-sim`、`just island-test`（实机验收见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）
+- `make check`、`make build`、`make mobile-build-sim`、`make island-test`（实机验收见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）

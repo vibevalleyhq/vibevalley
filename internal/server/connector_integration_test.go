@@ -13,8 +13,8 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	svcconnector "vibevalley.dev/vibevalley/internal/server/svc/connector"
 )
 
 func TestWeixinConnectorServerIntegration(t *testing.T) {
@@ -91,7 +91,7 @@ func TestWeixinConnectorServerIntegration(t *testing.T) {
 	ctx := context.Background()
 	cfg := ConfigForTest(t.TempDir())
 	app, err := CreateAppWithOverrides(ctx, cfg, TestOverrides{
-		ConnectorOptions: &domains.ConnectorOptions{
+		ConnectorOptions: &svcconnector.ConnectorOptions{
 			WeixinBaseURL: srv.URL,
 			Moment:        200 * time.Millisecond,
 			Reconnect:     40 * time.Millisecond,

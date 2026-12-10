@@ -1,6 +1,6 @@
 ---
 name: Code review
-description: When you are asked to review a branch, an issue's changes or a piece of code: read only, never change anything, and list findings by severity with file and line.
+description: "When you are asked to review a branch, an issue's changes or a piece of code: read only, never change anything, and list findings by severity with file and line."
 ---
 
 A review reads and never writes: no commits, no edits, no rewriting someone else's code. What you hand back is an opinion.

@@ -74,7 +74,7 @@ func (sc *Screen) Render(s *shell.Shell) {
 					}).Style(
 						style.Font(design.DefaultTypography.Sans),
 						style.FontSize(16),
-						style.FontWeight(600),
+						style.FontWeight(design.FontWeightMedium),
 						style.TextColor(p.Ink),
 					)
 					myui.For(sc.shopItems, func(it protocol.ShopItem) string {
@@ -85,17 +85,8 @@ func (sc *Screen) Render(s *shell.Shell) {
 								Style(style.Width(style.Fill), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(8)).
 								Children(func() {
 									myui.Column().Style(style.Grow(1), style.Gap(4)).Children(func() {
-										myui.Text(item.Title).Style(
-											style.Font(design.DefaultTypography.Sans),
-											style.FontSize(14),
-											style.FontWeight(600),
-											style.TextColor(p.Ink),
-										)
-										myui.Text(item.Detail).Style(
-											style.Font(design.DefaultTypography.Sans),
-											style.FontSize(12),
-											style.TextColor(p.Muted),
-										)
+										design.Text(item.Title, design.RoleHeading, p)
+										design.Text(item.Detail, design.RoleMuted, p)
 									})
 									btnLabel := fmt.Sprintf("%s · %d", locales.MobileBuyAction(), item.Price)
 									if item.Owned {

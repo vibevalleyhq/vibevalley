@@ -34,7 +34,10 @@ func (pg *Page) Render(s *shell.Shell) {
 		pg.mu.Lock()
 		pendingDiff := pg.syncReposFromBridgeLocked(s)
 		activeRepo := pg.activeRepoLocked()
-		needActiveHydrate := activeRepo != nil && !activeRepo.GitLoaded && !activeRepo.DiskLoading
+		needActiveHydrate := activeRepo != nil &&
+			(activeRepo.Path != "" || activeRepo.ActiveWorktree != "") &&
+			pg.rightHubNeedsDiskLocked() &&
+			!activeRepo.GitLoaded && !activeRepo.DiskLoading
 		pg.mu.Unlock()
 		pg.applyPendingDiffLoad(pendingDiff)
 		if needActiveHydrate {
@@ -60,23 +63,11 @@ func (pg *Page) Render(s *shell.Shell) {
 						if pg.domains.RightPaneOpen != nil {
 							_ = pg.domains.RightPaneOpen.Get()
 						}
-						if pg.domains.ActiveRightTab != nil {
-							_ = pg.domains.ActiveRightTab.Get()
-						}
-						if pg.domains.FeedRev != nil {
-							_ = pg.domains.FeedRev.Get()
-						}
-						if pg.domains.RightHubRev != nil {
-							_ = pg.domains.RightHubRev.Get()
-						}
 					}
 					pg.mu.Lock()
-					sidebarVisible, rightPaneOpen, activeRightTab := pg.SidebarVisible, pg.RightPaneOpen, pg.ActiveRightTab
-					if activeRightTab == "" {
-						activeRightTab = RightTabFiles
-					}
+					sidebarVisible, rightPaneOpen := pg.SidebarVisible, pg.RightPaneOpen
 					pg.mu.Unlock()
-					renderProjectsTopBar(p, s, pg, activeRepo, sidebarVisible, rightPaneOpen, activeRightTab)
+					renderProjectsTopBar(p, s, pg, activeRepo, sidebarVisible, rightPaneOpen)
 				})
 				myui.DynamicOn(func() bool { return syncAndHydrate() != nil }, func(hasRepo bool) {
 					if !hasRepo {
@@ -155,30 +146,18 @@ func renderProjectsTopBar(
 	activeRepo *RepoEntry,
 	sidebarVisible bool,
 	rightPaneOpen bool,
-	activeRightTab RightHubTab,
 ) {
-	var sessionTitle, repoSub string
-	var isWorking bool
-
+	sessionTitle := locales.ProjectsProjects()
 	if activeRepo != nil {
 		pg.mu.Lock()
 		sessionTitle = "Antigravity"
-		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil {
-			if sess.Chat.Kind.Title != nil && *sess.Chat.Kind.Title != "" {
-				sessionTitle = *sess.Chat.Kind.Title
-			}
-			isWorking = pg.SessionWorking[sess.SessionID()]
-		}
-		repoSub = activeRepo.Name
-		if activeRepo.Branch != "" {
-			repoSub += " · " + activeRepo.Branch
+		if sess := activeRepo.Layout.ActiveSessionPtr(); sess != nil && sess.Chat.Kind.Title != nil && *sess.Chat.Kind.Title != "" {
+			sessionTitle = *sess.Chat.Kind.Title
 		}
 		pg.mu.Unlock()
-	} else {
-		sessionTitle = locales.ProjectsProjects()
 	}
 
-	// Clean 44px Center Session Header (NO sprawling file/terminal tab strip!)
+	// Clean 44px Center Session Header: title on left, right-panel toggle on right.
 	myui.Row().
 		Label("workspace-session-header").
 		DragWindow().
@@ -195,8 +174,7 @@ func renderProjectsTopBar(
 			style.BorderColor(p.Line),
 		).
 		Children(func() {
-			// Left: optional expand-sidebar + status dot + active session title + quiet repo·branch subtitle
-			myui.Row().Style(style.Align(style.Center), style.Gap(8), style.MinWidth(0)).Children(func() {
+			myui.Row().Style(style.Grow(1), style.Align(style.Center), style.Gap(8), style.MinWidth(0)).Children(func() {
 				if !sidebarVisible {
 					design.IconToggleButton("sidebar", 14, locales.ProjectsShowSidebar(), false, p).
 						Label("expand-left-sidebar").
@@ -207,71 +185,22 @@ func renderProjectsTopBar(
 							pg.bumpDomains(s, DomainNav)
 						})
 				}
-				if activeRepo != nil {
-					dotCol := p.Accent
-					if isWorking {
-						dotCol = p.Leaf
-					}
-					design.StatusDot(6, dotCol)
-				}
-				myui.Text(sessionTitle).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(13.5),
-					style.FontWeight(600),
-					style.TextColor(p.Ink),
-					style.SingleLine(true),
-				)
-				if repoSub != "" {
-					myui.Text(repoSub).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11.5), style.FontWeight(400), style.TextColor(p.Faint), style.SingleLine(true))
-				}
-				renderTopBarDiffStatPill(p, s, pg, activeRepo)
-				renderTopBarContextPctPill(p, s, pg, activeRepo)
+				design.Text(sessionTitle, design.RoleHeading, p, style.SingleLine(true))
 			})
 
-			// Right: quick jump/toggle controls for the Right Hub (文件 / 变更 / 终端 | 切换右侧面板)
 			if activeRepo != nil {
-				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
-					design.IconToggleButton("folder", 13.5, locales.CommonFiles(), rightPaneOpen && activeRightTab == RightTabFiles, p).
-						Label("header-toggle-files").
-						OnClick(func() {
+				design.IconToggleButton("sidebarRight", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
+					Label("header-toggle-right-pane").
+					OnClick(func() {
+						pg.mu.Lock()
+						pg.RightPaneOpen = !pg.RightPaneOpen
+						needRefresh := pg.rightHubNeedsDiskLocked() && (activeRepo.Path != "" || activeRepo.ActiveWorktree != "") && !activeRepo.GitLoaded
+						pg.mu.Unlock()
+						if needRefresh {
 							pg.scheduleRepoDiskRefresh(s, activeRepo)
-							pg.switchRightHubTab(s, RightTabFiles, true)
-						})
-
-					isGitTab := activeRightTab == RightTabChanges || activeRightTab == RightTabBranches || activeRightTab == RightTabCommits
-					design.IconToggleButton("diff", 13.5, locales.ProjectsGitChanges(), rightPaneOpen && isGitTab, p).
-						Label("header-toggle-diff").
-						OnClick(func() {
-							pg.scheduleRepoDiskRefresh(s, activeRepo)
-							if !rightPaneOpen || !isGitTab {
-								pg.ensureRightPaneWideForSplit(680)
-							}
-							pg.switchRightHubTab(s, RightTabChanges, true)
-						})
-
-					design.IconToggleButton("terminal", 13.5, locales.CommonTerminal(), rightPaneOpen && activeRightTab == RightTabTerminal, p).
-						Label("header-new-terminal").
-						OnClick(func() {
-							pg.openOrFocusRightTerminal(p, s, activeRepo)
-						})
-
-					myui.Box().Style(
-						style.Width(1),
-						style.Height(14),
-						style.MarginX(2),
-						style.Background(p.Line),
-						style.NoShrink(true),
-					)
-
-					design.IconToggleButton("sidebarRight", 13.5, locales.ProjectsToggleRightPanel(), rightPaneOpen, p).
-						Label("header-toggle-right-pane").
-						OnClick(func() {
-							pg.mu.Lock()
-							pg.RightPaneOpen = !pg.RightPaneOpen
-							pg.mu.Unlock()
-							pg.bumpDomains(s, DomainRightHub)
-						})
-				})
+						}
+						pg.bumpDomains(s, DomainRightHub)
+					})
 			}
 		})
 }
@@ -338,11 +267,6 @@ func renderProjectsEmptyState(p design.Palette, _ *shell.Shell, _ *Page) {
 		Label("projects-empty-state").
 		Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center), style.Padding(32)).
 		Children(func() {
-			myui.Text(locales.ProjectsNoProjectOpenYet()).Style(
-				style.Font(design.DefaultTypography.Sans),
-				style.FontSize(13),
-				style.FontWeight(400),
-				style.TextColor(p.Muted),
-			)
+			design.Text(locales.ProjectsNoProjectOpenYet(), design.RoleBody, p, style.TextColor(p.Muted))
 		})
 }

@@ -68,31 +68,12 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 							Children(func() {
 								myui.Row().Style(style.Align(style.Center), style.Gap(4)).Children(func() {
 									design.Icon("back", 12, p.Muted)
-									myui.Text(locales.ProjectsCommits2()).Style(
-										style.Font(design.DefaultTypography.Sans),
-										style.FontSize(12),
-										style.FontWeight(500),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
+									design.Text(locales.ProjectsCommits2(), design.RoleMuted, p, style.SingleLine(true))
 								})
 							})
 						if selCommit != nil {
-							myui.Text(selCommit.ShortHash).Style(
-								style.Font(design.DefaultTypography.Mono),
-								style.FontSize(11),
-								style.FontWeight(500),
-								style.TextColor(p.Accent),
-								style.SingleLine(true),
-							)
-							myui.Text(truncateRunes(selCommit.Subject, 28)).Style(
-								style.Grow(1),
-								style.MinWidth(0),
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(11.5),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-							)
+							design.Text(selCommit.ShortHash, design.RoleCode, p, style.TextColor(p.Accent), style.SingleLine(true))
+							design.Text(truncateRunes(selCommit.Subject, 28), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 						}
 					})
 
@@ -123,7 +104,7 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 					myui.Textf("%s · %d", props.Branch, len(props.Commits)).Style(
 						style.Font(design.DefaultTypography.Mono),
 						style.FontSize(11.5),
-						style.FontWeight(500),
+						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Muted),
 						style.SingleLine(true),
 					)
@@ -137,12 +118,7 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 				})
 
 			if len(props.Commits) == 0 {
-				myui.Text(locales.ProjectsNoGitCommitsFound()).Style(
-					style.Font(design.DefaultTypography.Sans),
-					style.FontSize(12),
-					style.TextColor(p.Faint),
-					style.Padding(14),
-				)
+				design.Text(locales.ProjectsNoGitCommitsFound(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(14))
 				return
 			}
 
@@ -170,36 +146,11 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 							}
 						}).
 						Children(func() {
-							myui.Text(truncateRunes(c.Subject, 52)).Style(
-								style.Font(design.DefaultTypography.Sans),
-								style.FontSize(12.5),
-								style.FontWeight(500),
-								style.TextColor(p.Ink),
-								style.SingleLine(true),
-								style.Overflow(style.Clip),
-							)
+							design.Text(truncateRunes(c.Subject, 52), design.RoleBody, p, style.SingleLine(true), style.Overflow(style.Clip))
 							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
-								myui.Text(c.ShortHash).Style(
-									style.Font(design.DefaultTypography.Mono),
-									style.FontSize(11),
-									style.FontWeight(500),
-									style.TextColor(p.Accent),
-									style.SingleLine(true),
-								)
-								myui.Text(c.Author).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(11),
-									style.TextColor(p.Muted),
-									style.SingleLine(true),
-								)
-								myui.Text(c.RelTime).Style(
-									style.Font(design.DefaultTypography.Sans),
-									style.FontSize(10.5),
-									style.TextColor(p.Faint),
-									style.SingleLine(true),
-								)
+								design.Text(c.ShortHash, design.RoleCode, p, style.TextColor(p.Accent), style.SingleLine(true))
+								design.Text(c.Author, design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+								design.Text(c.RelTime, design.RoleCaption, p, style.SingleLine(true))
 							})
 						})
 				}

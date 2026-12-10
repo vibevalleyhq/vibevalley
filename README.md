@@ -56,16 +56,16 @@ flowchart LR
 ### 环境要求
 
 - **系统**：macOS（Apple Silicon，macOS 14 或更高版本，含 Swift 6 用于 `apps/island`）；独立服务端与命令行可跨平台编译运行纯 Go 二进制（`CGO_ENABLED=0`）。
-- **工具链**：Go `1.27.3`（照 `go.mod`）、[`just`](https://github.com/casey/just)（`brew install just`）、Xcode / Swift 6（构建 macOS 刘海灵动岛）。
+- **工具链**：Go `1.27.3`（照 `go.mod`）、GNU `make`（系统自带）、Xcode / Swift 6（构建 macOS 刘海灵动岛）。
 - **编码环境与密钥**：至少一个已登录本机环境——[Claude Code](https://docs.anthropic.com/en/docs/claude-code)、[Codex](https://github.com/openai/codex)、Antigravity（`agy`）或其他 ACP 环境（或仅用内置运行时）；另需一把 [DeepSeek](https://platform.deepseek.com/) API 密钥供主助手与内置运行时使用。
 
 ### 从源码运行
 
 ```bash
 git clone https://github.com/vibevalleyhq/vibevalley.git && cd vibevalley
-just check                          # go vet + mygo i18n/vet + ward guard/modernize + go test ./...
-just build                          # 编译全部纯 Go 二进制（CGO_ENABLED=0）
-just dev                            # 启动 MyGo 原生桌面端（内嵌服务端）
+make check                          # lint（go vet + mygo i18n/vet + ward all）+ team 构建 + go test ./...
+make build                          # 编译全部纯 Go 二进制（CGO_ENABLED=0）
+make dev                            # 启动 MyGo 原生桌面端（内嵌服务端）
 ```
 
 > [!NOTE]
@@ -74,10 +74,10 @@ just dev                            # 启动 MyGo 原生桌面端（内嵌服务
 独立运行服务端、命令行与 macOS 灵动岛测试：
 
 ```bash
-just dev-server                                      # 独立服务端（dev 默认 127.0.0.1:8790）
+make dev-server                                      # 独立服务端（dev 默认 127.0.0.1:8790）
 go run ./cmd/vibevalley-cli doctor                   # 检查服务端、切片流、环境与密钥
 go run ./cmd/vibevalley-cli --json issue list        # 以原始 JSON 列出工单
-just island-test                                     # 运行 macOS Swift 灵动岛单元测试
+make island-test                                     # 运行 macOS Swift 灵动岛单元测试
 ```
 
 ### 首次启动

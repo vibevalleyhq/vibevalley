@@ -25,6 +25,7 @@ var retiredUIPathTokens = []string{
 //  3. no-scroll-in-dynamic: ScrollView/ScrollContainer/PersistentScroll must not mount inside myui.Dynamic.
 //  4. no-local-const-style-of: style.Of(...) inside functions must not bundle static/single attrs (hoist to pkg var).
 //  5. no-hover-signal-write: .OnHover callbacks must not mutate signals or call Bump (use style.Hover/GroupHover).
+//  6. no-menu-trigger-scope-mismatch: Menu/MenuBase/SelectBase/DisclosureBase Trigger must be configured in the same closure where mounted.
 func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, importAliases map[string]string, allowLines allowSet, report *GuardReport) {
 	if !isPkgOrSub(rp, "gui") {
 		return
@@ -119,6 +120,34 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 			}
 		case *ast.Ident:
 			if isDesign && (fun.Name == "ScrollContainer" || fun.Name == "PersistentScroll") {
+				return fun.Name, true
+			}
+		}
+		return "", false
+	}
+
+	isMountedTriggerCtor := func(call *ast.CallExpr) (string, bool) {
+		switch fun := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			id, ok := fun.X.(*ast.Ident)
+			if !ok {
+				return "", false
+			}
+			name := fun.Sel.Name
+			if isMyUI(id) {
+				switch name {
+				case "MenuBase", "SelectBase", "DisclosureBase":
+					return id.Name + "." + name, true
+				}
+			}
+			if isDesignPkg(id) {
+				switch name {
+				case "Menu", "Disclosure":
+					return id.Name + "." + name, true
+				}
+			}
+		case *ast.Ident:
+			if isDesign && (fun.Name == "Menu" || fun.Name == "Disclosure") {
 				return fun.Name, true
 			}
 		}
@@ -279,6 +308,67 @@ func checkMyGoIdioms(pkg *packages.Package, file *ast.File, rp, rel string, impo
 			}
 			return true
 		})
+
+		// 6. no-menu-trigger-scope-mismatch
+		type triggerBinding struct {
+			scope ast.Node
+			line  int
+			ctor  string
+		}
+		bindings := make(map[string]triggerBinding)
+		var walkTriggerScopes func(node ast.Node, scope ast.Node)
+		walkTriggerScopes = func(node ast.Node, scope ast.Node) {
+			if node == nil {
+				return
+			}
+			ast.Inspect(node, func(cur ast.Node) bool {
+				if cur == nil {
+					return false
+				}
+				if fl, ok := cur.(*ast.FuncLit); ok && cur != node {
+					walkTriggerScopes(fl.Body, fl)
+					return false
+				}
+				switch st := cur.(type) {
+				case *ast.AssignStmt:
+					if len(st.Lhs) == 1 && len(st.Rhs) == 1 {
+						if lhs, ok := st.Lhs[0].(*ast.Ident); ok {
+							if ce, ok := st.Rhs[0].(*ast.CallExpr); ok {
+								if ctor, ok := isMountedTriggerCtor(ce); ok {
+									bindings[lhs.Name] = triggerBinding{
+										scope: scope,
+										line:  pkg.Fset.Position(ce.Pos()).Line,
+										ctor:  ctor,
+									}
+									return true
+								}
+							}
+							delete(bindings, lhs.Name)
+						}
+					}
+				case *ast.SelectorExpr:
+					if st.Sel.Name == "Trigger" {
+						if id, ok := st.X.(*ast.Ident); ok {
+							if b, exists := bindings[id.Name]; exists && b.scope != scope {
+								tline := pkg.Fset.Position(st.Pos()).Line
+								if !allowLines.allows(tline, "menu-trigger-scope") && !allowLines.allows(b.line, "menu-trigger-scope") {
+									report.Violations = append(report.Violations, Violation{
+										Rule:    "no-menu-trigger-scope-mismatch",
+										Package: pkg.PkgPath,
+										File:    rel,
+										Line:    tline,
+										Message: fmt.Sprintf("%s.Trigger configured in a different closure than %s (line %d); Trigger stays mounted in the outer container", id.Name, b.ctor, b.line),
+										Fix:     "Call " + b.ctor + "(...) inside the same container closure right before configuring Trigger.",
+									})
+								}
+							}
+						}
+					}
+				}
+				return true
+			})
+		}
+		walkTriggerScopes(fnDecl.Body, fnDecl)
 	}
 }
 
@@ -323,7 +413,7 @@ func checkRetiredUIPathComments(pkg *packages.Package, file *ast.File, rp, rel s
 func isKnownAllowTag(tag string) bool {
 	switch tag {
 	case "map-any", "bare-go", "fmt-print", "time-now", "font-weight", "sync-io", "off-thread-signal", "ui-io", "raw-font-size", "ui-glyph",
-		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal":
+		"dynamic-in-design", "textinput-in-dynamic", "scroll-in-dynamic", "dynamic-style-of", "hover-signal", "menu-trigger-scope":
 		return true
 	default:
 		return false

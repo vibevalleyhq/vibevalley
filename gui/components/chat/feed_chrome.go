@@ -89,7 +89,7 @@ func JumpToLatestPill(p design.Palette, shouldShow func() bool, zh bool, onJump 
 						}
 					}).
 					Children(func() {
-						myui.Text(lbl).Style(style.Font(design.DefaultTypography.Sans), style.FontSize(11.5), style.FontWeight(500), style.TextColor(p.Ink), style.SingleLine(true))
+						design.Text(lbl, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 						design.Icon("moveDown", 11, p.Muted)
 					})
 			})
@@ -174,7 +174,7 @@ func ContextTelemetryBanner(p design.Palette, tel TelemetrySummary, zh bool, can
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Icon("warn", 11.5, p.WarnInk)
 						summary := pickLoc(zh, fmt.Sprintf("上下文已达 %d%%，建议 /compact 压缩", pct), fmt.Sprintf("Context %d%% — /compact recommended", pct))
-						myui.Text(summary).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.FontWeight(500), style.TextColor(p.WarnInk), style.SingleLine(true))
+						design.Text(summary, design.RoleCode, p, style.TextColor(p.WarnInk), style.SingleLine(true))
 					})
 					if canCompact && onCompact != nil {
 						design.ActionButtonWithIcon("collapse", pickLoc(zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
@@ -214,6 +214,6 @@ func ContextPctPill(p design.Palette, tel TelemetrySummary, zh bool, onToggle fu
 			if high {
 				design.Icon("warn", 11, fg)
 			}
-			myui.Textf("%d%%", pct).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(500), style.TextColor(fg), style.SingleLine(true))
+			myui.Textf("%d%%", pct).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.FontWeight(design.FontWeightRegular), style.TextColor(fg), style.SingleLine(true))
 		})
 }
