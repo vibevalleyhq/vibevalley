@@ -173,7 +173,7 @@ func runAlertMeta(kind ErrorKind, zh bool) (badge string, warnTone bool, guidanc
 
 // RunStatusAlert renders a categorized runtime alert banner with semantic warning/error tone,
 // live 429 countdown badge, collapsible raw error detail, Settings, and Retry actions.
-// Preserves labels: chat-error-banner-%d, chat-error-retry-%d, chat-error-settings-%d.
+// Preserves labels: chat-error-banner-%d, chat-error-retry-%d, chat-error-fix-%d.
 func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 	defaultBadge, isWarn, guidance := runAlertMeta(props.Kind, props.Zh)
 	badge := strings.TrimSpace(props.Badge)
@@ -215,7 +215,7 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 				design.Text(props.Summary, design.RoleMuted, p, style.TextColor(ink), style.Grow(1), style.MinWidth(0))
 				if props.ShowSettings && props.OnOpenSettings != nil {
 					design.ActionButtonWithIcon("settings", settingsLabel, design.ButtonSecondary, p).
-						Label(fmt.Sprintf("chat-error-settings-%d", props.Seq)).
+						Label(fmt.Sprintf("chat-error-fix-%d", props.Seq)).
 						Style(style.Height(24), style.PaddingX(8)).
 						OnClick(props.OnOpenSettings)
 				}

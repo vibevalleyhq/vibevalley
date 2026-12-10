@@ -85,12 +85,14 @@ var (
 		style.BorderWidth(1),
 	)
 	welcomeContextRow = style.Of(
+		style.Direction(style.Horizontal),
 		style.Wrap(true),
 		style.Align(style.Center),
 		style.Justify(style.Center),
 		style.Gap(6),
 	)
 	welcomeChipBase = style.Of(
+		style.Direction(style.Horizontal),
 		style.Padding(3, 9, 3, 8),
 		style.Gap(5),
 		style.Align(style.Center),
@@ -104,6 +106,7 @@ var (
 		style.Padding(4, 0, 0, 0),
 	)
 	welcomeGridRow = style.Of(
+		style.Direction(style.Horizontal),
 		style.Width(style.Percent(100)),
 		style.Gap(8),
 		style.Align(style.Stretch),
@@ -130,18 +133,21 @@ var (
 		style.NoShrink(true),
 	)
 	msgActionsChromeHidden = style.Of(
+		style.Direction(style.Horizontal),
 		style.Align(style.Center),
 		style.Gap(3),
-		style.Opacity(0),
+		style.Opacity(0.01),
 		style.GroupHover(style.Opacity(1)),
 		style.FocusWithin(style.Opacity(1)),
 	)
 	msgActionsChromeVisible = style.Of(
+		style.Direction(style.Horizontal),
 		style.Align(style.Center),
 		style.Gap(3),
 		style.Opacity(1),
 	)
 	followUpRowStyle = style.Of(
+		style.Direction(style.Horizontal),
 		style.Wrap(true),
 		style.Align(style.Center),
 		style.Gap(6),

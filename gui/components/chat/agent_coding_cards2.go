@@ -321,7 +321,7 @@ func parsePytestOutput(cmdLower string, lines []string) (TestResultCardProps, bo
 		trimmed := strings.TrimSpace(raw)
 		if m := rePytestFail.FindStringSubmatch(trimmed); len(m) == 3 {
 			seenPytest = true
-			file := strings.SplitN(m[1], "::", 2)[0]
+			file, _, _ := strings.Cut(m[1], "::")
 			res.Failures = append(res.Failures, FailedTest{
 				Name:    m[1],
 				File:    file,

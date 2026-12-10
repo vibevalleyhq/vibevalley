@@ -20,6 +20,7 @@ type chatFeedRowKind uint8
 const (
 	chatFeedRowLoadEarlier chatFeedRowKind = iota
 	chatFeedRowStep
+	chatFeedRowEditGroup
 	chatFeedRowNextSteps
 	chatFeedRowOptimisticMsg
 	chatFeedRowSubagentTranscript
@@ -44,6 +45,10 @@ type chatFeedRowItem struct {
 	Trailing        bool
 	Streaming       bool
 	Working         bool
+	SpineEnabled    bool
+	SpineAbove      bool
+	SpineBelow      bool
+	SpineActive     bool
 	HasTaskHud      bool
 	Verbose         bool
 	Zh              bool
@@ -53,13 +58,14 @@ type chatFeedRowItem struct {
 }
 
 type chatFeedPayloadCache struct {
-	opts          ChatFeedOptions
-	entries       []ChatFeedEntry
-	entryByKey    map[string]ChatFeedEntry
-	lastUserBySeq map[int64]*protocol.SessionEvent
-	optByID       map[string]optimisticUserMsg
-	rowIndexBySeq map[int64]int
-	rows          []chatFeedRowItem
+	opts            ChatFeedOptions
+	entries         []ChatFeedEntry
+	entryByKey      map[string]ChatFeedEntry
+	editGroupsByKey map[string][]ChatFeedEntry
+	lastUserBySeq   map[int64]*protocol.SessionEvent
+	optByID         map[string]optimisticUserMsg
+	rowIndexBySeq   map[int64]int
+	rows            []chatFeedRowItem
 }
 
 type sessionScrollMemo struct {
@@ -102,8 +108,12 @@ type chatUXState struct {
 	retryDeadlines     map[int64]time.Time
 	retryTicking       map[int64]bool
 	selectionText      string
+	selectionSource    string
 	selectionSessionID string
 	selectionShareReq  ShareCardRequest
+	quoteText          string
+	quoteSource        string
+	quoteSessionID     string
 }
 
 func newChatUXState() *chatUXState {
@@ -523,4 +533,64 @@ func collectOptimisticPermNotices(pg *Page, opts ChatFeedOptions) []chat.Optimis
 		})
 	}
 	return out
+}
+
+func setComposerQuote(pg *Page, sessionID, text, source string) {
+	if pg == nil {
+		return
+	}
+	ux := chatUXFor(pg)
+	ux.mu.Lock()
+	ux.quoteSessionID = sessionID
+	ux.quoteText = strings.TrimSpace(text)
+	ux.quoteSource = strings.TrimSpace(source)
+	ux.mu.Unlock()
+}
+
+func getComposerQuote(pg *Page, sessionID string) (string, string) {
+	if pg == nil {
+		return "", ""
+	}
+	ux := chatUXFor(pg)
+	ux.mu.Lock()
+	defer ux.mu.Unlock()
+	if ux.quoteText == "" {
+		return "", ""
+	}
+	if ux.quoteSessionID != "" && sessionID != "" && ux.quoteSessionID != sessionID {
+		return "", ""
+	}
+	return ux.quoteText, ux.quoteSource
+}
+
+func clearComposerQuote(pg *Page) {
+	if pg == nil {
+		return
+	}
+	ux := chatUXFor(pg)
+	ux.mu.Lock()
+	ux.quoteText = ""
+	ux.quoteSource = ""
+	ux.quoteSessionID = ""
+	ux.mu.Unlock()
+}
+
+func consumeComposerQuote(pg *Page, sessionID string) (string, string) {
+	if pg == nil {
+		return "", ""
+	}
+	ux := chatUXFor(pg)
+	ux.mu.Lock()
+	defer ux.mu.Unlock()
+	if ux.quoteText == "" {
+		return "", ""
+	}
+	if ux.quoteSessionID != "" && sessionID != "" && ux.quoteSessionID != sessionID {
+		return "", ""
+	}
+	txt, src := ux.quoteText, ux.quoteSource
+	ux.quoteText = ""
+	ux.quoteSource = ""
+	ux.quoteSessionID = ""
+	return txt, src
 }

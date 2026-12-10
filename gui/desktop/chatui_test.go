@@ -1857,7 +1857,7 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 		t.Fatalf("expected optimistic permission resolved strip after KeyY")
 	}
 
-	// #098 Text selection floating intent toolbar -> Quote populates draft.
+	// #098 Text selection floating intent toolbar -> Quote populates live ContextQuote inside PromptInput.
 	wb.Projects.SetChatSelectionForTest(sh, "sess-ux-1", "selected insight")
 	tester.Frame()
 	if _, ok := tester.Find("chat-selection-toolbar"); !ok {
@@ -1867,8 +1867,15 @@ func TestChatUXPolishFeedInteractions(t *testing.T) {
 		t.Fatalf("click chat-selection-quote: %v", err)
 	}
 	tester.Frame()
-	if d := wb.Projects.SnapshotChatUI().Draft; !strings.Contains(d, "> selected insight") {
-		t.Fatalf("expected quote action to insert blockquote into draft, got %q", d)
+	if _, ok := tester.Find("chat-quote-text"); !ok {
+		t.Fatalf("expected quote action to display ContextQuote bar (chat-quote-text) inside PromptInput")
+	}
+	if err := tester.Click("chat-quote-clear"); err != nil {
+		t.Fatalf("click chat-quote-clear: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("chat-quote-text"); ok {
+		t.Fatalf("expected chat-quote-clear to dismiss ContextQuote bar")
 	}
 }
 
@@ -1978,5 +1985,84 @@ func TestBuildChatFeedEntriesDeduplicatesFailedRunEndAfterRunError(t *testing.T)
 	}
 	if entries[3].Step.Type != protocol.SessionEventTypeRunEnd || entries[3].Step.Seq != 8 {
 		t.Fatalf("expected turn 2 fallback failed run/end seq=8, got %+v", entries[3].Step)
+	}
+}
+
+func TestChatFeedProcessSpineAndConsecutiveEditGroup(t *testing.T) {
+	sh, wb, tester, tr := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	repoRoot := tr.repoDir
+	if repoRoot == "" {
+		repoRoot = "/tmp/vv-repo"
+	}
+
+	events := []protocol.SessionEvent{
+		{Seq: 1, Time: 1_700_000_000_000, Type: protocol.SessionEventTypeUserMessage, Text: "Polish chat process tree"},
+		{Seq: 2, Time: 1_700_000_001_000, Type: protocol.SessionEventTypeAssistantThinking, Text: "Grouping consecutive file edits cleanly."},
+	}
+	relFiles := []string{
+		"gui/pages/projects/view.go",
+		"gui/pages/projects/layout.go",
+		"gui/components/chat/tool_row.go",
+		"gui/design/tokens.go",
+		"gui/pages/projects/projects_right.go",
+		"gui/pages/projects/projects_settings.go",
+		"gui/pages/projects/chat_feed.go",
+		"gui/components/chat/messages.go",
+	}
+	for i, rel := range relFiles {
+		seq := int64(10 + i)
+		in := fmt.Sprintf(`{"file_path":%q,"old_string":"old_%d","new_string":"new_%d\nextra_%d"}`, repoRoot+"/"+rel, i, i, i)
+		events = append(events, protocol.SessionEvent{
+			Seq:    seq,
+			Time:   1_700_000_002_000 + int64(i)*300,
+			Type:   protocol.SessionEventTypeToolCall,
+			Tool:   new("Edit"),
+			Action: new(protocol.ToolActionEditFile),
+			Input:  new(in),
+			Ok:     new(true),
+		})
+	}
+	events = append(events,
+		protocol.SessionEvent{
+			Seq: 20, Time: 1_700_000_010_000, Type: protocol.SessionEventTypeToolCall,
+			Tool: new("Bash"), Input: new(`{"command":"go test ./gui/...","description":"all UI tests, mygo-vet, and i18n-check"}`),
+			Ok: new(true),
+		},
+	)
+
+	// BuildChatFeedEntries must remain 1-for-1 (user + thinking + 8 edits + bash = 11).
+	if entries := pagesprojects.BuildChatFeedEntries(events); len(entries) != 11 {
+		t.Fatalf("expected BuildChatFeedEntries 1-for-1 (11 entries), got %d", len(entries))
+	}
+
+	wb.Projects.InjectChatStateForTest(sh, "sess-tree-1", events, nil, nil)
+	tester.Frame()
+
+	if _, ok := tester.Find("chat-edit-group-10"); !ok {
+		t.Fatalf("expected consecutive edits grouped into chat-edit-group-10")
+	}
+	if !tester.HasText("gui/pages/projects/view.go") {
+		t.Fatalf("expected relative path gui/pages/projects/view.go in edit group, got %v", tester.Texts())
+	}
+	if _, ok := tester.Find("chat-edit-group-more-10"); !ok {
+		t.Fatalf("expected more-files disclosure button chat-edit-group-more-10")
+	}
+	if err := tester.Click("chat-edit-group-more-10"); err != nil {
+		t.Fatalf("expand all grouped edits: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("chat-tool-17"); !ok {
+		t.Fatalf("expected 8th edit sub-branch chat-tool-17 after expanding group")
+	}
+	if err := tester.Click("chat-tool-toggle-10"); err != nil {
+		t.Fatalf("expand diff preview inside grouped edit: %v", err)
+	}
+	tester.Frame()
+	snap := wb.Projects.SnapshotChatUI()
+	if !snap.ExpandedKeys["tool:10"] {
+		t.Fatalf("expected tool:10 expanded in ChatUI state, got %v", snap.ExpandedKeys)
 	}
 }

@@ -543,3 +543,239 @@ func TestNarrowComposerToolbarAndFooterNoOverlap(t *testing.T) {
 		}
 	}
 }
+
+func TestRelativizeWorkspacePath(t *testing.T) {
+	ws := "/Users/lucasay/orca/projects/vibevalley"
+	cases := []struct {
+		in   string
+		root string
+		want string
+	}{
+		{ws + "/gui/components/chat/tool_row.go", ws, "gui/components/chat/tool_row.go"},
+		{"file://" + ws + "/gui/design/tokens.go", ws + "/", "gui/design/tokens.go"},
+		{"/tmp/other/file.go", ws, "/tmp/other/file.go"},
+		{"gui/pages/projects/view.go", ws, "gui/pages/projects/view.go"},
+		{ws, ws, "vibevalley"},
+	}
+	for _, tc := range cases {
+		if got := chat.RelativizeWorkspacePath(tc.in, tc.root); got != tc.want {
+			t.Fatalf("RelativizeWorkspacePath(%q, %q) = %q, want %q", tc.in, tc.root, got, tc.want)
+		}
+	}
+}
+
+func TestProcessSpineAndToolEditGroupTree(t *testing.T) {
+	ws := "/Users/lucasay/orca/projects/vibevalley"
+	groupOpen := myui.NewSignal(true)
+	showAll := myui.NewSignal(false)
+	openItemSeq := myui.NewSignal(int64(0))
+
+	files := []struct {
+		rel string
+		old string
+		nw  string
+	}{
+		{"gui/pages/projects/view.go", "a\nb\nc\nd\ne\nf", "1\n2\n3\n4"},
+		{"gui/pages/projects/layout.go", "", "l1\nl2"},
+		{"gui/components/chat/tool_row.go", "o1\no2\no3\no4\no5\no6", "n1\nn2\nn3\nn4\nn5\nn6"},
+		{"gui/design/tokens.go", "x1\nx2", "y1\ny2"},
+		{"gui/pages/projects/projects_right.go", "r1", "r2"},
+		{"gui/pages/projects/projects_settings.go", "s1", "s2"},
+		{"gui/pages/projects/chat_feed.go", "c1", "c2"},
+		{"gui/components/chat/messages.go", "m1", "m2"},
+	}
+	previews := make([]chat.ToolPreviewData, len(files))
+	for i, f := range files {
+		inJSON := fmt.Sprintf(`{"file_path":%q,"old_string":%q,"new_string":%q}`, ws+"/"+f.rel, f.old, f.nw)
+		previews[i] = chat.BuildToolPreview(chat.ToolStepInput{
+			Seq:   int64(10 + i),
+			Tool:  "Edit",
+			Input: inJSON,
+			Ok:    new(true),
+		})
+	}
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			curOpen := openItemSeq.Get()
+			items := make([]chat.ToolEditGroupItem, len(previews))
+			for i, pv := range previews {
+				seq := int64(10 + i)
+				items[i] = chat.ToolEditGroupItem{
+					Seq:     seq,
+					Preview: pv,
+					Open:    curOpen == seq,
+				}
+			}
+			myui.Column().Style(style.Width(style.Percent(100))).Children(func() {
+				chat.ThinkingBlock(design.LightPalette, chat.ThinkingBlockProps{
+					Seq:        1,
+					Text:       "Planning tree branch layout.",
+					DurationMs: 63000,
+					Spine:      chat.TreeSpineProps{Enabled: true, ConnectBelow: true},
+				})
+				chat.ToolEditGroup(design.LightPalette, chat.ToolEditGroupProps{
+					FirstSeq:      10,
+					Items:         items,
+					WorkspaceRoot: ws,
+					HasWorkspace:  true,
+					Spine:         chat.TreeSpineProps{Enabled: true, ConnectAbove: true, ConnectBelow: true},
+					Open:          groupOpen.Get(),
+					ShowAll:       showAll.Get(),
+					OnToggleGroup: func() { groupOpen.Set(!groupOpen.Peek()) },
+					OnToggleAll:   func() { showAll.Set(!showAll.Peek()) },
+					OnToggleItem: func(seq int64) {
+						if openItemSeq.Peek() == seq {
+							openItemSeq.Set(0)
+						} else {
+							openItemSeq.Set(seq)
+						}
+					},
+					OnOpenFile: func(string) {},
+					OnOpenDiff: func(string) {},
+				})
+				chat.ToolCallRow(design.LightPalette, chat.ToolCallRowProps{
+					Seq:           30,
+					WorkspaceRoot: ws,
+					HasWorkspace:  true,
+					Running:       true,
+					Preview: chat.ToolPreviewData{
+						Kind:        chat.ToolPreviewBash,
+						ToolName:    "Bash",
+						Description: "all UI tests, mygo-vet, and i18n-check",
+						Command:     "make check",
+					},
+					Spine: chat.TreeSpineProps{Enabled: true, ConnectAbove: true, ConnectBelow: false, ActiveBranch: true},
+				})
+			})
+		})
+	}, 840, 640)
+	defer tester.Close()
+	tester.Frame()
+
+	if !tester.HasText("Edited 8 files") {
+		t.Fatalf("expected grouped header 'Edited 8 files', got %v", tester.Texts())
+	}
+	if !tester.HasText("gui/pages/projects/view.go") {
+		t.Fatalf("expected workspace-relative file path without /Users prefix, got %v", tester.Texts())
+	}
+	for _, txt := range tester.Texts() {
+		if strings.Contains(txt, "/Users/lucasay/") {
+			t.Fatalf("expected absolute workspace prefix stripped from displayed path, found %q", txt)
+		}
+	}
+	if _, ok := tester.Find("chat-edit-group-more-10"); !ok {
+		t.Fatalf("expected '... 4 more files' disclosure button chat-edit-group-more-10")
+	}
+
+	// Expand all 8 files.
+	if err := tester.Click("chat-edit-group-more-10"); err != nil {
+		t.Fatalf("click chat-edit-group-more-10: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("chat-tool-17"); !ok {
+		t.Fatalf("expected 8th edit row chat-tool-17 mounted after expanding more files")
+	}
+
+	// Toggle first file diff preview.
+	if err := tester.Click("chat-tool-toggle-10"); err != nil {
+		t.Fatalf("click chat-tool-toggle-10: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("chat-tool-preview-10"); !ok {
+		t.Fatalf("expected diff preview chat-tool-preview-10 after clicking file sub-branch")
+	}
+
+	// Collapse entire edit group.
+	if err := tester.Click("chat-edit-group-toggle-10"); err != nil {
+		t.Fatalf("click chat-edit-group-toggle-10: %v", err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("chat-tool-10"); ok {
+		t.Fatalf("expected sub-branch rows hidden when edit group collapsed")
+	}
+	if untracked := tester.Untracked(); len(untracked) > 0 {
+		t.Fatalf("expected 0 untracked reads, got %+v", untracked)
+	}
+	if staticFx := tester.StaticEffects(); len(staticFx) > 0 {
+		t.Fatalf("expected 0 static effects, got %+v", staticFx)
+	}
+}
+
+func TestAgenticUISuiteContextQuoteSessionHistoryTestParserAndFileTree(t *testing.T) {
+	// 1. ParseTestRunOutput covers go test, pytest, and vitest outputs.
+	goParsed, ok := chat.ParseTestRunOutput("go test ./...", "--- PASS: TestAlpha (0.01s)\n--- FAIL: TestBeta (0.02s)\n    chat_test.go:42: boom\nFAIL")
+	if !ok || goParsed.Framework != "go test" || goParsed.Passed != 1 || goParsed.Failed != 1 {
+		t.Fatalf("unexpected go test parse: ok=%v parsed=%+v", ok, goParsed)
+	}
+	pyParsed, ok := chat.ParseTestRunOutput("pytest -q", "FAILED tests/test_api.py::test_auth - AssertionError\n=== 2 passed, 1 failed, 1 skipped in 0.84s ===")
+	if !ok || pyParsed.Framework != "pytest" || pyParsed.Passed != 2 || pyParsed.Failed != 1 || pyParsed.Skipped != 1 {
+		t.Fatalf("unexpected pytest parse: ok=%v parsed=%+v", ok, pyParsed)
+	}
+	vtParsed, ok := chat.ParseTestRunOutput("pnpm vitest run", "Tests  1 failed | 4 passed (5)\nFAIL  src/app.test.ts > renders hero")
+	if !ok || vtParsed.Framework != "vitest" || vtParsed.Passed != 4 || vtParsed.Failed != 1 {
+		t.Fatalf("unexpected vitest parse: ok=%v parsed=%+v", ok, vtParsed)
+	}
+
+	// 2. Render ContextQuote, SessionHistory, TestResultCard, and FileChangeTree with zero untracked reads.
+	quoteText := myui.NewSignal("StateFeed delivers 6 immutable slices.")
+	searchSig := myui.NewSignal("")
+	selectedSess := myui.NewSignal("s1")
+	nowMs := int64(1796914800000)
+
+	tester := myui.NewTester(func() {
+		myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+			myui.Dynamic(func() {
+				chat.ContextQuote(design.LightPalette, chat.ContextQuoteProps{
+					Text:    quoteText.Get(),
+					Source:  "Assistant · #4",
+					OnClear: func() { quoteText.Set("") },
+				})
+				chat.SessionHistory(design.LightPalette, chat.SessionHistoryProps{
+					Items: []chat.SessionHistoryItem{
+						{ID: "s1", Title: "Agentic UI Suite", Preview: "Wiring Group 07", UpdatedAtMs: nowMs - 60_000, Working: true},
+						{ID: "s2", Title: "Older Session", Preview: "Archived work", UpdatedAtMs: nowMs - 72*3_600_000},
+					},
+					ActiveID:  selectedSess.Get(),
+					SearchSig: searchSig,
+					NowMs:     nowMs,
+					OnSelect:  func(id string) { selectedSess.Set(id) },
+				})
+			})
+			chat.TestResultCard(goParsed, design.LightPalette)
+			chat.FileChangeTree(design.LightPalette, chat.FileChangeTreeProps{
+				FirstSeq: 100,
+				Open:     true,
+				Items: []chat.FileChangeTreeItem{
+					{Seq: 100, Preview: chat.ToolPreviewData{Kind: chat.ToolPreviewEdit, FilePath: "a.go", Added: 2, Removed: 1}},
+					{Seq: 101, Preview: chat.ToolPreviewData{Kind: chat.ToolPreviewEdit, FilePath: "b.go", Added: 4, Removed: 0}},
+				},
+			})
+		})
+	}, 760, 820)
+	defer tester.Close()
+	tester.Frame()
+
+	if _, ok := tester.Find("chat-quote-text"); !ok {
+		t.Fatalf("expected chat-quote-text mounted")
+	}
+	if err := tester.Click("chat-quote-clear"); err != nil {
+		t.Fatalf("click chat-quote-clear: %v", err)
+	}
+	tester.Frame()
+	if quoteText.Get() != "" {
+		t.Fatalf("expected ContextQuote cleared, got %q", quoteText.Get())
+	}
+	if _, ok := tester.Find("test-results-card"); !ok {
+		t.Fatalf("expected test-results-card mounted")
+	}
+	if !tester.HasText("Edited 2 files") {
+		t.Fatalf("expected FileChangeTree header 'Edited 2 files', got %v", tester.Texts())
+	}
+	if untracked := tester.Untracked(); len(untracked) > 0 {
+		t.Fatalf("expected 0 untracked reads, got %+v", untracked)
+	}
+	if staticFx := tester.StaticEffects(); len(staticFx) > 0 {
+		t.Fatalf("expected 0 static effects, got %+v", staticFx)
+	}
+}

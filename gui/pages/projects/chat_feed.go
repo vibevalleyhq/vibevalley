@@ -221,7 +221,7 @@ func renderChatFeedEmptyState(p design.Palette, s *shell.Shell, pg *Page, repo *
 		repoName = repo.Name
 		branch = repo.Branch
 	}
-	chat.EmptyState(p, chat.EmptyStateProps{
+	chat.WelcomePrompts(p, chat.WelcomePromptsProps{
 		RepoName:     repoName,
 		Branch:       branch,
 		RuntimeLabel: activeRuntime,
@@ -247,6 +247,7 @@ func renderChatFeedStep(
 	lastUserEv *protocol.SessionEvent,
 	turnDurationMs int64,
 	trailing bool,
+	spine chat.TreeSpineProps,
 ) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	switch ev.Type {
@@ -257,13 +258,18 @@ func renderChatFeedStep(
 		renderChatAssistantMessage(p, s, pg, opts, ev, lastUserEv, turnDurationMs, trailing && opts.Working)
 
 	case protocol.SessionEventTypeAssistantThinking:
-		renderThinkingBlock(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], trailing)
+		renderThinkingBlock(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], trailing, spine)
 
 	case protocol.SessionEventTypeToolCall:
-		ActivityWidgets(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], false)
+		ActivityWidgets(p, s, pg, opts, ev, opts.StepDurations[ev.Seq], false, spine)
 
 	case protocol.SessionEventTypeContextCompacted:
-		chat.CompactedMarker(p, ev.Text)
+		chat.CheckpointBar(chat.CheckpointBarProps{
+			Kind:      chat.CheckpointBarCompacted,
+			Title:     locales.ChatContextCompacted(),
+			Summary:   ev.Text,
+			TestLabel: "chat-compacted-marker",
+		}, p)
 
 	case protocol.SessionEventTypeMemoryRecalled:
 		chat.NoticeRow(p, ev.Text)
@@ -344,7 +350,7 @@ func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatF
 		}
 	}
 
-	userRow := chat.UserBubble(p, chat.UserBubbleProps{
+	userRow := chat.MessageBubble(p, chat.MessageBubbleProps{
 		Seq:          ev.Seq,
 		TimeMs:       ev.Time,
 		Text:         ev.Text,
@@ -414,7 +420,7 @@ func renderChatAssistantMessage(
 		}
 	}
 
-	msgEl := chat.AssistantMessage(p, chat.AssistantMessageProps{
+	msgEl := chat.StreamingReply(p, chat.StreamingReplyProps{
 		Seq:            ev.Seq,
 		TimeMs:         ev.Time,
 		Text:           ev.Text,
@@ -500,6 +506,7 @@ func renderThinkingBlock(
 	ev protocol.SessionEvent,
 	durationMs int64,
 	trailing bool,
+	spine chat.TreeSpineProps,
 ) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
 	streaming := trailing && opts.Working
@@ -517,6 +524,7 @@ func renderThinkingBlock(
 		Open:       open,
 		Copied:     opts.CopiedKeys[copyKey],
 		Zh:         zh,
+		Spine:      spine,
 		OnToggle:   func() { pg.toggleChatExpandedKey(s, key) },
 		OnCopy: func(body string) {
 			platform.ClipboardWrite(body)

@@ -1,384 +1,439 @@
 package story
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/blocks"
-	"vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
-	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
 func stories07Agentic() []StorySpec {
 	return []StorySpec{
+		// 1. WelcomePrompts
 		{
-			ID: "agent-thinking", Title: "Agent Thinking", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.AgentThinking",
-			Status: StatusReady, Summary: "Agent reasoning status block supporting 4 modes: wave, spin, stars, and timer.",
-			Keywords: []string{"思考中", "推理", "thinking", "wave", "spin", "stars", "timer"},
-			Snippet:  "chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingWave, Label: \"Reasoning...\", Active: true}, p)",
+			ID: "welcome-prompts", Title: "Welcome Prompts", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.WelcomePrompts",
+			Status: StatusReady, Summary: "Empty conversation landing stage with workspace/branch/model readiness chips and tactile 2-column starter prompt cards.",
+			Keywords: []string{"欢迎页", "空状态", "提示词", "welcome", "prompts", "empty", "starter"},
+			Snippet:  "chat.WelcomePrompts(p, chat.WelcomePromptsProps{RepoName: \"vibevalley\", Branch: \"main\", RuntimeLabel: \"Claude Opus\", StarterCards: cards, OnPickCard: pick})",
 			Knobs: func(k *Knobs) {
-				k.Enum("mode", "Mode", "wave", "wave", "spin", "stars", "timer")
+				k.Bool("branch", "Show Branch", true)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				branchSig := k.Bool("branch", "Show Branch", true)
+				picked := myui.NewSignal("")
+				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(8)).Children(func() {
+					myui.Dynamic(func() {
+						br := ""
+						if branchSig.Get() {
+							br = "feat/agentic-ui-suite"
+							if d == DataWorstCase {
+								br = "feat/extremely-long-branch-name-with-unicode-测试-123456"
+							}
+						}
+						chat.WelcomePrompts(p, chat.WelcomePromptsProps{
+							RepoName:     "vibevalley",
+							Branch:       br,
+							RuntimeLabel: "Claude Opus 4.6",
+							StarterCards: []chat.StarterCard{
+								{Title: "Review staged diff", Prompt: "Review the current uncommitted Git diff and summarize any bugs or risks.", Icon: "diff"},
+								{Title: FixtureTitle(d), Prompt: FixtureSubtitle(d), Icon: "terminal"},
+								{Title: "Explain architecture", Prompt: "Summarize how StateFeed feeds the 3-pane workspace.", Icon: "compass"},
+								{Title: "Write unit tests", Prompt: "Add regression tests for the new context quote flow.", Icon: "check"},
+							},
+							OnPickCard: func(prompt string) { picked.Set(prompt) },
+						})
+					})
+					lastDecision(picked)
+				})
+			},
+		},
+		// 2. MessageBubble
+		{
+			ID: "message-bubble", Title: "Message Bubble", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.MessageBubble",
+			Status: StatusReady, Summary: "User prompt bubble with 1px p.Line border, inline @file/#issue chips, fold toggle for long prompts, and hover action chrome.",
+			Keywords: []string{"用户消息", "气泡", "message", "bubble", "user", "prompt"},
+			Snippet:  "chat.MessageBubble(p, chat.MessageBubbleProps{Seq: 1, Text: prompt, Expanded: exp.Get(), OnToggleFold: toggle, OnCopyText: copy, OnEdit: edit})",
+			Knobs: func(k *Knobs) {
+				k.Bool("expanded", "Expanded", false)
+				k.Bool("copied", "Copied Feedback", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				expSig := k.Bool("expanded", "Expanded", false)
+				copiedSig := k.Bool("copied", "Copied Feedback", false)
+				text := "Please inspect @gui/components/chat/messages.go and fix #128 hover alignment."
+				if d == DataWorstCase {
+					text = FixtureTitle(d) + "\n" + FixtureSubtitle(d) + "\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7\nLine 8\nLine 9"
+				}
+				myui.Dynamic(func() {
+					chat.MessageBubble(p, chat.MessageBubbleProps{
+						Seq:          1,
+						TimeMs:       time.Date(2026, 12, 10, 14, 32, 0, 0, time.UTC).UnixMilli(),
+						Text:         text,
+						Attachments:  []chat.AttachmentView{{ID: "spec.md", Name: "spec.md"}},
+						Expanded:     expSig.Get(),
+						Copied:       copiedSig.Get(),
+						OnToggleFold: func() { expSig.Set(!expSig.Peek()) },
+						OnCopyText:   func() { copiedSig.Set(true) },
+						OnRetry:      func() {},
+						OnEdit:       func() {},
+					})
+				})
+			},
+		},
+		// 3. StreamingReply
+		{
+			ID: "streaming-reply", Title: "Streaming Reply", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.StreamingReply",
+			Status: StatusReady, Summary: "Borderless streaming assistant Markdown reply with calm hover-revealed metadata/actions and pill code-block actions.",
+			Keywords: []string{"助手消息", "流式回复", "streaming", "reply", "assistant", "markdown"},
+			Snippet:  "chat.StreamingReply(p, chat.StreamingReplyProps{Seq: 2, Text: md, Streaming: true, RenderMarkdown: renderMd})",
+			Knobs: func(k *Knobs) {
+				k.Bool("streaming", "Streaming", false)
+				k.Bool("copied", "Copied", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				streamSig := k.Bool("streaming", "Streaming", false)
+				copiedSig := k.Bool("copied", "Copied", false)
+				myui.Dynamic(func() {
+					chat.StreamingReply(p, chat.StreamingReplyProps{
+						Seq:            2,
+						TimeMs:         time.Date(2026, 12, 10, 14, 33, 0, 0, time.UTC).UnixMilli(),
+						Text:           FixtureMarkdown(d),
+						TurnDurationMs: 2400,
+						Streaming:      streamSig.Get(),
+						Copied:         copiedSig.Get(),
+						HasWorkspace:   true,
+						CanRetry:       true,
+						Zh:             false,
+						RenderMarkdown: func(src string, _ bool) {
+							myui.Text(src).Style(style.FontSize(12), style.TextColor(p.Ink), style.Wrap(true))
+						},
+						OnCopy:  func() { copiedSig.Set(true) },
+						OnShare: func() {},
+						OnRetry: func() {},
+					})
+				})
+			},
+		},
+		// 5. ContextQuote
+		{
+			ID: "context-quote", Title: "Context Quote", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.ContextQuote",
+			Status: StatusReady, Summary: "Quoted prose, code, or file-range reference strip with p.Accent left bar, source badge, 2-line preview, and dismiss button.",
+			Keywords: []string{"引用", "上下文", "context", "quote", "reference", "selection"},
+			Snippet:  "chat.ContextQuote(p, chat.ContextQuoteProps{Text: sel, Source: \"Assistant · #4\", OnClear: clear})",
+			Knobs: func(k *Knobs) {
+				k.Bool("code", "Code Font", false)
+				k.Bool("zh", "Chinese UI", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				codeSig := k.Bool("code", "Code Font", false)
+				zhSig := k.Bool("zh", "Chinese UI", false)
+				dismissed := myui.NewSignal("")
+				txt := "StateFeed delivers 6 immutable slices directly to desktop views without duplicating business state."
+				src := "Assistant · #4"
+				if d == DataWorstCase {
+					txt = FixtureTitle(d) + "\n" + FixtureSubtitle(d)
+					src = "gui/pages/projects/very_long_module_name_context_quote.go:112-148"
+				}
+				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+					myui.Dynamic(func() {
+						chat.ContextQuote(p, chat.ContextQuoteProps{
+							Text:    txt,
+							Source:  src,
+							IsCode:  codeSig.Get(),
+							Zh:      zhSig.Get(),
+							OnClear: func() { dismissed.Set("quote cleared") },
+							OnClick: func() { dismissed.Set("jump to source") },
+						})
+					})
+					lastDecision(dismissed)
+				})
+			},
+		},
+		// 6. FollowUpList
+		{
+			ID: "follow-up-list", Title: "Follow-Up List", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.FollowUpList",
+			Status: StatusReady, Summary: "Post-reply follow-up intent pills with hover border and instant draft/send/diff dispatch.",
+			Keywords: []string{"后续建议", "快捷回复", "follow", "up", "next", "steps", "pills"},
+			Snippet:  "chat.FollowUpList(p, chat.FollowUpListProps{Items: suggestions, OnSelect: onPick})",
+			Render: func(p design.Palette, _ *Knobs, d Dataset) {
+				picked := myui.NewSignal("")
+				items := []chat.NextStepSuggestion{
+					{Label: "Run unit tests", Prompt: "go test ./gui/components/chat/...", Action: "send"},
+					{Label: "Inspect diff", Prompt: "Open Changes tab", Action: "diff"},
+					{Label: FixtureShortName(d), Prompt: FixtureSubtitle(d), Action: "draft"},
+				}
+				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+					chat.FollowUpList(p, chat.FollowUpListProps{
+						Items:    items,
+						OnSelect: func(it chat.NextStepSuggestion) { picked.Set(it.Action + ": " + it.Label) },
+					})
+					lastDecision(picked)
+				})
+			},
+		},
+		// 7. SessionHistory
+		{
+			ID: "session-history", Title: "Session History", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.SessionHistory",
+			Status: StatusReady, Summary: "Searchable session history list with Today/Earlier grouping, pulsing p.Water working dot, approval badge, and hover actions.",
+			Keywords: []string{"会话历史", "对话列表", "session", "history", "sidebar", "search"},
+			Snippet:  "chat.SessionHistory(p, chat.SessionHistoryProps{Items: sessions, ActiveID: active.Get(), SearchSig: q, OnSelect: active.Set})",
+			Knobs: func(k *Knobs) {
+				k.Bool("zh", "Chinese UI", false)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				zhSig := k.Bool("zh", "Chinese UI", false)
+				searchSig := myui.NewSignal("")
+				activeSig := myui.NewSignal("sess-1")
+				last := myui.NewSignal("")
+				now := time.Date(2026, 12, 10, 15, 0, 0, 0, time.UTC).UnixMilli()
+				items := []chat.SessionHistoryItem{
+					{ID: "sess-1", Title: "Agentic UI 25-component suite", Preview: "Wiring Process Spine & /story Group 07", Branch: "feat/agentic-ui-suite", UpdatedAtMs: now - 120_000, Working: true, PendingApproval: 1},
+					{ID: "sess-2", Title: FixtureTitle(d), Preview: FixtureSubtitle(d), Branch: "main", UpdatedAtMs: now - 3_600_000},
+					{ID: "sess-3", Title: "Gateway rate limiter cleanup", Preview: "Removed duplicate token bucket config", Branch: "fix/limiter", UpdatedAtMs: now - 48*3_600_000},
+				}
+				myui.Column().Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
+					myui.Dynamic(func() {
+						chat.SessionHistory(p, chat.SessionHistoryProps{
+							Items:     items,
+							ActiveID:  activeSig.Get(),
+							SearchSig: searchSig,
+							NowMs:     now,
+							Zh:        zhSig.Get(),
+							OnSelect:  func(id string) { activeSig.Set(id); last.Set("select " + id) },
+							OnRename:  func(id string) { last.Set("rename " + id) },
+							OnArchive: func(id string) { last.Set("archive " + id) },
+							OnNew:     func() { last.Set("new session") },
+						})
+					})
+					lastDecision(last)
+				})
+			},
+		},
+		// 8. AgentLoading
+		{
+			ID: "agent-loading", Title: "Agent Loading", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.AgentLoading",
+			Status: StatusReady, Summary: "Live agent status indicator with p.Water motion glyphs (wave, spin, stars, infinity, timer), stage badge, tabular clock, and cancel action.",
+			Keywords: []string{"思考中", "加载", "loading", "thinking", "wave", "spin", "stars", "timer"},
+			Snippet:  "chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingWave, Label: \"Streaming patch...\", Stage: \"Step 2/4\", Active: true}, p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("mode", "Mode", "wave", "wave", "spin", "stars", "infinity", "timer")
 				k.Bool("active", "Active Motion", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				modeSig := k.Enum("mode", "Mode", "wave", "wave", "spin", "stars", "timer")
+				modeSig := k.Enum("mode", "Mode", "wave", "wave", "spin", "stars", "infinity", "timer")
 				actSig := k.Bool("active", "Active Motion", true)
 				myui.Dynamic(func() {
-					chat.AgentThinking(chat.AgentThinkingProps{
-						Mode:       chat.ThinkingMode(modeSig.Get()),
+					chat.AgentLoading(chat.AgentLoadingProps{
+						Mode:       chat.AgentLoadingMode(modeSig.Get()),
 						Label:      "Inspecting contract invariants",
+						Stage:      "Tool Call",
 						Detail:     FixtureSubtitle(d),
 						ElapsedSec: 14,
 						Active:     actSig.Get(),
+						OnCancel:   func() {},
 					}, p)
 				})
 			},
 			Variants: []Variant{
 				{Name: "Wave", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingWave, Label: "Wave reasoning", Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingWave, Label: "Wave reasoning", Active: true}, p)
 				}},
 				{Name: "Spin", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingSpin, Label: "Spin reasoning", Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingSpin, Label: "Spin reasoning", Active: true}, p)
 				}},
 				{Name: "Stars", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingStars, Label: "Stars synthesis", Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingStars, Label: "Stars synthesis", Active: true}, p)
 				}},
 				{Name: "Timer", Render: func(p design.Palette, _ *Knobs, _ Dataset) {
-					chat.AgentThinking(chat.AgentThinkingProps{Mode: chat.ThinkingTimer, Label: "Elapsed run", ElapsedSec: 42, Active: true}, p)
+					chat.AgentLoading(chat.AgentLoadingProps{Mode: chat.AgentLoadingTimer, Label: "Elapsed run", ElapsedSec: 42, Active: true}, p)
 				}},
 			},
 		},
+		// 9. ThoughtChain
 		{
-			ID: "composer-loader", Title: "Composer Loader", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.ComposerLoader",
-			Status: StatusReady, Summary: "Inline composer loading/progress strip with stage chip and stop action.",
-			Keywords: []string{"加载条", "生成中", "composer", "loader", "progress"},
-			Snippet:  "chat.ComposerLoader(chat.ComposerLoaderProps{Label: \"Streaming patch...\", Stage: \"Step 2/4\", Progress: 0.5, OnCancel: onStop}, p)",
+			ID: "thought-chain", Title: "Thought Chain", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.ThoughtChain",
+			Status: StatusReady, Summary: "Declarative vertical process-tree container connecting ThinkingBlock, ToolUseBar, and FileChangeTree along the x=11px spine.",
+			Keywords: []string{"思维链", "过程树", "thought", "chain", "spine", "process", "tree"},
+			Snippet:  "chat.ThoughtChain(p, chat.ThoughtChainProps{Items: items})",
 			Knobs: func(k *Knobs) {
-				k.Float("pct", "Progress (%)", 56, 0, 100, 8)
-				k.Bool("indeterminate", "Indeterminate", false)
+				k.Bool("running", "Active Step", false)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				pctSig := k.Float("pct", "Progress (%)", 56, 0, 100, 8)
-				indSig := k.Bool("indeterminate", "Indeterminate", false)
-				lbl := "Generating response…"
-				if d == DataWorstCase {
-					lbl = FixtureTitle(d)
-				}
+				runSig := k.Bool("running", "Active Step", false)
+				openThink := myui.NewSignal(false)
+				openTool := myui.NewSignal(false)
 				myui.Dynamic(func() {
-					chat.ComposerLoader(chat.ComposerLoaderProps{
-						Label:         lbl,
-						Stage:         "Tool Call",
-						Progress:      pctSig.Get() / 100,
-						Indeterminate: indSig.Get(),
-						OnCancel:      func() {},
-					}, p)
+					chat.ThoughtChain(p, chat.ThoughtChainProps{
+						Items: []chat.ThoughtChainItem{
+							{
+								Kind: chat.ThoughtChainThinking,
+								Thinking: &chat.ThinkingBlockProps{
+									Seq:        10,
+									Text:       "Checking how ChatFeed assigns TreeSpineProps across consecutive reasoning and tool steps.",
+									DurationMs: 1800,
+									Open:       openThink.Get(),
+									OnToggle:   func() { openThink.Set(!openThink.Peek()) },
+								},
+							},
+							{
+								Kind: chat.ThoughtChainTool,
+								Tool: &chat.ToolUseBarProps{
+									Seq:          11,
+									Preview:      agentToolPreview("read", d),
+									DurationMs:   420,
+									HasWorkspace: true,
+									Open:         openTool.Get(),
+									OnToggle:     func() { openTool.Set(!openTool.Peek()) },
+								},
+							},
+							{
+								Kind: chat.ThoughtChainTool,
+								Tool: &chat.ToolUseBarProps{
+									Seq:          12,
+									Preview:      agentToolPreview("bash", d),
+									DurationMs:   3100,
+									Running:      runSig.Get(),
+									HasWorkspace: true,
+								},
+							},
+						},
+					})
 				})
 			},
 		},
+		// 10. ThinkingBlock
 		{
-			ID: "web-search-trail", Title: "Web Search Trail", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.WebSearchTrail",
-			Status: StatusReady, Summary: "Agent web-search status header and clickable retrieved source cards.",
-			Keywords: []string{"网页搜索", "来源", "web", "search", "sources", "trail"},
-			Snippet:  "chat.WebSearchTrail(chat.WebSearchTrailProps{Query: \"MyGo signals\", Sources: sources}, p)",
+			ID: "thinking-block", Title: "Thinking Block", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.ThinkingBlock",
+			Status: StatusReady, Summary: "Collapsible reasoning disclosure row with p.Water streaming accent, duration pill, copy button, and optional spine connector.",
+			Keywords: []string{"思考块", "推理", "thinking", "block", "reasoning", "disclosure"},
+			Snippet:  "chat.ThinkingBlock(p, chat.ThinkingBlockProps{Seq: 1, Text: body, DurationMs: 2400, Open: open.Get(), OnToggle: toggle})",
 			Knobs: func(k *Knobs) {
-				k.Bool("searching", "Searching", false)
+				k.Bool("open", "Expanded", true)
+				k.Bool("streaming", "Streaming", false)
+				k.Bool("spine", "Process Spine", true)
 			},
 			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				searchSig := k.Bool("searching", "Searching", false)
-				query := "Agent component catalog & accessibility patterns"
-				if d == DataWorstCase {
-					query = FixtureTitle(d)
-				}
-				sources := []chat.WebSearchSource{
+				openSig := k.Bool("open", "Expanded", true)
+				streamSig := k.Bool("streaming", "Streaming", false)
+				spineSig := k.Bool("spine", "Process Spine", true)
+				copied := myui.NewSignal(false)
+				myui.Dynamic(func() {
+					chat.ThinkingBlock(p, chat.ThinkingBlockProps{
+						Seq:        1,
+						Text:       "1. Read gui/pages/projects/chat_feed.go\n2. Verify TreeSpineProps continuity\n3. " + FixtureSubtitle(d),
+						DurationMs: 3600,
+						Streaming:  streamSig.Get(),
+						Open:       openSig.Get(),
+						Copied:     copied.Get(),
+						Spine:      chat.TreeSpineProps{Enabled: spineSig.Get(), ActiveBranch: streamSig.Get()},
+						OnToggle:   func() { openSig.Set(!openSig.Peek()) },
+						OnCopy:     func(string) { copied.Set(true) },
+					})
+				})
+			},
+		},
+		// 12. FileChangeTree
+		{
+			ID: "file-change-tree", Title: "File Change Tree", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.FileChangeTree",
+			Status: StatusReady, Summary: "Grouped multi-file edit subtree with +added/-removed diff stats, curved Bezier spine branches, and per-file diff expansion.",
+			Keywords: []string{"文件变更", "差异树", "file", "change", "tree", "edit", "diff"},
+			Snippet:  "chat.FileChangeTree(p, chat.FileChangeTreeProps{FirstSeq: 20, Items: edits, Open: true})",
+			Knobs: func(k *Knobs) {
+				k.Bool("open", "Group Expanded", true)
+				k.Bool("spine", "Process Spine", true)
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				openSig := k.Bool("open", "Group Expanded", true)
+				spineSig := k.Bool("spine", "Process Spine", true)
+				openItem := myui.NewSignal(int64(20))
+				myui.Dynamic(func() {
+					openSeq := openItem.Get()
+					items := []chat.FileChangeTreeItem{
+						{Seq: 20, Preview: agentToolPreview("edit", d), DurationMs: 650, Open: openSeq == 20},
+						{
+							Seq: 21, DurationMs: 410, Open: openSeq == 21,
+							Preview: chat.ToolPreviewData{
+								Kind: chat.ToolPreviewEdit, ToolName: "Edit", Title: "Edit", FilePath: "gui/pages/projects/chat_feed.go", Added: 9, Removed: 4,
+								DiffLines: []widgets.DiffLine{
+									{Kind: widgets.DiffRemoved, OldLine: 224, Text: "\tchat.EmptyState(p, chat.EmptyStateProps{"},
+									{Kind: widgets.DiffAdded, NewLine: 224, Text: "\tchat.WelcomePrompts(p, chat.WelcomePromptsProps{"},
+								},
+							},
+						},
+					}
+					chat.FileChangeTree(p, chat.FileChangeTreeProps{
+						FirstSeq:      20,
+						Items:         items,
+						HasWorkspace:  true,
+						Spine:         chat.TreeSpineProps{Enabled: spineSig.Get()},
+						Open:          openSig.Get(),
+						ShowAll:       true,
+						OnToggleGroup: func() { openSig.Set(!openSig.Peek()) },
+						OnToggleItem: func(seq int64) {
+							if openItem.Peek() == seq {
+								openItem.Set(0)
+							} else {
+								openItem.Set(seq)
+							}
+						},
+						OnCopyText: func(string) {},
+						OnOpenFile: func(string) {},
+						OnOpenDiff: func(string) {},
+					})
+				})
+			},
+		},
+		// 13. SearchSourceList
+		{
+			ID: "search-source-list", Title: "Search Source List", Group: GroupAgentic, Ring: 2,
+			GoPath: "gui/components/chat.SearchSourceList",
+			Status: StatusReady, Summary: "Clickable web source cards (domain pill, title, snippet) and grouped workspace code-match cards.",
+			Keywords: []string{"搜索结果", "网页来源", "代码搜索", "search", "source", "list", "grep", "web"},
+			Snippet:  "chat.SearchSourceList(chat.SearchSourceListProps{Query: \"MyGo signals\", Sources: sources, CodeGroups: groups}, p)",
+			Knobs: func(k *Knobs) {
+				k.Enum("mode", "Source Mode", "both", "both", "web", "code")
+			},
+			Render: func(p design.Palette, k *Knobs, d Dataset) {
+				modeSig := k.Enum("mode", "Source Mode", "both", "both", "web", "code")
+				sources := []chat.SearchSourceItem{
 					{Title: "Papertrails Design Tokens", Domain: "vibevalley.dev", Snippet: FixtureSubtitle(d), URL: "https://vibevalley.dev/docs"},
 					{Title: "MyGo Run-Once Reactivity", Domain: "github.com", Snippet: "Fine-grained signals with zero-rebuild layout passes.", URL: "https://github.com/egoist/mygo"},
 				}
-				myui.Dynamic(func() {
-					chat.WebSearchTrail(chat.WebSearchTrailProps{
-						Query:     query,
-						Searching: searchSig.Get(),
-						Sources:   sources,
-						OnOpen:    func(chat.WebSearchSource) {},
-					}, p)
-				})
-			},
-		},
-		{
-			ID: "questionnaire", Title: "Questionnaire", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.Questionnaire",
-			Status: StatusReady, Summary: "Interactive agent clarification card using RadioCard choices and submit/skip actions.",
-			Keywords: []string{"问卷", "澄清", "选择", "questionnaire", "prompt", "clarify"},
-			Snippet:  "chat.Questionnaire(chat.QuestionnaireProps{Title: \"Choose strategy\", Options: opts, Selected: selSig, OnSubmit: onSubmit}, p)",
-			Knobs: func(k *Knobs) {
-				k.Enum("answer", "Selected Answer", "sqlite", "sqlite", "postgres", "memory")
-			},
-			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				ansSig := k.Enum("answer", "Selected Answer", "sqlite", "sqlite", "postgres", "memory")
-				chat.Questionnaire(chat.QuestionnaireProps{
-					Title:  FixtureTitle(d),
-					Prompt: FixtureSubtitle(d),
-					Options: []chat.QuestionOption{
-						{ID: "sqlite", Label: "Embedded SQLite", Desc: "Default zero-CGo local persistence"},
-						{ID: "postgres", Label: "PostgreSQL", Desc: "Multi-writer server backend"},
-						{ID: "memory", Label: "In-Memory Sandbox", Desc: "Ephemeral test fixture store"},
-					},
-					Selected:    ansSig,
-					SubmitLabel: "Continue",
-					OnSubmit:    func(string) {},
-					OnSkip:      func() {},
-				}, p)
-			},
-		},
-		{
-			ID: "composer", Title: "Composer Chrome", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.BranchChip / AttachmentStrip",
-			Status: StatusReady, Summary: "Agent prompt composer branch diff chip and attachment preview strip.",
-			Keywords: []string{"输入框", "对话输入", "composer", "prompt", "branch"},
-			Snippet:  "chat.BranchChip(p, \"feat/story\", 142, 18)",
-			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				branch := "feat/story-workbench"
-				if d == DataWorstCase {
-					branch = "feat/extremely-long-branch-name-with-issue-123456-and-unicode-测试"
+				codeGroups := []chat.SearchMatchGroup{
+					{FilePath: "gui/components/chat/prompts.go", Matches: []chat.SearchMatchLine{{Line: 66, Text: "func PromptDock(p design.Palette, props PromptDockProps) {"}}},
+					{FilePath: "gui/pages/story/registry.go", Matches: []chat.SearchMatchLine{{Line: 134, Text: "stories07Agentic(),"}}},
 				}
-				myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-					chat.BranchChip(p, branch, 142, 18)
-					chat.AttachmentStrip(p, []chat.AttachmentView{
-						{ID: "a1", Name: "architecture.png"},
-						{ID: "a2", Name: "view.go"},
-					}, "", nil, nil)
-				})
-			},
-		},
-		{
-			ID: "assistant-message", Title: "Assistant Message", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.AssistantMessage",
-			Status: StatusReady, Summary: "Borderless assistant Markdown turn with copy, share, and retry chrome.",
-			Keywords: []string{"助手消息", "聊天", "assistant", "message", "chat"},
-			Snippet:  "chat.AssistantMessage(p, chat.AssistantMessageProps{Text: md, Zh: true})",
-			Knobs: func(k *Knobs) {
-				k.Bool("streaming", "Streaming", false)
-			},
-			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				streamSig := k.Bool("streaming", "Streaming", false)
 				myui.Dynamic(func() {
-					chat.AssistantMessage(p, chat.AssistantMessageProps{
-						Seq:            1,
-						Text:           FixtureMarkdown(d),
-						TurnDurationMs: 2400,
-						Streaming:      streamSig.Get(),
-						CanRetry:       true,
-						Zh:             true,
-						RenderMarkdown: func(src string, _ bool) {
-							myui.Text(src).Style(style.FontSize(12), style.TextColor(p.Ink), style.Wrap(true))
-						},
-					})
-				})
-			},
-		},
-		{
-			ID: "task-list", Title: "Floating Task HUD", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.FloatingTaskHud",
-			Status: StatusReady, Summary: "Collapsible agent task radar showing todos, edited files, and telemetry.",
-			Keywords: []string{"任务列表", "进度", "task", "todo", "hud"},
-			Snippet:  "chat.FloatingTaskHud(p, chat.TaskHudProps{Open: true, Todos: todos})",
-			Knobs: func(k *Knobs) {
-				k.Bool("open", "Expanded Card", true)
-				k.Bool("working", "Working Indicator", true)
-			},
-			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				openSig := k.Bool("open", "Expanded Card", true)
-				workSig := k.Bool("working", "Working Indicator", true)
-				myui.Dynamic(func() {
-					chat.FloatingTaskHud(p, chat.TaskHudProps{
-						SessionID: "sess_demo",
-						Open:      openSig.Get(),
-						Working:   workSig.Get(),
-						Zh:        true,
-						Summary: chat.TaskHudSummary{
-							HasContent:       true,
-							HasActiveWork:    true,
-							TodoDone:         2,
-							TodoTotal:        3,
-							TodoPct:          67,
-							TodoActive:       true,
-							RunningSubagents: 1,
-							TotalSubagents:   1,
-						},
-						Todos: &chat.TodoChecklist{
-							DoneCount:       1,
-							InProgressCount: 1,
-							TotalCount:      3,
-							Steps: []chat.TodoItem{
-								{Title: "Wire RouteStory in shell", Status: "done"},
-								{Title: FixtureTitle(d), Status: "in_progress"},
-								{Title: "Run ward guard & doctor", Status: "pending"},
-							},
-						},
-						OnExpand:   func() { openSig.Set(true) },
-						OnCollapse: func() { openSig.Set(false) },
-					})
-				})
-			},
-		},
-		{
-			ID: "tool-call", Title: "Tool Step & Compaction", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.ChildStepRow / CompactedMarker",
-			Status: StatusReady, Summary: "Subagent tool transcript row and context compaction divider.",
-			Keywords: []string{"工具调用", "步骤", "tool", "step", "compacted"},
-			Snippet:  "chat.ChildStepRow(p, chat.ChildStep{StepIndex: 1, Kind: \"tool\", Content: \"go test ./...\"})",
-			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					chat.ChildStepRow(p, chat.ChildStep{
-						StepIndex:    1,
-						Kind:         "tool",
-						Content:      "go test -count=1 ./gui/pages/story/...",
-						HasTokens:    true,
-						InputTokens:  1240,
-						OutputTokens: 380,
-					})
-					chat.ChildStepRow(p, chat.ChildStep{
-						StepIndex: 2,
-						Kind:      "error",
-						Content:   FixtureSubtitle(d),
-						Error:     "exit status 1",
-					})
-					chat.CompactedMarker(p, "Compacted 18 earlier turns (saved 42k tokens)")
-				})
-			},
-		},
-		{
-			ID: "agent-limits-card", Title: "Agent Limits Card", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.AgentLimitsCard",
-			Status: StatusReady, Summary: "Quota and token-budget overview card with semantic Meter bars and reset timestamps.",
-			Keywords: []string{"上下文", "额度", "配额", "token", "telemetry", "limits"},
-			Snippet:  "chat.AgentLimitsCard(chat.AgentLimitsProps{Title: \"Usage & Limits\", PlanLabel: \"Pro\", Items: items}, p)",
-			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				usedTokens := float32(128)
-				if d == DataWorstCase {
-					usedTokens = 196
-				}
-				chat.AgentLimitsCard(chat.AgentLimitsProps{
-					Title:     "Usage & Limits",
-					PlanLabel: "Workspace Pro",
-					Items: []chat.AgentLimitItem{
-						{Label: "Context Window", UsedLabel: "128k / 200k tokens", ResetLabel: "Per session", Used: usedTokens, Limit: 200},
-						{Label: "Daily Tool Calls", UsedLabel: "840 / 1,000 calls", ResetLabel: "Resets in 6h", Used: 840, Limit: 1000, Tone: design.TagToneWarn},
-						{Label: FixtureShortName(d) + " Parallel Agents", UsedLabel: "3 / 8 slots", ResetLabel: "Active now", Used: 3, Limit: 8, Tone: design.TagToneOk},
-					},
-					OnUpgrade: func() {},
-				}, p)
-			},
-		},
-		{
-			ID: "chat-error-banner", Title: "Chat Error & Empty State", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/chat.ErrorBanner / EmptyState",
-			Status: StatusReady, Summary: "Rate-limit / runtime error banner with retry & settings actions.",
-			Keywords: []string{"错误横幅", "重试", "error", "retry", "chat"},
-			Snippet:  "chat.ErrorBanner(p, chat.ErrorBannerProps{Badge: \"429\", Summary: \"Rate limited\", CanRetry: true})",
-			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-					chat.ErrorBanner(p, chat.ErrorBannerProps{
-						Seq:           1,
-						Badge:         "Rate Limit",
-						Summary:       FixtureSubtitle(d),
-						ShowSettings:  true,
-						SettingsLabel: "Settings",
-						CanRetry:      true,
-						RetryLabel:    "Retry",
-						Zh:            true,
-					})
-					chat.EmptyState(p, chat.EmptyStateProps{
-						RepoName:     "vibevalley",
-						Branch:       "main",
-						RuntimeLabel: "Claude Opus",
-						StarterCards: []chat.StarterCard{
-							{Title: "Run checks", Prompt: "Run just check"},
-							{Title: "Review diff", Prompt: "Review staged diff"},
-						},
-					})
-				})
-			},
-		},
-		{
-			ID: "agent-progress", Title: "Trajectory Saturation", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/trajectory.ContextSaturationMeter / CompactResultBanner",
-			Status: StatusConverge, Summary: "Trajectory context fill meter and compaction result summary banner.",
-			Keywords: []string{"轨迹", "饱和度", "trajectory", "saturation", "progress"},
-			Snippet:  "trajectory.ContextSaturationMeter(p, trajectory.ContextSaturationMeterProps{Saturation: sat})",
-			Knobs: func(k *Knobs) {
-				k.Bool("compact", "Compact Mode", false)
-			},
-			Render: func(p design.Palette, k *Knobs, _ Dataset) {
-				cmpSig := k.Bool("compact", "Compact Mode", false)
-				myui.Dynamic(func() {
-					cmp := cmpSig.Get()
-					myui.Column().Style(style.Gap(10), style.Width(style.Percent(100))).Children(func() {
-						trajectory.ContextSaturationMeter(p, trajectory.ContextSaturationMeterProps{
-							Compact: cmp,
-							Saturation: trajectory.ContextSaturation{
-								Used:       148000,
-								Window:     200000,
-								Pct:        74,
-								HasContext: true,
-							},
-						})
-						summaryText := "Preserved active task plan and latest diff context."
-						trajectory.CompactResultBanner(p, trajectory.CompactResultBannerProps{
-							Result: protocol.SessionCompactResult{
-								Id:        "sess_demo",
-								Compacted: true,
-								Summary:   &summaryText,
-							},
-						})
-					})
-				})
-			},
-		},
-		{
-			ID: "project-board", Title: "Acceptance Table", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/board.AcceptanceTable / AcceptanceProgressMark",
-			Status: StatusReady, Summary: "Interactive issue acceptance checklist with pass/fail/NA progress bar.",
-			Keywords: []string{"验收", "看板", "board", "acceptance", "checklist"},
-			Snippet:  "board.AcceptanceTable(p, board.AcceptanceTableProps{Title: \"Acceptance\", Rows: rows})",
-			Render: func(p design.Palette, _ *Knobs, d Dataset) {
-				rows := []board.AcceptanceRow{
-					{ID: "ac1", Title: "RouteStory mounted below Teammates", Result: protocol.AcceptanceResultPass},
-					{ID: "ac2", Title: FixtureTitle(d), Result: protocol.AcceptanceResultPending},
-					{ID: "ac3", Title: "Zero Untracked and StaticEffects in CI", Result: protocol.AcceptanceResultPass},
-				}
-				prog := board.ComputeAcceptanceProgress(rows)
-				myui.Column().Style(style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					board.AcceptanceProgressMark(p, prog)
-					board.AcceptanceTable(p, board.AcceptanceTableProps{
-						Title:    "Story Acceptance",
-						Rows:     rows,
-						Progress: &prog,
-					})
-				})
-			},
-		},
-		{
-			ID: "connection-banner", Title: "Connection Banner", Group: GroupAgentic, Ring: 2,
-			GoPath: "gui/components/blocks.ConnectionBanner",
-			Status: StatusReady, Summary: "Server bridge reconnection and offline warning banner.",
-			Keywords: []string{"断线重连", "连接状态", "connection", "reconnect", "offline"},
-			Snippet:  "blocks.ConnectionBanner(blocks.ConnectionReconnecting, \"Retrying in 3s\", onRetry, \"Retry\", p)",
-			Knobs: func(k *Knobs) {
-				k.Enum("state", "Banner State", "reconnecting", "reconnecting", "failed")
-			},
-			Render: func(p design.Palette, k *Knobs, d Dataset) {
-				stSig := k.Enum("state", "Banner State", "reconnecting", "reconnecting", "failed")
-				myui.Dynamic(func() {
-					st := blocks.ConnectionBannerConnecting
-					if stSig.Get() == "failed" {
-						st = blocks.ConnectionBannerFailed
+					m := modeSig.Get()
+					props := chat.SearchSourceListProps{
+						Query:        "PromptDock",
+						Dir:          "gui/components/chat",
+						Glob:         "*.go",
+						HasWorkspace: true,
+						OnOpenURL:    func(string) {},
+						OnOpenSource: func(chat.SearchSourceItem) {},
+						OnOpenFile:   func(string) {},
 					}
-					blocks.ConnectionBanner(st, FixtureSubtitle(d), func() {}, "Reconnect", p)
+					if m == "both" || m == "web" {
+						props.Sources = sources
+					}
+					if m == "both" || m == "code" {
+						props.CodeGroups = codeGroups
+					}
+					chat.SearchSourceList(props, p)
 				})
 			},
 		},
