@@ -4,17 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // NewID generates a time-sortable UUID v7 string (RFC 9562).
 func NewID() string {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return uuid.NewString()
-	}
-	return id.String()
+	return uuid.NewV7().String()
 }
 
 // PrefixedID generates a random 16-hex-char identifier with an optional prefix (e.g. "iss_...").
@@ -45,7 +40,7 @@ func DerefString(p *string) string {
 
 // NewToken generates a random UUID v4 string.
 func NewToken() string {
-	return uuid.NewString()
+	return uuid.New().String()
 }
 
 type traceIDCtxKey struct{}

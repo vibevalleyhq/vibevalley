@@ -17,7 +17,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // Reason classifies why a vendor HTTP/SSE call failed.
@@ -403,7 +403,7 @@ func SanitizeMultipartHeaderValue(raw string) string {
 
 // BuildMultipart constructs a streaming multipart/form-data reader with sanitized headers.
 func BuildMultipart(parts []MultipartPart) (string, io.Reader) {
-	boundary := "vibevalley-" + strings.ReplaceAll(uuid.NewString(), "-", "")
+	boundary := "vibevalley-" + strings.ReplaceAll(uuid.New().String(), "-", "")
 	readers := make([]io.Reader, 0, len(parts)*3+1)
 	for _, p := range parts {
 		name := SanitizeMultipartHeaderValue(p.Name)

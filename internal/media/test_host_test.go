@@ -12,7 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 
-	"github.com/google/uuid"
+	"uuid"
 )
 
 // ManualClock is a deterministic millisecond clock for offline unit tests.
@@ -161,7 +161,7 @@ func (h *FakeMediaHost) CreateInput(_ context.Context, req MediaInputRequest) (M
 	if err := ValidateDeclared(req); err != nil {
 		return MediaInput{}, err
 	}
-	id := "in_" + uuid.NewString()[:8]
+	id := "in_" + uuid.New().String()[:8]
 	in := MediaInput{
 		ID:        id,
 		Kind:      req.Kind,

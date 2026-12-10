@@ -17,7 +17,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/google/uuid"
+	"uuid"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
@@ -337,7 +337,7 @@ func (c *weixinClient) send(ctx context.Context, keys weixinKeys, to, text, repl
 		Msg: weixinSendMsg{
 			FromUserID:   "",
 			ToUserID:     to,
-			ClientID:     "vibevalley-" + uuid.NewString(),
+			ClientID:     "vibevalley-" + uuid.New().String(),
 			MessageType:  2,
 			MessageState: 2,
 			ItemList: []weixinSendItem{

@@ -2,12 +2,11 @@ package moss
 
 import (
 	"context"
-	"crypto/rand"
-	"encoding/binary"
 	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/pkg/core"
 )
@@ -946,25 +945,7 @@ func (b *DelegationBridge) Close(ctx context.Context) error {
 	return outcome
 }
 
-// newUUIDv7 generates a lowercase RFC 9562 UUIDv7 string using stdlib crypto/rand.
+// newUUIDv7 generates a lowercase RFC 9562 UUIDv7 string using stdlib uuid.
 func newUUIDv7() string {
-	var raw [16]byte
-	ms := uint64(time.Now().UnixMilli())
-	raw[0] = byte(ms >> 40)
-	raw[1] = byte(ms >> 32)
-	raw[2] = byte(ms >> 24)
-	raw[3] = byte(ms >> 16)
-	raw[4] = byte(ms >> 8)
-	raw[5] = byte(ms)
-	_, _ = rand.Read(raw[6:])
-	raw[6] = (raw[6] & 0x0F) | 0x70
-	raw[8] = (raw[8] & 0x3F) | 0x80
-	return fmt.Sprintf(
-		"%08x-%04x-%04x-%04x-%012x",
-		binary.BigEndian.Uint32(raw[0:4]),
-		binary.BigEndian.Uint16(raw[4:6]),
-		binary.BigEndian.Uint16(raw[6:8]),
-		binary.BigEndian.Uint16(raw[8:10]),
-		raw[10:16],
-	)
+	return uuid.NewV7().String()
 }

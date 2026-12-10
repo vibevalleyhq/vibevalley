@@ -11,7 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/google/uuid"
+	"uuid"
 
 	"vibevalley.dev/vibevalley/pkg/oar/core"
 )
@@ -195,7 +195,7 @@ func (r *PiRuntime) Open(ctx context.Context, opts SessionOptions) (Session, err
 	}
 
 	args := buildPiSpawnArgs(opts)
-	sessionID := "pi-" + uuid.NewString()[:8]
+	sessionID := "pi-" + uuid.New().String()[:8]
 	var rec *core.Recorder
 	if opts.RecordTo != "" {
 		if rf, rerr := core.OpenRecordFile(opts.RecordTo); rerr == nil {
