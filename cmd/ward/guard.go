@@ -358,6 +358,8 @@ func checkPackageImports(pkg *packages.Package, modPrefix string, cfg GuardConfi
 			}
 		}
 
+		checkServerSvcIsolation(pkg.PkgPath, rp, impRel, isLocal, report)
+
 		// Headless clients (internal/cli, internal/client) must not import server store.
 		if (isPkgOrSub(rp, "internal/cli") || isPkgOrSub(rp, "internal/client")) &&
 			isLocal && isPkgOrSub(impRel, "internal/store") {

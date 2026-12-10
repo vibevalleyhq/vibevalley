@@ -13,6 +13,8 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
+	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
 )
 
 const (
@@ -50,9 +52,9 @@ type Orchestration struct {
 	issues        *domains.IssueService
 	channels      *domains.ChannelService
 	connector     *domains.ConnectorService
-	crons         *domains.CronService
+	crons         *svccron.Service
 	voice         *domains.VoiceWorkflow
-	game          *domains.GameService
+	game          *svcgame.Service
 	agents        *domains.AgentService
 	notes         *domains.NoteService
 	media         *domains.MediaService
@@ -66,9 +68,9 @@ func StartOrchestration(
 	issues *domains.IssueService,
 	channels *domains.ChannelService,
 	connector *domains.ConnectorService,
-	crons *domains.CronService,
+	crons *svccron.Service,
 	voice *domains.VoiceWorkflow,
-	game *domains.GameService,
+	game *svcgame.Service,
 	agents *domains.AgentService,
 	notes *domains.NoteService,
 	media *domains.MediaService,

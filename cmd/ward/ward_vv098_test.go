@@ -104,6 +104,10 @@ func TestWardGuardClosedBlindSpots(t *testing.T) {
 	mustWrite("kit/sample/sample.go", "package sample\nvar M map[string]any //ward:allow bogus-tag\n")
 	// 3. internal/core using time.Now() and os.ReadFile (core-purity)
 	mustWrite("internal/core/pure.go", "package core\nimport (\n\t\"os\"\n\t\"time\"\n)\nfunc Bad() (int64, []byte) {\n\tb, _ := os.ReadFile(\"x\")\n\treturn time.Now().Unix(), b\n}\n")
+	// 4. L3 service horizontal isolation: svc/a importing sibling svc/b and legacy domains
+	mustWrite("internal/server/domains/dom.go", "package domains\nfunc D() {}\n")
+	mustWrite("internal/server/svc/b/b.go", "package b\nfunc B() {}\n")
+	mustWrite("internal/server/svc/a/a.go", "package a\nimport (\n\t\"example.com/testmod/internal/server/domains\"\n\t\"example.com/testmod/internal/server/svc/b\"\n)\nfunc A() { domains.D(); b.B() }\n")
 
 	cfg := DefaultGuardConfig()
 	cfg.ModulePrefix = "example.com/testmod"
@@ -134,6 +138,12 @@ func TestWardGuardClosedBlindSpots(t *testing.T) {
 	}
 	if !hasRule("core-purity", "os.ReadFile") {
 		t.Fatalf("expected core-purity violation for os.ReadFile in internal/core, got %+v", report.Violations)
+	}
+	if !hasRule("layer-dag", "must not import sibling service") {
+		t.Fatalf("expected layer-dag violation for sibling svc import, got %+v", report.Violations)
+	}
+	if !hasRule("layer-dag", "must not import legacy") {
+		t.Fatalf("expected layer-dag violation for legacy domains import, got %+v", report.Violations)
 	}
 }
 

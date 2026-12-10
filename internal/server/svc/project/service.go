@@ -1,7 +1,12 @@
-package domains
+// Package project implements the isolated single-domain logical Project service.
+// It explicitly depends only on store.KVService, kit/core.Clock, an optional repo-listing
+// seed provider, and a slice-invalidation hook — zero disk/git I/O, zero cross-service imports.
+package project
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"sort"
@@ -9,32 +14,50 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/store"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
 
 const (
-	projectKVNamespace = "project"
-	projectKVKey       = "registry"
+	kvNamespace = "project"
+	kvKey       = "registry"
 )
 
-// ProjectService manages first-class logical Projects decoupled from local Git repositories.
-// A Project holds 0..N attached Repository names and performs zero disk or git I/O on reads.
-type ProjectService struct {
-	mu       sync.RWMutex
-	store    *Store
-	repoSvc  *RepoService
-	projects map[protocol.ProjectId]protocol.Project
-	seeded   bool
+// Deps declares the explicit, immutable dependencies of the Project service.
+type Deps struct {
+	KV         *store.KVService
+	Clock      kitcore.Clock
+	ListRepos  func(ctx context.Context) []protocol.RepoSummary
+	SyncSlices func(ctx context.Context, mask protocol.SliceMask)
 }
 
-// OpenProject creates a ProjectService and loads persisted logical Projects from store.SQL.KV.
-func OpenProject(store *Store, repoSvc *RepoService) *ProjectService {
-	svc := &ProjectService{
-		store:    store,
-		repoSvc:  repoSvc,
-		projects: make(map[protocol.ProjectId]protocol.Project),
+// Service manages first-class logical Projects decoupled from local Git repositories.
+// A Project holds 0..N attached Repository names and performs zero disk or git I/O on reads.
+type Service struct {
+	mu         sync.RWMutex
+	kv         *store.KVService
+	clock      kitcore.Clock
+	listRepos  func(ctx context.Context) []protocol.RepoSummary
+	syncSlices func(ctx context.Context, mask protocol.SliceMask)
+	projects   map[protocol.ProjectId]protocol.Project
+	seeded     bool
+}
+
+// New creates a Project Service and loads persisted logical Projects from store.KVService.
+func New(deps Deps) *Service {
+	clk := deps.Clock
+	if clk == nil {
+		clk = kitcore.SystemClock{}
 	}
-	if store != nil && store.SQL != nil && store.SQL.KV != nil {
-		if raw, ok, err := store.SQL.KV.Get(context.Background(), projectKVNamespace, projectKVKey); err == nil && ok {
+	svc := &Service{
+		kv:         deps.KV,
+		clock:      clk,
+		listRepos:  deps.ListRepos,
+		syncSlices: deps.SyncSlices,
+		projects:   make(map[protocol.ProjectId]protocol.Project),
+	}
+	if svc.kv != nil {
+		if raw, ok, err := svc.kv.Get(context.Background(), kvNamespace, kvKey); err == nil && ok {
 			var list []protocol.Project
 			if json.Unmarshal([]byte(raw), &list) == nil {
 				for _, proj := range list {
@@ -50,8 +73,18 @@ func OpenProject(store *Store, repoSvc *RepoService) *ProjectService {
 	return svc
 }
 
-func (p *ProjectService) persistLocked(ctx context.Context) {
-	if p.store == nil || p.store.SQL == nil || p.store.SQL.KV == nil {
+func (p *Service) nowMS() int64 {
+	return p.clock.Now().UnixMilli()
+}
+
+func (p *Service) notifySessions(ctx context.Context) {
+	if p.syncSlices != nil {
+		p.syncSlices(ctx, protocol.SliceMaskSessions)
+	}
+}
+
+func (p *Service) persistLocked(ctx context.Context) {
+	if p.kv == nil {
 		return
 	}
 	list := p.sortedListLocked()
@@ -59,10 +92,10 @@ func (p *ProjectService) persistLocked(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	_ = p.store.SQL.KV.Put(ctx, projectKVNamespace, projectKVKey, string(raw), p.store.NowMS())
+	_ = p.kv.Put(ctx, kvNamespace, kvKey, string(raw), p.nowMS())
 }
 
-func (p *ProjectService) sortedListLocked() []protocol.Project {
+func (p *Service) sortedListLocked() []protocol.Project {
 	out := make([]protocol.Project, 0, len(p.projects))
 	for _, proj := range p.projects {
 		proj.Repositories = append([]string(nil), proj.Repositories...)
@@ -81,10 +114,10 @@ func normalizeRepositoryNames(raw []string) []string {
 	if len(raw) == 0 {
 		return []string{}
 	}
-	out := make([]string, 0, len(raw))
 	seen := make(map[string]struct{}, len(raw))
-	for _, item := range raw {
-		name := strings.TrimSpace(item)
+	out := make([]string, 0, len(raw))
+	for _, r := range raw {
+		name := strings.TrimSpace(r)
 		if name == "" {
 			continue
 		}
@@ -98,17 +131,16 @@ func normalizeRepositoryNames(raw []string) []string {
 }
 
 // EnsureRepositoryProjects lazily seeds a logical Project for any existing local Repository
-// that is not yet attached to any Project (idempotent, runs at most once per startup unless forced).
-func (p *ProjectService) EnsureRepositoryProjects(ctx context.Context) {
+// that is not yet attached to any Project (idempotent, runs at most once per startup).
+func (p *Service) EnsureRepositoryProjects(ctx context.Context) {
 	p.mu.RLock()
 	alreadySeeded := p.seeded
-	repoSvc := p.repoSvc
 	p.mu.RUnlock()
-	if alreadySeeded || repoSvc == nil {
+	if alreadySeeded || p.listRepos == nil {
 		return
 	}
-	repos := repoSvc.List(ctx)
-	now := p.store.NowMS()
+	repos := p.listRepos(ctx)
+	now := p.nowMS()
 
 	p.mu.Lock()
 	if p.seeded {
@@ -154,7 +186,7 @@ func (p *ProjectService) EnsureRepositoryProjects(ctx context.Context) {
 }
 
 // List returns all logical Projects in deterministic order with zero disk/git I/O once seeded.
-func (p *ProjectService) List(ctx context.Context) []protocol.Project {
+func (p *Service) List(ctx context.Context) []protocol.Project {
 	p.EnsureRepositoryProjects(ctx)
 	p.mu.RLock()
 	defer p.mu.RUnlock()
@@ -162,7 +194,7 @@ func (p *ProjectService) List(ctx context.Context) []protocol.Project {
 }
 
 // Get returns one logical Project by ID.
-func (p *ProjectService) Get(id protocol.ProjectId) (protocol.Project, bool) {
+func (p *Service) Get(id protocol.ProjectId) (protocol.Project, bool) {
 	p.mu.RLock()
 	defer p.mu.RUnlock()
 	proj, ok := p.projects[id]
@@ -174,12 +206,12 @@ func (p *ProjectService) Get(id protocol.ProjectId) (protocol.Project, bool) {
 }
 
 // Create creates a new logical Project (may have 0, 1, or N attached Repositories).
-func (p *ProjectService) Create(ctx context.Context, req protocol.ProjectCreateInput) (protocol.Project, *protocol.ApiError) {
+func (p *Service) Create(ctx context.Context, req protocol.ProjectCreateInput) (protocol.Project, *protocol.ApiError) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "project name is required")
 	}
-	id := NewID("proj")
+	id := newID("proj")
 	if req.Id != nil && strings.TrimSpace(*req.Id) != "" {
 		id = strings.TrimSpace(*req.Id)
 	}
@@ -188,7 +220,9 @@ func (p *ProjectService) Create(ctx context.Context, req protocol.ProjectCreateI
 	if req.DefaultRepository != nil && strings.TrimSpace(*req.DefaultRepository) != "" {
 		v := strings.TrimSpace(*req.DefaultRepository)
 		defRepo = &v
-		repos = normalizeRepositoryNames(append(repos, v))
+		if !slices.Contains(repos, v) {
+			repos = append([]string{v}, repos...)
+		}
 	} else if len(repos) > 0 {
 		v := repos[0]
 		defRepo = &v
@@ -197,7 +231,7 @@ func (p *ProjectService) Create(ctx context.Context, req protocol.ProjectCreateI
 	if req.Description != nil {
 		desc = strings.TrimSpace(*req.Description)
 	}
-	now := p.store.NowMS()
+	now := p.nowMS()
 	proj := protocol.Project{
 		Id:                id,
 		Name:              name,
@@ -217,12 +251,12 @@ func (p *ProjectService) Create(ctx context.Context, req protocol.ProjectCreateI
 	p.persistLocked(ctx)
 	p.mu.Unlock()
 
-	p.store.SyncSlices(ctx, protocol.SliceMaskSessions)
+	p.notifySessions(ctx)
 	return proj, nil
 }
 
 // Update updates a logical Project's metadata or attached Repositories.
-func (p *ProjectService) Update(ctx context.Context, req protocol.ProjectUpdateInput) (protocol.Project, *protocol.ApiError) {
+func (p *Service) Update(ctx context.Context, req protocol.ProjectUpdateInput) (protocol.Project, *protocol.ApiError) {
 	id := strings.TrimSpace(req.Id)
 	if id == "" {
 		return protocol.Project{}, protocol.NewApiError(protocol.BizCodeInvalidInput, "project id is required")
@@ -269,17 +303,17 @@ func (p *ProjectService) Update(ctx context.Context, req protocol.ProjectUpdateI
 	if req.Archived != nil {
 		proj.Archived = *req.Archived
 	}
-	proj.UpdatedAt = p.store.NowMS()
+	proj.UpdatedAt = p.nowMS()
 	p.projects[id] = proj
 	p.persistLocked(ctx)
 	p.mu.Unlock()
 
-	p.store.SyncSlices(ctx, protocol.SliceMaskSessions)
+	p.notifySessions(ctx)
 	return proj, nil
 }
 
 // Delete removes a logical Project without deleting any Repository files on disk.
-func (p *ProjectService) Delete(ctx context.Context, id protocol.ProjectId) *protocol.ApiError {
+func (p *Service) Delete(ctx context.Context, id protocol.ProjectId) *protocol.ApiError {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return protocol.NewApiError(protocol.BizCodeInvalidInput, "project id is required")
@@ -293,60 +327,12 @@ func (p *ProjectService) Delete(ctx context.Context, id protocol.ProjectId) *pro
 	p.persistLocked(ctx)
 	p.mu.Unlock()
 
-	p.store.SyncSlices(ctx, protocol.SliceMaskSessions)
+	p.notifySessions(ctx)
 	return nil
 }
 
-func buildWorkspaceSessionSubject(req protocol.SessionOpenWorkspaceInput) (protocol.SessionSubject, []protocol.ContextRef, *string) {
-	var repositories []string
-	addRepo := func(raw string) {
-		v := strings.TrimSpace(raw)
-		if v == "" || slices.Contains(repositories, v) {
-			return
-		}
-		repositories = append(repositories, v)
-	}
-	for _, r := range req.Repositories {
-		addRepo(r)
-	}
-	if req.Repository != nil {
-		addRepo(*req.Repository)
-	}
-	if req.Repo != nil {
-		addRepo(*req.Repo)
-	}
-	var primaryRepo *string
-	if len(repositories) > 0 {
-		r0 := repositories[0]
-		primaryRepo = &r0
-	}
-
-	var subj protocol.SessionSubject
-	bindings := make([]protocol.ContextRef, 0, len(repositories)+1)
-	if req.ProjectId != nil && strings.TrimSpace(*req.ProjectId) != "" {
-		pid := strings.TrimSpace(*req.ProjectId)
-		subj = protocol.SessionSubjectProject(pid)
-		bindings = append(bindings, protocol.ContextRefProject(pid))
-	} else {
-		repoName := ""
-		if primaryRepo != nil {
-			repoName = *primaryRepo
-		}
-		subj = protocol.SessionSubjectWorkspace(repoName)
-	}
-	for _, r := range repositories {
-		bindings = append(bindings, protocol.ContextRefRepository(r))
-	}
-	return subj, bindings, primaryRepo
-}
-
-func populateSessionProjectView(v *protocol.SessionView, s protocol.Session) {
-	if pid, ok := s.ProjectId(); ok {
-		v.ProjectId = &pid
-	}
-	if repos := s.Repositories(); len(repos) > 0 {
-		v.Repositories = repos
-		r0 := repos[0]
-		v.Repo = &r0
-	}
+func newID(prefix string) string {
+	var buf [8]byte
+	_, _ = rand.Read(buf[:])
+	return prefix + "_" + hex.EncodeToString(buf[:])
 }

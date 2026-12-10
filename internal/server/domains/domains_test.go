@@ -1,11 +1,9 @@
 package domains
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"image"
 	"image/color"
 	"image/png"
@@ -22,12 +20,10 @@ import (
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/feed"
-	"vibevalley.dev/vibevalley/internal/server/gateway"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
-	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
 
 type testEnv struct {
@@ -42,14 +38,10 @@ type testEnv struct {
 	issue     *IssueService
 	channel   *ChannelService
 	connector *ConnectorService
-	cron      *CronService
 	voice     *VoiceWorkflow
-	game      *GameService
 	agent     *AgentService
 	media     *MediaService
 	note      *NoteService
-	mcp       *McpService
-	debug     *DebugService
 	syncMu    sync.Mutex
 	synced    protocol.SliceMask
 }
@@ -175,18 +167,13 @@ func newTestEnv(t *testing.T) *testEnv {
 		connector.Close()
 		wxMock.Close()
 	})
-	cron := OpenCron(ctx, st)
 	voice := OpenVoice(st, setting, servertest.NewFakeVoicePort())
-	game := OpenGame(ctx, st)
 	agent := OpenAgent(ctx, st, setting, servertest.NewFakeRuntime("deterministic assistant reply 1", "deterministic assistant reply 2"))
 	media := OpenMedia(ctx, st)
 	noteSvc := OpenNote(ctx, st)
 	noteSvc.SetIssueService(issue)
 	issue.SetRepoService(repo)
 	media.SetNoteService(noteSvc)
-	mcp := NewMcpService(issue, channel, noteSvc, agent)
-	mcp.SetSettingService(setting)
-	debug := NewDebugService(st, true, "dev", sqlSvc.Path(), st.NowMS())
 
 	env := &testEnv{
 		ctx:       ctx,
@@ -200,14 +187,10 @@ func newTestEnv(t *testing.T) *testEnv {
 		issue:     issue,
 		channel:   channel,
 		connector: connector,
-		cron:      cron,
 		voice:     voice,
-		game:      game,
 		agent:     agent,
 		media:     media,
 		note:      noteSvc,
-		mcp:       mcp,
-		debug:     debug,
 	}
 	st.Feed.BindFlusher(func(_ context.Context, mask protocol.SliceMask) {
 		env.syncMu.Lock()
@@ -297,10 +280,11 @@ func TestRepoService(t *testing.T) {
 	}
 }
 
-func TestIssueAndGameServices(t *testing.T) {
+func TestIssueServiceLifecycle(t *testing.T) {
 	env := newTestEnv(t)
-	env.issue.SetOnDone(func(ctx context.Context, iss protocol.Issue) {
-		env.game.AwardCoins(ctx, 25, 10, "issue_done")
+	var onDoneCount int
+	env.issue.SetOnDone(func(_ context.Context, _ protocol.Issue) {
+		onDoneCount++
 	})
 
 	created, apiErr := env.issue.Create(env.ctx, protocol.IssueRequest{
@@ -342,13 +326,8 @@ func TestIssueAndGameServices(t *testing.T) {
 	if apiErr != nil || len(tl.Milestones) < 2 {
 		t.Fatalf("expected >= 2 timeline milestones (opened + status_changed), got len=%d err=%v", len(tl.Milestones), apiErr)
 	}
-	farm := env.store.Feed.Farm()
-	if farm == nil {
-		t.Fatalf("expected FarmSlice published")
-	}
-	shop := env.game.ShopList()
-	if shop.Coins < 25 {
-		t.Fatalf("expected awarded coins >= 25, got %d", shop.Coins)
+	if onDoneCount != 1 {
+		t.Fatalf("expected onDone callback fired once, got %d", onDoneCount)
 	}
 }
 
@@ -403,33 +382,8 @@ func TestChannelAndConnectorServices(t *testing.T) {
 	}
 }
 
-func TestCronAndVoiceServices(t *testing.T) {
+func TestVoiceWorkflowService(t *testing.T) {
 	env := newTestEnv(t)
-
-	created, apiErr := env.cron.Create(env.ctx, protocol.CronRequest{
-		Name: "Daily standup",
-		Text: "Summarize open issues",
-		When: protocol.CronWhen{
-			Kind:  protocol.CronWhenKindEvery,
-			Every: &protocol.CronWhenEvery{Minutes: 30},
-		},
-	})
-	if apiErr != nil {
-		t.Fatalf("cron create: %v", apiErr)
-	}
-	if len(env.cron.List(env.ctx)) != 1 {
-		t.Fatalf("expected 1 cron")
-	}
-	off := false
-	if apiErr := env.cron.Update(env.ctx, protocol.CronUpdateInput{Id: created.Id, Enabled: &off}); apiErr != nil {
-		t.Fatalf("cron update: %v", apiErr)
-	}
-	if _, apiErr := env.cron.PreviewDelete(env.ctx, created.Id); apiErr != nil {
-		t.Fatalf("cron preview delete: %v", apiErr)
-	}
-	if apiErr := env.cron.Delete(env.ctx, created.Id); apiErr != nil {
-		t.Fatalf("cron delete: %v", apiErr)
-	}
 
 	if apiErr := env.voice.Start(env.ctx, "orchestrator"); apiErr != nil {
 		t.Fatalf("voice start: %v", apiErr)
@@ -864,221 +818,18 @@ func TestNoteService(t *testing.T) {
 	}
 }
 
-func TestMcpService(t *testing.T) {
-	env := newTestEnv(t)
-
-	// 1. initialize (default legacy 2025-06-18, explicit stateless 2026-07-28, and 2025-03-26 negotiation)
-	r := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`)
-	if r.Status != http.StatusOK || r.ProtocolVersion != oarmcp.ProtocolLegacy || !strings.Contains(r.Body, `"vibevalley"`) {
-		t.Fatalf("initialize reply unexpected: %+v", r)
-	}
-	rStateless := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":14,"method":"initialize","params":{"protocolVersion":"2026-07-28"}}`)
-	if rStateless.Status != http.StatusOK || rStateless.ProtocolVersion != oarmcp.ProtocolStateless {
-		t.Fatalf("stateless initialize negotiation unexpected: %+v", rStateless)
-	}
-	rLegacy := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":10,"method":"initialize","params":{"protocolVersion":"2025-03-26"}}`)
-	if rLegacy.Status != http.StatusOK || rLegacy.ProtocolVersion != "2025-03-26" {
-		t.Fatalf("legacy initialize negotiation unexpected: %+v", rLegacy)
-	}
-
-	// 2. notification -> 202 Accepted
-	notif := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-	if notif.Status != http.StatusAccepted || notif.Body != "" {
-		t.Fatalf("notification reply unexpected: %+v", notif)
-	}
-
-	// 3. SEP-2575 server/discover + SEP-2640 skills/list & skills/get
-	disc := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":11,"method":"server/discover","params":{}}`)
-	if disc.Status != http.StatusOK || !strings.Contains(disc.Body, `"supportedProtocolVersions"`) {
-		t.Fatalf("server/discover unexpected: %+v", disc)
-	}
-	skList := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":12,"method":"skills/list","params":{}}`)
-	if skList.Status != http.StatusOK || !strings.Contains(skList.Body, `"skill://note/doc"`) {
-		t.Fatalf("skills/list missing skill://note/doc: %+v", skList)
-	}
-	skGet := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":13,"method":"skills/get","params":{"uri":"skill://note/doc"}}`)
-	if skGet.Status != http.StatusOK || !strings.Contains(skGet.Body, `"SKILL.md"`) && !strings.Contains(skGet.Body, `"content"`) {
-		t.Fatalf("skills/get unexpected: %+v", skGet)
-	}
-
-	// 4. tools/list -> all 7 original tools + expanded issue/note/channel/resource tools
-	tl := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
-	for _, tool := range []string{
-		"issue_list", "issue_create", "issue_review", "issue_timeline", "issue_diff", "issue_digest",
-		"note_list", "note_create", "note_read", "note_doc_view", "note_doc_append_block",
-		"channel_list", "channel_send", "agent_list", "session_list", "resource_read",
-	} {
-		if !strings.Contains(tl.Body, `"`+tool+`"`) {
-			t.Fatalf("tools/list missing %q: %s", tool, tl.Body)
-		}
-	}
-
-	// 5. tools/call: issue_create, issue_review, issue_timeline, issue_digest, note_create, note_doc_view, channel_send
-	callIssue := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_create","arguments":{"title":"Created via MCP"}}}`)
-	if callIssue.Status != http.StatusOK || !strings.Contains(callIssue.Body, "Created via MCP") {
-		t.Fatalf("issue_create via MCP failed: %+v", callIssue)
-	}
-	issuesAfter := env.issue.List(env.ctx, protocol.IssueFilter{})
-	var createdIssueID string
-	for _, it := range issuesAfter {
-		if it.Title == "Created via MCP" {
-			createdIssueID = it.Id
-			break
-		}
-	}
-	if createdIssueID == "" {
-		t.Fatalf("expected Created via MCP issue persisted")
-	}
-
-	revCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"issue_review","arguments":{"id":"`+createdIssueID+`","pass":true}}}`)
-	if revCall.Status != http.StatusOK || !strings.Contains(revCall.Body, `\"done\"`) {
-		t.Fatalf("issue_review via MCP failed: %+v", revCall)
-	}
-	tlCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"issue_timeline","arguments":{"id":"`+createdIssueID+`"}}}`)
-	if tlCall.Status != http.StatusOK || !strings.Contains(tlCall.Body, `\"milestones\"`) {
-		t.Fatalf("issue_timeline via MCP failed: %+v", tlCall)
-	}
-	digCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"issue_digest","arguments":{}}}`)
-	if digCall.Status != http.StatusOK || !strings.Contains(digCall.Body, `\"progress\"`) {
-		t.Fatalf("issue_digest via MCP failed: %+v", digCall)
-	}
-
-	callNote := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"note_create","arguments":{"title":"MCP Note","markdown":"# Hi"}}}`)
-	if callNote.Status != http.StatusOK || !strings.Contains(callNote.Body, "MCP Note") {
-		t.Fatalf("note_create via MCP failed: %+v", callNote)
-	}
-	notesList, _ := env.note.List(env.ctx, protocol.NoteListRequest{})
-	if len(notesList) == 0 {
-		t.Fatalf("expected created MCP Note")
-	}
-	noteID := string(notesList[0].ID)
-	docViewCall := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"note_doc_view","arguments":{"id":"`+noteID+`"}}}`)
-	if docViewCall.Status != http.StatusOK || !strings.Contains(docViewCall.Body, `\"blocks\"`) {
-		t.Fatalf("note_doc_view via MCP failed: %+v", docViewCall)
-	}
-
-	callChat := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"channel_send","arguments":{"id":"general","text":"Hello from MCP"}}}`)
-	if callChat.Status != http.StatusOK || !strings.Contains(callChat.Body, "Hello from MCP") {
-		t.Fatalf("channel_send via MCP failed: %+v", callChat)
-	}
-
-	// 6. resources/list, resources/templates/list, resources/read (vv://, vibevalley://, skill://)
-	tmplList := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":60,"method":"resources/templates/list","params":{}}`)
-	if tmplList.Status != http.StatusOK || !strings.Contains(tmplList.Body, `vibevalley://note/{id}`) {
-		t.Fatalf("resources/templates/list unexpected: %+v", tmplList)
-	}
-	for _, resURI := range []string{
-		"vv://issues",
-		"vv://issue/" + createdIssueID,
-		"vv://note/" + noteID,
-		"vibevalley://note/" + noteID,
-		"skill://note/doc",
-	} {
-		rr := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":61,"method":"resources/read","params":{"uri":"`+resURI+`"}}`)
-		if rr.Status != http.StatusOK || strings.Contains(rr.Body, `"error"`) {
-			t.Fatalf("resources/read %s failed: %+v", resURI, rr)
-		}
-	}
-
-	// 7. Secret scrubbing across tool & resource results
-	secretKey := "sk-mcp-scrub-secret-token-xyz"
-	_, _ = env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Secret holder " + secretKey})
-	scrubIssue := env.mcp.HandleHTTP(env.ctx, nil, secretKey, `{"jsonrpc":"2.0","id":70,"method":"tools/call","params":{"name":"issue_list","arguments":{"closed":true}}}`)
-	if strings.Contains(scrubIssue.Body, secretKey) || !strings.Contains(scrubIssue.Body, "[REDACTED]") {
-		t.Fatalf("expected bearer token scrubbed from MCP tool output: %s", scrubIssue.Body)
-	}
-
-	// 8. Batch request + parse error -32700 + unknown method -32601
-	batch := env.mcp.HandleHTTP(env.ctx, nil, "", `[{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"issue_list","arguments":{}}},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":"b","method":"resources/list"}]`)
-	var batchResp []oarmcp.RpcResponse
-	if err := json.Unmarshal([]byte(batch.Body), &batchResp); err != nil || len(batchResp) != 2 {
-		t.Fatalf("batch response invalid: len=%d err=%v body=%s", len(batchResp), err, batch.Body)
-	}
-	parseErr := env.mcp.HandleHTTP(env.ctx, nil, "", `{broken json`)
-	if !strings.Contains(parseErr.Body, `-32700`) {
-		t.Fatalf("expected -32700 parse error, got: %s", parseErr.Body)
-	}
-	unknownMethod := env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":9,"method":"does/notExist"}`)
-	if !strings.Contains(unknownMethod.Body, `-32601`) {
-		t.Fatalf("expected -32601 method not found, got: %s", unknownMethod.Body)
-	}
-}
-
-func TestDebugBundleAndSQLRemoteStore(t *testing.T) {
-	env := newTestEnv(t)
-
-	// Persist a secret key in settings.json, then verify debug bundle NEVER leaks it
-	secret := "sk-super-secret-value-never-leak-987654"
-	if _, apiErr := env.setting.Update(protocol.SettingsUpdate{DeepseekApiKey: &secret}); apiErr != nil {
-		t.Fatalf("setting update: %v", apiErr)
-	}
-	bundle, apiErr := env.debug.BundleExport(env.ctx)
-	if apiErr != nil {
-		t.Fatalf("bundle export: %v", apiErr)
-	}
-	zr, err := zip.OpenReader(bundle.Path)
-	if err != nil {
-		t.Fatalf("open debug zip: %v", err)
-	}
-	defer zr.Close()
-	if len(zr.File) == 0 {
-		t.Fatalf("empty debug bundle zip")
-	}
-	for _, f := range zr.File {
-		rc, err := f.Open()
-		if err != nil {
-			t.Fatalf("open zip entry %s: %v", f.Name, err)
-		}
-		data, _ := io.ReadAll(rc)
-		_ = rc.Close()
-		if strings.Contains(string(data), secret) {
-			t.Fatalf("secret leaked in debug bundle entry %s", f.Name)
-		}
-	}
-
-	// SQLRemoteStore round-trip
-	rs := NewSQLRemoteStore(env.sqlSvc.Remote, env.sqlSvc.KV)
-	if err := rs.SaveConfig(env.ctx, gateway.RemoteConfig{Enabled: true, SigningKey: []byte("sign-secret-0123456789abcdef0123")}); err != nil {
-		t.Fatalf("save remote config: %v", err)
-	}
-	cfg, err := rs.GetConfig(env.ctx)
-	if err != nil || !cfg.Enabled {
-		t.Fatalf("get remote config: %+v err=%v", cfg, err)
-	}
-	rec := gateway.RemoteDeviceRecord{
-		ID:          "dev_1",
-		Name:        "Lucas iPhone",
-		Platform:    protocol.RemotePlatformIos,
-		Scope:       string(gateway.RemoteScopeClient),
-		TokenHash:   "hash_abc123",
-		CreatedAtMS: env.store.NowMS(),
-		ExpiresAtMS: env.store.NowMS() + 86400_000,
-	}
-	if err := rs.UpsertDevice(env.ctx, rec); err != nil {
-		t.Fatalf("upsert device: %v", err)
-	}
-	found, ok, err := rs.FindByTokenHash(env.ctx, "hash_abc123")
-	if err != nil || !ok || found.ID != "dev_1" {
-		t.Fatalf("find by token hash: found=%+v ok=%v err=%v", found, ok, err)
-	}
-	if revoked, err := rs.RevokeDevice(env.ctx, "dev_1", env.store.NowMS()); err != nil || !revoked {
-		t.Fatalf("revoke device: revoked=%v err=%v", revoked, err)
-	}
-}
-
 func TestConcurrentDomainsRace(t *testing.T) {
 	env := newTestEnv(t)
 
 	var wg sync.WaitGroup
-	for i := range 6 {
+	for range 6 {
 		wg.Add(1)
-		go func(idx int) {
+		go func() {
 			defer wg.Done()
 			_, _ = env.issue.Create(env.ctx, protocol.IssueRequest{Title: "Concurrent issue"})
 			_, _ = env.channel.Send(env.ctx, protocol.SayRequest{Id: "general", Text: "Concurrent ping"})
 			_, _ = env.note.Create(env.ctx, protocol.NoteRequest{Title: "Concurrent note", NoteType: protocol.NoteTypeDoc})
-			_ = env.mcp.HandleHTTP(env.ctx, nil, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-		}(i)
+		}()
 	}
 	wg.Wait()
 

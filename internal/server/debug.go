@@ -1,4 +1,4 @@
-package domains
+package server
 
 import (
 	"archive/zip"
@@ -14,6 +14,7 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/env"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
@@ -32,7 +33,7 @@ type DebugSources struct {
 // invoke observation, trajectory inspection, and redacted debug-bundle-*.zip export.
 type DebugService struct {
 	mu          sync.RWMutex
-	store       *Store
+	store       *domains.Store
 	enabled     bool
 	channel     string
 	dbPath      string
@@ -44,8 +45,8 @@ type DebugService struct {
 	sources     DebugSources
 }
 
-// NewDebugService creates a DebugService gated by enabled.
-func NewDebugService(store *Store, enabled bool, channel, dbPath string, bootMS int64) *DebugService {
+// NewDebugService creates a DebugService gated by enabled with immutable live collectors.
+func NewDebugService(store *domains.Store, enabled bool, channel, dbPath string, bootMS int64, sources DebugSources) *DebugService {
 	return &DebugService{
 		store:   store,
 		enabled: enabled,
@@ -53,14 +54,8 @@ func NewDebugService(store *Store, enabled bool, channel, dbPath string, bootMS 
 		dbPath:  dbPath,
 		bootMS:  bootMS,
 		events:  make([]protocol.DebugTimelineEvent, 0, 64),
+		sources: sources,
 	}
-}
-
-// SetSources wires live snapshot collectors.
-func (d *DebugService) SetSources(src DebugSources) {
-	d.mu.Lock()
-	d.sources = src
-	d.mu.Unlock()
 }
 
 // Enabled reports whether DevTools diagnostics are enabled.
@@ -109,7 +104,7 @@ func (d *DebugService) OnCallEnd(caller gateway.CallerContext, op string, bizCod
 		Time:       d.store.NowMS(),
 		Lane:       protocol.DebugTimelineLaneBridgeRpc,
 		Kind:       op,
-		TraceId:    strPtr(caller.TraceID),
+		TraceId:    optionalStr(caller.TraceID),
 		DurationUs: &dur,
 		Summary:    fmt.Sprintf("%s -> bizCode=%d (%dus)", op, bizCode, durationUS),
 		Slow:       &slow,
@@ -391,4 +386,11 @@ func RedactText(in string) (string, uint32) {
 		return "[REDACTED]"
 	})
 	return out, count
+}
+
+func optionalStr(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
 }

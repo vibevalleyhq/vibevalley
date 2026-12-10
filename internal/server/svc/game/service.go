@@ -1,4 +1,7 @@
-package domains
+// Package game implements the isolated single-domain farm/ledger/shop service.
+// It explicitly depends only on store.KVService, kit/core.Clock, and feed.StateFeed —
+// zero cross-service imports, zero filesystem/network I/O.
+package game
 
 import (
 	"context"
@@ -8,7 +11,18 @@ import (
 	"sync"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/feed"
+	"vibevalley.dev/vibevalley/internal/store"
+	kitcore "vibevalley.dev/vibevalley/kit/core"
 )
+
+// Deps declares the explicit, immutable dependencies of the Game service.
+type Deps struct {
+	KV      *store.KVService
+	Clock   kitcore.Clock
+	Feed    *feed.StateFeed
+	NextSeq func() int64
+}
 
 type gameLedger struct {
 	Coins       int64                           `json:"coins"`
@@ -21,11 +35,14 @@ type gameLedger struct {
 	Decorations []protocol.YardDecoration       `json:"decorations"`
 }
 
-// GameService manages farm plays, coin ledger, shop purchases, and FarmSlice projections.
-// Persists its ledger transactionally in storesql `domain_kv` (namespace "game", key "ledger").
-type GameService struct {
+// Service manages farm plays, coin ledger, shop purchases, and FarmSlice publishing.
+// Persists its ledger transactionally in `domain_kv` (namespace "game", key "ledger").
+type Service struct {
 	mu       sync.Mutex
-	store    *Store
+	kv       *store.KVService
+	clock    kitcore.Clock
+	feed     *feed.StateFeed
+	nextSeq  func() int64
 	ledger   gameLedger
 	rev      uint64
 	catalog  []protocol.ShopItem
@@ -33,10 +50,21 @@ type GameService struct {
 	savedRev uint64
 }
 
-// OpenGame initializes the farm ledger from storesql `domain_kv` (or defaults) and publishes FarmSlice.
-func OpenGame(ctx context.Context, store *Store) *GameService {
-	g := &GameService{
-		store: store,
+// Open initializes the farm ledger from store.KVService (or defaults) and publishes FarmSlice.
+func Open(ctx context.Context, deps Deps) *Service {
+	clk := deps.Clock
+	if clk == nil {
+		clk = kitcore.SystemClock{}
+	}
+	nextSeq := deps.NextSeq
+	if nextSeq == nil && deps.Feed != nil {
+		nextSeq = deps.Feed.NextSeq
+	}
+	g := &Service{
+		kv:      deps.KV,
+		clock:   clk,
+		feed:    deps.Feed,
+		nextSeq: nextSeq,
 		ledger: gameLedger{
 			Coins:  100,
 			Counts: map[string]int64{},
@@ -44,8 +72,8 @@ func OpenGame(ctx context.Context, store *Store) *GameService {
 		},
 		catalog: defaultShopCatalog(),
 	}
-	if store != nil && store.SQL != nil && store.SQL.KV != nil {
-		if raw, ok, err := store.SQL.KV.Get(ctx, "game", "ledger"); err == nil && ok {
+	if g.kv != nil {
+		if raw, ok, err := g.kv.Get(ctx, "game", "ledger"); err == nil && ok {
 			var loaded gameLedger
 			if err := json.Unmarshal([]byte(raw), &loaded); err == nil {
 				if loaded.Counts == nil {
@@ -61,8 +89,12 @@ func OpenGame(ctx context.Context, store *Store) *GameService {
 	g.mu.Lock()
 	frame := g.buildFrameLocked()
 	g.mu.Unlock()
-	g.publishFrame(ctx, frame)
+	g.publishFrame(frame)
 	return g
+}
+
+func (g *Service) nowMS() int64 {
+	return g.clock.Now().UnixMilli()
 }
 
 func defaultShopCatalog() []protocol.ShopItem {
@@ -100,15 +132,15 @@ func defaultShopCatalog() []protocol.ShopItem {
 	}
 }
 
-func (g *GameService) saveSnapshot(rev uint64, snap gameLedger) {
+func (g *Service) saveSnapshot(rev uint64, snap gameLedger) {
 	g.saveMu.Lock()
 	defer g.saveMu.Unlock()
 	if rev < g.savedRev {
 		return
 	}
-	if g.store != nil && g.store.SQL != nil && g.store.SQL.KV != nil {
+	if g.kv != nil {
 		if raw, err := json.Marshal(snap); err == nil {
-			_ = g.store.SQL.KV.Put(context.Background(), "game", "ledger", string(raw), g.store.NowMS())
+			_ = g.kv.Put(context.Background(), "game", "ledger", string(raw), g.nowMS())
 		}
 	}
 	g.savedRev = rev
@@ -131,7 +163,7 @@ func cloneSessionPlay(p protocol.SessionPlay) protocol.SessionPlay {
 	}
 }
 
-func (g *GameService) cloneLedgerLocked() gameLedger {
+func (g *Service) cloneLedgerLocked() gameLedger {
 	plays := make(map[string]protocol.SessionPlay, len(g.ledger.Plays))
 	for sid, p := range g.ledger.Plays {
 		plays[sid] = cloneSessionPlay(p)
@@ -149,14 +181,14 @@ func (g *GameService) cloneLedgerLocked() gameLedger {
 }
 
 // ShopList returns the current FarmShopView.
-func (g *GameService) ShopList() protocol.FarmShopView {
+func (g *Service) ShopList() protocol.FarmShopView {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	return g.shopViewLocked()
 }
 
 // ShopBuy purchases a catalog item if affordable and not yet owned.
-func (g *GameService) ShopBuy(ctx context.Context, req protocol.ShopPurchaseRequest) (protocol.FarmShopView, *protocol.ApiError) {
+func (g *Service) ShopBuy(_ context.Context, req protocol.ShopPurchaseRequest) (protocol.FarmShopView, *protocol.ApiError) {
 	g.mu.Lock()
 	var item *protocol.ShopItem
 	for i := range g.catalog {
@@ -198,12 +230,12 @@ func (g *GameService) ShopBuy(ctx context.Context, req protocol.ShopPurchaseRequ
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.publishFrame(ctx, frame)
+	g.publishFrame(frame)
 	return view, nil
 }
 
 // AwardCoins grants coins/XP (e.g. when an issue completes) and updates FarmSlice.
-func (g *GameService) AwardCoins(ctx context.Context, coins, xp int64, counterKey string) {
+func (g *Service) AwardCoins(_ context.Context, coins, xp int64, counterKey string) {
 	g.mu.Lock()
 	g.ledger.Coins += coins
 	g.ledger.XP += xp
@@ -217,11 +249,11 @@ func (g *GameService) AwardCoins(ctx context.Context, coins, xp int64, counterKe
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.publishFrame(ctx, frame)
+	g.publishFrame(frame)
 }
 
 // RecordPlay updates a session's farm play state and publishes FarmSlice.
-func (g *GameService) RecordPlay(ctx context.Context, sessionID string, action protocol.SessionAction, label string) {
+func (g *Service) RecordPlay(_ context.Context, sessionID string, action protocol.SessionAction, label string) {
 	g.mu.Lock()
 	play := g.ledger.Plays[sessionID]
 	if play.Counts == nil {
@@ -230,7 +262,7 @@ func (g *GameService) RecordPlay(ctx context.Context, sessionID string, action p
 	play.ToolsThisRun++
 	play.Counts[string(action)]++
 	play.History = append(play.History, protocol.PlayAction{
-		At:     g.store.NowMS(),
+		At:     g.nowMS(),
 		Action: action,
 		Label:  label,
 	})
@@ -245,10 +277,10 @@ func (g *GameService) RecordPlay(ctx context.Context, sessionID string, action p
 	g.mu.Unlock()
 
 	g.saveSnapshot(rev, snap)
-	g.publishFrame(ctx, frame)
+	g.publishFrame(frame)
 }
 
-func (g *GameService) shopViewLocked() protocol.FarmShopView {
+func (g *Service) shopViewLocked() protocol.FarmShopView {
 	ownedSet := make(map[string]bool, len(g.ledger.Purchased))
 	for _, id := range g.ledger.Purchased {
 		ownedSet[id] = true
@@ -258,7 +290,7 @@ func (g *GameService) shopViewLocked() protocol.FarmShopView {
 		it.Owned = ownedSet[it.Id]
 		items[i] = it
 	}
-	day := g.store.Clock.Now().UTC().Format("2006-01-02")
+	day := g.clock.Now().UTC().Format("2006-01-02")
 	return protocol.FarmShopView{
 		Coins: g.ledger.Coins,
 		Items: items,
@@ -280,7 +312,7 @@ func (g *GameService) shopViewLocked() protocol.FarmShopView {
 	}
 }
 
-func (g *GameService) progressLocked() protocol.Progress {
+func (g *Service) progressLocked() protocol.Progress {
 	return protocol.Progress{
 		Coins:      g.ledger.Coins,
 		Streak:     g.ledger.Streak,
@@ -290,7 +322,7 @@ func (g *GameService) progressLocked() protocol.Progress {
 	}
 }
 
-func (g *GameService) buildFrameLocked() protocol.FarmFrame {
+func (g *Service) buildFrameLocked() protocol.FarmFrame {
 	level := g.ledger.XP/100 + 1
 	xp := g.ledger.XP % 100
 	plays := make(map[string]protocol.SessionPlayView, len(g.ledger.Plays))
@@ -332,14 +364,19 @@ func (g *GameService) buildFrameLocked() protocol.FarmFrame {
 }
 
 // PublishFarm projects the current farm ledger snapshot into StateFeed's FarmSlice.
-func (g *GameService) PublishFarm(ctx context.Context) {
+func (g *Service) PublishFarm(_ context.Context) {
 	g.mu.Lock()
 	frame := g.buildFrameLocked()
 	g.mu.Unlock()
-	g.publishFrame(ctx, frame)
+	g.publishFrame(frame)
 }
 
-func (g *GameService) publishFrame(ctx context.Context, frame protocol.FarmFrame) {
-	frame.Seq = g.store.NextSliceSeq()
-	g.store.Feed.PublishFarm(frame)
+func (g *Service) publishFrame(frame protocol.FarmFrame) {
+	if g.feed == nil {
+		return
+	}
+	if g.nextSeq != nil {
+		frame.Seq = g.nextSeq()
+	}
+	g.feed.PublishFarm(frame)
 }

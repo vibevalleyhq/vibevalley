@@ -1,4 +1,4 @@
-package domains
+package server
 
 import (
 	"context"
@@ -6,10 +6,10 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
-	"sync"
 
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
 	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
@@ -19,41 +19,44 @@ var (
 	_ oarmcp.McpHandler = (*McpService)(nil)
 )
 
+// McpDeps declares the explicit, immutable L4 adapter dependencies for McpService.
+type McpDeps struct {
+	Version  string
+	Issues   *domains.IssueService
+	Channels *domains.ChannelService
+	Notes    *domains.NoteService
+	Agents   *domains.AgentService
+	Setting  *domains.SettingService
+}
+
 // McpService implements the stateless Streamable HTTP JSON-RPC 2.0 MCP server (POST /mcp)
 // on top of kit/oar/mcp (SEP-2575, SEP-2640 skills, SEP-2243 protocol header validation,
 // typed tools, live vv:// + vibevalley:// resources, and secret scrubbing).
 type McpService struct {
 	oarmcp.BaseMcpHandler
-	mu       sync.RWMutex
-	issues   *IssueService
-	channels *ChannelService
-	notes    *NoteService
-	agents   *AgentService
-	setting  *SettingService
+	issues   *domains.IssueService
+	channels *domains.ChannelService
+	notes    *domains.NoteService
+	agents   *domains.AgentService
+	setting  *domains.SettingService
 }
 
-// NewMcpService creates an McpService wired to the live domain services and embedded skill catalog.
-func NewMcpService(issues *IssueService, channels *ChannelService, notes *NoteService, agents *AgentService) *McpService {
-	ver := "1.0.0"
-	if issues != nil && issues.store != nil && strings.TrimSpace(issues.store.Version) != "" {
-		ver = issues.store.Version
+// NewMcpService creates an McpService wired to live services and embedded skill catalog.
+func NewMcpService(deps McpDeps) *McpService {
+	ver := strings.TrimSpace(deps.Version)
+	if ver == "" {
+		ver = "1.0.0"
 	}
 	svc := &McpService{
-		issues:   issues,
-		channels: channels,
-		notes:    notes,
-		agents:   agents,
+		issues:   deps.Issues,
+		channels: deps.Channels,
+		notes:    deps.Notes,
+		agents:   deps.Agents,
+		setting:  deps.Setting,
 	}
 	svc.Info = oarmcp.NewServerInfo("vibevalley", ver)
 	svc.SkillCatalog = buildEmbeddedMcpSkillCatalog()
 	return svc
-}
-
-// SetSettingService attaches SettingService so tool and resource responses scrub configured secrets.
-func (m *McpService) SetSettingService(setting *SettingService) {
-	m.mu.Lock()
-	m.setting = setting
-	m.mu.Unlock()
 }
 
 func buildEmbeddedMcpSkillCatalog() *oarmcp.SkillCatalog {
@@ -135,9 +138,7 @@ func (m *McpService) secretValues(reqCtx *oarmcp.RequestContext) []string {
 	if reqCtx != nil && strings.TrimSpace(reqCtx.BearerToken) != "" {
 		out = append(out, strings.TrimSpace(reqCtx.BearerToken))
 	}
-	m.mu.RLock()
 	st := m.setting
-	m.mu.RUnlock()
 	if st != nil {
 		if k := strings.TrimSpace(st.EffectiveDeepSeekKey()); k != "" {
 			out = append(out, k)
@@ -366,7 +367,7 @@ func buildMcpDocBlock(in mcpNoteAppendBlockArgs) (protocol.DocBlock, error) {
 	if strings.TrimSpace(string(in.ID)) == "" {
 		return protocol.DocBlock{}, fmt.Errorf("note id is required")
 	}
-	blk := protocol.DocBlock{ID: NewID("blk")}
+	blk := protocol.DocBlock{ID: domains.NewID("blk")}
 	switch strings.TrimSpace(in.Kind) {
 	case "", "prose", "paragraph":
 		blk.Kind = protocol.BlockKind{

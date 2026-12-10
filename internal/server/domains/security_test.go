@@ -2,9 +2,6 @@ package domains
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,37 +9,7 @@ import (
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
-	oarmcp "vibevalley.dev/vibevalley/kit/oar/mcp"
 )
-
-func TestMCPBatchSizeCapped(t *testing.T) {
-	env := newTestEnv(t)
-
-	makeBatch := func(n int) string {
-		items := make([]string, n)
-		for i := range n {
-			items[i] = fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"ping"}`, i+1)
-		}
-		return "[" + strings.Join(items, ",") + "]"
-	}
-
-	okReply := env.mcp.HandleHTTP(env.ctx, nil, "", makeBatch(maxMCPBatchSize))
-	if okReply.Status != http.StatusOK {
-		t.Fatalf("expected 200 for batch of %d, got %d: %s", maxMCPBatchSize, okReply.Status, okReply.Body)
-	}
-
-	overReply := env.mcp.HandleHTTP(env.ctx, nil, "", makeBatch(maxMCPBatchSize+1))
-	if overReply.Status != http.StatusBadRequest {
-		t.Fatalf("expected 400 for batch of %d, got %d: %s", maxMCPBatchSize+1, overReply.Status, overReply.Body)
-	}
-	var rpcResp oarmcp.RpcResponse
-	if err := json.Unmarshal([]byte(overReply.Body), &rpcResp); err != nil {
-		t.Fatalf("unmarshal error response: %v (%s)", err, overReply.Body)
-	}
-	if rpcResp.Error == nil || rpcResp.Error.Code != oarmcp.ErrInvalidRequest {
-		t.Fatalf("expected JSON-RPC -32600 invalid request, got %+v", rpcResp.Error)
-	}
-}
 
 func TestRepoServicePathTraversalAndMountValidation(t *testing.T) {
 	env := newTestEnv(t)

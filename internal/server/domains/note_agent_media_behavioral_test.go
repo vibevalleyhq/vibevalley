@@ -10,7 +10,6 @@ import (
 
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/server/gateway"
 )
 
 func TestNoteDocAppendBlockAndReadContent(t *testing.T) {
@@ -434,29 +433,6 @@ func TestRepoValidateRejectsInvalidNameAndDuplicateCreate(t *testing.T) {
 	}
 }
 
-func TestCronCreateRejectsEmptyAndTogglesEnabled(t *testing.T) {
-	env := newTestEnv(t)
-	if _, err := env.cron.Create(env.ctx, protocol.CronRequest{Name: "  ", Text: "run"}); err == nil {
-		t.Fatalf("blank cron name should fail")
-	}
-	c, err := env.cron.Create(env.ctx, protocol.CronRequest{
-		Name: "Hourly check",
-		Text: "Ping status",
-		When: protocol.CronWhen{Kind: protocol.CronWhenKindEvery, Every: &protocol.CronWhenEvery{Minutes: 60}},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	off := false
-	if err := env.cron.Update(env.ctx, protocol.CronUpdateInput{Id: c.Id, Enabled: &off}); err != nil {
-		t.Fatalf("Cron.Update failed: %v", err)
-	}
-	list := env.cron.List(env.ctx)
-	if len(list) != 1 || list[0].Enabled {
-		t.Fatalf("cron list mismatch: %+v", list)
-	}
-}
-
 func TestSettingValidateAndProviderConnectionList(t *testing.T) {
 	env := newTestEnv(t)
 	zh := protocol.LocaleZh
@@ -488,33 +464,6 @@ func TestConnectorVerifyAndListStatuses(t *testing.T) {
 	if _, err := env.connector.Verify(env.ctx, protocol.ConnectorVerifyInput{Id: string(protocol.ConnectorIDWeixin), Code: "123456"}); err != nil {
 		t.Fatalf("Connector.Verify with code failed: %v", err)
 	}
-}
-
-func TestGameShopBuyDeductsCoinsAndRecordsPlay(t *testing.T) {
-	env := newTestEnv(t)
-	env.game.AwardCoins(env.ctx, 500, 50, "bonus")
-	before := env.game.ShopList()
-	if len(before.Items) == 0 {
-		t.Fatalf("expected shop items")
-	}
-	var target protocol.ShopItem
-	for _, it := range before.Items {
-		if !it.Owned && it.Price <= before.Coins {
-			target = it
-			break
-		}
-	}
-	if target.Id == "" {
-		t.Fatalf("no purchasable shop item found in %+v", before.Items)
-	}
-	after, err := env.game.ShopBuy(env.ctx, protocol.ShopPurchaseRequest{Id: target.Id})
-	if err != nil {
-		t.Fatalf("ShopBuy failed: %v", err)
-	}
-	if after.Coins != before.Coins-target.Price {
-		t.Fatalf("coins = %d, want %d", after.Coins, before.Coins-target.Price)
-	}
-	env.game.RecordPlay(env.ctx, "sess_play", protocol.SessionActionRunCommand, "Running tests")
 }
 
 func TestVoiceWorkflowStopIdleAndDoubleStart(t *testing.T) {
@@ -619,38 +568,5 @@ func TestMediaJobPreviewReleaseAndAttachmentImportPath(t *testing.T) {
 	prev, err := env.media.JobPreviewRelease(env.ctx, job.Id)
 	if err != nil || len(prev.Does) == 0 {
 		t.Fatalf("JobPreviewRelease failed: %+v err=%v", prev, err)
-	}
-}
-
-func TestDebugSnapshotTimelineOverrideAndTrajectoryExport(t *testing.T) {
-	env := newTestEnv(t)
-	env.debug.OnCallEnd(gateway.LocalOwnerContext(), "issue.list", 0, 1250)
-	env.debug.OnCallEnd(gateway.LocalOwnerContext(), "channel.send", 400, 3200)
-
-	snap, err := env.debug.Snapshot(env.ctx)
-	if err != nil || snap.Overview.Version == "" {
-		t.Fatalf("Debug.Snapshot failed: %+v err=%v", snap, err)
-	}
-	page, err := env.debug.TimelineList(protocol.DebugTimelineQuery{})
-	if err != nil || len(page.Events) < 2 {
-		t.Fatalf("TimelineList expected >= 2 events, got %+v err=%v", page, err)
-	}
-	filter := "issue."
-	cfg, err := env.debug.OverrideSet(protocol.DebugOverrideConfig{
-		RpcDelayMs:   25,
-		TargetFilter: &filter,
-	})
-	if err != nil || cfg.RpcDelayMs != 25 {
-		t.Fatalf("OverrideSet failed: %+v err=%v", cfg, err)
-	}
-	if env.debug.DelayMS("issue.list") != 25 || env.debug.DelayMS("note.list") != 0 {
-		t.Fatalf("DelayMS filter mismatch: issue=%d note=%d", env.debug.DelayMS("issue.list"), env.debug.DelayMS("note.list"))
-	}
-	if err := env.debug.TimelineClear(); err != nil {
-		t.Fatalf("TimelineClear failed: %v", err)
-	}
-	after, _ := env.debug.TimelineList(protocol.DebugTimelineQuery{})
-	if len(after.Events) != 0 {
-		t.Fatalf("expected 0 events after TimelineClear, got %d", len(after.Events))
 	}
 }

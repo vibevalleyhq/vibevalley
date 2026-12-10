@@ -13,6 +13,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/domains"
 	"vibevalley.dev/vibevalley/internal/server/feed"
 	"vibevalley.dev/vibevalley/internal/server/gateway"
+	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
+	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
 )
 
 type routerDeps struct {
@@ -21,14 +24,14 @@ type routerDeps struct {
 	setting   *domains.SettingService
 	provider  *domains.ProviderService
 	repo      *domains.RepoService
-	project   *domains.ProjectService
+	project   *svcproject.Service
 	issue     *domains.IssueService
 	channel   *domains.ChannelService
 	connector *domains.ConnectorService
-	cron      *domains.CronService
+	cron      *svccron.Service
 	voice     *domains.VoiceWorkflow
-	game      *domains.GameService
-	debug     *domains.DebugService
+	game      *svcgame.Service
+	debug     *DebugService
 	agent     *domains.AgentService
 	note      *domains.NoteService
 	media     *domains.MediaService

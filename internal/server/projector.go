@@ -6,21 +6,24 @@ import (
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/domains"
+	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
+	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
 )
 
 type projectorDeps struct {
 	store     *domains.Store
 	issues    *domains.IssueService
 	repos     *domains.RepoService
-	projects  *domains.ProjectService
+	projects  *svcproject.Service
 	channels  *domains.ChannelService
 	users     *domains.UserService
 	connector *domains.ConnectorService
 	voice     *domains.VoiceWorkflow
-	crons     *domains.CronService
+	crons     *svccron.Service
 	media     *domains.MediaService
 	agents    *domains.AgentService
-	game      *domains.GameService
+	game      *svcgame.Service
 }
 
 // Projector is the L4 single-source-of-truth read-model projector for all 6 StateFeed slices.
@@ -162,7 +165,7 @@ func (p *Projector) publishOps(ctx context.Context) {
 		views = make([]protocol.CronView, 0, len(items))
 		now := p.d.store.NowMS()
 		for _, it := range items {
-			views = append(views, domains.CronView(it, now))
+			views = append(views, svccron.View(it, now))
 		}
 	} else {
 		views = []protocol.CronView{}

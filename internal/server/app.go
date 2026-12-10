@@ -14,6 +14,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/server/runtimebridge"
 	"vibevalley.dev/vibevalley/internal/server/servertest"
 	"vibevalley.dev/vibevalley/internal/server/storage"
+	svccron "vibevalley.dev/vibevalley/internal/server/svc/cron"
+	svcgame "vibevalley.dev/vibevalley/internal/server/svc/game"
+	svcproject "vibevalley.dev/vibevalley/internal/server/svc/project"
 	"vibevalley.dev/vibevalley/internal/store"
 	"vibevalley.dev/vibevalley/kit/core"
 )
@@ -179,7 +182,12 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	settingSvc := domains.OpenSetting(store, cfg.DeepSeekAPIKey.Expose(), ghTok, string(backend.Kind()))
 	providerSvc := domains.NewProviderService(settingSvc)
 	repoSvc := domains.OpenRepo(store, settingSvc)
-	projectSvc := domains.OpenProject(store, repoSvc)
+	projectSvc := svcproject.New(svcproject.Deps{
+		KV:         sqlSvc.KV,
+		Clock:      clock,
+		ListRepos:  repoSvc.List,
+		SyncSlices: store.SyncSlices,
+	})
 	userSvc, err := domains.OpenUser(ctx, store, cfg.TeamMode, cfg.Channel)
 	if err != nil {
 		_ = tasks.Shutdown(2 * time.Second)
@@ -203,8 +211,17 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	}
 	connectorSvc := domains.OpenConnectorWithOptions(ctx, store, connOpts)
 	connectorSvc.SetOutboxSettingsProvider(settingSvc.ConnectorOutboxSettings)
-	cronSvc := domains.OpenCron(ctx, store)
-	gameSvc := domains.OpenGame(ctx, store)
+	cronSvc := svccron.New(svccron.Deps{
+		Repo:       sqlSvc.Cron,
+		Clock:      clock,
+		SyncSlices: store.SyncSlices,
+	})
+	gameSvc := svcgame.Open(ctx, svcgame.Deps{
+		KV:      sqlSvc.KV,
+		Clock:   clock,
+		Feed:    stateFeed,
+		NextSeq: store.NextSliceSeq,
+	})
 
 	voicePort := overrides.VoicePort
 	if voicePort == nil && cfg.FakeMode {
@@ -269,8 +286,14 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		}
 		return out
 	})
-	mcpSvc := domains.NewMcpService(issueSvc, channelSvc, noteSvc, agentSvc)
-	mcpSvc.SetSettingService(settingSvc)
+	mcpSvc := NewMcpService(McpDeps{
+		Version:  cfg.Version,
+		Issues:   issueSvc,
+		Channels: channelSvc,
+		Notes:    noteSvc,
+		Agents:   agentSvc,
+		Setting:  settingSvc,
+	})
 
 	projector := newProjector(projectorDeps{
 		store:     store,
@@ -305,8 +328,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 	projector.Flush(ctx, protocol.SliceMaskAll)
 
 	bootMS := time.Since(bootStarted).Milliseconds()
-	debugSvc := domains.NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS)
-	debugSvc.SetSources(domains.DebugSources{
+	debugSvc := NewDebugService(store, cfg.DebugEnabled, cfg.Channel, dbPath, bootMS, DebugSources{
 		Counts: func(c context.Context) protocol.DebugStateCounts {
 			cnt := func(tbl string) uint32 {
 				n, _ := sqlSvc.Database.TableCount(c, tbl)
@@ -358,7 +380,7 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		},
 	})
 
-	remoteStore := domains.NewSQLRemoteStore(sqlSvc.Remote, sqlSvc.KV)
+	remoteStore := NewSQLRemoteStore(sqlSvc.Remote, sqlSvc.KV)
 	remoteMgr := gateway.NewRemoteManager(clock, remoteStore, nil, gateway.GatewayPorts{}, cfg.Version)
 
 	ports := gateway.GatewayPorts{
