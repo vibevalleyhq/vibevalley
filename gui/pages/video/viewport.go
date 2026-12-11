@@ -21,7 +21,7 @@ const (
 )
 
 // ComputePictureRect computes the fitted, filled, or scaled+panned picture rectangle
-// inside container, preserving the film's aspect ratio (1:1 port of Dolly viewport.rs).
+// inside container, preserving the film's aspect ratio (1:1 port of Motion viewport.rs).
 func ComputePictureRect(container myui.Rect, aspectW, aspectH float32, zoomMode string, panX, panY float32) myui.Rect {
 	cw := max(float32(1), container.W)
 	ch := max(float32(1), container.H)
@@ -94,7 +94,7 @@ func isFullPageOutlineNode(n motion.OutlineItem, pageW, pageH float64) bool {
 }
 
 // HitTestOutlineNode picks the smallest-area visible non-full-page node containing (pageX, pageY),
-// tie-breaking by deepest depth (1:1 port of Dolly viewport.rs hit_test_nodes).
+// tie-breaking by deepest depth (1:1 port of Motion viewport.rs hit_test_nodes).
 func HitTestOutlineNode(rows []motion.OutlineItem, pageW, pageH, pageX, pageY float64) *motion.OutlineItem {
 	var best *motion.OutlineItem
 	bestArea := math.Inf(1)
@@ -154,7 +154,7 @@ func paintViewportTag(p *myui.Painter, text string, x, y float32, bg, fg style.C
 	p.Text(layout, x+5, y+2.5, fg)
 }
 
-func activeOutlineItems(proj *dollyCatalogEntry, tEval float64) []motion.OutlineItem {
+func activeOutlineItems(proj *motionCatalogEntry, tEval float64) []motion.OutlineItem {
 	if proj == nil || proj.Motion == nil {
 		return nil
 	}
@@ -165,7 +165,7 @@ func renderStudioViewport(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
-	proj *dollyCatalogEntry,
+	proj *motionCatalogEntry,
 	playing bool,
 	currentTime float64,
 	zoomMode string,
@@ -190,7 +190,7 @@ func renderStudioViewport(
 	outlineW, outlineH := bundleStageDims(proj)
 
 	myui.Box().
-		Label("video-dolly-stage-frame").
+		Label("video-motion-stage-frame").
 		Style(
 			style.Grow(1),
 			style.MinHeight(0),
@@ -337,7 +337,7 @@ func renderStudioViewport(
 			}
 		}).
 		Children(func() {
-			widgets.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+			widgets.MotionHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
 				lastContainer = viewport
 				var tEval float64
 				if playing {

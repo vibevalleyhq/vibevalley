@@ -72,7 +72,7 @@ func (st *Page) RepaintPlayhead() {
 
 // AdvancePlaybackTick advances the active film clock monotonically on each vsync frame using
 // wall-clock delta gently phase-locked (PLL) to CoreAudio position to eliminate 20Hz audio buffer judder.
-func (st *Page) AdvancePlaybackTick(s *shell.Shell, proj *dollyCatalogEntry) (tEval float64, stillPlaying bool) {
+func (st *Page) AdvancePlaybackTick(s *shell.Shell, proj *motionCatalogEntry) (tEval float64, stillPlaying bool) {
 	st.mu.Lock()
 	if !st.Playing || st.scrubbing || proj == nil {
 		tEval = st.CurrentTime
@@ -161,7 +161,7 @@ func (st *Page) AdvancePlaybackTick(s *shell.Shell, proj *dollyCatalogEntry) (tE
 
 // seekLive updates CurrentTime and directly repaints the Stage, Timeline, and Timecode
 // without rebuilding the Studio widget tree during interactive scrubbing.
-func (st *Page) seekLive(s *shell.Shell, proj *dollyCatalogEntry, nextSecs float64, dragging bool) {
+func (st *Page) seekLive(s *shell.Shell, proj *motionCatalogEntry, nextSecs float64, dragging bool) {
 	dur := math.Max(1.0, proj.DurationSecs)
 	clamped := math.Max(0, math.Min(dur, nextSecs))
 	now := time.Now()
@@ -199,11 +199,11 @@ func (st *Page) seekLive(s *shell.Shell, proj *dollyCatalogEntry, nextSecs float
 	}
 }
 
-func (st *Page) seekTo(s *shell.Shell, proj *dollyCatalogEntry, nextSecs float64) {
+func (st *Page) seekTo(s *shell.Shell, proj *motionCatalogEntry, nextSecs float64) {
 	st.seekLive(s, proj, nextSecs, false)
 }
 
-func (st *Page) seekRelativeFrames(s *shell.Shell, proj *dollyCatalogEntry, delta int) {
+func (st *Page) seekRelativeFrames(s *shell.Shell, proj *motionCatalogEntry, delta int) {
 	fps := max(1, proj.FPS)
 	st.mu.Lock()
 	cur := st.CurrentTime
@@ -311,7 +311,7 @@ func (st *Page) OpenAdjacentProject(s *shell.Shell, delta int) {
 }
 
 // ZoomTimelineAnchored zooms the timeline by factor while pinning anchorSecs at its current screen X.
-func (st *Page) ZoomTimelineAnchored(s *shell.Shell, proj *dollyCatalogEntry, factor, anchorSecs float64, trackWidthPx float32) {
+func (st *Page) ZoomTimelineAnchored(s *shell.Shell, proj *motionCatalogEntry, factor, anchorSecs float64, trackWidthPx float32) {
 	st.mu.Lock()
 	prevZoom := st.TimelineZoom
 	if prevZoom <= 0 {

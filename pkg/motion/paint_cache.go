@@ -63,7 +63,7 @@ func hasCJKRunes(s string) bool {
 }
 
 func (p *Project) shapeTextCached(painter *ui.Painter, s, fam string, fs float32, fw int, maxW float32) *cachedTextLayout {
-	registerDollyBuiltinFonts()
+	registerMotionBuiltinFonts()
 	if hasCJKRunes(s) {
 		isLatinOnly := fam == "" || fam == "Inter" || fam == "Figtree" || fam == "Sora" ||
 			fam == "JetBrains Mono" || fam == "Georgia" || fam == "Caveat" || fam == "Comic Neue" ||

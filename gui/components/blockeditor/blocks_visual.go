@@ -581,7 +581,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 	}
 	ms := blk.Kind.MotionScene
 	showScript := myui.NewSignal(false)
-	title := locales.NotesDollyMotionBlock()
+	title := locales.NotesMotionBlock()
 	if ms.Title != nil && strings.TrimSpace(*ms.Title) != "" {
 		title = strings.TrimSpace(*ms.Title)
 	}
@@ -626,7 +626,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 				).
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						design.Tag("Dolly", design.TagToneInfo, p)
+						design.Tag("Motion", design.TagToneInfo, p)
 						myui.Text(title).Style(
 							design.FontSans(),
 							style.FontSize(12.5),
@@ -642,7 +642,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 						}
 					})
 					design.ActionButton("Script", design.ButtonSecondary, p).
-						Label("dolly-toggle-"+blk.ID).
+						Label("motion-toggle-"+blk.ID).
 						Style(style.Height(22), style.PaddingX(8)).
 						OnClick(func() { showScript.Set(!showScript.Peek()) })
 				})
@@ -668,7 +668,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 							})
 						return
 					}
-					msg := locales.NotesDolly2dStage()
+					msg := locales.NotesMotionStage()
 					if compileErr != nil {
 						msg = compileErr.Error()
 					}

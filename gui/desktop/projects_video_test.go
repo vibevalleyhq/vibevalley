@@ -459,32 +459,24 @@ func writeSyntheticTestFilmBundle(t *testing.T, name string) string {
 	if err := os.MkdirAll(bdir, 0o755); err != nil {
 		t.Fatalf("mkdir motion project: %v", err)
 	}
-	tsx := fmt.Sprintf(`import { makeProject } from "vv:motion"
-import { scene2d, Rect, Txt } from "vv:motion/2d"
+	tsx := fmt.Sprintf(`import { defineMotion, scene, Box, Text } from "vv:motion"
 
-const scIntro = scene2d({ name: "Intro" }, ({ view, timeline }) => {
-  view.add(
-    <Rect id="pill" x={40} y={30} width={200} height={60} radius={16} fill="#2ac2a5" opacity={1.0} />,
-    <Txt id="metric" x={40} y={110} text="1,284" fontSize={42} fill="#ffffff" />
-  )
-  timeline.wait(20.0)
-})
+const scIntro = scene("Intro", { duration: 20.0 }, () => (
+  <Box dir="col" gap={16} align="center" justify="center">
+    <Box id="pill" w={200} h={60} radius={16} fill="#2ac2a5" opacity={1.0} />
+    <Text id="metric" size={42} color="#ffffff">1,284</Text>
+  </Box>
+))
 
-const scMain = scene2d({ name: "Main Stage" }, ({ view, timeline }) => {
-  view.add(
-    <Rect id="pill" x={40} y={30} width={600} height={300} radius={16} fill="#2ac2a5" opacity={1.0} />
-  )
-  timeline.wait(35.0)
-})
+const scMain = scene("Main Stage", { duration: 35.0 }, () => (
+  <Box id="pill" w={600} h={300} radius={16} fill="#2ac2a5" opacity={1.0} />
+))
 
-const scOutro = scene2d({ name: "Outro" }, ({ view, timeline }) => {
-  view.add(
-    <Rect id="outro-card" x={40} y={30} width={500} height={240} fill="#7c5cff" />
-  )
-  timeline.wait(20.0)
-})
+const scOutro = scene("Outro", { duration: 20.0 }, () => (
+  <Box id="outro-card" w={500} h={240} fill="#7c5cff" />
+))
 
-export default makeProject({
+export default defineMotion({
   title: %q,
   width: 1280,
   height: 720,
@@ -500,7 +492,7 @@ export default makeProject({
 	return root
 }
 
-func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
+func TestVideoViewMotionGalleryAndStudio(t *testing.T) {
 	filmRoot := writeSyntheticTestFilmBundle(t, "TestSampleFilm")
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
 	wb.Video.LoadLibraryDirs(filmRoot)
@@ -515,14 +507,14 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 	tester.Type("TestSample")
 	tester.Frame()
 
-	// Open TestSampleFilm into interactive Dolly Studio.
+	// Open TestSampleFilm into interactive Motion Studio.
 	if err := tester.Click("video-card-TestSampleFilm"); err != nil {
 		t.Fatalf("open TestSampleFilm studio card: %v", err)
 	}
 	tester.Frame()
 	saveTestPNG(t, tester, "video-studio-light.png")
 
-	// Exercise Dolly Studio playback, stepping, scene seek, rate, loop, zoom, export menu, and overlays.
+	// Exercise Motion Studio playback, stepping, scene seek, rate, loop, zoom, export menu, and overlays.
 	for _, label := range []string{
 		"video-play-btn",
 		"video-play-btn", // pause back
@@ -534,12 +526,12 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 		"video-zoom-cycle",
 		"video-toggle-boxes",
 		"video-toggle-safe",
-		"Dolly Script",
+		"Motion Script",
 		"video-eval-script",
-		"Dolly Activity",
+		"Motion Activity",
 		"video-export-menu-btn",
 		"video-export-svg",
-		"Dolly Inspector",
+		"Motion Inspector",
 	} {
 		if err := tester.Click(label); err != nil {
 			t.Fatalf("click studio control %q: %v", label, err)
@@ -552,7 +544,7 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 		t.Fatalf("expected SVG/IR export to produce non-zero bytes")
 	}
 
-	// Return to Dolly Gallery.
+	// Return to Motion Gallery.
 	if err := tester.Click("video-back-gallery"); err != nil {
 		t.Fatalf("click back to gallery: %v", err)
 	}
@@ -602,7 +594,7 @@ func TestVideoGallerySearchFilterAndEmptyState(t *testing.T) {
 		t.Fatalf("click refresh catalog: %v", err)
 	}
 	tester.Frame()
-	if snap := wb.Video.Snapshot(); !strings.Contains(snap.StatusMessage, "Dolly") {
+	if snap := wb.Video.Snapshot(); !strings.Contains(snap.StatusMessage, "(1)") {
 		t.Fatalf("expected refresh status message, got %q", snap.StatusMessage)
 	}
 
@@ -658,8 +650,8 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 	}
 	manifest := `{"name":"local-reel","width":1920,"height":1080,"fps":60}`
 	sceneJS := `({width:640,height:360,duration:10,background:"#111118",root:{kind:"node",id:"root",children:[{kind:"txt",id:"t1",x:40,y:80,text:"Local Scene"}]}})`
-	if err := os.WriteFile(filepath.Join(dir, "dolly.json"), []byte(manifest), 0o600); err != nil {
-		t.Fatalf("write dolly.json: %v", err)
+	if err := os.WriteFile(filepath.Join(dir, "project.tsx"), []byte(manifest), 0o600); err != nil {
+		t.Fatalf("write project.tsx: %v", err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "scenes", "intro.js"), []byte(sceneJS), 0o600); err != nil {
 		t.Fatalf("write scenes/intro.js: %v", err)
@@ -904,8 +896,8 @@ func TestVideoInspectorLiveNodePropertyEditing(t *testing.T) {
 	_, wb, tester := openVideoStudioHelper(t)
 
 	// Select rect node "pill" on P001-basic and verify live X/Y/W/H/Opacity/Rotate/Fill edits.
-	if err := tester.Click("dolly-node-pill"); err != nil {
-		t.Fatalf("select dolly-node-pill: %v", err)
+	if err := tester.Click("motion-node-pill"); err != nil {
+		t.Fatalf("select motion-node-pill: %v", err)
 	}
 	tester.Frame()
 	before := wb.Video.Snapshot()
@@ -944,8 +936,8 @@ func TestVideoInspectorLiveNodePropertyEditing(t *testing.T) {
 	}
 
 	// Update Fill color and Text on txt node "metric".
-	if err := tester.Click("dolly-node-metric"); err != nil {
-		t.Fatalf("select dolly-node-metric: %v", err)
+	if err := tester.Click("motion-node-metric"); err != nil {
+		t.Fatalf("select motion-node-metric: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("video-prop-apply-fill"); err != nil {
@@ -961,12 +953,12 @@ func TestVideoInspectorLiveNodePropertyEditing(t *testing.T) {
 func TestVideoScriptEvalAndActivitySeek(t *testing.T) {
 	_, wb, tester := openVideoStudioHelper(t)
 
-	if err := tester.Click("Dolly Script"); err != nil {
+	if err := tester.Click("Motion Script"); err != nil {
 		t.Fatalf("switch to Script tab: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("video-eval-script"); err != nil {
-		t.Fatalf("evaluate Dolly script: %v", err)
+		t.Fatalf("evaluate Motion script: %v", err)
 	}
 	tester.Frame()
 	snap := wb.Video.Snapshot()
@@ -979,7 +971,7 @@ func TestVideoScriptEvalAndActivitySeek(t *testing.T) {
 		t.Fatalf("seek to outro first: %v", err)
 	}
 	tester.Frame()
-	if err := tester.Click("Dolly Activity"); err != nil {
+	if err := tester.Click("Motion Activity"); err != nil {
 		t.Fatalf("switch to Activity tab: %v", err)
 	}
 	tester.Frame()

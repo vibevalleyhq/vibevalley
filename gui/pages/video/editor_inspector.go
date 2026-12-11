@@ -11,7 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// InspectorOutlineRow represents one flattened scene-graph node row in the Dolly Inspector.
+// InspectorOutlineRow represents one flattened scene-graph node row in the Motion Inspector.
 type InspectorOutlineRow struct {
 	ID           string
 	Kind         string
@@ -41,13 +41,13 @@ type InspectorProjectSummary struct {
 	AudioLabel   string
 }
 
-// InspectorActivityEntry represents one timestamped activity log item in the Dolly Inspector.
+// InspectorActivityEntry represents one timestamped activity log item in the Motion Inspector.
 type InspectorActivityEntry struct {
 	Message string
 	AtSecs  float64
 }
 
-// InspectorProps configures the Dolly Studio InspectorPanel component.
+// InspectorProps configures the Motion Studio InspectorPanel component.
 type InspectorProps struct {
 	ActiveTab          string // "inspector" | "code" | "activity"
 	OnSelectTab        func(next string)
@@ -84,7 +84,7 @@ type InspectorProps struct {
 	OnSeekActivity func(atSecs float64)
 }
 
-// InspectorPanel renders the right-hand Dolly Inspector pane (Elements / Script / Activity tabs).
+// InspectorPanel renders the right-hand Motion Inspector pane (Elements / Script / Activity tabs).
 func InspectorPanel(p design.Palette, props InspectorProps) {
 	myui.Column().
 		Label("video-inspector-pane").
@@ -108,9 +108,9 @@ func InspectorPanel(p design.Palette, props InspectorProps) {
 				).
 				Children(func() {
 					design.SegmentedControlBlock([]design.SegmentedOption{
-						{ID: "inspector", Label: locales.VideoInspector(), TestLabel: "Dolly Inspector", Icon: "indent"},
-						{ID: "code", Label: locales.VideoScript(), TestLabel: "Dolly Script", Icon: "terminal"},
-						{ID: "activity", Label: locales.VideoActivity(), TestLabel: "Dolly Activity", Icon: "log"},
+						{ID: "inspector", Label: locales.VideoInspector(), TestLabel: "Motion Inspector", Icon: "indent"},
+						{ID: "code", Label: locales.VideoScript(), TestLabel: "Motion Script", Icon: "terminal"},
+						{ID: "activity", Label: locales.VideoActivity(), TestLabel: "Motion Activity", Icon: "log"},
 					}, props.ActiveTab, func(next string) {
 						if props.OnSelectTab != nil {
 							props.OnSelectTab(next)
@@ -222,7 +222,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 										chevIcon = "expand"
 									}
 									myui.ButtonBase().
-										Label("dolly-fold-"+r.ID).
+										Label("motion-fold-"+r.ID).
 										Style(
 											style.Width(16),
 											style.Height(22),
@@ -242,7 +242,7 @@ func renderInspectorNodesTab(p design.Palette, props InspectorProps) {
 								}
 
 								myui.ButtonBase().
-									Label("dolly-node-"+r.ID).
+									Label("motion-node-"+r.ID).
 									Style(
 										style.Direction(style.Horizontal),
 										style.Grow(1),

@@ -453,7 +453,7 @@ func collectDocPreviewSummary(
 			}
 		case protocol.BlockKindTypeMotionScene:
 			if block.Kind.MotionScene != nil {
-				title := "Dolly 2D Motion"
+				title := "Motion Scene"
 				if block.Kind.MotionScene.Title != nil {
 					title = *block.Kind.MotionScene.Title
 				}

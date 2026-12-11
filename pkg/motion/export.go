@@ -88,7 +88,7 @@ func (p *Project) RenderThumb(tSecs float64, maxW, maxH int) (*image.RGBA, error
 }
 
 // ExportVideo encodes proj directly to MP4/MOV via mygo/plugins/render hardware video encoding
-// with muxed project audio tracks (zero external dolly/ffmpeg binaries).
+// with muxed project audio tracks (zero external motion/ffmpeg binaries).
 func (p *Project) ExportVideo(ctx context.Context, outPath string, opts ExportOptions) (*ExportReceipt, error) {
 	if p == nil {
 		return nil, fmt.Errorf("motion: nil project")

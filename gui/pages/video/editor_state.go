@@ -32,7 +32,7 @@ type KeyframeItem struct {
 	Value    float64
 }
 
-// TimelineState holds pure, UI- and IO-agnostic Dolly timeline & keyframe state.
+// TimelineState holds pure, UI- and IO-agnostic Motion timeline & keyframe state.
 type TimelineState struct {
 	CurrentTime     float64
 	DurationSecs    float64

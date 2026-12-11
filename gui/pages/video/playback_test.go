@@ -10,14 +10,14 @@ import (
 
 func TestLivePlayheadAdvanceAndAutoFollow(t *testing.T) {
 	st := New()
-	proj := &dollyCatalogEntry{
+	proj := &motionCatalogEntry{
 		ID:           "demo",
 		Name:         "Demo",
 		FPS:          60,
 		DurationSecs: 10.0,
 	}
 	st.mu.Lock()
-	st.Catalog = []*dollyCatalogEntry{proj}
+	st.Catalog = []*motionCatalogEntry{proj}
 	st.ActiveProjectID = proj.ID
 	st.Playing = true
 	st.PlaybackRate = 1.0
@@ -46,10 +46,10 @@ func TestLivePlayheadAdvanceAndAutoFollow(t *testing.T) {
 
 func TestStudioKeyboardShortcutsTheaterModeAndAnchoredZoom(t *testing.T) {
 	st := New()
-	p1 := &dollyCatalogEntry{ID: "film-1", Name: "Film 1", FPS: 60, DurationSecs: 60.0}
-	p2 := &dollyCatalogEntry{ID: "film-2", Name: "Film 2", FPS: 60, DurationSecs: 30.0}
+	p1 := &motionCatalogEntry{ID: "film-1", Name: "Film 1", FPS: 60, DurationSecs: 60.0}
+	p2 := &motionCatalogEntry{ID: "film-2", Name: "Film 2", FPS: 60, DurationSecs: 30.0}
 	st.mu.Lock()
-	st.Catalog = []*dollyCatalogEntry{p1, p2}
+	st.Catalog = []*motionCatalogEntry{p1, p2}
 	st.ActiveProjectID = p1.ID
 	st.CurrentTime = 30.0
 	st.InspectorOpen = true
@@ -122,7 +122,7 @@ func TestAudioPlaybackGraceScrubPitchAndLoopAuthority(t *testing.T) {
 	defer pl.Close()
 
 	st := New()
-	proj := &dollyCatalogEntry{
+	proj := &motionCatalogEntry{
 		ID:           "aud-test",
 		Name:         "Audio Test",
 		FPS:          60,

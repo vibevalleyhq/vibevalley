@@ -122,7 +122,7 @@ func (st *Page) seekAudioToTimelineLocked(timelineSecs float64) {
 	st.audioPlayer.Seek(time.Duration(target * float64(time.Second)))
 }
 
-func (st *Page) prewarmAudioLocked(proj *dollyCatalogEntry, startSecs float64) {
+func (st *Page) prewarmAudioLocked(proj *motionCatalogEntry, startSecs float64) {
 	if st.audioPlayer != nil || proj == nil {
 		return
 	}
@@ -146,7 +146,7 @@ func (st *Page) prewarmAudioLocked(proj *dollyCatalogEntry, startSecs float64) {
 	}
 }
 
-func (st *Page) syncAudioLocked(proj *dollyCatalogEntry) {
+func (st *Page) syncAudioLocked(proj *motionCatalogEntry) {
 	if !st.Playing {
 		if st.audioPlayer != nil {
 			st.audioPlayer.Pause()

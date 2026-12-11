@@ -133,8 +133,8 @@ type notesDocSnap struct {
 	mdSource       string
 	chartSpec      chart.ChartSpec
 	motionProject  *motion.Project
-	dollyTime      float64
-	dollyPlaying   bool
+	motionTime      float64
+	motionPlaying   bool
 	pendingSugs    []noteSuggestionItem
 }
 
@@ -205,8 +205,8 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 		mdSource:       st.currentMarkdownLocked(),
 		chartSpec:      st.ChartSpec,
 		motionProject:  st.MotionProject,
-		dollyTime:      st.DollyTimeSecs,
-		dollyPlaying:   st.DollyPlaying,
+		motionTime:      st.MotionTimeSecs,
+		motionPlaying:   st.MotionPlaying,
 		pendingSugs:    pending,
 	}
 }
@@ -246,21 +246,19 @@ func defaultNotesChartSpec() chart.ChartSpec {
 	}
 }
 
-const defaultNotesMotionTSX = `import { makeProject } from "vv:motion"
-import { scene2d, Rect, Txt } from "vv:motion/2d"
+const defaultNotesMotionTSX = `import { defineMotion, scene, Box, Text } from "vv:motion"
 
-const preview = scene2d({ name: "preview" }, ({ view, timeline }) => {
-  view.add(
-    <Rect id="card" x={40} y={36} width={440} height={148} radius={14} fill="#FFFFFF" stroke="#4D7A2A" lineWidth={2}>
-      <Rect id="orb" x={24} y={48} width={52} height={52} radius={26} fill="#4D7A2A" />
-      <Txt id="headline" x={100} y={44} text="VibeValley Motion 2D Stage" fontSize={18} fill="#1E201E" />
-      <Txt id="subline" x={100} y={76} text="Declarative TSX motion preview mounted in DollyHost" fontSize={12} fill="#646964" />
-    </Rect>
-  )
-  timeline.wait(2.0)
-})
+const preview = scene("preview", { duration: 2.0 }, () => (
+  <Box id="card" dir="row" w={440} h={148} pad={24} gap={18} radius={14} fill="#FFFFFF" stroke="#4D7A2A" lineWidth={2} align="center">
+    <Box id="orb" w={52} h={52} radius={26} fill="#4D7A2A" />
+    <Box dir="col" gap={6}>
+      <Text id="headline" size={18} color="#1E201E">VibeValley Motion Stage</Text>
+      <Text id="subline" size={12} color="#646964">Declarative TSX motion preview mounted in MotionHost</Text>
+    </Box>
+  </Box>
+))
 
-export default makeProject({
+export default defineMotion({
   title: "Notes Motion Preview",
   width: 520,
   height: 220,

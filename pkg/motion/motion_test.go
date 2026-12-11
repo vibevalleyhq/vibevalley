@@ -17,47 +17,46 @@ func TestOpenMultiFileTSXProjectEvalAndRenderStill(t *testing.T) {
 		t.Fatalf("WriteEnvDTS: %v", err)
 	}
 
-	sceneSrc := `import { scene, Layout, Rect, Txt, Line, createRef } from "vv:motion/2d"
+	sceneSrc := `import { scene, Box, Text, Vector, ref } from "vv:motion"
 
 function Badge(props: { label: string }) {
   return (
-    <Rect id="badge" width={260} height={54} radius={16} fill="#2563eb" padding={[10, 20]} layout>
-      <Txt text={props.label} fontSize={22} fill="#ffffff" />
-    </Rect>
+    <Box id="badge" w={260} h={54} radius={16} fill="#2563eb" pad={[10, 20]} align="center" justify="center">
+      <Text size={22} color="#ffffff">{props.label}</Text>
+    </Box>
   )
 }
 
-export default scene({ name: "intro", seconds: 4.0 }, ({ view, timeline: tl }) => {
-  view.fill("#0e1015")
-  const cardRef = createRef<Rect>()
-  const lineRef = createRef<Line>()
+export default scene("intro", { duration: 4.0 }, ({ tl }) => {
+  const cardRef = ref()
+  const lineRef = ref()
 
-  view.add(
-    <Layout width={1920} height={1080} padding={80} gap={48} direction="row" alignItems="center" justifyContent="center" layout>
-      <Rect id="hero-card" ref={cardRef} width={820} height={640} radius={24} padding={40} fill="#161b24" stroke="#334155" lineWidth={2} opacity={0} y={40} layout>
+  tl.to(cardRef, { opacity: 1, y: 0 }, { dur: 0.6, ease: "outCubic" })
+    .to(lineRef, { end: 1 }, { dur: 0.6, ease: "outCubic" })
+    .wait(0.8)
+
+  return (
+    <Box dir="row" w={1920} h={1080} pad={80} gap={48} align="center" justify="center">
+      <Box id="hero-card" ref={cardRef} dir="col" w={820} h={640} radius={24} pad={40} fill="#161b24" stroke="#334155" lineWidth={2} opacity={0} y={40}>
         <Badge label="Direct TSX · moejs" />
-      </Rect>
-      <Line
+      </Box>
+      <Vector
         id="arrow"
         ref={lineRef}
         stroke="#60a5fa"
-        lineWidth={6}
-        end={0}
+        width={6}
+        trim={[0, 0]}
         endArrow
         points={[[-100, 0], [100, 0]]}
       />
-    </Layout>
+    </Box>
   )
-
-  tl.to(cardRef(), { opacity: 1, y: 0 }, { dur: 0.6, ease: "outCubic" })
-    .to(lineRef(), { end: 1 }, { dur: 0.6, ease: "outCubic" })
-    .wait(0.8)
 })
 `
-	projectSrc := `import { makeProject } from "vv:motion"
+	projectSrc := `import { defineMotion } from "vv:motion"
 import intro from "./scenes/intro.tsx"
 
-export default makeProject({
+export default defineMotion({
   title: "Direct TSX Test",
   fps: 60,
   background: "#0e1015",
@@ -87,7 +86,6 @@ export default makeProject({
 		t.Fatalf("expected non-empty OutlineAt(1.0)")
 	}
 
-	// RenderStill smoke verification (real mygo GPU/software canvas)
 	img, err := proj.RenderStill(1.0, 320, 180)
 	if err != nil {
 		t.Fatalf("RenderStill: %v", err)
@@ -115,9 +113,12 @@ func TestJailedImporterBlocksPathEscape(t *testing.T) {
 	}
 }
 
-func TestReactiveScene2DAndBuiltinShadersCompile(t *testing.T) {
-	if _, err := getVVScene2DModule(); err != nil {
-		t.Fatalf("getVVScene2DModule failed: %v", err)
+func TestBuiltinModulesAndShadersCompile(t *testing.T) {
+	if _, err := resolveBuiltinModule("vv:motion", false); err != nil {
+		t.Fatalf("resolveBuiltinModule(vv:motion) failed: %v", err)
+	}
+	if _, err := resolveBuiltinModule("vv:motion/kit", false); err != nil {
+		t.Fatalf("resolveBuiltinModule(vv:motion/kit) failed: %v", err)
 	}
 	if _, _, err := getBuiltinShaders(); err != nil {
 		t.Fatalf("getBuiltinShaders failed: %v", err)
@@ -126,35 +127,28 @@ func TestReactiveScene2DAndBuiltinShadersCompile(t *testing.T) {
 
 func TestDeclarativeJSXNoDuplication(t *testing.T) {
 	src := `
-import { defineProject, scene, Col, Row, Rect, Txt } from "vv:motion";
-const sc = scene({ name: "nodup", duration: 2 }, ({ stage }) => {
-  stage.add(
-    <Col width={1920} height={1080}>
-      <Rect id="card" width={800} height={400}>
-        <Row gap={20}>
-          <Txt text="A" />
-          <Txt text="B" />
-        </Row>
-      </Rect>
-    </Col>
-  );
-});
-export default defineProject({ title: "NoDup", scenes: [sc] });
+import { defineMotion, scene, Box, Text } from "vv:motion";
+const sc = scene("nodup", { duration: 2 }, () => (
+  <Box dir="col" w={1920} h={1080} align="center" justify="center">
+    <Box id="card" dir="row" w={800} h={400} gap={20}>
+      <Text id="txt-a">A</Text>
+      <Text id="txt-b">B</Text>
+    </Box>
+  </Box>
+));
+export default defineMotion({ title: "NoDup", scenes: [sc] });
 `
 	proj, err := CompileProjectSource(context.Background(), "", "project.tsx", src)
 	if err != nil {
 		t.Fatalf("CompileProjectSource: %v", err)
 	}
 	defer proj.Close()
-	card := proj.Scenes[0].NodeByID["card"]
-	if card == nil {
-		t.Fatalf("missing card node")
+	items := proj.OutlineAt(0.5)
+	seen := map[string]int{}
+	for _, it := range items {
+		seen[it.ID]++
 	}
-	if len(card.Children) != 1 {
-		t.Fatalf("expected card to have 1 child (Row), got %d", len(card.Children))
-	}
-	row := card.Children[0]
-	if len(row.Children) != 2 {
-		t.Fatalf("expected row to have 2 children (Txt A, B), got %d", len(row.Children))
+	if seen["card"] != 1 || seen["txt-a"] != 1 || seen["txt-b"] != 1 {
+		t.Fatalf("unexpected outline counts: %+v", seen)
 	}
 }

@@ -342,14 +342,14 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 	}
 	st.mu.Unlock()
 
-	// Switch through Markdown, Chart, and Dolly preview tabs and render each cleanly.
+	// Switch through Markdown, Chart, and Motion preview tabs and render each cleanly.
 	for _, tc := range []struct {
 		label string
 		want  notesTab
 	}{
 		{"notes-tab-markdown", notesTabMarkdown},
 		{"notes-tab-chart", notesTabChart},
-		{"notes-tab-dolly", notesTabDolly},
+		{"notes-tab-motion", notesTabMotion},
 	} {
 		if err := tester.Click(tc.label); err != nil {
 			t.Fatalf("click %s: %v", tc.label, err)
@@ -363,9 +363,9 @@ func TestNotesWorkbenchCRDTAndSuggestionsAndUndo(t *testing.T) {
 		}
 	}
 
-	// Step Dolly stage time.
-	if err := tester.Click("notes-dolly-step"); err != nil {
-		t.Fatalf("click dolly step: %v", err)
+	// Step Motion stage time.
+	if err := tester.Click("notes-motion-step"); err != nil {
+		t.Fatalf("click motion step: %v", err)
 	}
 	tester.Frame()
 }

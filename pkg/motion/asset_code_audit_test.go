@@ -8,8 +8,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"sort"
-	"strings"
 	"testing"
 
 	"vibevalley.dev/vibevalley/pkg/motion"
@@ -32,13 +30,19 @@ func TestAuditAssetCodeDenseFrames(t *testing.T) {
 		t.Skip("set VIBEVALLEY_AUDIT_ASSET_CODE=1 to run 105+ frame visual audit")
 	}
 
+	home, _ := os.UserHomeDir()
+	tsxDir := os.Getenv("VIBEVALLEY_ASSET_CODE_DIR")
+	if tsxDir == "" {
+		tsxDir = filepath.Join(home, "Movies", "VibeValley", "P932-asset-code")
+	}
+	goldenDir := os.Getenv("VIBEVALLEY_ASSET_CODE_GOLDEN_DIR")
+	if goldenDir == "" {
+		t.Skip("set VIBEVALLEY_ASSET_CODE_GOLDEN_DIR to run golden frame comparison")
+	}
 	const (
-		tsxDir    = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/motion-tsx/P932-asset-code-tsx"
-		goldenDir = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/out/q/P932-asset-code/frames"
-		distFilm  = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/dist/P932-asset-code.film"
-		outDir    = "/Users/lucasay/.gemini/antigravity-cli/brain/a131a1d0-fbd0-40ee-96f5-137466f3c556/scratch/asset-code-audit"
-		auditW    = 960
-		auditH    = 540
+		outDir = "/tmp/vv-asset-code-audit"
+		auditW = 960
+		auditH = 540
 	)
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		t.Fatalf("mkdir %s: %v", outDir, err)
@@ -94,136 +98,7 @@ func TestAuditAssetCodeDenseFrames(t *testing.T) {
 		sumA += r.SSIM
 		t.Logf("  %-18s SSIM=%.4f  PSNR=%5.2f dB  L1=%5.1f", r.Label, r.SSIM, r.PSNR, r.MeanL1)
 	}
-	t.Logf("Suite A mean SSIM = %.4f (%d frames)", sumA/float64(len(suiteA)), len(suiteA))
-
-	// ---- Suite B: 95+ Dense Scene-Aligned Frames Across All 13 Scenes ----
-	bundle, err := loadFilmRefBundle(distFilm)
-	if err != nil {
-		t.Fatalf("loadFilmRefBundle(%s): %v", distFilm, err)
-	}
-	defer bundle.Close()
-
-	type sceneSamplePlan struct {
-		sceneIdx int
-		localTs  []float64
-	}
-	plans := []sceneSamplePlan{
-		{0, []float64{1.0, 5.0, 9.0, 13.5, 16.5, 19.5, 21.0, 25.5}},
-		{1, []float64{1.0, 3.8, 7.5, 11.2, 15.0, 19.2, 22.0, 24.5}},
-		{2, []float64{1.5, 3.6, 7.0, 10.0, 15.5, 21.0, 27.0}},
-		{3, []float64{1.5, 5.0, 8.2, 10.5, 15.0, 20.0, 24.0}},
-		{4, []float64{1.2, 4.0, 6.8, 9.2, 10.8}},
-		{5, []float64{1.0, 6.0, 12.0, 20.5, 28.0, 35.0, 45.0, 57.0, 61.5, 66.5, 74.0, 83.0, 91.0, 98.0}},
-		{6, []float64{1.5, 5.5, 10.0, 14.5, 18.5, 22.0, 24.0}},
-		{7, []float64{1.5, 5.5, 10.5, 15.5, 20.5, 25.0, 27.8}},
-		{8, []float64{1.5, 5.0, 9.5, 14.0, 18.0, 20.8}},
-		{9, []float64{1.5, 6.5, 14.0, 24.0, 33.0, 42.0, 50.0, 58.0}},
-		{10, []float64{2.0, 12.0, 25.0, 42.0, 60.0, 78.0, 96.0, 115.0, 132.0, 148.0}},
-		{11, []float64{1.5, 6.0, 11.5, 17.5, 23.0, 26.5}},
-		{12, []float64{0.8, 2.5, 5.0, 8.0, 10.2}},
-	}
-
-	// Build flat ascending-frame request list so the dolly bundle renders sequentially.
-	type sampleReq struct {
-		sceneIdx int
-		scene    string
-		localT   float64
-		tsxT     float64
-		refFrame int
-	}
-	st, _, err := bundle.EnsureGPU()
-	if err != nil {
-		t.Fatalf("bundle.EnsureGPU: %v", err)
-	}
-	var reqs []sampleReq
-	totalFrames := int(st.TotalFrames)
-	for _, pl := range plans {
-		if pl.sceneIdx >= len(proj.Scenes) || pl.sceneIdx >= len(bundle.IR.Clips) {
-			continue
-		}
-		sc := proj.Scenes[pl.sceneIdx]
-		distStart := bundle.IR.Clips[pl.sceneIdx].Start
-		for _, lt := range pl.localTs {
-			if lt > sc.Duration-0.05 {
-				lt = math.Max(0.1, sc.Duration-0.1)
-			}
-			rf := int(math.Round((distStart + lt) * 30.0))
-			if rf < 0 {
-				rf = 0
-			}
-			if rf >= totalFrames {
-				rf = totalFrames - 1
-			}
-			reqs = append(reqs, sampleReq{
-				sceneIdx: pl.sceneIdx,
-				scene:    sc.Name,
-				localT:   lt,
-				tsxT:     sc.Start + lt,
-				refFrame: rf,
-			})
-		}
-	}
-	sort.Slice(reqs, func(i, j int) bool { return reqs[i].refFrame < reqs[j].refFrame })
-
-	perScene := make(map[int][]auditFrameResult)
-	for _, req := range reqs {
-		ref4K, err := renderFilmRefFrameNRGBA(bundle, req.refFrame)
-		if err != nil {
-			t.Fatalf("RenderBundleFrameNRGBA(scene=%s frame=%d): %v", req.scene, req.refFrame, err)
-		}
-		refImg := downsampleBoxNRGBA(ref4K, auditW, auditH)
-		gotRaw, err := proj.RenderStill(req.tsxT, auditW, auditH)
-		if err != nil {
-			t.Fatalf("RenderStill(scene=%s t=%.2f): %v", req.scene, req.tsxT, err)
-		}
-		gotImg := rgbaToNRGBA(gotRaw)
-		ssim, psnr, l1 := compareNRGBA(refImg, gotImg)
-		perScene[req.sceneIdx] = append(perScene[req.sceneIdx], auditFrameResult{
-			Label:   fmt.Sprintf("%s +%.1fs (f%05d)", req.scene, req.localT, req.refFrame),
-			Scene:   req.scene,
-			LocalT:  req.localT,
-			GlobalT: req.tsxT,
-			SSIM:    ssim,
-			PSNR:    psnr,
-			MeanL1:  l1,
-			RefImg:  refImg,
-			GotImg:  gotImg,
-		})
-	}
-
-	t.Log("=== Suite B: Dense Multi-Scene Summary (All 13 Scenes) ===")
-	var allB []auditFrameResult
-	for idx := range proj.Scenes {
-		list := perScene[idx]
-		if len(list) == 0 {
-			continue
-		}
-		sort.Slice(list, func(i, j int) bool { return list[i].LocalT < list[j].LocalT })
-		safeName := strings.ReplaceAll(proj.Scenes[idx].Name, "/", "_")
-		writeContactSheets(t, filepath.Join(outDir, fmt.Sprintf("scene_%02d_%s", idx, safeName)), list, 8)
-
-		var sSum, l1Sum float64
-		minS := 1.0
-		worstLabel := ""
-		for _, r := range list {
-			sSum += r.SSIM
-			l1Sum += r.MeanL1
-			if r.SSIM < minS {
-				minS = r.SSIM
-				worstLabel = r.Label
-			}
-			allB = append(allB, r)
-		}
-		t.Logf("  [%02d] %-20s n=%2d  meanSSIM=%.4f  minSSIM=%.4f  meanL1=%5.1f  worst=%s",
-			idx, proj.Scenes[idx].Name, len(list), sSum/float64(len(list)), minS, l1Sum/float64(len(list)), worstLabel)
-	}
-
-	var totalB float64
-	for _, r := range allB {
-		totalB += r.SSIM
-	}
-	t.Logf("TOTAL AUDITED: %d frames (Suite A: %d, Suite B: %d) | Suite B mean SSIM = %.4f | sheets in %s",
-		len(suiteA)+len(allB), len(suiteA), len(allB), totalB/float64(max(1, len(allB))), outDir)
+	t.Logf("Suite A mean SSIM = %.4f (%d frames) | sheets in %s", sumA/float64(len(suiteA)), len(suiteA), outDir)
 }
 
 func loadPNGNRGBA(path string) (*image.NRGBA, error) {
@@ -476,74 +351,4 @@ func absInt(v int) int {
 		return -v
 	}
 	return v
-}
-
-func TestAuditP067WorkbenchAndM03(t *testing.T) {
-	if os.Getenv("VIBEVALLEY_AUDIT_P067") == "" {
-		t.Skip("set VIBEVALLEY_AUDIT_P067=1 to run P067 visual audit")
-	}
-	const (
-		tsxDir   = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/motion-tsx/P067-vibevalley-workbench-tsx"
-		distFilm = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/dist/P067-vibevalley-workbench.film"
-		m03Dir   = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/motion-tsx/M03-files-organize-tsx"
-		outDir   = "/Users/lucasay/.gemini/antigravity-cli/brain/a131a1d0-fbd0-40ee-96f5-137466f3c556/scratch/p067-audit"
-	)
-	_ = os.MkdirAll(outDir, 0o755)
-
-	proj, err := motion.OpenProject(tsxDir)
-	if err != nil {
-		t.Fatalf("OpenProject(%s): %v", tsxDir, err)
-	}
-	defer proj.Close()
-
-	bundle, err := loadFilmRefBundle(distFilm)
-	if err != nil {
-		t.Fatalf("loadFilmRefBundle(%s): %v", distFilm, err)
-	}
-	defer bundle.Close()
-	st, _, err := bundle.EnsureGPU()
-	if err != nil {
-		t.Fatalf("EnsureGPU: %v", err)
-	}
-	fps := bundle.IR.Stage.FPS
-	if fps <= 0 {
-		fps = 60
-	}
-
-	sampleTs := []float64{0.3, 4.1, 7.2, 10.6, 12.4, 14.5}
-	var rows []auditFrameResult
-	var sumSSIM float64
-	for _, ts := range sampleTs {
-		rf := min(int(st.TotalFrames)-1, max(0, int(math.Round(ts*fps))))
-		ref4K, err := renderFilmRefFrameNRGBA(bundle, rf)
-		if err != nil {
-			t.Fatalf("RenderBundleFrameNRGBA(%d): %v", rf, err)
-		}
-		refImg := downsampleBoxNRGBA(ref4K, 960, 540)
-		gotRaw, err := proj.RenderStill(ts, 960, 540)
-		if err != nil {
-			t.Fatalf("RenderStill(%.2f): %v", ts, err)
-		}
-		gotImg := rgbaToNRGBA(gotRaw)
-		ssim, psnr, l1 := compareNRGBA(refImg, gotImg)
-		sumSSIM += ssim
-		t.Logf("  P067 t=%5.2fs (f%04d): SSIM=%.4f  PSNR=%5.2f dB  L1=%4.1f", ts, rf, ssim, psnr, l1)
-		rows = append(rows, auditFrameResult{
-			Label: fmt.Sprintf("t=%.2fs", ts), Scene: "P067", GlobalT: ts,
-			SSIM: ssim, PSNR: psnr, MeanL1: l1, RefImg: refImg, GotImg: gotImg,
-		})
-	}
-	t.Logf("P067 mean SSIM = %.4f (%d frames)", sumSSIM/float64(len(rows)), len(rows))
-	writeContactSheets(t, filepath.Join(outDir, "p067_sheet"), rows, 8)
-
-	if m03, err := motion.OpenProject(m03Dir); err == nil {
-		defer m03.Close()
-		if raw, rErr := m03.RenderStill(2.4, 960, 540); rErr == nil {
-			f, _ := os.Create(filepath.Join(outDir, "m03_fixed.png"))
-			if f != nil {
-				_ = png.Encode(f, raw)
-				_ = f.Close()
-			}
-		}
-	}
 }

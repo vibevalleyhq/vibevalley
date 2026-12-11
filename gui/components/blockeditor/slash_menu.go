@@ -45,7 +45,7 @@ func DefaultSlashCommands() []SlashCommand {
 		{ID: "kpi", Label: "KPI Metrics", Subtitle: "Key metric cards with trend", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeKpi, Keywords: []string{"kpi", "metric", "zhibiao", "指标"}},
 		{ID: "compare", Label: "Before / After", Subtitle: "Side-by-side visual compare", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeCompare, Keywords: []string{"compare", "diff", "duibi", "对比"}},
 		{ID: "svg", Label: "SVG Artifact", Subtitle: "Interactive vector graphic", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeSvgArtifact, Keywords: []string{"svg", "vector", "shiliangtu", "矢量图"}},
-		{ID: "dolly", Label: locales.NotesDollymotion(), Subtitle: "2D scripted motion scene", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeMotionScene, Keywords: []string{"dolly", "motion", "animation", "donghua", "动画"}},
+		{ID: "motion", Label: locales.NotesMotionEmbed(), Subtitle: "2D scripted motion scene", Group: SlashGroupVisual, Kind: protocol.BlockKindTypeMotionScene, Keywords: []string{"motion", "motion", "animation", "donghua", "动画"}},
 
 		// Embeds (7)
 		{ID: "image", Label: "Image", Subtitle: "Image with visual review pins", Group: SlashGroupEmbeds, Kind: protocol.BlockKindTypeMedia, Keywords: []string{"image", "photo", "media", "tupian", "图片"}},

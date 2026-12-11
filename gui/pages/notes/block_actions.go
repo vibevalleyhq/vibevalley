@@ -122,7 +122,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBaseEmbed, BaseEmbed: &protocol.BlockBaseEmbed{NoteId: protocol.NoteId("note-tracker")}},
 		}
 	case protocol.BlockKindTypeMotionScene:
-		title := "Dolly 2D 动效演示"
+		title := "Motion 2D 动效演示"
 		dur := protocol.JsNumber(3.0)
 		h := uint32(180)
 		blk = protocol.DocBlock{
@@ -131,7 +131,7 @@ func (st *Page) insertSlashBlockRPC(s *shell.Shell, noteID string, kind protocol
 				Type: protocol.BlockKindTypeMotionScene,
 				MotionScene: &protocol.BlockMotionScene{
 					Title:        &title,
-					Source:       "scene('dolly-embed', { duration: 3 })",
+					Source:       "scene('motion-embed', { duration: 3 })",
 					DurationSecs: &dur,
 					Height:       &h,
 				},

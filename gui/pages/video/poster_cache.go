@@ -25,7 +25,7 @@ func posterCacheDir() string {
 	return filepath.Join(os.TempDir(), "vibevalley-film-posters")
 }
 
-func posterCacheKey(entry *dollyCatalogEntry) string {
+func posterCacheKey(entry *motionCatalogEntry) string {
 	raw := fmt.Sprintf("%s|%d|%.2f", entry.Root, entry.ModifiedUnix, entry.PosterTime)
 	sum := sha256.Sum256([]byte(raw))
 	return hex.EncodeToString(sum[:8]) + ".png"
@@ -41,7 +41,7 @@ func (st *Page) ensurePosterSemLocked() chan struct{} {
 // PosterBitmapOrQueue returns a cached gallery poster bitmap without waking MetalSession on hits.
 // On cold miss, it loads from disk cache or renders once in the background, writes the PNG cache,
 // and immediately trims the bundle's GPU pools so idle gallery cards hold zero active VRAM pools.
-func (st *Page) PosterBitmapOrQueue(s *shell.Shell, entry *dollyCatalogEntry, cardEl myui.Element) *myui.Bitmap {
+func (st *Page) PosterBitmapOrQueue(s *shell.Shell, entry *motionCatalogEntry, cardEl myui.Element) *myui.Bitmap {
 	if st == nil || entry == nil || entry.Motion == nil {
 		return nil
 	}

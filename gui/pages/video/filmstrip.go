@@ -18,7 +18,7 @@ const (
 
 // ensureFilmstripAsync renders 14 aspect-fitted timeline filmstrip thumbnails in the background
 // once when a project opens in a live desktop window, then repaints the timeline canvas.
-func (st *Page) ensureFilmstripAsync(s *shell.Shell, entry *dollyCatalogEntry) {
+func (st *Page) ensureFilmstripAsync(s *shell.Shell, entry *motionCatalogEntry) {
 	if st == nil || entry == nil || entry.Motion == nil || s == nil || s.Host == nil || s.Host.MainWindow() == nil {
 		return
 	}
@@ -83,7 +83,7 @@ func (st *Page) ensureFilmstripAsync(s *shell.Shell, entry *dollyCatalogEntry) {
 }
 
 // FilmstripTiles returns a thread-safe slice of cached timeline filmstrip thumbnails.
-func (st *Page) FilmstripTiles(entry *dollyCatalogEntry) []*myui.Bitmap {
+func (st *Page) FilmstripTiles(entry *motionCatalogEntry) []*myui.Bitmap {
 	if entry == nil {
 		return nil
 	}
@@ -99,7 +99,7 @@ func (st *Page) FilmstripTiles(entry *dollyCatalogEntry) []*myui.Bitmap {
 
 // HoverPreviewBitmap returns a cached thumbnail for timeline hover scrubbing at tSecs,
 // queuing an asynchronous GPU thumbnail render on cache miss (bounded to 2 concurrent jobs).
-func (st *Page) HoverPreviewBitmap(s *shell.Shell, entry *dollyCatalogEntry, tSecs float64, repaintEl myui.Element) *myui.Bitmap {
+func (st *Page) HoverPreviewBitmap(s *shell.Shell, entry *motionCatalogEntry, tSecs float64, repaintEl myui.Element) *myui.Bitmap {
 	if st == nil || entry == nil || entry.Motion == nil {
 		return nil
 	}

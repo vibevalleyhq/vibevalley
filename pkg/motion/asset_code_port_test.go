@@ -4,14 +4,19 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
 )
 
 func TestAssetCodeFullPortAll13Scenes(t *testing.T) {
-	const dir = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/motion-tsx/P932-asset-code-tsx"
+	home, _ := os.UserHomeDir()
+	dir := os.Getenv("VIBEVALLEY_ASSET_CODE_DIR")
+	if dir == "" {
+		dir = filepath.Join(home, "Movies", "VibeValley", "P932-asset-code")
+	}
 	if _, err := os.Stat(dir); err != nil {
-		t.Skipf("P932-asset-code-tsx not present: %v", err)
+		t.Skipf("P932-asset-code not present: %v", err)
 	}
 	_ = WriteEnvDTS(dir)
 
@@ -34,7 +39,7 @@ func TestAssetCodeFullPortAll13Scenes(t *testing.T) {
 		t.Fatalf("expected primary voice.mp3 audio clip to resolve")
 	}
 
-	// Verify quantized 60fps scene handoff alignment matches Motion Canvas / Dolly.
+	// Verify quantized 60fps scene handoff alignment matches Motion Canvas / Motion.
 	if proj.Scenes[1].Start < 27.38 || proj.Scenes[1].Start > 27.39 {
 		t.Fatalf("expected quantized S011 start ~27.3833s, got %.6fs", proj.Scenes[1].Start)
 	}
@@ -130,9 +135,13 @@ func TestAssetCodeFullPortAll13Scenes(t *testing.T) {
 }
 
 func TestBenchmarkAssetCodePreviewSpeed(t *testing.T) {
-	const dir = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/dolly/motion-tsx/P932-asset-code-tsx"
+	home, _ := os.UserHomeDir()
+	dir := os.Getenv("VIBEVALLEY_ASSET_CODE_DIR")
+	if dir == "" {
+		dir = filepath.Join(home, "Movies", "VibeValley", "P932-asset-code")
+	}
 	if _, err := os.Stat(dir); err != nil {
-		t.Skipf("P932-asset-code-tsx not present: %v", err)
+		t.Skipf("P932-asset-code not present: %v", err)
 	}
 	proj, err := OpenProject(dir)
 	if err != nil {

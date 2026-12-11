@@ -13,7 +13,7 @@ type HostKind uint8
 const (
 	HostWhiteboard HostKind = iota
 	HostChart
-	HostDolly
+	HostMotion
 	HostPixel
 )
 
@@ -99,7 +99,7 @@ func (cam *CameraState) Reset() {
 // PainterDrawFunc draws a hosted engine directly onto a mygo/ui Painter inside viewport r.
 type PainterDrawFunc func(p *myui.Painter, viewport myui.Rect, camera CameraState)
 
-// CanvasHostOptions configures a direct GPU Painter host surface (Whiteboard, Chart, Dolly).
+// CanvasHostOptions configures a direct GPU Painter host surface (Whiteboard, Chart, Motion).
 type CanvasHostOptions struct {
 	Label         string
 	Kind          HostKind
@@ -113,7 +113,7 @@ type CanvasHostOptions struct {
 	OverlayHUD    func()
 }
 
-// CanvasHost renders an interactive GPU surface hosting whiteboard, chart, or dolly engines.
+// CanvasHost renders an interactive GPU surface hosting whiteboard, chart, or motion engines.
 func CanvasHost(p design.Palette, opts CanvasHostOptions) myui.Element {
 	cam := opts.Camera
 	if cam == nil {
@@ -224,16 +224,16 @@ func ChartHost(p design.Palette, draw PainterDrawFunc, onPointer func(ev myui.Po
 	})
 }
 
-// DollyHost mounts a Dolly motion stage renderer respecting VIBEVALLEY_NO_ANIMATION=1.
-func DollyHost(p design.Palette, animate bool, draw PainterDrawFunc) myui.Element {
-	return DollyHostFPS(p, animate, 0, draw)
+// MotionHost mounts a Motion motion stage renderer respecting VIBEVALLEY_NO_ANIMATION=1.
+func MotionHost(p design.Palette, animate bool, draw PainterDrawFunc) myui.Element {
+	return MotionHostFPS(p, animate, 0, draw)
 }
 
-// DollyHostFPS mounts a Dolly motion stage renderer locked to targetFPS (e.g. 60Hz on ProMotion).
-func DollyHostFPS(p design.Palette, animate bool, targetFPS float32, draw PainterDrawFunc) myui.Element {
+// MotionHostFPS mounts a Motion motion stage renderer locked to targetFPS (e.g. 60Hz on ProMotion).
+func MotionHostFPS(p design.Palette, animate bool, targetFPS float32, draw PainterDrawFunc) myui.Element {
 	return CanvasHost(p, CanvasHostOptions{
-		Label:     "dolly-host",
-		Kind:      HostDolly,
+		Label:     "motion-host",
+		Kind:      HostMotion,
 		Animate:   animate,
 		TargetFPS: targetFPS,
 		Draw:      draw,
@@ -313,8 +313,8 @@ func hostKindLabel(k HostKind) string {
 		return "whiteboard-host"
 	case HostChart:
 		return "chart-host"
-	case HostDolly:
-		return "dolly-host"
+	case HostMotion:
+		return "motion-host"
 	case HostPixel:
 		return "pixel-host"
 	default:

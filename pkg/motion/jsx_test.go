@@ -6,7 +6,7 @@ import (
 )
 
 func TestTranspileTSXPreservesLineNumbersAndGenerics(t *testing.T) {
-	src := `import { Row, Rect, Txt } from "vv:motion"
+	src := `import { Box, Text } from "vv:motion"
 
 function identity<T>(x: T): T { return x }
 const items: Array<number> = [1, 2, 3]
@@ -14,13 +14,13 @@ const items: Array<number> = [1, 2, 3]
 export function Card(props: { title: string }) {
   const ok = items.length < 10 && items.length > 0
   return (
-    <Row gap={16} padding={24} clip>
+    <Box dir="row" gap={16} pad={24} clip>
       {/* comment line */}
-      <Rect width={400} height={200} fill="#181c24">
-        <Txt text={props.title} />
+      <Box w={400} h={200} fill="#181c24">
+        <Text>{props.title}</Text>
         <>Hello {identity<string>("world")}</>
-      </Rect>
-    </Row>
+      </Box>
+    </Box>
   )
 }
 `
@@ -37,8 +37,8 @@ export function Card(props: { title: string }) {
 	if !strings.Contains(out, "Array<number>") {
 		t.Fatalf("TS generic type damaged:\n%s", out)
 	}
-	if !strings.Contains(out, "__jsx(Row, {gap: 16, padding: 24, clip: true}") {
-		t.Fatalf("expected Row JSX rewrite:\n%s", out)
+	if !strings.Contains(out, `__jsx(Box, {dir: "row", gap: 16, pad: 24, clip: true}`) {
+		t.Fatalf("expected Box JSX rewrite:\n%s", out)
 	}
 	if !strings.Contains(out, "__jsx(__Fragment, null") {
 		t.Fatalf("expected Fragment JSX rewrite:\n%s", out)

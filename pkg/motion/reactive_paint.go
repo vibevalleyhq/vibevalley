@@ -383,6 +383,10 @@ func (p *Project) paintReactiveNode(painter *ui.Painter, n *ReactiveNode, scale 
 	if alpha <= 0.002 {
 		return
 	}
+	if n.PrecompBitmap != nil {
+		paintPrecompNode(painter, n, scale, alpha)
+		return
+	}
 	sat := clamp01(parentSat * nonZero(n.Saturate, 1))
 	sx := float32(n.ScaleX)
 	sy := float32(n.ScaleY)
@@ -556,13 +560,13 @@ func (p *Project) paintReactiveNode(painter *ui.Painter, n *ReactiveNode, scale 
 				p.paintReactiveShader(painter, r, n.ShaderKind, n.ShaderData, scale, rad)
 			case "canvas":
 				paintVectorDrawOps(painter, 0, 0, scale, n.DrawOps, alpha)
-			case "dollyDraw":
+			case "canvas2d":
 				if rad > 0.5 && w > 0 && h > 0 {
 					painter.Clip(r, min(rad, min(w, h)*0.5), func() {
-						p.paintDollyDrawCmds(painter, n.DollyCmds, scale, float32(n.W), float32(n.H), alpha)
+						p.paintDrawCmds(painter, n.DrawCmds, scale, float32(n.W), float32(n.H), alpha)
 					})
 				} else {
-					p.paintDollyDrawCmds(painter, n.DollyCmds, scale, float32(n.W), float32(n.H), alpha)
+					p.paintDrawCmds(painter, n.DrawCmds, scale, float32(n.W), float32(n.H), alpha)
 				}
 			}
 		}

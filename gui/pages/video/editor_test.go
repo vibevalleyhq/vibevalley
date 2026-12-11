@@ -185,7 +185,7 @@ func TestInspectorPanelTabsNodeSelectionAndSteppers(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	for _, lbl := range []string{"dolly-node-root", "video-prop-x-inc", "video-prop-apply-fill", "video-prop-apply-text"} {
+	for _, lbl := range []string{"motion-node-root", "video-prop-x-inc", "video-prop-apply-fill", "video-prop-apply-text"} {
 		if err := tester.Click(lbl); err != nil {
 			t.Fatalf("click %s: %v", lbl, err)
 		}
@@ -194,8 +194,8 @@ func TestInspectorPanelTabsNodeSelectionAndSteppers(t *testing.T) {
 		t.Fatalf("unexpected inspector callbacks: node=%q dx=%v fill=%q text=%q", selectedNode, stepXDelta, appliedFill, appliedText)
 	}
 
-	if err := tester.Click("Dolly Script"); err != nil {
-		t.Fatalf("click Dolly Script: %v", err)
+	if err := tester.Click("Motion Script"); err != nil {
+		t.Fatalf("click Motion Script: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("video-eval-script"); err != nil {
@@ -205,8 +205,8 @@ func TestInspectorPanelTabsNodeSelectionAndSteppers(t *testing.T) {
 		t.Fatalf("expected evalHits=1, got %d", evalHits)
 	}
 
-	if err := tester.Click("Dolly Activity"); err != nil {
-		t.Fatalf("click Dolly Activity: %v", err)
+	if err := tester.Click("Motion Activity"); err != nil {
+		t.Fatalf("click Motion Activity: %v", err)
 	}
 	tester.Frame()
 	if err := tester.Click("video-activity-0"); err != nil {

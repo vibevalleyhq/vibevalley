@@ -21,19 +21,6 @@ import (
 	"vibevalley.dev/vibevalley/pkg/shiki"
 )
 
-var (
-	vvScene2DModOnce sync.Once
-	vvScene2DMod     *moejs.Module
-	vvScene2DModErr  error
-)
-
-func getVVScene2DModule() (*moejs.Module, error) {
-	vvScene2DModOnce.Do(func() {
-		vvScene2DMod, vvScene2DModErr = moejs.CompileTS("vv:motion/2d", vvScene2DCoreTS+"\n"+vvScene2DNodesTS+"\n"+vvScene2DLayoutTS)
-	})
-	return vvScene2DMod, vvScene2DModErr
-}
-
 // ReactiveFrame is the single-frame 1080p scene snapshot emitted by __vvEvalFrame(tSecs).
 type ReactiveFrame struct {
 	TSecs   float64         `json:"tSecs"`
@@ -105,8 +92,12 @@ type ReactiveNode struct {
 	Atlas       *ReactiveAtlas      `json:"atlas"`
 	CodeFrags   *ReactiveCodeFrags  `json:"codeFrags"`
 	DrawOps     *ReactiveDrawOps    `json:"drawOps"`
-	DollyCmds   []DollyDrawCmd      `json:"dollyCmds"`
-	Children    []*ReactiveNode     `json:"children"`
+	DrawCmds     []DrawCmd      `json:"drawCmds"`
+	Effects       []BoxEffectSpec     `json:"effects,omitempty"`
+	Mask          *ReactiveNode       `json:"mask,omitempty"`
+	MaskMode      string              `json:"maskMode,omitempty"`
+	PrecompBitmap *ui.Bitmap          `json:"-"`
+	Children      []*ReactiveNode     `json:"children"`
 }
 
 // ReactiveRadialGrad describes a GPU radial gradient fill on a reactive node.
@@ -256,14 +247,14 @@ var (
 )
 
 type gpuHostBox struct {
-	host *dollyGPUHost
+	host *motionGPUHost
 }
 
-func (b *gpuHostBox) ensure() (*dollyGPUHost, error) {
+func (b *gpuHostBox) ensure() (*motionGPUHost, error) {
 	if b.host != nil {
 		return b.host, nil
 	}
-	h, err := newDollyGPUHost()
+	h, err := newMotionGPUHost()
 	if err != nil {
 		return nil, err
 	}
@@ -542,9 +533,9 @@ func installReactiveHostGlobals(rt *moejs.Runtime, absDir string, gpuBox *gpuHos
 			decodeSRGB = false
 		}
 		unpremult := len(args) >= 6 && args[5].String() == "true"
-		var cmds []DollyDrawCmd
+		var cmds []DrawCmd
 		if json.Unmarshal([]byte(cmdsJSON), &cmds) == nil && w > 0 && ht > 0 {
-			if img, err := rasterizeDollyLayer(absDir, w, ht, cmds); err == nil && img != nil {
+			if img, err := rasterizeLayer(absDir, w, ht, cmds); err == nil && img != nil {
 				if unpremult {
 					for i := 0; i < len(img.Pix); i += 4 {
 						a := img.Pix[i+3]
@@ -689,11 +680,11 @@ func installReactiveHostGlobals(rt *moejs.Runtime, absDir string, gpuBox *gpuHos
 		}
 		w := int(valFloat(args[0]))
 		ht := int(valFloat(args[1]))
-		var cmds []DollyDrawCmd
+		var cmds []DrawCmd
 		if json.Unmarshal([]byte(args[2].String()), &cmds) != nil || w <= 0 || ht <= 0 {
 			return rt.ParseJSONString("[]")
 		}
-		img, err := rasterizeDollyLayer(absDir, w, ht, cmds)
+		img, err := rasterizeLayer(absDir, w, ht, cmds)
 		if err != nil || img == nil {
 			return rt.ParseJSONString("[]")
 		}

@@ -25,7 +25,7 @@ func FormatTimecode(secs float64, fps int) string {
 	return fmt.Sprintf("%02d:%02d.%02d", whole/60, whole%60, frame)
 }
 
-// TimelineBarProps configures the 3-cluster Dolly transport bar and proportional multi-lane timeline.
+// TimelineBarProps configures the 3-cluster Motion transport bar and proportional multi-lane timeline.
 type TimelineBarProps struct {
 	CurrentTime  float64
 	DurationSecs float64

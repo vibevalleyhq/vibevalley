@@ -93,9 +93,9 @@ func TestDocOpsInputRulesAndSlashUTF16(t *testing.T) {
 	if !ok || resTodo.Block == nil || resTodo.Block.Kind.Todo == nil || !resTodo.Block.Kind.Todo.Checked || resTodo.Block.Kind.Todo.Text != "Ship" {
 		t.Fatalf("checked todo rule mismatch: %+v", resTodo)
 	}
-	resDolly, ok := MatchMarkdownInputRule("```dolly", "b3", true)
-	if !ok || resDolly.SpecialDefaultType != "motionScene" {
-		t.Fatalf("dolly special rule mismatch: %+v", resDolly)
+	resMotion, ok := MatchMarkdownInputRule("```motion", "b3", true)
+	if !ok || resMotion.SpecialDefaultType != "motionScene" {
+		t.Fatalf("motion special rule mismatch: %+v", resMotion)
 	}
 	resMermaid, ok := MatchMarkdownInputRule("```mermaid ", "b4", false)
 	if !ok || resMermaid.Block == nil || resMermaid.Block.Kind.Type != protocol.BlockKindTypeDiagram {

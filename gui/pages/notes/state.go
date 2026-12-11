@@ -1,5 +1,5 @@
 // Package notes implements the desktop Notes workbench page (PageTree, block doc editor,
-// CRDT collaborative suggestions, Base 4-views, embedded Whiteboard, Chart/Dolly previews,
+// CRDT collaborative suggestions, Base 4-views, embedded Whiteboard, Chart/Motion previews,
 // Notes Library gallery, Media-Note records, backlinks, and file/history drawers).
 package notes
 
@@ -34,7 +34,7 @@ const (
 	notesTabBase       notesTab = "base"
 	notesTabWhiteboard notesTab = "whiteboard"
 	notesTabChart      notesTab = "chart"
-	notesTabDolly      notesTab = "dolly"
+	notesTabMotion      notesTab = "motion"
 	notesTabLibrary    notesTab = "library"
 	notesTabMedia      notesTab = "media"
 )
@@ -320,8 +320,8 @@ type Page struct {
 	// Inline Chart & Motion preview specs
 	ChartSpec     chart.ChartSpec
 	MotionProject *motion.Project
-	DollyTimeSecs float64
-	DollyPlaying  bool
+	MotionTimeSecs float64
+	MotionPlaying  bool
 
 	// Notes Library Gallery ("全部最近") & Media-Note ("媒体记录") state
 	LibraryCategory                                               string
@@ -385,7 +385,7 @@ func New() *Page {
 			{ID: "note-onboard-canvas", Title: "2026 秋招审批与 12 月新员工入职流", NoteType: protocol.NoteTypeCanvas, Icon: "idea", Default: notesTabWhiteboard},
 			{ID: "note-weekly-rec", Title: "跨部门周会实录：网关压测与入职排期", NoteType: protocol.NoteTypeDoc, Icon: "video", Default: notesTabMedia},
 			{ID: "note-metrics", Title: "2026 年度 360 绩效互评与效能图表", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabChart},
-			{ID: "note-motion", Title: "本周版本封板与行政采购周会纪要", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabDolly},
+			{ID: "note-motion", Title: "本周版本封板与行政采购周会纪要", NoteType: protocol.NoteTypeDoc, Icon: "notes", Default: notesTabMotion},
 		},
 		SelectedNoteID:     myui.NewSignal("note-arch"),
 		SearchQuery:        myui.NewSignal(""),
@@ -451,7 +451,7 @@ func New() *Page {
 		WBNextElementSeq: 1,
 		ChartSpec:        defaultNotesChartSpec(),
 		MotionProject:    defaultNotesMotionProject(),
-		DollyTimeSecs:    0.65,
+		MotionTimeSecs:    0.65,
 		LibraryCategory:  "all",
 		MediaSubTab:      "records",
 		MediaSelectedPin: 1,

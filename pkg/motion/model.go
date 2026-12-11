@@ -15,7 +15,6 @@ import (
 	_ "github.com/egoist/mygo/audio/mp3"
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/shader"
 )
 
 // StageSpec defines the canonical logical canvas (always 1080p-family logical coordinates)
@@ -72,103 +71,6 @@ type OutlineItem struct {
 	SourceLoc string
 }
 
-// NodeKind identifies a motion scene graph node.
-type NodeKind string
-
-const (
-	KindStage  NodeKind = "stage"
-	KindBox    NodeKind = "box"
-	KindRow    NodeKind = "row"
-	KindCol    NodeKind = "col"
-	KindGroup  NodeKind = "group"
-	KindRect   NodeKind = "rect"
-	KindCircle NodeKind = "circle"
-	KindLine   NodeKind = "line"
-	KindPath   NodeKind = "path"
-	KindTxt    NodeKind = "txt"
-	KindCode   NodeKind = "code"
-	KindSvg    NodeKind = "svg"
-	KindImg    NodeKind = "img"
-	KindShader NodeKind = "shader"
-)
-
-// Node is one strongly-typed element in a compiled Scene tree.
-type Node struct {
-	ID         string
-	Kind       NodeKind
-	SourceLoc  string
-	Children   []*Node
-	Props      NodeProps
-	CompiledSh *shader.Shader
-	LoadedSVG  *ui.SVG
-	LoadedImg  *ui.Bitmap
-}
-
-// NodeProps holds static base properties for a Node before timeline track evaluation.
-type NodeProps struct {
-	HasX, HasY bool
-	X, Y       float64
-	Width      float64
-	Height     float64
-	Grow       float64
-	Opacity    float64
-	HasOpacity bool
-	ScaleX     float64
-	ScaleY     float64
-	Rotation   float64
-	Radius     float64
-
-	// Layout
-	Direction string // "row" | "column"
-	Gap       float64
-	PadTop    float64
-	PadRight  float64
-	PadBottom float64
-	PadLeft   float64
-	Align     string // "start" | "center" | "end" | "stretch"
-	Justify   string // "start" | "center" | "end" | "between" | "around"
-	Clip      bool
-
-	// Appearance
-	Fill         string
-	Stroke       string
-	StrokeWidth  float64
-	ShadowBlur   float64
-	ShadowY      float64
-	ShadowColor  string
-	LineDash     []float64
-	DashOffset   float64
-	TrimStart    float64
-	TrimEnd      float64
-	HasTrimEnd   bool
-	StartArrow   bool
-	EndArrow     bool
-	PathData     string
-	Points       [][2]float64
-
-	// Typography
-	Text          string
-	Font          string
-	FontSize      float64
-	FontWeight    int
-	Color         string
-	TextAlign     string
-	LineHeight    float64
-	LetterSpacing float64
-
-	// Code
-	Lang     string
-	Theme    string
-	Code     string
-	ScrollY  float64
-
-	// Media / Shader
-	Src        string
-	Fit        string // "contain" | "cover"
-	ShaderSrc  string
-	Uniforms   map[string]float64
-}
-
 // Scene is one compiled time segment in a Project.
 type Scene struct {
 	ID         string
@@ -177,11 +79,7 @@ type Scene struct {
 	Duration   float64
 	Background string
 	Transition TransitionSpec
-	Root       *Node
-	NodeByID   map[string]*Node
-	Tracks     *Timeline
 	Cues       []CueMarker
-	CodeCache  map[string]*compiledCode
 }
 
 type reactiveFrameEntry struct {
@@ -216,7 +114,7 @@ type Project struct {
 	lastOutlineT     float64
 	lastOutline      []OutlineItem
 
-	// Optional retained moejs runtime for reactive Scene2D projects ("vv:motion/2d").
+	// Retained moejs runtime for reactive motion projects ("vv:motion").
 	reactiveRT       *moejs.Runtime
 	evalMu           sync.Mutex
 	reactiveCache    [8]reactiveFrameEntry

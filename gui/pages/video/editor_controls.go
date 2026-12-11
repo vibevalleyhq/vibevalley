@@ -6,7 +6,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 )
 
-// PropStepperProps configures a numeric property stepper row in the Dolly inspector.
+// PropStepperProps configures a numeric property stepper row in the Motion inspector.
 type PropStepperProps struct {
 	Label     string
 	ValueText string

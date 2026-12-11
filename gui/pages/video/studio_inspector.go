@@ -8,21 +8,20 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
-func renderDollyInspectorPanel(
+func renderMotionInspectorPanel(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
-	proj *dollyCatalogEntry,
+	proj *motionCatalogEntry,
 	activeTab string,
 	selectedNodeID string,
 	activeFile string,
 	activeScript string,
 	exportDigest string,
 	exportBytes int,
-	logs []dollyActivityEntry,
+	logs []motionActivityEntry,
 ) {
 	actLogs := make([]InspectorActivityEntry, 0, len(logs))
 	for _, entry := range logs {
@@ -61,7 +60,7 @@ func renderDollyInspectorPanel(
 		return out
 	}
 
-	applyMotionProp := func(row InspectorOutlineRow, fn func(ov *nodePropOverride, node *motion.Node)) {
+	applyMotionProp := func(row InspectorOutlineRow, fn func(ov *nodePropOverride)) {
 		if proj.Motion == nil {
 			return
 		}
@@ -70,8 +69,7 @@ func renderDollyInspectorPanel(
 			proj.NodeOverrides = make(map[string]nodePropOverride)
 		}
 		ov := proj.NodeOverrides[row.ID]
-		node := findMotionNodeByID(proj.Motion, st.CurrentTime, row.ID)
-		fn(&ov, node)
+		fn(&ov)
 		proj.NodeOverrides[row.ID] = ov
 		st.mu.Unlock()
 		st.bump(s)
@@ -143,76 +141,48 @@ func renderDollyInspectorPanel(
 		},
 		OnStepX: func(row InspectorOutlineRow, delta float64) {
 			next := row.X + delta*10
-			applyMotionProp(row, func(ov *nodePropOverride, n *motion.Node) {
+			applyMotionProp(row, func(ov *nodePropOverride) {
 				ov.HasX = true
 				ov.X = next
-				if n != nil {
-					n.Props.HasX = true
-					n.Props.X = next
-				}
 			})
 		},
 		OnStepY: func(row InspectorOutlineRow, delta float64) {
 			next := row.Y + delta*10
-			applyMotionProp(row, func(ov *nodePropOverride, n *motion.Node) {
+			applyMotionProp(row, func(ov *nodePropOverride) {
 				ov.HasY = true
 				ov.Y = next
-				if n != nil {
-					n.Props.HasY = true
-					n.Props.Y = next
-				}
 			})
 		},
 		OnStepWH: func(row InspectorOutlineRow, delta float64) {
 			nw := math.Max(10, row.W+delta*10)
 			nh := math.Max(10, row.H+delta*10)
-			applyMotionProp(row, func(ov *nodePropOverride, n *motion.Node) {
+			applyMotionProp(row, func(ov *nodePropOverride) {
 				ov.HasW, ov.W = true, nw
 				ov.HasH, ov.H = true, nh
-				if n != nil {
-					n.Props.Width = nw
-					n.Props.Height = nh
-				}
 			})
 		},
 		OnStepOpacity: func(row InspectorOutlineRow, delta float64) {
 			next := math.Max(0.05, math.Min(1.0, row.Opacity+delta*0.1))
-			applyMotionProp(row, func(ov *nodePropOverride, n *motion.Node) {
+			applyMotionProp(row, func(ov *nodePropOverride) {
 				ov.HasOpacity = true
 				ov.Opacity = next
-				if n != nil {
-					n.Props.HasOpacity = true
-					n.Props.Opacity = next
-				}
 			})
 		},
 		OnStepRotation: func(row InspectorOutlineRow, delta float64) {
 			next := row.Rotation + delta*15
-			applyMotionProp(row, func(ov *nodePropOverride, n *motion.Node) {
+			applyMotionProp(row, func(ov *nodePropOverride) {
 				ov.HasRot = true
 				ov.Rotation = next
-				if n != nil {
-					n.Props.Rotation = next
-				}
 			})
 		},
 		OnApplyFill: func(row InspectorOutlineRow, hex string) {
-			applyMotionProp(row, func(ov *nodePropOverride, n *motion.Node) {
+			applyMotionProp(row, func(ov *nodePropOverride) {
 				ov.FillHex = hex
-				if n != nil {
-					n.Props.Fill = hex
-					if n.Kind == motion.KindTxt {
-						n.Props.Color = hex
-					}
-				}
 			})
 		},
 		OnApplyText: func(row InspectorOutlineRow, text string) {
-			applyMotionProp(row, func(ov *nodePropOverride, n *motion.Node) {
+			applyMotionProp(row, func(ov *nodePropOverride) {
 				ov.Text = text
-				if n != nil {
-					n.Props.Text = text
-				}
 			})
 		},
 		ActiveFile:   activeFile,
@@ -231,48 +201,4 @@ func renderDollyInspectorPanel(
 			st.seekTo(s, proj, atSecs)
 		},
 	})
-}
-
-func findMotionNodeByID(proj *motion.Project, tSecs float64, id string) *motion.Node {
-	if proj == nil || id == "" {
-		return nil
-	}
-	var walk func(n *motion.Node) *motion.Node
-	walk = func(n *motion.Node) *motion.Node {
-		if n == nil {
-			return nil
-		}
-		if n.ID == id {
-			return n
-		}
-		for _, ch := range n.Children {
-			if hit := walk(ch); hit != nil {
-				return hit
-			}
-		}
-		return nil
-	}
-	for _, sc := range proj.Scenes {
-		if tSecs >= sc.Start && tSecs <= sc.Start+sc.Duration {
-			if sc.NodeByID != nil {
-				if hit := sc.NodeByID[id]; hit != nil {
-					return hit
-				}
-			}
-			if hit := walk(sc.Root); hit != nil {
-				return hit
-			}
-		}
-	}
-	for _, sc := range proj.Scenes {
-		if sc.NodeByID != nil {
-			if hit := sc.NodeByID[id]; hit != nil {
-				return hit
-			}
-		}
-		if hit := walk(sc.Root); hit != nil {
-			return hit
-		}
-	}
-	return nil
 }

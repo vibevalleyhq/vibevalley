@@ -7654,40 +7654,40 @@ func (msgs Messages) NotesDocumentTitle() string {
 	return Catalog.Format(msgs.locale, "notesDocumentTitle", nil)
 }
 
-// NotesDolly2dStage says "Dolly 2D Stage"
+// NotesMotionStage says "Motion Stage"
 // in the language the app shows.
-func NotesDolly2dStage() string {
-	return i18n.Say(func(l string) string { return In(l).NotesDolly2dStage() })
+func NotesMotionStage() string {
+	return i18n.Say(func(l string) string { return In(l).NotesMotionStage() })
 }
 
-// NotesDolly2dStage says "Dolly 2D Stage"
+// NotesMotionStage says "Motion Stage"
 // in the language of msgs.
-func (msgs Messages) NotesDolly2dStage() string {
-	return Catalog.Format(msgs.locale, "notesDolly2dStage", nil)
+func (msgs Messages) NotesMotionStage() string {
+	return Catalog.Format(msgs.locale, "notesMotionStage", nil)
 }
 
-// NotesDollyMotionBlock says "Dolly Motion Block"
+// NotesMotionBlock says "Motion Block"
 // in the language the app shows.
-func NotesDollyMotionBlock() string {
-	return i18n.Say(func(l string) string { return In(l).NotesDollyMotionBlock() })
+func NotesMotionBlock() string {
+	return i18n.Say(func(l string) string { return In(l).NotesMotionBlock() })
 }
 
-// NotesDollyMotionBlock says "Dolly Motion Block"
+// NotesMotionBlock says "Motion Block"
 // in the language of msgs.
-func (msgs Messages) NotesDollyMotionBlock() string {
-	return Catalog.Format(msgs.locale, "notesDollyMotionBlock", nil)
+func (msgs Messages) NotesMotionBlock() string {
+	return Catalog.Format(msgs.locale, "notesMotionBlock", nil)
 }
 
-// NotesDollymotion says "DollyMotion"
+// NotesMotionEmbed says "Motion"
 // in the language the app shows.
-func NotesDollymotion() string {
-	return i18n.Say(func(l string) string { return In(l).NotesDollymotion() })
+func NotesMotionEmbed() string {
+	return i18n.Say(func(l string) string { return In(l).NotesMotionEmbed() })
 }
 
-// NotesDollymotion says "DollyMotion"
+// NotesMotionEmbed says "Motion"
 // in the language of msgs.
-func (msgs Messages) NotesDollymotion() string {
-	return Catalog.Format(msgs.locale, "notesDollymotion", nil)
+func (msgs Messages) NotesMotionEmbed() string {
+	return Catalog.Format(msgs.locale, "notesMotionEmbed", nil)
 }
 
 // NotesDuplicate says "Duplicate"
@@ -17614,13 +17614,13 @@ func (msgs Messages) VideoAudio2() string {
 	return Catalog.Format(msgs.locale, "videoAudio2", nil)
 }
 
-// VideoClearYourSearchFilter says "Clear your search filter or create a new Dolly motion project."
+// VideoClearYourSearchFilter says "Clear your search filter or create a new motion project."
 // in the language the app shows.
 func VideoClearYourSearchFilter() string {
 	return i18n.Say(func(l string) string { return In(l).VideoClearYourSearchFilter() })
 }
 
-// VideoClearYourSearchFilter says "Clear your search filter or create a new Dolly motion project."
+// VideoClearYourSearchFilter says "Clear your search filter or create a new motion project."
 // in the language of msgs.
 func (msgs Messages) VideoClearYourSearchFilter() string {
 	return Catalog.Format(msgs.locale, "videoClearYourSearchFilter", nil)
@@ -17638,16 +17638,16 @@ func (msgs Messages) VideoCreateOpen() string {
 	return Catalog.Format(msgs.locale, "videoCreateOpen", nil)
 }
 
-// VideoCreatedDollyProject says "Created Dolly project"
+// VideoCreatedMotionProject says "Created motion project"
 // in the language the app shows.
-func VideoCreatedDollyProject() string {
-	return i18n.Say(func(l string) string { return In(l).VideoCreatedDollyProject() })
+func VideoCreatedMotionProject() string {
+	return i18n.Say(func(l string) string { return In(l).VideoCreatedMotionProject() })
 }
 
-// VideoCreatedDollyProject says "Created Dolly project"
+// VideoCreatedMotionProject says "Created motion project"
 // in the language of msgs.
-func (msgs Messages) VideoCreatedDollyProject() string {
-	return Catalog.Format(msgs.locale, "videoCreatedDollyProject", nil)
+func (msgs Messages) VideoCreatedMotionProject() string {
+	return Catalog.Format(msgs.locale, "videoCreatedMotionProject", nil)
 }
 
 // VideoCreatedSceneScript says "Created scene script"
@@ -17662,16 +17662,16 @@ func (msgs Messages) VideoCreatedSceneScript() string {
 	return Catalog.Format(msgs.locale, "videoCreatedSceneScript", nil)
 }
 
-// VideoDollyProjects says "Dolly Projects"
+// VideoMotionProjects says "Motion Projects"
 // in the language the app shows.
-func VideoDollyProjects() string {
-	return i18n.Say(func(l string) string { return In(l).VideoDollyProjects() })
+func VideoMotionProjects() string {
+	return i18n.Say(func(l string) string { return In(l).VideoMotionProjects() })
 }
 
-// VideoDollyProjects says "Dolly Projects"
+// VideoMotionProjects says "Motion Projects"
 // in the language of msgs.
-func (msgs Messages) VideoDollyProjects() string {
-	return Catalog.Format(msgs.locale, "videoDollyProjects", nil)
+func (msgs Messages) VideoMotionProjects() string {
+	return Catalog.Format(msgs.locale, "videoMotionProjects", nil)
 }
 
 // VideoEvaluate says "Evaluate"
@@ -17698,28 +17698,28 @@ func (msgs Messages) VideoExport() string {
 	return Catalog.Format(msgs.locale, "videoExport", nil)
 }
 
-// VideoExportDollyFramePng says "Export Dolly Frame PNG"
+// VideoExportMotionFramePng says "Export Motion Frame PNG"
 // in the language the app shows.
-func VideoExportDollyFramePng() string {
-	return i18n.Say(func(l string) string { return In(l).VideoExportDollyFramePng() })
+func VideoExportMotionFramePng() string {
+	return i18n.Say(func(l string) string { return In(l).VideoExportMotionFramePng() })
 }
 
-// VideoExportDollyFramePng says "Export Dolly Frame PNG"
+// VideoExportMotionFramePng says "Export Motion Frame PNG"
 // in the language of msgs.
-func (msgs Messages) VideoExportDollyFramePng() string {
-	return Catalog.Format(msgs.locale, "videoExportDollyFramePng", nil)
+func (msgs Messages) VideoExportMotionFramePng() string {
+	return Catalog.Format(msgs.locale, "videoExportMotionFramePng", nil)
 }
 
-// VideoExportDollyPosterSvg says "Export Dolly Poster SVG"
+// VideoExportMotionPosterSvg says "Export Motion Poster SVG"
 // in the language the app shows.
-func VideoExportDollyPosterSvg() string {
-	return i18n.Say(func(l string) string { return In(l).VideoExportDollyPosterSvg() })
+func VideoExportMotionPosterSvg() string {
+	return i18n.Say(func(l string) string { return In(l).VideoExportMotionPosterSvg() })
 }
 
-// VideoExportDollyPosterSvg says "Export Dolly Poster SVG"
+// VideoExportMotionPosterSvg says "Export Motion Poster SVG"
 // in the language of msgs.
-func (msgs Messages) VideoExportDollyPosterSvg() string {
-	return Catalog.Format(msgs.locale, "videoExportDollyPosterSvg", nil)
+func (msgs Messages) VideoExportMotionPosterSvg() string {
+	return Catalog.Format(msgs.locale, "videoExportMotionPosterSvg", nil)
 }
 
 // VideoExportFramePng says "Export Frame PNG"
@@ -17938,16 +17938,16 @@ func (msgs Messages) VideoManifest() string {
 	return Catalog.Format(msgs.locale, "videoManifest", nil)
 }
 
-// VideoNewDollyProject says "New Dolly Project"
+// VideoNewMotionProject says "New Motion Project"
 // in the language the app shows.
-func VideoNewDollyProject() string {
-	return i18n.Say(func(l string) string { return In(l).VideoNewDollyProject() })
+func VideoNewMotionProject() string {
+	return i18n.Say(func(l string) string { return In(l).VideoNewMotionProject() })
 }
 
-// VideoNewDollyProject says "New Dolly Project"
+// VideoNewMotionProject says "New Motion Project"
 // in the language of msgs.
-func (msgs Messages) VideoNewDollyProject() string {
-	return Catalog.Format(msgs.locale, "videoNewDollyProject", nil)
+func (msgs Messages) VideoNewMotionProject() string {
+	return Catalog.Format(msgs.locale, "videoNewMotionProject", nil)
 }
 
 // VideoNewProject says "New Project"
@@ -17986,16 +17986,16 @@ func (msgs Messages) VideoNoAudioTracks() string {
 	return Catalog.Format(msgs.locale, "videoNoAudioTracks", nil)
 }
 
-// VideoNoMatchingDollyProjects says "No matching Dolly projects"
+// VideoNoMatchingMotionProjects says "No matching motion projects"
 // in the language the app shows.
-func VideoNoMatchingDollyProjects() string {
-	return i18n.Say(func(l string) string { return In(l).VideoNoMatchingDollyProjects() })
+func VideoNoMatchingMotionProjects() string {
+	return i18n.Say(func(l string) string { return In(l).VideoNoMatchingMotionProjects() })
 }
 
-// VideoNoMatchingDollyProjects says "No matching Dolly projects"
+// VideoNoMatchingMotionProjects says "No matching motion projects"
 // in the language of msgs.
-func (msgs Messages) VideoNoMatchingDollyProjects() string {
-	return Catalog.Format(msgs.locale, "videoNoMatchingDollyProjects", nil)
+func (msgs Messages) VideoNoMatchingMotionProjects() string {
+	return Catalog.Format(msgs.locale, "videoNoMatchingMotionProjects", nil)
 }
 
 // VideoNoMatchingProjectFiles says "No matching project files"
@@ -18034,28 +18034,28 @@ func (msgs Messages) VideoOpenFolder() string {
 	return Catalog.Format(msgs.locale, "videoOpenFolder", nil)
 }
 
-// VideoOpenLocalDollyFolder says "Open Local Dolly Folder"
+// VideoOpenLocalMotionFolder says "Open Local Motion Folder"
 // in the language the app shows.
-func VideoOpenLocalDollyFolder() string {
-	return i18n.Say(func(l string) string { return In(l).VideoOpenLocalDollyFolder() })
+func VideoOpenLocalMotionFolder() string {
+	return i18n.Say(func(l string) string { return In(l).VideoOpenLocalMotionFolder() })
 }
 
-// VideoOpenLocalDollyFolder says "Open Local Dolly Folder"
+// VideoOpenLocalMotionFolder says "Open Local Motion Folder"
 // in the language of msgs.
-func (msgs Messages) VideoOpenLocalDollyFolder() string {
-	return Catalog.Format(msgs.locale, "videoOpenLocalDollyFolder", nil)
+func (msgs Messages) VideoOpenLocalMotionFolder() string {
+	return Catalog.Format(msgs.locale, "videoOpenLocalMotionFolder", nil)
 }
 
-// VideoPathToDollyProject says "/path/to/dolly-project"
+// VideoPathToMotionProject says "/path/to/motion-project"
 // in the language the app shows.
-func VideoPathToDollyProject() string {
-	return i18n.Say(func(l string) string { return In(l).VideoPathToDollyProject() })
+func VideoPathToMotionProject() string {
+	return i18n.Say(func(l string) string { return In(l).VideoPathToMotionProject() })
 }
 
-// VideoPathToDollyProject says "/path/to/dolly-project"
+// VideoPathToMotionProject says "/path/to/motion-project"
 // in the language of msgs.
-func (msgs Messages) VideoPathToDollyProject() string {
-	return Catalog.Format(msgs.locale, "videoPathToDollyProject", nil)
+func (msgs Messages) VideoPathToMotionProject() string {
+	return Catalog.Format(msgs.locale, "videoPathToMotionProject", nil)
 }
 
 // VideoProjectFiles says "Project Files"
@@ -18106,16 +18106,16 @@ func (msgs Messages) VideoRefreshCatalog() string {
 	return Catalog.Format(msgs.locale, "videoRefreshCatalog", nil)
 }
 
-// VideoRefreshedDollyCatalog says "Refreshed Dolly catalog"
+// VideoRefreshedMotionCatalog says "Refreshed motion catalog"
 // in the language the app shows.
-func VideoRefreshedDollyCatalog() string {
-	return i18n.Say(func(l string) string { return In(l).VideoRefreshedDollyCatalog() })
+func VideoRefreshedMotionCatalog() string {
+	return i18n.Say(func(l string) string { return In(l).VideoRefreshedMotionCatalog() })
 }
 
-// VideoRefreshedDollyCatalog says "Refreshed Dolly catalog"
+// VideoRefreshedMotionCatalog says "Refreshed motion catalog"
 // in the language of msgs.
-func (msgs Messages) VideoRefreshedDollyCatalog() string {
-	return Catalog.Format(msgs.locale, "videoRefreshedDollyCatalog", nil)
+func (msgs Messages) VideoRefreshedMotionCatalog() string {
+	return Catalog.Format(msgs.locale, "videoRefreshedMotionCatalog", nil)
 }
 
 // VideoReloadProject says "Reload Project"
@@ -18226,16 +18226,16 @@ func (msgs Messages) VideoSearchProjects() string {
 	return Catalog.Format(msgs.locale, "videoSearchProjects", nil)
 }
 
-// VideoSelectDollyProjectFolder says "Select Dolly Project Folder"
+// VideoSelectMotionProjectFolder says "Select Motion Project Folder"
 // in the language the app shows.
-func VideoSelectDollyProjectFolder() string {
-	return i18n.Say(func(l string) string { return In(l).VideoSelectDollyProjectFolder() })
+func VideoSelectMotionProjectFolder() string {
+	return i18n.Say(func(l string) string { return In(l).VideoSelectMotionProjectFolder() })
 }
 
-// VideoSelectDollyProjectFolder says "Select Dolly Project Folder"
+// VideoSelectMotionProjectFolder says "Select Motion Project Folder"
 // in the language of msgs.
-func (msgs Messages) VideoSelectDollyProjectFolder() string {
-	return Catalog.Format(msgs.locale, "videoSelectDollyProjectFolder", nil)
+func (msgs Messages) VideoSelectMotionProjectFolder() string {
+	return Catalog.Format(msgs.locale, "videoSelectMotionProjectFolder", nil)
 }
 
 // VideoSet says "Set"
@@ -18526,13 +18526,13 @@ func (msgs Messages) WebBasePlaceTeamLabel() string {
 	return Catalog.Format(msgs.locale, "webBasePlaceTeamLabel", nil)
 }
 
-// WebBasePlaceVideoHint says "Directory-based Dolly motion and video project workbench"
+// WebBasePlaceVideoHint says "Directory-based motion and video project workbench"
 // in the language the app shows.
 func WebBasePlaceVideoHint() string {
 	return i18n.Say(func(l string) string { return In(l).WebBasePlaceVideoHint() })
 }
 
-// WebBasePlaceVideoHint says "Directory-based Dolly motion and video project workbench"
+// WebBasePlaceVideoHint says "Directory-based motion and video project workbench"
 // in the language of msgs.
 func (msgs Messages) WebBasePlaceVideoHint() string {
 	return Catalog.Format(msgs.locale, "webBasePlaceVideoHint", nil)

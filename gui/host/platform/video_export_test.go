@@ -11,19 +11,15 @@ import (
 	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
-const sampleExportTSX = `import { makeProject } from "vv:motion"
-import { scene2d, Rect, Txt } from "vv:motion/2d"
+const sampleExportTSX = `import { defineMotion, scene, Box, Text } from "vv:motion"
 
-const mainScene = scene2d({ name: "main" }, ({ view, timeline }) => {
-  view.add(
-    <Rect id="box" x={10} y={20} width={60} height={44} radius={8} fill="#4D7A2A">
-      <Txt id="lbl" text="Hi" fontSize={14} fill="#FFFFFF" />
-    </Rect>
-  )
-  timeline.wait(0.5)
-})
+const mainScene = scene("main", { duration: 0.5 }, () => (
+  <Box id="box" w={60} h={44} radius={8} fill="#4D7A2A" align="center" justify="center">
+    <Text id="lbl" size={14} color="#FFFFFF">Hi</Text>
+  </Box>
+))
 
-export default makeProject({
+export default defineMotion({
   title: "Export Smoke",
   width: 160,
   height: 90,

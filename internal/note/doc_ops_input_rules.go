@@ -86,7 +86,7 @@ func MatchMarkdownInputRule(text, blockID string, onEnter bool) (InputRuleResult
 			})
 		case "svg-artifact", "svgartifact":
 			return InputRuleResult{SpecialDefaultType: "svgArtifact"}, true
-		case "dolly":
+		case "motion":
 			return InputRuleResult{SpecialDefaultType: "motionScene"}, true
 		case "embed":
 			return InputRuleResult{SpecialDefaultType: "embed"}, true

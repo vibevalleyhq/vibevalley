@@ -81,9 +81,9 @@ func renderNotesMorePopover(p design.Palette, s *shell.Shell, st *Page, activeEn
 					st.mu.Unlock()
 					st.bump(s)
 				})
-				design.ActionButton("Dolly", design.ButtonGhost, p).Label("notes-tab-dolly").OnClick(func() {
+				design.ActionButton("Motion", design.ButtonGhost, p).Label("notes-tab-motion").OnClick(func() {
 					st.mu.Lock()
-					st.ActiveTab, st.MoreMenuOpen = notesTabDolly, false
+					st.ActiveTab, st.MoreMenuOpen = notesTabMotion, false
 					st.mu.Unlock()
 					st.bump(s)
 				})

@@ -21,14 +21,14 @@ func Canonical1080pCanvas(w, h int) (int, int) {
 }
 
 // EffectiveProjectFPS returns the project's target frame rate.
-func EffectiveProjectFPS(proj *dollyCatalogEntry) int {
+func EffectiveProjectFPS(proj *motionCatalogEntry) int {
 	if proj == nil {
 		return 60
 	}
 	return max(1, proj.FPS)
 }
 
-func bundleStageDims(proj *dollyCatalogEntry) (float32, float32) {
+func bundleStageDims(proj *motionCatalogEntry) (float32, float32) {
 	if proj == nil {
 		return 1920, 1080
 	}

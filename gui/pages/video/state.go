@@ -1,4 +1,4 @@
-// Package video implements the desktop Dolly Video Studio & Gallery page.
+// Package video implements the desktop Motion Video Studio & Gallery page.
 package video
 
 import (
@@ -29,14 +29,14 @@ var (
 	videoMP4Exporter   MP4ExportFunc
 )
 
-// RegisterVideoMP4Exporter registers a native MP4 exporter callback invoked by Dolly Studio.
+// RegisterVideoMP4Exporter registers a native MP4 exporter callback invoked by Motion Studio.
 func RegisterMP4Exporter(fn MP4ExportFunc) {
 	videoMP4ExporterMu.Lock()
 	videoMP4Exporter = fn
 	videoMP4ExporterMu.Unlock()
 }
 
-// StudioSnapshot captures read-only Dolly Studio / Gallery state for verification and telemetry.
+// StudioSnapshot captures read-only Motion Studio / Gallery state for verification and telemetry.
 type StudioSnapshot struct {
 	CatalogCount   int
 	ActiveProject  string
@@ -146,19 +146,19 @@ func (st *Page) Snapshot() StudioSnapshot {
 	return snap
 }
 
-type dollySceneTrackItem = SceneTrack
+type motionSceneTrackItem = SceneTrack
 
-type dollyAudioTrackItem = AudioTrack
+type motionAudioTrackItem = AudioTrack
 
-type dollyKeyframeItem = KeyframeItem
+type motionKeyframeItem = KeyframeItem
 
-type dollyActivityEntry struct {
+type motionActivityEntry struct {
 	Level   string // "info" | "warn" | "error"
 	Message string
 	AtSecs  float64
 }
 
-type dollyProjectAssetFile struct {
+type motionProjectAssetFile struct {
 	Path  string
 	Name  string
 	Kind  string // "Script" | "Spec" | "Manifest" | "Audio" | "Asset" | "Other"
@@ -182,7 +182,7 @@ type nodePropOverride struct {
 	Text       string
 }
 
-func (e *dollyCatalogEntry) outlineAtLocked(tSecs float64) []motion.OutlineItem {
+func (e *motionCatalogEntry) outlineAtLocked(tSecs float64) []motion.OutlineItem {
 	if e == nil || e.Motion == nil {
 		return nil
 	}
@@ -223,7 +223,7 @@ func (e *dollyCatalogEntry) outlineAtLocked(tSecs float64) []motion.OutlineItem 
 	return rows
 }
 
-type dollyCatalogEntry struct {
+type motionCatalogEntry struct {
 	ID               string
 	Name             string
 	Root             string
@@ -241,10 +241,10 @@ type dollyCatalogEntry struct {
 	NodeOverrides    map[string]nodePropOverride
 	Script           string
 	FileSources      map[string]string
-	Files            []dollyProjectAssetFile
-	Scenes           []dollySceneTrackItem
-	AudioTracks      []dollyAudioTrackItem
-	Keyframes        []dollyKeyframeItem
+	Files            []motionProjectAssetFile
+	Scenes           []motionSceneTrackItem
+	AudioTracks      []motionAudioTrackItem
+	Keyframes        []motionKeyframeItem
 	filmstripMu      sync.Mutex
 	filmstripTiles   []*myui.Bitmap
 	filmstripLoading bool
@@ -263,7 +263,7 @@ type Page struct {
 	OpenFolderInput   *myui.Signal[string]
 	PropFillInput     *myui.Signal[string]
 	PropTextInput     *myui.Signal[string]
-	Catalog           []*dollyCatalogEntry
+	Catalog           []*motionCatalogEntry
 	LibraryDirs       []string
 	autoDiscovered    bool
 	CatalogTotalCount int
@@ -335,7 +335,7 @@ type Page struct {
 	exportCancel      context.CancelFunc
 	exportWG          sync.WaitGroup
 	exportGen         uint64
-	ActivityLogs      []dollyActivityEntry
+	ActivityLogs      []motionActivityEntry
 	NextSceneSeq      int
 	NextKFSeq         int
 	ux                *videoUXState
@@ -345,9 +345,9 @@ type Page struct {
 // External Motion IR v1 `.film` bundles are discovered asynchronously when `/video` mounts
 // or immediately when VIBEVALLEY_FILM_DIRS is explicitly configured.
 func New() *Page {
-	var catalog []*dollyCatalogEntry
+	var catalog []*motionCatalogEntry
 	if strings.TrimSpace(os.Getenv("VIBEVALLEY_FILM_DIRS")) != "" {
-		catalog = DiscoverFilmBundles()
+		catalog = DiscoverMotionProjects()
 	}
 	return &Page{
 		rev:               myui.NewSignal(uint64(0)),
@@ -373,7 +373,7 @@ func New() *Page {
 		LibrarySort:       "recent",
 		NextSceneSeq:      1,
 		NextKFSeq:         4,
-		ActivityLogs: []dollyActivityEntry{
+		ActivityLogs: []motionActivityEntry{
 			{Level: "info", Message: "Motion IR v1 runtime initialized (mygo GPU + audio)", AtSecs: 0.0},
 		},
 	}
@@ -396,7 +396,7 @@ func (st *Page) EnsureDiscoveredAsync(s *shell.Shell) {
 	st.mu.Unlock()
 
 	tg.Go("video-discover-bundles", func(_ context.Context) {
-		found := DiscoverFilmBundles(dirs...)
+		found := DiscoverMotionProjects(dirs...)
 		if len(found) == 0 {
 			return
 		}
@@ -412,7 +412,7 @@ func (st *Page) EnsureDiscoveredAsync(s *shell.Shell) {
 
 // LoadLibraryDirs replaces the discovered catalog with `.film` bundles from dirs.
 func (st *Page) LoadLibraryDirs(dirs ...string) int {
-	found := DiscoverFilmBundles(dirs...)
+	found := DiscoverMotionProjects(dirs...)
 	st.mu.Lock()
 	st.LibraryDirs = append([]string(nil), dirs...)
 	st.Catalog = found
@@ -507,7 +507,7 @@ func (st *Page) cancelExportLocked() {
 	st.ExportProgress = 0
 }
 
-func (st *Page) activeProjectLocked() *dollyCatalogEntry {
+func (st *Page) activeProjectLocked() *motionCatalogEntry {
 	if st.ActiveProjectID == "" {
 		return nil
 	}
@@ -519,11 +519,11 @@ func (st *Page) activeProjectLocked() *dollyCatalogEntry {
 	return nil
 }
 
-func (st *Page) openProject(s *shell.Shell, entry *dollyCatalogEntry) {
+func (st *Page) openProject(s *shell.Shell, entry *motionCatalogEntry) {
 	st.openProjectAt(s, entry, 0)
 }
 
-func (st *Page) openProjectAt(s *shell.Shell, entry *dollyCatalogEntry, startSecs float64) {
+func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSecs float64) {
 	ensureProjectFilesPopulated(entry)
 	st.mu.Lock()
 	st.closeAudioLocked()
@@ -595,7 +595,7 @@ func (st *Page) openProjectAt(s *shell.Shell, entry *dollyCatalogEntry, startSec
 	st.bump(s)
 }
 
-func (st *Page) selectProjectFile(s *shell.Shell, proj *dollyCatalogEntry, file dollyProjectAssetFile) {
+func (st *Page) selectProjectFile(s *shell.Shell, proj *motionCatalogEntry, file motionProjectAssetFile) {
 	content := proj.Script
 	if src, ok := proj.FileSources[file.Path]; ok && src != "" {
 		content = src
@@ -616,17 +616,17 @@ func (st *Page) selectProjectFile(s *shell.Shell, proj *dollyCatalogEntry, file 
 	st.bump(s)
 }
 
-func (st *Page) addNewSceneFile(s *shell.Shell, proj *dollyCatalogEntry) {
+func (st *Page) addNewSceneFile(s *shell.Shell, proj *motionCatalogEntry) {
 	st.mu.Lock()
 	seq := st.NextSceneSeq
 	st.NextSceneSeq++
 	relPath := fmt.Sprintf("scenes/scene-%d.js", seq)
-	src := defaultDollyScriptSource(fmt.Sprintf("%s Scene %d", proj.Name, seq))
+	src := defaultMotionScriptSource(fmt.Sprintf("%s Scene %d", proj.Name, seq))
 	if proj.FileSources == nil {
 		proj.FileSources = make(map[string]string)
 	}
 	proj.FileSources[relPath] = src
-	proj.Files = append(proj.Files, dollyProjectAssetFile{
+	proj.Files = append(proj.Files, motionProjectAssetFile{
 		Path:  relPath,
 		Name:  filepath.Base(relPath),
 		Kind:  "Script",
@@ -641,8 +641,8 @@ func (st *Page) addNewSceneFile(s *shell.Shell, proj *dollyCatalogEntry) {
 	st.bump(s)
 }
 
-func (st *Page) reloadProjectFiles(s *shell.Shell, proj *dollyCatalogEntry) {
-	scanned := scanDollyProjectAssetFiles(proj.Root)
+func (st *Page) reloadProjectFiles(s *shell.Shell, proj *motionCatalogEntry) {
+	scanned := scanMotionProjectAssetFiles(proj.Root)
 	st.mu.Lock()
 	if len(scanned) > 0 {
 		proj.Files = scanned
@@ -652,12 +652,12 @@ func (st *Page) reloadProjectFiles(s *shell.Shell, proj *dollyCatalogEntry) {
 	st.bump(s)
 }
 
-func (st *Page) addKeyframeAtCurrentTime(s *shell.Shell, proj *dollyCatalogEntry) {
+func (st *Page) addKeyframeAtCurrentTime(s *shell.Shell, proj *motionCatalogEntry) {
 	st.mu.Lock()
 	seq := st.NextKFSeq
 	st.NextKFSeq++
 	id := fmt.Sprintf("kf-%d", seq)
-	kf := dollyKeyframeItem{
+	kf := motionKeyframeItem{
 		ID:       id,
 		Track:    "camera.zoom",
 		TimeSecs: math.Round(st.CurrentTime*100) / 100,
@@ -670,7 +670,7 @@ func (st *Page) addKeyframeAtCurrentTime(s *shell.Shell, proj *dollyCatalogEntry
 	st.bump(s)
 }
 
-func (st *Page) nudgeSelectedKeyframe(s *shell.Shell, proj *dollyCatalogEntry, delta float64) {
+func (st *Page) nudgeSelectedKeyframe(s *shell.Shell, proj *motionCatalogEntry, delta float64) {
 	st.mu.Lock()
 	NudgeKeyframe(proj.Keyframes, st.SelectedKFID, delta)
 	st.mu.Unlock()
@@ -684,19 +684,19 @@ func (st *Page) createAndOpenProject(s *shell.Shell, name string) {
 	entry.Name = name
 	entry.Script = src
 	entry.FileSources = map[string]string{"project.tsx": src}
-	entry.Files = []dollyProjectAssetFile{
+	entry.Files = []motionProjectAssetFile{
 		{Path: "project.tsx", Name: "project.tsx", Kind: "Script", Bytes: int64(len(src))},
 	}
 	st.mu.Lock()
 	st.closeAudioLocked()
-	st.Catalog = append([]*dollyCatalogEntry{entry}, st.Catalog...)
+	st.Catalog = append([]*motionCatalogEntry{entry}, st.Catalog...)
 	st.CatalogTotalCount = len(st.Catalog)
 	st.ActiveProjectID = entry.ID
 	st.ActiveFile = "project.tsx"
 	st.ActiveScript = entry.Script
 	st.CurrentTime = entry.PosterTime
 	st.NewDialogOpen = false
-	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoCreatedDollyProject(), name)
+	st.StatusMessage = fmt.Sprintf("%s: %s", locales.VideoCreatedMotionProject(), name)
 	st.mu.Unlock()
 	st.NewProjectInput.Set("")
 	st.bump(s)
@@ -704,7 +704,7 @@ func (st *Page) createAndOpenProject(s *shell.Shell, name string) {
 
 func (st *Page) openFolderProject(s *shell.Shell, dir string) {
 	dir = expandHomeDir(dir)
-	if projects := DiscoverFilmBundles(dir); len(projects) > 0 {
+	if projects := DiscoverMotionProjects(dir); len(projects) > 0 {
 		st.mu.Lock()
 		st.closeAudioLocked()
 		st.LibraryDirs = append(st.LibraryDirs, dir)
@@ -725,7 +725,7 @@ func (st *Page) openFolderProject(s *shell.Shell, dir string) {
 		st.bump(s)
 		return
 	}
-	scanned := scanDollyProjectAssetFiles(dir)
+	scanned := scanMotionProjectAssetFiles(dir)
 	name := filepath.Base(dir)
 	if name == "" || name == "." || name == "/" {
 		name = "local-motion"
@@ -742,7 +742,7 @@ func (st *Page) openFolderProject(s *shell.Shell, dir string) {
 	}
 	st.mu.Lock()
 	st.closeAudioLocked()
-	st.Catalog = append([]*dollyCatalogEntry{entry}, st.Catalog...)
+	st.Catalog = append([]*motionCatalogEntry{entry}, st.Catalog...)
 	st.CatalogTotalCount = len(st.Catalog)
 	st.ActiveProjectID = entry.ID
 	if len(entry.Files) > 0 {

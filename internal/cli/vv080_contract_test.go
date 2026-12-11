@@ -383,8 +383,8 @@ func TestVV080_UnimplementedStubsHiddenFromHelp(t *testing.T) {
 	if code != ExitOK {
 		t.Fatalf("--help failed (%d): %s", code, errOut)
 	}
-	if strings.Contains(rootHelp, "dolly") {
-		t.Fatalf("expected dolly to be hidden from root --help, got:\n%s", rootHelp)
+	if strings.Contains(rootHelp, "motion") {
+		t.Fatalf("expected motion to be hidden from root --help, got:\n%s", rootHelp)
 	}
 
 	code, machineHelp, errOut := runVV080CLI(context.Background(), home, "machine", "--help")
@@ -396,9 +396,9 @@ func TestVV080_UnimplementedStubsHiddenFromHelp(t *testing.T) {
 	}
 
 	// Direct invocation preserves existing behavior.
-	code, _, errOut = runVV080CLI(context.Background(), home, "dolly", "init")
-	if code != ExitOther || decodeFailureTag(t, errOut) != "Dolly" {
-		t.Fatalf("expected direct dolly init to return ExitOther/Dolly, got %d %s", code, errOut)
+	code, _, errOut = runVV080CLI(context.Background(), home, "motion", "init")
+	if code != ExitOther || decodeFailureTag(t, errOut) != "Motion" {
+		t.Fatalf("expected direct motion init to return ExitOther/Motion, got %d %s", code, errOut)
 	}
 	code, _, errOut = runVV080CLI(context.Background(), home, "machine", "up")
 	if code != ExitOther || decodeFailureTag(t, errOut) != "NotImplemented" {

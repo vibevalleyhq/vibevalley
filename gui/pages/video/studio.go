@@ -13,7 +13,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry, winCtx *myui.Context) {
+func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *motionCatalogEntry, winCtx *myui.Context) {
 	exportSig := st.ensureExportMenuSig()
 	myui.Watch(exportSig.Get, func(open, _ bool) {
 		st.mu.Lock()
@@ -40,7 +40,7 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 		st.mu.Unlock()
 		catPos, catTotal := st.ActiveCatalogPosition()
 
-		// Quiet 44px Studio Top Bar (matching Dolly Studio / VideoTopBar.tsx)
+		// Quiet 44px Studio Top Bar (matching Motion Studio / VideoTopBar.tsx)
 		design.Toolbar(p, func() {
 			design.ActionButtonWithIcon("back", locales.VideoProjects(), design.ButtonGhost, p).
 				Label("video-back-gallery").
@@ -233,10 +233,10 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 					selectedNodeID := st.SelectedNodeID
 					exportDigest := st.ExportDigest
 					exportBytes := st.ExportBytes
-					logs := make([]dollyActivityEntry, len(st.ActivityLogs))
+					logs := make([]motionActivityEntry, len(st.ActivityLogs))
 					copy(logs, st.ActivityLogs)
 					st.mu.Unlock()
-					renderDollyInspectorPanel(p, s, st, proj, inspectorTab, selectedNodeID, activeFile, activeScript, exportDigest, exportBytes, logs)
+					renderMotionInspectorPanel(p, s, st, proj, inspectorTab, selectedNodeID, activeFile, activeScript, exportDigest, exportBytes, logs)
 				})
 			})
 		})
@@ -259,11 +259,11 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 		selectedKFID := st.SelectedKFID
 		st.mu.Unlock()
 
-		renderDollyTimelineBar(p, s, st, proj, currentTime, playing, looping, muted, rate, tlZoom, tlScroll, zoomMode, showBoxes, showIDs, showSafe, selectedKFID)
+		renderMotionTimelineBar(p, s, st, proj, currentTime, playing, looping, muted, rate, tlZoom, tlScroll, zoomMode, showBoxes, showIDs, showSafe, selectedKFID)
 	})
 }
 
-func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
+func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *motionCatalogEntry) {
 	myui.Column().
 		Label("video-left-pane").
 		Style(
@@ -317,10 +317,10 @@ func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *dolly
 					q := strings.TrimSpace(strings.ToLower(st.FileFilter.Get()))
 					st.mu.Lock()
 					activeFile := st.ActiveFile
-					files := append([]dollyProjectAssetFile(nil), proj.Files...)
+					files := append([]motionProjectAssetFile(nil), proj.Files...)
 					st.mu.Unlock()
 
-					var scenes, manifest, audio, assets []dollyProjectAssetFile
+					var scenes, manifest, audio, assets []motionProjectAssetFile
 					for _, f := range files {
 						if q != "" && !strings.Contains(strings.ToLower(f.Path), q) {
 							continue
@@ -358,9 +358,9 @@ func renderVideoFileSection(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
-	proj *dollyCatalogEntry,
+	proj *motionCatalogEntry,
 	title string,
-	items []dollyProjectAssetFile,
+	items []motionProjectAssetFile,
 	activeFile string,
 ) {
 	if len(items) == 0 {
@@ -422,11 +422,11 @@ func renderVideoFileSection(
 	})
 }
 
-func renderDollyTimelineBar(
+func renderMotionTimelineBar(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
-	proj *dollyCatalogEntry,
+	proj *motionCatalogEntry,
 	currentTime float64,
 	playing bool,
 	looping bool,
@@ -439,7 +439,7 @@ func renderDollyTimelineBar(
 	selectedKFID string,
 ) {
 	st.mu.Lock()
-	keyframes := append([]dollyKeyframeItem(nil), proj.Keyframes...)
+	keyframes := append([]motionKeyframeItem(nil), proj.Keyframes...)
 	showRemaining := st.ShowRemainingTime
 	inSecs, outSecs, hasWorkRange := st.workRangeLocked(math.Max(0.1, proj.DurationSecs))
 	st.mu.Unlock()

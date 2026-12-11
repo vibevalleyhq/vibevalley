@@ -37,10 +37,10 @@ func (st *Page) beginExportLocked(kind string) (context.Context, uint64, *kitcor
 	return ctx, gen, st.ensureExportTasksLocked()
 }
 
-func (st *Page) exportPosterFrame(s *shell.Shell, proj *dollyCatalogEntry, dark bool) {
+func (st *Page) exportPosterFrame(s *shell.Shell, proj *motionCatalogEntry, dark bool) {
 	var savePath string
 	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyPosterSvg(), proj.Name+".svg"); serr == nil {
+		if outPath, serr := platform.SaveFileDialog(locales.VideoExportMotionPosterSvg(), proj.Name+".svg"); serr == nil {
 			savePath = outPath
 		}
 	}
@@ -97,17 +97,17 @@ func (st *Page) exportPosterFrame(s *shell.Shell, proj *dollyCatalogEntry, dark 
 			st.ExportBytes = len(svg)
 			msg := fmt.Sprintf("%s (%d bytes SVG @ %s)%s", locales.VideoExportedFrameSvg(), len(svg), formatTimecode(t, fps), savedNote)
 			st.StatusMessage = msg
-			st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+			st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 		}
 		st.mu.Unlock()
 		st.wakeFromBackground(s)
 	})
 }
 
-func (st *Page) exportFramePNG(s *shell.Shell, proj *dollyCatalogEntry, dark bool) {
+func (st *Page) exportFramePNG(s *shell.Shell, proj *motionCatalogEntry, dark bool) {
 	var savePath string
 	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-		if outPath, serr := platform.SaveFileDialog(locales.VideoExportDollyFramePng(), proj.Name+".png"); serr == nil {
+		if outPath, serr := platform.SaveFileDialog(locales.VideoExportMotionFramePng(), proj.Name+".png"); serr == nil {
 			savePath = outPath
 		}
 	}
@@ -170,14 +170,14 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *dollyCatalogEntry, dark boo
 			st.ExportBytes = len(pngBytes)
 			msg := fmt.Sprintf("%s (640×360, %d bytes PNG @ %s)%s", locales.VideoExportedFramePng(), len(pngBytes), formatTimecode(t, fps), savedNote)
 			st.StatusMessage = msg
-			st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+			st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 		}
 		st.mu.Unlock()
 		st.wakeFromBackground(s)
 	})
 }
 
-func (st *Page) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry, dark bool) {
+func (st *Page) exportVideoMP4(s *shell.Shell, proj *motionCatalogEntry, dark bool) {
 	outPath := filepath.Join(os.TempDir(), fmt.Sprintf("motion-%s.mp4", slugifyProjectName(proj.Name)))
 	width, height := 640, 360
 	fps := max(1, proj.FPS)
@@ -310,7 +310,7 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry, dark boo
 			st.ExportBytes = nbytes
 		}
 		st.StatusMessage = msg
-		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+		st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 		st.mu.Unlock()
 		st.wakeFromBackground(s)
 	})
@@ -343,7 +343,7 @@ func (st *Page) uxLocked() *videoUXState {
 	return st.ux
 }
 
-func (st *Page) applyVideoAspectPreset(s *shell.Shell, proj *dollyCatalogEntry, preset videoAspectPreset) {
+func (st *Page) applyVideoAspectPreset(s *shell.Shell, proj *motionCatalogEntry, preset videoAspectPreset) {
 	st.mu.Lock()
 	st.uxLocked().AspectPresetID = preset.ID
 	if proj != nil {
@@ -362,7 +362,7 @@ func (st *Page) applyVideoAspectPreset(s *shell.Shell, proj *dollyCatalogEntry, 
 	st.bump(s)
 }
 
-func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
+func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, proj *motionCatalogEntry) {
 	myui.ButtonBase().Label("video-params-trigger").
 		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 		OnClick(func() {
@@ -391,7 +391,7 @@ func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, pro
 		})
 }
 
-func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
+func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *motionCatalogEntry) {
 	st.mu.Lock()
 	ux := *st.uxLocked()
 	st.mu.Unlock()
@@ -509,7 +509,7 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 	})
 }
 
-func (st *Page) evaluateProjectScript(s *shell.Shell, proj *dollyCatalogEntry, _ bool) {
+func (st *Page) evaluateProjectScript(s *shell.Shell, proj *motionCatalogEntry, _ bool) {
 	st.mu.Lock()
 	t := st.CurrentTime
 	script := st.ActiveScript
@@ -527,7 +527,7 @@ func (st *Page) evaluateProjectScript(s *shell.Shell, proj *dollyCatalogEntry, _
 	st.mu.Lock()
 	if err != nil {
 		st.StatusMessage = err.Error()
-		st.ActivityLogs = append([]dollyActivityEntry{{Level: "error", Message: err.Error(), AtSecs: t}}, st.ActivityLogs...)
+		st.ActivityLogs = append([]motionActivityEntry{{Level: "error", Message: err.Error(), AtSecs: t}}, st.ActivityLogs...)
 	} else {
 		oldMotion = proj.Motion
 		proj.Motion = reloaded
@@ -537,7 +537,7 @@ func (st *Page) evaluateProjectScript(s *shell.Shell, proj *dollyCatalogEntry, _
 		st.ExportBytes = len(script)
 		msg := fmt.Sprintf("Evaluated TSX (%d scenes, SHA256 %s…)", len(reloaded.Scenes), st.ExportDigest[:10])
 		st.StatusMessage = msg
-		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+		st.ActivityLogs = append([]motionActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
 	}
 	st.mu.Unlock()
 	if oldMotion != nil {

@@ -65,7 +65,7 @@ func renderNotesChartPane(p design.Palette, _ *shell.Shell, spec chart.ChartSpec
 		})
 }
 
-func renderNotesDollyPane(
+func renderNotesMotionPane(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
@@ -74,13 +74,13 @@ func renderNotesDollyPane(
 	playing bool,
 ) {
 	myui.Column().
-		Label("notes-dolly-pane").
+		Label("notes-motion-pane").
 		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(p.Page)).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 					design.Tag("pkg/motion", design.TagToneInfo, p)
-					myui.Textf("%s · t=%.2fs", locales.NotesDolly2dStage(), tSecs).Style(
+					myui.Textf("%s · t=%.2fs", locales.NotesMotionStage(), tSecs).Style(
 						design.FontSans(),
 						style.FontSize(13),
 						style.FontWeight(design.FontWeightMedium),
@@ -93,20 +93,20 @@ func renderNotesDollyPane(
 						playLabel = locales.CommonPause()
 					}
 					design.ActionButton(playLabel, design.ButtonSecondary, p).
-						Label("notes-dolly-toggle").
+						Label("notes-motion-toggle").
 						OnClick(func() {
 							st.mu.Lock()
-							st.DollyPlaying = !st.DollyPlaying
+							st.MotionPlaying = !st.MotionPlaying
 							st.mu.Unlock()
 							st.bump(s)
 						})
 					design.ActionButton(locales.NotesStep025s(), design.ButtonSecondary, p).
-						Label("notes-dolly-step").
+						Label("notes-motion-step").
 						OnClick(func() {
 							st.mu.Lock()
-							st.DollyTimeSecs += 0.25
-							if st.DollyTimeSecs > 2.0 {
-								st.DollyTimeSecs = 0
+							st.MotionTimeSecs += 0.25
+							if st.MotionTimeSecs > 2.0 {
+								st.MotionTimeSecs = 0
 							}
 							st.mu.Unlock()
 							st.bump(s)
@@ -123,7 +123,7 @@ func renderNotesDollyPane(
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					widgets.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+					widgets.MotionHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
 						if proj != nil {
 							proj.Paint(painter, viewport, tSecs)
 						}

@@ -15,7 +15,7 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Render mounts the Video Gallery or Dolly Studio route inside the desktop Shell.
+// Render mounts the Video Gallery or Motion Studio route inside the desktop Shell.
 func (st *Page) Render(s *shell.Shell) {
 	st.EnsureDiscoveredAsync(s)
 	p := s.Env.Palette
@@ -92,13 +92,13 @@ func (st *Page) Render(s *shell.Shell) {
 							}
 						})
 					})
-					renderDollyGalleryGrid(p, s, st)
+					renderMotionGalleryGrid(p, s, st)
 				} else {
 					st.mu.Lock()
 					activeProj := st.activeProjectLocked()
 					st.mu.Unlock()
 					if activeProj != nil {
-						renderDollyStudioView(p, s, st, activeProj, winCtx)
+						renderMotionStudioView(p, s, st, activeProj, winCtx)
 					}
 				}
 			})
@@ -112,7 +112,7 @@ func renderVideoGalleryTopBar(
 ) {
 	design.Toolbar(p, func() {
 		design.Icon("video", 15, p.Accent)
-		design.Text(locales.VideoDollyProjects(), design.RoleBody, p, style.SingleLine(true))
+		design.Text(locales.VideoMotionProjects(), design.RoleBody, p, style.SingleLine(true))
 		myui.Dynamic(func() {
 			_ = st.rev.Get()
 			if s != nil && s.Rev != nil {
@@ -235,7 +235,7 @@ func renderVideoGalleryTopBar(
 				st.mu.Unlock()
 				n := st.LoadLibraryDirs(dirs...)
 				st.mu.Lock()
-				st.StatusMessage = fmt.Sprintf("%s (%d)", locales.VideoRefreshedDollyCatalog(), n)
+				st.StatusMessage = fmt.Sprintf("%s (%d)", locales.VideoRefreshedMotionCatalog(), n)
 				st.mu.Unlock()
 				st.bump(s)
 			})
@@ -254,7 +254,7 @@ func renderVideoGalleryTopBar(
 				Label("video-gallery-open-folder").
 				OnClick(func() {
 					if s.Host != nil && s.Host.MainWindow() != nil {
-						if picked, err := platform.PickFolder(locales.VideoSelectDollyProjectFolder()); err == nil && picked != "" {
+						if picked, err := platform.PickFolder(locales.VideoSelectMotionProjectFolder()); err == nil && picked != "" {
 							st.openFolderProject(s, picked)
 							return
 						}
@@ -266,7 +266,7 @@ func renderVideoGalleryTopBar(
 					st.bump(s)
 				})
 
-			design.IconButton("add", locales.VideoNewDollyProject(), newDialogOpen, p).
+			design.IconButton("add", locales.VideoNewMotionProject(), newDialogOpen, p).
 				Label("video-gallery-new-project").
 				OnClick(func() {
 					st.mu.Lock()
@@ -293,7 +293,7 @@ func renderVideoNewProjectBar(p design.Palette, s *shell.Shell, st *Page) {
 		).
 		Children(func() {
 			design.Icon("video", 14, p.Accent)
-			design.Text(locales.VideoNewDollyProject(), design.RoleBody, p, style.SingleLine(true))
+			design.Text(locales.VideoNewMotionProject(), design.RoleBody, p, style.SingleLine(true))
 			design.TextField(st.NewProjectInput, locales.VideoProjectNameEG(), p).
 				Label("video-new-project-input").
 				Style(style.Width(280))
@@ -330,8 +330,8 @@ func renderVideoOpenFolderBar(p design.Palette, s *shell.Shell, st *Page) {
 		).
 		Children(func() {
 			design.Icon("folder", 14, p.Muted)
-			design.Text(locales.VideoOpenLocalDollyFolder(), design.RoleBody, p, style.SingleLine(true))
-			design.TextField(st.OpenFolderInput, locales.VideoPathToDollyProject(), p).
+			design.Text(locales.VideoOpenLocalMotionFolder(), design.RoleBody, p, style.SingleLine(true))
+			design.TextField(st.OpenFolderInput, locales.VideoPathToMotionProject(), p).
 				Label("video-open-folder-input").
 				Style(style.Width(300))
 			design.ActionButton(locales.VideoScanOpen(), design.ButtonPrimary, p).
@@ -353,26 +353,26 @@ func renderVideoOpenFolderBar(p design.Palette, s *shell.Shell, st *Page) {
 		})
 }
 
-func renderDollyGalleryGrid(
+func renderMotionGalleryGrid(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
 ) {
-	filterCatalog := func() ([]*dollyCatalogEntry, int) {
+	filterCatalog := func() ([]*motionCatalogEntry, int) {
 		_ = st.rev.Get()
 		if s != nil && s.Rev != nil {
 			_ = s.Rev.Get()
 		}
 		query := strings.TrimSpace(strings.ToLower(st.GallerySearch.Get()))
 		st.mu.Lock()
-		catalog := make([]*dollyCatalogEntry, len(st.Catalog))
+		catalog := make([]*motionCatalogEntry, len(st.Catalog))
 		copy(catalog, st.Catalog)
 		visibleLimit := st.VisibleLimit
 		aspectFilter := st.LibraryAspect
 		sortMode := st.LibrarySort
 		st.mu.Unlock()
 
-		filtered := make([]*dollyCatalogEntry, 0, len(catalog))
+		filtered := make([]*motionCatalogEntry, 0, len(catalog))
 		for _, item := range catalog {
 			if aspectFilter != "" && aspectFilter != "All" {
 				asp := item.Aspect
@@ -391,7 +391,7 @@ func renderDollyGalleryGrid(
 			}
 			filtered = append(filtered, item)
 		}
-		slices.SortFunc(filtered, func(a, b *dollyCatalogEntry) int {
+		slices.SortFunc(filtered, func(a, b *motionCatalogEntry) int {
 			if sortMode == "recent" && a.ModifiedUnix != b.ModifiedUnix {
 				if a.ModifiedUnix > b.ModifiedUnix {
 					return -1
@@ -435,7 +435,7 @@ func renderDollyGalleryGrid(
 								Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).
 								Children(func() {
 									for i := rowStart; i < rowEnd; i++ {
-										renderDollyProjectCard(p, s, st, visible[i])
+										renderMotionProjectCard(p, s, st, visible[i])
 									}
 								})
 						}
@@ -464,7 +464,7 @@ func renderDollyGalleryGrid(
 			Children(func() {
 				myui.Box().Style(style.Width(420)).Children(func() {
 					design.EmptyCard(
-						locales.VideoNoMatchingDollyProjects(),
+						locales.VideoNoMatchingMotionProjects(),
 						locales.VideoClearYourSearchFilter(),
 						locales.VideoNewProject(),
 						"",
@@ -481,7 +481,7 @@ func renderDollyGalleryGrid(
 	})
 }
 
-func renderDollyProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *dollyCatalogEntry) {
+func renderMotionProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *motionCatalogEntry) {
 	item := entry
 	var (
 		posterW   float32 = 288
@@ -577,7 +577,7 @@ func renderDollyProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *d
 						barY := r.Y + r.H - 3
 						painter.Fill(myui.Rect{X: r.X, Y: barY, W: r.W, H: 3}, p.Ink.Alpha(0.28), 0)
 						painter.Fill(myui.Rect{X: r.X, Y: barY, W: r.W * float32(hoverFrac), H: 3}, p.Accent, 0)
-						paintViewportTag(painter, formatDollyDuration(hoverTime)+" / "+formatDollyDuration(item.DurationSecs), r.X+8, r.Y+r.H-24, p.Ink.Alpha(0.78), p.OnAccent)
+						paintViewportTag(painter, formatMotionDuration(hoverTime)+" / "+formatMotionDuration(item.DurationSecs), r.X+8, r.Y+r.H-24, p.Ink.Alpha(0.78), p.OnAccent)
 					}
 				}).
 				Children(func() {
@@ -612,7 +612,7 @@ func renderDollyProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *d
 							style.Background(p.Ink.Alpha(0.76)),
 						).
 						Children(func() {
-							design.Text(formatDollyDuration(item.DurationSecs), design.RoleCode, p, style.TextColor(p.OnAccent), style.SingleLine(true))
+							design.Text(formatMotionDuration(item.DurationSecs), design.RoleCode, p, style.TextColor(p.OnAccent), style.SingleLine(true))
 						})
 				})
 

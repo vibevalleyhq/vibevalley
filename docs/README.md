@@ -32,7 +32,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | [media.md](subsystems/media.md) | 媒体和媒体库：生图与语音任务、本机输入、独立下载与安全校验 |
 | [game.md](subsystems/game.md) | 游戏：账本、金币和成就、等级、空地和特效 |
 | [core.md](subsystems/core.md) | 核心状态：单一存储与 6 路不可变切片、`StateFeed`、收件箱、SSE 流和接口权限 |
-| [kit.md](subsystems/kit.md) | 基础组件包（`kit/*`）：零业务依赖的通用原语（`core`、`db`、`cache`、`net`、`ui`、`pixel`、`dolly`、`oar` 等） |
+| [kit.md](subsystems/kit.md) | 基础组件包（`kit/*`）：零业务依赖的通用原语（`core`、`db`、`cache`、`net`、`ui`、`pixel`、`motion`、`oar` 等） |
 | [foundation.md](subsystems/foundation.md) | 地基：Go 1.27 模块边界、零 CGO、边界一次解码、强类型协议、SQLite/PG 存储与测试分层 |
 | [app.md](subsystems/app.md) | 客户端：MyGo 原生桌面端/移动端（`cmd/vibevalley`、`cmd/vibevalley-mobile` + `gui/`）、内嵌服务端、VDP 与 `apps/island` 灵动岛 |
 | [farm.md](subsystems/farm.md) | 农场的皮：纯 Go `gui/engine` 3D Low-Poly 赛博江南机房院落、地块状态与小人过桥寻路 |

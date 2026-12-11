@@ -3,7 +3,7 @@
 //
 // It powers isolated JS/TS execution across VibeValley for:
 //   - Agent deterministic codemode execution (pkg/agent/codemode)
-//   - Direct TSX/TS motion video runtime (pkg/motion) and Dolly scripts (pkg/dolly)
+//   - Direct TSX/TS motion video runtime (pkg/motion)
 //   - Sandboxed VvWidget evaluation (gui/components/rich)
 //
 // Key invariants:

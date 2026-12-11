@@ -12,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
-func catalogEntryFromMotion(m *motion.Project) *dollyCatalogEntry {
+func catalogEntryFromMotion(m *motion.Project) *motionCatalogEntry {
 	name := strings.TrimSpace(m.Title)
 	if name == "" {
 		name = filepath.Base(m.Dir)
@@ -25,9 +25,9 @@ func catalogEntryFromMotion(m *motion.Project) *dollyCatalogEntry {
 	fps := max(1, int(math.Round(m.Stage.FPS)))
 	dur := math.Max(1.0, m.Stage.Duration)
 
-	scenes := make([]dollySceneTrackItem, 0, len(m.Scenes))
+	scenes := make([]motionSceneTrackItem, 0, len(m.Scenes))
 	for _, sc := range m.Scenes {
-		scenes = append(scenes, dollySceneTrackItem{
+		scenes = append(scenes, motionSceneTrackItem{
 			ID:           sc.ID,
 			Label:        sc.Name,
 			File:         m.EntryFile,
@@ -36,16 +36,16 @@ func catalogEntryFromMotion(m *motion.Project) *dollyCatalogEntry {
 		})
 	}
 	if len(scenes) == 0 {
-		scenes = defaultDollyScenes(dur)
+		scenes = defaultMotionScenes(dur)
 	}
 
-	audios := make([]dollyAudioTrackItem, 0, len(m.Audio))
+	audios := make([]motionAudioTrackItem, 0, len(m.Audio))
 	for _, a := range m.Audio {
 		gain := math.Pow(10, a.GainDB/20.0)
 		if gain <= 0 {
 			gain = 1.0
 		}
-		audios = append(audios, dollyAudioTrackItem{
+		audios = append(audios, motionAudioTrackItem{
 			ID:    a.ID,
 			Label: a.Label,
 			Gain:  gain,
@@ -66,10 +66,10 @@ func catalogEntryFromMotion(m *motion.Project) *dollyCatalogEntry {
 		}
 	}
 
-	var cues []dollyKeyframeItem
+	var cues []motionKeyframeItem
 	for si, sc := range m.Scenes {
 		for ci, c := range sc.Cues {
-			cues = append(cues, dollyKeyframeItem{
+			cues = append(cues, motionKeyframeItem{
 				ID:       fmt.Sprintf("cue-%d-%d", si, ci),
 				Track:    c.Name,
 				TimeSecs: sc.Start + c.AtSecs,
@@ -78,10 +78,10 @@ func catalogEntryFromMotion(m *motion.Project) *dollyCatalogEntry {
 		}
 	}
 	if len(cues) == 0 {
-		cues = defaultDollyKeyframes(dur)
+		cues = defaultMotionKeyframes(dur)
 	}
 
-	entry := &dollyCatalogEntry{
+	entry := &motionCatalogEntry{
 		ID:           id,
 		Name:         name,
 		Root:         m.Dir,
@@ -97,7 +97,7 @@ func catalogEntryFromMotion(m *motion.Project) *dollyCatalogEntry {
 		PosterTime:   m.PosterTime,
 		Motion:       m,
 		Script:       entrySrc,
-		Files:        scanDollyProjectAssetFiles(m.Dir),
+		Files:        scanMotionProjectAssetFiles(m.Dir),
 		Scenes:       scenes,
 		AudioTracks:  audios,
 		Keyframes:    cues,
@@ -120,7 +120,7 @@ func (st *Page) closeMotionWatcherLocked() {
 	}
 }
 
-func (st *Page) startMotionWatcher(s *shell.Shell, entry *dollyCatalogEntry) {
+func (st *Page) startMotionWatcher(s *shell.Shell, entry *motionCatalogEntry) {
 	if st == nil || entry == nil || entry.Motion == nil || entry.Root == "" {
 		return
 	}
@@ -148,9 +148,9 @@ func (st *Page) startMotionWatcher(s *shell.Shell, entry *dollyCatalogEntry) {
 		cw, ch := Canonical1080pCanvas(reloaded.Stage.Width, reloaded.Stage.Height)
 		entry.Width, entry.Height = cw, ch
 		entry.RenderWidth, entry.RenderHeight = cw*2, ch*2
-		scenes := make([]dollySceneTrackItem, 0, len(reloaded.Scenes))
+		scenes := make([]motionSceneTrackItem, 0, len(reloaded.Scenes))
 		for _, sc := range reloaded.Scenes {
-			scenes = append(scenes, dollySceneTrackItem{
+			scenes = append(scenes, motionSceneTrackItem{
 				ID: sc.ID, Label: sc.Name, File: reloaded.EntryFile,
 				StartSecs: sc.Start, DurationSecs: sc.Duration,
 			})

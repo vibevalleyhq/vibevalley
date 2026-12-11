@@ -22,7 +22,7 @@ func newTestVideoShell(t *testing.T) (*Page, *shell.Shell) {
 		mp, src := newStarterMotionProject("Test Film")
 		entry := catalogEntryFromMotion(mp)
 		entry.Script = src
-		pg.Catalog = []*dollyCatalogEntry{entry}
+		pg.Catalog = []*motionCatalogEntry{entry}
 		pg.CatalogTotalCount = 1
 	}
 	pg.mu.Unlock()

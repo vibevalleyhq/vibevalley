@@ -49,7 +49,7 @@ func expandHomeDir(dir string) string {
 	return dir
 }
 
-func scanDollyProjectAssetFiles(dir string) []dollyProjectAssetFile {
+func scanMotionProjectAssetFiles(dir string) []motionProjectAssetFile {
 	dir = expandHomeDir(dir)
 	if dir == "" {
 		return nil
@@ -58,7 +58,7 @@ func scanDollyProjectAssetFiles(dir string) []dollyProjectAssetFile {
 	if err != nil || !info.IsDir() {
 		return nil
 	}
-	var out []dollyProjectAssetFile
+	var out []motionProjectAssetFile
 	var mu sync.Mutex
 	_ = vfs.Walk(dir, vfs.WalkOptions{
 		MaxDepth:    3,
@@ -74,21 +74,21 @@ func scanDollyProjectAssetFiles(dir string) []dollyProjectAssetFile {
 		if len(out) >= 120 {
 			return false
 		}
-		out = append(out, dollyProjectAssetFile{
+		out = append(out, motionProjectAssetFile{
 			Path:  e.RelPath,
 			Name:  e.Name,
-			Kind:  classifyDollyAssetKind(e.Name),
+			Kind:  classifyMotionAssetKind(e.Name),
 			Bytes: e.Size,
 		})
 		return true
 	})
-	slices.SortFunc(out, func(a, b dollyProjectAssetFile) int {
+	slices.SortFunc(out, func(a, b motionProjectAssetFile) int {
 		return strings.Compare(a.Path, b.Path)
 	})
 	return out
 }
 
-func classifyDollyAssetKind(name string) string {
+func classifyMotionAssetKind(name string) string {
 	lower := strings.ToLower(name)
 	if lower == "manifest.json" || lower == "package.json" || lower == "tsconfig.json" {
 		return "Manifest"
@@ -107,17 +107,17 @@ func classifyDollyAssetKind(name string) string {
 	}
 }
 
-func ensureProjectFilesPopulated(entry *dollyCatalogEntry) {
+func ensureProjectFilesPopulated(entry *motionCatalogEntry) {
 	if entry == nil {
 		return
 	}
 	if len(entry.Keyframes) == 0 {
-		entry.Keyframes = defaultDollyKeyframes(entry.DurationSecs)
+		entry.Keyframes = defaultMotionKeyframes(entry.DurationSecs)
 	}
 	if len(entry.Files) > 0 {
 		return
 	}
-	if scanned := scanDollyProjectAssetFiles(entry.Root); len(scanned) > 0 {
+	if scanned := scanMotionProjectAssetFiles(entry.Root); len(scanned) > 0 {
 		entry.Files = scanned
 		return
 	}
@@ -133,15 +133,15 @@ func ensureProjectFilesPopulated(entry *dollyCatalogEntry) {
 	entry.FileSources = map[string]string{
 		entryFile: src,
 	}
-	entry.Files = []dollyProjectAssetFile{
+	entry.Files = []motionProjectAssetFile{
 		{Path: entryFile, Name: filepath.Base(entryFile), Kind: "Script", Bytes: int64(len(src))},
 	}
 }
 
-func defaultDollyKeyframes(dur float64) []dollyKeyframeItem {
+func defaultMotionKeyframes(dur float64) []motionKeyframeItem {
 	mid := math.Round(dur*0.35*10) / 10
 	end := math.Round(dur*0.80*10) / 10
-	return []dollyKeyframeItem{
+	return []motionKeyframeItem{
 		{ID: "kf-1", Track: "camera.zoom", TimeSecs: 0.0, Value: 1.00},
 		{ID: "kf-2", Track: "camera.zoom", TimeSecs: mid, Value: 1.12},
 		{ID: "kf-3", Track: "camera.zoom", TimeSecs: end, Value: 1.00},
@@ -173,7 +173,7 @@ func AspectLabel(w, h int) string {
 	return fmt.Sprintf("%d:%d", w/a, h/a)
 }
 
-func formatDollyDuration(secs float64) string {
+func formatMotionDuration(secs float64) string {
 	if secs <= 0 || math.IsNaN(secs) || math.IsInf(secs, 0) {
 		return "--:--"
 	}
@@ -185,18 +185,18 @@ func formatTimecode(secs float64, fps int) string {
 	return FormatTimecode(secs, fps)
 }
 
-func defaultDollyScenes(dur float64) []dollySceneTrackItem {
+func defaultMotionScenes(dur float64) []motionSceneTrackItem {
 	s1 := math.Round(dur*0.25*10) / 10
 	s2 := math.Round(dur*0.50*10) / 10
 	s3 := math.Max(1.0, math.Round((dur-s1-s2)*10)/10)
-	return []dollySceneTrackItem{
+	return []motionSceneTrackItem{
 		{ID: "sc-intro", Label: "Intro", File: "project.tsx", StartSecs: 0, DurationSecs: s1},
 		{ID: "sc-main", Label: "Main Stage", File: "project.tsx", StartSecs: s1, DurationSecs: s2},
 		{ID: "sc-outro", Label: "Outro", File: "project.tsx", StartSecs: s1 + s2, DurationSecs: s3},
 	}
 }
 
-func defaultDollyScriptSource(name string) string {
+func defaultMotionScriptSource(name string) string {
 	return defaultStarterProjectTSX(name)
 }
 
@@ -205,19 +205,15 @@ func defaultStarterProjectTSX(name string) string {
 	if safeName == "" {
 		safeName = "Untitled Motion"
 	}
-	return fmt.Sprintf(`import { makeProject } from "vv:motion"
-import { scene2d, Rect, Txt } from "vv:motion/2d"
+	return fmt.Sprintf(`import { defineMotion, scene, Box, Text } from "vv:motion"
 
-const main = scene2d({ name: "Main Stage" }, ({ view, timeline }) => {
-  view.add(
-    <Rect id="hero-card" x={500} y={330} width={920} height={420} radius={24} fill="#1E222B" stroke="#2AC2A5" lineWidth={3}>
-      <Txt id="hero-title" text="%s" fontSize={52} fontWeight={700} fill="#F4F6FA" />
-    </Rect>
-  )
-  timeline.wait(6.0)
-})
+const main = scene("Main Stage", { duration: 6.0 }, () => (
+  <Box id="hero-card" dir="col" w={920} h={420} radius={24} fill="#1E222B" stroke="#2AC2A5" lineWidth={3} align="center" justify="center">
+    <Text id="hero-title" size={52} weight={700} color="#F4F6FA">%s</Text>
+  </Box>
+))
 
-export default makeProject({
+export default defineMotion({
   title: "%s",
   width: 1920,
   height: 1080,
@@ -229,14 +225,16 @@ export default makeProject({
 `, safeName, safeName)
 }
 
-// DiscoverFilmBundles scans configured external directories (plus VIBEVALLEY_FILM_DIRS)
+// DiscoverMotionProjects scans configured external directories (plus VIBEVALLEY_MOTION_DIRS / VIBEVALLEY_FILM_DIRS)
 // for direct TSX/TS motion projects containing project.tsx / project.ts.
-func DiscoverFilmBundles(extraDirs ...string) []*dollyCatalogEntry {
+func DiscoverMotionProjects(extraDirs ...string) []*motionCatalogEntry {
 	var roots []string
-	if env := strings.TrimSpace(os.Getenv("VIBEVALLEY_FILM_DIRS")); env != "" {
-		for _, p := range filepath.SplitList(env) {
-			if ep := expandHomeDir(p); ep != "" {
-				roots = append(roots, ep)
+	for _, envName := range []string{"VIBEVALLEY_MOTION_DIRS", "VIBEVALLEY_FILM_DIRS"} {
+		if env := strings.TrimSpace(os.Getenv(envName)); env != "" {
+			for _, p := range filepath.SplitList(env) {
+				if ep := expandHomeDir(p); ep != "" {
+					roots = append(roots, ep)
+				}
 			}
 		}
 	}
@@ -248,7 +246,6 @@ func DiscoverFilmBundles(extraDirs ...string) []*dollyCatalogEntry {
 	if len(roots) == 0 {
 		for _, def := range []string{
 			"~/Movies/VibeValley",
-			"~/Workspace/Projects/project-hai-ai-studio/dolly/motion-tsx",
 		} {
 			if ep := expandHomeDir(def); ep != "" {
 				if st, err := os.Stat(ep); err == nil && st.IsDir() {
@@ -259,7 +256,7 @@ func DiscoverFilmBundles(extraDirs ...string) []*dollyCatalogEntry {
 	}
 
 	seen := make(map[string]struct{})
-	var out []*dollyCatalogEntry
+	var out []*motionCatalogEntry
 	tryLoad := func(projDir string) {
 		abs, err := filepath.Abs(projDir)
 		if err != nil {
@@ -291,7 +288,7 @@ func DiscoverFilmBundles(extraDirs ...string) []*dollyCatalogEntry {
 			}
 		}
 	}
-	slices.SortFunc(out, func(a, b *dollyCatalogEntry) int {
+	slices.SortFunc(out, func(a, b *motionCatalogEntry) int {
 		return strings.Compare(a.Name, b.Name)
 	})
 	return out
