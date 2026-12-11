@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"image"
 	"math"
@@ -153,7 +154,15 @@ func (p *Project) ExportVideo(ctx context.Context, outPath string, opts ExportOp
 		}
 	}
 	if err := render.Video(ctx, comp, outPath, ro); err != nil {
-		return nil, fmt.Errorf("motion render.Video: %w", err)
+		if errors.Is(err, errors.ErrUnsupported) {
+			ro.Encoder = render.FFmpeg
+			if ffErr := render.Video(ctx, comp, outPath, ro); ffErr == nil {
+				err = nil
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("motion render.Video: %w", err)
+		}
 	}
 	data, err := os.ReadFile(outPath)
 	if err != nil {
