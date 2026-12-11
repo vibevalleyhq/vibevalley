@@ -35,6 +35,7 @@ func TestSettingsSidebarExactOneToOneTabSelection(t *testing.T) {
 		id    string
 	}{
 		{"settings-appearance", "appearance"},
+		{"settings-island-nav", "island"},
 		{"Providers (13)", "providers"},
 		{"settings-mcp", "mcp"},
 		{"settings-github", "github"},
@@ -80,14 +81,16 @@ func TestSettingsGeneralAndAppearanceControlsAreReactive(t *testing.T) {
 				OnSelectTheme: func(id string) { pickedTheme = id },
 			})
 			settings.GeneralPanel(design.LightPalette, settings.GeneralPanelProps{
-				Locale:               "zh",
-				StartupLanding:       "workbench",
+				Locale:          "zh",
+				StartupLanding:  "workbench",
+				OnSelectLocale:  func(id string) { pickedLocale = id },
+				OnSelectStartup: func(id string) { pickedStartup = id },
+			})
+			settings.IslandPanel(design.LightPalette, settings.IslandPanelProps{
 				IslandEnabled:        islandEnabled,
 				IslandTriggerMode:    "active",
 				IslandCompactStyle:   "full",
 				IslandHidePaths:      islandHidePaths,
-				OnSelectLocale:       func(id string) { pickedLocale = id },
-				OnSelectStartup:      func(id string) { pickedStartup = id },
 				OnSelectTriggerMode:  func(id string) { pickedTrigger = id },
 				OnSelectCompactStyle: func(id string) { pickedStyle = id },
 			})

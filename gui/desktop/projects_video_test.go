@@ -109,6 +109,18 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 	}
 
 	switch op {
+	case protocol.EndpointSessionRespondPermission.Op():
+		var in protocol.SessionRespondPermissionInput
+		if err := json.Unmarshal(reqPayload, &in); err != nil {
+			return bridge.CallReply{}, err
+		}
+		return bridge.CallReply{Payload: json.RawMessage(`{}`)}, nil
+	case protocol.EndpointSessionSetConfig.Op():
+		var in protocol.SessionSetConfigInput
+		if err := json.Unmarshal(reqPayload, &in); err != nil {
+			return bridge.CallReply{}, err
+		}
+		return bridge.CallReply{Payload: json.RawMessage(`{}`)}, nil
 	case protocol.EndpointRepoList.Op():
 		return encode([]protocol.RepoSummary{
 			{

@@ -212,18 +212,10 @@ func (pg *Page) pushIslandAgentPolicies(s *shell.Shell) {
 }
 
 func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
-	pg.ensureAgentsLoaded(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
-	writes := pg.syncFromIslandLocked(s)
 	startup := ex.startupLanding
-	triggerMode := ex.islandTriggerMode
-	compactStyle := ex.islandCompactStyle
-	agents := append([]IslandAgent(nil), ex.islandAgents...)
-	policies := make(map[string]IslandAgentPolicy, len(ex.islandAgentPolicies))
-	maps.Copy(policies, ex.islandAgentPolicies)
 	pg.extraMu.Unlock()
-	flushWrites(writes)
 
 	activeLang := "zh"
 	if s.Locale == protocol.LocaleEn {
@@ -231,15 +223,9 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 	}
 
 	GeneralPanel(p, GeneralPanelProps{
-		Zh:                 isZhLocale(s),
-		Locale:             activeLang,
-		StartupLanding:     startup,
-		IslandEnabled:      ex.islandEnabled,
-		IslandTriggerMode:  triggerMode,
-		IslandCompactStyle: compactStyle,
-		IslandHidePaths:    ex.islandHidePaths,
-		Agents:             agents,
-		AgentPolicies:      policies,
+		Zh:             isZhLocale(s),
+		Locale:         activeLang,
+		StartupLanding: startup,
 		OnSelectLocale: func(id string) {
 			loc := protocol.LocaleZh
 			if id == "en" {
@@ -258,6 +244,30 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 			pg.extraMu.Unlock()
 			s.Bump()
 		},
+	})
+}
+
+func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
+	pg.ensureAgentsLoaded(s)
+	ex := pg.extra
+	pg.extraMu.Lock()
+	writes := pg.syncFromIslandLocked(s)
+	triggerMode := ex.islandTriggerMode
+	compactStyle := ex.islandCompactStyle
+	agents := append([]IslandAgent(nil), ex.islandAgents...)
+	policies := make(map[string]IslandAgentPolicy, len(ex.islandAgentPolicies))
+	maps.Copy(policies, ex.islandAgentPolicies)
+	pg.extraMu.Unlock()
+	flushWrites(writes)
+
+	IslandPanel(p, IslandPanelProps{
+		Zh:                 isZhLocale(s),
+		IslandEnabled:      ex.islandEnabled,
+		IslandTriggerMode:  triggerMode,
+		IslandCompactStyle: compactStyle,
+		IslandHidePaths:    ex.islandHidePaths,
+		Agents:             agents,
+		AgentPolicies:      policies,
 		OnSelectTriggerMode: func(id string) {
 			pg.extraMu.Lock()
 			ex.islandTriggerMode = id

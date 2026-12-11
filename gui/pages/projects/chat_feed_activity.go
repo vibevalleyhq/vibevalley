@@ -287,12 +287,12 @@ func ChatPromptDock(p design.Palette, s *shell.Shell, pg *Page) {
 				platform.ClipboardWrite(detail)
 				pg.flashCopied(s, "perm-copy:"+requestID)
 			},
-			OnRespondPermission: func(req chat.PermissionPrompt, decision string, reason string) bool {
+			OnRespondPermission: func(req chat.PermissionPrompt, decision chat.PermissionDecision, reason string) bool {
 				rawReq, ok := permByID[req.RequestID]
 				if !ok {
 					rawReq = protocol.SessionPermissionRequest{RequestId: req.RequestID, Tool: req.Tool, Summary: req.Summary}
 				}
-				return pg.respondPermissionOptimistic(s, opts.SessionID, rawReq, protocol.SessionPermissionDecision(decision), reason)
+				return pg.respondPermissionOptimistic(s, opts.SessionID, rawReq, toProtocolPermissionDecision(decision), reason)
 			},
 			OnRespondPlan: func(req chat.PermissionPrompt, approve bool, revision string) bool {
 				dec := protocol.SessionPermissionDecisionDeny

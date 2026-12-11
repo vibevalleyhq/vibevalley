@@ -1,11 +1,14 @@
 package notes
 
 import (
+	"context"
 	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -39,25 +42,25 @@ func renderNotesSeededDocBody(
 		calloutBody = "请研发同事在周四 20:00 前合并网关防重放 PR；全员 11 月差旅报销与异常考勤单据于 25 日 18:00 截单。"
 	}
 
-	// Document Title (text-3xl = 30px font-semibold leading-tight)
-	if editingBlockID == "b0" {
-		renderNotesInlineBlockEditor(p, s, st, activeEntry.ID, "b0", locales.NotesDocumentTitle(), false)
-	} else {
-		b0El := myui.Box().
-			Label("notes-block-b0").
-			Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
-			OnClick(func() { beginEditBlock("b0", docTitle) }).
-			Children(func() {
-				myui.Text(docTitle).Style(
-					design.FontSans(),
-					style.FontSize(30),
-					style.FontWeight(design.FontWeightSemibold),
-					style.LineHeight(1.2),
-					style.TextColor(p.Ink),
-				)
-			})
-		attachNotesBlockContextMenu(b0El, s, st, docTitle)
+	seededCtx := st.buildDocContext(p, s, activeEntry, docBlocks, editingBlockID, beginEditBlock)
+
+	// Document Title (isomorphic blockeditor read/edit)
+	b0Blk := protocol.DocBlock{
+		ID:   "b0",
+		Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: docTitle}},
 	}
+	b0El := myui.Box().
+		Label("notes-block-b0").
+		Style(style.Width(style.Percent(100))).
+		Children(func() {
+			bizblock.RenderEditableOrRichText(p, seededCtx, b0Blk, docTitle, bizblock.InlineTextStyle{
+				FontSize:    30,
+				FontWeight:  design.FontWeightSemibold,
+				TextColor:   p.Ink,
+				Placeholder: locales.NotesDocumentTitle(),
+			})
+		})
+	attachNotesBlockContextMenu(b0El, s, st, docTitle)
 
 	// Quiet subtitle (13px regular muted)
 	myui.Text("研发与人事协同总纲：网关高可用改造与 Q4 入职规范").Style(
@@ -133,24 +136,22 @@ func renderNotesSeededDocBody(
 
 	// Rich body paragraph + inline rounded colored entity chips
 	myui.Column().Style(style.Gap(8)).Children(func() {
-		if editingBlockID == "b1" {
-			renderNotesInlineBlockEditor(p, s, st, activeEntry.ID, "b1", locales.NotesEditParagraphOrType(), false)
-		} else {
-			b1El := myui.Box().
-				Label("notes-block-b1").
-				Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
-				OnClick(func() { beginEditBlock("b1", leadPara) }).
-				Children(func() {
-					myui.Text(leadPara).Style(
-						design.FontSans(),
-						style.FontSize(13),
-						style.FontWeight(design.FontWeightRegular),
-						style.LineHeight(1.54),
-						style.TextColor(p.Ink),
-					)
-				})
-			attachNotesBlockContextMenu(b1El, s, st, leadPara)
+		b1Blk := protocol.DocBlock{
+			ID:   "b1",
+			Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: leadPara}},
 		}
+		b1El := myui.Box().
+			Label("notes-block-b1").
+			Style(style.Width(style.Percent(100))).
+			Children(func() {
+				bizblock.RenderEditableOrRichText(p, seededCtx, b1Blk, leadPara, bizblock.InlineTextStyle{
+					FontSize:    13,
+					FontWeight:  design.FontWeightRegular,
+					TextColor:   p.Ink,
+					Placeholder: locales.NotesEditParagraphOrType(),
+				})
+			})
+		attachNotesBlockContextMenu(b1El, s, st, leadPara)
 		myui.Row().
 			Style(style.Gap(6), style.Wrap(true), style.Align(style.Center)).
 			Children(func() {
@@ -199,24 +200,22 @@ func renderNotesSeededDocBody(
 					style.TextColor(p.Ink),
 				)
 			})
-			if editingBlockID == "b2" {
-				renderNotesInlineBlockEditor(p, s, st, activeEntry.ID, "b2", locales.NotesEditCallout(), false)
-			} else {
-				b2El := myui.Box().
-					Label("notes-block-b2").
-					Style(style.Width(style.Percent(100)), style.Cursor(style.CursorPointer)).
-					OnClick(func() { beginEditBlock("b2", calloutBody) }).
-					Children(func() {
-						myui.Text(calloutBody).Style(
-							design.FontSans(),
-							style.FontSize(13),
-							style.FontWeight(design.FontWeightRegular),
-							style.LineHeight(1.54),
-							style.TextColor(p.Ink),
-						)
-					})
-				attachNotesBlockContextMenu(b2El, s, st, calloutBody)
+			b2Blk := protocol.DocBlock{
+				ID:   "b2",
+				Kind: protocol.BlockKind{Type: protocol.BlockKindTypeCallout, Callout: &protocol.BlockCallout{Text: calloutBody}},
 			}
+			b2El := myui.Box().
+				Label("notes-block-b2").
+				Style(style.Width(style.Percent(100))).
+				Children(func() {
+					bizblock.RenderEditableOrRichText(p, seededCtx, b2Blk, calloutBody, bizblock.InlineTextStyle{
+						FontSize:    13,
+						FontWeight:  design.FontWeightRegular,
+						TextColor:   p.Ink,
+						Placeholder: locales.NotesEditCallout(),
+					})
+				})
+			attachNotesBlockContextMenu(b2El, s, st, calloutBody)
 		})
 
 	// Section H2 heading
@@ -278,7 +277,7 @@ func renderNotesSeededDocBody(
 						}
 					}
 					st.mu.Unlock()
-					_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{{
+					op := protocol.DocMutationOp{
 						Op: protocol.DocMutationOpUpdateBlock,
 						UpdateBlock: &protocol.DocMutationUpdateBlock{
 							Block: protocol.DocBlock{
@@ -286,9 +285,20 @@ func renderNotesSeededDocBody(
 								Kind: protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: nextChecked, Text: cur.Text}},
 							},
 						},
-					}}, "toggle todo "+cur.ID)
-					st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
-					st.bump(s)
+					}
+					if platform.IsAppRunning() {
+						st.mu.Lock()
+						tg := st.ensureTasksLocked()
+						st.mu.Unlock()
+						tg.Go("notes-seed-todo-"+cur.ID, func(_ context.Context) {
+							_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
+							st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
+						})
+					} else {
+						_ = st.applyDocOpsRPC(s, activeEntry.ID, []protocol.DocMutationOp{op}, "toggle todo "+cur.ID)
+						st.emitPresenceRPC(s, activeEntry.ID, cur.ID, "toggled todo")
+					}
+					st.bumpDoc(s)
 				}).
 				Children(func() {
 					if cur.Checked {
@@ -383,14 +393,8 @@ func renderNotesSeededDocBody(
 	})
 
 	// User-inserted slash/embed/media blocks appear seamlessly below
-	numOrd := 0
-	for _, blk := range docBlocks {
-		if blk.Kind.Type == protocol.BlockKindTypeNumbered {
-			numOrd++
-		} else {
-			numOrd = 0
-		}
-		renderNotesExtraDocBlockWithOrd(p, s, st, activeEntry.ID, blk, editingBlockID, numOrd, beginEditBlock)
+	if len(docBlocks) > 0 {
+		bizblock.RenderBlockTree(p, seededCtx)
 	}
 	myui.Box().
 		Label("notes-doc-append-tail").

@@ -10,7 +10,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
-	"vibevalley.dev/vibevalley/internal/protocol"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -37,7 +36,7 @@ func (pg *Page) defaultSessionUILocked(fallbackRuntime string) *SessionUIState {
 		ActiveRuntime:        rt,
 		ActiveModel:          defModel,
 		ActiveEffort:         "medium",
-		ActivePermissionMode: protocol.SessionPermissionModeAsk,
+		ActivePermissionMode: defaultPermissionModeForRuntime(rt),
 		CopiedKeys:           make(map[string]bool),
 		ChatExpandedKeys:     make(map[string]bool),
 		ExpandedTreeDirs:     make(map[string]bool),
@@ -202,7 +201,7 @@ func (pg *Page) restoreSessionUILocked(key, fallbackRuntime string) (string, str
 	if ui.ActivePermissionMode != "" {
 		pg.ActivePermissionMode = ui.ActivePermissionMode
 	} else {
-		pg.ActivePermissionMode = protocol.SessionPermissionModeAsk
+		pg.ActivePermissionMode = defaultPermissionModeForRuntime(pg.ActiveRuntime)
 	}
 	pg.UserPickedRuntime = ui.UserPickedRuntime
 	pg.ActiveChildConvID = ui.ActiveChildConvID

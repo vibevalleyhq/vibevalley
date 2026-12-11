@@ -15,9 +15,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// renderNotesDocBlockTree renders the desktop document block tree by building a
-// blockeditor.DocContext and delegating all 30 block kinds, recursive children,
-// hover gutter, selection, presence, and overlays to gui/components/blockeditor.
+// renderNotesDocBlockTree renders the desktop document block tree through the single
+// isomorphic gui/components/blockeditor.RenderBlockTree component for both read and edit states.
 func renderNotesDocBlockTree(
 	p design.Palette,
 	s *shell.Shell,
@@ -30,129 +29,11 @@ func renderNotesDocBlockTree(
 	if renderNotesPresentView(p, s, st, activeEntry, blocks) {
 		return
 	}
-	ctx := st.buildDocContext(p, s, activeEntry, blocks, editingBlockID, beginEdit)
-	renderNotesDocOverlays(p, s, st, activeEntry, ctx)
-
 	if len(blocks) == 0 {
 		return
 	}
-
-	ordinals := note.BlockListOrdinals(blocks)
-	root := myui.Column().
-		Label("notes-blockeditor-tree").
-		Style(style.Width(style.Percent(100)), style.Gap(2)).
-		OnKey(func(k myui.KeyEvent) bool {
-			if k.Mods&(myui.Cmd|myui.Ctrl) != 0 && k.Key == myui.KeyA {
-				if c := myui.Current(); c != nil && c.FocusTakesText() {
-					return false
-				}
-				if ctx.OnSelectAll != nil {
-					ctx.OnSelectAll()
-					return true
-				}
-			}
-			if k.Key == myui.KeyEscape && len(ctx.SelectedBlockIDs) > 0 && ctx.OnClearSelection != nil {
-				ctx.OnClearSelection()
-				return true
-			}
-			return false
-		})
-
-	root.Children(func() {
-		for i := range blocks {
-			blk := blocks[i]
-			ord := uint32(0)
-			if i < len(ordinals) {
-				ord = ordinals[i]
-			}
-			renderNotesBlockAdapter(p, s, st, ctx, activeEntry.ID, blk, 0, ord, editingBlockID, beginEdit)
-		}
-	})
-}
-
-func renderNotesBlockAdapter(
-	p design.Palette,
-	s *shell.Shell,
-	st *Page,
-	ctx *bizblock.DocContext,
-	noteID string,
-	blk protocol.DocBlock,
-	depth int,
-	ordinal uint32,
-	editingBlockID string,
-	beginEdit func(blockID, initialText string),
-) {
-	if editingBlockID != "" && editingBlockID == blk.ID {
-		renderNotesInlineBlockEditor(p, s, st, noteID, blk.ID, locales.NotesEditBlock(), true)
-		if blk.Children != nil && len(*blk.Children) > 0 &&
-			blk.Kind.Type != protocol.BlockKindTypeColumns &&
-			blk.Kind.Type != protocol.BlockKindTypeColumn &&
-			blk.Kind.Type != protocol.BlockKindTypeToggle {
-			myui.Box().
-				Label("block-children-"+blk.ID).
-				Style(style.Width(style.Percent(100)), style.PaddingLeft(20), style.PaddingTop(2)).
-				Children(func() {
-					bizblock.RenderBlockList(p, ctx, *blk.Children, depth+1, "")
-				})
-		}
-		return
-	}
-
-	// Preserve broken local-image recovery card ("Reveal in Finder") when an image file is missing/corrupt.
-	if blk.Kind.Type == protocol.BlockKindTypeMedia && blk.Kind.Media != nil &&
-		blk.Kind.Media.MediaKind == protocol.MediaKindImage && strings.TrimSpace(blk.Kind.Media.Src) != "" {
-		if health := st.lookupImageHealth(s, blk.Kind.Media.Src, ""); health.Missing {
-			renderNotesMediaDocBlock(p, s, st, noteID, blk, beginEdit)
-			return
-		}
-	}
-
-	cur := blk
-	txt := docBlockPlainText(cur)
-	el := myui.Box().
-		Label("notes-block-" + cur.ID).
-		Style(style.Width(style.Percent(100))).
-		Children(func() {
-			bizblock.BlockFrame(p, ctx, cur, depth, ordinal, func() {
-				bizblock.RenderBlockBody(p, ctx, cur, depth, ordinal)
-				if cur.Children != nil && len(*cur.Children) > 0 &&
-					cur.Kind.Type != protocol.BlockKindTypeColumns &&
-					cur.Kind.Type != protocol.BlockKindTypeColumn &&
-					cur.Kind.Type != protocol.BlockKindTypeToggle {
-					myui.Box().
-						Label("block-children-"+cur.ID).
-						Style(style.Width(style.Percent(100)), style.PaddingLeft(20), style.PaddingTop(2)).
-						Children(func() {
-							bizblock.RenderBlockList(p, ctx, *cur.Children, depth+1, "")
-						})
-				}
-			})
-		})
-	if txt != "" {
-		attachNotesBlockContextMenu(el, s, st, txt)
-	}
-}
-
-func renderNotesExtraDocBlockWithOrd(
-	p design.Palette,
-	s *shell.Shell,
-	st *Page,
-	noteID string,
-	blk protocol.DocBlock,
-	editingBlockID string,
-	numberedOrdinal int,
-	beginEdit func(blockID, initialText string),
-) {
-	st.mu.Lock()
-	activeEntry := st.selectedEntryLocked()
-	blocksCopy := append([]protocol.DocBlock(nil), st.DocBlocks...)
-	st.mu.Unlock()
-	if activeEntry.ID == "" {
-		activeEntry.ID = noteID
-	}
-	ctx := st.buildDocContext(p, s, activeEntry, blocksCopy, editingBlockID, beginEdit)
-	ord := uint32(max(numberedOrdinal, 0))
-	renderNotesBlockAdapter(p, s, st, ctx, noteID, blk, 0, ord, editingBlockID, beginEdit)
+	ctx := st.buildDocContext(p, s, activeEntry, blocks, editingBlockID, beginEdit)
+	bizblock.RenderBlockTree(p, ctx)
 }
 
 func renderNotesBaseEmbedDocBlock(p design.Palette, s *shell.Shell, st *Page, cur protocol.DocBlock) {

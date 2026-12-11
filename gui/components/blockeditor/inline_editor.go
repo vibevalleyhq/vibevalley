@@ -108,22 +108,42 @@ func RenderEditableOrRichText(p design.Palette, ctx *DocContext, blk protocol.Do
 	initial := text
 	minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
 	box := myui.Box().
+		Key("block-read-"+bid).
 		Label("block-read-"+bid).
 		Style(
 			style.Width(style.Percent(100)),
 			style.MinHeight(minH),
+			style.PaddingRight(1),
 		)
 	if ctx != nil && !ctx.ReadOnly {
-		box = box.Style(style.Cursor(style.CursorText)).OnClick(func() {
-			if h := box.LayoutBounds().H; h > 0 {
-				recordBlockReadHeight(bid, h)
-			}
+		box = box.Style(style.Cursor(style.CursorText))
+		startFn := func(id, initTxt string) {
 			if ctx.OnStartEdit != nil {
-				ctx.OnStartEdit(bid, initial)
+				ctx.OnStartEdit(id, initTxt)
 			} else if ctx.OnBlockClick != nil {
-				ctx.OnBlockClick(bid)
+				ctx.OnBlockClick(id)
 			}
-		})
+		}
+		if ctx.ReadHitTargets != nil {
+			var shiftFn func(string)
+			if ctx.OnSelectBlock != nil {
+				shiftFn = func(id string) { ctx.OnSelectBlock(id, true) }
+			}
+			ctx.ReadHitTargets.Register(ReadBlockHitTarget{
+				BlockID:      bid,
+				Text:         initial,
+				Box:          box,
+				OnStartEdit:  startFn,
+				OnShiftClick: shiftFn,
+			})
+		} else {
+			box = box.OnClick(func() {
+				if h := box.LayoutBounds().H; h > 0 {
+					recordBlockReadHeight(bid, h)
+				}
+				startFn(bid, initial)
+			})
+		}
 	}
 	box.Children(func() {
 		RenderInlineRichText(p, ctx, text, st)
@@ -234,7 +254,7 @@ func renderInlineSpanText(p design.Palette, ctx *DocContext, sp rich.VvInlineSpa
 			style.FontSize(max(11, base.FontSize-1.5)),
 			style.TextColor(p.CodeInk),
 			style.Background(p.Side),
-			style.Padding(1, 4),
+			style.Padding(1, 3),
 			style.Radius(3),
 		)
 		return
@@ -418,8 +438,15 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 	}
 	bid := blk.ID
 	initialMD := draft.Peek()
+	lastEditorMD := initialMD
+	committed := false
 	minH := float32(math.Ceil(float64(st.FontSize * inlineBodyLineHeight)))
-	doc := richtext.NewDocument(MarkdownToRichText(initialMD, ctx.Issues))
+	initText := MarkdownToRichText(initialMD, ctx.Issues)
+	doc := richtext.NewDocument(initText)
+	if ctx.InitialCaret != nil && *ctx.InitialCaret >= 0 {
+		c := min(*ctx.InitialCaret, initText.Len())
+		doc.SetSelection(c, c)
+	}
 	heightSig := myui.NewSignal(initialEditorHeight(bid, initialMD, st.FontSize))
 
 	syncHeight := func() {
@@ -431,9 +458,35 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 		}
 	}
 
-	commitNow := func() {
+	currentMD := func() string {
+		if ext := draft.Peek(); ext != lastEditorMD {
+			lastEditorMD = ext
+			doc.SetText(MarkdownToRichText(ext, ctx.Issues))
+			return ext
+		}
+		return RichTextToMarkdown(doc.Text())
+	}
+
+	syncDraftFromDoc := func() string {
 		md := RichTextToMarkdown(doc.Text())
+		lastEditorMD = md
 		draft.Set(md)
+		if ctx.OnDraftChange != nil {
+			ctx.OnDraftChange(bid, md)
+		}
+		return md
+	}
+
+	commitNow := func() {
+		if committed {
+			return
+		}
+		committed = true
+		md := currentMD()
+		if ctx.IsActiveEditing == nil || ctx.IsActiveEditing(bid) {
+			lastEditorMD = md
+			draft.Set(md)
+		}
 		if ctx.OnCommitEdit != nil {
 			ctx.OnCommitEdit(bid, md)
 		}
@@ -448,6 +501,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 		ph = locales.NotesEditParagraphOrType()
 	}
 
+	codeSizeRatio := max(11, st.FontSize-1.5) / st.FontSize
 	editorTheme := &richtext.Theme{
 		Text:           st.TextColor,
 		Muted:          p.Faint,
@@ -455,7 +509,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 		Caret:          p.Accent,
 		Selection:      p.Selected,
 		CodeFont:       design.DefaultTypography.Mono,
-		CodeSize:       0.88,
+		CodeSize:       codeSizeRatio,
 		Code:           p.CodeInk,
 		CodeBackground: p.Side,
 	}
@@ -474,19 +528,31 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 			style.Padding(0),
 		).
 		OnFocusLeave(func() {
-			if ctx.isEditing(bid) {
-				commitNow()
+			if committed {
+				return
 			}
+			if ctx.IsActiveEditing != nil && !ctx.IsActiveEditing(bid) {
+				return
+			}
+			if ctx.OnBlurEdit != nil {
+				ctx.OnBlurEdit(bid, currentMD())
+				return
+			}
+			commitNow()
 		})
 
 	wrapper.Children(func() {
-		// Selection-only floating format bar: completely hidden while typing with a collapsed caret.
+		// Selection-only floating format bar: completely hidden while typing with a collapsed caret,
+		// and absolutely positioned above the block so selecting text causes 0px vertical shift.
 		myui.Show(hasSelection.Get, func() {
 			myui.Row().
 				Label("block-format-bar-"+bid).
+				KeepFocus().
 				Style(
-					style.AlignSelf(style.Start),
-					style.MarginBottom(4),
+					style.Position(style.Absolute),
+					style.Bottom(-34),
+					style.Left(0),
+					style.ZIndex(15),
 					style.Padding(3, 6),
 					style.Gap(2),
 					style.Align(style.Center),
@@ -503,7 +569,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 							Style(style.Height(22), style.PaddingX(6)).
 							OnClick(func() {
 								fn()
-								draft.Set(RichTextToMarkdown(doc.Text()))
+								syncDraftFromDoc()
 							})
 					}
 					formatAction("bold", "B", doc.ToggleBold)
@@ -522,6 +588,30 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 			NoScrollbar: true,
 			NoMarkdown:  false,
 			Theme:       editorTheme,
+			Spans: func(_ int, _ richtext.ParagraphStyle, in []myui.Span) []myui.Span {
+				out := make([]myui.Span, len(in))
+				for i, sp := range in {
+					resolved := style.Resolve(sp.Style)
+					var extra []style.Attr
+					if st.FontWeight > design.FontWeightRegular && int(resolved.FontWeight()) < st.FontWeight {
+						extra = append(extra, style.FontWeight(style.Weight(st.FontWeight)))
+					}
+					if st.Italic && !resolved.Italic() {
+						extra = append(extra, style.Italic(true))
+					}
+					if st.Strikethrough && !resolved.Strikethrough() {
+						extra = append(extra, style.Strikethrough(true))
+					}
+					if !st.Monospace && resolved.Font() == design.DefaultTypography.Mono {
+						extra = append(extra, style.Padding(0, 3))
+					}
+					if len(extra) > 0 {
+						sp.Style = style.Of(append([]style.Attr{sp.Style}, extra...)...)
+					}
+					out[i] = sp
+				}
+				return out
+			},
 			TagStyle: func(tag string) style.Attr {
 				if strings.HasPrefix(tag, vvRefTagNotePrefix) || strings.HasPrefix(tag, vvRefTagIssuePrefix) {
 					tagAttrs := []style.Attr{
@@ -534,12 +624,12 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 				return emptyTagStyle
 			},
 			OnChange: func() {
-				md := RichTextToMarkdown(doc.Text())
-				draft.Set(md)
+				md := syncDraftFromDoc()
 				syncHeight()
 				if res, ok := TryApplyInputRule(md, bid, false); ok && res.Block != nil && ctx.OnUpdateBlock != nil {
 					ctx.OnUpdateBlock(*res.Block)
 					if pt, ok2 := res.Block.Kind.PrimaryText(); ok2 {
+						lastEditorMD = pt
 						draft.Set(pt)
 						doc.SetText(MarkdownToRichText(pt, ctx.Issues))
 					}
@@ -554,19 +644,25 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 				}
 			},
 			OnKey: func(key myui.Key, mods myui.Modifiers) bool {
+				if ctx.OnKeyIntercept != nil {
+					a, b := doc.Selection()
+					if ctx.OnKeyIntercept(bid, key, mods, a, b, currentMD()) {
+						return true
+					}
+				}
 				cmd := mods&(myui.Cmd|myui.Ctrl) != 0
 				switch {
 				case cmd && key == myui.KeyB:
 					doc.ToggleBold()
-					draft.Set(RichTextToMarkdown(doc.Text()))
+					syncDraftFromDoc()
 					return true
 				case cmd && key == myui.KeyI:
 					doc.ToggleItalic()
-					draft.Set(RichTextToMarkdown(doc.Text()))
+					syncDraftFromDoc()
 					return true
 				case cmd && key == myui.KeyE:
 					doc.ToggleCode()
-					draft.Set(RichTextToMarkdown(doc.Text()))
+					syncDraftFromDoc()
 					return true
 				case key == myui.KeyTab && mods&myui.Shift != 0:
 					if ctx.OnOutdentBlock != nil {
@@ -578,8 +674,18 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 						ctx.OnIndentBlock(bid)
 						return true
 					}
+				case key == myui.KeyBackspace && mods == 0:
+					a, b := doc.Selection()
+					if a == 0 && b == 0 && ctx.OnMergeBackward != nil {
+						md := currentMD()
+						if ctx.OnMergeBackward(bid, md) {
+							committed = true
+							return true
+						}
+					}
 				case key == myui.KeyEnter && mods == 0:
-					md := RichTextToMarkdown(doc.Text())
+					md := currentMD()
+					lastEditorMD = md
 					draft.Set(md)
 					if res, ok := TryApplyInputRule(md, bid, true); ok {
 						if res.Block != nil && ctx.OnUpdateBlock != nil {
@@ -605,6 +711,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 						}
 						beforeMD := RichTextToMarkdown(tx.Slice(0, caret))
 						afterMD := RichTextToMarkdown(tx.Slice(caret, n))
+						committed = true
 						ctx.OnSplitBlock(bid, beforeMD, afterMD)
 						return true
 					}
@@ -612,6 +719,7 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 					return true
 				case key == myui.KeyEscape:
 					if ctx.OnCancelEdit != nil {
+						committed = true
 						ctx.OnCancelEdit(bid)
 						return true
 					}
@@ -619,20 +727,31 @@ func InlineEditor(p design.Palette, ctx *DocContext, blk protocol.DocBlock, st I
 				return false
 			},
 		})
-		ed.AutoFocus().Style(
-			style.Grow(0),
-			style.NoShrink(true),
-			style.Width(style.Percent(100)),
-			style.MinWidth(0),
-			style.MinHeight(minH),
-			style.Padding(0),
-			style.Background(style.Transparent),
-			style.BorderWidth(0),
-			style.FontWeight(style.Weight(st.FontWeight)),
-			style.Dynamic(func() style.Attr {
-				return style.Height(heightSig.Get())
-			}),
-		)
+		ed.Key("block-textarea-"+bid).
+			AutoFocus(myui.FocusOptions{PreventScroll: true}).
+			Style(
+				style.Grow(0),
+				style.NoShrink(true),
+				style.Width(style.Percent(100)),
+				style.MinWidth(0),
+				style.MinHeight(minH),
+				style.Padding(0),
+				style.Background(style.Transparent),
+				style.BorderWidth(0),
+				style.Dynamic(func() style.Attr {
+					return style.Height(heightSig.Get())
+				}),
+			)
+		if ctx.BuildContextMenu != nil {
+			ctx.BuildContextMenu(ed, blk, initialMD)
+		}
+		myui.Watch(draft.Get, func(next, _ string) {
+			if next != lastEditorMD {
+				lastEditorMD = next
+				doc.SetText(MarkdownToRichText(next, ctx.Issues))
+				syncHeight()
+			}
+		})
 		edSize := ed.Size()
 		myui.Watch(edSize.Get, func(_, _ myui.Size) { syncHeight() })
 		myui.Watch(doc.Version, func(_, _ uint64) { syncHeight() })

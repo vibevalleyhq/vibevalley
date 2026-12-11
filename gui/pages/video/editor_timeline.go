@@ -196,10 +196,9 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 							}
 							knobX := r.X + fillW
 							knobY := trackY + 2.5
-							var knob myui.Path
-							knob.Circle(knobX, knobY, 5.5)
-							painter.FillPath(&knob, p.Elevated)
-							painter.StrokePath(&knob, 2, p.Accent)
+							knobRect := myui.Rect{X: knobX - 5.5, Y: knobY - 5.5, W: 11, H: 11}
+							painter.Fill(knobRect, p.Elevated, 5.5)
+							painter.Border(knobRect, p.Accent, 2, 5.5)
 						})
 
 					myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {

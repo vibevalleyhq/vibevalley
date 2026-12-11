@@ -194,14 +194,14 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 				if props.IsGroupExpanded != nil {
 					expanded = props.IsGroupExpanded(groupKey, hasTracked)
 				}
-				chev := "expand"
+				chev := "next"
 				if expanded {
-					chev = "choose"
+					chev = "moveDown"
 				}
-				myui.Column().Style(style.Gap(4), style.Width(style.Percent(100))).Children(func() {
+				myui.Column().Style(style.Gap(1), style.Width(style.Percent(100))).Children(func() {
 					myui.ButtonBase().
 						Label("changes-group-"+groupKey).
-						Style(style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(4), style.Padding(2, 4, 2, 2), style.Radius(4), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+						Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Height(24), style.Align(style.Center), style.Gap(5), style.Padding(0, 6, 0, 4), style.Radius(5), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 						OnClick(func() {
 							if props.OnToggleGroup != nil {
 								props.OnToggleGroup(groupKey, !expanded)
@@ -209,12 +209,8 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 						}).
 						Children(func() {
 							design.Icon(chev, 10, p.Faint)
-							myui.Textf("%s (%d)", sectionTitle, len(list)).Style(
-								design.FontSans(),
-								style.FontSize(11),
-								style.FontWeight(design.FontWeightRegular),
-								style.TextColor(p.Faint),
-							)
+							design.Text(sectionTitle, design.RoleCaption, p, style.FontWeight(design.FontWeightMedium), style.TextColor(p.Muted), style.SingleLine(true))
+							design.Text(fmt.Sprintf("%d", len(list)), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.Faint), style.SingleLine(true))
 						})
 					if !expanded {
 						return
@@ -222,36 +218,42 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 					for _, ch := range list {
 						cur := ch
 						isSel := activeChange != nil && activeChange.Path == cur.Path && activeChange.Staged == cur.Staged
-						bg := p.Elevated
-						border := p.Line
+						rowBg := style.Transparent
 						if isSel {
-							bg = p.Selected
-							border = p.Accent
+							rowBg = p.Selected
 						}
 						statusCol := p.WarnInk
-						if cur.Status == "A" {
+						if cur.Status == "A" || cur.Status == "?" {
 							statusCol = p.Leaf
 						} else if cur.Status == "D" {
 							statusCol = p.Berry
 						}
+						baseName := filepath.Base(cur.Path)
+						dirName := filepath.Dir(cur.Path)
+						if dirName == "." {
+							dirName = ""
+						}
 						myui.Row().
+							Group().
 							Style(
 								style.Width(style.Percent(100)),
-								style.Padding(5, 8, 5, 8),
-								style.Gap(6),
+								style.Height(28),
+								style.Padding(0, 6, 0, 8),
+								style.Gap(4),
 								style.Align(style.Center),
 								style.Radius(6),
-								style.Background(bg),
-								style.BorderWidth(1),
-								style.BorderColor(border),
+								style.Background(rowBg),
+								style.Hover(style.Background(p.Hover)),
 							).
 							Children(func() {
 								myui.ButtonBase().
-									Label("diff-file-"+filepath.Base(cur.Path)).
+									Label("diff-file-"+baseName).
+									Tooltip(cur.Path).
 									Style(
 										style.Direction(style.Horizontal),
 										style.Grow(1),
 										style.MinWidth(0),
+										style.Height(28),
 										style.Gap(6),
 										style.Align(style.Center),
 										style.Cursor(style.CursorPointer),
@@ -262,42 +264,62 @@ func ChangesPane(p design.Palette, props ChangesPaneProps) {
 										}
 									}).
 									Children(func() {
-										design.Text(cur.Status, design.RoleCode, p, style.TextColor(statusCol), style.Width(12))
-										design.FileIcon(cur.Path, false, false, 12.5, p)
-										design.Text(cur.Path, design.RoleCode, p, style.Grow(1), style.MinWidth(0), style.SingleLine(true), style.Overflow(style.Clip))
-										myui.Textf("+%d -%d", cur.Added, cur.Removed).Style(
-											design.FontMono(),
-											style.FontSize(10.5),
-											style.TextColor(p.Faint),
-											style.SingleLine(true),
-										)
+										design.FileIcon(cur.Path, false, false, 13, p)
+										nameCol := p.Ink
+										if cur.Status == "D" {
+											nameCol = p.Muted
+										}
+										design.Ellipsis(baseName, design.RoleMuted, p, style.TextColor(nameCol), style.NoShrink(false))
+										if dirName != "" {
+											design.Ellipsis(dirName, design.RoleCaption, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Faint))
+										} else {
+											myui.Box().Style(style.Grow(1))
+										}
+										if cur.Added > 0 {
+											design.Text(fmt.Sprintf("+%d", cur.Added), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.OkInk), style.NoShrink(true), style.SingleLine(true))
+										}
+										if cur.Removed > 0 {
+											design.Text(fmt.Sprintf("−%d", cur.Removed), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.Berry), style.NoShrink(true), style.SingleLine(true))
+										}
+										design.Text(cur.Status, design.RoleCode, p, style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(statusCol), style.Width(12), style.NoShrink(true), style.SingleLine(true))
 									})
 
-								if !cur.Staged {
-									discardTip := "Discard unstaged changes (undoable)"
-									if props.Zh {
-										discardTip = "丢弃未暂存改动（可撤销）"
-									}
-									design.CompactIconButton("undo", discardTip, design.CompactToneDefault, p).
-										Label("discard-change-" + filepath.Base(cur.Path)).
-										OnClick(func() {
-											if props.OnDiscardFile != nil {
-												props.OnDiscardFile(cur)
+								myui.Row().
+									Style(
+										style.Align(style.Center),
+										style.Gap(1),
+										style.NoShrink(true),
+										style.Opacity(0),
+										style.GroupHover(style.Opacity(1)),
+										style.FocusWithin(style.Opacity(1)),
+									).
+									Children(func() {
+										if !cur.Staged {
+											discardTip := "Discard unstaged changes (undoable)"
+											if props.Zh {
+												discardTip = "丢弃未暂存改动（可撤销）"
 											}
-										})
-								}
-								stageLbl := locales.ProjectsStage()
-								stageIcon := "add"
-								if cur.Staged {
-									stageLbl = locales.ProjectsUnstage()
-									stageIcon = "minus"
-								}
-								design.CompactIconButton(stageIcon, stageLbl, design.CompactToneDefault, p).
-									Label("toggle-stage-" + filepath.Base(cur.Path)).
-									OnClick(func() {
-										if props.OnToggleStageFile != nil {
-											props.OnToggleStageFile(cur)
+											design.CompactIconButton("undo", discardTip, design.CompactToneDefault, p).
+												Label("discard-change-" + baseName).
+												OnClick(func() {
+													if props.OnDiscardFile != nil {
+														props.OnDiscardFile(cur)
+													}
+												})
 										}
+										stageLbl := locales.ProjectsStage()
+										stageIcon := "add"
+										if cur.Staged {
+											stageLbl = locales.ProjectsUnstage()
+											stageIcon = "minus"
+										}
+										design.CompactIconButton(stageIcon, stageLbl, design.CompactToneDefault, p).
+											Label("toggle-stage-" + baseName).
+											OnClick(func() {
+												if props.OnToggleStageFile != nil {
+													props.OnToggleStageFile(cur)
+												}
+											})
 									})
 							})
 					}

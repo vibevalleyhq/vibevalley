@@ -42,7 +42,7 @@ func (pg *Page) Render(s *shell.Shell) {
 								style.Height(44),
 								style.PaddingX(32),
 								style.Align(style.Center),
-								style.Justify(style.Center),
+								style.Justify(style.Start),
 								style.Background(p.Page),
 								style.BorderWidth(0, 0, 1, 0),
 								style.BorderColor(p.Line),
@@ -261,6 +261,8 @@ func resolveSettingsSubRoute(subRoute string) string {
 		return "general"
 	case strings.HasPrefix(subRoute, "/appearance"):
 		return "appearance"
+	case strings.HasPrefix(subRoute, "/island"):
+		return "island"
 	case strings.HasPrefix(subRoute, "/providers"):
 		return "providers"
 	case strings.HasPrefix(subRoute, "/models"):
@@ -292,6 +294,8 @@ func settingsTabTitle(tab string) string {
 		return locales.SettingsProfile()
 	case "appearance":
 		return locales.SettingsAppearance()
+	case "island":
+		return locales.SettingsDynamicIsland()
 	case "providers":
 		return locales.SettingsProviders()
 	case "models":
@@ -323,6 +327,8 @@ func settingsTabDesc(tab string, zh bool) string {
 		return tr(zh, "Your display name, tagline, and avatar shown across chats and the Dynamic Island.", "显示在聊天、评论与灵动岛中的名称、签名与头像。")
 	case "appearance":
 		return locales.SettingsPapertrailsWarmLightDark()
+	case "island":
+		return tr(zh, "Configure the macOS notch Dynamic Island, compact style, and per-agent visibility.", "配置 macOS 刘海灵动岛、展示样式与每位队友的显示策略。")
 	case "providers":
 		return locales.SettingsConfigureApiKeysAcross()
 	case "models":
@@ -375,42 +381,46 @@ func (pg *Page) renderSettingsPageBody(s *shell.Shell, p design.Palette) {
 	pairCode := pg.PairingCode
 	pg.mu.RUnlock()
 
-	design.PageBody(design.PageWidthProse, p, func() {
-		myui.Column().
-			Style(style.Width(style.Percent(100)), style.Gap(24)).
-			Children(func() {
-				design.Text(pageDesc, design.RoleBody, p, style.TextColor(p.Muted))
-				pg.renderSettingsHighlightBanner(s, p, tab)
-				switch tab {
-				case "profile":
-					pg.renderProfilePanel(s, p)
-				case "appearance":
-					pg.renderAppearanceSettingsPanel(s, p)
-				case "providers":
-					pg.renderProvidersPanel(s, p)
-				case "models":
-					pg.renderModelsPanel(s, p)
-				case "voice":
-					pg.renderVoicePanel(s, p)
-				case "memory":
-					pg.renderMemoryPanel(s, p)
-				case "skills":
-					pg.renderSkillsPanel(s, p)
-				case "mcp":
-					pg.renderMcpSettingsPanel(s, p)
-				case "github":
-					pg.renderGitHubSettingsPanel(s, p)
-				case "connectors":
-					pg.renderConnectorsSettingsPanel(s, p)
-				case "remote":
-					pg.renderRemotePairingPanel(s, p, tailscale, pairCode)
-				case "updates":
-					pg.renderUpdatesPanel(s, p)
-				default:
-					pg.renderGeneralSettingsPanel(s, p)
-				}
-			})
-	})
+	myui.Column().
+		Style(style.Width(style.Percent(100)), style.Align(style.Start), style.Padding(20, 32, 32, 32), style.Background(p.Page)).
+		Children(func() {
+			myui.Column().
+				Style(style.Width(style.Percent(100)), style.MaxWidth(float32(design.PageWidthProse)), style.Gap(24)).
+				Children(func() {
+					design.Text(pageDesc, design.RoleBody, p, style.TextColor(p.Muted))
+					pg.renderSettingsHighlightBanner(s, p, tab)
+					switch tab {
+					case "profile":
+						pg.renderProfilePanel(s, p)
+					case "appearance":
+						pg.renderAppearanceSettingsPanel(s, p)
+					case "island":
+						pg.renderIslandSettingsPanel(s, p)
+					case "providers":
+						pg.renderProvidersPanel(s, p)
+					case "models":
+						pg.renderModelsPanel(s, p)
+					case "voice":
+						pg.renderVoicePanel(s, p)
+					case "memory":
+						pg.renderMemoryPanel(s, p)
+					case "skills":
+						pg.renderSkillsPanel(s, p)
+					case "mcp":
+						pg.renderMcpSettingsPanel(s, p)
+					case "github":
+						pg.renderGitHubSettingsPanel(s, p)
+					case "connectors":
+						pg.renderConnectorsSettingsPanel(s, p)
+					case "remote":
+						pg.renderRemotePairingPanel(s, p, tailscale, pairCode)
+					case "updates":
+						pg.renderUpdatesPanel(s, p)
+					default:
+						pg.renderGeneralSettingsPanel(s, p)
+					}
+				})
+		})
 }
 
 func (pg *Page) renderSettingsSidebar(s *shell.Shell, p design.Palette, activeTab string) {

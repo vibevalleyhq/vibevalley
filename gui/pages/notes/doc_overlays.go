@@ -179,90 +179,150 @@ func splitDocBlocksIntoSlides(blocks []protocol.DocBlock) [][]protocol.DocBlock 
 }
 
 func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, ctx *bizblock.DocContext) {
-	st.mu.Lock()
-	ux := st.uxLocked()
-	selCount := len(ux.SelectedBlockIDs)
-	selMap := maps.Clone(ux.SelectedBlockIDs)
-	wikiOpen := ux.WikilinkMenuOpen
-	wikiQuery := ux.WikilinkQuery
-	lbOpen := ux.LightboxOpen
-	lbBlockID := ux.LightboxBlockID
-	lbSrc := ux.LightboxSrc
-	lbCaption := ux.LightboxCaption
-	lbPins := append([]bizblock.MediaPin(nil), ux.MediaPinsByBlock[lbBlockID]...)
-	st.mu.Unlock()
+	myui.Dynamic(func() {
+		if st.overlayRev != nil {
+			_ = st.overlayRev.Get()
+		}
+		st.mu.Lock()
+		ux := st.uxLocked()
+		if ux.PresentMode {
+			st.mu.Unlock()
+			return
+		}
+		selCount := len(ux.SelectedBlockIDs)
+		selMap := maps.Clone(ux.SelectedBlockIDs)
+		wikiOpen := ux.WikilinkMenuOpen
+		wikiQuery := ux.WikilinkQuery
+		slashOpen := st.SlashMenuOpen && st.EditingBlockID != ""
+		slashBlockID := st.SlashAfterBlockID
+		if slashBlockID == "" {
+			slashBlockID = st.EditingBlockID
+		}
+		slashIdx := st.SlashMenuIdx
+		mentionOpen := st.MentionMenuOpen
+		mentionIdx := st.MentionMenuIdx
+		lbOpen := ux.LightboxOpen
+		lbBlockID := ux.LightboxBlockID
+		lbSrc := ux.LightboxSrc
+		lbCaption := ux.LightboxCaption
+		lbPins := append([]bizblock.MediaPin(nil), ux.MediaPinsByBlock[lbBlockID]...)
+		st.mu.Unlock()
 
-	if selCount > 0 {
-		bizblock.BatchBar(p, bizblock.BatchBarProps{
-			SelectedCount: selCount,
-			OnTurnInto: func(kind protocol.BlockKindType) {
-				for id := range selMap {
-					st.turnIntoDocBlockRPC(s, activeEntry.ID, id, kind, 0)
-				}
-			},
-			OnCopyMarkdown: func() {
-				st.mu.Lock()
-				selected := bizblock.CollectSelectedBlocks(st.DocBlocks, selMap)
-				st.mu.Unlock()
-				if ctx.OnCopyMarkdown != nil {
-					ctx.OnCopyMarkdown(bizblock.BlocksToMarkdown(selected))
-				}
-			},
-			OnIndent: func() {
-				for id := range selMap {
-					st.indentDocBlockRPC(s, activeEntry.ID, id)
-				}
-			},
-			OnOutdent: func() {
-				for id := range selMap {
-					st.outdentDocBlockRPC(s, activeEntry.ID, id)
-				}
-			},
-			OnDelete: func() {
-				ids := make([]string, 0, len(selMap))
-				for id := range selMap {
-					ids = append(ids, id)
-				}
-				st.deleteDocBlocksBatchRPC(s, activeEntry.ID, ids)
-			},
-			OnClear: ctx.OnClearSelection,
-		})
-	}
+		if selCount == 0 && !slashOpen && !mentionOpen && !wikiOpen && !lbOpen {
+			return
+		}
 
-	if wikiOpen {
-		bizblock.WikilinkMenu(p, bizblock.WikilinkMenuProps{
-			Query:  wikiQuery,
-			Notes:  ctx.Notes,
-			Issues: ctx.Issues,
-			OnSelect: func(_ bizblock.LinkCandidate, wikilinkText string) {
-				st.insertWikilinkSelection(s, activeEntry.ID, wikilinkText)
-			},
-			OnClose: func() {
-				st.mu.Lock()
-				st.uxLocked().WikilinkMenuOpen = false
-				st.mu.Unlock()
-				st.bumpOverlay(s)
-			},
-		})
-	}
+		myui.Column().
+			KeepFocus().
+			Style(
+				style.Position(style.Absolute),
+				style.Top(12),
+				style.Left(44),
+				style.Right(208),
+				style.Align(style.Center),
+				style.ZIndex(20),
+			).
+			Children(func() {
+				myui.Column().
+					Style(style.Width(style.Percent(100)), style.MaxWidth(668), style.Gap(6)).
+					Children(func() {
+						if selCount > 0 {
+							bizblock.BatchBar(p, bizblock.BatchBarProps{
+								SelectedCount: selCount,
+								OnTurnInto: func(kind protocol.BlockKindType) {
+									for id := range selMap {
+										st.turnIntoDocBlockRPC(s, activeEntry.ID, id, kind, 0)
+									}
+								},
+								OnCopyMarkdown: func() {
+									st.mu.Lock()
+									selected := bizblock.CollectSelectedBlocks(st.DocBlocks, selMap)
+									st.mu.Unlock()
+									if ctx.OnCopyMarkdown != nil {
+										ctx.OnCopyMarkdown(bizblock.BlocksToMarkdown(selected))
+									}
+								},
+								OnIndent: func() {
+									for id := range selMap {
+										st.indentDocBlockRPC(s, activeEntry.ID, id)
+									}
+								},
+								OnOutdent: func() {
+									for id := range selMap {
+										st.outdentDocBlockRPC(s, activeEntry.ID, id)
+									}
+								},
+								OnDelete: func() {
+									ids := make([]string, 0, len(selMap))
+									for id := range selMap {
+										ids = append(ids, id)
+									}
+									st.deleteDocBlocksBatchRPC(s, activeEntry.ID, ids)
+								},
+								OnClear: ctx.OnClearSelection,
+							})
+						}
 
-	if lbOpen {
-		bizblock.VisualReviewLightbox(p, bizblock.LightboxProps{
-			BlockID: lbBlockID,
-			Src:     lbSrc,
-			Caption: lbCaption,
-			Pins:    lbPins,
-			OnAddPin: func(x, y float64, comment string) {
-				st.addMediaPinRPC(s, activeEntry.ID, lbBlockID, x, y, comment)
-			},
-			OnClose: func() {
-				st.mu.Lock()
-				st.uxLocked().LightboxOpen = false
-				st.mu.Unlock()
-				st.bumpDoc(s)
-			},
-		})
-	}
+						if mentionOpen {
+							myui.Row().Label("notes-mention-menu").Style(
+								style.Gap(4), style.Wrap(true), style.Align(style.Center),
+								style.Padding(6, 8), style.Radius(design.DefaultRadii.MD),
+								style.Background(p.Elevated), style.BorderWidth(1), style.BorderColor(p.Line),
+							).Children(func() {
+								for i, ref := range notesMentionItems {
+									cur := ref
+									variant := design.ButtonSecondary
+									if i == mentionIdx {
+										variant = design.ButtonPrimary
+									}
+									design.ActionButton(cur.token, variant, p).
+										Label("notes-mention-" + cur.id).
+										OnClick(func() { st.insertInlineMention(s, cur.token) })
+								}
+							})
+						}
+
+						if slashOpen {
+							renderNotesInlineSlashMenu(p, s, st, activeEntry.ID, slashBlockID, slashIdx)
+						}
+
+						if wikiOpen {
+							bizblock.WikilinkMenu(p, bizblock.WikilinkMenuProps{
+								Query:  wikiQuery,
+								Notes:  ctx.Notes,
+								Issues: ctx.Issues,
+								OnSelect: func(_ bizblock.LinkCandidate, wikilinkText string) {
+									st.insertWikilinkSelection(s, activeEntry.ID, wikilinkText)
+								},
+								OnClose: func() {
+									st.mu.Lock()
+									st.uxLocked().WikilinkMenuOpen = false
+									st.mu.Unlock()
+									st.bumpOverlay(s)
+								},
+							})
+						}
+
+						if lbOpen {
+							bizblock.VisualReviewLightbox(p, bizblock.LightboxProps{
+								BlockID: lbBlockID,
+								Src:     lbSrc,
+								Caption: lbCaption,
+								Pins:    lbPins,
+								OnAddPin: func(x, y float64, comment string) {
+									st.addMediaPinRPC(s, activeEntry.ID, lbBlockID, x, y, comment)
+								},
+								OnClose: func() {
+									st.mu.Lock()
+									st.uxLocked().LightboxOpen = false
+									st.mu.Unlock()
+									st.bumpDoc(s)
+								},
+							})
+						}
+					})
+			})
+	})
 }
 
 func renderNotesPresentView(p design.Palette, s *shell.Shell, st *Page, activeEntry noteEntry, blocks []protocol.DocBlock) bool {

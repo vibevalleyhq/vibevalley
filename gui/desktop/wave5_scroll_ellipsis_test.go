@@ -362,10 +362,9 @@ func TestPaperDesignSystemAdoptionInViews(t *testing.T) {
 	defer tester.Close()
 	tester.Frame()
 
-	// 1. MiddlePathText preserves full path string for native middle-truncation + hover tooltip
-	// instead of pre-chopping with compactMiddlePath(..., 20).
-	if !tester.HasText(longPath) {
-		t.Fatalf("expected MiddlePathText to render full path for native truncation, texts=%v", tester.Texts())
+	// 1. Sidebar displays the concise project name (full path/branch live in hover tooltip).
+	if !tester.HasText("payments-reconciler-service") {
+		t.Fatalf("expected sidebar to render project name, texts=%v", tester.Texts())
 	}
 
 	// 2. components.Tabs in projects-companion-tabbar switches tabs cleanly, and Git sub-bar switches to commits.

@@ -324,45 +324,13 @@ func renderSubBranchGutter(p design.Palette, connectBelow, running, failed bool)
 		})
 }
 
-func renderToolQuickActions(
+func renderToolSubagentAction(
 	p design.Palette,
 	seq int64,
 	pv ToolPreviewData,
-	hasWorkspace bool,
-	hoverReveal bool,
-	onOpenFile func(string),
-	onOpenDiff func(string),
 	threadID string,
 	onOpenSubagent func(string),
 ) {
-	hasFileActions := pv.FilePath != "" && hasWorkspace && ((!pv.IsDelete && onOpenFile != nil) || (pv.Kind == ToolPreviewEdit && onOpenDiff != nil))
-	if hasFileActions {
-		fp := pv.FilePath
-		attrs := []style.Attr{
-			style.Align(style.Center),
-			style.Gap(2),
-			style.NoShrink(true),
-		}
-		if hoverReveal {
-			attrs = append(attrs,
-				style.Opacity(0),
-				style.GroupHover(style.Opacity(1)),
-				style.FocusWithin(style.Opacity(1)),
-			)
-		}
-		myui.Row().Style(attrs...).Children(func() {
-			if !pv.IsDelete && onOpenFile != nil {
-				design.CompactIconButton("file", locales.ChatOpenFile(), design.CompactToneDefault, p).
-					Label(fmt.Sprintf("chat-tool-open-file-%d", seq)).
-					OnClick(func() { onOpenFile(fp) })
-			}
-			if pv.Kind == ToolPreviewEdit && onOpenDiff != nil {
-				design.CompactIconButton("diff", locales.ChatOpenDiff(), design.CompactToneDefault, p).
-					Label(fmt.Sprintf("chat-tool-open-diff-%d", seq)).
-					OnClick(func() { onOpenDiff(fp) })
-			}
-		})
-	}
 	if pv.Kind == ToolPreviewSubagent && threadID != "" && onOpenSubagent != nil {
 		tid := threadID
 		design.CompactIconButton("log", locales.ChatSubagentTranscript(), design.CompactToneDefault, p).
@@ -609,8 +577,6 @@ func renderEditGroupSubRow(p design.Palette, props ToolEditGroupProps, it ToolEd
 										}
 									})
 								})
-
-							renderToolQuickActions(p, it.Seq, pv, props.HasWorkspace, true, props.OnOpenFile, props.OnOpenDiff, "", nil)
 						})
 
 					if it.Open {

@@ -528,31 +528,3 @@ func attachNotesBlockContextMenu(el myui.Element, s *shell.Shell, st *Page, fall
 		})
 	})
 }
-
-func renderNotesBlockIntentButtons(p design.Palette, s *shell.Shell, st *Page, blockID string) {
-	agentLbl, shareLbl := "派发给助手", "分享卡片"
-	if notesIsEn(s) {
-		agentLbl, shareLbl = "Send to Agent", "Share Card"
-	}
-	resolveText := func() (string, string) {
-		txt := strings.TrimSpace(st.EditDraft.Peek())
-		st.mu.Lock()
-		title := st.selectedEntryLocked().Title
-		if txt == "" {
-			if blk := note.FindBlock(st.DocBlocks, blockID); blk != nil {
-				txt = docBlockPlainText(*blk)
-			}
-		}
-		st.BlockActionsOpen = false
-		st.mu.Unlock()
-		return title, txt
-	}
-	design.ActionButtonWithIcon("send", agentLbl, design.ButtonGhost, p).Label("notes-block-send-agent-" + blockID).OnClick(func() {
-		title, txt := resolveText()
-		st.dispatchNoteParagraphToProjectAgent(s, title, txt)
-	})
-	design.ActionButtonWithIcon("open", shareLbl, design.ButtonGhost, p).Label("notes-block-share-card-" + blockID).OnClick(func() {
-		title, txt := resolveText()
-		st.openNotesShareCardStudio(s, title, txt)
-	})
-}

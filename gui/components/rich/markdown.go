@@ -322,10 +322,14 @@ func RenderMarkdown(p design.Palette, props VvMarkdownProps) myui.Element {
 	taskCounter := 0
 
 	segments := SplitAttachmentImages(props.Source)
-	return myui.Column().Style(
+	root := myui.Column().Style(
 		style.Gap(props.Size.RootGapPt()),
 		style.Width(style.Percent(100)),
-	).Children(func() {
+	)
+	if props.Selectable {
+		root = root.Selectable()
+	}
+	return root.Children(func() {
 		if len(segments) == 0 && strings.TrimSpace(props.Source) != "" {
 			renderMarkdownChunk(p, props.Source, props, dir, seenIssues, &taskCounter, width)
 			return

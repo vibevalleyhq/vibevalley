@@ -341,7 +341,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context) {
 			}
 			perm := snap.ActivePermissionMode
 			if perm == "" {
-				perm = protocol.SessionPermissionModeAsk
+				perm = defaultPermissionModeForRuntime(snap.ActiveRuntime)
 			}
 			pg.SessionUI[k] = &SessionUIState{
 				LayoutInitialized:    true,

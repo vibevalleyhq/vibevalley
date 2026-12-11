@@ -45,4 +45,27 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 	if len(fallback) < 2 || fallback[0].ID != "antigravity" || fallback[1].ID != "pi" {
 		t.Fatalf("unexpected fallback harness order: %+v", fallback)
 	}
+
+	// Case 5: Antigravity defaults to Auto (bypass) permission mode; other runtimes default to Ask.
+	pg := New()
+	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("default Page.ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	}
+	if got := defaultPermissionModeForRuntime("antigravity"); got != protocol.SessionPermissionModeBypass {
+		t.Fatalf("defaultPermissionModeForRuntime(antigravity) = %q, want %q", got, protocol.SessionPermissionModeBypass)
+	}
+	if got := defaultPermissionModeForRuntime("agy"); got != protocol.SessionPermissionModeBypass {
+		t.Fatalf("defaultPermissionModeForRuntime(agy) = %q, want %q", got, protocol.SessionPermissionModeBypass)
+	}
+	if got := defaultPermissionModeForRuntime("claude"); got != protocol.SessionPermissionModeAsk {
+		t.Fatalf("defaultPermissionModeForRuntime(claude) = %q, want %q", got, protocol.SessionPermissionModeAsk)
+	}
+	pg.selectChatAgent(nil, "claude", "claude")
+	if pg.ActivePermissionMode != protocol.SessionPermissionModeAsk {
+		t.Fatalf("after switching to claude, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeAsk)
+	}
+	pg.selectChatAgent(nil, "antigravity", "antigravity")
+	if pg.ActivePermissionMode != protocol.SessionPermissionModeBypass {
+		t.Fatalf("after switching back to antigravity, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
+	}
 }

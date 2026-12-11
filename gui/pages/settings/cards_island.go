@@ -107,7 +107,7 @@ func IslandPreviewStrip(p design.Palette, props IslandPreviewStripProps) {
 	myui.Row().
 		Label("settings-island-preview").
 		Style(
-			style.Width(style.Percent(100)),
+			style.NoShrink(true),
 			style.Justify(style.Center),
 			style.PaddingY(4),
 			style.Opacity(opacity),
@@ -263,7 +263,7 @@ func AgentPolicyRow(p design.Palette, props AgentPolicyRowProps) {
 
 // AgentPolicyTable renders `settings-island-agents`: heading, column header and one
 // AgentPolicyRow per agent. It renders nothing when there are no agents.
-func AgentPolicyTable(p design.Palette, props GeneralPanelProps) {
+func AgentPolicyTable(p design.Palette, props IslandPanelProps) {
 	if len(props.Agents) == 0 {
 		return
 	}
@@ -303,5 +303,75 @@ func AgentPolicyTable(p design.Palette, props GeneralPanelProps) {
 					OnBadge:    props.OnAgentBadge,
 				})
 			}
+		})
+}
+
+// IslandPanel renders the standalone Dynamic Island settings panel with live preview and per-agent policies.
+func IslandPanel(p design.Palette, props IslandPanelProps) {
+	triggerMode := props.IslandTriggerMode
+	if triggerMode == "" {
+		triggerMode = "active"
+	}
+	compactStyle := props.IslandCompactStyle
+	if compactStyle == "" {
+		compactStyle = "full"
+	}
+
+	myui.Column().
+		Label("settings-island").
+		Style(style.Width(style.Percent(100)), style.Gap(20)).
+		Children(func() {
+			Group(p, locales.SettingsDynamicIsland(), locales.SettingsThisDeviceOnly(), func() {
+				Row(p, locales.SettingsNotchDynamicIsland(), locales.SettingsDisplayActiveAndWaiting(), false, func() {
+					if props.IslandEnabled != nil {
+						design.Switch(props.IslandEnabled, locales.SettingsNotchDynamicIsland(), p).
+							Label("settings-island-enabled")
+					}
+				})
+				Row(p, locales.SettingsTriggerMode(), "", false, func() {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "always", TestLabel: "settings-island-trigger-always", Label: locales.SettingsAlways()},
+						{ID: "active", TestLabel: "settings-island-trigger-active", Label: locales.SettingsActiveOrWaiting()},
+						{ID: "alerts", TestLabel: "settings-island-trigger-alerts", Label: locales.SettingsAlertsOnly()},
+					}, triggerMode, func(id string) {
+						if props.OnSelectTriggerMode != nil {
+							props.OnSelectTriggerMode(id)
+						}
+					}, p)
+				})
+				Row(p, locales.SettingsCompactStyle(), "", false, func() {
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "full", TestLabel: "settings-island-style-full", Label: locales.SettingsAvatarsLiveAction()},
+						{ID: "compact", TestLabel: "settings-island-style-compact", Label: locales.SettingsCompactBadges()},
+						{ID: "minimal", TestLabel: "settings-island-style-minimal", Label: locales.SettingsMinimalStrip()},
+					}, compactStyle, func(id string) {
+						if props.OnSelectCompactStyle != nil {
+							props.OnSelectCompactStyle(id)
+						}
+					}, p)
+				})
+				Row(p, locales.SettingsHideSensitivePaths(), locales.SettingsShowOnlyActivityCategories(), false, func() {
+					if props.IslandHidePaths != nil {
+						design.Switch(props.IslandHidePaths, locales.SettingsHideSensitivePaths(), p).
+							Label("settings-island-hide-paths")
+					}
+				})
+				Row(p, locales.SettingsCompactPreview(), "", len(props.Agents) == 0 && props.RenderAgentPolicies == nil, func() {
+					myui.Dynamic(func() {
+						IslandPreviewStrip(p, IslandPreviewStripProps{
+							Zh:        props.Zh,
+							Enabled:   props.IslandEnabled == nil || props.IslandEnabled.Get(),
+							Style:     compactStyle,
+							HidePaths: props.IslandHidePaths != nil && props.IslandHidePaths.Get(),
+							Agents:    props.Agents,
+							Policies:  props.AgentPolicies,
+						})
+					})
+				})
+				AgentPolicyTable(p, props)
+				if props.RenderAgentPolicies != nil {
+					props.RenderAgentPolicies()
+				}
+			})
 		})
 }

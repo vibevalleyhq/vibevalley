@@ -306,6 +306,7 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 		"profile":    "settings-profile-panel",
 		"general":    "settings-general",
 		"appearance": "settings-appearance-panel",
+		"island":     "settings-island",
 		"providers":  "settings-providers",
 		"models":     "settings-models",
 		"voice":      "settings-voice-panel",
@@ -335,8 +336,8 @@ func TestSettingsMigrationAll13TabsAndAliases(t *testing.T) {
 			}
 		}
 	}
-	if visited != 13 {
-		t.Fatalf("expected 13 nav items, got %d", visited)
+	if visited != 14 {
+		t.Fatalf("expected 14 nav items, got %d", visited)
 	}
 
 	// Route aliases: /about -> updates, /chat -> connectors.
@@ -491,6 +492,10 @@ func TestSettingsMigrationRPCRoundTrips(t *testing.T) {
 	if sh.Locale != protocol.LocaleEn {
 		t.Fatalf("expected LocaleEn, got %q", sh.Locale)
 	}
+	if err := tt.Click("settings-island-nav"); err != nil {
+		t.Fatalf("click settings-island-nav: %v", err)
+	}
+	tt.Frame()
 	if err := tt.Click("settings-island-trigger-alerts"); err != nil {
 		t.Fatalf("click island trigger alerts: %v", err)
 	}

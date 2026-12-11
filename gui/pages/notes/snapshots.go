@@ -144,6 +144,9 @@ func (st *Page) snapshotNotesChrome() notesChromeSnap {
 	maps.Copy(collapsed, st.TreeCollapsed)
 	var pending []noteSuggestionItem
 	for _, sug := range st.Suggestions {
+		if st.ServerSynced && sug.ID == "sug-1" {
+			continue
+		}
 		if sug.Status == "pending" {
 			pending = append(pending, sug)
 		}
@@ -180,6 +183,9 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 	b2Text, _ := st.CRDT.TextGet("b2")
 	var pending []noteSuggestionItem
 	for _, sug := range st.Suggestions {
+		if st.ServerSynced && sug.ID == "sug-1" {
+			continue
+		}
 		if sug.Status == "pending" {
 			pending = append(pending, sug)
 		}

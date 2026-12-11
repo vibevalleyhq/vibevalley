@@ -317,11 +317,43 @@ func TestFileLinkImageHoverPreviewCardAndClick(t *testing.T) {
 		t.Fatalf("expected hover preview card to render clickable image preview stage")
 	}
 
-	// Clicking the inline link triggers OnLinkPress with the intact file:// URL.
+	// Clicking the hover preview card itself opens the file link.
+	if err := tt.Click("file-hover-card"); err != nil {
+		t.Fatalf("click file hover card: %v", err)
+	}
+	if openedURL != fileURL {
+		t.Fatalf("expected hover card click OnLinkPress(%q), got %q", fileURL, openedURL)
+	}
+
+	// Clicking the inline link also triggers OnLinkPress with the intact file:// URL.
+	openedURL = ""
 	if err := tt.Click("iphone-duo-farm.png"); err != nil {
 		t.Fatalf("click image link: %v", err)
 	}
 	if openedURL != fileURL {
 		t.Fatalf("expected OnLinkPress(%q), got %q", fileURL, openedURL)
+	}
+}
+
+func TestVvMarkdownCrossParagraphDragSelectionCopiesAllLines(t *testing.T) {
+	tt := myui.NewTester(func() {
+		VvMarkdown(design.LightPalette, VvMarkdownProps{
+			Source:     "First alpha paragraph line.\n\nSecond beta paragraph line.\n\n- Third gamma list item",
+			Size:       MarkdownSizeBase,
+			Selectable: true,
+		})
+	}, 460, 260)
+	defer tt.Close()
+	tt.Frame()
+
+	// Drag from the start of paragraph 1 down through the list item and press Cmd+C.
+	tt.Drag(myui.Point{X: 1, Y: 10}, myui.Point{X: 220, Y: 110})
+	tt.Frame()
+	tt.Key(myui.Cmd, myui.KeyC)
+	tt.Frame()
+
+	got := tt.Clipboard()
+	if !strings.Contains(got, "alpha") || !strings.Contains(got, "Second beta") || !strings.Contains(got, "Third gamma") {
+		t.Fatalf("expected cross-paragraph selection to copy all three lines, got %q", got)
 	}
 }

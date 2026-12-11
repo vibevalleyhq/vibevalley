@@ -567,12 +567,12 @@ func paintNodeUI(p *ui.Painter, node *DollyNode, tracks []DollyTrack, theme Them
 		rad := float32(math.Max(0, resolveProp(tracks, node.ID, "radius", radAnim, t, 24))) * scale
 		cx := nx + float32(resolveProp(tracks, node.ID, "cx", node.CX, t, float64(rad/scale)))*scale
 		cy := ny + float32(resolveProp(tracks, node.ID, "cy", node.CY, t, float64(rad/scale)))*scale
-		path := &ui.Path{}
-		path.Circle(cx, cy, rad)
-		p.FillPath(path, paintColorUI(node.Fill, theme, theme.Surface).Alpha(op))
+		cr := ui.Rect{X: cx - rad, Y: cy - rad, W: rad * 2, H: rad * 2}
+		p.Fill(cr, paintColorUI(node.Fill, theme, theme.Surface).Alpha(op), rad)
 		if node.Stroke != nil {
-			sw := float32(resolveProp(tracks, node.ID, "strokeWidth", node.StrokeWidth, t, 1.5)) * scale
-			p.StrokePath(path, sw, paintColorUI(node.Stroke, theme, theme.Line).Alpha(op))
+			if sw := float32(resolveProp(tracks, node.ID, "strokeWidth", node.StrokeWidth, t, 1.5)) * scale; sw > 0 {
+				p.Border(cr, paintColorUI(node.Stroke, theme, theme.Line).Alpha(op), sw, rad)
+			}
 		}
 	case "line":
 		x1 := nx + float32(resolveProp(tracks, node.ID, "x1", node.X1, t, 0))*scale
@@ -604,11 +604,11 @@ func paintNodeUI(p *ui.Painter, node *DollyNode, tracks []DollyTrack, theme Them
 		if node.P3 != nil {
 			p3 = *node.P3
 		}
-		path := &ui.Path{}
-		path.MoveTo(nx+float32(p0.X)*scale, ny+float32(p0.Y)*scale)
-		path.CubeTo(nx+float32(p1.X)*scale, ny+float32(p1.Y)*scale, nx+float32(p2.X)*scale, ny+float32(p2.Y)*scale, nx+float32(p3.X)*scale, ny+float32(p3.Y)*scale)
-		sw := float32(resolveProp(tracks, node.ID, "strokeWidth", node.StrokeWidth, t, 2.0)) * scale
-		p.StrokePath(path, sw, paintColorUI(node.Stroke, theme, theme.Accent).Alpha(op))
+		path := cachedDollyBezierPath(p0, p1, p2, p3)
+		sw := float32(resolveProp(tracks, node.ID, "strokeWidth", node.StrokeWidth, t, 2.0))
+		p.Transform(ui.Translation(nx, ny).Then(ui.Scaling(scale, scale)), func() {
+			p.StrokePath(path, sw, paintColorUI(node.Stroke, theme, theme.Accent).Alpha(op))
+		})
 	case "txt":
 		fs := float32(resolveProp(tracks, node.ID, "fontSize", node.FontSize, t, 16)) * scale
 		layout := p.ShapeText(node.Text, mygostyle.FontSize(fs), 0)

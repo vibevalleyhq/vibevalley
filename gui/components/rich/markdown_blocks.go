@@ -134,7 +134,7 @@ func renderStreamDocBlock(
 				style.FontSize(props.Size.BodyPt()-1),
 				style.FixedLineHeight(props.Size.LineHeightPt()-2),
 				style.TextColor(p.Ink),
-			).Selectable()
+			)
 		})
 
 	case markdown.BlockDetails:
@@ -385,7 +385,7 @@ func renderCalloutBlock(p design.Palette, raw string) {
 	}
 	design.CalloutBox(mapRichCalloutTone(callout.Tone), callout.Title, p, func() {
 		if body := callout.EffectiveText(); strings.TrimSpace(body) != "" {
-			design.Text(body, design.RoleBody, p, style.FixedLineHeight(20)).Selectable()
+			design.Text(body, design.RoleBody, p, style.FixedLineHeight(20))
 		}
 	})
 }

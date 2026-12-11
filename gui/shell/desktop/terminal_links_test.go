@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 )
@@ -78,11 +79,20 @@ func TestResolveTerminalFileLink(t *testing.T) {
 }
 
 func TestRenderTerminalHoverPill(t *testing.T) {
+	var opened string
 	h := &PTYHandle{
 		hoveredLink: myui.NewSignal(TerminalHoverLink{}),
 	}
+	h.SetOpenLink(func(link string) bool {
+		opened = link
+		return true
+	})
 	tester := myui.NewTester(func() {
-		myui.Box().Style().Children(func() {
+		myui.Box().Style(
+			style.Position(style.Relative),
+			style.Width(style.Percent(100)),
+			style.Height(style.Percent(100)),
+		).Children(func() {
 			RenderTerminalHoverPill(design.LightPalette, h)
 		})
 	}, 420, 120)
@@ -101,6 +111,12 @@ func TestRenderTerminalHoverPill(t *testing.T) {
 	if !tester.HasText("pkg/app.go:42") {
 		t.Fatalf("expected hover pill text pkg/app.go:42, got %v", tester.Texts())
 	}
+	if err := tester.Click("terminal-hover-link-pill"); err != nil {
+		t.Fatalf("click terminal-hover-link-pill: %v", err)
+	}
+	if opened != "pkg/app.go:42" {
+		t.Fatalf("expected clicking hover pill to open pkg/app.go:42, got %q", opened)
+	}
 
 	h.HoveredLink().Set(TerminalHoverLink{})
 	tester.Frame()
@@ -112,5 +128,22 @@ func TestRenderTerminalHoverPill(t *testing.T) {
 	}
 	if s := tester.StaticEffects(); len(s) > 0 {
 		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
+
+func TestTerminalThemeHidesCursorWhenUnfocused(t *testing.T) {
+	pal := design.LightPalette.Terminal
+	focused := papertrailsTerminalTheme(pal, true)
+	if focused.Cursor != pal.Cursor {
+		t.Fatalf("focused cursor = %+v, want %+v", focused.Cursor, pal.Cursor)
+	}
+	unfocused := papertrailsTerminalTheme(pal, false)
+	if unfocused.Cursor.A != 1 {
+		t.Fatalf("unfocused cursor alpha = %d, want 1 (hidden without foreground fallback)", unfocused.Cursor.A)
+	}
+	if unfocused.Cursor.R != pal.Background.R || unfocused.Cursor.G != pal.Background.G || unfocused.Cursor.B != pal.Background.B {
+		t.Fatalf("unfocused cursor RGB = (%d,%d,%d), want background (%d,%d,%d)",
+			unfocused.Cursor.R, unfocused.Cursor.G, unfocused.Cursor.B,
+			pal.Background.R, pal.Background.G, pal.Background.B)
 	}
 }

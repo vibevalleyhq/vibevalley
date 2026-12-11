@@ -2,7 +2,6 @@ package chat
 
 import (
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -198,7 +197,7 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 								})
 							})
 
-						renderToolQuickActions(p, props.Seq, pv, props.HasWorkspace, props.Spine.Enabled || props.Embedded, props.OnOpenFile, props.OnOpenDiff, props.ThreadID, props.OnOpenSubagent)
+						renderToolSubagentAction(p, props.Seq, pv, props.ThreadID, props.OnOpenSubagent)
 					})
 
 				if open {
@@ -244,15 +243,9 @@ func renderToolMetaChip(p design.Palette, text string, mono bool, fg, bg style.C
 		})
 }
 
-// RenderToolHeaderChips renders parameter-aware compact header chips (line range, diff stats, match count, exit code).
+// RenderToolHeaderChips renders compact header metadata (diff stats, match count, progress).
 func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 	switch pv.Kind {
-	case ToolPreviewRead:
-		if pv.LineRange != "" {
-			renderToolMetaChip(p, pv.LineRange, true, p.Muted, p.Page)
-		} else if pv.OutputLines > 0 {
-			renderToolMetaChip(p, pickLoc(zh, fmt.Sprintf("%d 行", pv.OutputLines), fmt.Sprintf("%d lines", pv.OutputLines)), false, p.Faint, p.Page)
-		}
 	case ToolPreviewEdit:
 		if pv.Added > 0 {
 			myui.Textf("+%d", pv.Added).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.OkInk), style.SingleLine(true))
@@ -262,35 +255,26 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 		}
 		if pv.Added == 0 && pv.Removed == 0 && pv.StreamingBytes > 0 {
 			if sz := FormatByteSize(pv.StreamingBytes); sz != "" {
-				renderToolMetaChip(p, sz, true, p.Water, p.Page)
+				design.Text(sz, design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
 			}
 		}
 	case ToolPreviewSearch:
-		if pv.SearchDir != "" {
-			renderToolMetaChip(p, TruncateRunes(filepath.Base(pv.SearchDir), 18), true, p.Muted, p.Page)
-		}
 		if pv.SearchMatchCount > 0 {
 			lbl := pickLoc(zh, fmt.Sprintf("%d 处 · %d 文件", pv.SearchMatchCount, len(pv.SearchGroups)), fmt.Sprintf("%d hits · %d files", pv.SearchMatchCount, len(pv.SearchGroups)))
-			renderToolMetaChip(p, lbl, false, p.Muted, p.Page)
+			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true))
 		}
 	case ToolPreviewWeb:
 		if len(pv.WebSources) > 0 {
 			lbl := pickLoc(zh, fmt.Sprintf("已阅读 %d 个网页", len(pv.WebSources)), fmt.Sprintf("%d pages", len(pv.WebSources)))
-			renderToolMetaChip(p, lbl, false, p.Water, p.Page)
-		} else if pv.WebDomain != "" {
-			renderToolMetaChip(p, pv.WebDomain, true, p.Muted, p.Page)
-		}
-	case ToolPreviewBash:
-		if pv.ExitCode != nil && *pv.ExitCode != 0 {
-			renderToolMetaChip(p, fmt.Sprintf("exit %d", *pv.ExitCode), true, p.Berry, p.BadSoft)
+			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
 		}
 	case ToolPreviewTodo:
 		if pv.TodoTotal > 0 {
-			renderToolMetaChip(p, fmt.Sprintf("%d/%d", pv.TodoDone, pv.TodoTotal), true, p.OkInk, p.OkSoft)
+			design.Text(fmt.Sprintf("%d/%d", pv.TodoDone, pv.TodoTotal), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.OkInk), style.SingleLine(true))
 		}
 	case ToolPreviewSubagent:
 		if pv.SubagentModel != "" {
-			renderToolMetaChip(p, pv.SubagentModel, true, p.Muted, p.Page)
+			design.Text(pv.SubagentModel, design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true))
 		}
 	}
 }

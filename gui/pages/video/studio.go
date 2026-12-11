@@ -229,15 +229,27 @@ func renderDollyStudioView(p design.Palette, s *shell.Shell, st *Page, proj *dol
 										widgets.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
 											tEval := currentTime
 											if playing {
+												now := time.Now()
 												st.mu.Lock()
-												step := (1.0 / 60.0) * st.PlaybackRate
+												dt := 1.0 / 60.0
+												if !st.lastPlayTick.IsZero() {
+													dt = now.Sub(st.lastPlayTick).Seconds()
+													if dt < 0 {
+														dt = 0
+													} else if dt > 0.1 {
+														dt = 0.1
+													}
+												}
+												st.lastPlayTick = now
+												step := dt * st.PlaybackRate
 												next := st.CurrentTime + step
 												if next >= proj.DurationSecs {
 													if st.Looping {
-														next = 0
+														next = math.Mod(next, math.Max(proj.DurationSecs, 0.001))
 													} else {
 														next = proj.DurationSecs
 														st.Playing = false
+														st.lastPlayTick = time.Time{}
 													}
 												}
 												st.CurrentTime = next
@@ -520,6 +532,11 @@ func renderDollyTimelineBar(
 		OnTogglePlay: func() {
 			st.mu.Lock()
 			st.Playing = !st.Playing
+			if st.Playing {
+				st.lastPlayTick = time.Now()
+			} else {
+				st.lastPlayTick = time.Time{}
+			}
 			if st.Clock != nil {
 				if st.Playing {
 					st.Clock.Play()
@@ -534,6 +551,7 @@ func renderDollyTimelineBar(
 			st.mu.Lock()
 			st.CurrentTime = 0
 			st.Playing = true
+			st.lastPlayTick = time.Now()
 			if st.Clock != nil {
 				st.Clock.SeekFrame(0)
 				st.Clock.Play()

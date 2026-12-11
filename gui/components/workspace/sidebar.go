@@ -256,105 +256,67 @@ func renderSidebarHeader(p design.Palette, props SidebarProps) {
 }
 
 func renderSidebarRepoGroupRow(p design.Palette, props SidebarProps, item RepoItem) {
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(3)).Children(func() {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(2)).Children(func() {
 		rowBg := style.Transparent
 		if item.IsActiveRepo && !item.Expanded {
 			rowBg = p.Selected
 		}
+		var tipParts []string
+		if item.Path != "" && !item.IsLogical {
+			tipParts = append(tipParts, item.Path)
+		}
+		if item.Branch != "" {
+			tipParts = append(tipParts, item.Branch)
+		}
+		rowTip := strings.Join(tipParts, " · ")
+
 		myui.Row().
 			Label("workspace-repo-"+item.Name).
 			Style(
 				style.Width(style.Percent(100)),
 				style.MinWidth(0),
-				style.MinHeight(46),
-				style.Padding(7, 6, 7, 8),
+				style.Height(32),
+				style.Padding(0, 6, 0, 8),
 				style.Gap(6),
-				style.Align(style.Start),
+				style.Align(style.Center),
 				style.Radius(7),
 				style.Background(rowBg),
 				style.Hover(style.Background(p.Hover)),
 			).
 			Children(func() {
-				myui.ButtonBase().
+				btn := myui.ButtonBase().
 					Label("repo-"+item.Name).
 					Style(
 						style.Direction(style.Horizontal),
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Gap(8),
-						style.Align(style.Start),
+						style.Height(32),
+						style.Gap(7),
+						style.Align(style.Center),
 						style.Cursor(style.CursorPointer),
 					).
 					OnClick(func() {
 						if props.OnClickRepo != nil {
 							props.OnClickRepo(item.ID)
 						}
-					}).
-					Children(func() {
-						iconCol := p.Muted
-						if item.IsActiveRepo {
-							iconCol = p.Accent
-						} else if item.Expanded {
-							iconCol = p.Ink
-						}
-						myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() {
-							iconName := "repos"
-							if item.IsLogical {
-								iconName = "folder"
-							}
-							design.Icon(iconName, 14, iconCol)
-						})
-						myui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(3)).Children(func() {
-							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(5)).Children(func() {
-								design.Ellipsis(item.Name, design.RoleHeading, p, style.MinWidth(0))
-								if item.ParentHint != "" {
-									design.Ellipsis(item.ParentHint, design.RoleCaption, p)
-								}
-							})
-							myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
-								if item.IsLogical || item.Path == "" {
-									design.Ellipsis("Logical Project · No repository", design.RoleCaption, p, style.Grow(1), style.MinWidth(0))
-								} else {
-									design.MiddlePathText(item.Path,
-										style.Grow(1),
-										style.MinWidth(0),
-										design.FontMono(),
-										style.FontSize(10.5),
-										style.FontWeight(design.FontWeightRegular),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-										style.Overflow(style.Clip),
-									)
-								}
-								if item.RepositoryCount > 1 {
-									design.Text(fmt.Sprintf("%d repositories", item.RepositoryCount), design.RoleCaption, p, style.NoShrink(true))
-								}
-								if item.Branch != "" {
-									myui.Row().
-										Style(
-											style.Align(style.Center),
-											style.Gap(2.5),
-											style.Padding(1, 5, 1, 4),
-											style.Radius(4),
-											style.Background(p.Page),
-											style.BorderWidth(1),
-											style.BorderColor(p.Line),
-											style.NoShrink(true),
-										).
-										Children(func() {
-											design.Icon("branch", 9.5, p.Faint)
-											myui.Text(truncateRunes(item.Branch, 11)).Style(
-												design.FontMono(),
-												style.FontSize(10),
-												style.FontWeight(design.FontWeightRegular),
-												style.TextColor(p.Muted),
-												style.SingleLine(true),
-											)
-										})
-								}
-							})
-						})
 					})
+				if rowTip != "" {
+					btn = btn.Tooltip(rowTip)
+				}
+				btn.Children(func() {
+					iconCol := p.Muted
+					if item.IsActiveRepo {
+						iconCol = p.Accent
+					} else if item.Expanded {
+						iconCol = p.Ink
+					}
+					iconName := "folder"
+					if !item.IsLogical && item.Path != "" {
+						iconName = "repos"
+					}
+					design.Icon(iconName, 14, iconCol)
+					design.Ellipsis(item.Name, design.RoleHeading, p, style.Grow(1), style.MinWidth(0))
+				})
 
 				myui.ButtonBase().
 					Label("sidebar-new-chat-repo-"+item.Name).

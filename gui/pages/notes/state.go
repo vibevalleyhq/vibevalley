@@ -170,12 +170,17 @@ type notesUXState struct {
 
 // Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks.
 type Page struct {
-	mu         sync.Mutex
-	rev        *myui.Signal[uint64]
-	chromeRev  *myui.Signal[uint64]
-	docRev     *myui.Signal[uint64]
-	overlayRev *myui.Signal[uint64]
-	docScroll  *myui.ScrollState
+	mu            sync.Mutex
+	rev           *myui.Signal[uint64]
+	chromeRev     *myui.Signal[uint64]
+	docRev        *myui.Signal[uint64]
+	coverRev      *myui.Signal[uint64]
+	outlineRev    *myui.Signal[uint64]
+	overlayRev    *myui.Signal[uint64]
+	blockOrderRev  *myui.Signal[uint64]
+	lastBlockOrder []string
+	blockRevs      map[string]*myui.Signal[uint64]
+	docScroll     *myui.ScrollState
 
 	// Cross-page callbacks wired by Workbench (never import sibling gui/pages/*).
 	OnSelectIssue            func(issueID protocol.IssueId)
@@ -357,11 +362,15 @@ func New() *Page {
 	}
 
 	st := &Page{
-		rev:        myui.NewSignal(uint64(0)),
-		chromeRev:  myui.NewSignal(uint64(0)),
-		docRev:     myui.NewSignal(uint64(0)),
-		overlayRev: myui.NewSignal(uint64(0)),
-		docScroll:  myui.NewScrollState(),
+		rev:           myui.NewSignal(uint64(0)),
+		chromeRev:     myui.NewSignal(uint64(0)),
+		docRev:        myui.NewSignal(uint64(0)),
+		coverRev:      myui.NewSignal(uint64(0)),
+		outlineRev:    myui.NewSignal(uint64(0)),
+		overlayRev:    myui.NewSignal(uint64(0)),
+		blockOrderRev: myui.NewSignal(uint64(0)),
+		blockRevs:     make(map[string]*myui.Signal[uint64]),
+		docScroll:     myui.NewScrollState(),
 		Entries: []noteEntry{
 			{ID: "note-arch", Title: "研发与人事协同总纲：网关高可用与 Q4 入职", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
 			{ID: "note-oauth", ParentID: "note-arch", Title: "OAuth2 令牌轮换与接口限流设计规范", NoteType: protocol.NoteTypeDoc, Icon: "notes", Favorite: true, Default: notesTabEditor},
@@ -631,48 +640,6 @@ func (st *Page) uxLocked() *notesUXState {
 		st.ux.RenameDraft = myui.NewSignal("")
 	}
 	return st.ux
-}
-
-func bumpSignal(sig *myui.Signal[uint64]) {
-	if sig != nil {
-		sig.Set(sig.Get() + 1)
-	}
-}
-
-func (st *Page) bump(s *shell.Shell) {
-	st.syncPopoverSignals()
-	bumpSignal(st.rev)
-	bumpSignal(st.chromeRev)
-	bumpSignal(st.docRev)
-	bumpSignal(st.overlayRev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
-}
-
-func (st *Page) bumpChrome(s *shell.Shell) {
-	st.syncPopoverSignals()
-	bumpSignal(st.chromeRev)
-	bumpSignal(st.rev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
-}
-
-func (st *Page) bumpDoc(s *shell.Shell) {
-	bumpSignal(st.docRev)
-	bumpSignal(st.chromeRev)
-	bumpSignal(st.rev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
-}
-
-func (st *Page) bumpOverlay(s *shell.Shell) {
-	bumpSignal(st.overlayRev)
-	if s != nil && s.Host != nil {
-		s.Host.Invalidate()
-	}
 }
 
 func (st *Page) nextClockLocked() int64 {

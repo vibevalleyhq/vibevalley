@@ -286,6 +286,9 @@ func renderMediaBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 	if blk.Kind.Media == nil {
 		return
 	}
+	if ctx != nil && ctx.RenderCustomMedia != nil && ctx.RenderCustomMedia(blk) {
+		return
+	}
 	m := blk.Kind.Media
 	caption := ""
 	if m.Caption != nil {
