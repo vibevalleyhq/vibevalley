@@ -147,3 +147,32 @@ func TestTerminalThemeHidesCursorWhenUnfocused(t *testing.T) {
 			pal.Background.R, pal.Background.G, pal.Background.B)
 	}
 }
+
+func TestExtractTerminalImageLinks(t *testing.T) {
+	repo := t.TempDir()
+	extDir := t.TempDir()
+	relDir := filepath.Join(repo, "shots")
+	if err := os.MkdirAll(relDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	relImg := filepath.Join(relDir, "hero.png")
+	extImg := filepath.Join(extDir, "out.webp")
+	spaceImg := filepath.Join(extDir, "my capture.png")
+	for _, p := range []string{relImg, extImg, spaceImg} {
+		if err := os.WriteFile(p, []byte("img"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	termOut := "Rendered shots/hero.png\n" +
+		"Saved file://" + filepath.ToSlash(extImg) + "\n" +
+		`Screenshot: "` + spaceImg + `"` + "\n" +
+		"Missing: /tmp/does-not-exist-xyz-999.png\n"
+
+	got := ExtractTerminalImageLinks(termOut, 4, repo)
+	if len(got) != 3 {
+		t.Fatalf("expected 3 existing terminal images, got %d: %+v", len(got), got)
+	}
+	if got[0].AbsPath != spaceImg || got[1].AbsPath != extImg || got[2].AbsPath != relImg {
+		t.Fatalf("unexpected order/paths: %+v", got)
+	}
+}

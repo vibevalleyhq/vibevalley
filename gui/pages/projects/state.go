@@ -35,13 +35,15 @@ const (
 	RightTabTrajectory RightHubTab = "trajectory"
 )
 
-// RightOpenFile represents one open source file tab inside the right Files pane.
+// RightOpenFile represents one open source or image file tab inside the right Files pane.
 type RightOpenFile struct {
 	Path    string
+	AbsPath string
 	Title   string
 	Content string
 	Lang    string
 	ErrMsg  string
+	IsImage bool
 }
 
 // RightTerminalTab represents one live terminal tab inside the right Terminal pane.
@@ -192,6 +194,8 @@ type Page struct {
 	ExpandedTreeDirs                                                          map[string]bool
 	OpenFiles                                                                 []RightOpenFile
 	ActiveOpenFile                                                            string
+	imagePreviewCache                                                         map[string]*rightImageCacheEntry
+	imageZoom                                                                 map[string]float32
 	RightTerminals                                                            []RightTerminalTab
 	ActiveRightTermID                                                         string
 	NextTabSeq                                                                int
@@ -252,6 +256,7 @@ type Page struct {
 	SessionEventsLoaded                                                       map[string]bool
 	SessionEventsLoading                                                      map[string]bool
 	SessionHasMore                                                            map[string]bool
+	SessionLoadingEarlier                                                     map[string]bool
 	SessionOldestSeq                                                          map[string]int64
 	SessionChildSteps                                                         map[string][]protocol.SessionChildStep
 	SessionSwarms                                                             map[string]*SessionSwarmState
@@ -355,6 +360,7 @@ func New() *Page {
 		SessionEventsLoaded:   make(map[string]bool),
 		SessionEventsLoading:  make(map[string]bool),
 		SessionHasMore:        make(map[string]bool),
+		SessionLoadingEarlier: make(map[string]bool),
 		SessionOldestSeq:      make(map[string]int64),
 		SessionChildSteps:     make(map[string][]protocol.SessionChildStep),
 		SessionSwarms:         make(map[string]*SessionSwarmState),

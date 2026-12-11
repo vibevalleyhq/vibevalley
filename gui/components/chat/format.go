@@ -24,6 +24,7 @@ var (
 	reFileLineSuffix = regexp.MustCompile(`^(.*?)(?:#L(\d+)(?:-L?\d+)?|:(\d+)(?::\d+)?)$`)
 	reHeaderFilePath = regexp.MustCompile(`^(?://|#|/\*|--)\s*([a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)+\.[a-zA-Z0-9]+)`)
 	reOutputFileLoc  = regexp.MustCompile(`([a-zA-Z0-9._-]+(?:/[a-zA-Z0-9._-]+)*\.(?:go|ts|tsx|js|jsx|py|rs|swift|md|json|yaml|yml|sql|css|html|c|cpp|h|java|rb|sh)):(\d+)`)
+	reOutputImageLoc = regexp.MustCompile(`(?i)((?:file://)?(?:~|/|[A-Za-z0-9_.-]+/)[^\s"'<>` + "`" + `():]+\.(?:png|jpe?g|gif|webp|svg|bmp|ico))\b`)
 	reANSIEscape     = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 )
 
@@ -478,17 +479,15 @@ func ExtractCodeBlocks(md string) []DetectedCodeBlock {
 	return out
 }
 
-// ExtractOutputFileLocations extracts deduplicated `path/to/file.ext:line` references from tool output.
+// ExtractOutputFileLocations extracts deduplicated `path/to/file.ext:line` references
+// and standalone image paths from tool output.
 func ExtractOutputFileLocations(output string, limit int) []OutputFileLocation {
 	if limit <= 0 {
 		limit = 6
 	}
 	matches := reOutputFileLoc.FindAllStringSubmatch(output, 32)
-	if len(matches) == 0 {
-		return nil
-	}
-	seen := make(map[string]bool, len(matches))
-	out := make([]OutputFileLocation, 0, min(limit, len(matches)))
+	seen := make(map[string]bool, len(matches)+8)
+	out := make([]OutputFileLocation, 0, min(limit, len(matches)+4))
 	for _, m := range matches {
 		if len(m) != 3 {
 			continue
@@ -505,8 +504,33 @@ func ExtractOutputFileLocations(output string, limit int) []OutputFileLocation {
 		seen[key] = true
 		out = append(out, OutputFileLocation{Path: p, Line: ln, Label: fmt.Sprintf("%s:%d", filepath.Base(p), ln)})
 		if len(out) >= limit {
-			break
+			return out
 		}
+	}
+	if imgMatches := reOutputImageLoc.FindAllStringSubmatch(output, 16); len(imgMatches) > 0 {
+		for _, m := range imgMatches {
+			if len(m) != 2 {
+				continue
+			}
+			raw := strings.TrimSpace(m[1])
+			p, _ := ParseFileLineURL(raw)
+			p = strings.TrimPrefix(p, "./")
+			if p == "" || strings.HasPrefix(strings.ToLower(raw), "http://") || strings.HasPrefix(strings.ToLower(raw), "https://") {
+				continue
+			}
+			key := p + ":0"
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, OutputFileLocation{Path: p, Line: 0, Label: filepath.Base(p)})
+			if len(out) >= limit {
+				break
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

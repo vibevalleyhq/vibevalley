@@ -18,13 +18,16 @@ const (
 	PatternNote = `\[\[note:([^\]|\n]+)(?:\|([^\]\n]+))?\]\]`
 	// PatternFileURL matches bare `file://...` URLs.
 	PatternFileURL = `file://[^\s<>"'\x60]+`
+	// PatternLocalImagePath matches bare absolute or home-relative local image paths in prose.
+	PatternLocalImagePath = `(?i)(^|[\s(（，。,:：])((?:~|/Users|/tmp|/private|/var|/Volumes)/[^\s<>"'\x60，。；：！？、（）]+\.(?:png|jpe?g|gif|webp|svg|bmp|ico))`
 )
 
 var (
-	reIssue   = regexp.MustCompile(PatternIssue)
-	reMention = regexp.MustCompile(PatternMention)
-	reNote    = regexp.MustCompile(PatternNote)
-	reFileURL = regexp.MustCompile(PatternFileURL)
+	reIssue          = regexp.MustCompile(PatternIssue)
+	reMention        = regexp.MustCompile(PatternMention)
+	reNote           = regexp.MustCompile(PatternNote)
+	reFileURL        = regexp.MustCompile(PatternFileURL)
+	reLocalImagePath = regexp.MustCompile(PatternLocalImagePath)
 )
 
 // VvInlineMark is a formatting or link mark on a VvInlineSpan.
@@ -230,6 +233,26 @@ func ScanInlineEntities(text string, mentions bool) []InlineEntityToken {
 					tok: InlineEntityToken{
 						Kind:    InlineEntityFileLink,
 						Text:    cleanURL,
+						FileURL: &p,
+					},
+				})
+			}
+		}
+
+		// 5. Bare absolute/home local image path (`/tmp/shot.png`, `/Users/.../img.png`, `~/...`)
+		if loc := reLocalImagePath.FindStringSubmatchIndex(rem); loc != nil {
+			pathStart := loc[4]
+			pathEnd := loc[5]
+			rawPath := rem[pathStart:pathEnd]
+			cleanPath, _ := SplitTrailingURLPunct(rawPath)
+			if parsed, ok := ParseMarkdownLocalFileURL(cleanPath); ok && parsed.Kind == FilePreviewImage {
+				p := parsed
+				pick(candidate{
+					start: pos + pathStart,
+					end:   pos + pathStart + len(cleanPath),
+					tok: InlineEntityToken{
+						Kind:    InlineEntityFileLink,
+						Text:    cleanPath,
 						FileURL: &p,
 					},
 				})

@@ -116,7 +116,21 @@ func renderRichInlinesAligned(
 						emitAutospacedText(n.Text, st, p, &prevRune)
 					}
 
-				case markdown.InlineCode, markdown.InlineMath:
+				case markdown.InlineCode:
+					if props.OnLinkPress != nil {
+						if parsed, ok := ResolveInlineCodeLocalFile(n.Text, props.BaseDir); ok {
+							RenderFileLink(p, parsed, n.Text, func(u string) {
+								props.OnLinkPress(VvLinkPressEvent{URL: u})
+							})
+							prevRune = 0
+							continue
+						}
+					}
+					cst := st
+					cst.code = true
+					emitAutospacedText(n.Text, cst, p, &prevRune)
+
+				case markdown.InlineMath:
 					cst := st
 					cst.code = true
 					emitAutospacedText(n.Text, cst, p, &prevRune)

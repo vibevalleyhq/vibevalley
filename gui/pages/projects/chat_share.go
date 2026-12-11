@@ -180,15 +180,24 @@ func (pg *Page) openMarkdownImageShare(s *shell.Shell, raw []byte, alt, source, 
 }
 
 // handleMarkdownLink routes Markdown link clicks inside Projects Chat and Plan Cards:
-// image files open in the image lightbox, code/text files open in the right-hand source viewer,
-// directories & binary files reveal in Finder, and non-repo / external URLs delegate to OnOpenMarkdownLink.
+// image and code/text files open in the right-hand companion viewer,
+// directories & other binary files reveal in Finder, and external URLs delegate to OnOpenMarkdownLink.
 func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL string) {
 	trimmed := strings.TrimSpace(rawURL)
 	if trimmed == "" {
 		return
 	}
+	if pg != nil && repo == nil {
+		pg.mu.Lock()
+		repo = pg.activeRepoLocked()
+		pg.mu.Unlock()
+	}
 	if parsed, ok := rich.ParseMarkdownLocalFileURL(trimmed); ok {
 		if parsed.Kind == rich.FilePreviewImage {
+			if pg != nil && repo != nil {
+				pg.openFileInPrimarySource(s, repo, parsed.Path)
+				return
+			}
 			if pg != nil && pg.OnOpenImageLightbox != nil {
 				pg.OnOpenImageLightbox(s, parsed.Path, parsed.FileName())
 				return
@@ -211,16 +220,6 @@ func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL strin
 		line := 0
 		if parsed.LineStart != nil && *parsed.LineStart > 0 {
 			line = int(*parsed.LineStart)
-		}
-		if pg != nil && repo == nil {
-			pg.mu.Lock()
-			for _, rp := range pg.Repos {
-				if rp != nil && rp.ID == pg.ActiveRepoID {
-					repo = rp
-					break
-				}
-			}
-			pg.mu.Unlock()
 		}
 		if pg != nil && repo != nil {
 			target := parsed.Path
@@ -247,11 +246,26 @@ func (pg *Page) handleMarkdownLink(s *shell.Shell, repo *RepoEntry, rawURL strin
 		return
 	}
 
+	lower := strings.ToLower(trimmed)
+	isExternal := strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") ||
+		strings.HasPrefix(lower, "mailto:") || strings.HasPrefix(lower, "ftp://")
+	isInternalRoute := strings.HasPrefix(trimmed, "#") ||
+		strings.HasPrefix(lower, "/notes/") || strings.HasPrefix(lower, "/issues/") || strings.HasPrefix(lower, "/board")
+	if pg != nil && repo != nil && !isExternal && !isInternalRoute {
+		if res, ok := shell.ResolveTerminalFileLink(trimmed, repo.ActiveWorktree, repo.Path); ok {
+			if res.IsDir {
+				_ = platform.RevealInFileManager(res.AbsPath)
+				return
+			}
+			pg.openFileInPrimarySource(s, repo, res.TargetWithLine())
+			return
+		}
+	}
+
 	if pg != nil && pg.OnOpenMarkdownLink != nil {
 		pg.OnOpenMarkdownLink(s, trimmed)
 		return
 	}
-	lower := strings.ToLower(trimmed)
 	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "mailto:") {
 		if c := myui.Current(); c != nil {
 			c.OpenURL(trimmed)

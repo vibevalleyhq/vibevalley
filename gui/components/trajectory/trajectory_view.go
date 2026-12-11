@@ -94,6 +94,7 @@ type viewCtl struct {
 	counts     map[StepFilter]int
 	errorCount int
 	copier     *copier
+	listScroll *myui.ScrollState
 }
 
 func newViewCtl(p design.Palette, props TrajectoryViewProps) *viewCtl {
@@ -101,7 +102,7 @@ func newViewCtl(p design.Palette, props TrajectoryViewProps) *viewCtl {
 	if st == nil {
 		st = NewViewState()
 	}
-	c := &viewCtl{p: p, props: props, st: st, copier: newCopier(props.OnCopy)}
+	c := &viewCtl{p: p, props: props, st: st, copier: newCopier(props.OnCopy), listScroll: myui.NewScrollState()}
 	c.counts = CountSteps(props.Projection.Shown)
 	c.errorCount = c.counts[StepFilterErrors]
 	c.filtered = myui.NewMemo(func() bool {

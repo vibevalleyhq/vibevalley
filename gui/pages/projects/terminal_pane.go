@@ -2,6 +2,7 @@ package projects
 
 import (
 	"fmt"
+	"path/filepath"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
 	"github.com/egoist/mygo/style"
@@ -196,6 +197,68 @@ func renderProjectTerminalPane(
 							)).Focus()
 							shell.RenderTerminalHoverPill(p, ptyHandle)
 						})
+					myui.Dynamic(func() {
+						if s != nil {
+							s.TrackRev()
+						}
+						repo, _, curHandle := resolveActiveTerm()
+						if repo == nil || curHandle == nil {
+							return
+						}
+						imgs := shell.ExtractTerminalImageLinks(curHandle.Text(), 4, curHandle.CWD(), repo.ActiveWorktree, repo.Path)
+						if len(imgs) == 0 {
+							return
+						}
+						activeRepo := repo
+						myui.Row().
+							Label("projects-term-image-bar").
+							Style(
+								style.Width(style.Percent(100)),
+								style.Wrap(true),
+								style.Align(style.Center),
+								style.Gap(5),
+								style.Padding(4, 6, 4, 6),
+								style.Radius(6),
+								style.Background(p.Side),
+								style.BorderWidth(1),
+								style.BorderColor(p.Line),
+								style.NoShrink(true),
+							).
+							Children(func() {
+								design.Icon("media", 12, p.Muted)
+								for idx, img := range imgs {
+									it := img
+									myui.ButtonBase().
+										Label(fmt.Sprintf("projects-term-image-chip-%d", idx)).
+										Tooltip(it.AbsPath).
+										Style(
+											style.Direction(style.Horizontal),
+											style.Height(22),
+											style.PaddingX(7),
+											style.Gap(4),
+											style.Align(style.Center),
+											style.Radius(5),
+											style.Background(p.Page),
+											style.BorderWidth(1),
+											style.BorderColor(p.Line),
+											style.Cursor(style.CursorPointer),
+											style.Hover(style.Background(p.Hover)),
+										).
+										OnClick(func() {
+											pg.openFileInPrimarySource(s, activeRepo, it.AbsPath)
+										}).
+										Children(func() {
+											design.FileIcon(it.AbsPath, false, false, 11.5, p)
+											myui.Text(filepath.Base(it.AbsPath)).Style(
+												style.Font(design.DefaultTypography.Mono),
+												style.FontSize(10.5),
+												style.TextColor(p.Ink),
+												style.SingleLine(true),
+											)
+										})
+								}
+							})
+					})
 					return
 				}
 				myui.Dynamic(func() {

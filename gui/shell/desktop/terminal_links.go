@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"strconv"
@@ -265,6 +266,7 @@ func RenderTerminalHoverPill(p design.Palette, h *PTYHandle) {
 				style.Left(10),
 				style.Bottom(8),
 				style.MaxWidth(style.Percent(92)),
+				style.Direction(style.Horizontal),
 				style.Padding(3, 8, 3, 8),
 				style.Gap(5),
 				style.Align(style.Center),
@@ -297,6 +299,9 @@ func RenderTerminalHoverPill(p design.Palette, h *PTYHandle) {
 				)
 				myui.Dynamic(func() {
 					cur := sig.Get()
+					if isTerminalImagePath(cur.Link) {
+						design.Tag("IMG", design.TagToneNeutral, p)
+					}
 					design.EllipsisText(cur.Link,
 						style.Shrink(1),
 						style.MinWidth(0),
@@ -307,4 +312,80 @@ func RenderTerminalHoverPill(p design.Palette, h *PTYHandle) {
 				})
 			})
 	})
+}
+
+var (
+	reTermQuotedImg = regexp.MustCompile(`(?i)["']([^"'\r\n]+\.(?:png|jpe?g|gif|webp|svg|bmp|ico))["']`)
+	reTermPlainImg  = regexp.MustCompile(`(?i)((?:file://)?[^\s"'<>` + "`" + `()\[\]{},;，。；：！？、（）]+\.(?:png|jpe?g|gif|webp|svg|bmp|ico))`)
+)
+
+func isTerminalImagePath(raw string) bool {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return false
+	}
+	if strings.HasPrefix(strings.ToLower(s), "file://") {
+		if p, _, _, ok := decodeTerminalFileURL(s); ok {
+			s = p
+		}
+	}
+	s, _, _ = splitTerminalPathLocation(s)
+	switch strings.ToLower(filepath.Ext(s)) {
+	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tif", ".tiff":
+		return true
+	default:
+		return false
+	}
+}
+
+// ExtractTerminalImageLinks scans the trailing lines of terminal text for existing
+// local image paths or file:// image URLs, returning up to limit deduplicated entries
+// ordered from most recent to oldest.
+func ExtractTerminalImageLinks(termText string, limit int, searchDirs ...string) []ResolvedTerminalFile {
+	if strings.TrimSpace(termText) == "" {
+		return nil
+	}
+	if limit <= 0 {
+		limit = 4
+	}
+	lines := strings.Split(termText, "\n")
+	if len(lines) > 40 {
+		lines = lines[len(lines)-40:]
+	}
+	seen := make(map[string]bool, limit)
+	out := make([]ResolvedTerminalFile, 0, limit)
+	tryToken := func(tok string) {
+		if len(out) >= limit {
+			return
+		}
+		res, ok := ResolveTerminalFileLink(tok, searchDirs...)
+		if !ok || res.IsDir || !isTerminalImagePath(res.AbsPath) {
+			return
+		}
+		if seen[res.AbsPath] {
+			return
+		}
+		seen[res.AbsPath] = true
+		out = append(out, res)
+	}
+	for i := len(lines) - 1; i >= 0 && len(out) < limit; i-- {
+		line := lines[i]
+		if !strings.Contains(line, ".") {
+			continue
+		}
+		for _, m := range slices.Backward(reTermQuotedImg.FindAllStringSubmatch(line, -1)) {
+			if len(m) == 2 {
+				tryToken(m[1])
+			}
+		}
+		for _, m := range slices.Backward(reTermPlainImg.FindAllStringSubmatch(line, -1)) {
+			if len(m) == 2 {
+				tryToken(m[1])
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }

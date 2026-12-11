@@ -194,6 +194,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 	autocompleteIdx := pg.AutocompleteIdx
 	autocompleteDismissed := pg.AutocompleteDismissed
 	hasMore := pg.SessionHasMore[activeSessionID]
+	loadingEarlier := pg.SessionLoadingEarlier[activeSessionID]
 	eventsLoaded := pg.SessionEventsLoaded[activeSessionID] || len(events) > 0
 	localSendWorking := pg.SessionWorking[activeSessionID]
 	pg.mu.Unlock()
@@ -291,6 +292,7 @@ func (pg *Page) snapshotSessionPane(s *shell.Shell) projectSessionPaneSnapshot {
 		HasTaskHud:        hudSummary.HasContent,
 		VerboseProcess:    verboseProcess,
 		HasMore:           hasMore,
+		LoadingEarlier:    loadingEarlier,
 	}
 
 	out := projectSessionPaneSnapshot{

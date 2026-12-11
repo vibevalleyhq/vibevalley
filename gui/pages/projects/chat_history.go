@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"context"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -141,7 +142,7 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) {
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	limit := int64(200)
+	limit := int64(500)
 	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:    sessionID,
 		Limit: &limit,
@@ -164,9 +165,52 @@ func (pg *Page) loadSessionEventsRPC(s *shell.Shell, sessionID string) {
 	reconcileOptimisticMessages(pg, sessionID, page.Events)
 }
 
-func (pg *Page) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
-	if s == nil || s.Bridge == nil || sessionID == "" {
+func (pg *Page) isSessionLoadingEarlier(sessionID string) bool {
+	if pg == nil || sessionID == "" {
+		return false
+	}
+	pg.mu.Lock()
+	v := pg.SessionLoadingEarlier[sessionID]
+	pg.mu.Unlock()
+	return v
+}
+
+func (pg *Page) loadEarlierSessionEventsAsync(s *shell.Shell, sessionID string) {
+	if pg == nil || s == nil || s.Bridge == nil || sessionID == "" {
 		return
+	}
+	pg.mu.Lock()
+	if pg.SessionLoadingEarlier == nil {
+		pg.SessionLoadingEarlier = make(map[string]bool)
+	}
+	if pg.SessionLoadingEarlier[sessionID] || !pg.SessionHasMore[sessionID] {
+		pg.mu.Unlock()
+		return
+	}
+	pg.SessionLoadingEarlier[sessionID] = true
+	pg.mu.Unlock()
+	pg.bumpDomains(s, DomainFeed)
+
+	pg.runBackgroundTask("chat-load-earlier-"+sessionID, func(context.Context) {
+		defer func() {
+			pg.mu.Lock()
+			delete(pg.SessionLoadingEarlier, sessionID)
+			pg.mu.Unlock()
+			pg.wakeDomainsFromBackground(s, DomainFeed|DomainRightHub)
+		}()
+		pg.fetchEarlierSessionEventsLocked(s, sessionID)
+	})
+}
+
+func (pg *Page) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
+	if pg.fetchEarlierSessionEventsLocked(s, sessionID) {
+		pg.bump(s)
+	}
+}
+
+func (pg *Page) fetchEarlierSessionEventsLocked(s *shell.Shell, sessionID string) bool {
+	if s == nil || s.Bridge == nil || sessionID == "" {
+		return false
 	}
 	pg.mu.Lock()
 	oldest := pg.SessionOldestSeq[sessionID]
@@ -177,22 +221,26 @@ func (pg *Page) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
 	}
 	pg.mu.Unlock()
 	if oldest <= 1 {
-		return
+		pg.mu.Lock()
+		pg.SessionHasMore[sessionID] = false
+		pg.mu.Unlock()
+		return true
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	limit := int64(200)
+	limit := int64(500)
 	page, err := shell.CallRPC[protocol.SessionEventPage](ctx, s, protocol.EndpointSessionEventList, protocol.SessionEventListInput{
 		Id:        sessionID,
 		BeforeSeq: &oldest,
 		Limit:     &limit,
 	})
 	if err != nil {
-		return
+		return false
 	}
 	pg.mu.Lock()
+	existing := pg.SessionEvents[sessionID]
+	prevLen := len(existing)
 	if len(page.Events) > 0 {
-		existing := pg.SessionEvents[sessionID]
 		seen := make(map[int64]bool, len(page.Events)+len(existing))
 		merged := make([]protocol.SessionEvent, 0, len(page.Events)+len(existing))
 		for _, ev := range page.Events {
@@ -210,12 +258,17 @@ func (pg *Page) loadEarlierSessionEventsRPC(s *shell.Shell, sessionID string) {
 		pg.SessionEvents[sessionID] = merged
 		pg.SessionOldestSeq[sessionID] = merged[0].Seq
 	}
-	pg.SessionHasMore[sessionID] = page.HasMore
+	// Guard against runaway auto-load loops if server reports HasMore with 0 new events.
+	if len(page.Events) == 0 || len(pg.SessionEvents[sessionID]) <= prevLen {
+		pg.SessionHasMore[sessionID] = false
+	} else {
+		pg.SessionHasMore[sessionID] = page.HasMore
+	}
 	if page.OldestSeq != nil && *page.OldestSeq > 0 {
 		pg.SessionOldestSeq[sessionID] = *page.OldestSeq
 	}
 	pg.mu.Unlock()
-	pg.bump(s)
+	return true
 }
 
 func chatPickLoc(zh bool, cn, en string) string {

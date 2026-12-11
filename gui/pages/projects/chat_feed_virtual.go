@@ -85,11 +85,12 @@ func buildChatFeedRows(
 
 	if opts.HasMore {
 		rows = append(rows, chatFeedRowItem{
-			Key:        sid + "|load-earlier",
-			SessionID:  sid,
-			Kind:       chatFeedRowLoadEarlier,
-			HasTaskHud: opts.HasTaskHud,
-			Zh:         zh,
+			Key:            sid + "|load-earlier",
+			SessionID:      sid,
+			Kind:           chatFeedRowLoadEarlier,
+			HasTaskHud:     opts.HasTaskHud,
+			LoadingEarlier: opts.LoadingEarlier,
+			Zh:             zh,
 		})
 	}
 
@@ -328,13 +329,40 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 				Children(func() {
 					switch item.Kind {
 					case chatFeedRowLoadEarlier:
+						// Virtualized myui.List only mounts row 0 when the user scrolls within overscan
+						// of the top of the feed; auto-load earlier history seamlessly while holding scroll place.
+						myui.Effect(func() {
+							sid := item.SessionID
+							if sid == "" || pg.isSessionLoadingEarlier(sid) {
+								return
+							}
+							ux := chatUXFor(pg)
+							ux.mu.Lock()
+							list := ux.chatList
+							rowCount := 0
+							if ux.payload != nil {
+								rowCount = len(ux.payload.rows)
+							}
+							ux.mu.Unlock()
+							if list != nil && list.Valid() {
+								if !list.AtEnd() || rowCount <= 16 {
+									holdChatFeedPlace(pg)
+									pg.loadEarlierSessionEventsAsync(s, sid)
+								}
+							}
+						})
 						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-							design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonSecondary, p).
+							labelText := locales.ChatLoadEarlierMessages()
+							if item.LoadingEarlier {
+								labelText = chatPickLoc(item.Zh, "正在加载更早消息…", "Loading earlier messages…")
+							}
+							design.ActionButtonWithIcon("moveUp", labelText, design.ButtonGhost, p).
 								Label("chat-load-earlier").
-								Style(style.Height(26), style.PaddingX(10)).
+								Disabled(item.LoadingEarlier).
+								Style(style.Height(24), style.PaddingX(10)).
 								OnClick(func() {
 									holdChatFeedPlace(pg)
-									pg.loadEarlierSessionEventsRPC(s, item.SessionID)
+									pg.loadEarlierSessionEventsAsync(s, item.SessionID)
 								})
 						})
 

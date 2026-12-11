@@ -45,6 +45,7 @@ type ChatFeedOptions struct {
 	HasTaskHud        bool
 	VerboseProcess    bool
 	HasMore           bool
+	LoadingEarlier    bool
 }
 
 // ChatFeed renders the virtualized Agent conversation feed by assembling `gui/components/chat` rows.
@@ -367,8 +368,20 @@ func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatF
 			_ = platform.ClipboardWriteImage(att.RawBytes)
 			pg.flashCopied(s, fmt.Sprintf("att-copy:%d:%d", ev.Seq, idx))
 		},
+		OnOpenAttachment: func(_ int, att chat.AttachmentView) {
+			if len(att.RawBytes) > 0 {
+				pg.openMemoryImageInPrimarySource(s, repo, att.ID, att.Name, att.RawBytes)
+				return
+			}
+			if att.ID != "" {
+				openRepoFileTarget(s, pg, repo, att.ID)
+			}
+		},
 		OnBindAttachImage: func(el myui.Element, att chat.AttachmentView) {
 			pg.attachImageWatermarkShareMenu(el, s, att.RawBytes, att.Name, repoNameOf(repo), RuntimeDisplayName(nil, opts.ActiveRuntime))
+		},
+		OnOpenFile: func(fp string) {
+			openRepoFileTarget(s, pg, repo, fp)
 		},
 		OnRetry: func() {
 			var atts []string

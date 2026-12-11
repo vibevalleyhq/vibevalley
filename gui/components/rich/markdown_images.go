@@ -492,7 +492,7 @@ func renderResolvedLocalImageEntry(
 				style.Background(p.Side),
 				style.Overflow(style.Clip),
 			).Children(func() {
-				imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+				imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Label("md-inline-image").Style(style.Width(pw), style.Height(ph))
 				if onLinkPress != nil {
 					imgEl.Style(style.Cursor(style.CursorPointer)).OnClick(openInlineImg)
 				}
@@ -512,7 +512,7 @@ func renderResolvedLocalImageEntry(
 		style.Background(p.Side),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+		imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Label("md-inline-image").Style(style.Width(pw), style.Height(ph))
 		if onLinkPress != nil {
 			imgEl.Style(style.Cursor(style.CursorPointer)).OnClick(openInlineImg)
 		}
@@ -586,6 +586,61 @@ func renderMissingImageBadge(p design.Palette, alt, raw string) {
 		design.Text(title, design.RoleMuted, p, style.FontSize(12.5))
 		if strings.TrimSpace(raw) != "" {
 			design.Text(strings.TrimSpace(raw), design.RoleCode, p, style.FontSize(11.5), style.TextColor(p.Faint))
+		}
+	})
+}
+
+func renderImageCardFallback(p design.Palette, alt, uri, badge string) {
+	title := strings.TrimSpace(alt)
+	if title == "" {
+		title = uri
+	}
+	myui.Row().Style(
+		style.Gap(8),
+		style.Align(style.Center),
+		style.PaddingX(10),
+		style.PaddingY(6),
+		style.Radius(8),
+		style.Background(p.Side),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		design.Tag(badge, design.TagToneNeutral, p)
+		myui.Text(title).Style(
+			style.Font(design.DefaultTypography.Sans),
+			style.FontSize(12.5),
+			style.TextColor(p.Ink),
+		)
+	})
+}
+
+func renderMissingImageBadge(p design.Palette, alt, raw string) {
+	title := strings.TrimSpace(alt)
+	if title == "" {
+		title = locales.WebBaseRichImageMissing()
+	}
+	myui.Row().Style(
+		style.Gap(8),
+		style.Align(style.Center),
+		style.PaddingX(12),
+		style.PaddingY(8),
+		style.Radius(8),
+		style.Background(p.Side),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+	).Children(func() {
+		myui.Text(title).Style(
+			style.Font(design.DefaultTypography.Sans),
+			style.FontSize(12.5),
+			style.FontWeight(design.FontWeightRegular),
+			style.TextColor(p.Muted),
+		)
+		if strings.TrimSpace(raw) != "" {
+			myui.Text(strings.TrimSpace(raw)).Style(
+				style.Font(design.DefaultTypography.Mono),
+				style.FontSize(11.5),
+				style.TextColor(p.Faint),
+			)
 		}
 	})
 }

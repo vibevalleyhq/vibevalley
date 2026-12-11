@@ -462,11 +462,11 @@ func TestSessionsSidebarScopesSortGroupingAndOlderToggle(t *testing.T) {
 	if !hasEl(tt, "runs-project-header-alpha-repo") || !hasEl(tt, "runs-project-header-beta-repo") {
 		t.Fatal("expected collapsible project headers for alpha-repo and beta-repo")
 	}
-	if !hasEl(tt, "runs-toggle-older") {
-		t.Fatal("expected runs-toggle-older button when more than 8 sessions exist")
+	if hasEl(tt, "runs-toggle-older") {
+		t.Fatal("expected all >8 sessions rendered directly in scrollable sidebar without runs-toggle-older button")
 	}
-	if err := tt.Click("runs-toggle-older"); err != nil {
-		t.Fatalf("click runs-toggle-older: %v", err)
+	if !hasEl(tt, "session-sess-j") {
+		t.Fatal("expected 10th session sess-j to be directly mounted without Show Older click")
 	}
 	if err := tt.Click("runs-sort-cost"); err != nil {
 		t.Fatalf("click runs-sort-cost: %v", err)

@@ -247,7 +247,7 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	}
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	limit := int64(200)
+	limit := int64(500)
 	req := protocol.SessionEventListInput{
 		Id:    sessionID,
 		Limit: &limit,

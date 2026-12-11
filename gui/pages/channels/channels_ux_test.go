@@ -194,9 +194,15 @@ func TestLoadEarlierPreservesScrollAnchorAndHistoryPagination(t *testing.T) {
 	stub.bundle.Collab.Chat.UserMentions = nil
 	stub.bundle.Collab.Chat.Channels[0].LastNumber = &lastNum
 	stub.bundle.Collab.Seq++
-	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		if op == protocol.EndpointChannelMessageList.Op() {
-			raw, _ := json.Marshal(serverMsgs)
+			var req protocol.ChannelMessageListInput
+			_ = json.Unmarshal(payload, &req)
+			if req.Before != nil && *req.Before <= 31 {
+				raw, _ := json.Marshal(serverMsgs[:30])
+				return bridge.CallReply{Payload: raw}, nil
+			}
+			raw, _ := json.Marshal(serverMsgs[30:])
 			return bridge.CallReply{Payload: raw}, nil
 		}
 		return bridge.CallReply{}, nil
@@ -214,18 +220,18 @@ func TestLoadEarlierPreservesScrollAnchorAndHistoryPagination(t *testing.T) {
 		t.Fatalf("expected latest hydrated message anc-msg-70 mounted")
 	}
 	if _, ok := tester.Find("channel-msg-row-anc-msg-1"); ok {
-		t.Fatalf("expected oldest anc-msg-1 hidden before load-earlier")
+		t.Fatalf("expected oldest anc-msg-1 hidden before scrolling to top")
 	}
 
+	oldMaxY := pg.ScrollState().MaxY()
 	pg.ScrollState().ScrollTo(0, 0)
 	tester.Frame()
-	oldMaxY := pg.ScrollState().MaxY()
+	tester.Frame()
+	tester.Frame()
 
-	if err := tester.Click("channel-load-earlier"); err != nil {
-		t.Fatalf("click channel-load-earlier: %v", err)
+	if _, ok := tester.Find("channel-msg-row-anc-msg-31"); !ok {
+		t.Fatalf("expected earlier message anc-msg-31 to auto-expand when scrolling to top without clicking a button")
 	}
-	tester.Frame()
-	tester.Frame()
 
 	if pg.ScrollState().MaxY() <= oldMaxY {
 		t.Fatalf("expected MaxY to grow after load-earlier")
