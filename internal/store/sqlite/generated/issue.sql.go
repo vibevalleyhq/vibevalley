@@ -11,6 +11,46 @@ import (
 	"strings"
 )
 
+const issueCountByEffectiveStatus = `-- name: IssueCountByEffectiveStatus :many
+SELECT
+    CAST(CASE
+        WHEN delivered IS NOT NULL THEN 'done'
+        WHEN canceled IS NOT NULL OR closed_at IS NOT NULL THEN 'canceled'
+        ELSE status
+    END AS TEXT) AS effective_status,
+    COUNT(*) AS cnt
+FROM issue
+GROUP BY effective_status
+`
+
+type IssueCountByEffectiveStatusRow struct {
+	EffectiveStatus string
+	Cnt             int64
+}
+
+func (q *Queries) IssueCountByEffectiveStatus(ctx context.Context) ([]IssueCountByEffectiveStatusRow, error) {
+	rows, err := q.db.QueryContext(ctx, issueCountByEffectiveStatus)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []IssueCountByEffectiveStatusRow{}
+	for rows.Next() {
+		var i IssueCountByEffectiveStatusRow
+		if err := rows.Scan(&i.EffectiveStatus, &i.Cnt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const issueCountComments = `-- name: IssueCountComments :one
 SELECT COUNT(*)
 FROM issue_comment
@@ -1687,6 +1727,24 @@ func (q *Queries) IssueMaxSeqCounterValue(ctx context.Context) (int64, error) {
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const issueRepairDriftedStatus = `-- name: IssueRepairDriftedStatus :execrows
+UPDATE issue
+SET status = CASE
+    WHEN delivered IS NOT NULL THEN 'done'
+    ELSE 'canceled'
+END
+WHERE (delivered IS NOT NULL AND status != 'done')
+   OR (delivered IS NULL AND (canceled IS NOT NULL OR closed_at IS NOT NULL) AND status != 'canceled')
+`
+
+func (q *Queries) IssueRepairDriftedStatus(ctx context.Context) (int64, error) {
+	result, err := q.db.ExecContext(ctx, issueRepairDriftedStatus)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const issueResolveID = `-- name: IssueResolveID :one

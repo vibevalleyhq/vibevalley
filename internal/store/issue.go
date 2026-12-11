@@ -640,3 +640,30 @@ func (s *IssueService) CountReferencingBodyNote(ctx context.Context, noteID stri
 	n, err := sqliteQ(s.db.reader()).IssueCountReferencingBodyNote(ctx, noteID)
 	return n, wrapErr("issue.count_referencing_body_note", err)
 }
+
+// CountByEffectiveStatus returns exact DB row counts grouped by effective issue status
+// (delivered -> done, canceled/closed_at -> canceled, else status) plus total count.
+func (s *IssueService) CountByEffectiveStatus(ctx context.Context) (map[protocol.IssueStatus]int64, int64, error) {
+	rows, err := sqliteQ(s.db.reader()).IssueCountByEffectiveStatus(ctx)
+	if err != nil {
+		return nil, 0, wrapErr("issue.count_by_effective_status", err)
+	}
+	byStatus := make(map[protocol.IssueStatus]int64, len(rows))
+	var total int64
+	for _, r := range rows {
+		st, ok := protocol.ParseIssueStatus(r.EffectiveStatus)
+		if !ok {
+			st = protocol.IssueStatusBacklog
+		}
+		byStatus[st] += r.Cnt
+		total += r.Cnt
+	}
+	return byStatus, total, nil
+}
+
+// RepairDriftedStatus reconciles persisted status columns on closed rows whose
+// delivered/canceled/closed_at metadata drifted from status.
+func (s *IssueService) RepairDriftedStatus(ctx context.Context) (int64, error) {
+	n, err := sqliteQ(s.db.writer()).IssueRepairDriftedStatus(ctx)
+	return n, wrapErr("issue.repair_drifted_status", err)
+}

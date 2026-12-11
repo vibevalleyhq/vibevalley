@@ -35,7 +35,8 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 	if wantBoard || wantSessions {
 		rawSessions, _ := p.env.SQL.Session.All(ctx)
 		if wantBoard {
-			rawIssues, _ := p.env.SQL.Issue.ListBoardWindow(ctx, 200, nil)
+			rawIssues, _ := p.env.SQL.Issue.ListBoardWindow(ctx, core.BoardKeepClosedIssues, nil)
+			dbCounts, _, countErr := p.env.SQL.Issue.CountByEffectiveStatus(ctx)
 			shared := core.PrepareSharedContextOwned(rawIssues, rawSessions, nil)
 
 			var channels []protocol.Channel
@@ -51,6 +52,9 @@ func (p *Projector) Flush(ctx context.Context, mask protocol.SliceMask) {
 				&now,
 				p.env.NextSliceSeq(),
 			)
+			if countErr == nil {
+				slice.TotalByStatus, slice.TotalIssues = mergeBoardStatusTotals(slice.Issues, dbCounts)
+			}
 			p.env.Feed.PublishBoard(slice)
 			rawSessions = shared.OverlaidSessions
 		}
@@ -181,4 +185,24 @@ func (p *Projector) repoHealthInputs(ctx context.Context) []core.RepoHealthInput
 		out = append(out, core.RepoHealthInput{Name: item.Name, LastCommitAt: item.Last})
 	}
 	return out
+}
+
+// mergeBoardStatusTotals combines exact live-derived open issue counts (all open issues are in sliceIssues)
+// with full-DB closed counts (done/canceled) so status totals stay accurate even when closed issues exceed
+// core.BoardKeepClosedIssues.
+func mergeBoardStatusTotals(sliceIssues []protocol.Issue, dbCounts map[protocol.IssueStatus]int64) (map[protocol.IssueStatus]int64, int64) {
+	totals := make(map[protocol.IssueStatus]int64, len(protocol.AllIssueStatuses))
+	for _, iss := range sliceIssues {
+		totals[iss.Status]++
+	}
+	for _, closedSt := range []protocol.IssueStatus{protocol.IssueStatusDone, protocol.IssueStatusCanceled} {
+		if dbCounts[closedSt] > totals[closedSt] {
+			totals[closedSt] = dbCounts[closedSt]
+		}
+	}
+	var sum int64
+	for _, n := range totals {
+		sum += n
+	}
+	return totals, sum
 }

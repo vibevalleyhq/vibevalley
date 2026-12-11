@@ -383,3 +383,23 @@ SELECT COUNT(*) FROM note;
 
 -- name: IssueCountTableMediaJob :one
 SELECT COUNT(*) FROM media_job;
+
+-- name: IssueCountByEffectiveStatus :many
+SELECT
+    CAST(CASE
+        WHEN delivered IS NOT NULL THEN 'done'
+        WHEN canceled IS NOT NULL OR closed_at IS NOT NULL THEN 'canceled'
+        ELSE status
+    END AS TEXT) AS effective_status,
+    COUNT(*) AS cnt
+FROM issue
+GROUP BY effective_status;
+
+-- name: IssueRepairDriftedStatus :execrows
+UPDATE issue
+SET status = CASE
+    WHEN delivered IS NOT NULL THEN 'done'
+    ELSE 'canceled'
+END
+WHERE (delivered IS NOT NULL AND status != 'done')
+   OR (delivered IS NULL AND (canceled IS NOT NULL OR closed_at IS NOT NULL) AND status != 'canceled');

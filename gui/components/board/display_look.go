@@ -339,31 +339,45 @@ func BoardLookMenu(p design.Palette, props BoardLookMenuProps) {
 
 // OlderLinkProps configures the folded-older-closed-issues link under a lane or list group.
 type OlderLinkProps struct {
-	Hidden  int
-	OnClick func()
+	Hidden    int
+	TotalHint string
+	OnClick   func()
 }
 
 // OlderLink shows how many older closed issues are folded away, or offers the way back to recent ones.
 func OlderLink(p design.Palette, props OlderLinkProps) {
-	text := "Back to recent"
-	if props.Hidden > 0 {
-		text = fmt.Sprintf("%d earlier", props.Hidden)
-	}
-	myui.ButtonBase().
-		Label("board-older-link").
-		Style(
-			style.AlignSelf(style.Center), style.PaddingX(10), style.PaddingY(4),
-			style.Radius(design.DefaultRadii.MD), style.Cursor(style.CursorPointer),
-			style.Hover(style.Background(p.Hover)),
-		).
-		OnClick(func() {
-			if props.OnClick != nil {
-				props.OnClick()
-			}
-		}).
+	myui.Column().
+		Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(2)).
 		Children(func() {
-			myui.Text(text).Style(
-				design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
-				style.TextColor(p.Muted), style.Underline(true), style.SingleLine(true))
+			if props.Hidden > 0 || props.OnClick != nil {
+				text := "Back to recent"
+				if props.Hidden > 0 {
+					text = fmt.Sprintf("%d earlier", props.Hidden)
+				}
+				myui.ButtonBase().
+					Label("board-older-link").
+					Style(
+						style.AlignSelf(style.Center), style.PaddingX(10), style.PaddingY(4),
+						style.Radius(design.DefaultRadii.MD), style.Cursor(style.CursorPointer),
+						style.Hover(style.Background(p.Hover)),
+					).
+					OnClick(func() {
+						if props.OnClick != nil {
+							props.OnClick()
+						}
+					}).
+					Children(func() {
+						myui.Text(text).Style(
+							design.FontSans(), style.FontSize(11), style.FontWeight(design.FontWeightRegular),
+							style.TextColor(p.Muted), style.Underline(true), style.SingleLine(true))
+					})
+			}
+			if props.TotalHint != "" {
+				myui.Text(props.TotalHint).
+					Label("board-older-hint").
+					Style(
+						design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightRegular),
+						style.TextColor(p.Faint), style.SingleLine(true))
+			}
 		})
 }

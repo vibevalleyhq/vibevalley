@@ -243,6 +243,12 @@ func OpenConfig(ctx context.Context, cfg db.DatabaseConfig) (*Database, error) {
 		return nil, errCustom(fmt.Sprintf("unsupported database backend: %v", cfg.Backend))
 	}
 
+	if repaired, err := sqliteQ(pool.Writer()).IssueRepairDriftedStatus(ctx); err != nil {
+		slog.Warn("repair drifted issue statuses failed", slog.Any("error", err))
+	} else if repaired > 0 {
+		slog.Info("repaired drifted closed issue statuses on open", slog.Int64("rows", repaired))
+	}
+
 	d := &Database{
 		config:  cfg,
 		pool:    pool,
