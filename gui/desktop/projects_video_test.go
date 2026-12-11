@@ -22,7 +22,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
 func initRealTestGitRepo(t *testing.T, name string) string {
@@ -452,8 +452,58 @@ func TestProjectsViewWorkspaceInteractions(t *testing.T) {
 	tr.mu.Unlock()
 }
 
+func writeSyntheticTestFilmBundle(t *testing.T, name string) string {
+	t.Helper()
+	root := t.TempDir()
+	bdir := filepath.Join(root, name)
+	if err := os.MkdirAll(bdir, 0o755); err != nil {
+		t.Fatalf("mkdir motion project: %v", err)
+	}
+	tsx := fmt.Sprintf(`import { makeProject } from "vv:motion"
+import { scene2d, Rect, Txt } from "vv:motion/2d"
+
+const scIntro = scene2d({ name: "Intro" }, ({ view, timeline }) => {
+  view.add(
+    <Rect id="pill" x={40} y={30} width={200} height={60} radius={16} fill="#2ac2a5" opacity={1.0} />,
+    <Txt id="metric" x={40} y={110} text="1,284" fontSize={42} fill="#ffffff" />
+  )
+  timeline.wait(20.0)
+})
+
+const scMain = scene2d({ name: "Main Stage" }, ({ view, timeline }) => {
+  view.add(
+    <Rect id="pill" x={40} y={30} width={600} height={300} radius={16} fill="#2ac2a5" opacity={1.0} />
+  )
+  timeline.wait(35.0)
+})
+
+const scOutro = scene2d({ name: "Outro" }, ({ view, timeline }) => {
+  view.add(
+    <Rect id="outro-card" x={40} y={30} width={500} height={240} fill="#7c5cff" />
+  )
+  timeline.wait(20.0)
+})
+
+export default makeProject({
+  title: %q,
+  width: 1280,
+  height: 720,
+  fps: 60,
+  posterTime: 0.5,
+  background: "#14161b",
+  scenes: [scIntro, scMain, scOutro],
+})
+`, name)
+	if err := os.WriteFile(filepath.Join(bdir, "project.tsx"), []byte(tsx), 0o600); err != nil {
+		t.Fatalf("write project.tsx: %v", err)
+	}
+	return root
+}
+
 func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
+	filmRoot := writeSyntheticTestFilmBundle(t, "TestSampleFilm")
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	wb.Video.LoadLibraryDirs(filmRoot)
 	sh.Navigate("/video")
 	tester.Frame()
 	saveTestPNG(t, tester, "video-light.png")
@@ -462,12 +512,12 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 	if err := tester.Click("video-gallery-search"); err != nil {
 		t.Fatalf("focus video gallery search: %v", err)
 	}
-	tester.Type("P001")
+	tester.Type("TestSample")
 	tester.Frame()
 
-	// Open P001-basic into interactive Dolly Studio.
-	if err := tester.Click("video-card-P001-basic"); err != nil {
-		t.Fatalf("open P001-basic studio card: %v", err)
+	// Open TestSampleFilm into interactive Dolly Studio.
+	if err := tester.Click("video-card-TestSampleFilm"); err != nil {
+		t.Fatalf("open TestSampleFilm studio card: %v", err)
 	}
 	tester.Frame()
 	saveTestPNG(t, tester, "video-studio-light.png")
@@ -478,7 +528,7 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 		"video-play-btn", // pause back
 		"video-step-fwd-btn",
 		"video-step-back-btn",
-		"video-scene-sc-main",
+		"video-scene-sc-1-Main Stage",
 		"video-rate-btn",
 		"video-loop-btn",
 		"video-zoom-cycle",
@@ -496,9 +546,10 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 		}
 		tester.Frame()
 	}
+	wb.Video.WaitExport()
 
 	if snap := wb.Video.Snapshot(); snap.ExportBytes == 0 {
-		t.Fatalf("expected SVG export to produce non-zero bytes")
+		t.Fatalf("expected SVG/IR export to produce non-zero bytes")
 	}
 
 	// Return to Dolly Gallery.
@@ -528,18 +579,22 @@ func TestVideoViewDollyGalleryAndStudio(t *testing.T) {
 
 func openVideoStudioHelper(t *testing.T) (*shell.Shell, *desktop.Workbench, *myui.Tester) {
 	t.Helper()
+	filmRoot := writeSyntheticTestFilmBundle(t, "TestSampleFilm")
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	wb.Video.LoadLibraryDirs(filmRoot)
 	sh.Navigate("/video")
 	tester.Frame()
-	if err := tester.Click("video-card-P001-basic"); err != nil {
-		t.Fatalf("open P001-basic studio card: %v", err)
+	if err := tester.Click("video-card-TestSampleFilm"); err != nil {
+		t.Fatalf("open TestSampleFilm studio card: %v", err)
 	}
 	tester.Frame()
 	return sh, wb, tester
 }
 
 func TestVideoGallerySearchFilterAndEmptyState(t *testing.T) {
+	filmRoot := writeSyntheticTestFilmBundle(t, "TestSampleFilm")
 	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	wb.Video.LoadLibraryDirs(filmRoot)
 	sh.Navigate("/video")
 	tester.Frame()
 
@@ -557,8 +612,8 @@ func TestVideoGallerySearchFilterAndEmptyState(t *testing.T) {
 	}
 	tester.Type("ZZZ-NO-MATCH")
 	tester.Frame()
-	if err := tester.Click("video-card-P001-basic"); err == nil {
-		t.Fatalf("expected P001-basic card to be filtered out")
+	if err := tester.Click("video-card-TestSampleFilm"); err == nil {
+		t.Fatalf("expected TestSampleFilm card to be filtered out")
 	}
 	if err := tester.Click("video-empty-state"); err != nil {
 		t.Fatalf("expected video-empty-state to render on unmatched search: %v", err)
@@ -639,6 +694,12 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 		t.Fatalf("expected kit/vfs.Walk to scan >= 4 real project files, got %d", snap.FileCount)
 	}
 
+	// Open the optional Left Pane file drawer on demand.
+	if err := tester.Click("video-toggle-left-pane"); err != nil {
+		t.Fatalf("open left pane file drawer: %v", err)
+	}
+	tester.Frame()
+
 	// Clicking scenes/intro.js in Left Pane must open it in the Script tab.
 	if err := tester.Click("video-file-scenes/intro.js"); err != nil {
 		t.Fatalf("click scenes/intro.js in left pane: %v", err)
@@ -679,8 +740,15 @@ func TestVideoOpenLocalFolderAndLeftPaneVFS(t *testing.T) {
 func TestVideoLeftPaneToggleAndNewSceneScaffold(t *testing.T) {
 	_, wb, tester := openVideoStudioHelper(t)
 
+	if wb.Video.Snapshot().LeftPaneOpen {
+		t.Fatalf("expected left pane collapsed by default in Studio for spacious viewport")
+	}
+	if err := tester.Click("video-toggle-left-pane"); err != nil {
+		t.Fatalf("open left pane: %v", err)
+	}
+	tester.Frame()
 	if !wb.Video.Snapshot().LeftPaneOpen {
-		t.Fatalf("expected left pane open by default in Studio")
+		t.Fatalf("expected left pane opened after toggle")
 	}
 	if err := tester.Click("video-new-scene-btn"); err != nil {
 		t.Fatalf("click new scene button: %v", err)
@@ -695,20 +763,13 @@ func TestVideoLeftPaneToggleAndNewSceneScaffold(t *testing.T) {
 		t.Fatalf("expected script tab open after new scene, got %q", snap.InspectorTab)
 	}
 
-	// Collapse and re-open Left Pane.
+	// Collapse Left Pane back down.
 	if err := tester.Click("video-toggle-left-pane"); err != nil {
 		t.Fatalf("collapse left pane: %v", err)
 	}
 	tester.Frame()
 	if wb.Video.Snapshot().LeftPaneOpen {
 		t.Fatalf("expected left pane collapsed")
-	}
-	if err := tester.Click("video-toggle-left-pane"); err != nil {
-		t.Fatalf("re-open left pane: %v", err)
-	}
-	tester.Frame()
-	if !wb.Video.Snapshot().LeftPaneOpen {
-		t.Fatalf("expected left pane re-opened")
 	}
 }
 
@@ -795,7 +856,7 @@ func TestVideoSceneTrackAndKeyframeEditing(t *testing.T) {
 	_, wb, tester := openVideoStudioHelper(t)
 
 	// Switch across scenes and verify playhead updates.
-	if err := tester.Click("video-scene-sc-outro"); err != nil {
+	if err := tester.Click("video-scene-sc-2-Outro"); err != nil {
 		t.Fatalf("click outro scene: %v", err)
 	}
 	tester.Frame()
@@ -804,7 +865,7 @@ func TestVideoSceneTrackAndKeyframeEditing(t *testing.T) {
 		t.Fatalf("expected outro scene to seek near end of P001-basic, got %.2fs", outroT)
 	}
 
-	if err := tester.Click("video-scene-sc-intro"); err != nil {
+	if err := tester.Click("video-scene-sc-0-Intro"); err != nil {
 		t.Fatalf("click intro scene: %v", err)
 	}
 	tester.Frame()
@@ -914,7 +975,7 @@ func TestVideoScriptEvalAndActivitySeek(t *testing.T) {
 	}
 
 	// Switch to Activity tab and click an entry to seek playhead.
-	if err := tester.Click("video-scene-sc-outro"); err != nil {
+	if err := tester.Click("video-scene-sc-2-Outro"); err != nil {
 		t.Fatalf("seek to outro first: %v", err)
 	}
 	tester.Frame()
@@ -973,14 +1034,14 @@ func TestVideoExportMP4PluggableHook(t *testing.T) {
 		mu       sync.Mutex
 		gotName  string
 		gotFPS   int
-		gotSpec  *dolly.DollySceneSpec
+		gotProj  *motion.Project
 		gotCalls int
 	)
-	pagesvideo.RegisterMP4Exporter(func(_ context.Context, projectName string, spec *dolly.DollySceneSpec, fps int, outPath string) (string, error) {
+	pagesvideo.RegisterMP4Exporter(func(_ context.Context, projectName string, proj *motion.Project, fps int, outPath string) (string, error) {
 		mu.Lock()
 		gotName = projectName
 		gotFPS = fps
-		gotSpec = spec
+		gotProj = proj
 		gotCalls++
 		mu.Unlock()
 		return "MP4 exported to " + outPath, nil
@@ -1000,8 +1061,8 @@ func TestVideoExportMP4PluggableHook(t *testing.T) {
 
 	mu.Lock()
 	defer mu.Unlock()
-	if gotCalls != 1 || gotName != "P001-basic" || gotFPS != 60 || gotSpec == nil {
-		t.Fatalf("expected MP4 hook called once with P001-basic@60fps, got calls=%d name=%q fps=%d specNil=%v", gotCalls, gotName, gotFPS, gotSpec == nil)
+	if gotCalls != 1 || gotName != "TestSampleFilm" || gotFPS != 60 || gotProj == nil {
+		t.Fatalf("expected MP4 hook called once with TestSampleFilm@60fps, got calls=%d name=%q fps=%d projNil=%v", gotCalls, gotName, gotFPS, gotProj == nil)
 	}
 	if msg := wb.Video.Snapshot().StatusMessage; !strings.Contains(msg, "MP4 exported to") {
 		t.Fatalf("expected MP4 status message, got %q", msg)

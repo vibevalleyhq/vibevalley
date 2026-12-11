@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/internal/env"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
@@ -214,18 +215,22 @@ func BuildAppMenu(actions MenuActions) *mygo.Menu {
 
 // Host owns the live MyGo windows, system tray, and registered global shortcuts.
 type Host struct {
-	mu        sync.Mutex
-	mainWin   *mygo.Window
-	islandWin *mygo.Window
-	tray      *mygo.Tray
-	shortcuts []string
-	tasks     *kitcore.TaskGroup
+	mu            sync.Mutex
+	mainWin       *mygo.Window
+	islandWin     *mygo.Window
+	islandRender  func()
+	islandVisible bool
+	flyoutRev     *myui.Signal[int]
+	tray          *mygo.Tray
+	shortcuts     []string
+	tasks         *kitcore.TaskGroup
 }
 
 // NewHost creates an empty platform Host controller.
 func NewHost() *Host {
 	return &Host{
-		tasks: kitcore.NewTaskGroup(context.Background()),
+		flyoutRev: myui.NewSignal(0),
+		tasks:     kitcore.NewTaskGroup(context.Background()),
 	}
 }
 
@@ -393,6 +398,8 @@ func (h *Host) Cleanup() {
 	h.shortcuts = nil
 	island := h.islandWin
 	h.islandWin = nil
+	h.islandRender = nil
+	h.islandVisible = false
 	tg := h.tasks
 	h.tasks = nil
 	h.mu.Unlock()
@@ -658,10 +665,26 @@ func SaveFileDialog(title, defaultPath string) (string, error) {
 	})
 }
 
-// OpenIslandFlyout creates a frameless, always-on-top native MyGo flyout window
+// ConfigureIslandFlyout registers the reactive render callback for the pure-Go Dynamic Island flyout
+// without spawning a window while the island has nothing to display.
+func (h *Host) ConfigureIslandFlyout(render func()) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	h.islandRender = render
+	h.mu.Unlock()
+}
+
+// OpenIslandFlyout creates a hidden, transparent, fit-content native MyGo flyout window
 // used on Windows/Linux and on macOS when VibeValleyIsland helper is not present.
 func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
 	h.mu.Lock()
+	if render != nil {
+		h.islandRender = render
+	} else {
+		render = h.islandRender
+	}
 	if h.islandWin != nil && !h.islandWin.IsDestroyed() {
 		win := h.islandWin
 		h.mu.Unlock()
@@ -669,15 +692,34 @@ func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
 	}
 	tray := h.tray
 	parent := h.mainWin
+	rev := h.flyoutRev
 	h.mu.Unlock()
 
-	if tray == nil && (parent == nil || parent.IsDestroyed()) {
+	if (tray == nil && (parent == nil || parent.IsDestroyed())) || render == nil {
 		return nil
 	}
 	opts := mygo.FlyoutOptions{
-		Width:   440,
-		Height:  46*3 + 64,
-		Content: myui.View(render),
+		Width:      440,
+		Height:     46*3 + 64,
+		MaxWidth:   440,
+		MaxHeight:  46*3 + 64,
+		FitContent: true,
+		Placement:  mygo.PlacementBottom,
+		Gap:        6,
+		Hidden:     true,
+		Content: myui.View(func() {
+			if ctx := myui.Current(); ctx != nil {
+				light, dark := myui.LightTheme(), myui.DarkTheme()
+				light.Background, dark.Background = style.Transparent, style.Transparent
+				ctx.SetThemes(light, dark)
+			}
+			myui.Dynamic(func() {
+				if rev != nil {
+					_ = rev.Get()
+				}
+				render()
+			})
+		}),
 	}
 	if tray != nil {
 		opts.Tray = tray
@@ -689,4 +731,47 @@ func (h *Host) OpenIslandFlyout(render func()) *mygo.Window {
 	h.islandWin = win
 	h.mu.Unlock()
 	return win
+}
+
+// SyncIslandFlyout updates the pure-Go Dynamic Island flyout's visibility and triggers a reactive redraw.
+func (h *Host) SyncIslandFlyout(visible bool) {
+	if h == nil || !IsAppRunning() {
+		return
+	}
+	mygo.RunOnMain(func() {
+		h.mu.Lock()
+		win := h.islandWin
+		wasVisible := h.islandVisible
+		render := h.islandRender
+		rev := h.flyoutRev
+		h.mu.Unlock()
+
+		if rev != nil {
+			rev.Update(func(v int) int { return v + 1 })
+		}
+		if !visible {
+			if win != nil && !win.IsDestroyed() && wasVisible {
+				h.mu.Lock()
+				h.islandVisible = false
+				h.mu.Unlock()
+				win.Hide()
+			}
+			return
+		}
+		if win == nil || win.IsDestroyed() {
+			if render == nil {
+				return
+			}
+			win = h.OpenIslandFlyout(render)
+			if win == nil {
+				return
+			}
+		}
+		if !wasVisible {
+			h.mu.Lock()
+			h.islandVisible = true
+			h.mu.Unlock()
+			win.ShowInactive()
+		}
+	})
 }

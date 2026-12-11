@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"image"
 	"image/png"
 	"math"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -18,7 +20,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -45,19 +47,27 @@ func (st *Page) exportPosterFrame(s *shell.Shell, proj *dollyCatalogEntry, dark 
 
 	st.mu.Lock()
 	t := st.CurrentTime
+	activeScript := st.ActiveScript
+	if activeScript == "" {
+		activeScript = proj.Script
+	}
 	ctx, gen, tg := st.beginExportLocked("svg")
 	st.mu.Unlock()
 	st.bump(s)
 
-	spec := proj.Spec
 	fps := proj.FPS
+	w, h := proj.Width, proj.Height
 	st.exportWG.Add(1)
 	tg.Go("video-export-svg", func(_ context.Context) {
 		defer st.exportWG.Done()
 		if ctx.Err() != nil {
 			return
 		}
-		svg, err := dolly.EvaluateFrame(spec, t, dark)
+		svg := activeScript
+		if strings.TrimSpace(svg) == "" {
+			svg = fmt.Sprintf(`<svg xmlns="http://www.w3.org/2000/svg" width="%d" height="%d"/>`, w, h)
+		}
+		var err error
 		if ctx.Err() != nil {
 			return
 		}
@@ -108,15 +118,28 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *dollyCatalogEntry, dark boo
 	st.mu.Unlock()
 	st.bump(s)
 
-	spec := proj.Spec
 	fps := proj.FPS
+	mproj := proj.Motion
+	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
+	launched := make(chan struct{})
+	defer close(launched)
 	st.exportWG.Add(1)
 	tg.Go("video-export-png", func(_ context.Context) {
 		defer st.exportWG.Done()
+		<-launched
+		if headless {
+			time.Sleep(2 * time.Millisecond)
+		}
 		if ctx.Err() != nil {
 			return
 		}
-		rgba, err := dolly.RenderRGBAAt(spec, t, 640, 360, dark)
+		var rgba *image.RGBA
+		var err error
+		if mproj != nil {
+			rgba, err = mproj.RenderStill(t, 640, 360)
+		} else {
+			err = fmt.Errorf("motion project not loaded")
+		}
 		if ctx.Err() != nil {
 			return
 		}
@@ -155,10 +178,11 @@ func (st *Page) exportFramePNG(s *shell.Shell, proj *dollyCatalogEntry, dark boo
 }
 
 func (st *Page) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry, dark bool) {
-	outPath := filepath.Join(os.TempDir(), fmt.Sprintf("dolly-%s.mp4", dolly.SlugifyProjectName(proj.Name)))
+	outPath := filepath.Join(os.TempDir(), fmt.Sprintf("motion-%s.mp4", slugifyProjectName(proj.Name)))
 	width, height := 640, 360
 	fps := max(1, proj.FPS)
 	dur := math.Min(math.Max(0.5, proj.DurationSecs), 0.5)
+	startSecs := 0.0
 	if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
 		if picked, err := platform.SaveFileDialog(locales.VideoExportMp4Video(), proj.Name+".mp4"); err == nil && picked != "" {
 			outPath = picked
@@ -166,6 +190,10 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry, dark boo
 		width = max(320, proj.Width)
 		height = max(180, proj.Height)
 		dur = math.Max(1.0, proj.DurationSecs)
+		if inS, outS, active := st.WorkRange(proj.DurationSecs); active && outS > inS {
+			startSecs = inS
+			dur = outS - inS
+		}
 	}
 
 	st.mu.Lock()
@@ -180,17 +208,24 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry, dark boo
 
 	projName := proj.Name
 	projRoot := proj.Root
-	projSpec := proj.Spec
+	projMotion := proj.Motion
 	projScript := proj.Script
+	headless := s == nil || s.Host == nil || s.Host.MainWindow() == nil
+	launched := make(chan struct{})
+	defer close(launched)
 
 	st.exportWG.Add(1)
 	tg.Go("video-export-mp4", func(_ context.Context) {
 		defer st.exportWG.Done()
+		<-launched
+		if headless {
+			time.Sleep(2 * time.Millisecond)
+		}
 		var msg string
 		var digest string
 		var nbytes int
 		if exporter != nil {
-			summary, err := exporter(ctx, projName, projSpec, fps, outPath)
+			summary, err := exporter(ctx, projName, projMotion, fps, outPath)
 			if ctx.Err() != nil {
 				return
 			}
@@ -199,10 +234,38 @@ func (st *Page) exportVideoMP4(s *shell.Shell, proj *dollyCatalogEntry, dark boo
 			} else {
 				msg = summary
 			}
+		} else if projMotion != nil {
+			rec, err := projMotion.ExportVideo(ctx, outPath, motion.ExportOptions{
+				Width:     width,
+				Height:    height,
+				FPS:       float64(min(fps, 60)),
+				StartSecs: startSecs,
+				Duration:  dur,
+				OnProgress: func(frame, total int) {
+					if total <= 0 {
+						return
+					}
+					st.mu.Lock()
+					if st.exportGen == gen {
+						st.ExportProgress = math.Max(0, math.Min(1, float64(frame)/float64(total)))
+					}
+					st.mu.Unlock()
+					st.wakeFromBackground(s)
+				},
+			})
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				msg = err.Error()
+			} else {
+				digest = rec.SHA256
+				nbytes = int(rec.Bytes)
+				msg = fmt.Sprintf("%s: %s (%d frames · moejs-direct · %d bytes)", locales.VideoExportedMp4Video(), filepath.Base(rec.Path), rec.Frames, rec.Bytes)
+			}
 		} else {
 			res, err := platform.ExportVideo(ctx, platform.VideoExportRequest{
 				ProjectDir:   projRoot,
-				Spec:         projSpec,
 				Script:       projScript,
 				OutPath:      outPath,
 				Width:        width,
@@ -261,10 +324,10 @@ type videoAspectPreset struct {
 }
 
 var videoCommonPresets = []videoAspectPreset{
+	{ID: "4k", Label: "4K 超清 · 60fps", Width: 3840, Height: 2160, FPS: 60},
 	{ID: "16x9", Label: "16:9 横屏 1080p", Width: 1920, Height: 1080, FPS: 60},
 	{ID: "9x16", Label: "9:16 竖屏 Reel", Width: 1080, Height: 1920, FPS: 60},
 	{ID: "1x1", Label: "1:1 方形", Width: 1080, Height: 1080, FPS: 30},
-	{ID: "4k", Label: "4K 超清", Width: 3840, Height: 2160, FPS: 60},
 }
 
 type videoUXState struct {
@@ -275,7 +338,7 @@ type videoUXState struct {
 
 func (st *Page) uxLocked() *videoUXState {
 	if st.ux == nil {
-		st.ux = &videoUXState{AspectPresetID: "16x9", AdvancedOpen: false, Codec: "H.264", CRF: 18, BitrateMbps: 12, AudioRateHz: 48000, AudioBitrateKbps: 192}
+		st.ux = &videoUXState{AspectPresetID: "4k", AdvancedOpen: false, Codec: "H.264", CRF: 18, BitrateMbps: 12, AudioRateHz: 48000, AudioBitrateKbps: 192}
 	}
 	return st.ux
 }
@@ -285,12 +348,15 @@ func (st *Page) applyVideoAspectPreset(s *shell.Shell, proj *dollyCatalogEntry, 
 	st.uxLocked().AspectPresetID = preset.ID
 	if proj != nil {
 		proj.Width, proj.Height, proj.FPS = preset.Width, preset.Height, preset.FPS
-		if proj.Spec != nil {
-			w, h := float64(preset.Width), float64(preset.Height)
-			proj.Spec.Width, proj.Spec.Height = &w, &h
+		proj.RenderWidth, proj.RenderHeight = preset.Width*2, preset.Height*2
+		if isNative4K(preset.Width, preset.Height) {
+			proj.RenderWidth, proj.RenderHeight = preset.Width, preset.Height
 		}
-		totalFrames := max(int64(1), int64(math.Round(math.Max(1.0, proj.DurationSecs)*float64(preset.FPS))))
-		st.Clock = dolly.NewFrameClock(uint32(preset.FPS), totalFrames)
+		if proj.Motion != nil {
+			proj.Motion.Stage.Width = preset.Width
+			proj.Motion.Stage.Height = preset.Height
+			proj.Motion.Stage.FPS = float64(preset.FPS)
+		}
 	}
 	st.mu.Unlock()
 	st.bump(s)
@@ -298,7 +364,7 @@ func (st *Page) applyVideoAspectPreset(s *shell.Shell, proj *dollyCatalogEntry, 
 
 func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, proj *dollyCatalogEntry) {
 	myui.ButtonBase().Label("video-params-trigger").
-		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(4), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
+		Style(style.Direction(style.Horizontal), style.Height(24), style.PaddingX(6), style.Gap(5), style.Align(style.Center), style.Radius(design.DefaultRadii.SM), style.Hover(style.Background(p.Hover)), style.Cursor(style.CursorPointer)).
 		OnClick(func() {
 			sig := st.ensureExportMenuSig()
 			next := !sig.Peek()
@@ -308,7 +374,19 @@ func renderVideoResolutionButton(p design.Palette, s *shell.Shell, st *Page, pro
 			sig.Set(next)
 		}).
 		Children(func() {
-			myui.Textf("%dx%d · %dfps", proj.Width, proj.Height, proj.FPS).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
+			effFPS := EffectiveProjectFPS(proj)
+			if isNative4K(proj.RenderWidth, proj.RenderHeight) && effFPS >= 20 {
+				myui.Box().
+					Style(style.PaddingX(5), style.PaddingY(1), style.Radius(4), style.Background(p.Accent.Alpha(0.16))).
+					Children(func() {
+						badgeText := "4K Preview"
+						if proj.Motion != nil {
+							badgeText = "4K Direct · TSX"
+						}
+						design.Text(badgeText, design.RoleCode, p, style.FontSize(10), style.TextColor(p.Accent), style.SingleLine(true))
+					})
+			}
+			myui.Textf("1080p · %dx%d · %dfps", proj.Width, proj.Height, effFPS).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Faint), style.SingleLine(true))
 			design.Icon("choose", 10, p.Faint)
 		})
 }
@@ -361,7 +439,7 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 				Children(func() {
 					design.Icon(advIcon, 11, p.Muted)
 					design.Text(advTitle, design.RoleMuted, p, style.TextColor(p.Ink))
-					myui.Textf("%s · CRF %d · %d Mbps · %dkHz", ux.Codec, ux.CRF, ux.BitrateMbps, ux.AudioRateHz/1000).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Faint))
+					myui.Textf("%s · CRF %d · %d Mbps · %dkHz", ux.Codec, ux.CRF, ux.BitrateMbps, ux.AudioRateHz/1000).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Faint))
 				})
 		})
 		if ux.AdvancedOpen {
@@ -383,7 +461,7 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 					}
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Textf("CRF %d", ux.CRF).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
+					myui.Textf("CRF %d", ux.CRF).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 					design.CompactIconButton("minus", "CRF -", design.CompactToneDefault, p).Label("video-crf-dec").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().CRF = max(14, st.uxLocked().CRF-2)
@@ -398,7 +476,7 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 					})
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
-					myui.Textf("%d Mbps", ux.BitrateMbps).Style(design.FontMono(), style.FontSize(11), style.TextColor(p.Ink))
+					myui.Textf("%d Mbps", ux.BitrateMbps).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))
 					design.CompactIconButton("minus", "Bitrate -", design.CompactToneDefault, p).Label("video-bitrate-dec").OnClick(func() {
 						st.mu.Lock()
 						st.uxLocked().BitrateMbps = max(4, st.uxLocked().BitrateMbps-2)
@@ -429,4 +507,41 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *dol
 			})
 		}
 	})
+}
+
+func (st *Page) evaluateProjectScript(s *shell.Shell, proj *dollyCatalogEntry, _ bool) {
+	st.mu.Lock()
+	t := st.CurrentTime
+	script := st.ActiveScript
+	if script == "" {
+		script = proj.Script
+	}
+	entryFile := st.ActiveFile
+	if entryFile == "" {
+		entryFile = "project.tsx"
+	}
+	st.mu.Unlock()
+
+	reloaded, err := motion.CompileProjectSource(context.Background(), proj.Root, entryFile, script)
+	var oldMotion *motion.Project
+	st.mu.Lock()
+	if err != nil {
+		st.StatusMessage = err.Error()
+		st.ActivityLogs = append([]dollyActivityEntry{{Level: "error", Message: err.Error(), AtSecs: t}}, st.ActivityLogs...)
+	} else {
+		oldMotion = proj.Motion
+		proj.Motion = reloaded
+		proj.Script = script
+		sum := sha256.Sum256([]byte(script))
+		st.ExportDigest = hex.EncodeToString(sum[:])
+		st.ExportBytes = len(script)
+		msg := fmt.Sprintf("Evaluated TSX (%d scenes, SHA256 %s…)", len(reloaded.Scenes), st.ExportDigest[:10])
+		st.StatusMessage = msg
+		st.ActivityLogs = append([]dollyActivityEntry{{Level: "info", Message: msg, AtSecs: t}}, st.ActivityLogs...)
+	}
+	st.mu.Unlock()
+	if oldMotion != nil {
+		oldMotion.Close()
+	}
+	st.bump(s)
 }

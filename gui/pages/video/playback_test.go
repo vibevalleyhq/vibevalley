@@ -1,0 +1,204 @@
+package video
+
+import (
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/audio"
+	myui "github.com/egoist/mygo/ui"
+)
+
+func TestLivePlayheadAdvanceAndAutoFollow(t *testing.T) {
+	st := New()
+	proj := &dollyCatalogEntry{
+		ID:           "demo",
+		Name:         "Demo",
+		FPS:          60,
+		DurationSecs: 10.0,
+	}
+	st.mu.Lock()
+	st.Catalog = []*dollyCatalogEntry{proj}
+	st.ActiveProjectID = proj.ID
+	st.Playing = true
+	st.PlaybackRate = 1.0
+	st.CurrentTime = 1.0
+	st.lastPlayTick = time.Now().Add(-50 * time.Millisecond)
+	st.mu.Unlock()
+
+	t1, still := st.AdvancePlaybackTick(nil, proj)
+	if !still {
+		t.Fatalf("expected stillPlaying=true mid-clip")
+	}
+	if t1 <= 1.0 {
+		t.Fatalf("expected CurrentTime to advance past 1.0, got %f", t1)
+	}
+	liveT, _, livePlaying := st.LivePlayhead()
+	if liveT != t1 || !livePlaying {
+		t.Fatalf("LivePlayhead() = (%f, %v), want (%f, true)", liveT, livePlaying, t1)
+	}
+
+	st.AutoFollowTimelineScroll(240.0)
+	_, scroll, _ := st.LivePlayhead()
+	if scroll != 240.0 {
+		t.Fatalf("AutoFollowTimelineScroll scroll = %f, want 240", scroll)
+	}
+}
+
+func TestStudioKeyboardShortcutsTheaterModeAndAnchoredZoom(t *testing.T) {
+	st := New()
+	p1 := &dollyCatalogEntry{ID: "film-1", Name: "Film 1", FPS: 60, DurationSecs: 60.0}
+	p2 := &dollyCatalogEntry{ID: "film-2", Name: "Film 2", FPS: 60, DurationSecs: 30.0}
+	st.mu.Lock()
+	st.Catalog = []*dollyCatalogEntry{p1, p2}
+	st.ActiveProjectID = p1.ID
+	st.CurrentTime = 30.0
+	st.InspectorOpen = true
+	st.mu.Unlock()
+
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeySpace}) || !st.Snapshot().Playing {
+		t.Fatalf("Space should start playback")
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyRight}) || st.Snapshot().Playing {
+		t.Fatalf("Right arrow should pause and step +1 frame")
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyM}) || !st.Snapshot().Muted {
+		t.Fatalf("M should mute")
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyR}) || !st.Snapshot().Looping {
+		t.Fatalf("R should toggle loop")
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyF}) || !st.TheaterMode || st.Snapshot().InspectorOpen {
+		t.Fatalf("F should enter TheaterMode and hide inspector")
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyEscape}) || st.TheaterMode || !st.Snapshot().InspectorOpen {
+		t.Fatalf("Esc should exit TheaterMode and restore inspector")
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyEqual}) || st.Snapshot().TimelineZoom <= 1.0 || st.TimelineScroll <= 0 {
+		t.Fatalf("= should zoom timeline anchored around playhead at 30s (zoom=%v scroll=%v)", st.Snapshot().TimelineZoom, st.TimelineScroll)
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyBracketRight}) || st.Snapshot().ActiveProject != "film-2" {
+		t.Fatalf("] should switch to adjacent film-2, got %q", st.Snapshot().ActiveProject)
+	}
+
+	// Test I / O / X Work-Area Range & loop clamping.
+	st.mu.Lock()
+	st.CurrentTime = 4.0
+	st.mu.Unlock()
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyI}) {
+		t.Fatalf("I should set In point")
+	}
+	st.mu.Lock()
+	st.CurrentTime = 8.0
+	st.mu.Unlock()
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyO}) {
+		t.Fatalf("O should set Out point")
+	}
+	inS, outS, active := st.WorkRange(30.0)
+	if !active || inS != 4.0 || outS != 8.0 {
+		t.Fatalf("WorkRange = (%v, %v, %v), want (4, 8, true)", inS, outS, active)
+	}
+	st.mu.Lock()
+	st.Looping = true
+	st.Playing = true
+	st.CurrentTime = 8.05
+	st.lastPlayTick = time.Now().Add(-16 * time.Millisecond)
+	st.mu.Unlock()
+	wrapped, still := st.AdvancePlaybackTick(nil, p2)
+	if !still || wrapped != 4.0 {
+		t.Fatalf("expected work-area loop wrap to 4.0, got (%v, still=%v)", wrapped, still)
+	}
+	if !st.HandleStudioKey(nil, nil, myui.KeyEvent{Key: myui.KeyX}) {
+		t.Fatalf("X should clear WorkRange")
+	}
+	if _, _, stillActive := st.WorkRange(30.0); stillActive {
+		t.Fatalf("expected WorkRange cleared after X")
+	}
+}
+
+func TestAudioPlaybackGraceScrubPitchAndLoopAuthority(t *testing.T) {
+	// 2 seconds of silent stereo PCM at 48kHz in memory (no CoreAudio hardware required).
+	snd := audio.NewSound(48000, 2, make([]float32, 48000*2*2))
+	pl := snd.NewPlayer()
+	defer pl.Close()
+
+	st := New()
+	proj := &dollyCatalogEntry{
+		ID:           "aud-test",
+		Name:         "Audio Test",
+		FPS:          60,
+		DurationSecs: 5.0,
+		PosterTime:   2.5,
+	}
+
+	// Normal openProject starts at 0.0s, while openProjectAt preserves explicit hover timestamp.
+	st.openProject(nil, proj)
+	if st.CurrentTime != 0 {
+		t.Fatalf("openProject CurrentTime = %v, want 0", st.CurrentTime)
+	}
+	st.openProjectAt(nil, proj, 1.75)
+	if st.CurrentTime != 1.75 {
+		t.Fatalf("openProjectAt CurrentTime = %v, want 1.75", st.CurrentTime)
+	}
+
+	// Attach player, verify settings: single loop authority (player.Loop() == false) and pitch preservation.
+	st.mu.Lock()
+	st.audioPlayer = pl
+	st.Looping = true
+	st.PlaybackRate = 2.0
+	st.applyAudioPlayerSettingsLocked()
+	if pl.Loop() {
+		st.mu.Unlock()
+		t.Fatalf("expected low-level audioPlayer.Loop() == false so AdvancePlaybackTick owns looping")
+	}
+	if !pl.PreservesPitch() {
+		st.mu.Unlock()
+		t.Fatalf("expected PreservesPitch() == true at 2.0x speed")
+	}
+	st.PlaybackRate = 1.0
+	st.applyAudioPlayerSettingsLocked()
+	if pl.PreservesPitch() {
+		st.mu.Unlock()
+		t.Fatalf("expected PreservesPitch() == false at 1.0x speed")
+	}
+
+	// Grace window: even if audio position lags at 0.0s right after Play, CurrentTime must advance monotonically.
+	st.Playing = true
+	st.CurrentTime = 0.50
+	st.lastPlayTick = time.Now().Add(-20 * time.Millisecond)
+	st.audioGraceUntil = time.Now().Add(300 * time.Millisecond)
+	st.mu.Unlock()
+
+	t1, still := st.AdvancePlaybackTick(nil, proj)
+	if !still || t1 <= 0.50 {
+		t.Fatalf("expected monotonic advance during audio grace window, got t1=%v still=%v", t1, still)
+	}
+
+	// Scrubbing while playing holds AdvancePlaybackTick and pauses audio, then resumes cleanly on release.
+	st.seekLive(nil, proj, 1.25, true)
+	tHold, _ := st.AdvancePlaybackTick(nil, proj)
+	if tHold != 1.25 {
+		t.Fatalf("expected AdvancePlaybackTick to hold at 1.25 while scrubbing, got %v", tHold)
+	}
+	if pl.Playing() {
+		t.Fatalf("expected audio paused during active scrub drag")
+	}
+	st.seekLive(nil, proj, 1.50, false)
+	if st.scrubbing {
+		t.Fatalf("expected scrubbing=false after seekLive release")
+	}
+	if st.CurrentTime != 1.50 {
+		t.Fatalf("expected CurrentTime=1.50 after seekLive release, got %v", st.CurrentTime)
+	}
+	st.Close()
+}
+
+func BenchmarkVideoScrub_LiveRepaint(b *testing.B) {
+	st := New()
+	b.ReportAllocs()
+	for i := range b.N {
+		st.mu.Lock()
+		st.CurrentTime = float64(i%7200) / 60.0
+		st.mu.Unlock()
+		st.RepaintPlayhead()
+	}
+}

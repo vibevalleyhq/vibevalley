@@ -20,7 +20,7 @@ import (
 	"vibevalley.dev/vibevalley/pkg/chart"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/crdt"
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 
 	wb "vibevalley.dev/vibevalley/pkg/canvas"
 )
@@ -317,9 +317,9 @@ type Page struct {
 	WBNextElementSeq int
 	WBLastTemplate   protocol.WhiteboardMeetingTemplateId
 
-	// Inline Chart & Dolly preview specs
+	// Inline Chart & Motion preview specs
 	ChartSpec     chart.ChartSpec
-	DollySpec     dolly.DollySceneSpec
+	MotionProject *motion.Project
 	DollyTimeSecs float64
 	DollyPlaying  bool
 
@@ -450,7 +450,7 @@ func New() *Page {
 		WBCamera:         widgets.DefaultCameraState(),
 		WBNextElementSeq: 1,
 		ChartSpec:        defaultNotesChartSpec(),
-		DollySpec:        defaultNotesDollySpec(),
+		MotionProject:    defaultNotesMotionProject(),
 		DollyTimeSecs:    0.65,
 		LibraryCategory:  "all",
 		MediaSubTab:      "records",
@@ -470,6 +470,10 @@ func (st *Page) Close() {
 	if st.CoverSurface != nil {
 		st.CoverSurface.Release()
 		st.CoverSurface = nil
+	}
+	if st.MotionProject != nil {
+		st.MotionProject.Close()
+		st.MotionProject = nil
 	}
 	st.mu.Unlock()
 	if tg != nil {

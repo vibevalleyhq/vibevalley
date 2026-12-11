@@ -6,7 +6,7 @@ import (
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/pages/video"
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
 func TestTimelineStatePureKeyframeAndSeekOperations(t *testing.T) {
@@ -38,11 +38,6 @@ func TestTimelineStatePureKeyframeAndSeekOperations(t *testing.T) {
 		t.Fatalf("expected selected keyframe nudged to 1.25, got %+v", st.Keyframes[0])
 	}
 
-	spec := &dolly.DollySceneSpec{Root: dolly.DollyNode{ID: "root"}}
-	st.SyncDollyTracks(spec)
-	if len(spec.Tracks) != 1 || len(spec.Tracks[0].Keyframes) != 2 {
-		t.Fatalf("expected SyncDollyTracks to populate 1 scale track with 2 keyframes, got %+v", spec.Tracks)
-	}
 	if !st.RemoveSelectedKeyframe() || len(st.Keyframes) != 1 {
 		t.Fatalf("expected RemoveSelectedKeyframe to remove kf1")
 	}
@@ -225,5 +220,101 @@ func TestInspectorPanelTabsNodeSelectionAndSteppers(t *testing.T) {
 	}
 	if s := tester.StaticEffects(); len(s) > 0 {
 		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
+
+func TestViewportAndProportionalTimelineMath(t *testing.T) {
+	// Dynamic aspect-fit fills container cleanly instead of fixed 640x360.
+	fit := video.ComputePictureRect(myui.Rect{X: 0, Y: 0, W: 1000, H: 600}, 1920, 1080, "fit", 0, 0)
+	if fit.W < 950 || fit.H < 530 {
+		t.Fatalf("expected responsive fit rect near 968x544, got %.0fx%.0f", fit.W, fit.H)
+	}
+	fill := video.ComputePictureRect(myui.Rect{X: 0, Y: 0, W: 1000, H: 600}, 1920, 1080, "fill", 0, 0)
+	if fill.H < 600 || fill.W < 1000 {
+		t.Fatalf("expected fill rect to cover 1000x600, got %.0fx%.0f", fill.W, fill.H)
+	}
+
+	// Hit-testing ignores full-page root and picks smallest area child.
+	items := []motion.OutlineItem{
+		{ID: "root", Kind: "group", Depth: 0, X: 0, Y: 0, W: 1920, H: 1080},
+		{ID: "card", Kind: "rect", Depth: 1, X: 100, Y: 100, W: 600, H: 400},
+		{ID: "badge", Kind: "rect", Depth: 2, X: 140, Y: 140, W: 120, H: 40},
+	}
+	hit := video.HitTestOutlineNode(items, 1920, 1080, 180, 160)
+	if hit == nil || hit.ID != "badge" {
+		t.Fatalf("expected hit badge, got %+v", hit)
+	}
+
+	// Adaptive ruler step, scene row packing, dB loudness, and 6pt magnetic snap.
+	if step := video.RulerStep(550, 1000, 100); step != 60 {
+		t.Fatalf("expected 60s ruler step for 550s over 1000px, got %.2f", step)
+	}
+	rows, nRows := video.PackSceneRows([]video.SceneTrack{
+		{ID: "s1", StartSecs: 0, DurationSecs: 10},
+		{ID: "s2", StartSecs: 10, DurationSecs: 10},
+		{ID: "ov", StartSecs: 0, DurationSecs: 20},
+	})
+	if nRows != 2 || rows[0] != 0 || rows[1] != 0 || rows[2] != 1 {
+		t.Fatalf("unexpected packed rows=%v nRows=%d", rows, nRows)
+	}
+	if lv := video.DBLevel(1.0); lv < 0.99 {
+		t.Fatalf("expected DBLevel(1.0)=1.0, got %.3f", lv)
+	}
+	if lv := video.DBLevel(0.0); lv != 0 {
+		t.Fatalf("expected DBLevel(0.0)=0.0, got %.3f", lv)
+	}
+	snapped, ok := video.SnapTimelineSecs(10.03, []video.SceneTrack{{ID: "s2", StartSecs: 10, DurationSecs: 10}}, nil, 100, 1000, 6)
+	if !ok || snapped != 10 {
+		t.Fatalf("expected magnetic snap to 10.0, got %.3f ok=%v", snapped, ok)
+	}
+	if got := video.AspectLabel(1920, 1080); got != "16:9" {
+		t.Fatalf("expected 16:9 aspect, got %q", got)
+	}
+}
+
+func TestTimelineLeftClickMovesPlayhead(t *testing.T) {
+	p := design.LightPalette
+	var dragged, ended []float64
+	tester := myui.NewTester(func() {
+		video.TimelineBar(p, video.TimelineBarProps{
+			CurrentTime:  0,
+			DurationSecs: 20.0,
+			FPS:          60,
+			TimelineZoom: 1.0,
+			Scenes: []video.SceneTrack{
+				{ID: "sc-main", Label: "flashreel", StartSecs: 0, DurationSecs: 20.0},
+			},
+			AudioTracks: []video.AudioTrack{
+				{ID: "aud-1", Label: "Master", Peaks: []float32{0.2, 0.8, 0.5, 0.9}},
+			},
+			OnSeekDrag: func(secs float64) { dragged = append(dragged, secs) },
+			OnSeekEnd:  func(secs float64) { ended = append(ended, secs) },
+		})
+	}, 1000, 240)
+	defer tester.Close()
+	tester.Frame()
+
+	r, ok := tester.Find("video-scrub-bar")
+	if !ok {
+		t.Fatal("video-scrub-bar not found")
+	}
+	targets := []struct {
+		name           string
+		pt             myui.Point
+		minSec, maxSec float64
+	}{
+		{"ruler-50%", myui.Point{X: r.X + r.W*0.50, Y: r.Y + 12}, 8.0, 11.5},
+		{"scenes-75%", myui.Point{X: r.X + r.W*0.75, Y: r.Y + 68}, 13.5, 16.5},
+		{"audio-25%", myui.Point{X: r.X + r.W*0.25, Y: r.Y + 125}, 3.5, 6.5},
+	}
+	for i, tc := range targets {
+		tester.ClickAt(tc.pt)
+		if len(dragged) <= i || len(ended) <= i {
+			t.Fatalf("%s: expected left-click to trigger OnSeekDrag & OnSeekEnd, got dragged=%v ended=%v", tc.name, dragged, ended)
+		}
+		got := ended[i]
+		if got < tc.minSec || got > tc.maxSec {
+			t.Fatalf("%s: playhead sought to %.2fs, want [%.1f, %.1f]", tc.name, got, tc.minSec, tc.maxSec)
+		}
 	}
 }

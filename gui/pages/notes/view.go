@@ -170,7 +170,7 @@ func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page) {
 				case notesTabChart:
 					renderNotesChartPane(p, s, snap.chartSpec)
 				case notesTabDolly:
-					renderNotesDollyPane(p, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
+					renderNotesDollyPane(p, s, st, snap.motionProject, snap.dollyTime, snap.dollyPlaying)
 				case notesTabLibrary:
 					renderNotesLibraryGallery(p, s, st, snap.entries)
 				case notesTabMedia:

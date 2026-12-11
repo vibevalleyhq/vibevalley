@@ -487,3 +487,52 @@ func TestIslandLocalizedCTAOverflowAndInboxClick(t *testing.T) {
 		t.Fatalf("expected overflow footer click to open 'inbox', got %q", opened)
 	}
 }
+
+func TestShouldShowMyGoFlyoutVisibilityLifecycle(t *testing.T) {
+	ctrl := island.NewIslandController(platform.NewHost(), nil, nil)
+	defer ctrl.Close()
+
+	if backend := ctrl.StartWithBinary(context.Background(), ""); backend != island.IslandBackendMyGoFlyout {
+		t.Fatalf("expected mygo-flyout backend, got %v", backend)
+	}
+	if ctrl.ShouldShowMyGoFlyout() {
+		t.Fatalf("idle alerts_only flyout with 0 rows must stay hidden")
+	}
+
+	g := sampleIslandGlance()
+	g.TriggerMode = hostproto.HostIslandTriggerModeAlertsOnly
+	ctrl.ApplyGlance(g)
+	if !ctrl.ShouldShowMyGoFlyout() {
+		t.Fatalf("expected flyout visible when active rows are present")
+	}
+
+	ctrl.ApplyGlance(hostproto.HostIslandGlance{
+		TriggerMode: hostproto.HostIslandTriggerModeAlertsOnly,
+		Rows:        []hostproto.HostIslandGlanceRow{},
+	})
+	if ctrl.ShouldShowMyGoFlyout() {
+		t.Fatalf("expected flyout hidden once active rows clear")
+	}
+
+	always := hostproto.HostIslandTriggerModeAlways
+	ctrl.UpdateSettings(&hostproto.HostIslandPayload{TriggerMode: &always})
+	if !ctrl.ShouldShowMyGoFlyout() {
+		t.Fatalf("expected flyout visible when trigger mode is always")
+	}
+
+	disabled := false
+	ctrl.UpdateSettings(&hostproto.HostIslandPayload{Enabled: &disabled})
+	if ctrl.ShouldShowMyGoFlyout() {
+		t.Fatalf("expected flyout hidden when island is disabled")
+	}
+
+	enabled := true
+	ctrl.UpdateSettings(&hostproto.HostIslandPayload{Enabled: &enabled})
+	if !ctrl.ShouldShowMyGoFlyout() {
+		t.Fatalf("expected flyout visible after re-enabling island in always mode")
+	}
+	ctrl.Close()
+	if ctrl.ShouldShowMyGoFlyout() {
+		t.Fatalf("expected flyout hidden after Close")
+	}
+}

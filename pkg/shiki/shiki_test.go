@@ -279,3 +279,38 @@ func TestHexColorAndFontStyleHelpers(t *testing.T) {
 		t.Fatalf("unexpected font style string: %q", fs.String())
 	}
 }
+
+func TestVitesseDarkAndMotionLanguages(t *testing.T) {
+	h := DefaultHighlighter()
+	cases := []struct {
+		lang string
+		code string
+	}{
+		{"rust", "const MESH: [[f32; 3]; 12] = [];"},
+		{"csharp", "public class SwitchNode { public int Resolve() => 0; }"},
+		{"javascript", "function update() { return this.speed > 0.1; }"},
+		{"json", `{"idle": {"animation": "/animations/idle.anim"}}`},
+		{"yaml", "idle:\n  animation: /animations/idle.anim\n"},
+		{"gdscript", "func _initialize():\n  self.scale = 1.0\n"},
+	}
+	for _, tc := range cases {
+		res, err := h.Highlight(tc.code, tc.lang, ThemeVitesseDark)
+		if err != nil {
+			t.Fatalf("Highlight(%s, vitesse-dark) failed: %v", tc.lang, err)
+		}
+		if res == nil || len(res.Lines) == 0 {
+			t.Fatalf("Highlight(%s, vitesse-dark) returned empty result", tc.lang)
+		}
+		hasColored := false
+		for _, ln := range res.Lines {
+			for _, tok := range ln.Tokens {
+				if tok.HasColor {
+					hasColored = true
+				}
+			}
+		}
+		if !hasColored {
+			t.Errorf("Highlight(%s, vitesse-dark) produced no colored tokens", tc.lang)
+		}
+	}
+}

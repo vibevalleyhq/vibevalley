@@ -226,11 +226,16 @@ func ChartHost(p design.Palette, draw PainterDrawFunc, onPointer func(ev myui.Po
 
 // DollyHost mounts a Dolly motion stage renderer respecting VIBEVALLEY_NO_ANIMATION=1.
 func DollyHost(p design.Palette, animate bool, draw PainterDrawFunc) myui.Element {
+	return DollyHostFPS(p, animate, 0, draw)
+}
+
+// DollyHostFPS mounts a Dolly motion stage renderer locked to targetFPS (e.g. 60Hz on ProMotion).
+func DollyHostFPS(p design.Palette, animate bool, targetFPS float32, draw PainterDrawFunc) myui.Element {
 	return CanvasHost(p, CanvasHostOptions{
 		Label:     "dolly-host",
 		Kind:      HostDolly,
 		Animate:   animate,
-		TargetFPS: 60,
+		TargetFPS: targetFPS,
 		Draw:      draw,
 	})
 }

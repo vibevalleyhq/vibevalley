@@ -10,7 +10,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/chart"
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -69,19 +69,17 @@ func renderNotesDollyPane(
 	p design.Palette,
 	s *shell.Shell,
 	st *Page,
-	spec dolly.DollySceneSpec,
+	proj *motion.Project,
 	tSecs float64,
 	playing bool,
 ) {
-	specCopy := spec
-	dark := p.Dark
 	myui.Column().
 		Label("notes-dolly-pane").
 		Style(style.Grow(1), style.Padding(20), style.Gap(12), style.Background(p.Page)).
 		Children(func() {
 			myui.Row().Style(style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 				myui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-					design.Tag("kit/dolly", design.TagToneInfo, p)
+					design.Tag("pkg/motion", design.TagToneInfo, p)
 					myui.Textf("%s · t=%.2fs", locales.NotesDolly2dStage(), tSecs).Style(
 						design.FontSans(),
 						style.FontSize(13),
@@ -126,7 +124,9 @@ func renderNotesDollyPane(
 				).
 				Children(func() {
 					widgets.DollyHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
-						dolly.PaintFrame(painter, viewport, &specCopy, tSecs, dark)
+						if proj != nil {
+							proj.Paint(painter, viewport, tSecs)
+						}
 					})
 				})
 		})

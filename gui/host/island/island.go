@@ -185,6 +185,7 @@ func (c *IslandController) StartWithBinary(ctx context.Context, bin string) Isla
 
 	if strings.TrimSpace(bin) != "" {
 		if c.spawnHelper(ctx, bin) {
+			c.syncHostFlyout()
 			return IslandBackendNativeMacHelper
 		}
 	}
@@ -192,6 +193,7 @@ func (c *IslandController) StartWithBinary(ctx context.Context, bin string) Isla
 	c.mu.Lock()
 	c.backend = IslandBackendMyGoFlyout
 	c.mu.Unlock()
+	c.syncHostFlyout()
 	return IslandBackendMyGoFlyout
 }
 
@@ -247,6 +249,7 @@ func (c *IslandController) handleHelperExit(_ error) {
 		c.backend = IslandBackendMyGoFlyout
 		c.mu.Unlock()
 		slog.Warn("island.helper.fallback_flyout", "consecutive_failures", failures)
+		c.syncHostFlyout()
 		c.notifyChange()
 		return
 	}
@@ -337,6 +340,7 @@ func (c *IslandController) UpdateSettings(patch *hostproto.HostIslandPayload) ho
 			helper.Show(g)
 		}
 	}
+	c.syncHostFlyout()
 	c.notifyChange()
 	return c.Settings()
 }
@@ -393,6 +397,7 @@ func (c *IslandController) ApplyGlance(next hostproto.HostIslandGlance) GlancePu
 			helper.Show(next)
 		}
 	}
+	c.syncHostFlyout()
 	return pulse
 }
 
@@ -410,6 +415,7 @@ func (c *IslandController) UpdatePointer(inside, dragging bool, now time.Time) b
 	changed := c.hover.UpdatePointer(inside, dragging, canOpen, now)
 	c.mu.Unlock()
 	if changed {
+		c.syncHostFlyout()
 		c.notifyChange()
 	}
 	return changed
@@ -421,7 +427,28 @@ func (c *IslandController) ToggleOpen() {
 	canOpen := IslandOpenLines(c.glance) > 0
 	c.hover.ToggleFromStripTap(canOpen)
 	c.mu.Unlock()
+	c.syncHostFlyout()
 	c.notifyChange()
+}
+
+// ShouldShowMyGoFlyout reports whether the pure-Go fallback flyout window should currently be visible.
+func (c *IslandController) ShouldShowMyGoFlyout() bool {
+	if c == nil {
+		return false
+	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if c.closed || c.backend != IslandBackendMyGoFlyout || !c.settings.IslandEnabled {
+		return false
+	}
+	return len(c.glance.Rows) > 0 || c.glance.TriggerMode == hostproto.HostIslandTriggerModeAlways
+}
+
+func (c *IslandController) syncHostFlyout() {
+	if c == nil || c.host == nil {
+		return
+	}
+	c.host.SyncIslandFlyout(c.ShouldShowMyGoFlyout())
 }
 
 // IsOpen reports whether the pure-Go Dynamic Island flyout is currently expanded.
@@ -462,6 +489,7 @@ func (c *IslandController) handleOpenIssue(issueID string) {
 	c.hover.DismissFromAction()
 	cb := c.onOpenIssue
 	c.mu.Unlock()
+	c.syncHostFlyout()
 	c.notifyChange()
 	if cb != nil {
 		cb(issueID)
@@ -495,6 +523,7 @@ func (c *IslandController) Close() {
 	if helper != nil {
 		helper.Close()
 	}
+	c.syncHostFlyout()
 }
 
 // RenderIslandView renders the compact/expanded Dynamic Island flyout card natively via mygo/ui.
