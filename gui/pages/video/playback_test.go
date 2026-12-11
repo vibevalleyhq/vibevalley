@@ -192,6 +192,38 @@ func TestAudioPlaybackGraceScrubPitchAndLoopAuthority(t *testing.T) {
 	st.Close()
 }
 
+func TestStudioClickPlayAdvancesFramesOnRetainedStage(t *testing.T) {
+	pg, sh := newTestVideoShell(t)
+	proj := pg.Catalog[0]
+	pg.openProject(sh, proj)
+
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			_ = sh.Rev.Get()
+			pg.Render(sh)
+		})
+	}, 1440, 900)
+	tester.Frame()
+
+	if snap := pg.Snapshot(); snap.Playing || snap.CurrentTime != 0 {
+		t.Fatalf("expected initial paused at 0s, got playing=%v t=%v", snap.Playing, snap.CurrentTime)
+	}
+	if err := tester.Click("video-play-btn"); err != nil {
+		t.Fatalf("click video-play-btn: %v", err)
+	}
+	for range 3 {
+		time.Sleep(20 * time.Millisecond)
+		tester.Frame()
+	}
+	snap := pg.Snapshot()
+	if !snap.Playing {
+		t.Fatalf("expected Playing=true after clicking video-play-btn")
+	}
+	if snap.CurrentTime <= 0 {
+		t.Fatalf("expected CurrentTime to advance on retained stage after clicking Play, got %v", snap.CurrentTime)
+	}
+}
+
 func BenchmarkVideoScrub_LiveRepaint(b *testing.B) {
 	st := New()
 	b.ReportAllocs()

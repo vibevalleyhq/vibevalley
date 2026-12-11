@@ -42,10 +42,11 @@ type coreTextAPI struct {
 	cfBooleanTrue             uintptr
 
 	// CoreText
-	ctFontMgrRegisterURL   func(url uintptr, scope uint32, errPtr unsafe.Pointer) bool
-	ctFontDescCreate       func(attrs uintptr) uintptr
-	ctFontCreateWithDesc   func(desc uintptr, size float64, matrix uintptr) uintptr
-	ctFontCreateWithName   func(name uintptr, size float64, matrix uintptr) uintptr
+	ctFontMgrRegisterURL          func(url uintptr, scope uint32, errPtr unsafe.Pointer) bool
+	ctFontDescCreate              func(attrs uintptr) uintptr
+	ctFontCreateWithDesc          func(desc uintptr, size float64, matrix uintptr) uintptr
+	ctFontCreateWithName          func(name uintptr, size float64, matrix uintptr) uintptr
+	ctFontCreateCopyWithSymTraits func(font uintptr, size float64, matrix uintptr, symTraitValue, symTraitMask uint32) uintptr
 	ctFontGetAscent        func(font uintptr) float64
 	ctFontGetDescent       func(font uintptr) float64
 	ctLineCreate           func(astr uintptr) uintptr
@@ -114,6 +115,7 @@ func (c *coreTextAPI) init() bool {
 		purego.RegisterLibFunc(&c.ctFontDescCreate, ct, "CTFontDescriptorCreateWithAttributes")
 		purego.RegisterLibFunc(&c.ctFontCreateWithDesc, ct, "CTFontCreateWithFontDescriptor")
 		purego.RegisterLibFunc(&c.ctFontCreateWithName, ct, "CTFontCreateWithName")
+		purego.RegisterLibFunc(&c.ctFontCreateCopyWithSymTraits, ct, "CTFontCreateCopyWithSymbolicTraits")
 		purego.RegisterLibFunc(&c.ctFontGetAscent, ct, "CTFontGetAscent")
 		purego.RegisterLibFunc(&c.ctFontGetDescent, ct, "CTFontGetDescent")
 		purego.RegisterLibFunc(&c.ctLineCreate, ct, "CTLineCreateWithAttributedString")
@@ -190,6 +192,11 @@ type ctFontCacheKey struct {
 	fam    string
 	sizeQ  int32
 	weight int16
+	italic bool
+}
+
+type cgAffineTransform struct {
+	a, b, c, d, tx, ty float64
 }
 
 var (
@@ -197,7 +204,7 @@ var (
 	ctFontCache = make(map[ctFontCacheKey]uintptr, 256)
 )
 
-func (c *coreTextAPI) getFont(family string, size float64, weight int) uintptr {
+func (c *coreTextAPI) getFont(family string, size float64, weight int, italic bool) uintptr {
 	registerMotionBuiltinFonts()
 	fam := strings.TrimSpace(family)
 	if fam == "" || fam == "sans-serif" || fam == "system-ui" {
@@ -207,7 +214,7 @@ func (c *coreTextAPI) getFont(family string, size float64, weight int) uintptr {
 	} else if fam == "serif" {
 		fam = "Georgia"
 	}
-	key := ctFontCacheKey{fam: fam, sizeQ: int32(math.Round(size * 10)), weight: int16(weight)}
+	key := ctFontCacheKey{fam: fam, sizeQ: int32(math.Round(size * 10)), weight: int16(weight), italic: italic}
 	ctFontMu.Lock()
 	if f, ok := ctFontCache[key]; ok {
 		ctFontMu.Unlock()
@@ -246,12 +253,32 @@ func (c *coreTextAPI) getFont(family string, size float64, weight int) uintptr {
 	var font uintptr
 	if desc != 0 {
 		font = c.ctFontCreateWithDesc(desc, size, 0)
-		c.cfRelease(desc)
 	}
 	if font == 0 {
 		cfName := c.cfString(fam)
 		font = c.ctFontCreateWithName(cfName, size, 0)
 		c.cfRelease(cfName)
+	}
+	if italic && font != 0 {
+		// kCTFontTraitItalic = 1 << 0
+		if itFont := c.ctFontCreateCopyWithSymTraits(font, size, 0, 1, 1); itFont != 0 {
+			c.cfRelease(font)
+			font = itFont
+		} else {
+			// Fallback to synthetic oblique shear for font families without a dedicated italic face.
+			oblique := cgAffineTransform{a: 1, b: 0, c: 0.20, d: 1, tx: 0, ty: 0}
+			var slantFont uintptr
+			if desc != 0 {
+				slantFont = c.ctFontCreateWithDesc(desc, size, uintptr(unsafe.Pointer(&oblique)))
+			}
+			if slantFont != 0 {
+				c.cfRelease(font)
+				font = slantFont
+			}
+		}
+	}
+	if desc != 0 {
+		c.cfRelease(desc)
 	}
 	if font != 0 {
 		ctFontMu.Lock()
@@ -292,8 +319,8 @@ func coreTextMeasure(text, fontCSS string, tracking float64) (float64, bool) {
 	if !ctHost.init() {
 		return 0, false
 	}
-	fam, sz, wt := parseCSSFont(fontCSS)
-	font := ctHost.getFont(fam, sz, wt)
+	fam, sz, wt, italic := parseCSSFont(fontCSS)
+	font := ctHost.getFont(fam, sz, wt, italic)
 	if font == 0 {
 		return 0, false
 	}
@@ -310,6 +337,7 @@ type ctBitmapKey struct {
 	fam        string
 	sizeQ      int32
 	weight     int16
+	italic     bool
 	trackQ     int32
 	fillRGBA   uint32
 	hasFill    bool
@@ -342,7 +370,7 @@ func packRGBAu32(c RGBAf) uint32 {
 	return (r << 24) | (g << 16) | (b << 8) | a
 }
 
-func coreTextRenderLine(text, fam string, scaledFS float64, weight int, tracking float64, fill RGBAf, hasFill bool, stroke RGBAf, strokeW float64) (*ctRenderedLine, bool) {
+func coreTextRenderLine(text, fam string, scaledFS float64, weight int, italic bool, tracking float64, fill RGBAf, hasFill bool, stroke RGBAf, strokeW float64) (*ctRenderedLine, bool) {
 	if text == "" || !ctHost.init() {
 		return nil, false
 	}
@@ -355,6 +383,7 @@ func coreTextRenderLine(text, fam string, scaledFS float64, weight int, tracking
 		fam:        fam,
 		sizeQ:      int32(math.Round(scaledFS * 10)),
 		weight:     int16(weight),
+		italic:     italic,
 		trackQ:     int32(math.Round(tracking * 10)),
 		fillRGBA:   packRGBAu32(fill),
 		hasFill:    hasFill,
@@ -371,7 +400,7 @@ func coreTextRenderLine(text, fam string, scaledFS float64, weight int, tracking
 	rFS := scaledFS * hiDPI
 	rTrack := tracking * hiDPI
 	rStrokeW := strokeW * hiDPI
-	font := ctHost.getFont(fam, rFS, weight)
+	font := ctHost.getFont(fam, rFS, weight, italic)
 	if font == 0 {
 		return nil, false
 	}

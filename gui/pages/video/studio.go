@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -27,35 +28,25 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 		}
 	}
 
-	myui.Dynamic(func() {
-		track()
-		st.mu.Lock()
-		leftPaneOpen := st.LeftPaneOpen
-		exportRunning := st.ExportRunning
-		exportKind := st.ExportKind
-		exportProgress := st.ExportProgress
-		inspectorOpen := st.InspectorOpen
-		theaterMode := st.TheaterMode
-		statusMsg := st.StatusMessage
-		st.mu.Unlock()
-		catPos, catTotal := st.ActiveCatalogPosition()
-
-		// Quiet 44px Studio Top Bar (matching Motion Studio / VideoTopBar.tsx)
-		design.Toolbar(p, func() {
-			design.ActionButtonWithIcon("back", locales.VideoProjects(), design.ButtonGhost, p).
-				Label("video-back-gallery").
-				Style(style.Height(28), style.PaddingX(8)).
-				OnClick(func() {
-					st.mu.Lock()
-					st.closeAudioLocked()
-					st.ActiveProjectID = ""
-					st.Playing = false
-					st.ExportMenuOpen = false
-					st.mu.Unlock()
-					st.bump(s)
-				})
-			myui.Box().Style(style.Width(1), style.Height(14), style.Background(p.Line), style.NoShrink(true))
-			design.Text(proj.Name, design.RoleHeading, p, style.SingleLine(true))
+	// Quiet 44px Studio Top Bar — mounted once; only leaf badges/toggles track st.rev.
+	design.Toolbar(p, func() {
+		design.ActionButtonWithIcon("back", locales.VideoProjects(), design.ButtonGhost, p).
+			Label("video-back-gallery").
+			Style(style.Height(28), style.PaddingX(8)).
+			OnClick(func() {
+				st.mu.Lock()
+				st.closeAudioLocked()
+				st.ActiveProjectID = ""
+				st.Playing = false
+				st.ExportMenuOpen = false
+				st.mu.Unlock()
+				st.bump(s)
+			})
+		myui.Box().Style(style.Width(1), style.Height(14), style.Background(p.Line), style.NoShrink(true))
+		design.Text(proj.Name, design.RoleHeading, p, style.SingleLine(true))
+		myui.Dynamic(func() {
+			track()
+			catPos, catTotal := st.ActiveCatalogPosition()
 			if catTotal > 1 {
 				myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
 					design.CompactIconButton("back", "Previous Film ([)", design.CompactToneDefault, p).
@@ -68,6 +59,9 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 				})
 			}
 			renderVideoResolutionButton(p, s, st, proj)
+			st.mu.Lock()
+			leftPaneOpen := st.LeftPaneOpen
+			st.mu.Unlock()
 			design.IconToggleButton("folder", 14, locales.VideoProjectFiles(), leftPaneOpen, p).
 				Label("video-toggle-left-pane").
 				OnClick(func() {
@@ -76,7 +70,15 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 					st.mu.Unlock()
 					st.bump(s)
 				})
-		}, func() {
+		})
+	}, func() {
+		myui.Dynamic(func() {
+			track()
+			st.mu.Lock()
+			exportRunning := st.ExportRunning
+			exportKind := st.ExportKind
+			exportProgress := st.ExportProgress
+			st.mu.Unlock()
 			if exportRunning {
 				pct := int(math.Round(exportProgress * 100))
 				myui.Row().
@@ -112,22 +114,32 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 							})
 					})
 			}
+		})
 
-			exportBtn := design.ActionButtonWithIcon("download", locales.VideoExport(), design.ButtonPrimary, p).
-				Label("video-export-menu-btn").
-				Style(style.Height(28)).
-				OnClick(func() {
-					next := !exportSig.Peek()
-					st.mu.Lock()
-					st.ExportMenuOpen = next
-					st.mu.Unlock()
-					exportSig.Set(next)
-				})
-			exportPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
-			design.Popover(exportBtn, exportSig, design.PopoverOptions{Width: 420, Placement: &exportPlace}, func() {
+		exportBtn := design.ActionButtonWithIcon("download", locales.VideoExport(), design.ButtonPrimary, p).
+			Label("video-export-menu-btn").
+			Style(style.Height(28)).
+			OnClick(func() {
+				next := !exportSig.Peek()
+				st.mu.Lock()
+				st.ExportMenuOpen = next
+				st.mu.Unlock()
+				exportSig.Set(next)
+			})
+		exportPlace := myui.Placement{Side: myui.SideBottom, Align: style.End}
+		design.Popover(exportBtn, exportSig, design.PopoverOptions{Width: 420, Placement: &exportPlace}, func() {
+			myui.Dynamic(func() {
+				track()
 				renderVideoExportMenu(p, s, st, proj)
-			}, p)
+			})
+		}, p)
 
+		myui.Dynamic(func() {
+			track()
+			st.mu.Lock()
+			theaterMode := st.TheaterMode
+			inspectorOpen := st.InspectorOpen
+			st.mu.Unlock()
 			design.IconToggleButton("wbFit", 14, "Theater Mode (F)", theaterMode, p).
 				Label("video-toggle-theater").
 				OnClick(func() {
@@ -145,7 +157,13 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 					st.bump(s)
 				})
 		})
+	})
 
+	myui.Dynamic(func() {
+		track()
+		st.mu.Lock()
+		statusMsg := st.StatusMessage
+		st.mu.Unlock()
 		if statusMsg != "" {
 			design.NoticeStrip("check", statusMsg, locales.CommonDismiss(), design.TagToneOk, func() {
 				st.mu.Lock()
@@ -156,21 +174,40 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 		}
 	})
 
-	// Middle Studio Row: Optional Left File Drawer | Spacious Responsive Stage | Collapsible Right Inspector
-	myui.Row().
-		Label("video-studio-body").
-		Style(style.Grow(1), style.MinHeight(0), style.Width(style.Percent(100)), style.Overflow(style.Clip)).
-		Children(func() {
-			myui.Show(func() bool {
-				track()
-				st.mu.Lock()
-				open := st.LeftPaneOpen
-				st.mu.Unlock()
-				return open
-			}, func() {
-				renderVideoLeftPane(p, s, st, proj)
-			})
-
+	// Middle Studio 3-Pane Split: Collapsible Left File Drawer | Retained Stage | Collapsible Right Inspector
+	design.ThreePane(p, design.ThreePaneProps{
+		RootLabel:         "video-studio-body",
+		SidebarSplitLabel: "video-studio-left-split",
+		RightSplitLabel:   "video-studio-right-split",
+		SidebarWidth:      st.LeftPaneWidth,
+		RightPaneWidth:    st.InspectorWidth,
+		SidebarMinW:       180,
+		SidebarMaxW:       360,
+		SidebarResetW:     228,
+		RightMinW:         260,
+		RightMaxW:         520,
+		RightResetW:       316,
+		SidebarVisible: func() bool {
+			track()
+			st.mu.Lock()
+			open := st.LeftPaneOpen
+			st.mu.Unlock()
+			return open
+		},
+		RightPaneVisible: func() bool {
+			track()
+			st.mu.Lock()
+			open := st.InspectorOpen
+			st.mu.Unlock()
+			if winW := design.WindowWidthOf(winCtx); winW > 0 && winW < 1080 {
+				return false
+			}
+			return open
+		},
+		RenderSidebar: func() {
+			renderVideoLeftPane(p, s, st, proj)
+		},
+		RenderMainStage: func() {
 			myui.Column().
 				Label("video-stage-column").
 				Style(
@@ -181,94 +218,53 @@ func renderMotionStudioView(p design.Palette, s *shell.Shell, st *Page, proj *mo
 					style.Background(p.Page),
 				).
 				Children(func() {
-					myui.Dynamic(func() {
-						track()
-						st.mu.Lock()
-						playing := st.Playing
-						currentTime := st.CurrentTime
-						zoomMode := st.ZoomMode
-						showBoxes := st.ShowBoxes
-						showIDs := st.ShowIDs
-						showSafe := st.ShowSafe
-						selectedNodeID := st.SelectedNodeID
-						st.mu.Unlock()
-
-						renderStudioViewport(p, s, st, proj, playing, currentTime, zoomMode, showBoxes, showIDs, showSafe, selectedNodeID)
-					})
+					renderStudioViewport(p, s, st, proj)
 				})
-
-			myui.Show(func() bool {
+		},
+		RenderRightPane: func() {
+			myui.DynamicOn(func() string {
 				track()
 				st.mu.Lock()
-				open := st.InspectorOpen
-				st.mu.Unlock()
-				if winW := design.WindowWidthOf(winCtx); winW > 0 && winW < 1080 {
-					return false
+				tab := st.InspectorTab
+				if tab == "" {
+					tab = "inspector"
 				}
-				return open
-			}, func() {
-				myui.DynamicOn(func() string {
-					track()
-					st.mu.Lock()
-					tab := st.InspectorTab
-					if tab == "" {
-						tab = "inspector"
-					}
-					if tab != "inspector" {
-						tab = fmt.Sprintf("%s|%s|%d|%s|%d", tab, st.ActiveFile, len(st.ActiveScript), st.ExportDigest, len(st.ActivityLogs))
-					}
-					st.mu.Unlock()
-					return tab
-				}, func(_ string) {
-					st.mu.Lock()
-					activeFile := st.ActiveFile
-					if activeFile == "" {
-						activeFile = "project.tsx"
-					}
-					activeScript := st.ActiveScript
-					if activeScript == "" {
-						activeScript = proj.Script
-					}
-					inspectorTab := st.InspectorTab
-					selectedNodeID := st.SelectedNodeID
-					exportDigest := st.ExportDigest
-					exportBytes := st.ExportBytes
-					logs := make([]motionActivityEntry, len(st.ActivityLogs))
-					copy(logs, st.ActivityLogs)
-					st.mu.Unlock()
-					renderMotionInspectorPanel(p, s, st, proj, inspectorTab, selectedNodeID, activeFile, activeScript, exportDigest, exportBytes, logs)
-				})
+				if tab != "inspector" {
+					tab = fmt.Sprintf("%s|%s|%d|%s|%d", tab, st.ActiveFile, len(st.ActiveScript), st.ExportDigest, len(st.ActivityLogs))
+				}
+				st.mu.Unlock()
+				return tab
+			}, func(_ string) {
+				st.mu.Lock()
+				activeFile := st.ActiveFile
+				if activeFile == "" {
+					activeFile = "project.tsx"
+				}
+				activeScript := st.ActiveScript
+				if activeScript == "" {
+					activeScript = proj.Script
+				}
+				inspectorTab := st.InspectorTab
+				selectedNodeID := st.SelectedNodeID
+				exportDigest := st.ExportDigest
+				exportBytes := st.ExportBytes
+				logs := make([]motionActivityEntry, len(st.ActivityLogs))
+				copy(logs, st.ActivityLogs)
+				st.mu.Unlock()
+				renderMotionInspectorPanel(p, s, st, proj, inspectorTab, selectedNodeID, activeFile, activeScript, exportDigest, exportBytes, logs)
 			})
-		})
-
-	// Full-Width Bottom Transport Bar + Proportional Multi-Lane Canvas Timeline
-	myui.Dynamic(func() {
-		track()
-		st.mu.Lock()
-		playing := st.Playing
-		looping := st.Looping
-		muted := st.Muted
-		rate := st.PlaybackRate
-		currentTime := st.CurrentTime
-		tlZoom := st.TimelineZoom
-		tlScroll := st.TimelineScroll
-		zoomMode := st.ZoomMode
-		showBoxes := st.ShowBoxes
-		showIDs := st.ShowIDs
-		showSafe := st.ShowSafe
-		selectedKFID := st.SelectedKFID
-		st.mu.Unlock()
-
-		renderMotionTimelineBar(p, s, st, proj, currentTime, playing, looping, muted, rate, tlZoom, tlScroll, zoomMode, showBoxes, showIDs, showSafe, selectedKFID)
+		},
 	})
+
+	// Full-Width Bottom Transport Bar + Retained Multi-Lane Canvas Timeline
+	renderMotionTimelineBar(p, s, st, proj, track)
 }
 
 func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *motionCatalogEntry) {
 	myui.Column().
 		Label("video-left-pane").
 		Style(
-			style.Width(228),
-			style.NoShrink(true),
+			style.Width(style.Percent(100)),
 			style.Height(style.Percent(100)),
 			style.Background(p.Side),
 			style.BorderWidth(0, 1, 0, 0),
@@ -286,25 +282,19 @@ func renderVideoLeftPane(p design.Palette, s *shell.Shell, st *Page, proj *motio
 				).
 				Children(func() {
 					myui.Box().Style(style.Grow(1), style.MinWidth(0)).Children(func() {
-						inp := myui.TextInput(st.FileFilter).Placeholder(locales.VideoFilterFiles())
-						inp.Label("video-file-filter").Style(
-							style.Width(style.Percent(100)),
-							style.Height(26),
-							style.PaddingX(8),
-							style.Radius(6),
-							style.Background(p.Page),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
-							style.Font(design.DefaultTypography.Sans),
-							style.TextColor(p.Ink),
-						)
+						design.Input(st.FileFilter, design.InputOptions{
+							Label:       "video-file-filter",
+							LeadingIcon: "search",
+							Placeholder: locales.VideoFilterFiles(),
+							Size:        design.ControlSizeSM,
+						}, p).Style(style.Width(style.Percent(100)))
 					})
-					design.IconToggleButton("add", 13, locales.VideoNewScene(), false, p).
+					design.CompactIconButton("add", locales.VideoNewScene(), design.CompactToneDefault, p).
 						Label("video-new-scene-btn").
 						OnClick(func() {
 							st.addNewSceneFile(s, proj)
 						})
-					design.IconToggleButton("refresh", 13, locales.VideoReloadProject(), false, p).
+					design.CompactIconButton("refresh", locales.VideoReloadProject(), design.CompactToneDefault, p).
 						Label("video-reload-project").
 						OnClick(func() {
 							st.reloadProjectFiles(s, proj)
@@ -375,25 +365,10 @@ func renderVideoFileSection(
 			file := f
 			active := file.Path == activeFile
 			bg := style.Transparent
-			iconCol := p.Muted
 			weight := design.FontWeightRegular
 			if active {
 				bg = p.Selected
-				iconCol = p.Accent
 				weight = design.FontWeightMedium
-			}
-			iconName := "file"
-			switch file.Kind {
-			case "Manifest":
-				iconName = "settings"
-			case "Script":
-				iconName = "terminal"
-			case "Spec":
-				iconName = "play"
-			case "Audio":
-				iconName = "audio"
-			case "Asset":
-				iconName = "image"
 			}
 			myui.ButtonBase().
 				Label("video-file-"+file.Path).
@@ -412,10 +387,15 @@ func renderVideoFileSection(
 					st.selectProjectFile(s, proj, file)
 				}).
 				Children(func() {
-					design.Icon(iconName, 12.5, iconCol)
-					myui.Box().Style(style.Grow(1), style.MinWidth(0), style.Overflow(style.Clip)).Children(func() {
-						design.Text(design.TruncateRunes(file.Path, 20), design.RoleCode, p, style.FontWeight(weight), style.SingleLine(true))
-					})
+					design.FileIcon(file.Path, false, false, 12.5, p)
+					design.EllipsisText(file.Path,
+						style.Grow(1),
+						style.MinWidth(0),
+						style.Font(design.DefaultTypography.Mono),
+						style.FontSize(11.5),
+						style.FontWeight(weight),
+						style.TextColor(p.Ink),
+					)
 					design.Text(formatVideoBytes(file.Bytes), design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true), style.NoShrink(true))
 				})
 		}
@@ -427,48 +407,45 @@ func renderMotionTimelineBar(
 	s *shell.Shell,
 	st *Page,
 	proj *motionCatalogEntry,
-	currentTime float64,
-	playing bool,
-	looping bool,
-	muted bool,
-	rate float64,
-	tlZoom float64,
-	tlScroll float32,
-	zoomMode string,
-	showBoxes, showIDs, showSafe bool,
-	selectedKFID string,
+	track func(),
 ) {
-	st.mu.Lock()
-	keyframes := append([]motionKeyframeItem(nil), proj.Keyframes...)
-	showRemaining := st.ShowRemainingTime
-	inSecs, outSecs, hasWorkRange := st.workRangeLocked(math.Max(0.1, proj.DurationSecs))
-	st.mu.Unlock()
+	readState := func() TimelineLiveState {
+		st.mu.Lock()
+		keyframes := append([]motionKeyframeItem(nil), proj.Keyframes...)
+		inSecs, outSecs, hasWorkRange := st.workRangeLocked(math.Max(0.1, proj.DurationSecs))
+		sn := TimelineLiveState{
+			CurrentTime:   st.CurrentTime,
+			DurationSecs:  proj.DurationSecs,
+			FPS:           proj.FPS,
+			Playing:       st.Playing,
+			Looping:       st.Looping,
+			Muted:         st.Muted,
+			ShowRemaining: st.ShowRemainingTime,
+			PlaybackRate:  st.PlaybackRate,
+			TimelineZoom:  st.TimelineZoom,
+			ScrollOffset:  st.TimelineScroll,
+			ZoomMode:      st.ZoomMode,
+			ShowBoxes:     st.ShowBoxes,
+			ShowIDs:       st.ShowIDs,
+			ShowSafe:      st.ShowSafe,
+			SelectedKFID:  st.SelectedKFID,
+			Scenes:        proj.Scenes,
+			AudioTracks:   proj.AudioTracks,
+			Keyframes:     keyframes,
+			AspectW:       proj.Width,
+			AspectH:       proj.Height,
+			HasWorkRange:  hasWorkRange,
+			WorkInSecs:    inSecs,
+			WorkOutSecs:   outSecs,
+		}
+		st.mu.Unlock()
+		sn.Filmstrip = st.FilmstripTiles(proj)
+		return sn
+	}
 
 	TimelineBar(p, TimelineBarProps{
-		CurrentTime:   currentTime,
-		DurationSecs:  proj.DurationSecs,
-		FPS:           proj.FPS,
-		Playing:       playing,
-		Looping:       looping,
-		Muted:         muted,
-		ShowRemaining: showRemaining,
-		PlaybackRate:  rate,
-		TimelineZoom:  tlZoom,
-		ScrollOffset:  tlScroll,
-		ZoomMode:      zoomMode,
-		ShowBoxes:     showBoxes,
-		ShowIDs:       showIDs,
-		ShowSafe:      showSafe,
-		SelectedKFID:  selectedKFID,
-		Scenes:        proj.Scenes,
-		AudioTracks:   proj.AudioTracks,
-		Keyframes:     keyframes,
-		AspectW:       proj.Width,
-		AspectH:       proj.Height,
-		Filmstrip:     st.FilmstripTiles(proj),
-		HasWorkRange:  hasWorkRange,
-		WorkInSecs:    inSecs,
-		WorkOutSecs:   outSecs,
+		Track:     track,
+		ReadState: readState,
 		TimelineRef:   &st.timelineEl,
 		TimecodeRef:   &st.timecodeEl,
 		LivePlayhead:  st.LivePlayhead,
@@ -516,9 +493,11 @@ func renderMotionTimelineBar(
 			st.mu.Lock()
 			st.CurrentTime = 0
 			st.Playing = true
+			st.lastPlayTick = time.Now()
 			st.syncAudioLocked(proj)
 			st.mu.Unlock()
 			st.bump(s)
+			st.RepaintPlayhead()
 		},
 		OnStepFrame: func(delta int) {
 			st.seekRelativeFrames(s, proj, delta)
@@ -574,14 +553,15 @@ func renderMotionTimelineBar(
 		},
 		OnCycleZoomMode: func() {
 			modes := []string{"fit", "fill", "50%", "100%", "200%"}
+			st.mu.Lock()
+			curMode := st.ZoomMode
 			next := "fit"
 			for i, m := range modes {
-				if m == zoomMode {
+				if m == curMode {
 					next = modes[(i+1)%len(modes)]
 					break
 				}
 			}
-			st.mu.Lock()
 			st.ZoomMode = next
 			if next == "fit" || next == "fill" {
 				st.PanX = 0
@@ -589,24 +569,28 @@ func renderMotionTimelineBar(
 			}
 			st.mu.Unlock()
 			st.bump(s)
+			st.RepaintPlayhead()
 		},
 		OnToggleBoxes: func() {
 			st.mu.Lock()
 			st.ShowBoxes = !st.ShowBoxes
 			st.mu.Unlock()
 			st.bump(s)
+			st.RepaintPlayhead()
 		},
 		OnToggleIDs: func() {
 			st.mu.Lock()
 			st.ShowIDs = !st.ShowIDs
 			st.mu.Unlock()
 			st.bump(s)
+			st.RepaintPlayhead()
 		},
 		OnToggleSafe: func() {
 			st.mu.Lock()
 			st.ShowSafe = !st.ShowSafe
 			st.mu.Unlock()
 			st.bump(s)
+			st.RepaintPlayhead()
 		},
 		OnSelectScene: func(sc SceneTrack) {
 			st.seekTo(s, proj, sc.StartSecs)

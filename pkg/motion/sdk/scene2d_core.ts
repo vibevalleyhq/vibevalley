@@ -3,9 +3,9 @@ let __baking = false;
 let __now = 0;
 let __projectTime = 0;
 let __sceneTime = 0;
-let __fps = 60;
-let __stageW = 1920;
-let __stageH = 1080;
+let __fps = Number((globalThis as any).__vvStageFPS) || 60;
+let __stageW = Number((globalThis as any).__vvStageW) || 1920;
+let __stageH = Number((globalThis as any).__vvStageH) || 1080;
 
 export function baking(): boolean { return __baking; }
 export function now(): number { return __now; }

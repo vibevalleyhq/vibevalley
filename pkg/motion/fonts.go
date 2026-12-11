@@ -9,11 +9,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const defaultMotionFontsRoot = "/Users/lucasay/Workspace/Projects/project-hai-ai-studio/motion/Sources/MotionGraphics/Resources/Fonts"
-
 var (
 	motionBuiltinFontsOnce sync.Once
-	registeredFontFams    sync.Map // map[string]bool (lowercased family name)
+	registeredFontFams     sync.Map // map[string]bool (lowercased family name)
 )
 
 func markFontFamilyRegistered(family string) {
@@ -32,10 +30,19 @@ func isFontFamilyRegistered(family string) bool {
 }
 
 func motionFontsDir() string {
+	if dir := strings.TrimSpace(os.Getenv("VIBEVALLEY_MOTION_FONTS")); dir != "" {
+		return dir
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		cand := filepath.Join(home, "Movies", "VibeValley", "_fonts")
+		if info, serr := os.Stat(cand); serr == nil && info.IsDir() {
+			return cand
+		}
+	}
 	if root := strings.TrimSpace(os.Getenv("VIBEVALLEY_MOTION_ROOT")); root != "" {
 		return filepath.Join(root, "Sources", "MotionGraphics", "Resources", "Fonts")
 	}
-	return defaultMotionFontsRoot
+	return ""
 }
 
 // registerMotionBuiltinFonts loads Motion's 8 shipped .ttf fonts into mygo once so

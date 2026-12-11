@@ -2,14 +2,17 @@ package video
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"sync"
 
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/pkg/motion"
 	"vibevalley.dev/vibevalley/pkg/vfs"
 )
@@ -225,9 +228,62 @@ export default defineMotion({
 `, safeName, safeName)
 }
 
-// DiscoverMotionProjects scans configured external directories (plus VIBEVALLEY_MOTION_DIRS / VIBEVALLEY_FILM_DIRS)
-// for direct TSX/TS motion projects containing project.tsx / project.ts.
-func DiscoverMotionProjects(extraDirs ...string) []*motionCatalogEntry {
+type projectMetaJSON struct {
+	Shared struct {
+		Size []int `json:"size"`
+	} `json:"shared"`
+	Preview struct {
+		FPS    float64 `json:"fps"`
+		Poster float64 `json:"poster"`
+	} `json:"preview"`
+	Rendering struct {
+		FPS float64 `json:"fps"`
+	} `json:"rendering"`
+}
+
+func readProjectMetaDimensions(dir string) (w, h, fps int, poster float64) {
+	w, h, fps = 1920, 1080, 60
+	raw, err := os.ReadFile(filepath.Join(dir, "project.meta"))
+	if err != nil || len(raw) == 0 {
+		return w, h, fps, 0
+	}
+	var m projectMetaJSON
+	if json.Unmarshal(raw, &m) != nil {
+		return w, h, fps, 0
+	}
+	if len(m.Shared.Size) >= 2 && m.Shared.Size[0] > 0 && m.Shared.Size[1] > 0 {
+		w, h = m.Shared.Size[0], m.Shared.Size[1]
+	}
+	if m.Preview.FPS > 0 {
+		fps = max(1, int(math.Round(m.Preview.FPS)))
+	} else if m.Rendering.FPS > 0 {
+		fps = max(1, int(math.Round(m.Rendering.FPS)))
+	}
+	if m.Preview.Poster > 0 {
+		poster = m.Preview.Poster
+	}
+	return w, h, fps, poster
+}
+
+func projectEntryModUnix(absDir, entryFile string) int64 {
+	var modUnix int64
+	if absDir == "" {
+		return 0
+	}
+	if entryFile != "" {
+		if info, err := os.Stat(filepath.Join(absDir, entryFile)); err == nil {
+			modUnix = info.ModTime().Unix()
+		}
+	}
+	if info, err := os.Stat(filepath.Join(absDir, "project.meta")); err == nil {
+		if u := info.ModTime().Unix(); u > modUnix {
+			modUnix = u
+		}
+	}
+	return modUnix
+}
+
+func collectMotionCandidateDirs(extraDirs ...string) []string {
 	var roots []string
 	for _, envName := range []string{"VIBEVALLEY_MOTION_DIRS", "VIBEVALLEY_FILM_DIRS"} {
 		if env := strings.TrimSpace(os.Getenv(envName)); env != "" {
@@ -256,8 +312,8 @@ func DiscoverMotionProjects(extraDirs ...string) []*motionCatalogEntry {
 	}
 
 	seen := make(map[string]struct{})
-	var out []*motionCatalogEntry
-	tryLoad := func(projDir string) {
+	var candidates []string
+	addCand := func(projDir string) {
 		abs, err := filepath.Abs(projDir)
 		if err != nil {
 			abs = projDir
@@ -268,25 +324,126 @@ func DiscoverMotionProjects(extraDirs ...string) []*motionCatalogEntry {
 		if motion.FindEntryFile(abs) == "" {
 			return
 		}
-		mp, merr := motion.OpenProject(abs)
-		if merr != nil {
-			return
-		}
 		seen[abs] = struct{}{}
-		out = append(out, catalogEntryFromMotion(mp))
+		candidates = append(candidates, abs)
 	}
 
 	for _, root := range roots {
-		tryLoad(root)
+		addCand(root)
 		entries, err := os.ReadDir(root)
 		if err != nil {
 			continue
 		}
 		for _, de := range entries {
 			if de.IsDir() {
-				tryLoad(filepath.Join(root, de.Name()))
+				addCand(filepath.Join(root, de.Name()))
 			}
 		}
+	}
+	return candidates
+}
+
+// DiscoverMotionProjectsFast scans motion project directories in <2ms using only directory
+// entries, project.meta, and on-disk metadata cache—without booting JS VMs or compiling TSX.
+// Individual projects are lazily compiled on demand when opened, hovered, or on cold poster miss.
+func DiscoverMotionProjectsFast(extraDirs ...string) []*motionCatalogEntry {
+	candidates := collectMotionCandidateDirs(extraDirs...)
+	out := make([]*motionCatalogEntry, 0, len(candidates))
+	for _, abs := range candidates {
+		entryFile := motion.FindEntryFile(abs)
+		if entryFile == "" {
+			continue
+		}
+		baseName := filepath.Base(abs)
+		if baseName == "" || baseName == "." || baseName == "/" {
+			baseName = "Untitled Motion"
+		}
+		modUnix := projectEntryModUnix(abs, entryFile)
+		w, h, fps, metaPoster := readProjectMetaDimensions(abs)
+		name := baseName
+		dur := 0.0
+		posterTime := 1.0
+		if metaPoster > 0 {
+			posterTime = metaPoster
+		}
+		if meta, ok := readCachedProjectMeta(abs, modUnix); ok {
+			if strings.TrimSpace(meta.Title) != "" && meta.Title != "Untitled Motion" {
+				name = meta.Title
+			}
+			if meta.Width > 0 && meta.Height > 0 {
+				w, h = meta.Width, meta.Height
+			}
+			if meta.FPS > 0 {
+				fps = meta.FPS
+			}
+			if meta.DurationSecs > 0 {
+				dur = meta.DurationSecs
+			}
+			if meta.PosterTime > 0 {
+				posterTime = meta.PosterTime
+			}
+		}
+		cw, ch := Canonical1080pCanvas(w, h)
+		out = append(out, &motionCatalogEntry{
+			ID:           "tsx-" + slugifyProjectName(baseName),
+			Name:         name,
+			Root:         abs,
+			EntryFile:    entryFile,
+			Blurb:        fmt.Sprintf("1080p Canvas (%d×%d) · 4K Direct TSX · %dfps", cw, ch, fps),
+			Aspect:       AspectLabel(cw, ch),
+			ModifiedUnix: modUnix,
+			Width:        cw,
+			Height:       ch,
+			RenderWidth:  cw * 2,
+			RenderHeight: ch * 2,
+			FPS:          fps,
+			DurationSecs: dur,
+			PosterTime:   posterTime,
+		})
+	}
+	slices.SortFunc(out, func(a, b *motionCatalogEntry) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return out
+}
+
+// DiscoverMotionProjects scans configured external directories (plus VIBEVALLEY_MOTION_DIRS / VIBEVALLEY_FILM_DIRS)
+// and eagerly compiles each valid TSX/TS motion project via motion.OpenProject.
+func DiscoverMotionProjects(extraDirs ...string) []*motionCatalogEntry {
+	candidates := collectMotionCandidateDirs(extraDirs...)
+
+	var out []*motionCatalogEntry
+	if len(candidates) <= 2 {
+		for _, abs := range candidates {
+			if mp, merr := motion.OpenProject(abs); merr == nil {
+				out = append(out, catalogEntryFromMotion(mp))
+			}
+		}
+	} else {
+		workers := min(6, max(1, runtime.GOMAXPROCS(0)))
+		ch := make(chan string, len(candidates))
+		for _, abs := range candidates {
+			ch <- abs
+		}
+		close(ch)
+		var outMu sync.Mutex
+		var wg sync.WaitGroup
+		tg := kitcore.NewTaskGroup(context.Background())
+		for i := range workers {
+			wg.Add(1)
+			tg.Go(fmt.Sprintf("discover-motion-%d", i), func(_ context.Context) {
+				defer wg.Done()
+				for abs := range ch {
+					if mp, merr := motion.OpenProject(abs); merr == nil {
+						entry := catalogEntryFromMotion(mp)
+						outMu.Lock()
+						out = append(out, entry)
+						outMu.Unlock()
+					}
+				}
+			})
+		}
+		wg.Wait()
 	}
 	slices.SortFunc(out, func(a, b *motionCatalogEntry) int {
 		return strings.Compare(a.Name, b.Name)

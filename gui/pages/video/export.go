@@ -444,21 +444,18 @@ func renderVideoExportMenu(p design.Palette, s *shell.Shell, st *Page, proj *mot
 		})
 		if ux.AdvancedOpen {
 			myui.Row().Label("video-advanced-encoding-panel").Style(style.Width(style.Percent(100)), style.Padding(8, 10), style.Gap(12), style.Wrap(true), style.Align(style.Center), style.Radius(design.DefaultRadii.MD), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).Children(func() {
-				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
+				myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
 					design.Text("Codec", design.RoleCode, p, style.TextColor(p.Faint))
-					for _, c := range []string{"H.264", "HEVC", "ProRes"} {
-						codec := c
-						kind := design.ButtonGhost
-						if ux.Codec == codec {
-							kind = design.ButtonSecondary
-						}
-						design.ActionButton(codec, kind, p).Label("video-codec-"+strings.ToLower(strings.ReplaceAll(codec, ".", ""))).Style(style.Height(22), style.PaddingX(6)).OnClick(func() {
-							st.mu.Lock()
-							st.uxLocked().Codec = codec
-							st.mu.Unlock()
-							st.bump(s)
-						})
-					}
+					design.SegmentedControl([]design.SegmentedOption{
+						{ID: "H.264", Label: "H.264", TestLabel: "video-codec-h264"},
+						{ID: "HEVC", Label: "HEVC", TestLabel: "video-codec-hevc"},
+						{ID: "ProRes", Label: "ProRes", TestLabel: "video-codec-prores"},
+					}, ux.Codec, func(codec string) {
+						st.mu.Lock()
+						st.uxLocked().Codec = codec
+						st.mu.Unlock()
+						st.bump(s)
+					}, p)
 				})
 				myui.Row().Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 					myui.Textf("CRF %d", ux.CRF).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(11), style.TextColor(p.Ink))

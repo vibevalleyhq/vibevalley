@@ -108,6 +108,8 @@ const envDTSContent = `declare module "vv:motion" {
   };
   export const geo: Record<string, (...args: any[]) => any>;
   export const mat: Record<string, (...args: any[]) => any>;
+  export const gpu: Record<string, (...args: any[]) => any>;
+  export function createLayer(w: number, h: number, fn: (p: any) => void): any;
   export function Box(props?: any, ...children: any[]): any;
   export function Text(props?: any, ...children: any[]): any;
   export function Vector(props?: any, ...children: any[]): any;

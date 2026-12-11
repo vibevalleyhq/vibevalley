@@ -62,9 +62,17 @@ export function radial(x0: number, y0: number, r0OrR: number, x1OrStops?: any, y
   return new Gradient("radial", x0, y0, x0, y0, 0, r0OrR, st);
 }
 
+function isGradientLike(p: any): boolean {
+  return !!(p && typeof p === "object" && (p instanceof Gradient || typeof p.toDTO === "function"));
+}
+
+function isLayerLike(s: any): boolean {
+  return !!(s && typeof s === "object" && (s instanceof Layer || (typeof s.width === "number" && Array.isArray(s.cmds))));
+}
+
 function encodePaint(p: any): any {
   if (!p) return null;
-  if (p instanceof Gradient) return p.toDTO();
+  if (isGradientLike(p)) return p.toDTO();
   if (typeof p === "string") return { kind: "color", color: p };
   if (typeof p.css === "function") return { kind: "color", color: p.css() };
   if (typeof p === "object" && p.kind) return p;
@@ -499,7 +507,7 @@ export class Draw {
 
   fill(shape: Path, fill: any): void {
     if (!shape || !fill) return;
-    const isObj = typeof fill === "object" && !(fill instanceof Gradient) && typeof fill.css !== "function";
+    const isObj = typeof fill === "object" && !isGradientLike(fill) && typeof fill.css !== "function";
     if (isObj && fill.alpha !== undefined && Number(fill.alpha) <= 0.002) return;
     const paint = encodePaint(isObj ? fill.color : fill);
     if (!paint) return;
@@ -588,7 +596,7 @@ export class Draw {
       this._cur().push({ op: "video", imgSrc: src.src, videoTime: Number(src._t ?? 0), dx: x, dy: y, dw: Number(place?.w ?? src.width ?? 0), dh: Number(place?.h ?? src.height ?? 0), alpha: alpha < 1 ? alpha : undefined, blend });
       return;
     }
-    if (src instanceof Layer) {
+    if (isLayerLike(src)) {
       const w = Number(place?.w ?? src.width), h = Number(place?.h ?? src.height);
       const sx = src.width > 0 ? w / src.width : 1, sy = src.height > 0 ? h / src.height : 1;
       this._cur().push({ op: "group", group: { x, y, sx, sy, hasScale: sx !== 1 || sy !== 1, alpha, hasAlpha: alpha < 1, blend }, children: src.cmds });

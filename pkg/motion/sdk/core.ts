@@ -32,6 +32,7 @@ import {
 } from "vv:motion/_scene2d";
 import {
   Draw,
+  layer as drawLayer,
   svgPath,
   discBatch as createDiscBatch,
   lineBatch as createLineBatch,
@@ -39,25 +40,54 @@ import {
 } from "vv:motion/_painter2d";
 import {
   Scene3D,
+  Vec3 as S3DVec3,
   Group as S3DGroup,
   Mesh as S3DMesh,
+  Sprite as S3DSprite,
   box as s3dBox,
   sphere as s3dSphere,
   cylinder as s3dCylinder,
   torus as s3dTorus,
   plane as s3dPlane,
   circle as s3dCircle,
+  tube as s3dTube,
+  extrude as s3dExtrude,
+  outline as s3dOutline,
   physical as s3dPhysical,
   basic as s3dBasic,
+  spriteMaterial as s3dSpriteMat,
+  shadowMaterial as s3dShadowMat,
+  texture as s3dTexture,
   DirectionalLight,
   HemisphereLight,
   PointLight,
   Sky as S3DSky,
   Dust as S3DDust,
 } from "vv:motion/_world3d";
-import { pass as gpuPass, target as gpuTarget } from "vv:motion/_gpu";
+import * as _gpu from "vv:motion/_gpu";
 
 export { useTime, svgPath, createDiscBatch, createLineBatch };
+
+export function createLayer(w: number, h: number, fn: (p: any) => void) {
+  return drawLayer(w, h, (d: any) => fn(wrapPainter2D(d, w, h)));
+}
+
+export const gpu = {
+  target: _gpu.target,
+  pass: _gpu.pass,
+  mesh: _gpu.mesh,
+  texture: _gpu.texture,
+  postChain: _gpu.postChain,
+  buffer: _gpu.buffer,
+  adaptive: _gpu.adaptive,
+  adaptivePhase: _gpu.adaptivePhase,
+  adaptiveFrames: _gpu.adaptiveFrames,
+  lookAt: _gpu.lookAt,
+  perspective: _gpu.perspective,
+  cross: _gpu.cross,
+  unit: _gpu.unit,
+  linearColor: _gpu.linearColor,
+};
 
 export function useStage(): { width: number; height: number; fps: number; projectTime: number; baking: boolean; now: number } {
   const [width, height] = scenePictureSize();
@@ -570,42 +600,48 @@ export function Audio(props: any = {}) {
 }
 (Audio as any).__vvBuilder = true;
 
-// Minimal 6-method Painter2D wrapper over Draw
+// Painter2D wrapper over Draw: preserves ergonomic 6-method API (fill/stroke/text/image/batch/scope)
+// while keeping all underlying Draw methods (layer/target/shader/scene3d/paper/cel/glyphs/video) accessible.
 function wrapPainter2D(d: any, w: number, h: number) {
-  return {
-    width: w,
-    height: h,
-    fill(pathOrSpec: any, paint: any, opts?: any) {
-      if (opts && typeof opts === "object") d.fill(pathOrSpec, Object.assign({ color: paint }, opts));
-      else d.fill(pathOrSpec, paint);
-    },
-    stroke(pathOrSpec: any, paint: any, opts?: any) {
-      if (typeof paint === "object" && paint !== null && paint.color !== undefined) {
-        d.stroke(pathOrSpec, paint);
-      } else {
-        const line = Object.assign({ color: paint, width: opts?.width ?? opts?.lineWidth ?? 2 }, opts || {});
-        d.stroke(pathOrSpec, line);
-      }
-    },
-    text(str: string, x: number, y: number, opts?: any) {
-      const st = Object.assign({ color: opts?.color ?? opts?.fill ?? "#FFFFFF" }, opts || {});
-      d.text(str, x, y, st);
-    },
-    image(...args: any[]) {
-      (d.image as any)(...args);
-    },
-    batch(items: any, opts?: any) {
-      if (items && items.__vvDiscBatch) d.discs(items, opts);
-      else if (items && items.__vvLineBatch) d.lines(items, opts);
-    },
-    scope(opts: any, fn: () => void) {
-      d.layer(opts, fn);
-    },
+  if (d && d.__vvPainter2D) return d;
+  const origFill = d.fill.bind(d);
+  const origStroke = d.stroke.bind(d);
+  const origText = d.text.bind(d);
+  d.__vvPainter2D = true;
+  d.width = w;
+  d.height = h;
+  d.fill = (pathOrSpec: any, paint: any, opts?: any) => {
+    if (opts && typeof opts === "object") return origFill(pathOrSpec, Object.assign({ color: paint }, opts));
+    return origFill(pathOrSpec, paint);
   };
+  d.stroke = (pathOrSpec: any, paint: any, opts?: any) => {
+    if (typeof paint === "object" && paint !== null && (paint.color !== undefined || paint.paint !== undefined || paint.width !== undefined)) {
+      return origStroke(pathOrSpec, paint);
+    }
+    const line = Object.assign({ color: paint, width: opts?.width ?? opts?.lineWidth ?? 2 }, opts || {});
+    return origStroke(pathOrSpec, line);
+  };
+  d.text = (str: string, x: number, y: number, opts?: any) => {
+    const st = opts && typeof opts === "object" && opts.color === undefined && opts.fill !== undefined
+      ? Object.assign({ color: opts.fill }, opts)
+      : (opts || { color: "#FFFFFF" });
+    return origText(str, x, y, st);
+  };
+  d.batch = (items: any, opts?: any) => {
+    if (items && items.__vvDiscBatch) d.discs(items, opts);
+    else if (items && items.__vvLineBatch) d.lines(items, opts);
+  };
+  d.scope = (opts: any, fn: () => void) => d.layer(opts, fn);
+  return d;
 }
 
 export function Canvas(props: any = {}) {
   const out = mapBoxProps(props, []);
+  if (props.source) {
+    out.source = props.source;
+    if (typeof props.draw === "function") out.draw = props.draw;
+    return new SceneCanvas(out);
+  }
   const drawCb = props.draw;
   delete out.draw;
   if (typeof props.drawOps === "function") {
@@ -658,10 +694,10 @@ export function Shader(props: any = {}) {
             schema[k] = "float";
           }
         }
-        passObj = gpuPass({ source: msl, uniforms: schema });
+        passObj = _gpu.pass({ source: msl, uniforms: schema });
       }
       if (!tgtObj || lastW !== tw || lastH !== th) {
-        tgtObj = gpuTarget(tw, th, { format: "display" });
+        tgtObj = _gpu.target(tw, th, { format: "display" });
         lastW = tw;
         lastH = th;
       }
@@ -678,16 +714,32 @@ export function Shader(props: any = {}) {
 // ---- Declarative <World3D> JSX Subtree ----
 export const geo = {
   box: (w = 1, h = 1, d = 1) => s3dBox(w, h, d),
-  sphere: (r = 0.5, seg = 24) => s3dSphere(r, seg, Math.max(8, Math.round(seg * 0.75))),
+  sphere: (r = 0.5, seg = 24, hs?: number) => s3dSphere(r, seg, hs ?? Math.max(8, Math.round(seg * 0.75))),
   cylinder: (rt = 0.5, rb = 0.5, h = 1, seg = 24) => s3dCylinder(rt, rb, h, seg),
   torus: (r = 0.5, tube = 0.16, radSeg = 16, tubSeg = 32) => s3dTorus(r, tube, radSeg, tubSeg),
   plane: (w = 2, h = 2) => s3dPlane(w, h),
   circle: (r = 0.5, seg = 24) => s3dCircle(r, seg),
+  tube: (pts: any, opts?: any) => s3dTube(pts, opts),
+  extrude: (pts: any, opts?: any) => s3dExtrude(pts, opts),
+  outline: (d: string, divisions?: number) => s3dOutline(d, divisions),
+  vec3: (x = 0, y = 0, z = 0) => new S3DVec3(x, y, z),
+  scene3d: (opts?: any) => new Scene3D(opts),
+  group: () => new S3DGroup(),
+  mesh: (g: any, m: any) => new S3DMesh(g, m),
+  sprite: (m: any) => new S3DSprite(m),
+  directionalLight: (c?: any, i?: number) => new DirectionalLight(c, i),
+  hemisphereLight: (sky?: any, gnd?: any, i?: number) => new HemisphereLight(sky, gnd, i),
+  pointLight: (c?: any, i?: number, d?: number, decay?: number) => new PointLight(c, i, d, decay),
+  sky: (opts?: any) => new S3DSky(opts),
+  dust: (opts?: any) => new S3DDust(opts),
 };
 
 export const mat = {
   physical: (opts: any = {}) => s3dPhysical(opts),
   basic: (opts: any = {}) => s3dBasic(opts),
+  sprite: (opts: any = {}) => s3dSpriteMat(opts),
+  shadow: (opts: any = {}) => s3dShadowMat(opts),
+  texture: (src: any) => s3dTexture(src),
 };
 
 function rv(v: any): any { return typeof v === "function" ? v() : v; }
@@ -781,6 +833,7 @@ export function World3D(props: any = {}, ...children: any[]) {
         if (typeof cam.fov === "number") sc.camera.fov = cam.fov;
       }
       for (const ch3 of kids) mount3DNode(sc, ch3);
+      if (typeof props.setup === "function") props.setup(sc, useTime());
       return [{ op: "scene3d", scene3d: sc._toSpec(cw, ch), dx: 0, dy: 0, dw: cw, dh: ch }];
     },
   }));
@@ -803,9 +856,10 @@ export function scene(id: string, optsOrFn: any, maybeFn?: any) {
 }
 
 export function defineMotion(cfg: any = {}) {
-  const width = Number(cfg.width) || 1920;
-  const height = Number(cfg.height) || 1080;
-  const fps = Number(cfg.fps) || 60;
+  const [metaW, metaH] = scenePictureSize();
+  const width = Number(cfg.width) || metaW || 1920;
+  const height = Number(cfg.height) || metaH || 1080;
+  const fps = Number(cfg.fps) || sceneFps() || 60;
   const background = cfg.background || "#0B0F17";
 
   const rawScenes = Array.isArray(cfg.scenes) && cfg.scenes.length > 0
@@ -851,7 +905,7 @@ export function defineMotion(cfg: any = {}) {
   });
 
   return makeReactiveProject({
-    title: cfg.title || cfg.name || "motion",
+    title: cfg.title || cfg.name || "",
     blurb: cfg.blurb,
     width,
     height,

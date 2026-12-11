@@ -64,13 +64,18 @@ func TestEvery5sFilmParity(t *testing.T) {
 
 func resolveParityProjects(spec string) ([]string, error) {
 	if strings.EqualFold(spec, "ALL") {
-		entries, err := os.ReadDir(defaultMotionTSXRoot())
+		root := defaultMotionTSXRoot()
+		entries, err := os.ReadDir(root)
 		if err != nil {
 			return nil, err
 		}
 		var names []string
 		for _, e := range entries {
-			if e.IsDir() && strings.HasSuffix(e.Name(), "-tsx") {
+			if !e.IsDir() {
+				continue
+			}
+			dir := filepath.Join(root, e.Name())
+			if motion.FindEntryFile(dir) != "" {
 				names = append(names, strings.TrimSuffix(e.Name(), "-tsx"))
 			}
 		}
@@ -120,7 +125,11 @@ func paritySampleTimestamps(duration float64) []float64 {
 
 func runEvery5sProjectParity(t *testing.T, name, refDir, outDir string, minSSIMGate float64) {
 	t.Helper()
-	tsxDir := filepath.Join(defaultMotionTSXRoot(), name+"-tsx")
+	root := defaultMotionTSXRoot()
+	tsxDir := filepath.Join(root, name)
+	if motion.FindEntryFile(tsxDir) == "" {
+		tsxDir = filepath.Join(root, name+"-tsx")
+	}
 	proj, err := motion.OpenProject(tsxDir)
 	if err != nil {
 		t.Fatalf("OpenProject(%s): %v", tsxDir, err)

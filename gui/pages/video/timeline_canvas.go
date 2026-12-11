@@ -125,12 +125,8 @@ func voiceWaveColor(dark bool) style.Color {
 }
 
 func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) {
-	dur := math.Max(1.0, props.DurationSecs)
-	tlZoom := props.TimelineZoom
-	if tlZoom < 1.0 {
-		tlZoom = 1.0
-	}
-	hasAudio := len(props.AudioTracks) > 0
+	initSnap := props.liveSnapshot()
+	hasAudio := len(initSnap.AudioTracks) > 0
 	canvasH := float32(108)
 	if hasAudio {
 		canvasH = 152
@@ -151,10 +147,14 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 		if props.LivePlayhead != nil {
 			return props.LivePlayhead()
 		}
-		return props.CurrentTime, props.ScrollOffset, props.Playing
+		sn := props.liveSnapshot()
+		return sn.CurrentTime, sn.ScrollOffset, sn.Playing
 	}
 
-	trackMetrics := func(r myui.Rect, scrollIn float32) (shown, span, maxScroll, scroll float32) {
+	trackMetrics := func(r myui.Rect, scrollIn float32, tlZoom float64) (shown, span, maxScroll, scroll float32) {
+		if tlZoom < 1.0 {
+			tlZoom = 1.0
+		}
 		shown = max(float32(1), r.W-tlGutterLeft-tlMarginRight)
 		span = shown * float32(tlZoom)
 		maxScroll = max(float32(0), span-shown)
@@ -170,16 +170,18 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 		if cb == nil {
 			return
 		}
+		sn := props.liveSnapshot()
+		dur := math.Max(1.0, sn.DurationSecs)
 		r := lastRect
 		if r.W <= tlGutterLeft+tlMarginRight {
 			r = myui.Rect{W: 900, H: canvasH}
 		}
 		_, scrollIn, _ := liveState()
-		_, span, _, scroll := trackMetrics(r, scrollIn)
+		_, span, _, scroll := trackMetrics(r, scrollIn, sn.TimelineZoom)
 		ratio := math.Max(0, math.Min(1, float64(localX-tlGutterLeft+scroll)/float64(max(float32(1), span))))
 		t := ratio * dur
 		if snap {
-			if st, ok := SnapTimelineSecs(t, props.Scenes, props.Keyframes, dur, float64(span), tlSnapThreshPt); ok {
+			if st, ok := SnapTimelineSecs(t, sn.Scenes, sn.Keyframes, dur, float64(span), tlSnapThreshPt); ok {
 				t = st
 			}
 		}
@@ -201,8 +203,11 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 			if lastRect.W <= tlGutterLeft+tlMarginRight {
 				return false
 			}
+			sn := props.liveSnapshot()
+			dur := math.Max(1.0, sn.DurationSecs)
+			tlZoom := max(1.0, sn.TimelineZoom)
 			_, scrollIn, _ := liveState()
-			shown, span, maxScroll, scroll := trackMetrics(lastRect, scrollIn)
+			shown, span, maxScroll, scroll := trackMetrics(lastRect, scrollIn, tlZoom)
 			if ev.Mods&(myui.Cmd|myui.Ctrl) != 0 && props.OnWheelZoom != nil && ev.DY != 0 {
 				cursorX := ev.X
 				if cursorX < tlGutterLeft {
@@ -235,13 +240,15 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 			return true
 		}).
 		OnPointer(func(ev myui.PointerEvent) {
+			sn := props.liveSnapshot()
+			dur := math.Max(1.0, sn.DurationSecs)
 			switch ev.Kind {
 			case myui.PointerMove:
 				hovering = true
 				hoverX = ev.X
 				if (draggingIn || draggingOut) && ev.Button == 0 {
 					_, scrollIn, _ := liveState()
-					_, span, _, scroll := trackMetrics(lastRect, scrollIn)
+					_, span, _, scroll := trackMetrics(lastRect, scrollIn, sn.TimelineZoom)
 					ratio := math.Max(0, math.Min(1, float64(ev.X-tlGutterLeft+scroll)/float64(max(float32(1), span))))
 					t := ratio * dur
 					if draggingIn && props.OnDragWorkIn != nil {
@@ -264,11 +271,11 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 					return
 				}
 				// Drag In/Out work-area bracket handles on the ruler.
-				if props.HasWorkRange && ev.Y <= tlRulerBaseY+4 {
+				if sn.HasWorkRange && ev.Y <= tlRulerBaseY+4 {
 					_, scrollIn, _ := liveState()
-					_, span, _, scroll := trackMetrics(lastRect, scrollIn)
-					inX := tlGutterLeft - scroll + float32(math.Max(0, math.Min(1, props.WorkInSecs/dur)))*span
-					outX := tlGutterLeft - scroll + float32(math.Max(0, math.Min(1, props.WorkOutSecs/dur)))*span
+					_, span, _, scroll := trackMetrics(lastRect, scrollIn, sn.TimelineZoom)
+					inX := tlGutterLeft - scroll + float32(math.Max(0, math.Min(1, sn.WorkInSecs/dur)))*span
+					outX := tlGutterLeft - scroll + float32(math.Max(0, math.Min(1, sn.WorkOutSecs/dur)))*span
 					if math.Abs(float64(ev.X-inX)) <= 8 && props.OnDragWorkIn != nil {
 						draggingIn = true
 						return
@@ -279,10 +286,10 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 					}
 				}
 				// Click in cues lane near a keyframe selects it.
-				if ev.Y >= tlCuesY-4 && ev.Y <= tlCuesY+tlCuesH+4 && len(props.Keyframes) > 0 && props.OnSelectKeyframe != nil {
+				if ev.Y >= tlCuesY-4 && ev.Y <= tlCuesY+tlCuesH+4 && len(sn.Keyframes) > 0 && props.OnSelectKeyframe != nil {
 					_, scrollIn, _ := liveState()
-					_, span, _, scroll := trackMetrics(lastRect, scrollIn)
-					for _, kf := range props.Keyframes {
+					_, span, _, scroll := trackMetrics(lastRect, scrollIn, sn.TimelineZoom)
+					for _, kf := range sn.Keyframes {
 						kx := tlGutterLeft - scroll + float32(kf.TimeSecs/dur)*span
 						if math.Abs(float64(ev.X-kx)) <= 8 {
 							props.OnSelectKeyframe(kf)
@@ -317,8 +324,11 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 		}).
 		Draw(func(painter *myui.Painter, r myui.Rect) {
 			lastRect = r
+			sn := props.liveSnapshot()
+			dur := math.Max(1.0, sn.DurationSecs)
+			tlZoom := max(1.0, sn.TimelineZoom)
 			curTime, scrollIn, livePlaying := liveState()
-			shown, span, maxScroll, scroll := trackMetrics(r, scrollIn)
+			shown, span, maxScroll, scroll := trackMetrics(r, scrollIn, tlZoom)
 			visLeft := r.X + tlGutterLeft
 			visRight := r.X + r.W
 			trackX0 := visLeft - scroll
@@ -334,7 +344,7 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				trackX0 = visLeft - scroll
 				playX = xOf(curTime)
 			}
-			rows, nRows := PackSceneRows(props.Scenes)
+			rows, nRows := PackSceneRows(sn.Scenes)
 
 			painter.Fill(r, p.Page, 0)
 
@@ -395,11 +405,11 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				// 2. Picture / Filmstrip Lane (Real rendered filmstrip tiles when available)
 				picLane := myui.Rect{X: trackX0, Y: r.Y + tlPictureY, W: span, H: tlPictureH}
 				painter.Fill(picLane, p.Side, 5)
-				if len(props.Filmstrip) > 0 {
+				if len(sn.Filmstrip) > 0 {
 					painter.Clip(picLane, 5, func() {
-						nTiles := len(props.Filmstrip)
+						nTiles := len(sn.Filmstrip)
 						tw := span / float32(nTiles)
-						for i, bm := range props.Filmstrip {
+						for i, bm := range sn.Filmstrip {
 							if bm == nil {
 								continue
 							}
@@ -430,9 +440,9 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				painter.Border(picLane, p.Line, 1, 5)
 
 				// 2b. In/Out Work-Area Range Brackets & Dimmed Outside Curtains
-				if props.HasWorkRange {
-					inX := xOf(props.WorkInSecs)
-					outX := xOf(props.WorkOutSecs)
+				if sn.HasWorkRange {
+					inX := xOf(sn.WorkInSecs)
+					outX := xOf(sn.WorkOutSecs)
 					if inX > trackX0 {
 						painter.Fill(myui.Rect{X: trackX0, Y: r.Y + tlPictureY, W: max(float32(0), inX-trackX0), H: tlPictureH}, p.Page.Alpha(0.55), 0)
 					}
@@ -449,7 +459,7 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				}
 
 				// 3. Proportional Packed Scenes Lane
-				for k, sc := range props.Scenes {
+				for k, sc := range sn.Scenes {
 					a := xOf(sc.StartSecs)
 					b := xOf(sc.StartSecs + sc.DurationSecs)
 					if b < visLeft-4 || a > visRight+4 {
@@ -463,7 +473,7 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 					if nRows == 1 {
 						bh = tlScenesH
 					}
-					active := curTime >= sc.StartSecs-0.02 && (curTime < sc.StartSecs+sc.DurationSecs || k == len(props.Scenes)-1)
+					active := curTime >= sc.StartSecs-0.02 && (curTime < sc.StartSecs+sc.DurationSecs || k == len(sn.Scenes)-1)
 					fillCol := p.Ink.Alpha(0.045)
 					borderCol := p.Line
 					barCol := p.Ink.Alpha(0.22)
@@ -492,14 +502,14 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				// 4. Cues / Keyframes Lane
 				cueLane := myui.Rect{X: trackX0, Y: r.Y + tlCuesY + 5, W: span, H: 4}
 				painter.Fill(cueLane, p.Ink.Alpha(0.04), 2)
-				for _, kf := range props.Keyframes {
+				for _, kf := range sn.Keyframes {
 					kx := xOf(kf.TimeSecs)
 					if kx < visLeft-8 || kx > visRight+8 {
 						continue
 					}
 					ky := r.Y + tlCuesY + tlCuesH*0.5
 					col := p.WarnInk
-					if kf.ID == props.SelectedKFID {
+					if kf.ID == sn.SelectedKFID {
 						col = p.Accent
 					}
 					var dia myui.Path
@@ -512,8 +522,8 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				}
 
 				// 5. Mirrored -48dB..0dB Audio Waveform Lane
-				if hasAudio {
-					aud := props.AudioTracks[0]
+				if hasAudio && len(sn.AudioTracks) > 0 {
+					aud := sn.AudioTracks[0]
 					audRect := myui.Rect{X: trackX0, Y: r.Y + tlAudioY, W: span, H: tlAudioH}
 					painter.Fill(audRect, p.Side, 6)
 					painter.Border(audRect, p.Line, 1, 6)
@@ -560,9 +570,9 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 				if hovering && hoverX >= 0 && hoverDrawX >= visLeft && hoverDrawX <= visRight {
 					painter.Line(hoverDrawX, r.Y+tlRulerBaseY, hoverDrawX, r.Y+r.H-2, 1, p.Ink.Alpha(0.26))
 					ht := math.Max(0, math.Min(1, float64(hoverDrawX-trackX0)/float64(max(float32(1), span)))) * dur
-					tcText := FormatTimecode(ht, max(1, props.FPS))
+					tcText := FormatTimecode(ht, max(1, sn.FPS))
 					var sceneName string
-					for _, sc := range props.Scenes {
+					for _, sc := range sn.Scenes {
 						if ht >= sc.StartSecs && ht <= sc.StartSecs+sc.DurationSecs {
 							sceneName = sc.Label
 							break
@@ -574,7 +584,7 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 					}
 					if hbm != nil {
 						cardW, cardH := float32(116), float32(66)
-						if props.AspectH > props.AspectW && props.AspectW > 0 {
+						if sn.AspectH > sn.AspectW && sn.AspectW > 0 {
 							cardW, cardH = 54, 82
 						}
 						cx := max(visLeft+4, min(visRight-cardW-4, hoverDrawX-cardW*0.5))
@@ -630,47 +640,57 @@ func renderProportionalTimelineCanvas(p design.Palette, props TimelineBarProps) 
 			}
 		}).
 		Children(func() {
-			// Accessible proportional scene click targets overlaid on the Scenes lane at 1x zoom.
-			if len(props.Scenes) == 0 || tlZoom > 1.01 {
-				return
+			renderSceneAnchors := func() {
+				sn := props.liveSnapshot()
+				dur := math.Max(1.0, sn.DurationSecs)
+				tlZoom := max(1.0, sn.TimelineZoom)
+				if len(sn.Scenes) == 0 || tlZoom > 1.01 {
+					return
+				}
+				myui.Row().
+					Style(
+						style.Position(style.Absolute),
+						style.Left(tlGutterLeft),
+						style.Right(tlMarginRight),
+						style.Top(tlScenesY),
+						style.Height(tlScenesH),
+					).
+					Children(func() {
+						for _, sc := range sn.Scenes {
+							cur := sc
+							weight := float32(math.Max(0.01, cur.DurationSecs/dur))
+							myui.Row().
+								Style(
+									style.Grow(weight),
+									style.MinWidth(4),
+									style.Height(tlScenesH),
+								).
+								Children(func() {
+									myui.ButtonBase().
+										Label("video-scene-" + cur.ID).
+										Style(
+											style.Width(8),
+											style.Height(tlScenesH),
+											style.Background(style.Transparent),
+											style.Cursor(style.CursorPointer),
+										).
+										OnClick(func() {
+											if props.OnSelectScene != nil {
+												props.OnSelectScene(cur)
+											}
+										})
+								})
+						}
+					})
 			}
-			myui.Row().
-				Style(
-					style.Position(style.Absolute),
-					style.Left(tlGutterLeft),
-					style.Right(tlMarginRight),
-					style.Top(tlScenesY),
-					style.Height(tlScenesH),
-				).
-				Children(func() {
-					for _, sc := range props.Scenes {
-						cur := sc
-						weight := float32(math.Max(0.01, cur.DurationSecs/dur))
-						// Keep a compact 8px left-edge scene-start anchor clickable for scene jump & tests,
-						// while leaving the rest of the Scenes lane pointer-transparent for direct playhead scrubbing.
-						myui.Row().
-							Style(
-								style.Grow(weight),
-								style.MinWidth(4),
-								style.Height(tlScenesH),
-							).
-							Children(func() {
-								myui.ButtonBase().
-									Label("video-scene-" + cur.ID).
-									Style(
-										style.Width(8),
-										style.Height(tlScenesH),
-										style.Background(style.Transparent),
-										style.Cursor(style.CursorPointer),
-									).
-									OnClick(func() {
-										if props.OnSelectScene != nil {
-											props.OnSelectScene(cur)
-										}
-									})
-							})
-					}
+			if props.Track != nil {
+				myui.Dynamic(func() {
+					props.Track()
+					renderSceneAnchors()
 				})
+			} else {
+				renderSceneAnchors()
+			}
 		})
 	if props.TimelineRef != nil {
 		box.Ref(props.TimelineRef)

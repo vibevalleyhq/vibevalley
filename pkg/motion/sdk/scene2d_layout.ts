@@ -817,7 +817,7 @@ export function makeReactiveProject(cfg: {
     width: __stageW,
     height: __stageH,
     fps: fpsVal,
-    posterTime: cfg.posterTime !== undefined ? cfg.posterTime : 1.0,
+    posterTime: cfg.posterTime !== undefined ? cfg.posterTime : (typeof g.__vvStagePoster === "number" && g.__vvStagePoster > 0 ? g.__vvStagePoster : 1.0),
     background: cfg.background || "#050404",
     duration: totalDur,
     fonts: cfg.fonts || [],

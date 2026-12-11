@@ -8,22 +8,78 @@ import (
 	"path/filepath"
 	"strings"
 
+	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
-func catalogEntryFromMotion(m *motion.Project) *motionCatalogEntry {
+func applyCachedMetaToEntryLocked(entry *motionCatalogEntry, meta cachedProjectMeta) {
+	if entry == nil {
+		return
+	}
+	if strings.TrimSpace(meta.Title) != "" && meta.Title != "Untitled Motion" {
+		entry.Name = meta.Title
+	}
+	if meta.Width > 0 && meta.Height > 0 {
+		cw, ch := Canonical1080pCanvas(meta.Width, meta.Height)
+		entry.Width, entry.Height = cw, ch
+		entry.RenderWidth, entry.RenderHeight = cw*2, ch*2
+		entry.Aspect = AspectLabel(cw, ch)
+	}
+	if meta.FPS > 0 {
+		entry.FPS = meta.FPS
+	}
+	if meta.DurationSecs > 0 {
+		entry.DurationSecs = meta.DurationSecs
+	}
+	if meta.PosterTime > 0 {
+		entry.PosterTime = meta.PosterTime
+	}
+	entry.Blurb = fmt.Sprintf("1080p Canvas (%d×%d) · 4K Direct TSX · %dfps", entry.Width, entry.Height, max(1, entry.FPS))
+}
+
+func applyMotionMetaToEntryLocked(entry *motionCatalogEntry, m *motion.Project) bool {
+	if entry == nil || m == nil {
+		return false
+	}
+	changed := false
 	name := strings.TrimSpace(m.Title)
-	if name == "" {
-		name = filepath.Base(m.Dir)
+	if name == "" || name == "Untitled Motion" {
+		if m.Dir != "" {
+			name = filepath.Base(m.Dir)
+		}
 	}
-	if name == "" || name == "." || name == "/" {
-		name = "Untitled Motion"
+	if name != "" && name != "." && name != "/" && entry.Name != name {
+		entry.Name = name
+		changed = true
 	}
-	id := "tsx-" + slugifyProjectName(name)
 	cw, ch := Canonical1080pCanvas(m.Stage.Width, m.Stage.Height)
 	fps := max(1, int(math.Round(m.Stage.FPS)))
 	dur := math.Max(1.0, m.Stage.Duration)
+	if entry.Width != cw || entry.Height != ch || entry.FPS != fps || math.Abs(entry.DurationSecs-dur) > 0.05 {
+		changed = true
+	}
+	entry.Width, entry.Height = cw, ch
+	entry.RenderWidth, entry.RenderHeight = cw*2, ch*2
+	entry.Aspect = AspectLabel(cw, ch)
+	entry.FPS = fps
+	entry.DurationSecs = dur
+	if m.PosterTime > 0 {
+		entry.PosterTime = m.PosterTime
+	}
+	if m.EntryFile != "" {
+		entry.EntryFile = m.EntryFile
+	}
+	entry.Blurb = fmt.Sprintf("1080p Canvas (%d×%d) · 4K Direct TSX · %dfps", cw, ch, fps)
+	return changed
+}
+
+func populateEntryFromMotion(entry *motionCatalogEntry, m *motion.Project) {
+	if entry == nil || m == nil {
+		return
+	}
+	applyMotionMetaToEntryLocked(entry, m)
+	entry.Motion = m
 
 	scenes := make([]motionSceneTrackItem, 0, len(m.Scenes))
 	for _, sc := range m.Scenes {
@@ -36,8 +92,9 @@ func catalogEntryFromMotion(m *motion.Project) *motionCatalogEntry {
 		})
 	}
 	if len(scenes) == 0 {
-		scenes = defaultMotionScenes(dur)
+		scenes = defaultMotionScenes(entry.DurationSecs)
 	}
+	entry.Scenes = scenes
 
 	audios := make([]motionAudioTrackItem, 0, len(m.Audio))
 	for _, a := range m.Audio {
@@ -51,20 +108,7 @@ func catalogEntryFromMotion(m *motion.Project) *motionCatalogEntry {
 			Gain:  gain,
 		})
 	}
-
-	var modUnix int64
-	if m.Dir != "" && m.EntryFile != "" {
-		if info, err := os.Stat(filepath.Join(m.Dir, m.EntryFile)); err == nil {
-			modUnix = info.ModTime().Unix()
-		}
-	}
-
-	entrySrc := ""
-	if m.Dir != "" && m.EntryFile != "" {
-		if raw, err := os.ReadFile(filepath.Join(m.Dir, m.EntryFile)); err == nil {
-			entrySrc = string(raw)
-		}
-	}
+	entry.AudioTracks = audios
 
 	var cues []motionKeyframeItem
 	for si, sc := range m.Scenes {
@@ -78,34 +122,113 @@ func catalogEntryFromMotion(m *motion.Project) *motionCatalogEntry {
 		}
 	}
 	if len(cues) == 0 {
-		cues = defaultMotionKeyframes(dur)
+		cues = defaultMotionKeyframes(entry.DurationSecs)
 	}
+	entry.Keyframes = cues
 
+	if m.Dir != "" && m.EntryFile != "" {
+		if raw, err := os.ReadFile(filepath.Join(m.Dir, m.EntryFile)); err == nil {
+			entry.Script = string(raw)
+			entry.FileSources = map[string]string{m.EntryFile: entry.Script}
+		}
+		writeCachedProjectMeta(m.Dir, entry.ModifiedUnix, cachedProjectMeta{
+			Title:        entry.Name,
+			Width:        entry.Width,
+			Height:       entry.Height,
+			FPS:          entry.FPS,
+			DurationSecs: entry.DurationSecs,
+			PosterTime:   entry.PosterTime,
+		})
+	}
+}
+
+func (e *motionCatalogEntry) ensureMotionLoaded() *motion.Project {
+	if e == nil {
+		return nil
+	}
+	e.loadMu.Lock()
+	defer e.loadMu.Unlock()
+	if e.Motion != nil {
+		return e.Motion
+	}
+	if e.Root == "" {
+		return nil
+	}
+	mp, err := motion.OpenProject(e.Root)
+	if err != nil || mp == nil {
+		return nil
+	}
+	populateEntryFromMotion(e, mp)
+	return mp
+}
+
+func (st *Page) ensureHoverMotionAsync(s *shell.Shell, entry *motionCatalogEntry, cardEl myui.Element) {
+	if st == nil || entry == nil || entry.Root == "" || s == nil || s.Host == nil || s.Host.MainWindow() == nil {
+		return
+	}
+	entry.loadMu.Lock()
+	if entry.Motion != nil || entry.hoverLoading {
+		entry.loadMu.Unlock()
+		return
+	}
+	entry.hoverLoading = true
+	entry.loadMu.Unlock()
+
+	st.mu.Lock()
+	tg := st.ensureExportTasksLocked()
+	st.mu.Unlock()
+
+	tg.Go("video-hover-load", func(_ context.Context) {
+		mp := entry.ensureMotionLoaded()
+		entry.loadMu.Lock()
+		entry.hoverLoading = false
+		entry.loadMu.Unlock()
+		if mp == nil {
+			return
+		}
+		var toClose *motion.Project
+		st.mu.Lock()
+		if st.hoverLoadedID != "" && st.hoverLoadedID != entry.ID && st.hoverLoadedID != st.ActiveProjectID {
+			for _, other := range st.Catalog {
+				if other.ID == st.hoverLoadedID && other.Motion != nil {
+					other.loadMu.Lock()
+					toClose = other.Motion
+					other.Motion = nil
+					other.loadMu.Unlock()
+					break
+				}
+			}
+		}
+		st.hoverLoadedID = entry.ID
+		st.mu.Unlock()
+		if toClose != nil {
+			toClose.Close()
+		}
+		if s.Host != nil && s.Host.MainWindow() != nil {
+			s.Host.Update(func() {
+				if cardEl.Valid() {
+					cardEl.Repaint()
+				}
+			})
+		}
+	})
+}
+
+func catalogEntryFromMotion(m *motion.Project) *motionCatalogEntry {
+	idBase := strings.TrimSpace(m.Title)
+	if m.Dir != "" {
+		idBase = filepath.Base(m.Dir)
+	}
+	if idBase == "" || idBase == "." || idBase == "/" {
+		idBase = "Untitled Motion"
+	}
 	entry := &motionCatalogEntry{
-		ID:           id,
-		Name:         name,
+		ID:           "tsx-" + slugifyProjectName(idBase),
 		Root:         m.Dir,
-		Blurb:        fmt.Sprintf("1080p Canvas (%d×%d) · 4K Direct TSX · %dfps", cw, ch, fps),
-		Aspect:       AspectLabel(cw, ch),
-		ModifiedUnix: modUnix,
-		Width:        cw,
-		Height:       ch,
-		RenderWidth:  cw * 2, // Native Retina 4K vector direct render
-		RenderHeight: ch * 2,
-		FPS:          fps,
-		DurationSecs: dur,
-		PosterTime:   m.PosterTime,
-		Motion:       m,
-		Script:       entrySrc,
-		Files:        scanMotionProjectAssetFiles(m.Dir),
-		Scenes:       scenes,
-		AudioTracks:  audios,
-		Keyframes:    cues,
+		EntryFile:    m.EntryFile,
+		ModifiedUnix: projectEntryModUnix(m.Dir, m.EntryFile),
 	}
-	if entrySrc != "" && m.EntryFile != "" {
-		entry.FileSources = map[string]string{m.EntryFile: entrySrc}
-	}
-	ensureProjectFilesPopulated(entry)
+	populateEntryFromMotion(entry, m)
 	return entry
 }
 

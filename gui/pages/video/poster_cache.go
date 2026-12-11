@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"image/png"
 	"os"
@@ -13,7 +14,17 @@ import (
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/pkg/motion"
 )
+
+type cachedProjectMeta struct {
+	Title        string  `json:"title,omitempty"`
+	Width        int     `json:"width,omitempty"`
+	Height       int     `json:"height,omitempty"`
+	FPS          int     `json:"fps,omitempty"`
+	DurationSecs float64 `json:"duration_secs,omitempty"`
+	PosterTime   float64 `json:"poster_time,omitempty"`
+}
 
 func posterCacheDir() string {
 	if home := os.Getenv("VIBEVALLEY_HOME"); home != "" {
@@ -25,24 +36,67 @@ func posterCacheDir() string {
 	return filepath.Join(os.TempDir(), "vibevalley-film-posters")
 }
 
-func posterCacheKey(entry *motionCatalogEntry) string {
-	raw := fmt.Sprintf("%s|%d|%.2f", entry.Root, entry.ModifiedUnix, entry.PosterTime)
+func posterCacheBaseKey(root string, modUnix int64) string {
+	raw := fmt.Sprintf("v3|%s|%d", root, modUnix)
 	sum := sha256.Sum256([]byte(raw))
-	return hex.EncodeToString(sum[:8]) + ".png"
+	return hex.EncodeToString(sum[:8])
+}
+
+func posterPNGCachePath(root string, modUnix int64) string {
+	return filepath.Join(posterCacheDir(), posterCacheBaseKey(root, modUnix)+".png")
+}
+
+func posterMetaCachePath(root string, modUnix int64) string {
+	return filepath.Join(posterCacheDir(), posterCacheBaseKey(root, modUnix)+".json")
+}
+
+func readCachedProjectMeta(root string, modUnix int64) (cachedProjectMeta, bool) {
+	if root == "" {
+		return cachedProjectMeta{}, false
+	}
+	raw, err := os.ReadFile(posterMetaCachePath(root, modUnix))
+	if err != nil || len(raw) == 0 {
+		return cachedProjectMeta{}, false
+	}
+	var meta cachedProjectMeta
+	if json.Unmarshal(raw, &meta) != nil {
+		return cachedProjectMeta{}, false
+	}
+	return meta, true
+}
+
+func writeCachedProjectMeta(root string, modUnix int64, meta cachedProjectMeta) {
+	if root == "" {
+		return
+	}
+	raw, err := json.Marshal(meta)
+	if err != nil {
+		return
+	}
+	dst := posterMetaCachePath(root, modUnix)
+	if os.MkdirAll(filepath.Dir(dst), 0o755) != nil {
+		return
+	}
+	tmp := dst + ".tmp"
+	if os.WriteFile(tmp, raw, 0o600) == nil {
+		_ = os.Rename(tmp, dst)
+	}
 }
 
 func (st *Page) ensurePosterSemLocked() chan struct{} {
 	if st.posterSem == nil {
-		st.posterSem = make(chan struct{}, 2)
+		st.posterSem = make(chan struct{}, 4)
 	}
 	return st.posterSem
 }
 
 // PosterBitmapOrQueue returns a cached gallery poster bitmap without waking MetalSession on hits.
-// On cold miss, it loads from disk cache or renders once in the background, writes the PNG cache,
-// and immediately trims the bundle's GPU pools so idle gallery cards hold zero active VRAM pools.
+// Warm PNG disk cache hits bypass the GPU render semaphore and decode immediately.
+// On cold miss, it lazily opens the project in the background, renders a 384x216 poster PNG,
+// writes both poster PNG and metadata JSON to disk cache, and closes the temporary runtime so
+// idle gallery cards hold zero active JS VMs or VRAM pools.
 func (st *Page) PosterBitmapOrQueue(s *shell.Shell, entry *motionCatalogEntry, cardEl myui.Element) *myui.Bitmap {
-	if st == nil || entry == nil || entry.Motion == nil {
+	if st == nil || entry == nil || (entry.Motion == nil && entry.Root == "") {
 		return nil
 	}
 	entry.posterMu.Lock()
@@ -63,25 +117,38 @@ func (st *Page) PosterBitmapOrQueue(s *shell.Shell, entry *motionCatalogEntry, c
 	tg := st.ensureExportTasksLocked()
 	st.mu.Unlock()
 
-	cachePath := filepath.Join(posterCacheDir(), posterCacheKey(entry))
-	mproj := entry.Motion
-	posterTime := entry.PosterTime
+	root := entry.Root
+	modUnix := entry.ModifiedUnix
+	cachePath := posterPNGCachePath(root, modUnix)
 	tg.Go("video-poster-cache", func(ctx context.Context) {
-		select {
-		case sem <- struct{}{}:
-			defer func() { <-sem }()
-		case <-ctx.Done():
-			return
-		}
 		var bm *myui.Bitmap
-		if raw, err := os.ReadFile(cachePath); err == nil && len(raw) > 0 {
-			if dec, derr := myui.DecodeBitmap(raw); derr == nil {
-				bm = dec
+		metaUpdated := false
+
+		// Fast path: disk-cached PNG bypasses the cold GPU render semaphore completely.
+		if root != "" {
+			if raw, err := os.ReadFile(cachePath); err == nil && len(raw) > 0 {
+				if dec, derr := myui.DecodeBitmap(raw); derr == nil {
+					bm = dec
+				}
+			}
+			if bm != nil && entry.DurationSecs <= 0 {
+				if meta, ok := readCachedProjectMeta(root, modUnix); ok {
+					st.mu.Lock()
+					applyCachedMetaToEntryLocked(entry, meta)
+					st.mu.Unlock()
+					metaUpdated = true
+				}
 			}
 		}
+
+		// Cold path: throttle GPU poster renders so Metal stays responsive.
 		if bm == nil && ctx.Err() == nil {
-			// Yield cold GPU poster renders while the user is inside Studio so gallery cards
-			// never contend for the shared Metal command queue during active playback.
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
 			for ctx.Err() == nil {
 				if inStudio, _ := st.StudioPlaybackState(); !inStudio {
 					break
@@ -92,29 +159,67 @@ func (st *Page) PosterBitmapOrQueue(s *shell.Shell, entry *motionCatalogEntry, c
 				case <-time.After(150 * time.Millisecond):
 				}
 			}
-			rgba, err := mproj.RenderThumb(posterTime, 384, 216)
-			if err == nil && rgba != nil {
-				bm = myui.NewBitmap(rgba)
-				var buf bytes.Buffer
-				if png.Encode(&buf, rgba) == nil {
-					if os.MkdirAll(filepath.Dir(cachePath), 0o755) == nil {
-						tmp := cachePath + ".tmp"
-						if os.WriteFile(tmp, buf.Bytes(), 0o600) == nil {
-							_ = os.Rename(tmp, cachePath)
+			if ctx.Err() != nil {
+				return
+			}
+
+			mproj := entry.Motion
+			var tmpProj *motion.Project
+			if mproj == nil && root != "" {
+				if opened, oerr := motion.OpenProject(root); oerr == nil {
+					tmpProj = opened
+					mproj = opened
+				}
+			}
+			if mproj != nil {
+				posterTime := mproj.PosterTime
+				if posterTime <= 0 {
+					posterTime = entry.PosterTime
+				}
+				st.mu.Lock()
+				metaUpdated = applyMotionMetaToEntryLocked(entry, mproj)
+				st.mu.Unlock()
+				if root != "" {
+					writeCachedProjectMeta(root, modUnix, cachedProjectMeta{
+						Title:        entry.Name,
+						Width:        entry.Width,
+						Height:       entry.Height,
+						FPS:          entry.FPS,
+						DurationSecs: entry.DurationSecs,
+						PosterTime:   posterTime,
+					})
+				}
+				if rgba, err := mproj.RenderThumb(posterTime, 384, 216); err == nil && rgba != nil {
+					bm = myui.NewBitmap(rgba)
+					if root != "" {
+						var buf bytes.Buffer
+						if png.Encode(&buf, rgba) == nil {
+							if os.MkdirAll(filepath.Dir(cachePath), 0o755) == nil {
+								tmp := cachePath + ".tmp"
+								if os.WriteFile(tmp, buf.Bytes(), 0o600) == nil {
+									_ = os.Rename(tmp, cachePath)
+								}
+							}
 						}
 					}
 				}
 			}
+			if tmpProj != nil {
+				tmpProj.Close()
+			}
 		}
+
 		entry.posterMu.Lock()
 		entry.posterBM = bm
 		if bm == nil {
 			entry.posterQueued = false
 		}
 		entry.posterMu.Unlock()
-		if bm != nil && s.Host != nil && s.Host.MainWindow() != nil {
+		if (bm != nil || metaUpdated) && s.Host != nil && s.Host.MainWindow() != nil {
 			s.Host.Update(func() {
-				if cardEl.Valid() {
+				if metaUpdated {
+					st.bump(s)
+				} else if cardEl.Valid() {
 					cardEl.Repaint()
 				}
 			})

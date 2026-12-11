@@ -128,7 +128,7 @@ func paintReactiveTextCoreText(painter *ui.Painter, r ui.Rect, n *ReactiveNode, 
 		effCol.G = lum + (col.G-lum)*sat
 		effCol.B = lum + (col.B-lum)*sat
 	}
-	ct, ok := coreTextRenderLine(n.Text, n.FontFamily, float64(fs), fw, 0, effCol, true, RGBAf{}, 0)
+	ct, ok := coreTextRenderLine(n.Text, n.FontFamily, float64(fs), fw, false, 0, effCol, true, RGBAf{}, 0)
 	if !ok || ct == nil || ct.bm == nil {
 		return false
 	}
@@ -254,9 +254,9 @@ func invertMatrix2D(m ui.Matrix) (ui.Matrix, bool) {
 	}, true
 }
 
-func readProjectMetaStage(absDir string) (w, h int, fps float64) {
+func readProjectMetaStage(absDir string) (w, h int, fps, poster float64) {
 	if absDir == "" {
-		return 0, 0, 0
+		return 0, 0, 0, 0
 	}
 	candidates := []string{filepath.Join(absDir, "project.meta")}
 	if entries, err := os.ReadDir(absDir); err == nil {
@@ -271,7 +271,8 @@ func readProjectMetaStage(absDir string) (w, h int, fps float64) {
 			Size [2]int `json:"size"`
 		} `json:"shared"`
 		Preview struct {
-			FPS float64 `json:"fps"`
+			FPS    float64 `json:"fps"`
+			Poster float64 `json:"poster"`
 		} `json:"preview"`
 		Rendering struct {
 			FPS float64 `json:"fps"`
@@ -290,10 +291,10 @@ func readProjectMetaStage(absDir string) (w, h int, fps float64) {
 			if f <= 0 {
 				f = meta.Preview.FPS
 			}
-			return meta.Shared.Size[0], meta.Shared.Size[1], f
+			return meta.Shared.Size[0], meta.Shared.Size[1], f, meta.Preview.Poster
 		}
 	}
-	return 0, 0, 0
+	return 0, 0, 0, 0
 }
 
 func applyReactiveNodeDefaults(n *ReactiveNode) {

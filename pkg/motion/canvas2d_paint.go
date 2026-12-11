@@ -389,7 +389,7 @@ func (p *Project) paintCanvasText(painter *ui.Painter, cmd *DrawCmd, scale float
 	if cmd.Text == "" {
 		return
 	}
-	fam, fs, fw := parseCSSFont(cmd.Font)
+	fam, fs, fw, italic := parseCSSFont(cmd.Font)
 	scaledFS := max(float32(5), float32(fs)*scale)
 
 	// Fast path on macOS: exact CoreText shaping/kerning/baseline matching Motion's LineLayout.swift.
@@ -399,7 +399,7 @@ func (p *Project) paintCanvasText(painter *ui.Painter, cmd *DrawCmd, scale float
 	if hasStroke && cmd.StrokeWidth > 0 {
 		strokeW = cmd.StrokeWidth * float64(scale)
 	}
-	if ct, ok := coreTextRenderLine(cmd.Text, fam, float64(scaledFS), fw, cmd.LetterSpacing*float64(scale), fillCol, hasFill, strokeCol, strokeW); ok && ct != nil && ct.bm != nil {
+	if ct, ok := coreTextRenderLine(cmd.Text, fam, float64(scaledFS), fw, italic, cmd.LetterSpacing*float64(scale), fillCol, hasFill, strokeCol, strokeW); ok && ct != nil && ct.bm != nil {
 		bx := float32(cmd.X) * scale
 		switch strings.ToLower(cmd.Align) {
 		case "center":
@@ -423,7 +423,7 @@ func (p *Project) paintCanvasText(painter *ui.Painter, cmd *DrawCmd, scale float
 		drawCT := func() {
 			if cmd.Shadow != nil {
 				if shCol, sok := ParseColorCached(cmd.Shadow.Color); sok {
-					if shCT, ok2 := coreTextRenderLine(cmd.Text, fam, float64(scaledFS), fw, cmd.LetterSpacing*float64(scale), shCol, true, RGBAf{}, 0); ok2 && shCT != nil {
+					if shCT, ok2 := coreTextRenderLine(cmd.Text, fam, float64(scaledFS), fw, italic, cmd.LetterSpacing*float64(scale), shCol, true, RGBAf{}, 0); ok2 && shCT != nil {
 						sd := dst
 						sd.X += float32(cmd.Shadow.OX) * scale
 						sd.Y += float32(cmd.Shadow.OY) * scale
@@ -740,7 +740,7 @@ func motionPaintSolidColor(pt *PaintSpec) (RGBAf, bool) {
 
 // parseCSSFont extracts family, pixel size, and font weight from CSS font shorthands
 // such as `600 48px "Inter", sans-serif` or `bold 24px/1.4 JetBrains Mono`.
-func parseCSSFont(css string) (family string, size float64, weight int) {
+func parseCSSFont(css string) (family string, size float64, weight int, italic bool) {
 	family = "Inter"
 	size = 24
 	weight = 400
@@ -757,7 +757,11 @@ func parseCSSFont(css string) (family string, size float64, weight int) {
 			weight = 700
 			continue
 		}
-		if low == "normal" || low == "italic" || low == "oblique" {
+		if low == "italic" || low == "oblique" {
+			italic = true
+			continue
+		}
+		if low == "normal" {
 			continue
 		}
 		if w, err := strconv.Atoi(tok); err == nil && w >= 100 && w <= 900 && sizeIdx < 0 {

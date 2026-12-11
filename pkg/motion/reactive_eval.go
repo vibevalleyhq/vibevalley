@@ -411,12 +411,15 @@ func installReactiveHostGlobals(rt *moejs.Runtime, absDir string, gpuBox *gpuHos
 		return moejs.Number(-1), nil
 	}))
 
-	// Preload authored stage size & fps from project.meta (or *.meta) if present.
-	if metaW, metaH, metaFPS := readProjectMetaStage(absDir); metaW > 0 && metaH > 0 {
+	// Preload authored stage size, fps, and poster time from project.meta (or *.meta) if present.
+	if metaW, metaH, metaFPS, metaPoster := readProjectMetaStage(absDir); metaW > 0 && metaH > 0 {
 		_ = rt.SetGlobal("__vvStageW", moejs.Number(float64(metaW)))
 		_ = rt.SetGlobal("__vvStageH", moejs.Number(float64(metaH)))
 		if metaFPS > 0 {
 			_ = rt.SetGlobal("__vvStageFPS", moejs.Number(metaFPS))
+		}
+		if metaPoster > 0 {
+			_ = rt.SetGlobal("__vvStagePoster", moejs.Number(metaPoster))
 		}
 	}
 

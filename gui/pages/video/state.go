@@ -227,6 +227,7 @@ type motionCatalogEntry struct {
 	ID               string
 	Name             string
 	Root             string
+	EntryFile        string
 	Blurb            string
 	Aspect           string
 	ModifiedUnix     int64
@@ -238,6 +239,8 @@ type motionCatalogEntry struct {
 	DurationSecs     float64
 	PosterTime       float64
 	Motion           *motion.Project
+	loadMu           sync.Mutex
+	hoverLoading     bool
 	NodeOverrides    map[string]nodePropOverride
 	Script           string
 	FileSources      map[string]string
@@ -263,11 +266,13 @@ type Page struct {
 	OpenFolderInput   *myui.Signal[string]
 	PropFillInput     *myui.Signal[string]
 	PropTextInput     *myui.Signal[string]
+	LeftPaneWidth     *myui.Signal[float32]
+	InspectorWidth    *myui.Signal[float32]
 	Catalog           []*motionCatalogEntry
 	LibraryDirs       []string
 	autoDiscovered    bool
 	CatalogTotalCount int
-	VisibleLimit      int
+	hoverLoadedID     string
 	ActiveProjectID   string
 	ActiveFile        string
 	ActiveScript      string
@@ -359,9 +364,10 @@ func New() *Page {
 		OpenFolderInput:   myui.NewSignal(""),
 		PropFillInput:     myui.NewSignal(""),
 		PropTextInput:     myui.NewSignal(""),
+		LeftPaneWidth:     myui.NewSignal(float32(228)),
+		InspectorWidth:    myui.NewSignal(float32(316)),
 		Catalog:           catalog,
 		CatalogTotalCount: len(catalog),
-		VisibleLimit:      12,
 		LeftPaneOpen:      false,
 		PlaybackRate:      1.0,
 		TimelineZoom:      1.0,
@@ -379,8 +385,9 @@ func New() *Page {
 	}
 }
 
-// EnsureDiscoveredAsync scans default external `.film` library directories once in the background
-// when running inside a real desktop window.
+// EnsureDiscoveredAsync performs an instant (<2ms) directory + metadata-cache scan when
+// running inside a real desktop window so the very first frame renders all motion projects
+// without waiting for JS VM startup or TSX compilation.
 func (st *Page) EnsureDiscoveredAsync(s *shell.Shell) {
 	if st == nil || s == nil || s.Host == nil || s.Host.MainWindow() == nil {
 		return
@@ -392,27 +399,24 @@ func (st *Page) EnsureDiscoveredAsync(s *shell.Shell) {
 	}
 	st.autoDiscovered = true
 	dirs := append([]string(nil), st.LibraryDirs...)
-	tg := st.ensureExportTasksLocked()
 	st.mu.Unlock()
 
-	tg.Go("video-discover-bundles", func(_ context.Context) {
-		found := DiscoverMotionProjects(dirs...)
-		if len(found) == 0 {
-			return
-		}
-		st.mu.Lock()
-		if len(st.Catalog) == 0 {
-			st.Catalog = found
-			st.CatalogTotalCount = len(found)
-		}
-		st.mu.Unlock()
-		st.wakeFromBackground(s)
-	})
+	found := DiscoverMotionProjectsFast(dirs...)
+	if len(found) == 0 {
+		return
+	}
+	st.mu.Lock()
+	if len(st.Catalog) == 0 {
+		st.Catalog = found
+		st.CatalogTotalCount = len(found)
+	}
+	st.mu.Unlock()
 }
 
-// LoadLibraryDirs replaces the discovered catalog with `.film` bundles from dirs.
+// LoadLibraryDirs replaces the discovered catalog with motion projects from dirs using
+// the instant lightweight scanner.
 func (st *Page) LoadLibraryDirs(dirs ...string) int {
-	found := DiscoverMotionProjects(dirs...)
+	found := DiscoverMotionProjectsFast(dirs...)
 	st.mu.Lock()
 	st.LibraryDirs = append([]string(nil), dirs...)
 	st.Catalog = found
@@ -421,7 +425,7 @@ func (st *Page) LoadLibraryDirs(dirs ...string) int {
 	return len(found)
 }
 
-// Close cancels any in-flight export goroutines, stops audio, and shuts down the export TaskGroup.
+// Close cancels any in-flight export goroutines, stops audio, closes loaded runtimes, and shuts down the TaskGroup.
 func (st *Page) Close() {
 	if st == nil {
 		return
@@ -432,7 +436,17 @@ func (st *Page) Close() {
 	st.cancelExportLocked()
 	tg := st.exportTasks
 	st.exportTasks = nil
+	var loaded []*motion.Project
+	for _, entry := range st.Catalog {
+		if entry != nil && entry.Motion != nil {
+			loaded = append(loaded, entry.Motion)
+			entry.Motion = nil
+		}
+	}
 	st.mu.Unlock()
+	for _, mp := range loaded {
+		mp.Close()
+	}
 	if tg != nil {
 		_ = tg.Shutdown(time.Second)
 	}
@@ -478,6 +492,7 @@ func (st *Page) bump(s *shell.Shell) {
 	if st.rev != nil {
 		st.rev.Set(st.rev.Get() + 1)
 	}
+	st.RepaintPlayhead()
 	if s != nil && s.Host != nil {
 		s.Host.Invalidate()
 	}
@@ -524,6 +539,7 @@ func (st *Page) openProject(s *shell.Shell, entry *motionCatalogEntry) {
 }
 
 func (st *Page) openProjectAt(s *shell.Shell, entry *motionCatalogEntry, startSecs float64) {
+	entry.ensureMotionLoaded()
 	ensureProjectFilesPopulated(entry)
 	st.mu.Lock()
 	st.closeAudioLocked()

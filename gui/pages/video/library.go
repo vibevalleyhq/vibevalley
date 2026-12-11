@@ -139,47 +139,18 @@ func renderVideoGalleryTopBar(
 			}
 			st.mu.Unlock()
 
-			// Segmented aspect ratio filter pills (All, 16:9, 9:16, 4:5)
-			myui.Row().
-				Style(
-					style.Align(style.Center),
-					style.Gap(2),
-					style.Padding(2),
-					style.Radius(6),
-					style.Background(p.Side),
-					style.BorderWidth(1),
-					style.BorderColor(p.Line),
-					style.NoShrink(true),
-				).
-				Children(func() {
-					for _, af := range []string{"All", "16:9", "9:16", "4:5"} {
-						aspect := af
-						sel := activeAspect == aspect
-						bg := style.Transparent
-						txtCol := p.Muted
-						if sel {
-							bg = p.Elevated
-							txtCol = p.Ink
-						}
-						myui.ButtonBase().
-							Label("video-aspect-"+strings.ReplaceAll(aspect, ":", "x")).
-							Style(
-								style.Padding(3, 7),
-								style.Radius(4),
-								style.Background(bg),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								st.mu.Lock()
-								st.LibraryAspect = aspect
-								st.mu.Unlock()
-								st.bump(s)
-							}).
-							Children(func() {
-								design.Text(aspect, design.RoleCaption, p, style.TextColor(txtCol), style.SingleLine(true))
-							})
-					}
-				})
+			// Segmented aspect ratio filter pills backed by MyGo's official myui.SegmentedBase.
+			design.SegmentedControl([]design.SegmentedOption{
+				{ID: "All", Label: "All", TestLabel: "video-aspect-All"},
+				{ID: "16:9", Label: "16:9", TestLabel: "video-aspect-16x9"},
+				{ID: "9:16", Label: "9:16", TestLabel: "video-aspect-9x16"},
+				{ID: "4:5", Label: "4:5", TestLabel: "video-aspect-4x5"},
+			}, activeAspect, func(aspect string) {
+				st.mu.Lock()
+				st.LibraryAspect = aspect
+				st.mu.Unlock()
+				st.bump(s)
+			}, p)
 
 			sortLabel := "Recent"
 			if activeSort == "name" {
@@ -200,32 +171,12 @@ func renderVideoGalleryTopBar(
 				})
 		})
 
-		// Quiet search field matching video-light.png (w-48 = 192px)
-		myui.Row().
-			Style(
-				style.Width(196),
-				style.Height(28),
-				style.PaddingX(8),
-				style.Gap(6),
-				style.Align(style.Center),
-				style.Radius(6),
-				style.Background(style.Transparent),
-				style.Hover(style.Background(p.Hover)),
-			).
-			Children(func() {
-				design.Icon("search", 13.5, p.Faint)
-				inp := myui.TextInputBase(st.GallerySearch)
-				inp.Placeholder(locales.VideoSearchProjects())
-				inp.Label("video-gallery-search").Style(
-					style.Grow(1),
-					style.MinWidth(0),
-					style.Height(24),
-					style.Font(design.DefaultTypography.Sans),
-					style.FontWeight(design.FontWeightRegular),
-					style.TextColor(p.Ink),
-					style.Background(style.Transparent),
-				)
-			})
+		design.Input(st.GallerySearch, design.InputOptions{
+			Label:       "video-gallery-search",
+			LeadingIcon: "search",
+			Placeholder: locales.VideoSearchProjects(),
+			Size:        design.ControlSizeSM,
+		}, p).Style(style.Width(196))
 
 		design.IconButton("refresh", locales.VideoRefreshCatalog(), false, p).
 			Label("video-gallery-refresh").
@@ -358,7 +309,7 @@ func renderMotionGalleryGrid(
 	s *shell.Shell,
 	st *Page,
 ) {
-	filterCatalog := func() ([]*motionCatalogEntry, int) {
+	filterCatalog := func() []*motionCatalogEntry {
 		_ = st.rev.Get()
 		if s != nil && s.Rev != nil {
 			_ = s.Rev.Get()
@@ -367,7 +318,6 @@ func renderMotionGalleryGrid(
 		st.mu.Lock()
 		catalog := make([]*motionCatalogEntry, len(st.Catalog))
 		copy(catalog, st.Catalog)
-		visibleLimit := st.VisibleLimit
 		aspectFilter := st.LibraryAspect
 		sortMode := st.LibrarySort
 		st.mu.Unlock()
@@ -400,25 +350,15 @@ func renderMotionGalleryGrid(
 			}
 			return strings.Compare(a.Name, b.Name)
 		})
-		return filtered, visibleLimit
+		return filtered
 	}
 
 	myui.Show(func() bool {
-		filtered, _ := filterCatalog()
-		return len(filtered) > 0
+		return len(filterCatalog()) > 0
 	}, func() {
 		design.ScrollContainer(p, func() {
 			myui.Dynamic(func() {
-				filtered, visibleLimit := filterCatalog()
-				if visibleLimit <= 0 {
-					visibleLimit = 12
-				}
-				visible := filtered
-				remaining := 0
-				if len(filtered) > visibleLimit {
-					visible = filtered[:visibleLimit]
-					remaining = len(filtered) - visibleLimit
-				}
+				filtered := filterCatalog()
 
 				myui.Column().
 					Label("video-gallery-grid").
@@ -429,30 +369,15 @@ func renderMotionGalleryGrid(
 					).
 					Children(func() {
 						const cols = 4
-						for rowStart := 0; rowStart < len(visible); rowStart += cols {
-							rowEnd := min(rowStart+cols, len(visible))
+						for rowStart := 0; rowStart < len(filtered); rowStart += cols {
+							rowEnd := min(rowStart+cols, len(filtered))
 							myui.Row().
 								Style(style.Width(style.Percent(100)), style.Gap(16), style.Align(style.Start)).
 								Children(func() {
 									for i := rowStart; i < rowEnd; i++ {
-										renderMotionProjectCard(p, s, st, visible[i])
+										renderMotionProjectCard(p, s, st, filtered[i])
 									}
 								})
-						}
-
-						if remaining > 0 {
-							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center), style.PaddingTop(4)).Children(func() {
-								design.ActionButton(
-									fmt.Sprintf("%s (%d)", locales.VideoLoadMoreProjects(), remaining),
-									design.ButtonSecondary,
-									p,
-								).Label("video-gallery-load-more").OnClick(func() {
-									st.mu.Lock()
-									st.VisibleLimit += 12
-									st.mu.Unlock()
-									st.bump(s)
-								})
-							})
 						}
 					})
 			})
@@ -563,14 +488,25 @@ func renderMotionProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *
 					if hovering {
 						tDraw = hoverTime
 					}
-					if item.Motion != nil {
-						if !hovering && s != nil && s.Host != nil && s.Host.MainWindow() != nil {
+					if item.Motion != nil || item.Root != "" {
+						hasWindow := s != nil && s.Host != nil && s.Host.MainWindow() != nil
+						if !hovering && hasWindow {
 							painter.Fill(r, style.RGB(14, 16, 21), 0)
 							if bm := st.PosterBitmapOrQueue(s, item, posterEl); bm != nil {
 								painter.Image(bm, r, myui.Contain)
 							}
-						} else {
-							item.Motion.Paint(painter, r, tDraw)
+						} else if hovering && hasWindow {
+							if item.Motion != nil {
+								item.Motion.Paint(painter, r, tDraw)
+							} else {
+								painter.Fill(r, style.RGB(14, 16, 21), 0)
+								if bm := st.PosterBitmapOrQueue(s, item, posterEl); bm != nil {
+									painter.Image(bm, r, myui.Contain)
+								}
+								st.ensureHoverMotionAsync(s, item, posterEl)
+							}
+						} else if m := item.ensureMotionLoaded(); m != nil {
+							m.Paint(painter, r, tDraw)
 						}
 					}
 					if hovering {
@@ -595,7 +531,7 @@ func renderMotionProjectCard(p design.Palette, s *shell.Shell, st *Page, entry *
 							).
 							Children(func() {
 								badgeText := fmt.Sprintf("4K · %dfps", effFPS)
-								if item.Motion != nil {
+								if item.Motion != nil || item.Root != "" {
 									badgeText = fmt.Sprintf("TSX · 4K · %dfps", effFPS)
 								}
 								design.Text(badgeText, design.RoleCode, p, style.TextColor(p.OnAccent), style.SingleLine(true))

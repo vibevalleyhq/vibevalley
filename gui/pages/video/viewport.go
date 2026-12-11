@@ -11,7 +11,6 @@ import (
 
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
@@ -166,11 +165,6 @@ func renderStudioViewport(
 	s *shell.Shell,
 	st *Page,
 	proj *motionCatalogEntry,
-	playing bool,
-	currentTime float64,
-	zoomMode string,
-	showBoxes, showIDs, showSafe bool,
-	selectedNodeID string,
 ) {
 	var (
 		lastContainer myui.Rect
@@ -185,9 +179,21 @@ func renderStudioViewport(
 	)
 
 	stageBG := stageWellColor(p.Dark)
-	frameW := float32(max(1, proj.Width))
-	frameH := float32(max(1, proj.Height))
-	outlineW, outlineH := bundleStageDims(proj)
+	readViewState := func() (playing bool, zoomMode string, showBoxes, showIDs, showSafe bool, selectedNodeID string, panX, panY float32, frameW, frameH, outlineW, outlineH float32) {
+		st.mu.Lock()
+		playing = st.Playing
+		zoomMode = st.ZoomMode
+		showBoxes = st.ShowBoxes
+		showIDs = st.ShowIDs
+		showSafe = st.ShowSafe
+		selectedNodeID = st.SelectedNodeID
+		panX, panY = st.PanX, st.PanY
+		frameW = float32(max(1, proj.Width))
+		frameH = float32(max(1, proj.Height))
+		outlineW, outlineH = bundleStageDims(proj)
+		st.mu.Unlock()
+		return
+	}
 
 	myui.Box().
 		Label("video-motion-stage-frame").
@@ -202,6 +208,7 @@ func renderStudioViewport(
 			style.Overflow(style.Clip),
 		).
 		OnScroll(func(ev myui.ScrollEvent) bool {
+			_, zoomMode, _, _, _, _, _, _, frameW, frameH, _, _ := readViewState()
 			if ev.Mods&(myui.Cmd|myui.Ctrl) != 0 && ev.DY != 0 {
 				steps := []string{"50%", "fit", "100%", "200%"}
 				curIdx := 1
@@ -225,6 +232,7 @@ func renderStudioViewport(
 					}
 					st.mu.Unlock()
 					st.bump(s)
+					st.RepaintPlayhead()
 				}
 				return true
 			}
@@ -240,6 +248,7 @@ func renderStudioViewport(
 			return true
 		}).
 		OnPointer(func(ev myui.PointerEvent) {
+			_, zoomMode, showBoxes, showIDs, _, _, _, _, frameW, frameH, outlineW, outlineH := readViewState()
 			switch ev.Kind {
 			case myui.PointerPress:
 				if ev.Button != 0 {
@@ -272,7 +281,7 @@ func renderStudioViewport(
 				st.PanX = nx
 				st.PanY = ny
 				st.mu.Unlock()
-				st.bump(s)
+				st.RepaintPlayhead()
 			case myui.PointerRelease:
 				if !dragging {
 					return
@@ -301,6 +310,7 @@ func renderStudioViewport(
 					}
 					st.mu.Unlock()
 					st.bump(s)
+					st.RepaintPlayhead()
 					return
 				}
 				lastClickAt = now
@@ -334,21 +344,31 @@ func renderStudioViewport(
 				}
 				st.mu.Unlock()
 				st.bump(s)
+				st.RepaintPlayhead()
 			}
 		}).
 		Children(func() {
-			widgets.MotionHost(p, playing, func(painter *myui.Painter, viewport myui.Rect, _ widgets.CameraState) {
+			myui.Box().
+				Label("motion-host").
+				Ref(&st.stageEl).
+				Style(
+					style.Grow(1),
+					style.Width(style.Percent(100)),
+					style.Height(style.Percent(100)),
+					style.Overflow(style.Clip),
+				).
+				Draw(func(painter *myui.Painter, viewport myui.Rect) {
 				lastContainer = viewport
+				livePlaying, zoomMode, showBoxes, showIDs, showSafe, selectedNodeID, panX, panY, frameW, frameH, outlineW, outlineH := readViewState()
 				var tEval float64
-				if playing {
-					tEval, _ = st.AdvancePlaybackTick(s, proj)
+				if livePlaying {
+					tEval, livePlaying = st.AdvancePlaybackTick(s, proj)
 				} else {
 					tEval, _, _ = st.LivePlayhead()
 				}
-
-				st.mu.Lock()
-				panX, panY := st.PanX, st.PanY
-				st.mu.Unlock()
+				if livePlaying && !design.MotionDisabled() {
+					painter.AnimationFrame()
+				}
 
 				painter.Fill(viewport, stageBG, 0)
 				pic := ComputePictureRect(viewport, frameW, frameH, zoomMode, panX, panY)
@@ -435,28 +455,33 @@ func renderStudioViewport(
 						paintViewportTag(painter, tagLabel, max(viewport.X+6, sr.X), tagY, p.Accent, p.OnAccent)
 					}
 				}
-			}).Ref(&st.stageEl)
+			})
 
-			if zoomMode != "" && zoomMode != "fit" {
-				myui.Box().
-					Style(
-						style.Position(style.Absolute),
-						style.Right(12),
-						style.Bottom(12),
-					).
-					Children(func() {
-						design.ActionButtonWithIcon("wbFit", strings.ToUpper(zoomMode)+" · Fit", design.ButtonSecondary, p).
-							Label("video-viewport-reset-fit").
-							Style(style.Height(24), style.PaddingX(8)).
-							OnClick(func() {
-								st.mu.Lock()
-								st.ZoomMode = "fit"
-								st.PanX = 0
-								st.PanY = 0
-								st.mu.Unlock()
-								st.bump(s)
-							})
-					})
-			}
+			myui.Dynamic(func() {
+				_ = st.rev.Get()
+				_, zoomMode, _, _, _, _, _, _, _, _, _, _ := readViewState()
+				if zoomMode != "" && zoomMode != "fit" {
+					myui.Box().
+						Style(
+							style.Position(style.Absolute),
+							style.Right(12),
+							style.Bottom(12),
+						).
+						Children(func() {
+							design.ActionButtonWithIcon("wbFit", strings.ToUpper(zoomMode)+" · Fit", design.ButtonSecondary, p).
+								Label("video-viewport-reset-fit").
+								Style(style.Height(24), style.PaddingX(8)).
+								OnClick(func() {
+									st.mu.Lock()
+									st.ZoomMode = "fit"
+									st.PanX = 0
+									st.PanY = 0
+									st.mu.Unlock()
+									st.bump(s)
+									st.RepaintPlayhead()
+								})
+						})
+				}
+			})
 		})
 }

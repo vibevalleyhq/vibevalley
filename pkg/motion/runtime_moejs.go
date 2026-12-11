@@ -298,6 +298,12 @@ func buildCompiledProject(absDir, entryName string, dto *rawProjectDTO, files []
 	if dur <= 0 {
 		dur = 1.0
 	}
+	if (strings.TrimSpace(dto.Title) == "" || dto.Title == "Untitled Motion") && absDir != "" {
+		dto.Title = filepath.Base(absDir)
+	}
+	if dto.PosterTime <= 0 && dur > 0.5 {
+		dto.PosterTime = min(1.5, dur*0.25)
+	}
 	blurb := dto.Blurb
 	if blurb == "" {
 		blurb = fmt.Sprintf("1080p Canvas (%d×%d) · 4K Direct TSX · %dfps", cw, ch, int(fps))
@@ -342,6 +348,20 @@ func buildCompiledProject(absDir, entryName string, dto *rawProjectDTO, files []
 		}
 		a.FullPath = full
 		audios = append(audios, a)
+	}
+	// If no audio clip resolved on disk (e.g. procedural sfx or uncopied .m4a), fall back to pre-mixed assets/master.wav.
+	if len(audios) == 0 && absDir != "" {
+		masterPath := filepath.Join(absDir, "assets", "master.wav")
+		if info, err := os.Stat(masterPath); err == nil && !info.IsDir() {
+			audios = append(audios, AudioClip{
+				ID:       "master",
+				Label:    "Master",
+				Src:      "assets/master.wav",
+				FullPath: masterPath,
+				Start:    0,
+				Duration: dur,
+			})
+		}
 	}
 
 	scenes := make([]*Scene, 0, len(dto.Scenes))

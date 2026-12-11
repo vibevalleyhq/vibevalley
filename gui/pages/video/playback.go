@@ -229,9 +229,13 @@ func (st *Page) TogglePlay(s *shell.Shell) {
 		}
 	}
 	st.Playing = !st.Playing
+	if st.Playing {
+		st.lastPlayTick = time.Now()
+	}
 	st.syncAudioLocked(proj)
 	st.mu.Unlock()
 	st.bump(s)
+	st.RepaintPlayhead()
 }
 
 // ToggleMute toggles audio mute on the active film.

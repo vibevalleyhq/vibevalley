@@ -89,8 +89,7 @@ func InspectorPanel(p design.Palette, props InspectorProps) {
 	myui.Column().
 		Label("video-inspector-pane").
 		Style(
-			style.Width(316),
-			style.NoShrink(true),
+			style.Width(style.Percent(100)),
 			style.Height(style.Percent(100)),
 			style.Background(p.Elevated),
 			style.BorderWidth(0, 0, 0, 1),
