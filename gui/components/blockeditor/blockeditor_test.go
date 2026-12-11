@@ -94,7 +94,7 @@ func TestBlockEditorCrossBlockDragSelection(t *testing.T) {
 	}
 
 	// Drag across both blocks and copy with Cmd+C.
-	tt.Drag(myui.Point{X: b1.X + 1, Y: b1.Y + b1.H*0.5}, myui.Point{X: b2.X + b2.W - 2, Y: b2.Y + b2.H*0.5})
+	tt.Drag(myui.Point{X: b1.X + 8, Y: b1.Y + b1.H*0.5}, myui.Point{X: b2.X + b2.W - 2, Y: b2.Y + b2.H*0.5})
 	tt.Frame()
 	tt.Key(myui.Cmd, myui.KeyC)
 	tt.Frame()
