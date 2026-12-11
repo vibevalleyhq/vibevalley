@@ -163,8 +163,19 @@ export function CodeView(props: {
       if (!Array.isArray(f) || f.length < 2) return 1;
       return ln.line >= f[0] && ln.line <= f[1] ? 1 : 0.32;
     };
-    const tokNodes = ln.tokens.length > 0
-      ? ln.tokens.map((tk) => __jsx(Text, { text: tk.text, size: fs, font: "JetBrains Mono", weight: 500, color: tk.color, lineHeight: lh }))
+    const merged: { text: string; color: string }[] = [];
+    let pendingSpace = "";
+    for (const tk of ln.tokens) {
+      if (/^\s+$/.test(tk.text)) {
+        pendingSpace += tk.text;
+      } else {
+        merged.push({ text: pendingSpace + tk.text, color: tk.color });
+        pendingSpace = "";
+      }
+    }
+    if (pendingSpace && merged.length > 0) merged[merged.length - 1].text += pendingSpace;
+    const tokNodes = merged.length > 0
+      ? merged.map((tk) => __jsx(Text, { text: tk.text, size: fs, font: "JetBrains Mono", weight: 500, color: tk.color, lineHeight: lh }))
       : [__jsx(Text, { text: " ", size: fs, font: "JetBrains Mono", lineHeight: lh })];
     return __jsx(
       Box,

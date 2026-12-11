@@ -80,7 +80,10 @@ func (p *Project) precompositeNodeFX(n *ReactiveNode, outW, outH int, scale floa
 	}
 
 	if n.Mask != nil {
-		maskImg := p.renderReactiveNodeRGBA(n.Mask, outW, outH, scale)
+		maskSnap := *n.Mask
+		maskSnap.X += n.X
+		maskSnap.Y += n.Y
+		maskImg := p.renderReactiveNodeRGBA(&maskSnap, outW, outH, scale)
 		if maskImg != nil {
 			applyMaskRGBA(dst, maskImg, strings.EqualFold(n.MaskMode, "luma"))
 		}

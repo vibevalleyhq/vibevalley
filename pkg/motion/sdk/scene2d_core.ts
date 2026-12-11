@@ -27,7 +27,7 @@ export function __setStageSize(w: number, h: number) {
   __stageH = h > 0 ? h : 1080;
 }
 
-export const DEFAULT = Symbol("vv.DEFAULT");
+export const DEFAULT = Symbol.for("vv.DEFAULT");
 
 // ---- Easing & Math ----
 export function linear(t: number): number { return t; }

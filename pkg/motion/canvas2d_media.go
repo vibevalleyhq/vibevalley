@@ -312,6 +312,9 @@ func applyReactiveNodeDefaults(n *ReactiveNode) {
 	if n.Saturate == 0 {
 		n.Saturate = 1
 	}
+	if n.Mask != nil {
+		applyReactiveNodeDefaults(n.Mask)
+	}
 	for _, ch := range n.Children {
 		applyReactiveNodeDefaults(ch)
 	}

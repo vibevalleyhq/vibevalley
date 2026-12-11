@@ -439,11 +439,8 @@ function mapBoxProps(props: any = {}, children: any[] = []): any {
       out.width = Math.max(1, sw - ins * 2);
       out.height = Math.max(1, sh - ins * 2);
     }
-  } else if (
-    props.dir !== undefined || props.gap !== undefined || props.pad !== undefined ||
-    props.align !== undefined || props.justify !== undefined || props.grow !== undefined
-  ) {
-    if (out.layout === undefined) out.layout = true;
+  } else if (out.layout === undefined) {
+    out.layout = true;
   }
   if (children.length > 0 && out.children === undefined) {
     out.children = children.length === 1 ? children[0] : children;
@@ -464,6 +461,7 @@ export function Box(props: any = {}, ...children: any[]) {
 export function Text(props: any = {}, ...children: any[]) {
   const out: any = mapBoxProps(props, []);
   if (props.size !== undefined && out.fontSize === undefined) out.fontSize = props.size;
+  delete out.size;
   if (props.weight !== undefined && out.fontWeight === undefined) out.fontWeight = props.weight;
   if (props.font !== undefined && out.fontFamily === undefined) out.fontFamily = props.font;
   if (props.color !== undefined && out.fill === undefined) out.fill = props.color;
@@ -578,13 +576,20 @@ function wrapPainter2D(d: any, w: number, h: number) {
     width: w,
     height: h,
     fill(pathOrSpec: any, paint: any, opts?: any) {
-      d.fill(pathOrSpec, paint, opts);
+      if (opts && typeof opts === "object") d.fill(pathOrSpec, Object.assign({ color: paint }, opts));
+      else d.fill(pathOrSpec, paint);
     },
     stroke(pathOrSpec: any, paint: any, opts?: any) {
-      d.stroke(pathOrSpec, paint, opts);
+      if (typeof paint === "object" && paint !== null && paint.color !== undefined) {
+        d.stroke(pathOrSpec, paint);
+      } else {
+        const line = Object.assign({ color: paint, width: opts?.width ?? opts?.lineWidth ?? 2 }, opts || {});
+        d.stroke(pathOrSpec, line);
+      }
     },
     text(str: string, x: number, y: number, opts?: any) {
-      d.text(str, x, y, opts);
+      const st = Object.assign({ color: opts?.color ?? opts?.fill ?? "#FFFFFF" }, opts || {});
+      d.text(str, x, y, st);
     },
     image(...args: any[]) {
       (d.image as any)(...args);
@@ -614,7 +619,7 @@ export function Canvas(props: any = {}) {
     canvasDraw: (cw: number, ch: number) => {
       const d = new Draw(cw, ch);
       drawCb(wrapPainter2D(d, cw, ch), useTime());
-      return d.cmds;
+      return d._cmds;
     },
   }));
 }
@@ -623,6 +628,10 @@ export function Canvas(props: any = {}) {
 export function Shader(props: any = {}) {
   const out = mapBoxProps(props, []);
   const msl = String(props.source || props.msl || "");
+  delete out.source;
+  delete out.msl;
+  delete out.uniforms;
+  delete out.uniformTypes;
   const pixelScale = Math.max(0.25, Math.min(2, Number(props.pixelScale) || 1));
   let passObj: any = null;
   let tgtObj: any = null;
@@ -652,7 +661,7 @@ export function Shader(props: any = {}) {
         passObj = gpuPass({ source: msl, uniforms: schema });
       }
       if (!tgtObj || lastW !== tw || lastH !== th) {
-        tgtObj = gpuTarget(tw, th);
+        tgtObj = gpuTarget(tw, th, { format: "display" });
         lastW = tw;
         lastH = th;
       }
