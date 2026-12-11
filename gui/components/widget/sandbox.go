@@ -9,7 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/MoeForge/moejs"
+	"github.com/MoeForge/moejs/engine"
 	"vibevalley.dev/vibevalley/pkg/js"
 )
 
@@ -344,108 +345,114 @@ func runSandbox(
 
 	normalizedSource := normalizeESMSource(trimmed)
 
-	resVal, err := sb.Run(ctx, func(vm *goja.Runtime) (goja.Value, error) {
-		initVal, err := vm.RunScript("vv_sdk_bootstrap.js", sdkBootstrapJS)
+	resVal, err := sb.Run(ctx, func(rt *moejs.Runtime) (moejs.Value, error) {
+		bootScript, err := moejs.CompileScript("vv_sdk_bootstrap.js", sdkBootstrapJS)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-		initFn, ok := goja.AssertFunction(initVal)
-		if !ok {
-			return nil, fmt.Errorf("widget SDK bootstrap did not return function")
-		}
-
-		jsonObj := vm.Get("JSON").ToObject(vm)
-		parseFn, ok := goja.AssertFunction(jsonObj.Get("parse"))
-		if !ok {
-			return nil, fmt.Errorf("JSON.parse unavailable")
-		}
-
-		initStateJS, err := parseFn(jsonObj, vm.ToValue(string(stateBytes)))
+		initVal, err := rt.RunScript(bootScript)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-		ctxInfoJS, err := parseFn(jsonObj, vm.ToValue(string(ctxBytes)))
+		initStateJS, err := rt.ParseJSON(stateBytes)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-
-		harnessVal, err := initFn(goja.Undefined(), vm.GlobalObject(), initStateJS, ctxInfoJS)
+		ctxInfoJS, err := rt.ParseJSON(ctxBytes)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-		harness := harnessVal.ToObject(vm)
-		vvObj := harness.Get("vv").ToObject(vm)
-		vvState := vvObj.Get("state")
-		vvContext := vvObj.Get("context")
 
-		evalVal, err := vm.RunScript("widget.js", normalizedSource)
+		globalVal := engine.ObjectValue(rt.Realm().Global)
+		harnessVal, err := rt.CallFunction(initVal, moejs.Undefined(), globalVal, initStateJS, ctxInfoJS)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
+		}
+		vvVal, err := rt.Get(harnessVal, "vv")
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		vvState, err := rt.Get(vvVal, "state")
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		vvContext, err := rt.Get(vvVal, "context")
+		if err != nil {
+			return moejs.Undefined(), err
 		}
 
-		var renderFn goja.Callable
-		if fn, ok := goja.AssertFunction(vm.Get("render")); ok {
-			renderFn = fn
-		} else if fn, ok := goja.AssertFunction(vm.Get("__vv_default")); ok {
-			renderFn = fn
+		widgetScript, err := moejs.CompileScript("widget.js", normalizedSource)
+		if err != nil {
+			return moejs.Undefined(), err
 		}
-		var actionFn goja.Callable
-		if fn, ok := goja.AssertFunction(vm.Get("onAction")); ok {
-			actionFn = fn
+		evalVal, err := rt.RunScript(widgetScript)
+		if err != nil {
+			return moejs.Undefined(), err
 		}
 
-		var treeVal goja.Value
-		if renderFn != nil {
-			firstTree, err := renderFn(goja.Undefined(), vvState, vvContext)
+		isCallable := func(v moejs.Value) bool {
+			return v.IsObject() && v.AsObject().FunctionData() != nil
+		}
+		renderVal, _ := rt.Get(globalVal, "render")
+		if !isCallable(renderVal) {
+			renderVal, _ = rt.Get(globalVal, "__vv_default")
+		}
+		actionVal, _ := rt.Get(globalVal, "onAction")
+
+		var treeVal moejs.Value = moejs.Undefined()
+		if isCallable(renderVal) {
+			firstTree, err := rt.CallFunction(renderVal, moejs.Undefined(), vvState, vvContext)
 			if err != nil {
-				return nil, err
+				return moejs.Undefined(), err
 			}
 			if hasEvent {
-				invokeFn, _ := goja.AssertFunction(harness.Get("invokeHandler"))
-				var argJS goja.Value = goja.Undefined()
+				invokeVal, _ := rt.Get(harnessVal, "invokeHandler")
+				argJS := moejs.Undefined()
 				if len(eventValue) > 0 {
-					parsedArg, err := parseFn(jsonObj, vm.ToValue(string(eventValue)))
+					parsedArg, err := rt.ParseJSON(eventValue)
 					if err != nil {
-						return nil, err
+						return moejs.Undefined(), err
 					}
 					argJS = parsedArg
 				}
-				invokedVal, err := invokeFn(goja.Undefined(), vm.ToValue(handlerID), argJS)
+				invokedVal, err := rt.CallFunction(invokeVal, moejs.Undefined(), moejs.String(handlerID), argJS)
 				if err != nil {
-					return nil, err
+					return moejs.Undefined(), err
 				}
 				wasInvoked := false
-				if invObj := invokedVal.ToObject(vm); invObj != nil {
-					wasInvoked = invObj.Get("invoked").ToBoolean()
-				}
-				if !wasInvoked && actionFn != nil {
-					if _, err := actionFn(goja.Undefined(), vm.ToValue(handlerID), argJS, vvState, vvContext); err != nil {
-						return nil, err
+				if invokedVal.IsObject() {
+					if invFlag, err := rt.Get(invokedVal, "invoked"); err == nil {
+						wasInvoked = invFlag.AsBool()
 					}
 				}
-				if resetFn, ok := goja.AssertFunction(harness.Get("resetHandlers")); ok {
-					if _, err := resetFn(goja.Undefined()); err != nil {
-						return nil, err
+				if !wasInvoked && isCallable(actionVal) {
+					if _, err := rt.CallFunction(actionVal, moejs.Undefined(), moejs.String(handlerID), argJS, vvState, vvContext); err != nil {
+						return moejs.Undefined(), err
 					}
 				}
-				treeVal, err = renderFn(goja.Undefined(), vvState, vvContext)
+				if resetVal, err := rt.Get(harnessVal, "resetHandlers"); err == nil && isCallable(resetVal) {
+					if _, err := rt.CallFunction(resetVal, moejs.Undefined()); err != nil {
+						return moejs.Undefined(), err
+					}
+				}
+				treeVal, err = rt.CallFunction(renderVal, moejs.Undefined(), vvState, vvContext)
 				if err != nil {
-					return nil, err
+					return moejs.Undefined(), err
 				}
 			} else {
 				treeVal = firstTree
 			}
-		} else if evalVal != nil && !goja.IsUndefined(evalVal) && !goja.IsNull(evalVal) {
+		} else if !evalVal.IsUndefined() && !evalVal.IsNull() {
 			treeVal = evalVal
 		} else {
-			return nil, &invalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
+			return moejs.Undefined(), &invalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
 		}
 
-		finishFn, ok := goja.AssertFunction(harness.Get("finish"))
-		if !ok {
-			return nil, fmt.Errorf("widget harness finish missing")
+		finishVal, err := rt.Get(harnessVal, "finish")
+		if err != nil || !isCallable(finishVal) {
+			return moejs.Undefined(), fmt.Errorf("widget harness finish missing")
 		}
-		return finishFn(goja.Undefined(), treeVal)
+		return rt.CallFunction(finishVal, moejs.Undefined(), treeVal)
 	})
 	if err != nil {
 		if inv, ok := errors.AsType[*invalidOutputErr](err); ok {
@@ -454,7 +461,7 @@ func runSandbox(
 		return nil, mapJSErrorToFault(err)
 	}
 
-	if resVal == nil || goja.IsUndefined(resVal) || goja.IsNull(resVal) {
+	if resVal.IsUndefined() || resVal.IsNull() {
 		return nil, NewFault(FaultInvalidOutput, "Widget returned empty output")
 	}
 

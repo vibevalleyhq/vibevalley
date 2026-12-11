@@ -5,7 +5,7 @@ VibeValley 是本机原生 AI 编码 agent 工作台（纯 Go `mygo` 服务端/C
 ## 目录
 
 ```
-pkg/agent/ · audio/ · cache/ · canvas/ · chart/ · core/ · crdt/ · db/ · dolly/ · genui/ · gfx/ · js/ · markdown/ · net/ · oar/ · pele/ · pinyin/ · shiki/ · telemetry/ · vfs/ · voiceio/
+pkg/agent/ · audio/ · cache/ · canvas/ · chart/ · core/ · crdt/ · db/ · genui/ · gfx/ · js/ · markdown/ · motion/ · net/ · oar/ · pele/ · pinyin/ · shiki/ · telemetry/ · vfs/ · voiceio/
 gui/design/ · widgets/ · engine/ · components/ · state/ · host/ · shell/ · pages/ · desktop/ · mobile/
 internal/agent/ · cli/ · client/ · core/ · env/ · game/ · media/ · note/ · protocol/ · server/ · store/
 cmd/vibevalley/ · vibevalley-mobile/ · vibevalley-server/ · vibevalley-cli/ · ward/

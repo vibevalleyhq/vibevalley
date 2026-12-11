@@ -1,6 +1,7 @@
 package notes
 
 import (
+	"context"
 	"maps"
 	"strings"
 
@@ -8,7 +9,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/engine"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/chart"
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
 func newNotesCoverWorld() *engine.World {
@@ -131,9 +132,9 @@ type notesDocSnap struct {
 	b2Text         string
 	mdSource       string
 	chartSpec      chart.ChartSpec
-	dollySpec      dolly.DollySceneSpec
-	dollyTime      float64
-	dollyPlaying   bool
+	motionProject  *motion.Project
+	motionTime      float64
+	motionPlaying   bool
 	pendingSugs    []noteSuggestionItem
 }
 
@@ -203,9 +204,9 @@ func (st *Page) snapshotNotesDoc() notesDocSnap {
 		b2Text:         b2Text,
 		mdSource:       st.currentMarkdownLocked(),
 		chartSpec:      st.ChartSpec,
-		dollySpec:      st.DollySpec,
-		dollyTime:      st.DollyTimeSecs,
-		dollyPlaying:   st.DollyPlaying,
+		motionProject:  st.MotionProject,
+		motionTime:      st.MotionTimeSecs,
+		motionPlaying:   st.MotionPlaying,
 		pendingSugs:    pending,
 	}
 }
@@ -245,55 +246,32 @@ func defaultNotesChartSpec() chart.ChartSpec {
 	}
 }
 
-func defaultNotesDollySpec() dolly.DollySceneSpec {
-	w, h, dur := 520.0, 220.0, 2.0
-	cardW, cardH := 440.0, 148.0
-	return dolly.DollySceneSpec{
-		Width:      &w,
-		Height:     &h,
-		Duration:   &dur,
-		Background: "var(--bg)",
-		Root: dolly.DollyNode{
-			Kind: "node",
-			Children: []dolly.DollyNode{
-				{
-					Kind:   "rect",
-					ID:     "card",
-					X:      dolly.StaticNum(40),
-					Y:      dolly.StaticNum(36),
-					Width:  &cardW,
-					Height: &cardH,
-					Radius: dolly.StaticNum(14),
-					Fill:   &dolly.DollyPaint{Color: "var(--surface)"},
-					Stroke: &dolly.DollyPaint{Color: "var(--accent)"},
-				},
-				{
-					Kind: "circle",
-					ID:   "orb",
-					CX:   &dolly.AnimNumber{Spring: &dolly.SpringConfig{From: 90, To: 112, Stiffness: 180, Damping: 18}},
-					CY:   dolly.StaticNum(110),
-					R:    dolly.StaticNum(26),
-					Fill: &dolly.DollyPaint{Color: "var(--accent)"},
-				},
-				{
-					Kind:     "txt",
-					ID:       "headline",
-					X:        dolly.StaticNum(164),
-					Y:        dolly.StaticNum(98),
-					Text:     "VibeValley Dolly 2D Stage",
-					FontSize: dolly.StaticNum(18),
-					Fill:     &dolly.DollyPaint{Color: "var(--ink)"},
-				},
-				{
-					Kind:     "txt",
-					ID:       "subline",
-					X:        dolly.StaticNum(164),
-					Y:        dolly.StaticNum(128),
-					Text:     "Declarative motion preview mounted in DollyHost",
-					FontSize: dolly.StaticNum(12),
-					Fill:     &dolly.DollyPaint{Color: "var(--muted)"},
-				},
-			},
-		},
+const defaultNotesMotionTSX = `import { defineMotion, scene, Box, Text } from "vv:motion"
+
+const preview = scene("preview", { duration: 2.0 }, () => (
+  <Box id="card" dir="row" w={440} h={148} pad={24} gap={18} radius={14} fill="#FFFFFF" stroke="#4D7A2A" lineWidth={2} align="center">
+    <Box id="orb" w={52} h={52} radius={26} fill="#4D7A2A" />
+    <Box dir="col" gap={6}>
+      <Text id="headline" size={18} color="#1E201E">VibeValley Motion Stage</Text>
+      <Text id="subline" size={12} color="#646964">Declarative TSX motion preview mounted in MotionHost</Text>
+    </Box>
+  </Box>
+))
+
+export default defineMotion({
+  title: "Notes Motion Preview",
+  width: 520,
+  height: 220,
+  fps: 60,
+  background: "#F9F7F2",
+  scenes: [preview],
+})
+`
+
+func defaultNotesMotionProject() *motion.Project {
+	proj, err := motion.CompileProjectSource(context.Background(), "", "notes-preview.tsx", defaultNotesMotionTSX)
+	if err != nil {
+		return nil
 	}
+	return proj
 }

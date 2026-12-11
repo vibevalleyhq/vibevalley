@@ -568,9 +568,13 @@ func renderOutputLocationChips(p design.Palette, seq int64, cleaned string, onOp
 		Children(func() {
 			for idx, loc := range locs {
 				l := loc
+				tip := l.Path
+				if l.Line > 0 {
+					tip = fmt.Sprintf("%s:%d", l.Path, l.Line)
+				}
 				myui.ButtonBase().
 					Label(fmt.Sprintf("chat-tool-loc-%d-%d", seq, idx)).
-					Tooltip(fmt.Sprintf("%s:%d", l.Path, l.Line)).
+					Tooltip(tip).
 					Style(style.Direction(style.Horizontal), style.Height(22), style.PaddingX(7), style.Gap(4), style.Align(style.Center), style.Radius(5), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 					OnClick(func() {
 						target := l.Path

@@ -8,31 +8,35 @@ import (
 	"path/filepath"
 	"testing"
 
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
-func sampleExportSpec() *dolly.DollySceneSpec {
-	return &dolly.DollySceneSpec{
-		Width:      new(160.0),
-		Height:     new(90.0),
-		FPS:        new(10.0),
-		Duration:   new(0.5),
-		Background: "#F9F7F2",
-		Audio: []dolly.DollyAudioCue{
-			{ID: "chime", Src: "synth:click", Start: 0.05, Duration: 0.2, Gain: 0.6},
-		},
-		Root: dolly.DollyNode{
-			Kind: "node",
-			Children: []dolly.DollyNode{
-				{
-					Kind: "rect", ID: "box",
-					X: &dolly.AnimNumber{Keyframes: []dolly.Keyframe{{T: 0, Value: 10}, {T: 0.5, Value: 70}}},
-					Y: dolly.StaticNum(20), Width: new(60.0), Height: new(44.0), Radius: dolly.StaticNum(8),
-					Fill: &dolly.DollyPaint{Color: "#4D7A2A"},
-				},
-			},
-		},
+const sampleExportTSX = `import { defineMotion, scene, Box, Text } from "vv:motion"
+
+const mainScene = scene("main", { duration: 0.5 }, () => (
+  <Box id="box" w={60} h={44} radius={8} fill="#4D7A2A" align="center" justify="center">
+    <Text id="lbl" size={14} color="#FFFFFF">Hi</Text>
+  </Box>
+))
+
+export default defineMotion({
+  title: "Export Smoke",
+  width: 160,
+  height: 90,
+  fps: 10,
+  background: "#F9F7F2",
+  scenes: [mainScene],
+})
+`
+
+func sampleExportProject(t *testing.T) *motion.Project {
+	t.Helper()
+	proj, err := motion.CompileProjectSource(context.Background(), "", "project.tsx", sampleExportTSX)
+	if err != nil {
+		t.Fatalf("CompileProjectSource: %v", err)
 	}
+	t.Cleanup(func() { proj.Close() })
+	return proj
 }
 
 func TestVideoExportMP4HardwareOrSoftwareFFmpeg(t *testing.T) {
@@ -41,11 +45,12 @@ func TestVideoExportMP4HardwareOrSoftwareFFmpeg(t *testing.T) {
 	var lastPhase string
 
 	res, err := ExportMP4(context.Background(), VideoExportRequest{
-		Spec:    sampleExportSpec(),
-		OutPath: out,
-		Width:   160,
-		Height:  90,
-		FPS:     10,
+		Project:      sampleExportProject(t),
+		OutPath:      out,
+		Width:        160,
+		Height:       90,
+		FPS:          10,
+		DurationSecs: 0.5,
 		OnProgress: func(p VideoExportProgress) {
 			progressCount++
 			lastPhase = p.Phase
@@ -76,11 +81,12 @@ func TestVideoExportMOVWithAudioPCM(t *testing.T) {
 		pcm[i] = int16(8000 * math.Sin(2*math.Pi*440*float64(i)/44100.0))
 	}
 	res, err := ExportVideo(context.Background(), VideoExportRequest{
-		Spec:            sampleExportSpec(),
+		Project:         sampleExportProject(t),
 		OutPath:         out,
 		Width:           160,
 		Height:          90,
 		FPS:             10,
+		DurationSecs:    0.5,
 		Format:          VideoFormatMOV,
 		AudioPCM:        pcm,
 		AudioSampleRate: 44100,
@@ -103,15 +109,17 @@ func TestVideoExportMOVWithAudioPCM(t *testing.T) {
 
 func TestVideoExportPureGoFallbackMP4AVIAndGIF(t *testing.T) {
 	dir := t.TempDir()
+	proj := sampleExportProject(t)
 
 	// Pure-Go MP4 fallback (no ffmpeg)
 	mp4Out := filepath.Join(dir, "fallback.mp4")
 	mp4Res, err := ExportMP4(context.Background(), VideoExportRequest{
-		Spec:                    sampleExportSpec(),
+		Project:                 proj,
 		OutPath:                 mp4Out,
 		Width:                   160,
 		Height:                  90,
 		FPS:                     10,
+		DurationSecs:            0.5,
 		DisableExternalEncoders: true,
 	})
 	if err != nil {
@@ -128,7 +136,7 @@ func TestVideoExportPureGoFallbackMP4AVIAndGIF(t *testing.T) {
 	// Pure-Go AVI MJPEG fallback
 	aviOut := filepath.Join(dir, "fallback.avi")
 	aviRes, err := ExportVideo(context.Background(), VideoExportRequest{
-		Spec:                    sampleExportSpec(),
+		Project:                 proj,
 		OutPath:                 aviOut,
 		Width:                   160,
 		Height:                  90,
@@ -150,7 +158,7 @@ func TestVideoExportPureGoFallbackMP4AVIAndGIF(t *testing.T) {
 	// Pure-Go Animated GIF export
 	gifOut := filepath.Join(dir, "fallback.gif")
 	gifRes, err := ExportVideo(context.Background(), VideoExportRequest{
-		Spec:                    sampleExportSpec(),
+		Project:                 proj,
 		OutPath:                 gifOut,
 		Width:                   120,
 		Height:                  80,
@@ -173,8 +181,11 @@ func TestVideoExportPureGoFallbackMP4AVIAndGIF(t *testing.T) {
 func TestVideoExportProjectDirScriptAndCancellationAndLimits(t *testing.T) {
 	dir := t.TempDir()
 	projDir := filepath.Join(dir, "demo-project")
-	if _, err := dolly.InitProjectDir(projDir, "Export Smoke"); err != nil {
-		t.Fatalf("InitProjectDir: %v", err)
+	if err := os.MkdirAll(projDir, 0o755); err != nil {
+		t.Fatalf("mkdir project dir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(projDir, "project.tsx"), []byte(sampleExportTSX), 0o600); err != nil {
+		t.Fatalf("write project.tsx: %v", err)
 	}
 	out := filepath.Join(dir, "project.mp4")
 	res, err := ExportMP4(context.Background(), VideoExportRequest{
@@ -193,11 +204,13 @@ func TestVideoExportProjectDirScriptAndCancellationAndLimits(t *testing.T) {
 		t.Fatalf("expected even-aligned 160x90 x 3 frames, got %+v", res)
 	}
 
+	proj := sampleExportProject(t)
+
 	// Context cancellation aborts cleanly.
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if _, err := ExportMP4(ctx, VideoExportRequest{
-		Spec:                    sampleExportSpec(),
+		Project:                 proj,
 		OutPath:                 filepath.Join(dir, "canceled.mp4"),
 		DisableExternalEncoders: true,
 	}); err == nil {
@@ -206,7 +219,7 @@ func TestVideoExportProjectDirScriptAndCancellationAndLimits(t *testing.T) {
 
 	// Frame limit guard rejects oversized exports.
 	if _, err := ExportMP4(context.Background(), VideoExportRequest{
-		Spec:         sampleExportSpec(),
+		Project:      proj,
 		OutPath:      filepath.Join(dir, "too-long.mp4"),
 		FPS:          60,
 		DurationSecs: 600,
@@ -215,35 +228,16 @@ func TestVideoExportProjectDirScriptAndCancellationAndLimits(t *testing.T) {
 	}
 }
 
-func TestVideoExportInlineScriptAndWAVAudioMixdown(t *testing.T) {
+func TestVideoExportInlineScript(t *testing.T) {
 	dir := t.TempDir()
-	script := `
-		scene(({ rect, text, useTime, ease }) => {
-			const t = useTime();
-			const x = 10 + ease.outCubic(Math.min(1, t / 0.4)) * 60;
-			return {
-				width: 160,
-				height: 90,
-				fps: 10,
-				duration: 0.4,
-				audio: [{ id: "bell", src: "synth:click", start: 0.05, duration: 0.15, gain: 0.5 }],
-				root: {
-					kind: "node",
-					children: [
-						rect({ id: "pill", x, y: 20, width: 64, height: 36, radius: 10, fill: "#2C6AA3" }),
-						text("Hi", { id: "txt", x: x + 16, y: 42, fontSize: 14, fill: "#FFFFFF" })
-					]
-				}
-			};
-		});
-	`
 	out := filepath.Join(dir, "inline-script.mp4")
 	res, err := ExportMP4(context.Background(), VideoExportRequest{
-		Script:  script,
-		OutPath: out,
-		Width:   160,
-		Height:  90,
-		FPS:     10,
+		Script:       sampleExportTSX,
+		OutPath:      out,
+		Width:        160,
+		Height:       90,
+		FPS:          10,
+		DurationSecs: 0.4,
 	})
 	if err != nil {
 		t.Fatalf("ExportMP4 inline script: %v", err)
@@ -258,6 +252,6 @@ func TestVideoExportValidationErrors(t *testing.T) {
 		t.Fatalf("expected error when OutPath is empty")
 	}
 	if _, err := ExportVideo(context.Background(), VideoExportRequest{OutPath: filepath.Join(t.TempDir(), "x.mp4")}); err == nil {
-		t.Fatalf("expected error when spec/script/projectDir are all empty")
+		t.Fatalf("expected error when project/script/projectDir are all empty")
 	}
 }

@@ -378,7 +378,7 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 			Content   string `json:"content"`
 		}{ChannelID: root.Chat.ChannelID, Content: root.Chat.Message})
 
-	// ── Content: Note / Library / Media / Attachment / Dolly ────────
+	// ── Content: Note / Library / Media / Attachment / Motion ────────
 	case "note list":
 		return callRawPrint(ctx, client, "note.list", nil)
 	case "note show":
@@ -657,8 +657,8 @@ func dispatchCommand(ctx context.Context, client *Client, cmdPath string, root *
 		_, _ = client.Output.Out.Write(data)
 		return nil
 
-	case "dolly init", "dolly inspect", "dolly render":
-		return NewFailure(ExitOther, "Dolly", "local dolly rendering is provided via kit/dolly integration")
+	case "motion init", "motion inspect", "motion render":
+		return NewFailure(ExitOther, "Motion", "local motion rendering is provided via pkg/motion integration")
 
 	// ── Debug ───────────────────────────────────────────────────────
 	case "debug server-slice":

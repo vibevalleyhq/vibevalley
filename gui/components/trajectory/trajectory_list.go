@@ -26,7 +26,17 @@ func rowSummary(r RowSpec) string {
 
 func (c *viewCtl) renderList() {
 	p := c.p
-	myui.ScrollView().Label("trajectory-list").Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
+	if c.listScroll != nil && c.props.HasMore && c.props.OnLoadOlder != nil {
+		myui.Effect(func() {
+			y := c.listScroll.Y()
+			maxY := c.listScroll.MaxY()
+			if c.props.LoadingMore || maxY <= 0 || y < maxY-120 {
+				return
+			}
+			c.props.OnLoadOlder()
+		})
+	}
+	myui.ScrollView().Label("trajectory-list").TrackScroll(c.listScroll).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0)).Children(func() {
 		myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Gap(8)).Children(func() {
 			myui.Dynamic(func() {
 				gs := c.groups.Get()

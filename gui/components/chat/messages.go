@@ -132,7 +132,9 @@ type MessageBubbleProps struct {
 	OnToggleFold      func()
 	OnCopyText        func()
 	OnCopyAttachment  func(idx int, att AttachmentView)
+	OnOpenAttachment  func(idx int, att AttachmentView)
 	OnBindAttachImage func(el myui.Element, att AttachmentView)
+	OnOpenFile        func(path string)
 	OnRetry           func()
 	OnEdit            func()
 }
@@ -178,54 +180,8 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 					myui.Column().
 						Style(style.MaxWidth(580), style.MinWidth(0), style.Padding(9, 14, 9, 14), style.Gap(5), style.Radius(12), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line), style.Hover(style.BorderColor(p.LineStrong))).
 						Children(func() {
-							if len(props.Attachments) > 0 {
-								myui.Row().Style(style.Wrap(true), style.Gap(6), style.Align(style.Center)).Children(func() {
-									for aIdx, att := range props.Attachments {
-										idx, cur := aIdx, att
-										if cur.Image != nil {
-											imgSrc := cur.Image
-											attIcon := "copy"
-											if cur.Copied {
-												attIcon = "check"
-											}
-											attBox := myui.Box().
-												Label(fmt.Sprintf("chat-user-att-img-%d-%d", props.Seq, idx)).
-												Tooltip(cur.Name).
-												Style(style.Position(style.Relative), style.MinWidth(72), style.MinHeight(56), style.MaxWidth(220), style.MaxHeight(160), style.Align(style.Center), style.Justify(style.Center), style.Radius(8), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Overflow(style.Clip)).
-												Children(func() {
-													myui.Image(func() myui.ImageSource { return imgSrc }).Fit(myui.Contain).
-														Style(style.MinWidth(72), style.MinHeight(56), style.MaxWidth(220), style.MaxHeight(160))
-													myui.Box().Style(style.Position(style.Absolute), style.Top(4), style.Right(4), style.ZIndex(5)).Children(func() {
-														design.CompactIconButton(attIcon, locales.ChatCopy(), design.CompactToneDefault, p).
-															Label(fmt.Sprintf("chat-user-att-copy-%d-%d", props.Seq, idx)).
-															OnClick(func() {
-																if props.OnCopyAttachment != nil {
-																	props.OnCopyAttachment(idx, cur)
-																}
-															})
-													})
-												})
-											if props.OnBindAttachImage != nil {
-												props.OnBindAttachImage(attBox, cur)
-											}
-										} else {
-											myui.Row().
-												Style(style.Height(24), style.Padding(0, 8, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
-												Children(func() {
-													design.Icon("media", 12, p.Muted)
-													myui.Text(TruncateRunes(cur.ID, 18)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
-												})
-										}
-									}
-								})
-							}
-							if len(parts) > 0 {
-								myui.Row().Style(style.Wrap(true), style.Gap(4), style.Align(style.Center)).Children(func() {
-									for _, part := range parts {
-										InlinePartChip(p, part, nil)
-									}
-								})
-							}
+							renderMessageAttachments(p, props)
+							renderMessageInlineParts(p, parts, props.OnOpenFile)
 							if strings.TrimSpace(shownText) != "" {
 								design.Text(shownText, design.RoleBody, p, style.LineHeight(1.68), style.LetterSpacing(0.25)).Selectable()
 							}

@@ -1957,9 +1957,41 @@ func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing
 		t.Fatalf("expected decoded file-hover-image-bitmap inside hover card on hovering image file link")
 	}
 
-	// Click opens the in-app Paper Image Lightbox with the exact image path and dimensions.
+	// Click opens the right-side companion Image Viewer with the exact image bitmap and dimensions.
 	if err := tester.Click("iphone-duo-board.png"); err != nil {
 		t.Fatalf("click iphone-duo-board.png: %v", err)
+	}
+	tester.Frame()
+
+	if _, ok := tester.Find("projects-image-viewer"); !ok {
+		t.Fatalf("expected projects-image-viewer in right companion pane, got texts=%v", tester.Texts())
+	}
+	if _, ok := tester.Find("projects-image-bitmap"); !ok {
+		t.Fatalf("expected projects-image-bitmap in right companion pane")
+	}
+	if !tester.HasText("140×200") {
+		t.Fatalf("expected dimensions badge 140×200 in right companion image viewer, got texts=%v", tester.Texts())
+	}
+
+	// Zoom controls cycle Fit -> 100% -> 125% -> Fit cleanly.
+	if err := tester.Click("projects-image-zoom-reset"); err != nil {
+		t.Fatalf("click projects-image-zoom-reset: %v", err)
+	}
+	tester.Frame()
+	if !tester.HasText("100%") {
+		t.Fatalf("expected 100%% zoom after toggling Fit, got texts=%v", tester.Texts())
+	}
+	if err := tester.Click("projects-image-zoom-in"); err != nil {
+		t.Fatalf("click projects-image-zoom-in: %v", err)
+	}
+	tester.Frame()
+	if !tester.HasText("125%") {
+		t.Fatalf("expected 125%% zoom after zoom in, got texts=%v", tester.Texts())
+	}
+
+	// Clicking the expand-to-lightbox button inside the right image viewer opens the modal Lightbox.
+	if err := tester.Click("projects-image-lightbox"); err != nil {
+		t.Fatalf("click projects-image-lightbox: %v", err)
 	}
 	tester.Frame()
 
@@ -1969,6 +2001,67 @@ func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing
 	}
 	if _, ok := tester.Find("image-lightbox-stage"); !ok {
 		t.Fatalf("expected image-lightbox-stage inside modal dialog")
+	}
+}
+
+func TestChatUIAndTerminalImageClicksOpenRightCompanionImageViewer(t *testing.T) {
+	sh, wb, tester, _ := newProjectsVideoWorkbench(t, false)
+	sh.Navigate("/projects")
+	tester.Frame()
+
+	writeTestPNG := func(path string, w, h int, c color.RGBA) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		img := image.NewRGBA(image.Rect(0, 0, w, h))
+		for y := range h {
+			for x := range w {
+				img.SetRGBA(x, y, c)
+			}
+		}
+		var buf bytes.Buffer
+		if err := png.Encode(&buf, img); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, buf.Bytes(), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	extDir := t.TempDir()
+	codeImg := filepath.Join(extDir, "inline-code-shot.png")
+	termImg := filepath.Join(extDir, "terminal-shot.png")
+	writeTestPNG(codeImg, 120, 80, color.RGBA{R: 48, G: 140, B: 210, A: 255})
+	writeTestPNG(termImg, 160, 90, color.RGBA{R: 220, G: 96, B: 64, A: 255})
+
+	// 1. Clicking an inline-code local image path in Chat UI opens it in the right companion pane.
+	events := []protocol.SessionEvent{
+		{Seq: 1, Time: 1_000, Type: protocol.SessionEventTypeUserMessage, Text: "Render screenshot"},
+		{Seq: 2, Time: 2_000, Type: protocol.SessionEventTypeAssistantMessage, Text: "Saved screenshot to `" + codeImg + "`"},
+	}
+	wb.Projects.InjectChatStateForTest(sh, "sess-ux-1", events, nil, nil)
+	tester.Frame()
+
+	if err := tester.Click(codeImg); err != nil {
+		t.Fatalf("click inline-code image path %q: %v", codeImg, err)
+	}
+	tester.Frame()
+	if _, ok := tester.Find("projects-image-bitmap"); !ok {
+		t.Fatalf("expected projects-image-bitmap after clicking inline-code image path")
+	}
+	if !tester.HasText("120×80") {
+		t.Fatalf("expected 120×80 badge for inline-code image, got texts=%v", tester.Texts())
+	}
+
+	// 2. Switching to Terminal tab and triggering an image link click switches back to Files and renders the image.
+	wb.Projects.OpenFileInRightPane(sh, termImg)
+	tester.Frame()
+	if _, ok := tester.Find("projects-image-bitmap"); !ok {
+		t.Fatalf("expected projects-image-bitmap after OpenFileInRightPane for terminal image")
+	}
+	if !tester.HasText("160×90") {
+		t.Fatalf("expected 160×90 badge for terminal image, got texts=%v", tester.Texts())
 	}
 }
 

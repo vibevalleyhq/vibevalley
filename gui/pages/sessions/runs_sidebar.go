@@ -262,14 +262,12 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 				pg.mu.RLock()
 				collapsed := make(map[string]bool, len(pg.CollapsedProjects))
 				maps.Copy(collapsed, pg.CollapsedProjects)
-				showOlder := pg.ShowOlder
 				pg.mu.RUnlock()
 
-				visible, olderCount := pg.splitOlderSessions(snap.Sessions, showOlder)
-				groups := groupSessionsByProject(visible)
+				groups := groupSessionsByProject(snap.Sessions)
 
 				myui.Column().Style(style.Gap(6), style.Width(style.Percent(100))).Children(func() {
-					if len(visible) == 0 {
+					if len(snap.Sessions) == 0 {
 						design.Text(locales.SessionsNoActiveAgentSessions(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(8))
 					}
 					for _, grp := range groups {
@@ -311,21 +309,6 @@ func (pg *Page) renderRunsSidebar(p design.Palette, s *shell.Shell, snapFn func(
 								pg.renderSidebarSessionRow(p, s, grp.Sessions[i], string(grp.Sessions[i].Id) == snap.SelectedID)
 							}
 						}
-					}
-
-					if olderCount > 0 {
-						toggleText := fmt.Sprintf("Show Older (%d)", olderCount)
-						if showOlder {
-							toggleText = fmt.Sprintf("Hide Older (%d)", olderCount)
-						}
-						design.ActionButton(toggleText, design.ButtonGhost, p).
-							Label("runs-toggle-older").
-							OnClick(func() {
-								pg.mu.Lock()
-								pg.ShowOlder = !pg.ShowOlder
-								pg.mu.Unlock()
-								s.Bump()
-							})
 					}
 
 					if len(snap.Slice.Machines) > 0 {

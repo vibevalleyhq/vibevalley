@@ -1,6 +1,7 @@
 package blockeditor
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -12,8 +13,8 @@ import (
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/chart"
-	"vibevalley.dev/vibevalley/pkg/dolly"
 	"vibevalley.dev/vibevalley/pkg/gfx"
+	"vibevalley.dev/vibevalley/pkg/motion"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -580,19 +581,24 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 	}
 	ms := blk.Kind.MotionScene
 	showScript := myui.NewSignal(false)
-	title := locales.NotesDollyMotionBlock()
+	title := locales.NotesMotionBlock()
 	if ms.Title != nil && strings.TrimSpace(*ms.Title) != "" {
 		title = strings.TrimSpace(*ms.Title)
 	}
-	spec, _, specErr := dolly.ValidateSource(ms.Source)
 	posterTime := 0.0
 	if ms.PosterTimeSecs != nil {
 		posterTime = float64(*ms.PosterTimeSecs)
 	}
-	var posterSVG string
-	if specErr == nil && spec != nil {
-		if svg, err := dolly.EvaluateFrame(spec, posterTime, p.Dark); err == nil {
-			posterSVG = svg
+	var posterBM *myui.Bitmap
+	var compileErr error
+	if strings.TrimSpace(ms.Source) != "" {
+		var proj *motion.Project
+		proj, compileErr = motion.CompileProjectSource(context.Background(), "", "block.tsx", ms.Source)
+		if compileErr == nil && proj != nil {
+			if rgba, rerr := proj.RenderThumb(posterTime, 360, 200); rerr == nil && rgba != nil {
+				posterBM = myui.NewBitmap(rgba)
+			}
+			proj.Close()
 		}
 	}
 
@@ -620,7 +626,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 				).
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						design.Tag("Dolly", design.TagToneInfo, p)
+						design.Tag("Motion", design.TagToneInfo, p)
 						myui.Text(title).Style(
 							design.FontSans(),
 							style.FontSize(12.5),
@@ -636,7 +642,7 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 						}
 					})
 					design.ActionButton("Script", design.ButtonSecondary, p).
-						Label("dolly-toggle-"+blk.ID).
+						Label("motion-toggle-"+blk.ID).
 						Style(style.Height(22), style.PaddingX(8)).
 						OnClick(func() { showScript.Set(!showScript.Peek()) })
 				})
@@ -653,15 +659,18 @@ func renderMotionSceneBlock(p design.Palette, ctx *DocContext, blk protocol.DocB
 					return
 				}
 				myui.Box().Style(style.Width(style.Percent(100)), style.Padding(8)).Children(func() {
-					if posterSVG != "" {
-						if parsed, err := myui.ParseSVG([]byte(posterSVG)); err == nil && parsed != nil {
-							myui.Image(parsed).Style(style.Width(360), style.Height(200))
-							return
-						}
+					if posterBM != nil {
+						bm := posterBM
+						myui.Box().
+							Style(style.Width(360), style.Height(200), style.Radius(6), style.Overflow(style.Clip)).
+							Draw(func(painter *myui.Painter, r myui.Rect) {
+								painter.Image(bm, r, myui.Contain)
+							})
+						return
 					}
-					msg := locales.NotesDolly2dStage()
-					if specErr != nil {
-						msg = specErr.Error()
+					msg := locales.NotesMotionStage()
+					if compileErr != nil {
+						msg = compileErr.Error()
 					}
 					myui.Text(msg).Style(
 						design.FontSans(),

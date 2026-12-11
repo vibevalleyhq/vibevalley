@@ -218,12 +218,12 @@ func run(ctx context.Context, args []string, cliOpts cli.RunOptions) int {
 			slog.Warn("setup brand tray failed", "channel", ch, "err", trayErr)
 		}
 
-		if os.Getenv("VIBEVALLEY_NO_ISLAND") != "1" &&
-			app.Shell.Island != nil &&
-			app.Shell.Island.Backend() == island.IslandBackendMyGoFlyout {
-			app.Host.OpenIslandFlyout(func() {
-				app.Shell.Island.RenderMyGoFlyout(time.Now().UnixMilli(), float64(time.Now().UnixMilli())/1000.0)
+		if os.Getenv("VIBEVALLEY_NO_ISLAND") != "1" && app.Shell.Island != nil {
+			app.Host.ConfigureIslandFlyout(func() {
+				nowMs := time.Now().UnixMilli()
+				app.Shell.Island.RenderMyGoFlyout(nowMs, float64(nowMs)/1000.0)
 			})
+			app.Host.SyncIslandFlyout(app.Shell.Island.ShouldShowMyGoFlyout())
 		}
 
 		if app.Shell != nil {

@@ -2,11 +2,14 @@ package projects
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
+	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/locales"
@@ -325,21 +328,91 @@ func (pg *Page) closeOpenRightFile(s *shell.Shell, path string) {
 }
 
 func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath string) {
-	cleanRel, focusLine := parseFilePathAndLine(relPath)
-	if cleanRel != "" {
-		relPath = cleanRel
+	if pg == nil || strings.TrimSpace(relPath) == "" {
+		return
+	}
+	if repo == nil {
+		pg.mu.Lock()
+		repo = pg.activeRepoLocked()
+		pg.mu.Unlock()
+	}
+	if repo == nil {
+		return
 	}
 	wt := repo.ActiveWorktree
 	if wt == "" {
 		wt = repo.Path
 	}
-	content, err := readRealRepoFile(wt, relPath)
-	lang := detectShikiLanguage(relPath)
+	displayPath, absPath, focusLine := resolveRightFileDiskPath(wt, repo.Path, relPath)
+	if displayPath == "" {
+		displayPath = relPath
+	}
+
+	if IsImageFilePath(absPath) || IsImageFilePath(displayPath) {
+		errMsg := ""
+		if absPath != "" {
+			if info, err := os.Stat(absPath); err != nil {
+				errMsg = err.Error()
+			} else if info.IsDir() {
+				_ = platform.RevealInFileManager(absPath)
+				return
+			}
+		}
+		title := filepath.Base(displayPath)
+		if absPath != "" {
+			title = filepath.Base(absPath)
+		}
+		entry := RightOpenFile{
+			Path:    displayPath,
+			AbsPath: absPath,
+			Title:   title,
+			Lang:    "image",
+			ErrMsg:  errMsg,
+			IsImage: true,
+		}
+		pg.mu.Lock()
+		pg.SelectedFilePath = displayPath
+		pg.SelectedFileLang = "image"
+		pg.SelectedFileContent = ""
+		pg.SelectedFileError = errMsg
+		pg.RightPaneOpen = true
+		pg.ActiveRightTab = RightTabFiles
+		pg.ActiveOpenFile = displayPath
+
+		found := false
+		for i := range pg.OpenFiles {
+			if pg.OpenFiles[i].Path == displayPath {
+				pg.OpenFiles[i] = entry
+				found = true
+				break
+			}
+		}
+		if !found {
+			pg.OpenFiles = append(pg.OpenFiles, entry)
+		}
+		repo.Layout.OpenCompanion(workspace.NewFilePane(displayPath))
+		pg.markProjectsPersistDirtyLocked()
+		pg.mu.Unlock()
+
+		pg.ensureRightPaneWideForSplit(720)
+		pg.SelectedFileID.Set(displayPath)
+		pg.schedulePersistProjectsState(s)
+		pg.bumpDomains(s, DomainRightHub)
+		return
+	}
+
+	readTarget := displayPath
+	if absPath != "" {
+		readTarget = absPath
+	}
+	content, err := readRealRepoFile(wt, readTarget)
+	lang := detectShikiLanguage(displayPath)
 
 	entry := RightOpenFile{
-		Path:  relPath,
-		Title: filepath.Base(relPath),
-		Lang:  lang,
+		Path:    displayPath,
+		AbsPath: absPath,
+		Title:   filepath.Base(displayPath),
+		Lang:    lang,
 	}
 	if err != nil {
 		entry.ErrMsg = err.Error()
@@ -348,17 +421,17 @@ func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath
 	}
 
 	pg.mu.Lock()
-	pg.SelectedFilePath = relPath
+	pg.SelectedFilePath = displayPath
 	pg.SelectedFileLang = lang
 	pg.SelectedFileContent = entry.Content
 	pg.SelectedFileError = entry.ErrMsg
 	pg.RightPaneOpen = true
 	pg.ActiveRightTab = RightTabFiles
-	pg.ActiveOpenFile = relPath
+	pg.ActiveOpenFile = displayPath
 
 	found := false
 	for i := range pg.OpenFiles {
-		if pg.OpenFiles[i].Path == relPath {
+		if pg.OpenFiles[i].Path == displayPath {
 			pg.OpenFiles[i] = entry
 			found = true
 			break
@@ -367,15 +440,15 @@ func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath
 	if !found {
 		pg.OpenFiles = append(pg.OpenFiles, entry)
 	}
-	repo.Layout.OpenCompanion(workspace.NewFilePane(relPath))
+	repo.Layout.OpenCompanion(workspace.NewFilePane(displayPath))
 	pg.markProjectsPersistDirtyLocked()
 	pg.mu.Unlock()
-	pg.markFileFocusHighlight(s, relPath, focusLine)
+	pg.markFileFocusHighlight(s, displayPath, focusLine)
 	pg.ensureRightPaneWideForSplit(680)
 	if pg.FilesTreeVisible != nil {
 		pg.FilesTreeVisible.Set(true)
 	}
-	pg.SelectedFileID.Set(relPath)
+	pg.SelectedFileID.Set(displayPath)
 	pg.schedulePersistProjectsState(s)
 	pg.bumpDomains(s, DomainRightHub)
 }

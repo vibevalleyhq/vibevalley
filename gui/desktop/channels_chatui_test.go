@@ -563,9 +563,15 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 		stub.bundle.Collab.Chat.Channels[0].LastNumber = &lastNum
 	}
 	stub.bundle.Collab.Seq++
-	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		if op == protocol.EndpointChannelMessageList.Op() {
-			raw, err := json.Marshal(serverMsgs)
+			var req protocol.ChannelMessageListInput
+			_ = json.Unmarshal(payload, &req)
+			if req.Before != nil && *req.Before <= 31 {
+				raw, err := json.Marshal(serverMsgs[:30])
+				return bridge.CallReply{Payload: raw}, err
+			}
+			raw, err := json.Marshal(serverMsgs[30:])
 			return bridge.CallReply{Payload: raw}, err
 		}
 		return bridge.CallReply{}, nil
@@ -584,20 +590,14 @@ func TestChannelsLoadEarlierWithoutWhiteSpacerAndPersistHistory(t *testing.T) {
 		t.Fatalf("expected latest hydrated message hist-msg-80 to be mounted")
 	}
 	if _, ok := tester.Find("channel-msg-row-hist-msg-1"); ok {
-		t.Fatalf("expected oldest message hist-msg-1 not mounted before clicking load earlier")
-	}
-	if _, ok := tester.Find("channel-load-earlier"); !ok {
-		t.Fatalf("expected channel-load-earlier button to be mounted")
+		t.Fatalf("expected oldest message hist-msg-1 not mounted before scrolling to top")
 	}
 
 	wb.Channels.ScrollState().ScrollTo(0, 0)
 	tester.Frame()
-	if err := tester.Click("channel-load-earlier"); err != nil {
-		t.Fatalf("click channel-load-earlier: %v", err)
-	}
 	tester.Frame()
 	if _, ok := tester.Find("channel-msg-row-hist-msg-40"); !ok {
-		t.Fatalf("expected earlier message hist-msg-40 to be mounted after clicking channel-load-earlier")
+		t.Fatalf("expected earlier message hist-msg-40 to auto-load when scrolling to top without clicking a button")
 	}
 }
 
@@ -767,9 +767,15 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	stub.bundle.Collab.Chat.UserMentions = nil
 	stub.bundle.Collab.Chat.Channels[0].LastNumber = &lastNum
 	stub.bundle.Collab.Seq++
-	stub.callFn = func(op string, _ json.RawMessage) (bridge.CallReply, error) {
+	stub.callFn = func(op string, payload json.RawMessage) (bridge.CallReply, error) {
 		if op == protocol.EndpointChannelMessageList.Op() {
-			raw, _ := json.Marshal(serverMsgs)
+			var req protocol.ChannelMessageListInput
+			_ = json.Unmarshal(payload, &req)
+			if req.Before != nil && *req.Before <= 31 {
+				raw, _ := json.Marshal(serverMsgs[:30])
+				return bridge.CallReply{Payload: raw}, nil
+			}
+			raw, _ := json.Marshal(serverMsgs[30:])
 			return bridge.CallReply{Payload: raw}, nil
 		}
 		return bridge.CallReply{}, nil
@@ -783,13 +789,9 @@ func TestChannelUXLoadEarlierPreservesScrollAnchor(t *testing.T) {
 	tester.Frame()
 
 	scroll := wb.Channels.ScrollState()
+	oldMaxY := scroll.MaxY()
 	scroll.ScrollTo(0, 0)
 	tester.Frame()
-	oldMaxY := scroll.MaxY()
-
-	if err := tester.Click("channel-load-earlier"); err != nil {
-		t.Fatalf("click channel-load-earlier: %v", err)
-	}
 	tester.Frame()
 	tester.Frame()
 

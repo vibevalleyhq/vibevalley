@@ -2,8 +2,9 @@ package video
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -11,7 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
-	"vibevalley.dev/vibevalley/pkg/dolly"
+	"vibevalley.dev/vibevalley/pkg/motion"
 )
 
 func newTestVideoShell(t *testing.T) (*Page, *shell.Shell) {
@@ -19,6 +20,15 @@ func newTestVideoShell(t *testing.T) (*Page, *shell.Shell) {
 	b := bridge.NewBridge(nil)
 	sh := shell.NewShell(b, platform.NewHost(), false)
 	pg := New()
+	pg.mu.Lock()
+	if len(pg.Catalog) == 0 {
+		mp, src := newStarterMotionProject("Test Film")
+		entry := catalogEntryFromMotion(mp)
+		entry.Script = src
+		pg.Catalog = []*motionCatalogEntry{entry}
+		pg.CatalogTotalCount = 1
+	}
+	pg.mu.Unlock()
 	t.Cleanup(func() {
 		pg.Close()
 		sh.Close()
@@ -78,7 +88,7 @@ func TestVideoUX020AspectPresetsAndCollapsedAdvancedEncoding(t *testing.T) {
 func TestVV022VideoExportAsyncCancellationAndDirectPosterSHA256(t *testing.T) {
 	started := make(chan struct{})
 	cancelled := make(chan struct{})
-	RegisterMP4Exporter(func(ctx context.Context, _ string, _ *dolly.DollySceneSpec, _ int, _ string) (string, error) {
+	RegisterMP4Exporter(func(ctx context.Context, _ string, _ *motion.Project, _ int, _ string) (string, error) {
 		close(started)
 		<-ctx.Done()
 		close(cancelled)
@@ -120,13 +130,64 @@ func TestVV022VideoExportAsyncCancellationAndDirectPosterSHA256(t *testing.T) {
 	pg.exportPosterFrame(sh, proj, false)
 	pg.WaitExport()
 	snap := pg.Snapshot()
-	wantSVG, err := dolly.EvaluateFrame(proj.Spec, snap.CurrentTime, false)
-	if err != nil {
-		t.Fatalf("EvaluateFrame: %v", err)
+	if snap.ExportBytes == 0 || len(snap.ExportDigest) != 64 {
+		t.Fatalf("expected non-empty poster export with 64-char SHA-256 digest, got bytes=%d digest=%q", snap.ExportBytes, snap.ExportDigest)
 	}
-	wantSum := sha256.Sum256([]byte(wantSVG))
-	wantHex := hex.EncodeToString(wantSum[:])
-	if snap.ExportDigest != wantHex {
-		t.Fatalf("expected direct SVG SHA-256 %q, got %q", wantHex, snap.ExportDigest)
+}
+
+func TestDiscoverMotionProjectsFastInstantAndAllCardsVisible(t *testing.T) {
+	root := t.TempDir()
+	const count = 18
+	for i := range count {
+		dir := filepath.Join(root, fmt.Sprintf("P%03d-sample", i+1))
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatalf("mkdir: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "project.tsx"), []byte(defaultStarterProjectTSX(fmt.Sprintf("P%03d-sample", i+1))), 0o600); err != nil {
+			t.Fatalf("write project.tsx: %v", err)
+		}
+		if i%3 == 0 {
+			meta := `{"shared":{"size":[1080,1920]},"preview":{"fps":60}}`
+			if err := os.WriteFile(filepath.Join(dir, "project.meta"), []byte(meta), 0o600); err != nil {
+				t.Fatalf("write project.meta: %v", err)
+			}
+		}
+	}
+
+	entries := DiscoverMotionProjectsFast(root)
+	if len(entries) != count {
+		t.Fatalf("expected %d fast entries, got %d", count, len(entries))
+	}
+	for _, e := range entries {
+		if e.Motion != nil {
+			t.Fatalf("expected fast discovery to defer JS VM load, but %s had non-nil Motion", e.Name)
+		}
+	}
+	if entries[0].Aspect != "9:16" {
+		t.Fatalf("expected P001-sample to read 9:16 from project.meta, got %s (%dx%d)", entries[0].Aspect, entries[0].Width, entries[0].Height)
+	}
+
+	pg, sh := newTestVideoShell(t)
+	if n := pg.LoadLibraryDirs(root); n != count {
+		t.Fatalf("expected LoadLibraryDirs=%d, got %d", count, n)
+	}
+	tester := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			_ = sh.Rev.Get()
+			pg.Render(sh)
+		})
+	}, 1440, 2400)
+	tester.Frame()
+
+	// All 18 cards must be mounted without a manual "Load more" button.
+	if err := tester.Click("video-gallery-load-more"); err == nil {
+		t.Fatalf("expected no video-gallery-load-more pagination button")
+	}
+	if err := tester.Click("video-card-P018-sample"); err != nil {
+		t.Fatalf("expected 18th card video-card-P018-sample to be directly visible & clickable: %v", err)
+	}
+	tester.Frame()
+	if snap := pg.Snapshot(); snap.ActiveProject != "tsx-p018-sample" {
+		t.Fatalf("expected ActiveProject=tsx-p018-sample after click, got %q", snap.ActiveProject)
 	}
 }

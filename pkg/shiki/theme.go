@@ -13,6 +13,8 @@ const (
 	ThemeWarmLight = "vibevalley-warm-light"
 	// ThemeWarmDark is the name of VibeValley's built-in warm dark syntax theme.
 	ThemeWarmDark = "vibevalley-warm-dark"
+	// ThemeVitesseDark is the built-in Vitesse Dark syntax theme used by code motion scenes.
+	ThemeVitesseDark = "vitesse-dark"
 )
 
 // ThemeMode distinguishes light and dark themes.
@@ -111,6 +113,34 @@ func WarmDarkPalette() ThemePalette {
 		MarkupDeleted:  "#e47d6d",
 		MarkupChanged:  "#6aa6dc",
 		Invalid:        "#e47d6d",
+	}
+}
+
+// VitesseDarkPalette returns the Vitesse Dark syntax palette.
+func VitesseDarkPalette() ThemePalette {
+	return ThemePalette{
+		Name:           ThemeVitesseDark,
+		DisplayName:    "Vitesse Dark",
+		Mode:           ModeDark,
+		EditorFg:       "#dbd7ca",
+		EditorBg:       "#121212",
+		Comment:        "#758575",
+		Keyword:        "#4d9375",
+		Operator:       "#cb7676",
+		String:         "#c98a7d",
+		Escape:         "#d4976c",
+		Constant:       "#c99076",
+		Function:       "#80a665",
+		Type:           "#5da9a7",
+		Tag:            "#4d9375",
+		Attribute:      "#bd976a",
+		LanguageVar:    "#cb7676",
+		MarkupText:     "#dbd7ca",
+		MarkupCode:     "#4d9375",
+		MarkupInserted: "#80a665",
+		MarkupDeleted:  "#cb7676",
+		MarkupChanged:  "#6394bf",
+		Invalid:        "#cb7676",
 	}
 }
 
@@ -304,8 +334,9 @@ func NewThemeFromChroma(style *chroma.Style, mode ThemeMode) *Theme {
 }
 
 var (
-	builtinWarmLight *Theme
-	builtinWarmDark  *Theme
+	builtinWarmLight   *Theme
+	builtinWarmDark    *Theme
+	builtinVitesseDark *Theme
 )
 
 func init() {
@@ -317,6 +348,10 @@ func init() {
 	builtinWarmDark, err = NewThemeFromPalette(WarmDarkPalette())
 	if err != nil {
 		panic("shiki: invalid built-in warm dark theme: " + err.Error())
+	}
+	builtinVitesseDark, err = NewThemeFromPalette(VitesseDarkPalette())
+	if err != nil {
+		panic("shiki: invalid built-in vitesse-dark theme: " + err.Error())
 	}
 }
 
@@ -344,6 +379,8 @@ func ResolveBuiltinTheme(name string) (*Theme, bool) {
 		return builtinWarmLight, true
 	case ThemeWarmDark, "dark", "warm-dark":
 		return builtinWarmDark, true
+	case ThemeVitesseDark:
+		return builtinVitesseDark, true
 	}
 	if st, ok := styles.Registry[lower]; ok && st != nil {
 		mode := ModeLight

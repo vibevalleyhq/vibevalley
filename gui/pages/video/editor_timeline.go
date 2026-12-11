@@ -8,7 +8,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -26,19 +25,79 @@ func FormatTimecode(secs float64, fps int) string {
 	return fmt.Sprintf("%02d:%02d.%02d", whole/60, whole%60, frame)
 }
 
-// TimelineBarProps configures the pure Dolly multi-track timeline bar component.
+// TimelineLiveState holds live reactive values polled by the retained TimelineBar
+// and TimelineCanvas without tearing down or remounting the scrub canvas.
+type TimelineLiveState struct {
+	CurrentTime   float64
+	DurationSecs  float64
+	FPS           int
+	Playing       bool
+	Looping       bool
+	Muted         bool
+	ShowRemaining bool
+	PlaybackRate  float64
+	TimelineZoom  float64
+	ScrollOffset  float32
+	ZoomMode      string
+	ShowBoxes     bool
+	ShowIDs       bool
+	ShowSafe      bool
+	SelectedKFID  string
+	Scenes        []SceneTrack
+	AudioTracks   []AudioTrack
+	Keyframes     []KeyframeItem
+	AspectW       int
+	AspectH       int
+	Filmstrip     []*myui.Bitmap
+	HasWorkRange  bool
+	WorkInSecs    float64
+	WorkOutSecs   float64
+}
+
+// TimelineBarProps configures the 3-cluster Motion transport bar and proportional multi-lane timeline.
 type TimelineBarProps struct {
-	CurrentTime  float64
+	Track         func()
+	ReadState     func() TimelineLiveState
+	CurrentTime   float64
 	DurationSecs float64
 	FPS          int
 	Playing      bool
 	Looping      bool
-	PlaybackRate float64
+	Muted         bool
+	ShowRemaining bool
+	PlaybackRate  float64
 	TimelineZoom float64
+	ScrollOffset float32
+	ZoomMode     string
+	ShowBoxes    bool
+	ShowIDs      bool
+	ShowSafe     bool
 	SelectedKFID string
 	Scenes       []SceneTrack
 	AudioTracks  []AudioTrack
 	Keyframes    []KeyframeItem
+	AspectW      int
+	AspectH      int
+	Filmstrip    []*myui.Bitmap
+	HasWorkRange bool
+	WorkInSecs   float64
+	WorkOutSecs  float64
+
+	TimelineRef       *myui.Element
+	TimecodeRef       *myui.Element
+	LivePlayhead      func() (currentTime float64, scrollOffset float32, playing bool)
+	AutoFollowScroll  func(nextScroll float32)
+	HoverPreview      func(tSecs float64, el myui.Element) *myui.Bitmap
+	OnSeekDrag        func(secs float64)
+	OnSeekEnd         func(secs float64)
+	OnScrollTimeline  func(nextScroll float32)
+	OnToggleRemaining func()
+	OnWheelZoom       func(factor, anchorSecs float64, trackWidthPx float32)
+	OnSetIn           func()
+	OnSetOut          func()
+	OnClearWorkRange  func()
+	OnDragWorkIn      func(secs float64)
+	OnDragWorkOut     func(secs float64)
 
 	OnTogglePlay      func()
 	OnReplay          func()
@@ -49,159 +108,331 @@ type TimelineBarProps struct {
 	OnZoomIn          func()
 	OnCycleRate       func()
 	OnToggleLoop      func()
+	OnToggleMute      func()
+	OnCycleZoomMode   func()
+	OnToggleBoxes     func()
+	OnToggleIDs       func()
+	OnToggleSafe      func()
 	OnSelectScene     func(sc SceneTrack)
 	OnSelectKeyframe  func(kf KeyframeItem)
 	OnAddKeyframe     func()
 	OnNudgeSelectedKF func(delta float64)
 }
 
-// TimelineBar renders the transport bar, interactive frame scrubber, and
-// Scenes / Keyframes / Audio tracks with zero Workbench/Shell/disk coupling.
+func (props TimelineBarProps) liveSnapshot() TimelineLiveState {
+	if props.ReadState != nil {
+		return props.ReadState()
+	}
+	return TimelineLiveState{
+		CurrentTime:   props.CurrentTime,
+		DurationSecs:  props.DurationSecs,
+		FPS:           props.FPS,
+		Playing:       props.Playing,
+		Looping:       props.Looping,
+		Muted:         props.Muted,
+		ShowRemaining: props.ShowRemaining,
+		PlaybackRate:  props.PlaybackRate,
+		TimelineZoom:  props.TimelineZoom,
+		ScrollOffset:  props.ScrollOffset,
+		ZoomMode:      props.ZoomMode,
+		ShowBoxes:     props.ShowBoxes,
+		ShowIDs:       props.ShowIDs,
+		ShowSafe:      props.ShowSafe,
+		SelectedKFID:  props.SelectedKFID,
+		Scenes:        props.Scenes,
+		AudioTracks:   props.AudioTracks,
+		Keyframes:     props.Keyframes,
+		AspectW:       props.AspectW,
+		AspectH:       props.AspectH,
+		Filmstrip:     props.Filmstrip,
+		HasWorkRange:  props.HasWorkRange,
+		WorkInSecs:    props.WorkInSecs,
+		WorkOutSecs:   props.WorkOutSecs,
+	}
+}
+
+// TimelineBar renders the 48px 3-cluster transport bar (with dead-center 36x36 circular Play/Pause disc)
+// and the full-width native proportional multi-lane canvas timeline.
 func TimelineBar(p design.Palette, props TimelineBarProps) {
-	dur := math.Max(1.0, props.DurationSecs)
-	fps := max(1, props.FPS)
-	curFrame := int(math.Round(props.CurrentTime * float64(fps)))
-	totalFrames := max(1, int(math.Round(dur*float64(fps))))
-	progress := math.Max(0, math.Min(1, props.CurrentTime/dur))
-	tlZoom := props.TimelineZoom
-	if tlZoom <= 0 {
-		tlZoom = 1.0
-	}
-	rate := props.PlaybackRate
-	if rate <= 0 {
-		rate = 1.0
-	}
-
-	var selectedKF *KeyframeItem
-	for i := range props.Keyframes {
-		if props.Keyframes[i].ID == props.SelectedKFID {
-			cp := props.Keyframes[i]
-			selectedKF = &cp
-			break
+	renderTransportRow := func() {
+		st := props.liveSnapshot()
+		dur := math.Max(1.0, st.DurationSecs)
+		fps := max(1, st.FPS)
+		tlZoom := st.TimelineZoom
+		if tlZoom <= 0 {
+			tlZoom = 1.0
 		}
-	}
+		rate := st.PlaybackRate
+		if rate <= 0 {
+			rate = 1.0
+		}
+		zoomLabel := strings.ToUpper(strings.TrimSpace(st.ZoomMode))
+		if zoomLabel == "" {
+			zoomLabel = "FIT"
+		}
 
-	myui.Column().
-		Label("video-timeline").
-		Style(
-			style.NoShrink(true),
-			style.Width(style.Percent(100)),
-			style.Background(p.Elevated),
-			style.BorderWidth(1, 0, 0, 0),
-			style.BorderColor(p.Line),
-		).
-		Children(func() {
-			// Transport + Frame Scrubber + Zoom Row
-			myui.Row().
-				Style(
-					style.Width(style.Percent(100)),
-					style.Padding(7, 12, 7, 12),
-					style.Gap(8),
-					style.Align(style.Center),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
-						playIcon := "play"
-						playLabel := locales.CommonPlay()
-						if props.Playing {
-							playIcon = "stop"
-							playLabel = locales.CommonPause()
+		var selectedKF *KeyframeItem
+		for i := range st.Keyframes {
+			if st.Keyframes[i].ID == st.SelectedKFID {
+				cp := st.Keyframes[i]
+				selectedKF = &cp
+				break
+			}
+		}
+
+		// 48px 3-Cluster Transport Bar (Left: Overlays/Scale/Timecode | Center: Circular Play Disc | Right: Cues/Mute/Loop/Zoom)
+		myui.Row().
+			Style(
+				style.Width(style.Percent(100)),
+				style.Height(48),
+				style.PaddingX(14),
+				style.Gap(8),
+				style.Align(style.Center),
+			).
+			Children(func() {
+				// Left Cluster
+				myui.Row().
+					Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4)).
+					Children(func() {
+						if props.OnToggleBoxes != nil {
+							design.IconToggleButton("wbRect", 14, locales.VideoShowBoxes(), st.ShowBoxes, p).
+								Label("video-toggle-boxes").
+								OnClick(props.OnToggleBoxes)
 						}
-						design.IconButton(playIcon, playLabel, props.Playing, p).
-							Label("video-play-btn").
+						if props.OnToggleIDs != nil {
+							design.IconToggleButton("wbText", 14, "Element IDs", st.ShowIDs, p).
+								Label("video-toggle-ids").
+								OnClick(props.OnToggleIDs)
+						}
+						if props.OnToggleSafe != nil {
+							design.IconToggleButton("wbFrame", 14, locales.VideoSafeArea(), st.ShowSafe, p).
+								Label("video-toggle-safe").
+								OnClick(props.OnToggleSafe)
+						}
+						if props.OnCycleZoomMode != nil {
+							design.ActionButtonWithIcon("wbFit", zoomLabel, design.ButtonGhost, p).
+								Label("video-zoom-cycle").
+								Style(style.Height(26), style.PaddingX(7)).
+								OnClick(props.OnCycleZoomMode)
+						}
+						if props.OnToggleBoxes != nil || props.OnCycleZoomMode != nil {
+							myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line), style.MarginX(3), style.NoShrink(true))
+						}
+
+						tcBox := myui.Box().
+							Label("video-timecode-readout").
+							Style(
+								style.Width(220),
+								style.Height(24),
+								style.Cursor(style.CursorPointer),
+								style.NoShrink(true),
+							).
 							OnClick(func() {
-								if props.OnTogglePlay != nil {
-									props.OnTogglePlay()
+								if props.OnToggleRemaining != nil {
+									props.OnToggleRemaining()
+								}
+							}).
+							Draw(func(painter *myui.Painter, r myui.Rect) {
+								curSnap := props.liveSnapshot()
+								curT := curSnap.CurrentTime
+								livePlaying := curSnap.Playing
+								if props.LivePlayhead != nil {
+									curT, _, livePlaying = props.LivePlayhead()
+								}
+								curDur := math.Max(1.0, curSnap.DurationSecs)
+								curFPS := max(1, curSnap.FPS)
+								curTC := FormatTimecode(curT, curFPS)
+								rightTC := FormatTimecode(curDur, curFPS)
+								if curSnap.ShowRemaining {
+									rightTC = "-" + FormatTimecode(math.Max(0, curDur-curT), curFPS)
+								}
+								frameStr := fmt.Sprintf("f%d", int(math.Round(curT*float64(curFPS))))
+
+								curLay := painter.ShapeText(curTC, canvasMono10Attr, 80)
+								slashLay := painter.ShapeText("/", canvasMono10Attr, 16)
+								durLay := painter.ShapeText(rightTC, canvasMono10Attr, 88)
+								frmLay := painter.ShapeText(frameStr, canvasMono95Attr, 68)
+
+								cy := r.Y + (r.H-curLay.Height)*0.5
+								painter.Text(curLay, r.X+2, cy, p.Ink)
+								painter.Text(slashLay, r.X+60, cy, p.Faint)
+								painter.Text(durLay, r.X+70, cy, p.Muted)
+								pillX := r.X + 140
+								pillW := max(float32(30), frmLay.Width+12)
+								pill := myui.Rect{X: pillX, Y: r.Y + 3, W: pillW, H: r.H - 6}
+								painter.Fill(pill, p.Side, 4)
+								painter.Text(frmLay, pillX+6, r.Y+(r.H-frmLay.Height)*0.5, p.Muted)
+								if livePlaying && !design.MotionDisabled() {
+									painter.AnimationFrame()
 								}
 							})
-						design.IconButton("refresh", locales.VideoReplay(), false, p).
+						if props.TimecodeRef != nil {
+							tcBox.Ref(props.TimecodeRef)
+						}
+					})
+
+				// Dead-Center Transport Cluster with 36x36 Circular Play/Pause Disc
+				myui.Row().
+					Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).
+					Children(func() {
+						design.IconButton("previous", locales.VideoReplay()+" (0)", false, p).
 							Label("video-replay-btn").
 							OnClick(func() {
 								if props.OnReplay != nil {
 									props.OnReplay()
 								}
 							})
-						design.IconButton("previous", locales.VideoStepBack(), false, p).
+						design.IconButton("back", locales.VideoStepBack()+" (←)", false, p).
 							Label("video-step-back-btn").
 							OnClick(func() {
 								if props.OnStepFrame != nil {
 									props.OnStepFrame(-1)
 								}
 							})
-						design.IconButton("next", locales.VideoStepForward(), false, p).
+
+						playIcon := "play"
+						playColor := p.Ink
+						discBG := p.Side
+						discBorder := p.LineStrong
+						if st.Playing {
+							playIcon = "stop"
+							playColor = p.Accent
+							discBG = p.Accent.Alpha(0.14)
+							discBorder = p.Accent.Alpha(0.55)
+						}
+						myui.ButtonBase().
+							Label("video-play-btn").
+							Style(
+								style.Width(36),
+								style.Height(36),
+								style.Radius(18),
+								style.Align(style.Center),
+								style.Justify(style.Center),
+								style.Background(discBG),
+								style.BorderWidth(1),
+								style.BorderColor(discBorder),
+								style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								if props.OnTogglePlay != nil {
+									props.OnTogglePlay()
+								}
+							}).
+							Children(func() {
+								design.Icon(playIcon, 15, playColor)
+							})
+
+						design.IconButton("next", locales.VideoStepForward()+" (→)", false, p).
 							Label("video-step-fwd-btn").
 							OnClick(func() {
 								if props.OnStepFrame != nil {
 									props.OnStepFrame(1)
 								}
 							})
+						design.ActionButton(fmt.Sprintf("%.1gx", rate), design.ButtonGhost, p).
+							Label("video-rate-btn").
+							Style(style.Height(26), style.PaddingX(7)).
+							OnClick(func() {
+								if props.OnCycleRate != nil {
+									props.OnCycleRate()
+								}
+							})
 					})
 
-					var scrubWidth float32 = 300
-					myui.Box().
-						Label("video-scrub-bar").
-						Style(
-							style.Grow(1),
-							style.MinWidth(80),
-							style.Height(26),
-							style.Cursor(style.CursorPointer),
-						).
-						OnPointer(func(ev myui.PointerEvent) {
-							if ev.Kind == myui.PointerPress || (ev.Kind == myui.PointerMove && ev.Button == 1) {
-								if props.OnSeek == nil {
-									return
+				// Right Cluster: Cues, Mute, Loop, Timeline Zoom
+				myui.Row().
+					Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Justify(style.End), style.Gap(4)).
+					Children(func() {
+						if selectedKF != nil {
+							myui.Row().
+								Style(
+									style.Align(style.Center),
+									style.Gap(2),
+									style.Padding(2, 6),
+									style.Radius(5),
+									style.Background(p.Side),
+									style.BorderWidth(1),
+									style.BorderColor(p.Line),
+									style.NoShrink(true),
+								).
+								Children(func() {
+									design.Text(fmt.Sprintf("%.2f", selectedKF.Value), design.RoleCode, p, style.TextColor(p.Muted), style.SingleLine(true))
+									design.CompactIconButton("minus", "Nudge -0.1", design.CompactToneDefault, p).
+										Label("video-kf-dec").
+										OnClick(func() {
+											if props.OnNudgeSelectedKF != nil {
+												props.OnNudgeSelectedKF(-0.1)
+											}
+										})
+									design.CompactIconButton("add", "Nudge +0.1", design.CompactToneDefault, p).
+										Label("video-kf-inc").
+										OnClick(func() {
+											if props.OnNudgeSelectedKF != nil {
+												props.OnNudgeSelectedKF(0.1)
+											}
+										})
+								})
+						}
+						if st.HasWorkRange {
+							myui.Row().
+								Style(
+									style.Align(style.Center),
+									style.Gap(4),
+									style.Padding(2, 6),
+									style.Radius(5),
+									style.Background(p.Accent.Alpha(0.12)),
+									style.BorderWidth(1),
+									style.BorderColor(p.Accent.Alpha(0.38)),
+									style.NoShrink(true),
+								).
+								Children(func() {
+									design.Text(
+										fmt.Sprintf("%s–%s", FormatTimecode(st.WorkInSecs, fps), FormatTimecode(st.WorkOutSecs, fps)),
+										design.RoleCode, p, style.TextColor(p.Accent), style.SingleLine(true),
+									)
+									if props.OnClearWorkRange != nil {
+										design.CompactIconButton("close", "Clear In/Out Range (X)", design.CompactToneDefault, p).
+											Label("video-clear-range-btn").
+											OnClick(props.OnClearWorkRange)
+									}
+								})
+						}
+						if props.OnSetIn != nil && props.OnSetOut != nil {
+							design.ActionButton("[", design.ButtonGhost, p).
+								Label("video-set-in-btn").
+								Style(style.Height(24), style.PaddingX(5)).
+								OnClick(props.OnSetIn)
+							design.ActionButton("]", design.ButtonGhost, p).
+								Label("video-set-out-btn").
+								Style(style.Height(24), style.PaddingX(5)).
+								OnClick(props.OnSetOut)
+						}
+						design.IconButton("pin", locales.VideoKeyframe(), false, p).
+							Label("video-add-keyframe").
+							OnClick(func() {
+								if props.OnAddKeyframe != nil {
+									props.OnAddKeyframe()
 								}
-								w := scrubWidth
-								if w <= 1 {
-									w = 360
-								}
-								frac := math.Max(0, math.Min(1, float64(ev.X)/float64(w)))
-								props.OnSeek(frac * dur)
-							}
-						}).
-						Draw(func(painter *myui.Painter, r myui.Rect) {
-							scrubWidth = r.W
-							ticks := max(6, int(10*tlZoom))
-							for i := range ticks + 1 {
-								tx := r.X + r.W*float32(i)/float32(ticks)
-								th := float32(4)
-								if i%2 == 0 {
-									th = 7
-								}
-								painter.Line(tx, r.Y+1, tx, r.Y+1+th, 1, p.LineStrong)
-							}
-							trackY := r.Y + r.H*0.64
-							painter.Fill(myui.Rect{X: r.X, Y: trackY, W: r.W, H: 5}, p.Hover, 2.5)
-							fillW := r.W * float32(progress)
-							if fillW > 0 {
-								painter.Fill(myui.Rect{X: r.X, Y: trackY, W: fillW, H: 5}, p.Accent, 2.5)
-							}
-							for _, kf := range props.Keyframes {
-								kfFrac := float32(math.Max(0, math.Min(1, kf.TimeSecs/dur)))
-								kx := r.X + r.W*kfFrac
-								ky := trackY + 2.5
-								col := p.WarnInk
-								if kf.ID == props.SelectedKFID {
-									col = p.Accent
-								}
-								var dia myui.Path
-								dia.MoveTo(kx, ky-4)
-								dia.LineTo(kx+4, ky)
-								dia.LineTo(kx, ky+4)
-								dia.LineTo(kx-4, ky)
-								dia.Close()
-								painter.FillPath(&dia, col)
-							}
-							knobX := r.X + fillW
-							knobY := trackY + 2.5
-							knobRect := myui.Rect{X: knobX - 5.5, Y: knobY - 5.5, W: 11, H: 11}
-							painter.Fill(knobRect, p.Elevated, 5.5)
-							painter.Border(knobRect, p.Accent, 2, 5.5)
-						})
+							})
 
-					myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
+						myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line), style.MarginX(2), style.NoShrink(true))
+
+						if props.OnToggleMute != nil {
+							design.IconToggleButton("audio", 14, "Mute (M)", st.Muted, p).
+								Label("video-mute-btn").
+								OnClick(props.OnToggleMute)
+						}
+						design.IconToggleButton("retry", 14, locales.VideoLoop()+" (R)", st.Looping, p).
+							Label("video-loop-btn").
+							OnClick(func() {
+								if props.OnToggleLoop != nil {
+									props.OnToggleLoop()
+								}
+							})
+
+						myui.Box().Style(style.Width(1), style.Height(16), style.Background(p.Line), style.MarginX(2), style.NoShrink(true))
+
 						design.CompactIconButton("minus", locales.VideoZoomOut(), design.CompactToneDefault, p).
 							Label("video-tl-zoom-out").
 							OnClick(func() {
@@ -209,9 +440,9 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 									props.OnZoomOut()
 								}
 							})
-						design.ActionButton(fmt.Sprintf("%.1f×", tlZoom), design.ButtonGhost, p).
+						design.ActionButton(fmt.Sprintf("%.1fx", tlZoom), design.ButtonGhost, p).
 							Label("video-tl-zoom-fit").
-							Style(style.Height(22), style.PaddingX(5)).
+							Style(style.Height(24), style.PaddingX(6)).
 							OnClick(func() {
 								if props.OnZoomFit != nil {
 									props.OnZoomFit()
@@ -224,193 +455,29 @@ func TimelineBar(p design.Palette, props TimelineBarProps) {
 									props.OnZoomIn()
 								}
 							})
-						design.ActionButton(fmt.Sprintf("%.1gx", rate), design.ButtonSecondary, p).
-							Label("video-rate-btn").
-							Style(style.Height(24), style.PaddingX(7)).
-							OnClick(func() {
-								if props.OnCycleRate != nil {
-									props.OnCycleRate()
-								}
-							})
-						design.IconToggleButton("retry", 13, locales.VideoLoop(), props.Looping, p).
-							Label("video-loop-btn").
-							OnClick(func() {
-								if props.OnToggleLoop != nil {
-									props.OnToggleLoop()
-								}
-							})
-						myui.Textf("%s / %s", FormatTimecode(props.CurrentTime, fps), FormatTimecode(dur, fps)).Style(
-							design.FontMono(),
-							style.FontSize(11),
-							style.FontWeight(design.FontWeightRegular),
-							style.TextColor(p.Ink),
-							style.SingleLine(true),
-						)
-						myui.Textf("F %04d/%d · %dfps", curFrame, totalFrames, fps).Style(
-							design.FontMono(),
-							style.FontSize(10.5),
-							style.TextColor(p.Faint),
-							style.SingleLine(true),
-						)
 					})
-				})
-
-			// Multi-Track Rows: Scene Track + Keyframes Track + Audio Track
-			myui.Column().Style(style.Padding(7, 12, 9, 12), style.Gap(5)).Children(func() {
-				// 1. Scene Track
-				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					design.Text(locales.VideoScenes2(), design.RoleCaption, p, style.Width(58), style.NoShrink(true))
-					myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-						for _, sc := range props.Scenes {
-							cur := sc
-							isActive := props.CurrentTime >= cur.StartSecs-0.01 && props.CurrentTime < cur.StartSecs+math.Max(0.1, cur.DurationSecs)
-							bg := p.Page
-							border := p.Line
-							iconCol := p.Muted
-							if isActive {
-								bg = p.OkSoft
-								border = p.Accent
-								iconCol = p.Accent
-							}
-							myui.ButtonBase().
-								Label("video-scene-"+cur.ID).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Padding(3, 9, 3, 7),
-									style.Gap(5),
-									style.Align(style.Center),
-									style.Radius(6),
-									style.Background(bg),
-									style.BorderWidth(1),
-									style.BorderColor(border),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									if props.OnSelectScene != nil {
-										props.OnSelectScene(cur)
-									}
-								}).
-								Children(func() {
-									design.Icon("play", 10.5, iconCol)
-									design.Text(cur.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
-									myui.Textf("%.1fs", cur.DurationSecs).Style(
-										design.FontMono(),
-										style.FontSize(10.5),
-										style.TextColor(p.Muted),
-										style.SingleLine(true),
-									)
-								})
-						}
-					})
-				})
-
-				// 2. Camera / Keyframe Track
-				myui.Row().Style(style.Align(style.Center), style.Gap(8), style.Width(style.Percent(100))).Children(func() {
-					design.Text(locales.VideoKeyframes(), design.RoleCaption, p, style.Width(58), style.NoShrink(true))
-					myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Gap(5), style.Align(style.Center), style.Wrap(true)).Children(func() {
-						for _, kf := range props.Keyframes {
-							cur := kf
-							isSel := cur.ID == props.SelectedKFID
-							bg := p.Page
-							border := p.Line
-							if isSel {
-								bg = p.WarnSoft
-								border = p.WarnInk
-							}
-							shortTrack := strings.TrimPrefix(cur.Track, "camera.")
-							myui.ButtonBase().
-								Label("video-kf-"+cur.ID).
-								Style(
-									style.Direction(style.Horizontal),
-									style.Padding(2, 6, 2, 6),
-									style.Gap(4),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Background(bg),
-									style.BorderWidth(1),
-									style.BorderColor(border),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									if props.OnSelectKeyframe != nil {
-										props.OnSelectKeyframe(cur)
-									}
-								}).
-								Children(func() {
-									design.Icon("spark", 10, p.WarnInk)
-									myui.Textf("%s %.2f @%.1fs", shortTrack, cur.Value, cur.TimeSecs).Style(
-										design.FontMono(),
-										style.FontSize(10.5),
-										style.TextColor(p.Ink),
-										style.SingleLine(true),
-									)
-								})
-						}
-
-						design.ActionButtonWithIcon("add", locales.VideoKeyframe(), design.ButtonSecondary, p).
-							Label("video-add-keyframe").
-							Style(style.Height(22), style.PaddingX(7)).
-							OnClick(func() {
-								if props.OnAddKeyframe != nil {
-									props.OnAddKeyframe()
-								}
-							})
-
-						if selectedKF != nil {
-							design.ActionButton("+0.1", design.ButtonGhost, p).
-								Label("video-kf-inc").
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() {
-									if props.OnNudgeSelectedKF != nil {
-										props.OnNudgeSelectedKF(0.1)
-									}
-								})
-							design.ActionButton("-0.1", design.ButtonGhost, p).
-								Label("video-kf-dec").
-								Style(style.Height(22), style.PaddingX(6)).
-								OnClick(func() {
-									if props.OnNudgeSelectedKF != nil {
-										props.OnNudgeSelectedKF(-0.1)
-									}
-								})
-						}
-					})
-				})
-
-				// 3. Audio Track
-				myui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					design.Text(locales.VideoAudio(), design.RoleCaption, p, style.Width(58), style.NoShrink(true))
-					if len(props.AudioTracks) == 0 {
-						design.Text(locales.VideoNoAudioTracks(), design.RoleCaption, p)
-					} else {
-						myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-							for _, tr := range props.AudioTracks {
-								myui.Row().
-									Style(
-										style.Padding(3, 9, 3, 8),
-										style.Gap(5),
-										style.Align(style.Center),
-										style.Radius(6),
-										style.Background(p.Side),
-										style.BorderWidth(1),
-										style.BorderColor(p.Line),
-									).
-									Children(func() {
-										design.Icon("audio", 11, p.Muted)
-										design.Text(tr.Label, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
-										myui.Textf("%d%%", int(math.Round(tr.Gain*100))).Style(
-											design.FontMono(),
-											style.FontSize(10.5),
-											style.TextColor(p.Faint),
-											style.SingleLine(true),
-										)
-									})
-							}
-						})
-					}
-				})
 			})
+		_ = dur
+	}
+
+	myui.Column().
+		Label("video-timeline").
+		Style(
+			style.NoShrink(true),
+			style.Width(style.Percent(100)),
+			style.Background(p.Elevated),
+			style.BorderWidth(1, 0, 0, 0),
+			style.BorderColor(p.Line),
+		).
+		Children(func() {
+			if props.Track != nil {
+				myui.Dynamic(func() {
+					props.Track()
+					renderTransportRow()
+				})
+			} else {
+				renderTransportRow()
+			}
+			renderProportionalTimelineCanvas(p, props)
 		})
 }

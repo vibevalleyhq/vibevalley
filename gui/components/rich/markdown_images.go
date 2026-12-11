@@ -492,7 +492,7 @@ func renderResolvedLocalImageEntry(
 				style.Background(p.Side),
 				style.Overflow(style.Clip),
 			).Children(func() {
-				imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+				imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Label("md-inline-image").Style(style.Width(pw), style.Height(ph))
 				if onLinkPress != nil {
 					imgEl.Style(style.Cursor(style.CursorPointer)).OnClick(openInlineImg)
 				}
@@ -512,7 +512,7 @@ func renderResolvedLocalImageEntry(
 		style.Background(p.Side),
 		style.Overflow(style.Clip),
 	).Children(func() {
-		imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Style(style.Width(pw), style.Height(ph))
+		imgEl := myui.Image(func() myui.ImageSource { return imgSrc }).Label("md-inline-image").Style(style.Width(pw), style.Height(ph))
 		if onLinkPress != nil {
 			imgEl.Style(style.Cursor(style.CursorPointer)).OnClick(openInlineImg)
 		}

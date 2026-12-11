@@ -5,8 +5,6 @@ import (
 	"math"
 	"slices"
 	"strings"
-
-	"vibevalley.dev/vibevalley/pkg/dolly"
 )
 
 // SceneTrack represents one video scene clip on the timeline.
@@ -18,11 +16,12 @@ type SceneTrack struct {
 	DurationSecs float64
 }
 
-// AudioTrack represents an audio track with normalized gain.
+// AudioTrack represents an audio track with normalized gain and optional waveform peaks.
 type AudioTrack struct {
 	ID    string
 	Label string
 	Gain  float64
+	Peaks []float32
 }
 
 // KeyframeItem is a strictly comparable keyframe entry on the timeline.
@@ -33,7 +32,7 @@ type KeyframeItem struct {
 	Value    float64
 }
 
-// TimelineState holds pure, UI- and IO-agnostic Dolly timeline & keyframe state.
+// TimelineState holds pure, UI- and IO-agnostic Motion timeline & keyframe state.
 type TimelineState struct {
 	CurrentTime     float64
 	DurationSecs    float64
@@ -110,11 +109,6 @@ func (t *TimelineState) RemoveSelectedKeyframe() bool {
 	return false
 }
 
-// SyncDollyTracks projects Keyframes onto spec's root scale track.
-func (t *TimelineState) SyncDollyTracks(spec *dolly.DollySceneSpec) {
-	SyncDollyScaleTrack(spec, t.Keyframes)
-}
-
 // SortKeyframes orders keyframes deterministically by (TimeSecs, ID).
 func SortKeyframes(kfs []KeyframeItem) {
 	slices.SortFunc(kfs, func(a, b KeyframeItem) int {
@@ -137,20 +131,4 @@ func NudgeKeyframe(kfs []KeyframeItem, id string, delta float64) bool {
 		}
 	}
 	return false
-}
-
-// SyncDollyScaleTrack writes sorted Keyframes onto spec.Tracks as a cubic scale track.
-func SyncDollyScaleTrack(spec *dolly.DollySceneSpec, items []KeyframeItem) {
-	if spec == nil {
-		return
-	}
-	kfs := make([]dolly.Keyframe, 0, len(items))
-	for _, k := range items {
-		kfs = append(kfs, dolly.Keyframe{T: k.TimeSecs, Value: k.Value, Ease: dolly.EaseEaseInOutCubic})
-	}
-	spec.Tracks = []dolly.DollyTrack{{
-		Target:    spec.Root.ID,
-		Property:  "scale",
-		Keyframes: kfs,
-	}}
 }

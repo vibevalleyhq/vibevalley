@@ -158,7 +158,7 @@ func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page) {
 			return
 		}
 		switch tab {
-		case notesTabWhiteboard, notesTabChart, notesTabDolly, notesTabLibrary, notesTabMedia:
+		case notesTabWhiteboard, notesTabChart, notesTabMotion, notesTabLibrary, notesTabMedia:
 			myui.Dynamic(func() {
 				if st.docRev != nil {
 					_ = st.docRev.Get()
@@ -169,8 +169,8 @@ func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page) {
 					myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).Children(func() { renderNotesWhiteboardView(p, s, st) })
 				case notesTabChart:
 					renderNotesChartPane(p, s, snap.chartSpec)
-				case notesTabDolly:
-					renderNotesDollyPane(p, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
+				case notesTabMotion:
+					renderNotesMotionPane(p, s, st, snap.motionProject, snap.motionTime, snap.motionPlaying)
 				case notesTabLibrary:
 					renderNotesLibraryGallery(p, s, st, snap.entries)
 				case notesTabMedia:
@@ -581,7 +581,7 @@ func renderNotesTopBar(p design.Palette, s *shell.Shell, st *Page, activeEntry n
 					{ID: string(notesTabWhiteboard), TestLabel: "notes-tab-whiteboard", Label: locales.NotesCanvas()},
 					{ID: string(notesTabChart), TestLabel: "notes-tab-chart", Label: locales.NotesChart()},
 					{ID: string(notesTabMarkdown), TestLabel: "notes-tab-markdown", Label: "MD"},
-					{ID: string(notesTabDolly), TestLabel: "notes-tab-dolly", Label: "Dolly"},
+					{ID: string(notesTabMotion), TestLabel: "notes-tab-motion", Label: "Motion"},
 				}, string(activeTab), func(id string) {
 					st.mu.Lock()
 					st.ActiveTab = notesTab(id)

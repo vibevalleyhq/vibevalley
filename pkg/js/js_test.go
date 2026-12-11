@@ -219,10 +219,8 @@ func TestInstrumentStepMeteringAndVarQuota(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	if err := sb.BindFunc(guards.Tick, func() {
-		if err := sb.Tick(); err != nil {
-			panic(sb.Runtime().NewGoError(err))
-		}
+	if err := sb.BindFunc(guards.Tick, func() error {
+		return sb.Tick()
 	}); err != nil {
 		t.Fatalf("BindFunc tick: %v", err)
 	}
@@ -259,10 +257,8 @@ func TestInstrumentStepMeteringAndVarQuota(t *testing.T) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	_ = sb2.BindFunc(guards2.Tick, func() {
-		if err := sb2.Tick(); err != nil {
-			panic(sb2.Runtime().NewGoError(err))
-		}
+	_ = sb2.BindFunc(guards2.Tick, func() error {
+		return sb2.Tick()
 	})
 	_ = sb2.BindFunc(guards2.String, func(v any) any { return v })
 	_, err = sb2.Eval(context.Background(), "loop.js", src2)

@@ -27,7 +27,7 @@ type RootCLI struct {
 
 	// Content domain
 	Note       NoteCmd       `cmd:"" help:"Manage notes, block docs, multi-dimensional bases, canvases, and media."`
-	Dolly      DollyCmd      `cmd:"" hidden:"" help:"Inspect and render local Dolly motion scenes."`
+	Motion      MotionCmd      `cmd:"" hidden:"" help:"Inspect and render local Motion motion scenes."`
 	Library    LibraryCmd    `cmd:"" help:"Manage media library items."`
 	Media      MediaCmd      `cmd:"" help:"Inspect media jobs and upload binary media inputs."`
 	Attachment AttachmentCmd `cmd:"" help:"Upload and download raw attachments."`
@@ -629,17 +629,17 @@ type NoteHistoryCmd struct {
 	} `cmd:"" help:"Compact note CRDT history."`
 }
 
-type DollyCmd struct {
+type MotionCmd struct {
 	Init struct {
-		Path string `arg:"" optional:"" default:"scene.dolly.json" help:"Scene file path."`
-	} `cmd:"" help:"Create a starter Dolly scene."`
+		Path string `arg:"" optional:"" default:"project.tsx" help:"Scene file path."`
+	} `cmd:"" help:"Create a starter Motion scene."`
 	Inspect struct {
 		Path string `arg:"" help:"Scene file path."`
-	} `cmd:"" help:"Inspect a Dolly scene."`
+	} `cmd:"" help:"Inspect a Motion scene."`
 	Render struct {
 		Path   string `arg:"" help:"Scene file path."`
 		Output string `short:"o" name:"output" help:"Output file path."`
-	} `cmd:"" help:"Render a Dolly scene."`
+	} `cmd:"" help:"Render a Motion scene."`
 }
 
 type LibraryCmd struct {

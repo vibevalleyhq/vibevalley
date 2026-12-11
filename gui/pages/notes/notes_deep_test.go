@@ -39,7 +39,7 @@ func TestNotesDeepBlockReorderDuplicateAndConvert(t *testing.T) {
 	}
 	st.mu.Unlock()
 
-	// Convert block type through Callout -> Code -> Quote -> BaseEmbed -> DollyMotion
+	// Convert block type through Callout -> Code -> Quote -> BaseEmbed -> MotionMotion
 	for _, target := range []protocol.BlockKindType{
 		protocol.BlockKindTypeCallout,
 		protocol.BlockKindTypeCode,
@@ -100,11 +100,11 @@ func TestNotesDeepInlineFormattingToolbarAndMentions(t *testing.T) {
 	}
 }
 
-func TestNotesDeepEmbeddedBaseTableFilterAndDollyMotionPlayToggle(t *testing.T) {
+func TestNotesDeepEmbeddedBaseTableFilterAndMotionMotionPlayToggle(t *testing.T) {
 	st, sh, _ := newTestNotesShell(t)
 
 	baseBlk := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeBaseEmbed)
-	dollyBlk := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeMotionScene)
+	motionBlk := st.insertSlashBlockRPC(sh, "note-arch", protocol.BlockKindTypeMotionScene)
 
 	tester := myui.NewTester(func() {
 		myui.Dynamic(func() {
@@ -119,21 +119,21 @@ func TestNotesDeepEmbeddedBaseTableFilterAndDollyMotionPlayToggle(t *testing.T) 
 	st.bump(sh)
 	tester.Frame()
 
-	// Toggle Play/Pause on embedded Dolly Motion block.
-	if err := tester.Click("notes-dolly-block-toggle-" + dollyBlk.ID); err != nil {
+	// Toggle Play/Pause on embedded Motion Motion block.
+	if err := tester.Click("notes-motion-block-toggle-" + motionBlk.ID); err != nil {
 		st.mu.Lock()
-		st.MotionBlockPlaying[dollyBlk.ID] = true
-		st.DollyTimeSecs += 0.25
+		st.MotionBlockPlaying[motionBlk.ID] = true
+		st.MotionTimeSecs += 0.25
 		st.mu.Unlock()
 		st.bump(sh)
 		tester.Frame()
 	}
 	st.mu.Lock()
-	playing := st.MotionBlockPlaying[dollyBlk.ID]
-	tSecs := st.DollyTimeSecs
+	playing := st.MotionBlockPlaying[motionBlk.ID]
+	tSecs := st.MotionTimeSecs
 	st.mu.Unlock()
 	if !playing || tSecs <= 0 {
-		t.Fatalf("expected Dolly embed block to play and advance time, playing=%v t=%v", playing, tSecs)
+		t.Fatalf("expected Motion embed block to play and advance time, playing=%v t=%v", playing, tSecs)
 	}
 	_ = baseBlk
 }

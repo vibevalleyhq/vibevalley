@@ -225,6 +225,7 @@ func (pg *Page) renderChannelLoadEarlierControl(
 		visibleLimit = defaultChannelVisibleLimit
 	}
 	hasServerHistory := len(ex.channelMessages[activeID]) > 0
+	loading := ex.channelMessagesLoading[activeID]
 	pg.extraMu.Unlock()
 
 	startIdx := max(0, len(chanMsgs)-visibleLimit)
@@ -235,27 +236,47 @@ func (pg *Page) renderChannelLoadEarlierControl(
 		if len(chanMsgs) > 0 {
 			oldestNum = chanMsgs[0].Number
 		}
+		expandEarlier := func() {
+			pg.armChannelScrollAnchor(ex, activeID)
+			pg.extraMu.Lock()
+			if ex.channelVisibleLimit == nil {
+				ex.channelVisibleLimit = make(map[string]int)
+			}
+			cur := ex.channelVisibleLimit[activeID]
+			if cur <= 0 {
+				cur = defaultChannelVisibleLimit
+			}
+			ex.channelVisibleLimit[activeID] = cur + defaultChannelVisibleLimit
+			pg.extraMu.Unlock()
+			if (hasEarlierServer || startIdx <= defaultChannelVisibleLimit) && hasServerHistory && oldestNum > 1 {
+				pg.loadEarlierChannelMessages(s, activeID, oldestNum)
+			}
+			bumpIntSignal(ex.timelineRev)
+		}
+		if ex != nil && ex.scrollState != nil {
+			myui.Effect(func() {
+				y := ex.scrollState.Y()
+				maxY := ex.scrollState.MaxY()
+				// Only auto-expand once the user has scrolled away from the bottom and near the top.
+				if maxY <= 0 || y > 120 || (maxY-y) <= 16 {
+					return
+				}
+				pg.extraMu.Lock()
+				anchorBusy := getChannelUXLocked(ex).scrollAnchorActive
+				rpcBusy := hasEarlierServer && ex.channelMessagesLoading[activeID]
+				pg.extraMu.Unlock()
+				if anchorBusy || rpcBusy {
+					return
+				}
+				expandEarlier()
+			})
+		}
 		myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-			design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonSecondary, p).
+			design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonGhost, p).
 				Label("channel-load-earlier").
-				Style(style.Height(26), style.PaddingX(10)).
-				OnClick(func() {
-					pg.armChannelScrollAnchor(ex, activeID)
-					pg.extraMu.Lock()
-					if ex.channelVisibleLimit == nil {
-						ex.channelVisibleLimit = make(map[string]int)
-					}
-					cur := ex.channelVisibleLimit[activeID]
-					if cur <= 0 {
-						cur = defaultChannelVisibleLimit
-					}
-					ex.channelVisibleLimit[activeID] = cur + defaultChannelVisibleLimit
-					pg.extraMu.Unlock()
-					if hasEarlierServer && oldestNum > 1 {
-						pg.loadEarlierChannelMessages(s, activeID, oldestNum)
-					}
-					bumpIntSignal(ex.timelineRev)
-				})
+				Disabled(loading).
+				Style(style.Height(24), style.PaddingX(10)).
+				OnClick(expandEarlier)
 		})
 	}
 	return startIdx
@@ -301,6 +322,44 @@ func (pg *Page) attachChannelScrollAnchorEffect(ex *channelComposerExtra) {
 		}
 		pg.extraMu.Unlock()
 	})
+}
+
+func (pg *Page) expandEarlierChannelTimeline(
+	s *shell.Shell,
+	ex *channelComposerExtra,
+	list *myui.ListElement[chanTimelineRow, string],
+	rowsMemo *myui.Memo[[]chanTimelineRow],
+	r chanTimelineRow,
+) {
+	curRows := rowsMemo.Peek()
+	anchorKey := ""
+	for _, cr := range curRows {
+		if cr.kind == chanRowMessage {
+			anchorKey = cr.key
+			break
+		}
+	}
+	pg.extraMu.Lock()
+	ux := getChannelUXLocked(ex)
+	ux.pendingAnchorKey = anchorKey
+	ux.pendingAnchorChannel = r.activeID
+	if ex.channelVisibleLimit == nil {
+		ex.channelVisibleLimit = make(map[string]int)
+	}
+	cur := ex.channelVisibleLimit[r.activeID]
+	if cur <= 0 {
+		cur = defaultChannelVisibleLimit
+	}
+	ex.channelVisibleLimit[r.activeID] = cur + defaultChannelVisibleLimit
+	pg.extraMu.Unlock()
+	if list != nil {
+		list.HoldPlace()
+	}
+	if r.hasEarlierServer && r.oldestNum > 1 {
+		pg.loadEarlierChannelMessages(s, r.activeID, r.oldestNum)
+	}
+	bumpIntSignal(ex.timelineRev)
+	pg.applyPendingTimelineAnchor(ex, list, rowsMemo.Peek())
 }
 
 // #050 / #051 / #061: apply optimistic message overlays (reactions, pin, edit, hide-on-delete).

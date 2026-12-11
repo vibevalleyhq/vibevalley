@@ -49,8 +49,8 @@ func CodeModeLimits() Limits {
 	return l
 }
 
-// DollyLimits returns limits aligned with v/dolly runtime defaults.
-func DollyLimits() Limits {
+// MotionLimits returns limits aligned with pkg/motion runtime defaults.
+func MotionLimits() Limits {
 	l := DefaultLimits()
 	l.Timeout = 1500 * time.Millisecond
 	return l

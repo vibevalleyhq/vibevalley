@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/MoeForge/moejs"
 	"vibevalley.dev/vibevalley/pkg/js"
 )
 
@@ -296,27 +296,30 @@ func executeVM(
 		return vmOutcome{}, mapJSError(err)
 	}
 
-	val, runErr := sb.Run(ctx, func(vm *goja.Runtime) (goja.Value, error) {
-		hostFn := func(op, name, rawArgs string) string {
+	val, runErr := sb.Run(ctx, func(rt *moejs.Runtime) (moejs.Value, error) {
+		hostFn := rt.Function("host", 3, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			op := moejs.Arg(args, 0).String()
+			name := moejs.Arg(args, 1).String()
+			rawArgs := moejs.Arg(args, 2).String()
 			reply, reqErr := state.request(op, name, rawArgs)
 			if reqErr != nil {
 				if reqErr.Kind == ErrPhaseYielded {
 					sb.Interrupt(js.ErrCancelled, "phase yielded")
 				}
-				panic(vm.NewGoError(reqErr))
+				return moejs.Undefined(), reqErr
 			}
-			return reply
-		}
-		clockFn := func() float64 {
+			return moejs.String(reply), nil
+		})
+		clockFn := rt.Function("clock", 0, func(_ *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
 			state.mu.Lock()
 			v := float64(state.now)
 			state.mu.Unlock()
-			return v
-		}
-		randFn := func() float64 {
-			return state.random()
-		}
-		countFn := func() {
+			return moejs.Number(v), nil
+		})
+		randFn := rt.Function("rand", 0, func(_ *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
+			return moejs.Number(state.random()), nil
+		})
+		countFn := rt.Function("count", 0, func(_ *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
 			state.mu.Lock()
 			state.steps++
 			if state.steps > uint64(maxSteps) {
@@ -329,23 +332,26 @@ func executeVM(
 			state.mu.Unlock()
 			if fatal != "" {
 				sb.Interrupt(js.ErrStepQuota, fatal)
-				panic(vm.NewGoError(&CodeModeError{Kind: ErrStepQuotaExceeded, Message: fatal}))
+				return moejs.Undefined(), &CodeModeError{Kind: ErrStepQuotaExceeded, Message: fatal}
 			}
 			if pending {
 				sb.Interrupt(js.ErrCancelled, "phase yielded")
-				panic(vm.NewGoError(&CodeModeError{Kind: ErrPhaseYielded, Message: "phase yielded"}))
+				return moejs.Undefined(), &CodeModeError{Kind: ErrPhaseYielded, Message: "phase yielded"}
 			}
-		}
-		failFn := func(msg string) {
+			return moejs.Undefined(), nil
+		})
+		failFn := rt.Function("fail", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			msg := moejs.Arg(args, 0).String()
 			state.mu.Lock()
 			if state.fatal == "" {
 				state.fatal = msg
 			}
 			state.mu.Unlock()
 			sb.Interrupt(js.ErrQuotaExceeded, msg)
-			panic(vm.NewGoError(&CodeModeError{Kind: ErrQuotaExceeded, Message: msg}))
-		}
-		dynamicCompileFn := func(body string) string {
+			return moejs.Undefined(), &CodeModeError{Kind: ErrQuotaExceeded, Message: msg}
+		})
+		dynamicCompileFn := rt.Function("compile", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+			body := moejs.Arg(args, 0).String()
 			if len(body) > maxMemory {
 				msg := "script quota exceeded: source size"
 				state.mu.Lock()
@@ -353,22 +359,22 @@ func executeVM(
 					state.fatal = msg
 				}
 				state.mu.Unlock()
-				panic(vm.NewGoError(&CodeModeError{Kind: ErrQuotaExceeded, Message: msg}))
+				return moejs.Undefined(), &CodeModeError{Kind: ErrQuotaExceeded, Message: msg}
 			}
 			compiled, cErr := js.Instrument(body, guards, maxVars)
 			if cErr != nil {
-				panic(vm.NewGoError(mapJSError(cErr)))
+				return moejs.Undefined(), mapJSError(cErr)
 			}
-			return compiled
-		}
+			return moejs.String(compiled), nil
+		})
 
-		initVal, err := vm.RunString(codemodeContextJS)
+		ctxScript, err := moejs.CompileScript("context.js", codemodeContextJS)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-		initFn, ok := goja.AssertFunction(initVal)
-		if !ok {
-			return nil, &CodeModeError{Kind: ErrRuntime, Message: "codemode context bootstrap failed"}
+		initVal, err := rt.RunScript(ctxScript)
+		if err != nil {
+			return moejs.Undefined(), err
 		}
 
 		limitsBytes, err := json.Marshal(contextLimitsJSON{
@@ -379,63 +385,55 @@ func executeVM(
 			MaxMemory:  maxMemory,
 		})
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-		jsonObj := vm.Get("JSON").ToObject(vm)
-		parseFn, ok := goja.AssertFunction(jsonObj.Get("parse"))
-		if !ok {
-			return nil, &CodeModeError{Kind: ErrRuntime, Message: "JSON.parse unavailable"}
-		}
-		limitsVal, err := parseFn(jsonObj, vm.ToValue(string(limitsBytes)))
+		limitsVal, err := rt.ParseJSON(limitsBytes)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
 
-		checkGlobalsVal, err := initFn(
-			goja.Undefined(),
-			vm.ToValue(hostFn),
-			vm.ToValue(clockFn),
-			vm.ToValue(randFn),
-			vm.ToValue(countFn),
-			vm.ToValue(failFn),
-			vm.ToValue(dynamicCompileFn),
+		checkGlobalsVal, err := rt.CallFunction(
+			initVal,
+			moejs.Undefined(),
+			hostFn,
+			clockFn,
+			randFn,
+			countFn,
+			failFn,
+			dynamicCompileFn,
 			limitsVal,
 		)
 		if err != nil {
-			return nil, err
-		}
-		checkGlobalsFn, ok := goja.AssertFunction(checkGlobalsVal)
-		if !ok {
-			return nil, &CodeModeError{Kind: ErrRuntime, Message: "codemode checkGlobals missing"}
+			return moejs.Undefined(), err
 		}
 
-		resultVal, err := vm.RunScript("codemode.js", instrumented)
+		userScript, err := moejs.CompileScript("codemode.js", instrumented)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
-		if _, err := checkGlobalsFn(goja.Undefined()); err != nil {
-			return nil, err
+		resultVal, err := rt.RunScript(userScript)
+		if err != nil {
+			return moejs.Undefined(), err
+		}
+		if _, err := rt.CallFunction(checkGlobalsVal, moejs.Undefined()); err != nil {
+			return moejs.Undefined(), err
 		}
 
-		if resultVal == nil || goja.IsUndefined(resultVal) || goja.IsNull(resultVal) {
-			return vm.ToValue("null"), nil
+		if resultVal.IsUndefined() || resultVal.IsNull() {
+			return moejs.String("null"), nil
 		}
-		stringifyFn, ok := goja.AssertFunction(jsonObj.Get("stringify"))
-		if !ok {
-			return nil, &CodeModeError{Kind: ErrRuntime, Message: "JSON.stringify unavailable"}
-		}
-		encodedVal, err := stringifyFn(jsonObj, resultVal)
+		encodedBytes, err := rt.AppendJSON(nil, resultVal)
 		if err != nil {
-			return nil, err
+			return moejs.Undefined(), err
 		}
 		encoded := "null"
-		if encodedVal != nil && !goja.IsUndefined(encodedVal) {
-			encoded = encodedVal.String()
+		if len(encodedBytes) > 0 {
+			encoded = string(encodedBytes)
 		}
 		if len(encoded) > maxOutput {
-			return nil, &CodeModeError{Kind: ErrQuotaExceeded, Message: "script quota exceeded: result size"}
+			return moejs.Undefined(), &CodeModeError{Kind: ErrQuotaExceeded, Message: "script quota exceeded: result size"}
 		}
-		return vm.ToValue(encoded), nil
+		return moejs.String(encoded), nil
 	})
 
 	state.mu.Lock()
@@ -470,7 +468,7 @@ func executeVM(
 	}
 
 	encoded := "null"
-	if val != nil && !goja.IsUndefined(val) {
+	if !val.IsUndefined() && !val.IsNull() {
 		encoded = val.String()
 	}
 	var raw json.RawMessage

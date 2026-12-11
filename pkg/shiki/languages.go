@@ -109,6 +109,10 @@ func defaultLangAliases() map[string]string {
 		"mmd": "mermaid",
 		// Shaders
 		"msl": "metal",
+		// C# & GDScript
+		"cs":       "csharp",
+		"gd":       "gdscript3",
+		"gdscript": "gdscript3",
 	}
 }
 
@@ -150,5 +154,14 @@ func resolveChromaLexer(canonical string, custom map[string]chroma.Lexer) chroma
 	if canonical == "mermaid" {
 		return mermaidLexer
 	}
-	return lexers.Get(canonical)
+	if l := lexers.Get(canonical); l != nil {
+		return l
+	}
+	if canonical == "gdscript3" {
+		if l := lexers.Get("gdscript"); l != nil {
+			return l
+		}
+		return lexers.Get("python")
+	}
+	return nil
 }

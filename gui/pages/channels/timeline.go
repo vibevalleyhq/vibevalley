@@ -395,39 +395,11 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 												switch r.kind {
 												case chanRowLoadEarlier:
 													myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
-														design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonSecondary, p).
+														design.ActionButtonWithIcon("moveUp", locales.ChatLoadEarlierMessages(), design.ButtonGhost, p).
 															Label("channel-load-earlier").
-															Style(style.Height(26), style.PaddingX(10)).
+															Style(style.Height(24), style.PaddingX(10)).
 															OnClick(func() {
-																curRows := rowsMemo.Peek()
-																anchorKey := ""
-																for _, cr := range curRows {
-																	if cr.kind == chanRowMessage {
-																		anchorKey = cr.key
-																		break
-																	}
-																}
-																pg.extraMu.Lock()
-																ux := getChannelUXLocked(ex)
-																ux.pendingAnchorKey = anchorKey
-																ux.pendingAnchorChannel = r.activeID
-																if ex.channelVisibleLimit == nil {
-																	ex.channelVisibleLimit = make(map[string]int)
-																}
-																cur := ex.channelVisibleLimit[r.activeID]
-																if cur <= 0 {
-																	cur = defaultChannelVisibleLimit
-																}
-																ex.channelVisibleLimit[r.activeID] = cur + defaultChannelVisibleLimit
-																pg.extraMu.Unlock()
-																if list != nil {
-																	list.HoldPlace()
-																}
-																if r.hasEarlierServer && r.oldestNum > 1 {
-																	pg.loadEarlierChannelMessages(s, r.activeID, r.oldestNum)
-																}
-																bumpIntSignal(ex.timelineRev)
-																pg.applyPendingTimelineAnchor(ex, list, rowsMemo.Peek())
+																pg.expandEarlierChannelTimeline(s, ex, list, rowsMemo, r)
 															})
 													})
 												case chanRowMessage:
@@ -467,6 +439,27 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 
 							myui.Effect(func() {
 								pg.applyPendingTimelineAnchor(ex, list, rowsMemo.Get())
+							})
+
+							myui.Effect(func() {
+								y := ex.scrollState.Y()
+								maxY := ex.scrollState.MaxY()
+								if maxY <= 0 || y > 120 || (maxY-y) <= 16 {
+									return
+								}
+								curRows := rowsMemo.Peek()
+								if len(curRows) == 0 || curRows[0].kind != chanRowLoadEarlier {
+									return
+								}
+								r := curRows[0]
+								pg.extraMu.Lock()
+								ux := getChannelUXLocked(ex)
+								busy := ux.pendingAnchorKey != "" || (r.hasEarlierServer && ex.channelMessagesLoading[r.activeID])
+								pg.extraMu.Unlock()
+								if busy {
+									return
+								}
+								pg.expandEarlierChannelTimeline(s, ex, list, rowsMemo, r)
 							})
 
 							// Floating bottom-right jump-to-latest pill when scrolled up (zero rebuilds per scroll pixel).

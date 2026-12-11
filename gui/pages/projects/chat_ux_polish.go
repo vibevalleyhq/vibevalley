@@ -50,6 +50,7 @@ type chatFeedRowItem struct {
 	SpineBelow      bool
 	SpineActive     bool
 	HasTaskHud      bool
+	LoadingEarlier  bool
 	Verbose         bool
 	Zh              bool
 	ActiveRuntime   string

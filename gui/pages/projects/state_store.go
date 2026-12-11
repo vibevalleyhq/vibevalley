@@ -325,10 +325,16 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context) {
 		for k, snap := range envSnap.Sessions {
 			openFiles := make([]RightOpenFile, 0, len(snap.OpenFiles))
 			for _, it := range snap.OpenFiles {
+				isImg := IsImageFilePath(it.Path)
+				lang := detectShikiLanguage(it.Path)
+				if isImg {
+					lang = "image"
+				}
 				openFiles = append(openFiles, RightOpenFile{
-					Path:  it.Path,
-					Title: it.Title,
-					Lang:  detectShikiLanguage(it.Path),
+					Path:    it.Path,
+					Title:   it.Title,
+					Lang:    lang,
+					IsImage: isImg,
 				})
 			}
 			expMap := make(map[string]bool, len(snap.ExpandedTreeDirs))

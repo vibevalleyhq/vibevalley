@@ -1,12 +1,15 @@
 package js
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"strings"
 
-	"github.com/dop251/goja"
-	"github.com/dop251/goja/parser"
+	"github.com/MoeForge/moejs"
+	"github.com/MoeForge/moejs/syntax"
 )
 
 // ErrorKind classifies sandbox execution failures cleanly for callers.
@@ -67,6 +70,8 @@ type interruptSignal struct {
 
 func (s interruptSignal) String() string { return s.msg }
 
+var reStackLineCol = regexp.MustCompile(`:(\d+):(\d+)`)
+
 func classifyError(err error) *Error {
 	if err == nil {
 		return nil
@@ -74,12 +79,23 @@ func classifyError(err error) *Error {
 	if existing, ok := errors.AsType[*Error](err); ok {
 		return existing
 	}
-
-	if interrupted, ok := errors.AsType[*goja.InterruptedError](err); ok {
-		if sig, ok := interrupted.Value().(interruptSignal); ok {
+	if errors.Is(err, moejs.ErrMemoryLimit) {
+		return &Error{Kind: ErrMemoryLimit, Message: err.Error(), Cause: err}
+	}
+	if interrupted, ok := errors.AsType[*moejs.InterruptedError](err); ok {
+		if sig, ok := interrupted.Value.(interruptSignal); ok {
 			return &Error{Kind: sig.kind, Message: sig.msg, Cause: err}
 		}
-		msg := fmt.Sprint(interrupted.Value())
+		if errors.Is(err, context.DeadlineExceeded) {
+			return &Error{Kind: ErrTimeout, Message: "script timeout", Cause: err}
+		}
+		if errors.Is(err, context.Canceled) {
+			return &Error{Kind: ErrCancelled, Message: "execution cancelled", Cause: err}
+		}
+		if _, ok := interrupted.Value.(*moejs.MemoryLimitError); ok {
+			return &Error{Kind: ErrMemoryLimit, Message: interrupted.Error(), Cause: err}
+		}
+		msg := fmt.Sprint(interrupted.Value)
 		lower := strings.ToLower(msg)
 		if strings.Contains(lower, "cancel") {
 			return &Error{Kind: ErrCancelled, Message: msg, Cause: err}
@@ -93,56 +109,52 @@ func classifyError(err error) *Error {
 		return &Error{Kind: ErrTimeout, Message: msg, Cause: err}
 	}
 
-	if syntaxErr, ok := errors.AsType[*goja.CompilerSyntaxError](err); ok {
+	if synErr, ok := errors.AsType[*moejs.SyntaxError](err); ok {
 		return &Error{
 			Kind:    ErrSyntax,
-			Message: syntaxErr.Message,
-			Line:    syntaxErr.File.Position(syntaxErr.Offset).Line,
-			Col:     syntaxErr.File.Position(syntaxErr.Offset).Column,
+			Message: synErr.Message,
+			Line:    synErr.Line,
+			Col:     synErr.Column,
+			Cause:   err,
+		}
+	}
+	if parseErr, ok := errors.AsType[*syntax.Error](err); ok {
+		return &Error{
+			Kind:    ErrSyntax,
+			Message: parseErr.Message(),
+			Line:    parseErr.Line,
+			Col:     parseErr.Col,
 			Cause:   err,
 		}
 	}
 
-	var parseErrList parser.ErrorList
-	if errors.As(err, &parseErrList) && len(parseErrList) > 0 {
-		first := parseErrList[0]
-		var line, col int
-		if first.File != nil {
-			pos := first.File.Position(first.Offset)
-			line, col = pos.Line, pos.Column
-		}
-		return &Error{
-			Kind:    ErrSyntax,
-			Message: first.Message,
-			Line:    line,
-			Col:     col,
-			Cause:   err,
-		}
-	}
-
-	if jsEx, ok := errors.AsType[*goja.Exception](err); ok {
-		msg := jsEx.Value().String()
-		line, col := extractExceptionLocation(jsEx)
+	if jsEx, ok := errors.AsType[*moejs.Exception](err); ok {
+		msg := jsEx.Error()
+		line, col := extractStackLocation(jsEx.Stack)
 		return classifyMessage(msg, line, col, err)
 	}
 
-	if stackErr, ok := errors.AsType[*goja.StackOverflowError](err); ok {
-		return &Error{Kind: ErrStackOverflow, Message: stackErr.Error(), Cause: err}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return &Error{Kind: ErrTimeout, Message: "script timeout", Cause: err}
+	}
+	if errors.Is(err, context.Canceled) {
+		return &Error{Kind: ErrCancelled, Message: "execution cancelled", Cause: err}
 	}
 
 	return classifyMessage(err.Error(), 0, 0, err)
 }
 
-func extractExceptionLocation(ex *goja.Exception) (int, int) {
-	if ex == nil {
+func extractStackLocation(stack string) (int, int) {
+	if stack == "" {
 		return 0, 0
 	}
-	frames := ex.Stack()
-	if len(frames) == 0 {
+	m := reStackLineCol.FindStringSubmatch(stack)
+	if len(m) != 3 {
 		return 0, 0
 	}
-	pos := frames[0].Position()
-	return pos.Line, pos.Column
+	line, _ := strconv.Atoi(m[1])
+	col, _ := strconv.Atoi(m[2])
+	return line, col
 }
 
 func classifyMessage(msg string, line, col int, cause error) *Error {

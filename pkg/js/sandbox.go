@@ -3,13 +3,16 @@ package js
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
-	"github.com/dop251/goja"
+	"github.com/MoeForge/moejs"
+	"github.com/MoeForge/moejs/engine"
 )
 
 // SplitMix64 implements the exact deterministic PRNG used in v/agent codemode.
@@ -59,11 +62,11 @@ type Options struct {
 // ToolHandler handles a JSON-encoded tool invocation from sandboxed JS.
 type ToolHandler func(ctx context.Context, args json.RawMessage) (json.RawMessage, error)
 
-// Sandbox is an isolated, capability-based pure-Go JS VM backed by goja.
+// Sandbox is an isolated, capability-based pure-Go JS VM backed by moejs.
 // A Sandbox is NOT safe for concurrent evaluation from multiple goroutines;
 // create one Sandbox per isolated evaluation or synchronize externally.
 type Sandbox struct {
-	vm            *goja.Runtime
+	rt            *moejs.Runtime
 	limits        Limits
 	memoryCharged atomic.Int64
 	steps         atomic.Int64
@@ -71,6 +74,28 @@ type Sandbox struct {
 	ctxMu     sync.RWMutex
 	activeCtx context.Context
 }
+
+const deterministicBootstrapJS = `
+(function(nowFn, randFn) {
+  Math.random = function() { return randFn(); };
+  const OrigDate = Date;
+  const DetDate = new Proxy(OrigDate, {
+    construct: function(target, args, newTarget) {
+      if (args.length === 0) {
+        return Reflect.construct(target, [nowFn()], newTarget);
+      }
+      return Reflect.construct(target, args, newTarget);
+    },
+    apply: function(target, thisArg, args) {
+      return new OrigDate(nowFn()).toString();
+    }
+  });
+  DetDate.now = function() { return nowFn(); };
+  DetDate.UTC = OrigDate.UTC;
+  DetDate.parse = OrigDate.parse;
+  globalThis.Date = DetDate;
+})
+`
 
 const sandboxHardeningJS = `
 (function(chargeFn, failFn, maxString, maxMemory) {
@@ -214,81 +239,134 @@ const sandboxHardeningJS = `
 })
 `
 
+var (
+	detBootstrapOnce    sync.Once
+	detBootstrapScript  *moejs.Script
+	detBootstrapErr     error
+	hardeningOnce       sync.Once
+	hardeningScript     *moejs.Script
+	hardeningErr        error
+)
+
+func getDetBootstrapScript() (*moejs.Script, error) {
+	detBootstrapOnce.Do(func() {
+		detBootstrapScript, detBootstrapErr = moejs.CompileScript("deterministic.js", deterministicBootstrapJS)
+	})
+	return detBootstrapScript, detBootstrapErr
+}
+
+func getHardeningScript() (*moejs.Script, error) {
+	hardeningOnce.Do(func() {
+		hardeningScript, hardeningErr = moejs.CompileScript("hardening.js", sandboxHardeningJS)
+	})
+	return hardeningScript, hardeningErr
+}
+
 // New creates a fresh isolated JS sandbox with limits, zero ambient I/O, and
 // optional deterministic clock/PRNG.
 func New(opts Options) (*Sandbox, error) {
 	lim := opts.Limits.Normalize()
-	vm := goja.New()
-	vm.SetMaxCallStackSize(lim.MaxCallStackSize)
+	// Give bootstrap + engine baseline a small headroom above MaxMemoryBytes so
+	// small test quotas (e.g. 64 KiB) still boot while enforcing real limits.
+	engineMemLimit := int64(lim.MaxMemoryBytes)
+	if engineMemLimit > 0 && engineMemLimit < 8<<20 {
+		engineMemLimit = 8 << 20
+	}
+	rt := moejs.NewRuntime(moejs.Options{
+		MutableIntrinsics: true,
+		TimeZone:          time.UTC,
+		MaxDynamicSource:  lim.MaxSourceBytes,
+		MemoryLimit:       engineMemLimit,
+	})
 
 	sb := &Sandbox{
-		vm:     vm,
+		rt:     rt,
 		limits: lim,
 	}
 
 	if opts.Deterministic != nil {
-		cfg := opts.Deterministic
-		nowFn := cfg.NowFunc
-		if nowFn == nil {
-			fixed := cfg.StartTimeMs
-			nowFn = func() int64 { return fixed }
+		if err := sb.installDeterministic(opts.Deterministic); err != nil {
+			return nil, err
 		}
-		vm.SetTimeSource(func() time.Time {
-			return time.UnixMilli(nowFn()).UTC()
-		})
-		randFn := cfg.RandFunc
-		if randFn == nil {
-			rng := NewSplitMix64(cfg.Seed)
-			randFn = rng.Float64
-		}
-		vm.SetRandSource(randFn)
 	}
-
 	if !opts.DisableAllocationGuards {
 		if err := sb.installAllocationGuards(); err != nil {
 			return nil, err
 		}
 	}
-
+	rt.ResetAllocation()
 	return sb, nil
 }
 
-func (s *Sandbox) installAllocationGuards() error {
-	initVal, err := s.vm.RunString(sandboxHardeningJS)
+func (s *Sandbox) installDeterministic(cfg *DeterministicConfig) error {
+	nowFn := cfg.NowFunc
+	if nowFn == nil {
+		fixed := cfg.StartTimeMs
+		nowFn = func() int64 { return fixed }
+	}
+	randFn := cfg.RandFunc
+	if randFn == nil {
+		rng := NewSplitMix64(cfg.Seed)
+		randFn = rng.Float64
+	}
+	sc, err := getDetBootstrapScript()
 	if err != nil {
 		return classifyError(err)
 	}
-	initFn, ok := goja.AssertFunction(initVal)
-	if !ok {
-		return &Error{Kind: ErrRuntime, Message: "sandbox hardening bootstrap failed"}
+	fnVal, err := s.rt.RunScript(sc)
+	if err != nil {
+		return classifyError(err)
 	}
+	nowJS := s.rt.Function("now", 0, func(_ *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
+		return moejs.Number(float64(nowFn())), nil
+	})
+	randJS := s.rt.Function("random", 0, func(_ *moejs.Realm, _ moejs.Value, _ []moejs.Value) (moejs.Value, error) {
+		return moejs.Number(randFn()), nil
+	})
+	if _, err := s.rt.CallFunction(fnVal, moejs.Undefined(), nowJS, randJS); err != nil {
+		return classifyError(err)
+	}
+	return nil
+}
 
-	chargeFn := func(n int64) {
+func (s *Sandbox) installAllocationGuards() error {
+	sc, err := getHardeningScript()
+	if err != nil {
+		return classifyError(err)
+	}
+	initVal, err := s.rt.RunScript(sc)
+	if err != nil {
+		return classifyError(err)
+	}
+	chargeJS := s.rt.Function("charge", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		n := int64(moejs.Arg(args, 0).AsNumber())
 		if n <= 0 {
-			return
+			return moejs.Undefined(), nil
 		}
 		total := s.memoryCharged.Add(n)
 		if total > int64(s.limits.MaxMemoryBytes) {
 			msg := fmt.Sprintf("script quota exceeded: memory limit (%d bytes)", s.limits.MaxMemoryBytes)
-			s.vm.Interrupt(interruptSignal{kind: ErrMemoryLimit, msg: msg})
-			panic(s.vm.NewGoError(&Error{Kind: ErrMemoryLimit, Message: msg}))
+			s.rt.Interrupt(interruptSignal{kind: ErrMemoryLimit, msg: msg})
+			return moejs.Undefined(), &Error{Kind: ErrMemoryLimit, Message: msg}
 		}
-	}
-	failFn := func(msg string) {
+		return moejs.Undefined(), nil
+	})
+	failJS := s.rt.Function("fail", 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		msg := moejs.Arg(args, 0).String()
 		kind := ErrQuotaExceeded
 		if strings.Contains(strings.ToLower(msg), "memory") {
 			kind = ErrMemoryLimit
 		}
-		s.vm.Interrupt(interruptSignal{kind: kind, msg: msg})
-		panic(s.vm.NewGoError(&Error{Kind: kind, Message: msg}))
-	}
-
-	_, err = initFn(
-		goja.Undefined(),
-		s.vm.ToValue(chargeFn),
-		s.vm.ToValue(failFn),
-		s.vm.ToValue(s.limits.MaxStringBytes),
-		s.vm.ToValue(s.limits.MaxMemoryBytes),
+		s.rt.Interrupt(interruptSignal{kind: kind, msg: msg})
+		return moejs.Undefined(), &Error{Kind: kind, Message: msg}
+	})
+	_, err = s.rt.CallFunction(
+		initVal,
+		moejs.Undefined(),
+		chargeJS,
+		failJS,
+		moejs.Int(int64(s.limits.MaxStringBytes)),
+		moejs.Int(int64(s.limits.MaxMemoryBytes)),
 	)
 	if err != nil {
 		return classifyError(err)
@@ -299,9 +377,9 @@ func (s *Sandbox) installAllocationGuards() error {
 // Limits returns the normalized resource limits configured for this Sandbox.
 func (s *Sandbox) Limits() Limits { return s.limits }
 
-// Runtime returns the underlying goja.Runtime for advanced integrations.
+// Runtime returns the underlying moejs.Runtime for advanced integrations.
 // Callers executing scripts directly on Runtime should execute inside Sandbox.Run.
-func (s *Sandbox) Runtime() *goja.Runtime { return s.vm }
+func (s *Sandbox) Runtime() *moejs.Runtime { return s.rt }
 
 // MemoryCharged returns the cumulative allocation bytes charged by JS guards.
 func (s *Sandbox) MemoryCharged() int64 { return s.memoryCharged.Load() }
@@ -314,7 +392,7 @@ func (s *Sandbox) Tick() error {
 	n := s.steps.Add(1)
 	if s.limits.MaxSteps > 0 && n > int64(s.limits.MaxSteps) {
 		msg := "step quota exceeded"
-		s.vm.Interrupt(interruptSignal{kind: ErrStepQuota, msg: msg})
+		s.rt.Interrupt(interruptSignal{kind: ErrStepQuota, msg: msg})
 		return &Error{Kind: ErrStepQuota, Message: msg}
 	}
 	return nil
@@ -322,7 +400,7 @@ func (s *Sandbox) Tick() error {
 
 // Interrupt preemptively halts execution of the VM with a typed error.
 func (s *Sandbox) Interrupt(kind ErrorKind, msg string) {
-	s.vm.Interrupt(interruptSignal{kind: kind, msg: msg})
+	s.rt.Interrupt(interruptSignal{kind: kind, msg: msg})
 }
 
 func (s *Sandbox) currentContext() context.Context {
@@ -337,7 +415,11 @@ func (s *Sandbox) currentContext() context.Context {
 
 // SetGlobal binds a Go value or function as a global identifier in the realm.
 func (s *Sandbox) SetGlobal(name string, value any) error {
-	if err := s.vm.Set(name, value); err != nil {
+	v, err := s.toValue(name, value)
+	if err != nil {
+		return err
+	}
+	if err := s.rt.SetGlobal(name, v); err != nil {
 		return classifyError(err)
 	}
 	return nil
@@ -352,67 +434,145 @@ func (s *Sandbox) SetGlobalJSON(name string, raw json.RawMessage) error {
 	return s.SetGlobal(name, val)
 }
 
-// BindFunc binds a Go function to a global JS identifier.
+// BindFunc binds a Go function (moejs.NativeFunc or standard Go func) to a global JS identifier.
 func (s *Sandbox) BindFunc(name string, fn any) error {
 	return s.SetGlobal(name, fn)
 }
 
 // BindTool binds a typed JSON ToolHandler as a global synchronous JS function.
-// In JS: `const result = toolName(argsObj);`
 func (s *Sandbox) BindTool(name string, handler ToolHandler) error {
 	return s.SetGlobal(name, s.wrapToolHandler(name, handler))
 }
 
-func (s *Sandbox) wrapToolHandler(name string, handler ToolHandler) func(goja.FunctionCall) goja.Value {
-	return func(call goja.FunctionCall) goja.Value {
+func (s *Sandbox) wrapToolHandler(name string, handler ToolHandler) moejs.Value {
+	return s.rt.Function(name, 1, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
 		ctx := s.currentContext()
 		var rawArgs json.RawMessage
-		if len(call.Arguments) == 0 || goja.IsUndefined(call.Arguments[0]) || goja.IsNull(call.Arguments[0]) {
+		if len(args) == 0 || args[0].IsUndefined() || args[0].IsNull() {
 			rawArgs = json.RawMessage("null")
 		} else {
-			encoded, err := s.stringifyValue(call.Arguments[0], s.limits.MaxOutputBytes)
+			encoded, err := s.stringifyValue(args[0], s.limits.MaxOutputBytes)
 			if err != nil {
-				panic(s.vm.NewGoError(err))
+				return moejs.Undefined(), err
 			}
 			rawArgs = encoded
 		}
-
 		res, err := handler(ctx, rawArgs)
 		if err != nil {
-			panic(s.vm.NewGoError(fmt.Errorf("tool %s: %w", name, err)))
+			return moejs.Undefined(), fmt.Errorf("tool %s: %w", name, err)
 		}
 		if len(res) == 0 {
-			return goja.Undefined()
+			return moejs.Undefined(), nil
 		}
 		if len(res) > s.limits.MaxOutputBytes {
-			err := &Error{
+			return moejs.Undefined(), &Error{
 				Kind:    ErrQuotaExceeded,
 				Message: fmt.Sprintf("script quota exceeded: tool %s output exceeds %d bytes", name, s.limits.MaxOutputBytes),
 			}
-			panic(s.vm.NewGoError(err))
 		}
-		val, err := s.parseJSON(res)
-		if err != nil {
-			panic(s.vm.NewGoError(err))
-		}
-		return val
-	}
+		return s.parseJSON(res)
+	})
 }
 
-// ObjectBuilder builds a JS object with typed Go values, functions, and tools
-// without exposing map[string]any.
+func (s *Sandbox) toValue(name string, value any) (moejs.Value, error) {
+	switch v := value.(type) {
+	case nil:
+		return moejs.Null(), nil
+	case moejs.Value:
+		return v, nil
+	case moejs.NativeFunc:
+		return s.rt.Function(name, 0, v), nil
+	case func(*moejs.Realm, moejs.Value, []moejs.Value) (moejs.Value, error):
+		return s.rt.Function(name, 0, v), nil
+	}
+	rv := reflect.ValueOf(value)
+	if rv.Kind() == reflect.Func {
+		return s.wrapReflectFunc(name, rv), nil
+	}
+	v, err := s.rt.FromGo(value)
+	if err != nil {
+		return moejs.Undefined(), classifyError(err)
+	}
+	return v, nil
+}
+
+func (s *Sandbox) wrapReflectFunc(name string, fn reflect.Value) moejs.Value {
+	ft := fn.Type()
+	numIn := ft.NumIn()
+	errType := reflect.TypeFor[error]()
+	return s.rt.Function(name, numIn, func(_ *moejs.Realm, _ moejs.Value, args []moejs.Value) (moejs.Value, error) {
+		in := make([]reflect.Value, numIn)
+		for i := range numIn {
+			pt := ft.In(i)
+			arg := moejs.Arg(args, i)
+			switch pt.Kind() {
+			case reflect.String:
+				if arg.IsUndefined() || arg.IsNull() {
+					in[i] = reflect.ValueOf("").Convert(pt)
+				} else {
+					in[i] = reflect.ValueOf(arg.String()).Convert(pt)
+				}
+			case reflect.Float64, reflect.Float32:
+				in[i] = reflect.ValueOf(arg.AsNumber()).Convert(pt)
+			case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+				in[i] = reflect.ValueOf(int64(arg.AsNumber())).Convert(pt)
+			case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+				in[i] = reflect.ValueOf(uint64(arg.AsNumber())).Convert(pt)
+			case reflect.Bool:
+				in[i] = reflect.ValueOf(arg.AsBool()).Convert(pt)
+			case reflect.Interface:
+				goVal, err := s.rt.ToGo(arg)
+				if err != nil {
+					return moejs.Undefined(), err
+				}
+				if goVal == nil {
+					in[i] = reflect.Zero(pt)
+				} else {
+					in[i] = reflect.ValueOf(goVal)
+				}
+			default:
+				dst := reflect.New(pt)
+				if !arg.IsUndefined() && !arg.IsNull() {
+					if err := s.rt.Unmarshal(arg, dst.Interface()); err != nil {
+						return moejs.Undefined(), err
+					}
+				}
+				in[i] = dst.Elem()
+			}
+		}
+		out := fn.Call(in)
+		if len(out) == 0 {
+			return moejs.Undefined(), nil
+		}
+		if ft.Out(len(out)-1).Implements(errType) {
+			if !out[len(out)-1].IsNil() {
+				return moejs.Undefined(), out[len(out)-1].Interface().(error)
+			}
+			out = out[:len(out)-1]
+		}
+		if len(out) == 0 {
+			return moejs.Undefined(), nil
+		}
+		return s.toValue(name, out[0].Interface())
+	})
+}
+
+type propEntry struct {
+	key string
+	val moejs.Value
+}
+
+// ObjectBuilder builds a JS object with typed Go values, functions, and tools.
 type ObjectBuilder struct {
 	sb     *Sandbox
-	obj    *goja.Object
+	props  []propEntry
+	frozen bool
 	firstE error
 }
 
 // NewObject starts building a new JS object bound to this Sandbox.
 func (s *Sandbox) NewObject() *ObjectBuilder {
-	return &ObjectBuilder{
-		sb:  s,
-		obj: s.vm.NewObject(),
-	}
+	return &ObjectBuilder{sb: s}
 }
 
 func (b *ObjectBuilder) recordErr(err error) *ObjectBuilder {
@@ -422,37 +582,34 @@ func (b *ObjectBuilder) recordErr(err error) *ObjectBuilder {
 	return b
 }
 
-// SetString sets a string property on the JS object.
 func (b *ObjectBuilder) SetString(key, val string) *ObjectBuilder {
-	return b.recordErr(b.obj.Set(key, val))
+	b.props = append(b.props, propEntry{key: key, val: moejs.String(val)})
+	return b
 }
-
-// SetFloat sets a float64 property on the JS object.
 func (b *ObjectBuilder) SetFloat(key string, val float64) *ObjectBuilder {
-	return b.recordErr(b.obj.Set(key, val))
+	b.props = append(b.props, propEntry{key: key, val: moejs.Number(val)})
+	return b
 }
-
-// SetInt sets an int64 property on the JS object.
 func (b *ObjectBuilder) SetInt(key string, val int64) *ObjectBuilder {
-	return b.recordErr(b.obj.Set(key, val))
+	b.props = append(b.props, propEntry{key: key, val: moejs.Int(val)})
+	return b
 }
-
-// SetBool sets a bool property on the JS object.
 func (b *ObjectBuilder) SetBool(key string, val bool) *ObjectBuilder {
-	return b.recordErr(b.obj.Set(key, val))
+	b.props = append(b.props, propEntry{key: key, val: moejs.Bool(val)})
+	return b
 }
-
-// SetFunc sets a Go function property on the JS object.
 func (b *ObjectBuilder) SetFunc(key string, fn any) *ObjectBuilder {
-	return b.recordErr(b.obj.Set(key, fn))
+	v, err := b.sb.toValue(key, fn)
+	if err != nil {
+		return b.recordErr(err)
+	}
+	b.props = append(b.props, propEntry{key: key, val: v})
+	return b
 }
-
-// SetTool binds a typed JSON ToolHandler as a method on the JS object.
 func (b *ObjectBuilder) SetTool(key string, handler ToolHandler) *ObjectBuilder {
-	return b.recordErr(b.obj.Set(key, b.sb.wrapToolHandler(key, handler)))
+	b.props = append(b.props, propEntry{key: key, val: b.sb.wrapToolHandler(key, handler)})
+	return b
 }
-
-// SetJSON parses raw JSON into a JS value and sets it on the object.
 func (b *ObjectBuilder) SetJSON(key string, raw json.RawMessage) *ObjectBuilder {
 	if b.firstE != nil {
 		return b
@@ -461,61 +618,62 @@ func (b *ObjectBuilder) SetJSON(key string, raw json.RawMessage) *ObjectBuilder 
 	if err != nil {
 		return b.recordErr(err)
 	}
-	return b.recordErr(b.obj.Set(key, val))
+	b.props = append(b.props, propEntry{key: key, val: val})
+	return b
 }
-
-// SetObject attaches a child ObjectBuilder as a property.
 func (b *ObjectBuilder) SetObject(key string, child *ObjectBuilder) *ObjectBuilder {
 	if child == nil {
-		return b.recordErr(b.obj.Set(key, goja.Null()))
-	}
-	if child.firstE != nil {
-		return b.recordErr(child.firstE)
-	}
-	return b.recordErr(b.obj.Set(key, child.obj))
-}
-
-// Freeze freezes the JS object via Object.freeze so scripts cannot mutate it.
-func (b *ObjectBuilder) Freeze() *ObjectBuilder {
-	if b.firstE != nil {
+		b.props = append(b.props, propEntry{key: key, val: moejs.Null()})
 		return b
 	}
-	objCtor := b.sb.vm.Get("Object")
-	if objCtor == nil {
-		return b
+	val, err := child.Value()
+	if err != nil {
+		return b.recordErr(err)
 	}
-	freezeVal := objCtor.ToObject(b.sb.vm).Get("freeze")
-	if fn, ok := goja.AssertFunction(freezeVal); ok {
-		_, err := fn(objCtor, b.obj)
-		b.recordErr(err)
-	}
+	b.props = append(b.props, propEntry{key: key, val: val})
 	return b
+}
+func (b *ObjectBuilder) Freeze() *ObjectBuilder { b.frozen = true; return b }
+
+// Value materializes this ObjectBuilder as a moejs.Value.
+func (b *ObjectBuilder) Value() (moejs.Value, error) {
+	if b.firstE != nil {
+		return moejs.Undefined(), b.firstE
+	}
+	val, err := b.sb.rt.ParseJSON([]byte("{}"))
+	if err != nil {
+		return moejs.Undefined(), classifyError(err)
+	}
+	obj := val.AsObject()
+	realm := b.sb.rt.Realm()
+	for _, pe := range b.props {
+		if _, err := obj.CreateDataProperty(realm, engine.InternKey(pe.key), pe.val); err != nil {
+			return moejs.Undefined(), classifyError(err)
+		}
+	}
+	if b.frozen {
+		obj.Freeze(realm)
+	}
+	return val, nil
 }
 
 // BindGlobal attaches this built object to a global name in the Sandbox.
 func (b *ObjectBuilder) BindGlobal(name string) error {
-	if b.firstE != nil {
-		return b.firstE
+	val, err := b.Value()
+	if err != nil {
+		return err
 	}
-	return b.sb.SetGlobal(name, b.obj)
+	return b.sb.SetGlobal(name, val)
 }
 
-// Object returns the underlying *goja.Object and any build error.
-func (b *ObjectBuilder) Object() (*goja.Object, error) {
-	if b.firstE != nil {
-		return nil, b.firstE
-	}
-	return b.obj, nil
-}
-
-// Run executes fn against the underlying goja.Runtime with preemptive
-// wall-clock timeout and context cancellation enforcement via vm.Interrupt.
-func (s *Sandbox) Run(ctx context.Context, fn func(vm *goja.Runtime) (goja.Value, error)) (goja.Value, error) {
+// Run executes fn against the underlying moejs.Runtime with preemptive
+// wall-clock timeout and context cancellation enforcement via RunContext.
+func (s *Sandbox) Run(ctx context.Context, fn func(rt *moejs.Runtime) (moejs.Value, error)) (moejs.Value, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, &Error{Kind: ErrCancelled, Message: "execution cancelled", Cause: err}
+		return moejs.Undefined(), &Error{Kind: ErrCancelled, Message: "execution cancelled", Cause: err}
 	}
 
 	s.ctxMu.Lock()
@@ -528,37 +686,47 @@ func (s *Sandbox) Run(ctx context.Context, fn func(vm *goja.Runtime) (goja.Value
 		s.ctxMu.Unlock()
 	}()
 
-	s.vm.ClearInterrupt()
+	runCtx, cancel := context.WithTimeout(ctx, s.limits.Timeout)
+	defer cancel()
 
-	stopCancel := context.AfterFunc(ctx, func() {
-		s.vm.Interrupt(interruptSignal{kind: ErrCancelled, msg: "execution cancelled"})
+	var result moejs.Value = moejs.Undefined()
+	err := s.rt.RunContext(runCtx, func(rt *moejs.Runtime) error {
+		v, runErr := fn(rt)
+		if runErr != nil {
+			return runErr
+		}
+		result = v
+		return nil
 	})
-	timer := time.AfterFunc(s.limits.Timeout, func() {
-		s.vm.Interrupt(interruptSignal{kind: ErrTimeout, msg: "script timeout"})
-	})
-	defer func() {
-		timer.Stop()
-		stopCancel()
-		s.vm.ClearInterrupt()
-	}()
-
-	val, err := fn(s.vm)
 	if err != nil {
-		return nil, classifyError(err)
+		if ctx.Err() != nil {
+			return moejs.Undefined(), &Error{Kind: ErrCancelled, Message: "execution cancelled", Cause: err}
+		}
+		if errors.Is(runCtx.Err(), context.DeadlineExceeded) {
+			if je := classifyError(err); je.Kind == ErrStepQuota || je.Kind == ErrMemoryLimit || je.Kind == ErrQuotaExceeded {
+				return moejs.Undefined(), je
+			}
+			return moejs.Undefined(), &Error{Kind: ErrTimeout, Message: "script timeout", Cause: err}
+		}
+		return moejs.Undefined(), classifyError(err)
 	}
-	return val, nil
+	return result, nil
 }
 
 // Eval compiles and runs source under filename inside the sandbox.
-func (s *Sandbox) Eval(ctx context.Context, filename, source string) (goja.Value, error) {
+func (s *Sandbox) Eval(ctx context.Context, filename, source string) (moejs.Value, error) {
 	if len(source) > s.limits.MaxSourceBytes {
-		return nil, &Error{
+		return moejs.Undefined(), &Error{
 			Kind:    ErrQuotaExceeded,
 			Message: fmt.Sprintf("script quota exceeded: source size (%d > %d)", len(source), s.limits.MaxSourceBytes),
 		}
 	}
-	return s.Run(ctx, func(vm *goja.Runtime) (goja.Value, error) {
-		return vm.RunScript(filename, source)
+	sc, err := moejs.CompileScript(filename, source)
+	if err != nil {
+		return moejs.Undefined(), classifyError(err)
+	}
+	return s.Run(ctx, func(rt *moejs.Runtime) (moejs.Value, error) {
+		return rt.RunScript(sc)
 	})
 }
 
@@ -574,21 +742,24 @@ func (s *Sandbox) EvalJSON(ctx context.Context, filename, source string) (json.R
 // CallJSON invokes a global JS function by name with JSON-encoded arguments and
 // returns its JSON-encoded return value.
 func (s *Sandbox) CallJSON(ctx context.Context, fnName string, jsonArgs ...json.RawMessage) (json.RawMessage, error) {
-	val, err := s.Run(ctx, func(vm *goja.Runtime) (goja.Value, error) {
-		target := vm.Get(fnName)
-		fn, ok := goja.AssertFunction(target)
-		if !ok {
-			return nil, &Error{Kind: ErrRuntime, Message: fmt.Sprintf("global %q is not a function", fnName)}
+	val, err := s.Run(ctx, func(rt *moejs.Runtime) (moejs.Value, error) {
+		target, err := rt.Get(engine.ObjectValue(rt.Realm().Global), fnName)
+		if err != nil {
+			return moejs.Undefined(), err
 		}
-		args := make([]goja.Value, len(jsonArgs))
+		args := make([]moejs.Value, len(jsonArgs))
 		for i, raw := range jsonArgs {
 			v, err := s.parseJSON(raw)
 			if err != nil {
-				return nil, err
+				return moejs.Undefined(), err
 			}
 			args[i] = v
 		}
-		return fn(goja.Undefined(), args...)
+		res, err := rt.CallFunction(target, moejs.Undefined(), args...)
+		if errors.Is(err, moejs.ErrNotCallable) {
+			return moejs.Undefined(), &Error{Kind: ErrRuntime, Message: fmt.Sprintf("global %q is not a function", fnName)}
+		}
+		return res, err
 	})
 	if err != nil {
 		return nil, err
@@ -596,44 +767,33 @@ func (s *Sandbox) CallJSON(ctx context.Context, fnName string, jsonArgs ...json.
 	return s.stringifyValue(val, s.limits.MaxOutputBytes)
 }
 
-func (s *Sandbox) parseJSON(raw json.RawMessage) (goja.Value, error) {
+func (s *Sandbox) parseJSON(raw json.RawMessage) (moejs.Value, error) {
 	if len(raw) == 0 {
-		return goja.Undefined(), nil
+		return moejs.Undefined(), nil
 	}
-	jsonObj := s.vm.Get("JSON").ToObject(s.vm)
-	parseFn, ok := goja.AssertFunction(jsonObj.Get("parse"))
-	if !ok {
-		return nil, &Error{Kind: ErrRuntime, Message: "JSON.parse unavailable"}
-	}
-	val, err := parseFn(jsonObj, s.vm.ToValue(string(raw)))
+	val, err := s.rt.ParseJSON(raw)
 	if err != nil {
-		return nil, classifyError(err)
+		return moejs.Undefined(), classifyError(err)
 	}
 	return val, nil
 }
 
-func (s *Sandbox) stringifyValue(val goja.Value, maxBytes int) (json.RawMessage, error) {
-	if val == nil || goja.IsUndefined(val) || goja.IsNull(val) {
+func (s *Sandbox) stringifyValue(val moejs.Value, maxBytes int) (json.RawMessage, error) {
+	if val.IsUndefined() || val.IsNull() {
 		return json.RawMessage("null"), nil
 	}
-	jsonObj := s.vm.Get("JSON").ToObject(s.vm)
-	stringifyFn, ok := goja.AssertFunction(jsonObj.Get("stringify"))
-	if !ok {
-		return nil, &Error{Kind: ErrRuntime, Message: "JSON.stringify unavailable"}
-	}
-	out, err := stringifyFn(jsonObj, val)
+	out, err := s.rt.AppendJSON(nil, val)
 	if err != nil {
 		return nil, classifyError(err)
 	}
-	if out == nil || goja.IsUndefined(out) {
+	if len(out) == 0 {
 		return json.RawMessage("null"), nil
 	}
-	encoded := out.String()
-	if maxBytes > 0 && len(encoded) > maxBytes {
+	if maxBytes > 0 && len(out) > maxBytes {
 		return nil, &Error{
 			Kind:    ErrQuotaExceeded,
-			Message: fmt.Sprintf("script quota exceeded: result size (%d > %d)", len(encoded), maxBytes),
+			Message: fmt.Sprintf("script quota exceeded: result size (%d > %d)", len(out), maxBytes),
 		}
 	}
-	return json.RawMessage(encoded), nil
+	return json.RawMessage(out), nil
 }

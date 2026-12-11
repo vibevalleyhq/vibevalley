@@ -303,6 +303,10 @@ func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, 
 		renderProjectSourcePane(p, s, "", "", "", "")
 		return
 	}
+	if open.IsImage || IsImageFilePath(open.Path) {
+		renderProjectImagePane(p, s, pg, open)
+		return
+	}
 	pg.mu.Lock()
 	highlighted := pg.ux.FileFocusPath == open.Path && time.Now().Before(pg.ux.FileFocusUntil)
 	focusLine := pg.ux.FileFocusLine
