@@ -134,9 +134,9 @@ func paintDashedRect(p *myui.Painter, r myui.Rect, strokeW float32, col style.Co
 }
 
 var (
-	canvasMono10Attr  = style.Of(style.Font(design.DefaultTypography.Mono), style.FontSize(10), style.FontWeight(design.FontWeightMedium))
-	canvasMono95Attr  = style.Of(style.Font(design.DefaultTypography.Mono), style.FontSize(9.5), style.FontWeight(design.FontWeightMedium))
-	canvasSans105Attr = style.Of(style.Font(design.DefaultTypography.Sans), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium))
+	canvasMono10Attr  = style.Of(design.FontMono(), style.FontSize(10), style.FontWeight(design.FontWeightMedium))
+	canvasMono95Attr  = style.Of(design.FontMono(), style.FontSize(9.5), style.FontWeight(design.FontWeightMedium))
+	canvasSans105Attr = style.Of(design.FontSans(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium))
 )
 
 func paintViewportTag(p *myui.Painter, text string, x, y float32, bg, fg style.Color) {

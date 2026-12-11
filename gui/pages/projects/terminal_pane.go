@@ -250,7 +250,7 @@ func renderProjectTerminalPane(
 										Children(func() {
 											design.FileIcon(it.AbsPath, false, false, 11.5, p)
 											myui.Text(filepath.Base(it.AbsPath)).Style(
-												style.Font(design.DefaultTypography.Mono),
+												design.FontMono(),
 												style.FontSize(10.5),
 												style.TextColor(p.Ink),
 												style.SingleLine(true),

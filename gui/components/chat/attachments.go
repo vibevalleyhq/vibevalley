@@ -53,7 +53,7 @@ func renderMessageAttachments(p design.Palette, props MessageBubbleProps) {
 				Style(style.Height(24), style.Padding(0, 8, 0, 8), style.Gap(5), style.Align(style.Center), style.Radius(6), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line)).
 				Children(func() {
 					design.Icon("media", 12, p.Muted)
-					myui.Text(TruncateRunes(cur.ID, 18)).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
+					myui.Text(TruncateRunes(cur.ID, 18)).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Muted), style.SingleLine(true))
 				})
 			if props.OnOpenAttachment != nil {
 				rowEl.Style(style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).OnClick(func() {

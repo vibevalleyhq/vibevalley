@@ -445,13 +445,7 @@ func runSandbox(
 		} else if !evalVal.IsUndefined() && !evalVal.IsNull() {
 			treeVal = evalVal
 		} else {
-<<<<<<< HEAD:gui/components/widget/sandbox.go
-			return nil, &invalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
-||||||| parent of 97550f7b3 (Replace pkg/dolly with unified pure-Go moejs TSX pkg/motion engine):gui/components/rich/widget_sandbox.go
-			return nil, &widgetInvalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
-=======
-			return moejs.Undefined(), &widgetInvalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
->>>>>>> 97550f7b3 (Replace pkg/dolly with unified pure-Go moejs TSX pkg/motion engine):gui/components/rich/widget_sandbox.go
+			return moejs.Undefined(), &invalidOutputErr{msg: "Widget must export render(state, ctx) or evaluate to a vv.ui node"}
 		}
 
 		finishVal, err := rt.Get(harnessVal, "finish")
@@ -467,16 +461,8 @@ func runSandbox(
 		return nil, mapJSErrorToFault(err)
 	}
 
-<<<<<<< HEAD:gui/components/widget/sandbox.go
-	if resVal == nil || goja.IsUndefined(resVal) || goja.IsNull(resVal) {
-		return nil, NewFault(FaultInvalidOutput, "Widget returned empty output")
-||||||| parent of 97550f7b3 (Replace pkg/dolly with unified pure-Go moejs TSX pkg/motion engine):gui/components/rich/widget_sandbox.go
-	if resVal == nil || goja.IsUndefined(resVal) || goja.IsNull(resVal) {
-		return nil, NewWidgetFault(FaultInvalidOutput, "Widget returned empty output")
-=======
 	if resVal.IsUndefined() || resVal.IsNull() {
-		return nil, NewWidgetFault(FaultInvalidOutput, "Widget returned empty output")
->>>>>>> 97550f7b3 (Replace pkg/dolly with unified pure-Go moejs TSX pkg/motion engine):gui/components/rich/widget_sandbox.go
+		return nil, NewFault(FaultInvalidOutput, "Widget returned empty output")
 	}
 
 	var raw rawSandboxOutput

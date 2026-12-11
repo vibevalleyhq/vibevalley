@@ -413,7 +413,7 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 								design.EllipsisText(open.Path,
 									style.Shrink(1),
 									style.MinWidth(0),
-									style.Font(design.DefaultTypography.Mono),
+									design.FontMono(),
 									style.FontSize(11.5),
 									style.TextColor(p.Ink),
 								)
@@ -435,7 +435,7 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 									Style(style.Height(22), style.PaddingX(7), style.Align(style.Center), style.Justify(style.Center), style.Radius(5), style.Background(p.Page), style.BorderWidth(1), style.BorderColor(p.Line), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 									OnClick(toggleZoom).
 									Children(func() {
-										myui.Text(zoomLabel).Style(style.Font(design.DefaultTypography.Mono), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
+										myui.Text(zoomLabel).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(p.Ink), style.SingleLine(true))
 									})
 								design.CompactIconButton("add", "Zoom in", design.CompactToneDefault, p).
 									Label("projects-image-zoom-in").

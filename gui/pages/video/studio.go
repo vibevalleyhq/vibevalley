@@ -391,7 +391,7 @@ func renderVideoFileSection(
 					design.EllipsisText(file.Path,
 						style.Grow(1),
 						style.MinWidth(0),
-						style.Font(design.DefaultTypography.Mono),
+						design.FontMono(),
 						style.FontSize(11.5),
 						style.FontWeight(weight),
 						style.TextColor(p.Ink),

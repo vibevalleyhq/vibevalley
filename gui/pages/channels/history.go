@@ -324,6 +324,44 @@ func (pg *Page) attachChannelScrollAnchorEffect(ex *channelComposerExtra) {
 	})
 }
 
+func (pg *Page) expandEarlierChannelTimeline(
+	s *shell.Shell,
+	ex *channelComposerExtra,
+	list *myui.ListElement[chanTimelineRow, string],
+	rowsMemo *myui.Memo[[]chanTimelineRow],
+	r chanTimelineRow,
+) {
+	curRows := rowsMemo.Peek()
+	anchorKey := ""
+	for _, cr := range curRows {
+		if cr.kind == chanRowMessage {
+			anchorKey = cr.key
+			break
+		}
+	}
+	pg.extraMu.Lock()
+	ux := getChannelUXLocked(ex)
+	ux.pendingAnchorKey = anchorKey
+	ux.pendingAnchorChannel = r.activeID
+	if ex.channelVisibleLimit == nil {
+		ex.channelVisibleLimit = make(map[string]int)
+	}
+	cur := ex.channelVisibleLimit[r.activeID]
+	if cur <= 0 {
+		cur = defaultChannelVisibleLimit
+	}
+	ex.channelVisibleLimit[r.activeID] = cur + defaultChannelVisibleLimit
+	pg.extraMu.Unlock()
+	if list != nil {
+		list.HoldPlace()
+	}
+	if r.hasEarlierServer && r.oldestNum > 1 {
+		pg.loadEarlierChannelMessages(s, r.activeID, r.oldestNum)
+	}
+	bumpIntSignal(ex.timelineRev)
+	pg.applyPendingTimelineAnchor(ex, list, rowsMemo.Peek())
+}
+
 // #050 / #051 / #061: apply optimistic message overlays (reactions, pin, edit, hide-on-delete).
 func applyChannelMsgOptimisticOverlay(msgs []protocol.ChatMessage, overlays map[protocol.MessageId]channelMsgOptimistic) []protocol.ChatMessage {
 	if len(msgs) == 0 || len(overlays) == 0 {
