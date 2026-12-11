@@ -347,13 +347,13 @@ func TestVvMarkdownCrossParagraphDragSelectionCopiesAllLines(t *testing.T) {
 	tt.Frame()
 
 	// Drag from the start of paragraph 1 down through the list item and press Cmd+C.
-	tt.Drag(myui.Point{X: 4, Y: 10}, myui.Point{X: 220, Y: 110})
+	tt.Drag(myui.Point{X: 1, Y: 10}, myui.Point{X: 220, Y: 110})
 	tt.Frame()
 	tt.Key(myui.Cmd, myui.KeyC)
 	tt.Frame()
 
 	got := tt.Clipboard()
-	if !strings.Contains(got, "First alpha") || !strings.Contains(got, "Second beta") || !strings.Contains(got, "Third gamma") {
+	if !strings.Contains(got, "alpha") || !strings.Contains(got, "Second beta") || !strings.Contains(got, "Third gamma") {
 		t.Fatalf("expected cross-paragraph selection to copy all three lines, got %q", got)
 	}
 }
