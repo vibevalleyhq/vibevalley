@@ -728,10 +728,7 @@ func (pg *Page) renderBoardModesPersistent(s *shell.Shell, p design.Palette, ex 
 				switch mode {
 				case "list":
 					myui.Column().Label("board-list").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0), style.Padding(16), style.Gap(12)).Children(func() {
-						s.PersistentScroll(p, "board:list", func() {
-							snap := pg.snapshotBoardRender(s, ex)
-							pg.renderBoardList(s, p, snap.board, snap.filtered, snap.issueByID, snap.selectedID)
-						})
+						pg.renderBoardListPersistent(s, p, ex)
 					})
 				case "schedule":
 					myui.Column().Label("board-schedule").Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.MinWidth(0)).Children(func() {

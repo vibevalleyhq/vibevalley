@@ -724,3 +724,57 @@ func TestTelemetryBriefHealthRetroPromptsRefine(t *testing.T) {
 		t.Fatalf("expected disambiguated repo paths: %+v", disamb)
 	}
 }
+
+func TestDeriveIssuesDropsMultiLevelClosedDescendantsAndOrdersNewestClosedFirst(t *testing.T) {
+	issues := make([]protocol.Issue, 0, KeepClosedIssues+5)
+	dlv := protocol.LandingMerged
+
+	// Create KeepClosedIssues+2 closed top-level issues; older ones intentionally have smaller Rank.
+	for i := range KeepClosedIssues + 2 {
+		num := int64(i + 1)
+		closedAt := int64(1_700_000_000_000 + i*1000)
+		rank := int64(num * 1024)
+		iss := protocol.NewIssue(protocol.IssueId(fmt.Sprintf("top-%03d", num)), num, fmt.Sprintf("Top %d", num), closedAt-500)
+		iss.Status = protocol.IssueStatusDone
+		iss.ClosedAt = &closedAt
+		iss.Delivered = &dlv
+		iss.Rank = &rank
+		issues = append(issues, iss)
+	}
+
+	// Attach a 3-level hierarchy (top-001 -> child-001 -> grandchild-001) to the oldest dropped root.
+	rootID := "top-001"
+	childClosed := int64(1_700_000_000_500)
+	child := protocol.NewIssue("child-001", 9001, "Child of oldest dropped root", childClosed-100)
+	child.Parent = &rootID
+	child.Status = protocol.IssueStatusDone
+	child.ClosedAt = &childClosed
+	child.Delivered = &dlv
+	issues = append(issues, child)
+
+	childID := "child-001"
+	grandchild := protocol.NewIssue("grandchild-001", 9002, "Grandchild of oldest dropped root", childClosed-50)
+	grandchild.Parent = &childID
+	grandchild.Status = protocol.IssueStatusDone
+	grandchild.ClosedAt = &childClosed
+	grandchild.Delivered = &dlv
+	issues = append(issues, grandchild)
+
+	derived := DeriveIssues(issues, nil)
+	if len(derived) != KeepClosedIssues {
+		t.Fatalf("expected %d retained closed top-level issues (with child & grandchild dropped), got %d", KeepClosedIssues, len(derived))
+	}
+	for _, iss := range derived {
+		if iss.Id == "top-001" || iss.Id == "child-001" || iss.Id == "grandchild-001" {
+			t.Fatalf("expected dropped ancestor subtree member %q to be excluded", iss.Id)
+		}
+	}
+	// Newest closed top-level issue (highest ClosedAt) must appear first despite higher Rank.
+	wantFirst := int64(KeepClosedIssues + 2)
+	if derived[0].Number != wantFirst {
+		t.Fatalf("expected newest-closed issue #%d first, got #%d", wantFirst, derived[0].Number)
+	}
+	if derived[len(derived)-1].Number != 3 {
+		t.Fatalf("expected oldest retained closed issue #3 last, got #%d", derived[len(derived)-1].Number)
+	}
+}

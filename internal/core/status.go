@@ -424,8 +424,18 @@ func withIssueStatuses(state *protocol.SpaceState) bool {
 	return applyIssueStatuses(state.Issues, state.Sessions)
 }
 
-// IssueOrder orders never-sent issues by rank/createdAt/id, then sent issues newest first.
+// IssueOrder orders closed issues newest-closed first, open never-sent issues by
+// rank/createdAt/id, and open sent issues newest first.
 func IssueOrder(a, b protocol.Issue) int {
+	if a.ClosedAt != nil && b.ClosedAt != nil {
+		if c := cmp.Compare(*b.ClosedAt, *a.ClosedAt); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.Number, a.Number); c != 0 {
+			return c
+		}
+		return CompareText(a.Id, b.Id)
+	}
 	sentA := len(a.AllExecutions()) > 0
 	sentB := len(b.AllExecutions()) > 0
 	if !sentA && !sentB {
@@ -475,9 +485,26 @@ func retainRecentClosedAndSort(all *[]protocol.Issue) {
 		for _, c := range closed[KeepClosedIssues:] {
 			drop[c.id] = true
 		}
+		parentOf := make(map[string]string, len(*all))
+		for _, x := range *all {
+			if x.Parent != nil && *x.Parent != "" {
+				parentOf[x.Id] = *x.Parent
+			}
+		}
+		isDropped := func(id string) bool {
+			cur := id
+			for depth := 0; cur != "" && depth < 64; depth++ {
+				if drop[cur] {
+					drop[id] = true
+					return true
+				}
+				cur = parentOf[cur]
+			}
+			return false
+		}
 		filtered := (*all)[:0]
 		for _, x := range *all {
-			if drop[x.Id] || (x.Parent != nil && drop[*x.Parent]) {
+			if isDropped(x.Id) {
 				continue
 			}
 			filtered = append(filtered, x)

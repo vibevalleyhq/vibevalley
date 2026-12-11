@@ -176,6 +176,13 @@ func issueBuildUpsertParams(t *protocol.Issue) (sqlitegen.IssueUpsertParams, err
 		return sqlitegen.IssueUpsertParams{}, firstErr
 	}
 
+	effectiveStatus := t.Status
+	if t.Delivered != nil {
+		effectiveStatus = protocol.IssueStatusDone
+	} else if t.Canceled != nil || t.ClosedAt != nil {
+		effectiveStatus = protocol.IssueStatusCanceled
+	}
+
 	return sqlitegen.IssueUpsertParams{
 		ID:               t.Id,
 		Number:           t.Number,
@@ -183,7 +190,7 @@ func issueBuildUpsertParams(t *protocol.Issue) (sqlitegen.IssueUpsertParams, err
 		Repo:             nullString(t.Repo),
 		MachineID:        nullString(t.MachineId),
 		Priority:         string(t.Priority),
-		Status:           string(t.Status),
+		Status:           string(effectiveStatus),
 		Rank:             nullInt64(t.Rank),
 		Deliver:          string(t.Deliver),
 		Parent:           nullString(t.Parent),

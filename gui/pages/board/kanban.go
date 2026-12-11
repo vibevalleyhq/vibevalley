@@ -36,6 +36,9 @@ type boardLaneRow struct {
 	isDragging bool
 	dragged    *protocol.Issue
 	hidden     int
+	totalHint  string
+	canToggle  bool
+	sig        boardLaneRowSig
 }
 
 const (
@@ -219,7 +222,8 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 	filtered = applyDisplayFilters(filtered, cfg, pulse, time.Now().UnixMilli())
 	filtered = applyBoardLookFiltersAndOrder(filtered, look)
 	total, blocked := LaneStats(filtered, colStatus)
-	tip := LaneRuleTooltip(s, colStatus, total, blocked)
+	displayTotal := laneDisplayTotal(snap.board, colStatus, total, pg.isBoardUnfiltered(cfg, pulse, look))
+	tip := LaneRuleTooltip(s, colStatus, displayTotal, blocked)
 
 	myui.Row().
 		Label("board-lane-header-"+string(colStatus)).
@@ -230,7 +234,7 @@ func (pg *Page) renderBoardKanbanLaneHeader(s *shell.Shell, p design.Palette, co
 				bizboard.StatusMark(string(colStatus), 14, p)
 				design.EllipsisText(boardColumnTitle(s, col),
 					design.FontSans(), style.FontSize(12), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
-				design.CountPill(fmt.Sprintf("%d", total), false, p)
+				design.CountPill(fmt.Sprintf("%d", displayTotal), false, p)
 				if blocked > 0 {
 					myui.Row().
 						Label("board-lane-blocked-"+string(colStatus)).
@@ -310,9 +314,11 @@ func (pg *Page) buildBoardKanbanLaneRows(
 		draggedIss, hasDragged = effectiveByID[snap.drag.IssueID]
 	}
 	colIssues := grouped[colStatus]
+	inWindow := len(colIssues)
+	displayTotal := laneDisplayTotal(snap.board, colStatus, inWindow, pg.isBoardUnfiltered(cfg, pulse, look))
 	hiddenOlder := 0
-	if isClosedIssueStatus(colStatus) && len(colIssues) > olderClosedVisibleLimit && !showOlder {
-		hiddenOlder = len(colIssues) - olderClosedVisibleLimit
+	if isClosedIssueStatus(colStatus) && inWindow > olderClosedVisibleLimit && !showOlder {
+		hiddenOlder = inWindow - olderClosedVisibleLimit
 		colIssues = colIssues[:olderClosedVisibleLimit]
 	}
 	showLaneEndGhost := hasDragged &&
@@ -326,9 +332,11 @@ func (pg *Page) buildBoardKanbanLaneRows(
 	rows := make([]boardLaneRow, 0, len(colIssues)+3)
 	if len(colIssues) == 0 && !showLaneEndGhost {
 		if colStatus == primaryEmpty {
-			rows = append(rows, boardLaneRow{key: "empty-primary:" + string(colStatus), kind: boardLaneRowEmptyPrimary})
+			k := "empty-primary:" + string(colStatus)
+			rows = append(rows, boardLaneRow{key: k, kind: boardLaneRowEmptyPrimary, sig: boardLaneRowSig{key: k, kind: boardLaneRowEmptyPrimary}})
 		} else {
-			rows = append(rows, boardLaneRow{key: "empty-min:" + string(colStatus), kind: boardLaneRowEmptyMinimal})
+			k := "empty-min:" + string(colStatus)
+			rows = append(rows, boardLaneRow{key: k, kind: boardLaneRowEmptyMinimal, sig: boardLaneRowSig{key: k, kind: boardLaneRowEmptyMinimal}})
 		}
 	}
 	renderedBeforeGhost := false
@@ -337,11 +345,13 @@ func (pg *Page) buildBoardKanbanLaneRows(
 		iss := colIssues[i]
 		if hasDragged && pointerDragActive && hoverLane == colStatus && hoverBeforeID == iss.Id && pointerDragID != iss.Id {
 			dragCopy := draggedIss
+			k := "ghost-before:" + string(iss.Id)
 			rows = append(rows, boardLaneRow{
-				key:     "ghost-before:" + string(iss.Id),
+				key:     k,
 				kind:    boardLaneRowDropGhost,
 				cardGap: cardGap,
 				dragged: &dragCopy,
+				sig:     boardLaneRowSig{key: k, kind: boardLaneRowDropGhost, cardGap: cardGap, draggedID: dragCopy.Id},
 			})
 			renderedBeforeGhost = true
 		}
@@ -349,31 +359,58 @@ func (pg *Page) buildBoardKanbanLaneRows(
 			continue
 		}
 		issCopy := iss
+		k := "issue:" + string(iss.Id)
+		sel := iss.Id == snap.selectedID || pg.isBoardIssueFocused(iss.Id)
+		drg := snap.drag.Phase != DragIdle && snap.drag.IssueID == iss.Id
+		sig := buildIssueRowSig(issCopy, snap.board, effectiveByID, look)
+		sig.key = k
+		sig.kind = boardLaneRowIssue
+		sig.cardGap = cardGap
+		sig.selected = sel
+		sig.isDragging = drg
 		rows = append(rows, boardLaneRow{
-			key:        "issue:" + string(iss.Id),
+			key:        k,
 			kind:       boardLaneRowIssue,
 			cardGap:    cardGap,
 			issue:      &issCopy,
 			board:      snap.board,
 			issueByID:  byIDPtr,
-			selected:   iss.Id == snap.selectedID || pg.isBoardIssueFocused(iss.Id),
-			isDragging: snap.drag.Phase != DragIdle && snap.drag.IssueID == iss.Id,
+			selected:   sel,
+			isDragging: drg,
+			sig:        sig,
 		})
 	}
 	if showLaneEndGhost && !renderedBeforeGhost {
 		dragCopy := draggedIss
+		k := "ghost-end:" + string(colStatus)
 		rows = append(rows, boardLaneRow{
-			key:     "ghost-end:" + string(colStatus),
+			key:     k,
 			kind:    boardLaneRowDropGhost,
 			cardGap: cardGap,
 			dragged: &dragCopy,
+			sig:     boardLaneRowSig{key: k, kind: boardLaneRowDropGhost, cardGap: cardGap, draggedID: dragCopy.Id},
 		})
 	}
-	if isClosedIssueStatus(colStatus) && (hiddenOlder > 0 || (showOlder && len(grouped[colStatus]) > olderClosedVisibleLimit)) {
+	totalHint := ""
+	if isClosedIssueStatus(colStatus) {
+		totalHint = closedTotalHint(s, inWindow, displayTotal)
+	}
+	canToggleOlder := isClosedIssueStatus(colStatus) && (hiddenOlder > 0 || (showOlder && inWindow > olderClosedVisibleLimit))
+	if canToggleOlder || totalHint != "" {
+		k := "older:" + string(colStatus)
 		rows = append(rows, boardLaneRow{
-			key:    "older:" + string(colStatus),
-			kind:   boardLaneRowOlderLink,
-			hidden: hiddenOlder,
+			key:       k,
+			kind:      boardLaneRowOlderLink,
+			hidden:    hiddenOlder,
+			totalHint: totalHint,
+			canToggle: canToggleOlder,
+			sig: boardLaneRowSig{
+				key:       k,
+				kind:      boardLaneRowOlderLink,
+				hidden:    hiddenOlder,
+				totalHint: totalHint,
+				canToggle: canToggleOlder,
+			},
 		})
 	}
 	return rows
@@ -389,7 +426,9 @@ func (pg *Page) renderBoardKanbanLaneList(
 	colStatus := col.Status
 	rowsMemo := myui.NewMemoFunc(func() []boardLaneRow {
 		return pg.buildBoardKanbanLaneRows(s, ex, col, visibleCols)
-	}, nil)
+	}, func(a, b []boardLaneRow) bool {
+		return slices.EqualFunc(a, b, boardLaneRowEqual)
+	})
 
 	laneList := myui.List(rowsMemo, func(r boardLaneRow) string {
 		return r.key
@@ -418,19 +457,25 @@ func (pg *Page) renderBoardKanbanLaneList(
 					pg.renderBoardIssueCard(s, p, r.board, *r.issue, *r.issueByID, r.selected, r.isDragging)
 				}
 			case boardLaneRowOlderLink:
-				bizboard.OlderLink(p, bizboard.OlderLinkProps{
-					Hidden: r.hidden,
-					OnClick: func() {
+				var onClick func()
+				if r.canToggle {
+					onClick = func() {
 						pg.extraMu.Lock()
 						pSt := ensureBoardParityLocked(ex)
 						pSt.showOlderClosed[colStatus] = !pSt.showOlderClosed[colStatus]
 						pg.extraMu.Unlock()
 						ex.bumpChrome(s)
-					},
+					}
+				}
+				bizboard.OlderLink(p, bizboard.OlderLinkProps{
+					Hidden:    r.hidden,
+					TotalHint: r.totalHint,
+					OnClick:   onClick,
 				})
 			}
 		})
 	}).
+		EstimatedRowHeight(116).
 		Overscan(4).
 		Style(
 			style.Grow(1),
@@ -473,8 +518,6 @@ func (pg *Page) renderBoardIssueCard(
 	if iss.Parent != nil && *iss.Parent != "" {
 		if parentIss, ok := issueByID[*iss.Parent]; ok && parentIss.Number > 0 {
 			parentNum = fmt.Sprintf("#%d", parentIss.Number)
-		} else {
-			parentNum = *iss.Parent
 		}
 	}
 	var blockerNum string

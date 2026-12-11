@@ -123,11 +123,13 @@ func (s SpaceState) MarshalJSON() ([]byte, error) {
 }
 
 type BoardSlice struct {
-	Seq          int64        `json:"seq"`
-	Issues       []Issue      `json:"issues"`
-	BoardSummary BoardSummary `json:"boardSummary"`
-	Commits      *CommitCount `json:"commits,omitempty"`
-	RepoHealth   []RepoHealth `json:"repoHealth,omitempty"`
+	Seq           int64                 `json:"seq"`
+	Issues        []Issue               `json:"issues"`
+	BoardSummary  BoardSummary          `json:"boardSummary"`
+	TotalIssues   int64                 `json:"totalIssues,omitempty"`
+	TotalByStatus map[IssueStatus]int64 `json:"totalByStatus,omitempty"`
+	Commits       *CommitCount          `json:"commits,omitempty"`
+	RepoHealth    []RepoHealth          `json:"repoHealth,omitempty"`
 }
 
 func (s BoardSlice) MarshalJSON() ([]byte, error) {

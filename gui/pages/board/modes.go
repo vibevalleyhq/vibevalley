@@ -1,8 +1,9 @@
 package board
 
 import (
-	"strconv"
 	"maps"
+	"slices"
+	"strconv"
 	"time"
 
 	"github.com/egoist/mygo/style"
@@ -15,21 +16,58 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-var boardListRowStyle = style.Of(
-	style.Radius(6),
-	style.Width(style.Percent(100)),
+type boardListRowKind uint8
+
+const (
+	boardListRowEmpty boardListRowKind = iota
+	boardListRowGroupHeader
+	boardListRowIssue
+	boardListRowOlderLink
 )
 
-func (pg *Page) renderBoardList(
-	s *shell.Shell,
-	p design.Palette,
-	board *protocol.BoardSlice,
-	issues []protocol.Issue,
-	issueByID map[protocol.IssueId]protocol.Issue,
-	selectedID protocol.IssueId,
-) {
-	issues, _ = pg.effectiveBoardSnap(s, board)
-	ex := pg.ensureExtra()
+type boardListRow struct {
+	key        string
+	kind       boardListRowKind
+	groupKey   string
+	groupTitle string
+	status     protocol.IssueStatus
+	totalCount int
+	issue      *protocol.Issue
+	board      *protocol.BoardSlice
+	look       bizboard.BoardLook
+	rowH       float32
+	selected   bool
+	isFirst    bool
+	isLast     bool
+	hidden     int
+	totalHint  string
+	canToggle  bool
+	sig        boardListRowSig
+}
+
+type boardListRowSig struct {
+	key        string
+	kind       boardListRowKind
+	groupTitle string
+	status     protocol.IssueStatus
+	totalCount int
+	rowH       float32
+	selected   bool
+	isFirst    bool
+	isLast     bool
+	hidden     int
+	totalHint  string
+	canToggle  bool
+	issueSig   boardLaneRowSig
+}
+
+func boardListRowEqual(a, b boardListRow) bool {
+	return a.sig == b.sig
+}
+
+func (pg *Page) buildBoardListRows(s *shell.Shell, ex *boardExtraState) []boardListRow {
+	snap := pg.snapshotBoardRender(s, ex)
+	issues, issueByID := pg.effectiveBoardSnap(s, snap.board)
 	pg.extraMu.Lock()
 	ext := ensureBoardExtLocked(ex)
 	ps := ensureBoardParityLocked(ex)
@@ -40,6 +78,7 @@ func (pg *Page) renderBoardList(
 	maps.Copy(showOlder, ps.showOlderClosed)
 	pg.extraMu.Unlock()
 
+	unfiltered := pg.isBoardUnfiltered(cfg, pulse, look)
 	issues = applyDisplayFilters(issues, cfg, pulse, time.Now().UnixMilli())
 	issues = applyBoardLookFiltersAndOrder(issues, look)
 
@@ -66,8 +105,118 @@ func (pg *Page) renderBoardList(
 		rowH = 32
 	}
 
-	myui.Column().Style(style.Gap(14), style.Width(style.Percent(100))).Children(func() {
-		if len(issues) == 0 {
+	if len(issues) == 0 {
+		k := "empty"
+		return []boardListRow{{
+			key:  k,
+			kind: boardListRowEmpty,
+			sig:  boardListRowSig{key: k, kind: boardListRowEmpty},
+		}}
+	}
+
+	rows := make([]boardListRow, 0, len(issues)+len(groups)*2)
+	for _, grp := range groups {
+		colIssues := grp.Issues
+		inGroup := len(colIssues)
+		if inGroup == 0 {
+			continue
+		}
+		displayTotal := inGroup
+		if grp.Status != "" {
+			displayTotal = laneDisplayTotal(snap.board, grp.Status, inGroup, unfiltered)
+		}
+		hiddenOlder := 0
+		if grp.Status != "" && isClosedIssueStatus(grp.Status) && inGroup > olderClosedVisibleLimit && !showOlder[grp.Status] {
+			hiddenOlder = inGroup - olderClosedVisibleLimit
+			colIssues = colIssues[:olderClosedVisibleLimit]
+		}
+
+		hdrKey := "group:" + grp.Key
+		rows = append(rows, boardListRow{
+			key:        hdrKey,
+			kind:       boardListRowGroupHeader,
+			groupKey:   grp.Key,
+			groupTitle: grp.Title,
+			status:     grp.Status,
+			totalCount: displayTotal,
+			sig: boardListRowSig{
+				key:        hdrKey,
+				kind:       boardListRowGroupHeader,
+				groupTitle: grp.Title,
+				status:     grp.Status,
+				totalCount: displayTotal,
+			},
+		})
+
+		for i := range colIssues {
+			issCopy := colIssues[i]
+			k := "issue:" + grp.Key + ":" + string(issCopy.Id)
+			sel := issCopy.Id == snap.selectedID || pg.isBoardIssueFocused(issCopy.Id)
+			isFirst := i == 0
+			isLast := i == len(colIssues)-1
+			issSig := buildIssueRowSig(issCopy, snap.board, issueByID, look)
+			rows = append(rows, boardListRow{
+				key:      k,
+				kind:     boardListRowIssue,
+				issue:    &issCopy,
+				board:    snap.board,
+				look:     look,
+				rowH:     rowH,
+				selected: sel,
+				isFirst:  isFirst,
+				isLast:   isLast,
+				sig: boardListRowSig{
+					key:      k,
+					kind:     boardListRowIssue,
+					rowH:     rowH,
+					selected: sel,
+					isFirst:  isFirst,
+					isLast:   isLast,
+					issueSig: issSig,
+				},
+			})
+		}
+
+		totalHint := ""
+		if grp.Status != "" && isClosedIssueStatus(grp.Status) {
+			totalHint = closedTotalHint(s, inGroup, displayTotal)
+		}
+		canToggleOlder := grp.Status != "" && isClosedIssueStatus(grp.Status) && (hiddenOlder > 0 || (showOlder[grp.Status] && inGroup > olderClosedVisibleLimit))
+		if canToggleOlder || totalHint != "" {
+			okKey := "older:" + grp.Key
+			rows = append(rows, boardListRow{
+				key:       okKey,
+				kind:      boardListRowOlderLink,
+				status:    grp.Status,
+				hidden:    hiddenOlder,
+				totalHint: totalHint,
+				canToggle: canToggleOlder,
+				sig: boardListRowSig{
+					key:       okKey,
+					kind:      boardListRowOlderLink,
+					status:    grp.Status,
+					hidden:    hiddenOlder,
+					totalHint: totalHint,
+					canToggle: canToggleOlder,
+				},
+			})
+		}
+	}
+	return rows
+}
+
+func (pg *Page) renderBoardListPersistent(s *shell.Shell, p design.Palette, ex *boardExtraState) {
+	rowsMemo := myui.NewMemoFunc(func() []boardListRow {
+		return pg.buildBoardListRows(s, ex)
+	}, func(a, b []boardListRow) bool {
+		return slices.EqualFunc(a, b, boardListRowEqual)
+	})
+
+	listEl := myui.List(rowsMemo, func(r boardListRow) string {
+		return r.key
+	}, func(r boardListRow, _ myui.ListRow) {
+		switch r.kind {
+		case boardListRowEmpty:
 			design.EmptyCard(
 				locales.BoardNoMatchingIssues(),
 				locales.BoardAdjustSearchOrFilters(),
@@ -76,141 +225,128 @@ func (pg *Page) renderBoardList(
 				func() { pg.triggerNewIssue(s) },
 				p,
 			)
-			return
-		}
-		for _, grp := range groups {
-			colIssues := grp.Issues
-			if len(colIssues) == 0 {
-				continue
-			}
-			hiddenOlder := 0
-			totalInGroup := len(colIssues)
-			if grp.Status != "" && isClosedIssueStatus(grp.Status) && len(colIssues) > olderClosedVisibleLimit && !showOlder[grp.Status] {
-				hiddenOlder = len(colIssues) - olderClosedVisibleLimit
-				colIssues = colIssues[:olderClosedVisibleLimit]
-			}
-			grpStatus := grp.Status
-			myui.Column().Label("list-group-"+grp.Key).Style(style.Width(style.Percent(100)), style.Gap(6)).Children(func() {
-				myui.Row().Style(style.Align(style.Center), style.Gap(6), style.PaddingX(4)).Children(func() {
-					if grp.Status != "" {
-						bizboard.StatusMark(string(grp.Status), 14, p)
+		case boardListRowGroupHeader:
+			myui.Row().
+				Label("list-group-"+r.groupKey).
+				Style(
+					style.Width(style.Percent(100)),
+					style.Align(style.Center),
+					style.Gap(6),
+					style.Padding(12, 4, 6, 4),
+				).
+				Children(func() {
+					if r.status != "" {
+						bizboard.StatusMark(string(r.status), 14, p)
 					}
-					myui.Text(grp.Title).Style(
+					myui.Text(r.groupTitle).Style(
 						design.FontSans(),
 						style.FontSize(12),
 						style.FontWeight(design.FontWeightRegular),
 						style.TextColor(p.Ink),
 					)
-					design.CountPill(strconv.Itoa(totalInGroup), false, p)
+					design.CountPill(strconv.Itoa(r.totalCount), false, p)
 				})
-				myui.Column().Style(
-					style.Width(style.Percent(100)),
-					style.Radius(design.DefaultRadii.LG),
-					style.Background(p.Card),
-					style.BorderWidth(1),
-					style.BorderColor(p.ShellBorder),
-					style.Overflow(style.Clip),
-				).Children(func() {
-					renderIssueRow := func(iss protocol.Issue) {
-						issID := iss.Id
-						bg := style.Transparent
-						if issID == selectedID || pg.isBoardIssueFocused(issID) {
-							bg = p.Selected
+		case boardListRowIssue:
+			if r.issue == nil {
+				return
+			}
+			iss := *r.issue
+			issID := iss.Id
+			bg := p.Card
+			if r.selected {
+				bg = p.Selected
+			}
+			dt := issueCompactDate(iss, r.board)
+			myui.Box().Style(style.Width(style.Percent(100)), style.PaddingBottom(3)).Children(func() {
+				myui.ButtonBase().
+					Label("list-row-"+issID).
+					Style(
+						style.Direction(style.Horizontal),
+						style.Width(style.Percent(100)),
+						style.Height(r.rowH),
+						style.PaddingX(12),
+						style.Gap(10),
+						style.Align(style.Center),
+						style.Radius(design.DefaultRadii.MD),
+						style.Background(bg),
+						style.BorderWidth(1),
+						style.BorderColor(p.ShellBorder),
+						style.Hover(style.Background(p.Hover)),
+						style.Cursor(style.CursorPointer),
+					).
+					OnClick(func() {
+						pg.SelectIssue(s, issID)
+					}).
+					Children(func() {
+						if r.look.Fields.Shown("priority") {
+							design.PriorityBars(string(iss.Priority), p)
 						}
-						dt := issueCompactDate(iss, board)
-						myui.ButtonBase().
-							Label("list-row-"+issID).
-							Style(
-								style.Direction(style.Horizontal),
-								style.Width(style.Percent(100)),
-								style.Height(rowH),
-								style.PaddingX(12),
-								style.Gap(10),
-								style.Align(style.Center),
-								style.Background(bg),
-								style.Hover(style.Background(p.Hover)),
-								style.Cursor(style.CursorPointer),
-							).
-							OnClick(func() {
-								pg.SelectIssue(s, issID)
-							}).
-							Children(func() {
-								if look.Fields.Shown("priority") {
-									design.PriorityBars(string(iss.Priority), p)
-								}
-								if look.Fields.Shown("number") {
-									myui.Textf("#%d", iss.Number).Style(
-										style.Width(36),
-										design.FontMono(),
-										style.FontSize(11),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
-								}
-								myui.Text(iss.Title).Style(
-									style.Grow(1),
-									style.MinWidth(0),
-									design.FontSans(),
-									style.FontSize(13),
-									style.FontWeight(design.FontWeightRegular),
-									style.TextColor(p.Ink),
-									style.SingleLine(true),
-								)
-								if look.Fields.Shown("repo") && iss.Repo != nil && *iss.Repo != "" {
-									design.Tag(*iss.Repo, design.TagToneNeutral, p)
-								}
-								if look.Fields.Shown("progress") && iss.Acceptance != nil && iss.Acceptance.Total > 0 {
-									design.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)
-								}
-								if look.Fields.Shown("dates") && dt != "" {
-									myui.Text(dt).Style(
-										design.FontMono(),
-										style.FontSize(11),
-										style.TextColor(p.Faint),
-										style.SingleLine(true),
-									)
-								}
-								if look.Fields.Shown("agent") && iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
-									design.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
-								}
-							})
-					}
-					if len(colIssues) > 20 {
-						listH := min(float32(len(colIssues))*rowH, 480)
-						myui.Box().Style(style.Width(style.Percent(100)), style.Height(listH)).Children(func() {
-							myui.List(
-								colIssues,
-								func(it protocol.Issue) protocol.IssueId { return it.Id },
-								func(it protocol.Issue, _ myui.ListRow) {
-									renderIssueRow(it)
-								},
-							).RowHeight(rowH).RowStyle(boardListRowStyle).Style(style.Grow(1), style.MinHeight(0), style.MinWidth(0))
-						})
-					} else {
-						for i, iss := range colIssues {
-							if i > 0 {
-								design.Divider(p)
-							}
-							renderIssueRow(iss)
+						if r.look.Fields.Shown("number") {
+							myui.Textf("#%d", iss.Number).Style(
+								style.Width(36),
+								design.FontMono(),
+								style.FontSize(11),
+								style.TextColor(p.Faint),
+								style.SingleLine(true),
+							)
 						}
-					}
-				})
-				if grpStatus != "" && isClosedIssueStatus(grpStatus) && (hiddenOlder > 0 || (showOlder[grpStatus] && totalInGroup > olderClosedVisibleLimit)) {
-					bizboard.OlderLink(p, bizboard.OlderLinkProps{
-						Hidden: hiddenOlder,
-						OnClick: func() {
-							pg.extraMu.Lock()
-							pSt := ensureBoardParityLocked(ex)
-							pSt.showOlderClosed[grpStatus] = !pSt.showOlderClosed[grpStatus]
-							pg.extraMu.Unlock()
-							ex.bumpChrome(s)
-						},
+						myui.Text(iss.Title).Style(
+							style.Grow(1),
+							style.MinWidth(0),
+							design.FontSans(),
+							style.FontSize(13),
+							style.FontWeight(design.FontWeightRegular),
+							style.TextColor(p.Ink),
+							style.SingleLine(true),
+						)
+						if r.look.Fields.Shown("repo") && iss.Repo != nil && *iss.Repo != "" {
+							design.Tag(*iss.Repo, design.TagToneNeutral, p)
+						}
+						if r.look.Fields.Shown("progress") && iss.Acceptance != nil && iss.Acceptance.Total > 0 {
+							design.ProgressRing(int(iss.Acceptance.Passed+iss.Acceptance.NotApplicable), int(iss.Acceptance.Total), p)
+						}
+						if r.look.Fields.Shown("dates") && dt != "" {
+							myui.Text(dt).Style(
+								design.FontMono(),
+								style.FontSize(11),
+								style.TextColor(p.Faint),
+								style.SingleLine(true),
+							)
+						}
+						if r.look.Fields.Shown("agent") && iss.AssignedAgent != nil && *iss.AssignedAgent != "" {
+							design.AgentAvatar(*iss.AssignedAgent, "worker", 20, p)
+						}
 					})
+			})
+		case boardListRowOlderLink:
+			grpStatus := r.status
+			var onClick func()
+			if r.canToggle {
+				onClick = func() {
+					pg.extraMu.Lock()
+					pSt := ensureBoardParityLocked(ex)
+					pSt.showOlderClosed[grpStatus] = !pSt.showOlderClosed[grpStatus]
+					pg.extraMu.Unlock()
+					ex.bumpChrome(s)
 				}
+			}
+			myui.Box().Style(style.Width(style.Percent(100)), style.PaddingY(6)).Children(func() {
+				bizboard.OlderLink(p, bizboard.OlderLinkProps{
+					Hidden:    r.hidden,
+					TotalHint: r.totalHint,
+					OnClick:   onClick,
+				})
 			})
 		}
-		_ = issueByID
-	})
+	}).
+		EstimatedRowHeight(40).
+		Overscan(6).
+		Style(
+			style.Grow(1),
+			style.MinHeight(0),
+			style.Width(style.Percent(100)),
+		)
+	listEl.Element.TrackScroll(s.ScrollState("board:list"))
 }
 
 func (pg *Page) renderBoardSchedule(

@@ -292,3 +292,58 @@ func assertNoSignalLeaks(t *testing.T, tt *myui.Tester) {
 		t.Fatalf("expected zero static effects, got %v", se)
 	}
 }
+
+func TestBoardRealStatusTotalsHintAndStableLaneRows(t *testing.T) {
+	pg, s, tr := newTestBoardHarness(t)
+	defer pg.Close()
+
+	today := int64(1_700_000_000_000)
+	tr.mu.Lock()
+	for i := range 7 {
+		dIss := protocol.NewIssue(protocol.IssueId("done-"+string(rune('a'+i))), int64(300+i), "Closed item", today-int64(i)*1000)
+		dIss.Status = protocol.IssueStatusDone
+		tr.bundle.Board.Issues = append(tr.bundle.Board.Issues, dIss)
+	}
+	tr.bundle.Board.TotalIssues = 450
+	tr.bundle.Board.TotalByStatus = map[protocol.IssueStatus]int64{
+		protocol.IssueStatusDone: 430,
+	}
+	tr.mu.Unlock()
+	s.Bridge.ApplyBundle(protocol.SliceMaskAll, tr.SnapshotBundle())
+
+	tt := myui.NewTester(func() { pg.Render(s) }, 1440, 900)
+	tt.Frame()
+
+	// Both OlderLink and real-total window hint must render when DB total > retained window.
+	if _, ok := tt.Find("board-older-link"); !ok {
+		t.Fatal("expected board-older-link in Kanban done lane")
+	}
+	if _, ok := tt.Find("board-older-hint"); !ok {
+		t.Fatal("expected board-older-hint showing retained/total window")
+	}
+
+	// Identical rebuilds must compare equal so myui.List keeps measured row heights across ticks.
+	ex := pg.ensureExtra()
+	doneCol := boardColumns[4]
+	rowsA := pg.buildBoardKanbanLaneRows(s, ex, doneCol, boardColumns)
+	rowsB := pg.buildBoardKanbanLaneRows(s, ex, doneCol, boardColumns)
+	if len(rowsA) != len(rowsB) {
+		t.Fatalf("lane row length changed across identical snapshots: %d vs %d", len(rowsA), len(rowsB))
+	}
+	for i := range rowsA {
+		if !boardLaneRowEqual(rowsA[i], rowsB[i]) {
+			t.Fatalf("row %d (%s) failed value equality across identical snapshots", i, rowsA[i].key)
+		}
+	}
+
+	// Switch to flat virtualized List mode and verify group header + older hint render cleanly.
+	pg.SwitchBoardMode(s, "list")
+	tt.Frame()
+	if _, ok := tt.Find("board-list"); !ok {
+		t.Fatal("expected board-list container")
+	}
+	if _, ok := tt.Find("list-group-done"); !ok {
+		t.Fatal("expected list-group-done header row")
+	}
+	assertNoSignalLeaks(t, tt)
+}
