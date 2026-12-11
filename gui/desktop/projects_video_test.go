@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -1099,6 +1100,9 @@ func TestVideoStageOverlaysZoomAndThemeSwitch(t *testing.T) {
 }
 
 func TestVideoExportRealMP4NativePipeline(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("video MP4 export is verified on macOS only for now")
+	}
 	pagesvideo.RegisterMP4Exporter(nil)
 	_, wb, tester := openVideoStudioHelper(t)
 
