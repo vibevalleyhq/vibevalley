@@ -62,7 +62,7 @@ func renderProjectTerminalPane(
 
 	myui.Column().
 		Label("projects-terminal-pane").
-		Style(style.Grow(1), style.MinHeight(0), style.Padding(8), style.Gap(6), style.Background(p.Page)).
+		Style(style.Grow(1), style.MinHeight(0), style.Background(p.Terminal.Background)).
 		Children(func() {
 			// Bind terminal link navigation without rendering a redundant top toolbar.
 			myui.Dynamic(func() {
@@ -184,19 +184,16 @@ func renderProjectTerminalPane(
 							style.Grow(1),
 							style.MinHeight(0),
 							style.Width(style.Percent(100)),
-							style.Radius(8),
 							style.Background(p.Terminal.Background),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
 							style.Overflow(style.Clip),
 						).
 						Children(func() {
-							myterm.View(ptyHandle.Terminal()).Style(
+							ptyHandle.BindViewFocus(myterm.View(ptyHandle.Terminal()).Style(
 								style.Grow(1),
 								style.MinHeight(0),
 								style.Width(style.Percent(100)),
 								style.Height(style.Percent(100)),
-							).Focus()
+							)).Focus()
 							shell.RenderTerminalHoverPill(p, ptyHandle)
 						})
 					return
@@ -214,10 +211,7 @@ func renderProjectTerminalPane(
 							style.MinHeight(0),
 							style.Width(style.Percent(100)),
 							style.Padding(12),
-							style.Radius(8),
 							style.Background(p.Terminal.Background),
-							style.BorderWidth(1),
-							style.BorderColor(p.Line),
 						).
 						Children(func() {
 							design.Text(statusMsg, design.RoleCode, p, style.TextColor(p.Muted))

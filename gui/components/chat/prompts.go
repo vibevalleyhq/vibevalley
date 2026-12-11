@@ -59,7 +59,7 @@ type PromptDockProps struct {
 	IsDetailCopied        func(requestID string) bool
 	OnToggleDetailExpand  func(requestID string)
 	OnCopyDetail          func(requestID, detail string)
-	OnRespondPermission   func(req PermissionPrompt, decision string, reason string) bool
+	OnRespondPermission   func(req PermissionPrompt, decision PermissionDecision, reason string) bool
 	OnRespondPlan         func(req PermissionPrompt, approve bool, revision string) bool
 	InteractionChoices    func(requestID string) map[string]bool
 	OnToggleOption        func(req InteractionPrompt, optionID string)
@@ -75,9 +75,9 @@ func OptimisticPermStrip(p design.Palette, items []OptimisticPermNotice, zh bool
 		icon, col := "ticked", p.OkInk
 		lbl := pickLoc(zh, "已允许 · 等待执行", "Allowed · waiting to execute")
 		switch it.Decision {
-		case "allow_always":
+		case PermissionAllowAlways:
 			lbl = pickLoc(zh, "已总是允许 · 等待执行", "Always allowed · waiting to execute")
-		case "deny":
+		case PermissionDeny:
 			icon, col = "cross", p.WarnInk
 			lbl = pickLoc(zh, "已拒绝 · 等待继续", "Denied · waiting to continue")
 		}
@@ -177,14 +177,14 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 							} else if active.Permission != nil {
 								req := *active.Permission
 								if props.RegisterPermShortcuts && props.OnRespondPermission != nil {
-									myui.Shortcut(0, myui.KeyY, func() { props.OnRespondPermission(req, "allow_once", "") })
-									myui.Shortcut(0, myui.KeyA, func() { props.OnRespondPermission(req, "allow_always", "") })
+									myui.Shortcut(0, myui.KeyY, func() { props.OnRespondPermission(req, PermissionAllowOnce, "") })
+									myui.Shortcut(0, myui.KeyA, func() { props.OnRespondPermission(req, PermissionAllowAlways, "") })
 									myui.Shortcut(0, myui.KeyN, func() {
 										reason := ""
 										if props.PromptInputSignal != nil {
 											reason = strings.TrimSpace(props.PromptInputSignal("perm_deny", req.RequestID).Peek())
 										}
-										props.OnRespondPermission(req, "deny", reason)
+										props.OnRespondPermission(req, PermissionDeny, reason)
 									})
 								}
 								PermissionCard(p, req, props)
@@ -241,10 +241,10 @@ func handlePromptDockKey(ev myui.KeyEvent, idx int, active PendingPrompt, props 
 			if active.IsPlan() && props.OnRespondPlan != nil {
 				return props.OnRespondPlan(req, true, "")
 			}
-			return props.OnRespondPermission(req, "allow_once", "")
+			return props.OnRespondPermission(req, PermissionAllowOnce, "")
 		}
 		if !active.IsPlan() && ev.Key == myui.KeyA {
-			return props.OnRespondPermission(req, "allow_always", "")
+			return props.OnRespondPermission(req, PermissionAllowAlways, "")
 		}
 		if ev.Key == myui.KeyEscape || (!active.IsPlan() && ev.Key == myui.KeyN) {
 			reason := ""
@@ -258,7 +258,7 @@ func handlePromptDockKey(ev myui.KeyEvent, idx int, active PendingPrompt, props 
 			if active.IsPlan() && props.OnRespondPlan != nil {
 				return props.OnRespondPlan(req, false, reason)
 			}
-			return props.OnRespondPermission(req, "deny", reason)
+			return props.OnRespondPermission(req, PermissionDeny, reason)
 		}
 	}
 	return false
@@ -426,7 +426,7 @@ type ToolApprovalCardProps struct {
 	Zh             bool
 	OnToggleExpand func()
 	OnCopyDetail   func(detail string)
-	OnRespond      func(decision string, reason string) bool
+	OnRespond      func(decision PermissionDecision, reason string) bool
 }
 
 // ToolApprovalCard renders a risk-graded tool authorization card (Low / Medium / High risk)
@@ -470,7 +470,7 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 	scopeText := FormatPermissionScope(props.Tool, props.Summary, props.Input)
 	denyWithReason := func() {
 		reason := strings.TrimSpace(denySig.Get())
-		if props.OnRespond != nil && props.OnRespond("deny", reason) {
+		if props.OnRespond != nil && props.OnRespond(PermissionDeny, reason) {
 			denySig.Set("")
 		}
 	}
@@ -535,7 +535,7 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 					Label("chat-perm-allow-once-" + reqID).
 					OnClick(func() {
 						if props.OnRespond != nil {
-							props.OnRespond("allow_once", "")
+							props.OnRespond(PermissionAllowOnce, "")
 						}
 					})
 				renderKeycapPill(p, "Y")
@@ -543,7 +543,7 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 					Label("chat-perm-allow-always-" + reqID).
 					OnClick(func() {
 						if props.OnRespond != nil {
-							props.OnRespond("allow_always", "")
+							props.OnRespond(PermissionAllowAlways, "")
 						}
 					})
 				renderKeycapPill(p, "A")
@@ -590,7 +590,7 @@ func PermissionCard(p design.Palette, req PermissionPrompt, props PromptDockProp
 		Zh:             props.Zh,
 		OnToggleExpand: onToggle,
 		OnCopyDetail:   onCopy,
-		OnRespond: func(decision, reason string) bool {
+		OnRespond: func(decision PermissionDecision, reason string) bool {
 			if props.OnRespondPermission != nil {
 				return props.OnRespondPermission(req, decision, reason)
 			}

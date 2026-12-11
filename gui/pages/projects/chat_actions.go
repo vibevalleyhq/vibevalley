@@ -70,8 +70,12 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 	pg.mu.Lock()
 	pg.ActiveAgentID = agentID
 	if runtimeID != "" {
+		prevRuntime := pg.ActiveRuntime
 		pg.ActiveRuntime = runtimeID
 		pg.UserPickedRuntime = true
+		if pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRuntime) {
+			pg.ActivePermissionMode = defaultPermissionModeForRuntime(runtimeID)
+		}
 		for _, rt := range pg.Runtimes {
 			if sameRuntimeID(rt.Id, runtimeID) {
 				if dm := defaultModelForRuntimeInfo(rt); dm != "" {
@@ -102,6 +106,7 @@ func (pg *Page) selectChatAgent(s *shell.Shell, agentID, runtimeID string) {
 			ui.ActiveRuntime = pg.ActiveRuntime
 			ui.UserPickedRuntime = true
 			ui.ActiveModel = pg.ActiveModel
+			ui.ActivePermissionMode = pg.ActivePermissionMode
 		}
 	}
 	pg.mu.Unlock()

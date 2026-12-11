@@ -202,6 +202,7 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 	myui.Column().
 		Label("projects-companion-files").
 		Style(
+			style.Position(style.Relative),
 			style.Grow(1),
 			style.MinWidth(0),
 			style.MinHeight(0),
@@ -210,69 +211,6 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 			style.Background(bg),
 		).
 		Children(func() {
-			myui.Row().
-				Style(
-					style.Height(32),
-					style.Width(style.Percent(100)),
-					style.NoShrink(true),
-					style.PaddingX(12),
-					style.Align(style.Center),
-					style.Justify(style.SpaceBetween),
-					style.BorderWidth(0, 0, 1, 0),
-					style.BorderColor(p.Line),
-				).
-				Children(func() {
-					design.Text(props.RepoName, design.RoleBody, p, style.SingleLine(true))
-					myui.Row().Style(style.Align(style.Center), style.Gap(2)).Children(func() {
-						if showResume && len(props.OpenFiles) > 0 {
-							lastOpen := props.OpenFiles[len(props.OpenFiles)-1]
-							myui.ButtonBase().
-								Label("right-files-resume-open").
-								Style(
-									style.Height(22),
-									style.PaddingX(6),
-									style.Align(style.Center),
-									style.Radius(5),
-									style.Cursor(style.CursorPointer),
-									style.Hover(style.Background(p.Hover)),
-								).
-								OnClick(func() {
-									if props.OnSelectOpenFile != nil {
-										props.OnSelectOpenFile(lastOpen.Path)
-									}
-								}).
-								Children(func() {
-									myui.Text(lastOpen.Title).Style(
-										design.FontMono(),
-										style.FontSize(10.5),
-										style.TextColor(p.Accent),
-										style.SingleLine(true),
-									)
-								})
-						}
-						myui.ButtonBase().
-							Label("right-files-collapse-all").
-							Tooltip(locales.ProjectsCollapseAllFolders()).
-							Style(
-								style.Width(22),
-								style.Height(22),
-								style.Align(style.Center),
-								style.Justify(style.Center),
-								style.Radius(5),
-								style.Cursor(style.CursorPointer),
-								style.Hover(style.Background(p.Hover)),
-							).
-							OnClick(func() {
-								if props.OnCollapseAll != nil {
-									props.OnCollapseAll()
-								}
-							}).
-							Children(func() {
-								design.Icon("collapseAll", 12, p.Faint)
-							})
-					})
-				})
-
 			if len(props.Tree) == 0 {
 				design.Text(locales.ProjectsNoFilesFoundIn(), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12))
 				return
@@ -285,6 +223,61 @@ func renderTreeColumn(p design.Palette, props FilesPaneProps, showResume bool, b
 						renderFileTreeNodes(p, props.Tree, props.ExpandedDirs, props.ActiveOpenFile, 0, props.OnToggleDir, props.OnOpenFile)
 					})
 			}).Style(style.Grow(1), style.MinHeight(0))
+
+			myui.Row().
+				Style(
+					style.Position(style.Absolute),
+					style.Top(6),
+					style.Right(8),
+					style.ZIndex(4),
+					style.Align(style.Center),
+					style.Gap(2),
+				).
+				Children(func() {
+					if showResume && len(props.OpenFiles) > 0 {
+						lastOpen := props.OpenFiles[len(props.OpenFiles)-1]
+						myui.ButtonBase().
+							Label("right-files-resume-open").
+							Style(
+								style.Height(22),
+								style.PaddingX(6),
+								style.Align(style.Center),
+								style.Radius(5),
+								style.Background(bg.Alpha(0.92)),
+								style.Cursor(style.CursorPointer),
+								style.Hover(style.Background(p.Hover)),
+							).
+							OnClick(func() {
+								if props.OnSelectOpenFile != nil {
+									props.OnSelectOpenFile(lastOpen.Path)
+								}
+							}).
+							Children(func() {
+								design.Text(lastOpen.Title, design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.Accent), style.SingleLine(true))
+							})
+					}
+					myui.ButtonBase().
+						Label("right-files-collapse-all").
+						Tooltip(locales.ProjectsCollapseAllFolders()).
+						Style(
+							style.Width(22),
+							style.Height(22),
+							style.Align(style.Center),
+							style.Justify(style.Center),
+							style.Radius(5),
+							style.Background(bg.Alpha(0.92)),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							if props.OnCollapseAll != nil {
+								props.OnCollapseAll()
+							}
+						}).
+						Children(func() {
+							design.Icon("collapseAll", 12, p.Faint)
+						})
+				})
 		})
 }
 

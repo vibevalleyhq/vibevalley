@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	myterm "github.com/egoist/mygo/plugins/terminal"
+	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 )
@@ -22,6 +23,7 @@ type PTYHandle struct {
 	closed       bool
 	lastPalette  design.TerminalPalette
 	hasPalette   bool
+	focused      bool
 	searchOpen   bool
 	searchQuery  *myui.Signal[string]
 	searchStatus myterm.SearchStatus
@@ -30,11 +32,17 @@ type PTYHandle struct {
 	onWake       func()
 }
 
-func papertrailsTerminalTheme(pal design.TerminalPalette) *myterm.Theme {
+func papertrailsTerminalTheme(pal design.TerminalPalette, focused bool) *myterm.Theme {
+	cursor := pal.Cursor
+	if !focused {
+		// mygo/plugins/terminal draws CursorBar solid even when unfocused;
+		// keep A=1 (>0 so it does not fall back to Foreground) to hide the bar cleanly on blur.
+		cursor = style.Color{R: pal.Background.R, G: pal.Background.G, B: pal.Background.B, A: 1}
+	}
 	return &myterm.Theme{
 		Foreground: pal.Foreground,
 		Background: pal.Background,
-		Cursor:     pal.Cursor,
+		Cursor:     cursor,
 		Selection:  pal.Selection,
 		Palette:    pal.ANSI,
 	}
@@ -46,7 +54,7 @@ func papertrailsTerminalTheme(pal design.TerminalPalette) *myterm.Theme {
 func SpawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYHandle, error) {
 	resolvedCWD := ResolveTerminalCWD(cwd)
 	shellBin := ResolveLoginShell()
-	th := papertrailsTerminalTheme(pal)
+	th := papertrailsTerminalTheme(pal, false)
 	handle := &PTYHandle{
 		cwd:         resolvedCWD,
 		title:       ShellDisplayTitle(shellBin),
@@ -64,13 +72,12 @@ func SpawnTerminal(cwd string, pal design.TerminalPalette, onWake func()) (*PTYH
 			Family:     design.DefaultTypography.TerminalMono,
 			Size:       13,
 			LineHeight: 1.45,
-			Thicken:    true,
 		},
 		Theme:           th,
 		DarkTheme:       th,
 		MinimumContrast: 3.0,
 		Cursor:          myterm.CursorBar,
-		Padding:         myterm.Padding{X: 14, Y: 10},
+		Padding:         myterm.Padding{X: 10, Y: 8},
 		PaddingColor:    myterm.PaddingExtend,
 		ClipboardRead:   myterm.ClipboardAsk,
 		OnHoverLink: func(link string, path bool, _ myui.Rect) {
@@ -246,6 +253,7 @@ func (h *PTYHandle) SetTheme(pal design.TerminalPalette) {
 	}
 	h.mu.Lock()
 	term := h.term
+	focused := h.focused
 	changed := !h.hasPalette || h.lastPalette != pal
 	if changed {
 		h.lastPalette = pal
@@ -253,9 +261,38 @@ func (h *PTYHandle) SetTheme(pal design.TerminalPalette) {
 	}
 	h.mu.Unlock()
 	if term != nil && changed {
-		th := papertrailsTerminalTheme(pal)
+		th := papertrailsTerminalTheme(pal, focused)
 		term.SetTheme(th, th)
 	}
+}
+
+// SetFocused toggles the terminal's focused cursor visibility.
+func (h *PTYHandle) SetFocused(focused bool) {
+	if h == nil {
+		return
+	}
+	h.mu.Lock()
+	term := h.term
+	hasPal := h.hasPalette
+	pal := h.lastPalette
+	changed := h.focused != focused
+	h.focused = focused
+	h.mu.Unlock()
+	if term != nil && hasPal && changed {
+		th := papertrailsTerminalTheme(pal, focused)
+		term.SetTheme(th, th)
+	}
+}
+
+// BindViewFocus wires keyboard focus tracking onto a myterm.View element so the
+// bar cursor is hidden whenever the terminal loses keyboard focus.
+func (h *PTYHandle) BindViewFocus(view myui.Element) myui.Element {
+	if h == nil {
+		return view
+	}
+	return view.OnFocus(func(focused bool) {
+		h.SetFocused(focused)
+	})
 }
 
 // SetOpenLink registers the Cmd+click file/link handler for this terminal.
@@ -266,6 +303,29 @@ func (h *PTYHandle) SetOpenLink(fn func(string) bool) {
 	h.mu.Lock()
 	h.onOpenLink = fn
 	h.mu.Unlock()
+}
+
+// OpenLink invokes the registered link handler for link, falling back to the OS
+// browser for unhandled external URLs.
+func (h *PTYHandle) OpenLink(link string) bool {
+	trimmed := strings.TrimSpace(link)
+	if h == nil || trimmed == "" {
+		return false
+	}
+	h.mu.Lock()
+	fn := h.onOpenLink
+	h.mu.Unlock()
+	if fn != nil && fn(trimmed) {
+		return true
+	}
+	low := strings.ToLower(trimmed)
+	if strings.HasPrefix(low, "http://") || strings.HasPrefix(low, "https://") || strings.HasPrefix(low, "mailto:") {
+		if c := myui.Current(); c != nil {
+			c.OpenURL(trimmed)
+			return true
+		}
+	}
+	return false
 }
 
 // HoveredLink returns the reactive signal tracking the currently Cmd/Ctrl-hovered link.

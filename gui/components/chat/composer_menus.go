@@ -156,7 +156,7 @@ func AttachmentStrip(p design.Palette, attachments []AttachmentView, draft strin
 	}
 	myui.Row().
 		Label("chat-composer-attachments").
-		Style(style.NoShrink(true), style.Wrap(true), style.Width(style.Percent(100)), style.Padding(6, 10, 6, 10), style.Gap(6), style.Align(style.Center), style.Background(p.Side), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).
+		Style(style.NoShrink(true), style.Wrap(true), style.Padding(10, 12, 0, 12), style.Gap(6), style.Align(style.Center)).
 		Children(func() {
 			for _, part := range parts {
 				cur := part
@@ -511,22 +511,29 @@ func ModelPopover(p design.Palette, props ModelPopoverProps) {
 }
 
 // PermissionModeMenu renders the 5-mode Permission Mode menu.
-func PermissionModeMenu(p design.Palette, activeMode string, zh bool, onSelect func(string)) {
-	modes := []string{"ask", "acceptEdits", "bypass", "plan", "readOnly"}
+func PermissionModeMenu(p design.Palette, activeMode string, zh bool, onSelect func(SessionPermMode)) {
+	modes := []SessionPermMode{
+		SessionPermModeAsk,
+		SessionPermModeAcceptEdits,
+		SessionPermModeBypass,
+		SessionPermModePlan,
+		SessionPermModeReadOnly,
+	}
 	myui.Column().
 		Label("chat-permission-menu").
 		Style(style.Width(260), style.NoShrink(true), style.Gap(2)).
 		Children(func() {
 			for _, m := range modes {
 				cur := m
-				icon, label, hint := PermissionModeDisplay(cur, zh)
-				active := activeMode == cur || (activeMode == "" && cur == "ask")
+				curStr := string(cur)
+				icon, label, hint := PermissionModeDisplay(curStr, zh)
+				active := activeMode == curStr || (activeMode == "" && cur == SessionPermModeAsk)
 				bg := style.Transparent
 				if active {
 					bg = p.Selected
 				}
 				myui.ButtonBase().
-					Label("chat-permission-mode-"+cur).
+					Label("chat-permission-mode-"+curStr).
 					Tooltip(label+" — "+hint).
 					Style(style.Direction(style.Horizontal), style.Width(style.Percent(100)), style.Padding(6, 8, 6, 8), style.Gap(8), style.Align(style.Start), style.Radius(6), style.Background(bg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 					OnClick(func() {

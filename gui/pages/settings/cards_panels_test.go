@@ -52,8 +52,8 @@ func TestSettingsSidebarThirteenItemsAndLabels(t *testing.T) {
 			ids[it.ID], labels[it.Label] = true, true
 		}
 	}
-	if n != 13 {
-		t.Fatalf("nav items = %d, want 13", n)
+	if n != 14 {
+		t.Fatalf("nav items = %d, want 14", n)
 	}
 
 	active := myui.NewSignal("general")
@@ -184,8 +184,7 @@ func TestGeneralPanelIslandPolicyTable(t *testing.T) {
 	}
 	tt := myui.NewTester(func() {
 		myui.Column().Children(func() {
-			settings.GeneralPanel(design.LightPalette, settings.GeneralPanelProps{
-				Locale: "en", StartupLanding: "workbench",
+			settings.IslandPanel(design.LightPalette, settings.IslandPanelProps{
 				IslandEnabled: enabled, IslandHidePaths: hide,
 				IslandTriggerMode: "active", IslandCompactStyle: "full",
 				Agents: agents, AgentPolicies: policies,
@@ -201,6 +200,9 @@ func TestGeneralPanelIslandPolicyTable(t *testing.T) {
 		if _, err := bounds(tt, l); err != nil {
 			t.Fatalf("expected %s: %v", l, err)
 		}
+	}
+	if pb, err := bounds(tt, "settings-island-preview"); err != nil || pb.X < 120 || pb.H > 50 {
+		t.Fatalf("island preview must sit in right slot without crushing row title: bounds=%+v err=%v", pb, err)
 	}
 	clickAll(t, tt,
 		"settings-island-agent-vis-a2-alertsOnly",

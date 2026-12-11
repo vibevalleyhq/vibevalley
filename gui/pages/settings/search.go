@@ -22,7 +22,7 @@ var settingsSearchIndex = []settingsSearchEntry{
 	{ID: "profile", Tab: "profile", TitleZh: "个人资料与头像", TitleEn: "Profile & Avatar", TabZh: "个人资料", TabEn: "Profile", Keywords: "profile name tagline avatar portrait monogram 个人 资料 头像 名字 签名"},
 	{ID: "language", Tab: "general", TitleZh: "界面语言", TitleEn: "Interface Language", TabZh: "通用", TabEn: "General", Keywords: "language locale zh en 语言 中文 english"},
 	{ID: "startup", Tab: "general", TitleZh: "启动默认页面", TitleEn: "Open on Launch", TabZh: "通用", TabEn: "General", Keywords: "startup launch workbench farm 启动 农场 工作台"},
-	{ID: "island", Tab: "general", TitleZh: "刘海灵动岛与队友策略", TitleEn: "Dynamic Island & Policies", TabZh: "通用", TabEn: "General", Keywords: "island notch 灵动岛 刘海 队友展示"},
+	{ID: "island", Tab: "island", TitleZh: "刘海灵动岛与队友策略", TitleEn: "Dynamic Island & Policies", TabZh: "灵动岛", TabEn: "Dynamic Island", Keywords: "island notch 灵动岛 刘海 队友展示"},
 	{ID: "theme", Tab: "appearance", TitleZh: "外观、动效与字体", TitleEn: "Theme, Motion & Fonts", TabZh: "外观", TabEn: "Appearance", Keywords: "theme dark light system appearance motion scale font mono terminal 主题 外观 深色 浅色 动效 缩放 字体 终端"},
 	{ID: "providers", Tab: "providers", TitleZh: "模型供应商与 API Key", TitleEn: "Model Providers & API Keys", TabZh: "模型供应商", TabEn: "Providers", Keywords: "provider api key deepseek openai anthropic claude gemini kimi qwen moss 供应商 模型 密钥"},
 	{ID: "models", Tab: "models", TitleZh: "场景模型分配与联网搜索", TitleEn: "Scene Models & Web Search", TabZh: "模型分配", TabEn: "Models", Keywords: "models scene binding fallback orchestrator polish vision image web search tavily exa brave 场景 模型 分配 回退 联网 搜索"},

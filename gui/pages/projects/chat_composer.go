@@ -562,9 +562,9 @@ func ChatComposer(p design.Palette, s *shell.Shell, pg *Page) {
 			opts := pg.snapshotComposerOptions(s)
 			pg.selectChatEffortRPC(s, opts.SessionID, effort)
 		},
-		OnSelectPermMode: func(mode string) {
+		OnSelectPermMode: func(mode chat.SessionPermMode) {
 			opts := pg.snapshotComposerOptions(s)
-			pg.selectPermissionModeRPC(s, opts.SessionID, protocol.SessionPermissionMode(mode))
+			pg.selectPermissionModeRPC(s, opts.SessionID, toProtocolPermissionMode(mode))
 		},
 		OnClearDraft: func() {
 			opts := pg.snapshotComposerOptions(s)

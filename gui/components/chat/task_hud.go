@@ -202,29 +202,17 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 							})
 						}
 						if sum.TodoTotal > 0 {
-							myui.Column().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
-								myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
-									icon, col := "partly", p.Muted
-									if sum.TodoFailed {
-										icon, col = "cross", p.Berry
-									} else if sum.TodoDone == sum.TodoTotal {
-										icon, col = "ticked", p.Leaf
-									} else if sum.TodoActive {
-										col = p.Water
-									}
-									design.Icon(icon, 11, col)
-									myui.Textf("%d/%d", sum.TodoDone, sum.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
-								})
-								myui.Box().Style(style.Width(36), style.Height(3.5), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
-									pct := max(4, min(100, sum.TodoPct))
-									barCol := p.Water
-									if sum.TodoFailed {
-										barCol = p.Berry
-									} else if sum.TodoDone == sum.TodoTotal {
-										barCol = p.Leaf
-									}
-									myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(3.5), style.Background(barCol))
-								})
+							myui.Row().Style(style.Align(style.Center), style.Gap(3)).Children(func() {
+								icon, col := "partly", p.Muted
+								if sum.TodoFailed {
+									icon, col = "cross", p.Berry
+								} else if sum.TodoDone == sum.TodoTotal {
+									icon, col = "ticked", p.Leaf
+								} else if sum.TodoActive {
+									col = p.Water
+								}
+								design.Icon(icon, 11, col)
+								myui.Textf("%d/%d", sum.TodoDone, sum.TodoTotal).Style(design.FontMono(), style.FontSize(10.5), style.FontWeight(design.FontWeightMedium), style.TextColor(p.Ink))
 							})
 						}
 						if totalAgents > 0 {
@@ -273,7 +261,7 @@ func AgentTaskList(p design.Palette, props AgentTaskListProps) {
 			if props.Inline {
 				cardAttrs = append(cardAttrs, style.Width(style.Percent(100)))
 			} else {
-				cardAttrs = append(cardAttrs, style.Width(276), style.MaxHeight(424), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}))
+				cardAttrs = append(cardAttrs, style.Width(252), style.MaxHeight(400), style.Shadow(style.BoxShadow{X: 0, Y: 8, Blur: 24, Color: p.Float}))
 			}
 
 			myui.Column().

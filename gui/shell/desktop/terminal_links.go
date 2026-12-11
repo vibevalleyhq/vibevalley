@@ -257,9 +257,10 @@ func RenderTerminalHoverPill(p design.Palette, h *PTYHandle) {
 	}
 	sig := h.HoveredLink()
 	myui.Show(func() bool { return sig.Get().Link != "" }, func() {
-		myui.Row().
+		myui.ButtonBase().
 			Label("terminal-hover-link-pill").
 			Style(
+				style.Direction(style.Horizontal),
 				style.Position(style.Absolute),
 				style.Left(10),
 				style.Bottom(8),
@@ -272,8 +273,15 @@ func RenderTerminalHoverPill(p design.Palette, h *PTYHandle) {
 				style.BorderWidth(1),
 				style.BorderColor(p.LineStrong),
 				style.Shadow(style.BoxShadow{X: 0, Y: 2, Blur: 8, Color: p.Float}),
+				style.Cursor(style.CursorPointer),
+				style.Hover(style.Background(p.Hover)),
 				style.ZIndex(6),
 			).
+			OnClick(func() {
+				if cur := sig.Peek(); cur.Link != "" {
+					h.OpenLink(cur.Link)
+				}
+			}).
 			Children(func() {
 				shortcut := "Ctrl+Click"
 				if runtime.GOOS == "darwin" {

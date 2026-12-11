@@ -2,6 +2,7 @@ package projects
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"time"
 
@@ -259,9 +260,24 @@ func buildChatFeedRows(
 	}
 
 	if opts.Working && len(opts.Events) > 0 {
-		workSummary := SummarizeActiveWork(opts.Events, zh, time.Now().UnixMilli())
+		workSummary := SummarizeActiveWork(opts.Events, zh, 0)
 		if workSummary == "" {
 			workSummary = locales.ChatThinkingStreamingResponse()
+		}
+		var turnStartMs int64
+		for _, ev := range slices.Backward(opts.Events) {
+			if ev.Time > 0 && (turnStartMs == 0 || ev.Time < turnStartMs) {
+				turnStartMs = ev.Time
+			}
+			if ev.Type == protocol.SessionEventTypeUserMessage {
+				if ev.Time > 0 {
+					turnStartMs = ev.Time
+				}
+				break
+			}
+		}
+		if turnStartMs <= 0 {
+			turnStartMs = time.Now().UnixMilli()
 		}
 		rows = append(rows, chatFeedRowItem{
 			Key:             sid + "|working",
@@ -271,6 +287,7 @@ func buildChatFeedRows(
 			HasTaskHud:      opts.HasTaskHud,
 			Zh:              zh,
 			WorkSummaryText: workSummary,
+			WorkStartMs:     turnStartMs,
 		})
 	}
 
@@ -393,12 +410,7 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 						renderSubagentTranscriptCard(p, s, pg, item.LocalID, payload.opts.ChildSteps)
 
 					case chatFeedRowWorking:
-						chat.AgentLoading(chat.AgentLoadingProps{
-							Mode:      chat.AgentLoadingWave,
-							Label:     item.WorkSummaryText,
-							Active:    true,
-							TestLabel: "chat-working-indicator",
-						}, p)
+						chat.WorkingIndicator(p, item.WorkStartMs)
 					}
 				})
 		})

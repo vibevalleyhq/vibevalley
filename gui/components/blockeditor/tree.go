@@ -19,14 +19,21 @@ func RenderBlockTree(p design.Palette, ctx *DocContext) {
 	if ctx == nil {
 		return
 	}
-	echoID := TitleEchoBlockID(ctx.DocTitle, ctx.Blocks)
+	echoID := ""
+	if !ctx.KeepTitleBlock {
+		echoID = TitleEchoBlockID(ctx.DocTitle, ctx.Blocks)
+	}
 
+	if ctx.ReadHitTargets == nil {
+		ctx.ReadHitTargets = NewReadBlockHitRegistry()
+	}
 	root := myui.Column().
 		Label("blockeditor-tree").
 		Style(
 			style.Width(style.Percent(100)),
 			style.Gap(4),
 		)
+	root = AttachSelectableTree(root, ctx.ReadHitTargets, ctx.ReadOnly)
 	if !ctx.ReadOnly {
 		root = root.OnKey(func(k myui.KeyEvent) bool {
 			if k.Mods&(myui.Cmd|myui.Ctrl) != 0 && k.Key == myui.KeyA {
@@ -113,6 +120,14 @@ func RenderBlockList(p design.Palette, ctx *DocContext, blocks []protocol.DocBlo
 		})
 }
 
+// RenderSingleBlock renders a single top-level DocBlock node (for keyed per-block reactive mounting).
+func RenderSingleBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock, ordinal uint32) {
+	if ctx == nil {
+		return
+	}
+	renderBlockNode(p, ctx, blk, 0, ordinal)
+}
+
 func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth int, ordinal uint32) {
 	// Column containers render directly inside Columns without an outer gutter frame.
 	if blk.Kind.Type == protocol.BlockKindTypeColumn {
@@ -130,7 +145,7 @@ func renderBlockNode(p design.Palette, ctx *DocContext, blk protocol.DocBlock, d
 				Label("block-children-"+blk.ID).
 				Style(
 					style.Width(style.Percent(100)),
-					style.PaddingLeft(20),
+					style.PaddingLeft(24),
 					style.PaddingTop(2),
 				).
 				Children(func() {
@@ -150,7 +165,7 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 	presences := ctx.presencesFor(blk.ID)
 	isDropTarget := ctx.DropTargetID != "" && ctx.DropTargetID == blk.ID
 	dropEdge := ctx.DropTargetEdge
-	embeddedRoot := ctx.Embedded && depth == 0
+	floatingGutter := ctx.Embedded
 
 	rowBg := style.Transparent
 	if selected {
@@ -167,14 +182,22 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 			style.Background(rowBg),
 			style.PaddingY(2),
 		)
+	if ctx.BuildContextMenu != nil {
+		txt, _ := blk.Kind.PrimaryText()
+		ctx.BuildContextMenu(outer, blk, txt)
+	}
 
 	outer.Children(func() {
 		if isDropTarget && dropEdge == DropEdgeTop {
 			renderDropBarHorizontal(p, blk.ID, "top")
 		}
 
-		if embeddedRoot && !ctx.ReadOnly && !ctx.Compact {
+		if floatingGutter && !ctx.ReadOnly && !ctx.Compact {
 			renderBlockGutter(p, ctx, blk, menuOpen, editing, true)
+		}
+
+		if len(presences) > 0 {
+			BlockDocPresenceOverlay(p, blk.ID, presences)
 		}
 
 		myui.Row().
@@ -188,11 +211,12 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 					renderDropBarVertical(p, blk.ID, "left")
 				}
 
-				if !embeddedRoot && !ctx.ReadOnly && !ctx.Compact {
+				if !floatingGutter && !ctx.ReadOnly && !ctx.Compact {
 					renderBlockGutter(p, ctx, blk, menuOpen, editing, false)
 				}
 
-				// Main content + presence overlay wrapper.
+				// Main content wrapper (kept non-clickable so parent Selectable tree
+				// can drag-select seamlessly across blocks).
 				contentCol := myui.Column().
 					Label("block-content-"+blk.ID).
 					Style(
@@ -200,18 +224,7 @@ func BlockFrame(p design.Palette, ctx *DocContext, blk protocol.DocBlock, depth 
 						style.MinWidth(0),
 						style.Gap(2),
 					)
-				if !ctx.ReadOnly && ctx.OnSelectBlock != nil {
-					bid := blk.ID
-					contentCol = contentCol.OnPointer(func(ev myui.PointerEvent) {
-						if ev.Kind == myui.PointerPress && ev.Mods&myui.Shift != 0 {
-							ctx.OnSelectBlock(bid, true)
-						}
-					})
-				}
 				contentCol.Children(func() {
-					if len(presences) > 0 {
-						BlockDocPresenceOverlay(p, blk.ID, presences)
-					}
 					if body != nil {
 						body()
 					}
@@ -251,23 +264,23 @@ func renderBlockGutter(
 	floating bool,
 ) {
 	bid := blk.ID
+	_ = editing
 	attrs := []style.Attr{
 		style.Align(style.Center),
 		style.Gap(2),
 		style.Opacity(func() float32 {
-			if menuOpen.Get() || editing {
+			if menuOpen.Get() {
 				return 1
 			}
 			return 0
 		}),
 		style.GroupHover(style.Opacity(1)),
-		style.FocusWithin(style.Opacity(1)),
 	}
 	if floating {
-		// Embedded root blocks keep prose flush with the document title; handles hang in the left margin.
+		// Embedded blocks keep prose flush with the document margin at every depth; handles hang in the left margin.
 		attrs = append(attrs,
 			style.Position(style.Absolute),
-			style.Left(-34),
+			style.Left(-36),
 			style.Top(gutterTopOffset(blk)),
 			style.ZIndex(5),
 		)
@@ -281,6 +294,7 @@ func renderBlockGutter(
 
 	myui.Row().
 		Label("block-gutter-"+bid).
+		KeepFocus().
 		Style(attrs...).
 		Children(func() {
 			myui.ButtonBase().
@@ -421,6 +435,16 @@ func renderBlockActionMenu(p design.Palette, ctx *DocContext, blk protocol.DocBl
 					ctx.OnToggleSelectBlock(bid)
 				})
 			}
+			if ctx.OnShareBlockCard != nil {
+				menuRow("notes-block-share-card-"+bid, "Share Card", false, func() {
+					ctx.OnShareBlockCard(bid)
+				})
+			}
+			if ctx.OnSendBlockToAgent != nil {
+				menuRow("notes-block-send-agent-"+bid, "Send to Agent", false, func() {
+					ctx.OnSendBlockToAgent(bid)
+				})
+			}
 			design.Divider(p)
 			menuRow("block-del-"+bid, locales.CommonDelete(), true, func() {
 				if ctx.OnDeleteBlock != nil {
@@ -460,10 +484,14 @@ func BlockDocPresenceOverlay(p design.Palette, blockID string, presences []Block
 	}
 	myui.Row().
 		Label("block-presence-"+blockID).
+		IgnoreInput(true).
 		Style(
+			style.Position(style.Absolute),
+			style.Right(0),
+			style.Top(-10),
+			style.ZIndex(4),
 			style.Gap(6),
 			style.Align(style.Center),
-			style.PaddingBottom(2),
 		).
 		Children(func() {
 			for _, pr := range presences {

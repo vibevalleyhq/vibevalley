@@ -157,26 +157,29 @@ func renderNotesTabBody(p design.Palette, s *shell.Shell, st *Page) {
 			})
 			return
 		}
-		myui.Dynamic(func() {
-			if st.docRev != nil {
-				_ = st.docRev.Get()
-			}
-			snap := st.snapshotNotesDoc()
-			switch tab {
-			case notesTabWhiteboard:
-				myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).Children(func() { renderNotesWhiteboardView(p, s, st) })
-			case notesTabChart:
-				renderNotesChartPane(p, s, snap.chartSpec)
-			case notesTabDolly:
-				renderNotesDollyPane(p, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
-			case notesTabLibrary:
-				renderNotesLibraryGallery(p, s, st, snap.entries)
-			case notesTabMedia:
-				renderNotesMediaView(p, s, st, snap.activeEntry)
-			default:
-				renderNotesDocWithOutline(p, s, st, snap.activeEntry, snap.b0Text, snap.b1Text, snap.b2Text, snap.tasks, snap.activeOutline, snap.tocExpanded, snap.toggleExpanded, snap.pendingSugs)
-			}
-		})
+		switch tab {
+		case notesTabWhiteboard, notesTabChart, notesTabDolly, notesTabLibrary, notesTabMedia:
+			myui.Dynamic(func() {
+				if st.docRev != nil {
+					_ = st.docRev.Get()
+				}
+				snap := st.snapshotNotesDoc()
+				switch tab {
+				case notesTabWhiteboard:
+					myui.Column().Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).Children(func() { renderNotesWhiteboardView(p, s, st) })
+				case notesTabChart:
+					renderNotesChartPane(p, s, snap.chartSpec)
+				case notesTabDolly:
+					renderNotesDollyPane(p, s, st, snap.dollySpec, snap.dollyTime, snap.dollyPlaying)
+				case notesTabLibrary:
+					renderNotesLibraryGallery(p, s, st, snap.entries)
+				case notesTabMedia:
+					renderNotesMediaView(p, s, st, snap.activeEntry)
+				}
+			})
+		default:
+			renderNotesDocWithOutline(p, s, st)
+		}
 	})
 }
 

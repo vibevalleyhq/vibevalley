@@ -2,6 +2,7 @@ package chat
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -9,7 +10,8 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// TurnNavigator renders the right-edge minimalist turn jump strip for multi-turn conversations.
+// TurnNavigator renders the right-edge minimalist turn jump strip for multi-turn conversations,
+// with a left-anchored hover TOC popover listing each turn's prompt preview.
 func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTaskHud bool, onSelect func(TurnAnchor, float32)) {
 	if len(turns) < 2 {
 		return
@@ -19,42 +21,123 @@ func TurnNavigator(p design.Palette, turns []TurnAnchor, totalEntries int, hasTa
 	if hasTaskHud {
 		topOffset = 58
 	}
-	myui.Column().
+	shown := turns
+	if len(shown) > 12 {
+		shown = shown[len(shown)-12:]
+	}
+
+	openSig := myui.NewSignal(false)
+
+	rail := myui.Column().
 		Label("chat-turn-navigator").
 		Style(
 			style.Position(style.Absolute),
 			style.Right(10),
 			style.Top(topOffset),
 			style.ZIndex(12),
-			style.Gap(4),
-			style.Padding(5, 4, 5, 4),
+			style.Gap(2),
+			style.Padding(6, 3, 6, 3),
 			style.Radius(8),
-			style.Background(p.Elevated.Alpha(0.88)),
-			style.BorderWidth(1),
-			style.BorderColor(p.Line),
+			style.Background(style.Transparent),
+			style.Hover(style.Background(p.Elevated.Alpha(0.75))),
 		).
 		Children(func() {
-			shown := turns
-			if len(shown) > 12 {
-				shown = shown[len(shown)-12:]
-			}
-			for _, turn := range shown {
-				t := turn
+			for idx, turn := range shown {
+				i, t := idx, turn
 				ratio := float32(t.EntryIndex) / float32(denom)
+				isLast := i == len(shown)-1
+				barW := float32(8)
+				barCol := p.Faint.Alpha(0.55)
+				if isLast {
+					barW = 10
+					barCol = p.Muted.Alpha(0.7)
+				}
 				myui.ButtonBase().
+					Group().
 					Label(fmt.Sprintf("chat-turn-nav-%d", t.Index)).
-					Tooltip(fmt.Sprintf("#%d · %s", t.Index, t.Preview)).
-					Style(style.Width(20), style.Height(14), style.Align(style.Center), style.Justify(style.Center), style.Radius(4), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
+					Style(style.Width(18), style.Height(12), style.Align(style.Center), style.Justify(style.End), style.PaddingRight(3), style.Radius(3), style.Cursor(style.CursorPointer)).
 					OnClick(func() {
+						openSig.Set(false)
 						if onSelect != nil {
 							onSelect(t, ratio)
 						}
 					}).
 					Children(func() {
-						myui.Box().Style(style.Width(10), style.Height(2.5), style.Radius(1.5), style.Background(p.Muted))
+						myui.Box().Style(
+							style.Width(barW),
+							style.Height(1.5),
+							style.Radius(1),
+							style.Background(barCol),
+							style.GroupHover(style.Width(12), style.Background(p.Ink)),
+						)
 					})
 			}
 		})
+
+	myui.PreviewCardBase(rail, func(panel myui.Element) {
+		panel.Style(
+			style.Padding(0),
+			style.Background(style.Transparent),
+		)
+		myui.Column().
+			Label("chat-turn-toc").
+			Style(
+				style.Width(228),
+				style.Padding(6),
+				style.Gap(2),
+				style.Radius(10),
+				style.Background(p.Elevated),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+				style.Shadow(style.BoxShadow{X: 0, Y: 6, Blur: 18, Color: p.Float}),
+			).
+			Children(func() {
+				for _, turn := range shown {
+					t := turn
+					ratio := float32(t.EntryIndex) / float32(denom)
+					myui.ButtonBase().
+						Label(fmt.Sprintf("chat-turn-toc-%d", t.Index)).
+						Style(
+							style.Direction(style.Horizontal),
+							style.Width(style.Percent(100)),
+							style.Align(style.Center),
+							style.Gap(7),
+							style.Padding(5, 8, 5, 8),
+							style.Radius(6),
+							style.Cursor(style.CursorPointer),
+							style.Hover(style.Background(p.Hover)),
+						).
+						OnClick(func() {
+							openSig.Set(false)
+							if onSelect != nil {
+								onSelect(t, ratio)
+							}
+						}).
+						Children(func() {
+							design.Text(fmt.Sprintf("%02d", t.Index), design.RoleCode, p,
+								style.FontSize(10.5),
+								style.TextColor(p.Faint),
+								style.NoShrink(true),
+								style.SingleLine(true),
+							)
+							design.Ellipsis(t.Preview, design.RoleMuted, p,
+								style.Grow(1),
+								style.MinWidth(0),
+								style.TextColor(p.Ink),
+							)
+						})
+				}
+			})
+	}, myui.PreviewCardOptions{
+		Open:       openSig,
+		Delay:      100 * time.Millisecond,
+		CloseDelay: 180 * time.Millisecond,
+		Placement: myui.Placement{
+			Side:   myui.SideLeft,
+			Align:  style.Start,
+			Offset: 8,
+		},
+	})
 }
 
 // JumpToLatestPill renders the floating bottom-right "Jump to latest" pill when shouldShow returns true.

@@ -180,9 +180,13 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
 	pg.Runtimes = runtimes
 	pg.RuntimesProbed = RuntimesHaveLiveModels(runtimes)
+	prevRT := pg.ActiveRuntime
 	rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime)
 	if rtID != "" {
 		pg.ActiveRuntime = rtID
+		if !pg.UserPickedRuntime && (pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
+			pg.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
+		}
 	}
 	if defModel != "" && (pg.ActiveModel == "" || (!pg.UserPickedRuntime && !RuntimeHasModel(runtimes, pg.ActiveRuntime, pg.ActiveModel))) {
 		pg.ActiveModel = defModel

@@ -95,7 +95,7 @@ func AppearancePanel(p design.Palette, props AppearancePanelProps) {
 		})
 }
 
-// GeneralPanel renders the General & Dynamic Island settings groups with live, stateful controls.
+// GeneralPanel renders the General settings groups (Language & Startup) with live controls.
 func GeneralPanel(p design.Palette, props GeneralPanelProps) {
 	activeLang := props.Locale
 	if activeLang == "" {
@@ -104,14 +104,6 @@ func GeneralPanel(p design.Palette, props GeneralPanelProps) {
 	startup := props.StartupLanding
 	if startup == "" {
 		startup = "workbench"
-	}
-	triggerMode := props.IslandTriggerMode
-	if triggerMode == "" {
-		triggerMode = "active"
-	}
-	compactStyle := props.IslandCompactStyle
-	if compactStyle == "" {
-		compactStyle = "full"
 	}
 
 	myui.Column().
@@ -142,59 +134,6 @@ func GeneralPanel(p design.Palette, props GeneralPanelProps) {
 						}
 					}, p)
 				})
-			})
-
-			Group(p, locales.SettingsDynamicIsland(), locales.SettingsThisDeviceOnly(), func() {
-				Row(p, locales.SettingsNotchDynamicIsland(), locales.SettingsDisplayActiveAndWaiting(), false, func() {
-					if props.IslandEnabled != nil {
-						design.Switch(props.IslandEnabled, locales.SettingsNotchDynamicIsland(), p).
-							Label("settings-island-enabled")
-					}
-				})
-				Row(p, locales.SettingsTriggerMode(), "", false, func() {
-					design.SegmentedControl([]design.SegmentedOption{
-						{ID: "always", TestLabel: "settings-island-trigger-always", Label: locales.SettingsAlways()},
-						{ID: "active", TestLabel: "settings-island-trigger-active", Label: locales.SettingsActiveOrWaiting()},
-						{ID: "alerts", TestLabel: "settings-island-trigger-alerts", Label: locales.SettingsAlertsOnly()},
-					}, triggerMode, func(id string) {
-						if props.OnSelectTriggerMode != nil {
-							props.OnSelectTriggerMode(id)
-						}
-					}, p)
-				})
-				Row(p, locales.SettingsCompactStyle(), "", false, func() {
-					design.SegmentedControl([]design.SegmentedOption{
-						{ID: "full", TestLabel: "settings-island-style-full", Label: locales.SettingsAvatarsLiveAction()},
-						{ID: "compact", TestLabel: "settings-island-style-compact", Label: locales.SettingsCompactBadges()},
-						{ID: "minimal", TestLabel: "settings-island-style-minimal", Label: locales.SettingsMinimalStrip()},
-					}, compactStyle, func(id string) {
-						if props.OnSelectCompactStyle != nil {
-							props.OnSelectCompactStyle(id)
-						}
-					}, p)
-				})
-				Row(p, locales.SettingsHideSensitivePaths(), locales.SettingsShowOnlyActivityCategories(), false, func() {
-					if props.IslandHidePaths != nil {
-						design.Switch(props.IslandHidePaths, locales.SettingsHideSensitivePaths(), p).
-							Label("settings-island-hide-paths")
-					}
-				})
-				Row(p, locales.SettingsCompactPreview(), "", len(props.Agents) == 0 && props.RenderAgentPolicies == nil, func() {
-					myui.Dynamic(func() {
-						IslandPreviewStrip(p, IslandPreviewStripProps{
-							Zh:        props.Zh,
-							Enabled:   props.IslandEnabled == nil || props.IslandEnabled.Get(),
-							Style:     compactStyle,
-							HidePaths: props.IslandHidePaths != nil && props.IslandHidePaths.Get(),
-							Agents:    props.Agents,
-							Policies:  props.AgentPolicies,
-						})
-					})
-				})
-				AgentPolicyTable(p, props)
-				if props.RenderAgentPolicies != nil {
-					props.RenderAgentPolicies()
-				}
 			})
 		})
 }

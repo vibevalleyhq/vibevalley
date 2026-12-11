@@ -381,12 +381,12 @@ func (pg *Page) renderSplitTerminalView(s *shell.Shell, p design.Palette) {
 					style.Overflow(style.Clip),
 				).
 				Children(func() {
-					myterm.View(h.Terminal()).Style(
+					h.BindViewFocus(myterm.View(h.Terminal()).Style(
 						style.Grow(1),
 						style.MinHeight(0),
 						style.Width(style.Percent(100)),
 						style.Height(style.Percent(100)),
-					).Focus()
+					)).Focus()
 					shell.RenderTerminalHoverPill(p, h)
 				})
 			return

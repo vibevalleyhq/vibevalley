@@ -533,8 +533,12 @@ func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
 	if runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, nil); err == nil {
 		pg.mu.Lock()
 		pg.Runtimes = runtimes
+		prevRT := pg.ActiveRuntime
 		if rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime); rtID != "" {
 			pg.ActiveRuntime = rtID
+			if !pg.UserPickedRuntime && (pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
+				pg.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
+			}
 			if defModel != "" && !pg.UserPickedRuntime {
 				pg.ActiveModel = defModel
 			}

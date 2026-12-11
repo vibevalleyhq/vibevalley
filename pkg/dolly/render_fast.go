@@ -6,8 +6,39 @@ import (
 	"math"
 	"sync"
 
+	"github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/pkg/gfx/style"
 )
+
+type dollyBezierKey struct {
+	p0, p1, p2, p3 Point2D
+}
+
+var (
+	dollyBezierCacheMu sync.RWMutex
+	dollyBezierCache   = make(map[dollyBezierKey]*ui.Path, 32)
+)
+
+func cachedDollyBezierPath(p0, p1, p2, p3 Point2D) *ui.Path {
+	key := dollyBezierKey{p0: p0, p1: p1, p2: p2, p3: p3}
+	dollyBezierCacheMu.RLock()
+	if p, ok := dollyBezierCache[key]; ok {
+		dollyBezierCacheMu.RUnlock()
+		return p
+	}
+	dollyBezierCacheMu.RUnlock()
+
+	p := &ui.Path{}
+	p.MoveTo(float32(p0.X), float32(p0.Y))
+	p.CubeTo(float32(p1.X), float32(p1.Y), float32(p2.X), float32(p2.Y), float32(p3.X), float32(p3.Y))
+	dollyBezierCacheMu.Lock()
+	if len(dollyBezierCache) >= 256 {
+		clear(dollyBezierCache)
+	}
+	dollyBezierCache[key] = p
+	dollyBezierCacheMu.Unlock()
+	return p
+}
 
 type rgbaLutEntry struct {
 	r, g, b, a uint8

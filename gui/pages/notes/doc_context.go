@@ -5,6 +5,7 @@ import (
 	"maps"
 	"strings"
 
+	myui "github.com/egoist/mygo/ui"
 	bizblock "vibevalley.dev/vibevalley/gui/components/blockeditor"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
@@ -43,6 +44,10 @@ func (st *Page) buildDocContext(
 		})
 	}
 	presences := st.buildBlockPresencesLocked(s, blocks)
+	var initialCaret *int
+	if editingBlockID != "" && activeEntry.ID != "__overlay__" {
+		initialCaret = st.consumePendingCaretLocked()
+	}
 	st.mu.Unlock()
 
 	var issues []protocol.Issue
@@ -52,12 +57,36 @@ func (st *Page) buildDocContext(
 		}
 	}
 
+	resolveBlockIntentText := func(blockID string) (string, string) {
+		st.mu.Lock()
+		title := st.selectedEntryLocked().Title
+		isActive := st.EditingBlockID == blockID
+		blk := note.FindBlock(st.DocBlocks, blockID)
+		st.mu.Unlock()
+		txt := ""
+		if isActive {
+			txt = strings.TrimSpace(st.EditDraft.Peek())
+		}
+		if txt == "" && blk != nil {
+			txt = docBlockPlainText(*blk)
+		}
+		return title, txt
+	}
+
 	return &bizblock.DocContext{
 		NoteID:           noteID,
 		DocTitle:         activeEntry.Title,
 		Blocks:           blocks,
+		Embedded:         true,
+		KeepTitleBlock:   true,
 		EditingBlockID:   editingBlockID,
 		EditDraft:        st.EditDraft,
+		InitialCaret:     initialCaret,
+		IsActiveEditing: func(blockID string) bool {
+			st.mu.Lock()
+			defer st.mu.Unlock()
+			return st.EditingBlockID == blockID
+		},
 		SelectedBlockIDs: selCopy,
 		DraggingBlockID:  dragID,
 		DropTargetID:     dropTargetID,
@@ -77,8 +106,22 @@ func (st *Page) buildDocContext(
 			renderNotesBaseEmbedDocBlock(p, s, st, blk)
 			return true
 		},
+		RenderCustomMedia: func(blk protocol.DocBlock) bool {
+			if blk.Kind.Media != nil && blk.Kind.Media.MediaKind == protocol.MediaKindImage && strings.TrimSpace(blk.Kind.Media.Src) != "" {
+				if health := st.lookupImageHealth(s, blk.Kind.Media.Src, ""); health.Missing {
+					renderNotesMediaDocBlock(p, s, st, noteID, blk, beginEdit)
+					return true
+				}
+			}
+			return false
+		},
 		ResolveMediaPath: func(src string) string {
 			return strings.TrimSpace(src)
+		},
+		BuildContextMenu: func(el myui.Element, _ protocol.DocBlock, plainText string) {
+			if plainText != "" {
+				attachNotesBlockContextMenu(el, s, st, plainText)
+			}
 		},
 		OnUpdateBlock: func(blk protocol.DocBlock) {
 			st.updateDocBlockRPC(s, noteID, blk)
@@ -117,6 +160,9 @@ func (st *Page) buildDocContext(
 		OnSplitBlock: func(blockID, beforeText, afterText string) {
 			st.splitDocBlockRPC(s, noteID, blockID, beforeText, afterText)
 		},
+		OnMergeBackward: func(blockID, currentText string) bool {
+			return st.mergeBackwardDocBlockRPC(s, noteID, blockID, currentText)
+		},
 		OnDropBlock: func(draggedID, targetID string, edge bizblock.DropEdge) {
 			st.dropDocBlockRPC(s, noteID, draggedID, targetID, edge)
 		},
@@ -125,11 +171,29 @@ func (st *Page) buildDocContext(
 				beginEdit(blockID, initialText)
 			}
 		},
-		OnCommitEdit: func(blockID, text string) {
-			st.commitInlineBlockEditRPC(s, noteID, blockID, text)
+		OnDraftChange: func(blockID, markdown string) {
+			st.handleBlockDraftChange(s, noteID, blockID, markdown)
 		},
-		OnCancelEdit: func(_ string) {
-			st.cancelInlineBlockEdit(s, noteID)
+		OnKeyIntercept: func(blockID string, key myui.Key, mods myui.Modifiers, selStart, selEnd int, currentText string) bool {
+			return st.handleBlockKeyIntercept(s, noteID, blockID, key, mods, selStart, selEnd, currentText)
+		},
+		OnBlurEdit: func(blockID, _ string) {
+			st.mu.Lock()
+			stillEditing := st.EditingBlockID == blockID
+			st.BlockActionsOpen = false
+			st.mu.Unlock()
+			if stillEditing {
+				st.commitEditDraftIfDirty(s, noteID, false)
+			}
+		},
+		OnCommitEdit: func(blockID, text string) {
+			st.mu.Lock()
+			isCurrent := st.EditingBlockID == blockID
+			st.mu.Unlock()
+			st.commitInlineBlockEditWithExitRPC(s, noteID, blockID, text, isCurrent)
+		},
+		OnCancelEdit: func(blockID string) {
+			st.commitInlineBlockEditRPC(s, noteID, blockID, st.EditDraft.Peek())
 		},
 		OnBlockClick: func(blockID string) {
 			st.mu.Lock()
@@ -260,6 +324,14 @@ func (st *Page) buildDocContext(
 		OnCopyText: func(txt string) {
 			platform.ClipboardWrite(txt)
 		},
+		OnShareBlockCard: func(blockID string) {
+			title, txt := resolveBlockIntentText(blockID)
+			st.openNotesShareCardStudio(s, title, txt)
+		},
+		OnSendBlockToAgent: func(blockID string) {
+			title, txt := resolveBlockIntentText(blockID)
+			st.dispatchNoteParagraphToProjectAgent(s, title, txt)
+		},
 	}
 }
 
@@ -268,20 +340,22 @@ func (st *Page) buildBlockPresencesLocked(s *shell.Shell, blocks []protocol.DocB
 		return nil
 	}
 	var out []bizblock.BlockPresence
-	for _, peer := range st.Peers {
-		if !peer.Active {
-			continue
+	if !st.ServerSynced {
+		for _, peer := range st.Peers {
+			if !peer.Active {
+				continue
+			}
+			idx := peer.BlockIndex
+			if idx < 0 || idx >= len(blocks) {
+				idx = 0
+			}
+			out = append(out, bizblock.BlockPresence{
+				BlockID: blocks[idx].ID,
+				ActorID: peer.ActorID,
+				Name:    peer.Name,
+				IsAgent: strings.HasPrefix(peer.ActorID, "agent"),
+			})
 		}
-		idx := peer.BlockIndex
-		if idx < 0 || idx >= len(blocks) {
-			idx = 0
-		}
-		out = append(out, bizblock.BlockPresence{
-			BlockID: blocks[idx].ID,
-			ActorID: peer.ActorID,
-			Name:    peer.Name,
-			IsAgent: strings.HasPrefix(peer.ActorID, "agent"),
-		})
 	}
 	// Also project active CollabSlice chat presence onto the active/first block when present.
 	if s != nil && s.Bridge != nil {
@@ -319,9 +393,14 @@ func (st *Page) updateDocBlockRPC(s *shell.Shell, noteID string, updated protoco
 	next := note.ReplaceBlockByID(st.DocBlocks, updated.ID, func(_ *protocol.DocBlock) protocol.DocBlock {
 		return updated
 	})
+	isHeading := updated.Kind.Type == protocol.BlockKindTypeHeading
 	st.mu.Unlock()
 	st.commitDocBlocksMutationRPC(s, noteID, prev, next, "update block "+updated.ID, platform.IsAppRunning())
-	st.bumpDoc(s)
+	st.bumpBlock(s, updated.ID)
+	if isHeading {
+		bumpSignal(st.outlineRev)
+		st.bumpChrome(s)
+	}
 }
 
 func (st *Page) insertDocBlockAtRPC(s *shell.Shell, noteID, anchorID string, blk protocol.DocBlock, after bool) {

@@ -437,7 +437,7 @@ func (pg *Page) openWorkspaceSessionRPC(s *shell.Shell, repo *RepoEntry, existin
 		rt, model = PickPreferredRuntime(pg.Runtimes, "", false)
 	}
 	if permMode == "" {
-		permMode = protocol.SessionPermissionModeAsk
+		permMode = defaultPermissionModeForRuntime(rt)
 	}
 	wt := repo.ActiveWorktree
 	if wt == "" {

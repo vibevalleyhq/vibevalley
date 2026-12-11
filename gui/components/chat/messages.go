@@ -718,20 +718,6 @@ func FollowUpList(p design.Palette, props FollowUpListProps) {
 		})
 }
 
-// WorkingIndicator renders the active working/streaming summary line at the bottom of the feed.
-func WorkingIndicator(p design.Palette, summary string) {
-	if summary == "" {
-		summary = locales.ChatThinkingStreamingResponse()
-	}
-	myui.Row().
-		Label("chat-working-indicator").
-		Style(style.Align(style.Center), style.Gap(6), style.Padding(4, 6, 4, 6)).
-		Children(func() {
-			design.Icon("partly", 12, p.Water)
-			design.Text(summary, design.RoleMuted, p)
-		})
-}
-
 // InlinePartChip renders a `/skill`, `@file`, `#issue`, or `[[note]]` chip.
 func InlinePartChip(p design.Palette, part DraftInlinePart, onRemove func()) {
 	icon, bg, fg := "file", p.Side, p.Ink

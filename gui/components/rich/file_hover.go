@@ -2,6 +2,7 @@ package rich
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -287,17 +288,13 @@ func renderFileHoverImageStage(
 		frameAttrs = append(frameAttrs, style.Cursor(style.CursorPointer))
 	}
 
-	var stage myui.Element
+	stageLabel := "file-hover-image-stage"
 	if onOpen != nil {
-		stage = myui.ButtonBase().
-			Label("file-hover-image-open").
-			Style(frameAttrs...).
-			OnClick(onOpen)
-	} else {
-		stage = myui.Box().
-			Label("file-hover-image-stage").
-			Style(frameAttrs...)
+		stageLabel = "file-hover-image-open"
 	}
+	stage := myui.Box().
+		Label(stageLabel).
+		Style(frameAttrs...)
 
 	stage.Children(func() {
 		if imgOK && imgEntry.status == localImgReady && imgEntry.src != nil {
@@ -309,5 +306,172 @@ func renderFileHoverImageStage(
 			return
 		}
 		design.Icon("image", 20, p.Faint)
+	})
+}
+
+func renderFileHoverCardBody(
+	p design.Palette,
+	parsed ParsedFileURL,
+	snap FileHoverSnapshot,
+	imgEntry cachedLocalImage,
+	imgOK bool,
+	onOpen func(),
+) myui.Element {
+	fileName := parsed.FileName()
+	shortDir := parsed.ShortDir()
+
+	cardAttrs := []style.Attr{
+		style.Direction(style.Vertical),
+		style.Align(style.Stretch),
+		style.Gap(6),
+		style.Padding(8),
+		style.MaxWidth(316),
+		style.Radius(10),
+		style.Background(p.Elevated),
+		style.BorderWidth(1),
+		style.BorderColor(p.Line),
+		style.Shadow(style.BoxShadow{Y: 6, Blur: 18, Color: p.Float}),
+	}
+	var card myui.Element
+	if onOpen != nil {
+		cardAttrs = append(cardAttrs,
+			style.Cursor(style.CursorPointer),
+			style.Hover(style.BorderColor(p.LineStrong)),
+		)
+		card = myui.ButtonBase().
+			Label("file-hover-card").
+			Style(cardAttrs...).
+			OnClick(onOpen)
+	} else {
+		card = myui.Column().
+			Label("file-hover-card").
+			Style(cardAttrs...)
+	}
+
+	return card.
+		Children(func() {
+			switch snap.Kind {
+			case SnapshotImage:
+				meta := ""
+				if snap.Bytes > 0 {
+					meta = FormatBytes(snap.Bytes)
+				}
+				nw, nh, hasDims := snap.NaturalWidth, snap.NaturalHeight, snap.HasNatural
+				if !hasDims && imgOK && imgEntry.hasDims {
+					nw, nh, hasDims = imgEntry.w, imgEntry.h, true
+				}
+				if hasDims {
+					if meta != "" {
+						meta = fmt.Sprintf("%d×%d · %s", int(nw), int(nh), meta)
+					} else {
+						meta = fmt.Sprintf("%d×%d", int(nw), int(nh))
+					}
+				}
+				renderFileCardHeader(p, fileName, "IMG", meta)
+				renderFileHoverImageStage(p, snap, imgEntry, imgOK, onOpen)
+			case SnapshotTextSnippet:
+				badge := "TEXT"
+				if snap.Ext != "" {
+					badge = strings.ToUpper(snap.Ext)
+				}
+				meta := FormatBytes(snap.Bytes)
+				if lb := parsed.LineBadge(); lb != "" {
+					meta = fmt.Sprintf("%s · %s", lb, meta)
+				}
+				renderFileCardHeader(p, fileName, badge, meta)
+				myui.Column().Style(
+					style.Gap(2),
+					style.PaddingX(8),
+					style.PaddingY(6),
+					style.Radius(6),
+					style.Background(p.CodeBg),
+					style.BorderWidth(1),
+					style.BorderColor(p.Line),
+				).Children(func() {
+					for _, ln := range snap.Lines {
+						attrs := []style.Attr{
+							style.Gap(8),
+							style.Align(style.Center),
+							style.PaddingX(3),
+							style.Radius(3),
+						}
+						if ln.Highlighted {
+							attrs = append(attrs, style.Background(p.Hover))
+						}
+						myui.Row().Style(attrs...).Children(func() {
+							design.Text(fmt.Sprintf("%3d", ln.Number), design.RoleCode, p,
+								style.FontSize(10.5),
+								style.TextColor(p.Faint),
+								style.NoWrap(true),
+							)
+							design.Text(ln.Text, design.RoleCode, p,
+								style.FontSize(11),
+								style.TextColor(p.Ink),
+								style.NoWrap(true),
+							)
+						})
+					}
+				})
+			case SnapshotDirectory:
+				count := fmt.Sprintf("%d items", snap.DirEntries)
+				if snap.DirCapped {
+					count = fmt.Sprintf("%d+ items", snap.DirEntries)
+				} else if snap.DirEntries == 1 {
+					count = "1 item"
+				}
+				renderFileCardHeader(p, fileName, "DIR", count)
+			case SnapshotFile:
+				badge := snap.FileKind.BadgeLabel()
+				if snap.Ext != "" {
+					badge = strings.ToUpper(snap.Ext)
+				}
+				renderFileCardHeader(p, fileName, badge, FormatBytes(snap.Bytes))
+			default:
+				renderFileCardHeader(p, fileName, "MISSING", "")
+			}
+
+			if shortDir != "" {
+				design.Text(shortDir, design.RoleCode, p,
+					style.FontSize(10.5),
+					style.TextColor(p.Faint),
+					style.NoWrap(true),
+				)
+			}
+		})
+}
+
+func renderFileCardHeader(p design.Palette, fileName, badge, meta string) {
+	myui.Row().Style(
+		style.Gap(8),
+		style.Align(style.Center),
+		style.Justify(style.SpaceBetween),
+	).Children(func() {
+		myui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
+			myui.Box().Style(
+				style.PaddingX(5),
+				style.PaddingY(1),
+				style.Radius(4),
+				style.Background(p.Side),
+				style.BorderWidth(1),
+				style.BorderColor(p.Line),
+			).Children(func() {
+				design.Text(badge, design.RoleCode, p,
+					style.FontSize(9.5),
+					style.FontWeight(design.FontWeightMedium),
+					style.TextColor(p.Muted),
+					style.NoWrap(true),
+				)
+			})
+			design.Text(truncateMiddle(fileName, 26), design.RoleMuted, p,
+				style.TextColor(p.Ink),
+				style.NoWrap(true),
+			)
+		})
+		if meta != "" {
+			design.Text(meta, design.RoleCaption, p,
+				style.TextColor(p.Muted),
+				style.NoWrap(true),
+			)
+		}
 	})
 }

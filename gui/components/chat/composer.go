@@ -7,7 +7,6 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
-
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -94,7 +93,7 @@ type PromptInputProps struct {
 	OnSelectAgent        func(agentID, runtimeID string)
 	OnSelectModel        func(modelID string)
 	OnSelectEffort       func(effort string)
-	OnSelectPermMode     func(mode string)
+	OnSelectPermMode     func(mode SessionPermMode)
 	OnClearDraft         func()
 	OnToggleSwarm        func()
 	OnToggleVoice        func()

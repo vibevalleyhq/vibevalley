@@ -522,3 +522,70 @@ func TestInlineEditorMatchesReadHeightWithoutExtraWhitespace(t *testing.T) {
 	}
 	assertCleanTester(t, tt)
 }
+
+func TestEmbeddedNestedBlocksAndFormattedInlineIsomorphism(t *testing.T) {
+	nested := []protocol.DocBlock{
+		{ID: "c-code", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeBulleted, Bulleted: &protocol.BlockText{Text: "定位：`Composer.tsx`（`testID=\"stop\"` 与 `testID=\"send\"`）。"}}},
+	}
+	blocks := []protocol.DocBlock{
+		{ID: "h2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 2, Text: "Chat 工作台"}}},
+		{ID: "q1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeQuote, Quote: &protocol.BlockQuote{Text: "Quoted insight"}}},
+		{ID: "t1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Checked: true, Text: "Completed task"}}, Children: &nested},
+	}
+	editing := myui.NewSignal("")
+	draft := myui.NewSignal("")
+	tt := myui.NewTester(func() {
+		myui.Dynamic(func() {
+			ctx := &blockeditor.DocContext{
+				NoteID:         "n-emb",
+				Blocks:         blocks,
+				Embedded:       true,
+				KeepTitleBlock: true,
+				EditingBlockID: editing.Get(),
+				EditDraft:      draft,
+				OnStartEdit: func(blockID, initial string) {
+					draft.Set(initial)
+					editing.Set(blockID)
+				},
+				OnCancelEdit: func(_ string) {
+					editing.Set("")
+				},
+			}
+			blockeditor.RenderBlockTree(design.LightPalette, ctx)
+		})
+	}, 720, 500)
+	defer tt.Close()
+	tt.Frame()
+
+	treeRect, ok := tt.Find("blockeditor-tree")
+	if !ok {
+		t.Fatalf("expected blockeditor-tree")
+	}
+	for _, id := range []string{"h2", "q1", "t1", "c-code"} {
+		readRect, ok := tt.Find("block-read-" + id)
+		if !ok {
+			t.Fatalf("expected block-read-%s", id)
+		}
+		if id == "h2" && (readRect.X-treeRect.X > 0.5 || readRect.X-treeRect.X < -0.5) {
+			t.Fatalf("expected embedded h2 flush with tree left edge: tree.X=%.1f h2.X=%.1f", treeRect.X, readRect.X)
+		}
+		if err := tt.Click("block-read-" + id); err != nil {
+			t.Fatalf("click block-read-%s: %v", id, err)
+		}
+		tt.Frame()
+		tt.Frame()
+		editRect, ok := tt.Find("block-textarea-" + id)
+		if !ok {
+			t.Fatalf("expected block-textarea-%s after click", id)
+		}
+		if dx := editRect.X - readRect.X; dx < -0.5 || dx > 0.5 {
+			t.Fatalf("block %s X shifted on edit: read.X=%.1f edit.X=%.1f", id, readRect.X, editRect.X)
+		}
+		if dw := editRect.W - readRect.W; dw < -1.5 || dw > 1.5 {
+			t.Fatalf("block %s W shifted on edit: read.W=%.1f edit.W=%.1f", id, readRect.W, editRect.W)
+		}
+		tt.Key(0, myui.KeyEscape)
+		tt.Frame()
+	}
+	assertCleanTester(t, tt)
+}

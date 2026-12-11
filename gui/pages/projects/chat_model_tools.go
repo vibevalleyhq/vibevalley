@@ -452,6 +452,15 @@ func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 	return id
 }
 
+// defaultPermissionModeForRuntime returns the default ChatUI permission mode for a runtime.
+// Antigravity (agy) defaults to Auto (bypass); other runtimes default to Ask.
+func defaultPermissionModeForRuntime(runtimeID string) protocol.SessionPermissionMode {
+	if IsAntigravityRuntime(runtimeID) {
+		return protocol.SessionPermissionModeBypass
+	}
+	return protocol.SessionPermissionModeAsk
+}
+
 func defaultModelForRuntimeInfo(rt protocol.RuntimeInfo) string {
 	if strings.TrimSpace(rt.Settings.DefaultModel) != "" {
 		return strings.TrimSpace(rt.Settings.DefaultModel)

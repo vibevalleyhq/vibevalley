@@ -142,7 +142,7 @@ func stories07AgenticMore() []StorySpec {
 							Zh:             zhSig.Get(),
 							OnToggleExpand: func() { expanded.Set(!expanded.Peek()) },
 							OnCopyDetail:   func(string) { last.Set("copied detail") },
-							OnRespond:      func(dec, reason string) bool { last.Set(dec + " " + reason); return true },
+							OnRespond:      func(dec chat.PermissionDecision, reason string) bool { last.Set(string(dec) + " " + reason); return true },
 						})
 					})
 					lastDecision(last)

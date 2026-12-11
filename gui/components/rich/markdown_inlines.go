@@ -66,7 +66,7 @@ func renderRichInlinesAligned(
 		baseStyle.letterSpacing = props.Size.BodyLetterSpacingPt()
 	}
 
-	rt := myui.RichText(func() {
+	myui.RichText(func() {
 		var prevRune rune
 		var walk func(nodes []markdown.Inline, st inlineStyle)
 		walk = func(nodes []markdown.Inline, st inlineStyle) {
@@ -192,9 +192,6 @@ func renderRichInlinesAligned(
 		style.FontWeight(weight),
 		style.TextColor(color),
 	)
-	if props.Selectable {
-		rt.Selectable()
-	}
 }
 
 func renderMentionPill(p design.Palette, name string, onPress func(VvMentionPressEvent)) {

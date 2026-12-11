@@ -172,7 +172,7 @@ func agentComposerStory() StorySpec {
 					OnSelectModel:    func(id string) { model.Set(id); modelMenu.Set(false) },
 					OnSelectEffort:   func(e string) { effort.Set(e) },
 					OnSelectAgent:    func(id, _ string) { agent.Set(id) },
-					OnSelectPermMode: func(m string) { mode.Set(m); modeMenu.Set(false) },
+					OnSelectPermMode: func(m chat.SessionPermMode) { mode.Set(string(m)); modeMenu.Set(false) },
 					OnCyclePermMode: func() {
 						mode.Set(map[string]string{"ask": "acceptEdits", "acceptEdits": "plan", "plan": "readOnly", "readOnly": "bypass"}[mode.Peek()])
 					},
@@ -297,7 +297,7 @@ func agentPromptDockStory() StorySpec {
 							picked[req.RequestID][optID] = !picked[req.RequestID][optID]
 							bump()
 						},
-						OnRespondPermission: func(req chat.PermissionPrompt, decision, reason string) bool {
+						OnRespondPermission: func(req chat.PermissionPrompt, decision chat.PermissionDecision, reason string) bool {
 							last.Set(fmt.Sprintf("%s · %s %s", req.Tool, decision, reason))
 							return true
 						},
@@ -315,7 +315,7 @@ func agentPromptDockStory() StorySpec {
 						props.NonPlanPermCount, props.SafePermCount = 2, 1
 					}
 					if opt.Get() {
-						props.OptimisticNotices = []chat.OptimisticPermNotice{{RequestID: "perm-0", Tool: "Read", Decision: "allow_once"}, {RequestID: "perm-9", Tool: "Bash", Decision: "deny"}}
+						props.OptimisticNotices = []chat.OptimisticPermNotice{{RequestID: "perm-0", Tool: "Read", Decision: chat.PermissionAllowOnce}, {RequestID: "perm-9", Tool: "Bash", Decision: chat.PermissionDeny}}
 					}
 					chat.PromptDock(p, props)
 				})
@@ -436,6 +436,71 @@ func agentToolCallRowStory() StorySpec {
 			row(p, int64(200+i), "bash", st, d, false, true)
 		}})
 	}
+	variants = append(variants, Variant{Name: "Process Tree (Edit Batch)", Render: func(p design.Palette, _ *Knobs, d Dataset) {
+		thinkOpen := myui.NewSignal(false)
+		groupOpen := myui.NewSignal(true)
+		showAll := myui.NewSignal(false)
+		openSeq := myui.NewSignal(int64(0))
+		ws := "/Users/lucasay/orca/projects/vibevalley"
+		editFiles := []struct {
+			path string
+			add  int
+			del  int
+		}{
+			{ws + "/gui/pages/projects/view.go", 4, 6},
+			{ws + "/gui/pages/projects/layout.go", 2, 0},
+			{ws + "/gui/components/chat/tool_row.go", 6, 6},
+			{ws + "/gui/design/tokens.go", 2, 2},
+			{ws + "/gui/pages/projects/projects_right.go", 2, 1},
+			{ws + "/gui/pages/projects/projects_settings.go", 2, 2},
+		}
+		myui.Dynamic(func() {
+			isThinkOpen := thinkOpen.Get()
+			isGroupOpen := groupOpen.Get()
+			isShowAll := showAll.Get()
+			curOpenSeq := openSeq.Get()
+			items := make([]chat.ToolEditGroupItem, 0, len(editFiles))
+			for idx, f := range editFiles {
+				seq := int64(310 + idx)
+				pv := agentToolPreview("edit", d)
+				pv.FilePath, pv.Added, pv.Removed = f.path, f.add, f.del
+				items = append(items, chat.ToolEditGroupItem{
+					Seq: seq, Preview: pv, Open: curOpenSeq == seq,
+				})
+			}
+			myui.Column().Style(style.Width(style.Percent(100)), style.MinWidth(0)).Children(func() {
+				chat.ThinkingBlock(p, chat.ThinkingBlockProps{
+					Seq: 301, DurationMs: 63000, Text: "Inspecting chat feed spine alignment and edit-batch collapsing.",
+					Open: isThinkOpen, Spine: chat.TreeSpineProps{Enabled: true, ConnectBelow: true},
+					OnToggle: func() { thinkOpen.Set(!thinkOpen.Peek()) },
+				})
+				chat.ToolEditGroup(p, chat.ToolEditGroupProps{
+					FirstSeq: 310, Items: items, WorkspaceRoot: ws, HasWorkspace: true,
+					Spine:         chat.TreeSpineProps{Enabled: true, ConnectAbove: true, ConnectBelow: true},
+					Open:          isGroupOpen,
+					ShowAll:       isShowAll,
+					OnToggleGroup: func() { groupOpen.Set(!groupOpen.Peek()) },
+					OnToggleAll:   func() { showAll.Set(!showAll.Peek()) },
+					OnToggleItem: func(seq int64) {
+						if openSeq.Peek() == seq {
+							openSeq.Set(0)
+						} else {
+							openSeq.Set(seq)
+						}
+					},
+					OnOpenFile: func(string) {}, OnOpenDiff: func(string) {}, OnCopyText: func(string) {},
+				})
+				chat.ToolCallRow(p, chat.ToolCallRowProps{
+					Seq: 320, DurationMs: 34000, Running: true, HasWorkspace: true, WorkspaceRoot: ws,
+					Preview: chat.ToolPreviewData{
+						Kind: chat.ToolPreviewBash, ToolName: "Bash", Title: "Bash",
+						Description: "all UI tests, mygo-vet, and i18n-check", Command: "make check",
+					},
+					Spine: chat.TreeSpineProps{Enabled: true, ConnectAbove: true, ConnectBelow: false, ActiveBranch: true},
+				})
+			})
+		})
+	}})
 	return StorySpec{
 		ID: "tool-use-bar", Title: "Tool Use Bar", Group: GroupAgentic, Ring: 2,
 		GoPath: "gui/components/chat.ToolUseBar",

@@ -344,7 +344,7 @@ func New() *Page {
 		ActiveRuntime:         "antigravity",
 		ActiveModel:           "",
 		ActiveEffort:          "medium",
-		ActivePermissionMode:  protocol.SessionPermissionModeAsk,
+		ActivePermissionMode:  defaultPermissionModeForRuntime("antigravity"),
 		SessionUI:             make(map[string]*SessionUIState),
 		knownBridgeSessions:   make(map[string]bool),
 		StreamTasks:           kitcore.NewTaskGroup(context.Background()),

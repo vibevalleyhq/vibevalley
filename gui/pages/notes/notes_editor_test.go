@@ -134,13 +134,13 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 	tester := myui.NewTester(sh.View, 1440, 900)
 	tester.Frame()
 
-	// Click rendered prose block -> mounts TextAreaBase with focus.
+	// Click rendered prose block -> mounts isomorphic blockeditor InlineEditor with focus.
 	if err := tester.Click("block-read-b2"); err != nil {
 		t.Fatalf("click prose block b2: %v", err)
 	}
 	tester.Frame()
-	if !tester.Focused("notes-inline-input-b2") {
-		t.Fatalf("expected notes-inline-input-b2 to hold focus after click")
+	if !tester.Focused("block-textarea-b2") {
+		t.Fatalf("expected block-textarea-b2 to hold focus after click")
 	}
 
 	// Simulate typing and verify EditDraft + Bump() do NOT unmount or steal focus!
@@ -152,8 +152,8 @@ func TestNotesEditorClickFocusTypingAndBumpPreservation(t *testing.T) {
 	draftBeforeBump := st.EditDraft.Peek()
 	sh.Bump()
 	tester.Frame()
-	if !tester.Focused("notes-inline-input-b2") {
-		t.Fatalf("expected sh.Bump() to preserve focus on notes-inline-input-b2")
+	if !tester.Focused("block-textarea-b2") {
+		t.Fatalf("expected sh.Bump() to preserve focus on block-textarea-b2")
 	}
 	if st.EditDraft.Peek() != draftBeforeBump {
 		t.Fatalf("expected sh.Bump() to preserve EditDraft %q, got %q", draftBeforeBump, st.EditDraft.Peek())
@@ -231,8 +231,8 @@ func TestNotesEditorEnterSplitBackspaceMergeAndMarkdownInputRule(t *testing.T) {
 	tester.Frame()
 	_ = tester.Click("notes-new-subpage")
 	tester.Frame()
-	if !tester.Focused("notes-inline-input-b2") {
-		t.Fatalf("expected newly created doc to auto-focus notes-inline-input-b2")
+	if !tester.Focused("block-textarea-b2") {
+		t.Fatalf("expected newly created doc to auto-focus block-textarea-b2")
 	}
 	tester.Type("## ")
 	tester.Frame()
@@ -271,8 +271,8 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 	if count == 0 || editID == "" {
 		t.Fatalf("expected empty-doc click to append and edit a block, got count=%d editID=%q", count, editID)
 	}
-	if !tester.Focused("notes-inline-input-" + editID) {
-		t.Fatalf("expected notes-inline-input-%s focused immediately", editID)
+	if !tester.Focused("block-textarea-" + editID) {
+		t.Fatalf("expected block-textarea-%s focused immediately", editID)
 	}
 	// Trailing append zone also works when blocks already exist.
 	st.commitInlineBlockEditRPC(sh, activeID, editID, "First line")
@@ -288,7 +288,100 @@ func TestNotesEditorEmptyDocAndTailClickToWrite(t *testing.T) {
 	if tailCount < count+1 || tailEditID == "" || tailEditID == editID {
 		t.Fatalf("expected notes-doc-append-tail to append and focus a new block, got count=%d tailEditID=%q", tailCount, tailEditID)
 	}
-	if !tester.Focused("notes-inline-input-" + tailEditID) {
-		t.Fatalf("expected tail notes-inline-input-%s focused immediately", tailEditID)
+	if !tester.Focused("block-textarea-" + tailEditID) {
+		t.Fatalf("expected tail block-textarea-%s focused immediately", tailEditID)
+	}
+}
+
+func TestNotesEditorZeroBoxShiftAndFlushLeftAlignment(t *testing.T) {
+	st, sh, b := newTestNotesShell(t)
+	tr := newStatefulEditorTransport()
+	nestedChildren := []protocol.DocBlock{
+		{
+			ID: "b4_c1",
+			Kind: protocol.BlockKind{
+				Type:     protocol.BlockKindTypeBulleted,
+				Bulleted: &protocol.BlockText{Text: "定位：`apps/mac/ui/features/channel/views/Composer.tsx`（`testID=\"stop\"` 与 `testID=\"send\"`）。"},
+			},
+		},
+	}
+	tr.blocks["note-oauth"] = []protocol.DocBlock{
+		{ID: "b1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 1, Text: "日常使用体验小问题记录"}}},
+		{ID: "b2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "收集日常使用 VibeValley Alpha 过程中遇到的交互细节问题与期望方案，附对应源码定位以便随时跟进收敛。"}}},
+		{ID: "b3", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeHeading, Heading: &protocol.BlockHeading{Level: 2, Text: "Chat 工作台"}}},
+		{ID: "b4", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeTodo, Todo: &protocol.BlockTodo{Text: "发送按钮原地切换为停止按钮（而非分开并排显示）"}}, Children: &nestedChildren},
+	}
+	if err := b.AttachEmbedded(tr); err != nil {
+		t.Fatalf("AttachEmbedded: %v", err)
+	}
+	sh.Navigate(string(shell.RouteNotes))
+	st.selectAndLoadNoteRPC(sh, noteEntry{ID: "note-oauth", Title: "日常使用体验小问题记录", NoteType: protocol.NoteTypeDoc})
+
+	tester := myui.NewTester(sh.View, 1440, 900)
+	tester.Frame()
+
+	coverRect, ok := tester.Find("notes-doc-cover")
+	if !ok {
+		t.Fatalf("expected notes-doc-cover")
+	}
+	h1Read, ok := tester.Find("block-read-b1")
+	if !ok {
+		t.Fatalf("expected block-read-b1")
+	}
+	proseRead, ok := tester.Find("block-read-b2")
+	if !ok {
+		t.Fatalf("expected block-read-b2")
+	}
+	todoFrame, ok := tester.Find("block-todo-b4")
+	if !ok {
+		t.Fatalf("expected block-todo-b4")
+	}
+	childBullet, ok := tester.Find("block-bulleted-b4_c1")
+	if !ok {
+		t.Fatalf("expected block-bulleted-b4_c1")
+	}
+
+	// 1. Zero left ghost gap: H1, Prose, and Todo align flush with the cover banner's left edge.
+	if dx := h1Read.X - coverRect.X; dx < -0.5 || dx > 0.5 {
+		t.Fatalf("expected H1 flush with cover left edge (cover.X=%.1f, h1.X=%.1f, dx=%.1f)", coverRect.X, h1Read.X, dx)
+	}
+	if dx := proseRead.X - coverRect.X; dx < -0.5 || dx > 0.5 {
+		t.Fatalf("expected Prose flush with cover left edge (cover.X=%.1f, prose.X=%.1f, dx=%.1f)", coverRect.X, proseRead.X, dx)
+	}
+	if dx := todoFrame.X - coverRect.X; dx < -0.5 || dx > 0.5 {
+		t.Fatalf("expected Todo flush with cover left edge (cover.X=%.1f, todo.X=%.1f, dx=%.1f)", coverRect.X, todoFrame.X, dx)
+	}
+	// Nested bullet should indent by 24px under Todo, NOT 64px/108px from an in-flow gutter.
+	if indent := childBullet.X - todoFrame.X; indent < 20 || indent > 28 {
+		t.Fatalf("expected nested bullet indent ~24px under Todo, got %.1f (todo.X=%.1f child.X=%.1f)", indent, todoFrame.X, childBullet.X)
+	}
+
+	// 2. Clicking Prose into edit mode produces 0px X shift, <=1.5px width delta, and <=2px sibling Y shift.
+	h2Before, ok := tester.Find("block-read-b3")
+	if !ok {
+		t.Fatalf("expected block-read-b3 before click")
+	}
+	if err := tester.Click("block-read-b2"); err != nil {
+		t.Fatalf("click block-read-b2: %v", err)
+	}
+	tester.Frame()
+	tester.Frame()
+
+	proseEdit, ok := tester.Find("block-textarea-b2")
+	if !ok {
+		t.Fatalf("expected block-textarea-b2 after click")
+	}
+	h2After, ok := tester.Find("block-read-b3")
+	if !ok {
+		t.Fatalf("expected block-read-b3 while editing b2")
+	}
+	if dx := proseEdit.X - proseRead.X; dx < -0.5 || dx > 0.5 {
+		t.Fatalf("expected 0px X shift on click prose: read.X=%.1f edit.X=%.1f", proseRead.X, proseEdit.X)
+	}
+	if dw := proseEdit.W - proseRead.W; dw < -1.5 || dw > 1.5 {
+		t.Fatalf("expected unchanged width on click prose (no right actions squeeze): read.W=%.1f edit.W=%.1f", proseRead.W, proseEdit.W)
+	}
+	if dy := h2After.Y - h2Before.Y; dy < -2 || dy > 2 {
+		t.Fatalf("expected sibling H2 Y stable when editing prose: before.Y=%.1f after.Y=%.1f", h2Before.Y, h2After.Y)
 	}
 }

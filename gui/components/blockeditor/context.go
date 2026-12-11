@@ -59,43 +59,53 @@ type DocContext struct {
 	NoteID           string
 	DocTitle         string
 	Blocks           []protocol.DocBlock
-	ReadOnly         bool
-	Compact          bool
-	Embedded         bool
-	MaxDepth         int
-	EditingBlockID   string
-	EditDraft        *myui.Signal[string]
-	SelectedBlockIDs map[string]bool
-	DraggingBlockID  string
-	DropTargetID     string
-	DropTargetEdge   DropEdge
-	Notes            []LinkCandidate
-	Issues           []protocol.Issue
-	Presences        []BlockPresence
-	MediaPins        map[string][]MediaPin
-	RenderBaseEmbed  func(noteID, blockID string) bool
-	ResolveMediaPath func(src string) string
+	ReadOnly          bool
+	Compact           bool
+	Embedded          bool
+	KeepTitleBlock    bool
+	MaxDepth          int
+	EditingBlockID    string
+	EditDraft         *myui.Signal[string]
+	InitialCaret      *int
+	IsActiveEditing   func(blockID string) bool
+	SelectedBlockIDs  map[string]bool
+	DraggingBlockID   string
+	DropTargetID      string
+	DropTargetEdge    DropEdge
+	Notes             []LinkCandidate
+	Issues            []protocol.Issue
+	Presences         []BlockPresence
+	MediaPins         map[string][]MediaPin
+	RenderBaseEmbed   func(noteID, blockID string) bool
+	RenderCustomMedia func(block protocol.DocBlock) bool
+	ResolveMediaPath  func(src string) string
+	BuildContextMenu  func(el myui.Element, block protocol.DocBlock, plainText string)
+	ReadHitTargets    *ReadBlockHitRegistry
 
 	// Block CRUD & tree mutation callbacks.
-	OnUpdateBlock      func(block protocol.DocBlock)
-	OnInsertBlockAfter func(afterBlockID string, block protocol.DocBlock)
+	OnUpdateBlock       func(block protocol.DocBlock)
+	OnInsertBlockAfter  func(afterBlockID string, block protocol.DocBlock)
 	OnInsertBlockBefore func(beforeBlockID string, block protocol.DocBlock)
-	OnDeleteBlock      func(blockID string)
-	OnDeleteBlocks     func(blockIDs []string)
-	OnDuplicateBlock   func(blockID string)
-	OnMoveBlock        func(blockID string, up bool)
-	OnTurnInto         func(blockID string, targetKind protocol.BlockKindType, headingLevel uint8)
-	OnIndentBlock      func(blockID string)
-	OnOutdentBlock     func(blockID string)
-	OnSplitBlock       func(blockID, beforeText, afterText string)
-	OnDropBlock        func(draggedID, targetID string, edge DropEdge)
+	OnDeleteBlock       func(blockID string)
+	OnDeleteBlocks      func(blockIDs []string)
+	OnDuplicateBlock    func(blockID string)
+	OnMoveBlock         func(blockID string, up bool)
+	OnTurnInto          func(blockID string, targetKind protocol.BlockKindType, headingLevel uint8)
+	OnIndentBlock       func(blockID string)
+	OnOutdentBlock      func(blockID string)
+	OnSplitBlock        func(blockID, beforeText, afterText string)
+	OnMergeBackward     func(blockID, currentText string) bool
+	OnDropBlock         func(draggedID, targetID string, edge DropEdge)
 
 	// Inline editing lifecycle callbacks.
-	OnStartEdit   func(blockID, initialText string)
-	OnCommitEdit  func(blockID, text string)
-	OnCancelEdit  func(blockID string)
-	OnBlockClick  func(blockID string)
-	OnTableMutate func(blockID, op string, a, b int32, text *string)
+	OnStartEdit    func(blockID, initialText string)
+	OnDraftChange  func(blockID, markdown string)
+	OnKeyIntercept func(blockID string, key myui.Key, mods myui.Modifiers, selStart, selEnd int, currentText string) bool
+	OnBlurEdit     func(blockID, text string)
+	OnCommitEdit   func(blockID, text string)
+	OnCancelEdit   func(blockID string)
+	OnBlockClick   func(blockID string)
+	OnTableMutate  func(blockID, op string, a, b int32, text *string)
 
 	// Selection callbacks.
 	OnSelectBlock       func(blockID string, shiftHeld bool)
@@ -115,6 +125,8 @@ type DocContext struct {
 	OnGenerateAIImage  func(blockID, prompt string)
 	OnCopyMarkdown     func(markdown string)
 	OnCopyText         func(text string)
+	OnSendBlockToAgent func(blockID string)
+	OnShareBlockCard   func(blockID string)
 }
 
 func (c *DocContext) effectiveMaxDepth() int {

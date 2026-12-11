@@ -258,7 +258,7 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 			Style(
 				style.Width(style.Percent(100)),
 				style.Height(26),
-				style.PaddingX(6),
+				style.Padding(0, 8, 0, 6),
 				style.Radius(design.DefaultRadii.SM),
 				style.Align(style.Center),
 				style.Justify(style.SpaceBetween),
@@ -272,11 +272,11 @@ func (pg *Page) renderSidebarGroup(p design.Palette, gm GroupMeta, items []Story
 			}).
 			Children(func() {
 				myui.Row().Style(style.Gap(5), style.Align(style.Center), style.MinWidth(0), style.Grow(1)).Children(func() {
-					iconName := "chevronDown"
+					iconName := "moveDown"
 					if isCollapsed {
-						iconName = "chevronRight"
+						iconName = "next"
 					}
-					design.Icon(iconName, 12, p.Faint)
+					design.Icon(iconName, 11, p.Faint)
 					design.EllipsisText(
 						gm.Code+" "+gm.Title,
 						design.FontSans(),
@@ -305,7 +305,7 @@ func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
 		Style(
 			style.Width(style.Percent(100)),
 			style.Height(28),
-			style.PaddingX(10),
+			style.Padding(0, 8, 0, 22),
 			style.Radius(design.DefaultRadii.SM),
 			style.Align(style.Center),
 			style.Justify(style.SpaceBetween),
@@ -323,21 +323,6 @@ func (pg *Page) renderSidebarItem(p design.Palette, spec StorySpec) {
 			pg.CopiedNotice.Set(false)
 		}).
 		Children(func() {
-			// 2px left accent bar when active (matches Settings sidebar idiom).
-			myui.Box().Style(
-				style.Position(style.Absolute),
-				style.Left(0),
-				style.Top(6),
-				style.Width(2),
-				style.Height(16),
-				style.Radius(1),
-				style.Dynamic(func() style.Attr {
-					if pg.SelectedID.Get() == id {
-						return style.Background(p.Accent)
-					}
-					return style.Background(style.Transparent)
-				}),
-			)
 			myui.Row().Style(style.Gap(6), style.Align(style.Center), style.MinWidth(0), style.Grow(1)).Children(func() {
 				design.StatusDot(6, dotColor)
 				design.EllipsisText(

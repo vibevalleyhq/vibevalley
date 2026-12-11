@@ -487,7 +487,11 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 	}, 1440, 900)
 	tester.Frame()
 
-	// 1. Click Share Card intent button on active block -> invokes OnOpenShareCard with paragraph text.
+	// 1. Open block handle menu -> click Share Card intent button -> invokes OnOpenShareCard with paragraph text.
+	if err := tester.Click("block-handle-blk_req"); err != nil {
+		t.Fatalf("click block-handle-blk_req: %v", err)
+	}
+	tester.Frame()
 	if err := tester.Click("notes-block-share-card-blk_req"); err != nil {
 		t.Fatalf("click notes-block-share-card-blk_req: %v", err)
 	}
@@ -496,11 +500,10 @@ func TestNotesUX107ParagraphDispatchToProjectAgentAndShareCard(t *testing.T) {
 		t.Fatalf("expected OnOpenShareCard invoked with paragraph text, title=%q text=%q", shareTitle, shareText)
 	}
 
-	// 2. Click Send to Agent intent button -> invokes OnDispatchToProjectAgent & navigates to /projects.
-	st.mu.Lock()
-	st.BlockActionsOpen = true
-	st.mu.Unlock()
-	st.bumpOverlay(sh)
+	// 2. Open block handle menu -> click Send to Agent intent button -> invokes OnDispatchToProjectAgent & navigates to /projects.
+	if err := tester.Click("block-handle-blk_req"); err != nil {
+		t.Fatalf("click block-handle-blk_req 2nd: %v", err)
+	}
 	tester.Frame()
 	if err := tester.Click("notes-block-send-agent-blk_req"); err != nil {
 		t.Fatalf("click notes-block-send-agent-blk_req: %v", err)

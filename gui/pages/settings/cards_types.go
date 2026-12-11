@@ -20,7 +20,7 @@ type NavGroup struct {
 	Items []NavItem
 }
 
-// DefaultNavGroups returns the canonical 13-section Settings navigation tree.
+// DefaultNavGroups returns the canonical 14-section Settings navigation tree.
 // Every Label is a stable, unique accessibility/test label; IDs match the panel routing keys.
 func DefaultNavGroups() []NavGroup {
 	return []NavGroup{
@@ -30,6 +30,7 @@ func DefaultNavGroups() []NavGroup {
 				{ID: "profile", Label: "settings-profile", Icon: "agents", Text: locales.SettingsProfile()},
 				{ID: "general", Label: "General", Icon: "settings", Text: locales.SettingsGeneral()},
 				{ID: "appearance", Label: "settings-appearance", Icon: "appearance", Text: locales.SettingsAppearance()},
+				{ID: "island", Label: "settings-island-nav", Icon: "realtime", Text: locales.SettingsDynamicIsland()},
 			},
 		},
 		{
@@ -118,19 +119,25 @@ type IslandAgentPolicy struct {
 	ShowRuntimeBadge bool
 }
 
-// GeneralPanelProps configures the pure General & Dynamic Island settings panel.
-// All toggle signals must be owned outside render (never allocated per frame).
+// GeneralPanelProps configures the pure General settings panel.
 type GeneralPanelProps struct {
 	Zh bool
 
-	Locale               string // "zh" | "en"
-	StartupLanding       string // "workbench" | "farm"
+	Locale          string // "zh" | "en"
+	StartupLanding  string // "workbench" | "farm"
+	OnSelectLocale  func(id string)
+	OnSelectStartup func(id string)
+}
+
+// IslandPanelProps configures the pure Dynamic Island settings panel.
+// All toggle signals must be owned outside render (never allocated per frame).
+type IslandPanelProps struct {
+	Zh bool
+
 	IslandEnabled        *myui.Signal[bool]
 	IslandTriggerMode    string // "always" | "active" | "alerts"
 	IslandCompactStyle   string // "full" | "compact" | "minimal"
 	IslandHidePaths      *myui.Signal[bool]
-	OnSelectLocale       func(id string)
-	OnSelectStartup      func(id string)
 	OnSelectTriggerMode  func(id string)
 	OnSelectCompactStyle func(id string)
 

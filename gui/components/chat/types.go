@@ -327,11 +327,31 @@ type OptimisticMessage struct {
 	ErrMsg      string
 }
 
+// PermissionDecision identifies the user's choice on a permission prompt.
+type PermissionDecision string
+
+const (
+	PermissionAllowOnce   PermissionDecision = "allowOnce"
+	PermissionAllowAlways PermissionDecision = "allowAlways"
+	PermissionDeny        PermissionDecision = "deny"
+)
+
+// SessionPermMode identifies a selectable session permission mode in the composer menu.
+type SessionPermMode string
+
+const (
+	SessionPermModeAsk         SessionPermMode = "ask"
+	SessionPermModeAcceptEdits SessionPermMode = "acceptEdits"
+	SessionPermModeBypass      SessionPermMode = "bypass"
+	SessionPermModePlan        SessionPermMode = "plan"
+	SessionPermModeReadOnly    SessionPermMode = "readOnly"
+)
+
 // OptimisticPermNotice is a transient status row shown while a permission decision settles.
 type OptimisticPermNotice struct {
 	RequestID string
 	Tool      string
-	Decision  string // "allow_once" | "allow_always" | "deny"
+	Decision  PermissionDecision
 }
 
 // PromptOption is one selectable option inside an InteractionCard.

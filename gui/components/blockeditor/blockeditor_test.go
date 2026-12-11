@@ -1,6 +1,7 @@
 package blockeditor_test
 
 import (
+	"strings"
 	"testing"
 
 	myui "github.com/egoist/mygo/ui"
@@ -63,5 +64,52 @@ func TestSlashMenuInsertAndCloseCallbacks(t *testing.T) {
 	}
 	if s := tester.StaticEffects(); len(s) > 0 {
 		t.Fatalf("unexpected static effects: %v", s)
+	}
+}
+
+func TestBlockEditorCrossBlockDragSelection(t *testing.T) {
+	var startedEdit string
+	blocks := []protocol.DocBlock{
+		{ID: "b1", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "First block alpha text"}}},
+		{ID: "b2", Kind: protocol.BlockKind{Type: protocol.BlockKindTypeProse, Prose: &protocol.BlockText{Text: "Second block beta text"}}},
+	}
+	tt := myui.NewTester(func() {
+		blockeditor.RenderBlockTree(design.LightPalette, &blockeditor.DocContext{
+			NoteID:         "n1",
+			Blocks:         blocks,
+			Embedded:       true,
+			KeepTitleBlock: true,
+			OnStartEdit: func(blockID, _ string) {
+				startedEdit = blockID
+			},
+		})
+	}, 480, 200)
+	defer tt.Close()
+	tt.Frame()
+
+	b1, ok1 := tt.Find("block-read-b1")
+	b2, ok2 := tt.Find("block-read-b2")
+	if !ok1 || !ok2 {
+		t.Fatalf("expected block-read-b1 and block-read-b2 to mount")
+	}
+
+	// Drag across both blocks and copy with Cmd+C.
+	tt.Drag(myui.Point{X: b1.X, Y: b1.Y + b1.H*0.5}, myui.Point{X: b2.X + 180, Y: b2.Y + b2.H*0.5})
+	tt.Frame()
+	tt.Key(myui.Cmd, myui.KeyC)
+	tt.Frame()
+
+	got := tt.Clipboard()
+	if !strings.Contains(got, "First block") || !strings.Contains(got, "Second block") {
+		t.Fatalf("expected cross-block drag selection to copy both blocks, got %q (startedEdit=%q)", got, startedEdit)
+	}
+
+	// Single click on b1 still enters inline edit mode.
+	startedEdit = ""
+	if err := tt.Click("block-read-b1"); err != nil {
+		t.Fatalf("click block-read-b1: %v", err)
+	}
+	if startedEdit != "b1" {
+		t.Fatalf("expected single click on b1 to start edit, got %q", startedEdit)
 	}
 }

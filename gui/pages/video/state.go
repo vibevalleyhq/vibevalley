@@ -219,6 +219,7 @@ type Page struct {
 	Looping           bool
 	PlaybackRate      float64
 	CurrentTime       float64
+	lastPlayTick      time.Time
 	TimelineZoom      float64 // 0.5 .. 4.0
 	SelectedKFID      string
 	ZoomMode          string // "fit" | "fill" | "50%" | "100%" | "200%"

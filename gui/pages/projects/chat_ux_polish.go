@@ -55,6 +55,7 @@ type chatFeedRowItem struct {
 	ActiveRuntime   string
 	RepoID          string
 	WorkSummaryText string
+	WorkStartMs     int64
 }
 
 type chatFeedPayloadCache struct {
@@ -529,7 +530,7 @@ func collectOptimisticPermNotices(pg *Page, opts ChatFeedOptions) []chat.Optimis
 		out = append(out, chat.OptimisticPermNotice{
 			RequestID: notice.requestID,
 			Tool:      notice.tool,
-			Decision:  string(notice.decision),
+			Decision:  fromProtocolPermissionDecision(notice.decision),
 		})
 	}
 	return out
@@ -593,4 +594,41 @@ func consumeComposerQuote(pg *Page, sessionID string) (string, string) {
 	ux.quoteSource = ""
 	ux.quoteSessionID = ""
 	return txt, src
+}
+
+func toProtocolPermissionDecision(d chat.PermissionDecision) protocol.SessionPermissionDecision {
+	switch d {
+	case chat.PermissionAllowAlways:
+		return protocol.SessionPermissionDecisionAllowAlways
+	case chat.PermissionDeny:
+		return protocol.SessionPermissionDecisionDeny
+	default:
+		return protocol.SessionPermissionDecisionAllowOnce
+	}
+}
+
+func fromProtocolPermissionDecision(d protocol.SessionPermissionDecision) chat.PermissionDecision {
+	switch d {
+	case protocol.SessionPermissionDecisionAllowAlways:
+		return chat.PermissionAllowAlways
+	case protocol.SessionPermissionDecisionDeny:
+		return chat.PermissionDeny
+	default:
+		return chat.PermissionAllowOnce
+	}
+}
+
+func toProtocolPermissionMode(m chat.SessionPermMode) protocol.SessionPermissionMode {
+	switch m {
+	case chat.SessionPermModeAcceptEdits:
+		return protocol.SessionPermissionModeAcceptEdits
+	case chat.SessionPermModeBypass:
+		return protocol.SessionPermissionModeBypass
+	case chat.SessionPermModePlan:
+		return protocol.SessionPermissionModePlan
+	case chat.SessionPermModeReadOnly:
+		return protocol.SessionPermissionModeReadOnly
+	default:
+		return protocol.SessionPermissionModeAsk
+	}
 }
