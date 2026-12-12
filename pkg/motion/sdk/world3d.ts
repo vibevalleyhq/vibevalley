@@ -6,21 +6,9 @@ let __s3dNextMatId = 1;
 let __s3dNextTexId = 1;
 const __s3dVmNonce = Math.floor(Math.random() * 1e12).toString(36) + "_";
 const __s3dSentTex = new Set<string>();
-
-function __bytesToBase64(bytes: number[]): string {
-  const chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-  let out = "";
-  const n = bytes.length;
-  for (let i = 0; i < n; i += 3) {
-    const b0 = bytes[i] & 255;
-    const b1 = i + 1 < n ? bytes[i + 1] & 255 : 0;
-    const b2 = i + 2 < n ? bytes[i + 2] & 255 : 0;
-    out += chars[b0 >> 2] + chars[((b0 & 3) << 4) | (b1 >> 4)];
-    out += i + 1 < n ? chars[((b1 & 15) << 2) | (b2 >> 6)] : "=";
-    out += i + 2 < n ? chars[b2 & 63] : "=";
-  }
-  return out;
-}
+const __s3dSentGeo = new Set<string>();
+const __s3dSentDust = new Set<string>();
+const __s3dSentInst = new Set<string>();
 
 const __srgbToLin = (c: number) =>
   c < 0.04045 ? c * 0.0773993808 : Math.pow(c * 0.9478672986 + 0.0521327014, 2.4);
@@ -401,8 +389,8 @@ export class Texture {
     if (src && Array.isArray(src.cmds)) {
       const origW = Math.max(1, Math.round(Number(src.width) || 64));
       const origH = Math.max(1, Math.round(Number(src.height) || 64));
-      const rasterFn = (globalThis as any).__vvRasterLayerPixels;
-      if (typeof rasterFn === "function" && src.cmds.length > 0) {
+      const rasterB64 = (globalThis as any).__vvRasterLayerBase64;
+      if (typeof rasterB64 === "function" && src.cmds.length > 0) {
         const maxE = Math.max(origW, origH);
         const cap = this.id <= 8 ? 384 : 192;
         let tw = origW, th = origH;
@@ -413,12 +401,12 @@ export class Texture {
           th = Math.max(1, Math.round(origH * s));
           cmdsToRaster = [{ op: "group", group: { sx: s, sy: s, hasScale: true }, children: src.cmds }];
         }
-        const raw = rasterFn(tw, th, JSON.stringify(cmdsToRaster));
-        if (Array.isArray(raw) && raw.length >= tw * th * 4) {
+        const b64 = rasterB64(tw, th, JSON.stringify(cmdsToRaster));
+        if (typeof b64 === "string" && b64.length > 0) {
           this.kind = "rgba64";
           this.w = tw;
           this.h = th;
-          this.rgba64 = __bytesToBase64(raw);
+          this.rgba64 = b64;
           return;
         }
       }
@@ -590,6 +578,7 @@ export class InstancedMesh extends Node3D {
   matrices: Float32Array;
   colors: Float32Array | null;
   needsUpdate = true;
+  _ver = 1;
   constructor(geo: any, mat: any, opts: any = {}) {
     super();
     this.geometry = geo; this.material = mat;
@@ -820,27 +809,51 @@ export class Scene3D extends Node3D {
           },
         });
       } else if (n instanceof Dust) {
+        const dKey = __s3dVmNonce + "d" + n.id;
+        const sentD = __s3dSentDust.has(dKey);
+        if (!sentD) __s3dSentDust.add(dKey);
         draws.push({
           id: n.id, kind: "dust", renderOrder: n.renderOrder, world,
-          dust: { colorRGB: n.color.toArr(), alpha: n.alpha, pixelRatio: n.pixelRatio, positions: n.positions, seeds: n.seeds },
+          dust: sentD
+            ? { key: dKey, colorRGB: n.color.toArr(), alpha: n.alpha, pixelRatio: n.pixelRatio }
+            : { key: dKey, colorRGB: n.color.toArr(), alpha: n.alpha, pixelRatio: n.pixelRatio, positions: n.positions, seeds: n.seeds },
         });
       } else if (n instanceof Sprite) {
         draws.push({ id: n.id, kind: "sprite", renderOrder: n.renderOrder, world, mat: packMat(n.material) });
       } else if (n instanceof InstancedMesh && n.geometry) {
         const g = n.geometry;
+        const gKey = __s3dVmNonce + "g" + g.id;
+        const sentG = __s3dSentGeo.has(gKey);
+        if (!sentG) __s3dSentGeo.add(gKey);
+        if (n.needsUpdate) {
+          n._ver++;
+          n.needsUpdate = false;
+        }
+        const iKey = __s3dVmNonce + "i" + n.id + ":" + n._ver;
+        const sentI = __s3dSentInst.has(iKey);
+        if (!sentI) __s3dSentInst.add(iKey);
         draws.push({
           id: n.id, kind: "mesh", renderOrder: n.renderOrder, world,
           castShadow: n.castShadow, receiveShadow: n.receiveShadow,
-          geo: { id: g.id, kind: g.kind, params: g.params, points: g.points, offset: g.offset },
+          geo: sentG
+            ? { id: g.id, key: gKey, kind: g.kind, params: g.params, offset: g.offset }
+            : { id: g.id, key: gKey, kind: g.kind, params: g.params, points: g.points, offset: g.offset },
           mat: packMat(n.material),
-          instances: { count: n.count, matrices: Array.from(n.matrices), colors: n.colors ? Array.from(n.colors) : undefined },
+          instances: sentI
+            ? { key: iKey, count: n.count }
+            : { key: iKey, count: n.count, matrices: Array.from(n.matrices), colors: n.colors ? Array.from(n.colors) : undefined },
         });
       } else if (n instanceof Mesh && n.geometry) {
         const g = n.geometry;
+        const gKey = __s3dVmNonce + "g" + g.id;
+        const sentG = __s3dSentGeo.has(gKey);
+        if (!sentG) __s3dSentGeo.add(gKey);
         draws.push({
           id: n.id, kind: "mesh", renderOrder: n.renderOrder, world,
           castShadow: n.castShadow, receiveShadow: n.receiveShadow,
-          geo: { id: g.id, kind: g.kind, params: g.params, points: g.points, offset: g.offset },
+          geo: sentG
+            ? { id: g.id, key: gKey, kind: g.kind, params: g.params, offset: g.offset }
+            : { id: g.id, key: gKey, kind: g.kind, params: g.params, points: g.points, offset: g.offset },
           mat: packMat(n.material),
         });
       }

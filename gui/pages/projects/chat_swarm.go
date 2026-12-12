@@ -292,18 +292,17 @@ func (pg *Page) executeSlashItem(s *shell.Shell, repo *RepoEntry, sessionID stri
 		pg.PendingAttachNames = nil
 		pg.EditingSeq = 0
 		pg.EditingPreview = ""
-		pg.QueuedPrompts = nil
 		activeKey := pg.ActiveSessionUIKey
 		if activeKey == "" {
 			activeKey = pg.activeSessionKeyLocked()
 		}
+		_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
 		if ui := pg.SessionUI[activeKey]; ui != nil {
 			ui.Draft = ""
 			ui.PendingAttachments = nil
 			ui.PendingAttachNames = nil
 			ui.EditingSeq = 0
 			ui.EditingPreview = ""
-			ui.QueuedPrompts = nil
 		}
 		pg.SessionStatusNotice = locales.ChatClearedDraft()
 		pg.mu.Unlock()

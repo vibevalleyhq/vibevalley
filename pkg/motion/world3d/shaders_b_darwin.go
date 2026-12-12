@@ -415,7 +415,7 @@ fragment float4 gradeFragment(Quad in [[stage_in]], texture2d<float> t [[texture
   float h = fract(sin(dot(in.uv * 1000.0, float2(12.9898, 78.233)) + u.b.y * 17.3) * 43758.5453);
   c += (h - .5) * u.a.z;
   c = mix(c, u.fade.rgb, u.a.w);
-  return float4(c, 1.0).bgra;
+  return float4(c, 1.0);
 }
 fragment float4 gradeTransparentFragment(Quad in [[stage_in]], texture2d<float> t [[texture(0)]],
                                          sampler s [[sampler(0)]], constant GradeU& u [[buffer(0)]]) {
@@ -432,7 +432,7 @@ fragment float4 gradeTransparentFragment(Quad in [[stage_in]], texture2d<float> 
   float h = fract(sin(dot(in.uv * 1000.0, float2(12.9898, 78.233)) + u.b.y * 17.3) * 43758.5453);
   c += (h - .5) * u.a.z;
   c = mix(c, u.fade.rgb, u.a.w);
-  return float4(saturate(c) * a, a).bgra;
+  return float4(saturate(c) * a, a);
 }
 
 struct OutputGradeU {
@@ -470,7 +470,7 @@ fragment float4 outputGradeFragment(Quad in [[stage_in]], texture2d<float> t [[t
   float h = fract(sin(dot(in.uv * 1000.0, float2(12.9898, 78.233)) + u.b.y * 17.3) * 43758.5453);
   c += (h - .5) * u.a.z;
   c = mix(c, u.fade.rgb, u.a.w);
-  return float4(c, 1.0).bgra;
+  return float4(c, 1.0);
 }
 
 fragment float4 outputGradeTransparentFragment(Quad in [[stage_in]], texture2d<float> t [[texture(0)]],
@@ -493,7 +493,7 @@ fragment float4 outputGradeTransparentFragment(Quad in [[stage_in]], texture2d<f
   float h = fract(sin(dot(in.uv * 1000.0, float2(12.9898, 78.233)) + u.b.y * 17.3) * 43758.5453);
   c += (h - .5) * u.a.z;
   c = mix(c, u.fade.rgb, u.a.w);
-  return float4(saturate(c) * a, a).bgra;
+  return float4(saturate(c) * a, a);
 }
 
 // Converts a 2D canvas texture (premultiplied BGRA stored in rgba8Unorm) to straight-alpha RGBA sRGB bytes,

@@ -225,6 +225,7 @@ type rawProjectDTO struct {
 	Duration   float64        `json:"duration"`
 	Fonts      []FontAsset    `json:"fonts"`
 	Audio      []AudioClip    `json:"audio"`
+	SFX        []SFXEvent     `json:"sfx"`
 	Scenes     []rawSceneDTO  `json:"scenes"`
 }
 
@@ -283,6 +284,7 @@ func evaluateLinkedProject(ctx context.Context, absDir, entryName string, linked
 	if _, _, shErr := getBuiltinShaders(); shErr != nil {
 		return nil, shErr
 	}
+	proj.linkedMod = linked
 	proj.reactiveRT = rt
 	proj.gpuBox = gpuHost
 	return proj, nil
@@ -395,6 +397,7 @@ func buildCompiledProject(absDir, entryName string, dto *rawProjectDTO, files []
 		},
 		Fonts:  dto.Fonts,
 		Audio:  audios,
+		SFX:    dto.SFX,
 		Scenes: scenes,
 		Files:  files,
 	}, nil

@@ -151,8 +151,20 @@ func (st *Page) AdvancePlaybackTick(s *shell.Shell, proj *motionCatalogEntry) (t
 	st.CurrentTime = next
 	tEval = next
 	stillPlaying = st.Playing
+	lookahead := next + dt*rate
+	if lookahead >= dur {
+		if st.Looping {
+			lookahead = 0
+		} else {
+			lookahead = dur
+		}
+	}
+	motionProj := proj.Motion
 	st.mu.Unlock()
 
+	if stillPlaying && motionProj != nil {
+		motionProj.PrefetchFrame(lookahead)
+	}
 	if ended {
 		st.wakeFromBackground(s)
 	}

@@ -4,6 +4,7 @@ import (
 	"maps"
 	"time"
 
+	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/island"
@@ -212,6 +213,7 @@ func (pg *Page) pushIslandAgentPolicies(s *shell.Shell) {
 }
 
 func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
+	pg.ensureSettingsStatusLoaded(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
 	startup := ex.startupLanding
@@ -222,32 +224,38 @@ func (pg *Page) renderGeneralSettingsPanel(s *shell.Shell, p design.Palette) {
 		activeLang = "en"
 	}
 
-	GeneralPanel(p, GeneralPanelProps{
-		Zh:             isZhLocale(s),
-		Locale:         activeLang,
-		StartupLanding: startup,
-		OnSelectLocale: func(id string) {
-			loc := protocol.LocaleZh
-			if id == "en" {
-				loc = protocol.LocaleEn
-			}
-			s.SetLocale(loc)
-			if s.Bridge != nil {
-				s.RunRPCAsync("setting-locale", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
-					Locale: &loc,
-				}, nil)
-			}
-		},
-		OnSelectStartup: func(id string) {
-			pg.extraMu.Lock()
-			ex.startupLanding = id
-			pg.extraMu.Unlock()
-			s.Bump()
-		},
-	})
+	myui.Column().
+		Style(style.Width(style.Percent(100)), style.Gap(20)).
+		Children(func() {
+			pg.renderCompactProfileGroup(s, p)
+			GeneralPanel(p, GeneralPanelProps{
+				Zh:             isZhLocale(s),
+				Locale:         activeLang,
+				StartupLanding: startup,
+				OnSelectLocale: func(id string) {
+					loc := protocol.LocaleZh
+					if id == "en" {
+						loc = protocol.LocaleEn
+					}
+					s.SetLocale(loc)
+					if s.Bridge != nil {
+						s.RunRPCAsync("setting-locale", 5*time.Second, protocol.EndpointSettingUpdate.Op(), protocol.SettingsUpdate{
+							Locale: &loc,
+						}, nil)
+					}
+					pg.flashAutosave(s, "")
+				},
+				OnSelectStartup: func(id string) {
+					pg.extraMu.Lock()
+					ex.startupLanding = id
+					pg.extraMu.Unlock()
+					pg.flashAutosave(s, "")
+				},
+			})
+		})
 }
 
-func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
+func (pg *Page) buildIslandPanelProps(s *shell.Shell, omitAgents bool) IslandPanelProps {
 	pg.ensureAgentsLoaded(s)
 	ex := pg.extra
 	pg.extraMu.Lock()
@@ -260,12 +268,13 @@ func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
 	pg.extraMu.Unlock()
 	flushWrites(writes)
 
-	IslandPanel(p, IslandPanelProps{
+	return IslandPanelProps{
 		Zh:                 isZhLocale(s),
 		IslandEnabled:      ex.islandEnabled,
 		IslandTriggerMode:  triggerMode,
 		IslandCompactStyle: compactStyle,
 		IslandHidePaths:    ex.islandHidePaths,
+		OmitAgentTable:     omitAgents,
 		Agents:             agents,
 		AgentPolicies:      policies,
 		OnSelectTriggerMode: func(id string) {
@@ -280,7 +289,7 @@ func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
 				mode = hostproto.HostIslandTriggerModeAlertsOnly
 			}
 			pg.pushIslandPatch(s, hostproto.HostIslandPayload{TriggerMode: &mode})
-			s.Bump()
+			pg.flashAutosave(s, "")
 		},
 		OnSelectCompactStyle: func(id string) {
 			pg.extraMu.Lock()
@@ -294,7 +303,7 @@ func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
 				st = hostproto.HostIslandCompactStyleMinimalBar
 			}
 			pg.pushIslandPatch(s, hostproto.HostIslandPayload{CompactStyle: &st})
-			s.Bump()
+			pg.flashAutosave(s, "")
 		},
 		OnAgentVis: func(agentID, vis string) {
 			pg.extraMu.Lock()
@@ -303,7 +312,7 @@ func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
 			ex.islandAgentPolicies[agentID] = pol
 			pg.extraMu.Unlock()
 			pg.pushIslandAgentPolicies(s)
-			s.Bump()
+			pg.flashAutosave(s, "")
 		},
 		OnAgentRingTone: func(agentID, tone string) {
 			pg.extraMu.Lock()
@@ -312,7 +321,7 @@ func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
 			ex.islandAgentPolicies[agentID] = pol
 			pg.extraMu.Unlock()
 			pg.pushIslandAgentPolicies(s)
-			s.Bump()
+			pg.flashAutosave(s, "")
 		},
 		OnAgentBadge: func(agentID string, show bool) {
 			pg.extraMu.Lock()
@@ -321,7 +330,15 @@ func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
 			ex.islandAgentPolicies[agentID] = pol
 			pg.extraMu.Unlock()
 			pg.pushIslandAgentPolicies(s)
-			s.Bump()
+			pg.flashAutosave(s, "")
 		},
-	})
+	}
+}
+
+func (pg *Page) renderIslandSettingsPanel(s *shell.Shell, p design.Palette) {
+	IslandPanel(p, pg.buildIslandPanelProps(s, true))
+}
+
+func (pg *Page) renderIslandAgentsSettingsPanel(s *shell.Shell, p design.Palette) {
+	IslandAgentsPanel(p, pg.buildIslandPanelProps(s, false))
 }

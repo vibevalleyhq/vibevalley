@@ -390,7 +390,7 @@ func (pg *Page) removeCLIShim(s *shell.Shell) {
 	}
 }
 
-func (pg *Page) renderDataAboutExtras(s *shell.Shell, p design.Palette) {
+func (pg *Page) buildDataAboutProps(s *shell.Shell) DataAboutExtrasProps {
 	pg.ensureSettingsStatusLoaded(s)
 	zh := isZhLocale(s)
 
@@ -431,12 +431,20 @@ func (pg *Page) renderDataAboutExtras(s *shell.Shell, p design.Palette) {
 	}
 
 	paths := []DataPath{
-		{Key: "home", Label: tr(zh, "Home directory", "主目录"), Hint: tr(zh, "Workspace state, logs and cache", "工作区状态、日志与缓存"), Path: homeDir},
-		{Key: "settings", Label: "settings.json", Hint: tr(zh, "Keys, providers and preferences", "密钥、供应商与偏好配置"), Path: settingsFile},
-		{Key: "repos", Label: tr(zh, "Repositories", "仓库目录"), Hint: tr(zh, "Managed git clones and worktrees", "托管的代码仓库与工作树"), Path: reposDir},
+		{Key: "home", Label: tr(zh, "Data directory", "主数据目录"), Hint: tr(zh, "SQLite WAL store, logs and cache", "SQLite 状态、日志与缓存"), Path: homeDir},
+		{Key: "settings", Label: "settings.json", Hint: tr(zh, "Providers and local preferences", "本地供应商与偏好配置"), Path: settingsFile},
+		{Key: "repos", Label: tr(zh, "Repositories", "仓库目录"), Hint: tr(zh, "Managed git clones and worktrees", "托管代码仓库与工作树"), Path: reposDir},
+	}
+	if usrHome, err := os.UserHomeDir(); err == nil && usrHome != "" {
+		paths = append(paths, DataPath{
+			Key:   "movies",
+			Label: tr(zh, "Video library", "视频工程库"),
+			Hint:  tr(zh, "Video Studio motion projects", "Video Studio 动效工程目录"),
+			Path:  filepath.Join(usrHome, "Movies", "VibeValley"),
+		})
 	}
 
-	DataAboutExtras(p, DataAboutExtrasProps{
+	return DataAboutExtrasProps{
 		Zh:             zh,
 		Version:        version,
 		CLI:            cli,
@@ -453,8 +461,20 @@ func (pg *Page) renderDataAboutExtras(s *shell.Shell, p design.Palette) {
 		},
 		OnReveal: func(path string) {
 			if err := platform.RevealInFileManager(path); err != nil && s != nil {
-				s.NotifyError(tr(zh, "Reveal", "在访达中显示"), err)
+				s.NotifyError(tr(zh, "Reveal", "打开目录"), err)
 			}
 		},
-	})
+	}
+}
+
+func (pg *Page) renderVersionCLIExtras(s *shell.Shell, p design.Palette) {
+	VersionCLIPanel(p, pg.buildDataAboutProps(s))
+}
+
+func (pg *Page) renderStoragePanel(s *shell.Shell, p design.Palette) {
+	StoragePanel(p, pg.buildDataAboutProps(s))
+}
+
+func (pg *Page) renderDataAboutExtras(s *shell.Shell, p design.Palette) {
+	DataAboutExtras(p, pg.buildDataAboutProps(s))
 }

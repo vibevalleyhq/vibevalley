@@ -23,12 +23,8 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 			myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 				design.Text(locales.ChannelsEmojiPicker(), design.RoleMuted, p, style.TextColor(p.Ink))
 				design.IconButton("close", locales.ChannelsCloseEmojipicker(), false, p).Label("emoji-picker-close").OnClick(func() {
-					pg.extraMu.Lock()
-					ex.emojiPickerOpen = false
-					sig := ex.emojiPickerSig
-					pg.extraMu.Unlock()
-					if sig != nil {
-						sig.Set(false)
+					if ex.emojiPickerSig != nil {
+						ex.emojiPickerSig.Set(false)
 					}
 					s.Bump()
 				})
@@ -80,7 +76,6 @@ func (pg *Page) RenderEmojiPicker(s *shell.Shell, p design.Palette) {
 							OnClick(func() {
 								pg.extraMu.Lock()
 								targetMsgID := ex.emojiPickerMsgID
-								ex.emojiPickerOpen = false
 								sig := ex.emojiPickerSig
 								pg.extraMu.Unlock()
 								if sig != nil {

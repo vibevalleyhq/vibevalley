@@ -22,7 +22,7 @@
 - **无 `vibevalley.yaml`**：启动参数与环境变量控制通道（`VIBEVALLEY_CHANNEL`）、家目录（`VIBEVALLEY_HOME`）、工作根（`VIBEVALLEY_WORK_ROOT`）、端口（`VIBEVALLEY_PORT`）、远程绑定与宿主库（`VIBEVALLEY_STORE`）。
 - **密钥与原子落盘**：密钥内存封入 `Secret`，`setting.get` 只返来源与末四位；写盘经临时文件原子改名（`0600`），坏文件改名 `settings.json.bad` 并空启动；修改须先 `setting.validate` 再以 `user` 权限整份写入。
 - **本地外观独立存外壳库**：主题、动效偏好、缩放与字体存于桌面端本地存储，`VIBEVALLEY_NO_ANIMATION=1` 仅当前进程强制关闭动效。
-- **13 节桌面端设置导航**：`gui/pages/settings/` 覆盖 5 组 13 节（偏好：`profile` 个人资料、`general` 通用与灵动岛、`appearance` 外观与字体；模型：`providers` 模型供应商、`models` 10 场景模型分配与联网搜索、`voice` 语音与 MOSS；能力：`memory` 记忆来源、`skills` 技能目录、`mcp` MCP 宿主；连接：`github` GitHub 令牌与 CLI、`connectors`/`chat` 聊天渠道与未投递队列、`remote` 远程配对；系统：`updates`/`about` 热更新、CLI 软链与数据路径），带未保存切换守卫与全文模糊检索。
+- **5 心智域两级设置树与即时生效**：`gui/pages/settings/` 收敛为 5 组 12 节两级缩进导航（工作台：`general` 通用与账号、`appearance` 界面外观、`island` 灵动岛；AI 与模型：`providers` 模型供应商与内置纸感徽标手风琴、`models` 默认模型与渐进展开场景覆盖、`voice` 语音交互；Agent 能力：`skills` 技能库、`mcp` MCP 服务、`memory` 记忆库；外部集成：`github` 代码托管、`connectors` 消息渠道与远程配对；系统维护：`updates` 系统信息与热更新），开关/绑定即时生效，表单脏态就地内联保存条，支持全文模糊检索。
 
 ### 发布通道默认端口与数据目录
 

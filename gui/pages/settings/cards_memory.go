@@ -130,7 +130,7 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 			}
 			myui.Show(func() bool { return open.Get() }, func() {
 				myui.Column().Label("source-form-"+string(kind)).Style(style.Width(style.Percent(100)), style.Background(p.Side)).Children(func() {
-					InputRow(p, tr(zh, "Address", "地址"), tr(zh, "Where "+label+" listens.", label+" 的服务地址。"),
+					InputRow(p, tr(zh, "Address", "服务地址"), tr(zh, "Where "+label+" listens.", label+" 监听端点"),
 						memorySourceAddress(kind), "source-address-"+string(kind), props.Fields.Bind(MemorySourceKey(kind, "url")), false)
 					var key protocol.KeyStatus
 					if saved != nil {
@@ -140,8 +140,8 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 						isRemoving := removing != nil && removing.Get()
 						KeyRow(p, KeyRowProps{
 							Zh:          zh,
-							Title:       tr(zh, "API key", "API 密钥"),
-							Hint:        tr(zh, "Optional. Leave empty to keep the saved key.", "可选。留空则保留已保存的密钥。"),
+							Title:       tr(zh, "API key", "访问密钥"),
+							Hint:        tr(zh, "Optional. Leave empty to keep the saved key.", "可选；留空保留原密钥"),
 							Status:      key,
 							Draft:       props.Fields.Bind(MemorySourceKey(kind, "key")),
 							Placeholder: tr(zh, "Paste a new key", "粘贴新密钥"),
@@ -155,14 +155,14 @@ func vmsMemoryCard(p design.Palette, props MemorySourcesPanelProps, kind protoco
 						})
 					})
 					if kind == protocol.MemorySourceKindEveros {
-						InputRow(p, tr(zh, "User", "用户"), tr(zh, "EverOS user id that owns the memories.", "拥有这些记忆的 EverOS 用户 ID。"),
+						InputRow(p, tr(zh, "User", "用户标识"), tr(zh, "EverOS user id that owns the memories.", "所属 EverOS 用户 ID"),
 							"", "source-user-"+string(kind), props.Fields.Bind(MemorySourceKey(kind, "user")), false)
 					}
 					everything := kind == protocol.MemorySourceKindNowledge
-					vmsFlagRow(p, props.Flags, kind, "read", tr(zh, "Read", "读取"), tr(zh, "Recall memories from this source", "从该来源召回记忆"), false)
-					vmsFlagRow(p, props.Flags, kind, "write", tr(zh, "Write", "写入"), tr(zh, "Save new memories to this source", "把新记忆保存到该来源"), !everything)
+					vmsFlagRow(p, props.Flags, kind, "read", tr(zh, "Read", "记忆召回"), tr(zh, "Recall memories from this source", "对话时从该来源检索上下文"), false)
+					vmsFlagRow(p, props.Flags, kind, "write", tr(zh, "Write", "记忆写入"), tr(zh, "Save new memories to this source", "结项后自动沉淀新经验"), !everything)
 					if everything {
-						vmsFlagRow(p, props.Flags, kind, "everything", tr(zh, "Everything", "全部内容"), tr(zh, "Also sync transcripts, not just distilled notes", "同时同步完整对话，而不只是提炼笔记"), true)
+						vmsFlagRow(p, props.Flags, kind, "everything", tr(zh, "Everything", "全量同步"), tr(zh, "Also sync transcripts, not just distilled notes", "同步完整对话记录"), true)
 					}
 				})
 			})

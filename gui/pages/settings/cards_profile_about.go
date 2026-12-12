@@ -70,7 +70,153 @@ func profileAvatar(p design.Palette, props ProfilePanelProps, name string, size 
 	}
 }
 
-// ProfilePanel renders `settings-profile-panel`: a live preview card, DisplayName / Tagline
+// CompactProfileCard renders a single-card inline profile bar for the converged `通用偏好` pane:
+// clickable avatar (with preset popover), Display Name, and Tagline.
+func CompactProfileCard(p design.Palette, props ProfilePanelProps, avatarOpen *myui.Signal[bool]) {
+	Group(p, tr(props.Zh, "Profile", "个人资料"), tr(props.Zh, "Auto-saved", "自动保存"), func() {
+		if props.Error != "" {
+			Row(p, props.Error, "", false, nil)
+		}
+		myui.Row().
+			Label("settings-profile-panel").
+			Style(style.Width(style.Percent(100)), style.Padding(12, 16, 12, 16), style.Gap(14), style.Align(style.Center), style.Wrap(true)).
+			Children(func() {
+				avatarBtn := myui.ButtonBase().
+					Label("profile-avatar-trigger").
+					Tooltip(tr(props.Zh, "Change avatar", "更换头像")).
+					Style(
+						style.Radius(design.DefaultRadii.Full),
+						style.Cursor(style.CursorPointer),
+						style.NoShrink(true),
+					).
+					OnClick(func() {
+						if avatarOpen != nil {
+							avatarOpen.Set(!avatarOpen.Peek())
+						}
+					}).
+					Children(func() {
+						myui.Dynamic(func() {
+							name := ""
+							if props.DisplayName != nil {
+								name = strings.TrimSpace(props.DisplayName.Get())
+							}
+							profileAvatar(p, props, name, 42)
+						})
+					})
+
+				if avatarOpen != nil {
+					startPlace := myui.Placement{Side: myui.SideBottom, Align: style.Start}
+					design.Popover(avatarBtn, avatarOpen, design.PopoverOptions{Width: 312, Placement: &startPlace}, func() {
+						myui.Column().Style(style.Width(style.Percent(100)), style.Padding(6), style.Gap(8)).Children(func() {
+							caption(p, tr(props.Zh, "Choose avatar", "选择头像"), 12, design.FontWeightMedium, p.Ink)
+							myui.Row().Label("profile-preset-grid").Style(style.Width(style.Percent(100)), style.Gap(6), style.Wrap(true)).Children(func() {
+								avatarTile(p, props, "monogram", tr(props.Zh, "Monogram", "字母头像"), func() {
+									design.Text("Aa", design.RoleTitle, p)
+								})
+								for _, preset := range AvatarPresets {
+									pr := preset
+									avatarTile(p, props, pr, pr, func() { design.AgentAvatar(pr, pr, 34, p) })
+								}
+							})
+							myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
+								if props.CanUpload {
+									design.ActionButtonWithIcon("upload", tr(props.Zh, "Upload image", "上传图片"), design.ButtonSecondary, p).
+										Label("profile-avatar-upload").
+										OnClick(func() {
+											avatarOpen.Set(false)
+											if props.OnUpload != nil && !props.Uploading && !props.Busy {
+												props.OnUpload()
+											}
+										})
+								}
+								if props.AvatarAttachmentID != "" {
+									design.ActionButton(tr(props.Zh, "Reset", "恢复预设"), design.ButtonGhost, p).
+										Label("profile-avatar-clear").
+										OnClick(func() {
+											avatarOpen.Set(false)
+											if props.OnClearCustom != nil && !props.Busy {
+												props.OnClearCustom()
+											}
+										})
+								}
+							})
+						})
+					}, p)
+				}
+
+				myui.Row().Style(style.Grow(1), style.MinWidth(240), style.Gap(8), style.Align(style.Center), style.Wrap(true)).Children(func() {
+					if props.DisplayName != nil {
+						inp := design.TextField(props.DisplayName, tr(props.Zh, "Display name", "显示名称"), p)
+						inp.Label("profile-display-name").Style(style.Width(156))
+						inp.OnSubmit(func() {
+							if props.OnSave != nil {
+								props.OnSave()
+							}
+						})
+					}
+					if props.Tagline != nil {
+						inp := design.TextField(props.Tagline, tr(props.Zh, "Optional tagline", "状态签名（可选）"), p)
+						inp.Label("profile-tagline").Style(style.Grow(1), style.MinWidth(180))
+						inp.OnSubmit(func() {
+							if props.OnSave != nil {
+								props.OnSave()
+							}
+						})
+					}
+					if props.Dirty {
+						design.ActionButton(tr(props.Zh, "Save", "保存"), design.ButtonPrimary, p).
+							Label("profile-save").
+							OnClick(func() {
+								if props.OnSave != nil && !props.Busy {
+									props.OnSave()
+								}
+							})
+					}
+				})
+			})
+	})
+}
+
+// StoragePanel renders the dedicated `系统关于 / 本地存储` sub-pane.
+func StoragePanel(p design.Palette, props DataAboutExtrasProps) {
+	myui.Column().
+		Label("settings-storage-panel").
+		Style(style.Width(style.Percent(100)), style.Gap(20)).
+		Children(func() {
+			Group(p, tr(props.Zh, "Storage", "存储引擎"), "", func() {
+				Row(p, tr(props.Zh, "Backend", "存储后端"), tr(props.Zh, "Single local SQLite WAL store; API keys stay local", "单一本地 SQLite WAL 存储；密钥仅存本机"), true, func() {
+					design.TagWithIcon("folder", backendLabel(props.Zh, props.StorageBackend), design.TagToneNeutral, p).Label("data-storage-backend")
+				})
+			})
+			if len(props.Paths) > 0 {
+				Group(p, tr(props.Zh, "Directories", "本地目录"), "", func() {
+					for i, dp := range props.Paths {
+						pathRow(p, props, dp, i == len(props.Paths)-1)
+					}
+				})
+			}
+		})
+}
+
+// VersionCLIPanel renders the concise CLI & version block inside `系统关于 / 版本更新`.
+func VersionCLIPanel(p design.Palette, props DataAboutExtrasProps) {
+	myui.Column().
+		Label("settings-updates-panel").
+		Style(style.Width(style.Percent(100)), style.Gap(20)).
+		Children(func() {
+			Group(p, tr(props.Zh, "Command Line", "终端工具"), "", func() {
+				cliShown := props.CLI.Supported
+				Row(p, tr(props.Zh, "Build version", "当前版本"), tr(props.Zh, "Pure Go CGO_ENABLED=0 native build", "纯 Go 无 CGo 原生构建"), !cliShown, func() {
+					myui.Box().
+						Style(style.PaddingX(8), style.PaddingY(2), style.Radius(design.DefaultRadii.MD), style.BorderWidth(1), style.BorderColor(p.Line), style.Background(p.Side)).
+						Children(func() { mono(p, props.Version, 12, p.Ink).Label("about-version") })
+				})
+				if cliShown {
+					cliRow(p, props)
+				}
+			})
+		})
+}
 // inputs and an avatar grid (monogram, 15 presets, upload tile, clear-custom action).
 func ProfilePanel(p design.Palette, props ProfilePanelProps) {
 	myui.Column().

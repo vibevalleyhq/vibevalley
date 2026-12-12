@@ -169,10 +169,10 @@ func (st *Page) snapshotNotesChrome() notesChromeSnap {
 		entries:         append([]noteEntry(nil), st.Entries...),
 		collapsed:       collapsed,
 		pendingSugs:     pending,
-		savingInFlight:  st.savingInFlight,
-		editDirty:       st.editDirty,
-		lastSavedSeq:    st.lastSavedSeq,
-		lastEditError:   st.lastEditError,
+		savingInFlight:  st.docSave.Saving(),
+		editDirty:       st.docSave.Dirty(),
+		lastSavedSeq:    st.docSave.SavedSeq,
+		lastEditError:   st.docSave.LastErr,
 	}
 }
 

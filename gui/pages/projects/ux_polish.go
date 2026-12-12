@@ -19,9 +19,10 @@ import (
 type pastedSnippetItem = chat.PastedSnippet
 
 type clearedDraftSnapshot struct {
-	SessionKey, Draft              string
-	AttachIDs, AttachNames, Queued []string
-	Snippets                       []pastedSnippetItem
+	SessionKey, Draft      string
+	AttachIDs, AttachNames []string
+	Queued                 []chat.QueuedPrompt
+	Snippets               []pastedSnippetItem
 }
 
 type archivedSessionSnapshot struct {
@@ -263,9 +264,10 @@ func (pg *Page) focusComposerInput() {
 }
 
 func (pg *Page) isComposerFocused() bool {
-	pg.mu.Lock()
-	defer pg.mu.Unlock()
-	return pg.ComposerFocused
+	if pg == nil || pg.ComposerFocusedSig == nil {
+		return false
+	}
+	return pg.ComposerFocusedSig.Peek()
 }
 
 func (pg *Page) isEscStopArmed() bool {
@@ -413,14 +415,15 @@ func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
 		Draft:       savedDraft,
 		AttachIDs:   append([]string(nil), pg.PendingAttachments...),
 		AttachNames: append([]string(nil), pg.PendingAttachNames...),
-		Queued:      append([]string(nil), pg.QueuedPrompts...),
+		Queued:      pg.queuedPromptsForKeyLocked(activeKey),
 		Snippets:    append([]pastedSnippetItem(nil), pg.ux.PastedSnippets[activeKey]...),
 	}
 	hasContent := strings.TrimSpace(snap.Draft) != "" || len(snap.AttachIDs) > 0 || len(snap.Queued) > 0 || len(snap.Snippets) > 0
 	if hasContent {
 		pg.ux.LastClearedDraft = &snap
 	}
-	pg.PendingAttachments, pg.PendingAttachNames, pg.QueuedPrompts = nil, nil, nil
+	pg.PendingAttachments, pg.PendingAttachNames = nil, nil
+	_ = pg.stepTurnLocked(activeKey, TurnEvent{Kind: TurnEvClearQueue})
 	pg.EditingSeq, pg.EditingPreview, pg.ux.LastNonSlashDraft = 0, "", ""
 	delete(pg.ux.PastedSnippets, activeKey)
 	if pg.DraftBySessionID != nil {
@@ -433,7 +436,7 @@ func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
 		}
 	}
 	if ui := pg.SessionUI[activeKey]; ui != nil {
-		ui.Draft, ui.PendingAttachments, ui.PendingAttachNames, ui.QueuedPrompts = "", nil, nil, nil
+		ui.Draft, ui.PendingAttachments, ui.PendingAttachNames = "", nil, nil
 		ui.EditingSeq, ui.EditingPreview = 0, ""
 	}
 	pg.SessionStatusNotice = locales.ChatClearedDraft()
@@ -457,7 +460,12 @@ func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
 	pg.mu.Lock()
 	pg.PendingAttachments = append([]string(nil), snap.AttachIDs...)
 	pg.PendingAttachNames = append([]string(nil), snap.AttachNames...)
-	pg.QueuedPrompts = append([]string(nil), snap.Queued...)
+	if snap.SessionKey != "" {
+		pg.ensureTurnFactsMapLocked()
+		f := pg.TurnFacts[snap.SessionKey]
+		f.Queue = cloneQueuedPromptSlice(snap.Queued)
+		pg.TurnFacts[snap.SessionKey] = f
+	}
 	if len(snap.Snippets) > 0 {
 		if pg.ux.PastedSnippets == nil {
 			pg.ux.PastedSnippets = make(map[string][]pastedSnippetItem)
@@ -468,7 +476,6 @@ func (pg *Page) restoreClearedDraft(s *shell.Shell, snap clearedDraftSnapshot) {
 		ui.Draft = snap.Draft
 		ui.PendingAttachments = append([]string(nil), snap.AttachIDs...)
 		ui.PendingAttachNames = append([]string(nil), snap.AttachNames...)
-		ui.QueuedPrompts = append([]string(nil), snap.Queued...)
 	}
 	pg.SessionStatusNotice = ""
 	pg.mu.Unlock()

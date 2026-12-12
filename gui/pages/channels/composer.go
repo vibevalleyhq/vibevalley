@@ -239,9 +239,6 @@ func (pg *Page) renderChannelComposer(s *shell.Shell, p design.Palette, ex *chan
 							pg.extraMu.Unlock()
 						})
 						inp.OnFocus(func(in bool) {
-							pg.extraMu.Lock()
-							ex.composerFocused = in
-							pg.extraMu.Unlock()
 							if ex.composerFocusedSig != nil {
 								ex.composerFocusedSig.Set(in)
 							}

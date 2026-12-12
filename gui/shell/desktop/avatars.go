@@ -36,6 +36,7 @@ func RegisterEmbeddedAvatars() {
 	registerAvatarsOnce.Do(func() {
 		design.SetAvatarResolver(ResolveEmbeddedAvatarPNG)
 		design.SetEngineLogoResolver(assets.EngineLogoPNG)
+		design.SetProviderLogoResolver(assets.ProviderIconPNG)
 	})
 }
 

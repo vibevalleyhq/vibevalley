@@ -88,71 +88,74 @@ func (pg *Page) MoveOrPlaceIssue(s *shell.Shell, id protocol.IssueId, from, to p
 }
 
 func (pg *Page) setBoardPointerDragging(s *shell.Shell, id protocol.IssueId, active bool) {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
+	pg.mu.Lock()
 	if active {
-		ex.pointerDragActive = true
-		ex.pointerDragID = id
-	} else if ex.pointerDragID == id {
-		ex.pointerDragActive = false
-		ex.pointerDragID = ""
-		ex.hoverLane = ""
-		ex.hoverBeforeID = ""
+		pg.SelectedIssueID = ""
+		pg.Drag = BoardDragState{
+			Phase:   DragDragging,
+			Pointer: true,
+			IssueID: id,
+		}
+	} else if pg.Drag.Pointer && pg.Drag.IssueID == id {
+		pg.Drag = BoardDragState{Phase: DragIdle}
 	}
-	pg.extraMu.Unlock()
+	pg.mu.Unlock()
 	if s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) setBoardPointerHoverLane(s *shell.Shell, lane protocol.IssueStatus, over bool) {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
+	pg.mu.Lock()
 	changed := false
-	if over {
-		if ex.hoverLane != lane || ex.hoverBeforeID != "" {
-			ex.hoverLane = lane
-			ex.hoverBeforeID = ""
+	if pg.Drag.Pointer && pg.Drag.Phase != DragIdle {
+		if over {
+			if pg.Drag.Phase != DragDropTarget || pg.Drag.HoverStatus != lane || pg.Drag.HoverBeforeID != "" {
+				pg.Drag.Phase = DragDropTarget
+				pg.Drag.HoverStatus = lane
+				pg.Drag.HoverBeforeID = ""
+				changed = true
+			}
+		} else if pg.Drag.HoverStatus == lane && pg.Drag.HoverBeforeID == "" {
+			pg.Drag.Phase = DragDragging
+			pg.Drag.HoverStatus = ""
 			changed = true
 		}
-	} else if ex.hoverLane == lane && ex.hoverBeforeID == "" {
-		ex.hoverLane = ""
-		changed = true
 	}
-	pg.extraMu.Unlock()
+	pg.mu.Unlock()
 	if changed && s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) setBoardPointerHoverCard(s *shell.Shell, lane protocol.IssueStatus, cardID protocol.IssueId, over bool) {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
+	pg.mu.Lock()
 	changed := false
-	if over {
-		if ex.hoverLane != lane || ex.hoverBeforeID != cardID {
-			ex.hoverLane = lane
-			ex.hoverBeforeID = cardID
+	if pg.Drag.Pointer && pg.Drag.Phase != DragIdle {
+		if over {
+			if pg.Drag.Phase != DragDropTarget || pg.Drag.HoverStatus != lane || pg.Drag.HoverBeforeID != cardID {
+				pg.Drag.Phase = DragDropTarget
+				pg.Drag.HoverStatus = lane
+				pg.Drag.HoverBeforeID = cardID
+				changed = true
+			}
+		} else if pg.Drag.HoverBeforeID == cardID {
+			pg.Drag.HoverBeforeID = ""
 			changed = true
 		}
-	} else if ex.hoverBeforeID == cardID {
-		ex.hoverBeforeID = ""
-		changed = true
 	}
-	pg.extraMu.Unlock()
+	pg.mu.Unlock()
 	if changed && s != nil {
 		s.Bump()
 	}
 }
 
 func (pg *Page) clearBoardPointerDrag(s *shell.Shell) {
-	ex := pg.ensureExtra()
-	pg.extraMu.Lock()
-	ex.pointerDragActive = false
-	ex.pointerDragID = ""
-	ex.hoverLane = ""
-	ex.hoverBeforeID = ""
-	pg.extraMu.Unlock()
+	pg.mu.Lock()
+	if pg.Drag.Pointer {
+		pg.Drag = BoardDragState{Phase: DragIdle}
+	}
+	pg.mu.Unlock()
 	if s != nil {
 		s.Bump()
 	}

@@ -33,7 +33,8 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 	}
 	ended := sessionEndedByEvents(page.Events)
 	pg.mu.Lock()
-	wasWorking := pg.SessionWorking[sessionID]
+	sessKey := "sess:" + sessionID
+	wasWorking := pg.isSessionBusyLocked(sessionID)
 	existing := pg.SessionEvents[sessionID]
 	var lastSeq int64
 	if len(existing) > 0 {
@@ -53,30 +54,14 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 		finalEvents = append([]protocol.SessionEvent(nil), existing...)
 	}
 	justSettled := ended && (wasWorking || added)
-	var nextQueued string
+	var settleEffs []TurnEffect
 	var targetRepo *RepoEntry
 	if ended {
-		pg.SessionWorking[sessionID] = false
-		sessKey := "sess:" + sessionID
-		activeKey := pg.ActiveSessionUIKey
-		if activeKey == "" {
-			activeKey = pg.activeSessionKeyLocked()
-		}
-		if activeKey == sessKey && len(pg.QueuedPrompts) > 0 {
-			nextQueued = pg.QueuedPrompts[0]
-			pg.QueuedPrompts = pg.QueuedPrompts[1:]
-			if ui := pg.SessionUI[sessKey]; ui != nil {
-				ui.QueuedPrompts = append([]string(nil), pg.QueuedPrompts...)
-			}
-			targetRepo = pg.repoForSessionLocked(sessionID)
-		} else if ui := pg.SessionUI[sessKey]; ui != nil && len(ui.QueuedPrompts) > 0 {
-			nextQueued = ui.QueuedPrompts[0]
-			ui.QueuedPrompts = ui.QueuedPrompts[1:]
-			targetRepo = pg.repoForSessionLocked(sessionID)
-		}
+		targetRepo = pg.repoForSessionLocked(sessionID)
+		settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
 	}
 	pg.mu.Unlock()
-	if !added && !justSettled {
+	if !added && !justSettled && len(settleEffs) == 0 {
 		return
 	}
 	if added {
@@ -85,21 +70,35 @@ func (pg *Page) fetchSessionEventsDeltaAndWake(s *shell.Shell, sessionID string,
 		pg.mu.Lock()
 		if sessionEventsSignature(pg.SessionEvents[sessionID]) == finalSig {
 			pg.storeSessionDerivedLocked(sessionID, derived)
+			if !ended {
+				curFacts := pg.turnFactsLocked(sessKey)
+				_ = pg.stepTurnLocked(sessKey, TurnEvent{
+					Kind:        TurnEvSyncServerFacts,
+					EventWork:   derived.eventWorking,
+					LiveActive:  curFacts.LiveActive,
+					HasEvents:   len(finalEvents) > 0,
+					GatePending: curFacts.GatePending,
+				})
+			}
 		}
 		pg.mu.Unlock()
 	}
 	reconcileOptimisticMessages(pg, sessionID, page.Events)
 	pg.notifySessionEventsSettled(s, sessionID, page.Events, justSettled)
-	if nextQueued != "" && targetRepo != nil {
-		pg.runBackgroundTask("chat-queue-drain-"+sessionID, func(context.Context) {
-			pg.sendSessionPromptToSessionRPC(s, targetRepo, sessionID, nextQueued, nil, false)
-		})
+	drainedQueue := false
+	if len(settleEffs) > 0 {
+		for _, e := range settleEffs {
+			if e.Kind == TurnEffSendRPC {
+				drainedQueue = true
+			}
+		}
+		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
 	}
 	mask := DomainFeed
 	if ended && wasWorking {
 		mask |= DomainNav
 	}
-	if nextQueued != "" {
+	if drainedQueue {
 		mask |= DomainComposer
 	}
 	pg.wakeDomainsFromBackground(s, mask)
@@ -121,13 +120,27 @@ func (pg *Page) syncLiveSessionStreaming(s *shell.Shell, sessionID string) bool 
 	}
 
 	pg.mu.Lock()
-	wasWorking := pg.SessionWorking[sessionID]
+	sessKey := "sess:" + sessionID
+	wasWorking := pg.isSessionBusyLocked(sessionID)
 	seqChanged := sessSlice.Seq != pg.LastSessionsSeq
+	var settleEffs []TurnEffect
+	var targetRepo *RepoEntry
 	if seqChanged {
 		pg.LastSessionsSeq = sessSlice.Seq
-		if bridgeFound && !bridgeWorking {
-			pg.SessionWorking[sessionID] = false
+		if bridgeFound && !bridgeWorking && wasWorking {
+			targetRepo = pg.repoForSessionLocked(sessionID)
+			settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
 		}
+	}
+	if bridgeFound && bridgeWorking {
+		curFacts := pg.turnFactsLocked(sessKey)
+		_ = pg.stepTurnLocked(sessKey, TurnEvent{
+			Kind:        TurnEvSyncServerFacts,
+			EventWork:   curFacts.EventWorking,
+			LiveActive:  true,
+			HasEvents:   curFacts.HasEvents || len(pg.SessionEvents[sessionID]) > 0,
+			GatePending: curFacts.GatePending,
+		})
 	}
 	settledTurn := wasWorking && bridgeFound && !bridgeWorking
 	alreadyLoaded := pg.SessionEventsLoaded[sessionID]
@@ -144,12 +157,15 @@ func (pg *Page) syncLiveSessionStreaming(s *shell.Shell, sessionID string) bool 
 		}
 		pg.SessionEventsLoading[sessionID] = true
 	}
-	working := bridgeWorking || pg.SessionWorking[sessionID]
+	working := bridgeWorking || pg.isSessionBusyLocked(sessionID)
 	if pg.StreamTasks == nil {
 		pg.StreamTasks = kitcore.NewTaskGroup(context.Background())
 	}
 	tg := pg.StreamTasks
 	pg.mu.Unlock()
+	if len(settleEffs) > 0 {
+		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
+	}
 
 	if !platform.IsAppRunning() && needInitialLoad {
 		pg.loadSessionEventsRPC(s, sessionID)

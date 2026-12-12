@@ -40,3 +40,34 @@ func TestClientStoreTracksSixSliceSignalsAndPairURL(t *testing.T) {
 		t.Fatalf("UnreadInboxCount = %d, want 2", got)
 	}
 }
+
+func TestAsyncStatusFiniteTransitions(t *testing.T) {
+	var s state.AsyncStatus
+	if !s.CanAutoFetch() || s.Busy() {
+		t.Fatalf("expected initial AsyncIdle to allow auto-fetch")
+	}
+	if !s.BeginLoad() || s.CanAutoFetch() || !s.Busy() || s.Phase != state.AsyncLoading {
+		t.Fatalf("expected BeginLoad to enter AsyncLoading, got %+v", s)
+	}
+	if s.BeginLoad() {
+		t.Fatalf("duplicate BeginLoad while busy must return false")
+	}
+	s.Fail("connection refused")
+	if s.Busy() || s.Phase != state.AsyncFailed || s.Err != "connection refused" {
+		t.Fatalf("expected AsyncFailed with error, got %+v", s)
+	}
+	if !s.BeginLoad() {
+		t.Fatalf("expected retry BeginLoad after failure to succeed")
+	}
+	s.Succeed("Synced")
+	if !s.Loaded || s.Busy() || s.Phase != state.AsyncReady || s.Err != "" || s.Notice != "Synced" {
+		t.Fatalf("expected AsyncReady with cleared Err, got %+v", s)
+	}
+	if !s.BeginLoad() || s.Phase != state.AsyncRefreshing {
+		t.Fatalf("expected reload after Loaded to enter AsyncRefreshing, got %+v", s)
+	}
+	s.Fail("timeout")
+	if s.Notice != "" || s.Err != "timeout" {
+		t.Fatalf("expected Fail to clear stale Notice, got %+v", s)
+	}
+}

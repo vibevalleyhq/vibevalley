@@ -36,6 +36,13 @@ var sdkCoreTS string
 //go:embed sdk/kit.ts
 var sdkKitTS string
 
+//go:embed sdk/kit_composer.ts
+var sdkKitComposerTS string
+
+func sdkKitSource() string {
+	return sdkKitTS + "\n" + sdkKitComposerTS
+}
+
 var (
 	sdkModMu    sync.Mutex
 	sdkModCache = make(map[string]*moejs.Module)
@@ -63,7 +70,7 @@ func resolveBuiltinModule(spec string, internalAllowed bool) (*moejs.Module, err
 	case "vv:motion":
 		return compileCachedSDKModule("vv:motion", sdkCoreTS)
 	case "vv:motion/kit":
-		return compileCachedSDKModule("vv:motion/kit", sdkKitTS)
+		return compileCachedSDKModule("vv:motion/kit", sdkKitSource())
 	}
 	if !internalAllowed {
 		return nil, nil
@@ -98,8 +105,10 @@ const envDTSContent = `declare module "vv:motion" {
     grain(amount?: number): any;
     blur(radius: number): any;
     shadow(opts: { blur?: number; color?: string; offset?: [number, number] }): any;
-    bloom(strength: number, threshold?: number): any;
+    bloom(strength: number, threshold?: number, radius?: number): any;
     vignette(amount?: number): any;
+    glass(opts?: { blur?: number; tint?: string; sheen?: number }): any;
+    sheen(amount?: number, angle?: number): any;
     shader(msl: string, uniforms?: Record<string, any>): any;
   };
   export const grad: {
@@ -130,7 +139,8 @@ const envDTSContent = `declare module "vv:motion" {
   export function useTime(): number;
   export function useStage(): { width: number; height: number; fps: number };
   export function measureText(str: string, font?: any): { width: number; height: number };
-  export function tokenizeCode(code: string, lang?: string): any[];
+  export function layoutTextRuns(str: string, opts?: any): { width: number; height: number; lineCount: number; runs: any[] };
+  export function tokenizeCode(code: string, lang?: string, theme?: string): any[];
   export function __jsx(tag: any, props: any, ...children: any[]): any;
   export const __Fragment: unique symbol;
 }
@@ -148,6 +158,11 @@ declare module "vv:motion/kit" {
   export function LineChart(props: any): any;
   export function BarGroup(props: any): any;
   export function Callout(props: any): any;
+  export function SplitText(props: any): any;
+  export function CodeMorph(props: any): any;
+  export function CursorRig(props: any): any;
+  export function StageCamera(props: any, ...children: any[]): any;
+  export function MorphSurface(props: any): any;
 }
 `
 

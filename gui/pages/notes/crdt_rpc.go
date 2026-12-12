@@ -341,13 +341,12 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 				st.syncNextBlockSeqLocked(starterBlocks)
 				st.EditingBlockID = editID
 				st.pendingCaret = 0
-				st.editDirty = false
 			} else {
 				st.DocBlocks = nil
 				st.lastPersistedBlocks = nil
 				st.EditingBlockID = ""
 			}
-			st.lastEditError = ""
+			st.docSave.ResetClean(true)
 			st.LastStatusMsg = "已创建 " + createdEntry.Title
 			st.mu.Unlock()
 
@@ -386,7 +385,7 @@ func (st *Page) createNoteRPC(s *shell.Shell, title string, ty protocol.NoteType
 	st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
 	st.EditingBlockID = "b2"
 	st.pendingCaret = 0
-	st.editDirty = false
+	st.docSave.ResetClean(true)
 	st.mu.Unlock()
 	st.EditDraft.Set("")
 	st.saveAndRestoreNoteScroll(prevNoteID, createdEntry.ID)
@@ -405,7 +404,7 @@ func (st *Page) selectAndLoadNoteRPC(s *shell.Shell, entry noteEntry) {
 	st.mu.Lock()
 	st.ActiveTab = entry.Default
 	st.EditingBlockID, st.editingTableCell, st.pendingCaret = "", "", -1
-	st.editDirty, st.lastEditError = false, ""
+	st.docSave.FenceClean(false)
 	st.SlashMenuOpen, st.MentionMenuOpen, st.NewMenuOpen, st.MoreMenuOpen = false, false, false, false
 	st.HistoryPreview = nil
 	st.LastStatusMsg = "已打开 " + entry.Title
@@ -489,11 +488,16 @@ func (st *Page) fetchNoteDetailAndContent(s *shell.Shell, entry noteEntry) {
 }
 
 func (st *Page) applyDocOpsRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string) error {
-	return st.applyDocOpsSeqRPC(s, noteID, ops, summary, 0)
+	return st.applyDocOpsSeqRPC(s, noteID, ops, summary, 0, false)
 }
 
-func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64) error {
+func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.DocMutationOp, summary string, seq uint64, trackedInFlight bool) error {
 	if len(ops) == 0 {
+		if trackedInFlight {
+			st.mu.Lock()
+			st.docSave.FinishSave(seq, true, "")
+			st.mu.Unlock()
+		}
 		return nil
 	}
 	origin := "human:desktop"
@@ -506,18 +510,16 @@ func (st *Page) applyDocOpsSeqRPC(s *shell.Shell, noteID string, ops []protocol.
 	dv, err := shell.CallRPC[protocol.DocView](context.Background(), s, protocol.EndpointNoteDocApplyOps, req)
 	st.mu.Lock()
 	if err != nil {
-		st.lastEditError = locales.NotesSaveSyncFailed() + err.Error()
+		st.docSave.FinishSave(seq, trackedInFlight, locales.NotesSaveSyncFailed()+err.Error())
 		st.mu.Unlock()
 		return err
 	}
-	st.lastEditError = ""
-	if seq == 0 || st.saveSeq == seq {
-		st.editDirty = false
-		st.lastSavedSeq = st.saveSeq
+	st.docSave.FinishSave(seq, trackedInFlight, "")
+	if seq == 0 || st.docSave.LocalRev == seq {
 		st.lastPersistedBlocks = cloneDocBlocksSlice(st.DocBlocks)
 	}
 	if len(dv.Blocks) > 0 {
-		if seq == 0 || st.saveSeq == seq {
+		if seq == 0 || st.docSave.LocalRev == seq {
 			st.DocBlocks = dv.Blocks
 			st.lastPersistedBlocks = cloneDocBlocksSlice(dv.Blocks)
 			st.syncNextBlockSeqLocked(dv.Blocks)

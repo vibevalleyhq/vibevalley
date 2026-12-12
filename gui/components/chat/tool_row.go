@@ -90,6 +90,10 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 	}
 
 	verb, headline := FormatToolNaturalSummary(props.ActionText, pv, props.Zh)
+	if pv.Kind == ToolPreviewTodo && open {
+		headline = ""
+	}
+	showRowIcon := !(pv.Kind == ToolPreviewTodo && props.Spine.Enabled && !props.Running && !pv.Failed && !props.Denied)
 	iconCol := p.Faint
 	if props.Denied {
 		iconCol = p.WarnInk
@@ -136,13 +140,19 @@ func ToolUseBar(p design.Palette, props ToolUseBarProps) {
 								}
 							}).
 							Children(func() {
-								design.Icon(iconName, 13, iconCol)
+								if showRowIcon {
+									design.Icon(iconName, 13, iconCol)
+								}
 								if verb != "" {
 									verbCol := p.Ink
 									if pv.Failed {
 										verbCol = p.Muted
 									}
-									design.Text(verb, design.RoleMuted, p, style.TextColor(verbCol), style.SingleLine(true))
+									verbWeight := design.FontWeightRegular
+									if pv.Kind == ToolPreviewTodo {
+										verbWeight = design.FontWeightMedium
+									}
+									design.Text(verb, design.RoleMuted, p, style.TextColor(verbCol), style.FontWeight(verbWeight), style.SingleLine(true))
 								}
 								headFont := design.DefaultTypography.Mono
 								if pv.Kind == ToolPreviewWeb || pv.Kind == ToolPreviewTodo || pv.Kind == ToolPreviewSubagent || (pv.Kind == ToolPreviewBash && pv.Description != "") {
@@ -270,7 +280,11 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 		}
 	case ToolPreviewTodo:
 		if pv.TodoTotal > 0 {
-			design.Text(fmt.Sprintf("%d/%d", pv.TodoDone, pv.TodoTotal), design.RoleCode, p, style.FontSize(10.5), style.TextColor(p.OkInk), style.SingleLine(true))
+			col := p.Muted
+			if pv.TodoDone >= pv.TodoTotal {
+				col = p.OkInk
+			}
+			design.Text(fmt.Sprintf("%d/%d", pv.TodoDone, pv.TodoTotal), design.RoleCode, p, style.FontSize(11), style.TextColor(col), style.SingleLine(true))
 		}
 	case ToolPreviewSubagent:
 		if pv.SubagentModel != "" {
@@ -282,15 +296,18 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 // ToolPreviewBody renders the expanded parameter-aware body of a ToolCallRow.
 func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 	pv := props.Preview
-	zh := props.Zh
 	copyFn := func(text string) {
 		if props.OnCopyText != nil {
 			props.OnCopyText(text)
 		}
 	}
+	bodyPad := style.Padding(3, 4, 5, 16)
+	if pv.Kind == ToolPreviewTodo && props.Spine.Enabled {
+		bodyPad = style.Padding(2, 4, 6, 4)
+	}
 	myui.Column().
 		Label(fmt.Sprintf("chat-tool-preview-%d", props.Seq)).
-		Style(style.Width(style.Percent(100)), style.Padding(3, 4, 5, 16), style.Gap(6)).
+		Style(style.Width(style.Percent(100)), bodyPad, style.Gap(6)).
 		Children(func() {
 			hasRich := false
 			switch pv.Kind {
@@ -372,7 +389,7 @@ func ToolPreviewBody(p design.Palette, props ToolCallRowProps) {
 
 			case ToolPreviewTodo:
 				hasRich = true
-				renderInlineTodoPreview(p, pv, zh)
+				renderInlineTodoPreview(p, pv)
 
 			case ToolPreviewSubagent:
 				hasRich = true
@@ -591,38 +608,53 @@ func renderOutputLocationChips(p design.Palette, seq int64, cleaned string, onOp
 		})
 }
 
-func renderInlineTodoPreview(p design.Palette, pv ToolPreviewData, zh bool) {
-	if pv.TodoTotal > 0 {
-		pct := float32(pv.TodoDone) * 100 / float32(pv.TodoTotal)
-		myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
-			myui.Box().Style(style.Grow(1), style.Height(4), style.Radius(2), style.Background(p.Side), style.Overflow(style.Clip)).Children(func() {
-				myui.Box().Style(style.Width(style.Percent(pct)), style.Height(4), style.Radius(2), style.Background(p.Accent))
-			})
-			lbl := pickLoc(zh, fmt.Sprintf("已完成 %d/%d", pv.TodoDone, pv.TodoTotal), fmt.Sprintf("%d/%d done", pv.TodoDone, pv.TodoTotal))
-			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
-		})
-	}
-	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
+func renderInlineTodoPreview(p design.Palette, pv ToolPreviewData) {
+	myui.Column().Style(style.Width(style.Percent(100)), style.Gap(5)).Children(func() {
 		for _, item := range pv.TodoItems {
 			st := strings.ToLower(strings.TrimSpace(item.Status))
 			textCol, weight := p.Muted, 400
-			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(7)).Children(func() {
+			myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(8)).Children(func() {
 				switch st {
 				case "done", "completed":
 					design.Icon("ticked", 12, p.OkInk)
 				case "in_progress", "working", "running":
-					design.Icon("partly", 12, p.Water)
+					renderTodoActiveDot(p.Water)
 					textCol, weight = p.Ink, 500
 				case "failed", "error":
 					design.Icon("warn", 12, p.Berry)
-					textCol = p.Berry
+					textCol, weight = p.Berry, 500
 				default:
-					design.Icon("wait", 12, p.Faint)
+					renderTodoPendingRing(p.Faint)
 				}
 				design.Text(item.Title, design.RoleMuted, p, style.TextColor(textCol), style.Grow(1), style.MinWidth(0), style.FontWeight(weight))
 			})
 		}
 	})
+}
+
+func renderTodoActiveDot(col style.Color) {
+	myui.Box().
+		Style(style.Size(12, 12), style.NoShrink(true)).
+		Draw(func(pt *myui.Painter, r myui.Rect) {
+			cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
+			var halo myui.Path
+			halo.Circle(cx, cy, 4.8)
+			pt.FillPath(&halo, col.Alpha(0.18))
+			var core myui.Path
+			core.Circle(cx, cy, 2.4)
+			pt.FillPath(&core, col)
+		})
+}
+
+func renderTodoPendingRing(col style.Color) {
+	myui.Box().
+		Style(style.Size(12, 12), style.NoShrink(true)).
+		Draw(func(pt *myui.Painter, r myui.Rect) {
+			cx, cy := r.X+r.W*0.5, r.Y+r.H*0.5
+			var ring myui.Path
+			ring.Circle(cx, cy, 3.8)
+			pt.StrokePath(&ring, 1.2, col)
+		})
 }
 
 func renderStructuredToolParams(p design.Palette, props ToolCallRowProps, params []ToolParamKV) {

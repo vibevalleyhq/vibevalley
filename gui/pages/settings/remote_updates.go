@@ -24,9 +24,9 @@ func (pg *Page) RefreshRemoteStatus(s *shell.Shell) error {
 	ex := pg.extra
 	pg.extraMu.Lock()
 	if err != nil {
-		ex.remoteStatusText = "远程状态获取失败: " + err.Error()
-	} else {
-		ex.remoteStatusText = "远程状态已更新 (" + fmt.Sprintf("%dB", len(raw.Payload)) + ")"
+		ex.remoteStatusText = "状态刷新失败: " + err.Error()
+	} else if len(raw.Payload) > 0 {
+		ex.remoteStatusText = "远程状态正常"
 	}
 	ex.statusNotice = ex.remoteStatusText
 	pg.extraMu.Unlock()
@@ -344,7 +344,7 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 					})
 				})
 			})
-			pg.renderDataAboutExtras(s, p)
+			pg.renderVersionCLIExtras(s, p)
 		})
 }
 

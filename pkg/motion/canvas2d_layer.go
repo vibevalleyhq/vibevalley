@@ -1,22 +1,73 @@
 package motion
 
 import (
+	"encoding/json"
+	"hash/fnv"
 	"image"
 	"math"
-	"sync/atomic"
-
-	"github.com/egoist/mygo/plugins/render"
-	mygostyle "github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
+	"sync"
 )
 
-var paintingActive atomic.Int32
+type layerImgCacheEntry struct {
+	key uint64
+	w   int
+	h   int
+	img *image.RGBA
+}
 
-// rasterizeLayer renders an offscreen vv:motion Layer command list
-// to an RGBA image. When called outside paintReactive (e.g. during RenderStill's
-// pre-eval), it uses full-fidelity mygo GPU rendering (text, paths, clips, batches,
-// images); if called inside paintReactive, it falls back to the lock-free CPU path
-// so mygo/ui's non-reentrant mutex never deadlocks.
+var (
+	layerImgCacheMu  sync.Mutex
+	layerImgCache    [24]layerImgCacheEntry
+	layerImgCacheIdx int
+)
+
+func hashLayerRasterKey(absDir string, w, h int, cmdsJSON string) uint64 {
+	hf := fnv.New64a()
+	_, _ = hf.Write([]byte(absDir))
+	var b [8]byte
+	b[0], b[1], b[2], b[3] = byte(w), byte(w>>8), byte(w>>16), byte(w>>24)
+	b[4], b[5], b[6], b[7] = byte(h), byte(h>>8), byte(h>>16), byte(h>>24)
+	_, _ = hf.Write(b[:])
+	_, _ = hf.Write([]byte(cmdsJSON))
+	return hf.Sum64()
+}
+
+func rasterizeLayerJSON(absDir string, w, h int, cmdsJSON string) (*image.RGBA, error) {
+	if w <= 0 {
+		w = 1
+	}
+	if h <= 0 {
+		h = 1
+	}
+	key := hashLayerRasterKey(absDir, w, h, cmdsJSON)
+	layerImgCacheMu.Lock()
+	for i := range layerImgCache {
+		ent := &layerImgCache[i]
+		if ent.img != nil && ent.key == key && ent.w == w && ent.h == h {
+			img := ent.img
+			layerImgCacheMu.Unlock()
+			return img, nil
+		}
+	}
+	layerImgCacheMu.Unlock()
+
+	var cmds []DrawCmd
+	if err := json.Unmarshal([]byte(cmdsJSON), &cmds); err != nil {
+		return nil, err
+	}
+	img, err := rasterizeLayer(absDir, w, h, cmds)
+	if err == nil && img != nil {
+		layerImgCacheMu.Lock()
+		layerImgCache[layerImgCacheIdx] = layerImgCacheEntry{key: key, w: w, h: h, img: img}
+		layerImgCacheIdx = (layerImgCacheIdx + 1) % len(layerImgCache)
+		layerImgCacheMu.Unlock()
+	}
+	return img, err
+}
+
+// rasterizeLayer renders an offscreen vv:motion Layer command list to an RGBA image.
+// On macOS it renders via lock-free CoreGraphics + CoreText (safe inside and outside UI paint);
+// on other platforms it falls back to the pure-Go software rasterizer.
 func rasterizeLayer(absDir string, w, h int, cmds []DrawCmd) (*image.RGBA, error) {
 	if w <= 0 {
 		w = 1
@@ -24,24 +75,8 @@ func rasterizeLayer(absDir string, w, h int, cmds []DrawCmd) (*image.RGBA, error
 	if h <= 0 {
 		h = 1
 	}
-	if paintingActive.Load() == 0 {
-		tmp := &Project{Dir: absDir}
-		defer tmp.Close()
-		comp := render.Composition{
-			Width:       w,
-			Height:      h,
-			FPS:         60,
-			Frames:      1,
-			Transparent: true,
-			View: func(_ render.Frame) {
-				ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Draw(func(painter *ui.Painter, _ ui.Rect) {
-					tmp.execDrawCmdList(painter, cmds, 1.0, 1.0, ui.Identity)
-				})
-			},
-		}
-		if img, err := render.Still(comp, 0, render.Options{}); err == nil && img != nil {
-			return img, nil
-		}
+	if img, ok := cgRasterizeLayer(absDir, w, h, cmds); ok && img != nil {
+		return img, nil
 	}
 	img := image.NewRGBA(image.Rect(0, 0, w, h))
 	cpuExecDrawCmds(img, cmds, 0, 0, 1, 1, 1)

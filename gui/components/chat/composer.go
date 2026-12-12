@@ -29,7 +29,7 @@ type ComposerSnapshot struct {
 	HashRefs              []HashRefItem
 	Attachments           []AttachmentView
 	PastedSnippets        []PastedSnippet
-	QueuedPrompts         []string
+	QueuedPrompts         []QueuedPrompt
 	Telemetry             TelemetrySummary
 	LastTurnMs            int64
 	TelemetryOpen         bool
@@ -79,6 +79,7 @@ type PromptInputProps struct {
 	OnStepAutocomplete   func(delta, total int)
 	OnResetAutocomplete  func()
 	OnDismissMenu        func(draft string)
+	OnTriggerQueued      func(idx int)
 	OnRemoveQueued       func(idx int)
 	OnCancelEditing      func()
 	OnRemoveAttachment   func(idx int)
@@ -254,12 +255,39 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 						Label("chat-queued-prompts").
 						Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Padding(6, 10, 6, 10), style.Gap(4), style.Radius(10), style.Background(p.Side), style.BorderWidth(1), style.BorderColor(p.Line)).
 						Children(func() {
-							for qIdx, qText := range snap.QueuedPrompts {
+							for qIdx, qItem := range snap.QueuedPrompts {
 								i := qIdx
-								txt := strings.ReplaceAll(qText, "\n", " ")
+								it := qItem
+								txt := strings.TrimSpace(strings.ReplaceAll(it.Text, "\n", " "))
+								if txt == "" && len(it.AttachNames) > 0 {
+									txt = it.AttachNames[0]
+								}
+								if txt == "" && len(it.Attachments) > 0 {
+									txt = pickLoc(snap.Zh, fmt.Sprintf("%d 个附件", len(it.Attachments)), fmt.Sprintf("%d attachments", len(it.Attachments)))
+								}
+								clockCol := p.Muted
+								sendTone := design.CompactToneDefault
+								sendTip := pickLoc(snap.Zh, "立即发送", "Send now")
+								if it.Paused {
+									clockCol = p.WarnInk
+									sendTone = design.CompactToneAccent
+									sendTip = pickLoc(snap.Zh, "点击手动发送（重启恢复项默认不自动发）", "Click to send manually")
+								} else if snap.Working {
+									sendTip = pickLoc(snap.Zh, "中断当前轮并立即发送", "Interrupt current turn & send now")
+								}
 								myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
-									design.Icon("clock", 11, p.Muted)
+									design.Icon("clock", 11, clockCol)
+									if len(it.Attachments) > 0 {
+										design.Icon("attach", 11, p.Muted)
+									}
 									design.Ellipsis(txt, design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0))
+									if props.OnTriggerQueued != nil {
+										design.CompactIconButton("send", sendTip, sendTone, p).
+											Label(fmt.Sprintf("chat-queue-send-%d", i)).
+											OnClick(func() {
+												props.OnTriggerQueued(i)
+											})
+									}
 									design.CompactIconButton("close", locales.CommonCancel(), design.CompactToneDefault, p).
 										Label(fmt.Sprintf("chat-queue-remove-%d", i)).
 										OnClick(func() {

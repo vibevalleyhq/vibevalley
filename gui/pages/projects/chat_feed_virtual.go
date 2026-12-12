@@ -172,6 +172,9 @@ func buildChatFeedRows(
 			outCopied = opts.CopiedKeys[fmt.Sprintf("tool-out-copy:%d", ev.Seq)]
 			dur = opts.StepDurations[ev.Seq]
 			rowWorking = ev.Ok == nil && opts.Working
+		case protocol.SessionEventTypeRunError, protocol.SessionEventTypeRunEnd:
+			expanded = opts.ExpandedKeys[fmt.Sprintf("err-detail:%d", ev.Seq)]
+			dur = opts.StepDurations[ev.Seq]
 		default:
 			dur = opts.StepDurations[ev.Seq]
 		}

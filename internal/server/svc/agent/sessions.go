@@ -244,6 +244,15 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 	if s == nil {
 		return protocol.NewApiError(protocol.BizCodeSessionNotFound, "session not found")
 	}
+	a.mu.Lock()
+	live := a.liveRuntime
+	fake := a.fakeRuntime
+	rtID := NormalizeRuntimeAlias(s.Runtime)
+	rtSettings := a.runtimeSettings[rtID]
+	a.mu.Unlock()
+	if live != nil && fake == nil && live.HasActiveTurn(req.Id) {
+		return protocol.NewApiError(protocol.BizCodeSessionRefused, `runtimebridge: session "`+req.Id+`" already has active turn`)
+	}
 	maxSeq, err := a.sessionRepo.MaxEventSeq(ctx, req.Id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
@@ -296,13 +305,6 @@ func (a *Service) SessionSend(ctx context.Context, req protocol.SessionSendInput
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	a.notifySlices(ctx, protocol.SliceMaskSessions)
-
-	a.mu.Lock()
-	live := a.liveRuntime
-	fake := a.fakeRuntime
-	rtID := NormalizeRuntimeAlias(s.Runtime)
-	rtSettings := a.runtimeSettings[rtID]
-	a.mu.Unlock()
 
 	if live != nil && fake == nil {
 		extra, _ := a.sessionRepo.Extra(ctx, req.Id)

@@ -42,8 +42,8 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 	st.WithLock(func() {
 		st.Repos = []*pagesprojects.RepoEntry{{ID: "r1", Name: "demo", Path: t.TempDir()}}
 		st.ActiveRepoID = "r1"
-		st.ModelMenuOpen = true
 	})
+	st.ModelMenuSig.Set(true)
 	sh.Navigate(string(shell.RouteProjects))
 	st.Bump(sh)
 	tester.Frame()
@@ -54,10 +54,7 @@ func TestVV065AndVV066QuickSwitcherAndComposerLayerStack(t *testing.T) {
 		t.Fatalf("expected HandleEscape to dismiss chat-model-popover")
 	}
 	tester.Frame()
-	var stillOpen bool
-	st.WithLock(func() {
-		stillOpen = st.ModelMenuOpen
-	})
+	stillOpen := st.ModelMenuSig.Peek()
 	if stillOpen {
 		t.Fatalf("expected ModelMenuOpen=false after LayerStack.HandleEscape")
 	}

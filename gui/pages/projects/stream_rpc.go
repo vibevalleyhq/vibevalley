@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
@@ -89,18 +90,9 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *shell.Shell, repo *RepoEntry, t
 		}
 	}
 	targetKey := pg.sessionKeyForRepoSessionLocked(repo, sid)
-	var attachments []string
-	var attachNames []string
+	var attachments, attachNames []string
 	if consumeComposer {
-		srcA, srcN := pg.PendingAttachments, pg.PendingAttachNames
-		if pg.ActiveSessionUIKey != "" && pg.ActiveSessionUIKey != targetKey {
-			if ui := pg.SessionUI[targetKey]; ui != nil {
-				srcA, srcN = ui.PendingAttachments, ui.PendingAttachNames
-			} else {
-				srcA, srcN = nil, nil
-			}
-		}
-		attachments, attachNames = append([]string(nil), srcA...), append([]string(nil), srcN...)
+		attachments, attachNames = pg.readComposerAttachmentsForKeyLocked(targetKey)
 	}
 	if len(extraAttachments) > 0 {
 		attachments = append(attachments, extraAttachments...)
@@ -109,91 +101,41 @@ func (pg *Page) sendSessionPromptToSessionRPC(s *shell.Shell, repo *RepoEntry, t
 		pg.mu.Unlock()
 		return
 	}
+	effs := pg.stepTurnLocked(targetKey, TurnEvent{
+		Kind: TurnEvSubmitPrompt,
+		Prompt: chat.QueuedPrompt{
+			Text:        clean,
+			Attachments: attachments,
+			AttachNames: attachNames,
+		},
+	})
 	pg.mu.Unlock()
-
-	if sid == "" {
-		sid = pg.openWorkspaceSessionRPC(s, repo, "")
-		pg.mu.Lock()
-		targetKey = pg.sessionKeyForRepoSessionLocked(repo, sid)
-		pg.mu.Unlock()
-	}
-
-	req := protocol.SessionSendInput{Id: sid, Text: clean, SendKey: new(fmt.Sprintf("send-%d", time.Now().UnixNano()))}
-	if len(attachments) > 0 {
-		req.Attachments = &attachments
-	}
-	var ctxFiles []protocol.SessionContextFile
-	for _, part := range ExtractDraftParts(clean) {
-		if part.Kind == "file" && strings.TrimSpace(part.Label) != "" {
-			ctxFiles = append(ctxFiles, protocol.SessionContextFile{Path: strings.TrimSpace(part.Label)})
-		}
-	}
-	if len(ctxFiles) > 0 {
-		req.ContextFiles = &ctxFiles
-	}
-	clearComposerForTargetLocked := func() {
-		pg.clearComposerForTargetLocked(repo, sid, targetKey)
-	}
-	sendOK := true
-	stillActiveTarget := false
-	optID := ""
-	if s != nil && s.Bridge != nil {
-		optID = pushOptimisticUserMessage(pg, sid, *req.SendKey, clean, attachments)
-		pg.bump(s)
-		ctx, cancel := rpcTimeoutCtx()
-		defer cancel()
-		if _, err := s.Bridge.Call(ctx, protocol.EndpointSessionSend.Op(), req); err != nil {
-			sendOK = false
-			markOptimisticUserMessageFailed(pg, sid, optID, err.Error())
-			pg.mu.Lock()
-			pg.SessionStatusNotice = err.Error()
-			pg.SessionWorking[sid] = false
-			pg.mu.Unlock()
-		} else {
-			pg.mu.Lock()
-			pg.SessionWorking[sid] = true
-			if consumeComposer {
-				clearComposerForTargetLocked()
+	if !consumeComposer {
+		filtered := effs[:0]
+		for _, e := range effs {
+			if e.Kind != TurnEffClearComposer {
+				filtered = append(filtered, e)
 			}
-			stillActiveTarget = pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey
-			pg.mu.Unlock()
-			pg.loadSessionEventsRPC(s, sid)
-			pg.ensureStreamPoller(s, sid)
 		}
-	} else if consumeComposer {
-		pg.mu.Lock()
-		clearComposerForTargetLocked()
-		stillActiveTarget = pg.ActiveSessionUIKey == "" || pg.ActiveSessionUIKey == targetKey
-		pg.mu.Unlock()
+		effs = filtered
 	}
-	_ = attachNames
-	if sendOK && consumeComposer && stillActiveTarget {
-		pg.ChatDraft.Set("")
-		pg.schedulePersistProjectsState(s)
-	}
-	pg.bump(s)
+	pg.runTurnEffects(s, repo, sid, targetKey, effs, false)
 }
 
 func (pg *Page) stopSessionRPC(s *shell.Shell, sessionID string) {
-	if s == nil || s.Bridge == nil || sessionID == "" {
+	if sessionID == "" {
 		return
 	}
-	ctx, cancel := rpcTimeoutCtx()
-	defer cancel()
-	_, err := s.Bridge.Call(ctx, protocol.EndpointSessionStop.Op(), protocol.SessionStopInput{Id: sessionID})
+	sessKey := "sess:" + sessionID
 	pg.mu.Lock()
-	pg.SessionWorking[sessionID] = false
-	if err != nil {
-		pg.SessionStatusNotice = err.Error()
-	} else {
-		pg.SessionStatusNotice = locales.ProjectsStopRequested()
-	}
-	sameStream := pg.StreamSessionID == sessionID
+	targetRepo := pg.repoForSessionLocked(sessionID)
+	effs := pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvRequestStop})
 	pg.mu.Unlock()
-	if sameStream {
-		pg.stopStreamPoller()
+	if len(effs) == 0 {
+		pg.execStopSessionRPC(s, sessionID)
+		return
 	}
-	pg.bump(s)
+	pg.runTurnEffects(s, targetRepo, sessionID, sessKey, effs, false)
 }
 
 func sessionEventsSignature(events []protocol.SessionEvent) string {
@@ -279,7 +221,8 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	ended = sessionEndedByEvents(page.Events)
 	pg.mu.Lock()
 	firstLoad := pg.markSessionEventsLoadedLocked(sessionID)
-	wasWorking := pg.SessionWorking[sessionID]
+	sessKey := "sess:" + sessionID
+	wasWorking := pg.isSessionBusyLocked(sessionID)
 	existing := pg.SessionEvents[sessionID]
 	prevSig := sessionEventsSignature(existing)
 	var candidateEvents []protocol.SessionEvent
@@ -317,27 +260,11 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 		finalSig = nextSig
 	}
 	justSettled := ended && (wasWorking || (changed && !firstLoad))
-	var nextQueued string
+	var settleEffs []TurnEffect
 	var targetRepo *RepoEntry
 	if ended {
-		pg.SessionWorking[sessionID] = false
-		sessKey := "sess:" + sessionID
-		activeKey := pg.ActiveSessionUIKey
-		if activeKey == "" {
-			activeKey = pg.activeSessionKeyLocked()
-		}
-		if activeKey == sessKey && len(pg.QueuedPrompts) > 0 {
-			nextQueued = pg.QueuedPrompts[0]
-			pg.QueuedPrompts = pg.QueuedPrompts[1:]
-			if ui := pg.SessionUI[sessKey]; ui != nil {
-				ui.QueuedPrompts = append([]string(nil), pg.QueuedPrompts...)
-			}
-			targetRepo = pg.repoForSessionLocked(sessionID)
-		} else if ui := pg.SessionUI[sessKey]; ui != nil && len(ui.QueuedPrompts) > 0 {
-			nextQueued = ui.QueuedPrompts[0]
-			ui.QueuedPrompts = ui.QueuedPrompts[1:]
-			targetRepo = pg.repoForSessionLocked(sessionID)
-		}
+		targetRepo = pg.repoForSessionLocked(sessionID)
+		settleEffs = pg.stepTurnLocked(sessKey, TurnEvent{Kind: TurnEvTurnSettled})
 	}
 	pg.mu.Unlock()
 	if changed && finalSig != "" {
@@ -345,6 +272,16 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 		pg.mu.Lock()
 		if sessionEventsSignature(pg.SessionEvents[sessionID]) == finalSig {
 			pg.storeSessionDerivedLocked(sessionID, derived)
+			if !ended {
+				curFacts := pg.turnFactsLocked(sessKey)
+				_ = pg.stepTurnLocked(sessKey, TurnEvent{
+					Kind:        TurnEvSyncServerFacts,
+					EventWork:   derived.eventWorking,
+					LiveActive:  curFacts.LiveActive,
+					HasEvents:   len(finalEvents) > 0,
+					GatePending: curFacts.GatePending,
+				})
+			}
 		}
 		pg.mu.Unlock()
 	}
@@ -352,17 +289,21 @@ func (pg *Page) fetchSessionEventsAndWake(s *shell.Shell, sessionID string) (end
 	if justSettled || (changed && !firstLoad) {
 		pg.notifySessionEventsSettled(s, sessionID, page.Events, justSettled)
 	}
-	if nextQueued != "" && targetRepo != nil {
-		pg.runBackgroundTask("chat-queue-drain-"+sessionID, func(context.Context) {
-			pg.sendSessionPromptToSessionRPC(s, targetRepo, sessionID, nextQueued, nil, false)
-		})
+	drainedQueue := false
+	if len(settleEffs) > 0 {
+		for _, e := range settleEffs {
+			if e.Kind == TurnEffSendRPC {
+				drainedQueue = true
+			}
+		}
+		pg.runTurnEffects(s, targetRepo, sessionID, sessKey, settleEffs, true)
 	}
 	if changed || justSettled || firstLoad {
 		mask := DomainFeed
 		if ended && wasWorking {
 			mask |= DomainNav
 		}
-		if nextQueued != "" {
+		if drainedQueue {
 			mask |= DomainComposer
 		}
 		pg.wakeDomainsFromBackground(s, mask)
@@ -439,7 +380,11 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 				consecutiveErrors++
 				if consecutiveErrors >= 5 {
 					pg.mu.Lock()
-					pg.SessionWorking[sessionID] = false
+					f := pg.turnFactsLocked("sess:" + sessionID)
+					f.LiveActive = false
+					f.EventWorking = false
+					pg.ensureTurnFactsMapLocked()
+					pg.TurnFacts["sess:"+sessionID] = f
 					pg.mu.Unlock()
 					pg.wakeDomainsFromBackground(s, DomainFeed|DomainNav)
 					return true
@@ -452,10 +397,12 @@ func (pg *Page) ensureStreamPoller(s *shell.Shell, sessionID string) {
 			if sessSlice.Seq != startSeq {
 				for _, sv := range sessSlice.Sessions {
 					if sv.Id == sessionID && sv.Phase.Tag != protocol.PhaseKindWorking {
-						pg.mu.Lock()
-						pg.SessionWorking[sessionID] = false
-						pg.mu.Unlock()
 						_, _ = pg.fetchSessionEventsAndWake(s, sessionID)
+						pg.mu.Lock()
+						tRepo := pg.repoForSessionLocked(sessionID)
+						sEffs := pg.stepTurnLocked("sess:"+sessionID, TurnEvent{Kind: TurnEvTurnSettled})
+						pg.mu.Unlock()
+						pg.runTurnEffects(s, tRepo, sessionID, "sess:"+sessionID, sEffs, true)
 						return true
 					}
 				}

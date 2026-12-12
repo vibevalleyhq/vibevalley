@@ -55,9 +55,7 @@ func (p *Project) RenderStill(tSecs float64, width, height int) (*image.RGBA, er
 	// Pre-evaluate reactive JS frame outside mygo/ui's render lock so Target.load(layer)
 	// and Layer.pixels() can safely use full-fidelity GPU render.Still without deadlocking.
 	if p.reactiveRT != nil {
-		if frame, fErr := p.evalReactiveFrame(tSecs, false); fErr == nil && frame != nil {
-			p.precompositeReactiveFrame(frame, max(16, width), max(16, height))
-		}
+		_, _ = p.evalReactiveFrame(tSecs, false)
 	}
 	fps := nonZero(p.Stage.FPS, 60)
 	comp := render.Composition{
@@ -128,6 +126,9 @@ func (p *Project) ExportVideo(ctx context.Context, outPath string, opts ExportOp
 		}
 	}
 
+	pipe := p.startParallelExportPipeline(ctx, startSecs, fps, totalFrames)
+	defer pipe.close()
+
 	comp := render.Composition{
 		Width:  w,
 		Height: h,
@@ -140,9 +141,17 @@ func (p *Project) ExportVideo(ctx context.Context, outPath string, opts ExportOp
 					Start:  audioOffset,
 				})
 			}
-			ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Draw(func(painter *ui.Painter, r ui.Rect) {
-				tNow := startSecs + float64(f.Index())/fps
-				p.Paint(painter, r, tNow)
+			ui.Dynamic(func() {
+				idx := f.Index()
+				tNow := startSecs + float64(idx)/fps
+				preFrame := pipe.take(idx)
+				ui.Box().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Height(mygostyle.Fill)).Draw(func(painter *ui.Painter, r ui.Rect) {
+					if preFrame != nil {
+						p.paintReactiveFrame(painter, r, preFrame, tNow)
+						return
+					}
+					p.Paint(painter, r, tNow)
+				})
 			})
 		},
 	}

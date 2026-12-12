@@ -95,6 +95,7 @@ type TexSpec struct {
 // GeoSpec describes procedural 3D geometry.
 type GeoSpec struct {
 	ID     int        `json:"id,omitempty"`
+	Key    string     `json:"key,omitempty"`
 	Kind   string     `json:"kind"` // "plane"|"circle"|"box"|"cylinder"|"sphere"|"torus"|"tube"|"extrude"
 	Params [4]float64 `json:"params,omitempty"`
 	Points []float64  `json:"points,omitempty"`
@@ -144,6 +145,7 @@ type SkySpec struct {
 
 // DustSpec describes 3D floating dust particles.
 type DustSpec struct {
+	Key        string     `json:"key,omitempty"`
 	ColorRGB   [3]float64 `json:"colorRGB"`
 	Alpha      float64    `json:"alpha"`
 	PixelRatio float64    `json:"pixelRatio"`
@@ -153,6 +155,7 @@ type DustSpec struct {
 
 // InstancesSpec describes GPU-instanced transforms and colors.
 type InstancesSpec struct {
+	Key      string    `json:"key,omitempty"`
 	Count    int       `json:"count"`
 	Matrices []float64 `json:"matrices,omitempty"`
 	Colors   []float64 `json:"colors,omitempty"`

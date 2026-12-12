@@ -382,6 +382,9 @@ func (pg *Page) addProviderConnection(s *shell.Shell, adapter protocol.ProviderC
 	ex.providerNotice = ""
 	pg.extraMu.Unlock()
 	flushWrites(writes)
+	if ex.expandedProviderID != nil {
+		ex.expandedProviderID.Set(id)
+	}
 	ex.providerDirtySig.Set(true)
 	if s != nil {
 		s.Bump()
@@ -401,10 +404,10 @@ func (pg *Page) removeProviderConnection(s *shell.Shell, id string) {
 	delete(ex.providerRemovingKeys, id)
 	ex.providerNotice = ""
 	pg.extraMu.Unlock()
-	ex.providerDirtySig.Set(true)
-	if s != nil {
-		s.Bump()
+	if ex.expandedProviderID != nil && ex.expandedProviderID.Peek() == id {
+		ex.expandedProviderID.Set("")
 	}
+	pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
 }
 
 func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
@@ -431,6 +434,7 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 		NameDrafts:    func(id string) *myui.Signal[string] { return pg.fieldSig("prov:name:" + id) },
 		EnabledDrafts: func(id string) *myui.Signal[bool] { return pg.flagSig("prov:en:" + id) },
 		AddOpen:       ex.providerAddOpen,
+		ExpandedID:    ex.expandedProviderID,
 		RemovingKeys:  removing,
 		VerifyingID:   ex.providerVerifyingID,
 		Dirty:         dirty,
@@ -453,10 +457,22 @@ func (pg *Page) renderProvidersPanel(s *shell.Shell, p design.Palette) {
 			ex.providerDirtySig.Set(true)
 			s.Bump()
 		},
-		OnVerify: func(id string) { pg.verifyProviderConn(s, id) },
-		OnSave:   func() { pg.saveProviders(s, nil) },
-		OnUndo:   func() { pg.undoProviders(s) },
-		OnFix:    func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
+		OnToggleEnabled: func(_ string, _ bool) {
+			pg.saveProviders(s, func() { pg.flashAutosave(s, "") })
+		},
+		OnVerify: func(id string) {
+			if pg.isTabDirty("providers") {
+				pg.saveProviders(s, func() {
+					pg.verifyProviderConn(s, id)
+					pg.flashAutosave(s, "")
+				})
+				return
+			}
+			pg.verifyProviderConn(s, id)
+		},
+		OnSave: func() { pg.saveProviders(s, func() { pg.flashAutosave(s, "") }) },
+		OnUndo: func() { pg.undoProviders(s) },
+		OnFix:  func(tab string, _ protocol.Missing) { pg.requestSelectTab(s, tab) },
 	}
 	pg.extraMu.Unlock()
 

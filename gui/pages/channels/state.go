@@ -194,11 +194,9 @@ type channelComposerExtra struct {
 	threadRootMsg        *protocol.ChatMessage
 	threadReplyDraft     *myui.Signal[string]
 	threadReplies        map[string][]LocalChatMessage
-	emojiPickerOpen      bool
 	emojiPickerSig       *myui.Signal[bool]
 	emojiPickerMsgID     protocol.MessageId
 	emojiSearchQuery     *myui.Signal[string]
-	quickSwitcherOpen    bool
 	quickSwitcherOpenSig *myui.Signal[bool]
 	quickSwitchQuery     *myui.Signal[string]
 	pickedNames          []PickedChannelName
@@ -211,7 +209,6 @@ type channelComposerExtra struct {
 	quickReactMsgID        protocol.MessageId
 	moreMenuMsgID          protocol.MessageId
 	replyingMsg            *protocol.ChatMessage
-	composerFocused        bool
 	composerFocusedSig     *myui.Signal[bool]
 	scrollState            *myui.ScrollState
 	lastScrollChannel      string
@@ -458,10 +455,8 @@ func (pg *Page) PendingNoteCardID() string {
 
 // QuickSwitcherOpen reports whether the QuickSwitcher modal is open.
 func (pg *Page) QuickSwitcherOpen() bool {
-	ex := pg.getExtra()
-	pg.extraMu.Lock()
-	defer pg.extraMu.Unlock()
-	return ex.quickSwitcherOpen
+	sig := pg.getExtra().quickSwitcherOpenSig
+	return sig != nil && sig.Peek()
 }
 
 // QuickSwitcherOpenSig returns the reactive signal controlling QuickSwitcher visibility.

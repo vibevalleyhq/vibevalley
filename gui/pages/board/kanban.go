@@ -282,11 +282,12 @@ func (pg *Page) buildBoardKanbanLaneRows(
 	pulse := ext.pulseFilter
 	look := ps.look
 	showOlder := ps.showOlderClosed[colStatus]
-	pointerDragActive := ex.pointerDragActive
-	pointerDragID := ex.pointerDragID
-	hoverLane := ex.hoverLane
-	hoverBeforeID := ex.hoverBeforeID
 	pg.extraMu.Unlock()
+
+	pointerDragActive := snap.drag.Pointer && snap.drag.Phase != DragIdle
+	pointerDragID := snap.drag.IssueID
+	hoverLane := snap.drag.HoverStatus
+	hoverBeforeID := snap.drag.HoverBeforeID
 
 	effectiveFiltered = applyDisplayFilters(effectiveFiltered, cfg, pulse, time.Now().UnixMilli())
 	effectiveFiltered = applyBoardLookFiltersAndOrder(effectiveFiltered, look)

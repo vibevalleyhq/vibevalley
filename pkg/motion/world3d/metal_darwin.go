@@ -15,6 +15,7 @@ import (
 
 	"github.com/ebitengine/purego"
 	"github.com/ebitengine/purego/objc"
+	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -117,9 +118,21 @@ type s3dGPUTex struct {
 	linear objc.ID
 }
 
+type s3dGPUInstBuf struct {
+	tr   objc.ID
+	col  objc.ID
+	hasC bool
+	cnt  int
+}
+
 type s3dEnvKey struct {
 	preset int
 	sigma  uint64
+}
+
+type s3dReadbackSlot struct {
+	img *image.RGBA
+	bm  *ui.Bitmap
 }
 
 type s3dTargetSet struct {
@@ -132,6 +145,8 @@ type s3dTargetSet struct {
 	bright  objc.ID
 	bloomH  [5]objc.ID
 	bloomV  [5]objc.ID
+	slotIdx int
+	slots   [4]s3dReadbackSlot
 }
 
 type s3dMetalEngine struct {
@@ -151,6 +166,7 @@ type s3dMetalEngine struct {
 	computePipes  map[string]objc.ID
 	envs          map[s3dEnvKey]objc.ID
 	meshes        map[uint64]*s3dGPUMesh
+	instBufs      map[uint64]s3dGPUInstBuf
 	textures      map[uint64]*s3dGPUTex
 	spriteMesh    *s3dGPUMesh
 	skyMesh       *s3dGPUMesh
