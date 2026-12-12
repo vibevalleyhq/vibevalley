@@ -102,6 +102,7 @@ type noteBacklinkKind string
 const (
 	noteBacklinkIssue   noteBacklinkKind = "issue"
 	noteBacklinkSession noteBacklinkKind = "session"
+	noteBacklinkNote    noteBacklinkKind = "note"
 )
 
 type noteBacklinkItem struct {
@@ -166,6 +167,24 @@ type notesUXState struct {
 	PresentMode       bool
 	PresentSlideIdx   int
 	CoverFocalY       float32
+
+	// Inline comments, live selection presence & right review rail state
+	BlockBounds        *bizblock.BlockBoundsRegistry
+	RailTab            bizblock.CommentRailTab
+	CommentsByNote     map[string][]protocol.NoteCommentThread
+	RemotePresences    map[string][]protocol.NotePresence
+	ServerSuggestions  map[string][]protocol.Suggestion
+	ActiveCommentID    string
+	ActiveSuggestionID string
+	CommentDraft       *bizblock.PendingCommentDraft
+	CommentDraftText   *myui.Signal[string]
+	CommentReplyText   *myui.Signal[string]
+	CaretOffsetByBlock map[string]int
+	NextCommentSeq     int
+	LastSelPresenceMs  int64
+	LastSelBlockID     string
+	LastSelStart       uint32
+	LastSelEnd         uint32
 }
 
 // Page owns all desktop Notes workbench UI state, async RPC tasks, and cross-page callbacks.
@@ -638,6 +657,27 @@ func (st *Page) uxLocked() *notesUXState {
 	}
 	if st.ux.RenameDraft == nil {
 		st.ux.RenameDraft = myui.NewSignal("")
+	}
+	if st.ux.BlockBounds == nil {
+		st.ux.BlockBounds = bizblock.NewBlockBoundsRegistry()
+	}
+	if st.ux.CommentsByNote == nil {
+		st.ux.CommentsByNote = make(map[string][]protocol.NoteCommentThread)
+	}
+	if st.ux.RemotePresences == nil {
+		st.ux.RemotePresences = make(map[string][]protocol.NotePresence)
+	}
+	if st.ux.ServerSuggestions == nil {
+		st.ux.ServerSuggestions = make(map[string][]protocol.Suggestion)
+	}
+	if st.ux.CommentDraftText == nil {
+		st.ux.CommentDraftText = myui.NewSignal("")
+	}
+	if st.ux.CommentReplyText == nil {
+		st.ux.CommentReplyText = myui.NewSignal("")
+	}
+	if st.ux.CaretOffsetByBlock == nil {
+		st.ux.CaretOffsetByBlock = make(map[string]int)
 	}
 	return st.ux
 }

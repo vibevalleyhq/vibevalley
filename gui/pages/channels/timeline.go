@@ -525,43 +525,6 @@ func (pg *Page) renderChannelTimelinePane(s *shell.Shell, p design.Palette) {
 		})
 }
 
-func (pg *Page) applyPendingTimelineAnchor(
-	ex *channelComposerExtra,
-	list *myui.ListElement[chanTimelineRow, string],
-	rows []chanTimelineRow,
-) {
-	if list == nil || len(rows) == 0 {
-		return
-	}
-	pg.extraMu.Lock()
-	ux := getChannelUXLocked(ex)
-	anchorKey := ux.pendingAnchorKey
-	anchorCh := ux.pendingAnchorChannel
-	if anchorKey == "" {
-		pg.extraMu.Unlock()
-		return
-	}
-	firstMsgIdx := 0
-	if rows[0].kind == chanRowLoadEarlier {
-		firstMsgIdx = 1
-	}
-	anchorIdx := -1
-	for i, row := range rows {
-		if row.key == anchorKey {
-			anchorIdx = i
-			break
-		}
-	}
-	if anchorIdx > firstMsgIdx && (anchorCh == "" || rows[0].activeID == anchorCh) {
-		ux.pendingAnchorKey = ""
-		ux.pendingAnchorChannel = ""
-		pg.extraMu.Unlock()
-		list.ScrollTo(anchorIdx, style.Start)
-		return
-	}
-	pg.extraMu.Unlock()
-}
-
 func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *channelComposerExtra, tl TimelineSnapshot) {
 	activeCh := tl.ActiveCh
 	activeID := tl.ActiveID
@@ -635,6 +598,8 @@ func (pg *Page) renderChannelHeaderBar(s *shell.Shell, p design.Palette, ex *cha
 				design.Text(tb.label, design.RoleMuted, p, style.TextColor(fg), style.SingleLine(true))
 			})
 		}
+
+		pg.renderChannelResidentAgentChip(s, p, ex, activeCh, activeID)
 
 		design.IconButton("record", locales.ChannelsVoiceMode(), s.Voice.Snapshot().Active, p).OnClick(func() {
 			if s.Voice.Snapshot().Active {

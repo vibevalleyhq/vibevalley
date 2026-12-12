@@ -13,6 +13,7 @@ type SchemaTable uint8
 const (
 	TableAttachment SchemaTable = iota
 	TableChannel
+	TableChannelAgentBinding
 	TableChannelMention
 	TableChannelMessage
 	TableChannelParticipant
@@ -32,6 +33,7 @@ const (
 	TableNote
 	TableNoteChange
 	TableNoteCollab
+	TableNoteComment
 	TableNoteSuggestion
 	TableNoteVersion
 	TablePull
@@ -48,6 +50,7 @@ const (
 var AllSchemaTables = []SchemaTable{
 	TableAttachment,
 	TableChannel,
+	TableChannelAgentBinding,
 	TableChannelMention,
 	TableChannelMessage,
 	TableChannelParticipant,
@@ -67,6 +70,7 @@ var AllSchemaTables = []SchemaTable{
 	TableNote,
 	TableNoteChange,
 	TableNoteCollab,
+	TableNoteComment,
 	TableNoteSuggestion,
 	TableNoteVersion,
 	TablePull,
@@ -86,6 +90,8 @@ func (t SchemaTable) TableName() string {
 		return "attachment"
 	case TableChannel:
 		return "channel"
+	case TableChannelAgentBinding:
+		return "channel_agent_binding"
 	case TableChannelMention:
 		return "channel_mention"
 	case TableChannelMessage:
@@ -124,6 +130,8 @@ func (t SchemaTable) TableName() string {
 		return "note_change"
 	case TableNoteCollab:
 		return "note_collab"
+	case TableNoteComment:
+		return "note_comment"
 	case TableNoteSuggestion:
 		return "note_suggestion"
 	case TableNoteVersion:
@@ -205,6 +213,10 @@ var (
 			"reply_count", "created_at", "name", "description", "repo", "parent_id",
 			"revision", "category", "position", "archived_at", "notify",
 		},
+	}
+	tblChannelAgentBinding = db.ExpectedTable{
+		Name:    "channel_agent_binding",
+		Columns: []string{"channel_id", "agent_id", "resident_session_id", "updated_at"},
 	}
 	tblChannelMention = db.ExpectedTable{
 		Name:    "channel_mention",
@@ -323,6 +335,15 @@ var (
 	tblNoteCollab = db.ExpectedTable{
 		Name:    "note_collab",
 		Columns: []string{"note_id", "snapshot", "updated_at"},
+	}
+	tblNoteComment = db.ExpectedTable{
+		Name: "note_comment",
+		Columns: []string{
+			"id", "note_id", "parent_id", "block_id", "quote",
+			"cursor_start", "cursor_end", "start_offset", "end_offset",
+			"author_id", "author_name", "author_kind", "body", "mentions_json",
+			"status", "created_at", "updated_at", "resolved_at", "resolved_by",
+		},
 	}
 	tblNoteSuggestion = db.ExpectedTable{
 		Name: "note_suggestion",
@@ -465,6 +486,7 @@ var businessTableDefs = []db.ExpectedTable{
 	tblAppUser,
 	tblAttachment,
 	tblChannel,
+	tblChannelAgentBinding,
 	tblChannelMention,
 	tblChannelMessage,
 	tblChannelParticipant,
@@ -486,6 +508,7 @@ var businessTableDefs = []db.ExpectedTable{
 	tblNote,
 	tblNoteChange,
 	tblNoteCollab,
+	tblNoteComment,
 	tblNoteSuggestion,
 	tblNoteVersion,
 	tblPull,

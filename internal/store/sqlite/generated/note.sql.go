@@ -49,6 +49,21 @@ func (q *Queries) NoteDeleteChangeByKey(ctx context.Context, arg NoteDeleteChang
 	return result.RowsAffected()
 }
 
+const noteDeleteCommentThread = `-- name: NoteDeleteCommentThread :exec
+DELETE FROM note_comment
+WHERE note_id = ? AND (id = ?2 OR parent_id = ?2)
+`
+
+type NoteDeleteCommentThreadParams struct {
+	NoteID    string
+	CommentID string
+}
+
+func (q *Queries) NoteDeleteCommentThread(ctx context.Context, arg NoteDeleteCommentThreadParams) error {
+	_, err := q.db.ExecContext(ctx, noteDeleteCommentThread, arg.NoteID, arg.CommentID)
+	return err
+}
+
 const noteGet = `-- name: NoteGet :one
 SELECT id, title, note_type, parent_id, sort_order, in_tree, preview_json,
        by_id, by_name, version, seq, human_touched_paths, created_at, updated_at
@@ -91,6 +106,43 @@ func (q *Queries) NoteGetCollabSnapshot(ctx context.Context, noteID string) ([]b
 	var snapshot []byte
 	err := row.Scan(&snapshot)
 	return snapshot, err
+}
+
+const noteGetComment = `-- name: NoteGetComment :one
+SELECT id, note_id, parent_id, block_id, quote,
+       cursor_start, cursor_end, start_offset, end_offset,
+       author_id, author_name, author_kind, body, mentions_json,
+       status, created_at, updated_at, resolved_at, resolved_by
+FROM note_comment
+WHERE id = ?
+LIMIT 1
+`
+
+func (q *Queries) NoteGetComment(ctx context.Context, id string) (NoteComment, error) {
+	row := q.db.QueryRowContext(ctx, noteGetComment, id)
+	var i NoteComment
+	err := row.Scan(
+		&i.ID,
+		&i.NoteID,
+		&i.ParentID,
+		&i.BlockID,
+		&i.Quote,
+		&i.CursorStart,
+		&i.CursorEnd,
+		&i.StartOffset,
+		&i.EndOffset,
+		&i.AuthorID,
+		&i.AuthorName,
+		&i.AuthorKind,
+		&i.Body,
+		&i.MentionsJson,
+		&i.Status,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.ResolvedAt,
+		&i.ResolvedBy,
+	)
+	return i, err
 }
 
 const noteGetHumanTouchedPaths = `-- name: NoteGetHumanTouchedPaths :one
@@ -209,6 +261,63 @@ func (q *Queries) NoteInsert(ctx context.Context, arg NoteInsertParams) error {
 		arg.HumanTouchedPaths,
 		arg.CreatedAt,
 		arg.UpdatedAt,
+	)
+	return err
+}
+
+const noteInsertComment = `-- name: NoteInsertComment :exec
+INSERT INTO note_comment (
+    id, note_id, parent_id, block_id, quote,
+    cursor_start, cursor_end, start_offset, end_offset,
+    author_id, author_name, author_kind, body, mentions_json,
+    status, created_at, updated_at, resolved_at, resolved_by
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type NoteInsertCommentParams struct {
+	ID           string
+	NoteID       string
+	ParentID     sql.NullString
+	BlockID      string
+	Quote        string
+	CursorStart  sql.NullString
+	CursorEnd    sql.NullString
+	StartOffset  int64
+	EndOffset    int64
+	AuthorID     string
+	AuthorName   string
+	AuthorKind   string
+	Body         string
+	MentionsJson string
+	Status       string
+	CreatedAt    int64
+	UpdatedAt    int64
+	ResolvedAt   sql.NullInt64
+	ResolvedBy   sql.NullString
+}
+
+func (q *Queries) NoteInsertComment(ctx context.Context, arg NoteInsertCommentParams) error {
+	_, err := q.db.ExecContext(ctx, noteInsertComment,
+		arg.ID,
+		arg.NoteID,
+		arg.ParentID,
+		arg.BlockID,
+		arg.Quote,
+		arg.CursorStart,
+		arg.CursorEnd,
+		arg.StartOffset,
+		arg.EndOffset,
+		arg.AuthorID,
+		arg.AuthorName,
+		arg.AuthorKind,
+		arg.Body,
+		arg.MentionsJson,
+		arg.Status,
+		arg.CreatedAt,
+		arg.UpdatedAt,
+		arg.ResolvedAt,
+		arg.ResolvedBy,
 	)
 	return err
 }
@@ -525,6 +634,65 @@ func (q *Queries) NoteListCollabSnapshots(ctx context.Context, limit int64) ([]N
 	for rows.Next() {
 		var i NoteCollab
 		if err := rows.Scan(&i.NoteID, &i.Snapshot, &i.UpdatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const noteListComments = `-- name: NoteListComments :many
+SELECT id, note_id, parent_id, block_id, quote,
+       cursor_start, cursor_end, start_offset, end_offset,
+       author_id, author_name, author_kind, body, mentions_json,
+       status, created_at, updated_at, resolved_at, resolved_by
+FROM note_comment
+WHERE note_id = ?
+ORDER BY created_at ASC, id ASC
+LIMIT ?
+`
+
+type NoteListCommentsParams struct {
+	NoteID string
+	Limit  int64
+}
+
+func (q *Queries) NoteListComments(ctx context.Context, arg NoteListCommentsParams) ([]NoteComment, error) {
+	rows, err := q.db.QueryContext(ctx, noteListComments, arg.NoteID, arg.Limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []NoteComment{}
+	for rows.Next() {
+		var i NoteComment
+		if err := rows.Scan(
+			&i.ID,
+			&i.NoteID,
+			&i.ParentID,
+			&i.BlockID,
+			&i.Quote,
+			&i.CursorStart,
+			&i.CursorEnd,
+			&i.StartOffset,
+			&i.EndOffset,
+			&i.AuthorID,
+			&i.AuthorName,
+			&i.AuthorKind,
+			&i.Body,
+			&i.MentionsJson,
+			&i.Status,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ResolvedAt,
+			&i.ResolvedBy,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -979,6 +1147,33 @@ func (q *Queries) NoteResolveSuggestion(ctx context.Context, arg NoteResolveSugg
 	return err
 }
 
+const noteSetCommentStatus = `-- name: NoteSetCommentStatus :exec
+UPDATE note_comment
+SET status = ?, updated_at = ?, resolved_at = ?, resolved_by = ?
+WHERE id = ? AND note_id = ?
+`
+
+type NoteSetCommentStatusParams struct {
+	Status     string
+	UpdatedAt  int64
+	ResolvedAt sql.NullInt64
+	ResolvedBy sql.NullString
+	ID         string
+	NoteID     string
+}
+
+func (q *Queries) NoteSetCommentStatus(ctx context.Context, arg NoteSetCommentStatusParams) error {
+	_, err := q.db.ExecContext(ctx, noteSetCommentStatus,
+		arg.Status,
+		arg.UpdatedAt,
+		arg.ResolvedAt,
+		arg.ResolvedBy,
+		arg.ID,
+		arg.NoteID,
+	)
+	return err
+}
+
 const noteSetHumanTouchedPaths = `-- name: NoteSetHumanTouchedPaths :exec
 UPDATE note
 SET human_touched_paths = ?
@@ -1100,6 +1295,23 @@ type NoteSetVersionParams struct {
 
 func (q *Queries) NoteSetVersion(ctx context.Context, arg NoteSetVersionParams) error {
 	_, err := q.db.ExecContext(ctx, noteSetVersion, arg.Version, arg.UpdatedAt, arg.ID)
+	return err
+}
+
+const noteTouchCommentUpdated = `-- name: NoteTouchCommentUpdated :exec
+UPDATE note_comment
+SET updated_at = ?
+WHERE id = ? AND note_id = ?
+`
+
+type NoteTouchCommentUpdatedParams struct {
+	UpdatedAt int64
+	ID        string
+	NoteID    string
+}
+
+func (q *Queries) NoteTouchCommentUpdated(ctx context.Context, arg NoteTouchCommentUpdatedParams) error {
+	_, err := q.db.ExecContext(ctx, noteTouchCommentUpdated, arg.UpdatedAt, arg.ID, arg.NoteID)
 	return err
 }
 

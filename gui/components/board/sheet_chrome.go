@@ -53,7 +53,7 @@ func IssueSheet(p design.Palette, props IssueSheetProps) {
 	root.Children(func() {
 		design.ScrollContainer(p, func() {
 			myui.Column().Label("issue-scroll").Style(
-				style.Width(style.Percent(100)), style.MaxWidth(896), style.AlignSelf(style.Center), style.MinWidth(0),
+				style.Width(style.Percent(100)), style.MaxWidth(760), style.AlignSelf(style.Center), style.MinWidth(0),
 				style.Dynamic(func() style.Attr {
 					if wideMemo.Get() {
 						return sheetPadWide

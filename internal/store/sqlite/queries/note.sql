@@ -220,3 +220,45 @@ LIMIT CAST(sqlc.arg('batch_limit') AS INTEGER);
 -- name: NoteDeleteChangeByKey :execrows
 DELETE FROM note_change
 WHERE note_id = ? AND seq = ?;
+
+-- name: NoteInsertComment :exec
+INSERT INTO note_comment (
+    id, note_id, parent_id, block_id, quote,
+    cursor_start, cursor_end, start_offset, end_offset,
+    author_id, author_name, author_kind, body, mentions_json,
+    status, created_at, updated_at, resolved_at, resolved_by
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+
+-- name: NoteGetComment :one
+SELECT id, note_id, parent_id, block_id, quote,
+       cursor_start, cursor_end, start_offset, end_offset,
+       author_id, author_name, author_kind, body, mentions_json,
+       status, created_at, updated_at, resolved_at, resolved_by
+FROM note_comment
+WHERE id = ?
+LIMIT 1;
+
+-- name: NoteListComments :many
+SELECT id, note_id, parent_id, block_id, quote,
+       cursor_start, cursor_end, start_offset, end_offset,
+       author_id, author_name, author_kind, body, mentions_json,
+       status, created_at, updated_at, resolved_at, resolved_by
+FROM note_comment
+WHERE note_id = ?
+ORDER BY created_at ASC, id ASC
+LIMIT ?;
+
+-- name: NoteSetCommentStatus :exec
+UPDATE note_comment
+SET status = ?, updated_at = ?, resolved_at = ?, resolved_by = ?
+WHERE id = ? AND note_id = ?;
+
+-- name: NoteTouchCommentUpdated :exec
+UPDATE note_comment
+SET updated_at = ?
+WHERE id = ? AND note_id = ?;
+
+-- name: NoteDeleteCommentThread :exec
+DELETE FROM note_comment
+WHERE note_id = ? AND (id = sqlc.arg('comment_id') OR parent_id = sqlc.arg('comment_id'));

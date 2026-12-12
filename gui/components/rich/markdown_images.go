@@ -589,3 +589,41 @@ func renderMissingImageBadge(p design.Palette, alt, raw string) {
 		}
 	})
 }
+
+// RenderBlockImagePreview renders a decoded local image via rich's bounded background image cache
+// when rawURL resolves to a readable local file; returns false when callers should render a fallback.
+func RenderBlockImagePreview(p design.Palette, rawURL, alt, baseDir string, maxWidth float32) bool {
+	resolved := ResolveMarkdownImageSrc(rawURL, baseDir)
+	if resolved.Kind != ResolvedImageLocalFile {
+		return false
+	}
+	if maxWidth <= 0 {
+		maxWidth = 620
+	}
+	key := localImgCacheKey{rawSrc: resolved.Path, baseDir: strings.TrimSpace(baseDir)}
+	if entry, ok := getLocalImgCache().Get(key); ok {
+		if entry.status != localImgReady || entry.src == nil {
+			return false
+		}
+		renderResolvedLocalImageEntry(p, alt, resolved.Path, entry, nil, nil, nil, maxWidth)
+		return true
+	}
+	imgSig := myui.NewSignal(0)
+	uiCtx := currentUIContextSafe()
+	enqueueLocalImageLoad(key, func() {
+		if uiCtx != nil {
+			uiCtx.Post(func() {
+				imgSig.Update(func(v int) int { return v + 1 })
+			})
+		}
+	})
+	myui.Dynamic(func() {
+		_ = imgSig.Get()
+		if entry, ok := getLocalImgCache().Get(key); ok && entry.status == localImgReady && entry.src != nil {
+			renderResolvedLocalImageEntry(p, alt, resolved.Path, entry, nil, nil, nil, maxWidth)
+			return
+		}
+		renderLocalImagePlaceholder(p, alt)
+	})
+	return true
+}

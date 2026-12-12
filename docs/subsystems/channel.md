@@ -14,10 +14,11 @@
 
 | 位置 | 职责 |
 |---|---|
-| `internal/server/domains/channel.go` | `Channel` 核心服务、受众与环路刹车 |
-| `internal/server/domains/connector*.go` | 外部 IM 连接器（入站同事务写游标，重启续发 `pending` 分片） |
-| `internal/store/channel.go`、`internal/store/outbox.go` | 双后端持久查询与投递队列 |
-| `internal/core/channel*.go` | 消息合并与侧栏排序纯规则 |
+| `internal/server/svc/channel/` | `Channel` 核心服务、消息交互、已读游标与驻场 Agent 绑定更新 |
+| `internal/server/channel_resident.go`、`internal/server/svc/agent/channel_turn.go` | 频道常驻 Agent 会话复用、按 `(channelID, agentID)` 串行化投递与回复回写 |
+| `internal/server/svc/connector/` | 外部 IM 连接器（入站同事务写游标，出站同步频道消息至微信/飞书/QQ） |
+| `internal/store/channel.go`、`internal/store/outbox.go` | 双后端持久查询、`channel_agent_binding` 伴随表与投递队列 |
+| `gui/pages/channels/`、`internal/core/channel*.go` | 桌面频道时间线、驻场 Agent/仓库绑定弹层与侧栏排序纯规则 |
 
 接口见 [capabilities.md](../reference/capabilities.md)（`channel.*`）。
 
@@ -40,6 +41,7 @@ flowchart LR
 - **摘要入切片、正文走订阅**：`collab` 切片只留最近 100 频道摘要与未读数；正文经 `channel.follow` 按修订号增量补齐（落后超 200 条返 `Reset` 重拉），分页与流推共用 `internal/core/channel.go` 合并规则。
 - **统一 `ParticipantId` 与四门写入**：参与者统一 `user:<id>`/`agent:<profile>`/`session:<id>`；`say` 带 `sendKey` 幂等，`speak` 60 s 同文去重且有未读先拦（除非 `anyway: true`），`notice` 尽力通知去重。
 - **两道环路刹车**：`hopLimit = 4`（仅 Agent → Agent，人类发言清零，达上限标 `HopLimit`）；`cooldown = 60s`（Agent 60 s 内再唤醒同一执行会话标 `Cooldown`，主助手与人类不受限）；非唤醒投递写入常驻主助手 `PassiveContext`。
+- **频道驻场 Agent 绑定与微信/工单联动**：每个频道可在 `channel_agent_binding` 伴随表中绑定至多 1 个默认驻场 Agent（`orchestrator` 字段）及可选关联仓库（`repo`），并持久化复用同一个 `SessionControllerChannel` 常驻会话（`resident_session_id`）开展多轮聊天与代码调研；切换驻场 Agent 或关联仓库时自动重置 `resident_session_id`。仅 `ActorKindUser` 人类入站消息（含桌面、CLI、移动端及微信连接器入站）触发驻场唤醒，立即打 `👀` 回应并按 `(channelID, agentID)` 串行合批执行，严禁 Agent 回复自激回环；显式 `@otherAgent` 临时覆盖当轮目标而不篡改默认驻场会话；消息纯透传不强塞建单提示，Agent 通过内置 MCP（`issue_*` / `note_*`）按用户指令联动工单与笔记，回复写回频道后自动经 `OfferChannelMessage` 同步回微信等外部 IM。
 - **撤回与删除守卫**：删消息同事务撤回 `session_inbox` 中对应的 `pending` 投递与信箱项；删频道汇总工单/会话/连接器拦截理由。
 
 ## 为什么这样
@@ -50,4 +52,4 @@ flowchart LR
 
 ## 怎么验证
 
-- `go test ./internal/core/... ./internal/store/... ./internal/server/domains/...`
+- `go test ./internal/core/... ./internal/store/... ./internal/server/... ./gui/pages/channels/...`

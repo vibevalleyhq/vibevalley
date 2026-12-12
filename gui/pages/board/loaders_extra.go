@@ -7,6 +7,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/blockeditor"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -59,8 +60,19 @@ type boardExtState struct {
 	bodyDocHash       map[protocol.NoteId]string
 	bodyDocLoaded     map[protocol.NoteId]bool
 	bodyDocLoading    map[protocol.NoteId]bool
-	bodySuggestions   map[protocol.NoteId][]protocol.Suggestion
-	bodyEditBlockID   string
+	bodySuggestions     map[protocol.NoteId][]protocol.Suggestion
+	bodyComments        map[protocol.NoteId][]protocol.NoteCommentThread
+	bodyPresences       map[protocol.NoteId][]protocol.NotePresence
+	bodyCommentRailOpen bool
+	bodyCommentRailTab  blockeditor.CommentRailTab
+	bodyActiveCommentID string
+	bodyCommentDraft    *blockeditor.PendingCommentDraft
+	bodyCommentDraftSig *myui.Signal[string]
+	bodyCommentReplySig *myui.Signal[string]
+	bodyNextCommentSeq  int
+	bodyBlockBounds     *blockeditor.BlockBoundsRegistry
+	bodyPendingCaret    int
+	bodyEditBlockID     string
 	bodyEditDraft     *myui.Signal[string]
 	bodySelectedIDs   map[string]bool
 	acceptanceRows    map[protocol.NoteId][]bizboard.AcceptanceRow
@@ -100,6 +112,12 @@ func ensureBoardExtLocked(ex *boardExtraState) *boardExtState {
 			bodyDocLoaded:       make(map[protocol.NoteId]bool),
 			bodyDocLoading:      make(map[protocol.NoteId]bool),
 			bodySuggestions:     make(map[protocol.NoteId][]protocol.Suggestion),
+			bodyComments:        make(map[protocol.NoteId][]protocol.NoteCommentThread),
+			bodyPresences:       make(map[protocol.NoteId][]protocol.NotePresence),
+			bodyCommentDraftSig: myui.NewSignal(""),
+			bodyCommentReplySig: myui.NewSignal(""),
+			bodyBlockBounds:     blockeditor.NewBlockBoundsRegistry(),
+			bodyPendingCaret:    -1,
 			bodyEditDraft:       myui.NewSignal(""),
 			bodySelectedIDs:     make(map[string]bool),
 			acceptanceRows:      make(map[protocol.NoteId][]bizboard.AcceptanceRow),
@@ -219,12 +237,26 @@ func (pg *Page) fetchIssueBodyDoc(s *shell.Shell, iss protocol.Issue) {
 				}
 			}
 		}
+		var comments []protocol.NoteCommentThread
+		if list, err := shell.CallRPC[[]protocol.NoteCommentThread](context.Background(), s, protocol.EndpointNoteCommentList, protocol.NoteCommentListInput{
+			ID: bodyID,
+		}); err == nil {
+			comments = list
+		}
+		var presences []protocol.NotePresence
+		if peers, err := shell.CallRPC[[]protocol.NotePresence](context.Background(), s, protocol.EndpointNotePresenceList, protocol.NotePresenceFollowRequest{
+			ID: bodyID,
+		}); err == nil {
+			presences = peers
+		}
 		pg.extraMu.Lock()
 		ext := ensureBoardExtLocked(ex)
 		ext.bodyDocBlocks[bodyID] = blocks
 		ext.bodyDocHash[bodyID] = hash
 		ext.bodyDocLoaded[bodyID] = true
 		ext.bodySuggestions[bodyID] = sugs
+		ext.bodyComments[bodyID] = comments
+		ext.bodyPresences[bodyID] = presences
 		pg.extraMu.Unlock()
 	}
 

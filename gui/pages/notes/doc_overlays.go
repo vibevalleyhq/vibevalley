@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -140,21 +141,34 @@ func (st *Page) generateAIImageRPC(s *shell.Shell, noteID, blockID, prompt strin
 
 func (st *Page) insertWikilinkSelection(s *shell.Shell, noteID, wikilinkText string) {
 	cur := st.EditDraft.Peek()
-	if _, idx, ok := bizblock.DetectWikilinkTrigger(cur); ok {
-		cur = cur[:idx] + wikilinkText + " "
-	} else {
-		cur = cur + wikilinkText + " "
-	}
-	st.EditDraft.Set(cur)
 	st.mu.Lock()
 	ux := st.uxLocked()
 	blockID := ux.WikilinkBlockID
 	if blockID == "" {
 		blockID = st.EditingBlockID
 	}
+	caretPos := ux.CaretOffsetByBlock[blockID]
 	ux.WikilinkMenuOpen = false
 	ux.WikilinkQuery = ""
 	st.mu.Unlock()
+
+	totalRunes := utf8.RuneCountInString(cur)
+	if caretPos <= 0 || caretPos > totalRunes {
+		caretPos = totalRunes
+	}
+	if _, startByte, endByte, ok := bizblock.DetectWikilinkTriggerAtCaret(cur, caretPos); ok {
+		suffix := cur[endByte:]
+		sep := " "
+		if strings.HasPrefix(suffix, " ") {
+			sep = ""
+		}
+		cur = cur[:startByte] + wikilinkText + sep + suffix
+	} else if _, idx, ok := bizblock.DetectWikilinkTrigger(cur); ok {
+		cur = cur[:idx] + wikilinkText + " "
+	} else {
+		cur = cur + wikilinkText + " "
+	}
+	st.EditDraft.Set(cur)
 	if blockID != "" {
 		st.updateLocalBlockDraftAndScheduleSave(s, noteID, blockID, cur)
 	}
@@ -199,6 +213,7 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 			slashBlockID = st.EditingBlockID
 		}
 		slashIdx := st.SlashMenuIdx
+		_ = slashIdx
 		mentionOpen := st.MentionMenuOpen
 		mentionIdx := st.MentionMenuIdx
 		lbOpen := ux.LightboxOpen
@@ -206,25 +221,40 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 		lbSrc := ux.LightboxSrc
 		lbCaption := ux.LightboxCaption
 		lbPins := append([]bizblock.MediaPin(nil), ux.MediaPinsByBlock[lbBlockID]...)
+		anchorBlockID := st.EditingBlockID
+		if wikiOpen && ux.WikilinkBlockID != "" {
+			anchorBlockID = ux.WikilinkBlockID
+		} else if slashOpen && slashBlockID != "" {
+			anchorBlockID = slashBlockID
+		}
+		boundsReg := ux.BlockBounds
 		st.mu.Unlock()
 
 		if selCount == 0 && !slashOpen && !mentionOpen && !wikiOpen && !lbOpen {
 			return
 		}
 
+		overlayTop := float32(12)
+		if (slashOpen || wikiOpen || mentionOpen) && selCount == 0 && !lbOpen && boundsReg != nil && anchorBlockID != "" {
+			if rect, ok := boundsReg.Bounds(anchorBlockID); ok && rect.H > 0 {
+				// Anchor menu directly below the editing block within the editor pane, clamped to viewport.
+				overlayTop = min(max(rect.Y-44+rect.H+6, 12), 460)
+			}
+		}
+
 		myui.Column().
 			KeepFocus().
 			Style(
 				style.Position(style.Absolute),
-				style.Top(12),
+				style.Top(overlayTop),
 				style.Left(44),
-				style.Right(208),
+				style.Right(44),
 				style.Align(style.Center),
 				style.ZIndex(20),
 			).
 			Children(func() {
 				myui.Column().
-					Style(style.Width(style.Percent(100)), style.MaxWidth(668), style.Gap(6)).
+					Style(style.Width(style.Percent(100)), style.MaxWidth(680), style.Gap(6)).
 					Children(func() {
 						if selCount > 0 {
 							bizblock.BatchBar(p, bizblock.BatchBarProps{
@@ -283,7 +313,7 @@ func renderNotesDocOverlays(p design.Palette, s *shell.Shell, st *Page, activeEn
 						}
 
 						if slashOpen {
-							renderNotesInlineSlashMenu(p, s, st, activeEntry.ID, slashBlockID, slashIdx)
+							renderNotesSlashMenu(p, s, st, activeEntry)
 						}
 
 						if wikiOpen {

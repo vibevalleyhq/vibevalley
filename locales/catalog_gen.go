@@ -802,6 +802,174 @@ func (msgs Messages) BoardActive() string {
 	return Catalog.Format(msgs.locale, "boardActive", nil)
 }
 
+// BoardActivityClosedHint says "Closed issues don't take comments"
+// in the language the app shows.
+func BoardActivityClosedHint() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityClosedHint() })
+}
+
+// BoardActivityClosedHint says "Closed issues don't take comments"
+// in the language of msgs.
+func (msgs Messages) BoardActivityClosedHint() string {
+	return Catalog.Format(msgs.locale, "boardActivityClosedHint", nil)
+}
+
+// BoardActivityClosedPlaceholder says "This issue is closed — reopen it to comment"
+// in the language the app shows.
+func BoardActivityClosedPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityClosedPlaceholder() })
+}
+
+// BoardActivityClosedPlaceholder says "This issue is closed — reopen it to comment"
+// in the language of msgs.
+func (msgs Messages) BoardActivityClosedPlaceholder() string {
+	return Catalog.Format(msgs.locale, "boardActivityClosedPlaceholder", nil)
+}
+
+// BoardActivityComposerHint says "Enter to post · Shift+Enter for a new line"
+// in the language the app shows.
+func BoardActivityComposerHint() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityComposerHint() })
+}
+
+// BoardActivityComposerHint says "Enter to post · Shift+Enter for a new line"
+// in the language of msgs.
+func (msgs Messages) BoardActivityComposerHint() string {
+	return Catalog.Format(msgs.locale, "boardActivityComposerHint", nil)
+}
+
+// BoardActivityComposerPlaceholder says "Write a comment — @ to mention an agent"
+// in the language the app shows.
+func BoardActivityComposerPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityComposerPlaceholder() })
+}
+
+// BoardActivityComposerPlaceholder says "Write a comment — @ to mention an agent"
+// in the language of msgs.
+func (msgs Messages) BoardActivityComposerPlaceholder() string {
+	return Catalog.Format(msgs.locale, "boardActivityComposerPlaceholder", nil)
+}
+
+// BoardActivityEmpty says "No activity yet"
+// in the language the app shows.
+func BoardActivityEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityEmpty() })
+}
+
+// BoardActivityEmpty says "No activity yet"
+// in the language of msgs.
+func (msgs Messages) BoardActivityEmpty() string {
+	return Catalog.Format(msgs.locale, "boardActivityEmpty", nil)
+}
+
+// BoardActivityFilterAll says "All"
+// in the language the app shows.
+func BoardActivityFilterAll() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityFilterAll() })
+}
+
+// BoardActivityFilterAll says "All"
+// in the language of msgs.
+func (msgs Messages) BoardActivityFilterAll() string {
+	return Catalog.Format(msgs.locale, "boardActivityFilterAll", nil)
+}
+
+// BoardActivityGoToSettings says "Go to settings"
+// in the language the app shows.
+func BoardActivityGoToSettings() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityGoToSettings() })
+}
+
+// BoardActivityGoToSettings says "Go to settings"
+// in the language of msgs.
+func (msgs Messages) BoardActivityGoToSettings() string {
+	return Catalog.Format(msgs.locale, "boardActivityGoToSettings", nil)
+}
+
+// BoardActivityHeader says "Activity"
+// in the language the app shows.
+func BoardActivityHeader() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityHeader() })
+}
+
+// BoardActivityHeader says "Activity"
+// in the language of msgs.
+func (msgs Messages) BoardActivityHeader() string {
+	return Catalog.Format(msgs.locale, "boardActivityHeader", nil)
+}
+
+// BoardActivityNoComments says "No comments yet"
+// in the language the app shows.
+func BoardActivityNoComments() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityNoComments() })
+}
+
+// BoardActivityNoComments says "No comments yet"
+// in the language of msgs.
+func (msgs Messages) BoardActivityNoComments() string {
+	return Catalog.Format(msgs.locale, "boardActivityNoComments", nil)
+}
+
+// BoardActivityOpenRun says "Open run"
+// in the language the app shows.
+func BoardActivityOpenRun() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityOpenRun() })
+}
+
+// BoardActivityOpenRun says "Open run"
+// in the language of msgs.
+func (msgs Messages) BoardActivityOpenRun() string {
+	return Catalog.Format(msgs.locale, "boardActivityOpenRun", nil)
+}
+
+// BoardActivityPostComment says "Post comment"
+// in the language the app shows.
+func BoardActivityPostComment() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityPostComment() })
+}
+
+// BoardActivityPostComment says "Post comment"
+// in the language of msgs.
+func (msgs Messages) BoardActivityPostComment() string {
+	return Catalog.Format(msgs.locale, "boardActivityPostComment", nil)
+}
+
+// BoardActivityQuietUpdates says "{count} quiet updates"
+// in the language the app shows.
+func BoardActivityQuietUpdates(count int) string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityQuietUpdates(count) })
+}
+
+// BoardActivityQuietUpdates says "{count} quiet updates"
+// in the language of msgs.
+func (msgs Messages) BoardActivityQuietUpdates(count int) string {
+	return Catalog.Format(msgs.locale, "boardActivityQuietUpdates", map[string]any{"count": count})
+}
+
+// BoardActivityReading says "Reading…"
+// in the language the app shows.
+func BoardActivityReading() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivityReading() })
+}
+
+// BoardActivityReading says "Reading…"
+// in the language of msgs.
+func (msgs Messages) BoardActivityReading() string {
+	return Catalog.Format(msgs.locale, "boardActivityReading", nil)
+}
+
+// BoardActivitySetBeforeShot says "Set as before shot"
+// in the language the app shows.
+func BoardActivitySetBeforeShot() string {
+	return i18n.Say(func(l string) string { return In(l).BoardActivitySetBeforeShot() })
+}
+
+// BoardActivitySetBeforeShot says "Set as before shot"
+// in the language of msgs.
+func (msgs Messages) BoardActivitySetBeforeShot() string {
+	return Catalog.Format(msgs.locale, "boardActivitySetBeforeShot", nil)
+}
+
 // BoardActivityTrajectoryComments says "Activity, Trajectory & Comments"
 // in the language the app shows.
 func BoardActivityTrajectoryComments() string {
@@ -2386,6 +2554,18 @@ func (msgs Messages) ChannelsDailyEngineeringDigest() string {
 	return Catalog.Format(msgs.locale, "channelsDailyEngineeringDigest", nil)
 }
 
+// ChannelsBindAgent says "Bind Agent"
+// in the language the app shows.
+func ChannelsBindAgent() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsBindAgent() })
+}
+
+// ChannelsBindAgent says "Bind Agent"
+// in the language of msgs.
+func (msgs Messages) ChannelsBindAgent() string {
+	return Catalog.Format(msgs.locale, "channelsBindAgent", nil)
+}
+
 // ChannelsDefaultRepo says "Default repo "
 // in the language the app shows.
 func ChannelsDefaultRepo() string {
@@ -2396,6 +2576,54 @@ func ChannelsDefaultRepo() string {
 // in the language of msgs.
 func (msgs Messages) ChannelsDefaultRepo() string {
 	return Catalog.Format(msgs.locale, "channelsDefaultRepo", nil)
+}
+
+// ChannelsLinkedRepo says "Linked repository"
+// in the language the app shows.
+func ChannelsLinkedRepo() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsLinkedRepo() })
+}
+
+// ChannelsLinkedRepo says "Linked repository"
+// in the language of msgs.
+func (msgs Messages) ChannelsLinkedRepo() string {
+	return Catalog.Format(msgs.locale, "channelsLinkedRepo", nil)
+}
+
+// ChannelsNoRepo says "No repository"
+// in the language the app shows.
+func ChannelsNoRepo() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsNoRepo() })
+}
+
+// ChannelsNoRepo says "No repository"
+// in the language of msgs.
+func (msgs Messages) ChannelsNoRepo() string {
+	return Catalog.Format(msgs.locale, "channelsNoRepo", nil)
+}
+
+// ChannelsResidentAgent says "Resident Agent"
+// in the language the app shows.
+func ChannelsResidentAgent() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsResidentAgent() })
+}
+
+// ChannelsResidentAgent says "Resident Agent"
+// in the language of msgs.
+func (msgs Messages) ChannelsResidentAgent() string {
+	return Catalog.Format(msgs.locale, "channelsResidentAgent", nil)
+}
+
+// ChannelsUnbindAgent says "Unbind"
+// in the language the app shows.
+func ChannelsUnbindAgent() string {
+	return i18n.Say(func(l string) string { return In(l).ChannelsUnbindAgent() })
+}
+
+// ChannelsUnbindAgent says "Unbind"
+// in the language of msgs.
+func (msgs Messages) ChannelsUnbindAgent() string {
+	return Catalog.Format(msgs.locale, "channelsUnbindAgent", nil)
 }
 
 // ChannelsDeleteMessage says "Delete message"
@@ -7510,6 +7738,150 @@ func (msgs Messages) NotesColumnName() string {
 	return Catalog.Format(msgs.locale, "notesColumnName", nil)
 }
 
+// NotesBacklinks says "Backlinks"
+// in the language the app shows.
+func NotesBacklinks() string {
+	return i18n.Say(func(l string) string { return In(l).NotesBacklinks() })
+}
+
+// NotesBacklinks says "Backlinks"
+// in the language of msgs.
+func (msgs Messages) NotesBacklinks() string {
+	return Catalog.Format(msgs.locale, "notesBacklinks", nil)
+}
+
+// NotesCollabOnline says "Online"
+// in the language the app shows.
+func NotesCollabOnline() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCollabOnline() })
+}
+
+// NotesCollabOnline says "Online"
+// in the language of msgs.
+func (msgs Messages) NotesCollabOnline() string {
+	return Catalog.Format(msgs.locale, "notesCollabOnline", nil)
+}
+
+// NotesCommentDraftHint says "Enter to post · Shift+Enter newline · Esc cancel"
+// in the language the app shows.
+func NotesCommentDraftHint() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentDraftHint() })
+}
+
+// NotesCommentDraftHint says "Enter to post · Shift+Enter newline · Esc cancel"
+// in the language of msgs.
+func (msgs Messages) NotesCommentDraftHint() string {
+	return Catalog.Format(msgs.locale, "notesCommentDraftHint", nil)
+}
+
+// NotesCommentDraftPlaceholder says "Comment on selection (@ to mention)..."
+// in the language the app shows.
+func NotesCommentDraftPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentDraftPlaceholder() })
+}
+
+// NotesCommentDraftPlaceholder says "Comment on selection (@ to mention)..."
+// in the language of msgs.
+func (msgs Messages) NotesCommentDraftPlaceholder() string {
+	return Catalog.Format(msgs.locale, "notesCommentDraftPlaceholder", nil)
+}
+
+// NotesCommentEmpty says "Select any text in the document and click Comment to annotate."
+// in the language the app shows.
+func NotesCommentEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentEmpty() })
+}
+
+// NotesCommentEmpty says "Select any text in the document and click Comment to annotate."
+// in the language of msgs.
+func (msgs Messages) NotesCommentEmpty() string {
+	return Catalog.Format(msgs.locale, "notesCommentEmpty", nil)
+}
+
+// NotesCommentOrphaned says "Original text removed"
+// in the language the app shows.
+func NotesCommentOrphaned() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentOrphaned() })
+}
+
+// NotesCommentOrphaned says "Original text removed"
+// in the language of msgs.
+func (msgs Messages) NotesCommentOrphaned() string {
+	return Catalog.Format(msgs.locale, "notesCommentOrphaned", nil)
+}
+
+// NotesCommentPost says "Comment"
+// in the language the app shows.
+func NotesCommentPost() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentPost() })
+}
+
+// NotesCommentPost says "Comment"
+// in the language of msgs.
+func (msgs Messages) NotesCommentPost() string {
+	return Catalog.Format(msgs.locale, "notesCommentPost", nil)
+}
+
+// NotesCommentReopen says "Reopen"
+// in the language the app shows.
+func NotesCommentReopen() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentReopen() })
+}
+
+// NotesCommentReopen says "Reopen"
+// in the language of msgs.
+func (msgs Messages) NotesCommentReopen() string {
+	return Catalog.Format(msgs.locale, "notesCommentReopen", nil)
+}
+
+// NotesCommentReply says "Reply"
+// in the language the app shows.
+func NotesCommentReply() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentReply() })
+}
+
+// NotesCommentReply says "Reply"
+// in the language of msgs.
+func (msgs Messages) NotesCommentReply() string {
+	return Catalog.Format(msgs.locale, "notesCommentReply", nil)
+}
+
+// NotesCommentReplyPlaceholder says "Reply in thread..."
+// in the language the app shows.
+func NotesCommentReplyPlaceholder() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentReplyPlaceholder() })
+}
+
+// NotesCommentReplyPlaceholder says "Reply in thread..."
+// in the language of msgs.
+func (msgs Messages) NotesCommentReplyPlaceholder() string {
+	return Catalog.Format(msgs.locale, "notesCommentReplyPlaceholder", nil)
+}
+
+// NotesCommentResolve says "Resolve"
+// in the language the app shows.
+func NotesCommentResolve() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentResolve() })
+}
+
+// NotesCommentResolve says "Resolve"
+// in the language of msgs.
+func (msgs Messages) NotesCommentResolve() string {
+	return Catalog.Format(msgs.locale, "notesCommentResolve", nil)
+}
+
+// NotesCommentResolved says "Resolved"
+// in the language the app shows.
+func NotesCommentResolved() string {
+	return i18n.Say(func(l string) string { return In(l).NotesCommentResolved() })
+}
+
+// NotesCommentResolved says "Resolved"
+// in the language of msgs.
+func (msgs Messages) NotesCommentResolved() string {
+	return Catalog.Format(msgs.locale, "notesCommentResolved", nil)
+}
+
 // NotesComments says "Comments"
 // in the language the app shows.
 func NotesComments() string {
@@ -7520,6 +7892,66 @@ func NotesComments() string {
 // in the language of msgs.
 func (msgs Messages) NotesComments() string {
 	return Catalog.Format(msgs.locale, "notesComments", nil)
+}
+
+// NotesMarkdownView says "Markdown view"
+// in the language the app shows.
+func NotesMarkdownView() string {
+	return i18n.Say(func(l string) string { return In(l).NotesMarkdownView() })
+}
+
+// NotesMarkdownView says "Markdown view"
+// in the language of msgs.
+func (msgs Messages) NotesMarkdownView() string {
+	return Catalog.Format(msgs.locale, "notesMarkdownView", nil)
+}
+
+// NotesReject says "Reject"
+// in the language the app shows.
+func NotesReject() string {
+	return i18n.Say(func(l string) string { return In(l).NotesReject() })
+}
+
+// NotesReject says "Reject"
+// in the language of msgs.
+func (msgs Messages) NotesReject() string {
+	return Catalog.Format(msgs.locale, "notesReject", nil)
+}
+
+// NotesReviewRail says "Review & Outline"
+// in the language the app shows.
+func NotesReviewRail() string {
+	return i18n.Say(func(l string) string { return In(l).NotesReviewRail() })
+}
+
+// NotesReviewRail says "Review & Outline"
+// in the language of msgs.
+func (msgs Messages) NotesReviewRail() string {
+	return Catalog.Format(msgs.locale, "notesReviewRail", nil)
+}
+
+// NotesSuggestionEmpty says "No open suggestions."
+// in the language the app shows.
+func NotesSuggestionEmpty() string {
+	return i18n.Say(func(l string) string { return In(l).NotesSuggestionEmpty() })
+}
+
+// NotesSuggestionEmpty says "No open suggestions."
+// in the language of msgs.
+func (msgs Messages) NotesSuggestionEmpty() string {
+	return Catalog.Format(msgs.locale, "notesSuggestionEmpty", nil)
+}
+
+// NotesUndoAiOrigin says "Undo AI origin"
+// in the language the app shows.
+func NotesUndoAiOrigin() string {
+	return i18n.Say(func(l string) string { return In(l).NotesUndoAiOrigin() })
+}
+
+// NotesUndoAiOrigin says "Undo AI origin"
+// in the language of msgs.
+func (msgs Messages) NotesUndoAiOrigin() string {
+	return Catalog.Format(msgs.locale, "notesUndoAiOrigin", nil)
 }
 
 // NotesCover says "Cover"

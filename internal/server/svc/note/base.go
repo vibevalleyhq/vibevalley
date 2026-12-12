@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/server/actor"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -498,9 +499,22 @@ func (n *Service) SuggestionReject(ctx context.Context, req protocol.NoteSuggest
 	return res, nil
 }
 
+// PresenceList returns all active non-expired live collaborators on a note.
+func (n *Service) PresenceList(_ context.Context, req protocol.NotePresenceFollowRequest) ([]protocol.NotePresence, *protocol.ApiError) {
+	return protocol.NonNilSlice(n.mgr.PresenceSnapshot(req.ID)), nil
+}
+
 // PresenceUpdate updates ephemeral live presence state for a note.
 func (n *Service) PresenceUpdate(ctx context.Context, req protocol.NotePresenceUpdateRequest) *protocol.ApiError {
-	_ = ctx
+	if req.Presence != nil {
+		act := actor.From(ctx)
+		if strings.TrimSpace(req.Presence.ID) == "" {
+			req.Presence.ID = act.ParticipantString()
+		}
+		if strings.TrimSpace(req.Presence.Name) == "" {
+			req.Presence.Name = act.DisplayName
+		}
+	}
 	if err := n.mgr.UpdatePresence(req); err != nil {
 		return note.AsApiError(err)
 	}

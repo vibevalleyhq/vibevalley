@@ -55,6 +55,13 @@ type Channel struct {
 	Notify      string
 }
 
+type ChannelAgentBinding struct {
+	ChannelID         string
+	AgentID           string
+	ResidentSessionID sql.NullString
+	UpdatedAt         int64
+}
+
 type ChannelMention struct {
 	MessageID string
 	TargetID  string
@@ -422,6 +429,28 @@ type NoteCollab struct {
 	NoteID    string
 	Snapshot  []byte
 	UpdatedAt int64
+}
+
+type NoteComment struct {
+	ID           string
+	NoteID       string
+	ParentID     sql.NullString
+	BlockID      string
+	Quote        string
+	CursorStart  sql.NullString
+	CursorEnd    sql.NullString
+	StartOffset  int64
+	EndOffset    int64
+	AuthorID     string
+	AuthorName   string
+	AuthorKind   string
+	Body         string
+	MentionsJson string
+	Status       string
+	CreatedAt    int64
+	UpdatedAt    int64
+	ResolvedAt   sql.NullInt64
+	ResolvedBy   sql.NullString
 }
 
 type NoteSuggestion struct {

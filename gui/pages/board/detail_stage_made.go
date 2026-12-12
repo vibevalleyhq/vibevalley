@@ -10,9 +10,11 @@ import (
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 	bizboard "vibevalley.dev/vibevalley/gui/components/board"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	biztrajectory "vibevalley.dev/vibevalley/gui/components/trajectory"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -147,12 +149,13 @@ func (pg *Page) renderActiveLiveAndStage(
 	}
 
 	tone, head, line := stageToneAndCopy(iss)
-	showAsk := len(iss.Questions) > 0 ||
+	redundantWorkingAsk := hero != nil && iss.Stage.State == protocol.IssueStageKindWorking && len(iss.Questions) == 0 && askBox == ""
+	showAsk := !redundantWorkingAsk && (len(iss.Questions) > 0 ||
 		iss.Stage.State == protocol.IssueStageKindAsking ||
 		iss.Stage.State == protocol.IssueStageKindReviewing ||
 		iss.Stage.State == protocol.IssueStageKindStuck ||
 		askBox != "" ||
-		len(iss.Stage.Acts) > 0
+		len(iss.Stage.Acts) > 0)
 	if showAsk && head != "" {
 		bizboard.IssueAskCard(p, bizboard.IssueAskCardProps{
 			Stage:     iss.Stage,
@@ -350,6 +353,40 @@ func (pg *Page) renderActiveMadeAndActivity(
 		MentionAgents:     mentionAgents,
 		Closed:            isClosedIssueStatus(iss.Status),
 		AcceptanceEnabled: iss.AcceptanceNoteId != nil && *iss.AcceptanceNoteId != "",
+		MarkdownCache:     s.Env.LayoutCache,
+		Highlight:         widgets.ShikiHighlight,
+		OnLinkPress: func(ev rich.VvLinkPressEvent) {
+			if pg.OnOpenMarkdownLink != nil {
+				pg.OnOpenMarkdownLink(s, ev.URL)
+			}
+		},
+		OnNotePress: func(ev rich.VvNotePressEvent) {
+			if ev.ID != "" {
+				pg.SetSelectedIssue("")
+				pg.ExitFullPageIssue(s)
+				s.Navigate("/notes/" + ev.ID)
+			}
+		},
+		OnIssuePress: func(ev rich.VvIssuePressEvent) {
+			if ev.Number > 0 && board != nil {
+				for _, cand := range board.Issues {
+					if cand.Number == int64(ev.Number) {
+						pg.SelectIssue(s, cand.Id)
+						return
+					}
+				}
+			}
+		},
+		OnPreviewImage: func(src, title string) {
+			pg.extraMu.Lock()
+			ensureBoardExtLocked(ex).lightbox = boardLightboxState{
+				Open:    true,
+				Src:     src,
+				Caption: title,
+			}
+			pg.extraMu.Unlock()
+			ex.bumpModalMeta(s)
+		},
 		RenderRunSteps: func(sessionID, runID string) {
 			pg.renderInlineRunSteps(s, p, ex, sessionID, runID, iss.Cron != nil)
 		},

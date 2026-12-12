@@ -86,15 +86,10 @@ func renderChartBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) 
 				).
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
-						design.Tag(string(ch.Kind), design.TagToneInfo, p)
-						myui.Text(title).Style(
-							design.FontSans(),
-							style.FontSize(12.5),
-							style.FontWeight(design.FontWeightMedium),
-							style.TextColor(p.Ink),
-						)
+						design.Tag(string(ch.Kind), design.TagToneNeutral, p)
+						design.Text(title, design.RoleHeading, p, style.FontSize(12.5))
 					})
-					myui.Row().Style(style.Gap(4)).Children(func() {
+					myui.Row().Style(style.Gap(4), style.Opacity(0), style.GroupHover(style.Opacity(1))).Children(func() {
 						if !ctx.ReadOnly && ctx.OnUpdateBlock != nil {
 							for _, k := range protocol.AllChartKinds {
 								ck := k
@@ -179,31 +174,37 @@ func renderDiagramBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock
 		Label("block-diagram-"+blk.ID).
 		Style(style.Width(style.Percent(100)), style.Gap(4)).
 		Children(func() {
-			if dg.Title != nil && strings.TrimSpace(*dg.Title) != "" {
-				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-					myui.Text(strings.TrimSpace(*dg.Title)).Style(
-						design.FontSans(),
-						style.FontSize(13),
-						style.FontWeight(design.FontWeightMedium),
-						style.TextColor(p.Ink),
-					)
-					if !ctx.ReadOnly {
-						design.ActionButton(locales.CommonEdit(), design.ButtonGhost, p).
-							Label("diagram-edit-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(6)).
-							OnClick(func() {
-								was := editing.Peek()
-								editing.Set(!was)
-								if was && ctx.OnUpdateBlock != nil {
-									next := cur
-									cp := *dg
-									cp.Source = draft.Peek()
-									next.Kind.Diagram = &cp
-									ctx.OnUpdateBlock(next)
-								}
-							})
-					}
-				})
+			hasTitle := dg.Title != nil && strings.TrimSpace(*dg.Title) != ""
+			if hasTitle || !ctx.ReadOnly {
+				myui.Row().
+					Style(
+						style.Width(style.Percent(100)),
+						style.Align(style.Center),
+						style.Justify(style.SpaceBetween),
+					).
+					Children(func() {
+						if hasTitle {
+							design.Text(strings.TrimSpace(*dg.Title), design.RoleHeading, p)
+						} else {
+							design.Tag("Mermaid", design.TagToneNeutral, p)
+						}
+						if !ctx.ReadOnly {
+							design.ActionButton(locales.CommonEdit(), design.ButtonGhost, p).
+								Label("diagram-edit-"+blk.ID).
+								Style(style.Height(22), style.PaddingX(6)).
+								OnClick(func() {
+									was := editing.Peek()
+									editing.Set(!was)
+									if was && ctx.OnUpdateBlock != nil {
+										next := cur
+										cp := *dg
+										cp.Source = draft.Peek()
+										next.Kind.Diagram = &cp
+										ctx.OnUpdateBlock(next)
+									}
+								})
+						}
+					})
 			}
 
 			myui.Show(editing, func() {
@@ -263,15 +264,15 @@ func renderMathBlock(p design.Palette, ctx *DocContext, blk protocol.DocBlock) {
 			myui.Row().
 				Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Justify(style.SpaceBetween)).
 				Children(func() {
-					badge := "LaTeX"
+					badge := "Math"
 					if !display {
 						badge = "Inline Math"
 					}
-					design.Tag(badge, design.TagToneInfo, p)
+					design.Tag(badge, design.TagToneNeutral, p)
 					if !ctx.ReadOnly {
 						design.ActionButton(locales.CommonEdit(), design.ButtonGhost, p).
 							Label("math-edit-"+blk.ID).
-							Style(style.Height(22), style.PaddingX(6)).
+							Style(style.Height(22), style.PaddingX(6), style.Opacity(0), style.GroupHover(style.Opacity(1))).
 							OnClick(func() {
 								was := editing.Peek()
 								editing.Set(!was)

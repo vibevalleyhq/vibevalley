@@ -43,7 +43,12 @@ func (st *Page) buildDocContext(
 			Kind:     "note",
 		})
 	}
-	presences := st.buildBlockPresencesLocked(s, blocks)
+	presences := st.mergedBlockPresencesLocked(s, noteID, blocks)
+	comments := st.commentsForNoteLocked(noteID)
+	activeCommentID := ux.ActiveCommentID
+	suggestions := st.activeProtocolSuggestionsLocked(noteID)
+	activeSugID := ux.ActiveSuggestionID
+	boundsReg := ux.BlockBounds
 	var initialCaret *int
 	if editingBlockID != "" && activeEntry.ID != "__overlay__" {
 		initialCaret = st.consumePendingCaretLocked()
@@ -91,10 +96,15 @@ func (st *Page) buildDocContext(
 		DraggingBlockID:  dragID,
 		DropTargetID:     dropTargetID,
 		DropTargetEdge:   dropEdge,
-		Notes:            noteCandidates,
-		Issues:           issues,
-		Presences:        presences,
-		MediaPins:        pinsCopy,
+		Notes:              noteCandidates,
+		Issues:             issues,
+		Presences:          presences,
+		Comments:           comments,
+		ActiveCommentID:    activeCommentID,
+		Suggestions:        suggestions,
+		ActiveSuggestionID: activeSugID,
+		MediaPins:          pinsCopy,
+		BlockBounds:        boundsReg,
 		RenderBaseEmbed: func(targetNoteID, blockID string) bool {
 			blk := protocol.DocBlock{
 				ID: blockID,
@@ -171,6 +181,19 @@ func (st *Page) buildDocContext(
 				beginEdit(blockID, initialText)
 			}
 		},
+		OnStartEditAt: func(blockID, initialText string, caretOffset int) {
+			if beginEdit != nil {
+				beginEdit(blockID, initialText)
+				if caretOffset >= 0 {
+					st.mu.Lock()
+					st.pendingCaret = caretOffset
+					st.mu.Unlock()
+				}
+			}
+		},
+		OnSelectionChange: func(blockID string, startOffset, endOffset uint32) {
+			st.handleEditorSelectionChange(s, noteID, blockID, startOffset, endOffset)
+		},
 		OnDraftChange: func(blockID, markdown string) {
 			st.handleBlockDraftChange(s, noteID, blockID, markdown)
 		},
@@ -209,6 +232,18 @@ func (st *Page) buildDocContext(
 		},
 		OnTableMutate: func(blockID, op string, a, b int32, text *string) {
 			st.mutateDocTableRPC(s, noteID, blockID, op, a, b, text)
+		},
+		OnAddComment: func(blockID string, startOffset, endOffset uint32, quote string) {
+			st.beginInlineCommentDraft(s, noteID, blockID, startOffset, endOffset, quote)
+		},
+		OnSelectComment: func(commentID string) {
+			st.selectInlineComment(s, noteID, commentID)
+		},
+		OnAcceptSuggestion: func(sugID string) {
+			st.resolveSuggestionRPC(s, noteID, sugID, true)
+		},
+		OnRejectSuggestion: func(sugID string) {
+			st.resolveSuggestionRPC(s, noteID, sugID, false)
 		},
 		OnSelectBlock: func(blockID string, shiftHeld bool) {
 			st.mu.Lock()
@@ -294,8 +329,9 @@ func (st *Page) buildDocContext(
 			st.mu.Lock()
 			st.ActiveOutline = blockID
 			st.mu.Unlock()
+			st.scrollToDocBlock(blockID)
 			st.emitPresenceAsync(s, noteID, blockID, "reading")
-			st.bumpDoc(s)
+			bumpSignal(st.outlineRev)
 		},
 		OnOpenURL: func(url string) {
 			if st.OnOpenMarkdownLink != nil {
@@ -349,11 +385,17 @@ func (st *Page) buildBlockPresencesLocked(s *shell.Shell, blocks []protocol.DocB
 			if idx < 0 || idx >= len(blocks) {
 				idx = 0
 			}
+			var offPtr *uint32
+			if peer.Offset >= 0 {
+				off := uint32(peer.Offset)
+				offPtr = &off
+			}
 			out = append(out, bizblock.BlockPresence{
 				BlockID: blocks[idx].ID,
 				ActorID: peer.ActorID,
 				Name:    peer.Name,
 				IsAgent: strings.HasPrefix(peer.ActorID, "agent"),
+				Offset:  offPtr,
 			})
 		}
 	}

@@ -5,7 +5,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	mymd "github.com/egoist/mygo/ui/markdown"
+	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/widgets"
@@ -15,20 +15,58 @@ import (
 )
 
 func renderNotesMarkdownPane(p design.Palette, s *shell.Shell, st *Page, source string) {
-	opts := widgets.PapertrailsMarkdownOptions(p)
-	if st != nil && st.OnOpenMarkdownLink != nil {
-		cb := st.OnOpenMarkdownLink
-		opts.OnLink = func(url string) { cb(s, url) }
-	}
 	myui.Column().
 		Label("notes-markdown-pane").
 		Style(style.Grow(1), style.Align(style.Center), style.PaddingX(44), style.PaddingY(28), style.Background(p.Page)).
 		Children(func() {
-			myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(760)).Children(func() {
-				mymd.View(source, opts).Style(
-					style.Width(style.Percent(100)),
-					style.MaxWidth(720),
-				)
+			myui.Column().Style(style.Width(style.Percent(100)), style.MaxWidth(680)).Children(func() {
+				var cache any
+				_ = cache
+				var props rich.VvMarkdownProps
+				props.Source = source
+				props.Size = rich.MarkdownSizeDoc
+				props.Highlight = widgets.ShikiHighlight
+				if s != nil {
+					props.Cache = s.Env.LayoutCache
+				}
+				if st != nil && st.OnOpenMarkdownLink != nil {
+					cb := st.OnOpenMarkdownLink
+					props.OnLinkPress = func(ev rich.VvLinkPressEvent) { cb(s, ev.URL) }
+				}
+				if st != nil {
+					props.OnNotePress = func(ev rich.VvNotePressEvent) {
+						if ev.ID == "" {
+							return
+						}
+						st.mu.Lock()
+						var target *noteEntry
+						for i := range st.Entries {
+							if st.Entries[i].ID == ev.ID {
+								cp := st.Entries[i]
+								target = &cp
+								break
+							}
+						}
+						st.mu.Unlock()
+						if target != nil {
+							st.selectAndLoadNoteRPC(s, *target)
+						}
+					}
+					props.OnIssuePress = func(ev rich.VvIssuePressEvent) {
+						if ev.Number > 0 && s != nil && s.Bridge != nil && st.OnSelectIssue != nil {
+							if brd := s.Bridge.Board(); brd != nil {
+								for _, iss := range brd.Issues {
+									if iss.Number == int64(ev.Number) {
+										st.OnSelectIssue(iss.Id)
+										s.Navigate(string(shell.RouteBoard))
+										return
+									}
+								}
+							}
+						}
+					}
+				}
+				rich.RenderMarkdown(p, props)
 			})
 		})
 }

@@ -57,10 +57,10 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 	}
 	defer func() { _ = database.Close() }()
 
-	// Verify exact table count in ExpectedFullSchema (35 business + 2 kit + 6 durable = 43).
+	// Verify exact table count in ExpectedFullSchema (37 business + 2 kit + 6 durable = 45).
 	expected := store.ExpectedFullSchema()
-	if len(expected) != 43 {
-		t.Fatalf("expected 43 tables in ExpectedFullSchema, got %d", len(expected))
+	if len(expected) != 45 {
+		t.Fatalf("expected 45 tables in ExpectedFullSchema, got %d", len(expected))
 	}
 
 	// Cross-check against frozen Rust schema_manifest.json from tests/compat/fixtures/.
@@ -129,8 +129,8 @@ func TestFreshMigrationsMatchRustSchemaManifestExactly(t *testing.T) {
 			}
 		}
 	}
-	// Go adds 14 secondary/partial indexes beyond the frozen Rust baseline manifest (VV-031 + perf + team users).
-	const extraGoIndexes = 14
+	// Go adds 15 secondary/partial indexes beyond the frozen Rust baseline manifest (VV-031 + perf + team users + note_comment).
+	const extraGoIndexes = 15
 	if len(gotIndexes) != manifest.TotalIndexes+extraGoIndexes {
 		t.Errorf("total named index count mismatch: Go=%d expected=%d (Rust=%d + %d)", len(gotIndexes), manifest.TotalIndexes+extraGoIndexes, manifest.TotalIndexes, extraGoIndexes)
 	}

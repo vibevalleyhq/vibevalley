@@ -438,6 +438,7 @@ func (pg *Page) RenderChannelPanels(
 					design.ActionButton(locales.ChannelsSaveSettings(), design.ButtonPrimary, p).Label("channel-panel-save").OnClick(func() {
 						_ = pg.UpdateChannel(s, activeID, ex.editChName.Get(), ex.editChDesc.Get())
 					})
+					pg.renderChannelResidentBindingMenu(s, p, ex, activeCh, activeID, nil)
 					myui.Row().Style(style.Gap(6), style.Wrap(true)).Children(func() {
 						design.ActionButton(locales.ChannelsAll(), design.ButtonSecondary, p).Label("panel-notify-all").OnClick(func() {
 							_ = pg.SetChannelNotify(s, activeID, protocol.NotifyAll)

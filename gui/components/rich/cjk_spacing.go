@@ -21,13 +21,26 @@ func (s VvMarkdownSize) BodyLetterSpacingPt() float32 {
 	}
 }
 
+// CJKGapPt returns the purely visual inter-script gap in points for fontSize.
+func CJKGapPt(fontSize float32) float32 {
+	return cjkGapPt(fontSize)
+}
+
 func cjkGapPt(fontSize float32) float32 {
 	return max(float32(2.0), fontSize*0.18)
 }
 
+// CJKRun is one contiguous text segment emitted by SplitCJKAutospace.
+type CJKRun = cjkRun
+
 type cjkRun struct {
 	Text     string
 	PadStart bool
+}
+
+// SplitCJKAutospace splits prose at CJK<->Latin/digit boundaries without mutating underlying text.
+func SplitCJKAutospace(text string, prev rune) ([]CJKRun, rune) {
+	return splitCJKAutospace(text, prev)
 }
 
 // isCJKChar reports whether r is a CJK ideograph, Kana, or Hangul syllable.
@@ -148,6 +161,9 @@ func emitInlineText(text string, st inlineStyle, p design.Palette, padStart floa
 	}
 	if st.letterSpacing != 0 && !st.code {
 		attrs = append(attrs, style.LetterSpacing(st.letterSpacing))
+	}
+	if !st.code {
+		attrs = append(attrs, style.FontFeatures("chws"))
 	}
 	if st.italic {
 		attrs = append(attrs, style.Italic(true))
