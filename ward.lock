@@ -3,9 +3,8 @@
   "uiRawFontMax": 9,
   "hotspots": {
     "internal/media/job.go": 1221,
-    "internal/media/moss/bridge.go": 951,
     "internal/media/moss/live.go": 1502,
-    "internal/media/moss/session.go": 1386,
+    "internal/media/moss/session.go": 1271,
     "internal/media/vendor.go": 1325,
     "internal/media/voice/live.go": 1148,
     "pkg/agent/core/engine.go": 2192,

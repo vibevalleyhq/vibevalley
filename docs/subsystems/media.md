@@ -18,7 +18,7 @@
 | `internal/server/storage/`、`internal/store/{storage,media}.go` | CAS 后端（本地原子文件、SigV4 S3、内存）与附件、输入引用钉（`media_input_pin`）、任务单事务准入/变更、媒体库及 `outbox_item` 落盘 |
 | `internal/server/svc/media/`、`internal/media/` | `svc/media` 协议适配与 `MediaHost` 装配；`internal/media` 单一任务状态机（`image`/`speech`/`speakers`/`voiceDesign`/`clone`/`transcription`/`understanding` 唯一写入者、SSRF/容器魔数护栏与恢复） |
 | `pkg/motion/`（`pkg/motion/world3d/`） | `vv:motion` + `vv:motion/kit`、`moejs` TSX 编译、时间轴、Metal PBR 3D 与硬件编码 |
-| `internal/media/moss/`、`internal/media/voice/`、`internal/server/svc/voice/`、`pkg/voiceio/` | MOSS Live 协议栈（`purego` Opus、委托桥）、通话/听写状态机、快工具与音频流 |
+| `internal/media/moss/`、`internal/media/voice/`、`internal/server/svc/voice/`、`pkg/voiceio/` | MOSS Live Sans-IO 会话与客户端委托帧协议、通话/听写状态机、快工具与音频流 |
 | `gui/pages/{media,video}/`、`gui/shell/desktop/` | `/library` 媒体库、动效预览页与跨页不断线语音宿主 |
 
 ## 多模态与存储主线
@@ -30,7 +30,7 @@ flowchart LR
   Engine -->|"HTTPS/443 SSRF + Container Guard"| CAS["SHA-256 CAS Storage"]
   TSX["project.tsx (vv:motion + kit)"] -->|"moejs + World3D Metal"| Video["pkg/motion (4K Preview / VideoToolbox MP4)"]
   Video --> CAS
-  PCM["pkg/voiceio (16kHz Full-Duplex)"] <-->|"Single WS"| MOSS["MOSS Live (Session + DelegationBridge)"]
+  PCM["pkg/voiceio (16kHz Full-Duplex)"] <-->|"Single WS"| MOSS["MOSS Live (Sans-IO Session + Client Delegation)"]
   MOSS -->|"7 VoiceFastTools / Async Brief"| Work["Orchestration + NotePresence"]
 ```
 
@@ -41,7 +41,7 @@ flowchart LR
 - **防重计费、取消与重启恢复（`pickUp`）**：计费 `POST` 请求绝不自动重发；仅幂等 `GET` 资源下载与 `DELETE /files/{id}` 远端清理在瞬时断连或 5xx 时自动重试 1 次。取消后迟到的上游响应或下载结果一律丢弃（不写媒体库、不发通知并清理暂存输入）；流式语音准入失败不泄漏流槽位，客户端断连异步取消。进程重启时：未外发的 `queued`/`authorized` 转 `canceled` 并释放输入钉；无 `remoteTask` 的在途 `generating`/`uploading` 转 `unknown`（严禁重发计费 `POST`）；已持有结果 URL 的 `downloading` 与非流式带 `remoteTask` 的异步音频任务原地续跑至收敛。
 - **下载 SSRF 护栏**：公网拉取仅走 HTTPS 443，不带认证头、不跟重定向。`pkg/net/ssrf.go` 统一校验域名与全部 DNS IP，拒内网、链路本地、云元数据与 `198.18.0.0/15`（无域名例外），成片入库后立即擦除签名 URL。
 - **无打包器 TSX 动效与 `AVFoundation` 硬解（`pkg/motion`）**：内嵌 `1 Core (vv:motion) + 1 Kit (vv:motion/kit)`，经 `moejs` 内存转译与零拷贝 `TypedArray` 链接 `project.tsx`（1:1 保行号，零 Node/esbuild/ffmpeg）。任意时刻 `t` 并行确定性求值，组合驻留 GPU FBO 2D 图层、单遍 Kage 滤镜、`pkg/shiki` 高亮、`pkg/motion/world3d` Metal PBR 3D、`purego` `AVAssetReader` 硬件视频解码与 VideoToolbox 直出 1080p/4K 视频。
-- **MOSS Live 双通道与互斥租约**：进 `Live` 后开双工采集与 100 毫秒切片播放；打断回传 `played_audio_ms` 并立墓碑防重播，闪断最多重连 3 次（`1008` 不重试，5 分钟无声挂断）。查状态、列建单、发消息、读笔记、停会话走 7 把同步 `VoiceFastTools`；重推理经 `DelegationBridge` 委托主助手（超 2,000 字先压缩），白板导引复用 `NotePresence`。音频租约互斥，单测离线可跑。
+- **MOSS Live 双通道与互斥租约**：进 `Live` 后开双工采集与 100 毫秒切片播放；打断回传 `played_audio_ms` 并立墓碑防重播，闪断最多重连 3 次（`1008` 不重试，5 分钟无声挂断）。查状态、列建单、发消息、读笔记、停会话走 7 把同步 `VoiceFastTools`；重推理经客户端委托帧委托主助手（单段 `≤ 2,000` 字），白板导引复用 `NotePresence`。音频租约互斥，单测离线可跑。
 
 ## 为什么这样
 

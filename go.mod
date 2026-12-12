@@ -21,7 +21,6 @@ require (
 	github.com/rivo/uniseg v0.4.7
 	github.com/srwiley/oksvg v0.0.0-20261208180523-8676191e0c1f
 	github.com/srwiley/rasterx v0.0.0-20261128054241-78f2104be592
-	github.com/tetratelabs/wazero v1.12.0
 	github.com/yuin/goldmark v1.8.7
 	golang.org/x/image v0.49.0
 	golang.org/x/sys v0.51.0
