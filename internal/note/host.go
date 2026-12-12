@@ -55,5 +55,4 @@ type NoteHost interface {
 	IssueRepo(ctx context.Context, issueID string) (repo *string, exists bool, err error)
 
 	ReadAttachmentForImport(ctx context.Context, attachmentID string) (*ImportedAttachment, error)
-	MediaJob(ctx context.Context, jobID string) (*protocol.MediaJob, error)
 }

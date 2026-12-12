@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
+	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/store"
 )
 
-func storeMediaJobRow(id, kind, phase, data string, createdAt int64) store.MediaJobRow {
-	return store.MediaJobRow{
-		ID:        id,
+func storeMediaJobRow(id, kind, phase, data string, createdAt int64) protocol.MediaJobRow {
+	return protocol.MediaJobRow{
+		Id:        id,
 		Kind:      kind,
 		Phase:     phase,
 		Data:      data,
@@ -101,14 +101,30 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	}
 
 	// 3. Media job mutation -> OpsSlice includes MediaSummary without MediaService holding CronService.
-	if _, apiErr := app.router.d.media.SpeechCreate(ctx, protocol.MediaSpeechRequest{
-		Text:       "Hello projector!",
-		Voice:      "narrator",
-		Format:     protocol.MediaAudioFormatMp3,
-		Connection: "moss",
-		Revision:   1,
+	prov := bindOfflineMossProviderScenes(t, app)
+	pngBytes := makeServerTestPNG(t, 32, 32)
+	inp, apiErr := app.router.d.media.InputCreate(ctx, protocol.MediaInputRequest{
+		Kind: protocol.MediaInputKindImage,
+		Name: "ops-check.png",
+		Mime: "image/png",
+		Size: int64(len(pngBytes)),
+	})
+	if apiErr != nil {
+		t.Fatalf("input create: %v", apiErr)
+	}
+	if _, apiErr := app.router.d.media.UploadMediaInput(ctx, inp.Id, "image/png", strings.NewReader(string(pngBytes))); apiErr != nil {
+		t.Fatalf("upload media input: %v", apiErr)
+	}
+	if _, apiErr := app.router.d.media.UnderstandingAuthorize(ctx, protocol.MediaUnderstandingAuthorizationRequest{
+		Prompt:          "Check projector active ops summary",
+		Inputs:          []string{inp.Id},
+		Connection:      "moss",
+		Revision:        prov.Revision,
+		AllowUpload:     protocol.LitTrue{},
+		MaxOutputTokens: 128,
+		Channel:         "general",
 	}); apiErr != nil {
-		t.Fatalf("speech create: %v", apiErr)
+		t.Fatalf("understanding authorize: %v", apiErr)
 	}
 	opsSnap := app.Feed().Ops().Load()
 	if opsSnap == nil || opsSnap.Data.MediaSummary.ActiveCount < 1 {
@@ -331,37 +347,58 @@ func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
 	}
 
 	// Assert Contract 4: OpsSlice includes authorized & uploading understanding jobs in ActiveCount / ActiveIds.
-	persistMediaJob := func(id string, job protocol.MediaJob, kind, phase string, createdAt int64) {
-		raw, mErr := json.Marshal(job)
+	persistMediaRecord := func(id string, rec domainmedia.Record, kind string, createdAt int64) {
+		raw, mErr := json.Marshal(rec)
 		if mErr != nil {
-			t.Fatalf("marshal media job %s: %v", id, mErr)
+			t.Fatalf("marshal media record %s: %v", id, mErr)
 		}
-		if sErr := app.SQL().Media.SaveJob(ctx, storeMediaJobRow(id, kind, phase, string(raw), createdAt)); sErr != nil {
-			t.Fatalf("save media job %s: %v", id, sErr)
+		if sErr := app.SQL().Media.SaveJob(ctx, storeMediaJobRow(id, kind, string(rec.Phase), string(raw), createdAt)); sErr != nil {
+			t.Fatalf("save media record %s: %v", id, sErr)
 		}
 	}
-	persistMediaJob("mjob-s0-img-q", protocol.NewMediaJobImage(protocol.MediaImageJob{
-		Kind: protocol.MediaImageJobKindImage, Id: "mjob-s0-img-q", Prompt: "p1", Model: "moss-image",
-		Connection: "default", Revision: 1, Source: protocol.MediaSourceUser(),
-		Phase: protocol.MediaPhaseQueued, PhaseText: "queued", CreatedAt: 100, UpdatedAt: 100,
-	}), "image", string(protocol.MediaPhaseQueued), 100)
-	persistMediaJob("mjob-s0-und-auth", protocol.NewMediaJobUnderstanding(protocol.MediaUnderstandingJob{
-		Kind: protocol.MediaUnderstandingJobKindUnderstanding, Id: "mjob-s0-und-auth", Prompt: "u1",
-		Inputs: []protocol.MediaInputReference{}, Model: "moss-understanding", Connection: "default", Revision: 1,
-		Source: protocol.MediaSourceUser(), Phase: protocol.MediaUnderstandingPhaseAuthorized, PhaseText: "authorized",
-		Cleanup: protocol.MediaCleanupPending, CleanupText: "pending", CreatedAt: 200, UpdatedAt: 200,
-	}), "understanding", string(protocol.MediaUnderstandingPhaseAuthorized), 200)
-	persistMediaJob("mjob-s0-und-up", protocol.NewMediaJobUnderstanding(protocol.MediaUnderstandingJob{
-		Kind: protocol.MediaUnderstandingJobKindUnderstanding, Id: "mjob-s0-und-up", Prompt: "u2",
-		Inputs: []protocol.MediaInputReference{}, Model: "moss-understanding", Connection: "default", Revision: 1,
-		Source: protocol.MediaSourceUser(), Phase: protocol.MediaUnderstandingPhaseUploading, PhaseText: "uploading",
-		Cleanup: protocol.MediaCleanupPending, CleanupText: "pending", CreatedAt: 300, UpdatedAt: 300,
-	}), "understanding", string(protocol.MediaUnderstandingPhaseUploading), 300)
-	persistMediaJob("mjob-s0-img-can", protocol.NewMediaJobImage(protocol.MediaImageJob{
-		Kind: protocol.MediaImageJobKindImage, Id: "mjob-s0-img-can", Prompt: "p2", Model: "moss-image",
-		Connection: "default", Revision: 1, Source: protocol.MediaSourceUser(),
-		Phase: protocol.MediaPhaseCanceled, PhaseText: "canceled", CreatedAt: 400, UpdatedAt: 400,
-	}), "image", string(protocol.MediaPhaseCanceled), 400)
+	pendingCleanup := protocol.MediaCleanupPending
+	persistMediaRecord("mjob-s0-img-q", domainmedia.Record{
+		Ask: domainmedia.Ask{
+			Kind: "image",
+			Image: &protocol.MediaImageRequest{
+				Id: "mjob-s0-img-q", Prompt: "p1", Format: protocol.MediaImageFormatText, Width: 256, Height: 256,
+			},
+		},
+		Source: protocol.MediaSourceUser(), Model: protocol.ImageModels[0], Connection: "moss", Revision: 1, Fingerprint: "fp",
+		Phase: domainmedia.PhaseQueued, CreatedAt: 100, UpdatedAt: 100,
+	}, "image", 100)
+	persistMediaRecord("mjob-s0-und-auth", domainmedia.Record{
+		Ask: domainmedia.Ask{
+			Kind: "understanding",
+			Understanding: &protocol.MediaUnderstandingRequest{
+				Id: "mjob-s0-und-auth", Prompt: "u1", Inputs: []string{}, Connection: "moss", Revision: 1, AllowUpload: protocol.LitTrue{}, MaxOutputTokens: 256,
+			},
+		},
+		Source: protocol.MediaSourceUser(), Model: protocol.UnderstandingModels[0], Connection: "moss", Revision: 1, Fingerprint: "fp",
+		Inputs: []protocol.MediaInputReference{}, Cleanup: &pendingCleanup,
+		Phase: domainmedia.PhaseAuthorized, CreatedAt: 200, UpdatedAt: 200,
+	}, "understanding", 200)
+	persistMediaRecord("mjob-s0-und-up", domainmedia.Record{
+		Ask: domainmedia.Ask{
+			Kind: "understanding",
+			Understanding: &protocol.MediaUnderstandingRequest{
+				Id: "mjob-s0-und-up", Prompt: "u2", Inputs: []string{}, Connection: "moss", Revision: 1, AllowUpload: protocol.LitTrue{}, MaxOutputTokens: 256,
+			},
+		},
+		Source: protocol.MediaSourceUser(), Model: protocol.UnderstandingModels[0], Connection: "moss", Revision: 1, Fingerprint: "fp",
+		Inputs: []protocol.MediaInputReference{}, Cleanup: &pendingCleanup,
+		Phase: domainmedia.PhaseUploading, CreatedAt: 300, UpdatedAt: 300,
+	}, "understanding", 300)
+	persistMediaRecord("mjob-s0-img-can", domainmedia.Record{
+		Ask: domainmedia.Ask{
+			Kind: "image",
+			Image: &protocol.MediaImageRequest{
+				Id: "mjob-s0-img-can", Prompt: "p2", Format: protocol.MediaImageFormatText, Width: 256, Height: 256,
+			},
+		},
+		Source: protocol.MediaSourceUser(), Model: protocol.ImageModels[0], Connection: "moss", Revision: 1, Fingerprint: "fp",
+		Phase: domainmedia.PhaseCanceled, CreatedAt: 400, UpdatedAt: 400,
+	}, "image", 400)
 
 	app.router.d.projector.Flush(ctx, protocol.SliceMaskOps)
 	opsSnap := app.Feed().Ops().Load()

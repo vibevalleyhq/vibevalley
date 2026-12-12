@@ -88,6 +88,70 @@ func (p *ProviderService) Get() protocol.ProviderStatus {
 	return p.statusLocked()
 }
 
+// SceneAccount resolves the active provider connection, revision, model, and secret key bound to scene.
+func (p *ProviderService) SceneAccount(scene protocol.ProviderScene) (*protocol.SceneAccount, bool) {
+	p.setting.mu.Lock()
+	defer p.setting.mu.Unlock()
+	prov := p.ensureProvidersLocked()
+	var binding *protocol.ProviderBinding
+	switch scene {
+	case protocol.ProviderSceneOrchestrator:
+		binding = prov.Orchestrator
+	case protocol.ProviderScenePolish:
+		binding = prov.Polish
+	case protocol.ProviderSceneImage:
+		binding = prov.Image
+	case protocol.ProviderSceneLive:
+		binding = prov.Live
+	case protocol.ProviderSceneSpeakers:
+		binding = prov.Speakers
+	case protocol.ProviderSceneVoiceDesign:
+		binding = prov.VoiceDesign
+	case protocol.ProviderSceneTranscription:
+		binding = prov.Transcription
+	case protocol.ProviderSceneVision:
+		binding = prov.Vision
+	case protocol.ProviderSceneUnderstanding:
+		binding = prov.Understanding
+	case protocol.ProviderSceneSpeech:
+		binding = prov.Speech
+	}
+	if binding == nil || strings.TrimSpace(binding.Connection) == "" || strings.TrimSpace(binding.Model) == "" {
+		return nil, false
+	}
+	return p.connectionAccountLocked(prov, binding.Connection, binding.Model)
+}
+
+// ConnectionAccount resolves an enabled provider connection's credentials and revision by connection ID.
+func (p *ProviderService) ConnectionAccount(connection, model string) (*protocol.SceneAccount, bool) {
+	p.setting.mu.Lock()
+	defer p.setting.mu.Unlock()
+	prov := p.ensureProvidersLocked()
+	return p.connectionAccountLocked(prov, connection, model)
+}
+
+func (p *ProviderService) connectionAccountLocked(prov *persistedProviders, connection, model string) (*protocol.SceneAccount, bool) {
+	for _, c := range prov.Connections {
+		if c.ID != connection || !c.Enabled {
+			continue
+		}
+		key := strings.TrimSpace(c.Key)
+		if key == "" && c.Adapter == protocol.ProviderConnectionAdapterDeepSeek {
+			key = p.setting.envDeepSeekKey
+		}
+		if key == "" {
+			return nil, false
+		}
+		return &protocol.SceneAccount{
+			Connection: c.ID,
+			Revision:   prov.Revision,
+			Model:      model,
+			Key:        protocol.NewSecret(key),
+		}, true
+	}
+	return nil, false
+}
+
 // Update applies a ProviderUpdate with optimistic revision locking.
 func (p *ProviderService) Update(upd protocol.ProviderUpdate) (protocol.ProviderStatus, *protocol.ApiError) {
 	p.setting.mu.Lock()

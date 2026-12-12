@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 const (
@@ -32,50 +34,57 @@ func sampleFormatForMime(mime string) (string, bool) {
 	}
 }
 
-func shownAudioJob(r *Record) (MediaAudioJob, error) {
+func shownAudioJob(r *Record) (protocol.MediaAudioJob, *protocol.ApiError) {
 	v, ok := r.audioView()
 	if !ok || v == nil {
-		return MediaAudioJob{}, refusedErr("missing")
+		return protocol.MediaAudioJob{}, missingErr()
 	}
 	return *v, nil
 }
 
+func derefKeyterms(kt *[]string) []string {
+	if kt == nil {
+		return nil
+	}
+	return *kt
+}
+
 // Speakers starts or returns an idempotent multi-speaker dialogue job.
-func (m *Media) Speakers(ctx context.Context, req MediaSpeakersRequest, source MediaSource) (MediaAudioJob, error) {
+func (m *Media) Speakers(ctx context.Context, req protocol.MediaSpeakersRequest, source protocol.MediaSource) (protocol.MediaAudioJob, *protocol.ApiError) {
 	cp := req
 	return m.admitAudio(ctx, Ask{Kind: "speakers", Speakers: &cp}, source)
 }
 
 // VoiceDesign starts or returns an idempotent synthetic voice design job.
-func (m *Media) VoiceDesign(ctx context.Context, req MediaVoiceDesignRequest, source MediaSource) (MediaAudioJob, error) {
+func (m *Media) VoiceDesign(ctx context.Context, req protocol.MediaVoiceDesignRequest, source protocol.MediaSource) (protocol.MediaAudioJob, *protocol.ApiError) {
 	cp := req
 	return m.admitAudio(ctx, Ask{Kind: "voiceDesign", VoiceDesign: &cp}, source)
 }
 
 // CloneVoice starts or returns an idempotent voice cloning job (user-only).
-func (m *Media) CloneVoice(ctx context.Context, req MediaCloneRequest) (MediaAudioJob, error) {
+func (m *Media) CloneVoice(ctx context.Context, req protocol.MediaCloneRequest) (protocol.MediaAudioJob, *protocol.ApiError) {
 	cp := req
-	return m.admitAudio(ctx, Ask{Kind: "clone", Clone: &cp}, UserSource())
+	return m.admitAudio(ctx, Ask{Kind: "clone", Clone: &cp}, protocol.MediaSourceUser())
 }
 
 // Transcription starts or returns an idempotent batch or streaming transcription job (user-only).
-func (m *Media) Transcription(ctx context.Context, req MediaTranscriptionRequest) (MediaAudioJob, error) {
+func (m *Media) Transcription(ctx context.Context, req protocol.MediaTranscriptionRequest) (protocol.MediaAudioJob, *protocol.ApiError) {
 	cp := req
-	return m.admitAudio(ctx, Ask{Kind: "transcription", Transcription: &cp}, UserSource())
+	return m.admitAudio(ctx, Ask{Kind: "transcription", Transcription: &cp}, protocol.MediaSourceUser())
 }
 
-func (m *Media) admitAudio(ctx context.Context, ask Ask, source MediaSource) (MediaAudioJob, error) {
+func (m *Media) admitAudio(ctx context.Context, ask Ask, source protocol.MediaSource) (protocol.MediaAudioJob, *protocol.ApiError) {
 	if err := m.openForWork(); err != nil {
-		return MediaAudioJob{}, err
+		return protocol.MediaAudioJob{}, err
 	}
 	if !idOK(ask.id()) {
-		return MediaAudioJob{}, refusedErr("audioInvalid")
+		return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 	}
-	if source.Kind == "orchestrator" && (source.Agent == "" || source.Channel == "") {
-		return MediaAudioJob{}, refusedErr("audioInvalid")
+	if source.Kind == protocol.MediaSourceKindOrchestrator && (source.Agent == "" || source.Channel == "") {
+		return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 	}
 	if old, err := m.known(ctx, ask, func(o *Record) bool { return o.Source == source }); err != nil {
-		return MediaAudioJob{}, err
+		return protocol.MediaAudioJob{}, err
 	} else if old != nil {
 		return shownAudioJob(old)
 	}
@@ -84,94 +93,94 @@ func (m *Media) admitAudio(ctx context.Context, ask Ask, source MediaSource) (Me
 		account    Account
 		connection string
 		revision   int64
-		err        error
+		err        *protocol.ApiError
 	)
 	switch ask.Kind {
 	case "speakers":
-		account, err = m.bound(ProviderSceneSpeakers)
+		account, err = m.bound(protocol.ProviderSceneSpeakers)
 		connection, revision = ask.Speakers.Connection, ask.Speakers.Revision
 	case "voiceDesign":
-		account, err = m.bound(ProviderSceneVoiceDesign)
+		account, err = m.bound(protocol.ProviderSceneVoiceDesign)
 		connection, revision = ask.VoiceDesign.Connection, ask.VoiceDesign.Revision
 	case "transcription":
-		account, err = m.bound(ProviderSceneTranscription)
+		account, err = m.bound(protocol.ProviderSceneTranscription)
 		connection, revision = ask.Transcription.Connection, ask.Transcription.Revision
 	case "clone":
 		var ok bool
 		account, ok = m.onConnection(ask.Clone.Connection)
 		if !ok {
-			return MediaAudioJob{}, refusedErr("audioAccountChanged")
+			return protocol.MediaAudioJob{}, refusedErr("audioAccountChanged")
 		}
 		connection, revision = ask.Clone.Connection, ask.Clone.Revision
 	default:
-		return MediaAudioJob{}, refusedErr("audioInvalid")
+		return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 	}
 	if err != nil {
-		return MediaAudioJob{}, err
+		return protocol.MediaAudioJob{}, err
 	}
 	if account.Connection != connection || account.Revision != revision {
-		return MediaAudioJob{}, refusedErr("audioAccountChanged")
+		return protocol.MediaAudioJob{}, refusedErr("audioAccountChanged")
 	}
 
-	var inputRef *MediaInputReference
+	var inputRef *protocol.MediaInputReference
 	switch ask.Kind {
 	case "speakers":
 		if _, verr := PrepareSpeakers(account.Model, ask.Speakers.Speakers, ask.Speakers.Segments, string(ask.Speakers.Format)); verr != nil {
-			return MediaAudioJob{}, refusedErr("audioInvalid")
+			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
 	case "voiceDesign":
 		if _, verr := PrepareDesign(account.Model, ask.VoiceDesign.Text, ask.VoiceDesign.Instruction, string(ask.VoiceDesign.Format)); verr != nil {
-			return MediaAudioJob{}, refusedErr("audioInvalid")
+			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
 	case "clone":
 		if ask.Clone.Name != nil {
 			n := utf8.RuneCountInString(*ask.Clone.Name)
 			if n < 1 || n > 1000 {
-				return MediaAudioJob{}, refusedErr("audioInvalid")
+				return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 			}
 		}
-		ref, err := m.audioInput(ctx, ask.Clone.Input)
-		if err != nil {
-			return MediaAudioJob{}, err
+		ref, rerr := m.audioInput(ctx, ask.Clone.Input)
+		if rerr != nil {
+			return protocol.MediaAudioJob{}, rerr
 		}
-		if _, _, err := m.cloneSample(ctx, ref); err != nil {
-			return MediaAudioJob{}, err
+		if _, _, serr := m.cloneSample(ctx, ref); serr != nil {
+			return protocol.MediaAudioJob{}, serr
 		}
 		inputRef = &ref
 	case "transcription":
-		ref, err := m.audioInput(ctx, ask.Transcription.Input)
-		if err != nil {
-			return MediaAudioJob{}, err
+		ref, rerr := m.audioInput(ctx, ask.Transcription.Input)
+		if rerr != nil {
+			return protocol.MediaAudioJob{}, rerr
 		}
-		body, verr := PrepareTranscription(account.Model, "file", ask.Transcription.Diarize, ask.Transcription.Keyterms)
+		body, verr := PrepareTranscription(account.Model, "file", ask.Transcription.Diarize, derefKeyterms(ask.Transcription.Keyterms))
 		if verr != nil {
-			return MediaAudioJob{}, refusedErr("audioInvalid")
+			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
 		if ask.Transcription.Streaming != nil && *ask.Transcription.Streaming && !StreamsTranscripts(body) {
-			return MediaAudioJob{}, refusedErr("audioInvalid")
+			return protocol.MediaAudioJob{}, refusedErr("audioInvalid")
 		}
 		inputRef = &ref
 	}
 
 	rec := newRecord(ask, source, account.Connection, account.Revision, account.Model, account.Fingerprint, m.host.Now())
 	rec.Input = inputRef
-	out, err := m.admit(ctx, rec, &heldWork{account: account})
-	if err != nil {
-		return MediaAudioJob{}, err
+	out, aerr := m.admit(ctx, rec, &heldWork{account: account}, false)
+	if aerr != nil {
+		return protocol.MediaAudioJob{}, aerr
 	}
 	return shownAudioJob(&out)
 }
 
-func (m *Media) audioInput(ctx context.Context, id string) (MediaInputReference, error) {
+func (m *Media) audioInput(ctx context.Context, id string) (protocol.MediaInputReference, *protocol.ApiError) {
 	in, err := m.host.GetInput(ctx, id)
 	if err != nil {
-		return MediaInputReference{}, refusedErr("audioInvalid")
+		return protocol.MediaInputReference{}, refusedErr("audioInvalid")
 	}
-	if in.Kind != MediaInputKindAudio || in.Phase != MediaInputPhaseReady || in.Hash == nil {
-		return MediaInputReference{}, refusedErr("audioInvalid")
+	if in.Kind != protocol.MediaInputKindAudio || in.Phase != protocol.MediaInputPhaseReady || in.Hash == nil {
+		return protocol.MediaInputReference{}, refusedErr("audioInvalid")
 	}
-	return MediaInputReference{
-		ID:   in.ID,
+	return protocol.MediaInputReference{
+		Id:   in.Id,
 		Kind: in.Kind,
 		Name: in.Name,
 		Mime: in.Mime,
@@ -180,17 +189,18 @@ func (m *Media) audioInput(ctx context.Context, id string) (MediaInputReference,
 	}, nil
 }
 
-func (m *Media) cloneSample(ctx context.Context, in MediaInputReference) ([]byte, string, error) {
+func (m *Media) cloneSample(ctx context.Context, in protocol.MediaInputReference) ([]byte, string, *protocol.ApiError) {
 	ext, ok := sampleFormatForMime(in.Mime)
 	if !ok || in.Size > cloneSampleMaxBytes {
 		return nil, "", refusedErr("audioInvalid")
 	}
-	content, err := m.host.InputContent(ctx, in.ID)
+	rc, err := m.host.OpenInput(ctx, in.Id)
 	if err != nil {
 		return nil, "", refusedErr("audioInvalid")
 	}
-	data, err := os.ReadFile(content.Path)
-	if err != nil {
+	defer func() { _ = rc.Close() }()
+	data, err := io.ReadAll(io.LimitReader(rc, cloneSampleMaxBytes+1))
+	if err != nil || int64(len(data)) > cloneSampleMaxBytes {
 		return nil, "", refusedErr("audioInvalid")
 	}
 	facts, err := ProbeAudioFacts(data, in.Mime)
@@ -236,8 +246,8 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 		}
 		// Once cloned, record the voice regardless of concurrent cancellation.
 		_, _ = m.change(ctx, id, []Phase{PhaseGenerating, PhaseCanceled, PhaseUnknown}, func(rec *Record) {
-			v := voice
-			rec.Made = &MediaAudioResult{Kind: "clone", Voice: &v}
+			res := protocol.NewMediaAudioResultClone(voice)
+			rec.Made = &res
 			rec.Phase = PhaseReady
 			rec.Problem = ""
 		})
@@ -251,7 +261,7 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 			m.failed(ctx, id, outcome)
 			return
 		}
-		body, verr := PrepareTranscription(account.Model, fileID, r.Ask.Transcription.Diarize, r.Ask.Transcription.Keyterms)
+		body, verr := PrepareTranscription(account.Model, fileID, r.Ask.Transcription.Diarize, derefKeyterms(r.Ask.Transcription.Keyterms))
 		if verr != nil {
 			m.failed(ctx, id, verr.Outcome)
 			return
@@ -272,9 +282,9 @@ func (m *Media) generateAudio(ctx context.Context, r *Record, account Account, s
 func (m *Media) receiveTranscript(ctx context.Context, id string, account Account, body MossBody, stop *Stop) {
 	var (
 		text     strings.Builder
-		segments []MediaAudioSegment
+		segments []protocol.MediaAudioSegment
 		seen     = make(map[int64]struct{})
-		usage    *MediaAudioUsage
+		usage    *protocol.MediaAudioUsage
 		savedAt  time.Time
 		dirty    bool
 	)
@@ -328,15 +338,12 @@ func (m *Media) receiveTranscript(ctx context.Context, id string, account Accoun
 	}
 }
 
-func (m *Media) saveTranscript(ctx context.Context, id, text string, segments []MediaAudioSegment, usage *MediaAudioUsage, complete bool) {
-	segsCopy := make([]MediaAudioSegment, len(segments))
+func (m *Media) saveTranscript(ctx context.Context, id, text string, segments []protocol.MediaAudioSegment, usage *protocol.MediaAudioUsage, complete bool) {
+	segsCopy := make([]protocol.MediaAudioSegment, len(segments))
 	copy(segsCopy, segments)
 	apply := func(rec *Record) {
-		rec.Made = &MediaAudioResult{
-			Kind:     "transcription",
-			Text:     text,
-			Segments: segsCopy,
-		}
+		res := protocol.NewMediaAudioResultTranscription(text, segsCopy)
+		rec.Made = &res
 		if usage != nil {
 			rec.Usage = &RecordUsage{Audio: usage}
 		}
@@ -391,28 +398,31 @@ func (m *Media) tidyAudio(ctx context.Context, id string) {
 	})
 }
 
-func (m *Media) audioJob(ctx context.Context, id string) (Record, error) {
+func (m *Media) audioJob(ctx context.Context, id string) (Record, *protocol.ApiError) {
 	r, err := m.found(ctx, id)
-	if err != nil || !r.Ask.isAudio() {
-		return Record{}, refusedErr("missing")
+	if err != nil {
+		return Record{}, err
+	}
+	if !r.Ask.isAudio() {
+		return Record{}, refusedErr("audioInvalid")
 	}
 	return r, nil
 }
 
 // AudioResume resumes polling an Unknown or Canceled async audio job.
-func (m *Media) AudioResume(ctx context.Context, id string) (MediaAudioJob, error) {
+func (m *Media) AudioResume(ctx context.Context, id string) (protocol.MediaAudioJob, *protocol.ApiError) {
 	r, err := m.audioJob(ctx, id)
 	if err != nil {
-		return MediaAudioJob{}, err
+		return protocol.MediaAudioJob{}, err
 	}
 	updated, err := m.resumed(ctx, r)
 	if err != nil {
-		return MediaAudioJob{}, err
+		return protocol.MediaAudioJob{}, err
 	}
 	return shownAudioJob(&updated)
 }
 
-func (m *Media) cleanableAudio(ctx context.Context, id string) (Record, error) {
+func (m *Media) cleanableAudio(ctx context.Context, id string) (Record, *protocol.ApiError) {
 	r, err := m.audioJob(ctx, id)
 	if err != nil {
 		return Record{}, err
@@ -424,10 +434,10 @@ func (m *Media) cleanableAudio(ctx context.Context, id string) (Record, error) {
 }
 
 // PreviewAudioCleanup previews remote file cleanup for a settled audio job.
-func (m *Media) PreviewAudioCleanup(ctx context.Context, id string) (Preview, error) {
+func (m *Media) PreviewAudioCleanup(ctx context.Context, id string) (protocol.Preview, *protocol.ApiError) {
 	r, err := m.cleanableAudio(ctx, id)
 	if err != nil {
-		return Preview{}, err
+		return protocol.Preview{}, err
 	}
 	kept := 0
 	for _, f := range r.Remote {
@@ -436,20 +446,20 @@ func (m *Media) PreviewAudioCleanup(ctx context.Context, id string) (Preview, er
 		}
 	}
 	if kept == 0 {
-		return Preview{Does: []string{}}, nil
+		return protocol.Preview{Does: []string{}}, nil
 	}
-	return Preview{Does: []string{fmt.Sprintf("Delete %d remote uploaded file(s) from %s", kept, r.Connection)}}, nil
+	return protocol.Preview{Does: []string{fmt.Sprintf("Delete %d remote uploaded file(s) from %s", kept, r.Connection)}}, nil
 }
 
 // AudioCleanup runs remote file cleanup on a settled audio job.
-func (m *Media) AudioCleanup(ctx context.Context, id string) (MediaAudioJob, error) {
+func (m *Media) AudioCleanup(ctx context.Context, id string) (protocol.MediaAudioJob, *protocol.ApiError) {
 	if _, err := m.cleanableAudio(ctx, id); err != nil {
-		return MediaAudioJob{}, err
+		return protocol.MediaAudioJob{}, err
 	}
 	m.tidyAudio(ctx, id)
 	r, err := m.found(ctx, id)
 	if err != nil {
-		return MediaAudioJob{}, err
+		return protocol.MediaAudioJob{}, err
 	}
 	return shownAudioJob(&r)
 }

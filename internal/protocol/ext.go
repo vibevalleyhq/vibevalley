@@ -563,10 +563,35 @@ type SceneAccount struct {
 }
 
 type MediaJobRow struct {
-	Id        string
-	Kind      string
-	Phase     string
-	Data      string
-	CreatedAt int64
-	UpdatedAt int64
+	Id        string `json:"id"`
+	Kind      string `json:"kind"`
+	Phase     string `json:"phase"`
+	Data      string `json:"data"`
+	CreatedAt int64  `json:"createdAt"`
+	UpdatedAt int64  `json:"updatedAt"`
+}
+
+type MediaOutboxMessage struct {
+	Topic       string
+	PayloadJSON string
+}
+
+type MediaGeneratedLibraryRecord struct {
+	AttachmentID string
+	Origin       LibraryOrigin
+}
+
+type MediaJobAdmitDecision struct {
+	Existing    *MediaJobRow
+	AdmitRow    *MediaJobRow
+	PinInputIDs []string
+	Outbox      []MediaOutboxMessage
+}
+
+type MediaJobMutateDecision struct {
+	Updated            *MediaJobRow
+	NeedsCapacityCheck bool
+	ReleaseInputPins   bool
+	GeneratedLibrary   *MediaGeneratedLibraryRecord
+	Outbox             []MediaOutboxMessage
 }

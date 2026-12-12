@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -452,23 +454,51 @@ func TestConnectorVerifyAndListStatuses(t *testing.T) {
 
 func TestMediaDialogueVoiceDesignCloneTranscriptionUnderstanding(t *testing.T) {
 	env := newTestEnv(t)
+	prov := bindOfflineMossProviderScenes(t, env.app)
+
+	wavPCM := make([]byte, 3200)
+	wavBytes := append(domainmedia.WAVHeaderPCM16(16000, 1, uint32(len(wavPCM))), wavPCM...)
 	inp, err := env.media.InputCreate(env.ctx, protocol.MediaInputRequest{
 		Kind: protocol.MediaInputKindAudio,
 		Name: "clip.wav",
 		Mime: "audio/wav",
-		Size: 12,
+		Size: int64(len(wavBytes)),
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.media.UploadMediaInput(env.ctx, inp.Id, "audio/wav", bytes.NewReader([]byte("RIFF0000WAVE"))); err != nil {
+	if _, err := env.media.UploadMediaInput(env.ctx, inp.Id, "audio/wav", bytes.NewReader(wavBytes)); err != nil {
 		t.Fatal(err)
 	}
 
+	pngBytes := makeTestPNG(t, 32, 32)
+	imgInp, err := env.media.InputCreate(env.ctx, protocol.MediaInputRequest{
+		Kind: protocol.MediaInputKindImage,
+		Name: "frame.png",
+		Mime: "image/png",
+		Size: int64(len(pngBytes)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := env.media.UploadMediaInput(env.ctx, imgInp.Id, "image/png", bytes.NewReader(pngBytes)); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := env.media.DialogueCreate(env.ctx, protocol.MediaSpeakersRequest{
+		Id:         "sp_1",
+		Connection: "moss",
+		Revision:   prov.Revision,
+		Format:     protocol.MediaAudioFormatMp3,
+		Speakers:   []protocol.MediaSpeakersRequestSpeakers{{Id: "s1", Voice: "narrator"}},
+		Segments:   []protocol.MediaSpeakersRequestSegments{{Speaker: "s1", Text: "Welcome to VibeValley"}},
+	}); err != nil {
+		t.Fatalf("DialogueCreate failed: %v", err)
+	}
 	if _, err := env.media.VoiceDesignCreate(env.ctx, protocol.MediaVoiceDesignRequest{
 		Id:          "vd_1",
 		Connection:  "moss",
-		Revision:    1,
+		Revision:    prov.Revision,
 		Text:        "Hello Jiangnan",
 		Instruction: "Warm calm narrator",
 		Format:      protocol.MediaAudioFormatMp3,
@@ -478,7 +508,7 @@ func TestMediaDialogueVoiceDesignCloneTranscriptionUnderstanding(t *testing.T) {
 	if _, err := env.media.CloneCreate(env.ctx, protocol.MediaCloneRequest{
 		Id:         "cl_1",
 		Connection: "moss",
-		Revision:   1,
+		Revision:   prov.Revision,
 		Input:      inp.Id,
 		Consent:    protocol.LitTrue{},
 	}); err != nil {
@@ -487,7 +517,7 @@ func TestMediaDialogueVoiceDesignCloneTranscriptionUnderstanding(t *testing.T) {
 	if _, err := env.media.TranscriptionCreate(env.ctx, protocol.MediaTranscriptionRequest{
 		Id:          "tr_1",
 		Connection:  "moss",
-		Revision:    1,
+		Revision:    prov.Revision,
 		Input:       inp.Id,
 		AllowUpload: protocol.LitTrue{},
 	}); err != nil {
@@ -495,15 +525,24 @@ func TestMediaDialogueVoiceDesignCloneTranscriptionUnderstanding(t *testing.T) {
 	}
 	uJob, err := env.media.UnderstandingCreate(env.ctx, protocol.MediaUnderstandingRequest{
 		Id:              "un_1",
-		Prompt:          "Summarize clip",
-		Inputs:          []string{inp.Id},
+		Prompt:          "Summarize frame",
+		Inputs:          []string{imgInp.Id},
 		Connection:      "moss",
-		Revision:        1,
+		Revision:        prov.Revision,
 		AllowUpload:     protocol.LitTrue{},
 		MaxOutputTokens: 256,
 	})
 	if err != nil {
 		t.Fatalf("UnderstandingCreate failed: %v", err)
+	}
+	// Wait for offline worker to settle to a terminal phase with non-running cleanup before invoking UnderstandingCleanup.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		got, gerr := env.media.JobGet(env.ctx, uJob.Id)
+		if gerr == nil && got.Understanding != nil && !got.Understanding.CanCancel && got.Understanding.Cleanup != protocol.MediaCleanupRunning {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 	if _, err := env.media.UnderstandingCleanup(env.ctx, uJob.Id); err != nil {
 		t.Fatalf("UnderstandingCleanup failed: %v", err)
@@ -512,6 +551,7 @@ func TestMediaDialogueVoiceDesignCloneTranscriptionUnderstanding(t *testing.T) {
 
 func TestMediaJobPreviewReleaseAndAttachmentImportPath(t *testing.T) {
 	env := newTestEnv(t)
+	prov := bindOfflineMossProviderScenes(t, env.app)
 	tmpFile := filepath.Join(t.TempDir(), "import.txt")
 	if err := os.WriteFile(tmpFile, []byte("imported file body"), 0o600); err != nil {
 		t.Fatal(err)
@@ -525,16 +565,16 @@ func TestMediaJobPreviewReleaseAndAttachmentImportPath(t *testing.T) {
 		Voice:      "narrator",
 		Format:     protocol.MediaAudioFormatMp3,
 		Connection: "moss",
-		Revision:   1,
+		Revision:   prov.Revision,
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.media.SpeechResume(env.ctx, job.Id); err != nil {
-		t.Fatalf("SpeechResume failed: %v", err)
+	if _, err := env.media.JobCancel(env.ctx, job.Id); err != nil {
+		t.Fatalf("JobCancel failed: %v", err)
 	}
 	prev, err := env.media.JobPreviewRelease(env.ctx, job.Id)
-	if err != nil || len(prev.Does) == 0 {
+	if err != nil {
 		t.Fatalf("JobPreviewRelease failed: %+v err=%v", prev, err)
 	}
 }

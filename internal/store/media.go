@@ -3,12 +3,16 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
+
+// ErrMediaCapacityExceeded indicates the active media job admission cap has been reached.
+var ErrMediaCapacityExceeded = errors.New("media job capacity exceeded")
 
 // MediaService provides dual-backend persistence for media library items (`media_library_item`)
 // and asynchronous media generation jobs (`media_job`).
@@ -38,9 +42,9 @@ func libraryItemFromFields(attID, originJSON string, addedAt, lastAt int64, name
 	}, nil
 }
 
-func mediaJobFromSQLite(r sqlitegen.MediaJob) MediaJobRow {
-	return MediaJobRow{
-		ID:        r.ID,
+func mediaJobFromSQLite(r sqlitegen.MediaJob) protocol.MediaJobRow {
+	return protocol.MediaJobRow{
+		Id:        r.ID,
 		Kind:      r.Kind,
 		Phase:     r.Phase,
 		Data:      r.Data,
@@ -56,7 +60,7 @@ func mediaBoolToInt64(b bool) int64 {
 	return 0
 }
 
-func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*MediaJobRow, error) {
+func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*protocol.MediaJobRow, error) {
 	r, err := sqliteQ(exec).MediaFindJob(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -68,10 +72,9 @@ func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*MediaJ
 	return &row, nil
 }
 
-func saveMediaJobImpl(ctx context.Context, exec db.Executor, row MediaJobRow) error {
-	var err error
-	err = sqliteQ(exec).MediaSaveJob(ctx, sqlitegen.MediaSaveJobParams{
-		ID:        row.ID,
+func saveMediaJobImpl(ctx context.Context, exec db.Executor, row protocol.MediaJobRow) error {
+	err := sqliteQ(exec).MediaSaveJob(ctx, sqlitegen.MediaSaveJobParams{
+		ID:        row.Id,
 		Kind:      row.Kind,
 		Phase:     row.Phase,
 		Data:      row.Data,
@@ -274,11 +277,11 @@ func (s *MediaService) RemoveLibraryItem(ctx context.Context, attachmentID strin
 	return err
 }
 
-func (s *MediaService) FindJob(ctx context.Context, id string) (*MediaJobRow, error) {
+func (s *MediaService) FindJob(ctx context.Context, id string) (*protocol.MediaJobRow, error) {
 	return findMediaJobImpl(ctx, s.db.reader(), id)
 }
 
-func (s *MediaService) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*MediaJobRow, error) {
+func (s *MediaService) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaJobRow, error) {
 	return findMediaJobImpl(ctx, tx, id)
 }
 
@@ -286,28 +289,24 @@ func (s *MediaService) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, pha
 	if len(phases) == 0 {
 		return 0, nil
 	}
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(tx).MediaCountJobsInPhases(ctx, phases)
+	n, err := sqliteQ(tx).MediaCountJobsInPhases(ctx, phases)
 	return n, wrapErr("media.count_jobs_in_phases", err)
 }
 
-func (s *MediaService) ListRecentJobs(ctx context.Context, limit int) ([]MediaJobRow, error) {
+func (s *MediaService) ListRecentJobs(ctx context.Context, limit int) ([]protocol.MediaJobRow, error) {
 	exec := s.db.reader()
 	rows, err := sqliteQ(exec).MediaListRecentJobs(ctx, int64(limit))
 	if err != nil {
 		return nil, wrapErr("media.list_recent_jobs", err)
 	}
-	out := make([]MediaJobRow, len(rows))
+	out := make([]protocol.MediaJobRow, len(rows))
 	for i, r := range rows {
 		out[i] = mediaJobFromSQLite(r)
 	}
 	return out, nil
 }
 
-func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, ascending bool) ([]MediaJobRow, error) {
+func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, ascending bool) ([]protocol.MediaJobRow, error) {
 	if len(phases) == 0 {
 		return nil, nil
 	}
@@ -324,17 +323,140 @@ func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, as
 	if err != nil {
 		return nil, wrapErr("media.list_jobs_by_phases", err)
 	}
-	out := make([]MediaJobRow, len(rows))
+	out := make([]protocol.MediaJobRow, len(rows))
 	for i, r := range rows {
 		out[i] = mediaJobFromSQLite(r)
 	}
 	return out, nil
 }
 
-func (s *MediaService) SaveJob(ctx context.Context, row MediaJobRow) error {
+func (s *MediaService) SaveJob(ctx context.Context, row protocol.MediaJobRow) error {
 	return saveMediaJobImpl(ctx, s.db.writer(), row)
 }
 
-func (s *MediaService) SaveJobInTx(ctx context.Context, tx *db.Tx, row MediaJobRow) error {
+func (s *MediaService) SaveJobInTx(ctx context.Context, tx *db.Tx, row protocol.MediaJobRow) error {
 	return saveMediaJobImpl(ctx, tx, row)
+}
+
+// AdmitJob atomically deduplicates by ID, enforces active capacity across all media jobs,
+// persists the new media_job row, pins staged media_input IDs, and enqueues outbox messages
+// within a single SQLite write transaction.
+func (s *MediaService) AdmitJob(
+	ctx context.Context,
+	id string,
+	activePhases []string,
+	maxAdmitted int,
+	decide func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error),
+) (protocol.MediaJobRow, bool, error) {
+	type txRes struct {
+		row      protocol.MediaJobRow
+		admitted bool
+	}
+	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (txRes, error) {
+		existing, err := findMediaJobImpl(ctx, tx, id)
+		if err != nil {
+			return txRes{}, err
+		}
+		dec, err := decide(existing)
+		if err != nil {
+			return txRes{}, err
+		}
+		if dec.Existing != nil {
+			return txRes{row: *dec.Existing, admitted: false}, nil
+		}
+		if dec.AdmitRow == nil {
+			return txRes{}, errCustom("media.admit_job: empty admit decision")
+		}
+		if maxAdmitted > 0 && len(activePhases) > 0 {
+			n, err := s.CountJobsInPhasesInTx(ctx, tx, activePhases)
+			if err != nil {
+				return txRes{}, err
+			}
+			if n >= int64(maxAdmitted) {
+				return txRes{}, ErrMediaCapacityExceeded
+			}
+		}
+		if err := saveMediaJobImpl(ctx, tx, *dec.AdmitRow); err != nil {
+			return txRes{}, err
+		}
+		for _, pinID := range dec.PinInputIDs {
+			if err := sqliteQ(tx).StoragePinMediaInput(ctx, sqlitegen.StoragePinMediaInputParams{
+				InputID: pinID,
+				Holder:  id,
+			}); err != nil {
+				return txRes{}, wrapErr("media.admit_job.pin_input", err)
+			}
+		}
+		for _, ob := range dec.Outbox {
+			if _, err := s.db.outbox.EnqueueInTx(ctx, tx, ob.Topic, ob.PayloadJSON, dec.AdmitRow.UpdatedAt, dec.AdmitRow.UpdatedAt); err != nil {
+				return txRes{}, wrapErr("media.admit_job.outbox", err)
+			}
+		}
+		return txRes{row: *dec.AdmitRow, admitted: true}, nil
+	})
+	if err != nil {
+		return protocol.MediaJobRow{}, false, err
+	}
+	return res.row, res.admitted, nil
+}
+
+// MutateJob atomically loads, validates, capacity-checks (on reactivation), updates media_job,
+// releases input pins, records generated library items, and enqueues outbox messages in one transaction.
+func (s *MediaService) MutateJob(
+	ctx context.Context,
+	id string,
+	activePhases []string,
+	maxAdmitted int,
+	patch func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error),
+) (bool, error) {
+	changed, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
+		existing, err := findMediaJobImpl(ctx, tx, id)
+		if err != nil || existing == nil {
+			return false, err
+		}
+		dec, err := patch(*existing)
+		if err != nil || dec.Updated == nil {
+			return false, err
+		}
+		if dec.NeedsCapacityCheck && maxAdmitted > 0 && len(activePhases) > 0 {
+			n, err := s.CountJobsInPhasesInTx(ctx, tx, activePhases)
+			if err != nil {
+				return false, err
+			}
+			if n >= int64(maxAdmitted) {
+				return false, ErrMediaCapacityExceeded
+			}
+		}
+		if err := saveMediaJobImpl(ctx, tx, *dec.Updated); err != nil {
+			return false, err
+		}
+		if dec.ReleaseInputPins {
+			if _, err := sqliteQ(tx).StorageReleaseMediaInputPins(ctx, id); err != nil {
+				return false, wrapErr("media.mutate_job.release_pins", err)
+			}
+		}
+		if dec.GeneratedLibrary != nil {
+			originJSON, err := db.EncodeJSON(dec.GeneratedLibrary.Origin)
+			if err != nil {
+				return false, wrapErr("media.mutate_job.library_origin", err)
+			}
+			if err := sqliteQ(tx).MediaRecordGeneratedLibraryItem(ctx, sqlitegen.MediaRecordGeneratedLibraryItemParams{
+				AttachmentID: dec.GeneratedLibrary.AttachmentID,
+				Kind:         string(dec.GeneratedLibrary.Origin.Kind),
+				Origin:       originJSON,
+				AddedAt:      dec.Updated.UpdatedAt,
+				LastAt:       dec.Updated.UpdatedAt,
+				SourceJobID:  sql.NullString{String: id, Valid: true},
+			}); err != nil {
+				return false, wrapErr("media.mutate_job.record_library", err)
+			}
+		}
+		for _, ob := range dec.Outbox {
+			if _, err := s.db.outbox.EnqueueInTx(ctx, tx, ob.Topic, ob.PayloadJSON, dec.Updated.UpdatedAt, dec.Updated.UpdatedAt); err != nil {
+				return false, wrapErr("media.mutate_job.outbox", err)
+			}
+		}
+		return true, nil
+	})
+	return changed, err
 }

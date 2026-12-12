@@ -4,130 +4,16 @@ import (
 	"bytes"
 	"encoding/binary"
 	"hash/crc32"
-	"image"
-	_ "image/gif"
-	_ "image/jpeg"
 	"image/png"
 	"io"
 	"math"
-	"os"
-	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	mp4 "github.com/abema/go-mp4"
 	mp3 "github.com/hajimehoshi/go-mp3"
 	"github.com/jfreymuth/oggvorbis"
 	"github.com/mewkiz/flac"
-	_ "golang.org/x/image/bmp"
-	_ "golang.org/x/image/tiff"
-	"golang.org/x/image/webp"
 )
-
-var (
-	imageMimes = []string{"image/png", "image/jpeg", "image/webp", "image/gif", "image/bmp", "image/tiff"}
-	videoMimes = []string{"video/mp4", "video/x-m4v", "video/quicktime", "video/x-msvideo", "video/webm", "video/x-matroska"}
-	audioMimes = []string{"audio/wav", "audio/mpeg", "audio/mp4", "audio/flac", "audio/ogg", "audio/webm"}
-)
-
-// ValidateDeclared validates a declared MediaInputRequest (MIME allowlist, size bounds, and filename safety).
-func ValidateDeclared(r MediaInputRequest) error {
-	var allowed []string
-	var maxSize int64
-	switch r.Kind {
-	case MediaInputKindImage:
-		allowed = imageMimes
-		maxSize = 30_000_000
-	case MediaInputKindVideo:
-		allowed = videoMimes
-		maxSize = 200_000_000
-	case MediaInputKindAudio:
-		allowed = audioMimes
-		maxSize = 512_000_000
-	default:
-		return refusedErr("inputInvalid")
-	}
-	nameRunes := utf8.RuneCountInString(r.Name)
-	if r.Size < 16 || r.Size > maxSize ||
-		!slices.Contains(allowed, r.Mime) ||
-		nameRunes < 1 || nameRunes > 256 ||
-		strings.TrimSpace(r.Name) == "" {
-		return refusedErr("inputInvalid")
-	}
-	for _, c := range r.Name {
-		if unicode.IsControl(c) || c == '/' || c == '\\' {
-			return refusedErr("inputInvalid")
-		}
-	}
-	return nil
-}
-
-// ValidContainerSignature verifies magic header bytes for supported image, video, and audio containers.
-func ValidContainerSignature(mime string, b []byte) bool {
-	at := func(off int, sig []byte) bool {
-		if off < 0 || off+len(sig) > len(b) {
-			return false
-		}
-		return bytes.Equal(b[off:off+len(sig)], sig)
-	}
-	switch mime {
-	case "image/png":
-		return at(0, []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'})
-	case "image/jpeg":
-		return at(0, []byte{0xff, 0xd8, 0xff})
-	case "image/webp":
-		return at(0, []byte("RIFF")) && at(8, []byte("WEBP"))
-	case "image/gif":
-		return at(0, []byte("GIF87a")) || at(0, []byte("GIF89a"))
-	case "image/bmp":
-		return at(0, []byte("BM"))
-	case "image/tiff":
-		return at(0, []byte{'I', 'I', 0x2a, 0x00}) || at(0, []byte{'M', 'M', 0x00, 0x2a})
-	case "video/mp4", "video/x-m4v", "audio/mp4":
-		return at(4, []byte("ftyp"))
-	case "video/quicktime":
-		for _, tag := range [][]byte{[]byte("ftyp"), []byte("moov"), []byte("mdat"), []byte("wide"), []byte("free")} {
-			if at(4, tag) {
-				return true
-			}
-		}
-		return false
-	case "video/x-msvideo":
-		return at(0, []byte("RIFF")) && at(8, []byte("AVI "))
-	case "video/webm", "video/x-matroska", "audio/webm":
-		return at(0, []byte{0x1a, 0x45, 0xdf, 0xa3})
-	case "audio/wav":
-		return at(0, []byte("RIFF")) && at(8, []byte("WAVE"))
-	case "audio/mpeg":
-		return at(0, []byte("ID3")) || (len(b) >= 2 && b[0] == 0xff && (b[1]&0xe0) == 0xe0)
-	case "audio/flac":
-		return at(0, []byte("fLaC"))
-	case "audio/ogg":
-		return at(0, []byte("OggS"))
-	default:
-		return false
-	}
-}
-
-// ValidImageBytes validates container signature and decodes dimensions for PNG, JPEG, WebP, GIF, BMP, TIFF.
-func ValidImageBytes(mime string, data []byte) (int, int, bool) {
-	if !ValidContainerSignature(mime, data) {
-		return 0, 0, false
-	}
-	if mime == "image/webp" {
-		cfg, err := webp.DecodeConfig(bytes.NewReader(data))
-		if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-			return 0, 0, false
-		}
-		return cfg.Width, cfg.Height, true
-	}
-	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
-	if err != nil || cfg.Width <= 0 || cfg.Height <= 0 {
-		return 0, 0, false
-	}
-	return cfg.Width, cfg.Height, true
-}
 
 // ValidPNG strictly validates a generated PNG image: exact signature, every chunk CRC,
 // expected width/height, 32 MiB decoded frame limit, full zlib decompression via image/png,
@@ -190,17 +76,6 @@ type AudioFacts struct {
 	Channels   int
 	Bits       *uint32
 	Seconds    float64
-}
-
-// ValidateAudioFile validates an on-disk audio file against mime without exceeding duration/format bounds.
-func ValidateAudioFile(path, mime string) error {
-	f, err := os.Open(path)
-	if err != nil {
-		return refusedErr("inputStorage")
-	}
-	defer func() { _ = f.Close() }()
-	_, err = ProbeAudioReader(f, mime)
-	return err
 }
 
 // ProbeAudioFacts inspects in-memory audio bytes for container validity and metadata.

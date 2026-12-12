@@ -2,10 +2,11 @@ package media
 
 import (
 	"context"
-	"os"
 	"strings"
 
 	"uuid"
+
+	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
 func remoteExtension(mime string) (string, bool) {
@@ -51,13 +52,13 @@ func remoteExtension(mime string) (string, bool) {
 
 // upload uploads an input once per job, recording the uploading entry before calling the vendor
 // so a restart or lost response leaves a trackable remote file entry.
-func (m *Media) upload(ctx context.Context, id string, input MediaInputReference, account Account, stop *Stop) (string, Outcome) {
+func (m *Media) upload(ctx context.Context, id string, input protocol.MediaInputReference, account Account, stop *Stop) (string, Outcome) {
 	r, err := m.found(ctx, id)
 	if err != nil {
 		return "", OutcomeNotSubmitted
 	}
 	for _, sent := range r.Remote {
-		if sent.Input == input.ID {
+		if sent.Input == input.Id {
 			if sent.State == RemoteStateReady && sent.RemoteID != nil {
 				return *sent.RemoteID, ""
 			}
@@ -68,35 +69,27 @@ func (m *Media) upload(ctx context.Context, id string, input MediaInputReference
 	if !ok {
 		return "", OutcomeNotSubmitted
 	}
-	content, err := m.host.InputContent(ctx, input.ID)
-	if err != nil || stop.Aborted() {
+	rc, oerr := m.host.OpenInput(ctx, input.Id)
+	if oerr != nil {
+		return "", OutcomeNotSubmitted
+	}
+	defer func() { _ = rc.Close() }()
+	if stop.Aborted() {
 		return "", OutcomeNotSubmitted
 	}
 	filename := "vv-" + strings.ReplaceAll(uuid.New().String(), "-", "") + "." + ext
-	wrote, err := m.note(ctx, id, func(rec *Record) {
+	wrote, werr := m.note(ctx, id, func(rec *Record) {
 		rec.Remote = append(rec.Remote, RemoteFile{
-			Input:    input.ID,
+			Input:    input.Id,
 			Filename: filename,
 			State:    RemoteStateUploading,
 		})
 	})
-	if err != nil || !wrote {
+	if werr != nil || !wrote {
 		return "", OutcomeNotSubmitted
 	}
-	f, err := os.Open(content.Path)
-	if err != nil {
-		_, _ = m.note(ctx, id, func(rec *Record) {
-			for i := range rec.Remote {
-				if rec.Remote[i].Input == input.ID {
-					rec.Remote[i].State = RemoteStateRejected
-				}
-			}
-		})
-		return "", OutcomeNotSubmitted
-	}
-	defer func() { _ = f.Close() }()
 
-	remoteID, uploaded, verr := m.moss.Upload(ctx, account.Key, f, input.Size, filename, string(input.Kind), stop)
+	remoteID, uploaded, verr := m.moss.Upload(ctx, account.Key, rc, input.Size, filename, string(input.Kind), stop)
 	var (
 		state    RemoteState
 		storedID *string
@@ -127,7 +120,7 @@ func (m *Media) upload(ctx context.Context, id string, input MediaInputReference
 	}
 	_, _ = m.note(ctx, id, func(rec *Record) {
 		for i := range rec.Remote {
-			if rec.Remote[i].Input == input.ID {
+			if rec.Remote[i].Input == input.Id {
 				rec.Remote[i].State = state
 				rec.Remote[i].RemoteID = storedID
 			}

@@ -11,8 +11,8 @@ import (
 	"time"
 	"unicode"
 
-	"vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/media/moss"
+	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/core"
 )
 
@@ -425,8 +425,8 @@ func (sharedASRHooks) OnPolished(raw, polished string) {
 }
 
 func isRetryableASRError(err error) bool {
-	if apiErr, ok := errors.AsType[*media.ApiError](err); ok {
-		return apiErr.Code != media.BizCodeMediaRefused && apiErr.Code != media.BizCodeProviderRefused
+	if apiErr, ok := errors.AsType[*protocol.ApiError](err); ok {
+		return apiErr.BizCode != protocol.BizCodeMediaRefused && apiErr.BizCode != protocol.BizCodeProviderRefused
 	}
 	return true
 }

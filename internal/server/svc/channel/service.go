@@ -24,6 +24,7 @@ const localUserParticipant = "user:self"
 type Deps struct {
 	ChannelRepo   *store.ChannelService
 	UserRepo      *store.UserService
+	StorageRepo   *store.StorageService
 	BeginTx       func(ctx context.Context) (*db.Tx, error)
 	Clock         kitcore.Clock
 	ResolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
@@ -36,6 +37,7 @@ type Service struct {
 	mu            sync.Mutex
 	chRepo        *store.ChannelService
 	userRepo      *store.UserService
+	storageRepo   *store.StorageService
 	beginTx       func(ctx context.Context) (*db.Tx, error)
 	clock         kitcore.Clock
 	resolveHandle func(ctx context.Context, raw string) (*store.UserRow, error)
@@ -52,6 +54,7 @@ func Open(ctx context.Context, deps Deps) *Service {
 	svc := &Service{
 		chRepo:        deps.ChannelRepo,
 		userRepo:      deps.UserRepo,
+		storageRepo:   deps.StorageRepo,
 		beginTx:       deps.BeginTx,
 		clock:         clk,
 		resolveHandle: deps.ResolveHandle,
@@ -137,6 +140,10 @@ func rowToChannelWithRead(r store.ChannelRow, read *int64) protocol.Channel {
 	}
 }
 
+type msgMetaPayload struct {
+	Attachments []protocol.Attachment `json:"attachments,omitempty"`
+}
+
 func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
 	name := r.SenderName
 	if name == "" {
@@ -155,24 +162,32 @@ func msgRowToChatMessage(r store.MsgRow) protocol.ChatMessage {
 	if r.Reactions != nil && *r.Reactions != "" {
 		_ = json.Unmarshal([]byte(*r.Reactions), &reactions)
 	}
+	var attachments []protocol.Attachment
+	if r.Meta != nil && *r.Meta != "" {
+		var meta msgMetaPayload
+		if json.Unmarshal([]byte(*r.Meta), &meta) == nil {
+			attachments = meta.Attachments
+		}
+	}
 	return protocol.ChatMessage{
-		Id:        r.ID,
-		Number:    r.Number,
-		Channel:   r.ChannelID,
-		From:      r.SenderID,
-		Actor:     actor,
-		Name:      name,
-		Agent:     r.SenderAgent,
-		Kind:      r.Kind,
-		Text:      r.Body,
-		SendKey:   r.SendKey,
-		At:        r.CreatedAt,
-		Revision:  r.Revision,
-		ReplyTo:   r.ReplyNumber,
-		Edited:    r.EditedAt,
-		Deleted:   r.DeletedAt,
-		Pinned:    r.PinnedAt,
-		Reactions: reactions,
+		Id:          r.ID,
+		Number:      r.Number,
+		Channel:     r.ChannelID,
+		From:        r.SenderID,
+		Actor:       actor,
+		Name:        name,
+		Agent:       r.SenderAgent,
+		Kind:        r.Kind,
+		Text:        r.Body,
+		SendKey:     r.SendKey,
+		At:          r.CreatedAt,
+		Revision:    r.Revision,
+		ReplyTo:     r.ReplyNumber,
+		Edited:      r.EditedAt,
+		Deleted:     r.DeletedAt,
+		Pinned:      r.PinnedAt,
+		Reactions:   reactions,
+		Attachments: attachments,
 	}
 }
 
@@ -347,6 +362,34 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 	if req.FromName != nil && strings.TrimSpace(*req.FromName) != "" {
 		senderName = strings.TrimSpace(*req.FromName)
 	}
+	var metaPtr *string
+	if req.Attachments != nil && len(*req.Attachments) > 0 {
+		atts := make([]protocol.Attachment, 0, len(*req.Attachments))
+		for _, rawID := range *req.Attachments {
+			attID := strings.TrimSpace(rawID)
+			if attID == "" {
+				continue
+			}
+			if c.storageRepo != nil {
+				att, ferr := c.storageRepo.FindAttachment(ctx, attID)
+				if ferr != nil {
+					return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeInternalError, ferr.Error())
+				}
+				if att == nil {
+					return protocol.ChatMessage{}, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found: "+attID)
+				}
+				atts = append(atts, *att)
+			} else {
+				atts = append(atts, protocol.Attachment{Id: attID, Name: attID, Type: "application/octet-stream"})
+			}
+		}
+		if len(atts) > 0 {
+			if rawMeta, merr := json.Marshal(msgMetaPayload{Attachments: atts}); merr == nil {
+				s := string(rawMeta)
+				metaPtr = &s
+			}
+		}
+	}
 	msgID := kitcore.PrefixedID("msg")
 	tx, err := c.beginTx(ctx)
 	if err != nil {
@@ -378,6 +421,7 @@ func (c *Service) Send(ctx context.Context, req protocol.SayRequest) (protocol.C
 		SenderAgent: req.Agent,
 		Kind:        protocol.MessageKindChat,
 		Body:        text,
+		Meta:        metaPtr,
 		SendKey:     sendKeyPtr,
 		At:          now,
 		Revision:    rev,

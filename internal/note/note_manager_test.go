@@ -386,9 +386,6 @@ func (h *fakeNoteHost) IssueRepo(_ context.Context, _ string) (*string, bool, er
 func (h *fakeNoteHost) ReadAttachmentForImport(_ context.Context, _ string) (*ImportedAttachment, error) {
 	return nil, nil
 }
-func (h *fakeNoteHost) MediaJob(_ context.Context, _ string) (*protocol.MediaJob, error) {
-	return nil, noteNotFoundErr("no media job")
-}
 
 func makeTestPNG(w, h int) []byte {
 	img := image.NewRGBA(image.Rect(0, 0, w, h))

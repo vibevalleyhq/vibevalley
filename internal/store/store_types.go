@@ -228,13 +228,3 @@ type MediaInputQuota struct {
 	Bytes   int64
 	Entries int64
 }
-
-// MediaJobRow is the persistence row for an asynchronous media job (`media_job`).
-type MediaJobRow struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Phase     string `json:"phase"`
-	Data      string `json:"data"`
-	CreatedAt int64  `json:"createdAt"`
-	UpdatedAt int64  `json:"updatedAt"`
-}
