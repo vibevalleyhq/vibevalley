@@ -69,3 +69,83 @@ func TestChatHarnessPriorityAntigravityFirstPiSecond(t *testing.T) {
 		t.Fatalf("after switching back to antigravity, ActivePermissionMode = %q, want %q", pg.ActivePermissionMode, protocol.SessionPermissionModeBypass)
 	}
 }
+
+func TestSelectChatAgentClearsCrossRuntimeModelAndRebindsSession(t *testing.T) {
+	avail := protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "bin"})
+	agyModels := []protocol.ModelEntry{{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true}}
+
+	pg := New()
+	pg.Runtimes = []protocol.RuntimeInfo{
+		{Id: "antigravity", Preset: protocol.RuntimePreset{Label: "Antigravity"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}, Models: &agyModels},
+		{Id: "codex", Preset: protocol.RuntimePreset{Label: "Codex"}, Installation: avail, Settings: protocol.RuntimeSettings{Enabled: true}, Models: nil},
+	}
+	dir := t.TempDir()
+	repo := &RepoEntry{ID: "repo-1", Name: "demo", Path: dir}
+	repo.Layout.OpenChatSession("sess-empty-agy", "antigravity", dir, new("Antigravity"))
+	pg.Repos = []*RepoEntry{repo}
+	pg.ActiveRepoID = repo.ID
+	pg.ActiveRuntime = "antigravity"
+	pg.ActiveModel = "gemini-2.5-pro"
+	pg.ChatDraft.Set("draft for codex")
+
+	// 1. Switching from an empty pre-created Antigravity session to unprobed Codex must:
+	//    - clear ActiveModel instead of leaking "gemini-2.5-pro" into Codex
+	//    - avoid spawning extra tabs while merely browsing the model popover
+	//    - replace the empty Antigravity tab in-place with a pending Codex tab at Send time
+	pg.selectChatAgent(nil, "codex", "codex")
+	if pg.ActiveRuntime != "codex" {
+		t.Fatalf("ActiveRuntime = %q, want codex", pg.ActiveRuntime)
+	}
+	if pg.ActiveModel != "" {
+		t.Fatalf("ActiveModel leaked previous runtime model: got %q, want empty", pg.ActiveModel)
+	}
+	opts, _ := runtimeModelsFor(pg.Runtimes, "codex")
+	if len(opts) == 0 || opts[0].ID != "gpt-6.3-astra" {
+		t.Fatalf("expected Codex fallback models starting with gpt-6.3-astra, got %+v", opts)
+	}
+	if len(repo.Layout.Sessions) != 1 || repo.Layout.Sessions[0].SessionID() != "sess-empty-agy" {
+		t.Fatalf("expected popover runtime browse not to spawn tabs yet, got %+v", repo.Layout.Sessions)
+	}
+	reboundSID, reboundKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-empty-agy", "sess:sess-empty-agy")
+	if reboundSID != "" || reboundKey == "" {
+		t.Fatalf("expected empty Antigravity session unbound at Send time, got sid=%q key=%q", reboundSID, reboundKey)
+	}
+	sw := repo.Layout.ActiveSessionPtr()
+	if sw == nil || sw.SessionID() != "" || sw.Chat.Kind.Runtime != "codex" || len(repo.Layout.Sessions) != 1 {
+		t.Fatalf("expected in-place pending Codex tab replacement (1 tab), got %+v (len=%d)", sw, len(repo.Layout.Sessions))
+	}
+
+	// 2. When the active session already has history on Antigravity, sending after switching
+	//    to Codex must preserve the Antigravity session and open a second tab for Codex.
+	repo.Layout.CloseTab(sw.Chat.ID)
+	repo.Layout.OpenChatSession("sess-agy-history", "antigravity", dir, new("Existing Chat"))
+	pg.SessionEvents["sess-agy-history"] = []protocol.SessionEvent{
+		protocol.NewSessionEvent(1, 1, 1000, protocol.SessionEventTypeUserMessage, "hello"),
+	}
+	codexModels := []protocol.ModelEntry{{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", IsDefault: true}}
+	pg.Runtimes[1].Models = &codexModels
+	pg.ActiveRuntime = "antigravity"
+	pg.ActiveModel = "gemini-2.5-pro"
+
+	pg.selectChatAgent(nil, "codex", "codex")
+	if pg.ActiveModel != "gpt-6.3-astra" {
+		t.Fatalf("ActiveModel = %q, want gpt-6.3-astra", pg.ActiveModel)
+	}
+	forkSID, forkKey := pg.rebindSessionForRuntimeMismatch(nil, repo, "sess-agy-history", "sess:sess-agy-history")
+	if forkSID != "" || forkKey == "" {
+		t.Fatalf("expected history session forked to pending Codex tab at Send time, got sid=%q key=%q", forkSID, forkKey)
+	}
+	if len(repo.Layout.Sessions) != 2 {
+		t.Fatalf("expected 2 tabs (existing Antigravity + new Codex), got %d", len(repo.Layout.Sessions))
+	}
+	if repo.Layout.Sessions[0].SessionID() != "sess-agy-history" || repo.Layout.Sessions[0].Chat.Kind.Runtime != "antigravity" {
+		t.Fatalf("expected first tab to remain sess-agy-history on antigravity, got %+v", repo.Layout.Sessions[0])
+	}
+	active := repo.Layout.ActiveSessionPtr()
+	if active == nil || active.Chat.Kind.Runtime != "codex" {
+		t.Fatalf("expected active tab to be new codex session, got %+v", active)
+	}
+	if ui := pg.SessionUI[forkKey]; ui == nil || ui.ActiveModel != "gpt-6.3-astra" || ui.ActiveRuntime != "codex" {
+		t.Fatalf("expected new Codex tab UI to preserve ActiveModel=gpt-6.3-astra, got %+v", ui)
+	}
+}

@@ -374,6 +374,11 @@ func IsPiRuntime(id string) bool {
 	}
 }
 
+// IsCodexRuntime returns true for the Codex runtime ID.
+func IsCodexRuntime(id string) bool {
+	return strings.EqualFold(strings.TrimSpace(id), "codex")
+}
+
 func sameRuntimeID(a, b string) bool {
 	return strings.EqualFold(a, b) ||
 		(IsAntigravityRuntime(a) && IsAntigravityRuntime(b)) ||
@@ -395,6 +400,9 @@ func RuntimeDisplayName(runtimes []protocol.RuntimeInfo, id string) string {
 	}
 	if IsPiRuntime(id) {
 		return "Pi"
+	}
+	if IsCodexRuntime(id) {
+		return "Codex"
 	}
 	if strings.EqualFold(id, "claude") {
 		return "Claude"
@@ -423,6 +431,18 @@ func defaultModelForRuntimeInfo(rt protocol.RuntimeInfo) string {
 		}
 		if (*rt.Models)[0].Id != "" {
 			return (*rt.Models)[0].Id
+		}
+	}
+	return ""
+}
+
+func defaultEffortForRuntimeModel(rt protocol.RuntimeInfo, modelID string) string {
+	if rt.Models == nil {
+		return ""
+	}
+	for _, m := range *rt.Models {
+		if m.Id == modelID && m.DefaultEffort != nil && strings.TrimSpace(*m.DefaultEffort) != "" {
+			return strings.TrimSpace(*m.DefaultEffort)
 		}
 	}
 	return ""

@@ -475,9 +475,26 @@ func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
 	if s == nil || s.Bridge == nil {
 		return
 	}
+	pg.mu.Lock()
+	activeRT := strings.TrimSpace(pg.ActiveRuntime)
+	pg.mu.Unlock()
+
 	ctx, cancel := rpcTimeoutCtx()
 	defer cancel()
-	if runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, nil); err == nil {
+	var refreshedActive *protocol.RuntimeInfo
+	if activeRT != "" {
+		if info, err := shell.CallRPC[protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeRefresh, protocol.RuntimeRefreshInput{Id: activeRT}); err == nil {
+			refreshedActive = &info
+		}
+	}
+	if runtimes, err := shell.CallRPC[[]protocol.RuntimeInfo](ctx, s, protocol.EndpointRuntimeList, nil); err == nil {
+		if refreshedActive != nil {
+			for i := range runtimes {
+				if sameRuntimeID(runtimes[i].Id, refreshedActive.Id) {
+					runtimes[i] = *refreshedActive
+				}
+			}
+		}
 		pg.mu.Lock()
 		pg.Runtimes = runtimes
 		prevRT := pg.ActiveRuntime
@@ -486,7 +503,7 @@ func (pg *Page) refreshRuntimesRPC(s *shell.Shell) {
 			if !pg.UserPickedRuntime && (pg.ActivePermissionMode == "" || pg.ActivePermissionMode == defaultPermissionModeForRuntime(prevRT)) {
 				pg.ActivePermissionMode = defaultPermissionModeForRuntime(rtID)
 			}
-			if defModel != "" && !pg.UserPickedRuntime {
+			if defModel != "" && (!pg.UserPickedRuntime || pg.ActiveModel == "" || !RuntimeHasModel(runtimes, rtID, pg.ActiveModel)) {
 				pg.ActiveModel = defModel
 			}
 		}

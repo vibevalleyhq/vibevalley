@@ -31,8 +31,8 @@ func DefaultLocalRuntimes() []protocol.RuntimeInfo {
 		{Id: "claude-opus-4-0", Name: "Claude Opus 4.0"},
 	}
 	codexModels := []protocol.ModelEntry{
-		{Id: "gpt-5.4", Name: "GPT-5.4", EffortLevels: []string{"low", "medium", "high", "xhigh"}, IsDefault: true},
-		{Id: "gpt-5.3-codex", Name: "GPT-5.3 Codex", EffortLevels: []string{"low", "medium", "high"}},
+		{Id: "gpt-6.3-astra", Name: "GPT-6.3 Astra", EffortLevels: []string{"low", "medium", "high", "xhigh"}, IsDefault: true},
+		{Id: "gpt-6.2-sol", Name: "GPT-6.2 Sol", EffortLevels: []string{"low", "medium", "high", "xhigh"}},
 	}
 	openModels := []protocol.ModelEntry{{Id: "opencode/default", Name: "opencode default", IsDefault: true}}
 	vivianModels := []protocol.ModelEntry{{Id: "deepseek-reasoner", Name: "DeepSeek Reasoner", IsDefault: true}}

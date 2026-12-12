@@ -58,7 +58,7 @@ type chatModelOption = chat.ModelOption
 var defaultChatModels = []chatModelOption{
 	{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
 	{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
-	{ID: "gpt-5.4", Label: "GPT-5.4"},
+	{ID: "gpt-6.3-astra", Label: "GPT-6.3 Astra"},
 	{ID: "gemini-3-pro", Label: "Gemini 3 Pro"},
 	{ID: "claude-opus-4-6-orch", Label: "Claude Opus 4.6 · Swarm", Orchestrator: true},
 }
@@ -102,8 +102,23 @@ func runtimeModelsFor(runtimes []protocol.RuntimeInfo, runtimeID string) ([]chat
 		return []chatModelOption{
 			{ID: "anthropic/claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
 			{ID: "anthropic/claude-opus-4-6", Label: "Claude Opus 4.6"},
-			{ID: "openai/gpt-5.4", Label: "GPT-5.4"},
+			{ID: "openai/gpt-6.3-astra", Label: "GPT-6.3 Astra"},
 		}, []string{"off", "low", "medium", "high", "xhigh"}
+	}
+	if IsCodexRuntime(runtimeID) {
+		return []chatModelOption{
+			{ID: "gpt-6.3-astra", Label: "GPT-6.3 Astra"},
+			{ID: "gpt-6.2-sol", Label: "GPT-6.2 Sol"},
+			{ID: "gpt-6.2-astra", Label: "GPT-6.2 Astra"},
+			{ID: "gpt-6.1-terra", Label: "GPT-6.1 Terra"},
+		}, []string{"low", "medium", "high", "xhigh"}
+	}
+	if strings.EqualFold(strings.TrimSpace(runtimeID), "claude") {
+		return []chatModelOption{
+			{ID: "claude-sonnet-4-6", Label: "Claude Sonnet 4.6"},
+			{ID: "claude-opus-4-6", Label: "Claude Opus 4.6"},
+			{ID: "claude-haiku-4-5", Label: "Claude Haiku 4.5"},
+		}, []string{"low", "medium", "high"}
 	}
 	return defaultChatModels, []string{"low", "medium", "high"}
 }

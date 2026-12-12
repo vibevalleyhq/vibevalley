@@ -134,33 +134,44 @@ func (rt *recordingProjectsTransport) Call(_ context.Context, op string, reqPayl
 			},
 		})
 	case protocol.EndpointRuntimeList.Op(), protocol.EndpointRuntimeRefresh.Op():
-		if len(rt.runtimes) > 0 {
-			return encode(rt.runtimes)
+		list := rt.runtimes
+		if len(list) == 0 {
+			agyModels := []protocol.ModelEntry{
+				{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true},
+			}
+			list = []protocol.RuntimeInfo{
+				{
+					Id:           "antigravity",
+					Preset:       protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity"},
+					Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/usr/local/bin/agy"}),
+					Models:       &agyModels,
+					Settings:     protocol.RuntimeSettings{Enabled: true, DefaultModel: "gemini-2.5-pro", Env: map[string]string{}},
+				},
+				{
+					Id:           "claude",
+					Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude"},
+					Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "claude"}),
+					Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+				},
+				{
+					Id:           "codex",
+					Preset:       protocol.RuntimePreset{Id: "codex", Label: "Codex"},
+					Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "codex"}),
+					Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
+				},
+			}
 		}
-		agyModels := []protocol.ModelEntry{
-			{Id: "gemini-2.5-pro", Name: "Gemini 2.5 Pro", IsDefault: true},
+		if op == protocol.EndpointRuntimeRefresh.Op() {
+			var in protocol.RuntimeRefreshInput
+			_ = json.Unmarshal(reqPayload, &in)
+			for _, item := range list {
+				if strings.EqualFold(item.Id, in.Id) {
+					return encode(item)
+				}
+			}
+			return encode(list[0])
 		}
-		return encode([]protocol.RuntimeInfo{
-			{
-				Id:           "antigravity",
-				Preset:       protocol.RuntimePreset{Id: "antigravity", Label: "Antigravity"},
-				Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "/usr/local/bin/agy"}),
-				Models:       &agyModels,
-				Settings:     protocol.RuntimeSettings{Enabled: true, DefaultModel: "gemini-2.5-pro", Env: map[string]string{}},
-			},
-			{
-				Id:           "claude",
-				Preset:       protocol.RuntimePreset{Id: "claude", Label: "Claude"},
-				Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "claude"}),
-				Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
-			},
-			{
-				Id:           "codex",
-				Preset:       protocol.RuntimePreset{Id: "codex", Label: "Codex"},
-				Installation: protocol.NewInstallationAvailable(protocol.InstallationAvailable{Via: protocol.ViaExecutable, Command: "codex"}),
-				Settings:     protocol.RuntimeSettings{Enabled: true, Env: map[string]string{}},
-			},
-		})
+		return encode(list)
 	case protocol.EndpointAgentList.Op():
 		return encode([]protocol.Agent{})
 	case protocol.EndpointIssueList.Op():
