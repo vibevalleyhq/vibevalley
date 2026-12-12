@@ -31,7 +31,7 @@ const (
 	minPreviewH          float32 = 72.0
 	maxSnippetReadBytes  int64   = 65_536
 	maxSnippetLines      int     = 8
-	maxSnippetCharsLine  int     = 68
+	maxSnippetCharsLine  int     = 96
 	maxDirEntriesCount   int     = 100
 	imageHeaderProbeSize int64   = 65_536
 )
@@ -123,24 +123,32 @@ func (p ParsedFileURL) LineBadge() string {
 	return fmt.Sprintf("L%d", *p.LineStart)
 }
 
-// ShortDir returns a middle-truncated parent directory path with $HOME shortened to "~".
-func (p ParsedFileURL) ShortDir() string {
+// DisplayDir returns the parent directory path with $HOME shortened to "~" without fixed rune chopping.
+func (p ParsedFileURL) DisplayDir() string {
 	norm := strings.ReplaceAll(p.Path, "\\", "/")
 	parent := path.Dir(norm)
 	if parent == "." || parent == norm {
 		return ""
 	}
-	shortened := parent
 	if home := os.Getenv("HOME"); home != "" {
 		homeNorm := strings.ReplaceAll(home, "\\", "/")
 		if after, ok := strings.CutPrefix(parent, homeNorm); ok {
-			rest := after
-			if rest == "" {
-				shortened = "~"
-			} else if strings.HasPrefix(rest, "/") {
-				shortened = "~" + rest
+			if after == "" {
+				return "~"
+			}
+			if strings.HasPrefix(after, "/") {
+				return "~" + after
 			}
 		}
+	}
+	return parent
+}
+
+// ShortDir returns a middle-truncated parent directory path with $HOME shortened to "~".
+func (p ParsedFileURL) ShortDir() string {
+	shortened := p.DisplayDir()
+	if shortened == "" {
+		return ""
 	}
 	return truncateMiddle(shortened, 46)
 }

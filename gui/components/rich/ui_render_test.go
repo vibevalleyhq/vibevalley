@@ -2,6 +2,7 @@ package rich
 
 import (
 	"bytes"
+	"fmt"
 	"image"
 	"image/color"
 	"image/png"
@@ -355,5 +356,106 @@ func TestVvMarkdownCrossParagraphDragSelectionCopiesAllLines(t *testing.T) {
 	got := tt.Clipboard()
 	if !strings.Contains(got, "alpha") || !strings.Contains(got, "Second beta") || !strings.Contains(got, "Third gamma") {
 		t.Fatalf("expected cross-paragraph selection to copy all three lines, got %q", got)
+	}
+}
+
+func TestFileLinkCodeHoverPreviewCardClipsLongLinesInsideBounds(t *testing.T) {
+	deepDir := filepath.Join(t.TempDir(), "internal", "server", "svc", "channel")
+	if err := os.MkdirAll(deepDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	goPath := filepath.Join(deepDir, "service.go")
+	srcLines := []string{
+		"package channel",
+		"// Update modifies channel metadata in store.ChannelService and emits Outbox notifications across all active subscribers.",
+		"func (c *Service) Update(ctx context.Context, req protocol.ChannelUpdateRequest) (*protocol.ChannelSummary, error) {",
+		"\texisting, err := c.findChannel(ctx, req.ChannelID, protocol.CallerContext{Role: protocol.CallerUser})",
+		"\tif err != nil {",
+		"\t\treturn nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())",
+		"\t}",
+		"\tif existing == nil {",
+		"\t\treturn nil, protocol.NewApiError(protocol.BizCodeChannelNotFound, \"channel does not exist in workspace\")",
+		"\t}",
+		"\treturn existing, nil",
+		"}",
+	}
+	if err := os.WriteFile(goPath, []byte(strings.Join(srcLines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	fileURL := "file://" + filepath.ToSlash(goPath) + "#L3-L10"
+	md := strings.Join([]string{
+		"### 频道与驻场架构校验",
+		"",
+		"- **项目目录挂载** 已完成隔离校验",
+		"- **权限与回环网关** 已接入统一鉴权",
+		"- **码仓调研与 Issues 联动** 已全链路接通（常驻会话复用与自动上下文挂载）",
+		"- **频道驻场会话**（码仓 + 常驻会话复用）",
+		"- 迁移脚本 `014_channel_agent.up.sql`（`channel_agent_binding`）已落库",
+		"- 在默认前提下通过 `orchestrator`（默认驻场 Agent）与 `researcher` 协同",
+		"- 详见 [service.go](" + fileURL + ")。",
+	}, "\n")
+
+	for _, dark := range []bool{false, true} {
+		pal := design.LightPalette
+		if dark {
+			pal = design.DarkPalette
+		}
+		tt := myui.NewTester(func() {
+			VvMarkdown(pal, VvMarkdownProps{
+				Source: md,
+				Size:   MarkdownSizeBase,
+			})
+		}, 760, 420)
+		defer tt.Close()
+		tt.Frame()
+
+		if err := tt.Hover("service.go"); err != nil {
+			t.Fatalf("dark=%v hover service.go: %v", dark, err)
+		}
+		tt.Advance(300 * time.Millisecond)
+		waitFileHoverLoadsForTest()
+		tt.Advance(32 * time.Millisecond)
+		tt.Frame()
+
+		cardRect, ok := tt.Find("file-hover-card")
+		if !ok {
+			t.Fatalf("dark=%v expected file-hover-card to be open", dark)
+		}
+		if cardRect.W > fileHoverCodeCardMaxW+1 || cardRect.W < 360 {
+			t.Fatalf("dark=%v expected code card width in [360, %.1f], got %.1f", dark, fileHoverCodeCardMaxW, cardRect.W)
+		}
+		codeRect, ok := tt.Find("file-hover-code")
+		if !ok {
+			t.Fatalf("dark=%v expected file-hover-code container", dark)
+		}
+		cardRight := cardRect.X + cardRect.W
+		codeRight := codeRect.X + codeRect.W
+		if codeRight > cardRight+0.5 {
+			t.Fatalf("dark=%v code box right %.1f escaped card right %.1f", dark, codeRight, cardRight)
+		}
+		for i := range maxSnippetLines {
+			rowLbl := fmt.Sprintf("file-hover-line-%d", i)
+			rowRect, rok := tt.Find(rowLbl)
+			if !rok {
+				t.Fatalf("dark=%v missing %s", dark, rowLbl)
+			}
+			if rowRect.X+rowRect.W > codeRight+0.5 {
+				t.Fatalf("dark=%v %s right %.1f escaped code box right %.1f", dark, rowLbl, rowRect.X+rowRect.W, codeRight)
+			}
+			txtLbl := fmt.Sprintf("file-hover-text-%d", i)
+			txtRect, tok := tt.Find(txtLbl)
+			if !tok {
+				t.Fatalf("dark=%v missing %s", dark, txtLbl)
+			}
+			if txtRect.X+txtRect.W > rowRect.X+rowRect.W+0.5 {
+				t.Fatalf("dark=%v %s right %.1f escaped row right %.1f (card right %.1f)", dark, txtLbl, txtRect.X+txtRect.W, rowRect.X+rowRect.W, cardRight)
+			}
+		}
+		if dirRect, dok := tt.Find("file-hover-dir"); dok {
+			if dirRect.X+dirRect.W > cardRight+0.5 {
+				t.Fatalf("dark=%v file-hover-dir right %.1f escaped card right %.1f", dark, dirRect.X+dirRect.W, cardRight)
+			}
+		}
 	}
 }
