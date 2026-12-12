@@ -482,11 +482,19 @@ func TestIntegrationMCPToolsCallCreateAndListEndToEnd(t *testing.T) {
 	if st != http.StatusOK || !strings.Contains(body, "vibevalley") {
 		t.Fatalf("MCP initialize failed: %d %s", st, body)
 	}
-	st, body = callMCP(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"issue_create","arguments":{"title":"From HTTP MCP"}}}`)
+	st, body = callMCP(`{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"issue","tool":"issue_create"}}}`)
+	if st != http.StatusOK || !strings.Contains(body, "inputSchema") {
+		t.Fatalf("MCP inspect issue_create failed: %d %s", st, body)
+	}
+	st, body = callMCP(`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_create","args":{"title":"From HTTP MCP"}}}}`)
 	if st != http.StatusOK || !strings.Contains(body, "From HTTP MCP") {
 		t.Fatalf("MCP issue_create failed: %d %s", st, body)
 	}
-	st, body = callMCP(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_list","arguments":{}}}`)
+	st, body = callMCP(`{"jsonrpc":"2.0","id":30,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":"issue","tool":"issue_list"}}}`)
+	if st != http.StatusOK || !strings.Contains(body, "inputSchema") {
+		t.Fatalf("MCP inspect issue_list failed: %d %s", st, body)
+	}
+	st, body = callMCP(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_list","args":{}}}}`)
 	if st != http.StatusOK || !strings.Contains(body, "From HTTP MCP") {
 		t.Fatalf("MCP issue_list missing created issue: %d %s", st, body)
 	}

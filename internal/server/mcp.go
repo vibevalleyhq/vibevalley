@@ -27,30 +27,28 @@ var (
 
 // McpDeps declares the explicit, immutable L4 adapter dependencies for McpService.
 type McpDeps struct {
-	Version     string
-	Issues      *svcissue.Service
-	Channels    *svcchannel.Service
-	Notes       *svcnote.Service
-	Agents      *svcagent.Service
-	Setting     *svcsetting.Service
-	Plugins     *vivianplugin.Manager
-	GatewayOnly bool
+	Version  string
+	Issues   *svcissue.Service
+	Channels *svcchannel.Service
+	Notes    *svcnote.Service
+	Agents   *svcagent.Service
+	Setting  *svcsetting.Service
+	Plugins  *vivianplugin.Manager
 }
 
 // McpService implements the stateless Streamable HTTP JSON-RPC 2.0 MCP server (POST /mcp)
 // on top of kit/oar/mcp (SEP-2575, SEP-2640 skills, SEP-2243 protocol header validation,
-// typed tools, live vv:// + vibevalley:// resources, and secret scrubbing).
+// 2-tool progressive gateway, live vv:// + vibevalley:// resources, and secret scrubbing).
 type McpService struct {
 	oarmcp.BaseMcpHandler
-	issues      *svcissue.Service
-	channels    *svcchannel.Service
-	notes       *svcnote.Service
-	agents      *svcagent.Service
-	setting     *svcsetting.Service
-	gatewayOnly bool
-	pluginsMu   sync.RWMutex
-	plugins     *vivianplugin.Manager
-	gateway     *vivianplugin.Gateway
+	issues    *svcissue.Service
+	channels  *svcchannel.Service
+	notes     *svcnote.Service
+	agents    *svcagent.Service
+	setting   *svcsetting.Service
+	pluginsMu sync.RWMutex
+	plugins   *vivianplugin.Manager
+	gateway   *vivianplugin.Gateway
 }
 
 // NewMcpService creates an McpService wired to live services and embedded skill catalog.
@@ -60,13 +58,12 @@ func NewMcpService(deps McpDeps) *McpService {
 		ver = "1.0.0"
 	}
 	svc := &McpService{
-		issues:      deps.Issues,
-		channels:    deps.Channels,
-		notes:       deps.Notes,
-		agents:      deps.Agents,
-		setting:     deps.Setting,
-		gatewayOnly: deps.GatewayOnly,
-		plugins:     deps.Plugins,
+		issues:   deps.Issues,
+		channels: deps.Channels,
+		notes:    deps.Notes,
+		agents:   deps.Agents,
+		setting:  deps.Setting,
+		plugins:  deps.Plugins,
 	}
 	svc.Info = oarmcp.NewServerInfo("vibevalley", ver)
 	svc.SkillCatalog = buildEmbeddedMcpSkillCatalog()
@@ -139,7 +136,7 @@ func (m *McpService) HandleHTTP(ctx context.Context, headers map[string]string, 
 	for k, v := range headers {
 		pairs = append(pairs, [2]string{k, v})
 	}
-	ctx = withMcpRequestMeta(ctx, headers, m.gatewayOnly)
+	ctx = withMcpRequestMeta(ctx, headers)
 	reply := oarmcp.DispatchHTTP(ctx, m, oarmcp.ParseHttpHeaderPairs(pairs), bearerToken, body)
 	return gateway.McpReply{
 		Status:          reply.Status,
@@ -166,9 +163,9 @@ func (m *McpService) secretValues(reqCtx *oarmcp.RequestContext) []string {
 	return out
 }
 
-// ListTools returns the RBAC-filtered VibeValley MCP tool catalog (or the 2-tool gateway when enabled).
-func (m *McpService) ListTools(ctx context.Context, _ *oarmcp.RequestContext) ([]oarmcp.ToolDef, *oarmcp.RpcError) {
-	return m.listToolsForRequest(ctx), nil
+// ListTools returns the 2 stable progressive gateway tools (vv_list_tools + vv_call_tool).
+func (m *McpService) ListTools(_ context.Context, _ *oarmcp.RequestContext) ([]oarmcp.ToolDef, *oarmcp.RpcError) {
+	return m.listToolsForRequest(), nil
 }
 
 // CallTool executes one VibeValley MCP tool (direct or via 2-tool gateway) and scrubs secrets from output.

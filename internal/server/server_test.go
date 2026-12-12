@@ -287,7 +287,7 @@ func TestHTTPGatewaySSEAttachmentRangeMCPAndRemote(t *testing.T) {
 	}
 	mcpBytes, _ := io.ReadAll(mcpResp.Body)
 	_ = mcpResp.Body.Close()
-	if mcpResp.StatusCode != http.StatusOK || !bytes.Contains(mcpBytes, []byte("issue_list")) {
+	if mcpResp.StatusCode != http.StatusOK || !bytes.Contains(mcpBytes, []byte("vv_list_tools")) || !bytes.Contains(mcpBytes, []byte("vv_call_tool")) {
 		t.Fatalf("unexpected /mcp tools/list response: status=%d body=%s", mcpResp.StatusCode, string(mcpBytes))
 	}
 

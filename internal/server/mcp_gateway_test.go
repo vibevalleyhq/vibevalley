@@ -101,11 +101,10 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 	mcp.SetPluginManager(mgr)
 
 	gwHeaders := map[string]string{
-		HeaderMCPMode:      "gateway",
 		HeaderMCPSessionID: "claude-code-sess-1",
 	}
 
-	// 1. Gateway mode tools/list returns STRICTLY 2 stable tools.
+	// 1. tools/list ALWAYS returns STRICTLY 2 stable tools (single unified mode, no mode header needed).
 	listReply := mcp.HandleHTTP(ctx, gwHeaders, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
 	if listReply.Status != http.StatusOK {
 		t.Fatalf("tools/list failed: %+v", listReply)
@@ -154,7 +153,6 @@ func TestMcpGatewayMode_NativeAndVivianPluginEndToEnd(t *testing.T) {
 
 	// 5. Session isolation: another MCP session still fails closed until it inspects the schema.
 	otherSessionHeaders := map[string]string{
-		HeaderMCPMode:      "gateway",
 		HeaderMCPSessionID: "codex-sess-2",
 	}
 	otherReply := mcp.HandleHTTP(ctx, otherSessionHeaders, "", `{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"plugin:release-guard","tool":"release_check","args":{"env":"prod","tag":"v1.2.3"}}}}`)
@@ -196,27 +194,25 @@ func TestMcpGateway_CallerRBACUnwrapped(t *testing.T) {
 		HeaderMCPSessionID: "worker-sess-9",
 	}
 
-	// 1. Default tools/list hides user/orchestrator-only tools from CallerSession.
+	// 1. tools/list always returns strictly the 2 gateway tools (zero raw tool leak).
 	tl := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":1,"method":"tools/list"}`)
-	if strings.Contains(tl.Body, `"issue_delete"`) || strings.Contains(tl.Body, `"issue_review"`) {
-		t.Fatalf("CallerSession tools/list leaked privileged tools: %s", tl.Body)
-	}
-	if !strings.Contains(tl.Body, `"channel_send"`) || !strings.Contains(tl.Body, `"issue_comments_list"`) {
-		t.Fatalf("CallerSession tools/list missing allowed tools: %s", tl.Body)
+	if strings.Contains(tl.Body, `"issue_delete"`) || strings.Contains(tl.Body, `"issue_review"`) ||
+		!strings.Contains(tl.Body, `"vv_list_tools"`) || !strings.Contains(tl.Body, `"vv_call_tool"`) {
+		t.Fatalf("unexpected tools/list for CallerSession: %s", tl.Body)
 	}
 
-	// 2. vv_list_tools also filters out disallowed tools for CallerSession.
+	// 2. vv_list_tools filters out disallowed tools for CallerSession while keeping allowed tools.
 	gwBrowse := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{}}}`)
 	gwBrowseText, isErr := decodeToolCallReply(t, gwBrowse.Body)
-	if isErr || strings.Contains(gwBrowseText, "issue_delete") || strings.Contains(gwBrowseText, "issue_review") {
-		t.Fatalf("vv_list_tools leaked privileged tools to CallerSession: isErr=%v text=%s", isErr, gwBrowseText)
+	if isErr || strings.Contains(gwBrowseText, "issue_delete") || strings.Contains(gwBrowseText, "issue_review") ||
+		!strings.Contains(gwBrowseText, "channel_send") || !strings.Contains(gwBrowseText, "issue_comments_list") {
+		t.Fatalf("unexpected vv_list_tools for CallerSession: isErr=%v text=%s", isErr, gwBrowseText)
 	}
 
-	// 3. Direct tools/call on issue_delete is denied.
-	directDeny := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_delete","arguments":{"id":"ISS-1"}}}`)
-	directText, isErr := decodeToolCallReply(t, directDeny.Body)
-	if !isErr || !strings.Contains(directText, "forbidden") {
-		t.Fatalf("expected direct issue_delete forbidden for CallerSession, got isErr=%v text=%s", isErr, directText)
+	// 3. Direct tools/call on raw tool names is rejected (single 2-tool mode).
+	directReject := mcp.HandleHTTP(ctx, sessionHeaders, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_delete","arguments":{"id":"ISS-1"}}}`)
+	if !strings.Contains(directReject.Body, `-32601`) {
+		t.Fatalf("expected -32601 rejecting raw tool call, got %s", directReject.Body)
 	}
 
 	// 4. Wrapped vv_call_tool targeting issue/issue_delete is ALSO denied on unwrapped real identity.

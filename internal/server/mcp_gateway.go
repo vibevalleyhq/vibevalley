@@ -15,8 +15,6 @@ import (
 )
 
 const (
-	// HeaderMCPMode selects the MCP tool exposure mode ("gateway" returns only vv_list_tools + vv_call_tool).
-	HeaderMCPMode = "x-vibevalley-mcp-mode"
 	// HeaderMCPCaller selects the effective protocol caller role ("user", "orchestrator", "session", "remote").
 	HeaderMCPCaller = "x-vibevalley-caller"
 	// HeaderMCPSessionID isolates per-session schema disclosure tracking across concurrent MCP clients.
@@ -24,10 +22,9 @@ const (
 )
 
 type mcpRequestMeta struct {
-	gatewayOnly bool
-	sessionKey  string
-	caller      gateway.CallerContext
-	actor       actor.Context
+	sessionKey string
+	caller     gateway.CallerContext
+	actor      actor.Context
 }
 
 type mcpMetaKey struct{}
@@ -49,27 +46,26 @@ func mcpReqCtxFromContext(ctx context.Context) *oarmcp.RequestContext {
 	return nil
 }
 
-func withMcpRequestMeta(ctx context.Context, headers map[string]string, defaultGatewayOnly bool) context.Context {
-	meta := parseMcpRequestMeta(headers, defaultGatewayOnly)
+func withMcpRequestMeta(ctx context.Context, headers map[string]string) context.Context {
+	meta := parseMcpRequestMeta(headers)
 	ctx = actor.With(ctx, meta.actor)
 	return context.WithValue(ctx, mcpMetaKey{}, meta)
 }
 
-func mcpMetaFromContext(ctx context.Context, defaultGatewayOnly bool) mcpRequestMeta {
+func mcpMetaFromContext(ctx context.Context) mcpRequestMeta {
 	if ctx != nil {
 		if m, ok := ctx.Value(mcpMetaKey{}).(mcpRequestMeta); ok {
 			return m
 		}
 	}
 	return mcpRequestMeta{
-		gatewayOnly: defaultGatewayOnly,
-		sessionKey:  "default",
-		caller:      gateway.LocalOwnerContext(),
-		actor:       actor.SoloOwner(),
+		sessionKey: "default",
+		caller:     gateway.LocalOwnerContext(),
+		actor:      actor.SoloOwner(),
 	}
 }
 
-func parseMcpRequestMeta(headers map[string]string, defaultGatewayOnly bool) mcpRequestMeta {
+func parseMcpRequestMeta(headers map[string]string) mcpRequestMeta {
 	get := func(want string) string {
 		for k, v := range headers {
 			if strings.EqualFold(k, want) {
@@ -79,7 +75,6 @@ func parseMcpRequestMeta(headers map[string]string, defaultGatewayOnly bool) mcp
 		return ""
 	}
 
-	gwOnly := defaultGatewayOnly || strings.EqualFold(get(HeaderMCPMode), "gateway")
 	caller := resolveMcpCaller(get(HeaderMCPCaller))
 	sessionKey := get(HeaderMCPSessionID)
 	if sessionKey == "" {
@@ -89,10 +84,9 @@ func parseMcpRequestMeta(headers map[string]string, defaultGatewayOnly bool) mcp
 		sessionKey = "caller:" + string(caller.Caller)
 	}
 	return mcpRequestMeta{
-		gatewayOnly: gwOnly,
-		sessionKey:  sessionKey,
-		caller:      caller,
-		actor:       actor.SoloOwner(),
+		sessionKey: sessionKey,
+		caller:     caller,
+		actor:      actor.SoloOwner(),
 	}
 }
 
@@ -252,7 +246,7 @@ func (m *McpService) pluginGatewayTools(ctx context.Context) []vivianplugin.Gate
 }
 
 func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.GatewayToolEntry {
-	meta := mcpMetaFromContext(ctx, m.gatewayOnly)
+	meta := mcpMetaFromContext(ctx)
 	out := make([]vivianplugin.GatewayToolEntry, 0, len(mcpToolDefs))
 	for _, def := range mcpToolDefs {
 		if authorizeMcpTool(meta.caller, def.Name) != nil {
@@ -281,26 +275,15 @@ func (m *McpService) builtinGatewayTools(ctx context.Context) []vivianplugin.Gat
 	return out
 }
 
-func (m *McpService) listToolsForRequest(ctx context.Context) []oarmcp.ToolDef {
-	meta := mcpMetaFromContext(ctx, m.gatewayOnly)
-	if meta.gatewayOnly {
-		out := make([]oarmcp.ToolDef, len(mcpGatewayToolDefs))
-		copy(out, mcpGatewayToolDefs)
-		return out
-	}
-	out := make([]oarmcp.ToolDef, 0, len(mcpToolDefs)+len(mcpGatewayToolDefs))
-	for _, def := range mcpToolDefs {
-		if authorizeMcpTool(meta.caller, def.Name) == nil {
-			out = append(out, def)
-		}
-	}
-	out = append(out, mcpGatewayToolDefs...)
+func (m *McpService) listToolsForRequest() []oarmcp.ToolDef {
+	out := make([]oarmcp.ToolDef, len(mcpGatewayToolDefs))
+	copy(out, mcpGatewayToolDefs)
 	return out
 }
 
 func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.RequestContext, name string, arguments json.RawMessage) (oarmcp.ToolCallResult, *oarmcp.RpcError) {
 	ctx = withMcpReqCtx(ctx, reqCtx)
-	meta := mcpMetaFromContext(ctx, m.gatewayOnly)
+	meta := mcpMetaFromContext(ctx)
 
 	switch name {
 	case vivianplugin.GatewayToolListName:
@@ -326,12 +309,9 @@ func (m *McpService) callToolWithGateway(ctx context.Context, reqCtx *oarmcp.Req
 		}
 		tctx := &core.ToolContext{ConversationID: meta.sessionKey}
 		return outputToToolCallResult(m.gateway.CallTool(ctx, meta.sessionKey, in, tctx)), nil
+	default:
+		return oarmcp.ToolCallResult{}, oarmcp.MethodNotFound("unknown tool: " + name + "; use vv_list_tools and vv_call_tool")
 	}
-
-	if apiErr := authorizeMcpTool(meta.caller, name); apiErr != nil {
-		return oarmcp.ErrorToolResult(fmt.Sprintf("forbidden: %s", apiErr.Message)), nil
-	}
-	return m.dispatchTool(ctx, reqCtx, name, arguments)
 }
 
 func outputToToolCallResult(out core.ToolOutput) oarmcp.ToolCallResult {

@@ -375,7 +375,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 				return nil
 			}
 			mcfg := oarmcp.NewStreamableHTTPConfig("vibevalley", ep.url, true).
-				WithHeader("X-VibeValley-MCP-Mode", "gateway").
 				WithHeader("X-VibeValley-Caller", "session")
 			if sessionID != "" {
 				mcfg = mcfg.WithHeader("X-VibeValley-Session-Id", sessionID)

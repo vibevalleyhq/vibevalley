@@ -108,20 +108,32 @@ func TestMcpService(t *testing.T) {
 		t.Fatalf("skills/get unexpected: %+v", skGet)
 	}
 
-	// 4. tools/list -> all canonical issue/note/channel/resource tools
+	// 4. tools/list -> strictly the 2 progressive gateway tools; vv_list_tools discovers all canonical tools
 	tl := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`)
+	if !strings.Contains(tl.Body, `"vv_list_tools"`) || !strings.Contains(tl.Body, `"vv_call_tool"`) {
+		t.Fatalf("tools/list missing gateway tools: %s", tl.Body)
+	}
+	browse := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{}}}`)
 	for _, tool := range []string{
 		"issue_list", "issue_create", "issue_review", "issue_timeline", "issue_diff", "issue_digest",
 		"note_list", "note_create", "note_read", "note_doc_view", "note_doc_append_block",
 		"channel_list", "channel_send", "agent_list", "session_list", "resource_read",
 	} {
-		if !strings.Contains(tl.Body, `"`+tool+`"`) {
-			t.Fatalf("tools/list missing %q: %s", tool, tl.Body)
+		if !strings.Contains(browse.Body, tool) {
+			t.Fatalf("vv_list_tools missing %q: %s", tool, browse.Body)
 		}
 	}
 
-	// 5. tools/call: issue_create, issue_review, issue_timeline, issue_digest, note_create, note_doc_view, channel_send
-	callIssue := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"issue_create","arguments":{"title":"Created via MCP"}}}`)
+	callGatewayTool := func(id int, bearer, ns, tool, argsJSON string) gateway.McpReply {
+		inspect := mcp.HandleHTTP(ctx, nil, bearer, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"vv_list_tools","arguments":{"namespace":%q,"tool":%q}}}`, id*10, ns, tool))
+		if inspect.Status != http.StatusOK || !strings.Contains(inspect.Body, "inputSchema") {
+			t.Fatalf("inspect %s/%s failed: %+v", ns, tool, inspect)
+		}
+		return mcp.HandleHTTP(ctx, nil, bearer, fmt.Sprintf(`{"jsonrpc":"2.0","id":%d,"method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":%q,"tool":%q,"args":%s}}}`, id, ns, tool, argsJSON))
+	}
+
+	// 5. tools/call via 2-tool gateway: issue_create, issue_review, issue_timeline, issue_digest, note_create, note_doc_view, channel_send
+	callIssue := callGatewayTool(3, "", "issue", "issue_create", `{"title":"Created via MCP"}`)
 	if callIssue.Status != http.StatusOK || !strings.Contains(callIssue.Body, "Created via MCP") {
 		t.Fatalf("issue_create via MCP failed: %+v", callIssue)
 	}
@@ -137,20 +149,20 @@ func TestMcpService(t *testing.T) {
 		t.Fatalf("expected Created via MCP issue persisted")
 	}
 
-	revCall := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"issue_review","arguments":{"id":"`+createdIssueID+`","pass":true}}}`)
+	revCall := callGatewayTool(31, "", "issue", "issue_review", `{"id":"`+createdIssueID+`","pass":true}`)
 	if revCall.Status != http.StatusOK || !strings.Contains(revCall.Body, `\"done\"`) {
 		t.Fatalf("issue_review via MCP failed: %+v", revCall)
 	}
-	tlCall := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{"name":"issue_timeline","arguments":{"id":"`+createdIssueID+`"}}}`)
+	tlCall := callGatewayTool(32, "", "issue", "issue_timeline", `{"id":"`+createdIssueID+`"}`)
 	if tlCall.Status != http.StatusOK || !strings.Contains(tlCall.Body, `\"milestones\"`) {
 		t.Fatalf("issue_timeline via MCP failed: %+v", tlCall)
 	}
-	digCall := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{"name":"issue_digest","arguments":{}}}`)
+	digCall := callGatewayTool(33, "", "issue", "issue_digest", `{}`)
 	if digCall.Status != http.StatusOK || !strings.Contains(digCall.Body, `\"progress\"`) {
 		t.Fatalf("issue_digest via MCP failed: %+v", digCall)
 	}
 
-	callNote := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"note_create","arguments":{"title":"MCP Note","markdown":"# Hi"}}}`)
+	callNote := callGatewayTool(4, "", "note", "note_create", `{"title":"MCP Note","markdown":"# Hi"}`)
 	if callNote.Status != http.StatusOK || !strings.Contains(callNote.Body, "MCP Note") {
 		t.Fatalf("note_create via MCP failed: %+v", callNote)
 	}
@@ -159,12 +171,12 @@ func TestMcpService(t *testing.T) {
 		t.Fatalf("expected created MCP Note")
 	}
 	noteID := string(notesList[0].ID)
-	docViewCall := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{"name":"note_doc_view","arguments":{"id":"`+noteID+`"}}}`)
+	docViewCall := callGatewayTool(41, "", "note", "note_doc_view", `{"id":"`+noteID+`"}`)
 	if docViewCall.Status != http.StatusOK || !strings.Contains(docViewCall.Body, `\"blocks\"`) {
 		t.Fatalf("note_doc_view via MCP failed: %+v", docViewCall)
 	}
 
-	callChat := mcp.HandleHTTP(ctx, nil, "", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"channel_send","arguments":{"id":"general","text":"Hello from MCP"}}}`)
+	callChat := callGatewayTool(5, "", "channel", "channel_send", `{"id":"general","text":"Hello from MCP"}`)
 	if callChat.Status != http.StatusOK || !strings.Contains(callChat.Body, "Hello from MCP") {
 		t.Fatalf("channel_send via MCP failed: %+v", callChat)
 	}
@@ -190,13 +202,13 @@ func TestMcpService(t *testing.T) {
 	// 7. Secret scrubbing across tool & resource results
 	secretKey := "sk-mcp-scrub-secret-token-xyz"
 	_, _ = app.router.d.issue.Create(ctx, protocol.IssueRequest{Title: "Secret holder " + secretKey})
-	scrubIssue := mcp.HandleHTTP(ctx, nil, secretKey, `{"jsonrpc":"2.0","id":70,"method":"tools/call","params":{"name":"issue_list","arguments":{"closed":true}}}`)
+	scrubIssue := callGatewayTool(70, secretKey, "issue", "issue_list", `{"closed":true}`)
 	if strings.Contains(scrubIssue.Body, secretKey) || !strings.Contains(scrubIssue.Body, "[REDACTED]") {
 		t.Fatalf("expected bearer token scrubbed from MCP tool output: %s", scrubIssue.Body)
 	}
 
 	// 8. Batch request + parse error -32700 + unknown method -32601
-	batch := mcp.HandleHTTP(ctx, nil, "", `[{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"issue_list","arguments":{}}},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":"b","method":"resources/list"}]`)
+	batch := mcp.HandleHTTP(ctx, nil, "", `[{"jsonrpc":"2.0","id":"a","method":"tools/call","params":{"name":"vv_call_tool","arguments":{"namespace":"issue","tool":"issue_list","args":{}}}},{"jsonrpc":"2.0","method":"notifications/initialized"},{"jsonrpc":"2.0","id":"b","method":"resources/list"}]`)
 	var batchResp []oarmcp.RpcResponse
 	if err := json.Unmarshal([]byte(batch.Body), &batchResp); err != nil || len(batchResp) != 2 {
 		t.Fatalf("batch response invalid: len=%d err=%v body=%s", len(batchResp), err, batch.Body)

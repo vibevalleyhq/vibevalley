@@ -205,8 +205,7 @@ func (a *Service) mcpHomeDir() string {
 }
 
 func (a *Service) mcpHTTPConfigForHost(host oar.McpHostId) oarmcp.McpServerConfig {
-	cfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true).
-		WithHeader("X-VibeValley-MCP-Mode", "gateway")
+	cfg := oarmcp.NewStreamableHTTPConfig(mcpServerName, a.mcpHTTPURL(), true)
 	if host == oar.McpHostPi {
 		cfg = cfg.WithHeader("Authorization", env.MCPAuthHeaderCommand(a.mcpHomeDir()))
 	}
