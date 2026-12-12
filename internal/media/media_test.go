@@ -7,12 +7,9 @@ import (
 	"errors"
 	"image"
 	"image/color"
-	"image/jpeg"
 	"image/png"
 	"io"
 	"net/netip"
-	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -67,24 +64,7 @@ func TestValidPNGDimensionsCRCAndFraming(t *testing.T) {
 	}
 }
 
-func TestContainerValidationAndAudioProbing(t *testing.T) {
-	if err := ValidateDeclared(protocol.MediaInputRequest{Kind: protocol.MediaInputKindImage, Name: "cat.png", Mime: "image/png", Size: 1024}); err != nil {
-		t.Fatalf("valid image input rejected: %v", err)
-	}
-	if err := ValidateDeclared(protocol.MediaInputRequest{Kind: protocol.MediaInputKindImage, Name: "../evil.png", Mime: "image/png", Size: 1024}); err == nil {
-		t.Fatalf("path traversal filename accepted")
-	}
-	if err := ValidateDeclared(protocol.MediaInputRequest{Kind: protocol.MediaInputKindImage, Name: "tiny.png", Mime: "image/png", Size: 4}); err == nil {
-		t.Fatalf("under-16-byte input accepted")
-	}
-
-	var jpg bytes.Buffer
-	_ = jpeg.Encode(&jpg, image.NewRGBA(image.Rect(0, 0, 32, 24)), nil)
-	w, h, ok := ValidImageBytes("image/jpeg", jpg.Bytes())
-	if !ok || w != 32 || h != 24 {
-		t.Fatalf("ValidImageBytes JPEG = (%d, %d, %v)", w, h, ok)
-	}
-
+func TestAudioProbing(t *testing.T) {
 	wav := makeTestWAV(16000, 1, 500)
 	facts, err := ProbeAudioFacts(wav, "audio/wav")
 	if err != nil {
@@ -101,22 +81,6 @@ func TestContainerValidationAndAudioProbing(t *testing.T) {
 	badWav[4] ^= 0x01
 	if _, err := ProbeAudioFacts(badWav, "audio/wav"); err == nil {
 		t.Fatalf("corrupt RIFF size WAV accepted")
-	}
-
-	if !ValidContainerSignature("image/webp", []byte("RIFF\x00\x00\x00\x00WEBP")) {
-		t.Fatalf("WebP signature rejected")
-	}
-	if !ValidContainerSignature("audio/flac", []byte("fLaC\x00\x00\x00\x22")) {
-		t.Fatalf("FLAC signature rejected")
-	}
-	if !ValidContainerSignature("audio/ogg", []byte("OggS\x00\x02")) {
-		t.Fatalf("Ogg signature rejected")
-	}
-	if !ValidContainerSignature("audio/mp4", []byte("\x00\x00\x00\x18ftypM4A ")) {
-		t.Fatalf("MP4 signature rejected")
-	}
-	if !ValidContainerSignature("audio/mpeg", []byte("ID3\x03\x00\x00")) {
-		t.Fatalf("MP3 ID3 signature rejected")
 	}
 }
 
@@ -449,8 +413,8 @@ func TestSpeechClaimGoneCancelsAsynchronously(t *testing.T) {
 	rec := newRecord(Ask{Kind: "speech", Speech: &req}, protocol.MediaSourceUser(), "moss", 1, "moss-tts-1.5-flash", "fp", 1_700_000_000_000)
 	rec.Phase = PhaseGenerating
 	row, _ := rec.toRow()
-	_, _, err = host.AdmitMediaJob(ctx, jobID, ActivePhaseStrings, maxAdmittedJobs, func(_ *protocol.MediaJobRow) (AdmitOutcome, error) {
-		return AdmitOutcome{AdmitRow: &row}, nil
+	_, _, err = host.AdmitMediaJob(ctx, jobID, ActivePhaseStrings, maxAdmittedJobs, func(_ *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error) {
+		return protocol.MediaJobAdmitDecision{AdmitRow: &row}, nil
 	})
 	if err != nil {
 		t.Fatalf("AdmitMediaJob: %v", err)
@@ -493,28 +457,7 @@ func TestSpeechClaimGoneCancelsAsynchronously(t *testing.T) {
 	}
 }
 
-func TestWorkspacePathConfinementAndProtocolMediaJobRoundTrip(t *testing.T) {
-	dir := t.TempDir()
-	workDir := filepath.Join(dir, "work")
-	outsideFile := filepath.Join(dir, "secret.txt")
-	insideFile := filepath.Join(workDir, "notes.txt")
-	_ = os.MkdirAll(workDir, 0o755)
-	_ = os.WriteFile(outsideFile, []byte("secret"), 0o600)
-	_ = os.WriteFile(insideFile, []byte("hello workspace"), 0o600)
-
-	if _, _, err := ReadConfinedWorkFile(workDir, "../secret.txt"); err == nil {
-		t.Fatalf("path traversal escape was allowed")
-	}
-	if err := os.Symlink(outsideFile, filepath.Join(workDir, "escape_link.txt")); err == nil {
-		if _, _, err := ReadConfinedWorkFile(workDir, "escape_link.txt"); err == nil {
-			t.Fatalf("symlink escape was allowed")
-		}
-	}
-	data, name, err := ReadConfinedWorkFile(workDir, "notes.txt")
-	if err != nil || name != "notes.txt" || string(data) != "hello workspace" {
-		t.Fatalf("ReadConfinedWorkFile failed: name=%q data=%q err=%v", name, string(data), err)
-	}
-
+func TestProtocolMediaJobRoundTrip(t *testing.T) {
 	job := protocol.NewMediaJobImage(protocol.MediaImageJob{
 		Kind:       protocol.MediaImageJobKindImage,
 		Id:         "job-1",

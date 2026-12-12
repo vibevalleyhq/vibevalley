@@ -9,17 +9,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// AllHandledKinds lists all 7 persisted media_job.kind values owned by the Media engine.
-var AllHandledKinds = []string{
-	"image",
-	"speech",
-	"speakers",
-	"voiceDesign",
-	"clone",
-	"transcription",
-	"understanding",
-}
-
 // Phase is the 11-state internal media job phase machine.
 type Phase string
 
@@ -760,7 +749,7 @@ func imageAnnouncement(r *Record) (*MediaAnnouncement, bool) {
 	}, true
 }
 
-func (r *Record) generatedLibraryEntry() *GeneratedLibraryEntry {
+func (r *Record) generatedLibraryEntry() *protocol.MediaGeneratedLibraryRecord {
 	if r.Phase != PhaseReady || r.Attachment == nil {
 		return nil
 	}
@@ -768,7 +757,7 @@ func (r *Record) generatedLibraryEntry() *GeneratedLibraryEntry {
 	if !ok {
 		return nil
 	}
-	return &GeneratedLibraryEntry{
+	return &protocol.MediaGeneratedLibraryRecord{
 		AttachmentID: r.Attachment.Id,
 		Origin:       protocol.LibraryOriginGenerated(r.id(), jk),
 	}

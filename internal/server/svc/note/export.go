@@ -1,9 +1,8 @@
 package note
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"os"
@@ -107,8 +106,7 @@ func (n *Service) AssetImport(ctx context.Context, req protocol.NoteAssetImportR
 		targetPath = fmt.Sprintf("asset/%s-%s.%s", stem, hash, ext)
 	}
 	enc := protocol.NoteFileEncodingBase64
-	// Encode base64 via standard encoding inside WriteFilesWithMeta
-	b64 := encodeBase64(data)
+	b64 := base64.StdEncoding.EncodeToString(data)
 	maker := noteMakerFromOrigin(req.Origin)
 	meta := note.CommitMetaForMaker(maker, core.OptString("import asset"), n.nowMS())
 	wr, err := n.mgr.WriteFilesWithMeta(ctx, maker, protocol.NoteFileWriteRequest{
@@ -648,48 +646,6 @@ func (h *storesqlNoteHost) ReadAttachmentForImport(ctx context.Context, attachme
 		return nil, err
 	}
 	return &note.ImportedAttachment{Filename: att.Name, Bytes: data}, nil
-}
-
-func (h *storesqlNoteHost) MediaJob(ctx context.Context, jobID string) (*protocol.MediaJob, error) {
-	row, err := h.sql.Media.FindJob(ctx, jobID)
-	if err != nil || row == nil {
-		return nil, err
-	}
-	var job protocol.MediaJob
-	if err := json.Unmarshal([]byte(row.Data), &job); err != nil {
-		return nil, err
-	}
-	return &job, nil
-}
-
-func encodeBase64(b []byte) string {
-	const table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	var out bytes.Buffer
-	out.Grow(((len(b) + 2) / 3) * 4)
-	for i := 0; i < len(b); i += 3 {
-		var n uint32
-		rem := len(b) - i
-		n = uint32(b[i]) << 16
-		if rem > 1 {
-			n |= uint32(b[i+1]) << 8
-		}
-		if rem > 2 {
-			n |= uint32(b[i+2])
-		}
-		out.WriteByte(table[(n>>18)&63])
-		out.WriteByte(table[(n>>12)&63])
-		if rem > 1 {
-			out.WriteByte(table[(n>>6)&63])
-		} else {
-			out.WriteByte('=')
-		}
-		if rem > 2 {
-			out.WriteByte(table[n&63])
-		} else {
-			out.WriteByte('=')
-		}
-	}
-	return out.String()
 }
 
 var _ = crdt.CommitMeta{}

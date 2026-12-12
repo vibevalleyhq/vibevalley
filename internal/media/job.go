@@ -115,7 +115,6 @@ func (h *heldStore) forget(id string) (heldWork, bool) {
 // voice design, voice clone, transcription, and multimodal understanding jobs.
 type Media struct {
 	host          MediaHost
-	kinds         []string
 	moss          Moss
 	download      Fetcher
 	held          *heldStore
@@ -124,7 +123,6 @@ type Media struct {
 	semaphores    kindSemaphores
 	scheduleMu    sync.Mutex
 	cleaningMu    sync.Mutex
-	jobUpdates    *broadcaster[[]protocol.MediaJob]
 	announcements *broadcaster[MediaAnnouncement]
 	streamsMu     sync.Mutex
 	streams       map[string]*speechStreamSlot
@@ -134,27 +132,14 @@ type Media struct {
 
 // OpenWithHost opens the Media engine owning all 7 media job kinds.
 func OpenWithHost(ctx context.Context, host MediaHost) (*Media, error) {
-	return OpenWithHostAndKinds(ctx, host, AllHandledKinds)
-}
-
-// OpenWithHostAndKinds opens the Media engine restricted to the specified job kinds,
-// isolating startup recovery (pickUp), scheduling, listings, and approval expiry from
-// any other kind rows in media_job.
-func OpenWithHostAndKinds(ctx context.Context, host MediaHost, kinds []string) (*Media, error) {
-	ownedKinds := slices.Clone(kinds)
-	if len(ownedKinds) == 0 {
-		ownedKinds = slices.Clone(AllHandledKinds)
-	}
 	tasks := core.NewTaskGroup(context.Background())
 	m := &Media{
 		host:          host,
-		kinds:         ownedKinds,
 		moss:          Moss{Fetch: host.HTTP()},
 		download:      host.Download(),
 		held:          newHeldStore(heldCacheCap),
 		runs:          make(map[string]*runningJob),
 		semaphores:    newKindSemaphores(),
-		jobUpdates:    newBroadcaster[[]protocol.MediaJob](64),
 		announcements: newBroadcaster[MediaAnnouncement](128),
 		streams:       make(map[string]*speechStreamSlot),
 		tasks:         tasks,
@@ -167,16 +152,10 @@ func OpenWithHostAndKinds(ctx context.Context, host MediaHost, kinds []string) (
 		tasks.Shutdown(time.Second)
 		return nil, err
 	}
-	m.publish(ctx)
+	m.publish()
 	m.schedule(ctx)
-	if m.handlesKind("understanding") {
-		m.startSweeper()
-	}
+	m.startSweeper()
 	return m, nil
-}
-
-func (m *Media) handlesKind(kind string) bool {
-	return slices.Contains(m.kinds, kind)
 }
 
 func (m *Media) startSweeper() {
@@ -184,11 +163,6 @@ func (m *Media) startSweeper() {
 		m.ExpireApprovals(ctx)
 		return true
 	})
-}
-
-// SubscribeJobUpdates subscribes to projected MediaJob list snapshots.
-func (m *Media) SubscribeJobUpdates() (<-chan []protocol.MediaJob, func()) {
-	return m.jobUpdates.subscribe()
 }
 
 // SubscribeAnnouncements subscribes to orchestrator image ready announcements.
@@ -218,16 +192,6 @@ func (m *Media) openForWork() *protocol.ApiError {
 	return nil
 }
 
-func (m *Media) openForKind(kind string) *protocol.ApiError {
-	if err := m.openForWork(); err != nil {
-		return err
-	}
-	if !m.handlesKind(kind) {
-		return protocol.NewApiError(protocol.BizCodeServiceUnavailable, fmt.Sprintf("media kind %s is not handled by this engine", kind))
-	}
-	return nil
-}
-
 func asApiErr(err error) *protocol.ApiError {
 	if err == nil {
 		return nil
@@ -243,7 +207,7 @@ func (m *Media) readJob(ctx context.Context, id string) (*Record, *protocol.ApiE
 	if err != nil {
 		return nil, asApiErr(err)
 	}
-	if row == nil || !m.handlesKind(row.Kind) {
+	if row == nil {
 		return nil, nil
 	}
 	r, err := decodeRow(*row)
@@ -265,7 +229,7 @@ func (m *Media) found(ctx context.Context, id string) (Record, *protocol.ApiErro
 }
 
 func (m *Media) recent(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListRecentMediaJobs(ctx, m.kinds, 200)
+	rows, err := m.host.ListRecentMediaJobs(ctx, 200)
 	if err != nil {
 		return nil, err
 	}
@@ -273,7 +237,7 @@ func (m *Media) recent(ctx context.Context) ([]Record, error) {
 }
 
 func (m *Media) waitingJobs(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListMediaJobsByPhases(ctx, m.kinds, WaitingPhaseStrings, true)
+	rows, err := m.host.ListMediaJobsByPhases(ctx, WaitingPhaseStrings, true)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +245,7 @@ func (m *Media) waitingJobs(ctx context.Context) ([]Record, error) {
 }
 
 func (m *Media) activeJobs(ctx context.Context) ([]Record, error) {
-	rows, err := m.host.ListMediaJobsByPhases(ctx, m.kinds, ActivePhaseStrings, false)
+	rows, err := m.host.ListMediaJobsByPhases(ctx, ActivePhaseStrings, false)
 	if err != nil {
 		return nil, err
 	}
@@ -289,27 +253,14 @@ func (m *Media) activeJobs(ctx context.Context) ([]Record, error) {
 }
 
 func (m *Media) authorizedJobs(ctx context.Context) ([]Record, error) {
-	if !m.handlesKind("understanding") {
-		return nil, nil
-	}
-	rows, err := m.host.ListMediaJobsByPhases(ctx, []string{"understanding"}, []string{"authorized"}, false)
+	rows, err := m.host.ListMediaJobsByPhases(ctx, []string{"authorized"}, false)
 	if err != nil {
 		return nil, err
 	}
 	return decodeRows(rows)
 }
 
-func (m *Media) publish(ctx context.Context) {
-	recs, err := m.recent(ctx)
-	if err != nil {
-		slog.Warn("failed to publish media jobs", "error", err)
-		return
-	}
-	views := make([]protocol.MediaJob, 0, len(recs))
-	for i := range recs {
-		views = append(views, recs[i].View())
-	}
-	m.jobUpdates.send(views)
+func (m *Media) publish() {
 	m.host.MarkDirty(protocol.SliceMaskOps)
 }
 
@@ -323,16 +274,13 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 	}
 	at := m.host.Now()
 	var emittedAnn *MediaAnnouncement
-	changed, err := m.host.MutateMediaJob(ctx, id, ActivePhaseStrings, maxAdmittedJobs, func(row protocol.MediaJobRow) (MutateOutcome, error) {
-		if !m.handlesKind(row.Kind) {
-			return MutateOutcome{}, nil
-		}
+	changed, err := m.host.MutateMediaJob(ctx, id, ActivePhaseStrings, maxAdmittedJobs, func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error) {
 		r, err := decodeRow(row)
 		if err != nil {
-			return MutateOutcome{}, err
+			return protocol.MediaJobMutateDecision{}, err
 		}
 		if !slices.Contains(before, r.Phase) {
-			return MutateOutcome{}, nil
+			return protocol.MediaJobMutateDecision{}, nil
 		}
 		wasActive := IsActive(r.Phase)
 		wasReady := r.Phase == PhaseReady
@@ -341,9 +289,9 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 		r.UpdatedAt = at
 		updated, err := r.toRow()
 		if err != nil {
-			return MutateOutcome{}, err
+			return protocol.MediaJobMutateDecision{}, err
 		}
-		out := MutateOutcome{
+		out := protocol.MediaJobMutateDecision{
 			Updated:            &updated,
 			NeedsCapacityCheck: checkCap,
 			ReleaseInputPins:   releasePins,
@@ -353,7 +301,7 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 			if ann, ok := imageAnnouncement(&r); ok {
 				emittedAnn = ann
 				if rawAnn, merr := json.Marshal(ann); merr == nil {
-					out.Outbox = append(out.Outbox, OutboxEntry{
+					out.Outbox = append(out.Outbox, protocol.MediaOutboxMessage{
 						Topic:       "media.announcement",
 						PayloadJSON: string(rawAnn),
 					})
@@ -368,7 +316,7 @@ func (m *Media) changeWithEffects(ctx context.Context, id string, before []Phase
 		return false, asApiErr(err)
 	}
 	if changed {
-		m.publish(ctx)
+		m.publish()
 		if emittedAnn != nil {
 			m.announcements.send(*emittedAnn)
 		}
@@ -381,7 +329,6 @@ func (m *Media) note(ctx context.Context, id string, patch func(*Record)) (bool,
 }
 
 func (m *Media) known(ctx context.Context, ask Ask, alike func(*Record) bool) (*Record, *protocol.ApiError) {
-	// Check whether any row exists for ask.id() across all kinds so reusing an ID from another kind fails with reusedId.
 	row, err := m.host.FindMediaJob(ctx, ask.id())
 	if err != nil {
 		return nil, asApiErr(err)
@@ -389,7 +336,7 @@ func (m *Media) known(ctx context.Context, ask Ask, alike func(*Record) bool) (*
 	if row == nil {
 		return nil, nil
 	}
-	if row.Kind != ask.Kind || !m.handlesKind(row.Kind) {
+	if row.Kind != ask.Kind {
 		return nil, refusedErr("reusedId")
 	}
 	old, derr := decodeRow(*row)
@@ -403,33 +350,33 @@ func (m *Media) known(ctx context.Context, ask Ask, alike func(*Record) bool) (*
 }
 
 func (m *Media) admit(ctx context.Context, r Record, held *heldWork, wantStream bool) (Record, *protocol.ApiError) {
-	if err := m.openForKind(r.Ask.Kind); err != nil {
+	if err := m.openForWork(); err != nil {
 		return Record{}, err
 	}
 	m.scheduleMu.Lock()
 	at := m.host.Now()
-	row, admitted, err := m.host.AdmitMediaJob(ctx, r.id(), ActivePhaseStrings, maxAdmittedJobs, func(existing *protocol.MediaJobRow) (AdmitOutcome, error) {
+	row, admitted, err := m.host.AdmitMediaJob(ctx, r.id(), ActivePhaseStrings, maxAdmittedJobs, func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error) {
 		if existing != nil {
-			if existing.Kind != r.Ask.Kind || !m.handlesKind(existing.Kind) {
-				return AdmitOutcome{}, refusedErr("reusedId")
+			if existing.Kind != r.Ask.Kind {
+				return protocol.MediaJobAdmitDecision{}, refusedErr("reusedId")
 			}
 			old, derr := decodeRow(*existing)
 			if derr != nil {
-				return AdmitOutcome{}, derr
+				return protocol.MediaJobAdmitDecision{}, derr
 			}
 			authMatch := (old.Authorization == nil && r.Authorization == nil) ||
 				(old.Authorization != nil && r.Authorization != nil && old.Authorization.Channel == r.Authorization.Channel)
 			if !old.Ask.equal(r.Ask) || old.Source != r.Source || !authMatch {
-				return AdmitOutcome{}, refusedErr("reusedId")
+				return protocol.MediaJobAdmitDecision{}, refusedErr("reusedId")
 			}
-			return AdmitOutcome{Existing: existing}, nil
+			return protocol.MediaJobAdmitDecision{Existing: existing}, nil
 		}
 		if wantStream {
 			m.streamsMu.Lock()
 			streamCount := len(m.streams)
 			m.streamsMu.Unlock()
 			if streamCount >= 8 {
-				return AdmitOutcome{}, refusedErr("speechInvalid")
+				return protocol.MediaJobAdmitDecision{}, refusedErr("speechInvalid")
 			}
 		}
 		var pins []string
@@ -442,9 +389,9 @@ func (m *Media) admit(ctx context.Context, r Record, held *heldWork, wantStream 
 		r.UpdatedAt = at
 		encoded, eerr := r.toRow()
 		if eerr != nil {
-			return AdmitOutcome{}, eerr
+			return protocol.MediaJobAdmitDecision{}, eerr
 		}
-		return AdmitOutcome{AdmitRow: &encoded, PinInputIDs: pins}, nil
+		return protocol.MediaJobAdmitDecision{AdmitRow: &encoded, PinInputIDs: pins}, nil
 	})
 	if err != nil {
 		m.scheduleMu.Unlock()
@@ -470,7 +417,7 @@ func (m *Media) admit(ctx context.Context, r Record, held *heldWork, wantStream 
 	if !admitted {
 		return rec, nil
 	}
-	m.publish(ctx)
+	m.publish()
 	m.schedule(ctx)
 	return rec, nil
 }
@@ -506,7 +453,7 @@ func (m *Media) accountOf(r *Record) (Account, *protocol.ApiError) {
 
 // Image creates or returns an idempotent image generation job.
 func (m *Media) Image(ctx context.Context, req protocol.MediaImageRequest, source protocol.MediaSource) (protocol.MediaImageJob, *protocol.ApiError) {
-	if err := m.openForKind("image"); err != nil {
+	if err := m.openForWork(); err != nil {
 		return protocol.MediaImageJob{}, err
 	}
 	if err := ValidateImageRequest(req); err != nil {
@@ -554,7 +501,7 @@ func (m *Media) schedule(ctx context.Context) {
 	}
 	for i := range waiting {
 		r := waiting[i]
-		if !m.handlesKind(r.Ask.Kind) || !r.isSchedulable() {
+		if !r.isSchedulable() {
 			continue
 		}
 		id := r.id()

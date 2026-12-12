@@ -41,7 +41,7 @@ func (m *Media) closeAllSpeechStreams() {
 
 // Speech creates or returns an idempotent TTS speech job (sync, async, or SSE PCM stream).
 func (m *Media) Speech(ctx context.Context, req protocol.MediaSpeechRequest, source protocol.MediaSource) (protocol.MediaSpeechJob, *protocol.ApiError) {
-	if err := m.openForKind("speech"); err != nil {
+	if err := m.openForWork(); err != nil {
 		return protocol.MediaSpeechJob{}, err
 	}
 	if !idOK(req.Id) {

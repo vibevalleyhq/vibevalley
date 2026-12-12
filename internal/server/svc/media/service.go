@@ -13,7 +13,6 @@ import (
 	"mime"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"time"
 
@@ -42,14 +41,12 @@ type Deps struct {
 	Storage             storage.Backend
 	Clock               kitcore.Clock
 	Home                string
-	WorkRoot            string
 	SyncSlices          feed.SyncFunc
 	SceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
 	ConnectionAccount   func(connection, model string) (*protocol.SceneAccount, bool)
 	ResolveChannelAgent func(ctx context.Context, channelID string) string
 	HTTPFetcher         domainmedia.Fetcher
 	DownloadFetcher     domainmedia.Fetcher
-	EnabledKinds        []string
 }
 
 // Service owns CAS attachments, media inputs, SQL-backed async media jobs, and media library items.
@@ -59,14 +56,12 @@ type Service struct {
 	storage             storage.Backend
 	clock               kitcore.Clock
 	home                string
-	workRoot            string
 	syncSlices          feed.SyncFunc
 	sceneAccount        func(protocol.ProviderScene) (*protocol.SceneAccount, bool)
 	connectionAccount   func(connection, model string) (*protocol.SceneAccount, bool)
 	resolveChannelAgent func(ctx context.Context, channelID string) string
 	httpFetcher         domainmedia.Fetcher
 	downloadFetcher     domainmedia.Fetcher
-	enabledKinds        []string
 	engine              *domainmedia.Media
 }
 
@@ -85,10 +80,6 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 	if dlFetch == nil {
 		dlFetch = defaultDownloadFetcher()
 	}
-	kinds := slices.Clone(deps.EnabledKinds)
-	if len(kinds) == 0 {
-		kinds = slices.Clone(domainmedia.AllHandledKinds)
-	}
 	if deps.StorageRepo != nil {
 		_, _ = deps.StorageRepo.FailUploadingMediaInputs(ctx)
 	}
@@ -98,17 +89,15 @@ func Open(ctx context.Context, deps Deps) (*Service, error) {
 		storage:             deps.Storage,
 		clock:               clk,
 		home:                deps.Home,
-		workRoot:            deps.WorkRoot,
 		syncSlices:          deps.SyncSlices,
 		sceneAccount:        deps.SceneAccount,
 		connectionAccount:   deps.ConnectionAccount,
 		resolveChannelAgent: deps.ResolveChannelAgent,
 		httpFetcher:         httpFetch,
 		downloadFetcher:     dlFetch,
-		enabledKinds:        kinds,
 	}
 	if deps.MediaRepo != nil {
-		eng, err := domainmedia.OpenWithHostAndKinds(ctx, svc, kinds)
+		eng, err := domainmedia.OpenWithHost(ctx, svc)
 		if err != nil {
 			return nil, err
 		}
@@ -153,11 +142,6 @@ func (m *Service) SubscribeAnnouncements() (<-chan domainmedia.MediaAnnouncement
 
 func (m *Service) nowMS() int64 {
 	return m.clock.Now().UnixMilli()
-}
-
-func sha256HexBytes(data []byte) string {
-	sum := sha256.Sum256(data)
-	return hex.EncodeToString(sum[:])
 }
 
 func decodeBase64Payload(raw string) ([]byte, error) {
@@ -206,7 +190,7 @@ func (m *Service) storeAttachmentBytes(ctx context.Context, name, contentType st
 		name = "attachment"
 	}
 	ct := inferContentType(name, contentType)
-	id := sha256HexBytes(data)
+	id := kitcore.SHA256Hex(data)
 	if _, err := m.storage.Put(ctx, storage.AttachmentKey(id), data, ct); err != nil {
 		return protocol.Attachment{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
@@ -285,24 +269,15 @@ func (m *Service) AttachmentReadBytes(ctx context.Context, id string) (string, [
 	return att.Name, data, nil
 }
 
-// OpenAttachment implements gateway.MediaPort for GET /attachment/{id}.
-func (m *Service) OpenAttachment(ctx context.Context, id string) (*gateway.MediaFile, *protocol.ApiError) {
-	att, err := m.storageRepo.FindAttachment(ctx, id)
-	if err != nil {
-		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if att == nil {
-		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found")
-	}
-	key := storage.AttachmentKey(id)
+func (m *Service) openStorageMediaFile(ctx context.Context, key, preferredCT string, missingCode protocol.BizCode, missingMsg string) (*gateway.MediaFile, *protocol.ApiError) {
 	meta, ok, err := m.storage.Head(ctx, key)
 	if err != nil {
 		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if !ok {
-		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "attachment content missing")
+		return nil, protocol.NewApiError(missingCode, missingMsg)
 	}
-	ct := att.Type
+	ct := preferredCT
 	if ct == "" {
 		ct = meta.ContentType
 	}
@@ -321,6 +296,18 @@ func (m *Service) OpenAttachment(ctx context.Context, id string) (*gateway.Media
 			return rc, nil
 		},
 	}, nil
+}
+
+// OpenAttachment implements gateway.MediaPort for GET /attachment/{id}.
+func (m *Service) OpenAttachment(ctx context.Context, id string) (*gateway.MediaFile, *protocol.ApiError) {
+	att, err := m.storageRepo.FindAttachment(ctx, id)
+	if err != nil {
+		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if att == nil {
+		return nil, protocol.NewApiError(protocol.BizCodeNotFound, "attachment not found")
+	}
+	return m.openStorageMediaFile(ctx, storage.AttachmentKey(id), att.Type, protocol.BizCodeNotFound, "attachment content missing")
 }
 
 // --- Media Inputs ---
@@ -345,6 +332,44 @@ func (m *Service) InputCreate(ctx context.Context, req protocol.MediaInputReques
 	return *inp, nil
 }
 
+func (m *Service) stageMediaInputBytes(ctx context.Context, kind protocol.MediaInputKind, name, mimeType string, data []byte) (protocol.MediaInputReference, *protocol.ApiError) {
+	now := m.nowMS()
+	id := kitcore.PrefixedID("min")
+	if strings.TrimSpace(name) == "" {
+		name = "input"
+	}
+	ct := inferContentType(name, mimeType)
+	req := protocol.MediaInputRequest{
+		Kind: kind,
+		Name: name,
+		Mime: ct,
+		Size: int64(len(data)),
+	}
+	inp, err := m.storageRepo.ReserveMediaInput(ctx, id, req, now, now+mediaInputTTLMS, maxMediaInputsCount, maxMediaInputsBytes)
+	if err != nil || inp == nil {
+		return protocol.MediaInputReference{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "unable to reserve media input")
+	}
+	if _, err := m.storage.Put(ctx, storage.MediaInputKey(id), data, ct); err != nil {
+		_ = m.storageRepo.DeleteMediaInput(ctx, id)
+		return protocol.MediaInputReference{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	hash := kitcore.SHA256Hex(data)
+	if err := m.storageRepo.SetMediaInputHash(ctx, id, hash); err != nil {
+		return protocol.MediaInputReference{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	if err := m.storageRepo.MarkMediaInputReady(ctx, id, now+mediaInputTTLMS); err != nil {
+		return protocol.MediaInputReference{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
+	}
+	return protocol.MediaInputReference{
+		Id:   id,
+		Kind: kind,
+		Name: name,
+		Mime: ct,
+		Size: int64(len(data)),
+		Hash: hash,
+	}, nil
+}
+
 // InputAdopt promotes an existing attachment into a ready MediaInput.
 func (m *Service) InputAdopt(ctx context.Context, attachmentID string) (protocol.MediaInput, *protocol.ApiError) {
 	att, err := m.storageRepo.FindAttachment(ctx, attachmentID)
@@ -361,25 +386,11 @@ func (m *Service) InputAdopt(ctx context.Context, attachmentID string) (protocol
 	if !ok {
 		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeNotFound, "attachment content missing")
 	}
-	now := m.nowMS()
-	id := kitcore.PrefixedID("min")
-	req := protocol.MediaInputRequest{
-		Kind: inferMediaInputKind(att.Type),
-		Name: att.Name,
-		Mime: att.Type,
-		Size: int64(len(data)),
+	ref, apiErr := m.stageMediaInputBytes(ctx, inferMediaInputKind(att.Type), att.Name, att.Type, data)
+	if apiErr != nil {
+		return protocol.MediaInput{}, apiErr
 	}
-	inp, err := m.storageRepo.ReserveMediaInput(ctx, id, req, now, now+mediaInputTTLMS, maxMediaInputsCount, maxMediaInputsBytes)
-	if err != nil || inp == nil {
-		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "unable to reserve media input")
-	}
-	if _, err := m.storage.Put(ctx, storage.MediaInputKey(id), data, att.Type); err != nil {
-		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	hash := sha256HexBytes(data)
-	_ = m.storageRepo.SetMediaInputHash(ctx, id, hash)
-	_ = m.storageRepo.MarkMediaInputReady(ctx, id, now+mediaInputTTLMS)
-	ready, err := m.storageRepo.FindMediaInputWrite(ctx, id)
+	ready, err := m.storageRepo.FindMediaInputWrite(ctx, ref.Id)
 	if err != nil || ready == nil {
 		return protocol.MediaInput{}, protocol.NewApiError(protocol.BizCodeInternalError, "failed to load adopted media input")
 	}
@@ -395,6 +406,18 @@ func (m *Service) InputList(ctx context.Context) []protocol.MediaInput {
 	return protocol.NonNilSlice(items)
 }
 
+func (m *Service) deleteUnpinnedMediaInput(ctx context.Context, id string) (bool, error) {
+	marked, err := m.storageRepo.MarkMediaInputDeletingIfUnpinned(ctx, id)
+	if err != nil || !marked {
+		return marked, err
+	}
+	_, _ = m.storage.Delete(ctx, storage.MediaInputKey(id))
+	if err := m.storageRepo.DeleteMediaInput(ctx, id); err != nil {
+		return true, err
+	}
+	return true, nil
+}
+
 // InputDelete removes an unpinned media input from Storage and SQL.
 func (m *Service) InputDelete(ctx context.Context, id string) *protocol.ApiError {
 	existing, err := m.storageRepo.FindMediaInput(ctx, id)
@@ -404,16 +427,12 @@ func (m *Service) InputDelete(ctx context.Context, id string) *protocol.ApiError
 	if existing == nil {
 		return protocol.NewApiError(protocol.BizCodeMediaNotFound, "media input not found")
 	}
-	marked, err := m.storageRepo.MarkMediaInputDeletingIfUnpinned(ctx, id)
+	marked, err := m.deleteUnpinnedMediaInput(ctx, id)
 	if err != nil {
 		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	if !marked {
 		return protocol.NewApiError(protocol.BizCodeMediaRefused, "media input is currently pinned by an active job")
-	}
-	_, _ = m.storage.Delete(ctx, storage.MediaInputKey(id))
-	if err := m.storageRepo.DeleteMediaInput(ctx, id); err != nil {
-		return protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
 	}
 	return nil
 }
@@ -441,33 +460,7 @@ func (m *Service) OpenMediaInput(ctx context.Context, id string) (*gateway.Media
 	if inp == nil {
 		return nil, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media input not found")
 	}
-	key := storage.MediaInputKey(id)
-	meta, ok, err := m.storage.Head(ctx, key)
-	if err != nil {
-		return nil, protocol.NewApiError(protocol.BizCodeInternalError, err.Error())
-	}
-	if !ok {
-		return nil, protocol.NewApiError(protocol.BizCodeMediaNotFound, "media input content not uploaded")
-	}
-	ct := inp.Mime
-	if ct == "" {
-		ct = meta.ContentType
-	}
-	return &gateway.MediaFile{
-		ContentType: ct,
-		Size:        meta.Size,
-		ModTime:     time.UnixMilli(meta.LastModifiedMS),
-		Open: func() (io.ReadSeekCloser, error) {
-			rc, _, found, openErr := m.storage.Open(ctx, key)
-			if openErr != nil {
-				return nil, openErr
-			}
-			if !found {
-				return nil, os.ErrNotExist
-			}
-			return rc, nil
-		},
-	}, nil
+	return m.openStorageMediaFile(ctx, storage.MediaInputKey(id), inp.Mime, protocol.BizCodeMediaNotFound, "media input content not uploaded")
 }
 
 // MediaInputLocalPath returns the on-disk path for a media input derived from the storage backend.

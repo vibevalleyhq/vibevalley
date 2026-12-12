@@ -14,12 +14,11 @@ import (
 
 	domainmedia "vibevalley.dev/vibevalley/internal/media"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	"vibevalley.dev/vibevalley/internal/store"
 )
 
-func storeMediaJobRow(id, kind, phase, data string, createdAt int64) store.MediaJobRow {
-	return store.MediaJobRow{
-		ID:        id,
+func storeMediaJobRow(id, kind, phase, data string, createdAt int64) protocol.MediaJobRow {
+	return protocol.MediaJobRow{
+		Id:        id,
 		Kind:      kind,
 		Phase:     phase,
 		Data:      data,

@@ -74,7 +74,7 @@ func (m *Media) Transcription(ctx context.Context, req protocol.MediaTranscripti
 }
 
 func (m *Media) admitAudio(ctx context.Context, ask Ask, source protocol.MediaSource) (protocol.MediaAudioJob, *protocol.ApiError) {
-	if err := m.openForKind(ask.Kind); err != nil {
+	if err := m.openForWork(); err != nil {
 		return protocol.MediaAudioJob{}, err
 	}
 	if !idOK(ask.id()) {

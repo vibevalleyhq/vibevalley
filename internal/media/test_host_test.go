@@ -65,7 +65,7 @@ type FakeMediaHost struct {
 	library      map[string]protocol.LibraryItem
 	removedLib   map[string]bool
 	recordedJobs map[string]bool
-	outbox       []OutboxEntry
+	outbox       []protocol.MediaOutboxMessage
 	dirtyMasks   []protocol.SliceMask
 }
 
@@ -108,7 +108,7 @@ func (h *FakeMediaHost) AttachmentPath(id string) string {
 }
 
 // OutboxEntries returns a snapshot of transactional outbox entries enqueued via FakeMediaHost.
-func (h *FakeMediaHost) OutboxEntries() []OutboxEntry {
+func (h *FakeMediaHost) OutboxEntries() []protocol.MediaOutboxMessage {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return slices.Clone(h.outbox)
@@ -188,8 +188,8 @@ func (h *FakeMediaHost) OpenInput(_ context.Context, id string) (io.ReadSeekClos
 }
 
 func (h *FakeMediaHost) CreateInput(_ context.Context, req protocol.MediaInputRequest) (protocol.MediaInput, error) {
-	if err := ValidateDeclared(req); err != nil {
-		return protocol.MediaInput{}, err
+	if req.Size <= 0 {
+		return protocol.MediaInput{}, refusedErr("inputInvalid")
 	}
 	id := "in_" + uuid.New().String()[:8]
 	now := h.Now()
@@ -217,7 +217,7 @@ func (h *FakeMediaHost) UploadInput(_ context.Context, id string, data []byte) (
 		h.mu.Unlock()
 		return protocol.MediaInput{}, refusedErr("inputInvalid")
 	}
-	if !ValidContainerSignature(e.input.Mime, data) {
+	if len(data) == 0 {
 		h.mu.Unlock()
 		return protocol.MediaInput{}, refusedErr("inputInvalid")
 	}
@@ -354,14 +354,11 @@ func (h *FakeMediaHost) PutRawJobRow(row protocol.MediaJobRow) {
 	h.mu.Unlock()
 }
 
-func (h *FakeMediaHost) ListRecentMediaJobs(_ context.Context, kinds []string, limit int) ([]protocol.MediaJobRow, error) {
+func (h *FakeMediaHost) ListRecentMediaJobs(_ context.Context, limit int) ([]protocol.MediaJobRow, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	out := make([]protocol.MediaJobRow, 0, len(h.jobs))
 	for _, r := range h.jobs {
-		if len(kinds) > 0 && !slices.Contains(kinds, r.Kind) {
-			continue
-		}
 		out = append(out, r)
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -376,14 +373,11 @@ func (h *FakeMediaHost) ListRecentMediaJobs(_ context.Context, kinds []string, l
 	return out, nil
 }
 
-func (h *FakeMediaHost) ListMediaJobsByPhases(_ context.Context, kinds []string, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error) {
+func (h *FakeMediaHost) ListMediaJobsByPhases(_ context.Context, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	var out []protocol.MediaJobRow
 	for _, r := range h.jobs {
-		if len(kinds) > 0 && !slices.Contains(kinds, r.Kind) {
-			continue
-		}
 		if slices.Contains(phases, r.Phase) {
 			out = append(out, r)
 		}
@@ -410,7 +404,7 @@ func (h *FakeMediaHost) countActiveLocked(activePhases []string) int {
 	return n
 }
 
-func (h *FakeMediaHost) MutateMediaJob(_ context.Context, id string, activePhases []string, maxAdmitted int, patch MediaJobPatch) (bool, error) {
+func (h *FakeMediaHost) MutateMediaJob(_ context.Context, id string, activePhases []string, maxAdmitted int, patch func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error)) (bool, error) {
 	h.WriteGate.Lock()
 	defer h.WriteGate.Unlock()
 	h.mu.Lock()
@@ -450,7 +444,7 @@ func (h *FakeMediaHost) MutateMediaJob(_ context.Context, id string, activePhase
 	return true, nil
 }
 
-func (h *FakeMediaHost) AdmitMediaJob(_ context.Context, id string, activePhases []string, maxAdmitted int, decide MediaJobAdmit) (protocol.MediaJobRow, bool, error) {
+func (h *FakeMediaHost) AdmitMediaJob(_ context.Context, id string, activePhases []string, maxAdmitted int, decide func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error)) (protocol.MediaJobRow, bool, error) {
 	h.WriteGate.Lock()
 	defer h.WriteGate.Unlock()
 	h.mu.Lock()

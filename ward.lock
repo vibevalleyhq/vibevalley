@@ -2,11 +2,11 @@
   "maxFileLines": 800,
   "uiRawFontMax": 9,
   "hotspots": {
-    "internal/media/job.go": 1278,
+    "internal/media/job.go": 1224,
     "internal/media/moss/bridge.go": 951,
     "internal/media/moss/live.go": 1502,
     "internal/media/moss/session.go": 1386,
-    "internal/media/vendor.go": 1365,
+    "internal/media/vendor.go": 1325,
     "internal/media/voice/live.go": 1148,
     "pkg/agent/core/engine.go": 2192,
     "pkg/agent/durable/memory.go": 1293,

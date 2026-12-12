@@ -52,7 +52,7 @@ func (m *Media) AuthorizeUnderstanding(ctx context.Context, req protocol.MediaUn
 }
 
 func (m *Media) understandingFor(ctx context.Context, req protocol.MediaUnderstandingRequest, channel *string) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
-	if err := m.openForKind("understanding"); err != nil {
+	if err := m.openForWork(); err != nil {
 		return protocol.MediaUnderstandingJob{}, err
 	}
 	if !idOK(req.Id) {
@@ -130,7 +130,7 @@ func (m *Media) understandingFor(ctx context.Context, req protocol.MediaUndersta
 // StartUnderstanding transitions an Authorized understanding job to Queued if approval has not expired
 // and the provider account/fingerprint has not changed.
 func (m *Media) StartUnderstanding(ctx context.Context, id, agent, channel string) (protocol.MediaUnderstandingJob, *protocol.ApiError) {
-	if err := m.openForKind("understanding"); err != nil {
+	if err := m.openForWork(); err != nil {
 		return protocol.MediaUnderstandingJob{}, err
 	}
 	r, err := m.found(ctx, id)
@@ -353,9 +353,6 @@ func (m *Media) UnderstandingCleanup(ctx context.Context, id string) (protocol.M
 // ExpireApprovals cancels any Authorized understanding jobs whose 15-minute window has elapsed
 // and releases their pinned inputs atomically.
 func (m *Media) ExpireApprovals(ctx context.Context) {
-	if !m.handlesKind("understanding") {
-		return
-	}
 	waiting, err := m.authorizedJobs(ctx)
 	if err != nil {
 		slog.Warn("media expire approvals query failed", "error", err)

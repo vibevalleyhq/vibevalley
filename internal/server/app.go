@@ -397,7 +397,6 @@ func CreateAppWithOverrides(ctx context.Context, cfg Config, overrides TestOverr
 		Storage:           backend,
 		Clock:             clock,
 		Home:              cfg.Home,
-		WorkRoot:          cfg.WorkRoot,
 		SyncSlices:        store.SyncSlices,
 		SceneAccount:      providerSvc.SceneAccount,
 		ConnectionAccount: providerSvc.ConnectionAccount,

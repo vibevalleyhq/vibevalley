@@ -11,46 +11,9 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/storage"
 	"vibevalley.dev/vibevalley/internal/store"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 var _ domainmedia.MediaHost = (*Service)(nil)
-
-func toProtocolJobRow(r store.MediaJobRow) protocol.MediaJobRow {
-	return protocol.MediaJobRow{
-		Id:        r.ID,
-		Kind:      r.Kind,
-		Phase:     r.Phase,
-		Data:      r.Data,
-		CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt,
-	}
-}
-
-func toStoreJobRow(r protocol.MediaJobRow) store.MediaJobRow {
-	return store.MediaJobRow{
-		ID:        r.Id,
-		Kind:      r.Kind,
-		Phase:     r.Phase,
-		Data:      r.Data,
-		CreatedAt: r.CreatedAt,
-		UpdatedAt: r.UpdatedAt,
-	}
-}
-
-func toStoreOutbox(items []domainmedia.OutboxEntry) []store.MediaOutboxMessage {
-	if len(items) == 0 {
-		return nil
-	}
-	out := make([]store.MediaOutboxMessage, len(items))
-	for i, it := range items {
-		out[i] = store.MediaOutboxMessage{
-			Topic:       it.Topic,
-			PayloadJSON: it.PayloadJSON,
-		}
-	}
-	return out
-}
 
 // Now returns the current clock timestamp in Unix milliseconds.
 func (m *Service) Now() int64 {
@@ -114,43 +77,14 @@ func (m *Service) OpenInput(ctx context.Context, id string) (io.ReadSeekCloser, 
 
 // StageInput reserves, writes, marks ready, and pins a generated media input for jobID.
 func (m *Service) StageInput(ctx context.Context, jobID string, kind protocol.MediaInputKind, name, mimeType string, data []byte) (protocol.MediaInputReference, error) {
-	now := m.nowMS()
-	id := kitcore.PrefixedID("min")
-	req := protocol.MediaInputRequest{
-		Kind: kind,
-		Name: name,
-		Mime: mimeType,
-		Size: int64(len(data)),
+	ref, apiErr := m.stageMediaInputBytes(ctx, kind, name, mimeType, data)
+	if apiErr != nil {
+		return protocol.MediaInputReference{}, apiErr
 	}
-	inp, err := m.storageRepo.ReserveMediaInput(ctx, id, req, now, now+mediaInputTTLMS, maxMediaInputsCount, maxMediaInputsBytes)
-	if err != nil {
+	if err := m.storageRepo.PinMediaInput(ctx, ref.Id, jobID); err != nil {
 		return protocol.MediaInputReference{}, err
 	}
-	if inp == nil {
-		return protocol.MediaInputReference{}, protocol.NewApiError(protocol.BizCodeMediaRefused, "media input quota exceeded")
-	}
-	if _, err := m.storage.Put(ctx, storage.MediaInputKey(id), data, mimeType); err != nil {
-		_ = m.storageRepo.DeleteMediaInput(ctx, id)
-		return protocol.MediaInputReference{}, err
-	}
-	hash := sha256HexBytes(data)
-	if err := m.storageRepo.SetMediaInputHash(ctx, id, hash); err != nil {
-		return protocol.MediaInputReference{}, err
-	}
-	if err := m.storageRepo.MarkMediaInputReady(ctx, id, now+mediaInputTTLMS); err != nil {
-		return protocol.MediaInputReference{}, err
-	}
-	if err := m.pinInputForJob(ctx, id, jobID); err != nil {
-		return protocol.MediaInputReference{}, err
-	}
-	return protocol.MediaInputReference{
-		Id:   id,
-		Kind: kind,
-		Name: name,
-		Mime: mimeType,
-		Size: int64(len(data)),
-		Hash: hash,
-	}, nil
+	return ref, nil
 }
 
 // AdoptPreviewInput promotes a generated voiceDesign attachment into a pinned ready MediaInput.
@@ -159,14 +93,10 @@ func (m *Service) AdoptPreviewInput(ctx context.Context, jobID, attachmentID str
 	if apiErr != nil {
 		return "", apiErr
 	}
-	if err := m.pinInputForJob(ctx, inp.Id, jobID); err != nil {
+	if err := m.storageRepo.PinMediaInput(ctx, inp.Id, jobID); err != nil {
 		return "", err
 	}
 	return inp.Id, nil
-}
-
-func (m *Service) pinInputForJob(ctx context.Context, inputID, jobID string) error {
-	return m.storageRepo.PinMediaInput(ctx, inputID, jobID)
 }
 
 // ReleaseInputPins unpins all staged media inputs held by jobID.
@@ -177,12 +107,8 @@ func (m *Service) ReleaseInputPins(ctx context.Context, jobID string) error {
 
 // DeleteInput removes an unpinned staged media input from object storage and SQLite.
 func (m *Service) DeleteInput(ctx context.Context, id string) error {
-	marked, err := m.storageRepo.MarkMediaInputDeletingIfUnpinned(ctx, id)
-	if err != nil || !marked {
-		return err
-	}
-	_, _ = m.storage.Delete(ctx, storage.MediaInputKey(id))
-	return m.storageRepo.DeleteMediaInput(ctx, id)
+	_, err := m.deleteUnpinnedMediaInput(ctx, id)
+	return err
 }
 
 // KeepAttachment stores content-addressed attachment bytes and records metadata in SQLite.
@@ -196,63 +122,28 @@ func (m *Service) KeepAttachment(ctx context.Context, data []byte, name, content
 
 // FindMediaJob loads a single persisted media_job row by ID.
 func (m *Service) FindMediaJob(ctx context.Context, id string) (*protocol.MediaJobRow, error) {
-	row, err := m.mediaRepo.FindJob(ctx, id)
-	if err != nil || row == nil {
-		return nil, err
-	}
-	pr := toProtocolJobRow(*row)
-	return &pr, nil
+	return m.mediaRepo.FindJob(ctx, id)
 }
 
-// ListRecentMediaJobs loads recent media_job rows restricted to kinds.
-func (m *Service) ListRecentMediaJobs(ctx context.Context, kinds []string, limit int) ([]protocol.MediaJobRow, error) {
-	rows, err := m.mediaRepo.ListRecentJobsByKinds(ctx, kinds, limit)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]protocol.MediaJobRow, len(rows))
-	for i, r := range rows {
-		out[i] = toProtocolJobRow(r)
-	}
-	return out, nil
+// ListRecentMediaJobs loads recent media_job rows.
+func (m *Service) ListRecentMediaJobs(ctx context.Context, limit int) ([]protocol.MediaJobRow, error) {
+	return m.mediaRepo.ListRecentJobs(ctx, limit)
 }
 
-// ListMediaJobsByPhases loads media_job rows matching kinds and phases.
-func (m *Service) ListMediaJobsByPhases(ctx context.Context, kinds []string, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error) {
-	rows, err := m.mediaRepo.ListJobsByKindsAndPhases(ctx, kinds, phases, oldestFirst)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]protocol.MediaJobRow, len(rows))
-	for i, r := range rows {
-		out[i] = toProtocolJobRow(r)
-	}
-	return out, nil
+// ListMediaJobsByPhases loads media_job rows matching phases.
+func (m *Service) ListMediaJobsByPhases(ctx context.Context, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error) {
+	return m.mediaRepo.ListJobsByPhases(ctx, phases, oldestFirst)
 }
 
 // MutateMediaJob executes an atomic read-modify-write transaction on media_job.
-func (m *Service) MutateMediaJob(ctx context.Context, id string, activePhases []string, maxAdmitted int, patch domainmedia.MediaJobPatch) (bool, error) {
-	changed, err := m.mediaRepo.MutateJob(ctx, id, activePhases, maxAdmitted, func(row store.MediaJobRow) (store.MediaJobMutateDecision, error) {
-		dec, perr := patch(toProtocolJobRow(row))
-		if perr != nil || dec.Updated == nil {
-			return store.MediaJobMutateDecision{}, perr
-		}
-		updated := toStoreJobRow(*dec.Updated)
-		var genLib *store.MediaGeneratedLibraryRecord
-		if dec.GeneratedLibrary != nil {
-			genLib = &store.MediaGeneratedLibraryRecord{
-				AttachmentID: dec.GeneratedLibrary.AttachmentID,
-				Origin:       dec.GeneratedLibrary.Origin,
-			}
-		}
-		return store.MediaJobMutateDecision{
-			Updated:            &updated,
-			NeedsCapacityCheck: dec.NeedsCapacityCheck,
-			ReleaseInputPins:   dec.ReleaseInputPins,
-			GeneratedLibrary:   genLib,
-			Outbox:             toStoreOutbox(dec.Outbox),
-		}, nil
-	})
+func (m *Service) MutateMediaJob(
+	ctx context.Context,
+	id string,
+	activePhases []string,
+	maxAdmitted int,
+	patch func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error),
+) (bool, error) {
+	changed, err := m.mediaRepo.MutateJob(ctx, id, activePhases, maxAdmitted, patch)
 	if errors.Is(err, store.ErrMediaCapacityExceeded) {
 		return false, protocol.NewApiError(protocol.BizCodeMediaRefused, "media job is busy")
 	}
@@ -260,39 +151,18 @@ func (m *Service) MutateMediaJob(ctx context.Context, id string, activePhases []
 }
 
 // AdmitMediaJob executes an atomic deduplication, capacity check, insert, input pin, and outbox transaction.
-func (m *Service) AdmitMediaJob(ctx context.Context, id string, activePhases []string, maxAdmitted int, decide domainmedia.MediaJobAdmit) (protocol.MediaJobRow, bool, error) {
-	row, admitted, err := m.mediaRepo.AdmitJob(ctx, id, activePhases, maxAdmitted, func(existing *store.MediaJobRow) (store.MediaJobAdmitDecision, error) {
-		var exProto *protocol.MediaJobRow
-		if existing != nil {
-			pr := toProtocolJobRow(*existing)
-			exProto = &pr
-		}
-		dec, derr := decide(exProto)
-		if derr != nil {
-			return store.MediaJobAdmitDecision{}, derr
-		}
-		if dec.Existing != nil {
-			exStore := toStoreJobRow(*dec.Existing)
-			return store.MediaJobAdmitDecision{Existing: &exStore}, nil
-		}
-		var admitStore *store.MediaJobRow
-		if dec.AdmitRow != nil {
-			ar := toStoreJobRow(*dec.AdmitRow)
-			admitStore = &ar
-		}
-		return store.MediaJobAdmitDecision{
-			AdmitRow:    admitStore,
-			PinInputIDs: dec.PinInputIDs,
-			Outbox:      toStoreOutbox(dec.Outbox),
-		}, nil
-	})
+func (m *Service) AdmitMediaJob(
+	ctx context.Context,
+	id string,
+	activePhases []string,
+	maxAdmitted int,
+	decide func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error),
+) (protocol.MediaJobRow, bool, error) {
+	row, admitted, err := m.mediaRepo.AdmitJob(ctx, id, activePhases, maxAdmitted, decide)
 	if errors.Is(err, store.ErrMediaCapacityExceeded) {
 		return protocol.MediaJobRow{}, false, protocol.NewApiError(protocol.BizCodeMediaRefused, "media job is busy")
 	}
-	if err != nil {
-		return protocol.MediaJobRow{}, false, err
-	}
-	return toProtocolJobRow(row), admitted, nil
+	return row, admitted, err
 }
 
 func defaultHTTPFetcher() domainmedia.Fetcher {

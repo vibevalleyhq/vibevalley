@@ -14,35 +14,6 @@ import (
 // ErrMediaCapacityExceeded indicates the active media job admission cap has been reached.
 var ErrMediaCapacityExceeded = errors.New("media job capacity exceeded")
 
-// MediaOutboxMessage describes one outbox_item enqueued atomically inside a media job transaction.
-type MediaOutboxMessage struct {
-	Topic       string
-	PayloadJSON string
-}
-
-// MediaGeneratedLibraryRecord records a ready job's output attachment in media_library_item atomically.
-type MediaGeneratedLibraryRecord struct {
-	AttachmentID string
-	Origin       protocol.LibraryOrigin
-}
-
-// MediaJobAdmitDecision is returned by the callback inside MediaService.AdmitJob.
-type MediaJobAdmitDecision struct {
-	Existing    *MediaJobRow
-	AdmitRow    *MediaJobRow
-	PinInputIDs []string
-	Outbox      []MediaOutboxMessage
-}
-
-// MediaJobMutateDecision is returned by the callback inside MediaService.MutateJob.
-type MediaJobMutateDecision struct {
-	Updated            *MediaJobRow
-	NeedsCapacityCheck bool
-	ReleaseInputPins   bool
-	GeneratedLibrary   *MediaGeneratedLibraryRecord
-	Outbox             []MediaOutboxMessage
-}
-
 // MediaService provides dual-backend persistence for media library items (`media_library_item`)
 // and asynchronous media generation jobs (`media_job`).
 type MediaService struct {
@@ -71,9 +42,9 @@ func libraryItemFromFields(attID, originJSON string, addedAt, lastAt int64, name
 	}, nil
 }
 
-func mediaJobFromSQLite(r sqlitegen.MediaJob) MediaJobRow {
-	return MediaJobRow{
-		ID:        r.ID,
+func mediaJobFromSQLite(r sqlitegen.MediaJob) protocol.MediaJobRow {
+	return protocol.MediaJobRow{
+		Id:        r.ID,
 		Kind:      r.Kind,
 		Phase:     r.Phase,
 		Data:      r.Data,
@@ -89,7 +60,7 @@ func mediaBoolToInt64(b bool) int64 {
 	return 0
 }
 
-func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*MediaJobRow, error) {
+func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*protocol.MediaJobRow, error) {
 	r, err := sqliteQ(exec).MediaFindJob(ctx, id)
 	if db.IsNotFound(err) {
 		return nil, nil
@@ -101,10 +72,9 @@ func findMediaJobImpl(ctx context.Context, exec db.Executor, id string) (*MediaJ
 	return &row, nil
 }
 
-func saveMediaJobImpl(ctx context.Context, exec db.Executor, row MediaJobRow) error {
-	var err error
-	err = sqliteQ(exec).MediaSaveJob(ctx, sqlitegen.MediaSaveJobParams{
-		ID:        row.ID,
+func saveMediaJobImpl(ctx context.Context, exec db.Executor, row protocol.MediaJobRow) error {
+	err := sqliteQ(exec).MediaSaveJob(ctx, sqlitegen.MediaSaveJobParams{
+		ID:        row.Id,
 		Kind:      row.Kind,
 		Phase:     row.Phase,
 		Data:      row.Data,
@@ -307,11 +277,11 @@ func (s *MediaService) RemoveLibraryItem(ctx context.Context, attachmentID strin
 	return err
 }
 
-func (s *MediaService) FindJob(ctx context.Context, id string) (*MediaJobRow, error) {
+func (s *MediaService) FindJob(ctx context.Context, id string) (*protocol.MediaJobRow, error) {
 	return findMediaJobImpl(ctx, s.db.reader(), id)
 }
 
-func (s *MediaService) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*MediaJobRow, error) {
+func (s *MediaService) FindJobInTx(ctx context.Context, tx *db.Tx, id string) (*protocol.MediaJobRow, error) {
 	return findMediaJobImpl(ctx, tx, id)
 }
 
@@ -319,61 +289,24 @@ func (s *MediaService) CountJobsInPhasesInTx(ctx context.Context, tx *db.Tx, pha
 	if len(phases) == 0 {
 		return 0, nil
 	}
-	var (
-		n   int64
-		err error
-	)
-	n, err = sqliteQ(tx).MediaCountJobsInPhases(ctx, phases)
+	n, err := sqliteQ(tx).MediaCountJobsInPhases(ctx, phases)
 	return n, wrapErr("media.count_jobs_in_phases", err)
 }
 
-func (s *MediaService) ListRecentJobs(ctx context.Context, limit int) ([]MediaJobRow, error) {
+func (s *MediaService) ListRecentJobs(ctx context.Context, limit int) ([]protocol.MediaJobRow, error) {
 	exec := s.db.reader()
 	rows, err := sqliteQ(exec).MediaListRecentJobs(ctx, int64(limit))
 	if err != nil {
 		return nil, wrapErr("media.list_recent_jobs", err)
 	}
-	out := make([]MediaJobRow, len(rows))
+	out := make([]protocol.MediaJobRow, len(rows))
 	for i, r := range rows {
 		out[i] = mediaJobFromSQLite(r)
 	}
 	return out, nil
 }
 
-func (s *MediaService) ListRecentJobsByKinds(ctx context.Context, kinds []string, limit int) ([]MediaJobRow, error) {
-	if len(kinds) == 0 {
-		return s.ListRecentJobs(ctx, limit)
-	}
-	if limit <= 0 {
-		return nil, nil
-	}
-	placeholders := strings.Repeat(",?", len(kinds))[1:]
-	args := make([]any, 0, len(kinds)+1)
-	for _, k := range kinds {
-		args = append(args, k)
-	}
-	args = append(args, int64(limit))
-	query := `SELECT id, kind, phase, data, created_at, updated_at FROM media_job WHERE kind IN (` + placeholders + `) ORDER BY created_at DESC, id ASC LIMIT ?`
-	sqlRows, err := s.db.reader().QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, wrapErr("media.list_recent_jobs_by_kinds", err)
-	}
-	defer func() { _ = sqlRows.Close() }()
-	var out []MediaJobRow
-	for sqlRows.Next() {
-		var r MediaJobRow
-		if err := sqlRows.Scan(&r.ID, &r.Kind, &r.Phase, &r.Data, &r.CreatedAt, &r.UpdatedAt); err != nil {
-			return nil, wrapErr("media.list_recent_jobs_by_kinds.scan", err)
-		}
-		out = append(out, r)
-	}
-	if err := sqlRows.Err(); err != nil {
-		return nil, wrapErr("media.list_recent_jobs_by_kinds.rows", err)
-	}
-	return out, nil
-}
-
-func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, ascending bool) ([]MediaJobRow, error) {
+func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, ascending bool) ([]protocol.MediaJobRow, error) {
 	if len(phases) == 0 {
 		return nil, nil
 	}
@@ -390,59 +323,18 @@ func (s *MediaService) ListJobsByPhases(ctx context.Context, phases []string, as
 	if err != nil {
 		return nil, wrapErr("media.list_jobs_by_phases", err)
 	}
-	out := make([]MediaJobRow, len(rows))
+	out := make([]protocol.MediaJobRow, len(rows))
 	for i, r := range rows {
 		out[i] = mediaJobFromSQLite(r)
 	}
 	return out, nil
 }
 
-func (s *MediaService) ListJobsByKindsAndPhases(ctx context.Context, kinds, phases []string, ascending bool) ([]MediaJobRow, error) {
-	if len(phases) == 0 {
-		return nil, nil
-	}
-	if len(kinds) == 0 {
-		return s.ListJobsByPhases(ctx, phases, ascending)
-	}
-	kindPH := strings.Repeat(",?", len(kinds))[1:]
-	phasePH := strings.Repeat(",?", len(phases))[1:]
-	args := make([]any, 0, len(kinds)+len(phases))
-	for _, k := range kinds {
-		args = append(args, k)
-	}
-	for _, p := range phases {
-		args = append(args, p)
-	}
-	query := `SELECT id, kind, phase, data, created_at, updated_at FROM media_job WHERE kind IN (` + kindPH + `) AND phase IN (` + phasePH + `)`
-	if ascending {
-		query += ` ORDER BY created_at ASC, id ASC`
-	} else {
-		query += ` ORDER BY created_at DESC, id ASC`
-	}
-	sqlRows, err := s.db.reader().QueryContext(ctx, query, args...)
-	if err != nil {
-		return nil, wrapErr("media.list_jobs_by_kinds_and_phases", err)
-	}
-	defer func() { _ = sqlRows.Close() }()
-	var out []MediaJobRow
-	for sqlRows.Next() {
-		var r MediaJobRow
-		if err := sqlRows.Scan(&r.ID, &r.Kind, &r.Phase, &r.Data, &r.CreatedAt, &r.UpdatedAt); err != nil {
-			return nil, wrapErr("media.list_jobs_by_kinds_and_phases.scan", err)
-		}
-		out = append(out, r)
-	}
-	if err := sqlRows.Err(); err != nil {
-		return nil, wrapErr("media.list_jobs_by_kinds_and_phases.rows", err)
-	}
-	return out, nil
-}
-
-func (s *MediaService) SaveJob(ctx context.Context, row MediaJobRow) error {
+func (s *MediaService) SaveJob(ctx context.Context, row protocol.MediaJobRow) error {
 	return saveMediaJobImpl(ctx, s.db.writer(), row)
 }
 
-func (s *MediaService) SaveJobInTx(ctx context.Context, tx *db.Tx, row MediaJobRow) error {
+func (s *MediaService) SaveJobInTx(ctx context.Context, tx *db.Tx, row protocol.MediaJobRow) error {
 	return saveMediaJobImpl(ctx, tx, row)
 }
 
@@ -454,10 +346,10 @@ func (s *MediaService) AdmitJob(
 	id string,
 	activePhases []string,
 	maxAdmitted int,
-	decide func(existing *MediaJobRow) (MediaJobAdmitDecision, error),
-) (MediaJobRow, bool, error) {
+	decide func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error),
+) (protocol.MediaJobRow, bool, error) {
 	type txRes struct {
-		row      MediaJobRow
+		row      protocol.MediaJobRow
 		admitted bool
 	}
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (txRes, error) {
@@ -503,7 +395,7 @@ func (s *MediaService) AdmitJob(
 		return txRes{row: *dec.AdmitRow, admitted: true}, nil
 	})
 	if err != nil {
-		return MediaJobRow{}, false, err
+		return protocol.MediaJobRow{}, false, err
 	}
 	return res.row, res.admitted, nil
 }
@@ -515,7 +407,7 @@ func (s *MediaService) MutateJob(
 	id string,
 	activePhases []string,
 	maxAdmitted int,
-	patch func(row MediaJobRow) (MediaJobMutateDecision, error),
+	patch func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error),
 ) (bool, error) {
 	changed, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (bool, error) {
 		existing, err := findMediaJobImpl(ctx, tx, id)

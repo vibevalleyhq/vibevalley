@@ -14,138 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-func TestMediaEngineKindIsolationDisjointExecutorsNeverTouchSameJob(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	clock := NewManualClock(1_765_520_000_000)
-	pngBytes := makeTestPNG(t, 256, 256)
-	wavBytes := makeTestWAV(16000, 1, 250)
-
-	var imgCalls, speechCalls atomic.Int32
-	httpFetcher := FetchFunc(func(_ context.Context, req HTTPRequest) (*HTTPResponse, error) {
-		switch {
-		case strings.HasSuffix(req.URL, "/images/generations"):
-			imgCalls.Add(1)
-			body := `{"created":1765520000,"data":[{"url":"https://cdn.mosi.cn/iso.png"}],"usage":{"generated_images":1,"output_width":256,"output_height":256}}`
-			return &HTTPResponse{
-				Status:  200,
-				Headers: [][2]string{{"content-type", "application/json"}},
-				Body:    io.NopCloser(strings.NewReader(body)),
-			}, nil
-		case strings.HasSuffix(req.URL, "/audio/speech"):
-			speechCalls.Add(1)
-			body := `{"object":"audio.speech","status":"SUCCESS","id":"sp_task_1","url":"https://cdn.mosi.cn/iso.wav","response_format":"wav","content_type":"audio/wav"}`
-			return &HTTPResponse{
-				Status:  200,
-				Headers: [][2]string{{"content-type", "application/json"}},
-				Body:    io.NopCloser(strings.NewReader(body)),
-			}, nil
-		default:
-			return nil, fmt.Errorf("unexpected vendor URL %s", req.URL)
-		}
-	})
-	dlFetcher := FetchFunc(func(_ context.Context, req HTTPRequest) (*HTTPResponse, error) {
-		if strings.HasSuffix(req.URL, ".png") {
-			return &HTTPResponse{
-				Status:  200,
-				Headers: [][2]string{{"content-type", "image/png"}},
-				Body:    io.NopCloser(bytes.NewReader(pngBytes)),
-			}, nil
-		}
-		return &HTTPResponse{
-			Status:  200,
-			Headers: [][2]string{
-				{"content-type", "audio/wav"},
-				{"content-length", fmt.Sprintf("%d", len(wavBytes))},
-			},
-			Body: io.NopCloser(bytes.NewReader(wavBytes)),
-		}, nil
-	})
-
-	host := NewFakeMediaHost(dir, clock, httpFetcher, dlFetcher)
-	host.BindScene(protocol.ProviderSceneImage, "moss", 1, "moss-image-base-1.0", "sk-iso")
-	host.BindScene(protocol.ProviderSceneSpeech, "moss", 1, "moss-tts-1.5-flash", "sk-iso")
-
-	// Seed an unmigrated opaque row for "understanding" (not even Record JSON!) to prove image/speech engines never decode or touch it.
-	host.PutRawJobRow(protocol.MediaJobRow{
-		Id:        "legacy-und-1",
-		Kind:      "understanding",
-		Phase:     "queued",
-		Data:      `{"kind":"understanding","id":"legacy-und-1","legacyPayload":true}`,
-		CreatedAt: clock.Now(),
-		UpdatedAt: clock.Now(),
-	})
-
-	imgEngine, err := OpenWithHostAndKinds(ctx, host, []string{"image"})
-	if err != nil {
-		t.Fatalf("OpenWithHostAndKinds([image]): %v", err)
-	}
-	defer imgEngine.Close()
-
-	speechEngine, err := OpenWithHostAndKinds(ctx, host, []string{"speech"})
-	if err != nil {
-		t.Fatalf("OpenWithHostAndKinds([speech]): %v", err)
-	}
-	defer speechEngine.Close()
-
-	// Unmigrated row remains completely untouched in queued phase.
-	legacyRow, _ := host.FindMediaJob(ctx, "legacy-und-1")
-	if legacyRow == nil || legacyRow.Phase != "queued" {
-		t.Fatalf("expected legacy-und-1 untouched, got %+v", legacyRow)
-	}
-
-	if _, apiErr := imgEngine.Image(ctx, protocol.MediaImageRequest{
-		Id:     "iso-img-1",
-		Prompt: "isolated image slice",
-		Format: protocol.MediaImageFormatText,
-		Width:  256,
-		Height: 256,
-	}, protocol.MediaSourceUser()); apiErr != nil {
-		t.Fatalf("imgEngine.Image: %v", apiErr)
-	}
-	if _, apiErr := speechEngine.Speech(ctx, protocol.MediaSpeechRequest{
-		Id:         "iso-sp-1",
-		Text:       "isolated speech slice",
-		Voice:      "narrator",
-		Format:     protocol.MediaAudioFormatWav,
-		Connection: "moss",
-		Revision:   1,
-	}, protocol.MediaSourceUser()); apiErr != nil {
-		t.Fatalf("speechEngine.Speech: %v", apiErr)
-	}
-
-	// Cross-kind ID reuse across disjoint engines is rejected with reusedId.
-	if _, apiErr := speechEngine.Speech(ctx, protocol.MediaSpeechRequest{
-		Id:         "iso-img-1",
-		Text:       "collide with image ID",
-		Voice:      "narrator",
-		Format:     protocol.MediaAudioFormatWav,
-		Connection: "moss",
-		Revision:   1,
-	}, protocol.MediaSourceUser()); apiErr == nil || apiErr.BizCode != protocol.BizCodeMediaRefused {
-		t.Fatalf("expected cross-kind ID collision to return BizCodeMediaRefused, got %v", apiErr)
-	}
-
-	// Cross-engine Get returns missing so neither engine reads or mutates the other's jobs.
-	if _, apiErr := imgEngine.Get(ctx, "iso-sp-1"); apiErr == nil || apiErr.BizCode != protocol.BizCodeMediaNotFound {
-		t.Fatalf("expected imgEngine.Get(iso-sp-1) to return MediaNotFound, got %v", apiErr)
-	}
-
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		ij, _ := imgEngine.Get(ctx, "iso-img-1")
-		sj, _ := speechEngine.Get(ctx, "iso-sp-1")
-		if ij.Image != nil && ij.Image.Phase == protocol.MediaPhaseReady &&
-			sj.Speech != nil && sj.Speech.Phase == protocol.MediaPhaseReady {
-			break
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-	if imgCalls.Load() != 1 || speechCalls.Load() != 1 {
-		t.Fatalf("expected exactly 1 image call and 1 speech call, got img=%d speech=%d", imgCalls.Load(), speechCalls.Load())
-	}
-}
-
 func TestStreamingSpeechAdmissionFailureAndConcurrentSameIDSlotOwnership(t *testing.T) {
 	ctx := context.Background()
 	dir := t.TempDir()
@@ -178,21 +46,9 @@ func TestStreamingSpeechAdmissionFailureAndConcurrentSameIDSlotOwnership(t *test
 	host := NewFakeMediaHost(dir, clock, httpFetcher, nil)
 	host.BindScene(protocol.ProviderSceneSpeech, "moss", 1, "moss-tts-2.0-flash-preview", "sk-stream")
 
-	// Fill all 8 active admission slots with paused authorized understanding rows so Speech admission fails with busy.
-	for i := range maxAdmittedJobs {
-		host.PutRawJobRow(protocol.MediaJobRow{
-			Id:        fmt.Sprintf("cap-fill-%d", i),
-			Kind:      "other",
-			Phase:     "authorized",
-			Data:      `{}`,
-			CreatedAt: clock.Now() + int64(i),
-			UpdatedAt: clock.Now() + int64(i),
-		})
-	}
-
-	engine, err := OpenWithHostAndKinds(ctx, host, []string{"speech"})
+	engine, err := OpenWithHost(ctx, host)
 	if err != nil {
-		t.Fatalf("OpenWithHostAndKinds: %v", err)
+		t.Fatalf("OpenWithHost: %v", err)
 	}
 	defer func() {
 		closeOnce := func() {
@@ -205,6 +61,26 @@ func TestStreamingSpeechAdmissionFailureAndConcurrentSameIDSlotOwnership(t *test
 		closeOnce()
 		engine.Close()
 	}()
+
+	// Fill all 8 active admission slots with paused authorized understanding rows so Speech admission fails with busy.
+	for i := range maxAdmittedJobs {
+		id := fmt.Sprintf("cap-fill-%d", i)
+		rec := newRecord(
+			Ask{Kind: "understanding", Understanding: &protocol.MediaUnderstandingRequest{Id: id, Prompt: "hold"}},
+			protocol.MediaSourceUser(),
+			"moss",
+			1,
+			"moss-vl-1.0",
+			"fp",
+			clock.Now()+int64(i),
+		)
+		rec.Phase = PhaseAuthorized
+		row, err := rec.toRow()
+		if err != nil {
+			t.Fatalf("toRow: %v", err)
+		}
+		host.PutRawJobRow(row)
+	}
 
 	tr := true
 	// 1. Attempt 10 failed streaming speech admissions while capacity is full: 0 stream slots may leak!

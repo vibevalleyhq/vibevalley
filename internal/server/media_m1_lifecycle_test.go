@@ -191,16 +191,16 @@ func TestM1AllKindsClosedLoopOfflineAndRestartRecovery(t *testing.T) {
 		postsBeforeResume := speechPosts.Load()
 		failTaskPoll.Store(false)
 		// Force phase to unknown while preserving remoteTask to test SpeechResume without re-POSTing.
-		_, _ = app.router.d.media.MutateMediaJob(context.Background(), "mjob-sp-async", domainmedia.ActivePhaseStrings, 8, func(row protocol.MediaJobRow) (domainmedia.MutateOutcome, error) {
+		_, _ = app.router.d.media.MutateMediaJob(context.Background(), "mjob-sp-async", domainmedia.ActivePhaseStrings, 8, func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error) {
 			var rec domainmedia.Record
 			if err := json.Unmarshal([]byte(row.Data), &rec); err != nil {
-				return domainmedia.MutateOutcome{}, err
+				return protocol.MediaJobMutateDecision{}, err
 			}
 			rec.Phase = domainmedia.PhaseUnknown
 			raw, _ := json.Marshal(rec)
 			row.Phase = string(rec.Phase)
 			row.Data = string(raw)
-			return domainmedia.MutateOutcome{Updated: &row}, nil
+			return protocol.MediaJobMutateDecision{Updated: &row}, nil
 		})
 		_ = callServerTyped[protocol.MediaSpeechJob](t, app, protocol.EndpointMediaSpeechResume, protocol.MediaJobRequest{Id: "mjob-sp-async"})
 		asyncReady := waitJobSettled(t, app, "mjob-sp-async", func(j protocol.MediaJob) bool {

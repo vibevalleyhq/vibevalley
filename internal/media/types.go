@@ -6,8 +6,6 @@ package media
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"io"
 	"strings"
@@ -16,6 +14,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/pkg/core"
 )
 
 func refusedErr(key string) *protocol.ApiError {
@@ -24,10 +23,6 @@ func refusedErr(key string) *protocol.ApiError {
 
 func missingErr() *protocol.ApiError {
 	return protocol.NewApiError(protocol.BizCodeMediaNotFound, mediaMessage("missing"))
-}
-
-func libraryRefusedErr(msg string) *protocol.ApiError {
-	return protocol.NewApiError(protocol.BizCodeLibraryRefused, msg)
 }
 
 func mediaMessage(key string) string {
@@ -244,41 +239,6 @@ func (f FetchFunc) Fetch(ctx context.Context, req HTTPRequest) (*HTTPResponse, e
 // ErrFetchTimeout signals a transport timeout.
 var ErrFetchTimeout = errors.New("http fetch timeout")
 
-// OutboxEntry describes a transactional outbox message enqueued atomically with a job write.
-type OutboxEntry struct {
-	Topic       string
-	PayloadJSON string
-}
-
-// GeneratedLibraryEntry describes a ready job output recorded atomically into media_library_item.
-type GeneratedLibraryEntry struct {
-	AttachmentID string
-	Origin       protocol.LibraryOrigin
-}
-
-// AdmitOutcome is returned by the atomic admission callback in MediaHost.AdmitMediaJob.
-type AdmitOutcome struct {
-	Existing    *protocol.MediaJobRow
-	AdmitRow    *protocol.MediaJobRow
-	PinInputIDs []string
-	Outbox      []OutboxEntry
-}
-
-// MutateOutcome is returned by the atomic mutation callback in MediaHost.MutateMediaJob.
-type MutateOutcome struct {
-	Updated            *protocol.MediaJobRow
-	NeedsCapacityCheck bool
-	ReleaseInputPins   bool
-	GeneratedLibrary   *GeneratedLibraryEntry
-	Outbox             []OutboxEntry
-}
-
-// MediaJobPatch atomically mutates a persisted row; returning nil Updated indicates no change.
-type MediaJobPatch func(row protocol.MediaJobRow) (MutateOutcome, error)
-
-// MediaJobAdmit atomically decides whether to return an existing job or admit a new one.
-type MediaJobAdmit func(existing *protocol.MediaJobRow) (AdmitOutcome, error)
-
 // MediaHost decouples Media from SQLite transactions, CAS storage, provider settings, and HTTP plumbing.
 // Every method on MediaHost has direct callers inside the Media job engine.
 type MediaHost interface {
@@ -300,16 +260,15 @@ type MediaHost interface {
 	KeepAttachment(ctx context.Context, data []byte, name, contentType string) (protocol.Attachment, error)
 
 	FindMediaJob(ctx context.Context, id string) (*protocol.MediaJobRow, error)
-	ListRecentMediaJobs(ctx context.Context, kinds []string, limit int) ([]protocol.MediaJobRow, error)
-	ListMediaJobsByPhases(ctx context.Context, kinds []string, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error)
-	MutateMediaJob(ctx context.Context, id string, activePhases []string, maxAdmitted int, patch MediaJobPatch) (bool, error)
-	AdmitMediaJob(ctx context.Context, id string, activePhases []string, maxAdmitted int, decide MediaJobAdmit) (protocol.MediaJobRow, bool, error)
+	ListRecentMediaJobs(ctx context.Context, limit int) ([]protocol.MediaJobRow, error)
+	ListMediaJobsByPhases(ctx context.Context, phases []string, oldestFirst bool) ([]protocol.MediaJobRow, error)
+	MutateMediaJob(ctx context.Context, id string, activePhases []string, maxAdmitted int, patch func(row protocol.MediaJobRow) (protocol.MediaJobMutateDecision, error)) (bool, error)
+	AdmitMediaJob(ctx context.Context, id string, activePhases []string, maxAdmitted int, decide func(existing *protocol.MediaJobRow) (protocol.MediaJobAdmitDecision, error)) (protocol.MediaJobRow, bool, error)
 }
 
 // Fingerprint computes the lowercase hex SHA-256 of an API key.
 func Fingerprint(key string) string {
-	sum := sha256.Sum256([]byte(key))
-	return hex.EncodeToString(sum[:])
+	return core.SHA256Hex([]byte(key))
 }
 
 // broadcaster is a simple bounded non-blocking pub/sub fan-out for Media updates.
