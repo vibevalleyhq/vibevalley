@@ -9,32 +9,10 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
-	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
-// ChatErrorKind categorizes agent runtime failures for retry UX.
-type ChatErrorKind = chat.ErrorKind
-
-const (
-	ChatErrorNetwork   = chat.ErrorNetwork
-	ChatErrorModel     = chat.ErrorModel
-	ChatErrorRateLimit = chat.ErrorRateLimit
-	ChatErrorQuota     = chat.ErrorQuota
-	ChatErrorOther     = chat.ErrorOther
-)
-
 var reIssueMentionRef = regexp.MustCompile(`(?:^|[\s(\x{FF08}[\x{3010}\x{300C}\x{300E}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}/#])#(\d{1,6})(?:$|[\s)\x{FF09}\]\x{3011}\x{300D}\x{300F}"'` + "`" + `,:;\x{FF0C}\x{3002}\x{3001}.!?\x{FF01}\x{FF1F}/])`)
-
-// ClassifyChatError categorizes an agent runtime error string.
-func ClassifyChatError(text string) ChatErrorKind {
-	return chat.ClassifyError(text)
-}
-
-// ParseRetryAfterSeconds extracts retry delay seconds from server notices.
-func ParseRetryAfterSeconds(text string) (int, bool) {
-	return chat.ParseRetryAfterSeconds(text)
-}
 
 // SlashAction is a built-in client-handled `/` command in ChatComposer.
 type SlashAction = chat.SlashAction
@@ -51,11 +29,6 @@ const (
 
 // SlashItem describes one command in SlashMenu.
 type SlashItem = chat.SlashItem
-
-// SlashQuery reads a lone `/word` token when the composer holds only a slash command query.
-func SlashQuery(draft string) (string, bool) {
-	return chat.SlashQuery(draft)
-}
 
 func slashCommandInputs(commands []SessionSlashCommand) []chat.SlashCommandInput {
 	if len(commands) == 0 {
@@ -84,65 +57,14 @@ func SlashItems(commands []SessionSlashCommand, query string) []SlashItem {
 	return chat.SlashItems(slashCommandInputs(commands), query)
 }
 
-// SkillIconFor returns a semantic built-in icon name for a slash command or skill.
-func SkillIconFor(rawName string) string {
-	return chat.SkillIconFor(rawName)
-}
-
-// MentionFileBadge classifies mention priority badges.
-type MentionFileBadge = chat.MentionFileBadge
-
-const (
-	MentionBadgeNone     = chat.MentionBadgeNone
-	MentionBadgeActive   = chat.MentionBadgeActive
-	MentionBadgeOpen     = chat.MentionBadgeOpen
-	MentionBadgeModified = chat.MentionBadgeModified
-	MentionBadgeAgent    = chat.MentionBadgeAgent
-)
-
 // MentionFileItem represents a workspace file or agent selectable via `@`.
 type MentionFileItem = chat.MentionFileItem
 
 // MentionTabHint carries open workspace tab info for `@` mention prioritization.
 type MentionTabHint = chat.MentionTabHint
 
-// MentionQuery returns the trailing `@query` token when typing an `@` mention.
-func MentionQuery(draft string) (string, bool) {
-	return chat.MentionQuery(draft)
-}
-
-// ApplyMention replaces the trailing `@query` token with `@path ` safely.
-func ApplyMention(draft, target string) string {
-	return chat.ApplyMention(draft, target)
-}
-
-// FlattenTreeFiles flattens a widgets.TreeItemNode hierarchy into leaf MentionFileItems.
-func FlattenTreeFiles(nodes []widgets.TreeItemNode) []MentionFileItem {
-	return chat.FlattenTreeFiles(nodes)
-}
-
-// PrioritizeMentionFiles ranks active tab files first, then open tabs, then git-modified files.
-func PrioritizeMentionFiles(treeFiles []MentionFileItem, openTabs []MentionTabHint, gitFiles []string) []MentionFileItem {
-	return chat.PrioritizeMentionFiles(treeFiles, openTabs, gitFiles)
-}
-
-// FilterMentionFiles filters workspace files and agents by query up to limit items.
-func FilterMentionFiles(files []MentionFileItem, query string, limit int) []MentionFileItem {
-	return chat.FilterMentionFiles(files, query, limit)
-}
-
 // HashRefItem represents an `#issue` or `[[note:...]]` reference selectable via `#`.
 type HashRefItem = chat.HashRefItem
-
-// HashQuery returns the active `#query` token at the end of draft.
-func HashQuery(draft string) (string, bool) {
-	return chat.HashQuery(draft)
-}
-
-// ApplyHashReference replaces trailing `#query` with `token ` safely.
-func ApplyHashReference(draft, token string) string {
-	return chat.ApplyHashReference(draft, token)
-}
 
 // BuildHashRefItems builds canonical `#N` issue and `[[note:id|title]]` note reference items.
 func BuildHashRefItems(issues []protocol.Issue, notes []protocol.Note) []HashRefItem {
@@ -172,39 +94,6 @@ func BuildHashRefItems(issues []protocol.Issue, notes []protocol.Note) []HashRef
 	return out
 }
 
-// FilterHashRefs filters issue/note reference items by query up to limit items.
-func FilterHashRefs(items []HashRefItem, query string, limit int) []HashRefItem {
-	return chat.FilterHashRefs(items, query, limit)
-}
-
-// DraftInlinePart represents a parsed `/skill`, `@file`, `#issue`, or `[[note]]` chip.
-type DraftInlinePart = chat.DraftInlinePart
-
-// ExtractDraftParts extracts structured inline tokens from a draft string.
-func ExtractDraftParts(draft string) []DraftInlinePart {
-	return chat.ExtractDraftParts(draft)
-}
-
-// RemoveDraftPart removes one inline token from draft cleanly without destroying multiline indentation.
-func RemoveDraftPart(draft, token string) string {
-	return chat.RemoveDraftPart(draft, token)
-}
-
-// ParseFileLineURL strips `file://` scheme, decodes percent escapes, and parses `:line` / `#L18-L24` suffixes.
-func ParseFileLineURL(raw string) (string, int) {
-	return chat.ParseFileLineURL(raw)
-}
-
-// ClassifyPermissionRisk returns "high" for destructive commands/actions, else "normal".
-func ClassifyPermissionRisk(tool, summary, input string) string {
-	return chat.ClassifyPermissionRisk(tool, summary, input)
-}
-
-// FormatPermissionScope returns a concise human-readable scope hint like `Edit (ChatPane.tsx)`.
-func FormatPermissionScope(tool, summary, input string) string {
-	return chat.FormatPermissionScope(tool, summary, input)
-}
-
 // PartitionBatchPermissions separates safe non-destructive permissions from risky or plan approvals.
 func PartitionBatchPermissions(reqs []protocol.SessionPermissionRequest) (safe, risky []protocol.SessionPermissionRequest) {
 	for _, r := range reqs {
@@ -213,7 +102,7 @@ func PartitionBatchPermissions(reqs []protocol.SessionPermissionRequest) (safe, 
 			input = *r.Input
 		}
 		hasPlan := r.Plan != nil && strings.TrimSpace(*r.Plan) != ""
-		if hasPlan || strings.EqualFold(r.Tool, "ExitPlanMode") || ClassifyPermissionRisk(r.Tool, r.Summary, input) == "high" {
+		if hasPlan || strings.EqualFold(r.Tool, "ExitPlanMode") || chat.ClassifyPermissionRisk(r.Tool, r.Summary, input) == "high" {
 			risky = append(risky, r)
 		} else {
 			safe = append(safe, r)

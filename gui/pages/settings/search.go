@@ -84,7 +84,7 @@ func fuzzySubseqMatch(hay, needle string) bool {
 func (pg *Page) activateSettingsSearchEntry(s *shell.Shell, entry settingsSearchEntry) {
 	ux := pg.ux
 	pg.uxMu.Lock()
-	ux.highlightSection, ux.highlightTitle = entry.ID, zhOr(isZhLocale(s), entry.TitleZh, entry.TitleEn)
+	ux.highlightSection, ux.highlightTitle = entry.ID, design.PickLocale(isZhLocale(s), entry.TitleZh, entry.TitleEn)
 	pg.uxMu.Unlock()
 	ux.searchIdx.Set(0)
 	if entry.Action == "shortcuts" {
@@ -179,7 +179,7 @@ func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, ra
 	}
 	myui.Column().Label("settings-search-results").Style(style.Width(style.Percent(100)), style.Gap(4)).Children(func() {
 		if len(matches) == 0 {
-			design.Text(zhOr(zh, "未找到匹配设置项", "No matching settings"), design.RoleMuted, p, style.Padding(10))
+			design.Text(design.PickLocale(zh, "未找到匹配设置项", "No matching settings"), design.RoleMuted, p, style.Padding(10))
 			return
 		}
 		for i, m := range matches {
@@ -195,8 +195,8 @@ func (pg *Page) renderSettingsSearchResults(s *shell.Shell, p design.Palette, ra
 					style.Cursor(style.CursorPointer)).
 				OnClick(func() { pg.activateSettingsSearchEntry(s, entry) }).
 				Children(func() {
-					design.Text(zhOr(zh, entry.TitleZh, entry.TitleEn), design.RoleBody, p, style.SingleLine(true))
-					design.Text(zhOr(zh, entry.TabZh, entry.TabEn), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
+					design.Text(design.PickLocale(zh, entry.TitleZh, entry.TitleEn), design.RoleBody, p, style.SingleLine(true))
+					design.Text(design.PickLocale(zh, entry.TabZh, entry.TabEn), design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
 				})
 		}
 	})
@@ -214,7 +214,7 @@ func (pg *Page) renderSettingsHighlightBanner(s *shell.Shell, p design.Palette, 
 	if !slices.ContainsFunc(settingsSearchIndex, func(item settingsSearchEntry) bool { return item.ID == sec && item.Tab == activeTab }) {
 		return
 	}
-	msg := fmt.Sprintf(zhOr(isZhLocale(s), "已定位到设置项：%s", "Located setting: %s"), title)
+	msg := fmt.Sprintf(design.PickLocale(isZhLocale(s), "已定位到设置项：%s", "Located setting: %s"), title)
 	myui.Row().Label("settings-search-highlight-"+sec).
 		Style(style.Width(style.Percent(100)), style.Padding(8, 12, 8, 12), style.Gap(8),
 			style.Align(style.Center), style.Justify(style.SpaceBetween), style.Radius(design.DefaultRadii.MD),

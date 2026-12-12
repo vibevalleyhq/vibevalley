@@ -156,10 +156,10 @@ func ensureRateLimitCountdown(s *shell.Shell, pg *Page, seq int64, secs int) int
 
 func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, repo *RepoEntry, sessionID string, ev protocol.SessionEvent, lastUserEv *protocol.SessionEvent) {
 	zh := s != nil && s.Locale == protocol.LocaleZh
-	kind := ClassifyChatError(ev.Text)
+	kind := chat.ClassifyError(ev.Text)
 	retryRem := 0
-	if retrySecs, ok := ParseRetryAfterSeconds(ev.Text); ok {
-		if kind == ChatErrorRateLimit {
+	if retrySecs, ok := chat.ParseRetryAfterSeconds(ev.Text); ok {
+		if kind == chat.ErrorRateLimit {
 			retryRem = ensureRateLimitCountdown(s, pg, ev.Seq, retrySecs)
 		} else {
 			retryRem = retrySecs
@@ -172,10 +172,10 @@ func renderEnhancedChatErrorBanner(p design.Palette, s *shell.Shell, pg *Page, r
 			connText += " · " + strings.TrimSpace(*ev.Connection.Reason)
 		}
 	}
-	showSettings := (ev.Fix != nil || kind == ChatErrorQuota) && s != nil
-	fixLbl := chatPickLoc(zh, "前往配置", "Settings")
-	if kind == ChatErrorQuota {
-		fixLbl = chatPickLoc(zh, "供应商配置", "Providers")
+	showSettings := (ev.Fix != nil || kind == chat.ErrorQuota) && s != nil
+	fixLbl := design.PickLocale(zh, "前往配置", "Settings")
+	if kind == chat.ErrorQuota {
+		fixLbl = design.PickLocale(zh, "供应商配置", "Providers")
 	}
 	var onRetry func()
 	retryLbl := locales.ChatRetry()

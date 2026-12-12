@@ -11,6 +11,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -179,7 +180,7 @@ func (pg *Page) fetchCatalogMetadataRPCs(s *shell.Shell) {
 
 func (pg *Page) applyRuntimesLocked(runtimes []protocol.RuntimeInfo) {
 	pg.Runtimes = runtimes
-	pg.RuntimesProbed = RuntimesHaveLiveModels(runtimes)
+	pg.RuntimesProbed = state.RuntimesHaveLiveModels(runtimes)
 	prevRT := pg.ActiveRuntime
 	rtID, defModel := PickPreferredRuntime(runtimes, pg.ActiveRuntime, pg.UserPickedRuntime)
 	if rtID != "" {

@@ -652,9 +652,9 @@ func (pg *Page) notifyMcpServerRemovedUndo(s *shell.Shell, host protocol.McpHost
 	}
 	zh := isZhLocale(s)
 	s.NotifyUndo(
-		fmt.Sprintf(zhOr(zh, "已移除 MCP 服务器 %s", "Removed MCP server %s"), removed.Name),
-		zhOr(zh, "点击撤销可立即恢复该条 Server 的命令与参数配置。", "Click Undo to restore command and arguments immediately."),
-		zhOr(zh, "撤销", "Undo"),
+		fmt.Sprintf(design.PickLocale(zh, "已移除 MCP 服务器 %s", "Removed MCP server %s"), removed.Name),
+		design.PickLocale(zh, "点击撤销可立即恢复该条 Server 的命令与参数配置。", "Click Undo to restore command and arguments immediately."),
+		design.PickLocale(zh, "撤销", "Undo"),
 		8*time.Second,
 		func() { _ = pg.restoreHostMcpServer(s, host, removed) },
 	)
@@ -683,6 +683,6 @@ func (pg *Page) restoreHostMcpServer(s *shell.Shell, host protocol.McpHostId, en
 		}
 		pg.extraMu.Unlock()
 	}
-	pg.setSettingsNotice(s, err, zhOr(isZhLocale(s), "已恢复 MCP 服务器 ", "Restored MCP server ")+entry.Name)
+	pg.setSettingsNotice(s, err, design.PickLocale(isZhLocale(s), "已恢复 MCP 服务器 ", "Restored MCP server ")+entry.Name)
 	return err
 }

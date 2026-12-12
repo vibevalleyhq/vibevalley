@@ -553,11 +553,3 @@ func sanitizeProjectSlug(s string) string {
 	}
 	return out
 }
-
-func projectsTruncateRunes(s string, maxLen int) string {
-	return design.TruncateRunes(s, maxLen)
-}
-
-func detectShikiLanguage(path string) string {
-	return widgets.DetectCodeLanguage(path)
-}

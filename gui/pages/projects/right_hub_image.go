@@ -10,6 +10,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
@@ -42,7 +43,7 @@ func IsImageFilePath(raw string) bool {
 	if strings.HasPrefix(trimmed, rightImageAttachmentPref) {
 		return true
 	}
-	parsed, _ := ParseFileLineURL(trimmed)
+	parsed, _ := chat.ParseFileLineURL(trimmed)
 	ext := strings.ToLower(filepath.Ext(parsed))
 	switch ext {
 	case ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp", ".ico", ".tif", ".tiff":
@@ -57,7 +58,7 @@ func resolveRightFileDiskPath(wt, repoPath, rawTarget string) (displayPath, absP
 	if strings.HasPrefix(trimmed, rightImageAttachmentPref) {
 		return trimmed, "", 0
 	}
-	parsedPath, line := ParseFileLineURL(trimmed)
+	parsedPath, line := chat.ParseFileLineURL(trimmed)
 	if parsedPath == "" {
 		parsedPath = trimmed
 	}
@@ -330,19 +331,6 @@ func rightImageFormatLabel(path string) string {
 	return ext
 }
 
-func formatImageByteSize(n int64) string {
-	if n <= 0 {
-		return ""
-	}
-	if n < 1024 {
-		return fmt.Sprintf("%d B", n)
-	}
-	if n < 1024*1024 {
-		return fmt.Sprintf("%.1f KB", float64(n)/1024)
-	}
-	return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
-}
-
 func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *RightOpenFile) {
 	if open == nil {
 		return
@@ -366,7 +354,7 @@ func renderProjectImagePane(p design.Palette, s *shell.Shell, pg *Page, open *Ri
 	if fmtLabel == "IMG" {
 		fmtLabel = rightImageFormatLabel(open.Path)
 	}
-	sizeLabel := formatImageByteSize(entry.byteSize)
+	sizeLabel := chat.FormatByteSize(int(entry.byteSize))
 	zoomLabel := "Fit"
 	if zoom > 0 {
 		zoomLabel = fmt.Sprintf("%d%%", int(math.Round(float64(zoom*100))))

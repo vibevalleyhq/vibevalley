@@ -11,6 +11,7 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
 	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
@@ -485,7 +486,7 @@ func (pg *Page) OpenFileInRightPane(s *shell.Shell, absOrRelPath string) bool {
 	if repo == nil {
 		return false
 	}
-	parsedPath, line := ParseFileLineURL(absOrRelPath)
+	parsedPath, line := chat.ParseFileLineURL(absOrRelPath)
 	target := parsedPath
 	if repo.Path != "" && filepath.IsAbs(target) {
 		if r, err := filepath.Rel(repo.Path, target); err == nil && !strings.HasPrefix(r, "..") {

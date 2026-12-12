@@ -396,7 +396,7 @@ func renderVideoFileSection(
 						style.FontWeight(weight),
 						style.TextColor(p.Ink),
 					)
-					design.Text(formatVideoBytes(file.Bytes), design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true), style.NoShrink(true))
+					design.Text(design.FormatHumanBytes(file.Bytes), design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true), style.NoShrink(true))
 				})
 		}
 	})

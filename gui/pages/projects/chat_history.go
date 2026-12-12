@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/locales"
@@ -271,13 +272,6 @@ func (pg *Page) fetchEarlierSessionEventsLocked(s *shell.Shell, sessionID string
 	return true
 }
 
-func chatPickLoc(zh bool, cn, en string) string {
-	if zh {
-		return cn
-	}
-	return en
-}
-
 // FormatToolNaturalSummary formats a single-line verb (`读`/`写`/`改`/`删`) + target path/summary for collapsed tool rows.
 func FormatToolNaturalSummary(ev protocol.SessionEvent, pv ToolPreviewData, zh bool) (string, string) {
 	actText := ""
@@ -285,32 +279,6 @@ func FormatToolNaturalSummary(ev protocol.SessionEvent, pv ToolPreviewData, zh b
 		actText = *ev.ActionText
 	}
 	return chat.FormatToolNaturalSummary(actText, pv, zh)
-}
-
-// FormatThinkingDuration formats reasoning duration with decimal seconds for settled pills.
-func FormatThinkingDuration(ms int64, zh bool) string {
-	return chat.FormatThinkingDuration(ms, zh)
-}
-
-// PrepareSafeDisplayText safely wraps unbroken tokens >72 runes and optionally folds plain text over maxLines.
-func PrepareSafeDisplayText(raw string, maxLines int, expanded bool) (string, int, bool) {
-	return chat.PrepareSafeDisplayText(raw, maxLines, expanded)
-}
-
-// DetectedCodeBlock represents a fenced code block inside an assistant message.
-type DetectedCodeBlock = chat.DetectedCodeBlock
-
-// ExtractAssistantCodeBlocks scans Markdown fenced code blocks for shell/diff/file-path actions.
-func ExtractAssistantCodeBlocks(md string) []DetectedCodeBlock {
-	return chat.ExtractCodeBlocks(md)
-}
-
-// OutputFileLocation is a clickable file:line reference parsed from test/compiler output.
-type OutputFileLocation = chat.OutputFileLocation
-
-// ExtractOutputFileLocations extracts deduplicated `path/to/file.ext:line` references from tool output.
-func ExtractOutputFileLocations(output string, limit int) []OutputFileLocation {
-	return chat.ExtractOutputFileLocations(output, limit)
 }
 
 // NextStepSuggestion is a lightweight follow-up intent pill shown after a settled assistant turn.
@@ -334,26 +302,26 @@ func SuggestNextStepActions(entries []ChatFeedEntry, lastAssistant protocol.Sess
 	}
 	if edited {
 		return []NextStepSuggestion{
-			{ID: "run-tests", Icon: "check", Label: chatPickLoc(zh, "运行测试并验证", "Run tests & verify"), Action: "send", Prompt: chatPickLoc(zh, "请运行相关测试并验证本次改动", "Run the relevant tests and verify these changes")},
-			{ID: "view-diff", Icon: "diff", Label: chatPickLoc(zh, "查看 Git Diff", "Inspect Git Diff"), Action: "diff"},
+			{ID: "run-tests", Icon: "check", Label: design.PickLocale(zh, "运行测试并验证", "Run tests & verify"), Action: "send", Prompt: design.PickLocale(zh, "请运行相关测试并验证本次改动", "Run the relevant tests and verify these changes")},
+			{ID: "view-diff", Icon: "diff", Label: design.PickLocale(zh, "查看 Git Diff", "Inspect Git Diff"), Action: "diff"},
 		}
 	}
 	if failed {
 		return []NextStepSuggestion{
-			{ID: "fix-failure", Icon: "bug", Label: chatPickLoc(zh, "继续排查并修复", "Investigate & fix"), Action: "send", Prompt: chatPickLoc(zh, "请继续分析上述失败原因并完成修复", "Investigate the failure above and apply a fix")},
-			{ID: "view-diff", Icon: "diff", Label: chatPickLoc(zh, "查看变更", "View Changes"), Action: "diff"},
+			{ID: "fix-failure", Icon: "bug", Label: design.PickLocale(zh, "继续排查并修复", "Investigate & fix"), Action: "send", Prompt: design.PickLocale(zh, "请继续分析上述失败原因并完成修复", "Investigate the failure above and apply a fix")},
+			{ID: "view-diff", Icon: "diff", Label: design.PickLocale(zh, "查看变更", "View Changes"), Action: "diff"},
 		}
 	}
 	txt := lastAssistant.Text
 	low := strings.ToLower(txt)
 	if (strings.Contains(txt, "方案") || strings.Contains(txt, "步骤") || strings.Contains(low, "plan") || strings.Contains(low, "steps")) && strings.Contains(txt, "1.") && strings.Contains(txt, "2.") {
 		return []NextStepSuggestion{
-			{ID: "implement-plan", Icon: "play", Label: chatPickLoc(zh, "按方案开始实现", "Implement this plan"), Action: "send", Prompt: chatPickLoc(zh, "请按上述方案开始实现并运行测试验证", "Implement the plan above and verify with tests")},
-			{ID: "check-risks", Icon: "warn", Label: chatPickLoc(zh, "检查边界风险", "Check edge cases"), Action: "draft", Prompt: chatPickLoc(zh, "请补充检查这个方案的边界条件和潜在风险", "Review edge cases and potential risks in this plan")},
+			{ID: "implement-plan", Icon: "play", Label: design.PickLocale(zh, "按方案开始实现", "Implement this plan"), Action: "send", Prompt: design.PickLocale(zh, "请按上述方案开始实现并运行测试验证", "Implement the plan above and verify with tests")},
+			{ID: "check-risks", Icon: "warn", Label: design.PickLocale(zh, "检查边界风险", "Check edge cases"), Action: "draft", Prompt: design.PickLocale(zh, "请补充检查这个方案的边界条件和潜在风险", "Review edge cases and potential risks in this plan")},
 		}
 	}
 	if repo != nil && len(repo.Changes) > 0 {
-		return []NextStepSuggestion{{ID: "view-diff", Icon: "diff", Label: chatPickLoc(zh, "查看当前 Git Diff", "View Git Diff"), Action: "diff"}}
+		return []NextStepSuggestion{{ID: "view-diff", Icon: "diff", Label: design.PickLocale(zh, "查看当前 Git Diff", "View Git Diff"), Action: "diff"}}
 	}
 	return nil
 }
@@ -368,8 +336,8 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 		top := filepath.Base(repo.Changes[0].Path)
 		cards = append(cards, ContextStarterCard{
 			Icon:   "diff",
-			Title:  chatPickLoc(zh, fmt.Sprintf("审查 %d 个改动（%s）", len(repo.Changes), projectsTruncateRunes(top, 18)), fmt.Sprintf("Review %d changes (%s)", len(repo.Changes), projectsTruncateRunes(top, 18))),
-			Prompt: chatPickLoc(zh, fmt.Sprintf("请审查当前工作区 %d 个未提交改动（重点看 @%s），指出潜在风险并运行相关测试。", len(repo.Changes), repo.Changes[0].Path), fmt.Sprintf("Review the %d uncommitted changes (starting with @%s) and flag any risks.", len(repo.Changes), repo.Changes[0].Path)),
+			Title:  design.PickLocale(zh, fmt.Sprintf("审查 %d 个改动（%s）", len(repo.Changes), design.TruncateRunes(top, 18)), fmt.Sprintf("Review %d changes (%s)", len(repo.Changes), design.TruncateRunes(top, 18))),
+			Prompt: design.PickLocale(zh, fmt.Sprintf("请审查当前工作区 %d 个未提交改动（重点看 @%s），指出潜在风险并运行相关测试。", len(repo.Changes), repo.Changes[0].Path), fmt.Sprintf("Review the %d uncommitted changes (starting with @%s) and flag any risks.", len(repo.Changes), repo.Changes[0].Path)),
 		})
 	}
 	for _, iss := range issues {
@@ -378,8 +346,8 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 		}
 		cards = append(cards, ContextStarterCard{
 			Icon:   "issues",
-			Title:  chatPickLoc(zh, fmt.Sprintf("推进 #%d %s", iss.Number, projectsTruncateRunes(iss.Title, 18)), fmt.Sprintf("Work on #%d %s", iss.Number, projectsTruncateRunes(iss.Title, 18))),
-			Prompt: chatPickLoc(zh, fmt.Sprintf("请结合当前仓库代码分析工单 #%d（%s），给出实现方案并开工。", iss.Number, iss.Title), fmt.Sprintf("Analyze issue #%d (%s) against the codebase and propose a plan.", iss.Number, iss.Title)),
+			Title:  design.PickLocale(zh, fmt.Sprintf("推进 #%d %s", iss.Number, design.TruncateRunes(iss.Title, 18)), fmt.Sprintf("Work on #%d %s", iss.Number, design.TruncateRunes(iss.Title, 18))),
+			Prompt: design.PickLocale(zh, fmt.Sprintf("请结合当前仓库代码分析工单 #%d（%s），给出实现方案并开工。", iss.Number, iss.Title), fmt.Sprintf("Analyze issue #%d (%s) against the codebase and propose a plan.", iss.Number, iss.Title)),
 		})
 		break
 	}
@@ -387,8 +355,8 @@ func BuildContextStarterPrompts(repo *RepoEntry, issues []protocol.Issue, zh boo
 		subj := strings.TrimSpace(repo.CommitsList[0].Subject)
 		cards = append(cards, ContextStarterCard{
 			Icon:   "branch",
-			Title:  chatPickLoc(zh, "跟进提交："+projectsTruncateRunes(subj, 18), "Follow up: "+projectsTruncateRunes(subj, 18)),
-			Prompt: chatPickLoc(zh, fmt.Sprintf("基于最近提交「%s」，检查是否还有遗漏的测试、文档或边界问题。", subj), fmt.Sprintf("Check the latest commit (%q) for missing tests or edge cases.", subj)),
+			Title:  design.PickLocale(zh, "跟进提交："+design.TruncateRunes(subj, 18), "Follow up: "+design.TruncateRunes(subj, 18)),
+			Prompt: design.PickLocale(zh, fmt.Sprintf("基于最近提交「%s」，检查是否还有遗漏的测试、文档或边界问题。", subj), fmt.Sprintf("Check the latest commit (%q) for missing tests or edge cases.", subj)),
 		})
 	}
 	for _, fb := range []ContextStarterCard{

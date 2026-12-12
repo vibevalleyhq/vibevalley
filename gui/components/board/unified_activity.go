@@ -477,7 +477,7 @@ func uaAttachments(p design.Palette, props UnifiedActivityProps, c protocol.Issu
 						rich.RenderBlockImagePreview(p, candPath, att.Name, props.AttachmentDir, 220)
 					})
 				}
-				myui.Textf("%s · %s", att.Name, FormatHumanBytes(att.Size)).Style(
+				myui.Textf("%s · %s", att.Name, design.FormatHumanBytes(att.Size)).Style(
 					design.FontSans(), style.FontSize(11), style.FontFeatures("tnum"), style.TextColor(p.Faint),
 				)
 				if isImage && props.AcceptanceEnabled && props.OnPickBeforeShot != nil {

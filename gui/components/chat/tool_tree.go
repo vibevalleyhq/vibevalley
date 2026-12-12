@@ -384,12 +384,12 @@ func FileChangeTree(p design.Palette, props FileChangeTreeProps) {
 	var heading string
 	switch {
 	case anyRunning:
-		heading = pickLoc(props.Zh, fmt.Sprintf("正在修改 %d 个文件…", fileCount), fmt.Sprintf("Editing %d files…", fileCount))
+		heading = design.PickLocale(props.Zh, fmt.Sprintf("正在修改 %d 个文件…", fileCount), fmt.Sprintf("Editing %d files…", fileCount))
 	case fileCount == 1 && firstRelPath != "":
 		shortRel := MiddleTruncatePath(firstRelPath, 44)
-		heading = pickLoc(props.Zh, fmt.Sprintf("已修改 %s（%d 处）", shortRel, len(props.Items)), fmt.Sprintf("Edited %s (%d edits)", shortRel, len(props.Items)))
+		heading = design.PickLocale(props.Zh, fmt.Sprintf("已修改 %s（%d 处）", shortRel, len(props.Items)), fmt.Sprintf("Edited %s (%d edits)", shortRel, len(props.Items)))
 	default:
-		heading = pickLoc(props.Zh, fmt.Sprintf("已修改 %d 个文件", fileCount), fmt.Sprintf("Edited %d files", fileCount))
+		heading = design.PickLocale(props.Zh, fmt.Sprintf("已修改 %d 个文件", fileCount), fmt.Sprintf("Edited %d files", fileCount))
 	}
 
 	iconCol := p.Faint
@@ -620,12 +620,12 @@ func renderEditGroupMoreRow(p design.Palette, props ToolEditGroupProps, hidden [
 			if len(hidden) > len(hints) {
 				hintStr += ", …"
 			}
-			label = pickLoc(props.Zh, fmt.Sprintf("… 其余 %d 个文件（%s）", len(hidden), hintStr), fmt.Sprintf("… %d more files (%s)", len(hidden), hintStr))
+			label = design.PickLocale(props.Zh, fmt.Sprintf("… 其余 %d 个文件（%s）", len(hidden), hintStr), fmt.Sprintf("… %d more files (%s)", len(hidden), hintStr))
 		} else {
-			label = pickLoc(props.Zh, fmt.Sprintf("… 其余 %d 个文件", len(hidden)), fmt.Sprintf("… %d more files", len(hidden)))
+			label = design.PickLocale(props.Zh, fmt.Sprintf("… 其余 %d 个文件", len(hidden)), fmt.Sprintf("… %d more files", len(hidden)))
 		}
 	} else {
-		label = pickLoc(props.Zh, "收起其余文件", "Show fewer files")
+		label = design.PickLocale(props.Zh, "收起其余文件", "Show fewer files")
 	}
 
 	myui.Row().

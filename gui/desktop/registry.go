@@ -483,7 +483,7 @@ func (w *Workbench) openIslandTarget(s *shell.Shell, target island.IslandClickTa
 			w.Dashboard.OpenOrchestratorChat(s, agentID)
 		} else {
 			s.Navigate(string(shell.RouteChannels))
-			w.RunRPCAsync(s, "island-open-orchestrator", 5*time.Second, "channel.direct.create", protocol.ChannelDirectCreateInput{Agent: agentID}, func(reply bridge.CallReply, err error) {
+			w.RunRPCAsync(s, "island-open-orchestrator", 5*time.Second, protocol.EndpointChannelDirectCreate.Op(), protocol.ChannelDirectCreateInput{Agent: agentID}, func(reply bridge.CallReply, err error) {
 				if err != nil || len(reply.Payload) == 0 {
 					return
 				}
@@ -526,11 +526,8 @@ func (w *Workbench) Close() {
 	videoPg := w.Video
 	boardPg := w.Board
 	channelsPg := w.Channels
-	agentsPg := w.Agents
-	runtimesPg := w.Runtimes
 	settingsPg := w.Settings
 	farmPg := w.Farm
-	dashPg := w.Dashboard
 	shareStudio := w.ShareStudio
 	lightbox := w.Lightbox
 	w.mu.Unlock()
@@ -563,17 +560,8 @@ func (w *Workbench) Close() {
 	if channelsPg != nil {
 		channelsPg.Close()
 	}
-	if agentsPg != nil {
-		agentsPg.Close()
-	}
-	if runtimesPg != nil {
-		runtimesPg.Close()
-	}
 	if settingsPg != nil {
 		settingsPg.Close()
-	}
-	if dashPg != nil {
-		dashPg.Close()
 	}
 	if farmPg != nil {
 		farmPg.Close()

@@ -36,17 +36,17 @@ func (st *Page) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackSignals(s)
+				s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox)
 				sessionsSlice := s.Bridge.Sessions()
 				if sessionsSlice == nil {
 					sessionsSlice = &protocol.SessionsSlice{}
 				}
 				renderDashboardHeader(s, p, st, readTab(), countWorkingSessions(sessionsSlice.Sessions))
 			})
-			myui.DynamicOn(func() string { trackSignals(s); return readTab() }, func(tab string) {
+			myui.DynamicOn(func() string { s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox); return readTab() }, func(tab string) {
 				myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 					s.PersistentScroll(p, "dashboard:"+tab, func() {
-						trackSignals(s)
+						s.TrackSlices(protocol.SliceMaskBoard | protocol.SliceMaskSessions | protocol.SliceMaskCollab | protocol.SliceMaskInbox)
 						switch tab {
 						case "retro":
 							renderDashboardRetro(s, p, st)

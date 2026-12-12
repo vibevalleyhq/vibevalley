@@ -248,8 +248,8 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 							myui.Textf("%s %d%% (%s / %s)",
 								locales.SettingsUpdateDownloading(),
 								st.Percent,
-								formatUpdateBytes(st.DownloadedBytes),
-								formatUpdateBytes(st.TotalBytes),
+								design.FormatHumanBytes(st.DownloadedBytes),
+								design.FormatHumanBytes(st.TotalBytes),
 							).Style(design.FontMono(), style.FontSize(12), style.TextColor(p.Ink))
 							myui.Box().
 								Style(
@@ -348,30 +348,19 @@ func (pg *Page) renderUpdatesPanel(s *shell.Shell, p design.Palette) {
 		})
 }
 
-func formatUpdateBytes(n int64) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/float64(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%.1f KB", float64(n)/float64(1<<10))
-	default:
-		return fmt.Sprintf("%d B", max(0, n))
-	}
-}
-
 func detectReleaseChannel(st updater.UpdateSnapshot, zh bool) (string, design.TagTone, string, design.TagTone) {
 	isAlpha := strings.Contains(strings.ToLower(st.CurrentVersion), "alpha") || strings.Contains(strings.ToLower(st.BundlePath), "alpha")
-	chLbl, chTone := zhOr(zh, "Stable 正式通道", "Stable Channel"), design.TagToneOk
+	chLbl, chTone := design.PickLocale(zh, "Stable 正式通道", "Stable Channel"), design.TagToneOk
 	if isAlpha {
-		chLbl, chTone = zhOr(zh, "Alpha 预览通道", "Alpha Channel"), design.TagToneWait
+		chLbl, chTone = design.PickLocale(zh, "Alpha 预览通道", "Alpha Channel"), design.TagToneWait
 	}
 	switch {
 	case strings.HasPrefix(st.FeedURL, "file://"):
-		return chLbl, chTone, zhOr(zh, "本地 Feed (file://)", "Local Feed"), design.TagToneInfo
+		return chLbl, chTone, design.PickLocale(zh, "本地 Feed (file://)", "Local Feed"), design.TagToneInfo
 	case strings.HasPrefix(st.FeedURL, "http://") || strings.HasPrefix(st.FeedURL, "https://"):
-		return chLbl, chTone, zhOr(zh, "远程 Feed 已就绪", "Remote Feed Active"), design.TagToneOk
+		return chLbl, chTone, design.PickLocale(zh, "远程 Feed 已就绪", "Remote Feed Active"), design.TagToneOk
 	default:
-		return chLbl, chTone, zhOr(zh, "本地 Feed 未配置", "Feed Unconfigured"), design.TagToneNeutral
+		return chLbl, chTone, design.PickLocale(zh, "本地 Feed 未配置", "Feed Unconfigured"), design.TagToneNeutral
 	}
 }
 
@@ -395,9 +384,9 @@ func (pg *Page) renderUpdateChangelogButton(s *shell.Shell, p design.Palette, _ 
 	pg.uxMu.Lock()
 	open := ux.updateNotesHighlighted
 	pg.uxMu.Unlock()
-	lbl := zhOr(isZhLocale(s), "查看变更", "View Changes")
+	lbl := design.PickLocale(isZhLocale(s), "查看变更", "View Changes")
 	if open {
-		lbl = zhOr(isZhLocale(s), "收起变更", "Hide Changes")
+		lbl = design.PickLocale(isZhLocale(s), "收起变更", "Hide Changes")
 	}
 	design.ActionButtonWithIcon("info", lbl, design.ButtonSecondary, p).Label("settings-update-view-notes").OnClick(func() {
 		pg.uxMu.Lock()
@@ -419,15 +408,15 @@ func (pg *Page) renderUpdateChangelogHighlight(s *shell.Shell, p design.Palette,
 	notes := st.Notes
 	if len(notes) == 0 {
 		notes = []string{
-			zhOr(zh, "已启用当前通道环境识别与本地 Feed 状态校验", "Environment-aware release channel and local feed status detection"),
-			zhOr(zh, "支持原生 SHA-512 校验与断点续传原子热更新", "SHA-512 verified atomic self-update with range resume"),
+			design.PickLocale(zh, "已启用当前通道环境识别与本地 Feed 状态校验", "Environment-aware release channel and local feed status detection"),
+			design.PickLocale(zh, "支持原生 SHA-512 校验与断点续传原子热更新", "SHA-512 verified atomic self-update with range resume"),
 		}
 	}
 	myui.Column().Label("settings-update-notes-highlighted").
 		Style(style.Width(style.Percent(100)), style.Padding(12), style.Gap(6), style.Radius(design.DefaultRadii.LG),
 			style.Background(p.Selected), style.BorderWidth(1, 1, 1, 3), style.BorderColor(p.Accent)).
 		Children(func() {
-			design.Text(zhOr(zh, "本次修复与变更要点", "Highlighted Fix Notes"), design.RoleHeading, p)
+			design.Text(design.PickLocale(zh, "本次修复与变更要点", "Highlighted Fix Notes"), design.RoleHeading, p)
 			for _, note := range notes {
 				myui.Row().Style(style.Gap(6), style.Align(style.Start)).Children(func() {
 					myui.Box().Style(style.PaddingTop(2), style.NoShrink(true)).Children(func() { design.Icon("check", 11.5, p.Accent) })

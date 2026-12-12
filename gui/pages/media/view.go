@@ -20,7 +20,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackSignals(s)
+				s.TrackSlices(protocol.SliceMaskOps)
 				_ = pg.rev.Get()
 				pg.renderHeaderAndBanners(p, s)
 			})
@@ -30,13 +30,13 @@ func (pg *Page) Render(s *shell.Shell) {
 					Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Padding(16), style.Background(p.Page)).
 					Children(func() {
 						s.PersistentScroll(p, "media:main", func() {
-							trackSignals(s)
+							s.TrackSlices(protocol.SliceMaskOps)
 							_ = pg.rev.Get()
 							pg.renderScrollBody(p, s)
 						})
 					})
 				myui.Dynamic(func() {
-					trackSignals(s)
+					s.TrackSlices(protocol.SliceMaskOps)
 					_ = pg.rev.Get()
 					_, _, selectedRow := pg.snapshotRows(s)
 					pg.renderInspector(p, s, selectedRow)

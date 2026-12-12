@@ -605,11 +605,11 @@ func AskUserCard(p design.Palette, props AskUserCardProps) {
 				var caption string
 				switch {
 				case customText != "" && len(picked) > 0:
-					caption = pickLoc(props.Zh, "将提交自定义回答（点击选项可切回选项）", "Will submit custom answer (click an option to switch back)")
+					caption = design.PickLocale(props.Zh, "将提交自定义回答（点击选项可切回选项）", "Will submit custom answer (click an option to switch back)")
 				case len(props.Options) > 0:
-					caption = pickLoc(props.Zh, "1-9 快速选择 · Enter 提交 · Esc 取消", "1-9 Select · Enter Submit · Esc Cancel")
+					caption = design.PickLocale(props.Zh, "1-9 快速选择 · Enter 提交 · Esc 取消", "1-9 Select · Enter Submit · Esc Cancel")
 				default:
-					caption = pickLoc(props.Zh, "Enter 提交 · Esc 取消", "Enter Submit · Esc Cancel")
+					caption = design.PickLocale(props.Zh, "Enter 提交 · Esc 取消", "Enter Submit · Esc Cancel")
 				}
 				design.Text(caption, design.RoleCaption, p)
 			})

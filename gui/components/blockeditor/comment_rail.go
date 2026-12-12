@@ -142,12 +142,7 @@ func deduplicatePeers(peers []BlockPresence) []BlockPresence {
 }
 
 func truncateQuoteRunes(s string, maxRunes int) string {
-	s = strings.TrimSpace(strings.ReplaceAll(s, "\n", " "))
-	r := []rune(s)
-	if len(r) <= maxRunes {
-		return s
-	}
-	return string(r[:maxRunes]) + "…"
+	return design.TruncateRunes(strings.TrimSpace(strings.ReplaceAll(s, "\n", " ")), maxRunes)
 }
 
 func formatCommentMoment(atMs, nowMs int64) string {

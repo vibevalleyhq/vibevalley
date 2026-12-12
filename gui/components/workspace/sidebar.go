@@ -462,7 +462,7 @@ func renderSidebarSessionRow(p design.Palette, props SidebarProps, item SessionI
 					if item.DiffBranch != "" {
 						myui.Row().Style(style.Align(style.Center), style.Gap(2), style.NoShrink(true)).Children(func() {
 							design.Icon("branch", 10, p.Faint)
-							design.Text(truncateRunes(item.DiffBranch, 10), design.RoleCode, p,
+							design.Text(design.TruncateRunes(item.DiffBranch, 10), design.RoleCode, p,
 								style.FontSize(10),
 								style.TextColor(p.Faint),
 								style.SingleLine(true),

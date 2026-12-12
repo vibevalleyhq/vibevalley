@@ -549,18 +549,6 @@ func clampFloat32(v, lo, hi float32) float32 {
 	return v
 }
 
-// FormatBytes formats byte sizes cleanly ("420 B", "42.5 KB", "1.8 MB").
-func FormatBytes(n uint64) string {
-	switch {
-	case n < 1024:
-		return fmt.Sprintf("%d B", n)
-	case n < 1024*1024:
-		return fmt.Sprintf("%.1f KB", float64(n)/1024.0)
-	default:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1024.0*1024.0))
-	}
-}
-
 func truncateLine(line string, maxChars int) string {
 	expanded := strings.ReplaceAll(line, "\t", "  ")
 	runes := []rune(expanded)

@@ -151,16 +151,6 @@ func defaultMotionKeyframes(dur float64) []motionKeyframeItem {
 	}
 }
 
-func formatVideoBytes(b int64) string {
-	if b < 1024 {
-		return fmt.Sprintf("%d B", b)
-	}
-	if b < 1024*1024 {
-		return fmt.Sprintf("%.1f KB", float64(b)/1024.0)
-	}
-	return fmt.Sprintf("%.1f MB", float64(b)/(1024.0*1024.0))
-}
-
 // AspectLabel returns the reduced integer aspect ratio string (e.g. "16:9", "9:16", "4:5").
 func AspectLabel(w, h int) string {
 	if w <= 0 || h <= 0 {

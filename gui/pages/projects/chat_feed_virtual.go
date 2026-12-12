@@ -357,7 +357,7 @@ func renderChatFeedRow(p design.Palette, s *shell.Shell, pg *Page, item chatFeed
 						myui.Row().Style(style.Width(style.Percent(100)), style.Justify(style.Center)).Children(func() {
 							labelText := locales.ChatLoadEarlierMessages()
 							if item.LoadingEarlier {
-								labelText = chatPickLoc(item.Zh, "正在加载更早消息…", "Loading earlier messages…")
+								labelText = design.PickLocale(item.Zh, "正在加载更早消息…", "Loading earlier messages…")
 							}
 							design.ActionButtonWithIcon("moveUp", labelText, design.ButtonGhost, p).
 								Label("chat-load-earlier").

@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/host/workspace"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
+	"vibevalley.dev/vibevalley/gui/widgets"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -406,7 +407,7 @@ func (pg *Page) openFileInPrimarySource(s *shell.Shell, repo *RepoEntry, relPath
 		readTarget = absPath
 	}
 	content, err := readRealRepoFile(wt, readTarget)
-	lang := detectShikiLanguage(displayPath)
+	lang := widgets.DetectCodeLanguage(displayPath)
 
 	entry := RightOpenFile{
 		Path:    displayPath,

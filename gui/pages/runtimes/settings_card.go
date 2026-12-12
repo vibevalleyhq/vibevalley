@@ -383,9 +383,9 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 			if hasEnv {
 				myui.Row().Style(style.Gap(6), style.Align(style.Center), style.NoShrink(true)).Children(func() {
 					if showEditor {
-						revIcon, revLbl := "show", zhOr(zh, "显示明文", "Reveal Values")
+						revIcon, revLbl := "show", design.PickLocale(zh, "显示明文", "Reveal Values")
 						if reveal {
-							revIcon, revLbl = "hide", zhOr(zh, "隐藏明文", "Mask Values")
+							revIcon, revLbl = "hide", design.PickLocale(zh, "隐藏明文", "Mask Values")
 						}
 						design.ActionButtonWithIcon(revIcon, revLbl, design.ButtonGhost, p).Label("runtime-env-reveal-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.mu.Lock()
@@ -393,14 +393,14 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 							st.mu.Unlock()
 							s.Bump()
 						})
-						design.ActionButtonWithIcon("collapse", zhOr(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
+						design.ActionButtonWithIcon("collapse", design.PickLocale(zh, "收起", "Collapse"), design.ButtonSecondary, p).Label("runtime-env-collapse-"+rt.Id).Style(style.Height(26), style.PaddingX(8)).OnClick(func() {
 							st.mu.Lock()
 							st.envExpanded[rt.Id], st.envReveal[rt.Id] = false, false
 							st.mu.Unlock()
 							s.Bump()
 						})
 					} else {
-						design.ActionButtonWithIcon("expand", zhOr(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
+						design.ActionButtonWithIcon("expand", design.PickLocale(zh, "展开并管理环境变量", "Expand & Manage Env Vars"), design.ButtonSecondary, p).Label("runtime-env-expand-"+rt.Id).Style(style.Height(26), style.PaddingX(10)).OnClick(func() {
 							st.mu.Lock()
 							st.envExpanded[rt.Id] = true
 							st.mu.Unlock()
@@ -433,9 +433,9 @@ func renderRuntimeEnvSection(s *shell.Shell, p design.Palette, st *Page, rt prot
 									saveRuntimeSettings(s, st, rt.Id, next)
 									if s != nil {
 										s.NotifyUndo(
-											fmt.Sprintf(zhOr(zh, "已移除 %s", "Removed %s"), envKey),
-											zhOr(zh, "6 秒内可一键撤销放回该环境变量。", "Click Undo within 6s to put it back."),
-											zhOr(zh, "撤销", "Undo"), 6*time.Second,
+											fmt.Sprintf(design.PickLocale(zh, "已移除 %s", "Removed %s"), envKey),
+											design.PickLocale(zh, "6 秒内可一键撤销放回该环境变量。", "Click Undo within 6s to put it back."),
+											design.PickLocale(zh, "撤销", "Undo"), 6*time.Second,
 											func() { restoreRuntimeEnvVar(s, st, rt.Id, envKey, envVal) },
 										)
 										s.Bump()

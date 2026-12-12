@@ -74,13 +74,6 @@ func (pg *Page) bump(s *shell.Shell) {
 	}
 }
 
-func trackSignals(s *shell.Shell) {
-	s.TrackRev()
-	if s != nil {
-		shell.TrackSeqSig(s.OpsSeq)
-	}
-}
-
 func (pg *Page) nextID(prefix string) string {
 	pg.mu.Lock()
 	pg.LastJobSeq++

@@ -92,7 +92,7 @@ func WelcomePrompts(p design.Palette, props WelcomePromptsProps) {
 
 // LoadingSkeleton renders a 3-bubble loading skeleton while initial session events load.
 func LoadingSkeleton(p design.Palette, zh bool) {
-	loadingLabel := pickLoc(zh, "正在加载对话记录…", "Loading conversation…")
+	loadingLabel := design.PickLocale(zh, "正在加载对话记录…", "Loading conversation…")
 	bar := func(wPct, h float32, col style.Color) {
 		myui.Box().Style(style.Width(style.Percent(wPct)), style.Height(h), style.Radius(4), style.Background(col))
 	}
@@ -186,9 +186,9 @@ func MessageBubble(p design.Palette, props MessageBubbleProps) myui.Element {
 								design.Text(shownText, design.RoleBody, p, style.LineHeight(1.68), style.LetterSpacing(0.25)).Selectable()
 							}
 							if isLong && props.OnToggleFold != nil {
-								foldLbl := pickLoc(props.Zh, fmt.Sprintf("展开全文（共 %d 行）", len(lines)), fmt.Sprintf("Show more (%d lines)", len(lines)))
+								foldLbl := design.PickLocale(props.Zh, fmt.Sprintf("展开全文（共 %d 行）", len(lines)), fmt.Sprintf("Show more (%d lines)", len(lines)))
 								if props.Expanded {
-									foldLbl = pickLoc(props.Zh, "收起", "Show less")
+									foldLbl = design.PickLocale(props.Zh, "收起", "Show less")
 								}
 								myui.ButtonBase().
 									Label(fmt.Sprintf("chat-user-fold-%d", props.Seq)).
@@ -308,7 +308,7 @@ func StreamingReply(p design.Palette, props StreamingReplyProps) myui.Element {
 						if props.OnShare != nil {
 							shareLbl := props.ShareLabel
 							if shareLbl == "" {
-								shareLbl = pickLoc(props.Zh, "分享卡片", "Share")
+								shareLbl = design.PickLocale(props.Zh, "分享卡片", "Share")
 							}
 							design.CompactIconButton("upload", shareLbl, design.CompactToneDefault, p).
 								Label(fmt.Sprintf("chat-share-%d", props.Seq)).
@@ -350,13 +350,13 @@ func ThinkingBlock(p design.Palette, props ThinkingBlockProps) {
 	body := strings.TrimSpace(props.Text)
 	var heading string
 	if props.Streaming {
-		heading = pickLoc(props.Zh, "正在深度思考...", "Thinking...")
+		heading = design.PickLocale(props.Zh, "正在深度思考...", "Thinking...")
 	} else {
 		dur := FormatThinkingDuration(props.DurationMs, props.Zh)
 		if dur != "" {
-			heading = pickLoc(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), fmt.Sprintf("Thought for %s", dur))
+			heading = design.PickLocale(props.Zh, fmt.Sprintf("已深度思考（%s）", dur), fmt.Sprintf("Thought for %s", dur))
 		} else {
-			heading = pickLoc(props.Zh, "已深度思考", "Thought")
+			heading = design.PickLocale(props.Zh, "已深度思考", "Thought")
 		}
 	}
 
@@ -431,13 +431,13 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									if m.Failed {
 										design.Icon("warn", 11, p.Berry)
-										errLabel := pickLoc(zh, "发送失败", "Send failed")
+										errLabel := design.PickLocale(zh, "发送失败", "Send failed")
 										if m.ErrMsg != "" {
 											errLabel += " · " + TruncateRunes(m.ErrMsg, 40)
 										}
 										design.Text(errLabel, design.RoleCaption, p, style.TextColor(p.Berry))
 										if onRetry != nil {
-											design.ActionButtonWithIcon("retry", pickLoc(zh, "重发", "Retry"), design.ButtonSecondary, p).
+											design.ActionButtonWithIcon("retry", design.PickLocale(zh, "重发", "Retry"), design.ButtonSecondary, p).
 												Label("chat-optimistic-retry-"+m.LocalID).
 												Style(style.Height(22), style.PaddingX(8)).
 												OnClick(func() { onRetry(m) })
@@ -449,7 +449,7 @@ func OptimisticUserBubbles(p design.Palette, msgs []OptimisticMessage, zh bool, 
 										}
 									} else {
 										design.Icon("clock", 11, p.Faint)
-										design.Text(pickLoc(zh, "发送中…", "Sending…"), design.RoleCaption, p)
+										design.Text(design.PickLocale(zh, "发送中…", "Sending…"), design.RoleCaption, p)
 									}
 								})
 							})
@@ -499,11 +499,11 @@ func ErrorBanner(p design.Palette, props ErrorBannerProps) {
 			var guidance string
 			switch props.Kind {
 			case ErrorRateLimit:
-				guidance = pickLoc(props.Zh, "请求触发频率限制（429），等待倒计时结束或点击按钮立即重试。", "Rate limited (429). Wait for countdown or retry now.")
+				guidance = design.PickLocale(props.Zh, "请求触发频率限制（429），等待倒计时结束或点击按钮立即重试。", "Rate limited (429). Wait for countdown or retry now.")
 			case ErrorQuota:
-				guidance = pickLoc(props.Zh, "当前模型额度不足或配额已用尽，请前往 Settings 检查 Provider 账单或切换模型。", "Quota or billing limit reached. Open Provider Settings to check key or switch model.")
+				guidance = design.PickLocale(props.Zh, "当前模型额度不足或配额已用尽，请前往 Settings 检查 Provider 账单或切换模型。", "Quota or billing limit reached. Open Provider Settings to check key or switch model.")
 			case ErrorNetwork:
-				guidance = pickLoc(props.Zh, "网络连接中断或超时，请确认网络与代理正常后点击重试。", "Network connection interrupted or timed out. Check network/proxy and retry.")
+				guidance = design.PickLocale(props.Zh, "网络连接中断或超时，请确认网络与代理正常后点击重试。", "Network connection interrupted or timed out. Check network/proxy and retry.")
 			}
 			if guidance != "" {
 				design.Text(guidance, design.RoleCaption, p, style.TextColor(p.Muted))
@@ -547,9 +547,9 @@ func NoticeRow(p design.Palette, detail string) {
 
 // PermissionResolvedRow renders a quiet resolved permission line in the feed.
 func PermissionResolvedRow(p design.Palette, seq int64, approved bool, detail string, zh bool) {
-	icon, col, status := "ticked", p.OkInk, pickLoc(zh, "已批准", "Approved")
+	icon, col, status := "ticked", p.OkInk, design.PickLocale(zh, "已批准", "Approved")
 	if !approved {
-		icon, col, status = "cross", p.WarnInk, pickLoc(zh, "已拒绝", "Denied")
+		icon, col, status = "cross", p.WarnInk, design.PickLocale(zh, "已拒绝", "Denied")
 	}
 	label := status
 	if detail != "" {
@@ -563,11 +563,11 @@ func PermissionResolvedRow(p design.Palette, seq int64, approved bool, detail st
 
 // InteractionResolvedRow renders a quiet resolved question line in the feed.
 func InteractionResolvedRow(p design.Palette, seq int64, accepted bool, choice string, zh bool) {
-	icon, col, label := "ticked", p.OkInk, pickLoc(zh, "已回答", "Answered")
+	icon, col, label := "ticked", p.OkInk, design.PickLocale(zh, "已回答", "Answered")
 	if !accepted {
-		icon, col, label = "cross", p.Faint, pickLoc(zh, "已取消提问", "Dismissed question")
+		icon, col, label = "cross", p.Faint, design.PickLocale(zh, "已取消提问", "Dismissed question")
 	} else if choice != "" {
-		label = pickLoc(zh, "已回答：", "Answered: ") + TruncateRunes(choice, 72)
+		label = design.PickLocale(zh, "已回答：", "Answered: ") + TruncateRunes(choice, 72)
 	}
 	myui.Row().Label(fmt.Sprintf("chat-interaction-resolved-%d", seq)).Style(style.Align(style.Center), style.Gap(6), style.Padding(2, 4, 2, 4)).Children(func() {
 		design.Icon(icon, 11.5, col)
@@ -587,7 +587,7 @@ func ChildStepRow(p design.Palette, step ChildStep) {
 					design.Text(step.Kind, design.RoleCaption, p, style.TextColor(p.Muted))
 				})
 				if step.HasTokens {
-					myui.Textf("%s -> %s", FormatTokens(step.InputTokens), FormatTokens(step.OutputTokens)).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
+					myui.Textf("%s -> %s", design.FormatCompactTokens(step.InputTokens), design.FormatCompactTokens(step.OutputTokens)).Style(design.FontMono(), style.FontSize(10), style.TextColor(p.Faint))
 				}
 			})
 			if step.Content != "" {

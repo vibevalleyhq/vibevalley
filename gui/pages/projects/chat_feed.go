@@ -293,15 +293,15 @@ func renderChatFeedStep(
 		if ev.Permission != nil {
 			switch {
 			case ev.Permission.Tool != "" && ev.Permission.Summary != "":
-				detail = ev.Permission.Tool + " · " + projectsTruncateRunes(ev.Permission.Summary, 48)
+				detail = ev.Permission.Tool + " · " + design.TruncateRunes(ev.Permission.Summary, 48)
 			case ev.Permission.Tool != "":
 				detail = ev.Permission.Tool
 			case ev.Permission.Summary != "":
-				detail = projectsTruncateRunes(ev.Permission.Summary, 48)
+				detail = design.TruncateRunes(ev.Permission.Summary, 48)
 			}
 		}
 		if ev.Output != nil && strings.TrimSpace(*ev.Output) != "" {
-			note := projectsTruncateRunes(strings.TrimSpace(*ev.Output), 64)
+			note := design.TruncateRunes(strings.TrimSpace(*ev.Output), 64)
 			if detail != "" {
 				detail += " — " + note
 			} else {
@@ -393,7 +393,7 @@ func renderChatUserBubble(p design.Palette, s *shell.Shell, pg *Page, opts ChatF
 		OnEdit: func() {
 			pg.mu.Lock()
 			pg.EditingSeq = ev.Seq
-			pg.EditingPreview = projectsTruncateRunes(strings.ReplaceAll(strings.TrimSpace(ev.Text), "\n", " "), 56)
+			pg.EditingPreview = design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(ev.Text), "\n", " "), 56)
 			pg.mu.Unlock()
 			pg.ChatDraft.Set(ev.Text)
 			pg.bumpDomains(s, DomainComposer)
@@ -550,7 +550,7 @@ func openRepoFileTarget(s *shell.Shell, pg *Page, repo *RepoEntry, rawTarget str
 	if repo == nil || strings.TrimSpace(rawTarget) == "" {
 		return
 	}
-	parsedPath, line := ParseFileLineURL(rawTarget)
+	parsedPath, line := chat.ParseFileLineURL(rawTarget)
 	rel := parsedPath
 	if repo.Path != "" && filepath.IsAbs(rel) {
 		if r, err := filepath.Rel(repo.Path, rel); err == nil && !strings.HasPrefix(r, "..") {

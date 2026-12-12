@@ -14,7 +14,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 
 	"vibevalley.dev/vibevalley/locales"
 )
@@ -322,7 +321,7 @@ var toolsetCapLabels = map[protocol.Toolset][2]string{
 func CapabilityLabels(zh bool, ag protocol.Agent) []CapabilityTag {
 	var out []CapabilityTag
 	add := func(zhLbl, enLbl string, tone design.TagTone) {
-		lbl := zhOr(zh, zhLbl, enLbl)
+		lbl := design.PickLocale(zh, zhLbl, enLbl)
 		for _, existing := range out {
 			if existing.Label == lbl {
 				return
@@ -390,11 +389,11 @@ func renderAgentStatusTag(s *shell.Shell, p design.Palette, st *Page, agentID st
 	installing, highlighted := agentRowUXState(st, agentID)
 	zh := (s == nil || s.Locale != protocol.LocaleEn)
 	if installing {
-		design.TagWithIcon("wait", zhOr(zh, "安装中…", "Installing..."), design.TagToneWait, p).Label("agent-installing-" + agentID)
+		design.TagWithIcon("wait", design.PickLocale(zh, "安装中…", "Installing..."), design.TagToneWait, p).Label("agent-installing-" + agentID)
 		return
 	}
 	if highlighted {
-		design.Tag(zhOr(zh, "刚添加", "Ready"), design.TagToneOk, p).Label("agent-highlighted-" + agentID)
+		design.Tag(design.PickLocale(zh, "刚添加", "Ready"), design.TagToneOk, p).Label("agent-highlighted-" + agentID)
 	}
 }
 
@@ -411,13 +410,6 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		Duty: tpl.Duty, Enabled: true, Runtime: runtimeID, Tags: slices.Clone(tpl.Tags), Look: tpl.Look,
 	}
 	st.agents = append(st.agents, placeholder)
-	if st.tasks == nil {
-		st.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := st.tasks
-	st.mu.Unlock()
-
-	st.mu.Lock()
 	st.installingAgentIDs[tempID], st.installingTemplates[tpl.Id], st.highlightedAgentID = true, true, tempID
 	st.mu.Unlock()
 
@@ -426,7 +418,7 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 		rtCopy := runtimeID
 		req.Runtime = &rtCopy
 	}
-	complete := func() {
+	complete := func(_ context.Context) {
 		final := placeholder
 		final.Id = fmt.Sprintf("%s-%d", tpl.Id, n)
 		if got, err := shell.CallRPC[protocol.Agent](context.Background(), s, protocol.EndpointAgentTemplateInstall, req); err == nil && got.Id != "" {
@@ -444,26 +436,17 @@ func (st *Page) adoptTemplateOptimistic(s *shell.Shell, tpl protocol.AgentTempla
 			st.agents = append(st.agents, final)
 		}
 		st.adoptedCount++
-		st.mu.Unlock()
-		st.mu.Lock()
 		delete(st.installingAgentIDs, tempID)
 		delete(st.installingTemplates, tpl.Id)
 		st.highlightedAgentID = final.Id
 		st.mu.Unlock()
 	}
-	if !platform.IsAppRunning() {
-		complete()
+	if platform.IsAppRunning() && s != nil {
+		s.Bump()
+		s.RunAsync("agent-template-adopt-"+tpl.Id, complete)
 		return
 	}
-	if s != nil {
-		s.Bump()
-	}
-	tg.Go("agent-template-adopt-"+tpl.Id, func(_ context.Context) {
-		complete()
-		if s != nil {
-			s.WakeFromBackground()
-		}
-	})
+	complete(context.Background())
 }
 
 func notifyAgentDeletedUndo(s *shell.Shell, st *Page, agentName string, cachedJSON []byte) {
@@ -472,9 +455,9 @@ func notifyAgentDeletedUndo(s *shell.Shell, st *Page, agentName string, cachedJS
 	}
 	zh, payload := (s == nil || s.Locale != protocol.LocaleEn), append([]byte(nil), cachedJSON...)
 	s.NotifyUndo(
-		fmt.Sprintf(zhOr(zh, "已移除队友 %s", "Removed teammate %s"), agentName),
-		zhOr(zh, "8 秒内点击撤销可一键按原 JSON 配置重建。", "Click Undo within 8s to rebuild this teammate from cached JSON."),
-		zhOr(zh, "撤销", "Undo"), 8*time.Second,
+		fmt.Sprintf(design.PickLocale(zh, "已移除队友 %s", "Removed teammate %s"), agentName),
+		design.PickLocale(zh, "8 秒内点击撤销可一键按原 JSON 配置重建。", "Click Undo within 8s to rebuild this teammate from cached JSON."),
+		design.PickLocale(zh, "撤销", "Undo"), 8*time.Second,
 		func() { restoreDeletedAgentFromJSON(s, st, payload) },
 	)
 }

@@ -294,12 +294,8 @@ func (st *Page) uploadAndImportAttachmentRPC(s *shell.Shell, noteID, sourcePath 
 	}
 
 	// 2. attachment.file (NativeEndpointAttachmentFile)
-	attFileOp := protocol.NativeEndpointAttachmentFile.Op()
-	if attFileOp == "" {
-		attFileOp = "attachment.file"
-	}
 	localPath := ""
-	if af, fileErr := shell.CallRPCOp[protocol.AttachmentFile](context.Background(), s, attFileOp, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
+	if af, fileErr := shell.CallRPC[protocol.AttachmentFile](context.Background(), s, protocol.NativeEndpointAttachmentFile, protocol.AttachmentFileInput{Id: att.Id}); fileErr == nil {
 		localPath = af.Path
 	}
 

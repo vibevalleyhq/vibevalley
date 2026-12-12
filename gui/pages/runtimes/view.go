@@ -48,7 +48,7 @@ func (st *Page) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.DynamicOn(func() bool {
-				trackSignals(s)
+				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
 				_, _, _, open, _, _ := snapSelected()
 				return open
 			}, func(open bool) {
@@ -68,13 +68,13 @@ func (st *Page) Render(s *shell.Shell) {
 					).
 					Children(func() {
 						myui.Dynamic(func() {
-							trackSignals(s)
+							s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
 							list, _, _, _, _, _ := snapSelected()
 							renderRuntimesSidebarHeader(s, p, st, len(list))
 						})
 						myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 							s.PersistentScroll(p, "runtimes:sidebar", func() {
-								trackSignals(s)
+								s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
 								list, selID, _, _, _, _ := snapSelected()
 								renderRuntimesSidebarList(s, p, st, list, selID)
 							})
@@ -86,20 +86,20 @@ func (st *Page) Render(s *shell.Shell) {
 				Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 				Children(func() {
 					myui.Dynamic(func() {
-						trackSignals(s)
+						s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
 						_, _, selected, sidebarOpen, inspectorOpen, _ := snapSelected()
 						renderRuntimesDetailTopBar(s, p, st, selected, sidebarOpen, inspectorOpen)
 					})
 					myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 						s.PersistentScroll(p, "runtimes:main", func() {
-							trackSignals(s)
+							s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
 							_, _, selected, _, _, modelPickerOpen := snapSelected()
 							renderRuntimesMainBody(s, p, st, selected, modelPickerOpen)
 						})
 					})
 				})
 			myui.Dynamic(func() {
-				trackSignals(s)
+				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskOps)
 				_, _, selected, _, inspectorOpen, _ := snapSelected()
 				if inspectorOpen && selected != nil {
 					renderRuntimeInspector(s, p, st, *selected)

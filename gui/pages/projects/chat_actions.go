@@ -13,7 +13,7 @@ import (
 
 func (pg *Page) submitChatComposer(s *shell.Shell, repo *RepoEntry, sessionID string) {
 	draft := strings.TrimSpace(pg.ChatDraft.Get())
-	if sq, ok := SlashQuery(draft); ok && sq != "" {
+	if sq, ok := chat.SlashQuery(draft); ok && sq != "" {
 		pg.mu.Lock()
 		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 		pg.mu.Unlock()

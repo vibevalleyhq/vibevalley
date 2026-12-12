@@ -338,28 +338,6 @@ type AttachmentStripProps struct {
 	OnAttach       func()
 }
 
-// FormatHumanBytes formats a byte count into human-readable B/KB/MB/GB text.
-func FormatHumanBytes(n int64) string {
-	if n < 0 {
-		n = 0
-	}
-	const (
-		kb = 1024
-		mb = 1024 * kb
-		gb = 1024 * mb
-	)
-	switch {
-	case n >= gb:
-		return fmt.Sprintf("%.1f GB", float64(n)/float64(gb))
-	case n >= mb:
-		return fmt.Sprintf("%.1f MB", float64(n)/float64(mb))
-	case n >= kb:
-		return fmt.Sprintf("%.1f KB", float64(n)/float64(kb))
-	default:
-		return fmt.Sprintf("%d B", n)
-	}
-}
-
 // AttachmentStrip renders compact vertical attachment rows with file-kind icons, human byte size,
 // image lightbox preview callback, remove button, and pending upload indicators.
 func AttachmentStrip(p design.Palette, props AttachmentStripProps) {
@@ -421,7 +399,7 @@ func AttachmentStrip(p design.Palette, props AttachmentStripProps) {
 								Children(func() {
 									design.FileIcon(att.Name, false, false, 14, p)
 									design.Ellipsis(att.Name, design.RoleMuted, p, style.Grow(1), style.MinWidth(0), style.TextColor(p.Ink))
-									design.Text(FormatHumanBytes(att.Size), design.RoleCode, p, style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true))
+									design.Text(design.FormatHumanBytes(att.Size), design.RoleCode, p, style.FontSize(10), style.TextColor(p.Faint), style.NoShrink(true))
 								})
 							if props.OnRemove != nil {
 								myui.ButtonBase().

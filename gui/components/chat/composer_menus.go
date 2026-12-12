@@ -304,27 +304,27 @@ func TelemetryDrawer(p design.Palette, tel TelemetrySummary, lastTurnMs int64, z
 			Children(func() {
 				myui.Row().Style(style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
 					design.Text(locales.ChatContextWindow(), design.RoleMuted, p)
-					myui.Textf("%d%% · %s / %s", tel.ContextPct, FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow)).Style(design.FontMono(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
+					myui.Textf("%d%% · %s / %s", tel.ContextPct, design.FormatCompactTokens(tel.ContextUsed), design.FormatCompactTokens(tel.ContextWindow)).Style(design.FontMono(), style.FontSize(11), style.FontWeight(design.FontWeightRegular), style.TextColor(p.Ink))
 				})
 				myui.Box().Style(style.Width(style.Percent(100)), style.Height(4), style.Radius(2), style.Background(p.Selected), style.Overflow(style.Clip)).Children(func() {
 					pct := max(2, min(100, tel.ContextPct))
 					myui.Box().Style(style.Width(style.Percent(float32(pct))), style.Height(4), style.Radius(2), style.Background(fillCol))
 				})
 				myui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
-					renderTelemetryMetric(p, locales.ChatInput(), FormatTokens(tel.UncachedInput))
-					renderTelemetryMetric(p, locales.ChatCached(), FormatTokens(tel.CachedRead))
+					renderTelemetryMetric(p, locales.ChatInput(), design.FormatCompactTokens(tel.UncachedInput))
+					renderTelemetryMetric(p, locales.ChatCached(), design.FormatCompactTokens(tel.CachedRead))
 					if tel.CacheHitPct > 0 {
-						renderTelemetryMetric(p, pickLoc(zh, "缓存命中", "Cache hit"), fmt.Sprintf("%d%%", tel.CacheHitPct))
+						renderTelemetryMetric(p, design.PickLocale(zh, "缓存命中", "Cache hit"), fmt.Sprintf("%d%%", tel.CacheHitPct))
 					}
-					renderTelemetryMetric(p, locales.ChatOutput(), FormatTokens(tel.Output))
+					renderTelemetryMetric(p, locales.ChatOutput(), design.FormatCompactTokens(tel.Output))
 					if tel.Reasoning > 0 {
-						renderTelemetryMetric(p, locales.ChatReasoning(), FormatTokens(tel.Reasoning))
+						renderTelemetryMetric(p, locales.ChatReasoning(), design.FormatCompactTokens(tel.Reasoning))
 					}
 					if tel.TotalCostMicro > 0 {
 						renderTelemetryMetric(p, locales.ChatCost(), FormatUSD(tel.TotalCostMicro))
 					}
 					if tel.LastCostMicro > 0 && tel.LastCostMicro != tel.TotalCostMicro {
-						renderTelemetryMetric(p, pickLoc(zh, "本轮", "Last"), FormatUSD(tel.LastCostMicro))
+						renderTelemetryMetric(p, design.PickLocale(zh, "本轮", "Last"), FormatUSD(tel.LastCostMicro))
 					}
 					if d := FormatDuration(lastTurnMs); d != "" {
 						renderTelemetryMetric(p, locales.ChatTurn(), d)
@@ -566,7 +566,7 @@ func ShortcutHint(p design.Palette, working bool, sentCount int, hintOpen bool, 
 		}
 		return readTier()
 	}
-	fullHint := pickLoc(zh,
+	fullHint := design.PickLocale(zh,
 		"Enter 发送 · Shift+Enter 换行 · Shift+Tab 切模式 · Up/Down 历史 · / 聚焦 · Cmd+. 停止",
 		"Enter send · Shift+Enter newline · Shift+Tab mode · Up/Down history · / focus · Cmd+. stop",
 	)

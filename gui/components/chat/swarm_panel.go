@@ -393,7 +393,7 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 						cur := ag
 						lbl := cur
 						if cur == "all" {
-							lbl = pickLoc(props.Zh, "全部", "All")
+							lbl = design.PickLocale(props.Zh, "全部", "All")
 						}
 						bg, fg := p.Side, p.Muted
 						if agentFilter == cur {
@@ -432,7 +432,7 @@ func renderSwarmBoard(p design.Palette, props SwarmPanelProps, sw *SwarmView, ag
 				}
 				myui.Column().Style(style.Padding(8, 12, 8, 12), style.Gap(6), style.Width(style.Percent(100))).Children(func() {
 					if len(filtered) == 0 {
-						design.Text(pickLoc(props.Zh, "没有匹配的协作板消息", "No matching board messages"), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12, 4, 12, 4))
+						design.Text(design.PickLocale(props.Zh, "没有匹配的协作板消息", "No matching board messages"), design.RoleMuted, p, style.TextColor(p.Faint), style.Padding(12, 4, 12, 4))
 						return
 					}
 					for _, msg := range filtered {

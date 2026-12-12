@@ -339,7 +339,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context) {
 			openFiles := make([]RightOpenFile, 0, len(snap.OpenFiles))
 			for _, it := range snap.OpenFiles {
 				isImg := IsImageFilePath(it.Path)
-				lang := detectShikiLanguage(it.Path)
+				lang := widgets.DetectCodeLanguage(it.Path)
 				if isImg {
 					lang = "image"
 				}
@@ -391,7 +391,7 @@ func (pg *Page) loadPersistedProjectsState(ctx context.Context) {
 				OpenFiles:            openFiles,
 				ActiveOpenFile:       snap.ActiveOpenFile,
 				SelectedFilePath:     snap.SelectedFilePath,
-				SelectedFileLang:     detectShikiLanguage(snap.SelectedFilePath),
+				SelectedFileLang:     widgets.DetectCodeLanguage(snap.SelectedFilePath),
 				SelectedDiffPath:     snap.SelectedDiffPath,
 				SelectedDiffStaged:   snap.SelectedDiffStaged,
 			}

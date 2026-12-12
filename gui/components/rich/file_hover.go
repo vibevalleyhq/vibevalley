@@ -367,7 +367,7 @@ func renderFileHoverCardBody(
 			case SnapshotImage:
 				meta := ""
 				if snap.Bytes > 0 {
-					meta = FormatBytes(snap.Bytes)
+					meta = design.FormatHumanBytes(int64(snap.Bytes))
 				}
 				nw, nh, hasDims := snap.NaturalWidth, snap.NaturalHeight, snap.HasNatural
 				if !hasDims && imgOK && imgEntry.hasDims {
@@ -387,7 +387,7 @@ func renderFileHoverCardBody(
 				if snap.Ext != "" {
 					badge = strings.ToUpper(snap.Ext)
 				}
-				meta := FormatBytes(snap.Bytes)
+				meta := design.FormatHumanBytes(int64(snap.Bytes))
 				if lb := parsed.LineBadge(); lb != "" {
 					meta = fmt.Sprintf("%s · %s", lb, meta)
 				}
@@ -455,7 +455,7 @@ func renderFileHoverCardBody(
 				if snap.Ext != "" {
 					badge = strings.ToUpper(snap.Ext)
 				}
-				renderFileCardHeader(p, fileName, badge, FormatBytes(snap.Bytes))
+				renderFileCardHeader(p, fileName, badge, design.FormatHumanBytes(int64(snap.Bytes)))
 			default:
 				renderFileCardHeader(p, fileName, "MISSING", "")
 			}
