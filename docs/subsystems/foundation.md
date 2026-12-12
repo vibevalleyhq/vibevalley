@@ -1,69 +1,58 @@
-# 地基
+# 地基与通用底座（`foundation`）
 
-服务端、命令行、GPU 桌面端与辅助工具共用的工程骨架：Go 1.27 单模块（`CGO_ENABLED=0`）无环分层装配、强类型协议契约、双后端 SQL 底座、`ward` 静态治理与测试分层。
+服务端、CLI、MyGo GPU 双端与静态治理工具共用的纯 Go 1.27 单模块（`CGO_ENABLED=0`）工程骨架：收拢 Ring 0 零业务通用库 `pkg/*`、Ring 0→L4 单向分层 DAG、单一持久化真源 `internal/store`、`cmd/ward` 静态治理引擎与双层 SSOT 防线。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| Go 模块依赖边界（`kit/` → `internal/` → `cmd/`）、`CGO_ENABLED=0` 守卫与 `cmd/ward` 静态门禁 | 各通用包细节（[通用框架](kit.md)）与业务规则（各子系统文档） |
-| 协议契约单源（`internal/protocol/`）与双后端 SQL 底座（`internal/store/`） | 核心状态推流与路由（[核心状态](core.md)） |
-| 测试金字塔、双语词典（`locales/` + `internal/core/i18n.go`）与模型提示（`assets/`）分工 | 桌面页面分层（[客户端](app.md)）、用语标准（[用语表](../README.md#用语)） |
+| Go 1.27 单模块依赖 DAG（`pkg/*` → `internal/*` → `gui/*` → `cmd/*`）与 `CGO_ENABLED=0` + `purego` 守卫 | 核心状态投影、网关鉴权、多用户与运行期设置（[核心状态](core.md)） |
+| Ring 0 `pkg/*` 通用原语、协议驱动、图形/动效引擎、沙箱与可观测性底座 | 自研 Agent 状态机与两工具插件网关（[自研 Vivian](vivian.md)、[插件与网关](plugin.md)） |
+| 单一持久化真源 `internal/store`（纯 Go SQLite WAL、`sqlc` 封装与表结构核验） | 浏览器 CDP 与桌面键鼠业务护栏（[浏览器操控](browser.md)、[桌面操控](computer.md)） |
+| `cmd/ward` 四合一治理（`guard`/`modernize`/`doctor`/`docs`）、测试分层、双语词典与双层 SSOT 预算 | MyGo 双端壳层（[客户端](app.md)）、3D 农场场景（[农场与游戏](farm.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `go.mod`、`Makefile`、`cmd/ward/`、`ward.toml` | Go 1.27 单模块配置、任务入口与静态治理引擎（`guard`/`doctor`/`modernize`/`docs`） |
-| `kit/`、`internal/protocol/`、`internal/store/` | Ring 0 通用框架（[kit](kit.md)）、强类型协议契约与双后端持久化服务 |
-| `internal/server/{app,router}.go`、`internal/core/` | 不可变组合根、薄路由与中英双语词典/纯投影 |
-| `locales/`、`assets/`、`apps/island/` | 中英翻译表、内置模板/音频/像素素材与 macOS Swift 灵动岛 |
+| `go.mod`、`Makefile`、`ward.toml`、`cmd/ward/` | Go 1.27 单模块配置、任务入口与 AST 静态治理引擎（`guard` / `modernize` / `doctor` / `docs`） |
+| `pkg/{core,cache,telemetry,db,net,vfs,crdt}/` | 生命周期/`TaskGroup`/确定性时钟、同步缓存、脱敏日志/指标/Perfetto、SQLite 池、HTTP/WS 与 SSRF、工作区索引与 CRDT |
+| `pkg/{agent,oar,browser,computer,js}/` | 自研 `vivian` 构建块、ACP/MCP 外部驱动、纯 Go CDP 浏览器引擎、`purego` 桌面操控引擎与 `moejs` TS/JS 沙箱 |
+| `pkg/{markdown,pinyin,shiki,pele,chart,canvas,genui,gfx,motion,audio,voiceio}/` | 流式 Markdown、拼音、高亮、Mermaid 布局、图表、画布/白板、GenUI、2D 光栅、时间轴 TSX 动效（含 `world3d`）与音视频语音 I/O |
+| `internal/store/`、`locales/`、`assets/` | 唯一 SQL 持久化层（含客户端库 `internal/store/client`）、中英双语词典与内置中文系统提示/素材 |
 
-## 分层拓扑与依赖流
+## Ring 0 → L4 单向分层拓扑
 
 ```mermaid
 flowchart TD
-  Kit["kit/: core · net · db · vfs · term · oar · agent · ui · pixel · gfx · crdt · ..."] --> L0["L0 Pure Core: internal/protocol · internal/core · internal/env"]
-  L0 --> L1["L1 Product Domains: internal/agent · media · note · rich · workspace"]
-  L1 --> L2["L2 Store: internal/store (SQLite WAL)"]
-  L2 --> L3["L3 Hosts: internal/server · internal/cli · gui/* · cmd/*"]
+  R0["Ring 0: pkg/* (零业务底座) · gui/design (Paper 令牌)"] --> L0["L0 纯内核: internal/protocol -> internal/game -> internal/core"]
+  L0 --> L1["L1 隔离域与环境: internal/env · internal/agent · internal/media · internal/note"]
+  L1 --> L2["L2 单一存储: internal/store (modernc SQLite WAL + sqlc)"]
+  L2 --> L3["L3 隔离服务与无头端: internal/server/svc/* · internal/client · internal/cli · gui/*"]
+  L3 --> L4["L4 组合根与入口: internal/server · cmd/vibevalley* · cmd/ward"]
 ```
 
 ## 模型和不变量
 
-- **单向无环 DAG 与 `CGO_ENABLED=0`**：依赖严格遵守 `kit/` → `internal/{protocol,core,env}` → 业务域（禁横向互赖）→ `internal/store` → `internal/{server,desktop,cli}` → `cmd/`；`internal/server/gateway/` 禁导业务域；`internal/server/app.go` 不可变装配，无运行时反射注册；全 Go 仓禁止 `import "C"`（系统桥接与动态库如 `libghostty-vt.dylib` / Opus 统一经 `purego` 加载），由 `cmd/ward` 强拦。
-- **进门解码一次与强类型错误**：HTTP、`HostOp`、文件与厂商响应在入口一次解码为强类型 Go 结构体，门内禁传弱类型 `map[string]any` 或 `any` 透传业务对象；密钥封装为 `Secret` 防日志泄漏；各包定义强类型错误码并由服务端统一映射为 `ApiError` + `BizCode`。
-- **统一可观测性（Log · Metric · Tracing）**：生产代码经 `kit/telemetry` 输出结构化日志（脱敏轮转）与 Perfetto 时间线，指标走无锁计数器/直方图；HTTP 入口承接 `x-trace-id` 并回写 `Envelope.traceId` 与响应头。
-- **确定性并发与时钟注入**：并发原语与生命周期收敛到 `context.Context` + `kit/core`；挂钟支持注入测试时钟，避免不可控真实时间依赖。
-
-### 契约规则和数据库
-
-- **单一 Go 协议真源**：`internal/protocol/` 定义全部 HTTP/SSE/桥接/宿主请求响应结构体、端点表与统一 `Envelope`；进程内桥直传强类型结构零 JSON 往返，远程门与 CLI 共享同一套解码器；Swift 灵动岛仅消费极简局部状态协议。
-- **SQLite 单库底座**：`pkg/db` + `internal/store` 共用 `Database`；内嵌纯 Go SQLite（WAL + 单写连接串行写 + 读连接池），可通过 `VIBEVALLEY_DATABASE_URL` 指定 SQLite 路径；启动期 `verify.go` 核验表结构。
-
-### 测试金字塔
-
-行为在最低可测层验证，禁硬编码 `time.Sleep` 等待异步状态（使用确定性时钟、通道同步与隔离临时目录）：
-
-| 层 | 入口 | 位置 |
-|---|---|---|
-| 规则 | 纯函数单测与 golden 对比 | `internal/core/*_test.go`、`internal/note/*_test.go` |
-| 模块 | 真 git + `scripted` 运行时 | `internal/server/*_test.go`、`internal/agent/...` |
-| 整体 | 进程内/真 HTTP 服务端与 CLI | `internal/cli/*_test.go`、`tests/` |
-| 桌面/移动/3D引擎/灵动岛 | MyGo 视图/宿主/3D 引擎单测 + XCTest | `gui/...`、`apps/island/Tests/` |
-
-### 话放在哪
-
-对用户展示的文案放 `locales/{zh,en}/` 并经 `internal/core/i18n.go` 加载（桌面视图禁硬编码业务文案）；给模型看的系统提示仅用中文写进 `assets/` 与 `internal/agent/profile/`，要求模型按用户语言回复。
+- **单向无环 DAG 与横向隔离**：`pkg/*` 禁导 `internal/*`、`gui/*` 或 `cmd/*`；L0（`internal/{protocol,game,core}`）纯同步确定性，禁 I/O、SQL、HTTP、`go` 与 `time.Now()`；L1（`internal/{note,media,agent}`）与 L3（`internal/server/svc/*`）严禁兄弟包互导，跨服务协调上收至 L4 `internal/server`。
+- **全仓 `CGO_ENABLED=0` 与 `purego` 桥接**：全仓源码、构建标签文件及第三方传递依赖禁 `import "C"`；系统框架、`libghostty-vt.dylib` 与原生语音统一经 `purego` 动态加载，灵动岛以独立 Swift 进程通信。
+- **单一存储真源封装**：服务端持久化独占 `internal/store`（`modernc.org/sqlite` WAL，单写串行 + 读连接池，`VIBEVALLEY_DATABASE_URL` 可覆写路径），桌面布局独占 `internal/store/client`；生成包 `internal/store/sqlite` 禁跨包直引，事务钩子仅提交成功后触发，启动期 `verify.go` 校验全表全列。
+- **进门解码一次与托管并发**：外部输入在边界一次解码为强类型结构，门内禁传 `map[string]any`；并发统一走 `pkg/core.TaskGroup.Go`（禁裸 `go`），日志与追踪经 `pkg/telemetry` 脱敏输出。
+- **`cmd/ward` 治理与双层 SSOT 预算**：`ward`（`guard`/`modernize`/`doctor`/`docs`）静态拦截架构违规、热点膨胀与断链旧名，每条报错附 `fix:`。未上线规划只留 Issue（仓内仅 `#NN` 索引），现状即时收敛进 `docs/subsystems/*.md`；严守根 `AGENTS.md`（≤ 5 KB）、子系统文档（3.5–6 KB，8 KB 软预警）与 `.agents/skills/`（单篇 ≤ 5 KB、总计 ≤ 25 KB）预算。用户文案走 `locales/{zh,en}/`，模型提示仅留中文。
+- **确定性测试分层**：按纯规则、模块 `scripted` 运行时、HTTP/CLI 集成与 `gui/*` 视图在最低可测层验证，注入 `pkg/core.Clock` 与通道同步，禁硬编码 `time.Sleep`。
 
 ## 为什么这样
 
-- **纯 Go 1.27 + `CGO_ENABLED=0` 单栈**：服务端、CLI、MyGo GPU 桌面端与治理工具共享同一套类型与编译器，消除跨语言 FFI/契约生成漂移，交叉编译与增量构建极快。
-- **单一 `internal/store` 独占表定义**：集中管迁移（`internal/store/sqlite/migrations/*.up.sql`，含 `0009` 团队用户/令牌/邀请/私有频道策略表）、事务与 `sqlc` 强类型查询边界，杜绝业务域各自拼 SQL 导致的状态漂移。
-- **模型提示仅留中文**：省去双语提示调优与评测漂移。
+- **纯 Go 1.27 单栈 + `CGO_ENABLED=0`**：服务端、CLI、MyGo GPU 双端与 `cmd/ward` 共用一套类型与编译器，消除跨语言 FFI 契约漂移与 C 交叉编译负担。
+- **单一 `internal/store` + 隔离 `svc/*`**：用编译期包边界杜绝各业务域私拼 SQL、维护影子库或横向耦合。
+- **机检带 `fix:` + 硬字节预算**：以毫秒级 AST 门禁和减法预算对抗 AI 加法偏置，保护常驻上下文信噪比。
+
+## 还没做的
+
+- 通用原语去重与边界收尾：`#342`。
 
 ## 怎么验证
 
-- `make check`（涵盖 `go vet`、`mygo i18n/vet`、`ward all --strict`、`go test ./...`）
-- `go run ./cmd/ward doctor`、`go run ./cmd/ward modernize`
-- `make build`、`make island-test`
+- `make check`（涵盖 `go vet`、`mygo i18n/vet`、`go run ./cmd/ward all --strict` 与 `go test ./...`）
+- `go test ./pkg/... ./internal/store/... ./cmd/ward/...`
+- `go run ./cmd/ward guard`、`go run ./cmd/ward modernize`、`go run ./cmd/ward doctor`、`go run ./cmd/ward docs`

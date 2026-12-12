@@ -2,9 +2,9 @@
 
 VibeValley 全仓库为纯 Go 1.27 + MyGo，坚守 `CGO_ENABLED=0`（系统底层调用走 `purego`），并发与线程边界遵循以下铁律。
 
-## 1. 结构化并发（`kit/core.TaskGroup`）
+## 1. 结构化并发（`pkg/core.TaskGroup`）
 
-- 禁止裸 `go func()` 产生无人回收的野 goroutine。长驻循环与异步作业统一挂在 `kit/core.TaskGroup` 上，随父 `context.Context` 取消并在 `Shutdown(timeout)` 中回收。
+- 禁止裸 `go func()` 产生无人回收的野 goroutine。长驻循环与异步作业统一挂在 `pkg/core.TaskGroup` 上，随父 `context.Context` 取消并在 `Shutdown(timeout)` 中回收。
 - 后台任务必须响应 `ctx.Done()`；外部子进程（`git`、编码运行时、灵动岛辅助进程）必须绑定 `exec.CommandContext` 并在退出时 `Wait()` 回收，避免僵尸进程。
 - 所有 HTTP 客户端、SSE 读取与远程 RPC 必须设置显式超时，禁止使用无超时的 `&http.Client{}`。
 

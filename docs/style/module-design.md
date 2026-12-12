@@ -8,7 +8,7 @@
 - **阶段显式**：异步方法应在名字、返回类型或注释中写清返回时处于已接收、已持久化还是已执行；跨模块一致性靠事务或恢复，不靠调用顺序巧合。
 - **依赖在边界注入**：时间、随机数与外部 I/O 由拥有方获取，纯规则显式收值（如 `internal/core/` 纯函数）；不为单实现抽接口。
 - **三道防线**：
-  - **类型化**：用强类型 Go 结构体、命名枚举与 `kit/core.Secret[T]` 让非法状态不可编译；门内不传 `map[string]any`。
+  - **类型化**：用强类型 Go 结构体、命名枚举与 `pkg/core.Secret[T]` 让非法状态不可编译；门内不传 `map[string]any`。
   - **静态化**：服务端在 `internal/server/app.go` 静态装配、在 `internal/server/router.go` 穷尽分发。
   - **可分析化**：能交给 `go vet`、`mygo vet` 与 `cmd/ward`（`guard` / `modernize` / `docs`）的约束静态化。
 - **可测试性三要素**：**可控制**（边界控输入/时间/交错，不改私有状态）、**可观察**（看结果/状态/事件，不暴露内部字段）、**可关闭**（经 `TaskGroup` 明确资源归属与停止完成）。
@@ -32,7 +32,7 @@
 不变量在入口一次性解析（Parse, don't validate）：
 
 - **进门一次解析**：HTTP（`internal/server/gateway/http.go`）、CLI（`internal/cli/`）、`settings.json`（`internal/env/`）在边界一次解码为强类型结构体，格式错即返回结构化错误，不兜底。
-- **密钥与路径安全**：密钥包进 `kit/core.Secret[string]`，显式 `Expose()` 取原文；文件与仓库路径经 `kit/core.NewRootedPath` 阻断穿越；外部 HTTP 抓取经 `kit/net.NewSSRFSafeClient` 防 SSRF。
+- **密钥与路径安全**：密钥包进 `pkg/core.Secret[string]`，显式 `Expose()` 取原文；文件与仓库路径经 `pkg/core.NewRootedPath` 阻断穿越；外部 HTTP 抓取经 `pkg/net.NewSSRFSafeClient` 防 SSRF。
 - **单一持久化**：全部业务持久化走 `internal/store`，不在内存维护影子库，也不在业务域私写侧车 JSON。
 
 ### 显式状态与错误契约

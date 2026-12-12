@@ -545,3 +545,76 @@ func ComputeTimelineDrag(span protocol.IssueScheduleSpan, mode string, deltaDays
 		return build(startMs, endMs, sPtr, ePtr)
 	}
 }
+
+func RankedTags(issues []protocol.Issue) []string {
+	type stat struct {
+		count  int
+		latest int64
+	}
+	seen := make(map[string]stat)
+	for _, issue := range issues {
+		for _, raw := range issue.Tags {
+			tag := strings.TrimSpace(raw)
+			if tag == "" {
+				continue
+			}
+			st, ok := seen[tag]
+			if !ok {
+				st = stat{count: 0, latest: issue.CreatedAt}
+			}
+			st.count++
+			if issue.CreatedAt > st.latest {
+				st.latest = issue.CreatedAt
+			}
+			seen[tag] = st
+		}
+	}
+	type entry struct {
+		tag string
+		st  stat
+	}
+	ranked := make([]entry, 0, len(seen))
+	for k, v := range seen {
+		ranked = append(ranked, entry{tag: k, st: v})
+	}
+	slices.SortFunc(ranked, func(a, b entry) int {
+		if c := cmp.Compare(b.st.count, a.st.count); c != 0 {
+			return c
+		}
+		if c := cmp.Compare(b.st.latest, a.st.latest); c != 0 {
+			return c
+		}
+		return strings.Compare(a.tag, b.tag)
+	})
+	out := make([]string, len(ranked))
+	for i, e := range ranked {
+		out[i] = e.tag
+	}
+	return out
+}
+
+const IssueListDefaultLimit uint32 = 10
+
+func IssueListIssues(all []protocol.Issue, repo *string, status *protocol.IssueStatus, tag *string, limit *uint32) []protocol.Issue {
+	present := func(v *string) *string {
+		if v == nil {
+			return nil
+		}
+		t := strings.TrimSpace(*v)
+		if t == "" {
+			return nil
+		}
+		return &t
+	}
+	lim := int64(IssueListDefaultLimit)
+	if limit != nil && *limit > 0 {
+		lim = int64(*limit)
+	}
+	filter := protocol.IssueFilter{
+		Status: status,
+		Repo:   present(repo),
+		Tag:    present(tag),
+		Limit:  &lim,
+	}
+	return PickIssues(all, filter, 0)
+}

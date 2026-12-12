@@ -32,7 +32,7 @@
 | 遮罩代码阴影 | `scrim` (`#1c191740`/`#00000080`)、`code-bg`/`code-ink` (`#1c1917`/`#e7e5e2` \| `#0e0d0c`/`#e7e5e2`)、`float`/`raise` (`#1c191724`/`#1c191714` \| `#00000066`/`#00000059`) | 模态蒙层、代码块色、动态阴影基准色 |
 
 - **Papertrails 固定色**：`paper` (`#fffaf0`)、`cream-50`..`cream-300`、`bark-400`..`bark-950`（`bark-600: #67482d`、`bark-900: #2f1f13`）用于徽标、纸雕头像与农场微场景。
-- **终端与语法色板**：MyGo 终端（`kit/term/` + `kit/termvt/`）与语法高亮（`kit/shiki/`）共用双主题 16 色 ANSI 与语法色板。
+- **终端与语法色板**：MyGo 终端（`gui/shell/desktop/pty.go` + `libghostty-vt.dylib`）与语法高亮（`pkg/shiki/`）共用双主题 16 色 ANSI 与语法色板。
 - **灵动岛（`apps/island/Sources/VibeValleyIsland/`）**：同步暖棕常量，`cream` (`#eedcb2`)、`dim` (`#a89a7a`)、`working` (`#74a046`)、`waiting` (`#e5a93c`)、`stuck` (`#c84a3a`)。
 
 ## 1.3 控件尺寸、圆角、边框、阴影与层级

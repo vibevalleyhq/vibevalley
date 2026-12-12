@@ -92,6 +92,13 @@ func RunDocs(root string) (DocsReport, error) {
 		report.Findings = append(report.Findings, tokenFindings...)
 	}
 
+	// Check 5: ward.toml [package_docs] entries map existing directories to existing docs.
+	pkgDocFindings, err := checkPackageDocs(absRoot)
+	if err != nil {
+		return report, err
+	}
+	report.Findings = append(report.Findings, pkgDocFindings...)
+
 	slices.SortFunc(report.Findings, func(a, b Violation) int {
 		if c := cmp.Compare(a.File, b.File); c != 0 {
 			return c
@@ -409,4 +416,36 @@ func checkLegacyDocsTokens(absRoot, docPath string) ([]Violation, error) {
 		}
 	}
 	return findings, scanner.Err()
+}
+
+// checkPackageDocs verifies every [package_docs] entry in ward.toml points from an
+// existing package directory to an existing markdown document.
+func checkPackageDocs(absRoot string) ([]Violation, error) {
+	cfg, err := LoadGuardConfigStrict(absRoot)
+	if err != nil {
+		return nil, err
+	}
+	if len(cfg.PackageDocs) == 0 {
+		return nil, nil
+	}
+	var findings []Violation
+	for pkgRel, docRel := range cfg.PackageDocs {
+		pkgFull := filepath.Join(absRoot, filepath.FromSlash(pkgRel))
+		if info, statErr := os.Stat(pkgFull); statErr != nil || !info.IsDir() {
+			findings = append(findings, Violation{
+				Rule:    "docs-package-map",
+				File:    "ward.toml",
+				Message: fmt.Sprintf("[package_docs] directory %q does not exist", pkgRel),
+			})
+		}
+		docFull := filepath.Join(absRoot, filepath.FromSlash(docRel))
+		if info, statErr := os.Stat(docFull); statErr != nil || info.IsDir() {
+			findings = append(findings, Violation{
+				Rule:    "docs-package-map",
+				File:    "ward.toml",
+				Message: fmt.Sprintf("[package_docs] target doc %q for %q does not exist", docRel, pkgRel),
+			})
+		}
+	}
+	return findings, nil
 }

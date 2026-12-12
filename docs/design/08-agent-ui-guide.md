@@ -5,7 +5,7 @@
 ## 8.1 开发前核对
 
 1. **判定渲染载体**：工作台与外壳（`gui/shell/desktop/、gui/desktop/`、`gui/`、`gui/design/`）使用纯 Go + MyGo（`CGO_ENABLED=0`）与 `gui/design/tokens.go` 语义令牌；赛博江南农场（`gui/engine/`、`gui/pages/farm/farm.go`）使用纯 Go 3D Low-Poly 渲染管线；刘海灵动岛（`apps/island/`）使用 Swift AppKit/SwiftUI。
-2. **复用共用原语**：新建跨视图组件前先查 `gui/design/`、`gui/widgets/` 与 `gui/widgets/`，不重复实现按钮、标签、弹窗、分栏、列表或复选框。
+2. **复用共用原语**：新建跨视图组件前先查 `gui/design/`、`gui/widgets/` 与 `gui/components/`，不重复实现按钮、标签、弹窗、分栏、列表或复选框。
 3. **两套图标边界**：工作台图标仅用 `gui/design/icons.go` 内置矢量图标；头像、引擎与品牌图仅取 `assets/{avatars,engines,brand,icons}/` 产物；两者均不以 emoji 替代。
 
 ## 8.2 样式、色彩与布局纪律
@@ -19,7 +19,7 @@
 
 ## 8.3 状态、键盘与多语言
 
-- **状态只读与显式模型**：`gui/pages/` 与 `gui/desktop/` 禁止直接导入 `internal/server/domains` 或 `internal/store`（由 `cmd/ward guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `gui/pages/board/fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
+- **状态只读与显式模型**：`gui/pages/` 与 `gui/desktop/` 禁止直接导入 `internal/server` 或 `internal/store`（由 `cmd/ward guard` 拦截），不推算工单阶段、作物状态或排队位置；缺字段在 `internal/protocol/` 与 `internal/core/` 补齐。复杂交互抽为纯状态机（如 `gui/pages/board/fsm.go`），写操作带 `requestKey`/`sendKey` 防重放，不硬编码 `time.Sleep`。
 - **键盘与词典**：可点击元素配键盘焦点与快捷键；用户可见文案录入 `locales/{zh,en}/` 并经 `internal/core/i18n.go` 调用，视图禁硬编码业务文案。
 
 ## 8.4 提交前自查清单

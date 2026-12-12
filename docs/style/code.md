@@ -1,6 +1,6 @@
 # 代码风格
 
-适用于全仓库 Go 1.27 代码（`cmd/`、`internal/`、`kit/`、`tests/`）；Swift 灵动岛代码（`apps/island/`）遵循 Swift 6 惯例，叫法与注释原则相同。命名另见 [naming.md](naming.md)。
+适用于全仓库 Go 1.27 代码（`cmd/`、`internal/`、`pkg/`、`gui/`、`tests/`）；Swift 灵动岛代码（`apps/island/`）遵循 Swift 6 惯例，叫法与注释原则相同。命名另见 [naming.md](naming.md)。
 
 ## 格式与静态检查
 
@@ -10,7 +10,7 @@
 
 ## 叫法
 
-- 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](../concepts.md)），不用农场皮肤隐喻；种地隐喻只留在 `gui/pages/farm/farm.go`、`gui/engine/` 与 `internal/server/domains/game.go`。
+- 代码、接口与服务端文档用实际概念（`Issue`、`Session`、`Repo`，[概念](../concepts.md)），不用农场皮肤隐喻；种地隐喻只留在 `gui/pages/farm/farm.go`、`gui/engine/`、`internal/game/` 与 `internal/server/svc/game/`。
 - 用户文案放 `locales/zh-Hans.json` 与 `locales/en.json`，改后跑 `make i18n-gen` 生成 `locales/catalog_gen.go` 并经 `make i18n-check` 校验；用语照 [用语表](../README.md#用语)；代码注释用英文。
 
 ## 空值与边界解码

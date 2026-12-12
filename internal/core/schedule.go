@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strings"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
@@ -347,4 +348,103 @@ func ComputeBoardScheduleWithSpans(issues []protocol.Issue, nowMs int64) (protoc
 func ComputeBoardSchedule(issues []protocol.Issue, todayDayMs int64) protocol.BoardSchedule {
 	schedule, _ := ComputeBoardScheduleWithSpans(issues, todayDayMs)
 	return schedule
+}
+
+// NeedsCronOk reports whether a cron waits for user confirmation.
+// forUser is true when requested on the user's own word this turn.
+func NeedsCronOk(req protocol.CronRequest, forUser bool) bool {
+	if forUser {
+		return false
+	}
+	if req.When.Kind != protocol.CronWhenKindOnce {
+		return true
+	}
+	return req.Agent != nil && strings.TrimSpace(*req.Agent) != ""
+}
+
+// ValidateCron validates req at timestamp now and returns a typed *CronValidationError on failure.
+func ValidateCron(req protocol.CronRequest, now int64) *CronValidationError {
+	if strings.TrimSpace(req.Name) == "" {
+		return &CronValidationError{Kind: CronErrEmptyName}
+	}
+	if strings.TrimSpace(req.Text) == "" {
+		return &CronValidationError{Kind: CronErrEmptyText}
+	}
+	if req.Tz != nil {
+		if _, ok := GivenZone(*req.Tz); !ok {
+			return &CronValidationError{Kind: CronErrInvalidTimezone, Value: *req.Tz}
+		}
+	}
+	switch req.When.Kind {
+	case protocol.CronWhenKindOnce:
+		if req.When.Once == nil || req.When.Once.At <= now {
+			return &CronValidationError{Kind: CronErrInThePast}
+		}
+		return nil
+	case protocol.CronWhenKindEvery:
+		if req.When.Every == nil || req.When.Every.Minutes < cronMinEveryMinutes {
+			return &CronValidationError{Kind: CronErrIntervalTooShort}
+		}
+		return nil
+	case protocol.CronWhenKindDaily:
+		if req.When.Daily == nil || !cronTimeRe.MatchString(req.When.Daily.Time) {
+			val := ""
+			if req.When.Daily != nil {
+				val = req.When.Daily.Time
+			}
+			return &CronValidationError{Kind: CronErrInvalidTime, Value: val}
+		}
+		return nil
+	case protocol.CronWhenKindWeekly:
+		if req.When.Weekly == nil || !cronTimeRe.MatchString(req.When.Weekly.Time) {
+			val := ""
+			if req.When.Weekly != nil {
+				val = req.When.Weekly.Time
+			}
+			return &CronValidationError{Kind: CronErrInvalidTime, Value: val}
+		}
+		if len(req.When.Weekly.Days) == 0 {
+			return &CronValidationError{Kind: CronErrInvalidWeekdays}
+		}
+		for _, d := range req.When.Weekly.Days {
+			if d < 0 || d > 6 {
+				return &CronValidationError{Kind: CronErrInvalidWeekdays}
+			}
+		}
+		return nil
+	case protocol.CronWhenKindCron:
+		expr := ""
+		if req.When.Cron != nil {
+			expr = req.When.Cron.Expr
+		}
+		spec, err := parseCron(expr)
+		if err != nil {
+			return err
+		}
+		z := localZone()
+		if req.Tz != nil {
+			if parsed, ok := GivenZone(*req.Tz); ok {
+				z = parsed
+			}
+		}
+		if _, ok := nextOf(spec, z, now); !ok {
+			return &CronValidationError{Kind: CronErrNeverFires, Value: expr}
+		}
+		return nil
+	default:
+		return &CronValidationError{Kind: CronErrWrongFieldCount}
+	}
+}
+
+// CronProblem returns the localized validation error message, or "" when req is valid.
+func CronProblem(req protocol.CronRequest, now int64) string {
+	if err := ValidateCron(req, now); err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+// CronDueText renders the localized message posted when cron c fires.
+func CronDueText(c protocol.Cron, missed bool) string {
+	return coreMsgs().ServerCronDue(i18nBool(missed), c.Name, c.Text)
 }

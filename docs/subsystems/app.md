@@ -1,79 +1,69 @@
-# 客户端
+# 客户端与灵动岛（`app`）
 
-客户端采用「无头传输内核 `internal/client` + 统一前端与宿主收口 `gui/` + 桌面端 `cmd/vibevalley` + 移动端 `cmd/vibevalley-mobile`」的纯 Go + MyGo（`github.com/egoist/mygo`）原生 GPU 架构：`internal/*` 保持 100% 无头零 `mygo` 依赖，所有 MyGo UI、状态信号与原生宿主桥统一收敛在 `gui/`（含 `gui/host/`）；桌面端（`CGO_ENABLED=0`，内置服务端 + MyGo 声明式工作台 + 纯 Go `gui/engine` 3D Low-Poly 农场 + `libghostty-vt.dylib` 终端）配套 macOS Swift 刘海灵动岛 `apps/island`；移动端（iOS / iPadOS / Android）通过受控远程门（`vibevalley://pair` 配对 + Bearer + SSE）直连桌面/服务端 6 路不可变切片。不维护浏览器版或 Electron 壳。
+客户端采用「无头传输内核 `internal/client` + 统一 UI 与宿主层 `gui/` + 桌面端 `cmd/vibevalley` + 移动端 `cmd/vibevalley-mobile` + macOS Swift 灵动岛 `apps/island`」的纯 Go + MyGo（`CGO_ENABLED=0`）原生 GPU 架构：桌面默认内嵌服务端并承载多窗格终端与 3D 农场，移动端经受控远程门直连同一套 6 路不可变切片，不设 Web 或 Electron 壳。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| MyGo GPU 桌面窗口外壳、终端（PTY + Ghostty VT）、文件/diff/Markdown 预览、命令面板、主题与原生宿主能力（`host.*`） | 核心状态投影与业务规则（[核心状态](core.md)） |
-| MyGo GPU 移动端触控外壳（收件箱审批、频道对话、工单看板、笔记查阅与江南像素农场）及 `vibevalley://pair` 一次性配对 | 协议契约真源（[地基](foundation.md#契约规则和数据库)） |
-| 进程内启动服务端或切远程控制面、`bridge` 双向强类型通信、6 路切片信号仓与乐观意图收敛 | 页面设计令牌与原子组件（[设计系统](../design/README.md)）、像素农场场景规则（[农场的皮](farm.md)） |
-| 跨端 VDP 调试门、桌面自更新与 macOS 灵动岛联动 | 命令行客户端（[开发指南](../development.md)） |
+| `gui/design` Paper 设计令牌、单一锚定层栈与 MyGo 无头 `*Base` 原子封装，`gui/components/*` 响应式业务组件 | 通用图形/画布/TSX 动效底层库与 `ward` UI AST 门禁（[地基](foundation.md)） |
+| `gui/state` 跨端 6 路切片响应式信号仓、乐观意图收敛与 `internal/client/bridge` 进程内/远程双模通信 | 6 路切片服务端投影、远程门鉴权与 `settings.json` 持久化（[核心状态](core.md)） |
+| `gui/desktop` 窗口外壳（PTY + `libghostty-vt.dylib` 终端、伴生预览）、`gui/pages/*` 14 个隔离工作台页面与 `gui/mobile` 触控壳层 | 3D Low-Poly 赛博江南农场模拟与渲染核 `gui/engine`（[农场与游戏](farm.md)） |
+| `gui/host/*` 原生宿主收口、VDP 回环调试门（`internal/client/vdp`）与 `apps/island` 灵动岛（含桌面接管急停行） | 桌面键鼠驱动、安全护栏与 `KillSwitch` 状态源（[桌面操控](computer.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `internal/client/{bridge,vdp}/` | 无头跨端客户端传输与调试内核（零 `mygo`）：进程内/远程桥与 `vibevalley://pair` 配对、`vdp.Target` 调试门 |
-| `gui/{state,components/{rich,genui,widget,blocks}}/` | 跨端共享 6 路切片响应式 `Store`、原生富内容/GenUI/JS 沙箱组件渲染（含 `file://` 代码/图片悬浮预览卡）与共享业务块 |
-| `cmd/vibevalley/`、`gui/shell/desktop/`、`gui/desktop/`、`gui/pages/` | 桌面端入口、窗口外壳、`HostOp` 分发与工作台全部视图（含右侧伴生分屏代码/图片预览与全局图片灯箱） |
-| `gui/host/{platform,island,updater,workspace,device}/`、`apps/island/` | 唯一原生宿主收口：桌面系统集成（图标、音频、编辑器、断点自更新、多窗格布局持久化、Swift 刘海灵动岛桥接）与移动端设备凭据/触觉反馈 |
-| `cmd/vibevalley-mobile/`、`gui/mobile/`、`gui/shell/mobile/`、`gui/pages/mobile/`、`gui/shell/mobile/` | 移动端入口与 `mygo.json`、底部 5 标签触控外壳（`inbox`/`chat`/`board`/`notes`/`farm` + `pairing`）与 Paper 触控原语 |
+| `internal/client/{bridge,vdp}/` | 零 `mygo` 依赖的无头传输内核（进程内直调 / `vibevalley://pair` 远程 SSE 续传）与 11 端点 VDP 回环调试门 |
+| `gui/design/`、`gui/widgets/`、`gui/components/*` | Ring 0 `ThemePaper` 视觉令牌与单一层栈、通用控件及 12 组 Run-Once 响应式组件（`rich`/`genui`/`widget`/`chat`/`board`/`git`/`trajectory` 等） |
+| `gui/state/`、`gui/host/{platform,island,updater,workspace,device}/` | 跨端共享 6 切片信号 `Store`；桌面系统集成、灵动岛桥、断点自更新、布局库（唯一消费 `internal/store/client`）与移动设备凭据/触觉 |
+| `gui/pages/*` | 横向隔离页面：桌面 14 页（`inbox`/`board`/`sessions`/`channels`/`notes`/`projects`/`agents`/`runtimes`/`media`/`video`/`story`/`farm`/`dashboard`/`settings`，另含 `devtools`）与移动 `mobile/*` |
+| `cmd/vibevalley/`、`gui/{desktop,shell/desktop}/`、`cmd/vibevalley-mobile/`、`gui/{mobile,shell/mobile}/`、`apps/island/` | 双端入口、窗口/底部 5 标签外壳（`HostOp` 分发）与 Swift 灵动岛（`IslandCore` + `VibeValleyIsland`） |
 
-## 拓扑与数据流
+## 双端拓扑与数据流
 
 ```mermaid
 flowchart LR
   subgraph Desktop["cmd/vibevalley (Desktop GPU)"]
-    Shell["Desktop Shell + PTY/Ghostty VT"]
-    Views["Desktop Views (gui/desktop + gui/pages)"]
-    Bridge["internal/client/bridge"]
-    LocalSrv["Embedded Server (InProc)"]
-    Views <-->|"typed call / 6 slices"| Bridge
-    Bridge <-->|"in-process"| LocalSrv
-    Shell <--> Views
+    DShell["gui/shell/desktop + gui/desktop (HostOp + PTY)"]
+    DPages["gui/pages/* (14 Isolated Pages)"]
+    DState["gui/state + internal/client/bridge"]
+    InProc["Embedded Server (InProc)"]
+    DShell <--> DPages
+    DPages <-->|"Signals / RPC"| DState
+    DState <-->|"zero-copy"| InProc
   end
   subgraph Mobile["cmd/vibevalley-mobile (iOS / Android GPU)"]
-    MShell["Mobile Shell + Pages (gui/mobile + gui/pages/mobile)"]
-    MBridge["internal/client/bridge (Remote)"]
-    MShell <-->|"6 slices + RPC"| MBridge
+    MShell["gui/mobile + gui/pages/mobile"]
+    MBridge["gui/state + bridge (Remote)"]
+    MShell <--> MBridge
   end
-  Island["apps/island (Swift)"] <-->|"local state"| Shell
-  Bridge -.->|"Remote Mode"| RemoteGate["Remote Gate (Bearer + SSE)"]
-  MBridge -->|"vibevalley://pair + Bearer + SSE"| RemoteGate
+  Island["apps/island (Swift)"] <-->|"stdin/stdout JSONL (Sessions + KillSwitch)"| DShell
+  DState -.->|"Remote Mode"| Gate["Remote Gate (Bearer + SSE)"]
+  MBridge -->|"vibevalley://pair + Last-Event-ID"| Gate
 ```
 
 ## 模型和不变量
 
-- **内嵌 / 远程双模式与移动端严隔离**：桌面默认进程内起内置服务端（`internal/server/gateway/inproc.go`），也可切 `internal/client/bridge/remote.go` 远程模式；移动端（`gui/mobile`、`gui/shell/mobile`、`gui/pages/mobile`、`gui/host/device`、`cmd/vibevalley-mobile`）严禁导入桌面 `gui/{desktop,shell/desktop,host/{platform,island,updater,workspace}}`、`internal/server`、`internal/store`、`kit/oar`、`kit/db`、`mygo/plugins/terminal` 或自更新器（由 `cmd/ward` 静态强拦），仅作为远程控制面连接工作站。
-- **`paper` 设计系统组件化**：桌面外壳与视图消费 `gui/design` 导出的 `paper` 主题与组件层；移动端在此基础上叠加 `gui/shell/mobile`（基于 `mygo/ui/mobile` 的 `BottomTabs`、`BottomSheet`、`SwipeCard`、`TapCard`），共享同一套令牌与矢量图标（详见 [基础组件包](kit.md)）。
-- **无头 `internal/*` 与视图零业务状态折叠**：`internal/*` 禁止导入 `github.com/egoist/mygo` 或 `gui/*`；全部 `gui/` 与 `internal/client/` 禁止直接导入 `internal/server` 或 `internal/store`；页面只直读 `StateFeed` 6 路不可变切片并经 `bridge` 发命令。
-- **乐观意图与单一层栈**：乐观写入带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算防回弹；所有弹层/菜单登记到 `gui/design/layer_stack.go`，仅栈顶收外部点击与 `Esc`（一次关一层）。
-- **封闭 `HostOp` 与动效收口**：全部桌面 `host.*`（`internal/protocol/host/`）在 `gui/shell/desktop/host_op.go` 强类型分发；`VIBEVALLEY_NO_ANIMATION=1` 强制静默动效；DevTools 仅 `VIBEVALLEY_DEBUG=1` 启用。
-- **UI 自动化与 VDP 领域门**：原生 UI 树、动作、输入、菜单与截图收敛到 MyGo 官方 `github.com/egoist/mygo/plugins/automation`（`MYGO_AUTOMATION` 环境变量启用，release 构建通过 `-tags mygo_noinspector` 剥离）；`internal/client/vdp/` 收敛为 11 条领域/PTY/指标/切片 HTTP 回环门，默认关闭，传入 `VIBEVALLEY_DEBUG_PORT` 启用并写 `0600` 随机令牌与 `automationSocket` 描述符。
-
-### 灵动岛与系统集成
-
-`gui/host/island/` 通过纯 Go 桥接与 macOS Swift 进程 `apps/island`（`IslandCore` + `VibeValleyIsland`）同步活跃会话、语音与审批状态，保持 `CGO_ENABLED=0`。终端底层经 `purego` 加载 `libghostty-vt.dylib`。
-
-## 怎么走
-
-1. **桌面启动**：`cmd/vibevalley` 创建 MyGo 窗口与 `Shell` → 后台起内置服务端并订阅 6 路切片 → 首帧就绪后切入工作台；`gui/host/updater/` 支持断点续传、哈希校验与原子替换回退。
-2. **移动配对与启动**：桌面/服务端开启远程监听并签发 6 位一次性配对码（`vibevalley://pair?url=...&code=...`） → `cmd/vibevalley-mobile` 扫码/深链或手输兑换 `vv_dev_*` 设备令牌 → 并行拉齐 6 路切片并建立 `Last-Event-ID` 断点续传 SSE。
+- **无头内核与单向 UI 分层**：`internal/*` 禁导 `mygo` 或 `gui/*`；`gui/*` 禁直导 `internal/server` 或服务端 `internal/store`（仅 `gui/host/workspace` 可访问客户端库 `internal/store/client`）。`gui/design` 保持零上层依赖；`gui/components/*` 遵守 MyGo Run-Once 响应式纪律（纯组件零 `internal/*` 线协议耦合，渲染体禁同步 I/O）。
+- **页面横向硬隔离与双端边界**：`gui/pages/<A>` 严禁导入兄弟页 `gui/pages/<B>`，共享 UI 下沉 `gui/components/*`。移动端与 `cmd/vibevalley-mobile` 严禁导入桌面壳、服务端、SQLite、`pkg/oar`、终端或自更新器（由 `ward guard` 强拦）。
+- **`ThemePaper` 令牌与单一层栈**：双端共享 `PaperLight`/`PaperDark`/`PaperPalette` 令牌与矢量图标（禁伪图标字符与散落字重），移动端叠加 `BottomTabs`/`BottomSheet`/`SwipeCard`；全部浮层登记 `gui/design/layer_stack.go`，仅栈顶收外击与 `Esc`。
+- **零状态折叠与乐观结算**：视图直读 `gui/state` 6 路切片并经 `bridge` 发命令；乐观写入带 `requestKey`/`sendKey`，待 `slice.seq >= reply.seq` 结算防回弹；桌面系统能力经封闭 `HostOp` 在 `gui/shell/desktop` 分发。
+- **灵动岛联动与桌面接管急停**：`gui/host/island/` 以纯 Go 子进程 JSON 行协议驱动 `apps/island`，同步活跃会话、语音与审批；当 `InboxSlice.ComputerTakeover` 处于接管或熔断态时，灵动岛置顶高亮急停/解除行，单击即调 `computer.killSwitch` 毫秒级切断或恢复键鼠注入。终端经 `purego` 加载 `libghostty-vt.dylib`。
+- **VDP 回环门与自动化剥离**：UI 树巡检走 MyGo `plugins/automation`（Release 经 `-tags mygo_noinspector` 剥离）；`internal/client/vdp` 提供 11 条领域/PTY/切片调试门，仅设 `VIBEVALLEY_DEBUG_PORT` 时写 `0600` 令牌启用。
 
 ## 为什么这样
 
-- **共享 `internal/client`、分拆双端 Shell**：桌面重多窗格与内嵌 PTY，移动重拇指可达的审批/对话/看板/农场；共享传输、信号与渲染内核而不在视图层硬塞同一套响应式布局。
-- **统一 GPU 管线**：表单工作台与 Pixelcore 像素农场在桌面与移动端同跑在 MyGo GPU 管线上，零跨引擎帧拷贝。
-- **锚定层栈**：统一托管弹层焦点与外击关闭，避免多浮层互相抢焦点。
+- **同核异壳（Shared Store, Split Shell）**：桌面重多窗格分屏、内嵌 PTY 与文件预览，移动重单手审批、对话与看板；共享 `internal/client`、`gui/state` 与 `gui/components/*`，不在窄屏硬塞桌面多栏。
+- **统一 MyGo GPU 管线 + 独立 Swift 灵动岛**：工作台与 `gui/engine` 3D 农场同跑在单一 GPU 管线零跨引擎帧拷贝；macOS 灵动岛以极薄进程边界隔离 AppKit 窗口细节，保住主仓 `CGO_ENABLED=0`。
 
 ## 还没做的
 
 - 真实音频验收与 Developer ID / TestFlight 公证发布：`#54`。
-- DevTools V2：`#57`；看板拖拽显式状态机：`#56`。
+- 看板拖拽显式状态机：`#56`；DevTools V2：`#57`。
 
 ## 怎么验证
 
 - `go test ./internal/client/... ./gui/...`
-- `make check`、`make build`、`make mobile-build-sim`、`make island-test`（实机验收见 [应用验收](../../.agents/skills/vv-acceptance/references/app.md)）
+- `make check`、`make build`、`make mobile-build-sim`、`make island-test`

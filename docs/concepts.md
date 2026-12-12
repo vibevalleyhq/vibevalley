@@ -15,7 +15,7 @@ VibeValley 是单人本机运行的 AI 版 [Linear](https://linear.app)（类似
 
 ## Session 和 oar 会话
 
-**Session（执行会话）**是角色跨多轮、休眠与重启持续存活的执行上下文，用于处理工单或频道对话；底层环境会话经 `kit/oar` 驱动，文档称「oar 会话」（[Session](subsystems/session.md)）。
+**Session（执行会话）**是角色跨多轮、休眠与重启持续存活的执行上下文，用于处理工单或频道对话；底层环境会话经 `pkg/oar` 驱动，文档称「oar 会话」（[Session](subsystems/session.md)）。
 
 ## 核心概念表
 
@@ -23,7 +23,7 @@ VibeValley 是单人本机运行的 AI 版 [Linear](https://linear.app)（类似
 |---|---|---|
 | Host / Space | `Config.Home` / `WorkRoot`、`SpaceState` | 本机共享家目录 / 独立工作空间（含并发上限 6、`repos/`、`worktrees/`） |
 | 主助手 / 队友 | `Orchestrator` / `Agent` | 统筹拆单派活的 agent / 可派活角色（环境、模型、人设、技能、MCP） |
-| 环境 / 执行器 | `RuntimeInfo` / `kit/oar` | 本机编码 agent 程序（oar 驱动）/ 将角色装配为 oar 参数并启会话 |
+| 环境 / 执行器 | `RuntimeInfo` / `pkg/oar` | 本机编码 agent 程序（oar 驱动）/ 将角色装配为 oar 参数并启会话 |
 | 逻辑项目 / 代码库 | `Project` / `Repository`（原简称 `Repo`） | `Project` 是纯逻辑工作区容器（零磁盘 IO，关联 `0..N` 个 `Repository`）；`Repository` 是可选的 Git/目录载体（按需懒加载 Git 与文件树） |
 | 工单 / 父子工单 | `Issue` / `parent`、`blockedBy`、`IssueChildDraft` | 带验收与状态机的任务（可重开）/ 按依赖并行执行、先合父分支再统一验收 |
 | 派工关联 / 改动 / 完成 | `Assignment` / `Changes` / `complete`→`done` | 角色责任归属（跨会话保留）/ 分支提交、diff 与冲突 / 结论（交付记 `delivered`） |

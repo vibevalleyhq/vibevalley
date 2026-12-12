@@ -1,6 +1,6 @@
 # 第二篇：基础原子组件与交互控件
 
-工作台 UI 原语集中沉淀在 `gui/design/`、`gui/widgets/` 与 `gui/widgets/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务页面位于 `gui/pages/`（由 `gui/desktop/registry.go` 装配），应复用原语而不各自重复造轮子。
+工作台 UI 原语集中沉淀在 `gui/design/`、`gui/widgets/` 与 `gui/components/`，基于纯 Go + MyGo（`github.com/egoist/mygo`）声明式构建。业务页面位于 `gui/pages/`（由 `gui/desktop/registry.go` 装配），应复用原语而不各自重复造轮子。
 
 ## 2.1 按钮控件
 
@@ -19,7 +19,7 @@
 | 搜索与文本输入 | `gui/design/primitives.go`、`gui/widgets/editor.go` | 搜索框带前置图标与清除按钮（`28px`）；单行/多行输入用 `page` 底与 `focus` 框，多行支持 `Enter` 提交 |
 | 选择器与表单项 | `gui/design/primitives.go`、`gui/widgets/overlay.go` | 下拉浮层 `z-20` + `float` 阴影并登记层栈；表单项绑定标签、提示与报错 |
 | 复选框、开关与滑块 | `gui/design/primitives.go` | 复选框 `16×16` `xs` 圆角支持 `Space`；开关 `180ms ease-out`；密钥输入支持显隐防误泄 |
-| 虚拟化列表与代码框 | `gui/widgets/{list,code,code_shiki}.go` | 长消息/日志列表虚拟化渲染；代码块经 `kit/shiki` 离线程高亮 |
+| 虚拟化列表与代码框 | `gui/widgets/{list,code,code_shiki}.go` | 长消息/日志列表虚拟化渲染；代码块经 `pkg/shiki` 离线程高亮 |
 
 ## 2.3 状态指示、通知、空状态与布局原语
 
