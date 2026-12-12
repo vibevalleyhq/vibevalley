@@ -864,67 +864,6 @@ func (e *Engine) phaseGenerate(ctx context.Context, tc *durable.TaskContext, cp 
 	return nextPhaseTransition(cp, next)
 }
 
-func (e *Engine) collectToolSpecs(ctx context.Context, conv string, brain *Brain, runner *ExtensionRunner) ([]ai.ToolSpec, error) {
-	var specs []ai.ToolSpec
-	seen := make(map[string]struct{})
-	for _, t := range brain.Tools {
-		spec := t.Spec()
-		if _, dup := seen[spec.Name]; !dup {
-			seen[spec.Name] = struct{}{}
-			specs = append(specs, spec)
-		}
-	}
-	for _, t := range runner.Tools() {
-		spec := t.Spec()
-		if _, dup := seen[spec.Name]; !dup {
-			seen[spec.Name] = struct{}{}
-			specs = append(specs, spec)
-		}
-	}
-	var standin StandInState
-	if err := e.store.Read(ctx, func(r *durable.Read) error {
-		var err error
-		standin, err = ReadDoc(r, StandInDoc, ConversationScope, conv)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	for _, spec := range standin.ToolSpecs {
-		if _, dup := seen[spec.Name]; !dup {
-			seen[spec.Name] = struct{}{}
-			specs = append(specs, spec)
-		}
-	}
-	return specs, nil
-}
-
-func (e *Engine) resolveTool(ctx context.Context, conv string, brain *Brain, extTools []Tool, name string) (Tool, error) {
-	for _, t := range brain.Tools {
-		if t.Spec().Name == name {
-			return t, nil
-		}
-	}
-	for _, t := range extTools {
-		if t.Spec().Name == name {
-			return t, nil
-		}
-	}
-	var standin StandInState
-	if err := e.store.Read(ctx, func(r *durable.Read) error {
-		var err error
-		standin, err = ReadDoc(r, StandInDoc, ConversationScope, conv)
-		return err
-	}); err != nil {
-		return nil, err
-	}
-	for _, spec := range standin.ToolSpecs {
-		if spec.Name == name {
-			return standInStubTool{spec: spec}, nil
-		}
-	}
-	return nil, nil
-}
-
 func (e *Engine) phaseToolDispatch(ctx context.Context, tc *durable.TaskContext, cp *checkpoint) (durable.Transition, error) {
 	conv := tc.Task.ConversationID
 	tr, err := LoadTranscript(ctx, e.store, conv)
