@@ -23,15 +23,16 @@ func hasNonUniformPixels(img *image.RGBA) bool {
 }
 
 func TestKitHasZeroPrivateHostCalls(t *testing.T) {
-	if strings.Contains(sdkKitTS, "__vv") {
-		t.Fatalf("sdk/kit.ts must be 100%% pure userland TSX with zero __vv host identifiers")
+	fullKit := sdkKitSource()
+	if strings.Contains(fullKit, "__vv") {
+		t.Fatalf("sdk/kit*.ts must be 100%% pure userland TSX with zero __vv host identifiers")
 	}
-	if !strings.Contains(sdkKitTS, `from "vv:motion"`) {
+	if !strings.Contains(fullKit, `from "vv:motion"`) {
 		t.Fatalf("sdk/kit.ts should import from vv:motion")
 	}
 	for _, forbidden := range []string{`vv:motion/2d`, `vv:motion/draw`, `vv:motion/3d`, `vv:motion/gpu`, `vv:motion/_`} {
-		if strings.Contains(sdkKitTS, forbidden) {
-			t.Fatalf("sdk/kit.ts must only import vv:motion, found %q", forbidden)
+		if strings.Contains(fullKit, forbidden) {
+			t.Fatalf("sdk/kit*.ts must only import vv:motion, found %q", forbidden)
 		}
 	}
 }

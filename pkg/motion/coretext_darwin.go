@@ -370,6 +370,10 @@ func packRGBAu32(c RGBAf) uint32 {
 	return (r << 24) | (g << 16) | (b << 8) | a
 }
 
+func coreTextAvailable() bool {
+	return ctHost.init()
+}
+
 func coreTextRenderLine(text, fam string, scaledFS float64, weight int, italic bool, tracking float64, fill RGBAf, hasFill bool, stroke RGBAf, strokeW float64) (*ctRenderedLine, bool) {
 	if text == "" || !ctHost.init() {
 		return nil, false

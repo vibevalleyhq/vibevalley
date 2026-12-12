@@ -9,8 +9,11 @@ import {
   useTime,
   useStage,
   at,
+  springAt,
   ease,
+  fx,
   tokenizeCode,
+  layoutTextRuns,
   __jsx,
 } from "vv:motion";
 

@@ -16,7 +16,7 @@
 | 数据、网络与文件 | `kit/db` · `kit/net` · `kit/vfs` · `kit/crdt` | 双后端 SQL 池/CAS/Outbox、HTTP/WS 网关工具、文件索引/搜索/LOC 与纯 Go CRDT 协同文档 |
 | Agent 运行时 | `kit/oar` · `kit/agent` | 外部 Agent 驱动（ACP/MCP）与自研 Durable Agent 构建块 |
 | 富内容与交互 | `pkg/markdown` · `pkg/pinyin` · `pkg/shiki` · `pkg/pele` · `pkg/chart` · `pkg/canvas`（含 `paint`）· `pkg/genui` · `pkg/js` | 流式 Markdown、拼音检索、语法高亮、Mermaid 布局、交互图表、统一 JSON Canvas / 无限白板、声明式 GenUI 与轻量 JS 沙箱 |
-| 图形、动效与 UI | `gui/design` · `kit/gfx` · `pkg/motion`（含 `world3d`）· `kit/audio` · `kit/voiceio` | `paper` 设计系统基础组件库（MyGo headless `*Base` 薄封装、令牌、层栈与代码/Diff 控件；业务组件已归位至 `gui/components/*`，3D Low-Poly 农场引擎已收敛至 `gui/engine/`）、2D 图形核、单一时间轴驱动 TSX 动效引擎 `pkg/motion`（纯 Go `CGO_ENABLED=0` + `moejs` 内存 TSX 编译与 ESM 链接、`//go:embed sdk/*.ts`“1 Core `vv:motion` + 1 Pure-TSX Kit `vv:motion/kit`”可组合原语、独立 `pkg/motion/world3d` Metal PBR 3D 渲染、4K Retina 实时预览与 VideoToolbox 直出）、WAV 音频与语音 I/O |
+| 图形、动效与 UI | `gui/design` · `kit/gfx` · `pkg/motion`（含 `world3d`）· `kit/audio` · `kit/voiceio` | `paper` 设计系统基础组件库（MyGo headless `*Base` 薄封装、令牌、层栈与代码/Diff 控件；业务组件已归位至 `gui/components/*`，3D Low-Poly 农场引擎已收敛至 `gui/engine/`）、2D 图形核、单一时间轴驱动 TSX 动效引擎 `pkg/motion`（纯 Go `CGO_ENABLED=0` + `moejs` 内存 TSX 编译与零拷贝 `TypedArray` 桥接、`//go:embed sdk/*.ts`“1 Core `vv:motion` + 1 Pure-TSX Kit `vv:motion/kit`”含 `SplitText`/`CodeMorph`/`CursorRig`/`StageCamera`/`MorphSurface` 与 48 kHz 程序化 SFX、100% GPU Kage 滤镜/混合合成器与驻留 `cachedLayer` FBO、无锁 CoreGraphics/CoreText 离屏光栅化、单帧合并 `MTLCommandBuffer` 的 `pkg/motion/world3d` Metal PBR 3D 与自定义 Shader/Mesh 管线、原生 `AVFoundation`/`AVAssetReader` 多路硬件视频预读解码与并行 `moejs` VideoToolbox 直出）、WAV 音频与语音 I/O |
 
 ## 分层与停机顺序
 

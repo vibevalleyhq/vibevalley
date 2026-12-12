@@ -68,8 +68,8 @@ import * as _gpu from "vv:motion/_gpu";
 
 export { useTime, svgPath, createDiscBatch, createLineBatch };
 
-export function createLayer(w: number, h: number, fn: (p: any) => void) {
-  return drawLayer(w, h, (d: any) => fn(wrapPainter2D(d, w, h)));
+export function createLayer(w: number, h: number, fn?: (p: any) => void) {
+  return drawLayer(w, h, typeof fn === "function" ? (d: any) => fn(wrapPainter2D(d, w, h)) : undefined);
 }
 
 export const gpu = {
@@ -114,11 +114,79 @@ export function measureText(str: string, font?: any): { width: number; height: n
   return { width: Number(w) || 0, height: (font?.size || 24) * 1.25 };
 }
 
-export function tokenizeCode(code: string, lang = "ts"): { line: number; tokens: { text: string; color: string }[] }[] {
+export interface TextRunMetric {
+  text: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  lineW: number;
+  line: number;
+  index: number;
+}
+
+export interface TextRunLayout {
+  width: number;
+  height: number;
+  lineCount: number;
+  runs: TextRunMetric[];
+}
+
+export function layoutTextRuns(
+  str: string,
+  opts: {
+    size?: number;
+    weight?: number;
+    font?: string;
+    mode?: "word" | "char";
+    maxWidth?: number;
+    lineHeight?: number;
+    tracking?: number;
+  } = {},
+): TextRunLayout {
+  const size = Number(opts.size) || 48;
+  const weight = Number(opts.weight) || 700;
+  const family = opts.font || "Inter";
+  const mode = opts.mode || "word";
+  const maxW = Number(opts.maxWidth) || 0;
+  const lh = Number(opts.lineHeight) || Math.round(size * 1.26);
+  const tracking = Number(opts.tracking) || 0;
+  const spec = `${weight} ${size}px ${family}`;
   const g = globalThis as any;
-  if (typeof g.__vvTokenizeCode === "function") {
-    const res = g.__vvTokenizeCode(String(code ?? ""), String(lang || "ts"));
-    if (Array.isArray(res)) return res;
+  if (typeof g.__vvLayoutTextRuns === "function") {
+    const res = g.__vvLayoutTextRuns(String(str ?? ""), spec, mode, maxW, lh, tracking);
+    if (res && Array.isArray(res.runs)) return res as TextRunLayout;
+  }
+  const text = String(str ?? "");
+  const parts = mode === "char" ? Array.from(text) : text.split(/(\s+)/);
+  const runs: TextRunMetric[] = [];
+  let cursor = 0;
+  let idx = 0;
+  for (const part of parts) {
+    if (!part) continue;
+    const w = measureText(part, { size, weight, family }).width;
+    if (!/^\s+$/.test(part)) {
+      runs.push({ text: part, x: cursor, y: 0, w, h: lh, lineW: 0, line: 0, index: idx++ });
+    }
+    cursor += w;
+  }
+  for (const r of runs) r.lineW = cursor;
+  return { width: cursor, height: lh, lineCount: 1, runs };
+}
+
+export function tokenizeCode(code: string, lang = "ts", theme = "vitesse-dark"): { line: number; tokens: { text: string; color: string }[] }[] {
+  const g = globalThis as any;
+  const defCol = theme.includes("light") ? "#24292F" : "#E6EDF3";
+  if (typeof g.__vvShikiTokens === "function") {
+    const rows = g.__vvShikiTokens(String(code ?? ""), String(lang || "ts"), String(theme || "vitesse-dark"));
+    if (Array.isArray(rows)) {
+      return rows.map((row: any[], idx: number) => ({
+        line: idx + 1,
+        tokens: Array.isArray(row)
+          ? row.map((tk: any) => ({ text: String(tk.content ?? ""), color: String(tk.color || defCol) }))
+          : [],
+      }));
+    }
   }
   const kw = new Set([
     "import", "export", "from", "const", "let", "var", "function", "return", "if", "else",
@@ -362,6 +430,25 @@ export class CueTimeline {
     return this;
   }
 
+  sfx(
+    kind: "click" | "doubleClick" | "key" | "whoosh" | "pop" | "tick" | "chime" | "shutter" | "thud" | string,
+    opts?: { gain?: number; pitch?: number; pan?: number } | number,
+    pos?: string | number,
+  ): this {
+    let resolvedPos = pos;
+    let o: { gain?: number; pitch?: number; pan?: number } = {};
+    if (typeof opts === "number") {
+      resolvedPos = opts;
+    } else if (opts && typeof opts === "object") {
+      o = opts;
+    }
+    const t = this.resolvePos(resolvedPos);
+    if (this._inner && typeof this._inner.sfx === "function") {
+      this._inner.sfx(kind, { gain: o.gain, pitch: o.pitch, pan: o.pan, at: t });
+    }
+    return this;
+  }
+
   flush(): void {
     for (let i = 0; i < this.pendingNodeTweens.length; i++) {
       const item = this.pendingNodeTweens[i];
@@ -422,8 +509,12 @@ export const fx = {
   shadow(opts: { blur?: number; color?: string; offset?: [number, number] } = {}) {
     return { kind: "shadow", blur: opts.blur ?? 18, color: opts.color ?? "rgba(0,0,0,0.32)", offset: opts.offset ?? [0, 8] };
   },
-  bloom(strength = 0.45, threshold = 0.65) { return { kind: "bloom", amount: strength, threshold }; },
+  bloom(strength = 0.45, threshold = 0.65, radius = 16) { return { kind: "bloom", amount: strength, threshold, radius }; },
   vignette(amount = 0.35) { return { kind: "vignette", amount }; },
+  glass(opts: { blur?: number; tint?: string; sheen?: number } = {}) {
+    return { kind: "glass", radius: opts.blur ?? 22, color: opts.tint ?? "rgba(15,23,42,0.50)", amount: opts.sheen ?? 0.22 };
+  },
+  sheen(amount = 0.18, angle = 35) { return { kind: "sheen", amount, angle }; },
   shader(msl: string, uniforms: Record<string, any> = {}) { return { kind: "shader", msl, uniforms }; },
 };
 
@@ -460,6 +551,8 @@ function mapBoxProps(props: any = {}, children: any[] = []): any {
   if (props.align !== undefined && out.alignItems === undefined) out.alignItems = props.align;
   if (props.justify !== undefined && out.justifyContent === undefined) out.justifyContent = props.justify;
   if (props.rotate !== undefined && out.rotation === undefined) out.rotation = props.rotate;
+  if (props.tiltX !== undefined && out.rotateX === undefined) out.rotateX = props.tiltX;
+  if (props.tiltY !== undefined && out.rotateY === undefined) out.rotateY = props.tiltY;
   if (props.blend !== undefined && out.compositeOperation === undefined) out.compositeOperation = props.blend;
   if (props.pos === "absolute") {
     out.layout = false;
@@ -731,7 +824,7 @@ export const geo = {
   hemisphereLight: (sky?: any, gnd?: any, i?: number) => new HemisphereLight(sky, gnd, i),
   pointLight: (c?: any, i?: number, d?: number, decay?: number) => new PointLight(c, i, d, decay),
   sky: (opts?: any) => new S3DSky(opts),
-  dust: (opts?: any) => new S3DDust(opts),
+  dust: (positions?: any, seeds?: any) => new S3DDust(positions, seeds),
 };
 
 export const mat = {
@@ -808,7 +901,25 @@ function mount3DNode(parent: any, item: any) {
   } else if (kind === "sky") {
     parent.add(new S3DSky(p));
   } else if (kind === "dust") {
-    parent.add(new S3DDust(p));
+    if (!item._cachedDust) {
+      const cnt = Math.max(8, Math.min(2000, Number(p.count) || 120));
+      const spread = Number(p.spread) || 8;
+      const posArr = new Array(cnt * 3);
+      const seedArr = new Array(cnt);
+      let s = (Number(p.seed) || 42) >>> 0;
+      const rnd = () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
+      for (let i = 0; i < cnt; i++) {
+        posArr[i * 3] = (rnd() - 0.5) * spread * 2;
+        posArr[i * 3 + 1] = (rnd() - 0.3) * spread;
+        posArr[i * 3 + 2] = (rnd() - 0.5) * spread * 2;
+        seedArr[i] = rnd();
+      }
+      item._cachedDust = new S3DDust(posArr, seedArr);
+    }
+    const dNode = item._cachedDust;
+    if (p.color !== undefined) dNode.color.set(rv(p.color));
+    dNode.alpha = Number(rv(p.alpha) ?? 0.55);
+    parent.add(dNode);
   }
 }
 
@@ -913,7 +1024,8 @@ export function defineMotion(cfg: any = {}) {
     posterTime: cfg.posterTime,
     background,
     fonts: cfg.fonts,
-    audio: cfg.audio,
+    audio: Array.isArray(cfg.audio) ? cfg.audio : (typeof cfg.audio === "string" && cfg.audio ? [{ src: cfg.audio }] : []),
+    sfx: cfg.sfx,
     scenes: reactiveScenes,
   });
 }

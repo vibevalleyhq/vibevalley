@@ -502,12 +502,16 @@ func applyCapJoin(p *ui.Path, capStr, joinStr string) {
 		p.Cap(ui.RoundCap)
 	case "square":
 		p.Cap(ui.SquareCap)
+	default:
+		p.Cap(ui.ButtCap)
 	}
 	switch strings.ToLower(joinStr) {
 	case "round":
 		p.Join(ui.RoundJoin)
 	case "bevel":
 		p.Join(ui.BevelJoin)
+	default:
+		p.Join(ui.MiterJoin)
 	}
 }
 

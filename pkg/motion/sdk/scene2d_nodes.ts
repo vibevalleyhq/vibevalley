@@ -61,6 +61,7 @@ export class Node {
   x: any; y: any; position: any;
   width: any; height: any; size: any;
   opacity: any; scale: any; rotation: any;
+  rotateX: any; rotateY: any; perspective: any;
   offset: any; zIndex: any; visible: any;
   layout: any; direction: any; gap: any;
   padding: any; margin: any; grow: any; shrink: any;
@@ -143,6 +144,9 @@ export class Node {
     this._mkProp("opacity", props.opacity ?? 1);
     this._mkProp("scale", props.scale !== undefined ? props.scale : 1);
     this._mkProp("rotation", props.rotation ?? 0);
+    this._mkProp("rotateX", props.rotateX ?? 0);
+    this._mkProp("rotateY", props.rotateY ?? 0);
+    this._mkProp("perspective", props.perspective ?? 1100);
     const ox = props.offsetX !== undefined ? props.offsetX : (props.offset !== undefined ? new Vector2(props.offset).x : 0);
     const oy = props.offsetY !== undefined ? props.offsetY : (props.offset !== undefined ? new Vector2(props.offset).y : 0);
     this._mkProp("offset", [ox, oy]);

@@ -17,7 +17,9 @@ func (p *Project) paintDrawCmds(painter *ui.Painter, cmds []DrawCmd, scale float
 		return
 	}
 	painter.Transform(ui.Translation(-stageW*0.5*scale, -stageH*0.5*scale), func() {
-		p.prewarmMotionText(painter, cmds, scale, ui.Identity)
+		if !coreTextAvailable() {
+			p.prewarmMotionText(painter, cmds, scale, ui.Identity)
+		}
 		p.execDrawCmdList(painter, cmds, scale, parentAlpha, ui.Identity)
 	})
 }
@@ -100,6 +102,11 @@ func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale flo
 		if cmdAlpha <= 0.002 {
 			continue
 		}
+		if cmd.Blur > 0.35 || isSpecialBlend(cmd.Blend) ||
+			(cmd.Group != nil && (cmd.Group.Blur > 0.35 || isSpecialBlend(cmd.Group.Blend))) {
+			p.paintDrawCmdGPU(painter, cmd, scale, alpha, curM)
+			continue
+		}
 		switch cmd.Op {
 		case "clear":
 			// No-op on opaque stage; individual scenes fill their own backdrop.
@@ -113,6 +120,8 @@ func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale flo
 			p.paintCanvasImage(painter, cmd, scale, cmdAlpha)
 		case "group":
 			p.paintCanvasGroup(painter, cmd, scale, alpha, curM)
+		case "cachedLayer":
+			p.paintCachedLayer(painter, cmd, scale, cmdAlpha, curM)
 		case "lines":
 			p.paintCanvasLines(painter, cmd, scale, cmdAlpha)
 		case "discs":
@@ -125,14 +134,6 @@ func (p *Project) execDrawCmdList(painter *ui.Painter, cmds []DrawCmd, scale flo
 			p.paintScene3D(painter, cmd, scale, cmdAlpha)
 		case "video":
 			p.paintVideoFrame(painter, cmd, scale, cmdAlpha)
-		case "precomp":
-			if cmd.PrecompBitmap != nil {
-				bw, bh := cmd.PrecompBitmap.Size()
-				dst := ui.Rect{W: float32(cmd.DW) * scale, H: float32(cmd.DH) * scale}
-				painter.ImageRegion(cmd.PrecompBitmap, ui.Rect{W: float32(bw), H: float32(bh)}, dst, ui.ImageOptions{
-					Tint: style.RGBA(255, 255, 255, float32(clamp01(cmdAlpha))),
-				})
-			}
 		}
 	}
 }
@@ -346,6 +347,9 @@ func (p *Project) paintMotionStroke(painter *ui.Painter, cmd *DrawCmd, scale flo
 			}
 			return
 		}
+		if tryStrokeMotionPolyline(painter, cmd, scale, alpha, col) {
+			return
+		}
 	}
 
 	path, isLogical := p.resolveMotionPath(cmd.Path, scale)
@@ -364,6 +368,8 @@ func (p *Project) paintMotionStroke(painter *ui.Painter, cmd *DrawCmd, scale flo
 			dashes[i] = max(float32(0.5), float32(d)*strokeScale)
 		}
 		path.Dash(float32(cmd.DashOffset)*strokeScale, dashes...)
+	} else {
+		path.Dash(0)
 	}
 	drawStroke := func() {
 		if cmd.Paint.Kind == "linear" && len(cmd.Paint.Stops) >= 2 {

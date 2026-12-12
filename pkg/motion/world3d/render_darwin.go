@@ -3,8 +3,6 @@
 package world3d
 
 import (
-	"encoding/binary"
-	"hash/fnv"
 	"image"
 	"math"
 	"sort"
@@ -13,126 +11,6 @@ import (
 	"github.com/ebitengine/purego/objc"
 	"github.com/egoist/mygo/ui"
 )
-
-func (e *s3dMetalEngine) ensureTargets(w, h int) *s3dTargetSet {
-	if e.targets != nil && e.targets.w == w && e.targets.h == h {
-		return e.targets
-	}
-	if e.targets != nil {
-		t := e.targets
-		for _, id := range []objc.ID{t.msaa, t.depth, t.read, t.output, t.written, t.bright} {
-			if id != 0 {
-				objc.Send[struct{}](id, e.selRelease)
-			}
-		}
-		for i := range 5 {
-			if t.bloomH[i] != 0 {
-				objc.Send[struct{}](t.bloomH[i], e.selRelease)
-			}
-			if t.bloomV[i] != 0 {
-				objc.Send[struct{}](t.bloomV[i], e.selRelease)
-			}
-		}
-	}
-	t := &s3dTargetSet{
-		w:      w,
-		h:      h,
-		msaa:   e.makeTex(s3dPFRGBA16Float, w, h, 4, false, s3dUsageRenderTgt, s3dStorageMemoryless),
-		depth:  e.makeTex(s3dPFDepth32Float, w, h, 4, false, s3dUsageRenderTgt, s3dStorageMemoryless),
-		read:   e.makeTex(s3dPFRGBA16Float, w, h, 1, false, s3dUsageRenderTgt|s3dUsageShaderRead, s3dStoragePrivate),
-		output: e.makeTex(s3dPFRGBA8Unorm, w, h, 1, false, s3dUsageRenderTgt|s3dUsageShaderRead, s3dStorageShared),
-	}
-	e.targets = t
-	return t
-}
-
-func s3dHashGeo(g *GeoSpec) uint64 {
-	h := fnv.New64a()
-	_, _ = h.Write([]byte(g.Kind))
-	var b [8]byte
-	for _, v := range g.Params {
-		binary.LittleEndian.PutUint64(b[:], math.Float64bits(v))
-		_, _ = h.Write(b[:])
-	}
-	for _, v := range g.Offset {
-		binary.LittleEndian.PutUint64(b[:], math.Float64bits(v))
-		_, _ = h.Write(b[:])
-	}
-	binary.LittleEndian.PutUint64(b[:], uint64(len(g.Points)))
-	_, _ = h.Write(b[:])
-	for _, v := range g.Points {
-		binary.LittleEndian.PutUint64(b[:], math.Float64bits(v))
-		_, _ = h.Write(b[:])
-	}
-	return h.Sum64()
-}
-
-func (e *s3dMetalEngine) ensureMesh(d *DrawSpec) (*s3dGPUMesh, bool) {
-	switch d.Kind {
-	case "sprite":
-		return e.spriteMesh, false
-	case "sky":
-		return e.skyMesh, false
-	case "dust":
-		if d.Dust == nil || len(d.Dust.Seeds) == 0 {
-			return nil, false
-		}
-		n := len(d.Dust.Seeds)
-		pos := make([]float32, n*3)
-		for i := 0; i < min(len(d.Dust.Positions), n*3); i++ {
-			pos[i] = float32(d.Dust.Positions[i])
-		}
-		uv := make([]float32, n*2)
-		for i := range n {
-			uv[i*2] = float32(d.Dust.Seeds[i])
-		}
-		g := s3dGeoData{pos: pos, norm: make([]float32, n*3), uv: uv}
-		g.computeCenter()
-		return e.uploadMesh(g), true
-	default:
-		if d.Geo == nil {
-			return nil, false
-		}
-		key := s3dHashGeo(d.Geo)
-		if cached, ok := e.meshes[key]; ok {
-			return cached, false
-		}
-		m := e.uploadMesh(s3dBuildGeo(d.Geo))
-		e.meshes[key] = m
-		return m, false
-	}
-}
-
-func (e *s3dMetalEngine) quadPass(cb, target objc.ID, pf uintptr, prog uint8, inputs []objc.ID, blend uint8, load bool, fbytes unsafe.Pointer, flen uintptr) error {
-	pipe, err := e.pipeline(prog, pf, 1, false, blend)
-	if err != nil {
-		return err
-	}
-	rp := objc.Send[objc.ID](objc.ID(e.clsRenderPass), e.selRenderPassDesc)
-	att0 := objc.Send[objc.ID](objc.Send[objc.ID](rp, e.selColorAtts), e.selObjAtIdx, uintptr(0))
-	objc.Send[struct{}](att0, e.selSetTexture, target)
-	if load {
-		objc.Send[struct{}](att0, e.selSetLoadAction, s3dLoadLoad)
-	} else {
-		objc.Send[struct{}](att0, e.selSetLoadAction, s3dLoadDontCare)
-	}
-	objc.Send[struct{}](att0, e.selSetStoreAction, s3dStoreStore)
-	enc := objc.Send[objc.ID](cb, e.selRenderEnc, rp)
-	if enc == 0 {
-		return nil
-	}
-	objc.Send[struct{}](enc, e.selSetRenderPipe, pipe)
-	for i, t := range inputs {
-		objc.Send[struct{}](enc, e.selSetFragTex, t, uintptr(i))
-	}
-	objc.Send[struct{}](enc, e.selSetFragSmp, e.linearClamp, uintptr(0))
-	if fbytes != nil && flen > 0 {
-		objc.Send[struct{}](enc, e.selSetFragBytes, fbytes, flen, uintptr(0))
-	}
-	objc.Send[struct{}](enc, e.selDrawPrim, s3dPrimTriangle, uintptr(0), uintptr(3))
-	objc.Send[struct{}](enc, e.selEndEncoding)
-	return nil
-}
 
 type s3dPreparedDraw struct {
 	drawIdx   int
@@ -179,10 +57,21 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 	defer eng.mu.Unlock()
 
 	// Evict caches safely between frames (never mid-frame while Metal buffers are live).
-	if len(eng.meshes) > 2048 {
+	if len(eng.meshes) > 8192 {
 		for k, m := range eng.meshes {
 			eng.releaseMesh(m)
 			delete(eng.meshes, k)
+		}
+	}
+	if len(eng.instBufs) > 2048 {
+		for k, ib := range eng.instBufs {
+			if ib.tr != 0 {
+				objc.Send[struct{}](ib.tr, eng.selRelease)
+			}
+			if ib.hasC && ib.col != 0 && ib.col != ib.tr {
+				objc.Send[struct{}](ib.col, eng.selRelease)
+			}
+			delete(eng.instBufs, k)
 		}
 	}
 	if len(eng.textures) > 512 {
@@ -272,24 +161,50 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 		var instTr, instCol objc.ID
 		var instCount int
 		var hasInstC bool
-		if d.Instances != nil && d.Instances.Count > 0 && len(d.Instances.Matrices) >= d.Instances.Count*16 {
-			instCount = d.Instances.Count
-			mats := make([]float32, instCount*16)
-			for k := range mats {
-				mats[k] = float32(d.Instances.Matrices[k])
-			}
-			instTr = eng.newBuf(unsafe.Pointer(&mats[0]), len(mats)*4)
-			tempBufs = append(tempBufs, instTr)
-			if len(d.Instances.Colors) >= instCount*4 {
-				cols := make([]float32, instCount*4)
-				for k := range cols {
-					cols[k] = float32(d.Instances.Colors[k])
+		if d.Instances != nil && d.Instances.Count > 0 {
+			if d.Instances.Key != "" {
+				if eng.instBufs == nil {
+					eng.instBufs = make(map[uint64]s3dGPUInstBuf)
 				}
-				instCol = eng.newBuf(unsafe.Pointer(&cols[0]), len(cols)*4)
-				tempBufs = append(tempBufs, instCol)
-				hasInstC = true
-			} else {
+				ik := s3dHashKey("inst:", d.Instances.Key)
+				if cached, ok := eng.instBufs[ik]; ok && cached.cnt == d.Instances.Count {
+					instTr, instCol, instCount, hasInstC = cached.tr, cached.col, cached.cnt, cached.hasC
+				} else if len(d.Instances.Matrices) >= d.Instances.Count*16 {
+					instCount = d.Instances.Count
+					mats := make([]float32, instCount*16)
+					for k := range mats {
+						mats[k] = float32(d.Instances.Matrices[k])
+					}
+					instTr = eng.newBuf(unsafe.Pointer(&mats[0]), len(mats)*4)
+					instCol = instTr
+					if len(d.Instances.Colors) >= instCount*4 {
+						cols := make([]float32, instCount*4)
+						for k := range cols {
+							cols[k] = float32(d.Instances.Colors[k])
+						}
+						instCol = eng.newBuf(unsafe.Pointer(&cols[0]), len(cols)*4)
+						hasInstC = true
+					}
+					eng.instBufs[ik] = s3dGPUInstBuf{tr: instTr, col: instCol, hasC: hasInstC, cnt: instCount}
+				}
+			} else if len(d.Instances.Matrices) >= d.Instances.Count*16 {
+				instCount = d.Instances.Count
+				mats := make([]float32, instCount*16)
+				for k := range mats {
+					mats[k] = float32(d.Instances.Matrices[k])
+				}
+				instTr = eng.newBuf(unsafe.Pointer(&mats[0]), len(mats)*4)
+				tempBufs = append(tempBufs, instTr)
 				instCol = instTr
+				if len(d.Instances.Colors) >= instCount*4 {
+					cols := make([]float32, instCount*4)
+					for k := range cols {
+						cols[k] = float32(d.Instances.Colors[k])
+					}
+					instCol = eng.newBuf(unsafe.Pointer(&cols[0]), len(cols)*4)
+					tempBufs = append(tempBufs, instCol)
+					hasInstC = true
+				}
 			}
 		}
 		at := m.center
@@ -781,11 +696,18 @@ func renderMetal(spec *SceneSpec, outW, outH int, raster LayerRasterizer) *ui.Bi
 	objc.Send[struct{}](cb, eng.selCommit)
 	objc.Send[struct{}](cb, eng.selWaitCompleted)
 
-	// Readback BGRA8 -> RGBA8 image.RGBA.
-	img := image.NewRGBA(image.Rect(0, 0, w, h))
-	objc.Send[struct{}](tgts.output, eng.selGetBytes, unsafe.Pointer(&img.Pix[0]), uintptr(w*4), s3dMTLRegion{Size: s3dMTLSize{uintptr(w), uintptr(h), 1}}, uintptr(0))
-	for i := 0; i < len(img.Pix); i += 4 {
-		img.Pix[i], img.Pix[i+2] = img.Pix[i+2], img.Pix[i]
+	// Direct RGBA8 readback into pooled Bitmap slot (zero BGRA swap loop, zero per-frame allocs).
+	slot := &tgts.slots[tgts.slotIdx]
+	tgts.slotIdx = (tgts.slotIdx + 1) % len(tgts.slots)
+	if slot.img == nil || slot.img.Bounds().Dx() != w || slot.img.Bounds().Dy() != h {
+		slot.img = image.NewRGBA(image.Rect(0, 0, w, h))
+		slot.bm = nil
 	}
-	return ui.NewBitmap(img)
+	objc.Send[struct{}](tgts.output, eng.selGetBytes, unsafe.Pointer(&slot.img.Pix[0]), uintptr(w*4), s3dMTLRegion{Size: s3dMTLSize{uintptr(w), uintptr(h), 1}}, uintptr(0))
+	if slot.bm == nil {
+		slot.bm = ui.NewBitmap(slot.img)
+	} else {
+		slot.bm.Update(slot.img)
+	}
+	return slot.bm
 }

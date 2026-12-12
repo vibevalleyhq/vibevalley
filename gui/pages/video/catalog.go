@@ -208,21 +208,103 @@ func defaultStarterProjectTSX(name string) string {
 	if safeName == "" {
 		safeName = "Untitled Motion"
 	}
-	return fmt.Sprintf(`import { defineMotion, scene, Box, Text } from "vv:motion"
+	return fmt.Sprintf(`import { defineMotion, scene, Box, Text, Vector, fx, grad } from "vv:motion"
+import { StageCamera, SplitText, CodeMorph, MorphSurface, CursorRig } from "vv:motion/kit"
 
-const main = scene("Main Stage", { duration: 6.0 }, () => (
-  <Box id="hero-card" dir="col" w={920} h={420} radius={24} fill="#1E222B" stroke="#2AC2A5" lineWidth={3} align="center" justify="center">
-    <Text id="hero-title" size={52} weight={700} color="#F4F6FA">%s</Text>
-  </Box>
-))
+const CODE_V1 = [
+  "export function render(frame: Frame) {",
+  "  return cpuComposite(frame.layers)",
+  "}",
+].join("\n")
+
+const CODE_V2 = [
+  "export function render(frame: Frame) {",
+  "  const pass = gpu.kagePipeline(frame.layers)",
+  "  return pass.present60fps({ hdrBloom: true })",
+  "}",
+].join("\n")
+
+const main = scene("Main Stage", { duration: 6.0 }, ({ tl }) => {
+  tl.cue("intro", 0.1).sfx("whoosh", { gain: 0.45 }, "intro")
+  tl.cue("done", 4.6).sfx("chime", { gain: 0.48 }, "done")
+
+  return (
+    <StageCamera
+      vignette={0.28}
+      grain={0.025}
+      shots={[
+        { at: 0.0, zoom: 0.96, tiltX: 7, tiltY: -8, y: -10 },
+        { at: 1.5, zoom: 1.06, tiltX: 3, tiltY: 5, x: 40, y: 24 },
+        { at: 3.6, zoom: 1.0, tiltX: 0, tiltY: 0, x: 0, y: 0 },
+      ]}
+    >
+      <Box
+        id="hero-card"
+        dir="col"
+        w={1920}
+        h={1080}
+        gap={34}
+        align="center"
+        justify="center"
+        fill={grad.linear(135, [[0, "#070B14"], [0.55, "#0F172A"], [1, "#131C31"]])}
+      >
+        <Vector pos="absolute" x={-460} y={-220} circle={240} fill="rgba(56,189,248,0.16)" effect={[fx.blur(36)]} blend="screen" />
+        <Vector pos="absolute" x={480} y={200} circle={260} fill="rgba(16,185,129,0.14)" effect={[fx.blur(40)]} blend="screen" />
+
+        <SplitText
+          text="%s"
+          size={68}
+          weight={800}
+          start={0.12}
+          stagger={0.06}
+          blur={12}
+          color={(i: number) => (i === 0 ? "#F8FAFC" : "#38BDF8")}
+        />
+
+        <CodeMorph
+          title="compositor.ts"
+          lang="ts"
+          steps={[CODE_V1, CODE_V2]}
+          at={[1.65]}
+          tl={tl}
+        />
+
+        <MorphSurface
+          tl={tl}
+          glass={{ blur: 22, tint: "rgba(15,23,42,0.52)", sheen: 0.24 }}
+          at={[3.1]}
+          states={[
+            {
+              y: 280, w: 280, h: 54, radius: 27, stroke: "#38BDF8",
+              render: () => <Text size={18} weight={600} color="#E2E8F0">Refactor on GPU</Text>,
+            },
+            {
+              y: 280, w: 460, h: 64, radius: 20, stroke: "#10B981",
+              render: () => <Text size={19} weight={700} color="#6EE7B7">60fps Metal Shaders + Procedural SFX</Text>,
+            },
+          ]}
+        />
+
+        <CursorRig
+          tl={tl}
+          from={[620, 380]}
+          steps={[
+            { to: [120, 36], at: 0.9, dur: 0.6, cursor: "ibeam", action: "click" },
+            { to: [0, 280], at: 2.45, dur: 0.58, cursor: "pointer", action: "click" },
+          ]}
+        />
+      </Box>
+    </StageCamera>
+  )
+})
 
 export default defineMotion({
   title: "%s",
   width: 1920,
   height: 1080,
   fps: 60,
-  posterTime: 0.6,
-  background: "#121318",
+  posterTime: 2.4,
+  background: "#070B14",
   scenes: [main],
 })
 `, safeName, safeName)

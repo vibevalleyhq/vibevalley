@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
-	"image"
 	"math"
 	"strings"
 	"unsafe"
@@ -58,6 +57,56 @@ func (g *motionGPUHost) UploadUint32Buffer(data []uint32) (int, error) {
 	}
 	id := g.nextID
 	g.nextID++
+	g.buffers[id] = buf
+	return id, nil
+}
+
+func (g *motionGPUHost) WriteBuffer(id int, data []float32) (int, error) {
+	if g == nil || len(data) == 0 {
+		return 0, nil
+	}
+	if id <= 0 {
+		return g.UploadBuffer(data)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.flushCmdBufferLocked()
+	if g.buffers == nil {
+		g.buffers = make(map[int]objc.ID)
+	}
+	if old, ok := g.buffers[id]; ok && old != 0 {
+		objc.Send[struct{}](old, g.selRelease)
+	}
+	selNewBuf := objc.RegisterName("newBufferWithBytes:length:options:")
+	buf := objc.Send[objc.ID](g.device, selNewBuf, unsafe.Pointer(&data[0]), uintptr(len(data)*4), gpuResStorageShared)
+	if buf == 0 {
+		return 0, fmt.Errorf("motion gpu: failed to update %d-float buffer", len(data))
+	}
+	g.buffers[id] = buf
+	return id, nil
+}
+
+func (g *motionGPUHost) WriteUint32Buffer(id int, data []uint32) (int, error) {
+	if g == nil || len(data) == 0 {
+		return 0, nil
+	}
+	if id <= 0 {
+		return g.UploadUint32Buffer(data)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.flushCmdBufferLocked()
+	if g.buffers == nil {
+		g.buffers = make(map[int]objc.ID)
+	}
+	if old, ok := g.buffers[id]; ok && old != 0 {
+		objc.Send[struct{}](old, g.selRelease)
+	}
+	selNewBuf := objc.RegisterName("newBufferWithBytes:length:options:")
+	buf := objc.Send[objc.ID](g.device, selNewBuf, unsafe.Pointer(&data[0]), uintptr(len(data)*4), gpuResStorageShared)
+	if buf == 0 {
+		return 0, fmt.Errorf("motion gpu: failed to update %d-uint32 buffer", len(data))
+	}
 	g.buffers[id] = buf
 	return id, nil
 }
@@ -117,10 +166,9 @@ func (g *motionGPUHost) CompileMesh(source, uniformsJSON, inputsJSON string) (in
 
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	var nsErr objc.ID
-	lib := objc.Send[objc.ID](g.device, g.selNewLibWithSrc, g.nsString(fullMSL), objc.ID(0), &nsErr)
+	lib, errStr := g.compileCachedLibraryLocked(fullMSL, 0)
 	if lib == 0 {
-		return 0, fmt.Errorf("mesh shader does not compile: %s", g.nsErrString(nsErr))
+		return 0, fmt.Errorf("mesh shader does not compile: %s", errStr)
 	}
 	vfn := objc.Send[objc.ID](lib, g.selNewFnWithName, g.nsString("meshVertex"))
 	ffn := objc.Send[objc.ID](lib, g.selNewFnWithName, g.nsString("meshFragment"))
@@ -273,7 +321,7 @@ func (g *motionGPUHost) DrawMesh(meshID, targetID, vBufID, vertexCount, idxBufID
 		_ = json.Unmarshal([]byte(inputIDsJSON), &inIDs)
 	}
 
-	cb := objc.Send[objc.ID](g.queue, g.selCmdBuffer)
+	cb := g.ensureCmdBufferLocked()
 	rp := objc.Send[objc.ID](objc.ID(g.clsRenderPassDesc), g.selRenderPassDesc)
 	att := objc.Send[objc.ID](objc.Send[objc.ID](rp, g.selColorAttachments), g.selObjAtIdx, uintptr(0))
 	objc.Send[struct{}](att, g.selSetTexture, tgt.tex)
@@ -319,71 +367,7 @@ func (g *motionGPUHost) DrawMesh(meshID, targetID, vBufID, vertexCount, idxBufID
 		}
 		objc.Send[struct{}](enc, g.selEndEncoding)
 	}
-	objc.Send[struct{}](cb, g.selCommit)
-	objc.Send[struct{}](cb, g.selWaitCompleted)
-	delete(g.bitmaps, targetID)
-	return nil
-}
-
-func (g *motionGPUHost) UploadRGBA(targetID int, img *image.RGBA, decodeSRGB bool) error {
-	if g == nil || img == nil {
-		return nil
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	tgt, ok := g.targets[targetID]
-	if !ok || tgt.tex == 0 {
-		return nil
-	}
-	w, h := tgt.w, tgt.h
-	ib := img.Bounds()
-	if ib.Dx() != w || ib.Dy() != h {
-		return nil
-	}
-	region := gpuMTLRegion{Origin: gpuMTLOrigin{}, Size: gpuMTLSize{Width: uintptr(w), Height: uintptr(h), Depth: 1}}
-	srgbDec := func(u uint8) float32 {
-		v := float64(u) / 255.0
-		if !decodeSRGB {
-			return float32(v)
-		}
-		if v <= 0.04045 {
-			return float32(v / 12.92)
-		}
-		return float32(math.Pow((v+0.055)/1.055, 2.4))
-	}
-	switch tgt.pf {
-	case gpuFmtRGBA8Unorm:
-		objc.Send[struct{}](tgt.tex, g.selReplaceRegion, region, uintptr(0), unsafe.Pointer(&img.Pix[0]), uintptr(img.Stride))
-	case gpuFmtRGBA32Float:
-		buf := make([]float32, w*h*4)
-		for y := range h {
-			row := y * img.Stride
-			for x := range w {
-				so := row + x*4
-				do := (y*w + x) * 4
-				buf[do] = srgbDec(img.Pix[so])
-				buf[do+1] = srgbDec(img.Pix[so+1])
-				buf[do+2] = srgbDec(img.Pix[so+2])
-				buf[do+3] = float32(img.Pix[so+3]) / 255.0
-			}
-		}
-		objc.Send[struct{}](tgt.tex, g.selReplaceRegion, region, uintptr(0), unsafe.Pointer(&buf[0]), uintptr(w*16))
-	default: // RGBA16Float
-		buf := make([]uint16, w*h*4)
-		for y := range h {
-			row := y * img.Stride
-			for x := range w {
-				so := row + x*4
-				do := (y*w + x) * 4
-				buf[do] = float32ToHalf(srgbDec(img.Pix[so]))
-				buf[do+1] = float32ToHalf(srgbDec(img.Pix[so+1]))
-				buf[do+2] = float32ToHalf(srgbDec(img.Pix[so+2]))
-				buf[do+3] = float32ToHalf(float32(img.Pix[so+3]) / 255.0)
-			}
-		}
-		objc.Send[struct{}](tgt.tex, g.selReplaceRegion, region, uintptr(0), unsafe.Pointer(&buf[0]), uintptr(w*8))
-	}
-	delete(g.bitmaps, targetID)
+	tgt.dirty = true
 	return nil
 }
 
@@ -397,6 +381,7 @@ func (g *motionGPUHost) UploadFloats(targetID int, data []float32) error {
 	if !ok || tgt.tex == 0 {
 		return nil
 	}
+	g.flushCmdBufferLocked()
 	w, h := tgt.w, tgt.h
 	need := w * h * 4
 	buf := make([]float32, need)
@@ -425,7 +410,7 @@ func (g *motionGPUHost) UploadFloats(targetID int, data []float32) error {
 		}
 		objc.Send[struct{}](tgt.tex, g.selReplaceRegion, region, uintptr(0), unsafe.Pointer(&ub[0]), uintptr(w*4))
 	}
-	delete(g.bitmaps, targetID)
+	tgt.dirty = true
 	return nil
 }
 
@@ -441,23 +426,4 @@ func float32ToHalf(f float32) uint16 {
 		return sign | 0x7C00
 	}
 	return sign | uint16(exp<<10) | uint16(mant)
-}
-
-func halfToFloat64(h uint16) float64 {
-	s := (h >> 15) & 1
-	e := int((h >> 10) & 0x1F)
-	m := int(h & 0x3FF)
-	var v float64
-	switch e {
-	case 0:
-		v = math.Ldexp(float64(m), -24)
-	case 31:
-		v = 1.0
-	default:
-		v = math.Ldexp(float64(m+1024), e-25)
-	}
-	if s == 1 {
-		return -v
-	}
-	return v
 }

@@ -25,9 +25,29 @@ export class Target {
   }
   load(layerOrImg: any, opts?: any) {
     const g = globalThis as any;
-    if (this._id > 0 && layerOrImg && Array.isArray(layerOrImg.cmds) && g.__vvGPULoadLayer) {
-      const decode = opts && opts.decode === false ? false : true;
-      g.__vvGPULoadLayer(this._id, this.width, this.height, JSON.stringify(layerOrImg.cmds), decode);
+    if (this._id <= 0 || !layerOrImg) return this;
+    const decode = opts && opts.decode === false ? false : true;
+    const imgSrc = typeof layerOrImg === "string" ? layerOrImg : (typeof layerOrImg.src === "string" ? layerOrImg.src : "");
+    if (imgSrc && g.__vvGPULoadImage) {
+      g.__vvGPULoadImage(this._id, imgSrc, decode);
+      return this;
+    }
+    if (Array.isArray(layerOrImg.cmds)) {
+      if (
+        layerOrImg.cmds.length === 1 &&
+        layerOrImg.cmds[0] &&
+        layerOrImg.cmds[0].op === "image" &&
+        layerOrImg.cmds[0].imgSrc &&
+        !layerOrImg.cmds[0].dx &&
+        !layerOrImg.cmds[0].dy &&
+        g.__vvGPULoadImage
+      ) {
+        g.__vvGPULoadImage(this._id, String(layerOrImg.cmds[0].imgSrc), decode);
+        return this;
+      }
+      if (g.__vvGPULoadLayer) {
+        g.__vvGPULoadLayer(this._id, Number(layerOrImg.width) || this.width, Number(layerOrImg.height) || this.height, JSON.stringify(layerOrImg.cmds), decode);
+      }
     }
     return this;
   }
@@ -43,20 +63,6 @@ function _flatNums(v: any, out: number[] = []): number[] {
     out.push(Number(v) || 0);
   }
   return out;
-}
-const _B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-function _bytesToB64(u8: Uint8Array): string {
-  const n = u8.length;
-  const chunks: string[] = [];
-  let s = "";
-  for (let i = 0; i < n; i += 3) {
-    const a = u8[i], b = i + 1 < n ? u8[i + 1] : 0, c = i + 2 < n ? u8[i + 2] : 0;
-    const t = (a << 16) | (b << 8) | c;
-    s += _B64[(t >> 18) & 63] + _B64[(t >> 12) & 63] + (i + 1 < n ? _B64[(t >> 6) & 63] : "=") + (i + 2 < n ? _B64[t & 63] : "=");
-    if (s.length >= 16384) { chunks.push(s); s = ""; }
-  }
-  if (s) chunks.push(s);
-  return "B64:" + chunks.join("");
 }
 
 export class Pass {
@@ -160,7 +166,8 @@ export function texture(wOrSrc: any, h?: number, data?: any, opts?: any) {
   if (typeof wOrSrc === "number" && typeof h === "number") {
     const tgt = new Target(wOrSrc, h, { format: opts?.format || "float" });
     if (data && tgt._id > 0 && (globalThis as any).__vvGPUUploadFloats) {
-      (globalThis as any).__vvGPUUploadFloats(tgt._id, JSON.stringify(Array.from(data as any, Number)));
+      const f32 = data instanceof Float32Array ? data : new Float32Array(data);
+      (globalThis as any).__vvGPUUploadFloats(tgt._id, f32);
     }
     return tgt;
   }
@@ -174,14 +181,8 @@ function _ensureFloatBuf(arr: any): number {
   if (cached) return cached;
   const g = globalThis as any;
   if (!g.__vvGPUUploadBuffer) return 0;
-  let payload: string;
-  if (arr instanceof Float32Array) {
-    payload = _bytesToB64(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength));
-  } else {
-    const f32 = new Float32Array(arr);
-    payload = _bytesToB64(new Uint8Array(f32.buffer));
-  }
-  const id = Number(g.__vvGPUUploadBuffer(payload)) || 0;
+  const f32 = arr instanceof Float32Array ? arr : new Float32Array(arr);
+  const id = Number(g.__vvGPUUploadBuffer(f32)) || 0;
   if (id > 0) _bufCache.set(arr, id);
   return id;
 }
@@ -192,14 +193,8 @@ function _ensureUint32Buf(arr: any): number {
   if (cached) return cached;
   const g = globalThis as any;
   if (!g.__vvGPUUploadUint32Buffer) return 0;
-  let payload: string;
-  if (arr instanceof Uint32Array) {
-    payload = _bytesToB64(new Uint8Array(arr.buffer, arr.byteOffset, arr.byteLength));
-  } else {
-    const u32 = new Uint32Array(arr);
-    payload = _bytesToB64(new Uint8Array(u32.buffer));
-  }
-  const id = Number(g.__vvGPUUploadUint32Buffer(payload)) || 0;
+  const u32 = arr instanceof Uint32Array ? arr : new Uint32Array(arr);
+  const id = Number(g.__vvGPUUploadUint32Buffer(u32)) || 0;
   if (id > 0) _bufCache.set(arr, id);
   return id;
 }
@@ -222,12 +217,22 @@ export class GPUBuffer {
     }
   }
   write(data: any) {
+    const g = globalThis as any;
     if (data instanceof Uint32Array) {
       this.byteLength = data.byteLength;
-      this._id = _ensureUint32Buf(data);
+      if (this._id > 0 && g.__vvGPUWriteUint32Buffer) {
+        this._id = Number(g.__vvGPUWriteUint32Buffer(this._id, data)) || this._id;
+      } else if (g.__vvGPUUploadUint32Buffer) {
+        this._id = Number(g.__vvGPUUploadUint32Buffer(data)) || 0;
+      }
     } else if (data && typeof data.length === "number") {
-      this.byteLength = data.byteLength || data.length * 4;
-      this._id = _ensureFloatBuf(data);
+      const f32 = data instanceof Float32Array ? data : new Float32Array(data);
+      this.byteLength = f32.byteLength;
+      if (this._id > 0 && g.__vvGPUWriteBuffer) {
+        this._id = Number(g.__vvGPUWriteBuffer(this._id, f32)) || this._id;
+      } else if (g.__vvGPUUploadBuffer) {
+        this._id = Number(g.__vvGPUUploadBuffer(f32)) || 0;
+      }
     }
   }
 }
