@@ -1,25 +1,25 @@
 # 自研 Agent 运行时（`vivian`）
 
-内置主助手与 `vivian` 执行会话运行在 `pkg/agent` 与 `internal/agent` 之上：以单向分层架构收拢三协议族模型路由（`RoutedModelClient`）、六阶段 Durable SQL 状态机、上下文压缩、`pkg/js` 驱动的 `codemode` 批编排与内置无工具验收器（`Grader`）。
+主助手与 `vivian` 执行会话基于 `pkg/agent` 与 `internal/agent` 运行，收拢三协议族路由 `RoutedModelClient`、六阶段 Durable SQL 状态机、上下文压缩、`codemode` 与无工具验收器 `Grader`。
 
 ## 管什么，不管什么
 
 | 管 | 不管（谁管） |
 |---|---|
-| 三协议族模型路由（`OpenAICompat`/`Anthropic`/`Gemini`）、故障转移链与联网 Deep Search | 供应商连接池、`settings.json` 密钥存储与场景模型配置（[核心状态](core.md)） |
-| 六阶段 Durable SQL 循环、确定性崩溃恢复、插话（Steer）/排队（FollowUp）与父子取消传播 | 多运行时会话托管、队友档案、工作区隔离与外部 OAR 会话编排（[会话与队友](session.md)） |
-| 软硬阈值上下文压缩、`codemode` JS 沙箱批调用、高频直出编码原语（`read`/`edit`/`write`/`bash`）与内置 `Grader` | 两工具渐进网关（`vv_list_tools`/`vv_call_tool`）、`/mcp` 与 `moejs` 插件运行时（[插件与网关](plugin.md)） |
-| `core.Extension` 生命周期钩子、预算/权限门控与技能/上下文资源装载 | 浏览器 CDP 与原生桌面键鼠驱动（[浏览器操控](browser.md)、[桌面操控](computer.md)）、工单流转（[工单与看板](issue.md)） |
+| 三协议族路由（`OpenAICompat`/`Anthropic`/`Gemini`）、故障转移与 Deep Search | 供应商连接、`settings.json` 密钥与场景配置（[核心状态](core.md)） |
+| 六阶段 Durable SQL 循环、崩溃恢复、插话（Steer）/排队（FollowUp）与取消传播 | 多环境托管、队友档案、工作区隔离与 OAR 编排（[会话](session.md)） |
+| 上下文压缩、`codemode` JS 批调用、直出原语（`read`/`edit`/`write`/`bash`）与 `Grader` | 两工具网关（`vv_list_tools`/`vv_call_tool`）、`/mcp` 与 `moejs` 插件（[插件](plugin.md)） |
+| `core.Extension` 钩子、预算/权限门控与技能/资源装载 | 浏览器与桌面驱动（[浏览器](browser.md)、[桌面](computer.md)）、工单流转（[工单](issue.md)） |
 
 ## 在哪
 
 | 位置 | 职责 |
 |---|---|
-| `pkg/agent/ai/`、`pkg/agent/core/` | 三协议族客户端适配、`RoutedModelClient` 故障转移路由、六阶段引擎与 `Extension`/`TypedTool` 契约 |
-| `pkg/agent/durable/`、`pkg/agent/compaction/` | SQL 持久化状态机、崩溃重放备忘（Memo）、子任务树恢复与多级 Token 上下文压缩 |
-| `pkg/agent/tools/`、`pkg/agent/codemode/` | 高频本地编码/只读原语、SSRF 防护三层联网检索（`web_search`/`web_fetch`/`deep_search`）与轻量 JS 批编排沙箱 |
-| `pkg/agent/extensions/`、`pkg/agent/resources/`、`pkg/agent/harness/` | 权限/预算/待办/子代理/OAR 委托、内置 `Grader`、渐进插件网关扩展、技能扫描与会话装配器 |
-| `internal/agent/` | 业务侧 `vivian` 档案提示词、长期记忆提取与服务端执行环境桥接 |
+| `pkg/agent/ai/`、`pkg/agent/core/` | 三协议族适配、`RoutedModelClient`、六阶段引擎与 `Extension`/`TypedTool` 契约 |
+| `pkg/agent/durable/`、`pkg/agent/compaction/` | SQL 状态机、重放备忘（Memo）、子任务树恢复与 Token 压缩 |
+| `pkg/agent/tools/`、`pkg/agent/codemode/` | 本地编码/只读原语、SSRF 防护检索（`web_search`/`web_fetch`/`deep_search`）与 JS 批编排沙箱 |
+| `pkg/agent/extensions/`、`pkg/agent/resources/`、`pkg/agent/harness/` | 权限/预算/待办清单/子代理/OAR 委托、`Grader`、网关扩展、技能扫描与会话装配 |
+| `internal/agent/` | `vivian` 队友提示词、记忆提取与服务端环境桥接 |
 
 ## 六阶段 Durable 状态机
 
@@ -39,21 +39,21 @@ flowchart LR
 
 ## 模型和不变量
 
-- **Ring 0 单向内聚与零回引**：`pkg/agent` 严格位居 Ring 0（零 `internal/*` 依赖），且 `pkg/oar` 零反向依赖 `pkg/agent`；所有平台域能力与插件一律通过 `core.Extension`（如 `GatewayExtension`）正交挂载，不侵入核心六阶段循环。
-- **三协议族统一路由与联网解耦**：`RoutedModelClient` 按「档案显式模型 → 场景覆盖 → 场景主选 + fallback 链 + DeepSeek 兜底」顺序故障转移，完整保留推理链 `reasoning_content`；联网检索经 `pkg/net` SSRF 私网拦截，独立于底层对话模型厂商。
-- **确定性崩溃恢复与重放分级**：进入外呼前先落盘 `nextPhase` 杜绝进程重启后重复扣费生成；`Safe` 只读工具受重启次数保护并直接复用落盘 `memo["output"]`；`Unsafe` 副作用工具一旦写入 `memo["started"]` 绝不自动重放，恢复时附带当前工作区 `git status --short` 交由模型显式决策；取消信号严格按先子任务后父任务收敛。
-- **核心直出 + 网关渐进分层**：高频低开销编码原语（`read`/`edit`/`write`/`bash`）对 `vivian` 直接暴露以保持极致编码吞吐；低频平台域、浏览器、桌面操控与用户插件统一收口至两工具渐进网关（详见 [插件与网关](plugin.md)），维持前缀缓存稳定。
-- **事务性压缩与扩展联动**：当上下文触及 `soft_tokens`/`hard_tokens` 或遭遇 `ContextOverflow` 时，`compaction` 在单一 SQL 事务内归档历史并生成结构化摘要，同时触发 `OnBeforeCompact` 清空会话级动态工具 Schema 披露缓存；`codemode` 基于 `pkg/js`（[地基](foundation.md)）在受限步数与内存内合并多步工具编排。
-- **无工具独立验收（`Grader`）**：绑定验收条件的工单在轮末启动无工具只读评审会话输出结构化 JSON 判定；未达标项自动打回当前轮续做（默认最多 3 次），若触及预算上限则先落盘既有证据暂停，待人工提额后无缝续评。
+- **Ring 0 单向内聚**：`pkg/agent` 零 `internal/*` 依赖，`pkg/oar` 零反向依赖 `pkg/agent`。域能力与插件经 `core.Extension`（如 `GatewayExtension`）正交挂载，不改六阶段循环。
+- **三协议族与联网解耦**：`RoutedModelClient` 按「档案显式模型 → 场景覆盖 → 场景主选 + fallback 链 + DeepSeek 兜底」故障转移，保留 `reasoning_content`。联网检索经 `pkg/net` 拦私网 SSRF，独立于对话模型厂商。
+- **确定性恢复**：外呼前先落盘 `nextPhase` 防重启重复扣费生成。`Safe` 工具受重启次数保护并复用 `memo["output"]`；`Unsafe` 工具写 `memo["started"]` 后不自动重放，恢复时附 `git status --short` 交模型决策。取消按先子任务、后父任务收敛。
+- **直出加网关渐进**：高频原语（`read`/`edit`/`write`/`bash`）直出保编码吞吐；低频域、浏览器、桌面操控与插件收口至两工具网关（[插件](plugin.md)）稳住前缀缓存。
+- **事务压缩与批编排**：触及 `soft_tokens`/`hard_tokens` 或 `ContextOverflow` 时，`compaction` 单事务归档历史、生成摘要并调 `OnBeforeCompact` 清空动态 Schema 披露缓存。`codemode` 基于 `pkg/js`（[地基](foundation.md)）在限步限内存内合并多步调用。
+- **独立验收（`Grader`）**：带验收条件的工单在轮末开无工具只读会话输出 JSON 判定。未达标自动打回续做（默认 ≤ 3 次）；触及预算上限则落盘证据暂停，提额后续评。
 
 ## 为什么这样
 
-- **Durable SQL 状态机替代追加式 JSONL**：把阶段游标、工具重放备忘、子任务树与压缩摘要放进同一事务底座，彻底解决进程崩溃后半截工具调用不可恢复的痛点。
-- **三协议族收拢 + 无工具 `Grader`**：用三套协议驱动覆盖主流云端与本地模型；将轮末验收隔离到无工具独立上下文，防止执行代理既当运动员又当裁判自我放水。
+- **Durable SQL 替 JSONL**：单事务提交游标、备忘、子任务树与摘要，避免崩溃后半截工具调用无法恢复。
+- **三协议族加独立 `Grader`**：三套驱动覆盖主流模型；轮末验收隔离到无工具上下文，防执行会话自我放水。
 
 ## 还没做的
 
-- 按档案 `toolsets` 精细化裁剪工具集与主助手技能装载：`#52`。
+- 按档案 `toolsets` 裁剪工具集与主助手技能装载：`#52`。
 
 ## 怎么验证
 

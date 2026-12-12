@@ -10,12 +10,12 @@
 
 ## 8.2 样式、色彩与布局纪律
 
-1. **令牌与色义**：工作台仅用源自 `design/tokens.json` 与 `gui/design/tokens.go` 的语义色阶、圆角与字号，不散落硬编码 hex。色义必须单义：`water` 仅表进行中，链接用 `link` 配下划线，编号与实体用中性胶囊，等宽字体仅给代码/路径/ID，数字用正文字体加等宽数字对齐（[色义与等宽字体](01-philosophy-and-tokens.md#色义与等宽字体)）。
-2. **MyGo 1.0 Run-Once 组件与信号纪律**：遵循 [mygo-maintenance](../../.agents/skills/mygo-maintenance/SKILL.md) 规范，组件函数只运行一次，不以 React 式静态 `Props` 快照叠加粗粒度 `myui.Dynamic` + `.Bump()` 整块重建。基础原语（`gui/design`、`gui/widgets`）将静态几何样式提升为包级驻留 `style.Of(...)`，经 `.BaseStyle(...)` 挂载并返回 `myui.Element` 支持调用方 `.Style(...)` 组合；条件切换与列表优先用 `myui.Show`、`myui.For` / `myui.ForStore`、`myui.NewSelector` 与直接信号绑定（如 `.Disabled(sig)`），正确管理线程边界，不绕过 `CGO_ENABLED=0`。
+1. **令牌与色义**：工作台仅用 `design/tokens.json` 与 `gui/design/tokens.go` 语义令牌，不散落硬编码 hex。色义应单义：`water` 仅表「进行中」，链接用 `link` 配下划线，编号用中性胶囊；等宽字体仅给代码/路径/ID，数字用正文字体配等宽对齐（[色义与等宽字体](01-philosophy-and-tokens.md#色义与等宽字体)）。
+2. **MyGo 1.0 Run-Once 纪律**：照 [mygo-maintenance](../../.agents/skills/mygo-maintenance/SKILL.md)，组件函数只跑一次，不用静态 `Props` 加粗粒度 `myui.Dynamic` 重建。基础原语（`gui/design`、`gui/widgets`）将静态几何样式提升为包级 `style.Of(...)`，经 `.BaseStyle(...)` 挂载并返回 `myui.Element`；条件与列表优先用 `myui.Show`、`myui.For` / `myui.ForStore`、`myui.NewSelector` 与直接信号绑定（如 `.Disabled(sig)`），守住线程边界与 `CGO_ENABLED=0`。
 3. **截断、页面布局与控件复用**：弹性行文字容器约束收缩并单行截断。页面仅两种宽度：全宽工作区（`wide`）与阅读/管理居中限宽（`prose` / `manage`）。一级页统一 `44px` 顶栏；外框 `8px` (`lg`) 内嵌 `6px` (`md`) 或 `4px` (`sm`)。
 4. **选中零位移与视觉统一**：选中/聚焦不改变边框宽度、内边距或横排字重；保持恒定 `1px` 边框（无框用透明框），侧栏单选用 `selected` 底 + `2px` 选中竖条；聚焦环仅留给键盘聚焦态。
-5. **四级表面抬升与防错**：表面严格按 `rail → side → page → elevated` 递增；携带 `float` 阴影的浮层与 `side` 内抬起件使用 `elevated`；不盒套盒、不常驻编辑 chrome；所有弹层必须登记至 `gui/design/layer_stack.go`，确保 `Esc` 一次关一层。
-6. **按钮、提示与危险操作**：带字按钮不挂重复文案 tooltip；纯图标按钮必须配无障碍标签与 tooltip（`500ms` 延迟）；每区最多 1 主 + 2 次按钮，危险操作收进更多菜单并配就地二次确认。
+5. **四级表面抬升与防错**：表面严格按 `rail → side → page → elevated` 递增；携带 `float` 阴影的浮层与 `side` 内抬起件使用 `elevated`；不盒套盒、不常驻编辑 chrome；所有弹层应登记至 `gui/design/layer_stack.go`，确保 `Esc` 一次关一层。
+6. **按钮、提示与危险操作**：带字按钮不挂重复文案 tooltip；纯图标按钮应配无障碍标签与 tooltip（`500ms` 延迟）；每区最多 1 主 + 2 次按钮，危险操作收进更多菜单并配就地二次确认。
 
 ## 8.3 状态、键盘与多语言
 

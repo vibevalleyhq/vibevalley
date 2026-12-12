@@ -7,7 +7,7 @@
 - **基础按钮（`gui/design/primitives.go`）**：统一焦点环与按压反馈，禁用态降透明度并屏蔽悬停与按压。
   - `tone`：`primary`（`accent` 填充与反白字，一屏最多一个）、`plain` 默认（`line` 框 + `page` 底）、`quiet`（透明底悬停 `hover`）、`danger`（`berry` 字与半透红框，悬停切 `bad-soft` 底）。
   - `size`：`compact` 为 `24px`（`12px` 图标）；`control` 默认为 `28px`（`14px` 图标）。
-- **图标按钮与二次确认**：图标按钮固定 `28×28px`（`rounded-md`），必须附带无障碍名与悬停提示气泡；销毁动作使用就地二次确认，首次点击原地展开「确认文案 + 执行 + 取消」，支持 `busy` 锁定与异步复位。
+- **图标按钮与二次确认**：图标按钮固定 `28×28px`（`rounded-md`），应附带无障碍名与悬停提示气泡；销毁动作使用就地二次确认，首次点击原地展开「确认文案 + 执行 + 取消」，支持 `busy` 锁定与异步复位。
 
 ## 2.2 分段、标签页与表单控件
 
@@ -25,13 +25,13 @@
 
 | 组件类别 | 位置 | 职责与外观 |
 | --- | --- | --- |
-| `Tag` / `CountPill` / `Dot` | `gui/design/primitives.go` | 五态语义标签：`ok` (`ok-soft`/`ok-ink`)、`bad` (`bad-soft`/`berry`)、`wait` (`warn-soft`/`warn-ink`)、`info` (`water` 柔底，仅进行中)、`neutral` (`hover`/`muted`)；数字徽标用正文字体 `tabular-nums` |
+| `Tag` / `CountPill` / `Dot` | `gui/design/primitives.go` | 五态语义标签：`ok` (`ok-soft`/`ok-ink`)、`bad` (`bad-soft`/`berry`)、`wait` (`warn-soft`/`warn-ink`)、`info` (`water` 柔底，仅「进行中」)、`neutral` (`hover`/`muted`)；数字徽标用正文字体 `tabular-nums` |
 | `Banner` / `Kbd` / 浮层提示 | `gui/design/primitives.go`、`gui/widgets/overlay.go` | 四态横幅提示、`Kbd` 键帽、全局 Toast（`z-40`）与 `500ms` 延迟气泡提示 |
 | `Empty` / 布局骨架 | `gui/design/primitives.go` | 空状态含 `48px` 图标与主动作（另有 `compact` 变体）；一级页统一 `44px` 顶栏、限宽正文列（`prose` / `manage`）与全宽工作区（`wide`）、侧栏折叠组与 `2px` 选中竖条 |
 
 ## 2.4 对话框、层栈与领域原子
 
-- **单一可关闭层栈（`gui/design/layer_stack.go`）**：对话框（`z-30`、`elevated` + `float` 阴影、四档宽 `480`/`640`/`820`/`1000`）、右键/更多菜单（`z-20`）、Popover 与快捷键速查表统一入栈，仅栈顶响应外部点击与 `Esc`（一次关一层）。
+- **单一可关闭层栈（`gui/design/layer_stack.go`）**：对话框（`z-30`、`elevated` + `float` 阴影、四档宽 `480`/`640`/`820`/`1000`）、菜单（`z-20`）、Popover 与速查表统一入栈；仅栈顶响应外部点击与 `Esc`（一次关一层）。
 - **领域原子**：
   - `gui/design/avatar.go` & `gui/shell/desktop/avatars.go`：渲染 `assets/avatars/` 头像，缺图退回首字母色块。
   - `gui/design/engine_logo.go`：渲染 `assets/engines/` 环境徽标，缺图退回默认图标。

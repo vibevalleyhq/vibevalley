@@ -127,7 +127,7 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 
 | 农场里 | English | 实际是 | 代码里 |
 |---|---|---|---|
-| 地 | plot | 一个任务（开 worktree 的代码任务带一个 worktree）；院里的空位是这个仓库的并发上限 | `FarmView.plots` 按任务的 id 做键 |
+| 地 | plot | 一个任务（开 worktree 的代码任务带一个 worktree）；院里空位即该仓库并发上限 | `FarmView.plots` 按任务 id 做键 |
 | 种子袋 | seed bag | 待办（排队等并发上限的任务） | `todo`、`queued_at` |
 | 播种袋里的种子 | seeds | 任务模板 | `IssueTemplate` |
 | 播种、发芽、长叶 | sow, sprout, leafy | 处理中 | `in_progress`，执行会话 `working` |

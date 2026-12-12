@@ -1,10 +1,10 @@
 # 第五篇：视听多媒体、Note 笔记与终端交互物理学
 
-音频通话、素材库、分栏、Note 笔记与原生 Diff/文件/终端遵循「零 CGO 原生引擎 + 单向切片视图」边界：重解码、实时 PCM、语法高亮与终端光栅在 `pkg/` 与 `internal/media/` 侧完成，桌面视图只持有结构化投影与调度指令。
+音频通话、素材库、分栏、Note 笔记与原生 Diff/文件/终端遵循「零 CGO 原生引擎 + 单向切片视图」边界。重解码、实时 PCM、语法高亮与终端光栅在 `pkg/` 与 `internal/media/` 完成；桌面视图只持有结构化投影与调度指令。
 
 ## 5.1 原生音频管线与程序化音效
 
-- **独占租约与串行队列（`pkg/voiceio/`、`gui/host/platform/audio_devices.go`、`gui/shell/desktop/voice.go`）**：零 CGO 音频采集与播放由串行队列与独占租约保证互斥：通话或朗读持有通话租约时常规播放拒绝抢占，结束时自动释放采集与输出句柄。
+- **独占租约与串行队列（`pkg/voiceio/`、`gui/host/platform/audio_devices.go`、`gui/shell/desktop/voice.go`）**：零 CGO 音频采集与播放由串行队列与独占租约保证互斥；通话或朗读持租约时常规播放拒绝抢占，结束时自动释放句柄。
 - **PCM 参数与语音状态机（`internal/media/voice/`、`internal/media/moss/`）**：PCM 采样率限定 `8,000–192,000 Hz`、`1–2` 声道 16-bit LE，经纯 Go `purego` Opus（`internal/media/moss/opus.go`）压缩传输；朗读（`speech.go`）维护四态（`Idle` → `Playing` → `Draining` → `Stopping`）；双工通话（`live.go`）维护 MOSS Live 单 WebSocket 语音状态与双轨字幕（`heard`/`said`）。
 - **程序化音效（`pkg/audio/`）**：实时合成并缓存 WAV 拟音，零磁盘 I/O 播放。
 

@@ -52,7 +52,7 @@ make install-mac CHANNEL=alpha                  # 打包并安装 /Applications/
 make alpha                                      # 生成本地 alpha 包与 ~/.vibevalley-alpha/updates/release.json
 ```
 
-推送 `v*` 标签会触发 [release.yml](../.github/workflows/release.yml)：先跑 Go + Swift 测试，再打包 `.app`（包含 `libghostty-vt.dylib`），在配置 Developer ID 密钥时自动签名、Apple `notarytool` 公证并 `stapler` 装订，生成 `SHA512SUMS.txt` 与 `release.json` 后发布 GitHub Release。
+推送 `v*` 标签触发 [release.yml](../.github/workflows/release.yml)：先跑 Go + Swift 测试，再打包 `.app`（含 `libghostty-vt.dylib`）；配置 Developer ID 密钥后自动签名、`notarytool` 公证并 `stapler` 装订，生成 `SHA512SUMS.txt` 与 `release.json` 发布 GitHub Release。
 
 ## 分支、提交和 PR
 

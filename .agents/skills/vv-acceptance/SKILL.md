@@ -25,7 +25,7 @@ description: 改完 VibeValley 接口、服务、表结构、开机流程、桌�
 
 ## 步骤
 
-按四阶证据推进：1. 核对工单/文档目标 → 2. 存活与连通（进程启动 + `/api/v1/health` 200 / `doctor` 退出码 `0`）→ 3. 真实输入后断言 `/api/v1/slice/{name}` 或接口 JSON 不变量 → 4. 桌面改动通过 `VIBEVALLEY_DEBUG_PORT=0` + `vibevalley-cli debug`（`discover`/`version`/`targets`/`state`/`call`）取证。
+按四阶证据推进：1. 核对工单/文档目标；2. 存活与连通（进程启动 + `/api/v1/health` 200 / `doctor` 退出码 `0`）；3. 真实输入后断言 `/api/v1/slice/{name}` 或接口 JSON 不变量；4. 桌面改动经 `VIBEVALLEY_DEBUG_PORT=0` + `vibevalley-cli debug`（`discover`/`version`/`targets`/`state`/`call`）取证。
 
 ## 证据
 

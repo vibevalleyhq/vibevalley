@@ -6,7 +6,7 @@
 
 - **组件与视图装配（`gui/components/chat/`、`gui/pages/channels/`、`gui/pages/projects/`）**：
   - 25 个规范 Agentic UI 组件沉淀在 `gui/components/chat/` 并全部注册于 `/story` Group 07（对话与输入：`WelcomePrompts`/`MessageBubble`/`StreamingReply`/`PromptInput`/`ContextQuote`/`FollowUpList`/`SessionHistory`；思考与工具：`AgentLoading`/`ThoughtChain`/`ThinkingBlock`/`ToolUseBar`/`FileChangeTree`/`SearchSourceList`；任务与人机协同：`AgentTaskList`/`PlanReviewCard`/`ToolApprovalCard`/`AskUserCard`；工作区与验证：`AgentWorkspace`/`CommandRunCard`/`TestResultCard`/`CheckpointBar`；多代理与遥测：`AgentTeamPanel`/`SubagentTraceCard`/`ContextUsageBar`/`RunStatusAlert`）。`gui/pages/projects/` 直接装配这些规范组件与状态信号，`gui/desktop/` 仅保留极薄路由装配壳。
-  - Agent 会话流在数据层（`BuildChatFeedEntries`）按时序 1:1 稳定保留步骤，在渲染层以左侧连续过程竖线与圆角树枝分叉串联 `ThinkingBlock` 与 `ToolUseBar`（运行中分支高亮 `water` 脉冲与流光），自动去工作区路径前缀并将快捷打开/差异按钮收至悬停显露；连续 2 个及以上同类文件修改聚合为可展开/折叠的二级树枝（`FileChangeTree`）；划词引用直接挂载为 `PromptInput` 顶部的 `ContextQuote` 条并在发送时前置合并。思考与工具详情默认折叠，助手回复与代码块完整直出，不截断或插入 `Show all` 折叠按钮。
+  - Agent 会话流在数据层（`BuildChatFeedEntries`）按时序 1:1 保留步骤；渲染层以左侧过程竖线与圆角树枝串联 `ThinkingBlock` 与 `ToolUseBar`（运行态高亮 `water` 流光），去工作区路径前缀且悬停显露打开/差异按钮；连续 2 个及以上同类文件修改聚合为 `FileChangeTree`；划词引用挂为 `PromptInput` 顶部 `ContextQuote` 并在发送时前置合并。思考与工具详情默认折叠；助手回复与代码块完整直出，不插入 `Show all` 折叠按钮。
 - **输入栏（`gui/components/chat/composer.go`、`gui/pages/projects/chat_composer.go`）**：
   - 行首 `/` 展开指令浮层（`z-20`）；`@` 提及规则与服务端 `internal/core/channel.go` 一致，邮箱不误触发、中文后直连 `@` 可触发。
   - 拖拽/粘贴附件经 SHA-256 去重挂载；`Enter` 发送、`Shift+Enter` 换行、空栏 `Up` 编辑上条、`Esc` 退出引用。

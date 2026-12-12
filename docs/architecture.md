@@ -20,11 +20,11 @@ flowchart LR
 
 - **命令**：协议定义在 `internal/protocol/endpoints.go`（`EndpointID`）与 `internal/protocol/host/`（桌面宿主操作）。桌面端经进程内桥（`cmd/vibevalley/inproc_adapter.go` → `internal/server/gateway`），移动端（`cmd/vibevalley-mobile`）、CLI 与远程客户端经 `POST /api/v1/<路径>` 进入薄路由 `internal/server/router.go`，按 `CallerContext` 与 `EndpointID` 穷尽分发。内置 Vivian 与外部执行会话统一经渐进两工具网关（`vv_list_tools` + `vv_call_tool`，进程内或带本机 Bearer 令牌的 `/mcp`）调用能力（[插件网关](subsystems/plugin.md)、[频道](subsystems/channel.md)）。
 - **状态**：持久化状态以 `internal/store` 为唯一真源。事务写入与 `Outbox` 落盘后唤醒 `StateFeed`（`internal/server/feed/`），结合 `internal/core` 与 `internal/game` 纯投影产出 6 路不可变切片（`board`、`sessions`、`collab`、`inbox`、`ops`、`farm`），经进程内订阅或 `GET /api/v1/slice/{name}` / `GET /api/v1/events`（SSE / JSON）推送。
-- **网络边界**：主 HTTP 门只监听 `127.0.0.1` 并校验回环 `Host`；`/mcp` 要求本机 Bearer 令牌且不对外开放。受控远程监听门（`internal/server/gateway/remote.go`）默认关闭，开启后默认端口 `7533`，仅允许回环或 Tailscale（`100.64.0.0/10`，明文 LAN 需显式开启 `allowLan` / `VIBEVALLEY_REMOTE_ALLOW_LAN=1`），经一次性配对（`vibevalley://pair`）与持久 Bearer 令牌访问（[安全](../SECURITY.md)、[核心状态](subsystems/core.md)）。
+- **网络边界**：主 HTTP 门只监听 `127.0.0.1` 并校验回环 `Host`；`/mcp` 要求本机 Bearer 令牌且不对外开放。受控远程监听门（`internal/server/gateway/remote.go`）默认关闭，开启后默认端口 `7533`，仅允许回环或 Tailscale（`100.64.0.0/10`，明文 LAN 需显式开 `allowLan` / `VIBEVALLEY_REMOTE_ALLOW_LAN=1`）；远程客户端经一次性配对（`vibevalley://pair`）与持久 Bearer 令牌访问（[安全](../SECURITY.md)、[核心状态](subsystems/core.md)）。
 
 ## 分层
 
-目录总览见 [AGENTS.md](../AGENTS.md#目录)，核心 7 词词汇表见 [命名规范](style/naming.md#架构词汇表一词一义)。仓库全部采用纯 Go 1.27 + MyGo（坚守零 `import "C"`，桌面/服务端/CLI `CGO_ENABLED=0`，系统调用统一走 `purego`）+ macOS Swift 灵动岛（`apps/island`），遵循清晰的分层无环 DAG（`pkg/*` 零业务依赖 ← `internal/protocol` ← `internal/game` ← `internal/core` ← `internal/note`/`media`/`agent` ← `internal/store` ← `internal/server/svc/*`（同层零互导）← `internal/server` L4 扇入层；`internal/*` 100% 无头零 `mygo`/零 `gui/*` 依赖；全部 `gui/*`、`internal/client` 与 `internal/cli` 禁止直接导入 `internal/store`），由 `cmd/ward` 在 `make check` 中静态校验。
+目录总览见 [AGENTS.md](../AGENTS.md#目录)，核心 7 词词汇表见 [命名规范](style/naming.md#架构词汇表一词一义)。仓库采用纯 Go 1.27 + MyGo（零 `import "C"`，`CGO_ENABLED=0`，系统调用走 `purego`）与 macOS Swift 灵动岛（`apps/island`）。各包遵循由 `cmd/ward` 静态校验的无环分层 DAG：`pkg/*` ← `internal/protocol` ← `internal/game` ← `internal/core` ← `internal/note`/`media`/`agent` ← `internal/store` ← `internal/server/svc/*`（同层零互导）← `internal/server`；`internal/*` 零 `mygo`/零 `gui/*` 依赖，客户端包不直连 `internal/store`。
 
 | 层 / 包 | 职责与边界 |
 |---|---|
