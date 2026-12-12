@@ -611,45 +611,6 @@ func TestCompareParseFormatAndPreview(t *testing.T) {
 	}
 }
 
-func TestLinksAndWikilinkSegments(t *testing.T) {
-	text := "\nSee [[note:note-42|Architecture]] and ![[issue:i9|Ship Base]].\n" +
-		"Also tracks #128, (#42), and ignores `#999` plus https://example.com/#777.\n" +
-		"```markdown\n[[note:ignored-in-fence]] #555\n```\nFinal ref: [[issue:#10]].\n"
-	links := ExtractMarkdownLinks(text)
-	if len(links) != 5 || links[0].ID != "note-42" || links[1].Relation != protocol.RelationKindEmbed || links[2].ID != "128" || links[3].ID != "42" || links[4].ID != "10" {
-		t.Fatalf("extracted links mismatch: %+v", links)
-	}
-
-	goldenPath := filepath.Join("testdata", "wikilinks.golden.json")
-	raw, err := os.ReadFile(goldenPath)
-	if err != nil {
-		t.Fatalf("read wikilinks golden: %v", err)
-	}
-	{
-		var golden map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &golden); err != nil {
-			t.Fatalf("unmarshal golden: %v", err)
-		}
-		for input, wantRaw := range golden {
-			segs := WikilinkSegments(input)
-			gotBytes, err := json.Marshal(segs)
-			if err != nil {
-				t.Fatalf("marshal segs: %v", err)
-			}
-			var gotVal, wantVal []protocol.WikiSegment
-			if err := json.Unmarshal(gotBytes, &gotVal); err != nil {
-				t.Fatalf("unmarshal got: %v", err)
-			}
-			if err := json.Unmarshal(wantRaw, &wantVal); err != nil {
-				t.Fatalf("unmarshal want: %v", err)
-			}
-			if !reflect.DeepEqual(gotVal, wantVal) {
-				t.Fatalf("wikilink golden mismatch for %q:\ngot:  %s\nwant: %s", input, gotBytes, wantRaw)
-			}
-		}
-	}
-}
-
 func TestChannelSidebarMergeFoldRankAndSummary(t *testing.T) {
 	mkCh := func(id string, at int64) protocol.Channel {
 		n := id
@@ -779,36 +740,7 @@ func TestChannelSidebarMergeFoldRankAndSummary(t *testing.T) {
 	}
 }
 
-func TestChannelModelIssueModelGitHubPRRepoAndQR(t *testing.T) {
-	// Channel model.
-	picked := []PickedMention{{Shown: "@沈括", Token: "@agent:arch"}}
-	if got := SpelledOut("请 @沈括 评审一下", picked); got != "请 @agent:arch 评审一下" {
-		t.Fatalf("SpelledOut = %q", got)
-	}
-	if got := SpelledOut("不要替换 @沈括君", picked); got != "不要替换 @沈括君" {
-		t.Fatalf("SpelledOut boundary = %q", got)
-	}
-	if TypedMentionTrigger("a@b.com", 3) != nil {
-		t.Fatalf("email should not trigger mention")
-	}
-	if m := TypedMentionTrigger("你好@周", 4); m == nil || m.Start != 2 || m.Query != "周" {
-		t.Fatalf("mention trigger = %+v", m)
-	}
-	if h := TypedHashRefTrigger("看 #123", 6); h == nil || h.Start != 2 || h.Query != "123" {
-		t.Fatalf("hash trigger = %+v", h)
-	}
-	def := "general"
-	links := ExtractLinkedMessages(
-		"see /chat?m=5 and https://local.vv/chat/11111111-1111-1111-1111-111111111111?m=9 and /chat?m=5",
-		[]string{"11111111-1111-1111-1111-111111111111"},
-		&def,
-		"local.vv",
-	)
-	if len(links) != 2 || links[0].Channel != "general" || links[0].Number != 5 || links[1].Number != 9 {
-		t.Fatalf("ExtractLinkedMessages = %+v", links)
-	}
-
-	// Issue model.
+func TestIssueModelHierarchyAndTimeline(t *testing.T) {
 	a := protocol.NewIssue("a", 1, "Parent", 1)
 	b := protocol.NewIssue("b", 2, "Child", 2)
 	pa := "a"
@@ -832,29 +764,5 @@ func TestChannelModelIssueModelGitHubPRRepoAndQR(t *testing.T) {
 	}, "resize-start", 10)
 	if dragged.StartMs != 12*int64(protocol.DayMs) || dragged.DurationDays != 1 {
 		t.Fatalf("ComputeTimelineDrag mismatch: %+v", dragged)
-	}
-
-	// GitHub / PR / Repo.
-	prRef := GitHubRefOf("https://github.com/acme/demo/pull/12/files?x=1", protocol.GitHubRefOriginDelivery)
-	if prRef == nil || prRef.Repo != "acme/demo" || prRef.Number != 12 || prRef.Url != "https://github.com/acme/demo/pull/12" {
-		t.Fatalf("GitHubRefOf mismatch: %+v", prRef)
-	}
-	ghRefs := GitHubRefsIn("见 [PR](https://github.com/acme/demo/pull/3)，以及 https://github.com/acme/demo/issues/9。")
-	if len(ghRefs) != 2 || ghRefs[0].Number != 3 || ghRefs[1].Number != 9 {
-		t.Fatalf("GitHubRefsIn mismatch: %+v", ghRefs)
-	}
-	comp := "COMPLETED"
-	if st := GitHubStateOf(protocol.GitHubRefKindIssue, "CLOSED", false, &comp); st == nil || *st != protocol.GitHubRefStateCompleted {
-		t.Fatalf("GitHubStateOf mismatch: %v", st)
-	}
-	if name, clone, ok := GitHubRepository("https://github.com/botiverse/oar/"); !ok || name != "oar" || clone != "https://github.com/botiverse/oar.git" {
-		t.Fatalf("GitHubRepository mismatch: %q %q %v", name, clone, ok)
-	}
-	if _, _, ok := GitHubRepository("https://u:secret@github.com/x/y"); ok {
-		t.Fatalf("GitHubRepository should reject credentials")
-	}
-	iss := protocol.NewIssue("i1", 1, "t", 0)
-	if GoesByPullRequest(iss, false) || !GoesByPullRequest(iss, true) || !FinishesWithPullRequest(iss) {
-		t.Fatalf("PR rule mismatch")
 	}
 }

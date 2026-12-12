@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -13,7 +12,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 )
 
@@ -32,7 +30,7 @@ func TestClockAndManualClock(t *testing.T) {
 	}
 }
 
-func TestBizErrorAndErrorClass(t *testing.T) {
+func TestErrorClass(t *testing.T) {
 	if !ErrorRateLimited.IsRetryable() || !ErrorUnavailable.IsRetryable() || ErrorInvalidInput.IsRetryable() {
 		t.Fatalf("retryability mismatch")
 	}
@@ -42,19 +40,8 @@ func TestBizErrorAndErrorClass(t *testing.T) {
 	if ErrorForbidden.HTTPStatus() != 403 || ErrorClassFromHTTPStatus(429) != ErrorRateLimited {
 		t.Fatalf("http status mapping mismatch")
 	}
-	cause := errors.New("root cause")
-	biz := WrapBizError("NOTE_REFUSED", ErrorConflict, "stale hash", cause).
-		WithRetryAfter(1200).
-		WithAttr(slog.String("note_id", "n-1"))
-	if !errors.Is(biz, cause) {
-		t.Fatalf("Unwrap did not preserve cause")
-	}
-	if ClassifyError(biz) != ErrorConflict {
-		t.Fatalf("ClassifyError mismatch")
-	}
-	wire := biz.ToWire()
-	if wire.Code != "NOTE_REFUSED" || wire.Class != ErrorConflict || wire.RetryAfterMS != 1200 {
-		t.Fatalf("unexpected wire error: %+v", wire)
+	if ErrorClassFromOS(os.ErrNotExist) != ErrorNotFound || ErrorClassFromOS(os.ErrPermission) != ErrorForbidden {
+		t.Fatalf("os error class mapping mismatch")
 	}
 }
 
@@ -106,89 +93,50 @@ func TestSecretAndRedactor(t *testing.T) {
 	}
 }
 
-func TestTaskGroupPanicRecoveryAndLifecycleOrder(t *testing.T) {
+func TestTaskGroupPanicRecoveryAndWake(t *testing.T) {
 	var panicCaught atomic.Bool
-	kit, _ := NewFakeKit(1_700_000_000_000)
-	kit.Tasks.SetPanicHandler(func(name string, recovered any, _ []byte) {
+	tasks := NewTaskGroup(context.Background())
+	tasks.SetPanicHandler(func(name string, recovered any, _ []byte) {
 		if name == "boom" && recovered == "kaboom" {
 			panicCaught.Store(true)
 		}
 	})
 
-	kit.Tasks.Go("boom", func(_ context.Context) {
+	tasks.Go("boom", func(_ context.Context) {
 		panic("kaboom")
 	})
 
-	var mu sync.Mutex
-	var order []string
-	record := func(s string) {
-		mu.Lock()
-		order = append(order, s)
-		mu.Unlock()
-	}
-
-	kit.Lifecycle.OnShutdown(PhasePersistence, "db", func(_ context.Context) { record("persistence") })
-	kit.Lifecycle.OnShutdown(PhaseRuntime, "rt", func(_ context.Context) { record("runtime") })
-	kit.Lifecycle.OnShutdown(PhaseModules, "mod", func(_ context.Context) {
-		runtime.Gosched()
-		record("modules")
-	})
-
+	var workerDone atomic.Bool
 	started := make(chan struct{})
-	kit.Tasks.Go("worker", func(ctx context.Context) {
+	tasks.Go("worker", func(ctx context.Context) {
 		close(started)
 		<-ctx.Done()
-		record("tasks")
+		workerDone.Store(true)
 	})
 	<-started
 
 	// Test wake notifications.
-	wakeCh, unsub := kit.Tasks.SubscribeWake()
+	wakeCh, unsub := tasks.SubscribeWake()
 	defer unsub()
-	if seq := kit.Tasks.NotifyWake(); seq != 1 {
+	if seq := tasks.NotifyWake(); seq != 1 {
 		t.Fatalf("expected wake seq 1, got %d", seq)
 	}
 	if got := <-wakeCh; got != 1 {
 		t.Fatalf("expected wake channel 1, got %d", got)
 	}
 
-	ok := kit.Close(2 * time.Second)
-	if !ok {
+	if !tasks.Shutdown(2 * time.Second) {
 		t.Fatalf("expected clean shutdown")
 	}
 	if !panicCaught.Load() {
 		t.Fatalf("expected panic handler to fire")
 	}
-	want := "modules,tasks,runtime,persistence"
-	if got := strings.Join(order, ","); got != want {
-		t.Fatalf("shutdown order mismatch: got %q, want %q", got, want)
+	if !workerDone.Load() {
+		t.Fatalf("expected worker to finish on shutdown")
 	}
 }
 
-type orderPlacedEvent struct{ id int }
-
-func (orderPlacedEvent) EventName() string { return "order.placed" }
-
-func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
-	bus := NewEventBus()
-	var mu sync.Mutex
-	var seen []int
-	ListenSync(bus, "audit", func(ev orderPlacedEvent) {
-		mu.Lock()
-		seen = append(seen, ev.id)
-		mu.Unlock()
-	})
-	Dispatch(context.Background(), bus, orderPlacedEvent{id: 7})
-
-	tg := NewTaskGroup(context.Background())
-	Emit(bus, tg, orderPlacedEvent{id: 42})
-	if !tg.Shutdown(time.Second) {
-		t.Fatalf("taskgroup did not drain")
-	}
-	if len(seen) != 2 || seen[0] != 7 || seen[1] != 42 {
-		t.Fatalf("unexpected events seen: %v", seen)
-	}
-
+func TestKeyLock(t *testing.T) {
 	// KeyLock serialization & reclamation.
 	kl := NewKeyLock[string]()
 	var active, maxActive atomic.Int32
@@ -234,32 +182,6 @@ func TestEventBusAndKeyLockAndSingleFlight(t *testing.T) {
 	if !kl.IsEmpty() {
 		t.Fatalf("KeyLock leaked after cancelled waiter: %d", kl.Len())
 	}
-
-	// SingleFlight deduplication (deterministic via testing/synctest).
-	synctest.Test(t, func(t *testing.T) {
-		sf := NewSingleFlight[string, int]()
-		var runs atomic.Int32
-		gate := make(chan struct{})
-		var sfWG sync.WaitGroup
-		for range 4 {
-			sfWG.Go(func() {
-				val, err, _ := sf.Do("k", func() (int, error) {
-					runs.Add(1)
-					<-gate
-					return 99, nil
-				})
-				if err != nil || val != 99 {
-					t.Errorf("unexpected sf result: %d, %v", val, err)
-				}
-			})
-		}
-		synctest.Wait()
-		close(gate)
-		sfWG.Wait()
-		if runs.Load() != 1 {
-			t.Fatalf("expected singleflight to run once, ran %d times", runs.Load())
-		}
-	})
 }
 
 func TestRetryPolicy(t *testing.T) {

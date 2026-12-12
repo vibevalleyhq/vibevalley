@@ -42,24 +42,6 @@ type ConnectorOutgoingRow struct {
 	Meta    *string
 }
 
-type DeliveryStatus string
-
-const (
-	DeliveryStatusPending   DeliveryStatus = "pending"
-	DeliveryStatusDelivered DeliveryStatus = "delivered"
-	DeliveryStatusWithdrawn DeliveryStatus = "withdrawn"
-	DeliveryStatusFailed    DeliveryStatus = "failed"
-)
-
-func ParseDeliveryStatus(s string) (DeliveryStatus, bool) {
-	switch DeliveryStatus(s) {
-	case DeliveryStatusPending, DeliveryStatusDelivered, DeliveryStatusWithdrawn, DeliveryStatusFailed:
-		return DeliveryStatus(s), true
-	default:
-		return "", false
-	}
-}
-
 type ChannelRow struct {
 	ID          string
 	Type        protocol.ChannelType
@@ -154,19 +136,6 @@ type MsgRow struct {
 	SenderAgent *string
 }
 
-type DeliveryRow struct {
-	ID        int64
-	MessageID string
-	ChannelID string
-	Recipient protocol.ParticipantId
-	Reason    string
-	Wakes     bool
-	HeldBy    *string
-	Status    DeliveryStatus
-	CreatedAt int64
-	SettledAt *int64
-}
-
 type PlacedRow struct {
 	Row         MsgRow
 	ChannelType protocol.ChannelType
@@ -211,16 +180,6 @@ type NewMessage struct {
 	At          int64
 	Revision    int64
 	ReplyNumber *int64
-}
-
-type NewDelivery struct {
-	MessageID string
-	ChannelID string
-	Recipient protocol.ParticipantId
-	Reason    string
-	Wakes     bool
-	HeldBy    *string
-	At        int64
 }
 
 // MediaInputQuota aggregates total bytes and entries currently stored in `media_input`.

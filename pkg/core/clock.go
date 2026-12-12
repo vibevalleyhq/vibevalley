@@ -1,6 +1,6 @@
 // Package core provides domain-agnostic application kernel and system primitives:
-// Clock/ManualClock, BizError/ErrorClass, Secret[T] & Redactor, TaskGroup, Lifecycle/Application,
-// EventBus, KeyLock[K], SingleFlight[K,V], RetryPolicy, atomic FS, bounded Process, and Git helpers.
+// Clock/ManualClock, ErrorClass, Secret[T] & Redactor, TaskGroup, KeyLock[K],
+// RetryPolicy, atomic FS, bounded Process, and Git helpers.
 package core
 
 import (
