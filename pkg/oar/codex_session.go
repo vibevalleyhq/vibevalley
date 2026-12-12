@@ -34,19 +34,64 @@ type codexEarlyNotification struct {
 }
 
 type codexSessionState struct {
-	core         *SessionCore
-	projMu       sync.Mutex
-	projector    *CodexProjector
-	threadID     string
-	titleMu      sync.Mutex
-	sessionTitle *string
-	turnMu       sync.Mutex
-	turnID       *string
-	abortWanted  atomic.Bool
-	approvals    *core.PendingTable[codexPendingApproval]
-	cwd          string
-	outputSchema json.RawMessage
-	effort       *string
+	core               *SessionCore
+	projMu             sync.Mutex
+	projector          *CodexProjector
+	threadID           string
+	titleMu            sync.Mutex
+	sessionTitle       *string
+	turnMu             sync.Mutex
+	turnID             *string
+	abortWanted        atomic.Bool
+	approvals          *core.PendingTable[codexPendingApproval]
+	cwd                string
+	outputSchema       json.RawMessage
+	cfgMu              sync.Mutex
+	model              *string
+	effort             *string
+	permissionOverride *PermissionMode
+}
+
+type codexSandboxPolicy struct {
+	Type string `json:"type"`
+}
+
+type codexTurnStartWire struct {
+	ThreadID       string              `json:"threadId"`
+	Input          []json.RawMessage   `json:"input"`
+	Model          *string             `json:"model,omitempty"`
+	Effort         *string             `json:"effort,omitempty"`
+	ApprovalPolicy *string             `json:"approvalPolicy,omitempty"`
+	SandboxPolicy  *codexSandboxPolicy `json:"sandboxPolicy,omitempty"`
+	OutputSchema   json.RawMessage     `json:"outputSchema,omitempty"`
+}
+
+func (s *codexSessionState) buildTurnStartWire(input []json.RawMessage) codexTurnStartWire {
+	s.cfgMu.Lock()
+	curModel := copyStringPtr(s.model)
+	curEffort := copyStringPtr(s.effort)
+	var curPerm *PermissionMode
+	if s.permissionOverride != nil {
+		pm := *s.permissionOverride
+		curPerm = &pm
+	}
+	s.cfgMu.Unlock()
+
+	params := codexTurnStartWire{
+		ThreadID: s.threadID,
+		Input:    input,
+		Model:    curModel,
+		Effort:   curEffort,
+	}
+	if curPerm != nil {
+		approval, sandboxType := CodexTurnPolicy(*curPerm)
+		params.ApprovalPolicy = &approval
+		params.SandboxPolicy = &codexSandboxPolicy{Type: sandboxType}
+	}
+	if len(bytes.TrimSpace(s.outputSchema)) > 0 && !bytes.Equal(bytes.TrimSpace(s.outputSchema), []byte("null")) {
+		params.OutputSchema = s.outputSchema
+	}
+	return params
 }
 
 type codexShared struct {
@@ -445,19 +490,7 @@ func (d *codexDriver) StartTurn(_ context.Context, content []ContentBlock) error
 	if err != nil {
 		return err
 	}
-	params := struct {
-		ThreadID     string            `json:"threadId"`
-		Input        []json.RawMessage `json:"input"`
-		Effort       *string           `json:"effort,omitempty"`
-		OutputSchema json.RawMessage   `json:"outputSchema,omitempty"`
-	}{
-		ThreadID: sess.threadID,
-		Input:    input,
-		Effort:   sess.effort,
-	}
-	if len(bytes.TrimSpace(sess.outputSchema)) > 0 && !bytes.Equal(bytes.TrimSpace(sess.outputSchema), []byte("null")) {
-		params.OutputSchema = sess.outputSchema
-	}
+	params := sess.buildTurnStartWire(input)
 	ch, cleanup, err := d.shared.sendRequest("turn/start", params)
 	if err != nil {
 		return err
@@ -547,6 +580,26 @@ func (d *codexDriver) Compact(ctx context.Context) error {
 		ThreadID string `json:"threadId"`
 	}{ThreadID: d.sess().threadID})
 	return err
+}
+
+func (d *codexDriver) SetConfig(_ context.Context, model *string, effort *string, permissionMode *PermissionMode) error {
+	sess := d.sess()
+	if sess == nil {
+		return IoError("codex session is not initialized")
+	}
+	sess.cfgMu.Lock()
+	if model != nil {
+		sess.model = trimNonEmptyPtr(model)
+	}
+	if effort != nil {
+		sess.effort = trimNonEmptyPtr(effort)
+	}
+	if permissionMode != nil {
+		pm := *permissionMode
+		sess.permissionOverride = &pm
+	}
+	sess.cfgMu.Unlock()
+	return nil
 }
 
 func (d *codexDriver) Dispose(ctx context.Context) {
