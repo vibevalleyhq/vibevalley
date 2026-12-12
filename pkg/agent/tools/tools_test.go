@@ -4,9 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,6 +21,7 @@ import (
 
 	"vibevalley.dev/vibevalley/pkg/agent/ai"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 //go:fix inline
@@ -684,12 +685,12 @@ func TestSSRFGuard(t *testing.T) {
 		"fe80::1",
 	}
 	for _, raw := range forbiddenIPs {
-		ip := net.ParseIP(raw)
-		if !IsForbiddenIP(ip) {
+		ip := netip.MustParseAddr(raw)
+		if !kitnet.IsForbiddenIP(ip) {
 			t.Errorf("IsForbiddenIP(%s) = false, want true", raw)
 		}
 	}
-	if IsForbiddenIP(net.ParseIP("1.1.1.1")) {
+	if kitnet.IsForbiddenIP(netip.MustParseAddr("1.1.1.1")) {
 		t.Errorf("IsForbiddenIP(1.1.1.1) = true, want false")
 	}
 
@@ -712,7 +713,7 @@ func TestSSRFGuard(t *testing.T) {
 	fetcher := NewWebFetchTool()
 	for _, rawURL := range blockedURLs {
 		parsed, err := url.Parse(rawURL)
-		if err == nil && IsPublicHTTPS(parsed) {
+		if err == nil && kitnet.IsPublicHTTPS(parsed) {
 			t.Errorf("IsPublicHTTPS(%q) = true, want false", rawURL)
 		}
 		_, fetchErr := fetcher.FetchDocument(context.Background(), rawURL)
@@ -722,7 +723,7 @@ func TestSSRFGuard(t *testing.T) {
 	}
 
 	okParsed, _ := url.Parse("https://example.com/docs")
-	if !IsPublicHTTPS(okParsed) {
+	if !kitnet.IsPublicHTTPS(okParsed) {
 		t.Errorf("IsPublicHTTPS(https://example.com/docs) = false, want true")
 	}
 

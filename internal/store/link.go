@@ -2,106 +2,21 @@ package store
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 	"strings"
 
+	domaincore "vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	sqlitegen "vibevalley.dev/vibevalley/internal/store/sqlite/generated"
 	"vibevalley.dev/vibevalley/pkg/db"
 )
 
-// CanonicalLink enforces subject-object direction locks, symmetric ordering, and agent governance
-// for `entity_link` rows.
-type CanonicalLink struct {
-	Source    protocol.EntityRef
-	Kind      protocol.RelationKind
-	Target    protocol.EntityRef
-	Origin    protocol.LinkOrigin
-	Reason    *string
-	CreatedBy string
-	CreatedAt int64
-}
-
-// NormalizeEntityPair returns (min(a, b), max(a, b)) lexicographically by (kind, id).
-func NormalizeEntityPair(a, b protocol.EntityRef) (protocol.EntityRef, protocol.EntityRef) {
-	if string(a.Kind) < string(b.Kind) || (a.Kind == b.Kind && a.ID <= b.ID) {
-		return a, b
+func newStoreCanonicalLink(source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (domaincore.CanonicalLink, error) {
+	link, err := domaincore.NewCanonicalLink(source, kind, target, origin, reason, createdBy, createdAt)
+	if err != nil {
+		return domaincore.CanonicalLink{}, errRefused(err.Error())
 	}
-	return b, a
-}
-
-func validateLinkDirection(source protocol.EntityKind, kind protocol.RelationKind, target protocol.EntityKind) error {
-	var ok bool
-	switch kind {
-	case protocol.RelationKindPrimaryThread:
-		ok = source == protocol.EntityKindIssue && target == protocol.EntityKindChannel
-	case protocol.RelationKindDiscusses:
-		ok = source == protocol.EntityKindChannel && target == protocol.EntityKindIssue
-	case protocol.RelationKindMentions:
-		ok = source == protocol.EntityKindMessage
-	case protocol.RelationKindPrimaryProject, protocol.RelationKindInProject:
-		ok = (source == protocol.EntityKindIssue || source == protocol.EntityKindChannel || source == protocol.EntityKindNote) &&
-			target == protocol.EntityKindProject
-	case protocol.RelationKindDuplicate:
-		ok = source == protocol.EntityKindIssue && target == protocol.EntityKindIssue
-	case protocol.RelationKindRelated:
-		ok = true
-	case protocol.RelationKindLink, protocol.RelationKindEmbed:
-		ok = source == protocol.EntityKindNote || source == protocol.EntityKindIssue ||
-			source == protocol.EntityKindChannel || source == protocol.EntityKindMessage
-	}
-	if !ok {
-		return errRefused(fmt.Sprintf("invalid relation direction %s --[%s]--> %s", source, kind, target))
-	}
-	return nil
-}
-
-// NewCanonicalLink validates direction, self-links, agent governance, and symmetric canonicalization.
-func NewCanonicalLink(source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
-	srcID := strings.TrimSpace(source.ID)
-	if srcID == "" {
-		return CanonicalLink{}, errRefused(fmt.Sprintf("source %s id must not be empty", source.Kind))
-	}
-	dstID := strings.TrimSpace(target.ID)
-	if dstID == "" {
-		return CanonicalLink{}, errRefused(fmt.Sprintf("target %s id must not be empty", target.Kind))
-	}
-	src := protocol.EntityRef{Kind: source.Kind, ID: srcID}
-	dst := protocol.EntityRef{Kind: target.Kind, ID: dstID}
-	if src.Kind == dst.Kind && src.ID == dst.ID {
-		return CanonicalLink{}, errRefused(fmt.Sprintf("entity cannot link to itself (%s:%s)", src.Kind, src.ID))
-	}
-	if err := validateLinkDirection(src.Kind, kind, dst.Kind); err != nil {
-		return CanonicalLink{}, err
-	}
-	if kind.IsSymmetric() {
-		src, dst = NormalizeEntityPair(src, dst)
-	}
-	var cleanedReason *string
-	if reason != nil {
-		t := strings.TrimSpace(*reason)
-		if t != "" {
-			cleanedReason = &t
-		}
-	}
-	if origin == protocol.LinkOriginAgent {
-		if kind.IsSystemSlot() {
-			return CanonicalLink{}, errRefused(fmt.Sprintf("agent discovery cannot bind internal slot relation %s", kind))
-		}
-		if cleanedReason == nil {
-			return CanonicalLink{}, errRefused(fmt.Sprintf("agent-discovered %s link requires a non-empty reason", kind))
-		}
-	}
-	return CanonicalLink{
-		Source:    src,
-		Kind:      kind,
-		Target:    dst,
-		Origin:    origin,
-		Reason:    cleanedReason,
-		CreatedBy: createdBy,
-		CreatedAt: createdAt,
-	}, nil
+	return link, nil
 }
 
 func syntheticLinkID(sourceKind, sourceID, kind, targetKind, targetID string) string {
@@ -114,7 +29,7 @@ func clearPrimarySlotExec(ctx context.Context, exec db.Executor, sourceKind, sou
 	})
 }
 
-func upsertLinkExec(ctx context.Context, exec db.Executor, link CanonicalLink) (protocol.EntityLink, error) {
+func upsertLinkExec(ctx context.Context, exec db.Executor, link domaincore.CanonicalLink) (protocol.EntityLink, error) {
 	if link.Kind.IsPrimarySlot() {
 		if err := clearPrimarySlotExec(ctx, exec, string(link.Source.Kind), link.Source.ID, string(link.Kind)); err != nil {
 			return protocol.EntityLink{}, wrapErr("entity_link.clear_primary_slot", err)
@@ -204,7 +119,7 @@ func replaceParsedLinksConn(ctx context.Context, exec db.Executor, source protoc
 		kind, targetKind, targetID string
 	}
 	seen := make(map[dedupKey]struct{}, len(links))
-	var rows []CanonicalLink
+	var rows []domaincore.CanonicalLink
 	for _, raw := range links {
 		trimmed := strings.TrimSpace(raw.ID)
 		if trimmed == "" {
@@ -221,7 +136,7 @@ func replaceParsedLinksConn(ctx context.Context, exec db.Executor, source protoc
 		if source.Kind == protocol.EntityKindMessage && relKind == protocol.RelationKindLink {
 			relKind = protocol.RelationKindMentions
 		}
-		canon, err := NewCanonicalLink(
+		canon, err := newStoreCanonicalLink(
 			source, relKind, protocol.EntityRef{Kind: raw.Kind, ID: targetID},
 			protocol.LinkOriginParsed, nil, createdBy, createdAt,
 		)
@@ -257,7 +172,7 @@ func setExplicitNoteOwner(ctx context.Context, exec db.Executor, ownerKind proto
 	if ownerID != nil {
 		oid := strings.TrimSpace(*ownerID)
 		if oid != "" {
-			if canon, err := NewCanonicalLink(
+			if canon, err := newStoreCanonicalLink(
 				protocol.EntityRef{Kind: ownerKind, ID: oid},
 				protocol.RelationKindLink,
 				protocol.EntityRef{Kind: protocol.EntityKindNote, ID: noteID},
@@ -273,7 +188,7 @@ func setExplicitNoteOwner(ctx context.Context, exec db.Executor, ownerKind proto
 }
 
 func setPrimaryThreadConn(ctx context.Context, exec db.Executor, issueID, channelID string, at int64) error {
-	canon, err := NewCanonicalLink(
+	canon, err := newStoreCanonicalLink(
 		protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: issueID},
 		protocol.RelationKindPrimaryThread,
 		protocol.EntityRef{Kind: protocol.EntityKindChannel, ID: channelID},
@@ -292,7 +207,7 @@ func syncPrimaryProjectConn(ctx context.Context, exec db.Executor, subject proto
 		trimmed = strings.TrimSpace(*project)
 	}
 	if trimmed != "" {
-		if primary, err := NewCanonicalLink(
+		if primary, err := newStoreCanonicalLink(
 			subject, protocol.RelationKindPrimaryProject,
 			protocol.EntityRef{Kind: protocol.EntityKindProject, ID: trimmed},
 			protocol.LinkOriginExplicit, nil, createdBy, at,
@@ -301,7 +216,7 @@ func syncPrimaryProjectConn(ctx context.Context, exec db.Executor, subject proto
 				return err
 			}
 		}
-		if member, err := NewCanonicalLink(
+		if member, err := newStoreCanonicalLink(
 			subject, protocol.RelationKindInProject,
 			protocol.EntityRef{Kind: protocol.EntityKindProject, ID: trimmed},
 			protocol.LinkOriginExplicit, nil, createdBy, at,
@@ -325,7 +240,7 @@ func replaceIssueRelationsConn(ctx context.Context, exec db.Executor, issueID st
 		if rel.Kind == protocol.IssueRelationKindDuplicate {
 			rk = protocol.RelationKindDuplicate
 		}
-		canon, err := NewCanonicalLink(
+		canon, err := newStoreCanonicalLink(
 			protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: issueID},
 			rk,
 			protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: rel.Issue},
@@ -350,7 +265,7 @@ func newEntityLinkService(d *Database) *EntityLinkService {
 	return &EntityLinkService{db: d}
 }
 
-func (s *EntityLinkService) Upsert(ctx context.Context, link CanonicalLink) (protocol.EntityLink, error) {
+func (s *EntityLinkService) Upsert(ctx context.Context, link domaincore.CanonicalLink) (protocol.EntityLink, error) {
 	res, _, err := db.RunTx(ctx, s.db.Pool(), func(tx *db.Tx) (protocol.EntityLink, error) {
 		return upsertLinkExec(ctx, tx, link)
 	})
@@ -360,7 +275,7 @@ func (s *EntityLinkService) Upsert(ctx context.Context, link CanonicalLink) (pro
 func (s *EntityLinkService) Delete(ctx context.Context, source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef) error {
 	src, dst := source, target
 	if kind.IsSymmetric() {
-		src, dst = NormalizeEntityPair(src, dst)
+		src, dst = domaincore.NormalizeEntityPair(src, dst)
 	}
 	err := sqliteQ(s.db.writer()).LinkDelete(ctx, sqlitegen.LinkDeleteParams{
 		SourceKind: string(src.Kind), SourceID: src.ID,

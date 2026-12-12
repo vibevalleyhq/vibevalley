@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitnet "vibevalley.dev/vibevalley/pkg/net"
 )
 
 func makeTestPNG(t *testing.T, w, h int) []byte {
@@ -103,27 +104,27 @@ func TestSSRFGuardRejectsPrivateAndRFC2544(t *testing.T) {
 	}
 	for _, s := range disallowed {
 		ip := netip.MustParseAddr(s)
-		if !IsDisallowedIP(ip) {
+		if !kitnet.IsForbiddenIP(ip) {
 			t.Fatalf("expected IP %s to be disallowed", s)
 		}
 	}
 	allowed := []string{"1.1.1.1", "8.8.8.8", "93.184.216.34", "2606:4700:4700::1111"}
 	for _, s := range allowed {
 		ip := netip.MustParseAddr(s)
-		if IsDisallowedIP(ip) {
+		if kitnet.IsForbiddenIP(ip) {
 			t.Fatalf("expected public IP %s to be allowed", s)
 		}
 	}
-	if _, err := ValidatePublicHTTPSURL("http://example.com/a.png"); err == nil {
+	if _, err := kitnet.ValidatePublicHTTPSURL("http://example.com/a.png"); err == nil {
 		t.Fatalf("non-HTTPS URL accepted")
 	}
-	if _, err := ValidatePublicHTTPSURL("https://example.com:8443/a.png"); err == nil {
+	if _, err := kitnet.ValidatePublicHTTPSURL("https://example.com:8443/a.png"); err == nil {
 		t.Fatalf("non-443 port accepted")
 	}
-	if _, err := ValidatePublicHTTPSURL("https://user:pass@example.com/a.png"); err == nil {
+	if _, err := kitnet.ValidatePublicHTTPSURL("https://user:pass@example.com/a.png"); err == nil {
 		t.Fatalf("embedded credentials accepted")
 	}
-	if _, err := ValidatePublicHTTPSURL("https://cdn.mosi.cn/out.png"); err != nil {
+	if _, err := kitnet.ValidatePublicHTTPSURL("https://cdn.mosi.cn/out.png"); err != nil {
 		t.Fatalf("valid public HTTPS URL rejected: %v", err)
 	}
 }

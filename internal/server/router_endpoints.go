@@ -452,7 +452,7 @@ func (r *Router) registerEndpoints() {
 		return r.d.note.PreviewDelete(ctx, req.ID)
 	})
 	bindInOutErr(r, protocol.EndpointNoteTreeMove, r.d.note.TreeMove)
-	bindInOutErr(r, protocol.EndpointNoteLinkList, r.d.note.LinkList)
+	bindInOutErr(r, protocol.EndpointNoteLinkList, r.d.note.EntityLinkList)
 	bindInOutErr(r, protocol.EndpointEntityLinkList, r.d.note.EntityLinkList)
 	bindInOutErr(r, protocol.EndpointEntityLinkUpsert, r.d.note.EntityLinkUpsert)
 	bindInVoidErr(r, protocol.EndpointEntityLinkDelete, r.d.note.EntityLinkDelete)

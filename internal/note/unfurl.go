@@ -111,12 +111,7 @@ func ValidateUnfurlURL(parsed *url.URL) error {
 		}
 		return nil
 	}
-	if host == "localhost" ||
-		strings.HasSuffix(host, ".localhost") ||
-		strings.HasSuffix(host, ".local") ||
-		strings.HasSuffix(host, ".internal") ||
-		strings.HasSuffix(host, ".arpa") ||
-		host == "metadata" {
+	if kitnet.IsInternalHostname(host) {
 		return noteRefusedErr(fmt.Sprintf("blocked internal host: %s", host))
 	}
 	return nil

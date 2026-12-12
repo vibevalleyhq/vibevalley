@@ -618,9 +618,17 @@ func TestI18nLocalesAndRulesOrderKeys(t *testing.T) {
 	if err := RejectHardBlockerRelationName("blocked_by"); err == nil {
 		t.Fatalf("expected blocked_by rejection")
 	}
-	link, err := CanonicalLinkPrimaryThread("iss-1", "ch-1", "user", 100)
+	link, err := NewCanonicalLink(
+		protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: "iss-1"},
+		protocol.RelationKindPrimaryThread,
+		protocol.EntityRef{Kind: protocol.EntityKindChannel, ID: "ch-1"},
+		protocol.LinkOriginExplicit,
+		nil,
+		"user",
+		100,
+	)
 	if err != nil || link.Source.ID != "iss-1" || link.Target.ID != "ch-1" {
-		t.Fatalf("CanonicalLinkPrimaryThread failed: %+v, %v", link, err)
+		t.Fatalf("NewCanonicalLink failed: %+v, %v", link, err)
 	}
 }
 

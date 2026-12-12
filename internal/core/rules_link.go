@@ -108,7 +108,7 @@ func validateLinkDirection(source protocol.EntityKind, kind protocol.RelationKin
 	return nil
 }
 
-func CanonicalLinkFromWire(source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
+func NewCanonicalLink(source protocol.EntityRef, kind protocol.RelationKind, target protocol.EntityRef, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
 	src, err := cleanEntityRef(source, "source")
 	if err != nil {
 		return CanonicalLink{}, err
@@ -149,71 +149,4 @@ func CanonicalLinkFromWire(source protocol.EntityRef, kind protocol.RelationKind
 		CreatedBy: createdBy,
 		CreatedAt: createdAt,
 	}, nil
-}
-
-func CanonicalLinkPrimaryThread(issueId, channelId, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(
-		protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: issueId},
-		protocol.RelationKindPrimaryThread,
-		protocol.EntityRef{Kind: protocol.EntityKindChannel, ID: channelId},
-		protocol.LinkOriginExplicit, nil, createdBy, createdAt,
-	)
-}
-
-func CanonicalLinkDiscusses(channelId, issueId string, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(
-		protocol.EntityRef{Kind: protocol.EntityKindChannel, ID: channelId},
-		protocol.RelationKindDiscusses,
-		protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: issueId},
-		origin, reason, createdBy, createdAt,
-	)
-}
-
-func CanonicalLinkMentions(messageId string, target protocol.EntityRef, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(
-		protocol.EntityRef{Kind: protocol.EntityKindMessage, ID: messageId},
-		protocol.RelationKindMentions,
-		target,
-		protocol.LinkOriginParsed, nil, createdBy, createdAt,
-	)
-}
-
-func CanonicalLinkMessageEmbedNote(messageId, noteId, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(
-		protocol.EntityRef{Kind: protocol.EntityKindMessage, ID: messageId},
-		protocol.RelationKindEmbed,
-		protocol.EntityRef{Kind: protocol.EntityKindNote, ID: noteId},
-		protocol.LinkOriginParsed, nil, createdBy, createdAt,
-	)
-}
-
-func CanonicalLinkPrimaryProject(subject protocol.EntityRef, projectId, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(
-		subject,
-		protocol.RelationKindPrimaryProject,
-		protocol.EntityRef{Kind: protocol.EntityKindProject, ID: projectId},
-		protocol.LinkOriginExplicit, nil, createdBy, createdAt,
-	)
-}
-
-func CanonicalLinkInProject(subject protocol.EntityRef, projectId string, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(
-		subject,
-		protocol.RelationKindInProject,
-		protocol.EntityRef{Kind: protocol.EntityKindProject, ID: projectId},
-		origin, reason, createdBy, createdAt,
-	)
-}
-
-func CanonicalLinkDuplicateOf(dupIssueId, canonicalIssueId string, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(
-		protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: dupIssueId},
-		protocol.RelationKindDuplicate,
-		protocol.EntityRef{Kind: protocol.EntityKindIssue, ID: canonicalIssueId},
-		origin, reason, createdBy, createdAt,
-	)
-}
-
-func CanonicalLinkRelated(a, b protocol.EntityRef, origin protocol.LinkOrigin, reason *string, createdBy string, createdAt int64) (CanonicalLink, error) {
-	return CanonicalLinkFromWire(a, protocol.RelationKindRelated, b, origin, reason, createdBy, createdAt)
 }

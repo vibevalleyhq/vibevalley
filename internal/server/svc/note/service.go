@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	domaincore "vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/note"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/internal/server/actor"
@@ -194,11 +195,6 @@ func (n *Service) TreeMove(ctx context.Context, req protocol.NoteTreeMoveRequest
 
 // --- Entity Links (SQL-backed via store.SQL.Link) ---
 
-// LinkList lists outgoing links and backlinks for an entity.
-func (n *Service) LinkList(ctx context.Context, req protocol.EntityLinkListRequest) (protocol.EntityLinkListResult, *protocol.ApiError) {
-	return n.EntityLinkList(ctx, req)
-}
-
 // EntityLinkList lists outgoing and incoming canonical entity_link edges.
 func (n *Service) EntityLinkList(ctx context.Context, req protocol.EntityLinkListRequest) (protocol.EntityLinkListResult, *protocol.ApiError) {
 	res, err := n.sql.Link.ListForEntity(ctx, req)
@@ -214,15 +210,19 @@ func (n *Service) EntityLinkUpsert(ctx context.Context, req protocol.EntityLinkU
 	if req.Origin != nil && *req.Origin != "" {
 		origin = *req.Origin
 	}
-	link, err := n.sql.Link.Upsert(ctx, store.CanonicalLink{
-		Source:    req.Source,
-		Kind:      req.Kind,
-		Target:    req.Target,
-		Origin:    origin,
-		Reason:    req.Reason,
-		CreatedBy: actor.From(ctx).ParticipantString(),
-		CreatedAt: n.nowMS(),
-	})
+	canon, err := domaincore.NewCanonicalLink(
+		req.Source,
+		req.Kind,
+		req.Target,
+		origin,
+		req.Reason,
+		actor.From(ctx).ParticipantString(),
+		n.nowMS(),
+	)
+	if err != nil {
+		return protocol.EntityLink{}, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
+	}
+	link, err := n.sql.Link.Upsert(ctx, canon)
 	if err != nil {
 		return protocol.EntityLink{}, protocol.NewApiError(protocol.BizCodeInvalidInput, err.Error())
 	}

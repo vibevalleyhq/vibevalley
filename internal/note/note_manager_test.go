@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	domaincore "vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	"vibevalley.dev/vibevalley/pkg/canvas"
 	"vibevalley.dev/vibevalley/pkg/core"
@@ -936,10 +937,10 @@ func TestCollabRoomCachePinDirtyAndShrinkAndCanvasFlowchart(t *testing.T) {
 	}
 
 	// Verify CanonicalLink invariants.
-	if err := RejectHardBlockerRelationName("blocked-by"); err == nil {
+	if err := domaincore.RejectHardBlockerRelationName("blocked-by"); err == nil {
 		t.Fatalf("expected hard blocker relation rejected")
 	}
-	sym, err := NewCanonicalLink(
+	sym, err := domaincore.NewCanonicalLink(
 		protocol.EntityRef{Kind: protocol.EntityKindNote, ID: "n2"},
 		protocol.RelationKindRelated,
 		protocol.EntityRef{Kind: protocol.EntityKindNote, ID: "n1"},
