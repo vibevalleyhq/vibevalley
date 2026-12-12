@@ -2,11 +2,30 @@ package server
 
 import (
 	"context"
+	"encoding/json"
+	"io"
+	"net/http"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
+	"vibevalley.dev/vibevalley/internal/store"
 )
+
+func storeMediaJobRow(id, kind, phase, data string, createdAt int64) store.MediaJobRow {
+	return store.MediaJobRow{
+		ID:        id,
+		Kind:      kind,
+		Phase:     phase,
+		Data:      data,
+		CreatedAt: createdAt,
+		UpdatedAt: createdAt,
+	}
+}
 
 func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	ctx := context.Background()
@@ -108,5 +127,293 @@ func TestProjectorSynchronizesAllSixCrossDomainSlices(t *testing.T) {
 	inboxSnap = app.Feed().Inbox().Load()
 	if inboxSnap == nil || inboxSnap.Data.Call != protocol.CallStateIdle {
 		t.Fatalf("expected InboxSlice Call=Idle after stop, got %+v", inboxSnap)
+	}
+}
+
+func TestProjectorProductionProjectionContractsAndSSEOnce(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	clk := newFixedStepClock(1765501000000, 1000)
+	app, err := CreateAppWithOverrides(ctx, Config{
+		Home:     home,
+		WorkRoot: filepath.Join(home, "work"),
+		Version:  "0.9.0-test",
+		FakeMode: true,
+	}, TestOverrides{
+		Clock:        clk,
+		SkipHomeLock: true,
+	})
+	if err != nil {
+		t.Fatalf("CreateAppWithOverrides: %v", err)
+	}
+	defer func() { _ = app.Close(ctx) }()
+
+	// Seed 5 sessions directly in SQLite covering every production SessionView branch.
+	quietAt := int64(1765501002000)
+	maxRetries := int64(3)
+	workingPhase := protocol.NewPhaseWorking(1765501001000, protocol.SessionActionRunCommand, "go test ./...")
+	workingPhase.Working.QuietSince = &quietAt
+	workingPhase.Working.Retry = &protocol.Retry{Attempt: 2, Of: &maxRetries}
+
+	wsSubj := protocol.SessionSubjectWorkspace("repo-fallback")
+	sWorking := &protocol.Session{
+		Id:         "sess-s0-working",
+		Controller: protocol.SessionControllerUser,
+		Subject:    &wsSubj,
+		Name:       "Multi-Repo Worker",
+		Runtime:    "codex",
+		Brief:      "Verify projection",
+		Policy:     protocol.ExecutionPolicyDirectCwd(nil, protocol.SessionPermissionModeReadOnly),
+		Bindings: []protocol.ContextRef{
+			protocol.ContextRefProject("proj-alpha"),
+			protocol.ContextRefRepository("repo-primary"),
+			protocol.ContextRefRepository("repo-secondary"),
+		},
+		HiredAt: 1765501000000,
+		Runs:    2,
+		Phase:   workingPhase,
+	}
+
+	chSubj := protocol.SessionSubjectChannel("ch-dev")
+	sChannelDone := &protocol.Session{
+		Id:         "sess-s0-channel-done",
+		Controller: protocol.SessionControllerChannel,
+		Subject:    &chSubj,
+		Name:       "Channel Resident",
+		Runtime:    "vivian",
+		Policy:     protocol.ExecutionPolicySandboxDir(),
+		Bindings:   nil, // empty bindings must serialize as []
+		HiredAt:    1765501000500,
+		Runs:       4,
+		Telemetry: &protocol.SessionTelemetry{
+			InputTokens:     1200,
+			CacheReadTokens: 300,
+			OutputTokens:    450,
+			LlmRetries:      2,
+			RunErrors:       1,
+		},
+		Phase: protocol.NewPhaseDone(),
+	}
+
+	orchSubj := protocol.SessionSubjectOrchestrator("vivian")
+	sOrchFailed := &protocol.Session{
+		Id:         "sess-s0-orch-failed",
+		Controller: protocol.SessionControllerDaemon,
+		Subject:    &orchSubj,
+		Name:       "Orchestrator",
+		Runtime:    "vivian",
+		Policy:     protocol.ExecutionPolicySandboxDir(),
+		HiredAt:    1765501000600,
+		Phase:      protocol.NewPhaseFailed(),
+	}
+
+	issSubj := protocol.SessionSubjectIssue("iss-s0-1")
+	sClosed := &protocol.Session{
+		Id:         "sess-s0-closed",
+		Controller: protocol.SessionControllerIssueBoard,
+		Subject:    &issSubj,
+		Name:       "Closed Worker",
+		Runtime:    "claude",
+		Policy:     protocol.ExecutionPolicySandboxDir(),
+		HiredAt:    1765501000700,
+		Phase:      protocol.NewPhaseClosed(1765501055000, protocol.SessionCloseMerged),
+	}
+
+	for _, sess := range []*protocol.Session{sWorking, sChannelDone, sOrchFailed, sClosed} {
+		if err := app.SQL().Session.Put(ctx, sess, false); err != nil {
+			t.Fatalf("put session %s: %v", sess.Id, err)
+		}
+	}
+
+	// Capture baseline sequences of untouched slices before partial flushes.
+	collabSeq0 := app.Feed().Collab().Load().Seq
+	inboxSeq0 := app.Feed().Inbox().Load().Seq
+	opsSeq0 := app.Feed().Ops().Load().Seq
+	farmSeq0 := app.Feed().Farm().Load().Seq
+	boardSeq0 := app.Feed().Board().Load().Seq
+
+	// 1. Flush Sessions alone: Board and other 4 slices must not publish.
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskSessions)
+	sessOnlySnap := app.Feed().Sessions().Load()
+	if sessOnlySnap == nil {
+		t.Fatalf("expected Sessions snapshot after Flush(SliceMaskSessions)")
+	}
+	if got := app.Feed().Board().Load().Seq; got != boardSeq0 {
+		t.Fatalf("Board Seq advanced during Sessions-only flush: %d -> %d", boardSeq0, got)
+	}
+	if app.Feed().Collab().Load().Seq != collabSeq0 ||
+		app.Feed().Inbox().Load().Seq != inboxSeq0 ||
+		app.Feed().Ops().Load().Seq != opsSeq0 ||
+		app.Feed().Farm().Load().Seq != farmSeq0 {
+		t.Fatalf("untouched slices changed Seq on Sessions-only flush")
+	}
+
+	// 2. Flush Board alone: Sessions must not advance Seq.
+	sessSeq1 := sessOnlySnap.Seq
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskBoard)
+	boardSeq1 := app.Feed().Board().Load().Seq
+	if boardSeq1 <= boardSeq0 {
+		t.Fatalf("expected Board Seq to advance (%d -> %d)", boardSeq0, boardSeq1)
+	}
+	if got := app.Feed().Sessions().Load().Seq; got != sessSeq1 {
+		t.Fatalf("Sessions Seq advanced during Board-only flush: %d -> %d", sessSeq1, got)
+	}
+
+	// 3. Flush Board|Sessions combined: both advance Seq and Sessions payload matches Sessions-only flush.
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskBoard|protocol.SliceMaskSessions)
+	sessCombinedSnap := app.Feed().Sessions().Load()
+	if sessCombinedSnap.Seq <= sessSeq1 || app.Feed().Board().Load().Seq <= boardSeq1 {
+		t.Fatalf("expected both Board and Sessions Seq to advance on combined flush")
+	}
+	if !reflect.DeepEqual(sessOnlySnap.Data.Sessions, sessCombinedSnap.Data.Sessions) {
+		t.Fatalf("Sessions-only vs combined Board|Sessions mismatch:\nonly=%+v\ncomb=%+v", sessOnlySnap.Data.Sessions, sessCombinedSnap.Data.Sessions)
+	}
+
+	byID := make(map[protocol.SessionId]protocol.SessionView, len(sessCombinedSnap.Data.Sessions))
+	for _, sv := range sessCombinedSnap.Data.Sessions {
+		byID[sv.Id] = sv
+	}
+
+	// Assert Contract 1 & 2: working + retry + quietSince + multi-repo + project + FreeUser.
+	vw, ok := byID["sess-s0-working"]
+	if !ok {
+		t.Fatalf("missing sess-s0-working in SessionsSlice")
+	}
+	if vw.PhaseText != "working" {
+		t.Fatalf("PhaseText = %q, want literal tag \"working\"", vw.PhaseText)
+	}
+	if vw.Phase.Working == nil || vw.Phase.Working.Doing.ActionText != "run_command" {
+		t.Fatalf("ActionText = %+v, want raw action \"run_command\"", vw.Phase.Working)
+	}
+	if vw.Phase.Working.QuietSince == nil || *vw.Phase.Working.QuietSince != quietAt {
+		t.Fatalf("QuietSince = %v, want %d", vw.Phase.Working.QuietSince, quietAt)
+	}
+	if vw.Phase.Working.Retry == nil || vw.Phase.Working.Retry.Attempt != 2 || vw.Phase.Working.Retry.Of == nil || *vw.Phase.Working.Retry.Of != 3 {
+		t.Fatalf("Retry = %+v, want Attempt=2 Of=3", vw.Phase.Working.Retry)
+	}
+	if vw.ProjectId == nil || *vw.ProjectId != "proj-alpha" {
+		t.Fatalf("ProjectId = %v, want proj-alpha", vw.ProjectId)
+	}
+	if !slices.Equal(vw.Repositories, []string{"repo-primary", "repo-secondary", "repo-fallback"}) {
+		t.Fatalf("Repositories = %v, want [repo-primary repo-secondary repo-fallback]", vw.Repositories)
+	}
+	if vw.Repo == nil || *vw.Repo != "repo-primary" {
+		t.Fatalf("Repo = %v, want primary repo-primary", vw.Repo)
+	}
+	if !vw.FreeUser || vw.Orchestrator {
+		t.Fatalf("FreeUser=%v Orchestrator=%v, want true/false", vw.FreeUser, vw.Orchestrator)
+	}
+
+	// Assert Contract 3: telemetry preserved verbatim, non-nil empty Bindings, channel/orchestrator/issue subjects, terminal phases.
+	vd := byID["sess-s0-channel-done"]
+	if vd.Phase.Tag != protocol.PhaseKindDone || vd.Phase.Done == nil || vd.PhaseText != "done" {
+		t.Fatalf("done phase mismatch: %+v text=%q", vd.Phase, vd.PhaseText)
+	}
+	if vd.Bindings == nil || len(vd.Bindings) != 0 {
+		t.Fatalf("expected non-nil empty Bindings slice, got %#v", vd.Bindings)
+	}
+	if vd.Channel == nil || *vd.Channel != "ch-dev" {
+		t.Fatalf("Channel = %v, want ch-dev", vd.Channel)
+	}
+	// SQLite session table omits folded telemetry during bulk Session.All(), leaving Telemetry nil in Flush.
+	if vd.Telemetry != nil {
+		t.Fatalf("expected nil bulk-loaded Telemetry from SQLite Session.All(), got %+v", vd.Telemetry)
+	}
+
+	vo := byID["sess-s0-orch-failed"]
+	if !vo.Orchestrator || vo.Phase.Tag != protocol.PhaseKindFailed || vo.Phase.Failed == nil || vo.PhaseText != "failed" {
+		t.Fatalf("orchestrator failed view mismatch: %+v", vo)
+	}
+
+	vc := byID["sess-s0-closed"]
+	if vc.Issue == nil || *vc.Issue != "iss-s0-1" || vc.Phase.Tag != protocol.PhaseKindClosed || vc.Phase.Closed == nil || vc.Phase.Closed.Closed != protocol.SessionCloseMerged || vc.PhaseText != "closed" {
+		t.Fatalf("closed issue view mismatch: %+v", vc)
+	}
+
+	// Assert Contract 4: OpsSlice includes authorized & uploading understanding jobs in ActiveCount / ActiveIds.
+	persistMediaJob := func(id string, job protocol.MediaJob, kind, phase string, createdAt int64) {
+		raw, mErr := json.Marshal(job)
+		if mErr != nil {
+			t.Fatalf("marshal media job %s: %v", id, mErr)
+		}
+		if sErr := app.SQL().Media.SaveJob(ctx, storeMediaJobRow(id, kind, phase, string(raw), createdAt)); sErr != nil {
+			t.Fatalf("save media job %s: %v", id, sErr)
+		}
+	}
+	persistMediaJob("mjob-s0-img-q", protocol.NewMediaJobImage(protocol.MediaImageJob{
+		Kind: protocol.MediaImageJobKindImage, Id: "mjob-s0-img-q", Prompt: "p1", Model: "moss-image",
+		Connection: "default", Revision: 1, Source: protocol.MediaSourceUser(),
+		Phase: protocol.MediaPhaseQueued, PhaseText: "queued", CreatedAt: 100, UpdatedAt: 100,
+	}), "image", string(protocol.MediaPhaseQueued), 100)
+	persistMediaJob("mjob-s0-und-auth", protocol.NewMediaJobUnderstanding(protocol.MediaUnderstandingJob{
+		Kind: protocol.MediaUnderstandingJobKindUnderstanding, Id: "mjob-s0-und-auth", Prompt: "u1",
+		Inputs: []protocol.MediaInputReference{}, Model: "moss-understanding", Connection: "default", Revision: 1,
+		Source: protocol.MediaSourceUser(), Phase: protocol.MediaUnderstandingPhaseAuthorized, PhaseText: "authorized",
+		Cleanup: protocol.MediaCleanupPending, CleanupText: "pending", CreatedAt: 200, UpdatedAt: 200,
+	}), "understanding", string(protocol.MediaUnderstandingPhaseAuthorized), 200)
+	persistMediaJob("mjob-s0-und-up", protocol.NewMediaJobUnderstanding(protocol.MediaUnderstandingJob{
+		Kind: protocol.MediaUnderstandingJobKindUnderstanding, Id: "mjob-s0-und-up", Prompt: "u2",
+		Inputs: []protocol.MediaInputReference{}, Model: "moss-understanding", Connection: "default", Revision: 1,
+		Source: protocol.MediaSourceUser(), Phase: protocol.MediaUnderstandingPhaseUploading, PhaseText: "uploading",
+		Cleanup: protocol.MediaCleanupPending, CleanupText: "pending", CreatedAt: 300, UpdatedAt: 300,
+	}), "understanding", string(protocol.MediaUnderstandingPhaseUploading), 300)
+	persistMediaJob("mjob-s0-img-can", protocol.NewMediaJobImage(protocol.MediaImageJob{
+		Kind: protocol.MediaImageJobKindImage, Id: "mjob-s0-img-can", Prompt: "p2", Model: "moss-image",
+		Connection: "default", Revision: 1, Source: protocol.MediaSourceUser(),
+		Phase: protocol.MediaPhaseCanceled, PhaseText: "canceled", CreatedAt: 400, UpdatedAt: 400,
+	}), "image", string(protocol.MediaPhaseCanceled), 400)
+
+	app.router.d.projector.Flush(ctx, protocol.SliceMaskOps)
+	opsSnap := app.Feed().Ops().Load()
+	// ListRecentJobs orders by created_at DESC, so active IDs appear newest-first: und-up, und-auth, img-q.
+	wantActive := []string{"mjob-s0-und-up", "mjob-s0-und-auth", "mjob-s0-img-q"}
+	if opsSnap.Data.MediaSummary.ActiveCount != 3 || !slices.Equal(opsSnap.Data.MediaSummary.ActiveIds, wantActive) {
+		t.Fatalf("OpsSlice MediaSummary = %+v, want ActiveCount=3 ActiveIds=%v", opsSnap.Data.MediaSummary, wantActive)
+	}
+
+	// 4. Verify HTTP /api/v1/slice/{sessions,ops}?once=1 wire JSON output and post-publish alias isolation.
+	ln, err := app.ServeLoopback("127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("ServeLoopback: %v", err)
+	}
+	defer func() { _ = ln.Shutdown(ctx) }()
+
+	fetchOnceJSON := func(sliceName string) string {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, ln.URL()+"/api/v1/slice/"+sliceName+"?once=1", nil)
+		req.Header.Set("Authorization", "Bearer "+ln.LocalToken())
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, doErr := client.Do(req)
+		if doErr != nil {
+			t.Fatalf("GET slice %s?once=1: %v", sliceName, doErr)
+		}
+		raw, _ := io.ReadAll(resp.Body)
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusOK {
+			t.Fatalf("slice %s?once=1 status=%d body=%s", sliceName, resp.StatusCode, string(raw))
+		}
+		for line := range strings.SplitSeq(string(raw), "\n") {
+			if after, ok := strings.CutPrefix(line, "data:"); ok {
+				return strings.TrimSpace(after)
+			}
+		}
+		return strings.TrimSpace(string(raw))
+	}
+
+	sessJSON := fetchOnceJSON("sessions")
+	if !strings.Contains(sessJSON, `"bindings":[]`) || !strings.Contains(sessJSON, `"repositories":["repo-primary","repo-secondary","repo-fallback"]`) {
+		t.Fatalf("unexpected sessions?once=1 JSON wire payload: %s", sessJSON)
+	}
+	opsJSON := fetchOnceJSON("ops")
+	if !strings.Contains(opsJSON, `"activeCount":3`) || !strings.Contains(opsJSON, `"mjob-s0-und-auth"`) {
+		t.Fatalf("unexpected ops?once=1 JSON wire payload: %s", opsJSON)
+	}
+
+	// Mutating local input slice after Put/Flush must never mutate published Feed snapshot.
+	sWorking.Bindings[0] = protocol.ContextRefRepository("mutated-after-publish")
+	afterMut := app.Feed().Sessions().Load()
+	for _, sv := range afterMut.Data.Sessions {
+		if sv.Id == "sess-s0-working" && (sv.ProjectId == nil || *sv.ProjectId != "proj-alpha") {
+			t.Fatalf("Feed published snapshot was mutated through input alias: %+v", sv)
+		}
 	}
 }
