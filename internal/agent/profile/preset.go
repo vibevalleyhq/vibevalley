@@ -1,23 +1,19 @@
 package profile
 
 import (
-	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
-	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"vibevalley.dev/vibevalley/assets"
 	"vibevalley.dev/vibevalley/internal/protocol"
 	oarcore "vibevalley.dev/vibevalley/pkg/oar/core"
 )
 
-const (
-	DefaultOrchestratorID = "orchestrator"
-	OrchestratorRuntimeID = "vibevalley"
-)
+const OrchestratorRuntimeID = "vibevalley"
 
 // PresetSupport holds localized prose and capability overrides from presets.json.
 type PresetSupport struct {
@@ -48,50 +44,22 @@ var (
 func LoadRuntimePresets(locale string) *RuntimePresets {
 	if strings.EqualFold(locale, "en") {
 		presetsOnceEN.Do(func() {
-			raw, err := ReadEmbeddedAsset("presets.en.json")
+			p, err := assets.ReadServerJSON[RuntimePresets]("agent/presets.en.json")
 			if err != nil {
-				panic("profile: missing presets.en.json: " + err.Error())
-			}
-			if err := json.Unmarshal(raw, &presetsEN); err != nil {
 				panic("profile: invalid presets.en.json: " + err.Error())
 			}
+			presetsEN = p
 		})
 		return &presetsEN
 	}
 	presetsOnceZH.Do(func() {
-		raw, err := ReadEmbeddedAsset("presets.json")
+		p, err := assets.ReadServerJSON[RuntimePresets]("agent/presets.json")
 		if err != nil {
-			panic("profile: missing presets.json: " + err.Error())
-		}
-		if err := json.Unmarshal(raw, &presetsZH); err != nil {
 			panic("profile: invalid presets.json: " + err.Error())
 		}
+		presetsZH = p
 	})
 	return &presetsZH
-}
-
-// DefaultSettings returns a fresh copy of the default RuntimeSettings.
-func DefaultSettings() protocol.RuntimeSettings {
-	base := LoadRuntimePresets("zh").DefaultSettings
-	base.Env = make(map[string]string)
-	return base
-}
-
-// RuntimeIDs returns every known runtime id in display order.
-func RuntimeIDs() []string {
-	ids := make([]string, 0, 12)
-	ids = append(ids, LoadRuntimePresets("zh").RuntimeIDs...)
-	seen := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		seen[id] = struct{}{}
-	}
-	for _, spec := range oarcore.BuiltinRuntimeSpecs {
-		if _, ok := seen[spec.ID]; !ok {
-			ids = append(ids, spec.ID)
-			seen[spec.ID] = struct{}{}
-		}
-	}
-	return ids
 }
 
 // RuntimeLabel returns the localized display label for a runtime id.
@@ -384,147 +352,4 @@ func QuotaText(usage *protocol.AccountUsage) string {
 	default:
 		return "暂无额度信息"
 	}
-}
-
-// Candidate pairs an Agent profile with its probed RuntimeInfo and blocking problems.
-type Candidate struct {
-	Agent    protocol.Agent
-	Info     *protocol.RuntimeInfo
-	Blocking []protocol.AgentProblem
-}
-
-func (c Candidate) Usable() bool {
-	return c.Agent.Enabled && c.Agent.Mode == protocol.AgentExecutionModeManaged && len(c.Blocking) == 0
-}
-
-// ChooseAgent implements VibeValley's documented profile selection order:
-// 1. Explicitly named profile (by id, code, or name)
-// 2. First usable profile on explicitly named runtime
-// 3. UI-selected profile
-// 4. Managed worker whose tags match the most terms in issueText
-func ChooseAgent(candidates []Candidate, explicitAgent, explicitRuntime, selectedProfile, issueText string) *Candidate {
-	findByKey := func(key string) *Candidate {
-		k := strings.TrimSpace(key)
-		if k == "" {
-			return nil
-		}
-		for i := range candidates {
-			a := candidates[i].Agent
-			if a.Id == k || strings.EqualFold(a.Code, k) || a.Name == k {
-				return &candidates[i]
-			}
-		}
-		return nil
-	}
-	if explicitAgent != "" {
-		if c := findByKey(explicitAgent); c != nil {
-			return c
-		}
-	}
-	if rt := strings.TrimSpace(explicitRuntime); rt != "" {
-		bare := strings.TrimPrefix(rt, "acp:")
-		for i := range candidates {
-			if candidates[i].Usable() && strings.TrimPrefix(candidates[i].Agent.Runtime, "acp:") == bare {
-				return &candidates[i]
-			}
-		}
-	}
-	if selectedProfile != "" {
-		if c := findByKey(selectedProfile); c != nil && c.Usable() {
-			return c
-		}
-	}
-
-	lowerText := strings.ToLower(issueText)
-	type scored struct {
-		idx   int
-		hits  int
-		quota float64
-	}
-	var usable []scored
-	for i := range candidates {
-		if !candidates[i].Usable() || candidates[i].Agent.Role != protocol.AgentRoleWorker {
-			continue
-		}
-		hits := 0
-		for _, tag := range candidates[i].Agent.Tags {
-			t := strings.ToLower(strings.TrimSpace(tag))
-			if t != "" && strings.Contains(lowerText, t) {
-				hits++
-			}
-		}
-		q := 50.0
-		if candidates[i].Info != nil {
-			if left, ok := QuotaLeft(candidates[i].Info.Usage); ok {
-				q = left
-			}
-		}
-		usable = append(usable, scored{idx: i, hits: hits, quota: q})
-	}
-	if len(usable) == 0 {
-		return nil
-	}
-	sort.SliceStable(usable, func(i, j int) bool {
-		if usable[i].hits != usable[j].hits {
-			return usable[i].hits > usable[j].hits
-		}
-		return usable[i].quota > usable[j].quota
-	})
-	return &candidates[usable[0].idx]
-}
-
-// AgentProblems inspects an Agent against its RuntimeInfo and returns blocking/warning problems.
-func AgentProblems(agent *protocol.Agent, info *protocol.RuntimeInfo, locale string) []protocol.AgentProblem {
-	var out []protocol.AgentProblem
-	if !agent.Enabled {
-		out = append(out, protocol.AgentProblem{
-			Field: "enabled",
-			Level: protocol.AgentProblemLevelError,
-			Text:  fmt.Sprintf("档案「%s」已停用", agent.Name),
-		})
-	}
-	if agent.Mode == protocol.AgentExecutionModeExternal {
-		return out
-	}
-	if info == nil {
-		out = append(out, protocol.AgentProblem{
-			Field: "runtime",
-			Level: protocol.AgentProblemLevelError,
-			Text:  fmt.Sprintf("运行环境「%s」不可用", agent.Runtime),
-		})
-		return out
-	}
-	if !info.Settings.Enabled {
-		out = append(out, protocol.AgentProblem{
-			Field: "runtime",
-			Level: protocol.AgentProblemLevelError,
-			Text:  fmt.Sprintf("运行环境「%s」已停用", RuntimeLabel(info.Id, locale)),
-		})
-	}
-	switch info.Installation.Status {
-	case protocol.InstallationStatusNotFound:
-		out = append(out, protocol.AgentProblem{
-			Field: "runtime",
-			Level: protocol.AgentProblemLevelError,
-			Text:  fmt.Sprintf("未安装 %s", RuntimeLabel(info.Id, locale)),
-		})
-	case protocol.InstallationStatusUnsupported:
-		reason := "不可用"
-		if info.Installation.Unsupported != nil && info.Installation.Unsupported.Reason != "" {
-			reason = info.Installation.Unsupported.Reason
-		}
-		out = append(out, protocol.AgentProblem{
-			Field: "runtime",
-			Level: protocol.AgentProblemLevelError,
-			Text:  reason,
-		})
-	}
-	if stop := MoneyStop(info, locale); stop != "" {
-		out = append(out, protocol.AgentProblem{
-			Field: "runtime",
-			Level: protocol.AgentProblemLevelError,
-			Text:  stop,
-		})
-	}
-	return out
 }
