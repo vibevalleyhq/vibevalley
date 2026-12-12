@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 
 	"vibevalley.dev/vibevalley/internal/protocol"
@@ -50,31 +51,14 @@ func BenchmarkPrepareSharedContext(b *testing.B) {
 	}
 }
 
-func BenchmarkProjectBoardShared(b *testing.B) {
-	issues, sessions := makeBenchProjectionData(200, 40)
-	shared := PrepareSharedContext(issues, sessions, nil)
+func BenchmarkProjectBoardSharedOwned(b *testing.B) {
+	baseIssues, baseSessions := makeBenchProjectionData(200, 40)
 	b.ReportAllocs()
 	for b.Loop() {
-		_ = ProjectBoardShared(&shared, nil, nil, nil, nil, 100)
-	}
-}
-
-func BenchmarkProjectSessionsShared(b *testing.B) {
-	issues, sessions := makeBenchProjectionData(200, 40)
-	shared := PrepareSharedContext(issues, sessions, nil)
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = ProjectSessionsShared(&shared, issues, nil, nil, nil, 100)
-	}
-}
-
-func BenchmarkProjectInboxShared(b *testing.B) {
-	issues, sessions := makeBenchProjectionData(200, 40)
-	shared := PrepareSharedContext(issues, sessions, nil)
-	in := DefaultInboxInput()
-	b.ReportAllocs()
-	for b.Loop() {
-		_ = ProjectInboxShared(&shared, nil, nil, nil, in.Call, in.CallReason, 100)
+		issues := slices.Clone(baseIssues)
+		sessions := slices.Clone(baseSessions)
+		shared := PrepareSharedContextOwned(issues, sessions, nil)
+		_ = ProjectBoardSharedOwned(&shared, nil, nil, nil, nil, 100)
 	}
 }
 
@@ -105,12 +89,14 @@ func makeRealisticBenchBoardData(numIssues, numSessions int) ([]protocol.Issue, 
 }
 
 func BenchmarkProjectBoardRealistic600Issues(b *testing.B) {
-	issues, sessions, repos := makeRealisticBenchBoardData(600, 60)
+	baseIssues, baseSessions, repos := makeRealisticBenchBoardData(600, 60)
 	evalMs := int64(1_700_100_000_000)
 	b.ReportAllocs()
 	for b.Loop() {
-		shared := PrepareSharedContext(issues, sessions, nil)
-		_ = ProjectBoardShared(&shared, nil, nil, repos, &evalMs, 100)
+		issues := slices.Clone(baseIssues)
+		sessions := slices.Clone(baseSessions)
+		shared := PrepareSharedContextOwned(issues, sessions, nil)
+		_ = ProjectBoardSharedOwned(&shared, nil, nil, repos, &evalMs, 100)
 		_ = SuggestBacklogTriage(shared.DerivedIssues, repos, evalMs, nil)
 	}
 }
