@@ -40,7 +40,24 @@ WHERE id = ? AND "type" = 'channel';
 -- name: ChannelUpdateMeta :exec
 UPDATE channel
 SET description = ?, repo = ?
-WHERE id = ? AND "type" = 'channel';
+WHERE id = ? AND "type" <> 'thread';
+
+-- name: ChannelUpsertAgentBinding :exec
+INSERT INTO channel_agent_binding (channel_id, agent_id, resident_session_id, updated_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT (channel_id) DO UPDATE SET
+    agent_id = excluded.agent_id,
+    resident_session_id = excluded.resident_session_id,
+    updated_at = excluded.updated_at;
+
+-- name: ChannelDeleteAgentBinding :exec
+DELETE FROM channel_agent_binding
+WHERE channel_id = ?;
+
+-- name: ChannelSetResidentSession :exec
+UPDATE channel_agent_binding
+SET resident_session_id = ?, updated_at = ?
+WHERE channel_id = ?;
 
 -- name: ChannelCreateThread :exec
 INSERT INTO channel (
@@ -53,35 +70,43 @@ INSERT INTO channel (
 
 -- name: ChannelListAll :many
 SELECT
-    id, "type", is_default, root_id, root_number, last_number, reply_count, created_at,
-    name, description, repo, parent_id, revision, category, position, archived_at, notify
-FROM channel
-ORDER BY id ASC;
+    c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    cab.agent_id AS orchestrator, cab.resident_session_id
+FROM channel c
+LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
+ORDER BY c.id ASC;
 
 -- name: ChannelGetByID :one
 SELECT
-    id, "type", is_default, root_id, root_number, last_number, reply_count, created_at,
-    name, description, repo, parent_id, revision, category, position, archived_at, notify
-FROM channel
-WHERE id = ?
+    c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    cab.agent_id AS orchestrator, cab.resident_session_id
+FROM channel c
+LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
+WHERE c.id = ?
 LIMIT 1;
 
 -- name: ChannelListAllWithReadCursor :many
 SELECT
     c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
     c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    cab.agent_id AS orchestrator, cab.resident_session_id,
     cp.read_number
 FROM channel c
+LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
 LEFT JOIN channel_participant cp
     ON cp.channel_id = c.id AND cp.participant_id = ?
 ORDER BY c.id ASC;
 
 -- name: ChannelListRecent :many
 SELECT
-    id, "type", is_default, root_id, root_number, last_number, reply_count, created_at,
-    name, description, repo, parent_id, revision, category, position, archived_at, notify
-FROM channel
-ORDER BY COALESCE(last_number, 0) DESC, id DESC
+    c.id, c."type", c.is_default, c.root_id, c.root_number, c.last_number, c.reply_count, c.created_at,
+    c.name, c.description, c.repo, c.parent_id, c.revision, c.category, c.position, c.archived_at, c.notify,
+    cab.agent_id AS orchestrator, cab.resident_session_id
+FROM channel c
+LEFT JOIN channel_agent_binding cab ON cab.channel_id = c.id
+ORDER BY COALESCE(c.last_number, 0) DESC, c.id DESC
 LIMIT ?;
 
 -- name: ChannelTouch :exec

@@ -45,9 +45,11 @@ func (f *FakeVoicePort) State() protocol.CallState {
 
 // FakeRuntime provides scripted deterministic responses for offline testing (VIBEVALLEY_FAKE_SERVER=1).
 type FakeRuntime struct {
-	mu      sync.Mutex
-	replies []string
-	idx     int
+	mu       sync.Mutex
+	replies  []string
+	idx      int
+	Prompts  []string
+	OnPrompt func(prompt string) string
 }
 
 // NewFakeRuntime creates a FakeRuntime with canned replies.
@@ -60,6 +62,22 @@ func NewFakeRuntime(replies ...string) *FakeRuntime {
 
 // NextReply returns the next deterministic response (cycling if exhausted).
 func (f *FakeRuntime) NextReply() string {
+	return f.NextReplyForPrompt("")
+}
+
+// NextReplyForPrompt records prompt, runs OnPrompt if set, or returns the next canned reply.
+func (f *FakeRuntime) NextReplyForPrompt(prompt string) string {
+	f.mu.Lock()
+	if prompt != "" {
+		f.Prompts = append(f.Prompts, prompt)
+	}
+	fn := f.OnPrompt
+	f.mu.Unlock()
+	if fn != nil {
+		if custom := fn(prompt); custom != "" {
+			return custom
+		}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	out := f.replies[f.idx%len(f.replies)]

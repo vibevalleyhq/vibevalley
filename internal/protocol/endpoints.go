@@ -265,6 +265,12 @@ const (
 	EndpointProjectCreate
 	EndpointProjectUpdate
 	EndpointProjectDelete
+	EndpointNoteCommentList
+	EndpointNoteCommentCreate
+	EndpointNoteCommentReply
+	EndpointNoteCommentResolve
+	EndpointNoteCommentDelete
+	EndpointNotePresenceList
 )
 
 type endpointDef struct {
@@ -549,6 +555,12 @@ var endpointDefs = [...]endpointDef{
 	EndpointProjectCreate:               epOut[Project](Endpoint{Op: "project.create", Module: "project", Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ProjectCreateInput", Result: "Project"}),
 	EndpointProjectUpdate:               epOut[Project](Endpoint{Op: "project.update", Module: "project", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator}, Input: "ProjectUpdateInput", Result: "Project"}),
 	EndpointProjectDelete:               epVoid(Endpoint{Op: "project.delete", Module: "project", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "ProjectDeleteInput"}),
+	EndpointNoteCommentList:             epOut[[]NoteCommentThread](Endpoint{Op: "note.comment.list", Doc: " Lists all inline CRDT-anchored text comment threads and replies on a note, oldest first.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCommentListInput", Result: "Vec<NoteCommentThread>"}),
+	EndpointNoteCommentCreate:           epOut[NoteCommentThread](Endpoint{Op: "note.comment.create", Doc: " Creates an inline text comment thread anchored to a block rune span via persistent CRDT cursors.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCommentCreateInput", Result: "NoteCommentThread"}),
+	EndpointNoteCommentReply:            epOut[NoteCommentThread](Endpoint{Op: "note.comment.reply", Doc: " Appends a reply to an existing inline note comment thread.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCommentReplyInput", Result: "NoteCommentThread"}),
+	EndpointNoteCommentResolve:          epOut[NoteCommentThread](Endpoint{Op: "note.comment.resolve", Doc: " Marks an inline note comment thread resolved or reopens it.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NoteCommentResolveInput", Result: "NoteCommentThread"}),
+	EndpointNoteCommentDelete:           epVoid(Endpoint{Op: "note.comment.delete", Doc: " Deletes an inline note comment thread and its replies.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote}, Input: "NoteCommentDeleteInput"}),
+	EndpointNotePresenceList:            epOut[[]NotePresence](Endpoint{Op: "note.presence.list", Doc: " Returns all active non-expired live presence peers on a note.", Module: "note", About: []string{"id"}, Can: []Caller{CallerUser, CallerRemote, CallerOrchestrator, CallerSession}, Input: "NotePresenceFollowRequest", Result: "Vec<NotePresence>"}),
 }
 
 var (
