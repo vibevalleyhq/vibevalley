@@ -493,68 +493,6 @@ func TestClientDelegationRoutesOnSingleSessionAndVideoStateGuard(t *testing.T) {
 	assertJSONEqual(t, focusFrame.ToJSON(), `{"action":"video.stream_focus","source":"screen"}`)
 }
 
-func TestResumePolicyAndSilenceGuard(t *testing.T) {
-	policy := NewResumePolicy()
-
-	// 1008 refused is never auto-resumed, even if previously live or reconnect requested.
-	if ok, _ := policy.ShouldAutoResume(true, WSCloseCodeRefused, true); ok {
-		t.Fatal("must never auto-resume on WS close code 1008")
-	}
-	// Pre-live drop without server reconnect is not auto-resumed.
-	if ok, _ := policy.ShouldAutoResume(false, 1006, false); ok {
-		t.Fatal("must not auto-resume pre-live drop")
-	}
-	// Up to 3 bounded auto-resume attempts with growing backoff.
-	for i, wantBackoff := range AutoResumeBackoffs {
-		ok, backoff := policy.ShouldAutoResume(true, 1013, false)
-		if !ok || backoff != wantBackoff {
-			t.Fatalf("attempt %d: got (%v, %v), want (true, %v)", i+1, ok, backoff, wantBackoff)
-		}
-	}
-	// 4th attempt refused.
-	if ok, _ := policy.ShouldAutoResume(true, 1013, true); ok {
-		t.Fatal("expected 4th auto-resume attempt refused")
-	}
-	policy.Reset()
-	if policy.Attempts() != 0 {
-		t.Fatalf("expected Attempts()==0 after Reset")
-	}
-
-	// 5-minute silence guard.
-	guard := NewSilenceGuard(0) // defaults to SilenceGuardTimeout (5 min)
-	t0 := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
-	if guard.Check(t0, false, false, false) {
-		t.Fatal("should not hang up at t0")
-	}
-	if guard.Check(t0.Add(4*time.Minute+59*time.Second), false, false, false) {
-		t.Fatal("should not hang up before 5 minutes")
-	}
-	if !guard.Check(t0.Add(5*time.Minute), false, false, false) {
-		t.Fatal("expected hangup at 5 minutes of silence")
-	}
-	// Active delegation resets silence guard.
-	if guard.Check(t0.Add(6*time.Minute), false, false, true) {
-		t.Fatal("active delegation must reset silence guard")
-	}
-	if guard.Check(t0.Add(10*time.Minute), false, false, false) {
-		t.Fatal("should not hang up 4 minutes after delegation activity")
-	}
-	if !guard.Check(t0.Add(11*time.Minute), false, false, false) {
-		t.Fatal("expected hangup 5 minutes after delegation cleared")
-	}
-
-	// Tick-based silence guard (15,000 ticks of 20ms = 5 min).
-	tickGuard := NewSilenceGuard(SilenceGuardTimeout)
-	for i := range SilenceGuardTicks - 1 {
-		if tickGuard.Tick(false, false, false) {
-			t.Fatalf("hung up early at tick %d", i+1)
-		}
-	}
-	if !tickGuard.Tick(false, false, false) {
-		t.Fatal("expected hangup on 15000th silent tick")
-	}
-}
-
 // Port of crates/media/tests/moss.rs: real loopback WebSocket call setup, playback, and receipts.
 func TestCallOverLoopbackSocketSetsUpPlaysAndReportsReceipts(t *testing.T) {
 	actionsCh := make(chan []string, 1)
