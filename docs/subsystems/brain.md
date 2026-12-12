@@ -7,7 +7,7 @@
 | 管 | 不管（谁管） |
 |---|---|
 | 单对话与子任务树：三协议族路由/故障转移、六阶段状态机、崩溃恢复、插话/排队、压缩 | 供应商连接、场景策略与搜索配置（[AI 服务](provider.md)、[设置](setting.md)） |
-| `TypedTool`（`Safe`/`Unsafe` 重放策略）、技能按需加载、MCP 客户端、任务图、内置验收与 OAR 委托 | 业务工具装配（`internal/server/domains/agent_mcp.go`）、数据库记忆（[记性](memory.md)）、工单归属（[帮工](session.md)） |
+| `TypedTool`（`Safe`/`Unsafe` 重放策略）、技能按需加载、MCP 客户端、任务图、内置验收与 OAR 委托 | 渐进式两工具网关与 `moejs` 插件运行时（[插件与网关](plugin.md)）、浏览器与桌面驱动（[浏览器操控](browser.md)、[桌面操控](computer.md)）、数据库记忆（[记性](memory.md)）、工单归属（[帮工](session.md)） |
 
 ## 在哪
 

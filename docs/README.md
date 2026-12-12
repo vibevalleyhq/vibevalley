@@ -22,7 +22,10 @@ VibeValley 是纯 Go 1.27 + MyGo 原生 AI 编码工作台，外层穿着像素�
 | [repo.md](subsystems/repo.md) | 仓库：工作目录、worktree、检查、本地合并、GitHub 检测、提交统计 |
 | [note.md](subsystems/note.md) | Note：3+1 原语（`doc`、`base`、`canvas`、`media`）、目录化存储、`PageTree`、多维表 `Base`、双向图谱与 `kit/crdt` 协同 |
 | [channel.md](subsystems/channel.md) | 频道：默认频道、私聊、消息和事件、工单串、纯受众与环路刹车、持久投递 |
-| [brain.md](subsystems/brain.md) | 自研 Agent（`kit/agent`）：模型请求、循环、对话、压缩、工具、技能、记忆与持久任务 |
+| [brain.md](subsystems/brain.md) | 自研 Agent（`pkg/agent`）：模型请求、循环、对话、压缩、工具、技能、记忆与持久任务 |
+| [plugin.md](subsystems/plugin.md) | 插件与两工具渐进网关：`vv_list_tools` + `vv_call_tool`、`moejs` TS/JS 能力沙箱、热重载与全 Agent `/mcp` 暴露 |
+| [browser.md](subsystems/browser.md) | 浏览器操控（`pkg/browser`）：纯 Go CDP 驱动、AX 短引用快照、代数防误点与防自打穿 SSRF 围栏 |
+| [computer.md](subsystems/computer.md) | 桌面操控（`pkg/computer`）：纯 Go `purego` 键鼠/截图驱动、`[0..1000]` 归一化坐标、应用围栏、密码熔断与急停开关 |
 | [orchestrator.md](subsystems/orchestrator.md) | 主助手：收什么话、现状、工具与资源读取、巡查与评测 |
 | [memory.md](subsystems/memory.md) | 记忆：想起、记下、主动查与外部来源 |
 | [voice.md](subsystems/voice.md) | 语音：实时语音通话与人设设置 |
