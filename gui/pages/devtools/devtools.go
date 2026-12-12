@@ -41,19 +41,6 @@ func New() *Page {
 	}
 }
 
-func trackSignals(s *shell.Shell) {
-	s.TrackRev()
-	if s == nil {
-		return
-	}
-	shell.TrackSeqSig(s.BoardSeq)
-	shell.TrackSeqSig(s.SessionsSeq)
-	shell.TrackSeqSig(s.CollabSeq)
-	shell.TrackSeqSig(s.InboxSeq)
-	shell.TrackSeqSig(s.OpsSeq)
-	shell.TrackSeqSig(s.FarmSeq)
-}
-
 func (pg *Page) runRPC(s *shell.Shell, op string, payload any) {
 	msg := op + ": ok"
 	if s != nil && s.Bridge != nil {
@@ -85,7 +72,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackSignals(s)
+				s.TrackSlices(protocol.SliceMaskAll)
 				pg.mu.Lock()
 				tab := pg.Tab
 				pg.mu.Unlock()
@@ -127,7 +114,7 @@ func (pg *Page) Render(s *shell.Shell) {
 
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "devtools:main", func() {
-					trackSignals(s)
+					s.TrackSlices(protocol.SliceMaskAll)
 					pg.mu.Lock()
 					tab := pg.Tab
 					pg.mu.Unlock()

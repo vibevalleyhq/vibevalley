@@ -16,7 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/internal/core"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
 
@@ -25,7 +24,7 @@ type dashboardUXState struct {
 	digestOpen    *myui.Signal[bool]
 }
 
-// Page owns UI state, digest/retro caches, async RPC tasks, and navigation callbacks for `/dashboard`.
+// Page owns UI state, digest/retro caches, and navigation callbacks for `/dashboard`.
 type Page struct {
 	mu                sync.Mutex
 	tab               string // "overview" | "retro" | "runs"
@@ -39,7 +38,6 @@ type Page struct {
 	retroWindowLoaded protocol.RetroWindow
 	retroBoardSeq     int64
 	retroLoading      bool
-	tasks             *kitcore.TaskGroup
 	triageConfirmed   map[string]bool
 	triageDismissed   map[string]bool
 	refreshCount      int
@@ -65,20 +63,6 @@ func New() *Page {
 			secondaryOpen: myui.NewSignal(true),
 			digestOpen:    myui.NewSignal(true),
 		},
-	}
-}
-
-// Close shuts down background RPC tasks owned by the Dashboard page.
-func (st *Page) Close() {
-	if st == nil {
-		return
-	}
-	st.mu.Lock()
-	tg := st.tasks
-	st.tasks = nil
-	st.mu.Unlock()
-	if tg != nil {
-		_ = tg.Shutdown(time.Second)
 	}
 }
 
@@ -110,17 +94,6 @@ func (st *Page) SecondaryOpen() bool {
 // BuildDecisionQueue constructs the prioritized decision queue for tests and overview rendering.
 func (st *Page) BuildDecisionQueue(s *shell.Shell, board *protocol.BoardSlice, sessions *protocol.SessionsSlice, inbox *protocol.InboxSlice) []DecisionItem {
 	return st.buildDecisionQueue(s, board, sessions, inbox)
-}
-
-func trackSignals(s *shell.Shell) {
-	s.TrackRev()
-	if s == nil {
-		return
-	}
-	shell.TrackSeqSig(s.BoardSeq)
-	shell.TrackSeqSig(s.SessionsSeq)
-	shell.TrackSeqSig(s.CollabSeq)
-	shell.TrackSeqSig(s.InboxSeq)
 }
 
 func inboxKindLabel(_ *shell.Shell, k protocol.InboxKind, fallback string) string {
@@ -368,13 +341,6 @@ func (st *Page) openDecisionTarget(s *shell.Shell, item dashboardAttentionItem) 
 	}
 }
 
-func (st *Page) ensureTasksLocked() *kitcore.TaskGroup {
-	if st.tasks == nil {
-		st.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	return st.tasks
-}
-
 // ResolveMorningDigest returns the cached or freshly-loaded morning digest for board.
 func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice, sessions *protocol.SessionsSlice) protocol.MorningDigest {
 	boardSeq := board.Seq
@@ -384,12 +350,8 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 	alreadyLoading := st.digestLoading
 	if !loaded && !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
 		st.digestLoading = true
-		tg := st.ensureTasksLocked()
 		st.mu.Unlock()
-		tg.Go("dashboard-digest", func(parentCtx context.Context) {
-			ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
-			got, err := shell.CallRPC[protocol.MorningDigest](ctx, s, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{})
-			cancel()
+		shell.CallRPCAsync[protocol.MorningDigest](s, "dashboard-digest", 3*time.Second, protocol.EndpointIssueDigestGet, protocol.IssueDigestGetInput{}, func(got protocol.MorningDigest, err error) {
 			st.mu.Lock()
 			st.digestLoading = false
 			if err == nil {
@@ -398,7 +360,7 @@ func (st *Page) ResolveMorningDigest(s *shell.Shell, board *protocol.BoardSlice,
 				st.digestBoardSeq = boardSeq
 			}
 			st.mu.Unlock()
-			s.WakeSliceFromBackground(protocol.SliceMaskBoard)
+			s.BumpSlice(protocol.SliceMaskBoard)
 		})
 		if cached != nil {
 			return *cached
@@ -519,13 +481,9 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 	alreadyLoading := st.retroLoading
 	if !alreadyLoading && platform.IsAppRunning() && s.Bridge != nil {
 		st.retroLoading = true
-		tg := st.ensureTasksLocked()
 		st.mu.Unlock()
 		wCopy := win
-		tg.Go("dashboard-retro", func(parentCtx context.Context) {
-			ctx, cancel := context.WithTimeout(parentCtx, 3*time.Second)
-			got, err := shell.CallRPC[protocol.IssueRetroReport](ctx, s, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy})
-			cancel()
+		shell.CallRPCAsync[protocol.IssueRetroReport](s, "dashboard-retro", 3*time.Second, protocol.EndpointIssueRetroGet, protocol.IssueRetroGetInput{Window: &wCopy}, func(got protocol.IssueRetroReport, err error) {
 			st.mu.Lock()
 			st.retroLoading = false
 			if err == nil {
@@ -534,7 +492,7 @@ func (st *Page) ResolveRetroReport(s *shell.Shell, board *protocol.BoardSlice, w
 				st.retroBoardSeq = boardSeq
 			}
 			st.mu.Unlock()
-			s.WakeSliceFromBackground(protocol.SliceMaskBoard)
+			s.BumpSlice(protocol.SliceMaskBoard)
 		})
 		if cached != nil && st.retroWindowLoaded == win {
 			return *cached
@@ -674,16 +632,6 @@ func relativeAgoText(s *shell.Shell, tsMs, nowMs int64) string {
 	}
 	days := hours / 24
 	return locales.DashboardDdAgo(int(days))
-}
-
-func formatCompactTokens(tokens int64) string {
-	if tokens >= 1_000_000 {
-		return fmt.Sprintf("%.1fM", float64(tokens)/1_000_000)
-	}
-	if tokens >= 1_000 {
-		return fmt.Sprintf("%.1fk", float64(tokens)/1_000)
-	}
-	return fmt.Sprintf("%d", tokens)
 }
 
 func formatDurationCompact(ms int64, s *shell.Shell) string {

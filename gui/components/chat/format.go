@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"vibevalley.dev/vibevalley/gui/design"
 )
 
 var (
@@ -27,13 +29,6 @@ var (
 	reOutputImageLoc = regexp.MustCompile(`(?i)((?:file://)?(?:~|/|[A-Za-z0-9_.-]+/)[^\s"'<>` + "`" + `():]+\.(?:png|jpe?g|gif|webp|svg|bmp|ico))\b`)
 	reANSIEscape     = regexp.MustCompile(`\x1b\[[0-9;?]*[ -/]*[@-~]`)
 )
-
-func pickLoc(zh bool, cn, en string) string {
-	if zh {
-		return cn
-	}
-	return en
-}
 
 // TruncateRunes truncates s to at most limit runes with a single ellipsis rune.
 func TruncateRunes(s string, limit int) string {
@@ -74,11 +69,11 @@ func ClassifyError(text string) ErrorKind {
 func HumanizeRuntimeError(kind ErrorKind, raw string, zh bool) (summary, detail string) {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" {
-		return pickLoc(zh, "本轮执行遇到异常", "Runtime error"), ""
+		return design.PickLocale(zh, "本轮执行遇到异常", "Runtime error"), ""
 	}
 	low := strings.ToLower(trimmed)
 	if kind == ErrorBusy || strings.Contains(low, "already has active turn") {
-		return pickLoc(
+		return design.PickLocale(
 			zh,
 			"上一轮仍在运行中，请等待完成或停止后再试",
 			"Previous turn is still running. Wait for it to finish or stop it first.",
@@ -96,15 +91,15 @@ func HumanizeRuntimeError(kind ErrorKind, raw string, zh bool) (summary, detail 
 	}
 	switch kind {
 	case ErrorRateLimit:
-		return pickLoc(zh, "请求过于频繁，请稍后重试", "Too many requests. Retry shortly."), trimmed
+		return design.PickLocale(zh, "请求过于频繁，请稍后重试", "Too many requests. Retry shortly."), trimmed
 	case ErrorQuota:
-		return pickLoc(zh, "当前模型配额已用尽，请检查供应商配置或切换模型", "Quota reached. Check provider settings or switch model."), trimmed
+		return design.PickLocale(zh, "当前模型配额已用尽，请检查供应商配置或切换模型", "Quota reached. Check provider settings or switch model."), trimmed
 	case ErrorNetwork:
-		return pickLoc(zh, "连接中断或超时，请检查网络与代理后重试", "Network interrupted or timed out. Check connection and retry."), trimmed
+		return design.PickLocale(zh, "连接中断或超时，请检查网络与代理后重试", "Network interrupted or timed out. Check connection and retry."), trimmed
 	case ErrorModel:
-		return pickLoc(zh, "模型服务返回异常，请稍后重试或切换模型", "Model service returned an error. Retry or switch model."), trimmed
+		return design.PickLocale(zh, "模型服务返回异常，请稍后重试或切换模型", "Model service returned an error. Retry or switch model."), trimmed
 	default:
-		return pickLoc(zh, "本轮执行中断，可点击重试或展开查看详情", "Turn interrupted. Retry or expand details."), trimmed
+		return design.PickLocale(zh, "本轮执行中断，可点击重试或展开查看详情", "Turn interrupted. Retry or expand details."), trimmed
 	}
 }
 
@@ -172,18 +167,6 @@ func FormatPermissionScope(tool, summary, input string) string {
 	return tool
 }
 
-// FormatTokens formats token counts compactly (e.g. `12.4k`, `1.2M`).
-func FormatTokens(n int64) string {
-	switch {
-	case n >= 1_000_000:
-		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
-	case n >= 1_000:
-		return fmt.Sprintf("%.1fk", float64(n)/1_000)
-	default:
-		return fmt.Sprintf("%d", n)
-	}
-}
-
 // FormatUSD formats microdollars (1e-6 USD) into `$0.0123`.
 func FormatUSD(micros int64) string {
 	usd := float64(micros) / 1_000_000.0
@@ -235,18 +218,12 @@ func FormatThinkingDuration(ms int64, zh bool) string {
 	return FormatDurationLocale(ms, zh)
 }
 
-// FormatByteSize formats a byte count compactly (`512 B`, `3.2 KB`, `1.4 MB`).
+// FormatByteSize formats a positive byte count compactly (`512 B`, `3.2 KB`, `1.4 MB`), returning "" for <= 0.
 func FormatByteSize(n int) string {
-	switch {
-	case n <= 0:
+	if n <= 0 {
 		return ""
-	case n >= 1024*1024:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1024*1024))
-	case n >= 1024:
-		return fmt.Sprintf("%.1f KB", float64(n)/1024)
-	default:
-		return fmt.Sprintf("%d B", n)
 	}
+	return design.FormatHumanBytes(int64(n))
 }
 
 // FormatEventClock formats a Unix-millisecond timestamp into `15:04`.

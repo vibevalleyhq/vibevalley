@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/widgets"
 )
 
@@ -503,32 +504,32 @@ func ToolOperationVerb(actionText string, pv ToolPreviewData, zh bool) string {
 	switch pv.Kind {
 	case ToolPreviewBash:
 		if pv.Description != "" {
-			return pickLoc(zh, "执行", "Run")
+			return design.PickLocale(zh, "执行", "Run")
 		}
 		return ""
 	case ToolPreviewRead:
-		return pickLoc(zh, "读", "Read")
+		return design.PickLocale(zh, "读", "Read")
 	case ToolPreviewEdit:
 		if pv.IsDelete {
-			return pickLoc(zh, "删", "Delete")
+			return design.PickLocale(zh, "删", "Delete")
 		}
 		if pv.IsWrite || (pv.OldText == "" && pv.NewText != "" && len(pv.DiffLines) == 0) {
-			return pickLoc(zh, "写", "Write")
+			return design.PickLocale(zh, "写", "Write")
 		}
-		return pickLoc(zh, "改", "Edit")
+		return design.PickLocale(zh, "改", "Edit")
 	case ToolPreviewSearch:
-		return pickLoc(zh, "搜", "Search")
+		return design.PickLocale(zh, "搜", "Search")
 	case ToolPreviewWeb:
-		return pickLoc(zh, "联网", "Web")
+		return design.PickLocale(zh, "联网", "Web")
 	case ToolPreviewTodo:
-		return pickLoc(zh, "计划", "Plan")
+		return design.PickLocale(zh, "计划", "Plan")
 	case ToolPreviewMCP:
 		if pv.Subtitle != "" {
 			return pv.Subtitle + " · " + pv.ToolName
 		}
 		return pv.ToolName
 	case ToolPreviewSubagent:
-		return pickLoc(zh, "子代理", "Subagent")
+		return design.PickLocale(zh, "子代理", "Subagent")
 	default:
 		if actionText != "" {
 			return actionText
@@ -552,7 +553,7 @@ func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (s
 		if pv.SearchDir != "" {
 			head = fmt.Sprintf("%s (%s)", head, filepath.Base(pv.SearchDir))
 		}
-		return pickLoc(zh, "搜索", "Search"), head
+		return design.PickLocale(zh, "搜索", "Search"), head
 	case ToolPreviewBash:
 		if pv.Description != "" {
 			return verb, DeduplicateToolHeadline(verb, TruncateRunes(pv.Description, 60))
@@ -560,10 +561,10 @@ func FormatToolNaturalSummary(actionText string, pv ToolPreviewData, zh bool) (s
 		cmd := strings.TrimSpace(pv.Command)
 		low := strings.ToLower(cmd)
 		if strings.HasPrefix(low, "go test") || strings.HasPrefix(low, "pytest") || strings.HasPrefix(low, "npm test") || strings.HasPrefix(low, "just check") {
-			return pickLoc(zh, "运行测试", "Test"), TruncateRunes(cmd, 56)
+			return design.PickLocale(zh, "运行测试", "Test"), TruncateRunes(cmd, 56)
 		}
 		if strings.HasPrefix(low, "git ") {
-			return pickLoc(zh, "执行 Git", "Git"), TruncateRunes(cmd, 56)
+			return design.PickLocale(zh, "执行 Git", "Git"), TruncateRunes(cmd, 56)
 		}
 		return "", "$ " + TruncateRunes(cmd, 64)
 	case ToolPreviewMCP, ToolPreviewOther:

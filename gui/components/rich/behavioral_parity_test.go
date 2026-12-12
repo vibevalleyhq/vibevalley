@@ -238,8 +238,8 @@ func TestFileLinkFormatBytesUnits(t *testing.T) {
 		{1536 * 1024, "1.5 MB"},
 	}
 	for _, tc := range cases {
-		if got := FormatBytes(tc.n); got != tc.want {
-			t.Errorf("FormatBytes(%d) = %q, want %q", tc.n, got, tc.want)
+		if got := design.FormatHumanBytes(int64(tc.n)); got != tc.want {
+			t.Errorf("FormatHumanBytes(%d) = %q, want %q", tc.n, got, tc.want)
 		}
 	}
 }

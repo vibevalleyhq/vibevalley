@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
@@ -18,19 +17,16 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Page owns UI state, async RPC tasks, and env/MCP editors for the `/runtimes` route.
+// Page owns UI state and env/MCP editors for the `/runtimes` route.
 type Page struct {
 	mu                 sync.Mutex
 	OnOpenDashboardTab func(tab string)
-	loaded             bool
-	loading            bool
+	loadStatus         state.AsyncStatus
 	hasProbedModels    bool
 	lastSessionsSeq    int64
-	tasks              *kitcore.TaskGroup
 	runtimes           []protocol.RuntimeInfo
 	selectedID         string
 	sidebarOpen        bool
@@ -65,20 +61,6 @@ func New() *Page {
 	}
 }
 
-// Close shuts down background RPC tasks owned by the Runtimes page.
-func (st *Page) Close() {
-	if st == nil {
-		return
-	}
-	st.mu.Lock()
-	tg := st.tasks
-	st.tasks = nil
-	st.mu.Unlock()
-	if tg != nil {
-		_ = tg.Shutdown(time.Second)
-	}
-}
-
 func (st *Page) SelectedID() string {
 	st.mu.Lock()
 	defer st.mu.Unlock()
@@ -106,25 +88,10 @@ func (st *Page) Runtimes() []protocol.RuntimeInfo {
 
 func (st *Page) SeedRuntimes(list []protocol.RuntimeInfo, selectedID string) {
 	st.mu.Lock()
-	st.loaded = true
+	st.loadStatus.Succeed("")
 	st.runtimes = slices.Clone(list)
 	st.selectedID = selectedID
 	st.mu.Unlock()
-}
-
-func trackSignals(s *shell.Shell) {
-	s.TrackRev()
-	if s != nil {
-		shell.TrackSeqSig(s.SessionsSeq)
-		shell.TrackSeqSig(s.OpsSeq)
-	}
-}
-
-func zhOr(zh bool, zhVal, enVal string) string {
-	if zh {
-		return zhVal
-	}
-	return enVal
 }
 
 func mcpHostForRuntime(id string) (protocol.McpHostId, bool) {
@@ -271,41 +238,28 @@ func ensureRuntimesLoaded(s *shell.Shell, st *Page, force bool) {
 		sessSeq = s.Bridge.Sessions().Seq
 	}
 	st.mu.Lock()
-	shouldRefreshForProbe := platform.IsAppRunning() && st.loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
-	if (st.loaded && !force && !shouldRefreshForProbe) || st.loading {
+	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
+	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
 		st.mu.Unlock()
 		return
 	}
 	st.lastSessionsSeq = sessSeq
-	if !platform.IsAppRunning() {
-		st.mu.Unlock()
-		fetchRuntimesSync(s, st, force)
-		return
-	}
-	if len(st.runtimes) == 0 {
+	if platform.IsAppRunning() && len(st.runtimes) == 0 {
 		st.runtimes = state.DefaultLocalRuntimes()
 		if st.selectedID == "" && len(st.runtimes) > 0 {
 			st.selectedID = st.runtimes[0].Id
 		}
 	}
-	st.loading = true
-	if st.tasks == nil {
-		st.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := st.tasks
 	st.mu.Unlock()
 
-	tg.Go("runtimes-load", func(_ context.Context) {
-		defer func() {
-			st.mu.Lock()
-			st.loading = false
-			st.mu.Unlock()
-		}()
+	work := func(_ context.Context) {
 		fetchRuntimesSync(s, st, force)
-		if s != nil {
-			s.WakeFromBackground()
-		}
-	})
+	}
+	if s != nil {
+		s.RunAsync("runtimes-load", work)
+	} else {
+		work(context.Background())
+	}
 }
 
 func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
@@ -316,7 +270,7 @@ func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
 
 	st.mu.Lock()
 	st.runtimes = loaded
-	st.loaded = true
+	st.loadStatus.Succeed("")
 	st.hasProbedModels = state.RuntimesHaveLiveModels(loaded)
 	if force {
 		st.refreshCount++
@@ -345,22 +299,17 @@ func fetchRuntimesSync(s *shell.Shell, st *Page, force bool) {
 
 	if toSync != nil {
 		rt := *toSync
-		if platform.IsAppRunning() {
-			if s != nil && s.Host != nil && s.Host.MainWindow() != nil {
-				s.Host.Update(func() {
-					st.mu.Lock()
-					if st.syncedSelectedID != rt.Id {
-						syncRuntimeEditorSignalsLocked(st, rt)
-					}
-					st.mu.Unlock()
-				})
-			}
-		} else {
+		syncEditor := func() {
 			st.mu.Lock()
 			if st.syncedSelectedID != rt.Id {
 				syncRuntimeEditorSignalsLocked(st, rt)
 			}
 			st.mu.Unlock()
+		}
+		if s != nil {
+			s.UpdateOnMain(syncEditor)
+		} else {
+			syncEditor()
 		}
 	}
 }

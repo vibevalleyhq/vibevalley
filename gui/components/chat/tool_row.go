@@ -270,12 +270,12 @@ func RenderToolHeaderChips(p design.Palette, pv ToolPreviewData, zh bool) {
 		}
 	case ToolPreviewSearch:
 		if pv.SearchMatchCount > 0 {
-			lbl := pickLoc(zh, fmt.Sprintf("%d 处 · %d 文件", pv.SearchMatchCount, len(pv.SearchGroups)), fmt.Sprintf("%d hits · %d files", pv.SearchMatchCount, len(pv.SearchGroups)))
+			lbl := design.PickLocale(zh, fmt.Sprintf("%d 处 · %d 文件", pv.SearchMatchCount, len(pv.SearchGroups)), fmt.Sprintf("%d hits · %d files", pv.SearchMatchCount, len(pv.SearchGroups)))
 			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Faint), style.SingleLine(true))
 		}
 	case ToolPreviewWeb:
 		if len(pv.WebSources) > 0 {
-			lbl := pickLoc(zh, fmt.Sprintf("已阅读 %d 个网页", len(pv.WebSources)), fmt.Sprintf("%d pages", len(pv.WebSources)))
+			lbl := design.PickLocale(zh, fmt.Sprintf("已阅读 %d 个网页", len(pv.WebSources)), fmt.Sprintf("%d pages", len(pv.WebSources)))
 			design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Water), style.SingleLine(true))
 		}
 	case ToolPreviewTodo:
@@ -560,9 +560,9 @@ func renderToolOutputContent(p design.Palette, props ToolCallRowProps, cleaned s
 			})
 	})
 	if isLong && props.OnToggleOutput != nil {
-		lbl := pickLoc(props.Zh, "展开全部输出", "Show full output")
+		lbl := design.PickLocale(props.Zh, "展开全部输出", "Show full output")
 		if props.OutputExpanded {
-			lbl = pickLoc(props.Zh, "收起", "Show less")
+			lbl = design.PickLocale(props.Zh, "收起", "Show less")
 		}
 		myui.ButtonBase().
 			Label(fmt.Sprintf("chat-tool-out-expand-%d", props.Seq)).

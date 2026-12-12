@@ -233,9 +233,9 @@ func renderCommandOutputContent(
 			})
 	})
 	if isLong && props.OnToggleOutput != nil {
-		lbl := pickLoc(props.Zh, "展开全部输出", "Show full output")
+		lbl := design.PickLocale(props.Zh, "展开全部输出", "Show full output")
 		if props.OutputExpanded {
-			lbl = pickLoc(props.Zh, "收起", "Show less")
+			lbl = design.PickLocale(props.Zh, "收起", "Show less")
 		}
 		myui.ButtonBase().
 			Label(outExpandLabel).

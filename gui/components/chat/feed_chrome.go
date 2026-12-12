@@ -146,7 +146,7 @@ func JumpToLatestPill(p design.Palette, shouldShow func() bool, zh bool, onJump 
 		return
 	}
 	myui.Show(shouldShow, func() {
-		lbl := pickLoc(zh, "回到底部", "Jump to latest")
+		lbl := design.PickLocale(zh, "回到底部", "Jump to latest")
 		myui.Box().
 			Style(style.Position(style.Absolute), style.Right(16), style.Bottom(12), style.ZIndex(15)).
 			Children(func() {
@@ -201,19 +201,19 @@ func SelectionToolbar(p design.Palette, selectedText string, zh bool, onQuote, o
 				).
 				Children(func() {
 					if onQuote != nil {
-						design.ActionButtonWithIcon("reply", pickLoc(zh, "引用追问", "Quote"), design.ButtonSecondary, p).
+						design.ActionButtonWithIcon("reply", design.PickLocale(zh, "引用追问", "Quote"), design.ButtonSecondary, p).
 							Label("chat-selection-quote").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(onQuote)
 					}
 					if onShare != nil {
-						design.ActionButtonWithIcon("wbCard", pickLoc(zh, "生成分享卡片", "Share Card"), design.ButtonSecondary, p).
+						design.ActionButtonWithIcon("wbCard", design.PickLocale(zh, "生成分享卡片", "Share Card"), design.ButtonSecondary, p).
 							Label("chat-selection-share").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(onShare)
 					}
 					if onCopy != nil {
-						design.ActionButtonWithIcon("copy", pickLoc(zh, "复制", "Copy"), design.ButtonGhost, p).
+						design.ActionButtonWithIcon("copy", design.PickLocale(zh, "复制", "Copy"), design.ButtonGhost, p).
 							Label("chat-selection-copy").
 							Style(style.Height(24), style.PaddingX(8)).
 							OnClick(onCopy)
@@ -333,7 +333,7 @@ func renderContextUsageFull(p design.Palette, props ContextUsageBarProps) {
 	}
 	title := props.Title
 	if title == "" {
-		title = pickLoc(props.Zh, "上下文窗口", "Context window")
+		title = design.PickLocale(props.Zh, "上下文窗口", "Context window")
 	}
 	exp := props.Expanded
 	if exp == nil {
@@ -344,11 +344,11 @@ func renderContextUsageFull(p design.Palette, props ContextUsageBarProps) {
 	if len(segs) == 0 && tel.ContextUsed > 0 {
 		if tel.CachedRead > 0 && tel.UncachedInput > 0 {
 			segs = []AgentContextSegment{
-				{ID: "cached", Label: pickLoc(props.Zh, "缓存命中", "Cached"), Tokens: int(tel.CachedRead), Color: p.Leaf},
-				{ID: "input", Label: pickLoc(props.Zh, "输入", "Input"), Tokens: int(tel.UncachedInput), Color: p.Water},
+				{ID: "cached", Label: design.PickLocale(props.Zh, "缓存命中", "Cached"), Tokens: int(tel.CachedRead), Color: p.Leaf},
+				{ID: "input", Label: design.PickLocale(props.Zh, "输入", "Input"), Tokens: int(tel.UncachedInput), Color: p.Water},
 			}
 			if tel.Output > 0 {
-				segs = append(segs, AgentContextSegment{ID: "output", Label: pickLoc(props.Zh, "输出", "Output"), Tokens: int(tel.Output), Color: p.Accent})
+				segs = append(segs, AgentContextSegment{ID: "output", Label: design.PickLocale(props.Zh, "输出", "Output"), Tokens: int(tel.Output), Color: p.Accent})
 			}
 		} else {
 			barCol := p.Accent
@@ -358,7 +358,7 @@ func renderContextUsageFull(p design.Palette, props ContextUsageBarProps) {
 				barCol = p.Wheat
 			}
 			segs = []AgentContextSegment{
-				{ID: "used", Label: pickLoc(props.Zh, "已使用", "Used"), Tokens: int(tel.ContextUsed), Color: barCol},
+				{ID: "used", Label: design.PickLocale(props.Zh, "已使用", "Used"), Tokens: int(tel.ContextUsed), Color: barCol},
 			}
 		}
 	}
@@ -378,21 +378,21 @@ func renderContextUsageFull(p design.Palette, props ContextUsageBarProps) {
 				}
 				agentTitle(title, p.Ink)
 				if tel.ContextUsed > 0 {
-					usageTxt := FormatTokens(tel.ContextUsed)
+					usageTxt := design.FormatCompactTokens(tel.ContextUsed)
 					if tel.ContextWindow > 0 {
-						usageTxt = fmt.Sprintf("%s / %s · %d%%", FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow), pct)
+						usageTxt = fmt.Sprintf("%s / %s · %d%%", design.FormatCompactTokens(tel.ContextUsed), design.FormatCompactTokens(tel.ContextWindow), pct)
 					}
 					myui.Text(usageTxt).Style(agentMonoAttrs, style.TextColor(p.Muted))
 				}
 				if tel.CacheHitPct > 0 {
 					myui.Row().BaseStyle(contextUsageCacheBadgeStyle, style.Background(p.Page), style.BorderColor(p.Line)).Children(func() {
-						cacheLbl := pickLoc(props.Zh, fmt.Sprintf("缓存 %d%%", tel.CacheHitPct), fmt.Sprintf("Cache %d%%", tel.CacheHitPct))
+						cacheLbl := design.PickLocale(props.Zh, fmt.Sprintf("缓存 %d%%", tel.CacheHitPct), fmt.Sprintf("Cache %d%%", tel.CacheHitPct))
 						myui.Text(cacheLbl).Style(agentMonoAttrs, style.TextColor(p.OkInk))
 					})
 				}
 				agentSpacer()
 				if high && props.CanCompact && props.OnCompact != nil {
-					design.ActionButtonWithIcon("collapse", pickLoc(props.Zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("collapse", design.PickLocale(props.Zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
 						Label("chat-context-compact-now").
 						Style(style.Height(22), style.PaddingX(8)).
 						OnClick(props.OnCompact)
@@ -433,15 +433,15 @@ func renderContextUsageBanner(p design.Palette, props ContextUsageBarProps) {
 				Children(func() {
 					myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 						design.Icon("warn", 11.5, p.WarnInk)
-						summary := pickLoc(props.Zh, fmt.Sprintf("上下文已达 %d%%，建议 /compact 压缩", pct), fmt.Sprintf("Context %d%% — /compact recommended", pct))
+						summary := design.PickLocale(props.Zh, fmt.Sprintf("上下文已达 %d%%，建议 /compact 压缩", pct), fmt.Sprintf("Context %d%% — /compact recommended", pct))
 						design.Text(summary, design.RoleCode, p, style.TextColor(p.WarnInk), style.SingleLine(true))
 						if tel.CacheHitPct > 0 {
-							cacheLbl := pickLoc(props.Zh, fmt.Sprintf("缓存 %d%%", tel.CacheHitPct), fmt.Sprintf("Cache %d%%", tel.CacheHitPct))
+							cacheLbl := design.PickLocale(props.Zh, fmt.Sprintf("缓存 %d%%", tel.CacheHitPct), fmt.Sprintf("Cache %d%%", tel.CacheHitPct))
 							agentCaption(cacheLbl, p.WarnInk)
 						}
 					})
 					if props.CanCompact && props.OnCompact != nil {
-						design.ActionButtonWithIcon("collapse", pickLoc(props.Zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
+						design.ActionButtonWithIcon("collapse", design.PickLocale(props.Zh, "压缩上下文", "Compact now"), design.ButtonSecondary, p).
 							Label("chat-context-compact-now").
 							Style(style.Height(22), style.PaddingX(8)).
 							OnClick(props.OnCompact)
@@ -461,12 +461,12 @@ func renderContextUsagePill(p design.Palette, props ContextUsageBarProps) {
 	if high {
 		bg, border, fg = p.WarnSoft, p.Wheat, p.WarnInk
 	}
-	tip := fmt.Sprintf("%s / %s", FormatTokens(tel.ContextUsed), FormatTokens(tel.ContextWindow))
+	tip := fmt.Sprintf("%s / %s", design.FormatCompactTokens(tel.ContextUsed), design.FormatCompactTokens(tel.ContextWindow))
 	if tel.CacheHitPct > 0 {
-		tip += fmt.Sprintf(" · %s %d%%", pickLoc(props.Zh, "缓存", "Cache"), tel.CacheHitPct)
+		tip += fmt.Sprintf(" · %s %d%%", design.PickLocale(props.Zh, "缓存", "Cache"), tel.CacheHitPct)
 	}
 	if high {
-		tip = pickLoc(props.Zh, fmt.Sprintf("上下文 %d%%（%s），建议 /compact 压缩", pct, tip), fmt.Sprintf("Context %d%% (%s) — /compact recommended", pct, tip))
+		tip = design.PickLocale(props.Zh, fmt.Sprintf("上下文 %d%%（%s），建议 /compact 压缩", pct, tip), fmt.Sprintf("Context %d%% (%s) — /compact recommended", pct, tip))
 	}
 	myui.ButtonBase().
 		Label("chat-context-pct-pill").

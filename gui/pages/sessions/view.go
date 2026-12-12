@@ -16,11 +16,6 @@ import (
 	"vibevalley.dev/vibevalley/locales"
 )
 
-func trackSessionsSignals(s *shell.Shell) {
-	s.TrackRev()
-	shell.TrackSeqSig(s.SessionsSeq)
-}
-
 type sessionsSnapshot struct {
 	Slice          *protocol.SessionsSlice
 	AllSessions    []protocol.SessionView
@@ -128,7 +123,7 @@ func (pg *Page) Render(s *shell.Shell) {
 	snapFn := func() sessionsSnapshot { return pg.snapshotSessions(s) }
 
 	myui.Effect(func() {
-		trackSessionsSignals(s)
+		s.TrackSlices(protocol.SliceMaskSessions)
 		snap := snapFn()
 		if snap.SelectedID != "" {
 			pg.ensureSessionLoaded(s, snap.SelectedID)
@@ -140,7 +135,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackSessionsSignals(s)
+				s.TrackSlices(protocol.SliceMaskSessions)
 				snap := snapFn()
 				design.Toolbar(p, func() {
 					design.Text(locales.SessionsSessions(), design.RoleHeading, p, style.SingleLine(true))
@@ -181,7 +176,7 @@ func (pg *Page) Render(s *shell.Shell) {
 						Style(style.Grow(1), style.MinWidth(0), style.MinHeight(0), style.Height(style.Percent(100))).
 						Children(func() {
 							s.PersistentScroll(p, "sessions:detail", func() {
-								trackSessionsSignals(s)
+								s.TrackSlices(protocol.SliceMaskSessions)
 								snap := snapFn()
 								myui.Column().Style(style.Width(style.Percent(100)), style.Padding(16), style.Gap(12)).Children(func() {
 									switch snap.ActiveTab {

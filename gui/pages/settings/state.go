@@ -381,24 +381,13 @@ func (pg *Page) isConnectorBusy(id string) bool {
 }
 
 func trackSignals(s *shell.Shell) {
-	s.TrackRev()
-	if s == nil {
-		return
-	}
-	shell.TrackSeqSig(s.OpsSeq)
-	if s.ConnSig != nil {
+	s.TrackSlices(protocol.SliceMaskOps)
+	if s != nil && s.ConnSig != nil {
 		_ = s.ConnSig.Get()
 	}
 }
 
 func isZhLocale(s *shell.Shell) bool { return s == nil || s.Locale != protocol.LocaleEn }
-
-func zhOr(zh bool, zhVal, enVal string) string {
-	if zh {
-		return zhVal
-	}
-	return enVal
-}
 
 func (pg *Page) cachedQRBitmap(text string) *myui.Bitmap {
 	if text == "" {

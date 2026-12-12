@@ -37,7 +37,7 @@ func (pg *Page) Render(s *shell.Shell) {
 		}).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackSignals(s)
+				s.TrackSlices(protocol.SliceMaskInbox | protocol.SliceMaskCollab)
 				_, filter, unreadCount, mentionCount, visible := snapshotInbox()
 				// Single clean 44px Papertrails toolbar matching dashboard/inbox baseline.
 				design.Toolbar(p, func() {
@@ -103,7 +103,7 @@ func (pg *Page) Render(s *shell.Shell) {
 
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "inbox:main", func() {
-					trackSignals(s)
+					s.TrackSlices(protocol.SliceMaskInbox | protocol.SliceMaskCollab)
 					inbox, _, unreadCount, _, visible := snapshotInbox()
 					myui.Column().
 						Style(style.Width(style.Percent(100)), style.Padding(16, 24, 24, 24), style.Gap(14)).

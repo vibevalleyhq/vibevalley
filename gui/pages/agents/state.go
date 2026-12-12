@@ -7,7 +7,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"time"
 
 	myui "github.com/egoist/mygo/ui"
 	"vibevalley.dev/vibevalley/assets"
@@ -15,21 +14,18 @@ import (
 	"vibevalley.dev/vibevalley/gui/shell/desktop"
 	"vibevalley.dev/vibevalley/gui/state"
 	"vibevalley.dev/vibevalley/internal/protocol"
-	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
 )
 
-// Page owns UI state, editors, template adoption state, and async RPC tasks for `/agents`.
+// Page owns UI state, editors, and template adoption state for `/agents`.
 type Page struct {
 	mu                   sync.Mutex
 	OnOpenChat           func(s *shell.Shell, agentID string)
 	OnSelectChannel      func(channelID string)
 	OnSelectIssue        func(issueID protocol.IssueId)
-	loaded               bool
-	loading              bool
+	loadStatus           state.AsyncStatus
 	hasProbedModels      bool
 	lastSessionsSeq      int64
-	tasks                *kitcore.TaskGroup
 	agents               []protocol.Agent
 	templates            []protocol.AgentTemplate
 	runtimes             []protocol.RuntimeInfo
@@ -76,20 +72,6 @@ func New() *Page {
 		installingAgentIDs:   make(map[string]bool),
 		installingTemplates:  make(map[string]bool),
 		memory:               newAgentMemoryState(),
-	}
-}
-
-// Close shuts down background RPC tasks owned by the Agents page.
-func (st *Page) Close() {
-	if st == nil {
-		return
-	}
-	st.mu.Lock()
-	tg := st.tasks
-	st.tasks = nil
-	st.mu.Unlock()
-	if tg != nil {
-		_ = tg.Shutdown(time.Second)
 	}
 }
 
@@ -155,21 +137,6 @@ func (st *Page) DeleteByID(s *shell.Shell, id string) {
 	deleteAgentByID(s, st, id)
 }
 
-func trackSignals(s *shell.Shell) {
-	s.TrackRev()
-	if s != nil {
-		shell.TrackSeqSig(s.SessionsSeq)
-		shell.TrackSeqSig(s.BoardSeq)
-	}
-}
-
-func zhOr(zh bool, zhVal, enVal string) string {
-	if zh {
-		return zhVal
-	}
-	return enVal
-}
-
 func selectAgentItem(st *Page, ag protocol.Agent) {
 	st.mu.Lock()
 	if st.selectedAgentID != ag.Id {
@@ -205,44 +172,33 @@ func ensureAgentsLoaded(s *shell.Shell, st *Page, force bool) {
 		sessSeq = s.Bridge.Sessions().Seq
 	}
 	st.mu.Lock()
-	shouldRefreshForProbe := platform.IsAppRunning() && st.loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
-	if (st.loaded && !force && !shouldRefreshForProbe) || st.loading {
+	shouldRefreshForProbe := platform.IsAppRunning() && st.loadStatus.Loaded && !st.hasProbedModels && sessSeq != st.lastSessionsSeq
+	if (st.loadStatus.Loaded && !force && !shouldRefreshForProbe) || !st.loadStatus.BeginLoad() {
 		st.mu.Unlock()
 		return
 	}
 	st.lastSessionsSeq = sessSeq
-	if !platform.IsAppRunning() {
-		st.mu.Unlock()
-		fetchAgentsSync(s, st)
-		return
+	if platform.IsAppRunning() {
+		if len(st.runtimes) == 0 {
+			st.runtimes = state.DefaultLocalRuntimes()
+		}
+		if len(st.agents) == 0 {
+			st.agents = defaultSeededAgents()
+		}
+		if len(st.templates) == 0 {
+			st.templates = loadEmbeddedAgentTemplates()
+		}
 	}
-	if len(st.runtimes) == 0 {
-		st.runtimes = state.DefaultLocalRuntimes()
-	}
-	if len(st.agents) == 0 {
-		st.agents = defaultSeededAgents()
-	}
-	if len(st.templates) == 0 {
-		st.templates = loadEmbeddedAgentTemplates()
-	}
-	st.loading = true
-	if st.tasks == nil {
-		st.tasks = kitcore.NewTaskGroup(context.Background())
-	}
-	tg := st.tasks
 	st.mu.Unlock()
 
-	tg.Go("agents-load", func(_ context.Context) {
-		defer func() {
-			st.mu.Lock()
-			st.loading = false
-			st.mu.Unlock()
-		}()
+	work := func(_ context.Context) {
 		fetchAgentsSync(s, st)
-		if s != nil {
-			s.WakeFromBackground()
-		}
-	})
+	}
+	if s != nil {
+		s.RunAsync("agents-load", work)
+	} else {
+		work(context.Background())
+	}
 }
 
 func fetchAgentsSync(s *shell.Shell, st *Page) {
@@ -264,7 +220,7 @@ func fetchAgentsSync(s *shell.Shell, st *Page) {
 	st.agents = loadedAgents
 	st.templates = loadedTemplates
 	st.runtimes = loadedRuntimes
-	st.loaded = true
+	st.loadStatus.Succeed("")
 	st.hasProbedModels = state.RuntimesHaveLiveModels(loadedRuntimes)
 	st.mu.Unlock()
 }

@@ -221,7 +221,7 @@ func ContextQuote(p design.Palette, props ContextQuoteProps) myui.Element {
 
 			if props.OnClear != nil {
 				myui.Box().Style(style.Align(style.Center), style.Justify(style.Center), style.NoShrink(true)).Children(func() {
-					design.CompactIconButton("close", pickLoc(props.Zh, "移除引用", "Remove quote"), design.CompactToneDefault, p).
+					design.CompactIconButton("close", design.PickLocale(props.Zh, "移除引用", "Remove quote"), design.CompactToneDefault, p).
 						Label("chat-quote-clear").
 						OnClick(props.OnClear)
 				})
@@ -306,20 +306,20 @@ func renderCodeBlockActions(p design.Palette, props StreamingReplyProps) {
 				isShell := b.Lang == "bash" || b.Lang == "sh" || b.Lang == "zsh" || b.Lang == "shell"
 				isDiff := b.Lang == "diff" || b.Lang == "patch"
 				if isShell && props.OnRunShellCode != nil {
-					design.ActionButtonWithIcon("terminal", pickLoc(props.Zh, "在终端运行", "Run in Terminal"), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("terminal", design.PickLocale(props.Zh, "在终端运行", "Run in Terminal"), design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-code-run-%d-%d", props.Seq, b.Index)).
 						Style(style.Height(24), style.PaddingX(8), style.Radius(design.DefaultRadii.Full)).
 						OnClick(func() { props.OnRunShellCode(b.Code) })
 				}
 				if isDiff && props.OnCompareDiff != nil {
-					design.ActionButtonWithIcon("diff", pickLoc(props.Zh, "应用 / 对比变更", "Compare / Diff"), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("diff", design.PickLocale(props.Zh, "应用 / 对比变更", "Compare / Diff"), design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-code-diff-%d-%d", props.Seq, b.Index)).
 						Style(style.Height(24), style.PaddingX(8), style.Radius(design.DefaultRadii.Full)).
 						OnClick(props.OnCompareDiff)
 				}
 				if b.FilePathHint != "" && props.OnOpenFile != nil {
 					fp := b.FilePathHint
-					design.ActionButtonWithIcon("file", pickLoc(props.Zh, "打开 ", "Open ")+filepath.Base(fp), design.ButtonSecondary, p).
+					design.ActionButtonWithIcon("file", design.PickLocale(props.Zh, "打开 ", "Open ")+filepath.Base(fp), design.ButtonSecondary, p).
 						Label(fmt.Sprintf("chat-code-open-%d-%d", props.Seq, b.Index)).
 						Style(style.Height(24), style.PaddingX(8), style.Radius(design.DefaultRadii.Full)).
 						OnClick(func() { props.OnOpenFile(fp) })

@@ -12,6 +12,7 @@ import (
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	"vibevalley.dev/vibevalley/internal/client/bridge"
 	"vibevalley.dev/vibevalley/internal/protocol"
+	kitcore "vibevalley.dev/vibevalley/pkg/core"
 )
 
 // ScrollState returns a persistent ScrollState scoped to this Shell instance and key name,
@@ -58,12 +59,76 @@ func TrackSeqSig(sig *myui.Signal[int64]) {
 	}
 }
 
+// TrackSlices reads Rev, ChromeRev, and the slice sequence signals selected by mask so a Dynamic block subscribes to updates.
+func (s *Shell) TrackSlices(mask protocol.SliceMask) {
+	if s == nil {
+		return
+	}
+	s.TrackRev()
+	if mask&protocol.SliceMaskBoard != 0 {
+		TrackSeqSig(s.BoardSeq)
+	}
+	if mask&protocol.SliceMaskSessions != 0 {
+		TrackSeqSig(s.SessionsSeq)
+	}
+	if mask&protocol.SliceMaskCollab != 0 {
+		TrackSeqSig(s.CollabSeq)
+	}
+	if mask&protocol.SliceMaskInbox != 0 {
+		TrackSeqSig(s.InboxSeq)
+	}
+	if mask&protocol.SliceMaskOps != 0 {
+		TrackSeqSig(s.OpsSeq)
+	}
+	if mask&protocol.SliceMaskFarm != 0 {
+		TrackSeqSig(s.FarmSeq)
+	}
+}
+
 func (s *Shell) handleEscapeKey(ev myui.KeyEvent) bool {
 	if ev.Mods == 0 && ev.Key == myui.KeyEscape && s.Env.Layers.HandleEscape() {
 		s.BumpChrome()
 		return true
 	}
 	return false
+}
+
+// UpdateOnMain runs fn on the UI main thread when running as a native app with an active window,
+// or synchronously in headless mode.
+func (s *Shell) UpdateOnMain(fn func()) {
+	if fn == nil {
+		return
+	}
+	if s != nil && platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
+		s.Host.Update(fn)
+		return
+	}
+	fn()
+}
+
+// RunAsync runs work synchronously in headless test mode (!platform.IsAppRunning()) and on
+// Shell's background TaskGroup in native app mode, waking Shell upon completion.
+func (s *Shell) RunAsync(name string, work func(context.Context)) {
+	if work == nil {
+		return
+	}
+	if s == nil || !platform.IsAppRunning() {
+		work(context.Background())
+		return
+	}
+	s.ensureTasks().Go(name, func(ctx context.Context) {
+		work(ctx)
+		s.WakeFromBackground()
+	})
+}
+
+func (s *Shell) ensureTasks() *kitcore.TaskGroup {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.tasks == nil {
+		s.tasks = kitcore.NewTaskGroup(context.Background())
+	}
+	return s.tasks
 }
 
 // RunRPCAsync executes a Bridge.Call on Shell's TaskGroup with an explicit timeout when running
@@ -91,7 +156,7 @@ func (s *Shell) RunRPCAsync(
 		}
 		return
 	}
-	s.tasks.Go("rpc-"+name, func(parentCtx context.Context) {
+	s.ensureTasks().Go("rpc-"+name, func(parentCtx context.Context) {
 		ctx, cancel := context.WithTimeout(parentCtx, timeout)
 		reply, err := s.Bridge.Call(ctx, op, req)
 		cancel()
@@ -113,13 +178,9 @@ func (s *Shell) OpenIslandTarget(issueID string) {
 	if id == "" {
 		return
 	}
-	if platform.IsAppRunning() && s.Host != nil && s.Host.MainWindow() != nil {
-		s.Host.Update(func() {
-			s.openIslandTargetOnMain(id)
-		})
-		return
-	}
-	s.openIslandTargetOnMain(id)
+	s.UpdateOnMain(func() {
+		s.openIslandTargetOnMain(id)
+	})
 }
 
 func (s *Shell) openIslandTargetOnMain(id string) {

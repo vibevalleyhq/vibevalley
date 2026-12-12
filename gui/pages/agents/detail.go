@@ -202,7 +202,7 @@ func renderAgentSessionAndIssueOps(s *shell.Shell, p design.Palette, st *Page, a
 
 			if sessID != "" {
 				zh := s != nil && s.LocaleCode() == "zh"
-				design.ActionButtonWithIcon("clock", zhOr(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
+				design.ActionButtonWithIcon("clock", design.PickLocale(zh, "查看轨迹", "Open Trajectory"), design.ButtonSecondary, p).
 					Label("agent-open-trajectory").
 					OnClick(func() {
 						s.Navigate("/sessions/" + sessID)

@@ -148,17 +148,17 @@ type RunStatusAlertProps struct {
 func runAlertMeta(kind ErrorKind, zh bool) (badge string, warnTone bool) {
 	switch kind {
 	case ErrorBusy:
-		return pickLoc(zh, "会话运行中", "Turn Active"), true
+		return design.PickLocale(zh, "会话运行中", "Turn Active"), true
 	case ErrorRateLimit:
-		return pickLoc(zh, "请求限流", "Rate Limit"), true
+		return design.PickLocale(zh, "请求限流", "Rate Limit"), true
 	case ErrorQuota:
-		return pickLoc(zh, "额度不足", "Quota Limit"), true
+		return design.PickLocale(zh, "额度不足", "Quota Limit"), true
 	case ErrorNetwork:
-		return pickLoc(zh, "网络异常", "Network"), true
+		return design.PickLocale(zh, "网络异常", "Network"), true
 	case ErrorModel:
-		return pickLoc(zh, "模型异常", "Model Error"), false
+		return design.PickLocale(zh, "模型异常", "Model Error"), false
 	default:
-		return pickLoc(zh, "执行中断", "Run Failed"), false
+		return design.PickLocale(zh, "执行中断", "Run Failed"), false
 	}
 }
 
@@ -186,7 +186,7 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 	}
 	settingsLabel := strings.TrimSpace(props.SettingsLabel)
 	if settingsLabel == "" {
-		settingsLabel = pickLoc(props.Zh, "设置", "Settings")
+		settingsLabel = design.PickLocale(props.Zh, "设置", "Settings")
 	}
 	retryLabel := strings.TrimSpace(props.RetryLabel)
 	if retryLabel == "" {
@@ -248,9 +248,9 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 							if detailSig != nil {
 								myui.Text(func() string {
 									if detailSig.Get() {
-										return pickLoc(props.Zh, "收起", "Hide")
+										return design.PickLocale(props.Zh, "收起", "Hide")
 									}
-									return pickLoc(props.Zh, "详情", "Details")
+									return design.PickLocale(props.Zh, "详情", "Details")
 								}).Style(agentCaptionAttrs, style.TextColor(p.Muted))
 								design.IconReactive(func() string {
 									if detailSig.Get() {
@@ -259,10 +259,10 @@ func RunStatusAlert(p design.Palette, props RunStatusAlertProps) myui.Element {
 									return "chevronDown"
 								}, 10, func() style.Color { return p.Muted })
 							} else {
-								lbl := pickLoc(props.Zh, "详情", "Details")
+								lbl := design.PickLocale(props.Zh, "详情", "Details")
 								ic := "chevronDown"
 								if props.DetailOpen {
-									lbl = pickLoc(props.Zh, "收起", "Hide")
+									lbl = design.PickLocale(props.Zh, "收起", "Hide")
 									ic = "chevronUp"
 								}
 								design.Text(lbl, design.RoleCaption, p, style.TextColor(p.Muted), style.SingleLine(true))
@@ -323,7 +323,7 @@ func renderRunAlertCountdown(p design.Palette, props RunStatusAlertProps, ink, b
 					design.Icon("clock", 10.5, ink)
 					myui.Text(func() string {
 						sec := max(0, props.RetryAfterSig.Get())
-						return pickLoc(props.Zh, fmt.Sprintf("%ds 后重试", sec), fmt.Sprintf("Retry in %ds", sec))
+						return design.PickLocale(props.Zh, fmt.Sprintf("%ds 后重试", sec), fmt.Sprintf("Retry in %ds", sec))
 					}).Style(agentMonoAttrs, style.TextColor(ink))
 				})
 		})
@@ -336,7 +336,7 @@ func renderRunAlertCountdown(p design.Palette, props RunStatusAlertProps, ink, b
 			BaseStyle(runAlertCountdownStyle, style.Background(p.Page), style.BorderColor(border)).
 			Children(func() {
 				design.Icon("clock", 10.5, ink)
-				txt := pickLoc(props.Zh, fmt.Sprintf("%ds 后重试", props.RetryAfterSec), fmt.Sprintf("Retry in %ds", props.RetryAfterSec))
+				txt := design.PickLocale(props.Zh, fmt.Sprintf("%ds 后重试", props.RetryAfterSec), fmt.Sprintf("Retry in %ds", props.RetryAfterSec))
 				myui.Text(txt).Style(agentMonoAttrs, style.TextColor(ink))
 			})
 	}
@@ -446,7 +446,7 @@ func SubagentTraceCard(p design.Palette, props SubagentTraceCardProps) myui.Elem
 						design.Tag(props.Status, tone, p)
 					}
 					if len(props.Steps) > 0 {
-						stepLbl := pickLoc(props.Zh, fmt.Sprintf("%d 步", len(props.Steps)), fmt.Sprintf("%d steps", len(props.Steps)))
+						stepLbl := design.PickLocale(props.Zh, fmt.Sprintf("%d 步", len(props.Steps)), fmt.Sprintf("%d steps", len(props.Steps)))
 						agentCaption(stepLbl, p.Muted)
 					}
 					if hasTokens {
@@ -454,7 +454,7 @@ func SubagentTraceCard(p design.Palette, props SubagentTraceCardProps) myui.Elem
 							Label("chat-subagent-tokens").
 							BaseStyle(subagentTokenPillStyle, style.Background(p.Page), style.BorderColor(p.Line)).
 							Children(func() {
-								myui.Textf("%s -> %s", FormatTokens(totalIn), FormatTokens(totalOut)).
+								myui.Textf("%s -> %s", design.FormatCompactTokens(totalIn), design.FormatCompactTokens(totalOut)).
 									Style(agentMonoAttrs, style.TextColor(p.Muted))
 							})
 					}
@@ -504,7 +504,7 @@ func renderSubagentTraceStep(p design.Palette, step ChildStep, last bool) {
 							}
 						})
 						if step.HasTokens {
-							myui.Textf("%s -> %s", FormatTokens(step.InputTokens), FormatTokens(step.OutputTokens)).
+							myui.Textf("%s -> %s", design.FormatCompactTokens(step.InputTokens), design.FormatCompactTokens(step.OutputTokens)).
 								Style(agentMonoAttrs, style.TextColor(p.Faint))
 						}
 					})

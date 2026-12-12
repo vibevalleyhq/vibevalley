@@ -105,14 +105,6 @@ func uxText(s *shell.Shell, zh, en string) string {
 	return zh
 }
 
-func trackSignals(s *shell.Shell) {
-	s.TrackRev()
-	if s != nil {
-		shell.TrackSeqSig(s.InboxSeq)
-		shell.TrackSeqSig(s.CollabSeq)
-	}
-}
-
 type inboxBatchPayload struct {
 	Ids []string `json:"ids"`
 }

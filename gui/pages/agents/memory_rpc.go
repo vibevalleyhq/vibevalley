@@ -339,7 +339,7 @@ func memoryScopeLabel(mem protocol.Memory, zh bool) string {
 	if mem.Scope != nil && *mem.Scope != "" {
 		return *mem.Scope
 	}
-	return zhOr(zh, "全局 (*)", "Everywhere (*)")
+	return design.PickLocale(zh, "全局 (*)", "Everywhere (*)")
 }
 
 func memoryKindTone(kind protocol.MemoryKind) design.TagTone {
@@ -357,25 +357,25 @@ func memoryKindTone(kind protocol.MemoryKind) design.TagTone {
 
 func formatMemoryRecallCounter(recalled int64, recalledAt *int64, zh bool) string {
 	if recalled <= 0 {
-		return zhOr(zh, "从未召回", "never recalled")
+		return design.PickLocale(zh, "从未召回", "never recalled")
 	}
 	if recalledAt != nil && *recalledAt > 0 {
 		ago := formatRelativeMillis(*recalledAt, time.Now().UnixMilli(), zh)
-		return fmt.Sprintf(zhOr(zh, "已召回 %d 次 · 最近 %s", "recalled %d times · last %s"), recalled, ago)
+		return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次 · 最近 %s", "recalled %d times · last %s"), recalled, ago)
 	}
-	return fmt.Sprintf(zhOr(zh, "已召回 %d 次", "recalled %d times"), recalled)
+	return fmt.Sprintf(design.PickLocale(zh, "已召回 %d 次", "recalled %d times"), recalled)
 }
 
 func formatRelativeMillis(atMs, nowMs int64, zh bool) string {
 	secs := max(nowMs-atMs, 0) / 1000
 	switch {
 	case secs < 60:
-		return zhOr(zh, "刚刚", "just now")
+		return design.PickLocale(zh, "刚刚", "just now")
 	case secs < 3600:
-		return fmt.Sprintf(zhOr(zh, "%d 分钟前", "%dm ago"), secs/60)
+		return fmt.Sprintf(design.PickLocale(zh, "%d 分钟前", "%dm ago"), secs/60)
 	case secs < 86400:
-		return fmt.Sprintf(zhOr(zh, "%d 小时前", "%dh ago"), secs/3600)
+		return fmt.Sprintf(design.PickLocale(zh, "%d 小时前", "%dh ago"), secs/3600)
 	default:
-		return fmt.Sprintf(zhOr(zh, "%d 天前", "%dd ago"), secs/86400)
+		return fmt.Sprintf(design.PickLocale(zh, "%d 天前", "%dd ago"), secs/86400)
 	}
 }

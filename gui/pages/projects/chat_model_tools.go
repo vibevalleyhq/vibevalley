@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/internal/protocol"
 )
 
@@ -192,24 +193,6 @@ func ComputeChatTelemetry(steps []protocol.SessionEvent, defaultWindow int64) Ch
 	return out
 }
 
-// FormatChatTokens formats token counts compactly (e.g. `12.4k`, `1.2M`).
-func FormatChatTokens(n int64) string { return chat.FormatTokens(n) }
-
-// FormatChatUSD formats microdollars (1e-6 USD) into `$0.0123`.
-func FormatChatUSD(micros int64) string { return chat.FormatUSD(micros) }
-
-// FormatChatDuration formats milliseconds into a calm integer-second duration.
-func FormatChatDuration(ms int64) string { return chat.FormatDuration(ms) }
-
-// FormatChatDurationLocale formats milliseconds into localized integer-second duration text.
-func FormatChatDurationLocale(ms int64, zh bool) string { return chat.FormatDurationLocale(ms, zh) }
-
-// BoardToken is a parsed inline token inside a SwarmPanel board message.
-type BoardToken = chat.BoardToken
-
-// ParseBoardTokens tokenizes `@mentions`, `#seq`, and `[done]`/`[stall]` status pills in swarm messages.
-func ParseBoardTokens(text string) []BoardToken { return chat.ParseBoardTokens(text) }
-
 // ToolPreviewKind classifies tool call cards.
 type ToolPreviewKind = chat.ToolPreviewKind
 
@@ -225,41 +208,8 @@ const (
 	ToolPreviewOther    = chat.ToolPreviewOther
 )
 
-// SearchMatchLine is one parsed match line inside a grouped search result.
-type SearchMatchLine = chat.SearchMatchLine
-
-// SearchMatchGroup groups search matches by file path.
-type SearchMatchGroup = chat.SearchMatchGroup
-
-// WebSourceItem represents a parsed web source card.
-type WebSourceItem = chat.WebSourceItem
-
-// ToolParamKV is one structured key/value parameter extracted from JSON tool input.
-type ToolParamKV = chat.ToolParamKV
-
 // ToolPreviewData is the structured card model for a tool call.
 type ToolPreviewData = chat.ToolPreviewData
-
-// StripANSI removes terminal ANSI color/cursor escape sequences.
-func StripANSI(s string) string { return chat.StripANSI(s) }
-
-// MiddleTruncatePath preserves the leading root segment and full filename when shortening long paths.
-func MiddleTruncatePath(path string, maxRunes int) string {
-	return chat.MiddleTruncatePath(path, maxRunes)
-}
-
-// FormatByteSize formats a byte count compactly (`512 B`, `3.2 KB`, `1.4 MB`).
-func FormatByteSize(n int) string { return chat.FormatByteSize(n) }
-
-// CleanReadOutput strips common line-number prefixes and header notices from read_file outputs.
-func CleanReadOutput(raw string, startLine int) (string, int) {
-	return chat.CleanReadOutput(raw, startLine)
-}
-
-// ShouldRenderPreviewFailureOutput reports whether failed rich preview cards should also render raw output.
-func ShouldRenderPreviewFailureOutput(failed, hasRichPreview bool, rawOutput string) bool {
-	return chat.ShouldRenderPreviewFailureOutput(failed, hasRichPreview, rawOutput)
-}
 
 // BuildToolCallChildren groups nested child tool calls (`ev.Under != nil`) by their parent Seq.
 func BuildToolCallChildren(events []protocol.SessionEvent) map[int64][]protocol.SessionEvent {
@@ -348,7 +298,7 @@ func ExtractChatTurns(entries []ChatFeedEntry) []ChatTurnAnchor {
 		out = append(out, ChatTurnAnchor{
 			Index:      len(out) + 1,
 			Seq:        entry.Step.Seq,
-			Preview:    projectsTruncateRunes(preview, 44),
+			Preview:    design.TruncateRunes(preview, 44),
 			Time:       entry.Step.Time,
 			EntryIndex: idx,
 		})
@@ -366,7 +316,7 @@ func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) s
 		if ev.Time > 0 && nowMs > ev.Time {
 			elapsed = nowMs - ev.Time
 		}
-		dur := FormatChatDurationLocale(elapsed, zh)
+		dur := chat.FormatDurationLocale(elapsed, zh)
 		if ev.Type == protocol.SessionEventTypeToolCall && ev.Ok == nil {
 			pv := BuildToolPreview(ev)
 			verb := ToolOperationVerb(ev, pv, zh)
@@ -374,7 +324,7 @@ func SummarizeActiveWork(events []protocol.SessionEvent, zh bool, nowMs int64) s
 			if pv.Kind == ToolPreviewBash && pv.Description == "" && pv.Command != "" {
 				head = pv.Command
 			}
-			head = projectsTruncateRunes(strings.TrimSpace(head), 40)
+			head = design.TruncateRunes(strings.TrimSpace(head), 40)
 			body := strings.TrimSpace(verb + " " + head)
 			if body == "" {
 				body = pv.ToolName
@@ -521,16 +471,6 @@ func PickPreferredRuntime(runtimes []protocol.RuntimeInfo, current string, userP
 		return runtimes[0].Id, defaultModelForRuntimeInfo(runtimes[0])
 	}
 	return "antigravity", ""
-}
-
-// RuntimesHaveLiveModels reports whether at least one available runtime has probed models.
-func RuntimesHaveLiveModels(runtimes []protocol.RuntimeInfo) bool {
-	for _, rt := range runtimes {
-		if rt.Models != nil && len(*rt.Models) > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // RuntimeHasModel reports whether modelID exists in the probed model list for runtimeID.

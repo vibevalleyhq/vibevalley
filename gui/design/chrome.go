@@ -1,6 +1,8 @@
 package design
 
 import (
+	"fmt"
+
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
 )
@@ -49,4 +51,46 @@ func TruncateRunes(s string, maxLen int) string {
 		return s
 	}
 	return string(r[:maxLen]) + "…"
+}
+
+// PickLocale returns zhVal when zh is true, otherwise enVal.
+func PickLocale(zh bool, zhVal, enVal string) string {
+	if zh {
+		return zhVal
+	}
+	return enVal
+}
+
+// FormatHumanBytes formats a byte count into human-readable B/KB/MB/GB text.
+func FormatHumanBytes(n int64) string {
+	if n < 0 {
+		n = 0
+	}
+	const (
+		kb = 1024
+		mb = 1024 * kb
+		gb = 1024 * mb
+	)
+	switch {
+	case n >= gb:
+		return fmt.Sprintf("%.1f GB", float64(n)/float64(gb))
+	case n >= mb:
+		return fmt.Sprintf("%.1f MB", float64(n)/float64(mb))
+	case n >= kb:
+		return fmt.Sprintf("%.1f KB", float64(n)/float64(kb))
+	default:
+		return fmt.Sprintf("%d B", n)
+	}
+}
+
+// FormatCompactTokens formats token counts compactly (e.g. `12.4k`, `1.2M`).
+func FormatCompactTokens(n int64) string {
+	switch {
+	case n >= 1_000_000:
+		return fmt.Sprintf("%.1fM", float64(n)/1_000_000)
+	case n >= 1_000:
+		return fmt.Sprintf("%.1fk", float64(n)/1_000)
+	default:
+		return fmt.Sprintf("%d", n)
+	}
 }

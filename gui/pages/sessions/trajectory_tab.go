@@ -385,7 +385,7 @@ func (pg *Page) renderSessionDialogs(p design.Palette, s *shell.Shell, snapFn fu
 		Width:      540,
 		Body: func() {
 			myui.Dynamic(func() {
-				trackSessionsSignals(s)
+				s.TrackSlices(protocol.SliceMaskSessions)
 				snap := snapFn()
 				sid := snap.SelectedID
 				pg.mu.RLock()
@@ -417,7 +417,7 @@ func (pg *Page) renderSessionDialogs(p design.Palette, s *shell.Shell, snapFn fu
 		Width:      460,
 		Body: func() {
 			myui.Dynamic(func() {
-				trackSessionsSignals(s)
+				s.TrackSlices(protocol.SliceMaskSessions)
 				snap := snapFn()
 				sid := snap.SelectedID
 				curAgent, curRuntime := "", ""

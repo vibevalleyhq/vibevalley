@@ -73,13 +73,13 @@ type PromptDockProps struct {
 func OptimisticPermStrip(p design.Palette, items []OptimisticPermNotice, zh bool) {
 	for _, it := range items {
 		icon, col := "ticked", p.OkInk
-		lbl := pickLoc(zh, "已允许 · 等待执行", "Allowed · waiting to execute")
+		lbl := design.PickLocale(zh, "已允许 · 等待执行", "Allowed · waiting to execute")
 		switch it.Decision {
 		case PermissionAllowAlways:
-			lbl = pickLoc(zh, "已总是允许 · 等待执行", "Always allowed · waiting to execute")
+			lbl = design.PickLocale(zh, "已总是允许 · 等待执行", "Always allowed · waiting to execute")
 		case PermissionDeny:
 			icon, col = "cross", p.WarnInk
-			lbl = pickLoc(zh, "已拒绝 · 等待继续", "Denied · waiting to continue")
+			lbl = design.PickLocale(zh, "已拒绝 · 等待继续", "Denied · waiting to continue")
 		}
 		if it.Tool != "" {
 			lbl += " · " + it.Tool
@@ -125,7 +125,7 @@ func PromptDock(p design.Palette, props PromptDockProps) {
 								myui.Row().Style(style.Align(style.Center), style.Gap(6)).Children(func() {
 									design.Icon("lock", 12, p.WarnInk)
 									if len(props.Prompts) > 1 {
-										pagerLabel := pickLoc(props.Zh, fmt.Sprintf("待处理 %d / %d", idx+1, len(props.Prompts)), fmt.Sprintf("Pending %d / %d", idx+1, len(props.Prompts)))
+										pagerLabel := design.PickLocale(props.Zh, fmt.Sprintf("待处理 %d / %d", idx+1, len(props.Prompts)), fmt.Sprintf("Pending %d / %d", idx+1, len(props.Prompts)))
 										design.Text(pagerLabel, design.RoleMuted, p, style.TextColor(p.Ink), style.SingleLine(true))
 										design.CompactIconButton("previous", "Previous", design.CompactToneDefault, p).
 											Label("chat-prompt-prev").
@@ -329,9 +329,9 @@ func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
 					agentSpacer()
 				}
 				if props.Approved {
-					design.TagWithIcon("check", pickLoc(props.Zh, "已批准", "Approved"), design.TagToneOk, p)
+					design.TagWithIcon("check", design.PickLocale(props.Zh, "已批准", "Approved"), design.TagToneOk, p)
 				} else if len(props.Steps) > 0 {
-					agentCaption(fmt.Sprintf("%d %s", len(props.Steps), pickLoc(props.Zh, "步", "steps")), p.Muted)
+					agentCaption(fmt.Sprintf("%d %s", len(props.Steps), design.PickLocale(props.Zh, "步", "steps")), p.Muted)
 				}
 			})
 			if props.Plan != "" || props.RenderPlanMarkdown != nil || len(props.Steps) > 0 {
@@ -371,7 +371,7 @@ func PlanReviewCard(p design.Palette, props PlanReviewCardProps) {
 							}
 						})
 				})
-				hint := pickLoc(props.Zh, "Enter 批准方案 · Esc 继续修改", "Enter Approve · Esc Revise")
+				hint := design.PickLocale(props.Zh, "Enter 批准方案 · Esc 继续修改", "Enter Approve · Esc Revise")
 				design.Text(hint, design.RoleCaption, p)
 			}
 		})
@@ -449,10 +449,10 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 			risk = RiskMedium
 		}
 	}
-	cardBg, borderCol, riskTone, riskIcon, riskLabel := p.Elevated, p.Wheat, design.TagToneWait, "lock", pickLoc(props.Zh, "中风险 · "+locales.ChatPermission(), "Medium risk")
+	cardBg, borderCol, riskTone, riskIcon, riskLabel := p.Elevated, p.Wheat, design.TagToneWait, "lock", design.PickLocale(props.Zh, "中风险 · "+locales.ChatPermission(), "Medium risk")
 	switch risk {
 	case RiskLow:
-		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.Elevated, p.LineStrong, design.TagToneOk, "check", pickLoc(props.Zh, "低风险", "Low risk")
+		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.Elevated, p.LineStrong, design.TagToneOk, "check", design.PickLocale(props.Zh, "低风险", "Low risk")
 	case RiskHigh:
 		cardBg, borderCol, riskTone, riskIcon, riskLabel = p.BadSoft, p.Berry, design.TagToneBad, "warn", locales.ChatHighRisk()
 	}
@@ -513,9 +513,9 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 				myui.Column().Style(boxStyle...).Children(func() {
 					design.Text(shownDetail, design.RoleCode, p, style.FixedLineHeight(16.5)).Selectable()
 					if isLongDetail && props.OnToggleExpand != nil {
-						toggleLbl := pickLoc(props.Zh, "展开完整命令", "Show full command")
+						toggleLbl := design.PickLocale(props.Zh, "展开完整命令", "Show full command")
 						if props.DetailExpanded {
-							toggleLbl = pickLoc(props.Zh, "收起", "Collapse")
+							toggleLbl = design.PickLocale(props.Zh, "收起", "Collapse")
 						}
 						myui.ButtonBase().
 							Label("chat-perm-expand-"+reqID).
@@ -551,11 +551,11 @@ func ToolApprovalCard(p design.Palette, props ToolApprovalCardProps) {
 					Label("chat-perm-deny-" + reqID).
 					OnClick(denyWithReason)
 				renderKeycapPill(p, "N")
-				denyInp := design.TextField(denySig, pickLoc(props.Zh, "拒绝时可附原因（可选）...", "Optional reason if denying..."), p)
+				denyInp := design.TextField(denySig, design.PickLocale(props.Zh, "拒绝时可附原因（可选）...", "Optional reason if denying..."), p)
 				denyInp.Label("chat-perm-deny-reason-"+reqID).Style(style.Grow(1), style.MinWidth(100))
 				denyInp.OnSubmit(denyWithReason)
 			})
-			design.Text(pickLoc(props.Zh, "Y 本次允许 · A 总是允许 · N/Esc 拒绝", "Y Allow once · A Allow always · N/Esc Deny"), design.RoleCaption, p)
+			design.Text(design.PickLocale(props.Zh, "Y 本次允许 · A 总是允许 · N/Esc 拒绝", "Y Allow once · A Allow always · N/Esc Deny"), design.RoleCaption, p)
 		})
 }
 

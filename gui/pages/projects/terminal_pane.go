@@ -296,7 +296,7 @@ func renderProjectSourcePane(p design.Palette, _ *shell.Shell, filePath, content
 		return
 	}
 	if lang == "" {
-		lang = detectShikiLanguage(filePath)
+		lang = widgets.DetectCodeLanguage(filePath)
 	}
 	myui.Column().
 		Label("projects-source-pane").

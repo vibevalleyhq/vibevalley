@@ -65,11 +65,3 @@ func sanitizeSlug(s string) string {
 	}
 	return out
 }
-
-func truncateRunes(s string, maxLen int) string {
-	r := []rune(s)
-	if len(r) <= maxLen {
-		return s
-	}
-	return string(r[:maxLen]) + "…"
-}

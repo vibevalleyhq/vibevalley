@@ -248,7 +248,7 @@ func (pg *Page) execSendPromptRPC(
 		req.Attachments = &atts
 	}
 	var ctxFiles []protocol.SessionContextFile
-	for _, part := range ExtractDraftParts(clean) {
+	for _, part := range chat.ExtractDraftParts(clean) {
 		if part.Kind == "file" && strings.TrimSpace(part.Label) != "" {
 			ctxFiles = append(ctxFiles, protocol.SessionContextFile{Path: strings.TrimSpace(part.Label)})
 		}

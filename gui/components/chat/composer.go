@@ -263,17 +263,17 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 									txt = it.AttachNames[0]
 								}
 								if txt == "" && len(it.Attachments) > 0 {
-									txt = pickLoc(snap.Zh, fmt.Sprintf("%d 个附件", len(it.Attachments)), fmt.Sprintf("%d attachments", len(it.Attachments)))
+									txt = design.PickLocale(snap.Zh, fmt.Sprintf("%d 个附件", len(it.Attachments)), fmt.Sprintf("%d attachments", len(it.Attachments)))
 								}
 								clockCol := p.Muted
 								sendTone := design.CompactToneDefault
-								sendTip := pickLoc(snap.Zh, "立即发送", "Send now")
+								sendTip := design.PickLocale(snap.Zh, "立即发送", "Send now")
 								if it.Paused {
 									clockCol = p.WarnInk
 									sendTone = design.CompactToneAccent
-									sendTip = pickLoc(snap.Zh, "点击手动发送（重启恢复项默认不自动发）", "Click to send manually")
+									sendTip = design.PickLocale(snap.Zh, "点击手动发送（重启恢复项默认不自动发）", "Click to send manually")
 								} else if snap.Working {
-									sendTip = pickLoc(snap.Zh, "中断当前轮并立即发送", "Interrupt current turn & send now")
+									sendTip = design.PickLocale(snap.Zh, "中断当前轮并立即发送", "Interrupt current turn & send now")
 								}
 								myui.Row().Style(style.Width(style.Percent(100)), style.MinWidth(0), style.Align(style.Center), style.Gap(6)).Children(func() {
 									design.Icon("clock", 11, clockCol)
@@ -367,7 +367,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 							if snap.EditingSeq <= 0 {
 								return
 							}
-							lbl := pickLoc(snap.Zh, "正在编辑历史消息", "Editing message")
+							lbl := design.PickLocale(snap.Zh, "正在编辑历史消息", "Editing message")
 							if snap.EditingPreview != "" {
 								lbl += " · " + snap.EditingPreview
 							}
@@ -399,7 +399,7 @@ func PromptInput(p design.Palette, props PromptInputProps) {
 							}, props.OnRemoveAttachment)
 							PastedSnippetStrip(p, snap.PastedSnippets, props.OnToggleSnippet, props.OnRemoveSnippet)
 							if snap.Working && snap.EscStopArmed {
-								msg := pickLoc(snap.Zh, "再按一次 Esc 停止当前轮次", "Press Esc again to stop current turn")
+								msg := design.PickLocale(snap.Zh, "再按一次 Esc 停止当前轮次", "Press Esc again to stop current turn")
 								myui.Row().Label("chat-esc-stop-hint").Style(style.Width(style.Percent(100)), style.Padding(4, 12, 4, 12), style.Gap(6), style.Align(style.Center), style.Background(p.WarnSoft), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Line)).Children(func() {
 									design.Icon("stop", 11, p.WarnInk)
 									design.Text(msg, design.RoleCaption, p, style.TextColor(p.WarnInk))
@@ -578,7 +578,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 				myui.Row().Style(style.Grow(1), style.MinWidth(0), style.Align(style.Center), style.Gap(4), style.Overflow(style.Clip)).Children(func() {
 					myui.ButtonBase().
 						Label("chat-attach-file").
-						Tooltip(pickLoc(snap.Zh, "附加当前文件", "Attach active file")).
+						Tooltip(design.PickLocale(snap.Zh, "附加当前文件", "Attach active file")).
 						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover)), style.NoShrink(true)).
 						OnClick(func() {
 							if props.OnAttachFile != nil {
@@ -695,7 +695,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 
 				myui.Row().Style(style.Align(style.Center), style.Gap(4), style.NoShrink(true)).Children(func() {
 					if (len([]rune(strings.TrimSpace(draft))) >= 20 || len(snap.PastedSnippets) > 0) && props.OnClearDraft != nil {
-						design.CompactIconButton("delete", pickLoc(snap.Zh, "清空草稿（可撤销）", "Clear draft (undoable)"), design.CompactToneDefault, p).
+						design.CompactIconButton("delete", design.PickLocale(snap.Zh, "清空草稿（可撤销）", "Clear draft (undoable)"), design.CompactToneDefault, p).
 							Label("chat-clear-draft").
 							OnClick(props.OnClearDraft)
 					}
@@ -723,7 +723,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 					}
 					myui.ButtonBase().
 						Label("chat-voice-dictate").
-						Tooltip(pickLoc(snap.Zh, "语音输入", "Voice dictate")).
+						Tooltip(design.PickLocale(snap.Zh, "语音输入", "Voice dictate")).
 						Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(micBg), style.Cursor(style.CursorPointer), style.Hover(style.Background(p.Hover))).
 						OnClick(func() {
 							if props.OnToggleVoice != nil {
@@ -735,7 +735,7 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 					if showStop {
 						myui.ButtonBase().
 							Label("chat-stop").
-							Tooltip(pickLoc(snap.Zh, "停止当前轮次", "Stop current turn")).
+							Tooltip(design.PickLocale(snap.Zh, "停止当前轮次", "Stop current turn")).
 							Style(style.Width(28), style.Height(28), style.Align(style.Center), style.Justify(style.Center), style.Radius(6), style.Background(p.Berry), style.BorderWidth(1), style.BorderColor(p.Berry), style.Cursor(style.CursorPointer)).
 							OnClick(func() {
 								if props.OnStop != nil {
@@ -749,9 +749,9 @@ func renderComposerToolbar(p design.Palette, props ComposerProps, readSnap func(
 						if canSend {
 							sendBg, sendBorder, sendIconCol, cursor = p.Accent, p.Accent, p.Page, style.CursorPointer
 						}
-						sendTip := pickLoc(snap.Zh, "发送 (Enter)", "Send (Enter)")
+						sendTip := design.PickLocale(snap.Zh, "发送 (Enter)", "Send (Enter)")
 						if showStop && canSend {
-							sendTip = pickLoc(snap.Zh, "加入待发队列 (Enter)", "Queue follow-up (Enter)")
+							sendTip = design.PickLocale(snap.Zh, "加入待发队列 (Enter)", "Queue follow-up (Enter)")
 						}
 						sendBtn := myui.ButtonBase().
 							Label("chat-send").

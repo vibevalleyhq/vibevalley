@@ -112,7 +112,6 @@ func newAgentMemoryHarness(t *testing.T, callFn func(op string, payload json.Raw
 		Runtime: "claude",
 	})
 	t.Cleanup(func() {
-		pg.Close()
 		sh.Close()
 		b.Close()
 	})

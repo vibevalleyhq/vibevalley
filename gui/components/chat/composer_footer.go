@@ -48,12 +48,12 @@ func renderComposerFooter(
 						ShortcutHint(p, snap.Working, snap.SentCount, snap.ShortcutHintOpen, readTier, snap.Zh, props.OnToggleShortcutHint)
 
 						verboseIcon := "collapseAll"
-						verboseLbl := pickLoc(snap.Zh, "简洁", "Concise")
-						verboseTip := pickLoc(snap.Zh, "切换过程详细度（简洁折叠 / 详细展开）", "Toggle detailed process view")
+						verboseLbl := design.PickLocale(snap.Zh, "简洁", "Concise")
+						verboseTip := design.PickLocale(snap.Zh, "切换过程详细度（简洁折叠 / 详细展开）", "Toggle detailed process view")
 						verboseBg, verboseFg := style.Transparent, p.Faint
 						if snap.VerboseProcess {
 							verboseIcon = "expandAll"
-							verboseLbl = pickLoc(snap.Zh, "详细", "Verbose")
+							verboseLbl = design.PickLocale(snap.Zh, "详细", "Verbose")
 							verboseBg, verboseFg = p.Selected, p.Ink
 						}
 						myui.ButtonBase().
@@ -148,7 +148,7 @@ func renderComposerFooter(
 								if hasUsage {
 									myui.Text(func() string {
 										if cacheHitPct > 0 && tier() < 3 {
-											return pickLoc(zh, fmt.Sprintf("%d%% · 缓存 %d%%", pct, cacheHitPct), fmt.Sprintf("%d%% · %d%% hit", pct, cacheHitPct))
+											return design.PickLocale(zh, fmt.Sprintf("%d%% · 缓存 %d%%", pct, cacheHitPct), fmt.Sprintf("%d%% · %d%% hit", pct, cacheHitPct))
 										}
 										return fmt.Sprintf("%d%%", pct)
 									}).Style(design.FontMono(), style.FontSize(10.5), style.TextColor(ringCol), style.SingleLine(true))

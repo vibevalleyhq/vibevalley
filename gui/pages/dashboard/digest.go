@@ -97,7 +97,7 @@ func renderMorningDigestCard(s *shell.Shell, p design.Palette, st *Page, digest 
 						prog.RunsTotal, prog.RunsCompleted, prog.RunsFailed, prog.RunsInterrupted,
 					)
 					if prog.TokensSpent > 0 {
-						runsSummary += fmt.Sprintf(" · %s tok", formatCompactTokens(prog.TokensSpent))
+						runsSummary += fmt.Sprintf(" · %s tok", design.FormatCompactTokens(prog.TokensSpent))
 					}
 					design.Text(runsSummary, design.RoleMuted, p)
 

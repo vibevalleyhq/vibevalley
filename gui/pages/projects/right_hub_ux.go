@@ -321,7 +321,7 @@ func renderProjectSourcePaneFocused(p design.Palette, s *shell.Shell, pg *Page, 
 	}
 	lang := open.Lang
 	if lang == "" {
-		lang = detectShikiLanguage(open.Path)
+		lang = widgets.DetectCodeLanguage(open.Path)
 	}
 	codeLines := widgets.ShikiHighlight(lang, open.Content, p.Dark)
 	if len(codeLines) == 0 {

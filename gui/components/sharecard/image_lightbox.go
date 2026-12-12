@@ -12,7 +12,6 @@ import (
 
 	"github.com/egoist/mygo/style"
 	myui "github.com/egoist/mygo/ui"
-	"vibevalley.dev/vibevalley/gui/components/rich"
 	"vibevalley.dev/vibevalley/gui/design"
 	kitcore "vibevalley.dev/vibevalley/pkg/core"
 	"vibevalley.dev/vibevalley/locales"
@@ -276,7 +275,7 @@ func (lb *Lightbox) RenderModal(p design.Palette) {
 					metaParts = append(metaParts, fmt.Sprintf("%d×%d", int(imgW), int(imgH)))
 				}
 				if len(rawBytes) > 0 {
-					metaParts = append(metaParts, rich.FormatBytes(uint64(len(rawBytes))))
+					metaParts = append(metaParts, design.FormatHumanBytes(int64(len(rawBytes))))
 				}
 				metaText := strings.Join(metaParts, " · ")
 

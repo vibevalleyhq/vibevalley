@@ -15,6 +15,8 @@ import (
 	"time"
 
 	myui "github.com/egoist/mygo/ui"
+	"vibevalley.dev/vibevalley/gui/components/chat"
+	"vibevalley.dev/vibevalley/gui/design"
 	"vibevalley.dev/vibevalley/gui/host/platform"
 	pagesprojects "vibevalley.dev/vibevalley/gui/pages/projects"
 	"vibevalley.dev/vibevalley/gui/widgets"
@@ -22,16 +24,16 @@ import (
 )
 
 func TestChatSlashQueryAndRanking(t *testing.T) {
-	if q, ok := pagesprojects.SlashQuery("/"); !ok || q != "" {
+	if q, ok := chat.SlashQuery("/"); !ok || q != "" {
 		t.Fatalf("expected SlashQuery('/')=('',true), got (%q,%v)", q, ok)
 	}
-	if q, ok := pagesprojects.SlashQuery("/comp"); !ok || q != "comp" {
+	if q, ok := chat.SlashQuery("/comp"); !ok || q != "comp" {
 		t.Fatalf("expected SlashQuery('/comp')=('comp',true), got (%q,%v)", q, ok)
 	}
-	if _, ok := pagesprojects.SlashQuery("/deploy-check prod"); ok {
+	if _, ok := chat.SlashQuery("/deploy-check prod"); ok {
 		t.Fatalf("expected multi-word slash string to not match SlashQuery")
 	}
-	if _, ok := pagesprojects.SlashQuery("say /compact"); ok {
+	if _, ok := chat.SlashQuery("say /compact"); ok {
 		t.Fatalf("expected non-leading slash to not match SlashQuery")
 	}
 
@@ -70,42 +72,42 @@ func TestChatSlashQueryAndRanking(t *testing.T) {
 func TestChatErrorClassificationAndRetrySeconds(t *testing.T) {
 	cases := []struct {
 		text string
-		want pagesprojects.ChatErrorKind
+		want chat.ErrorKind
 	}{
-		{"HTTP 429: Too Many Requests, retry in 15s", pagesprojects.ChatErrorRateLimit},
-		{"Insufficient quota / billing limit exceeded", pagesprojects.ChatErrorQuota},
-		{"ECONNRESET: network socket timeout", pagesprojects.ChatErrorNetwork},
-		{"Model overloaded (503) or context length exceeded", pagesprojects.ChatErrorModel},
-		{"Something unexpected happened", pagesprojects.ChatErrorOther},
+		{"HTTP 429: Too Many Requests, retry in 15s", chat.ErrorRateLimit},
+		{"Insufficient quota / billing limit exceeded", chat.ErrorQuota},
+		{"ECONNRESET: network socket timeout", chat.ErrorNetwork},
+		{"Model overloaded (503) or context length exceeded", chat.ErrorModel},
+		{"Something unexpected happened", chat.ErrorOther},
 	}
 	for _, tc := range cases {
-		if got := pagesprojects.ClassifyChatError(tc.text); got != tc.want {
-			t.Errorf("ClassifyChatError(%q)=%q, want %q", tc.text, got, tc.want)
+		if got := chat.ClassifyError(tc.text); got != tc.want {
+			t.Errorf("ClassifyError(%q)=%q, want %q", tc.text, got, tc.want)
 		}
 	}
-	if secs, ok := pagesprojects.ParseRetryAfterSeconds("Rate limited, retry in 12s"); !ok || secs != 12 {
+	if secs, ok := chat.ParseRetryAfterSeconds("Rate limited, retry in 12s"); !ok || secs != 12 {
 		t.Fatalf("expected 12s, got (%d,%v)", secs, ok)
 	}
-	if secs, ok := pagesprojects.ParseRetryAfterSeconds("Please wait 30 seconds before retrying"); !ok || secs != 30 {
+	if secs, ok := chat.ParseRetryAfterSeconds("Please wait 30 seconds before retrying"); !ok || secs != 30 {
 		t.Fatalf("expected 30s, got (%d,%v)", secs, ok)
 	}
-	if _, ok := pagesprojects.ParseRetryAfterSeconds("Transient failure"); ok {
+	if _, ok := chat.ParseRetryAfterSeconds("Transient failure"); ok {
 		t.Fatalf("expected no retry seconds")
 	}
 }
 
 func TestChatMentionPrioritizationAndApply(t *testing.T) {
-	if q, ok := pagesprojects.MentionQuery("check @ChatP"); !ok || q != "ChatP" {
+	if q, ok := chat.MentionQuery("check @ChatP"); !ok || q != "ChatP" {
 		t.Fatalf("expected ChatP, got (%q,%v)", q, ok)
 	}
-	if _, ok := pagesprojects.MentionQuery("email@example.com"); ok {
+	if _, ok := chat.MentionQuery("email@example.com"); ok {
 		t.Fatalf("email address must not trigger MentionQuery")
 	}
-	if got := pagesprojects.ApplyMention("check @ChatP", "internal/desktop/views/chat_feed.go"); got != "check @internal/desktop/views/chat_feed.go " {
+	if got := chat.ApplyMention("check @ChatP", "internal/desktop/views/chat_feed.go"); got != "check @internal/desktop/views/chat_feed.go " {
 		t.Fatalf("unexpected ApplyMention result: %q", got)
 	}
 
-	tree := pagesprojects.FlattenTreeFiles([]widgets.TreeItemNode{
+	tree := chat.FlattenTreeFiles([]widgets.TreeItemNode{
 		{
 			ID: "src", Label: "src",
 			Children: []widgets.TreeItemNode{
@@ -116,7 +118,7 @@ func TestChatMentionPrioritizationAndApply(t *testing.T) {
 			},
 		},
 	})
-	ranked := pagesprojects.PrioritizeMentionFiles(tree, []pagesprojects.MentionTabHint{
+	ranked := chat.PrioritizeMentionFiles(tree, []pagesprojects.MentionTabHint{
 		{Title: "d.go", Active: true, Kind: "source"},
 		{Title: "c.go", Active: false, Kind: "source"},
 		{Title: "zsh", Active: true, Kind: "terminal"},
@@ -139,10 +141,10 @@ func TestChatMentionPrioritizationAndApply(t *testing.T) {
 }
 
 func TestChatHashRefsAndDraftInlineParts(t *testing.T) {
-	if q, ok := pagesprojects.HashQuery("fix #41"); !ok || q != "41" {
+	if q, ok := chat.HashQuery("fix #41"); !ok || q != "41" {
 		t.Fatalf("expected '41', got (%q,%v)", q, ok)
 	}
-	if got := pagesprojects.ApplyHashReference("check #41", "#411"); got != "check #411 " {
+	if got := chat.ApplyHashReference("check #41", "#411"); got != "check #411 " {
 		t.Fatalf("unexpected ApplyHashReference: %q", got)
 	}
 
@@ -153,34 +155,34 @@ func TestChatHashRefsAndDraftInlineParts(t *testing.T) {
 	if len(refs) != 2 || refs[0].Token != "#411" || refs[1].Token != "[[note:note_123|Design Spec]]" {
 		t.Fatalf("unexpected BuildHashRefItems: %+v", refs)
 	}
-	if f := pagesprojects.FilterHashRefs(refs, "design", 8); len(f) != 1 || f[0].Kind != "note" {
+	if f := chat.FilterHashRefs(refs, "design", 8); len(f) != 1 || f[0].Kind != "note" {
 		t.Fatalf("expected note filter match, got %+v", f)
 	}
 
 	draft := "/vv-pr review @apps/mac/src/main.rs @shot.png #411 and [[note:note_123|Design Spec]] please"
-	parts := pagesprojects.ExtractDraftParts(draft)
+	parts := chat.ExtractDraftParts(draft)
 	if len(parts) != 5 {
 		t.Fatalf("expected 5 inline draft parts, got %+v", parts)
 	}
 	if parts[0].Kind != "skill" || parts[2].Kind != "file" || !parts[2].IsImage || parts[4].Label != "Design Spec" {
 		t.Fatalf("unexpected extracted parts: %+v", parts)
 	}
-	if trimmed := pagesprojects.RemoveDraftPart(draft, "/vv-pr"); !strings.HasPrefix(trimmed, "review ") {
+	if trimmed := chat.RemoveDraftPart(draft, "/vv-pr"); !strings.HasPrefix(trimmed, "review ") {
 		t.Fatalf("unexpected RemoveDraftPart: %q", trimmed)
 	}
 }
 
 func TestChatPermissionRiskBatchAndFileLineURL(t *testing.T) {
-	if p, ln := pagesprojects.ParseFileLineURL("file:///Users/a/my%20file.ts#L18-L24"); p != "/Users/a/my file.ts" || ln != 18 {
+	if p, ln := chat.ParseFileLineURL("file:///Users/a/my%20file.ts#L18-L24"); p != "/Users/a/my file.ts" || ln != 18 {
 		t.Fatalf("unexpected ParseFileLineURL: %q:%d", p, ln)
 	}
-	if p, ln := pagesprojects.ParseFileLineURL("file:///Users/a/src/lib.rs:42:7"); p != "/Users/a/src/lib.rs" || ln != 42 {
+	if p, ln := chat.ParseFileLineURL("file:///Users/a/src/lib.rs:42:7"); p != "/Users/a/src/lib.rs" || ln != 42 {
 		t.Fatalf("unexpected ParseFileLineURL: %q:%d", p, ln)
 	}
-	if pagesprojects.ClassifyPermissionRisk("Bash", "rm -rf /tmp/demo", "") != "high" {
+	if chat.ClassifyPermissionRisk("Bash", "rm -rf /tmp/demo", "") != "high" {
 		t.Fatalf("expected rm -rf to be high risk")
 	}
-	if pagesprojects.ClassifyPermissionRisk("Bash", "git status", "") != "normal" {
+	if chat.ClassifyPermissionRisk("Bash", "git status", "") != "normal" {
 		t.Fatalf("expected git status to be normal risk")
 	}
 	safe, risky := pagesprojects.PartitionBatchPermissions([]protocol.SessionPermissionRequest{
@@ -282,14 +284,14 @@ func TestChatDeniedToolSeqsAndBoardTokens(t *testing.T) {
 	if !denied[2] || denied[3] {
 		t.Fatalf("expected seq 2 denied and seq 3 not denied, got %v", denied)
 	}
-	if !pagesprojects.ShouldRenderPreviewFailureOutput(true, true, "old_string not found") {
+	if !chat.ShouldRenderPreviewFailureOutput(true, true, "old_string not found") {
 		t.Fatalf("expected failed rich preview to surface raw output")
 	}
-	if pagesprojects.ShouldRenderPreviewFailureOutput(false, true, "ok") {
+	if chat.ShouldRenderPreviewFailureOutput(false, true, "ok") {
 		t.Fatalf("expected non-failed rich preview to not duplicate output")
 	}
 
-	toks := pagesprojects.ParseBoardTokens("@coordinator [done] finished #42 with [stall] note")
+	toks := chat.ParseBoardTokens("@coordinator [done] finished #42 with [stall] note")
 	kinds := make([]string, len(toks))
 	for i, tk := range toks {
 		kinds[i] = tk.Kind + ":" + tk.Value
@@ -729,20 +731,20 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 			t.Errorf("BuildToolPreview(%v)=%q, want %q", *tc.ev.Tool, pv.Kind, tc.want)
 		}
 	}
-	if pagesprojects.FormatChatTokens(1_500_000) != "1.5M" || pagesprojects.FormatChatTokens(12_400) != "12.4k" || pagesprojects.FormatChatTokens(42) != "42" {
-		t.Fatalf("unexpected FormatChatTokens formatting")
+	if design.FormatCompactTokens(1_500_000) != "1.5M" || design.FormatCompactTokens(12_400) != "12.4k" || design.FormatCompactTokens(42) != "42" {
+		t.Fatalf("unexpected FormatCompactTokens formatting")
 	}
-	if pagesprojects.FormatChatUSD(5_000) != "$0.0050" || pagesprojects.FormatChatUSD(125_000) != "$0.12" {
-		t.Fatalf("unexpected FormatChatUSD formatting: %s / %s", pagesprojects.FormatChatUSD(5_000), pagesprojects.FormatChatUSD(125_000))
+	if chat.FormatUSD(5_000) != "$0.0050" || chat.FormatUSD(125_000) != "$0.12" {
+		t.Fatalf("unexpected FormatUSD formatting: %s / %s", chat.FormatUSD(5_000), chat.FormatUSD(125_000))
 	}
-	if pagesprojects.FormatChatDuration(0) != "" || pagesprojects.FormatChatDuration(800) != "" || pagesprojects.FormatChatDuration(999) != "" {
-		t.Fatalf("expected sub-second durations to be hidden, got %q / %q", pagesprojects.FormatChatDuration(800), pagesprojects.FormatChatDuration(999))
+	if chat.FormatDuration(0) != "" || chat.FormatDuration(800) != "" || chat.FormatDuration(999) != "" {
+		t.Fatalf("expected sub-second durations to be hidden, got %q / %q", chat.FormatDuration(800), chat.FormatDuration(999))
 	}
-	if pagesprojects.FormatChatDuration(1_000) != "1s" || pagesprojects.FormatChatDuration(3_500) != "3s" || pagesprojects.FormatChatDuration(125_000) != "2m05s" || pagesprojects.FormatChatDuration(120_000) != "2m" {
-		t.Fatalf("unexpected FormatChatDuration formatting: %q / %q / %q", pagesprojects.FormatChatDuration(3_500), pagesprojects.FormatChatDuration(125_000), pagesprojects.FormatChatDuration(120_000))
+	if chat.FormatDuration(1_000) != "1s" || chat.FormatDuration(3_500) != "3s" || chat.FormatDuration(125_000) != "2m05s" || chat.FormatDuration(120_000) != "2m" {
+		t.Fatalf("unexpected FormatDuration formatting: %q / %q / %q", chat.FormatDuration(3_500), chat.FormatDuration(125_000), chat.FormatDuration(120_000))
 	}
-	if pagesprojects.FormatChatDurationLocale(800, true) != "" || pagesprojects.FormatChatDurationLocale(12_800, true) != "12 秒" || pagesprojects.FormatChatDurationLocale(125_000, true) != "2 分 5 秒" {
-		t.Fatalf("unexpected FormatChatDurationLocale(zh): %q / %q", pagesprojects.FormatChatDurationLocale(12_800, true), pagesprojects.FormatChatDurationLocale(125_000, true))
+	if chat.FormatDurationLocale(800, true) != "" || chat.FormatDurationLocale(12_800, true) != "12 秒" || chat.FormatDurationLocale(125_000, true) != "2 分 5 秒" {
+		t.Fatalf("unexpected FormatDurationLocale(zh): %q / %q", chat.FormatDurationLocale(12_800, true), chat.FormatDurationLocale(125_000, true))
 	}
 
 	// Parameter-aware tool preview parsing: Read line ranges, multi-edit & write, Search groups, Web sources, Todo, MCP KV.
@@ -755,7 +757,7 @@ func TestChatToolPreviewClassificationMatrix(t *testing.T) {
 	if readPv.LineRange != "L10–25" || readPv.Language != "go" {
 		t.Fatalf("unexpected Read preview: %+v", readPv)
 	}
-	if code, startLn := pagesprojects.CleanReadOutput(readPv.Output, readPv.StartLine); startLn != 10 || !strings.HasPrefix(code, "package rich\nimport") {
+	if code, startLn := chat.CleanReadOutput(readPv.Output, readPv.StartLine); startLn != 10 || !strings.HasPrefix(code, "package rich\nimport") {
 		t.Fatalf("unexpected CleanReadOutput: start=%d code=%q", startLn, code)
 	}
 
@@ -846,7 +848,7 @@ func TestChatSkillIconMapping(t *testing.T) {
 		"doc":      "notes",
 	}
 	for name, want := range checks {
-		if got := pagesprojects.SkillIconFor(name); got != want {
+		if got := chat.SkillIconFor(name); got != want {
 			t.Errorf("SkillIconFor(%q)=%q, want %q", name, got, want)
 		}
 	}
@@ -1703,13 +1705,13 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 		t.Fatalf("expected 删 + clean path, got verb=%q head=%q", dv, dh)
 	}
 
-	if d := pagesprojects.FormatThinkingDuration(6300, true); d != "6.3s" {
+	if d := chat.FormatThinkingDuration(6300, true); d != "6.3s" {
 		t.Fatalf("expected 6.3s, got %q", d)
 	}
 
 	// #074 Safe text wrapping helper.
 	longPlain := strings.Repeat("line\n", 45) + strings.Repeat("X", 160)
-	shown, total, folded := pagesprojects.PrepareSafeDisplayText(longPlain, 40, false)
+	shown, total, folded := chat.PrepareSafeDisplayText(longPlain, 40, false)
 	if !folded || total <= 45 || strings.Count(shown, "\n") != 39 {
 		t.Fatalf("expected 40-line fold on PrepareSafeDisplayText when maxLines=40, folded=%v total=%d lines=%d", folded, total, strings.Count(shown, "\n")+1)
 	}
@@ -1770,13 +1772,13 @@ func TestChatUXPolishModelHelpers(t *testing.T) {
 	}
 
 	// #088 Language-aware code blocks.
-	blocks := pagesprojects.ExtractAssistantCodeBlocks("```bash\ngo test ./...\n```\n\n```go\n// internal/desktop/views/chat_feed.go\npackage views\n```\n\n```diff\n-old\n+new\n```")
+	blocks := chat.ExtractCodeBlocks("```bash\ngo test ./...\n```\n\n```go\n// internal/desktop/views/chat_feed.go\npackage views\n```\n\n```diff\n-old\n+new\n```")
 	if len(blocks) != 3 || blocks[0].Lang != "bash" || blocks[1].FilePathHint != "internal/desktop/views/chat_feed.go" || blocks[2].Lang != "diff" {
-		t.Fatalf("unexpected ExtractAssistantCodeBlocks: %+v", blocks)
+		t.Fatalf("unexpected ExtractCodeBlocks: %+v", blocks)
 	}
 
 	// #104 Clickable file:line extraction.
-	locs := pagesprojects.ExtractOutputFileLocations("FAIL\n\tinternal/desktop/views/chat_feed.go:123: boom\n\tinternal/desktop/views/chat_feed.go:123: dup\n\tsrc/app.ts:42: err", 6)
+	locs := chat.ExtractOutputFileLocations("FAIL\n\tinternal/desktop/views/chat_feed.go:123: boom\n\tinternal/desktop/views/chat_feed.go:123: dup\n\tsrc/app.ts:42: err", 6)
 	if len(locs) != 2 || locs[0].Path != "internal/desktop/views/chat_feed.go" || locs[0].Line != 123 || locs[1].Line != 42 {
 		t.Fatalf("unexpected ExtractOutputFileLocations: %+v", locs)
 	}
@@ -1912,7 +1914,7 @@ func TestChatAssistantLongFileImageLinksDoNotWrapBreakAndOpenLightbox(t *testing
 	rawLine := "- 工单看板（含模拟器新建 `#2`）：[iphone-duo-board.png](" + fileURL + ")"
 
 	// 1. PrepareSafeDisplayText must preserve the entire Markdown link untouched even when >140 runes.
-	safe, _, folded := pagesprojects.PrepareSafeDisplayText(rawLine, 40, false)
+	safe, _, folded := chat.PrepareSafeDisplayText(rawLine, 40, false)
 	if folded || safe != rawLine {
 		t.Fatalf("PrepareSafeDisplayText corrupted long Markdown file link:\n got: %q\nwant: %q", safe, rawLine)
 	}

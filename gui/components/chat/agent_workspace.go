@@ -270,7 +270,7 @@ func AgentWorkspace(p design.Palette, props AgentWorkspaceProps) myui.Element {
 								}
 								btn.Children(func() {
 									design.Icon(sp.icon, 12, fg)
-									myui.Text(pickLoc(props.Zh, sp.zh, sp.label)).Style(
+									myui.Text(design.PickLocale(props.Zh, sp.zh, sp.label)).Style(
 										agentCaptionAttrs,
 										style.FontWeight(weight),
 										style.TextColor(fg),
@@ -291,10 +291,10 @@ func AgentWorkspace(p design.Palette, props AgentWorkspaceProps) myui.Element {
 						})
 					agentSpacer()
 					toggleIcon := "collapse"
-					toggleTip := pickLoc(props.Zh, "收起工作区", "Collapse workspace")
+					toggleTip := design.PickLocale(props.Zh, "收起工作区", "Collapse workspace")
 					if props.Collapsed {
 						toggleIcon = "expand"
-						toggleTip = pickLoc(props.Zh, "展开工作区", "Expand workspace")
+						toggleTip = design.PickLocale(props.Zh, "展开工作区", "Expand workspace")
 					}
 					btn := design.CompactIconButton(toggleIcon, toggleTip, design.CompactToneDefault, p).
 						Label("agent-workspace-collapse")

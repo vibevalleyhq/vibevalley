@@ -93,7 +93,7 @@ func (pg *Page) cachedComposerMentions(opts ChatComposerOptions) ([]MentionFileI
 	var changes []GitChange
 	branchAdded, branchRemoved := 0, 0
 	if opts.Repo != nil {
-		treeFiles = FlattenTreeFiles(opts.Repo.Tree)
+		treeFiles = chat.FlattenTreeFiles(opts.Repo.Tree)
 		changes = opts.Repo.Changes
 		for _, ch := range changes {
 			branchAdded += ch.Added

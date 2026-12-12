@@ -22,7 +22,7 @@ func (st *Page) Render(s *shell.Shell) {
 		Style(style.Grow(1), style.MinHeight(0), style.Height(style.Percent(100)), style.Background(p.Page)).
 		Children(func() {
 			myui.Dynamic(func() {
-				trackSignals(s)
+				s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
 				ensureAgentsLoaded(s, st, false)
 				st.mu.Lock()
 				allAgents := slices.Clone(st.agents)
@@ -44,7 +44,7 @@ func (st *Page) Render(s *shell.Shell) {
 			})
 			myui.Box().Style(style.Grow(1), style.Width(style.Percent(100)), style.MinHeight(0)).Children(func() {
 				s.PersistentScroll(p, "agents:main", func() {
-					trackSignals(s)
+					s.TrackSlices(protocol.SliceMaskSessions | protocol.SliceMaskBoard)
 					renderAgentsScrollBody(s, p, st)
 				})
 			})

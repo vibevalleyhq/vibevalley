@@ -336,7 +336,7 @@ func (pg *Page) cyclePermissionModeUX(s *shell.Shell) {
 
 func (pg *Page) submitComposerWithUX(s *shell.Shell, repo *RepoEntry, sessionID string) {
 	rawDraft := strings.TrimSpace(pg.ChatDraft.Peek())
-	if sq, ok := SlashQuery(rawDraft); ok && sq != "" {
+	if sq, ok := chat.SlashQuery(rawDraft); ok && sq != "" {
 		pg.mu.Lock()
 		cmds := append([]SessionSlashCommand(nil), pg.SlashCommands...)
 		pg.mu.Unlock()
@@ -449,7 +449,7 @@ func (pg *Page) clearDraftWithUndo(s *shell.Shell, _ *RepoEntry) {
 		if s.Locale == protocol.LocaleZh {
 			title = "已清空草稿"
 		}
-		body := projectsTruncateRunes(strings.ReplaceAll(strings.TrimSpace(snap.Draft), "\n", " "), 42)
+		body := design.TruncateRunes(strings.ReplaceAll(strings.TrimSpace(snap.Draft), "\n", " "), 42)
 		captured := snap
 		s.NotifyUndo(title, body, "", 5*time.Second, func() { pg.restoreClearedDraft(s, captured) })
 	}

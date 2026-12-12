@@ -73,7 +73,7 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 							})
 						if selCommit != nil {
 							design.Text(selCommit.ShortHash, design.RoleCode, p, style.TextColor(p.Accent), style.SingleLine(true))
-							design.Text(truncateRunes(selCommit.Subject, 28), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+							design.Text(design.TruncateRunes(selCommit.Subject, 28), design.RoleMuted, p, style.TextColor(p.Ink), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
 						}
 					})
 
@@ -146,7 +146,7 @@ func CommitsPane(p design.Palette, props CommitsPaneProps) {
 							}
 						}).
 						Children(func() {
-							design.Text(truncateRunes(c.Subject, 52), design.RoleBody, p, style.SingleLine(true), style.Overflow(style.Clip))
+							design.Text(design.TruncateRunes(c.Subject, 52), design.RoleBody, p, style.SingleLine(true), style.Overflow(style.Clip))
 							myui.Row().Style(style.Width(style.Percent(100)), style.Align(style.Center), style.Gap(6)).Children(func() {
 								design.Text(c.ShortHash, design.RoleCode, p, style.TextColor(p.Accent), style.SingleLine(true))
 								design.Text(c.Author, design.RoleCaption, p, style.TextColor(p.Muted), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
